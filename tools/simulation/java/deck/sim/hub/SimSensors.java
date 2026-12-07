@@ -28,6 +28,11 @@ final class SimSensors {
         @Override public AngularVelocity getRobotAngularVelocity(AngleUnit unit) {
             return new AngularVelocity(unit, 0, 0, (float) unit.getUnnormalized().fromRadians(rate), deck.sim.SimClock.nanoTime());
         }
+        // The robot level, turned by its heading about Z.
+        @Override public org.firstinspires.ftc.robotcore.external.navigation.Quaternion getRobotOrientationAsQuaternion() {
+            double h = (heading - zero) / 2;
+            return new org.firstinspires.ftc.robotcore.external.navigation.Quaternion((float) Math.cos(h), 0, 0, (float) Math.sin(h), deck.sim.SimClock.nanoTime());
+        }
     }
 
     private static double num(com.google.gson.JsonObject o, String key, double fallback) { return o != null && o.has(key) && o.get(key).isJsonPrimitive() ? o.get(key).getAsDouble() : fallback; }

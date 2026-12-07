@@ -54,11 +54,12 @@
   const CHASSIS=()=>globalThis.DeckChassisCal||(typeof require==='function'?require('./sim-chassis-cal.js'):null);
   function tuneOnHub({link,listen,clock,away,say,verifyRelative},candidate,ch){
     const pin=ch.imuKind==='pinpoint',up=ch.up||{axis:'Z',sign:1};
-    const setup=pin?null:globalThis.DeckLinks.setupUp(ch.mount);
-    if(setup&&candidate.axis!==setup.axis)
-      return {done:Promise.resolve({best:null,problem:'Update the Control Hub’s facing in Setup → Mechanisms before tuning the turn.'}),stop(){}};
-    const proto=TELEOP(),id=Math.floor(Math.random()*1e8),mount=ch.mount?.quaternion?{quaternion:ch.mount.quaternion}:{logo:ch.mount?.hubLogo,usb:ch.mount?.hubUsb};
-    const scale=candidate.sign*(pin||candidate.axis===up.axis?up.sign:1)*(setup?.sign||1);
+    // The hub as the turns found it sitting: the axis the robot turned about, pointing up the way a left turn counts positive.
+    // Setup's facing (and any tilt it keeps) only where it says the same.
+    const sign=candidate.sign*(pin||candidate.axis===up.axis?up.sign:1),setup=pin?null:globalThis.DeckLinks.setupUp(ch.mount);
+    const own=setup&&(candidate.axis!==setup.axis||sign!==setup.sign)?TUNE().facingFor({axis:candidate.axis,sign},ch.mount,globalThis.DeckLinks):null;
+    const proto=TELEOP(),id=Math.floor(Math.random()*1e8),mount=own?{logo:own.hubLogo,usb:own.hubUsb}:ch.mount?.quaternion?{quaternion:ch.mount.quaternion}:{logo:ch.mount?.hubLogo,usb:ch.mount?.hubUsb};
+    const scale=own?1:sign*(setup?.sign||1);
     const args={heading:{kind:ch.imuKind,name:ch.imu},mount,scale,motors:candidate.names.map((name,i)=>({name,power:candidate.powers[i]}))};
     let stopped=false;
     const current=()=>!stopped&&!away()&&link.running(),interrupted=problem=>({interrupted:true,problem:`Stopped: ${problem}`});
@@ -515,7 +516,8 @@
     else if(run.hub?.text)out.push({changed:run.hub.agree===false,text:run.hub.text});
     else if(run.imuKind==='pinpoint')out.push({changed:false,text:'The Pinpoint supplied the heading for these turns.'});
     else if(run.hub?.agree)out.push({changed:false,text:'The measured turn axis agrees with the Control Hub mounting in Setup.'});
-    out.push(run.imuFlipped?{changed:true,text:`The ${what} counts turns the other way from ${run.upFrom==='left'?'the left turn kept in Calibrate → Electronics':module?'its initial heading direction':'the hub’s facing in Setup → Mechanisms'}. Torque turned it round.`}:{changed:false,text:`The ${what} counts turns the right way round.`});
+    // A hub whose facing Torque set from the turns counts them the right way round by that facing: nothing is turned round.
+    if(!run.hub?.facing)out.push(run.imuFlipped?{changed:true,text:`The ${what} counts turns the other way from ${run.upFrom==='left'?'the left turn kept in Calibrate → Electronics':module?'its initial heading direction':'the hub’s facing in Setup → Mechanisms'}. Torque turned it round.`}:{changed:false,text:`The ${what} counts turns the right way round.`});
     const t=run.turn;if(t?.best)out.push({changed:true,text:`Turn tuning: the robot turns at up to ${pc(t.best.power)}, starts slowing ${Math.round(t.best.slowFrom)}° before the angle it is turning to, and stopped within ${(+t.best.worst).toFixed(1)}°. ${module||run.headingForExport&&run.headingForExport!==run.imuKind?'Torque saved this turn profile with the chassis results.':'IMU tuning in Mechanisms uses it.'}`});
     else if(t)out.push({changed:false,text:`Turn tuning did not finish: ${t.problem||'no turn power stopped inside the tolerance'} ${module?'Open Calibrate → Robot to try again.':'To try again, open Calibrate → Robot → Mechanisms, press Show all calibration steps, and select IMU tuning.'}`});
     if(t?.relative)for(const text of globalThis.DeckRobotHardwareTests?.resultLines('relative-turn',t.relative)||[])out.push({changed:false,text});
@@ -615,6 +617,10 @@
     const turnProfile=r.general&&r.turn?.best?TUNE().turnProfile(r.turn,{at,by}):null;
     if(r.general){if(r.comp)ch.comp={...r.comp,at,by};if(r.motion?.forward?.length||r.motion?.strafe?.length)ch.motion={...r.motion,at,by};if(r.health)ch.health={score:r.health.score,grade:r.health.grade,reasons:r.health.reasons,at,by};
       if(turnProfile&&(!r.headingForExport||r.imuKind===r.headingForExport)){ch.turnTune={...(ch.turnTune||{}),standard:turnProfile,v2:true};for(const k of ['use','aggressive','checked','lastCheck','lastTest','testChecked','leftChanged','turnedRight','backwards'])delete ch.turnTune[k];}}
+    // General chassis tuning found the Control Hub sitting otherwise than Setup had it (TUNE().hubCheck): Setup → Mechanisms
+    // takes the facing the turns found, and the CAD's tilt, which no longer fits, goes.
+    const facing=r.general&&r.imuKind!=='pinpoint'&&r.imuKind!=='module'?r.hub?.facing:null;
+    if(facing){const SP=globalThis.DeckSensorPlace||require('./sim-sensor-place.js');project.robot=C.robot(SP.place(project.robot||{},'imu',{a:facing.hubLogo,b:facing.hubUsb,q:null},C),project.controller);}
     // The heading: Electronics' left turn (which way it counts), then for the hub's IMU the scale Setup keeps and Setup's copy of
     // its way round. A Pinpoint's own scale is never changed here.
     if(r.imu?.ok&&r.imuName){const mount=C.hubMounting(project.robot||{}),cal=calOf();
@@ -629,12 +635,14 @@
       ch.byGeneral={at,source,hardware:use.hardware?.(project)??r.hardware,evidence:{...r.evidence,heading:{...r.evidence?.heading,name:r.imuName,kind:r.imuKind}},...(turnProfile?{turnProfile}:{})};}}
   // Everything keepFound may change, exactly as it is (a part that is not there stays not there).
   const clone=v=>v===undefined||v===null?null:JSON.parse(JSON.stringify(v));
+  // The hub's facing (and the IMU's place, which keeps its tilt) is kept on the simulated robot too: the turns set it there as well.
+  const FACING=['hubLogo','hubUsb','sensorPlace'];
   function recordsOf(project,sim){const c=project.calibration||{};return {sim:!!sim,electronics:clone(c.electronics),chassis:clone(c.chassis),
-    robot:sim?null:{devices:clone(project.robot?.devices),odometry:clone(project.robot?.odometry),wiring:clone(project.robot?.wiring)}};}
+    robot:Object.fromEntries((sim?FACING:['devices','odometry','wiring',...FACING]).map(k=>[k,clone(project.robot?.[k])]))};}
   // Puts them back. C: DeckSimConfig, to make Setup's robot whole again (left out in tests of the calibration alone).
   function recordsBack(project,snap,C){if(!snap)return;const cal=project.calibration||(project.calibration={});
     for(const k of ['electronics','chassis'])if(snap[k]===null)delete cal[k];else cal[k]=clone(snap[k]);
-    if(!snap.sim&&snap.robot){const r={...project.robot};for(const k of ['devices','odometry','wiring'])if(snap.robot[k]===null)delete r[k];else r[k]=clone(snap.robot[k]);project.robot=C?C.robot(r,project.controller):r;}}
+    if(snap.robot){const r={...project.robot};for(const [k,v] of Object.entries(snap.robot))if(v===null)delete r[k];else r[k]=clone(v);project.robot=C?C.robot(r,project.controller):r;}}
 
   // ---------------------------------------------------------------- the simulated robot
   // A mecanum robot on the field, for Calibrate with no Control Hub. truth: {slots: {name: slotKey} (where each motor really

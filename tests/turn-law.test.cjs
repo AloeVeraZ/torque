@@ -153,6 +153,8 @@ import org.firstinspires.ftc.robotcore.external.navigation.*;
 
 public class Pulse {
   static void require(boolean ok, String message) { if (!ok) throw new AssertionError(message); }
+  // q turned deg degrees about axis (0 X, 1 Y, 2 Z) from level.
+  static void turn(float[] q, double deg, int axis) { double h = Math.toRadians(deg) / 2; q[0] = (float) Math.cos(h); q[1] = q[2] = q[3] = 0; q[1 + axis] = (float) Math.sin(h); }
   public static void main(String[] args) throws Exception {
     TorqueDebug d = new TorqueDebug();
     d.client = new Socket();
@@ -167,9 +169,10 @@ public class Pulse {
     d.i2cKinds.add("imu");
     d.i2cOn = new int[]{1};
     long[] age = {0};
-    float[] rate = {0, 0, 0};
+    // The IMU's fused orientation (w, x, y, z), as the SDK gives it.
+    float[] q = {1, 0, 0, 0};
     d.i2c.add((IMU) Proxy.newProxyInstance(IMU.class.getClassLoader(), new Class<?>[]{IMU.class},
-      (proxy, method, params) -> new AngularVelocity(AngleUnit.DEGREES, rate[0], rate[1], rate[2], System.nanoTime() - age[0])));
+      (proxy, method, params) -> new Quaternion(q[0], q[1], q[2], q[3], System.nanoTime() - age[0])));
     for (String n : Arrays.asList("lf", "rf", "lb", "rb")) {
       d.motorNames.add(n);
       d.motors.add((DcMotorEx) Proxy.newProxyInstance(DcMotorEx.class.getClassLoader(), new Class<?>[]{DcMotorEx.class},
@@ -199,24 +202,41 @@ public class Pulse {
     d.motorCut[0] = false;
     d.apply(pulse.replace("0.25", "bad"), d.client);
     require(d.chassisPulse.done && d.motorPower[0] == 0, "bad commands cannot leave a pending pulse");
-    // A stalled motor's jolt: 1000°/s about the hub's X axis one reading, back the other way the next. It adds up to
-    // little, so the pulse goes on.
+    // A stalled motor's jolt: the hub tips 10° about its X axis and back. The pulse goes on.
     d.apply(pulse, d.client);
     d.runChassisPulse(now);
-    rate[0] = 1000; d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
-    rate[0] = -1000; d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+    turn(q, 10, 0); d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+    turn(q, 0, 0); d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
     require(!d.chassisPulse.done && d.motorPower[0] == .25, "a jolt does not stop the pulse: " + d.chassisPulse.problem);
-    // A real spin keeps adding up: 300°/s about Z for 400 ms is past 90°.
-    rate[0] = 0; rate[2] = 300; d.chassisPulse.last -= 400_000_000; d.runChassisPulse(now);
-    require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("more than 90°") && d.chassisPulse.problem.contains("hub's Z axis"), "a spin cuts power: " + d.chassisPulse.problem);
-    rate[2] = Float.NaN;
+    // A real spin: 120° about Z, and the same turn read by a hub on its side (about its X), both cut power.
+    for (int axis : new int[]{2, 0}) {
+      turn(q, 0, 0);
+      d.apply(pulse, d.client);
+      d.runChassisPulse(now);
+      turn(q, 120, axis); d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+      require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("more than 90°"), "a spin cuts power: " + d.chassisPulse.problem);
+    }
+    // Where the pulse began does not matter: from 170° to -170° is 20°.
+    turn(q, 170, 2);
     d.apply(pulse, d.client);
     d.runChassisPulse(now);
+    turn(q, -170, 2); d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+    require(!d.chassisPulse.done, "20° across the wrap is 20°: " + d.chassisPulse.problem);
+    d.apply("X", d.client);
+    turn(q, 0, 0);
+    d.apply(pulse, d.client);
+    d.runChassisPulse(now);
+    q[0] = Float.NaN; d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
     require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("responding"), "a reading that is not a number cuts power");
-    rate[2] = 0;
-    age[0] = 1_000_000_000;
+    // An IMU with no orientation at all never starts a pulse.
+    q[0] = 0;
     d.apply(pulse, d.client);
     d.runChassisPulse(now);
+    require(d.motorPower[0] == 0 && d.chassisPulse.done && d.chassisPulse.problem.contains("responding"), "no orientation, no pulse");
+    turn(q, 0, 0);
+    d.apply(pulse, d.client);
+    d.runChassisPulse(now);
+    age[0] = 1_000_000_000; d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
     require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("responding"), "stale sensor cuts power");
   }
 }`);

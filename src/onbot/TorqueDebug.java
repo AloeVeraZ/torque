@@ -418,12 +418,24 @@ public class TorqueDebug extends LinearOpMode {
                 for (int j = 0; j < i; j++) if (p.motors[j] == m) { p.finish("The pulse must name four distinct motors."); return; }
                 p.motors[i] = m; p.powers[i] = power;
             }
+            // The IMU's orientation before any motor has power: every reading in the pulse is judged against it.
+            if (i2c.get(p.sensor) instanceof IMU && (p.q0 = unitQ(((IMU) i2c.get(p.sensor)).getRobotOrientationAsQuaternion())) == null) {
+                p.finish("The heading sensor stopped responding."); return;
+            }
             p.owner = owner; p.start = System.nanoTime();
         } catch (NumberFormatException e) {
             p.finish("Invalid chassis pulse.");
+        } catch (RuntimeException e) {
+            p.finish("The heading sensor stopped responding.");
         } finally {
             chassisPulse = p;
         }
+    }
+
+    // A quaternion scaled to unit length as {w, x, y, z}, or null when the IMU gave none (all zeros, or not a number).
+    static double[] unitQ(org.firstinspires.ftc.robotcore.external.navigation.Quaternion q) {
+        double n = Math.sqrt((double) q.w * q.w + (double) q.x * q.x + (double) q.y * q.y + (double) q.z * q.z);
+        return n > .5 ? new double[]{q.w / n, q.x / n, q.y / n, q.z / n} : null;
     }
 
     void runChassisPulse(long now) {
@@ -437,27 +449,22 @@ public class TorqueDebug extends LinearOpMode {
             if (!p.done && (elapsed >= p.ms || time - p.last >= 20_000_000)) {
                 if (elapsed >= p.ms) for (int m : p.motors) motors.get(m).setPower(0);
                 HardwareDevice sensor = i2c.get(p.sensor);
-                // The turn is added up over the whole pulse, not judged by one reading: a stalled motor's jolt or one bad
-                // reading swings back and forth and adds up to little, while a real spin keeps growing.
                 if (i2cOn[p.sensor] == 0) p.finish("The heading sensor stopped responding.");
                 else if (sensor instanceof IMU) {
-                    AngularVelocity w = ((IMU) sensor).getRobotAngularVelocity(AngleUnit.DEGREES);
-                    double dt = (time - (p.last == 0 ? p.start : p.last)) / 1e9;
-                    p.turned[0] += w.xRotationRate * dt; p.turned[1] += w.yRotationRate * dt; p.turned[2] += w.zRotationRate * dt;
-                    double turned = Math.hypot(Math.hypot(p.turned[0], p.turned[1]), p.turned[2]);
-                    if (w.acquisitionTime > 0 && time - w.acquisitionTime > 250_000_000 || !Double.isFinite(turned)) p.finish("The heading sensor stopped responding.");
-                    else if (turned > PULSE_TURN_MAX) {
-                        // Which hub axis it was: a robot that hardly moved but stopped here has an IMU reading what is not there.
-                        int a = Math.abs(p.turned[0]) >= Math.max(Math.abs(p.turned[1]), Math.abs(p.turned[2])) ? 0 : Math.abs(p.turned[1]) >= Math.abs(p.turned[2]) ? 1 : 2;
-                        p.finish("The IMU read more than " + (int) PULSE_TURN_MAX + "° of turning in one pulse, mostly about the hub's " + "XYZ".charAt(a) + " axis. If the robot hardly moved, check the IMU's readings in Setup → Debug with the robot still.");
-                    }
+                    // How far the robot has turned since the pulse began, about any axis, from the IMU's own fused orientation:
+                    // how the hub sits on the robot does not change it, and a stalled motor's jolt between readings is not added up.
+                    org.firstinspires.ftc.robotcore.external.navigation.Quaternion q = ((IMU) sensor).getRobotOrientationAsQuaternion();
+                    double[] u = unitQ(q);
+                    if (u == null || q.acquisitionTime > 0 && time - q.acquisitionTime > 250_000_000) p.finish("The heading sensor stopped responding.");
+                    else if (Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(u[0] * p.q0[0] + u[1] * p.q0[1] + u[2] * p.q0[2] + u[3] * p.q0[3])))) > PULSE_TURN_MAX)
+                        p.finish("The robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse.");
                 } else {
                     GoBildaPinpointDriver pin = (GoBildaPinpointDriver) sensor; pin.update();
                     double heading = pin.getHeading(AngleUnit.DEGREES);
                     if (!Double.isFinite(heading)) p.finish("The heading sensor stopped responding.");
                     else {
-                        if (p.last != 0) p.turned[2] += wrapOf(heading - p.heading, 360);
-                        if (Math.abs(p.turned[2]) > PULSE_TURN_MAX) p.finish("The robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse.");
+                        if (p.last != 0) p.turned += wrapOf(heading - p.heading, 360);
+                        if (Math.abs(p.turned) > PULSE_TURN_MAX) p.finish("The robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse.");
                     }
                     p.heading = heading;
                 }
@@ -1208,8 +1215,9 @@ final class ChassisPulse {
     int ms, sensor;
     long start, last;
     Socket owner;
-    double heading;
-    final double[] turned = new double[3];
+    double heading, turned;
+    // The IMU's orientation (w, x, y, z, unit length) when the pulse began.
+    double[] q0;
     boolean done;
     String problem = "";
     ChassisPulse(int id) { this.id = id; }

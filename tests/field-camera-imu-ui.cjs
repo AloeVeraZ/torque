@@ -69,8 +69,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // 2. The reversed motor flipped, the others kept.
     assert.match(said,new RegExp(`\\(${guess.frontRight}\\) was (reversed when it should not be|not reversed when it should be)\\. Torque flipped it\\.`));
     // 3. The hub: the warning, and the IMU turned round.
-    assert.match(said,/logo facing up.*robot’s turns say its logo faces down/);assert.match(said,/Change the hub’s facing in Setup → Mechanisms/);
-    assert.match(said,/The IMU counts turns the other way from the hub’s facing in Setup → Mechanisms\. Torque turned it round\./);
+    // 3. The hub: Torque goes by the turns and sets Setup's facing to match, so nothing is turned round.
+    assert.match(said,/logo facing up.*robot’s turns say its logo faces down\. Torque goes by the turns and sets the hub in Setup → Mechanisms to its logo facing down and its USB ports facing /);
+    assert.doesNotMatch(said,/Torque turned it round/);
     // 4. The stiff wheel: in the health score, and made up for.
     const health=+await page.textContent(P+'[data-fca-health] .reading');assert.ok(health<85,`health ${health}`);
     assert.match(await page.textContent(P+'[data-fca-health-reasons]'),/The back left wheel needs 8\d % to start turning/);

@@ -15,4 +15,5 @@ public interface IMU extends HardwareDevice {
     void resetYaw();
     YawPitchRollAngles getRobotYawPitchRollAngles();
     AngularVelocity getRobotAngularVelocity(AngleUnit angleUnit);
+    org.firstinspires.ftc.robotcore.external.navigation.Quaternion getRobotOrientationAsQuaternion();
 }

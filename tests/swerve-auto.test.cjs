@@ -29,7 +29,8 @@ public final class SwerveBench {
     static final class Imu implements IMU { double yaw;
         public boolean initialize(Parameters p) { return true; } public void resetYaw() {}
         public YawPitchRollAngles getRobotYawPitchRollAngles() { return new YawPitchRollAngles(AngleUnit.RADIANS, yaw, 0, 0, 0); }
-        public AngularVelocity getRobotAngularVelocity(AngleUnit unit) { return new AngularVelocity(); } }
+        public AngularVelocity getRobotAngularVelocity(AngleUnit unit) { return new AngularVelocity(); }
+        public org.firstinspires.ftc.robotcore.external.navigation.Quaternion getRobotOrientationAsQuaternion() { return new org.firstinspires.ftc.robotcore.external.navigation.Quaternion((float) Math.cos(yaw / 2), 0, 0, (float) Math.sin(yaw / 2), 0); } }
     static final String[] NAME = {${o.pods.map(p=>JSON.stringify(p.label)).join(', ')}};
     static final double[] PX = {${o.pods.map(p=>p.x).join(', ')}}, PY = {${o.pods.map(p=>p.y).join(', ')}}, ZERO = {${o.pods.map(p=>p.zero).join(', ')}};
     static final int[] ENC = {${o.pods.map(p=>p.encoderSign).join(', ')}}, SERVO = {${o.pods.map(p=>p.servoSign).join(', ')}}, MOUNT = {${o.pods.map(p=>p.reversed?-1:1).join(', ')}};

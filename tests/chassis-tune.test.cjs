@@ -28,8 +28,16 @@ test('the hub axis that turned, and Setup’s facing against it',()=>{
   const w=CT.axisWatch('imu');w.feed({'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':10},0);w.feed({'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':10},1);w.feed({'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':-10},1.5);assert.equal(w.sums().Z,10,'size only: a turn back counts too');
   assert.deepEqual(CT.hubCheck({axis:'Z',sign:1},{hubLogo:'up',hubUsb:'forward'},L),{agree:true,text:''});
   const no=CT.hubCheck({axis:'Z',sign:-1},{hubLogo:'up',hubUsb:'forward'},L);assert.equal(no.agree,false);
-  assert.match(no.text,/^Setup → Mechanisms has the Control Hub with its logo facing up and its USB ports facing forward, but the robot’s turns say its logo faces down\. Change the hub’s facing in Setup/);
+  assert.match(no.text,/^Setup → Mechanisms had the Control Hub with its logo facing up and its USB ports facing forward, but the robot’s turns say its logo faces down\. Torque goes by the turns and sets the hub in Setup → Mechanisms to its logo facing down and its USB ports facing forward\.$/);
+  assert.deepEqual(no.facing,{hubLogo:'down',hubUsb:'forward'});
   assert.equal(CT.hubCheck({axis:'Y',sign:1},{hubLogo:'up',hubUsb:'forward'},L).agree,false);});
+
+test('the hub’s facing from the axis the robot turned about, whatever Setup had',()=>{
+  // Every up axis and way round gives a facing with that axis up, the nearest to Setup's it can be.
+  for(const axis of ['X','Y','Z'])for(const sign of [1,-1])for(const mount of [{hubLogo:'up',hubUsb:'forward'},{hubLogo:'left',hubUsb:'down'},{hubLogo:'backward',hubUsb:'right'}]){
+    const f=CT.facingFor({axis,sign},mount,L);assert.deepEqual(L.setupUp(f),{axis,sign},`${axis} ${sign} from ${JSON.stringify(mount)}`);}
+  assert.deepEqual(CT.facingFor({axis:'Z',sign:1},{hubLogo:'down',hubUsb:'left'},L),{hubLogo:'up',hubUsb:'left'},'the USB end kept');
+  assert.deepEqual(CT.facingFor({axis:'Y',sign:1},{hubLogo:'up',hubUsb:'forward'},L).hubUsb,'up');});
 
 test('front and back from a slide: one side, both sides, never',()=>{
   assert.deepEqual(CT.swapSide(['a','b','c','d'],'left'),['c','b','a','d']);assert.deepEqual(CT.swapSide(['a','b','c','d'],'right'),['a','d','c','b']);

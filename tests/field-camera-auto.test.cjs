@@ -178,7 +178,7 @@ test('driving home that makes no progress is a stall',()=>{
 
 // ---- keeping what was found, through the real records (DeckSimConfig, DeckLinks, DeckChassisCal) and setters like simulation.js's
 globalThis.DeckHardware=require('../ui/sim-hardware.js');globalThis.DeckLinks=require('../ui/sim-links.js');globalThis.DeckChassisTeleop=T;
-const C=require('../ui/sim-config.js'),L=require('../ui/sim-links.js'),K=require('../ui/sim-chassis-cal.js');
+const C=require('../ui/sim-config.js'),L=require('../ui/sim-links.js'),K=require('../ui/sim-chassis-cal.js'),SP=require('../ui/sim-sensor-place.js');
 function setup({odometry}={}){const names={frontLeft:'leftFront',frontRight:'rightFront',backLeft:'leftBack',backRight:'rightBack'};
   const robot=C.robot({drivetrain:'mecanum',devices:Object.fromEntries(Object.entries(names).map(([k,n])=>[k,{name:n}])),...(odometry?{odometry}:{})},'ftc');
   const project={controller:'ftc',robot,sensors:{localization:'encoders'},calibration:{chassis:{moves:{forward:true}},electronics:{dir:{leftFront:{reversed:true,enc:1,at:'x'}}}}};
@@ -206,6 +206,16 @@ test('keepFound writes where Electronics, Mechanisms and Setup keep them, and Un
   assert.deepEqual(c.motors.map(m=>[m.key,m.name,m.reversed]),[['frontLeft','rightBack',false],['frontRight','rightFront',true],['backLeft','leftBack',true],['backRight','leftFront',false]]);
   A.recordsBack(project,snap,C);
   assert.deepEqual(project.calibration,before.calibration);assert.deepEqual(project.robot,before.robot,'odometry.imu was not there before and is not now');});
+
+test('General chassis tuning puts the hub’s facing the turns found in Setup, its CAD tilt gone, and Undo puts it back',()=>{
+  const {project,use}=setup();project.robot=C.robot(SP.place(project.robot,'imu',{a:'up',b:'forward',q:{w:.966,x:.259,y:0,z:0},off:30},C),project.controller);
+  assert.ok(SP.exactMount(project.robot,C),'the CAD has it tilted');
+  const before=JSON.parse(JSON.stringify(project.robot)),snap=A.recordsOf(project,false);
+  A.keepFound(project,{...found({ok:true,sign:1}),general:true,by:'General chassis tuning',imuAxis:'X',hub:{agree:false,facing:{hubLogo:'left',hubUsb:'forward'},text:''}},use);
+  assert.deepEqual(C.hubMounting(project.robot),{hubLogo:'left',hubUsb:'forward'});assert.equal(SP.exactMount(project.robot,C),null,'the tilt the CAD had is gone');
+  assert.deepEqual(L.setupUp(C.hubMounting(project.robot)),{axis:'X',sign:1},'Setup now has the hub’s X axis up, as the turns said');
+  const left=L.leftOf(project.calibration,'imu',C.hubMounting(project.robot));assert.equal(left.stale,undefined);assert.equal(L.headingSign(left,C.hubMounting(project.robot)),1,'and the heading counts left as positive');
+  A.recordsBack(project,snap,C);assert.deepEqual(project.robot,before,'Undo');});
 
 test('an IMU scale out of range is not written; the simulated robot never touches Setup',()=>{
   let {project,use}=setup();A.keepFound(project,found({ok:true,sign:1,scale:1.2,inRange:false}),use);

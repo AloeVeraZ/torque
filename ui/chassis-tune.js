@@ -72,12 +72,19 @@
   // The axis the robot turned about: one that clearly leads the others. -> {axis, clear}
   function pickAxis(sums){const l=['X','Y','Z'].map(a=>({a,v:finite(sums?.[a])?sums[a]:0})).sort((x,y)=>y.v-x.v);
     return {axis:l[0].a,clear:l[0].v>=LIMITS.axisMinDeg&&l[0].v>=LIMITS.axisLead*l[1].v};}
+  // A facing of the Control Hub ({hubLogo, hubUsb}) with rec's hub axis pointing up its way (L.setupUp), as close to Setup's
+  // (mount) as it can be: the turns only say which axis is up, and how the hub is turned about it does not change the heading.
+  const DIRS=['up','down','forward','backward','left','right'];
+  function facingFor(rec,mount,L){const fits=[];
+    for(const hubLogo of DIRS)for(const hubUsb of DIRS){if(DIRS.indexOf(hubLogo)>>1===DIRS.indexOf(hubUsb)>>1)continue;const u=L.setupUp({hubLogo,hubUsb});if(u.axis===rec.axis&&u.sign===rec.sign)fits.push({hubLogo,hubUsb});}
+    return fits.find(f=>f.hubUsb===(mount?.hubUsb||'forward'))||fits.find(f=>f.hubLogo===(mount?.hubLogo||'up'))||fits[0];}
   // The measured left turn (rec: {axis, sign, ...} as DeckLinks keeps it) against Setup's facing of the Control Hub (mount:
-  // DeckSimConfig.hubMounting). L: DeckLinks. -> {agree, text}: text says what is wrong in Setup and that Torque uses what it measured.
+  // DeckSimConfig.hubMounting). L: DeckLinks. -> {agree, text, facing}: where they differ, Torque goes by the turns, and keepFound
+  // puts facing in Setup → Mechanisms.
   function hubCheck(rec,mount,L){const up=L.setupUp(mount),agree=rec.axis===up.axis&&rec.sign===up.sign;if(agree)return {agree:true,text:''};
     const facing=rec.axis==='Z'?`its logo faces ${rec.sign>0?'up':'down'}`:rec.axis==='Y'?`its USB ports face ${rec.sign>0?'up':'down'}`:'its logo and its USB ports both face sideways';
-    const setup=`Setup → Mechanisms has the Control Hub with its logo facing ${mount?.hubLogo||'up'} and its USB ports facing ${mount?.hubUsb||'forward'}`;
-    return {agree:false,text:`${setup}, but the robot’s turns say ${facing}. Change the hub’s facing in Setup → Mechanisms to match the robot.`};}
+    const setup=`Setup → Mechanisms had the Control Hub with its logo facing ${mount?.hubLogo||'up'} and its USB ports facing ${mount?.hubUsb||'forward'}`,f=facingFor(rec,mount,L);
+    return {agree:false,facing:f,text:`${setup}, but the robot’s turns say ${facing}. Torque goes by the turns and sets the hub in Setup → Mechanisms to its logo facing ${f.hubLogo} and its USB ports facing ${f.hubUsb}.`};}
 
   // ---------------------------------------------------------------- 2. front and back, from a slide
   // The motors in the run's order (front left, front right, back left, back right) with the front and back of one side
@@ -149,5 +156,5 @@
     return b?{top:b.power,least:res.least,slowFrom:b.slowFrom,brake:b.brake,done:tol,rate:b.rate,coast:b.coast,worst:b.worst,seconds:b.seconds,repeats:res.repeats,rounds:res.rounds,at,by}
       :{done:tol,rounds:res?.rounds||[],repeats:res?.repeats,none:true,problem:res?.problem||'',at,by};}
 
-  return {PHASES,LIMITS,inOrder,encoderFinding,encoderProblem,imuProblem,axisWatch,pickAxis,hubCheck,swapSide,slideNext,SLIDE_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
+  return {PHASES,LIMITS,inOrder,encoderFinding,encoderProblem,imuProblem,axisWatch,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });
