@@ -2539,6 +2539,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       // A motor with nothing on its port: the Debug pop-up names it (ui/debug-prompt.js).
       const off=(out||[]).find(r=>!r.stopped&&r.result==='off');if(off)window.DeckDebugPrompt?.show({part:off.name,kind:'motor',fault:'Torque read no current on its port, so nothing seems to be plugged in there.',check:'Check its power cable at both ends, and that it is in the port Setup → Configure says.'});
       return out;},
+    // Setup → Debug's box for a device, drawn under its port in Configure and painted and driven by Debug (ui/sim-debug.js).
+    box(name,tag){liveDebug.attach($('#rs-step-configure'));return liveDebug.portHtml(name,tag);},
     send:line=>liveDebug.send(line),values:()=>liveDebug.values(),manifest:()=>liveDebug.latest().manifest,listen:fn=>liveDebug.listen(fn),onEnd:fn=>liveDebug.onEnd(fn),shown:configureShown,
     // Afterwards Torque Debug gives way again to anything Setup asks of the robot (debug-release), and one these checks started
     // where Setup would not have (over Wi-Fi) stops.
@@ -2777,7 +2779,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const debugPage=()=>setupShown?(flowStep==='debug'?'debug':SETUP_TOOLS.includes(flowStep)?'':'setup'):calibrating?(calTop==='fieldcam'&&!fieldAutoDebug&&!laneDebug||calTop==='imucal'&&!imuCalDebug&&!hardwareDebug?'':'calibrate'):active?'simulate':'';
   const debugBusy=()=>!!robotSending||!!checking?.running||!!hubTest||setupBusy||autoBusy||!!setupScanning;
   const debugAway=()=>document.visibilityState==='hidden';
-  const debugWanted=()=>{const page=debugPage();return !tunerActive()&&!!liveDebug&&!!page&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto&&(page==='calibrate'||page==='debug'||calHost()==='usb');};
+  const debugWanted=()=>{const page=debugPage();return !tunerActive()&&!!liveDebug&&!!page&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto&&(page==='calibrate'||page==='debug'||calHost()==='usb'||configureShown());};
   const DEBUG_WAITS=/Competition mode is on|Press Try again|is running on the robot\. Stop it first|could not build|did not build/i,DEBUG_DOWN=/Robot Controller app on this Control Hub is not answering/;
   const sentence=t=>{const x=String(t||'').trim();return !x||/[.!?…]$/.test(x)?x:x+'.';};
   function debugSay(text){calAutoText=text;liveDebug?.problem?.(text);linksCal?.refresh();}
@@ -6157,7 +6159,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   function encoderNote(name){if(project.controller!=='ftc')return undefined;return window.DeckWiring.encoderCable(window.DeckWiring.state(project),name,wiringNotes(),sampleOn()?{}:cablesOf(cableConfig()));}
   const liveDebug=window.DeckLiveDebug&&calRoot?window.DeckLiveDebug.create({host:$('#cal-debug'),api,native,project:()=>project,sessionTarget:()=>setupConn?calTargetKey():null,handoff:tunerActive,mm:{wheels:mmWheels,roleOf:name=>{const k=Object.entries(mmRoles()).find(([,n])=>n===name)?.[0];return k?mmWheels().find(w=>w.key===k)||null:null;},toConfigure:()=>toConfigure()},encoder:encoderNote,alsoWanted:()=>debugWanted(),retry:()=>debugRetry(),holding:()=>!!debugAuto.hold||debugAway(),sample:()=>sampleOn()?sampleRobot():null,
     link:()=>{const host=calHost(),wifi=link.wifi;if(setupConn?.mm)return {host,label:`MotionModule (${setupConn.address})`};return {host,serial:host==='usb'?setupConn?.id?.slice(4):undefined,label:host==='usb'?'the Control Hub on USB':`${wifi?.host===host&&(wifi.name||wifi.ssid)||'the robot'} (${host})`};},
-    onChange:()=>{const m=liveDebug?.latest().manifest;if(m&&calHubHash()!==project.calibration.hub?.hash)calHubRead({source:'live',devices:(m.motors?.length||0)+(m.servos?.length||0)+(m.crservos?.length||0)+(m.digital?.length||0)+(m.touch?.length||0)+(m.analog?.length||0)+(m.i2c?.length||0)});else calRender();}}):null;
+    onChange:()=>{const m=liveDebug?.latest().manifest;if(m&&calHubHash()!==project.calibration.hub?.hash)calHubRead({source:'live',devices:(m.motors?.length||0)+(m.servos?.length||0)+(m.crservos?.length||0)+(m.digital?.length||0)+(m.touch?.length||0)+(m.analog?.length||0)+(m.i2c?.length||0)});else calRender();if(configureShown())configEditor?.render();}}):null;
   liveDebug?.listen(()=>{tuningFrameAt=performance.now();tuningFrameTarget=calTargetKey();});
   liveDebug?.onEnd(()=>{tuningFrameTarget=null;});
   // Torque Debug starting by itself (debugAutoTick): looked at every second on any page, and told whatever ends it on the robot

@@ -9,8 +9,9 @@ const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real
 //     ended with X, after one warning: the crossed encoders and the motor with no power cable show. arm's slider at 80 % turns
 //     the stiff arm. Afterwards Torque Debug gives way again to what Setup asks of the robot (debug-release).
 //  C. The results stay while the configuration is the same; an unsaved change turns the check off until Save.
-//  E. Configure's servo, continuous servo, digital, analog and IMU checks: either end of the PWM range, a continuous servo
-//     spinning for a second, and live readings beside a ticked Check. Leaving the list lets the servos go (X).
+//  E. Configure shows Setup → Debug's box under each port: a motor runs from its own hold-to-run slider. Servos go to either
+//     end of the PWM range, a continuous servo spins for a second, and leaving the list lets the servos go (X). A ticked
+//     Check shows a digital input's 1 or 0, an analog input's volts and the range seen, and an IMU's angles.
 //  D. Setup → Debug: Check cables at the power the person sets (50 % at first, at most 85 %), warned once; the stiff arm is
 //     offered Try again at 80 %, and only that press sends 80 %. Check motors at 30 % finds the crossed encoders. Nothing in
 //     Setup changes.
@@ -79,6 +80,13 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     await page.click(`${cfg} [data-ce-motor-check="2"]`);await soon('arm checked at 80 %',async()=>/^Working/.test(await page.locator(`${cfg} .ce-check-result`).nth(2).textContent()),20000);
     {const s=await app.evaluate(()=>global.__sent),m=s.filter(l=>/^M\t/.test(l));assert.ok(m.length&&m.every(l=>l.startsWith('M\tarm\t')&&[0,.8].includes(+l.split('\t')[2])),`arm at 80 % only: ${m.slice(0,3)}`);}
     assert.equal(dialogs.length,1,'warned once only');
+    // Debug's box under each motor: its readings, and its hold-to-run slider drives it from Configure.
+    await soon('Debug’s readings under arm',async()=>/^-?\d+$/.test(await page.textContent(`${cfg} .ce-debug [data-live="m:arm:pos"]`)));
+    await app.evaluate(()=>{global.__sent=[];});const hold=`${cfg} .ce-debug [data-hold="M"][data-name="arm"]`;
+    await page.$eval(hold,el=>{el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));el.value='0.5';el.dispatchEvent(new Event('input',{bubbles:true}));});
+    await soon('arm runs from its own port',async()=>(await app.evaluate(()=>global.__sent)).includes('M\tarm\t0.500'),3000);
+    await page.$eval(hold,()=>document.dispatchEvent(new PointerEvent('pointerup')));await soon('and stops when let go',async()=>(await app.evaluate(()=>global.__sent)).at(-1)==='M\tarm\t0',3000);
+    await page.screenshot({path:path.join(root,'test-results','configure-motors.png')}).catch(()=>{});
     // C. Away and back: still there. A new name is a change to save: the check is off until Save, and that motor's result goes.
     await motors();assert.match(await page.textContent(`${cfg} .ce-check-result`),/plugged into port 1/);
     await page.fill(`${cfg} #ce-name-0`,'drive');await page.press(`${cfg} #ce-name-0`,'Tab');await soon('the check waits for Save',()=>page.isDisabled(`${cfg} [data-ce-motors-check]`));
@@ -87,19 +95,22 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     const family=async(f,bus)=>{if(await page.locator(`${cfg} [data-ce-back]`).count())await page.click(`${cfg} [data-ce-back]`);await page.click(`${cfg} [data-ce-family="${f}"]${bus===undefined?'':`[data-ce-bus="${bus}"]`}`);};
     await app.evaluate(()=>{global.__sent=[];});await family('servo');
     assert.deepEqual(await page.$$eval(`${cfg} [data-ce-servo]`,l=>l.map(x=>x.textContent)),['Minimum PWM, 600 µs','Maximum PWM, 2400 µs','Minimum PWM, 600 µs','Maximum PWM, 2400 µs']);
+    assert.equal(await page.locator(`${cfg} .ce-debug [data-dial="claw"]`).count(),1,'Debug’s dial under claw');
     await page.click(`${cfg} [data-ce-servo="0|1"]`);await soon('claw at its maximum',async()=>await app.evaluate(()=>global.__servo)===1);
     await soon('claw says so',async()=>(await page.locator(`${cfg} [data-ce-servo="0|1"] ~ .ce-check-result`).textContent())==='At 2400 µs. It holds there until you leave this list.');
+    await page.screenshot({path:path.join(root,'test-results','configure-servos.png')}).catch(()=>{});
     await page.click(`${cfg} [data-ce-servo="1|0"]`);await soon('spin has spun',async()=>/^Spun for a second at 600 µs/.test(await page.locator(`${cfg} [data-ce-servo="1|0"] ~ .ce-check-result`).textContent()),5000);
     {const s=await app.evaluate(()=>global.__sent);assert.ok(s.filter(l=>l==='C\tspin\t-1').length>=5,'sent again while it spins');assert.equal(s.filter(l=>l.startsWith('C\t')).at(-1),'C\tspin\t0');assert.equal(dialogs.length,1,'no second warning');}
     await page.click(`${cfg} [data-ce-back]`);await soon('servos let go on leaving the list',async()=>(await app.evaluate(()=>global.__sent)).at(-1)==='X');
-    // Live readings: a switch's 1 or 0, an analog input's volts with the lowest and highest so far, an IMU's three angles.
-    const tick=async(f,key,bus)=>{await family(f,bus);await page.check(`${cfg} [data-ce-live="${key}"]`);return page.locator(`${cfg} [data-ce-live-text]`);};
-    let text=await tick('digital','digital|1|');await soon('the switch reads 1',async()=>await text.textContent()==='1');await app.evaluate(()=>{global.__limit=0;});await soon('the switch reads 0',async()=>await text.textContent()==='0');
-    text=await tick('analog','analog|0|');await app.evaluate(async()=>{for(const v of [2.8,1.2]){await new Promise(r=>setTimeout(r,300));global.__pot=v;}});
-    await soon('volts with their range',async()=>await text.textContent()==='1.20 V now · 0.50 to 2.80 V so far',5000);
-    text=await tick('i2c','i2c|0|0',0);await soon('the IMU’s angles',async()=>await text.textContent()==='Yaw 12.0° · Pitch -1.5° · Roll 0.3°');
+    // A ticked Check shows Debug's box: a switch's 1 or 0, an analog input's volts and the range seen, an IMU's angles.
+    const tick=async(f,key,bus)=>{await family(f,bus);assert.equal(await page.locator(`${cfg} .ce-debug`).count(),0,'nothing until ticked');await page.check(`${cfg} [data-ce-live="${key}"]`);};
+    await tick('digital','digital|1|');const lamp=page.locator(`${cfg} .ce-debug [data-live="d:limit"]`);
+    await soon('the switch reads 1',async()=>await lamp.textContent()==='1 · on');await app.evaluate(()=>{global.__limit=0;});await soon('the switch reads 0',async()=>await lamp.textContent()==='0 · off');
+    await tick('analog','analog|0|');await app.evaluate(async()=>{for(const v of [2.8,1.2]){await new Promise(r=>setTimeout(r,300));global.__pot=v;}});
+    await soon('volts with their range',async()=>await page.textContent(`${cfg} .ce-debug [data-live="a:pot"]`)==='1.200'&&await page.textContent(`${cfg} .ce-debug [data-live="a:pot:seen"]`)==='0.50–2.80 V',5000);
+    await tick('i2c','i2c|0|0',0);await soon('the IMU’s angles',async()=>/Yaw °\s*12\.00[\s\S]*Pitch °\s*-1\.50[\s\S]*Roll °\s*0\.30/.test(await page.innerText(`${cfg} .ce-debug`)));
     await page.screenshot({path:path.join(root,'test-results','configure-live-checks.png')}).catch(()=>{});
-    await page.uncheck(`${cfg} [data-ce-live="i2c|0|0"]`);assert.equal(await text.textContent(),'');
+    await page.uncheck(`${cfg} [data-ce-live="i2c|0|0"]`);assert.equal(await page.locator(`${cfg} .ce-debug`).count(),0,'gone when unticked');
     // D. Setup → Debug: Check cables, at the power the person sets. It warns once, never raises the power by itself, and offers
     // Try again at 80 % for the stiff arm; only that press sends 80 %. Nothing in Setup changes.
     // What Torque keeps, less Debug's own note of which encoders it has seen count (the motors turn here first, since Configure's

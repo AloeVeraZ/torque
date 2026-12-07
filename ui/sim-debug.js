@@ -75,6 +75,10 @@
       <div data-debug-hubs class="cal-debug-hubs" data-idle></div>
       <div class="cal-debug-tools" data-debug-tools hidden><section><canvas data-debug-chart height="160"></canvas><div data-debug-legend class="cal-debug-legend"></div></section></div>`;
     const q=s=>host.querySelector(s);
+    // Setup → Configure shows each device's box under its own port too (portHtml, attach): what paints and drives the boxes
+    // looks in every root. Debug's own parts (status, checks, chart) stay on this page.
+    const roots=[host],ons=[],all=s=>roots.flatMap(r=>[...r.querySelectorAll(s)]),anyShown=()=>roots.some(r=>!!r.offsetParent);
+    const on=(type,fn)=>{ons.push([type,fn]);host.addEventListener(type,fn);};
     let said={text:'Not connected',kind:''};
     const status=(text,kind='')=>{said={text,kind};q('[data-debug-status]').textContent=text;q('[data-debug-dot]').className=`dot${kind?' '+kind:''}`;};
     // ---- what each device is checked with, set on its own box and kept by its name
@@ -168,7 +172,7 @@
     function watchAnalogs(){const base={},most={},fn=(_f,v)=>{for(const a of manifest?.analog||[]){const x=v[`a:${a.n}`];if(!Number.isFinite(x))continue;if(!(a.n in base))base[a.n]=x;most[a.n]=Math.max(most[a.n]||0,Math.abs(x-base[a.n]));}};listeners.add(fn);
       return {done(by){listeners.delete(fn);const moved=Object.keys(most).filter(n=>most[n]>=.15);for(const n of moved){checkSet(n,'pass',`It works. It moved with ${by}, so it is that servo’s encoder.`);foundSet(by,manifest?.crservos?.includes(by)?'crservo':'servo',`a:${n}`,0);}return moved;}};}
     // Every servo off: position servos stop holding, continuous ones stop driving, so whatever they turn moves freely by hand.
-    function releaseServos(){for(const n of manifest?.servos||[])void send(`E\t${n}\t0`);for(const n of manifest?.crservos||[])void send(`C\t${n}\t0`);for(const c of host.querySelectorAll('[data-enable]'))c.checked=false;}
+    function releaseServos(){for(const n of manifest?.servos||[])void send(`E\t${n}\t0`);for(const n of manifest?.crservos||[])void send(`C\t${n}\t0`);for(const c of all('[data-enable]'))c.checked=false;}
     function checkStop(){if(!checkRun)return;checkRun.stop=true;checkRun.answer?.(null);for(const [name,c] of checks)if(c.state==='running'||c.state==='ask')checks.set(name,{state:'idle',text:'Stopped'});void send('X');checkPaint();}
     q('[data-check-all]').onclick=()=>void checkList(devices());
     q('[data-check-markall]').onclick=()=>{for(const d of devices())if(checks.get(d.name)?.state!=='pass'&&answering(d)&&!(checkRun&&checks.get(d.name)?.state==='running'&&checkRun.markName!==d.name))markWorking(d);};
@@ -223,11 +227,17 @@
       mmAskPaint(name);});
     host.addEventListener('input',e=>{const el=e.target;if(el.dataset?.mmPower===undefined)return;const v=Math.min(85,Math.max(5,Math.round(+el.value/5)*5));mmPower.set(el.dataset.mmPower,v);const o=host.querySelector(`[data-mm-power-out="${CSS.escape(el.dataset.mmPower)}"]`);if(o)o.textContent=`${v} %`;});
     function rows(){try{return W().state(project()).rows;}catch{return [];}}
-    function layout(){
-      // With no robot, a sample's boxes show, to look at: {manifest, readout}. Nothing reads or drives them.
-      const smp=manifest?null:sample(),D=H(),m=manifest||smp?.manifest;if(!m){q('[data-debug-hubs]').innerHTML=native?'':'<p class="hint">Live debug needs the installed app and a robot.</p>';q('[data-debug-tools]').hidden=true;return;}
+    // One device's box for Setup → Configure, under its port: '' until Torque Debug sends readings, or when the robot's
+    // configuration has nothing by that name. tag: its type in the configuration, for the words. Painted and driven as here.
+    function portHtml(name,tag){const m=currentSession()&&flowing?manifest:null;if(!m||!name)return '';const {live,tile,onBus}=tiles(m,{read:[{name,tag}],bare:true});
+      if(live.i2c.includes(name))return onBus(name,'');
+      const fam=live.light.includes(name)?'light':['motor','crservo','servo','digital','analog'].find(f=>live[f].includes(name));return fam?tile(fam,name,''):'';}
+    // The boxes for manifest m, each a device: what it reads and how to drive it. used: the devices given a box, for layout.
+    // read: the read configuration's devices ({name, tag}). bare: for another page (Setup → Configure, portHtml), with no port
+    // or name above it (its port says them) and no checks.
+    function tiles(m,{used=new Set(),read=[],bare=false}={}){const D=H();
       const live={motor:m.motors||[],servo:m.servos||[],crservo:m.crservos||[],digital:[...(m.digital||[]),...(m.touch||[])],analog:(m.analog||[]).map(a=>a.n),light:(m.lights||[]).map(l=>l.n),i2c:(m.i2c||[]).map(d=>d.n)};
-      const wiring=W().state(project()).wiring,read=smp?smp.readout:project().calibration?.hub?.readout||[],byName=new Map(rows().filter(r=>r.name).map(r=>[r.name,r])),used=new Set();
+      const byName=new Map(rows().filter(r=>r.name).map(r=>[r.name,r]));
       const types=root.DeckRobotConfig?.DEVICE_TYPES||{},typeName=tag=>Object.values(types).flat().find(([t])=>t===tag)?.[1]||'',tagOf=new Map(read.map(d=>[d.name,d.tag]));
       const familyOf=d=>d.bus!==undefined?'i2c':d.kind==='motor'?'motor':['servo','crservo'].includes(d.kind)||d.tag==='RevBlinkinLedDriver'?'servo':d.kind==='analog'?'analog':['digital','touch'].includes(d.kind)||d.tag==='Led'?'digital':null;
       // A box: its port and name, then what fits the device. Anything that spins has a slider, a positional servo a dial that turns, a light a switch, and a sensor what it reads. Each is checked and set up from its own box.
@@ -235,15 +245,20 @@
       const stat=(label,key,extra='')=>`<div><dt>${label}</dt><dd data-live="${esc(key)}"${extra?'':` data-plot-key="${esc(key)}"`}>—</dd></div>`;
       const spin=(cmd,n)=>`<div class="cal-spin"><input type="range" min="-1" max="1" step="0.01" value="0" data-hold="${cmd}" data-name="${n}" aria-label="Hold to run ${n}: left is reverse, right is forward"><div class="cal-spin-scale"><span>Reverse</span><output data-live="sp:${n}:${cmd}">0%</output><span>Forward</span></div></div>`;
       const tile=(fam,name,port)=>{const row=byName.get(name)||null,n=esc(name),id=`${fam}:${name}`;used.add(id);
-        const head=`<div class="cal-port-head">${port===''?'':`<span class="cal-port-num">${esc(port)}</span>`}<span class="cal-port-who"><b>${n}</b><small>${esc(typeName(tagOf.get(name))||WORDS[fam])}</small></span></div>`,box=(html,check=fam)=>`<div class="cal-port" data-port="${esc(id)}" data-device="${n}" data-check-state="idle">${head}${html}${check?checkHtml(check,name):''}</div>`;
-        if(fam==='motor')return box(`${spin('M',n)}<dl class="cal-stats">${stat('Ticks',`m:${name}:pos`)}${stat('Ticks/s',`m:${name}:vel`)}${stat('RPM',`m:${name}:rpm`,1)}${stat('Amps',`m:${name}:amps`)}</dl><span class="cal-port-flag" data-live="m:${n}:cut"></span><button type="button" class="text-button cal-port-zero" data-reset="${n}">Zero encoder</button><div class="cal-port-cable"><button type="button" class="secondary" data-cable-one="${n}">Check cables</button><p class="cal-cable-text" role="status" data-cable-text="${n}"></p><button type="button" class="secondary" data-cable-retry="${n}" hidden>Try again at 80 %</button></div>`);
+        const head=bare?'':`<div class="cal-port-head">${port===''?'':`<span class="cal-port-num">${esc(port)}</span>`}<span class="cal-port-who"><b>${n}</b><small>${esc(typeName(tagOf.get(name))||WORDS[fam])}</small></span></div>`,box=(html,check=fam)=>`<div class="cal-port" data-port="${esc(id)}" data-device="${n}" data-check-state="idle">${head}${html}${check&&!bare?checkHtml(check,name):''}</div>`;
+        if(fam==='motor')return box(`${spin('M',n)}<dl class="cal-stats">${stat('Ticks',`m:${name}:pos`)}${stat('Ticks/s',`m:${name}:vel`)}${stat('RPM',`m:${name}:rpm`,1)}${stat('Amps',`m:${name}:amps`)}</dl><span class="cal-port-flag" data-live="m:${n}:cut"></span><button type="button" class="text-button cal-port-zero" data-reset="${n}">Zero encoder</button>${bare?'':`<div class="cal-port-cable"><button type="button" class="secondary" data-cable-one="${n}">Check cables</button><p class="cal-cable-text" role="status" data-cable-text="${n}"></p><button type="button" class="secondary" data-cable-retry="${n}" hidden>Try again at 80 %</button></div>`}`);
         if(fam==='crservo')return box(`${spin('C',n)}<dl class="cal-stats">${stat('Power',`c:${name}`)}</dl>`);
-        if(fam==='servo'){const p=settingsOf('servo',name);return box(`${dialHtml(name,p)}<div class="cal-port-set cal-port-goto"><label>Go to<input type="number" min="0" max="${p.range}" step="1" data-slider="off" data-servo-deg="${n}" aria-label="${n}: go to this angle"></label><label>Range<select data-set="range" data-set-kind="servo" data-set-name="${n}">${options(C().SERVO_RANGES,p.range,'°')}</select></label></div><label class="check"><input type="checkbox" data-enable="${n}"> Holding</label><label class="check"><input type="checkbox" data-latch="${n}"> Keep holding if the connection drops</label>`);}
+        if(fam==='servo'){const p=settingsOf('servo',name);return box(`${dialHtml(name,p)}<div class="cal-port-set cal-port-goto"><label>Go to<input type="number" min="0" max="${p.range}" step="1" data-slider="off" data-servo-deg="${n}" aria-label="${n}: go to this angle"></label><label>Range<select data-set="range" data-set-kind="servo" data-set-name="${n}">${options(C().SERVO_RANGES,p.range,'°')}</select></label></div><label class="check"><input type="checkbox" data-enable="${n}" data-live="se:${n}"> Holding</label><label class="check"><input type="checkbox" data-latch="${n}"> Keep holding if the connection drops</label>`);}
         if(fam==='light')return box(`<button type="button" class="cal-switch" role="switch" aria-checked="false" aria-label="${n}" data-light="${n}" data-live="l:${n}"><span class="cal-switch-track"><i></i></span><span data-switch-word>Off</span></button>`,null);
         if(fam==='digital'){const md=row&&D.SENSOR_MODELS[row.model];return box(`<div class="cal-lamp" data-live="d:${n}" data-plot-key="d:${n}" data-active-low="${md?.activeLow||(m.touch||[]).includes(name)?1:0}">—</div><small data-live="d:${n}:edges"></small>`);}
         return box(`<span class="rs-pill warn" data-live="a:${n}:plug" hidden></span><meter min="0" max="${esc(m.analog.find(a=>a.n===name)?.max||3.3)}" data-live="a:${n}:bar"></meter><dl class="cal-stats">${stat('Volts',`a:${name}`)}${stat('Range seen',`a:${name}:seen`,1)}<div><dt>Full range</dt><dd>0–${fix(m.analog.find(a=>a.n===name)?.max||3.3)} V</dd></div>${row&&D.SENSOR_MODELS[row.model]?stat('Means',`a:${name}:means`,1):''}</dl>`);};
       // I2C devices set themselves up, so each bus only says whether what is configured on it answers the hub, and what else does.
       const onBus=(name,label)=>{const seen=(m.i2c||[]).find(x=>x.n===name);return `<div class="cal-bus-device" data-device="${esc(name)}"><span class="cal-port-who"><b>${esc(name)}</b>${label?`<small>${esc(label)}</small>`:''}</span>${seen?`<span class="rs-pill" data-live="ib:${esc(name)}">${flowing?'Checking…':I2C_IDLE}</span><dl class="cal-stats" data-live="il:${esc(name)}" hidden></dl>${live.light.includes(name)?`<button type="button" class="cal-switch" role="switch" aria-checked="false" aria-label="${esc(name)}" data-light="${esc(name)}" data-live="l:${esc(name)}"><span class="cal-switch-track"><i></i></span><span data-switch-word>Off</span></button>`:''}`:'<span class="rs-pill">In the configuration</span>'}</div>`;};
+      return {live,tile,onBus,familyOf,typeName};}
+    function layout(){
+      // With no robot, a sample's boxes show, to look at: {manifest, readout}. Nothing reads or drives them.
+      const smp=manifest?null:sample(),D=H(),m=manifest||smp?.manifest;if(!m){q('[data-debug-hubs]').innerHTML=native?'':'<p class="hint">Live debug needs the installed app and a robot.</p>';q('[data-debug-tools]').hidden=true;return;}
+      const wiring=W().state(project()).wiring,read=smp?smp.readout:project().calibration?.hub?.readout||[],used=new Set(),{live,tile,onBus,familyOf,typeName}=tiles(m,{used,read});
       if(m.controller==='motionmodule'){q('[data-debug-hubs]').innerHTML=mmCards(m,tile);q('[data-debug-tools]').hidden=true;for(const k of plot)host.querySelector(`[data-plot-key="${CSS.escape(k)}"]`)?.classList.add('plotted');paint(true);return;}
       const hubAt=hub=>hub==='control'?173:wiring.hubs[hub]?.address,buses=(hub,on)=>{if(D.hubSpec(hub)?.i2c===0)return '';const row=b=>{const here=on.filter(d=>d.bus===b);return `<div class="cal-port cal-bus" data-bus="${esc(hub)}:${b}"><div class="cal-port-head"><span class="cal-port-num">${b}</span><span class="cal-port-who"><b>Bus ${b}</b>${here.length?'':'<small>Nothing configured</small>'}</span></div>${here.map(d=>{used.add(`i2c:${d.name}`);return onBus(d.name,typeName(d.tag));}).join('')}<span class="rs-pill warn" data-live="ix:${hubAt(hub)}:${b}" hidden></span></div>`;};return `<div class="cal-port-group"><h4>I2C buses</h4><div class="cal-buses">${[0,1,2,3].map(row).join('')}</div></div>`;};
       {const withMotors=new Set(read.filter(d=>familyOf(d)==='motor').map(d=>d.hub));cablePorts=new Map(read.filter(d=>familyOf(d)==='motor').map(d=>[d.name,`${withMotors.size>1?`${D.hubName(d.hub,wiring)} `:''}port ${d.port}`]));}
@@ -273,28 +288,29 @@
       return out;}
     // Nothing is drawn while this panel is hidden, and readings can come 50 times a second. What it missed is drawn as it shows again (below), from what event kept.
     let paintMissed=false;
-    if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(mmSpin&&!host.offsetParent)stopAll();if(paintMissed&&host.offsetParent)paint(true);}).observe(host);
+    const resized=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(mmSpin&&!host.offsetParent)stopAll();if(paintMissed&&anyShown())paint(true);}):null;resized?.observe(host);
     // Nothing is running, so nothing here is being asked: the buses say so, and what could only come from the robot goes away.
     function idlePaint(){const box=q('[data-debug-hubs]');box.toggleAttribute('data-idle',true);for(const el of box.querySelectorAll('[data-live^="ib:"]')){el.textContent=I2C_IDLE;el.className='rs-pill';}for(const el of box.querySelectorAll('[data-live^="ix:"],[data-live^="ax:"],[data-live^="il:"],[data-live$=":plug"]'))el.hidden=true;const v=q('[data-live="bat:v"]'),bar=q('[data-live="bat:v:bar"]');v.textContent='—';bar.value=8;}
     function paint(force){
-      if(!host.offsetParent){paintMissed=true;return;}paintMissed=false;
+      if(!anyShown()){paintMissed=true;return;}paintMissed=false;
       if(!flowing)return idlePaint();
       const now=performance.now();if(!force&&now-lastPaint<66){if(!paintQueued){paintQueued=true;requestAnimationFrame(()=>{paintQueued=false;paint(true);});}return;}lastPaint=now;
       q('[data-debug-hubs]').toggleAttribute('data-idle',false);
       const f=frame,m=manifest;if(!f||!m)return;const D=H(),byName=new Map(rows().map(r=>[r.name,r])),v=values(f);
       if(m.controller==='motionmodule')q('[data-debug-stats]').textContent=`Robot clock ${fix(f.t/1000,1)} s`;else q('[data-debug-stats]').textContent=`Loop ${fix(f.loop,1)} ms · battery ${fix(f.v,2)} V · robot clock ${fix(f.t/1000,1)} s${f.q?` · step test on ${f.q.actuator}: target ${fix(f.q.target,1)}, error ${fix(f.q.error,1)}, power ${fix(f.q.out,2)}`:''}`;
-      for(const el of host.querySelectorAll('[data-live]')){const key=el.dataset.live,[kind,name,field]=key.split(':');
+      for(const el of all('[data-live]')){const key=el.dataset.live,[kind,name,field]=key.split(':');
         if(kind==='m'){const row=byName.get(name),cpr=D.MODELS[row?.model]?.cpr;
           if(field==='rpm')el.textContent=cpr&&finite(v[`m:${name}:vel`])?fix(v[`m:${name}:vel`]/cpr*60,0):'—';else if(field==='cut')el.textContent=v[`m:${name}:cut`]?'The hub cut its power because it drew too much current. Move its slider to run it again.':'';
           else el.textContent=field==='pos'?(v[key]??'—'):fix(v[key],field==='amps'?2:0);}
         else if(kind==='s'||kind==='c')el.textContent=fix(v[key],3);
         else if(kind==='sp'){const power=field==='M'?v[`m:${name}:power`]:v[`c:${name}`],slider=el.closest('.cal-spin').querySelector('input');if(slider!==held&&finite(power)&&performance.now()-releasedAt>300)slider.value=power;spinFill(slider);el.textContent=`${Math.round(+slider.value*100)}%`;}
+        else if(kind==='se'){if(document.activeElement!==el&&v[`s:${name}:on`]!==undefined)el.checked=!!v[`s:${name}:on`];}// Holding follows what the robot says
         else if(kind==='sd'){if(el!==dialing&&finite(v[`s:${name}`]))dialSet(el,v[`s:${name}`]*+el.dataset.range);}
         else if(kind==='l'){const on=!!f.l?.[m.lights.findIndex(x=>x.n===name)];el.setAttribute('aria-checked',String(on));el.querySelector('[data-switch-word]').textContent=on?'On':'Off';}
         else if(kind==='iv'){const x=f.i?.[m.i2c.findIndex(d=>d.n===name)]?.v?.[field];el.textContent=typeof x==='number'?fix(x,2):x===undefined||x===null?'—':typeof x==='boolean'?(x?'Yes':'No'):String(x);}
         else if(kind==='il'){const i=m.i2c.findIndex(d=>d.n===name),r=f.i?.[i]?.v,keys=r&&f.on?.[i]!==0&&f.on?.[i]!==-1?Object.keys(r):[],sig=keys.join();el.hidden=!keys.length;if(el.dataset.keys!==sig){el.dataset.keys=sig;el.innerHTML=keys.map(x=>`<div><dt>${esc(i2cLabel(m.i2c[i]?.k,x))}</dt><dd data-live="iv:${esc(name)}:${esc(x)}"${typeof r[x]==='number'?` data-plot-key="i:${esc(name)}:${esc(x)}"`:''}>—</dd></div>`).join('');for(const k of plot)el.querySelector(`[data-plot-key="${CSS.escape(k)}"]`)?.classList.add('plotted');}}
         else if(kind==='bat'){const [,,,bar]=key.split(':');if(bar)el.value=finite(f.v)?f.v:0;else el.textContent=fix(f.v,2);}
-        else if(kind==='d'){if(field==='edges'){el.textContent=edges[name]?`${edges[name]} changes`:'';continue;}const raw=v[`d:${name}`],low=el.dataset.activeLow==='1';el.textContent=raw===undefined?'—':`${raw?'HIGH':'LOW'} · ${low?(raw?'released':'pressed'):(raw?'on':'off')}`;el.dataset.on=raw===undefined?'':String(low?!raw:!!raw);}
+        else if(kind==='d'){if(field==='edges'){el.textContent=edges[name]?`${edges[name]} changes`:'';continue;}const raw=v[`d:${name}`],low=el.dataset.activeLow==='1';el.textContent=raw===undefined?'—':`${raw?1:0} · ${low?(raw?'released':'pressed'):(raw?'on':'off')}`;el.dataset.on=raw===undefined?'':String(low?!raw:!!raw);}
         else if(kind==='a'){const val=v[`a:${name}`],row=byName.get(name),md=row&&D.SENSOR_MODELS[row.model];
           if(field==='plug'){const i=m.analog.findIndex(a=>a.n===name),recent=frames.slice(-100).map(x=>x.a?.[i]),low=recent.length>=25&&recent.every(x=>finite(x)&&x<=ANALOG_EMPTY);el.textContent='Reads 0 V: probably not plugged in';el.hidden=!low;}
           else if(field==='bar')el.value=finite(val)?val:0;else if(field==='means')el.textContent=analogMeaning(md,val,m.analog.find(a=>a.n===name)?.max)||'—';else if(field==='seen')el.textContent=seen[name]?`${fix(seen[name][0])}–${fix(seen[name][1])} V`:'—';else el.textContent=fix(val,3);}
@@ -401,8 +417,8 @@
     function problem(text){problemText=text||'';if(problemText)status(problemText,'error');buttons();}
     q('[data-debug-retry]').onclick=()=>{problemText='';buttons();retry();};
     // STOP: everything off, whatever is going on. Space does the same anywhere on this tab, as it stops an op mode on a Driver Station.
-    function zeroHolds(){releasedAt=performance.now();for(const s of host.querySelectorAll('[data-hold]')){s.value=0;spinFill(s);}held=null;}
-    function stopAll(){const told=!!checkRun;dialing=null;checkStop();cableStop();mmSpinStop();zeroHolds();for(const c of host.querySelectorAll('[data-enable]'))c.checked=false;if(!told)void send('X');}
+    function zeroHolds(){releasedAt=performance.now();for(const s of all('[data-hold]')){s.value=0;spinFill(s);}held=null;}
+    function stopAll(){const told=!!checkRun;dialing=null;checkStop();cableStop();mmSpinStop();zeroHolds();for(const c of all('[data-enable]'))c.checked=false;if(!told)void send('X');}
     q('[data-debug-stopall]').onclick=stopAll;
     document.addEventListener('visibilitychange',()=>{if(mmSpin&&document.hidden)stopAll();});
     document.addEventListener('keydown',e=>{if(e.code!=='Space'||e.repeat||!running||!host.offsetParent||e.target?.matches?.('textarea,[contenteditable],input:not([type]),input[type=text]'))return;e.preventDefault();e.stopPropagation();stopAll();},true);
@@ -423,24 +439,24 @@
     function dialHtml(name,p){const half=p.range/2,arc=`M${dialPoint(-half)} A46 46 0 ${half>90?1:0} 1 ${dialPoint(half)}`,n=esc(name);return `<div class="cal-dial" role="slider" tabindex="0" data-dial="${n}" data-range="${p.range}" data-live="sd:${n}" data-unset aria-label="${n}: turn to set its angle" aria-valuemin="0" aria-valuemax="${p.range}" aria-valuenow="0"><svg viewBox="0 0 120 120" aria-hidden="true"><path class="cal-dial-track" d="${arc}"/><path class="cal-dial-fill" d="${arc}" pathLength="100" stroke-dasharray="0 100"/><g class="cal-dial-knob" transform="rotate(0 60 60)"><line x1="60" y1="26" x2="60" y2="14"/><circle cx="60" cy="14" r="7"/></g></svg><output class="cal-dial-value">—</output></div>`;}
     function dialSet(el,deg){const range=+el.dataset.range,d=Math.max(0,Math.min(range,deg));el.removeAttribute('data-unset');el.setAttribute('aria-valuenow',String(Math.round(d)));el.querySelector('.cal-dial-knob').setAttribute('transform',`rotate(${(d-range/2).toFixed(1)} 60 60)`);el.querySelector('.cal-dial-fill').setAttribute('stroke-dasharray',`${(d/range*100).toFixed(2)} 100`);el.querySelector('output').textContent=`${Math.round(d)}°`;}
     const dialAngle=(el,e)=>{const r=el.getBoundingClientRect(),range=+el.dataset.range,half=range/2,a=Math.atan2(e.clientX-(r.left+r.width/2),-(e.clientY-(r.top+r.height/2)))*180/Math.PI;return Math.max(-half,Math.min(half,a))+half;};
-    function servoTo(name,deg,range,force){if(cableBusy())return;const now=performance.now();if(!force&&now-sentAt<40)return;sentAt=now;void send(`S\t${name}\t${C().position(deg,range).toFixed(3)}`);const c=host.querySelector(`[data-enable="${CSS.escape(name)}"]`);if(c)c.checked=true;}
+    function servoTo(name,deg,range,force){if(cableBusy())return;const now=performance.now();if(!force&&now-sentAt<40)return;sentAt=now;void send(`S\t${name}\t${C().position(deg,range).toFixed(3)}`);for(const c of all(`[data-enable="${CSS.escape(name)}"]`))c.checked=true;}
     let dialing=null;
     const dialTurn=(el,deg,force)=>{dialSet(el,deg);servoTo(el.dataset.dial,+el.getAttribute('aria-valuenow'),+el.dataset.range,force);};
-    host.addEventListener('pointerdown',e=>{const el=e.target.closest?.('[data-dial]');if(!el||!running)return;dialing=el;el.setPointerCapture?.(e.pointerId);dialTurn(el,dialAngle(el,e),true);});
-    host.addEventListener('pointermove',e=>{if(!dialing)return;const deg=dialAngle(dialing,e),now=+dialing.getAttribute('aria-valuenow'),range=+dialing.dataset.range;if(Math.abs(deg-now)>range/2)return;dialTurn(dialing,deg);});// across the gap at the bottom it would jump end to end
+    on('pointerdown',e=>{const el=e.target.closest?.('[data-dial]');if(!el||!running)return;dialing=el;el.setPointerCapture?.(e.pointerId);dialTurn(el,dialAngle(el,e),true);});
+    on('pointermove',e=>{if(!dialing)return;const deg=dialAngle(dialing,e),now=+dialing.getAttribute('aria-valuenow'),range=+dialing.dataset.range;if(Math.abs(deg-now)>range/2)return;dialTurn(dialing,deg);});// across the gap at the bottom it would jump end to end
     for(const type of ['pointerup','pointercancel'])document.addEventListener(type,()=>{if(!dialing)return;const el=dialing;dialing=null;servoTo(el.dataset.dial,+el.getAttribute('aria-valuenow'),+el.dataset.range,true);});
-    host.addEventListener('keydown',e=>{const el=e.target.closest?.('[data-dial]');if(!el||!running)return;const step={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:10,PageDown:-10}[e.key],now=+el.getAttribute('aria-valuenow'),to=e.key==='Home'?0:e.key==='End'?+el.dataset.range:step?now+step:null;if(to===null)return;e.preventDefault();dialTurn(el,to,true);});
-    host.addEventListener('pointerdown',e=>{const el=e.target.closest?.('[data-hold]');if(el)held=el;});
-    host.addEventListener('input',e=>{const el=e.target;if(el.dataset.hold){held=el;spinFill(el);holdSend(el);}});
+    on('keydown',e=>{const el=e.target.closest?.('[data-dial]');if(!el||!running)return;const step={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:10,PageDown:-10}[e.key],now=+el.getAttribute('aria-valuenow'),to=e.key==='Home'?0:e.key==='End'?+el.dataset.range:step?now+step:null;if(to===null)return;e.preventDefault();dialTurn(el,to,true);});
+    on('pointerdown',e=>{const el=e.target.closest?.('[data-hold]');if(el)held=el;});
+    on('input',e=>{const el=e.target;if(el.dataset.hold){held=el;spinFill(el);holdSend(el);}});
     for(const type of ['pointerup','pointercancel'])document.addEventListener(type,()=>{if(held)release(held);});
-    host.addEventListener('keyup',e=>{if(e.target.dataset?.hold)release(e.target);});
-    host.addEventListener('focusout',e=>{if(e.target.dataset?.hold)release(e.target);});
-    host.addEventListener('change',e=>{const el=e.target,d=el.dataset;if(d.cablePower!==undefined){const v=Number(el.value);cablePower=Number.isFinite(v)?Math.min(85,Math.max(5,Math.round(v/5)*5))/100:cablePower;el.value=String(pct(cablePower));cablePaint();return;}if(d.enable)void send(`E\t${d.enable}\t${el.checked?1:0}`);else if(d.latch)void send(`L\t${d.latch}\t${el.checked?1:0}`);
-      else if(d.servoDeg!==undefined){const dial=host.querySelector(`[data-dial="${CSS.escape(d.servoDeg)}"]`);if(dial&&el.value!==''&&running)dialTurn(dial,+el.value,true);}
-      else if(d.set){const name=d.setName;setSetting(d.setKind,name,{[d.set]:+el.value});const p=settingsOf(d.setKind,name);if(d.set==='range'){const dial=host.querySelector(`[data-dial="${CSS.escape(name)}"]`),go=host.querySelector(`[data-servo-deg="${CSS.escape(name)}"]`);if(dial)dial.outerHTML=dialHtml(name,p);if(go)go.max=p.range;}const box=host.querySelector(`[data-set-box="${CSS.escape(name)}"]`);if(box)box.innerHTML=setHtml(d.setKind,name);checkPaint();paint(true);}});
+    on('keyup',e=>{if(e.target.dataset?.hold)release(e.target);});
+    on('focusout',e=>{if(e.target.dataset?.hold)release(e.target);});
+    on('change',e=>{const el=e.target,d=el.dataset;if(d.cablePower!==undefined){const v=Number(el.value);cablePower=Number.isFinite(v)?Math.min(85,Math.max(5,Math.round(v/5)*5))/100:cablePower;el.value=String(pct(cablePower));cablePaint();return;}if(d.enable)void send(`E\t${d.enable}\t${el.checked?1:0}`);else if(d.latch)void send(`L\t${d.latch}\t${el.checked?1:0}`);
+      else if(d.servoDeg!==undefined){const dial=el.closest('[data-port]')?.querySelector(`[data-dial="${CSS.escape(d.servoDeg)}"]`);if(dial&&el.value!==''&&running)dialTurn(dial,+el.value,true);}
+      else if(d.set){const name=d.setName;setSetting(d.setKind,name,{[d.set]:+el.value});const p=settingsOf(d.setKind,name);if(d.set==='range'){for(const dial of all(`[data-dial="${CSS.escape(name)}"]`))dial.outerHTML=dialHtml(name,p);for(const go of all(`[data-servo-deg="${CSS.escape(name)}"]`))go.max=p.range;}const box=host.querySelector(`[data-set-box="${CSS.escape(name)}"]`);if(box)box.innerHTML=setHtml(d.setKind,name);checkPaint();paint(true);}});
     // Holding a slider keeps sending, so a held slider never times out on the robot.
     setInterval(()=>{if(held&&running)holdSend(held,true);},150);
-    host.addEventListener('click',e=>{const r=e.target.closest('[data-reset]');if(r){void send(`R\t${r.dataset.reset}`);return;}
+    on('click',e=>{const r=e.target.closest('[data-reset]');if(r){void send(`R\t${r.dataset.reset}`);return;}
       const l=e.target.closest('[data-light]');if(l){void send(`G\t${l.dataset.light}\t${l.getAttribute('aria-checked')==='true'?0:1}`);return;}
       const p=e.target.closest('[data-plot-key]');if(p){const k=p.dataset.plotKey;if(plot.has(k))plot.delete(k);else if(plot.size<5)plot.add(k);p.classList.toggle('plotted',plot.has(k));chart();if(!plot.size)q('[data-debug-legend]').innerHTML='';}});
     // Half a second of quiet, the pulse (M, C: power; S: position), then 0.6 s after: every input that moved beyond three
@@ -474,6 +490,7 @@
     function begin(){if(running||starting||going||installing)return;return start();}
     return {reloadStored,begin,found:()=>found.slice(),sensing:()=>JSON.parse(JSON.stringify(sensing)),recheck,ready:()=>onRobot===true,known:()=>onRobot!==null,event,layout,start,run,install,stop,unplugged,wanted,prepare,warm:(ms,hold=0)=>{warmUntil=Date.now()+ms;holdUntil=Date.now()+hold;},send,pulse:pulseWatch,record,running:()=>running&&currentSession(),syncTarget,shown:()=>!!host.offsetParent||!!alsoWanted(),problem,say:text=>status(text,''),
       // Torque's own again (see auto): whatever a test claimed it for ended when its page did.
+      portHtml,attach(el){if(!el||roots.includes(el))return;roots.push(el);for(const [type,fn] of ons)el.addEventListener(type,fn);resized?.observe(el);},
       release(){if(!running||!currentSession()||auto)return;auto=true;void api.robotLink('debug-release',{session:session.id}).catch(()=>{});},state:()=>({running:running&&currentSession(),starting:starting||going,installing,auto,ended:lastEnd,...said}),latest:()=>({manifest:currentSession()?manifest:null,frame:currentSession()?frame:null}),values:()=>values(currentSession()?frame:null),onCamera(fn){cameraListeners.add(fn);return ()=>cameraListeners.delete(fn);},onEnd(fn){endListeners.add(fn);return ()=>endListeners.delete(fn);},listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);}};
   }
   root.DeckLiveDebug={create,analogMeaning,i2cState,strayI2c,strayI2cWords,strayAnalog,strayAnalogWords};

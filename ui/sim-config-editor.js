@@ -139,7 +139,7 @@
   // servos and live readings said(device), live(device), key(device)}, from create. state: ok, fix or unknown.
   const fillOf=p=>`${(p-20)/.8}%`;
   function checkHtml(d,port,check){if(!check)return '';const r=check.result(d),now=check.now(d),off=check.off||check.busy,p=check.power(d);
-    return `<span class="ce-check"><button type="button" class="secondary" data-ce-motor-check="${port}"${off?' disabled':''}${check.off?` title="${esc(check.off)}"`:''}>Check</button><label class="ce-power">Power<input type="range" min="20" max="100" step="5" value="${p}" data-ce-power="${port}" style="--fill:${fillOf(p)}"${check.busy?' disabled':''}><output>${p} %</output></label><span class="ce-check-result" role="status"${now?' data-state="checking"':r?` data-state="${r.state||'unknown'}"`:''}>${now?'Checking…':r?esc(r.text):''}</span></span>`;}
+    return `<span class="ce-check"><button type="button" class="secondary" data-ce-motor-check="${port}"${off?' disabled':''}${check.off?` title="${esc(check.off)}"`:''}>Check</button><label class="ce-power">Power<input type="range" min="20" max="100" step="5" value="${p}" data-ce-power="${port}"${check.busy?' disabled':''}><output>${p} %</output></label><span class="ce-check-result" role="status"${now?' data-state="checking"':r?` data-state="${r.state||'unknown'}"`:''}>${now?'Checking…':r?esc(r.text):''}</span></span>`;}
   const checkBar=check=>check?`<div class="ce-check-bar">${check.busy?'<button type="button" class="secondary" data-ce-motors-stop>Stop checking</button>':`<button type="button" class="secondary" data-ce-motors-check${check.off?' disabled':''}>Check motors</button>`}<p class="hint">${esc(check.off||'Check runs one motor for about a second at the power beside it, and Check motors runs each in turn. Put the robot on a stand with its wheels off the ground first.')}</p></div>`:'';
   // Robot uses it as, on a motor, servo, analog or digital port and on an I2C device the robot does not use for heading or
   // position: which of Setup's devices it is (portRole: DeckWiring.portRoles, from ui/simulation.js). Picking one gives that
@@ -150,11 +150,14 @@
   const PWM_ENDS={Servo:[600,2400],ServoFullRange:[500,2500],ContinuousRotationServo:[600,2400]};
   function servoHtml(d,check){const ends=PWM_ENDS[d.tag];if(!check||!ends||!String(d.name).trim())return '';const off=check.off||check.busy;
     return `<div class="ce-details" data-ce-key="${esc(check.key(d))}"><span class="ce-check">${ends.map((us,i)=>`<button type="button" class="secondary" data-ce-servo="${d.port}|${i}"${off?' disabled':''}${check.off?` title="${esc(check.off)}"`:''}>${i?'Maximum':'Minimum'} PWM, ${us} µs</button>`).join('')}<span class="ce-check-result" role="status">${esc(check.said(d))}</span></span></div>`;}
-  // A digital, analog or IMU device's live reading, beside its Check while that is ticked (check.live(device)).
-  const SPof=()=>globalThis.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null);
-  const readable=d=>d.family==='analog'||d.family==='digital'&&d.tag!=='Led'||d.family==='i2c'&&!!SPof()?.kindOfTag(d.tag);
-  function liveHtml(d,check){if(!check||!readable(d)||!String(d.name).trim())return '';const on=check.live(d),id=`ce-live-${d.family}-${d.port}${d.bus!==undefined?'-'+d.bus:''}`,key=esc(check.key(d));
-    return `<div class="ce-details" data-ce-key="${key}"><label class="ce-switch" for="${id}">Check<input type="checkbox" id="${id}" data-ce-live="${useKey(d)}"${on?' checked':''}${check.off&&!on?' disabled':''}${check.off?` title="${esc(check.off)}"`:''}></label><span class="ce-check-result reading" data-ce-live-text="${key}">${on?'…':''}</span></div>`;}
+  // Setup → Debug's box for the device, under its port (check.box(device): its readings and how to drive it, '' until Torque
+  // Debug sends readings). A digital, analog or I2C device shows it while its Check is ticked (check.live(device)); motors,
+  // servos and lights always do. Only once the port is as the robot has it (check.saved), since the robot finds it by name.
+  const readable=d=>d.family==='analog'||d.family==='i2c'||d.family==='digital'&&d.tag!=='Led';
+  function liveHtml(d,check){if(!check||!String(d.name).trim())return '';const key=esc(check.key(d)),box=check.saved?check.box(d):'';
+    if(!readable(d))return box?`<div class="ce-debug" data-ce-key="${key}">${box}</div>`:'';
+    const on=check.live(d),id=`ce-live-${d.family}-${d.port}${d.bus!==undefined?'-'+d.bus:''}`;
+    return `<div class="ce-details" data-ce-key="${key}"><label class="ce-switch" for="${id}">Check<input type="checkbox" id="${id}" data-ce-live="${useKey(d)}"${on?' checked':''}${check.off&&!on?' disabled':''}${check.off?` title="${esc(check.off)}"`:''}></label></div>${on?`<div class="ce-debug" data-ce-key="${key}">${box||`<p class="hint">${esc(check.waiting(d))}</p>`}</div>`:''}`;}
   function useSelect(d,use){if(!use||!use.list.length&&!use.now)return '';const id=`ce-use-${d.family}-${d.port}${d.bus!==undefined?'-'+d.bus:''}`;
     return `<div class="ce-role"><label for="${id}">Robot uses it as</label><select id="${id}" data-ce-use="${useKey(d)}"><option value=""${use.now?'':' selected'}>Not one of Setup’s devices</option>${use.list.map(r=>`<option value="${esc(r.key)}"${r.key===use.now?' selected':''}>${esc(r.label)}</option>`).join('')}</select></div>${(use.problems||[]).map(t=>`<p class="cal-debug-warn ce-port-note">${esc(t)}</p>`).join('')}`;}
   // The left side, with a family open: its ports.
@@ -169,7 +172,7 @@
       return `<div class="ce-ports">${list.map((d,i)=>`<div class="ce-port used"><span class="ce-no">Port ${i}</span>${pick(`data-ce-i2c="${d.port}"`,'i2c',d.tag,`${h.name} I2C bus ${e.bus} device ${i}`)}${nameBox(d,`ce-name-i2c-${d.port}`,`I2C bus ${e.bus} device ${i}`)}<button type="button" class="secondary ce-del" data-ce-remove="${d.port}">Delete</button>${roleSelect(d,h,roleOf)||useSelect(d,portRole?.(d,h,e.hubs))}${liveHtml(d,check)}</div>`).join('')||'<p class="hint">No devices on this bus. Press Add for each sensor plugged into it.</p>'}</div><button type="button" class="secondary ce-add" data-ce-add>Add</button>`;}
     return `${f==='digital'?'<p class="hint">A REV Touch Sensor reads on the odd channel of each digital connector (1, 3, 5, 7).</p>':''}${f==='motor'?checkBar(check):''}<div class="ce-ports">${Array.from({length:R.PORT_COUNT[f]},(_,port)=>{const d=e.devices.find(x=>sameHub(x,h)&&x.family===f&&x.port===port);
       const use=d?portRole?.(d,h,e.hubs):null;
-      return `<div class="ce-port${d?' used':''}"><span class="ce-no">Port ${port}</span>${pick(`data-ce-type="${port}"`,f,d?.tag,`${h.name} ${SINGULAR[f]} port ${port}`)}${d?nameBox(d,`ce-name-${port}`,`${SINGULAR[f]} port ${port}`):'<span class="ce-empty">No device attached</span>'}${d?useSelect(d,use):''}${d&&f==='motor'?details(d,port,use,check):''}${d&&f==='servo'?servoHtml(d,check):''}${d&&f!=='motor'?liveHtml(d,check):''}</div>`;}).join('')}</div>`;}
+      return `<div class="ce-port${d?' used':''}"><span class="ce-no">Port ${port}</span>${pick(`data-ce-type="${port}"`,f,d?.tag,`${h.name} ${SINGULAR[f]} port ${port}`)}${d?nameBox(d,`ce-name-${port}`,`${SINGULAR[f]} port ${port}`):'<span class="ce-empty">No device attached</span>'}${d?useSelect(d,use):''}${d&&f==='motor'?details(d,port,use,check):''}${d&&f==='servo'?servoHtml(d,check):''}${d?liveHtml(d,check):''}</div>`;}).join('')}</div>`;}
   // What Setup has that no port of this configuration is used as yet, under the hub's list of ports. Nothing stops Save.
   // u: {list, problems}, the problems being about ports of this hub that have nothing on them here.
   const unplacedHtml=u=>`${u?.list?.length?`<p class="hint ce-unplaced" data-ce-unplaced>Not on a port in this configuration yet: ${esc(u.list.join(', '))}. Open the port each one is plugged into and pick it under Robot uses it as.</p>`:''}${(u?.problems||[]).map(t=>`<p class="cal-debug-warn ce-unplaced" data-ce-loose>${esc(t)}</p>`).join('')}`;
@@ -192,10 +195,11 @@
     const checks=new Map();let checking=null,checkRun=false;
     const checkKey=d=>[api.motorCheck?.robot?.()||'',edit?.name,d.module?.portal,d.module?.address,d.port,String(d.name).trim(),d.tag].join('|');
     // Each motor's power for Check, in %, kept by its port; servos' last words and the live readings, kept by device.
-    const powers=new Map(),servos=new Map(),lives=new Map();let spinning=false,warned=false,session=null;
+    const powers=new Map(),servos=new Map(),lives=new Set();let spinning=false,warned=false,session=null;
     const powerKey=d=>[d.module?.portal,d.module?.address,d.port].join('|'),liveKey=d=>[checkKey(d),d.family,d.bus??''].join('|');
-    function checkView(){if(!api.motorCheck||!edit?.family)return null;const off=api.motorCheck.off?.()||(busy?'Wait for the save to finish.':moved(edit,edit.family)?'Save first, so the robot has the names and ports shown here. Then check them.':'');
-      return {off,busy:checkRun||spinning,now:d=>checkRun&&checking===checkKey(d),result:d=>checks.get(checkKey(d))||null,power:d=>powers.get(powerKey(d))??20,said:d=>servos.get(liveKey(d))||'',live:d=>lives.has(liveKey(d)),key:liveKey};}
+    function checkView(){if(!api.motorCheck||!edit?.family)return null;const changed=moved(edit,edit.family),off=api.motorCheck.off?.()||(busy?'Wait for the save to finish.':changed?'Save first, so the robot has the names and ports shown here. Then check them.':'');
+      return {off,busy:checkRun||spinning,saved:!changed&&!busy,now:d=>checkRun&&checking===checkKey(d),result:d=>checks.get(checkKey(d))||null,power:d=>powers.get(powerKey(d))??20,said:d=>servos.get(liveKey(d))||'',live:d=>lives.has(liveKey(d)),key:liveKey,
+        box:d=>api.motorCheck.box?.(String(d.name).trim(),d.tag)||'',waiting:d=>api.motorCheck.manifest?.()?`Torque Debug has nothing named “${String(d.name).trim()}”. Press Save, then tick Check again.`:'Waiting for Torque Debug to send readings…'};}
     // The robot checks the devices its saved configuration has: one named, typed or placed differently here is not on it yet.
     const rowsOf=(list,f)=>list.filter(d=>d.family===f).map(d=>[d.module?.portal,d.module?.address,!!d.module?.servoHub,d.port,d.bus??'',String(d.name).trim(),d.tag].join('|')).sort().join('\n');
     const moved=(e,f)=>rowsOf(e.devices,f)!==rowsOf(load(e.name,e.xml,e.portals).devices,f);
@@ -213,23 +217,15 @@
           onStart:n=>{checking=keys.get(n);render();},onEach:x=>{checks.set(keys.get(x.name),x);checking=null;render();}});
         const stopped=out.find(x=>x.stopped);if(stopped)note=stopped.why;}
       catch(e){note=e.message;}finally{checkRun=false;checking=null;if(!session)api.motorCheck.end();render();}}
-    // Servos and live readings share one stretch of Torque Debug: from the first press or tick until none is left on the screen,
+    // A servo's ends take one stretch of Torque Debug: from the first press until no servo pressed is left on the screen,
     // Configure is left or hidden, or Torque Debug ends. Then every servo lets go (X).
     async function sessionStart(){if(session)return true;try{await api.motorCheck.ready();}catch(e){note=e.message;render();return false;}if(session)return true;
-      session={moved:false,painted:0,off:[api.motorCheck.listen(frameIn),api.motorCheck.onEnd(()=>sessionEnd('Torque Debug ended on the robot, so the checks stopped.'))]};return true;}
-    function sessionEnd(why=''){if(!session)return;const s=session;session=null;for(const off of s.off)off();if(s.moved)void api.motorCheck.send('X');lives.clear();servos.clear();if(why)note=why;if(!checkRun)api.motorCheck.end();render();}
-    // Readings come up to 50 times a second: an analog input's lowest and highest take each, the words are written ten times a second.
-    function frameIn(_f,v){if(!api.motorCheck.shown())return sessionEnd();for(const x of lives.values()){const a=v[`a:${x.name}`];if(x.family==='analog'&&Number.isFinite(a)){x.lo=Math.min(x.lo,a);x.hi=Math.max(x.hi,a);}}
-      const now=performance.now();if(now-session.painted<100)return;session.painted=now;paint(v);}
-    function liveText(x,v){const n=x.name,f=(y,d=1)=>Number.isFinite(y)?y.toFixed(d):'—',none=`Torque Debug has nothing named “${n}”. Press Save, then tick Check again.`;
-      if(x.family==='digital'){const y=v[`d:${n}`];return y===undefined?none:x.tag==='RevTouchSensor'?`${y} · ${y?'not pressed':'pressed'}`:String(y);}
-      if(x.family==='analog'){const y=v[`a:${n}`];return y===undefined?none:`${f(y,2)} V now · ${f(x.lo,2)} to ${f(x.hi,2)} V so far`;}
-      if(v[`i:${n}:yaw`]!==undefined)return `Yaw ${f(v[`i:${n}:yaw`])}° · Pitch ${f(v[`i:${n}:pitch`])}° · Roll ${f(v[`i:${n}:roll`])}°`;
-      if(v[`i:${n}:h`]!==undefined)return `Heading ${f(v[`i:${n}:h`])}°`;
-      return api.motorCheck.manifest()?.i2c?.some(d=>d.n===n)?'No angles from it yet.':none;}
-    function paint(v){for(const el of box.querySelectorAll('[data-ce-live-text]')){const x=lives.get(el.dataset.ceLiveText),t=x?liveText(x,v):'';if(el.textContent!==t)el.textContent=t;}}
-    async function liveSet(d,on){const k=liveKey(d);if(!on){lives.delete(k);render();return;}lives.set(k,{name:String(d.name).trim(),family:d.family,tag:d.tag,lo:Infinity,hi:-Infinity});render();
-      if(!await sessionStart()){lives.delete(k);render();}}
+      session={moved:false,off:[api.motorCheck.listen(frameIn),api.motorCheck.onEnd(()=>sessionEnd('Torque Debug ended on the robot, so the checks stopped.'))]};return true;}
+    function sessionEnd(why=''){if(!session)return;const s=session;session=null;for(const off of s.off)off();if(s.moved)void api.motorCheck.send('X');servos.clear();if(why)note=why;if(!checkRun)api.motorCheck.end();render();}
+    function frameIn(){if(!api.motorCheck.shown())sessionEnd();}
+    // A ticked Check starts Torque Debug if it is not running yet; its box shows once readings come.
+    async function liveSet(d,on){const k=liveKey(d);if(!on){lives.delete(k);render();return;}lives.add(k);render();
+      try{await api.motorCheck.ready();}catch(e){note=e.message;lives.delete(k);}render();}
     // end: 0 the minimum PWM, 1 the maximum.
     async function servoGo(d,end){if(checkRun||spinning||!warn())return;const k=liveKey(d),name=String(d.name).trim(),cr=d.tag==='ContinuousRotationServo',us=PWM_ENDS[d.tag][end];servos.set(k,'');if(!await sessionStart()){servos.delete(k);render();return;}
       if(!api.motorCheck.manifest()?.[cr?'crservos':'servos']?.includes(name)){servos.set(k,`Torque Debug has no ${cr?'continuous servo':'servo'} named “${name}”. Press Save, then check again.`);render();return;}
@@ -246,9 +242,10 @@
       const crumbs=trail(edit),usb=api.usb?.(),plan=api.auto?autoPlan(edit,usb):null,off=busy||!!api.autoOff?.(),told=api.told?.()||note;box.innerHTML=`<div class="ce-bar">${edit.family?'<button type="button" class="ce-back" data-ce-back aria-label="Back to this hub">‹</button>':''}<h3>${esc(crumbs.at(-1))}</h3><label class="ce-config"><span>Active configuration</span><select data-ce-config${busy?' disabled':''}>${[...new Set([edit.name,...(api.names?.()||[])])].sort((a,b)=>a.localeCompare(b)).map(n=>`<option value="${esc(n)}"${n===edit.name?' selected':''}>${esc(n)}</option>`).join('')}</select></label>${api.pinout?`<button type="button" class="secondary" data-ce-pinout${busy?' disabled':''}>Get pinout</button>`:''}<div class="ce-bar-end">${api.auto?`<button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button>`:''}<button type="button" class="secondary" data-ce-cancel${edit.dirty&&!busy?'':' disabled'}>Cancel</button><button type="button" class="primary" data-ce-save data-draft="${edit.dirty?1:0}"${(edit.dirty||plan?.writes)&&!busy?'':' disabled'}>Save</button></div></div><div class="ce-sub"><p class="ce-trail">${crumbs.map(esc).join('  ›  ')}</p><p class="ce-note" role="status">${esc(told)}</p></div>${ruleNotes(edit).map(t=>`<p class="cal-debug-warn ce-rules" role="note">${esc(t)}</p>`).join('')}<div class="ce-grid"><section class="ce-main">${portsHtml(edit,{roleOf:api.roleOf,portRole:api.portRole,unplaced:api.unplaced,check:checkView()})}</section><nav class="ce-hubs" aria-label="Hubs and USB devices">${hubsHtml(edit,!!api.virtual?.())}${usbHtml(edit,usb,{offer:plan?.writes?`<div class="rs-auto" data-auto-offer><span>${esc(offerText(plan))}</span><button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button></div>`:''})}${api.extra?.()||''}</nav></div>`;
       dress(box);const next=box.querySelector('.ce-main');if(next)next.scrollTop=top;const side=box.querySelector('.ce-hubs');if(side)side.scrollTop=sideTop;if(focus)document.getElementById(focus)?.focus();
       const back=typing&&document.getElementById(typing.id);if(back){back.value=typing.value;back.setSelectionRange(typing.from,typing.to);back.dataset.ceTyped='1';}
-      // A reading or servo no longer on the screen is no longer checked; with none left, the stretch with Torque Debug ends.
-      if(session){const shown=new Set([...box.querySelectorAll('[data-ce-key]')].map(el=>el.dataset.ceKey));for(const m of [lives,servos])for(const k of [...m.keys()])if(!shown.has(k))m.delete(k);
-        if(!lives.size&&!servos.size&&!spinning)sessionEnd();else paint(api.motorCheck.values());}}
+      for(const r of box.querySelectorAll('[data-ce-power]'))r.style.setProperty('--fill',fillOf(+r.value));// the page's rules allow no style attribute
+      // A Check or servo no longer on the screen is no longer ticked or held; with no servo left, the stretch with Torque Debug ends.
+      const shown=new Set([...box.querySelectorAll('[data-ce-key]')].map(el=>el.dataset.ceKey));for(const m of [lives,servos])for(const k of [...m.keys()])if(!shown.has(k))m.delete(k);
+      if(session&&!servos.size&&!spinning)sessionEnd();}
     // The list a port's type is picked from. The picture of what is under the pointer shows beside it.
     function closeMenu(){if(!menu)return;const m=menu;menu=null;m.backdrop.remove();m.remove();hideTip();m.anchor?.isConnected&&m.anchor.focus();}
     function openMenu(anchor,family,tag,nothing,onPick,fresh=false){closeMenu();const m=document.createElement('div'),backdrop=document.createElement('div');m.className='ce-menu driver-menu';backdrop.className='ce-backdrop';m.setAttribute('role','listbox');
@@ -283,7 +280,7 @@
       if(d.ceRemove!==undefined){const x=edit.devices.find(v=>sameHub(v,h)&&v.family==='i2c'&&v.bus===edit.bus&&v.port===+d.ceRemove);if(x)edit.devices.splice(edit.devices.indexOf(x),1);edit.dirty=true;render();return;}
       if(d.cePinout!==undefined){note='Drawing the pinout…';render();try{await api.pinout({name:edit.name,config:pinoutConfig(edit),unsaved:edit.dirty,back:()=>box.querySelector('[data-ce-pinout]')?.focus()});note='';}catch(e){note=e.message;}render();return;}
       if(d.ceCancel!==undefined){api.cablesDropped?.(edit.name);const {hub,family,bus}=edit;edit={...load(edit.name,edit.xml,edit.portals),dirty:false,hub,family,bus};note='';render();return;}
-      if(d.ceSave!==undefined){let xml;try{if(api.auto)autoApply(edit,api.usb?.());xml=xmlOf(edit);}catch(e){note=e.message;render();return;}busy=true;note=`Saving “${edit.name}”. The robot restarts to use it…`;render();
+      if(d.ceSave!==undefined){let xml;try{if(api.auto)autoApply(edit,api.usb?.());xml=xmlOf(edit);}catch(e){note=e.message;render();return;}busy=true;note=`Saving “${edit.name}”. The robot restarts to use it…`;sessionEnd();api.motorCheck?.end();render();
         try{await api.save(edit.name,xml);const {hub,family,bus,portals}=edit;edit={...load(edit.name,xml,portals),hub,family,bus};note=api.savedText?.()||'Saved to the robot.';}catch(e){note=e.message;}finally{busy=false;render();}}});
     // A motor's power slider: kept as it moves, with no redraw, so the drag goes on.
     box.addEventListener('input',ev=>{const el=ev.target;if(!edit||el.dataset?.cePower===undefined)return;const h=edit.hubs[edit.hub],x=edit.devices.find(v=>sameHub(v,h)&&v.family==='motor'&&v.port===+el.dataset.cePower);if(!x)return;
@@ -298,7 +295,7 @@
     // One press of Auto-configure, once the student has said about any unsaved edits. withEdits: they go too. Without it the robot gets only what is new, and the edits stay here, still to save.
     // Only hubs and edits take the file written afresh, as Save writes it. Anything less goes in by text.
     async function autoWrite(withEdits){if(!edit)return {ok:false,error:'Connect to the robot first.'};const usb=api.usb?.(),plan=autoPlan(edit,usb),base=withEdits?edit:load(edit.name,edit.xml,edit.portals),added=autoApply(base,usb);let xml;try{xml=withEdits||plan.hubs.length||plan.imus.length?xmlOf(base):autoText(edit.xml,base,plan);}catch(e){note=e.message;render();return {ok:false,error:e.message};}
-      busy=true;note='';render();try{await api.save(edit.name,xml);}catch(e){busy=false;note=e.message;render();return {ok:false,error:e.message};}
+      busy=true;note='';sessionEnd();api.motorCheck?.end();render();try{await api.save(edit.name,xml);}catch(e){busy=false;note=e.message;render();return {ok:false,error:e.message};}
       if(withEdits){const {hub,family,bus,portals}=edit;edit={...load(edit.name,xml,portals),hub,family,bus};}else{autoApply(edit,usb);edit.xml=xml;edit.dirty=edited(edit);}
       busy=false;note='Saved to the robot.';render();return {ok:true,xml,...added};}
     box.addEventListener('change',ev=>{if(!edit)return;const el=ev.target,d=el.dataset,h=edit.hubs[edit.hub],motor=p=>edit.devices.find(v=>sameHub(v,h)&&v.family==='motor'&&v.port===+p);if(el.matches('input.ce-name'))el.defaultValue=el.value;

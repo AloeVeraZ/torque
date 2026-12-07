@@ -249,6 +249,8 @@
   .cal-debug-steps li[data-state=doing] { border-color: var(--warn-fill); }
   .cal-debug-steps li[data-state=doing]::before { border: 0; color: var(--warn); }
   .cal-port { border: 1px solid var(--line); border-radius: var(--r-box); background: var(--surface); }
+  /* Setup → Configure draws a device's Debug box inside its port, which is already the box (one level of boxes). */
+  .ce-debug > .cal-port { border: 0; border-radius: 0; background: none; }
   .cal-port.missing { border-style: dashed; opacity: .6; }
   .cal-port:is([data-check-state=running], [data-check-state=ask]) { border-color: var(--warn-fill); }
   .cal-port[data-check-state=pass] { border-color: var(--ok-fill); }
