@@ -132,8 +132,13 @@ test('a stiff motor: no climb on its own; a person’s retry at 80 % finds it, a
     assert.equal(again.power,.8);assert.equal(again.encoder,'own');assert.equal(again.state,'fix');
     assert.equal(again.text,'Working at 80 %, but it did not turn at 50 %. Encoder on its own port. Check its wheel for rubbing, a tight bevel gear or a bent shaft.');
     assert.equal(M.canRetry(again,true),false,'not offered again at 80 %');assert.deepEqual(r.sent.slice(-2),['M\tarm\t0','X']);
-    // A person’s power: up to 85 %, never above, whatever is asked.
-    r.sent.length=0;await c.motorsOn(['left'],{power:1,cap:1});assert.ok(Math.max(...r.sent.filter(l=>l.startsWith('M\t')).map(l=>+l.split('\t')[2]))<=.85);
+    // A person’s power: Debug's cap holds it at 85 %; Configure's slider asks for a cap of 100 %, and each motor may have its own.
+    const most=()=>Math.max(...r.sent.filter(l=>l.startsWith('M\t')).map(l=>+l.split('\t')[2]));
+    r.sent.length=0;await c.motorsOn(['left'],{power:1,cap:M.PICK_MAX});assert.equal(most(),.85);
+    r.sent.length=0;await c.motorsOn(['left'],{power:1});assert.equal(most(),.5,'no cap: 50 % at most');
+    r.sent.length=0;await c.motorsOn(['left'],{power:2,cap:2});assert.equal(most(),1,'never above 100 %');
+    r.sent.length=0;const each=await c.motorsOn(['left','right'],{power:n=>n==='left'?.2:.65,cap:1});assert.deepEqual(each.map(x=>x.power),[.2,.65]);
+    assert.ok(r.sent.includes('M\tleft\t0.200')&&r.sent.includes('M\tright\t0.650'));
   }finally{r.stop();}
   const b=robot(['arm'],{stiff:{arm:.95}});try{await new Promise(d=>setTimeout(d,150));const c=M.create({debug:b.debug}),first=(await c.motorsOn(['arm']))[0];
     const again=M.harder(first,(await c.motorsOn(['arm'],{power:.8,cap:.85}))[0]);assert.match(again.text,/^Runs, but no encoder moved\..*It did not turn at 80 % either\.$/);

@@ -1075,6 +1075,7 @@
 /* Setup → Configure's motor check (ui/motor-check.js): Check motors above a hub's motor ports, and each motor's Check with what it found. */
 .ce-check-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 10px}.ce-check-bar .hint{flex:1 1 240px;margin:0}
 .ce-check{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}.ce-check-result{color:var(--muted)}.ce-check-result[data-state=ok]{color:var(--ok)}.ce-check-result[data-state=fix]{color:var(--bad)}.ce-check-result[data-state=unknown]{color:var(--warn)}
+.ce-power{display:inline-flex;align-items:center;gap:8px;margin:0}.ce-power input[type=range]{width:140px;margin:0}.ce-power output{min-width:5ch;font-variant-numeric:tabular-nums;color:var(--text)}.ce-check-result.reading{color:var(--text);font-size:var(--text-md)}
 
 /* What Torque worked out for a mechanism (Setup → Mechanisms): its sentences, where it came from, and Change, which shows the
    fields under it. Rows, not a box. */

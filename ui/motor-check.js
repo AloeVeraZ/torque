@@ -18,8 +18,8 @@
   // robot being moved, or a current reading that is off, and never a crossed power cable.
   // decide() only decides; create() runs it on the robot.
   const POWER=.5,MAX_POWER=.5;// the pulse (half power, so even a stiff motor turns), and the most it may be unless the caller says
-  // The most a caller may ask for (cap), as Setup → Debug's Check cables lets a person pick: 85 %. Nothing here raises the power
-  // by itself. A motor that draws current but whose own encoder does not move may just be stiff (shot bearings, rubbing, a tight
+  // The most Setup → Debug's Check cables lets a person pick (its cap): 85 %. A caller's cap may be up to 100 %, as Setup →
+  // Configure's power slider goes. Nothing here raises the power by itself. A motor that draws current but whose own encoder does not move may just be stiff (shot bearings, rubbing, a tight
   // bevel gear): Debug offers to try it again at RETRY_POWER, and only on that press (canRetry, harder).
   const PICK_MAX=.85,RETRY_POWER=.8;
   // The quiet presence check (motorsOn's presence: true), before a run that moves the robot on the floor: current only, at
@@ -105,7 +105,7 @@
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   // debug: Torque Debug as ui/sim-debug.js gives it: running(), send(line) → Promise<bool>, listen(fn(frame)) → off,
   // latest() → {manifest, frame}, onEnd(fn) → off. One check at a time, one motor at a time, never above MAX_POWER (or the
-  // caller's cap, at most PICK_MAX), and every
+  // caller's cap, at most 100 %), and every
   // pulse ends with the motor at 0 and then X (every output off), whatever happened. The one-at-a-time holds across every
   // create(): a second caller is told a check is already running, and stop() on any of them stops the one that is.
   let busy=false,stopNow=false;
@@ -140,8 +140,9 @@
       return decide({idle,during,enc:{idle:idleEnc,during:moving},self:i,names,encoder:encoder?.(name),portOf});}
     function decideWhy(why){return {result:'unknown',amps:NaN,why,text:textOf('unknown',why),state:'unknown',encoder:'unknown',encoderAt:null};}
     // names: the motors, by their names in the robot's configuration. still(): false once the page that asked is left.
-    // onStart(name) and onEach(result) as it goes. encoder(name) and portOf(name) as decide() takes them. cap: the most power may
-    // be (MAX_POWER unless given, never above PICK_MAX). Each result has power: the pulse it was decided on.
+    // onStart(name) and onEach(result) as it goes. encoder(name) and portOf(name) as decide() takes them. power: one for every
+    // motor, or power(name) for each its own. cap: the most power may be (MAX_POWER unless given, never above 100 %). Each result
+    // has power: the pulse it was decided on.
     // presence: the quiet presence check instead (current only, at PRESENCE_POWER unless power is given): Setup → Configure's
     // Check, and what anything about to move the robot on the floor asks first.
     // Every name comes back; those not reached have stopped: true.
@@ -149,8 +150,9 @@
       const list=[...names],skip=why=>list.map(name=>({name,stopped:true,...decideWhy(why)}));
       if(busy)return skip('A check is already running.');if(!debug.running())return skip('Torque Debug is not running on the robot.');
       busy=true;stopNow=false;let ended=false;const offEnd=debug.onEnd?.(()=>{ended=true;})||(()=>{});
-      const live=()=>!stopNow&&!ended&&debug.running()&&!!still(),p=Math.min(Math.min(PICK_MAX,finite(+cap)?+cap:MAX_POWER),Math.max(.05,finite(+power)?+power:POWER)),out=[];
-      try{for(const name of list){if(!live())break;onStart(name);const r=await checkOne(name,p,live,{encoder,portOf,presence});if(!r)break;const done={name,...r,power:p};out.push(done);onEach(done);}}
+      const live=()=>!stopNow&&!ended&&debug.running()&&!!still(),out=[],most=Math.min(1,finite(+cap)?+cap:MAX_POWER);
+      const pOf=name=>{const v=+(typeof power==='function'?power(name):power);return Math.min(most,Math.max(.05,finite(v)?v:POWER));};
+      try{for(const name of list){if(!live())break;onStart(name);const p=pOf(name),r=await checkOne(name,p,live,{encoder,portOf,presence});if(!r)break;const done={name,...r,power:p};out.push(done);onEach(done);}}
       finally{offEnd();busy=false;}
       for(const name of list.slice(out.length))out.push({name,stopped:true,...decideWhy('The check stopped before this motor.')});
       return out;}
