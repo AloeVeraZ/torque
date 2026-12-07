@@ -81,10 +81,12 @@
   // The measured left turn (rec: {axis, sign, ...} as DeckLinks keeps it) against Setup's facing of the Control Hub (mount:
   // DeckSimConfig.hubMounting). L: DeckLinks. -> {agree, text, facing}: where they differ, Torque goes by the turns, and keepFound
   // puts facing in Setup → Mechanisms.
+  // A side of the robot as Mechanisms names it (Top, Front...).
+  const cube=d=>(globalThis.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null))?.cubeName?.(d)||d;
   function hubCheck(rec,mount,L){const up=L.setupUp(mount),agree=rec.axis===up.axis&&rec.sign===up.sign;if(agree)return {agree:true,text:''};
-    const facing=rec.axis==='Z'?`its logo faces ${rec.sign>0?'up':'down'}`:rec.axis==='Y'?`its USB ports face ${rec.sign>0?'up':'down'}`:'its logo and its USB ports both face sideways';
-    const setup=`Setup → Mechanisms had the Control Hub with its logo facing ${mount?.hubLogo||'up'} and its USB ports facing ${mount?.hubUsb||'forward'}`,f=facingFor(rec,mount,L);
-    return {agree:false,facing:f,text:`${setup}, but the robot’s turns say ${facing}. Torque goes by the turns and sets the hub in Setup → Mechanisms to its logo facing ${f.hubLogo} and its USB ports facing ${f.hubUsb}.`};}
+    const facing=rec.axis==='Z'?`its logo faces ${cube(rec.sign>0?'up':'down')}`:rec.axis==='Y'?`its USB ports face ${cube(rec.sign>0?'up':'down')}`:'its logo and its USB ports both face sideways';
+    const setup=`Setup → Mechanisms had the Control Hub with its logo facing ${cube(mount?.hubLogo||'up')} and its USB ports facing ${cube(mount?.hubUsb||'forward')}`,f=facingFor(rec,mount,L);
+    return {agree:false,facing:f,text:`${setup}, but the robot’s turns say ${facing}. Torque goes by the turns and sets the hub in Setup → Mechanisms to its logo facing ${cube(f.hubLogo)} and its USB ports facing ${cube(f.hubUsb)}.`};}
 
   // ---------------------------------------------------------------- 2. front and back, from a slide
   // The motors in the run's order (front left, front right, back left, back right) with the front and back of one side

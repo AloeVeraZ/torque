@@ -28,7 +28,7 @@ test('the hub axis that turned, and Setup’s facing against it',()=>{
   const w=CT.axisWatch('imu');w.feed({'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':10},0);w.feed({'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':10},1);w.feed({'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':-10},1.5);assert.equal(w.sums().Z,10,'size only: a turn back counts too');
   assert.deepEqual(CT.hubCheck({axis:'Z',sign:1},{hubLogo:'up',hubUsb:'forward'},L),{agree:true,text:''});
   const no=CT.hubCheck({axis:'Z',sign:-1},{hubLogo:'up',hubUsb:'forward'},L);assert.equal(no.agree,false);
-  assert.match(no.text,/^Setup → Mechanisms had the Control Hub with its logo facing up and its USB ports facing forward, but the robot’s turns say its logo faces down\. Torque goes by the turns and sets the hub in Setup → Mechanisms to its logo facing down and its USB ports facing forward\.$/);
+  assert.match(no.text,/^Setup → Mechanisms had the Control Hub with its logo facing Top and its USB ports facing Front, but the robot’s turns say its logo faces Bottom\. Torque goes by the turns and sets the hub in Setup → Mechanisms to its logo facing Bottom and its USB ports facing Front\.$/);
   assert.deepEqual(no.facing,{hubLogo:'down',hubUsb:'forward'});
   assert.equal(CT.hubCheck({axis:'Y',sign:1},{hubLogo:'up',hubUsb:'forward'},L).agree,false);});
 
@@ -111,7 +111,7 @@ test('a full run finds a left front/back swap, a reversed motor, an upside-down 
   // Which motor is really on which wheel, and which way round each one is.
   assert.deepEqual(r.roles,{frontLeft:'lb',frontRight:'rf',backLeft:'lf',backRight:'rb'});assert.deepEqual(r.swaps,['left']);
   for(const n of NAMES)assert.equal(r.signs[n],s.truth.signs[n],`${n} way round`);
-  assert.equal(r.imuFlipped,true);assert.equal(r.hub.agree,false);assert.match(r.hub.text,/its logo faces down/);
+  assert.equal(r.imuFlipped,true);assert.equal(r.hub.agree,false);assert.match(r.hub.text,/its logo faces Bottom/);
   // The motor named lb is the stiff one, whatever wheel it was named for; it is now on the front left.
   assert.equal(r.motors.lb.stiff,true);assert.equal(r.motors.lb.label,'Front left');
   assert.ok(r.comp.kS.lb>=.3,`${JSON.stringify(r.comp)}`);assert.equal(r.health.parts[0].part,'lb');assert.ok(r.health.score<85);
@@ -132,7 +132,7 @@ test('an encoder on another motor’s port stops the checks and names both',asyn
   const r=await s.run.go();assert.equal(r.ok,false);assert.match(r.text,/Torque powered the front left motor \(lf\) and saw counts on the port of rb\./);assert.equal(r.faults[0].part,'lf');assert.deepEqual(r.phases,['checks','wheels']);});
 
 test('the hub on its side in the robot, Setup says flat: the turns are read on the axis that turned',async()=>{
-  const s=setup({reverse:[]},{imu:{axis:'Y',sign:1}});const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(r.axis,'Y');assert.equal(r.hub.agree,false);assert.match(r.hub.text,/USB ports face up/);});
+  const s=setup({reverse:[]},{imu:{axis:'Y',sign:1}});const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(r.axis,'Y');assert.equal(r.hub.agree,false);assert.match(r.hub.text,/USB ports face Top/);});
 
 test('the Debug pop-up names the part, what is wrong, and to check it by hand first',()=>{
   const D=require('../ui/debug-prompt.js'),w=D.words({part:'rb',kind:'motor',fault:'It did not turn even at 85 %.',check:'Check its power cable.'});

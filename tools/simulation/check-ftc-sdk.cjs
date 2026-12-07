@@ -29,7 +29,8 @@ public class Constants {
     }
 }
 `;
-const jdk=fs.readdirSync(path.join(root,'.cache/simulation-runtime/jdk')).map(d=>path.join(root,'.cache/simulation-runtime/jdk',d))[0];
+// A macOS JDK keeps its tools under Contents/Home (as tools/simulation/build.cjs finds them).
+const top=fs.readdirSync(path.join(root,'.cache/simulation-runtime/jdk')).map(d=>path.join(root,'.cache/simulation-runtime/jdk',d))[0],jdk=fs.existsSync(path.join(top,'Contents/Home'))?path.join(top,'Contents/Home'):top;
 const tool=name=>path.join(jdk,'bin',process.platform==='win32'?name+'.exe':name);
 const get=url=>new Promise((resolve,reject)=>https.get(url,res=>{if(res.statusCode!==200){res.resume();return reject(Error(`${url}: HTTP ${res.statusCode}`));}const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve(Buffer.concat(chunks)));}).on('error',reject));
 const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]);

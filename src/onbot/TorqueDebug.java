@@ -457,7 +457,7 @@ public class TorqueDebug extends LinearOpMode {
                     double[] u = unitQ(q);
                     if (u == null || q.acquisitionTime > 0 && time - q.acquisitionTime > 250_000_000) p.finish("The heading sensor stopped responding.");
                     else if (Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(u[0] * p.q0[0] + u[1] * p.q0[1] + u[2] * p.q0[2] + u[3] * p.q0[3])))) > PULSE_TURN_MAX)
-                        p.finish("The robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse.");
+                        p.finish("The IMU says the robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse. If it hardly moved, watch the IMU in Setup → Debug while one drive motor runs.");
                 } else {
                     GoBildaPinpointDriver pin = (GoBildaPinpointDriver) sensor; pin.update();
                     double heading = pin.getHeading(AngleUnit.DEGREES);
