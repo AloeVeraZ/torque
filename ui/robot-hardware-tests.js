@@ -12,7 +12,7 @@
   const linePower=.25;
   const floor='Put the robot on the floor with about 3 ft clear on each side. Keep everyone clear and stay beside Stop.';
   // Chassis tuning keeps every move short enough for this (DeckImuDriveCal LIMITS.spaceIn).
-  const space='Chassis tuning needs a 2 × 2 block of field tiles, 4 ft × 4 ft (1.2 m × 1.2 m), with nothing else on it. Put the robot in the middle, where the four tiles meet. Every move stays on those tiles. Keep everyone off them and stay beside Stop.';
+  const space='Chassis tuning needs a 2 × 2 block of field tiles, 4 ft × 4 ft (1.2 m × 1.2 m), with nothing else on it. Put the robot in the middle, where the four tiles meet. Torque keeps each move short enough to stay on those tiles, going by the Wheel RPM and Wheel diameter in Setup → Mechanisms → Chassis. If the robot creeps toward an edge, press Stop and put it back in the middle. Keep everyone off the tiles and stay beside Stop.';
   const catalog=[
     {id:'imu-still',title:'IMU noise and drift',detail:'Leave the robot still while Torque records three seconds of heading.'},
     {id:'imu-orientation',title:'Hub mounting and turn sign',detail:'Turn the robot left about a quarter turn by hand after Torque starts recording.'},

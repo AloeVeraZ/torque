@@ -446,7 +446,11 @@ public class TorqueDebug extends LinearOpMode {
                     p.turned[0] += w.xRotationRate * dt; p.turned[1] += w.yRotationRate * dt; p.turned[2] += w.zRotationRate * dt;
                     double turned = Math.hypot(Math.hypot(p.turned[0], p.turned[1]), p.turned[2]);
                     if (w.acquisitionTime > 0 && time - w.acquisitionTime > 250_000_000 || !Double.isFinite(turned)) p.finish("The heading sensor stopped responding.");
-                    else if (turned > PULSE_TURN_MAX) p.finish("The robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse.");
+                    else if (turned > PULSE_TURN_MAX) {
+                        // Which hub axis it was: a robot that hardly moved but stopped here has an IMU reading what is not there.
+                        int a = Math.abs(p.turned[0]) >= Math.max(Math.abs(p.turned[1]), Math.abs(p.turned[2])) ? 0 : Math.abs(p.turned[1]) >= Math.abs(p.turned[2]) ? 1 : 2;
+                        p.finish("The IMU read more than " + (int) PULSE_TURN_MAX + "° of turning in one pulse, mostly about the hub's " + "XYZ".charAt(a) + " axis. If the robot hardly moved, check the IMU's readings in Setup → Debug with the robot still.");
+                    }
                 } else {
                     GoBildaPinpointDriver pin = (GoBildaPinpointDriver) sensor; pin.update();
                     double heading = pin.getHeading(AngleUnit.DEGREES);

@@ -208,7 +208,7 @@ public class Pulse {
     require(!d.chassisPulse.done && d.motorPower[0] == .25, "a jolt does not stop the pulse: " + d.chassisPulse.problem);
     // A real spin keeps adding up: 300°/s about Z for 400 ms is past 90°.
     rate[0] = 0; rate[2] = 300; d.chassisPulse.last -= 400_000_000; d.runChassisPulse(now);
-    require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("more than 90°"), "a spin cuts power: " + d.chassisPulse.problem);
+    require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("more than 90°") && d.chassisPulse.problem.contains("hub's Z axis"), "a spin cuts power: " + d.chassisPulse.problem);
     rate[2] = Float.NaN;
     d.apply(pulse, d.client);
     d.runChassisPulse(now);
