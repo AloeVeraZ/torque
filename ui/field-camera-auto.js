@@ -798,9 +798,10 @@
         (encoders.length===4?'Setup expects readings from all four drive encoders. Torque checks that each one counts before measuring wheel speed.':
         encoders.length?`Setup expects readings from ${encoders.length} drive encoder${encoders.length===1?'':'s'}. Torque checks those channels. Measuring forward and sideways wheel speed needs all four.`:
         'Setup has no drive encoders selected. Torque uses the IMU and your observations for the wheel checks.'):'Torque checks drive encoders selected in Setup → Configure.';
-      const introImu=`<p data-fca-lead${pick.kind==='sim'?' data-fca-sim':''}>Start with the four mecanum motors and the ${module?'MotionModule IMU':ch?.imuKind==='pinpoint'?'Pinpoint heading sensor':'Control Hub IMU'}. Torque checks wheel response, turning direction and turn accuracy. Watch the robot and confirm which way it drives and slides.</p>
+      const introImu=`<p class="notice" data-fca-clearance>General chassis tuning needs a 2 × 2 block of field tiles, 4 ft × 4 ft (1.2 m × 1.2 m), with nothing else on it. Put the robot in the middle, where the four tiles meet. Torque keeps every move short enough to stay on those tiles, using the motor speed and wheel size in Setup.</p>
+        <p data-fca-lead${pick.kind==='sim'?' data-fca-sim':''}>Start with the four mecanum motors and the ${module?'MotionModule IMU':ch?.imuKind==='pinpoint'?'Pinpoint heading sensor':'Control Hub IMU'}. Torque checks wheel response, turning direction and turn accuracy. Watch the robot and confirm which way it drives and slides.</p>
         <p class="hint" data-fca-encoders>${esc(optional)}</p>
-        <p data-fca-clearance>For a live test, put the robot on the floor with about 3 ft clear on every side. A wheel can start suddenly as power rises to ${Math.round(LIMITS.maxPower*100)} %. Stay beside Stop and keep everyone clear.</p>`;
+        <p>A wheel can start suddenly as power rises to ${Math.round(LIMITS.maxPower*100)} %. Stay beside Stop and keep everyone off the tiles.</p>`;
       const intro=imuOnly?introImu:`<p>Torque drives the robot in short moves and watches it with the camera. If a wheel is stiff, Torque raises its power a step at a time until it moves, up to ${Math.round(LIMITS.maxPower*100)} %, so the robot can move suddenly. It finds which motor drives each wheel and which way each one turns, checks the robot drives forward, backward and slides both ways, and checks the IMU’s direction and scale. What it finds goes into Calibrate → Electronics and Mechanisms.</p>
         <p>This works only for a mecanum robot. Keep everyone clear of the field, and start with the robot at least ${LIMITS.startWallIn} in from every wall. Stop is on screen the whole time.</p><p class="hint" data-fca-imucal>To tune the chassis using just the IMU, open Calibrate → Robot → Chassis tuning.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot in the middle of the field. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
       let body='';
@@ -903,7 +904,7 @@
           clearReusableCheck:id=>{if(current()&&!module)H().clearReusableCheck?.(id,demo?'simulation':'control-hub',checkTarget);},
           stillReusable:id=>!!H().reusableChecks?.()?.[id],
           onMove:demo?()=>{moveStart=demo.pose();}:null,
-          headingSignFor:axis=>axis===up.axis||pin?up.sign:1,tune:TUNE(),teleop:TELEOP(),turnGains:CHASSIS().turnGains,link,clock,names,kind:'mecanum',host:H(),imuName:ch.imu,
+          headingSignFor:axis=>axis===up.axis||pin?up.sign:1,tune:TUNE(),teleop:TELEOP(),turnGains:CHASSIS().turnGains,link,clock,names,kind:'mecanum',host:H(),robot:H().project?.()?.robot,imuName:ch.imu,
           yaw:IMU().yawReader(pin?'pinpoint':'hub',ch.imu,up),...(watch?{upAxis:up.axis,watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,yawFor:axis=>IMU().yawReader('hub',ch.imu,axis===up.axis?up:{axis,sign:1})}:{}),
           hub:hubSeen,inPerTick:pick.kind==='sim'?H().inPerTick?.():NaN,noEncoders:module,phase:id=>{phaseNow=id;phasesDone.push(id);const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();},
           encoderRoles:ch.encoderRoles,boundedPulse,listen,imuKind:ch.imuKind,sim:pick.kind==='sim',confirmWheels:pick.kind==='robot',
@@ -935,7 +936,7 @@
           if(!current()||guard?.()===false)return {ok:false,stopped:true,text:'The odometry check stopped.'};
           const measuredAxis=base?.evidence?.heading?.axis||up.axis;
           const measuredSign=(measuredAxis===up.axis?up.sign:1)*(base?.imuFlipped?-1:1);
-          const sample=IMU().createRun({general:true,boundedPulse:!demo,sim:!!demo,link,clock,listen,names:mapped.map(w=>w.name),
+          const sample=IMU().createRun({general:true,boundedPulse:!demo,sim:!!demo,link,clock,listen,names:mapped.map(w=>w.name),robot:H().project?.()?.robot,
             imuName:ch.imu,imuKind:ch.imuKind,yaw:IMU().yawReader(pin?'pinpoint':'hub',ch.imu,{axis:measuredAxis,sign:measuredSign}),
             away:()=>!current()||guard?.()===false});
           pulseRun=sample;ownedMotion=true;

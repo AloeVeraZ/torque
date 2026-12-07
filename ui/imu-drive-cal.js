@@ -79,9 +79,11 @@
     turnTop:.6,       // General chassis tuning's turn tuning on the simulated robot: the turn power it tunes at
     turnTolDeg:2,     // ... and how close a turn has to stop
     xyAbove:[.1,.25], // General chassis tuning's X and Y moves, at these powers over the least that turns the freest motor
-    xyS:.5,           // ... each this long (a free robot at 45 % goes about 15 in, then comes back)
+    xyS:.5,           // ... each this long, or less to stay on the tiles (spaceIn), then the same move back
     holdTickMs:50,    // a closed-loop move (hold) sends new powers this often
-    capS:.3           // a pulse runs at most its time plus this
+    capS:.3,          // a pulse runs at most its time plus this
+    spaceIn:48,       // General chassis tuning fits on a 2 × 2 block of field tiles (24 in each), the robot started in its middle
+    spaceMarginIn:3   // ... and no single move may carry the robot nearer than this to the block's edge
   };
 
   // ---------------------------------------------------------------- patterns
@@ -255,6 +257,12 @@
     let frameAt=null,lastFrameTime=null,imuAt=null,hubPulse=null,pulseId=Math.floor(Math.random()*1e8);
     const now=()=>clock.now(),say=t=>{phase=t;o.say?.(t);};
     const end=text=>Object.assign(Error(text),{end:true});
+    // General chassis tuning stays on a 2 × 2 block of tiles: a pulse at most `top` power runs no longer than it takes the
+    // robot, flat out at Setup's motor speed and wheel size (o.robot; slower under its own weight), to cover the room from
+    // the block's middle to LIMITS.spaceMarginIn short of its edge. Each move is undone by the same move the other way.
+    const R=o.robot||{},fullInPerS=(R.driveRpm||312)*Math.PI*(R.wheelDiameterMm||104)/25.4/60,
+      reachIn=Math.max(4,(LIMITS.spaceIn-Math.max(R.length||18,R.width||18))/2-LIMITS.spaceMarginIn),
+      onTiles=(seconds,top)=>top>0?Math.min(seconds,Math.max(.02,reachIn/(fullInPerS*top))):seconds;
     // A power for each motor: a pattern times one power, or times each motor's own.
     const powersOf=(pattern,power)=>names.map((n,i)=>(pattern[i]||0)*(Array.isArray(power)?power[i]:power));
 
@@ -305,6 +313,7 @@
     // trace: keep every motor's encoder each tick, for X and Y ([{t, pos}] in the result).
     async function pulse(pattern,seconds,power,{climb=false,trace:keep=false}={}){const y0=look();if(y0===null)throw end('The IMU gives no reading.');const s0=now(),e0=encOf(link.values?.()||{}),tr=[];let stopped=null,moved=null;
       const top=Math.max(...powersOf(pattern,power).map(Math.abs)),amps=names.map(()=>[]);
+      if(o.general)seconds=onTiles(seconds,top);
       armed=true;
       if(o.boundedPulse){
         try{
@@ -323,12 +332,13 @@
           if(keep)tr.push(...hubPulse.samples.map(([t,...pos])=>({t,pos})));
         }finally{sendStop();}
       }else{
-      // Sent every tick, the last wait cut to what is left, so a pulse lasts its time and no longer.
-      const ticks=Math.max(1,Math.ceil(seconds*1000/LIMITS.tickMs-1e-6));
+      // Sent every tick, the last wait cut to what is left, so a pulse lasts its time and no longer. A traced pulse ticks as
+      // often as a hold, so even the short moves the tiles allow keep enough encoder readings for X and Y.
+      const tickMs=keep?LIMITS.holdTickMs:LIMITS.tickMs,ticks=Math.max(1,Math.ceil(seconds*1000/tickMs-1e-6));
       try{for(let k=0;k<ticks;k++){look();stopped=why(s0,seconds);if(stopped)break;if(keep)tr.push({t:now(),pos:encOf(link.values?.()||{})});
           if(climb&&k>0&&(moved=movedBy(pattern,y0,e0)))break;
           if(k>0){const v=link.values?.()||{};names.forEach((n,i)=>{if(pattern[i]&&finite(v[`m:${n}:amps`]))amps[i].push(v[`m:${n}:amps`]);});}
-          if(!sendPowers(pattern,power)){stopped='Stopped.';break;}await clock.wait(Math.min(LIMITS.tickMs,seconds*1000-k*LIMITS.tickMs));}}
+          if(!sendPowers(pattern,power)){stopped='Stopped.';break;}await clock.wait(Math.min(tickMs,seconds*1000-k*tickMs));}}
       finally{sendStop();}
       }
       if(stopped)throw end(stopped);

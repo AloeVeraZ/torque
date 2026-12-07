@@ -444,7 +444,7 @@
           if(existing){checks.push(moveCheck(ch,id,axis,direction,existing,source));continue;}
           const simulated=source==='simulation'&&typeof context.simulate==='function';
           const plan=!heading&&source==='control-hub'&&ctx.stop&&ctx.pulse?ctx.poweredReference?.[axis]:null;
-          const powerPrompt=`${mark} Put the robot on its starting mark with 3 feet clear on all sides and keep everyone clear before running the powered move.`;
+          const powerPrompt=`${mark} Put the robot on its starting mark, on the 2 × 2 tiles with room for the move, and keep everyone off the tiles before running the powered move.`;
           const accepted=simulated||await ask({id,phase:'start',axis,direction,
             text:plan?powerPrompt:`${mark} Press Continue when the robot is on its starting mark.`,
             ...(plan?{choices:[['powered','Run short move'],['manual','Move by hand']]}:{})});

@@ -11,6 +11,8 @@
   const f=(x,d=1)=>finite(x)?x.toFixed(d):'unavailable';
   const linePower=.25;
   const floor='Put the robot on the floor with about 3 ft clear on each side. Keep everyone clear and stay beside Stop.';
+  // Chassis tuning keeps every move short enough for this (DeckImuDriveCal LIMITS.spaceIn).
+  const space='Chassis tuning needs a 2 × 2 block of field tiles, 4 ft × 4 ft (1.2 m × 1.2 m), with nothing else on it. Put the robot in the middle, where the four tiles meet. Every move stays on those tiles. Keep everyone off them and stay beside Stop.';
   const catalog=[
     {id:'imu-still',title:'IMU noise and drift',detail:'Leave the robot still while Torque records three seconds of heading.'},
     {id:'imu-orientation',title:'Hub mounting and turn sign',detail:'Turn the robot left about a quarter turn by hand after Torque starts recording.'},
@@ -399,7 +401,7 @@
       const pending=held?'The Quickstart tuner has the robot.':source==='disconnected'?live.hub:
         plan.checks.find(i=>i.blocked)?.blocked||'';
       const needsIdentity=source==='control-hub'&&!live.motion&&hub.locked.size&&host.physicalDriveKey&&!host.physicalDriveKey();
-      const next=`${source==='control-hub'&&poweredHub?`<p class="hint">${esc(floor)}</p>`:''}
+      const next=`${source!=='simulation'&&poweredHub?`<p class="notice" data-hardware-space>${esc(space)}</p>`:''}
         <div class="hardware-mode"><h2>Chassis tuning</h2>
           <div class="hardware-actions">
             <button type="button" class="text-button" data-hardware-clear${inUse||!selectedCount?' disabled':''}>Clear selection</button>

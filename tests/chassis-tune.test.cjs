@@ -111,6 +111,14 @@ test('a full run finds a left front/back swap, a reversed motor, an upside-down 
   assert.ok(r.motion.forward.length===2&&r.motion.forward.every(x=>x.speed>0),JSON.stringify(r.motion));
   assert.equal(s.asked.filter(q=>/front/.test(q)).length,2,'the front question, and again after the flip');});
 
+test('a whole run stays on a 2 × 2 block of tiles, started in its middle',async()=>{
+  // Setup's default robot is 18 in square with 312 rpm motors on 104 mm wheels: from the middle of the 48 in block it has
+  // (48 − 18) / 2 − 3 = 12 in each way. The simulated robot is about that fast (60 in/s flat out).
+  const s=setup({reverse:[]}),p0=s.robot.pose(),step=s.robot.step;let most=0;
+  s.robot.step=dt=>{step(dt);const p=s.robot.pose();most=Math.max(most,Math.abs(p.x-p0.x),Math.abs(p.y-p0.y));};
+  const r=await s.run.go();assert.ok(r.ok,r.text);assert.ok(r.motion.forward.every(x=>x.speed>0),'X and Y still measured');
+  assert.ok(most<=12,`the robot went ${most.toFixed(1)} in from where it started`);});
+
 test('an encoder on another motor’s port stops the checks and names both',async()=>{
   const s=setup({reverse:[]});const values=s.robot.values;s.robot.values=()=>{const v=values();const a=v['m:lf:pos'];v['m:lf:pos']=v['m:rb:pos'];v['m:rb:pos']=a;return v;};
   const r=await s.run.go();assert.equal(r.ok,false);assert.match(r.text,/Torque powered the front left motor \(lf\) and saw counts on the port of rb\./);assert.equal(r.faults[0].part,'lf');assert.deepEqual(r.phases,['checks','wheels']);});

@@ -167,8 +167,9 @@ public class Pulse {
     d.i2cKinds.add("imu");
     d.i2cOn = new int[]{1};
     long[] age = {0};
+    float[] rate = {0, 0, 0};
     d.i2c.add((IMU) Proxy.newProxyInstance(IMU.class.getClassLoader(), new Class<?>[]{IMU.class},
-      (proxy, method, params) -> new AngularVelocity(AngleUnit.DEGREES, 0, 0, 0, System.nanoTime() - age[0])));
+      (proxy, method, params) -> new AngularVelocity(AngleUnit.DEGREES, rate[0], rate[1], rate[2], System.nanoTime() - age[0])));
     for (String n : Arrays.asList("lf", "rf", "lb", "rb")) {
       d.motorNames.add(n);
       d.motors.add((DcMotorEx) Proxy.newProxyInstance(DcMotorEx.class.getClassLoader(), new Class<?>[]{DcMotorEx.class},
@@ -198,6 +199,21 @@ public class Pulse {
     d.motorCut[0] = false;
     d.apply(pulse.replace("0.25", "bad"), d.client);
     require(d.chassisPulse.done && d.motorPower[0] == 0, "bad commands cannot leave a pending pulse");
+    // A stalled motor's jolt: 1000°/s about the hub's X axis one reading, back the other way the next. It adds up to
+    // little, so the pulse goes on.
+    d.apply(pulse, d.client);
+    d.runChassisPulse(now);
+    rate[0] = 1000; d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+    rate[0] = -1000; d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+    require(!d.chassisPulse.done && d.motorPower[0] == .25, "a jolt does not stop the pulse: " + d.chassisPulse.problem);
+    // A real spin keeps adding up: 300°/s about Z for 400 ms is past 90°.
+    rate[0] = 0; rate[2] = 300; d.chassisPulse.last -= 400_000_000; d.runChassisPulse(now);
+    require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("more than 90°"), "a spin cuts power: " + d.chassisPulse.problem);
+    rate[2] = Float.NaN;
+    d.apply(pulse, d.client);
+    d.runChassisPulse(now);
+    require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("responding"), "a reading that is not a number cuts power");
+    rate[2] = 0;
     age[0] = 1_000_000_000;
     d.apply(pulse, d.client);
     d.runChassisPulse(now);

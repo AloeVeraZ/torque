@@ -122,6 +122,10 @@ public class TorqueDebug extends LinearOpMode {
     long[] motorOverSince, motorAt, crAt;
     ChassisPulse chassisPulse;
     static final double CHASSIS_MAX = .85;
+    // A chassis pulse (500 ms at most) that turns the robot further than this is spinning away.
+    static final double PULSE_TURN_MAX = 90;
+    // Two turns a second: faster than any FTC chassis turns at CHASSIS_MAX, so only a runaway or a broken reading.
+    static final double TURN_RATE_MAX = 720;
     // How many times each motor's current has been read: Torque tells a fresh reading from one carried over by this.
     int[] motorReads;
     String[] i2cLast;
@@ -433,17 +437,24 @@ public class TorqueDebug extends LinearOpMode {
             if (!p.done && (elapsed >= p.ms || time - p.last >= 20_000_000)) {
                 if (elapsed >= p.ms) for (int m : p.motors) motors.get(m).setPower(0);
                 HardwareDevice sensor = i2c.get(p.sensor);
+                // The turn is added up over the whole pulse, not judged by one reading: a stalled motor's jolt or one bad
+                // reading swings back and forth and adds up to little, while a real spin keeps growing.
                 if (i2cOn[p.sensor] == 0) p.finish("The heading sensor stopped responding.");
                 else if (sensor instanceof IMU) {
                     AngularVelocity w = ((IMU) sensor).getRobotAngularVelocity(AngleUnit.DEGREES);
-                    double rate = Math.hypot(Math.hypot(w.xRotationRate, w.yRotationRate), w.zRotationRate);
-                    if (w.acquisitionTime > 0 && time - w.acquisitionTime > 250_000_000) p.finish("The heading sensor stopped responding.");
-                    else if (!Double.isFinite(rate) || rate > 200) p.finish("The robot turned too fast.");
+                    double dt = (time - (p.last == 0 ? p.start : p.last)) / 1e9;
+                    p.turned[0] += w.xRotationRate * dt; p.turned[1] += w.yRotationRate * dt; p.turned[2] += w.zRotationRate * dt;
+                    double turned = Math.hypot(Math.hypot(p.turned[0], p.turned[1]), p.turned[2]);
+                    if (w.acquisitionTime > 0 && time - w.acquisitionTime > 250_000_000 || !Double.isFinite(turned)) p.finish("The heading sensor stopped responding.");
+                    else if (turned > PULSE_TURN_MAX) p.finish("The robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse.");
                 } else {
                     GoBildaPinpointDriver pin = (GoBildaPinpointDriver) sensor; pin.update();
                     double heading = pin.getHeading(AngleUnit.DEGREES);
                     if (!Double.isFinite(heading)) p.finish("The heading sensor stopped responding.");
-                    else if (p.last != 0 && Math.abs(wrapOf(heading - p.heading, 360)) / ((time - p.last) / 1e9) > 200) p.finish("The robot turned too fast.");
+                    else {
+                        if (p.last != 0) p.turned[2] += wrapOf(heading - p.heading, 360);
+                        if (Math.abs(p.turned[2]) > PULSE_TURN_MAX) p.finish("The robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse.");
+                    }
                     p.heading = heading;
                 }
                 if (!p.done && (!connected || p.owner != client || System.currentTimeMillis() - heard > WATCHDOG_MS)) p.finish("Torque Debug disconnected.");
@@ -1194,6 +1205,7 @@ final class ChassisPulse {
     long start, last;
     Socket owner;
     double heading;
+    final double[] turned = new double[3];
     boolean done;
     String problem = "";
     ChassisPulse(int id) { this.id = id; }
@@ -1572,7 +1584,8 @@ final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
         if (automatic) {
             AngularVelocity v = imu.getRobotAngularVelocity(AngleUnit.DEGREES);
             if (y.getAcquisitionTime() > 0 && System.nanoTime() - y.getAcquisitionTime() > 250_000_000) return Double.NaN;
-            if (!Float.isFinite(v.zRotationRate) || Math.abs(v.zRotationRate) > 200) throw new IllegalStateException("The robot turned too fast.");
+            if (!Float.isFinite(v.zRotationRate)) throw new IllegalStateException("The heading sensor stopped responding.");
+            if (Math.abs(v.zRotationRate) > TorqueDebug.TURN_RATE_MAX) throw new IllegalStateException("The robot turned faster than two turns a second.");
         }
         return y.getYaw(AngleUnit.DEGREES);
     }

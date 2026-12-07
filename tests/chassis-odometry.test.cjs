@@ -171,7 +171,7 @@ test('measured powered reference requires a clearance answer and still uses sign
     },
     async ask({phase,axis,direction,choices,text}){
       if(phase==='start'){
-        if(axis==='forward'){assert.match(text,/3 feet clear/);assert.equal(choices[0][0],'powered');return 'powered';}
+        if(axis==='forward'){assert.match(text,/2 × 2 tiles/);assert.equal(choices[0][0],'powered');return 'powered';}
         return 'continue';
       }
       if(axis==='strafe'){y+=12*direction;debug.feed(pin(x,y));}
