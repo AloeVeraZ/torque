@@ -471,14 +471,16 @@ handle('manager-close',closeManager);
 // An FTC robot makes its own Wi-Fi network. Once a robot is saved as FTC, joining that network opens Drive and
 // its Driver Station as soon as the Robot Controller answers. Retries every poll (the hub's Wi-Fi starts before
 // its software); closing the robot stops this until the network changes.
-const auto={ssid:null,dismissed:false,busy:false,net:null,netDismissed:false,usbAt:0,usbSerial:'',switchedAt:0,same:null};let netWatch=null,usbChecking=null;
+const auto={ssid:null,dismissed:false,busy:false,net:null,netDismissed:false,usbAt:0,usbSerial:'',switchedAt:0,same:null,lookedAt:0};let netWatch=null,usbChecking=null;
 // A Control Hub on the cable comes first. Plugged in, it opens in Drive: an empty Drive, one whose robot connection paused, or the same
 // robot open over Wi-Fi between runs (cableTakesOver). While it is plugged in, nothing opens over Wi-Fi by itself (cableFirst).
 // One check at a time; a caller that comes during one waits for it.
 function autoOpenUsb(){return usbChecking||=openCable().finally(()=>{usbChecking=null;});}
 async function openCable(){
   const wifiDrive=bridge instanceof FtcSocket&&!(bridge instanceof UsbFtcSocket);
-  if(state.page!=='drive'||suspended||robotView&&!wifiDrive||opening||finding||updater?.busy||!library)return;
+  // Each look starts ADB, so while a robot is driven over Wi-Fi it looks every 5 s, and never in Competition mode (cableTakesOver).
+  if(state.page!=='drive'||suspended||robotView&&(!wifiDrive||competition||Date.now()-auto.lookedAt<5000)||opening||finding||updater?.busy||!library)return;
+  if(robotView)auto.lookedAt=Date.now();
   try{const known=HubUsb.hubToFollow({hub:usbWatch?.hub}),s=known?{found:true,serial:known}:await robotLink.usbStatus();
     if(!s.found){auto.usbDismissed=null;return;}Object.assign(auto,{usbAt:Date.now(),usbSerial:s.serial});
     if(auto.usbDismissed==='pending')auto.usbDismissed=s.serial;if(auto.usbDismissed===s.serial||state.recovering&&otherRobot(s.serial))return;
@@ -495,9 +497,10 @@ const cableFirst=()=>Date.now()-auto.usbAt<5000&&auto.usbDismissed!==auto.usbSer
 // A hub plugged in while Drive has the same robot open over Wi-Fi (the same network name and password on both, robotLink.rcWifi)
 // takes over from Wi-Fi, but only between runs: no op mode in init or running, no Driver Station menu or Program & Manage open,
 // nothing from Setup or Calibrate on its link, and not within 10 s of the last switch (a loose cable). Each hub and link are compared once.
+// Never in Competition mode: comparing asks the robot over Wi-Fi.
 async function cableTakesOver(serial){
   const socket=bridge,view=robotView;
-  if(!(socket instanceof FtcSocket)||socket instanceof UsbFtcSocket||managerView||stationMenu||Date.now()-auto.switchedAt<10000||robotDebug||robotCheck||servoTest||sending||robotWork)return false;
+  if(competition||!(socket instanceof FtcSocket)||socket instanceof UsbFtcSocket||managerView||stationMenu||Date.now()-auto.switchedAt<10000||robotDebug||robotCheck||servoTest||sending||robotWork)return false;
   if(auto.same?.serial!==serial||auto.same.socket!==socket){
     const [cable,wifi]=await Promise.all([robotLink.rcWifi('usb'),robotLink.rcWifi(socket.host,{timeout:1500})]);
     if(!cable||!wifi)return false;auto.same={serial,socket,same:cable.key===wifi.key,name:cable.name};}
