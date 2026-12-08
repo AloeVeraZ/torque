@@ -64,9 +64,32 @@ class WifiScanHelper {
   stop(){const child=this.child;this.child=null;this.fail('The Wi-Fi scan helper was stopped.');if(child){try{child.stdin.end();}catch{}try{child.kill();}catch{}}}
 }
 function wifiError(message,code='NETWORK_ERROR'){const e=Error(message);e.code=code;return e;}
+// A Control Hub hands out 192.168.43.x and a Robot Controller phone 192.168.49.x; the robot is .1.
+const robotHostOf=ip=>/^192\.168\.(43|49)\.\d+$/.test(ip)?ip.replace(/\d+$/,'1'):'';
 class Network {
-  constructor({platform=process.platform,runner=nativeRun,spawner=spawn,sleep=ms=>new Promise(r=>setTimeout(r,ms)),interfaces=()=>os.networkInterfaces()}={}){this.platform=platform;this.runner=runner;this.sleep=sleep;this.interfaces=interfaces;this.busy=false;this.saved$=null;this.scanning=null;this.scanHelper=new WifiScanHelper(spawner);}
+  // robotName(host): the name the robot at host gives its own Wi-Fi network, '' when it does not say (named()).
+  constructor({platform=process.platform,runner=nativeRun,spawner=spawn,sleep=ms=>new Promise(r=>setTimeout(r,ms)),interfaces=()=>os.networkInterfaces(),robotName=null}={}){this.platform=platform;this.runner=runner;this.sleep=sleep;this.interfaces=interfaces;this.robotName=robotName;this.names=new Map();this.joined=null;this.busy=false;this.saved$=null;this.scanning=null;this.scanHelper=new WifiScanHelper(spawner);}
   async run(file,args,timeout=5000){return (await this.runner(file,args,{timeout,maxBuffer:500000,windowsHide:true,env:{...process.env,LC_ALL:'C',LANG:'C'}})).stdout.trim();}
+  // This computer's IPv4 address on a network device. A self-assigned 169.254 address (DHCP has not answered) is none.
+  ipOf(device){return (this.interfaces()[device]||[]).find(a=>a.family==='IPv4'&&!a.internal&&!a.address.startsWith('169.254.'))?.address||'';}
+  // macOS, and Windows without Location access, keep the name of the network to themselves. Torque names it when it can: by the
+  // robot on it (its Robot Controller says its own network's name), else by the join Torque made, while that join's address holds.
+  async named(s){
+    if(!s.connected){this.names.clear();if(this.joined?.device===s.device)this.joined=null;return s;}
+    if(!s.nameHidden){if(this.joined?.device===s.device)this.joined=null;return s;}
+    const {nameHidden,...known}=s;
+    const robot=s.robotHost&&s.address&&this.robotName?await this.robotNamed(s.robotHost,s.address):'';if(robot)return {...known,ssid:robot};
+    const j=this.joined;if(j?.device===s.device){if(j.address===s.address)return {...known,ssid:j.ssid};if(s.address)this.joined=null;}
+    return s;
+  }
+  // The robot's answer, kept per address. The first is waited for; after that it is asked again in the background (every 30 s,
+  // or 10 s while it has not answered), and a robot that stops answering keeps the name it gave.
+  async robotNamed(host,address){
+    const key=`${host} ${address}`;let entry=this.names.get(key);if(!entry)this.names.set(key,entry={name:'',at:-Infinity,asking:null});
+    if(!entry.asking&&Date.now()-entry.at>=(entry.name?30000:10000))entry.asking=Promise.resolve().then(()=>this.robotName(host)).then(n=>{if(typeof n==='string'&&n)entry.name=n;},()=>{}).finally(()=>{entry.asking=null;entry.at=Date.now();});
+    if(!entry.name&&entry.asking)await entry.asking;
+    return entry.name;
+  }
   async status(deviceName=''){
     try{
       if(this.platform==='linux'){
@@ -85,10 +108,11 @@ class Network {
           const reported=block.match(/^[ \t]*SSID[ \t]*:[ \t]*(.*)$/m)?.[1].trim()||'';
           const state=block.match(/^[ \t]*State[ \t]*:[ \t]*(.*)$/m)?.[1].trim();
           const ssid=reported==='<redacted>'?'':reported,connected=state?state.toLowerCase()==='connected':!!ssid;
-          const bars=connected?barsFromPercent(Number(block.match(/^[ \t]*Signal[ \t]*:[ \t]*(\d+)[ \t]*%/m)?.[1])):0;
-          return {available:true,connected,ssid:connected?ssid:'',device:name,native:true,...(connected&&!ssid?{nameHidden:true}:{}),...(bars?{bars}:{})};
+          const bars=connected?barsFromPercent(Number(block.match(/^[ \t]*Signal[ \t]*:[ \t]*(\d+)[ \t]*%/m)?.[1])):0,ip=connected?this.ipOf(name):'',robotHost=robotHostOf(ip);
+          return {available:true,connected,ssid:connected?ssid:'',device:name,native:true,...(connected&&!ssid?{nameHidden:true}:{}),...(bars?{bars}:{}),...(ip?{address:ip}:{}),...(robotHost?{robotHost}:{})};
         });
-        return (deviceName?rows.find(r=>r.device===deviceName):rows.find(r=>r.connected)||rows[0])||{available:false,connected:false,ssid:'',device:'',native:true};
+        const row=deviceName?rows.find(r=>r.device===deviceName):rows.find(r=>r.connected)||rows[0];
+        return row?await this.named(row):{available:false,connected:false,ssid:'',device:'',native:true};
       }
       if(this.platform==='darwin'){
         const ports=await this.run('/usr/sbin/networksetup',['-listallhardwareports']);
@@ -103,9 +127,8 @@ class Network {
         const link=summary.match(/^\s*LinkStatusActive\s*:\s*(TRUE|FALSE)\s*$/im)?.[1];
         const bars=barsFromRssi(Number(here.rssi));
         const linked=link?link.toUpperCase()==='TRUE':!!ssid||!!(bars&&here.channel)||/status: active/.test(await this.run('/sbin/ifconfig',[device]).catch(()=>''));
-        const ip=(this.interfaces()[device]||[]).find(a=>a.family==='IPv4'&&!a.internal)?.address||'';
-        const subnet=ip.split('.').slice(0,3).join('.'),robot=linked&&['192.168.43','192.168.49'].includes(subnet)?{robotHost:subnet+'.1'}:{};
-        return {available:true,connected:linked,ssid,device,native:true,...(linked&&!ssid?{nameHidden:true}:{}),...(linked&&bars?{bars}:{}),...robot};
+        const ip=linked?this.ipOf(device):'',robotHost=robotHostOf(ip);
+        return await this.named({available:true,connected:linked,ssid,device,native:true,...(linked&&!ssid?{nameHidden:true}:{}),...(linked&&bars?{bars}:{}),...(ip?{address:ip}:{}),...(robotHost?{robotHost}:{})});
       }
     }catch{}
     return {available:false,connected:false,ssid:'',native:false,message:'Wi-Fi details are unavailable. Open system Wi-Fi settings, or use Ethernet.'};
@@ -230,14 +253,30 @@ class Network {
           if(/fail|error/i.test(said))throw system();
         }
       }else throw system();
-      const result=await this.waitForChange(s=>s.connected&&s.ssid===ssid);
-      if(result.connected&&result.ssid===ssid)return result;
+      const result=await this.settle(ssid,current);
+      if(result)return result;
       throw system();
     }catch(e){
       if(['JOIN_FAILED','SYSTEM_WIFI'].includes(e.code))throw e;
       if(/no suitable|timed? ?out|timeout|not available/i.test(e.stderr||e.message))throw wifiError(`Could not reach ${ssid}. Check that it is nearby and try again.`,'JOIN_FAILED');
       throw system();
     }finally{this.busy=false;this.saved$=null;}
+  }
+  // After the system's join command reported no problem: the network the computer is on, named ssid, or null when it did not move.
+  // Where the system keeps the name to itself, the join counts once the link is up with an address that is new, or that went away
+  // and came back. A Mac's networksetup returns only once it has joined (Windows' netsh only asks), so there the link up for 2 s
+  // is enough. Torque keeps the name while that address holds (named()).
+  async settle(ssid,before){
+    this.names.clear();let moved=false;
+    for(let i=0;i<16;i++){
+      if(i)await this.sleep(500);
+      const s=await this.status(before.device);if(!s.available)break;
+      if(s.connected&&s.ssid===ssid)return s;
+      if(!s.connected||!s.address){moved=true;continue;}
+      if(s.nameHidden&&(moved||!before.connected||s.address!==before.address||this.platform==='darwin'&&i>=4)){
+        this.joined={ssid,device:s.device,address:s.address};const {nameHidden,...named}=s;return {...named,ssid};}
+    }
+    return null;
   }
   async disconnect(target){
     const ssid=typeof target==='string'?cleanSsid(target):'';

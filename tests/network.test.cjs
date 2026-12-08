@@ -169,9 +169,50 @@ test('macOS checks the actual network after joining a saved profile or an open n
     return {net,calls};};
   for(const saved of [false,true]){const {net,calls}=mk(saved,!saved,'');assert.equal((await net.join('Robot')).ssid,'Robot');assert.deepEqual(calls.find(a=>a.includes('-setairportnetwork')),['-setairportnetwork','en0','Robot']);}
   const unknown=mk(false,false,'');await assert.rejects(unknown.net.join('Robot'),e=>e.code==='SYSTEM_WIFI');assert.ok(!unknown.calls.some(a=>a.includes('-setairportnetwork')));
+  // The name stays hidden and the computer never gets an address on the network: not joined.
   const redacted=mk(true,false,'',true);await assert.rejects(redacted.net.join('Robot'),e=>e.code==='SYSTEM_WIFI');assert.equal((await redacted.net.status()).ssid,'');
   await assert.rejects(mk(true,false,'Failed to join network Robot.').net.join('Robot'),e=>e.code==='SYSTEM_WIFI');
   await assert.rejects(mk(true,false,'Could not find network Robot.').net.join('Robot'),e=>e.code==='JOIN_FAILED');
+});
+// A Mac whose system keeps network names to itself (no Location access): Wi-Fi linked, the name <redacted>, the address from ip.
+const hiddenMac=({ip,robotName,onJoin=()=>{}})=>new Network({platform:'darwin',sleep:async()=>{},robotName,interfaces:()=>({en0:ip()?[{family:'IPv4',internal:false,address:ip()}]:[]}),runner:async(f,a)=>{
+  if(a[0]==='-listallhardwareports')return {stdout:'Hardware Port: Wi-Fi\nDevice: en0'};
+  if(a[0]==='-listpreferredwirelessnetworks')return {stdout:'Preferred networks on en0:\n\tRobot\n\tHome'};
+  if(a[0]==='-getairportnetwork')return {stdout:'You are not associated with an AirPort network.'};
+  if(a[0]==='-setairportnetwork'){onJoin(a[2]);return {stdout:''};}
+  if(f==='/usr/bin/osascript')return {stdout:JSON.stringify({channel:36,rssi:-40,name:''})};
+  if(f==='/usr/sbin/ipconfig')return {stdout:'  LinkStatusActive : TRUE\n  SSID : <redacted>'};
+  return {stdout:''};}});
+test('a Mac that hides network names counts a join once the link is up on a new address, and keeps the name while that address holds',async()=>{
+  let ip='192.168.1.20',joined=false;
+  const net=hiddenMac({ip:()=>ip,onJoin:()=>{joined=true;ip='';}});net.sleep=async()=>{if(joined)ip='192.168.43.5';};
+  assert.equal((await net.status()).nameHidden,true);
+  const result=await net.join('Robot');assert.equal(result.ssid,'Robot');assert.equal(result.nameHidden,undefined);assert.equal(result.robotHost,'192.168.43.1');
+  const after=await net.status();assert.equal(after.ssid,'Robot');assert.equal(after.nameHidden,undefined);
+  assert.equal((await net.join('Robot')).ssid,'Robot','already there: nothing to do');
+  ip='192.168.43.9';const moved=await net.status();assert.equal(moved.ssid,'');assert.equal(moved.nameHidden,true,'another address is not known to be that network');
+  ip='192.168.43.5';assert.equal((await net.status()).ssid,'','and the name, once let go, is not taken back');
+  // Already on a network with the same address: networksetup has joined when it returns, so the link up for 2 s is enough.
+  let polls=0;const same=hiddenMac({ip:()=>'192.168.1.20'});same.sleep=async()=>{polls++;};
+  assert.equal((await same.join('Home')).ssid,'Home');assert.ok(polls>=4);
+});
+test('Windows that hides network names counts a join once the link has dropped and come back, never on the old link alone',async()=>{
+  const mk=(states)=>{let i=-1,asked=false;const n=new Network({platform:'win32',sleep:async()=>{if(asked)i=Math.min(i+1,states.length-1);},interfaces:()=>({'Wi-Fi':[{family:'IPv4',internal:false,address:'192.168.43.5'}]}),runner:async(_f,a)=>{const s=a.join(' ');
+    if(s==='wlan show profiles')return {stdout:'    All User Profile     : Robot'};if(s.startsWith('wlan show profile'))return {stdout:'    SSID name              : "Robot"'};
+    if(a[1]==='connect'){asked=true;return {stdout:'Connection request was completed successfully.'};}
+    return {stdout:`    Name : Wi-Fi\n    State : ${i<0?'connected':states[i]}\n    SSID : \n    Signal : 80%`};}});return n;};
+  assert.equal((await mk(['disconnected','connected']).join('Robot')).ssid,'Robot');
+  await assert.rejects(mk(['connected']).join('Robot'),e=>e.code==='SYSTEM_WIFI');
+});
+test('a robot network whose name the system hides is named by its robot, asked once and kept while the robot is quiet',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000});
+  let asked=0,answer='1234-RC';const net=hiddenMac({ip:()=>'192.168.43.5',robotName:async host=>{asked++;assert.equal(host,'192.168.43.1');if(!answer)throw Error('no answer');return answer;}});
+  const s=await net.status();assert.equal(s.ssid,'1234-RC');assert.equal(s.nameHidden,undefined);assert.equal(s.robotHost,'192.168.43.1');
+  await net.status();assert.equal(asked,1,'not asked on every look');
+  answer='';t.mock.timers.tick(31000);assert.equal((await net.status()).ssid,'1234-RC');await new Promise(r=>setImmediate(r));
+  assert.equal(asked,2,'asked again after 30 s');assert.equal((await net.status()).ssid,'1234-RC','a robot that stops answering keeps its name');
+  const quiet=hiddenMac({ip:()=>'192.168.43.5',robotName:async()=>''});const q=await quiet.status();assert.equal(q.ssid,'');assert.equal(q.nameHidden,true);
+  const home=hiddenMac({ip:()=>'192.168.1.20',robotName:async()=>assert.fail('only a robot network is asked')});assert.equal((await home.status()).nameHidden,true);
 });
 test('Windows joins a saved profile by its own name with no password',async()=>{
   const calls=[];let connected=false;const n=new Network({platform:'win32',runner:async(_f,a)=>{calls.push(a);const s=a.join(' ');

@@ -413,6 +413,8 @@ async function boot(){
   session.on('connected',()=>{host.connected?.();aboutQuiet=true;session.requestAbout();});
   session.on('disconnected',()=>{stopCountdown();toast('Robot connection lost. Searching…');});
   window.deckShutdown=()=>{session.shutdown();return true;};window.addEventListener('pagehide',()=>session.shutdown());
+  // An op mode in init or running on a connected robot: the app moves this robot to the USB cable only when it is not.
+  window.deckBusy=()=>session.state.connection==='connected'&&session.state.opModeState!=='stopped';
   window.addEventListener('blur',pollGamepads);window.addEventListener('focus',pollGamepads);
   session.start();render();setInterval(pollGamepads,20);
 }

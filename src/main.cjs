@@ -25,7 +25,10 @@ let robotExitView=null,robotExitReady=null,robotFullscreenPrevious=false;
 let suspended=false,interruption=null,connectionEpoch=0,pageEpoch=0;const recoveryControllers=new Set();
 // Setup, Simulate and Calibrate work offline from a robot's Driver Station: they close it and share the simulation process.
 const offlinePage=page=>page==='simulation'||page==='calibrate'||page==='setup'||page==='export';
-const state={page:'drive',loading:false,url:'',title:'',error:'',robot:null,kind:'',manager:false,robotFullscreen:false,recovering:false};const network=new Network();let overlay=false;
+const state={page:'drive',loading:false,url:'',title:'',error:'',robot:null,kind:'',manager:false,robotFullscreen:false,recovering:false};let overlay=false;
+// Where the system keeps the Wi-Fi's name to itself, a robot's network is named by its Robot Controller (not in Competition mode,
+// where nothing of Torque's goes to the robot over Wi-Fi).
+const network=new Network({robotName:host=>competition?'':robotLink.rcWifi(host,{timeout:1500}).then(w=>w?.ssid||'')});
 app.setName('Torque');
 // Torque was Deck Driver Station: a computer that has that app's data (saved setups, robots, CAD, settings) keeps using
 // its folder, so nothing is moved or lost.
@@ -260,7 +263,10 @@ async function applyNetworkStatus(next){
   // A robot on the USB cable does not care which Wi-Fi this computer is on.
   const expected=isUsb(active?.url||state.robot?.url)?null:active?.ssid||state.robot?.ssid||previous?.ssid;
   // Where the system keeps the network's name to itself, a different name is not a different network: only losing the connection is.
-  if((robotView||opening&&state.url)&&expected&&next.native!==false&&next.ssid!==expected&&!(next.nameHidden&&next.connected)&&!network.busy&&!suspended){await interruptRobot(next.ssid?'Wi-Fi changed. Your robot address is saved. Choose Try again to reconnect to its network.':'Wi-Fi disconnected. Your robot address is saved. Reconnect Wi-Fi, then choose Try again.');}
+  if((robotView||opening&&state.url)&&expected&&next.native!==false&&next.ssid!==expected&&!(next.nameHidden&&next.connected)&&!network.busy&&!suspended){
+    // An FTC robot comes back by itself once this computer is on its network again (autoReconnect); a website waits for Try again.
+    const back=state.kind==='ftc'?'Drive reconnects to your robot by itself once this computer is back on its network':'';
+    await interruptRobot(next.ssid?(back?`Wi-Fi changed. ${back}, or choose Try again to join it now.`:'Wi-Fi changed. Your robot address is saved. Choose Try again to reconnect to its network.'):back?`Wi-Fi disconnected. ${back}.`:'Wi-Fi disconnected. Your robot address is saved. Reconnect Wi-Fi, then choose Try again.');}
   emit('network',next);return next;
 }
 // A Control Hub on the USB cable is saved at this address: Drive's Driver Station reaches it through ADB and a relay that
@@ -333,7 +339,7 @@ function lockDown(contents,allowed){
 async function openFtc(target,ssid,epoch){
   const host=new URL(target.url).hostname;if(competition&&host!==USB_HOST)throw Error(COMPETITION_WIFI);const socket=host===USB_HOST?new UsbFtcSocket(()=>robotLink.usbLink().then(f=>({port:f.link}))):new FtcSocket(host);
   // Over the cable the Driver Station shows at once and the link comes up behind it (usbRelink), however long the hub takes.
-  const usb=socket instanceof UsbFtcSocket;if(usb)usbName='';
+  const usb=socket instanceof UsbFtcSocket;if(usb){usbName='';cableHub=null;}
   // A Setup or Calibrate session that began before Drive opened has the port for a moment more: wait for it, then Drive's link is the one the app uses.
   if(!usb)try{for(let i=0;;i++){try{await socket.open();break;}catch(e){if(!/in use/.test(e.message)||i>=12||epoch!==connectionEpoch)throw e;await delay(250);}}}catch(e){if(epoch===connectionEpoch)update({page:'drive',loading:false,url:target.url,title:target.name||host,error:e.message});return {opened:false};}
   if(epoch!==connectionEpoch||suspended){await socket.close();return {opened:false};}
@@ -360,9 +366,31 @@ async function usbRelink(socket,view,first=250){
   for(let wait=first;bridge===socket&&robotView===view&&!suspended;wait=Math.min(Math.max(wait*2,250),2000)){
     if(wait)await delay(wait);if(bridge!==socket||robotView!==view||suspended)return;
     try{await socket.open();if(bridge!==socket){await socket.close();return;}toDs(view,'ftc-link-note','');
-      if(!usbName)void robotLink.usbRobotName().then(n=>{if(n&&bridge===socket){usbName=n;toDs(view,'ftc-robot-name',n);}});return;}
-    catch(e){toDs(view,'ftc-link-note',e.message);}
+      if(!cableHub)void readCableHub(socket,view);return;}
+    catch(e){toDs(view,'ftc-link-note',e.message);if(await wifiHandoff(socket))return;}
   }
+}
+// The hub on the cable: its Wi-Fi as its Robot Controller gives it (robotLink.rcWifi) and the serial ADB knows it by, read once the
+// cable's link is up. Its web server can start a little after the link, so it is asked a few times. Nothing of it is saved.
+let cableHub=null;
+async function readCableHub(socket,view){
+  for(let i=0;i<5&&bridge===socket&&!cableHub;i++){if(i)await delay(2000);
+    const [wifi,serial]=await Promise.all([robotLink.rcWifi('usb'),robotLink.usbForward().then(f=>f.serial,()=>'')]);
+    if(bridge!==socket||!wifi||!serial)continue;cableHub={...wifi,serial};
+    if(!usbName){usbName=wifi.name;toDs(view,'ftc-robot-name',wifi.name);}}
+}
+// The cable came out while Drive had the robot over it. When this computer is on that robot's own Wi-Fi (the same network name and
+// password as the cable read), Drive carries on over Wi-Fi. A hub still on the cable (its app restarting, say) is waited for as before.
+async function wifiHandoff(socket){
+  const hub=cableHub;if(!hub||bridge!==socket||state.page!=='drive'||opening||suspended||competition||Date.now()-auto.switchedAt<10000)return false;
+  const usb=await robotLink.usbStatus().catch(()=>({found:false}));if(usb.found&&usb.serial===hub.serial||bridge!==socket)return false;
+  for(const host of new Set([currentNetwork?.robotHost,...(netWatch?.nets||[]).map(n=>n.host)].filter(Boolean))){
+    if((await robotLink.rcWifi(host,{timeout:1500}))?.key!==hub.key)continue;
+    if(bridge!==socket||opening||state.page!=='drive')return false;
+    auto.switchedAt=Date.now();blockHeldControllers();netWatch?.log(`The cable came out: Drive goes on over Wi-Fi at ${host}`);
+    void openRobot({url:`http://${host}/`,name:hub.name,kind:'ftc'}).then(r=>{if(r?.opened)emit('notice',`The USB cable came out, so Drive now reaches ${hub.name} over its Wi-Fi.`);},e=>emit('notice',e.message));
+    return true;}
+  return false;
 }
 // The Robot Controller app, updated over the cable (src/rc-update.cjs). The Driver Station link drops while the app is
 // replaced and comes back once it is running again (usbRelink).
@@ -443,19 +471,56 @@ handle('manager-close',closeManager);
 // An FTC robot makes its own Wi-Fi network. Once a robot is saved as FTC, joining that network opens Drive and
 // its Driver Station as soon as the Robot Controller answers. Retries every poll (the hub's Wi-Fi starts before
 // its software); closing the robot stops this until the network changes.
-const auto={ssid:null,dismissed:false,busy:false,net:null,netDismissed:false};let netWatch=null;
-async function autoOpenUsb(){
-  if(state.page!=='drive'||suspended||state.recovering||robotView||opening||finding||updater?.busy||!library||auto.usbBusy)return;
-  auto.usbBusy=true;
+const auto={ssid:null,dismissed:false,busy:false,net:null,netDismissed:false,usbAt:0,usbSerial:'',switchedAt:0,same:null};let netWatch=null,usbChecking=null;
+// A Control Hub on the cable comes first. Plugged in, it opens in Drive: an empty Drive, one whose robot connection paused, or the same
+// robot open over Wi-Fi between runs (cableTakesOver). While it is plugged in, nothing opens over Wi-Fi by itself (cableFirst).
+// One check at a time; a caller that comes during one waits for it.
+function autoOpenUsb(){return usbChecking||=openCable().finally(()=>{usbChecking=null;});}
+async function openCable(){
+  const wifiDrive=bridge instanceof FtcSocket&&!(bridge instanceof UsbFtcSocket);
+  if(state.page!=='drive'||suspended||robotView&&!wifiDrive||opening||finding||updater?.busy||!library)return;
   try{const known=HubUsb.hubToFollow({hub:usbWatch?.hub}),s=known?{found:true,serial:known}:await robotLink.usbStatus();
-    if(!s.found){auto.usbDismissed=null;return;}if(auto.usbDismissed==='pending')auto.usbDismissed=s.serial;if(auto.usbDismissed===s.serial)return;
-    if(state.page!=='drive'||robotView||opening)return;const saved=library.list().find(r=>isUsb(r.url));
-    auto.usbBusy=false;await openRobot(saved?{id:saved.id}:{url:USB_HOST,name:'Control Hub (USB)',kind:'ftc'});
-  }catch{}finally{auto.usbBusy=false;}
+    if(!s.found){auto.usbDismissed=null;return;}Object.assign(auto,{usbAt:Date.now(),usbSerial:s.serial});
+    if(auto.usbDismissed==='pending')auto.usbDismissed=s.serial;if(auto.usbDismissed===s.serial||state.recovering&&otherRobot(s.serial))return;
+    if(state.page!=='drive'||opening||robotView&&!await cableTakesOver(s.serial))return;
+    const from=robotView?auto.same.name:'',saved=library.list().find(r=>isUsb(r.url));
+    const opened=await openRobot(saved?{id:saved.id}:{url:USB_HOST,name:'Control Hub (USB)',kind:'ftc'});
+    if(from&&opened?.opened)emit('notice',`${from} is plugged into this computer, so Drive now uses the USB cable.`);
+  }catch{}
+}
+// A hub seen on the cable in the last few seconds and not closed in Drive: Wi-Fi waits, and the cable opens. A hub already found to be
+// another robot than the one Drive had over Wi-Fi (cableTakesOver) does not take that robot's place when its connection pauses.
+const otherRobot=serial=>auto.same?.serial===serial&&!auto.same.same;
+const cableFirst=()=>Date.now()-auto.usbAt<5000&&auto.usbDismissed!==auto.usbSerial&&!(state.recovering&&otherRobot(auto.usbSerial));
+// A hub plugged in while Drive has the same robot open over Wi-Fi (the same network name and password on both, robotLink.rcWifi)
+// takes over from Wi-Fi, but only between runs: no op mode in init or running, no Driver Station menu or Program & Manage open,
+// nothing from Setup or Calibrate on its link, and not within 10 s of the last switch (a loose cable). Each hub and link are compared once.
+async function cableTakesOver(serial){
+  const socket=bridge,view=robotView;
+  if(!(socket instanceof FtcSocket)||socket instanceof UsbFtcSocket||managerView||stationMenu||Date.now()-auto.switchedAt<10000||robotDebug||robotCheck||servoTest||sending||robotWork)return false;
+  if(auto.same?.serial!==serial||auto.same.socket!==socket){
+    const [cable,wifi]=await Promise.all([robotLink.rcWifi('usb'),robotLink.rcWifi(socket.host,{timeout:1500})]);
+    if(!cable||!wifi)return false;auto.same={serial,socket,same:cable.key===wifi.key,name:cable.name};}
+  if(!auto.same.same||bridge!==socket)return false;
+  const busy=await Promise.race([view.webContents.executeJavaScript('window.deckBusy?.()??true'),delay(500).then(()=>true)]).catch(()=>true);
+  if(busy||bridge!==socket||robotView!==view||stationMenu||managerView||opening)return false;
+  auto.switchedAt=Date.now();netWatch?.log(`${auto.same.name} is on the cable: Drive moves to it from Wi-Fi`);return true;
+}
+// A Wi-Fi robot whose connection paused (the Wi-Fi changed or went off) comes back by itself once this computer is on its network
+// again and its Robot Controller answers: no Try again needed. FTC robots only; held controllers stay blocked until released.
+async function autoReconnect(){
+  const robot=state.robot,url=state.url,wifi=currentNetwork||{};let host='';try{host=new URL(url).hostname;}catch{}
+  if(state.kind!=='ftc'||!host||isUsb(url)||interruption||competition||offlinePage(state.page)||suspended||auto.busy||robotView||opening||finding||updater?.busy||network.busy||!library||cableFirst())return;
+  if(!wifi.connected||(robot?.ssid?wifi.ssid!==robot.ssid:!wifi.robotHost&&!netWatch?.nets?.length))return;
+  auto.busy=true;
+  try{if(await findFtc([host])!==host||!state.recovering||state.url!==url||robotView||opening||suspended)return;
+    netWatch?.log(`Drive reconnects to ${host}`);auto.busy=false;await openRobot(robot?.id&&library.find(robot.id)?{id:robot.id}:{url,name:state.title,kind:'ftc'});
+  }catch(e){netWatch?.log(`Drive could not reconnect: ${e.message}`);}finally{auto.busy=false;}
 }
 async function autoOpenFtc(){
   const ssid=currentNetwork?.ssid||'';if(auto.ssid!==ssid)Object.assign(auto,{ssid,dismissed:false});
-  if(competition||offlinePage(state.page)||suspended||state.recovering||auto.busy||auto.dismissed||robotView||opening||finding||updater?.busy||network.busy||!library)return;
+  if(state.recovering)return autoReconnect();
+  if(competition||offlinePage(state.page)||suspended||auto.busy||auto.dismissed||robotView||opening||finding||updater?.busy||network.busy||!library||cableFirst())return;
   const saved=ssid?library.list(ssid).filter(r=>r.ssid===ssid&&r.kind==='ftc'):[];if(!saved.length)return autoOpenNet();
   auto.busy=true;
   try{
@@ -468,14 +533,14 @@ async function autoOpenFtc(){
 // whatever the network is called and however many networks the computer is on; a phone hotspot handing out the same addresses
 // does not answer, so it is never opened. Closing it in Drive keeps it closed until the computer joins a robot network again.
 async function autoOpenNet(){const nets=netWatch?.nets||[],key=nets.map(n=>n.host).join(',');if(auto.net!==key)Object.assign(auto,{net:key,netDismissed:false});
-  if(!nets.length||state.page!=='drive'||auto.netDismissed||competition||suspended||state.recovering||auto.busy||robotView||opening||finding||updater?.busy||network.busy||!library)return;
+  if(!nets.length||state.page!=='drive'||auto.netDismissed||competition||suspended||state.recovering||auto.busy||robotView||opening||finding||updater?.busy||network.busy||!library||cableFirst())return;
   auto.busy=true;
   try{const host=await findFtc([...new Set(nets.map(n=>n.host))]);if(!host)return;const net=nets.find(n=>n.host===host),wifi=currentNetwork||{};
     const name=wifi.ssid&&!wifi.nameHidden?wifi.ssid:net?.kind==='phone'?'Robot Controller phone (Wi-Fi)':'Control Hub (Wi-Fi)';
     if(state.page==='drive'&&!robotView&&!opening&&!suspended&&!state.recovering&&!auto.netDismissed&&(netWatch?.nets||[]).some(n=>n.host===host)){netWatch?.log(`Drive opens ${host} (${name})`);auto.busy=false;await openRobot({url:`http://${host}/`,name,kind:'ftc'});}
   }catch(e){netWatch?.log(`Drive could not open it: ${e.message}`);}finally{auto.busy=false;}
 }
-handle('bootstrap',async()=>{await refreshNetwork();setTimeout(()=>void autoOpenFtc(),300);return {state:snapshot(),hardware:hardware(),app:{version:meta.version,channel:meta.updateChannel}};});handle('open',input=>{driveRobot=null;return openRobot(input);});handle('close',async()=>{auto.dismissed=true;auto.netDismissed=true;driveRobot=null;await closeRobot();});
+handle('bootstrap',async()=>{await refreshNetwork();setTimeout(()=>void autoOpenUsb().then(autoOpenFtc),300);return {state:snapshot(),hardware:hardware(),app:{version:meta.version,channel:meta.updateChannel}};});handle('open',input=>{driveRobot=null;return openRobot(input);});handle('close',async()=>{auto.dismissed=true;auto.netDismissed=true;driveRobot=null;await closeRobot();});
 // The open robot stays connected while Settings is shown; it is hidden, not closed. An FTC robot stays connected on Setup and Calibrate too, which talk to it over
 // Drive's link (driveLink), so the whole app has one connection to it. Simulate needs the robot connection itself, so what was open there comes back when Drive does.
 let driveRobot=null;
@@ -756,7 +821,7 @@ let notesRobot=null;const notesStore={file:()=>path.join(app.getPath('userData')
   set(robot,name,notes){const k=notesStore.key(robot,name),file=notesStore.file(),own=notesStore.all(file);if(JSON.stringify(own[k]??null)===JSON.stringify(notes))return;own[k]=notes;try{fs.writeFileSync(file+'.tmp',JSON.stringify(own));fs.renameSync(file+'.tmp',file);}catch{}}};
 const readThrough=read=>{if(read?.deviceName)notesRobot=read.deviceName;return robotLink.notesThrough(read,notesStore);};
 // The Control Hub left the cable: what was kept for it goes, and whatever runs through it has ended, now rather than when it times out.
-function hubUnplugged(serial){robotLink.usbForget(serial);ownSwitch.unplugged('usb');
+function hubUnplugged(serial){robotLink.usbForget(serial);ownSwitch.unplugged('usb');if(auto.usbDismissed===serial)auto.usbDismissed=null;
   if(robotDebug?.usb&&(!robotDebug.serial||robotDebug.serial===serial)){const debug=robotDebug;robotDebug=null;debug.told=true;debug.stop('lost');emit('robot-link-debug',{ended:'lost',session:debug.session});}
   if(robotCheck?.usb){const check=robotCheck;robotCheck=null;check.told=true;check.stop('lost');emit('robot-link-check',{ended:'lost'});}
   // The Servo Test runs over the cable only: its link has gone with it (the op mode turns the port off by itself 3 s after Torque stops writing).

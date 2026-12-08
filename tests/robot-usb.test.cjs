@@ -58,6 +58,15 @@ test('over USB: ADB lists and reads /sdcard/FIRST, the robot\'s web server names
   await assert.rejects(L.readUsb({run:(f,a,o,done)=>done(null,'List of devices attached\nX\tunauthorized\n','')}),/has not allowed this computer/);
 });
 
+test('a robot is known on both links by its Wi-Fi: the same network name and password, never the password itself',()=>{
+  const info={deviceName:'1234-RC',networkName:'1234-RC',passphrase:'password1'},a=L.wifiOf(info);
+  assert.deepEqual([a.ssid,a.name],['1234-RC','1234-RC']);assert.equal(L.wifiOf({...info,currentChannel:6}).key,a.key);
+  assert.notEqual(L.wifiOf({...info,passphrase:'other'}).key,a.key,'the same name with another password is another robot');
+  assert.notEqual(L.wifiOf({...info,deviceName:'5678-RC',networkName:'5678-RC'}).key,a.key);
+  assert.ok(!JSON.stringify(a).includes('password1'));
+  assert.equal(L.wifiOf({deviceName:'1234-RC'}).ssid,'1234-RC','a Robot Controller that gives no network name: the robot\'s name');
+  assert.equal(L.wifiOf({}),null);assert.equal(L.wifiOf(null),null);
+});
 test('the Driver Station over the USB cable: Robocol packets framed over TCP reach the Robot Controller and its answers come back',async t=>{
   const dgram=require('node:dgram'),net=require('node:net'),{startUdpRobot,CONFIG_XML}=require('../tools/ftc-sim.cjs'),{UsbFtcSocket}=require('../src/ftc.cjs');
   let robot;try{robot=await startUdpRobot({address:'127.0.0.8'});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());

@@ -11,7 +11,7 @@
 //    and saves a configuration with CMD_SAVE_CONFIGURATION, which the robot writes, makes active and announces with
 //    CMD_NOTIFY_ACTIVE_CONFIGURATION. Only under a name the robot does not have yet: a saved configuration is never replaced.
 //  - Runs the guided check TeleOp when the person asks (runCheck). It never starts the autonomous.
-const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),net=require('node:net');
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),net=require('node:net'),{createHash}=require('node:crypto');
 const Robocol=require('../ui/ftc/robocol.js'),Own=require('../ui/ftc/torque-own.js'),RobotConfig=require('../ui/ftc/robot-config.js'),{FtcSocket}=require('./ftc.cjs');
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 // A robot address: an IP address or a host name, nothing else (no scheme, port or path).
@@ -82,12 +82,19 @@ async function scanHubs(ask,host){
   const live=await rcHubs(host),found=RobotConfig.withLiveHubs(portals,live).filter(p=>p.modules.length);
   return RobotConfig.unknownImus(found)?RobotConfig.withImus(found,live):found;
 }
-// The hubs the Robot Controller's web server lists (/js/rcInfo.json revHubNamesAndVersions); none when it cannot be read.
-async function rcHubs(host){
+// The Robot Controller's own details from its web server (/js/rcInfo.json), over the cable ('usb') or at an address; null when it cannot be read.
+async function rcInfo(host,{timeout=4000}={}){
   try{const at=host==='usb'?{host:'127.0.0.1',port:(await usbForward()).port}:{host:checkHost(host),port:8080};
-    const r=await request(at.host,'GET','/js/rcInfo.json',undefined,{port:at.port,timeout:4000}),hubs=r.status===200?JSON.parse(r.text).revHubNamesAndVersions:null;
-    return Array.isArray(hubs)?hubs:[];}catch{return [];}
+    const r=await request(at.host,'GET','/js/rcInfo.json',undefined,{port:at.port,timeout}),info=r.status===200?JSON.parse(r.text):null;
+    return info&&typeof info==='object'?info:null;}catch{return null;}
 }
+// The hubs the Robot Controller's web server lists (revHubNamesAndVersions); none when it cannot be read.
+async function rcHubs(host){const hubs=(await rcInfo(host))?.revHubNamesAndVersions;return Array.isArray(hubs)?hubs:[];}
+// The robot's own Wi-Fi as its Robot Controller gives it: the network's name, the robot's name, and key, a fingerprint of the
+// network's name and password together. Two links reach the same robot when their keys match; the password itself never leaves here.
+function wifiOf(info){const text=v=>typeof v==='string'?v:'',name=text(info?.deviceName),ssid=text(info?.networkName)||name;
+  return ssid?{ssid,name:name||ssid,key:createHash('sha256').update(`${ssid}\0${text(info.passphrase)}`).digest('hex')}:null;}
+const rcWifi=async(host,options)=>wifiOf(await rcInfo(host,options));
 
 // Every hub on the robot right now, from the robot itself: no configuration read, nothing started, nothing changed.
 // Configure Robot's Scan, exactly: what answers on the wire now. A hub the robot has open but that does not answer is not
@@ -134,7 +141,7 @@ async function readConfigurations(host,{timeout=8000,socket=null}={}){
   return session(host,async link=>{const {ask}=link,{files,active}=await configurations(link,timeout),out={};
     for(const f of files.slice(0,24)){try{const xml=await ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(f.name)));if(/<Robot\b/.test(xml))out[f.name]=xml;}catch{}}
     const deviceName=host==='usb'?null:await rcDeviceName(host);return {source:'wifi',host,configurations:Object.keys(out),active:{name:active},files:out,...(deviceName?{deviceName}:{})};},{timeout,socket});}
-const rcDeviceName=async host=>{try{const r=await request(checkHost(host),'GET','/js/rcInfo.json',undefined,{port:8080,timeout:4000}),name=r.status===200?JSON.parse(r.text).deviceName:null;return typeof name==='string'&&name?name:null;}catch{return null;}};
+const rcDeviceName=async host=>{const name=(await rcInfo(host))?.deviceName;return typeof name==='string'&&name?name:null;};
 // A configuration's wiring notes are a comment in its file, and the robot sends configurations without comments, so over Wi-Fi they cannot be read and a write would take them out of the file.
 // What the cable reads is kept on this computer (store: {get(robot, name), set(robot, name, notes)}), and what Wi-Fi reads gets it back. Notes this computer has never seen cannot come back.
 function notesThrough(read,store){const robot=read?.deviceName;if(!robot||!read.files)return read;
@@ -709,10 +716,9 @@ async function usbWifiClients({run}={}){try{const {serial}=await usbForward({run
 // Sets up the ports, the Robot Controller and the relay: what the Driver Station link needs.
 async function usbLink(options){const ports=await usbForward(options);await Promise.all([usbController(ports.serial,options),usbRelay(ports.serial,options)]);return ports;}
 // The hub's own name (FTC-zWL4, 9999-C-RC), as the Driver Station's Network shows it; the Robot Controller's web server says.
-async function usbRobotName(options){try{const {port}=await usbForward(options);const i=JSON.parse(await getLocal(port,'/js/rcInfo.json',3000));return typeof i.deviceName==='string'?i.deviceName:'';}catch{return '';}}
 // Updates the Robot Controller app on the hub plugged in (src/rc-update.cjs), then waits for it to answer again.
 // expect: the hub the team was asked about (a "remove and update" is agreed for one hub, and done to that one only).
 async function usbUpdateController({run,expect,...options}={}){const {serial}=await usbForward({run});
   if(expect&&expect!==serial)throw Error('A different Control Hub is plugged in now. Nothing was changed on it: press Update again for this one.');
   return require('./rc-update.cjs').update({serial,adb:(args,o)=>adb(args,{run,...o}),controller:s=>usbController(s,{run,wait:90000}),...options});}
-module.exports={OWN,ownDay,ownName,ownSource,ownFile,isOff,switchOff,NOT_ANSWERING,RETIRED_FILES,retiredOwn,retiredSeen,opModeNameIn,servoTestName,relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbRobotName,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};
+module.exports={OWN,ownDay,ownName,ownSource,ownFile,isOff,switchOff,NOT_ANSWERING,RETIRED_FILES,retiredOwn,retiredSeen,opModeNameIn,servoTestName,relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,rcWifi,wifiOf,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};
