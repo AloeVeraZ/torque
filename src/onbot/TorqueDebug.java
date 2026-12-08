@@ -786,8 +786,8 @@ public class TorqueDebug extends LinearOpMode {
                 case "imu": {
                     IMU imu = (IMU) d; YawPitchRollAngles a = imu.getRobotYawPitchRollAngles(); AngularVelocity w = imu.getRobotAngularVelocity(AngleUnit.DEGREES);
                     put(b, "yaw", a.getYaw(AngleUnit.DEGREES)); put(b, "pitch", a.getPitch(AngleUnit.DEGREES)); put(b, "roll", a.getRoll(AngleUnit.DEGREES)); put(b, "wx", w.xRotationRate); put(b, "wy", w.yRotationRate); put(b, "wz", w.zRotationRate);
-                    // One orientation read a frame: a second one (the quaternion as well) left the Control Hub IMU's yaw standing
-                    // still on a robot that turned. Torque builds the orientation from yaw, pitch and roll (DeckChassisTune.quatIn).
+                    // One orientation read a frame; Torque builds the orientation from yaw, pitch and roll (DeckChassisTune.quatIn). An IMU
+                    // the SDK could not start (a configuration naming the other chip) reads all zeros here: yaw -180, pitch 0, roll 0.
                     break;
                 }
                 case "pinpoint": {

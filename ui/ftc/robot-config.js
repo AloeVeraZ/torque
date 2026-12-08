@@ -349,6 +349,18 @@
   const withImus=(portals,hubs)=>portals.map(p=>({...p,modules:p.modules.map(m=>{if(m.imu!=='UNKNOWN')return m;
     const h=(Array.isArray(hubs)?hubs:[]).find(h=>h?.parentSerial===p.serial&&h.moduleAddress===m.address),imu=imuOf(String(h?.imuType||''));return imu?{...m,imu}:m;})}));
   const unknownImus=portals=>portals.some(p=>p.modules.some(m=>m.imu==='UNKNOWN'));
+  // A hub's own IMU whose tag names the other chip than the scan found on that hub: [{name, portal, address, tag}], tag the right one. The SDK
+  // cannot start a BHI260AP on a hub that has a BNO055 (older Control Hubs) or the reverse, and that IMU then reads all zeros: yaw −180, pitch 0, roll 0.
+  function hubImuFixes(xml,portals){const own=Object.values(IMU_TAGS),out=[];
+    for(const d of parse(xml).devices){if(!own.includes(d.tag)||!d.module||d.bus!==0)continue;
+      const m=(portals||[]).find(p=>p.serial===d.module.portal)?.modules?.find(m=>m.address===d.module.address),tag=m&&IMU_TAGS[m.imu];
+      if(tag&&tag!==d.tag)out.push({name:d.name,portal:d.module.portal,address:d.module.address,tag});}
+    return out;}
+  // The configuration with each hub IMU named as its chip, by text: everything else stays as it was.
+  function withHubImus(xml,portals){const fixes=hubImuFixes(xml,portals);if(!fixes.length)return xml;
+    const at=[...elements(xml)].filter(e=>!e.close&&e.selfClose&&fixes.some(f=>f.name===e.attrs.name&&Object.values(IMU_TAGS).includes(e.tag))).reverse();
+    for(const e of at){const tag=fixes.find(f=>f.name===e.attrs.name).tag;xml=xml.slice(0,e.start)+'<'+tag+xml.slice(e.start+1+e.tag.length);}
+    return xml;}
   // ---- a configured device in Java, as Blocks lists it: its SDK type, the import and the hardwareMap.get line ----------
   const JAVA={motor:['DcMotorEx','com.qualcomm.robotcore.hardware.DcMotorEx'],servo:['Servo','com.qualcomm.robotcore.hardware.Servo'],crservo:['CRServo','com.qualcomm.robotcore.hardware.CRServo'],
     imu:['IMU','com.qualcomm.robotcore.hardware.IMU'],pinpoint:['GoBildaPinpointDriver','com.qualcomm.hardware.gobilda.GoBildaPinpointDriver'],otos:['SparkFunOTOS','com.qualcomm.hardware.sparkfun.SparkFunOTOS'],
@@ -439,5 +451,5 @@
     if(!Object.keys(keep).length)return clean;const json=JSON.stringify(keep).replace(/-/g,'\\u002d').replace(/[<>&;]/g,c=>'\\u00'+c.charCodeAt(0).toString(16));
     return clean.replace(/(<Robot\b[^>]*>)[ \t]*\r?\n?/,(m,tag)=>`${tag}\n    <!-- Deck wiring: ${json} -->\n`);}
   return {copyName,notesOf,cleanNotes,withNotes,EDIT_TYPES,DEVICE_TYPES,PORT_COUNT,familyOfTag,rebuild,javaFor,javaOf,variableOf,parse,kindOf,check,explain,fits,tokens,KINDS,PORTS,MOTOR_TYPES,IMU_TAGS,missingDevices,planPorts,portChoices,movePort,withType,portLabel,portFamily,portKeyOf:keyOf,portsTaken,tagFor,hubFor,
-    addDevices,newHub,matchHubs,hubKey,discover,withLiveHubs,openHubs,removeHub,canSend,webcamsOf,withWebcams,limelightsOf,withLimelights,withUsbAdded,newConfiguration,configurationFor,modulesOf,modulesFromScan,configurationName,validName,lynxSerials,otherUsb,usbLabel,lynxModules,withImus,unknownImus,deviceXml};
+    addDevices,newHub,matchHubs,hubKey,discover,withLiveHubs,openHubs,removeHub,canSend,webcamsOf,withWebcams,limelightsOf,withLimelights,withUsbAdded,newConfiguration,configurationFor,modulesOf,modulesFromScan,configurationName,validName,lynxSerials,otherUsb,usbLabel,lynxModules,withImus,unknownImus,hubImuFixes,withHubImus,deviceXml};
 });

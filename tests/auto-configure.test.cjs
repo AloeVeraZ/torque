@@ -52,6 +52,16 @@ test('Auto-configure adds the hub’s own IMU on bus 0, as Configure Robot’s S
   const taken=bare.replace('name="left"','name="imu"');{const t=E.load('robot',taken,ALONE);assert.deepEqual(E.autoApply(t,[]).imus,['imu2'],'its name is free');}
   const list=usb([CAM],{},[{serial:'Ucamera001',type:'WEBCAM'}]),both=E.load('robot',bare,CABLE),all=E.autoPlan(both,list);assert.equal(E.offerText(all),'1 new USB device, 2 new hubs and the hub’s own IMU');assert.deepEqual(all.imus.map(m=>m.address),[173],'on the parent, not the others');
 });
+// A real Control Hub with a BNO055 (FTC SDK 12.0, 2026-12-07): Setup's configuration named a BHI260AP, the SDK logged "Could not find Control Hub IMU
+// (BHI260AP)" and the IMU read yaw −180, pitch 0, roll 0 until the tag named its own chip.
+test('A hub IMU named as the other chip is put right, by Auto-configure and by Put on the robot',()=>{
+  const BNO=[{serial:'(embedded)',modules:[{address:173,parent:true,imu:'BNO055'}]}],e=E.load('robot',XML,BNO),plan=E.autoPlan(e,[]);
+  assert.deepEqual(plan.imus,[{name:'imu',portal:'(embedded)',address:173,tag:'LynxEmbeddedIMU'}]);assert.equal(plan.writes,true);assert.equal(E.offerText(plan),'the hub’s IMU as a BNO055');
+  assert.deepEqual(E.autoApply(e,[]).imus,['imu']);const out=E.xmlOf(e);assert.match(out,/<LynxEmbeddedIMU name="imu" port="0" bus="0"/);assert.doesNotMatch(out,/BHI260AP/);
+  assert.equal(E.autoPlan(E.load('robot',out,BNO),[]).writes,false,'once written there is nothing left to do');
+  assert.deepEqual(E.autoPlan(E.load('robot',XML,ALONE),[]).imus,[],'the right chip stays');assert.deepEqual(R.hubImuFixes(XML,null),[],'only a scan says which chip it has');
+  assert.equal(R.withHubImus(XML,BNO),XML.replace('<ControlHubImuBHI260AP','<LynxEmbeddedIMU'),'Put on the robot changes the tag and nothing else');assert.equal(R.withHubImus(XML,ALONE),XML);
+});
 test('Configure warns about what the rules limit, and only then',()=>{
   const hubs=n=>Array.from({length:n},(_,i)=>`<LynxModule name="Expansion Hub ${i+2}" port="${i+2}" />`).join('\n        '),motors=n=>Array.from({length:n},(_,i)=>`<goBILDA5202SeriesMotor name="m${i}" port="${i%4}" />`).join(''),with_=(extra,mods='')=>XML.replace('<LynxModule name="Control Hub" port="173">',`${mods}<LynxModule name="Control Hub" port="173">${extra}`);
   assert.deepEqual(E.ruleNotes(E.load('robot',XML,null)),[]);assert.deepEqual(E.ruleNotes(E.load('robot',with_('',hubs(1)),null)),[],'one Expansion Hub is fine');assert.match(E.ruleNotes(E.load('robot',with_('',hubs(2)),null))[0],/2 Expansion Hubs: FTC rule R701/);

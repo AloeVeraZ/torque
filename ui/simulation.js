@@ -2435,12 +2435,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!confirm(`Put ${file.name} on the robot as “${same||name}”?${same?` It replaces the robot’s configuration of that name.`:''} It becomes the robot’s active configuration, and the Robot Controller app restarts.`))return;
     if(!await setupAct(`Putting “${same||name}” on the robot. The robot restarts…`,()=>api.robotLink('configure',{host:setupConn.host,name:same||name,xml,replace:!!same})))return;
     if(setupRead?.active?.name===(same||name))return setupNote(`“${same||name}” is on the robot now, as its active configuration.`);await setupSwitch(same||name);}
-  // This robot's configuration, from its Setup, onto the robot plugged in now.
+  // This robot's configuration, from its Setup, onto the robot plugged in now, its hub IMU named as the chip the robot's scan found.
   // The configuration made in Setup with no robot (Configure saves it into Setup), offered beside the robot's own once one is
   // plugged in: Edit it there, then Put on the robot saves it as one of the robot's configurations and activates it.
-  async function virtualPush(){const v=virtualConfig();if(!v||!setupConn)return;const names=setupRead?.configurations||[],same=names.find(n=>n.toLowerCase()===v.name.toLowerCase()),to=same||v.name;
+  async function virtualPush(){const v=virtualConfig();if(!v||!setupConn)return;const xml=RobotConfig.withHubImus(v.xml,setupRobot?.portals);const names=setupRead?.configurations||[],same=names.find(n=>n.toLowerCase()===v.name.toLowerCase()),to=same||v.name;
     if(!confirm(`Put “${to}”, this robot’s configuration from its Setup, on the robot?${same?' It replaces the robot’s configuration of that name.':''} It becomes the robot’s active configuration, and the Robot Controller app restarts.`))return;
-    if(!await setupAct(`Putting “${to}” on the robot. The robot restarts…`,()=>api.robotLink('configure',{host:setupConn.host,name:to,xml:v.xml,replace:!!same})))return;
+    if(!await setupAct(`Putting “${to}” on the robot. The robot restarts…`,()=>api.robotLink('configure',{host:setupConn.host,name:to,xml,replace:!!same})))return;
     if(setupRead?.active?.name===to)return setupNote(`“${to}” is on the robot now, as its active configuration.`);await setupSwitch(to);}
   // Hubs with no Control Hub: this robot's own hubs, from its wiring (+ and − add or take one away), each said to be simulated.
   function virtualHubsHtml(st){const W=window.DeckWiring,H=window.DeckHardware,w=st.wiring,esc=W.esc,locked=setupLocked(),room=kind=>kind==='spm'?H.MAX_SPM:H.MAX_CHAINED-(H.hubIds(w).length-1)+H.hubsOfKind(w.hubs,kind).length;
