@@ -34,7 +34,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const defaults=page.locator('[data-hardware-check]:not([data-hardware-check^="hw:"])');
     assert.ok(await defaults.count()>=6);
     assert.equal(await defaults.filter({visible:true}).count(),await defaults.count());
-    assert.equal(await page.locator('[data-hardware-check]:checked').count(),await defaults.count());
+    // Which motor is on each wheel moves the robot by surprise, so it starts unticked; every other check starts ticked.
+    assert.equal(await page.isChecked('[data-hardware-check=wheel-map]'),false);
+    assert.equal(await page.locator('[data-hardware-check]:checked').count(),await defaults.count()-1);
     const shots=process.env.DECK_SHOTS;if(shots){fs.mkdirSync(shots,{recursive:true});await page.locator('#calibrate-view nav.cal-flow').screenshot({path:path.join(shots,'calibrate-bar.png')});await page.screenshot({path:path.join(shots,'robot-hardware-page.png')});}
     // The run's checks are on the left (#cal-imucal); what Torque found is on the right once it stops ([data-run-found]).
     const pane=async()=>await page.textContent('#cal-imucal')+await page.textContent('[data-run-found]'),P='#cal-panel-imucal ';
@@ -47,7 +49,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
         const now=await page.getAttribute(P+'[data-fca-phases] [data-state=now]','data-phase').catch(()=>null);if(now)phases.add(now);
         if(await page.locator(P+'[data-fca-answer]').count()){
           const motion=await page.locator(P+'[data-fca-observation]').innerText();
-          const answer=/forward/.test(motion)?'yes':/backward/.test(motion)?'no':/right/.test(motion)?'right':/left/.test(motion)?'left':'none';
+          const answer=/toward its front/.test(motion)?'front':/toward its back/.test(motion)?'back':/forward/.test(motion)?'yes':/backward/.test(motion)?'no':/right/.test(motion)?'right':/left/.test(motion)?'left':'none';
           answers.push(answer);await page.click(P+`[data-fca-answer=${answer}]`);
         }
         await wait(100);}
@@ -91,11 +93,39 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.deepEqual(after.chassis.moves,{forward:true,right:true},'only the two visually confirmed moves are credited');
     const left=(el.left||[]).find(x=>x.by==='General chassis tuning');assert.ok(left,'the IMU’s left turn is kept');assert.equal(left.sign,-1);assert.equal(left.axis,'Z');
     if(shots)await page.screenshot({path:path.join(shots,'general-chassis-tuning-results.png'),fullPage:true});
+    // Each finished check, selected, shows what it measured in place of What Torque found; Back, or the same check again, goes back.
+    const F=P+'[data-run-found] ',look=async id=>{await page.click(P+`[data-fca-detail=${id}]`);const v=F+`[data-fca-detail-view=${id}]`;await page.waitForSelector(v);
+      assert.equal(await page.getAttribute(P+`[data-fca-detail=${id}]`,'aria-pressed'),'true');assert.equal(await page.locator(F+'[data-fca-results]').count(),0,'in place of What Torque found');
+      return page.textContent(v);};
+    assert.match(await look('checks'),/Drift[\d.]+°\/sWobble[\d.]+°/);
+    const wheelsSaid=await look('wheels');assert.match(wheelsSaid,new RegExp(`Back left${guess.frontLeft}8\\d %`));assert.match(wheelsSaid,/static friction/);
+    if(shots)await page.screenshot({path:path.join(shots,'check-readings-wheels.png')});
+    assert.match(await look('hub'),/Clockwise.*Counter-clockwise/);assert.match(await look('moves'),/Drive forward/);
+    assert.match(await look('turn'),/\(kept\)/);assert.match(await look('xy'),/in\/s/);assert.match(await look('odometry'),/At rest read/);
+    assert.match(await look('results'),new RegExp(`${health} out of 100`));
+    await page.click(F+'[data-fca-detail-close]');await page.waitForSelector(F+'[data-fca-results]');
+    assert.equal(await page.locator(P+'[data-fca-detail][aria-pressed=true]').count(),0);
+    await look('checks');await page.click(P+'[data-fca-detail=checks]');await page.waitForSelector(F+'[data-fca-results]');
     // Undo puts everything back.
     await page.click(P+'[data-fca=undo]');await page.waitForSelector(P+'[data-fca-said]');
     const undone=await page.evaluate(()=>window.DeckFieldAuto.records());assert.deepEqual(undone.electronics,before.electronics,'Undo puts Electronics back');assert.deepEqual(undone.chassis,before.chassis,'and Mechanisms');
+    // ---- the wheel finder: two motors each on the other's wheel and the hub upside down. Ticked, it finds every motor's wheel from
+    // three moves, the run goes on without the front and slide questions, and its card and test pulses show beside the list.
+    await remake({reverse:[],swap:['frontLeft','backRight'],imuReads:1,imuSign:-1,imuDrift:.1,imuNoise:.02,friction:{}});
+    await page.check('[data-hardware-check=wheel-map]');
+    const finder=await run(),foundWheels=await pane();
+    assert.equal(await page.locator(P+'[data-fca-results]').count(),1,'it finished: '+foundWheels);
+    assert.equal(finder.answers.length,3,`three moves: ${finder.answers}`);assert.ok(finder.answers.every(a=>['front','back','left','right'].includes(a)),`${finder.answers}`);
+    const card=await page.$$eval(F+'[data-fca-wheels] tbody tr',r=>r.map(x=>[...x.children].map(c=>c.textContent)));
+    assert.deepEqual(card.map(r=>r.slice(0,2)),[['Front left',guess.backRight],['Front right',guess.frontRight],['Back left',guess.backLeft],['Back right',guess.frontLeft]],JSON.stringify(card));
+    assert.equal(await page.locator(F+'[data-fca=wheel-print]').count(),1);assert.equal(await page.locator(F+'[data-fca=wheel-names]').count(),0,'no configuration on the simulated robot');
+    assert.deepEqual(await page.$$eval(P+'[data-fca-detail]',b=>b.map(x=>x.dataset.fcaDetail)),['checks','wheels','corners','hub','moves','turn','xy','odometry','results']);
+    const pulses=await look('corners');assert.match(pulses,/The test pulses/);assert.equal((pulses.match(/\(across\)/g)||[]).length,1);assert.match(pulses,/Your answers/);
+    if(shots)await page.screenshot({path:path.join(shots,'wheel-finder-readings.png')});
+    await page.click(F+'[data-fca-detail-close]');await page.click(P+'[data-fca=undo]');await page.waitForSelector(P+'[data-fca-said]');
     // ---- a motor that never turns: the Debug pop-up, then Setup → Debug with that motor outlined
     await remake({reverse:[],swap:null,imuReads:1,imuSign:1,imuDrift:.1,imuNoise:.02,friction:{backRight:.95}});
+    await page.uncheck('[data-hardware-check=wheel-map]');
     await run();const stopped=await page.textContent(P+'[data-fca-said]');assert.match(stopped,new RegExp(`The back right motor \\(${guess.backRight}\\) did not turn even at 80 %\\.`));
     const marks=await page.$$eval(P+'[data-fca-phases] li',l=>l.map(x=>[x.dataset.phase,x.dataset.state,x.querySelector('.fca-mark').textContent]));
     assert.deepEqual(marks.slice(0,3),[['checks','done','✓'],['wheels','failed','✗'],['hub','todo','3']],'a ✓ for IMU at rest, a red ✗ for the wheels, the rest not run');

@@ -595,7 +595,7 @@
         if(list.length!==1)return fail(CT.WHEEL_FAIL);
         const lay=list[0],order=SLOTS.map(s=>lay.at.indexOf(s.key)),was=names.slice();
         wheelMap={wheels:SLOTS.map((s,i)=>({key:s.key,label:s.label,name:was[order[i]],forward:lay.f[order[i]]})),imuFlipped:lay.imu===-1,
-          moved:order.some((m,i)=>m!==i),answers,pairs:pairs.map(p=>({...p,dYaw:+p.dYaw.toFixed(2)})),across:found.still.map(x=>finite(x)?+x.toFixed(2):x)};
+          moved:order.some((m,i)=>m!==i),before:was,answers,pairs:pairs.map(p=>({...p,dYaw:+p.dYaw.toFixed(2)})),across:found.still.map(x=>finite(x)?+x.toFixed(2):x)};
         names.splice(0,4,...order.map(m=>was[m]));climbed.sort((a,b)=>names.indexOf(a.name)-names.indexOf(b.name));
         finish();
       }

@@ -89,7 +89,10 @@
 /* The run's steps, one a row: its mark (✓ passed, – stopped, ✗ skipped, else its number), its name, and Run this step. */
 .cal-imucal .cal-phase-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--muted); }
 .cal-phase-list li { display: flex; align-items: center; gap: 10px; min-height: 32px; }
-.cal-phase-list li > button { margin-inline-start: auto; }
+.cal-phase-list li > [data-fca-rerun] { margin-inline-start: auto; }
+.cal-phase-list [data-fca-detail] { min-height: 32px; }
+.fca-detail { display: grid; gap: 12px; }
+.fca-detail > :is(h3, h4, p, ul, table) { margin: 0; }
 .cal-phase-list .fca-mark { flex: none; inline-size: 1.5em; text-align: center; font-style: normal; font-weight: 700; }
 .cal-phase-list [data-state="done"] { color: var(--text); }
 .cal-phase-list [data-state="done"] .fca-mark { color: var(--success); }

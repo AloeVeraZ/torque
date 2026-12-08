@@ -195,6 +195,7 @@
   .text-button:hover:not(:where([data-touch] *)):not(:disabled), .text-button:active:not(:disabled) { background: none; text-decoration-color: currentColor; }
   /* A quiet one: what can be done with a row or a card (Edit, Export, Remove), in muted words that come up on hover. One
      that removes something (.removes) turns red under the pointer. */
+  .text-button[aria-pressed=true] { font-weight: 600; text-decoration-color: var(--accent); text-decoration-thickness: 2px; }
   .text-button.quiet { color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
   .text-button.quiet:hover:not(:where([data-touch] *)):not(:disabled) { color: var(--text); }
   .text-button.quiet.removes:hover:not(:where([data-touch] *)):not(:disabled) { color: var(--bad); }
