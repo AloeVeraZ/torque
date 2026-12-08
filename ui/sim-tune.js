@@ -219,14 +219,16 @@
     if(typeof v==='number')return finite(v)?+clamp(v,-1e9,1e9).toPrecision(8):undefined;if(typeof v==='boolean')return v;
     if(typeof v==='string')return v.length<=200?v:v.slice(0,200);if(depth>5||v===null||typeof v!=='object')return undefined;
     if(Array.isArray(v))return v.slice(0,64).map(x=>clean(x,depth+1)).filter(x=>x!==undefined);
-    const out={};for(const [k,x] of Object.entries(v).slice(0,200)){if(!/^[\w.:-]{1,80}$/.test(k))continue;const c=clean(x,depth+1);if(c!==undefined)out[k]=c;}return out;}
+    const out={};for(const [k,x] of Object.entries(v).slice(0,200)){if(!/^[\w.:-]{1,80}$/.test(k))continue;
+      // Drive keys were "<hub serial>:<wiring>" before checks followed the robot rather than its Control Hub: keep the wiring.
+      const c=clean(k==='physicalDriveKey'&&typeof x==='string'?x.split(':').pop():x,depth+1);if(c!==undefined)out[k]=c;}return out;}
   const sanitize=raw=>{const c=clean(raw&&typeof raw==='object'?raw:{});
     if(c.chassis&&!Array.isArray(c.chassis)&&typeof c.chassis==='object'){
-      // Chassis measurements nest four named motors and their evidence below each verified Control Hub.
+      // Chassis measurements nest four named motors and their evidence below each wiring of this robot.
       // Clean each motor separately so names containing spaces and their measured values survive a reload.
       const measured=raw?.chassis?.measuredChecks;
       if(Array.isArray(measured))c.chassis.measuredChecks=measured.slice(-20)
-        .filter(row=>row&&typeof row.serial==='string'&&row.serial.length<=80&&typeof row.key==='string'&&row.key.length<=80)
+        .filter(row=>row&&typeof row.key==='string'&&row.key.length<=80)
         .map(row=>{
           const checks={},motor=row.checks?.['motor-encoder'],directions=row.checks?.directions;
           if(motor){
@@ -234,7 +236,7 @@
             checks['motor-encoder']={axis:clean(motor.axis),motors:named(motor.motors),encoders:named(motor.encoders)};
           }
           if(directions)checks.directions=clean(directions);
-          return {serial:row.serial,key:row.key,checks};
+          return {key:row.key,checks};
         });
       else delete c.chassis.measuredChecks;
       const pedro=globalThis.DeckPedroCalibration||(typeof module==='object'&&require('./pedro-calibration.js'));

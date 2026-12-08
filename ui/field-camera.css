@@ -196,6 +196,7 @@
   /* The run's robot, alone, turned to the check running; under it the drive wheels' grades in words, each dot the wheel's colour. */
   [data-hardware-run-plan]:not([hidden]) { display: flex; flex-direction: column; }
   .hardware-run-model { position: relative; flex: 1 1 0; min-block-size: 14rem; }
+  .hardware-run-found { flex: 1 1 0; min-block-size: 0; overflow-y: auto; }
   .hardware-run-wheels { display: grid; gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; color: var(--muted); }
   .hardware-run-wheels li { display: flex; align-items: center; gap: var(--space-2); }
   .hardware-run-wheels li::before { content: ''; flex: none; inline-size: .6em; block-size: .6em; border-radius: 50%; corner-shape: round; background: var(--muted); }

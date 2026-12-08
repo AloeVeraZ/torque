@@ -64,7 +64,7 @@
   function measurementTarget(project,{source,manifest,usbSerial,xml,chassis}){
     if(source!=='control-hub'||project.controller!=='ftc'||project.robot?.drivetrain!=='mecanum'||!xml||!chassis?.imu)return null;
     const reported=physicalSerial(manifest?.controlHubSerial),usb=physicalSerial(usbSerial);
-    if((reported&&usb&&reported!==usb)||!(reported||usb))return null;
+    if(reported&&usb&&reported!==usb)return null;// Torque Debug on one hub and the USB cable on another
     const names=slots.map(k=>chassis.guess?.[k]);
     if(new Set(names).size!==4||!names.every(n=>typeof n==='string'&&n&&manifest?.motors?.includes(n)))return null;
     const imu=manifest.i2c?.find(d=>d.n===chassis.imu&&d.k==='imu');
@@ -77,12 +77,14 @@
     const robot=project.robot;
     const key=tune().hash([dependency(project,'drive'),robot.massLb,robot.length,robot.width,robot.driveAmps,names,ports,roles,
       chassis.reversed,chassis.imu,imu.h,imu.b,imu.a,chassis.up?.axis,chassis.up?.sign,pins,devices.find(d=>d.name===chassis.imu)]);
-    return {serial:reported||usb,key,names,roles};
+    // The robot's wiring, not which Control Hub it is on or how it is linked: the same robot on another hub, or over Wi-Fi or
+    // USB, keeps its checks (the user's ask, 2026-12-07). A live hub is still needed, so a check is never taken from the simulator.
+    return {key,names,roles};
   }
   function reusableChecks(project,target){
     if(!target)return {};
     const bank=project.calibration?.chassis?.measuredChecks;
-    const stored=Array.isArray(bank)&&bank.find(row=>row?.serial===target.serial&&row.key===target.key);
+    const stored=Array.isArray(bank)&&bank.findLast(row=>row?.key===target.key);
     return Object.fromEntries(prerequisiteIds.filter(id=>imuCal().validReusableCheck(id,stored?.checks?.[id],target.names,target.roles))
       .map(id=>[id,structuredClone(stored.checks[id])]));
   }
@@ -105,8 +107,8 @@
       }
       checks[id]=structuredClone(record);
     }
-    const others=stored.filter(row=>row&&row.serial!==target.serial);
-    if(Object.keys(checks).length)others.push({serial:target.serial,key:target.key,checks});
+    const others=stored.filter(row=>row&&row.key!==target.key);
+    if(Object.keys(checks).length)others.push({key:target.key,checks});
     chassis.measuredChecks=others.slice(-20);return true;
   }
   function feedback(project,source){

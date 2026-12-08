@@ -762,7 +762,7 @@
       const faults=plan.faults.map(t=>`<p class="notice warn">${esc(t)}</p>`).join('');
       return `${faults}${steps.length?`<section aria-label="Further calibration"><h3>Next steps for this setup</h3>${steps.map(s=>`<div class="fca-procedure"><button type="button" class="secondary" data-fca-procedure="${esc(s.id)}">${esc(s.title)}</button>${s.detail?`<p class="hint">${esc(s.detail)}</p>`:''}</div>`).join('')}</section>`:''}`;
     }
-    function savedRun(){
+    function savedRun(open=false){
       const ch=H().savedChassis?.(),sim=H().simulationSelected?.()===true,module=H().chassis?.(mode())?.imuKind==='module';
       const targetSource=sim?'simulation':module?'motionmodule':'control-hub';
       const rec=!ch?.byGeneral?.source||ch.byGeneral.source===targetSource?ch?.byGeneral:null;
@@ -793,7 +793,7 @@
       if(finite(drive?.forwardInchesPerTick)&&finite(drive?.strafeInchesPerTick))lines.push(`Saved drive reference: forward ${drive.forwardInchesPerTick.toPrecision(4)} in/tick, strafe ${drive.strafeInchesPerTick.toPrecision(4)} in/tick.`);
       if(foresight?.completed)lines.push(`Pedro Foresight: ${foresight.completed} tuning steps saved.`);
       for(const e of ends)lines.push(`Route ${e.routeId}, leg ${e.leg}: ${finite(e.errorIn)&&finite(e.errorDeg)?`${e.errorIn.toFixed(1)} in and ${e.errorDeg.toFixed(1)}° from the goal`:'endpoint unmeasured'}. Scoring: ${e.scoring||'unknown'}.`);
-      return `<details data-fca-saved><summary>Saved calibration results${source?' · '+esc(source):''}</summary>${saved?`<p class="hint">${esc(saved)}</p>`:''}
+      return `<details data-fca-saved${open?' open':''}><summary>Saved calibration results${source?' · '+esc(source):''}</summary>${saved?`<p class="hint">${esc(saved)}</p>`:''}
         <ul class="fca-results">${lines.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`;
     }
     function paint(){if(!shown)return;
@@ -823,18 +823,23 @@
       const intro=imuOnly?introImu:`<p>Torque drives the robot in short moves and watches it with the camera. If a wheel is stiff, Torque raises its power a step at a time until it moves, up to ${Math.round(LIMITS.maxPower*100)} %, so the robot can move suddenly. It finds which motor drives each wheel and which way each one turns, checks the robot drives forward, backward and slides both ways, and checks the IMU’s direction and scale. What it finds goes into Calibrate → Electronics and Mechanisms.</p>
         <p>This works only for a mecanum robot. Keep everyone clear of the field, and start with the robot at least ${LIMITS.startWallIn} in from every wall. Stop is on screen the whole time.</p><p class="hint" data-fca-imucal>To tune the chassis using just the IMU, open Calibrate → Robot → Chassis tuning.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot in the middle of the field. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
       let body='';
+      // What Torque found and the saved results go beside the run, where the robot's model is while a check runs (H().runAside),
+      // when the host has that panel; a failed run keeps the model on the check that failed.
+      const aside=imuOnly&&!!H().runAside,ok=result?.ok&&!undone;
+      const foundList=ok?`<ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul>`:'';
+      function foundHint(){return `<p class="hint">${result.partial?'Selected check readings are saved separately from accepted chassis settings.':result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.general?'Calibrate → Electronics and Mechanisms show these checks as done by General chassis tuning.':result.mode==='imu'?'Calibrate → Electronics and Mechanisms show these checks as done.':'Calibrate → Electronics and Mechanisms show these checks as done by the field camera.'}</p>`;}
       // paused: {text, choices: [[answer, label]], resolve}: Continue after a stop, or Yes and No for a question. Stop is always there.
       if(running)body=`<p role="status" data-fca-status>${esc(said||'Starting…')}</p>${paused?`<p class="notice warn" role="status" data-fca-paused>${paused.observation?`<span data-fca-observation>${esc(paused.observation)}</span> `:''}${esc(paused.text)}</p>${paused.number?`<label>${esc(paused.number)}<input type="number" step="any" inputmode="decimal" required data-fca-number value="${esc(paused.value||'')}"></label>`:''}`:''}
         <div class="button-row">${paused?paused.choices.map(([a,l],i)=>`<button type="button" class="${i?'secondary':'primary'}" data-fca-answer="${a}">${esc(l)}</button>`).join(''):''}<button type="button" class="${paused?'secondary':'primary'}" data-fca="stop">Stop</button></div>${imuOnly?phaseList():''}`;
-      else if(result?.ok&&!undone)body=`${result.general?phaseList()+healthHtml(result.health):''}<h3>What Torque found</h3><ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul>
-        <p class="hint">${result.partial?'Selected check readings are saved separately from accepted chassis settings.':result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.general?'Calibrate → Electronics and Mechanisms show these checks as done by General chassis tuning.':result.mode==='imu'?'Calibrate → Electronics and Mechanisms show these checks as done.':'Calibrate → Electronics and Mechanisms show these checks as done by the field camera.'}</p>
+      else if(ok)body=`${result.general?phaseList():''}${aside?'':`${result.general?healthHtml(result.health):''}<h3>What Torque found</h3>${foundList}${foundHint()}`}
         <div class="button-row">${undoToken!==null?'<button type="button" class="secondary" data-fca="undo">Undo these changes</button>':''}${managedRun()?'':'<button type="button" class="secondary" data-fca="start">Run it again</button>'}</div>`;
       else{const why=!mec?problems:[...problems,...(pick.refuse?[pick.refuse]:[])];
         body=`${imuOnly&&(phaseNow||lastOptions.single)&&!result?.ok?phaseList():''}${result&&!result.ok?`<p class="notice ${result.stopped?'warn':'bad'}" role="alert" data-fca-said>${esc(result.text)}</p>`:''}${undone?'<p class="hint" data-fca-said>The changes were undone.</p>':''}
           ${problem?`<p class="notice bad">${esc(problem)}</p>`:''}${why.map(t=>`<p class="notice warn" data-fca-problem>${esc(t)}</p>`).join('')}
           ${result&&!result.ok&&result.faults?.length?`<div class="button-row"><button type="button" class="secondary" data-fca="debug">Check ${esc(result.faults[0].part)} in Setup → Debug</button></div>`:''}
           ${mec&&!managedRun()?`<div class="button-row"><button type="button" class="primary" data-fca="start"${why.length?' disabled':''}>${result&&!result.ok?'Retry':imuOnly?'Start tuning':'Start automatic calibration'}</button></div>`:''}`;}
-      box.innerHTML=`<h2>${imuOnly?'General chassis tuning':'Automatic calibration'}</h2>${running||!mec||managedRun()||result?.ok&&!undone?'':intro}${body}${imuOnly&&!running?`${savedRun()}${mec&&!module?specialistSteps():''}`:''}`;keepFocus();}
+      if(aside)H().runAside(running?null:ok?`${foundList}${foundHint()}${result.general?healthHtml(result.health):''}${savedRun(true)}`:result&&!undone?null:savedRun(true)||null);
+      box.innerHTML=`<h2>${imuOnly?'General chassis tuning':'Automatic calibration'}</h2>${running||!mec||managedRun()||result?.ok&&!undone?'':intro}${body}${imuOnly&&!running?`${aside?'':savedRun()}${mec&&!module?specialistSteps():''}`:''}`;keepFocus();}
     // The chassis health score, its reasons, and that the robot still drives.
     const healthHtml=h=>!h?'':`<h3>Chassis health</h3><p class="fca-health" data-fca-health data-grade="${esc(h.grade)}"><b class="reading">${h.score}</b> out of 100, ${esc(h.grade)}.</p>${h.reasons.length?`<ul class="fca-results" data-fca-health-reasons>${h.reasons.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}<p class="hint">${esc(h.still)}</p>`;
 

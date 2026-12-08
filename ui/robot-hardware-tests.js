@@ -401,7 +401,11 @@
       const pending=held?'The Quickstart tuner has the robot.':source==='disconnected'?live.hub:
         plan.checks.find(i=>i.blocked)?.blocked||'';
       const needsIdentity=source==='control-hub'&&!live.motion&&hub.locked.size&&host.physicalDriveKey&&!host.physicalDriveKey();
-      const next=`${source!=='simulation'&&poweredHub?`<p class="notice" data-hardware-space>${esc(space)}</p>`:''}
+      // Calibrate → Robot shows this box as two tabs (host.view): Chassis tuning, the automatic run; Advanced tuning, the
+      // drivetrain procedures and one hardware test at a time.
+      const advancedView=host.view?.()==='advanced';
+      // Resume shows on either tab: the Quickstart tuner is handed the robot from Advanced tuning.
+      const next=`${held?'<button type="button" class="secondary" data-hardware-resume>Resume Torque Debug</button>':''}<div data-hardware-view="chassis"${advancedView?' hidden':''}>${source!=='simulation'&&poweredHub?`<p class="notice" data-hardware-space>${esc(space)}</p>`:''}
         <div class="hardware-mode"><h2>Chassis tuning</h2>
           <div class="hardware-actions">
             <button type="button" class="text-button" data-hardware-clear${inUse||!selectedCount?' disabled':''}>Clear selection</button>
@@ -414,9 +418,12 @@
         ${needsIdentity?'<p class="hint">To reuse these readings next time, confirm the active robot configuration and run the latest Torque Debug from Setup → Debug.</p>':''}
         ${poweredHub&&!plan.checks.some(i=>i.id==='imu-still')?'<p class="hint">Torque checks for a steady heading before moving the wheels.</p>':''}
         ${pending&&source!=='disconnected'?`<p class="hint" data-hardware-ready>${esc(pending)}</p>`:!selectedCount?'<p class="hint">Select at least one check.</p>':''}
-        ${held?'<button type="button" class="secondary" data-hardware-resume>Resume Torque Debug</button>':''}
         <div class="button-row"><button type="button" class="text-button" data-hardware-setup${inUse?' disabled':''}>Change hardware in Setup</button></div>
-        ${lastGeneral?`<p class="hint">${describe(lastGeneral)} · ${esc(sourceName)}</p>`:''}
+        ${lastGeneral?`<p class="hint">${describe(lastGeneral)} · ${esc(sourceName)}</p>`:''}</div>
+        <div data-hardware-view="advanced"${advancedView?'':' hidden'}><h2>Advanced tuning</h2>
+        ${advanced.length?`<section data-hardware-advanced aria-labelledby="hardware-advanced-title"><h3 id="hardware-advanced-title">Advanced drivetrain procedures</h3>
+        <label>Procedure<select data-hardware-procedure${inUse?' disabled':''}>${advanced.map(r=>`<option value="${r.id}"${chosen?.id===r.id?' selected':''}>${esc(r.title)}</option>`).join('')}</select></label>
+        <p class="hint">${esc(chosen?.reason||chosen?.detail||'')}</p>${button('optional',chosen?.id||'','Open procedure',inUse||!chosen?.ready)}</section>`:''}
         <details data-hardware-diagnostics>
           <summary>Run an individual hardware test</summary>
           <label>Test<select data-hardware-select${active?' disabled':''}>${groupsHtml}</select></label>
@@ -431,22 +438,17 @@
               button('run',id,'Run selected test',!!blocked||inUse)}</div>
           </div>
           <p role="status" data-hardware-status>${esc(active?.text||(noticeTarget===host.targetKey()?notice:''))}</p>
-        </details>
-        ${advanced.length?`<details data-hardware-advanced><summary>Advanced drivetrain procedures</summary>
-        <label>Procedure<select data-hardware-procedure${inUse?' disabled':''}>${advanced.map(r=>`<option value="${r.id}"${chosen?.id===r.id?' selected':''}>${esc(r.title)}</option>`).join('')}</select></label>
-        <p class="hint">${esc(chosen?.reason||chosen?.detail||'')}</p>${button('optional',chosen?.id||'','Open procedure',inUse||!chosen?.ready)}</details>`:''}`;
+        </details></div>`;
       if(markup===next)return;
       const focus=box.ownerDocument.activeElement,details=box.querySelector('[data-hardware-diagnostics]');
       const opened=details?.open||!!active,input=box.querySelector('[data-hardware-angle]')?.value,goal=box.querySelector('[data-hardware-goal]')?.value;
       const inDetails=details?.contains(focus),row=box.querySelector('[data-hardware-row]')?.dataset.hardwareRow;
       const focused=box.contains(focus)?Object.entries(focus.dataset).find(([k])=>k.startsWith('hardware')):null;
-      const advancedOpen=box.querySelector('[data-hardware-advanced]')?.open;
       markup=next;box.innerHTML=next;
       for(const g of checks){
         const master=box.querySelector(`[data-hardware-group="${CSS.escape(g.id)}"]`);
         if(master)master.indeterminate=g.picked.length>0&&g.picked.length<g.enabled.length;
       }
-      if(advancedOpen)box.querySelector('[data-hardware-advanced]')?.setAttribute('open','');
       if(opened)box.querySelector('[data-hardware-diagnostics]')?.setAttribute('open','');
       const newAngle=box.querySelector('[data-hardware-angle]'),newGoal=box.querySelector('[data-hardware-goal]');
       if(row===id&&newAngle&&input!==undefined)newAngle.value=input;

@@ -22,8 +22,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       assert.ok(await home.locator('[data-hardware-check=imu-still]').isVisible());
       const advanced=home.locator('[data-hardware-advanced]');
       if(await advanced.count()){
-        if(await advanced.getAttribute('open')===null)await advanced.locator('summary').click();
+        await page.click('[data-robot-section=advanced]');
         assert.ok(await advanced.locator('[data-hardware-optional]').isDisabled());
+        await page.click('[data-robot-section=chassis]');
       }
       // A stale action from a live render must still be refused on this target.
       await home.evaluate(p=>{const b=document.createElement('button');b.dataset.hardwareOptional='fused';p.append(b);b.click();b.remove();});
@@ -68,7 +69,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const robotNav=page.locator('#cal-robot-nav');
     {
       const auto=robotNav.getByRole('group',{name:'Automatic'}),manual=robotNav.getByRole('group',{name:'Manual tuning'});
-      assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis tuning']);
+      assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis tuning','Advanced tuning','Settings']);
       assert.deepEqual(await manual.locator('button:visible').allTextContents(),['Electronics','Mechanisms','Onboard camera']);
       for(const width of [1280,800,390]){
         await page.setViewportSize({width,height:800});

@@ -28,7 +28,7 @@ function measure(p,axis,direction,scale=1,source='control-hub'){
 }
 const trials=(p,scale=1,source='control-hub')=>['forward','strafe'].flatMap(axis=>[1,-1].map(direction=>measure(p,axis,direction,scale,source).trial));
 
-test('chassis prerequisites survive reload only for the matching live Control Hub, wiring and motor measurements',()=>{
+test('chassis prerequisites follow the robot’s wiring and motor measurements, whichever Control Hub or link it is measured over',()=>{
   const p=project(),l=live(p),names=['front left','front right','back left','back right'];
   const manifest={...l.manifest,controlHubSerial:'ABC123',motors:names,motorPorts:['hub port 0','hub port 1','hub port 2','hub port 3']};
   const chassis={guess:Object.fromEntries(slots.map((key,i)=>[key,names[i]])),imu:manifest.i2c[0].n,
@@ -48,14 +48,17 @@ test('chassis prerequisites survive reload only for the matching live Control Hu
   const target=(patch={})=>A.measurementTarget(p,{...config,...patch});
   assert.deepEqual(target({usbSerial:'abc123',xml:xml.replace('<Robot>','<Robot><!-- USB-only wiring note -->')}),first);
   assert.deepEqual(target({manifest:{...manifest,controlHubSerial:undefined},usbSerial:'ABC123'}),first);
-  for(const change of [{source:'simulation'},{source:'disconnected'},{usbSerial:'other'},{xml:''},
-    {manifest:{...manifest,controlHubSerial:'unknown'}},{manifest:{...manifest,motors:names.slice(0,3)}}]){
+  // Over Wi-Fi with no serial reported, or on another Control Hub: the same robot, the same checks.
+  assert.deepEqual(target({manifest:{...manifest,controlHubSerial:'unknown'}}),first);
+  const other=target({manifest:{...manifest,controlHubSerial:'XYZ789'}});
+  assert.deepEqual(other,first);assert.deepEqual(A.reusableChecks(p,other),{'motor-encoder':motor,directions});
+  for(const change of [{source:'simulation'},{source:'disconnected'},{usbSerial:'other'},{xml:''},{manifest:{...manifest,motors:names.slice(0,3)}}]){
     assert.equal(target(change),null);
   }
-  const other=target({manifest:{...manifest,controlHubSerial:'XYZ789'}});
-  assert.deepEqual(A.reusableChecks(p,other),{});
-  assert.ok(A.storeMeasuredCheck(p,other,'motor-encoder',motor));
-  assert.deepEqual(A.reusableChecks(p,first).directions,directions);
+  // A row saved per hub before checks followed the robot is still found by its wiring.
+  p.calibration.chassis.measuredChecks=p.calibration.chassis.measuredChecks.map(row=>({serial:'ABC123',...row}));
+  p.calibration=T.sanitize(JSON.parse(JSON.stringify(p.calibration)));
+  assert.deepEqual(A.reusableChecks(p,first),{'motor-encoder':motor,directions});
   const rewired=target({manifest:{...manifest,motorPorts:[...manifest.motorPorts].reverse()}});
   assert.deepEqual(A.reusableChecks(p,rewired),{});
   assert.deepEqual(A.reusableChecks(p,target({xml:xml.replace('port="173"','port="2"')})),{});
@@ -67,7 +70,9 @@ test('chassis prerequisites survive reload only for the matching live Control Hu
   assert.equal(A.reusableChecks(p,first).directions,undefined,'new counter evidence supersedes the previous directions');
   assert.ok(A.storeMeasuredCheck(p,first,'motor-encoder',null));
   assert.deepEqual(A.reusableChecks(p,first),{});
-  assert.ok(A.reusableChecks(p,other)['motor-encoder']);
+  // Old drive keys, "<hub serial>:<wiring>", load as the wiring alone.
+  p.calibration.chassis.byGeneral={physicalDriveKey:'ABC123:'+first.key};
+  assert.equal(T.sanitize(JSON.parse(JSON.stringify(p.calibration))).chassis.byGeneral.physicalDriveKey,first.key);
 });
 test('separate powered reference scales, one-step Undo and dependency invalidation',()=>{
   const p=project();general(p);const ch=p.calibration.chassis,first=A.acceptDrive(p,trials(p));

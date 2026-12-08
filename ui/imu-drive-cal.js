@@ -153,6 +153,11 @@
 
   // The least yaw change that counts as a turn: above the floor and well above the IMU's noise.
   const threshold=still=>Math.max(LIMITS.floorDeg,LIMITS.noiseK*(finite(still?.sd)?still.sd:0));
+  // Wheels that clearly turned (two or more encoders past encTicks in at least half the pulses) while no pulse moved the
+  // heading past the threshold: the IMU's reading is at fault, not the battery or the floor.
+  const IMU_STILL='The wheels turned in the test pulses, but the IMU’s heading did not change. Turn the robot by hand and watch the IMU’s yaw in Setup → Debug.';
+  const headingStill=(rows,still)=>rows.length>0&&Math.max(...rows.map(r=>Math.abs(r.dYaw)))<threshold(still)&&
+    rows.filter(r=>(r.travel||[]).filter(t=>t>=LIMITS.encTicks).length>=2).length>=rows.length/2;
   // A pulse's yaw change, the drift over its time taken out.
   const corrected=(dYaw,seconds,still)=>dYaw-(finite(still?.rate)?still.rate:0)*seconds;
 
@@ -231,7 +236,7 @@
     const rateKey=up?.axis==='X'?'wx':up?.axis==='Y'?'wy':null,key=kind==='pinpoint'?'h':'yaw',CT=globalThis.DeckChassisTune||(typeof require==='function'?require('./chassis-tune.js'):null);
     return (values,t)=>{const v=values||{};
       if(rateKey&&kind!=='pinpoint'){
-        // The IMU's own fused orientation where Torque Debug sends it: raw turn rates added up between readings drift.
+        // The IMU's orientation (DeckChassisTune.quatIn): raw turn rates added up between readings drift.
         const q=CT?.quatIn(v,name);if(q){if(lastQ)total+=sign*CT.turnBetween(lastQ,q)[rateKey==='wx'?0:1];lastQ=q;return total;}lastQ=null;
         const r=v[`i:${name}:${rateKey}`];if(!finite(r)){lastT=null;return null;}if(lastT!==null&&finite(t)&&t>lastT)total+=sign*r*(t-lastT);lastT=t;return total;}
       const y=v[`i:${name}:${key}`];if(!finite(y))return null;if(last!==null)total+=sign*wrap(y-last);last=y;return total;};}
@@ -305,6 +310,8 @@
     const encoderRole=n=>o.noEncoders?'none':o.encoderRoles?.[n]||'unknown';
     const encOf=v=>names.map(n=>v[`m:${n}:pos`]);
     const driveTicks=positions=>positions.map((p,i)=>['pod','none'].includes(encoderRole(names[i]))?NaN:p);
+    // How far each drive motor's own encoder turned in a pulse (NaN for a pod or no encoder).
+    const travelOf=r=>{const a=driveTicks(r.e0),b=driveTicks(r.e1);return a.map((x,i)=>Math.abs(b[i]-x));};
     // Whether a climb pulse clearly moved its motor: yaw past the threshold, or a powered motor's own encoder past LIMITS.encTicks.
     function movedBy(pattern,y0,e0){const v=link.values?.()||{},e1=encOf(v);
       if(pattern.some((x,i)=>x&&!['pod','none'].includes(encoderRole(names[i]))&&finite(e0[i])&&finite(e1[i])&&Math.abs(e1[i]-e0[i])>=LIMITS.encTicks))return 'encoder';
@@ -389,9 +396,9 @@
         const P=drivePowers(climbed.map(m=>m.breakaway)),T=pulseFor(Math.max(...P)),drive=Object.fromEntries(names.map((n,i)=>[n,P[i]]));
         // 3. measure, every pattern at the same powers P
         const method=o.method==='fast'?'fast':'full',pairs=method==='fast'?SINGLES:PAIRS,rows=[];let n=0;
-        for(const [a,b] of pairs){for(const p of [a,b]){n++;say(`Test pulse ${n} of ${pairs.length*2}.`);const r=await pulse(p,T,P);rows.push({pattern:p,dYaw:r.dYaw,power:P,ran:r.ran});}await trim(rows);}
+        for(const [a,b] of pairs){for(const p of [a,b]){n++;say(`Test pulse ${n} of ${pairs.length*2}.`);const r=await pulse(p,T,P);rows.push({pattern:p,dYaw:r.dYaw,power:P,ran:r.ran,travel:travelOf(r)});}await trim(rows);}
         // 4. select, 5. derive
-        const sel=select(rows,still,method);if(!sel.ok)return {ok:false,text:`${sel.text} Nothing was changed.`,log,rows,still,drive,...health};
+        const sel=select(rows,still,method);if(!sel.ok)return {ok:false,text:`${headingStill(rows,still)?IMU_STILL:sel.text} Nothing was changed.`,log,rows,still,drive,...health};
         let d=derive(sel.R,kind),flip=false,front=null;
         // 6. validate: the turns twice each way, then the straight moves, at the same powers.
         const cw=[],ccw=[],straight=[],enc={},turn=async p=>{const r=await pulse(p,T,P);return {pattern:p,dYaw:r.dYaw,power:P,ran:r.ran};};
@@ -564,8 +571,11 @@
       const move=async(id,lbl,pattern)=>{o.onMove?.(id);say(`${lbl}.`);const r=await pulse(pattern,T,P);if(id==='forward')names.forEach((nm,i)=>{if(encoderEvidence[nm]?.role==='drive'&&encoderEvidence[nm].status==='observed'&&finite(r.e0[i])&&finite(r.e1[i]))fwdEnc[nm]=r.e1[i]-r.e0[i];});return r;};
       if(measureDirections){
         probing='directions';begin('directions');enter('hub');let n=0;
-        for(const [a,b] of PAIRS){for(const p of [a,b]){n++;say(`Test pulse ${n} of 16.`);const r=await pulse(p,T,P);rows.push({pattern:p,dYaw:r.dYaw,power:P,ran:r.ran});}await trim(rows);}
-        sel=select(rows,still,'full');if(!sel.ok)return fail(sel.text,[],{rows,still,drive});
+        for(const [a,b] of PAIRS){for(const p of [a,b]){n++;say(`Test pulse ${n} of 16.`);const r=await pulse(p,T,P);
+          rows.push({pattern:p,dYaw:r.dYaw,power:P,ran:r.ran,travel:travelOf(r)});}await trim(rows);}
+        sel=select(rows,still,'full');
+        if(!sel.ok&&headingStill(rows,still))return fail(IMU_STILL,[{part:o.imuName||'imu',kind:'sensor',fault:'Its heading did not change while the wheels turned.',check:'Turn the robot by hand and watch its yaw.'}],{rows,still,drive});
+        if(!sel.ok)return fail(sel.text,[],{rows,still,drive});
         d=derive(sel.R,kind);
         const cw=[],ccw=[],turn=async p=>{const r=await pulse(p,T,P);return {pattern:p,dYaw:r.dYaw,power:P,ran:r.ran};};
         for(let i=0;i<2;i++){say('Turning clockwise to check.');const a=await turn(d.cw);cw.push(a.dYaw);say('Turning counter-clockwise to check.');const b=await turn(d.ccw);ccw.push(b.dYaw);await trim([a,b]);}

@@ -44,11 +44,15 @@ test('a turn from the IMU’s fused orientation, about each of the hub’s own a
   for(let i=0;i<3;i++){const d=CT.turnBetween([1,0,0,0],about(30,i));assert.ok(Math.abs(d[i]-30)<1e-9&&d.filter((_,j)=>j!==i).every(x=>Math.abs(x)<1e-9),`about ${'XYZ'[i]}: ${d}`);}
   // A hub stood on its side (turned 90° about its Y), then the robot turns 20° left: the turn is about the hub's own X.
   const side=about(90,1),turned=mul(about(20,2),side),d=CT.turnBetween(side,turned);assert.ok(Math.abs(Math.abs(d[0])-20)<1e-9&&Math.abs(d[1])<1e-9&&Math.abs(d[2])<1e-9,`${d}`);
-  assert.deepEqual(CT.quatIn({'i:imu:qw':2,'i:imu:qx':0,'i:imu:qy':0,'i:imu:qz':0},'imu'),[1,0,0,0]);assert.equal(CT.quatIn({'i:imu:qw':0,'i:imu:qx':0,'i:imu:qy':0,'i:imu:qz':0},'imu'),null);
+  // From yaw, pitch and roll, the SDK's intrinsic Z, X, Y angles: the hub on its side (roll 90°) after a 20° left turn.
+  const ypr=(yaw,pitch,roll)=>({'i:imu:yaw':yaw,'i:imu:pitch':pitch,'i:imu:roll':roll});
+  assert.deepEqual(CT.quatIn(ypr(0,0,0),'imu'),[1,0,0,0]);assert.equal(CT.quatIn({'i:imu:yaw':0},'imu'),null);
+  CT.quatIn(ypr(20,0,90),'imu').forEach((c,i)=>assert.ok(Math.abs(c-turned[i])<1e-9,`${CT.quatIn(ypr(20,0,90),'imu')} vs ${turned}`));
+  {const p=CT.quatIn(ypr(10,30,-40),'imu'),e=mul(mul(about(10,2),about(30,0)),about(-40,1));p.forEach((c,i)=>assert.ok(Math.abs(c-e[i])<1e-9));}
   // Vibration that comes and goes adds nothing to the watch, and nothing to a heading read on X.
-  const w=CT.axisWatch('imu'),y=I.yawReader('hub','imu',{axis:'X',sign:1}),at=q=>({'i:imu:qw':q[0],'i:imu:qx':q[1],'i:imu:qy':q[2],'i:imu:qz':q[3],'i:imu:wx':900});
-  for(let k=0;k<50;k++){const q=k%2?about(0,0):about(0,0);w.feed(at(q),k*.02);y(at(q),k*.02);}assert.equal(w.sums().X,0);assert.equal(y(at(about(0,0)),1.1),0,'raw rates are not added up when the orientation is there');
-  assert.ok(Math.abs(y(at(about(15,0)),1.2)-15)<1e-9,'a real turn about X counts');});
+  const w=CT.axisWatch('imu'),y=I.yawReader('hub','imu',{axis:'X',sign:1}),at=pitch=>({...ypr(0,pitch,0),'i:imu:wx':900});
+  for(let k=0;k<50;k++){w.feed(at(0),k*.02);y(at(0),k*.02);}assert.equal(w.sums().X,0);assert.equal(y(at(0),1.1),0,'raw rates are not added up when the orientation is there');
+  assert.ok(Math.abs(y(at(15),1.2)-15)<1e-9,'a real turn about X counts');});
 
 test('Motor and encoder response: each motor at 20 %, a stiff one at 50 %, a jammed one at 80 %, and each wheel as it goes',async()=>{
   const grades=[],s=setup({reverse:[],friction:{frontLeft:.1,frontRight:.3,backLeft:.1,backRight:.75}},{more:{checks:['motor-encoder'],onWheel:(n,g)=>grades.push(`${n} ${g}`)}});
@@ -332,3 +336,8 @@ test('saved directions keep their physical heading sign when Setup adopts the me
   assert.equal(result.checkResults['sample-moves'],'completed');
   assert.deepEqual(later.asked,[]);
 });
+
+test('a heading that stands still while the wheels turn fails the directions check on the IMU, not the battery',async()=>{
+  const s=setup({},{imu:{reads:0,drift:0}});const r=await s.run.go();
+  assert.equal(r.ok,false);assert.match(r.text,/^The wheels turned in the test pulses, but the IMU’s heading did not change\. .* Chassis settings were kept\.$/);
+  assert.deepEqual(r.faults.map(f=>f.part),['imu']);});

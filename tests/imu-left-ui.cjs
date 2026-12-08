@@ -78,8 +78,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     await page.click('[data-cal-top=imucal]');
     const advanced=page.locator('#cal-hardware-tests [data-hardware-advanced]'),pickProcedure=advanced.locator('[data-hardware-procedure]');
     const openAdvanced=async id=>{
+      if(!await advanced.isVisible())await page.click('[data-robot-section=advanced]');
       await advanced.waitFor();
-      if(await advanced.getAttribute('open')===null)await advanced.locator('summary').click();
       await pickProcedure.selectOption(id);
       return advanced.locator(`[data-hardware-optional="${id}"]`);
     };

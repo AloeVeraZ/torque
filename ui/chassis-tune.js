@@ -66,13 +66,16 @@
   // ---------------------------------------------------------------- 3. which hub axis turned
   // An IMU's turning about each hub axis, added up as it goes (degrees, size only): feed(values, t) from Torque Debug's wx,
   // wy and wz. -> {feed, sums() -> {X, Y, Z}}
-  // From the IMU's fused orientation where Torque Debug sends it (quatIn), else its raw turn rates.
+  // From the IMU's orientation (quatIn, from its yaw, pitch and roll), else its raw turn rates.
   function axisWatch(name){const sums={X:0,Y:0,Z:0};let last=null,lastQ=null;
     return {feed(v,t){const q=quatIn(v,name);if(q){if(lastQ)turnBetween(lastQ,q).forEach((d,i)=>{sums['XYZ'[i]]+=Math.abs(d);});lastQ=q;return;}lastQ=null;
       const r=['wx','wy','wz'].map(k=>v?.[`i:${name}:${k}`]);if(!r.every(finite)||!finite(t)){last=null;return;}if(last&&t>last.t){const dt=t-last.t;['X','Y','Z'].forEach((a,i)=>{sums[a]+=Math.abs((r[i]+last.r[i])/2)*dt;});}last={t,r};},
       sums:()=>({...sums})};}
-  // The IMU's fused orientation in Torque Debug's live readings (qw, qx, qy, qz), scaled to unit length: [w, x, y, z] | null.
-  function quatIn(v,name){const q=['qw','qx','qy','qz'].map(k=>v?.[`i:${name}:${k}`]);if(!q.every(finite))return null;const n=Math.hypot(...q);return n>.5?q.map(x=>x/n):null;}
+  // The IMU's orientation as a unit quaternion [w, x, y, z] from Torque Debug's yaw, pitch and roll: the SDK's intrinsic Z, X, Y
+  // angles of one fused reading (YawPitchRollAngles), so turned back into that rotation nothing is lost. | null
+  const qmul=([aw,ax,ay,az],[bw,bx,by,bz])=>[aw*bw-ax*bx-ay*by-az*bz,aw*bx+ax*bw+ay*bz-az*by,aw*by-ax*bz+ay*bw+az*bx,aw*bz+ax*by-ay*bx+az*bw];
+  function quatIn(v,name){const a=['yaw','pitch','roll'].map(k=>v?.[`i:${name}:${k}`]);if(!a.every(finite))return null;
+    const [z,x,y]=a.map(d=>d*Math.PI/360);return qmul(qmul([Math.cos(z),0,0,Math.sin(z)],[Math.cos(x),Math.sin(x),0,0]),[Math.cos(y),0,Math.sin(y),0]);}
   // The turn from fused orientation a to b about each of the hub's own axes, in degrees [x, y, z], right-handed (a left turn
   // about an axis pointing up is positive). The fusion reads the gyro far faster than Torque Debug sends, so a motor's
   // vibration between readings adds nothing, as it would to raw turn rates added up.

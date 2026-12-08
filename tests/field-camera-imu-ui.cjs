@@ -34,7 +34,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await defaults.filter({visible:true}).count(),await defaults.count());
     assert.equal(await page.locator('[data-hardware-check]:checked').count(),await defaults.count());
     const shots=process.env.DECK_SHOTS;if(shots){fs.mkdirSync(shots,{recursive:true});await page.locator('#calibrate-view nav.cal-flow').screenshot({path:path.join(shots,'calibrate-bar.png')});await page.screenshot({path:path.join(shots,'robot-hardware-page.png')});}
-    const pane=()=>page.textContent('#cal-imucal'),P='#cal-panel-imucal ';
+    // The run's checks are on the left (#cal-imucal); what Torque found is on the right once it stops ([data-run-found]).
+    const pane=async()=>await page.textContent('#cal-imucal')+await page.textContent('[data-run-found]'),P='#cal-panel-imucal ';
     // One run, answering both questions from where the simulated robot went since the move it is asked about began.
     async function run(){
       await page.click('[data-hardware-general]');await page.waitForSelector(P+'[data-fca=stop]');

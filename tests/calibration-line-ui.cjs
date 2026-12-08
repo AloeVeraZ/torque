@@ -66,12 +66,18 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.ok(await hub.evaluate(el=>el.indeterminate));
     assert.ok(await p.locator('[data-hardware-check=sample-moves]').isChecked());
     assert.equal(await p.locator('[data-hardware-advanced] [data-hardware-procedure]:visible').count(),0);
+    // One test at a time is under Advanced tuning; what autonomous uses is under Settings.
+    await p.click('[data-robot-section=advanced]');assert.ok(await p.locator('[data-hardware-check=turn]').isHidden());
     await diagnostics.locator('summary').click();
     assert.ok(await p.locator('[data-hardware-run="imu-still"]').isDisabled());
     await p.selectOption('[data-hardware-select]','motor-encoder');
     assert.equal(await p.locator('[data-hardware-run]').count(),1);
     assert.ok(await p.locator('[data-hardware-run="motor-encoder"]').isDisabled());
-    await p.getByText('Settings used in autonomous',{exact:true}).waitFor();
+    await p.click('[data-robot-section=settings]');
+    await p.getByRole('heading',{name:'Settings used in autonomous',exact:true}).waitFor();
+    await p.getByRole('heading',{name:'Which controller uses these values?',exact:true}).waitFor();
+    assert.ok(await p.locator('#cal-hardware-tests').isHidden());
+    await p.click('[data-robot-section=chassis]');
     await p.click('#cal-gate-sim');
     for(const section of ['electronics','mechanisms','camera','chassis']){
       const button=p.locator('[data-robot-section='+section+']');
@@ -110,7 +116,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await p.locator('[data-hardware-check=odo-heading]').uncheck();
     assert.ok(await p.locator('[data-hardware-check=odo-travel]').isChecked());
     await p.click('[data-hardware-general]');
-    const result=p.locator('#cal-imucal [data-fca-results]');
+    const result=p.locator('#cal-panel-imucal [data-fca-results]');
     await result.waitFor({timeout:12000}).catch(async error=>{throw Error(error.message+' '+await p.locator('#cal-imucal').innerText()+' '+errors.join(', '));});
     assert.match(await result.textContent(),/simulat/i);
     const run=await p.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.runs.at(-1));

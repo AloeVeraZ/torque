@@ -188,3 +188,9 @@ test('every stop still fires at high power: Stop, a hidden page, the link droppe
   {let creep=null;const s=stiffRun([1,1,1,1],{yaw:(()=>{const read=I.yawReader('hub','imu');return (v,t)=>{const y=read(v,t);return y===null?null:y+(creep===null?0:90*(t-creep));};})()},
       {wrap:(link,sent)=>({...link,send:l=>{link.send(l);if(creep===null&&l.startsWith('M\t')&&Math.abs(Number(l.split('\t')[2]))>=.5)creep=s.sim.clock.now();}})});
     const r=await s.run.go();assert.match(r.text,/turned too far from where it started/);ends(s.sent);}});
+
+test('wheels that turn while the IMU’s heading stands still: the run blames the IMU, not the battery or the floor',async()=>{
+  const sim=mecanum([1,1,1,1],{seed:5,drift:0,noise:.02}),r0=I.createRun;const frozen={...sim.link,values:()=>({...sim.link.values(),'i:imu:yaw':0.01*Math.sin(sim.clock.now()*7)})};
+  const r=await r0({link:frozen,clock:sim.clock,names:NAMES,yaw:I.yawReader('hub','imu',{axis:'Z',sign:1}),kind:'mecanum'}).go();
+  assert.equal(r.ok,false);assert.match(r.text,/^The wheels turned in the test pulses, but the IMU’s heading did not change\./);
+  assert.ok(r.rows.every(x=>x.travel.filter(t=>t>=I.LIMITS.encTicks).length>=2),'every pulse turned at least two wheels');});
