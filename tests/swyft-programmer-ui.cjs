@@ -20,7 +20,6 @@ const root=path.resolve(__dirname,'..');
     const rowKeys=()=>page.$$eval('[data-swyft-field]',r=>r.map(x=>x.dataset.swyftField));
 
     await page.click('#robot-setup-tab');await page.waitForSelector('#setup-view:not([hidden])');
-    await page.getByRole('button',{name:'Robot tools',exact:true}).click();
     assert.ok(await page.locator('#setup-tools').getByRole('button',{name:'SWYFT Programmer',exact:true}).isVisible());
     assert.equal(await page.locator('#calibrate-view [data-flow=swyft],#calibrate-view [data-flow=servotest]').count(),0);
     assert.equal(await sim(()=>global.__swyft.transport.opened),0,'nothing touches the port before the tab opens');

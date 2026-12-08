@@ -39,6 +39,29 @@ test('the hub’s facing from the axis the robot turned about, whatever Setup ha
   assert.deepEqual(CT.facingFor({axis:'Z',sign:1},{hubLogo:'down',hubUsb:'left'},L),{hubLogo:'up',hubUsb:'left'},'the USB end kept');
   assert.deepEqual(CT.facingFor({axis:'Y',sign:1},{hubLogo:'up',hubUsb:'forward'},L).hubUsb,'up');});
 
+test('a turn from the IMU’s fused orientation, about each of the hub’s own axes',()=>{
+  const about=(deg,i)=>{const h=deg*Math.PI/360,q=[Math.cos(h),0,0,0];q[1+i]=Math.sin(h);return q;},mul=(a,b)=>[a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1],a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]];
+  for(let i=0;i<3;i++){const d=CT.turnBetween([1,0,0,0],about(30,i));assert.ok(Math.abs(d[i]-30)<1e-9&&d.filter((_,j)=>j!==i).every(x=>Math.abs(x)<1e-9),`about ${'XYZ'[i]}: ${d}`);}
+  // A hub stood on its side (turned 90° about its Y), then the robot turns 20° left: the turn is about the hub's own X.
+  const side=about(90,1),turned=mul(about(20,2),side),d=CT.turnBetween(side,turned);assert.ok(Math.abs(Math.abs(d[0])-20)<1e-9&&Math.abs(d[1])<1e-9&&Math.abs(d[2])<1e-9,`${d}`);
+  assert.deepEqual(CT.quatIn({'i:imu:qw':2,'i:imu:qx':0,'i:imu:qy':0,'i:imu:qz':0},'imu'),[1,0,0,0]);assert.equal(CT.quatIn({'i:imu:qw':0,'i:imu:qx':0,'i:imu:qy':0,'i:imu:qz':0},'imu'),null);
+  // Vibration that comes and goes adds nothing to the watch, and nothing to a heading read on X.
+  const w=CT.axisWatch('imu'),y=I.yawReader('hub','imu',{axis:'X',sign:1}),at=q=>({'i:imu:qw':q[0],'i:imu:qx':q[1],'i:imu:qy':q[2],'i:imu:qz':q[3],'i:imu:wx':900});
+  for(let k=0;k<50;k++){const q=k%2?about(0,0):about(0,0);w.feed(at(q),k*.02);y(at(q),k*.02);}assert.equal(w.sums().X,0);assert.equal(y(at(about(0,0)),1.1),0,'raw rates are not added up when the orientation is there');
+  assert.ok(Math.abs(y(at(about(15,0)),1.2)-15)<1e-9,'a real turn about X counts');});
+
+test('Motor and encoder response: each motor at 20 %, a stiff one at 50 %, a jammed one at 80 %, and each wheel as it goes',async()=>{
+  const grades=[],s=setup({reverse:[],friction:{frontLeft:.1,frontRight:.3,backLeft:.1,backRight:.75}},{more:{checks:['motor-encoder'],onWheel:(n,g)=>grades.push(`${n} ${g}`)}});
+  const r=await s.run.go();assert.ok(r.ok,r.text);
+  assert.deepEqual(grades,['lf testing','lf free','rf testing','rf stiff','lb testing','lb free','rb testing','rb bad']);
+  // The step that turned a wheel grades it; the least power that turns it is found in the climb's steps under that step.
+  assert.deepEqual(NAMES.map(n=>r.motors[n].breakaway),[.2,.4,.2,.8]);assert.ok(s.said.includes('Finding the least power that turns the front right motor: 30 %.'),s.said.join('\n'));
+  assert.ok(s.said.includes('The back right motor did not turn. Trying 50 %.')&&s.said.includes('The back right motor did not turn. Trying 80 %.'),s.said.join('\n'));
+  assert.equal(I.validReusableCheck('motor-encoder',{axis:'Z',motors:r.motors,encoders:r.evidence.encoders},NAMES),true,'the 50 % and 80 % steps are kept like any other');
+  const g2=[],dead=setup({reverse:[],friction:{backRight:.95}},{more:{checks:['motor-encoder'],onWheel:(n,g)=>g2.push(`${n} ${g}`)}}),d=await dead.run.go();
+  assert.equal(d.ok,false);assert.match(d.text,/The back right motor \(rb\) did not turn even at 80 %\./);assert.equal(g2.at(-1),'rb dead');
+  assert.deepEqual([.1,.2,.3,.5,.51,.8,NaN].map(CT.wheelGrade),['free','free','stiff','stiff','bad','bad','dead']);});
+
 test('front and back from a slide: one side, both sides, never',()=>{
   assert.deepEqual(CT.swapSide(['a','b','c','d'],'left'),['c','b','a','d']);assert.deepEqual(CT.swapSide(['a','b','c','d'],'right'),['a','d','c','b']);
   let s=CT.slideNext({},'right');assert.ok(s.done);

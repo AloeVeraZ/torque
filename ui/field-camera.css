@@ -86,9 +86,17 @@
 .fc-auto { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 /* Calibrate → General chassis tuning: the same pane (ui/field-camera-auto.js, IMU only) on a page of its own, one column at a reading width. */
 .cal-imucal { max-width: 72ch; min-width: 0; }
-.cal-imucal .cal-phase-list { display: flex; flex-wrap: wrap; column-gap: 18px; row-gap: 4px; padding: 0; list-style: none; color: var(--muted); }
+/* The run's steps, one a row: its mark (✓ passed, – stopped, ✗ skipped, else its number), its name, and Run this step. */
+.cal-imucal .cal-phase-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--muted); }
+.cal-phase-list li { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.cal-phase-list li > button { margin-inline-start: auto; }
+.cal-phase-list .fca-mark { flex: none; inline-size: 1.5em; text-align: center; font-style: normal; font-weight: 700; }
+.cal-phase-list [data-state="done"] { color: var(--text); }
+.cal-phase-list [data-state="done"] .fca-mark { color: var(--success); }
 .cal-phase-list [aria-current="step"] { color: var(--accent-text); font-weight: 600; }
-.cal-phase-list [data-state="stopped"], .cal-phase-list [data-state="incomplete"] { color: var(--warn); }
+.cal-phase-list [data-state="stopped"] .fca-mark, .cal-phase-list [data-state="incomplete"] .fca-mark { color: var(--warn); }
+.cal-phase-list :is([data-state="skipped"], [data-state="failed"]) .fca-mark { color: var(--bad); }
+[data-fca-phases] > h3 { margin-block: var(--space-3) var(--space-1); }
 .cal-imucal .fca-procedure { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; gap: 8px 14px; margin-block: 8px; }
 .cal-imucal .fca-procedure p { margin: 0; }
 @media (max-width: 600px) { .cal-imucal .fca-procedure { grid-template-columns: minmax(0, 1fr); } }
@@ -185,6 +193,17 @@
   @media (max-width: 860px) {
     .hardware-run-layout:has([data-fca="stop"]) [data-hardware-run-plan]:not([hidden]) { max-block-size: 42dvh; }
   }
+  /* The run's robot, alone, turned to the check running; under it the drive wheels' grades in words, each dot the wheel's colour. */
+  [data-hardware-run-plan]:not([hidden]) { display: flex; flex-direction: column; }
+  .hardware-run-model { position: relative; flex: 1 1 0; min-block-size: 14rem; }
+  .hardware-run-wheels { display: grid; gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; color: var(--muted); }
+  .hardware-run-wheels li { display: flex; align-items: center; gap: var(--space-2); }
+  .hardware-run-wheels li::before { content: ''; flex: none; inline-size: .6em; block-size: .6em; border-radius: 50%; corner-shape: round; background: var(--muted); }
+  .hardware-run-wheels [data-grade] { color: var(--text); }
+  .hardware-run-wheels [data-grade="testing"]::before { background: var(--text); }
+  .hardware-run-wheels [data-grade="free"]::before { background: var(--success); }
+  .hardware-run-wheels [data-grade="stiff"]::before { background: var(--warn); }
+  .hardware-run-wheels :is([data-grade="bad"], [data-grade="dead"])::before { background: var(--bad); }
   @media (max-width: 799px) {
     [data-hardware-run-plan] { border-block-start: 1px solid var(--line); padding-block-start: var(--space-2); }
   }

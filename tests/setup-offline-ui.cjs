@@ -21,17 +21,13 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     const loc=()=>project().then(p=>p.sensors.localization);
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
     await page.click('#sim-setup-step-robot');
-    const tools=page.locator('#setup-tools-toggle'),debug=page.locator('#rs-tool-debug');
+    const debug=page.locator('#rs-tool-debug');
     const firstRobotSection=()=>page.locator('.sim-robot-layout').evaluate(layout=>layout.firstElementChild.className);
     assert.equal(await firstRobotSection(),'sim-robot-specs');
-    assert.equal(await debug.isVisible(),false);
-    const toolbar=page.locator('#setup-view .sim-setup-bar');
-    assert.equal(await toolbar.getByRole('button',{name:'Robot tools'}).isVisible(),true);
-    const trigger=await tools.boundingBox(),bar=await toolbar.boundingBox(),configure=await page.locator('.setup-flow [data-flow=configure]').boundingBox();
-    assert.ok(Math.abs(trigger.x+trigger.width-bar.x-bar.width)<=2 && trigger.y+trigger.height<=configure.y,'Robot tools is at the top right, above the steps');
-    await tools.click();assert.equal(await debug.isVisible(),true);assert.equal(await debug.innerText(),'Debug');
-    await page.locator('#setup-tools [data-flow=axon]').click();assert.ok(await tools.isVisible());assert.ok(await page.locator('#rs-step-axon').isVisible());
-    await tools.click();assert.equal(await debug.isVisible(),false);await page.click('#sim-setup-step-robot');
+    assert.equal(await page.getByRole('button',{name:'Robot tools'}).count(),0,'no Robot tools button');
+    assert.deepEqual(await page.locator('#setup-tools button:visible').allTextContents(),['Debug','Axon Programmer','SWYFT Programmer','Servo Test'],'the tools show without a click');
+    await page.locator('#setup-tools [data-flow=axon]').click();assert.ok(await page.locator('#rs-step-axon').isVisible());assert.equal(await debug.isVisible(),true);
+    await page.click('#sim-setup-step-robot');
     await page.click('#sim-setup');await page.locator('.sim-setup-option[data-setup-id="preset:startermecanum"]').click();
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId==='preset:startermecanum');await page.waitForTimeout(1500);
     // A. The same steps and the same Your robot list as a new robot.

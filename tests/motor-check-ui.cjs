@@ -116,7 +116,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     // What Torque keeps, less Debug's own note of which encoders it has seen count (the motors turn here first, since Configure's
     // check no longer turns them).
     const kept=()=>JSON.stringify(Object.entries(localStorage).filter(([k])=>k!=='torque-debug-sensing').sort()),before=await page.evaluate(kept);await app.evaluate(()=>{global.__sent=[];});
-    if(!await page.locator('#rs-tool-debug').isVisible())await page.click('#setup-tools-toggle');await flow('debug');const box=n=>page.locator(`#cal-debug [data-port="motor:${n}"]`);await soon('Debug shows the motors',()=>box('arm').isVisible());
+    await flow('debug');const box=n=>page.locator(`#cal-debug [data-port="motor:${n}"]`);await soon('Debug shows the motors',()=>box('arm').isVisible());
     await soon('Check cables on',async()=>!(await box('arm').locator('[data-cable-one]').isDisabled()));
     assert.equal(await page.inputValue('#cal-debug [data-cable-power]'),'50','50 % at first');
     await box('arm').locator('[data-cable-one]').click();await soon('arm checked',async()=>/^Runs, but no encoder moved/.test(await box('arm').locator('[data-cable-text]').textContent()),20000);

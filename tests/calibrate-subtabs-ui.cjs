@@ -68,7 +68,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const robotNav=page.locator('#cal-robot-nav');
     {
       const auto=robotNav.getByRole('group',{name:'Automatic'}),manual=robotNav.getByRole('group',{name:'Manual tuning'});
-      assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis tuning','Electronics checks']);
+      assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis tuning']);
       assert.deepEqual(await manual.locator('button:visible').allTextContents(),['Electronics','Mechanisms','Onboard camera']);
       for(const width of [1280,800,390]){
         await page.setViewportSize({width,height:800});
@@ -77,7 +77,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
         assert.ok(await robotNav.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       }
       await page.setViewportSize({width:1280,height:800});
-      for(const section of ['electronics-checks','electronics']){
+      for(const section of ['electronics']){
         await robotSub(section).click();
         assert.ok(await page.locator('#cal-panel-electronics').isVisible());
         assert.equal(await page.getAttribute('#cal-panel-electronics','aria-labelledby'),'cal-robot-'+section);
@@ -152,7 +152,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.selectOption('#sim-drive-family','swerve');
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain!=='mecanum');
     await page.evaluate(()=>window.deck.page('calibrate'));await general.click();
-    assert.ok(await robotSub('electronics-checks').isVisible());
+    assert.equal(await page.locator('#cal-robot-electronics-checks').count(),0,'no Electronics checks button');
     await field.click();
     const standalone=page.locator('#cal-field-camera-nav');
     const cameraTune=standalone.getByRole('group',{name:'Automatic'}).getByRole('button',{name:'Camera-assisted tuning'});

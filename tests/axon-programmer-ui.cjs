@@ -21,7 +21,6 @@ const root=path.resolve(__dirname,'..');
     const asked=async text=>{await page.waitForSelector('#axon-ask[open]');assert.match(await page.locator('#axon-ask').textContent(),text);};
 
     await page.click('#robot-setup-tab');await page.waitForSelector('#setup-view:not([hidden])');
-    await page.getByRole('button',{name:'Robot tools',exact:true}).click();
     assert.deepEqual(await page.locator('#setup-tools button:visible').allTextContents(),['Debug','Axon Programmer','SWYFT Programmer','Servo Test']);
     assert.equal(await page.locator('#setup-tools .flow-num').count(),0,'only setup steps are numbered');
     assert.equal(await page.locator('#calibrate-view [data-flow=axon]').count(),0,'nothing of it in Calibrate');assert.equal(await page.locator('#cal-panel-axon').count(),0);

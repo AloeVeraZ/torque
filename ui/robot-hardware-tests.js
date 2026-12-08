@@ -301,7 +301,7 @@
 
   function create({box,host}){
     let active=null,notice='',noticeTarget=null,markup='',selected=catalog[0].id,optional='';
-    let disabledChecks=new Set(),selectionKey='',runChecklist='';
+    let disabledChecks=new Set(),selectionKey='';
     const currentSource=()=>host.source?.()||'disconnected';
     const chassis=()=>host.chassis?.('imu')||{};
     const liveState=(project,ch,debug,source)=>{
@@ -355,8 +355,8 @@
       const unavailable=[...hub.locked].some(id=>!checks.some(i=>i.id===id));
       return {checks,reused,unavailable,odometry,count:checks.length+odometry.length};
     }
-    function checksHtml(group,inUse,snapshot=false){
-      const {id,title,items,enabled,picked}=group,single=items.length===1&&id!=='odo',prefix=snapshot?'data-hardware-run':'data-hardware';
+    function checksHtml(group,inUse){
+      const {id,title,items,enabled,picked}=group,single=items.length===1&&id!=='odo',prefix='data-hardware';
       const attr=(disabled,checked)=>(disabled||inUse?' disabled':'')+(checked?' checked':'');
       const reason=i=>i.blocked&&!enabled.includes(i)?i.blocked:group.locked?.has(i.id)?'Required for this run':group.reusable?.[i.id]?'Saved for this robot':'';
       const repeatReason=!enabled.length&&items.every(i=>reason(i)===reason(items[0]))?reason(items[0]):'';
@@ -553,11 +553,10 @@
         if(host.blocked?.()||host.handoffActive?.()||currentSource()==='disconnected')return;
         const groups=checklist(),{checks,odometry,reused,unavailable,count}=runPlan(groups);
         if(!count||unavailable||checks.some(i=>i.blocked))return;
-        runChecklist=groups.map(group=>checksHtml(group,true,true)).join('');
         host.openGeneral?.({checks:checks.map(i=>i.id),odometry,reused});
       }
     });
-    return {runChecklist:()=>runChecklist,refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active};
+    return {refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active};
   }
   return {create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,optionalReadiness};
 });

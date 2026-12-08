@@ -61,7 +61,7 @@ function check(along){
     for(const l of lines.values()){l.sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
       const last=l.at(-1),toolsOnly=l.every(button=>button.closest('#setup-tools'));
       if(toolsOnly){
-        if(Math.abs(rr.right-last.getBoundingClientRect().right-parseFloat(getComputedStyle(last).marginRight))>4)rails.push(`${name(last)} is not aligned with Robot tools`);
+        if(Math.abs(rr.right-last.getBoundingClientRect().right-parseFloat(getComputedStyle(last).marginRight))>4)rails.push(`${name(last)} is not at the right end of its row`);
       }else if(l[0].getBoundingClientRect().left-rr.left>4)rails.push(`${name(l[0])} starts ${Math.round(l[0].getBoundingClientRect().left-rr.left)}px in from its row's edge`);
       // The two groups align at opposite edges on wide screens. Within either group the tabs must stay together.
       for(let i=1;i<l.length;i++){const gap=l[i].getBoundingClientRect().left-l[i-1].getBoundingClientRect().right,groups=l[i].parentElement!==l[i-1].parentElement;

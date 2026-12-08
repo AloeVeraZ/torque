@@ -786,6 +786,10 @@ public class TorqueDebug extends LinearOpMode {
                 case "imu": {
                     IMU imu = (IMU) d; YawPitchRollAngles a = imu.getRobotYawPitchRollAngles(); AngularVelocity w = imu.getRobotAngularVelocity(AngleUnit.DEGREES);
                     put(b, "yaw", a.getYaw(AngleUnit.DEGREES)); put(b, "pitch", a.getPitch(AngleUnit.DEGREES)); put(b, "roll", a.getRoll(AngleUnit.DEGREES)); put(b, "wx", w.xRotationRate); put(b, "wy", w.yRotationRate); put(b, "wz", w.zRotationRate);
+                    // The IMU's own fused orientation: Torque reads turns about any of the hub's axes from it, never by adding up
+                    // raw turn rates, which a motor's vibration between readings can make up out of nothing.
+                    org.firstinspires.ftc.robotcore.external.navigation.Quaternion q = imu.getRobotOrientationAsQuaternion();
+                    put(b, "qw", q.w); put(b, "qx", q.x); put(b, "qy", q.y); put(b, "qz", q.z);
                     break;
                 }
                 case "pinpoint": {

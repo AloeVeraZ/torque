@@ -543,18 +543,19 @@
       for(const part of parts.filter(p=>p.element.style.display!=='none').sort((a,b)=>a.depth-b.depth))cube.append(part.element);
     },dispose(){disposed=true;finish(true);for(const remove of listeners)remove();}};
   }
-  function preview(host,{onSide}={}){
+  function preview(host,{onSide,bare}={}){
     const L=three(),T=L.THREE;
     host.innerHTML='<div class="model-view"><div class="model-canvas"></div><div class="view-cube" aria-label="Robot view cube"></div></div>';
-    const box=host.querySelector('.model-canvas'),cubeHost=host.querySelector('.view-cube');let renderer;
+    const box=host.querySelector('.model-canvas'),cubeHost=host.querySelector('.view-cube');cubeHost.hidden=!!bare;let renderer;
     try{renderer=new T.WebGLRenderer({antialias:true,alpha:true});}catch{box.textContent='3D preview needs WebGL.';return {update(){},look(){},dispose(){}};}
     renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));box.append(renderer.domElement);
     const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,1,.5,2000);camera.up.set(0,0,1);
     const controls=new L.OrbitControls(camera,renderer.domElement);controls.enablePan=false;
     const navigator=viewCube(cubeHost,(direction,side,home)=>{if(home&&exploring)controls.target.copy(homeTarget);look(direction);onSide?.(side);},{controls,orbit:(dx,dy)=>{orbitCamera(camera,controls,dx,dy);onSide?.(null);draw();}});
     scene.add(new T.HemisphereLight(0xffffff,0x4b525c,2.3));const sun=new T.DirectionalLight(0xffffff,1.4);sun.position.set(40,-30,60);scene.add(sun);
-    const grid=new T.GridHelper(36,12,0x888888,0x888888);grid.rotation.x=Math.PI/2;grid.material.transparent=true;grid.material.opacity=.25;scene.add(grid);
-    const floorMaterials=[new T.MeshStandardMaterial({color:0xabb3bc,transparent:true,opacity:.12,side:T.DoubleSide}),new T.MeshStandardMaterial({color:0x707b89,transparent:true,opacity:.12,side:T.DoubleSide})];for(let x=-18,i=0;x<18;x+=6,i++)for(let y=-18,j=0;y<18;y+=6,j++){const tile=new T.Mesh(new T.PlaneGeometry(6,6),floorMaterials[(i+j)%2]);tile.position.set(x+3,y+3,-.04);scene.add(tile);}
+    // bare: the robot alone, with no floor, grid or outline round it (General chassis tuning's view).
+    if(!bare){const grid=new T.GridHelper(36,12,0x888888,0x888888);grid.rotation.x=Math.PI/2;grid.material.transparent=true;grid.material.opacity=.25;scene.add(grid);
+    const floorMaterials=[new T.MeshStandardMaterial({color:0xabb3bc,transparent:true,opacity:.12,side:T.DoubleSide}),new T.MeshStandardMaterial({color:0x707b89,transparent:true,opacity:.12,side:T.DoubleSide})];for(let x=-18,i=0;x<18;x+=6,i++)for(let y=-18,j=0;y<18;y+=6,j++){const tile=new T.Mesh(new T.PlaneGeometry(6,6),floorMaterials[(i+j)%2]);tile.position.set(x+3,y+3,-.04);scene.add(tile);}}
     let body=null,bodyKey=null,outline=null,raf=0,radius=18,exploring=null;const homeTarget=new T.Vector3();
     function frame(){raf=0;const w=Math.max(1,box.clientWidth),h=Math.max(1,box.clientHeight),size=renderer.getSize(new T.Vector2());if(size.x!==w||size.y!==h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
       controls.update();renderer.render(scene,camera);
@@ -585,9 +586,9 @@
     const turned=()=>!!turning;
     function update(holder,footprint){
       if(body){scene.remove(body);}body=holder?holder.clone():null;if(body)scene.add(body);
-      if(outline){scene.remove(outline);outline.geometry.dispose();}const f=footprint||{front:9,rear:9,half:9};
+      if(outline){scene.remove(outline);outline.geometry.dispose();outline=null;}const f=footprint||{front:9,rear:9,half:9};
       const pts=[[f.front,f.half],[-f.rear,f.half],[-f.rear,-f.half],[f.front,-f.half],[f.front,f.half]].map(([x,y])=>new T.Vector3(x,y,.05));
-      outline=new T.Line(new T.BufferGeometry().setFromPoints([...pts,new T.Vector3(f.front,0,.05),new T.Vector3(f.front+4,0,.05)]),new T.LineBasicMaterial({color:0xe5484d}));scene.add(outline);
+      outline=new T.Line(new T.BufferGeometry().setFromPoints([...pts,new T.Vector3(f.front,0,.05),new T.Vector3(f.front+4,0,.05)]),new T.LineBasicMaterial({color:0xe5484d}));if(bare)outline=null;else scene.add(outline);
       const size=holder?.userData.size||{length:18,width:18,height:12},oldRadius=radius;radius=Math.max(10,Math.hypot(size.length,size.width,size.height)/2);
       // A rebuilt model (a part moved, a number changed) keeps the view the team is looking from: the camera moves with the target, and only a first model or a much bigger or smaller one is framed again.
       const offset=camera.position.clone().sub(controls.target),wasHome=controls.target.equals(homeTarget);if(wasHome)controls.target.set(0,0,size.height/3);homeTarget.set(0,0,size.height/3);camera.position.copy(controls.target).add(offset);camera.far=Math.max(2000,radius*10);camera.updateProjectionMatrix();
@@ -743,8 +744,8 @@
     // Shift-drag, click a part to select it and press V to hide it (Shift+V: its sub-assembly). Hiding is only for looking: nothing is saved, and the page
     // brings every part back (reveal) when another item is picked. Ctrl+Z (⌘Z) puts back the last part hidden and Ctrl+Shift+Z
     // hides it again, before the robot's own undo. onChange({part, hidden}) says what is selected and how many parts are hidden.
-    let chosen=null;const hidden=new Set(),hideUndo=[],hideRedo=[],cuts=new WeakMap();
-    function zoomRange(){const on=!!exploring;controls.minDistance=on?.5:radius*1.2;controls.enablePan=on;controls.zoomToCursor=on;controls.screenSpacePanning=true;camera.near=on?.05:.5;camera.updateProjectionMatrix();}
+    let chosen=null,alone=null,aloneKit=new Set();const hidden=new Set(),hideUndo=[],hideRedo=[],cuts=new WeakMap();
+    function zoomRange(){const on=!!exploring;controls.minDistance=on?.5:bare?1:radius*1.2;controls.enablePan=on;controls.zoomToCursor=on;controls.screenSpacePanning=true;camera.near=on?.05:.5;camera.updateProjectionMatrix();}
     const said=()=>exploring?.onChange?.({part:chosen,hidden:hidden.size});
     function markChosen(){if(picker)return;hoverMark(chosen===null?null:new Set([chosen]));}
     function choose(leaf){chosen=leaf;markChosen();said();}
@@ -752,14 +753,32 @@
     // hidden part is neither drawn nor clicked. The glows are drawn again from what is left.
     function partMeshes(){const list=[];body?.traverse(o=>{const g=cuts.get(o)?.full||o.geometry;if(o.isMesh&&!o.userData.glow&&g?.attributes?._part&&g.index)list.push(o);});return list;}
     function applyHidden(){
-      for(const o of partMeshes()){const full=cuts.get(o)?.full||o.geometry;if(!hidden.size){o.geometry=full;continue;}
+      for(const o of partMeshes()){const full=cuts.get(o)?.full||o.geometry;if(!hidden.size&&!alone||alone&&aloneKit.has(kitPartOf(o)?.uuid)){o.geometry=full;continue;}
         let cut=cuts.get(o)?.cut;if(!cut){cut=new T.BufferGeometry();for(const [name,a] of Object.entries(full.attributes))cut.setAttribute(name,a);for(const g of full.groups)cut.addGroup(g.start,g.count,g.materialIndex);cuts.set(o,{full,cut});}
-        const ids=full.attributes._part,src=full.index,out=[];for(let t=0;t<src.count;t+=3)if(!hidden.has(Math.round(ids.getX(src.getX(t)))))out.push(src.getX(t),src.getX(t+1),src.getX(t+2));
+        const ids=full.attributes._part,src=full.index,out=[];for(let t=0;t<src.count;t+=3){const k=Math.round(ids.getX(src.getX(t)));if(!hidden.has(k)&&(!alone||alone.has(k)))out.push(src.getX(t),src.getX(t+1),src.getX(t+2));}
         if(!full.boundingSphere)full.computeBoundingSphere();cut.setIndex(out);cut.boundingSphere=full.boundingSphere;cut.boundingBox=full.boundingBox;o.geometry=cut;}
       glowKey=seenKey=hoverKey='';highlight(...lastGlow);seeThrough(lastSeen);markChosen();said();draw();}
     // One step hides one part, or with Shift its whole sub-assembly (exploring.group says which parts); undo takes the step back.
     function hide(leaves){const add=[].concat(leaves).filter(k=>Number.isInteger(k)&&!hidden.has(k));if(!add.length)return false;for(const k of add)hidden.add(k);hideUndo.push(add);hideRedo.length=0;if(add.includes(chosen))chosen=null;applyHidden();return true;}
     function reveal(){if(!hidden.size&&!hideUndo.length&&chosen===null)return;hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;applyHidden();}
+    // Parts shown alone (General chassis tuning's view of the check running): keep is {kit: [kit part uuids], leaves: [[CAD
+    // leaves], ...]}, or null for the whole robot. Only what is drawn changes (a kit part's visibility, a CAD's shown index), never a material.
+    function isolate(keep){alone=keep?new Set((keep.leaves||[]).flat()):null;aloneKit=new Set(keep?.kit||[]);
+      body?.traverse(o=>{if(!o.isMesh||o.userData.glow)return;const part=kitPartOf(o);o.visible=!keep||(part?aloneKit.has(part.uuid):!!(cuts.get(o)?.full||o.geometry).attributes?._part);});applyHidden();}
+    // Turning to look at parts (keep as isolate's, or null for the whole robot) from a direction (robot frame), near enough that they fill the view.
+    function aim(keep,dir){if(!body)return;const b=new T.Box3(),ids=keep?[...(keep.kit||[]),...(keep.leaves||[]).flat()]:[],pts=ids.length?partPoints(ids):null;
+      if(pts?.length)for(let i=0;i<pts.length;i+=3)b.expandByPoint(new T.Vector3(pts[i],pts[i+1],pts[i+2]));else b.setFromObject(body);
+      const aspect=Math.max(.1,box.clientWidth/Math.max(1,box.clientHeight)),half=Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,aspect)),r=Math.max(1.5,b.getSize(new T.Vector3()).length()/2),d=new T.Vector3(...dir);if(!d.x&&!d.y)d.x=-.0001;
+      turnTo({offset:d.normalize().multiplyScalar(r*1.12/Math.sin(half)).toArray(),target:b.getCenter(new T.Vector3()).toArray()});}
+    // Parts each washed in a state's colour, drawn over the rest of the model: [{kit, leaves, color: a token's name}] or null.
+    let tints=[],lastTint=null;
+    function tint(groups){lastTint=groups;for(const m of tints){m.parent?.remove(m);if(!m.userData.shared)m.geometry.dispose();m.material.dispose();}tints=[];
+      if(body)for(const g of groups||[]){const color=token(g.color),put=(m,geometry,shared)=>{const mark=new T.Mesh(geometry,new T.MeshBasicMaterial({color,transparent:true,opacity:.85,depthTest:false,depthWrite:false,side:T.DoubleSide}));mark.userData={glow:true,shared};mark.renderOrder=25;m.add(mark);tints.push(mark);};
+        for(const u of g.kit||[]){const list=[];body.getObjectByProperty('uuid',u)?.traverse(m=>{if(m.isMesh&&!m.userData.glow)list.push(m);});for(const m of list)put(m,m.geometry,true);}
+        const want=new Set((g.leaves||[]).flat());if(want.size)for(const o of partMeshes()){const full=cuts.get(o)?.full||o.geometry,ids=full.attributes._part,src=full.index,out=[];
+          for(let t=0;t<src.count;t+=3)if(want.has(Math.round(ids.getX(src.getX(t)))))out.push(src.getX(t),src.getX(t+1),src.getX(t+2));if(!out.length)continue;
+          const geometry=new T.BufferGeometry();geometry.setAttribute('position',full.attributes.position);geometry.setIndex(out);put(o,geometry,false);}}
+      draw();}
     function explore(on,{onChange,group}={}){const was=!!exploring;exploring=on?{onChange,group}:null;if(was===!!on)return;if(!on)reveal();zoomRange();draw();}
     const typing=e=>!!e.target?.closest?.('input,textarea,select,[contenteditable]')||!!document.querySelector('dialog[open]');
     const showing=()=>!!exploring&&!!body&&box.isConnected&&box.getClientRects().length>0;
@@ -808,7 +827,7 @@
     }
     // A new colour or theme (ui/themes.js writes a stylesheet and data-look/data-theme on the page) repaints what is lit; each
     // layer's key holds its colour, so only a layer whose colour changed is drawn again.
-    let tinted=0;const repaint=()=>{tinted=0;if(!host.isConnected)return;highlight(...lastGlow);hoverMark(...lastHover);seeThrough(lastSeen);kitMark(kitGlow.seen.last,'seen');kitMark(kitGlow.hover.last,'hover');};
+    let tinted=0;const repaint=()=>{tinted=0;if(!host.isConnected)return;highlight(...lastGlow);hoverMark(...lastHover);seeThrough(lastSeen);kitMark(kitGlow.seen.last,'seen');kitMark(kitGlow.hover.last,'hover');if(lastTint)tint(lastTint);};
     const themeWatch=new MutationObserver(()=>{if(!tinted)tinted=requestAnimationFrame(repaint);});themeWatch.observe(document.documentElement,{attributes:true});themeWatch.observe(document.head,{childList:true,subtree:true,characterData:true});
     const scheme=matchMedia('(prefers-color-scheme: light)'),schemeChange=()=>{if(!tinted)tinted=requestAnimationFrame(repaint);};scheme.addEventListener('change',schemeChange);
     // For the page's checks (tests/hub-place-ui.cjs): what is lit now, and where a robot-frame point shows on screen.
@@ -816,7 +835,7 @@
     // through the rest of the model; materials: each mesh's own colour and glow, to check a highlight never touches them.
     const glowing=()=>({xray:[...kitGlow.seen.marks,...seenGlow].every(m=>m.material.depthTest===false),materials:()=>{const out=[];body?.traverse(o=>{if(o.isMesh&&!o.userData.glow)for(const m of [].concat(o.material))out.push([m.uuid,m.color?.getHex?.()??null,m.emissive?.getHex?.()??null,m.opacity,m.depthTest]);});return out;},colors:{seen:kitGlow.seen.key?kitGlow.seen.color:null,hover:kitGlow.hover.key?kitGlow.hover.color:null,accent:accent(),ink:ink(),onInk:token('--on-ink')},seen:kitGlow.seen.key?kitGlow.seen.key.split(':')[0].split(','):[],hover:kitGlow.hover.key?kitGlow.hover.key.split(':')[0].split(','):[],leaves:(lastSeen||[]).map(g=>g.leaves.length),flash:{on:!!flashing.get,marks:flashing.marks.length,xray:flashing.marks.every(m=>m.material.depthTest===false),color:flashing.marks[0]?.material.color.getHex()??null,level:flashing.level,log:[...flashing.log],running:!!(flashing.timer||flashing.raf),kit:flashing.marks.filter(m=>m.userData.shared).length,groups:(flashing.get?.()?.leaves||[]).map(l=>[...l]),kitIds:flashing.get?[...(flashing.kit||[])]:[]},highlight:glowKey?lastGlow[0]?.size||0:0});
     const screenAt=p=>{const v=new T.Vector3(...p).project(camera),r=renderer.domElement.getBoundingClientRect();return {x:r.left+(v.x+1)/2*r.width,y:r.top+(1-v.y)/2*r.height};};
-    const api={onFrame,viewNow,turnTo,fromBelow,turned,camera:()=>camera.position.clone().sub(controls.target).toArray(),update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];seenKey=null;seenGlow=[];for(const L of Object.values(kitGlow)){L.key=null;L.marks=[];}const same=a[0]?.uuid===bodyKey;if(!same){hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;}const out=update(...a);if(same&&hidden.size)applyHidden();else if(chosen!==null)markChosen();if(flashing.get)flashMarks();refreshHover();return out;},explore,reveal,hide,hidden:()=>[...hidden],chosen:()=>chosen,look,pick,highlight,hoverMark,seeThrough,kitMark,flash,kitParts,partPoints,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){clearTimeout(flashing.timer);cancelAnimationFrame(flashing.raf);window.removeEventListener('keydown',keys,true);themeWatch.disconnect();scheme.removeEventListener('change',schemeChange);cancelAnimationFrame(tinted);sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();},glowing,screenAt};
+    const api={onFrame,viewNow,turnTo,fromBelow,turned,camera:()=>camera.position.clone().sub(controls.target).toArray(),update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];seenKey=null;seenGlow=[];for(const L of Object.values(kitGlow)){L.key=null;L.marks=[];}const same=a[0]?.uuid===bodyKey;if(!same){hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;alone=null;aloneKit=new Set();tints=[];lastTint=null;}const out=update(...a);if(same&&(hidden.size||alone))applyHidden();else if(chosen!==null)markChosen();if(flashing.get)flashMarks();refreshHover();return out;},explore,reveal,hide,isolate,aim,tint,hidden:()=>[...hidden],chosen:()=>chosen,look,pick,highlight,hoverMark,seeThrough,kitMark,flash,kitParts,partPoints,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){clearTimeout(flashing.timer);cancelAnimationFrame(flashing.raf);window.removeEventListener('keydown',keys,true);themeWatch.disconnect();scheme.removeEventListener('change',schemeChange);cancelAnimationFrame(tinted);sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();},glowing,screenAt};
     host.deckPreview=api;return api;
   }
   return {partTree,meshesBox,partBoxes,AXES,UNITS,SIDES,orientation,rows,modelAxisAt,setFront,setTop,assignSide,turnBetween,meta,bodyFromImport,toGlb,fromGlb,lighten,place,silhouette,preview,viewCube,cubeGeometry,orbitCamera,builtin,motionModule,replaceController,animate,rig,retune,pose,gameValues,linksOf,hitboxes};

@@ -706,7 +706,7 @@
   // calibration: the field camera, with the IMU's turns checked too). Each page is one of them, with no switch between.
   // needDebug(on), when given, is this pane's own (else the host's).
   function create({box,field={},mode:fixed='camera',needDebug:ownDebug=null,managedRun=()=>false}){
-    let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh},phaseNow='',phasesDone=[],lastOptions={};
+    let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh},phaseNow='',phasesDone=[],lastOptions={},listOptions={},kept={};
     const H=()=>host||{};
     const nowS=()=>performance.now()/1000;
     const drivetrain=()=>H().drivetrain?.()||'mecanum';
@@ -723,27 +723,37 @@
     let shownTarget=target();
     function syncTarget(){
       const next=target();if(next===shownTarget)return;
-      shownTarget=next;stopNow();if(shown)needDebug(choice().kind==='robot');result=null;undoToken=null;undone=false;problem='';phaseNow='';phasesDone=[];lastOptions={};
+      shownTarget=next;stopNow();if(shown)needDebug(choice().kind==='robot');result=null;undoToken=null;undone=false;problem='';phaseNow='';phasesDone=[];lastOptions={};listOptions={};kept={};
       if(!running&&sim?.owner===pane)sim=null;
       if(!running&&shown&&choice().kind==='sim')ensureSim();
     }
     function choice(){if(!H().robotConnected?.()&&H().simulationSelected&&!H().simulationSelected())return {refuse:'Connect the selected robot to start tuning.'};return linkChoice({camera:H().camera?.()||'',robotConnected:!!H().robotConnected?.(),mode:mode()});}
 
-    // General chassis tuning's phases as a list, each ticked once it has passed.
-    const phaseList=()=>{const base=TUNE()?.PHASES||[],ch=H().chassis?.(mode()),failed=result&&!result.ok&&!running;
-      const P=lastOptions.odometry?.length?[...base.slice(0,-1),{id:'odometry',label:'Installed sensor checks'},...base.slice(-1)]:base;
-      const skipXY=ch?.imuKind==='module',selected=lastOptions.checks;
-      const forPhase={checks:'imu-still',wheels:'motor-encoder',hub:'directions',moves:'sample-moves',turn:'turn',xy:'encoder-speed'};
-      const visible=P.filter(x=>!selected||!forPhase[x.id]||selected.includes(forPhase[x.id]));
-      return `<ol class="cal-phase-list" data-fca-phases>${visible.map(x=>{
+    // General chassis tuning's checks as a list, each marked once it has run: ✓ passed, – stopped or needs a retry, ✗ failed or
+    // skipped. After a run each can be run again on its own (rerun); the rows outside that run keep their marks (kept).
+    const FOR_PHASE={checks:'imu-still',wheels:'motor-encoder',hub:'directions',moves:'sample-moves',turn:'turn',xy:'encoder-speed'};
+    const MARK={done:['✓','passed'],stopped:['–','stopped'],incomplete:['–','needs a retry'],failed:['✗','failed'],skipped:['✗','skipped']};
+    function phaseRows(){const base=TUNE()?.PHASES||[],ch=H().chassis?.(mode()),failed=result&&!result.ok&&!running,single=!!lastOptions.single,L=single?listOptions:lastOptions;
+      const P=L.odometry?.length?[...base.slice(0,-1),{id:'odometry',label:'Installed sensor checks'},...base.slice(-1)]:base;
+      const inRun=x=>!single||!!(running||result)&&(FOR_PHASE[x.id]?!!lastOptions.checks?.includes(FOR_PHASE[x.id]):x.id==='odometry'&&!!lastOptions.odometry?.length);
+      const rows=P.filter(x=>!L.checks||!FOR_PHASE[x.id]||L.checks.includes(FOR_PHASE[x.id])).map(x=>{
+        const label=IMU().CHECKS.find(c=>c.id===FOR_PHASE[x.id])?.label||x.label;
+        if(!inRun(x))return {id:x.id,label,state:kept[x.id]||'todo'};
         const now=x.id===phaseNow,seen=x.id==='odometry'?!!result?.odometry?.ok:x.id==='results'&&lastOptions.odometry?.length?!!result?.ok:phasesDone.includes(x.id);
-        const label=IMU().CHECKS.find(c=>c.id===forPhase[x.id])?.label||x.label;
-        const missingXY=result?.evidence?Object.values(result.evidence.encoders||{}).filter(e=>e.role==='drive'&&e.status==='observed').length<4:skipXY;
-        const skipped=x.id==='xy'&&missingXY;
+        const missingXY=result?.evidence?Object.values(result.evidence.encoders||{}).filter(e=>e.role==='drive'&&e.status==='observed').length<4:ch?.imuKind==='module';
+        const skipped=x.id==='xy'&&(ch?.imuKind==='module'||phasesDone.includes('xy')&&missingXY);
         const incomplete=x.id==='turn'&&result?.ok&&(!result.turn?.best||result.turn.relative?.turns.some(t=>!t.settled));
-        const state=skipped?'skipped':incomplete?'incomplete':now&&failed?'stopped':now&&running?'now':seen?'done':'todo';
-        return `<li data-phase="${x.id}" data-state="${state}"${state==='now'?' aria-current="step"':''}>${state==='done'?'<i class="cal-elec-tick" aria-label="done">✓</i> ':''}${esc(label)}${skipped?' · skipped':state==='stopped'?' · stopped':incomplete?' · needs a retry':''}</li>`;
-      }).join('')}</ol>`;};
+        return {id:x.id,label,state:skipped?'skipped':incomplete?'incomplete':now&&failed?(result.stopped?'stopped':'failed'):now&&running?'now':seen?'done':'todo'};});
+      // After one check run again, Results passes once no other row is unrun, stopped or failed, as at the end of a full run.
+      const end=rows.find(r=>r.id==='results');if(single&&end&&rows.every(r=>r===end||!['todo','stopped','failed'].includes(r.state)))end.state='done';
+      return rows;}
+    const phaseList=()=>`<div data-fca-phases><h3>Checks for this run</h3><ol class="cal-phase-list">${phaseRows().map((x,i)=>{
+      const [mark,word]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],verb=x.state==='todo'?'Run':'Run again';
+      const again=!running&&x.id!=='results'&&(result||lastOptions.single)?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}">${verb}</button>`:'';
+      return `<li data-phase="${x.id}" data-state="${x.state}"${x.state==='now'?' aria-current="step"':''}><span class="fca-mark" aria-hidden="true">${mark}</span><span>${esc(x.label)}<span class="sr-only">, ${word}</span></span>${again}</li>`;}).join('')}</ol></div>`;
+    // One check again, with the checks it needs that have no saved result.
+    function rerun(id){const check=FOR_PHASE[id];if(!check&&id!=='odometry')return;
+      void start(check?{checks:[check],reused:{'motor-encoder':true,directions:true},withMissing:true,single:true}:{checks:[],odometry:listOptions.odometry,single:true});}
     function specialistSteps(){
       if(H().hardwareTabs?.()||Array.isArray(lastOptions.checks)||Array.isArray(lastOptions.odometry))return '';
       const plan=H().tuningPlan?.();
@@ -820,7 +830,7 @@
         <p class="hint">${result.partial?'Selected check readings are saved separately from accepted chassis settings.':result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.general?'Calibrate → Electronics and Mechanisms show these checks as done by General chassis tuning.':result.mode==='imu'?'Calibrate → Electronics and Mechanisms show these checks as done.':'Calibrate → Electronics and Mechanisms show these checks as done by the field camera.'}</p>
         <div class="button-row">${undoToken!==null?'<button type="button" class="secondary" data-fca="undo">Undo these changes</button>':''}${managedRun()?'':'<button type="button" class="secondary" data-fca="start">Run it again</button>'}</div>`;
       else{const why=!mec?problems:[...problems,...(pick.refuse?[pick.refuse]:[])];
-        body=`${imuOnly&&result&&!result.ok&&phaseNow?phaseList():''}${result&&!result.ok?`<p class="notice ${result.stopped?'warn':'bad'}" role="alert" data-fca-said>${esc(result.text)}</p>`:''}${undone?'<p class="hint" data-fca-said>The changes were undone.</p>':''}
+        body=`${imuOnly&&(phaseNow||lastOptions.single)&&!result?.ok?phaseList():''}${result&&!result.ok?`<p class="notice ${result.stopped?'warn':'bad'}" role="alert" data-fca-said>${esc(result.text)}</p>`:''}${undone?'<p class="hint" data-fca-said>The changes were undone.</p>':''}
           ${problem?`<p class="notice bad">${esc(problem)}</p>`:''}${why.map(t=>`<p class="notice warn" data-fca-problem>${esc(t)}</p>`).join('')}
           ${result&&!result.ok&&result.faults?.length?`<div class="button-row"><button type="button" class="secondary" data-fca="debug">Check ${esc(result.faults[0].part)} in Setup → Debug</button></div>`:''}
           ${mec&&!managedRun()?`<div class="button-row"><button type="button" class="primary" data-fca="start"${why.length?' disabled':''}>${result&&!result.ok?'Retry':imuOnly?'Start tuning':'Start automatic calibration'}</button></div>`:''}`;}
@@ -828,7 +838,7 @@
     // The chassis health score, its reasons, and that the robot still drives.
     const healthHtml=h=>!h?'':`<h3>Chassis health</h3><p class="fca-health" data-fca-health data-grade="${esc(h.grade)}"><b class="reading">${h.score}</b> out of 100, ${esc(h.grade)}.</p>${h.reasons.length?`<ul class="fca-results" data-fca-health-reasons>${h.reasons.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}<p class="hint">${esc(h.still)}</p>`;
 
-    async function start(options={}){syncTarget();if(!shown||running||H().tunerActive?.())return {ok:false,text:'Calibration is unavailable while another robot procedure is running.'};const startTarget=target(),sameTarget=()=>target()===startTarget;problem='';result=null;undone=false;phaseNow='';phasesDone=[];globalThis.DeckDebugPrompt?.close?.();
+    async function start(options={}){syncTarget();if(!shown||running||H().tunerActive?.())return {ok:false,text:'Calibration is unavailable while another robot procedure is running.'};kept=options.single?Object.fromEntries(phaseRows().map(r=>[r.id,r.state])):{};const startTarget=target(),sameTarget=()=>target()===startTarget;problem='';result=null;undone=false;phaseNow='';phasesDone=[];globalThis.DeckDebugPrompt?.close?.();
       const imuOnly=mode()==='imu',ids=imuOnly&&Array.isArray(options.odometry)?[...new Set(options.odometry)]:[];
       const checkTarget=imuOnly?H().reusableCheckTarget?.():null;
       const ch=H().chassis?.(mode())||{},names=SLOTS.map(s=>ch.guess?.[s.key]),reused={};
@@ -838,9 +848,10 @@
           if(options.reused[id]&&!options.checks?.includes(id)&&IMU().validReusableCheck(id,current[id],names,ch.encoderRoles))reused[id]=current[id];
         }
       }
-      const selected=imuOnly?IMU().normalizeChecks(options.checks,{allowEmpty:ids.length>0,reused}):{checks:[],problem:''};
+      let selected=imuOnly?IMU().normalizeChecks(options.checks,{allowEmpty:ids.length>0,reused}):{checks:[],problem:''};
+      if(options.withMissing&&selected.missing?.length)selected=IMU().normalizeChecks([...selected.missing.map(c=>c.id),...selected.checks],{allowEmpty:ids.length>0,reused});
       const runBase=!imuOnly||selected.checks.length>0,powered=runBase&&(!imuOnly||selected.checks.some(id=>id!=='imu-still'));
-      lastOptions=imuOnly?{...(Array.isArray(options.checks)?{checks:selected.checks}:{}),...(Array.isArray(options.odometry)?{odometry:ids}:{})}:{};
+      lastOptions=imuOnly?{...(Array.isArray(options.checks)?{checks:selected.checks}:{}),...(Array.isArray(options.odometry)?{odometry:ids}:{}),...(options.single?{single:true}:{})}:{};if(!options.single)listOptions=lastOptions;
       const refuse=text=>{problem=text;paint();return {ok:false,text,checks:selected.checks};};
       const optionalId=globalThis.DeckChassisOdometry?.isStepId||((id)=>['odo-heading','odo-travel'].includes(id));
       if(imuOnly&&options.odometry!==undefined&&(!Array.isArray(options.odometry)||ids.some(id=>!optionalId(id))))
@@ -914,7 +925,8 @@
           onMove:demo?()=>{moveStart=demo.pose();}:null,
           headingSignFor:axis=>axis===up.axis||pin?up.sign:1,tune:TUNE(),teleop:TELEOP(),turnGains:CHASSIS().turnGains,link,clock,names,kind:'mecanum',host:H(),robot:H().project?.()?.robot,imuName:ch.imu,
           yaw:IMU().yawReader(pin?'pinpoint':'hub',ch.imu,up),...(watch?{upAxis:up.axis,watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,yawFor:axis=>IMU().yawReader('hub',ch.imu,axis===up.axis?up:{axis,sign:1})}:{}),
-          hub:hubSeen,inPerTick:pick.kind==='sim'?H().inPerTick?.():NaN,noEncoders:module,phase:id=>{phaseNow=id;phasesDone.push(id);const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();},
+          hub:hubSeen,inPerTick:pick.kind==='sim'?H().inPerTick?.():NaN,noEncoders:module,phase:id=>{phaseNow=id;phasesDone.push(id);H().runView?.({phase:id});const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();},
+          onWheel:(name,grade)=>H().runView?.({wheel:SLOTS[names.indexOf(name)]?.key,grade}),
           encoderRoles:ch.encoderRoles,boundedPulse,listen,imuKind:ch.imuKind,sim:pick.kind==='sim',confirmWheels:pick.kind==='robot',
           tuneTurn:boundedPulse?candidate=>tuneOnHub({link,clock,listen,away,say:saying,verifyRelative},candidate,ch):null,
           away,say:saying,ask:asking,choose:choosing})
@@ -958,12 +970,12 @@
       running={stop(){stopped=true;run?.stop();pulseRun?.stop();}};
       const offEnd=!demo?H().debug?.onEnd?.(stopNow):null;
       const watchPrompt=ids.length?setInterval(()=>{if(paused&&!current())stopNow();},150):null;
-      paint();
+      paint();if(imuOnly)H().runView?.({start:true,single:!!options.single});
       let out,optionalResult;
       try{
         out=run?await run.go():{ok:true,general:true,partial:true,checks:[],checkResults:{}};
         if(out.ok&&ids.length&&current()){
-          phaseNow='odometry';
+          phaseNow='odometry';H().runView?.({phase:'odometry'});
           const phases=box.querySelector('[data-fca-phases]');if(phases)phases.outerHTML=phaseList();
           saying('Checking the selected sensors.');
           const debug={...H().debug,listen,send:link.send,values:link.values,running:link.running,latest:()=>H().debug?.latest?.()||{}};
@@ -1017,7 +1029,7 @@
       }finally{
         clearInterval(watchPrompt);offEnd?.();
         if(ownedMotion)try{await link.send('X');}catch{/* The hub watchdog handles a lost link. */}
-        release?.();running=null;paused=null;clearInterval(simTimer);
+        release?.();running=null;paused=null;clearInterval(simTimer);if(imuOnly)H().runView?.({end:true,ok:!!result?.ok});
         if(!sameTarget()){syncTarget();if(sim?.owner===pane)sim=null;if(shown&&choice().kind==='sim')ensureSim();}
         paint();
       }}
@@ -1043,6 +1055,7 @@
         if(input&&!finite(answer)){input.reportValidity();return;}
         paused=null;paint();return p.resolve(answer);}
       const next=e.target.closest('[data-fca-procedure]');if(next&&!running&&H().tuningPlan?.().steps.some(s=>s.id===next.dataset.fcaProcedure))return H().openProcedure?.(next.dataset.fcaProcedure);
+      const again=e.target.closest('[data-fca-rerun]');if(again){if(!running)rerun(again.dataset.fcaRerun);return;}
       const b=e.target.closest('[data-fca]');if(!b)return;syncTarget();const a=b.dataset.fca;
       if(a==='resume'&&H().tunerActive?.()){H().resumeTorque?.();return refresh();}
       if(a==='stop')return stopNow();

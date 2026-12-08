@@ -43,7 +43,7 @@ const MAN={deck:'debug',version:1,motors:['arm','lift'],servos:['claw'],crservos
       if(action==='debug-send'){g.__sent.push(d.line);const [c,,v]=String(d.line).split('\t');if(c==='S')g.__servoOn=true;if(c==='E')g.__servoOn=v==='1'&&g.__servoOn!==undefined;if(c==='X')g.__servoOn=false;return ok(true);}if(action==='debug-install'){g.__installs++;return ok({opMode:'TorqueDebug-x'});}if(action==='debug-current')return ok({current:true,opMode:'TorqueDebug-x'});
       if(action==='debug-start'||action==='debug-stop'||action==='debug-claim')return ok(true);return {ok:false,error:'not in this test: '+action};});},{xml:XML,SERIAL});
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.waitForFunction(()=>document.querySelectorAll('#rs-configs .rs-config:has([data-cfg=edit])').length===1);await wait(800);
-    // Open Debug through Setup’s Robot tools.
+    // Open Debug from Setup’s robot tools.
     await openSetupTool(page,'debug');await page.waitForFunction(()=>state.page==='setup');await soon('the gate opens',()=>page.locator('#rs-debug-gate').isHidden());assert.equal(await page.getAttribute('#rs-tool-debug','data-here'),'','on Debug');
     // A servo row says whether the robot holds it, as Torque Debug's does: on after S, off after E 0 or X.
     const send=m=>app.evaluate(({BrowserWindow},x)=>{if(x.frame?.s?.[0])x.frame.s[0][1]=global.__servoOn?1:0;for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},m),sent=()=>app.evaluate(()=>global.__sent.filter(l=>l!=='P')),clear=()=>app.evaluate(()=>{global.__sent.length=0;});

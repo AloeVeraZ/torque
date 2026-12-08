@@ -97,9 +97,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await p.locator('#cal-imucal [data-fca=stop]').waitFor();
     const snapshot=p.locator('[data-hardware-run-plan]');
     assert.ok(await snapshot.isVisible());
-    assert.deepEqual(await snapshot.locator('[data-hardware-run-check]:checked').evaluateAll(xs=>xs.map(x=>x.dataset.hardwareRunCheck)),['motor-encoder','directions','turn']);
-    assert.equal(await snapshot.locator('input:enabled').count(),0);
-    assert.deepEqual(await p.locator('#cal-imucal [data-phase]').evaluateAll(xs=>xs.map(x=>x.dataset.phase)),['wheels','hub','turn','results']);
+    // The run's checks are listed on the left; the right shows the robot (a canvas) turned to the check running.
+    assert.deepEqual((await p.locator('#cal-imucal [data-fca-phases] li[data-phase]').evaluateAll(xs=>xs.map(x=>x.dataset.phase))).filter(x=>x!=='results'),['wheels','hub','turn']);
+    await snapshot.locator('canvas').waitFor();
+    assert.equal(await snapshot.locator('input').count(),0);
     await p.click('#cal-imucal [data-fca=stop]');await p.click('[data-hardware-back]');
     assert.equal(await hubChecked.count(),3);
     await p.locator('[data-hardware-check=turn]').uncheck();

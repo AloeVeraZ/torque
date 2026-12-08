@@ -124,7 +124,7 @@ test('Setup groups Debug with its tools, Calibrate has its own steps and Debug l
   assert.match(calBar,/data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">Robot</,'Robot is its own page');
   assert.doesNotMatch(calBar,/data-flow="debug"|cal-kinds|flow-extra/,'no Debug in Calibrate, and no line under the bar');
   assert.deepEqual([...setupBar.matchAll(/class="[^"]*flow-tool" data-flow="(\w+)"/g)].map(m=>m[1]),['debug','axon','swyft','servotest']);
-  assert.match(setupBar,/id="setup-tools"[^>]*aria-labelledby="setup-tools-toggle">.*?data-flow="debug">Debug<\/button>/);
+  assert.match(setupBar,/id="setup-tools" role="group" aria-label="Robot tools">.*?data-flow="debug">Debug<\/button>/);
   assert.doesNotMatch(src,/data-cal-top="(axon|swyft|servotest)"|cal-panel-(axon|swyft|servotest)/,'nothing of them left in Calibrate');
   // Setup: Robot, Mechanisms (or a kit's Chassis), Hubs, Configure.
   assert.deepEqual([...src.matchAll(/flowStep_\('(?:sim-setup-step-\w+)?','(\w+)',\d,'([^']+)'/g)].map(m=>[m[1],m[2]]),[['robot','Robot'],['mechanisms','Mechanisms'],['controller','Chassis'],['setup','Hubs'],['configure','Configure']]);

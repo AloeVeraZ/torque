@@ -57,6 +57,7 @@
   const LIMITS={
     power:.25,        // the least each motor gets in the measured pulses
     climbFrom:.2,     // the first power of the climb, and the reference power every motor's current is read at
+    ladder:[.2,.5,.8], // Motor and encoder response: each motor at the first; one that did not turn, at the next, then the last
     climbStep:.1,     // the climb's step
     maxPower:.85,     // the climb's limit: no power above this is ever sent
     leftTurnMax:.3,   // Mechanisms' automatic left turn (leftTurnRun) never above this
@@ -132,7 +133,7 @@
       names.some(n=>typeof n!=='string'||!n)||!['X','Y','Z'].includes(record.axis))return false;
     if(id==='motor-encoder'){
       if(Object.keys(record.motors||{}).length!==4||Object.keys(record.encoders||{}).length!==4)return false;
-      const levels=climbLevels();
+      const levels=[...climbLevels(),...LIMITS.ladder];
       return names.every(n=>{
         const m=record.motors[n],e=record.encoders[n],role=encoderRoles?.[n];
         if(!m||!levels.includes(m.breakaway)||!['yaw','encoder'].includes(m.movedBy)||!e||role&&role!=='unknown'&&role!==e.role)return false;
@@ -226,10 +227,13 @@
   // Debug's live readings. kind 'hub': up {axis 'X'|'Y'|'Z', sign} is the hub axis pointing up and which way (Electronics'
   // left turn, else Setup's facing); Z reads the yaw, X and Y add up their turn rates. kind 'pinpoint': its heading h.
   // -> read(values, tSeconds) -> yaw | null
-  function yawReader(kind,name,up={axis:'Z',sign:1}){const sign=up?.sign===-1?-1:1;let total=0,last=null,lastT=null;
-    const rateKey=up?.axis==='X'?'wx':up?.axis==='Y'?'wy':null,key=kind==='pinpoint'?'h':'yaw';
+  function yawReader(kind,name,up={axis:'Z',sign:1}){const sign=up?.sign===-1?-1:1;let total=0,last=null,lastT=null,lastQ=null;
+    const rateKey=up?.axis==='X'?'wx':up?.axis==='Y'?'wy':null,key=kind==='pinpoint'?'h':'yaw',CT=globalThis.DeckChassisTune||(typeof require==='function'?require('./chassis-tune.js'):null);
     return (values,t)=>{const v=values||{};
-      if(rateKey&&kind!=='pinpoint'){const r=v[`i:${name}:${rateKey}`];if(!finite(r)){lastT=null;return null;}if(lastT!==null&&finite(t)&&t>lastT)total+=sign*r*(t-lastT);lastT=t;return total;}
+      if(rateKey&&kind!=='pinpoint'){
+        // The IMU's own fused orientation where Torque Debug sends it: raw turn rates added up between readings drift.
+        const q=CT?.quatIn(v,name);if(q){if(lastQ)total+=sign*CT.turnBetween(lastQ,q)[rateKey==='wx'?0:1];lastQ=q;return total;}lastQ=null;
+        const r=v[`i:${name}:${rateKey}`];if(!finite(r)){lastT=null;return null;}if(lastT!==null&&finite(t)&&t>lastT)total+=sign*r*(t-lastT);lastT=t;return total;}
       const y=v[`i:${name}:${key}`];if(!finite(y))return null;if(last!==null)total+=sign*wrap(y-last);last=y;return total;};}
 
   // ---------------------------------------------------------------- the motor current check
@@ -511,15 +515,28 @@
         probing='motor-encoder';
         const observeEncoder=(i,r,min)=>{const name=names[i],a=driveTicks(r.e0),b=driveTicks(r.e1),finding=CT.encoderFinding(names,i,a,b,min);
           if(finding.seen==='own')encoderSigns[name]=Math.sign(b[i]-a[i]);return finding;};
-        for(let i=0;i<4;i++){const pat=[0,0,0,0];pat[i]=1;say(o.noEncoders?`Checking the ${label(i).toLowerCase()} motor.`:`Checking the ${label(i).toLowerCase()} motor’s encoder.`);
-          const r=await pulse(pat,LIMITS.pulseS,LIMITS.climbFrom,{climb:true}),f=observeEncoder(i,r);enc[names[i]]=f;
-          const bad=CT.encoderProblem(names[i],label(i),f);if(bad)return fail(bad.text,[bad.fault]);
-          if(r.moved){turners.push({pattern:pat,dYaw:r.dYaw,power:LIMITS.climbFrom,ran:r.ran});const b=await pulse(neg(pat),r.ran,LIMITS.climbFrom);turners.push({pattern:neg(pat),dYaw:b.dYaw,power:LIMITS.climbFrom,ran:b.ran});}}
-        await trim(turners);await useAxis();
-        // ---- 2. Which wheel is which
-        climbed=await climbAll();health=motorHealth(climbed);
-        const dead=climbed.filter(m=>!finite(m.breakaway));
-        if(dead.length)return fail(`${dead.map(m=>`The ${m.label.toLowerCase()} motor (${m.name}) did not turn even at ${pct(LIMITS.maxPower)}.`).join(' ')} Check ${dead.length>1?'their power cables, and that nothing jams the wheels':'its power cable, and that nothing jams the wheel'}.`,dead.map(m=>motorFault(m.name,`It did not turn even at ${pct(LIMITS.maxPower)}.`,'Check its power cable, and turn the wheel by hand to feel for anything jamming it.')));
+        // Each motor alone at 20 %; one that did not turn at 50 %, then at 80 % (LIMITS.ladder), each turn brought back by the
+        // same pulse the other way. o.onWheel(name, grade) follows each wheel: 'testing', then CT.wheelGrade's.
+        climbed=[];
+        for(let i=0;i<4;i++){const name=names[i],pat=[0,0,0,0],m={name,label:label(i),breakaway:NaN,amps:NaN,ampsRef:NaN,by:null};pat[i]=1;climbed.push(m);o.onWheel?.(name,'testing');
+          for(const [k,p] of LIMITS.ladder.entries()){say(k===0?`Turning the ${label(i).toLowerCase()} motor at ${pct(p)}.`:`The ${label(i).toLowerCase()} motor did not turn. Trying ${pct(p)}.`);
+            const r=await pulse(pat,LIMITS.pulseS,p,{climb:true}),f=observeEncoder(i,r);
+            if(p===LIMITS.ladder[0]){enc[name]=f;m.ampsRef=r.amps[name];}else if(f.seen==='own')enc[name]=f;
+            const bad=CT.encoderProblem(name,label(i),f);if(bad){o.onWheel?.(name,'dead');return fail(bad.text,[bad.fault]);}
+            if(!r.moved)continue;
+            Object.assign(m,{breakaway:p,amps:r.amps[name],by:r.moved,e0:r.e0,e1:r.e1});turners.push({pattern:pat,dYaw:r.dYaw,power:p,ran:r.ran});
+            const b=await pulse(neg(pat),r.ran,p);turners.push({pattern:neg(pat),dYaw:b.dYaw,power:p,ran:b.ran});
+            // The step that turned it grades the wheel. The least power that does, for the drive powers and compensation, lies
+            // above the step before: the climb's steps between, each gentler than the one that worked.
+            for(const q of k?climbLevels().filter(q=>q>LIMITS.ladder[k-1]+1e-9&&q<p-1e-9):[]){say(`Finding the least power that turns the ${label(i).toLowerCase()} motor: ${pct(q)}.`);
+              const s=await pulse(pat,LIMITS.pulseS,q,{climb:true});if(!s.moved)continue;
+              Object.assign(m,{breakaway:q,amps:s.amps[name],by:s.moved});turners.push({pattern:pat,dYaw:s.dYaw,power:q,ran:s.ran});
+              const t=await pulse(neg(pat),s.ran,q);turners.push({pattern:neg(pat),dYaw:t.dYaw,power:q,ran:t.ran});break;}
+            break;}
+          o.onWheel?.(name,CT.wheelGrade(m.breakaway));await trim(turners);}
+        await useAxis();health=motorHealth(climbed);
+        const dead=climbed.filter(m=>!finite(m.breakaway)),top=pct(LIMITS.ladder.at(-1));
+        if(dead.length)return fail(`${dead.map(m=>`The ${m.label.toLowerCase()} motor (${m.name}) did not turn even at ${top}.`).join(' ')} Check ${dead.length>1?'their power cables, and that nothing jams the wheels':'its power cable, and that nothing jams the wheel'}.`,dead.map(m=>motorFault(m.name,`It did not turn even at ${top}.`,'Check its power cable, and turn the wheel by hand to feel for anything jamming it.')));
         for(const [i,m] of climbed.entries()){
           const role=encoderRole(m.name);
           if(role==='pod'||role==='none'){encoderEvidence[m.name]={role,status:'unconfirmed'};continue;}

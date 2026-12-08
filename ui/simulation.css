@@ -494,9 +494,6 @@
 .sim-hub-result{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:3px;font-size:var(--text-md)}.sim-hub-result li{padding-left:16px;position:relative}.sim-hub-result li::before{content:'';position:absolute;left:2px;top:.5em;width:7px;height:7px;border-radius:50%;background:var(--muted)}
 .sim-hub-result .sim-hub-ok::before{background:#49cbb3}.sim-hub-result .sim-hub-guess::before{background:#f2d14b}.sim-hub-result .sim-hub-missing::before{background:#f2994a}.sim-hub-result .sim-hub-unused{color:var(--muted)}
 /* Setup, made plain to read: what can be pressed looks pressable, and what is on looks on. */
-#setup-tools-toggle{display:none}
-#setup-view #setup-tools-toggle{display:inline-flex;align-items:center;gap:4px;flex:none;margin-inline-start:auto;min-height:var(--h-lg);white-space:nowrap}
-#setup-tools-toggle[aria-expanded=true] .ui-icon{rotate:180deg}
 #setup-tools{margin-inline-start:auto;text-align:end}
 :is([data-setup-page=robot][data-preset=adjust],[data-setup-page=robot][data-preset=fixed]) :is(.setup-task,[data-preset-plan]){display:none!important}
 [data-setup-page=mechanisms]>h2+.hint{display:none}
@@ -1027,7 +1024,7 @@
 #setup-view #rs-control-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:0}#setup-view #rs-control-card>h2{flex:none;margin:0}#setup-view #rs-control-card>.sim-big-toggle{flex:0 1 28rem;min-width:0;margin:0}
 
 /* The standalone programmers use their own USB device. Keep just Setup's title and tools above them. */
-#setup-view:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden])) :is(.sim-setup-bar > :not(#workspace-title,#setup-tools-toggle),.sample-banner){display:none}
+#setup-view:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden])) :is(.sim-setup-bar > :not(#workspace-title),.sample-banner){display:none}
 #setup-view :is(.rs-axon,.rs-swyft)[hidden]{display:none}
 /* Every Calibrate tab fits the window, as Setup and Simulate do (a laptop's maximized window is about 1280×718): the robot
    bar, the steps and the banner stay put, and what is long scrolls in its own place, never the page. A list scrolls beside
