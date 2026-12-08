@@ -223,6 +223,37 @@ test('Windows joins a saved profile by its own name with no password',async()=>{
   const other=new Network({platform:'win32',runner:async(_f,a)=>({stdout:a.join(' ').includes('show networks')?'SSID 1 : New\n    Authentication : WPA2-Personal':'    Name : Wi-Fi'})});
   await assert.rejects(other.join('New'),e=>e.code==='SYSTEM_WIFI');
 });
+test('a robot network this computer has not saved joins with the password its robot gave; a saved one keeps the system\'s own',async()=>{
+  const fs=require('node:fs');
+  // macOS: the password goes to networksetup only for a network it has not saved, and only a WPA2 passphrase is used.
+  const mac=saved=>{const calls=[];let joined=false;const net=new Network({platform:'darwin',sleep:async()=>{},interfaces:()=>({}),runner:async(f,a)=>{calls.push(a);
+    if(a[0]==='-listallhardwareports')return {stdout:'Hardware Port: Wi-Fi\nDevice: en0'};
+    if(a[0]==='-listpreferredwirelessnetworks')return {stdout:'Preferred networks on en0:\n'+(saved?'\tFTC-zWL4':'')};
+    if(a[0]==='-getairportnetwork')return {stdout:joined?'Current Wi-Fi Network: FTC-zWL4':'Not associated'};
+    if(a[0]==='-setairportnetwork'){joined=true;return {stdout:''};}
+    if(a.includes('JavaScript')&&a.some(t=>t.includes('cachedScanResults')))return {stdout:JSON.stringify([{ssid:'FTC-zWL4',signal:-50,security:'Secured'}])};
+    if(f==='/usr/bin/osascript')return {stdout:JSON.stringify({channel:joined?36:0,rssi:joined?-40:0,name:''})};
+    return {stdout:'status: inactive'};}});return {net,calls};};
+  let m=mac(false);assert.equal((await m.net.join('FTC-zWL4',{password:'password1'})).ssid,'FTC-zWL4');assert.deepEqual(m.calls.find(a=>a[0]==='-setairportnetwork'),['-setairportnetwork','en0','FTC-zWL4','password1']);
+  m=mac(true);await m.net.join('FTC-zWL4',{password:'password1'});assert.deepEqual(m.calls.find(a=>a[0]==='-setairportnetwork'),['-setairportnetwork','en0','FTC-zWL4']);
+  m=mac(false);await assert.rejects(m.net.join('FTC-zWL4',{password:'short'}),e=>e.code==='SYSTEM_WIFI');assert.ok(!m.calls.some(a=>a[0]==='-setairportnetwork'));
+  // Windows: a profile joined only when asked, its name and password written as text, its file gone once it is added.
+  const calls=[];let xml='',file='',connected=false;const win=new Network({platform:'win32',runner:async(_f,a)=>{calls.push(a);const s=a.join(' ');
+    if(a[1]==='add'){file=a[3].slice('filename='.length);xml=fs.readFileSync(file,'utf8');return {stdout:'Profile Team <1> is added on interface Wi-Fi.'};}
+    if(a[1]==='connect'){connected=true;return {stdout:'Connection request was completed successfully.'};}
+    if(s==='wlan show profiles')return {stdout:''};
+    return {stdout:connected?'    Name : Wi-Fi\n    SSID : Team <1>':'    Name : Wi-Fi'};}});
+  assert.equal((await win.join('Team <1>',{password:'a&b"c<d>e'})).ssid,'Team <1>');
+  assert.equal(calls.find(a=>a[1]==='add').at(-1),'user=current');assert.equal(fs.existsSync(file),false);
+  assert.match(xml,/<name>Team &#60;1&#62;<\/name>/);assert.match(xml,/<keyMaterial>a&#38;b&#34;c&#60;d&#62;e<\/keyMaterial>/);assert.match(xml,/<connectionMode>manual<\/connectionMode>/);
+  assert.deepEqual(calls.find(a=>a[1]==='connect'),['wlan','connect','name=Team <1>','ssid=Team <1>','interface=Wi-Fi']);
+  // Linux: NetworkManager is given it with the network.
+  const lin=[];let up=false;const linux=new Network({platform:'linux',runner:async(_f,a)=>{lin.push(a);const cmd=a.join(' ');
+    if(cmd.includes('DEVICE,TYPE'))return {stdout:`wlan0:wifi:${up?'connected':'disconnected'}:--`};if(cmd.includes('IN-USE,SSID'))return {stdout:':Robot:90:WPA2'};
+    if(cmd.includes('GENERAL.CON-UUID'))return {stdout:'u1'};if(cmd.includes('802-11-wireless.ssid'))return {stdout:'Robot'};if(cmd.includes('device wifi connect'))up=true;return {stdout:''};}});
+  assert.equal((await linux.join('Robot',{password:'password1'})).ssid,'Robot');
+  assert.deepEqual(lin.find(a=>a.includes('connect')),['--wait','30','device','wifi','connect','Robot','password','password1','ifname','wlan0']);
+});
 test('Linux distinguishes an out-of-reach profile from credentials required by the system',async()=>{
   const mk=err=>new Network({platform:'linux',runner:async(_f,a)=>{const s=a.join(' ');if(s.includes('DEVICE,TYPE'))return {stdout:'wlan0:wifi:disconnected:--'};if(s.includes('UUID,TYPE,NAME'))return {stdout:'u1:802-11-wireless:Robot'};if(s.includes('802-11-wireless.ssid'))return {stdout:'Robot'};if(a.includes('up')){throw Object.assign(Error('Command failed'),{stderr:err});}return {stdout:''};}});
   await assert.rejects(mk('Error: Connection activation failed: Secrets were required, but not provided').join('Robot'),e=>e.code==='SYSTEM_WIFI');

@@ -1,6 +1,6 @@
 'use strict';
 const BugReport=require('./bug-report.cjs');
-const {app,BrowserWindow,WebContentsView,ipcMain,screen,Menu,shell,powerMonitor,powerSaveBlocker,utilityProcess,dialog,net,systemPreferences,nativeTheme}=require('electron');
+const {app,BrowserWindow,WebContentsView,ipcMain,screen,Menu,shell,powerMonitor,powerSaveBlocker,utilityProcess,dialog,net,systemPreferences,nativeTheme,safeStorage}=require('electron');
 const fs=require('node:fs'),path=require('node:path');const {execFile,spawn}=require('node:child_process');const {promisify}=require('node:util');const {createHash,randomUUID}=require('node:crypto');
 const {Library,normalizeUrl,cleanSsid}=require('./library.cjs');const {Network,mergeNetworks}=require('./network.cjs');const {RobotProxy}=require('./robot-proxy.cjs');const {FtcSocket,UsbFtcSocket,probeFtc,findFtc,usbHold,sharedLink}=require('./ftc.cjs');
 const {Updater,prepareInstall,launchInstall,pruneStages}=require('./updater.cjs');const {shortcut}=require('./shortcuts.cjs');let build={};try{build=JSON.parse(fs.readFileSync(path.join(__dirname,'../build.json'),'utf8'));}catch{}const meta=require('../package.json');let updater;
@@ -41,6 +41,8 @@ if(process.env.DECK_DATA_DIR){fs.mkdirSync(process.env.DECK_DATA_DIR,{recursive:
 // UI checks on GPU-less CI displays: Chromium's software WebGL, which it no longer falls back to on its own. Compositing
 // is software from the start: a mid-run fallback from SwiftShader compositing left a hidden window's renderer drawing no
 // more frames on Linux CI ("Creation of StagingBuffer's SharedImage failed"), so its next resize and picture never came.
+// A test copy never reaches this computer's keychain (robotWifi).
+if(process.env.DECK_HEADLESS==='1')app.commandLine.appendSwitch('use-mock-keychain');
 if(process.env.DECK_TEST_SOFTWARE_GL==='1'){app.commandLine.appendSwitch('enable-unsafe-swiftshader');app.commandLine.appendSwitch('disable-gpu-compositing');}
 if(!app.requestSingleInstanceLock())app.quit();app.on('second-instance',(_event,argv)=>{win?.show();win?.focus();terminalSetup(argv);});
 // Terminal integration: `tools/deck-sim.cjs show` launches the app (or reaches the running one
@@ -365,31 +367,49 @@ const toDs=(view,channel,value)=>{try{if(robotView===view)view.webContents.send(
 async function usbRelink(socket,view,first=250){
   for(let wait=first;bridge===socket&&robotView===view&&!suspended;wait=Math.min(Math.max(wait*2,250),2000)){
     if(wait)await delay(wait);if(bridge!==socket||robotView!==view||suspended)return;
-    try{await socket.open();if(bridge!==socket){await socket.close();return;}toDs(view,'ftc-link-note','');
+    try{await socket.open();if(bridge!==socket){await socket.close();return;}toDs(view,'ftc-link-note','');handoffJoin=null;
       if(!cableHub)void readCableHub(socket,view);return;}
     catch(e){toDs(view,'ftc-link-note',e.message);if(await wifiHandoff(socket))return;}
   }
 }
-// The hub on the cable: its Wi-Fi as its Robot Controller gives it (robotLink.rcWifi) and the serial ADB knows it by, read once the
-// cable's link is up. Its web server can start a little after the link, so it is asked a few times. Nothing of it is saved.
-let cableHub=null;
+// The hub on the cable: its Wi-Fi as its Robot Controller gives it (robotLink.wifiOf) and the serial ADB knows it by, read once the
+// cable's link is up. Its web server can start a little after the link, so it is asked a few times. Its password goes to robotWifi.
+let cableHub=null,handoffJoin=null;
 async function readCableHub(socket,view){
   for(let i=0;i<5&&bridge===socket&&!cableHub;i++){if(i)await delay(2000);
-    const [wifi,serial]=await Promise.all([robotLink.rcWifi('usb'),robotLink.usbForward().then(f=>f.serial,()=>'')]);
-    if(bridge!==socket||!wifi||!serial)continue;cableHub={...wifi,serial};
+    const [info,serial]=await Promise.all([robotLink.rcInfo('usb'),robotLink.usbForward().then(f=>f.serial,()=>'')]),wifi=robotLink.wifiOf(info);
+    if(bridge!==socket||!wifi||!serial)continue;cableHub={...wifi,serial};robotWifi.set(wifi.ssid,info.passphrase);
     if(!usbName){usbName=wifi.name;toDs(view,'ftc-robot-name',wifi.name);}}
 }
-// The cable came out while Drive had the robot over it. When this computer is on that robot's own Wi-Fi (the same network name and
-// password as the cable read), Drive carries on over Wi-Fi. A hub still on the cable (its app restarting, say) is waited for as before.
+// Each robot's Wi-Fi password as its Robot Controller gave it over the cable, by its network's name, so Torque can join that network
+// later with no cable and nothing typed. Kept encrypted by this computer's keychain (safeStorage); where the system cannot encrypt
+// (Linux with no keyring), only until Torque quits. Never sent to a page or written to a log.
+const robotWifi={map:null,file:()=>path.join(app.getPath('userData'),'robot-wifi.json'),
+  canSave:()=>safeStorage.isEncryptionAvailable()&&safeStorage.getSelectedStorageBackend?.()!=='basic_text',
+  load(){if(this.map)return this.map;this.map=new Map();
+    try{if(this.canSave())for(const [ssid,sealed] of Object.entries(JSON.parse(fs.readFileSync(this.file(),'utf8'))))this.map.set(ssid,safeStorage.decryptString(Buffer.from(sealed,'base64')));}catch{}
+    return this.map;},
+  has(ssid){return this.load().has(ssid);},get(ssid){return this.load().get(ssid)||'';},
+  set(ssid,password){const m=this.load();if(!ssid||typeof password!=='string'||!password||m.get(ssid)===password)return;m.set(ssid,password);
+    try{if(this.canSave())fs.writeFileSync(this.file(),JSON.stringify(Object.fromEntries([...m].map(([n,p])=>[n,safeStorage.encryptString(p).toString('base64')]))),{mode:0o600});}catch{}}};
+// The cable came out while Drive had the robot over it: Drive carries on over that robot's own Wi-Fi (the same network name and
+// password as the cable read). Where this computer is on another network, it joins the robot's once for each time the cable comes
+// out (robotWifi has the password), and usbRelink's next try finds the robot there. A hub still on the cable (its app restarting,
+// say) is waited for as before.
 async function wifiHandoff(socket){
   const hub=cableHub;if(!hub||bridge!==socket||state.page!=='drive'||opening||suspended||competition||Date.now()-auto.switchedAt<10000)return false;
   const usb=await robotLink.usbStatus().catch(()=>({found:false}));if(usb.found&&usb.serial===hub.serial||bridge!==socket)return false;
+  const joined=handoffJoin===socket;if(joined&&!currentNetwork?.robotHost&&!network.busy)await refreshNetwork().catch(()=>{});
   for(const host of new Set([currentNetwork?.robotHost,...(netWatch?.nets||[]).map(n=>n.host)].filter(Boolean))){
     if((await robotLink.rcWifi(host,{timeout:1500}))?.key!==hub.key)continue;
     if(bridge!==socket||opening||state.page!=='drive')return false;
     auto.switchedAt=Date.now();blockHeldControllers();netWatch?.log(`The cable came out: Drive goes on over Wi-Fi at ${host}`);
-    void openRobot({url:`http://${host}/`,name:hub.name,kind:'ftc'}).then(r=>{if(r?.opened)emit('notice',`The USB cable came out, so Drive now reaches ${hub.name} over its Wi-Fi.`);},e=>emit('notice',e.message));
+    const said=joined?`The USB cable came out, so this computer joined ${hub.ssid} and Drive now reaches ${hub.name} over it.`:`The USB cable came out, so Drive now reaches ${hub.name} over its Wi-Fi.`;
+    void openRobot({url:`http://${host}/`,name:hub.name,kind:'ftc'}).then(r=>{if(r?.opened)emit('notice',said);},e=>emit('notice',e.message));
     return true;}
+  if(joined||currentNetwork?.ssid===hub.ssid||network.busy||bridge!==socket)return false;
+  handoffJoin=socket;netWatch?.log(`The cable came out: joining ${hub.ssid}`);
+  try{await applyNetworkStatus(await network.join(hub.ssid,{password:robotWifi.get(hub.ssid)}));update();}catch(e){netWatch?.log(`Could not join ${hub.ssid}: ${e.message}`);}
   return false;
 }
 // The Robot Controller app, updated over the cable (src/rc-update.cjs). The Driver Station link drops while the app is
@@ -998,7 +1018,7 @@ handle('save',async input=>{
 handle('network',refreshNetwork);
 // The bar's Wi-Fi list. Torque keeps the list it last showed and puts each new scan in that order (mergeNetworks), so rows stay put.
 // {cached:true} is the system's last scan, at once; otherwise a fresh scan, whose readings so far are sent on 'wifi-scan' as they come.
-let nearbyWifi=[],savedWifi=new Set();const keepNearby=(list,partial=false)=>nearbyWifi=mergeNetworks(nearbyWifi,list,{connected:currentNetwork?.ssid||'',partial}).map(n=>({...n,saved:savedWifi.has(n.ssid)}));
+let nearbyWifi=[],savedWifi=new Set();const keepNearby=(list,partial=false)=>nearbyWifi=mergeNetworks(nearbyWifi,list,{connected:currentNetwork?.ssid||'',partial}).map(n=>({...n,saved:savedWifi.has(n.ssid)||robotWifi.has(n.ssid)}));
 // The names of networks saved on this computer (never their passwords), so the list can say which ones join without asking.
 const refreshSaved=fresh=>network.saved(fresh).then(names=>{savedWifi=new Set(names);},()=>{});
 // No scan while a Wi-Fi join is under way (a scan takes the radio off its channel): the list as it is comes back instead.
@@ -1007,7 +1027,7 @@ handle('discovery-info',async()=>{const context=await network.context();return {
 handle('discover-robot',async input=>{if(finding)throw Error('Already finding a robot.');if(robotView||opening)throw Error('Close the current robot before finding another.');const controller=new AbortController();finding=controller;try{return await discovery.discover({network,ssid:input?.ssid,confirmed:input?.confirmed,signal:controller.signal});}finally{if(finding===controller)finding=null;}});
 handle('discovery-cancel',()=>{finding?.abort();});
 handle('join',async ssid=>{
-  try{const info=await network.join(ssid);await applyNetworkStatus(info);update();setTimeout(()=>void autoOpenFtc(),500);return info;}
+  try{const info=await network.join(ssid,{password:robotWifi.get(ssid)});await applyNetworkStatus(info);update();setTimeout(()=>void autoOpenFtc(),500);return info;}
   catch(error){if(error.code==='SYSTEM_WIFI')return {needsSystem:true,ssid,message:error.message};throw error;}
 });
 handle('disconnect-wifi',async ssid=>{

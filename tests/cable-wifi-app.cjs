@@ -1,13 +1,15 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // The cable comes first, and the hub's own Wi-Fi takes over when the cable comes out. One simulated Control Hub answers on a simulated
-// cable (a relay where ADB's would be) and at its Wi-Fi address. What its Robot Controller says of its Wi-Fi (robot-link's rcWifi, read
+// cable (a relay where ADB's would be) and at its Wi-Fi address. What its Robot Controller says of its Wi-Fi (robot-link's rcInfo, read
 // in robot-usb.test.cjs) and this computer's Wi-Fi are stood in for.
 //  1. Plugged in: Drive opens it over the cable, and joining its Wi-Fi, where it is saved too, opens nothing more.
 //  2. The cable comes out: Drive carries on over the hub's Wi-Fi, and says so.
 //  3. The Wi-Fi drops and comes back: the robot reconnects without Try again.
 //  4. Another hub on the cable (another password) leaves the Wi-Fi robot alone. The same hub plugged in while an op mode runs waits
 //     for it to stop, then Drive moves to the cable and says so.
+//  5. The cable comes out while this computer is on another network: it joins the hub's, with the password the cable read, and Drive
+//     carries on there. The password is kept only encrypted.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/cable-wifi-app.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.join(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -22,12 +24,15 @@ const ROBOT='127.0.0.14',RELAY_STATION='127.0.0.15',USB='http://usb.control-hub/
     await app.evaluate(async({app},{ROBOT,RELAY_STATION})=>{
       const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json'),Sim=req('./tools/ftc-sim.cjs'),L=req('./src/robot-link.cjs'),{Network}=req('./src/network.cjs');
       const off={available:true,connected:false,native:true,ssid:'',device:'en0'},on={available:true,connected:true,native:true,ssid:'1234-RC',device:'en0',robotHost:ROBOT};
-      const g=global.__hub={Sim,off,on,wifi:off,plugged:'hub-1',keys:{'hub-1':'this robot','hub-2':'another robot'},robot:await Sim.startUdpRobot({address:ROBOT}),relay:await Sim.startUsbRelay({robot:ROBOT,station:RELAY_STATION})};
+      const g=global.__hub={Sim,off,on,wifi:off,plugged:'hub-1',pass:{'hub-1':'password1','hub-2':'password2'},joins:[],robot:await Sim.startUdpRobot({address:ROBOT}),relay:await Sim.startUsbRelay({robot:ROBOT,station:RELAY_STATION})};
       Network.prototype.status=async()=>({...g.wifi});Network.prototype.scan=async()=>[];
+      Network.prototype.join=async(ssid,o)=>{g.joins.push({ssid,password:o?.password});if(ssid!=='1234-RC')throw Error('Not here.');g.wifi=g.on;return {...g.on};};
       const cable=()=>{if(!g.plugged)throw Error('No Control Hub on USB.');return g.plugged;};
       L.usbStatus=async()=>g.plugged?{found:true,serial:g.plugged}:{found:false,message:'Not plugged in.'};
       L.usbLink=async()=>({link:g.relay.port,serial:cable()});L.usbForward=async()=>({serial:cable(),port:1,link:g.relay.port,debug:2});
-      L.rcWifi=async host=>host==='usb'?g.plugged?{ssid:'1234-RC',name:'1234-RC',key:g.keys[g.plugged]}:null:host===ROBOT&&g.wifi.connected?{ssid:'1234-RC',name:'1234-RC',key:'this robot'}:null;
+      // Both hubs call their network 1234-RC; the second has another password, so it is another robot.
+      const info=host=>host==='usb'?g.plugged&&{deviceName:'1234-RC',networkName:'1234-RC',passphrase:g.pass[g.plugged]}:host===ROBOT&&g.wifi.robotHost===ROBOT?{deviceName:'1234-RC',networkName:'1234-RC',passphrase:'password1'}:null;
+      L.rcInfo=async host=>info(host)||null;L.rcWifi=async host=>L.wifiOf(info(host));
     },{ROBOT,RELAY_STATION});
     const hub=(fn,arg)=>app.evaluate(fn,arg),url=()=>page.evaluate(()=>state.url),toast=text=>page.waitForFunction(t=>document.querySelector('#toast').textContent===t,text);
     const station=async()=>{let s;for(let i=0;i<100&&!(s=app.context().pages().find(p=>p.url().includes('ui/ftc/index.html')));i++)await wait(100);assert.ok(s,'the Driver Station shows');await s.waitForFunction(()=>document.querySelector('#link-text')?.textContent==='Robot Connected');return s;};
@@ -62,6 +67,15 @@ const ROBOT='127.0.0.14',RELAY_STATION='127.0.0.15',USB='http://usb.control-hub/
     await page.waitForFunction(u=>state.url===u&&!state.loading,USB,{timeout:15000});await station();
     await toast('1234-RC is plugged into this computer, so Drive now uses the USB cable.');
     assert.equal(await hub(()=>global.__hub.robot.sim.opState),'stopped','nothing started on the robot by itself');
+
+    // 5. On another network when the cable comes out: the hub's network is joined with the password the cable read, and Drive goes on.
+    await hub(()=>{const g=global.__hub;g.wifi={...g.on,ssid:'Home',robotHost:undefined};});await page.evaluate(()=>window.deck.network());await wait(1000);
+    assert.equal(await url(),USB,'a Wi-Fi change leaves the cable alone');
+    await hub(async()=>{const g=global.__hub;g.plugged=null;await g.relay.close();});
+    await page.waitForFunction(u=>state.url===u&&!state.loading&&!state.error,WIFI,{timeout:30000});await station();
+    await toast('The USB cable came out, so this computer joined 1234-RC and Drive now reaches 1234-RC over it.');
+    assert.deepEqual(await hub(()=>global.__hub.joins),[{ssid:'1234-RC',password:'password1'}],'joined once, with the cable\'s password');
+    const kept=path.join(data,'robot-wifi.json');if(fs.existsSync(kept))assert.ok(!fs.readFileSync(kept,'utf8').includes('password1'),'the password is kept encrypted');
     assert.deepEqual(errors,[]);
     console.log('Cable and Wi-Fi: all passed');
   }finally{await app.evaluate(async()=>{const g=global.__hub;await g?.relay?.close().catch(()=>{});await g?.robot?.close();}).catch(()=>{});await app.close();}

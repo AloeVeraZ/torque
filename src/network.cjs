@@ -1,5 +1,5 @@
 'use strict';
-const {execFile,spawn}=require('node:child_process');const {promisify}=require('node:util');const os=require('node:os'),path=require('node:path');const {cleanSsid}=require('./library.cjs');
+const {execFile,spawn}=require('node:child_process');const {promisify}=require('node:util');const fs=require('node:fs'),os=require('node:os'),path=require('node:path');const {cleanSsid}=require('./library.cjs');
 const nativeRun=promisify(execFile);
 function splitEscaped(line){const out=[];let value='',escaped=false;for(const c of line){if(escaped){value+=c;escaped=false;}else if(c==='\\')escaped=true;else if(c===':'){out.push(value);value='';}else value+=c;}out.push(value);return out;}
 // Signal as 1–4 bars, the way the system's own menus draw it: from a percent (Windows, Linux) or from dBm (macOS).
@@ -223,8 +223,11 @@ class Network {
     if(!entries.length&&/location/i.test(raw))throw wifiError('Windows needs Location access to list Wi-Fi networks. Turn on Settings › Privacy & security › Location and “Let desktop apps access your location”.','SYSTEM_WIFI');
     return strongestFirst(entries);
   }
-  async join(ssid){
+  // password: for a network this computer has not saved, the one its robot gave over the cable. A WPA2 passphrase (8 to 63
+  // printable characters) or nothing. Joining with it leaves the network saved on the computer, as joining in its own settings does.
+  async join(ssid,{password=''}={}){
     ssid=cleanSsid(ssid);if(!ssid)throw wifiError('Choose a Wi-Fi network.');
+    const pass=typeof password==='string'&&/^[\x20-\x7e]{8,63}$/.test(password)?password:'';
     if(this.busy)throw wifiError('A Wi-Fi change is already in progress.');
     this.busy=true;
     const system=()=>wifiError(`Use system Wi-Fi settings to join ${ssid}.`,'SYSTEM_WIFI');
@@ -235,20 +238,21 @@ class Network {
       const profile=(await this.savedMap(true)).get(ssid);
       if(this.platform==='win32'){
         // netsh connects by profile name; the SSID can differ from that name.
-        if(!profile)throw system();
-        const said=await this.run('netsh',['wlan','connect',`name=${profile}`,`ssid=${ssid}`,`interface=${current.device}`],10000);
+        const name=profile||(pass?await this.addProfile(ssid,pass):'');
+        if(!name)throw system();
+        const said=await this.run('netsh',['wlan','connect',`name=${name}`,`ssid=${ssid}`,`interface=${current.device}`],10000);
         if(/not available/i.test(said))throw wifiError(`${ssid} is out of reach.`,'JOIN_FAILED');
         if(/not found|fail|error/i.test(said))throw system();
       }else if(this.platform==='linux'||this.platform==='darwin'){
-        if(!profile){
+        if(!profile&&!pass){
           const ap=(await this.scan({cached:true})).find(n=>n.ssid===ssid);
           if(!ap||!['','--'].includes(ap.security))throw system();
         }
         if(this.platform==='linux'){
-          const args=profile?['connection','up','uuid',profile]:['device','wifi','connect',ssid];
+          const args=profile?['connection','up','uuid',profile]:['device','wifi','connect',ssid,...(pass?['password',pass]:[])];
           await this.run('nmcli',['--wait','30',...args,'ifname',current.device],35000);
         }else{
-          const said=await this.run('/usr/sbin/networksetup',['-setairportnetwork',current.device,ssid],35000);
+          const said=await this.run('/usr/sbin/networksetup',['-setairportnetwork',current.device,ssid,...(profile||!pass?[]:[pass])],35000);
           if(/could not find/i.test(said))throw wifiError(`${ssid} is out of reach.`,'JOIN_FAILED');
           if(/fail|error/i.test(said))throw system();
         }
@@ -261,6 +265,14 @@ class Network {
       if(/no suitable|timed? ?out|timeout|not available/i.test(e.stderr||e.message))throw wifiError(`Could not reach ${ssid}. Check that it is nearby and try again.`,'JOIN_FAILED');
       throw system();
     }finally{this.busy=false;this.saved$=null;}
+  }
+  // A Windows profile for a robot's WPA2 network, joined only when asked (connectionMode manual), so the computer never moves to a
+  // robot's network by itself. Its file holds the password, so it is only this user's and is removed at once. Returns the profile's name.
+  async addProfile(ssid,password){
+    const x=t=>t.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`),file=path.join(os.tmpdir(),`torque-wifi-${process.pid}-${Date.now()}.xml`);
+    fs.writeFileSync(file,`<?xml version="1.0"?><WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1"><name>${x(ssid)}</name><SSIDConfig><SSID><name>${x(ssid)}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>manual</connectionMode><MSM><security><authEncryption><authentication>WPA2PSK</authentication><encryption>AES</encryption><useOneX>false</useOneX></authEncryption><sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>${x(password)}</keyMaterial></sharedKey></security></MSM></WLANProfile>`,{mode:0o600});
+    try{await this.run('netsh',['wlan','add','profile',`filename=${file}`,'user=current'],10000);}finally{fs.rmSync(file,{force:true});}
+    return ssid;
   }
   // After the system's join command reported no problem: the network the computer is on, named ssid, or null when it did not move.
   // Where the system keeps the name to itself, the join counts once the link is up with an address that is new, or that went away
