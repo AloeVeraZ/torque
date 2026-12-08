@@ -269,3 +269,20 @@
   #cal-auto-values th, #cal-auto-values td { text-align: start; padding: .4rem; overflow-wrap: anywhere; }
   #cal-auto-values { margin-block: .8rem; }
 }
+
+/* Chassis tuning's wheel sheet (ui/wheel-map.js print): on paper it alone shows, black on white whatever the theme. */
+@layer features {
+#wheel-sheet-print { display: none; }
+@media print {
+  body > :not(#wheel-sheet-print) { display: none !important; }
+  #wheel-sheet-print { display: block; color: #000; background: #fff; font-size: 12pt; line-height: 1.4; }
+  .wheel-sheet h1 { font-size: 20pt; margin: 0 0 4pt; }
+  .wheel-sheet svg { display: block; width: 100%; max-width: 14cm; margin: 12pt auto; }
+  .wheel-sheet svg rect { fill: none; stroke: #000; stroke-width: 2; }
+  .wheel-sheet svg rect.body { stroke-dasharray: 6 4; }
+  .wheel-sheet svg text { text-anchor: middle; font-size: 13px; fill: #000; }
+  .wheel-sheet svg text.n, .wheel-sheet svg text.f { font-size: 17px; font-weight: 700; }
+  .wheel-sheet table { width: 100%; border-collapse: collapse; margin: 8pt 0; }
+  .wheel-sheet th, .wheel-sheet td { text-align: left; border: 1px solid #000; padding: 4pt 6pt; }
+}
+}

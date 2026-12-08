@@ -442,6 +442,19 @@
   // The Robot Controller keeps the comment in its file but sends a Driver Station each configuration written afresh,
   // without it, so Deck's Driver Station also keeps the notes on the computer (cleanNotes checks them either way).
   const NOTES=/[ \t]*<!--\s*Deck wiring:\s*([\s\S]*?)-->[ \t]*\r?\n?/;
+  // The configuration with motors renamed all at once (renames: {name: newName}; two motors swapping names is one rename), their
+  // wiring notes moved with them. Only motors change. Throws, in words, for a motor that is not there or a new name another
+  // device keeps.
+  function withMotorNames(xml,renames){const from=Object.keys(renames||{});if(!from.length)return xml;
+    const {devices}=parse(xml),to=Object.values(renames);
+    for(const n of from)if(!devices.some(d=>d.name===n&&d.kind==='motor'))throw Error(`The robot’s configuration has no motor named ${n}.`);
+    for(const n of to){if(!validName(n)||!canSend(n))throw Error(`${n} cannot be a name in a configuration.`);
+      if(devices.some(d=>d.name===n&&!Object.hasOwn(renames,d.name)))throw Error(`Another device in the robot’s configuration is already called ${n}. Rename it in Setup → Configure first.`);}
+    if(new Set(to).size!==to.length)throw Error('Two motors would get the same name.');
+    const at=[...elements(xml)].filter(e=>!e.close&&Object.hasOwn(renames,e.attrs.name)&&kindOf(e.tag)==='motor').reverse();
+    for(const e of at){const tag=xml.slice(e.start,e.end).replace(/(\sname\s*=\s*)(["'])[^"']*\2/,(m,a,q)=>`${a}${q}${escape(renames[e.attrs.name])}${q}`);xml=xml.slice(0,e.start)+tag+xml.slice(e.end);}
+    const notes=notesOf(xml);if(Object.keys(notes).length)xml=withNotes(xml,Object.fromEntries(Object.entries(notes).map(([n,v])=>[Object.hasOwn(renames,n)?renames[n]:n,v])));
+    return xml;}
   function notesOf(xml){const m=NOTES.exec(String(xml||''));if(!m)return {};let v;try{v=JSON.parse(m[1]);}catch{return {};}return cleanNotes(v);}
   function cleanNotes(v){const out={};
     if(v&&typeof v==='object'&&!Array.isArray(v))for(const [name,n] of Object.entries(v)){if(!n||typeof n!=='object')continue;const keep={};if(typeof n.gear==='string'&&n.gear.length<24)keep.gear=n.gear;if(typeof n.encoder==='boolean')keep.encoder=n.encoder;if(Object.keys(keep).length)out[name]=keep;}
@@ -451,5 +464,5 @@
     if(!Object.keys(keep).length)return clean;const json=JSON.stringify(keep).replace(/-/g,'\\u002d').replace(/[<>&;]/g,c=>'\\u00'+c.charCodeAt(0).toString(16));
     return clean.replace(/(<Robot\b[^>]*>)[ \t]*\r?\n?/,(m,tag)=>`${tag}\n    <!-- Deck wiring: ${json} -->\n`);}
   return {copyName,notesOf,cleanNotes,withNotes,EDIT_TYPES,DEVICE_TYPES,PORT_COUNT,familyOfTag,rebuild,javaFor,javaOf,variableOf,parse,kindOf,check,explain,fits,tokens,KINDS,PORTS,MOTOR_TYPES,IMU_TAGS,missingDevices,planPorts,portChoices,movePort,withType,portLabel,portFamily,portKeyOf:keyOf,portsTaken,tagFor,hubFor,
-    addDevices,newHub,matchHubs,hubKey,discover,withLiveHubs,openHubs,removeHub,canSend,webcamsOf,withWebcams,limelightsOf,withLimelights,withUsbAdded,newConfiguration,configurationFor,modulesOf,modulesFromScan,configurationName,validName,lynxSerials,otherUsb,usbLabel,lynxModules,withImus,unknownImus,hubImuFixes,withHubImus,deviceXml};
+    addDevices,newHub,matchHubs,hubKey,discover,withLiveHubs,openHubs,removeHub,canSend,webcamsOf,withWebcams,limelightsOf,withLimelights,withUsbAdded,newConfiguration,configurationFor,modulesOf,modulesFromScan,configurationName,validName,lynxSerials,otherUsb,usbLabel,lynxModules,withImus,unknownImus,hubImuFixes,withHubImus,withMotorNames,deviceXml};
 });

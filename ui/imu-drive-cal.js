@@ -586,7 +586,7 @@
         const WORDS={go:['Which way did the robot just go?',[['front','Toward its front'],['back','Toward its back'],['left','To its left'],['right','To its right'],['none','It hardly moved']]],
           turn:['Which way did the robot just turn?',[['left','To its left'],['right','To its right'],['none','It hardly turned']]]};
         let list=CT.wheelLayouts(found);
-        for(let a;list.length>1&&(a=CT.wheelAsk(list));){say(a.kind==='go'?'Moving the robot a little.':'Turning the robot a little.');
+        for(let a;list.length>1&&(a=CT.wheelAsk(list));){o.onMove?.(a.kind==='go'?'wheel-go':'wheel-turn');say(a.kind==='go'?'Moving the robot a little.':'Turning the robot a little.');
           const r=await pulse(a.pattern,Tw,Pw);back.push({pattern:a.pattern,dYaw:r.dYaw,power:Pw,ran:r.ran});
           const answer=await asked(...WORDS[a.kind]);
           const b=await pulse(neg(a.pattern),r.ran,Pw);back.push({pattern:neg(a.pattern),dYaw:b.dYaw,power:Pw,ran:b.ran});await trim(back);

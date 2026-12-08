@@ -356,7 +356,7 @@ public class MyAuto implements DeckAutonomous {
   // One tab, three steps: Setup says what electronics the robot has, Configure says what is plugged into them and what each
   // is called, and Calibrate debugs and tunes them on the robot. Setup and Configure share an app view; all show these steps.
   const flowArrow='<svg class="ui-icon flow-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M14 6l6 6-6 6"/></svg>';
-  let gateLive=false,gateTimer=null,sensorCal=null,linksCal=null,chassisCal=null,teleopTab=null,autoTab=null,turnCard=null,fieldCam=null,imuCal=null,hardwareTests=null,cameraLine=null,refreshTests=null;
+  let findWheelsNow=null,gateLive=false,gateTimer=null,sensorCal=null,linksCal=null,chassisCal=null,teleopTab=null,autoTab=null,turnCard=null,fieldCam=null,imuCal=null,hardwareTests=null,cameraLine=null,refreshTests=null;
   let robotSection='chassis',generalOpen=false,calLease=null,hardwareDebug=false,laneDebug=false;
   // Setup (the robot as the simulation and the configuration see it: everything typed in once) and Calibrate (the real robot,
   // measured) are separate header tabs, each with its own steps. Setup's tools set servos up and
@@ -2886,7 +2886,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!ftc){calHtml($('#rs-hubs'),'<p class="hint">This setup is for a robot without a Control Hub, so there are no hubs or ports to set here.</p>');calHtml($('#rs-problems'),'');$('#rs-test').hidden=true;if(['setup','configure'].includes(flowStep))void mmSetup?.refresh();return;}
     {const virt=sampleOn();if(virt){calHtml($('#rs-hubs'),virtualHubsHtml(st));calHtml($('#rs-problems'),st.problems.filter(x=>!x.keys.length).map(x=>`<p class="sim-wire-problem ${x.level}">${W_esc(x.text)}</p>`).join(''));$('#rs-test').hidden=true;return;}}
     const usb=hubUsb(),plan=setupRobot?configEditor.plan():null,cable=setupRobot?.portals||[];calHtml($('#rs-hubs'),W.scanHtml(st,usb?project.calibration?.hub?.scan||null:null,{busy,rows:usb?.devices||null,seen:setupRobot?.scanned?id=>HS.hubSeen(id==='control'?173:st.wiring.hubs[id].address,setupRobot):()=>null,
-      conn:setupConn&&setupRobot?{how:setupConn.host==='usb'?'USB-C':'Wi-Fi',serial:setupRead?.serial}:null,checking:!!setupRobot?.checking,onUsb:id=>cable.some(p=>p.serial!=='(embedded)'&&[...p.modules,...(p.servoHubs||[])].some(m=>m.address===st.wiring.hubs[id]?.address)),configured:(project.calibration?.hub?.config?.devices||[]).filter(d=>!d.module),auto:plan?.writes?{text:window.DeckConfigEditor.offerText(plan),off:autoBusy||busy}:null,told:autoTold}));
+      conn:setupConn&&setupRobot?{how:setupConn.host==='usb'?'USB-C':'Wi-Fi',serial:setupRead?.serial}:null,checking:!!setupRobot?.checking,onUsb:id=>cable.some(p=>p.serial!=='(embedded)'&&[...p.modules,...(p.servoHubs||[])].some(m=>m.address===st.wiring.hubs[id]?.address)),configured:(project.calibration?.hub?.config?.devices||[]).filter(d=>!d.module),auto:plan?.writes?{text:window.DeckConfigEditor.offerText(plan),off:autoBusy||busy}:null,told:autoTold,
+      wheels:hardwareHere()&&setupConn&&configReadout().filter(d=>d.kind==='motor').length>=4?{off:autoBusy||busy||!!calLease}:null}));
     calHtml($('#rs-problems'),st.problems.filter(x=>!x.keys.length).map(x=>`<p class="sim-wire-problem ${x.level}">${W_esc(x.text)}</p>`).join(''));
     const test=setupRobot?setupTestHtml():'';$('#rs-test').hidden=!test;calHtml($('#rs-test-body'),test);}
   async function hubTestAct(act){const HS=window.DeckHubSetup,set=next=>{hubTest=next;setupRender();};
@@ -2910,7 +2911,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     $('#rs-scan').onclick=()=>void setupScan();$('#rs-file-in').onclick=()=>void configFileIn();
     // The virtual robot's + and − are the wiring's own (they change the robot's hubs, as Mechanisms' would); Debug's boxes follow.
     window.DeckWiring.bind($('#rs-hubs'),{project:()=>project,apply:after((...a)=>{applyWiring(...a);virtualMemo=null;liveDebug?.layout();})});api.onRobotScan?.(p=>setupScanned(p,true));
-    $('#rs-hubs').addEventListener('click',e=>{const b=e.target.closest('[data-hub-remove]');if(b)return void setupRemoveHub(b.dataset.hubRemove);if(e.target.closest('[data-auto-configure]'))return void autoConfigure();const i=e.target.closest('[data-usb-i2c]');if(i)return void configureI2c(i.dataset.usbI2c);if(e.target.closest('[data-usb-axon]'))axonTab();});
+    $('#rs-hubs').addEventListener('click',e=>{const b=e.target.closest('[data-hub-remove]');if(b)return void setupRemoveHub(b.dataset.hubRemove);if(e.target.closest('[data-auto-configure]'))return void autoConfigure();if(e.target.closest('[data-find-wheels]'))return void findWheelsNow?.();const i=e.target.closest('[data-usb-i2c]');if(i)return void configureI2c(i.dataset.usbI2c);if(e.target.closest('[data-usb-axon]'))axonTab();});
     $('#rs-configs').addEventListener('click',e=>{const b=e.target.closest('[data-cfg]');if(!b)return;const name=b.dataset.name,act=b.dataset.cfg;if(act==='virtual-edit')return virtualOpen({go:true});if(act==='virtual-file'){const v=virtualConfig();return void configFileOut(v?.name,v?.xml);}if(act==='virtual-push')return void virtualPush();if(act==='file')return void configFileOut(name,setupRead?.files?.[name]);
       if(act==='edit')return void setupSwitch(name,{go:true});
       if(act==='activate')return void setupSwitch(name);
@@ -5970,7 +5971,25 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       window.DeckCalibrationProcedures.open(step,{...procedureHost,tuningPlan:()=>tuningPlan(individual?{individual:true}:undefined)});
     }
     const resumeTorque=()=>{if(tunerActive()){tunerHost=null;tunerPlan=null;void debugAutoTick();imuCal?.refresh();}};
+    // The wheel finder's answer against the robot's active configuration (the simulated robot's: Setup's own), and a copy of
+    // that configuration with each drive motor named for its wheel put on the robot as its active one (DeckWheelMap,
+    // DeckRobotConfig.withMotorNames). Setup's names and ports, and what Calibrate keeps by a motor's name, follow (renameFound).
+    const activeConfig=()=>{if(autoSim()){const v=virtualConfig();return v?{name:v.name,xml:v.xml}:null;}const name=setupRead?.active?.name,xml=name&&setupRead?.files?.[name];return xml?{name,xml}:null;};
+    const wheelPlan=map=>{const c=activeConfig();if(!c)return null;try{return {...window.DeckWheelMap.plan(map,RobotConfig.parse(c.xml)),configuration:c.name};}catch{return null;}};
+    async function putWheelNames(map){const c=autoSim()?null:activeConfig();if(!setupConn||!c)return {ok:false,text:'Connect to the Control Hub by USB-C with the robot on, then press it again.'};
+      const p=wheelPlan(map);if(!p)return {ok:false,text:'Torque could not read the robot’s configuration.'};if(p.problem)return {ok:false,text:p.problem};
+      const changes=p.rows.filter(r=>r.to!==r.name);if(!changes.length)return {ok:true,text:'Each motor’s name already says its wheel.'};
+      let xml;try{xml=RobotConfig.withMotorNames(c.xml,p.renames);RobotConfig.sendable?.(xml);}catch(e){return {ok:false,text:e.message};}
+      const to=RobotConfig.configurationName(RobotConfig.copyName(c.name),setupRead?.configurations||[]);
+      if(!confirm(`Put “${to}” on the robot? It is “${c.name}” with each drive motor named for its wheel: ${changes.map(r=>`${r.name} becomes ${r.to}`).join(', ')}. It becomes the robot’s active configuration, and the Robot Controller app restarts. “${c.name}” stays on the robot as it is. Op modes that use the old names need them changed too.`))return {ok:false,text:''};
+      if(!await setupAct(`Putting “${to}” on the robot. The robot restarts…`,()=>api.robotLink('configure',{host:setupConn.host,name:to,xml,replace:false})))return {ok:false,text:'Torque could not put the configuration on the robot. Check that it is switched on, then press it again.'};
+      const back=Object.fromEntries(Object.entries(p.renames).map(([a,b])=>[b,a]));
+      chassisToSimulate(Object.fromEntries(p.rows.map(r=>[r.key,r.to])),back);window.DeckFieldAuto.renameFound(project,p);
+      for(const r of p.rows)wheelChecked(r.key,{reversed:r.direction==='REVERSE'});save();autoSaved(false);
+      if(setupRead?.active?.name!==to)await setupSwitch(to);
+      return {ok:true,renamed:true,text:`“${to}” is on the robot as its active configuration, with each drive motor named for its wheel. Setup → Configure shows it.`};}
     window.DeckFieldAuto.host({startUse,saveResult,runView,runAside,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
+      wheelPlan,putWheelNames,robotName:()=>autoTarget()?.setupName||'',
       runHardwareTest:(id,o)=>hardwareTests?.automatic(id,o),
       runOdometry:ctx=>window.DeckChassisOdometry.runSelected(ctx.ids,{...ctx,project:autoTarget(),source:tuningSource(),limelight:limelightAvailable()?readCalibrationLimelight:undefined}),
       commitOdometry:(result,apply)=>{const accepted=window.DeckChassisOdometry.accept(autoTarget(),result,{apply,live:liveTuningEvidence()});if(accepted)autoSaved(autoSim());return accepted;},
@@ -6016,14 +6035,20 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       view:()=>robotSection==='advanced'?'advanced':'chassis',
       openProcedure:step=>openProcedure(typeof step==='string'?step:step.id,true),tuningPlan:()=>tuningPlan({individual:true}),
       openHardwareSetup:()=>{if(!calLease)openMechItem('chassis');},
-      excludedChecks:()=>project.calibration?.chassis?.excludedChecks||[],
-      saveExcludedChecks:ids=>{const c=(project.calibration??={}).chassis??={};c.excludedChecks=ids;save();},
+      // Which motor is on each wheel moves the robot more and asks three questions, so it starts unticked until the team ticks it
+      // (Setup → Hubs' Find the wheels runs it by itself).
+      excludedChecks:()=>{const c=project.calibration?.chassis,ids=c?.excludedChecks||[];return c?.wheelMapOn?ids.filter(id=>id!=='wheel-map'):[...new Set([...ids,'wheel-map'])];},
+      saveExcludedChecks:ids=>{const c=(project.calibration??={}).chassis??={};c.excludedChecks=ids;c.wheelMapOn=!ids.includes('wheel-map');save();},
       pickedTests:()=>project.calibration?.chassis?.pickedTests??null,
       savePickedTests:ids=>{const c=(project.calibration??={}).chassis??={};c.pickedTests=ids;save();},
       openGeneral:selection=>{if(calLease||!selection||!hardwareHere())return;generalOpen=calTargetKey();
         tuneRun={phase:null,wheels:{}};
         calAutoShown();imuBox.focus({preventScroll:true});imuBox.scrollIntoView({block:'start'});void imuCal.start(selection);}};
     hardwareTests=window.DeckRobotHardwareTests?.create({box:$('#cal-hardware-tests'),host:hardwareHost});
+    // Setup → Hubs' Find the wheels: Calibrate → Robot's chassis tuning with only the wheel finder (and the motor check it needs,
+    // unless this robot has one saved).
+    findWheelsNow=()=>{if(calLease||!hardwareHere())return;const saved=reusableChecks()||{},reused=saved['motor-encoder']?{'motor-encoder':saved['motor-encoder']}:{};
+      toCalibrate('imucal');hardwareHost.openGeneral({checks:[...(reused['motor-encoder']?[]:['motor-encoder']),'wheel-map'],odometry:[],tests:[],reused});};
     refreshTests=()=>{hardwareTests?.refresh();const summary=window.DeckSimFtc.usedCalibration?.(project)||[];
       const A=window.DeckAutoCalibration,P=window.DeckPedroCalibration,tuning=P.measured(project.calibration?.chassis,A.dependency(project,'foresight'));
       const external='Pedro Quickstart starter',nativeTarget='OnBot Java and FTC TeamCode';
@@ -6179,9 +6204,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   function configReadout(){const r=project.calibration?.hub?.readout;if(Array.isArray(r)&&r.length)return r;const n=setupRead?.active?.name||setupRead?.configurations?.[0],xml=n?setupRead?.files?.[n]:null;try{return xml?window.DeckHubSetup.readout(RobotConfig.parse(xml)):[];}catch{return [];}}
   // Calibrate's chassis into Simulate: each drive motor and steering servo (by Simulate's key) gets its configuration name and
   // the hub and port it is on, and an Expansion Hub the configuration does not have is not added.
-  function chassisToSimulate(devices){const read=configReadout(),devs={...project.robot.devices},wiring=JSON.parse(JSON.stringify(project.robot.wiring||{hubs:{},devices:{},sensors:[]}));wiring.hubs??={};wiring.devices??={};
+  function chassisToSimulate(devices,was={}){const read=configReadout(),devs={...project.robot.devices},wiring=JSON.parse(JSON.stringify(project.robot.wiring||{hubs:{},devices:{},sensors:[]}));wiring.hubs??={};wiring.devices??={};
     // A name of '' is a wheel Calibrate set to "Not on this robot": Simulate goes back to its own name for it.
-    for(const [key,name] of Object.entries(devices)){if(!name){if(devs[key]?.name){const {name:_,...rest}=devs[key];devs[key]=rest;}continue;}devs[key]={...devs[key],name};const d=read.find(x=>x.name===name);if(d?.hub&&Number.isInteger(d.port))wiring.devices['robot.'+key]={...wiring.devices['robot.'+key],hub:d.hub,port:d.port};}
+    for(const [key,name] of Object.entries(devices)){if(!name){if(devs[key]?.name){const {name:_,...rest}=devs[key];devs[key]=rest;}continue;}devs[key]={...devs[key],name};const d=read.find(x=>x.name===(Object.hasOwn(was,name)?was[name]:name));if(d?.hub&&Number.isInteger(d.port))wiring.devices['robot.'+key]={...wiring.devices['robot.'+key],hub:d.hub,port:d.port};}
     if(read.length&&!read.some(x=>x.hub&&x.hub!=='control')&&!wiring.hubs.expansion)wiring.hubs.expansion=false;
     project.robot.devices=devs;applyWiring(wiring);}
   // Configure's wiring notes for the active configuration: whether each motor's encoder cable is plugged in (false when not).
