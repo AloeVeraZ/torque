@@ -171,8 +171,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/ds-look
     await only(async()=>{await ds.click('#ds-more');await ds.click('#menu-gamepads');},()=>document.querySelector('#ds-dialog').open,'Gamepad assignment');
     assert.match(await ds.locator('#dialog-text').textContent(),/^Click User 1 in the bar/);
     await only(async()=>{await ds.click('#ds-more');await ds.click('#menu-settings');},()=>!document.querySelector('#ds-page').hidden,'Settings');
-    // A page's own question: Configure Robot → New.
-    await ds.click('#ds-more');await ds.click('#menu-configure');await ds.locator('#page-actions button',{hasText:'New'}).waitFor();await ds.waitForFunction(()=>!document.querySelector('#page-actions button').disabled);
+    // A page's own question: Configure Robot → New. It opens from Setup, not the menu.
+    await ds.evaluate(()=>window.DeckDsPages.configure());await ds.locator('#page-actions button',{hasText:'New'}).waitFor();await ds.waitForFunction(()=>!document.querySelector('#page-actions button').disabled);
     await only(()=>ds.click('#page-actions button'),()=>document.querySelector('#page-ask').open,'the new configuration’s name');
     assert.equal(await ds.evaluate(()=>!document.querySelector('#ds-page').hidden),true,'the page stays');
     // The page covers the bar, so its head has the way out, at the same end.

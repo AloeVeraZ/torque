@@ -342,11 +342,10 @@ let menusWere=false;
 const stationOpen=()=>looksOpen()||!$('#ds-menu').hidden||!$('#picker').hidden||$('#ds-dialog').open||$('#page-ask').open||!$('#ds-page').hidden;
 function menusChanged(){const open=stationOpen();if(open!==menusWere){menusWere=open;try{host?.menuOpen?.(open);}catch{}}}
 {const watch=new MutationObserver(menusChanged);for(const id of ['#ds-menu','#looks-menu','#picker','#ds-dialog','#page-ask','#ds-page'])watch.observe($(id),{attributes:true,attributeFilter:['hidden','open']});}
-// The Driver Hub's menu: Settings, Restart Robot, Configure Robot, Program & Manage, Self Inspect and About.
+// The Driver Hub's menu: Settings, Restart Robot, Program & Manage, Self Inspect and About. Configure Robot opens from Setup (host.onOpen).
 function restartRobot(){stopCountdown();session.restartRobot();toast('Restarting Robot');}
 $('#menu-settings').onclick=()=>menu(()=>window.DeckDsPages.settings());
 $('#menu-restart').onclick=()=>menu(restartRobot);
-$('#menu-configure').onclick=()=>menu(()=>window.DeckDsPages.configure());
 $('#menu-inspect').onclick=()=>menu(()=>window.DeckDsPages.inspect());
 $('#menu-manage').onclick=()=>menu(()=>{Promise.resolve(host.programAndManage?.()).catch(e=>toast(e.message));});
 $('#menu-camera').onclick=()=>menu(openCamera);
