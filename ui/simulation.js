@@ -5538,7 +5538,7 @@ r.sensorPlace=sp;
   let tuneRun={phase:null,wheels:{}},runPreview=null,runLoading=null;
   // Told while the panel is hidden too: the state is kept and shown when it opens.
   // A check run again alone keeps the wheels' last grades (Drive encoder speed shows them); the motor check itself starts them grey.
-  function runView(e={}){if(e.start)tuneRun={phase:null,wheels:e.single?tuneRun.wheels:{}};if(e.phase){tuneRun.phase=e.phase;if(e.phase==='wheels')tuneRun.wheels={};}
+  function runView(e={}){if(e.start)tuneRun={phase:null,wheels:e.single?tuneRun.wheels:{}};if(e.phase){tuneRun.phase=e.phase;tuneRun.label=e.label;if(e.phase==='wheels')tuneRun.wheels={};}
     if(e.wheel&&RUN_WHEELS[e.wheel])tuneRun.wheels[e.wheel]=e.grade;if(e.end&&!tuneRun.phase)tuneRun.phase='results';runPaint();}
   // What Torque found, when no check runs (ui/field-camera-auto.js calls runAside with its HTML, or null while a check runs or
   // after one failed): it takes the model's place.
@@ -5546,7 +5546,7 @@ r.sensorPlace=sp;
   function runAside(html){if(runFound===html)return;runFound=html;$('[data-run-found]').innerHTML=html||'';runPaint();}
   function runPaint(){const panel=$('[data-hardware-run-plan]');if(!panel||!generalOpen&&!runPreview)return;
     const phase=tuneRun.phase,found=!!runFound,wheelView=!found&&(phase==='wheels'||phase==='xy'),list=panel.querySelector('[data-run-wheels]');
-    $('#hardware-run-title').textContent=found?'What Torque found':RUN_PHASES[phase]||'General chassis tuning';list.hidden=!wheelView;
+    $('#hardware-run-title').textContent=found?'What Torque found':RUN_PHASES[phase]||tuneRun.label||'General chassis tuning';list.hidden=!wheelView;
     panel.querySelector('[data-run-found]').hidden=!found;panel.querySelector('[data-run-model]').hidden=found;
     if(wheelView)list.replaceChildren(...Object.entries(RUN_WHEELS).map(([k,name])=>{const li=document.createElement('li'),g=tuneRun.wheels[k];li.dataset.wheel=k;if(g)li.dataset.grade=g;li.textContent=`${name} · ${RUN_GRADES[g]?.[1]||'not checked yet'}`;return li;}));
     if(!generalOpen||!model?.holder){runPreview?.dispose();runPreview=null;return;}
@@ -5971,6 +5971,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     }
     const resumeTorque=()=>{if(tunerActive()){tunerHost=null;tunerPlan=null;void debugAutoTick();imuCal?.refresh();}};
     window.DeckFieldAuto.host({startUse,saveResult,runView,runAside,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
+      runHardwareTest:(id,o)=>hardwareTests?.automatic(id,o),
       runOdometry:ctx=>window.DeckChassisOdometry.runSelected(ctx.ids,{...ctx,project:autoTarget(),source:tuningSource(),limelight:limelightAvailable()?readCalibrationLimelight:undefined}),
       commitOdometry:(result,apply)=>{const accepted=window.DeckChassisOdometry.accept(autoTarget(),result,{apply,live:liveTuningEvidence()});if(accepted)autoSaved(autoSim());return accepted;},
       tuningPlan,openProcedure,savedChassis:()=>autoTarget().calibration?.chassis||null,tunerActive,
@@ -6017,6 +6018,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       openHardwareSetup:()=>{if(!calLease)openMechItem('chassis');},
       excludedChecks:()=>project.calibration?.chassis?.excludedChecks||[],
       saveExcludedChecks:ids=>{const c=(project.calibration??={}).chassis??={};c.excludedChecks=ids;save();},
+      pickedTests:()=>project.calibration?.chassis?.pickedTests??null,
+      savePickedTests:ids=>{const c=(project.calibration??={}).chassis??={};c.pickedTests=ids;save();},
       openGeneral:selection=>{if(calLease||!selection||!hardwareHere())return;generalOpen=calTargetKey();
         tuneRun={phase:null,wheels:{}};
         calAutoShown();imuBox.focus({preventScroll:true});imuBox.scrollIntoView({block:'start'});void imuCal.start(selection);}};

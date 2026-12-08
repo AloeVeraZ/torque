@@ -42,6 +42,30 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
       return {ran:selection.checks,reused:Object.keys(selection.reused).sort(),locked:['motor-encoder','directions'].every(id=>field(id).checked&&field(id).disabled)};
     });
     assert.deepEqual(cached,{ran:['imu-still','sample-moves','turn','encoder-speed'],reused:['motor-encoder','directions'].sort(),locked:true});
+    // On a live Control Hub the individual hardware tests are steps of the run too: the ones a check already covers start
+    // unticked and say which, a ticked test that moves the robot needs the wheel directions, and Run sends the ticked ones.
+    const tests=await p.evaluate(()=>{
+      const box=document.createElement('div'),project=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));
+      box.hidden=true;document.body.append(box);
+      const names=['lf','rf','lb','rb'],manifest={motors:names,i2c:[{n:'imu',k:'imu',h:173,b:0}],chassisPulse:true,relativeTurn:true};
+      const values=Object.fromEntries([['i:imu:yaw',0],...names.map(n=>[`m:${n}:pos`,0])]);
+      let selection,saved=null;
+      const view=DeckRobotHardwareTests.create({box,host:{project:()=>project,source:()=>'control-hub',targetKey:()=>'tests-fixture',
+        debug:()=>({running:()=>true,latest:()=>({frame:{t:1},manifest}),values:()=>values}),
+        chassis:()=>({imu:'imu',guess:{frontLeft:'lf',frontRight:'rf',backLeft:'lb',backRight:'rb'},up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'}}),
+        reusableChecks:()=>({}),openGeneral:plan=>{selection=plan;},savePickedTests:ids=>{saved=ids;}}});
+      view.refresh();
+      const field=id=>box.querySelector(`[data-hardware-check="${id}"]`),row=id=>field(id).closest('label').textContent;
+      const state=Object.fromEntries(['imu-still','power','balance','relative-turn','odometry-line'].map(id=>[id,[field('hw:'+id).checked,field('hw:'+id).disabled]]));
+      const notes=[row('hw:imu-still'),row('hw:relative-turn'),row('hw:odometry-line')];
+      field('hw:balance').click();
+      box.querySelector('[data-hardware-general]').click();box.remove();
+      return {state,notes,saved,tests:selection?.tests,checks:selection?.checks};
+    });
+    assert.deepEqual(tests.state,{'imu-still':[false,false],power:[true,false],balance:[false,false],'relative-turn':[false,false],'odometry-line':[false,true]});
+    assert.match(tests.notes[0],/Covered by IMU at rest/);assert.match(tests.notes[1],/Covered by Turn tuning/);assert.match(tests.notes[2],/live XY localizer/);
+    assert.deepEqual(tests.saved,['hw:power','hw:odometry-line','hw:balance'],'a ticked test that is blocked now stays ticked');assert.deepEqual(tests.tests,['power','balance']);
+    assert.ok(tests.checks.includes('motor-encoder')&&tests.checks.includes('directions'));
     assert.equal(await p.locator('[data-hardware-general]').textContent(),'Run chassis tuning');
     const diagnostics=p.locator('[data-hardware-diagnostics]');
     assert.equal(await diagnostics.getAttribute('open'),null,'individual checks are folded');
@@ -59,7 +83,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.ok(await directions.isChecked()&&await directions.isDisabled());
     assert.equal(await p.getByText(/This run also needs/).count(),0);
     await hub.check();
-    assert.equal(await p.locator('[data-hardware-group]').count(),2);
+    assert.equal(await p.locator('[data-hardware-group]').count(),3,'Control Hub, the individual hardware tests and the odometry pods');
     assert.ok(await p.locator('[data-hardware-check=turn]').isVisible());
     assert.ok(await p.locator('[data-hardware-check=turn]').isChecked());
     await p.locator('[data-hardware-check=turn]').uncheck();

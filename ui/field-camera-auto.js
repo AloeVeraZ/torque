@@ -50,6 +50,9 @@
   const IMU=()=>globalThis.DeckImuDriveCal||(typeof require==='function'?require('./imu-drive-cal.js'):null);
   // General chassis tuning's decisions (ui/chassis-tune.js), the TeleOp's drive law (compensation, the turn law) and IMU tuning's numbers.
   const TUNE=()=>globalThis.DeckChassisTune||(typeof require==='function'?require('./chassis-tune.js'):null);
+  // The individual hardware tests (Calibrate → Robot → Advanced tuning), also steps of Chassis tuning after its checks.
+  const HW=()=>globalThis.DeckRobotHardwareTests||(typeof require==='function'?require('./robot-hardware-tests.js'):null);
+  const testTitle=id=>HW()?.catalog.find(t=>t.id===id)?.title||id;
   const TELEOP=()=>globalThis.DeckChassisTeleop||(typeof require==='function'?require('./sim-chassis-teleop.js'):null);
   const CHASSIS=()=>globalThis.DeckChassisCal||(typeof require==='function'?require('./sim-chassis-cal.js'):null);
   function tuneOnHub({link,listen,clock,away,say,verifyRelative},candidate,ch){
@@ -706,7 +709,7 @@
   // calibration: the field camera, with the IMU's turns checked too). Each page is one of them, with no switch between.
   // needDebug(on), when given, is this pane's own (else the host's).
   function create({box,field={},mode:fixed='camera',needDebug:ownDebug=null,managedRun=()=>false}){
-    let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh},phaseNow='',phasesDone=[],lastOptions={},listOptions={},kept={};
+    let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh},phaseNow='',phasesDone=[],lastOptions={},listOptions={},kept={},testStates={};
     const H=()=>host||{};
     const nowS=()=>performance.now()/1000;
     const drivetrain=()=>H().drivetrain?.()||'mecanum';
@@ -723,7 +726,7 @@
     let shownTarget=target();
     function syncTarget(){
       const next=target();if(next===shownTarget)return;
-      shownTarget=next;stopNow();if(shown)needDebug(choice().kind==='robot');result=null;undoToken=null;undone=false;problem='';phaseNow='';phasesDone=[];lastOptions={};listOptions={};kept={};
+      shownTarget=next;stopNow();if(shown)needDebug(choice().kind==='robot');result=null;undoToken=null;undone=false;problem='';phaseNow='';phasesDone=[];lastOptions={};listOptions={};kept={};testStates={};
       if(!running&&sim?.owner===pane)sim=null;
       if(!running&&shown&&choice().kind==='sim')ensureSim();
     }
@@ -734,12 +737,14 @@
     const FOR_PHASE={checks:'imu-still',wheels:'motor-encoder',hub:'directions',moves:'sample-moves',turn:'turn',xy:'encoder-speed'};
     const MARK={done:['✓','passed'],stopped:['–','stopped'],incomplete:['–','needs a retry'],failed:['✗','failed'],skipped:['✗','skipped']};
     function phaseRows(){const base=TUNE()?.PHASES||[],ch=H().chassis?.(mode()),failed=result&&!result.ok&&!running,single=!!lastOptions.single,L=single?listOptions:lastOptions;
-      const P=L.odometry?.length?[...base.slice(0,-1),{id:'odometry',label:'Installed sensor checks'},...base.slice(-1)]:base;
-      const inRun=x=>!single||!!(running||result)&&(FOR_PHASE[x.id]?!!lastOptions.checks?.includes(FOR_PHASE[x.id]):x.id==='odometry'&&!!lastOptions.odometry?.length);
+      const tests=(L.tests||[]).map(t=>({id:'test:'+t,label:testTitle(t),test:t}));
+      const P=[...base.slice(0,-1),...(L.odometry?.length?[{id:'odometry',label:'Installed sensor checks'}]:[]),...tests,...base.slice(-1)];
+      const inRun=x=>!single||!!(running||result)&&(FOR_PHASE[x.id]?!!lastOptions.checks?.includes(FOR_PHASE[x.id]):x.test?!!lastOptions.tests?.includes(x.test):x.id==='odometry'&&!!lastOptions.odometry?.length);
       const rows=P.filter(x=>!L.checks||!FOR_PHASE[x.id]||L.checks.includes(FOR_PHASE[x.id])).map(x=>{
         const label=IMU().CHECKS.find(c=>c.id===FOR_PHASE[x.id])?.label||x.label;
         if(!inRun(x))return {id:x.id,label,state:kept[x.id]||'todo'};
-        const now=x.id===phaseNow,seen=x.id==='odometry'?!!result?.odometry?.ok:x.id==='results'&&lastOptions.odometry?.length?!!result?.ok:phasesDone.includes(x.id);
+        if(x.test)return {id:x.id,label,state:testStates[x.test]||(x.id===phaseNow&&running?'now':'todo')};
+        const now=x.id===phaseNow,seen=x.id==='odometry'?!!result?.odometry?.ok:x.id==='results'&&(lastOptions.odometry?.length||lastOptions.tests?.length)?!!result?.ok:phasesDone.includes(x.id);
         const missingXY=result?.evidence?Object.values(result.evidence.encoders||{}).filter(e=>e.role==='drive'&&e.status==='observed').length<4:ch?.imuKind==='module';
         const skipped=x.id==='xy'&&(ch?.imuKind==='module'||phasesDone.includes('xy')&&missingXY);
         const incomplete=x.id==='turn'&&result?.ok&&(!result.turn?.best||result.turn.relative?.turns.some(t=>!t.settled));
@@ -752,7 +757,9 @@
       const again=!running&&x.id!=='results'&&(result||lastOptions.single)?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}">${verb}</button>`:'';
       return `<li data-phase="${x.id}" data-state="${x.state}"${x.state==='now'?' aria-current="step"':''}><span class="fca-mark" aria-hidden="true">${mark}</span><span>${esc(x.label)}<span class="sr-only">, ${word}</span></span>${again}</li>`;}).join('')}</ol></div>`;
     // One check again, with the checks it needs that have no saved result.
-    function rerun(id){const check=FOR_PHASE[id];if(!check&&id!=='odometry')return;
+    function rerun(id){const check=FOR_PHASE[id];
+      if(id.startsWith('test:')){void start({checks:[],tests:[id.slice(5)],single:true});return;}
+      if(!check&&id!=='odometry')return;
       void start(check?{checks:[check],reused:{'motor-encoder':true,directions:true},withMissing:true,single:true}:{checks:[],odometry:listOptions.odometry,single:true});}
     function specialistSteps(){
       if(H().hardwareTabs?.()||Array.isArray(lastOptions.checks)||Array.isArray(lastOptions.odometry))return '';
@@ -845,6 +852,7 @@
 
     async function start(options={}){syncTarget();if(!shown||running||H().tunerActive?.())return {ok:false,text:'Calibration is unavailable while another robot procedure is running.'};kept=options.single?Object.fromEntries(phaseRows().map(r=>[r.id,r.state])):{};const startTarget=target(),sameTarget=()=>target()===startTarget;problem='';result=null;undone=false;phaseNow='';phasesDone=[];globalThis.DeckDebugPrompt?.close?.();
       const imuOnly=mode()==='imu',ids=imuOnly&&Array.isArray(options.odometry)?[...new Set(options.odometry)]:[];
+      const tests=imuOnly&&Array.isArray(options.tests)?[...new Set(options.tests)].filter(id=>HW()?.catalog.some(t=>t.id===id)):[];
       const checkTarget=imuOnly?H().reusableCheckTarget?.():null;
       const ch=H().chassis?.(mode())||{},names=SLOTS.map(s=>ch.guess?.[s.key]),reused={};
       if(imuOnly&&options.reused){
@@ -853,10 +861,12 @@
           if(options.reused[id]&&!options.checks?.includes(id)&&IMU().validReusableCheck(id,current[id],names,ch.encoderRoles))reused[id]=current[id];
         }
       }
-      let selected=imuOnly?IMU().normalizeChecks(options.checks,{allowEmpty:ids.length>0,reused}):{checks:[],problem:''};
-      if(options.withMissing&&selected.missing?.length)selected=IMU().normalizeChecks([...selected.missing.map(c=>c.id),...selected.checks],{allowEmpty:ids.length>0,reused});
+      const allowEmpty=ids.length>0||tests.length>0;
+      let selected=imuOnly?IMU().normalizeChecks(options.checks,{allowEmpty,reused}):{checks:[],problem:''};
+      if(options.withMissing&&selected.missing?.length)selected=IMU().normalizeChecks([...selected.missing.map(c=>c.id),...selected.checks],{allowEmpty,reused});
       const runBase=!imuOnly||selected.checks.length>0,powered=runBase&&(!imuOnly||selected.checks.some(id=>id!=='imu-still'));
-      lastOptions=imuOnly?{...(Array.isArray(options.checks)?{checks:selected.checks}:{}),...(Array.isArray(options.odometry)?{odometry:ids}:{}),...(options.single?{single:true}:{})}:{};if(!options.single)listOptions=lastOptions;
+      lastOptions=imuOnly?{...(Array.isArray(options.checks)?{checks:selected.checks}:{}),...(Array.isArray(options.odometry)?{odometry:ids}:{}),...(tests.length?{tests}:{}),...(options.single?{single:true}:{})}:{};if(!options.single)listOptions=lastOptions;
+      if(!options.single)testStates={};for(const t of tests)delete testStates[t];
       const refuse=text=>{problem=text;paint();return {ok:false,text,checks:selected.checks};};
       const optionalId=globalThis.DeckChassisOdometry?.isStepId||((id)=>['odo-heading','odo-travel'].includes(id));
       if(imuOnly&&options.odometry!==undefined&&(!Array.isArray(options.odometry)||ids.some(id=>!optionalId(id))))
@@ -918,7 +928,7 @@
       const hubSeen=({axis,flipped})=>{const sign=(axis===up.axis?up.sign:1)*(flipped?-1:1);
         if(module)return {axis,sign,text:`The MotionModule IMU measured the turn about its ${axis} axis.`};
         return pin||!globalThis.DeckLinks?{agree:true,text:'',axis,sign}:{axis,sign,...TUNE().hubCheck({axis,sign},ch.mount,globalThis.DeckLinks)};};
-      let stopped=false,pulseRun=null,ownedMotion=false;
+      let stopped=false,pulseRun=null,ownedMotion=false,testStop=null;
       const needsSavedTarget=!!checkTarget&&(Object.keys(reused).length>0||ids.length>0);
       const clock={now:nowS,wait:clockWait},away=()=>stopped||!shown||!sameTarget()||!!H().away?.()||
         imuOnly&&ch.hardware!==H().hardware?.()||needsSavedTarget&&H().reusableCheckTarget?.()!==checkTarget;
@@ -972,7 +982,7 @@
       const release=H().startUse?.();
       if(release===false){clearInterval(simTimer);return refuse('Another calibration or robot operation is running.');}
       const source=demo?'simulation':'control-hub';
-      running={stop(){stopped=true;run?.stop();pulseRun?.stop();}};
+      running={stop(){stopped=true;run?.stop();pulseRun?.stop();testStop?.();}};
       const offEnd=!demo?H().debug?.onEnd?.(stopNow):null;
       const watchPrompt=ids.length?setInterval(()=>{if(paused&&!current())stopNow();},150):null;
       paint();if(imuOnly)H().runView?.({start:true,single:!!options.single});
@@ -1021,9 +1031,32 @@
             }
           }
         }
+        // The individual hardware tests, after the run's settings are saved, so a turn test turns with the turn just tuned.
+        // Each one's readings are saved as when it is run alone; one that fails stops only itself.
+        if(out.ok&&tests.length&&!stopped&&sameTarget()){
+          out.tests=[];
+          for(const id of tests){
+            if(stopped||!sameTarget()){testStates[id]='stopped';continue;}
+            phaseNow='test:'+id;H().runView?.({phase:phaseNow,label:testTitle(id)});
+            {const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();}
+            saying(`${testTitle(id)}.`);
+            let turned=false;
+            const hand=id==='imu-orientation'?askingOdometry({text:'Turn the robot left about a quarter turn by hand, keeping it flat, then select Finish the turn.',
+              choices:[['done','Finish the turn']]}).then(a=>{if(a===null)stopNow();else turned=true;}):null;
+            ownedMotion=ownedMotion||id!=='imu-still'&&id!=='imu-orientation';
+            const r=await H().runHardwareTest(id,{say:saying,stopped:()=>stopped,visible:()=>shown&&sameTarget()&&!H().away?.(),
+              finished:()=>turned,setStop:fn=>{testStop=fn;}})||{outcome:'skipped',lines:['This test needs Calibrate → Robot on a connected Control Hub.']};
+            testStop=null;if(hand&&paused){paused=null;paint();}
+            testStates[id]=({completed:'done',missed:'incomplete',aborted:'stopped',skipped:'skipped'})[r.outcome]||'failed';
+            out.tests.push({id,outcome:r.outcome,...(r.problem?{problem:r.problem}:{})});
+            out.summary.lines.push(...r.lines.map(line=>({text:`${testTitle(id)}: ${line}`})));
+          }
+          phaseNow='results';
+        }
         if(imuOnly&&sameTarget()&&!module)H().saveResult?.('general',{outcome:out.ok?'completed':out.stopped?'stopped':'failed',
           summary:out.text||(out.partial?'Selected checks completed.':'Chassis tuning completed.'),hardware:ch.hardware,controller:'Torque Debug',
-          checks:out.checks,checkResults:out.checkResults,evidence:out.evidence,motors:out.motors,turn:out.turn,motion:out.motion,odometry:out.odometry,session:startTarget},source);
+          checks:out.checks,checkResults:out.checkResults,evidence:out.evidence,motors:out.motors,turn:out.turn,motion:out.motion,odometry:out.odometry,
+          ...(out.tests?{tests:out.tests}:{}),session:startTarget},source);
         result=out;
         if(!out.ok&&!out.stopped)promptDebug(out.faults);
         return out;

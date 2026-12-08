@@ -23,6 +23,11 @@
     {id:'relative-turn',title:'Relative turns to a target',detail:floor+' Torque turns left and then right by the selected angle.'},
     {id:'odometry-line',title:'Odometry straight-line estimate',detail:floor+' Torque drives forward briefly and compares the onboard pose with the goal you enter.'}
   ];
+  // Each test is also a step of Chassis tuning, run after its checks (ui/field-camera-auto.js). The ones a check of the run
+  // already covers start unticked, named by that check; the others start ticked.
+  const COVERED={'imu-still':'IMU at rest','imu-orientation':'Drive directions and IMU orientation','motor-encoder':'Motor and encoder response',
+    balance:'Drive encoder speed and balance','turn-response':'Turn tuning','relative-turn':'Turn tuning'};
+  const TEST_DEFAULTS=catalog.map(s=>s.id).filter(id=>!COVERED[id]);
   const groups=[
     ['Control Hub and drive motors',['imu-still','imu-orientation','motor-encoder','power','turn-response','relative-turn','mecanum']],
     ['Drive encoders',['balance','drive-reference']],
@@ -55,6 +60,13 @@
   const mounted=(ch,project)=>ch.mount||config().hubMounting(project.robot);
   const powered=id=>!['imu-still','imu-orientation'].includes(id);
   const yawKey=(name,axis)=>`i:${name}:${axis==='X'?'wx':axis==='Y'?'wy':'yaw'}`;
+  // Why a test cannot run on this robot now, or ''.
+  function testBlocked(id,live,project,ch,reference){
+    const moves=powered(id);
+    return (moves?live.drive:live.hub)||(moves&&id!=='relative-turn'?live.motion:'')||
+      (id==='relative-turn'&&!live.manifest?.relativeTurn?'Install the current Torque Debug from Setup → Debug.':'')||
+      (id==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?'A live XY localizer or measured drive encoder scale is required.':'');
+  }
   function wheelSetup(ch,directions){
     return slots.map((key,i)=>{
       const name=directions?.names[i]??ch.guess?.[key];
@@ -76,7 +88,7 @@
   }
   function availability(project,ch,debug,source){
     const latest=debug?.latest?.(),manifest=latest?.manifest,v=debug?.values?.()||{};
-    const offline=source==='simulation'?'This diagnostic needs a connected Control Hub. You can run the chassis checks above in simulation.':source!=='control-hub'?'Connect the Control Hub to run this hardware test.':
+    const offline=source==='simulation'?'Individual hardware tests need a connected Control Hub. Chassis tuning’s own checks run on the simulated robot too.':source!=='control-hub'?'Connect the Control Hub to run this hardware test.':
       !debug?.running()||!latest?.frame||!manifest?'Wait for live Torque Debug readings.':'';
     const mount=mounted(ch,project),up=ch.up||links().setupUp(mount);
     const imu=ch.imu,imuIndex=manifest?.i2c?.findIndex(d=>d.n===imu&&d.k==='imu')??-1;
@@ -301,7 +313,7 @@
 
   function create({box,host}){
     let active=null,notice='',noticeTarget=null,markup='',selected=catalog[0].id,optional='';
-    let disabledChecks=new Set(),selectionKey='';
+    let disabledChecks=new Set(),pickedTests=new Set(),selectionKey='';
     const currentSource=()=>host.source?.()||'disconnected';
     const chassis=()=>host.chassis?.('imu')||{};
     const liveState=(project,ch,debug,source)=>{
@@ -324,6 +336,7 @@
       const project=host.project(),source=currentSource(),key=project.setupId;
       if(selectionKey!==key){
         selectionKey=key;disabledChecks=new Set(host.excludedChecks?.()||[]);
+        pickedTests=new Set(host.pickedTests?.()??TEST_DEFAULTS.map(id=>'hw:'+id));
       }
       const evidence={...host.evidence?.(),source};
       live??=liveState(project,chassis(),host.debug(),source);
@@ -341,24 +354,33 @@
         g.enabled=g.items.filter(i=>!i.blocked||source==='disconnected');
         g.picked=g.enabled.filter(i=>!disabledChecks.has(i.id));
       }
+      // The individual tests, ticked by choice (pickedTests), and only on a live Control Hub.
+      const ch=chassis(),reference=host.verifiedDriveReference?.();
+      const tests={id:'tests',title:'Individual hardware tests',items:catalog.map(t=>({id:'hw:'+t.id,test:t.id,label:t.title,covered:COVERED[t.id],
+        blocked:testBlocked(t.id,live,project,ch,reference)}))};
+      tests.enabled=tests.items.filter(i=>!i.blocked);tests.picked=tests.enabled.filter(i=>pickedTests.has(i.id));groups.push(tests);
       const controller=groups[0];
       controller.reusable=host.reusableChecks?.()||{};
-      controller.required=new Set(controller.picked.flatMap(item=>
-        imuCal().normalizeChecks([item.id],{allowEmpty:true}).missing.map(check=>check.id)));
+      // A test that moves the robot drives it with the wheel directions the run measures (or has saved).
+      controller.required=new Set([...controller.picked.flatMap(item=>
+        imuCal().normalizeChecks([item.id],{allowEmpty:true}).missing.map(check=>check.id)),
+        ...(tests.picked.some(i=>powered(i.test))?['motor-encoder','directions']:[])]);
       controller.locked=new Set([...controller.required].filter(id=>!controller.reusable[id]));
       controller.picked=controller.enabled.filter(i=>!disabledChecks.has(i.id)||controller.locked.has(i.id));
       return groups;
     }
-    function runPlan([hub,...sensors]){
-      const checks=hub.picked,odometry=sensors.flatMap(g=>g.picked.map(i=>i.id));
+    function runPlan(groups){
+      const [hub]=groups,checks=hub.picked,tests=groups.find(g=>g.id==='tests')?.picked.map(i=>i.test)||[];
+      const odometry=groups.filter(g=>g!==hub&&g.id!=='tests').flatMap(g=>g.picked.map(i=>i.id));
       const reused=Object.fromEntries([...hub.required].filter(id=>hub.reusable[id]&&!checks.some(i=>i.id===id)).map(id=>[id,hub.reusable[id]]));
       const unavailable=[...hub.locked].some(id=>!checks.some(i=>i.id===id));
-      return {checks,reused,unavailable,odometry,count:checks.length+odometry.length};
+      return {checks,reused,unavailable,odometry,tests,count:checks.length+odometry.length+tests.length};
     }
     function checksHtml(group,inUse){
       const {id,title,items,enabled,picked}=group,single=items.length===1&&id!=='odo',prefix='data-hardware';
       const attr=(disabled,checked)=>(disabled||inUse?' disabled':'')+(checked?' checked':'');
-      const reason=i=>i.blocked&&!enabled.includes(i)?i.blocked:group.locked?.has(i.id)?'Required for this run':group.reusable?.[i.id]?'Saved for this robot':'';
+      const reason=i=>i.blocked&&!enabled.includes(i)?i.blocked:group.locked?.has(i.id)?'Required for this run':group.reusable?.[i.id]?'Saved for this robot':
+        i.covered?`Covered by ${i.covered}`:'';
       const repeatReason=!enabled.length&&items.every(i=>reason(i)===reason(items[0]))?reason(items[0]):'';
       const count=enabled.length?`${picked.length} of ${enabled.length}${enabled.length<items.length?' available':''}`:'None available';
       return `<section class="hardware-group" aria-label="${esc(title)}">
@@ -394,9 +416,9 @@
         const choices=all.filter(s=>ids.includes(s.id)||i===2&&!groups.some(([,keys])=>keys.includes(s.id)));
         return `<optgroup label="${esc(title)}">${choices.map(s=>`<option value="${esc(s.id)}"${s.id===id?' selected':''}>${esc(s.title)}</option>`).join('')}</optgroup>`;
       }).join('');
-      const [hub,...sensors]=checklist(live),checks=[hub,...sensors];
+      const checks=checklist(live),[hub]=checks,tests=checks.find(g=>g.id==='tests'),sensors=checks.filter(g=>g!==hub&&g!==tests);
       const plan=runPlan(checks),{count:selectedCount}=plan;
-      const poweredHub=plan.checks.some(i=>i.id!=='imu-still');
+      const poweredHub=plan.checks.some(i=>i.id!=='imu-still')||plan.tests.some(powered);
       const held=host.handoffActive?.();
       const pending=held?'The Quickstart tuner has the robot.':source==='disconnected'?live.hub:
         plan.checks.find(i=>i.blocked)?.blocked||'';
@@ -412,7 +434,7 @@
             ${button('general','general','Run chassis tuning',inUse||!!pending||plan.unavailable||!selectedCount,true)}
           </div></div>
         <div class="hardware-columns">
-          <div data-hardware-column="hub">${checksHtml(hub,inUse)}</div>
+          <div data-hardware-column="hub">${checksHtml(hub,inUse)}${checksHtml(tests,inUse)}</div>
           ${sensors.length?`<div data-hardware-column="sensors" role="group" aria-label="Installed sensors">${sensors.map(g=>checksHtml(g,inUse)).join('')}</div>`:''}
         </div>
         ${needsIdentity?'<p class="hint">To reuse these readings next time, confirm the active robot configuration and run the latest Torque Debug from Setup → Debug.</p>':''}
@@ -473,51 +495,79 @@
       if(op.moves&&op.sameRobot())void op.debug.send('X');
       say('Stopping.');
     }
-    async function run(id){
-      if(active||!catalog.some(s=>s.id===id))return;
-      const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),key=host.targetKey();
-      const live=liveState(project,ch,debug,source),moves=powered(id);
-      const blocked=(moves?live.drive:live.hub)||(moves&&id!=='relative-turn'?live.motion:'')||
-        (id==='relative-turn'&&!live.manifest?.relativeTurn?'Install the current Torque Debug from Setup → Debug.':'');
-      noticeTarget=key;
-      if(blocked){notice=blocked;paint();return;}
-      const release=host.startUse?.();
-      if(release===false){notice='Another robot procedure is running. Stop it before starting this test.';paint();return;}
-      const angle=Number(box.querySelector('[data-hardware-angle]')?.value||45),goal=Number(box.querySelector('[data-hardware-goal]')?.value||6);
+    // One test on the live robot, its readings saved with how it ended (host.saveResult). stopped(): Stop was pressed;
+    // visible(): the page it runs from is still in view. {outcome: completed|missed|failed|aborted, lines, problem}
+    async function execute(id,{project,ch,debug,source,key,live,angle=45,goal=6,stopped,visible,finished=()=>false,stop,say,setStop}){
+      const moves=powered(id);
       const hardware=auto().dependency(project,'drive'),localizer=id==='odometry-line'?auto().dependency(project,'localizer'):null;
       const sameRobot=()=>host.targetKey()===key&&currentSource()===source&&debug.running()&&debug.latest()?.manifest===live.manifest;
-      const op={id,debug,sameRobot,moves,stopped:false,text:'Taking live readings.'};
-      active=op;
-      const current=()=>active===op&&!op.stopped&&sameRobot()&&host.isVisible?.()!==false&&!box.ownerDocument.hidden&&
+      const current=()=>!stopped()&&sameRobot()&&visible()&&!box.ownerDocument.hidden&&
         auto().dependency(host.project(),'drive')===hardware&&(!localizer||auto().dependency(host.project(),'localizer')===localizer);
       const meta={hardware,session:key,controller:'Torque Debug',coordinateSource:id==='odometry-line'?'onboard estimate':'Control Hub readings',
         units:{distance:'in',heading:'deg',time:'s',current:'A',wheelPosition:'ticks'},
         ...(id==='relative-turn'?{target:{degrees:[angle,-angle]}}:id==='odometry-line'?{target:{forwardIn:goal}}:{}),
         ...(localizer?{localizerHardware:localizer}:{})};
-      const off=debug.onEnd?.(stop),visibility=()=>{if(box.ownerDocument.hidden)stop();};
-      box.ownerDocument.addEventListener('visibilitychange',visibility);
-      paint();
       try{
         const reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
         const general=id==='relative-turn'||reference?host.verifiedGeneral?.():null;
         const result=await diagnostic(id,{...live,debug,ch,project,reference,general,wheels:wheelSetup(ch,host.reusableChecks?.().directions),roles:ch.encoderRoles||auto().encoderRoles(project),current,sameRobot,
-          finished:()=>op.finished===true,stop,say,setStop:fn=>{op.engineStop=fn;}},{angle,goal});
+          finished,stop,say,setStop},{angle,goal});
         if(!current())throw Error('The test stopped before the readings could be kept.');
         const lines=resultLines(id,result);
-        const missed=id==='relative-turn'&&(result.turns.length!==2||result.turns.some(t=>!t.settled));
-        await host.saveResult?.(id,{...meta,...result,lines,outcome:missed?'missed':'completed'},source);
-        notice='Test readings saved.';
+        const outcome=id==='relative-turn'&&(result.turns.length!==2||result.turns.some(t=>!t.settled))?'missed':'completed';
+        await host.saveResult?.(id,{...meta,...result,lines,outcome},source);
+        return {outcome,lines};
       }catch(e){
-        const problem=e.message||String(e),outcome=op.stopped||!sameRobot()||!current()?'aborted':'failed';
-        notice=outcome==='aborted'?'Test stopped. '+problem:problem;
-        if(host.project()===project)try{await host.saveResult?.(id,{...meta,outcome,problem,lines:[notice]},source);}
+        const problem=e.message||String(e),outcome=stopped()||!sameRobot()||!current()?'aborted':'failed';
+        const lines=[outcome==='aborted'?'Test stopped. '+problem:problem];
+        if(host.project()===project)try{await host.saveResult?.(id,{...meta,outcome,problem,lines},source);}
         catch{/* The error is still visible on this row. */}
+        return {outcome,problem,lines};
       }
       finally{
         if(moves&&sameRobot())try{await debug.send('X');}catch{/* Torque Debug's watchdog stops motion if the link is gone. */}
-        off?.();box.ownerDocument.removeEventListener('visibilitychange',visibility);
-        active=null;if(typeof release==='function')release();markup='';paint();
       }
+    }
+    async function run(id){
+      if(active||!catalog.some(s=>s.id===id))return;
+      const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),key=host.targetKey();
+      const live=liveState(project,ch,debug,source),reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
+      const blocked=testBlocked(id,live,project,ch,reference);
+      noticeTarget=key;
+      if(blocked){notice=blocked;paint();return;}
+      const release=host.startUse?.();
+      if(release===false){notice='Another robot procedure is running. Stop it before starting this test.';paint();return;}
+      const angle=Number(box.querySelector('[data-hardware-angle]')?.value||45),goal=Number(box.querySelector('[data-hardware-goal]')?.value||6);
+      const sameRobot=()=>host.targetKey()===key&&currentSource()===source&&debug.running()&&debug.latest()?.manifest===live.manifest;
+      const op={id,debug,sameRobot,moves:powered(id),stopped:false,text:'Taking live readings.'};
+      active=op;
+      const off=debug.onEnd?.(stop),visibility=()=>{if(box.ownerDocument.hidden)stop();};
+      box.ownerDocument.addEventListener('visibilitychange',visibility);
+      paint();
+      try{
+        const r=await execute(id,{project,ch,debug,source,key,live,angle,goal,stopped:()=>active!==op||op.stopped,visible:()=>host.isVisible?.()!==false,
+          finished:()=>op.finished===true,stop,say,setStop:fn=>{op.engineStop=fn;}});
+        notice=r.outcome==='completed'||r.outcome==='missed'?'Test readings saved.':r.lines[0];
+      }
+      finally{
+        off?.();box.ownerDocument.removeEventListener('visibilitychange',visibility);
+        active=null;markup='';if(typeof release==='function')release();paint();
+      }
+    }
+    // A test as a step of Chassis tuning (ui/field-camera-auto.js, after the run's own checks). The run already holds the
+    // robot and its Stop, so there is no lease or row of its own here; o: {say, stopped, visible, finished, setStop}.
+    async function automatic(id,o){
+      if(active||!catalog.some(s=>s.id===id))return {outcome:'failed',lines:['Another hardware test is running.']};
+      const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),key=host.targetKey();
+      const live=liveState(project,ch,debug,source),reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
+      const blocked=testBlocked(id,live,project,ch,reference);
+      if(blocked)return {outcome:'skipped',problem:blocked,lines:[blocked]};
+      // The line test's goal: the middle of what a bounded pulse can plan.
+      const {min,max}=linePlan(project,undefined,reference,reference&&host.verifiedGeneral?.());
+      // A test that fails stops its own motion only; the run's Stop (o.stopped) ends the run.
+      let engine=null;
+      return execute(id,{project,ch,debug,source,key,live,angle:45,goal:Math.round((min+max)*5)/10,stopped:o.stopped,visible:o.visible||(()=>true),
+        finished:o.finished,stop:()=>{engine?.();if(powered(id))void debug.send('X');},say:o.say||(()=>{}),setStop:fn=>{engine=fn;o.setStop?.(fn);}});
     }
     box.addEventListener('input',event=>{if(event.target.matches('[data-hardware-goal]'))showLinePlan();});
     box.addEventListener('change',event=>{
@@ -527,9 +577,12 @@
       if(!active&&!event.target.disabled&&!host.blocked?.()&&(hardwareCheck||hardwareGroup)){
         for(const group of checklist()){
           const ids=group.id===hardwareGroup?group.enabled:group.enabled.filter(i=>i.id===hardwareCheck);
-          for(const i of ids){if(event.target.checked)disabledChecks.delete(i.id);else disabledChecks.add(i.id);}
+          for(const i of ids){
+            if(group.id==='tests'){if(event.target.checked)pickedTests.add(i.id);else pickedTests.delete(i.id);}
+            else if(event.target.checked)disabledChecks.delete(i.id);else disabledChecks.add(i.id);
+          }
         }
-        host.saveExcludedChecks?.([...disabledChecks]);paint();
+        host.saveExcludedChecks?.([...disabledChecks]);host.savePickedTests?.([...pickedTests]);paint();
       }
     });
     box.addEventListener('click',event=>{
@@ -538,7 +591,7 @@
       if(!d)return;
       if(d.hardwareClear!==undefined&&!active&&!host.blocked?.()){
         for(const group of checklist())for(const check of group.items)disabledChecks.add(check.id);
-        host.saveExcludedChecks?.([...disabledChecks]);paint();
+        pickedTests.clear();host.saveExcludedChecks?.([...disabledChecks]);host.savePickedTests?.([]);paint();
         box.querySelector('[data-hardware-group]:not(:disabled)')?.focus({preventScroll:true});return;
       }
       if(d.hardwareResume!==undefined){host.resumeTorque?.();paint();return;}
@@ -553,12 +606,12 @@
       if(!active&&d.hardwareSetup!==undefined){host.openHardwareSetup?.();return;}
       if(!active&&d.hardwareGeneral){
         if(host.blocked?.()||host.handoffActive?.()||currentSource()==='disconnected')return;
-        const groups=checklist(),{checks,odometry,reused,unavailable,count}=runPlan(groups);
+        const groups=checklist(),{checks,odometry,reused,unavailable,tests,count}=runPlan(groups);
         if(!count||unavailable||checks.some(i=>i.blocked))return;
-        host.openGeneral?.({checks:checks.map(i=>i.id),odometry,reused});
+        host.openGeneral?.({checks:checks.map(i=>i.id),odometry,reused,tests});
       }
     });
-    return {refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active};
+    return {refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active,automatic};
   }
-  return {create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,optionalReadiness};
+  return {catalog,COVERED,create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,optionalReadiness};
 });

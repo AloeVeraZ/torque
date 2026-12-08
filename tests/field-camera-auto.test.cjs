@@ -347,6 +347,33 @@ test('odometry-only uses one held lease, can be stopped at a prompt, and never w
   }finally{pane.shown(false);A.host(null);}
 });
 
+test('the individual hardware tests run after the run’s checks, in order, under its lease; each one’s ending marks its own row',async()=>{
+  const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
+  let lease=false;const calls=[],outcomes={power:'completed','relative-turn':'missed','odometry-line':'skipped'};
+  const manifest={},adapter={running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send(){assert.fail('the tests drive the robot themselves');}};
+  const host={robotConnected:()=>true,simulationSelected:()=>false,chassis:()=>({names:[],guess:{}}),debug:adapter,
+    startUse:()=>{assert.equal(lease,false);lease=true;return ()=>{lease=false;};},records:{snapshot:()=>({}),write:()=>assert.fail('tests alone change no settings')},
+    runHardwareTest:async(id,o)=>{assert.equal(lease,true);assert.equal(o.stopped(),false);calls.push(id);
+      return outcomes[id]==='skipped'?{outcome:'skipped',problem:'No localizer.',lines:['No localizer.']}:{outcome:outcomes[id],lines:[`${id} reading.`]};}};
+  A.host(host);const pane=A.create({box,mode:'imu'});
+  try{
+    pane.shown(true);
+    const r=await pane.start({checks:[],tests:['power','relative-turn','odometry-line']});
+    assert.equal(r.ok,true);assert.deepEqual(calls,['power','relative-turn','odometry-line']);assert.equal(lease,false);
+    assert.deepEqual(r.tests.map(t=>t.outcome),['completed','missed','skipped']);
+    assert.match(box.innerHTML,/Drive power response: power reading\./);assert.match(box.innerHTML,/Odometry straight-line estimate: No localizer\./);
+    const rows=[...box.innerHTML.matchAll(/data-phase="([^"]+)" data-state="([^"]+)"/g)].map(m=>[m[1],m[2]]);
+    assert.deepEqual(rows.filter(([id])=>id.startsWith('test:')),[['test:power','done'],['test:relative-turn','incomplete'],['test:odometry-line','skipped']]);
+    // Stop during a test ends it and the rest are not run.
+    calls.length=0;
+    A.host({...host,runHardwareTest:async(id,o)=>{calls.push(id);pane.stop();assert.equal(o.stopped(),true);return {outcome:'aborted',lines:['Test stopped.']};}});
+    const stopped=await pane.start({checks:[],tests:['power','balance']});
+    assert.deepEqual(calls,['power']);assert.deepEqual(stopped.tests.map(t=>t.outcome),['aborted']);assert.equal(lease,false);
+    const after=[...box.innerHTML.matchAll(/data-phase="(test:[^"]+)" data-state="([^"]+)"/g)].map(m=>[m[1],m[2]]);
+    assert.deepEqual(after,[['test:power','stopped'],['test:balance','stopped']]);
+  }finally{pane.shown(false);A.host(null);}
+});
+
 test('powered odometry is offered only for axes with comparable measured travel in both directions',()=>{
   const wheels=Object.fromEntries(A.SLOTS.map(({key},i)=>[key,{name:NAMES[i],driveSign:1}]));
   const mark=(axis,inches)=>({axis,inches,kind:'marks',pulse:{seconds:.5,power:.25}});

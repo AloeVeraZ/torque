@@ -29,7 +29,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.getAttribute('[data-cal-top=imucal]','data-here'),'');
     assert.equal((await page.textContent('[data-cal-top=imucal]')).trim(),'Robot');
     assert.equal((await page.textContent('[data-hardware-general]')).trim(),'Run chassis tuning');
-    const defaults=page.locator('[data-hardware-check]');
+    // The individual hardware tests need a connected Control Hub, so on the simulated robot they show unticked and disabled.
+    assert.equal(await page.locator('[data-hardware-check^="hw:"]:enabled').count(),0);
+    const defaults=page.locator('[data-hardware-check]:not([data-hardware-check^="hw:"])');
     assert.ok(await defaults.count()>=6);
     assert.equal(await defaults.filter({visible:true}).count(),await defaults.count());
     assert.equal(await page.locator('[data-hardware-check]:checked').count(),await defaults.count());
