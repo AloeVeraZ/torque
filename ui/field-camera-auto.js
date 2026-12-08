@@ -879,7 +879,10 @@
         <div class="button-row">${n&&!on&&!p.problem&&!r.sim&&H().putWheelNames?'<button type="button" class="primary" data-fca="wheel-names">Put these names on the robot</button>':''}<button type="button" class="secondary" data-fca="wheel-print">Print</button></div></section>`;}
     async function wheelAct(a){const p=wheelPlanOf(result);if(!p)return;
       if(a==='wheel-print'){globalThis.DeckWheelMap?.print(p,{robot:H().robotName?.()||'',configuration:p.configuration||'',date:new Date().toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'}),renamed:!!result.wheelNamesOn});return;}
-      if(a==='wheel-names'&&!running){const r=await H().putWheelNames?.(result.wheelMap);if(!r)return;wheelSaid=r.text||'';if(r.ok&&r.renamed)result.wheelNamesOn=true;paint();}}
+      // The new configuration restarts the robot, and its reconnection clears the run (syncTarget): the same run is kept across
+      // that one switch, so the card and Print stay with the new names.
+      if(a==='wheel-names'&&!running){const was={result,phaseNow,phasesDone,lastOptions,listOptions,kept,testStates},r=await H().putWheelNames?.(result.wheelMap);if(!r)return;syncTarget();
+        if(r.ok&&r.renamed&&!result&&!running)({result,phaseNow,phasesDone,lastOptions,listOptions,kept,testStates}=was);if(!result)return paint();wheelSaid=r.text||'';if(r.ok&&r.renamed)result.wheelNamesOn=true;paint();}}
     // A finished check's own readings (result), shown when its row in the check list is selected: '' when that check left
     // none. Each says what was measured and what the numbers mean, so a person can see why Torque decided what it did.
     function checkDetail(id){const r=result;if(!r||running)return '';const L=IMU().LIMITS,pc=p=>`${Math.round(p*100)} %`,dg=v=>finite(+v)?`${(Math.abs(v)<.05?0:+v).toFixed(1)}°`:'–';
@@ -908,7 +911,7 @@
           say(`Torque ran ${nm(0)} with each other motor, once on the same power and once on opposite powers, and brought the robot back after each. The table shows how far each pulse turned the robot. One way round the two motors turn the robot together; the other way round they nearly cancel.`)+
           say(`In the pulse that cancels, only the motor diagonally across from ${nm(0)} leaves the other two wheels still, because a diagonal pair slides the robot along the other wheels’ rollers. That was ${nm(across)}.`)+
           (m.answers?.length?`<h4>Your answers</h4>`+list(m.answers.map(a=>a.move==='turnLeft'?`Which way did the robot just turn? You said ${a.answer==='none'?'it hardly turned':`to its ${a.answer}`}.`:`Which way did the robot just go? You said ${WORDS[a.answer]||a.answer}.`))+
-            say('The pulses cannot tell the front from the back, a robot from its mirror image, or which way up the IMU is. Your answers settled those.'):'');}
+            say('The pulses cannot tell the front from the back, a robot from its mirror image, or which way up the IMU is. Your first answers settled those. The last three moves were the robot’s own forward, slide right and left turn, to check the answers before them.'):'');}
       else if(id==='hub'){const t=r.evidence?.heading?.turns,w=r.summary?.wheels||[];if(!t&&!w.length&&!r.hub?.text)return '';
         body=(w.length?table(['Wheel','Motor','In code'],SLOTS.map(s=>w.find(x=>x.key===s.key)).filter(Boolean).map(x=>[esc(SLOTS.find(s=>s.key===x.key).label),esc(x.name),x.reversed?'REVERSE':'FORWARD'])):'')+
           (t?table(['Test turn','First','Second'],[['Clockwise',...[0,1].map(i=>dg(t.clockwise?.[i]))],['Counter-clockwise',...[0,1].map(i=>dg(t.counterClockwise?.[i]))]]):'')+

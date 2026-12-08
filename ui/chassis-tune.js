@@ -173,6 +173,10 @@
     return best&&best.most<list.length?{pattern:best.pattern,kind:best.kind,move:best.move}:null;}
   const wheelNarrow=(list,pattern,kind,answer)=>list.filter(l=>wheelWent(l,pattern)[kind]===answer);
   // The sentence when the answers fit no layout.
+  // The layout found, checked by its own forward, slide right and left turn: only the real layout makes all three go the way
+  // they should, so one wrong answer before them shows here (tests/chassis-tune.test.cjs runs every layout). [move, kind, answer]
+  const WHEEL_CHECK=[['forward','go','front'],['right','go','right'],['turnLeft','turn','left']];
+  const WHEEL_WRONG='The robot did not go the way Torque expected from your answers, so one of them was probably off. Run it again and watch each move from behind the robot.';
   const WHEEL_FAIL='The robot’s moves fit no layout of four mecanum wheels. Check that each wheel’s rollers point toward the middle of the robot seen from above, and that nothing slipped, then run it again.';
 
   // The sentence for a slide that never went right.
@@ -231,5 +235,5 @@
       :{done:tol,rounds:res?.rounds||[],repeats:res?.repeats,none:true,problem:res?.problem||'',at,by};}
 
   return {PHASES,LIMITS,inOrder,encoderFinding,encoderProblem,imuProblem,axisWatch,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
-    CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,WHEEL_MOVES,wheelAsk,wheelNarrow,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
+    CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,WHEEL_MOVES,wheelAsk,wheelNarrow,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });

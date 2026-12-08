@@ -115,7 +115,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.check('[data-hardware-check=wheel-map]');
     const finder=await run(),foundWheels=await pane();
     assert.equal(await page.locator(P+'[data-fca-results]').count(),1,'it finished: '+foundWheels);
-    assert.equal(finder.answers.length,3,`three moves: ${finder.answers}`);assert.ok(finder.answers.every(a=>['front','back','left','right'].includes(a)),`${finder.answers}`);
+    assert.equal(finder.answers.length,6,`three moves, then forward, slide right and left turn: ${finder.answers}`);assert.deepEqual(finder.answers.slice(3),['front','right','left']);assert.ok(finder.answers.every(a=>['front','back','left','right'].includes(a)),`${finder.answers}`);
     const card=await page.$$eval(F+'[data-fca-wheels] tbody tr',r=>r.map(x=>[...x.children].map(c=>c.textContent)));
     assert.deepEqual(card.map(r=>r.slice(0,2)),[['Front left',guess.backRight],['Front right',guess.frontRight],['Back left',guess.backLeft],['Back right',guess.frontLeft]],JSON.stringify(card));
     assert.equal(await page.locator(F+'[data-fca=wheel-print]').count(),1);assert.equal(await page.locator(F+'[data-fca=wheel-names]').count(),0,'no configuration on the simulated robot');

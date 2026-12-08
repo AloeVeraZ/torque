@@ -585,14 +585,19 @@
         const found=CT.wheelPairs(pairs,{minYaw:2*threshold(still)});if(!found.ok)return fail(found.text);
         const WORDS={go:['Which way did the robot just go?',[['front','Toward its front'],['back','Toward its back'],['left','To its left'],['right','To its right'],['none','It hardly moved']]],
           turn:['Which way did the robot just turn?',[['left','To its left'],['right','To its right'],['none','It hardly turned']]]};
+        // A move, the person's word for where it went, and the same move back. The words never say which way it should go.
+        const tried=async(pattern,kind)=>{o.onMove?.(kind==='go'?'wheel-go':'wheel-turn');say(kind==='go'?'Moving the robot a little.':'Turning the robot a little.');
+          const r=await pulse(pattern,Tw,Pw);back.push({pattern,dYaw:r.dYaw,power:Pw,ran:r.ran});
+          const answer=await asked(...WORDS[kind]);
+          const b=await pulse(neg(pattern),r.ran,Pw);back.push({pattern:neg(pattern),dYaw:b.dYaw,power:Pw,ran:b.ran});await trim(back);return answer;};
+        const HARDLY='The robot hardly moved, so Torque could not tell which motor is on each wheel. Check that the wheels are on the floor and turn freely, then run it again.';
         let list=CT.wheelLayouts(found);
-        for(let a;list.length>1&&(a=CT.wheelAsk(list));){o.onMove?.(a.kind==='go'?'wheel-go':'wheel-turn');say(a.kind==='go'?'Moving the robot a little.':'Turning the robot a little.');
-          const r=await pulse(a.pattern,Tw,Pw);back.push({pattern:a.pattern,dYaw:r.dYaw,power:Pw,ran:r.ran});
-          const answer=await asked(...WORDS[a.kind]);
-          const b=await pulse(neg(a.pattern),r.ran,Pw);back.push({pattern:neg(a.pattern),dYaw:b.dYaw,power:Pw,ran:b.ran});await trim(back);
-          if(answer==='none')return fail('The robot hardly moved, so Torque could not tell which motor is on each wheel. Check that the wheels are on the floor and turn freely, then run it again.');
+        for(let a;list.length>1&&(a=CT.wheelAsk(list));){const answer=await tried(a.pattern,a.kind);if(answer==='none')return fail(HARDLY);
           answers.push({move:a.move,answer});list=CT.wheelNarrow(list,a.pattern,a.kind,answer);}
         if(list.length!==1)return fail(CT.WHEEL_FAIL);
+        // Then the layout's own forward, slide right and left turn, so a wrong answer above stops here (CT.WHEEL_CHECK).
+        for(const [move,kind,want] of CT.WHEEL_CHECK){const answer=await tried(CT.wheelPattern(list[0],move),kind);if(answer==='none')return fail(HARDLY);
+          answers.push({move,answer,check:true});if(answer!==want)return fail(CT.WHEEL_WRONG);}
         const lay=list[0],order=SLOTS.map(s=>lay.at.indexOf(s.key)),was=names.slice();
         wheelMap={wheels:SLOTS.map((s,i)=>({key:s.key,label:s.label,name:was[order[i]],forward:lay.f[order[i]]})),imuFlipped:lay.imu===-1,
           moved:order.some((m,i)=>m!==i),before:was,answers,pairs:pairs.map(p=>({...p,dYaw:+p.dYaw.toFixed(2)})),across:found.still.map(x=>finite(x)?+x.toFixed(2):x)};

@@ -143,7 +143,7 @@ test('the turn tuning’s record is IMU tuning’s standard profile',()=>{
 function clockOf(step){let t=0;return {now:()=>t,wait:async ms=>{const end=t+ms/1000;while(t<end-1e-9){const dt=Math.min(.01,end-t);step(dt);t+=dt;}}};}
 // The simulated mecanum robot with its faults (field-camera-auto's simTruth), a person who answers from where it really went,
 // and everything General chassis tuning is given in the app.
-function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false}={}){const truth=A.simTruth(GUESS,{},faults),wheels=A.wheelsOf();
+function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false,answer=(q,a)=>a}={}){const truth=A.simTruth(GUESS,{},faults),wheels=A.wheelsOf();
   const robot=A.createSimRobot({start:{x:500,y:500,heading:90},wheels,truth,imu:{sign:1,reads:.97,drift:.2,noise:.05,...imu},size:1000,half:1,friction:truth.friction,rollFree});
   const watch=CT.axisWatch('imu'),clock=clockOf(dt=>robot.step(dt)),link={send:l=>robot.send(l),running:()=>true,values:()=>robot.values()};
   let from=null;const phases=[],asked=[],said=[];
@@ -155,8 +155,8 @@ function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false}=
     ask:async q=>{asked.push(q);return rel().dx>0?'yes':'no';},
     // The wheel finder's questions: where it went (front, back, left, right) or which way it turned; else the slide's.
     choose:async(q,choices)=>{asked.push(q);const {dx,dy}=rel(),a=Math.abs,turned=((robot.pose().heading-from.heading+540)%360)-180;
-      if(/turn\?$/.test(q))return a(turned)<2?'none':turned>0?'left':'right';
-      if(choices?.some(c=>c[0]==='front'))return Math.max(a(dx),a(dy))<1?'none':a(dx)>=a(dy)?(dx>0?'front':'back'):(dy>0?'left':'right');
+      if(/turn\?$/.test(q))return answer(q,a(turned)<2?'none':turned>0?'left':'right');
+      if(choices?.some(c=>c[0]==='front'))return answer(q,Math.max(a(dx),a(dy))<1?'none':a(dx)>=a(dy)?(dx>0?'front':'back'):(dy>0?'left':'right'));
       return dy<-1?'right':dy>1?'left':'none';},...more});
   return {run,robot,phases,asked,truth,said};}
 
@@ -188,7 +188,20 @@ for(const [what,faults,imu] of [
     assert.equal(r.imuFlipped,imu.sign===-1);assert.equal(r.wheelMap.moved,Object.entries(truthRoles(s.truth)).some(([k,n])=>GUESS[k]!==n));
     assert.deepEqual(r.wheelMap.wheels.map(w=>[w.key,w.name,w.forward]),KEYS.map(k=>[k,truthRoles(s.truth)[k],s.truth.signs[truthRoles(s.truth)[k]]]));
     assert.ok(s.phases.includes('corners'));assert.ok(CT.inOrder(s.phases),s.phases.join());assert.deepEqual(r.swaps,[]);
-    assert.equal(s.asked.filter(q=>/^Which way did the robot just (go|turn)\?$/.test(q)).length,3,'three questions');assert.ok(!s.asked.some(q=>/front\?$/.test(q)),'no forward question');});
+    assert.equal(s.asked.filter(q=>/^Which way did the robot just (go|turn)\?$/.test(q)).length,6,'three questions, then forward, slide right and left turn');
+    assert.deepEqual(r.wheelMap.answers.filter(a=>a.check).map(a=>a.answer),['front','right','left']);assert.ok(!s.asked.some(q=>/front\?$/.test(q)),'no forward question');});
+test('only the real layout passes its own forward, slide right and left turn',()=>{let caught=0;
+  for(const truth of CT.LAYOUTS)for(const found of CT.LAYOUTS){if(found===truth)continue;
+    const fits=CT.WHEEL_CHECK.every(([m,kind,want])=>CT.wheelWent(truth,CT.wheelPattern(found,m))[kind]===want);
+    if(fits)assert.deepEqual([found.at,found.f],[truth.at,truth.f],'the same wheels, the IMU aside');else caught++;}
+  assert.ok(caught>0);});
+// A person who answers one move wrong: the run stops, or still finds every motor's wheel; it never names a motor for a wheel it is not on.
+const OTHER={front:'back',back:'front',left:'right',right:'left'};
+for(const wrong of [0,1,2,3,4,5])for(const [what,faults,imu] of [['left and right swapped at the front',{reverse:['backLeft'],swap:['frontLeft','frontRight']},{}],['every name right',{reverse:[]},{}],['the hub upside down',{reverse:[]},{sign:-1}]])
+  test(`a wrong answer to the wheel finder's question ${wrong+1} (${what}) never ends in the wrong wheels`,async()=>{let n=0;
+    const s=setup(faults,{rollFree:true,imu,more:{checks:ALL},answer:(q,a)=>/^Which way did the robot just (go|turn)\?$/.test(q)&&n++===wrong?OTHER[a]||a:a});
+    const r=await s.run.go();assert.equal(r.ok,false,'it stops');assert.equal(r.wheelMap,undefined,'and offers no wheels');
+    assert.ok([CT.WHEEL_WRONG,CT.WHEEL_FAIL].some(t=>r.text.startsWith(t)),r.text);});
 test('the wheel finder needs the drive encoders: with none it says so and moves nothing more',async()=>{
   const s=setup({reverse:[]},{rollFree:true,more:{checks:ALL,noEncoders:true,inPerTick:NaN}});const values=s.robot.values;
   s.robot.values=()=>{const v=values();for(const k of Object.keys(v))if(/^m:.*:pos$/.test(k))v[k]=null;return v;};
