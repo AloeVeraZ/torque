@@ -8,8 +8,33 @@ const K=require('../ui/sim-chassis-cal.js');
 const KEYS=['frontLeft','frontRight','backLeft','backRight'],NAMES=['lf','rf','lb','rb'],GUESS=Object.fromEntries(KEYS.map((k,i)=>[k,NAMES[i]]));
 
 test('the phases, in order',()=>{
-  assert.deepEqual(CT.PHASES.map(p=>p.id),['checks','wheels','hub','moves','turn','xy','results']);
-  assert.ok(CT.inOrder(['checks','wheels','hub']));assert.ok(!CT.inOrder(['checks','hub']));assert.ok(!CT.inOrder(['wheels']));});
+  assert.deepEqual(CT.PHASES.map(p=>p.id),['checks','wheels','corners','hub','moves','turn','xy','results']);
+  assert.ok(CT.inOrder(['checks','wheels','hub']));assert.ok(CT.inOrder(['checks','wheels','corners','hub']));assert.ok(!CT.inOrder(['checks','hub']));assert.ok(!CT.inOrder(['wheels']));});
+
+// The wheel finder on the model it is built on: every wheel turned by the robot's motion (DeckChassisTune.wheelRolls), the
+// yaw as the run reads it (imu), a person who answers from where the robot really went.
+const pairsOn=(truth,{yaw=40,ticks=300}={})=>[1,2,3].flatMap(j=>[1,-1].map(s=>{const pw=[1,0,0,0];pw[j]=s;
+  return {j,s,dYaw:truth.imu*CT.wheelMotion(truth,pw).turn*yaw,travel:CT.wheelRolls(truth,pw).map(x=>Math.abs(x)*ticks)};}));
+function findOn(truth){const p=CT.wheelPairs(pairsOn(truth));if(!p.ok)return {p};let list=CT.wheelLayouts(p),asked=0;const first=list.length,kinds=[];
+  for(let a;list.length>1&&(a=CT.wheelAsk(list));asked++){kinds.push(a.kind);list=CT.wheelNarrow(list,a.pattern,a.kind,CT.wheelWent(truth,a.pattern)[a.kind]);}
+  return {p,first,list,asked,kinds};}
+test('the wheel finder: every motor on every wheel either way round, the IMU either way up, found from six pulses and three answers',()=>{
+  assert.equal(CT.LAYOUTS.length,768);
+  for(const truth of CT.LAYOUTS){const r=findOn(truth),tag=`${truth.at.join(',')} ${truth.f.join(',')} imu ${truth.imu}`;
+    assert.ok(r.p.ok,`${tag}: ${r.p.text}`);assert.equal(r.first,16,`${tag}: the pulses leave 16`);
+    assert.equal(r.list.length,1,tag);assert.deepEqual(r.list[0],truth,tag);assert.equal(r.asked,3,`${tag}: three questions`);}});
+test('the wheel finder: each move it asks about is plain to see (straight, a slide or a turn on the spot)',()=>{
+  for(const truth of CT.LAYOUTS){let list=CT.wheelLayouts(CT.wheelPairs(pairsOn(truth)));
+    for(let a;list.length>1&&(a=CT.wheelAsk(list));){
+      for(const l of list){const w=CT.wheelWent(l,a.pattern);assert.equal(a.kind==='go'?w.turn:w.go,'none',`${a.move} only ${a.kind==='go'?'moves':'turns'}`);}
+      list=CT.wheelNarrow(list,a.pattern,a.kind,CT.wheelWent(truth,a.pattern)[a.kind]);}}});
+test('the wheel finder says what is wrong instead of guessing',()=>{
+  const truth=CT.LAYOUTS[5];
+  assert.match(CT.wheelPairs(pairsOn(truth,{yaw:.5})).text,/hardly turned/);
+  assert.match(CT.wheelPairs(pairsOn(truth).map(p=>({...p,travel:p.travel.map(()=>150)}))).text,/across from each other/,'every pair leaves the other wheels turning alike');
+  assert.match(CT.wheelPairs(pairsOn(truth).map(p=>({...p,travel:[0,0,0,0]}))).text,/encoder cable/);
+  assert.match(CT.wheelPairs(pairsOn(truth).map(p=>({...p,dYaw:p.j===2?-p.dYaw:p.dYaw}))).text,/one way in one test pulse/);
+  const list=CT.wheelLayouts(CT.wheelPairs(pairsOn(truth)));assert.deepEqual(CT.wheelNarrow(list,CT.wheelPattern(list[0],'forward'),'go','none'),[],'hardly moved fits nothing');});
 
 test('encoders: its own, another motor’s, none',()=>{
   assert.deepEqual(CT.encoderFinding(NAMES,0,[0,0,0,0],[50,0,0,0]),{seen:'own',other:null});
@@ -118,23 +143,27 @@ test('the turn tuning’s record is IMU tuning’s standard profile',()=>{
 function clockOf(step){let t=0;return {now:()=>t,wait:async ms=>{const end=t+ms/1000;while(t<end-1e-9){const dt=Math.min(.01,end-t);step(dt);t+=dt;}}};}
 // The simulated mecanum robot with its faults (field-camera-auto's simTruth), a person who answers from where it really went,
 // and everything General chassis tuning is given in the app.
-function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={}}={}){const truth=A.simTruth(GUESS,{},faults),wheels=A.wheelsOf();
-  const robot=A.createSimRobot({start:{x:500,y:500,heading:90},wheels,truth,imu:{sign:1,reads:.97,drift:.2,noise:.05,...imu},size:1000,half:1,friction:truth.friction});
+function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false}={}){const truth=A.simTruth(GUESS,{},faults),wheels=A.wheelsOf();
+  const robot=A.createSimRobot({start:{x:500,y:500,heading:90},wheels,truth,imu:{sign:1,reads:.97,drift:.2,noise:.05,...imu},size:1000,half:1,friction:truth.friction,rollFree});
   const watch=CT.axisWatch('imu'),clock=clockOf(dt=>robot.step(dt)),link={send:l=>robot.send(l),running:()=>true,values:()=>robot.values()};
   let from=null;const phases=[],asked=[],said=[];
   const rel=()=>{const p=robot.pose(),h=from.heading*Math.PI/180;return {dx:Math.cos(h)*(p.x-from.x)+Math.sin(h)*(p.y-from.y),dy:-Math.sin(h)*(p.x-from.x)+Math.cos(h)*(p.y-from.y)};};
   const run=I.createRun({general:true,link,clock,names:NAMES,kind:'mecanum',tune:CT,teleop:T,turnGains:K.turnGains,imuName:'imu',upAxis:setupUp.axis,
     yaw:I.yawReader('hub','imu',setupUp),yawFor:axis=>I.yawReader('hub','imu',axis===setupUp.axis?setupUp:{axis,sign:1}),watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,
     hub:({axis,flipped})=>{const sign=(axis===setupUp.axis?setupUp.sign:1)*(flipped?-1:1);return {axis,sign,...CT.hubCheck({axis,sign},{hubLogo:'up',hubUsb:'forward'},L)};},
-    inPerTick:.0237,phase:id=>phases.push(id),say:t=>{said.push(t);if(/^(Drive forward|Slide right)\.$/.test(t))from=robot.pose();},
+    inPerTick:.0237,phase:id=>phases.push(id),say:t=>{said.push(t);if(/^(Drive forward|Slide right|Moving the robot a little|Turning the robot a little)\.$/.test(t))from=robot.pose();},
     ask:async q=>{asked.push(q);return rel().dx>0?'yes':'no';},
-    choose:async q=>{asked.push(q);const {dy}=rel();return dy<-1?'right':dy>1?'left':'none';},...more});
+    // The wheel finder's questions: where it went (front, back, left, right) or which way it turned; else the slide's.
+    choose:async(q,choices)=>{asked.push(q);const {dx,dy}=rel(),a=Math.abs,turned=((robot.pose().heading-from.heading+540)%360)-180;
+      if(/turn\?$/.test(q))return a(turned)<2?'none':turned>0?'left':'right';
+      if(choices?.some(c=>c[0]==='front'))return Math.max(a(dx),a(dy))<1?'none':a(dx)>=a(dy)?(dx>0?'front':'back'):(dy>0?'left':'right');
+      return dy<-1?'right':dy>1?'left':'none';},...more});
   return {run,robot,phases,asked,truth,said};}
 
 test('a full run finds a left front/back swap, a reversed motor, an upside-down hub and a stiff wheel',async()=>{
   const s=setup({reverse:['frontRight'],swap:['frontLeft','backLeft'],friction:{frontLeft:.3,frontRight:.3,backLeft:.75,backRight:.3}},{imu:{sign:-1}});
   const r=await s.run.go();assert.ok(r.ok,r.text);
-  assert.deepEqual(s.phases,CT.PHASES.map(p=>p.id),'every phase, in order');assert.deepEqual(r.phases,s.phases);
+  assert.deepEqual(s.phases,CT.PHASES.filter(p=>!p.optional).map(p=>p.id),'every phase, in order (the wheel finder only when asked)');assert.deepEqual(r.phases,s.phases);
   // Which motor is really on which wheel, and which way round each one is.
   assert.deepEqual(r.roles,{frontLeft:'lb',frontRight:'rf',backLeft:'lf',backRight:'rb'});assert.deepEqual(r.swaps,['left']);
   for(const n of NAMES)assert.equal(r.signs[n],s.truth.signs[n],`${n} way round`);
@@ -146,6 +175,24 @@ test('a full run finds a left front/back swap, a reversed motor, an upside-down 
   assert.ok(r.motion.forward.length===2&&r.motion.forward.every(x=>x.speed>0),JSON.stringify(r.motion));
   assert.equal(s.asked.filter(q=>/front/.test(q)).length,2,'the front question, and again after the flip');});
 
+// The wheel finder in a whole run: motors on any wheel, any way round, the hub either way up. ALL asks for it as Calibrate does.
+const ALL=I.CHECKS.map(c=>c.id),truthRoles=t=>Object.fromEntries(Object.entries(t.slots).map(([n,k])=>[k,n]));
+for(const [what,faults,imu] of [
+  ['left and right swapped at the front, a motor reversed',{reverse:['backLeft'],swap:['frontLeft','frontRight']},{}],
+  ['every motor on the wheel across from its name, the hub upside down',{reverse:['frontRight','backRight'],swap:[['frontLeft','backRight'],['frontRight','backLeft']]},{sign:-1}],
+  ['three motors turned round the robot, one reversed',{reverse:['frontLeft'],cycle:{lf:'frontRight',rf:'backRight',rb:'frontLeft'}},{}],
+  ['every name right',{reverse:[]},{}]])
+  test(`the wheel finder in a whole run: ${what}`,async()=>{const s=setup(faults,{rollFree:true,imu,more:{checks:ALL}});Object.assign(s.truth.slots,faults.cycle||{});
+    const r=await s.run.go();assert.ok(r.ok,r.text);
+    assert.deepEqual(r.roles,truthRoles(s.truth),'each wheel’s motor');for(const n of NAMES)assert.equal(r.signs[n],s.truth.signs[n],`${n} way round`);
+    assert.equal(r.imuFlipped,imu.sign===-1);assert.equal(r.wheelMap.moved,Object.entries(truthRoles(s.truth)).some(([k,n])=>GUESS[k]!==n));
+    assert.deepEqual(r.wheelMap.wheels.map(w=>[w.key,w.name,w.forward]),KEYS.map(k=>[k,truthRoles(s.truth)[k],s.truth.signs[truthRoles(s.truth)[k]]]));
+    assert.ok(s.phases.includes('corners'));assert.ok(CT.inOrder(s.phases),s.phases.join());assert.deepEqual(r.swaps,[]);
+    assert.equal(s.asked.filter(q=>/^Which way did the robot just (go|turn)\?$/.test(q)).length,3,'three questions');assert.ok(!s.asked.some(q=>/front\?$/.test(q)),'no forward question');});
+test('the wheel finder needs the drive encoders: with none it says so and moves nothing more',async()=>{
+  const s=setup({reverse:[]},{rollFree:true,more:{checks:ALL,noEncoders:true,inPerTick:NaN}});const values=s.robot.values;
+  s.robot.values=()=>{const v=values();for(const k of Object.keys(v))if(/^m:.*:pos$/.test(k))v[k]=null;return v;};
+  const r=await s.run.go();assert.equal(r.ok,false);assert.match(r.text,/all four drive encoders/);assert.equal(r.checkResults['wheel-map'],'failed');});
 test('a whole run stays on a 2 × 2 block of tiles, started in its middle',async()=>{
   // Setup's default robot is 18 in square with 312 rpm motors on 104 mm wheels: from the middle of the 48 in block it has
   // (48 − 18) / 2 − 3 = 12 in each way. The simulated robot is about that fast (60 in/s flat out).

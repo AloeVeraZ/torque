@@ -27,10 +27,11 @@
   const lower=s=>String(s||'').charAt(0).toLowerCase()+String(s||'').slice(1);
   const join=l=>l.length>1?`${l.slice(0,-1).join(', ')} and ${l.at(-1)}`:l[0]||'';
 
-  const PHASES=[{id:'checks',label:'Checks'},{id:'wheels',label:'Which wheel is which'},{id:'hub',label:'Hub placement'},{id:'moves',label:'Sample moves'},
+  // corners: the wheel finder (wheelPairs below), only in a run that has it.
+  const PHASES=[{id:'checks',label:'Checks'},{id:'wheels',label:'Which wheel is which'},{id:'corners',label:'Which motor is on each wheel',optional:true},{id:'hub',label:'Hub placement'},{id:'moves',label:'Sample moves'},
     {id:'turn',label:'Turn tuning'},{id:'xy',label:'X and Y'},{id:'results',label:'Results'}];
-  // Whether a list of phase ids ran in PHASES' order (each at most once, none skipped before the last).
-  function inOrder(ids){const order=PHASES.map(p=>p.id);return ids.every((id,i)=>order[i]===id);}
+  // Whether a list of phase ids ran in PHASES' order (each at most once, none skipped before the last but an optional one).
+  function inOrder(ids){const order=PHASES.filter(p=>!p.optional||ids.includes(p.id)).map(p=>p.id);return ids.every((id,i)=>order[i]===id);}
 
   const LIMITS={
     encTicks:20,     // an encoder that moved this far in a check pulse turned
@@ -118,6 +119,62 @@
     if(answer==='none'&&!s.left&&!s.right)return {state:{...s,left:true},swap:['left']};
     if(answer==='none'&&s.left&&!s.right)return {state:{...s,left:false,right:true},swap:['left','right']};
     return {state:s,swap:[],fail:true};}
+  // ---------------------------------------------------------------- 2a. which motor is on each wheel (the wheel finder)
+  // Nothing about the motors' names or ports is trusted. A mecanum with its rollers toward the middle seen from above, in the
+  // run's order of corners: each wheel's roll, in its own forward turns, for the robot moving forward, to its left and turning
+  // to its left (counter-clockwise from above). The robot's motion from the rolls is Σ row · roll / 4 (the rows are orthogonal).
+  const CORNERS=['frontLeft','frontRight','backLeft','backRight'],DIAGONAL={frontLeft:'backRight',backRight:'frontLeft',frontRight:'backLeft',backLeft:'frontRight'};
+  const ROLL={frontLeft:[1,-1,-1],frontRight:[1,1,1],backLeft:[1,1,-1],backRight:[1,-1,1]};
+  // A layout: {at: [the corner of motor 0..3, in the run's motor order], f: [1 when that motor's positive power rolls its wheel
+  // forward, else -1], imu: [1 when the run's yaw counts a left turn up, else -1]}. Every one there could be (24 × 16 × 2).
+  const LAYOUTS=(()=>{const perms=a=>a.length<2?[a]:a.flatMap((x,i)=>perms([...a.slice(0,i),...a.slice(i+1)]).map(p=>[x,...p])),out=[];
+    for(const at of perms(CORNERS))for(let b=0;b<16;b++)for(const imu of [1,-1])out.push({at,f:[0,1,2,3].map(i=>b>>i&1?-1:1),imu});return out;})();
+  // The robot's motion {forward, left, turn} for powers (one a motor, in the run's order) on a layout, and each wheel's roll in
+  // it: what a wheel with no power is turned by.
+  function wheelMotion(lay,powers){const v=[0,0,0];lay.at.forEach((c,m)=>{const s=lay.f[m]*(powers[m]||0);for(let k=0;k<3;k++)v[k]+=ROLL[c][k]*s/4;});return {forward:v[0],left:v[1],turn:v[2]};}
+  function wheelRolls(lay,powers){const v=wheelMotion(lay,powers);return lay.at.map(c=>ROLL[c][0]*v.forward+ROLL[c][1]*v.left+ROLL[c][2]*v.turn);}
+  // Each motor's power sign that makes the robot go forward, slide right or turn left on a layout.
+  const MOVE_ROW={forward:[1,0,0],right:[0,-1,0],turnLeft:[0,0,1]};
+  const wheelPattern=(lay,move)=>lay.at.map((c,m)=>lay.f[m]*Math.sign(ROLL[c].reduce((t,x,k)=>t+x*MOVE_ROW[move][k],0)));
+  // Where a pattern takes the robot on a layout: go 'front' | 'back' | 'left' | 'right' | 'none', and turn 'left' | 'right' | 'none'.
+  function wheelWent(lay,pattern){const v=wheelMotion(lay,pattern),a=Math.abs;
+    return {go:a(v.forward)+a(v.left)<1e-9?'none':a(v.forward)>=a(v.left)?(v.forward>0?'front':'back'):(v.left>0?'left':'right'),turn:a(v.turn)<1e-9?'none':v.turn>0?'left':'right'};}
+  // The pair pulses: motor 0 with motor j (1, 2, 3) at the same power, j each way round. pairs: [{j, s (j's power sign), dYaw,
+  // travel: [ticks each motor's encoder moved, in the run's order]}]. The way round that turns the robot more adds the two motors'
+  // turns; the other cancels them, and then only motor 0's diagonal partner leaves the other two wheels still: a diagonal pair
+  // at the same speed slides the robot along the other two wheels' rollers, any other pair makes them roll.
+  // -> {ok, yaw0 (the run's yaw sign for motor 0 alone), rel: [, s1, s2, s3] (motor j turns the robot the way motor 0 does at
+  //    power sign s), partner (j), still: [, ratio1, ratio2, ratio3] (the other wheels' travel over the pair's, cancelled)} or
+  //    {ok: false, text}
+  function wheelPairs(pairs,{minYaw=2,minTicks=LIMITS.encTicks}={}){const rel=[],still=[],yaws=[];
+    for(const j of [1,2,3]){const two=pairs.filter(p=>p.j===j&&finite(p.dYaw));if(two.length!==2)return {ok:false,text:'Torque did not finish the test pulses.'};
+      const [add,cancel]=two.sort((a,b)=>Math.abs(b.dYaw)-Math.abs(a.dYaw));
+      if(Math.abs(add.dYaw)<minYaw)return {ok:false,text:'The robot hardly turned when Torque ran two motors together. Check that the wheels are on the floor and the battery is charged, then run it again.'};
+      if(Math.abs(cancel.dYaw)>Math.abs(add.dYaw)/2)return {ok:false,text:'Two motors together turned the robot about as much either way round, so Torque could not tell which way each one turns it. Check that all four wheels touch the floor, then run it again.'};
+      rel[j]=add.s;yaws.push(Math.sign(add.dYaw));
+      const t=cancel.travel||[],pair=(Math.abs(t[0])+Math.abs(t[j]))/2,rest=[1,2,3].filter(k=>k!==j).map(k=>Math.abs(t[k]));
+      if(!(pair>=minTicks)||!rest.every(finite))return {ok:false,text:'The wheels hardly turned in the test pulses. Check that every drive motor’s encoder cable is plugged in beside its power cable.'};
+      still[j]=(rest[0]+rest[1])/2/pair;}
+    if(new Set(yaws).size!==1)return {ok:false,text:'The robot turned one way in one test pulse and the other way in another with the same motor, so Torque could not tell which way it turns it. Check that nothing slipped, then run it again.'};
+    const order=[1,2,3].sort((a,b)=>still[a]-still[b]),[lo,next]=[still[order[0]],still[order[1]]];
+    if(!(next>=.15&&lo<=next/2.5))return {ok:false,text:'Torque could not tell which wheels are across from each other: the other wheels turned about the same with every pair. Check that all four wheels touch the floor and are mecanum wheels, then run it again.'};
+    return {ok:true,yaw0:yaws[0],rel,partner:order[0],still};}
+  // Every layout that fits the pair pulses (16 when they are clean: which side is the front, a mirror image, and the IMU's way
+  // up are not in them). A person's three answers narrow them to one.
+  const yawOf=(lay,m)=>lay.f[m]*ROLL[lay.at[m]][2];
+  const wheelLayouts=p=>LAYOUTS.filter(l=>l.imu*yawOf(l,0)===p.yaw0&&[1,2,3].every(j=>yawOf(l,j)*yawOf(l,0)===p.rel[j])&&l.at[p.partner]===DIAGONAL[l.at[0]]);
+  // The next move to ask the person about: of the layouts left, the one whose forward, slide or turn splits them most evenly by
+  // what the person would see (where it went, or which way it turned). Three of them always leave one. -> {pattern, kind: 'go' |
+  // 'turn', move} | null
+  const WHEEL_MOVES=[['forward','go'],['right','go'],['turnLeft','turn']];
+  function wheelAsk(list){let best=null;
+    for(const [move,kind] of WHEEL_MOVES)for(const l of list){const pattern=wheelPattern(l,move),n={};for(const x of list){const w=wheelWent(x,pattern)[kind];n[w]=(n[w]||0)+1;}
+      const most=Math.max(...Object.values(n));if(!best||most<best.most)best={pattern,kind,move,most};}
+    return best&&best.most<list.length?{pattern:best.pattern,kind:best.kind,move:best.move}:null;}
+  const wheelNarrow=(list,pattern,kind,answer)=>list.filter(l=>wheelWent(l,pattern)[kind]===answer);
+  // The sentence when the answers fit no layout.
+  const WHEEL_FAIL='The robot’s moves fit no layout of four mecanum wheels. Check that each wheel’s rollers point toward the middle of the robot seen from above, and that nothing slipped, then run it again.';
+
   // The sentence for a slide that never went right.
   const SLIDE_FAIL='The robot still did not slide to its right after Torque tried the front and back motors both ways round. Check which motor is on each wheel in Calibrate → Electronics, and that each mecanum wheel’s rollers point toward the middle of the robot seen from above.';
 
@@ -173,5 +230,6 @@
     return b?{top:b.power,least:res.least,slowFrom:b.slowFrom,brake:b.brake,done:tol,rate:b.rate,coast:b.coast,worst:b.worst,seconds:b.seconds,repeats:res.repeats,rounds:res.rounds,at,by}
       :{done:tol,rounds:res?.rounds||[],repeats:res?.repeats,none:true,problem:res?.problem||'',at,by};}
 
-  return {PHASES,LIMITS,inOrder,encoderFinding,encoderProblem,imuProblem,axisWatch,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
+  return {PHASES,LIMITS,inOrder,encoderFinding,encoderProblem,imuProblem,axisWatch,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
+    CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,WHEEL_MOVES,wheelAsk,wheelNarrow,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });

@@ -657,7 +657,9 @@
   // gets only what is left over. Each motor's current: more for more power, less as it turns freely.
   // imu.axis: the hub axis that points up through the robot ('Z' unless given), and imu.sign which way: its turn rates
   // (wx, wy, wz, as Torque Debug sends them) follow the robot's turn on that axis only, and its yaw only when that is Z.
-  function createSimRobot({start,wheels,truth,imu={sign:1,reads:1},imuName='imu',top=60,size=144,half=9,friction={}}){
+  // rollFree: a wheel with no power is turned by the robot's motion, as on the floor, and its encoder counts it (the wheel finder
+  // needs this; off, an unpowered wheel's encoder stays still).
+  function createSimRobot({start,wheels,truth,imu={sign:1,reads:1},imuName='imu',top=60,size=144,half=9,friction={},rollFree=false}){
     const p={x:start.x,y:start.y,heading:start.heading},power={},at={},roll={},enc={},amps={},axis=['X','Y','Z'].includes(imu.axis)?imu.axis:'Z';let t=0,yaw=0,seed=12345,turnRate=0;
     const gauss=()=>{const u=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296);return Math.sqrt(-2*Math.log(u()+1e-12))*Math.cos(2*Math.PI*u());};
     const read=()=>wrap(yaw+(imu.drift||0)*t+(imu.noise?imu.noise*gauss():0));
@@ -669,6 +671,7 @@
         amps[n]=+(4*Math.abs(power[n])-2.5*Math.abs(eff)+.002).toFixed(3);
         roll[slot]=(roll[slot]||0)+(want-(roll[slot]||0))*Math.min(1,dt/.08);rolls[slot]=roll[slot];enc[n]+=roll[slot]*(truth.signs[n]===-1?-1:1)*dt*30;}
       const v=twistOf(wheels,rolls),h=rad(p.heading),before={...p};
+      if(rollFree)for(const n of Object.keys(power))if(!power[n]){const w=wheels.find(x=>x.key===truth.slots[n]);if(w){const r=rowOf(w);enc[n]+=(r[0]*v.vx+r[1]*v.vy+r[2]*v.w)*(truth.signs[n]===-1?-1:1)*dt*30;}}
       p.x+=(Math.cos(h)*v.vx-Math.sin(h)*v.vy)*dt;p.y+=(Math.sin(h)*v.vx+Math.cos(h)*v.vy)*dt;p.heading=wrap(p.heading+deg(v.w)*dt);
       if(p.x<half||p.x>size-half||p.y<half||p.y>size-half){p.x=Math.max(half,Math.min(size-half,p.x));p.y=Math.max(half,Math.min(size-half,p.y));}
       const dh=wrap(p.heading-before.heading);turnRate=dt>0?dh/dt:0;if(axis==='Z')yaw=wrap(yaw+dh*imu.reads*(imu.sign===-1?-1:1));}
