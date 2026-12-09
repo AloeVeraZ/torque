@@ -272,7 +272,7 @@
       const otherI2c=(m.i2c||[]).filter(d=>!used.has(`i2c:${d.n}`));
       if(other.length||otherI2c.length)cards.push(`<section class="cal-hub"><h3>On the robot</h3>${other.length?`<div class="cal-ports">${other.map(([f,n])=>tile(f,n,'')).join('')}</div>`:''}${otherI2c.length?`<div class="cal-port-group"><h4>I2C</h4><div class="cal-buses">${otherI2c.map(d=>`<div class="cal-port cal-bus"><div class="cal-port-head"><span class="cal-port-who"><b>${d.b===undefined?'I2C':`Bus ${d.b}`}</b></span></div>${onBus(d.n,'')}</div>`).join('')}</div></div>`:''}</section>`);
       // Live, but neither the read configuration nor the robot names a device: a sentence, not an empty page.
-      q('[data-debug-hubs]').innerHTML=cards.length?cards.join(''):'<p class="hint">The active robot configuration has no devices. Create one with Configure Robot in the Driver Station’s menu, then press Check again in Setup → Hubs.</p>';
+      q('[data-debug-hubs]').innerHTML=cards.length?cards.join(''):'<p class="hint">The active robot configuration has no devices. Create one in Setup → Configure, then press Check again in Setup → Hubs.</p>';
       q('[data-debug-tools]').hidden=true;
       for(const k of plot)host.querySelector(`[data-plot-key="${CSS.escape(k)}"]`)?.classList.add('plotted');
       paint(true);}

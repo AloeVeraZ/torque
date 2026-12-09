@@ -2204,7 +2204,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const host=calHost(),usb=host==='usb';for(const b of buttons)b.disabled=true;list.hidden=true;status(out,usb?'Reading the Control Hub on USB…':'Reading the Control Hub over its Wi-Fi…');const gen=setupGen;
     try{let read;try{read=usb?await api.robotLink('read-usb'):await api.robotLink('read-all',{host});}catch(e){return status(out,gen!==setupGen?HUB_UNPLUGGED:usb?`Plug the Control Hub into this computer with its USB-C data cable, turn the robot on and press this again. (${e.message})`:`The robot did not answer over its Wi-Fi. Check that this computer is still on the robot’s network, then press this again. (${e.message})`);}
       if(gen!==setupGen)return status(out,HUB_UNPLUGGED);
-      const name=read.active?.name||read.configurations[0];if(!name||!read.files?.[name])return status(out,'The Control Hub has no configuration yet. Make one in Configure Robot on the Driver Station (name each motor, servo and sensor), then press this again.');
+      const name=read.active?.name||read.configurations[0];if(!name||!read.files?.[name])return status(out,'The Control Hub has no configuration yet. Make one in Setup → Configure (name each motor, servo and sensor), then press this again.');
       let config;try{config=RobotConfig.parse(read.files[name]);}catch(e){return status(out,e.message);}
       setupRead=read;useHubConfig(config,{name,...(read.serial?{serial:read.serial}:{}),source:usb?'usb':'wifi',guessed:!!read.active?.guessed},out,list);}
     finally{for(const b of buttons)b.disabled=false;}}

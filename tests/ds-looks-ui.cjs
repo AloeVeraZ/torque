@@ -168,8 +168,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/ds-look
     await only(()=>ds.click('#looks-button'),()=>!document.querySelector('#looks-menu').hidden,'the looks menu');
     await only(()=>ds.click('#ds-more'),()=>!document.querySelector('#ds-menu').hidden,'the three-dot menu');
     await only(()=>ds.click('#teleop-list'),()=>!document.querySelector('#picker').hidden,'the op mode list');
-    await only(async()=>{await ds.click('#ds-more');await ds.click('#menu-gamepads');},()=>document.querySelector('#ds-dialog').open,'Gamepad assignment');
-    assert.match(await ds.locator('#dialog-text').textContent(),/^Click User 1 in the bar/);
+    await only(async()=>{await ds.click('#ds-more');await ds.click('#menu-about');},()=>document.querySelector('#ds-dialog').open,'About');
     await only(async()=>{await ds.click('#ds-more');await ds.click('#menu-settings');},()=>!document.querySelector('#ds-page').hidden,'Settings');
     // A page's own question: Configure Robot → New. It opens from Setup, not the menu.
     await ds.evaluate(()=>window.DeckDsPages.configure());await ds.locator('#page-actions button',{hasText:'New'}).waitFor();await ds.waitForFunction(()=>!document.querySelector('#page-actions button').disabled);

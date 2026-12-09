@@ -343,16 +343,30 @@ const stationOpen=()=>looksOpen()||!$('#ds-menu').hidden||!$('#picker').hidden||
 function menusChanged(){const open=stationOpen();if(open!==menusWere){menusWere=open;try{host?.menuOpen?.(open);}catch{}}}
 {const watch=new MutationObserver(menusChanged);for(const id of ['#ds-menu','#looks-menu','#picker','#ds-dialog','#page-ask','#ds-page'])watch.observe($(id),{attributes:true,attributeFilter:['hidden','open']});}
 // The Driver Hub's menu: Settings, Restart Robot, Program & Manage, Self Inspect and About. Configure Robot opens from Setup (host.onOpen).
-function restartRobot(){stopCountdown();session.restartRobot();toast('Restarting Robot');}
+// A robot that is not connected cannot be asked: the command would be dropped, so it is not said to be restarting.
+function restartRobot(){stopCountdown();if(session.state.connection!=='connected'){toast('The robot is not connected, so it cannot restart yet. Wait for Robot Connected, then choose Restart Robot again.',5000);return;}session.restartRobot();toast('Restarting Robot');}
 $('#menu-settings').onclick=()=>menu(()=>window.DeckDsPages.settings());
 $('#menu-restart').onclick=()=>menu(restartRobot);
 $('#menu-inspect').onclick=()=>menu(()=>window.DeckDsPages.inspect());
 $('#menu-manage').onclick=()=>menu(()=>{Promise.resolve(host.programAndManage?.()).catch(e=>toast(e.message));});
 $('#menu-camera').onclick=()=>menu(openCamera);
 $('#system-action').onclick=()=>void updateRobotController();
-$('#menu-update-rc').hidden=!host?.updateRobotController;$('#menu-update-rc').onclick=()=>menu(()=>void updateRobotController());
-$('#menu-about').onclick=()=>menu(()=>{aboutQuiet=false;session.requestAbout();const r=session.state.robot;showDialog('About',`Robot: ${info.name}\nAddress: ${info.host}\nRobocol: ${session.identity.version}${r?.sdk?`\nRobot Controller SDK: ${r.sdk}`:''}\n\nWaiting for the Robot Controller’s details…`);});
-$('#menu-gamepads').onclick=()=>menu(()=>showDialog('Gamepad assignment','Click User 1 in the bar, then press any button on the gamepad you want to use.\n\nPlug in a second gamepad and it becomes User 2. To pick which one, click User 2 and press a button on it.\n\nOn a handheld such as a Steam Deck, its own controls are User 1 to begin with. Otherwise User 1 is the first gamepad Torque finds.'));
+// Only over the USB cable: the app is installed with ADB (shown once boot knows the link).
+$('#menu-update-rc').hidden=true;$('#menu-update-rc').onclick=()=>menu(()=>void updateRobotController());
+// About: what the Robot Controller's web server says of itself (host.rcInfo), which answers over the cable or Wi-Fi with no Driver
+// Station link; where it does not answer, the Driver Station's own question (CMD_REQUEST_ABOUT_INFO) fills the dialog in.
+$('#menu-about').onclick=()=>menu(()=>void about());
+async function about(){
+  showDialog('About',`Robot: ${info.name}\nAddress: ${info.host}\n\nAsking the robot for its details…`);
+  const r=await Promise.resolve(host.rcInfo?.()).catch(()=>null);if(!$('#ds-dialog').open||$('#dialog-title').textContent!=='About')return;
+  if(!r){aboutQuiet=false;session.requestAbout();const s=session.state.robot;showDialog('About',`Robot: ${info.name}\nAddress: ${info.host}\nRobocol: ${session.identity.version}${s?.sdk?`\nRobot Controller SDK: ${s.sdk}`:''}\n\n${session.state.connection==='connected'?'Waiting for the Robot Controller’s details…':'The robot is not answering. Its details show here once it is connected.'}`);return;}
+  const hubs=(r.revHubNamesAndVersions||[]).map(h=>`${h.name||'Hub'} (address ${h.moduleAddress}): firmware ${h.firmwareVersion||'—'}${h.imuType&&h.imuType!=='NONE'?`, ${h.imuType} IMU`:''}`);
+  showDialog('About',[`Robot: ${r.deviceName||info.name}`,`Connected by: ${r.usb?'USB cable':`Wi-Fi, at ${info.host}`}`,`Robot Controller app: ${r.rcVersion||'—'} (SDK ${r.sdkVersion||'—'})`,
+    ...(r.isREVControlHub?[`Control Hub OS: ${r.chOsVersion||'—'}`]:[]),`Serial number: ${r.serialNumber||'—'}`,`Wi-Fi: ${r.networkName||r.deviceName||'—'}${r.currentChannel?.displayName?`, channel ${r.currentChannel.displayName}`:''}`,
+    `Active configuration: ${r.activeConfigName||'none'}`,...(hubs.length?['',...hubs]:[]),'',`Robocol: ${session.identity.version}`].join('\n'));
+}
+// Gamepad assignment starts User 1's, as clicking User 1 in the bar does: the next button pressed picks its gamepad.
+$('#menu-gamepads').onclick=()=>menu(()=>Promise.resolve(host.controllerCapture?.(1)).then(()=>toast('Press any button on the gamepad for User 1. For User 2, click User 2 in the bar and press a button on its gamepad.',6000),e=>toast(e.message)));
 $('#ds-close').hidden=!host?.closeRobot;$('#ds-fullscreen').hidden=!host?.fullscreen;
 $('#ds-close').onclick=()=>Promise.resolve(host.closeRobot()).catch(e=>toast(e.message));$('#ds-fullscreen').onclick=()=>Promise.resolve(host.fullscreen()).catch(e=>toast(e.message));
 // Fullscreen keeps the bar: the same button, where it was, takes the station out again. A page from the menu covers the
@@ -378,7 +392,7 @@ document.addEventListener('keydown',e=>{
 
 async function boot(){
   if(!host){$('#link-text').textContent='Driver Station Unavailable';$('#link-banner').className='banner bad';$('#status-line').textContent='Open this robot from Torque’s Drive page.';return;}
-  try{info={...info,...await host.info()};}catch{}if(overUsb()&&info.ssid)robotNetwork=info.ssid;
+  try{info={...info,...await host.info()};}catch{}if(overUsb()&&info.ssid)robotNetwork=info.ssid;$('#menu-update-rc').hidden=!host.updateRobotController||!overUsb();
   const applyTheme=t=>{if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;else delete document.documentElement.dataset.theme;};
   applyTheme(info.theme);host.onTheme?.(t=>{applyTheme(t);if(looksOpen())renderLooks();});
   // The theme Torque picked for this robot (docs/THEMES.md): colours, and a theme's picture and logo if it has them.

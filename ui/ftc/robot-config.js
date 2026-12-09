@@ -196,7 +196,7 @@
     for(const add of adds){if(seen.has(add.name))continue;seen.add(add.name);if(failed.has(add.name))continue;const family=portFamily(add.device);
       if(fixed.has(add.name)){assignments.push({...add,tag:tagFor(add),...fixed.get(add.name)});continue;}
       if(add.device==='imu'){const tag=IMU_TAGS[parent.imu],key=portKey(parent,'i2c',0,0);
-        if(!tag)problems.push(`Torque could not tell which IMU ${parent.name} has. Add it as "${add.name}" in Configure Robot on the Driver Station.`);
+        if(!tag)problems.push(`Torque could not tell which IMU ${parent.name} has. Add it as "${add.name}" in Setup → Configure.`);
         else if(used.has(key))problems.push(`I2C bus 0 of ${parent.name}, where its own IMU goes, is taken. Name the device there "${add.name}" in Configure Robot.`);
         else{used.set(key,add.name);assignments.push({...add,tag,module:parent,port:0,bus:0});}continue;}
       let placed=null;

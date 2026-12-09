@@ -326,9 +326,41 @@ function settings(){
   row('Show Robot Controller battery','Shows the Control Hub’s or phone’s battery level next to the robot battery.',toggle('showRcBattery','Show Robot Controller battery'));
   row('Autonomous timer on by default','Stops an Autonomous op mode after 30 seconds unless you turn the timer off.',toggle('autoTimer','Autonomous timer on by default'));
   rows.push(el('h3','set-group','Robot Controller'));
-  row('Robot Controller settings','Change the robot’s name, Wi-Fi password and Wi-Fi channel in Program & Manage → Manage.',button('Program & Manage','cfg-btn secondary',()=>Promise.resolve(ctx.host.programAndManage?.()).catch(e=>ctx.toast(e.message))));
+  void robotControllerRows(row('Robot Controller settings','Reading them from the robot…'),row);
   row('Restart Robot','Restarts the Robot Controller app, the same as Restart Robot in the menu.',button('Restart','cfg-btn secondary',()=>{ctx.restart();}));
   const list=el('div','set-list');list.append(...rows);$('#page-body').replaceChildren(list);
+}
+
+// A Control Hub's own settings, read from it and changed on it (ctx.host.rcInfo, rcNetwork): its name, which is also its Wi-Fi's,
+// a new Wi-Fi password and its channel, applied as Program & Manage → Manage applies them. A phone keeps its settings on the phone.
+async function robotControllerRows(at,row){
+  const info=await Promise.resolve(ctx.host.rcInfo?.()).catch(()=>null);if(!at.isConnected)return;
+  const manage=()=>button('Program & Manage','cfg-btn secondary',()=>Promise.resolve(ctx.host.programAndManage?.()).catch(e=>ctx.toast(e.message)));
+  const rows=[],put=(...a)=>{const r=row(...a);rows.push(r);return r;};
+  if(!info?.isREVControlHub){put('Robot Controller settings',info?'A Robot Controller phone keeps its name, Wi-Fi password and channel in its own Settings.':'The robot did not answer. Close Settings and open it again once the robot is connected.',info?manage():null);at.replaceWith(...rows);return;}
+  const field=(label,value='')=>{const i=el('input','set-field');i.value=value;i.spellcheck=false;i.setAttribute('aria-label',label);return i;};
+  const name=field('Robot name',info.deviceName||'');name.maxLength=32;
+  const pass=field('New Wi-Fi password');pass.type='password';pass.maxLength=63;pass.autocomplete='new-password';pass.placeholder='Leave empty to keep it';
+  const chan=el('select','cfg-type');chan.setAttribute('aria-label','Wi-Fi channel');
+  for(const c of info.availableChannels||[])chan.append(new Option(/GHz/.test(c.displayName)?c.displayName:`${c.displayName} (${c.band==='BAND_5_GHZ'?'5':'2.4'} GHz)`,c.name));
+  chan.value=info.currentChannel?.name||'';
+  put('Robot name','The Control Hub’s name, and its Wi-Fi network’s. 2 to 32 characters, no spaces.',name);
+  put('New Wi-Fi password','8 to 63 characters. Leave it empty to keep the password the robot has.',pass);
+  put('Wi-Fi channel','Auto picks the clearest channel each time the robot starts.',chan);
+  const apply=button('Apply','cfg-btn primary',async()=>{
+    const values={name:name.value.trim(),password:pass.value,channel:chan.value},renamed=values.name!==info.deviceName;
+    if(values.name.length<2||values.name.length>32||/\s/.test(values.name)){ctx.toast('The robot name must be 2 to 32 characters, with no spaces.');name.focus();return;}
+    if(values.password&&(values.password.length<8||values.password.length>63)){ctx.toast('The Wi-Fi password must be 8 to 63 characters.');pass.focus();return;}
+    if(!renamed&&!values.password&&values.channel===(info.currentChannel?.name||'')){ctx.toast('Nothing has changed.');return;}
+    const wifi=renamed?values.name:info.deviceName;
+    if(!await ask2({title:'Change the robot’s Wi-Fi?',text:`The robot’s Wi-Fi restarts with the new settings. Anything on it over Wi-Fi, a Driver Hub too, drops off and has to join ${wifi} again.${values.password?' Torque remembers the new password.':''}`,ok:'Apply'}))return;
+    apply.disabled=true;
+    try{const done=await ctx.host.rcNetwork(values);info.deviceName=done.name;info.currentChannel={name:values.channel};pass.value='';
+      ctx.toast(`The robot’s Wi-Fi is restarting as ${done.name}.`);}
+    catch(e){ctx.toast(e.message);}finally{apply.disabled=false;}});
+  put('Apply these settings','The robot keeps them when it restarts.',apply);
+  put('Everything else','Logs, updates, webcam calibration, Blocks and OnBot Java are in Program & Manage.',manage());
+  at.replaceWith(...rows);
 }
 
 // ---- Self Inspect -------------------------------------------------------------------------------------------------------

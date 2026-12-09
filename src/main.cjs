@@ -416,13 +416,21 @@ async function wifiHandoff(socket){
 // replaced and comes back once it is running again (usbRelink).
 ipcMain.handle('ftc-rc-update',async(e,options)=>{fromDs(e);if(!(bridge instanceof UsbFtcSocket))throw Error('Plug the Control Hub into this computer with a USB-C data cable to update its Robot Controller app. Torque updates it over the cable.');
   const contents=e.sender;return robotLink.usbUpdateController({replace:options?.replace===true,expect:typeof options?.serial==='string'&&options.serial?options.serial:undefined,cache:path.join(app.getPath('userData'),'rc-apk'),progress:text=>{try{contents.send('ftc-rc-progress',String(text));}catch{}}});});
-// Program & Manage: the Robot Controller's own web interface (port 8080) over the existing website bridge.
+// What the robot's pages hand over (Download Logs, a Blocks or OnBot Java download) goes straight into this computer's Downloads
+// folder, never over a file already there, and is shown in its folder once saved: Program & Manage covers Torque's own notices.
+const downloadSessions=new WeakSet();
+function saveDownloads(session){if(downloadSessions.has(session))return;downloadSessions.add(session);
+  session.on('will-download',(_e,item)=>{const dir=app.getPath('downloads'),name=path.basename(item.getFilename()||'download').replace(/^\.+/,'')||'download',ext=path.extname(name),stem=name.slice(0,name.length-ext.length);
+    let file=path.join(dir,name);for(let n=1;fs.existsSync(file);n++)file=path.join(dir,`${stem} (${n})${ext}`);item.setSavePath(file);
+    item.once('done',(_d,done)=>{if(done==='completed'){shell.showItemInFolder(file);emit('notice',`${path.basename(file)} is saved in your Downloads folder.`);}else emit('notice',`${path.basename(file)} did not download.`);});});}
+// Program & Manage: the Robot Controller's own web interface (port 8080, its WebSocket 8081) over the website bridge.
 async function openManager(){
   if(!(bridge instanceof FtcSocket))throw Error('Program & Manage is available for FTC robots.');await closeManager();
   const usbPort=bridge instanceof UsbFtcSocket?(await robotLink.usbForward()).port:null;
-  const proxy=new RobotProxy(usbPort?`http://127.0.0.1:${usbPort}/`:`http://${bridge.host.includes(':')?`[${bridge.host}]`:bridge.host}:8080/`),localUrl=await proxy.start();
+  // Its pages open a WebSocket one port above their own (8081; over the cable, the forward's next port, robotLink.usbForward).
+  const proxy=new RobotProxy(usbPort?`http://127.0.0.1:${usbPort}/`:`http://${bridge.host.includes(':')?`[${bridge.host}]`:bridge.host}:8080/`,{wsPort:usbPort?usbPort+1:8081}),localUrl=await proxy.start();
   const view=new WebContentsView({webPreferences:{partition:`persist:robot-manage-${createHash('sha256').update(bridge.host).digest('hex')}`,additionalArguments:robotArguments(),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
-  touchSession(view.webContents.session);
+  touchSession(view.webContents.session);saveDownloads(view.webContents.session);
   managerView=view;managerProxy=proxy;win.contentView.addChildView(view);lockDown(view.webContents,url=>{try{return new URL(url).origin===proxy.origin;}catch{return false;}});
   if(state.robotFullscreen&&robotExitView){win.contentView.removeChildView(robotExitView);win.contentView.addChildView(robotExitView);}
   robotEscape(view.webContents);
@@ -476,6 +484,21 @@ ipcMain.handle('ftc-device-photos',async e=>{fromDs(e);return photos().prefetch(
 // Self Inspect → Inspect Driver Station: a Driver Hub plugged into this computer, read over ADB (nothing is changed on it).
 ipcMain.handle('ftc-inspect-driver-hub',async e=>{fromDs(e);try{return await robotLink.inspectDriverHub();}catch(err){return {found:false,error:err.message};}});
 ipcMain.handle('ftc-rc-hubs',async e=>{fromDs(e);if(!(bridge instanceof FtcSocket))return [];return robotLink.rcHubs(bridge instanceof UsbFtcSocket?'usb':bridge.host);});
+// The open robot's Robot Controller details for the station's Settings and About (rcInfo, without its Wi-Fi password); null when it does not answer.
+const rcHost=()=>bridge instanceof UsbFtcSocket?'usb':bridge.host;
+ipcMain.handle('ftc-rc-info',async e=>{fromDs(e);if(!(bridge instanceof FtcSocket))return null;const info=await robotLink.rcInfo(rcHost());if(!info)return null;
+  const {passphrase,...shown}=info;return {...shown,usb:bridge instanceof UsbFtcSocket};});
+// Settings → Robot Controller on a Control Hub: its name, Wi-Fi password and channel, applied as Manage applies them. Torque keeps the
+// password the hub now has (robotWifi), and robots saved on its old network move to the new one, so a later join needs nothing typed.
+ipcMain.handle('ftc-rc-network',async(e,values)=>{fromDs(e);if(!(bridge instanceof FtcSocket))throw Error('No FTC robot is open.');
+  const host=rcHost(),before=await robotLink.rcInfo(host);if(!before)throw Error('The robot did not answer. Check that it is connected, then try again.');
+  if(!before.isREVControlHub)throw Error('A Robot Controller phone keeps its own Wi-Fi settings: change them on the phone.');
+  const name=String(values?.name??'').trim(),password=typeof values?.password==='string'?values.password:'';
+  await robotLink.rcNetworkSettings(host,{name,password,channel:typeof values?.channel==='string'?values.channel:''});
+  const old=before.networkName||before.deviceName,pass=password||before.passphrase;robotWifi.set(name,pass);
+  if(old&&old!==name)for(const r of library.list().filter(r=>r.ssid===old)){const moved=library.upsert({...r,ssid:name});library.updateTitle(moved.id,name);}
+  if(bridge instanceof UsbFtcSocket){if(cableHub)cableHub={...cableHub,...robotLink.wifiOf({deviceName:name,networkName:name,passphrase:pass})};usbName=name;toDs(robotView,'ftc-robot-name',name);}
+  update();return {name,renamed:old!==name,newPassword:!!password};});
 // Configure Robot's wiring notes (a motor's gearbox, whether its encoder cable is in) by robot and configuration: the robot
 // sends configurations without them. notes: set (an empty object removes); omitted: read.
 ipcMain.handle('ftc-wiring-notes',async(e,{robot,name,notes}={})=>{fromDs(e);const file=path.join(app.getPath('userData'),'wiring-notes.json'),key=`${String(robot||'').slice(0,80)}\n${String(name||'').slice(0,80)}`;

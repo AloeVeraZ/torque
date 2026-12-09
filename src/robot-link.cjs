@@ -82,11 +82,24 @@ async function scanHubs(ask,host){
   const live=await rcHubs(host),found=RobotConfig.withLiveHubs(portals,live).filter(p=>p.modules.length);
   return RobotConfig.unknownImus(found)?RobotConfig.withImus(found,live):found;
 }
+// Where the Robot Controller's web server is: through ADB's forward over the cable ('usb'), else port 8080 at the address.
+const rcAt=async host=>host==='usb'?{host:'127.0.0.1',port:(await usbForward()).port}:{host:checkHost(host),port:8080};
 // The Robot Controller's own details from its web server (/js/rcInfo.json), over the cable ('usb') or at an address; null when it cannot be read.
 async function rcInfo(host,{timeout=4000}={}){
-  try{const at=host==='usb'?{host:'127.0.0.1',port:(await usbForward()).port}:{host:checkHost(host),port:8080};
+  try{const at=await rcAt(host);
     const r=await request(at.host,'GET','/js/rcInfo.json',undefined,{port:at.port,timeout}),info=r.status===200?JSON.parse(r.text):null;
     return info&&typeof info==='object'?info:null;}catch{return null;}
+}
+// Changes a Control Hub's own Wi-Fi as Program & Manage → Manage does (POST /changeNetworkSettings): its name, which is also its
+// network's (2 to 32 characters, no spaces), a new password (8 to 63 characters; none keeps the one it has) and a channel by its
+// name in rcInfo's availableChannels. The hub's Wi-Fi restarts with them, so over Wi-Fi the answer may never come: that counts as sent.
+async function rcNetworkSettings(host,{name,password='',channel=''}={}){
+  name=String(name??'').trim();if(name.length<2||name.length>32||/\s/.test(name))throw Error('The robot name must be 2 to 32 characters, with no spaces.');
+  if(password&&!/^[\x20-\x7e]{8,63}$/.test(password))throw Error('The Wi-Fi password must be 8 to 63 letters, numbers or symbols.');
+  const at=await rcAt(host),body=[['name',name],...(password?[['password',password]]:[]),...(channel?[['channelName',String(channel)]]:[])].map(([k,v])=>`${k}=${encodeURIComponent(v)}`).join('&');
+  let r;try{r=await request(at.host,'POST','/changeNetworkSettings',body,{port:at.port,timeout:15000});}catch(e){if(host==='usb')throw e;return {sent:true};}
+  if(r.status!==200)throw Error(`The robot did not take the new Wi-Fi settings${r.text?`: ${r.text}`:'.'}`);
+  return {sent:true};
 }
 // The hubs the Robot Controller's web server lists (revHubNamesAndVersions); none when it cannot be read.
 async function rcHubs(host){const hubs=(await rcInfo(host))?.revHubNamesAndVersions;return Array.isArray(hubs)?hubs:[];}
@@ -721,4 +734,4 @@ async function usbLink(options){const ports=await usbForward(options);await Prom
 async function usbUpdateController({run,expect,...options}={}){const {serial}=await usbForward({run});
   if(expect&&expect!==serial)throw Error('A different Control Hub is plugged in now. Nothing was changed on it: press Update again for this one.');
   return require('./rc-update.cjs').update({serial,adb:(args,o)=>adb(args,{run,...o}),controller:s=>usbController(s,{run,wait:90000}),...options});}
-module.exports={OWN,ownDay,ownName,ownSource,ownFile,isOff,switchOff,NOT_ANSWERING,RETIRED_FILES,retiredOwn,retiredSeen,opModeNameIn,servoTestName,relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,rcInfo,rcWifi,wifiOf,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};
+module.exports={OWN,ownDay,ownName,ownSource,ownFile,isOff,switchOff,NOT_ANSWERING,RETIRED_FILES,retiredOwn,retiredSeen,opModeNameIn,servoTestName,relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,rcInfo,rcNetworkSettings,rcWifi,wifiOf,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};

@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('ftcHost',{
   saveFile:file=>ipcRenderer.invoke('ftc-save-file',file),
   wiringNotes:request=>ipcRenderer.invoke('ftc-wiring-notes',request),
   rcHubs:()=>ipcRenderer.invoke('ftc-rc-hubs'),
+  rcInfo:()=>ipcRenderer.invoke('ftc-rc-info'),
+  rcNetwork:values=>ipcRenderer.invoke('ftc-rc-network',values),
   onOpen:fn=>listen('ftc-open',fn),
   updateRobotController:(options,progress)=>{const off=progress?listen('ftc-rc-progress',progress):()=>{};return ipcRenderer.invoke('ftc-rc-update',options).finally(off);},
   onRobotName:fn=>listen('ftc-robot-name',fn),

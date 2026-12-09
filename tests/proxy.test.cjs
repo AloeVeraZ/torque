@@ -17,3 +17,16 @@ test('foreign origins cannot use the bridge to reach the robot',async t=>{let ca
 test('camera streams start before the upstream response ends',async t=>{
   const f=await setup(t,(_q,r)=>{r.writeHead(200,{'Content-Type':'multipart/x-mixed-replace; boundary=frame'});r.write('--frame\r\n');const timer=setInterval(()=>r.write('frame data\r\n'),20);r.on('close',()=>clearInterval(timer));});const response=await fetch(f.url);const reader=response.body.getReader();assert.ok((await reader.read()).value.length>0);await reader.cancel();
 });
+test('an FTC page\'s WebSocket, one port above the page, reaches the robot\'s WebSocket port; other origins do not',async t=>{
+  const net=require('node:net'),pages=http.createServer((_q,r)=>r.end('page'));let seen=null;
+  const ws=http.createServer(),held=[];ws.on('upgrade',(req,s)=>{seen=req.headers;held.push(s);s.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');s.on('data',d=>s.write(d));});
+  await Promise.all([pages,ws].map(s=>new Promise(r=>s.listen(0,'127.0.0.1',r))));
+  const bridge=new RobotProxy(`http://127.0.0.1:${pages.address().port}`,{wsPort:ws.address().port}),url=await bridge.start(),port=new URL(url).port*1+1;
+  t.after(async()=>{await bridge.close();for(const s of held)s.destroy();for(const s of [pages,ws]){s.closeAllConnections?.();await new Promise(r=>s.close(r));}});
+  const ask=origin=>new Promise(done=>{const c=net.connect(port,'127.0.0.1',()=>c.write(`GET /ws HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nOrigin: ${origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n`));let got='';
+    c.on('data',d=>{got+=d;if(got.includes('\r\n\r\n')&&!got.includes('ping'))c.write('ping');if(got.endsWith('ping')){c.destroy();done(got);}});c.on('close',()=>done(got));c.on('error',()=>done(got));});
+  const answer=await ask(bridge.origin);assert.match(answer,/^HTTP\/1.1 101/);assert.ok(answer.endsWith('ping'),'frames pass both ways');
+  assert.equal(seen.host,`127.0.0.1:${ws.address().port}`);assert.equal(seen.origin,`http://127.0.0.1:${pages.address().port}`);
+  seen=null;assert.equal(await ask('https://unrelated.example'),'');assert.equal(seen,null,'a foreign page never reaches the robot');
+  assert.equal(await(await fetch(url)).text(),'page');
+});
