@@ -144,19 +144,24 @@ function closeWifiPicker(){clearTimeout(wifiRescanTimer);if($('#wifi-popover').h
 function selectNetwork(ssid){selectedNetwork=ssid;renderNetworks();}
 function renderNetworks(){
   const current=wifi.connected&&!wifi.nameHidden?wifi.ssid:'';
-  const others=nearbyNetworks.filter(n=>n.ssid!==current).sort((a,b)=>Number(!!b.saved)-Number(!!a.saved));
-  const networks=current?[nearbyNetworks.find(n=>n.ssid===current)||{ssid:current},...others]:others;
-  const rows=networks.map(n=>{
+  // Known networks (the one this computer is on, then those saved on it or given by a robot over its cable) above the others, in
+  // one list that scrolls. Each keeps the order the scan gave it, so rows do not jump under the pointer.
+  const others=nearbyNetworks.filter(n=>n.ssid!==current);
+  const known=[...(current?[nearbyNetworks.find(n=>n.ssid===current)||{ssid:current}]:[]),...others.filter(n=>n.saved)],unknown=others.filter(n=>!n.saved);
+  const row=n=>{
     let b=wifiRows.get(n.ssid);if(!b){b=el('button','wifi-row');b.type='button';b.setAttribute('role','option');const name=el('div');name.append(el('strong','',n.ssid),el('small'));b.append(name,$('#network-chip .network-icon').cloneNode(true));b.onclick=()=>selectNetwork(n.ssid);wifiRows.set(n.ssid,b);}
     const connected=n.ssid===current,selected=selectedNetwork===n.ssid;
     b.classList.toggle('active',connected);b.classList.toggle('selected',selected);attrIf(b,'aria-selected',String(selected));
     const bars=connected?wifi.bars??n.bars:n.bars;
     drawWifiBars(b,bars);putIf(b,'title',bars?`${bars} of 4 signal bars`:'');
     const secured=n.security&&!['--','open','none'].includes(n.security.trim().toLowerCase());
-    putIf(b.querySelector('small'),'textContent',connected?'Connected':n.saved?'Saved on this device':secured?'Secured':'Open network');return b;
-  });
+    putIf(b.querySelector('small'),'textContent',connected?'Connected':secured?'Secured':'Open network');return b;
+  };
+  const rows=[];
+  for(const [group,networks] of [[$('#wifi-known'),known],[$('#wifi-other'),unknown]]){
+    group.hidden=!networks.length;const mine=networks.map(row);rows.push(...mine);
+    mine.forEach((b,i)=>{const at=group.children[i+1];if(at!==b)group.insertBefore(b,at||null);});}
   for(const [ssid,b] of wifiRows)if(!rows.includes(b)){b.remove();wifiRows.delete(ssid);}
-  const list=$('#wifi-list');rows.forEach((b,i)=>{if(list.children[i]!==b)list.insertBefore(b,list.children[i]||null);});
   if(!wifiRows.has(selectedNetwork))selectedNetwork=null;
   $('#wifi-connect-panel').hidden=!selectedNetwork;
   if(selectedNetwork){putIf($('#wifi-selection'),'textContent',selectedNetwork);putIf($('#join-network'),'textContent',selectedNetwork===current?'Disconnect':'Connect');}

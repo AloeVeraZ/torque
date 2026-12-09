@@ -51,7 +51,21 @@ const root=path.join(__dirname,'..'),out=process.env.DECK_WIFI_OUT;if(out)fs.mkd
     await page.waitForFunction(s=>document.querySelector('#network-chip span').textContent===(s||'Connect to Wi-Fi'),ssid);
   };
   await external('');await chip.click();await row('Robotics Lab').click();
-  assert.match(await row('Robotics Lab').innerText(),/Saved on this device/);
+  assert.equal(await row('Robotics Lab').evaluate(b=>b.closest('[role=group]').id),'wifi-known','a saved network is under Known networks');
+  assert.equal(await row('Workshop').evaluate(b=>b.closest('[role=group]').id),'wifi-other','one not saved is under Other networks');
+  assert.deepEqual(await picker.locator('.wifi-group:not([hidden]) h3').allTextContents(),['Known networks','Other networks']);
+  // A long list: the known networks first, then the rest, in one list that the wheel scrolls without closing it.
+  const scanned=await page.evaluate(()=>nearbyNetworks);
+  const many=[{ssid:'Robotics Lab',security:'WPA2',bars:3,saved:true},...Array.from({length:18},(_,i)=>({ssid:'Nearby '+(i+1),security:'WPA2',bars:1+i%4,saved:i%6===0})),{ssid:'Workshop',security:'WPA2',bars:3}];
+  await page.evaluate(list=>showNearby(list),many);
+  assert.deepEqual((await picker.locator('#wifi-known [role=option] strong').allTextContents()),['Robotics Lab','Nearby 1','Nearby 7','Nearby 13']);
+  assert.equal(await picker.locator('#wifi-other [role=option]').count(),16);
+  const list=picker.locator('#wifi-list');assert.ok(await list.evaluate(l=>l.scrollHeight>l.clientHeight+100),'more networks than fit');
+  await list.hover();await page.mouse.wheel(0,2000);await page.waitForFunction(()=>{const l=document.querySelector('#wifi-list');return l.scrollTop+l.clientHeight>=l.scrollHeight-2;});
+  assert.ok(await picker.isVisible(),'scrolling keeps the list open');assert.ok(await row('Workshop').isVisible(),'the last network can be reached');
+  if(out)await picker.screenshot({path:path.join(out,'list-scrolled.png')});
+  await page.evaluate(list=>{showNearby(list);document.querySelector('#wifi-list').scrollTop=0;},scanned);
+  if(out)await picker.screenshot({path:path.join(out,'list-grouped.png')});
   assert.equal(await action.innerText(),'Connect');await action.click();await picker.waitFor({state:'hidden'});
   // A join passes the password a robot gave over its cable; Torque has none for these networks.
   assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.joins),[['Robotics Lab',{password:''}]]);

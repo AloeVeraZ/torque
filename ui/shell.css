@@ -76,6 +76,9 @@
   /* Checking for updates: the icon's arrow turns round its clock hands (about the icon's middle, 12 12). */
   .update-icon:is([data-state=checking], [data-checking]) .ui-icon > path:first-child { transform-origin: 12px 12px; animation: busy-turn var(--dur-turn) linear infinite; }
   .wifi-list { display: flex; flex-direction: column; gap: 2px; max-height: min(300px, 46vh); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y pinch-zoom; }
+  .wifi-group { display: flex; flex-direction: column; gap: 2px; }
+  .wifi-group h3 { margin: 0; padding: 8px 10px 4px; color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
+  .wifi-group:not([hidden]) + .wifi-group:not([hidden]) { margin-top: 6px; border-top: 1px solid var(--line); }
   .wifi-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 0 10px; border: 0; background: none; text-align: left; animation: rise-in var(--dur-3) var(--ease-out) both; }
   .wifi-row > div { min-width: 0; }
   .wifi-row > span { flex-shrink: 0; color: var(--quiet); font-size: var(--text-sm); }
