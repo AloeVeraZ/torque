@@ -53,7 +53,8 @@ const root=path.join(__dirname,'..'),out=process.env.DECK_WIFI_OUT;if(out)fs.mkd
   await external('');await chip.click();await row('Robotics Lab').click();
   assert.match(await row('Robotics Lab').innerText(),/Saved on this device/);
   assert.equal(await action.innerText(),'Connect');await action.click();await picker.waitFor({state:'hidden'});
-  assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.joins),[['Robotics Lab']]);
+  // A join passes the password a robot gave over its cable; Torque has none for these networks.
+  assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.joins),[['Robotics Lab',{password:''}]]);
   assert.equal(await app.evaluate(()=>globalThis.wifiFixture.systemOpens),0);
   await chip.click();await row('Robotics Lab').click();assert.equal(await action.innerText(),'Disconnect');
   await external('Workshop');assert.equal(await action.innerText(),'Connect');assert.match(await row('Workshop').innerText(),/Connected/);
@@ -66,12 +67,20 @@ const root=path.join(__dirname,'..'),out=process.env.DECK_WIFI_OUT;if(out)fs.mkd
   await page.evaluate(()=>deck.network());await chip.click();
   const hiddenDisconnect=picker.getByRole('button',{name:'Disconnect Wi-Fi',exact:true});
   await hiddenDisconnect.waitFor();
+  assert.equal(await picker.locator('#wifi-location').isVisible(),false,'no Location Services button where the device gives no reason');
+  // A Mac whose Torque Wi-Fi app may not use Location Services: the panel says where to allow it, and its button opens that page.
+  await app.evaluate(({shell})=>{const f=globalThis.wifiFixture;f.opened=[];shell.openExternal=async url=>{f.opened.push(url);};f.status={...f.status,location:'denied'};});
+  await page.evaluate(()=>deck.network());
+  const allow=picker.getByRole('button',{name:'Open Location Services',exact:true});await allow.waitFor();
+  assert.match(await page.locator('#wifi-summary').innerText(),/Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services\.$/);
   assert.match(await page.locator('#drive-wifi-status').innerText(),/^Wi-Fi connected\./);
   assert.ok(await chip.evaluate(button=>button.hasAttribute('data-signal-unknown')),'connected icon stays visible without signal data');
   const rects=await picker.locator('button:visible').evaluateAll(buttons=>buttons.map(button=>{
     const {left,right}=button.getBoundingClientRect();return {label:button.textContent,left,right};
   }));
   for(const {label,left,right} of rects)assert.ok(left>=0&&right<=360&&right>left,label+' fits the 360px picker');
+  await allow.click();for(let i=0;i<60&&!(await app.evaluate(()=>globalThis.wifiFixture.opened.length));i++)await page.waitForTimeout(50);
+  assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.opened),['x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices']);
   await hiddenDisconnect.click();await picker.waitFor({state:'hidden'});
   assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.disconnects.at(-1)),{device:'en0',ssid:''});
   await page.waitForFunction(()=>document.querySelector('#network-chip').getAttribute('aria-label').startsWith('Wi-Fi not connected'));
@@ -86,7 +95,7 @@ const root=path.join(__dirname,'..'),out=process.env.DECK_WIFI_OUT;if(out)fs.mkd
   await external('Robotics Lab');assert.ok(await dialog.isVisible(),'waits for the requested network');
   await external('Workshop');await dialog.waitFor({state:'hidden'});
   assert.equal(await app.evaluate(()=>globalThis.wifiFixture.systemOpens),3);
-  assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.joins),[['Robotics Lab'],['Workshop'],['Workshop']]);
+  assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.joins),[['Robotics Lab',{password:''}],['Workshop',{password:''}],['Workshop',{password:''}]]);
   await page.evaluate(()=>requestSystemWifi('Workshop',{id:'saved-robot'}));
   await app.evaluate(()=>{globalThis.wifiFixture.status={available:true,native:true,connected:true,nameHidden:true,ssid:'',device:'en0'};});
   await page.evaluate(()=>deck.network());

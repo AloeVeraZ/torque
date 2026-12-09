@@ -168,7 +168,8 @@ def mac(arch):
                     p=plistlib.loads(data);p.update(CFBundleName='Torque',CFBundleDisplayName='Torque',CFBundleIdentifier='dev.deckdriverstation.app',CFBundleShortVersionString=VERSION,CFBundleVersion=VERSION,CFBundleIconFile='deck.icns',NSLocalNetworkUsageDescription='Connect to the robot websites you select on your local Wi-Fi network.',NSCameraUsageDescription='Torque uses a camera over the field to track the robot in Calibrate → Field camera.');data=plistlib.dumps(p)
                 info=zipfile.ZipInfo(name,e.date_time);info.external_attr=e.external_attr;info.create_system=3;info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,data)
         for src,relative in app_files():
-            info=zipfile.ZipInfo(bundle+'/Contents/Resources/app/'+relative);info.create_system=3;info.external_attr=0o100644<<16;info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,src.read_bytes())
+            # The Torque Wi-Fi app (src/mac-wifi) runs on its own, so its program keeps the right to run.
+            info=zipfile.ZipInfo(bundle+'/Contents/Resources/app/'+relative);info.create_system=3;info.external_attr=(0o100755 if relative.startswith('src/mac-wifi/TorqueWiFi.app/Contents/MacOS/') else 0o100644)<<16;info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,src.read_bytes())
         for src,relative,executable in java_files('darwin-arm64'):
             info=zipfile.ZipInfo(bundle+'/Contents/Resources/runtime-java/'+relative);info.create_system=3;info.external_attr=(0o100755 if executable else 0o100644)<<16;info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,src.read_bytes())
         z.write(ROOT/'ui'/'icon.icns',bundle+'/Contents/Resources/deck.icns')
@@ -188,6 +189,7 @@ def mac(arch):
         assert {n.split('/',1)[0] for n in z.namelist()}=={bundle},'the Mac download holds only Torque.app'
         assert z.getinfo(bundle+'/Contents/MacOS/Electron').external_attr>>16&0o111
         assert z.getinfo(bundle+'/Contents/Resources/runtime-java/bin/java').external_attr>>16&0o111
+        assert z.getinfo(bundle+'/Contents/Resources/app/src/mac-wifi/TorqueWiFi.app/Contents/MacOS/torque-wifi').external_attr>>16&0o111
         assert plistlib.loads(z.read(bundle+'/Contents/Info.plist'))['CFBundleIdentifier']=='dev.deckdriverstation.app'
     finish(file);latest(file)
 def main():

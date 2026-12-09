@@ -70,6 +70,34 @@ test('macOS uses reported SSIDs only and keeps robot subnet routing separate fro
   const win=new Network({platform:'win32',runner:async()=>({stdout:'    Name : Wi-Fi\n    SSID : Home\n    Signal : 62%'})});
   assert.equal((await win.status()).bars,3);
 });
+// macOS 14.4 and later hide the network's name from every command unless the app asking may use Location Services. The Torque
+// Wi-Fi app (src/mac-wifi) may, once the user allows it; it is started through open and writes what it saw to the file it is given.
+test('macOS names the network through the Torque Wi-Fi app, and says why when it cannot',async()=>{
+  const fs=require('node:fs');
+  const mac=helper=>{const calls=[];const net=new Network({platform:'darwin',macHelper:'/Apps/TorqueWiFi.app',interfaces:()=>({en0:[{family:'IPv4',internal:false,address:'192.168.1.20'}]}),runner:async(f,a,o)=>{calls.push({f,a,timeout:o.timeout});
+    if(f==='/usr/bin/open'){if(helper)fs.writeFileSync(a.at(-1),JSON.stringify(helper));return {stdout:''};}
+    return {stdout:a[0]==='-listallhardwareports'?'Hardware Port: Wi-Fi\nDevice: en0\n':a[0]==='-getairportnetwork'?'You are not associated with an AirPort network.':f==='/usr/bin/osascript'?'{"rssi":-60,"channel":6,"name":""}':f==='/usr/sbin/ipconfig'?'  LinkStatusActive : TRUE\n  SSID : <redacted>':''};}});return {net,calls};};
+  const allowed=mac({location:'allowed',ssid:'Home',rssi:-50,channel:36,device:'en0'}),named=await allowed.net.status();
+  assert.equal(named.ssid,'Home');assert.equal(named.connected,true);assert.equal(named.bars,4);assert.equal(named.nameHidden,undefined);assert.equal(named.location,undefined);
+  const open=allowed.calls.find(c=>c.f==='/usr/bin/open');assert.deepEqual(open.a.slice(0,5),['-W','-g','-n','/Apps/TorqueWiFi.app','--args']);assert.ok(!open.a.includes('--ask'),'a status read never asks');
+  assert.ok(!allowed.calls.some(c=>c.f==='/usr/bin/osascript'||c.a[0]==='-getairportnetwork'),'nothing else is asked once the app has named it');
+  assert.ok(!fs.existsSync(open.a.at(-1)),'its file is removed');
+  for(const location of ['ask','denied','off']){const hidden=await mac({location,rssi:-50,channel:36,device:'en0'}).net.status();
+    assert.equal(hidden.nameHidden,true);assert.equal(hidden.ssid,'');assert.equal(hidden.location,location,'the reason the name is hidden');assert.equal(hidden.bars,3,'the signal from the system');}
+  const gone=await mac(null).net.status();assert.equal(gone.nameHidden,true);assert.equal(gone.location,undefined,'an app that says nothing gives no reason');
+  const other=await mac({location:'allowed',ssid:'Elsewhere',device:'en1'}).net.status();assert.equal(other.ssid,'','another Wi-Fi device’s network is not this one’s');
+  const ask=mac({location:'allowed',ssid:'Home',device:'en0'});assert.equal((await ask.net.macWifi({ask:true})).location,'allowed');
+  const asked=ask.calls.find(c=>c.f==='/usr/bin/open');assert.ok(asked.a.includes('--ask'));assert.ok(asked.timeout>=120000,'the user has time to answer');
+  assert.equal(await new Network({platform:'darwin',runner:async()=>({stdout:''})}).macWifi(),null,'a test runner never starts the real app');
+  // A read that leaves the name out keeps the one just seen while this computer's address holds; a new address is a new network.
+  let said={location:'allowed',ssid:'Home',device:'en0'},ip='192.168.1.20';
+  const steady=new Network({platform:'darwin',macHelper:'/Apps/TorqueWiFi.app',interfaces:()=>({en0:[{family:'IPv4',internal:false,address:ip}]}),runner:async(f,a)=>{
+    if(f==='/usr/bin/open'){fs.writeFileSync(a.at(-1),JSON.stringify(said));return {stdout:''};}
+    return {stdout:a[0]==='-listallhardwareports'?'Hardware Port: Wi-Fi\nDevice: en0\n':f==='/usr/bin/osascript'?'{"rssi":-60,"channel":6,"name":""}':f==='/usr/sbin/ipconfig'?'  LinkStatusActive : TRUE':''};}});
+  assert.equal((await steady.status()).ssid,'Home');
+  said={location:'allowed',device:'en0'};const kept=await steady.status();assert.equal(kept.ssid,'Home');assert.equal(kept.nameHidden,undefined);
+  ip='10.0.0.7';const moved=await steady.status();assert.equal(moved.ssid,'');assert.equal(moved.nameHidden,true,'another address is not the network named before');
+});
 test('macOS reports the Wi-Fi link when the SSID command fails and no signal is published',async()=>{
   let link='TRUE';
   const n=new Network({platform:'darwin',interfaces:()=>({}),runner:async(file,args)=>{

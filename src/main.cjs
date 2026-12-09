@@ -259,8 +259,12 @@ function robotEscape(contents){keys(contents);contents.on('dom-ready',()=>sendTo
 handle('robot-fullscreen',setRobotFullscreen);
 ipcMain.handle('robot-fullscreen-exit',async e=>{if(e.sender!==robotExitView?.webContents||e.senderFrame!==e.sender.mainFrame)throw Error('Only the fullscreen exit button can restore this view.');await setRobotFullscreen(false);});
 async function refreshNetwork(){return applyNetworkStatus(await network.status());}
+// macOS hides the network's name until the Torque Wi-Fi app may use Location Services: Torque asks once a run, the first time the
+// name is hidden and nobody has answered yet (network.macWifi). An answer of no stands until changed in System Settings.
+let locationAsked=false;
 async function applyNetworkStatus(next){
   const previous=currentNetwork;currentNetwork=next;
+  if(next.nameHidden&&next.location==='ask'&&!locationAsked){locationAsked=true;void network.macWifi({ask:true}).then(()=>refreshNetwork()).catch(()=>{});}
   if(previous&&(next.ssid!==previous.ssid||next.device!==previous.device))finding?.abort();
   // A robot on the USB cable does not care which Wi-Fi this computer is on.
   const expected=isUsb(active?.url||state.robot?.url)?null:active?.ssid||state.robot?.ssid||previous?.ssid;
@@ -1056,6 +1060,7 @@ handle('join',async ssid=>{
 handle('disconnect-wifi',async ssid=>{
   const info=await network.disconnect(ssid);await applyNetworkStatus(info);update();return info;
 });
+handle('location-settings',()=>shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices'));
 handle('system-wifi',async()=>{
   if(process.platform==='win32')return shell.openExternal('ms-settings:network-wifi');
   if(process.platform==='darwin')return shell.openExternal('x-apple.systempreferences:com.apple.wifi-settings-extension');

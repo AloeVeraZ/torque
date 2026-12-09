@@ -40,7 +40,10 @@ function network(info){
   const signal=bars?`, ${bars} of 4 bars`:'';
   putIf($('#network-chip span'),'textContent',chipName);putIf(chip,'title',label+signal);attrIf(chip,'data-bars',String(bars));attrIf(chip,'aria-label',label+signal+'. Open the Wi-Fi list');
   putIf($('#network-chip .dot'),'className',`dot${wifi.connected?' live':''}`);
-  putIf($('#wifi-summary'),'textContent',named?`Connected to ${named}.`:wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
+  // A Mac shows the name only to the Torque Wi-Fi app allowed to use Location Services; say where to allow it when it is not.
+  const location=wifi.connected&&!named&&['denied','off'].includes(wifi.location)?wifi.location:'';
+  putIf($('#wifi-summary'),'textContent',named?`Connected to ${named}.`:location==='off'?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Location Services, then Torque Wi-Fi, in System Settings → Privacy & Security → Location Services.':location?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services.':wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
+  $('#wifi-location').hidden=!location;
   putIf($('#drive-wifi-status'),'textContent',wifi.connected?'Wi-Fi connected. Use the hub’s network to drive.':unknown?'Check your device’s Wi-Fi settings or connect over USB.':'Join your robot’s Wi-Fi or plug in its USB-C cable.');
   showRobotNetwork();
   $('#wifi-disconnect-current').hidden=!(wifi.connected&&!named);
@@ -168,7 +171,7 @@ function scan(cached=false){
 }
 function openWifiPicker(){setMenu(false);$('#wifi-popover').hidden=false;$('#network-chip').setAttribute('aria-expanded','true');syncOverlay();renderNetworks();void scan(true);}
 api.onWifiScan?.(showNearby);
-$('#refresh-wifi').onclick=()=>void scan();$('#system-wifi').onclick=()=>void task(()=>api.systemWifi());
+$('#refresh-wifi').onclick=()=>void scan();$('#wifi-location').onclick=()=>void task(()=>api.locationSettings());$('#system-wifi').onclick=()=>void task(()=>api.systemWifi());
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.wifi-anchor'))closeWifiPicker();});
 async function openSystemWifi(){try{await api.systemWifi();}catch(error){$('#wifi-error').textContent=error.message;}}
 function showSystemWifiMessage(){

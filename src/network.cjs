@@ -12,6 +12,9 @@ const MAC_NETWORK=`n=>({ssid:ObjC.unwrap(n.ssid)||'',signal:Number(n.rssiValue),
 const MAC_CACHED=`ObjC.import('CoreWLAN'); const iface=$.CWWiFiClient.sharedWiFiClient.interface; const list=iface&&!iface.isNil()?iface.cachedScanResults:null; JSON.stringify(list&&!list.isNil()?list.allObjects.js.map(${MAC_NETWORK}).filter(n=>n.ssid):[]);`;
 const MAC_SCAN=`ObjC.import('CoreWLAN'); const iface=$.CWWiFiClient.sharedWiFiClient.interface; if(!iface)throw Error('No Wi-Fi interface'); const error=Ref(); const result=iface.scanForNetworksWithSSIDError($(),error); if(!result)throw Error('macOS could not scan Wi-Fi. Use system Wi-Fi settings and allow location access if requested.'); JSON.stringify(result.allObjects.js.map(${MAC_NETWORK}).filter(n=>n.ssid));`;
 const SCAN_SCRIPT=path.join(__dirname,'wifi-scan.ps1');
+// The Torque Wi-Fi app (src/mac-wifi, built by tools/build-mac-wifi.cjs): the network's name on a Mac, where macOS gives it only to
+// apps allowed to use Location Services.
+const MAC_HELPER=path.join(__dirname,'mac-wifi','TorqueWiFi.app');
 // One row per network name, keeping its strongest access point.
 function strongestFirst(entries){const unique=new Map();for(const e of [...entries].sort((a,b)=>b.signal-a.signal))if(e.ssid&&!unique.has(e.ssid))unique.set(e.ssid,e);return [...unique.values()];}
 function linuxNetworks(raw){return strongestFirst(raw.split('\n').filter(Boolean).map(splitEscaped).filter(r=>r[1]).map(r=>({ssid:r[1],signal:Number(r[2]),security:r[3],active:r[0]==='*'})));}
@@ -68,16 +71,18 @@ function wifiError(message,code='NETWORK_ERROR'){const e=Error(message);e.code=c
 const robotHostOf=ip=>/^192\.168\.(43|49)\.\d+$/.test(ip)?ip.replace(/\d+$/,'1'):'';
 class Network {
   // robotName(host): the name the robot at host gives its own Wi-Fi network, '' when it does not say (named()).
-  constructor({platform=process.platform,runner=nativeRun,spawner=spawn,sleep=ms=>new Promise(r=>setTimeout(r,ms)),interfaces=()=>os.networkInterfaces(),robotName=null}={}){this.platform=platform;this.runner=runner;this.sleep=sleep;this.interfaces=interfaces;this.robotName=robotName;this.names=new Map();this.joined=null;this.busy=false;this.saved$=null;this.scanning=null;this.scanHelper=new WifiScanHelper(spawner);}
+  constructor({platform=process.platform,runner=nativeRun,spawner=spawn,sleep=ms=>new Promise(r=>setTimeout(r,ms)),interfaces=()=>os.networkInterfaces(),robotName=null,macHelper}={}){this.platform=platform;this.macHelper=macHelper!==undefined?macHelper:platform==='darwin'&&runner===nativeRun&&fs.existsSync(MAC_HELPER)?MAC_HELPER:null;this.helperRuns=0;this.runner=runner;this.sleep=sleep;this.interfaces=interfaces;this.robotName=robotName;this.names=new Map();this.joined=null;this.busy=false;this.saved$=null;this.scanning=null;this.scanHelper=new WifiScanHelper(spawner);}
   async run(file,args,timeout=5000){return (await this.runner(file,args,{timeout,maxBuffer:500000,windowsHide:true,env:{...process.env,LC_ALL:'C',LANG:'C'}})).stdout.trim();}
   // This computer's IPv4 address on a network device. A self-assigned 169.254 address (DHCP has not answered) is none.
   ipOf(device){return (this.interfaces()[device]||[]).find(a=>a.family==='IPv4'&&!a.internal&&!a.address.startsWith('169.254.'))?.address||'';}
   // macOS, and Windows without Location access, keep the name of the network to themselves. Torque names it when it can: by the
   // robot on it (its Robot Controller says its own network's name), else by the join Torque made, while that join's address holds.
   async named(s){
-    if(!s.connected){this.names.clear();if(this.joined?.device===s.device)this.joined=null;return s;}
-    if(!s.nameHidden){if(this.joined?.device===s.device)this.joined=null;return s;}
-    const {nameHidden,...known}=s;
+    if(!s.connected){this.names.clear();this.seen=null;if(this.joined?.device===s.device)this.joined=null;return s;}
+    if(!s.nameHidden){if(this.joined?.device===s.device)this.joined=null;this.seen=s.address?{device:s.device,address:s.address,ssid:s.ssid}:null;return s;}
+    const {nameHidden,location,...known}=s;
+    // A name the system gave on this same address a moment ago: a Mac now and then leaves it out of one read.
+    if(this.seen?.device===s.device&&this.seen.address===s.address)return {...known,ssid:this.seen.ssid};
     const robot=s.robotHost&&s.address&&this.robotName?await this.robotNamed(s.robotHost,s.address):'';if(robot)return {...known,ssid:robot};
     const j=this.joined;if(j?.device===s.device){if(j.address===s.address)return {...known,ssid:j.ssid};if(s.address)this.joined=null;}
     return s;
@@ -89,6 +94,16 @@ class Network {
     if(!entry.asking&&Date.now()-entry.at>=(entry.name?30000:10000))entry.asking=Promise.resolve().then(()=>this.robotName(host)).then(n=>{if(typeof n==='string'&&n)entry.name=n;},()=>{}).finally(()=>{entry.asking=null;entry.at=Date.now();});
     if(!entry.name&&entry.asking)await entry.asking;
     return entry.name;
+  }
+  // What the Torque Wi-Fi app says ({location, ssid, rssi, channel, device}), or null. It is started through open, so macOS counts it
+  // as an app of its own and not as part of Torque (which cannot ask for Location Services); open keeps no output, so it writes a
+  // file. ask: it asks for Location Services first, if it has not been asked, and waits for the answer.
+  async macWifi({ask=false}={}){
+    if(!this.macHelper)return null;
+    const file=path.join(os.tmpdir(),`torque-wifi-${process.pid}-${++this.helperRuns}.json`);
+    try{await this.run('/usr/bin/open',['-W','-g','-n',this.macHelper,'--args',...(ask?['--ask']:[]),'--out',file],ask?130000:5000);
+      const said=JSON.parse(fs.readFileSync(file,'utf8'));return said&&typeof said==='object'?said:null;}
+    catch{return null;}finally{fs.rmSync(file,{force:true});}
   }
   async status(deviceName=''){
     try{
@@ -119,16 +134,18 @@ class Network {
         const devices=Array.from(ports.matchAll(/Hardware Port: (?:Wi-Fi|AirPort)\r?\nDevice: (\S+)/g),m=>m[1]);
         const device=deviceName?devices.find(name=>name===deviceName):devices[0];
         if(!device)return {available:false,connected:false,ssid:'',device:'',native:true};
-        const raw=await this.run('/usr/sbin/networksetup',['-getairportnetwork',device]).catch(()=>'');
-        const here=await this.run('/usr/bin/osascript',['-l','JavaScript','-e',MAC_CURRENT,device],4000).then(JSON.parse).catch(()=>({}));
-        const ssid=[raw.match(/Current Wi-Fi Network: (.+)/)?.[1],here.name].find(n=>typeof n==='string'&&n&&n!=='<redacted>')||'';
+        const helper=await this.macWifi().then(h=>h&&(!h.device||h.device===device)?h:null),told=typeof helper?.ssid==='string'&&helper.ssid?helper.ssid:'';
+        const raw=told?'':await this.run('/usr/sbin/networksetup',['-getairportnetwork',device]).catch(()=>'');
+        const here=told?{rssi:helper.rssi,channel:helper.channel,name:told}:await this.run('/usr/bin/osascript',['-l','JavaScript','-e',MAC_CURRENT,device],4000).then(JSON.parse).catch(()=>({}));
+        const ssid=[told,raw.match(/Current Wi-Fi Network: (.+)/)?.[1],here.name].find(n=>typeof n==='string'&&n&&n!=='<redacted>')||'';
         // macOS can report “not associated” when only the name is private. Read the Wi-Fi interface's link state separately.
         const summary=ssid?'':await this.run('/usr/sbin/ipconfig',['getsummary',device]).catch(()=>'');
         const link=summary.match(/^\s*LinkStatusActive\s*:\s*(TRUE|FALSE)\s*$/im)?.[1];
         const bars=barsFromRssi(Number(here.rssi));
         const linked=link?link.toUpperCase()==='TRUE':!!ssid||!!(bars&&here.channel)||/status: active/.test(await this.run('/sbin/ifconfig',[device]).catch(()=>''));
         const ip=linked?this.ipOf(device):'',robotHost=robotHostOf(ip);
-        return await this.named({available:true,connected:linked,ssid,device,native:true,...(linked&&!ssid?{nameHidden:true}:{}),...(linked&&bars?{bars}:{}),...(ip?{address:ip}:{}),...(robotHost?{robotHost}:{})});
+        // location: why the name is hidden, when the Torque Wi-Fi app could say: ask (not asked yet), denied, or off (Location Services).
+        return await this.named({available:true,connected:linked,ssid,device,native:true,...(linked&&!ssid?{nameHidden:true,...(['ask','denied','off'].includes(helper?.location)?{location:helper.location}:{})}:{}),...(linked&&bars?{bars}:{}),...(ip?{address:ip}:{}),...(robotHost?{robotHost}:{})});
       }
     }catch{}
     return {available:false,connected:false,ssid:'',native:false,message:'Wi-Fi details are unavailable. Open system Wi-Fi settings, or use Ethernet.'};
