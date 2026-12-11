@@ -49,8 +49,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       for(const end=Date.now()+480000;Date.now()<end;){
         if(await page.locator(P+'[data-fca-results], '+P+'[data-fca-said]').count())break;
         const now=await page.locator(P+'[data-fca-phases] [data-state=now]').evaluateAll(rows=>rows[0]?.dataset.phase);if(now)phases.add(now);
-        if(await input.isVisible()){
-          assert.ok(!automatic,'the sensors resolved these directions, so no student input should be required: '+await input.textContent());
+        // The status-only dialog closes when tuning finishes. A pending question stays until it receives an answer.
+        if(await input.locator('[data-watch-ok], [data-fca-answer]').count()){
+          if(automatic)assert.fail('The sensors resolved these directions, so no student input should be required: '+await input.textContent());
           firstDialog??=await input.elementHandle();
           assert.ok(await firstDialog.evaluate(el=>el.open&&el.matches(':modal')),'one dialog stays open through the observations');
           assert.equal(await input.count(),1);
