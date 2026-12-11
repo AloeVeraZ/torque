@@ -41,30 +41,46 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // The run's checks are on the left (#cal-imucal); what Torque found is on the right once it stops ([data-run-found]).
     const pane=async()=>await page.textContent('#cal-imucal')+await page.textContent('[data-run-found]'),P='#cal-panel-imucal ';
     // One run, answering both questions from where the simulated robot went since the move it is asked about began.
-    async function run(){
+    const input=page.locator('dialog[data-fca-input][open]');
+    async function run({cancelAtAnswer=false}={}){
       await page.click('[data-hardware-general]');await page.waitForSelector(P+'[data-fca=stop]');
       assert.equal(await page.locator('#cal-imucal [data-fca=start]').count(),0,'the outer Run starts the checks directly');
-      let approvals=0;const answers=[],phases=new Set();
-      for(const end=Date.now()+480000;Date.now()<end;){if(await page.locator(P+'[data-fca-results], '+P+'[data-fca-said]').count())break;
-        const now=await page.getAttribute(P+'[data-fca-phases] [data-state=now]','data-phase').catch(()=>null);if(now)phases.add(now);
-        const ready=page.getByRole('dialog',{name:'Your input is needed'});
-        if(await ready.isVisible()){
-          assert.equal(await page.locator(P+'[data-fca-answer]').count(),0);
-          if(!approvals&&shots)await ready.screenshot({path:path.join(shots,'manual-input-prompt.png')});
-          if(!approvals){
+      let approvals=0,firstDialog=null;const answers=[],phases=new Set();
+      for(const end=Date.now()+480000;Date.now()<end;){
+        if(await page.locator(P+'[data-fca-results], '+P+'[data-fca-said]').count())break;
+        const now=await page.locator(P+'[data-fca-phases] [data-state=now]').evaluateAll(rows=>rows[0]?.dataset.phase);if(now)phases.add(now);
+        if(await input.isVisible()){
+          firstDialog??=await input.elementHandle();
+          assert.ok(await firstDialog.evaluate(el=>el.open&&el.matches(':modal')),'one dialog stays open through the observations');
+          assert.equal(await input.count(),1);
+          assert.equal(await page.locator(P+'[data-fca-answer]').count(),0,'the answer buttons are in the popup only');
+          if(await input.locator('[data-watch-ok]').isVisible()){
+            assert.equal(approvals,0,'readiness is requested only once per run');
+            if(shots)await input.screenshot({path:path.join(shots,'manual-input-prompt.png')});
             const pose=()=>page.evaluate(()=>window.DeckFieldAuto.simPose()),before=await pose();
             await wait(350);const after=await pose();
             for(const key of ['x','y','heading'])assert.ok(Math.abs(after[key]-before[key])<.01,'robot stays still while waiting for OK');
+            await input.locator('[data-watch-ok]').click();approvals++;
           }
-          await ready.getByRole('button',{name:'OK',exact:true}).click();approvals++;
+          if(await input.locator('[data-fca-answer]').count()){
+            assert.equal(approvals,1,'the student was ready before the observed move');
+            if(cancelAtAnswer){await page.keyboard.press('Escape');break;}
+            if(shots&&await input.locator('[data-fca-answer=front]').count())await page.screenshot({path:path.join(shots,'chassis-direction-popup.png')});
+            const motion=await input.locator('[data-fca-observation]').innerText();
+            const answer=/toward its front/.test(motion)?'front':/toward its back/.test(motion)?'back':/forward/.test(motion)?'yes':/backward/.test(motion)?'no':/right/.test(motion)?'right':/left/.test(motion)?'left':'none';
+            answers.push(answer);await input.locator(`[data-fca-answer=${answer}]`).click();
+          }
         }
-        if(await page.locator(P+'[data-fca-answer]').count()){
-          const motion=await page.locator(P+'[data-fca-observation]').innerText();
-          const answer=/toward its front/.test(motion)?'front':/toward its back/.test(motion)?'back':/forward/.test(motion)?'yes':/backward/.test(motion)?'no':/right/.test(motion)?'right':/left/.test(motion)?'left':'none';
-          answers.push(answer);await page.click(P+`[data-fca-answer=${answer}]`);
-        }
-        await wait(100);}
-      assert.equal(approvals,answers.length);return {answers,phases:[...phases]};}
+        await wait(100);
+      }
+      await input.waitFor({state:'detached',timeout:15000});
+      await firstDialog?.dispose();
+      if(cancelAtAnswer){
+        assert.equal(approvals,1);await page.waitForSelector(P+'[data-fca-said]');
+        assert.match(await pane(),/Stopped/i);
+      }
+      return {answers,phases:[...phases]};
+    }
     const remake=async faults=>{await page.evaluate(f=>window.DeckFieldAuto.simFaults(f),faults);
       // Away and back, so the simulated robot is made again with these mistakes.
       await page.click('[data-cal-top=fieldcam]');await page.click('[data-cal-top=imucal]');await page.waitForSelector('[data-hardware-general]');};
@@ -126,17 +142,27 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.click(P+'[data-fca=undo]');await page.waitForSelector(P+'[data-fca-said]');
     const undone=await page.evaluate(()=>window.DeckFieldAuto.records());assert.deepEqual(undone.electronics,before.electronics,'Undo puts Electronics back');assert.deepEqual(undone.chassis,before.chassis,'and Mechanisms');
     // ---- the wheel finder: two motors each on the other's wheel and the hub upside down. Ticked, it finds every motor's wheel from
-    // three moves, the run goes on without the front and slide questions, and its card and test pulses show beside the list.
+    // observed moves. The result and the test pulses appear beside the list.
     await remake({reverse:[],swap:['frontLeft','backRight'],imuReads:1,imuSign:-1,imuDrift:.1,imuNoise:.02,friction:{}});
     await page.check('[data-hardware-check=wheel-map]');
+    await run({cancelAtAnswer:true});
+    await remake({reverse:[],swap:['frontLeft','backRight'],imuReads:1,imuSign:-1,imuDrift:.1,imuNoise:.02,friction:{}});
+    // Tie the measured turn for one motor pair. A student can finish from visual observations in the same run.
+    await page.evaluate(()=>{
+      const tune=window.DeckChassisTune,measure=tune.wheelPairs;
+      tune.wheelPairs=(pairs,options)=>{
+        tune.wheelPairs=measure;
+        return measure(pairs.map(p=>p.j===1?{...p,dYaw:8}:p),options);
+      };
+    });
     const finder=await run(),foundWheels=await pane();
     assert.equal(await page.locator(P+'[data-fca-results]').count(),1,'it finished: '+foundWheels);
-    assert.equal(finder.answers.length,6,`three moves, then forward, slide right and left turn: ${finder.answers}`);assert.deepEqual(finder.answers.slice(3),['front','right','left']);assert.ok(finder.answers.every(a=>['front','back','left','right'].includes(a)),`${finder.answers}`);
+    assert.deepEqual(finder.answers.slice(-3),['front','right','left'],'the recovered layout is checked by three further observed moves');
     const card=await page.$$eval(F+'[data-fca-wheels] tbody tr',r=>r.map(x=>[...x.children].map(c=>c.textContent)));
     assert.deepEqual(card.map(r=>r.slice(0,2)),[['Front left',guess.backRight],['Front right',guess.frontRight],['Back left',guess.backLeft],['Back right',guess.frontLeft]],JSON.stringify(card));
     assert.equal(await page.locator(F+'[data-fca=wheel-print]').count(),1);assert.equal(await page.locator(F+'[data-fca=wheel-names]').count(),0,'no configuration on the simulated robot');
     assert.deepEqual(await page.$$eval(P+'[data-fca-detail]',b=>b.map(x=>x.dataset.fcaDetail)),['checks','wheels','corners','hub','moves','turn','xy','odometry','results']);
-    const pulses=await look('corners');assert.match(pulses,/The test pulses/);assert.equal((pulses.match(/\(across\)/g)||[]).length,1);assert.match(pulses,/Your answers/);
+    const pulses=await look('corners');assert.match(pulses,/compared 16 motor patterns/);assert.doesNotMatch(pulses,/\(across\)/);assert.match(pulses,/Your answers/);
     if(shots)await page.screenshot({path:path.join(shots,'wheel-finder-readings.png')});
     await page.click(F+'[data-fca-detail-close]');await page.click(P+'[data-fca=undo]');await page.waitForSelector(P+'[data-fca-said]');
     // ---- a motor that never turns: the Debug pop-up, then Setup → Debug with that motor outlined

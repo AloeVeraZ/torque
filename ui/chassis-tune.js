@@ -146,23 +146,33 @@
   // -> {ok, yaw0 (the run's yaw sign for motor 0 alone), rel: [, s1, s2, s3] (motor j turns the robot the way motor 0 does at
   //    power sign s), partner (j), still: [, ratio1, ratio2, ratio3] (the other wheels' travel over the pair's, cancelled)} or
   //    {ok: false, text}
-  function wheelPairs(pairs,{minYaw=2,minTicks=LIMITS.encTicks}={}){const rel=[],still=[],yaws=[];
+  function wheelPairs(pairs,{minYaw=2,minTicks=LIMITS.encTicks}={}){const rel=[],still=[],yaws=[];let unclear='';
     for(const j of [1,2,3]){const two=pairs.filter(p=>p.j===j&&finite(p.dYaw));if(two.length!==2)return {ok:false,text:'Torque did not finish the test pulses.'};
       const [add,cancel]=two.sort((a,b)=>Math.abs(b.dYaw)-Math.abs(a.dYaw));
-      if(Math.abs(add.dYaw)<minYaw)return {ok:false,text:'The robot hardly turned when Torque ran two motors together. Check that the wheels are on the floor and the battery is charged, then run it again.'};
-      if(Math.abs(cancel.dYaw)>Math.abs(add.dYaw)/2)return {ok:false,text:'Two motors together turned the robot about as much either way round, so Torque could not tell which way each one turns it. Check that all four wheels touch the floor, then run it again.'};
+      const weak=Math.abs(add.dYaw)<minYaw,tied=Math.abs(cancel.dYaw)>Math.abs(add.dYaw)/2;
+      if(weak||tied){
+        if(!two.some(p=>p.travel?.length===4&&p.travel.every(finite)&&(Math.abs(p.travel[0])+Math.abs(p.travel[j]))/2>=minTicks))
+          return {ok:false,text:'Torque could not confirm movement from the wheel encoders during the paired motor test. Check that the wheels turn freely and the drive encoder cables are plugged in. Then run the wheel check again.'};
+        unclear||=weak?'The robot hardly turned when Torque ran two motors together.':'The two motors turned the robot about the same amount in both tests.';
+        continue;
+      }
       rel[j]=add.s;yaws.push(Math.sign(add.dYaw));
       const t=cancel.travel||[],pair=(Math.abs(t[0])+Math.abs(t[j]))/2,rest=[1,2,3].filter(k=>k!==j).map(k=>Math.abs(t[k]));
       if(!(pair>=minTicks)||!rest.every(finite))return {ok:false,text:'The wheels hardly turned in the test pulses. Check that every drive motor’s encoder cable is plugged in beside its power cable.'};
       still[j]=(rest[0]+rest[1])/2/pair;}
-    if(new Set(yaws).size!==1)return {ok:false,text:'The robot turned one way in one test pulse and the other way in another with the same motor, so Torque could not tell which way it turns it. Check that nothing slipped, then run it again.'};
+    if(unclear)return {ok:false,ambiguous:true,text:unclear};
+    if(new Set(yaws).size!==1)return {ok:false,ambiguous:true,text:'The robot turned one way in one test pulse and the other way in another with the same motor, so Torque could not tell which way it turns it. Check that nothing slipped, then run it again.'};
     const order=[1,2,3].sort((a,b)=>still[a]-still[b]),[lo,next]=[still[order[0]],still[order[1]]];
-    if(!(next>=.15&&lo<=next/2.5))return {ok:false,text:'Torque could not tell which wheels are across from each other: the other wheels turned about the same with every pair. Check that all four wheels touch the floor and are mecanum wheels, then run it again.'};
+    if(!(next>=.15&&lo<=next/2.5))return {ok:false,ambiguous:true,text:'Torque could not tell which wheels are across from each other: the other wheels turned about the same with every pair. Check that all four wheels touch the floor and are mecanum wheels, then run it again.'};
     return {ok:true,yaw0:yaws[0],rel,partner:order[0],still};}
   // Every layout that fits the pair pulses (16 when they are clean: which side is the front, a mirror image, and the IMU's way
   // up are not in them). A person's three answers narrow them to one.
   const yawOf=(lay,m)=>lay.f[m]*ROLL[lay.at[m]][2];
   const wheelLayouts=p=>LAYOUTS.filter(l=>l.imu*yawOf(l,0)===p.yaw0&&[1,2,3].every(j=>yawOf(l,j)*yawOf(l,0)===p.rel[j])&&l.at[p.partner]===DIAGONAL[l.at[0]]);
+  // A measured clockwise pattern fixes each motor’s contribution to yaw, even if the pairs did not reveal a diagonal.
+  // All surviving layouts agree which patterns turn and which translate. Some translations can leave the wheels pushing
+  // against each other, so a stationary robot is a possible observation until the final three movement checks.
+  const wheelLayoutsFromTurn=clockwise=>LAYOUTS.filter(l=>clockwise.every((sign,i)=>l.imu*yawOf(l,i)===-sign));
   // The next move to ask the person about: of the layouts left, the one whose forward, slide or turn splits them most evenly by
   // what the person would see (where it went, or which way it turned). Three of them always leave one. -> {pattern, kind: 'go' |
   // 'turn', move} | null
@@ -235,5 +245,5 @@
       :{done:tol,rounds:res?.rounds||[],repeats:res?.repeats,none:true,problem:res?.problem||'',at,by};}
 
   return {PHASES,LIMITS,inOrder,encoderFinding,encoderProblem,imuProblem,axisWatch,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
-    CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,WHEEL_MOVES,wheelAsk,wheelNarrow,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
+    CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,wheelLayoutsFromTurn,WHEEL_MOVES,wheelAsk,wheelNarrow,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });

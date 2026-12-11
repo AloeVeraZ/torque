@@ -28,11 +28,30 @@ test('the wheel finder: each move it asks about is plain to see (straight, a sli
     for(let a;list.length>1&&(a=CT.wheelAsk(list));){
       for(const l of list){const w=CT.wheelWent(l,a.pattern);assert.equal(a.kind==='go'?w.turn:w.go,'none',`${a.move} only ${a.kind==='go'?'moves':'turns'}`);}
       list=CT.wheelNarrow(list,a.pattern,a.kind,CT.wheelWent(truth,a.pattern)[a.kind]);}}});
+test('a measured turn pattern and at most four observations identify every layout without a diagonal measurement',()=>{
+  for(const truth of CT.LAYOUTS){
+    const clockwise=CT.wheelPattern(truth,'turnLeft').map(sign=>-truth.imu*sign);
+    let list=CT.wheelLayoutsFromTurn(clockwise);
+    assert.equal(list.length,48);
+    for(let n=0;list.length>1;n++){
+      assert.ok(n<4);
+      const {kind,pattern}=CT.wheelAsk(list),went=CT.wheelWent(truth,pattern);
+      assert.equal(kind==='go'?went.turn:went.go,'none','the question asks only about the motion possible on that layout');
+      list=CT.wheelNarrow(list,pattern,kind,went[kind]);
+    }
+    assert.deepEqual(list,[truth]);
+  }
+});
 test('the wheel finder says what is wrong instead of guessing',()=>{
   const truth=CT.LAYOUTS[5];
   assert.match(CT.wheelPairs(pairsOn(truth,{yaw:.5})).text,/hardly turned/);
   assert.match(CT.wheelPairs(pairsOn(truth).map(p=>({...p,travel:p.travel.map(()=>150)}))).text,/across from each other/,'every pair leaves the other wheels turning alike');
   assert.match(CT.wheelPairs(pairsOn(truth).map(p=>({...p,travel:[0,0,0,0]}))).text,/encoder cable/);
+  const tied=pairsOn(truth).map(p=>({...p,dYaw:12}));
+  assert.equal(CT.wheelPairs(tied).ambiguous,true);
+  const lost=CT.wheelPairs(tied.map(p=>p.j===3?{...p,travel:[]}:p));
+  assert.ok(!lost.ok&&!lost.ambiguous,'an earlier tied pair cannot mask a later encoder fault');
+  assert.match(lost.text,/encoder/);
   assert.match(CT.wheelPairs(pairsOn(truth).map(p=>({...p,dYaw:p.j===2?-p.dYaw:p.dYaw}))).text,/one way in one test pulse/);
   const list=CT.wheelLayouts(CT.wheelPairs(pairsOn(truth)));assert.deepEqual(CT.wheelNarrow(list,CT.wheelPattern(list[0],'forward'),'go','none'),[],'hardly moved fits nothing');});
 
@@ -211,6 +230,21 @@ for(const [what,faults,imu] of [
     assert.ok(s.phases.includes('corners'));assert.ok(CT.inOrder(s.phases),s.phases.join());assert.deepEqual(r.swaps,[]);
     assert.equal(s.asked.filter(q=>/^Which way did the robot just (go|turn)\?$/.test(q)).length,6,'three questions, then forward, slide right and left turn');
     assert.deepEqual(r.wheelMap.answers.filter(a=>a.check).map(a=>a.answer),['front','right','left']);assert.ok(!s.asked.some(q=>/front\?$/.test(q)),'no forward question');});
+test('ambiguous pair turns recover in the same run, including when only the wheel check was requested',async()=>{
+  const tune={...CT,wheelPairs:(pairs,limits)=>CT.wheelPairs(pairs.map(p=>({...p,dYaw:12})),limits)};
+  for(const checks of [ALL,['motor-encoder','wheel-map']]){
+    const s=setup({reverse:['frontRight'],swap:['frontLeft','backLeft']},{imu:{sign:-1},rollFree:true,more:{checks,tune}});
+    const r=await s.run.go();
+    assert.ok(r.ok,r.text);assert.equal(r.checkResults['wheel-map'],'completed');
+    assert.equal(r.wheelMap.method,'turn-patterns');assert.equal(r.wheelMap.across,undefined);
+    assert.deepEqual(r.wheelMap.wheels.map(w=>[w.name,w.forward]),KEYS.map(k=>[truthRoles(s.truth)[k],s.truth.signs[truthRoles(s.truth)[k]]]));
+    assert.deepEqual(r.wheelMap.answers.filter(a=>a.check).map(a=>a.answer),['front','right','left']);
+    assert.equal(s.said.filter(x=>x.endsWith('pulse 16 of 16.')).length,1);
+  }
+  const wrong=setup({reverse:[]},{rollFree:true,more:{tune,checks:['motor-encoder','wheel-map']},answer:(q,a)=>a==='front'?'back':a});
+  const rejected=await wrong.run.go();
+  assert.equal(rejected.ok,false);assert.equal(rejected.wheelMap,undefined);
+});
 test('the automatic pulse sweep finishes before the first observation, and a verified IMU checks the last turn',async()=>{
   const s=setup({reverse:[]},{rollFree:true,more:{checks:ALL,verifiedLeftAxis:'Z',
     beforeObservation:async()=>{assert.ok(s.said.includes('Test pulse 16 of 16.'));return true;}}});

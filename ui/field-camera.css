@@ -76,6 +76,13 @@
 .fc-rtag-pic > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
 .fc-rtag > figcaption { margin-top: 6px; color: var(--muted); font-size: var(--text-sm); text-align: center; }
 .fc-ask { color: var(--text); font-weight: 600; }
+[data-fca-input] h2 { overflow-wrap: anywhere; }
+[data-fca-input] [data-input-body] p { margin-block: 0; }
+.fca-input-actions { display: grid; justify-items: start; gap: var(--space-4); margin-block-start: var(--space-4); }
+.fca-input-actions [data-input-choices] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin: 0; width: 100%; }
+.fca-input-actions [data-input-choices]:empty { display: none; }
+.fca-input-actions [data-input-choices] > :only-child { justify-self: start; grid-column: 1 / -1; }
+.fca-input-actions [data-fca-answer="none"] { grid-column: 1 / -1; }
 .cal-procedure-dialog { width: min(640px, calc(100% - 32px)); }
 .cal-procedure-dialog [data-proc-body] { display: grid; gap: var(--space-3); }
 .cal-procedure-dialog :is(.button-row, p, ol) { margin-block: 0; }

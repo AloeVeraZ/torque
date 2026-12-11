@@ -733,7 +733,7 @@
   // calibration: the field camera, with the IMU's turns checked too). Each page is one of them, with no switch between.
   // needDebug(on), when given, is this pane's own (else the host's).
   function create({box,field={},mode:fixed='camera',needDebug:ownDebug=null,managedRun=()=>false}){
-    let readiness=null;
+    let inputDialog=null;
     let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh},phaseNow='',phasesDone=[],lastOptions={},listOptions={},kept={},testStates={},wheelSaid='',picked='';
     const H=()=>host||{};
     const nowS=()=>performance.now()/1000;
@@ -887,10 +887,9 @@
       const aside=imuOnly&&!!H().runAside,ok=result?.ok&&!undone;
       const foundList=ok?`<ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul>`:'';
       function foundHint(){return `<p class="hint">${result.partial?'Selected check readings are saved separately from accepted chassis settings.':result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.general?'Calibrate → Electronics and Mechanisms show these checks as done by General chassis tuning.':result.mode==='imu'?'Calibrate → Electronics and Mechanisms show these checks as done.':'Calibrate → Electronics and Mechanisms show these checks as done by the field camera.'}</p>`;}
-      // paused: {text, choices: [[answer, label]], resolve}: Continue after a stop, or Yes and No for a question. Stop is always there.
       const detail=picked?checkDetail(picked):'';
-      if(running)body=`<p role="status" data-fca-status>${esc(said||'Starting…')}</p>${paused?`<p class="notice warn" role="status" data-fca-paused>${paused.observation?`<span data-fca-observation>${esc(paused.observation)}</span> `:''}${esc(paused.text)}</p>${paused.number?`<label>${esc(paused.number)}<input type="number" step="any" inputmode="decimal" required data-fca-number value="${esc(paused.value||'')}"></label>`:''}`:''}
-        <div class="button-row">${paused?paused.choices.map(([a,l],i)=>`<button type="button" class="${i?'secondary':'primary'}" data-fca-answer="${a}">${esc(l)}</button>`).join(''):''}<button type="button" class="${paused?'secondary':'primary'}" data-fca="stop">Stop</button></div>${imuOnly?phaseList():''}${aside?'':detail}`;
+      if(running)body=`<p role="status" data-fca-status>${esc(paused?'Waiting for your input.':said||'Starting…')}</p>
+        <div class="button-row"><button type="button" class="primary" data-fca="stop">Stop</button></div>${imuOnly?phaseList():''}${aside?'':detail}`;
       else if(ok)body=`${result.general?phaseList():''}${aside?'':detail||`${wheelMapHtml(result)}${result.general?healthHtml(result.health):''}<h3>What Torque found</h3>${foundList}${foundHint()}`}
         <div class="button-row">${undoToken!==null?'<button type="button" class="secondary" data-fca="undo">Undo these changes</button>':''}${managedRun()?'':'<button type="button" class="secondary" data-fca="start">Run it again</button>'}</div>`;
       else{const why=!mec?problems:[...problems,...(pick.refuse?[pick.refuse]:[])];
@@ -943,14 +942,23 @@
           say('Once a wheel is turning it needs less power, because friction is highest from a stop. A wheel that needs two steps or more above the others has extra resistance: something rubbing, a tight bevel gear, a worn bearing or a bent shaft. Torque gives it more power to start so the robot still drives straight, but fixing it gives the wheel its speed back.')+
           (amps?say(`Current is how hard each motor pulls at ${pc(L.climbFrom)}. A motor that draws much more than the others at the same power is working against more resistance, even when it turns.`):'');}
       else if(id==='corners'){const m=r.wheelMap;if(!m)return '';const was=m.before||[],nm=i=>was[i]||`Motor ${i+1}`;
+        const fromPatterns=m.method==='turn-patterns';
         const across=[1,2,3].filter(j=>finite(m.across?.[j])).sort((a,b)=>m.across[a]-m.across[b])[0];
-        const WORDS={front:'toward its front',back:'toward its back',left:'to its left',right:'to its right',none:'it hardly moved'};
-        body=wheelMapHtml(r).replace(/<h3>[^<]*<\/h3>/,'')+`<h4>The test pulses</h4>`+table(['Motors together','Same way','Opposite ways','Other wheels rolled'],[1,2,3].map(j=>{const two=(m.pairs||[]).filter(p=>p.j===j),a=two.find(p=>p.s===1),b=two.find(p=>p.s===-1);
-            return [esc(`${nm(0)} with ${nm(j)}`),dg(a?.dYaw),dg(b?.dYaw),finite(m.across?.[j])?`${pc(m.across[j])}${j===across?' (across)':''}`:'–'];}))+
-          say(`Torque ran ${nm(0)} with each other motor, once on the same power and once on opposite powers, and brought the robot back after each. The table shows how far each pulse turned the robot. One way round the two motors turn the robot together; the other way round they nearly cancel.`)+
-          say(`In the pulse that cancels, only the motor diagonally across from ${nm(0)} leaves the other two wheels still, because a diagonal pair slides the robot along the other wheels’ rollers. That was ${nm(across)}.`)+
-          (m.answers?.length?`<h4>Your answers</h4>`+list(m.answers.map(a=>a.source==='imu'?`The IMU measured a turn to the ${esc(a.answer)}.`:a.move==='turnLeft'?`Which way did the robot just turn? You said ${a.answer==='none'?'it hardly turned':`to its ${a.answer}`}.`:`Which way did the robot just go? You said ${WORDS[a.answer]||a.answer}.`))+
-            say('The pulses cannot tell the front from the back, a robot from its mirror image, or which way up the IMU is. Your first answers settled those. Torque checked the result by moving forward, sliding right and turning left.'):'');}
+        const words={front:'toward its front',back:'toward its back',left:'to its left',right:'to its right'};
+        const explanation=fromPatterns?'The first six pulses left several wheel positions possible. Torque compared 16 motor patterns, then used the moves you watched to identify the wheels.':
+          across?`The encoder readings identified ${nm(across)} as the wheel diagonally across from ${nm(0)}. Your answers helped identify the front, back, left and right wheels.`:'';
+        body=wheelMapHtml(r).replace(/<h3>[^<]*<\/h3>/,'')+
+          (explanation?say(explanation):'')+
+          (m.answers?.length?`<h4>Your answers</h4>`+list(m.answers.map(a=>{
+            if(a.source==='imu')return `The IMU measured a turn to the ${a.answer}.`;
+            const turn=a.move==='turnLeft';
+            if(a.answer==='none')return turn?'You saw little or no turn.':'You saw little or no movement.';
+            return `You saw the robot ${turn?'turn':'move'} ${words[a.answer]||a.answer}.`;
+          })):'')+
+          `<h4>The test pulses</h4>`+table(['Motors together','Same direction','Opposite directions',...(across?['Other wheels rolled']:[])],[1,2,3].map(j=>{
+            const two=(m.pairs||[]).filter(p=>p.j===j),a=two.find(p=>p.s===1),b=two.find(p=>p.s===-1);
+            return [esc(`${nm(0)} with ${nm(j)}`),dg(a?.dYaw),dg(b?.dYaw),...(across?[finite(m.across?.[j])?`${pc(m.across[j])}${j===across?' (across)':''}`:'–']:[])];
+          }));}
       else if(id==='hub'){const t=r.evidence?.heading?.turns,w=r.summary?.wheels||[];if(!t&&!w.length&&!r.hub?.text)return '';
         body=(w.length?table(['Wheel','Motor','In code'],SLOTS.map(s=>w.find(x=>x.key===s.key)).filter(Boolean).map(x=>[esc(SLOTS.find(s=>s.key===x.key).label),esc(x.name),x.reversed?'REVERSE':'FORWARD'])):'')+
           (t?table(['Test turn','First','Second'],[['Clockwise',...[0,1].map(i=>dg(t.clockwise?.[i]))],['Counter-clockwise',...[0,1].map(i=>dg(t.counterClockwise?.[i]))]]):'')+
@@ -1045,22 +1053,79 @@
         if(sideways&&Math.abs(inches)<1)return 'The simulated robot moved less than an inch sideways.';
         return `The simulated robot moved ${Math.abs(inches).toFixed(1)} in ${sideways?(inches>0?'right':'left'):(inches>0?'forward':'backward')}.`;
       };
+      // Keep the same dialog through the run so the operator can watch the robot and answer in one place.
+      function closePendingQuestion(){
+        if(!inputDialog)return;
+        inputDialog.querySelector('[data-input-choices]').replaceChildren();
+        inputDialog.querySelector('[data-input-body]').innerHTML='<p data-input-status role="status">Continuing…</p>';
+        const title=inputDialog.querySelector('h2');title.removeAttribute('data-fca-paused');
+        title.textContent=imuOnly?'Chassis tuning':'Automatic calibration';title.focus({preventScroll:true});
+      }
+      function showInput(prompt){
+        if(!current())return Promise.resolve('stop');
+        return new Promise(resolve=>{
+          paused={...prompt,resolve};
+          // Unit runners can drive the pane without a window.
+          if(!box.ownerDocument){paint();return;}
+          if(!inputDialog){
+            const dialog=box.ownerDocument.createElement('dialog');
+            dialog.dataset.fcaInput='';
+            dialog.setAttribute('aria-labelledby','fca-input-title');
+            dialog.setAttribute('aria-describedby','fca-input-body');
+            dialog.innerHTML='<h2 id="fca-input-title" tabindex="-1"></h2><div id="fca-input-body" data-input-body></div><div class="fca-input-actions"><div class="button-row" data-input-choices></div><button type="button" class="secondary" data-watch-stop>Stop</button></div>';
+            dialog.oncancel=e=>{e.preventDefault();stopNow();};
+            dialog.onclose=()=>{if(inputDialog===dialog)stopNow();};
+            dialog.onkeydown=e=>{
+              if(e.key==='Enter'&&e.target.matches('[data-fca-number]')){
+                e.preventDefault();if(!e.repeat)dialog.querySelector('[data-fca-answer]')?.click();
+              }
+            };
+            dialog.onclick=e=>{
+              if(e.target.closest('[data-watch-stop]'))return stopNow();
+              const button=e.target.closest('[data-fca-answer], [data-watch-ok]');
+              const pending=paused;if(!pending||!button)return;
+              if(!current())return stopNow();
+              const input=dialog.querySelector('[data-fca-number]');
+              if(input&&!input.reportValidity())return;
+              const answer=input?input.valueAsNumber:button.hasAttribute('data-watch-ok')?'ready':button.dataset.fcaAnswer;
+              paused=null;
+              closePendingQuestion();
+              pending.resolve(answer);
+            };
+            box.ownerDocument.body.append(dialog);inputDialog=dialog;
+          }
+          const title=inputDialog.querySelector('h2');
+          const question=prompt.text.endsWith('?');
+          title.textContent=question?prompt.text:prompt.number?'Record your measurement':'Your input is needed';
+          title.toggleAttribute('data-fca-paused',question);
+          inputDialog.querySelector('[data-input-body]').innerHTML=
+            (question?'':`<p${prompt.ready?'':' data-fca-paused'}>${esc(prompt.text)}</p>`)+
+            (prompt.observation?`<p data-fca-observation>${esc(prompt.observation)}</p>`:'')+
+            (prompt.number?`<label>${esc(prompt.number)}<input type="number" step="any" inputmode="decimal" required data-fca-number></label>`:'');
+          const buttons=inputDialog.querySelector('[data-input-choices]');
+          buttons.innerHTML=prompt.choices.map(([key,label])=>`<button type="button" class="${prompt.choices.length===1?'primary':'secondary'}" ${prompt.ready?'data-watch-ok':`data-fca-answer="${esc(key)}"`}>${esc(label)}</button>`).join('');
+          if(!inputDialog.open)inputDialog.showModal();
+          (inputDialog.querySelector('[data-fca-number]')||title).focus({preventScroll:true});
+          paint();
+        });
+      }
       const pausing=async text=>{
-        const answer=await new Promise(resolve=>{paused={text,choices:[['continue',demo?'Return to start and continue':'Continue']],resolve};paint();});
+        const answer=await showInput({text,choices:[['continue',demo?'Return to start and continue':'Continue']]});
         if(answer!=='continue'||!demo||!sameTarget())return answer;
         const placedAt=nowS();demo.place(demoStart);
         while(shown&&sameTarget()&&nowS()-placedAt<2){const p=field.pose?.();if(p?.seen&&p.t>=placedAt)return 'continue';await clockWait(50);}
         return 'stop';
-      },asking=text=>new Promise(resolve=>{paused={text,observation:observation(false),choices:[['yes','Yes'],['no','No']],resolve};paint();});
-      const saying=t=>{said=t;const s=box.querySelector('[data-fca-status]');if(s)s.textContent=t;else paint();};
-      const choosing=(text,choices)=>new Promise(resolve=>{paused={text,observation:observation(true,/turn\?$/.test(text)?'turn':choices?.some(c=>c[0]==='front')?'go':''),choices,resolve};paint();});
-      const askingOdometry=prompt=>new Promise(resolve=>{
-        const number=prompt.phase==='finish'?(['in','inches'].includes(prompt.unit)?'Signed travel (inches)':'Signed turn (degrees)'):null;
-        const numberLabel=prompt.number?.label||number;
-        paused={text:prompt.text,choices:prompt.choices||[['continue',numberLabel?'Record reading':'Continue']],number:numberLabel,value:'',
-          resolve:answer=>resolve(answer==='stop'?null:answer)};
-        paint();
-      });
+      },asking=text=>showInput({text,observation:observation(false),choices:[['yes','Yes'],['no','No']]});
+      const saying=t=>{
+        said=t;const s=box.querySelector('[data-fca-status]');if(s)s.textContent=t;else paint();
+        const status=inputDialog?.querySelector('[data-input-status]');if(status)status.textContent=t||'Finishing checks…';
+      };
+      const choosing=(text,choices)=>showInput({text,observation:observation(true,/turn\?$/.test(text)?'turn':choices?.some(c=>c[0]==='front')?'go':''),choices});
+      const askingOdometry=async prompt=>{
+        const number=prompt.number?.label||(prompt.phase==='finish'?(['in','inches'].includes(prompt.unit)?'Signed travel (inches)':'Signed turn (degrees)'):null);
+        const answer=await showInput({text:prompt.text,number,choices:prompt.choices||[['continue',number?'Record reading':'Continue']]});
+        return answer==='stop'?null:answer;
+      };
       const before=imuOnly?H().records?.snapshot?.()??null:null;
       // IMU only: DeckImuDriveCal's General chassis tuning, its names in the wheels' order, its yaw read as Setup (or
       // Electronics' left turn) has the IMU facing until the turns say which hub axis is up.
@@ -1073,22 +1138,14 @@
       const clock={now:nowS,wait:clockWait},away=()=>stopped||!shown||!sameTarget()||!!H().away?.()||
         imuOnly&&ch.hardware!==H().hardware?.()||needsSavedTarget&&H().reusableCheckTarget?.()!==checkTarget;
       const current=()=>!away()&&link.running();
-      function beforeObservation(kind){
+      let readyToWatch=false;
+      async function beforeObservation(kind){
         if(!current())return false;
-        const dialog=document.createElement('dialog');
-        dialog.setAttribute('aria-label','Your input is needed');
-        dialog.innerHTML=`<h2>Your input is needed</h2><p>When you’re ready to watch, press OK. The robot will ${kind==='turn'?'turn':'move'} briefly, then stop. You’ll be asked which way it went.</p><div class="button-row"><button type="button" class="primary" data-watch-ok>OK</button><button type="button" class="secondary" data-watch-stop>Stop</button></div>`;
-        saying('Waiting for you to watch the robot.');
-        document.body.append(dialog);
-        return new Promise(resolve=>{
-          const finish=ok=>{if(readiness!==finish)return;readiness=null;dialog.close();dialog.remove();resolve(ok&&current());};
-          readiness=finish;
-          dialog.querySelector('[data-watch-ok]').onclick=()=>finish(true);
-          dialog.querySelector('[data-watch-stop]').onclick=stopNow;
-          dialog.oncancel=e=>{e.preventDefault();stopNow();};
-          dialog.onclose=()=>finish(false);
-          dialog.showModal();
-        });
+        if(readyToWatch)return true;
+        const motion=kind==='turn'?'turn':'move';
+        const answer=await showInput({ready:true,text:`Stand outside the tiles, behind the robot, facing the same way. Press OK to watch it ${motion}. After each move, choose what you saw here to continue.`,choices:[['ready','OK']]});
+        readyToWatch=answer==='ready'&&current();
+        return readyToWatch;
       }
       const run=!runBase?null:imuOnly?IMU().createRun({general:true,checks:selected.checks,reused,
           saveReusableCheck:(id,record)=>{if(current()&&!module)H().saveReusableCheck?.(id,record,demo?'simulation':'control-hub',checkTarget);},
@@ -1146,7 +1203,7 @@
           'Torque Debug ended on the robot. Restart it in Setup → Debug and wait for live readings.';
         stopNow();
       }):null;
-      const watchPrompt=setInterval(()=>{if((paused||readiness)&&!current())stopNow();},150);
+      const watchPrompt=setInterval(()=>{if(paused&&!current())stopNow();},150);
       paint();if(imuOnly)H().runView?.({start:true,single:!!options.single});
       let out,optionalResult;
       try{
@@ -1257,7 +1314,7 @@
             const r=await H().runHardwareTest(id,{say:saying,stopped:()=>stopped,visible:()=>shown&&sameTarget()&&!H().away?.(),
               finished:()=>turned,setStop:fn=>{testStop=fn;}})||{outcome:'skipped',lines:['This test needs Calibrate → Robot on a connected Control Hub.']};
             if(!sameTarget())return {ok:false,stopped:true,text:'The selected robot changed. Hardware tests stopped.'};
-            testStop=null;if(hand&&paused){paused=null;paint();}
+            testStop=null;if(hand&&paused){const p=paused;paused=null;p.resolve('finished');closePendingQuestion();paint();}
             testStates[id]=({completed:'done',missed:'incomplete',aborted:'stopped',skipped:'skipped'})[r.outcome]||'failed';
             out.tests.push({id,outcome:r.outcome,lines:r.lines,...(r.problem?{problem:r.problem}:{})});
             out.summary?.lines.push(...r.lines.map(line=>({text:`${testTitle(id)}: ${line}`})));
@@ -1286,7 +1343,7 @@
           summary:out.text||(out.partial?'Selected checks completed.':'Chassis tuning completed.'),hardware:ch.hardware,controller:'Torque Debug',
           checks:out.checks,checkResults:out.checkResults,phaseIssues:out.phaseIssues,phaseStates:out.phaseStates,evidence:out.evidence,motors:out.motors,turn:out.turn,motion:out.motion,odometry:out.odometry,
           ...(out.tests?{tests:out.tests}:{}),session:startTarget},source);
-        result=out;
+        closeInput();result=out;
         if(!out.ok&&!out.stopped)promptDebug(out.faults);
         return out;
       }catch(e){
@@ -1297,7 +1354,7 @@
       }finally{
         clearInterval(watchPrompt);offEnd?.();
         if(ownedMotion)try{await link.send('X');}catch{/* The hub watchdog handles a lost link. */}
-        release?.();running=null;paused=null;clearInterval(simTimer);if(imuOnly)H().runView?.({end:true,ok:!!result?.ok});
+        closeInput();release?.();running=null;paused=null;clearInterval(simTimer);if(imuOnly)H().runView?.({end:true,ok:!!result?.ok});
         if(!sameTarget()){syncTarget();if(sim?.owner===pane)sim=null;if(shown&&choice().kind==='sim')ensureSim();}
         paint();
       }}
@@ -1315,13 +1372,12 @@
     function imuFound(r,ch){const up=ch.up||{axis:'Z',sign:1},sign=(up.sign===-1?-1:1)*(r.imuFlipped?-1:1),turned=Math.abs((r.log||[]).find(x=>x.pattern===IMU().keyOf(r.R.map(v=>-v)))?.dYaw||0);
       return {...r,mode:'imu',by:'IMU',upFrom:up.from||'setup',assign:{roles:{...ch.guess},signs:{...r.signs}},moves:r.front?{forward:true,back:true}:{},
         imu:{ok:true,sign,inRange:false},imuAxis:ch.imuKind==='pinpoint'?'heading':up.axis||'Z',imuKind:ch.imuKind||'hub',imuTurn:{cam:turned}};}
-    function stopNow(){running?.stop();readiness?.(false);if(paused){const p=paused;paused=null;p.resolve('stop');}}
-    box.addEventListener('input',e=>{if(paused?.number&&e.target.matches('[data-fca-number]'))paused.value=e.target.value;});
-    box.addEventListener('click',e=>{const ans=e.target.closest('[data-fca-answer]');if(ans&&paused){
-        const p=paused,input=p.number?box.querySelector('[data-fca-number]'):null;
-        const answer=input?input.valueAsNumber:ans.dataset.fcaAnswer;
-        if(input&&!finite(answer)){input.reportValidity();return;}
-        paused=null;paint();return p.resolve(answer);}
+    function closeInput(){
+      const dialog=inputDialog;inputDialog=null;
+      if(dialog){dialog.close();dialog.remove();}
+    }
+    function stopNow(){running?.stop();if(paused){const p=paused;paused=null;p.resolve('stop');}closeInput();}
+    box.addEventListener('click',e=>{
       const next=e.target.closest('[data-fca-procedure]');if(next&&!running&&H().tuningPlan?.().steps.some(s=>s.id===next.dataset.fcaProcedure))return H().openProcedure?.(next.dataset.fcaProcedure);
       const again=e.target.closest('[data-fca-rerun]');if(again){if(!running)rerun(again.dataset.fcaRerun);return;}
       const look=e.target.closest('[data-fca-detail]');if(look){picked=picked===look.dataset.fcaDetail?'':look.dataset.fcaDetail;paint();return;}
