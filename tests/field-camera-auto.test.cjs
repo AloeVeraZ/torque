@@ -8,6 +8,37 @@ const W=A.wheelsOf([{key:'frontLeft',x:6.8,y:6.9},{key:'frontRight',x:6.8,y:-6.9
 const NAMES=['leftFront','rightFront','leftBack','rightBack'],GUESS={frontLeft:'leftFront',frontRight:'rightFront',backLeft:'leftBack',backRight:'rightBack'};
 const KEYS=A.SLOTS.map(s=>s.key);
 
+test('acceleration needs fresh samples and a mounting to name a horizontal direction',()=>{
+  const frame=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>['i:imu:'+k,v]));
+  const upright={accelTime:4,attitudeTime:4,pitch:0,roll:0,gx:.2,gy:.3,gz:1,age:0};
+  const read=A.accelerationReader('imu',{a:'up',b:'backward'});
+  const s=read(frame(upright),'Z');
+  assert.deepEqual([s.right,s.forward,s.up,s.t],[-.2,-.3,1,4]);
+  const mismatch=read(frame({...upright,roll:180,gz:-1}),'Z');
+  assert.equal(mismatch.axisGravity,-1);assert.equal(mismatch.forward,null);
+  assert.deepEqual(mismatch.raw,[.2,.3,-1]);
+  assert.equal(read(frame({...upright,age:110}),'Z'),null);
+  assert.equal(read(frame({...upright,accelTime:undefined}),'Z').forward,null,'an attitude-only hub cannot determine translation');
+  assert.equal(read(frame({...upright,attitudeTime:3}),'Z').gravity,null,'a stale attitude cannot orient the acceleration');
+  assert.equal(A.accelerationReader('imu',null)(frame(upright),'Z').right,null);
+});
+
+test('the simulated accelerometer measures the observed launch, also with USB facing backward',()=>{
+  const mount={a:'up',b:'backward'},read=A.accelerationReader('imu',mount);
+  const robot=A.createSimRobot({start:{x:72,y:72,heading:45},wheels:W,truth:truthOf(),imu:{sign:1,reads:1,mount}});
+  for(const [command,channel] of [[{forward:1},'forward'],[{left:-1},'right']]){
+    robot.place({x:72,y:72,heading:45});robot.step(.02);
+    const rest=read(robot.values(),'Z');
+    assert.ok(Math.abs(rest.right)+Math.abs(rest.forward)<1e-8&&rest.up===1);
+    const powers=A.slotPowers(command);
+    for(const key of KEYS)robot.send('M\t'+GUESS[key]+'\t'+powers[key]/2);
+    robot.step(.02);
+    const launch=read(robot.values(),'Z');
+    assert.ok(launch[channel]>.1&&launch.t>rest.t,JSON.stringify(launch));
+    assert.ok(Math.abs(launch[channel==='forward'?'right':'forward'])<1e-8);
+  }
+});
+
 // What the camera would see for powers {name: power} on a robot whose truth is `truth`: the robot-frame change over 0.6 s.
 function seen(truth,raw){const rolls={};for(const [n,p] of Object.entries(raw))rolls[truth.slots[n]]=(rolls[truth.slots[n]]||0)+p*60*truth.signs[n];
   const v=A.twistOf(W,rolls);return {dx:v.vx*.6,dy:v.vy*.6,dth:v.w*.6*180/Math.PI};}

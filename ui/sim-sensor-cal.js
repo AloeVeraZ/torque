@@ -140,12 +140,13 @@
     const upIn=(logo,usb)=>{const m=HM().squareMatrix(logo,usb);return [m[2][0],m[2][1],m[2][2]];};
     // Up through the hub for a robot-from-hub quaternion: the third row of its turn (ui/sim-hub-mount.js's frames).
     const qUp=q=>[2*(q.x*q.z-q.w*q.y),2*(q.y*q.z+q.w*q.x),1-2*(q.x*q.x+q.y*q.y)],CAD_AGREE_DEG=4;
-    const keepExact=(n,m)=>{const all=mounts();all[n]={logo:m.logo,usb:m.usb,off:m.off,quaternion:m.quaternion,how:'gravity',at:new Date().toISOString()};};
+    const keepExact=(n,m)=>{const all=mounts();all[n]={logo:m.logo,usb:m.usb,off:m.off,quaternion:m.quaternion,how:'gravity',fromCad:true,at:new Date().toISOString()};};
     // The CAD's exact turn brought to what gravity measured (DeckSensorPlace.toGravity).
     const toGravity=(q,flat)=>globalThis.DeckSensorPlace.toGravity(q,flat);
     // What gravity measured, kept against the CAD's: the robot's code and Setup → Mechanisms then use it.
     const keepGravity=(n,m)=>{const all=mounts();all[n]={...m,how:'gravity',fromCad:true,at:new Date().toISOString()};if(n===(dev('imu')||'imu'))opts.setMount?.(n,all[n]);};
-    const keep=(n,logo,usb,off)=>{const m=mounts();m[n]={logo,usb,off:+off.toFixed(1),quaternion:HM().quat(HM().squareMatrix(logo,usb)),how:'gravity',at:new Date().toISOString()};if(n===(dev('imu')||'imu'))opts.setMount?.(n,m[n]);};
+    const keep=(n,logo,usb,off,picked=false)=>{const m=mounts(),was=m[n],facingPicked=picked||was?.facingPicked&&was.logo===logo&&was.usb===usb;
+      m[n]={logo,usb,off:+off.toFixed(1),quaternion:HM().quat(HM().squareMatrix(logo,usb)),how:'gravity',...(facingPicked?{facingPicked:true}:{}),at:new Date().toISOString()};if(n===(dev('imu')||'imu'))opts.setMount?.(n,m[n]);};
     function mountStart(){if(mounting||!HM()||!live()||!debug?.listen)return;const names=imus(),t0=performance.now();mounting=Object.fromEntries(names.map(n=>[n,HM().start()]));choices={};mountSaid='Reading which way is up through the hub: leave the robot still a second…';
       mountOff=debug.listen((_f,vals)=>{if(!mounting)return;const ms=performance.now()-t0;let read=0;
         for(const n of names){const up=HM().upOf(vals[`i:${n}:pitch`],vals[`i:${n}:roll`]);if(!up)continue;read++;if(mounting[n].phase==='flat')mounting[n]=HM().step(mounting[n],{ms,up});}
@@ -180,7 +181,7 @@
       const html=(odo?need:'')+position;if(box.dataset.html!==html){box.dataset.html=html;box.innerHTML=html;}paintTest();}
     function paintTest(){const s=box?.querySelector('[data-sense-live]');if(!s||!test)return;const secs=(performance.now()-test.at)/1000;s.textContent=test.kind==='still'?`${Math.max(0,30-secs).toFixed(0)} s left · ${f(test.turn.total)}°`:test.kind==='turns'?`Turned ${f(test.turn.total,0)}° · push it flat against the wall and leave it; it finishes by itself`:`Turned ${f(test.turn.total,1)}°`;}
     box?.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
-      if(t.hasAttribute('data-sense-mount')){mountStop();mountStart();return paint();}if(t.dataset.senseMountPick){const [n,logo,usb]=t.dataset.senseMountPick.split('|');delete choices[n];keep(n,logo,usb,0);opts.save();return paint();}
+      if(t.hasAttribute('data-sense-mount')){mountStop();mountStart();return paint();}if(t.dataset.senseMountPick){const [n,logo,usb]=t.dataset.senseMountPick.split('|');delete choices[n];keep(n,logo,usb,0,true);opts.save();return paint();}
       if(t.dataset.senseMountGravity){const n=t.dataset.senseMountGravity,g=choices[n]?.[0]?.gravity;delete choices[n];if(g)keepGravity(n,g);opts.save();return paint();}
       if(t.dataset.senseGo){mountStop();begin(t.dataset.senseGo);}else if(t.hasAttribute('data-sense-done'))finish();else if(t.hasAttribute('data-sense-cancel'))cancel();else if(t.dataset.senseUse)use(t.dataset.senseUse);else if(t.hasAttribute('data-sense-start'))void debug?.start?.();});
     return {refresh:paint,stop:cancel};}

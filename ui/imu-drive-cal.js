@@ -112,6 +112,95 @@
   const pct=p=>`${Math.round(p*100)} %`;
   const median=l=>{const s=l.filter(finite).sort((a,b)=>a-b),n=s.length;return n?n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2:NaN;};
 
+  // The direction of the launch impulse, in the robot's frame. A quiet run or one bad sample proves no direction.
+  // Times in the powered window are seconds since the motors started. Acceleration is in g, including any steady bias.
+  function launchImpulse(rest,powered,duration,yaw){
+    if(!finite(yaw)||Math.abs(yaw)>4||!finite(duration)||duration<=0||rest.length<4||powered.length<3)return null;
+    const axes=['right','forward','up'];
+    if(![...rest,...powered].every(s=>axes.every(k=>finite(s[k]))))return null;
+    const bias=axes.map(k=>median(rest.map(s=>s[k])));
+    const noise=Math.max(...rest.map(s=>Math.hypot(...axes.map((k,i)=>s[k]-bias[i]))));
+    if(noise>.05)return null;
+    const end=Math.min(duration,.18),launch=powered.filter(s=>s.elapsed>0&&s.elapsed<=end);
+    if(launch.length<3||launch[0].elapsed>.055||launch.at(-1).elapsed<end*.65)return null;
+    const impulse=[0,0],absolute=[0,0],support=[0,0];let previous=0,path=0,active=0;
+    for(const s of launch){
+      const dt=s.elapsed-previous;previous=s.elapsed;
+      if(dt<=0||dt>.065||Math.abs(s.up-bias[2])>.15||s.rotating)return null;
+      const length=Math.hypot(s.right-bias[0],s.forward-bias[1]);path+=length*dt;
+      if(length>Math.max(.035,3*noise))active++;
+      for(let i=0;i<2;i++){
+        const a=s[axes[i]]-bias[i];
+        if(Math.abs(a)>2)return null;
+        impulse[i]+=a*dt;absolute[i]+=Math.abs(a)*dt;
+        if(Math.abs(a)>Math.max(.035,3*noise))support[i]++;
+      }
+    }
+    return {impulse,absolute,support,path,active,minImpulse:Math.max(.004,4*noise*previous)};
+  }
+  function launchDirection(rest,powered,duration,yaw){
+    if(rest[0]?.gravity&&!steadyGravity(rest,powered))return null;
+    const launch=launchImpulse(rest,powered,duration,yaw);if(!launch)return null;
+    const {impulse,absolute,support,minImpulse}=launch;
+    const i=Math.abs(impulse[1])>Math.abs(impulse[0])?1:0,signal=Math.abs(impulse[i]);
+    if(signal<minImpulse||support[i]<2||signal<.85*absolute[i]||signal<2*absolute[1-i])return null;
+    return i===1?(impulse[i]>0?'front':'back'):(impulse[i]>0?'right':'left');
+  }
+  function steadyGravity(rest,powered){
+    const reference=rest[0]?.gravity;
+    return reference?.length===3&&Math.abs(Math.hypot(...reference)-1)<.02&&
+      [...rest,...powered].every(s=>s.gravity?.length===3&&Math.hypot(...s.gravity.map((a,i)=>a-reference[i]))<.03);
+  }
+  // Without a saved horizontal mounting, gravity still defines a right-handed plane in the hub.
+  function launchVector(rest,powered,duration,yaw){
+    const axis=rest[0]?.axis,index=['X','Y','Z'].indexOf(axis),g=rest[0]?.gravity;
+    if(index<0||!g||Math.abs(g[index])<.97||!steadyGravity(rest,powered))return null;
+    const sign=Math.sign(g[index]),x=(index+1)%3,y=(index+2)%3;
+    if(![...rest,...powered].every(s=>s.axis===axis&&s.raw?.length===3&&s.raw.every(finite)))return null;
+    const project=s=>({right:s.raw[x],forward:sign*s.raw[y],up:sign*s.raw[index],elapsed:s.elapsed,rotating:s.rotating});
+    const launch=launchImpulse(rest.map(project),powered.map(project),duration,yaw);if(!launch)return null;
+    const [dx,dy]=launch.impulse,length=Math.hypot(dx,dy);
+    if(launch.active<2||length<launch.minImpulse||length<.96*launch.path)return null;
+    return {x:dx/length,y:dy/length,frame:axis+(sign>0?'+':'-')};
+  }
+  function confirmedVector(out,back){
+    const a=out?.accelVector,b=back?.accelVector;
+    if(!a||!b||a.frame!==b.frame||a.x*b.x+a.y*b.y>-.97)return null;
+    const x=a.x-b.x,y=a.y-b.y,length=Math.hypot(x,y);
+    return {x:x/length,y:y/length,frame:a.frame};
+  }
+  // Once a person identifies one measured translation, a quarter turn in the level plane gives the other axis.
+  function headingAnchor(vector,label){
+    if(!vector)return null;
+    const {x,y,frame}=vector;
+    switch(label){
+      case 'front':return {x,y,frame};
+      case 'back':return {x:-x,y:-y,frame};
+      case 'right':return {x:-y,y:x,frame};
+      case 'left':return {x:y,y:-x,frame};
+      default:return null;
+    }
+  }
+  function anchoredDirection(anchor,vector){
+    if(!anchor||!vector||vector.frame!==anchor.frame)return null;
+    const forward=anchor.x*vector.x+anchor.y*vector.y,right=anchor.y*vector.x-anchor.x*vector.y;
+    if(Math.abs(forward)>=.97)return forward>0?'front':'back';
+    if(Math.abs(right)>=.97)return right>0?'right':'left';
+    return null;
+  }
+  const inverseDirection={front:'back',back:'front',left:'right',right:'left'};
+  function confirmedTranslation(out,back){
+    const direction=out?.accelDirection;
+    return direction&&inverseDirection[direction]===back?.accelDirection?direction:null;
+  }
+  function confirmedTurn(out,back,still){
+    if(!out?.turnSign||out.turnSign!==back?.turnSign)return null;
+    const a=out.dYaw*out.turnSign,b=back.dYaw*back.turnSign;
+    const small=Math.min(Math.abs(a),Math.abs(b)),large=Math.max(Math.abs(a),Math.abs(b));
+    if(!finite(small)||a*b>=0||small<2*threshold(still)||small<large*LIMITS.repeatRatio)return null;
+    return a>0?'left':'right';
+  }
+
   // ---------------------------------------------------------------- the motor data
   // Each drive motor from its climb, side by side, for the run's result (and a later chassis health step). list: [{name, label,
   // breakaway (the least power that moved it, NaN: not even at the limit), amps (A, at that power), ampsRef (A, at
@@ -239,15 +328,18 @@
   // ---------------------------------------------------------------- reading the IMU
   // The robot's yaw, counter-clockwise positive as far as Torque knows (degrees, added up so it never wraps), from Torque
   // Debug's live readings. kind 'hub': up {axis 'X'|'Y'|'Z', sign} is the hub axis pointing up and which way (Electronics'
-  // left turn, else Setup's facing); Z reads the yaw, X and Y add up their turn rates. kind 'pinpoint': its heading h.
+  // left turn, else Setup's facing). Integrate fused orientation around the hub's own axis: Euler yaw is world-relative
+  // and carries the opposite sign from body Z on an upside-down hub. kind 'pinpoint': its heading h.
   // -> read(values, tSeconds) -> yaw | null
   function yawReader(kind,name,up={axis:'Z',sign:1}){const sign=up?.sign===-1?-1:1;let total=0,last=null,lastT=null,lastQ=null;
     const rateKey=up?.axis==='X'?'wx':up?.axis==='Y'?'wy':null,key=kind==='pinpoint'?'h':'yaw',CT=globalThis.DeckChassisTune||(typeof require==='function'?require('./chassis-tune.js'):null);
     return (values,t)=>{const v=values||{};
-      if(rateKey&&kind!=='pinpoint'){
-        // The IMU's orientation (DeckChassisTune.quatIn): raw turn rates added up between readings drift.
-        const q=CT?.quatIn(v,name);if(q){if(lastQ)total+=sign*CT.turnBetween(lastQ,q)[rateKey==='wx'?0:1];lastQ=q;return total;}lastQ=null;
-        const r=v[`i:${name}:${rateKey}`];if(!finite(r)){lastT=null;return null;}if(lastT!==null&&finite(t)&&t>lastT)total+=sign*r*(t-lastT);lastT=t;return total;}
+      if(kind!=='pinpoint'){
+        const q=CT?.quatIn(v,name);
+        if(q){if(lastQ)total+=sign*CT.turnBetween(lastQ,q)[rateKey==='wx'?0:rateKey==='wy'?1:2];lastQ=q;last=null;lastT=null;return total;}
+        lastQ=null;
+        if(rateKey){const r=v[`i:${name}:${rateKey}`];if(!finite(r)){lastT=null;return null;}if(lastT!==null&&finite(t)&&t>lastT)total+=sign*r*(t-lastT);lastT=t;return total;}
+      }
       const y=v[`i:${name}:${key}`];if(!finite(y))return null;if(last!==null)total+=sign*wrap(y-last);last=y;return total;};}
 
   // ---------------------------------------------------------------- the motor current check
@@ -303,6 +395,7 @@
     function stop(){stopPressed=true;sendStop();turning?.stop?.();}
 
     const sensorPrefix=`i:${o.imuName}:`;
+    let recentAcceleration=[],launchSamples=null,launchStarted=0,launchDuration=0;
     function frame(f,v){
       if(finite(f?.t)){
         if(f.t===lastFrameTime)return;
@@ -312,7 +405,38 @@
       if(armed)cutMotor=names.find(n=>v?.[`m:${n}:cut`])||cutMotor;
       frameAt=now();const age=v?.[sensorPrefix+'age'];
       imuAt=finite(age)?frameAt-age/1000:frameAt;
-      if(f?.cp?.id===pulseId)hubPulse=f.cp;}
+      if(f?.cp?.id===pulseId)hubPulse=f.cp;
+      if(!o.acceleration)return;
+      const a=o.acceleration(v,axisNow);
+      if(!finite(a?.t))return;
+      const last=recentAcceleration.at(-1);
+      if(last&&a.t<=last.t)return;
+      const gyro=['wx','wy','wz'].map(k=>v?.[sensorPrefix+k]);
+      const sample={...a,axis:axisNow,at:frameAt,rotating:gyro.every(finite)&&Math.hypot(...gyro)>30};
+      recentAcceleration.push(sample);
+      while(recentAcceleration.length>64||frameAt-recentAcceleration[0].at>.35)recentAcceleration.shift();
+      if(!launchSamples)return;
+      let elapsed=frameAt-launchStarted;
+      if(o.boundedPulse){
+        // Use the hub's clock and the pulse ID. A late packet can arrive after a different motor command.
+        if(f?.cp?.id!==pulseId||f.cp.done||!finite(f.cp.startTime))return;
+        elapsed=a.t-f.cp.startTime;
+      }
+      if(elapsed>0&&elapsed<=launchDuration)launchSamples.push({...sample,elapsed});
+    }
+    function restingAcceleration(t){
+      const rest=recentAcceleration.filter(s=>s.axis===axisNow&&t-s.at<=.20);
+      return rest.length>=4&&t-rest.at(-1).at<=.06&&rest.at(-1).t-rest[0].t>=.08&&
+        rest.every((s,i)=>!s.rotating&&(!i||s.t-rest[i-1].t<=.065))?rest:[];
+    }
+    function absoluteTurnSign(rest){
+      const gravity=rest.map(s=>s.axisGravity);
+      const stable=gravity.length&&gravity.every(finite)&&Math.max(...gravity)-Math.min(...gravity)<.06;
+      const g=stable?median(gravity):0;
+      const sign=Math.abs(Math.abs(g)-1)<.09?Math.sign(g)*(o.headingSignFor?.(axisNow)||1):null;
+      if(o.verifiedLeftAxis===axisNow)return sign===-1?null:1;
+      return sign;
+    }
     function look(){const t=now(),v=link.values?.()||{},fresh=!o.listen||imuAt!==null&&t-imuAt<=LIMITS.capS;
       const y=fresh?yawFn(v,t):null;yawNow=finite(y)?y:null;
       if(yawNow!==null){o.watch?.(v,t);trace.push({t,yaw:y});if(trace.length>400)trace.shift();}return yawNow;}
@@ -350,6 +474,8 @@
       const top=Math.max(...powersOf(pattern,power).map(Math.abs)),amps=names.map(()=>[]);
       checkPower(top);
       if(o.general)seconds=onTiles(seconds,top);
+      const rest=restingAcceleration(s0);
+      launchStarted=s0;launchDuration=seconds;launchSamples=rest.length?[]:null;
       armed=true;
       if(o.boundedPulse){
         try{
@@ -380,11 +506,15 @@
           if(!sendPowers(pattern,power)){stopped='Stopped.';break;}await clock.wait(Math.min(tickMs,seconds*1000-k*tickMs));}}
       finally{sendStop();}
       }
+      const powered=launchSamples||[];launchSamples=null;
       if(stopped)throw end(stopped);
       const ran=o.boundedPulse?seconds:now()-s0;
       await settle(settleFor(top));const y1=look(),took=now()-s0;if(y1===null)throw end('The IMU stopped giving readings.');
       if(climb)moved=movedBy(pattern,y0,e0)||moved;
       const r={dYaw:corrected(y1-y0,took,o.still||still),seconds:took,ran,moved,e0,e1:encOf(link.values?.()||{}),...(keep?{trace:tr}:{}),amps:Object.fromEntries(names.map((n,i)=>[n,median(amps[i])]))};
+      r.accelDirection=launchDirection(rest,powered,ran,r.dYaw);r.accelVector=launchVector(rest,powered,ran,r.dYaw);
+      r.hasAccelMount=rest.length>0&&rest.every(s=>finite(s.forward)&&finite(s.right)&&finite(s.up));
+      r.turnSign=absoluteTurnSign(rest);
       log.push({pattern:keyOf(pattern),power:Array.isArray(power)?power.map(x=>+x.toFixed(2)):power,dYaw:+r.dYaw.toFixed(2),...(climb?{moved}:{})});return r;}
     async function settle(s=LIMITS.settleS){const until=now()+s;do{look();const w=why(null,0);if(w)throw end(w);if(now()>=until)break;await clock.wait(50);}while(true);}
     let still=null;
@@ -608,13 +738,32 @@
         climbed=names.map((name,i)=>{const m=motorRecord.motors[name];return {name,label:label(i),breakaway:m.breakaway,amps:m.ampsAtBreakaway,ampsRef:m.ampsAtRef,by:m.movedBy};});
         health=motorHealth(climbed);
       }
+      const measuredNames=names.slice(),patternRows=new Map(),directionSources={};
+      const goChoices=[['front','Toward its front'],['back','Toward its back'],['left','To its left'],['right','To its right'],['none','It hardly moved']];
+      let observedHeading=null,trustMount=true,alignedWithSweep=false;
+      const sweptPair=pattern=>{
+        const physical=measuredNames.map(n=>pattern[names.indexOf(n)]);
+        return [patternRows.get(keyOf(physical)),patternRows.get(keyOf(neg(physical)))];
+      };
+      function learnHeading(pattern,out,back,answer){
+        const replay=confirmedVector(out,back);
+        observedHeading=headingAnchor(replay,answer);
+        // The hub might have shifted since the sweep. Only relabel those older readings if the replay agrees.
+        alignedWithSweep=!!observedHeading&&anchoredDirection(observedHeading,confirmedVector(...sweptPair(pattern)))===answer;
+      }
+      const translation=(out,back,heading)=>trustMount&&confirmedTranslation(out,back)||heading&&anchoredDirection(heading,confirmedVector(out,back));
+      const sweptDirection=(pattern,kind)=>{
+        const [out,back]=sweptPair(pattern);
+        return kind==='turn'?confirmedTurn(out,back,still):translation(out,back,alignedWithSweep&&observedHeading);
+      };
       const measureYawPatterns=async(power,seconds,comparingWheels=false)=>{
         const rows=[];let n=0;
         for(const pair of PAIRS){
           for(const pattern of pair){
             n++;say(comparingWheels?`Comparing wheel directions, pulse ${n} of 16.`:`Test pulse ${n} of 16.`);
             const r=await pulse(pattern,seconds,power);
-            rows.push({pattern,dYaw:r.dYaw,power,ran:r.ran,travel:travelOf(r)});
+            const row={pattern,dYaw:r.dYaw,power,ran:r.ran,travel:travelOf(r),accelDirection:r.accelDirection,accelVector:r.accelVector,turnSign:r.turnSign};
+            rows.push(row);patternRows.set(keyOf(pattern),row);
           }
           await trim(rows);
         }
@@ -638,7 +787,7 @@
         const found=CT.wheelPairs(pairs,{minYaw:2*threshold(still)});
         if(!found.ok&&!found.ambiguous)return measuredFault(found.text);
         // These pulses only need the motor names. Take them before asking the driver to watch.
-        if(measureDirections||found.ambiguous)rows=await measureYawPatterns(Pw,Tw,found.ambiguous);
+        if(measureDirections||found.ambiguous||o.acceleration)rows=await measureYawPatterns(Pw,Tw,found.ambiguous);
         let list;
         if(found.ok)list=CT.wheelLayouts(found);
         else{
@@ -646,34 +795,68 @@
           if(!sweep.ok)return measuredFault('Torque could not identify the wheels from their turns. In Calibrate → Robot → Electronics, check each named motor on its own and confirm which wheel and encoder respond. Then run the wheel check again.',[],{rows});
           list=CT.wheelLayoutsFromTurn(sweep.R);
         }
-        const WORDS={go:['Which way did the robot just go?',[['front','Toward its front'],['back','Toward its back'],['left','To its left'],['right','To its right'],['none','It hardly moved']]],
+        const WORDS={go:['Which way did the robot just go?',goChoices],
           turn:['Which way did the robot just turn?',[['left','To its left'],['right','To its right'],['none','It hardly turned']]]};
+        // Use all unambiguous translations and turns from the sweep before asking anyone to watch.
+        function applySweep(){
+          const candidates=list,seen=new Set(),observed=[];
+          for(const [move,kind] of CT.WHEEL_MOVES)for(const layout of candidates){
+            const pattern=CT.wheelPattern(layout,move),key=kind+keyOf(pattern);
+            if(seen.has(key))continue;
+            seen.add(key);seen.add(kind+keyOf(neg(pattern)));
+            const answer=sweptDirection(pattern,kind);if(!answer)continue;
+            const narrowed=CT.wheelNarrow(list,pattern,kind,answer);
+            if(narrowed.length<list.length)observed.push({move,answer,source:kind==='turn'?'imu':'accelerometer'});
+            list=narrowed;
+          }
+          if(list.length)answers.push(...observed);
+          else{
+            list=candidates;observedHeading=null;
+            if(trustMount){trustMount=false;applySweep();}
+          }
+        }
+        applySweep();
         // A move, the person's word for where it went, and the same move back. The words never say which way it should go.
         const tried=async(pattern,kind)=>{await watchMove(kind);o.onMove?.(kind==='go'?'wheel-go':'wheel-turn');say(kind==='go'?'Moving the robot a little.':'Turning the robot a little.');
           const r=await pulse(pattern,Tw,Pw);back.push({pattern,dYaw:r.dYaw,power:Pw,ran:r.ran});
           const answer=await asked(...WORDS[kind]);
           say('Moving back before the next check.');
-          const b=await pulse(neg(pattern),r.ran,Pw);back.push({pattern:neg(pattern),dYaw:b.dYaw,power:Pw,ran:b.ran});await trim(back);return answer;};
-        const measuredTurn=async pattern=>{
-          say('Checking the turn with the IMU.');
+          const b=await pulse(neg(pattern),r.ran,Pw);back.push({pattern:neg(pattern),dYaw:b.dYaw,power:Pw,ran:b.ran});await trim(back);
+          if(kind==='go'&&!observedHeading&&r.accelVector&&(!trustMount||!r.hasAccelMount))learnHeading(pattern,r,b,answer);
+          return answer;};
+        const measureDirection=async(pattern,kind)=>{
+          say(kind==='turn'?'Checking the turn with the IMU.':'Checking the movement with the accelerometer.');
           const out=await pulse(pattern,Tw,Pw),backward=neg(pattern),ret=await pulse(backward,out.ran,Pw);
           back.push({pattern,dYaw:out.dYaw,power:Pw,ran:out.ran},{pattern:backward,dYaw:ret.dYaw,power:Pw,ran:ret.ran});
           await trim(back);
-          const small=Math.min(Math.abs(out.dYaw),Math.abs(ret.dYaw)),large=Math.max(Math.abs(out.dYaw),Math.abs(ret.dYaw));
-          if(!(small>=2*threshold(still)&&small>=large*LIMITS.repeatRatio)||Math.sign(out.dYaw)!==-Math.sign(ret.dYaw))return null;
-          return out.dYaw>0?'left':'right';
+          return {sensed:kind==='turn'?confirmedTurn(out,ret,still):translation(out,ret,observedHeading),vector:kind==='go'&&out.accelVector?confirmedVector(out,ret):null};
         };
         const HARDLY='The robot hardly moved, so Torque could not tell which motor is on each wheel. Check that the wheels are on the floor and turn freely, then run it again.';
-        for(let a;list.length>1&&(a=CT.wheelAsk(list));){const answer=await tried(a.pattern,a.kind);const next=CT.wheelNarrow(list,a.pattern,a.kind,answer);
+        const visibleTranslation=(pattern,kind)=>kind==='go'&&!!confirmedVector(...sweptPair(pattern));
+        while(list.length>1){
+          const a=(!observedHeading&&CT.wheelAsk(list,visibleTranslation))||CT.wheelAsk(list);if(!a)break;
+          const previousHeading=observedHeading,answer=await tried(a.pattern,a.kind),next=CT.wheelNarrow(list,a.pattern,a.kind,answer);
           if(answer==='none'&&!next.length)return measuredFault(HARDLY);
-          answers.push({move:a.move,answer});list=next;}
+          answers.push({move:a.move,answer});list=next;
+          if(list.length>1&&observedHeading!==previousHeading)applySweep();}
         if(list.length!==1)return measuredFault(CT.WHEEL_FAIL);
-        // Then the layout's own forward, slide right and left turn, so a wrong answer above stops here (CT.WHEEL_CHECK).
+        // Verify the candidate on fresh moves. Finish all available sensor checks before replaying unresolved ones.
+        const verification=[];
         for(const [move,kind,want] of CT.WHEEL_CHECK){
           const pattern=CT.wheelPattern(list[0],move);
-          const imu=kind==='turn'&&o.verifiedLeftAxis===axisNow?await measuredTurn(pattern):null;
-          const answer=imu||await tried(pattern,kind);if(answer==='none')return measuredFault(HARDLY);
-          answers.push({move,answer,check:true,...(imu?{source:'imu'}:{})});if(answer!==want)return measuredFault(CT.WHEEL_WRONG);}
+          const canMeasure=kind==='turn'?o.verifiedLeftAxis===axisNow||rows?.some(r=>r.turnSign):rows?.some(r=>r.accelDirection||r.accelVector);
+          const {sensed,vector}=canMeasure?await measureDirection(pattern,kind):{};
+          if(sensed&&sensed!==want)return measuredFault('The measured movement disagreed with the proposed wheel positions. Check the hub mounting in Setup and the four motor connections in Calibrate → Electronics, then run the wheel check again.');
+          verification.push({move,kind,want,pattern,sensed,vector});
+        }
+        for(const {move,kind,want,pattern,sensed,vector} of verification){
+          const measured=sensed||observedHeading&&vector&&anchoredDirection(observedHeading,vector);
+          const answer=measured||await tried(pattern,kind);if(answer==='none')return measuredFault(HARDLY);
+          const source=measured?(kind==='turn'?'imu':'accelerometer'):'driver';
+          answers.push({move,answer,check:true,source});
+          if(answer!==want)return measuredFault(CT.WHEEL_WRONG);
+          if(kind==='go')directionSources[move]=source;
+        }
         const lay=list[0],order=SLOTS.map(s=>lay.at.indexOf(s.key)),was=names.slice();
         wheelMap={wheels:SLOTS.map((s,i)=>({key:s.key,label:s.label,name:was[order[i]],forward:lay.f[order[i]]})),imuFlipped:lay.imu===-1,
           moved:order.some((m,i)=>m!==i),before:was,answers,pairs:pairs.map(p=>({...p,dYaw:+p.dYaw.toFixed(2)})),...(found.ok?{across:found.still.map(x=>finite(x)?+x.toFixed(2):x)}:{method:'turn-patterns'})};
@@ -684,7 +867,12 @@
       if(!measureDirections&&!directionRecord)return limited();
       const P=drivePowers(climbed.map(m=>m.breakaway)),T=pulseFor(Math.max(...P)),drive=Object.fromEntries(names.map((n,i)=>[n,P[i]]));
       let sel,d,flip=false,turners2,hub,turns,slide={},pendingWheelReview;
-      const swaps=[],straight=[],fwdEnc={};
+      const swaps=[],straight=[],fwdEnc={};let slideFromSweep=false;
+      function swapMotors(side){
+        names.splice(0,4,...CT.swapSide(names,side));P.splice(0,4,...CT.swapSide(P,side));
+        const forward=CT.swapSide(d.forward,side);d=derive(forward.map((f,i)=>i%2?-f:f),kind);
+        const at=swaps.indexOf(side);if(at>=0)swaps.splice(at,1);else swaps.push(side);
+      }
       const move=async(id,lbl,pattern)=>{o.onMove?.(id);say(`${lbl}.`);const r=await pulse(pattern,T,P);if(id==='forward')names.forEach((nm,i)=>{if(encoderEvidence[nm]?.role==='drive'&&encoderEvidence[nm].status==='observed'&&finite(r.e0[i])&&finite(r.e1[i]))fwdEnc[nm]=r.e1[i]-r.e0[i];});return r;};
       if(measureDirections){
         probing='directions';begin('directions');enter('hub');
@@ -697,28 +885,64 @@
         for(let i=0;i<2;i++){say('Turning clockwise to check.');const a=await turn(d.cw);cw.push(a.dYaw);say('Turning counter-clockwise to check.');const b=await turn(d.ccw);ccw.push(b.dYaw);await trim([a,b]);}
         turners2=[{pattern:d.cw,dYaw:cw[0],power:P,ran:T},{pattern:d.ccw,dYaw:ccw[0],power:P,ran:T}];
         // Forward, and the one question about it: the IMU's way up, so every motor's way round. The wheel finder has answered it.
+        let returnedFromForward=false;
         if(wheelMap){const F=wheelMap.wheels.map(w=>w.forward),same=F.every((f,i)=>f===d.forward[i]),opposite=F.every((f,i)=>f===-d.forward[i]);
           if(!(same||opposite)||opposite!==wheelMap.imuFlipped)return measuredFault('The drive directions do not agree with where Torque found each motor. Check that nothing slipped, then run it again.');
           if(opposite){flip=true;d=flipped(d);}
           await move('forward','Drive forward',d.forward);}
-        else{await watchMove('go');await move('forward','Drive forward',d.forward);
-          if((await asked('Did the robot just drive toward its front?'))==='no'){flip=true;d=flipped(d);await watchMove('go');await move('forward','Drive forward',d.forward);
-            if((await asked('Did it drive toward its front this time?'))!=='yes')return measuredFault('The robot did not drive toward its front either way. A motor named for a left wheel may be on a right wheel: check which motor is on each wheel in Calibrate → Electronics.');}}
-        await move('reverse','Drive backward',d.reverse);await trim(turners2);
+        else{
+          let forward=sweptDirection(d.forward,'go');
+          const turn=sweptDirection(d.ccw,'turn');
+          if(forward==='left'||forward==='right'||turn==='left'&&forward==='back'||turn==='right'&&forward==='front'){
+            // A mounting rotated about the vertical still looks level. Replay once to establish the actual front.
+            trustMount=false;forward=null;
+          }
+          directionSources.forward=forward?'accelerometer':'driver';
+          if(!forward)await watchMove('go');
+          const out=await move('forward','Drive forward',d.forward);
+          if(!forward&&out.accelVector&&(!trustMount||!out.hasAccelMount)){
+            forward=await asked('Which way did the robot just go?',goChoices);
+            const back=await move('reverse','Drive backward',d.reverse);returnedFromForward=true;
+            if(forward!=='front'&&forward!=='back')return measuredFault('The forward test did not move along the length of the robot. Check the drive motors in Calibrate → Electronics, then run Which motor is on each wheel.');
+            learnHeading(d.forward,out,back,forward);
+          }
+          if(forward==='back'||!forward&&(await asked('Did the robot just drive toward its front?'))==='no'){
+            flip=true;d=flipped(d);
+            const confirmed=forward&&directionSources.forward==='accelerometer'||sweptDirection(d.forward,'go')==='front';
+            if(!confirmed)await watchMove('go');
+            await move('forward','Drive forward',d.forward);
+            returnedFromForward=false;
+            if(!confirmed&&(await asked('Did it drive toward its front this time?'))!=='yes')return measuredFault('The robot did not drive toward its front either way. A motor named for a left wheel may be on a right wheel: check which motor is on each wheel in Calibrate → Electronics.');
+          }
+          if(sweptDirection(d.ccw,'turn')==='right')return measuredFault('The gyro measured a right turn with the proposed left-turn settings. Check the motor connections in Calibrate → Electronics and run Which motor is on each wheel.');
+        }
+        if(!returnedFromForward)await move('reverse','Drive backward',d.reverse);await trim(turners2);
         // A slide to the right, and which way it went: front and back on each side (DeckChassisTune.slideNext). The wheel finder
         // has put every motor on its wheel already.
-        for(;!wheelMap;){await watchMove('go');await move('right','Slide right',d.right);
-          const a=await asked('Which way did the robot just go?',[['right','To its right'],['left','To its left'],['none','It hardly moved']]);
+        for(;!wheelMap;){
+          const sensed=sweptDirection(d.right,'go');
+          if(sensed==='front'||sensed==='back')return measuredFault('The accelerometer measured a forward or backward move during the slide test. Check the hub facing in Setup and run Which motor is on each wheel.');
+          if(!sensed&&!slide.tries){
+            // Try the one side swap whose measured pattern produced a right slide.
+            const sides=['left','right'].filter(side=>{
+              const forward=CT.swapSide(d.forward,side),right=forward.map((f,i)=>i===1||i===2?-f:f);
+              return sweptDirection(CT.swapSide(right,side),'go')==='right';
+            });
+            if(sides.length===1){swapMotors(sides[0]);slideFromSweep=true;slide={tries:1,[sides[0]]:true};continue;}
+          }
+          if(!sensed)await watchMove('go');
+          await move('right','Slide right',d.right);
+          const a=sensed||await asked('Which way did the robot just go?',[['right','To its right'],['left','To its left'],['none','It hardly moved']]);
           await move('left','Slide left',d.left);await trim(turners2);
-          const nx=CT.slideNext(slide,a);slide=nx.state;if(nx.done)break;if(nx.fail)return measuredFault(CT.SLIDE_FAIL);
-          for(const side of nx.swap){names.splice(0,4,...CT.swapSide(names,side));P.splice(0,4,...CT.swapSide(P,side));const F=CT.swapSide(d.forward,side);d=derive([F[0],-F[1],F[2],-F[3]],kind);const at=swaps.indexOf(side);if(at>=0)swaps.splice(at,1);else swaps.push(side);}
+          const nx=CT.slideNext(slide,a);slide=nx.state;if(nx.done){directionSources.right=sensed?'accelerometer':'driver';break;}if(nx.fail)return measuredFault(CT.SLIDE_FAIL);
+          for(const side of nx.swap)swapMotors(side);
           say('Trying the front and back motors the other way round.');}
         say('Comparing the hub’s facing with Setup → Mechanisms.');
         turns={cw:flip?ccw.map(x=>-x):cw,ccw:flip?cw.map(x=>-x):ccw};
         const direction=validate(turns,still,sel);if(!direction.ok)return measuredFault(direction.problems.join(' '));
         finish();
         probing=null;
-        const record={names:names.slice(),signs:d.signs.slice(),axis:axisNow,imuFlipped:flip,headingSign:(o.headingSignFor?.(axisNow)||1)*(flip?-1:1),turns,selection:{margin:Math.min(4,sel.margin),pair:sel.pair}};
+        const record={names:names.slice(),signs:d.signs.slice(),axis:axisNow,imuFlipped:flip,headingSign:(o.headingSignFor?.(axisNow)||1)*(flip?-1:1),turns,selection:{margin:Math.min(4,sel.margin),pair:sel.pair},directionSources:{...directionSources}};
         if(swaps.length&&o.confirmWheels){
           o.clearReusableCheck?.('directions');
           pendingWheelReview=record;
@@ -732,6 +956,10 @@
         P.splice(0,4,...names.map(n=>drive[n]));
         d=derive(directionRecord.signs.map((f,i)=>i%2?-f:f),kind);
         flip=directionRecord.headingSign!==(o.headingSignFor?.(axisNow)||1);turns=directionRecord.turns;sel=directionRecord.selection;
+        if(!wheelMap)for(const move of ['forward','right']){
+          const source=directionRecord.directionSources?.[move];
+          if(['accelerometer','driver'].includes(source))directionSources[move]=source;
+        }
         const direction=validate(turns,still,sel);if(!direction.ok){o.clearReusableCheck?.('directions');return fail(direction.problems.join(' '));}
       }
       hub=o.hub?.({axis:axisNow,flipped:flip})||{text:''};
@@ -791,9 +1019,9 @@
       const score=CT.healthScore({motors:health.motors,straight,turnDeg,turn:turnRes?{ok:!!turnRes.best,worst:turnRes.best?.worst??turnRes.rounds?.at(-1)?.worst,tolerance:turnRes.tolerance}:null});
       const measured={encoders:encoderEvidence,wheels:Object.fromEntries(SLOTS.map((s,i)=>[s.key,{name:names[i],driveSign:d.signs[i],movedBy:health.motors[names[i]].movedBy}])),
         heading:{axis:axisNow,still:still0,turns:{clockwise:turns.cw,counterClockwise:turns.ccw},...(checks.includes('turn')?{tuned:!!turnRes?.best}:{})},
-        translation:{forward:'confirmed',right:'confirmed',wheelCorners:wheelMap?'measured':swaps.length&&o.confirmWheels?'confirmed':'configured',endpoint:null},scoring:'unknown'};
+        translation:{forward:'confirmed',right:'confirmed',...(directionSources.forward&&directionSources.right?{sources:directionSources}:{}),wheelCorners:wheelMap?'measured':swaps.length&&o.confirmWheels?'confirmed':'configured',endpoint:null},scoring:'unknown'};
       return {ok:true,general:true,method:'full',R:d.cw,F:d.forward,signs:Object.fromEntries(names.map((nm,i)=>[nm,d.signs[i]])),names:names.slice(),
-        roles:Object.fromEntries(SLOTS.map((s,i)=>[s.key,names[i]])),swaps,slides:slide.tries||0,imuFlipped:flip,front:true,axis:axisNow,hub,
+        roles:Object.fromEntries(SLOTS.map((s,i)=>[s.key,names[i]])),swaps,slideFromSweep,slides:slide.tries||0,imuFlipped:flip,front:true,axis:axisNow,hub,
         confidence:val.confidence,level:val.level,reasons:val.reasons,problems:val.problems,still:still0,rows:rows||[],enc:fwdEnc,encoders:enc,select:sel,log,drive,...health,
         health:score,comp,evidence:measured,...(wheelMap?{wheelMap}:{}),...(mot?{motion:{forward:mot.forward,strafe:mot.strafe,unit:finite(o.inPerTick)&&o.inPerTick>0?'in':'ticks',source:o.sim?'simulation':'wheel-encoder-estimate'}}:{}),...(turnRes?{turn:turnRes}:{}),straight,phases};}
     async function runGeneral(){t0=now();
@@ -851,5 +1079,5 @@
       return {ok:true,rec:o.measure(samples)};}
     finally{off?.();sendStop();}}
 
-  return {LIMITS,SLOTS,CHECKS,normalizeChecks,validReusableCheck,PAIRS,PATTERNS,SINGLES,keyOf,climbLevels,pulseFor,settleFor,motorHealth,drivePowers,samePower,stillOf,threshold,corrected,fitK,select,derive,flipped,validate,yawReader,motorsOn,createRun,leftTurnRun};
+  return {LIMITS,SLOTS,CHECKS,normalizeChecks,validReusableCheck,PAIRS,PATTERNS,SINGLES,keyOf,climbLevels,pulseFor,settleFor,motorHealth,drivePowers,samePower,stillOf,threshold,corrected,fitK,select,derive,flipped,validate,yawReader,launchDirection,launchVector,confirmedVector,headingAnchor,anchoredDirection,confirmedTranslation,confirmedTurn,motorsOn,createRun,leftTurnRun};
 });

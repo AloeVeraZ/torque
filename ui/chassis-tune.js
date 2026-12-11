@@ -177,8 +177,9 @@
   // what the person would see (where it went, or which way it turned). Three of them always leave one. -> {pattern, kind: 'go' |
   // 'turn', move} | null
   const WHEEL_MOVES=[['forward','go'],['right','go'],['turnLeft','turn']];
-  function wheelAsk(list){let best=null;
-    for(const [move,kind] of WHEEL_MOVES)for(const l of list){const pattern=wheelPattern(l,move),n={};for(const x of list){const w=wheelWent(x,pattern)[kind];n[w]=(n[w]||0)+1;}
+  function wheelAsk(list,canUse){let best=null;
+    for(const [move,kind] of WHEEL_MOVES)for(const l of list){const pattern=wheelPattern(l,move),n={};if(canUse&&!canUse(pattern,kind))continue;
+      for(const x of list){const w=wheelWent(x,pattern)[kind];n[w]=(n[w]||0)+1;}
       const most=Math.max(...Object.values(n));if(!best||most<best.most)best={pattern,kind,move,most};}
     return best&&best.most<list.length?{pattern:best.pattern,kind:best.kind,move:best.move}:null;}
   const wheelNarrow=(list,pattern,kind,answer)=>list.filter(l=>wheelWent(l,pattern)[kind]===answer);

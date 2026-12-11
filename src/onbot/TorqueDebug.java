@@ -325,7 +325,10 @@ public class TorqueDebug extends LinearOpMode {
                 // One motor's current and one I2C sensor a loop, in turn.
                 if (!motors.isEmpty()) { int m = turn % motors.size(); motorAmps[m] = motors.get(m).getCurrent(CurrentUnit.AMPS); motorReads[m]++; stall(m, now); }
                 // The sensor an IMU turning reads is its own while it runs: it reads it far more often than this would.
-                if (!i2c.isEmpty()) { int k = turn % i2c.size(); if (tt == null || k != tt.i2cIndex) { i2cLast[k] = i2cOn[k] == 0 || i2cOn[k] == -1 ? null : readI2c(k); i2cAt[k] = now; } }
+                if (!i2c.isEmpty()) {
+                    int k = chassisPulse != null && !chassisPulse.done ? chassisPulse.sensor : turn % i2c.size();
+                    if (tt == null || k != tt.i2cIndex) { i2cLast[k] = i2cOn[k] == 0 || i2cOn[k] == -1 ? null : readI2c(k); i2cAt[k] = now; }
+                }
                 if (battery != null && turn % 25 == 0) volts12 = battery.getVoltage();
                 turn++; loops++;
                 long t = System.nanoTime();
@@ -786,6 +789,9 @@ public class TorqueDebug extends LinearOpMode {
                 case "imu": {
                     IMU imu = (IMU) d; YawPitchRollAngles a = imu.getRobotYawPitchRollAngles(); AngularVelocity w = imu.getRobotAngularVelocity(AngleUnit.DEGREES);
                     put(b, "yaw", a.getYaw(AngleUnit.DEGREES)); put(b, "pitch", a.getPitch(AngleUnit.DEGREES)); put(b, "roll", a.getRoll(AngleUnit.DEGREES)); put(b, "wx", w.xRotationRate); put(b, "wy", w.yRotationRate); put(b, "wz", w.zRotationRate);
+                    long attitude = a.getAcquisitionTime(), age = System.nanoTime() - attitude;
+                    if (attitude > 0 && age >= 0 && age <= 100_000_000) put(b, "attitudeTime", attitude / 1e9);
+                    if ("LynxEmbeddedBNO055IMUNew".equals(d.getClass().getSimpleName())) readHubAcceleration(b, d);
                     // One orientation read a frame; Torque builds the orientation from yaw, pitch and roll (DeckChassisTune.quatIn). An IMU
                     // the SDK could not start (a configuration naming the other chip) reads all zeros here: yaw -180, pitch 0, roll 0.
                     break;
@@ -815,6 +821,23 @@ public class TorqueDebug extends LinearOpMode {
             }
             return b.append('}').toString();
         } catch (RuntimeException e) { return "{\"error\":" + str(e.getClass().getSimpleName()) + "}"; }
+    }
+
+    // Read a BNO055's ACC_DATA_X_LSB through Z_MSB in one transaction on the driver's own client.
+    // Torque Debug initialized the SDK's default m/s² units (100 counts per m/s²). The chip is rotated
+    // -90° about Z inside a REV hub, the same transform used by RevHubOrientationOnRobot for angular rates.
+    static void readHubAcceleration(StringBuilder b, HardwareDevice imu) {
+        Object sample = call(call(imu, "getDeviceClient"), "readTimeStamped", 0x08, 6);
+        Object data = field(sample, "data"), stamp = field(sample, "nanoTime");
+        if (!(data instanceof byte[]) || ((byte[]) data).length != 6 || !(stamp instanceof Long)) return;
+        long time = (Long) stamp, age = System.nanoTime() - time;
+        if (time <= 0 || age < 0 || age > 100_000_000) return;
+        byte[] v = (byte[]) data;
+        double g = 100 * 9.80665;
+        put(b, "gx", (short) ((v[2] & 255) | v[3] << 8) / g);
+        put(b, "gy", -(short) ((v[0] & 255) | v[1] << 8) / g);
+        put(b, "gz", (short) ((v[4] & 255) | v[5] << 8) / g);
+        put(b, "accelTime", time / 1e9);
     }
 
     /** Every other I2C driver in the SDK, by what it can do: docs/I2C-DEVICES.md lists them. By name, since which of them a robot has depends on its SDK, and one missing must not stop this file building. */
@@ -1224,7 +1247,7 @@ final class ChassisPulse {
     String problem = "";
     ChassisPulse(int id) { this.id = id; }
     void finish(String reason) { if (!done) problem = reason; done = true; }
-    String json() { return "{\"id\":" + id + ",\"done\":" + done + ",\"problem\":" + TorqueDebug.str(problem) + ",\"samples\":[" + samples + "]}"; }
+    String json() { return "{\"id\":" + id + ",\"startTime\":" + TorqueDebug.num(start / 1e9) + ",\"done\":" + done + ",\"problem\":" + TorqueDebug.str(problem) + ",\"samples\":[" + samples + "]}"; }
 }
 
 /**

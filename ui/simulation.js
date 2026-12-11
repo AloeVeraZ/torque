@@ -4258,7 +4258,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
         // Typed from the point the robot turns about (DeckSimConfig.turnCentre), as the boxes show it; kept in the robot frame.
         patch=[key,{[n]:Number.isFinite(v)?(n==='z'?v:C.toFrame(project.robot,n,v))+off:null,from:'typed',part:null}];}
       // A facing picked by hand: what Find or a click said about which way it faced is out of date (the tilt line stays).
-      else{const [key,which]=t.dataset.senseFace.split(':');patch=[key,{[which]:t.value}];sayFor(key,'');}
+      else{const [key,which]=t.dataset.senseFace.split(':');patch=[key,{[which]:t.value}];sayFor(key,'');
+        if(key==='imu'&&!project.robot.sensorPlace?.imu?.q&&['forward','backward','left','right'].includes(t.value)){
+          const pose=P.of(P.place(project.robot,...patch),C).imu;
+          Object.assign(patch[1],{q:window.DeckHubMount.quat(window.DeckHubMount.squareMatrix(pose.a,pose.b)),off:0});
+        }}
       project.robot=C.robot(P.place(project.robot,...patch),project.controller);save();robotPanel();reload();mechanismsPanel();},true);}
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&wheelPlacing){wheelPlacing=null;status('#mech-model-help','');mechanismsPanel();}});
   // A drive motor's own encoder (a motor-encoder sensor on it), from Setup → Configure's Encoder cable plugged in tick, which
@@ -6037,8 +6041,13 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
             verifiedLeftAxis:seen?.where==='MotionModule'&&seen.turned>0&&!seen.stale?seen.axis:undefined,
             up:seen?.where==='MotionModule'?{axis:seen.axis,sign:seen.sign,from:'left'}:{axis:'Z',sign:1,from:'module'}};}
         const encoderRoles=window.DeckAutoCalibration?.encoderRoles(p)||{};
+        const mount=C.hubMounting(p.robot||{}),measured=p.calibration?.chassis?.mount?.[imu],placed=p.robot?.sensorPlace?.imu;
+        const checked=(measured?.fromCad||measured?.facingPicked)&&measured.logo===mount.hubLogo&&measured.usb===mount.hubUsb;
+        // A left turn checks the vertical axis only. Use horizontal directions only with an identified mounting for this IMU.
+        const accelMount=checked?{a:measured.logo,b:measured.usb,q:measured.quaternion}:
+          (sim||imu===ch.imu&&placed?.q&&(!placed.kind||placed.kind==='controlHub'))?{a:mount.hubLogo,b:mount.hubUsb,q:placed?.q}:null;
         return {names:Object.values(guess).filter(Boolean),encoderNames:Object.keys(encoderRoles).filter(n=>encoderRoles[n]==='drive'),guess,reversed,
-          imu:hub?imu:pin?ch.pinpoint:'',imuKind:pin?'pinpoint':'hub',up,verifiedLeftAxis:up.from==='left'&&left.turned>0?up.axis:undefined,mount:C.hubMounting(p.robot||{}),encoderRoles,hardware,headingForExport:K.hubHeading(ch)?'hub':K.pinHeading(ch)?'pinpoint':'other'};},
+          imu:hub?imu:pin?ch.pinpoint:'',imuKind:pin?'pinpoint':'hub',up,verifiedLeftAxis:up.from==='left'&&left.turned>0?up.axis:undefined,mount,accelMount,encoderRoles,hardware,headingForExport:K.hubHeading(ch)?'hub':K.pinHeading(ch)?'pinpoint':'other'};},
       inPerTick:()=>{const t=window.DeckChassisCal.chassisOf(autoTarget(),C).driveTicksPerIn;return t>0?1/t:NaN;},
       records:autoRecords,
       away:()=>document.visibilityState==='hidden'||!(calibrating&&(calTop==='fieldcam'||calTop==='imucal'))});

@@ -174,12 +174,14 @@ test('the turn tuning’s record is IMU tuning’s standard profile',()=>{
 function clockOf(step){let t=0;return {now:()=>t,wait:async ms=>{const end=t+ms/1000;while(t<end-1e-9){const dt=Math.min(.01,end-t);step(dt);t+=dt;}}};}
 // The simulated mecanum robot with its faults (field-camera-auto's simTruth), a person who answers from where it really went,
 // and everything General chassis tuning is given in the app.
-function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false,answer=(q,a)=>a}={}){const truth=A.simTruth(GUESS,{},faults),wheels=A.wheelsOf();
+function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false,sensing,answer=(q,a)=>a}={}){const truth=A.simTruth(GUESS,{},faults),wheels=A.wheelsOf();
   const robot=A.createSimRobot({start:{x:500,y:500,heading:90},wheels,truth,imu:{sign:1,reads:.97,drift:.2,noise:.05,...imu},size:1000,half:1,friction:truth.friction,rollFree});
-  const watch=CT.axisWatch('imu'),clock=clockOf(dt=>robot.step(dt)),link={send:l=>robot.send(l),running:()=>true,values:()=>robot.values()};
+  let frame;
+  const watch=CT.axisWatch('imu'),clock=clockOf(dt=>{robot.step(dt);if(frame)frame({t:robot.time()},robot.values());}),link={send:l=>robot.send(l),running:()=>true,values:()=>robot.values()};
   let from=null;const phases=[],asked=[],said=[];
   const rel=()=>{const p=robot.pose(),h=from.heading*Math.PI/180;return {dx:Math.cos(h)*(p.x-from.x)+Math.sin(h)*(p.y-from.y),dy:-Math.sin(h)*(p.x-from.x)+Math.cos(h)*(p.y-from.y)};};
   const run=I.createRun({general:true,link,clock,names:NAMES,kind:'mecanum',tune:CT,teleop:T,turnGains:K.turnGains,imuName:'imu',upAxis:setupUp.axis,
+    ...(sensing?{acceleration:A.accelerationReader('imu',sensing.mount),listen:fn=>{frame=fn;return ()=>{frame=null;};}}:{}),
     yaw:I.yawReader('hub','imu',setupUp),yawFor:axis=>I.yawReader('hub','imu',axis===setupUp.axis?setupUp:{axis,sign:1}),watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,
     hub:({axis,flipped})=>{const sign=(axis===setupUp.axis?setupUp.sign:1)*(flipped?-1:1);return {axis,sign,...CT.hubCheck({axis,sign},{hubLogo:'up',hubUsb:'forward'},L)};},
     inPerTick:.0237,phase:id=>phases.push(id),say:t=>{said.push(t);if(/^(Drive forward|Slide right|Moving the robot a little|Turning the robot a little)\.$/.test(t))from=robot.pose();},
@@ -217,6 +219,33 @@ test('a full run finds a left front/back swap, a reversed motor, an upside-down 
 
 // The wheel finder in a whole run: motors on any wheel, any way round, the hub either way up. ALL asks for it as Calibrate does.
 const ALL=I.CHECKS.map(c=>c.id),truthRoles=t=>Object.fromEntries(Object.entries(t.slots).map(([n,k])=>[k,n]));
+test('sensor-first wheel mapping resolves swapped wheels, and one observed move orients an unknown mounting',async()=>{
+  const mount={a:'up',b:'backward'};
+  for(const known of [true,false]){
+    const s=setup({swap:['frontLeft','backRight'],reverse:['backLeft']},{imu:{mount},rollFree:true,sensing:{mount:known?mount:null},more:{checks:ALL}});
+    const r=await s.run.go();assert.ok(r.ok,r.text);
+    assert.deepEqual(r.roles,truthRoles(s.truth));assert.deepEqual(r.signs,s.truth.signs);
+    assert.equal(s.asked.length,known?0:1,s.asked.join('; '));
+    assert.equal(r.wheelMap.answers.filter(a=>a.check&&a.source==='imu').length,1);
+    assert.deepEqual(r.evidence.translation.sources,{forward:'accelerometer',right:'accelerometer'});
+  }
+});
+test('the normal tuning run finds a swapped pair from the measured slide directions',async()=>{
+  const mount={a:'up',b:'backward'};
+  for(const known of [true,false]){
+    const s=setup({swap:['frontLeft','backLeft'],reverse:['frontRight']},{imu:{mount},sensing:{mount:known?mount:null}});
+    const r=await s.run.go();assert.ok(r.ok,r.text);
+    assert.deepEqual(r.roles,truthRoles(s.truth));assert.deepEqual(r.signs,s.truth.signs);
+    assert.equal(s.asked.length,known?0:1,s.asked.join('; '));
+    assert.ok(r.slideFromSweep);assert.equal(r.evidence.translation.sources.right,'accelerometer');
+  }
+});
+test('a level hub mounted a half turn away from Setup needs one observation and preserves the correct motor signs',async()=>{
+  const s=setup({reverse:[]},{imu:{mount:{a:'up',b:'forward'}},sensing:{mount:{a:'up',b:'backward'}}});
+  const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(s.asked.length,1);
+  assert.deepEqual(r.signs,s.truth.signs);assert.equal(r.imuFlipped,false);
+  assert.deepEqual(r.evidence.translation.sources,{forward:'driver',right:'accelerometer'});
+});
 for(const [what,faults,imu] of [
   ['left and right swapped at the front, a motor reversed',{reverse:['backLeft'],swap:['frontLeft','frontRight']},{}],
   ['every motor on the wheel across from its name, the hub upside down',{reverse:['frontRight','backRight'],swap:[['frontLeft','backRight'],['frontRight','backLeft']]},{sign:-1}],
@@ -250,7 +279,8 @@ test('the automatic pulse sweep finishes before the first observation, and a ver
     beforeObservation:async()=>{assert.ok(s.said.includes('Test pulse 16 of 16.'));return true;}}});
   const r=await s.run.go();
   assert.ok(r.ok,r.text);
-  assert.equal(s.asked.length,5);
+  assert.equal(s.asked.length,4);
+  assert.ok(!s.asked.some(q=>q.includes('turn?')),'the sweep and the final turn check both use the verified IMU');
   assert.deepEqual(r.wheelMap.answers.at(-1),{move:'turnLeft',answer:'left',check:true,source:'imu'});
 });
 test('changed wheel connections are reviewed after motion measurements and saved only on acceptance',async()=>{
@@ -318,7 +348,7 @@ test('optional drive feedback and a configured silent pod preserve the motor and
   assert.equal(r.evidence.encoders.lb.status,'unavailable');
   assert.equal(r.evidence.wheels.backLeft.movedBy,'yaw');
   assert.ok(r.evidence.heading.turns.clockwise.every(x=>x<0));
-  assert.deepEqual(r.evidence.translation,{forward:'confirmed',right:'confirmed',wheelCorners:'configured',endpoint:null});
+  assert.deepEqual(r.evidence.translation,{forward:'confirmed',right:'confirmed',sources:{forward:'driver',right:'driver'},wheelCorners:'configured',endpoint:null});
   assert.equal(r.evidence.scoring,'unknown');
   assert.deepEqual(r.motion.forward,[]);
   assert.deepEqual(r.motion.strafe,[]);
