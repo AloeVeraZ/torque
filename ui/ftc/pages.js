@@ -340,7 +340,7 @@ async function robotControllerRows(at,row){
   if(!info?.isREVControlHub){put('Robot Controller settings',info?'A Robot Controller phone keeps its name, Wi-Fi password and channel in its own Settings.':'The robot did not answer. Close Settings and open it again once the robot is connected.',info?manage():null);at.replaceWith(...rows);return;}
   const field=(label,value='')=>{const i=el('input','set-field');i.value=value;i.spellcheck=false;i.setAttribute('aria-label',label);return i;};
   const name=field('Robot name',info.deviceName||'');name.maxLength=32;
-  const pass=field('New Wi-Fi password');pass.type='password';pass.maxLength=63;pass.autocomplete='new-password';pass.placeholder='Leave empty to keep it';
+  const pass=field('New Wi-Fi password');pass.type='password';pass.maxLength=63;pass.autocomplete='new-password';
   const chan=el('select','cfg-type');chan.setAttribute('aria-label','Wi-Fi channel');
   for(const c of info.availableChannels||[])chan.append(new Option(/GHz/.test(c.displayName)?c.displayName:`${c.displayName} (${c.band==='BAND_5_GHZ'?'5':'2.4'} GHz)`,c.name));
   chan.value=info.currentChannel?.name||'';
@@ -350,7 +350,8 @@ async function robotControllerRows(at,row){
   const apply=button('Apply','cfg-btn primary',async()=>{
     const values={name:name.value.trim(),password:pass.value,channel:chan.value},renamed=values.name!==info.deviceName;
     if(values.name.length<2||values.name.length>32||/\s/.test(values.name)){ctx.toast('The robot name must be 2 to 32 characters, with no spaces.');name.focus();return;}
-    if(values.password&&(values.password.length<8||values.password.length>63)){ctx.toast('The Wi-Fi password must be 8 to 63 characters.');pass.focus();return;}
+    if(new TextEncoder().encode(values.name).length>32){ctx.toast('Shorten the robot name. A Wi-Fi name can use up to 32 bytes.');name.focus();return;}
+    if(values.password&&!/^[\x20-\x7e]{8,63}$/.test(values.password)){ctx.toast('Use 8 to 63 printable ASCII characters for the Wi-Fi password.');pass.focus();return;}
     if(!renamed&&!values.password&&values.channel===(info.currentChannel?.name||'')){ctx.toast('Nothing has changed.');return;}
     const wifi=renamed?values.name:info.deviceName;
     if(!await ask2({title:'Change the robot’s Wi-Fi?',text:`The robot’s Wi-Fi restarts with the new settings. Anything on it over Wi-Fi, a Driver Hub too, drops off and has to join ${wifi} again.${values.password?' Torque remembers the new password.':''}`,ok:'Apply'}))return;

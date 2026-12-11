@@ -53,7 +53,7 @@ const root=path.join(__dirname,'..');
 
     // The Video editor shows the same switch, and its box turns it off for the whole app.
     await go('simulation');await page.click('button[data-tab=run]');await page.click('[data-practice=teleop]');
-    await page.fill('#sim-teleop-seconds','5');await page.press('#sim-teleop-seconds','Tab');await page.click('#sim-run');
+    await page.click('#sim-run');
     await page.waitForFunction(()=>/TeleOp/.test(document.querySelector('#sim-practice-phase').textContent));await page.waitForTimeout(1200);await page.click('#sim-stop');
     await page.waitForFunction(()=>document.querySelector('#sim-tab-video').dataset.state==='done');await page.click('#sim-tab-video');
     await page.waitForFunction(()=>!!document.querySelector('#studio-reduce-motion'),null,{timeout:30000});

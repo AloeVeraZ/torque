@@ -57,9 +57,15 @@ const root=path.join(__dirname,'..'),out=process.env.DECK_WIFI_OUT;if(out)fs.mkd
   // A long list: the known networks first, then the rest, in one list that the wheel scrolls without closing it.
   const scanned=await page.evaluate(()=>nearbyNetworks);
   const many=[{ssid:'Robotics Lab',security:'WPA2',bars:3,saved:true},...Array.from({length:18},(_,i)=>({ssid:'Nearby '+(i+1),security:'WPA2',bars:1+i%4,saved:i%6===0})),{ssid:'Workshop',security:'WPA2',bars:3}];
+  await row('Workshop').focus();
+  await page.evaluate(list=>showNearby(list.map(n=>n.ssid==='Workshop'?{...n,saved:true}:n)),many);
+  assert.ok(await row('Workshop').evaluate(b=>b===document.activeElement),'a scan moving a network to Known networks keeps keyboard focus');
   await page.evaluate(list=>showNearby(list),many);
   assert.deepEqual((await picker.locator('#wifi-known [role=option] strong').allTextContents()),['Robotics Lab','Nearby 1','Nearby 7','Nearby 13']);
   assert.equal(await picker.locator('#wifi-other [role=option]').count(),16);
+  await page.setViewportSize({width:1024,height:400});
+  assert.ok(await picker.evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight),'Wi-Fi actions stay reachable on a short, wide display');
+  await page.setViewportSize({width:1280,height:800});
   const list=picker.locator('#wifi-list');assert.ok(await list.evaluate(l=>l.scrollHeight>l.clientHeight+100),'more networks than fit');
   await list.hover();await page.mouse.wheel(0,2000);await page.waitForFunction(()=>{const l=document.querySelector('#wifi-list');return l.scrollTop+l.clientHeight>=l.scrollHeight-2;});
   assert.ok(await picker.isVisible(),'scrolling keeps the list open');assert.ok(await row('Workshop').isVisible(),'the last network can be reached');
@@ -110,6 +116,7 @@ const root=path.join(__dirname,'..'),out=process.env.DECK_WIFI_OUT;if(out)fs.mkd
   await external('Workshop');await dialog.waitFor({state:'hidden'});
   assert.equal(await app.evaluate(()=>globalThis.wifiFixture.systemOpens),3);
   assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.joins),[['Robotics Lab',{password:''}],['Workshop',{password:''}],['Workshop',{password:''}]]);
+  await external('');
   await page.evaluate(()=>requestSystemWifi('Workshop',{id:'saved-robot'}));
   await app.evaluate(()=>{globalThis.wifiFixture.status={available:true,native:true,connected:true,nameHidden:true,ssid:'',device:'en0'};});
   await page.evaluate(()=>deck.network());

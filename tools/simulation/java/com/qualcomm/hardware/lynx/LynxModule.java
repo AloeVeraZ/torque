@@ -1,12 +1,10 @@
 package com.qualcomm.hardware.lynx;
 
-import com.qualcomm.robotcore.hardware.HardwareDevice;
-
 // Virtual Control Hub stand-in for the FTC SDK 12.0 API (the subset the generated controller and exported
 // autonomous code use). Same package, names and signatures; backed by the simulator. Not FIRST code.
 // A Control Hub or Expansion Hub (hardwareMap.getAll(LynxModule.class)). Bulk caching is kept as set; the virtual hub
 // reads every sensor fresh each loop whatever the mode, so it never hides a missing clearBulkCache().
-public abstract class LynxModule implements HardwareDevice {
+public abstract class LynxModule implements LynxModuleIntf {
     public enum BulkCachingMode { OFF, MANUAL, AUTO }
     private BulkCachingMode bulkCachingMode = BulkCachingMode.OFF;
     protected LynxModule() {}

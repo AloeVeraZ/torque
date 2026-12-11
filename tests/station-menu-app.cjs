@@ -27,7 +27,7 @@ const ROBOT='127.0.0.17',RELAY_STATION='127.0.0.18',USB='http://usb.control-hub/
       Network.prototype.status=async()=>({available:true,connected:false,native:true,ssid:'',device:'en0'});Network.prototype.scan=async()=>[];
       // The robot's web server as the cable's forward reaches it: one page with Program & Manage → Manage's Download Logs link.
       g.web=process.getBuiltinModule('node:http').createServer((req,res)=>{
-        if(req.url.startsWith('/downloadFile')){res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="robotControllerLog.txt"'});res.end('log line\n');return;}
+        if(req.url.startsWith('/downloadFile')){res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="robotControllerLog.txt"'});if(req.url.includes('slow')){res.write('first line\n');setTimeout(()=>res.end('last line\n'),1000);}else res.end('log line\n');return;}
         res.writeHead(200,{'Content-Type':'text/html'});res.end('<!doctype html><title>Manage</title><a id="logs" href="/downloadFile?name=robotControllerLog.txt">Download Logs</a>');});
       await new Promise(r=>g.web.listen(0,'127.0.0.1',r));
       L.usbStatus=async()=>({found:true,serial:'1b0b38174f9225c6'});L.usbLink=async()=>({link:g.relay.port,serial:'1b0b38174f9225c6'});L.usbForward=async()=>({serial:'1b0b38174f9225c6',port:g.web.address().port,link:g.relay.port,debug:2});
@@ -54,6 +54,10 @@ const ROBOT='127.0.0.17',RELAY_STATION='127.0.0.18',USB='http://usb.control-hub/
     for(const want of ['Robot: FTC-ZE6w','Connected by: USB cable','Robot Controller app: 12.0 (SDK 12.0.0)','Control Hub OS: 1.1.6','Serial number: 1b0b38174f9225c6','channel auto (5 GHz)','Control Hub (address 173): firmware 1.8.2, BNO055 IMU'])assert.ok(about.includes(want),`About says ${want}: ${about}`);
     assert.ok(!about.includes('secret-pass'),'no password in About');
     await s.evaluate(()=>document.querySelector('#ds-dialog').close());
+
+    await hub(()=>global.__hub.robot.sim.command('CMD_REQUEST_ABOUT_INFO_RESP',JSON.stringify({networkConnectionInfo:'1234-RC'})));
+    await s.waitForFunction(()=>document.querySelector('#ds-name').textContent==='1234-DS');
+    assert.ok(!await s.locator('#ds-dialog').isVisible(),'a late robot reply leaves the closed About dialog closed');
 
     // 3. Settings → Robot Controller.
     await s.click('#ds-more');await s.click('#menu-settings');
@@ -86,6 +90,12 @@ const ROBOT='127.0.0.17',RELAY_STATION='127.0.0.18',USB='http://usb.control-hub/
     for(const [n,file] of [[1,'robotControllerLog.txt'],[2,'robotControllerLog (1).txt']]){
       await m.click('#logs');await page.waitForFunction(t=>document.body.innerText.includes(t),`${file} is saved in your Downloads folder.`);
       assert.equal(fs.readFileSync(path.join(downloads,file),'utf8'),'log line\n');assert.equal((await hub(()=>global.__hub.shown)).length,n,'Finder shows it');}
+    // Two downloads may start before either file has reached Downloads.
+    await app.evaluate(({webContents})=>{const manager=webContents.getAllWebContents().find(w=>w.getURL().startsWith('http://127.0.0.1:'));
+      const url=new URL('/downloadFile?slow',manager.getURL()).href;
+      manager.downloadURL(url);manager.downloadURL(url);});
+    for(let i=0;i<100&&(await hub(()=>global.__hub.shown.length))<4;i++)await wait(100);
+    for(const n of [2,3])assert.equal(fs.readFileSync(path.join(downloads,`robotControllerLog (${n}).txt`),'utf8'),'first line\nlast line\n');
     await page.locator('#manager-close').dispatchEvent('click');await page.waitForFunction(()=>!state.manager);
 
     // 6. Restart Robot while the robot is not connected.

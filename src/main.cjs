@@ -401,7 +401,7 @@ const robotWifi={map:null,file:()=>path.join(app.getPath('userData'),'robot-wifi
 // out (robotWifi has the password), and usbRelink's next try finds the robot there. A hub still on the cable (its app restarting,
 // say) is waited for as before.
 async function wifiHandoff(socket){
-  const hub=cableHub;if(!hub||bridge!==socket||state.page!=='drive'||opening||suspended||competition||Date.now()-auto.switchedAt<10000)return false;
+  const hub=cableHub;if(!hub?.key||bridge!==socket||state.page!=='drive'||opening||suspended||competition||Date.now()-auto.switchedAt<10000)return false;
   const usb=await robotLink.usbStatus().catch(()=>({found:false}));if(usb.found&&usb.serial===hub.serial||bridge!==socket)return false;
   const joined=handoffJoin===socket;if(joined&&!currentNetwork?.robotHost&&!network.busy)await refreshNetwork().catch(()=>{});
   for(const host of new Set([currentNetwork?.robotHost,...(netWatch?.nets||[]).map(n=>n.host)].filter(Boolean))){
@@ -422,18 +422,19 @@ ipcMain.handle('ftc-rc-update',async(e,options)=>{fromDs(e);if(!(bridge instance
   const contents=e.sender;return robotLink.usbUpdateController({replace:options?.replace===true,expect:typeof options?.serial==='string'&&options.serial?options.serial:undefined,cache:path.join(app.getPath('userData'),'rc-apk'),progress:text=>{try{contents.send('ftc-rc-progress',String(text));}catch{}}});});
 // What the robot's pages hand over (Download Logs, a Blocks or OnBot Java download) goes straight into this computer's Downloads
 // folder, never over a file already there, and is shown in its folder once saved: Program & Manage covers Torque's own notices.
-const downloadSessions=new WeakSet();
+const downloadSessions=new WeakSet(),pendingDownloads=new Set();
 function saveDownloads(session){if(downloadSessions.has(session))return;downloadSessions.add(session);
   session.on('will-download',(_e,item)=>{const dir=app.getPath('downloads'),name=path.basename(item.getFilename()||'download').replace(/^\.+/,'')||'download',ext=path.extname(name),stem=name.slice(0,name.length-ext.length);
-    let file=path.join(dir,name);for(let n=1;fs.existsSync(file);n++)file=path.join(dir,`${stem} (${n})${ext}`);item.setSavePath(file);
-    item.once('done',(_d,done)=>{if(done==='completed'){shell.showItemInFolder(file);emit('notice',`${path.basename(file)} is saved in your Downloads folder.`);}else emit('notice',`${path.basename(file)} did not download.`);});});}
+    let file=path.join(dir,name);for(let n=1;pendingDownloads.has(file)||fs.existsSync(file);n++)file=path.join(dir,`${stem} (${n})${ext}`);item.setSavePath(file);pendingDownloads.add(file);
+    item.once('done',(_d,done)=>{pendingDownloads.delete(file);if(done==='completed'){shell.showItemInFolder(file);emit('notice',`${path.basename(file)} is saved in your Downloads folder.`);}else emit('notice',`${path.basename(file)} did not download.`);});});}
 // Program & Manage: the Robot Controller's own web interface (port 8080, its WebSocket 8081) over the website bridge.
 async function openManager(){
-  if(!(bridge instanceof FtcSocket))throw Error('Program & Manage is available for FTC robots.');await closeManager();
-  const usbPort=bridge instanceof UsbFtcSocket?(await robotLink.usbForward()).port:null;
+  const socket=bridge;if(!(socket instanceof FtcSocket))throw Error('Program & Manage is available for FTC robots.');await closeManager();
+  const usbPort=socket instanceof UsbFtcSocket?(await robotLink.usbForward()).port:null;
   // Its pages open a WebSocket one port above their own (8081; over the cable, the forward's next port, robotLink.usbForward).
-  const proxy=new RobotProxy(usbPort?`http://127.0.0.1:${usbPort}/`:`http://${bridge.host.includes(':')?`[${bridge.host}]`:bridge.host}:8080/`,{wsPort:usbPort?usbPort+1:8081}),localUrl=await proxy.start();
-  const view=new WebContentsView({webPreferences:{partition:`persist:robot-manage-${createHash('sha256').update(bridge.host).digest('hex')}`,additionalArguments:robotArguments(),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+  const proxy=new RobotProxy(usbPort?`http://127.0.0.1:${usbPort}/`:`http://${socket.host.includes(':')?`[${socket.host}]`:socket.host}:8080/`,{wsPort:usbPort?usbPort+1:8081}),localUrl=await proxy.start();
+  if(bridge!==socket||managerView){await proxy.close();return false;}
+  const view=new WebContentsView({webPreferences:{partition:`persist:robot-manage-${createHash('sha256').update(socket.host).digest('hex')}`,additionalArguments:robotArguments(),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
   touchSession(view.webContents.session);saveDownloads(view.webContents.session);
   managerView=view;managerProxy=proxy;win.contentView.addChildView(view);lockDown(view.webContents,url=>{try{return new URL(url).origin===proxy.origin;}catch{return false;}});
   if(state.robotFullscreen&&robotExitView){win.contentView.removeChildView(robotExitView);win.contentView.addChildView(robotExitView);}
@@ -495,13 +496,14 @@ ipcMain.handle('ftc-rc-info',async e=>{fromDs(e);if(!(bridge instanceof FtcSocke
 // Settings → Robot Controller on a Control Hub: its name, Wi-Fi password and channel, applied as Manage applies them. Torque keeps the
 // password the hub now has (robotWifi), and robots saved on its old network move to the new one, so a later join needs nothing typed.
 ipcMain.handle('ftc-rc-network',async(e,values)=>{fromDs(e);if(!(bridge instanceof FtcSocket))throw Error('No FTC robot is open.');
-  const host=rcHost(),before=await robotLink.rcInfo(host);if(!before)throw Error('The robot did not answer. Check that it is connected, then try again.');
+  const socket=bridge,host=rcHost(),before=await robotLink.rcInfo(host);if(!before||bridge!==socket)throw Error('The robot did not answer. Check that it is connected, then try again.');
   if(!before.isREVControlHub)throw Error('A Robot Controller phone keeps its own Wi-Fi settings: change them on the phone.');
   const name=String(values?.name??'').trim(),password=typeof values?.password==='string'?values.password:'';
   await robotLink.rcNetworkSettings(host,{name,password,channel:typeof values?.channel==='string'?values.channel:''});
   const old=before.networkName||before.deviceName,pass=password||before.passphrase;robotWifi.set(name,pass);
-  if(old&&old!==name)for(const r of library.list().filter(r=>r.ssid===old)){const moved=library.upsert({...r,ssid:name});library.updateTitle(moved.id,name);}
-  if(bridge instanceof UsbFtcSocket){if(cableHub)cableHub={...cableHub,...robotLink.wifiOf({deviceName:name,networkName:name,passphrase:pass})};usbName=name;toDs(robotView,'ftc-robot-name',name);}
+  if(old&&old!==name)for(const r of library.list().filter(r=>r.ssid===old)){const moved=library.upsert({...r,ssid:name});library.updateTitle(moved.id,name);
+    if(active?.id===moved.id)active=moved;if(state.robot?.id===moved.id)Object.assign(state,{robot:moved,title:moved.name});}
+  if(bridge===socket&&socket instanceof UsbFtcSocket){if(cableHub)cableHub={...cableHub,...robotLink.wifiOf({deviceName:name,networkName:name,passphrase:pass})};usbName=name;toDs(robotView,'ftc-robot-name',name);}
   update();return {name,renamed:old!==name,newPassword:!!password};});
 // Configure Robot's wiring notes (a motor's gearbox, whether its encoder cable is in) by robot and configuration: the robot
 // sends configurations without them. notes: set (an empty object removes); omitted: read.
@@ -550,10 +552,10 @@ async function cableTakesOver(serial){
   if(competition||!(socket instanceof FtcSocket)||socket instanceof UsbFtcSocket||managerView||stationMenu||Date.now()-auto.switchedAt<10000||robotDebug||robotCheck||servoTest||sending||robotWork)return false;
   if(auto.same?.serial!==serial||auto.same.socket!==socket){
     const [cable,wifi]=await Promise.all([robotLink.rcWifi('usb'),robotLink.rcWifi(socket.host,{timeout:1500})]);
-    if(!cable||!wifi)return false;auto.same={serial,socket,same:cable.key===wifi.key,name:cable.name};}
+    if(!cable?.key||!wifi?.key)return false;auto.same={serial,socket,same:cable.key===wifi.key,name:cable.name};}
   if(!auto.same.same||bridge!==socket)return false;
   const busy=await Promise.race([view.webContents.executeJavaScript('window.deckBusy?.()??true'),delay(500).then(()=>true)]).catch(()=>true);
-  if(busy||bridge!==socket||robotView!==view||stationMenu||managerView||opening)return false;
+  if(busy||state.page!=='drive'||suspended||competition||bridge!==socket||robotView!==view||stationMenu||managerView||opening)return false;
   auto.switchedAt=Date.now();netWatch?.log(`${auto.same.name} is on the cable: Drive moves to it from Wi-Fi`);return true;
 }
 // A Wi-Fi robot whose connection paused (the Wi-Fi changed or went off) comes back by itself once this computer is on its network

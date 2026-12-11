@@ -24,7 +24,7 @@ $('.brand').onclick=event=>{event.preventDefault();showPage('drive');};
 // writing the same value again still changes the page, which kept every page busy while nothing happened.
 const putIf=(el,prop,value)=>{if(el&&el[prop]!==value)el[prop]=value;},attrIf=(el,name,value)=>{if(el&&el.getAttribute(name)!==value)el.setAttribute(name,value);};
 let joiningSsid=null;
-/* Which of the Wi-Fi icon's four parts (the dot, then the arcs outward) are lit at a signal level of 0 to 4. */
+/* Which of the Wi-Fi icon's four parts (from shortest to tallest) are lit at a signal level of 0 to 4. */
 const wifiParts=window.wifiParts=level=>[1,2,3,4].map(n=>n<=level);
 function drawWifiBars(button,bars){const lit=wifiParts(bars);button.querySelectorAll('.bar').forEach((part,i)=>part.toggleAttribute('data-on',lit[i]));}
 async function joinWifi(ssid){joiningSsid=ssid;network(wifi);try{return await api.join(ssid);}finally{joiningSsid=null;network(wifi);}}
@@ -70,6 +70,17 @@ function showRobotNetwork(){
 }
 $('#robot-url').addEventListener('input',showRobotNetwork);
 function since(t){const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} d ago`;}
+// Use the same manufacturer's photo as Setup, including its offline cache.
+let hubPhoto;
+function showHubPhoto(mark){
+  if(!api.devicePhoto)return;
+  hubPhoto??=api.devicePhoto('#ControlHub').catch(()=>null);
+  void hubPhoto.then(url=>{
+    if(!url||!mark.isConnected)return;
+    const picture=new Image();picture.alt='';picture.onload=()=>mark.replaceChildren(picture);picture.src=url;
+  });
+}
+showHubPhoto($('.hub-picture'));
 function renderLibrary(force=false){
   const key=JSON.stringify([state.robots,wifi.ssid,state.robot?.id,!!state.url,$('#library-search').value]);if(key===listKey&&!force)return;listKey=key;
   // Wi-Fi helps find a saved profile. Drive orders only successful connections, regardless of network.
@@ -84,8 +95,11 @@ function renderLibrary(force=false){
   $('#recent-empty').hidden=recents.length>0;
   // A row arrives once: drawn again (a save, a new Wi-Fi), it stays where it is instead of rising in a second time.
   const shown=renderLibrary.shown||new Set();renderLibrary.shown=new Set(robots.map(r=>r.id));
-  $('#robot-list').replaceChildren(...robots.map((r,i)=>{const row=el('article','saved-row'+(here(r)?' here':'')+(state.robot?.id===r.id&&state.url?' open':'')+(shown.has(r.id)?' stays':'')),kind=el('span','robot-kind-mark'+(r.kind==='ftc'?' ftc':''),r.kind==='ftc'?'FTC':'Web'),name=el('div','saved-name'),meta=el('small','',[hostOf(r.url),here(r)?'on this Wi-Fi':r.ssid?`on ${r.ssid}`:'any Wi-Fi',r.lastConnectedAt?`connected ${since(r.lastConnectedAt)}`:''].filter(Boolean).join(' · '));
-    row.style.setProperty('--i',String(Math.min(i,8)));kind.setAttribute('aria-hidden','true');name.append(el('strong','',r.name),meta);name.querySelector('strong').title=r.name;meta.title=r.url;
+  $('#robot-list').replaceChildren(...robots.map((r,i)=>{const row=el('article','saved-row'+(here(r)?' here':'')+(state.robot?.id===r.id&&state.url?' open':'')+(shown.has(r.id)?' stays':'')),kind=el('span',r.kind==='ftc'?'robot-kind-mark hub-picture':'robot-kind-mark'),name=el('div','saved-name'),meta=el('small','',[hostOf(r.url),here(r)?'on this Wi-Fi':r.ssid?`on ${r.ssid}`:'any Wi-Fi',r.lastConnectedAt?`connected ${since(r.lastConnectedAt)}`:''].filter(Boolean).join(' · '));
+    row.style.setProperty('--i',String(Math.min(i,8)));kind.setAttribute('aria-hidden','true');
+    kind.innerHTML=`<svg class="ui-icon" viewBox="0 0 24 24"><use href="#glyph-${r.kind==='ftc'?'cpu':'globe'}"/></svg>`;
+    if(r.kind==='ftc')showHubPhoto(kind);
+    name.append(el('strong','',r.name),meta);name.querySelector('strong').title=r.name;meta.title=r.url;
     const actions=el('div','saved-actions'),open=el('button','secondary',state.robot?.id===r.id&&state.url?'Back to it':'Connect'),change=el('button','edit text-button quiet','Edit'),remove=el('button','delete text-button quiet removes','Delete');
     open.onclick=()=>connect(r);change.onclick=()=>showRobotForm(true,r);remove.onclick=()=>void task(()=>api.remove(r.id));actions.append(open,change,remove);row.append(kind,name,actions);return row;}));
   $('#library-empty').hidden=robots.length>0;
@@ -103,7 +117,7 @@ document.addEventListener('robot-fullscreen-error',event=>toast(event.detail));
 function render(next){
   putIf($('#workspace-title'),'textContent',({setup:'Setup',calibrate:'Calibrate',simulation:'Simulate',export:'Export'})[next.page]||'');
   if(next.page!==state.page||next.loading)touchscreen.hide();state=next;if(editing&&state.page!=='settings')closeEditor(true,false);robotFullscreen.render(state);if(next.network)network(next.network);const robotUp=!!state.url||!!state.loading||!!state.error,connect=state.page==='connect'||state.page==='drive'&&!robotUp;$('#connect-view').hidden=!connect;$('#drive-view').hidden=!(state.page==='drive'&&robotUp);$('#settings-view').hidden=state.page!=='settings';
-  $('#robots-page').hidden=!state.url;$('#connect-back').hidden=!(state.page==='connect'&&state.url&&!state.error);$('#connect-back-text').textContent=`${state.title||'Your robot'} is still connected.`;$('#simulation-view').hidden=state.page!=='simulation';$('#calibrate-view').hidden=state.page!=='calibrate';$('#setup-view').hidden=state.page!=='setup';$('#export-view').hidden=state.page!=='export';simulation.activate(state.page==='simulation');simulation.calibrate(state.page==='calibrate');simulation.setup(state.page==='setup');simulation.exporting(state.page==='export');$('#drive-tab').classList.toggle('active',state.page==='drive'||state.page==='connect');$('#simulate-tab').classList.toggle('active',state.page==='simulation');$('#robot-setup-tab').classList.toggle('active',state.page==='setup');$('#robot-setup-tab').setAttribute('aria-current',state.page==='setup'?'page':'false');$('#calibrate-tab').classList.toggle('active',state.page==='calibrate');$('#calibrate-tab').setAttribute('aria-current',state.page==='calibrate'?'page':'false');$('#export-tab').classList.toggle('active',state.page==='export');$('#export-tab').setAttribute('aria-current',state.page==='export'?'page':'false');$('#menu-settings').setAttribute('aria-current',state.page==='settings'?'page':'false');const displayUrl=state.url||'No robot open';if($('#current-url').textContent!==displayUrl)$('#current-url').textContent=displayUrl;$('#drive-tab').setAttribute('aria-current',state.page==='drive'||state.page==='connect'?'page':'false');$('#simulate-tab').setAttribute('aria-current',state.page==='simulation'?'page':'false');$('#page-status').dataset.kind=state.error?'error':'loading';$('#robot-title').textContent=state.title||'Ready to connect';$('#page-dot').className=`dot${state.error?' error':state.robot&&!state.loading?' live':''}`;$('#close-page').hidden=!state.url;$('#manager-close').hidden=!state.manager;$('#view-kind').textContent=state.kind==='ftc'?(state.manager?'Program & Manage · on the robot':'FTC Driver Station'):'Robot web UI';$('#drive-view').classList.toggle('station-view',state.kind==='ftc'&&!state.manager&&!!state.url&&!state.loading&&!state.error);$('#back').disabled=!state.url;$('#reload').disabled=!state.url;$('#page-status').hidden=!state.loading&&!state.error;$('#page-status-title').textContent=state.error?(state.recovering?'Robot connection paused':'Robot page unavailable'):'Opening robot…';$('#page-status-message').textContent=state.error||state.url;$('#retry').hidden=!state.error;$('#error-settings').hidden=!state.error;$('.loader').hidden=!!state.error;renderLibrary();renderExtras();sendStationLook();if(state.page==='settings')renderThemes();void bounds();}
+  $('#robots-page').hidden=!state.url;$('#connect-back').hidden=!(state.page==='connect'&&state.url&&!state.error);$('#connect-back-text').textContent=`${state.title||'Your robot'} is still connected.`;$('#simulation-view').hidden=state.page!=='simulation';$('#calibrate-view').hidden=state.page!=='calibrate';$('#setup-view').hidden=state.page!=='setup';$('#export-view').hidden=state.page!=='export';simulation.activate(state.page==='simulation');simulation.calibrate(state.page==='calibrate');simulation.setup(state.page==='setup');simulation.exporting(state.page==='export');$('#drive-tab').classList.toggle('active',state.page==='drive'||state.page==='connect');$('#simulate-tab').classList.toggle('active',state.page==='simulation');$('#robot-setup-tab').classList.toggle('active',state.page==='setup');$('#robot-setup-tab').setAttribute('aria-current',state.page==='setup'?'page':'false');$('#calibrate-tab').classList.toggle('active',state.page==='calibrate');$('#calibrate-tab').setAttribute('aria-current',state.page==='calibrate'?'page':'false');$('#export-tab').classList.toggle('active',state.page==='export');$('#export-tab').setAttribute('aria-current',state.page==='export'?'page':'false');$('#menu-settings').setAttribute('aria-current',state.page==='settings'?'page':'false');const displayUrl=state.url||'No robot open';if($('#current-url').textContent!==displayUrl)$('#current-url').textContent=displayUrl;$('#drive-tab').setAttribute('aria-current',state.page==='drive'||state.page==='connect'?'page':'false');$('#simulate-tab').setAttribute('aria-current',state.page==='simulation'?'page':'false');$('#page-status').dataset.kind=state.error?'error':'loading';$('#robot-title').textContent=state.title||'Ready to connect';$('#page-dot').className=`dot${state.error?' error':state.robot&&!state.loading?' live':''}`;$('#close-page').hidden=!state.url;$('#manager-close').hidden=!state.manager;$('#view-kind').textContent=state.kind==='ftc'?(state.manager?'Program & Manage · on the robot':'FTC Driver Station'):'Robot web UI';$('#drive-view').classList.toggle('station-view',state.kind==='ftc'&&!state.manager&&!!state.url&&!state.loading&&!state.error);$('#back').disabled=!state.url;$('#reload').disabled=!state.url;$('#page-status').hidden=!state.loading&&!state.error;$('#page-status-title').textContent=state.error?(state.recovering?'Robot connection paused':'Robot page unavailable'):'Opening robot…';$('#page-status-message').textContent=state.error||state.url;$('#retry').hidden=!state.error;$('#error-settings').hidden=!state.error;renderLibrary();renderExtras();sendStationLook();if(state.page==='settings')renderThemes();void bounds();}
 function bounds(){if(state.page!=='drive'||state.robotFullscreen)return Promise.resolve();const r=$('#robot-mount').getBoundingClientRect();return api.bounds({x:r.x,y:r.y,width:r.width,height:r.height}).catch(()=>{});}
 $('#drive-tab').onclick=()=>showPage('drive');$('#robot-setup-tab').onclick=()=>showPage('setup');$('#calibrate-tab').onclick=()=>showPage('calibrate');$('#simulate-tab').onclick=()=>showPage('simulation');$('#export-tab').onclick=()=>showPage('export');for(const b of document.querySelectorAll('[data-flow]'))b.onclick=()=>{simulation.flow(b.dataset.flow);showPage(simulation.pageOf(b.dataset.flow));};$('#network-chip').onclick=()=>$('#wifi-popover').hidden?openWifiPicker():closeWifiPicker();$('#robots-page').onclick=()=>showPage('connect');$('#connect-back-button').onclick=()=>showPage('drive');
 $('#more').onclick=()=>setMenu($('#menu').hidden);$('#menu-settings').onclick=()=>showPage('settings');$('#menu-updates').onclick=()=>void task(showUpdates);$('#menu-library').onclick=showRobotLibrary;$('#manage-robots').onclick=showRobotLibrary;$('#menu-shortcuts').onclick=()=>openInfo('#shortcuts-dialog');$('#menu-credits').onclick=()=>openInfo('#credits-dialog');$('#menu-fullscreen').onclick=()=>void task(async()=>{await api.fullscreen();setMenu(false);});$('#menu-quit').onclick=()=>void api.quit();
@@ -157,10 +171,18 @@ function renderNetworks(){
     const secured=n.security&&!['--','open','none'].includes(n.security.trim().toLowerCase());
     putIf(b.querySelector('small'),'textContent',connected?'Connected':secured?'Secured':'Open network');return b;
   };
-  const rows=[];
-  for(const [group,networks] of [[$('#wifi-known'),known],[$('#wifi-other'),unknown]]){
-    group.hidden=!networks.length;const mine=networks.map(row);rows.push(...mine);
-    mine.forEach((b,i)=>{const at=group.children[i+1];if(at!==b)group.insertBefore(b,at||null);});}
+  const rows=[],groups=[[$('#wifi-known'),known],[$('#wifi-other'),unknown]];
+  for(const [group,networks] of groups){
+    if(networks.length)group.hidden=false;
+    networks.forEach((network,i)=>{
+      const b=row(network),at=group.children[i+1]||null;
+      rows.push(b);
+      if(at===b)return;
+      if(b.isConnected)group.moveBefore(b,at);
+      else group.insertBefore(b,at);
+    });
+  }
+  for(const [group,networks] of groups)group.hidden=!networks.length;
   for(const [ssid,b] of wifiRows)if(!rows.includes(b)){b.remove();wifiRows.delete(ssid);}
   if(!wifiRows.has(selectedNetwork))selectedNetwork=null;
   $('#wifi-connect-panel').hidden=!selectedNetwork;
@@ -191,7 +213,7 @@ async function requestSystemWifi(ssid,robot=null){
   $('#wifi-error').textContent='';$('#wifi-dialog').showModal();syncOverlay();await openSystemWifi();
 }
 function closeWifiDialog(){pendingWifi=null;$('#wifi-dialog').close();syncOverlay();}
-$('#wifi-cancel').onclick=closeWifiDialog;$('#wifi-dialog').onclose=()=>{pendingWifi=null;syncOverlay();};$('#wifi-system-open').onclick=openSystemWifi;
+$('#wifi-cancel').onclick=closeWifiDialog;$('#wifi-dialog').onclose=()=>{if(!$('#wifi-dialog').open)pendingWifi=null;syncOverlay();};$('#wifi-system-open').onclick=openSystemWifi;
 async function disconnectWifi(target){
   try{return await api.disconnectWifi(target);}
   catch(error){if(error.code!=='SYSTEM_WIFI')throw error;toast(error.message);await api.systemWifi();return null;}
@@ -383,7 +405,7 @@ const clearStatus=kind=>{for(const id of [`colour-${kind}-status`,`theme-${kind}
 function choose(kind,what,id){if(editing)closeEditor(false,false);clearStatus(kind);putOn(kind,what,id);applyLooks();}
 // After a save, an import or a removal: focus on the card it is about, or on the one picked in its list.
 function focusIn(list,id){((id&&$(`#${list} [data-id="${CSS.escape(id)}"]:not([data-action])`))||$(`#${list} [role=radio][aria-checked=true]`))?.focus();}
-const PLUS='<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const PLUS='<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-plus"/></svg>';
 // A card in one of Settings' lists. Something the user added carries what can be done with it under it (Remove last, set
 // apart from the others: it asks first, and cannot be undone).
 function choiceCard(cls,{id,checked,pick,label,actions=[],remove}){const b=el('button',cls);b.type='button';b.dataset.id=id;b.setAttribute('role','radio');b.setAttribute('aria-checked',String(checked));b.onclick=pick;

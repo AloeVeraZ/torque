@@ -232,7 +232,7 @@ function lookItem(kind,item,picked){
   if(kind==='colour'){const dot=el('i','colour-dot'),hex=v=>typeof v==='string'&&/^#[0-9a-f]{3,8}$/i.test(v)?v:null,sw=Array.isArray(item.swatch)?item.swatch:[],fill=hex(item.primary)||hex(lightMode()?sw[3]:sw[1]);dot.setAttribute('aria-hidden','true');if(fill)dot.style.setProperty('--dot',fill);b.append(dot);}
   b.append(el('span','looks-name',name));
   const mark=document.createElementNS('http://www.w3.org/2000/svg','svg');mark.setAttribute('viewBox','0 0 24 24');mark.setAttribute('class','ui-icon looks-mark');mark.setAttribute('aria-hidden','true');
-  const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','m5 12.5 4.5 4.5L19 7.5');mark.append(path);b.append(mark);
+  const glyph=document.createElementNS('http://www.w3.org/2000/svg','use');glyph.setAttribute('href','#glyph-check');mark.append(glyph);b.append(mark);
   b.onclick=()=>pickLook(kind,item.id);return b;
 }
 // One row in each list takes Tab (the picked one to begin with, then the last one reached), so Tab goes from Theme to Colour.
@@ -422,12 +422,12 @@ async function boot(){
   session.on('rumble',e=>void rumble(e));
   session.on('speech',s=>{try{const u=new SpeechSynthesisUtterance(s.text);if(s.languageCode)u.lang=s.languageCode+(s.countryCode?'-'+s.countryCode:'');speechSynthesis.speak(u);}catch{}});
   session.on('frame',showFrame);
-  session.on('about',a=>{const n=networkName(a);if(n&&n!==robotNetwork){robotNetwork=n;$('#ds-name').textContent=dsName();queueRender();}if(aboutQuiet){aboutQuiet=false;return;}showDialog('About',`Robot: ${info.name}\nAddress: ${info.host}\nRobot Controller app: ${a.appVersion||'—'}\nSDK library: ${a.libVersion||'—'}\nRobocol: ${a.networkProtocolVersion||session.identity.version}\nBuilt: ${a.buildTime||'—'}\nOperating system: ${a.osVersion||'—'}\nNetwork: ${a.networkConnectionInfo||'—'}`);});
+  session.on('about',a=>{const n=networkName(a);if(n&&n!==robotNetwork){robotNetwork=n;$('#ds-name').textContent=dsName();queueRender();}if(aboutQuiet||!$('#ds-dialog').open||$('#dialog-title').textContent!=='About'){aboutQuiet=false;return;}showDialog('About',`Robot: ${info.name}\nAddress: ${info.host}\nRobot Controller app: ${a.appVersion||'—'}\nSDK library: ${a.libVersion||'—'}\nRobocol: ${a.networkProtocolVersion||session.identity.version}\nBuilt: ${a.buildTime||'—'}\nOperating system: ${a.osVersion||'—'}\nNetwork: ${a.networkConnectionInfo||'—'}`);});
   session.on('connected',()=>{host.connected?.();aboutQuiet=true;session.requestAbout();});
   session.on('disconnected',()=>{stopCountdown();toast('Robot connection lost. Searching…');});
   window.deckShutdown=()=>{session.shutdown();return true;};window.addEventListener('pagehide',()=>session.shutdown());
   // An op mode in init or running on a connected robot: the app moves this robot to the USB cable only when it is not.
-  window.deckBusy=()=>session.state.connection==='connected'&&session.state.opModeState!=='stopped';
+  window.deckBusy=()=>session.state.connection==='connected'&&(!!session.state.pendingAction||session.state.opModeState!=='stopped');
   window.addEventListener('blur',pollGamepads);window.addEventListener('focus',pollGamepads);
   session.start();render();setInterval(pollGamepads,20);
 }

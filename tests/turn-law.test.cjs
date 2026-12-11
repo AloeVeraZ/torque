@@ -228,6 +228,10 @@ public class Pulse {
     d.runChassisPulse(now);
     q[0] = Float.NaN; d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
     require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("responding"), "a reading that is not a number cuts power");
+    q[0] = Float.POSITIVE_INFINITY;
+    d.apply(pulse, d.client);
+    d.runChassisPulse(now);
+    require(d.motorPower[0] == 0 && d.chassisPulse.done && d.chassisPulse.problem.contains("responding"), "infinite orientation cannot start a pulse");
     // An IMU with no orientation at all never starts a pulse.
     q[0] = 0;
     d.apply(pulse, d.client);

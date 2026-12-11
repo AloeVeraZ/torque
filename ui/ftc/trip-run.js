@@ -238,8 +238,7 @@ function create(container,options){
   function setMuted(m){muted=m;save(MUTE_KEY,m?'1':'0');if(master)master.gain.value=m?0:0.07;drawMute();}
   function drawMute(){
     muteBtn.title=muted?'Unmute (M)':'Mute (M)';muteBtn.setAttribute('aria-label',muteBtn.title);
-    muteBtn.innerHTML='<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z"/>'+
-      (muted?'<path d="M11 6l4 4M15 6l-4 4" stroke="currentColor" stroke-width="1.5" fill="none"/>':'<path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6 6 0 0 1 0 9" stroke="currentColor" stroke-width="1.3" fill="none"/>')+'</svg>';
+    muteBtn.innerHTML=`<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><use href="#glyph-speaker-${muted?'slash':'high'}"/></svg>`;
   }
 
   // ---- Pools -------------------------------------------------------------------------------------

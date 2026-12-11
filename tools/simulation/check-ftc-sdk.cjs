@@ -14,7 +14,7 @@
 // The libraries are only a reference: the temporary folder is deleted afterwards, and nothing is bundled.
 // Needs a built simulator (node tools/simulation/build.cjs) and network access.
 // Usage: node tools/simulation/check-ftc-sdk.cjs
-const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),https=require('node:https'),crypto=require('node:crypto'),{execFileSync}=require('node:child_process');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),https=require('node:https'),crypto=require('node:crypto'),{execFileSync,spawnSync}=require('node:child_process');
 const root=path.join(__dirname,'../..'),VERSION='12.0.0',ARTIFACTS=['RobotCore','Hardware','Vision'],PEDRO='3.0.2';
 // The Pedro Quickstart's TeamCode/src/main/java/org/firstinspires/ftc/teamcode/pedro/Constants.java as it ships.
 const QUICKSTART_CONSTANTS=`package org.firstinspires.ftc.teamcode.pedro;
@@ -34,8 +34,6 @@ const top=fs.readdirSync(path.join(root,'.cache/simulation-runtime/jdk')).map(d=
 const tool=name=>path.join(jdk,'bin',process.platform==='win32'?name+'.exe':name);
 const get=url=>new Promise((resolve,reject)=>https.get(url,res=>{if(res.statusCode!==200){res.resume();return reject(Error(`${url}: HTTP ${res.statusCode}`));}const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve(Buffer.concat(chunks)));}).on('error',reject));
 const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]);
-// Inherited from OpModeInternal in the real SDK; declared on OpMode by the stand-in. Same for team code.
-const INHERITED=new Set(['gamepad1','gamepad2','hardwareMap','telemetry','requestOpModeStop()']);
 
 async function main(){
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'deck-ftc-sdk-'));
@@ -57,11 +55,19 @@ async function main(){
       console.log(`Downloaded Pedro Pathing ${name} ${PEDRO} (${(bytes.length/1048576).toFixed(2)} MB), SHA-1 verified.`);
     }
     const classes=path.join(root,'sim-runtime/driver/classes');
-    const javac=(sources,out,cp)=>{fs.mkdirSync(out,{recursive:true});return execFileSync(tool('javac'),['--release','8','-encoding','UTF-8','-proc:none','-Xlint:all,-classfile','-cp',cp.join(path.delimiter),'-d',out,...sources],{encoding:'utf8',stdio:['ignore','pipe','pipe']});};
+    const javac=(sources,out,cp)=>{
+      fs.mkdirSync(out,{recursive:true});
+      const run=spawnSync(tool('javac'),['--release','8','-encoding','UTF-8','-proc:none','-Xlint:all,-classfile,-options','-cp',cp.join(path.delimiter),'-d',out,...sources],{encoding:'utf8'});
+      if(run.error)throw run.error;
+      const diagnostics=run.stdout+run.stderr;
+      if(run.status!==0)throw Error(diagnostics||'javac stopped without diagnostics.');
+      return diagnostics;
+    };
     // Every Control Hub export, generated exactly as the app does.
     const P=require('../../ui/sim-planner.js'),X=require('../../ui/sim-export.js'),F=require('../../ui/sim-ftc.js'),Pedro=require('../../ui/sim-pedro.js'),Cli=require('../deck-sim.cjs'),{SimEngine}=require('../../src/sim-engine.cjs');
     const write=(dir,files)=>Object.entries(files).map(([rel,text])=>{const f=path.join(dir,rel);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,text);return f;});
     const noWarnings=(name,output)=>{const warnings=output.split('\n').filter(l=>/warning:/.test(l));if(warnings.length)throw Error(`${name} compiles with warnings:\n${warnings.join('\n')}`);};
+    noWarnings('Torque Debug',javac([path.join(root,'src/onbot/TorqueDebug.java')],path.join(temp,'debug-classes'),jars));
     // The Pedro export beside the Quickstart's Constants.java, against the SDK and Pedro 3.
     const pedro=(name,out)=>{const dir=path.join(temp,'pedro',name.replace(/\W/g,'-')),files=write(dir,{...out.files,'org/firstinspires/ftc/teamcode/pedro/Constants.java':QUICKSTART_CONSTANTS});
       noWarnings(`Pedro export (${name})`,javac(files,dir+'-classes',[...jars,...pedroJars]));console.log(`Pedro Pathing ${PEDRO} export (${name}): ${files.length-1} files compile against the real SDK and Pedro, no warnings.`);};
@@ -125,12 +131,12 @@ async function main(){
     // Signatures: nothing a stand-in declares may be missing from the real SDK.
     const members=(cp,type)=>new Set(execFileSync(tool('javap'),['-public','-cp',cp,type],{encoding:'utf8'}).split('\n').filter(l=>/^\s+public/.test(l))
       .map(l=>l.trim().replace(/throws [^;]*;/,';').replace(/ ;$/,';').replace(/ (abstract|default|final|static|synchronized|native|volatile) /g,' ').replace(/\s+/g,' ').trim()));
-    const name=l=>(l.match(/ ([\w$]+)(\(|;)/)||[])[1]+(l.includes('(')?'()':'');
+    const opModeInherited=members(jars.join(path.delimiter),'com.qualcomm.robotcore.eventloop.opmode.OpModeInternal');
     let checked=0,inherited=0;const missing=[];
     for(const file of walk(path.join(root,'tools/simulation/java')).filter(f=>/[\\/](com|org)[\\/].*\.java$/.test(f)&&!/[\\/]org[\\/]opencv[\\/]/.test(f))){
       const type=path.relative(path.join(root,'tools/simulation/java'),file).replace(/\.java$/,'').split(path.sep).join('.');
       const real=members(jars.join(path.delimiter),type);
-      for(const m of members(classes,type)){checked++;if(real.has(m))continue;if(type.endsWith('.OpMode')&&INHERITED.has(name(m))){inherited++;continue;}missing.push(`${type}: ${m}`);}
+      for(const m of members(classes,type)){checked++;if(real.has(m))continue;if(type.endsWith('.OpMode')&&opModeInherited.has(m)){inherited++;continue;}missing.push(`${type}: ${m}`);}
     }
     if(missing.length)throw Error(`Stand-in members missing from the real SDK:\n${missing.join('\n')}`);
     console.log(`Stand-ins: ${checked} public members match the real SDK (${inherited} inherited from OpModeInternal there).`);

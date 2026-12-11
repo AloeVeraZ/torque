@@ -87,6 +87,17 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     await soon('arm runs from its own port',async()=>(await app.evaluate(()=>global.__sent)).includes('M\tarm\t0.500'),3000);
     await page.$eval(hold,()=>document.dispatchEvent(new PointerEvent('pointerup')));await soon('and stops when let go',async()=>(await app.evaluate(()=>global.__sent)).at(-1)==='M\tarm\t0',3000);
     await page.screenshot({path:path.join(root,'test-results','configure-motors.png')}).catch(()=>{});
+    // A redraw can remove a held slider without a pointerup or blur event.
+    await app.evaluate(()=>{global.__sent=[];});
+    await page.$eval(hold,el=>{el.value='0.5';el.dispatchEvent(new Event('input',{bubbles:true}));});
+    await soon('arm running before navigation',async()=>(await app.evaluate(()=>global.__sent)).includes('M\tarm\t0.500'));
+    await page.$eval(`${cfg} [data-ce-back]`,el=>el.click());
+    await soon('arm released when its row disappears',async()=>(await app.evaluate(()=>global.__sent)).at(-1)==='M\tarm\t0');
+    await motors();await app.evaluate(()=>{global.__sent=[];});
+    await page.click(`${cfg} [data-ce-motor-check="2"]`);
+    await soon('arm check starts',async()=>(await app.evaluate(()=>global.__sent)).includes('M\tarm\t0.800'));
+    await page.click(`${cfg} [data-ce-back]`);
+    await soon('leaving the motor list stops its check',async()=>(await app.evaluate(()=>global.__sent)).at(-1)==='X',650);
     // C. Away and back: still there. A new name is a change to save: the check is off until Save, and that motor's result goes.
     await motors();assert.match(await page.textContent(`${cfg} .ce-check-result`),/plugged into port 1/);
     await page.fill(`${cfg} #ce-name-0`,'drive');await page.press(`${cfg} #ce-name-0`,'Tab');await soon('the check waits for Save',()=>page.isDisabled(`${cfg} [data-ce-motors-check]`));
@@ -102,6 +113,9 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     await page.click(`${cfg} [data-ce-servo="1|0"]`);await soon('spin has spun',async()=>/^Spun for a second at 600 µs/.test(await page.locator(`${cfg} [data-ce-servo="1|0"] ~ .ce-check-result`).textContent()),5000);
     {const s=await app.evaluate(()=>global.__sent);assert.ok(s.filter(l=>l==='C\tspin\t-1').length>=5,'sent again while it spins');assert.equal(s.filter(l=>l.startsWith('C\t')).at(-1),'C\tspin\t0');assert.equal(dialogs.length,1,'no second warning');}
     await page.click(`${cfg} [data-ce-back]`);await soon('servos let go on leaving the list',async()=>(await app.evaluate(()=>global.__sent)).at(-1)==='X');
+    await family('servo');
+    await page.click(`${cfg} [data-ce-servo="1|1"]`);await soon('spin started',async()=>await app.evaluate(()=>global.__cr)===1);
+    await page.click(`${cfg} [data-ce-back]`);await soon('spin released on leaving the servo list',async()=>await app.evaluate(()=>global.__cr)===0,600);
     // A ticked Check shows Debug's box: a switch's 1 or 0, an analog input's volts and the range seen, an IMU's angles.
     const tick=async(f,key,bus)=>{await family(f,bus);assert.equal(await page.locator(`${cfg} .ce-debug`).count(),0,'nothing until ticked');await page.check(`${cfg} [data-ce-live="${key}"]`);};
     await tick('digital','digital|1|');const lamp=page.locator(`${cfg} .ce-debug [data-live="d:limit"]`);

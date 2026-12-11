@@ -33,7 +33,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
       box.hidden=true;document.body.append(box);
       let reusable={'motor-encoder':{id:'motors'},directions:{id:'directions'}},selection;
       const view=DeckRobotHardwareTests.create({box,host:{project:()=>project,debug:()=>null,source:()=>'simulation',
-        targetKey:()=>'checklist-fixture',reusableChecks:()=>reusable,openGeneral:plan=>{selection=plan;}}});
+        targetKey:()=>'checklist-fixture',excludedChecks:()=>['wheel-map'],reusableChecks:()=>reusable,openGeneral:plan=>{selection=plan;}}});
       const field=id=>box.querySelector(`[data-hardware-check="${id}"]`);
       view.refresh();
       field('motor-encoder').click();field('directions').click();
@@ -71,7 +71,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.equal(await diagnostics.getAttribute('open'),null,'individual checks are folded');
     const hub=p.locator('[data-hardware-column=hub] [data-hardware-group=hub]');
     const odo=p.locator('[data-hardware-column=sensors] [data-hardware-group=odo]');
-    assert.ok(await hub.isChecked());
+    assert.ok(await hub.evaluate(el=>el.indeterminate),'the wheel finder starts unticked');
     const imu=p.locator('[data-hardware-check=imu-still]');
     await imu.uncheck();
     assert.equal(await p.locator('[data-hardware-column=hub] [data-hardware-check]:checked').count(),5);

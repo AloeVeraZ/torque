@@ -435,7 +435,7 @@ public class TorqueDebug extends LinearOpMode {
     // A quaternion scaled to unit length as {w, x, y, z}, or null when the IMU gave none (all zeros, or not a number).
     static double[] unitQ(org.firstinspires.ftc.robotcore.external.navigation.Quaternion q) {
         double n = Math.sqrt((double) q.w * q.w + (double) q.x * q.x + (double) q.y * q.y + (double) q.z * q.z);
-        return n > .5 ? new double[]{q.w / n, q.x / n, q.y / n, q.z / n} : null;
+        return Double.isFinite(n) && n > .5 ? new double[]{q.w / n, q.x / n, q.y / n, q.z / n} : null;
     }
 
     void runChassisPulse(long now) {

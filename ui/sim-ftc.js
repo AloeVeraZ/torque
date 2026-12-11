@@ -1865,7 +1865,7 @@ ${stops.join('\n').replace(/^(?=.)/gm,'    ')}
     }
 
     /** STOP was pressed: the check ends where it is. */
-    private static final class Stopped extends RuntimeException { }
+    private static final class Stopped extends RuntimeException { private static final long serialVersionUID = 1L; }
 
     private void next(String what) {
         if (!opModeIsActive()) throw new Stopped();

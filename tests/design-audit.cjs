@@ -82,6 +82,14 @@ function probe(){
       ['Setup → Robot',async()=>{await go('setup');await click('#sim-setup-step-robot');}],['Setup → Mechanisms',()=>click('#sim-setup-step-mechanisms')],['Setup → Hubs',()=>click('#setup-view .setup-flow [data-flow=setup]')],['Setup → Configure',()=>click('#setup-view .setup-flow [data-flow=configure]')],
       ['Setup → Axon Programmer',()=>openSetupTool(page,'axon')],['Setup → SWYFT Programmer',()=>openSetupTool(page,'swyft')],['Setup → Servo Test',()=>openSetupTool(page,'servotest')],['Setup → Debug',()=>openSetupTool(page,'debug')],
       ['Calibrate → General chassis tuning',async()=>{await go('calibrate');await click('#cal-tab-imucal');}],
+      ['Chassis tuning run',async()=>{
+        await go('calibrate');await click('#cal-tab-imucal');
+        const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();
+        await click('[data-hardware-general]');await page.locator('#cal-imucal [data-fca=stop]').waitFor();
+      },async()=>{
+        await click('#cal-imucal [data-fca=stop]');await page.locator('#cal-imucal [data-fca-said]').waitFor();
+        await look('Chassis tuning stopped',page);await click('[data-hardware-back]');
+      }],
       ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await openCalibrationSection(page,'electronics');}],['Calibrate → Mechanisms',()=>openCalibrationSection(page,'mechanisms')],['Calibrate → Camera',()=>openCalibrationSection(page,'camera')],
       // The first visit waits for Simulate to load its field and robot.
       ['Simulate → Field',async()=>{await go('simulation');if(!loaded){await page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});loaded=true;}await simTab('field');}],['Simulate → Path planning',()=>simTab('plan')],['Simulate → Run & review',()=>simTab('run')],

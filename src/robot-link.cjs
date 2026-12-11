@@ -95,9 +95,11 @@ async function rcInfo(host,{timeout=4000}={}){
 // name in rcInfo's availableChannels. The hub's Wi-Fi restarts with them, so over Wi-Fi the answer may never come: that counts as sent.
 async function rcNetworkSettings(host,{name,password='',channel=''}={}){
   name=String(name??'').trim();if(name.length<2||name.length>32||/\s/.test(name))throw Error('The robot name must be 2 to 32 characters, with no spaces.');
+  if(Buffer.byteLength(name)>32)throw Error('Shorten the robot name. A Wi-Fi name can use up to 32 bytes.');
   if(password&&!/^[\x20-\x7e]{8,63}$/.test(password))throw Error('The Wi-Fi password must be 8 to 63 letters, numbers or symbols.');
   const at=await rcAt(host),body=[['name',name],...(password?[['password',password]]:[]),...(channel?[['channelName',String(channel)]]:[])].map(([k,v])=>`${k}=${encodeURIComponent(v)}`).join('&');
-  let r;try{r=await request(at.host,'POST','/changeNetworkSettings',body,{port:at.port,timeout:15000});}catch(e){if(host==='usb')throw e;return {sent:true};}
+  let r;try{r=await request(at.host,'POST','/changeNetworkSettings',body,{port:at.port,timeout:15000});}catch(e){if(host!=='usb'&&e.requestSent&&['ECONNRESET','ETIMEDOUT'].includes(e.code))return {sent:true};
+    throw Error('Torque could not send the Wi-Fi settings. Check the robot connection and try again.',{cause:e});}
   if(r.status!==200)throw Error(`The robot did not take the new Wi-Fi settings${r.text?`: ${r.text}`:'.'}`);
   return {sent:true};
 }
@@ -106,7 +108,7 @@ async function rcHubs(host){const hubs=(await rcInfo(host))?.revHubNamesAndVersi
 // The robot's own Wi-Fi as its Robot Controller gives it: the network's name, the robot's name, and key, a fingerprint of the
 // network's name and password together. Two links reach the same robot when their keys match; the password is not in what this returns.
 function wifiOf(info){const text=v=>typeof v==='string'?v:'',name=text(info?.deviceName),ssid=text(info?.networkName)||name;
-  return ssid?{ssid,name:name||ssid,key:createHash('sha256').update(`${ssid}\0${text(info.passphrase)}`).digest('hex')}:null;}
+  return ssid?{ssid,name:name||ssid,key:text(info.passphrase)?createHash('sha256').update(`${ssid}\0${info.passphrase}`).digest('hex'):null}:null;}
 const rcWifi=async(host,options)=>wifiOf(await rcInfo(host,options));
 
 // Every hub on the robot right now, from the robot itself: no configuration read, nothing started, nothing changed.
@@ -442,7 +444,7 @@ function request(host,method,route,body,{timeout=15000,port=8080}={}){
       res.on('data',c=>chunks.push(c));res.on('error',cut);res.on('aborted',cut);res.on('close',()=>{if(!res.complete)cut();});
       res.on('end',()=>{const all=Buffer.concat(chunks),length=res.headers['content-length'];if(!res.complete||length!==undefined&&method!=='HEAD'&&Number(length)!==all.length)return cut();resolve({status:res.statusCode,text:all.toString('utf8')});});});
     req.setTimeout(timeout,()=>req.destroy(Object.assign(Error('timed out'),{code:'ETIMEDOUT'})));
-    req.on('error',e=>reject(Object.assign(Error(`Could not reach the robot's OnBot Java at http://${host}:${port} (${e.code||e.message}). Join the robot's Wi-Fi, and check the Robot Controller app is running.`),{code:e.code})));
+    req.on('error',e=>reject(Object.assign(Error(`Could not reach the robot's OnBot Java at http://${host}:${port} (${e.code||e.message}). Join the robot's Wi-Fi, and check the Robot Controller app is running.`),{code:e.code,requestSent:req.writableFinished&&!!req.socket&&!req.socket.connecting})));
     if(data)req.write(data);req.end();
   });
 }

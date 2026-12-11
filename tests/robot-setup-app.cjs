@@ -44,7 +44,7 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
       const {Network}=req('./src/network.cjs');Network.prototype.status=async()=>({connected:true,native:true,ssid:'FTC-Sim'});},[ROBOT,STATION]);
     const loaded=()=>page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});
     const exportPanel=async()=>{await page.evaluate(()=>window.deck.page('export'));await page.waitForFunction(()=>state.page==='export');
-      await page.click('#export-tab-auto');await page.waitForTimeout(500);};
+      await page.click('#export-tab-auto');await page.click('#export-auto-tab-send');};
     const text=s=>page.textContent(s),finished=()=>page.waitForFunction(()=>/Built on the robot|could not build|It was not sent/.test(document.querySelector('[data-at-status]')?.textContent||''),null,{timeout:90000});
     await loaded();await page.evaluate(()=>window.deck.network());await page.evaluate(host=>window.deck.save({name:'Sim hub',url:host,kind:'ftc'}),ROBOT);await exportPanel();
     // Debug and Calibrate open once Setup has read the robot and its active configuration.
@@ -53,8 +53,9 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     const gate=()=>page.locator('#cal-gate'),calibrateStep=async()=>{await openCalibrationSection(page,'electronics');await gate().waitFor({state:'hidden',timeout:15000});};
     // ---- A: no connection to pick. Setup finds the robot saved for this Wi-Fi, and Export's line names it.
     await page.waitForFunction(()=>/^Connected to .+ over Wi-Fi\.$/.test(document.querySelector('#export-link').textContent),null,{timeout:40000});
-    // The robot's drive names and two missing devices are said before anything is sent; Send to robot stays usable.
-    await page.waitForSelector('[data-at-names]',{timeout:40000});assert.match(await text('[data-at-names]'),/^6 device names this code uses do not match the robot’s active configuration “competition”: .*front_left.*\. The autonomous stops at INIT until they do\./);
+    // Setup uses the robot’s matching drive names. Only the two missing mechanism devices need attention.
+    await page.waitForFunction(()=>/^2 device names in Setup/.test(document.querySelector('[data-at-names]')?.textContent||''),null,{timeout:40000});
+    const warning=await text('[data-at-names]');assert.match(warning,/indexer/);assert.match(warning,/turret/);assert.doesNotMatch(warning,/front_left/);
     await page.screenshot({path:path.join(out,'a-names.png')});
     await page.click('[data-at="send"]');await page.waitForSelector('dialog.at-name[open]');await page.click('[data-at-go]');await finished();
     const done=await text('[data-at-status]');assert.match(done,/^Built on the robot in /);
@@ -65,7 +66,7 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     const files=Object.fromEntries(onbot.files),auto=Object.entries(files).find(([f])=>/BiobuzzRedAuto\.java$/.test(f))?.[1]||'';
     // What is sent drives the route with the robot's own drive names; its Intake, Spin up and Shoot are methods left to fill
     // in (a TODO each), not Deck's mechanism code, until the team writes them (the user's call of 2026-11-14).
-    assert.ok(auto.includes('"front_left"'),'the code is generated with Setup\'s names');assert.match(auto,/\/\/ TODO: Shoot\b/,'Shoot is left to fill in');
+    for(const name of ['leftFront','rightFront','leftRear','rightRear'])assert.ok(auto.includes(JSON.stringify(name)),name+' is used by the generated drive code');assert.match(auto,/\/\/ TODO: Shoot\b/,'Shoot is left to fill in');
     assert.deepEqual(robot.sim.opModes.filter(m=>m.source==='ONBOTJAVA').map(m=>m.name),['BIOBUZZ red auto (Torque)','BIOBUZZ red auto check (Torque)'],'the robot lists what it built');
     // Calibrate does not wait for Debug: it opens once the robot has an active configuration, and starts Torque Debug by itself
     // over the cable. This robot is on Wi-Fi, where nothing is built by itself: Debug's button puts it on.
@@ -85,9 +86,9 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
 
     // ---- C: Live debug, then the Mechanisms gates, on the robot's own configuration.
     // Debug is its own step, beside Calibrate's, and the Calibrate panel hides Debug's tabs.
-    await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));assert.equal(await page.getAttribute('#rs-tool-debug','data-here'),'');await page.evaluate(()=>document.querySelector('[data-debug-install]').click());await until(()=>robot.sim.opModes.some(m=>/^Torque_\d{4}-\d\d-\d\d_Debug$/.test(m.name)),30000,'Torque Debug built');
+    await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));assert.equal(await page.getAttribute('#rs-tool-debug','data-here'),'');
     // It is on the robot from A, and nothing since restarted the robot: it starts by itself.
-    await page.waitForSelector('#cal-debug [data-port="motor:intake"]',{timeout:20000});assert.match(robot.sim.opMode,/^Torque_\d{4}-\d\d-\d\d_Debug$/);
+    await page.waitForSelector('#cal-debug [data-port="motor:intake"]',{timeout:20000});await until(()=>/^Torque_\d{4}-\d\d-\d\d_Debug$/.test(robot.sim.opMode)&&robot.sim.opState==='running',30000,'Torque Debug running');
     // What is really on a bus is what the hub heard, not that a read came back.
     {const pill=name=>text(`#cal-debug [data-live="ib:${name}"]`);
       await until(async()=>await pill('pinpoint')==='Connected',8000,'the Pinpoint answers');assert.equal(await pill('imu'),'Connected');
@@ -102,11 +103,11 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     await wait(500);const still=debug.positions[debug.manifest.motors.indexOf('intake')];await wait(500);assert.equal(debug.positions[debug.manifest.motors.indexOf('intake')],still,'stopped when let go');
     await page.locator('#cal-debug').evaluate(e=>e.scrollIntoView({block:'start'}));await page.waitForTimeout(150);await page.screenshot({path:path.join(out,'c-live-debug.png')});
     // Mechanisms: the hub counts as read (Setup read it, which Calibrate needs first); the intake is confirmed (G1), pulsed and signed (G2).
-    await openCalibrationSection(page,'mechanisms',{all:true});await page.waitForSelector('.cal-g0[data-state=pass]',{state:'attached'});assert.match(await page.textContent('[data-mech-pick=hub]'),/✓/,'the list shows the hub as read');
-    const chip=g=>page.locator('[data-cal-mech-row="intake:0:roller"] [data-cal-gate="'+g+'"]').first();await page.click('[data-mech-pick="mech:intake:0:roller"]');await page.waitForSelector('[data-cal-act=pass][data-cal-gate=G1]');await page.click('[data-cal-act=pass][data-cal-gate=G1]');await until(async()=>await chip('G1').getAttribute('data-state')==='pass',5000,'G1 passed');
-    await chip('G2').click();await page.click('[data-cal-act=g2-pulse]');await page.waitForSelector('[data-cal-act=g2-sign][data-sign="1"]',{timeout:15000});assert.match(await text('.cal-gate .cal-debug-pulse'),/intake:pos changed by/);
-    await page.click('[data-cal-act=g2-sign][data-sign="1"]');await until(async()=>await chip('G2').getAttribute('data-state')==='pass',5000,'G2 passed');
-    const cal=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration);assert.ok(['usb','live'].includes(cal.hub.source),'read by Setup, which Calibrate now needs first, or by Live debug: '+cal.hub.source);assert.equal(cal.mechs['intake:0:roller'].motorSign,1);assert.equal(cal.mechs['intake:0:roller'].bind,'m:intake:vel');
+    await openCalibrationSection(page,'mechanisms',{all:true});await page.waitForSelector('.cal-g0[data-state=pass]',{state:'attached'});assert.match(await page.textContent('[data-mech-pick=hub]'),/2 missing on the robot/,'the hub row shows the two unconfigured devices');
+    const chip=g=>page.locator('[data-cal-mech-row="intake:0:roller"] [data-cal-gate="'+g+'"]').first();await page.click('[data-mech-pick="mech:intake:0:roller"]');await page.waitForSelector('[data-cal-mech="intake:0:roller"][data-cal-act=pass][data-cal-gate=G1]');await page.click('[data-cal-mech="intake:0:roller"][data-cal-act=pass][data-cal-gate=G1]');await until(async()=>await chip('G1').getAttribute('data-state')==='pass',5000,'G1 passed');
+    await chip('G2').click();await page.click('[data-cal-mech="intake:0:roller"][data-cal-act=g2-pulse]');await page.waitForSelector('[data-cal-mech="intake:0:roller"][data-cal-act=g2-sign][data-sign="1"]',{timeout:15000});assert.match(await text('[data-cal-mech-row="intake:0:roller"] .cal-debug-pulse'),/intake:pos changed by/);
+    await page.click('[data-cal-mech="intake:0:roller"][data-cal-act=g2-sign][data-sign="1"]');await until(async()=>await chip('G2').getAttribute('data-state')==='pass',5000,'G2 passed');
+    const cal=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration);assert.ok(['wifi','usb','live'].includes(cal.hub.source),'read by Setup, which Calibrate now needs first, or by Live debug: '+cal.hub.source);assert.equal(cal.mechs['intake:0:roller'].motorSign,1);assert.equal(cal.mechs['intake:0:roller'].bind,'m:intake:vel');
     await page.screenshot({path:path.join(out,'c-gates.png')});
     // The Camera step (Calibrate's step 3, there with or without a camera): no camera is on this hub, so Debug's link opens it on the simulated webcam, which tunes itself the way the FTC docs say, and the view turns.
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));assert.equal(await page.evaluate(()=>!!document.querySelector('#cal-robot-camera')),true,'Camera is a step, camera or not');await page.click('#cal-sim-cam [data-sim-cam]');assert.equal(await page.getAttribute('#cal-robot-camera','aria-pressed'),'true');await page.waitForSelector('#cal-camera [data-cam-canvas]',{state:'visible'});await page.selectOption('#cam-moving','1');await page.selectOption('#cam-rotate','90');assert.ok((await page.locator("#cal-camera [data-cam-canvas]").evaluate(e=>e.style.transform)).includes("rotate(90deg)"));await page.selectOption('#cam-rotate','0');

@@ -62,6 +62,18 @@ test('A hub IMU named as the other chip is put right, by Auto-configure and by P
   assert.deepEqual(E.autoPlan(E.load('robot',XML,ALONE),[]).imus,[],'the right chip stays');assert.deepEqual(R.hubImuFixes(XML,null),[],'only a scan says which chip it has');
   assert.equal(R.withHubImus(XML,BNO),XML.replace('<ControlHubImuBHI260AP','<LynxEmbeddedIMU'),'Put on the robot changes the tag and nothing else');assert.equal(R.withHubImus(XML,ALONE),XML);
 });
+test('A chip correction changes only the built-in IMU and preserves the rest of the file',async()=>{
+  const portals=[{serial:'(embedded)',modules:[{address:173,parent:true,imu:'BNO055'}]}];
+  const xml=XML.replace('name="imu" port="0" bus="0" />','name="imu" port="0" bus="0"></ControlHubImuBHI260AP>')
+    .replace('</LynxModule>','<LynxEmbeddedIMU name="other" port="0" bus="1" /><!-- team note --></LynxModule>');
+  const expected=xml.replaceAll('ControlHubImuBHI260AP','LynxEmbeddedIMU'),draft=E.load('robot',xml,portals);
+  assert.deepEqual(E.autoApply(draft,[]).imus,['imu']);
+  assert.equal(R.withHubImus(xml,portals),expected);
+  const saved=[],editor=E.create({box:box(),api:{save:async(name,text)=>saved.push(text),usb:()=>[],auto:()=>{}}});
+  editor.open('robot',xml,portals);
+  assert.equal((await editor.autoWrite(false)).ok,true);
+  assert.deepEqual(saved,[expected]);
+});
 test('Configure warns about what the rules limit, and only then',()=>{
   const hubs=n=>Array.from({length:n},(_,i)=>`<LynxModule name="Expansion Hub ${i+2}" port="${i+2}" />`).join('\n        '),motors=n=>Array.from({length:n},(_,i)=>`<goBILDA5202SeriesMotor name="m${i}" port="${i%4}" />`).join(''),with_=(extra,mods='')=>XML.replace('<LynxModule name="Control Hub" port="173">',`${mods}<LynxModule name="Control Hub" port="173">${extra}`);
   assert.deepEqual(E.ruleNotes(E.load('robot',XML,null)),[]);assert.deepEqual(E.ruleNotes(E.load('robot',with_('',hubs(1)),null)),[],'one Expansion Hub is fine');assert.match(E.ruleNotes(E.load('robot',with_('',hubs(2)),null))[0],/2 Expansion Hubs: FTC rule R701/);

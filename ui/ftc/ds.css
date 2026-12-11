@@ -41,6 +41,10 @@
   .signal i:nth-child(2) { height: 7px; }
   .signal i:nth-child(3) { height: 10px; }
   .signal i:nth-child(4) { height: 14px; }
+  .bar:has(.banner.searching) .signal i { background: currentColor; --wifi-off: var(--line-strong); color: var(--wifi-off); transform-origin: center bottom; animation: wifi-seek var(--dur-turn) var(--ease) infinite; }
+  .bar:has(.banner.searching) .signal i:nth-child(2) { animation-delay: calc(var(--dur-3) * .5); }
+  .bar:has(.banner.searching) .signal i:nth-child(3) { animation-delay: var(--dur-3); }
+  .bar:has(.banner.searching) .signal i:nth-child(4) { animation-delay: calc(var(--dur-3) * 1.5); }
   .signal.on i { background: var(--ok-fill); }
   .signal.on.poor i { background: var(--warn-fill); }
   .signal.on.fair i:nth-child(4), .signal.on.poor i:nth-child(n+3) { background: var(--line-strong); }
@@ -49,7 +53,7 @@
   .pads { flex: none; display: flex; gap: 2px; }
   .pad { display: flex; align-items: center; gap: var(--space-2); padding: 0 10px; border: 0; background: none; color: var(--muted); white-space: nowrap; }
   .pad:hover:not(:where([data-touch] *)):not(:disabled) { background: var(--control); color: var(--text); }
-  .pad svg { width: 22px; height: 14px; fill: currentColor; color: var(--quiet); }
+  .pad svg { width: 22px; height: 22px; fill: currentColor; color: var(--quiet); }
   .pad.assigned { color: var(--text); }
   .pad.assigned svg { color: var(--ok); }
   .pad.active { background: var(--ok-bg); }
@@ -536,7 +540,7 @@
     .cfg-detail select { min-width: 0; }
     .set-row { flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
     .set-text { flex-basis: 100%; }
-    .set-row > select { flex-basis: 100%; }
+    .set-row > :is(select, .set-field) { flex-basis: 100%; }
     .dev-panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
     .dev-list { border-right: 0; }
     .dev-view { order: -1; flex-flow: row wrap; max-height: 40vh; border-bottom: 1px solid var(--line); }

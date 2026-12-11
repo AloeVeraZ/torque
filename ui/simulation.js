@@ -223,14 +223,13 @@ public class MyAuto implements DeckAutonomous {
   // ------------------------------------------------------------------ markup
   const options=(list,value)=>Object.entries(list).map(([k,v])=>`<option value="${k}"${k===value?' selected':''}>${v}</option>`).join('');
   const segmented=(attr,list,label)=>`<div class="segmented sim-seg" role="group" aria-label="${label}">${Object.entries(list).map(([k,v])=>`<button type="button" data-${attr}="${k}" aria-pressed="false">${v}</button>`).join('')}</div>`;
-  const ICON=Object.fromEntries(Object.entries({add:'M12 5v14M5 12h14',rename:'M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4',trash:'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
-    open:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',save:'M12 4v11M7 10l5 5 5-5M5 20h14'}).map(([k,d])=>[k,`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`]));
+  const ICON=Object.fromEntries(Object.entries({add:'plus',rename:'pencil-simple',trash:'trash',open:'folder-open',save:'floppy-disk'}).map(([action,glyph])=>[action,`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${glyph}"/></svg>`]));
   root.innerHTML=`<dialog id="sim-remove-confirm" aria-labelledby="sim-remove-confirm-title"><form method="dialog"><h2 id="sim-remove-confirm-title">Remove this robot’s CAD?</h2><p id="sim-remove-confirm-file" class="hint"></p><p>The robot will show as a plain rectangle until you import its CAD again. Its mechanisms, wiring, calibration and routes stay.</p><div class="button-row"><button type="submit" value="no" class="primary" id="sim-remove-no">No, keep it</button><button type="submit" value="yes" class="secondary danger" id="sim-remove-yes">Yes, remove it</button></div></form></dialog><dialog id="sim-start-confirm" aria-labelledby="sim-start-confirm-title"><form method="dialog"><h2 id="sim-start-confirm-title">Is this your robot’s starting position?</h2><p id="sim-start-confirm-file" class="hint"></p><p>The simulation starts your robot exactly as this CAD is posed. Import it only if it shows the robot the way it sits on the field before a match: slides down, arms and intakes folded in, and everything inside the starting size.</p><div class="button-row"><button type="submit" value="yes" class="primary" id="sim-start-yes">Yes, this is the starting position</button><button type="submit" value="no" class="secondary" id="sim-start-no">No, cancel</button></div></form></dialog>
     <dialog id="sim-setup-delete-confirm" aria-labelledby="sim-setup-delete-title"><form method="dialog"><h2 id="sim-setup-delete-title"></h2><p>This removes the robot with its setup, calibration and every path. It cannot be undone, so save it to a file first if you might want it back.</p><div class="button-row"><button type="submit" value="yes" class="primary danger" id="sim-setup-delete-yes">Yes, delete this setup</button><button type="submit" value="no" class="secondary" id="sim-setup-delete-no">No, keep it</button></div></form></dialog>
     <dialog id="sim-video-run" aria-labelledby="sim-video-run-title"><form method="dialog"><h2 id="sim-video-run-title">Run the autonomous first</h2><p>The video editor needs a run to film. Run this robot’s autonomous now, and the editor opens when it finishes.</p><div class="button-row"><button type="submit" value="run" class="primary" id="sim-video-run-yes">Run it</button><button type="submit" value="no" class="secondary">Not now</button></div></form></dialog>
     <dialog id="sim-major-confirm" aria-labelledby="sim-major-title"><form method="dialog"><h2 id="sim-major-title"></h2><p id="sim-major-text"></p><div class="button-row"><button type="submit" value="new" class="primary" id="sim-major-new">Make a new robot</button><button type="submit" value="this" class="secondary" id="sim-major-this">Use it in this robot</button><button type="submit" value="cancel" class="secondary">Cancel</button></div></form></dialog>
     <nav class="sim-navigation" aria-label="Autonomous setup"><div class="sim-tabs" role="tablist">${Object.entries({field:'Field',plan:'Path planning',run:'Run & review'}).map(([k,t],i)=>`<button type="button" role="tab" data-tab="${k}" id="sim-tab-${k}" aria-controls="sim-panel-${k}"><span>${i+1}</span>${t}</button>`).join('')}<button type="button" role="tab" data-tab="video" id="sim-tab-video" aria-controls="sim-panel-video" title="Edit the run into a video"><span>4</span>Video editor</button></div></nav>
-    <div class="sim-setup-bar"><h1 id="workspace-title">Simulate</h1><span class="sim-setup-label" id="sim-setup-label">Robot</span><div class="sim-setup-picker"><button id="sim-setup" type="button" class="sim-setup-current" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-setup-list" aria-labelledby="sim-setup-label sim-setup"><span class="sim-setup-text"><strong></strong><small></small></span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+    <div class="sim-setup-bar"><h1 id="workspace-title">Simulate</h1><span class="sim-setup-label" id="sim-setup-label">Robot</span><div class="sim-setup-picker"><button id="sim-setup" type="button" class="sim-setup-current" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-setup-list" aria-labelledby="sim-setup-label sim-setup"><span class="sim-setup-text"><strong></strong><small></small></span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-caret-down"/></svg></button>
       <div id="sim-setup-list" class="sim-setup-list" role="listbox" aria-labelledby="sim-setup-label" hidden></div></div>
       <div class="sim-setup-actions" role="group" aria-label="Robot actions">
         <button id="sim-setup-new" type="button" title="Start a new robot. To clone, rename or delete a robot, right-click it in the robot list.">${ICON.add}New robot</button>
@@ -355,7 +354,7 @@ public class MyAuto implements DeckAutonomous {
     </section></div>`;
   // One tab, three steps: Setup says what electronics the robot has, Configure says what is plugged into them and what each
   // is called, and Calibrate debugs and tunes them on the robot. Setup and Configure share an app view; all show these steps.
-  const flowArrow='<svg class="ui-icon flow-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M14 6l6 6-6 6"/></svg>';
+  const flowArrow='<svg class="ui-icon flow-arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-arrow-right"/></svg>';
   let findWheelsNow=null,gateLive=false,gateTimer=null,sensorCal=null,linksCal=null,chassisCal=null,teleopTab=null,autoTab=null,turnCard=null,fieldCam=null,imuCal=null,hardwareTests=null,cameraLine=null,refreshTests=null;
   let robotSection='chassis',generalOpen=false,calLease=null,hardwareDebug=false,laneDebug=false;
   // Setup (the robot as the simulation and the configuration see it: everything typed in once) and Calibrate (the real robot,
@@ -698,7 +697,7 @@ public class MyAuto implements DeckAutonomous {
   }
   function transport(){
     videoCheck?.();
-    $('#sim-play').textContent=frame?.playing?'Pause':'Play';{const going=!!replayTimer||runState==='running'&&!!liveFrame?.playing&&(!runData||runData.live()),paused=!going,b=$('#sim-pause'),label=going?'Pause':runState==='running'?'Resume':runData&&!runData.live()&&runData.cursor()<runData.duration()-.03?'Play from here':'Play the run again';if(b.dataset.icon!==label){b.dataset.icon=label;b.innerHTML=`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paused?'M8 5v14l11-7z':'M7 5h4v14H7zM13 5h4v14h-4z'}"/></svg>`;b.setAttribute('aria-label',label);b.title=label;}}
+    $('#sim-play').textContent=frame?.playing?'Pause':'Play';{const going=!!replayTimer||runState==='running'&&!!liveFrame?.playing&&(!runData||runData.live()),paused=!going,b=$('#sim-pause'),label=going?'Pause':runState==='running'?'Resume':runData&&!runData.live()&&runData.cursor()<runData.duration()-.03?'Play from here':'Play the run again';if(b.dataset.icon!==label){b.dataset.icon=label;b.innerHTML=`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${paused?'play':'pause'}"/></svg>`;b.setAttribute('aria-label',label);b.title=label;}}
     for(const id of ['#sim-play','#sim-stop','#sim-reset','#sim-speed'])$(id).disabled=!native;
     $('#sim-play').disabled=!native||(!frame?.practice&&runState!=='running')||frame?.practice?.phase==='finished';$('#sim-pause').disabled=!native||runState!=='running'&&!(runData?.frames().length>1);
     $('#sim-run').disabled=!native||runState==='starting'||optimizing;$('#sim-optimize').disabled=!native||optimizing;
@@ -1389,7 +1388,7 @@ public class MyAuto implements DeckAutonomous {
   const anchorAt=e=>{const r=e.target.getBoundingClientRect();return {clientX:r.left,clientY:r.top};};
   function pathRow(p,i,isOpen,holonomic,detailsOpen){
     const l=L(),li=document.createElement('li'),name=`Path ${i+1}`;li.className='sim-path-row'+(isOpen?' selected':'');li.dataset.path=i;
-    li.innerHTML=`<div class="sim-path-head"><button type="button" class="sim-path-pick" aria-expanded="${isOpen}"><span class="sim-path-swatch"></span><span class="sim-path-title">${name}</span><span class="sim-path-at" data-at></span></button><button type="button" class="icon-button" data-move="-1" aria-label="Move ${name} earlier" title="Move earlier"${i===0?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button type="button" class="icon-button" data-move="1" aria-label="Move ${name} later" title="Move later"${i===l.pins.length-1?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button><button type="button" class="icon-button" data-duplicate aria-label="Duplicate ${name}" title="Make a copy right after it"${l.pins.length>=32?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></svg></button><button type="button" class="icon-button" data-remove aria-label="Delete ${name} and its pin" title="Delete path and its pin"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p class="sim-pin-summary hint"></p>`;
+    li.innerHTML=`<div class="sim-path-head"><button type="button" class="sim-path-pick" aria-expanded="${isOpen}"><span class="sim-path-swatch"></span><span class="sim-path-title">${name}</span><span class="sim-path-at" data-at></span></button><button type="button" class="icon-button" data-move="-1" aria-label="Move ${name} earlier" title="Move earlier"${i===0?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-arrow-up"/></svg></button><button type="button" class="icon-button" data-move="1" aria-label="Move ${name} later" title="Move later"${i===l.pins.length-1?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-arrow-down"/></svg></button><button type="button" class="icon-button" data-duplicate aria-label="Duplicate ${name}" title="Make a copy right after it"${l.pins.length>=32?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-copy"/></svg></button><button type="button" class="icon-button" data-remove aria-label="Delete ${name} and its pin" title="Delete path and its pin"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-x"/></svg></button></div><p class="sim-pin-summary hint"></p>`;
     const toggle=()=>{if(!isOpen)return choosePath(i,'path');openCards.delete(i);if(previewOnly===i)previewStop();if(['pin','path'].includes(selected?.kind)&&selected.index===i)selected=null;pinPanel();draw();};
     li.querySelector('.sim-path-pick').onclick=toggle;li.querySelector('.sim-path-pick').title=isOpen?'Close':`Edit ${name} and Pin ${i+1}`;
     // Anywhere on a closed card opens it (its own buttons still do their own thing).
@@ -1601,8 +1600,8 @@ public class MyAuto implements DeckAutonomous {
   // for both, and the USB watch keeps it up to date (hubLinkFollow). Export's sends go to the robot Setup is connected to
   // (setupConn, calHost: USB first unless Drive has the robot open over Wi-Fi), and Export's line (exportLink) says which.
   const RobotConfig=window.DeckRobotConfig;
-  // The same robot and mechanisms the export is generated from.
-  const robotNeeds=()=>{const F=window.DeckSimFtc,r=info?.robot||project.robot,m=info?info.mechanisms:project.mechanisms,rows=F.wiredRows(r,project.sensors.localization,m?.enabled?m:null,project.kinematics);
+  // The current Setup inventory, including mechanism devices a team may use in its own code.
+  const robotNeeds=()=>{const F=window.DeckSimFtc,r=project.robot,m=project.mechanisms,rows=F.wiredRows(r,project.sensors.localization,m?.enabled?m:null,project.kinematics);
     return rows.length?window.DeckHardware.needs(rows):F.robotNeeds(r,project.sensors.localization,m);};
   const plural=(n,word)=>`${n} ${word}${n===1?'':'s'}`;
   const link={usb:null,wifi:null,looking:null,at:0};
@@ -1626,13 +1625,12 @@ public class MyAuto implements DeckAutonomous {
     else if(wifi?.robot&&wifi.reachable===false)say=`No robot is connected yet. This computer is on ${wifi.name||wifi.ssid||'the robot’s Wi-Fi'}, and the robot takes up to a minute to answer after it is switched on.`;
     else say='No robot is connected, so Send to robot is off. Plug in the Control Hub by USB-C, or join its Wi-Fi, with the robot switched on.';
     el.dataset.connected=String(!!conn);if(el.textContent!==say)el.textContent=say;}
-  // The device names the code uses that the robot's active configuration lacks (or has as another kind of device), from what
-  // Setup last read of the robot. Export → Autonomous says so before it is sent: the autonomous would stop at INIT.
+  // Compare Setup with the active configuration. The team chooses which mechanism devices its autonomous actually uses.
   let nameCheckWas={key:'',out:''};
   function robotNameCheck(){const active=setupRead?.active?.name,xml=active&&setupRead.files?.[active];if(!setupConn||!xml||project.controller!=='ftc')return '';
-    let needs;try{needs=robotNeeds();}catch{return '';}const key=xml+'\n'+JSON.stringify(needs);if(nameCheckWas.key===key)return nameCheckWas.out;let out='';
+    let needs;try{needs=robotNeeds();}catch{return '';}const key=JSON.stringify([active,xml,needs]);if(nameCheckWas.key===key)return nameCheckWas.out;let out='';
     try{const bad=RobotConfig.check(needs,RobotConfig.parse(xml)).rows.filter(r=>r.status!=='ok'||r.duplicate),n=bad.length;
-      if(n)out=`${n>1?`${n} device names`:'A device name'} this code uses ${n>1?'do':'does'} not match the robot’s active configuration “${active}”: ${bad.map(r=>r.name).join(', ')}. The autonomous stops at INIT until ${n>1?'they do':'it does'}. To put Setup’s configuration on the robot, press Put on the robot in Setup → Hubs, under Available configurations.`;}catch{}
+      if(n)out=`${n>1?`${n} device names`:'A device name'} in Setup ${n>1?'do':'does'} not match the robot’s active configuration “${active}”: ${bad.map(r=>r.name).join(', ')}. Check these names before running code that uses them.`;}catch{}
     nameCheckWas={key,out};return out;}
   // Each step of a send, as it happens, wherever it was sent from: Export → TeleOp and Export → Autonomous
   // (whose line says "Sending…" until the first step answers).
@@ -2398,7 +2396,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Throws what went wrong, in words for the student, and HUB_UNPLUGGED if the hub left meanwhile.
   async function setupDo(task){if(!setupConn)throw Error(HUB_UNPLUGGED);const gen=setupGen;setupPress++;setupRender();while(setupBusy)await setupIdle();setupPress--;if(gen!==setupGen||!setupConn){setupRender();throw Error(HUB_UNPLUGGED);}setupBusy=true;setupRender();
     try{if(setupChecking)await setupChecking;if(gen!==setupGen)throw Error(HUB_UNPLUGGED);await task();}catch(e){if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();setupRender();throw e;}
-    if(gen!==setupGen)return;setupFree();await setupRead_();}
+    if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();await setupRead_();if(gen!==setupGen)throw Error(HUB_UNPLUGGED);}
   // The same with what it is doing on the screen, and what went wrong too. Answers whether it happened.
   async function setupAct(doing,task){const gen=setupGen;setupNote(doing);try{await setupDo(()=>{setupNote(doing);return task();});return true;}catch(e){if(gen===setupGen)setupNote(e.message);return false;}}
   // ---- the robot's own configuration, built from its Setup (the names and ports Configure set, the hubs on its wiring), never typed
@@ -2444,7 +2442,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(setupRead?.active?.name===to)return setupNote(`“${to}” is on the robot now, as its active configuration.`);await setupSwitch(to);}
   // Hubs with no Control Hub: this robot's own hubs, from its wiring (+ and − add or take one away), each said to be simulated.
   function virtualHubsHtml(st){const W=window.DeckWiring,H=window.DeckHardware,w=st.wiring,esc=W.esc,locked=setupLocked(),room=kind=>kind==='spm'?H.MAX_SPM:H.MAX_CHAINED-(H.hubIds(w).length-1)+H.hubsOfKind(w.hubs,kind).length;
-    const step=(kind,name,dir,off)=>`<button type="button" class="secondary" id="rs-wire-${dir>0?'more':'less'}-${kind}" data-wire-hub-step="${kind}" data-step="${dir}" aria-label="${dir>0?'One more':'One fewer'}: ${name}"${off?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14${dir>0?'M12 5v14':''}"/></svg></button>`;
+    const step=(kind,name,dir,off)=>`<button type="button" class="secondary" id="rs-wire-${dir>0?'more':'less'}-${kind}" data-wire-hub-step="${kind}" data-step="${dir}" aria-label="${dir>0?'One more':'One fewer'}: ${name}"${off?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${dir>0?'plus':'minus'}"/></svg></button>`;
     const card=(name,note,n,kind)=>`<div class="sim-wire-hub sim-wire-card"><b>${name}</b><p class="hint">${note}</p><div class="sim-wire-stepper${kind&&!locked?' rs-sample-stepper':''}">${kind&&!locked?step(kind,name,-1,n<=0):''}<output>${n}</output>${kind&&!locked?step(kind,name,1,n>=room(kind)):''}</div></div>`;
     const row=(name,sub)=>`<div class="rs-hub rs-hub-row"><div class="rs-hub-head"><b>${esc(name)}</b><span class="rs-pill sample">Simulated</span></div><div class="rs-hub-end"><span class="hint">${esc(sub)}</span></div></div>`;
     const ex=H.hubsOfKind(w.hubs,'expansion').length,sh=H.hubsOfKind(w.hubs,'servoHub').length;
@@ -2527,11 +2525,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   let checkStarted=null;// whether Torque Debug was already running when Configure's checks began (null: no check since end())
   const motorCheckApi=motorChecker&&{stop:()=>motorChecker.stop(),robot:()=>setupRead?.serial||setupConn?.host||'',
     off:()=>!setupConn||editorVirtual||sampleOn()||!liveDebug?'Connect to the robot first: plug the Control Hub in by USB-C, or join its Wi-Fi, with the robot on.':debugBusy()?'Torque is busy with the robot. Check once it has finished.':'',
-    async ready(){const ready=()=>liveDebug.running()&&!!liveDebug.latest().manifest&&!!liveDebug.latest().frame;if(checkStarted===null)checkStarted=liveDebug.running()||!!liveDebug.state().starting;if(ready())return;
-      configEditor?.say('Starting Torque Debug on the robot, so Torque can check the devices…');void liveDebug.begin();const end=Date.now()+45000;while(!ready()&&Date.now()<end&&configureShown())await new Promise(r=>setTimeout(r,200));configEditor?.say('');
-      if(!ready())throw Error(configureShown()?'Torque Debug did not start on the robot, so nothing was checked. Open Setup → Debug to see why.':'The check stopped: Configure was left.');},
-    async run(names,o){await motorCheckApi.ready();
-      const out=await motorChecker.motorsOn(names,{...o,cap:1,still:configureShown});
+    async ready(still=()=>true){const ready=()=>liveDebug.running()&&!!liveDebug.latest().manifest&&!!liveDebug.latest().frame;if(checkStarted===null)checkStarted=liveDebug.running()||!!liveDebug.state().starting;if(ready())return;
+      configEditor?.say('Starting Torque Debug on the robot, so Torque can check the devices…');void liveDebug.begin();const end=Date.now()+45000;while(!ready()&&Date.now()<end&&configureShown()&&still())await new Promise(r=>setTimeout(r,200));configEditor?.say('');
+      if(!still())throw Error('The check was stopped.');if(!ready())throw Error(configureShown()?'Torque Debug did not start on the robot, so nothing was checked. Open Setup → Debug to see why.':'The check stopped: Configure was left.');},
+    async run(names,o){const still=()=>configureShown()&&o.still();await motorCheckApi.ready(still);
+      const out=await motorChecker.motorsOn(names,{...o,cap:1,still});
       // A motor with nothing on its port: the Debug pop-up names it (ui/debug-prompt.js).
       const off=(out||[]).find(r=>!r.stopped&&r.result==='off');if(off)window.DeckDebugPrompt?.show({part:off.name,kind:'motor',fault:'Torque read no current on its port, so nothing seems to be plugged in there.',check:'Check its power cable at both ends, and that it is in the port Setup → Configure says.'});
       return out;},
@@ -2775,7 +2773,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const debugPage=()=>setupShown?(flowStep==='debug'?'debug':SETUP_TOOLS.includes(flowStep)?'':'setup'):calibrating?(calTop==='fieldcam'&&!fieldAutoDebug&&!laneDebug||calTop==='imucal'&&!imuCalDebug&&!hardwareDebug?'':'calibrate'):active?'simulate':'';
   const debugBusy=()=>!!robotSending||!!checking?.running||!!hubTest||setupBusy||autoBusy||!!setupScanning;
   const debugAway=()=>document.visibilityState==='hidden';
-  const debugWanted=()=>{const page=debugPage();return !tunerActive()&&!!liveDebug&&!!page&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto&&(page==='calibrate'||page==='debug'||calHost()==='usb'||configureShown());};
+  const debugWanted=()=>{const page=debugPage();return !tunerActive()&&!!liveDebug&&!!page&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto&&(page==='calibrate'||page==='debug'||calHost()==='usb'||configureShown()&&!!$('#rs-step-configure [data-ce-back]'));};
   const DEBUG_WAITS=/Competition mode is on|Press Try again|is running on the robot\. Stop it first|could not build|did not build/i,DEBUG_DOWN=/Robot Controller app on this Control Hub is not answering/;
   const sentence=t=>{const x=String(t||'').trim();return !x||/[.!?…]$/.test(x)?x:x+'.';};
   function debugSay(text){calAutoText=text;liveDebug?.problem?.(text);linksCal?.refresh();}
@@ -3096,7 +3094,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       $('#sim-model-preview').hidden=!!lost;$('#sim-model-help').hidden=!!lost;$('#sim-model-box .sim-side-assignments').hidden=!!lost;$('#sim-model-status').hidden=!!lost;}
     $('#sim-units-box').hidden=!!builtin||meta?.source==='step';$('#sim-model-units').value=meta?.units||'in';
     const s=model?.holder?.userData.size,name=meta?.name||model?.meta?.name||'Chassis';$('#sim-mesh-size').textContent=s?`${name}: ${s.length.toFixed(1)} × ${s.width.toFixed(1)} in, ${s.height.toFixed(1)} in tall.`:name;
-    if(model?.holder){if(!modelPreview){modelPreview=M().preview($('#sim-model-preview'),{onSide:side=>{selectedSide=side;for(const b of $$('[data-assign-side]'))b.disabled=!side;status('#sim-model-help','');}});modelPreview.pick(pickPart);}modelPreview.update(model.holder,chassisFootprint());}
+    if(model?.holder){if(!modelPreview){modelPreview=M().preview($('#sim-model-preview'),{onSide:side=>{selectedSide=side;for(const b of $$('[data-assign-side]'))b.disabled=!side;status('#sim-model-help','');}});modelPreview.pick?.(pickPart);}modelPreview.update(model.holder,chassisFootprint());}
     partsPanel();needsYou();
   }
   // ---- the CAD's parts: click one, say what it is (like a slicer's object list) ----------------------------
@@ -3129,7 +3127,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       const roles=project.controller==='motionmodule'?ROLES.filter(([key])=>key==='chassis'||key==='other'):ROLES;
       $('#sim-part-roles').replaceChildren(...roles.map(([k,label])=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=label;b.setAttribute('aria-pressed',String(current===k));b.onclick=()=>assignPart(partSel,k);return b;}));
       $('#sim-part-up').hidden=!(partSel.parent>=0&&!tree.top.includes(partSel));}
-    modelPreview?.highlight(partSel?tree.under(partSel):null);
+    modelPreview?.highlight?.(partSel?tree.under(partSel):null);
   }
   function selectPart(n){partSel=n||null;partsPanel();}
   function assignPart(n,choice){
@@ -3483,7 +3481,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function setStep(next){if(sketch)finishShape();placeStart.open=false;planningStep=next;selected=null;tool=next==='pins'?'pin':'select';preview={...start};planningPanel();placeStart();draw();}
   const steps=$('.sim-planning-steps');$('.sim-panel').prepend(steps);steps.hidden=true;
   const activeSetup=document.createElement('div');activeSetup.id='sim-active-setup';activeSetup.className='sim-setup-picker sim-active-picker';activeSetup.hidden=true;
-  activeSetup.innerHTML='<button type="button" class="sim-active-setup" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-active-setup-list"><span>Robot</span><strong></strong><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><div id="sim-active-setup-list" class="sim-setup-list" role="listbox" aria-label="Robots" hidden></div>';
+  activeSetup.innerHTML='<button type="button" class="sim-active-setup" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-active-setup-list"><span>Robot</span><strong></strong><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-caret-down"/></svg></button><div id="sim-active-setup-list" class="sim-setup-list" role="listbox" aria-label="Robots" hidden></div>';
   steps.after(activeSetup);
   activeSetup.querySelector('button').onclick=()=>showActiveList($('#sim-active-setup-list').hidden);
   $('#sim-active-setup-list').onclick=e=>{const act=e.target.closest('[data-active-act]')?.dataset.activeAct,b=e.target.closest('[data-setup-id]');if(!act&&!b)return;showActiveList(false);
@@ -3493,7 +3491,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const liveStatus=document.createElement('button');liveStatus.id='sim-live-status';liveStatus.type='button';liveStatus.className='sim-live-status';liveStatus.hidden=true;activeSetup.after(liveStatus);
   // The robot's routes, under it: each its own field, start and paths, and an autonomous of its own when exported.
   const activePath=document.createElement('div');activePath.id='sim-active-path';activePath.className='sim-setup-picker sim-active-picker';
-  activePath.innerHTML='<button type="button" class="sim-active-setup" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-path-list"><span>Route</span><strong></strong><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><div id="sim-path-list" class="sim-setup-list" role="listbox" aria-label="Routes" hidden></div>';
+  activePath.innerHTML='<button type="button" class="sim-active-setup" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-path-list"><span>Route</span><strong></strong><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-caret-down"/></svg></button><div id="sim-path-list" class="sim-setup-list" role="listbox" aria-label="Routes" hidden></div>';
   activeSetup.after(activePath);
   activePath.querySelector('button').onclick=()=>showPathList($('#sim-path-list').hidden);
   $('#sim-path-list').onclick=e=>{const act=e.target.closest('[data-path-act]')?.dataset.pathAct,b=e.target.closest('[data-path-id]');if(!act&&!b)return;showPathList(false);
@@ -3510,7 +3508,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // grid, with the robot model (when there is one) updating as you choose.
   // Every change goes through the shared sanitizer, so this page, the engine and the exports agree.
   let noCadLit=null;
-  let mechPreview=null,mechPreviewLoading=null,mechPlacing=null,mechList=null,garagePick=project.garageTile||null,garageKeys=null,railSelected=false;
+  let mechPreview=null,mechPreviewUnavailable=false,mechPreviewLoading=null,mechPlacing=null,mechList=null,garagePick=project.garageTile||null,garageKeys=null,railSelected=false;
   const GRID=Object.keys(MECH.MOUNT_AT),title=s=>s[0].toUpperCase()+s.slice(1);
   const chip=(field,value,label,on,disabled=false)=>`<button type="button" class="sim-chip" data-field="${field}" data-value="${value}" aria-pressed="${on}"${disabled?' disabled':''}>${label}</button>`;
   const choiceCards=(field,list,notes,value)=>`<div class="sim-choice-cards">${Object.entries(list).map(([k,v])=>`<button type="button" class="sim-choice" data-field="${field}" data-value="${k}" aria-pressed="${k===value}"><strong>${v}</strong><span>${notes[k]}</span></button>`).join('')}</div>`;
@@ -4190,7 +4188,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const tc=C.turnCentre(project.robot);return v==='fused'?`From your CAD: the X pod is ${toward(X[0].y-tc.y,'y')} of the centre of the robot, the Y pod ${toward(Y[0].x-tc.x,'x')} of it.`:`From your CAD: ${X.length+Y.length} pods placed.`;}
   function openChassisAdd(){if(project.controller!=='ftc')return;let d=$('#mech-add-chassis');if(!d){d=document.createElement('dialog');d.id='mech-add-chassis';d.closedBy='any';d.className='sim-add-dialog';d.setAttribute('aria-labelledby','mech-add-chassis-title');
       const art=tag=>{const a=globalThis.DeckDeviceArt;return tag?`<span class="ce-fig sim-pick-fig" data-fig="${tag}">${a?a.svg(tag,{title:false}):''}</span>`:'';};
-      d.innerHTML=`<div class="sim-add-dialog-head"><button type="button" class="text-button" data-add-back hidden>Back</button><h2 id="mech-add-chassis-title">Add to Chassis</h2><button type="button" class="secondary dialog-close" data-dialog-close aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg></button></div>
+      d.innerHTML=`<div class="sim-add-dialog-head"><button type="button" class="text-button" data-add-back hidden>Back</button><h2 id="mech-add-chassis-title">Add to Chassis</h2><button type="button" class="secondary dialog-close" data-dialog-close aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-x"/></svg></button></div>
         <div class="sim-add-kinds sim-pick-cards" data-add-kinds>${chassisKindsHtml(art)}<p class="hint" data-add-limit role="status"></p></div>
         <div data-add-step="odometry" hidden>
           <div class="sim-pick-cards" data-add-odometry-cards role="group" aria-label="Position sensors"></div>
@@ -4347,7 +4345,12 @@ r.sensorPlace=sp;
       mechPreviewLoading??=three().then(mechModel).catch(e=>status('#mech-model-help',e.message)).finally(()=>{mechPreviewLoading=null;});
       return;
     }
-    if(!mechPreview)mechPreview=M().preview($('#mech-model-preview'));
+    if(mechPreviewUnavailable)return;
+    if(!mechPreview){
+      const preview=M().preview($('#mech-model-preview'));
+      if(!preview.pick){mechPreviewUnavailable=true;return;}
+      mechPreview=preview;
+    }
     // A robot with no CAD still shows its odometry seen from below while a pod's item is open: the outline, the axes, the
     // centre of rotation and a mark for each pod (podOverlay).
     if(!model?.holder){mechPreview.pick(null);mechPreview.update(null,chassisFootprint());podViewSync();noCadSync();return;}
@@ -4390,7 +4393,7 @@ r.sensorPlace=sp;
   // continuous servo is another roller; a servo moves with the kicker or ramp.
   // How many motors or servos a part has, as a stepper (− 2 +): each one more is another row (its own port and name in Setup →
   // Configure), run with the first. step(label, count, minus attrs or '', plus attrs or '').
-  const stepIcon=d=>`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14${d>0?'M12 5v14':''}"/></svg>`;
+  const stepIcon=d=>`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${d>0?'plus':'minus'}"/></svg>`;
   function countStepper(label,n,minus,plus){const name=label.toLowerCase();
     return `<div class="sim-mech-count-step"><span class="sim-mech-label">${label}</span><div class="sim-wire-stepper"><button type="button" class="secondary" ${minus||'disabled'} aria-label="One fewer: ${name}">${stepIcon(-1)}</button><output aria-label="${label}">${n}</output><button type="button" class="secondary" ${plus||'disabled'} aria-label="One more: ${name}">${stepIcon(1)}</button></div></div>`;}
   // More motors and servos on one intake: each its own row, run with the intake's own. A motor or a continuous servo is
@@ -4971,7 +4974,7 @@ r.sensorPlace=sp;
     const now=picking?{key:'picker',el:$('#mech-picker'),title:'Add a mechanism',icon:'part',tint:'part'}:items.find(i=>i.key===garagePick),rail=$('#mech-rail'),folded=new Set(project.railFolded||[]),parents=new Set(items.map(i=>i.parent).filter(Boolean)),under=i=>{let x=i;for(let n=0;n<8&&x?.parent;n++){if(folded.has(x.parent))return true;x=items.find(y=>y.key===x.parent);}return false;},html=items.map(i=>{if(under(i))return '';const line=i.line?i.line():garageLine(i.sub===undefined?i.el:i.el.querySelectorAll('.sim-mech-sub')[i.sub]||i.el);const [st,why]=tileState(i,items,checks),fam=parents.has(i.key),drag=GROUPABLE.test(i.key);
       const deep=i.parent&&items.find(x=>x.key===i.parent)?.parent;
       const tile=`<button type="button" class="sim-tile${i.parent?' sim-tile-sub':''}${deep?' sim-tile-sub2':''}${fam?' sim-tile-parent':''}" data-garage="${escText(i.key)}" aria-pressed="${i.key===garagePick&&!picking}"${i.key===garagePick&&!picking&&railSelected?' data-selected':''}${drag?' draggable="true"':''}${st?` data-state="${st}" title="${escText(why)}"`:''}><span class="sim-tile-icon">${garageArt(i)}</span><span class="sim-tile-text"><b>${escText(i.title)}</b><small>${line}</small></span></button>`;
-      return `${addTileBefore(i,items)}${fam?`<div class="sim-tile-fam${i.parent?' sim-tile-fam-sub':''}">${tile}<button type="button" class="sim-tile-fold" data-garage-fold="${escText(i.key)}" aria-expanded="${!folded.has(i.key)}" aria-label="${folded.has(i.key)?'Show':'Hide'} the parts of ${escText(i.title)}" title="${folded.has(i.key)?'Show':'Hide'} its parts"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>`:tile}`;}).join('');
+      return `${addTileBefore(i,items)}${fam?`<div class="sim-tile-fam${i.parent?' sim-tile-fam-sub':''}">${tile}<button type="button" class="sim-tile-fold" data-garage-fold="${escText(i.key)}" aria-expanded="${!folded.has(i.key)}" aria-label="${folded.has(i.key)?'Show':'Hide'} the parts of ${escText(i.title)}" title="${folded.has(i.key)?'Show':'Hide'} its parts"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#glyph-caret-down"/></svg></button></div>`:tile}`;}).join('');
     const tail=addTileBefore(null,items),full=html+tail;if(rail.dataset.html!==full){
       const focused=rail.contains(document.activeElement)?document.activeElement:null;
       const attr=focused?.hasAttribute('data-garage-add')?'data-garage-add':'data-garage',key=focused?.getAttribute(attr);
@@ -5550,10 +5553,13 @@ r.sensorPlace=sp;
     $('#hardware-run-title').textContent=found?'What Torque found':RUN_PHASES[phase]||tuneRun.label||'General chassis tuning';list.hidden=!wheelView;
     panel.querySelector('[data-run-found]').hidden=!found;panel.querySelector('[data-run-model]').hidden=found;
     if(wheelView)list.replaceChildren(...Object.entries(RUN_WHEELS).map(([k,name])=>{const li=document.createElement('li'),g=tuneRun.wheels[k];li.dataset.wheel=k;if(g)li.dataset.grade=g;li.textContent=`${name} · ${RUN_GRADES[g]?.[1]||'not checked yet'}`;return li;}));
-    if(!generalOpen||!model?.holder){runPreview?.dispose();runPreview=null;return;}
+    if(!generalOpen||!model?.holder){runPreview?.dispose();runPreview=null;
+      if(generalOpen&&!found)panel.querySelector('[data-run-model]').textContent='The robot preview is unavailable.';
+      return;}
     if(found)return;
     if(!M()){runLoading??=three().then(runPaint).finally(()=>{runLoading=null;});return;}
     const rig=mechRig();if(!runPreview)runPreview=M().preview(panel.querySelector('[data-run-model]'),{bare:true});
+    if(!runPreview.isolate)return; // WebGL is unavailable; the run and its text controls still work.
     if(runPreview.rig!==rig){runPreview.rig=rig;runPreview.sig=runPreview.shown=null;runPreview.update(rig,chassisFootprint());}
     const sig=JSON.stringify([phase,tuneRun.wheels]);if(runPreview.sig===sig)return;runPreview.sig=sig;
     const lit=item=>{const l=litOf(item,runPreview);return l&&(l.kit.length||l.leaves.length)?l:null;};
@@ -5977,17 +5983,24 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const activeConfig=()=>{if(autoSim()){const v=virtualConfig();return v?{name:v.name,xml:v.xml}:null;}const name=setupRead?.active?.name,xml=name&&setupRead?.files?.[name];return xml?{name,xml}:null;};
     const wheelPlan=map=>{const c=activeConfig();if(!c)return null;try{return {...window.DeckWheelMap.plan(map,RobotConfig.parse(c.xml)),configuration:c.name};}catch{return null;}};
     async function putWheelNames(map){const c=autoSim()?null:activeConfig();if(!setupConn||!c)return {ok:false,text:'Connect to the Control Hub by USB-C with the robot on, then press it again.'};
+      const setup=project,id=setupConn.id,host=setupConn.host,owner=()=>project===setup&&setupConn?.id===id&&!autoSim();
       const p=wheelPlan(map);if(!p)return {ok:false,text:'Torque could not read the robot’s configuration.'};if(p.problem)return {ok:false,text:p.problem};
       const changes=p.rows.filter(r=>r.to!==r.name);if(!changes.length)return {ok:true,text:'Each motor’s name already says its wheel.'};
       let xml;try{xml=RobotConfig.withMotorNames(c.xml,p.renames);RobotConfig.sendable?.(xml);}catch(e){return {ok:false,text:e.message};}
       const to=RobotConfig.configurationName(RobotConfig.copyName(c.name),setupRead?.configurations||[]);
       if(!confirm(`Put “${to}” on the robot? It is “${c.name}” with each drive motor named for its wheel: ${changes.map(r=>`${r.name} becomes ${r.to}`).join(', ')}. It becomes the robot’s active configuration, and the Robot Controller app restarts. “${c.name}” stays on the robot as it is. Op modes that use the old names need them changed too.`))return {ok:false,text:''};
-      if(!await setupAct(`Putting “${to}” on the robot. The robot restarts…`,()=>api.robotLink('configure',{host:setupConn.host,name:to,xml,replace:false})))return {ok:false,text:'Torque could not put the configuration on the robot. Check that it is switched on, then press it again.'};
+      const put=()=>{
+        const current=activeConfig();
+        if(!owner()||current?.name!==c.name||current.xml!==c.xml)throw Error('The robot or its configuration changed.');
+        return api.robotLink('configure',{host,name:to,xml,replace:false});
+      };
+      if(!await setupAct(`Putting “${to}” on the robot. The robot restarts…`,put))
+        return {ok:false,text:'Torque could not put the configuration on the robot. Check the connection and active configuration.'};
+      if(!owner())return {ok:false,text:'The configuration was sent. Reconnect to the same robot to check its active configuration.'};
       const back=Object.fromEntries(Object.entries(p.renames).map(([a,b])=>[b,a]));
       chassisToSimulate(Object.fromEntries(p.rows.map(r=>[r.key,r.to])),back);window.DeckFieldAuto.renameFound(project,p);
       for(const r of p.rows)wheelChecked(r.key,{reversed:r.direction==='REVERSE'});save();autoSaved(false);
-      if(setupRead?.active?.name!==to)await setupSwitch(to);
-      return {ok:true,renamed:true,text:`“${to}” is on the robot as its active configuration, with each drive motor named for its wheel. Setup → Configure shows it.`};}
+      return {ok:true,renamed:true,plan:{...p,configuration:to},text:`“${to}” is on the robot as its active configuration, with each drive motor named for its wheel. Setup → Configure shows it.`};}
     window.DeckFieldAuto.host({startUse,saveResult,runView,runAside,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
       wheelPlan,putWheelNames,robotName:()=>autoTarget()?.setupName||'',
       runHardwareTest:(id,o)=>hardwareTests?.automatic(id,o),

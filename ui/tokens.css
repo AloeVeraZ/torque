@@ -251,8 +251,9 @@
 @keyframes ring-out { from { opacity: .7; scale: 1; } to { opacity: 0; scale: 2.6; } }
 /* A part being pointed at (Setup → Debug opened from a pop-up): an accent outline swells out from it and fades. */
 @keyframes flash-out { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 1.08; } }
-/* The Wi-Fi icon while joining: each part lights, holds, then goes out, one after another outward from the dot. */
-@keyframes wifi-seek { 0%, 100% { color: var(--wifi-off); } 12%, 50% { color: var(--text); } 70% { color: var(--wifi-off); } }
+/* While joining, the bars rise and light from the shortest to the tallest. */
+@keyframes wifi-seek { 0%, 100% { color: var(--wifi-off); scale: 1 .55; } 25%, 50% { color: var(--text); scale: 1 1; } 80% { color: var(--wifi-off); scale: 1 .55; } }
+@keyframes link-seek { 0%, 100% { opacity: .55; scale: .94; } 55% { opacity: 1; scale: 1; } }
 @keyframes view-in { from { opacity: 0; } }
 @keyframes toast-in { from { opacity: 0; translate: -50% 8px; } }
 /* Waiting: a ring, or an icon's own arrow, turning round (--dur-turn a turn, linear). */

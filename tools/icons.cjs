@@ -15,11 +15,13 @@ const fs = require('node:fs'), path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const { MARK, squircle, INK, PAPER } = require(path.join(ROOT, 'ui', 'sim-video.js'));
 
-const icon = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="${squircle(0, 0, 64, 64)}" fill="${INK}"/><path d="${MARK}" fill="${PAPER}"/></svg>`;
+// A recessed dial around the shaft uses one fine rim and an index at twelve o’clock.
+const dial = `<circle cx="32" cy="32" r="27" fill="none" stroke="${PAPER}" stroke-opacity=".24" stroke-width="1.25"/><path d="M32 5v3" fill="none" stroke="${PAPER}" stroke-width="2" stroke-linecap="round"/><path d="${MARK}" fill="${PAPER}" transform="translate(32 32) scale(.86) translate(-32 -32)"/>`;
+const icon = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="${squircle(0, 0, 64, 64)}" fill="${INK}"/>${dial}</svg>`;
 // Apple's grid: the body is 824 of 1024 with 100 on each side, and a shadow under it, as the system's own icons have.
 const macIcon = () => { const k = 824 / 1024, o = 100 / 1024 * 64;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><filter id="s" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="1.1"/><feOffset dy=".75"/><feComponentTransfer><feFuncA type="linear" slope=".4"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g transform="translate(${o} ${o}) scale(${k})"><path d="${squircle(0, 0, 64, 64)}" fill="${INK}" filter="url(#s)"/><path d="${MARK}" fill="${PAPER}"/></g></svg>`; };
-const roundIcon = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="${INK}"/><path d="${MARK}" fill="${PAPER}" transform="translate(32 32.5) scale(.86) translate(-32 -32.5)"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><filter id="s" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="1.1"/><feOffset dy=".75"/><feComponentTransfer><feFuncA type="linear" slope=".4"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g transform="translate(${o} ${o}) scale(${k})"><path d="${squircle(0, 0, 64, 64)}" fill="${INK}" filter="url(#s)"/>${dial}</g></svg>`; };
+const roundIcon = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="${INK}"/>${dial}</svg>`;
 
 // ---------------------------------------------------------------- file formats
 // ICO with 32-bit BMP pictures (NSIS takes no PNG inside an icon), largest last as Windows lists them.

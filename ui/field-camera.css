@@ -94,9 +94,16 @@
 .cal-phase-list [aria-current="step"] small { color: var(--accent-text); }
 .cal-phase-list li > [data-fca-rerun] { margin-inline-start: auto; }
 .cal-phase-list [data-fca-detail] { min-height: 32px; }
-.fca-detail { display: grid; gap: 12px; }
+.fca-detail { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--space-3); container-type: inline-size; overflow-wrap: anywhere; }
+@container (max-width: 30rem) {
+  .fca-measurements, .fca-measurements tbody, .fca-measurements tr { display: block; }
+  .fca-measurements thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .fca-measurements tbody th { display: block; padding: var(--space-2) 0; color: var(--text); font-size: var(--text-base); }
+  .fca-measurements td[data-label] { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--space-2); width: auto; padding-inline: 0; }
+  .fca-measurements td::before { content: attr(data-label) / ""; color: var(--muted); }
+}
 .fca-detail > :is(h3, h4, p, ul, table) { margin: 0; }
-.cal-phase-list .fca-mark { flex: none; inline-size: 1.5em; text-align: center; font-style: normal; font-weight: 700; }
+.cal-phase-list .fca-mark { flex: none; inline-size: 1.5em; text-align: center; font-style: normal; font-weight: 600; }
 .cal-phase-list [data-state="done"] { color: var(--text); }
 .cal-phase-list [data-state="done"] .fca-mark { color: var(--success); }
 .cal-phase-list [aria-current="step"] { color: var(--accent-text); font-weight: 600; }
@@ -200,6 +207,14 @@
   @media (max-width: 860px) {
     .hardware-run-layout:has([data-fca="stop"]) [data-hardware-run-plan]:not([hidden]) { max-block-size: 42dvh; }
   }
+  /* The desktop checklist scrolls inside its pane. Keep its answers and Stop within reach. */
+  #cal-imucal .button-row:has([data-fca="stop"]) { position: sticky; inset-block-start: 0; z-index: 1; background: var(--bg); }
+  /* On short or stacked screens the whole page scrolls, including the run heading. */
+  @media (max-width: 860px), (max-height: 559px) {
+    #cal-imucal .button-row:has([data-fca="stop"]) { position: static; }
+    #cal-imucal [data-fca="stop"] { position: fixed; inset: auto var(--page-gutter) var(--space-3) auto; z-index: var(--z-bar); }
+    .hardware-run-layout:has([data-fca="stop"]) { padding-block-end: calc(var(--h-lg) + 2 * var(--space-3)); }
+  }
   /* The run's robot, alone, turned to the check running; under it the drive wheels' grades in words, each dot the wheel's colour. */
   [data-hardware-run-plan]:not([hidden]) { display: flex; flex-direction: column; }
   .hardware-run-model { position: relative; flex: 1 1 0; min-block-size: 14rem; }
@@ -213,6 +228,7 @@
   .hardware-run-wheels [data-grade="stiff"]::before { background: var(--warn); }
   .hardware-run-wheels :is([data-grade="bad"], [data-grade="dead"])::before { background: var(--bad); }
   @media (max-width: 799px) {
+    .hardware-run-found { flex: none; overflow: visible; }
     [data-hardware-run-plan] { border-block-start: 1px solid var(--line); padding-block-start: var(--space-2); }
   }
   @media (min-width: 800px) {

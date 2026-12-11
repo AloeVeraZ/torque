@@ -43,6 +43,8 @@ test('the configuration: every motor renamed at once, its wiring note with it, n
   const before=xml(['lf','rf','lb','rb'],{notes:'{"lf":{"encoder":true},"rb":{"gear":"3:1"}}'}),after=R.withMotorNames(before,{rb:'lf',lf:'rb'});
   assert.deepEqual(R.parse(after).devices.map(d=>[d.name,d.port]),[['rb',0],['rf',1],['lb',2],['lf',3],['imu',0]]);
   assert.deepEqual(R.notesOf(after),{rb:{encoder:true},lf:{gear:'3:1'}},'the notes follow the motors');
+  const quoted=before.replace('name="lf"',`note=" name='keep'" name="driver's left"`);
+  assert.equal(R.withMotorNames(quoted,{"driver's left":'frontLeft'}),quoted.replace(`name="driver's left"`,'name="frontLeft"'));
   assert.equal(R.withMotorNames(before,{}),before);
   assert.throws(()=>R.withMotorNames(before,{imu:'x'}),/no motor named imu/);assert.throws(()=>R.withMotorNames(before,{lf:'imu'}),/already called imu/);
   assert.throws(()=>R.withMotorNames(before,{lf:'a<b'}),/cannot be a name/);});

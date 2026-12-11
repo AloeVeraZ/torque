@@ -43,14 +43,12 @@
   .network-chip:hover:not(:where([data-touch] *)):not(:disabled), :is(button.controller, .more):hover:not(:where([data-touch] *)):not(:disabled), .network-chip[aria-expanded=true] { background: var(--control); }
   .network-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .network-chip .dot { display: none; }
-  /* Like the macOS menu bar's icon: the parts up to the signal level are in the text colour, the rest stay as a faint
-     outline of the whole, so a weak signal reads as a nearly empty icon and no network as an empty one. Joining lights
-     the parts in turn, outward from the dot; once joined they fill to the real level, dot first. */
-  .network-icon { --wifi-off: color-mix(in srgb, var(--text) 24%, transparent); width: 16px; height: 16px; color: var(--text); }
-  .network-icon .bar-1 { fill: currentColor; stroke: none; }
+  /* Fill bars to the measured signal level. Outline them when Wi-Fi is connected but strength is unavailable. */
+  .network-icon { --wifi-off: color-mix(in srgb, var(--text) 24%, transparent); width: 18px; height: 18px; color: var(--text); }
+  .network-icon .bar { fill: currentColor; stroke: none; transform-box: fill-box; transform-origin: center bottom; }
   .network-icon .bar { color: var(--wifi-off); transition: color var(--dur-3) var(--ease-out); }
   .network-icon .bar[data-on] { color: var(--text); }
-  .network-chip[data-signal-unknown] .bar { color: var(--text); }
+  .network-chip[data-signal-unknown] .bar { fill: none; stroke: var(--text); stroke-width: 1; }
   .network-icon .bar-2 { transition-delay: 60ms; }
   .network-icon .bar-3 { transition-delay: 120ms; }
   .network-icon .bar-4 { transition-delay: 180ms; }
@@ -61,12 +59,12 @@
     .network-chip[data-joining] .network-icon .bar-3 { animation-delay: var(--dur-3); }
     .network-chip[data-joining] .network-icon .bar-4 { animation-delay: calc(var(--dur-3) * 1.5); }
   }
-  /* Reduced motion: a still "connecting" icon, the dot and the first arc lit. */
+  /* Reduced motion: a still "connecting" icon, the first two bars lit. */
   :where(:root[data-reduce-motion]) {
     .network-chip[data-joining] .network-icon :is(.bar-1, .bar-2) { color: var(--text); }
   }
   .network-chip:not(:has(.dot.live)) span { color: var(--muted); }
-  .wifi-popover { position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--z-popover); width: 340px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--r-float); background: var(--surface); box-shadow: var(--shadow); transform-origin: top right; animation: pop-in var(--dur-2) var(--ease-out); }
+  .wifi-popover { position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--z-popover); width: 340px; max-width: calc(100vw - 16px); max-height: calc(100dvh - var(--bar-height) - 8px); overflow-y: auto; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--r-float); background: var(--surface); box-shadow: var(--shadow); transform-origin: top right; animation: pop-in var(--dur-2) var(--ease-out); }
   .wifi-head { display: flex; align-items: flex-start; gap: 8px; padding: 8px 6px 10px 10px; }
   .wifi-head > div { flex: 1; min-width: 0; }
   .wifi-head h2 { margin: 0; font-size: var(--display-sm); }
@@ -74,7 +72,7 @@
   .wifi-head .icon-button { flex-shrink: 0; }
   #refresh-wifi:disabled .ui-icon { animation: busy-turn var(--dur-turn) linear infinite; }
   /* Checking for updates: the icon's arrow turns round its clock hands (about the icon's middle, 12 12). */
-  .update-icon:is([data-state=checking], [data-checking]) .ui-icon > path:first-child { transform-origin: 12px 12px; animation: busy-turn var(--dur-turn) linear infinite; }
+  .update-icon:is([data-state=checking], [data-checking]) .ui-icon { transform-origin: center; animation: busy-turn var(--dur-turn) linear infinite; }
   .wifi-list { display: flex; flex-direction: column; gap: 2px; max-height: min(300px, 46vh); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y pinch-zoom; }
   .wifi-group { display: flex; flex-direction: column; gap: 2px; }
   .wifi-group h3 { margin: 0; padding: 8px 10px 4px; color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
@@ -177,7 +175,7 @@
   /* An app theme's picture (docs/THEMES.md) lies behind Drive, faded so the words stay readable. */
   #connect-view { position: relative; isolation: isolate; max-width: 1040px; min-height: calc(100dvh - var(--bar-height)); margin: 0 auto; padding: 24px var(--page-gutter); }
   :root[data-theme-image] #connect-view::before { content: ""; position: fixed; inset: var(--bar-height) 0 0; z-index: -1; background: var(--theme-image) var(--theme-image-position, center) / cover no-repeat; opacity: var(--theme-image-opacity, .3); pointer-events: none; }
-  .connect-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 24px; animation: rise-in var(--dur-3) var(--ease-out) both; }
+  .connect-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 24px; }
   .connect-head h1 { margin: 0; font-size: var(--display-lg); line-height: 1.02; }
   .connect-back { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border: 1px solid var(--ok-line); border-radius: var(--r-box); background: var(--ok-bg); }
   .connect-back p { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-weight: 500; }
@@ -190,7 +188,7 @@
   .connect-grid h2 { margin: 0; font-size: var(--display-sm); }
   .connect-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--h-lg); margin-bottom: 8px; }
   .connect-title input { max-width: 220px; }
-  .connect-add { padding-right: 32px; border-right: 1px solid var(--line); animation: rise-in var(--dur-3) var(--ease-out) 60ms both; }
+  .connect-add { padding-right: 32px; border-right: 1px solid var(--line); }
   .connect-add > h2 { min-height: var(--h-lg); display: flex; align-items: center; margin-bottom: 8px; }
   /* A saved robot is a row: what it is, its name and where it is, and Connect. Rows arrive one after another. */
   .robot-list { display: grid; }
@@ -198,8 +196,14 @@
   .saved-row:last-child { border-bottom: 1px solid var(--line); }
   .saved-row.stays { animation: none; }
   .saved-row:hover:not(:where([data-touch] *)) { background: var(--hover-soft, transparent); }
-  .robot-kind-mark { display: grid; place-items: center; min-width: 42px; height: 42px; padding: 0 6px; box-sizing: border-box; border-radius: var(--r-box); background: var(--control); color: var(--muted); font: 700 15px/1 var(--font-display); }
-  .robot-kind-mark.ftc { background: var(--accent-soft); color: var(--accent-text); }
+  .robot-kind-mark, .hub-picture { display: inline-grid; place-items: center; width: 44px; height: 40px; flex: none; color: var(--muted); }
+  .hub-picture img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: var(--r-ctl); }
+  .hub-picture .ui-icon, .robot-kind-mark .ui-icon { width: 26px; height: 26px; }
+  #connect-title { gap: var(--space-2); }
+  .connect-add .button-row button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); }
+  .connection-icon { display: none; width: 40px; height: 40px; margin: 0 auto var(--space-3); color: var(--muted); }
+  .page-status[data-kind=loading] .connection-icon.seeking { display: block; animation: link-seek var(--dur-turn) var(--ease) infinite; }
+  .page-status[data-kind=error] .connection-icon.disconnected { display: block; color: var(--warn); }
   .saved-name { min-width: 0; }
   .saved-row strong { display: block; overflow: hidden; font-size: var(--text-lg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
   .saved-row small { display: block; margin-top: 3px; overflow: hidden; color: var(--quiet); text-overflow: ellipsis; white-space: nowrap; }
@@ -209,7 +213,7 @@
   .saved-row :is(.edit, .delete) { min-height: var(--h-lg); padding-inline: 8px; font-size: var(--text-md); }
   .saved-row.open { background: var(--ok-bg); }
   /* A face for an empty library. Search results still explain how to find a saved robot. */
-  .connect-empty { display: flex; align-items: center; gap: 20px; padding: 20px 4px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); animation: rise-in var(--dur-3) var(--ease-out) both; }
+  .connect-empty { display: flex; align-items: center; gap: 20px; padding: 20px 4px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .connect-empty:has(.connect-empty-art:not([hidden])) { justify-content: center; align-items: center; }
   .connect-empty-art { flex: none; width: 60px; height: 60px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .connect-empty-art circle { fill: var(--muted); stroke: none; }
@@ -608,7 +612,7 @@
     header nav { grid-area: nav; gap: 0; margin: 0 -4px 0 -12px; }
     .tab { flex: 1 1 0; justify-content: center; padding: 0 4px; text-align: center; }
     header > .menu { top: var(--bar-height); right: 4px; }
-    .wifi-popover { position: fixed; top: var(--bar-height); right: 8px; max-height: calc(100dvh - var(--bar-height) - 8px); overflow-y: auto; }
+    .wifi-popover { position: fixed; top: var(--bar-height); right: 8px; }
   }
 }
 

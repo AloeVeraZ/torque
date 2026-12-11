@@ -140,9 +140,10 @@ const HUBS=[{serial:'(embedded)',modules:[{moduleAddress:173,isParent:true,imuTy
     {const f=await file(),scans=await hub(()=>global.__hub.actions.scan);await hub(()=>{global.__hub.failScan=true;});await toConfigure();await page.click('.ce-bar [data-ce-auto]');await page.waitForFunction(()=>/could not ask the robot what is plugged in/.test(document.querySelector('.ce-note').textContent));assert.equal(await page.evaluate(()=>state.page),'setup','not on to Camera');assert.ok((await hub(()=>global.__hub.actions.scan))>scans,'it asked');{const n=await file();assert.equal(n.saves,f.saves);assert.equal(n.xml,f.xml);}await hub(()=>{global.__hub.failScan=false;});await page.click('.ce-bar [data-ce-auto]');await camera();assert.match(await told(),/already configured, so nothing was written/);}
     // Debug says what is plugged in and how it is doing.
     await app.evaluate(async({},{ROBOT})=>{const g=global.__hub,s=g.robot.sim;g.debug=await g.Sim.startDebugServer({address:ROBOT,sim:s,xml:s.configurations.find(c=>c.name===s.active).xml});},{ROBOT});
-    // Over Wi-Fi the camera program goes on only with a press, and then it runs by itself.
+    // The camera uses the running Debug session, or offers to put the program on the robot.
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await openCalibrationSection(page,'camera');
-    await page.waitForSelector('[data-cam-install]:not([hidden])',{timeout:30000});await page.click('[data-cam-install]');
+    await page.waitForFunction(()=>document.querySelector('#cal-debug').dataset.debugRun==='running'||!!document.querySelector('[data-cam-install]')?.offsetParent);
+    if(await page.locator('[data-cam-install]').isVisible())await page.click('[data-cam-install]');
     await page.waitForFunction(()=>document.querySelector('#cal-debug').dataset.debugRun==='running',null,{timeout:90000});
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));assert.match(await page.locator('[data-debug-usb]').innerText(),/USB devices[\s\S]*Webcam[\s\S]*Go to Camera/);assert.equal(await page.locator('#cal-debug [data-debug-install]').count(),1,'the button is still there');
     // What is really on the hub's ports is what the hub heard. Anything answering that the configuration does not have says so.

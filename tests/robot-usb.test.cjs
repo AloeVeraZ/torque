@@ -58,6 +58,18 @@ test('over USB: ADB lists and reads /sdcard/FIRST, the robot\'s web server names
   await assert.rejects(L.readUsb({run:(f,a,o,done)=>done(null,'List of devices attached\nX\tunauthorized\n','')}),/has not allowed this computer/);
 });
 
+test('a robot Wi-Fi name must fit the 32-byte network name limit before changing the hub',async()=>{
+  await assert.rejects(L.rcNetworkSettings('usb',{name:'é'.repeat(17)}),/robot name/);
+});
+
+test('a refused Wi-Fi connection cannot report that the robot accepted new settings',async t=>{
+  t.mock.method(http,'request',()=>{
+    const req=new (require('node:events').EventEmitter)();
+    req.setTimeout=()=>{};req.write=()=>{};req.end=()=>req.emit('error',Object.assign(Error('refused'),{code:'ECONNREFUSED'}));return req;
+  });
+  await assert.rejects(L.rcNetworkSettings('127.0.0.1',{name:'Test-RC'}),/could not send the Wi-Fi settings/);
+});
+
 test('a robot is known on both links by its Wi-Fi: the same network name and password, never the password itself',()=>{
   const info={deviceName:'1234-RC',networkName:'1234-RC',passphrase:'password1'},a=L.wifiOf(info);
   assert.deepEqual([a.ssid,a.name],['1234-RC','1234-RC']);assert.equal(L.wifiOf({...info,currentChannel:6}).key,a.key);
@@ -65,6 +77,7 @@ test('a robot is known on both links by its Wi-Fi: the same network name and pas
   assert.notEqual(L.wifiOf({...info,deviceName:'5678-RC',networkName:'5678-RC'}).key,a.key);
   assert.ok(!JSON.stringify(a).includes('password1'));
   assert.equal(L.wifiOf({deviceName:'1234-RC'}).ssid,'1234-RC','a Robot Controller that gives no network name: the robot\'s name');
+  assert.equal(L.wifiOf({networkName:'1234-RC'}).key,null,'a name alone cannot identify the same robot on two links');
   assert.equal(L.wifiOf({}),null);assert.equal(L.wifiOf(null),null);
 });
 test('the Driver Station over the USB cable: Robocol packets framed over TCP reach the Robot Controller and its answers come back',async t=>{

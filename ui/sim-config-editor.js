@@ -90,7 +90,7 @@
   // The hub's own IMU, as Configure Robot's Scan adds it: on bus 0 of the parent hub, or of each hub that has one when the parent has none. Only a scan says which chip a hub has. It goes by the file, like the rest.
   // One the file names as the other chip is put right (name: the device whose tag changes), or the robot cannot start it.
   function imusToAdd(e){const R=C(),file=R.parse(e.xml).devices,own=Object.values(R.IMU_TAGS),out=[];for(const p of e.portals||[]){const parent=(p.modules||[]).find(m=>m.parent),list=parent&&R.IMU_TAGS[parent.imu]?[parent]:(p.modules||[]).filter(m=>R.IMU_TAGS[m.imu]);
-      for(const m of list)if(e.hubs.some(h=>h.portal===p.serial&&h.address===m.address)&&!file.some(d=>own.includes(d.tag)&&d.module?.portal===p.serial&&d.module?.address===m.address))out.push({portal:p.serial,address:m.address,tag:R.IMU_TAGS[m.imu]});}
+      for(const m of list)if(e.hubs.some(h=>h.portal===p.serial&&h.address===m.address)&&!file.some(d=>d.bus===0&&own.includes(d.tag)&&d.module?.portal===p.serial&&d.module?.address===m.address))out.push({portal:p.serial,address:m.address,tag:R.IMU_TAGS[m.imu]});}
     return [...out,...R.hubImuFixes(e.xml,e.portals).filter(f=>e.hubs.some(h=>h.portal===f.portal&&h.address===f.address))];}
   function autoPlan(e,others){const R=C(),rows=usbRows({...e,webcams:R.webcamsOf(e.xml),limelights:R.limelightsOf(e.xml)},others),file=R.parse(e.xml).hubs,hubs=e.hubs.filter(h=>!file.some(f=>f.portal===h.portal&&f.address===h.address&&f.tag===h.tag)&&(!e.connected||e.connected.has(R.hubKey(h.portal,h.address)))),webcams=rows.filter(r=>r.add),limelight=rows.find(r=>r.addLime)?.addLime||null,fixLime=rows.find(r=>r.fix)?.lime??null;
     const here=others?rows.filter(r=>r.at!==undefined&&!r.absent):[],imus=imusToAdd(e);return {webcams,limelight,fixLime,hubs,imus,left:rows.filter(r=>r.warn),ready:here.map(r=>r.name),readyKey:here[0]?.key||null,usb:webcams.length+(limelight?1:0)+(fixLime!==null?1:0),writes:webcams.length+hubs.length+imus.length+(limelight?1:0)+(fixLime!==null?1:0)>0};}
@@ -99,10 +99,11 @@
     const lime=plan.limelight||(plan.fixLime!==null?others?.devices?.find(x=>x.config==='limelight'):null),to=lime&&{serial:lime.scanKey,address:lime.limelight?.address};
     if(plan.limelight&&to){const c=e.limelights.find(x=>x.serial===to.serial)||addLimelight(e,to);if(c)names.push(c.name);}
     else if(to){const old=C().limelightsOf(e.xml)[plan.fixLime]?.serial,i=e.limelights.findIndex(x=>x.serial===old),c=i>=0?fixLimelight(e,i,to):e.limelights.find(x=>x.serial===to.serial);if(c)names.push(c.name);}
-    const imus=[];for(const m of plan.imus){const hub={portal:m.portal,address:m.address};let d=e.devices.find(x=>sameHub(x,hub)&&x.tag===m.tag);if(!d&&m.name){d=e.devices.find(x=>sameHub(x,hub)&&x.name===m.name);if(d){d.tag=m.tag;e.dirty=true;}}if(!d){const taken=new Set(e.devices.map(x=>String(x.name).trim()));let name='imu';for(let i=2;taken.has(name);i++)name=`imu${i}`;d=addI2c(e,hub,0,m.tag,name);}imus.push(d.name);}
+    const imus=[];for(const m of plan.imus){const hub={portal:m.portal,address:m.address};let d=e.devices.find(x=>sameHub(x,hub)&&x.bus===0&&Object.values(C().IMU_TAGS).includes(x.tag));if(d&&d.tag!==m.tag){d.tag=m.tag;e.dirty=true;}if(!d){const taken=new Set(e.devices.map(x=>String(x.name).trim()));let name='imu';for(let i=2;taken.has(name);i++)name=`imu${i}`;d=addI2c(e,hub,0,m.tag,name);}imus.push(d.name);}
     if(plan.hubs.length)e.dirty=true;return {cameras:names,hubs:plan.hubs.map(h=>h.name),imus};}
   // What is new for the file, when that is only USB devices, by text: all else in it stays exactly as it is on the robot. e: the file's own draft with autoApply done.
   function autoText(xml,e,plan){const R=C(),cams=R.webcamsOf(xml),limes=R.limelightsOf(xml),fix=plan.fixLime!==null;
+    if(plan.imus.length)xml=R.withHubImus(xml,e.portals);
     return R.withUsbAdded(fix?R.withLimelights(xml,e.limelights):xml,{webcams:e.webcams.filter(c=>!cams.some(x=>x.serial===c.serial)),limelights:fix?[]:e.limelights.filter(c=>!limes.some(x=>x.serial===c.serial))});}
   // Whether the student changed anything, as against a hub a scan added or took away: what is on the hubs and USB in the draft, against what it would be with no edits. Hubs are the scan's. It does not go by what Save would write, which could fail on a name that was already there.
   const draftOf=e=>{const sorted=list=>list.map(x=>JSON.stringify(x)).sort();return JSON.stringify([sorted(e.devices.map(d=>[d.module?.portal,d.module?.address,!!d.module?.servoHub,d.family,d.bus??null,d.port,d.tag,String(d.name).trim(),d.gear||'',d.encoder===false])),sorted(e.webcams.map(c=>[c.name,c.serial])),sorted((e.limelights||[]).map(c=>[c.name,c.serial,c.ipAddress]))]);};
@@ -141,7 +142,7 @@
   // servos and live readings said(device), live(device), key(device)}, from create. state: ok, fix or unknown.
   const fillOf=p=>`${(p-20)/.8}%`;
   function checkHtml(d,port,check){if(!check)return '';const r=check.result(d),now=check.now(d),off=check.off||check.busy,p=check.power(d);
-    return `<span class="ce-check"><button type="button" class="secondary" data-ce-motor-check="${port}"${off?' disabled':''}${check.off?` title="${esc(check.off)}"`:''}>Check</button><label class="ce-power">Power<input type="range" min="20" max="100" step="5" value="${p}" data-ce-power="${port}"${check.busy?' disabled':''}><output>${p} %</output></label><span class="ce-check-result" role="status"${now?' data-state="checking"':r?` data-state="${r.state||'unknown'}"`:''}>${now?'Checking…':r?esc(r.text):''}</span></span>`;}
+    return `<span class="ce-check"><button type="button" class="secondary" data-ce-motor-check="${port}" aria-label="Check ${esc(d.name)}"${off?' disabled':''}${check.off?` title="${esc(check.off)}"`:''}>Check</button><label class="ce-power">Check power<input type="range" min="20" max="100" step="5" value="${p}" data-ce-power="${port}" aria-label="Check power for ${esc(d.name)}"${check.busy?' disabled':''}><output>${p} %</output></label><span class="ce-check-result" role="status"${now?' data-state="checking"':r?` data-state="${r.state||'unknown'}"`:''}>${now?'Checking…':r?esc(r.text):''}</span></span>`;}
   const checkBar=check=>check?`<div class="ce-check-bar">${check.busy?'<button type="button" class="secondary" data-ce-motors-stop>Stop checking</button>':`<button type="button" class="secondary" data-ce-motors-check${check.off?' disabled':''}>Check motors</button>`}<p class="hint">${esc(check.off||'Check runs one motor for about a second at the power beside it, and Check motors runs each in turn. Put the robot on a stand with its wheels off the ground first.')}</p></div>`:'';
   // Robot uses it as, on a motor, servo, analog or digital port and on an I2C device the robot does not use for heading or
   // position: which of Setup's devices it is (portRole: DeckWiring.portRoles, from ui/simulation.js). Picking one gives that
@@ -198,9 +199,9 @@
     const checkKey=d=>[api.motorCheck?.robot?.()||'',edit?.name,d.module?.portal,d.module?.address,d.port,String(d.name).trim(),d.tag].join('|');
     // Each motor's power for Check, in %, kept by its port; servos' last words and the live readings, kept by device.
     const powers=new Map(),servos=new Map(),lives=new Set();let spinning=false,warned=false,session=null;
-    const powerKey=d=>[d.module?.portal,d.module?.address,d.port].join('|'),liveKey=d=>[checkKey(d),d.family,d.bus??''].join('|');
+    const powerKey=checkKey,liveKey=d=>[checkKey(d),d.family,d.bus??''].join('|');
     function checkView(){if(!api.motorCheck||!edit?.family)return null;const changed=moved(edit,edit.family),off=api.motorCheck.off?.()||(busy?'Wait for the save to finish.':changed?'Save first, so the robot has the names and ports shown here. Then check them.':'');
-      return {off,busy:checkRun||spinning,saved:!changed&&!busy,now:d=>checkRun&&checking===checkKey(d),result:d=>checks.get(checkKey(d))||null,power:d=>powers.get(powerKey(d))??20,said:d=>servos.get(liveKey(d))||'',live:d=>lives.has(liveKey(d)),key:liveKey,
+      return {off,busy:checkRun||spinning,saved:!off,now:d=>checkRun&&checking===checkKey(d),result:d=>checks.get(checkKey(d))||null,power:d=>powers.get(powerKey(d))??20,said:d=>servos.get(liveKey(d))||'',live:d=>lives.has(liveKey(d)),key:liveKey,
         box:d=>api.motorCheck.box?.(String(d.name).trim(),d.tag)||'',waiting:d=>api.motorCheck.manifest?.()?`Torque Debug has nothing named “${String(d.name).trim()}”. Press Save, then tick Check again.`:'Waiting for Torque Debug to send readings…'};}
     // The robot checks the devices its saved configuration has: one named, typed or placed differently here is not on it yet.
     const rowsOf=(list,f)=>list.filter(d=>d.family===f).map(d=>[d.module?.portal,d.module?.address,!!d.module?.servoHub,d.port,d.bus??'',String(d.name).trim(),d.tag].join('|')).sort().join('\n');
@@ -214,8 +215,10 @@
     // One motor or a hub's motors, one at a time, each at the power beside its Check for about a second: its current and every
     // motor port's encoder say whether it turned and where its encoder cable is.
     async function runCheck(list){const named=list.filter(d=>String(d.name).trim());if(checkRun||spinning||!api.motorCheck||!named.length||checkView()?.off||!warn())return;
-      const keys=new Map(named.map(d=>[String(d.name).trim(),checkKey(d)]));for(const k of keys.values())checks.delete(k);checkRun=true;note='';render();
-      try{const out=await api.motorCheck.run([...keys.keys()],{power:n=>(powers.get(powerKey(motorNamed(n)||{}))??20)/100,encoder:n=>encoderOf(motorNamed(n)),portOf:portWords,
+      const keys=new Map(named.map(d=>[String(d.name).trim(),checkKey(d)]));for(const k of keys.values())checks.delete(k);
+      const run={stopped:false,visible:()=>edit?.family==='motor'&&named.every(d=>edit.hubs[edit.hub]&&sameHub(d,edit.hubs[edit.hub])&&checkKey(d)===keys.get(String(d.name).trim()))};
+      checkRun=run;note='';render();
+      try{const out=await api.motorCheck.run([...keys.keys()],{still:()=>!run.stopped,power:n=>(powers.get(powerKey(motorNamed(n)||{}))??20)/100,encoder:n=>encoderOf(motorNamed(n)),portOf:portWords,
           onStart:n=>{checking=keys.get(n);render();},onEach:x=>{checks.set(keys.get(x.name),x);checking=null;render();}});
         const stopped=out.find(x=>x.stopped);if(stopped)note=stopped.why;}
       catch(e){note=e.message;}finally{checkRun=false;checking=null;if(!session)api.motorCheck.end();render();}}
@@ -229,16 +232,24 @@
     async function liveSet(d,on){const k=liveKey(d);if(!on){lives.delete(k);render();return;}lives.add(k);render();
       try{await api.motorCheck.ready();}catch(e){note=e.message;lives.delete(k);}render();}
     // end: 0 the minimum PWM, 1 the maximum.
-    async function servoGo(d,end){if(checkRun||spinning||!warn())return;const k=liveKey(d),name=String(d.name).trim(),cr=d.tag==='ContinuousRotationServo',us=PWM_ENDS[d.tag][end];servos.set(k,'');if(!await sessionStart()){servos.delete(k);render();return;}
-      if(!api.motorCheck.manifest()?.[cr?'crservos':'servos']?.includes(name)){servos.set(k,`Torque Debug has no ${cr?'continuous servo':'servo'} named “${name}”. Press Save, then check again.`);render();return;}
-      session.moved=true;if(!cr){await api.motorCheck.send(`S\t${name}\t${end}`);servos.set(k,`At ${us} µs. It holds there until you leave this list.`);render();return;}
-      // A continuous servo stops 300 ms after it was last told (Torque Debug's watchdog), so the power goes again every 100 ms.
-      spinning=true;servos.set(k,`Spinning at ${us} µs…`);render();const line=`C\t${name}\t${end?1:-1}`,keep=setInterval(()=>void api.motorCheck.send(line),100);void api.motorCheck.send(line);
-      try{for(const stop=Date.now()+1000;Date.now()<stop&&session&&api.motorCheck.shown();)await new Promise(r=>setTimeout(r,50));}
-      finally{clearInterval(keep);await api.motorCheck.send(`C\t${name}\t0`);spinning=false;}
-      if(session)servos.set(k,`Spun for a second at ${us} µs, full speed ${end?'forward':'in reverse'}.`);render();}
+    async function servoGo(d,end){if(checkRun||spinning||checkView()?.off||!warn())return;const k=liveKey(d),name=String(d.name).trim(),cr=d.tag==='ContinuousRotationServo',us=PWM_ENDS[d.tag][end];spinning=true;servos.set(k,'');render();
+      try{
+        if(!await sessionStart()){servos.delete(k);return;}
+        const current=session,here=()=>session===current&&servos.has(k)&&api.motorCheck.shown()&&!checkView()?.off;
+        if(!here()){servos.delete(k);return;}
+        if(!api.motorCheck.manifest()?.[cr?'crservos':'servos']?.includes(name)){servos.set(k,`Torque Debug has no ${cr?'continuous servo':'servo'} named “${name}”. Press Save, then check again.`);return;}
+        current.moved=true;
+        if(!cr){const sent=await api.motorCheck.send(`S\t${name}\t${end}`);
+          if(here())servos.set(k,sent?`At ${us} µs. It holds there until you leave this list.`:'The command did not reach the servo.');return;}
+        const line=`C\t${name}\t${end?1:-1}`;servos.set(k,`Spinning at ${us} µs…`);render();
+        // The watchdog needs a fresh command within 300 ms. Stop refreshing when the port leaves the screen.
+        const until=Date.now()+1000;let sent=false;
+        try{while(here()&&Date.now()<until){sent=await api.motorCheck.send(line);if(!sent)break;await new Promise(r=>setTimeout(r,100));}}
+        finally{if(session===current)await api.motorCheck.send(`C\t${name}\t0`);}
+        if(here())servos.set(k,sent?`Spun for a second at ${us} µs, full speed ${end?'forward':'in reverse'}.`:'The command did not reach the servo.');
+      }finally{spinning=false;render();}}
     // Drawn again whenever anything changes, a new scan included, so a name still being typed comes through: it goes back in its box, and is taken when the box is left.
-    function render(){const main=box.querySelector('.ce-main'),top=main?.scrollTop||0,sideTop=box.querySelector('.ce-hubs')?.scrollTop||0,active=document.activeElement,focus=active?.id,typing=active?.matches?.('input.ce-name')&&box.contains(active)&&active.value!==active.defaultValue?{id:active.id,value:active.value,from:active.selectionStart,to:active.selectionEnd}:null;
+    function render(){if(checkRun&&!checkRun.visible())checkRun.stopped=true;const main=box.querySelector('.ce-main'),top=main?.scrollTop||0,sideTop=box.querySelector('.ce-hubs')?.scrollTop||0,active=document.activeElement,focus=active?.id,typing=active?.matches?.('input.ce-name')&&box.contains(active)&&active.value!==active.defaultValue?{id:active.id,value:active.value,from:active.selectionStart,to:active.selectionEnd}:null;
       if(typing)active.value=active.defaultValue;
       if(!edit){box.innerHTML='<p class="hint ce-none">Connect to the robot, then press Edit next to one of its configurations in Setup → Hubs.</p>';sessionEnd();return;}
       const crumbs=trail(edit),usb=api.usb?.(),plan=api.auto?autoPlan(edit,usb):null,off=busy||!!api.autoOff?.(),told=api.told?.()||note;box.innerHTML=`<div class="ce-bar">${edit.family?'<button type="button" class="ce-back" data-ce-back aria-label="Back to this hub">‹</button>':''}<h3>${esc(crumbs.at(-1))}</h3><label class="ce-config"><span>Active configuration</span><select data-ce-config${busy?' disabled':''}>${[...new Set([edit.name,...(api.names?.()||[])])].sort((a,b)=>a.localeCompare(b)).map(n=>`<option value="${esc(n)}"${n===edit.name?' selected':''}>${esc(n)}</option>`).join('')}</select></label>${api.pinout?`<button type="button" class="secondary" data-ce-pinout${busy?' disabled':''}>Get pinout</button>`:''}<div class="ce-bar-end">${api.auto?`<button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button>`:''}<button type="button" class="secondary" data-ce-cancel${edit.dirty&&!busy?'':' disabled'}>Cancel</button><button type="button" class="primary" data-ce-save data-draft="${edit.dirty?1:0}"${(edit.dirty||plan?.writes)&&!busy?'':' disabled'}>Save</button></div></div><div class="ce-sub"><p class="ce-trail">${crumbs.map(esc).join('  ›  ')}</p><p class="ce-note" role="status">${esc(told)}</p></div>${ruleNotes(edit).map(t=>`<p class="cal-debug-warn ce-rules" role="note">${esc(t)}</p>`).join('')}<div class="ce-grid"><section class="ce-main">${portsHtml(edit,{roleOf:api.roleOf,portRole:api.portRole,unplaced:api.unplaced,check:checkView()})}</section><nav class="ce-hubs" aria-label="Hubs and USB devices">${hubsHtml(edit,!!api.virtual?.())}${usbHtml(edit,usb,{offer:plan?.writes?`<div class="rs-auto" data-auto-offer><span>${esc(offerText(plan))}</span><button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button></div>`:''})}${api.extra?.()||''}</nav></div>`;
@@ -271,7 +282,7 @@
       if(d.ceAuto!==undefined){void api.auto?.();return;}
       if(d.ceMotorCheck!==undefined){const x=edit.devices.find(v=>sameHub(v,h)&&v.family==='motor'&&v.port===+d.ceMotorCheck);if(x)void runCheck([x]);return;}
       if(d.ceMotorsCheck!==undefined){void runCheck(edit.devices.filter(v=>sameHub(v,h)&&v.family==='motor').sort((a,b)=>a.port-b.port));return;}
-      if(d.ceMotorsStop!==undefined){api.motorCheck?.stop();return;}
+      if(d.ceMotorsStop!==undefined){if(checkRun)checkRun.stopped=true;api.motorCheck?.stop();return;}
       if(d.ceServo!==undefined){const [p,end]=d.ceServo.split('|'),x=edit.devices.find(v=>sameHub(v,h)&&v.family==='servo'&&v.port===+p);if(x)void servoGo(x,+end);return;}if(d.usbI2c!==undefined){showI2c(d.usbI2c);return;}if(d.usbAxon!==undefined){api.axon?.();return;}
       if(d.ceHub!==undefined){edit.hub=+d.ceHub;edit.family=null;note='';render();return;}
       if(d.ceFamily){edit.family=d.ceFamily;edit.bus=+(d.ceBus||0);note='';render();box.querySelector('.ce-main').scrollTop=0;return;}
@@ -296,7 +307,7 @@
       const add=box.querySelector('[data-ce-add]');if(add)openMenu(add,'i2c',tag,false,t=>{const d=addI2c(edit,h,free,t,t==='HuskyLens'&&!nameTaken(edit,'huskylens')?'huskylens':'');render();document.getElementById(`ce-name-i2c-${d.port}`)?.focus();},true);return true;}
     // One press of Auto-configure, once the student has said about any unsaved edits. withEdits: they go too. Without it the robot gets only what is new, and the edits stay here, still to save.
     // Only hubs and edits take the file written afresh, as Save writes it. Anything less goes in by text.
-    async function autoWrite(withEdits){if(!edit)return {ok:false,error:'Connect to the robot first.'};const usb=api.usb?.(),plan=autoPlan(edit,usb),base=withEdits?edit:load(edit.name,edit.xml,edit.portals),added=autoApply(base,usb);let xml;try{xml=withEdits||plan.hubs.length||plan.imus.length?xmlOf(base):autoText(edit.xml,base,plan);}catch(e){note=e.message;render();return {ok:false,error:e.message};}
+    async function autoWrite(withEdits){if(!edit)return {ok:false,error:'Connect to the robot first.'};const usb=api.usb?.(),plan=autoPlan(edit,usb),base=withEdits?edit:load(edit.name,edit.xml,edit.portals),added=autoApply(base,usb);let xml;try{xml=withEdits||plan.hubs.length||plan.imus.some(m=>!m.name)?xmlOf(base):autoText(edit.xml,base,plan);}catch(e){note=e.message;render();return {ok:false,error:e.message};}
       busy=true;note='';sessionEnd();api.motorCheck?.end();render();try{await api.save(edit.name,xml);}catch(e){busy=false;note=e.message;render();return {ok:false,error:e.message};}
       if(withEdits){const {hub,family,bus,portals}=edit;edit={...load(edit.name,xml,portals),hub,family,bus};}else{autoApply(edit,usb);edit.xml=xml;edit.dirty=edited(edit);}
       busy=false;note='Saved to the robot.';render();return {ok:true,xml,...added};}

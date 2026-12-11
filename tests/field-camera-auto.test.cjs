@@ -261,6 +261,19 @@ test('the climb’s motor data is kept as measured beside Electronics’ answers
   assert.deepEqual(project.calibration.electronics.breakaway,{leftBack:{label:'Back left',breakaway:.8,stiff:true,at:use.at,by:'field camera'}});
   A.recordsBack(project,snap,C);assert.deepEqual(project.calibration,before);});
 
+test('swapping motor names keeps the stored wheel and its encoder together',()=>{
+  const evidence={wheels:{frontLeft:{name:'back',driveSign:-1},backLeft:{name:'front',driveSign:1}},
+    encoders:{back:{sign:-1},front:{sign:1}}};
+  const project={calibration:{chassis:{byGeneral:{evidence}}}};
+  A.renameFound(project,{renames:{front:'back',back:'front'},rows:[
+    {key:'frontLeft',name:'back',to:'front',direction:'REVERSE'},
+    {key:'backLeft',name:'front',to:'back',direction:'FORWARD'}]});
+  for(const [key,name] of [['frontLeft','front'],['backLeft','back']]){
+    assert.equal(evidence.wheels[key].name,name);
+    assert.equal(evidence.encoders[name].sign,evidence.wheels[key].driveSign);
+  }
+});
+
 test('General tuning shows the current hardware plan, saved evidence and exclusive tuner handback',()=>{
   const handlers={},box={innerHTML:'',addEventListener:(event,fn)=>handlers[event]=fn};
   const plan={steps:[{id:'general',title:'General chassis tuning',detail:''},
@@ -370,7 +383,14 @@ test('the individual hardware tests run after the run’s checks, in order, unde
     const stopped=await pane.start({checks:[],tests:['power','balance']});
     assert.deepEqual(calls,['power']);assert.deepEqual(stopped.tests.map(t=>t.outcome),['aborted']);assert.equal(lease,false);
     const after=[...box.innerHTML.matchAll(/data-phase="(test:[^"]+)" data-state="([^"]+)"/g)].map(m=>[m[1],m[2]]);
-    assert.deepEqual(after,[['test:power','stopped'],['test:balance','stopped']]);
+    assert.equal(stopped.ok,false);assert.equal(stopped.stopped,true);
+    assert.deepEqual(after,[['test:power','stopped'],['test:balance','todo']]);
+    let robot='first';
+    A.host({...host,targetKey:()=>robot,runHardwareTest:async()=>{
+      robot='second';pane.refresh();return {outcome:'aborted',lines:['The first robot disconnected.']};
+    }});
+    const changed=await pane.start({checks:[],tests:['power']});
+    assert.ok(changed.stopped);assert.equal(pane.state().result,null,'old readings never appear on a different robot');
   }finally{pane.shown(false);A.host(null);}
 });
 

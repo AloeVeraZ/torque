@@ -100,11 +100,16 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.match(await look('checks'),/Drift[\d.]+°\/sWobble[\d.]+°/);
     const wheelsSaid=await look('wheels');assert.match(wheelsSaid,new RegExp(`Back left${guess.frontLeft}8\\d %`));assert.match(wheelsSaid,/static friction/);
     if(shots)await page.screenshot({path:path.join(shots,'check-readings-wheels.png')});
+    await page.setViewportSize({width:360,height:600});
+    const readings=page.locator('[data-run-found]');
+    assert.ok(await readings.evaluate(el=>el.clientHeight>0&&el.scrollWidth<=el.clientWidth+1),'wheel measurements fit a narrow results pane');
+    await page.setViewportSize({width:1280,height:800});
     assert.match(await look('hub'),/Clockwise.*Counter-clockwise/);assert.match(await look('moves'),/Drive forward/);
     assert.match(await look('turn'),/\(kept\)/);assert.match(await look('xy'),/in\/s/);assert.match(await look('odometry'),/At rest read/);
     assert.match(await look('results'),new RegExp(`${health} out of 100`));
     await page.click(F+'[data-fca-detail-close]');await page.waitForSelector(F+'[data-fca-results]');
     assert.equal(await page.locator(P+'[data-fca-detail][aria-pressed=true]').count(),0);
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.fcaDetail),'results','closing a reading returns keyboard focus to its check');
     await look('checks');await page.click(P+'[data-fca-detail=checks]');await page.waitForSelector(F+'[data-fca-results]');
     // Undo puts everything back.
     await page.click(P+'[data-fca=undo]');await page.waitForSelector(P+'[data-fca-said]');

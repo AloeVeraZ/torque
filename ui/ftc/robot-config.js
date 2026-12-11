@@ -358,8 +358,15 @@
     return out;}
   // The configuration with each hub IMU named as its chip, by text: everything else stays as it was.
   function withHubImus(xml,portals){const fixes=hubImuFixes(xml,portals);if(!fixes.length)return xml;
-    const at=[...elements(xml)].filter(e=>!e.close&&e.selfClose&&fixes.some(f=>f.name===e.attrs.name&&Object.values(IMU_TAGS).includes(e.tag))).reverse();
-    for(const e of at){const tag=fixes.find(f=>f.name===e.attrs.name).tag;xml=xml.slice(0,e.start)+'<'+tag+xml.slice(e.start+1+e.tag.length);}
+    const edits=[],closing=new Map();
+    for(const e of elements(xml)){
+      if(e.close){if(closing.has(e.close))edits.push({at:e.start+2,old:e.close.tag,tag:closing.get(e.close)});continue;}
+      if(!Object.values(IMU_TAGS).includes(e.tag)||Number(e.attrs.bus)!==0)continue;
+      const hub=within(e,HUBS),portal=within(e,PORTAL);
+      const fix=fixes.find(f=>f.name===e.attrs.name&&f.address===Number(hub?.attrs.port)&&f.portal===portal?.attrs.serialNumber);
+      if(fix){edits.push({at:e.start+1,old:e.tag,tag:fix.tag});if(!e.selfClose)closing.set(e,fix.tag);}
+    }
+    for(const {at,old,tag} of edits.reverse())xml=xml.slice(0,at)+tag+xml.slice(at+old.length);
     return xml;}
   // ---- a configured device in Java, as Blocks lists it: its SDK type, the import and the hardwareMap.get line ----------
   const JAVA={motor:['DcMotorEx','com.qualcomm.robotcore.hardware.DcMotorEx'],servo:['Servo','com.qualcomm.robotcore.hardware.Servo'],crservo:['CRServo','com.qualcomm.robotcore.hardware.CRServo'],
@@ -452,7 +459,11 @@
       if(devices.some(d=>d.name===n&&!Object.hasOwn(renames,d.name)))throw Error(`Another device in the robot’s configuration is already called ${n}. Rename it in Setup → Configure first.`);}
     if(new Set(to).size!==to.length)throw Error('Two motors would get the same name.');
     const at=[...elements(xml)].filter(e=>!e.close&&Object.hasOwn(renames,e.attrs.name)&&kindOf(e.tag)==='motor').reverse();
-    for(const e of at){const tag=xml.slice(e.start,e.end).replace(/(\sname\s*=\s*)(["'])[^"']*\2/,(m,a,q)=>`${a}${q}${escape(renames[e.attrs.name])}${q}`);xml=xml.slice(0,e.start)+tag+xml.slice(e.end);}
+    for(const e of at){
+      const tag=xml.slice(e.start,e.end).replace(/([\w.:-]+)(\s*=\s*)("[^"]*"|'[^']*')/g,(attr,key,equals,value)=>
+        key==='name'?`name${equals}${value[0]}${escape(renames[e.attrs.name])}${value[0]}`:attr);
+      xml=xml.slice(0,e.start)+tag+xml.slice(e.end);
+    }
     const notes=notesOf(xml);if(Object.keys(notes).length)xml=withNotes(xml,Object.fromEntries(Object.entries(notes).map(([n,v])=>[Object.hasOwn(renames,n)?renames[n]:n,v])));
     return xml;}
   function notesOf(xml){const m=NOTES.exec(String(xml||''));if(!m)return {};let v;try{v=JSON.parse(m[1]);}catch{return {};}return cleanNotes(v);}

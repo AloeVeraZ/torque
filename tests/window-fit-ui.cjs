@@ -130,6 +130,23 @@ function check(along){
     // Calibrate keeps the robot bar and its steps where they are while a list scrolls.
     await go('calibrate');await openCalibrationSection(page,'electronics');const bar=async()=>(await page.locator('#calibrate-view .cal-flow').boundingBox()).y,y0=await bar();
     await page.evaluate(()=>{const l=document.querySelector('#cal-links .cal-elec-list');l.scrollTop=l.scrollHeight;document.querySelector('#cal-links [data-elec-pick]:last-of-type')?.scrollIntoView({block:'start'});});assert.equal(await bar(),y0,'the steps stay put');
+    // Leaving the current check to inspect the checklist must keep Stop in reach.
+    await click('[data-robot-section=chassis]');await click('[data-hardware-general]');
+    const stop=page.locator('#cal-imucal [data-fca=stop]');await stop.waitFor();
+    for(const [width,height] of [[1024,600],[800,600],[360,480]]){
+      await page.setViewportSize({width,height});
+      await page.locator('#cal-imucal [data-phase=results]').scrollIntoViewIfNeeded();
+      assert.ok(await stop.evaluate(el=>{
+        const r=el.getBoundingClientRect();
+        return r.top>=0&&r.bottom<=innerHeight&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      }),'Stop is reachable while reading run progress at '+width+'×'+height);
+    }
+    await stop.click();await page.locator('#cal-imucal [data-state=stopped]').waitFor();
+    await click('[data-hardware-back]');
+    await page.getByRole('button',{name:'Clear selection'}).click();
+    await page.check('[data-hardware-check=imu-still]');await click('[data-hardware-general]');
+    const found=page.locator('[data-run-found]');await found.locator('[data-fca-results]').waitFor();
+    assert.ok(await found.evaluate(el=>el.clientHeight>=el.scrollHeight-1),'narrow screens show the completed measurements');
     assert.deepEqual(errors,[]);console.log('Window fit: all passed');
   }finally{await app.close().catch(()=>{});fs.rmSync(data,{recursive:true,force:true});}
 })().catch(e=>{console.error(String(e.stack||e).slice(0,4000));process.exit(1);});
