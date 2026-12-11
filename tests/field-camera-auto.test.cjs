@@ -360,6 +360,21 @@ test('odometry-only uses one held lease, can be stopped at a prompt, and never w
   }finally{pane.shown(false);A.host(null);}
 });
 
+test('passive device readings precede floor marks and are committed together',async()=>{
+  const old=globalThis.DeckChassisOdometry,device='device-imu:control',calls=[],manifest={};
+  globalThis.DeckChassisOdometry=require('../ui/chassis-odometry.js');
+  const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
+  A.host({robotConnected:()=>true,chassis:()=>({names:[],guess:{}}),
+    debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{}},
+    runOdometry:async({ids})=>{calls.push(ids);return {ok:true,checks:ids.map(id=>({id,kind:id===device?'imu':undefined}))};},
+    commitOdometry:r=>{assert.deepEqual(r.checks.map(c=>c.id),[device,'odo-heading']);return true;}});
+  const pane=A.create({box,mode:'imu'});
+  try{
+    pane.shown(true);const r=await pane.start({checks:[],odometry:['odo-heading',device]});
+    assert.ok(r.ok,r.text);assert.deepEqual(calls,[[device],['odo-heading']]);
+  }finally{pane.shown(false);A.host(null);globalThis.DeckChassisOdometry=old;}
+});
+
 test('the individual hardware tests run after the run’s checks, in order, under its lease; each one’s ending marks its own row',async()=>{
   const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
   let lease=false;const calls=[],outcomes={power:'completed','relative-turn':'missed','odometry-line':'skipped'};
@@ -377,6 +392,11 @@ test('the individual hardware tests run after the run’s checks, in order, unde
     assert.match(box.innerHTML,/Drive power response: power reading\./);assert.match(box.innerHTML,/Odometry straight-line estimate: No localizer\./);
     const rows=[...box.innerHTML.matchAll(/data-phase="([^"]+)" data-state="([^"]+)"/g)].map(m=>[m[1],m[2]]);
     assert.deepEqual(rows.filter(([id])=>id.startsWith('test:')),[['test:power','done'],['test:relative-turn','incomplete'],['test:odometry-line','skipped']]);
+    calls.length=0;
+    A.host({...host,runHardwareTest:async id=>{calls.push(id);return {outcome:'completed',lines:['Checked.']};}});
+    const ordered=await pane.start({checks:[],tests:['imu-orientation','relative-turn','power']});
+    assert.deepEqual(ordered.tests.map(t=>t.id),['power','relative-turn','imu-orientation']);
+    assert.deepEqual(calls,['power','relative-turn','imu-orientation']);
     // Stop during a test ends it and the rest are not run.
     calls.length=0;
     A.host({...host,runHardwareTest:async(id,o)=>{calls.push(id);pane.stop();assert.equal(o.stopped(),true);return {outcome:'aborted',lines:['Test stopped.']};}});

@@ -15,13 +15,13 @@
   const space='Chassis tuning needs a 2 × 2 block of field tiles, 4 ft × 4 ft (1.2 m × 1.2 m), with nothing else on it. Put the robot in the middle, where the four tiles meet. Torque keeps each move short enough to stay on those tiles, going by the Wheel RPM and Wheel diameter in Setup → Mechanisms → Chassis. If the robot creeps toward an edge, press Stop and put it back in the middle. Keep everyone off the tiles and stay beside Stop.';
   const catalog=[
     {id:'imu-still',title:'IMU noise and drift',detail:'Leave the robot still while Torque records three seconds of heading.'},
-    {id:'imu-orientation',title:'Hub mounting and turn sign',detail:'Turn the robot left about a quarter turn by hand after Torque starts recording.'},
-    {id:'motor-encoder',title:'Motor response and encoder ports',detail:'Put the robot on a stable stand with all four wheels off the floor. Torque powers one motor at a time.'},
     {id:'power',title:'Drive power response',detail:floor+' Torque tries forward and backward at 20%, 30% and 40%.'},
     {id:'balance',title:'Drive wheel balance',detail:floor+' Torque compares the wheel counters and heading during two short moves.'},
     {id:'turn-response',title:'Turn response',detail:floor+' Torque sends one short pulse in each direction and records the heading change.'},
     {id:'relative-turn',title:'Relative turns to a target',detail:floor+' Torque turns left and then right by the selected angle.'},
-    {id:'odometry-line',title:'Odometry straight-line estimate',detail:floor+' Torque drives forward briefly and compares the onboard pose with the goal you enter.'}
+    {id:'odometry-line',title:'Odometry straight-line estimate',detail:floor+' Torque drives forward briefly and compares the onboard pose with the goal you enter.'},
+    {id:'imu-orientation',title:'Hub mounting and turn sign',detail:'Turn the robot left about a quarter turn by hand after Torque starts recording.'},
+    {id:'motor-encoder',title:'Motor response and encoder ports',detail:'Put the robot on a stable stand with all four wheels off the floor. Torque powers one motor at a time.'}
   ];
   // Each test is also a step of Chassis tuning, run after its checks (ui/field-camera-auto.js). The ones a check of the run
   // already covers start unticked, named by that check; the others start ticked.

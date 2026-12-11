@@ -145,7 +145,7 @@
     const label={kind:ch.kind,name:ch.name,deviceTitle:ch.title};
     const localizer=ch.kind?[{...label,id:'odo-heading',title:'Odometry heading',detail:`Watch ${ch.title} at rest and check a marked turn.`,blocked:blocked(false)},
       ...(ch.xy?[{...label,id:'odo-travel',title:'Odometry travel',detail:`Compare ${ch.title} with forward and sideways floor marks.`,blocked:blocked(true)}]:[])]:[];
-    return [...localizer,...installed(project,ch,manifest).map(row=>deviceStep(row,{source,manifest,frame,limelightAvailable}))];
+    return [...installed(project,ch,manifest).map(row=>deviceStep(row,{source,manifest,frame,limelightAvailable})),...localizer];
   }
 
   function observer(ch,travel){
@@ -421,7 +421,7 @@
     const context={...(localizer&&source==='simulation'&&ctx.demo?demoAdapter(ctx,ch):ctx),current};
     const cancel=value=>value===null||value===false||value==='stop'||!current();
     try{
-      for(const id of [...new Set(ids)]){
+      for(const id of [...new Set(ids)].sort((a,b)=>Number(baseIds.includes(a))-Number(baseIds.includes(b)))){
         const device=devices.find(row=>row.id===id);
         if(device){checks.push(await checkDevice(device,{...ctx,current}));continue;}
         const travel=id==='odo-travel';

@@ -199,6 +199,26 @@ for(const [what,faults,imu] of [
     assert.ok(s.phases.includes('corners'));assert.ok(CT.inOrder(s.phases),s.phases.join());assert.deepEqual(r.swaps,[]);
     assert.equal(s.asked.filter(q=>/^Which way did the robot just (go|turn)\?$/.test(q)).length,6,'three questions, then forward, slide right and left turn');
     assert.deepEqual(r.wheelMap.answers.filter(a=>a.check).map(a=>a.answer),['front','right','left']);assert.ok(!s.asked.some(q=>/front\?$/.test(q)),'no forward question');});
+test('the automatic pulse sweep finishes before the first observation, and a verified IMU checks the last turn',async()=>{
+  const s=setup({reverse:[]},{rollFree:true,more:{checks:ALL,verifiedLeftAxis:'Z',
+    beforeObservation:async()=>{assert.ok(s.said.includes('Test pulse 16 of 16.'));return true;}}});
+  const r=await s.run.go();
+  assert.ok(r.ok,r.text);
+  assert.equal(s.asked.length,5);
+  assert.deepEqual(r.wheelMap.answers.at(-1),{move:'turnLeft',answer:'left',check:true,source:'imu'});
+});
+test('changed wheel connections are reviewed after motion measurements and saved only on acceptance',async()=>{
+  for(const accept of [true,false]){
+    let reviewed=false,saved=false;
+    const s=setup({reverse:['frontRight'],swap:['frontLeft','backLeft']},{imu:{sign:-1},more:{confirmWheels:true,
+      saveReusableCheck:id=>{if(id==='directions'){assert.ok(reviewed);saved=true;}},
+      ask:async q=>{
+        if(q.startsWith('Can you confirm')){assert.equal(s.phases.at(-1),'results');reviewed=true;return accept?'yes':'no';}
+        return q.includes('this time')?'yes':'no';
+      }}});
+    const r=await s.run.go();assert.ok(reviewed,r.text);assert.equal(saved,accept);assert.equal(r.ok,accept);
+  }
+});
 test('only the real layout passes its own forward, slide right and left turn',()=>{let caught=0;
   for(const truth of CT.LAYOUTS)for(const found of CT.LAYOUTS){if(found===truth)continue;
     const fits=CT.WHEEL_CHECK.every(([m,kind,want])=>CT.wheelWent(truth,CT.wheelPattern(found,m))[kind]===want);

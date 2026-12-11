@@ -6024,16 +6024,17 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         // hub axis Setup → Mechanisms has pointing up. {axis, sign}.
         const hub=mode==='imu'||K.hubHeading(ch),pin=!hub&&K.pinHeading(ch);
         const imu=hub&&mode==='imu'&&!sim&&!mm?window.DeckRobotHardwareTests.hubImuName(manifest,autoReadout(),ch.imu):ch.imu;
-        const left=pin?ch.pinLeft:(imu===ch.imu?ch.imuLeft:null)||L.leftOf(p.calibration,imu);
+        const left=pin?ch.pinLeft:(imu===ch.imu?ch.imuLeft:null)||L.leftOf(p.calibration,imu,ch.mount);
         const up=left&&!left.stale&&(left.sign===1||left.sign===-1)?{axis:left.axis==='heading'?'heading':left.axis||'Z',sign:left.sign,from:'left'}:pin?{axis:'heading',sign:1,from:'setup'}:{...L.setupUp(ch.mount),from:'setup'};
         const hardware=window.DeckAutoCalibration?.dependency(p,'drive');
         if(mm){const index=manifest?.controller==='motionmodule'?manifest.i2c.findIndex(d=>d.k==='imu'):-1;
           const imu=index>=0?manifest.i2c[index].n:'',seen=L.leftOf(p.calibration,imu);
           return {names:Object.values(guess).filter(Boolean),guess,reversed,imu,imuKind:'module',hardware,imuReady:index>=0&&Number.isFinite(live.frame?.i?.[index]?.v?.yaw),
+            verifiedLeftAxis:seen?.where==='MotionModule'&&seen.turned>0&&!seen.stale?seen.axis:undefined,
             up:seen?.where==='MotionModule'?{axis:seen.axis,sign:seen.sign,from:'left'}:{axis:'Z',sign:1,from:'module'}};}
         const encoderRoles=window.DeckAutoCalibration?.encoderRoles(p)||{};
         return {names:Object.values(guess).filter(Boolean),encoderNames:Object.keys(encoderRoles).filter(n=>encoderRoles[n]==='drive'),guess,reversed,
-          imu:hub?imu:pin?ch.pinpoint:'',imuKind:pin?'pinpoint':'hub',up,mount:C.hubMounting(p.robot||{}),encoderRoles,hardware,headingForExport:K.hubHeading(ch)?'hub':K.pinHeading(ch)?'pinpoint':'other'};},
+          imu:hub?imu:pin?ch.pinpoint:'',imuKind:pin?'pinpoint':'hub',up,verifiedLeftAxis:up.from==='left'&&left.turned>0?up.axis:undefined,mount:C.hubMounting(p.robot||{}),encoderRoles,hardware,headingForExport:K.hubHeading(ch)?'hub':K.pinHeading(ch)?'pinpoint':'other'};},
       inPerTick:()=>{const t=window.DeckChassisCal.chassisOf(autoTarget(),C).driveTicksPerIn;return t>0?1/t:NaN;},
       records:autoRecords,
       away:()=>document.visibilityState==='hidden'||!(calibrating&&(calTop==='fieldcam'||calTop==='imucal'))});
