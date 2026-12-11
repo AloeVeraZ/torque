@@ -81,6 +81,16 @@ const SIM=['import java.util.*;','public class Sim implements TorqueDebugTurnRob
   '      if (f.length > 3) u.most = Double.parseDouble(f[3]); if (f.length > 2 && f[2].equals("fast")) { s.vmax = 1100; s.brakeTau = 0.8; } if (f.length > 2 && f[2].equals("glitch")) s.glitch = true; if (f.length > 2 && f[2].equals("flip")) s.flip = true;',
   '      if (f[0].equals("check") || f[0].equals("test")) { u.top = 0.6; u.least = 0.18; u.slowFrom = 60; u.brake = 0.0011; u.lag = 0.02; }',
   '      u.run(); System.out.println(u.result == null ? "none " + u.state : u.result); } } }'].join('\n');
+test('turn tuning measures the heading sign above 90% breakaway and reports a jam only after a full-power probe',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    const setup=SIM.replace('u.run(); System.out.println', 's.ps=f[2].equals("stiff")?.95:2; u.run(); System.out.println');
+    fs.writeFileSync(path.join(dir,'Sim.java'),setup);compile(dir,['Sim.java']);
+    const lines=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim','tune:-1:stiff','tune:1:jammed'],{encoding:'utf8'}).trim().split(/\r?\n/);
+    assert.equal(JSON.parse(lines[0]).backwards,true);
+    assert.match(JSON.parse(lines[1]).problem,/even at 100% power/);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 test('a turn that drives away from its target is stopped, not spun for 5 s: a check or turn test by a heading that counts the wrong way',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM.replace('System.out.println(u.result == null ? "none " + u.state : u.result);','System.out.println("t=" + Math.round(s.t * 10) / 10.0 + " " + (u.result == null ? "none " + u.state : u.result));'));compile(dir,['Sim.java']);
@@ -196,6 +206,12 @@ public class Pulse {
     d.runChassisPulse(now);
     d.apply("X", d.client);
     require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("Stopped"), "stop cuts power");
+    d.apply(pulse.replace("0.25", "1.00"), d.client);
+    d.runChassisPulse(now);
+    require(d.motorPower[0] == 1 && !d.chassisPulse.done, "a full-power bounded pulse is accepted");
+    d.apply("X", d.client);
+    d.apply(pulse.replace("0.25", "1.01"), d.client);
+    require(d.chassisPulse.done && d.motorPower[0] == 0, "out-of-range power is refused");
     d.motorCut[0] = true;
     d.apply(pulse, d.client);
     require(d.motorCut[0] && d.chassisPulse.done && d.chassisPulse.problem.contains("current"), "calibration preserves a latched cut");

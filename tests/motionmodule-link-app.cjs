@@ -2,7 +2,7 @@
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, and DECK_NO_MOTIONMODULE: no real robot or MotionModule is reached
 // A MotionModule robot in the real app, against MotionModule's own Flask app with simulated GPIO (tests/motionmodule-runtime.py):
 // Setup finds it and Export says how it is connected; Calibrate's Torque Debug (liveDebug) puts Torque's program on it, selects
-// it and reads it; a motor command reaches the simulated motors at no more than 85 %; opening Drive stops it; and the team's own
+// it and reads it; a motor command reaches the simulated motors at no more than 100 %; opening Drive stops it; and the team's own
 // program is selected again once the grace period is over. Nothing here is stubbed in the app.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/motionmodule-link-app.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
@@ -35,9 +35,9 @@ const soon=async(what,fn,ms=15000)=>{const end=Date.now()+ms;while(Date.now()<en
     if(!auto){by='debug actions';const h='mm:'+host;const cur=await page.evaluate(h=>window.deck.robotLink('debug-current',{host:h}),h);
       if(!cur.current)await page.evaluate(h=>window.deck.robotLink('debug-install',{host:h}),h);await page.evaluate(h=>window.deck.robotLink('debug-start',{host:h}),h);}
     assert.equal((await state()).active,'teleop/Torque');assert.ok((await state()).programs.includes('teleop/Mecanum'),'the team’s program is still there');
-    await soon('a command is taken',()=>page.evaluate(()=>window.deck.robotLink('debug-send',{line:'M\tfront_left\t0.95'})));
-    await soon('front_left at 85 %',async()=>(await state()).outputs['1']===0.85);
-    await wait(800);assert.equal((await state()).outputs['1'],0.85,'held past the 500 ms watchdog');
+    await soon('a command is taken',()=>page.evaluate(()=>window.deck.robotLink('debug-send',{line:'M\tfront_left\t1'})));
+    await soon('front_left at 100 %',async()=>(await state()).outputs['1']===1.0);
+    await wait(800);assert.equal((await state()).outputs['1'],1.0,'held past the 500 ms watchdog');
     // Drive: the live link stops, and so does the motor.
     await page.evaluate(()=>window.deck.page('drive'));
     await soon('stopped on leaving',async()=>Object.values((await state()).outputs).every(v=>v===0),5000);
@@ -56,7 +56,7 @@ const soon=async(what,fn,ms=15000)=>{const end=Date.now()+ms;while(Date.now()<en
     await wait(700);assert.ok(Object.values((await state()).outputs).every(v=>v===0),'no second link left feeding it');
     assert.equal((await state()).hardware,false,'simulator must never open GPIO');
     assert.deepEqual(errors,[]);
-    console.log(`PASS: MotionModule in the app (${by}): found by Setup, Export line, no Control Hub action reaches it, Torque program put on and selected, 85 % limit, held through the watchdog, stopped on leaving for Drive, team program selected again after the grace period, autonomous folder sent, two starts at once make one link.`);
+    console.log(`PASS: MotionModule in the app (${by}): found by Setup, Export line, no Control Hub action reaches it, Torque program put on and selected, 100 % limit, held through the watchdog, stopped on leaving for Drive, team program selected again after the grace period, autonomous folder sent, two starts at once make one link.`);
   }catch(e){console.error(stderr.slice(-3000));throw e;}
   finally{await app?.close().catch(()=>{});server.kill();}
 })().catch(e=>{console.error(e.stack||e.message);process.exitCode=1;});

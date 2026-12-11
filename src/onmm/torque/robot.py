@@ -7,7 +7,7 @@ drives the motors, and selects the team's own program again 30 seconds after
 nothing needs it. Nothing in the team's own folders is changed.
 
 Each motor is a slider (m1 to m8, by channel) that Torque sets through
-/api/drive/control. Power is limited to 85 %. MotionModule's watchdog stops
+/api/drive/control. Power is limited to 100 %. MotionModule's watchdog stops
 every motor when no command has come for watchdog_ms (500 ms), so Torque sends
 the powers it holds again every 100 ms; drive() from a Driver Station page
 changes nothing while this program is selected.
@@ -17,7 +17,7 @@ PROGRAM_MODE = "teleop"
 
 # Which copy of this program this is. Torque compares it before it uses it.
 TORQUE_STAMP = "__TORQUE_STAMP__"
-LIMIT = 0.85
+LIMIT = 1.0
 
 
 def _clamp(value):

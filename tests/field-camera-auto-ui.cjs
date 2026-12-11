@@ -54,7 +54,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await openAuto();await page.waitForSelector('[data-fc-auto] [data-fca=start]');
     assert.equal((await page.evaluate(()=>window.DeckFieldAuto.chassisNow())).imuKind,'hub','it turns by the hub IMU');assert.ok((await page.evaluate(()=>window.DeckFieldAuto.chassisNow())).imu);
     const pane=()=>page.textContent('[data-fc-auto]');
-    assert.match(await pane(),/This works only for a mecanum robot/);assert.match(await pane(),/raises its power a step at a time until it moves, up to 85 %/);assert.match(await pane(),/at least 24 in from every wall/);assert.match(await pane(),/Stop is on screen the whole time/);
+    assert.match(await pane(),/This works only for a mecanum robot/);assert.match(await pane(),/raises its power a step at a time until it moves, up to 100 %/);assert.match(await pane(),/at least 24 in from every wall/);assert.match(await pane(),/Stop is on screen the whole time/);
     assert.equal(await page.locator('#cal-panel-fieldcam [data-fca-sim]').count(),1,'it says this is the simulated robot');
     async function startWhenSeen(){
       const start=page.locator('#cal-panel-fieldcam [data-fca=start]'),stop=page.locator('#cal-panel-fieldcam [data-fca=stop]');

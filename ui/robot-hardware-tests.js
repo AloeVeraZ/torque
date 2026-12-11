@@ -15,7 +15,7 @@
   const space='Chassis tuning needs a 2 × 2 block of field tiles, 4 ft × 4 ft (1.2 m × 1.2 m), with nothing else on it. Put the robot in the middle, where the four tiles meet. Torque keeps each move short enough to stay on those tiles, going by the Wheel RPM and Wheel diameter in Setup → Mechanisms → Chassis. If the robot creeps toward an edge, press Stop and put it back in the middle. Keep everyone off the tiles and stay beside Stop.';
   const catalog=[
     {id:'imu-still',title:'IMU noise and drift',detail:'Leave the robot still while Torque records three seconds of heading.'},
-    {id:'power',title:'Drive power response',detail:floor+' Torque tries forward and backward at 20%, 30% and 40%.'},
+    {id:'power',title:'Drive power response',detail:floor+' Torque measures short forward and backward pulses. If the drive encoders show no movement, it increases power in steps.'},
     {id:'balance',title:'Drive wheel balance',detail:floor+' Torque compares the wheel counters and heading during two short moves.'},
     {id:'turn-response',title:'Turn response',detail:floor+' Torque sends one short pulse in each direction and records the heading change.'},
     {id:'relative-turn',title:'Relative turns to a target',detail:floor+' Torque turns left and then right by the selected angle.'},
@@ -195,7 +195,7 @@
       const start=clock.now();
       do{
         if(!ctx.current())throw Error('The test stopped because the connection or setup changed.');
-        if(problem||clock.now()-last>.3)throw Error(problem||'Live readings stopped. Run the test again.');
+        if(problem||clock.now()-last>.3)throw Object.assign(Error(problem||'Live readings stopped. Check the Wi-Fi connection and restart Torque Debug in Setup → Debug.'),{aborted:true});
         if(finished())return true;
         await clock.wait(25);
       }while(clock.now()-start<seconds);
@@ -244,24 +244,30 @@
         if(!ctx.current()||await link.send(command.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle)===false)throw Error('Torque Debug did not start the turn.');
         await capture;
       }catch(e){ctx.stop();await capture.catch(()=>{});throw e;}
-      if(!reply?.result)throw Error((reply?.state||'Torque Debug did not finish the turn.').replace(/^problem: /,''));
+      if(!reply?.result)throw Object.assign(Error((reply?.state||'Torque Debug did not finish the turn.').replace(/^problem: /,'')),{aborted:true});
       return {...turnMetrics(JSON.parse(reply.result)),profile:measured?'measured':'default',
         settings:{angle,top:Math.min(.45,gains.top),tolerance:gains.done,least:gains.least,slowFrom:gains.slowFrom,brake:gains.brake}};
     }
-    async function pulse(pattern,power,seconds=.3){
-      const run=imuCal().createRun({general:true,boundedPulse:true,link,clock,listen:fn=>debug.listen(fn),names,
-        imuName:ch.imu,imuKind:'hub',yaw:yaw(),away:()=>!ctx.current()});
+    async function pulse(pattern,power,seconds=imuCal().pulseFor(power)){
+      const run=imuCal().createRun({general:true,boundedPulse:true,pulseMax:ctx.manifest?.chassisPulseMax??.85,link,clock,listen:fn=>debug.listen(fn),names,
+        robot:project?.robot,imuName:ch.imu,imuKind:'hub',yaw:yaw(),away:()=>!ctx.current()});
       ctx.setStop(run.stop);
-      try{const r=await run.sample(pattern,seconds,power);if(!r.ok)throw Error(r.text);return r;}
+      try{const r=await run.sample(pattern,seconds,power);if(!r.ok)throw Object.assign(Error(r.text),{aborted:r.stopped});return r;}
       finally{ctx.setStop(null);}
     }
     if(id==='motor-encoder'){
       const motors=[];
       for(const [i,name] of names.entries()){
-        ctx.say(`Checking ${name}.`);
         const pattern=names.map((_,j)=>i===j?1:0);
-        const r=await pulse(pattern,.25);
-        motors.push({...association(name,names,roles,r),power:.25,seconds:r.ran,heading:r.dYaw});
+        for(const power of imuCal().climbLevels()){
+          ctx.say(`Checking ${name} at ${Math.round(power*100)}%.`);
+          const r=await pulse(pattern,power),m={...association(name,names,roles,r),power,seconds:r.ran,heading:r.dYaw};
+          const feedback=roles[name]!=='none'&&roles[name]!=='pod'&&finite(r.e0[i])&&finite(r.e1[i]);
+          if(m.counts.length||!feedback||power===1){
+            motors.push(m);
+            break;
+          }
+        }
       }
       return {motors};
     }
@@ -281,12 +287,35 @@
       return {...poseError(pose,goal),localizer:sensor.name,control:{power:plan.power,seconds:plan.seconds,source:plan.source}};
     }
     const moves=[],direction=id==='turn-response'?left:forward;
-    for(const power of id==='power'?[.2,.3,.4]:[.25])for(const sign of [1,-1]){
+    const initial=id==='power'?[.2,.3,.4]:[.25],tried=initial.at(-1);
+    let problem='';
+    for(const power of [...initial,...imuCal().climbLevels().filter(p=>p>tried)]){
       ctx.say(`Testing ${Math.round(power*100)}% power.`);
-      const pattern=direction.map(s=>s*sign),r=await pulse(pattern,power);
-      moves.push({...pulseReport(power,r,wheels,roles,forward),direction:sign});
+      const pair=[];
+      for(const sign of [1,-1]){
+        const r=await pulse(direction.map(s=>s*sign),power);
+        pair.push({...pulseReport(power,r,wheels,roles,forward),direction:sign});
+      }
+      moves.push(...pair);
+      if(power<tried)continue;
+      const wheelMoved=m=>m.ticks.some(x=>finite(x)&&Math.abs(x)>=imuCal().LIMITS.encTicks);
+      const turnSeen=m=>Math.abs(m.heading)>=imuCal().LIMITS.floorDeg;
+      if(pair.every(id==='turn-response'?turnSeen:wheelMoved)){
+        const quiet=id==='turn-response'?[]:names.filter((n,i)=>roles[n]==='drive'&&pair.some(m=>!finite(m.ticks[i])||Math.abs(m.ticks[i])<imuCal().LIMITS.encTicks));
+        if(quiet.length)problem=`The drive encoder on ${quiet.join(', ')} showed too few counts in one or both directions. Check its cable and run Motor response and encoder ports with the wheels on a stand to test each wheel separately.`;
+        break;
+      }
+      if(pair.some(m=>wheelMoved(m)||turnSeen(m))){
+        problem='Only part of the expected motion was confirmed. Check the wheel directions and encoder cables in Calibrate → Electronics.';
+        break;
+      }
+      if(id!=='turn-response'&&pair.some(m=>m.ticks.every(x=>!finite(x)))){
+        problem='No drive encoder readings were available. Check the encoder assignments in Setup → Configure.';
+        break;
+      }
+      if(power===1)problem=`No clear ${id==='turn-response'?'heading change':'encoder movement'} was measured even at 100% power. Check the power and encoder cables and turn each wheel by hand with the robot switched off.`;
     }
-    return {moves,names};
+    return {moves,names,problem};
   }
   function resultLines(id,r){
     if(id==='imu-still')return [`Axis ${r.axis}. Standard deviation ${f(r.noise,2)}° and signed drift ${f(r.drift,2)}°/s over ${f(r.duration,2)} s and ${r.samples} samples.`];
@@ -300,7 +329,7 @@
       `${r.localizer} estimated ${f(r.pose.x)} in forward, ${f(r.pose.y)} in left and ${f(r.pose.h)}° of turn.`,
       `Relative to the ${f(r.goal)} in goal, estimated along-line error ${f(r.alongError)} in, cross-line error ${f(r.crossError)} in and heading error ${f(r.headingError)}°.`,
       'Actual travel and endpoint need a field mark or registered field camera.'];
-    return r.moves.map(m=>{
+    const lines=r.moves.map(m=>{
       const heading=`Heading change ${f(m.heading)}°.`;
       const power=`${Math.round(m.power*100)}% ${id==='turn-response'?m.direction>0?'left':'right':m.direction>0?'forward':'backward'} for ${f(m.seconds,2)} s.`;
       if(id==='turn-response')return `${power} ${heading}`;
@@ -309,6 +338,7 @@
       const counts=m.ticks.map((x,i)=>`${r.names[i]} ${x===null?'unavailable':x+' ticks'}`).join(', ');
       return `${power} ${heading} ${counts}.${id==='balance'?(spread===null?' All four live drive counters are needed for a balance percentage.':` Wheel count spread ${f(spread)}%.`):''}`;
     });
+    return r.problem?[...lines,r.problem]:lines;
   }
 
   function create({box,host}){
@@ -514,11 +544,15 @@
           finished,stop,say,setStop},{angle,goal});
         if(!current())throw Error('The test stopped before the readings could be kept.');
         const lines=resultLines(id,result);
-        const outcome=id==='relative-turn'&&(result.turns.length!==2||result.turns.some(t=>!t.settled))?'missed':'completed';
-        await host.saveResult?.(id,{...meta,...result,lines,outcome},source);
-        return {outcome,lines};
+        const missed=result.problem||id==='motor-encoder'&&result.motors.some(m=>m.status!=='matched')||id==='relative-turn'&&(result.turns.length!==2||result.turns.some(t=>!t.settled));
+        const outcome=missed?'missed':'completed';
+        const badMotor=result.motors?.find(m=>m.status==='ambiguous'||m.status==='no-drive-counts'&&m.power===1);
+        const blocksDrive=!!badMotor||!!result.problem&&['balance','power','turn-response'].includes(id);
+        const problem=result.problem||(badMotor?`Check ${badMotor.name} before driving. ${lines[result.motors.indexOf(badMotor)]}`:'');
+        await host.saveResult?.(id,{...meta,...result,lines,outcome,blocksDrive,problem},source);
+        return {outcome,lines,blocksDrive,problem};
       }catch(e){
-        const problem=e.message||String(e),outcome=stopped()||!sameRobot()||!current()?'aborted':'failed';
+        const problem=e.message||String(e),outcome=e.aborted||stopped()||!sameRobot()||!current()?'aborted':'failed';
         const lines=[outcome==='aborted'?'Test stopped. '+problem:problem];
         if(host.project()===project)try{await host.saveResult?.(id,{...meta,outcome,problem,lines},source);}
         catch{/* The error is still visible on this row. */}
@@ -561,7 +595,7 @@
       const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),key=host.targetKey();
       const live=liveState(project,ch,debug,source),reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
       const blocked=testBlocked(id,live,project,ch,reference);
-      if(blocked)return {outcome:'skipped',problem:blocked,lines:[blocked]};
+      if(blocked)return {outcome:powered(id)&&/current limit/.test(blocked)?'aborted':'skipped',problem:blocked,lines:[blocked]};
       // The line test's goal: the middle of what a bounded pulse can plan.
       const {min,max}=linePlan(project,undefined,reference,reference&&host.verifiedGeneral?.());
       // A test that fails stops its own motion only; the run's Stop (o.stopped) ends the run.

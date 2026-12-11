@@ -5,8 +5,8 @@
   //
   // The phases, in order (PHASES), each a step in the page's list that ticks off as it passes:
   //   1. Checks: every drive motor draws current (the quiet presence check), the IMU gives live, steady readings at rest, and
-  //      each motor alone at 20 %, then 50 %, then 80 % until it turns (wheelGrade), its own encoder counting (encoderFinding).
-  //      An encoder that moves on another motor's port stops the run, and so does a motor that did not turn even at 80 %.
+  //      each motor alone, increasing its power until it moves, up to 100 %, and observing its encoder (encoderFinding).
+  //      Crossed ports and unresponsive wheels are recorded before the remaining independent checks.
   //   2. Which wheel is which: the climb, the 16 patterns and the clockwise pattern (ui/imu-drive-cal.js), forward from it,
   //      one question (did it drive toward its front), then a slide to the right and one question about it (slideNext).
   //      Yaw cannot tell a front wheel from the back wheel on the same side: both turn the robot the same way. Swapped front
@@ -83,7 +83,7 @@
   function turnBetween(a,b){const [aw,ax,ay,az]=a,[bw,bx,by,bz]=b;let w=aw*bw+ax*bx+ay*by+az*bz,x=aw*bx-ax*bw-ay*bz+az*by,y=aw*by+ax*bz-ay*bw-az*bx,z=aw*bz-ax*by+ay*bx-az*bw;
     if(w<0){w=-w;x=-x;y=-y;z=-z;}const s=Math.hypot(x,y,z);if(!(s>1e-12))return [0,0,0];const k=2*Math.atan2(s,w)*180/Math.PI/s;return [x*k,y*k,z*k];}
   // A wheel from the least power that turned it in Motor and encoder response (DeckImuDriveCal's LIMITS.ladder): 'free' at
-  // the first, 'stiff' at the second, 'bad' at the last, 'dead' when nothing turned it.
+  // up to 20 %, 'stiff' up to 50 %, 'bad' above that, 'dead' when nothing turned it.
   const wheelGrade=b=>!finite(b)?'dead':b<=.2+1e-9?'free':b<=.5+1e-9?'stiff':'bad';
   // The axis the robot turned about: one that clearly leads the others. -> {axis, clear}
   function pickAxis(sums){const l=['X','Y','Z'].map(a=>({a,v:finite(sums?.[a])?sums[a]:0})).sort((x,y)=>y.v-x.v);

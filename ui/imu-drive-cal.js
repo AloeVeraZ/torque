@@ -3,11 +3,11 @@
   // IMU drivetrain calibration, after the team's brief "IMU-based drivetrain auto-calibration" (FTC, 3 pages): which way each of
   // a four-wheel drivetrain's motors has to turn, found from the IMU alone.
   //   1. Still: the IMU's drift (bias) and noise with the robot at rest. Every threshold below is set from them.
-  //   2. Climb: each motor alone, from LIMITS.climbFrom up in LIMITS.climbStep steps to LIMITS.maxPower, until it clearly moves
+  //   2. Climb: each motor alone, from LIMITS.climbFrom to LIMITS.maxPower, in five-point steps above 70 %, until it clearly moves
   //      (yaw past the threshold, or its own encoder past LIMITS.encTicks). A wheel with shot bearings, rubbing or a tight bevel
   //      gear can need far more power than the rest. The least power that moved it and the current it drew (there, and at
   //      LIMITS.climbFrom, the same for every motor) are the run's motor data (motorHealth). A stiff motor is reported and
-  //      driven harder, never a reason to stop; only one that never moves at the limit ends the run.
+  //      driven harder. A motor without a clear response at full power blocks measurements that depend on it.
   //   3. Measure: all 16 sign patterns on front left, front right, back left, back right, as short pulses from rest, each
   //      pattern straight after its inverse (the brief's 8 pairs), so most of what one drives the other undoes. Every pattern
   //      runs at the same power for each motor (drivePowers: its least power, at least LIMITS.power), so the patterns compare
@@ -59,9 +59,9 @@
   const LIMITS={
     power:.25,        // the least each motor gets in the measured pulses
     climbFrom:.2,     // the first power of the climb, and the reference power every motor's current is read at
-    ladder:[.2,.5,.8], // Motor and encoder response: each motor at the first; one that did not turn, at the next, then the last
+    ladder:[.2,.5,.7,.75,.8,.85,.9,.95,1], // Test only as high as needed; above 70 % advance five points at a time.
     climbStep:.1,     // the climb's step
-    maxPower:.85,     // the climb's limit: no power above this is ever sent
+    maxPower:1,     // the climb's limit: no power above this is ever sent
     leftTurnMax:.3,   // Mechanisms' automatic left turn (leftTurnRun) never above this
     encTicks:20,      // a motor's own encoder moved this far in a climb pulse: it turned
     pulseS:.3,        // a test pulse; above half power it is shorter (pulseFor)
@@ -108,7 +108,7 @@
   // How long to stay still after it: longer after half power or more.
   const settleFor=top=>top>=.5?LIMITS.settleS*2:LIMITS.settleS;
   // The climb's powers: LIMITS.climbFrom, up a step at a time, the last one LIMITS.maxPower.
-  function climbLevels(){const out=[];for(let p=LIMITS.climbFrom;p<LIMITS.maxPower-1e-9;p=+(p+LIMITS.climbStep).toFixed(3))out.push(p);out.push(LIMITS.maxPower);return out;}
+  function climbLevels(){return [.2,.3,.4,.5,.6,...LIMITS.ladder.slice(2)];}
   const pct=p=>`${Math.round(p*100)} %`;
   const median=l=>{const s=l.filter(finite).sort((a,b)=>a-b),n=s.length;return n?n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2:NaN;};
 
@@ -126,10 +126,17 @@
         vsOthers:{breakaway:finite(m.breakaway)&&bo>0?+(m.breakaway/bo).toFixed(2):NaN,ampsAtRef:finite(m.ampsRef)&&ao>0?+(m.ampsRef/ao).toFixed(2):NaN},stiff};}
     for(const m of list){const h=motors[m.name];if(!h.stiff)continue;const rest=list.filter(x=>x!==m&&finite(x.breakaway)).map(x=>x.breakaway),lo=Math.min(...rest),hi=Math.max(...rest);
       notes.push(`The ${m.label.toLowerCase()} wheel needs ${pct(m.breakaway)} to turn while the others turn at ${lo===hi?pct(lo):`${Math.round(lo*100)} to ${pct(hi)}`}. Check it for rubbing, a tight bevel gear or a bent shaft. Torque drives it harder to make up for it.`);}
+    const high=list.filter(m=>m.breakaway>=.7&&!motors[m.name].stiff);
+    if(high.length)notes.push(`High starting power was measured on ${high.map(m=>m.label.toLowerCase()+' ('+pct(m.breakaway)+')').join(', ')}. With drive power off, check for rubbing wheels, tight bearings or gears. Check the battery under load in Setup → Debug.`);
     return {motors,notes};}
   // The power each motor gets in the measured pulses, from its climb: at least LIMITS.power; a motor that needed the climb
   // gets a step more than the least that moved it, so it turns clearly; never above LIMITS.maxPower.
-  const drivePowers=breakaways=>breakaways.map(b=>Math.min(LIMITS.maxPower,Math.max(LIMITS.power,finite(b)?b+(b>LIMITS.climbFrom+1e-9?LIMITS.climbStep:0):LIMITS.maxPower)));
+  function drivePowers(breakaways){const levels=climbLevels();
+    return breakaways.map(b=>{
+      if(finite(b)&&b<=LIMITS.climbFrom)return LIMITS.power;
+      return levels.find(level=>level>b)||LIMITS.maxPower;
+    });
+  }
   function validReusableCheck(id,record,names,encoderRoles){
     if(!record||!Array.isArray(names)||names.length!==4||new Set(names).size!==4||
       names.some(n=>typeof n!=='string'||!n)||!['X','Y','Z'].includes(record.axis))return false;
@@ -246,12 +253,14 @@
   // ---------------------------------------------------------------- the motor current check
   // The four drive motors drawing current before anything else moves: host.motorsOn(names), which the app gives as
   // DeckMotorCheck.create({debug}).motorsOn with presence: true (ui/motor-check.js: 5 % for about 0.3 s a motor, current only). Its answer is
-  // [{name, result: 'on'|'off'|'unknown', stopped?}] (or {ok, off: [names], text}). A motor that is off stops everything; one
-  // Torque could not tell about does not. With no check given (the simulated robot) it is skipped.
+  // [{name, result: 'on'|'off'|'unknown', stopped?}] (or {ok, off: [names], text}). A fresh breakaway test checks
+  // low-current ports again. A run reusing earlier motor results stops on a newly silent port.
   // -> Promise<{ok, text?, skipped?}>
   async function motorsOn(names,labels,host,still){const fn=host?.motorsOn;if(typeof fn!=='function')return {ok:true,skipped:true};
     let r;try{r=await fn(names,still);}catch(e){return {ok:false,text:`Torque could not check the motors’ current (${e?.message||e}), so nothing moved.`};}
-    if(Array.isArray(r)){if(r.some(x=>x?.stopped))return {ok:false,text:'Stopped.'};const off=r.filter(x=>x?.result==='off').map(x=>x.name);r={ok:!off.length,off};}
+    if(Array.isArray(r)){const stopped=r.find(x=>x?.stopped);
+      if(stopped)return {ok:false,text:stopped.why?`Stopped: ${stopped.name||'motor check'}. ${stopped.why}`:'Stopped.'};
+      const off=r.filter(x=>x?.result==='off').map(x=>x.name);r={ok:!off.length,off};}
     if(r&&r.ok===false){const off=(r.off||[]).map(n=>labels?.[n]?`The ${labels[n].toLowerCase()} motor`:`The motor named ${n}`);
       return {ok:false,off:r.off||[],text:r.text||(off.length?`${off.join(' and ')} ${off.length>1?'draw':'draws'} no current: check ${off.length>1?'their cables and ports':'its cable and port'}.`:'A drive motor draws no current: check its cable and port.')};}
     return {ok:true};}
@@ -265,7 +274,7 @@
   // The result carries motors and notes (motorHealth) whenever the climb ran, failed runs too, and drive ({name: power}).
   function createRun(o){const {link,clock}=o,names=o.names.slice(0,4),kind=o.kind||'mecanum',log=[];
     let armed=false,stopPressed=false,trace=[],yawNow=null,start=null,startT=0,t0=null,phase='',yawFn=o.yaw,turning=null;
-    let frameAt=null,lastFrameTime=null,imuAt=null,hubPulse=null,pulseId=Math.floor(Math.random()*1e8);
+    let frameAt=null,lastFrameTime=null,imuAt=null,cutMotor=null,hubPulse=null,pulseId=Math.floor(Math.random()*1e8);
     const now=()=>clock.now(),say=t=>{phase=t;o.say?.(t);};
     const end=text=>Object.assign(Error(text),{end:true});
     // General chassis tuning stays on a 2 × 2 block of tiles: a pulse at most `top` power runs no longer than it takes the
@@ -280,7 +289,14 @@
     // ---- the only two functions that send to the robot
     // Each motor's power (pattern × power, clamped to LIMITS.maxPower), only while a pulse's stop checks are armed (checked
     // before every line, so a Stop part way through sends nothing more).
-    function sendPowers(pattern,power){if(!armed||stopPressed)return false;const p=powersOf(pattern,power);names.forEach((n,i)=>armed&&!stopPressed&&link.send(`M\t${n}\t${Math.max(-LIMITS.maxPower,Math.min(LIMITS.maxPower,p[i])).toFixed(3)}`));return true;}
+    function checkPower(top){
+      if(!finite(o.pulseMax)||top<=o.pulseMax+1e-9)return;
+      const limit=pct(o.pulseMax);
+      if(o.imuKind==='module')throw end(`Stopped: the MotionModule bench test allows up to ${limit}. Update MotionModule to a version that can switch programs, then reconnect and run this check again.`);
+      throw end(`Stopped: this Torque Debug supports chassis pulses up to ${limit}. Install the current Torque Debug in Setup → Debug to test above ${limit}, then run this check again.`);
+    }
+    function sendPowers(pattern,power){if(!armed||stopPressed)return false;const p=powersOf(pattern,power);
+      checkPower(Math.max(...p.map(Math.abs)));names.forEach((n,i)=>armed&&!stopPressed&&link.send(`M\t${n}\t${Math.max(-LIMITS.maxPower,Math.min(LIMITS.maxPower,p[i])).toFixed(3)}`));return true;}
     // Everything stops (Torque Debug's X).
     let poweredRun=!o.general;
     function sendStop(){armed=false;if(poweredRun)link.send('X');}
@@ -288,7 +304,12 @@
 
     const sensorPrefix=`i:${o.imuName}:`;
     function frame(f,v){
-      if(finite(f?.t)){if(lastFrameTime!==null&&f.t<lastFrameTime)stop();lastFrameTime=f.t;}
+      if(finite(f?.t)){
+        if(f.t===lastFrameTime)return;
+        if(lastFrameTime!==null&&f.t<lastFrameTime)stop();
+        lastFrameTime=f.t;
+      }
+      if(armed)cutMotor=names.find(n=>v?.[`m:${n}:cut`])||cutMotor;
       frameAt=now();const age=v?.[sensorPrefix+'age'];
       imuAt=finite(age)?frameAt-age/1000:frameAt;
       if(f?.cp?.id===pulseId)hubPulse=f.cp;}
@@ -300,14 +321,15 @@
     // Every stop, the first that fires: -> sentence | null
     function why(pulseStart,seconds){
       if(stopPressed)return 'Stopped.';
-      if(o.away?.())return 'Stopped: Torque was hidden or Calibrate was left.';
-      if(!link.running())return 'Stopped: the link to Torque Debug dropped.';
-      if(frameAt!==null&&now()-frameAt>LIMITS.capS)return 'Stopped: live readings from Torque Debug stopped.';
+      if(cutMotor)return `Stopped: the hub cut power to ${cutMotor}. Check the wheel for binding and inspect its current in Setup → Debug.`;
+      if(o.away?.())return 'Stopped: Torque was hidden or Calibrate was left. Keep Calibrate visible and run the check again.';
+      if(!link.running())return 'Stopped: the link to Torque Debug dropped. Reconnect in Drive and check that readings are updating in Setup → Debug before running this check again.';
+      if(frameAt!==null&&now()-frameAt>LIMITS.capS)return 'Stopped: live readings from Torque Debug stopped. Check the robot connection in Drive, then open Setup → Debug. Run this check again when the readings are updating.';
       if(now()-t0>LIMITS.runS)return 'Stopped: the run took too long.';
-      if(finite(pulseStart)&&now()-pulseStart>seconds+LIMITS.capS)return 'Stopped: a pulse ran past its time.';
-      if(yawNow===null)return 'Stopped: the IMU stopped giving readings.';
-      if(Math.abs(rate())>LIMITS.rateCap)return `Stopped: the robot turned faster than ${LIMITS.rateCap}° a second, far more than a test pulse should.`;
-      if(start!==null&&Math.abs(yawNow-start)>LIMITS.awayDeg)return 'Stopped: the robot turned too far from where it started.';
+      if(finite(pulseStart)&&now()-pulseStart>seconds+LIMITS.capS)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
+      if(yawNow===null)return 'Stopped: the IMU stopped giving readings. Wait for the heading to update in Setup → Debug, then run this check again.';
+      if(Math.abs(rate())>LIMITS.rateCap)return `Stopped: the robot turned faster than ${LIMITS.rateCap}° a second, far more than a test pulse should. Return it to the starting mark and check the wheel directions.`;
+      if(start!==null&&Math.abs(yawNow-start)>LIMITS.awayDeg)return 'Stopped: the robot turned too far from where it started. Return it to the starting mark and check the wheel directions before retrying.';
       return null;}
     const encoderRole=n=>o.noEncoders?'none':o.encoderRoles?.[n]||'unknown';
     const encOf=v=>names.map(n=>v[`m:${n}:pos`]);
@@ -324,8 +346,9 @@
     //    powered}, moved ('yaw'|'encoder'|null, climb pulses)}
     // A climb pulse runs its whole LIMITS.pulseS at any power: it ends as soon as the motor has clearly moved instead.
     // trace: keep every motor's encoder each tick, for X and Y ([{t, pos}] in the result).
-    async function pulse(pattern,seconds,power,{climb=false,trace:keep=false}={}){const y0=look();if(y0===null)throw end('The IMU gives no reading.');const s0=now(),e0=encOf(link.values?.()||{}),tr=[];let stopped=null,moved=null;
+    async function pulse(pattern,seconds,power,{climb=false,trace:keep=false}={}){const y0=look();if(y0===null)throw end(why(null,0)||'The IMU gives no reading.');const s0=now(),e0=encOf(link.values?.()||{}),tr=[];let stopped=null,moved=null;
       const top=Math.max(...powersOf(pattern,power).map(Math.abs)),amps=names.map(()=>[]);
+      checkPower(top);
       if(o.general)seconds=onTiles(seconds,top);
       armed=true;
       if(o.boundedPulse){
@@ -349,7 +372,10 @@
       // often as a hold, so even the short moves the tiles allow keep enough encoder readings for X and Y.
       const tickMs=keep?LIMITS.holdTickMs:LIMITS.tickMs,ticks=Math.max(1,Math.ceil(seconds*1000/tickMs-1e-6));
       try{for(let k=0;k<ticks;k++){look();stopped=why(s0,seconds);if(stopped)break;if(keep)tr.push({t:now(),pos:encOf(link.values?.()||{})});
-          if(climb&&k>0&&(moved=movedBy(pattern,y0,e0)))break;
+          if(climb&&k>0){
+            moved=movedBy(pattern,y0,e0);
+            if(moved==='encoder'||moved==='yaw'&&!pattern.some((x,i)=>x&&encoderRole(names[i])==='drive'))break;
+          }
           if(k>0){const v=link.values?.()||{};names.forEach((n,i)=>{if(pattern[i]&&finite(v[`m:${n}:amps`]))amps[i].push(v[`m:${n}:amps`]);});}
           if(!sendPowers(pattern,power)){stopped='Stopped.';break;}await clock.wait(Math.min(tickMs,seconds*1000-k*tickMs));}}
       finally{sendStop();}
@@ -357,7 +383,7 @@
       if(stopped)throw end(stopped);
       const ran=o.boundedPulse?seconds:now()-s0;
       await settle(settleFor(top));const y1=look(),took=now()-s0;if(y1===null)throw end('The IMU stopped giving readings.');
-      if(climb&&!moved)moved=movedBy(pattern,y0,e0);
+      if(climb)moved=movedBy(pattern,y0,e0)||moved;
       const r={dYaw:corrected(y1-y0,took,o.still||still),seconds:took,ran,moved,e0,e1:encOf(link.values?.()||{}),...(keep?{trace:tr}:{}),amps:Object.fromEntries(names.map((n,i)=>[n,median(amps[i])]))};
       log.push({pattern:keyOf(pattern),power:Array.isArray(power)?power.map(x=>+x.toFixed(2)):power,dYaw:+r.dYaw.toFixed(2),...(climb?{moved}:{})});return r;}
     async function settle(s=LIMITS.settleS){const until=now()+s;do{look();const w=why(null,0);if(w)throw end(w);if(now()>=until)break;await clock.wait(50);}while(true);}
@@ -383,7 +409,7 @@
       try{
         // Every drive motor draws current before anything moves.
         say('Checking that every drive motor is on.');const on=await (o.motorsOn?o.motorsOn(names):motorsOn(names,labels,o.host));
-        if(!on.ok)return {ok:false,text:`${on.text} Nothing was changed.`,log};
+        if(!on.ok&&!on.off?.length)return {ok:false,text:`${on.text} Nothing was changed.`,log};
         // The check pulses each motor: still again before the IMU is read at rest.
         if(!on.skipped)await clock.wait(LIMITS.settleS*2000);
         // 1. still
@@ -455,7 +481,7 @@
     // LIMITS.turnTop to measure how fast it turns and how far it rolls on, the numbers from that (DeckChassisCal.turnGains),
     // then a quarter turn to the left and back by them. least: the least power that turns the freest motor (the climb's);
     // compensation adds what each stiffer one needs on top. -> turnResultOf's shape.
-    async function turnTwin(d,comp,sign,least){const T=o.teleop,tol=LIMITS.turnTolDeg,top=LIMITS.turnTop,h=()=>sign*(yawNow??0),left=u=>compPowers(d.ccw,u,comp);
+    async function turnTwin(d,comp,sign,least){const T=o.teleop,tol=LIMITS.turnTolDeg,top=Math.max(LIMITS.turnTop,drivePowers([least])[0]),h=()=>sign*(yawNow??0),left=u=>compPowers(d.ccw,u,comp);
       say('Spinning the robot to the left to see how fast it turns.');const h0=(look(),h());
       await hold(()=>h()-h0<80?left(top):null,1.5);const r=sign*rate(),hc=h();
       const until=now()+1.5;while(now()<until){look();if(Math.abs(rate())<5)break;const w=why(null,0);if(w)throw end(w);await clock.wait(50);}
@@ -472,7 +498,7 @@
     // Forward and a slide to the right at each of LIMITS.xyAbove over `least` (the least power that turned the freest motor, so
     // a stiff chassis moves at all; never over LIMITS.maxPower), each brought back by the same move the other way: how
     // fast each goes and how quickly it gets there, from the drive encoders. -> {forward: [{power, speed, accel}], strafe, speeds (each motor in Drive forward at the top power)}
-    async function motion(d,comp,least){const powers=LIMITS.xyAbove.map(x=>+Math.min(LIMITS.maxPower,(finite(least)?least:LIMITS.climbFrom)+x).toFixed(2)),out={forward:[],strafe:[],speeds:null},per=o.inPerTick>0?o.inPerTick:NaN,inch=x=>finite(per)&&finite(x)?+(x*per).toFixed(1):NaN;
+    async function motion(d,comp,least){const powers=[...new Set(LIMITS.xyAbove.map(x=>+Math.min(LIMITS.maxPower,(finite(least)?least:LIMITS.climbFrom)+x).toFixed(2)))],out={forward:[],strafe:[],speeds:null},per=o.inPerTick>0?o.inPerTick:NaN,inch=x=>finite(per)&&finite(x)?+(x*per).toFixed(1):NaN;
       for(const power of powers)for(const [id,label,pat] of [['forward','Drive forward',d.forward],['strafe','Slide right',d.right]]){if(!pat)continue;
         say(`${label} at ${pct(power)} to measure its speed.`);const sent=compPowers(pat,power,comp),r=await pulse([1,1,1,1],LIMITS.xyS,sent,{trace:true});
         const m=o.tune.motionOf(r.trace,pat);out[id].push({power,speed:inch(m.speed),accel:inch(m.accel),ticks:finite(m.speed)?Math.round(m.speed):NaN});
@@ -480,7 +506,7 @@
         await pulse([1,1,1,1],r.ran,sent.map(x=>-x));}
       return out;}
 
-    async function general(checks,checkResults,reused){const CT=o.tune,phases=[];let health=null,still0=null,wheelMap=null;
+    async function general(checks,checkResults,reused,progress){const CT=o.tune,phases=[];let health=null,still0=null,wheelMap=null;
       const enter=id=>{phases.push(id);t0=now();o.phase?.(id);};
       let activeCheck='imu-still',probing=null;
       const begin=id=>{activeCheck=id;checkResults[id]='running';};
@@ -491,6 +517,7 @@
         finish(/^Stopped/.test(text)?'stopped':'failed');
         return {ok:false,stopped:/^Stopped/.test(text),text:`${text} Chassis settings were kept.`,faults,phases,log,evidence:evidence(),...(health||{}),...(wheelMap?{wheelMap}:{}),...extra};
       };
+      const measuredFault=(text,faults=[],extra={})=>fail(text,faults,{...extra,recoverable:true});
       const limited=()=>{enter('results');say('');return {ok:true,general:true,phases,log,evidence:evidence(),...(health||{}),...(wheelMap?{wheelMap,names:names.slice(),roles:Object.fromEntries(SLOTS.map((s,i)=>[s.key,names[i]]))}:{})};};
       // A question for the person, from the run's buttons: what they saw. Stop, or leaving the page, ends the run.
       const asked=async(q,choices)=>{const a=choices?await o.choose?.(q,choices):await o.ask?.(q);t0=now();look();const w=why(null,0);if(w)throw end(w);if(a==='stop'||a===undefined)throw end('Stopped.');return a;};
@@ -511,16 +538,17 @@
       say(reportStill?'Reading the IMU with the robot still.':'Checking for a steady heading before the wheels move.');still=await readStill();
       if(reportStill)still0=still;
       const ip=CT.imuProblem(still,{noisyDeg:LIMITS.noisyDeg});if(ip)return fail(ip,[{part:o.imuName||'imu',kind:'sensor',fault:ip,check:'Check that the hub is screwed down flat and that the IMU is in the robot’s configuration.'}]);
-      if(reportStill)finish();
+      if(reportStill){finish();progress.evidence=evidence();}
       if(!poweredRun)return limited();
       begin(checks.find(id=>id!=='imu-still'));if(reportStill&&measureMotors)enter('wheels');say('Checking that every drive motor is on.');
-      if(o.boundedPulse&&names.some(n=>link.values?.()?.[`m:${n}:cut`])){
+      const cut=names.find(n=>link.values?.()?.[`m:${n}:cut`]);
+      if(cut){
         o.clearReusableCheck?.('motor-encoder');
-        return fail('A motor is still stopped by the current limit. Check that the wheels turn freely in Setup → Debug.');
+        return fail(`Stopped: the hub cut power to ${cut}. Check the wheel for binding and inspect its current in Setup → Debug.`);
       }
       const stillChecking=()=>!stopPressed&&!o.away?.()&&link.running();
       const on=await (o.motorsOn?o.motorsOn(names,stillChecking):motorsOn(names,Object.fromEntries(names.map((n,i)=>[n,label(i)])),o.host,stillChecking));
-      if(!on.ok){
+      if(!on.ok&&(!measureMotors||!on.off?.length)){
         if(on.off?.length)o.clearReusableCheck?.('motor-encoder');
         return fail(on.text,(on.off||[]).map(n=>motorFault(n,'It draws no current.','Check its power cable and that it is in the port Setup → Configure says.')));
       }
@@ -529,38 +557,45 @@
       let climbed;
       if(measureMotors){
         probing='motor-encoder';
-        const observeEncoder=(i,r,min)=>{const name=names[i],a=driveTicks(r.e0),b=driveTicks(r.e1),finding=CT.encoderFinding(names,i,a,b,min);
+        const observeEncoder=(i,r)=>{const name=names[i],a=driveTicks(r.e0),b=driveTicks(r.e1),finding=CT.encoderFinding(names,i,a,b);
           if(finding.seen==='own')encoderSigns[name]=Math.sign(b[i]-a[i]);return finding;};
-        // Each motor alone at 20 %; one that did not turn at 50 %, then at 80 % (LIMITS.ladder), each turn brought back by the
-        // same pulse the other way. o.onWheel(name, grade) follows each wheel: 'testing', then CT.wheelGrade's.
+        // A crossed encoder ends this wheel’s probe. The other single-wheel probes remain independent.
+        const motorFaults=[];
         climbed=[];
         for(let i=0;i<4;i++){const name=names[i],pat=[0,0,0,0],m={name,label:label(i),breakaway:NaN,amps:NaN,ampsRef:NaN,by:null};pat[i]=1;climbed.push(m);o.onWheel?.(name,'testing');
           for(const [k,p] of LIMITS.ladder.entries()){say(k===0?`Turning the ${label(i).toLowerCase()} motor at ${pct(p)}.`:`The ${label(i).toLowerCase()} motor did not turn. Trying ${pct(p)}.`);
             const r=await pulse(pat,LIMITS.pulseS,p,{climb:true}),f=observeEncoder(i,r);
             if(p===LIMITS.ladder[0]){enc[name]=f;m.ampsRef=r.amps[name];}else if(f.seen==='own')enc[name]=f;
-            const bad=CT.encoderProblem(name,label(i),f);if(bad){o.onWheel?.(name,'dead');return fail(bad.text,[bad.fault]);}
+            const bad=CT.encoderProblem(name,label(i),f);if(bad){motorFaults.push(bad);break;}
             if(!r.moved)continue;
             Object.assign(m,{breakaway:p,amps:r.amps[name],by:r.moved,e0:r.e0,e1:r.e1});turners.push({pattern:pat,dYaw:r.dYaw,power:p,ran:r.ran});
             const b=await pulse(neg(pat),r.ran,p);turners.push({pattern:neg(pat),dYaw:b.dYaw,power:p,ran:b.ran});
             // The step that turned it grades the wheel. The least power that does, for the drive powers and compensation, lies
             // above the step before: the climb's steps between, each gentler than the one that worked.
             for(const q of k?climbLevels().filter(q=>q>LIMITS.ladder[k-1]+1e-9&&q<p-1e-9):[]){say(`Finding the least power that turns the ${label(i).toLowerCase()} motor: ${pct(q)}.`);
-              const s=await pulse(pat,LIMITS.pulseS,q,{climb:true});if(!s.moved)continue;
-              Object.assign(m,{breakaway:q,amps:s.amps[name],by:s.moved});turners.push({pattern:pat,dYaw:s.dYaw,power:q,ran:s.ran});
+              const s=await pulse(pat,LIMITS.pulseS,q,{climb:true});if(!s.moved||r.moved==='encoder'&&s.moved!=='encoder')continue;
+              Object.assign(m,{breakaway:q,amps:s.amps[name],by:s.moved,e0:s.e0,e1:s.e1});turners.push({pattern:pat,dYaw:s.dYaw,power:q,ran:s.ran});
               const t=await pulse(neg(pat),s.ran,q);turners.push({pattern:neg(pat),dYaw:t.dYaw,power:q,ran:t.ran});break;}
             break;}
-          o.onWheel?.(name,CT.wheelGrade(m.breakaway));await trim(turners);}
+          o.onWheel?.(name,CT.wheelGrade(m.breakaway),m.breakaway);progress.motors=motorHealth(climbed).motors;await trim(turners);}
         await useAxis();health=motorHealth(climbed);
         const dead=climbed.filter(m=>!finite(m.breakaway)),top=pct(LIMITS.ladder.at(-1));
-        if(dead.length)return fail(`${dead.map(m=>`The ${m.label.toLowerCase()} motor (${m.name}) did not turn even at ${top}.`).join(' ')} Check ${dead.length>1?'their power cables, and that nothing jams the wheels':'its power cable, and that nothing jams the wheel'}.`,dead.map(m=>motorFault(m.name,`It did not turn even at ${top}.`,'Check its power cable, and turn the wheel by hand to feel for anything jamming it.')));
+        for(const m of dead){
+          if(motorFaults.some(bad=>bad.fault.part===m.name))continue;
+          const text=`The ${m.label.toLowerCase()} motor (${m.name}) showed no clear movement at ${top}.`;
+          const check='With drive power off, turn the wheel by hand to check for binding. Check its power and encoder cables in Setup → Debug.';
+          motorFaults.push({text:text+' '+check,fault:motorFault(m.name,text,check)});
+        }
         for(const [i,m] of climbed.entries()){
+          if(!finite(m.breakaway))continue;
           const role=encoderRole(m.name);
           if(role==='pod'||role==='none'){encoderEvidence[m.name]={role,status:'unconfirmed'};continue;}
-          const f=enc[m.name].seen==='own'?enc[m.name]:observeEncoder(i,m,3);
-          if(f.seen==='other'){const bad=CT.encoderProblem(m.name,m.label,f);return fail(bad.text,[bad.fault]);}
+          const f=enc[m.name].seen==='own'?enc[m.name]:observeEncoder(i,m);
+          if(f.seen==='other'){motorFaults.push(CT.encoderProblem(m.name,m.label,f));continue;}
           enc[m.name]=f;
           encoderEvidence[m.name]=f.seen==='own'?{role:'drive',status:'observed',sign:encoderSigns[m.name]}:{role,status:'unavailable'};
         }
+        if(motorFaults.length)return measuredFault(motorFaults.map(bad=>bad.text).join(' '),motorFaults.map(bad=>bad.fault));
         await useAxis();
         const record={axis:axisNow,motors:health.motors,encoders:structuredClone(encoderEvidence)};
         const verified=validReusableCheck('motor-encoder',record,names,o.encoderRoles);
@@ -593,14 +628,14 @@
       if(checks.includes('wheel-map')){
         begin('wheel-map');enter('corners');
         if(!names.every(n=>encoderEvidence[n]?.role==='drive'&&encoderEvidence[n].status==='observed'))
-          return fail('Torque needs all four drive encoders counting to find which motor is on each wheel. Plug each drive motor’s encoder cable in beside its power cable, then run it again.');
+          return measuredFault('Torque needs all four drive encoders counting to find which motor is on each wheel. Plug each drive motor’s encoder cable in beside its power cable, then run it again.');
         const Pw=drivePowers(climbed.map(m=>m.breakaway)),Tw=pulseFor(Math.max(...Pw)),pairs=[],back=[],answers=[];let k=0;
         for(let j=1;j<4;j++){for(const s of [1,-1]){const pat=[1,0,0,0];pat[j]=s;say(`Test pulse ${++k} of 6: ${names[0]} and ${names[j]} together.`);
             const r=await pulse(pat,Tw,Pw);pairs.push({j,s,dYaw:r.dYaw,travel:travelOf(r)});back.push({pattern:pat,dYaw:r.dYaw,power:Pw,ran:r.ran});
             const b=await pulse(neg(pat),r.ran,Pw);back.push({pattern:neg(pat),dYaw:b.dYaw,power:Pw,ran:b.ran});}
           await trim(back);}
-        if(headingStill(pairs,still))return fail(IMU_STILL,[{part:o.imuName||'imu',kind:'sensor',fault:'Its heading did not change while the wheels turned.',check:'Turn the robot by hand and watch its yaw.'}]);
-        const found=CT.wheelPairs(pairs,{minYaw:2*threshold(still)});if(!found.ok)return fail(found.text);
+        if(headingStill(pairs,still))return measuredFault(IMU_STILL,[{part:o.imuName||'imu',kind:'sensor',fault:'Its heading did not change while the wheels turned.',check:'Turn the robot by hand and watch its yaw.'}]);
+        const found=CT.wheelPairs(pairs,{minYaw:2*threshold(still)});if(!found.ok)return measuredFault(found.text);
         // These pulses only need the motor names. Take them before asking the driver to watch.
         if(measureDirections)rows=await measureYawPatterns(Pw,Tw);
         const WORDS={go:['Which way did the robot just go?',[['front','Toward its front'],['back','Toward its back'],['left','To its left'],['right','To its right'],['none','It hardly moved']]],
@@ -621,15 +656,15 @@
         };
         const HARDLY='The robot hardly moved, so Torque could not tell which motor is on each wheel. Check that the wheels are on the floor and turn freely, then run it again.';
         let list=CT.wheelLayouts(found);
-        for(let a;list.length>1&&(a=CT.wheelAsk(list));){const answer=await tried(a.pattern,a.kind);if(answer==='none')return fail(HARDLY);
+        for(let a;list.length>1&&(a=CT.wheelAsk(list));){const answer=await tried(a.pattern,a.kind);if(answer==='none')return measuredFault(HARDLY);
           answers.push({move:a.move,answer});list=CT.wheelNarrow(list,a.pattern,a.kind,answer);}
-        if(list.length!==1)return fail(CT.WHEEL_FAIL);
+        if(list.length!==1)return measuredFault(CT.WHEEL_FAIL);
         // Then the layout's own forward, slide right and left turn, so a wrong answer above stops here (CT.WHEEL_CHECK).
         for(const [move,kind,want] of CT.WHEEL_CHECK){
           const pattern=CT.wheelPattern(list[0],move);
           const imu=kind==='turn'&&o.verifiedLeftAxis===axisNow?await measuredTurn(pattern):null;
-          const answer=imu||await tried(pattern,kind);if(answer==='none')return fail(HARDLY);
-          answers.push({move,answer,check:true,...(imu?{source:'imu'}:{})});if(answer!==want)return fail(CT.WHEEL_WRONG);}
+          const answer=imu||await tried(pattern,kind);if(answer==='none')return measuredFault(HARDLY);
+          answers.push({move,answer,check:true,...(imu?{source:'imu'}:{})});if(answer!==want)return measuredFault(CT.WHEEL_WRONG);}
         const lay=list[0],order=SLOTS.map(s=>lay.at.indexOf(s.key)),was=names.slice();
         wheelMap={wheels:SLOTS.map((s,i)=>({key:s.key,label:s.label,name:was[order[i]],forward:lay.f[order[i]]})),imuFlipped:lay.imu===-1,
           moved:order.some((m,i)=>m!==i),before:was,answers,pairs:pairs.map(p=>({...p,dYaw:+p.dYaw.toFixed(2)})),across:found.still.map(x=>finite(x)?+x.toFixed(2):x)};
@@ -646,32 +681,32 @@
         probing='directions';begin('directions');enter('hub');
         rows??=await measureYawPatterns(P,T);
         sel=select(rows,still,'full');
-        if(!sel.ok&&headingStill(rows,still))return fail(IMU_STILL,[{part:o.imuName||'imu',kind:'sensor',fault:'Its heading did not change while the wheels turned.',check:'Turn the robot by hand and watch its yaw.'}],{rows,still,drive});
-        if(!sel.ok)return fail(sel.text,[],{rows,still,drive});
+        if(!sel.ok&&headingStill(rows,still))return measuredFault(IMU_STILL,[{part:o.imuName||'imu',kind:'sensor',fault:'Its heading did not change while the wheels turned.',check:'Turn the robot by hand and watch its yaw.'}],{rows,still,drive});
+        if(!sel.ok)return measuredFault(sel.text,[],{rows,still,drive});
         d=derive(sel.R,kind);
         const cw=[],ccw=[],turn=async p=>{const r=await pulse(p,T,P);return {pattern:p,dYaw:r.dYaw,power:P,ran:r.ran};};
         for(let i=0;i<2;i++){say('Turning clockwise to check.');const a=await turn(d.cw);cw.push(a.dYaw);say('Turning counter-clockwise to check.');const b=await turn(d.ccw);ccw.push(b.dYaw);await trim([a,b]);}
         turners2=[{pattern:d.cw,dYaw:cw[0],power:P,ran:T},{pattern:d.ccw,dYaw:ccw[0],power:P,ran:T}];
         // Forward, and the one question about it: the IMU's way up, so every motor's way round. The wheel finder has answered it.
         if(wheelMap){const F=wheelMap.wheels.map(w=>w.forward),same=F.every((f,i)=>f===d.forward[i]),opposite=F.every((f,i)=>f===-d.forward[i]);
-          if(!(same||opposite)||opposite!==wheelMap.imuFlipped)return fail('The drive directions do not agree with where Torque found each motor. Check that nothing slipped, then run it again.');
+          if(!(same||opposite)||opposite!==wheelMap.imuFlipped)return measuredFault('The drive directions do not agree with where Torque found each motor. Check that nothing slipped, then run it again.');
           if(opposite){flip=true;d=flipped(d);}
           await move('forward','Drive forward',d.forward);}
         else{await watchMove('go');await move('forward','Drive forward',d.forward);
           if((await asked('Did the robot just drive toward its front?'))==='no'){flip=true;d=flipped(d);await watchMove('go');await move('forward','Drive forward',d.forward);
-            if((await asked('Did it drive toward its front this time?'))!=='yes')return fail('The robot did not drive toward its front either way. A motor named for a left wheel may be on a right wheel: check which motor is on each wheel in Calibrate → Electronics.');}}
+            if((await asked('Did it drive toward its front this time?'))!=='yes')return measuredFault('The robot did not drive toward its front either way. A motor named for a left wheel may be on a right wheel: check which motor is on each wheel in Calibrate → Electronics.');}}
         await move('reverse','Drive backward',d.reverse);await trim(turners2);
         // A slide to the right, and which way it went: front and back on each side (DeckChassisTune.slideNext). The wheel finder
         // has put every motor on its wheel already.
         for(;!wheelMap;){await watchMove('go');await move('right','Slide right',d.right);
           const a=await asked('Which way did the robot just go?',[['right','To its right'],['left','To its left'],['none','It hardly moved']]);
           await move('left','Slide left',d.left);await trim(turners2);
-          const nx=CT.slideNext(slide,a);slide=nx.state;if(nx.done)break;if(nx.fail)return fail(CT.SLIDE_FAIL);
+          const nx=CT.slideNext(slide,a);slide=nx.state;if(nx.done)break;if(nx.fail)return measuredFault(CT.SLIDE_FAIL);
           for(const side of nx.swap){names.splice(0,4,...CT.swapSide(names,side));P.splice(0,4,...CT.swapSide(P,side));const F=CT.swapSide(d.forward,side);d=derive([F[0],-F[1],F[2],-F[3]],kind);const at=swaps.indexOf(side);if(at>=0)swaps.splice(at,1);else swaps.push(side);}
           say('Trying the front and back motors the other way round.');}
         say('Comparing the hub’s facing with Setup → Mechanisms.');
         turns={cw:flip?ccw.map(x=>-x):cw,ccw:flip?cw.map(x=>-x):ccw};
-        const direction=validate(turns,still,sel);if(!direction.ok)return fail(direction.problems.join(' '));
+        const direction=validate(turns,still,sel);if(!direction.ok)return measuredFault(direction.problems.join(' '));
         finish();
         probing=null;
         const record={names:names.slice(),signs:d.signs.slice(),axis:axisNow,imuFlipped:flip,headingSign:(o.headingSignFor?.(axisNow)||1)*(flip?-1:1),turns,selection:{margin:Math.min(4,sel.margin),pair:sel.pair}};
@@ -757,15 +792,15 @@
       for(const id of ['motor-encoder','directions'])if(!o.checks?.includes(id)&&validReusableCheck(id,o.reused?.[id],names,o.encoderRoles))reused[id]=o.reused[id];
       const {checks,problem}=normalizeChecks(o.checks,{reused}),partial=CHECKS.some(c=>!c.optIn&&!checks.includes(c.id));
       const checkResults=Object.fromEntries(CHECKS.map(c=>[c.id,checks.includes(c.id)?'not-run':reused[c.id]?'reused':'skipped']));
-      const scope={checks,checkResults,partial};
+      const scope={checks,checkResults,partial},progress={};
       if(problem)return {ok:false,text:problem,...scope};
       poweredRun=checks.some(id=>id!=='imu-still');
       const off=o.listen?.(frame);
-      try{return {...await general(checks,checkResults,reused),...scope};}
+      try{return {...await general(checks,checkResults,reused,progress),...scope};}
       catch(e){if(e?.end){
         const stopped=/^Stopped/.test(e.message),active=checks.find(id=>checkResults[id]==='running');
         if(active)checkResults[active]=stopped?'stopped':'failed';
-        return {ok:false,stopped,text:`${e.message} Chassis settings were kept.`,log,...scope};
+        return {ok:false,stopped,text:`${e.message} Chassis settings were kept.`,lastAction:phase,log,...progress,...scope};
       }throw e;}
       finally{off?.();sendStop();}}
     async function sample(pattern,seconds,power){t0=now();poweredRun=true;const off=o.listen?.(frame);
@@ -798,7 +833,7 @@
     try{await clock.wait(400);// still first, so the turn is measured from rest
       if(!samples.length)return {ok:false,text:'Torque Debug sends no readings, so Torque cannot watch the turn.'};
       const s0=clock.now();armed=true;let stopped=null;
-      try{while(clock.now()-s0<capS){if(stopPressed){stopped='Stopped.';break;}if(o.away?.()){stopped='Stopped: Torque was hidden or Calibrate was left.';break;}if(!link.running()){stopped='Stopped: the link to Torque Debug dropped.';break;}
+      try{while(clock.now()-s0<capS){if(stopPressed){stopped='Stopped.';break;}if(o.away?.()){stopped='Stopped: Torque was hidden or Calibrate was left. Keep Calibrate visible and run the check again.';break;}if(!link.running()){stopped='Stopped: the link to Torque Debug dropped.';break;}
           const m=o.measure(samples);if(m.turned>=turnDeg)break;if(m.turned>LIMITS.awayDeg){stopped='Stopped: the robot turned too far.';break;}
           if(!sendPowers()){stopped='Stopped.';break;}await clock.wait(LIMITS.tickMs);}}
       finally{sendStop();}

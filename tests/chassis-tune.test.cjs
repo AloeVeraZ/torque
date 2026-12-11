@@ -79,7 +79,7 @@ test('a turn from the IMU’s fused orientation, about each of the hub’s own a
   for(let k=0;k<50;k++){w.feed(at(0),k*.02);y(at(0),k*.02);}assert.equal(w.sums().X,0);assert.equal(y(at(0),1.1),0,'raw rates are not added up when the orientation is there');
   assert.ok(Math.abs(y(at(15),1.2)-15)<1e-9,'a real turn about X counts');});
 
-test('Motor and encoder response: each motor at 20 %, a stiff one at 50 %, a jammed one at 80 %, and each wheel as it goes',async()=>{
+test('Motor and encoder response: each motor at 20 %, a stiff one at 50 %, a motor that needs full power, and each wheel as it goes',async()=>{
   const grades=[],s=setup({reverse:[],friction:{frontLeft:.1,frontRight:.3,backLeft:.1,backRight:.75}},{more:{checks:['motor-encoder'],onWheel:(n,g)=>grades.push(`${n} ${g}`)}});
   const r=await s.run.go();assert.ok(r.ok,r.text);
   assert.deepEqual(grades,['lf testing','lf free','rf testing','rf stiff','lb testing','lb free','rb testing','rb bad']);
@@ -87,9 +87,21 @@ test('Motor and encoder response: each motor at 20 %, a stiff one at 50 %, a jam
   assert.deepEqual(NAMES.map(n=>r.motors[n].breakaway),[.2,.4,.2,.8]);assert.ok(s.said.includes('Finding the least power that turns the front right motor: 30 %.'),s.said.join('\n'));
   assert.ok(s.said.includes('The back right motor did not turn. Trying 50 %.')&&s.said.includes('The back right motor did not turn. Trying 80 %.'),s.said.join('\n'));
   assert.equal(I.validReusableCheck('motor-encoder',{axis:'Z',motors:r.motors,encoders:r.evidence.encoders},NAMES),true,'the 50 % and 80 % steps are kept like any other');
-  const g2=[],dead=setup({reverse:[],friction:{backRight:.95}},{more:{checks:['motor-encoder'],onWheel:(n,g)=>g2.push(`${n} ${g}`)}}),d=await dead.run.go();
-  assert.equal(d.ok,false);assert.match(d.text,/The back right motor \(rb\) did not turn even at 80 %\./);assert.equal(g2.at(-1),'rb dead');
+  const g2=[],dead=setup({reverse:[],friction:{backRight:1}},{more:{checks:['motor-encoder'],onWheel:(n,g)=>g2.push(`${n} ${g}`)}}),d=await dead.run.go();
+  assert.equal(d.ok,false);assert.match(d.text,/The back right motor \(rb\) showed no clear movement at 100 %\./);assert.equal(g2.at(-1),'rb dead');assert.equal(d.recoverable,true);
+  assert.deepEqual(d.log.filter(p=>p.pattern==='000+'&&'moved' in p).map(p=>p.power),I.LIMITS.ladder);
+  const stiff=setup({reverse:[],friction:{frontLeft:.91}},{more:{checks:['motor-encoder'],
+    motorsOn:async()=>({ok:false,off:['lf']})}});
+  const recovered=await stiff.run.go();assert.ok(recovered.ok,recovered.text);
+  assert.equal(recovered.motors.lf.breakaway,1);assert.equal(recovered.motors.lf.movedBy,'encoder');
   assert.deepEqual([.1,.2,.3,.5,.51,.8,NaN].map(CT.wheelGrade),['free','free','stiff','stiff','bad','bad','dead']);});
+
+test('a MotionModule bench limit ends the probe before sending a clipped command',async()=>{
+  const s=setup({friction:{frontLeft:.8}},{more:{checks:['motor-encoder'],imuKind:'module',pulseMax:.5}});
+  const result=await s.run.go();
+  assert.equal(result.stopped,true);assert.match(result.text,/MotionModule bench test.*50 %/);
+  assert.ok(result.log.every(p=>p.power<=.5));assert.ok(!result.recoverable);
+});
 
 test('front and back from a slide: one side, both sides, never',()=>{
   assert.deepEqual(CT.swapSide(['a','b','c','d'],'left'),['c','b','a','d']);assert.deepEqual(CT.swapSide(['a','b','c','d'],'right'),['a','d','c','b']);
@@ -245,7 +257,7 @@ test('a whole run stays on a 2 × 2 block of tiles, started in its middle',async
 
 test('an encoder on another motor’s port stops the checks and names both',async()=>{
   const s=setup({reverse:[]});const values=s.robot.values;s.robot.values=()=>{const v=values();const a=v['m:lf:pos'];v['m:lf:pos']=v['m:rb:pos'];v['m:rb:pos']=a;return v;};
-  const r=await s.run.go();assert.equal(r.ok,false);assert.match(r.text,/Torque powered the front left motor \(lf\) and saw counts on the port of rb\./);assert.equal(r.faults[0].part,'lf');assert.deepEqual(r.phases,['checks','wheels']);});
+  const r=await s.run.go();assert.equal(r.ok,false);assert.match(r.text,/Torque powered the front left motor \(lf\) and saw counts on the port of rb\./);assert.deepEqual(r.faults.map(f=>f.part),['lf','rb']);assert.equal(r.recoverable,true);assert.equal(r.evidence.encoders.rf.status,'observed');assert.deepEqual(r.phases,['checks','wheels']);});
 
 test('the hub on its side in the robot, Setup says flat: the turns are read on the axis that turned',async()=>{
   const s=setup({reverse:[]},{imu:{axis:'Y',sign:1}});const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(r.axis,'Y');assert.equal(r.hub.agree,false);assert.match(r.hub.text,/USB ports face Top/);});
@@ -279,16 +291,19 @@ test('optional drive feedback and a configured silent pod preserve the motor and
 });
 
 test('drive reference uses one bounded hub pulse and rejects interruption before accepting samples',async()=>{
-  for(const scenario of ['complete','stale','disconnected','cancelled']){
+  for(const scenario of ['complete','stale','replayed','disconnected','cancelled','current-cut','old-hub']){
     const sent=[],encoder=[0,0,0,0];
     let listener=null,pulse=null,linked=true,frameTime=0;
     const values=()=>({...Object.fromEntries(NAMES.map((n,i)=>[`m:${n}:pos`,encoder[i]])),'i:imu:yaw':0,'i:imu:age':0});
     const clock=clockOf(dt=>{
       frameTime+=dt;
+      if(pulse&&clock.now()-pulse.at<=.1)pulse.frameStamp=frameTime*1000;
       if(pulse&&clock.now()-pulse.at>.1){
         if(scenario==='stale')return;
+        if(scenario==='replayed'){listener?.({t:pulse.frameStamp},values());return;}
         if(scenario==='disconnected'){linked=false;return;}
         if(scenario==='cancelled')run.stop();
+        if(scenario==='current-cut')listener?.({t:frameTime*1000},{...values(),'m:lf:cut':1});
       }
       if(pulse&&!pulse.done){
         if(clock.now()-pulse.at>=.49)pulse.done=true;
@@ -299,19 +314,24 @@ test('drive reference uses one bounded hub pulse and rejects interruption before
     });
     const link={running:()=>linked,values,send(line){
       sent.push(line);
-      if(line.startsWith('A\t'))pulse={id:Number(line.split('\t')[1]),at:clock.now(),done:false,samples:[]};
+      if(line.startsWith('A\t'))pulse={id:Number(line.split('\t')[1]),at:clock.now(),frameStamp:undefined,done:false,samples:[]};
       return linked;
     }};
     const run=I.createRun({general:true,boundedPulse:true,link,listen:fn=>{listener=fn;return ()=>{listener=null;};},clock,
-      names:NAMES,imuName:'imu',imuKind:'hub',yaw:I.yawReader('hub','imu')});
-    const r=await run.sample([1,1,1,1],.5,.25);
+      names:NAMES,imuName:'imu',imuKind:'hub',pulseMax:scenario==='old-hub'?.85:1,yaw:I.yawReader('hub','imu')});
+    const r=await run.sample([1,1,1,1],.5,scenario==='old-hub'?.9:.25);
+    if(scenario==='old-hub'){assert.equal(r.ok,false);assert.match(r.text,/current Torque Debug/);assert.ok(sent.every(s=>s==='X'));continue;}
     assert.equal(r.ok,scenario==='complete',r.text);
     assert.equal(sent.filter(s=>s.startsWith('A\t')).length,1);
     assert.match(sent[0],/^A\t\d+\t500\timu:imu\tlf\t0\.250/);
     assert.ok(sent.slice(1).every(s=>s==='X'));
     assert.equal(listener,null);
     if(r.ok){assert.equal(r.ran,.5);assert.ok(r.e1.every((x,i)=>x>r.e0[i]));assert.ok(r.trace.length>4);}
-    else assert.equal(r.stopped,true);
+    else{
+      assert.equal(r.stopped,true);
+      if(scenario==='current-cut')assert.match(r.text,/cut power to lf/);
+      if(scenario==='stale'||scenario==='replayed')assert.match(r.text,/live readings from Torque Debug stopped.*Setup → Debug/);
+    }
   }
 });
 

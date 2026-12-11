@@ -106,7 +106,7 @@
 
   // ---------------------------------------------------------------- limits
   const LIMITS={
-    maxPower:.85,      // the climb's limit: no power above this is ever sent
+    maxPower:1,      // the climb's limit: no power above this is ever sent
     climbFrom:.2,climbStep:.1, // a single motor's burst climbs from this, a step at a time (DeckImuDriveCal.climbLevels)
     clearIn:2,clearDeg:6, // a climbing burst ends once the camera sees it moved this far
     testPower:.25,     // the together moves and IMU turns (each motor at least the least power that moved it)
@@ -316,7 +316,9 @@
     // Only two fresh poses close together say how it moves: anything older (the pause after a burst) counts as still.
     function velocity(){const a=trail.at(-2),b=trail.at(-1);if(!a||!b||b.t<=a.t||b.t-a.t>.3||now()-b.t>.3)return {vx:0,vy:0};return {vx:(b.x-a.x)/(b.t-a.t),vy:(b.y-a.y)/(b.t-a.t)};}
     function look(){const p=pose();if(p&&(!trail.length||p.t>trail.at(-1).t)){trail.push({t:p.t,x:p.x,y:p.y,heading:p.heading});if(trail.length>60)trail.shift();}latest=p;return p;}
-    function check(start,seconds,stallCheck,wallFrom){const p=look();return stopReason({stopPressed,away:!!o.away?.(),linkUp:!!link.running(),pose:p,now:now(),home,velocity:velocity(),start,seconds,trail,poweredFor:now()-start,stallCheck,size,wallFrom,lostS:o.lostS});}
+    function check(start,seconds,stallCheck,wallFrom){const v=link.values?.()||{},cut=names.find(n=>v[`m:${n}:cut`]);
+      if(cut)return {why:'current',text:`Stopped: the current limit cut power to ${cut}. Switch off the robot and check that its wheel and gears turn freely.`};
+      const p=look();return stopReason({stopPressed,away:!!o.away?.(),linkUp:!!link.running(),pose:p,now:now(),home,velocity:velocity(),start,seconds,trail,poweredFor:now()-start,stallCheck,size,wallFrom,lostS:o.lostS});}
 
     // One burst: the powers sent every tick for `seconds`, every stop check asked before each send, then everything off
     // and LIMITS.settleS still (twice that after half power or more). While it runs, `step` may change the powers (driving
@@ -367,7 +369,7 @@
     // can be, then the team is asked to put the robot back and press Continue.
     async function handle(stopped,raw,ran){log.push({step:'stop',why:stopped.why});
       // Stop pressed while another stop (a lost tag, a wall) was being dealt with ends the run too: never a Continue prompt after Stop.
-      if(stopPressed||['stop','away','link'].includes(stopped.why))throw Object.assign(Error(stopPressed?'Stopped.':stopped.text),{end:true});
+      if(stopPressed||['stop','away','link','current'].includes(stopped.why))throw Object.assign(Error(stopPressed?'Stopped.':stopped.text),{end:true});
       if(stopped.why!=='lost')await undo(raw,ran);
       if(assign&&!stopPressed)await goHome();
       if(nearHome(home,look(),LIMITS.readyIn,LIMITS.readyDeg))return;
@@ -388,7 +390,7 @@
       const until=(raw,from)=>p=>p&&from&&(distance(from,p)>=LIMITS.clearIn||Math.abs(wrap(p.heading-from.heading))>=LIMITS.clearDeg)?null:raw;
       const one=raw=>{const from=look();return burst(raw,burstFor(Math.abs(Object.values(raw)[0])),{step:until(raw,from)});};
       for(const name of names){const label=SLOTS.find(s=>o.guess?.[s.key]===name)?.label,m={name,label:label||name,breakaway:NaN,amps:NaN,ampsRef:NaN,by:null};climbed.push(m);
-        for(const p of IMU().climbLevels().map(x=>Math.min(x,LIMITS.maxPower))){say(`Moving the motor named ${name} by itself, at ${Math.round(p*100)} %.`);await ready();const raw={[name]:p};
+        for(const p of IMU().climbLevels().filter(x=>x<=(o.maxPower??LIMITS.maxPower))){say(`Moving the motor named ${name} by itself, at ${Math.round(p*100)} %.`);await ready();const raw={[name]:p};
           // A stop (a wall, the tag lost) is undone or the team puts the robot back, and the burst is tried once more.
           let r=await one(raw);
           if(r.stopped){await handle(r.stopped,raw,r.ran);r=await one(raw);if(r.stopped)await handle(r.stopped,raw,r.ran);}
@@ -440,14 +442,17 @@
       try{
         // Every drive motor draws current first. Its pulses can nudge the robot, so home is where it is once it is still again.
         say('Checking that every drive motor is on.');
-        const on=await IMU().motorsOn(names,Object.fromEntries(SLOTS.map(s=>[o.guess?.[s.key],s.label]).filter(([n])=>n)),o.host);
-        if(!on.ok)return {ok:false,text:`${on.text} Nothing was changed.`,log,faults:(on.off||[]).map(n=>({part:n,kind:'motor',fault:'It draws no current.',check:'Check its power cable and that it is in the port Setup → Configure says.'}))};
+        const cut=names.find(n=>link.values?.()?.[`m:${n}:cut`]);
+        if(cut)throw Object.assign(Error(`Stopped: the current limit cut power to ${cut}. Switch off the robot and check that its wheel and gears turn freely.`),{end:true});
+        const on=await IMU().motorsOn(names,Object.fromEntries(SLOTS.map(s=>[o.guess?.[s.key],s.label]).filter(([n])=>n)),o.host,()=>!stopPressed&&!o.away?.()&&link.running());
+        if(!on.ok&&!on.off?.length)return {ok:false,stopped:true,text:`${on.text} Nothing was changed.`,log};
         if(stopPressed)throw Object.assign(Error('Stopped.'),{end:true});
         const p=on.skipped?look():await settled(now());if(!p)return {ok:false,text:'The camera cannot see the robot’s tag.'};
         home={x:p.x,y:p.y,heading:p.heading};
         const still=o.imu?await imuStill():null;
         const s=await singles();health=IMU().motorHealth(s.climbed);
-        if(s.quiet.length)return {ok:false,text:`${s.quiet.map(n=>`The motor named ${n} made no motion, even at ${Math.round(LIMITS.maxPower*100)} %.`).join(' ')} It may be unplugged, on another port than Setup → Configure says, or its wheel jammed. Fix it and start again. Nothing was changed.`,log,...health,
+        if(s.quiet.length&&o.maxPower<LIMITS.maxPower)return {ok:false,text:`The camera could not confirm movement from ${s.quiet.join(', ')} at the controller’s ${Math.round(o.maxPower*100)} % limit. Update MotionModule to a version that can switch programs, then reconnect and run this check again.`,log,...health};
+        if(s.quiet.length)return {ok:false,text:`${s.quiet.map(n=>`The camera saw no robot movement from the motor named ${n}, even at ${Math.round(LIMITS.maxPower*100)} %.`).join(' ')} It may be unplugged, on another port than Setup → Configure says, or its wheel jammed. Fix it and start again. Nothing was changed.`,log,...health,
           faults:s.quiet.map(n=>({part:n,kind:'motor',fault:`It made no motion, even at ${Math.round(LIMITS.maxPower*100)} %.`,check:'Check its power cable and port, and turn the wheel by hand to feel for anything jamming it.'}))};
         const fit=fitAssignment(wheels,names,s.obs,o.guess);assign={roles:fit.roles,signs:fit.signs};
         say('Driving back to where it started.');await goHome();
@@ -755,7 +760,7 @@
     // General chassis tuning's checks as a list, each marked once it has run: ✓ passed, – stopped or needs a retry, ✗ failed or
     // skipped. After a run each can be run again on its own (rerun); the rows outside that run keep their marks (kept).
     const FOR_PHASE={checks:'imu-still',wheels:'motor-encoder',corners:'wheel-map',hub:'directions',moves:'sample-moves',turn:'turn',xy:'encoder-speed'};
-    const MARK={done:['✓','passed'],stopped:['–','stopped'],incomplete:['–','needs a retry'],failed:['✗','failed'],skipped:['✗','skipped']};
+    const MARK={done:['✓','passed'],stopped:['–','stopped'],incomplete:['–','needs a retry'],failed:['✗','failed'],skipped:['–','skipped'],blocked:['–','waiting for a check']};
     const passiveSensor=id=>id.startsWith('device-');
     function phaseRows(){const base=TUNE()?.PHASES||[],ch=H().chassis?.(mode()),failed=result&&!result.ok&&!running,single=!!lastOptions.single,L=single?listOptions:lastOptions;
       const tests=(L.tests||[]).map(t=>({id:'test:'+t,label:testTitle(t),test:t}));
@@ -766,22 +771,42 @@
         (lastOptions.odometry||[]).some(id=>passiveSensor(id)?x.id==='devices':x.id==='odometry'));
       const rows=P.filter(x=>!L.checks||!FOR_PHASE[x.id]||L.checks.includes(FOR_PHASE[x.id])).map(x=>{
         const label=IMU().CHECKS.find(c=>c.id===FOR_PHASE[x.id])?.label||x.label;
-        if(!inRun(x))return {id:x.id,label,state:kept[x.id]||'todo'};
-        if(x.test)return {id:x.id,label,state:testStates[x.test]||(x.id===phaseNow&&running?'now':'todo')};
+        if(!inRun(x))return kept[x.id]?{...kept[x.id]}:{id:x.id,label,state:'todo'};
         const now=x.id===phaseNow,seen=x.id==='odometry'?!!result?.odometry?.ok:x.id==='results'&&(lastOptions.odometry?.length||lastOptions.tests?.length)?!!result?.ok:phasesDone.includes(x.id);
         const missingXY=result?.evidence?Object.values(result.evidence.encoders||{}).filter(e=>e.role==='drive'&&e.status==='observed').length<4:ch?.imuKind==='module';
         const skipped=x.id==='xy'&&(ch?.imuKind==='module'||phasesDone.includes('xy')&&missingXY);
-        const incomplete=result?.checkResults?.[FOR_PHASE[x.id]]==='incomplete'||x.id==='turn'&&result?.ok&&(!result.turn?.best||result.turn.relative?.turns.some(t=>!t.settled));
-        return {id:x.id,label,state:skipped?'skipped':incomplete?'incomplete':now&&failed?(result.stopped?'stopped':'failed'):now&&running?'now':seen?'done':'todo'};});
-      // After one check run again, Results passes once no other row is unrun, stopped or failed, as at the end of a full run.
+        const incomplete=x.id==='turn'&&result?.ok&&(!result.turn?.best||result.turn.relative?.turns.some(t=>!t.settled));
+        const checkState=result?.checkResults?.[FOR_PHASE[x.id]];
+        const reported=({failed:'failed',stopped:'stopped',incomplete:'incomplete',completed:'done',unavailable:'skipped',blocked:'blocked',skipped:'skipped'})[checkState];
+        const state=result?.phaseStates?.[x.id]||(x.test?testStates[x.test]:reported)||(
+          now&&failed&&!result.phaseStates?(result.stopped?'stopped':'failed'):now&&running?'now':skipped?'skipped':incomplete?'incomplete':seen?'done':'todo');
+        let issue=result?.phaseIssues?.[x.id]||'';
+        if(!issue&&['failed','stopped','skipped','incomplete'].includes(state)){
+          const test=(result?.tests||[]).find(t=>t.id===x.test);
+          if(test)issue=test.problem||test.lines?.at(-1)||'';
+          else if(now&&failed)issue=[result.text,...(result.faults||[]).map(f=>f.check)].filter(Boolean).join(' ');
+          else if(x.id==='wheels')issue='Torque could not verify every drive encoder. Check that each encoder cable is plugged in beside its motor cable, then run this check again.';
+          else if(x.id==='xy')issue='Wheel speed needs four working drive encoders. Check the selected ports in Setup → Configure and run Motor and encoder response again.';
+          else if(x.id==='turn')issue=result?.turn?.problem||'The turns did not settle within the target angle. Check that the wheels turn freely and rerun Turn tuning.';
+        }
+        const hint=issue||(x.id==='wheels'&&state==='done'?result?.notes?.join(' '):'');
+        return {id:x.id,label,state,issue,hint,run:result};});
+      // Recompute dependencies on every retry so fixing a prerequisite immediately makes its waiting checks available.
+      for(const check of IMU().CHECKS){
+        const row=rows.find(x=>FOR_PHASE[x.id]===check.id);
+        if(!row||row.state!=='todo')continue;
+        const prerequisite=rows.find(x=>check.requires.includes(FOR_PHASE[x.id])&&['failed','stopped','blocked'].includes(x.state));
+        if(prerequisite){row.state='blocked';row.derivedBlock=true;row.issue=`This check needs ${prerequisite.label}. Open that check for the cause, then run it again after fixing the problem.`;}
+      }
       const end=rows.find(r=>r.id==='results');if(single&&end)end.state=!running&&result?.ok&&rows.every(r=>r===end||['done','skipped','incomplete'].includes(r.state))?'done':'todo';
       return rows;}
-    const phaseList=()=>`<div data-fca-phases><h3>Checks for this run</h3><ol class="cal-phase-list">${phaseRows().map((x,i)=>{
-      const [mark,word]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],verb=x.state==='todo'?'Run':'Run again';
-      const again=!running&&x.id!=='results'&&(result||lastOptions.single)?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}">${verb}</button>`:'';
-      const open=!running&&x.state!=='todo'&&!!checkDetail(x.id),on=open&&picked===x.id;
-      const name=open?`<button type="button" class="text-button" data-fca-detail="${x.id}" aria-pressed="${on}">${esc(x.label)}</button>`:`<span>${esc(x.label)}</span>`;
-      return `<li data-phase="${x.id}" data-state="${x.state}"${x.state==='now'?' aria-current="step"':''}${on?' data-picked':''}><span class="fca-mark" aria-hidden="true">${mark}</span><div class="fca-phase-name">${name}<small>${word}</small></div>${again}</li>`;}).join('')}</ol>${result&&!running&&phaseRows().some(x=>x.state!=='todo'&&checkDetail(x.id))?'<p class="hint" data-fca-detail-hint>Select a finished check to see what it measured.</p>':''}</div>`;
+    function phaseList(){const rows=phaseRows();
+      return `<div data-fca-phases><h3>Checks for this run</h3><ol class="cal-phase-list">${rows.map((x,i)=>{
+        const [mark,word]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],verb=['todo','blocked'].includes(x.state)?'Run':'Run again';
+        const again=!running&&x.id!=='results'&&(result||lastOptions.single)?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}">${verb}</button>`:'';
+        const open=(!running||x.issue)&&x.state!=='todo'&&!!checkDetail(x.id,x),on=open&&picked===x.id;
+        const name=open?`<button type="button" class="text-button" data-fca-detail="${x.id}" aria-pressed="${on}">${esc(x.label)}</button>`:`<span>${esc(x.label)}</span>`;
+        return `<li data-phase="${x.id}" data-state="${x.state}"${x.issue||x.hint?` title="${esc(x.issue||x.hint)}"`:''}${x.state==='now'?' aria-current="step"':''}${on?' data-picked':''}><span class="fca-mark" aria-hidden="true">${mark}</span><div class="fca-phase-name">${name}<small>${word}</small></div>${again}</li>`;}).join('')}</ol>${result&&!running?'<p class="hint" data-fca-detail-hint>Select a check to see its readings or troubleshoot a problem.</p>':''}</div>`;}
     // One check again, with the checks it needs that have no saved result.
     function rerun(id){const check=FOR_PHASE[id];
       if(id.startsWith('test:')){void start({checks:[],tests:[id.slice(5)],single:true});return;}
@@ -863,9 +888,9 @@
       const foundList=ok?`<ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul>`:'';
       function foundHint(){return `<p class="hint">${result.partial?'Selected check readings are saved separately from accepted chassis settings.':result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.general?'Calibrate → Electronics and Mechanisms show these checks as done by General chassis tuning.':result.mode==='imu'?'Calibrate → Electronics and Mechanisms show these checks as done.':'Calibrate → Electronics and Mechanisms show these checks as done by the field camera.'}</p>`;}
       // paused: {text, choices: [[answer, label]], resolve}: Continue after a stop, or Yes and No for a question. Stop is always there.
-      const detail=!running&&picked?checkDetail(picked):'';
+      const detail=picked?checkDetail(picked):'';
       if(running)body=`<p role="status" data-fca-status>${esc(said||'Starting…')}</p>${paused?`<p class="notice warn" role="status" data-fca-paused>${paused.observation?`<span data-fca-observation>${esc(paused.observation)}</span> `:''}${esc(paused.text)}</p>${paused.number?`<label>${esc(paused.number)}<input type="number" step="any" inputmode="decimal" required data-fca-number value="${esc(paused.value||'')}"></label>`:''}`:''}
-        <div class="button-row">${paused?paused.choices.map(([a,l],i)=>`<button type="button" class="${i?'secondary':'primary'}" data-fca-answer="${a}">${esc(l)}</button>`).join(''):''}<button type="button" class="${paused?'secondary':'primary'}" data-fca="stop">Stop</button></div>${imuOnly?phaseList():''}`;
+        <div class="button-row">${paused?paused.choices.map(([a,l],i)=>`<button type="button" class="${i?'secondary':'primary'}" data-fca-answer="${a}">${esc(l)}</button>`).join(''):''}<button type="button" class="${paused?'secondary':'primary'}" data-fca="stop">Stop</button></div>${imuOnly?phaseList():''}${aside?'':detail}`;
       else if(ok)body=`${result.general?phaseList():''}${aside?'':detail||`${wheelMapHtml(result)}${result.general?healthHtml(result.health):''}<h3>What Torque found</h3>${foundList}${foundHint()}`}
         <div class="button-row">${undoToken!==null?'<button type="button" class="secondary" data-fca="undo">Undo these changes</button>':''}${managedRun()?'':'<button type="button" class="secondary" data-fca="start">Run it again</button>'}</div>`;
       else{const why=!mec?problems:[...problems,...(pick.refuse?[pick.refuse]:[])];
@@ -874,7 +899,7 @@
           ${result&&!result.ok&&!undone?wheelMapHtml(result):''}
           ${result&&!result.ok&&result.faults?.length?`<div class="button-row"><button type="button" class="secondary" data-fca="debug">Check ${esc(result.faults[0].part)} in Setup → Debug</button></div>`:''}
           ${mec&&!managedRun()?`<div class="button-row"><button type="button" class="primary" data-fca="start"${why.length?' disabled':''}>${result&&!result.ok?'Retry':imuOnly?'Start tuning':'Start automatic calibration'}</button></div>`:''}`;}
-      if(aside)H().runAside(running?null:detail||(ok?`${wheelMapHtml(result)}${foundList}${foundHint()}${result.general?healthHtml(result.health):''}${savedRun(true)}`:result&&!undone?null:savedRun(true)||null));
+      if(aside)H().runAside(running?detail||null:detail||(ok?`${wheelMapHtml(result)}${foundList}${foundHint()}${result.general?healthHtml(result.health):''}${savedRun(true)}`:result&&!undone?null:savedRun(true)||null));
       box.innerHTML=`<h2>${imuOnly?'General chassis tuning':'Automatic calibration'}</h2>${running||!mec||managedRun()||result?.ok&&!undone?'':intro}${body}${imuOnly&&!running?`${aside?'':savedRun()}${mec&&!module?specialistSteps():''}`:''}`;keepFocus();}
     // The wheel finder's answer (result.wheelMap): each wheel's motor, where it is plugged in and its way round in code, with
     // Print and, on a robot, a configuration that names each motor for its wheel (DeckWheelMap, the host's putWheelNames).
@@ -899,7 +924,7 @@
         paint();}}
     // A finished check's own readings (result), shown when its row in the check list is selected: '' when that check left
     // none. Each says what was measured and what the numbers mean, so a person can see why Torque decided what it did.
-    function checkDetail(id){const r=result;if(!r||running)return '';const L=IMU().LIMITS,pc=p=>`${Math.round(p*100)} %`,dg=v=>finite(+v)?`${(Math.abs(v)<.05?0:+v).toFixed(1)}°`:'–';
+    function phaseMeasurements(id,r,issue){const L=IMU().LIMITS,pc=p=>`${Math.round(p*100)} %`,dg=v=>finite(+v)?`${(Math.abs(v)<.05?0:+v).toFixed(1)}°`:'–';
       const say=t=>`<p>${esc(t)}</p>`,list=a=>a.length?`<ul class="fca-results">${a.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:'';
       const table=(head,rows)=>`<table class="cal-table${head?.length>4?' fca-measurements':''}">${head?`<thead><tr>${head.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead>`:''}<tbody>${rows.map(([a,...b])=>`<tr><th scope="row">${a}</th>${b.map((c,i)=>`<td${head?.length>4?` data-label="${esc(head[i+1])}"`:''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
       const wheels=()=>r.roles?SLOTS.map(s=>[s.label,r.roles[s.key]]):Object.entries(r.motors||{}).map(([n,m])=>[m.label||n,n]);
@@ -910,11 +935,11 @@
           say(`Wobble is how far single readings jump about. Torque ignores a turn smaller than ${L.noiseK} times the wobble, and never one under ${L.floorDeg}°. An IMU that wobbles more than ${L.noisyDeg}° at rest is too noisy to use.`);}
       else if(id==='wheels'){const M=r.motors||{},enc=r.evidence?.encoders,kS=r.comp?.kS||{};const rows=wheels().filter(([,n])=>M[n]);if(!rows.length)return '';
         const amps=rows.some(([,n])=>finite(M[n].ampsAtRef));
-        body=table(['Wheel','Motor','Started at','Against the others',...(amps?[`Current at ${pc(L.climbFrom)}`]:[]),...(enc?['Encoder']:[]),'Torque adds to start'],rows.map(([lbl,n])=>{const m=M[n],e=enc?.[n];
-            return [esc(lbl),esc(n),finite(m.breakaway)?`<span class="reading">${pc(m.breakaway)}</span>`:'It did not turn',finite(m.vsOthers?.breakaway)?`${m.vsOthers.breakaway.toFixed(1)} ×`:'–',
-              ...(amps?[finite(m.ampsAtRef)?`${m.ampsAtRef.toFixed(2)} A`:'–']:[]),...(enc?[e?.status==='observed'?'Counted':e?.role==='none'?'None in Setup':'No counts']:[]),kS[n]>0?pc(kS[n]):'Nothing'];}))+
+        body=table(['Wheel','Motor','Started at','Against the others',...(amps?[`Current at ${pc(L.climbFrom)}`]:[]),...(enc?['Encoder']:[]),...(r.comp?['Torque adds to start']:[])],rows.map(([lbl,n])=>{const m=M[n],e=enc?.[n];
+            return [esc(lbl),esc(n),finite(m.breakaway)?`<span class="reading">${pc(m.breakaway)}</span>`:'No movement confirmed',finite(m.vsOthers?.breakaway)?`${m.vsOthers.breakaway.toFixed(1)} ×`:'–',
+              ...(amps?[finite(m.ampsAtRef)?`${m.ampsAtRef.toFixed(2)} A`:'–']:[]),...(enc?[e?.status==='observed'?'Counted':e?.role==='none'?'None in Setup':'No counts']:[]),...(r.comp?[kS[n]>0?pc(kS[n]):'Nothing']:[])];}))+
           (r.notes||[]).map(t=>`<p class="notice warn">${esc(t)}</p>`).join('')+
-          say(`Torque tested each motor at ${L.ladder.map(pc).join(', then ')} until its wheel turned. It then tried the powers in between to find the lowest one that moved it. That is the wheel’s breakaway. It has to beat static friction, the grip that holds a still part in place, in the motor’s gearbox, the bevel gears, the bearings and the rollers on the mat.`)+
+          say(`Torque tried short pulses until each wheel showed movement. Above 70 %, each attempt adds 5 percentage points, up to 100 %. The lowest power that produced a clear response is the measured breakaway. It has to beat static friction, the grip that holds a still part in place, in the motor’s gearbox, the bevel gears, the bearings and the rollers on the mat.`)+
           say('Once a wheel is turning it needs less power, because friction is highest from a stop. A wheel that needs two steps or more above the others has extra resistance: something rubbing, a tight bevel gear, a worn bearing or a bent shaft. Torque gives it more power to start so the robot still drives straight, but fixing it gives the wheel its speed back.')+
           (amps?say(`Current is how hard each motor pulls at ${pc(L.climbFrom)}. A motor that draws much more than the others at the same power is working against more resistance, even when it turns.`):'');}
       else if(id==='corners'){const m=r.wheelMap;if(!m)return '';const was=m.before||[],nm=i=>was[i]||`Motor ${i+1}`;
@@ -948,8 +973,12 @@
           say(`Torque drove short moves forward and sideways at two powers, each just above the least that turns the freest motor, and counted the drive encoders. ${inches?'Inches use the Wheel diameter in Setup → Mechanisms → Chassis.':'With no wheel size these stay in encoder ticks.'}`);}
       else if(id==='odometry'||id==='devices'){const checks=r.odometry?.checks?.filter(c=>!!c.kind===(id==='devices'));if(!checks?.length)return '';const a=odometryLines({...r.odometry,checks});if(!a.length)return '';body=list(a.map(x=>x.text));}
       else if(id==='results'){if(!r.health?.score&&r.health?.score!==0)return '';body=healthHtml(r.health).replace('<h3>Chassis health</h3>','');}
-      else if(id.startsWith('test:')){const t=(r.tests||[]).find(x=>x.id===id.slice(5));if(!t?.lines?.length&&!t?.problem)return '';body=(t.problem?`<p class="notice warn">${esc(t.problem)}</p>`:'')+list(t.lines||[]);}
+      else if(id.startsWith('test:')){const t=(r.tests||[]).find(x=>x.id===id.slice(5));if(!t?.lines?.length&&!t?.problem)return '';body=(t.problem&&t.problem!==issue?`<p class="notice warn">${esc(t.problem)}</p>`:'')+list((t.lines||[]).filter(line=>line!==issue));}
       else return '';
+      return body;}
+    function checkDetail(id,row=phaseRows().find(x=>x.id===id)){const r=row?.run||result;if(!r||running&&!row?.issue)return '';
+      const problem=row?.issue?`<p class="notice warn" data-fca-issue>${esc(row.issue)}</p>`:'';
+      const body=problem+(running?'':phaseMeasurements(id,r,row?.issue));if(!body)return '';
       const title=IMU().CHECKS.find(c=>c.id===FOR_PHASE[id])?.label||TUNE()?.PHASES?.find(x=>x.id===id)?.label||(id.startsWith('test:')?testTitle(id.slice(5)):id==='odometry'?'Marked odometry checks':id==='devices'?'Installed sensor readings':id);
       return `<section class="fca-detail" data-fca-detail-view="${esc(id)}"><h3>${esc(title)}</h3>${body}<div class="button-row"><button type="button" class="secondary" data-fca-detail-close>${r.ok?'Back to what Torque found':'Close'}</button></div></section>`;}
     if(typeof document==='object')document.addEventListener('click',e=>{if(mode()==='imu'&&picked&&e.target.closest('[data-run-found] [data-fca-detail-close]')){const id=picked;picked='';paint();box.querySelector(`[data-fca-detail="${CSS.escape(id)}"]`)?.focus({preventScroll:true});return;}
@@ -957,7 +986,9 @@
     // The chassis health score, its reasons, and that the robot still drives.
     const healthHtml=h=>!h?'':`<h3>Chassis health</h3><p class="fca-health" data-fca-health data-grade="${esc(h.grade)}"><b class="reading">${h.score}</b> out of 100, ${esc(h.grade)}.</p>${h.reasons.length?`<ul class="fca-results" data-fca-health-reasons>${h.reasons.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}<p class="hint">${esc(h.still)}</p>`;
 
-    async function start(options={}){syncTarget();if(!shown||running||H().tunerActive?.())return {ok:false,text:'Calibration is unavailable while another robot procedure is running.'};kept=options.single?Object.fromEntries(phaseRows().map(r=>[r.id,r.state])):{};const startTarget=target(),sameTarget=()=>target()===startTarget;problem='';result=null;undone=false;wheelSaid='';picked='';phaseNow='';phasesDone=[];globalThis.DeckDebugPrompt?.close?.();
+    async function start(options={}){syncTarget();if(!shown||running||H().tunerActive?.())return {ok:false,text:'Calibration is unavailable while another robot procedure is running.'};
+      kept=options.single?Object.fromEntries(phaseRows().map(r=>[r.id,r.derivedBlock?{...r,state:'todo',issue:'',derivedBlock:false}:r])):{};
+      const startTarget=target(),sameTarget=()=>target()===startTarget;problem='';result=null;undone=false;wheelSaid='';picked='';phaseNow='';phasesDone=[];globalThis.DeckDebugPrompt?.close?.();
       const imuOnly=mode()==='imu',ids=imuOnly&&Array.isArray(options.odometry)?[...new Set(options.odometry)]:[];
       const tests=imuOnly&&Array.isArray(options.tests)?HW().catalog.map(t=>t.id).filter(id=>options.tests.includes(id)):[];
       const checkTarget=imuOnly?H().reusableCheckTarget?.():null;
@@ -1067,11 +1098,11 @@
           verifiedLeftAxis:ch.verifiedLeftAxis,headingSignFor:axis=>axis===up.axis||pin?up.sign:1,tune:TUNE(),teleop:TELEOP(),turnGains:CHASSIS().turnGains,link,clock,names,kind:'mecanum',host:H(),robot:H().project?.()?.robot,imuName:ch.imu,
           yaw:IMU().yawReader(pin?'pinpoint':'hub',ch.imu,up),...(watch?{upAxis:up.axis,watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,yawFor:axis=>IMU().yawReader('hub',ch.imu,axis===up.axis?up:{axis,sign:1})}:{}),
           hub:hubSeen,inPerTick:pick.kind==='sim'?H().inPerTick?.():NaN,noEncoders:module,phase:id=>{phaseNow=id;phasesDone.push(id);H().runView?.({phase:id});const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();},
-          onWheel:(name,grade)=>H().runView?.({wheel:SLOTS[names.indexOf(name)]?.key,grade}),
-          encoderRoles:ch.encoderRoles,boundedPulse,listen,imuKind:ch.imuKind,sim:pick.kind==='sim',confirmWheels:pick.kind==='robot',
+          onWheel:(name,grade,power)=>H().runView?.({wheel:SLOTS[names.indexOf(name)]?.key,grade,power}),
+          encoderRoles:ch.encoderRoles,boundedPulse,pulseMax:boundedPulse||module?manifest?.chassisPulseMax??.85:1,listen,imuKind:ch.imuKind,sim:pick.kind==='sim',confirmWheels:pick.kind==='robot',
           tuneTurn:boundedPulse?candidate=>tuneOnHub({link,clock,listen,away,say:saying,verifyRelative},candidate,ch):null,
           away,beforeObservation,say:saying,ask:asking,choose:choosing})
-        :createRun({link,field,host:H(),up:ch.up,clock,simulated:pick.kind==='sim',lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
+        :createRun({link,field,host:H(),up:ch.up,clock,simulated:pick.kind==='sim',maxPower:module?manifest?.chassisPulseMax??.85:1,lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
         away,beforeObservation,say:saying,pause:pausing,ask:asking});
       function wheelEvidence(base){
         if(base?.evidence?.wheels)return base.evidence.wheels;
@@ -1109,7 +1140,12 @@
       if(release===false){clearInterval(simTimer);return refuse('Another calibration or robot operation is running.');}
       const source=demo?'simulation':'control-hub';
       running={stop(){stopped=true;run?.stop();pulseRun?.stop();testStop?.();}};
-      const offEnd=!demo?H().debug?.onEnd?.(stopNow):null;
+      let connectionStop='';
+      const offEnd=!demo?H().debug?.onEnd?.(event=>{
+        connectionStop=event?.ended==='lost'?'The connection to the robot dropped. Reconnect in Drive, then open Setup → Debug and check that live readings update.':
+          'Torque Debug ended on the robot. Restart it in Setup → Debug and wait for live readings.';
+        stopNow();
+      }):null;
       const watchPrompt=setInterval(()=>{if((paused||readiness)&&!current())stopNow();},150);
       paint();if(imuOnly)H().runView?.({start:true,single:!!options.single});
       let out,optionalResult;
@@ -1117,28 +1153,53 @@
         const passive=ids.filter(passiveSensor),marked=ids.filter(id=>!passiveSensor(id));
         const debug={...H().debug,listen,send:link.send,values:link.values,running:link.running,latest:()=>H().debug?.latest?.()||{}};
         const sensorContext={demo,ch,debug,clock,link,listen,source,project:H().project?.(),current,ask:askingOdometry,say:saying,stop:stopNow};
+        const phaseIssues={},phaseStates={};
+        const deviceProblems=[];
         if(passive.length){
           phaseNow='devices';H().runView?.({phase:'devices',label:'Installed sensor readings'});paint();
-          optionalResult=await H().runOdometry({...sensorContext,ids:passive,base:null});
-          if(optionalResult?.ok)phasesDone.push('devices');
+          for(const id of passive){
+            const reading=await H().runOdometry({...sensorContext,ids:[id],base:null});
+            if(!current()||!reading?.ok&&!reading?.recoverable){
+              out={ok:false,stopped:true,text:reading?.text||'Sensor checks stopped.'};
+              break;
+            }
+            if(reading.ok)optionalResult={...reading,checks:[...(optionalResult?.checks||[]),...(reading.checks||[])]};
+            else deviceProblems.push(reading.text);
+          }
+          if(deviceProblems.length){
+            phaseIssues.devices=deviceProblems.join(' ');
+            phaseStates.devices='failed';
+          }else if(!out)phasesDone.push('devices');
         }
-        if(passive.length&&(!current()||!optionalResult?.ok))out={ok:false,text:optionalResult?.text||'Sensor checks stopped.'};
-        else out=run?await run.go():{ok:true,general:true,partial:true,checks:[],checkResults:{}};
-        if(out.ok&&optionalResult)out.odometry=optionalResult;
-        if(out.ok&&marked.length&&current()){
+        out??=run?await run.go():{ok:true,general:true,partial:true,checks:[],checkResults:{}};
+        if(!out.ok&&phaseNow){
+          const failure=Object.keys(FOR_PHASE).find(id=>['failed','stopped'].includes(out.checkResults?.[FOR_PHASE[id]]))||phaseNow;
+          const fixes=new Set((out.faults||[]).map(f=>f.check).filter(f=>f&&!out.text?.includes(f)));
+          phaseIssues[failure]=[out.lastAction,out.text,...fixes].filter(Boolean).join(' ');
+          phaseStates[failure]=out.stopped?'stopped':'failed';
+        }
+        const independentOnly=!out.ok&&out.recoverable===true&&current();
+        if(independentOnly)result=Object.assign(out,{phaseIssues,phaseStates});
+        if(optionalResult?.ok)out.odometry=optionalResult;
+        if((out.ok||independentOnly)&&marked.length&&current()){
           phaseNow='odometry';H().runView?.({phase:'odometry'});
           const phases=box.querySelector('[data-fca-phases]');if(phases)phases.outerHTML=phaseList();
           saying('Checking odometry against the floor marks.');
-          const pulse=odometryPulse(out);
+          const pulse=independentOnly?undefined:odometryPulse(out);
           const reference=source==='control-hub'&&pulse?H().verifiedDriveReference?.():null;
           const poweredReference=odometryPulsePlan(reference,wheelEvidence(out),wheelEvidence(null));
           const passiveReadings=optionalResult?.checks||[];
           optionalResult=await H().runOdometry({...sensorContext,ids:marked,base:run?out:null,pulse,poweredReference});
           if(optionalResult?.ok&&passiveReadings.length)optionalResult={...optionalResult,checks:[...passiveReadings,...optionalResult.checks]};
-          if(!optionalResult?.ok)out={...out,ok:false,text:optionalResult?.text||'The selected sensor checks did not finish.',odometry:optionalResult};
+          if(!optionalResult?.ok){
+            const issue=optionalResult?.text||'The selected sensor checks did not finish.';
+            phaseIssues.odometry=issue;
+            phaseStates.odometry=stopped?'stopped':'failed';
+            out={...out,ok:false,text:[out.text,issue].filter(Boolean).join(' '),odometry:optionalResult};
+          }
           else {
             out.odometry=optionalResult;
-            if(optionalResult.candidate?.text&&current()&&!demo){
+            if(out.ok&&optionalResult.candidate?.text&&current()&&!demo){
               const answer=await askingOdometry({text:optionalResult.candidate.text,
                 choices:[['apply','Apply measured settings'],['keep','Keep readings only']]});
               if(answer===null)stopNow();
@@ -1169,11 +1230,19 @@
         }
         // The individual hardware tests, after the run's settings are saved, so a turn test turns with the turn just tuned.
         // Each one's readings are saved as when it is run alone; one that fails stops only itself.
-        if(out.ok&&tests.length&&!stopped&&sameTarget()){
+        if((out.ok||independentOnly&&!phaseIssues.odometry)&&tests.length&&current()){
           out.tests=[];
-          const canTest=()=>!stopped&&shown&&sameTarget()&&!H().away?.()&&link.running();
+          const canTest=current;
+          let blockDrive=independentOnly;
           for(const id of tests){
             if(!canTest())break;
+            if(blockDrive&&id!=='imu-still'&&id!=='imu-orientation'){
+              const reason='This test powers the drivetrain. Fix the chassis fault and run the failed check again first.';
+              testStates[id]='skipped';
+              phaseIssues['test:'+id]=reason;
+              out.tests.push({id,outcome:'skipped',lines:[reason]});
+              continue;
+            }
             phaseNow='test:'+id;H().runView?.({phase:phaseNow,label:testTitle(id)});
             {const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();}
             saying(`${testTitle(id)}.`);
@@ -1191,14 +1260,31 @@
             testStop=null;if(hand&&paused){paused=null;paint();}
             testStates[id]=({completed:'done',missed:'incomplete',aborted:'stopped',skipped:'skipped'})[r.outcome]||'failed';
             out.tests.push({id,outcome:r.outcome,lines:r.lines,...(r.problem?{problem:r.problem}:{})});
-            out.summary.lines.push(...r.lines.map(line=>({text:`${testTitle(id)}: ${line}`})));
+            out.summary?.lines.push(...r.lines.map(line=>({text:`${testTitle(id)}: ${line}`})));
+            if(r.blocksDrive)blockDrive=true;
+            if(r.outcome==='aborted'){
+              stopped=true;
+              break;
+            }
           }
-          if(!canTest())out={...out,ok:false,stopped:true,text:'Hardware tests stopped. Completed readings were kept.'};
-          else phaseNow='results';
+          if(!canTest())out={...out,ok:false,stopped:true,text:[out.text,out.tests.at(-1)?.problem,'Hardware tests stopped. Completed readings were kept.'].filter(Boolean).join(' ')};
+          else if(out.ok)phaseNow='results';
+        }
+        if(connectionStop){
+          phaseIssues[phaseNow]=connectionStop;
+          phaseStates[phaseNow]='stopped';
+          out={...out,ok:false,stopped:true,text:connectionStop};
+        }
+        if(deviceProblems.length&&out.ok){
+          out={...out,ok:false,text:`Installed sensor checks need attention. ${phaseIssues.devices} Other completed checks were kept.`};
+        }
+        if(Object.keys(phaseIssues).length){
+          out.phaseIssues=phaseIssues;
+          out.phaseStates=phaseStates;
         }
         if(imuOnly&&sameTarget()&&!module)H().saveResult?.('general',{outcome:out.ok?'completed':out.stopped?'stopped':'failed',
           summary:out.text||(out.partial?'Selected checks completed.':'Chassis tuning completed.'),hardware:ch.hardware,controller:'Torque Debug',
-          checks:out.checks,checkResults:out.checkResults,evidence:out.evidence,motors:out.motors,turn:out.turn,motion:out.motion,odometry:out.odometry,
+          checks:out.checks,checkResults:out.checkResults,phaseIssues:out.phaseIssues,phaseStates:out.phaseStates,evidence:out.evidence,motors:out.motors,turn:out.turn,motion:out.motion,odometry:out.odometry,
           ...(out.tests?{tests:out.tests}:{}),session:startTarget},source);
         result=out;
         if(!out.ok&&!out.stopped)promptDebug(out.faults);
@@ -1238,7 +1324,7 @@
         paused=null;paint();return p.resolve(answer);}
       const next=e.target.closest('[data-fca-procedure]');if(next&&!running&&H().tuningPlan?.().steps.some(s=>s.id===next.dataset.fcaProcedure))return H().openProcedure?.(next.dataset.fcaProcedure);
       const again=e.target.closest('[data-fca-rerun]');if(again){if(!running)rerun(again.dataset.fcaRerun);return;}
-      const look=e.target.closest('[data-fca-detail]');if(look){if(!running){picked=picked===look.dataset.fcaDetail?'':look.dataset.fcaDetail;paint();}return;}
+      const look=e.target.closest('[data-fca-detail]');if(look){picked=picked===look.dataset.fcaDetail?'':look.dataset.fcaDetail;paint();return;}
       if(e.target.closest('[data-fca-detail-close]')){picked='';paint();return;}
       const b=e.target.closest('[data-fca]');if(!b)return;syncTarget();const a=b.dataset.fca;
       if(a==='resume'&&H().tunerActive?.()){H().resumeTorque?.();return refresh();}

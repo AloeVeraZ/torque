@@ -1,7 +1,7 @@
 'use strict';
 // Torque's MotionModule link (src/motionmodule-link.cjs) against MotionModule's own Flask app as its installed runtime runs it,
 // with simulated GPIO (tests/motionmodule-runtime.py): Torque's program put on with the team's hardware.py, selected, driven
-// through /api/drive/control at up to 85 %, stopped, the team's program selected again, and Export's autonomous sent as its own
+// through /api/drive/control at up to 100 %, stopped, the team's program selected again, and Export's autonomous sent as its own
 // folder. Needs MotionModule's source beside this repository and Flask in .cache/motionmodule-test-deps
 // (python3 -m pip install --target .cache/motionmodule-test-deps "Flask>=3.1,<4" smbus2 pyserial).
 require('./no-robot.cjs');process.env.DECK_NO_MOTIONMODULE='1';
@@ -21,16 +21,16 @@ async function until(fn,what,ms=8000){const end=Date.now()+ms;while(Date.now()<e
     const put=await MM.deployOwn(c,{remember:p=>previous=p});
     assert.deepEqual(previous,{program:'teleop/Mecanum',mode:'teleop'});assert.equal((await state()).active,'teleop/Torque');
     assert.equal((await MM.ownCurrent(c,{stamp:put.stamp})).current,true);
-    // 2. Live: the manifest has the sample's wheel names, M goes through Torque's program, limited to 85 %.
+    // 2. Live: the manifest has the sample's wheel names, M goes through Torque's program, limited to 100 %.
     let manifest=null;const frames=[];const run=MM.runDebug(host,{c,mode:'own',onManifest:m=>manifest=m,onFrame:f=>frames.push(f)});
     await until(()=>manifest,'manifest');assert.deepEqual(manifest.motors.slice(0,4),['front_left','rear_left','front_right','rear_right']);
     assert.equal(run.send('M\tfront_right\t1'),true);
-    await until(async()=>(await state()).outputs['3']===0.85,'front_right at 85 %');
+    await until(async()=>(await state()).outputs['3']===1.0,'front_right at 100 %');
     // Held past MotionModule's 500 ms watchdog: still on, because Torque sends it again.
-    await wait(900);assert.equal((await state()).outputs['3'],0.85,'held through the watchdog');
-    await until(()=>frames.at(-1)?.m?.[2]?.[2]===0.85,'frames show it');
+    await wait(900);assert.equal((await state()).outputs['3'],1.0,'held through the watchdog');
+    await until(()=>frames.at(-1)?.m?.[2]?.[2]===1.0,'frames show it');
     // Through the program directly: its own clamp holds too.
-    await c.post('/api/drive/control',{name:'m1',value:1});assert.equal((await state()).outputs['1'],0.85,'robot.py limits to 85 % itself');
+    await c.post('/api/drive/control',{name:'m1',value:1});assert.equal((await state()).outputs['1'],1.0,'robot.py limits to 100 % itself');
     assert.equal(run.send('X'),true);await until(async()=>Object.values((await state()).outputs).every(v=>v===0),'X stops every motor');
     run.send('M\trear_left\t-0.4');await until(async()=>(await state()).outputs['2']===-0.4,'rear_left');
     run.stop();assert.equal(await run.ended,'stopped');assert.ok(Object.values((await state()).outputs).every(v=>v===0),'stopped when the run ends');
@@ -42,7 +42,7 @@ async function until(fn,what,ms=8000){const end=Date.now()+ms;while(Date.now()<e
     const auto=await MM.deployAutonomous(c,{route:'Left side',files:{'autonomous.py':'def create_autonomous(module, drive):\n    class R:\n        def run(self, stop):\n            pass\n    return R()\n'}});
     assert.equal(auto.id,'autonomous/Left_side');assert.equal((await state()).active,'autonomous/Left_side');
     assert.equal((await state()).hardware,false,'simulator must never open GPIO');
-    console.log('PASS: MotionModule runtime: Torque program deployed with the team hardware.py and selected, live manifest and frames, 85 % limit in Torque and in robot.py, held through the watchdog, X and end stop, watchdog stop, team program selected again, autonomous folder sent.');
+    console.log('PASS: MotionModule runtime: Torque program deployed with the team hardware.py and selected, live manifest and frames, 100 % limit in Torque and in robot.py, held through the watchdog, X and end stop, watchdog stop, team program selected again, autonomous folder sent.');
   }catch(e){console.error(stderr.slice(-3000));throw e;}
   finally{server.kill();}
 })().catch(e=>{console.error(e.stack||e.message);process.exitCode=1;});

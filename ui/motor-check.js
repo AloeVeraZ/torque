@@ -18,10 +18,8 @@
   // robot being moved, or a current reading that is off, and never a crossed power cable.
   // decide() only decides; create() runs it on the robot.
   const POWER=.5,MAX_POWER=.5;// the pulse (half power, so even a stiff motor turns), and the most it may be unless the caller says
-  // The most Setup → Debug's Check cables lets a person pick (its cap): 85 %. A caller's cap may be up to 100 %, as Setup →
-  // Configure's power slider goes. Nothing here raises the power by itself. A motor that draws current but whose own encoder does not move may just be stiff (shot bearings, rubbing, a tight
-  // bevel gear): Debug offers to try it again at RETRY_POWER, and only on that press (canRetry, harder).
-  const PICK_MAX=.85,RETRY_POWER=.8;
+  const PICK_MAX=1;
+  const retryLevels=()=> (globalThis.DeckImuDriveCal||require('./imu-drive-cal.js')).climbLevels();
   // The quiet presence check (motorsOn's presence: true), before a run that moves the robot on the floor: current only, at
   // PRESENCE_POWER for at least PRESENCE_MS and until two fresh current readings are in. A motor on the port completes the
   // circuit and its current rises even if the wheel hardly moves; an empty port's does not. Amps over the idle median:
@@ -116,9 +114,10 @@
       if(i<0)return decideWhy(`The robot’s configuration has no motor named “${name}”. Save the configuration, then check again.`);
       const now=debug.latest()?.frame;if(!now?.m?.[i])return decideWhy('No readings are coming from the robot yet.');
       if(now.m[i].length<6)return decideWhy('The robot’s Torque Debug is older than this Torque. Press Put Torque Debug on again in Setup → Debug.');
+      if(now.m[i][4])return decideWhy('The hub cut power to this motor. Check for a jam in Setup → Debug before retrying.');
       if(now.tt||now.m.some(r=>finite(r?.[2])&&Math.abs(r[2])>.01))return decideWhy('Another motor is running on the robot. Stop it, then check again.');
-      let last=now.m[i][5],powered=false,skipped=false;const idle=[],during=[],still=[],moving=[];
-      const off=debug.listen(f=>{const r=f?.m?.[i];if(!r)return;if(finite(r[2])&&Math.abs(r[2])>.01)powered=true;const pos=f.m.map(x=>x?.[0]);
+      let seenAt=Date.now(),cut=false,last=now.m[i][5],powered=false,skipped=false;const idle=[],during=[],still=[],moving=[];
+      const off=debug.listen(f=>{const r=f?.m?.[i];if(!r)return;seenAt=Date.now();cut||=!!r[4];if(finite(r[2])&&Math.abs(r[2])>.01)powered=true;const pos=f.m.map(x=>x?.[0]);
         if(!powered)still.push({at:Date.now(),pos});else moving.push(pos);
         if(!(r[5]>last))return;last=r[5];if(!powered)idle.push(r[3]);else if(!skipped)skipped=true;else during.push(r[3]);});
       const recent=()=>{const t=Date.now()-SETTLE_MS;return still.filter(x=>x.at>=t).map(x=>x.pos);};
@@ -129,9 +128,12 @@
         if(!idle.length)return decideWhy('No current readings came back from the robot.');
         if(!presence&&!settled())return {...decideWhy('An encoder was still moving before Torque turned it on. Keep the robot still, then check again.'),encoder:'unknown'};
         if(!live())return null;idleEnc=recent();
-        const line=`M\t${name}\t${power.toFixed(3)}`;if(!await debug.send(line))return null;keep=setInterval(()=>void debug.send(line),RESEND_MS);
+        const line=`M\t${name}\t${power.toFixed(3)}`;if(!await debug.send(line))return null;keep=setInterval(()=>{if(live()&&!cut&&Date.now()-seenAt<300)void debug.send(line);},RESEND_MS);
         const least=presence?PRESENCE_MS:MIN_MS;
-        const t1=Date.now();while(Date.now()-t1<MAX_MS&&!(Date.now()-t1>=least&&during.length>=2)){if(!live())return null;await wait(20);}
+        const t1=Date.now();while(Date.now()-t1<MAX_MS&&!(Date.now()-t1>=least&&during.length>=2)){if(!live())return null;
+          if(cut)return {...decideWhy('The hub cut power to this motor. Check the wheel for binding and inspect the motor current in Setup → Debug.'),stopped:true};
+          if(Date.now()-seenAt>=300)return {...decideWhy('Live readings stopped. Reconnect Torque Debug before retrying.'),stopped:true};
+          await wait(20);}
       }finally{clearInterval(keep);off();await debug.send(`M\t${name}\t0`);await debug.send('X');
         // Until the robot says the motor is at 0, so whatever runs next starts from still.
         const t2=Date.now();while(debug.running()&&Date.now()-t2<600){const r=debug.latest()?.frame?.m?.[i];if(r&&!(Math.abs(r[2])>.01))break;await wait(20);}}
@@ -146,24 +148,41 @@
     // presence: the quiet presence check instead (current only, at PRESENCE_POWER unless power is given): Setup → Configure's
     // Check, and what anything about to move the robot on the floor asks first.
     // Every name comes back; those not reached have stopped: true.
-    async function motorsOn(names,{still=()=>true,onStart=()=>{},onEach=()=>{},presence=false,power=presence?PRESENCE_POWER:POWER,cap=MAX_POWER,encoder,portOf}={}){
+    async function motorsOn(names,{still=()=>true,onStart=()=>{},onEach=()=>{},presence=false,climb=false,power=presence?PRESENCE_POWER:POWER,cap=MAX_POWER,encoder,portOf}={}){
       const list=[...names],skip=why=>list.map(name=>({name,stopped:true,...decideWhy(why)}));
       if(busy)return skip('A check is already running.');if(!debug.running())return skip('Torque Debug is not running on the robot.');
       busy=true;stopNow=false;let ended=false;const offEnd=debug.onEnd?.(()=>{ended=true;})||(()=>{});
       const live=()=>!stopNow&&!ended&&debug.running()&&!!still(),out=[],most=Math.min(1,finite(+cap)?+cap:MAX_POWER);
       const pOf=name=>{const v=+(typeof power==='function'?power(name):power);return Math.min(most,Math.max(.05,finite(v)?v:POWER));};
-      try{for(const name of list){if(!live())break;onStart(name);const p=pOf(name),r=await checkOne(name,p,live,{encoder,portOf,presence});if(!r)break;const done={name,...r,power:p};out.push(done);onEach(done);}}
+      try{
+        for(const name of list){
+          if(!live())break;
+          const first=pOf(name),levels=climb&&!presence?[first,...retryLevels().filter(p=>p>first&&p<=most)]:[first];
+          let done;
+          for(const p of levels){
+            if(!live())break;
+            onStart(name,p);
+            const r=await checkOne(name,p,live,{encoder,portOf,presence});
+            if(!r){done=null;break;}
+            done={name,...r,power:p};
+            if(!canRetry(done,encoder?.(name)))break;
+          }
+          if(!done||!live())break;
+          out.push(done);onEach(done);
+          if(done.stopped)break;
+        }
+      }
       finally{offEnd();busy=false;}
       for(const name of list.slice(out.length))out.push({name,stopped:true,...decideWhy('The check stopped before this motor.')});
       return out;}
     return {motorsOn,stop(){stopNow=true;},busy:()=>busy};}
-  // Whether a result may be tried again at RETRY_POWER: current, but its own encoder did not move, below that power.
+  // Whether a result may be tried again at a higher power: current, but its own encoder did not move, below full power.
   // encoder: what its encoder input should read, as decide() takes it.
-  const canRetry=(r,encoder)=>!!r&&!r.stopped&&r.result==='on'&&r.encoder==='none'&&encoder!==false&&encoder!=='other'&&finite(r.power)&&r.power<RETRY_POWER-1e-9;
+  const canRetry=(r,encoder)=>!!r&&!r.stopped&&r.result==='on'&&r.encoder==='none'&&encoder!==false&&encoder!=='other'&&finite(r.power)&&r.power<PICK_MAX-1e-9;
   // The words for the result of that second try, after the first (before).
-  function harder(before,r){if(!r||r.stopped)return r;const a=Math.round((before?.power||POWER)*100),b=Math.round((r.power||RETRY_POWER)*100);
+  function harder(before,r){if(!r||r.stopped)return r;const a=Math.round((before?.power||POWER)*100),b=Math.round((r.power||PICK_MAX)*100);
     if(r.result==='on'&&r.encoder==='own')return {...r,state:'fix',text:`Working at ${b} %, but it did not turn at ${a} %. Encoder on its own port. Check its wheel for rubbing, a tight bevel gear or a bent shaft.`};
-    if(r.result==='on'&&r.encoder==='none')return {...r,text:`${r.text} It did not turn at ${b} % either.`};
+    if(r.result==='on'&&r.encoder==='none')return {...r,text:`${r.text} No encoder movement was measured at ${b} %.`};
     return r;}
-  return {create,decide,canRetry,harder,current,encoderMoves,pairing,WORDS,POWER,MAX_POWER,PICK_MAX,RETRY_POWER,PRESENCE_POWER,PRESENCE_ON,PRESENCE_OFF,ON_AMPS,OFF_AMPS,MOVE_TICKS,SETTLE_TICKS};
+  return {create,decide,canRetry,harder,current,encoderMoves,pairing,WORDS,POWER,MAX_POWER,PICK_MAX,PRESENCE_POWER,PRESENCE_ON,PRESENCE_OFF,ON_AMPS,OFF_AMPS,MOVE_TICKS,SETTLE_TICKS};
 });

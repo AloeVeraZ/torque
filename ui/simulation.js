@@ -5531,15 +5531,15 @@ r.sensorPlace=sp;
   const manualImuPath=()=>hardwareHere()?'Calibrate → Robot → Mechanisms → Show all calibration steps → IMU tuning':'Calibrate → Robot → Mechanisms → IMU tuning';
   // General chassis tuning's right-hand view: the team's robot as Setup → Mechanisms draws it, with nothing round it, turned to
   // each check as it begins (ui/field-camera-auto.js calls runView). The drive wheels show the motor check's grades: grey not
-  // checked yet, the text colour while one turns (the accent can be the same green as passed), green turned at 20 %, yellow needed 50 %, red needed 80 % or did not turn.
-  const RUN_PHASES={checks:'IMU at rest',wheels:'Motor and encoder response',hub:'Drive directions and IMU orientation',moves:'Forward, reverse, and sideways motion',turn:'Turn tuning',xy:'Drive encoder speed and balance',odometry:'Installed sensor checks',results:'Results'};
+  // checked yet, the text colour while one turns (the accent can be the same green as passed), green for an easy start, amber for higher start power, red for an unconfirmed wheel.
+  const RUN_PHASES={checks:'IMU at rest',wheels:'Motor and encoder response',hub:'Drive directions and IMU orientation',moves:'Forward, reverse, and sideways motion',turn:'Turn tuning',xy:'Drive encoder speed and balance',devices:'Installed sensor readings',odometry:'Marked odometry checks',results:'Results'};
   const RUN_WHEELS={frontLeft:'Front left',frontRight:'Front right',backLeft:'Back left',backRight:'Back right'};
-  const RUN_GRADES={testing:['--text','turning now'],free:['--success','turned at 20 %'],stiff:['--warn','needed 50 %'],bad:['--bad','needed 80 %'],dead:['--bad','did not turn']};
+  const RUN_GRADES={testing:['--text','turning now'],free:['--success','turned'],stiff:['--warn','turned'],bad:['--warn','turned'],dead:['--bad','movement unconfirmed']};
   let tuneRun={phase:null,wheels:{}},runPreview=null,runLoading=null;
   // Told while the panel is hidden too: the state is kept and shown when it opens.
   // A check run again alone keeps the wheels' last grades (Drive encoder speed shows them); the motor check itself starts them grey.
   function runView(e={}){if(e.start)tuneRun={phase:null,wheels:e.single?tuneRun.wheels:{}};if(e.phase){tuneRun.phase=e.phase;tuneRun.label=e.label;if(e.phase==='wheels')tuneRun.wheels={};}
-    if(e.wheel&&RUN_WHEELS[e.wheel])tuneRun.wheels[e.wheel]=e.grade;if(e.end&&!tuneRun.phase)tuneRun.phase='results';runPaint();}
+    if(e.wheel&&RUN_WHEELS[e.wheel])tuneRun.wheels[e.wheel]={grade:e.grade,power:e.power};if(e.end&&!tuneRun.phase)tuneRun.phase='results';runPaint();}
   // What Torque found, when no check runs (ui/field-camera-auto.js calls runAside with its HTML, or null while a check runs or
   // after one failed): it takes the model's place.
   let runFound=null;
@@ -5548,7 +5548,11 @@ r.sensorPlace=sp;
     const phase=tuneRun.phase,found=!!runFound,wheelView=!found&&(phase==='wheels'||phase==='xy'),list=panel.querySelector('[data-run-wheels]');
     $('#hardware-run-title').textContent=found?'What Torque found':RUN_PHASES[phase]||tuneRun.label||'General chassis tuning';list.hidden=!wheelView;
     panel.querySelector('[data-run-found]').hidden=!found;panel.querySelector('[data-run-model]').hidden=found;
-    if(wheelView)list.replaceChildren(...Object.entries(RUN_WHEELS).map(([k,name])=>{const li=document.createElement('li'),g=tuneRun.wheels[k];li.dataset.wheel=k;if(g)li.dataset.grade=g;li.textContent=`${name} · ${RUN_GRADES[g]?.[1]||'not checked yet'}`;return li;}));
+    if(wheelView)list.replaceChildren(...Object.entries(RUN_WHEELS).map(([key,name])=>{
+      const li=document.createElement('li'),wheel=tuneRun.wheels[key];li.dataset.wheel=key;
+      if(wheel)li.dataset.grade=wheel.grade;
+      const reading=Number.isFinite(wheel?.power)?`turned at ${Math.round(wheel.power*100)} %`:RUN_GRADES[wheel?.grade]?.[1]||'not checked yet';
+      li.textContent=`${name} · ${reading}`;return li;}));
     if(!generalOpen||!model?.holder){runPreview?.dispose();runPreview=null;
       if(generalOpen&&!found)panel.querySelector('[data-run-model]').textContent='The robot preview is unavailable.';
       return;}
@@ -5565,7 +5569,7 @@ r.sensorPlace=sp;
       const w=list.filter(w=>Math.sign(w.x-mx)===fx&&Math.sign(w.y-my)===ly).sort((a,b)=>Math.hypot(b.x-mx,b.y-my)-Math.hypot(a.x-mx,a.y-my))[0];return w?{kit:w.kit,leaves:w.leaves}:null;};
     const wheels=Object.keys(RUN_WHEELS).map(k=>[k,lit(k)||corner(k)]).filter(w=>w[1]),hub=phase==='checks'?lit('controller'):null;
     const keep=hub||(wheelView&&wheels.length?{kit:wheels.flatMap(w=>w[1].kit),leaves:wheels.flatMap(w=>w[1].leaves)}:null);
-    runPreview.isolate(keep);runPreview.tint(wheelView?wheels.map(([k,l])=>({...l,color:RUN_GRADES[tuneRun.wheels[k]]?.[0]||'--muted'})):null);
+    runPreview.isolate(keep);runPreview.tint(wheelView?wheels.map(([k,l])=>({...l,color:RUN_GRADES[tuneRun.wheels[k]?.grade]?.[0]||'--muted'})):null);
     // Wheels and turn tuning from above, front at the top so left is left (from below would mirror them), the rest from a corner.
     const view=wheelView||phase==='turn'?[-.02,0,1]:[1,-1,.8],shown=phase+':'+!!keep;if(runPreview.shown!==shown){runPreview.shown=shown;runPreview.aim(keep,view);}}
   $('[data-hardware-run-plan]').runView=runView;

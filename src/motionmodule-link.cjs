@@ -12,7 +12,7 @@
 // check (ui/motor-check.js) answers Couldn't tell. The built-in IMU is an I2C device named imu, read as Torque Debug reads a
 // Control Hub's: yaw left positive in degrees, wx/wy/wz in degrees a second, gx/gy/gz its acceleration in g.
 //
-// Safety: every power is limited to 85 % (and to MotionModule's own 50 % when its bench test has to be used instead of
+// Safety: every power is limited to 100 % (and to MotionModule's own 50 % when its bench test has to be used instead of
 // Torque's program); POST /api/stop goes on every way a run ends (stopped, lost, time, a failed command), and when /api/status
 // stops answering for a second the run ends as lost, with a stop; MotionModule's own watchdog (500 ms) stops the motors if
 // Torque goes quiet, so held powers are sent again every 100 ms; and nothing is sent unless a page asked for it.
@@ -38,7 +38,7 @@ async function httpFetch(url,{method='GET',headers={},body,signal,agent=false}={
     req.on('error',e=>{signal?.removeEventListener('abort',stop);if(signal?.aborted)return reject(signal.reason);const err=Error(e.message);err.cause=e;reject(err);});
     req.end(data);});}
 
-const MAX_POWER=0.85,TEST_POWER=0.5,OWN_NAME='Torque',OWN_ID='teleop/Torque';
+const MAX_POWER=1,TEST_POWER=0.5,OWN_NAME='Torque',OWN_ID='teleop/Torque';
 const DEFAULT_HOSTS=['motionmodule.local','10.42.0.1'];
 // A real timer: it keeps Node running while Torque waits (an unref'd one let a script exit part way through a restart).
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -103,10 +103,10 @@ async function find({address='',saved='',fetch=null,timeout=1200}={}){
 
 // ---- /api/status as Torque Debug's manifest and frames
 // motors by channel, servos by board and channel, and the built-in IMU as an I2C device (k imu).
-function manifestOf(robot,{imuName='imu'}={}){const r=robot||{};
+function manifestOf(robot,{imuName='imu',cap=MAX_POWER}={}){const r=robot||{};
   const motors=Object.entries(r.motor_names||{}).map(([ch,n])=>[+ch,String(n)]).filter(([ch])=>Number.isInteger(ch)).sort((a,b)=>a[0]-b[0]);
   const servos=Object.entries(r.servo_names||{}).map(([key,n])=>{const [b,c]=String(key).split(':').map(Number);return [b,c,String(n),key];}).filter(([b,c])=>Number.isInteger(b)&&Number.isInteger(c)).sort((x,y)=>x[0]-y[0]||x[1]-y[1]);
-  return {deck:'debug',version:1,controller:'motionmodule',railKept:0,servoHubs:0,
+  return {deck:'debug',version:1,controller:'motionmodule',chassisPulseMax:cap,railKept:0,servoHubs:0,
     motors:motors.map(x=>x[1]),servos:servos.map(x=>x[2]),crservos:[],digital:[],touch:[],cameras:[],lights:[],analog:[],
     i2c:r.imu?[{n:imuName,k:'imu'}]:[],hubs:[],
     mm:{motors:Object.fromEntries(motors.map(([ch,n])=>[n,ch])),servos:Object.fromEntries(servos.map(([b,c,n])=>[n,[b,c]]))}};}
@@ -126,7 +126,7 @@ function parseLine(line){if(typeof line!=='string'||!line||line.length>400||/[\r
   return {k,unsupported:true};}
 
 // ---- the live link
-// mode: 'own' (Torque's program is selected: each motor through /api/drive/control, 85 %) or 'test' (MotionModule's bench
+// mode: 'own' (Torque's program is selected: each motor through /api/drive/control, 100 %) or 'test' (MotionModule's bench
 // test, /api/motors/test, 50 %). Same answer as robot-link.cjs runDebug: {ended, send, camera, stop, abandon}, ended
 // resolving with stopped | lost | time | ended, or rejecting when it could not start.
 function runDebug(host,{onManifest=()=>{},onFrame=()=>{},mode='own',imuName='imu',fetch=null,pollMs=40,holdMs=100,servoHoldMs=1000,lostMs=1000,commandMs=400,limit=60*60e3,now=()=>Date.now(),c=null}={}){
@@ -143,7 +143,7 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},mode='own',imuName='imu
   // Spin owns its cutoff here. A suspended renderer cannot extend it. The zero goes immediately, then
   // again after any power request that was already in flight and could have arrived after the first zero.
   function spin(name,power){
-    if(over||pulse||busy||restop||!manifest?.motors.includes(name)||!finite(power)||power<=0||power>MAX_POWER||
+    if(over||pulse||busy||restop||!manifest?.motors.includes(name)||!finite(power)||power<=0||power>.85||
       [...held.values(),...sent.values()].some(v=>v!==0))return false;
     const channel=motor(name),end=performance.now()+700;
     let wakeSpin,brake=null,inFlight=false,repeatZero=false,cancelled=false,drove=false;
@@ -191,7 +191,7 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},mode='own',imuName='imu
   async function poll(){let lastOk=now();const start=now();
     while(!over){const at=now();
       try{const s=await c.get('/api/status',{ms:Math.max(lostMs,300)});if(over)break;lastOk=now();const robot=s?.robot||{};
-        const next=manifestOf(robot,{imuName}),key=JSON.stringify([next.motors,next.servos,next.i2c]);
+        const next=manifestOf(robot,{imuName,cap}),key=JSON.stringify([next.motors,next.servos,next.i2c]);
         if(key!==manifestKey){manifestKey=key;manifest=next;onManifest(next);}
         onFrame(frameOf(robot,manifest,now()-start));}
       catch{if(over)break;if(now()-lastOk>=lostMs){finish('lost');break;}}
@@ -200,7 +200,7 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},mode='own',imuName='imu
   const ended=(async()=>{
     // First answer, or it did not start.
     let first;try{first=await c.get('/api/status',{ms:3000});}catch(e){over=true;throw Error(`MotionModule did not answer (${e.message})`);}
-    manifest=manifestOf(first?.robot,{imuName});manifestKey=JSON.stringify([manifest.motors,manifest.servos,manifest.i2c]);onManifest(manifest);
+    manifest=manifestOf(first?.robot,{imuName,cap});manifestKey=JSON.stringify([manifest.motors,manifest.servos,manifest.i2c]);onManifest(manifest);
     const loops=[poll(),pump()];const why=await done;await Promise.allSettled(loops);await pulse?.done;return why;})()
     // However it ends, the robot is told to stop (POST /api/stop needs no token), and once more if the first did not answer.
     .finally(async()=>{held.clear();servos.clear();for(let i=0;i<2;i++){try{await c.stop(1000);break;}catch{}}});

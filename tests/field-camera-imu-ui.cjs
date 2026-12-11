@@ -140,24 +140,50 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     if(shots)await page.screenshot({path:path.join(shots,'wheel-finder-readings.png')});
     await page.click(F+'[data-fca-detail-close]');await page.click(P+'[data-fca=undo]');await page.waitForSelector(P+'[data-fca-said]');
     // ---- a motor that never turns: the Debug pop-up, then Setup → Debug with that motor outlined
-    await remake({reverse:[],swap:null,imuReads:1,imuSign:1,imuDrift:.1,imuNoise:.02,friction:{backRight:.95}});
+    await remake({reverse:[],swap:null,imuReads:1,imuSign:1,imuDrift:.1,imuNoise:.02,friction:{backRight:1}});
     await page.uncheck('[data-hardware-check=wheel-map]');
-    await run();const stopped=await page.textContent(P+'[data-fca-said]');assert.match(stopped,new RegExp(`The back right motor \\(${guess.backRight}\\) did not turn even at 80 %\\.`));
+    await run();const stopped=await page.textContent(P+'[data-fca-said]');assert.ok(stopped.includes(guess.backRight)&&stopped.includes('100 %'),stopped);
     const marks=await page.$$eval(P+'[data-fca-phases] li',l=>l.map(x=>[x.dataset.phase,x.dataset.state,x.querySelector('.fca-mark').textContent]));
-    assert.deepEqual(marks.slice(0,3),[['checks','done','✓'],['wheels','failed','✗'],['hub','todo','3']],'a ✓ for IMU at rest, a red ✗ for the wheels, the rest not run');
+    assert.deepEqual(marks.slice(0,3),[['checks','done','✓'],['wheels','failed','✗'],['hub','blocked','–']],'IMU passed, the wheel check failed, directions needs the wheel check');
     await page.waitForSelector('dialog.debug-prompt[open]');
     assert.equal(await page.textContent('#debug-prompt-title'),`Check the motor ${guess.backRight}`);
     assert.match(await page.textContent('dialog.debug-prompt'),/Then run it by itself in Setup → Debug to see that it works\./);
     if(shots)await page.screenshot({path:path.join(shots,'debug-prompt.png')});
     // Close dismisses it; the page's own button brings it back.
     await page.click('[data-debug-prompt=close]');assert.equal(await page.locator('dialog.debug-prompt').count(),0);
+    const wheelRow=page.locator(P+'[data-phase=wheels]');
+    await wheelRow.hover();const why=await wheelRow.getAttribute('title');
+    assert.ok(why.includes(guess.backRight)&&why.includes('100 %'),why);assert.match(why,/check|inspect/i);
+    await wheelRow.getByRole('button',{name:'Motor and encoder response',exact:true}).click();
+    assert.equal(await page.locator(F+'[data-fca-detail-view=wheels] [data-fca-issue]').textContent(),why);
+    if(shots)await page.screenshot({path:path.join(shots,'failed-motor-details.png')});
+    await page.click(P+'[data-fca-detail=hub]');
+    assert.match(await page.locator(F+'[data-fca-detail-view=hub] [data-fca-issue]').textContent(),/Motor and encoder response/i);
+    // An independent retry preserves the cause of the motor failure until the motor check itself is rerun.
+    await page.click(P+'[data-fca-rerun=checks]');await page.waitForSelector(P+'[data-fca=stop]');await page.waitForSelector(P+'[data-fca=stop]',{state:'detached'});
+    await page.click(P+'[data-fca-detail=wheels]');
+    assert.equal(await page.locator(F+'[data-fca-detail-view=wheels] [data-fca-issue]').textContent(),why);
     // Fixed, the wheels' check runs again on its own and passes, IMU at rest keeping its mark; jammed again, it fails again.
     const rerunWheels=async friction=>{await page.evaluate(f=>window.DeckFieldAuto.simFaults({reverse:[],swap:null,imuReads:1,imuSign:1,imuDrift:.1,imuNoise:.02,friction:f}),friction);
       await page.click(P+'[data-fca-rerun=wheels]');await page.waitForSelector(P+'[data-fca=stop]');await page.waitForSelector(P+'[data-fca=stop]',{state:'detached',timeout:180000});
       return page.$$eval(P+'[data-fca-phases] li',l=>l.map(x=>[x.dataset.phase,x.dataset.state]));};
-    let again=await rerunWheels({backRight:.3});assert.deepEqual(again,[['checks','done'],['wheels','done'],['hub','todo'],['moves','todo'],['turn','todo'],['xy','todo'],['odometry','todo'],['results','todo']],JSON.stringify(again)+' '+await pane());
+    let again=await rerunWheels({backRight:.3});assert.deepEqual(again,[['checks','done'],['wheels','done'],['hub','todo'],['moves','todo'],['turn','todo'],['xy','todo'],['odometry','done'],['results','todo']],JSON.stringify(again)+' '+await pane());
     if(shots)await page.locator('#cal-imucal').screenshot({path:path.join(shots,'rerun-passed.png')});
-    again=await rerunWheels({backRight:.95});assert.deepEqual(again.slice(0,2),[['checks','done'],['wheels','failed']],JSON.stringify(again));
+    // Drop simulated frames during the motor check, while its link still claims to be connected.
+    await page.evaluate(()=>{
+      const create=window.DeckImuDriveCal.createRun;
+      window.DeckImuDriveCal.createRun=o=>{
+        window.DeckImuDriveCal.createRun=create;
+        let drop=false;
+        return create({...o,onWheel:(name,grade)=>{if(grade==='testing')drop=true;o.onWheel(name,grade);},
+          listen:fn=>o.listen((...args)=>{if(!drop)fn(...args);})});
+      };
+    });
+    again=await rerunWheels({backRight:.3});assert.deepEqual(again.slice(0,2),[['checks','done'],['wheels','stopped']]);
+    const lost=await wheelRow.getAttribute('title');assert.match(lost,/live readings from Torque Debug stopped.*Setup → Debug/);
+    await wheelRow.getByRole('button',{name:'Motor and encoder response',exact:true}).click();
+    assert.equal(await page.locator(F+'[data-fca-detail-view=wheels] [data-fca-issue]').textContent(),lost);
+    again=await rerunWheels({backRight:1});assert.deepEqual(again.slice(0,2),[['checks','done'],['wheels','failed']],JSON.stringify(again));
     await page.waitForSelector('dialog.debug-prompt[open]');await page.click('[data-debug-prompt=close]');
     await page.click(P+'[data-fca=debug]');await page.waitForSelector('dialog.debug-prompt[open]');
     await page.click('[data-debug-prompt=open]');

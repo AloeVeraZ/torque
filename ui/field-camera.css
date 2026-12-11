@@ -95,6 +95,8 @@
 .cal-phase-list li > [data-fca-rerun] { margin-inline-start: auto; }
 .cal-phase-list [data-fca-detail] { min-height: 32px; }
 .fca-detail { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--space-3); container-type: inline-size; overflow-wrap: anywhere; }
+/* Measurement tables end with a reading, while the shared table reserves a narrow column for actions. */
+.fca-detail .fca-measurements td:last-child { width: auto; }
 @container (max-width: 30rem) {
   .fca-measurements, .fca-measurements tbody, .fca-measurements tr { display: block; }
   .fca-measurements thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
@@ -107,7 +109,7 @@
 .cal-phase-list [data-state="done"] { color: var(--text); }
 .cal-phase-list [data-state="done"] .fca-mark { color: var(--success); }
 .cal-phase-list [aria-current="step"] { color: var(--accent-text); font-weight: 600; }
-.cal-phase-list [data-state="stopped"] .fca-mark, .cal-phase-list [data-state="incomplete"] .fca-mark { color: var(--warn); }
+.cal-phase-list :is([data-state="stopped"], [data-state="incomplete"], [data-state="blocked"]) .fca-mark { color: var(--warn); }
 .cal-phase-list :is([data-state="skipped"], [data-state="failed"]) .fca-mark { color: var(--bad); }
 [data-fca-phases] > h3 { margin-block: var(--space-3) var(--space-1); }
 .cal-imucal .fca-procedure { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; gap: 8px 14px; margin-block: 8px; }
@@ -225,8 +227,8 @@
   .hardware-run-wheels [data-grade] { color: var(--text); }
   .hardware-run-wheels [data-grade="testing"]::before { background: var(--text); }
   .hardware-run-wheels [data-grade="free"]::before { background: var(--success); }
-  .hardware-run-wheels [data-grade="stiff"]::before { background: var(--warn); }
-  .hardware-run-wheels :is([data-grade="bad"], [data-grade="dead"])::before { background: var(--bad); }
+  .hardware-run-wheels :is([data-grade="stiff"], [data-grade="bad"])::before { background: var(--warn); }
+  .hardware-run-wheels [data-grade="dead"]::before { background: var(--bad); }
   @media (max-width: 799px) {
     .hardware-run-found { flex: none; overflow: visible; }
     [data-hardware-run-plan] { border-block-start: 1px solid var(--line); padding-block-start: var(--space-2); }

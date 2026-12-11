@@ -121,7 +121,7 @@ public class TorqueDebug extends LinearOpMode {
     boolean[] servoOn, servoLatched, motorCut, crTold, lightOn, lightSent;
     long[] motorOverSince, motorAt, crAt;
     ChassisPulse chassisPulse;
-    static final double CHASSIS_MAX = .85;
+    static final double CHASSIS_MAX = 1.0;
     // A chassis pulse (500 ms at most) that turns the robot further than this is spinning away.
     static final double PULSE_TURN_MAX = 90;
     // Two turns a second: faster than any FTC chassis turns at CHASSIS_MAX, so only a runaway or a broken reading.
@@ -1119,7 +1119,7 @@ public class TorqueDebug extends LinearOpMode {
     }
 
     String manifest() {
-        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"relativeTurn\":true");
+        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true");
         b.append(",\"controlHubSerial\":").append(str(com.qualcomm.robotcore.util.Device.getSerialNumberOrUnknown()));
         List<String> motorPorts = new ArrayList<>();
         for (DcMotorEx motor : motors) {
@@ -1491,12 +1491,20 @@ final class TorqueDebugTurn implements Runnable {
 
         // Which way the heading counts: a turn to the left has to count up.
         say("Which way the heading counts");
-        double t0 = robot.seconds();
-        while (alive() && robot.seconds() - t0 < 0.8 && Math.abs(read()) < 10) { power(0.3); pause(10); }
-        rest();
-        if (!alive()) return;
-        if (Math.abs(heading) < 3) { finish(false, 0, "It did not turn at 30% power: is it on the floor, with its wheels free?"); return; }
-        boolean backwards = heading < 0;
+        double t0, probeTurn = 0;
+        for (int percent = 30; percent <= 100; percent += percent < 70 ? 10 : 5) {
+            say("Checking turn direction at " + percent + "%");
+            double before = read();
+            t0 = robot.seconds();
+            double duration = percent == 30 ? 0.8 : 0.25;
+            while (alive() && robot.seconds() - t0 < duration && Math.abs(read() - before) < 10) { power(percent / 100.0); pause(10); }
+            rest();
+            if (!alive()) return;
+            probeTurn = heading - before;
+            if (Math.abs(probeTurn) >= 3) break;
+        }
+        if (Math.abs(probeTurn) < 3) { finish(false, 0, "The heading did not change by 3° in a turn pulse, even at 100% power. Check that the wheels turn freely and watch the heading in Setup → Debug while turning the robot by hand."); return; }
+        boolean backwards = probeTurn < 0;
         if (backwards) { sign = -1; heading = -heading; }
 
         // The least power that turns it.
@@ -1525,7 +1533,7 @@ final class TorqueDebugTurn implements Runnable {
             double cutAt = read();
             rest();
             double coast = Math.abs(read() - cutAt), speed = Math.abs(spin);
-            if (speed < 20) { rows.add(String.format(java.util.Locale.US, "%.0f%% too slow to measure", power * 100)); if (++inRow >= MISSES) break; continue; }
+            if (speed < 20) { rows.add(String.format(java.util.Locale.US, "%.0f%% too slow to measure", power * 100)); continue; }
             // Where it starts to slow: what it rolls on once cut, with room to spare, and a little turning for the readings to catch up.
             top = power; this.least = least;
             slowFrom = Math.min(150, Math.max(30, 2.5 * coast + 0.25 * speed));

@@ -306,25 +306,27 @@
     return Object.keys(settings).length?{kind:'pods',settings,text:'Use the measured scale and direction of each tracking wheel.'}:null;
   }
 
+  // A device can fail while Torque Debug continues to report the rest of the robot.
+  const deviceFault=text=>Object.assign(Error(text),{deviceFault:true});
   async function watchFrames(ctx,ms,read,start=()=>true){
     const {debug}=ctx,initial=debug.latest(),manifest=initial.manifest;
     let stamp=initial.frame?.t,seen=Date.now(),off,timer;
     if(!manifest||!finite(stamp))throw Error('Torque Debug has no live readings.');
     try{
       return await new Promise((resolve,reject)=>{
-        const finish=(error,data)=>error?reject(Error(error)):resolve(data);
+        const finish=(error,data)=>error?reject(error instanceof Error?error:Error(error)):resolve(data);
         off=debug.listen(frame=>{
           if(!ctx.current()||debug.latest().manifest!==manifest)return finish('The Torque Debug session changed.');
           if(!finite(frame?.t)||frame.t<stamp||frame.t-stamp>staleMs)return finish('Torque Debug telemetry restarted or has a gap.');
           if(frame.t===stamp)return;
           stamp=frame.t;seen=Date.now();
-          try{const result=read(frame,manifest);if(result)finish(null,result);}catch(e){finish(e.message);}
+          try{const result=read(frame,manifest);if(result)finish(null,result);}catch(e){finish(e);}
         });
         const by=Date.now()+ms;
         timer=setInterval(()=>{
           if(!ctx.current())finish('Calibration stopped.');
           else if(Date.now()-seen>staleMs)finish('Torque Debug telemetry stopped updating.');
-          else if(Date.now()>=by)finish('The device did not provide usable new readings in time.');
+          else if(Date.now()>=by)finish(deviceFault('The device did not provide usable new readings in time. Check its connection in Setup → Debug.'));
         },50);
         Promise.resolve().then(start).then(ok=>{if(ok===false)finish('Torque Debug could not start the device check.');},e=>finish(e.message));
       });
@@ -337,7 +339,7 @@
       grade,agrees:grade==='observed',detail,...more});
     if(source==='simulation')return result('preview','This demo previews the check. Run it on the Control Hub to read the installed device.');
     const ready=deviceStep(row,{...debug.latest(),source,limelightAvailable:typeof ctx.limelight==='function'});
-    if(ready.blocked)throw Error(ready.blocked);
+    if(ready.blocked)throw deviceFault(ready.blocked);
     ctx.say?.(`Checking ${row.deviceTitle}. ${kind==='imu'?'Keep the robot still.':''}`.trim());
     if(kind==='limelight'){
       let timeout;
@@ -345,7 +347,7 @@
         const status=await Promise.race([ctx.limelight(row,{current:ctx.current}),new Promise(resolve=>{timeout=setTimeout(()=>resolve(null),3000);})]);
         if(!ctx.current())throw Error('Calibration stopped.');
         const fps=Number(status?.fps);
-        if(!(fps>0&&finite(fps)))throw Error('The Limelight did not report a running camera pipeline.');
+        if(!(fps>0&&finite(fps)))throw deviceFault('The Limelight did not report a running camera pipeline. Check the camera pipeline before retrying.');
         return result('observed',`Limelight reported ${round(fps,1)} frames per second. Run its camera procedure to measure calibration.`,{observed:round(fps,1),unit:'frames/s'});
       }finally{clearTimeout(timeout);}
     }
@@ -358,7 +360,7 @@
         const fps=await watchFrames(ctx,5000,f=>{
           const cam=f.cam;
           if(cam?.open!==row.name)return;
-          if(cam.state==='ERROR')throw Error(cam.error||`${row.name} could not start streaming.`);
+          if(cam.state==='ERROR')throw deviceFault(cam.error||`${row.name} could not start streaming. Check the webcam in Onboard camera.`);
           if(cam.state!=='STREAMING'||!(cam.fps>0)||!finite(cam.fps)){first=null;last=null;return;}
           const t=finite(cam.t)?cam.t:f.t;
           if(last===t)return;
@@ -472,7 +474,7 @@
       else if(ch.kind==='otos'&&disagreements.length)text+=' Run the OTOS calibration procedure to check its scalars and mount.';
       else if(ch.kind==='pinpoint'&&disagreements.some(c=>c.id==='odo-travel')&&!candidate)text+=' Run the Pinpoint procedure to check pod type, directions and offsets.';
       return result(true,text,{candidate});
-    }catch(e){return result(false,e.message);}
+    }catch(e){return result(false,e.message,{recoverable:e.deviceFault===true&&current()});}
   }
 
   const recordKey=source=>source==='simulation'?'simOdometryChecks':'odometryChecks';

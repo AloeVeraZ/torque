@@ -65,14 +65,14 @@ test('a command after a restart reads the new token once and goes through', asyn
   const tries=mm.requests.filter(r=>r.route==='/api/drive/control');assert.deepEqual(tries.map(r=>r.token),['t1','t1','t9']);assert.equal(mm.motors[1],0.3);
   assert.equal(mm.requests.filter(r=>r.route==='/').length,2,'the page is read for the token once at first and once after the 403');});
 
-test('M goes through Torque’s program at up to 85 %, is sent again under the watchdog, and X stops at once', async()=>{const mm=fakeModule();
+test('M goes through Torque’s program at up to 100 %, is sent again under the watchdog, and X stops at once', async()=>{const mm=fakeModule();
   const frames=[];let manifest=null;const run=MM.runDebug('127.0.0.9',{fetch:mm.fetch,mode:'own',pollMs:10,holdMs:50,onManifest:m=>manifest=m,onFrame:f=>frames.push(f)});
   while(!manifest)await delay(5);
   assert.equal(run.send('M\tfront_right\t1'),true);assert.equal(run.send('M\tnobody\t0.2'),false,'a motor it does not have');
-  await delay(30);assert.equal(mm.motors[3],0.85,'limited to 85 %');
+  await delay(30);assert.equal(mm.motors[3],1,'limited to 100 %');
   const sent=()=>mm.requests.filter(r=>r.route==='/api/drive/control'&&r.json.name==='m3').length,before=sent();await delay(260);
   assert.ok(sent()-before>=3,`held power sent again every 50 ms (${sent()-before} in 260 ms)`);
-  assert.ok(frames.some(f=>f.m[2][2]===0.85),'frames show the power');
+  assert.ok(frames.some(f=>f.m[2][2]===1),'frames show the power');
   const stops=mm.stops;assert.equal(run.send('X'),true);await delay(30);assert.equal(mm.stops,stops+1);
   const after=sent();await delay(150);assert.equal(sent(),after,'nothing held after X, so nothing is sent again');
   run.stop();assert.equal(await run.ended,'stopped');assert.equal(mm.stops,stops+2,'a stop when the run ends');});
@@ -118,7 +118,7 @@ test('STOP cancels Spin, even with a late power write or a slow token lookup',{t
 });
 
 test('the bench test is limited to 50 %', async()=>{const mm=fakeModule();let manifest=null;const run=MM.runDebug('127.0.0.9',{fetch:mm.fetch,mode:'test',pollMs:10,onManifest:m=>manifest=m});
-  while(!manifest)await delay(5);run.send('M\tfront_left\t-0.9');await delay(30);
+  while(!manifest)await delay(5);assert.equal(manifest.chassisPulseMax,.5);run.send('M\tfront_left\t-0.9');await delay(30);
   const r=mm.requests.find(x=>x.route==='/api/motors/test');assert.deepEqual(r.json,{channel:1,power:-0.5,confirmed:true});run.stop();await run.ended;});
 
 test('a MotionModule that stops answering ends the run as lost, with a stop sent', async()=>{const mm=fakeModule();let manifest=null;

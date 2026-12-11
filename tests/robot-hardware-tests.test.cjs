@@ -10,6 +10,29 @@ test('single motor evidence distinguishes tracking pods, possible swapped ports,
   assert.equal(result([0,40,0,0]).status,'no-drive-counts');
   assert.equal(H.association('b',names,roles,{e0,e1:[0,40,0,0],amps}).status,'tracking-pod');
 });
+test('individual motor and drive response checks raise power until encoder movement and keep testing the other wheels',async()=>{
+  const imu=require('../ui/imu-drive-cal.js'),calls=[],names=['a','b','c','d'],limits=[.95,.3,2,.7];
+  const ctx={debug:{},ch:{imu:'imu'},project:{},up:{axis:'Z',sign:1},roles:{},wheels:names.map(name=>({name,sign:1})),current:()=>true,setStop(){},say(){}};
+  global.DeckImuDriveCal={...imu,createRun(){return {sample:async(pattern,seconds,power)=>{
+    calls.push({pattern,power});
+    return {ok:true,e0:[0,0,0,0],e1:pattern.map((v,i)=>v*(power>=limits[i]?32:0)),ran:seconds,dYaw:0};
+  }}}};
+  try{
+    const out=await H.diagnostic('motor-encoder',ctx);
+    assert.deepEqual(out.motors.map(m=>[m.name,m.power,m.status]),[['a',.95,'matched'],['b',.3,'matched'],['c',1,'no-drive-counts'],['d',.7,'matched']]);
+    assert.deepEqual(calls.filter(c=>c.pattern[0]&&c.power>=.7).map(c=>c.power),[.7,.75,.8,.85,.9,.95]);
+    limits.fill(.95);calls.length=0;
+    const drive=await H.diagnostic('balance',ctx);
+    assert.equal(drive.moves.at(-1).power,.95);
+    assert.equal(drive.problem,'');
+    assert.ok(drive.moves.every(m=>Math.abs(m.direction)===1));
+    ctx.roles=Object.fromEntries(names.map(n=>[n,'drive']));
+    limits[0]=.2;
+    const partial=await H.diagnostic('power',ctx);
+    assert.match(partial.problem,/b, c, d/);
+    assert.match(partial.problem,/stand/);
+  }finally{delete global.DeckImuDriveCal;}
+});
 test('target metrics keep signed peaks and direction-independent overshoot and undershoot',()=>{
   const r=H.turnMetrics({tolerance:1.5,turns:[
     {target:45,peak:49,final:44,seconds:2,settled:true},{target:-45,peak:-53,final:-54,seconds:5,settled:false}
