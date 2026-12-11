@@ -1,6 +1,5 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
-const C=require('../ui/sim-config.js');
 const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // Calibrate → Electronics in the real app, on a stubbed drivetrain-only robot (four motors, the hub's IMU, a beam-break
 // sensor and a claw servo with nothing on it): the student says everything is at zero, moves one thing at a time and
@@ -92,8 +91,9 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     assert.equal(await page.locator('#cal-hub-setup').isVisible(),false,'the hub card that fills Simulate is in Mechanisms');assert.equal(await page.locator('#cal-sensors').isVisible(),false,'so are the floor tests');
     // The chassis first: Simulate's drivetrain, each wheel guessed from the names, and Configure's note that rightBack has no encoder.
     assert.equal(await page.getAttribute('[data-elec-pick="@setup"]','aria-pressed'),'true','Wheels comes first');assert.equal((await page.textContent('[data-elec-device="@setup"] h3')).trim(),'Wheels');assert.equal(await page.locator('.cal-board-meter').count(),0,'no count bar');
+    assert.ok(await page.locator('[data-elec-drive]').isDisabled());
     assert.equal(await page.inputValue('[data-elec-drive]'),'mecanum');
-    assert.deepEqual(await page.locator('[data-elec-drive] option').evaluateAll(options=>options.map(o=>o.value)),Object.keys(C.drives).filter(C.driveOffered));
+    assert.deepEqual(await page.locator('[data-elec-drive] option').evaluateAll(options=>options.map(o=>o.value)),['mecanum']);
     // Camera is listed under Setup, to do until a lens is measured; its tile opens Calibrate's Camera tab, and Electronics is a press back.
     // The camera is set up in its own tab only: Electronics lists no Camera tile.
     assert.equal(await page.locator('[data-elec-camera]').count(),0,'no Camera tile in Electronics');assert.equal(await page.locator('#cal-robot-camera').isVisible(),true,'Onboard camera is in Robot’s row');

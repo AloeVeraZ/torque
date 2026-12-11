@@ -491,15 +491,12 @@
     // encoder) is each wheel, and whether Configure has its encoder cable plugged in. Each drive motor's own encoder is planned
     // as a link from this (autoChassis), and each wheel's motor is then checked by itself.
     function wheelsHtml(d,pr){const c=chassis(),type=p().robot?.drivetrain||'mecanum',slots=slotsOf(type),motors=d.actuators.filter(a=>a.kind==='motor'),servos=d.actuators.filter(a=>a.kind!=='motor'),analogs=d.sensors.filter(s=>s.kind==='analog');
-      const offered=Object.entries(opts.drives||{}).filter(([key])=>!opts.driveOffered||opts.driveOffered(key));
-      const saved=opts.driveOffered&&!opts.driveOffered(type)?`<option value="${esc(type)}" selected disabled>${esc(opts.drives?.[type]||type)} (saved drivetrain)</option>`:'';
       const sel=(slot,field,list,label)=>`<select data-elec-slot="${slot.key}" data-elec-field="${field}" aria-label="${esc(slot.label)}: ${esc(label)}">${opt('','Not on this robot',!c.slots[slot.key]?.[field])}${list.map(x=>opt(x.name,x.name,x.name===c.slots[slot.key]?.[field])).join('')}</select>`;
       const all=rows(d,pr),rowOf=n=>all.find(r=>r.name===n&&r.kind==='motor'),next=slots.map(s=>c.slots[s.key]?.motor).find(n=>n&&rowOf(n)&&!rowOf(n).done),done=wheelsDone(d,all),two=needsLinks(c,d);
       const tick='<i class="cal-elec-tick" aria-label="done">✓</i> ';
       return `<section class="cal-elec-device" data-elec-device="${CHASSIS}"><div class="cal-hub-head"><div><h3>Wheels</h3></div>${done?'<span class="rs-pill ok">Done</span>':''}</div>
         ${type==='mecanum'&&p().controller==='ftc'?'<p class="hint">To check all four wheels together, open <button type="button" class="text-button" data-cal-general>General chassis tuning</button>. Use this table to correct an individual wheel.</p>':''}
-        <div class="cal-elec-controls"><label>Drivetrain<select data-elec-drive${p().robotPreset?' disabled':''}>${saved+offered.map(([k,n])=>opt(k,n,k===type)).join('')}</select></label></div>
-        ${p().robotPreset?'<p class="hint">To change the drivetrain, open Setup → Mechanisms → Chassis.</p>':''}
+        <div class="cal-elec-controls"><label>Drivetrain<select data-elec-drive disabled><option value="mecanum">Mecanum</option></select></label></div>
         ${slots.some(s=>c.slots[s.key]?.motor)?'':'<p class="hint">No motor’s name says which wheel it drives. Pick the motor on each wheel.</p>'}
         <table class="cal-elec-slots"><thead><tr><th scope="col">Wheel</th><th scope="col">Drive motor</th>${slots[0]?.steer?'<th scope="col">Steering servo</th><th scope="col">Steering encoder</th>':''}<th scope="col">Encoder cable</th></tr></thead><tbody>
         ${slots.map(s=>{const m=c.slots[s.key]?.motor;return `<tr><th scope="row">${m&&rowOf(m)?.done?tick:''}${esc(s.label)}</th><td>${sel(s,'motor',motors,'drive motor')}</td>${s.steer?`<td>${sel(s,'servo',servos,'steering servo')}</td><td>${sel(s,'encoder',analogs,'steering encoder')}</td>`:''}<td data-elec-cable>${m?`<label class="check"><input type="checkbox" data-elec-cable-tick="${esc(m)}" aria-label="${esc(s.label)}: encoder cable plugged in"${encoderOf(m)===false?'':' checked'}> Plugged in</label>`:''}</td></tr>`;}).join('')}</tbody></table>
@@ -703,7 +700,6 @@
       opts.save();paint();}
     box?.addEventListener('change',e=>{const t=e.target,d=devs(),a=d.actuators.find(x=>x.name===picked);
       if(t.hasAttribute('data-elec-auto-motors')){autoMotors=t.checked;return;}
-      if(t.hasAttribute('data-elec-drive')){if(p().robotPreset||opts.driveOffered&&!opts.driveOffered(t.value))return paint();opts.setChassis?.({type:t.value});const c=guessChassis(t.value,d);edit(()=>{el().chassis=c;});return;}
       // A wheel's encoder cable, the one answer Setup → Configure has too (opts.setCable). Not undone with Ctrl+Z: it is Setup's.
       // The motor's own encoder link follows: planned when the cable goes in, gone when it comes out if it was never seen.
       if(t.dataset.elecCableTick!==undefined){const name=t.dataset.elecCableTick,on=t.checked;cableSaid=opts.setCable?.(name,on)||'';

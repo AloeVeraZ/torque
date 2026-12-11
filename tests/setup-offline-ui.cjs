@@ -102,18 +102,19 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     assert.equal(await loc(),'odometry');
     await page.click('#mech-rail [data-garage="chassis"]');
     assert.equal(await page.locator('#sim-drive-family').isDisabled(),true);
-    await page.getByRole('button',{name:'Change drivetrain in a copy'}).click();
-    const copyName=page.getByRole('textbox',{name:'Setup name'});await copyName.fill('Team swerve');await copyName.press('Enter');
-    await page.click('#sim-drive-family');await page.locator('.ce-menu [data-pick="swerve"]').click();
-    await page.selectOption('#sim-drive-count','3');
-    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='kiwiSwerve');
-    const copied=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
-    assert.equal(copied.setupName,'Team swerve');assert.equal(copied.robotPreset,null);
-    assert.equal(copied.setups.find(s=>s.id==='preset:startermecanum').data.robot.drivetrain,'mecanum');
+    assert.ok(await page.locator('#sim-customize-drive').isHidden());
+    await page.click('#sim-setup-new');
+    const name=page.getByRole('textbox',{name:'Setup name'});await name.fill('Team mecanum');await name.press('Enter');
+    await page.click('#sim-setup-step-mechanisms');await page.click('#mech-rail [data-garage="chassis"]');
+    assert.ok(await page.locator('#sim-drive-family').isDisabled(),'a new robot also uses mecanum');
+    assert.deepEqual(await page.locator('#sim-drive-family option').evaluateAll(options=>options.map(o=>o.value)),['mecanum']);
+    assert.ok(await page.locator('#sim-customize-drive').isHidden());
     await page.reload();await page.waitForFunction(()=>window.deck?.page&&document.querySelector('#sim-setup-step-mechanisms'));
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
     await page.click('#sim-setup-step-mechanisms');await page.click('#mech-rail [data-garage="chassis"]');
-    await page.waitForSelector('#mech-model-preview canvas');assert.equal(await page.inputValue('#sim-drive-count'),'3');
+    assert.equal((await project()).setupName,'Team mecanum');
+    assert.equal(await page.inputValue('#sim-drive-family'),'mecanum');
+    assert.ok(await page.locator('#sim-drive-count-box').isHidden());
     assert.deepEqual(errors,[]);console.log('setup offline UI: all passed');
   }finally{await app.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

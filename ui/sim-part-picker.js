@@ -4,8 +4,7 @@
   // room. The <select> stays as it is, so the keyboard, its change event and everything reading its value work as before.
   const A=()=>window.DeckDeviceArt,H=()=>window.DeckHardware,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const SELECTS='select[data-wire-model],select[data-m-f="model"],select[data-wire-sensor-pick],select#sim-drive-family';
-  // The Drivetrain list's choices are families: each shows its own photo (mech:drive:*): the robot's own for the family it has now (a 3-module swerve shows the 3-module photo), else the family's default (4 modules or 4 motors).
-  const tagOf=(value,select)=>{if(select?.id==='sim-drive-family'){const C=window.DeckSimConfig;const now=document.querySelector('#sim-drivetrain')?.value,key=!C?.drivePhotoKey?'':C.familyOf(now)?.family===value?C.drivePhotoKey(now):C.drivePhotoKey(C.keyOf(value));return key&&A()?.photoOf(key)?key:'';}return H()?.pictureTag?.(value)||'';};
+  const tagOf=(value,select)=>select?.id==='sim-drive-family'?'mech:drive:mecanum':H()?.pictureTag?.(value)||'';
   // A part's real photo in place of its drawing ([data-fig] holds the drawing). A photo already read is put in at once, in
   // the same task as the figure is drawn, so the drawing never paints; one still being read (from this computer's folder, or
   // fetched once online) leaves the figure blank until it arrives (data-wait hides the drawing). The drawing shows only for a
