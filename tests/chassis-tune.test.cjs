@@ -160,6 +160,15 @@ function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false,a
       return dy<-1?'right':dy>1?'left':'none';},...more});
   return {run,robot,phases,asked,truth,said};}
 
+test('stopping at the observation prompt ends the check before its move',async()=>{
+  let prompted=false;
+  const s=setup({},{more:{beforeObservation:async()=>{prompted=true;return false;},onMove:()=>assert.fail('movement began without OK')}});
+  const result=await s.run.go();
+  assert.ok(prompted);
+  assert.match(result.text,/Stopped/);
+  assert.deepEqual(s.asked,[]);
+});
+
 test('a full run finds a left front/back swap, a reversed motor, an upside-down hub and a stiff wheel',async()=>{
   const s=setup({reverse:['frontRight'],swap:['frontLeft','backLeft'],friction:{frontLeft:.3,frontRight:.3,backLeft:.75,backRight:.3}},{imu:{sign:-1}});
   const r=await s.run.go();assert.ok(r.ok,r.text);

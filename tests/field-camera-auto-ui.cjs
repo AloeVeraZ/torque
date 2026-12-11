@@ -70,6 +70,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const t0=Date.now();await startWhenSeen();
     // If Torque cannot tell moved motors from a turned tag, it asks once whether the robot drove toward its front: it did.
     let askedFront=0;for(const end=Date.now()+180000;Date.now()<end;){if(await page.locator('#cal-panel-fieldcam :is([data-fca-results],[data-fca-said])').count())break;
+      const ready=page.getByRole('dialog',{name:'Your input is needed'});if(await ready.isVisible())await ready.getByRole('button',{name:'OK',exact:true}).click();
       const reposition=page.getByRole('button',{name:'Return to start and continue'});
       if(await reposition.isVisible())await reposition.click();
       if(await page.locator('#cal-panel-fieldcam [data-fca-answer=yes]').count()){assert.match(await page.textContent('#cal-panel-fieldcam [data-fca-paused]'),/Did the robot just drive toward its front\?/);askedFront++;await page.click('#cal-panel-fieldcam [data-fca-answer=yes]');}await wait(250);}

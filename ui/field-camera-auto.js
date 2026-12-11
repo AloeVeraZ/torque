@@ -405,7 +405,9 @@
     // turned: turnedTag's answer. Then after the first Drive forward the team is asked whether the robot drove toward its front.
     async function together(obs,turned){const results={};let tries=0,asked=false;
       for(;;){tries++;let wrong=null;
-        for(const m of MOVES.filter(x=>x.id!=='turn')){say(`${m.label}.`);await ready();const raw=rawPowers(assign,m.cmd,LIMITS.testPower),sent=liftOf(floors,raw,LIMITS.testPower);
+        for(const m of MOVES.filter(x=>x.id!=='turn')){await ready();
+          if(m.id==='forward'&&turned!==null&&!asked&&o.beforeObservation&&!await o.beforeObservation('go'))throw Object.assign(Error('Stopped.'),{end:true});
+          say(`${m.label}.`);const raw=rawPowers(assign,m.cmd,LIMITS.testPower),sent=liftOf(floors,raw,LIMITS.testPower);
           const r=await burst(sent,burstFor(Math.max(...Object.values(sent).map(Math.abs))),{stallCheck:true});if(r.stopped)await handle(r.stopped,sent,r.ran);
           const ok=!!r.delta&&moveMatches(wheels,m.cmd,r.delta);results[m.id]=ok;if(r.delta)obs.push({raw,delta:r.delta,move:m.id});log.push({step:'move',id:m.id,ok,delta:r.delta});
           if(ok&&m.id==='forward'&&turned!==null&&!asked){asked=true;const a=await o.ask?.('Did the robot just drive toward its front?');
@@ -726,6 +728,7 @@
   // calibration: the field camera, with the IMU's turns checked too). Each page is one of them, with no switch between.
   // needDebug(on), when given, is this pane's own (else the host's).
   function create({box,field={},mode:fixed='camera',needDebug:ownDebug=null,managedRun=()=>false}){
+    let readiness=null;
     let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh},phaseNow='',phasesDone=[],lastOptions={},listOptions={},kept={},testStates={},wheelSaid='',picked='';
     const H=()=>host||{};
     const nowS=()=>performance.now()/1000;
@@ -1035,6 +1038,23 @@
       const clock={now:nowS,wait:clockWait},away=()=>stopped||!shown||!sameTarget()||!!H().away?.()||
         imuOnly&&ch.hardware!==H().hardware?.()||needsSavedTarget&&H().reusableCheckTarget?.()!==checkTarget;
       const current=()=>!away()&&link.running();
+      function beforeObservation(kind){
+        if(!current())return false;
+        const dialog=document.createElement('dialog');
+        dialog.setAttribute('aria-label','Your input is needed');
+        dialog.innerHTML=`<h2>Your input is needed</h2><p>When you’re ready to watch, press OK. The robot will ${kind==='turn'?'turn':'move'} briefly, then stop. You’ll be asked which way it went.</p><div class="button-row"><button type="button" class="primary" data-watch-ok>OK</button><button type="button" class="secondary" data-watch-stop>Stop</button></div>`;
+        saying('Waiting for you to watch the robot.');
+        document.body.append(dialog);
+        return new Promise(resolve=>{
+          const finish=ok=>{if(readiness!==finish)return;readiness=null;dialog.close();dialog.remove();resolve(ok&&current());};
+          readiness=finish;
+          dialog.querySelector('[data-watch-ok]').onclick=()=>finish(true);
+          dialog.querySelector('[data-watch-stop]').onclick=stopNow;
+          dialog.oncancel=e=>{e.preventDefault();stopNow();};
+          dialog.onclose=()=>finish(false);
+          dialog.showModal();
+        });
+      }
       const run=!runBase?null:imuOnly?IMU().createRun({general:true,checks:selected.checks,reused,
           saveReusableCheck:(id,record)=>{if(current()&&!module)H().saveReusableCheck?.(id,record,demo?'simulation':'control-hub',checkTarget);},
           clearReusableCheck:id=>{if(current()&&!module)H().clearReusableCheck?.(id,demo?'simulation':'control-hub',checkTarget);},
@@ -1046,9 +1066,9 @@
           onWheel:(name,grade)=>H().runView?.({wheel:SLOTS[names.indexOf(name)]?.key,grade}),
           encoderRoles:ch.encoderRoles,boundedPulse,listen,imuKind:ch.imuKind,sim:pick.kind==='sim',confirmWheels:pick.kind==='robot',
           tuneTurn:boundedPulse?candidate=>tuneOnHub({link,clock,listen,away,say:saying,verifyRelative},candidate,ch):null,
-          away,say:saying,ask:asking,choose:choosing})
+          away,beforeObservation,say:saying,ask:asking,choose:choosing})
         :createRun({link,field,host:H(),up:ch.up,clock,simulated:pick.kind==='sim',lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
-        away,say:saying,pause:pausing,ask:asking});
+        away,beforeObservation,say:saying,pause:pausing,ask:asking});
       function wheelEvidence(base){
         if(base?.evidence?.wheels)return base.evidence.wheels;
         if(demo){
@@ -1086,7 +1106,7 @@
       const source=demo?'simulation':'control-hub';
       running={stop(){stopped=true;run?.stop();pulseRun?.stop();testStop?.();}};
       const offEnd=!demo?H().debug?.onEnd?.(stopNow):null;
-      const watchPrompt=ids.length?setInterval(()=>{if(paused&&!current())stopNow();},150):null;
+      const watchPrompt=setInterval(()=>{if((paused||readiness)&&!current())stopNow();},150);
       paint();if(imuOnly)H().runView?.({start:true,single:!!options.single});
       let out,optionalResult;
       try{
@@ -1191,7 +1211,7 @@
     function imuFound(r,ch){const up=ch.up||{axis:'Z',sign:1},sign=(up.sign===-1?-1:1)*(r.imuFlipped?-1:1),turned=Math.abs((r.log||[]).find(x=>x.pattern===IMU().keyOf(r.R.map(v=>-v)))?.dYaw||0);
       return {...r,mode:'imu',by:'IMU',upFrom:up.from||'setup',assign:{roles:{...ch.guess},signs:{...r.signs}},moves:r.front?{forward:true,back:true}:{},
         imu:{ok:true,sign,inRange:false},imuAxis:ch.imuKind==='pinpoint'?'heading':up.axis||'Z',imuKind:ch.imuKind||'hub',imuTurn:{cam:turned}};}
-    function stopNow(){running?.stop();if(paused){const p=paused;paused=null;p.resolve('stop');}}
+    function stopNow(){running?.stop();readiness?.(false);if(paused){const p=paused;paused=null;p.resolve('stop');}}
     box.addEventListener('input',e=>{if(paused?.number&&e.target.matches('[data-fca-number]'))paused.value=e.target.value;});
     box.addEventListener('click',e=>{const ans=e.target.closest('[data-fca-answer]');if(ans&&paused){
         const p=paused,input=p.number?box.querySelector('[data-fca-number]'):null;

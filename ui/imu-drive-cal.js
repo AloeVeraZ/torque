@@ -494,6 +494,11 @@
       const limited=()=>{enter('results');say('');return {ok:true,general:true,phases,log,evidence:evidence(),...(health||{}),...(wheelMap?{wheelMap,names:names.slice(),roles:Object.fromEntries(SLOTS.map((s,i)=>[s.key,names[i]]))}:{})};};
       // A question for the person, from the run's buttons: what they saw. Stop, or leaving the page, ends the run.
       const asked=async(q,choices)=>{const a=choices?await o.choose?.(q,choices):await o.ask?.(q);t0=now();look();const w=why(null,0);if(w)throw end(w);if(a==='stop'||a===undefined)throw end('Stopped.');return a;};
+      const watchMove=async kind=>{
+        if(!o.beforeObservation)return;
+        if(!await o.beforeObservation(kind))throw end('Stopped.');
+        t0=now();look();const problem=why(null,0);if(problem)throw end(problem);
+      };
       const label=i=>SLOTS[i].label,motorFault=(name,fault,check)=>({part:name,kind:'motor',fault,check});
       const enc={},turners=[],encoderSigns={},encoderEvidence={};
       // ---- 1. Checks
@@ -586,7 +591,7 @@
         const WORDS={go:['Which way did the robot just go?',[['front','Toward its front'],['back','Toward its back'],['left','To its left'],['right','To its right'],['none','It hardly moved']]],
           turn:['Which way did the robot just turn?',[['left','To its left'],['right','To its right'],['none','It hardly turned']]]};
         // A move, the person's word for where it went, and the same move back. The words never say which way it should go.
-        const tried=async(pattern,kind)=>{o.onMove?.(kind==='go'?'wheel-go':'wheel-turn');say(kind==='go'?'Moving the robot a little.':'Turning the robot a little.');
+        const tried=async(pattern,kind)=>{await watchMove(kind);o.onMove?.(kind==='go'?'wheel-go':'wheel-turn');say(kind==='go'?'Moving the robot a little.':'Turning the robot a little.');
           const r=await pulse(pattern,Tw,Pw);back.push({pattern,dYaw:r.dYaw,power:Pw,ran:r.ran});
           const answer=await asked(...WORDS[kind]);
           const b=await pulse(neg(pattern),r.ran,Pw);back.push({pattern:neg(pattern),dYaw:b.dYaw,power:Pw,ran:b.ran});await trim(back);return answer;};
@@ -625,13 +630,13 @@
           if(!(same||opposite)||opposite!==wheelMap.imuFlipped)return fail('The drive directions do not agree with where Torque found each motor. Check that nothing slipped, then run it again.');
           if(opposite){flip=true;d=flipped(d);}
           await move('forward','Drive forward',d.forward);}
-        else{await move('forward','Drive forward',d.forward);
-          if((await asked('Did the robot just drive toward its front?'))==='no'){flip=true;d=flipped(d);await move('forward','Drive forward',d.forward);
+        else{await watchMove('go');await move('forward','Drive forward',d.forward);
+          if((await asked('Did the robot just drive toward its front?'))==='no'){flip=true;d=flipped(d);await watchMove('go');await move('forward','Drive forward',d.forward);
             if((await asked('Did it drive toward its front this time?'))!=='yes')return fail('The robot did not drive toward its front either way. A motor named for a left wheel may be on a right wheel: check which motor is on each wheel in Calibrate → Electronics.');}}
         await move('reverse','Drive backward',d.reverse);await trim(turners2);
         // A slide to the right, and which way it went: front and back on each side (DeckChassisTune.slideNext). The wheel finder
         // has put every motor on its wheel already.
-        for(;!wheelMap;){await move('right','Slide right',d.right);
+        for(;!wheelMap;){await watchMove('go');await move('right','Slide right',d.right);
           const a=await asked('Which way did the robot just go?',[['right','To its right'],['left','To its left'],['none','It hardly moved']]);
           await move('left','Slide left',d.left);await trim(turners2);
           const nx=CT.slideNext(slide,a);slide=nx.state;if(nx.done)break;if(nx.fail)return fail(CT.SLIDE_FAIL);

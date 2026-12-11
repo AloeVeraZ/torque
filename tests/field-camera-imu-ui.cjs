@@ -44,16 +44,27 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     async function run(){
       await page.click('[data-hardware-general]');await page.waitForSelector(P+'[data-fca=stop]');
       assert.equal(await page.locator('#cal-imucal [data-fca=start]').count(),0,'the outer Run starts the checks directly');
-      const answers=[],phases=new Set();
+      let approvals=0;const answers=[],phases=new Set();
       for(const end=Date.now()+480000;Date.now()<end;){if(await page.locator(P+'[data-fca-results], '+P+'[data-fca-said]').count())break;
         const now=await page.getAttribute(P+'[data-fca-phases] [data-state=now]','data-phase').catch(()=>null);if(now)phases.add(now);
+        const ready=page.getByRole('dialog',{name:'Your input is needed'});
+        if(await ready.isVisible()){
+          assert.equal(await page.locator(P+'[data-fca-answer]').count(),0);
+          if(!approvals&&shots)await ready.screenshot({path:path.join(shots,'manual-input-prompt.png')});
+          if(!approvals){
+            const pose=()=>page.evaluate(()=>window.DeckFieldAuto.simPose()),before=await pose();
+            await wait(350);const after=await pose();
+            for(const key of ['x','y','heading'])assert.ok(Math.abs(after[key]-before[key])<.01,'robot stays still while waiting for OK');
+          }
+          await ready.getByRole('button',{name:'OK',exact:true}).click();approvals++;
+        }
         if(await page.locator(P+'[data-fca-answer]').count()){
           const motion=await page.locator(P+'[data-fca-observation]').innerText();
           const answer=/toward its front/.test(motion)?'front':/toward its back/.test(motion)?'back':/forward/.test(motion)?'yes':/backward/.test(motion)?'no':/right/.test(motion)?'right':/left/.test(motion)?'left':'none';
           answers.push(answer);await page.click(P+`[data-fca-answer=${answer}]`);
         }
         await wait(100);}
-      return {answers,phases:[...phases]};}
+      assert.equal(approvals,answers.length);return {answers,phases:[...phases]};}
     const remake=async faults=>{await page.evaluate(f=>window.DeckFieldAuto.simFaults(f),faults);
       // Away and back, so the simulated robot is made again with these mistakes.
       await page.click('[data-cal-top=fieldcam]');await page.click('[data-cal-top=imucal]');await page.waitForSelector('[data-hardware-general]');};
