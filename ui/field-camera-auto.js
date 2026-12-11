@@ -771,8 +771,8 @@
       const [mark,word]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],verb=x.state==='todo'?'Run':'Run again';
       const again=!running&&x.id!=='results'&&(result||lastOptions.single)?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}">${verb}</button>`:'';
       const open=!running&&x.state!=='todo'&&!!checkDetail(x.id),on=open&&picked===x.id;
-      const name=open?`<button type="button" class="text-button" data-fca-detail="${x.id}" aria-pressed="${on}">${esc(x.label)}<span class="sr-only">, ${word}</span></button>`:`<span>${esc(x.label)}<span class="sr-only">, ${word}</span></span>`;
-      return `<li data-phase="${x.id}" data-state="${x.state}"${x.state==='now'?' aria-current="step"':''}${on?' data-picked':''}><span class="fca-mark" aria-hidden="true">${mark}</span>${name}${again}</li>`;}).join('')}</ol>${result&&!running&&phaseRows().some(x=>x.state!=='todo'&&checkDetail(x.id))?'<p class="hint" data-fca-detail-hint>Select a finished check to see what it measured.</p>':''}</div>`;
+      const name=open?`<button type="button" class="text-button" data-fca-detail="${x.id}" aria-pressed="${on}">${esc(x.label)}</button>`:`<span>${esc(x.label)}</span>`;
+      return `<li data-phase="${x.id}" data-state="${x.state}"${x.state==='now'?' aria-current="step"':''}${on?' data-picked':''}><span class="fca-mark" aria-hidden="true">${mark}</span><div class="fca-phase-name">${name}<small>${word}</small></div>${again}</li>`;}).join('')}</ol>${result&&!running&&phaseRows().some(x=>x.state!=='todo'&&checkDetail(x.id))?'<p class="hint" data-fca-detail-hint>Select a finished check to see what it measured.</p>':''}</div>`;
     // One check again, with the checks it needs that have no saved result.
     function rerun(id){const check=FOR_PHASE[id];
       if(id.startsWith('test:')){void start({checks:[],tests:[id.slice(5)],single:true});return;}
@@ -859,7 +859,7 @@
       else if(ok)body=`${result.general?phaseList():''}${aside?'':detail||`${wheelMapHtml(result)}${result.general?healthHtml(result.health):''}<h3>What Torque found</h3>${foundList}${foundHint()}`}
         <div class="button-row">${undoToken!==null?'<button type="button" class="secondary" data-fca="undo">Undo these changes</button>':''}${managedRun()?'':'<button type="button" class="secondary" data-fca="start">Run it again</button>'}</div>`;
       else{const why=!mec?problems:[...problems,...(pick.refuse?[pick.refuse]:[])];
-        body=`${imuOnly&&(phaseNow||lastOptions.single)&&!result?.ok?phaseList():''}${aside?'':detail}${result&&!result.ok?`<p class="notice ${result.stopped?'warn':'bad'}" role="alert" data-fca-said>${esc(result.text)}</p>`:''}${undone?'<p class="hint" data-fca-said>The changes were undone.</p>':''}
+        body=`${result&&!result.ok?`<p class="notice ${result.stopped?'warn':'bad'}" role="alert" data-fca-said>${esc(result.text)}</p>`:''}${imuOnly&&(phaseNow||lastOptions.single)&&!result?.ok?phaseList():''}${aside?'':detail}${undone?'<p class="hint" data-fca-said>The changes were undone.</p>':''}
           ${problem?`<p class="notice bad">${esc(problem)}</p>`:''}${why.map(t=>`<p class="notice warn" data-fca-problem>${esc(t)}</p>`).join('')}
           ${result&&!result.ok&&!undone?wheelMapHtml(result):''}
           ${result&&!result.ok&&result.faults?.length?`<div class="button-row"><button type="button" class="secondary" data-fca="debug">Check ${esc(result.faults[0].part)} in Setup → Debug</button></div>`:''}

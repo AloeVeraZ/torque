@@ -88,7 +88,10 @@
 .cal-imucal { max-width: 72ch; min-width: 0; }
 /* The run's steps, one a row: its mark (✓ passed, – stopped, ✗ skipped, else its number), its name, and Run this step. */
 .cal-imucal .cal-phase-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--muted); }
-.cal-phase-list li { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.cal-phase-list li { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding-block: var(--space-1); border-block-start: 1px solid var(--line); }
+.fca-phase-name { display: grid; justify-items: start; min-width: 0; color: var(--text); }
+.fca-phase-name small { color: var(--muted); font-size: var(--text-sm); }
+.cal-phase-list [aria-current="step"] small { color: var(--accent-text); }
 .cal-phase-list li > [data-fca-rerun] { margin-inline-start: auto; }
 .cal-phase-list [data-fca-detail] { min-height: 32px; }
 .fca-detail { display: grid; gap: 12px; }
@@ -191,6 +194,7 @@
   @media (min-width: 861px) and (min-height: 560px) {
     #cal-field-content { overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
   }
+  .hardware-run-layout:has(#cal-imucal:not([hidden])) { padding: var(--space-3); background: var(--bg); }
   .hardware-run-layout:has([data-fca="stop"]) { flex: 1; min-block-size: 0; display: flex; flex-direction: column; }
   .hardware-run-layout:has([data-fca="stop"]) [data-hardware-run-plan]:not([hidden]) { flex: 1; overflow-y: auto; min-block-size: 5rem; }
   @media (max-width: 860px) {
