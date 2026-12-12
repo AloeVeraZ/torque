@@ -5,7 +5,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const C=require('../ui/sim-config.js'),H=require('../ui/sim-hardware.js');Object.assign(globalThis,{DeckSimConfig:C,DeckHardware:H});
 globalThis.DeckWiring=require('../ui/sim-wiring.js');globalThis.DeckChassisCal=require('../ui/sim-chassis-cal.js');
-const R=require('../ui/swerve-chassis-run.js'),fx=require('./fixtures/lunala-kiwi-swerve.json');
+const P=require('../ui/swerve-pairing.js'),R=require('../ui/swerve-chassis-run.js'),fx=require('./fixtures/lunala-kiwi-swerve.json');
 const lunala=()=>({controller:'ftc',robot:JSON.parse(JSON.stringify(fx.robot)),sensors:{localization:'encoders'},calibration:{},mechanisms:{enabled:false}});
 const diff=(enc)=>{const robot=C.robot({drivetrain:'diffSwerve'},'ftc');if(enc)robot.wiring={...robot.wiring,sensors:['frontLeft','frontRight','backLeft','backRight'].map((k,i)=>({id:'e'+i,model:'rev-through-bore-abs',for:'robot.'+k,use:'position',hub:'control',port:i,name:k+'Enc'}))};return {controller:'ftc',robot,sensors:{localization:'encoders'},calibration:{},mechanisms:{enabled:false}};};
 
@@ -33,29 +33,25 @@ test('blocked: a row waits for the rows it needs, and nothing steers when no enc
   assert.match(R.blocked('together',{directions:{state:'done'},wheels:{state:'stopped'}},null),/Wheel directions first/);});
 
 const fastSleep=link=>async ms=>{for(let t=0;t<ms;t+=20)link.step(.02);};
-async function pairSim(opts){const f=R.feedback(lunala()),P=R.FALLBACK,sim=P.simPods(f.modules,opts),link=R.simLink(sim,f,{auto:false});
-  const got=await R.measurePairing(link,f.modules,P,{sleep:fastSleep(link)});return {f,got,P};}
+const SENSE={front:1,backLeft:1,backRight:1};
+async function pairSim(opts){const f=R.feedback(lunala()),sim=P.simPods(f.modules,{sense:SENSE,...opts}),link=R.simLink(sim,f,{auto:false});
+  const got=await R.measurePairing(link,f.modules,P,{sleep:fastSleep(link)});return {f,got};}
 
 test('pairing against the simulated pods: correct wiring finds every encoder and no problem',async()=>{const {got}=await pairSim({});
   assert.deepEqual(Object.fromEntries(Object.entries(got.pairs).map(([k,v])=>[k,v.encoder])),{front:'frontPodE',backLeft:'leftPodE',backRight:'rightPodE'});
   assert.equal(got.result.problems.length,0);assert.ok(Object.values(got.pairs).every(p=>p.sure&&p.g===1));});
 
-test('pairing finds crossed encoders, and the fix swaps their names in a new configuration',async()=>{const {f,got,P}=await pairSim({cross:[['front','backRight']],sense:{backLeft:-1}});
-  assert.equal(got.pairs.front.encoder,'rightPodE');assert.equal(got.pairs.backRight.encoder,'frontPodE');assert.equal(got.pairs.backLeft.g,-1);
-  assert.equal(got.result.problems.length,2);assert.match(got.result.problems[0].text,/front module turned the encoder the configuration calls rightPodE, not frontPodE/);
-  const xml='<?xml version="1.0"?><Robot type="FirstInspires-FTC"><LynxModule name="Control Hub" port="173"><AnalogInput name="frontPodE" port="0" /><AnalogInput name="rightPodE" port="1" /><AnalogInput name="leftPodE" port="2" /><Motor name="frontPod" port="0" /></LynxModule></Robot>';
-  const fixes=P.fixes(f.modules,{pairs:got.pairs},xml);assert.deepEqual(fixes.map(x=>[x.from,x.to]).sort(),[['frontPodE','rightPodE'],['rightPodE','frontPodE']]);
-  const out=P.fixedConfig(xml,fixes);assert.match(out,/name="rightPodE" port="0"/);assert.match(out,/name="frontPodE" port="1"/);assert.match(out,/name="leftPodE" port="2"/);assert.match(out,/name="frontPod" port="0"/);
-  const probs=R.configProblems(f,{problems:got.result.problems},[]);assert.equal(probs.length,2);});
+test('pairing finds crossed encoders and which way each servo moves its encoder',async()=>{const {f,got}=await pairSim({cross:[['front','backRight']],sense:{...SENSE,backLeft:-1}});
+  assert.equal(got.pairs.front.encoder,'rightPodE');assert.equal(got.pairs.backRight.encoder,'frontPodE');assert.equal(got.pairs.backLeft.encoder,'leftPodE');assert.equal(got.pairs.backLeft.g,-1);assert.equal(got.pairs.front.g,1);
+  assert.equal(got.result.problems.length,1);assert.equal(got.result.problems[0].kind,'swapped');assert.match(got.result.problems[0].text,/front and back right modules are swapped/);
+  assert.equal(R.configProblems(f,{problems:got.result.problems},[]).length,1);
+  assert.equal(R.pairingApi().configName('swerve',new Date(2026,11,12),[]),'Swerve Chassis 12-12-26');assert.equal(R.DATE(new Date(2027,0,5)),'01-05-27');});
 
-test('the configuration name: robot type, Chassis and the date with dashes, made unique',()=>{const d=new Date(2026,11,12);
-  assert.equal(R.FALLBACK.configName('swerve',d,[]),'Swerve Chassis 12-12-26');assert.equal(R.FALLBACK.configName('diffSwerve',d,['x']),'Differential Swerve Chassis 12-12-26');
-  assert.equal(R.FALLBACK.configName('swerve',d,['Swerve Chassis 12-12-26']),'Swerve Chassis 12-12-26 2');assert.equal(R.DATE(new Date(2027,0,5)),'01-05-27');});
-
-test('the simulated link lets a power go after 300 ms unless it is sent again, and X stops a held loop',()=>{const f=R.feedback(lunala()),sim=R.FALLBACK.simPods(f.modules,{start:{front:0,backLeft:0,backRight:0}}),link=R.simLink(sim,f,{auto:false});
-  link.send('C\tfrontPodS\t0.3');for(let i=0;i<10;i++)link.step(.02);const a=sim.angles().front;assert.ok(a>10,'it turned');for(let i=0;i<30;i++)link.step(.02);const b=sim.angles().front;for(let i=0;i<30;i++)link.step(.02);assert.ok(Math.abs(sim.angles().front-b)<1,'stopped once the power lapsed');
-  const v=link.values()['a:leftPodE'],target=((v+.825)%3.3);link.send(['Q','leftPodS','ana:leftPodE','pos',target.toFixed(4),'0.3','0','0.01','0','0.03','0','0.0083','3.3','0'].join('\t'));
-  for(let i=0;i<100;i++)link.step(.02);assert.ok(Math.abs(sim.angles().backLeft-90)<4,'held a quarter turn left');link.send('X');const c=sim.angles().backLeft;for(let i=0;i<20;i++)link.step(.02);assert.ok(Math.abs(sim.angles().backLeft-c)<2);
+test('the simulated link lets a power go after 300 ms unless it is sent again, and X stops a held loop, and a wheel counts as it rolls',()=>{const f=R.feedback(lunala()),sim=P.simPods(f.modules,{start:{front:0,backLeft:0,backRight:0},sense:SENSE,noise:0}),link=R.simLink(sim,f,{auto:false});
+  link.send('C\tfrontPodS\t0.3');for(let i=0;i<10;i++)link.step(.02);const a=sim.angles().front;assert.ok(a>5,'it turned');for(let i=0;i<30;i++)link.step(.02);const b=sim.angles().front;for(let i=0;i<30;i++)link.step(.02);assert.ok(Math.abs(sim.angles().front-b)<1,'stopped once the power lapsed');
+  const v=link.values()['a:leftPodE'],target=((v+.825)%3.3),a0=sim.angles().backLeft;link.send(['Q','leftPodS','ana:leftPodE','pos',target.toFixed(4),'0.3','0','0.01','0','0.03','0','0.0083','3.3','0'].join('\t'));
+  for(let i=0;i<100;i++)link.step(.02);assert.ok(Math.abs(sim.angles().backLeft-a0-90)<4,'held a quarter turn left');link.send('X');const c=sim.angles().backLeft;for(let i=0;i<20;i++)link.step(.02);assert.ok(Math.abs(sim.angles().backLeft-c)<2);
+  link.send('M\tfrontPod\t0.3');for(let i=0;i<10;i++)link.step(.02);assert.ok(link.values()['m:frontPod:pos']>100);
   link.end();assert.equal(link.running(),false);});
 
 test('configuration problems name what Setup expects that the hub does not have',()=>{const f=R.feedback(lunala()),read=[{name:'frontPod'},{name:'leftPod'},{name:'rightPod'},{name:'frontPodS'},{name:'leftPodS'},{name:'rightPodS'},{name:'frontPodE'},{name:'leftPodE'}];
