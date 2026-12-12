@@ -148,3 +148,25 @@ test('Lunala (kiwi swerve, Axon continuous servos, analog absolute encoders) pai
 test('fixedConfig refuses what it cannot do, in words',()=>{
   assert.throws(()=>P.fixedConfig(XML,[{kind:'rename',from:'nope',to:'x',address:173,port:0}]),/no analog input named nope/);
   assert.equal(P.fixedConfig(XML,[]),XML);});
+
+test('the virtual Control Hub’s swerve pods pair over Torque Debug’s real protocol, crossed encoders and all',async t=>{
+  const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs'),L=require('../src/robot-link.cjs'),{startDebugServer}=require('../tools/ftc-sim.cjs');
+  const address='127.0.0.12';let robot;try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
+  robot.sim.opModes=[...robot.sim.opModes,{flavor:'TELEOP',group:'Torque',name:'TorqueDebug-18.30-12-12-26',source:'ONBOTJAVA'}];
+  const debug=await startDebugServer({address:robot.tcpAddress,sim:robot.sim,xml:XML,port:20886,swerve:{modules:KIWI,cross:[['front','backRight']],seed:3}});t.after(()=>debug.close());
+  assert.deepEqual(debug.manifest.crservos,['frontPodS','rightPodS','leftPodS']);assert.deepEqual(debug.manifest.analog.map(a=>a.n),['frontPodE','rightPodE','leftPodE']);
+  let manifest=null,frames=0,taps=[];const d=L.runDebug(address,{onManifest:x=>{manifest=x;},onFrame:f=>{frames++;const v={};manifest?.analog?.forEach((a,i)=>{v['a:'+a.n]=f.a?.[i];});
+    for(const h of f.b||[])(h.a||[]).forEach((x,p)=>{v[`ap:${h.h}:${p}`]=x;});v.c=f.c;for(const fn of taps)fn(v);},connect:{host:robot.tcpAddress,port:20886}});
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms)),until=async(test,what)=>{for(const end=Date.now()+10000;Date.now()<end;await sleep(50))if(test())return;assert.fail('timed out: '+what);};
+  try{await until(()=>manifest&&frames>2,'readings');
+    // A power sent once stops after the watchdog's 300 ms.
+    let last=null;taps=[v=>{last=v;}];assert.ok(d.send('C\tfrontPodS\t0.3'));await until(()=>last?.c?.[0]===.3,'the power took');await sleep(600);assert.equal(last.c[0],0,'the watchdog stopped it');
+    const pulses=P.plan(KIWI),samples=[];
+    for(const p of pulses){const s=P.sampler();taps=[v=>s.add(v)];const t0=Date.now();
+      while(Date.now()-t0<p.seconds*1000){for(const a of p.actuators)d.send(`${a.kind==='crservo'?'C':a.kind==='servo'?'S':'M'}\t${a.name}\t${a.value}`);await sleep(p.resendMs||100);}
+      for(const a of p.actuators)if(a.kind!=='servo')d.send(`${a.kind==='crservo'?'C':'M'}\t${a.name}\t0`);await sleep(p.settle*1000);samples.push(s.result());}
+    taps=[];const r=P.analyze(KIWI,pulses,samples,{config:XML});
+    assert.equal(r.pairs.front.encoder,'rightPodE');assert.equal(r.pairs.backRight.encoder,'frontPodE');assert.equal(r.pairs.backLeft.encoder,'leftPodE');
+    assert.deepEqual(r.problems.map(p=>p.kind),['swapped']);const xml=P.fixedConfig(XML,P.fixes(KIWI,r,XML));
+    assert.deepEqual(RC.parse(xml).devices.filter(x=>x.kind==='analog').map(x=>[x.name,x.port]),[['rightPodE',0],['frontPodE',1],['leftPodE',2]]);}
+  finally{d.stop();await d.ended.catch(()=>{});}});

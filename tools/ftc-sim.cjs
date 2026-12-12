@@ -233,8 +233,12 @@ function listBuilt(sim){const base=sim.opModes.filter(m=>m.source!=='ONBOTJAVA')
 // commands lists every line Deck sent, for tests to check.
 // webcam: what a camera in the configuration says about itself once open: its range ([exposure min, max, gain min, max]) and its exposure modes. The real a108:2240 reports [0,100,1,10] and Manual and AperturePriority.
 // gone: names of I2C devices or analog inputs that are configured but not plugged in. stray: {bus, a} I2C addresses that answer and strayAnalog: {port: volts} ports that read something, with nothing configured for them. All three may change while it runs.
-function startDebugServer({address='127.0.0.2',sim,xml=CONFIG_XML,port=20886,webcam={range:[1,100,0,255]},gone=[],stray=[],strayAnalog={}}={}){
+// swerve: {modules, ...} (ui/swerve-pairing.js simPods: modules as DeckWiring.swerveFeedback gives them, and cross, unplug,
+// ports, still, seed…): opt-in swerve pods. The steering servos and motors turn them, with Torque Debug's 300 ms watchdog on
+// each power, and the analog inputs and the hub's raw port volts read their encoders. pods: the simulated pods, for tests.
+function startDebugServer({address='127.0.0.2',sim,xml=CONFIG_XML,port=20886,webcam={range:[1,100,0,255]},gone=[],stray=[],strayAnalog={},swerve=null}={}){
   const net=require('node:net'),RobotConfig=require('../ui/ftc/robot-config.js'),devices=RobotConfig.parse(xml).devices.filter(d=>d.module||d.bus!==undefined);
+  const pods=swerve?require('../ui/swerve-pairing.js').simPods(swerve.modules,{hubs:RobotConfig.parse(xml).hubs,...swerve}):null;
   const of=(fam,test=()=>true)=>devices.filter(d=>RobotConfig.familyOfTag(d.tag)===fam&&test(d)).map(d=>d.name);
   const I2C={RevColorSensorV3:'color',REV_VL53L0X_RANGE_SENSOR:'distance',goBILDAPinpoint:'pinpoint',SparkFunOTOS:'otos',ControlHubImuBHI260AP:'imu',LynxEmbeddedIMU:'imu'},I2C_AT={RevColorSensorV3:0x52,REV_VL53L0X_RANGE_SENSOR:0x29,goBILDAPinpoint:0x31,SparkFunOTOS:0x17,ControlHubImuBHI260AP:0x28,LynxEmbeddedIMU:0x28,AndyMarkTOF:0x29,AdafruitColorSensor:0x29,KauaiLabsNavxMicro:0x32},absent=new Set(gone);
   const m={deck:'debug',version:1,motors:of('motor'),servos:of('servo',d=>d.tag==='Servo'||d.tag==='ServoFullRange'),crservos:of('servo',d=>d.tag==='ContinuousRotationServo'||d.tag==='RevSPARKMini'),digital:of('digital',d=>d.tag!=='RevTouchSensor'&&d.tag!=='Led'),touch:of('digital',d=>d.tag==='RevTouchSensor'),lights:devices.filter(d=>d.tag==='Led'||d.tag==='RevBlinkinLedDriver').map(d=>({n:d.name,k:d.tag==='Led'?'led':'blinkin'})),
@@ -246,7 +250,7 @@ function startDebugServer({address='127.0.0.2',sim,xml=CONFIG_XML,port=20886,web
   const pos=m.motors.map(()=>0),power=m.motors.map(()=>0),at=m.motors.map(()=>0),cr=m.crservos.map(()=>0),servo=m.servos.map(()=>null),on=m.servos.map(()=>false),latched=m.servos.map(()=>false),lit=m.lights.map(()=>false),commands=[];
   let client=null,heard=0,loop=null,t0=Date.now(),timer=null;const running=()=>/^Torque_\d{4}-\d\d-\d\d_Debug$|^TorqueDebug-/.test(sim.opMode||'')&&sim.opState==='running';
   const mech=Math.max(0,m.motors.findIndex(n=>!/front|back|left|right/.test(n)));
-  const apply=line=>{commands.push(line);const f=line.split('\t'),i=k=>m[k].indexOf(f[1]);
+  const apply=line=>{commands.push(line);pods?.send(line);const f=line.split('\t'),i=k=>m[k].indexOf(f[1]);
     if(f[0]==='M'&&i('motors')>=0){power[i('motors')]=Math.max(-1,Math.min(1,+f[2]||0));at[i('motors')]=Date.now();if(loop?.index===i('motors'))loop=null;}
     else if(f[0]==='C'&&i('crservos')>=0)cr[i('crservos')]=Math.max(-1,Math.min(1,+f[2]||0));
     else if(f[0]==='S'&&i('servos')>=0){servo[i('servos')]=Math.max(0,Math.min(1,+f[2]||0));on[i('servos')]=true;}
@@ -262,22 +266,23 @@ function startDebugServer({address='127.0.0.2',sim,xml=CONFIG_XML,port=20886,web
     else if(f[0]==='W'&&webcams.includes(f[1]))open=f[1];
     else if(f[0]==='X')stopAll();};
   const stopAll=()=>{loop=null;power.fill(0);cr.fill(0);lit.fill(false);m.servos.forEach((_,k)=>{if(!latched[k])on[k]=false;});};
-  const tick=()=>{if(!running()){if(client){client.destroy();client=null;}stopAll();return;}
+  const tick=()=>{if(!running()){if(client){client.destroy();client=null;}stopAll();pods?.stop();return;}
+    if(pods){if(!client)pods.stop();pods.step(.02);}const podV=pods?.values()||{};
     if(!client||Date.now()-heard>300)stopAll();
     power.forEach((p,k)=>{if(Date.now()-at[k]>300&&loop?.index!==k)power[k]=0;});
     if(loop){const e=loop.target-pos[loop.index],d=loop.last===null?0:(e-loop.last)/.02;loop.last=e;loop.integral+=e*.02;power[loop.index]=Math.max(-1,Math.min(1,loop.kP*e+loop.kI*loop.integral+loop.kD*d+loop.kG+(Math.abs(e)>loop.tol?loop.kS*Math.sign(e):0)));}
     power.forEach((p,k)=>{pos[k]+=Math.sign(p)*Math.max(0,Math.abs(p)-.04)*2800*.02;});
     if(!client)return;const intake=m.motors.findIndex(n=>/intake/i.test(n)),piece=intake>=0&&Math.abs(power[intake])>.2,home=pos[mech]<100;
     const frame={t:Date.now()-t0,loop:6.2,v:12.6,m:m.motors.map((n,k)=>[Math.round(pos[k]),Math.round(Math.sign(power[k])*Math.max(0,Math.abs(power[k])-.04)*2800/20)*20,power[k],Math.abs(power[k])*2,0]),
-      s:m.servos.map((n,k)=>[servo[k],on[k]?1:0,latched[k]?1:0]),c:cr,d:m.digital.map(n=>/home|limit/i.test(n)?(home?0:1):1),touch:m.touch.map(()=>0),l:lit.map(x=>x?1:0),a:m.analog.map(a=>absent.has(a.n)?0:servo[0]!==null&&on[0]?+(servo[0]*3.3).toFixed(4):1.65),
-      on:m.i2c.map(d=>absent.has(d.n)?0:1),b:[{h:173,swept:true,found:[0,1,2,3].map(bus=>[...m.i2c.filter(d=>d.h===173&&d.b===bus&&!absent.has(d.n)).map(d=>d.a),...stray.filter(s=>s.bus===bus).map(s=>s.a)]),a:[0,1,2,3].map(p=>strayAnalog[p]??0)}],
+      s:m.servos.map((n,k)=>[servo[k],on[k]?1:0,latched[k]?1:0]),c:pods?m.crservos.map((n,k)=>swerve.modules.some(x=>x.steer?.name===n)?pods.power(n):cr[k]):cr,d:m.digital.map(n=>/home|limit/i.test(n)?(home?0:1):1),touch:m.touch.map(()=>0),l:lit.map(x=>x?1:0),a:m.analog.map(a=>absent.has(a.n)?0:podV['a:'+a.n]??(servo[0]!==null&&on[0]?+(servo[0]*3.3).toFixed(4):1.65)),
+      on:m.i2c.map(d=>absent.has(d.n)?0:1),b:[{h:173,swept:true,found:[0,1,2,3].map(bus=>[...m.i2c.filter(d=>d.h===173&&d.b===bus&&!absent.has(d.n)).map(d=>d.a),...stray.filter(s=>s.bus===bus).map(s=>s.a)]),a:[0,1,2,3].map(p=>strayAnalog[p]??podV[`ap:173:${p}`]??0)}],
       i:m.i2c.map(d=>({age:absent.has(d.n)||d.k==='other'?null:10,v:absent.has(d.n)||d.k==='other'?null:d.k==='color'?{r:.1,g:.1,b:.1,a:piece?.6:.05,d:piece?2:8}:d.k==='distance'?{d:piece?3:20}:d.k==='pinpoint'?{x:0,y:0,h:0,ex:0,ey:0,status:'READY'}:d.k==='otos'?{x:0,y:0,h:0}:{yaw:0,pitch:0,roll:0,wx:0,wy:0,wz:0}}))};
     if(webcams.length){const hit=Math.random()<Cam.simRate(camera);frame.cam={state:'STREAMING',open,fps:Cam.fpsOf(camera.decimation),range:webcam.range,...(webcam.modes?{modes:webcam.modes}:{}),seen:camera.exposure==='auto'?30:camera.exposure,exp:camera.exposure==='auto'?null:camera.exposure,gain:camera.exposure==='auto'?null:camera.gain,dec:camera.decimation,lens,tags:hit?[{id:584,name:'Simulated tag',m:60,r:48*(lens?lens[0]:Cam.FALLBACK_FX)/Cam.SIM_FX,b:0,y:0,p:0}]:[]};}
     client.write(JSON.stringify(frame)+'\n');};
   const server=net.createServer(s=>{if(!running()){s.destroy();return;}if(client)client.destroy();client=s;heard=Date.now();t0=Date.now();s.setNoDelay(true);s.write(JSON.stringify(m)+'\n');
     let buffer='';s.on('data',c=>{heard=Date.now();buffer+=c;for(let k;(k=buffer.indexOf('\n'))>=0;){const line=buffer.slice(0,k);buffer=buffer.slice(k+1);if(line)apply(line);}});
     s.on('close',()=>{if(client===s){client=null;stopAll();}});s.on('error',()=>{});});
-  return new Promise((ok,fail)=>{server.once('error',fail);server.listen(port,address,()=>{timer=setInterval(tick,20);ok({manifest:m,commands,absent,stray,strayAnalog,lit,camera:()=>camera,lens:()=>lens,open:()=>running()?open:null,positions:pos,close:()=>{clearInterval(timer);client?.destroy();return new Promise(r=>server.close(()=>r()));}});});});
+  return new Promise((ok,fail)=>{server.once('error',fail);server.listen(port,address,()=>{timer=setInterval(tick,20);ok({manifest:m,commands,absent,stray,strayAnalog,lit,camera:()=>camera,lens:()=>lens,open:()=>running()?open:null,positions:pos,pods,close:()=>{clearInterval(timer);client?.destroy();return new Promise(r=>server.close(()=>r()));}});});});
 }
 module.exports={SimController,CheckScript,startUdpRobot,startUsbRelay,startOnBotJava,onBotCompile,opModesIn,listBuilt,startDebugServer,OP_MODES,CONFIG_XML,SENSOR_CONFIG_XML,HUBS};
 if(require.main===module){const address=process.argv.slice(2).find(a=>!a.startsWith('--'))||'127.0.0.2';
