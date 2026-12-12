@@ -149,9 +149,9 @@
     function drive(){
       const p=host.project(),ch=host.chassis(),record=host.verifiedGeneral?.(),debug=host.debug();
       if(host.source()!=='control-hub'||!debug?.running()||debug.latest()?.manifest?.chassisPulse!==true)throw Error('Connect the Control Hub and start current Torque Debug for a powered run.');
-      if(record?.source!=='control-hub'||record.hardware!==root.DeckAutoCalibration.dependency(p,'drive'))throw Error('Confirm the four wheel directions in Calibrate → Robot → Chassis tuning before driving this lane.');
+      if(record?.source!=='control-hub'||record.hardware!==root.DeckAutoCalibration.dependency(p,'drive'))throw Error('Confirm the four wheel directions in Calibrate → Robot → Chassis Testing before driving this lane.');
       const wheels=['frontLeft','frontRight','backLeft','backRight'].map(k=>record.evidence?.wheels?.[k]);
-      if(!wheels.every(w=>w&&[-1,1].includes(w.driveSign)))throw Error('Confirm all four motor directions in Calibrate → Robot → Chassis tuning.');
+      if(!wheels.every(w=>w&&[-1,1].includes(w.driveSign)))throw Error('Confirm all four motor directions in Calibrate → Robot → Chassis Testing.');
       return engine().hubDrive({debug,names:wheels.map(w=>w.name),signs:wheels.map(w=>w.driveSign),imuName:ch.imu,imuKind:'hub',yaw:root.DeckImuDriveCal.yawReader('hub',ch.imu,ch.up),clock});}
     function update(){
       if(!visible||view==='setup'||checkTool)return;

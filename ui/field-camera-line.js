@@ -362,12 +362,12 @@
        ![profile.top,profile.least,profile.slowFrom,profile.brake,profile.done].every(finite)||
        profile.top<.1||profile.top>1||profile.least<.02||profile.least>.3||profile.slowFrom<10||profile.slowFrom>180||
        profile.brake<0||profile.brake>.02||profile.done<.5||profile.done>10)
-      return skip('Open Calibrate → Robot → Chassis tuning and accept a measured turn profile first.');
+      return skip('Open Calibrate → Robot → Chassis Testing and accept a measured turn profile first.');
     const imu=ch?.imu,up=ch?.up,mount=ch?.mount,expected=L.setupUp(mount);
     const sensorIndex=manifest.i2c?.findIndex(d=>d.k==='imu'&&d.n===imu);
     if(ch?.imuKind!=='hub'||!(sensorIndex>=0)||heading?.name!==imu||heading?.axis!==up?.axis||
       !mount||expected.axis!==up?.axis||![-1,1].includes(up.sign)||/[\t\r\n]/.test(imu))
-      return skip('Confirm the Control Hub IMU’s mounting and turn direction in Calibrate → Robot → Chassis tuning.');
+      return skip('Confirm the Control Hub IMU’s mounting and turn direction in Calibrate → Robot → Chassis Testing.');
     const wheels=['frontLeft','frontRight','backLeft','backRight'].map(k=>record.evidence?.wheels?.[k]);
     if(!wheels.every(w=>w?.name&&manifest.motors?.includes(w.name)&&!/[\t\r\n]/.test(w.name)&&[-1,1].includes(w.driveSign))||
       new Set(wheels.map(w=>w.name)).size!==4)return skip('Confirm all four drive motor directions before turning.');

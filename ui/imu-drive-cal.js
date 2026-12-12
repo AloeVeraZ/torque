@@ -913,6 +913,8 @@
       };
       // Every observation includes its return pulse, including a replay. Stop is checked before any further motion.
       async function observe(pattern,move,want,power,seconds,turners){
+        // Never issue an observation-only pulse in an automatic hardware run.
+        if(o.automaticOnly)throw Object.assign(end('The sensors could not resolve every direction. Open Manual Testing and choose Verify wheel directions.'),{needsObserver:true});
         const turning=move==='turnLeft',kind=turning?'turn':'go';
         for(;;){
           await watchMove(kind);o.onMove?.(turning?'wheel-turn':'wheel-go');
@@ -1237,8 +1239,8 @@
       try{return {...await general(checks,checkResults,reused,progress),...scope};}
       catch(e){if(e?.end){
         const stopped=/^Stopped/.test(e.message),active=checks.find(id=>checkResults[id]==='running');
-        if(active)checkResults[active]=stopped?'stopped':'failed';
-        return {ok:false,stopped,text:`${e.message} Chassis settings were kept.`,lastAction:phase,log,...progress,...scope};
+        if(active)checkResults[active]=e.needsObserver?'blocked':stopped?'stopped':'failed';
+        return {ok:false,stopped,needsObserver:!!e.needsObserver,text:`${e.message} Chassis settings were kept.`,lastAction:phase,log,...progress,...scope};
       }throw e;}
       finally{off?.();sendStop();}}
     async function sample(pattern,seconds,power){t0=now();poweredRun=true;const off=o.listen?.(frame);

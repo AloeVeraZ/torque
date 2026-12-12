@@ -146,37 +146,7 @@ test('the Control Hub column keeps the internal IMU when another IMU is selected
   assert.equal(H.hubImuName({i2c:[{k:'imu',n:'onboard'}]},[],'onboard'),'onboard');
 });
 
-test('run all holds a single lease, waits for the stand and floor, and stops on a target change',async t=>{
-  const names=['lf','rf','lb','rb'],project={controller:'ftc',setupId:'kit',robot:C.robot({},'ftc')};
-  const values={'i:imu:yaw':0},manifest={motors:names,i2c:[{n:'imu',k:'imu'}],chassisPulse:true,chassisPulseCurrent:true};
-  const handlers={},sent=[],saved=[],samples=[];
-  let key='robot',leases=0,releases=0,tab='individual';
-  const box={ownerDocument:{addEventListener(){},removeEventListener(){}},querySelector(){return null;},contains(){return false;},
-    addEventListener(type,fn){handlers[type]=fn;},innerHTML:''};
-  const fakeDebug={running:()=>true,latest:()=>({manifest,frame:{}}),values:()=>values,send:line=>sent.push(line)};
-  const ch={imu:'imu',mount:{hubLogo:'up',hubUsb:'forward'},up:{axis:'Z',sign:1},guess:{frontLeft:'lf',frontRight:'rf',backLeft:'lb',backRight:'rb'},encoderRoles:{}};
-  const host={source:()=>'control-hub',project:()=>project,chassis:()=>ch,debug:()=>fakeDebug,targetKey:()=>key,view:()=>tab,
-    startUse:()=>{leases++;return ()=>{releases++;};},saveResult:id=>saved.push(id)};
-  t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({sample:async(pattern,seconds,power)=>{
-    samples.push(power);const n=names[pattern.findIndex(Boolean)];
-    return {ok:true,amps:{[n]:.4},current:{[n]:proof(.4)},e0:[0,0,0,0],e1:pattern.map(sign=>sign*40),ran:seconds,dYaw:0};
-  }}));
-  const prev=global.DeckChassisOdometry;
-  global.DeckChassisOdometry={steps:()=>[]};
-  t.after(()=>{if(prev)global.DeckChassisOdometry=prev;else delete global.DeckChassisOdometry;});
-  const view=H.create({box,host}),click=dataset=>handlers.click({target:{closest:()=>({dataset})}}),settle=()=>new Promise(resolve=>setImmediate(resolve));
-  view.refresh();
-  click({hardwareAll:''});click({hardwareAll:''});
-  assert.equal(leases,1);assert.equal(view.busy(),true);assert.equal(samples.length,0);
-  assert.match(box.innerHTML,/data-hardware-continue="motor-encoder"/);
-  click({hardwareContinue:'motor-encoder'});await settle();
-  assert.equal(samples.length,8);assert.deepEqual(saved,['motor-encoder']);assert.deepEqual(sent,['X']);
-  assert.match(box.innerHTML,/data-hardware-continue="imu-still"/);
-  key='other-robot';view.refresh();await settle();
-  assert.equal(releases,1);assert.equal(view.busy(),false);assert.deepEqual(sent,['X']);
-  assert.doesNotMatch(box.innerHTML,/Motor response and encoder ports: completed/);
-  click({hardwareAll:''});click({hardwareStop:'motor-encoder'});await settle();
-  assert.equal(releases,2);assert.equal(samples.length,8);
-  tab='advanced';view.refresh();click({hardwareAll:''});
-  assert.match(box.innerHTML,/data-hardware-view="advanced"/);assert.doesNotMatch(box.innerHTML,/data-hardware-run=/);assert.equal(leases,2);
+test('every hardware diagnostic has exactly one destination and the stand check comes last',()=>{
+  assert.deepEqual(H.automaticIds,['imu-still','power','balance','turn-response','relative-turn','odometry-line','motor-encoder']);
+  assert.deepEqual([...H.automaticIds,'imu-orientation'].sort(),H.catalog.map(t=>t.id).sort());
 });

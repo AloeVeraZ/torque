@@ -33,7 +33,7 @@ async function station(data,file,usbFixture){
         if(action==='debug-send'){
           const [command,...v]=String(data?.line||'').split('\t');
           if(command==='M')powers[motors.indexOf(v[0])]=Number(v[1]);
-          if(command==='X')powers.fill(0);
+          if(command==='X'){powers.fill(0);global.__neutral=(global.__neutral||0)+1;}
           if(command==='A'){
             const order=[v[3],v[5],v[7],v[9]],indices=order.map(n=>motors.indexOf(n));
             const sent=[v[4],v[6],v[8],v[10]].map(Number),index=sent.findIndex(p=>p!==0);
@@ -64,7 +64,7 @@ async function station(data,file,usbFixture){
           setTimeout(()=>emit({manifest:{deck:'debug',version:1,motors,servos:[],crservos:[],analog:[],digital:[],touch:[],cameras:[],
             i2c:[{n:'imu',k:'imu',h:173,b:0}],chassisPulse:true,chassisPulseCurrent:true,chassisPulseMax:1,motorPorts:motors.map((_,i)=>'Control Hub port '+i),hubs:[{n:'Control Hub',address:173,parent:true}]}}),100);
           timer=setInterval(()=>{if(global.__online)emit({frame:{t:clock+=20,loop:10,v:12.6,m:motors.map((_,i)=>[positions[i],0,powers[i],powers[i]&&global.__faults[i]!=='unplugged'?.6:.002,0,clock]),cp:pulse,
-            s:[],c:[],a:[],d:[],touch:[],b:[],on:[1],i:[{v:{yaw:12,pitch:0,roll:0,wx:0,wy:0,wz:0}}]}});},20);
+            s:[],c:[],a:[],d:[],touch:[],b:[],on:[1],i:[{v:{yaw:global.__yaw??12,pitch:0,roll:0,wx:0,wy:0,wz:0}}]}});},20);
         }
         if(action==='scan')return ok({portals:[{serial:'(embedded)',modules:[{address:173,parent:true}]}],others:[]});
         if(action==='hub-usb-drops'||action==='check')return ok([]);

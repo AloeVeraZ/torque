@@ -19,10 +19,10 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const general=page.locator('[data-cal-top=imucal]'),field=page.locator('[data-cal-top=fieldcam]');
     const home=page.locator('#cal-hardware-tests'),runRobot=page.locator('#cal-imucal [data-fca=start]');
     async function noPhysicalProcedure(){
-      // Chassis tuning lists its eight rows directly; Advanced tuning's procedures stay closed with no robot.
+      // Chassis Testing lists its eight rows directly; Advanced tuning's procedures stay closed with no robot.
       assert.ok(await page.locator('#cal-imucal [data-fca-phases] li[data-phase=checks]').isVisible());
       assert.equal(await page.locator('#cal-imucal [data-fca-phases] li[data-phase]').count(),8);
-      await page.click('[data-robot-section=advanced]');
+      await page.click('[data-robot-section=manual]');
       const advanced=home.locator('[data-hardware-advanced]');
       if(await advanced.locator('[data-hardware-optional]').count())assert.ok(await advanced.locator('[data-hardware-optional]').isDisabled());
       await page.click('[data-robot-section=chassis]');
@@ -68,8 +68,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await general.click();await page.click('#cal-gate-sim');
     const robotNav=page.locator('#cal-robot-nav');
     {
-      const auto=robotNav.getByRole('group',{name:'Automatic'}),manual=robotNav.getByRole('group',{name:'Manual tuning'});
-      assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis tuning','Individual hardware tests','Advanced tuning','Settings']);
+      const auto=robotNav.getByRole('group',{name:'Testing'}),manual=robotNav.getByRole('group',{name:'Manual tuning'});
+      assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis Testing','Manual Testing','Settings']);
       assert.deepEqual(await manual.locator('button:visible').allTextContents(),['Electronics','Mechanisms','Onboard camera']);
       for(const width of [1280,800,390]){
         await page.setViewportSize({width,height:800});

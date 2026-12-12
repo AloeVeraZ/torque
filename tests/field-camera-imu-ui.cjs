@@ -35,7 +35,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.click('[data-cal-top=imucal]');
     assert.equal(await page.getAttribute('[data-cal-top=imucal]','data-here'),'');
     assert.equal((await page.textContent('[data-cal-top=imucal]')).trim(),'Robot');
-    const start=page.getByRole('button',{name:'Run Chassis Tuning',exact:true});
+    const start=page.getByRole('button',{name:'Run All',exact:true});
     const phasesExpected=['checks','wheels','corners','hub','moves','turn','xy','results'];
     assert.ok(await start.isVisible());
     assert.deepEqual(await page.locator('#cal-imucal [data-phase]').evaluateAll(rows=>rows.map(x=>x.dataset.phase)),phasesExpected);
@@ -249,7 +249,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     if(shots)await page.screenshot({path:path.join(shots,'debug-prompt.png')});
     // Close dismisses it; the page's own button brings it back.
     await page.click('[data-debug-prompt=close]');assert.equal(await page.locator('dialog.debug-prompt').count(),0);
-    const wheelRow=page.locator(P+'[data-phase=wheels]');
+    const wheelRow=page.locator(P+'li[data-phase=wheels]');
     await wheelRow.hover();const why=await wheelRow.getAttribute('title');
     assert.ok(why.includes(guess.backRight)&&why.includes('100 %'),why);assert.match(why,/turn the wheel by hand/i);assert.match(why,/reseat the encoder cable/i);
     await wheelRow.getByRole('button',{name:'Motor and encoder response',exact:true}).click();

@@ -283,7 +283,7 @@
   .hardware-group .check-row:has(input:disabled) { cursor: default; color: var(--muted); }
   .hardware-master:has(input:disabled) b { color: var(--muted); }
   .hardware-checks, .hardware-group > p { margin-inline-start: 2rem; }
-  .hardware-group small { display: block; color: var(--muted); }
+  .hardware-group small, [data-hardware-sensors] small { display: block; color: var(--muted); }
   @media (max-width: 600px) {
     .hardware-columns { grid-template-columns: 1fr; }
     [data-hardware-column=sensors] { border-inline-start: 0; border-block-start: 1px solid var(--line); padding-inline-start: 0; }
@@ -291,9 +291,9 @@
   #cal-hardware-tests > .button-row { margin-block: var(--space-3); }
   #cal-hardware-tests > details { padding-block: var(--space-2); }
   #cal-line-nav { flex-shrink: 0; }
-  #cal-hardware-tests [data-hardware-diagnostics] { margin-block-start: var(--space-4); border-block-start: 1px solid var(--line); padding-block-start: var(--space-3); }
-  #cal-hardware-tests [data-hardware-diagnostics] > label { display: grid; margin-block: var(--space-3); gap: var(--space-1); }
-  #cal-hardware-tests [data-hardware-row] label { display: grid; gap: var(--space-1); max-inline-size: 25ch; }
+  #cal-hardware-tests > section + section { margin-block-start: var(--space-4); border-block-start: 1px solid var(--line); padding-block-start: var(--space-3); }
+  #cal-hardware-tests [data-hardware-advanced] > label { display: grid; margin-block: var(--space-3); gap: var(--space-1); }
+  #cal-imucal [data-fca-setup] label { display: grid; gap: var(--space-1); max-inline-size: 25ch; }
   #cal-line-panel .proc-fields, #cal-hardware-tests .proc-fields, #cal-fieldcam .proc-fields {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .7rem; margin-block: .7rem;
   }

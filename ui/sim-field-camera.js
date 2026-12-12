@@ -241,7 +241,7 @@
   // ---------------------------------------------------------------- the page
   function tuningNav(id,label,automatic,manual,hidden=false){
     const group=(kind,title,buttons)=>`<div role="group" data-cal-kind="${kind}" aria-labelledby="${id}-${kind}"><p class="flow-label" id="${id}-${kind}">${title}</p><div class="segmented">${buttons}</div></div>`;
-    return `<nav id="${id}" class="cal-tuning-nav" aria-label="${label}"${hidden?' hidden':''}>${group('automatic','Automatic',automatic)}${group('manual','Manual tuning',manual)}</nav>`;
+    return `<nav id="${id}" class="cal-tuning-nav" aria-label="${label}"${hidden?' hidden':''}>${group('automatic',id==='cal-robot-nav'?'Testing':'Automatic',automatic)}${group('manual','Manual tuning',manual)}</nav>`;
   }
   function create(o){
     const box=o.box;let target=o.store.key?.(),st=settings(o.store.get()),view='camera',shown=false;

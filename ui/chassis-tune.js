@@ -69,7 +69,7 @@
   function encoderProblem(name,label,f,portOf){
     if(f?.seen==='ambiguous'){
       const port=portOf?.(name),reason=`Torque powered ${name}${port?' on '+port:''}, but multiple drive encoders moved similar distances.`;
-      const check='With drive power off, trace its power and encoder leads to the hub. Use Individual hardware tests with the wheels clear to isolate the motor.';
+      const check='With drive power off, trace its power and encoder leads to the hub. Use Chassis Testing with the wheels clear to isolate the motor.';
       return {text:reason+' '+check,fault:{part:name,kind:'motor',port,fault:reason,check}};
     }
     if(f?.seen!=='other')return null;

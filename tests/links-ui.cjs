@@ -291,7 +291,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // No left turn yet: the step says so and names Electronics, and Run test asks for it in the same pop-up first. This hub counts the
     // turn down on its Z axis while Setup has its logo facing Top, so Setup has it upside down. Then the tuning starts by itself.
     // One line points to Calibrate → General chassis tuning for every motor's direction, not only which way is left.
-    assert.equal((await page.textContent('[data-chassis-imucal]')).trim(),'To check all four motors and tune the chassis together, open Chassis tuning.');
+    assert.equal((await page.textContent('[data-chassis-imucal]')).trim(),'To check all four motors and tune the chassis together, open Chassis Testing.');
     assert.equal((await page.textContent('[data-chassis-left]')).trim(),'Torque doesn’t know which way is left on this robot yet. Run test first turns the robot to its left by itself and reads the IMU, so put it on the floor with room to turn. If that turn is unclear, Torque asks you to turn it by hand. You can also turn it by hand in Calibrate → Robot → Electronics → imu.');
     wheelsOnStand=true; // The wheels spin without turning the hub. Exercise the turn-by-hand fallback.
     await page.selectOption('[data-chassis-turn-want]','3');await page.selectOption('[data-chassis-turn-most]','0.8');await page.click('[data-chassis=tune-tune]');

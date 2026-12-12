@@ -495,7 +495,7 @@
       const all=rows(d,pr),rowOf=n=>all.find(r=>r.name===n&&r.kind==='motor'),next=slots.map(s=>c.slots[s.key]?.motor).find(n=>n&&rowOf(n)&&!rowOf(n).done),done=wheelsDone(d,all),two=needsLinks(c,d);
       const tick='<i class="cal-elec-tick" aria-label="done">✓</i> ';
       return `<section class="cal-elec-device" data-elec-device="${CHASSIS}"><div class="cal-hub-head"><div><h3>Wheels</h3></div>${done?'<span class="rs-pill ok">Done</span>':''}</div>
-        ${type==='mecanum'&&p().controller==='ftc'?'<p class="hint">To check all four wheels together, open <button type="button" class="text-button" data-cal-general>General chassis tuning</button>. Use this table to correct an individual wheel.</p>':''}
+        ${type==='mecanum'&&p().controller==='ftc'?'<p class="hint">To check all four wheels together, open <button type="button" class="text-button" data-cal-general>Chassis Testing</button>. Use this table to correct an individual wheel.</p>':''}
         <div class="cal-elec-controls"><label>Drivetrain<select data-elec-drive disabled><option value="mecanum">Mecanum</option></select></label></div>
         ${slots.some(s=>c.slots[s.key]?.motor)?'':'<p class="hint">No motor’s name says which wheel it drives. Pick the motor on each wheel.</p>'}
         <table class="cal-elec-slots"><thead><tr><th scope="col">Wheel</th><th scope="col">Drive motor</th>${slots[0]?.steer?'<th scope="col">Steering servo</th><th scope="col">Steering encoder</th>':''}<th scope="col">Encoder cable</th></tr></thead><tbody>

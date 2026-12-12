@@ -17,7 +17,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await page.locator('[data-phase=checks][data-state=done]').waitFor();
     assert.equal(await clearance.count(),0);assert.deepEqual(await app.evaluate(()=>global.__pulses),[]);
     const approve=async title=>{await clearance.getByRole('heading',{name:title,exact:true}).waitFor();await clearance.getByRole('button',{name:'Space is clear · start'}).click();};
-    await start.click();await approve('Run Chassis Tuning');
+    await start.click();await approve('Run All');
     const row=(phase,state)=>page.locator('#cal-imucal [data-phase='+phase+']'+(state?'[data-state='+state+']':''));
     await row('checks','done').waitFor();
     const picture=page.locator('[data-run-still][data-view=cad]:visible .model-canvas canvas');

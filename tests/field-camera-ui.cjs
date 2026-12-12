@@ -49,7 +49,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // is Calibrate → General chassis tuning, named in one line, with no switch here.
     await go('auto');
     await page.waitForSelector('[data-fc-auto]');assert.equal(await page.locator('[data-fc-auto] [data-fca-mode]').count(),0,'no IMU only switch');
-    assert.equal(await page.textContent('[data-fc-auto] [data-fca-imucal]'),'To tune the chassis using just the IMU, open Calibrate → Robot → Chassis tuning.');
+    assert.equal(await page.textContent('[data-fc-auto] [data-fca-imucal]'),'To tune the chassis using just the IMU, open Calibrate → Robot → Chassis Testing.');
     assert.match(await page.textContent('[data-fc-auto]'),/Finish Field setup first\..*Finish Robot setup first\./s);assert.equal(await page.isDisabled('[data-fc-auto] [data-fca=start]'),true);
     await shoot('auto-before-setup');
     // Tag setup: the question first; No offers the two ways and the print files; One colour shows the five pieces with their

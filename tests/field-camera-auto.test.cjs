@@ -333,7 +333,7 @@ test('General tuning shows the current hardware plan, saved evidence and exclusi
   const click=(selector,dataset)=>handlers.click({target:{closest:s=>s===selector?{dataset}:null}});
   try{
     pane.shown(true);
-    assert.match(box.innerHTML,/Run Chassis Tuning<\/button><\/div><div data-fca-phases>/);
+    assert.match(box.innerHTML,/Run All<\/button><\/div><div data-fca-phases>/);
     assert.doesNotMatch(box.innerHTML,/Clear a 4 ft × 4 ft area/);
     assert.match(box.innerHTML,/data-fca-procedure="fused"/);assert.doesNotMatch(box.innerHTML,/data-fca-procedure="general"/);
     assert.match(box.innerHTML,/configured sensor is missing/);assert.match(box.innerHTML,/Front left: leftFront. Drive encoder counted/);
@@ -368,7 +368,7 @@ test('chassis opens its eight checks and the main button always runs the full co
   const all=['checks','wheels','corners','hub','moves','turn','xy','results'];
   assert.deepEqual(phases(),all);
   assert.equal((box.innerHTML.match(/data-fca="start"/g)||[]).length,1);
-  assert.ok(box.innerHTML.indexOf('Run Chassis Tuning')<box.innerHTML.indexOf('data-fca-phases'));
+  assert.ok(box.innerHTML.indexOf('Run All')<box.innerHTML.indexOf('data-fca-phases'));
   assert.equal((box.innerHTML.match(/data-fca-rerun=/g)||[]).length,7);
   saved={options:{checks:['imu-still']},rows:{checks:{state:'done'}}};pane.reloadProgress();
   assert.deepEqual(phases(),all);assert.match(box.innerHTML,/data-phase="checks" data-state="done"/);
@@ -467,16 +467,16 @@ test('the individual hardware tests run after the run’s checks, in order, unde
   try{
     pane.shown(true);
     const r=await pane.start({checks:[],tests:['power','relative-turn','odometry-line']});
-    assert.equal(r.ok,true);assert.deepEqual(calls,['power','relative-turn','odometry-line']);assert.equal(lease,false);
-    assert.deepEqual(r.tests.map(t=>t.outcome),['completed','missed','skipped']);
-    assert.match(box.innerHTML,/Drive power response: power reading\./);assert.match(box.innerHTML,/Odometry straight-line estimate: No localizer\./);
+    assert.equal(r.ok,false);assert.deepEqual(calls,['power','relative-turn']);assert.equal(lease,false);
+    assert.deepEqual(r.tests.map(t=>t.outcome),['completed','missed','blocked']);
+    assert.match(r.text,/Relative turns/);assert.match(r.tests[2].problem,/chassis fault/);
     const rows=[...box.innerHTML.matchAll(/data-phase="([^"]+)" data-state="([^"]+)"/g)].map(m=>[m[1],m[2]]);
-    assert.deepEqual(rows.filter(([id])=>id.startsWith('test:')),[['test:power','done'],['test:relative-turn','incomplete'],['test:odometry-line','skipped']]);
+    assert.deepEqual(rows.filter(([id])=>id.startsWith('test:')),[['test:power','done'],['test:relative-turn','incomplete'],['test:odometry-line','blocked']]);
     calls.length=0;
     A.host({...host,runHardwareTest:async id=>{calls.push(id);return {outcome:'completed',lines:['Checked.']};}});
     const ordered=await pane.start({checks:[],tests:['imu-orientation','relative-turn','power']});
-    assert.deepEqual(ordered.tests.map(t=>t.id),['power','relative-turn','imu-orientation']);
-    assert.deepEqual(calls,['power','relative-turn','imu-orientation']);
+    assert.deepEqual(ordered.tests.map(t=>t.id),['power','relative-turn']);
+    assert.deepEqual(calls,['power','relative-turn']);
     // Stop during a test ends it and the rest are not run.
     calls.length=0;
     A.host({...host,runHardwareTest:async(id,o)=>{calls.push(id);pane.stop();assert.equal(o.stopped(),true);return {outcome:'aborted',lines:['Test stopped.']};}});
@@ -572,8 +572,8 @@ test('a drivetrain fault keeps its reason while independent checks run, and a te
     pane.shown(true);
     const options={checks:['motor-encoder','directions'],odometry:['odo-heading'],tests:['imu-still','power']};
     const r=await pane.start(options);assert.equal(r.ok,false);assert.match(r.phaseIssues.wheels,/100%/);
-    assert.deepEqual(calls,['manual marks','imu-still']);assert.equal(r.tests.find(t=>t.id==='power').outcome,'skipped');
-    assert.equal(r.phaseStates.wheels,'failed');assert.match(box.innerHTML,/waiting for a check/);
+    assert.deepEqual(calls,['manual marks','imu-still']);assert.equal(r.tests.find(t=>t.id==='power').outcome,'blocked');
+    assert.equal(r.phaseStates.wheels,'failed');assert.match(box.innerHTML,/blocked/);
     calls.length=0;hardStop=true;
     const stopped=await pane.start(options);assert.equal(stopped.stopped,true);assert.deepEqual(calls,[]);
   }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=real;}
