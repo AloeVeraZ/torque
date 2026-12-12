@@ -170,7 +170,7 @@
       return {name:f.name,tag:'AnalogInput',device:'analog',port:f.port,module:{portal:h.portal,address:h.address,name:h.name}};}));}
     const after=R.parse(out).devices,names=new Set();for(const d of after){const k=d.name.toLowerCase();if(names.has(k))throw Error(`Two devices would be named ${d.name}.`);names.add(k);}
     for(const d of after)if(d.kind==='analog'&&d.module){const same=after.filter(x=>x.kind==='analog'&&x.module&&x.module.address===d.module.address&&x.module.portal===d.module.portal&&x.port===d.port);if(same.length>1)throw Error(`Two analog inputs would be on analog port ${d.port}.`);}
-    return R.sendable(out);}
+    if(out.includes(';'))throw Error('A name in this configuration has ; & < > " or \' in it, which cannot be sent to the robot. Rename it in Configure Robot first.');return out;}
 
   // ---- the corrected configuration's name ---------------------------------------------------------------------------
   // '<robot type> Chassis MM-DD-YY' on the local date ("Swerve Chassis 12-12-26"): the name is the robot's file name, so
@@ -198,16 +198,16 @@
   // opts: seed, noise (volts), deadband, top (deg/s at full power), lag (s), motorTop, start ({key: deg}),
   // cross ([[keyA, keyB]]: their encoders read each other's pod), unplug ([key]), ports ({key: port | {hub, port}}: its
   // encoder is on that port instead, unconfigured), still ([key]: its steering does nothing), sense ({key: ±1}), hubs
-  // (the configuration's hubs, for expansion addresses).
+  // (the configuration's hubs, for expansion addresses), offset ({key: 0..1}: where in its turn its encoder reads 0 V).
   function rng(seed){let a=(seed>>>0)||1;return ()=>{a=a+0x6D2B79F5>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296;};}
   function simPods(modules,opts={}){
     modules=modules||[];const rand=rng(opts.seed??1),gauss=()=>{const u=Math.max(1e-12,rand()),v=rand();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);};
-    const noise=opts.noise??.003,db=opts.deadband??.07,top=opts.top??420,lag=opts.lag??.06,mdb=opts.motorDeadband??.04,mtop=opts.motorTop??300;
+    const noise=opts.noise??.003,db=opts.deadband??.07,top=opts.top??420,lag=opts.lag??.06,mdb=opts.motorDeadband??.04,mtop=opts.motorTop??600;
     const pods=modules.map(m=>({m,angle:opts.start?.[m.key]??rand()*360,w:0,target:null}));
     const reads=new Map(modules.map(m=>[m.key,m.key]));for(const [a,b] of opts.cross||[]){const x=reads.get(a),y=reads.get(b);reads.set(a,y);reads.set(b,x);}
     // Each physical encoder: the pod it reads and the port it is on.
     const encoders=[];for(const m of modules){const e=m.encoder;if(!e?.name)continue;if((opts.unplug||[]).includes(m.key))continue;const o=opts.ports?.[m.key],hub=o&&typeof o==='object'?o.hub??e.hub:e.hub,port=o===undefined?e.port:typeof o==='object'?o.port:o;
-      encoders.push({pod:pods.find(p=>p.m.key===reads.get(m.key)),address:hubAddress(hub,opts.hubs),port,span:encSpan(e),offset:rand(),sense:opts.sense?.[m.key]??-1});}
+      encoders.push({pod:pods.find(p=>p.m.key===reads.get(m.key)),address:hubAddress(hub,opts.hubs),port,span:encSpan(e),offset:(()=>{const r=rand();return opts.offset?.[m.key]??r;})(),sense:opts.sense?.[m.key]??-1});}
     const configured=modules.filter(m=>m.encoder?.name).map(m=>({name:m.encoder.name,address:hubAddress(m.encoder.hub,opts.hubs),port:m.encoder.port}));
     const addresses=[...new Set([CONTROL,...configured.map(c=>c.address),...encoders.map(e=>e.address)])].filter(finite);
     let t=0,heard=-Infinity;const powers=new Map(),positions=new Map();
