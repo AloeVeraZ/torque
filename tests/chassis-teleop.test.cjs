@@ -61,6 +61,10 @@ test('a position servo takes the short way, reverses its wheel past a quarter tu
   for(const straight of [.05,.3,.5,.7,.95])for(let was=-15;was<=290;was+=37)for(let want=-180;want<180;want+=7){const q={...p,straight},from=Math.max(-straight*315,Math.min((1-straight)*315,was-straight*315+15));
     const r=at(q,want,from),d=((r.angle-want)%180+180)%180;assert.ok(r.position>=-1e-9&&r.position<=1+1e-9,'inside the travel');assert.ok(d<1e-6||180-d<1e-6,'along the wanted line');
     const forward=Math.abs(Math.cos((r.angle-want)*Math.PI/180)-1)<1e-6;assert.equal(r.wheel>0,forward,'the wheel reverses exactly when the pod points the other way');}});
+// The TeleOp tab's picture runs the same steps: a position servo's pod near the end of its travel goes round the long way, wheel reversed.
+test('the TeleOp tab’s picture of a position servo’s pod keeps it inside its travel',()=>{
+  const [r]=T.swerveDrive([spod('p',8,0,{straight:.05})],[0],[0],{forward:0,left:-1,turn:0});assert.equal(r.error,90);assert.equal(r.flipped,true);
+  const [q]=T.swerveDrive([spod('p',8,0,{straight:.05})],[90],[0],{forward:0,left:-1,turn:0});assert.equal(q.error,0);assert.ok(q.power<-.99,'pointing left, the wheel rolls backwards to go right');});
 
 test('the controller is mapped the way the team picked',()=>{
   const d=T.teleopOf(mecanum).source;assert.match(d,/double forward = -gamepad1\.left_stick_y, left = -gamepad1\.left_stick_x, turn = -gamepad1\.right_stick_x;/);

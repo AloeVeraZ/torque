@@ -317,8 +317,8 @@ test('the name goes into the autonomous the Driver Station lists',()=>{
   const plain=F.onBotJava({route,layout,tuning:{},robot,localization:'encoders',routeJava}),named=F.onBotJava({route,layout,tuning:{},robot,localization:'encoders',routeJava,autoName:'Red left "2"\n'});
   assert.match(plain.source,/@Autonomous\(name = "Hub \(Torque\)", group = "Torque"\)/);assert.match(named.source,/@Autonomous\(name = "Red left 2", group = "Torque"\)/);assert.match(named.check.source,/@TeleOp\(name = "Hub check \(Torque\)"/,'its check TeleOp keeps the route’s name');
   assert.equal(named.name,plain.name,'the file keeps its name: only what the Driver Station shows changes');
-  // A swerve has no Control Hub autonomous yet, and says so.
-  assert.throws(()=>F.hardware({...robot,drivetrain:'kiwiSwerve'},'encoders'),/mecanum and tank drivetrains/);
+  // A swerve has no Control Hub autonomous until Chassis tuning has its pods, and says so.
+  assert.throws(()=>F.hardware({...robot,drivetrain:'kiwiSwerve'},'encoders'),/Do Chassis tuning first/);
 });
 
 test('how a robot can follow its route comes from what Calibrate checked, never from Debug',()=>{
