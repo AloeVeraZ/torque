@@ -247,6 +247,39 @@
     #cal-imucal [data-fca="stop"] { position: fixed; inset: auto var(--page-gutter) var(--space-3) auto; z-index: var(--z-bar); }
     .hardware-run-layout:has([data-fca="stop"]) { padding-block-end: calc(var(--h-lg) + 2 * var(--space-3)); }
   }
+  /* A swerve's Chassis tuning (ui/swerve-chassis-run.js): the run beside the modules seen from above. */
+  .hardware-run-layout:has(#cal-swerve:not([hidden])) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-4); align-items: start; padding: var(--space-3); background: var(--bg); }
+  .swr-preview { position: sticky; inset-block-start: 0; padding-block: var(--space-2); background: var(--bg); }
+  .swr-preview svg { display: block; inline-size: min(100%, 22rem, 60dvh); margin-inline: auto; }
+  .swr-frame { fill: none; stroke: var(--line-strong); stroke-width: 2; }
+  .swr-front { fill: none; stroke: var(--muted); stroke-width: 2; }
+  .swr-mod-ring { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; }
+  .swr-mod.on .swr-mod-ring { stroke: var(--accent); stroke-width: 4; }
+  .swr-mod[data-swr-pick] { cursor: pointer; }
+  .swr-mod[data-swr-pick]:focus-visible { outline: none; }
+  .swr-mod[data-swr-pick]:focus-visible .swr-mod-ring { stroke: var(--accent); stroke-dasharray: 4 3; }
+  .swr-wheel { fill: var(--text); }
+  .swr-wheel.unknown { fill: var(--muted); }
+  .swr-roll { fill: var(--accent); }
+  .swr-mod text { fill: var(--muted); font-size: 13px; }
+  #cal-swerve > h2 { margin-block-end: var(--space-2); }
+  #cal-swerve [data-swr-ask] { margin-block: var(--space-3); padding: var(--space-3); border: 1px solid var(--accent); border-radius: var(--r-box); }
+  #cal-swerve [data-swr-ask] > p { margin-block: 0 var(--space-2); }
+  #cal-swerve .button-row:has([data-swr="stop"]) { position: sticky; inset-block-start: 0; z-index: 1; background: var(--bg); }
+  .cal-phase-list li > [data-swr-rerun] { margin-inline-start: auto; }
+  .swr-nudges { display: grid; gap: var(--space-2); margin: 0 0 var(--space-3); padding: 0; list-style: none; }
+  .swr-nudges .button-row { justify-content: flex-start; flex-wrap: wrap; }
+  .swr-mark { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-2); padding: 0; border: 0; }
+  .swr-mark legend { margin-block-end: var(--space-1); padding: 0; color: var(--muted); }
+  .swr-mark label { display: inline-flex; align-items: center; gap: var(--space-1); margin: 0; }
+  .cal-swerve-config { max-width: 520px; }
+  .cal-swerve-config h2 { margin: 0 0 var(--space-2); font-size: var(--text-lg); }
+  .cal-swerve-config .swr-problems { margin: 0 0 var(--space-3); padding-inline-start: 1.2em; display: grid; gap: var(--space-1); }
+  @media (max-width: 860px), (max-height: 559px) {
+    .hardware-run-layout:has(#cal-swerve:not([hidden])) { display: flex; flex-direction: column; }
+    .swr-preview { order: -1; inset-block-start: var(--bar-height); z-index: 1; }
+    .swr-preview svg { inline-size: min(100%, clamp(8rem, 30dvh, 16rem)); }
+  }
   .wheel-cad-host { position: absolute; inset: 1.3rem 0 0; pointer-events: none; }
   .wheel-front-label { position: absolute; inset: 0 0 auto; color: var(--muted); text-align: center; }
   .hardware-run-still[data-view="diagram"] .wheel-cad-host, .hardware-run-still[data-view="cad"] > svg { visibility: hidden; }

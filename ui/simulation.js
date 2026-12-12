@@ -375,7 +375,7 @@ public class MyAuto implements DeckAutonomous {
   // One tab, three steps: Setup says what electronics the robot has, Configure says what is plugged into them and what each
   // is called, and Calibrate debugs and tunes them on the robot. Setup and Configure share an app view; all show these steps.
   const flowArrow='<svg class="ui-icon flow-arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-arrow-right"/></svg>';
-  let findWheelsNow=null,gateLive=false,gateTimer=null,sensorCal=null,linksCal=null,chassisCal=null,teleopTab=null,autoTab=null,turnCard=null,fieldCam=null,imuCal=null,markedCal=null,hardwareTests=null,cameraLine=null,refreshTests=null,syncHubTuning=null;
+  let findWheelsNow=null,gateLive=false,gateTimer=null,sensorCal=null,linksCal=null,chassisCal=null,swerveRun=null,teleopTab=null,autoTab=null,turnCard=null,fieldCam=null,imuCal=null,markedCal=null,hardwareTests=null,cameraLine=null,refreshTests=null,syncHubTuning=null;
   let robotSection='chassis',calLease=null,laneDebug=false;
   // Setup (the robot as the simulation and the configuration see it: everything typed in once) and Calibrate (the real robot,
   // measured) are separate header tabs, each with its own steps. Setup's tools set servos up and
@@ -439,7 +439,7 @@ public class MyAuto implements DeckAutonomous {
   if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Connect robot</button><button id="cal-gate-sim" class="secondary" type="button" hidden>Use simulated robot</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-robot-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
-    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div class="hardware-run-layout"><section class="cal-card cal-imucal" id="cal-imucal" aria-label="Chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-label="Chassis preview" hidden><div class="hardware-preview"><div class="hardware-mode"><h2 id="hardware-run-title">Wheel preview</h2><button type="button" class="secondary" data-run-expand aria-haspopup="dialog" hidden>Expand preview</button></div><div class="hardware-run-still" data-run-still hidden>${wheelDiagram}<span class="wheel-front-label" hidden>Front</span><div class="wheel-cad-host" aria-label="Robot CAD from above"></div></div></div><ul class="hardware-run-wheels" data-run-wheels hidden>${['frontLeft','frontRight','backLeft','backRight'].map(key=>`<li data-wheel="${key}"></li>`).join('')}</ul><div class="hardware-run-found" data-run-found hidden></div><dialog class="hardware-run-expanded" aria-labelledby="expanded-motor-title"><div class="hardware-mode"><h2 id="expanded-motor-title">Motor and encoder response</h2><div class="button-row"><button type="button" class="secondary" data-run-collapse>Close preview</button><button type="button" class="primary" data-run-stop>Stop</button></div></div></dialog></section></div><div class="cal-card" data-chassis-reference hidden><section id="cal-hardware-tests" hidden></section><section id="cal-marked" hidden></section></div><section class="cal-card" data-hardware-settings hidden><h2>Settings used in simulation and autonomous</h2><div id="cal-auto-values"></div></section><p class="hint" data-hub-tuning-status role="status" hidden></p><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section></div>
+    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div class="hardware-run-layout"><section class="cal-card cal-imucal cal-swerve" id="cal-swerve" aria-label="Chassis tuning" hidden></section><section class="swr-preview" data-swerve-preview aria-label="The modules from above" hidden></section><section class="cal-card cal-imucal" id="cal-imucal" aria-label="Chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-label="Chassis preview" hidden><div class="hardware-preview"><div class="hardware-mode"><h2 id="hardware-run-title">Wheel preview</h2><button type="button" class="secondary" data-run-expand aria-haspopup="dialog" hidden>Expand preview</button></div><div class="hardware-run-still" data-run-still hidden>${wheelDiagram}<span class="wheel-front-label" hidden>Front</span><div class="wheel-cad-host" aria-label="Robot CAD from above"></div></div></div><ul class="hardware-run-wheels" data-run-wheels hidden>${['frontLeft','frontRight','backLeft','backRight'].map(key=>`<li data-wheel="${key}"></li>`).join('')}</ul><div class="hardware-run-found" data-run-found hidden></div><dialog class="hardware-run-expanded" aria-labelledby="expanded-motor-title"><div class="hardware-mode"><h2 id="expanded-motor-title">Motor and encoder response</h2><div class="button-row"><button type="button" class="secondary" data-run-collapse>Close preview</button><button type="button" class="primary" data-run-stop>Stop</button></div></div></dialog></section></div><div class="cal-card" data-chassis-reference hidden><section id="cal-hardware-tests" hidden></section><section id="cal-marked" hidden></section></div><section class="cal-card" data-hardware-settings hidden><h2>Settings used in simulation and autonomous</h2><div id="cal-auto-values"></div></section><p class="hint" data-hub-tuning-status role="status" hidden></p><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section><div id="cal-swerve-manual" class="cal-elec2 cal-mech2" hidden><aside class="sim-garage cal-elec-list" id="cal-swerve-rail" aria-label="Chassis steps, in order"></aside><div class="cal-mech-pane" id="cal-swerve-pane"></div></div><dialog id="cal-swerve-config" class="cal-swerve-config" aria-labelledby="cal-swerve-config-title"></dialog></div>
     <div id="cal-panel-fieldcam" role="tabpanel" data-cal-top-panel="fieldcam" aria-labelledby="cal-tab-fieldcam" hidden>${fieldNav}<div id="cal-field-content"><div id="cal-line-panel" class="cal-card"></div><div id="cal-fieldcam" class="fc-host"></div></div></div>
     <div id="cal-panel-calibrate" data-cal-top-panel="calibrate" hidden>
     <div id="cal-panel-electronics" role="tabpanel" aria-labelledby="cal-tab-imucal" data-cal-panel="electronics"><div id="cal-electronics"><div id="cal-links"></div></div></div>
@@ -2848,14 +2848,14 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const debugAuto={page:'',going:false,fails:0,retryAt:0,hold:'',pressed:false,woke:false,upAt:0};
   // Field camera needs Torque Debug only while its Automatic calibration shows with a real robot (fieldAutoDebug), and IMU
   // calibration only while it shows with a real robot (imuCalDebug), each set by its pane (ui/field-camera-auto.js needDebug).
-  let fieldAutoDebug=false,imuCalDebug=false;
+  let fieldAutoDebug=false,imuCalDebug=false,swerveDebug=false;
   let tunerHost=null,tunerPlan=null,tuningFrameAt=-Infinity,tuningFrameTarget=null;
   // Switching a hub between Wi-Fi and USB does not end its Driver Station tuner.
   const tunerActive=()=>!!tunerHost&&project.controller==='ftc';
   // Setup's tools run no Torque Debug, all but Debug, which is nothing but Torque Debug's readings: it is a page of its own
   // ('debug') that, like Calibrate, starts Torque Debug over the robot's Wi-Fi as well as over the cable.
   const debugShown=()=>setupShown&&flowStep==='debug';
-  const debugPage=()=>setupShown?(flowStep==='debug'?'debug':SETUP_TOOLS.includes(flowStep)?'':'setup'):calibrating?(calTop==='fieldcam'&&!fieldAutoDebug&&!laneDebug||calTop==='imucal'&&!imuCalDebug&&robotSection!=='measurements'?'':'calibrate'):active?'simulate':'';
+  const debugPage=()=>setupShown?(flowStep==='debug'?'debug':SETUP_TOOLS.includes(flowStep)?'':'setup'):calibrating?(calTop==='fieldcam'&&!fieldAutoDebug&&!laneDebug||calTop==='imucal'&&!imuCalDebug&&!swerveDebug&&robotSection!=='measurements'?'':'calibrate'):active?'simulate':'';
   const debugBusy=()=>!!robotSending||!!checking?.running||!!hubTest||setupBusy||autoBusy||!!setupScanning;
   const debugAway=()=>document.visibilityState==='hidden';
   const debugWanted=()=>{const page=debugPage();return !tunerActive()&&!!liveDebug&&!!page&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto&&(page==='calibrate'||page==='debug'||calHost()==='usb'||configureShown()&&!!$('#rs-step-configure [data-ce-back]'));};
@@ -5718,7 +5718,8 @@ r.sensorPlace=sp;
   }
   $('#cal-robot-nav')?.addEventListener('click',e=>{
     const section=e.target.closest('[data-robot-section]')?.dataset.robotSection;
-    if(section==='measurements'&&!hardwareHere())calSelect('imucal','guided');
+    if(section==='measurements'&&swerveHere())calSelect('imucal','measurements');
+    else if(section==='measurements'&&!hardwareHere())calSelect('imucal','guided');
     else if(Object.hasOwn(robotSections,section))calSelect(robotCalPanels[section],section);
   });
   calRoot?.addEventListener('click',e=>{
@@ -5729,6 +5730,9 @@ r.sensorPlace=sp;
   });
   // The two automatic panes share the simulated robot and Torque Debug's ask: the one hiding lets go before the one showing takes them.
   const hardwareHere=()=>project.controller==='ftc'&&project.robot?.drivetrain==='mecanum';
+  // A swerve (any swerve key, FTC): Automatic → Chassis tuning is its own run (ui/swerve-chassis-run.js), and Manual tuning →
+  // Chassis tuning holds the chassis page (DeckChassisCal) one step at a time, taken out of Mechanisms (placeChassis).
+  const swerveHere=()=>project.controller==='ftc'&&!!window.DeckSwerveRun?.isSwerve(project);
   const manualImuPath=()=>'Calibrate → Robot → Chassis tuning';
   const RUN_PHASES={checks:'IMU at rest',wheels:'Motor and encoder response',hub:'Drive directions and IMU orientation',moves:'Forward, reverse, and sideways motion',turn:'Turn tuning',xy:'Drive encoder speed and balance',devices:'Installed sensor readings',odometry:'Odometry',results:'Results'};
   const gradeText={testing:'turning now',free:'turned',stiff:'turned',bad:'turned',dead:'movement unconfirmed'};
@@ -5833,18 +5837,21 @@ r.sensorPlace=sp;
   $('[data-hardware-run-plan]').runView=runView;
   function calAutoShown(){
     const robot=calibrating&&calTop==='imucal',camera=calibrating&&calTop==='fieldcam',has=hardwareHere();
-    if(robot&&!has&&(robotSection!=='guided'||project.robot?.drivetrain!=='mecanum'))robotSection='chassis';
+    const swerve=swerveHere();
+    if(robot&&!has&&!(swerve&&robotSection==='measurements')&&(robotSection!=='guided'||project.robot?.drivetrain!=='mecanum'))robotSection='chassis';
     const chassis=robot&&['guided','chassis'].includes(robotSection)&&project.robot?.drivetrain==='mecanum';
     const nav=$('#cal-robot-nav');nav.hidden=!calibrating||!robotSection;
     const measurements=robot&&robotSection==='measurements'&&has;
     $('#cal-robot-mechanisms').textContent=project.controller==='ftc'?'Mechanisms':'Wheel checks';
-    $('#cal-robot-measurements').hidden=project.robot?.drivetrain!=='mecanum';
+    $('#cal-robot-measurements').hidden=project.robot?.drivetrain!=='mecanum'&&!swerve;
+    const swerveAuto=robot&&swerve&&robotSection==='chassis',swerveManual=robot&&swerve&&robotSection==='measurements';placeChassis();
+    $('#cal-swerve').hidden=!swerveAuto;$('[data-swerve-preview]').hidden=!swerveAuto;$('#cal-swerve-manual').hidden=!swerveManual;swerveRun?.shown(swerveAuto);if(swerveManual)swerveRail();
     $('[data-chassis-reference]').hidden=!measurements;
     $('[data-hardware-settings]').hidden=!chassis||!has;
     for(const b of nav.querySelectorAll('[data-robot-section]'))b.setAttribute('aria-pressed',String(b.dataset.robotSection===(robotSection==='guided'?'measurements':robotSection)));
     $('#cal-hardware-tests').hidden=!measurements;$('#cal-imucal').hidden=!chassis;
     $('[data-hardware-run-plan]').hidden=!chassis;runPaint();
-    $('[data-hardware-manual]').hidden=!robot||chassis||measurements;
+    $('[data-hardware-manual]').hidden=!robot||chassis||measurements||swerve;
     if(!measurements)window.DeckCalibrationProcedures?.close();
     if(!measurements)hardwareTests?.stop();
     $('#cal-marked').hidden=!measurements;markedCal?.shown(measurements);
@@ -6001,7 +6008,52 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       if(ch)ch.pods=pods;project.robot.devices=devs;calKeepRead(()=>applyWiring(wiring));linksCal?.refresh();return pairs.map(([a,b])=>`${names[b]} and ${names[a]}`).join(', ');},
     setImuReversed:on=>imuReversedSet(on),
     setReversed:(key,on)=>{project.robot.devices={...project.robot.devices,[key]:{...project.robot.devices?.[key],reversed:!!on}};calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));},
-    setSteerZero:zero=>{const st=window.DeckWiring.state(project),w=structuredClone(project.robot.wiring);for(const x of w.sensors||[]){const row=st.rows.find(q=>q.key==='sensor.'+x.id);if(row&&Number.isFinite(zero[row.name]))x.zeroVolts=zero[row.name];}calKeepRead(()=>applyWiring(w));}}):null;
+    setSteerZero:zero=>steerZeroToWiring(zero)}):null;
+  // Each module's straight-ahead reading, kept with its sensor in Setup's wiring too (where the exports read it).
+  function steerZeroToWiring(zero){const st=window.DeckWiring.state(project),w=structuredClone(project.robot.wiring);for(const x of w.sensors||[]){const row=st.rows.find(q=>q.key==='sensor.'+x.id);if(row&&Number.isFinite(zero[row.name]))x.zeroVolts=zero[row.name];}calKeepRead(()=>applyWiring(w));}
+  // ---- a swerve's chassis: Automatic → Chassis tuning (ui/swerve-chassis-run.js) and Manual tuning → Chassis tuning ----
+  // The chassis page is in one place at a time: a swerve's under Manual tuning → Chassis tuning, any other's in Mechanisms.
+  function placeChassis(){const el=$('#cal-chassis'),swerve=swerveHere(),home=swerve?$('#cal-swerve-pane'):$('.cal-mech-body');if(!el||!home||el.parentElement===home)return;
+    if(swerve){home.append(el);el.hidden=false;}else{home.prepend(el);delete el.dataset.swervePick;for(const li of el.querySelectorAll('.cal-chassis-step'))li.hidden=false;}chassisCal?.refresh();}
+  // Its steps one at a time: a list of them beside the step picked (the next one to do, until one is picked).
+  let swervePick=null;
+  function swerveRail(){const rail=$('#cal-swerve-rail'),el=$('#cal-chassis');if(!rail||!el||!swerveHere())return;const steps=[...el.querySelectorAll('.cal-chassis-step')];if(!steps.length)return;
+    const title=li=>(li.querySelector('h4')?.textContent||'').trim().replace(/^\d+\s·\s/,''),sub=st=>st==='info'?'':st==='pass'?'Done':st==='locked'?'Do the step before it first':st==='optional'?'Optional':'To do';
+    let cur=steps.find(li=>li.dataset.chassisStep===swervePick)||steps.find(li=>['todo'].includes(li.dataset.state))||steps[0];swervePick=cur.dataset.chassisStep;
+    for(const li of steps){const hide=li!==cur;if(li.hidden!==hide)li.hidden=hide;}
+    const n=steps.filter(li=>li.dataset.state==='pass').length,counted=steps.filter(li=>!['info','optional'].includes(li.dataset.state)).length;
+    calHtml(rail,`<div class="cal-elec-listhead"><b>Chassis</b><span class="rs-pill ${n===counted?'ok':''}">${n} of ${counted} done</span></div><div class="sim-garage-rail">${steps.map(li=>{const st=li.dataset.state,done=st==='pass';
+      return `<button type="button" class="sim-tile cal-elec-tile${done?' done':''}${st==='locked'?' locked':''}" data-swerve-pick="${calEsc(li.dataset.chassisStep)}" aria-pressed="${li===cur}"><span class="cal-elec-badge" aria-hidden="true">${calEsc(({code:'{ }',drive:'▶'})[li.dataset.chassisStep]||String(steps.indexOf(li)+1))}</span><span class="sim-tile-text"><b>${done?'<i class="cal-elec-tick" aria-label="done">✓</i> ':''}${calEsc(title(li))}</b>${sub(st)?`<small>${calEsc(sub(st))}</small>`:''}</span></button>`;}).join('')}</div>`);}
+  $('#cal-swerve-rail')?.addEventListener('click',e=>{const b=e.target.closest('[data-swerve-pick]');if(!b)return;swervePick=b.dataset.swervePick;swerveRail();$('#cal-swerve-pane').scrollTop=0;});
+  if($('#cal-swerve-pane'))new MutationObserver(list=>{if(list.every(m=>m.target.closest?.('[data-chassis-volts],[data-chassis-now],[data-chassis-fieldmap]')))return;if(!$('#cal-swerve-manual').hidden)swerveRail();}).observe($('#cal-swerve-pane'),{childList:true,subtree:true});
+  // The active configuration on the robot, as Setup read it.
+  const activeConfigNow=()=>{const name=setupRead?.active?.name,xml=name&&setupRead?.files?.[name];return xml?{name,xml}:null;};
+  // A configuration Torque made goes on the robot as a new file next to the one it was made from (replace:false), and becomes
+  // its active configuration (the Robot Controller app restarts). from: {name, xml}, the active configuration it was made from:
+  // nothing is sent if the robot, the setup or that configuration changed meanwhile. -> {ok, text?}
+  async function putConfiguration({from,name,xml,doing}){if(!setupConn||setupConn.mm||!from||calDemo())return {ok:false,text:'Connect to the Control Hub by USB-C with the robot on, then press it again.'};
+    const setup=project,id=setupConn.id,host=setupConn.host,owner=()=>project===setup&&setupConn?.id===id&&!calDemo();
+    try{RobotConfig.sendable?.(xml);}catch(e){return {ok:false,text:e.message};}
+    const put=()=>{const current=activeConfigNow();if(!owner()||current?.name!==from.name||current.xml!==from.xml)throw Error('The robot or its configuration changed.');return api.robotLink('configure',{host,name,xml,replace:false});};
+    if(!await setupAct(doing||`Putting “${name}” on the robot. The robot restarts…`,put))return {ok:false,text:'Torque could not put the configuration on the robot. Check the connection and active configuration.'};
+    if(!owner())return {ok:false,text:'The configuration was sent. Reconnect to the same robot to check its active configuration.'};
+    return {ok:true};}
+  // No robot to run on: the run drives the simulated pods, and keeps what it finds in the simulated robot's own calibration.
+  const swerveSim=()=>!calConnection();
+  swerveRun=window.DeckSwerveRun&&calRoot?window.DeckSwerveRun.create({box:$('#cal-swerve'),preview:$('[data-swerve-preview]'),dialog:$('#cal-swerve-config'),host:{
+    project:()=>swerveSim()?sampleProject():project,realProject:()=>project,sim:swerveSim,
+    debug:()=>({send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},running:()=>!!liveDebug?.running(),latest:()=>liveDebug?.latest()||{}}),
+    readout:()=>swerveSim()?(sampleRobot()?.readout||[]):configReadout(),
+    config:()=>{if(swerveSim()){const v=virtualConfig();return v?{name:v.name,xml:v.xml,names:[v.name]}:null;}const c=activeConfigNow();return c?{...c,names:setupRead?.configurations||[]}:null;},
+    save:()=>{if(swerveSim())swerveRun?.paint();else calSave();},
+    setWheel:(key,answer)=>wheelChecked(key,answer),setSteerZero:zero=>steerZeroToWiring(zero),
+    tune:(keys,names)=>chassisCal?chassisCal.swerveTune(keys,names):Promise.resolve({}),stopTune:()=>chassisCal?.stopAll?.(),
+    // The corrected configuration: on the robot, then Setup's encoders follow their names to the ports they are on now.
+    putConfig:async({name,xml,renames})=>{const from=activeConfigNow(),read=configReadout(),out=await putConfiguration({from,name,xml});if(!out.ok)return out;
+      const w=structuredClone(project.robot.wiring||{hubs:{},devices:{},sensors:[]});for(const x of w.sensors||[]){const was=Object.keys(renames).find(k=>renames[k]===x.name),d=was&&read.find(r=>r.name===was);if(d?.hub&&Number.isInteger(d.port)){x.hub=d.hub;x.port=d.port;}}
+      calKeepRead(()=>applyWiring(w));save();return {ok:true,text:`“${name}” is on the robot as its active configuration, with each module’s encoder named for its module. “${from.name}” stays on the robot as it was. Setup → Configure shows the new one.`};},
+    needDebug:on=>{if(swerveDebug===!!on)return;swerveDebug=!!on;void debugAutoTick();},
+    openManual:()=>calSelect('imucal','measurements'),blocked:()=>calLease?'Another check is using the robot. Wait for it to finish.':''}}):null;
   // Export → TeleOp (ui/sim-teleop-tab.js): the controller live, the chassis on its sticks, each mechanism Setup has on
   // buttons, the file sent to the robot by itself, and the one class of everything Calibrate measured. Its choices are kept
   // with the calibration; what was last sent is remembered apart, by setup.
@@ -6334,19 +6386,13 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     }
     const wheelPlan=map=>{const c=activeConfig();if(!c)return null;try{return {...window.DeckWheelMap.plan(map,RobotConfig.parse(c.xml)),configuration:c.name};}catch{return null;}};
     async function putWheelNames(map){const c=autoSim()?null:activeConfig();if(!setupConn||!c)return {ok:false,text:'Connect to the Control Hub by USB-C with the robot on, then press it again.'};
-      const setup=project,id=setupConn.id,host=setupConn.host,owner=()=>project===setup&&setupConn?.id===id&&!autoSim();
+      const setup=project,owner=()=>project===setup&&!autoSim();
       const p=wheelPlan(map);if(!p)return {ok:false,text:'Torque could not read the robot’s configuration.'};if(p.problem)return {ok:false,text:p.problem};
       const changes=p.rows.filter(r=>r.to!==r.name);if(!changes.length)return {ok:true,text:'Each motor’s name already says its wheel.'};
       let xml;try{xml=RobotConfig.withMotorNames(c.xml,p.renames);RobotConfig.sendable?.(xml);}catch(e){return {ok:false,text:e.message};}
       const to=RobotConfig.configurationName(RobotConfig.copyName(c.name),setupRead?.configurations||[]);
       if(!confirm(`Put “${to}” on the robot? It is “${c.name}” with each drive motor named for its wheel: ${changes.map(r=>`${r.name} becomes ${r.to}`).join(', ')}. It becomes the robot’s active configuration, and the Robot Controller app restarts. “${c.name}” stays on the robot as it is. Op modes that use the old names need them changed too.`))return {ok:false,text:''};
-      const put=()=>{
-        const current=activeConfig();
-        if(!owner()||current?.name!==c.name||current.xml!==c.xml)throw Error('The robot or its configuration changed.');
-        return api.robotLink('configure',{host,name:to,xml,replace:false});
-      };
-      if(!await setupAct(`Putting “${to}” on the robot. The robot restarts…`,put))
-        return {ok:false,text:'Torque could not put the configuration on the robot. Check the connection and active configuration.'};
+      const sent=await putConfiguration({from:c,name:to,xml});if(!sent.ok)return sent;
       if(!owner())return {ok:false,text:'The configuration was sent. Reconnect to the same robot to check its active configuration.'};
       const back=Object.fromEntries(Object.entries(p.renames).map(([a,b])=>[b,a]));
       chassisToSimulate(Object.fromEntries(p.rows.map(r=>[r.key,r.to])),back);window.DeckFieldAuto.renameFound(project,p);
