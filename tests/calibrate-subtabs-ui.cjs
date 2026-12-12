@@ -17,15 +17,15 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     // Calibrate's steps: Electronics, Mechanisms and Camera. What goes to the robot is Export's: Autonomous and TeleOp, each with a Save to a file sub-tab.
     const general=page.locator('[data-cal-top=imucal]'),field=page.locator('[data-cal-top=fieldcam]');
-    const home=page.locator('#cal-hardware-tests'),runRobot=home.locator('[data-hardware-general]');
+    const home=page.locator('#cal-hardware-tests'),runRobot=page.locator('#cal-imucal [data-fca=start]');
     async function noPhysicalProcedure(){
-      assert.ok(await home.locator('[data-hardware-check=imu-still]').isVisible());
+      // Chassis tuning lists its eight rows directly; Advanced tuning's procedures stay closed with no robot.
+      assert.ok(await page.locator('#cal-imucal [data-fca-phases] li[data-phase=checks]').isVisible());
+      assert.equal(await page.locator('#cal-imucal [data-fca-phases] li[data-phase]').count(),8);
+      await page.click('[data-robot-section=advanced]');
       const advanced=home.locator('[data-hardware-advanced]');
-      if(await advanced.count()){
-        await page.click('[data-robot-section=advanced]');
-        assert.ok(await advanced.locator('[data-hardware-optional]').isDisabled());
-        await page.click('[data-robot-section=chassis]');
-      }
+      if(await advanced.locator('[data-hardware-optional]').count())assert.ok(await advanced.locator('[data-hardware-optional]').isDisabled());
+      await page.click('[data-robot-section=chassis]');
       // A stale action from a live render must still be refused on this target.
       await home.evaluate(p=>{const b=document.createElement('button');b.dataset.hardwareOptional='fused';p.append(b);b.click();b.remove();});
       assert.equal(await page.locator('dialog.cal-procedure-dialog[open]').count(),0);
@@ -69,7 +69,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const robotNav=page.locator('#cal-robot-nav');
     {
       const auto=robotNav.getByRole('group',{name:'Automatic'}),manual=robotNav.getByRole('group',{name:'Manual tuning'});
-      assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis tuning','Advanced tuning','Settings']);
+      assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis tuning','Individual hardware tests','Advanced tuning','Settings']);
       assert.deepEqual(await manual.locator('button:visible').allTextContents(),['Electronics','Mechanisms','Onboard camera']);
       for(const width of [1280,800,390]){
         await page.setViewportSize({width,height:800});

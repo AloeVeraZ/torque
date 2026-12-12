@@ -44,12 +44,16 @@ test('over USB: ADB lists and reads /sdcard/FIRST, the robot\'s web server names
     if(a==='devices'||a==='devices -l')return done(null,'List of devices attached\nABC123\tdevice\n\n','');
     if(/shell ls -1t/.test(a))return done(null,'practice.xml\ncomp.xml\nFastLoadBundle.jar\n','');
     if(/shell cat '\/sdcard\/FIRST\/comp\.xml'/.test(a))return done(null,XML,'');if(/shell cat '\/sdcard\/FIRST\/practice\.xml'/.test(a))return done(null,XML.replace('frontleft','fl'),'');
-    if(/forward tcp:\d+ tcp:8080/.test(a)&&!/--remove/.test(a)){const local=+/tcp:(\d+) tcp:8080/.exec(a)[1];const proxy=require('node:net').createServer(s=>{const c=require('node:net').connect(port,'127.0.0.1');s.pipe(c).pipe(s);});proxy.listen(local,'127.0.0.1',()=>done(null,'',''));run.proxy=proxy;return;}
+    if(a==='-s ABC123 forward tcp:0 tcp:8080')return done(null,String(port),'');
     return done(null,'','');};
   try{const r=await L.readUsb({run});assert.equal(r.serial,'ABC123');assert.deepEqual(r.configurations,['practice','comp']);assert.deepEqual(r.active,{name:'comp'});
     assert.ok(r.devices.some(d=>d.name==='frontleft'&&d.port===0));assert.deepEqual(r.blocks,[{identifier:'frontleftAsDcMotor',name:'frontleft',type:'DcMotor'},{identifier:'imuAsIMU',name:'imu',type:'IMU'}]);
-    assert.ok(calls.some(c=>/forward --remove tcp:/.test(c)),'the forwarded port is given back');}
-  finally{server.close();run.proxy?.close();}
+    assert.ok(calls.some(c=>/forward --remove tcp:/.test(c)),'the forwarded port is given back');
+    calls.length=0;
+    const checkpoint=await L.readUsb({run,expectedSerial:'ABC123',onlyConfig:'comp'});
+    assert.deepEqual(checkpoint.active,{name:'comp'});assert.deepEqual(checkpoint.blocks,[]);
+    assert.ok(!calls.some(c=>c.includes('practice.xml')),'checkpointing only opens the expected configuration');}
+  finally{server.close();}
   // Still starting: its storage cannot be listed yet, and that is a wait, not a failure.
   const booting=up=>(f,a,o,done)=>{const c=a.join(' ');if(c==='devices'||c==='devices -l')return done(null,'List of devices attached\nX\tdevice\n','');if(/getprop sys.boot_completed/.test(c))return done(null,up?'1\n':'\n','');if(/ls -1t/.test(c))return done(Object.assign(Error('Command failed'),{code:1}),'','');return done(null,'','');};
   await assert.rejects(L.readUsb({run:booting(false)}),/still starting/);
@@ -188,4 +192,47 @@ test('a lost Control Hub gets one try to come back: an offline link is reset, a 
   assert.deepEqual(await go('List of devices attached\nABC device\n'),{did:null,calls:[]});
   assert.deepEqual(await go('List of devices attached\n4315Q2U9R9 device model:Driver_Hub\n'),{did:null,calls:[]},'a Driver Hub keeps its connection');
   const again=[];now+=1000;assert.deepEqual(await usbRecover({now,run:(f,a,o,cb)=>{again.push(a);cb(null,'','');}}),{did:null});assert.deepEqual(again,[],'at most one try in 30 s');
+});
+
+test('USB tuning files bind physical measurements to a hub, setup and active configuration',async()=>{
+  const {readFileSync}=require('node:fs'),files=new Map(),calls=[];
+  const link={host:'usb',serial:'ABC',setupId:'preset:student robot',config:'Practice-'+require('../ui/sim-tune.js').hash('<Robot/>')};
+  const record={config:link.config,progress:{at:'2026-12-11T14:00:00Z',options:{},rows:{checks:{state:'done',run:{axis:'Z'}}}},runs:[]};
+  let serial=link.serial,model='Control_Hub_v1_0',failMove=false;
+  const run=(_,args,opts,end)=>{
+    calls.push(args);
+    if(args[0]==='devices')return end(null,`List of devices attached\n${serial} device model:${model}\n`);
+    assert.deepEqual(args.slice(0,2),['-s',serial]);
+    if(args[2]==='push'){files.set(args[4],readFileSync(args[3],'utf8'));return end(null,'');}
+    const cmd=args[3].split(' ');
+    if(cmd[0]==='if')return end(null,files.get(cmd[3])??'missing\n');
+    if(cmd[0]==='mkdir')return end(null,'');
+    if(cmd[0]==='rm'){files.delete(cmd[2]);return end(null,'');}
+    assert.equal(cmd[0],'mv');
+    if(failMove)return end(Error('cable lost'));
+    files.set(cmd[3],files.get(cmd[2]));files.delete(cmd[2]);return end(null,'');
+  };
+  const readConfig=async()=>({serial,active:{name:'Practice'},files:{Practice:'<Robot/>'}});
+  const read=(more={})=>L.usbTuning('tuning-read',{...link,...more},{run,readConfig});
+  const write=(r=record,more={})=>L.usbTuning('tuning-write',{...link,...more,record:r},{run,readConfig});
+  assert.deepEqual(await read(),{record:null});
+  const first=await write();assert.deepEqual(await read(),first);
+  assert.match([...files.keys()][0],/^\/sdcard\/FIRST\/settings\/torque\/tuning\/[a-f0-9]{64}\.json$/);
+  await assert.rejects(read({config:'Match'}),/active configuration changed/);
+  assert.deepEqual(await read({setupId:'next setup'}),{record:null});
+  const runs=[{source:'control-hub',id:'imu-still',at:'2026-12-11T14:02:01Z',noise:.01}];
+  const latest=await Promise.all([write(),write({...record,progress:null,runs})]);
+  assert.deepEqual(await read(),latest[1]);
+  failMove=true;await assert.rejects(write(),/cable lost/);assert.equal(files.size,1);assert.deepEqual(await read(),latest[1]);
+  const before=calls.length;
+  await assert.rejects(write({...record,runs:[{...runs[0],source:'simulation'}]}),/Only measured/);
+  await assert.rejects(write({...record,note:'x'.repeat(5*1024*1024)}),/too large/);
+  await assert.rejects(write(record,{config:'Match'}),/different robot configuration/);
+  await assert.rejects(read({host:'192.168.43.1'}),/over USB/);
+  assert.equal(calls.length,before);
+  serial='OTHER';await assert.rejects(write(),/expected Control Hub/);
+  serial=link.serial;model='Phone';await assert.rejects(read(),/expected Control Hub/);
+  model='Control_Hub';const key=[...files.keys()][0],saved=JSON.parse(files.get(key));
+  files.set(key,JSON.stringify({...saved,setupId:'someone else'}));await assert.rejects(read(),/different robot setup/);
+  files.set(key,'x'.repeat(4*1024*1024+1));await assert.rejects(read(),/too large/);
 });

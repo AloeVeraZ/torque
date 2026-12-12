@@ -283,11 +283,11 @@ test('Send to robot uploads the export with OnBot Java, builds it, keeps a copy 
   // A build that fails reports each error with its file and line.
   const failing=await startOnBotJava({address:'127.0.0.2',port:0,compile:()=>['/src/org/firstinspires/ftc/teamcode/PlannedRouteAuto.java:42: error: cannot find symbol']});t.after(()=>failing.close());
   const bad=await send('127.0.0.2',out.files,{client:new OnBotJava('127.0.0.2',{port:failing.port})});assert.equal(bad.built,false);assert.deepEqual(bad.errors,[{file:'PlannedRouteAuto.java',line:42,message:'cannot find symbol'}]);
-  // Whether the robot has today's Torque Debug on: the whole file, its name for the day included. Nothing on the robot, another day's, one switched off, or an older copy, is not.
+  // Reuse a matching, enabled helper under its installed name across visits.
   const day=new Date(2026,0,1,10);
   assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:day}),{current:false,opMode:null});
   await client.save(DEBUG_FILE,debugSource({at:day}).replace(/\n/g,'\r\n'));assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:day}),{current:true,opMode:'Torque_2026-01-01_Debug'},'its line endings do not matter');
-  assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:new Date(2026,0,2,9)}),{current:false,opMode:null},'from another day');
+  assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:new Date(2026,0,2,9)}),{current:true,opMode:'Torque_2026-01-01_Debug'},'a new day reuses the installed helper');
   await client.save(DEBUG_FILE,debugSource({at:day,off:true}));assert.equal((await debugCurrent('127.0.0.2',{client,at:day})).current,false,'switched off');
   await client.save(DEBUG_FILE,debugSource({at:day}).replace('STALL_MS = 400','STALL_MS = 500'));assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:day}),{current:false,opMode:null},'an older copy');await client.remove(DEBUG_FILE).catch(()=>{});
   // Paths stay under /src as Java files.

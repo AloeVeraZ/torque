@@ -349,6 +349,40 @@ test('General tuning shows the current hardware plan, saved evidence and exclusi
   }finally{pane.shown(false);A.host(null);}
 });
 
+test('chassis opens its eight checks and the main button always runs the full core sequence',async t=>{
+  const handlers={},box={innerHTML:'',querySelector:()=>null,addEventListener:(event,fn)=>{handlers[event]=fn;}};
+  const imu=require('../ui/imu-drive-cal.js'),previous=globalThis.DeckImuDriveCal,calls=[];
+  const manifest={motors:NAMES,i2c:[{n:'imu'}],chassisPulse:true};
+  let blocked='',saved=null;
+  globalThis.DeckImuDriveCal={...imu,createRun(options){
+    calls.push(options.checks);
+    return {stop(){},go:async()=>({ok:true,general:true,partial:true,checks:options.checks,checkResults:{}})};
+  }};
+  A.host({robotConnected:()=>true,chassis:()=>({names:NAMES,guess:GUESS,imu:'imu'}),
+    checkReadiness:()=>({motion:blocked}),loadProgress:()=>saved,
+    debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send:line=>assert.equal(line,'X')},
+    runHardwareTest:()=>assert.fail('the core run must not enter individual hardware tests')});
+  const pane=A.create({box,mode:'imu'}),phases=()=>[...box.innerHTML.matchAll(/<li data-phase="([^"]+)"/g)].map(m=>m[1]);
+  t.after(()=>{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=previous;});
+  pane.shown(true);
+  const all=['checks','wheels','corners','hub','moves','turn','xy','results'];
+  assert.deepEqual(phases(),all);
+  assert.equal((box.innerHTML.match(/data-fca="start"/g)||[]).length,1);
+  assert.ok(box.innerHTML.indexOf('Run Chassis Tuning')<box.innerHTML.indexOf('data-fca-phases'));
+  assert.equal((box.innerHTML.match(/data-fca-rerun=/g)||[]).length,7);
+  saved={options:{checks:['imu-still']},rows:{checks:{state:'done'}}};pane.reloadProgress();
+  assert.deepEqual(phases(),all);assert.match(box.innerHTML,/data-phase="checks" data-state="done"/);
+  const click=(selector,dataset)=>handlers.click({target:{closest:s=>s===selector?{dataset}:null}});
+  click('[data-fca-rerun]',{fcaRerun:'checks'});await new Promise(r=>setImmediate(r));
+  assert.deepEqual(calls,[['imu-still']]);
+  blocked='Wait for fresh Torque Debug readings.';pane.refresh();
+  assert.match(box.innerHTML,/data-fca="start" disabled/);
+  click('[data-fca]',{fca:'start'});await new Promise(r=>setImmediate(r));
+  assert.equal(calls.length,1,'readiness is checked again at launch');
+  blocked='';pane.refresh();click('[data-fca]',{fca:'start'});await new Promise(r=>setImmediate(r));
+  assert.deepEqual(calls[1],imu.CHECKS.map(c=>c.id),'a single-phase rerun does not narrow the next full run');
+});
+
 test('one guided hub turn runs the signed relative check when the tuned profile is available',async t=>{
   const previous={links:global.DeckLinks,tests:global.DeckRobotHardwareTests};
   t.after(()=>{global.DeckLinks=previous.links;global.DeckRobotHardwareTests=previous.tests;});

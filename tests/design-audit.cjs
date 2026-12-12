@@ -85,10 +85,10 @@ function probe(){
       ['Chassis tuning run',async()=>{
         await go('calibrate');await click('#cal-tab-imucal');
         const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();
-        await click('[data-hardware-general]');await page.locator('#cal-imucal [data-fca=stop]').waitFor();
+        await click('#cal-imucal [data-fca=start]');await page.locator('#cal-imucal [data-fca=stop]').waitFor();
       },async()=>{
         await click('#cal-imucal [data-fca=stop]');await page.locator('#cal-imucal [data-fca-said]').waitFor();
-        await look('Chassis tuning stopped',page);await click('[data-hardware-back]');
+        await look('Chassis tuning stopped',page);
       }],
       ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await openCalibrationSection(page,'electronics');}],['Calibrate → Mechanisms',()=>openCalibrationSection(page,'mechanisms')],['Calibrate → Camera',()=>openCalibrationSection(page,'camera')],
       // The first visit waits for Simulate to load its field and robot.

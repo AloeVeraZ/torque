@@ -14,14 +14,14 @@
 // connection; then it waits for the next one. Nothing here throws to the page.
 const KINDS=Object.freeze(['debug','servo']);
 class OwnSwitch{
-  constructor({needed=()=>false,busy=()=>false,off,grace=30000,retry=5000,later=60000,tries=3,setTimer=setTimeout,clearTimer=clearTimeout,log=()=>{}}={}){
-    Object.assign(this,{needed,busy,off,grace,retry,later,tries,setTimer,clearTimer,log});
+  constructor({kinds=KINDS,needed=()=>false,busy=()=>false,off,grace=30000,retry=5000,later=60000,tries=3,setTimer=setTimeout,clearTimer=clearTimeout,log=()=>{}}={}){
+    Object.assign(this,{kinds,needed,busy,off,grace,retry,later,tries,setTimer,clearTimer,log});
     // kind -> {host, timer}: one waiting switch-off a kind. hosts: where each was last used. failures: 'kind host' -> count.
     this.waiting=new Map();this.hosts=new Map();this.failures=new Map();this.chain=Promise.resolve();this.running=0;}
   use(kind,host){this.cancel(kind);if(host)this.hosts.set(kind,host);}
   release(kind,host=this.hosts.get(kind),ms=this.grace){if(!host)return;this.cancel(kind);this.hosts.set(kind,host);
     const timer=this.setTimer(()=>{if(this.waiting.get(kind)?.timer===timer)this.waiting.delete(kind);this.fire(kind,host);},ms);timer?.unref?.();this.waiting.set(kind,{host,timer});}
-  connected(host){for(const kind of KINDS){this.failures.delete(`${kind} ${host}`);if(!this.waiting.has(kind)&&!this.needed(kind))this.release(kind,host);}}
+  connected(host){for(const kind of this.kinds){this.failures.delete(`${kind} ${host}`);if(!this.waiting.has(kind)&&!this.needed(kind))this.release(kind,host);}}
   unplugged(host){for(const [kind,w] of [...this.waiting])if(w.host===host)this.cancel(kind);}
   cancel(kind){const w=this.waiting.get(kind);if(w){this.clearTimer(w.timer);this.waiting.delete(kind);}}
   pending(kind){return this.waiting.has(kind);}

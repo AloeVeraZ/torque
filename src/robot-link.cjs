@@ -12,6 +12,7 @@
 //    CMD_NOTIFY_ACTIVE_CONFIGURATION. Only under a name the robot does not have yet: a saved configuration is never replaced.
 //  - Runs the guided check TeleOp when the person asks (runCheck). It never starts the autonomous.
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),net=require('node:net'),{createHash}=require('node:crypto');
+const CalibrationHistory=require('../ui/calibration-history.js');
 const Robocol=require('../ui/ftc/robocol.js'),Own=require('../ui/ftc/torque-own.js'),RobotConfig=require('../ui/ftc/robot-config.js'),{FtcSocket}=require('./ftc.cjs');
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 // A robot address: an IP address or a host name, nothing else (no scheme, port or path).
@@ -359,13 +360,15 @@ const RETIRED_FILES=Object.freeze([
 const retiredSeen=new Set();
 const retiredOwn=(entry,text)=>typeof text==='string'&&entry.marks.every(m=>text.replace(/\r\n/g,'\n').includes(m));
 const debugName=(at=new Date())=>ownName('debug',at),debugSource=({at=new Date(),off=false}={})=>ownSource('debug',{at,off});
-// Whether the robot has today's Torque Debug on, as it is here (the same file, so not off and not from another day), built. opMode: its name.
+// Compare the installed program using the date it was named. Return that actual name for the Driver Station to start.
 // The file being there is not enough: OnBot Java builds every file together, so a team file that did not compile leaves this one unbuilt and its op mode off the robot's list. A last build that failed counts as not having it, and putting it on again builds (and fixes what it can).
 // A robot that still has one of Torque's old tool files (RETIRED_FILES) is not current either: putting Torque Debug on again clears them.
-async function debugCurrent(host,{client,at=new Date()}={}){if(!client)client=await onBotClient(host);const build=await webReady(client),theirs=await client.read(DEBUG_FILE);let current=sameText(theirs,debugSource({at}))&&!buildFailed(build);
+async function debugCurrent(host,{client}={}){if(!client)client=await onBotClient(host);const build=await webReady(client),theirs=await client.read(DEBUG_FILE);
+  const name=opModeNameIn(theirs),day=/^Torque_(\d{4}-\d\d-\d\d)_Debug$/.exec(name||'')?.[1];
+  let current=!!day&&sameText(theirs,debugSource({at:day}))&&!buildFailed(build);
   // Looked for once a robot each time Torque runs (retiredSeen): after the install that clears them, or fails to, it is not asked again.
   if(current&&!retiredSeen.has(client.host)){retiredSeen.add(client.host);for(const entry of RETIRED_FILES)if(retiredOwn(entry,await client.read(entry.file).catch(()=>null))){current=false;break;}}
-  return {current,opMode:current?debugName(at):null};}
+  return {current,opMode:current?name:null};}
 // Whether the robot is free for what nobody pressed for, seen as a Driver Station sees it. session itself refuses when another Driver Station has the robot. A Torque Debug (or another of Torque's own tools) left running is nobody's work and holds the camera, so it goes.
 const debugIdle=(host,{timeout=8000,socket=null,settle=400}={})=>session(host,async({ds,until})=>{await until(s=>s.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});
   // The robot says what is running on its next loop after the connection, which can be just after the list.
@@ -562,6 +565,7 @@ async function send(host,files,{keep=[],remove=[],retired=[],backupDir,onProgres
     if(typeof text!=='string'||text.length>4*1024*1024)throw Error(`${file} is not a source file.`);
     onProgress('uploading',path.basename(file));
     const theirs=await client.read(file);
+    if(file===DEBUG_FILE&&theirs!==null&&!ownFile('debug',theirs))throw Error('Torque Debug shares a filename with an unrecognized team file. Rename that file in OnBot Java before installing the helper.');
     if(theirs!==null&&keep.includes(file)){kept.push(path.basename(file));continue;}
     if(theirs!==null&&theirs.replace(/\r\n/g,'\n')!==text.replace(/\r\n/g,'\n')&&backupDir){
       const stamp=new Date().toISOString().replace(/[:.]/g,'-'),dir=path.join(backupDir,client.host.replace(/[^\w.-]/g,'_'));fs.mkdirSync(dir,{recursive:true});
@@ -606,6 +610,64 @@ const getLocal=(port,p,timeout=5000)=>new Promise((resolve,reject)=>{const req=h
 function blocksHardware(js){const m=/allHardwareIdentifiers\s*=\s*\[([^\]]*)\]/.exec(String(js||''));if(!m)return [];
   return [...m[1].matchAll(/'((?:\\.|[^'\\])*)'/g)].map(x=>x[1].replace(/\\(.)/g,'$1')).map(id=>{const i=id.lastIndexOf('As');return i>0?{identifier:id,name:id.slice(0,i),type:id.slice(i+2)}:null;}).filter(x=>x&&!/^(REVModule|ServoController|VoltageSensor|MotorController|LynxModule)$/.test(x.type));}
 const usbList=async(run,timeout)=>{const all=(await adb(['devices','-l'],{run,...(timeout?{timeout}:{})})).split(/\r?\n/).slice(1).map(l=>l.trim()).filter(Boolean);return all.filter(l=>!/\bmodel:Driver_Hub\b/.test(l)).map(l=>l.split(/\s+/)).filter(x=>x[0]);};
+// These are measurements only. The installed op mode never watches this folder or executes its contents.
+const TUNING_DIR='/sdcard/FIRST/settings/torque/tuning',TUNING_LIMIT=4*1024*1024;
+const tuningTransfers=new Map();
+function tuningRecord(value){
+  if(!value||typeof value.config!=='string'||!value.config.trim()||value.config.length>512)
+    throw Error('The tuning record needs a verified active robot configuration.');
+  if(value.runs!=null&&(!Array.isArray(value.runs)||value.runs.some(r=>r?.source!=='control-hub')))
+    throw Error('Only measured Control Hub runs can be saved on the robot.');
+  const runs=CalibrationHistory.sanitize(value.runs);
+  const progress=CalibrationHistory.sanitizeProgress({'control-hub':value.progress})?.['control-hub']||null;
+  if(value.progress&&!progress||!progress&&!runs.length)throw Error('The tuning record contains no valid measured checks.');
+  return {config:value.config,progress,runs};
+}
+async function usbTuning(action,data,{run,readConfig=readUsb}={}){
+  const {host,serial,setupId,config}=data||{};
+  if(host!=='usb'||typeof serial!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(serial)||/^(?:adb-|emulator-)/i.test(serial))
+    throw Error('Connect the Control Hub over USB to sync its tuning checks.');
+  if(typeof setupId!=='string'||!setupId.trim()||setupId.length>256)throw Error('The robot setup needs an ID to sync its tuning checks.');
+  if(typeof config!=='string'||!config.trim()||config.length>512)throw Error('Verify the active robot configuration before syncing tuning checks.');
+  if(action!=='tuning-read'&&action!=='tuning-write')throw Error('Unknown tuning action.');
+  const file=TUNING_DIR+'/'+createHash('sha256').update(JSON.stringify([setupId,config])).digest('hex')+'.json',key=serial+':'+file;
+  let text,record;
+  if(action==='tuning-write'){
+    if(Buffer.byteLength(JSON.stringify(data.record)||'')>TUNING_LIMIT)throw Error('The tuning record is too large.');
+    record=tuningRecord(data.record);
+    if(record.config!==config)throw Error('The tuning record belongs to a different robot configuration.');
+    text=JSON.stringify({version:1,serial,setupId,record});
+    if(Buffer.byteLength(text)>TUNING_LIMIT)throw Error('The tuning record is too large.');
+  }
+  // A slower earlier write must not replace a later completed phase.
+  const job=(tuningTransfers.get(key)||Promise.resolve()).catch(()=>{}).then(async()=>{
+    const list=await usbList(run),target=list.find(([id])=>id===serial);
+    if(target?.[1]!=='device'||!target.some(word=>/^model:Control_Hub(?:_|$)/i.test(word)))
+      throw Error('The expected Control Hub is not connected and authorized over USB.');
+    const active=await readConfig({run,expectedSerial:serial,onlyConfig:config.slice(0,config.lastIndexOf('-'))}),name=active.active?.name,xml=active.files?.[name];
+    if(active.serial!==serial||active.active?.guessed||!xml||name+'-'+require('../ui/sim-tune.js').hash(xml)!==config)
+      throw Error('The active configuration changed. Refresh the Control Hub configuration before syncing.');
+    const sh=cmd=>adb(['-s',serial,'shell',cmd],{run});
+    if(action==='tuning-read'){
+      const body=await sh(`if [ -f ${file} ]; then head -c ${TUNING_LIMIT+1} ${file}; else echo missing; fi`);
+      if(body.trim()==='missing')return {record:null};
+      if(Buffer.byteLength(body)>TUNING_LIMIT)throw Error('The tuning file on the Control Hub is too large.');
+      const saved=JSON.parse(body);
+      if(saved?.version!==1||saved.serial!==serial||saved.setupId!==setupId||saved.record?.config!==config)throw Error('The tuning file belongs to a different robot setup.');
+      return {record:tuningRecord(saved.record)};
+    }
+    const dir=await fs.promises.mkdtemp(path.join(os.tmpdir(),'torque-tuning-')),local=path.join(dir,'checkpoint.json');
+    const staged=file+'.'+path.basename(dir)+'.tmp';
+    try{
+      await fs.promises.writeFile(local,text,{mode:0o600});await sh('mkdir -p '+TUNING_DIR);
+      await adb(['-s',serial,'push',local,staged],{run});await sh('mv -f '+staged+' '+file);
+    }catch(error){await sh('rm -f '+staged).catch(()=>{});throw error;}
+    finally{await fs.promises.rm(dir,{recursive:true,force:true});}
+    return {record};
+  });
+  tuningTransfers.set(key,job);
+  try{return await job;}finally{if(tuningTransfers.get(key)===job)tuningTransfers.delete(key);}
+}
 // Self Inspect for a Driver Hub plugged into this computer: the Driver Station's own InspectionState, read over ADB (read only).
 // Keys as the FTC app's InspectionState JSON (see ui/ftc/inspection.js). The DS app's build month is not readable over ADB,
 // so it comes from its version: 12.0 was built 2026-09, 11.2 in 2026-07, 11.1 in 2025-12 (FIRST's release jars).
@@ -619,23 +681,28 @@ async function inspectDriverHub({run}={}){
     bat:Number.isFinite(level)?level/scale:undefined,name:p2p&&p2p!=='null'?p2p:'',dsIn:!!ver[1],rcIn:/package:com\.qualcomm\.ftcrobotcontroller\b/.test(rc),
     aVmj:ver[1]?+ver[1]:undefined,aVmn:ver[2]?+ver[2]:undefined,aVpt:ver[3]?+ver[3]:0,bldTs:ver[1]?DS_BUILT[`${ver[1]}.${ver[2]}`]||'':''}};
 }
-async function readUsb({run}={}){
+async function readUsb({run,expectedSerial,onlyConfig}={}){
   const listed=await usbList(run);
   if(!listed.length)throw Error('No Control Hub on USB. Plug its USB-C port into this computer with a data cable (some cables only charge).');
-  const ready=listed.find(x=>x[1]==='device');if(!ready)throw Error(listed[0][1]==='unauthorized'?'The Control Hub is on USB but has not allowed this computer yet: look for the prompt in the REV Hardware Client.':`The Control Hub on USB is ${listed[0][1]}.`);
+  const ready=listed.find(x=>x[1]==='device'&&(!expectedSerial||x[0]===expectedSerial));if(!ready)throw Error(listed[0][1]==='unauthorized'?'The Control Hub is on USB but has not allowed this computer yet: look for the prompt in the REV Hardware Client.':`The Control Hub on USB is ${listed[0][1]}.`);
   const serial=ready[0],sh=cmd=>adb(['-s',serial,'shell',cmd],{run});
   // Names with their times, newest first: ls -l --full-time is not on every Android, so plain ls -l and a sort by name too.
   // The hub answers on USB before Android has finished starting, so its storage can fail to list: that is not an error, only a wait.
   // Fully started with no folder is a hub that has no configurations yet.
   let listing='';try{listing=await sh('ls -1t /sdcard/FIRST/ 2>/dev/null');}catch(e){const up=await sh('getprop sys.boot_completed').then(v=>v.trim()==='1',()=>false);if(!up)throw Object.assign(Error('The Control Hub is still starting up. This takes about a minute after the battery goes on.'),{code:'HUB_STARTING'});await new Promise(r=>setTimeout(r,1000));listing=await sh('ls -1t /sdcard/FIRST/ 2>/dev/null').catch(()=>'');}
-  const files=listing.split(/\r?\n/).map(s=>s.trim()).filter(s=>/\.xml$/i.test(s)&&!/^\./.test(s));
+  const files=listing.split(/\r?\n/).map(s=>s.trim()).filter(s=>/\.xml$/i.test(s)&&!/^\./.test(s)&&
+    (onlyConfig===undefined||s.replace(/\.xml$/i,'')===onlyConfig));
   if(!files.length)return {source:'usb',serial,configurations:[],active:null,devices:[],hubs:[],files:{}};
   const out={};for(const f of files.slice(0,20)){try{const xml=await sh(`cat '/sdcard/FIRST/${f.replace(/'/g,'')}'`);if(/<Robot\b/.test(xml))out[f.replace(/\.xml$/i,'')]=xml;}catch{}}
   const names=Object.keys(out);if(!names.length)return {source:'usb',serial,configurations:[],active:null,devices:[],hubs:[],files:{}};
   // The active configuration and Blocks' list, from the robot's web server over the cable; the newest file otherwise.
-  let active=null,blocks=[],deviceName=null;const port=18000+Math.floor(Math.random()*2000);
-  try{await adb(['-s',serial,'forward',`tcp:${port}`,'tcp:8080'],{run});const info=JSON.parse(await getLocal(port,'/js/rcInfo.json'));if(typeof info.activeConfigName==='string')active=info.activeConfigName;if(typeof info.deviceName==='string'&&info.deviceName)deviceName=info.deviceName;
-    try{blocks=blocksHardware(await getLocal(port,'/hardware',10000));}catch{}}catch{}finally{adb(['-s',serial,'forward','--remove',`tcp:${port}`],{run}).catch(()=>{});}
+  let active=null,blocks=[],deviceName=null,port;
+  try{
+    port=Number((await adb(['-s',serial,'forward','tcp:0','tcp:8080'],{run})).trim());
+    if(!Number.isInteger(port)||port<1||port>65535)throw Error('USB forwarding did not return a port.');
+    const info=JSON.parse(await getLocal(port,'/js/rcInfo.json'));if(typeof info.activeConfigName==='string')active=info.activeConfigName;if(typeof info.deviceName==='string'&&info.deviceName)deviceName=info.deviceName;
+    if(onlyConfig===undefined)try{blocks=blocksHardware(await getLocal(port,'/hardware',10000));}catch{}
+  }catch{}finally{if(Number.isInteger(port)&&port>0&&port<=65535)await adb(['-s',serial,'forward','--remove',`tcp:${port}`],{run}).catch(()=>{});}
   const name=active&&out[active]?active:names[0],parsed=RobotConfig.parse(out[name]);
   return {source:'usb',serial,configurations:names,active:{name,...(active&&out[active]?{}:{guessed:true})},xml:out[name],...parsed,blocks,files:out,...(deviceName?{deviceName}:{})};}
 // Whether a Control Hub is on the USB cable and has allowed this computer, without touching it: Send to robot's USB choice.
@@ -736,4 +803,4 @@ async function usbLink(options){const ports=await usbForward(options);await Prom
 async function usbUpdateController({run,expect,...options}={}){const {serial}=await usbForward({run});
   if(expect&&expect!==serial)throw Error('A different Control Hub is plugged in now. Nothing was changed on it: press Update again for this one.');
   return require('./rc-update.cjs').update({serial,adb:(args,o)=>adb(args,{run,...o}),controller:s=>usbController(s,{run,wait:90000}),...options});}
-module.exports={OWN,ownDay,ownName,ownSource,ownFile,isOff,switchOff,NOT_ANSWERING,RETIRED_FILES,retiredOwn,retiredSeen,opModeNameIn,servoTestName,relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,rcInfo,rcNetworkSettings,rcWifi,wifiOf,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};
+module.exports={usbTuning,OWN,ownDay,ownName,ownSource,ownFile,isOff,switchOff,NOT_ANSWERING,RETIRED_FILES,retiredOwn,retiredSeen,opModeNameIn,servoTestName,relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,rcInfo,rcNetworkSettings,rcWifi,wifiOf,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};

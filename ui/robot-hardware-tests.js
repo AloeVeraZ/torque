@@ -11,8 +11,6 @@
   const f=(x,d=1)=>finite(x)?x.toFixed(d):'unavailable';
   const linePower=.25;
   const floor='Put the robot on the floor with about 3 ft clear on each side. Keep everyone clear and stay beside Stop.';
-  // Chassis tuning keeps every move short enough for this (DeckImuDriveCal LIMITS.spaceIn).
-  const space='Chassis tuning needs a 2 × 2 block of field tiles, 4 ft × 4 ft (1.2 m × 1.2 m), with nothing else on it. Put the robot in the middle, where the four tiles meet. Torque keeps each move short enough to stay on those tiles, going by the Wheel RPM and Wheel diameter in Setup → Mechanisms → Chassis. If the robot creeps toward an edge, press Stop and put it back in the middle. Keep everyone off the tiles and stay beside Stop.';
   const catalog=[
     {id:'imu-still',title:'IMU noise and drift',detail:'Leave the robot still while Torque records three seconds of heading.'},
     {id:'power',title:'Drive power response',detail:floor+' Torque measures short forward and backward pulses. If the drive encoders show no movement, it increases power in steps.'},
@@ -23,14 +21,9 @@
     {id:'imu-orientation',title:'Hub mounting and turn sign',detail:'Turn the robot left about a quarter turn by hand after Torque starts recording.'},
     {id:'motor-encoder',title:'Motor response and encoder ports',detail:'Put the robot on a stable stand with all four wheels off the floor. Torque powers one motor at a time.'}
   ];
-  // Each test is also a step of Chassis tuning, run after its checks (ui/field-camera-auto.js). The ones a check of the run
-  // already covers start unticked, named by that check; the others start ticked.
-  const COVERED={'imu-still':'IMU at rest','imu-orientation':'Drive directions and IMU orientation','motor-encoder':'Motor and encoder response',
-    balance:'Drive encoder speed and balance','turn-response':'Turn tuning','relative-turn':'Turn tuning'};
-  const TEST_DEFAULTS=catalog.map(s=>s.id).filter(id=>!COVERED[id]);
   const groups=[
-    ['Control Hub and drive motors',['imu-still','imu-orientation','motor-encoder','power','turn-response','relative-turn','mecanum']],
-    ['Drive encoders',['balance','drive-reference']],
+    ['Control Hub and drive motors',['imu-still','imu-orientation','motor-encoder','power','turn-response','relative-turn']],
+    ['Drive encoders',['balance']],
     ['Onboard localization and other installed sensors',['odometry-line']]
   ];
   const routines=[
@@ -413,7 +406,7 @@
 
   function create({box,host}){
     let active=null,notice='',noticeTarget=null,markup='',selected=catalog[0].id,optional='';
-    let disabledChecks=new Set(),pickedTests=new Set(),selectionKey='';
+    let excludedSensors=new Set(),selectionKey,queueLog=[];
     const currentSource=()=>host.source?.()||'disconnected';
     const chassis=()=>host.chassis?.('imu')||{};
     const liveState=(project,ch,debug,source)=>{
@@ -432,168 +425,86 @@
       text.textContent=p.ok?`Timed 25% power for ${f(p.seconds,3)} s, based on the ${p.source}.`:`Enter a goal from ${p.min} to ${p.max} in for this timed 25% power test.`;
       const b=box.querySelector('[data-hardware-run="odometry-line"]');if(b&&!active)b.disabled=!p.ok||host.blocked?.()===true;
     }
-    function checklist(live){
-      const project=host.project(),source=currentSource(),key=project.setupId;
-      if(selectionKey!==key){
-        selectionKey=key;disabledChecks=new Set(host.excludedChecks?.()||[]);
-        pickedTests=new Set(host.pickedTests?.()??TEST_DEFAULTS.map(id=>'hw:'+id));
+    function sensors(project,source){
+      if(selectionKey!==project.setupId){
+        selectionKey=project.setupId;
+        excludedSensors=new Set(host.excludedChecks?.()||[]);
       }
-      const evidence={...host.evidence?.(),source};
-      live??=liveState(project,chassis(),host.debug(),source);
-      const hub=imuCal().CHECKS.map(item=>({...item,blocked:source==='control-hub'?(item.id==='imu-still'?live.hub:live.motion):''}));
-      const groups=[{id:'hub',title:'Control Hub',items:hub}];
-      const sensors=globalThis.DeckChassisOdometry.steps(project,evidence);
-      const localizerName={fused:'goBILDA Pinpoint',optical:'SparkFun OTOS',odometry:'Two odometry pods',odometry3:'Three odometry pods'}[project.sensors?.localization]||'goBILDA Pinpoint';
-      for(const step of sensors){
-        const localizer=step.id.startsWith('odo-'),id=localizer?'odo':step.id;
-        let group=groups.find(g=>g.id===id);
-        if(!group){group={id,title:localizer?localizerName:step.deviceTitle||step.name||step.title,items:[]};groups.push(group);}
-        group.items.push({...step,label:step.title});
-      }
-      for(const g of groups){
-        g.enabled=g.items.filter(i=>!i.blocked||source==='disconnected');
-        g.picked=g.enabled.filter(i=>!disabledChecks.has(i.id));
-      }
-      // The individual tests, ticked by choice (pickedTests), and only on a live Control Hub.
-      const ch=chassis(),reference=host.verifiedDriveReference?.();
-      const tests={id:'tests',title:'Individual hardware tests',items:catalog.map(t=>({id:'hw:'+t.id,test:t.id,label:t.title,covered:COVERED[t.id],
-        blocked:testBlocked(t.id,live,project,ch,reference)}))};
-      tests.enabled=tests.items.filter(i=>!i.blocked);tests.picked=tests.enabled.filter(i=>pickedTests.has(i.id));groups.push(tests);
-      const controller=groups[0];
-      controller.reusable={...host.reusableChecks?.()};
-      if(source==='control-hub')delete controller.reusable['motor-encoder'];
-      // A test that moves the robot drives it with the wheel directions the run measures (or has saved).
-      controller.required=new Set([...controller.picked.flatMap(item=>
-        imuCal().normalizeChecks([item.id],{allowEmpty:true}).missing.map(check=>check.id)),
-        ...(tests.picked.some(i=>powered(i.test))?['motor-encoder','directions']:[])]);
-      controller.locked=new Set([...controller.required].filter(id=>!controller.reusable[id]));
-      controller.picked=controller.enabled.filter(i=>!disabledChecks.has(i.id)||controller.locked.has(i.id));
-      return groups;
+      return globalThis.DeckChassisOdometry.steps(project,{...host.evidence?.(),source});
     }
-    function runPlan(groups){
-      const [hub]=groups,checks=hub.picked,tests=groups.find(g=>g.id==='tests')?.picked.map(i=>i.test)||[];
-      const odometry=groups.filter(g=>g!==hub&&g.id!=='tests').flatMap(g=>g.picked.map(i=>i.id));
-      const reused=Object.fromEntries([...hub.required].filter(id=>hub.reusable[id]&&!checks.some(i=>i.id===id)).map(id=>[id,hub.reusable[id]]));
-      const unavailable=[...hub.locked].some(id=>!checks.some(i=>i.id===id));
-      return {checks,reused,unavailable,odometry,tests,count:checks.length+odometry.length+tests.length};
+    function availableProcedures(){
+      const specs=host.tuningPlan?.().steps||[];
+      return optionalReadiness(currentSource(),specs,host.project().sensors?.localization)
+        .filter(r=>specs.some(s=>s.id===r.id)&&!['field-camera','onboard-vision'].includes(r.id));
     }
-    function checksHtml(group,inUse){
-      const {id,title,items,enabled,picked}=group,single=items.length===1&&id!=='odo',prefix='data-hardware';
-      const attr=(disabled,checked)=>(disabled||inUse?' disabled':'')+(checked?' checked':'');
-      const reason=i=>i.blocked&&!enabled.includes(i)?i.blocked:group.locked?.has(i.id)?'Required for this run':group.reusable?.[i.id]?'Saved for this robot':
-        i.covered?`Covered by ${i.covered}`:'';
-      const repeatReason=!enabled.length&&items.every(i=>reason(i)===reason(items[0]))?reason(items[0]):'';
-      const count=enabled.length?`${picked.length} of ${enabled.length}${enabled.length<items.length?' available':''}`:'None available';
-      return `<section class="hardware-group" aria-label="${esc(title)}">
-        <label class="check-row hardware-master"><input type="checkbox" ${prefix}-group="${esc(id)}"${picked.length&&picked.length<enabled.length?' aria-checked="mixed"':''}${single?` ${prefix}-check="${esc(items[0].id)}"`:''}${attr(!enabled.length,picked.length>0&&picked.length===enabled.length)}>
-          <span><b>${esc(title)}</b>${single?`<small>${esc(items[0].label)}</small>`:''}</span>${single?'':`<small class="hardware-count">${count}</small>`}</label>
-        ${repeatReason?`<p class="hint">${esc(repeatReason)}</p>`:''}
-        ${single?'':`<div class="hardware-checks">${items.map(i=>`<label class="check-row"><input type="checkbox" ${prefix}-check="${esc(i.id)}"${attr(!enabled.includes(i)||group.locked?.has(i.id),picked.includes(i))}>
-          <span>${esc(i.label)}${reason(i)&&!repeatReason?`<small>${esc(reason(i))}</small>`:''}</span></label>`).join('')}</div>`}
-      </section>`;
+    function readiness(){
+      const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource();
+      const live=liveState(project,ch,debug,source),reference=host.verifiedDriveReference?.();
+      const blocked=Object.fromEntries(catalog.map(t=>[t.id,testBlocked(t.id,live,project,ch,reference)]));
+      return {project,ch,debug,source,live,reference,blocked};
     }
     function paint(){
       if(!box||host.isVisible?.()===false)return;
-      const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),live=liveState(project,ch,debug,source),saved=host.savedResults?.()||[];
-      const specs=host.tuningPlan?.().steps||[],advanced=optionalReadiness(source,specs,project.sensors?.localization).filter(s=>specs.some(p=>p.id===s.id)&&!['field-camera','onboard-vision'].includes(s.id));
-      const chosen=advanced.find(s=>s.id===optional)||advanced[0];
-      const inUse=!!active||host.blocked?.()===true;
-      const reference=selected==='odometry-line'?host.verifiedDriveReference?.():null;
-      const {min,max}=linePlan(project,undefined,reference,reference&&host.verifiedGeneral?.()),initialGoal=f(Math.round((min+max)*5)/10),activeId=active?.id,errors={
-        'imu-still':live.hub,'imu-orientation':live.hub,'motor-encoder':testBlocked('motor-encoder',live,project,ch),
-        power:live.motion,balance:live.motion,'turn-response':live.motion,
-        'relative-turn':live.drive||(!live.manifest?.relativeTurn?'Install the current Torque Debug from Setup → Debug.':''),
-        'odometry-line':live.motion||(selected==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?'A live XY localizer or measured drive encoder scale is required.':'')
-      };
-      const all=catalog,step=all.find(s=>s.id===selected)||catalog[0],id=step.id,blocked=errors[id];
-      const running=id===activeId,sourceName=source==='simulation'?'Simulation':'Control Hub';
-      const lastFor=id=>saved.findLast(p=>p.id===id&&p.source===(source==='disconnected'?'control-hub':source));
-      const last=lastFor(id),lastGeneral=lastFor('general');
-      const describe=rec=>rec?.at?'Last run '+esc(new Date(rec.at).toLocaleString())+
-        ({missed:' · Target missed',completed:' · Completed',failed:' · Failed',stopped:' · Stopped',aborted:' · Stopped'}[rec.outcome]||''):'';
-      const fields=id==='relative-turn'?'<label>Angle to each side (degrees)<input type="number" min="20" max="90" value="45" step="1" inputmode="decimal" data-hardware-angle></label>':
-        id==='odometry-line'?`<label>Forward goal (inches)<input type="number" min="${min}" max="${max}" value="${initialGoal}" step="any" inputmode="decimal" data-hardware-goal></label><p class="hint" data-hardware-plan></p>`:'';
-      const groupsHtml=groups.map(([title,ids],i)=>{
-        const choices=all.filter(s=>ids.includes(s.id)||i===2&&!groups.some(([,keys])=>keys.includes(s.id)));
-        return `<optgroup label="${esc(title)}">${choices.map(s=>`<option value="${esc(s.id)}"${s.id===id?' selected':''}>${esc(s.title)}</option>`).join('')}</optgroup>`;
-      }).join('');
-      const checks=checklist(live),[hub]=checks,tests=checks.find(g=>g.id==='tests'),sensors=checks.filter(g=>g!==hub&&g!==tests);
-      const plan=runPlan(checks),{count:selectedCount}=plan;
-      const poweredHub=plan.checks.some(i=>i.id!=='imu-still')||plan.tests.some(powered);
-      const held=host.handoffActive?.();
-      const pending=held?'The Quickstart tuner has the robot.':source==='disconnected'?live.hub:
-        plan.checks.find(i=>i.blocked)?.blocked||'';
-      const needsIdentity=source==='control-hub'&&!live.motion&&hub.locked.size&&host.physicalDriveKey&&!host.physicalDriveKey();
-      // Calibrate → Robot shows this box as two tabs (host.view): Chassis tuning, the automatic run; Advanced tuning, the
-      // drivetrain procedures and one hardware test at a time.
-      const advancedView=host.view?.()==='advanced';
-      // Resume shows on either tab: the Quickstart tuner is handed the robot from Advanced tuning.
-      const next=`${held?'<button type="button" class="secondary" data-hardware-resume>Resume Torque Debug</button>':''}<div data-hardware-view="chassis"${advancedView?' hidden':''}>${source!=='simulation'&&poweredHub?`<p class="notice" data-hardware-space>${esc(space)}</p>`:''}
-        <div class="hardware-mode"><h2>Chassis tuning</h2>
-          <div class="hardware-actions">
-            ${host.loadProgress?.()?`<button type="button" class="secondary" data-hardware-progress${inUse?' disabled':''}>View saved checks</button>`:''}
-            <button type="button" class="text-button" data-hardware-clear${inUse||!selectedCount?' disabled':''}>Clear selection</button>
-            ${button('general','general','Run chassis tuning',inUse||!!pending||plan.unavailable||!selectedCount,true)}
-          </div></div>
-        <div class="hardware-columns">
-          <div data-hardware-column="hub">${checksHtml(hub,inUse)}${checksHtml(tests,inUse)}</div>
-          ${sensors.length?`<div data-hardware-column="sensors" role="group" aria-label="Installed sensors">${sensors.map(g=>checksHtml(g,inUse)).join('')}</div>`:''}
-        </div>
-        ${needsIdentity?'<p class="hint">To reuse these readings next time, confirm the active robot configuration and run the latest Torque Debug from Setup → Debug.</p>':''}
-        ${poweredHub&&!plan.checks.some(i=>i.id==='imu-still')?'<p class="hint">Torque checks for a steady heading before moving the wheels.</p>':''}
-        ${pending&&source!=='disconnected'?`<p class="hint" data-hardware-ready>${esc(pending)}</p>`:!selectedCount?'<p class="hint">Select at least one check.</p>':''}
-        <div class="button-row"><button type="button" class="text-button" data-hardware-setup${inUse?' disabled':''}>Change hardware in Setup</button></div>
-        ${lastGeneral?`<p class="hint">${describe(lastGeneral)} · ${esc(sourceName)}</p>`:''}</div>
-        <div data-hardware-view="advanced"${advancedView?'':' hidden'}><h2>Advanced tuning</h2>
-        ${advanced.length?`<section data-hardware-advanced aria-labelledby="hardware-advanced-title"><h3 id="hardware-advanced-title">Advanced drivetrain procedures</h3>
-        <label>Procedure<select data-hardware-procedure${inUse?' disabled':''}>${advanced.map(r=>`<option value="${r.id}"${chosen?.id===r.id?' selected':''}>${esc(r.title)}</option>`).join('')}</select></label>
-        <p class="hint">${esc(chosen?.reason||chosen?.detail||'')}</p>${button('optional',chosen?.id||'','Open procedure',inUse||!chosen?.ready)}</section>`:''}
-        <details data-hardware-diagnostics>
-          <summary>Run an individual hardware test</summary>
-          <label>Test<select data-hardware-select${active?' disabled':''}>${groupsHtml}</select></label>
-          <div data-hardware-row="${esc(id)}">
-            <p>${esc(step.detail)}</p>
-            ${blocked&&!running?`<p class="hint">${esc(blocked)}</p>`:''}
-            ${describe(last)?`<p class="hint">${describe(last)}</p>`:''}
+      const view=host.view?.(),inUse=!!active||!!host.blocked?.(),held=host.handoffActive?.();
+      const resume=held?'<button type="button" class="secondary" data-hardware-resume>Resume Torque Debug</button>':'';
+      let next=resume;
+      if(view==='advanced'){
+        const procedures=availableProcedures(),chosen=procedures.find(r=>r.id===optional)||procedures.find(r=>r.ready)||procedures[0];
+        next+=`<section data-hardware-view="advanced" data-hardware-advanced><h2>Advanced tuning</h2>
+          ${chosen?`<label>Procedure<select data-hardware-procedure${inUse?' disabled':''}>${procedures.map(r=>`<option value="${esc(r.id)}"${r===chosen?' selected':''}>${esc(r.title)}</option>`).join('')}</select></label>
+          <p class="hint">${esc(chosen.reason||chosen.detail||'')}</p>${button('optional',chosen.id,'Open procedure',inUse||!chosen.ready,true)}`:'<p class="hint">No advanced procedures are available for this setup.</p>'}</section>`;
+      }else if(view==='individual'){
+        const {project,source,reference,blocked}=readiness();
+        const step=catalog.find(t=>t.id===selected),id=step.id,last=(host.savedResults?.()||[]).findLast(r=>r.id===id&&r.source===(source==='disconnected'?'control-hub':source));
+        const {min,max}=linePlan(project,undefined,reference,reference&&host.verifiedGeneral?.()),initialGoal=f(Math.round((min+max)*5)/10);
+        const fields=id==='relative-turn'?'<label>Angle to each side (degrees)<input type="number" min="20" max="90" value="45" step="1" inputmode="decimal" data-hardware-angle></label>':
+          id==='odometry-line'?`<label>Forward goal (inches)<input type="number" min="${min}" max="${max}" value="${initialGoal}" step="any" inputmode="decimal" data-hardware-goal></label><p class="hint" data-hardware-plan></p>`:'';
+        const choices=groups.map(([title,ids])=>`<optgroup label="${esc(title)}">${catalog.filter(t=>ids.includes(t.id)).map(t=>
+          `<option value="${t.id}"${id===t.id?' selected':''}>${esc(t.title)}</option>`).join('')}</optgroup>`).join('');
+        const installed=sensors(project,source),canRunSensors=installed.some(s=>!s.blocked&&!excludedSensors.has(s.id));
+        const lastOutcome={missed:'Target missed',completed:'Completed',failed:'Failed',stopped:'Stopped',aborted:'Stopped'};
+        next+=`<section data-hardware-view="individual" data-hardware-diagnostics><div class="hardware-mode"><h2>Individual hardware tests</h2>
+          ${button('all','','Run all available tests',inUse||held||!Object.values(blocked).includes(''),true)}</div>
+          <label>Test<select data-hardware-select${active?' disabled':''}>${choices}</select></label>
+          <div data-hardware-row="${id}"><p>${esc(step.detail)}</p>
+            ${blocked[id]&&!active?`<p class="hint">${esc(blocked[id])}</p>`:''}
+            ${last?.at?`<p class="hint">Last run ${esc(new Date(last.at).toLocaleString())} · ${esc(lastOutcome[last.outcome]||last.outcome)}</p>`:''}
             ${last?.lines?.length?`<ul class="fca-results">${last.lines.map(line=>`<li>${esc(line)}</li>`).join('')}</ul>`:''}
-            ${blocked||running?'':fields}
-            <div class="button-row">${running?
-              `${id==='imu-orientation'?button('finish',id,'Finish the turn',false,true):''}${button('stop',id,'Stop')}`:
-              button('run',id,'Run selected test',!!blocked||inUse)}</div>
+            ${blocked[id]||active?'':fields}
+            <div class="button-row">${active?`${active.confirm?button('continue',id,active.confirmLabel,false,true):id==='imu-orientation'?button('finish',id,'Finish the turn',false,true):''}${button('stop',id,'Stop')}`:
+              button('run',id,'Run selected test',!!blocked[id]||inUse||held)}</div>
           </div>
           <p role="status" data-hardware-status>${esc(active?.text||(noticeTarget===host.targetKey()?notice:''))}</p>
-        </details></div>`;
+          ${noticeTarget===host.targetKey()&&queueLog.length?`<ul class="fca-results" data-hardware-results>${queueLog.map(line=>`<li>${esc(line)}</li>`).join('')}</ul>`:''}
+          ${installed.length?`<section data-hardware-sensors><h3>Installed sensors</h3>${installed.map(s=>
+            `<label class="check-row"><input type="checkbox" data-hardware-check="${esc(s.id)}"${s.blocked||inUse||held?' disabled':''}${!s.blocked&&!excludedSensors.has(s.id)?' checked':''}><span>${esc(s.title)}${s.blocked?`<small>${esc(s.blocked)}</small>`:''}</span></label>`).join('')}
+            ${button('sensors-run','','Run selected sensor checks',inUse||held||source==='disconnected'||!canRunSensors)}</section>`:''}</section>`;
+      }
       if(markup===next)return;
-      const focus=box.ownerDocument.activeElement,details=box.querySelector('[data-hardware-diagnostics]');
-      const opened=details?.open||!!active,input=box.querySelector('[data-hardware-angle]')?.value,goal=box.querySelector('[data-hardware-goal]')?.value;
-      const inDetails=details?.contains(focus),row=box.querySelector('[data-hardware-row]')?.dataset.hardwareRow;
+      const focus=box.ownerDocument.activeElement,input=box.querySelector('[data-hardware-angle]')?.value,goal=box.querySelector('[data-hardware-goal]')?.value;
+      const row=box.querySelector('[data-hardware-row]')?.dataset.hardwareRow;
       const focused=box.contains(focus)?Object.entries(focus.dataset).find(([k])=>k.startsWith('hardware')):null;
       markup=next;box.innerHTML=next;
-      for(const g of checks){
-        const master=box.querySelector(`[data-hardware-group="${CSS.escape(g.id)}"]`);
-        if(master)master.indeterminate=g.picked.length>0&&g.picked.length<g.enabled.length;
-      }
-      if(opened)box.querySelector('[data-hardware-diagnostics]')?.setAttribute('open','');
       const newAngle=box.querySelector('[data-hardware-angle]'),newGoal=box.querySelector('[data-hardware-goal]');
-      if(row===id&&newAngle&&input!==undefined)newAngle.value=input;
-      if(row===id&&newGoal&&goal!==undefined)newGoal.value=goal;
+      if(row===selected&&newAngle&&input!==undefined)newAngle.value=input;
+      if(row===selected&&newGoal&&goal!==undefined)newGoal.value=goal;
       showLinePlan();
       if(focused){
         const [key,value]=focused,attr=key.replace(/[A-Z]/g,c=>'-'+c.toLowerCase());
         const selector=`[data-${attr}="${CSS.escape(value)}"]`;
         const kept=box.querySelector(selector);
-        const fallback=inDetails?box.querySelector('[data-hardware-stop], [data-hardware-run]:not(:disabled), [data-hardware-select]:not(:disabled)'):null;
+        const fallback=box.querySelector('[data-hardware-continue], [data-hardware-stop], [data-hardware-run]:not(:disabled), [data-hardware-select]:not(:disabled)');
         (kept&&!kept.disabled?kept:fallback)?.focus({preventScroll:true});
-      }else if(inDetails&&focus?.tagName==='SUMMARY')box.querySelector('[data-hardware-diagnostics] > summary')?.focus({preventScroll:true});
+      }
     }
     function say(text){
       if(!active)return;
-      active.text=text;const status=box.querySelector('[data-hardware-status]');
-      if(status)status.textContent=text;
+      active.text=(active.progress||'')+text;const status=box.querySelector('[data-hardware-status]');
+      if(status)status.textContent=active.text;
     }
     function stop(){
       const op=active;if(!op||op.stopped)return;
-      op.stopped=true;op.engineStop?.();
+      op.stopped=true;op.confirm?.(false);op.engineStop?.();
       if(op.moves&&op.sameRobot())void op.debug.send('X');
       say('Stopping.');
     }
@@ -634,28 +545,63 @@
         if(moves&&sameRobot())try{await debug.send('X');}catch{/* Torque Debug's watchdog stops motion if the link is gone. */}
       }
     }
-    async function run(id){
-      if(active||!catalog.some(s=>s.id===id))return;
-      const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),key=host.targetKey();
-      const live=liveState(project,ch,debug,source),reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
-      const blocked=testBlocked(id,live,project,ch,reference);
-      noticeTarget=key;
-      if(blocked){notice=blocked;paint();return;}
+    async function run(request){
+      if(active||host.view?.()!=='individual'||host.blocked?.()||host.handoffActive?.()||host.isVisible?.()===false)return;
+      const initial=readiness(),{project,ch,debug,source,live}=initial,key=host.targetKey(),all=request==='all';
+      // Check the motors on their stand before asking for any driving on the floor.
+      const order=['motor-encoder','imu-still','imu-orientation',...catalog.filter(t=>powered(t.id)&&t.id!=='motor-encoder').map(t=>t.id)];
+      const ids=all?order.filter(id=>!initial.blocked[id]):[request].filter(id=>Object.hasOwn(initial.blocked,id)&&!initial.blocked[id]);
+      if(!ids.length)return;
+      const angle=Number(box.querySelector('[data-hardware-angle]')?.value??45);
+      const plan=linePlan(project,undefined,initial.reference,initial.reference&&host.verifiedGeneral?.());
+      const goal=Number(box.querySelector('[data-hardware-goal]')?.value??Math.round((plan.min+plan.max)*5)/10);
       const release=host.startUse?.();
-      if(release===false){notice='Another robot procedure is running. Stop it before starting this test.';paint();return;}
-      const angle=Number(box.querySelector('[data-hardware-angle]')?.value||45),goal=Number(box.querySelector('[data-hardware-goal]')?.value||6);
+      noticeTarget=key;queueLog=[];
+      if(release===false){notice='Another robot procedure is running. Stop it before starting a test.';paint();return;}
       const sameRobot=()=>host.targetKey()===key&&currentSource()===source&&debug.running()&&debug.latest()?.manifest===live.manifest;
-      const op={id,debug,sameRobot,moves:powered(id),stopped:false,text:'Taking live readings.'};
-      active=op;
+      const driveKey=auto().dependency(project,'drive'),locKey=ids.includes('odometry-line')&&auto().dependency(project,'localizer');
+      const visible=()=>host.isVisible?.()!==false&&host.view?.()==='individual'&&!box.ownerDocument.hidden;
+      const op={sameRobot,debug,stopped:false,valid:()=>visible()&&sameRobot()&&host.project()===project&&auto().dependency(project,'drive')===driveKey&&(!locKey||auto().dependency(project,'localizer')===locKey)};
+      active=op;notice='';
       const off=debug.onEnd?.(stop),visibility=()=>{if(box.ownerDocument.hidden)stop();};
       box.ownerDocument.addEventListener('visibilitychange',visibility);
-      paint();
+      let lastSetup='',motorVerified=false;
       try{
-        const r=await execute(id,{project,ch,debug,source,key,live,angle,goal,stopped:()=>active!==op||op.stopped,visible:()=>host.isVisible?.()!==false,
-          finished:()=>op.finished===true,stop,say,setStop:fn=>{op.engineStop=fn;}});
-        notice=r.blocksDrive&&r.problem?r.problem:r.outcome==='completed'||r.outcome==='missed'?'Test readings saved.':r.lines[0];
-      }
-      finally{
+        for(const [index,id] of ids.entries()){
+          if(op.stopped||!op.valid()){stop();break;}
+          const step=catalog.find(t=>t.id===id);
+          if(all&&powered(id)&&id!=='motor-encoder'&&!motorVerified){
+            queueLog.push(`${step.title}: skipped until Motor response and encoder ports passes.`);continue;
+          }
+          op.id=selected=id;op.finished=false;op.moves=false;op.progress=all?`Test ${index+1} of ${ids.length}. `:'';
+          const setup=id==='motor-encoder'?'stand':id==='imu-still'?'still':id==='imu-orientation'?'hand':'floor';
+          if(all&&setup!==lastSetup){
+            say(setup==='stand'?'Raise all four wheels on a stable stand before continuing.':
+              setup==='still'?'Place the robot on the floor and keep it still.':setup==='hand'?'Be ready to turn the unpowered robot left by hand.':floor);
+            op.confirmLabel=setup==='floor'?'Start driving tests':'Start this test';
+            const confirmed=await new Promise(resolve=>{op.confirm=resolve;paint();});
+            op.confirm=null;
+            if(!confirmed||op.stopped||!op.valid()){stop();break;}
+          }
+          const fresh=readiness();
+          if(fresh.blocked[id]){notice=fresh.blocked[id];break;}
+          lastSetup=setup;
+          op.moves=powered(id);say('Taking live readings.');paint();
+          const r=await execute(id,{project,ch,debug,source,key,live:fresh.live,angle,goal,stopped:()=>op.stopped,visible:op.valid,
+            finished:()=>op.finished,stop,say,setStop:fn=>{op.engineStop=fn;}});
+          op.moves=false;
+          if(id==='motor-encoder')motorVerified=r.outcome==='completed'&&!r.blocksDrive;
+          if(all)queueLog.push(`${step.title}: ${r.outcome}.`);
+          const issue=r.outcome==='failed'||r.outcome==='aborted'||r.blocksDrive||id==='imu-orientation'&&r.readings?.agrees===false;
+          if(issue){
+            notice=r.problem||r.lines[0];
+            if(all&&id==='motor-encoder'&&r.outcome!=='aborted'){queueLog.push(notice);continue;}
+            break;
+          }
+          notice=all?'Available tests finished.':'Test readings saved.';
+        }
+        if(op.stopped)notice='Tests stopped. Completed readings were kept.';
+      }finally{
         off?.();box.ownerDocument.removeEventListener('visibilitychange',visibility);
         active=null;markup='';if(typeof release==='function')release();paint();
       }
@@ -677,48 +623,37 @@
     }
     box.addEventListener('input',event=>{if(event.target.matches('[data-hardware-goal]'))showLinePlan();});
     box.addEventListener('change',event=>{
-      if(event.target.matches('[data-hardware-select]')){selected=event.target.value;notice='';paint();}
-      if(event.target.matches('[data-hardware-procedure]')){optional=event.target.value;paint();}
-      const {hardwareCheck,hardwareGroup}=event.target.dataset;
-      if(!active&&!event.target.disabled&&!host.blocked?.()&&(hardwareCheck||hardwareGroup)){
-        for(const group of checklist()){
-          const ids=group.id===hardwareGroup?group.enabled:group.enabled.filter(i=>i.id===hardwareCheck);
-          for(const i of ids){
-            if(group.id==='tests'){if(event.target.checked)pickedTests.add(i.id);else pickedTests.delete(i.id);}
-            else if(event.target.checked)disabledChecks.delete(i.id);else disabledChecks.add(i.id);
-          }
-        }
-        host.saveExcludedChecks?.([...disabledChecks]);host.savePickedTests?.([...pickedTests]);paint();
+      const el=event.target;
+      if(active||el.disabled)return;
+      if(el.matches('[data-hardware-select]')&&catalog.some(t=>t.id===el.value)){selected=el.value;notice='';paint();}
+      if(el.matches('[data-hardware-procedure]')){optional=el.value;paint();}
+      if(el.dataset.hardwareCheck&&!host.blocked?.()){
+        const sensor=sensors(host.project(),currentSource()).find(s=>s.id===el.dataset.hardwareCheck&&!s.blocked);
+        if(!sensor)return;
+        if(el.checked)excludedSensors.delete(sensor.id);else excludedSensors.add(sensor.id);
+        host.saveExcludedChecks?.([...excludedSensors]);paint();
       }
     });
     box.addEventListener('click',event=>{
-      if(active&&event.target.closest('[data-hardware-diagnostics] > summary'))event.preventDefault();
       const el=event.target.closest('button'),d=el?.dataset;
-      if(!d)return;
-      if(d.hardwareProgress!==undefined&&!active){host.openProgress?.();return;}
-      if(d.hardwareClear!==undefined&&!active&&!host.blocked?.()){
-        for(const group of checklist())for(const check of group.items)disabledChecks.add(check.id);
-        pickedTests.clear();host.saveExcludedChecks?.([...disabledChecks]);host.savePickedTests?.([]);paint();
-        box.querySelector('[data-hardware-group]:not(:disabled)')?.focus({preventScroll:true});return;
-      }
+      if(!el||el.disabled)return;
       if(d.hardwareResume!==undefined){host.resumeTorque?.();paint();return;}
       if(d.hardwareStop){stop();return;}
+      if(d.hardwareContinue&&active?.id===d.hardwareContinue){active.confirm?.(true);return;}
       if(d.hardwareFinish&&active?.id===d.hardwareFinish){active.finished=true;return;}
+      if(active||host.blocked?.())return;
+      if(d.hardwareAll!==undefined){void run('all');return;}
       if(d.hardwareRun){void run(d.hardwareRun);return;}
-      if(!active&&d.hardwareOptional){
-        const ready=optionalReadiness(currentSource(),host.tuningPlan?.().steps,host.project()?.sensors?.localization);
-        if(ready.some(r=>r.id===d.hardwareOptional&&r.ready))host.openProcedure?.(d.hardwareOptional);
+      if(d.hardwareOptional&&host.view?.()==='advanced'){
+        if(availableProcedures().some(r=>r.id===d.hardwareOptional&&r.ready))host.openProcedure?.(d.hardwareOptional);
         return;
       }
-      if(!active&&d.hardwareSetup!==undefined){host.openHardwareSetup?.();return;}
-      if(!active&&d.hardwareGeneral){
-        if(host.blocked?.()||host.handoffActive?.()||currentSource()==='disconnected')return;
-        const groups=checklist(),{checks,odometry,reused,unavailable,tests,count}=runPlan(groups);
-        if(!count||unavailable||checks.some(i=>i.blocked))return;
-        host.openGeneral?.({checks:checks.map(i=>i.id),odometry,reused,tests});
+      if(d.hardwareSensorsRun!==undefined&&host.view?.()==='individual'&&!host.handoffActive?.()&&currentSource()!=='disconnected'){
+        const odometry=sensors(host.project(),currentSource()).filter(s=>!s.blocked&&!excludedSensors.has(s.id)).map(s=>s.id);
+        if(odometry.length)host.openGeneral?.({checks:[],odometry,tests:[]});
       }
     });
-    return {refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active,automatic};
+    return {refresh(){if(active&&!active.valid())stop();paint();},stop,busy:()=>!!active,automatic};
   }
-  return {catalog,COVERED,create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
+  return {catalog,create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
 });

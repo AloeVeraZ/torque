@@ -5,15 +5,15 @@ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:pa
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
 const root=path.join(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms));
 
-async function station(data,file){
+async function station(data,file,usbFixture){
   const env=robotFreeEnv({DECK_HEADLESS:'1',DECK_DATA_DIR:data});delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
   try{
     const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
-    await app.evaluate(({BrowserWindow,dialog,ipcMain},file)=>{
+    await app.evaluate(({BrowserWindow,dialog,ipcMain},[file,usbFixture])=>{
       for(const w of BrowserWindow.getAllWindows())w.webContents.setBackgroundThrottling(false);
-      global.__chassisFile=file;global.__online=false;global.__saved=0;
+      global.__chassisFile=file;global.__online=!!usbFixture;global.__saved=0;global.__usbSerial=usbFixture?'TESTHUB1':null;global.__record=usbFixture?.record||null;global.__sync=[];
       dialog.showOpenDialog=async()=>({canceled:false,filePaths:[global.__chassisFile]});
       dialog.showSaveDialog=async()=>{global.__saved++;return {canceled:false,filePath:global.__chassisFile};};
       const motors=['front_left','front_right','back_left','back_right'];
@@ -24,9 +24,10 @@ async function station(data,file){
       global.__pulses=[];global.__faults={};
       ipcMain.removeHandler('robot-link');ipcMain.handle('robot-link',async(e,action,data)=>{
         const ok=value=>({ok:true,value});
-        if(action==='detect')return ok({usb:{found:false},wifi:global.__online?{robot:true,reachable:true,host:'127.0.0.1',ssid:'FTC-fixture-RC'}:{robot:false}});
-        if(action==='usb-status')return ok({found:false});
-        if(action==='usb-watch')return ok({seq:1,devices:[],usb:false,hub:null,adb:{running:true,devices:[]},status:{found:false}});
+        const usb=global.__usbSerial&&global.__online?{found:true,serial:global.__usbSerial}: {found:false};
+        if(action==='detect')return ok({usb,wifi:global.__online&&!global.__usbSerial?{robot:true,reachable:true,host:'127.0.0.1',ssid:'FTC-fixture-RC'}:{robot:false}});
+        if(action==='usb-status')return ok(usb);
+        if(action==='usb-watch')return ok({seq:1,devices:[],usb:false,hub:null,adb:{running:true,devices:[]},status:usb});
         if(action==='debug-stop'){clearInterval(timer);return ok(true);}
         if(!global.__online)return {ok:false,error:'Fixture disconnected'};
         if(action==='debug-send'){
@@ -46,7 +47,13 @@ async function station(data,file){
           }
           return ok(true);
         }
-        if(action==='read-all')return ok({active:{name:'robot'},configurations:['robot'],files:{robot:xml}});
+        if(action==='tuning-read'||action==='tuning-write'){
+          if(data.serial!==global.__usbSerial||data.host!=='usb')throw Error('Wrong hub');
+          global.__sync.push(action);
+          if(action==='tuning-write')global.__record=data.record;
+          return ok({record:global.__record});
+        }
+        if(action==='read-all'||action==='read-usb')return ok({serial:global.__usbSerial,active:{name:'robot'},configurations:['robot'],files:{robot:xml}});
         if(action==='debug-current')return ok({current:true,opMode:'TorqueDebug-fixture'});
         if(action==='debug-start'){
           clearInterval(timer);
@@ -60,9 +67,9 @@ async function station(data,file){
         if(action==='limelight')return ok({status:null});
         return ok(true);
       });
-    },file);
+    },[file,usbFixture]);
     await page.evaluate(()=>window.deck.page('calibrate'));
-    await page.locator('[data-hardware-general]').waitFor();
+    await page.locator('#cal-imucal [data-fca=start]').waitFor();
     return {app,page,errors};
   }catch(e){await app.close();throw e;}
 }
@@ -75,10 +82,7 @@ async function savedRow(file,id,state){
   }
   throw Error('The robot file did not receive the '+id+' checkpoint ('+state+').');
 }
-async function openSavedRows(page){
-  if(!await page.locator('#cal-imucal [data-phase=checks]').isVisible())await page.locator('[data-hardware-progress]').click();
-  await page.locator('#cal-imucal [data-phase=checks][data-state=done]').waitFor();
-}
+const savedChecks=page=>page.locator('#cal-imucal [data-phase=checks][data-state=done]');
 module.exports={station,savedRow};
 if(require.main===module)(async()=>{
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'torque-file-progress-'));
@@ -99,44 +103,39 @@ if(require.main===module)(async()=>{
     }
     await a.page.click('#sim-save');
     await a.app.evaluate(()=>{global.__online=true;});
-    await a.page.locator('[data-hardware-check=imu-still]:enabled').waitFor();
-    await a.page.waitForSelector('#cal-debug[data-debug-run=running]',{state:'attached'});
-    await a.page.click('[data-hardware-clear]');
-    await a.page.check('[data-hardware-check=imu-still]');
-    await a.page.check('[data-hardware-check=motor-encoder]');
-    await a.page.click('[data-hardware-general]');
+    await a.page.locator('#cal-imucal [data-fca=start]:enabled').click();
     await a.page.waitForSelector('#cal-imucal [data-phase=wheels][data-state=now]');
     await a.app.evaluate(()=>{global.__online=false;});
     await savedRow(student,'checks','done');
     await savedRow(student,'wheels','stopped');
     await a.page.locator('#cal-gate-sim').waitFor({state:'visible'});
     assert.equal(await a.app.evaluate(()=>global.__saved),1,'checkpoints update the already chosen file');
-    await openSavedRows(a.page);
+    await savedChecks(a.page).waitFor();
     await a.page.locator('#cal-imucal [data-fca-detail=checks]').click();
     assert.match(await a.page.locator('[data-fca-detail-view=checks]').innerText(),/Drift/i);
     await a.app.evaluate(()=>{global.__online=true;});
     await a.page.locator('#cal-gate-sim').waitFor({state:'hidden'});
-    await openSavedRows(a.page);
+    await savedChecks(a.page).waitFor();
     await fs.copyFile(student,copied);
     const b=await station(path.join(directory,'station-b'),copied);stations.push(b);
-    assert.equal(await b.page.locator('[data-hardware-progress]:visible').count(),0);
+    assert.equal(await savedChecks(b.page).isVisible(),false);
     await b.page.click('#sim-open');await b.page.locator('#sim-setup strong').filter({hasText:'Robot copied to B'}).waitFor();
-    await openSavedRows(b.page);
+    await savedChecks(b.page).waitFor();
     await b.page.locator('#cal-imucal [data-phase=wheels][data-state=stopped]').waitFor();
     await b.page.locator('[data-fca-rerun=checks]').click();
     assert.match(await b.page.locator('[data-fca-rechecked]').innerText(),/passed using saved readings/i);
     if(process.env.DECK_SHOTS){await fs.mkdir(process.env.DECK_SHOTS,{recursive:true});await b.page.screenshot({path:path.join(process.env.DECK_SHOTS,'copied-file-offline.png')});}
     const imported=await b.page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId);
     await b.page.click('#sim-setup');await b.page.locator('#sim-setup-list [data-setup-id]:not([aria-selected=true])').first().click();
-    assert.equal(await b.page.locator('[data-hardware-progress]:visible').count(),0,'another robot has its own checks');
+    await savedChecks(b.page).waitFor({state:'hidden'});
     await b.page.click('#sim-setup');await b.page.locator('#sim-setup-list [data-setup-id="'+imported+'"]').click();
-    await openSavedRows(b.page);
+    await savedChecks(b.page).waitFor();
     const beforeSim=await b.page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.tuningProgress['control-hub']);
     const practice=b.page.locator('[data-fca-rerun=wheels]');assert.equal(await practice.innerText(),'Run in simulation');
     await practice.click();await b.page.locator('[data-cal-exit-sim]').waitFor();
     await b.page.locator('#cal-imucal [data-phase=wheels][data-state=done]').waitFor({timeout:90000});
     await b.page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.tuningProgress.simulation?.rows.wheels?.state==='done');
-    await b.page.click('[data-cal-exit-sim]');await openSavedRows(b.page);
+    await b.page.click('[data-cal-exit-sim]');await savedChecks(b.page).waitFor();
     const afterSim=await b.page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.tuningProgress['control-hub']);
     assert.deepEqual(afterSim,beforeSim,'offline simulation preserves the physical measurements');
     assert.deepEqual([...a.errors,...b.errors],[]);console.log('Chassis checkpoint survived Wi-Fi loss, reconnect, a file copy to a fresh profile and switching robots.');

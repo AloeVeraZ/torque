@@ -8,11 +8,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
   const {app,page,errors}=await station(dir,path.join(dir,'robot.json'));
   try{
     await app.evaluate(()=>{global.__faults={0:'unplugged',3:'stalled'};global.__online=true;});
-    await page.locator('[data-hardware-check=imu-still]:enabled').waitFor();
-    await page.waitForSelector('#cal-debug[data-debug-run=running]',{state:'attached'});
-    await page.click('[data-hardware-clear]');
-    for(const id of ['imu-still','motor-encoder','wheel-map'])await page.check('[data-hardware-check='+id+']');
-    await page.click('[data-hardware-general]');
+    await page.locator('#cal-imucal [data-fca=start]:enabled').click();
     const row=(phase,state)=>page.locator('#cal-imucal [data-phase='+phase+']'+(state?'[data-state='+state+']':''));
     await row('checks','done').waitFor();
     await row('wheels','failed').waitFor({timeout:100000});

@@ -53,6 +53,13 @@ test('switching off sends the same file with @Disabled, keeps its day, and build
   const s=onBot({[L.SERVO_TEST_FILE]:L.servoTestSource({at:DAY})});await L.switchOff('h','servo',{client:s.client});assert.equal(s.now[L.SERVO_TEST_FILE],L.servoTestSource({at:DAY,off:true}));
 });
 
+test('installing Torque Debug preserves a team file with the same filename',async()=>{
+  const theirs='public class TorqueDebug extends LinearOpMode {}';
+  const robot=onBot({[L.DEBUG_FILE]:theirs});
+  await assert.rejects(L.send('h',{[L.DEBUG_FILE]:L.debugSource()},{client:robot.client,fix:false}),/unrecognized team file/);
+  assert.equal(robot.now[L.DEBUG_FILE],theirs);assert.deepEqual(robot.log,[]);
+});
+
 test('switching off leaves alone what is not Torque\'s, and what has nothing on the robot',async()=>{
   const theirs='@TeleOp(name = "Mine", group = "Team")\npublic class TorqueDebug extends LinearOpMode {}';
   for(const files of [{},{[L.DEBUG_FILE]:theirs}]){const r=onBot(files);assert.deepEqual(await L.switchOff('h','debug',{client:r.client,idle:()=>assert.fail('not reached')}),{changed:false,built:true});assert.deepEqual(r.log,[]);}
@@ -75,9 +82,9 @@ test('switching off writes nothing when the robot is busy, and says when it coul
   assert.equal((await L.switchOff('h','debug',{client:failed.client})).changed,true,'off in the file, but its last build failed: built again');
 });
 
-test('today\'s copy is current only on and from today',async()=>{
+test('a current, enabled Torque Debug keeps its installed date; Servo Test follows the current day',async()=>{
   const at=DAY;L.retiredSeen.clear();
-  for(const [text,want] of [[L.debugSource({at}),true],[L.debugSource({at,off:true}),false],[L.debugSource({at:'2026-11-30'}),false],[null,false]]){
+  for(const [text,want] of [[L.debugSource({at}),true],[L.debugSource({at,off:true}),false],[L.debugSource({at:'2026-11-30'}),true],[null,false]]){
     const r=onBot(text===null?{}:{[L.DEBUG_FILE]:text});L.retiredSeen.add(r.client.host);assert.equal((await L.debugCurrent('h',{client:r.client,at})).current,want);}
   assert.equal(await L.servoTestCurrent('h',{client:onBot({[L.SERVO_TEST_FILE]:L.servoTestSource({at})}).client,at}),true);
   assert.equal(await L.servoTestCurrent('h',{client:onBot({[L.SERVO_TEST_FILE]:L.servoTestSource({at,off:true})}).client,at}),false);
