@@ -1,8 +1,10 @@
-# Mecanum tuning in Torque
+# Chassis tuning in Torque
 
 In Calibrate → Robot, Automatic tuning contains Chassis tuning. Manual tuning has its own Chassis tuning button, Mechanisms and Onboard camera. Field places Setup under Manual tuning. The simulation and autonomous settings appear below the automatic checks. The screen reference is [Good UI vs vibe-coded UI](../ui/ui-good-vs-vibe-coded.md).
 
 ## Chassis tuning → Run All
+
+This section is a mecanum robot's run. A swerve's steps are under [Swerve chassis tuning](#swerve-chassis-tuning).
 
 Run All takes one exclusive calibration session. Selecting a file, opening the screen or reconnecting cannot start or resume it. A hardware run requires the selected setup, fresh Torque Debug frames, four distinct configured motors, a heading sensor and the required helper capabilities. The initial floor clearance is 4 ft × 4 ft. A later inline pause asks for 3 ft clear on every side for the extra floor checks. Continue rechecks the session. Stop, lost readings, a changed target or leaving the active view ends the run. A disconnected robot cannot acknowledge a stop command.
 
@@ -41,6 +43,24 @@ The checks keep their original deadlines and pulse limits in `ui/imu-drive-cal.j
 | Limelight | USB scan and a running pipeline with positive frame rate | Verify pipeline calibration separately. |
 
 The active localizer has its own row. Its readings are excluded from the passive device list. A configured but inactive sensor can supply a status check. A sensor missing from Setup, Configure and all live readings cannot be identified. Offline mode permits saved evidence review or explicit simulation. Simulation can rehearse observer questions and preview devices. It skips physical sensor verification. MotionModule has no Control Hub current or drive encoder stream.
+
+## Swerve chassis tuning
+
+Calibrate → Robot → Chassis tuning runs a swerve's own steps, in order. Each step needs the one before it. The same steps one at a time are in Calibrate → Robot → Manual tuning → Chassis tuning.
+
+| Step | What you do | What Torque does and keeps |
+| --- | --- | --- |
+| Find each module's encoder | Keep clear of the modules. | On a swerve with an encoder on each output shaft, Torque turns each steering servo a little in turn and watches which analog input changes. It pairs each encoder with its module. A swapped, missing or shared encoder is reported by module. |
+| Point the wheels straight | Turn each module by hand until its wheel points straight ahead, all the same way round (bevel gears on the same side), then confirm. | With an encoder, each encoder's reading is that module's zero. With position servos, Torque keeps each servo's position with the wheel straight. |
+| Steering directions | Watch each module as Torque turns it a quarter turn left, then right, and say which way it went. | Which way each servo turns its module, and which way each encoder counts. |
+| Steering tune | Nothing, with the robot on a stand or the wheels free to turn. | Continuous servos with an encoder only: each module's steering loop, measured (how late a command shows, the least power that turns it, its speed). Position servos have no loop to tune. |
+| Wheel directions | Watch each wheel as Torque spins it, and say whether it rolled forward. | Each drive motor's direction. |
+| Wheels together | Put the robot on the floor with room around it. | Drives forward, back, left and right and turns, with every module steering, and checks each move. |
+| Results | Read the summary. | One row a step, with what was measured. |
+
+If a step finds that the robot's configuration does not match the robot (for example two encoders are on each other's ports), Torque asks at the end: "Torque found an error with your configuration. Do you allow it to make its own?" If you allow it, Torque writes a new configuration to the Control Hub, named for the drivetrain and the date with dashes, for example "Swerve Chassis 12-12-26", and keeps every other device as it was. The old configuration stays on the hub.
+
+What Export writes from it: a coaxial swerve gets a TeleOp (Export → TeleOp) and an autonomous (Export → Autonomous). With encoders, each module's steering loop runs on its encoder. With position servos, each servo is sent to a position worked out from its straight position and direction, inside its travel; the servo's travel and speed come from its maker, not from a measurement. Export says what is still missing and where to do it. A differential swerve gets no TeleOp or autonomous yet: Chassis tuning does not measure its modules yet.
 
 ## Simulation
 

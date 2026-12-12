@@ -3,7 +3,7 @@
 // zero, directions and tuned steering loop, the heading correction, and the controller mapping the team picked. The
 // chassis is on the sticks; each mechanism from Setup (o.mechanisms) is on buttons. It is one OnBot Java file with no
 // package (a packaged class crash-loops some Robot Controller builds), so Send puts it on the robot as it is and it
-// shows in Drive's op mode list: "Torque Chassis" for the chassis alone (Calibrate → Mechanisms → Drive it), "Torque
+// shows in Drive's op mode list: "Torque Chassis" for the chassis alone (Calibrate → Robot → Manual tuning → Chassis tuning → Drive it), "Torque
 // TeleOp" for the whole robot (Export → TeleOp).
 // Frame: forward and left are positive, turning counterclockwise is positive, as everywhere in Deck.
 (function(root){
