@@ -281,6 +281,55 @@
     if(!at)return own?removeSensor(wiring,own.id):D.sanitizeWiring(w);
     const added=own?D.sanitizeWiring(w):addSensor(w,row,'analog-absolute'),id=own?.id||added.sensors.find(s=>!w.sensors.some(x=>x.id===s.id))?.id;if(!id)return D.sanitizeWiring(w);
     const placed=setSensorPort(added,id,at);return name?setSensor(placed,id,s=>{s.name=name;}):placed;}
+  // ---- a swerve's encoder on each module's output shaft ----------------------------------------------------------------
+  // Whether a swerve has an absolute encoder on each module's output shaft lives in the wiring, not in a flag of its own:
+  // ticked, every module has an analog absolute encoder (use position) on its steering row robot.steer<Module> (coaxial) or
+  // on its first drive motor robot.<module> (differential); on a coaxial swerve each steering servo is then a continuous
+  // servo, closing its loop on that encoder. Unticked, no module has one, and a coaxial swerve's steering servos go to set
+  // positions. swerveFeedback reads it; setSwerveFeedback writes it.
+  const OUTPUT_ENCODERS=['axon-feedback','rev-through-bore-abs','andymark-am5200','analog-absolute'];
+  const CFG=()=>globalThis.DeckSimConfig||(typeof require==='function'?require('./sim-config.js'):null);
+  // The encoder a module starts with: an Axon's own feedback wire on a coaxial swerve, a Through Bore V2's absolute output on a
+  // differential one (it has no Axon).
+  const outputEncoderDefault=family=>family==='diffSwerve'?'rev-through-bore-abs':'axon-feedback';
+  // {family:'swerve'|'diffSwerve', modules:[{key, name, drive:{key,name}, second?:{key,name}, steer?:{key,name,kind},
+  // encoder:{id,model,name,hub,port,wired,voltage}|null}], outputEncoder}: each module seen from behind the robot
+  // (DeckSimConfig.modulesOf), its rows by their wiring keys (robot.front, robot.steerFront), its encoder on its planned or
+  // wired analog port. outputEncoder: every module has one. null for a drivetrain that is not a swerve.
+  function swerveFeedback(project){const C=CFG(),D=H(),drive=project?.robot?.drivetrain,fam=C.familyOf(drive||'mecanum').family;if(fam!=='swerve'&&fam!=='diffSwerve')return null;
+    const st=state(project),row=k=>st.rows.find(r=>r.key==='robot.'+k),ref=r=>r?{key:r.key,name:r.name}:null;
+    const modules=C.modulesOf(drive).map(m=>{const d=row(m.key),b=m.second?row(m.second):null,s=m.steer?row(m.steer):null,on=fam==='swerve'?s:d;
+      const e=on&&st.rows.find(r=>r.role==='sensor'&&r.for===on.key&&r.family==='analog'&&OUTPUT_ENCODERS.includes(r.model)&&(r.use||'position')==='position');
+      return {key:m.key,name:m.name,drive:ref(d)||{key:'robot.'+m.key,name:''},...(m.second?{second:ref(b)||{key:'robot.'+m.second,name:''}}:{}),...(m.steer?{steer:s?{key:s.key,name:s.name,kind:s.kind}:{key:'robot.'+m.steer,name:'',kind:null}}:{}),
+        encoder:e?{id:e.id,model:e.model,name:e.name,hub:e.hub||null,port:e.port??null,wired:!!e.wired,voltage:D.SENSOR_MODELS[e.model]?.voltage??3.3}:null};});
+    return {family:fam,modules,outputEncoder:modules.length>0&&modules.every(m=>m.encoder)};}
+  // A module encoder's configuration name. Where the team named a module's drive motor X and its steering XS (Lunala's
+  // frontPod and frontPodS), its encoder is XE; otherwise the row's name and Position, as Configure offers it (portRoles).
+  function encoderName(st,m,on){const d=st.rows.find(r=>r.key===m.drive.key)?.name||'',s=m.steer&&st.rows.find(r=>r.key===m.steer.key)?.name;
+    return (s&&d&&s===d+'S'?d+'E':`${on.name}Position`).slice(0,40);}
+  // A coaxial swerve's steering servo for each choice: continuous (its model's continuous twin, or no model: a continuous
+  // servo, as Setup has steering by default) with an encoder; a set-position servo without (a continuous model's position
+  // twin; with none known, an Axon MAX, the servo most FTC swerves steer with).
+  function steerModel(model,continuous){const D=H(),md=D.MODELS[model];
+    if(continuous)return md?.kind==='crservo'?model:md?.cr&&D.MODELS[md.cr]?md.cr:'';
+    if(md?.kind==='servo')return model;return (md&&D.ACTUATORS.find(x=>x.cr===md.id)?.id)||'axon-max';}
+  // Ticks (on) or unticks every module's output-shaft encoder, or with on undefined changes only the encoders' model.
+  // model: the encoder for every module (default: outputEncoderDefault; an Axon's wire is never offered on a differential
+  // swerve). New encoders take the free analog ports, the Control Hub's first, then an Expansion Hub's. Returns the new wiring.
+  function setSwerveFeedback(project,{on,model}={}){const D=H(),f=swerveFeedback(project);let w=D.wiringOf(project?.robot);if(!f)return D.sanitizeWiring(w);
+    const coax=f.family==='swerve',now=f.modules.find(m=>m.encoder)?.encoder.model,want=OUTPUT_ENCODERS.includes(model)&&!(model==='axon-feedback'&&!coax)?model:now&&!(now==='axon-feedback'&&!coax)?now:outputEncoderDefault(f.family),tick=on===undefined?f.modules.some(m=>m.encoder):!!on;
+    const target=m=>coax?m.steer:m.drive,mine=(s,m)=>s.for===target(m).key&&OUTPUT_ENCODERS.includes(s.model);
+    if(!tick){w={...w,sensors:w.sensors.filter(s=>!f.modules.some(m=>mine(s,m)))};}
+    else{if(on===undefined)w={...w,sensors:w.sensors.map(s=>f.modules.some(m=>mine(s,m))?{...s,model:want}:s)};
+      const at=p=>({...project,robot:{...project.robot,wiring:D.sanitizeWiring(w)}});
+      for(const m of f.modules){if(m.encoder&&on!==undefined){w=D.wiringOf({wiring:setSensor(w,m.encoder.id,s=>{s.model=want;s.use='position';})});continue;}if(m.encoder||on===undefined)continue;
+        const st=state(at()),row=st.rows.find(r=>r.key===target(m).key);if(!row)continue;const before=new Set(w.sensors.map(s=>s.id));
+        w=D.wiringOf({wiring:addSensor(w,row,want)});const s=w.sensors.find(x=>!before.has(x.id));if(!s)continue;
+        w={...w,sensors:w.sensors.map(x=>x.id===s.id?{...x,use:'position',name:encoderName(st,m,row)}:x)};
+        // Its port: where the planner puts it, around every port already taken (the Control Hub's analog ports first).
+        const p=state(at()).rows.find(r=>r.key==='sensor.'+s.id);if(p?.hub&&Number.isInteger(p.port))w=D.wiringOf({wiring:setSensorPort(w,s.id,`${p.hub}:${p.port}`)});}}
+    if(coax)for(const m of f.modules){const was=w.devices[m.steer.key]?.model||'',to=steerModel(was,tick);if(to!==was)w=D.wiringOf({wiring:setModel(w,m.steer.key,to)});}
+    return D.sanitizeWiring(w);}
   // Every sensor on a mechanism's motor or servo, each with what it tells and a remove button, then + Add a sensor with the
   // ones that part can use, grouped by the port they plug into (analog, digital, I2C, an encoder input). Which port each is
   // plugged into is set in Setup → Configure.
@@ -473,5 +522,5 @@
       if(s){const D=H(),hubs=D.wiringOf({wiring:w}).hubs,kind=s.dataset.wireHubStep,dir=+s.dataset.step;apply(kind==='spm'?setSpmCount(w,(hubs.spm||0)+dir):setHubCount(w,kind,D.hubsOfKind(hubs,kind).length+dir));return;}
       const b=e.target.closest('[data-wire-sensor-remove]');if(b)apply(removeSensor(w,b.dataset.wireSensorRemove));});
     if(focus)host.addEventListener('focusin',e=>{const r=e.target.closest('[data-wire-row]');if(r)focus(r.dataset.wireRow);});}
-  return {competitionHtml,changedActuators,clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,removeSpm,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,boardsFromCad,setSensor,setSensorPort,removeSensor,bind,esc};
+  return {competitionHtml,changedActuators,clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,removeSpm,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,boardsFromCad,setSensor,setSensorPort,removeSensor,bind,esc,OUTPUT_ENCODERS,outputEncoderDefault,swerveFeedback,setSwerveFeedback,steerModel};
 });
