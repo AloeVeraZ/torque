@@ -67,6 +67,11 @@ public final class OpModeHost {
     static boolean step(long timeoutMillis) throws InterruptedException {
         if (finished) return true;
         started = true;
+        return initStep(timeoutMillis);
+    }
+
+    static boolean initStep(long timeoutMillis) throws InterruptedException {
+        if (finished) return true;
         toOpMode.release();
         return toHub.tryAcquire(timeoutMillis, TimeUnit.MILLISECONDS);
     }

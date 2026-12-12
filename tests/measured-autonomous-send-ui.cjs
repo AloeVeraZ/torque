@@ -2,7 +2,7 @@
 const {env}=require('./no-robot.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
-const xml=require('../tools/ftc-sim.cjs').CONFIG_XML.replace(/^.*name="pinpoint".*\n/m,'');
+const xml=require('../tools/ftc-sim.cjs').CONFIG_XML.replace(/^.*name="pinpoint".*\n/m,'            <Servo name="armServo" port="0" />\n');
 const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(),'torque-measured-send-'));
 (async()=>{
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env:env({DECK_HEADLESS:'1',DECK_DATA_DIR:data})});
@@ -17,7 +17,7 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
       ipcMain.removeHandler('robot-link');
       const mock = async(action,input)=>{
         if(action==='detect')return {usb:{found:false},wifi:{robot:true,reachable:true,host}};
-        if(action==='read-all')return {configurations:['Mock setup'],active:{name:'Mock setup'},files:{'Mock setup':xml}};
+        if(action==='read-all')return {configurations:['Mock setup'],active:{name:'Mock setup'},files:{'Mock setup':global.measuredSend.changed||xml}};
         if(action==='send'){
           global.measuredSend.invocations.push(input);
           if(input.host!==host)throw Error('Unexpected robot destination.');
@@ -33,12 +33,14 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
       const A=window.DeckAutoCalibration,C=window.DeckSimConfig,F=window.DeckSimFtc;
       const p={version:2,controller:'ftc',setupDone:true,setupId:'measured-send',setupName:'Measured send',robot:C.robot({drivetrain:'mecanum'},'ftc'),
         sensors:{localization:'encoders'},active:'blue',layouts:[{id:'blue',field:'empty',name:'Test route',start:{x:40,y:40,heading:90},
-          zones:[],pins:[{x:40,y:64},{x:64,y:64}]}],export:{className:'MeasuredRoute',packageName:'org.firstinspires.ftc.teamcode'}};
+          zones:[],pins:[{x:40,y:64,action:'Arm up'},{x:64,y:64}]}],export:{className:'MeasuredRoute',packageName:'org.firstinspires.ftc.teamcode'}};
+      p.kinematics={joints:[{id:'arm',name:'Arm',type:'revolute',axis:[0,1,0],lower:-10,upper:100,states:{up:45}}],
+        actuators:[{id:'armServo',name:'Arm servo',joint:'arm',kind:'servo',model:'axon-max',device:'armServo',speed:90,servo:{center:.3}}]};
       const HS=window.DeckHubSetup,config=window.DeckRobotConfig.parse(xml);
       Object.assign(p,HS.apply(p,HS.plan(p,config)));
       const motors=F.hardware(p.robot,'encoders').drive.motors;
       const hardware=A.dependency(p,'drive'),at='2026-12-02T10:00:00.000Z';
-      p.calibration={chassis:{turnTune:{v2:true,standard:{at,top:.45,least:.15,slowFrom:30,brake:.04,done:2}},byGeneral:{source:'control-hub',at,hardware,evidence:{
+      p.calibration={hub:{source:'usb',config,readout:HS.readout(config)},chassis:{turnTune:{v2:true,standard:{at,top:.45,least:.15,slowFrom:30,brake:.04,done:2}},byGeneral:{source:'control-hub',at,hardware,evidence:{
         wheels:Object.fromEntries(Object.entries(motors).map(([k,m])=>[k,{name:m.name,driveSign:m.mount}])),
         encoders:Object.fromEntries(Object.values(motors).map(m=>[m.name,{role:'drive',status:'observed',sign:1}])),
         heading:{name:'imu',kind:'hub'}
@@ -58,20 +60,56 @@ const root=path.resolve(__dirname,'..'),data=fs.mkdtempSync(path.join(os.tmpdir(
       const screen=await page.evaluate(()=>[state.page,document.querySelector('#export-link')?.textContent,document.querySelector('#export-auto')?.textContent,document.querySelector('#sim-run-status')?.textContent]);
       throw Error(screen.join('\n'),{cause:err});
     });
+    assert.match(await page.locator('#export-auto').innerText(),/both bumpers/);
+    await page.click('#export-auto-tab-files');
+    await page.click('#sim-export-formats summary');
+    const className=page.locator('#sim-export-class');
+    await className.fill('RevisedAutoRoute');
+    await className.blur();
+    await page.waitForFunction(()=>document.querySelector('[data-at-code]')?.textContent.includes('class RevisedAutoRouteAuto '));
+    await app.evaluate(({ipcMain})=>{
+      ipcMain.removeHandler('sim-file');
+      ipcMain.handle('sim-file',(_e,action,input)=>{
+        if(action==='code-save'){global.measuredSend.saved=input;return {ok:true,value:'Mock source file'};}
+        return {ok:true,value:null};
+      });
+    });
+    await page.click('#export-auto-files [data-at="save"]');
+    await page.waitForFunction(()=>document.querySelector('[data-at-saved]')?.textContent.includes('Saved'));
+    await page.click('#export-auto-tab-send');
     await page.locator('#export-auto [data-at="send"]').click();
     await page.locator('#export-auto dialog[open] [data-at-go]').click();
-    await page.waitForFunction(()=>/Built on the robot/.test(document.querySelector('[data-at-status]')?.textContent));
+    await page.waitForFunction(()=>/Built on the robot/.test(document.querySelector('[data-at-status]')?.textContent),null,{timeout:6000})
+      .catch(async e=>{throw Error(await page.locator('#export-auto').innerText(),{cause:e});});
     const observed=await app.evaluate(()=>{
       const g=global.measuredSend;
-      return {invocations:g.invocations,files:[...g.onbot.files.entries()],builds:g.onbot.counts.builds};
+      return {saved:g.saved,invocations:g.invocations,files:[...g.onbot.files.entries()],builds:g.onbot.counts.builds};
     });
     assert.equal(observed.builds,1);assert.equal(observed.invocations.length,1);
     const [rel,source]=Object.entries(observed.invocations[0].files).find(([key])=>key.endsWith('Auto.java'));
+    assert.match(source,/joint0.setPosition/);
+    assert.match(source,/actions.parts.checkHome/);
+    assert.equal(observed.saved.name,'RevisedAutoRouteAuto.java');
+    assert.equal(observed.saved.text,source,'Save and Send use the same generated code');
     assert.equal(observed.files.find(([key])=>key==='/src/'+rel)[1],source);
     const math=source.split('\n').filter(line=>/double (forward|left)=|DRIVE_ENCODER_SIGN/.test(line)).join('\n');
     assert.match(math,/\/4\*0\.02125/);
     assert.match(math,/\/4\*0\.035625/);
     assert.match(math,/DRIVE_ENCODER_SIGN/);
-    console.log('Measured autonomous reached and built on the mock OnBot Java server.');
+    // A live configuration mismatch must fail before any new source file is uploaded.
+    await app.evaluate((_e,changed)=>{global.measuredSend.changed=changed;},xml.replace('name="armServo" port="0"','name="armServo" port="1"'));
+    await page.locator('#export-auto [data-at="send"]').click();
+    await page.locator('#export-auto dialog[open] [data-at-go]').click();
+    await page.waitForFunction(()=>/active configuration or route changed/.test(document.querySelector('[data-at-status]')?.textContent),null,{timeout:6000});
+    assert.equal(await app.evaluate(()=>{global.measuredSend.changed=null;return global.measuredSend.invocations.length;}),1);
+    await page.click('#export-tab-teleop');
+    await page.click('[data-rt-view="send"]');
+    assert.match(await page.innerText('#export-teleop'),/R704, R901/);
+    assert.equal(await page.isChecked('[data-rt-auto]'),false);
+    await page.check('[data-rt-auto]');
+    await page.waitForFunction(()=>/On the robot as/.test(document.querySelector('[data-rt-status]')?.textContent),null,{timeout:6000}).catch(async e=>{throw Error(await page.innerText('#export-teleop'),{cause:e});});
+    await page.uncheck('[data-rt-auto]');
+    assert.equal(await app.evaluate(()=>global.measuredSend.invocations.length),2);
+    console.log('Measured autonomous and opted-in TeleOp reached the mock OnBot Java server.');
   }finally{await app.evaluate(async()=>{await global.measuredSend?.onbot.close();}).catch(()=>{});await app.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>fs.rmSync(data,{recursive:true,force:true}));

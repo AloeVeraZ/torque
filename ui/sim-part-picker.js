@@ -17,14 +17,14 @@
   function put(f,url){const img=document.createElement('img'),o=A().photoOf(f.dataset.fig);img.alt='';img.src=url;if(o?.caption)img.title=`${o.caption} · ${o.site}`;f.replaceChildren(img);
     if(o?.kind==='component-photo'){const tag=document.createElement('span');tag.className='sim-photo-kind';tag.textContent=o.shows?`Part it uses: ${o.shows}`:'Part it uses';tag.title=img.title;f.append(tag);}
     f.classList.add('photo');delete f.dataset.wait;}
-  const dress=root=>{if(!root||!A())return;for(const f of root.querySelectorAll('[data-fig]')){if(f.classList.contains('photo'))continue;const tag=f.dataset.fig,key=A().photoKey(tag);if(!A().photoOf(key))continue;
+  const dress=root=>{if(!root||!A())return;for(const f of root.querySelectorAll('[data-fig]')){if(f.classList.contains('photo')||f.closest('.sim-mech-type[hidden]'))continue;const tag=f.dataset.fig,key=A().photoKey(tag);if(!A().photoOf(key))continue;
     const url=ready.get(key);if(url){put(f,url);continue;}f.dataset.wait='';
     // install has not run yet: the figure waits, and install dresses it.
     if(!photo)continue;void picture(tag).then(u=>{if(!f.isConnected)return;if(u)put(f,u);else delete f.dataset.wait;});}};
   const preload=tags=>Promise.all([...new Set(tags||[])].filter(Boolean).map(picture));
-  function install(o){let menu=null,tip=null;photo=o.photo||null;
-    // Nothing to read photos with (a browser preview): every figure keeps its drawing.
-    if(!photo)for(const f of document.querySelectorAll('[data-fig][data-wait]'))delete f.dataset.wait;else dress(document);
+  function install(o){let menu=null,tip=null;photo=o.photo||(tag=>{const file=A()?.PHOTOS?.[tag]?.[2]?.file;return file?'assets/mechanisms/'+file:null;});
+    // Browser preview has the bundled kit photos too.
+    dress(document);
     const hideTip=()=>{tip?.remove();tip=null;};
     // Beside what it describes, on the side with room, and level with the row under the pointer.
     function showTip(tag,beside,row){if(!tag)return hideTip();if(tip?.dataset.tag!==tag){hideTip();tip=document.createElement('div');tip.className='ce-tip';tip.dataset.tag=tag;tip.innerHTML=figure(tag,'big');document.body.append(tip);dress(tip);}

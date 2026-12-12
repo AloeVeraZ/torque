@@ -136,3 +136,59 @@ test('native export drops only a guided turn whose motor or heading binding chan
   const manual={top:.4,measured:true};c.turnTune={standard:{...standard,by:'IMU tuning'}};
   assert.equal(F.nativeTurn(p,manual),manual);
 });
+
+test('matched speed and per-wheel compensation reach native exports, but never from a different run',()=>{
+  const p=makeProject(),ref=record(p,{forward:.02,strafe:.016}),c=p.calibration.chassis,r=c.byGeneral;
+  const at=r.at='2026-12-12T10:00:00Z',names=Object.values(ref.motors).map(m=>m.name);
+  c.motion={at,source:'wheel-encoder-estimate',forward:[{power:.2,ticks:400},{power:.4,ticks:800}],strafe:[{power:.2,ticks:300},{power:.4,ticks:600}]};
+  c.comp={at,kS:Object.fromEntries(names.map((x,i)=>[x,i*.01])),balance:Object.fromEntries(names.map((x,i)=>[x,1-i*.1]))};
+  for(const source of [F.onBotJava(options(p)).source,Object.values(F.files(options(p)).files).join('\n')]){
+    assert.match(source,/config.maxForward=40.0; config.maxStrafe=24.0;/);
+    assert.match(source,/DRIVE_KS = \{0.0, 0.01, 0.02, 0.03\}/);
+    assert.match(source,/DRIVE_BALANCE = \{1.0, 0.9, 0.8, 0.7\}/);
+  }
+  r.at='2026-12-12T12:00:00Z';
+  assert.doesNotMatch(F.onBotJava(options(p)).source,/DRIVE_KS|config.maxForward=40.0/);
+});
+
+for(const localization of ['odometry','fused'])test('the exported autonomous corrects displacement and heading before a pin action with '+localization,{skip},async()=>{
+  const {SimEngine}=require('../src/sim-engine.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-push-')),e=new SimEngine({workDir:dir,now:()=>0});
+  try{
+    const project=makeProject(localization),info=await e.load({field:'empty',start,robot:project.robot,sensors:{localization,noise:0,gyroDrift:0,scaleError:0}});
+    const route=P.plan({start,zones:[],pins:[{x:40,y:85,turn:0,wait:.3,action:'Score'},pins[1]],style:'sharp',clearance:2,defaultPower:.5},info.footprint);
+    const out=F.onBotJava({...options(project,info.tuning),route,routeJava:X.java(route,layout,{polygon:P.polygon})});
+    assert.equal((await e.run({kind:'opmode',files:out.files,opMode:out.opMode})).ok,true);
+    let pushes=0,acted=false;
+    for(let i=0;i<1200&&e.mode==='program';i++){
+      await e.programTick();
+      const phase=e.telemetry?.Phase;
+      if((pushes===0&&e.truth().y>50)||(pushes===1&&phase==='Pause')){
+        const body=e.world.robots[0];body.pos.x+=3;body.heading+=.17;pushes++;
+      }
+      if(e.telemetry?.Action==='Score'&&!acted){
+        const t=e.truth();assert.ok(Math.hypot(t.x-40,t.y-85)<1&&Math.abs(t.heading)<.06,JSON.stringify(t));acted=true;
+      }
+      if(phase==='Done'||phase?.startsWith('Stopped'))break;
+    }
+    assert.equal(e.telemetry?.Phase,'Done',JSON.stringify(e.telemetry));assert.equal(pushes,2);assert.ok(acted);
+    const t=e.truth();assert.ok(Math.hypot(t.x-64,t.y-64)<1.5,JSON.stringify(t));
+  }finally{e.dispose();fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('a Pinpoint fault stops the generated autonomous before its pin action and stays stopped',{skip},async()=>{
+  const {SimEngine}=require('../src/sim-engine.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-fault-')),e=new SimEngine({workDir:dir,now:()=>0});
+  try{
+    const project=makeProject('fused'),info=await e.load({field:'empty',start,robot:project.robot,sensors:{localization:'fused'}});
+    const route=P.plan({start,zones:[],pins:[{x:40,y:85,wait:.4,action:'Score'}],defaultPower:.5},info.footprint);
+    const out=F.onBotJava({...options(project,info.tuning),route,routeJava:X.java(route,layout,{polygon:P.polygon})});
+    const name=Object.keys(out.files).find(x=>x.endsWith('Auto.java'));
+    out.files[name]=out.files[name].replace('if(pinpoint.getDeviceStatus()!=','if(p.y()>84.5 || pinpoint.getDeviceStatus()!=');
+    assert.equal((await e.run({kind:'opmode',files:out.files,opMode:out.opMode})).ok,true);
+    for(let i=0;i<400;i++){
+      await e.programTick();
+      assert.notEqual(e.telemetry?.Action,'Score');
+    }
+    assert.match(e.telemetry?.Phase||'',/^Stopped: Pinpoint/);
+    assert.equal(Math.hypot(e.command.forward,e.command.strafe,e.command.turn),0);
+  }finally{e.dispose();fs.rmSync(dir,{recursive:true,force:true});}
+});

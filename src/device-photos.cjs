@@ -23,7 +23,10 @@ class DevicePhotos {
   stale(tag){const want=this.source(tag),had=this.sources()[tag];return had?had.page!==want.page||(!!want.image&&had.image!==want.image):!!want.image;}
   // The photo as a data: URL, read from the folder or fetched; null when there is none and it cannot be fetched now.
   async photo(tag){
-    if(typeof tag!=='string'||!Art.PHOTOS[tag])return null;
+    if(typeof tag!=='string'||!Object.hasOwn(Art.PHOTOS,tag))return null;
+    // Kit photos ship with the picker. The file name comes only from our product list.
+    const file=Art.PHOTOS[tag][2]?.file;
+    if(file){const local=path.join(__dirname,'../ui/assets/mechanisms',file);if(fs.existsSync(local))return dataUrl(local);}
     const have=this.file(tag);if(have&&!this.stale(tag))return dataUrl(have);
     // After a failure (no internet), wait a minute before trying that photo again.
     if(Date.now()-(this.failed.get(tag)||0)<60000)return have?dataUrl(have):null;

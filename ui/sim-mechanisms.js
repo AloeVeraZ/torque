@@ -88,6 +88,7 @@
   const columnReach=(c,edge,{length,width})=>{const r=c.d/2,o={front:Math.max(c.a[0],c.b[0])+r-length/2,back:-Math.min(c.a[0],c.b[0])+r-length/2,left:Math.max(c.a[1],c.b[1])+r-width/2,right:-Math.min(c.a[1],c.b[1])+r-width/2}[edge];return +clamp(finite(o)?o:0,0,18).toFixed(2);};
   const point=p=>p&&finite(p.x)&&finite(p.y)?{x:+p.x.toFixed(2),y:+p.y.toFixed(2),...(finite(p.z)?{z:+p.z.toFixed(2)}:{})}:null;
   // The CAD assemblies a part was set up from (names, as the Robot section lists them).
+  const kitOf=v=>typeof v.kit==='string'&&/^[a-z0-9-]{1,60}$/.test(v.kit)?{kit:v.kit}:{};
   const cadParts=v=>{const list=Array.isArray(v.parts)?v.parts.filter(p=>typeof p==='string'&&p.trim()).slice(0,8).map(p=>p.trim().slice(0,80)):[];return list.length?{parts:list}:{};};
   const takesNectar=s=>s.pieces!=='pollen',takesPollen=s=>s.pieces!=='nectar';
   // Intakes a servo moves down to pick up and back up after: a kicker, and a ramp.
@@ -104,7 +105,7 @@
       // Its box: how far it sticks out past the frame (pieces are taken at its outer face), how wide its
       // mouth is (null: the whole edge) and how tall its opening is (a taller piece does not fit).
       const n=intakes.length,kind=pick(raw.kind,INTAKES,'sweeper');intakes.push({kind,sides,...(raw.frameOnly===true?{frameOnly:true}:{}),reach:num(raw.reach,DEFAULTS.intake.reach,0,18),width:finite(raw.width)?clamp(raw.width,1,48):null,height:num(raw.height,DEFAULTS.intake.height,1,24),
-        motor:name(raw.motor,n?`intake${n+1}`:'intake'),power:num(raw.power,1,.05,1),...(kind!=='kicker'?roller(raw):{}),...more(raw,kind),...(point(raw.at)?{at:point(raw.at)}:{}),...cadParts(raw),...(kind!=='kicker'?column(raw):{}),
+        motor:name(raw.motor,n?`intake${n+1}`:'intake'),power:num(raw.power,1,.05,1),...(kind!=='kicker'?roller(raw):{}),...more(raw,kind),...(point(raw.at)?{at:point(raw.at)}:{}),...kitOf(raw),...cadParts(raw),...(kind!=='kicker'?column(raw):{}),
         // A kicker or a ramp moves on a servo: seconds to go down and back up, the servo, and its positions (0-1) down and up.
         // A ramp keeps its rollers (motor and power) too; the game physics folds a ramp down in 0.3 s.
         ...(raw.withFeeder===true?{withFeeder:true}:{}),...(deploys(kind)?{...(kind==='ramp'&&['linear','crservo','dcmotor'].includes(raw.rampKind)?{rampKind:raw.rampKind}:{}),down:num(raw.down,kind==='ramp'?.3:.4,0,3),up:num(raw.up,kind==='ramp'?.3:.4,0,3),servo:name(raw.servo,`${kind}${n?n+1:''}`),downPos:num(raw.downPos,0,0,1),upPos:num(raw.upPos,1,0,1),...(Number.isFinite(raw.travel)?{travel:num(raw.travel,90,1,360)}:{})}:{})});}
@@ -118,7 +119,7 @@
       // a servo feeder's positions; the turret's direction.
       ...flag('reversed',v.reversed),...(second?{motor2:second,...flag('reversed2',v.reversed2)}:{}),
       ...(servoFeeder(indexerKind)?{feedPos:num(v.feedPos,1,0,1),restPos:num(v.restPos,0,0,1)}:flag('indexerReversed',v.indexerReversed)),...flag('turretReversed',v.turretReversed),
-      ...(point(v.at)?{at:point(v.at)}:{}),...cadParts(v),...(n&&v.sharesTurret===true?{sharesTurret:true}:{}),
+      ...(point(v.at)?{at:point(v.at)}:{}),...kitOf(v),...cadParts(v),...(n&&v.sharesTurret===true?{sharesTurret:true}:{}),
       // A turret whose shooter was deleted keeps turning with no flywheel on it; a shooter whose feeder was deleted is fed by the intake.
       ...(v.type!=='fixed'&&v.flywheel===false?{flywheel:false}:{}),...(v.feeder===false?{feeder:false}:{})};});
     const [one,two]=shooters;

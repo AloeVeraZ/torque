@@ -1,6 +1,7 @@
 'use strict';
+const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const R=require('../ui/ftc/robocol.js');const {SimController,startUdpRobot}=require('../tools/ftc-sim.cjs');const {FtcSocket,probeFtc}=require('../src/ftc.cjs');
+const R=require('../ui/ftc/robocol.js');const {SimController}=require('../tools/ftc-sim.cjs');const {FtcSocket,probeFtc}=require('../src/ftc.cjs');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,ms=3000){const end=Date.now()+ms;while(Date.now()<end){if(fn())return;await wait(10);}assert.fail('condition was not met in time');}
 // Driver Station and simulated robot connected through memory, with optional packet loss.

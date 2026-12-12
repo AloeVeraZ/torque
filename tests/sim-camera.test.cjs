@@ -1,5 +1,6 @@
 'use strict';
-const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),Cam=require('../ui/sim-camera.js'),L=require('../src/robot-link.cjs'),{startUdpRobot,startDebugServer,onBotCompile,CONFIG_XML}=require('../tools/ftc-sim.cjs');
+const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs');
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),Cam=require('../ui/sim-camera.js'),L=require('../src/robot-link.cjs'),{startDebugServer,onBotCompile,CONFIG_XML}=require('../tools/ftc-sim.cjs');
 
 test('the simulated webcam follows the FTC docs: range against decimation, blur against exposure, gain only with manual exposure',()=>{
   assert.ok(Math.abs(Cam.rangeFeet(2,1)-10)<.01);assert.ok(Math.abs(Cam.rangeFeet(2,3)-4)<.1,'a 2-inch tag reads 4 ft at decimation 3');assert.deepEqual([1,2,3].map(Cam.fpsOf),[10,20,30]);
@@ -20,8 +21,8 @@ test('Torque Debug’s camera over the link: named in its device list, frames on
   const address='127.0.0.11',xml=CONFIG_XML.replace(/(<Robot\b[^>]*>)/,'$1\n    <Webcam name="Webcam 1" serialNumber="UVC:046D:0825" />');let robot;
   try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
   robot.sim.opModes=[...robot.sim.opModes,{flavor:'TELEOP',group:'Torque',name:'TorqueDebug-18.30-10-30-26',source:'ONBOTJAVA'}];
-  const debug=await startDebugServer({address,sim:robot.sim,xml,port:20886});t.after(()=>debug.close());assert.deepEqual(debug.manifest.cameras,['Webcam 1']);
-  let manifest=null,last=null,images=0,size=0;const d=L.runDebug(address,{onManifest:m=>{manifest=m;},onFrame:f=>{last=f;},onCamera:b=>{images++;size=b.length;},connect:{host:address,port:20886}});
+  const debug=await startDebugServer({address:robot.tcpAddress,sim:robot.sim,xml,port:20886});t.after(()=>debug.close());assert.deepEqual(debug.manifest.cameras,['Webcam 1']);
+  let manifest=null,last=null,images=0,size=0;const d=L.runDebug(address,{onManifest:m=>{manifest=m;},onFrame:f=>{last=f;},onCamera:b=>{images++;size=b.length;},connect:{host:robot.tcpAddress,port:20886}});
   const until=async(test,what)=>{for(const end=Date.now()+10000;Date.now()<end;await new Promise(r=>setTimeout(r,50)))if(test())return;assert.fail('timed out: '+what);};
   try{await until(()=>manifest&&last,'first frame');assert.deepEqual(manifest.cameras,['Webcam 1']);assert.equal(last.cam.state,'STREAMING');assert.deepEqual(last.cam.range,[1,100,0,255]);
     assert.equal(images,0,'no picture until asked');assert.ok(d.camera(true));await until(()=>images>=3,'three pictures in a row');assert.ok(size>1000);d.camera(false);
@@ -65,14 +66,14 @@ test('a run that keeps ending comes back later each time, then stops trying',()=
 test('asked to stop, the link stops: a connection that says nothing does not hold it, and the op mode is stopped',async t=>{
   const address='127.0.0.57',net=require('node:net'),name='TorqueDebug-18.30-10-30-26';let robot;try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
   robot.sim.opModes=[...robot.sim.opModes,{flavor:'TELEOP',group:'Torque',name,source:'ONBOTJAVA'}];
-  const open=new Set(),server=net.createServer(s=>{open.add(s);s.on('error',()=>{});s.on('close',()=>open.delete(s));s.resume();});await new Promise(r=>server.listen(20957,address,r));t.after(()=>new Promise(r=>server.close(r)));
-  const connect={host:address,port:20957},until=async(test,what,ms=8000)=>{for(const end=Date.now()+ms;Date.now()<end;await new Promise(r=>setTimeout(r,20)))if(test())return;assert.fail('timed out: '+what);};
+  const open=new Set(),server=net.createServer(s=>{open.add(s);s.on('error',()=>{});s.on('close',()=>open.delete(s));s.resume();});await new Promise(r=>server.listen(20957,robot.tcpAddress,r));t.after(()=>new Promise(r=>server.close(r)));
+  const connect={host:robot.tcpAddress,port:20957},until=async(test,what,ms=8000)=>{for(const end=Date.now()+ms;Date.now()<end;await new Promise(r=>setTimeout(r,20)))if(test())return;assert.fail('timed out: '+what);};
   // Silent, then stop: over in moments, the robot told, and no socket left.
   {const d=L.runDebug(address,{opMode:name,connect});await until(()=>robot.sim.opState==='running'&&open.size===1,'it runs and is connected');const began=Date.now();d.stop();assert.equal(await d.ended,'stopped');assert.ok(Date.now()-began<4000,`${Date.now()-began} ms`);assert.equal(robot.sim.opState,'stopped');await until(()=>open.size===0,'its socket is closed');}
   // Silent to the end of the time: it fails and says so, and the op mode is stopped.
   {const d=L.runDebug(address,{opMode:name,connect,startWait:400});await assert.rejects(d.ended,/did not open its port on the robot \(it said nothing\)/);assert.equal(robot.sim.opState,'stopped');await until(()=>open.size===0,'its socket is closed');}
   // No port at all, retrying: a stop ends that too.
-  {const d=L.runDebug(address,{opMode:name,connect:{host:address,port:20958}});await until(()=>robot.sim.opState==='running','it runs');await new Promise(r=>setTimeout(r,400));const began=Date.now();d.stop();assert.equal(await d.ended,'stopped');assert.ok(Date.now()-began<4000);assert.equal(robot.sim.opState,'stopped');}
+  {const d=L.runDebug(address,{opMode:name,connect:{host:robot.tcpAddress,port:20958}});await until(()=>robot.sim.opState==='running','it runs');await new Promise(r=>setTimeout(r,400));const began=Date.now();d.stop();assert.equal(await d.ended,'stopped');assert.ok(Date.now()-began<4000);assert.equal(robot.sim.opState,'stopped');}
   // Stopped while it is still asking the robot to start: no more waiting, and it still gets its stop.
   {const d=L.runDebug(address,{opMode:name,connect});d.stop();assert.equal(await d.ended,'stopped');}
   // Given up on: nothing more goes to the robot, which may belong to the next session by now.
@@ -100,12 +101,12 @@ test('the summary under the picture says only what needs doing',()=>{
 test('the link waits for the op mode to speak: ADB takes a connection before the hub’s port is open, then hangs up',async t=>{
   const address='127.0.0.11',net=require('node:net');let robot;try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
   robot.sim.opModes=[...robot.sim.opModes,{flavor:'TELEOP',group:'Torque',name:'TorqueDebug-18.30-10-30-26',source:'ONBOTJAVA'}];
-  let tries=0;const server=net.createServer(s=>{s.on('error',()=>{});s.resume();if(++tries<3){s.destroy();return;}s.write('{"cameras":[]}\n{"t":1}\n');});await new Promise(r=>server.listen(20887,address,r));t.after(()=>new Promise(r=>server.close(r)));
-  let manifest=null,frame=null;const d=L.runDebug(address,{opMode:'TorqueDebug-18.30-10-30-26',onManifest:m=>{manifest=m;},onFrame:f=>{frame=f;},connect:{host:address,port:20887}});
+  let tries=0;const server=net.createServer(s=>{s.on('error',()=>{});s.resume();if(++tries<3){s.destroy();return;}s.write('{"cameras":[]}\n{"t":1}\n');});await new Promise(r=>server.listen(20887,robot.tcpAddress,r));t.after(()=>new Promise(r=>server.close(r)));
+  let manifest=null,frame=null;const d=L.runDebug(address,{opMode:'TorqueDebug-18.30-10-30-26',onManifest:m=>{manifest=m;},onFrame:f=>{frame=f;},connect:{host:robot.tcpAddress,port:20887}});
   try{for(const end=Date.now()+10000;Date.now()<end&&!frame;)await new Promise(r=>setTimeout(r,50));assert.deepEqual(manifest,{cameras:[]},'the first thing it said is the manifest');assert.deepEqual(frame,{t:1});assert.equal(tries,3,'two hang-ups are not the end of it');assert.equal(robot.sim.opMode,'TorqueDebug-18.30-10-30-26');}
   finally{d.stop();await d.ended.catch(()=>{});}
   // A name the robot does not list is the same as none: that one has not been built.
-  await assert.rejects(L.runDebug(address,{opMode:'TorqueDebug-other',connect:{host:address,port:20887}}).ended,/no Torque Debug op mode/);
+  await assert.rejects(L.runDebug(address,{opMode:'TorqueDebug-other',connect:{host:robot.tcpAddress,port:20887}}).ended,/no Torque Debug op mode/);
 });
 
 test('Torque Debug’s source compiles on SDK 12.0 and before, opens one camera of several, and commands nothing until told',()=>{

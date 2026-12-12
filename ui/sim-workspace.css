@@ -374,8 +374,6 @@ body.sim-workspace{overflow:hidden}
 .sim-path-bar .sim-edit-tools{flex:1;min-width:0;margin:0}
 .sim-workspace #sim-route-step .sim-settings-page>.sim-settings-unit:first-child>h2{display:none}
 .sim-path-bar .primary{flex:none;min-height:34px;padding:4px 12px;white-space:nowrap}
-.sim-path-guide{display:none}
-#sim-route-step:has(.sim-path-row) .sim-path-guide{display:block;margin:6px 0 10px}
 .sim-path-bar .sim-edit-tools>button{flex:1;white-space:normal}
 #sim-demo-note{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding-block:8px}
 #sim-demo-note p{flex:1 1 180px;margin:0}

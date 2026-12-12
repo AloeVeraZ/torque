@@ -385,9 +385,9 @@ function connectRetry({host,port},ms,stopped){
       limit=setTimeout(()=>{drop();end(()=>fail(Error(`Torque Debug did not open its port on the robot (${why}).`)));},ms);
     stopped?.then(()=>{drop();end(()=>ok(null));});attempt();});}
 // opMode: the one to run, by its exact name; any Torque Debug without it.
-function runDebug(host,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},limit=60*60e3,timeout=8000,socket=null,connect=null,opMode=null,startWait=20000}={}){
+function runDebug(host,{expectedSerial,onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},limit=60*60e3,timeout=8000,socket=null,connect=null,opMode=null,startWait=20000}={}){
   let finish=()=>{},stopping=false,sock=null,station=null,wantCamera=false,abandoned=false,confirmStop=false;const done=new Promise(r=>{finish=why=>{stopping=true;r(why);};});
-  const ended=session(host,async({ds,until})=>{
+  const ended=session(host,async({ds,until,sent})=>{
     // A stop ends any wait for the robot at once, so whatever comes after the stop finds this session over and is not reached by a stop of its.
     const step=(test,ms,message)=>Promise.race([until(test,ms,message),done]);let began=false;
     await step(s=>s.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});if(stopping){if(confirmStop)throw Error('Torque Debug stopped before the robot could confirm its state.');return done;}
@@ -401,7 +401,7 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},limit=6
     // is not up yet answers nothing, so the asking goes on.
     let ping=null,timer=null,offState=()=>{},asked=0,offFrame=ds.on('frame',bytes=>{onCamera(bytes);asked=0;if(wantCamera){asked=Date.now();ds.requestFrame();}});station=ds;const asking=setInterval(()=>{if(wantCamera&&Date.now()-asked>1000){asked=Date.now();ds.requestFrame();}},250);
     try{
-      const target=stopping?null:connect||(host==='usb'?{host:'127.0.0.1',port:(await usbForward()).debug}:{host:checkHost(host),port:DEBUG_PORT}),opened=target&&!stopping?await connectRetry(target,startWait,done):null;
+      const target=stopping?null:connect||(host==='usb'?{host:'127.0.0.1',port:(await usbForward({expectedSerial})).debug}:{host:checkHost(host),port:DEBUG_PORT}),opened=target&&!stopping?await connectRetry(target,startWait,done):null;
       if(opened){sock=opened.sock;sock.setNoDelay(true);
         let buffer='',first=true;
         const take=chunk=>{buffer+=chunk.toString('utf8');for(let i;(i=buffer.indexOf('\n'))>=0;){const line=buffer.slice(0,i);buffer=buffer.slice(i+1);if(!line)continue;let value;try{value=JSON.parse(line);}catch{continue;}
@@ -417,8 +417,11 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},limit=6
       if(sock&&!sock.destroyed){try{sock.write('X\n');}catch{}sock.end();setTimeout(()=>sock.destroy(),300);}
       // Asked to INIT and stopped before it said so: it still gets its stop. Given up on: nothing more goes to the robot, which may belong to someone else by now.
       if(!abandoned&&ds.connected()&&(began||ds.state.opModeState!=='stopped')&&(!confirmStop||ds.state.activeOpMode===mode)){
-        ds.stopOpMode();
-        await until(s=>s.opModeState==='stopped',3000,'The robot did not confirm STOP.').catch(e=>{if(confirmStop)throw e;});}
+        // A delayed STOP notification from the previous session can already have
+        // set the display to stopped. Keep the link open for this STOP's own ACK.
+        const stop=ds.stopOpMode();
+        await Promise.all([sent(stop,3000),until(s=>s.opModeState==='stopped'&&!s.pendingAction,3000,'The robot did not confirm STOP.')])
+          .catch(e=>{if(confirmStop)throw e;});}
       if(confirmStop&&(abandoned||!ds.connected()||ds.state.opModeState!=='stopped'))throw Error('The robot did not confirm STOP.');
     }
   },{timeout,socket});
@@ -535,7 +538,7 @@ const fixNote=fixed=>(fixed||[]).map(x=>{const names=x.moved.map(n=>`${n}.java`)
 // Uploads the export's files and builds them. A file the robot already has with other contents is kept on this computer
 // first (backupDir); files listed in keep are written only when the robot does not have them yet. remove: files of Deck's own
 // that this replaces, deleted first.
-const onBotClient=async host=>host==='usb'?new OnBotJava('127.0.0.1',{port:(await usbForward()).port}):new OnBotJava(host);
+const onBotClient=async(host,expectedSerial)=>host==='usb'?new OnBotJava('127.0.0.1',{port:(await usbForward({expectedSerial})).port}):new OnBotJava(host);
 // Just after a new configuration the robot restarts, and its web server may refuse a connection for a moment.
 async function webReady(client){for(let attempt=0;;attempt++){try{return await client.available();}catch(e){if(!['ECONNREFUSED','ECONNRESET'].includes(e.code)||attempt>=8)throw e;await delay(1000);}}}
 // The robot whose own network this computer is on, by the address it was given there: '192.168.43.1' (a Control Hub), '192.168.49.1' (a Robot
@@ -549,9 +552,9 @@ async function readFile(host,file,{client}={}){if(!client)client=await onBotClie
 function keepCopy(dir,name,text,backups){fs.mkdirSync(dir,{recursive:true});
   const last=fs.readdirSync(dir).filter(f=>f.endsWith('-'+name)).sort().at(-1);if(last&&fs.readFileSync(path.join(dir,last),'utf8')===text)return;
   const copy=path.join(dir,`${new Date().toISOString().replace(/[:.]/g,'-')}-${name}`);fs.writeFileSync(copy,text);backups.push(copy);}
-async function send(host,files,{keep=[],remove=[],retired=[],backupDir,onProgress=()=>{},client,fix=true,still=()=>true}={}){
+async function send(host,files,{expectedSerial,keep=[],remove=[],retired=[],backupDir,onProgress=()=>{},client,fix=true,still=()=>true}={}){
   const going=()=>{if(!still())throw Error('Torque left this page before the robot started.');};
-  if(!client)client=await onBotClient(host);
+  if(!client)client=await onBotClient(host,expectedSerial);
   const entries=Object.entries(files||{});if(!entries.length)throw Error('Nothing to send.');
   const backups=[],written=[],kept=[],cleared=[],uncleared=[];
   await webReady(client);
@@ -573,7 +576,7 @@ async function send(host,files,{keep=[],remove=[],retired=[],backupDir,onProgres
       // (a reply cut short by a dropped connection does not always show as one).
       if(await client.read(file)!==theirs)throw Error(`The robot gave two different copies of ${path.basename(file)}, so the connection is not steady. Nothing was written over it: try again.`);
       const copy=path.join(dir,`${stamp}-${path.basename(file)}`);fs.writeFileSync(copy,theirs);backups.push(copy);}
-    await client.save(file,text);written.push(path.basename(file));
+    going();await client.save(file,text);written.push(path.basename(file));
   }
   going();let result=await client.build({onProgress});const fixed=[];
   // A file of the team's that stops the build for a reason with one right answer is fixed, and it builds again (fixBuild).
@@ -725,12 +728,37 @@ async function usbCheck({run}={}){const steps=[];let version;try{version=await a
 // USB relay (20885, usbLink below: the Driver Station over the cable) and Deck Debug's port (20886) on four ports of this computer, kept while the hub stays plugged in: Send to robot uploads and
 // builds over it, and the robot's own dashboard opens on it, with this computer on any Wi-Fi.
 let usbPorts=null;
-async function usbForward({run}={}){
+async function usbForward({run,expectedSerial}={}){
   const listed=await usbList(run),ready=listed.find(x=>x[1]==='device');
   if(!ready)throw Error(listed.length?(listed[0][1]==='unauthorized'?'The Control Hub is on USB but has not allowed this computer yet: look for the prompt in the REV Hardware Client.':`The Control Hub on USB is ${listed[0][1]}.`):'No Control Hub on USB. Plug its USB-C port into this computer with a data cable (some cables only charge).');
-  const serial=ready[0];if(usbPorts?.serial===serial){try{if((await adb(['-s',serial,'forward','--list'],{run})).includes(`tcp:${usbPorts.port} tcp:8080`))return usbPorts;}catch{}}
-  const port=18000+3*Math.floor(Math.random()*600);
-  await Promise.all([[port,8080],[port+1,8081],[port+2,20885],[port+3,DEBUG_PORT]].map(([from,to])=>adb(['-s',serial,'forward',`tcp:${from}`,`tcp:${to}`],{run})));usbPorts={serial,port,link:port+2,debug:port+3};return usbPorts;}
+  const serial=ready[0];
+  if(expectedSerial&&serial!==expectedSerial)throw Error('The Control Hub on USB changed. Check the connected robot and send again.');
+  // ADB lists forwards for all devices. Keep the checked object across the await:
+  // a second connection may have changed the cache in the meantime.
+  const cached=usbPorts,remote=[8080,8081,20885,DEBUG_PORT];
+  if(cached?.serial===serial){
+    const text=await adb(['-s',serial,'forward','--list'],{run}).catch(()=>'');
+    const listed=text.trim().split(/\r?\n/).map(row=>row.trim().split(/\s+/));
+    if(remote.every((to,i)=>listed.some(([hub,from,end])=>hub===serial&&from==='tcp:'+(cached.port+i)&&end==='tcp:'+to)))return cached;
+  }
+  // OnBot's WebSocket must be adjacent to HTTP. Reserve a disjoint group and
+  // never replace another client's forwards, including a previous robot's.
+  for(let attempt=0;attempt<4;attempt++){
+    const port=18000+4*Math.floor(Math.random()*600),owned=[];
+    try{
+      for(const [i,to] of remote.entries()){
+        const local='tcp:'+(port+i);
+        await adb(['-s',serial,'forward','--no-rebind',local,'tcp:'+to],{run});
+        owned.push(local);
+      }
+      usbPorts={serial,port,link:port+2,debug:port+3};
+      return usbPorts;
+    }catch(error){
+      await Promise.all(owned.map(local=>adb(['-s',serial,'forward','--remove',local],{run}).catch(()=>{})));
+      if(attempt===3||!/rebind|already|in use|cannot bind/i.test(error.message))throw error;
+    }
+  }
+}
 // The Driver Station over the cable works on any Control Hub with nothing installed on it. ADB forwards TCP but not UDP,
 // so a small relay (src/usb-relay/DeckUsbRelay.java) runs on the hub as ADB's own unprivileged shell user, from a temporary
 // file that is deleted once it has started. It ends when the cable is pulled or Deck closes (its standard input closes).

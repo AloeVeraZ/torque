@@ -22,7 +22,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       // Chassis tuning lists its configured rows directly; Advanced tuning's procedures stay closed with no robot.
       assert.ok(await page.locator('#cal-imucal [data-fca-phases] li[data-phase=checks]').isVisible());
       assert.equal(await page.locator('#cal-imucal [data-fca-phases] li[data-phase]').count(),9);
-      await page.click('[data-chassis-reference] > summary');
+      await page.click('[data-robot-section=measurements]');
       const advanced=home.locator('[data-hardware-advanced]');
       if(await advanced.locator('[data-hardware-optional]').count())assert.ok(await advanced.locator('[data-hardware-optional]').isDisabled());
       await page.click('[data-robot-section=chassis]');
@@ -70,7 +70,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     {
       const auto=robotNav.getByRole('group',{name:'Automatic tuning'}),manual=robotNav.getByRole('group',{name:'Manual tuning'});
       assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis tuning']);
-      assert.deepEqual(await manual.locator('button:visible').allTextContents(),['Onboard camera']);
+      assert.deepEqual(await manual.locator('button:visible').allTextContents(),['Chassis tuning','Mechanisms','Onboard camera']);
       for(const width of [1280,800,390]){
         await page.setViewportSize({width,height:800});
         const a=await auto.boundingBox(),m=await manual.boundingBox();
@@ -78,7 +78,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
         assert.ok(await robotNav.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       }
       await page.setViewportSize({width:1280,height:800});
-      assert.equal(await robotNav.locator('button').count(),2);
+      assert.equal(await robotNav.locator('button').count(),4);
       await robotSub('chassis').click();
     }
     await shoot('robot-tuning-sections');

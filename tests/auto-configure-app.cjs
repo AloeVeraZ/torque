@@ -10,7 +10,7 @@ const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),{parseUsb}=require('../src/hub-usb.cjs'),RobotConfig=require('../ui/ftc/robot-config.js');
 const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/auto-configure');fs.mkdirSync(out,{recursive:true});
-const wait=ms=>new Promise(r=>setTimeout(r,ms)),SERIAL='24677c4269e7e709',ROBOT='127.0.0.9',RELAY_STATION='127.0.0.10',WIFI_STATION='127.0.0.11',HEX=fs.readFileSync(path.join(__dirname,'fixtures/uvc-a108-2240.hex'),'utf8');
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),SERIAL='24677c4269e7e709',RELAY_STATION='127.0.0.10',WIFI_STATION='127.0.0.11',HEX=fs.readFileSync(path.join(__dirname,'fixtures/uvc-a108-2240.hex'),'utf8');
 // FTC-zWL4's "Control Hub only", as read over ADB, with no webcam yet.
 const MEASURED=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <Robot type="FirstInspires-FTC">
@@ -48,6 +48,7 @@ const INSIDE=`3-1|05e3|0608|09|8538|480|3|2||USB2.0 Hub||100mA|e0|4|09/00/00/hub
 const ports=(...lines)=>parseUsb([INSIDE,...lines].join('\n'));
 const HUBS=[{serial:'(embedded)',modules:[{moduleAddress:173,isParent:true,imuType:'BHI260'},{moduleAddress:2,isParent:false,imuType:'NONE'},{moduleAddress:3,isParent:false,imuType:'NONE',revProductNumber:1120341}]}];
 (async()=>{
+  const ROBOT=await require('./fixtures/robocol-loopback.cjs').robotAddress('127.0.0.9');
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-auto-configure-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
   try{
@@ -56,6 +57,7 @@ const HUBS=[{serial:'(embedded)',modules:[{moduleAddress:173,isParent:true,imuTy
     // The virtual hub lives in the main process, beside what would have reached it. In place of ADB: where the relay listens, its files and its ports. The USB watch stays off: it watches this computer's real USB.
     await app.evaluate(async({app,BrowserWindow,ipcMain},{ROBOT,RELAY_STATION,WIFI_STATION,SERIAL,MEASURED,HUBS,list,HEX})=>{for(const w of BrowserWindow.getAllWindows())w.webContents.setBackgroundThrottling(false);
       const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json'),Sim=req('./tools/ftc-sim.cjs'),L=req('./src/robot-link.cjs'),H=req('./src/hub-usb.cjs'),{FtcSocket}=req('./src/ftc.cjs');
+      if(ROBOT==='127.0.0.1')req('./tests/fixtures/robocol-loopback.cjs').routeLoopback([ROBOT,RELAY_STATION,WIFI_STATION]);
       const robot=await Sim.startUdpRobot({address:ROBOT,configurations:[{name:'Control Hub only',xml:MEASURED}],active:'Control Hub only',hubs:HUBS,usb:[{serial:'Ucamera001',type:'WEBCAM'}],restartMs:2500}),relay=await Sim.startUsbRelay({robot:ROBOT,station:RELAY_STATION}),g=global.__hub={robot,relay,Sim,list,at:1,plugged:true,actions:{},landed:null};
       L.usbStatus=async()=>g.plugged?{found:true,serial:SERIAL}:{found:false,message:'Not plugged in.'};L.usbCheck=async()=>[{name:'Control Hub on USB-C',ok:true,detail:SERIAL}];L.usbLink=async()=>({link:relay.port,serial:SERIAL});L.usbControllerUp=async()=>true;L.rcHubs=async()=>[];{const current=L.debugCurrent;L.debugCurrent=(to,...rest)=>to==='usb'&&g.debugOn?Promise.resolve({current:true,opMode:'TorqueDebug-x'}):current(to,...rest);}
       L.readUsb=async()=>{if(!g.plugged)throw Error('No Control Hub on USB.');const files=Object.fromEntries(robot.sim.configurations.map(c=>[c.name,c.xml])),newest=robot.sim.configurations.at(-1)?.name;return {source:'usb',serial:SERIAL,configurations:Object.keys(files),active:robot.sim.restarting||g.guess?{name:newest,guessed:true}:{name:robot.sim.active},files};};

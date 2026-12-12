@@ -90,11 +90,15 @@ test('separate powered reference scales, one-step Undo and dependency invalidati
 });
 test('physical drive scale retains the common live robot identity of its four measured moves',()=>{
   const p=project();general(p);
+  p.calibration.chassis.byGeneral.physicalDriveKey='ABC123:test';
   const measured=trials(p).map(t=>({...t,physicalDriveKey:'ABC123:test'}));
   assert.equal(A.acceptDrive(p,measured).physicalDriveKey,'ABC123:test');
   assert.throws(()=>A.acceptDrive(p,[...measured.slice(0,3),{...measured[3],physicalDriveKey:'XYZ789:test'}]),/same connected robot/);
   assert.throws(()=>A.acceptDrive(p,[...measured.slice(0,3),trials(p)[3]]),/same connected robot/);
   assert.equal(A.driveCalibration(p).physicalDriveKey,'ABC123:test');
+  p.calibration.chassis.byGeneral.physicalDriveKey='new-wiring';
+  assert.equal(A.driveCalibration(p),null);
+  assert.throws(()=>A.acceptDrive(p,measured),/same connected robot/);
 });
 test('manual strafe, drift, incomplete channels and interrupted or inconsistent sets cannot replace an accepted record',()=>{
   const p=project();general(p);const good=trials(p),prev=A.acceptDrive(p,good),{input}=measure(p,'strafe',1);

@@ -188,10 +188,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     // A new intake added from a robot with a CAD is found in it at once, with no question answered: its side, box and parts.
     {const before=(await project()).mechanisms.intakes,ramp=before.findIndex(i=>i.kind==='ramp');await tile(`intake:${ramp}:0`);await page.click('[data-hero-remove]');await page.waitForTimeout(400);
       assert.equal((await project()).mechanisms.intakes.length,before.length-1,'the ramp is gone');
-      await page.click('#mech-add');await page.waitForSelector('#mech-add-dialog[open] .sim-mech-cat');await page.evaluate(()=>[...document.querySelectorAll('#mech-picker [data-m="add"][data-cat="game"]')].find(b=>/ intake biobuzz$/.test(b.dataset.find)).click());await page.waitForTimeout(800);
+      await page.click('#mech-add');await page.waitForSelector('#mech-add-dialog[open] .sim-mech-cat');await page.click('#mech-picker button[data-pick-cat="game"]');await page.click('#mech-picker [data-v="game:intake:ramp"]');await page.waitForTimeout(800);
       const now=(await project()).mechanisms.intakes,added=now.at(-1),was=before[ramp];
       assert.deepEqual([added.kind,added.sides,added.parts],[was.kind,was.sides,was.parts],'the same intake, found in the CAD');for(const k of ['reach','width','height'])assert.ok(Number.isFinite(added[k]),k);
-      assert.match(await page.locator('#mech-list-status').textContent(),/Torque found it in your CAD as “/);
+      assert.equal(await page.locator('#mech-list-status').textContent(),'Matched to CAD.');
       assert.match((await page.locator(`[data-worked="intake:${now.length-1}"]`).innerText()).trim(),/^(Change size and position|Done)$/);}
     // Everything a student reads is readable, light and dark.
     const contrast=()=>page.evaluate(()=>{const rgb=v=>{const m=v.match(/[\d.]+/g).map(Number);return m;},lum=([r,g,b])=>{const f=x=>{x/=255;return x<=.03928?x/12.92:((x+.055)/1.055)**2.4;};return .2126*f(r)+.7152*f(g)+.0722*f(b);},back=e=>{for(let n=e;n;n=n.parentElement){const c=rgb(getComputedStyle(n).backgroundColor);if(c.length<4||c[3]>.9)return c;}return [255,255,255];};

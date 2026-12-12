@@ -292,12 +292,12 @@ function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false,s
       return answer(q,yes?'yes':'no');},...more});
   return {run,robot,phases,asked,truth,said};}
 
-test('automatic-only checks leave unresolved observation pulses for Chassis tuning',async()=>{
+test('automatic-only checks leave unresolved observation pulses for Guided drive',async()=>{
   const s=setup({},{more:{automaticOnly:true,beforeObservation:()=>assert.fail('asked the observer'),onMove:()=>assert.fail('issued an observation pulse')}});
   const result=await s.run.go();
   assert.equal(result.ok,false);assert.equal(result.needsObserver,true);
   assert.ok(Object.values(result.checkResults).includes('blocked'));
-  assert.match(result.text,/Chassis tuning/);assert.deepEqual(s.asked,[]);
+  assert.match(result.text,/Manual tuning → Chassis tuning → Guided drive/);assert.deepEqual(s.asked,[]);
 });
 
 test('stopping at the observation prompt ends the check before its move',async()=>{

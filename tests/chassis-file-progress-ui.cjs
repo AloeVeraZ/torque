@@ -131,6 +131,10 @@ if(require.main===module)(async()=>{
     assert.match(await b.page.locator('[data-fca-rechecked]').innerText(),/passed using saved readings/i);
     if(process.env.DECK_SHOTS){await fs.mkdir(process.env.DECK_SHOTS,{recursive:true});await b.page.screenshot({path:path.join(process.env.DECK_SHOTS,'copied-file-offline.png')});}
     const imported=await b.page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId);
+    const shared=await b.page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).tuningId);
+    const original=JSON.parse(await fs.readFile(copied,'utf8'));
+    assert.equal(shared,original.tuningId||original.setupId,'the USB checkpoint key survives a file transfer');
+    assert.notEqual(imported,original.setupId,'file bindings remain local');
     await b.page.click('#sim-setup');await b.page.locator('#sim-setup-list [data-setup-id]:not([aria-selected=true])').first().click();
     await savedChecks(b.page).waitFor({state:'hidden'});
     await b.page.click('#sim-setup');await b.page.locator('#sim-setup-list [data-setup-id="'+imported+'"]').click();

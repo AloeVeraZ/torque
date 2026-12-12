@@ -35,7 +35,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.click('[data-cal-top=imucal]');
     assert.equal(await page.getAttribute('[data-cal-top=imucal]','data-here'),'');
     assert.equal((await page.textContent('[data-cal-top=imucal]')).trim(),'Robot');
-    const start=page.getByRole('button',{name:'Run All',exact:true});
+    const start=page.locator('#cal-imucal [data-fca=start]');
     const phasesExpected=['checks','wheels','corners','hub','moves','turn','xy','odometry','results'];
     assert.ok(await start.isVisible());
     assert.deepEqual(await page.locator('#cal-imucal [data-phase]').evaluateAll(rows=>rows.map(x=>x.dataset.phase)),phasesExpected);
@@ -46,6 +46,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // Only the fallback gets an observer: every answer comes from what the simulated robot actually did.
     const input=page.locator('dialog[data-fca-input][open]');
     async function run({automatic=false,cancelAtAnswer=false,replayFirst=false,recoverWrongAnswers=false}={}){
+      if(!automatic){await page.click('[data-robot-section=measurements]');await page.click('[data-hardware-guided]');}
       await start.click();await page.waitForSelector(P+'[data-fca=stop]');
       assert.equal(await page.locator('#cal-imucal [data-fca=start]').count(),0,'Stop replaces Run during tuning');
       let approvals=0,replays=0,recoveries=0,firstDialog=null,replayQuestion;const answers=[],questions=[],phases=new Set();

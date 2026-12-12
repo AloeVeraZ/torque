@@ -326,8 +326,12 @@ public class TorqueDebug extends LinearOpMode {
                 if (!motors.isEmpty()) { int m = turn % motors.size(); motorAmps[m] = motors.get(m).getCurrent(CurrentUnit.AMPS); motorReads[m]++; stall(m, now); }
                 // The sensor an IMU turning reads is its own while it runs: it reads it far more often than this would.
                 if (!i2c.isEmpty()) {
-                    int k = chassisPulse != null && !chassisPulse.done ? chassisPulse.sensor : turn % i2c.size();
-                    if (tt == null || k != tt.i2cIndex) { i2cLast[k] = i2cOn[k] == 0 || i2cOn[k] == -1 ? null : readI2c(k); i2cAt[k] = now; }
+                    // Keep the regular scan moving during a pulse. The separate odometry
+                    // board still needs fresh readings even when the Hub IMU is primary.
+                    int primary = chassisPulse != null && !chassisPulse.done ? chassisPulse.sensor : -1;
+                    int scan = turn % i2c.size();
+                    if (primary >= 0 && (tt == null || primary != tt.i2cIndex)) pollI2c(primary, now);
+                    if (scan != primary && (tt == null || scan != tt.i2cIndex)) pollI2c(scan, now);
                 }
                 if (battery != null && turn % 25 == 0) volts12 = battery.getVoltage();
                 turn++; loops++;
@@ -803,6 +807,10 @@ public class TorqueDebug extends LinearOpMode {
     }
 
     // ---- readings
+    void pollI2c(int k, long now) {
+        i2cLast[k] = i2cOn[k] == 0 || i2cOn[k] == -1 ? null : readI2c(k);
+        i2cAt[k] = now;
+    }
     String readI2c(int k) {
         HardwareDevice d = i2c.get(k);
         try {

@@ -851,15 +851,15 @@ handle('motionmodule',async(action,data)=>{
   throw Error('Unknown MotionModule action.');});
 // Files of an earlier Torque that tried its op modes hidden, no longer read.
 try{fs.rmSync(path.join(app.getPath('userData'),'torque-visible-op-modes.json'),{force:true});}catch{}
-async function debugInstall(data,overLink,usbOptions){const usb=data?.host==='usb',nobody=data?.noStart===true,here=()=>{if(competition&&data?.auto)throw Error('Competition mode pauses automatic Torque Debug connections.');if(!DEBUG_PAGES.has(state.page))throw Error('Torque left this page before the robot started.');},serial=usb?(await robotLink.usbForward()).serial:null;
+async function debugInstall(data,overLink,usbOptions){const usb=data?.host==='usb',nobody=data?.noStart===true,here=()=>{if(competition&&data?.auto)throw Error('Competition mode pauses automatic Torque Debug connections.');if(!DEBUG_PAGES.has(state.page))throw Error('Torque left this page before the robot started.');},serial=usb?(await robotLink.usbForward({expectedSerial:data.serial})).serial:null;
   if(data?.auto){here();
     if(nobody&&debugTrips()[serial])throw Error('Last time, the Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque will not put it back by itself. Press Try again to put it on once more.');
-    await overLink(o=>robotLink.debugIdle(data?.host,o),undefined,usbOptions);here();}
+    await overLink(o=>robotLink.debugIdle(data?.host,o),undefined,{...usbOptions,expectedSerial:serial});here();}
   if(serial&&!nobody)debugTrip(serial,false);
   // A new install takes today's name. Later connections reuse its installed name.
   await ownSwitch.idle();
   const before=usb?await robotLink.usbCrashes({serial}):undefined;
-  const built=await robotLink.send(data?.host,{[robotLink.DEBUG_FILE]:robotLink.debugSource()},{fix:false,retired:robotLink.RETIRED_FILES,still:()=>DEBUG_PAGES.has(state.page)&&!(competition&&data?.auto),backupDir:path.join(app.getPath('userData'),'robot-backups'),onProgress:(stage,file)=>emit('robot-link-progress',{stage,file})});
+  const built=await robotLink.send(data?.host,{[robotLink.DEBUG_FILE]:robotLink.debugSource()},{expectedSerial:serial,fix:false,retired:robotLink.RETIRED_FILES,still:()=>DEBUG_PAGES.has(state.page)&&!(competition&&data?.auto),backupDir:path.join(app.getPath('userData'),'robot-backups'),onProgress:(stage,file)=>emit('robot-link-progress',{stage,file})});
   if(built.built&&usb)debugWatch(before,serial,data?.target);
   return {...built,opMode:robotLink.debugName(),...(built.fixed?.length?{fixedNote:robotLink.fixNote(built.fixed)}:{}),...(built.built?{}:{problem:robotLink.buildProblem(built.errors)})};}
 // What waits while that runs: a save or a restart would look like a crash to the guard, and a build is not to be interrupted. Reading the hub's files and ports does neither.
@@ -1008,11 +1008,14 @@ async function robotLinkAction(action,data){
   if(action==='servo-test-set'){const us=Math.round(Number(data?.us));if(!(us>=0&&us<=2500))throw Error('A pulse must be 0 to 2500 µs.');if(!servoLive)return false;servoLive.us=us;servoLiveWrite();return true;}
   if(action==='debug-start'){
     if(competition&&data?.host!=='usb')throw Error(COMPETITION_WIFI);
-    const host=data?.host==='usb'?'usb':robotLink.checkHost(data?.host),socket=driveLink(host)||(host==='usb'?await new UsbFtcSocket(()=>robotLink.usbLink(usbOptions).then(f=>({port:f.link}))).open():null);
+    const host=data?.host==='usb'?'usb':robotLink.checkHost(data?.host);
+    const usb=host==='usb'?await robotLink.usbForward({expectedSerial:data.serial}):null;
+    if(usb&&bridge instanceof UsbFtcSocket&&cableHub?.serial&&cableHub.serial!==usb.serial)throw Error('The Control Hub on USB changed. Reconnect in Drive.');
+    const socket=driveLink(host)||(usb?await new UsbFtcSocket(()=>robotLink.usbLink({...usbOptions,expectedSerial:usb.serial}).then(f=>({port:f.link}))).open():null);
     // The page may have changed while the cable's link came up, and Live debug only runs while Setup, Calibrate or Simulate shows.
     if(!DEBUG_PAGES.has(state.page)||competition&&data?.auto){await socket?.close();throw Error('The session changed before Torque Debug could start.');}
     const session=data?.session??null,report=event=>emit('robot-link-debug',{...event,session});
-    const debug=robotLink.runDebug(host,{socket,opMode:typeof data?.opMode==='string'?data.opMode:null,onManifest:manifest=>report({manifest}),onFrame:frame=>report({frame}),onCamera:bytes=>report({camera:Uint8Array.from(bytes)})});robotDebug=debug;debug.session=session;debug.serial=data?.serial;debug.usb=host==='usb';debug.auto=data?.auto===true;
+    const debug=robotLink.runDebug(host,{socket,expectedSerial:usb?.serial,opMode:typeof data?.opMode==='string'?data.opMode:null,onManifest:manifest=>report({manifest}),onFrame:frame=>report({frame}),onCamera:bytes=>report({camera:Uint8Array.from(bytes)})});robotDebug=debug;debug.session=session;debug.serial=data?.serial;debug.usb=host==='usb';debug.auto=data?.auto===true;
     // Release the session after Stop or disconnect; the compiled tool stays on the hub.
     debug.ended.then(why=>{if(!debug.told)report({ended:why});},e=>{if(!debug.told)report({error:e.message});}).finally(()=>{if(robotDebug===debug)robotDebug=null;if(socket)void socket.close();});
     return true;}
@@ -1035,7 +1038,25 @@ async function robotLinkAction(action,data){
   if(action==='read-all')return readThrough(await overLink(o=>robotLink.readConfigurations(data?.host,o)));
   if(action==='activate')return overLink(o=>robotLink.activateConfiguration(data?.host,data?.name,o));
   if(action==='configure'){const saved=await overLink(o=>robotLink.writeConfiguration(data?.host,{name:data?.name,xml:data?.xml,replace:data?.replace===true},o));if(notesRobot)notesStore.set(notesRobot,data?.name,robotLink.notesOf(data?.xml));return saved;}
-  if(action==='send'){await ownSwitch.idle();sending++;try{return await robotLink.send(data?.host,data?.files,{keep:Array.isArray(data?.keep)?data.keep:[],backupDir:path.join(app.getPath('userData'),'robot-backups'),onProgress:(stage,file)=>emit('robot-link-progress',{stage,file})});}finally{sending--;}}
+  if(action==='send'){
+    await ownSwitch.idle();
+    if(sending||servoTest||robotCheck||robotDebug)throw Error('The robot is busy. Wait for the current operation to finish.');
+    sending++;
+    try{
+      // Use the same Hub that Export showed, even if a different one took its place while we waited.
+      const {host,ssid,serial}=data,usb=host==='usb';
+      if(usb&&!serial)throw Error('Reconnect the Control Hub before sending.');
+      if(!usb&&ssid)await refreshNetwork();
+      const still=()=>{
+        if(!usb&&ssid&&ssid!==currentNetwork?.ssid)throw Error('The Wi-Fi network changed. Check the robot and send again.');
+        return true;
+      };
+      still();
+      // Building also compiles the team's other files. Leave those files alone even if they fail.
+      return await robotLink.send(host,data.files,{expectedSerial:serial,still,fix:false,keep:Array.isArray(data.keep)?data.keep:[],
+        backupDir:path.join(app.getPath('userData'),'robot-backups'),onProgress:(stage,file)=>emit('robot-link-progress',{stage,file})});
+    }finally{sending--;}
+  }
   throw Error('Unknown robot action.');
 }
 handle('save',async input=>{

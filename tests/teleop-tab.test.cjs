@@ -133,11 +133,11 @@ test('the mechanisms are written into the TeleOp as their own devices and button
 });
 
 test('the TeleOp is written from the choices kept, and sent by itself only when it can be',async()=>{
-  let kept,sentNote=null,connected=false,busy='',visible=true;const sent=[],map={drive:'left',turn:'right'};
-  const o={box:{innerHTML:'',addEventListener(){},querySelector(){return null;}},T,chassis:()=>({...KINDS.swerve,...common}),map:()=>T.mapOf(map),setMap:(k,v)=>{map[k]=v;},swerve:()=>true,mechs:()=>MECHS,
+  let change,kept,sentNote=null,connected=false,busy='',visible=true;const sent=[],map={drive:'left',turn:'right'};
+  const o={box:{innerHTML:'',addEventListener(k,f){if(k==='change')change=f;},querySelector(){return null;}},T,chassis:()=>({...KINDS.swerve,...common}),map:()=>T.mapOf(map),setMap:(k,v)=>{map[k]=v;},swerve:()=>true,mechs:()=>MECHS,
     store:{get:()=>kept,set:v=>{kept=v;}},sent:{get:()=>sentNote,set:v=>{sentNote=v;}},send:async t=>{sent.push(t);return 'ok';},connected:()=>connected,busy:()=>busy,visible:()=>visible,saveFile:async()=>null,copy:async()=>{},values:()=>null};
   // What is kept is only what the lists allow.
-  assert.deepEqual(R.clean({pad:'gamepad9',auto:0,mechs:{a:{mode:'fly',a:'nose',b:'none',power:'x',posA:.25}}},T),{pad:'gamepad1',auto:true,mechs:{a:{b:'none',posA:.25}}});assert.equal(R.clean({auto:false},T).auto,false);
+  assert.deepEqual(R.clean({pad:'gamepad9',auto:0,mechs:{a:{mode:'fly',a:'nose',b:'none',power:'x',posA:.25}}},T),{pad:'gamepad1',mechs:{a:{b:'none',posA:.25}}});assert.equal(R.clean({auto:true},T).auto,undefined);
   const b=R.build(o);assert.equal(b.tele.file,'TorqueTeleOp.java');assert.equal(b.list.length,MECHS.length);assert.match(b.tele.source,/intake1Rollers\.setPower\(gamepad1\./);
   kept={pad:'gamepad2',auto:true,mechs:{'kin:lift':{mode:'off'}}};const b2=R.build(o);assert.match(b2.tele.source,/intake1Rollers\.setPower\(gamepad2\./);assert.doesNotMatch(b2.tele.source,/DcMotor lift/);
   // Until the team picks, the mechanisms share the driving's controller while they fit and start on a second one when they do not.
@@ -148,14 +148,17 @@ test('the TeleOp is written from the choices kept, and sent by itself only when 
   const ui=R.create(o),wait=ms=>new Promise(r=>setTimeout(r,ms));
   // The page opens on Driving, with the list beside it: the status of the send is on its tile, its words on its own page.
   ui.refresh();assert.match(o.box.innerHTML,/data-rt-view="drive" aria-pressed="true"/);assert.match(o.box.innerHTML,/<b>Send to robot<\/b><small>No robot connected<\/small>/);assert.doesNotMatch(o.box.innerHTML,/data-rt="send"/,'one thing at a time');
-  // With no robot, Export's own line says so (ui/simulation.js exportLink): the page says only that it goes once one is.
-  ui.show('send');assert.doesNotMatch(o.box.innerHTML,/No Control Hub is connected|Simulated<\/span>/);assert.match(o.box.innerHTML,/data-rt-status>It is sent automatically once a robot is connected\.</);assert.match(o.box.innerHTML,/data-rt="send" disabled/);await wait(1700);assert.equal(sent.length,0,'no robot: nothing is sent');
-  connected=true;busy='A check or a tune is running in Mechanisms.';ui.refresh();assert.match(o.box.innerHTML,/A check or a tune is running in Mechanisms\. It is sent when that is done/);await wait(1700);assert.equal(sent.length,0,'the robot is in use: it waits');
+  const enable=checked=>change({target:{dataset:{rtAuto:''},checked}});
+  ui.show('send');assert.doesNotMatch(o.box.innerHTML,/No Control Hub is connected|Simulated<\/span>/);assert.match(o.box.innerHTML,/data-rt-auto disabled data-disabled-reason="Connect the Control Hub/);assert.match(o.box.innerHTML,/data-rt="send" disabled/);await wait(1700);assert.equal(sent.length,0,'no robot: nothing is sent');
+  connected='A';ui.refresh();await wait(1700);assert.equal(sent.length,0,'imported automatic preference cannot upload');
+  enable(true);busy='A check or a tune is running in Mechanisms.';ui.refresh();assert.match(o.box.innerHTML,/A check or a tune is running in Mechanisms\. It is sent when that is done/);await wait(1700);assert.equal(sent.length,0,'the robot is in use: it waits');
   busy='';visible=false;ui.refresh();await wait(1700);assert.equal(sent.length,0,'the TeleOp tab is not showing: it waits');
   visible=true;ui.refresh();await wait(1800);assert.equal(sent.length,1,'then it goes by itself');assert.equal(sent[0].file,'TorqueTeleOp.java');assert.match(o.box.innerHTML,/On the robot as “Torque TeleOp”/);
   ui.refresh();await wait(1700);assert.equal(sent.length,1,'what is on the robot already is not sent again');
   map.spin='bumpers';ui.refresh();assert.match(o.box.innerHTML,/Changed since it was last sent/);await wait(1800);assert.equal(sent.length,2,'a change goes by itself too');assert.match(sent[1].source,/double spin = /);
-  kept={...kept,auto:false};map.lock='x';ui.refresh();await wait(1700);assert.equal(sent.length,2,'not when the team turned that off');
+  enable(false);map.lock='x';ui.refresh();await wait(1700);assert.equal(sent.length,2,'not when the team turned that off');
+  enable(true);connected='B';await wait(1700);ui.refresh();assert.equal(sent.length,2,'a pending change never goes to a different robot');
+  assert.doesNotMatch(o.box.innerHTML,/data-rt-auto checked|On the robot as/);
 });
 
 test('the TeleOp’s choices are kept with the calibration',()=>{

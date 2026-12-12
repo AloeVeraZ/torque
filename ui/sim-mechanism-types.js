@@ -288,7 +288,10 @@
   }
   // The motor a type is usually driven by, for "Add its motor": its kind, gearing and how it moves.
   function motorFor(id){const m=TYPES[id]?.motor;if(!m)return {kind:'dcmotor'};return {kind:m.kind,...(m.model?{model:m.model}:{}),...(m.transmission?{transmission:m.transmission.map(s=>({...s}))}:{}),...(m.response?{response:m.response}:{})};}
-  const grouped=()=>GROUPS.map(([id,name])=>({id,name,types:LIST.filter(t=>t.group===id)}));
+  // Drive wheels belong to the chassis. A mechanism cannot change it to swerve
+  // or turn itself into a fifth drive wheel through the type editor.
+  const grouped=({mechanismsOnly=false}={})=>GROUPS.map(([id,name])=>({id,name,
+    types:LIST.filter(t=>t.group===id&&(!mechanismsOnly||!['drive-wheel','swerve-steer','drop-wheels'].includes(t.id)))}));
   // A new part's name, for route actions ("Lift up", "Claw open", "Hood shoot"): what teams call it, else the type's
   // first words.
   const SHORT={'linear-slide':'Extendo',dr4b:'DR4B','four-bar':'Four-bar',v4b:'V4B',flywheel:'Flywheel',hood:'Hood','drone-launcher':'Launcher',feeder:'Feeder',

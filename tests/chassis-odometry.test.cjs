@@ -326,3 +326,18 @@ test('automatic readings require fresh evidence, the configured module and both 
   assert.match(O.automatic(p,hub({name:'wrong'})).result().text,/Setup → Configure/);
   assert.match(O.automatic(p,d).result().text,/both directions/);
 });
+
+test('automatic Pinpoint checks require status and distinct hardware samples on the device clock',()=>{
+  const p=project('fused'),d=hub(),a=O.automatic(p,d);
+  d.latest().frame.i[0].at=1800000000000;
+  const done=a.observe('cw');
+  d.feed(pin(0,0,-20));
+  done({dYaw:-20},[]);
+  assert.match(a.result().text,/did not update/);
+  const b=O.automatic(p,d),end=b.observe('ccw');
+  d.latest().frame.i[0].at+=20;
+  d.feed(pin());
+  end({dYaw:20},[]);
+  assert.equal(b.result().checks[0].agrees,true);
+  assert.match(O.automatic(p,hub({status:null})).result().text,/did not report its status/);
+});

@@ -137,3 +137,17 @@ test('a device’s model waits behind its card’s Change button, and is asked o
   assert.match(W.mechRowHtml(row,st,{slim:true,worked:'turret',open:true}),/data-worked-fields="turret">/,'shown while Change is open');
   const asked=W.mechRowHtml(row,st,{slim:true,worked:'turret',modelOnCard:true});assert.ok(asked.includes('data-wire-model')&&!asked.includes('data-worked-fields'),'on the card when not worked out');
 });
+
+test('Export carries Setup limits and known kit and USB concerns to the team',()=>{
+  const m=mech({shooter:{kit:'am-launcher-kit'}});
+  m.others=Array.from({length:6},(_,i)=>({name:'Spare '+i,kind:'servo'}));
+  const p=project(m,W.setHubCount(null,'expansion',2));
+  const usb={devices:[{name:'<camera>',legal:{ok:false,sure:true,rule:'R702',text:'Prohibited.'}},
+    {name:'uncertain',legal:{ok:false,sure:false,rule:'R708'}}]};
+  const html=W.competitionHtml(p,usb);
+  assert.match(html,/9 servos/);assert.match(html,/9 motors/);assert.match(html,/2 Expansion Hubs/);
+  assert.match(html,/am-5659/);assert.match(html,/R301/);assert.match(html,/&lt;camera&gt; \(R702\)/);
+  assert.doesNotMatch(html,/uncertain/);
+  m.enabled=false;assert.doesNotMatch(W.competitionHtml(p),/am-5659|9 servos|9 motors/);
+  assert.match(W.competitionHtml({controller:'motionmodule'}),/practice.*R701/);
+});

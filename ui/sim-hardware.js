@@ -245,6 +245,12 @@
       const list=k.list?mech?.[k.list]?.[k.index]:null,parts=Array.isArray(list?.parts)?list.parts:[],moved=k.kin?(act?.joint?[act.joint]:[]):jointsOf(role,n.setting);
       const row={key,label:n.label,role,family,kind,device:role==='pod'?'motor':n.device||kind,need:n.need||(n.device==='linear'?'servo':n.device),name:n.name,model,xmlType:role==='pod'?'Motor':xmlTypeOf(model,kind),...(n.setting?{setting:n.setting}:{}),
         ...(e.hub?{hub:e.hub,...(e.bus!==undefined?{bus:e.bus}:{port:e.port})}:{}),...(e.spm?{spm:e.spm}:{}),wired:!!e.hub,encoder,sensors:[],...(e.from?{from:e.from}:{}),...(moved.length?{joints:moved}:{}),...(parts.length?{parts}:{}),...extra};
+      if(role==='imu'){
+        const kind=robot.sensorPlace?.imu?.kind;
+        if(kind==='externalImu'||kind==='navx'||kind==='expansionHub'){
+          row.xmlType={externalImu:'RevExternalImu',navx:'KauaiLabsNavxMicro',expansionHub:'LynxEmbeddedIMU'}[kind];
+        }
+      }
       out.push(row);byKey.set(key,row);};
     for(const n of needs||[])add(n);
     if(!out.some(r=>r.role==='drive')){const slots=DRIVE_SLOTS[robot.drivetrain||'mecanum']||DRIVE_SLOTS.mecanum;
@@ -290,6 +296,7 @@
     if(/neverest/.test(s))return {kind:'dcmotor',model:/3\.7|orbital 3/.test(s)?'neverest-3-7':/60/.test(s)?'neverest-60':/40/.test(s)?'neverest-40':'neverest-20'};
     if(/torquenado/.test(s))return {kind:'dcmotor',model:'torquenado'};if(/maverick/.test(s))return {kind:'dcmotor',model:'studica-maverick'};
     const cr=/continuous|\bcr\b|cont\.? ?rot/.test(s),pick=(id,crId)=>({kind:cr&&crId?'crservo':'servo',model:cr&&crId?crId:id});
+    if(/2000-0025-0504|5[- ]turn.*super ?speed/.test(s))return pick('gobilda-5turn-super','gobilda-5turn-super-cr');
     if(/2000-0025-0002|torque servo|dual mode.*torque/.test(s))return pick('gobilda-torque','gobilda-torque-cr');
     if(/2000-0025-0004|super ?speed/.test(s))return pick('gobilda-superspeed','gobilda-superspeed-cr');
     if(/2000-0025-0003|speed servo|dual mode.*speed/.test(s))return pick('gobilda-speed','gobilda-speed-cr');
@@ -595,7 +602,7 @@
     // 2. The rest, devices before the sensors that may share their ports.
     const rest=list.filter(r=>!at(r)&&!(r.hub&&problems.some(x=>x.keys.includes(r.key)&&!x.keys[1])));
     for(const r of [...rest.filter(r=>r.role!=='sensor'),...rest.filter(r=>r.role==='sensor')]){
-      if(r.role==='imu'){const p={hub:'control',bus:0},o=clash(r,p);if(o)problems.push(portProblem('red',[o.key,r.key],`Control Hub I2C bus 0 has the hub’s own IMU; ${o.label} cannot go there.`));else take(r,p,false);continue;}
+      if(r.role==='imu'&&!['RevExternalImu','KauaiLabsNavxMicro'].includes(r.xmlType)){const p={hub:r.xmlType==='LynxEmbeddedIMU'?'expansion':'control',bus:0},o=clash(r,p);if(o)problems.push(portProblem('red',[o.key,r.key],`Control Hub I2C bus 0 has the hub’s own IMU; ${o.label} cannot go there.`));else take(r,p,false);continue;}
       const same=r.family==='motor'&&byName.get(r.name);if(same){assign[r.key]={...same,wired:false};continue;}
       // A sensor goes on the hub of what it measures; one on an encoder input first on that motor's own port (read through
       // its name) when the port counts in hardware or nothing else is free.
@@ -653,7 +660,7 @@
       if(count>8)out.push(problem('limit',sure.map(r=>r.key),`The robot has ${count} ${word}, and the game allows 8 (R503). Take ${count-8} off${fix}.`));
       else if(total>8)out.push({...problem('amber',all.filter(isGuess).map(r=>r.key),`Your CAD does not show what powers ${all.filter(isGuess).map(r=>lowerLabel(r.label)).join(', ')}. Pick a motor or servo for each.`),check:true});}
     // R701: a Control Hub and at most one Expansion Hub. A bench robot may have more, so it is a warning.
-    const exp=hubsOfKind(w.hubs,'expansion').length;if(exp>1)out.push(problem('amber',[],`${exp} Expansion Hubs work on the bench, but a competition robot may have only one with its Control Hub (R701).`));
+    const exp=hubsOfKind(w.hubs,'expansion').length;if(exp>1)out.push({...problem('amber',[],`${exp} Expansion Hubs work on the bench, but a competition robot may have only one with its Control Hub (R701).`),rule:'R701'});
     for(let n=1;n<=(w.hubs.spm||0);n++){const on=list.filter(r=>r.spm===n);if(on.length>SPM.ports)out.push(problem('amber',on.map(r=>r.key),`${on.length} servos go through Servo Power Module ${n}, which has ${SPM.ports} ports.`));}
     const seen=new Set(out.map(p=>p.text));for(const p of plan(list,w).problems)if(!seen.has(p.text)){seen.add(p.text);out.push(p);}
     return out;
@@ -672,6 +679,7 @@
   // port 2; its feedback wire on analog port 0 tells where shooter 1 hood is."). Pass rows from placed() for planned ports.
   function explain(row,wiring){
     if(!row)return '';const w=wiring?sanitizeWiring(wiring)||EMPTY():null,md=MODELS[row.model],sm=SENSOR_MODELS[row.model],where=row.hub?portLabel(row,row.family,w)+(row.spm?`, through Servo Power Module ${row.spm} (6 V)`:''):'',at=where?` on ${where}`:': Torque picks its port';
+    if(row.role==='imu'&&row.xmlType)return `${row.label} "${row.name}": ${row.xmlType} on ${row.hub||'an unassigned hub'}, I2C bus ${row.bus??'unassigned'}.`;
     if(row.role==='imu')return `${row.label} "${row.name}": the Control Hub’s own IMU, on I2C bus 0. It tells which way the robot faces.`;
     if(row.role==='sensor'){const what=lower(String(row.label).split(':')[0]),via=row.via?` It is read through "${row.via}", the motor on that port.`:'';
       return `${sm?.short||'Sensor'} "${row.name}"${at}. It tells ${(TELLS[row.use]||TELLS.position)(what)}.${via}`;}

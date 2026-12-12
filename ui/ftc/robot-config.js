@@ -154,6 +154,7 @@
   const modelTag=id=>{if(!id)return undefined;try{const H=globalThis.DeckHardware||(typeof require==='function'?require('../sim-hardware.js'):null);return H?.MODELS?.[id]?.xmlType;}catch{return undefined;}};
   function tagFor(add){
     const own=add.xmlType||modelTag(add.model);
+    if(add.device==='imu'&&IMUS.has(own))return own;
     if(add.device==='servo'||add.device==='linear')return own==='ServoFullRange'||add.fullRange||Array.isArray(add.pwm)&&add.pwm[0]===500&&add.pwm[1]===2500?'ServoFullRange':'Servo';
     if(add.device==='crservo')return CRSERVOS.has(own)?own:'ContinuousRotationServo';
     if(SENSOR_TAGS[add.device])return own&&kindOf(own)===kindOf(SENSOR_TAGS[add.device])?own:SENSOR_TAGS[add.device];
@@ -179,15 +180,19 @@
   // A device Setup put on a port (wired: {hub: control|expansion|servoHub|<address>, port|bus}) goes there first, or is
   // a problem when another device has it or the robot lacks that hub; the rest go around them. Drive motors go on the
   // parent hub first and other motors on another hub first, as teams usually wire them; servos and sensors go on the
-  // parent hub first, sensors from I2C bus 1 (bus 0 has the hub's IMU). The IMU is the parent hub's own. A name listed
+  // parent hub first, sensors from I2C bus 1 (bus 0 has the hub's IMU). An IMU defaults to the parent hub’s own unless Setup explicitly selected another board. A name listed
   // twice (an odometry pod read through its drive motor's port) gets one port.
   function planPorts(adds,{modules,devices=[]}){
     const used=new Map(),assignments=[],problems=[],seen=new Set(),parent=hubOrder(modules.filter(m=>!m.servoHub))[0],fixed=new Map(),failed=new Set();
     for(const d of devices)for(const key of portsTaken(d))used.set(key,d.name);
     if(!parent)return {assignments,problems:['The robot configuration has no Control Hub or Expansion Hub.']};
-    for(const add of adds){if(!add.wired||typeof add.wired!=='object'||add.device==='imu'||fixed.has(add.name)||failed.has(add.name))continue;
+    for(const add of adds){
+      const separateImu=add.device==='imu'&&['RevExternalImu','KauaiLabsNavxMicro','LynxEmbeddedIMU'].includes(add.xmlType);
+      if(separateImu&&!add.wired){problems.push(`${add.label}: select its I2C bus in Setup → Configure.`);failed.add(add.name);continue;}
+      if(!add.wired||typeof add.wired!=='object'||add.device==='imu'&&!separateImu||fixed.has(add.name)||failed.has(add.name))continue;
       const family=portFamily(add.device),module=hubFor(add.wired.hub,modules),i2c=family==='i2c',port=i2c?add.wired.bus??add.wired.port:add.wired.port,at=module?(i2c?{module,port:0,bus:port}:{module,port}):null;
       if(!module){problems.push(`${add.label}: Setup has it on ${hubWord(add.wired.hub)||`hub ${add.wired.hub}`}, which the robot does not have.`);failed.add(add.name);continue;}
+      if(i2c&&module.servoHub){problems.push(`${add.label}: ${module.name} has no I2C buses.`);failed.add(add.name);continue;}
       const n=i2c?PORTS.i2c:module.servoHub?(family==='servo'?PORTS.servo:0):PORTS[family]||0;
       if(!(Number.isInteger(port)&&port>=0&&port<n)){problems.push(`${add.label}: ${module.name} has no ${i2c?'I2C bus':family+' port'} ${port}.`);failed.add(add.name);continue;}
       if(!i2c&&!portsOf(family,module,add,false).includes(port)){problems.push(`${add.label}: ${add.channels==='even'?'it reads only on even analog channels (0 and 2)':'it reads only on odd digital channels (1, 3, 5 and 7)'}; Setup has it on ${portLabel({...at,device:add.device})}.`);failed.add(add.name);continue;}

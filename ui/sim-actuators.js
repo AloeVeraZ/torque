@@ -29,6 +29,7 @@
     s('gobilda-torque','goBILDA 2000 Dual Mode servo, Torque (2000-0025-0002)',{short:'goBILDA Torque servo',range:300,speed:per60(.2),torque:kg(21.6),cr:'gobilda-torque-cr'}),
     s('gobilda-speed','goBILDA 2000 Dual Mode servo, Speed (2000-0025-0003)',{short:'goBILDA Speed servo',range:300,speed:per60(.09),torque:kg(9.3),cr:'gobilda-speed-cr'}),
     s('gobilda-superspeed','goBILDA 2000 Dual Mode servo, Super Speed (2000-0025-0004)',{short:'goBILDA Super Speed servo',range:300,speed:per60(.043),torque:kg(4.7),cr:'gobilda-superspeed-cr'}),
+    s('gobilda-5turn-super','goBILDA 2000 5-Turn Super Speed (2000-0025-0504)',{short:'goBILDA 5-Turn Super Speed',range:1800,speed:230*6,torque:kg(4.7),cr:'gobilda-5turn-super-cr'}),
     s('gobilda-5turn','goBILDA 2000 5-Turn servo (2000-0025-0503)',{short:'goBILDA 5-Turn servo',range:1800,speed:per60(.09),torque:kg(9.3)}),
     s('axon-max','Axon MAX MK2 (or MAX+)',{short:'Axon MAX',range:350,speed:per60(.115),torque:kg(34),cr:'axon-max-cr',feedback:'analog'}),
     s('axon-mini','Axon MINI MK2 (or MINI+)',{short:'Axon MINI',range:350,speed:per60(.09),torque:kg(25),cr:'axon-mini-cr',feedback:'analog'}),
@@ -57,6 +58,7 @@
   const c=(id,name,o)=>({id,name,kind:'crservo',xmlType:'ContinuousRotationServo',...o});
   const CRSERVOS=[
     c('gobilda-torque-cr','goBILDA Torque servo, continuous mode',{short:'goBILDA Torque (continuous)',rpm:rpmOf(.2),torque:kg(21.6)}),
+    c('gobilda-5turn-super-cr','goBILDA 5-Turn Super Speed, continuous mode (2000-0025-0504)',{short:'goBILDA 5-Turn Super Speed (continuous)',rpm:230,torque:kg(4.7)}),
     c('gobilda-speed-cr','goBILDA Speed servo, continuous mode',{short:'goBILDA Speed (continuous)',rpm:rpmOf(.09),torque:kg(9.3)}),
     c('gobilda-superspeed-cr','goBILDA Super Speed servo, continuous mode',{short:'goBILDA Super Speed (continuous)',rpm:rpmOf(.043),torque:kg(4.7)}),
     c('axon-max-cr','Axon MAX, continuous mode',{short:'Axon MAX (continuous)',rpm:rpmOf(.115),torque:kg(34),feedback:'analog'}),
@@ -142,6 +144,16 @@
   // rack or screw between them) is taken to cover that travel in its whole sweep (a servo from 0 to 1) or half a turn.
   // states: the part's named positions; a servo's center is set so they sit in the middle of its sweep (a virtual
   // four-bar's 0° to 180° fits a 315° servo from 0.21 to 0.79).
+  // Configuration names belong to the robot, even when two outputs move together.
+  function freeDevice(actuators,base){
+    const names=new Set(actuators.flatMap(a=>[a.device,a.device2,...(a.more||[]).map(d=>d.device)]).filter(Boolean).map(n=>n.toLowerCase()));
+    let name=base.slice(0,40),n=2;
+    while(names.has(name.toLowerCase())){
+      const suffix=String(n++);
+      name=(base.replace(/\d+$/,'')||'device').slice(0,40-suffix.length)+suffix;
+    }
+    return name;
+  }
   function create({id,joint,name,spec={},speed=90,travel=null,states=null}={}){
     const kind=spec.kind||'servo',model=spec.model||DEFAULT[kind]||null;
     const a={id,name:name||id,joint,kind,mode:'position',speed,device:camel(name),...(spec.transmission?{transmission:spec.transmission.map(st=>({...st}))}:{}),...(spec.response?{response:spec.response}:{})};
@@ -166,5 +178,5 @@
     if(md.kind==='servo'||md.kind==='linear'){const per=perUnit(a);return `${md.short}: ${+per.toFixed(md.kind==='linear'?2:1)}${md.kind==='linear'?' in':'°'} from position 0 to 1 with these pulses${sp?`, about ${+sp.toFixed(1)} ${unit}/s at the part`:''}.`;}
     if(md.kind==='crservo')return `${md.short}: about ${md.rpm} rpm at full power${sp&&Math.abs(ratioOf(a))!==1?`, ${+sp.toFixed(1)} ${unit}/s at the part`:''}.`;
     return `${md.short}: ${md.cpr} counts a turn, ${+(countsPer(a)).toFixed(2)} counts per ${unit==='in'?'inch':'degree'} of the part, up to about ${+sp.toFixed(1)} ${unit}/s with no load.`;}
-  return {PWM,KINDS,SERVOS,CRSERVOS,LINEARS,MOTORS,MODELS,ALL,DEFAULT,of,servo,perUnit,position,valueAt,limits,countsPer,ticks,speedOf,withModel,create,travelOf,device,describe,camel};
+  return {at,PWM,KINDS,SERVOS,CRSERVOS,LINEARS,MOTORS,MODELS,ALL,DEFAULT,of,servo,perUnit,position,valueAt,limits,countsPer,ticks,speedOf,withModel,create,freeDevice,travelOf,device,describe,camel};
 });

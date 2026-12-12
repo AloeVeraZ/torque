@@ -25,10 +25,10 @@
     if(!row||SKIP.includes(row.role))return null;
     const sensors=Array.isArray(row.sensors)?row.sensors:[],pos=sensors.find(s=>s.use==='position'&&POSITION.includes(s.kind)),vel=sensors.find(s=>s.use==='velocity'),home=sensors.find(s=>s.use==='home');
     const own={kind:'motorEncoder'},servo=row.kind==='servo'||row.kind==='linear',u=unit||(pos&&LINEAR.includes(pos.kind)?'in':'deg');
-    if(row.role==='flywheel'||vel||row.role==='drive'&&row.encoder)return {kind:'velocity',sensor:vel||own,wrap:false,unit:'rpm'};
+    if(row.role==='flywheel'&&row.encoder!==false||vel||row.role==='drive'&&row.encoder)return {kind:'velocity',sensor:vel||own,wrap:false,unit:'rpm'};
     if(servo)return pos?{kind:'servo',sensor:pos,wrap:false,unit:u}:{kind:home?'home':'endpoints',sensor:home||null,wrap:false,unit:u};
     if(pos||row.encoder&&row.role!=='roller')return {kind:'position',sensor:pos||own,wrap:wrap||row.role==='steer',unit:u};
-    if(row.role==='roller'&&row.kind==='dcmotor')return {kind:'velocity',sensor:own,wrap:false,unit:'rpm'};
+    if(row.role==='roller'&&row.kind==='dcmotor'&&row.encoder!==false)return {kind:'velocity',sensor:own,wrap:false,unit:'rpm'};
     if(home)return {kind:'home',sensor:home,wrap:false,unit:u};
     return {kind:'timed',sensor:null,wrap:false,unit:u};}
   // ---- templates and gates -------------------------------------------------------------------------------------------
@@ -66,9 +66,9 @@
   // The template a mechanism gets: its type's, unless its feedback says otherwise.
   function templateOf(type,feedback){
     const base=TYPE_TEMPLATE[type]||'T2',k=feedback?.kind;if(!k||base==='T6'||base==='T7')return base;
+    if(k==='servo')return 'T4';
     if(['T1','T2','T3'].includes(base)&&(k==='timed'||k==='endpoints'||k==='home'))return 'T5';
-    if(base==='T4')return k==='servo'?'T4':k==='position'?'T2':'T5';
-    if(base==='T5')return k==='servo'?'T4':k==='position'?'T2':'T5';
+    if(base==='T4'||base==='T5')return k==='position'?'T2':'T5';
     if(base==='T3'&&k==='position')return 'T3';
     return base;}
   // Where each gate stands for one mechanism: pass, stale (passed, then something it depends on changed), todo, locked
@@ -95,6 +95,24 @@
     const cpr=t.cpr>0?t.cpr:1,ratio=t.ratio>0?t.ratio:1,per=finite(t.perTurn)&&t.perTurn?t.perTurn:360;return u*cpr*ratio/per;}
   // Units an output turn makes: a pivot's 360°, or a spool's circumference (diameter in mm) times its cascade stages.
   const perTurnOf=({unit='deg',spoolMm,stages=1})=>unit==='mm'&&spoolMm>0?Math.PI*spoolMm*Math.max(1,stages):360;
+  // Counts refer to the motor output shaft. Only include transmission stages after that shaft.
+  // The direction check determines the sign. A lead screw has the same travel as a spool of lead / π diameter.
+  function setupTransform(actuator,model,{linear=false,velocity=false}={}){
+    const cpr=actuator?.cpr??model?.cpr,stages=actuator?.transmission||[];
+    if(!(cpr>0))return null;
+    let ratio=1,spoolMm;
+    for(const stage of stages){
+      if(stage.kind==='gearbox')ratio*=stage.ratio;
+      else if(stage.kind==='belt')ratio*=stage.driven/stage.driver;
+      else if(['spool','rack','screw'].includes(stage.kind)&&!spoolMm)spoolMm=25.4*(stage.kind==='screw'?stage.lead/Math.PI:stage.diameter);
+      else return null;
+    }
+    if(linear!==!!spoolMm||velocity&&linear)return null;
+    if(!stages.length&&!linear)ratio=Math.abs(actuator?.ratio??1);
+    if(!finite(ratio)||ratio<=0)return null;
+    const t={cpr,ratio,unit:velocity?'rpm':linear?'mm':'deg',...(linear?{spoolMm,stages:1}:{})};
+    return {...t,perTurn:velocity?60:perTurnOf(t)};
+  }
   // ---- fits -----------------------------------------------------------------------------------------------------------
   function fitLine(xs,ys){const n=Math.min(xs.length,ys.length);if(n<2)return null;let mx=0,my=0;for(let i=0;i<n;i++){mx+=xs[i];my+=ys[i];}mx/=n;my/=n;
     let sxx=0,sxy=0,syy=0;for(let i=0;i<n;i++){const dx=xs[i]-mx,dy=ys[i]-my;sxx+=dx*dx;sxy+=dx*dy;syy+=dy*dy;}if(!sxx)return null;
@@ -215,6 +233,17 @@
   // A short stable hash of what a gate depended on.
   function hash(value){const s=JSON.stringify(value)??'';let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h.toString(36);}
   // project.calibration as stored: plain numbers, short strings, booleans, small arrays and objects, nothing else.
+  // Match the precision of saved measurements before hashing. Zeroing changes G4 onward, not the G3 scale.
+  function unitDeps(device,transform,setup){
+    const measured=clean(transform||{}),{offset,...scale}=measured;
+    const dep=t=>hash([device,t,...(setup?[clean(setup)]:[])]);
+    return {scale:dep(scale),units:dep(measured)};
+  }
+  // Match only the selected sensor. Velocity can settle back to zero after a pulse, while position retains the move.
+  function pulseReading(changes,key){
+    if(!key)return null;
+    return changes.find(c=>c.key===key)||changes.find(c=>key.endsWith(':vel')&&c.key===key.slice(0,-3)+'pos')||null;
+  }
   function clean(v,depth=0){
     if(typeof v==='number')return finite(v)?+clamp(v,-1e9,1e9).toPrecision(8):undefined;if(typeof v==='boolean')return v;
     if(typeof v==='string')return v.length<=200?v:v.slice(0,200);if(depth>5||v===null||typeof v!=='object')return undefined;
@@ -276,5 +305,5 @@
     return {mechs:body,lens:lenses};}
   function constants(list,{packageName='org.firstinspires.ftc.teamcode',className='DeckCalibration',when='',lens}={}){const c=constantLines(list,{lens});
     return `package ${packageName};\n\n/** Calibrated in Torque${when?` (${when})`:''}. Units are each mechanism's own (degrees or mm); gains are power per unit. */\npublic final class ${className} {\n    private ${className}() {}\n\n${[c.mechs,c.lens].filter(Boolean).join('\n\n')}\n}\n`;}
-  return {KINDS,GATES,TEMPLATES,TYPE_TEMPLATE,ILLEGAL,feedbackOf,templateOf,gateStates,toUnits,toRaw,perTurnOf,fitLine,holdBand,velocityFit,ratioFit,stepInfo,threshold,shortest,simulate,suggest,topSpeed,settleOf,simValues,simValueAt,simWrite,simMeasured,hash,sanitize,constants,constantLines};
+  return {KINDS,GATES,TEMPLATES,TYPE_TEMPLATE,ILLEGAL,feedbackOf,templateOf,gateStates,toUnits,toRaw,perTurnOf,setupTransform,unitDeps,pulseReading,fitLine,holdBand,velocityFit,ratioFit,stepInfo,threshold,shortest,simulate,suggest,topSpeed,settleOf,simValues,simValueAt,simWrite,simMeasured,hash,sanitize,constants,constantLines};
 });

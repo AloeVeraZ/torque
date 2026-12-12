@@ -8,7 +8,8 @@ window.DeckSim3D={create(host,options){
   options=options||{};const video=!!options.video;let W=options.width||1280,H=options.height||720;
   if(!video)host.classList.add('busy-host');host.innerHTML='<div class="sim-3d-canvas"></div><div class="sim-field-cube view-cube" aria-label="Field view cube"></div><p class="sim-3d-note hint" id="sim-3d-note"></p>';
   const box=host.querySelector('.sim-3d-canvas'),note=host.querySelector('#sim-3d-note');
-  let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:!!video});}catch{if(video)throw Error('Run videos need WebGL, which this device did not provide.');note.textContent='3D needs WebGL, which this device did not provide.';return {setField(){},setModel(){},update(){},resize(){},dispose(){}};}
+  let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:!!video});}catch{throw Error(video?'Run videos need WebGL, which this device did not provide.':'3D needs WebGL.');}
+  if(!video&&options.onUnavailable)renderer.domElement.addEventListener('webglcontextlost',()=>{if(!disposed)options.onUnavailable('The 3D view lost its graphics connection.');},{once:true});
   renderer.setPixelRatio(video?1:Math.min(2,devicePixelRatio||1));box.append(renderer.domElement);if(video)renderer.setSize(W,H,false);
   // Shader errors are not read back: each check waits for the GPU process, and the shaders are three.js's own.
   // PCF shadows: this three.js replaces PCFSoftShadowMap with PCFShadowMap at the first shadow pass, which threw away
@@ -49,17 +50,56 @@ window.DeckSim3D={create(host,options){
     if(key!==fieldKey){fieldKey=key;const sequence=++fieldSequence,temporary=new THREE.Group();clear(fieldGroup);visual=null;clear(ballsHost);ballMeshes.clear();clear(elementMarkers);ballWires.clear();host.dataset.fieldReady='';host.setAttribute('aria-busy','true');
       controls?.target.set(cx,cy,4);camera.position.set(cx,cy-span*1.1,span*1.05);fieldBox={x0:b.x0-4,x1:b.x1+4,y0:b.y0-4,y1:b.y1+4,z:Math.min(24,span*.15)};if(controls)controls.maxDistance=span*3;fitCamera(HOME);sun.target.position.set(cx,cy,0);scene.add(sun.target);controls?.update();
       try{const next=await window.DeckFieldArt.build3d(temporary,info,THREE,L,{surface:color('--surface').lerp(color('--muted'),.18),line:color('--line-strong')},{own:!!video});if(disposed||sequence!==fieldSequence)return;fieldGroup.add(...temporary.children);visual=next;host.dataset.fieldReady=info.field;host.setAttribute('aria-busy','false');}
-      catch(e){if(sequence===fieldSequence){fieldKey='';note.textContent='Field model could not load: '+e.message;host.setAttribute('aria-busy','false');}return;}}
+      catch(e){if(sequence===fieldSequence){fieldKey='';note.textContent='Field model could not load: '+e.message;host.setAttribute('aria-busy','false');options.onUnavailable?.(note.textContent);}return;}}
     note.textContent=!info?'':info.physics==='3d'?'3D physics':'Flat (2D) physics, shown in 3D';
     lastOverlay='';trailKey='';trailMaterials.themed=false;estimateLine.material.color.copy(color('--warning'));robotModel();warm();schedule();
   }
   function robotModel(){
     clear(robotGroup);
     if(body){const c=body.clone();c.userData.keep=true;robotGroup.add(c);return;}
-    const f=info?.footprint||{front:10.5,rear:7.5,half:9},len=f.front+f.rear;
-    const chassis=new THREE.Mesh(new THREE.BoxGeometry(len,2*f.half,5),new THREE.MeshStandardMaterial({color:color('--text'),roughness:.6}));chassis.position.set((f.front-f.rear)/2,0,3);
-    const nose=new THREE.Mesh(new THREE.ConeGeometry(2.4,5,3),new THREE.MeshStandardMaterial({color:color('--accent')}));nose.rotation.z=-Math.PI/2;nose.position.set(f.front-3,0,6.2);
-    robotGroup.add(chassis,nose);
+    robotGroup.add(mecanumFrame(info?.footprint||{front:10.5,rear:7.5,half:9}));
+  }
+  // No CAD. Draw a mecanum chassis and its heading within the same collision footprint
+  // as the planner. The ghost and the running robot share the same geometry.
+  function mecanumFrame(f,ghost){
+    const group=new THREE.Group(),len=f.front+f.rear,mid=(f.front-f.rear)/2;
+    const paint=(token,blend=0)=>ghost?.fill||new THREE.MeshStandardMaterial({
+      color:color(token).lerp(color('--surface'),blend),roughness:.62
+    });
+    const rail=paint('--text',.28),motor=paint('--muted'),deck=paint('--surface'),rubber=paint('--text'),accent=paint('--accent');
+    const part=(geometry,mat,x,y,z)=>{
+      const mesh=new THREE.Mesh(geometry,mat);mesh.position.set(x,y,z);group.add(mesh);
+      if(ghost){const edge=new THREE.LineSegments(new THREE.EdgesGeometry(geometry,35),ghost.edge);edge.position.copy(mesh.position);group.add(edge);}
+      return mesh;
+    };
+    const box=(l,w,h,...rest)=>part(new THREE.BoxGeometry(l,w,h),...rest);
+    const r=Math.min(2.05,len*.19,f.half*.32),t=.86*r,span=f.half-t;
+    box(len*.86,span*1.9,.16*r,deck,mid,0,r*.75);
+    for(const side of [-1,1]){
+      box(len,t*.55,r,rail,mid,side*(span-.3*t),r);
+      box(t*.62,span*2,r,side===1?accent:rail,mid+side*(len/2-t*.31),0,r);
+      for(const end of [-1,1]){
+        const x=mid+end*(len/2-1.25*r),y=side*(f.half-t/2);
+        part(new THREE.CylinderGeometry(.46*r,.46*r,span*.52,12),motor,x,side*span*.57,r*1.27);
+        part(new THREE.CylinderGeometry(.76*r,.76*r,t*.84,16),rubber,x,y,r);
+        part(new THREE.CylinderGeometry(.38*r,.38*r,t,12),accent,x,y,r);
+        if(!ghost)for(let i=0;i<10;i++){
+          const a=i*Math.PI/5,dx=Math.cos(a),dz=Math.sin(a);
+          const roller=part(new THREE.SphereGeometry(1,8,6),motor,x+dx*r*.78,y,r+dz*r*.78);
+          roller.scale.set(.21*r,t*.56,.21*r);
+          roller.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(-dz*end*side,1,dx*end*side).normalize());
+        }
+      }
+    }
+    box(len*.32,span*.85,.75*r,rail,mid-len*.18,0,1.24*r);
+    box(len*.24,span*.62,.1*r,deck,mid-len*.18,0,1.64*r);
+    // Two short bars form the forward chevron, visible even from overhead.
+    for(const side of [-1,1]){
+      const mark=box(.23*len,.38*r,.2*r,accent,mid+len*.2,side*.073*len,1.73*r);
+      mark.rotation.z=-side*.7;
+      if(ghost)group.children.at(-1).rotation.copy(mark.rotation);
+    }
+    return group;
   }
   // A new body joins the scene once its shaders have compiled in the background, so a view on screen never stalls on them.
   function setModel(holder){
@@ -157,17 +197,6 @@ window.DeckSim3D={create(host,options){
     const outline=new THREE.BufferGeometry();outline.setAttribute('position',new THREE.BufferAttribute(lines,3));
     group.add(cube,new THREE.LineSegments(outline,look.edge));return group;
   }
-  // A pushbot: two rails and cross members, four wheels, a deck and an arm, sized to the footprint.
-  function pushbot(f,look){
-    const group=new THREE.Group(),len=f.front+f.rear,w=2*f.half,mid=(f.front-f.rear)/2;
-    const part=(geometry,x,y,z,turn)=>{const mesh=new THREE.Mesh(geometry,look.fill),edges=new THREE.LineSegments(new THREE.EdgesGeometry(geometry,30),look.edge);for(const o of [mesh,edges]){o.position.set(x,y,z);if(turn)o.rotation.set(...turn);}group.add(mesh,edges);};
-    for(const s of [-1,1])part(new THREE.BoxGeometry(len,1.5,2),mid,s*(f.half-1.5),3);
-    for(const s of [-1,1])part(new THREE.BoxGeometry(1.5,w-4.5,2),mid+s*(len/2-.75),0,3);
-    part(new THREE.BoxGeometry(len-3,w-4.5,.3),mid,0,2.2);
-    for(const sx of [-1,1])for(const sy of [-1,1])part(new THREE.CylinderGeometry(2,2,1.2,10),mid+sx*(len/2-3.2),sy*(f.half-.6),2);
-    part(new THREE.BoxGeometry(1.5,1.5,10),mid-len*.2,0,7.2);part(new THREE.BoxGeometry(len*.55,1.2,1.2),mid-len*.2+len*.27,0,12.2);part(new THREE.BoxGeometry(1.2,4,3),mid-len*.2+len*.55,0,11.2);
-    part(new THREE.ConeGeometry(1.8,3.6,3),f.front-2.5,0,5.2,[0,0,-Math.PI/2]);return group;
-  }
   // The model itself, see-through: its own meshes (the geometry is shared, not copied) as they stand now, each with a
   // faded copy of its material. Writing depth keeps it a clean shell instead of every inner face showing through.
   let ghostMaterials=[];
@@ -181,7 +210,7 @@ window.DeckSim3D={create(host,options){
   function ghostBody(){const f=info?.footprint||{front:9,rear:9,half:9},key=JSON.stringify([body?.uuid||'',f]);if(key===previewKey)return;previewKey=key;
     clear(previewGroup);for(const m of ghostMaterials)m.dispose();ghostMaterials=[];const look=ghostLook();
     // (A model with nothing to draw, or still loading, falls back to its coarse blocks.)
-    const copy=body?seeThrough(body):null;previewGroup.add(copy?.children.length?copy:body?blocks(body,look):pushbot(f,look));previewGroup.traverse(o=>{o.renderOrder=9;});
+    const copy=body?seeThrough(body):null;previewGroup.add(copy?.children.length?copy:body?blocks(body,look):mecanumFrame(f,look));previewGroup.traverse(o=>{o.renderOrder=9;});
     for(const v of Object.values(fx||{}))v.dispose();const accent=new THREE.Color(GHOST),see=o=>new THREE.MeshBasicMaterial({color:accent,transparent:true,depthWrite:false,...o});
     fx={piece:new THREE.SphereGeometry(1.8,10,8),ring:new THREE.RingGeometry(.92,1,48),torus:new THREE.TorusGeometry(2.6,.35,6,20),slab:new THREE.BoxGeometry(1,1,1),
       solid:see({opacity:.45}),glow:see({opacity:.2,side:THREE.DoubleSide}),pulse:see({side:THREE.DoubleSide}),

@@ -153,7 +153,7 @@ function check(along){
         return r.top>=0&&r.bottom<=innerHeight&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
       }),'Stop is reachable while reading run progress at '+width+'×'+height);
     }
-    await stop.click();await page.locator('#cal-imucal [data-state=stopped]').waitFor();
+    await stop.click();await page.locator('#cal-imucal [data-phase=results][data-state=stopped]').waitFor();
     assert.equal(await runTitle.isVisible(),false,'the preview title clears when the run stops');
     await click('#cal-imucal [data-fca-rerun=checks]');
     const found=page.locator('[data-run-found]');await found.locator('[data-fca-results]').waitFor();

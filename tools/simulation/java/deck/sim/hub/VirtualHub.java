@@ -74,6 +74,7 @@ public final class VirtualHub {
     // is the physical truth from the setup (-1: mounted to turn the other way), so the code has to set the
     // same direction for a roller to pull pieces in or a flywheel to spin forward.
     /** Intake rollers: each one's pull-in command (mount x applied power), grouped by the intake they belong to. */
+    private final Map<SimMotor, Double> rollerEncoders = new LinkedHashMap<>();
     private final Map<Integer, List<DoubleSupplier>> rollers = new LinkedHashMap<>();
     /** Kicker servos with their down and up positions: a kicker sent down counts as the intake running. */
     private final List<SimServo> kickers = new ArrayList<>();
@@ -226,7 +227,9 @@ public final class VirtualHub {
                 int mount = mount(r), part = r.has("part") ? r.get("part").getAsInt() : rollers.size();
                 DoubleSupplier pull;
                 if (r.has("kind") && "crservo".equals(r.get("kind").getAsString())) { SimCRServo servo = new SimCRServo(servoPort++); map.put(name, servo); pull = () -> mount * servo.output(); }
-                else { SimMotor motor = new SimMotor(port++, 1); map.put(name, motor); pull = () -> mount * motor.commanded(1); }
+                else { SimMotor motor = new SimMotor(port++, 1); map.put(name, motor); pull = () -> mount * motor.commanded(1);
+                    if (r.has("ticksPerPower")) rollerEncoders.put(motor, r.get("ticksPerPower").getAsDouble());
+                }
                 rollers.computeIfAbsent(part, k -> new ArrayList<>()).add(pull);
                 devices.put(name, pull);
             }
@@ -411,6 +414,14 @@ public final class VirtualHub {
         };
         if (!OpModeHost.launch(body, 20000)) throw new HubException("init", "init took longer than 20 s without reaching waitForStart().", List.of(), null);
         v.check("init");
+        // Rehearse the generated mechanism confirmation on the virtual gamepad only.
+        if (hub.has("confirmParts") && hub.get("confirmParts").getAsBoolean()) {
+            for (boolean pressed : new boolean[]{false, true, false}) {
+                opMode.gamepad1.left_bumper = opMode.gamepad1.right_bumper = pressed;
+                if (!OpModeHost.initStep(2000)) throw new HubException("init", "Mechanism confirmation timed out.", List.of(), null);
+                v.check("init");
+            }
+        }
         return v;
     }
 
@@ -477,6 +488,7 @@ public final class VirtualHub {
             String[] corners = {"frontLeft", "frontRight", "backLeft", "backRight"};
             for (int i = 0; i < 4; i++) { SimMotor m = drive.get(corners[i]); if (m != null) m.advance(travel[i] * wheelTicksPerInch, dt); }
         }
+        rollerEncoders.forEach((motor, scale) -> motor.advance(motor.commanded(1) * scale * dt, dt));
         for (Pod p : pods) p.port.advance((p.forward ? dx - p.y * turn : dy + p.x * turn) * p.ticksPerInch, dt);
         if (pinpoint != null) pinpoint.advance(dx, dy, turn, dt);
         if (otos != null) otos.advance(dx, dy, turn, dt);

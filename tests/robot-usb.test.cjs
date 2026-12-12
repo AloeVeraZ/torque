@@ -1,4 +1,5 @@
 'use strict';
+const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs');
 // A Control Hub on USB: its configurations read with ADB, the active one and Blocks' hardware list from its own web
 // server, and each device turned into the Java that gets it from the hardware map.
 const {test}=require('node:test'),assert=require('node:assert/strict'),http=require('node:http');
@@ -85,7 +86,7 @@ test('a robot is known on both links by its Wi-Fi: the same network name and pas
   assert.equal(L.wifiOf({}),null);assert.equal(L.wifiOf(null),null);
 });
 test('the Driver Station over the USB cable: Robocol packets framed over TCP reach the Robot Controller and its answers come back',async t=>{
-  const dgram=require('node:dgram'),net=require('node:net'),{startUdpRobot,CONFIG_XML}=require('../tools/ftc-sim.cjs'),{UsbFtcSocket}=require('../src/ftc.cjs');
+  const dgram=require('node:dgram'),net=require('node:net'),{CONFIG_XML}=require('../tools/ftc-sim.cjs'),{UsbFtcSocket}=require('../src/ftc.cjs');
   let robot;try{robot=await startUdpRobot({address:'127.0.0.8'});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
   // Stand-in for src/usb-relay/DeckUsbRelay.java on the hub: each TCP frame [2-byte length][packet] goes out as one datagram.
   const link=net.createServer(s=>{const udp=dgram.createSocket('udp4');udp.bind(20884,'127.0.0.9');let buf=Buffer.alloc(0);
@@ -100,7 +101,7 @@ test('the Driver Station over the USB cable: Robocol packets framed over TCP rea
 });
 
 test('USB comes first: the cable takes the robot from another Driver Station, and keeps it between uses',async t=>{
-  const dgram=require('node:dgram'),net=require('node:net'),{startUdpRobot}=require('../tools/ftc-sim.cjs'),{UsbFtcSocket,usbHold}=require('../src/ftc.cjs'),wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const dgram=require('node:dgram'),net=require('node:net'),{UsbFtcSocket,usbHold}=require('../src/ftc.cjs'),wait=ms=>new Promise(r=>setTimeout(r,ms));
   let robot;try{robot=await startUdpRobot({address:'127.0.0.8',reject:true});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
   let stations=0;const link=net.createServer(s=>{stations++;const udp=dgram.createSocket('udp4');udp.bind(20884,'127.0.0.9');let buf=Buffer.alloc(0);s.on('error',()=>{});
     udp.on('message',m=>{const h=Buffer.alloc(2);h.writeUInt16BE(m.length);s.write(Buffer.concat([h,m]));});
@@ -235,4 +236,29 @@ test('USB tuning files bind physical measurements to a hub, setup and active con
   model='Control_Hub';const key=[...files.keys()][0],saved=JSON.parse(files.get(key));
   files.set(key,JSON.stringify({...saved,setupId:'someone else'}));await assert.rejects(read(),/different robot setup/);
   files.set(key,'x'.repeat(4*1024*1024+1));await assert.rejects(read(),/too large/);
+});
+
+test('a changed USB target stops an export before opening a port',async()=>{
+  const {usbForward}=require('../src/robot-link.cjs'),calls=[];
+  const run=(file,args,opts,cb)=>{calls.push(args);cb(null,'List of devices attached\nNEXT device model:Control_Hub\n','');};
+  await assert.rejects(usbForward({run,expectedSerial:'FIRST'}),/Control Hub on USB changed/);
+  assert.deepEqual(calls,[['devices','-l']]);
+});
+
+test('USB forwarding keeps the checked serial during a concurrent reconnect and never replaces a mapping',async()=>{
+  const {usbForward}=require('../src/robot-link.cjs');
+  let attached='MOCK_A',list,release;const delayed=new Promise(resolve=>{release=resolve;}),mappings=[];
+  const run=(_,args,options,cb)=>{
+    if(args[0]==='devices')return cb(null,'List of devices attached\n'+attached+' device model:Control_Hub\n','');
+    const [,serial,cmd,flag,local,remote]=args;
+    assert.equal(cmd,'forward');
+    if(flag==='--list'){list=()=>cb(null,mappings.join('\n'),'');release();return;}
+    assert.equal(flag,'--no-rebind');
+    mappings.push([serial,local,remote].join(' '));cb(null,'','');
+  };
+  const a=await usbForward({run,expectedSerial:'MOCK_A'}),waiting=usbForward({run,expectedSerial:'MOCK_A'});
+  await delayed;attached='MOCK_B';
+  const b=await usbForward({run,expectedSerial:'MOCK_B'});list();
+  assert.equal(b.serial,'MOCK_B');
+  assert.deepEqual(await waiting,a);
 });

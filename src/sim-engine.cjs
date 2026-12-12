@@ -421,9 +421,24 @@ class SimEngine{
       if(!program.files||typeof program.files!=='object'||typeof program.opMode!=='string')throw Error('Export the Control Hub files first.');
       const size=Object.values(program.files).reduce((s,v)=>s+(typeof v==='string'?v.length:Infinity),0);if(size>400000)throw Error('TeamCode files are limited to 400 KB.');
       if(!['mecanum','tank'].includes(config.drives[this.config.robot.drivetrain].engine))throw Error('The virtual Control Hub runs mecanum and tank-style drivetrains; choose one of those robots.');
-      hub={...Ftc.hardware(this.config.robot,this.config.sensors.localization),files:program.files,opmode:program.opMode};if(this.config.mechanisms.enabled)hub.mechanisms=Ftc.mechanismHardware(this.config.mechanisms);
+      hub={...Ftc.hardware(this.config.robot,this.config.sensors.localization),files:program.files,opmode:program.opMode,confirmParts:program.confirmParts===true};if(this.config.mechanisms.enabled)hub.mechanisms=Ftc.mechanismHardware(this.config.mechanisms);
       // The robot's own moving parts and its sensors, fed from the simulated joints (see hubKinematics).
       const parts=hubKinematics(this.config.kinematics,this.config.robot),sensed=hubSensors(this.config.robot,this.config.kinematics,this.config.mechanisms,this.config.sensors.localization);
+      // Feed the virtual encoder and analog input the same measured scales as the generated SDK code.
+      for(const c of Array.isArray(program.partsCalibration)?program.partsCalibration:[]){
+        if(c?.roller){
+          // An empty practice field still needs the physical motor to run the exported SDK file.
+          if(!hub.mechanisms)hub.mechanisms={intakes:Ftc.mechanismHardware(this.config.mechanisms).intakes||[]};
+          const r=hub.mechanisms.intakes?.find(r=>r.name===c.roller);
+          if(r&&finite(c.tps)&&c.power>0)r.ticksPerPower=c.tps/c.power;
+          continue;
+        }
+        const part=parts.find(p=>p.id===c?.id);if(!part)continue;
+        if(finite(c.countsPerUnit)&&c.countsPerUnit>0)part.countsPerUnit=c.countsPerUnit;
+        if(typeof c.reversed==='boolean')part.reversed=c.reversed;
+        const sensor=sensed.find(s=>s.name===c.sensor&&s.source?.actuator===part.id&&s.type==='analog');
+        if(sensor&&finite(c.zeroVolts)&&finite(c.voltsPerUnit))Object.assign(sensor,{zeroVolts:c.zeroVolts,voltsPerUnit:c.voltsPerUnit});
+      }
       if(parts.length)hub.kinematics=parts;if(sensed.length)hub.sensors=sensed;hub.modules=hubModules(this.config.robot);
     }
     if(kind==='route'&&!program.route?.segments?.length)throw Error('Plan a route first.');
@@ -573,7 +588,7 @@ class SimEngine{
       progress(i,candidates.length);
       let failure='';const trial=new SimEngine({runtimeDir:this.runtimeDir,workDir:path.join(this.workDir,'trial'),now:()=>0,emit:m=>{if(m.type==='run'&&m.state==='error')failure=m.error;}});
       try{
-        await trial.load(request);const started=await trial.run({kind:'route',route:candidates[i]});
+        await trial.load(request);const started=await trial.run({kind:'route',route:candidates[i],turn:candidates[i].turnProfile});
         if(!started.ok){results.push({ok:false,error:started.error});continue;}
         for(let guard=0;['program','timed'].includes(trial.mode)&&guard<3600;guard++)if(trial.mode==='timed')trial.timedTick();else await trial.programTick();
         const r=trial.result;results.push(r?{ok:true,time:r.time,violations:r.violations.length,truth:r.truth}:{ok:false,error:['program','timed'].includes(trial.mode)?'Did not finish within 60 s.':failure||'The test drive stopped early.'});

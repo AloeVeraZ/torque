@@ -224,3 +224,12 @@
   .tag.warn { background: var(--warn-bg); color: var(--warn); }
   .tag.bad { background: var(--bad-bg); color: var(--bad); }
 }
+
+@layer base {
+  #disabled-reason {
+    position: fixed; inset: auto; margin: 0; max-width: min(22rem, calc(100vw - 12px));
+    box-sizing: border-box; padding: 8px 12px; background: var(--raised); color: var(--text);
+    border: 1px solid var(--line-strong); border-radius: var(--r-ctl); pointer-events: none;
+    font: inherit; font-size: var(--text-sm); line-height: 1.4; overflow-wrap: anywhere;
+  }
+}

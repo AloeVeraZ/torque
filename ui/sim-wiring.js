@@ -44,6 +44,24 @@
       try{for(const c of clashes(p,rows))problems.push({level:'red',keys:[c.a.item,c.b.item].map(k=>'chassis:'+k),text:clashSaid(c),clash:c});}catch{}}
     catch(e){value={wiring:D.wiringOf(p.robot),rows:[],problems:[],error:e.message};}
     value.project=p;memo={key,value};return value;}
+  // BIOBUZZ, section 12. Bench setups can exceed competition limits. Show what Setup
+  // knows on both Export pages, without treating missing device data as a pass.
+  function competitionHtml(project,usb){
+    if(project.controller==='motionmodule')return '<p class="cal-sense-note">MotionModule is for practice. FTC requires a Control Hub or an Android phone with an Expansion Hub (R701).</p>';
+    const st=state(project),notes=st.problems.filter(p=>p.level==='limit'||p.check||p.rule==='R701').map(p=>p.text);
+    if(st.error)notes.push('Check the wiring in Setup. Torque could not count the motors and servos.');
+    const m=project.mechanisms,game=m?.enabled?[...(m.intakes||[]),...(m.shooters||[])]:[],joints=project.kinematics?.joints||[];
+    const catalog=globalThis.DeckMechCatalog||require('./sim-mech-catalog.js');
+    for(const item of catalog.ITEMS)if(item.legal&&(game.some(x=>x.kit===item.id)||joints.some(j=>item.sku&&j.product?.sku===item.sku)))
+      notes.push(`${item.name} (${item.sku}). Check how you used the kit with your inspector. R301 restricts ready-made major mechanisms designed for game tasks. R303 limits off-the-shelf mechanisms to one degree of freedom unless exempt.`);
+    for(const row of usb?.devices||[])if(!row.hidden&&row.legal?.sure&&row.legal.ok===false)
+      notes.push(`${row.name} (${row.legal.rule}). ${row.legal.text}`);
+    const actuators=globalThis.DeckActuators||require('./sim-actuators.js');
+    for(const model of new Set(st.rows.map(row=>actuators.MODELS[row.model])))if(model?.legal===false&&model.kind==='linear')
+      notes.push(`Bring the 6 V specifications for the ${model.short} to inspection. Linear servos must draw at most 1 A at stall (R502).`);
+    return [...new Set(notes)].map(note=>`<p class="cal-sense-note">${esc(note)}</p>`).join('')+
+      '<p class="hint">BIOBUZZ allows 8 motors and 8 servos across all configurations at an event (R503). Before a match, disconnect this computer and use the FTC Driver Station app on an approved Android device (R704, R901).</p>';
+  }
   const problemsOf=(st,key)=>st.problems.filter(x=>x.keys.includes(key));
   const red=(st,test)=>st.problems.filter(x=>x.level==='red'&&x.keys.some(test));
   // The setup step a device belongs to: the drivetrain and its sensors on Robot, everything else on Mechanisms.
@@ -283,8 +301,29 @@
   // sensor it carries, and Powered by only while it shares another's motor or servo. Its model is worked out from the CAD
   // (Configure from CAD) or from the robot's configuration (Setup → Configure), and kept where it always was.
   const RUNS_ON={dcmotor:'Motor',servo:'Servo',linear:'Linear servo',crservo:'Continuous servo',pusher:'Servo that pushes',gate:'Servo that opens a gate'};
-  function kindSelect(row,st){const list=(TYPES[row.role]||[]).filter(([,,off])=>!off),now=typeOf(row,st),id=esc(row.key);if(list.length<2||/^kin\./.test(row.key)||/(Motor2|\.motor2|\.more[0-9])$/.test(row.key))return '';
+  function kindSelect(row,st){const list=(TYPES[row.role]||[]).filter(([,,off])=>!off),now=typeOf(row,st),id=esc(row.key);if(list.length<2||/^kin\./.test(row.key)||/(Motor2|\.motor2)$/.test(row.key)||/\.more[0-9]$/.test(row.key)&&row.role!=='roller')return '';
     return `<div><label for="wire-type-${id}">Runs on</label><select id="wire-type-${id}" data-wire-kind="${id}">${list.map(([k])=>`<option value="${k}"${k===now?' selected':''}>${esc(RUNS_ON[k]||k)}</option>`).join('')}</select></div>`;}
+  // A motor port and a servo port with the same number are not interchangeable.
+  // Drop that assignment and incompatible feedback when changing actuator families.
+  function changedActuators(wiring,before,after){
+    const D=H(),w=D.wiringOf({wiring}),devices={...w.devices},old=new Map(before.map(r=>[r.key,r]));
+    const changed=new Map();
+    for(const row of after){
+      const prev=old.get(row.key);if(!prev||prev.kind===row.kind||row.role==='sensor')continue;
+      changed.set(row.key,row);
+      const d={...devices[row.key]};
+      if(prev.family!==row.family){delete d.port;delete d.hub;delete d.spm;}
+      if(d.model&&D.MODELS[d.model]?.kind!==row.kind){delete d.model;delete d.ratio;}
+      devices[row.key]=d;
+    }
+    if(!changed.size)return wiring;
+    const sensors=w.sensors.filter(s=>{
+      const row=changed.get(s.for);if(!row)return true;
+      const kind=D.SENSOR_MODELS[s.model]?.kind;
+      return !(kind==='motorEncoder'&&row.family!=='motor')&&!!D.ROLES[row.role]?.sensors?.[kind];
+    });
+    return D.sanitizeWiring({...w,devices,sensors});
+  }
   // Its model (what turns the result: a turret's range, a speed, the power budget) sits on the card only while Torque could not
   // work it out (modelOnCard); otherwise it waits with the card's other worked-out numbers, behind its Change button
   // (worked: that button's key, open: whether it is showing).
@@ -325,8 +364,13 @@
   // rows: what is on the hub's USB ports by Torque's own reading (DeckUsbKinds.classifyAll), which only the USB-C cable gives. Without it, over Wi-Fi say, the list is Scan's.
   // configured: the active configuration's devices on no hub, {name, tag, serial}. auto: {text, off}, something new to offer Auto-configure for. told: what Auto-configure is doing.
   // wheels: {off}, to offer Find the wheels (Calibrate's wheel finder) on a mecanum robot whose configuration has its four drive motors.
-  function scanHtml(st,scan,{seen=()=>null,busy=false,rows=null,conn=null,checking=false,onUsb=()=>false,configured=[],auto=null,told='',wheels=null}={}){const D=H(),w=st.wiring,K=globalThis.DeckUsbKinds||require('./ftc/usb-kinds.js'),U=globalThis.DeckUsbDevices||require('./sim-usb-devices.js'),R=globalThis.DeckRobotConfig||require('./ftc/robot-config.js'),shown=rows&&rows.filter(r=>!r.hidden),n=v=>scan?v:'–';
+  function scanHtml(st,scan,{seen=()=>null,locked=false,busy=false,rows=null,conn=null,checking=false,onUsb=()=>false,configured=[],auto=null,told='',wheels=null}={}){const D=H(),w=st.wiring,K=globalThis.DeckUsbKinds||require('./ftc/usb-kinds.js'),U=globalThis.DeckUsbDevices||require('./sim-usb-devices.js'),R=globalThis.DeckRobotConfig||require('./ftc/robot-config.js'),shown=rows&&rows.filter(r=>!r.hidden),n=v=>scan?v:'–';
     const card=(name,note,value)=>`<div class="sim-wire-hub sim-wire-card"><b>${name}</b><p class="hint">${note}</p><div class="sim-wire-stepper"><output>${value}</output></div></div>`;
+    const spm=w.hubs.spm||0,step=dir=>{
+      const off=busy?'Wait for the scan to finish.':dir<0&&!spm?'There are none to remove.':dir>0&&spm>=D.MAX_SPM?'No room for another module.':'';
+      return `<button type="button" class="secondary" data-wire-hub-step="spm" data-step="${dir}" aria-label="${dir>0?'Add':'Remove'} a Servo Power Module"${off?` disabled title="${off}"`:''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${dir>0?'plus':'minus'}"/></svg></button>`;
+    };
+    const power=`<div class="sim-wire-hub sim-wire-card"><b>Servo Power Modules</b><p class="hint">Add manually or from CAD. Scan can’t detect these.</p><div class="sim-wire-stepper">${locked?'':step(-1)}<output>${spm}</output>${locked?'':step(1)}</div></div>`;
     const pill=(level,text)=>text?`<span class="rs-pill ${level}">${esc(text)}</span>`:'',row=(attrs,name,state,sub,end='',note='',action='')=>`<div class="rs-hub rs-hub-row"${attrs}><div class="rs-hub-head"><b>${esc(name)}</b>${state}</div><div class="rs-hub-end">${sub?`<span class="hint">${esc(sub)}</span>`:''}${end}</div>${note}${action}</div>`;
     const hub=id=>{const said=seen(id),name=D.hubName(id,w);return row(` data-hub-row="${id}"`,name,said?pill(said.level,said.text):'',`Address ${w.hubs[id].address}${onUsb(id)?' · on USB, not the RS485 cable':''}`,said?.missing?`<button type="button" class="icon-button rs-hub-x" data-hub-remove="${id}" aria-label="Remove ${esc(name)}" title="Remove this hub from the configuration"${busy?' disabled':''}>×</button>`:'');};
     const cable=D.hubIds(w).filter(id=>id!=='control'),hubs=`<section class="rs-hub-list" data-scan-col="hubs">${conn?row(' data-hub-row="control"',D.hubName('control',w),pill('ok','Connected'),`Over ${conn.how}${conn.serial?` · Serial ${conn.serial}`:''}`):'<p class="hint">Plug in the Control Hub and what is connected to it appears here. Over Wi-Fi, press Scan.</p>'}${scan?cable.map(hub).join(''):conn&&checking?'<p class="hint" data-scan-empty>Looking for hubs on the RS485 cable…</p>':''}</section>`;
@@ -337,7 +381,7 @@
     const usbRow=r=>row(` data-usb-row="${esc(r.id)}"`,r.name,verdict(r),[r.portName,r.device?.serial].filter(Boolean).join(' · '),'',routeHtml(r),routeBtn(r));
     const other=d=>row(' data-usb-row="scan"',R.usbLabel(d.type),d.type==='WEBCAM'?state('Webcam',d.serial):d.type==='ETHERNET_DEVICE'?state('EthernetDevice',d.serial):'',K.cameraLabel(d.serial));
     const list=shown?shown.map(usbRow).join(''):scan?`${(scan.others||[]).map(other).join('')}<p class="hint">Over Wi-Fi, this list is only what the robot’s own Scan can see. Plug in the USB-C cable and Torque reads the ports itself.</p>`:conn?'<p class="hint" data-scan-empty>Reading the Control Hub’s USB ports…</p>':'';
-    return `<div class="rs-scan"><div class="sim-wire-hubs">${card('Control Hub','The hub this computer is connected to.',conn?1:'–')}${card('Expansion Hubs','Found on the RS485 cable.',n(scan?.expansion))}${card('Servo Hubs','Found on the RS485 cable.',n(scan?.servoHub))}${card('USB devices','Webcams and other devices on the hub’s USB ports.',shown?shown.length:n(scan?.others?.length))}</div>${auto?`<div class="rs-auto" data-auto-offer><span>${esc(auto.text)}</span><button type="button" class="primary" data-auto-configure${auto.off?' disabled':''}>Auto-configure</button></div>`:''}${wheels?`<div class="rs-auto" data-wheel-offer><span>Not sure which motor is on each wheel? Put the robot on the floor in the middle of a 2 × 2 block of tiles. Torque drives it a little, asks you which way it went, and can name each motor for its wheel.</span><button type="button" class="secondary" data-find-wheels${wheels.off?' disabled':''}>Find the wheels</button></div>`:''}${told?`<p class="rs-told" role="status">${esc(told)}</p>`:''}${hubs}<section class="rs-hub-list" data-scan-col="usb">${list}</section></div>`;}
+    return `<div class="rs-scan"><div class="sim-wire-hubs">${card('Control Hub','The hub this computer is connected to.',conn?1:'–')}${card('Expansion Hubs','Found on the RS485 cable.',n(scan?.expansion))}${card('Servo Hubs','Found on the RS485 cable.',n(scan?.servoHub))}${power}${card('USB devices','Webcams and other devices on the hub’s USB ports.',shown?shown.length:n(scan?.others?.length))}</div>${auto?`<div class="rs-auto" data-auto-offer><span>${esc(auto.text)}</span><button type="button" class="primary" data-auto-configure${auto.off?' disabled':''}>Auto-configure</button></div>`:''}${wheels?`<div class="rs-auto" data-wheel-offer><span>Not sure which motor is on each wheel? Put the robot on the floor in the middle of a 2 × 2 block of tiles. Torque drives it a little, asks you which way it went, and can name each motor for its wheel.</span><button type="button" class="secondary" data-find-wheels${wheels.off?' disabled':''}>Find the wheels</button></div>`:''}${told?`<p class="rs-told" role="status">${esc(told)}</p>`:''}${hubs}<section class="rs-hub-list" data-scan-col="usb">${list}</section></div>`;}
   // ---- what to light up on the model ------------------------------------------------------------------------------------
   // The CAD parts (refs for DeckKinematics.partIndex().expand) of what is being edited: a device or sensor row (the joints it
   // moves, with the parts riding on them), a game part (intake:N, shooter:N: its joints and its named assemblies) or a
@@ -429,5 +473,5 @@
       if(s){const D=H(),hubs=D.wiringOf({wiring:w}).hubs,kind=s.dataset.wireHubStep,dir=+s.dataset.step;apply(kind==='spm'?setSpmCount(w,(hubs.spm||0)+dir):setHubCount(w,kind,D.hubsOfKind(hubs,kind).length+dir));return;}
       const b=e.target.closest('[data-wire-sensor-remove]');if(b)apply(removeSensor(w,b.dataset.wireSensorRemove));});
     if(focus)host.addEventListener('focusin',e=>{const r=e.target.closest('[data-wire-row]');if(r)focus(r.dataset.wireRow);});}
-  return {clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,removeSpm,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,boardsFromCad,setSensor,setSensorPort,removeSensor,bind,esc};
+  return {competitionHtml,changedActuators,clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,removeSpm,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,boardsFromCad,setSensor,setSensorPort,removeSensor,bind,esc};
 });

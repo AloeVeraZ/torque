@@ -22,7 +22,8 @@
     {id:'motor-encoder',title:'Motor response and encoder ports on a stand',detail:'Put the robot on a stable stand with all four wheels off the floor. Torque powers one motor at a time.'}
   ];
   // The stand check is last. No floor command may follow the operator raising the wheels.
-  const automaticIds=catalog.filter(t=>t.id!=='imu-orientation').map(t=>t.id);
+  const guidedIds=catalog.filter(t=>t.id!=='imu-orientation').map(t=>t.id);
+  const automaticIds=guidedIds.filter(id=>id!=='motor-encoder');
   const routines=[
     ['drive-reference','Drive encoder travel','Verify four drive encoder channels and wheel directions in the guided run.'],
     ['odometry','Two dead wheels and IMU','Select Two dead wheels in Setup → Mechanisms and assign both encoder inputs.'],
@@ -134,6 +135,7 @@
     })};
   }
   function poseError(pose,goal){return {goal,pose,alongError:pose.x-goal,crossError:pose.y,headingError:pose.h,source:'onboard-estimate'};}
+  const lineProblem=pose=>pose.x>Math.abs(pose.y)?'':'The position sensor did not confirm forward travel. Check its direction and wiring in Setup → Debug.';
   function linePlan(project,goal,reference,general){
     const ch=project.calibration?.chassis;
     const reading=general&&ch?.motion?.source==='wheel-encoder-estimate'&&
@@ -168,12 +170,12 @@
       const name=loc==='fused'?setup.pinpoint:setup.otos,kind=loc==='fused'?'pinpoint':'otos';
       const index=manifest?.i2c?.findIndex(d=>d.n===name&&d.k===kind);
       const values=frame?.i?.[index]?.v,live=frame?.on?.[index];
-      if(!(index>=0)||live===0||live===-1||!['x','y','h'].every(q=>finite(v[`i:${name}:${q}`])))return null;
+      if(!(index>=0)||live===0||live===-1||values?.error||frame?.i?.[index]?.age>300||v[`i:${name}:age`]>300||!['x','y','h'].every(q=>finite(v[`i:${name}:${q}`])))return null;
       if(loc==='fused'&&(setup.pinpointImu||!['ex','ey'].every(q=>finite(v[`i:${name}:${q}`]))||
-         typeof values?.status==='string'&&values.status.toUpperCase()!=='READY'))return null;
+         values?.status!=='READY'))return null;
       return trackedPosition(k.tracker(setup),loc==='fused'?'Pinpoint':'OTOS',(values,t,f)=>{
         const age=values[`i:${name}:age`],on=f?.on?.[index],status=f?.i?.[index]?.v?.status;
-        return (on!==0&&on!==-1)&&(!finite(age)||age<=300)&&(loc!=='fused'||typeof status!=='string'||status.toUpperCase()==='READY')?values:null;
+        return on!==0&&on!==-1&&!f?.i?.[index]?.v?.error&&!(f?.i?.[index]?.age>300)&&(!finite(age)||age<=300)&&(loc!=='fused'||status==='READY')?values:null;
       });
     }
     if(!['odometry','odometry3'].includes(loc)||setup.pods.length!==(loc==='odometry'?2:3))return null;
@@ -297,15 +299,17 @@
       if(!plan.ok)throw Error(`This move can plan a goal from ${plan.min} to ${plan.max} inches at 25% power.`);
       const sensor=positionSource(project,ch,debug.values(),ctx.manifest,up,ctx.frame,ctx.reference);
       if(!sensor)throw Error('A live XY localizer is required for this estimate.');
-      let pose=null,lost=false,ready=false;
+      let pose=null,lost=false,ready=false,last;
       const off=debug.listen((frame,v)=>{
-        if(!finite(frame?.t)){lost=true;return;}
+        if(!finite(frame?.t)||frame.t<last||frame.t-last>300){lost=true;return;}
+        if(frame.t===last)return;
+        last=frame.t;
         const reading=sensor.step(v,frame.t/1000,frame);if(!reading){if(ready)lost=true;return;}
         ready=true;pose=reading;
       });
       try{await pulse(forward,plan.power,plan.seconds);}finally{off();}
       if(lost||!ready||!pose||![pose.x,pose.y,pose.h].every(finite))throw Error('The odometry readings were incomplete.');
-      return {...poseError(pose,goal),localizer:sensor.name,control:{power:plan.power,seconds:plan.seconds,source:plan.source}};
+      return {...poseError(pose,goal),problem:lineProblem(pose),localizer:sensor.name,control:{power:plan.power,seconds:plan.seconds,source:plan.source}};
     }
     const moves=[],direction=id==='turn-response'?left:forward;
     const initial=id==='power'?[.2,.3,.4]:[.25],tried=initial.at(-1);
@@ -353,7 +357,8 @@
       if(result.turns.length!==2||result.turns.some(t=>!t.settled))issue='The robot did not settle on both recorded targets.';
     }else if(id==='odometry-line'){
       if(![raw.pose?.x,raw.pose?.y,raw.pose?.h,raw.goal,raw.control?.power,raw.control?.seconds].every(finite))return null;
-      result={...raw,...poseError(raw.pose,raw.goal)};
+      issue=lineProblem(raw.pose);
+      result={...raw,...poseError(raw.pose,raw.goal),problem:issue};
     }else if(id==='motor-encoder'){
       const sampleOk=m=>finite(m?.seconds)&&m.seconds>0&&[m.e0,m.e1].every(e=>Array.isArray(e)&&e.length===4&&e.every(n=>finite(n)||n===null));
       if(!named||!raw.roles||!Array.isArray(raw.motors)||raw.motors.length!==4||!raw.motors.every((m,i)=>m?.name===names[i]&&finite(m.power)&&m.power>0&&m.power<=1&&sampleOk(m)&&
@@ -410,7 +415,7 @@
     if(id==='odometry-line')return [`Ran at ${Math.round(r.control.power*100)}% power for ${f(r.control.seconds,3)} s, planned from the ${r.control.source}.`,
       `${r.localizer} estimated ${f(r.pose.x)} in forward, ${f(r.pose.y)} in left and ${f(r.pose.h)}° of turn.`,
       `Relative to the ${f(r.goal)} in goal, estimated along-line error ${f(r.alongError)} in, cross-line error ${f(r.crossError)} in and heading error ${f(r.headingError)}°.`,
-      'Actual travel and endpoint need a field mark or registered field camera.'];
+      'Actual travel and endpoint need a field mark or registered field camera.',...(r.problem?[r.problem]:[])];
     const lines=r.moves.map(m=>{
       const heading=`Heading change ${f(m.heading)}°.`;
       const power=`${Math.round(m.power*100)}% ${id==='turn-response'?m.direction>0?'left':'right':m.direction>0?'forward':'backward'} for ${f(m.seconds,2)} s.`;
@@ -435,7 +440,7 @@
       }
       return live;
     };
-    const button=(attr,id,label,disabled=false,primary=false)=>`<button type="button" class="${primary?'primary':'secondary'}" data-hardware-${attr}="${esc(id)}"${disabled?' disabled':''}>${esc(label)}</button>`;
+    const button=(attr,id,label,reason='',primary=false)=>`<button type="button" class="${primary?'primary':'secondary'}" data-hardware-${attr}="${esc(id)}"${reason?` disabled data-disabled-reason="${esc(reason)}"`:''}>${esc(label)}</button>`;
     function sensors(project,source){
       return globalThis.DeckChassisOdometry.steps(project,{...host.evidence?.(),source});
     }
@@ -459,25 +464,30 @@
         const {project,source,blocked}=readiness(),id='imu-orientation';
         const last=host.savedResults?.().findLast(r=>r.id===id&&r.source===(source==='disconnected'?'control-hub':source));
         const installed=sensors(project,source).filter(s=>s.id.startsWith('odo-'));
-        const canRunSensors=installed.some(s=>!s.blocked);
+        const busy=inUse?'Finish or stop the current check first.':'';
+        const unavailable=busy||(held?'Stop the external tuner and resume Torque Debug first.':'');
+        const sensorIssue=source==='disconnected'?'Connect the Control Hub to run this check.':installed.some(s=>!s.blocked)?'':installed[0]?.blocked;
         const procedures=availableProcedures(),chosen=procedures.find(r=>r.id===optional)||procedures.find(r=>r.ready)||procedures[0];
-        next+=`<section data-hardware-view="manual" data-hardware-diagnostics>
+        next+=`<section><h2>Check wheel directions</h2>
+          <p>Use Guided drive if the sensors couldn’t identify a wheel or you need to test the motors on a stand.</p>
+          ${button('guided','','Guided drive',unavailable)}</section>
+          <section data-hardware-view="manual" data-hardware-diagnostics>
           <h2>Verify a turn by hand</h2>
           <p>Keep the robot flat. Start recording, turn it left about 90° by hand, then select Finish the turn. Torque saves the axis and sign and compares them with Setup.</p>
           ${blocked[id]&&!active?`<p class="hint">${esc(blocked[id])}</p>`:''}
           <div class="button-row">${active?button('finish',id,'Finish the turn',false,true)+button('stop',id,'Stop'):
-            button('run',id,'Start recording',!!blocked[id]||inUse||held,true)}</div>
+            button('run',id,'Start recording',unavailable||blocked[id],true)}</div>
           <p role="status" data-hardware-status>${esc(active?.text||(noticeTarget===host.targetKey()?notice:''))}</p>
           ${last?.at?`<p class="hint">Last run ${esc(new Date(last.at).toLocaleString())} · ${esc(last.outcome)}</p>`:''}
           ${last?.lines?.length?`<ul class="fca-results">${last.lines.map(line=>`<li>${esc(line)}</li>`).join('')}</ul>`:''}
           </section>
           ${installed.length?`<section data-hardware-sensors><h2>Measure absolute distance and angle</h2>
             <p>Mark the starting position. Follow each move, then enter the measured angle or distance with its sign. Review the difference before applying changes.</p>
-            ${installed.filter(s=>s.blocked).map(s=>`<p class="hint">${esc(s.blocked)}</p>`).join('')}
-            ${button('sensors-run','','Check against marks',inUse||held||source==='disconnected'||!canRunSensors)}</section>`:''}
+            ${[...new Set(installed.map(s=>s.blocked).filter(Boolean))].map(reason=>`<p class="hint">${esc(reason)}</p>`).join('')}
+            ${button('sensors-run','','Check against marks',unavailable||sensorIssue)}</section>`:''}
           <section data-hardware-advanced><h2>Floor measurements and external tuners</h2>
           ${chosen?`<label>Procedure<select data-hardware-procedure${inUse?' disabled':''}>${procedures.map(r=>`<option value="${esc(r.id)}"${r===chosen?' selected':''}>${esc(r.title)}</option>`).join('')}</select></label>
-          <p class="hint">${esc(chosen.reason||chosen.detail||'')}</p>${button('optional',chosen.id,'Open procedure',inUse||!chosen.ready)}`:'<p class="hint">No measured procedures are available for this setup.</p>'}</section>`;
+          <p class="hint">${esc(chosen.reason||chosen.detail||'')}</p>${button('optional',chosen.id,'Open procedure',busy||chosen.reason)}`:'<p class="hint">No measured procedures are available for this setup.</p>'}</section>`;
       }
       if(markup===next)return;
       const focus=box.ownerDocument.activeElement;
@@ -531,7 +541,7 @@
       }catch(e){
         const problem=e.message||String(e),outcome=e.aborted||stopped()||!sameRobot()||!current()?'aborted':'failed';
         const lines=[outcome==='aborted'?'Tuning stopped. '+problem:problem],blocksDrive=id==='motor-encoder';
-        if(host.project()===project)try{await host.saveResult?.(id,{...meta,outcome,problem,lines,blocksDrive},source);}
+        if(host.project()===project&&host.targetKey()===key)try{await host.saveResult?.(id,{...meta,outcome,problem,lines,blocksDrive},source);}
         catch{/* The error is still visible on this row. */}
         return {outcome,problem,lines,blocksDrive};
       }
@@ -566,11 +576,11 @@
       const steps=sensors(project,source);
       const devices=steps.filter(s=>s.id.startsWith('device-')),localizer=steps.filter(s=>s.id.startsWith('odo-'));
       const {min,max}=linePlan(project,undefined,reference,reference&&host.verifiedGeneral?.());
-      return {devices,localizer,blocked,tests:source==='control-hub'?automaticIds:[],min,max};
+      return {devices,localizer,blocked,tests:source==='control-hub'?guidedIds:[],min,max};
     }
     // The chassis runner owns the lease and Stop. Recheck live capability immediately before each diagnostic.
     async function automatic(id,o){
-      if(active||!automaticIds.includes(id))return {outcome:'failed',lines:['Another check is running.']};
+      if(active||!guidedIds.includes(id))return {outcome:'failed',lines:['Another check is running.']};
       const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),key=host.targetKey();
       const live=liveState(project,ch,debug,source),reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
       const blocked=testBlocked(id,live,project,ch,reference);
@@ -595,6 +605,7 @@
       if(d.hardwareFinish&&active?.id===d.hardwareFinish){active.finished=true;return;}
       if(active||host.blocked?.())return;
       if(host.view?.()!=='manual')return;
+      if(d.hardwareGuided!==undefined&&!host.handoffActive?.()){host.openGuided?.();return;}
       if(d.hardwareRun){void run(d.hardwareRun);return;}
       if(d.hardwareOptional){
         if(availableProcedures().some(r=>r.id===d.hardwareOptional&&r.ready))host.openProcedure?.(d.hardwareOptional);
@@ -607,5 +618,5 @@
     });
     return {plan,refresh(){if(active&&!active.valid())stop();paint();},stop,busy:()=>!!active,automatic};
   }
-  return {catalog,automaticIds,create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
+  return {catalog,automaticIds,guidedIds,create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
 });

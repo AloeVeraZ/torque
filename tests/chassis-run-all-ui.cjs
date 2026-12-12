@@ -25,6 +25,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
         stop(){},
         async go(){
           rig.runs.push(o.checks);
+          if(!o.automaticOnly)throw Error('An automatic run must never ask a student to judge motion.');
           const checkResults={};
           for(const [id,check] of Object.entries(DeckCalibrationHistory.phaseChecks)){
             if(!o.checks.includes(check))continue;
@@ -46,17 +47,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
       });
     });
     const core=['imu-still','motor-encoder','wheel-map','directions','sample-moves','turn','encoder-speed'];
-    const ids=['imu-still','power','balance','turn-response','relative-turn','odometry-line','motor-encoder'];
+    const ids=['imu-still','power','balance','turn-response','relative-turn','odometry-line'];
     assert.deepEqual(await page.evaluate(()=>rig.runs),[]);
     assert.deepEqual(Object.keys(await states()).filter(k=>k.startsWith('test:')),ids.map(k=>'test:'+k));
     await go();
     await setup.waitFor();assert.match(await setup.innerText(),/3 ft/);assert.deepEqual(await samples(),[]);
     await shot('floor-confirmation');
     await pane.locator('[data-fca=continue]').click();
-    await page.waitForFunction(()=>document.querySelector('[data-fca-setup]')?.innerText.includes('stand'));
-    assert.deepEqual(await samples(),Array(10).fill(4),'six power, two balance and two turn pulses, no duplicate relative turns');
-    await shot('stand-confirmation');
-    await pane.locator('[data-fca=continue]').click();await start.waitFor();
+    await start.waitFor();
+    assert.deepEqual(await samples(),Array(10).fill(4),'six power, two balance and two turn pulses, no duplicate relative turns or stand check');
     const done=await states();
     assert.equal(done.results,'failed',await pane.innerText());
     assert.equal(done.odometry,'failed');
@@ -65,7 +64,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     assert.equal(done['test:odometry-line'],'skipped');
     assert.match(await pane.locator('[data-phase="test:odometry-line"]').getAttribute('title'),/localizer/i);
     assert.ok(Object.entries(done).every(([id,state])=>state===(id==='test:odometry-line'?'skipped':['odometry','results'].includes(id)?'failed':'done')));
-    assert.deepEqual(await samples(),[...Array(10).fill(4),...Array(8).fill(1)]);
+
     assert.deepEqual(await page.evaluate(()=>rig.runs),[core]);
     const last=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.runs.at(-1));
     assert.deepEqual(last.tests.map(t=>t.id),ids);assert.equal(last.outcome,'failed');assert.match(last.phaseIssues.odometry,/Pinpoint/);
@@ -88,7 +87,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await page.locator('#cal-gate-sim').waitFor({state:'visible'});
     await app.evaluate(()=>{global.__online=true;});await start.waitFor();
     assert.deepEqual(await samples(),[]);assert.equal(await page.evaluate(()=>rig.runs.length),4);
-    await page.click('[data-chassis-reference] > summary');
+    await page.click('[data-robot-section=measurements]');await page.click('[data-hardware-guided]');
+    await page.click('[data-fca-rerun="test:motor-encoder"]');
+    await setup.waitFor();assert.match(await setup.innerText(),/stand/);
+    assert.deepEqual(await samples(),[]);
+    await shot('stand-confirmation');
+    await pane.locator('[data-fca=continue]').click();await start.waitFor();
+    assert.deepEqual(await samples(),Array(8).fill(1));
+    await page.click('[data-robot-section=chassis]');
+    assert.equal(await pane.locator('[data-phase="test:motor-encoder"]').count(),0);
+    await page.click('[data-robot-section=measurements]');
     await page.click('[data-hardware-run=imu-orientation]:enabled');
     await page.waitForTimeout(200);
     await app.evaluate(()=>{global.__yaw=102;});
@@ -97,9 +105,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await page.locator('[data-hardware-diagnostics] .fca-results').waitFor();
     const hand=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.runs.at(-1));
     assert.equal(hand.id,'imu-orientation');assert.equal(Math.round(hand.turned),90);
-    assert.deepEqual(await samples(),[]);assert.deepEqual(errors,[]);
+    assert.deepEqual(await samples(),Array(8).fill(1));assert.deepEqual(errors,[]);
     await shot('hand-result');
-    console.log('Run All passed both pauses, saved one ordered result, identified a missing Pinpoint and kept the working steps, blocked failed prerequisites, stopped on cancel and disconnect, and saved a manual turn.');
+    console.log('Run All left the stand test to Guided drive, saved one ordered result, identified a missing Pinpoint and kept the working steps, blocked failed prerequisites, stopped on cancel and disconnect, and saved a manual turn.');
   }catch(e){console.error(errors,await pane.innerText(),await samples());throw e;}
   finally{await app.close();await fs.rm(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

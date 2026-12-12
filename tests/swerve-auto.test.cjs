@@ -132,9 +132,8 @@ test('where the robot stands when START is pressed is the start: the IMU, the en
   // Carried to its spot after INIT (turned 40 degrees, wheels rolled), it still drives its route from where it stands.
   const r=run(t,[{x:90,y:24}],'new double[] {0, 0, 0}',{carried:true,zeroed:true});if(!r)return;t.diagnostic(r.said.trim().split('\n').join(' | '));
   assert.doesNotMatch(r.said,/following true/);for(const m of r.said.matchAll(/^END \d+ off ([\d.eE+-]+) heading (-?[\d.eE+-]+)/gm)){assert.ok(+m[1]<1,`ends on its point: ${m[1]} in off`);assert.ok(Math.abs(+m[2])<3);}assert.ok(r.num('TRACK','worst')<4);
-  // Without that zero it believes the carrying was driving, and goes wrong: this is what the zero is for.
-  const bad=run(t,[{x:90,y:24}],'new double[] {0, 0, 0}',{carried:true,zeroed:false});const ends=[...bad.said.matchAll(/^END \d+ off ([\d.eE+-]+) heading (-?[\d.eE+-]+)/gm)];
-  assert.ok(/following true/.test(bad.said)||ends.some(m=>+m[1]>3||Math.abs(+m[2])>20)||bad.num('TRACK','worst')>6,'not zeroed at START, it is off: '+bad.said.replace(/\n/g,' | '));
+  // The same carry without zeroing is a physically impossible step. Refuse to drive through it.
+  assert.throws(()=>run(t,[{x:90,y:24}],'new double[] {0, 0, 0}',{carried:true,zeroed:false}),/Position sensor jumped/);
 });
 
 test('a swerve gets an autonomous only once Calibrate has its pods, and the others keep theirs',()=>{

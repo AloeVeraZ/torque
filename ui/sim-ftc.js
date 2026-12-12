@@ -68,7 +68,21 @@
   function hardwareIfSupported(robot,localization){try{return hardware(robot,localization);}catch{return null;}}
   function autonomousHardware(project,swerve=null){
     const h=hardware(project.robot,project.sensors.localization,swerve),used=[];
-    if(project.controller!=='ftc'||h.drive.kind!=='mecanum')return h;
+    if(project.controller!=='ftc')return h;
+    const K=globalThis.DeckChassisCal||require('./sim-chassis-cal.js'),C=globalThis.DeckSimConfig||require('./sim-config.js');
+    const setup=K.chassisOf(project,C);
+    if(K.hubHeading(setup)){
+      if(setup.imuFacing||setup.imuStale)throw Error('The IMU turn no longer matches the hub mounting. Check the hub in Setup and repeat the left turn in Calibrate.');
+      h.imuScale=K.imuFactor(setup);
+      const mount=project.calibration?.chassis?.mount?.[h.imu];
+      if(mount&&mount.logo===setup.mount.hubLogo&&mount.usb===setup.mount.hubUsb&&mount.quaternion&&mount.off>0){
+        const q=mount.quaternion;
+        if([q.w,q.x,q.y,q.z].every(Number.isFinite)&&Math.abs(Math.hypot(q.w,q.x,q.y,q.z)-1)<.001)
+          h.imuMount=(globalThis.DeckHubMount||require('./sim-hub-mount.js')).javaOf(mount);
+      }
+    }
+    if(h.pinpointMount&&setup.pinSign<0)throw Error('The Pinpoint measured a left turn backwards. Check its mounting and repeat the turn in Calibrate before using its position.');
+    if(h.drive.kind!=='mecanum')return h;
     const auto=globalThis.DeckAutoCalibration||require('./auto-calibration.js');
     const pedro=globalThis.DeckPedroHardwareCalibration||require('./pedro-hardware-calibration.js');
     const measured=pedro.measured(project),record=project.calibration?.chassis?.byGeneral;
@@ -83,6 +97,20 @@
     if(['encoders','gyro','odometry','odometry3'].includes(h.localization)&&(!h.pinpointImu||h.imu!==h.pinpoint)&&
         evidence?.heading?.name===h.imu&&evidence.heading.kind==='hub')
       note(h.imu+(h.pinpointImu?' fallback yaw scale':' yaw scale'),h.imuScale);
+    // Use the same verified wheel response as the physics model, including when the export
+    // is built directly without a fresh simulation. Time-based travel must use it too.
+    const comp=project.calibration?.chassis?.comp;
+    if(record?.at&&comp?.at===record.at&&wheels.every(([k,m])=>evidence?.wheels?.[k]?.name===m.name&&
+        sign(evidence.wheels[k].driveSign)&&Number.isFinite(comp.kS?.[m.name])&&Number.isFinite(comp.balance?.[m.name]))){
+      h.drive.comp=(globalThis.DeckChassisTeleop||require('./sim-chassis-teleop.js')).compOf(comp,wheels.map(([,m])=>m));
+      if(h.drive.comp)note('Drive motor balance','Measured');
+    }
+    const response=auto.simulationDrive(project);
+    if(response?.forward||response?.strafe){
+      h.response={};
+      if(response.forward)note('Forward speed',h.response.maxForward=response.forward,'in/s');
+      if(response.strafe)note('Strafe speed',h.response.maxStrafe=response.strafe,'in/s');
+    }
     const drive=auto.driveCalibration(project);
     if(drive&&['encoders','gyro'].includes(h.localization)&&wheels.every(([key,m])=>drive.motors[key].name===m.name&&sign(drive.motors[key].sign))){
       h.localization='encoders';h.drive.reference=drive;
@@ -149,15 +177,19 @@
     return h;
   }
   function nativeTurn(project,turn){
-    const ch=project?.calibration?.chassis,chosen=ch?.turnTune?.[turn?.which||'standard'];
-    if(!chosen||chosen.by!=='General chassis tuning')return turn;
-    const auto=globalThis.DeckAutoCalibration||require('./auto-calibration.js'),general=ch.byGeneral;
+    const ch=project?.calibration?.chassis;
+    if(!ch?.turnTune)return turn;
     const H=globalThis.DeckChassisCal||require('./sim-chassis-cal.js');
+    if(!H.imuDone(ch))return H.turnOf({});
+    const profile=turn||H.turnOf(ch),chosen=H.turnProfiles(ch)[profile.which||'standard'];
+    if(!chosen||chosen.by!=='General chassis tuning')return profile;
+    const auto=globalThis.DeckAutoCalibration||require('./auto-calibration.js'),general=ch.byGeneral;
     const C=globalThis.DeckSimConfig||require('./sim-config.js'),setup=H.chassisOf(project,C);
     const heading=H.hubHeading(setup)?'hub':H.pinHeading(setup)?'pinpoint':null;
     if(general?.source!=='control-hub'||general.hardware!==auto.dependency(project,'drive')||
-        general.turnProfile?.at!==chosen.at||general.evidence?.heading?.kind!==heading)return H.turnOf({});
-    return turn||H.turnOf(ch);
+        general.turnProfile?.at!==chosen.at||general.evidence?.heading?.kind!==heading||
+        general.evidence.heading.name&&general.evidence.heading.name!==(heading==='hub'?setup.imu:setup.pinpoint))return H.turnOf({});
+    return profile;
   }
   function usedCalibration(project){try{return autonomousHardware(project).usedCalibration||[];}catch{return [];}}
   // Every device name a Control Hub export looks up, what the robot configuration must have under it, and the setting that
@@ -242,7 +274,9 @@ ${sw.steer.join('\n')}
     private double podRadius = 1e-6, steerTime = -1;
     private boolean podsRead;
 `:''}    private final DcMotorEx[] motors = new DcMotorEx[${motors.length}], pods = new DcMotorEx[${pods.length}];
-${driveReference?`    private static final int[] DRIVE_ENCODER_SIGN = {${motors.map(([key,m])=>driveReference.motors[key].sign*m.mount).join(', ')}};
+${h.drive.comp?`    private static final double[] DRIVE_KS = {${h.drive.comp.kS.map(n).join(', ')}};
+    private static final double[] DRIVE_BALANCE = {${h.drive.comp.balance.map(n).join(', ')}};
+`:''}${driveReference?`    private static final int[] DRIVE_ENCODER_SIGN = {${motors.map(([key,m])=>driveReference.motors[key].sign*m.mount).join(', ')}};
 `:''}${pods.length?`    /** Each odometry pod's count direction: -1 for a pod that counts backward as the robot drives its way. */
     private static final int[] POD_SIGN = {${pods.map(p=>p.reversed?-1:1).join(', ')}};
 `:''}    private final IMU imu;
@@ -254,7 +288,7 @@ ${driveReference?`    private static final int[] DRIVE_ENCODER_SIGN = {${motors.
     private final SparkFunOTOS otos;
     private final ElapsedTime clock = new ElapsedTime();
     private final int[] before = new int[${motors.length}], podBefore = new int[${pods.length}];
-    private double oldImu, lastTime, trusted, oldPinpoint = Double.NaN;${timed?'\n    private double toldForward, toldStrafe;':''}
+    private double oldImu, lastTime, oldPinpoint = Double.NaN;${timed?'\n    private double toldForward, toldStrafe;':''}
     double limit=${n(.6)};
     private MotionState state=MotionState.ofVelocity(Pose.zero(),Velocity.zero());
     public RobotDrive(HardwareMap map) {
@@ -268,7 +302,7 @@ ${pods.map((p,i)=>`        pods[${i}]=map.get(DcMotorEx.class,${javaString(p.nam
         imu=map.get(IMU.class,${javaString(h.imu)});
         // How the IMU is mounted (Torque: Setup → Mechanisms → Chassis). If this is wrong, every turn and heading is wrong.
         // ${h.imuPlace?.said||'Control Hub IMU'}.
-        imu.initialize(new IMU.Parameters(${h.imuMount?.code||`new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.${h.hub.logo},RevHubOrientationOnRobot.UsbFacingDirection.${h.hub.usb})`}));
+        if(!imu.initialize(new IMU.Parameters(${h.imuMount?.code||`new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.${h.hub.logo},RevHubOrientationOnRobot.UsbFacingDirection.${h.hub.usb})`})))throw new IllegalStateException("IMU initialization failed");
         pinpoint=${h.localization==='fused'||h.pinpointImu?`map.get(GoBildaPinpointDriver.class,${javaString(h.pinpoint)})`:'null'};${h.pinpointImu?`
         // The Pinpoint alone, with no pods: it is the IMU. Resetting calibrates it, so the robot must be still at INIT.
         pinpoint.resetPosAndIMU();
@@ -295,7 +329,7 @@ ${pods.map((p,i)=>`        pods[${i}]=map.get(DcMotorEx.class,${javaString(p.nam
     public void setPose(Pose p){
         for(int i=0;i<motors.length;i++)before[i]=motors[i].getCurrentPosition();
         for(int i=0;i<pods.length;i++)podBefore[i]=pods[i].getCurrentPosition();
-        oldImu=imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);lastTime=trusted=clock.seconds();oldPinpoint=Double.NaN;
+        oldImu=imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);lastTime=clock.seconds();oldPinpoint=Double.NaN;
         if(pinpoint!=null&&PINPOINT_HAS_PODS)pinpoint.setPosition(new Pose2D(DistanceUnit.INCH,p.x(),p.y(),AngleUnit.RADIANS,p.heading()));
         if(otos!=null)otos.setPosition(new SparkFunOTOS.Pose2D(p.x(),p.y(),p.heading()));
         state=MotionState.ofVelocity(p,Velocity.zero());
@@ -305,12 +339,17 @@ ${sw?`    /** Where each pod points now: its absolute encoder, from the reading 
 `:''}    public void update(){
         ${sw?'readPods();':''}double now=clock.seconds(),dt=now-lastTime;if(dt<=0)return;lastTime=now;Pose p=state.pose(),next;
         double yaw=imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS),dh=${h.imuScale&&h.imuScale!==1?`${exactNumber(h.imuScale)}*`:''}DeckFollower.angle(yaw-oldImu);oldImu=yaw;
-        // The Pinpoint turns with its own IMU; while it does not answer (a loose cable), the Control Hub's IMU carries the heading.
-${h.pinpointImu?`        // The Pinpoint alone: its IMU says how far the robot turned. While it does not answer (a loose cable), the Control Hub's IMU does.${back?`
+        if(dt>.25)throw new IllegalStateException("Position update delayed");
+${h.pinpointImu?`        // The Pinpoint alone uses its IMU even without pods.${back?`
         // Calibrate (IMU tuning) found the Pinpoint counts a turn to the left as a turn to the right, so its turn is taken the other way round.`:''}
         pinpoint.update();
-        if(answers(pinpoint.getDeviceStatus())){double turned=pinpoint.getHeading(AngleUnit.RADIANS);if(!Double.isNaN(oldPinpoint))dh=${back?'-':''}DeckFollower.angle(turned-oldPinpoint);oldPinpoint=turned;}else oldPinpoint=Double.NaN;
-`:''}        if(pinpoint!=null&&PINPOINT_HAS_PODS){pinpoint.update();next=pinpoint.getDeviceStatus()==GoBildaPinpointDriver.DeviceStatus.READY?new Pose(pinpoint.getPosX(DistanceUnit.INCH),pinpoint.getPosY(DistanceUnit.INCH),pinpoint.getHeading(AngleUnit.RADIANS)):new Pose(p.x(),p.y(),p.heading()+dh);}
+        if(answers(pinpoint.getDeviceStatus())){double turned=pinpoint.getHeading(AngleUnit.RADIANS);if(!Double.isNaN(oldPinpoint))dh=${back?'-':''}DeckFollower.angle(turned-oldPinpoint);oldPinpoint=turned;}else throw new IllegalStateException("Pinpoint heading unavailable");
+`:''}        if(pinpoint!=null&&PINPOINT_HAS_PODS){
+            pinpoint.update();
+            if(pinpoint.getDeviceStatus()!=GoBildaPinpointDriver.DeviceStatus.READY)
+                throw new IllegalStateException("Pinpoint " + pinpoint.getDeviceStatus());
+            next=new Pose(pinpoint.getPosX(DistanceUnit.INCH),pinpoint.getPosY(DistanceUnit.INCH),pinpoint.getHeading(AngleUnit.RADIANS));
+        }
         else if(otos!=null){SparkFunOTOS.Pose2D q=otos.getPosition();next=new Pose(q.x,q.y,q.h);}
         else {
 ${sw?`            // Each wheel rolled along the way its pod points; less what turning on the spot gives a pod out where it is, the
@@ -329,15 +368,12 @@ ${pods.length?`            double[] pod=new double[pods.length];for(int i=0;i<po
             left=${pods.map((p,i)=>p.axis==='strafe'?`pod[${i}]*${p.inchesPerTick?exactNumber(p.inchesPerTick):n(1/p.ticksPerInch)}-(${p.inchesPerTick?exactNumber(p.x):n(p.x)})*dh`:null).filter(Boolean).join('+')};`:''}
             double mid=p.heading()+dh/2;next=new Pose(p.x()+forward*Math.cos(mid)-left*Math.sin(mid),p.y()+forward*Math.sin(mid)+left*Math.cos(mid),p.heading()+dh);
         }
-        // A reading that is not a number (a sensor that failed mid-read) is no reading: the pose stays where it was, and the
-        // autonomous stops the robot if it stays there.
-        if(!(Double.isFinite(next.x())&&Double.isFinite(next.y())&&Double.isFinite(next.heading())))next=new Pose(p.x(),p.y(),p.heading());
-${h.localization==='fused'||h.localization==='optical'?`        // A position further off than the robot could have driven since the last good one (3 in, and 100 in/s for at most a
-        // quarter second) is no reading either: a Pinpoint or OTOS that lost power or reset reads 0,0, and a robot that believed
-        // it would drive hard at wherever that says it is not. The hub's IMU carries the heading meanwhile.
-        else if(Math.hypot(next.x()-p.x(),next.y()-p.y())>3+100*Math.min(.25,now-trusted))next=new Pose(p.x(),p.y(),p.heading()+dh);
-        else trusted=now;
-`:''}        state=MotionState.ofVelocity(next,new Velocity((next.x()-p.x())/dt,(next.y()-p.y())/dt,DeckFollower.angle(next.heading()-p.heading())/dt));
+        // A missing or implausible measurement must never count as a stationary robot at a pin.
+        if(!(Double.isFinite(next.x())&&Double.isFinite(next.y())&&Double.isFinite(next.heading())))
+            throw new IllegalStateException("Invalid position reading");
+        if(next.distance(p)>3+120*dt || Math.abs(DeckFollower.angle(next.heading()-p.heading()))>Math.toRadians(20)+15*dt)
+            throw new IllegalStateException("Position sensor jumped");
+        state=MotionState.ofVelocity(next,new Velocity((next.x()-p.x())/dt,(next.y()-p.y())/dt,DeckFollower.angle(next.heading()-p.heading())/dt));
     }
 ${sw?`    public void drive(DrivePowers p,boolean manual){
         double now=clock.seconds(),dt=steerTime<0?0.013:Math.max(0.001,Math.min(0.1,now-steerTime));steerTime=now;if(!podsRead)readPods();podsRead=false;
@@ -361,7 +397,12 @@ ${sw?`    public void drive(DrivePowers p,boolean manual){
     }
     public void stop(){for(DcMotorEx m:motors)m.setPower(0);for(${sw.steerType||'CRServo'} s:steer)s.setPower(0);steerTime=-1;}`:`    public void drive(DrivePowers p,boolean manual){
         double[] powers=new double[]{${kind==='tank'?motors.map(([key])=>`p.forward()${/left/i.test(key)?'-':'+'}p.turn()`).join(','):'p.forward()-p.strafe()-p.turn(),p.forward()+p.strafe()+p.turn(),p.forward()+p.strafe()-p.turn(),p.forward()-p.strafe()+p.turn()'}};
-        double scale=1;for(double w:powers)scale=Math.max(scale,Math.abs(w)/Math.max(.000001,limit));
+${h.drive.comp?`        // Same breakaway and balance as General chassis tuning. The path power cap still applies.
+        for(int i=0;i<powers.length;i++){
+            double w=powers[i];
+            powers[i]=Math.abs(w)<.02?0:Math.copySign(Math.abs(w)*DRIVE_BALANCE[i]+DRIVE_KS[i],w);
+        }
+`:''}        double scale=1;for(double w:powers)scale=Math.max(scale,Math.abs(w)/Math.max(.000001,limit));
         if(Double.isNaN(scale)){stop();return;}
         for(int i=0;i<motors.length;i++)motors[i].setPower(limit<=0?0:powers[i]/scale);${timed?'\n        toldForward=limit<=0?0:p.forward()/scale;toldStrafe=limit<=0?0:p.strafe()/scale;':''}
     }
@@ -405,25 +446,38 @@ public class ${options.opModeName} extends LinearOpMode {
         Path[] legs = ${R}.legs();
         telemetry.addData("Route", legs.length + " legs");
         telemetry.update();
+        String phase = "Done";${options.parts?.moves&&options.parts.list.length?`
+        int confirm=0;
+        while(opModeInInit()){
+            boolean pressed=gamepad1.left_bumper && gamepad1.right_bumper;
+            boolean released=!gamepad1.left_bumper && !gamepad1.right_bumper;
+            if(confirm==0 && released)confirm=1;
+            else if(confirm==1 && pressed)confirm=2;
+            else if(confirm==2 && released)confirm=3;
+            telemetry.addData("Check home and clearance", ${javaString(options.parts.list.map(p=>p.name).join(', '))});
+            telemetry.addLine(confirm==3?"Confirmed. Ready for START.":"Press and release both bumpers on gamepad 1 before START.");
+            telemetry.update();
+        }`:''}
         waitForStart();
         // Where the robot stands when START is pressed is the route's start. The IMU's heading, the encoders and every
         // position sensor are zeroed to it here, so everything is measured from this spot and nothing that moved the robot
         // between INIT and START is counted.
         follower.setPose(${R}.START);
         try {
-            ElapsedTime timer = new ElapsedTime(), movingTimer = new ElapsedTime();
+${options.parts?.moves&&options.parts.list.length?`            if(confirm!=3 || isStopRequested())throw new IllegalStateException("Confirm mechanisms in INIT before START");
+            actions.parts.checkHome();
+`:''}            ElapsedTime timer = new ElapsedTime(), movingTimer = new ElapsedTime();
             double plannedHeading = ${R}.START.heading();
             int movingPath = 0;
             boolean movingDone = true, movingFirst = false;
             for (int i = 0; i < legs.length && opModeIsActive(); i++) {
                 Constants.motorPower(${R}.MOTOR_POWER[i]);
                 if (${R}.MOTOR_POWER[i] == 0) {
-                    follower.stop();
-                    while (opModeIsActive()) { report(i, legs.length, "Zero motor power: stopped"); idle(); }
+                    phase = "Zero motor power: stopped";
                     break;
                 }
                 // Turn only where the plan changes heading (turning routes), not to chase small drift.
-                if (Math.abs(angle(${R}.START_HEADING[i] - plannedHeading)) > Math.toRadians(0.5)) turnTo(${R}.START_HEADING[i], i, legs.length);
+                if (Math.abs(angle(${R}.START_HEADING[i] - plannedHeading)) > Math.toRadians(0.5)) turnTo(i == 0 ? ${R}.START : legs[i-1].endPose(), ${R}.START_HEADING[i], i, legs.length);
                 // An action path's action starts with the path and may span several legs of it.
                 String moving = ${R}.MOVING_ACTIONS[i];
                 if (!moving.isEmpty() && ${R}.PATH[i] != movingPath) {
@@ -437,16 +491,16 @@ public class ${options.opModeName} extends LinearOpMode {
                 boolean through = i + 1 < legs.length && ${R}.WAIT_SECONDS[i] == 0 && ${R}.ACTIONS[i].isEmpty() && Double.isNaN(${R}.TURN_AFTER[i]) && DeckFollower.continuous(legs[i],legs[i+1]);
                 // A robot that stops getting anywhere along the leg is stopped, not driven on: blocked by a wall or another robot,
                 // or its position no longer changing because a sensor stopped answering (an odometry cable out), which would
-                // otherwise drive it blind for the rest of the autonomous. Within an inch of the end it is only settling, and moves on.
+                // otherwise drive it blind for the rest of the autonomous.
                 double best = follower.remainingDistance();
                 ElapsedTime progress = new ElapsedTime();
-                boolean stuck = false;
                 while (opModeIsActive() && follower.following()) {
                     follower.update();
                     double left = follower.remainingDistance();
                     if (left < best - 0.5) { best = left; progress.reset(); }
-                    else if (progress.seconds() > (left > 1.0 ? STUCK_SECONDS : 3)) { stuck = left > 1.0; break; }
+                    else if (progress.seconds() > STUCK_SECONDS) throw new IllegalStateException("no progress for " + STUCK_SECONDS + " s");
                     if (!moving.isEmpty() && !movingDone) {
+                        if (!near(follower.closestPose(), 4)) throw new IllegalStateException("Off the action path");
                         // A set time runs the action from the start of its path; the last call stops it.
                         double t = movingTimer.seconds();
                         boolean over = ${R}.MOVING_SECONDS[i] > 0 && t >= ${R}.MOVING_SECONDS[i];
@@ -456,20 +510,9 @@ public class ${options.opModeName} extends LinearOpMode {
                         movingFirst = false;
                     }
                     report(i, legs.length, moving.isEmpty() ? "Driving" : "Action path");
-                    if (through && follower.remainingDistance() < 1.5 && near(legs[i].endPose(),1.5)) break;
+                    if (through && follower.remainingDistance() < 1.5 && aligned(legs[i].endPose(),1.5)) break;
                 }
-                if (stuck) {
-                    // Everything stops and stays stopped: the drive, then the mechanisms. Nothing more of the route runs.
-                    try { follower.stop(); } finally { actions.stop(); }
-                    while (opModeIsActive()) {
-                        telemetry.addData("Leg", (i + 1) + " of " + legs.length);
-                        telemetry.addData("Phase", "Stopped: no progress for " + STUCK_SECONDS + " s");
-                        telemetry.addLine("The robot stopped moving along its path: it is blocked, or a position sensor stopped answering (check the odometry cables). Everything is off.");
-                        telemetry.update();
-                        idle();
-                    }
-                    break;
-                }
+                if (!opModeIsActive()) return;
                 boolean pathEnds = i == legs.length - 1 || ${R}.PATH[i + 1] != movingPath || ${R}.MOVING_ACTIONS[i + 1].isEmpty();
                 if (!moving.isEmpty() && pathEnds) {
                     // The path is over: one last call so the action can stop its mechanisms.
@@ -479,15 +522,11 @@ public class ${options.opModeName} extends LinearOpMode {
                 }
                 Pose end = legs[i].endPose();
                 plannedHeading = end.heading();
-                if (through) continue;
-                timer.reset();
-                while (opModeIsActive() && timer.seconds() < 3 && !(near(end, 0.75) && follower.velocity().linSpeed() < .5)) {
-                    follower.update();
-                    report(i, legs.length, "Settling");
-                }
+                if (through && aligned(end,1.5)) continue;
+                settle(end, i, legs.length);
                 if (!Double.isNaN(${R}.TURN_AFTER[i])) {
-                    turnTo(${R}.TURN_AFTER[i], i, legs.length);
                     plannedHeading = ${R}.TURN_AFTER[i];
+                    end = turnTo(end, plannedHeading, i, legs.length);
                 }
                 // At the pin: pause, then run the action for its set time (or until it reports done), then drive on.
                 timer.reset();
@@ -495,6 +534,7 @@ public class ${options.opModeName} extends LinearOpMode {
                     follower.update();
                     report(i, legs.length, "Pause");
                 }
+                if (${R}.WAIT_SECONDS[i] > 0 || !Double.isNaN(${R}.TURN_AFTER[i])) settle(end, i, legs.length);
                 String action = ${R}.ACTIONS[i];
                 step.wait = ${R}.WAIT_SECONDS[i];
                 step.duration = ${R}.ACTION_SECONDS[i];
@@ -503,6 +543,7 @@ public class ${options.opModeName} extends LinearOpMode {
                 timer.reset();
                 while (opModeIsActive() && !done) {
                     follower.update();
+                    if (!aligned(end, 1.0)) throw new IllegalStateException("Moved during pin action");
                     double t = timer.seconds();
                     boolean over = ${R}.ACTION_SECONDS[i] > 0 && t >= ${R}.ACTION_SECONDS[i];
                     done = act(action, t, first, over, false, ${R}.PIN[i]) || over;
@@ -510,10 +551,8 @@ public class ${options.opModeName} extends LinearOpMode {
                     report(i, legs.length, "Action");
                 }
             }
-            while (opModeIsActive()) {
-                follower.update();
-                report(legs.length - 1, legs.length, "Done");
-            }
+        } catch (IllegalStateException fault) {
+            phase = "Stopped: " + fault.getMessage();
         } finally {
             // Stop the drive first: an error in a mechanism's stop code must not leave the wheels turning.
             try {
@@ -522,22 +561,50 @@ public class ${options.opModeName} extends LinearOpMode {
                 actions.stop();
             }
         }
+        while (opModeIsActive()) {
+            telemetry.addData("Phase", phase);
+            Pose p = follower.pose();
+            telemetry.addData("x", "%.1f", p.x());
+            telemetry.addData("y", "%.1f", p.y());
+            telemetry.addData("heading", "%.1f", Math.toDegrees(p.heading()));
+            if (phase.startsWith("Stopped")) telemetry.addLine("Check the path, drive and position sensors before restarting.");
+            telemetry.update();${options.parts?.moves&&options.parts.list.length?`
+            // End the OpMode on a fault so the SDK releases position servos too.
+            if (!phase.equals("Done")) return;`:''}
+            idle();
+        }
     }
 
-    /** Turn in place: done when the heading has stayed within 1.5 degrees for 0.15 s (at most 5 s). */
-    private void turnTo(double heading, int leg, int legs) {
-        Pose here = follower.pose();
-        follower.hold(new Pose(here.x(), here.y(), heading));
+    private boolean aligned(Pose target, double inches) {
+        return near(target, inches) && Math.abs(angle(target.heading() - follower.pose().heading())) <= Math.toRadians(${n(Math.max(3,options.turn?.done??1.5))});
+    }
+
+    private void settle(Pose target, int leg, int legs) {
+        ElapsedTime timer = new ElapsedTime();
+        while (opModeIsActive()) {
+            follower.update();
+            if (aligned(target, .9) && follower.velocity().linSpeed() < .5 && Math.abs(follower.velocity().heading()) < .2) return;
+            if (timer.seconds() > 3) throw new IllegalStateException("Could not settle at pin");
+            report(leg, legs, "Settling");
+        }
+    }
+
+    /** Keep the planned centre through the turn, including after a bump. */
+    private Pose turnTo(Pose centre, double heading, int leg, int legs) {
+        Pose target = new Pose(centre.x(), centre.y(), heading);
+        follower.hold(target);
         ElapsedTime timer = new ElapsedTime();
         double settledSince = -1;
-        while (opModeIsActive() && timer.seconds() < 5) {
+        while (opModeIsActive()) {
             follower.update();
             report(leg, legs, "Turning");
-            boolean on = Math.abs(angle(heading - follower.pose().heading())) < Math.toRadians(${n(Math.max(1,options.turn?.done??1.5))});
+            boolean on = near(target, .9) && Math.abs(angle(heading - follower.pose().heading())) < Math.toRadians(${n(Math.max(1,options.turn?.done??1.5))});
             if (!on) settledSince = -1;
             else if (settledSince < 0) settledSince = timer.seconds();
             else if (timer.seconds() - settledSince > 0.15) break;
+            if (timer.seconds() > 5) throw new IllegalStateException("Turn did not settle");
         }
+        return target;
     }
 
     private boolean act(String name, double elapsed, boolean first, boolean last, boolean moving, int pin) {
@@ -908,7 +975,7 @@ ${list.map(a=>`
     if(!kin?.actuators?.length)return [];const K=Kin(),A=Act(),out=[],used=new Set();
     for(const a of kin.actuators){if(!PART_KINDS[a.kind])continue;const j=(kin.joints||[]).find(x=>x.id===a.joint);if(!j||j.drive&&j.drive.signal!=='action')continue;
       let method=A.camel(a.name);while(used.has(method))method+='2';used.add(method);const Name=method[0].toUpperCase()+method.slice(1);
-      const [lo,hi]=K.limitsOf(j)[a.index||0]||[-Infinity,Infinity],home=Number.isFinite(a.home)?a.home:Number.isFinite(j.home)?j.home:0;
+      const [lo,hi]=K.limitsOf(j)[a.index||0]||[-Infinity,Infinity],home=Number.isFinite(a.home)?a.home:Number.isFinite(j.home)?j.home:j.home?.[a.index||0]??0;
       const p={id:a.id,joint:j.id,role:'part',label:a.name,method,Name,constant:'PART_'+method.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toUpperCase(),name:a.device||A.camel(a.name),device:PART_KINDS[a.kind],kind:a.kind,
         model:a.model||null,reversed:!!a.reversed,unit:K.dofOf(j)[a.index||0]==='in'?'in':'degrees',states:a.states||j.states||{},home,min:Number.isFinite(lo)?lo:null,max:Number.isFinite(hi)?hi:null,
         speed:a.speed||90,accel:a.accel||0,power:Number.isFinite(a.power)?Math.min(1,a.power):1,setting:{kin:a.id},extra:K.extraDevices(a).map(x=>({name:x.device,reversed:x.reversed,s:String(x.n)}))};
@@ -923,7 +990,246 @@ ${list.map(a=>`
       const bore=type==='motor'&&specs.find(s=>s.for==='kin.'+a.id&&s.type==='encoder'&&s.name===name&&s.use==='position');
       return {id:a.id,name,type,reversed:!!a.reversed,countsPerUnit:bore?bore.countsPerUnit:A.countsPer(a),...(type==='servo'?{servo:{center:v.center,perUnit:A.perUnit(a),sign:a.reversed?-1:1,ratio:Number.isFinite(a.ratio)&&a.ratio?a.ratio:1,pwm:v.pwm}}:{}),...(Number.isInteger(port)?{port}:{})};});}
   // A route action that moves one of them: "<part> <named position>" or "<part> to N", as the simulator reads it.
+  // A saved project may contain a whole CAD assembly. Only bind devices the route actually
+  // commands. Keep incomplete actions as stubs, never run half a preset on the robot.
+  function routeParts(project,parts,specs,list,checked,legs){
+    const W=globalThis.DeckWiring||require('./sim-wiring.js'),T=globalThis.DeckTune||require('./sim-tune.js');
+    const model=parts.kinematics,active=new Map(),moves=new Map(),omitted=[];
+    if(!model)return {};
+    const st=W.state(project),hub=project.calibration?.hub,read=Array.isArray(hub?.readout)?hub.readout:[];
+    const verified=(row,kind)=>read.filter(d=>d.name===row.name).length===1&&
+      read.some(d=>d.name===row.name&&d.kind===kind&&d.hub===row.hub&&d.port===row.port);
+    const fail=reason=>{throw Error(reason);};
+    const linked=(row,key,kind)=>!(project.controller!=='ftc'||project.robotPreset||hub?.guessed||!['usb','wifi','live','driver station'].includes(hub?.source)||!W.linked(row,st,read)||
+          !verified(row,kind)||st.rows.some(r=>r.key!==key&&r.name===row.name&&r.family!=='encoder')||
+          st.problems.some(x=>x.level==='red'&&x.keys.includes(key)));
+    // An intake has no positional target to stop it. Only a timed, stationary step on one
+    // checked roller is eligible. Never infer a duration or run just half of a mechanism.
+    function bindRoller(action){
+      const m=project.mechanisms,i=m?.intakes?.[0],key='intakes.0.motor',row=st.rows.find(r=>r.key===key);
+      if(action.names.length!==1||action.uses.some(u=>u.moving))fail('Use Intake as a timed step at a pin.');
+      const times=legs.flatMap(l=>l.steps||[{action:l.action,seconds:l.actionSeconds}]).filter(s=>s.action===action.name);
+      if(!times.length||times.some(s=>!(s.seconds>=.25&&s.seconds<=2)))fail('Set each Intake step at a pin to 0.25–2 seconds.');
+      const mech=globalThis.DeckMechanisms||require('./sim-mechanisms.js');
+      if(!m?.enabled||m.intakes.length!==1||mech.chained(m)||!['sweeper','siderollers'].includes(i.kind)||i.motor2||i.more?.length||i.frameOnly||
+         !row?.wired||row.device!=='motor'||!row.encoder||row.name!==i.motor||!linked(row,key,'motor'))
+        fail('Use one roller motor with its own encoder. Match its name and port to the Control Hub in Setup.');
+      const rec=checked?.('intake:0:roller',true),t=rec?.transform,f=rec?.ff;
+      if(rec?.committed?.source!=='robot'||rec.bind!=='m:'+row.name+':vel'||t?.unit!=='rpm'||!(t.cpr>0&&t.ratio>0)||
+         t.sign!==rec.motorSign||rec.motorSign!==(i.reversed?-1:1)||!(f?.kV>0&&f.r2>=.95&&Number.isFinite(f.kS)))
+        fail('Check the roller direction and save its speed calibration with the robot connected.');
+      if(!(i.power>Math.max(0,f.kS)&&i.power<=.35))fail('Choose a roller power above its measured starting power and at most 35%.');
+      const tps=(i.power-f.kS)/f.kV*t.cpr*t.ratio/60;
+      if(!(tps>=20&&tps<32767))fail('Check the roller encoder speed in Calibrate.');
+      return {id:'intake:0:roller',name:row.name,device:'motor',roller:true,reversed:!!i.reversed,power:i.power,tps};
+    }
+    function bind(id,value){
+      const p=parts.list.find(p=>p.id===id),key='kin.'+id,row=st.rows.find(r=>r.key===key);
+      const j=p&&model.joints.find(j=>j.id===p.joint),a=model.actuators.find(a=>a.id===id);
+      if(!p||!j||a.response==='pneumatic'||T.ILLEGAL.has(j.kind)||!['prismatic','revolute'].includes(j.type)||p.extra.length||
+         model.couplings?.some(c=>c.to===j.id)||model.actuators.filter(x=>x.joint===j.id).length!==1)
+        fail('Use a single supported actuator on a slide or pivot.');
+      if(!row?.wired||row.name!==p.name||!linked(row,key,p.device))
+        fail('Match its name and port to the Control Hub in Setup.');
+      if(!(p.speed>0&&p.power>0)||!Number.isFinite(value)||p.min===null||p.max===null||!(p.min<p.max)||[p.home,value].some(x=>x<p.min||x>p.max))
+        fail('Set both travel limits and choose a target inside them.');
+      const rec=checked?.(id),sensor=positionSensor(specs,key),home=specs.find(s=>s.for===key&&s.use==='home'&&['touch','digital'].includes(s.type));
+      for(const spec of [home,sensor].filter(Boolean)){
+        const wire=st.rows.find(r=>r.key==='sensor.'+spec.id);
+        if(!wire||!verified(wire,spec.type))fail('Check the sensor type and port in Setup.');
+      }
+      const q={...p,method:'joint'+parts.list.indexOf(p),homeSwitch:home,sensor:sensor&&{...sensor}};
+      if(p.device==='servo'){
+        if(Act().MODELS[a.model]?.kind!==a.kind&&!(a.servo?.range>0&&a.servo.pulse))fail('Set its servo model or pulse range in Setup.');
+        if(row.sensors?.some(s=>s.use==='position')&&!sensor)fail('Use a supported position feedback wire.');
+        if(!Number.isFinite(p.perUnit)||!p.perUnit||[value,p.home].some(v=>p.center+v*p.perUnit<p.servoMin||p.center+v*p.perUnit>p.servoMax))
+          fail('Choose a target inside the servo travel.');
+      }
+      if(p.device!=='servo'||sensor){
+        if(!rec||rec.committed?.source!=='robot'||![1,-1].includes(rec.motorSign)||!rec.zeros?.length||p.home!==0)
+          fail('Finish and save its zero, direction and range in Calibrate with the robot connected.');
+        const t=rec.transform||{},scale=p.unit==='in'?25.4:1;
+        if(t.unit!==(scale===1?'deg':'mm')||!Number.isFinite(t.offset)||!Number.isFinite(rec.range?.lo)||!Number.isFinite(rec.range?.hi))
+          fail('Match the calibrated units, zero and travel limits.');
+        q.min=Math.max(p.min,rec.range.lo/scale);q.max=Math.min(p.max,rec.range.hi/scale);
+        if(q.min>=q.max||value<q.min||value>q.max||0<q.min||0>q.max)fail('Choose a target inside the measured range.');
+        q.reversed=rec.motorSign<0;
+        if(p.device==='motor'){
+          if(!home||!row.encoder||t.analog||rec.bind!=='m:'+p.name+':pos'||!(t.cpr>0&&t.perTurn>0&&t.ratio>0)||t.sign!==rec.motorSign)
+            fail('Verify its motor encoder and add a home switch at zero.');
+          q.countsPerUnit=scale*t.cpr*t.ratio/t.perTurn;
+          if(!Number.isFinite(q.countsPerUnit)||Math.abs(value*q.countsPerUnit)>2147483647)fail('Check the encoder scale.');
+          q.sensor=null;
+        }else{
+          if(!sensor||rec.bind!=='a:'+sensor.name||!t.analog||![1,-1].includes(t.sign)||t.curve||![t.v0,t.v1,t.u0,t.u1].every(Number.isFinite)||t.v0===t.v1||t.u0===t.u1)
+            fail('Calibrate the position feedback wire with two readings.');
+          q.sensor.zeroVolts=T.toRaw(0,t);q.sensor.voltsPerUnit=T.toRaw(scale,t)-q.sensor.zeroVolts;
+          if([0,value].some(v=>!(T.toRaw(v*scale,t)>.01&&T.toRaw(v*scale,t)<3.29)))fail('The target is outside the feedback voltage range.');
+          if(p.device==='servo'&&Math.sign(p.perUnit)!==rec.motorSign)fail('Match the servo direction to Calibrate.');
+        }
+      }
+      return {p:q,value};
+    }
+    for(const action of list){
+      const r=Kin().resolveAction(model,action.name),game=(globalThis.DeckMechanisms||require('./sim-mechanisms.js')).action(action.name);
+      try{
+        if(game.kind==='intake'){
+          if(r)fail('Rename the joint action so it is distinct from Intake.');
+          const p=bindRoller(action);active.set(p.id,p);moves.set(action.name,[{p}]);continue;
+        }
+        if(!['custom','wait','none'].includes(game.kind))fail('This game action runs in Simulate only.');
+        if(!r||game.kind==='wait')continue;
+        if(r.action?.repeat>1)fail('Use separate actions for repeated moves.');
+        if(action.names.length!==1)fail('Give each action a distinct name.');
+        const requested=/\bto\s+(-?\d+(?:\.\d+)?)\s*(?:°|deg|degrees|in|inches)?$/i.exec(action.name);
+        if(r.kind==='move'&&!r.state&&requested&&Number(requested[1])!==r.value)fail('Choose a target inside its travel limits.');
+        const commands=r.kind==='move'?[bind(r.actuator,r.value)]:r.steps.map(s=>{
+          if(!s.command||s.after!=null||s.delay||s.seconds!=null)fail('Use position moves together or separate steps at a pin.');
+          const a=model.actuators.find(a=>a.id===s.actuator),j=model.joints.find(j=>j.id===a?.joint);
+          return bind(s.actuator,s.command.state?(a?.states||j?.states)?.[s.command.state]:s.command.target);
+        });
+        if(!commands.length||new Set(commands.map(c=>c.p.id)).size!==commands.length)fail('Use one target per device.');
+        moves.set(action.name,commands);for(const {p} of commands)active.set(p.id,p);
+      }catch(e){omitted.push(action.name+' — '+e.message);}
+    }
+    parts.list=[...active.values()];parts.moves=moves;
+    const partsCalibration=parts.list.map(({id,countsPerUnit,reversed,sensor,roller,tps,name,power})=>({id,countsPerUnit,reversed,
+      ...(roller?{roller:name,tps,power}:{}),
+      ...(sensor?{sensor:sensor.name,zeroVolts:sensor.zeroVolts,voltsPerUnit:sensor.voltsPerUnit}:{})}));
+    return {partsCalibration,armActions:parts.list.map(p=>p.name),omittedActions:omitted.join(' ')};
+  }
+  // Project exports only. No positional output is sent in INIT. START rechecks the home
+  // switches and absolute sensors before the drivetrain or any mechanism can be powered.
+  function checkedPartsSource(options,parts){
+    const fields=[],init=[],ready=[],methods=[],update=[],stop=[];
+    for(const p of parts){
+      if(p.roller){
+        fields.push(`    private DcMotorEx roller;
+    private int firstCount, lastCount;
+    private double lastProgress, rollerStop;`);
+        init.push(`        roller=map.get(DcMotorEx.class,${javaString(p.name)});
+        roller.setPower(0);
+        roller.setDirection(DcMotorSimple.Direction.${p.reversed?'REVERSE':'FORWARD'});
+        roller.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);`);
+        methods.push(`    public boolean intake(boolean first, boolean last, double duration){
+        if(!(duration>=.25 && duration<=2))throw new IllegalStateException("Check Intake duration");
+        double now=clock.seconds();
+        int count=roller.getCurrentPosition();
+        if(first){
+            firstCount=lastCount=count;
+            lastProgress=now;
+            rollerStop=now+duration;
+        }
+        if(count>lastCount){lastCount=count;lastProgress=now;}
+        if(count<lastCount-2 || now-lastProgress>.3)throw new IllegalStateException("Intake stalled or reversed");
+        if(last || now>=rollerStop){
+            roller.setPower(0);
+            if(count<=firstCount)throw new IllegalStateException("Intake encoder did not move");
+            return true;
+        }
+        if(first)roller.setPower(${exactNumber(p.power)});
+        return false;
+    }`);
+        stop.push('        roller.setPower(0);');
+        continue;
+      }
+      const f=p.method,type={servo:'Servo',motor:'DcMotorEx',crservo:'CRServo'}[p.device],home=p.homeSwitch,s=p.sensor;
+      const motor=p.device==='motor',cr=p.device==='crservo',tol=p.unit==='in'?'.1':'2.0',power=n(Math.min(p.power,cr ? .35 : .6));
+      fields.push(`    private ${type} ${f};
+    private double ${f}Goal=${exactNumber(p.home)}, ${f}Deadline, ${f}Arrival, ${f}Best, ${f}Progress;
+    private boolean ${f}Moving;`);
+      init.push(`        ${f}=map.get(${type}.class, ${javaString(p.name)});`);
+      if(motor||cr){
+        init.push(`        ${f}.setPower(0);
+        ${f}.setDirection(DcMotorSimple.Direction.${p.reversed?'REVERSE':'FORWARD'});`);
+        stop.push(`        ${f}.setPower(0);`);
+      }
+      if(motor){
+        const touch=home.type==='touch';
+        fields.push(`    private ${touch?'TouchSensor':'DigitalChannel'} ${f}Home;`);
+        init.push(`        ${f}Home=map.get(${touch?'TouchSensor':'DigitalChannel'}.class, ${javaString(home.name)});${touch?'':'\n        '+f+'Home.setMode(DigitalChannel.Mode.INPUT);'}
+        ${f}.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);`);
+        ready.push(`        if(!(${touch?f+'Home.isPressed()':(home.inverted?'':'!')+f+'Home.getState()'}))throw new IllegalStateException("${f} is not home");
+        ${f}.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);`);
+      }
+      if(s){
+        fields.push(`    private AnalogInput ${f}Sensor;`);
+        init.push(`        ${f}Sensor=map.get(AnalogInput.class, ${javaString(s.name)});`);
+        ready.push(`        if(Math.abs(${f}Read())>${tol})throw new IllegalStateException("${f} is not home");`);
+        methods.push(`    private double ${f}Read(){
+        double v=${f}Sensor.getVoltage();
+        if(!(v>.01 && v<3.29))throw new IllegalStateException("${f} feedback lost");
+        return (v-(${exactNumber(s.zeroVolts)}))/(${exactNumber(s.voltsPerUnit)});
+    }`);
+      }
+      if(p.device==='servo'&&p.pwm&&(p.pwm[0]!==600||p.pwm[1]!==2400))
+        ready.push(`        ((ServoImplEx)${f}).setPwmRange(new PwmControl.PwmRange(${p.pwm.join(', ')}));`);
+      const current=s?f+'Read()':motor?f+'.getCurrentPosition() / '+exactNumber(p.countsPerUnit):f+'Goal';
+      methods.push(`    public void ${f}(double target){
+        if(${f}Moving || !(target>=${exactNumber(p.min)} && target<=${exactNumber(p.max)}))throw new IllegalStateException("Check ${f} target");
+        double now=clock.seconds(), travel=Math.abs(target-(${current}));
+        ${f}Best=travel;
+        ${f}Progress=now;
+        ${f}Arrival=now+${p.accel>0?`(travel<${exactNumber(p.speed*p.speed/p.accel)} ? 2*Math.sqrt(travel/${exactNumber(p.accel)}) : travel/${exactNumber(p.speed)}+${exactNumber(p.speed/p.accel)})`:'travel/'+exactNumber(p.speed)};
+        ${f}Deadline=now+Math.min(10,1+2*travel/${exactNumber(p.speed)}${cr?'/'+power:''});
+        ${f}Goal=target;
+        ${f}Moving=true;${motor?`
+        ${f}.setTargetPosition((int)Math.round(target*${exactNumber(p.countsPerUnit)}));
+        ${f}.setMode(DcMotor.RunMode.RUN_TO_POSITION);
+        ${f}.setPower(${power});`:cr?'':`
+        ${f}.setPosition(Math.max(${exactNumber(p.servoMin)},Math.min(${exactNumber(p.servoMax)},${exactNumber(p.center)}+target*(${exactNumber(p.perUnit)}))));`}
+    }
+    public boolean ${f}Done(){
+        if(!${f}Moving)return true;
+        double now=clock.seconds();${s||motor?`
+        double position=${current}, error=${f}Goal-position;
+        if(!(position>=${exactNumber(p.min)}-${tol} && position<=${exactNumber(p.max)}+${tol}))throw new IllegalStateException("${f} outside travel");
+        if(Math.abs(error)>${f}Best+${tol})throw new IllegalStateException("${f} moving away from target");
+        if(Math.abs(error)>${tol}){
+            if(Math.abs(error)<${f}Best-${tol}*.25){ ${f}Best=Math.abs(error); ${f}Progress=now; }
+            if(now>${f}Deadline || now-${f}Progress>.6)throw new IllegalStateException("${f} stalled");${cr?`
+            ${f}.setPower(Math.copySign(Math.min(${power},.1*Math.abs(error)),error));`:''}
+            return false;
+        }`: `
+        if(now<${f}Arrival)return false;`}${cr||motor?`
+        ${f}.setPower(0);`:''}
+        ${f}Moving=false;
+        return true;
+    }`);
+      update.push(`        ${f}Done();`);
+    }
+    return `package ${options.packageName};
+import com.qualcomm.robotcore.hardware.*;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+public class Parts {
+    private final ElapsedTime clock=new ElapsedTime();
+${fields.join('\n')}
+    public void init(HardwareMap map){
+${init.join('\n')}
+    }
+    public void checkHome(){
+${ready.join('\n')}
+    }
+${methods.join('\n')}
+    public void update(){
+${update.join('\n')}
+    }
+    public void stop(){
+${stop.join('\n')}
+    }
+}
+`;
+  }
   function partAction(name,parts){
+    if(parts?.moves){
+      const calls=parts.moves.get(name);if(!calls)return '';
+      if(calls[0].p.roller)return 'return parts.intake(step.first,step.last,step.duration);';
+      return `if (step.first) { ${calls.map(({p,value})=>'parts.'+p.method+'('+exactNumber(value)+');').join(' ')} }
+        boolean done = ${calls.map(({p})=>'parts.'+p.method+'Done()').join(' & ')};
+        if (step.last && !done) throw new IllegalStateException("Joint action did not finish");
+        return done;`;
+    }
     if(!parts?.list?.length||!parts.kinematics)return '';let r=null;try{r=Kin().resolveAction(parts.kinematics,name);}catch{}
     const p=r?.kind==='move'&&r.actuator?parts.list.find(x=>x.id===r.actuator):null;if(!p)return '';
     return `if (step.first) parts.${p.method}(${javaNumber(r.value)});\n        return step.moving || parts.${p.method}Done();`;}
@@ -2087,9 +2393,11 @@ ${flywheels.length&&velocity?`
   }
   // Every TeamCode file for the Control Hub, keyed by path under TeamCode/src/main/java. RobotActions
   // is listed in keep: it is written only when it does not exist yet.
-  function files({route,layout,tuning,robot,localization,project,setupName,packageName='org.firstinspires.ftc.teamcode',className='PlannedRoute',autoName='',swerve=null,turn=null,routeJava,mechanisms=null,kinematics=null,target=null,exporter=globalThis.DeckSimExport||require('./sim-export.js')}){
+  function files({route,layout,tuning,robot,localization,project,checked,setupName,packageName='org.firstinspires.ftc.teamcode',className='PlannedRoute',autoName='',swerve=null,turn=null,routeJava,mechanisms=null,kinematics=null,target=null,exporter=globalThis.DeckSimExport||require('./sim-export.js')}){
     const h=project?autonomousHardware(project,swerve):hardware(robot,localization,swerve),dir=packageName.replace(/\./g,'/'),opModeName=className+'Auto',mech=mechanisms?.enabled?mechanisms:null,list=exporter.actions(route),{parts,sensorSpecs}=exportParts({robot,localization,mechanisms,kinematics});
+    const review=project&&kinematics?routeParts(project,parts,sensorSpecs,list,checked,exporter.legs(route)):{};
     // autoName: what the autonomous shows as on the Driver Station, when the team named it (one line, no quotes).
+    if(h.response)tuning={...tuning,...h.response};
     const options={tuning,turn:nativeTurn(project,turn),packageName,className,opModeName,layoutName:layout.name,autoName:String(autoName||'').replace(/[\r\n\t"\\]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60),setupName,exporter,mechanisms:mech,kinematics,parts,sensorSpecs,sequences:exporter.sequences?.(route)||[]};
     if(mech)h.mechanisms=mechanismHardware(mech);
     // Older callers export geometry before passing the measured robot tuning. Resolve inherited
@@ -2100,12 +2408,13 @@ ${flywheels.length&&velocity?`
     const rr=(globalThis.DeckSensorPlace||require('./sim-sensor-place.js')).roadRunner(h,{packageName:`${packageName}.drive`});
     const out={[`${dir}/drive/RoadRunnerParams.java`]:rr,[`${dir}/${className}.java`]:routeJava,[`${dir}/${opModeName}.java`]:opMode(options),[`${dir}/RouteActions.java`]:routeActions(options,list),[`${dir}/RobotActions.java`]:robotActions(options,list),[`${dir}/drive/Constants.java`]:constants(h,tuning,options),[`${dir}/drive/RobotDrive.java`]:robotDrive(h,options),['deck/pathing/DeckFollower.java']:core};
     if(mech)out[`${dir}/Mechanisms.java`]=mechanismsSource(options,mech,target||{x:72,y:72},{length:robot?.length,width:robot?.width,wiring:robot?.wiring});
-    if(parts.list.length)out[`${dir}/Parts.java`]=partsSource(options,parts.list,sensorSpecs);
+    if(parts.list.length)out[`${dir}/Parts.java`]=parts.moves?checkedPartsSource(options,parts.list):partsSource(options,parts.list,sensorSpecs);
     // The check TeleOp tests the drive motors and every mechanism device on the robot before the autonomous runs.
     const checkName=className+'Check',check=`${dir}/${checkName}.java`;out[check]=checkOpMode({...options,checkName},checkHardware(h),mech);
     // Deck runs these actions itself: an old RobotActions.java's untouched empty methods for them are taken out (retireStubs).
     const retire={[`${dir}/RobotActions.java`]:list.filter(a=>mechanismAction(a.name,mech,parts)).map(a=>a.slot)};
-    return {files:out,keep:[`${dir}/RobotActions.java`],retire,opMode:`${packageName}.${opModeName}`,check:{path:check,opMode:`${packageName}.${checkName}`},hardware:h,actions:list};
+    const pendingActions=list.filter(a=>!mechanismAction(a.name,mech,parts)).map(a=>a.name);
+    return {files:out,...review,pendingActions,keep:[`${dir}/RobotActions.java`],retire,opMode:`${packageName}.${opModeName}`,check:{path:check,opMode:`${packageName}.${checkName}`},hardware:h,actions:list};
   }
   // One SDK-only .java file for OnBot Java: controller, route, wiring and action slots
   // are nested in its OpMode. No external library upload or Android Studio project is needed.
@@ -2122,11 +2431,11 @@ ${flywheels.length&&velocity?`
       if(className===name){const annotation=source.slice(source.indexOf('@Autonomous'),declaration.index);outer=annotation+`public class ${name}${declaration[3]}{`+qualify(body);}
       else nested.push(`    public static ${declaration[1]}class ${className}${className==='DeckFollower'?declaration[3]:qualify(declaration[3])}{\n${className==='DeckFollower'?body:qualify(body)}\n    }`);
     }
-    const source=`package ${packageName};\n\n${[...imports].sort().map(i=>'import '+i+';').join('\n')}\n\n/** Upload this file to OnBot Java, match the robot hardware names and IMU mounting,\n * then Build Everything. Select this autonomous on the Driver Station and INIT/START.\n * All driving code is included. The intake and shooter set up in Torque run in Mechanisms;\n * write anything else (or your own version of an action) in RobotActions.\n * Calibrate wheel travel, pod offsets and control gains on the actual robot.\n */\n${outer}\n${nested.join('\n\n')}\n}\n`;
+    const source=`package ${packageName};\n\n${[...imports].sort().map(i=>'import '+i+';').join('\n')}\n\n/** Upload this file to OnBot Java, match the robot hardware names and IMU mounting,\n * then Build Everything. Select this autonomous on the Driver Station and INIT/START.\n * All driving code is included.${out.armActions?.length?' Home the mechanisms, check clearance, then press and release both bumpers on gamepad 1 during INIT.':''}\n * Write any remaining actions in RobotActions.\n * Calibrate wheel travel, pod offsets and control gains on the actual robot.\n */\n${outer}\n${nested.join('\n\n')}\n}\n`;
     // The check TeleOp is its own file (an OpMode cannot be nested) and uses this file's Mechanisms.
     const dir=packageName.replace(/\./g,'/'),checkName=out.check.opMode.split('.').at(-1),mech=options.mechanisms?.enabled?options.mechanisms:null;
     const check={name:checkName+'.java',source:checkOpMode({packageName,layoutName:options.layout.name,setupName:options.setupName,checkName},checkHardware(out.hardware),mech,name+'.Mechanisms'),opMode:out.check.opMode};
-    return {name:name+'.java',source,opMode:out.opMode,check,files:{[dir+'/'+name+'.java']:source,[dir+'/'+check.name]:check.source},hardware:out.hardware};
+    return {name:name+'.java',source,opMode:out.opMode,pendingActions:out.pendingActions,armActions:out.armActions,partsCalibration:out.partsCalibration,omittedActions:out.omittedActions,check,files:{[dir+'/'+name+'.java']:source,[dir+'/'+check.name]:check.source},hardware:out.hardware};
   }
   // The robot's own moving parts and the sensors the code reads, for one export.
   function exportParts({robot,localization,mechanisms,kinematics}){const list=partDevices(kinematics),rows=wiredRows(robot,localization,mechanisms?.enabled?mechanisms:null,kinematics);

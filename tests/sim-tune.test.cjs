@@ -132,3 +132,31 @@ test('measured values go into the robot, survive its sanitizers, and stop counti
   const kept=T.sanitize({mechs:{'kin:armMotor':{gates:{G5:{dep:'a'}},applied:rec.applied,response:{settle:1,rise:.4,overshoot:.02}}}}).mechs['kin:armMotor'];
   assert.deepEqual(kept.applied,rec.applied);assert.equal(kept.response.settle,1);
 });
+
+test('Setup transmission gives motor encoder scale without guessing linear travel',()=>{
+  const motor={cpr:384.5},slide={transmission:[{kind:'spool',diameter:1.504}]};
+  close(T.toUnits(384.5,T.setupTransform(slide,motor,{linear:true})),120,.03,'Viper travel per shaft turn');
+  const rotary={cpr:100,transmission:[{kind:'belt',driver:64,driven:176,reverse:true}]};
+  close(T.toUnits(275,T.setupTransform(rotary,motor)),360,.001,'turret belt and custom counts');
+  close(T.toUnits(275,T.setupTransform(rotary,motor,{velocity:true})),60,.001,'output rpm');
+  assert.equal(T.setupTransform({},motor,{linear:true}),null);
+  assert.equal(T.setupTransform({},{}),null);
+});
+
+test('a captured zero preserves the lift scale, while changing its pulley invalidates it',()=>{
+  const t=T.setupTransform({transmission:[{kind:'spool',diameter:1.504}]},{cpr:384.5},{linear:true});
+  const before=T.unitDeps('slide',t,t),saved=T.sanitize({mechs:{slide:{transform:t}}}).mechs.slide.transform;
+  assert.deepEqual(T.unitDeps('slide',saved,t),before);
+  const zero=T.unitDeps('slide',{...saved,offset:7.11},t);
+  assert.equal(zero.scale,before.scale);assert.notEqual(zero.units,before.units);
+  assert.notEqual(T.unitDeps('slide',saved,{...t,spoolMm:40}).scale,before.scale);
+});
+
+test('a pulse may use its own motor position but cannot bind another motor or unrelated sensor',()=>{
+  const pos={key:'m:intake:pos',delta:100},changes=[{key:'m:arm:pos',delta:500},{key:'a:other',delta:2},pos];
+  assert.equal(T.pulseReading(changes,'m:intake:vel'),pos);
+  assert.equal(T.pulseReading(changes,'m:lift:pos'),null);
+  assert.equal(T.pulseReading(changes,''),null);
+  assert.equal(T.templateOf('lift',{kind:'servo'}),'T4');
+  assert.equal(T.templateOf('roller-intake',T.feedbackOf({role:'roller',kind:'dcmotor',encoder:false})),'T5');
+});

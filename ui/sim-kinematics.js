@@ -134,6 +134,7 @@
       source:Object.hasOwn(PROVENANCE,raw.source)?raw.source:'user',...(finite(raw.confidence)?{confidence:clamp(+raw.confidence.toFixed(2),0,1)}:{}),...(text(raw.note,300)?{note:text(raw.note,300)}:{}),
       // A mechanism the team added and Configure from CAD found: the CAD assembly it was matched to.
       ...(text(raw.matched,120)?{matched:text(raw.matched,120)}:{}),
+      ...(typeof raw.recipe==='string'&&/^[a-z][a-z0-9-]{0,63}$/.test(raw.recipe)?{recipe:raw.recipe}:{}),
       // The vendor's product it was picked as (+ Add mechanism → a vendor): who sells it, its name, part number and page.
       ...(raw.product&&typeof raw.product==='object'&&text(raw.product.vendor,40)&&text(raw.product.name,120)?{product:{vendor:text(raw.product.vendor,40),name:text(raw.product.name,120),...(text(raw.product.sku,40)?{sku:text(raw.product.sku,40)}:{}),...(/^https:\/\/[\w.-]+\//.test(String(raw.product.url||''))?{url:String(raw.product.url).slice(0,300)}:{})}}:{}),
       ...(Array.isArray(raw.alternatives)?{alternatives:raw.alternatives.slice(0,3).filter(a=>a&&vec(a.origin)&&vec(a.axis)).map(a=>({origin:vec(a.origin),axis:unit(vec(a.axis)),note:text(a.note,200)}))}:{})};

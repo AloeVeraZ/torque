@@ -147,6 +147,12 @@ test('the Control Hub column keeps the internal IMU when another IMU is selected
 });
 
 test('every hardware diagnostic has exactly one destination and the stand check comes last',()=>{
-  assert.deepEqual(H.automaticIds,['imu-still','power','balance','turn-response','relative-turn','odometry-line','motor-encoder']);
-  assert.deepEqual([...H.automaticIds,'imu-orientation'].sort(),H.catalog.map(t=>t.id).sort());
+  assert.deepEqual(H.automaticIds,['imu-still','power','balance','turn-response','relative-turn','odometry-line']);
+  assert.deepEqual([...H.guidedIds,'imu-orientation'].sort(),H.catalog.map(t=>t.id).sort());
+});
+
+test('a stationary, sideways or backwards pose cannot pass a forward estimate',()=>{
+  const review=pose=>H.reviewDiagnostic('odometry-line',{pose,goal:6,control:{power:.25,seconds:.4},localizer:'Pinpoint'});
+  for(const x of [0,-5,.1])assert.equal(review({x,y:.2,h:0}).state,'incomplete');
+  assert.equal(review({x:4,y:.2,h:0}).state,'done');
 });

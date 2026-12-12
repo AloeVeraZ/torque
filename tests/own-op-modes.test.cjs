@@ -1,9 +1,10 @@
 'use strict';
+const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs');
 // Torque's own op modes (Torque Debug, the Servo Test) are ordinary TeleOps named Torque_<day>_<Job>, on while a page needs
 // them and switched off with @Disabled once nothing does (src/robot-link.cjs ownSource, switchOff; src/own-switch.cjs).
 // The virtual-robot test needs a second loopback address (127.0.0.N), as the other virtual-robot tests do.
 const {test}=require('node:test'),assert=require('node:assert/strict'),net=require('node:net');
-const L=require('../src/robot-link.cjs'),{OwnSwitch}=require('../src/own-switch.cjs'),{startUdpRobot,opModesIn,onBotCompile}=require('../tools/ftc-sim.cjs'),Own=require('../ui/ftc/torque-own.js');
+const L=require('../src/robot-link.cjs'),{OwnSwitch}=require('../src/own-switch.cjs'),{opModesIn,onBotCompile}=require('../tools/ftc-sim.cjs'),Own=require('../ui/ftc/torque-own.js');
 const DAY=new Date(2026,11,1,18,30);
 
 test('each is named for the day it goes on and its job',()=>{
@@ -150,8 +151,8 @@ test('a switch-off that fails is tried again a few times, then on the next conne
 test('on a robot, today\'s Torque Debug runs as a listed TeleOp, and once off it is not listed',async t=>{
   const address='127.0.0.58',port=20888;let robot;try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
   const base=robot.sim.opModes;robot.sim.opModes=[...base,...opModesIn({a:L.debugSource({at:DAY})})];
-  const server=net.createServer(s=>{s.on('error',()=>{});if(robot.sim.opState!=='running'){s.destroy();return;}s.resume();s.write('{"cameras":[]}\n{"t":1}\n');});await new Promise(r=>server.listen(port,address,r));t.after(()=>new Promise(r=>server.close(r)));
-  let frame=null;const d=L.runDebug(address,{opMode:L.debugName(DAY),onFrame:f=>{frame=f;},connect:{host:address,port}});
+  const server=net.createServer(s=>{s.on('error',()=>{});if(robot.sim.opState!=='running'){s.destroy();return;}s.resume();s.write('{"cameras":[]}\n{"t":1}\n');});await new Promise(r=>server.listen(port,robot.tcpAddress,r));t.after(()=>new Promise(r=>server.close(r)));
+  let frame=null;const d=L.runDebug(address,{opMode:L.debugName(DAY),onFrame:f=>{frame=f;},connect:{host:robot.tcpAddress,port}});
   for(const end=Date.now()+15000;Date.now()<end&&!frame;)await new Promise(r=>setTimeout(r,50));
   try{assert.deepEqual(frame,{t:1});assert.equal(robot.sim.opMode,'Torque_2026-12-01_Debug');assert.deepEqual(Own.listed(robot.sim.opModes).filter(m=>/^Torque_/.test(m.name)),[],'Drive still leaves it out');}
   finally{d.stop();await d.ended.catch(()=>{});}

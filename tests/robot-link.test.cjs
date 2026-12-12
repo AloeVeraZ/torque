@@ -1,10 +1,11 @@
 'use strict';
+const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs');
 // Send to robot: a Control Hub's robot configuration read over Robocol and checked against every device name an export
 // uses, and the export uploaded and built with the hub's OnBot Java server. Runs against the simulated Control Hub
 // (tools/ftc-sim.cjs), which answers the same commands and routes as FTC SDK 12.0.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const RobotConfig=require('../ui/ftc/robot-config.js'),Hardware=require('../ui/sim-hardware.js'),C=require('../ui/sim-config.js'),F=require('../ui/sim-ftc.js'),Mech=require('../ui/sim-mechanisms.js'),P=require('../ui/sim-planner.js'),X=require('../ui/sim-export.js');
-const {startUdpRobot,startOnBotJava,CONFIG_XML,SENSOR_CONFIG_XML,HUBS,OP_MODES}=require('../tools/ftc-sim.cjs'),{readRobot,writeConfiguration,runCheck,OnBotJava,send,buildErrors,buildProblem,debugCurrent,debugSource,DEBUG_FILE,formEncode,checkHost}=require('../src/robot-link.cjs');
+const {startOnBotJava,CONFIG_XML,SENSOR_CONFIG_XML,HUBS,OP_MODES}=require('../tools/ftc-sim.cjs'),{readRobot,writeConfiguration,runCheck,OnBotJava,send,buildErrors,buildProblem,debugCurrent,debugSource,DEBUG_FILE,formEncode,checkHost}=require('../src/robot-link.cjs');
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const {FtcSocket}=require('../src/ftc.cjs'),robot={drivetrain:'mecanum',length:17,width:17,heightIn:12,driveRpm:312,intakeIn:0};
 // The simulated robot and this station use their own loopback addresses (Robocol needs port 20884 on both ends), so these
@@ -265,33 +266,40 @@ test('Send to robot refuses a robot that another Driver Station is using, and an
 });
 
 test('Send to robot uploads the export with OnBot Java, builds it, keeps a copy of a file someone changed on the robot, and reports compile errors',async t=>{
-  let onbot;try{onbot=await startOnBotJava({address:'127.0.0.2',port:0});}catch(e){t.skip('127.0.0.2 loopback is unavailable: '+e.message);return;}
-  t.after(()=>onbot.close());const client=new OnBotJava('127.0.0.2',{port:onbot.port}),backupDir=fs.mkdtempSync(path.join(os.tmpdir(),'deck-robot-backups-'));
+  // HTTP chooses its own port. The system loopback works even without extra local aliases.
+  const host='127.0.0.1',onbot=await startOnBotJava({address:host,port:0});
+  t.after(()=>onbot.close());const client=new OnBotJava(host,{port:onbot.port}),backupDir=fs.mkdtempSync(path.join(os.tmpdir(),'deck-robot-backups-'));
   // The real OnBot Java export: the autonomous and its check TeleOp.
   const start={x:9.83,y:27,heading:0},route=P.plan({start,zones:[],pins:[{x:40,y:30,action:'Shoot'}],clearance:2},{front:8.5,rear:8.5,half:8.5}),layout={name:'Send test',start,zones:[]};
   const out=F.onBotJava({route,layout,tuning:{},robot,localization:'fused',mechanisms:Mech.sanitize({enabled:true}),target:{x:59,y:58},setupName:'Send test',routeJava:X.java(route,layout,{polygon:P.polygon})});
-  const progress=[],first=await send('127.0.0.2',out.files,{client,backupDir,onProgress:(stage,file)=>progress.push(stage+(file?' '+file:''))});
+  const progress=[],first=await send(host,out.files,{client,backupDir,onProgress:(stage,file)=>progress.push(stage+(file?' '+file:''))});
   assert.equal(first.built,true);assert.deepEqual(first.written,['PlannedRouteAuto.java','PlannedRouteCheck.java']);assert.deepEqual(first.backups,[]);assert.equal(onbot.counts.builds,1);
   assert.deepEqual([...onbot.files.keys()],['/src/org/firstinspires/ftc/teamcode/PlannedRouteAuto.java','/src/org/firstinspires/ftc/teamcode/PlannedRouteCheck.java']);
   assert.equal(onbot.files.get('/src/org/firstinspires/ftc/teamcode/PlannedRouteAuto.java'),out.source,'the file arrives exactly as exported');assert.deepEqual(progress,['uploading PlannedRouteAuto.java','uploading PlannedRouteCheck.java','building']);
   // Someone edited the autonomous in OnBot Java: sending again keeps their copy on this computer first.
   onbot.files.set('/src/org/firstinspires/ftc/teamcode/PlannedRouteAuto.java',out.source.replace('// Example: private DcMotorEx intake;','private int theirs;'));
-  const again=await send('127.0.0.2',out.files,{client,backupDir});assert.equal(again.backups.length,1);assert.match(fs.readFileSync(again.backups[0],'utf8'),/private int theirs;/);assert.match(path.basename(again.backups[0]),/PlannedRouteAuto\.java$/);
+  const again=await send(host,out.files,{client,backupDir});assert.equal(again.backups.length,1);assert.match(fs.readFileSync(again.backups[0],'utf8'),/private int theirs;/);assert.match(path.basename(again.backups[0]),/PlannedRouteAuto\.java$/);
   // Files in keep are written only when the robot does not have them yet.
-  const kept=await send('127.0.0.2',{'org/firstinspires/ftc/teamcode/RobotActions.java':'class RobotActions {}'},{client,keep:['org/firstinspires/ftc/teamcode/RobotActions.java']});assert.deepEqual(kept.written,['RobotActions.java']);
-  const keptAgain=await send('127.0.0.2',{'org/firstinspires/ftc/teamcode/RobotActions.java':'class RobotActions { int changed; }'},{client,keep:['org/firstinspires/ftc/teamcode/RobotActions.java']});assert.deepEqual([keptAgain.written,keptAgain.kept],[[],['RobotActions.java']]);
+  const kept=await send(host,{'org/firstinspires/ftc/teamcode/RobotActions.java':'class RobotActions {}'},{client,keep:['org/firstinspires/ftc/teamcode/RobotActions.java']});assert.deepEqual(kept.written,['RobotActions.java']);
+  const keptAgain=await send(host,{'org/firstinspires/ftc/teamcode/RobotActions.java':'class RobotActions { int changed; }'},{client,keep:['org/firstinspires/ftc/teamcode/RobotActions.java']});assert.deepEqual([keptAgain.written,keptAgain.kept],[[],['RobotActions.java']]);
   // A build that fails reports each error with its file and line.
-  const failing=await startOnBotJava({address:'127.0.0.2',port:0,compile:()=>['/src/org/firstinspires/ftc/teamcode/PlannedRouteAuto.java:42: error: cannot find symbol']});t.after(()=>failing.close());
-  const bad=await send('127.0.0.2',out.files,{client:new OnBotJava('127.0.0.2',{port:failing.port})});assert.equal(bad.built,false);assert.deepEqual(bad.errors,[{file:'PlannedRouteAuto.java',line:42,message:'cannot find symbol'}]);
+  const failing=await startOnBotJava({address:host,port:0,compile:()=>['/src/org/firstinspires/ftc/teamcode/PlannedRouteAuto.java:42: error: cannot find symbol']});t.after(()=>failing.close());
+  const bad=await send(host,out.files,{client:new OnBotJava(host,{port:failing.port})});assert.equal(bad.built,false);assert.deepEqual(bad.errors,[{file:'PlannedRouteAuto.java',line:42,message:'cannot find symbol'}]);
   // Reuse a matching, enabled helper under its installed name across visits.
   const day=new Date(2026,0,1,10);
-  assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:day}),{current:false,opMode:null});
-  await client.save(DEBUG_FILE,debugSource({at:day}).replace(/\n/g,'\r\n'));assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:day}),{current:true,opMode:'Torque_2026-01-01_Debug'},'its line endings do not matter');
-  assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:new Date(2026,0,2,9)}),{current:true,opMode:'Torque_2026-01-01_Debug'},'a new day reuses the installed helper');
-  await client.save(DEBUG_FILE,debugSource({at:day,off:true}));assert.equal((await debugCurrent('127.0.0.2',{client,at:day})).current,false,'switched off');
-  await client.save(DEBUG_FILE,debugSource({at:day}).replace('STALL_MS = 400','STALL_MS = 500'));assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:day}),{current:false,opMode:null},'an older copy');await client.remove(DEBUG_FILE).catch(()=>{});
+  assert.deepEqual(await debugCurrent(host,{client,at:day}),{current:false,opMode:null});
+  await client.save(DEBUG_FILE,debugSource({at:day}).replace(/\n/g,'\r\n'));assert.deepEqual(await debugCurrent(host,{client,at:day}),{current:true,opMode:'Torque_2026-01-01_Debug'},'its line endings do not matter');
+  assert.deepEqual(await debugCurrent(host,{client,at:new Date(2026,0,2,9)}),{current:true,opMode:'Torque_2026-01-01_Debug'},'a new day reuses the installed helper');
+  await client.save(DEBUG_FILE,debugSource({at:day,off:true}));assert.equal((await debugCurrent(host,{client,at:day})).current,false,'switched off');
+  await client.save(DEBUG_FILE,debugSource({at:day}).replace('STALL_MS = 400','STALL_MS = 500'));assert.deepEqual(await debugCurrent(host,{client,at:day}),{current:false,opMode:null},'an older copy');await client.remove(DEBUG_FILE).catch(()=>{});
   // Paths stay under /src as Java files.
-  await assert.rejects(send('127.0.0.2',{'../evil.java':'x'},{client}),/not a Java source path/);
+  await assert.rejects(send(host,{'../evil.java':'x'},{client}),/not a Java source path/);
+});
+
+test('an upload stops if the robot changes while reading the previous source',async()=>{
+  let same=true;
+  const client={available:async()=>({}),read:async()=>{same=false;return null;},save:()=>assert.fail('must not write')};
+  await assert.rejects(send('127.0.0.1',{'Test.java':'class Test {}'},{client,still:()=>same}),/left this page/);
 });
 
 test('the OnBot Java form encoding and build log parsing',async()=>{

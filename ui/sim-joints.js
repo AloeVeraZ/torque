@@ -146,7 +146,7 @@
       const via=(m.transmission||[]).map(s=>({gearbox:`a ${fix(s.ratio,1)}:1 gearbox`,belt:'a belt',spool:'a spool',rack:'a rack',screw:'a lead screw'})[s.kind]).filter(Boolean);
       return `${/^[aeiou]/i.test(name)?'an':'a'} ${name}${via.length?' through '+via.join(' and '):''}`;};
     function kindPick(j){const T=TY();if(!T)return '';const t=T.of(j);
-      return `<label class="sim-joint-kind-pick">Mechanism<select data-f="kind">${t?'':'<option value="" selected>Choose what it is…</option>'}${T.grouped().map(g=>`<optgroup label="${esc(g.name)}">${g.types.map(x=>`<option value="${x.id}"${x===t?' selected':''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+      return `<label class="sim-joint-kind-pick">Mechanism<select data-f="kind">${t?'':'<option value="" selected>Choose what it is…</option>'}${T.grouped({mechanismsOnly:true}).map(g=>`<optgroup label="${esc(g.name)}">${g.types.map(x=>`<option value="${x.id}"${x===t?' selected':''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
         ${t?`<p class="hint">${esc(t.blurb)}${t.motor?` Usually driven by ${motorWords(t)}.`:''}</p>`:''}`;}
     // ---- drawing the panel (a number box gets a slider only when it has a lower bound: angles may be negative)
     const driveOptions=j=>{const m=api.mechanisms(),out=[['none','Nothing: it follows other joints'],['action','Route actions (named positions)']];
@@ -241,23 +241,45 @@
     // a DC motor against a load (free speed and stall torque from its datasheet, through the gearing), or as a pneumatic
     // cylinder that rests at its ends. What the joint gets is worked out and shown.
     const fld=(attr,v,{label,unit:u='',min='',step='any'}={})=>`<div><label>${label}${u?' · '+u:''}<input type="number" data-slider="off" ${attr} value="${finite(v)?+(+v).toPrecision(6):''}" min="${min}" step="${step}"></label></div>`;
-    function motorBits(j){
-      // Not for a part set by others: one that follows a coupling, one a game signal drives, or one a closed loop solves.
-      const k=kin(),a=k.actuators.find(x=>x.joint===j.id),dof=K().dofOf(j);if(!dof.length||j.type==='fixed'||k.couplings.some(c=>c.to===j.id)||(j.drive&&j.drive.signal!=='action')||(!a&&K().pose(k,{}).solved.includes(j.id)))return '';
-      if(!a)return '';
-      const u=dof[a.index||0]==='in'?'in':'°',au=K().actuatorUnit(a,j),force=u==='in'?'N':'N·m',mm=a.motor,response=a.response||'ideal',stages=a.transmission||[];
+    // The CAD joint editor and Setup use the same gearing controls, with or without a model.
+    function gearing(stages=[]){
       const stage=(st,i)=>`<div class="sim-joint-line" data-stage="${i}"><select aria-label="Stage ${i+1}" data-stage-f="kind">${Object.entries(K().STAGES).map(([v,t])=>`<option value="${v}"${v===st.kind?' selected':''}>${esc(t)}</option>`).join('')}</select>${
         st.kind==='gearbox'?`<label>Ratio<input type="number" data-slider="off" data-stage-f="ratio" value="${fix(st.ratio,3)}" min="0.01" step="any"> : 1</label>`:
         st.kind==='belt'?`<label>Teeth<input type="number" data-slider="off" data-stage-f="driver" value="${fix(st.driver,0)}" min="1" step="1"> to <input type="number" data-slider="off" aria-label="Driven teeth" data-stage-f="driven" value="${fix(st.driven,0)}" min="1" step="1"></label>`:
         st.kind==='screw'?`<label>Lead<input type="number" data-slider="off" data-stage-f="lead" value="${fix(st.lead,4)}" min="0.001" step="any"> in a turn</label>`:
         `<label>${st.kind==='rack'?'Pinion':'Spool'} across<input type="number" data-slider="off" data-stage-f="diameter" value="${fix(st.diameter,3)}" min="0.01" step="any"> in</label>`}<button type="button" class="icon-button" data-j="stage-remove" data-v="${i}" aria-label="Remove stage ${i+1}">×</button></div>`;
+      return `${stages.map(stage).join('')}<button type="button" class="secondary" data-j="stage-add"${stages.length>=8?' disabled title="Up to eight stages per transmission."':''}>+ Stage</button>`;
+    }
+    function editStage(a,el){
+      const st=a.transmission||[],op=el.dataset.j;
+      if(op==='stage-add'){
+        if(st.length>=8)return;
+        st.push({kind:'gearbox',ratio:1});
+      }else if(op==='stage-remove')st.splice(+el.dataset.v,1);
+      else{
+        const index=+el.closest('[data-stage]').dataset.stage,field=el.dataset.stageF;
+        if(!st[index])return;
+        if(field==='kind')st[index]={kind:el.value,...{gearbox:{ratio:1},belt:{driver:20,driven:40},spool:{diameter:1.5},rack:{diameter:1},screw:{lead:.315}}[el.value]};
+        else if(el.validity.valid&&finite(el.valueAsNumber)&&el.valueAsNumber>0)st[index][field]=el.valueAsNumber;
+        else return;
+      }
+      if(st.length)a.transmission=st;else delete a.transmission;
+      a.ratio=K().stagesRatio(st);
+      const speed=root.DeckActuators?.speedOf(a);
+      if(speed)a.speed=+speed.toPrecision(6);
+    }
+    function motorBits(j){
+      // Not for a part set by others: one that follows a coupling, one a game signal drives, or one a closed loop solves.
+      const k=kin(),a=k.actuators.find(x=>x.joint===j.id),dof=K().dofOf(j);if(!dof.length||j.type==='fixed'||k.couplings.some(c=>c.to===j.id)||(j.drive&&j.drive.signal!=='action')||(!a&&K().pose(k,{}).solved.includes(j.id)))return '';
+      if(!a)return '';
+      const u=dof[a.index||0]==='in'?'in':'°',au=K().actuatorUnit(a,j),force=u==='in'?'N':'N·m',mm=a.motor,response=a.response||'ideal',stages=a.transmission||[];
       let reach='';
       if(response==='motor'&&mm){const at=K().motorAtJoint(a,j),load=mm.load||0,loaded=at.free*Math.max(0,1-load/at.stall);
         reach=`<p class="hint">At the joint: up to ${fix(at.free,1)} ${u}/s with no load and ${fix(at.stall,2)} ${force} before it stalls${load?`; holding its ${fix(load,2)} ${force} load, ${load>=at.stall?'<strong>it cannot hold it</strong>':`${fix(loaded,1)} ${u}/s`}`:''}.</p>`;}
       return `<details class="sim-mech-code" open><summary>Motor and gearing</summary>
         <div class="start-xy"><div><label>Motor<select data-motor="kind">${Object.entries(K().ACTUATORS).filter(([v])=>v!=='none'&&(api.ftc?.()===false||['servo','crservo','dcmotor','linear'].includes(v)||v===a.kind)).map(([v,t])=>`<option value="${v}"${v===a.kind?' selected':''}>${esc(t)}</option>`).join('')}</select></label></div>
           <div><label>Moves<select data-motor="response">${Object.entries(K().RESPONSES).map(([v,t])=>`<option value="${v}"${v===response?' selected':''}>${esc(t)}</option>`).join('')}</select></label></div></div>
-        <span class="sim-mech-label">Gearing, motor to ${esc(j.name)}</span>${stages.map(stage).join('')}<button type="button" class="secondary" data-j="stage-add">+ Stage</button>
+        <span class="sim-mech-label">Gearing, motor to ${esc(j.name)}</span>${gearing(stages)}
         <p class="hint">${stages.length?`The motor turns ${fix(Math.abs(a.ratio),3)}${au==='deg'&&u==='in'?'°':'×'} for each ${u==='in'?'inch':'degree'} the part moves${a.ratio<0?', the other way':''}.`:'The motor drives the joint directly, with no gearing.'}</p>
         ${response==='motor'?`<div class="start-xy">${fld('data-motor="free"',mm?(au==='deg'?mm.free/6:mm.free):NaN,{label:'Free speed',unit:au==='deg'?'rpm':'in/s',min:0})}${fld('data-motor="stall"',mm?.stall,{label:'Stall torque',unit:au==='deg'?'N·m':'N',min:0})}</div>
           <div class="start-xy">${fld('data-motor="count"',mm?.count??1,{label:'Motors',min:1,step:1})}${fld('data-motor="load"',mm?.load??0,{label:'Load it holds',unit:force+' at the joint'})}</div>
@@ -476,8 +498,7 @@
         api.commit(next);status('Motor added. Set its gearing, and its free speed and stall torque from its datasheet to see what it can do.');return;}
       if(what==='motor-remove'){const next=structuredClone(kin()),a=next.actuators.find(x=>x.joint===id);if(!a)return;next.actuators=next.actuators.filter(x=>x!==a);
         for(const ac of next.actions)for(const st of ac.steps)if(st.actuator===a.id)st.actuator=id;for(const p of next.poses||[])if(a.id in p.values){p.values[id]=p.values[a.id];delete p.values[a.id];}next.sensors=(next.sensors||[]).filter(x=>x.actuator!==a.id);api.commit(next);return;}
-      if(what==='stage-add'){motorChange(id,a=>{a.transmission=[...(a.transmission||[]),{kind:'gearbox',ratio:20}];});return;}
-      if(what==='stage-remove'){motorChange(id,a=>{a.transmission.splice(+b.dataset.v,1);if(!a.transmission.length){delete a.transmission;a.ratio=1;}});return;}
+      if(what==='stage-add'||what==='stage-remove'){motorChange(id,a=>editStage(a,b));return;}
       if(what==='floor'){const c=ctx();if(!c)return;const u=up();let floor=Infinity;for(const x of [c.lo[0],c.hi[0]])for(const y of [c.lo[1],c.hi[1]])for(const z of [c.lo[2],c.hi[2]])floor=Math.min(floor,x*u[0]+y*u[1]+z*u[2]);
         const a=D().swingToFloor(c,[...leavesOf(j)],j.origin,j.axis,{up:u,floor,clearance:.02/unit()});if(a===null)return status('It does not reach the floor within 150°. Type how far it goes down.');
         change(id,x=>{x.states={...x.states,lowered:a};});values={...values,[id]:a};status(`Down set to ${a}°, where it touches the floor.`);return;}
@@ -513,8 +534,7 @@
       if(el.dataset.motor){const f4=el.dataset.motor,v=el.type==='number'?el.valueAsNumber:el.value;if(el.type==='number'&&!finite(v)&&el.value.trim()!=='')return;
         motorChange(id,a=>{if(f4==='kind')a.kind=v;else if(f4==='response'){a.response=v;if(v==='motor')a.motor=a.motor||{free:(a.speed||90)*Math.abs(a.ratio||1),stall:1};}
           else if(f4==='speed'||f4==='accel'){if(finite(v))a[f4]=v;}else{a.motor=a.motor||{free:600,stall:1};if(el.value.trim()==='')delete a.motor[f4];else a.motor[f4]=f4==='free'&&K().actuatorUnit(a,j)==='deg'?v*6:v;}});return;}
-      const stage=el.closest('[data-stage]');if(stage){const i=+stage.dataset.stage,f5=el.dataset.stageF;motorChange(id,a=>{const st=a.transmission[i];if(!st)return;
-        if(f5==='kind'){a.transmission[i]={kind:el.value,...{gearbox:{ratio:20},belt:{driver:20,driven:40},spool:{diameter:1.5},rack:{diameter:1},screw:{lead:.315}}[el.value]};}else if(finite(el.valueAsNumber)&&el.valueAsNumber>0)st[f5]=el.valueAsNumber;});return;}
+      if(el.dataset.stageF){motorChange(id,a=>editStage(a,el));return;}
       if(el.dataset.link==='from'){const next=structuredClone(kin());next.couplings=next.couplings.filter(c=>c.to!==id);if(el.value)next.couplings.push({kind:'mimic',from:el.value,to:id,ratio:1,offset:0});api.commit(next);return;}
       if(el.matches('[data-loop-other]')){if(mode?.kind==='loop'&&mode.joint===id)mode.other=el.value;return;}
       if(el.dataset.stateName!==undefined){const old=el.dataset.stateName,name=el.value.trim().slice(0,24);if(!name||name===old)return;change(id,x=>{const v=x.states[old];delete x.states[old];x.states[name]=v;});return;}
@@ -544,13 +564,17 @@
     function motorId(model,jid){let mid=jid.slice(0,24)+'_motor',n=2;while(model.actuators.some(x=>x.id===mid)||model.joints.some(x=>x.id===mid))mid=jid.slice(0,22)+'_motor'+n++;return mid;}
     function actuatorFor(j,id){const A=root.DeckActuators,spec=TY()?.motorFor(TY().of(j)?.id)||{kind:'dcmotor'};
       return A?A.create({id,joint:j.id,name:j.name,spec,speed:j.speed??90,travel:A.travelOf(j),states:j.states}):{id,name:j.name,joint:j.id,...spec,mode:'position',speed:j.speed??90};}
-    function add(typeId,{name:wanted}={}){const T=TY(),t=T?.TYPES[typeId]||T?.TYPES['custom-pivot'],next=structuredClone(kin()),m=meta(),n=next.joints.length+1;if(!t)return null;
+    function add(typeId,{name:wanted,independent=false}={}){const T=TY(),t=T?.TYPES[typeId]||T?.TYPES['custom-pivot'],next=structuredClone(kin()),m=meta(),n=next.joints.length+1;if(!t)return null;
       let id2=t.id,k=2;while(next.joints.some(x=>x.id===id2)||next.actuators.some(x=>x.id===id2))id2=t.id.slice(0,24)+'-'+k++;
       const base=wanted||(t.group==='custom'?`Moving part ${n}`:T.short(t));let name=base;for(let i=2;next.joints.some(x=>x.name.toLowerCase()===name.toLowerCase());i++)name=`${base} ${i}`;
       const c=ctx(),center=c?[(c.lo[0]+c.hi[0])/2,(c.lo[1]+c.hi[1])/2,(c.lo[2]+c.hi[2])/2]:[0,0,0];
-      const j=T.joint(t.id,{id:id2,name,origin:center,rows:rows(),bind:bindFor(t)});
+      const j=T.joint(t.id,{id:id2,name,origin:center,rows:rows(),bind:independent?null:bindFor(t)});
       if(m?.id&&arrays())next.model=m.id;next.unit=unit();next.joints.push(j);
-      if(j.drive?.signal==='action'&&t.motor)next.actuators.push(actuatorFor(j,motorId(next,id2)));
+      if(j.drive?.signal==='action'&&t.motor){
+        const a=actuatorFor(j,motorId(next,id2));
+        if(a.device)a.device=root.DeckActuators.freeDevice(next.actuators,a.device);
+        next.actuators.push(a);
+      }
       api.commit(next);lastKey='';render();return id2;}
     host.addEventListener('input',e=>{const el=e.target;if(!el.matches('[data-try]'))return;const id=el.closest('[data-id]')?.dataset.id;if(!id)return;if(demo){cancelAnimationFrame(demo);demo=0;}values={...values,[id]:el.valueAsNumber};showPose();});
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mode){mode=null;status('');api.refreshPicker();render();}});
@@ -586,7 +610,7 @@
       return {kind:b.kind,name:b.name,leaves:b.leaves,lo:[0,1,2].map(i=>Math.min(...pts.map(p=>p[i]))),hi:[0,1,2].map(i=>Math.max(...pts.map(p=>p[i])))};});}
     function podsFromCad(){const c=ctx();if(!c)return [];return D().odometryPods(c,{up:up(),inch:1/unit()}).map(p=>{const at=toRobot(p.center),ax=dirToRobot(p.axis);return {x:+at[0].toFixed(3),y:+at[1].toFixed(3),forward:Math.abs(ax[1])>Math.abs(ax[0]),name:p.name,leaves:p.leaves};});}
     function cadWheels(){const c=ctx();if(!c)return [];return D().driveWheels(c,{up:up(),inch:1/unit()}).wheels.map((g,i)=>({id:`cadwheel${i+1}`,name:g.name,origin:g.r.center,radius:g.r.radius,drive:{signal:'wheel'},parts:g.leaves.map(k=>`#${k}`)}));}
-    return {render,picker,discover,add,isMechanism,fitIntake,rollerColumn,fitColumn,found:()=>lastFound,toRobot,placed:()=>!!P(),wheelAt,podAt,partBoxAt,sensorsFromCad,cadWheels,warmWheels,podsFromCad,opened:()=>open,pose(id,value){values={...values,[id]:value};showPose();},
+    return {render,picker,discover,add,gearing,editStage,isMechanism,fitIntake,rollerColumn,fitColumn,found:()=>lastFound,toRobot,placed:()=>!!P(),wheelAt,podAt,partBoxAt,sensorsFromCad,cadWheels,warmWheels,podsFromCad,opened:()=>open,pose(id,value){values={...values,[id]:value};showPose();},
       // For the range of motion test (sim-motion-test.js): a piece of it in the worker, and showing a pose on the model.
       motion:{ask:options=>ask('motion',options),canShow:()=>!!preview(),show(v){if(demo){cancelAnimationFrame(demo);demo=0;}values=v;showPose();},mark(a,b){const p=preview();if(!p)return;if(a===undefined)return highlight();p.highlight(new Set([a,b]),0xe5484d);}},
       // Shows a part at a value on the preview (a named position, from the Mechanisms list).

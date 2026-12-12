@@ -37,7 +37,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
         .catch(async error=>{throw Error(error.message+' '+await chassisPane.innerText()+' '+errors.join(', '));});
       return (await saved()).runs.at(-1);
     };
-    const individual=async()=>{await p.locator('[data-chassis-reference]').evaluate(el=>el.open=true);await p.locator('[data-hardware-view=manual]').waitFor();};
+    const individual=async()=>{await p.click('[data-robot-section=measurements]');await p.locator('[data-hardware-view=manual]').waitFor();};
     await p.setViewportSize({width:1024,height:600});
     await calibrate();
     assert.equal(await p.getAttribute('[data-robot-section=chassis]','aria-pressed'),'true','Robot opens on Chassis tuning');
@@ -51,17 +51,17 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     // Offline, each check can still be practised on the simulated robot; Results has no Run of its own.
     assert.deepEqual(await chassisPane.locator('[data-fca-rerun]').evaluateAll(xs=>xs.map(x=>[x.dataset.fcaRerun,x.textContent,x.disabled])),
       ROWS.slice(0,-1).map(id=>[id,'Run in simulation',false]));
-    assert.equal(await p.locator('[data-robot-section]').count(),2);
+    assert.equal(await p.locator('[data-robot-section]').count(),3);
     const heading=chassisPane.locator('[data-phase=odometry]');
     assert.match(await heading.innerText(),/Pinpoint/);
     await individual();
-    assert.ok(await chassisPane.isVisible());
+    assert.ok(await chassisPane.isHidden());
     assert.ok(await p.locator('[data-hardware-procedure]').isVisible());
     assert.ok(await p.locator('[data-hardware-run="imu-orientation"]').isDisabled());
     assert.equal(await p.locator('[data-hardware-all],[data-hardware-select],[data-robot-section=advanced],[data-robot-section=individual]').count(),0);
     assert.ok(await p.locator('[data-hardware-sensors-run]').isDisabled());
     if(process.env.DECK_SHOTS)await p.screenshot({path:path.join(process.env.DECK_SHOTS,'manual.png')});
-    await p.click('[data-chassis-reference] > summary');await p.click('[data-hardware-settings] > summary');
+    await p.click('[data-robot-section=chassis]');assert.equal(await p.locator('[data-hardware-settings] summary').count(),0);
 
     await p.getByRole('heading',{name:'Which controller uses these values?',exact:true}).waitFor();
     assert.ok(await p.locator('#cal-hardware-tests').isHidden());
@@ -110,7 +110,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await individual();
     before=(await saved()).runs?.length||0;
     await p.click('[data-hardware-sensors-run]');
-    assert.equal(await p.getAttribute('[data-robot-section=chassis]','aria-pressed'),'true');
+    assert.equal(await p.getAttribute('[data-robot-section=measurements]','aria-pressed'),'true');
     const travelRun=await finished(before);
     assert.equal(travelRun.outcome,'completed');assert.equal(travelRun.source,'simulation');
     assert.deepEqual(travelRun.checks||[],[],'the sensor run omits Control Hub checks');
@@ -166,11 +166,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.equal(await pinpointTile.count(),0,'choosing a localizer waits for Done before changing the robot');
     await p.click('#mech-add-chassis [data-dialog-done]');
     await pinpointTile.waitFor();
-    await calibrate();await individual();
+    await calibrate();
     await heading.waitFor();assert.equal(await heading.count(),1,'the Pinpoint is back with its checks');
     await p.reload();await calibrate();
     for(const [board,kind] of boards)await device(board,kind).waitFor();
-    await individual();await heading.waitFor();
+    await heading.waitFor();
 
     // The configured boards alone, on the simulated robot: previews, with no measured values and no Control Hub checks.
     await p.click('[data-robot-section=chassis]');await p.click('#cal-gate-sim');
@@ -187,7 +187,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 
     await setup();
     for(const [kind] of boards)await remove(kind+'1');
-    await calibrate();await individual();
+    await calibrate();
     for(const [board,kind] of boards)assert.equal(await device(board,kind).count(),0,`deleted ${kind} leaves Calibrate`);
     await heading.waitFor();
     assert.deepEqual(errors,[]);console.log('Guarded Setup and Calibrate passed Chassis tuning rows, individual tests, configured sensors, demo checks, camera replay, and automatic selection.');

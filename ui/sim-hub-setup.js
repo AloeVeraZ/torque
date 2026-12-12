@@ -5,7 +5,7 @@
   // kind, and each match takes the robot's name, hub and port, and its motor type when that names one model. The robot's
   // position sensor (a Pinpoint or an OTOS) sets the localization, and its Expansion Hub is turned on at its address.
   // plan() only decides; apply() returns the changed project. Shared by Setup and the tests.
-  const g=name=>globalThis[name]||(typeof require==='function'?require({DeckHardware:'./sim-hardware.js',DeckWiring:'./sim-wiring.js',DeckRobotConfig:'./ftc/robot-config.js',DeckSimConfig:'./sim-config.js',DeckMechanisms:'./sim-mechanisms.js',DeckKinematics:'./sim-kinematics.js'}[name]):null);
+  const g=name=>globalThis[name]||(typeof require==='function'?require({DeckSensorPlace:'./sim-sensor-place.js',DeckHardware:'./sim-hardware.js',DeckWiring:'./sim-wiring.js',DeckRobotConfig:'./ftc/robot-config.js',DeckSimConfig:'./sim-config.js',DeckMechanisms:'./sim-mechanisms.js',DeckKinematics:'./sim-kinematics.js'}[name]):null);
   const DIRS=new Set(['front','back','left','right','center','centre']),DRIVE_WORDS=/^(steer|turn|swerve|azimuth|angle|rot\w*|dt|chassis|base|mecanum|tank|module|mod|\d)$/;
   // Words that say what a sensor is, not what it is on ("liftHome" is the lift's limit switch).
   const SENSOR_WORDS=new Set(['sensor','home','limit','switch','touch','button','color','colour','distance','dist','range','tof','pot','potentiometer','encoder','enc','abs','absolute','analog','magnet','magnetic','piece','position','pos','feedback','beam','break','v3']);
@@ -89,7 +89,7 @@
     for(const {row:first,dev,s} of pairs){if(doneRow.has(first.key)||doneDev.has(dev))continue;doneDev.add(dev);
       const mates=['sensor','pod','imu'].includes(first.role)?[]:rows.filter(r=>r!==first&&!doneRow.has(r.key)&&r.name===first.name&&r.family===first.family&&kindsFor(r).includes(dev.kind));
       for(const row of [first,...mates]){doneRow.add(row.key);
-        const at=row.role==='imu'?null:placeOf(dev,hubs),model=row.role==='sensor'?null:modelOf(row,dev),kind=kindsFor(row).includes(dev.kind)&&!(ACT_KINDS[row.need]||[row.need]).includes(dev.kind)?dev.kind:null;
+        const at=placeOf(dev,hubs),model=row.role==='sensor'?null:modelOf(row,dev),kind=kindsFor(row).includes(dev.kind)&&!(ACT_KINDS[row.need]||[row.need]).includes(dev.kind)?dev.kind:null;
         out.assign.push({key:row.key,label:row.label,name:dev.name,was:row.name,family:row.family,tag:dev.tag,exact:s>=95,...(row===first?{}:{shared:first.label}),...(at||{}),...(model?{model}:{}),...(kind?{kind}:{}),...(row.role==='sensor'?{sensor:row.id}:{})});}}
     // Two of Setup's sensors under one name are one device on the robot: the copy on the wrong owner goes (an absolute
     // encoder is the steering's, not the drive motor's), instead of being reported as missing from the robot.
@@ -118,6 +118,10 @@
     if(result.dropped?.length){const cur=H.wiringOf({wiring:w}),gone=new Set(result.dropped.map(d=>d.id));w=H.sanitizeWiring({...cur,sensors:cur.sensors.filter(x=>!gone.has(x.id))});}
     for(const a of result.assign){const k=H.parseKey(a.key);if(!k)continue;
       if(a.sensor){w=H.sanitizeWiring({...H.wiringOf({wiring:w}),sensors:H.wiringOf({wiring:w}).sensors.map(s=>s.id===a.sensor?{...s,name:a.name,...(a.hub?{hub:a.hub,...(a.bus!==undefined?{bus:a.bus}:{port:a.port})}:{})}:s)});continue;}
+      if(k.robot==='imu'&&a.hub){
+        const SP=g('DeckSensorPlace'),kind=SP.kindOfTag(a.tag,{parent:a.hub==='control'});
+        if(kind)p.robot=SP.selectImu(p.robot,kind);
+      }
       if(k.robot)devices[k.robot]={...(devices[k.robot]||{}),name:a.name};
       else if(k.list&&/^more[0-9]$/.test(k.field)){const x=p.mechanisms[k.list]?.[k.index]?.more?.[+k.field.slice(4)];if(x){x.name=a.name;if(a.kind&&x.device!=='servo')x.device=a.kind==='crservo'?'crservo':'motor';}}
       else if(k.list){const part=p.mechanisms[k.list]?.[k.index];if(part){part[k.field]=a.name;

@@ -914,7 +914,7 @@
       // Every observation includes its return pulse, including a replay. Stop is checked before any further motion.
       async function observe(pattern,move,want,power,seconds,turners){
         // Never issue an observation-only pulse in an automatic hardware run.
-        if(o.automaticOnly)throw Object.assign(end('The sensors could not resolve every direction. Run Chassis tuning again and watch the unresolved moves.'),{needsObserver:true});
+        if(o.automaticOnly)throw Object.assign(end('The sensors could not resolve every direction. Open Manual tuning → Chassis tuning → Guided drive to watch the unresolved moves.'),{needsObserver:true});
         const turning=move==='turnLeft',kind=turning?'turn':'go';
         for(;;){
           await watchMove(kind);o.onMove?.(turning?'wheel-turn':'wheel-go');
@@ -1135,6 +1135,7 @@
           translationFrame:{useMount:trustMount,...(observedHeading?{anchor:observedHeading}:{})}};
         if(swaps.length&&o.confirmWheels){
           o.clearReusableCheck?.('directions');
+          if(o.automaticOnly)throw Object.assign(end('The measured wheel connections differ from Setup. Check them in Manual tuning → Chassis tuning → Guided drive.'),{needsObserver:true});
           pendingWheelReview=record;
           await finish('incomplete');
         }else{

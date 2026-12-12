@@ -47,7 +47,8 @@
     if(!(index>=0))return `${ch.title} “${ch.name}” not found. Check its name, driver and I²C bus in Setup → Configure, then check the cable.`;
     if(frame?.i?.[index]?.v?.error||frame?.i?.[index]?.age>staleMs||frame?.on?.[index]===0||frame?.on?.[index]===-1||finite(age)&&age>staleMs)
       return `No fresh readings from ${ch.title} “${ch.name}”. Check its wiring and power, then look for a hardware fault in Setup → Debug.`;
-    if(ch.kind==='pinpoint'&&status&&status.toUpperCase()!=='READY'){
+    if(ch.kind==='pinpoint'&&(typeof status!=='string'||!status))return 'Pinpoint did not report its status. Check the driver and connection in Setup → Debug.';
+    if(ch.kind==='pinpoint'&&status.toUpperCase()!=='READY'){
       const usableHeading=/^FAULT_(NO_PODS_DETECTED|X_POD_NOT_DETECTED|Y_POD_NOT_DETECTED)$/.test(status);
       if(travel||!usableHeading)return `Pinpoint reports ${status}. Check the configured pods and wait for the sensor to be ready.`;
     }
@@ -182,6 +183,7 @@
     const ch=setup(project),configuration=dependency(project,ch),checks=[];
     const slots=['frontLeft','frontRight','backLeft','backRight'];
     const initial=debug.latest()?.manifest;
+    const index=initial?.i2c?.findIndex(d=>d.n===ch.name&&d.k===ch.kind);
     let problem='';
     function observe(id){
       if(problem)return;
@@ -189,7 +191,7 @@
       if(turn?ch.kind==='imu':!ch.xy)return;
       const axis=turn?'heading':strafe?'strafe':'forward',direction=['cw','reverse','right'].includes(id)?-1:1;
       const read=observer(ch,!turn);
-      let pose,last,first;
+      let pose,last,first,deviceAt;
       function sample(frame,values){
         if(problem)return;
         const t=frame?.t;
@@ -197,7 +199,11 @@
         if(t===last)return;
         problem=health(ch,initial,frame,values,!turn);
         if(problem)return;
-        first??=t;last=t;pose=read(values,t);
+        // Debug can repeat an I²C sample over several new frames. Require an actual sensor update.
+        // The I²C stamp is a wall clock. Frame time is elapsed since Debug started.
+        const device=frame.i?.[index],stamp=device?.at??(finite(device?.age)?t-device.age:t);
+        if(!finite(stamp)||stamp<deviceAt){problem=ch.title+' readings are stale. Check Setup → Debug.';return;}
+        deviceAt=stamp;first??=stamp;last=t;pose=read(values,t);
         if(!pose||!finite(pose.h))problem=ch.title+' did not return a usable pose. Check the sensor and its wiring.';
       }
       sample(debug.latest()?.frame,debug.values());
@@ -207,7 +213,7 @@
         if(problem||!pulse)return;
         sample(debug.latest()?.frame,debug.values());
         if(problem)return;
-        if(last===first){problem=ch.title+' did not update during the move. Check the cable and I²C bus.';return;}
+        if(deviceAt===first){problem=ch.title+' did not update during the move. Check the cable and I²C bus.';return;}
         const observed=turn?pose.h:strafe?pose.y:pose.x,cross=strafe?pose.x:pose.y;
         const magnitudeOK=turn&&Math.abs(Math.abs(observed)-Math.abs(pulse.dYaw))<=Math.max(5,Math.abs(pulse.dYaw)*.08);
         const keys=turn||ch.kind==='otos'?[]:ch.kind==='pinpoint'?[strafe?'y':'x']:

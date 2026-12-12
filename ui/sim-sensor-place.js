@@ -137,6 +137,13 @@
   // A robot with a board of its own added (kind: a BOARDS 'own' row): {robot, id}, or {robot, id: null} at its limit.
   function addBoard(robot,kind){const b=BOARD_OF[kind];if(!b||b.from!=='own')return {robot,id:null};const all=sanitize(robot?.sensorPlace),boards={...(all.boards||{})};
     let n=1;while(boards[kind+n])n++;if(n>(b.max||9))return {robot,id:null};boards[kind+n]={};all.boards=boards;return {robot:{...robot,sensorPlace:sanitize(all)},id:kind+n};}
+  // An external heading sensor needs its own chassis tile, including when it came from a configuration file.
+  function selectImu(robot,kind){
+    if(!IMU_KINDS.includes(kind))return robot;
+    if(BOARD_OF[kind]?.from==='own'&&!boardIds(robot).some(id=>boardKind(id)===kind))robot=addBoard(robot,kind).robot;
+    if((robot.sensorPlace?.imu?.kind||'controlHub')===kind)return robot;
+    return place(robot,'imu',{kind});
+  }
   // A robot with its board records renamed (map: {old id: new id, or null to drop it}), as a hub taken out of the middle moves
   // the ones after it down: each keeps its own place.
   function renameBoards(robot,map){const all=sanitize(robot?.sensorPlace);if(!all.boards)return robot;const was=all.boards,out={};
@@ -342,5 +349,5 @@
   // Nothing for a board whose chip is taken at its centre, or whose maker does not say where it is.
   function chipSaid(p,centre){if(!finite(p.x)||!finite(p.y))return '';const K=specOf(p);if(K.chipKnown===false||K.chip.every(v=>!v))return '';const c=centre||{x:0,y:0,words:'the chassis centre'},m=middle(p),d=(v,pos,neg)=>{const t=Math.abs(v).toFixed(2);return `${t} in ${v<0&&+t!==0?neg:pos}`;};
     return `The IMU chip inside it is ${d(p.x-c.x,'forward','back')} and ${d(p.y-c.y,'left','right')} of ${c.words||'the chassis centre'}.`;}
-  return {BOARDS,BOARD_GROUPS,BOARD_OF,BOARD_SPEC,specOf,isBoard,boardKind,boardIds,boardTitle,imuBoard,boardKey,addBoard,renameBoards,removeBoard,pruneBoards,toGravity,podRolls,placePod,refaced,turnOf,SQUARE_DEG,POD_KEYS,podZ,placePodZ,exactMount,tiltSaid,unitQ,FACES,CUBE,cubeName,cubeWords,KINDS,IMU_KINDS,KEYS,kindOfTag,rolesOf,faces,matrix,sanitize,of,place,fromBox,boxFits,marker,words,where,otosHeading,otosArrow,pinpointYawSign,warnings,chipNote,chipOffset,middle,chipSaid,roadRunner,facesHtml,posHtml,esc};
+  return {selectImu,BOARDS,BOARD_GROUPS,BOARD_OF,BOARD_SPEC,specOf,isBoard,boardKind,boardIds,boardTitle,imuBoard,boardKey,addBoard,renameBoards,removeBoard,pruneBoards,toGravity,podRolls,placePod,refaced,turnOf,SQUARE_DEG,POD_KEYS,podZ,placePodZ,exactMount,tiltSaid,unitQ,FACES,CUBE,cubeName,cubeWords,KINDS,IMU_KINDS,KEYS,kindOfTag,rolesOf,faces,matrix,sanitize,of,place,fromBox,boxFits,marker,words,where,otosHeading,otosArrow,pinpointYawSign,warnings,chipNote,chipOffset,middle,chipSaid,roadRunner,facesHtml,posHtml,esc};
 });

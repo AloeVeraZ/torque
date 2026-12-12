@@ -52,6 +52,10 @@
     if(typeof value!=='string'||!/^[a-z0-9_-]{2,80}$/i.test(value)||/^(unknown|none|null|undefined|0+|0123456789abcdef|emulator[-_].*)$/i.test(value))return '';
     return value.toUpperCase();
   }
+  function hubMismatch(manifest,serial){
+    const reported=physicalSerial(manifest?.controlHubSerial),usb=physicalSerial(serial);
+    return !!(reported&&usb&&reported!==usb);
+  }
   let lastXml,parsedDevices;
   function activeDevices(xml){
     if(xml!==lastXml){
@@ -63,8 +67,7 @@
   }
   function measurementTarget(project,{source,manifest,usbSerial,xml,chassis}){
     if(source!=='control-hub'||project.controller!=='ftc'||project.robot?.drivetrain!=='mecanum'||!xml||!chassis?.imu)return null;
-    const reported=physicalSerial(manifest?.controlHubSerial),usb=physicalSerial(usbSerial);
-    if(reported&&usb&&reported!==usb)return null;// Torque Debug on one hub and the USB cable on another
+    if(hubMismatch(manifest,usbSerial))return null;// Torque Debug on one hub and the USB cable on another
     const names=slots.map(k=>chassis.guess?.[k]);
     if(new Set(names).size!==4||!names.every(n=>typeof n==='string'&&n&&manifest?.motors?.includes(n)))return null;
     const imu=manifest.i2c?.find(d=>d.n===chassis.imu&&d.k==='imu');
@@ -345,8 +348,8 @@
     if(!['control-hub','simulation'].includes(source)||!motors||trials.some(t=>!['forward','strafe'].includes(t.axis)||t.source!==source||t.hardware!==hardware||t.method!=='powered'||
       !['marks','field-camera'].includes(t.kind)||t.kind==='field-camera'&&t.camera!==dependency(project,'field-camera')||
       !finite(t.inches)||Math.abs(t.inches)<1||!finite(t.ticks)||Math.abs(t.ticks)<imuCal().LIMITS.encTicks))return fail('Repeat the reference moves on this robot and setup.');
-    const identity=trials[0].physicalDriveKey;
-    if(trials.some(t=>t.physicalDriveKey!==identity))return fail('Repeat all four reference moves on the same connected robot.');
+    const identity=trials[0].physicalDriveKey,general=project.calibration.chassis.byGeneral.physicalDriveKey;
+    if((source==='control-hub'&&identity&&general&&identity!==general)||trials.some(t=>t.physicalDriveKey!==identity))return fail('Repeat all four reference moves on the same connected robot.');
     const result={source:source==='control-hub'?'measured':'simulation',hardware,motors,at:new Date().toISOString(),
       ...(source==='control-hub'&&identity?{physicalDriveKey:identity}:{})};
     for(const axis of ['forward','strafe']){
@@ -371,6 +374,10 @@
     const r=project.calibration?.chassis?.driveReference;
     if(r?.source!=='measured'||r.hardware!==dependency(project,'drive')||
       !['forward','strafe'].every(k=>finite(r[k+'InchesPerTick'])&&r[k+'InchesPerTick']!==0))return null;
+    // The live wiring check includes the ports reported by the robot. A later run
+    // can invalidate those ports without changing the device names in Setup.
+    const general=project.calibration.chassis.byGeneral?.physicalDriveKey;
+    if(r.physicalDriveKey&&general&&r.physicalDriveKey!==general)return null;
     const current=feedback(project,'control-hub');
     if(r.trials?.some(t=>t.kind==='field-camera'&&t.camera!==dependency(project,'field-camera')))return null;
     if(!current||!slots.every(k=>r.motors?.[k]?.name===current[k].name&&r.motors[k].sign===current[k].sign))return null;
@@ -437,5 +444,5 @@
     }
     return Object.keys(out).length?out:null;
   }
-  return {simulationDrive,encoderRoles,dependency,measurementTarget,reusableChecks,storeMeasuredCheck,plan,driveTrial,cameraDriveTrial,captureDrive,acceptDrive,undoDrive,driveCalibration,recordEndpoint,endpoints};
+  return {simulationDrive,encoderRoles,dependency,hubMismatch,measurementTarget,reusableChecks,storeMeasuredCheck,plan,driveTrial,cameraDriveTrial,captureDrive,acceptDrive,undoDrive,driveCalibration,recordEndpoint,endpoints};
 });
