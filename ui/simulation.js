@@ -425,7 +425,7 @@ public class MyAuto implements DeckAutonomous {
   if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Connect robot</button><button id="cal-gate-sim" class="secondary" type="button" hidden>Use simulated robot</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-robot-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
-    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><section class="cal-card" id="cal-hardware-tests" hidden></section><section class="cal-card" data-hardware-settings aria-labelledby="cal-settings-title" hidden><h2 id="cal-settings-title">Settings used in autonomous</h2><div id="cal-auto-values"></div></section><div class="hardware-run-layout"><section class="cal-card cal-imucal" id="cal-imucal" aria-label="General chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-labelledby="hardware-run-title" hidden><div class="hardware-mode"><h2 id="hardware-run-title">General chassis tuning</h2></div><div class="hardware-run-model" data-run-model></div><ul class="hardware-run-wheels" data-run-wheels hidden></ul><div class="hardware-run-found" data-run-found hidden></div></section></div><p class="hint" data-hub-tuning-status role="status" hidden></p><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section></div>
+    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><section class="cal-card" id="cal-hardware-tests" hidden></section><section class="cal-card" data-hardware-settings aria-labelledby="cal-settings-title" hidden><h2 id="cal-settings-title">Settings used in autonomous</h2><div id="cal-auto-values"></div></section><div class="hardware-run-layout"><section class="cal-card cal-imucal" id="cal-imucal" aria-label="General chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-labelledby="hardware-run-title" hidden><div class="hardware-mode"><h2 id="hardware-run-title">Wheel preview</h2><button type="button" class="secondary" data-run-expand aria-haspopup="dialog" hidden>Expand preview</button></div><div class="hardware-run-model" data-run-model></div><div class="hardware-run-still" data-run-still hidden><img alt="" draggable="false"></div><ul class="hardware-run-wheels" data-run-wheels hidden>${['frontLeft','frontRight','backLeft','backRight'].map(key=>`<li data-wheel="${key}"></li>`).join('')}</ul><div class="hardware-run-found" data-run-found hidden></div><dialog class="hardware-run-expanded" aria-labelledby="expanded-motor-title"><div class="hardware-mode"><h2 id="expanded-motor-title">Motor and encoder response</h2><div class="button-row"><button type="button" class="secondary" data-run-collapse>Close preview</button><button type="button" class="primary" data-run-stop>Stop</button></div></div></dialog></section></div><p class="hint" data-hub-tuning-status role="status" hidden></p><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section></div>
     <div id="cal-panel-fieldcam" role="tabpanel" data-cal-top-panel="fieldcam" aria-labelledby="cal-tab-fieldcam" hidden>${fieldNav}<div id="cal-field-content"><div id="cal-line-panel" class="cal-card"></div><div id="cal-fieldcam" class="fc-host"></div></div></div>
     <div id="cal-panel-calibrate" data-cal-top-panel="calibrate" hidden>
     <div id="cal-panel-electronics" role="tabpanel" aria-labelledby="cal-robot-electronics" data-cal-panel="electronics"><div id="cal-electronics"><div id="cal-links"></div></div></div>
@@ -5580,17 +5580,43 @@ r.sensorPlace=sp;
   // after one failed): it takes the model's place.
   let runFound=null;
   function runAside(html){if(runFound===html)return;runFound=html;$('[data-run-found]').innerHTML=html||'';runPaint();}
-  function runPaint(){const panel=$('[data-hardware-run-plan]');if(!panel||panel.hidden&&!runPreview)return;
-    const phase=tuneRun.phase,found=!!runFound,wheelView=!found&&(phase==='wheels'||phase==='xy'),list=panel.querySelector('[data-run-wheels]');
-    $('#hardware-run-title').textContent=found?'What Torque found':RUN_PHASES[phase]||tuneRun.label||'Wheel preview';list.hidden=!wheelView;
-    panel.querySelector('[data-run-found]').hidden=!found;panel.querySelector('[data-run-model]').hidden=found;
-    if(wheelView)list.replaceChildren(...Object.entries(RUN_WHEELS).map(([key,name])=>{
-      const li=document.createElement('li'),wheel=tuneRun.wheels[key];li.dataset.wheel=key;
-      if(wheel)li.dataset.grade=wheel.grade;
-      const reading=Number.isFinite(wheel?.power)?`turned at ${Math.round(wheel.power*100)} %`:RUN_GRADES[wheel?.grade]?.[1]||'not checked yet';
-      li.textContent=`${name} · ${reading}`;return li;}));
-    if(panel.hidden||!model?.holder){runPreview?.dispose();runPreview=null;
-      if(!panel.hidden&&!found)panel.querySelector('[data-run-model]').textContent='The robot preview is unavailable.';
+  const runDialog=$('.hardware-run-expanded'),expandRun=$('[data-run-expand]');
+  const motorPicture=$('[data-run-still]'),wheelReadings=$('[data-run-wheels]');
+  expandRun.onclick=()=>{
+    if(expandRun.hidden||runDialog.open)return;
+    runDialog.append(motorPicture,wheelReadings);runDialog.showModal();
+  };
+  runDialog.onclose=()=>{
+    if(runDialog.open)return;
+    $('[data-run-found]').before(motorPicture,wheelReadings);
+    if(!expandRun.hidden)expandRun.focus({preventScroll:true});
+  };
+  $('[data-run-collapse]').onclick=()=>runDialog.close();
+  $('[data-run-stop]').onclick=()=>{imuCal?.stop();runDialog.close();};
+  function runPaint(){const panel=$('[data-hardware-run-plan]');if(!panel)return;
+    const phase=tuneRun.phase,found=!!runFound,wheelView=!found&&(phase==='wheels'||phase==='xy');
+    $('#hardware-run-title').textContent=found?'What Torque found':RUN_PHASES[phase]||tuneRun.label||'Wheel preview';wheelReadings.hidden=!wheelView;
+    const still=wheelView&&phase==='wheels';
+    expandRun.hidden=panel.hidden||!still||!imuCal?.state().running;
+    if(expandRun.hidden&&runDialog.open)runDialog.close();
+    if(panel.hidden&&!runPreview)return;
+    motorPicture.hidden=!still;
+    panel.querySelector('[data-run-found]').hidden=!found;panel.querySelector('[data-run-model]').hidden=found||still;
+    if(wheelView)for(const li of wheelReadings.children){
+      const key=li.dataset.wheel,wheel=tuneRun.wheels[key];
+      if(wheel)li.dataset.grade=wheel.grade;else delete li.dataset.grade;
+      const reading=Number.isFinite(wheel?.power)?`${wheel.grade==='testing'?'testing':'turned'} at ${Math.round(wheel.power*100)} %`:RUN_GRADES[wheel?.grade]?.[1]||'not checked yet';
+      const text=RUN_WHEELS[key]+' · '+reading;if(li.textContent!==text)li.textContent=text;
+    }
+    if(still){
+      const img=motorPicture.firstElementChild,src=model?.picture?.url||'assets/calibrate/robot-tag-top.avif';
+      if(img.getAttribute('src')!==src){
+        img.src=src;img.classList.toggle('front-right',!!model?.picture?.url);
+        img.alt=model?.picture?.url?'Your chassis from above, front at the top':'Example mecanum chassis from above';
+      }
+    }
+    if(panel.hidden||still||!model?.holder){runPreview?.dispose();runPreview=null;
+      if(!panel.hidden&&!found&&!still)panel.querySelector('[data-run-model]').textContent='The robot preview is unavailable.';
       return;}
     if(found)return;
     if(!M()){runLoading??=three().then(runPaint).finally(()=>{runLoading=null;});return;}

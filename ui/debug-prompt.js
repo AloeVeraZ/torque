@@ -22,10 +22,19 @@
     open?.close();
     const many=faults.length>1,dlg=document.createElement('dialog'),first=faults[0],w=words(first);
     dlg.className='cal-hand-dialog debug-prompt';dlg.setAttribute('aria-labelledby','debug-prompt-title');dlg.dataset.debugPrompt=first.part;
-    const details=many?faults.map((f,i)=>`<p><strong>${esc(f.part)}</strong><br>${esc(f.fault||'')} ${esc(f.check||'')}</p>
-      <button type="button" class="text-button" data-debug-prompt="open" data-fault-index="${i}">Inspect ${esc(f.part)} in Debug</button>`).join(''):
-      w.lines.map(l=>`<p>${esc(l)}</p>`).join('');
-    dlg.innerHTML=`<h2 id="debug-prompt-title">${many?'Check these '+faults.length+' parts':esc(w.title)}</h2>${details}<div class="button-row">${many?'':'<button type="button" class="primary" data-debug-prompt="open">Open Setup → Debug</button>'}<button type="button" class="secondary" data-debug-prompt="close">Close</button></div>`;
+    const crossed=faults.every(f=>f.encoder?.part);
+    const inspect=(f,i)=>`<button type="button" class="secondary" data-debug-prompt="open" data-fault-index="${i}" aria-label="Inspect ${esc(f.part)} in Debug">Inspect in Debug</button>`;
+    const device=(part,port)=>`<strong>${esc(part)}</strong>${port?`<small>${esc(port)}</small>`:''}`;
+    let details;
+    if(crossed){
+      details=`<table class="debug-port-table"><thead><tr><th scope="col">Powered motor</th><th scope="col">Encoder that counted</th></tr></thead><tbody>${faults.map((f,i)=>
+        `<tr><td>${device(f.part,f.port)}${inspect(f,i)}</td><td>${device(f.encoder.part,f.encoder.port)}</td></tr>`).join('')}</tbody></table>
+        <p>${esc(first.check)}</p>`;
+    }else if(many){
+      details=`<ul class="debug-fault-list">${faults.map((f,i)=>`<li><strong>${esc(f.part)}</strong><p>${esc(f.fault)} ${esc(f.check)}</p>${inspect(f,i)}</li>`).join('')}</ul>`;
+    }else details=w.lines.map(l=>`<p>${esc(l)}</p>`).join('');
+    const title=crossed?'Encoder ports don’t match':many?'Check these '+faults.length+' parts':w.title;
+    dlg.innerHTML=`<h2 id="debug-prompt-title">${esc(title)}</h2>${details}<div class="button-row">${many||crossed?'':'<button type="button" class="primary" data-debug-prompt="open">Open Setup → Debug</button>'}<button type="button" class="secondary" data-debug-prompt="close">Close</button></div>`;
     let shut=false;const close=()=>{if(shut)return;shut=true;if(dlg.open)dlg.close();dlg.remove();if(open===me)open=null;},me={close};open=me;
     dlg.addEventListener('cancel',e=>{e.preventDefault();close();});
     dlg.addEventListener('click',e=>{const b=e.target.closest('button[data-debug-prompt]');if(!b)return;close();if(b.dataset.debugPrompt==='open')void host?.open?.(faults[Number(b.dataset.faultIndex||0)]);});

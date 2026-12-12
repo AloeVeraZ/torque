@@ -1094,6 +1094,15 @@
 .debug-flash{position:relative;outline:2px solid var(--accent);outline-offset:2px}
 .debug-flash::after{content:'';position:absolute;inset:-2px;border:2px solid var(--accent);border-radius:inherit;pointer-events:none;animation:flash-out var(--dur-turn) ease-out 2}
 .debug-prompt{max-width:460px}
+.debug-port-table{inline-size:100%;border-collapse:collapse;table-layout:fixed}
+.debug-port-table :is(th,td){text-align:start;vertical-align:top;padding:var(--space-2) var(--space-2) var(--space-2) 0;border-block-end:1px solid var(--line);overflow-wrap:anywhere}
+.debug-port-table th,.debug-port-table small{font-size:var(--text-sm);color:var(--muted)}
+.debug-port-table :is(strong,small){display:block}
+.debug-port-table button{margin-block-start:var(--space-2)}
+.debug-port-table + p{margin-block-start:var(--space-3)}
+.debug-fault-list{list-style:none;margin:0 0 var(--space-3);padding:0}
+.debug-fault-list li{padding-block:var(--space-3);border-block-end:1px solid var(--line);overflow-wrap:anywhere}
+.debug-fault-list p{margin-block:var(--space-1) var(--space-2)}
 /* Setup → Configure for a MotionModule (ui/sim-mm-setup.js): names sized for MotionModule's 32 characters, the wiring on one line. */
 .mm-config .cal-table td{vertical-align:middle}.mm-config .ce-name{max-width:260px}.mm-config td.mm-wire{white-space:nowrap}
 .mm-config .cal-table select{width:auto;max-width:100%}:root[data-font-wide] .mm-config td.mm-wire{white-space:normal}

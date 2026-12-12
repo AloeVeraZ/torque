@@ -472,7 +472,9 @@
   function silhouette(holder,previous){
     // A top-down render of the model (the 2D field shows it in place of the plain robot shape).
     const {THREE:T}=three(),box=new T.Box3().setFromObject(holder);if(previous?.url)return {url:previous.url,x0:box.min.x,x1:box.max.x,y0:box.min.y,y1:box.max.y};
-    const ppi=16,w=Math.max(8,Math.min(2048,Math.round((box.max.x-box.min.x)*ppi))),h=Math.max(8,Math.min(2048,Math.round((box.max.y-box.min.y)*ppi)));
+    // The motor check can display this same cached image at window size.
+    const length=box.max.x-box.min.x,width=box.max.y-box.min.y,ppi=Math.max(16,1024/Math.max(1,length,width));
+    const w=Math.max(8,Math.min(2048,Math.round(length*ppi))),h=Math.max(8,Math.min(2048,Math.round(width*ppi)));
     const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});renderer.setSize(w,h,false);renderer.setClearColor(0,0);
     const scene=new T.Scene(),camera=new T.OrthographicCamera(box.min.x,box.max.x,box.max.y,box.min.y,.1,1000);camera.up.set(0,1,0);camera.position.set(0,0,box.max.z+50);camera.lookAt(0,0,0);
     scene.add(new T.HemisphereLight(0xffffff,0x555555,2.4),holder.clone());const sun=new T.DirectionalLight(0xffffff,1.2);sun.position.set(30,-30,100);scene.add(sun);

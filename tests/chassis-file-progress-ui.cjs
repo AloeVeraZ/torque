@@ -39,7 +39,7 @@ async function station(data,file,usbFixture){
             const sent=[v[4],v[6],v[8],v[10]].map(Number),index=sent.findIndex(p=>p!==0);
             const motor=indices[index],fault=global.__faults[motor],start=indices.map(i=>positions[i]);
             // An unplugged motor can still have its encoder back-driven. A stalled one draws current.
-            for(const [j,i] of indices.entries())if(global.__faults[i]!=='stalled')positions[i]+=Math.sign(sent[j])*80;
+            for(const [j,i] of indices.entries())if(global.__faults[i]!=='stalled')positions[global.__encoderPorts?.[i]??i]+=Math.sign(sent[j])*80;
             global.__pulses.push({ports:indices.filter((_,j)=>sent[j]!==0),power:sent[index]});
             const amps=fault==='unplugged'?.002:.6;
             pulse={id:Number(v[0]),done:true,problem:'',current:{index,idle:.002,during:[amps,amps,amps]},
