@@ -224,3 +224,19 @@ test('registered camera travel recovers independent axes from synchronized stati
   p.calibration.fieldCamera.tags.robot.yaw=50;
   assert.equal(A.driveCalibration(p),null);assert.equal(p.calibration.runs[0].outcome,'miss');
 });
+
+test('route estimates use matching accepted drive and localizer measurements, never preview or stale readings',()=>{
+  const p=project('fused');general(p);
+  const c=p.calibration.chassis,r=c.byGeneral;
+  r.at='2026-12-12T10:00:00Z';
+  r.tracking={hardware:A.dependency(p,'localizer'),forward:.02,strafe:.016};
+  c.motion={at:r.at,source:'wheel-encoder-estimate',forward:[{power:.2,ticks:400},{power:.4,ticks:800}],strafe:[{power:.2,ticks:300},{power:.4,ticks:600}]};
+  assert.deepEqual(A.simulationDrive(p),{forward:40,strafe:24});
+  p.sensors.localization='encoders';assert.equal(A.simulationDrive(p),null);
+  r.hardware=A.dependency(p,'drive');
+  r.evidence.heading={kind:'hub',still:{n:8,rate:-.1}};
+  assert.deepEqual(A.simulationDrive(p),{gyroDrift:6});
+  p.sensors.localization='fused';r.hardware=A.dependency(p,'drive');r.source='simulation';assert.equal(A.simulationDrive(p),null);
+  r.source='control-hub';p.setupId='different';assert.equal(A.simulationDrive(p),null);
+  p.setupId='one';p.robot.driveRpm+=30;assert.equal(A.simulationDrive(p),null);
+});

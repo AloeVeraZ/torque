@@ -572,7 +572,7 @@ test('a drivetrain fault keeps its reason while independent checks run, and a te
     pane.shown(true);
     const options={checks:['motor-encoder','directions'],odometry:['odo-heading'],tests:['imu-still','power']};
     const r=await pane.start(options);assert.equal(r.ok,false);assert.match(r.phaseIssues.wheels,/100%/);
-    assert.deepEqual(calls,['manual marks','imu-still']);assert.equal(r.tests.find(t=>t.id==='power').outcome,'blocked');
+    assert.deepEqual(calls,['imu-still']);assert.equal(r.tests.find(t=>t.id==='power').outcome,'blocked');
     assert.equal(r.phaseStates.wheels,'failed');assert.match(box.innerHTML,/blocked/);
     calls.length=0;hardStop=true;
     const stopped=await pane.start(options);assert.equal(stopped.stopped,true);assert.deepEqual(calls,[]);

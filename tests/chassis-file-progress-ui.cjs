@@ -62,9 +62,9 @@ async function station(data,file,usbFixture){
         if(action==='debug-start'){
           clearInterval(timer);
           setTimeout(()=>emit({manifest:{deck:'debug',version:1,motors,servos:[],crservos:[],analog:[],digital:[],touch:[],cameras:[],
-            i2c:[{n:'imu',k:'imu',h:173,b:0}],chassisPulse:true,chassisPulseCurrent:true,chassisPulseMax:1,motorPorts:motors.map((_,i)=>'Control Hub port '+i),hubs:[{n:'Control Hub',address:173,parent:true}]}}),100);
+            i2c:[{n:'imu',k:'imu',h:173,b:0},...global.__pinpoint?[{n:'pinpoint',k:'pinpoint',h:173,b:1}]:[]],chassisPulse:true,chassisPulseCurrent:true,chassisPulseMax:1,motorPorts:motors.map((_,i)=>'Control Hub port '+i),hubs:[{n:'Control Hub',address:173,parent:true}]}}),100);
           timer=setInterval(()=>{if(global.__online)emit({frame:{t:clock+=20,loop:10,v:12.6,m:motors.map((_,i)=>[positions[i],0,powers[i],powers[i]&&global.__faults[i]!=='unplugged'?.6:.002,0,clock]),cp:pulse,
-            s:[],c:[],a:[],d:[],touch:[],b:[],on:[1],i:[{v:{yaw:global.__yaw??12,pitch:0,roll:0,wx:0,wy:0,wz:0}}]}});},20);
+            s:[],c:[],a:[],d:[],touch:[],b:[],on:global.__pinpoint?[1,1]:[1],i:[{v:{yaw:global.__yaw??12,pitch:0,roll:0,wx:0,wy:0,wz:0}},...global.__pinpoint?[{at:clock,age:0,v:global.__pinpoint}]:[]]}});},20);
         }
         if(action==='scan')return ok({portals:[{serial:'(embedded)',modules:[{address:173,parent:true}]}],others:[]});
         if(action==='hub-usb-drops'||action==='check')return ok([]);

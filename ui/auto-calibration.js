@@ -412,5 +412,30 @@
     return (project.calibration?.chassis?.endpoints||[]).filter(r=>r.routeId===routeId&&r.routeVersion===routeVersion&&
       r.hardware===hardware&&(!r.camera||r.camera===dependency(project,'field-camera')));
   }
-  return {encoderRoles,dependency,measurementTarget,reusableChecks,storeMeasuredCheck,plan,driveTrial,cameraDriveTrial,captureDrive,acceptDrive,undoDrive,driveCalibration,recordEndpoint,endpoints};
+  // Use the robot's last accepted run, never a partial retry or the simulator's own measurements.
+  function simulationDrive(project){
+    const ch=project.calibration?.chassis,rec=ch?.byGeneral,motion=ch?.motion;
+    if(project.controller!=='ftc'||project.robot?.drivetrain!=='mecanum'||!rec?.at||
+       rec.source!=='control-hub'||rec.hardware!==dependency(project,'drive'))return null;
+    const out={},loc=project.sensors?.localization,still=rec.evidence?.heading?.still;
+    if(rec.evidence?.heading?.kind==='hub'&&['encoders','gyro','odometry','odometry3'].includes(loc)&&
+        still?.n>=3&&finite(still.rate)&&Math.abs(still.rate)<=2)out.gyroDrift=Math.abs(still.rate)*60;
+    if(motion?.at===rec.at&&motion.source==='wheel-encoder-estimate'&&feedback(project,'control-hub')){
+      const reference=driveCalibration(project),tracking=rec.tracking;
+      const matched=tracking&&tracking.hardware===dependency(project,'localizer');
+      const nominal=Math.PI*project.robot.wheelDiameterMm/25.4*project.robot.driveRpm/60;
+      for(const axis of ['forward','strafe']){
+        const scale=Math.abs(reference?.[axis+'InchesPerTick']||(matched&&tracking[axis])||0);
+        const rows=motion[axis];
+        if(!scale||!Array.isArray(rows))continue;
+        const rates=rows.filter(r=>finite(r?.power)&&r.power>0&&r.power<=1&&finite(r.ticks)&&r.ticks>0)
+          .map(r=>r.ticks*scale/r.power);
+        if(rates.length<2||Math.max(...rates)>1.5*Math.min(...rates))continue;
+        const speed=rates.reduce((a,b)=>a+b,0)/rates.length;
+        if(speed>=nominal*.15&&speed<=nominal*1.1)out[axis]=+speed.toFixed(3);
+      }
+    }
+    return Object.keys(out).length?out:null;
+  }
+  return {simulationDrive,encoderRoles,dependency,measurementTarget,reusableChecks,storeMeasuredCheck,plan,driveTrial,cameraDriveTrial,captureDrive,acceptDrive,undoDrive,driveCalibration,recordEndpoint,endpoints};
 });

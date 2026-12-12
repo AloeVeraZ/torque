@@ -21,14 +21,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
       await tile.click({button:'right'});await p.click('#mech-tile-menu [data-tile-act=delete]');
       await tile.waitFor({state:'detached'});
     };
-    // Chassis Testing is the run itself: Run All over eight rows, its seven checks and Results, each check with its own Run.
+    // Chassis tuning is the run itself: Run All over configured rows, its seven checks and Results, each check with its own Run.
     const chassisPane=p.locator('#cal-imucal'),runAll=chassisPane.locator('[data-fca=start]'),stopButton=chassisPane.locator('[data-fca=stop]');
     const phaseRows=chassisPane.locator('[data-fca-phases] li[data-phase]'),rowRun=id=>chassisPane.locator(`[data-fca-rerun="${id}"]`);
     const phases=()=>phaseRows.evaluateAll(xs=>xs.map(x=>x.dataset.phase));
     const states=()=>phaseRows.evaluateAll(xs=>Object.fromEntries(xs.map(x=>[x.dataset.phase,x.dataset.state])));
-    const ROWS=['checks','wheels','corners','hub','moves','turn','xy','results'];
+    const ROWS=['checks','wheels','corners','hub','moves','turn','xy','odometry','results'];
     const LABELS=['IMU at rest','Motor and encoder response','Which motor is on each wheel','Drive directions and IMU orientation',
-      'Forward, reverse, and sideways motion','Turn tuning','Drive encoder speed and balance','Results'];
+      'Forward, reverse, and sideways motion','Turn tuning','Drive encoder speed and balance','goBILDA Pinpoint · heading and travel','Results'];
     const saved=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration||{});
     // Waits for the run started after `before` saved runs to finish, and gives what it saved.
     const finished=async before=>{
@@ -37,12 +37,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
         .catch(async error=>{throw Error(error.message+' '+await chassisPane.innerText()+' '+errors.join(', '));});
       return (await saved()).runs.at(-1);
     };
-    const individual=async()=>{await p.click('[data-robot-section=manual]');await p.locator('[data-hardware-view=manual]').waitFor();};
+    const individual=async()=>{await p.locator('[data-chassis-reference]').evaluate(el=>el.open=true);await p.locator('[data-hardware-view=manual]').waitFor();};
     await p.setViewportSize({width:1024,height:600});
     await calibrate();
-    assert.equal(await p.getAttribute('[data-robot-section=chassis]','aria-pressed'),'true','Robot opens on Chassis Testing');
+    assert.equal(await p.getAttribute('[data-robot-section=chassis]','aria-pressed'),'true','Robot opens on Chassis tuning');
     assert.equal(await runAll.textContent(),'Run All');
-    assert.deepEqual(await phases(),ROWS,'Chassis Testing lists its eight rows directly');
+    assert.deepEqual(await phases(),ROWS,'Chassis tuning lists its configured rows directly');
     assert.deepEqual(await phaseRows.evaluateAll(xs=>xs.map(x=>x.querySelector('.fca-phase-name > :first-child').textContent)),LABELS);
     const runBox=await runAll.boundingBox(),firstRow=await phaseRows.first().boundingBox();
     assert.ok(runBox&&firstRow&&runBox.y>=0&&runBox.y+runBox.height<=Math.min(firstRow.y,600),'Run fits above the checks on a small laptop');
@@ -51,47 +51,30 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     // Offline, each check can still be practised on the simulated robot; Results has no Run of its own.
     assert.deepEqual(await chassisPane.locator('[data-fca-rerun]').evaluateAll(xs=>xs.map(x=>[x.dataset.fcaRerun,x.textContent,x.disabled])),
       ROWS.slice(0,-1).map(id=>[id,'Run in simulation',false]));
-    // Manual Testing keep the installed sensors' picks per robot, and their Run sends only the ticked ones.
-    const picks=await p.evaluate(()=>{
-      const box=document.createElement('div'),project=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));
-      box.hidden=true;document.body.append(box);
-      let selection=null,kept=null;
-      const view=DeckRobotHardwareTests.create({box,host:{project:()=>project,debug:()=>null,source:()=>'simulation',view:()=>'manual',
-        targetKey:()=>'sensor-fixture',excludedChecks:()=>['odo-heading'],saveExcludedChecks:ids=>{kept=ids;},openGeneral:plan=>{selection=plan;}}});
-      view.refresh();
-      const field=id=>box.querySelector(`[data-hardware-check="${id}"]`),runSensors=()=>box.querySelector('[data-hardware-sensors-run]');
-      const start=[field('odo-heading').checked,field('odo-travel').checked];
-      field('odo-travel').click();
-      const none={kept,disabled:runSensors().disabled};
-      field('odo-heading').click();runSensors().click();box.remove();
-      return {start,none,kept,selection};
-    });
-    assert.deepEqual(picks.start,[false,true],'a sensor left out last time stays unticked');
-    assert.deepEqual(picks.none,{kept:['odo-heading','odo-travel'],disabled:true},'with no sensor ticked, Run is off');
-    assert.deepEqual(picks.kept,['odo-travel']);
-    assert.deepEqual(picks.selection,{checks:[],odometry:['odo-heading'],tests:[]},'sensor checks run without the Control Hub checks');
-    // Manual Testing exposes the hand turn, measured markers and procedures only.
+    assert.equal(await p.locator('[data-robot-section]').count(),2);
+    const heading=chassisPane.locator('[data-phase=odometry]');
+    assert.match(await heading.innerText(),/Pinpoint/);
     await individual();
-    assert.ok(await chassisPane.isHidden());
+    assert.ok(await chassisPane.isVisible());
     assert.ok(await p.locator('[data-hardware-procedure]').isVisible());
     assert.ok(await p.locator('[data-hardware-run="imu-orientation"]').isDisabled());
     assert.equal(await p.locator('[data-hardware-all],[data-hardware-select],[data-robot-section=advanced],[data-robot-section=individual]').count(),0);
     assert.ok(await p.locator('[data-hardware-sensors-run]').isDisabled());
     if(process.env.DECK_SHOTS)await p.screenshot({path:path.join(process.env.DECK_SHOTS,'manual.png')});
-    await p.click('[data-robot-section=settings]');
-    await p.getByRole('heading',{name:'Settings used in autonomous',exact:true}).waitFor();
+    await p.click('[data-chassis-reference] > summary');await p.click('[data-hardware-settings] > summary');
+
     await p.getByRole('heading',{name:'Which controller uses these values?',exact:true}).waitFor();
     assert.ok(await p.locator('#cal-hardware-tests').isHidden());
     await p.click('[data-robot-section=chassis]');
     await p.click('#cal-gate-sim');
-    for(const section of ['electronics','mechanisms','camera','chassis']){
+    for(const section of ['camera','chassis']){
       const button=p.locator('[data-robot-section='+section+']');
       await button.click();
       assert.equal(await button.getAttribute('aria-pressed'),'true');
       assert.equal(await p.getByRole('tab',{name:'Robot',exact:true}).getAttribute('aria-selected'),'true');
     }
     // The simulated robot: one Run starts every check, the rows stay on the run screen, and Stop returns straight to them.
-    assert.ok(await runAll.isEnabled(),'the simulated robot can run Chassis Testing');
+    assert.ok(await runAll.isEnabled(),'the simulated robot can run Chassis tuning');
     assert.deepEqual(await chassisPane.locator('[data-fca-rerun]').allTextContents(),Array(ROWS.length-1).fill('Run'));
     await runAll.click();
     await stopButton.waitFor();
@@ -108,7 +91,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await runAll.waitFor();
     assert.equal(await p.locator('[data-hardware-back]').count(),0,'Stop needs no Back');
     assert.ok(await runAll.isEnabled());
-    assert.ok(await chassisPane.evaluate(el=>el.contains(document.activeElement)),'focus stays in Chassis Testing after Stop');
+    assert.ok(await chassisPane.evaluate(el=>el.contains(document.activeElement)),'focus stays in Chassis tuning after Stop');
     // One row runs on its own: Turn tuning measures the wheels and the hub it needs first.
     await rowRun('turn').click();
     await stopButton.waitFor();
@@ -123,31 +106,28 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.deepEqual(imuRun.checks,['imu-still']);
     assert.equal((await states()).checks,'done');
     await result.waitFor();assert.match(await result.textContent(),/IMU at rest completed.*heading drifted/,'the row shows its own readings');
-    // The selected Pinpoint travel, from Manual Testing, runs as one uninterrupted demo under Chassis Testing.
+    // Optional floor marks remain available for independent absolute scale.
     await individual();
-    const heading=p.locator('[data-hardware-check=odo-heading]'),travel=p.locator('[data-hardware-check=odo-travel]');
-    assert.ok(await heading.isChecked()&&await travel.isChecked(),'installed sensors start ticked');
-    await heading.uncheck();
     before=(await saved()).runs?.length||0;
     await p.click('[data-hardware-sensors-run]');
-    assert.equal(await p.getAttribute('[data-robot-section=manual]','aria-pressed'),'true','operator measurements stay in Manual Testing');
+    assert.equal(await p.getAttribute('[data-robot-section=chassis]','aria-pressed'),'true');
     const travelRun=await finished(before);
     assert.equal(travelRun.outcome,'completed');assert.equal(travelRun.source,'simulation');
     assert.deepEqual(travelRun.checks||[],[],'the sensor run omits Control Hub checks');
-    assert.deepEqual(travelRun.odometry.checks.map(x=>[x.id,x.axis,x.direction]),
-      [['odo-travel','forward',1],['odo-travel','forward',-1],['odo-travel','strafe',1],['odo-travel','strafe',-1]]);
+    assert.equal(travelRun.odometry.checks.filter(c=>c.id==='odo-travel').length,4);
+    assert.ok(travelRun.odometry.checks.some(c=>c.id==='odo-heading'));
     await p.locator('#cal-marked [data-fca-results]').waitFor();
-    assert.deepEqual((await saved()).chassis.excludedChecks,['odo-heading']);
+    assert.equal((await saved()).chassis?.excludedChecks,undefined);
     await p.locator('[data-cal-exit-sim]').click();
 
     await p.getByRole('tab',{name:'Field',exact:true}).click();await p.locator('[data-fc-guide]').waitFor();
-    assert.deepEqual(await p.locator('#cal-line-nav [data-line-view]').allTextContents(),['Check','Setup']);
+    assert.deepEqual(await p.locator('#cal-line-nav [data-line-view]').allTextContents(),['Camera and AprilTags','Setup']);
     const fieldSettings=p.locator('[data-lane-options]');
     const openFieldSettings=async()=>{if(await fieldSettings.getAttribute('open')===null)await fieldSettings.locator('summary').click();};
     await p.click('[data-line-view=tags]');await p.locator('#cal-line-panel h2').waitFor();
     const fieldRun=p.locator('[data-lane-act=start]');
-    assert.equal(await p.locator('#cal-line-panel h2').textContent(),'Field check');
-    assert.equal(await fieldRun.textContent(),'Run field check');
+    assert.equal(await p.locator('#cal-line-panel h2').textContent(),'Field tuning');
+    assert.equal(await fieldRun.textContent(),'Run field tuning');
     assert.ok(!await fieldRun.isVisible()||await fieldRun.isDisabled());
     assert.equal(await p.locator('#cal-line-panel input:visible').count(),0);await openFieldSettings();await p.selectOption('[data-line-val=course]','custom');
     await p.fill('[data-line-val=length]','16');await p.locator('[data-line-val=length]').blur();await p.selectOption('[data-line-val=motion]','left');
@@ -162,7 +142,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await p.selectOption('[data-line-val=course]','custom');
     assert.equal(await p.inputValue('[data-line-val=length]'),'16');assert.equal(await p.inputValue('[data-line-val=motion]'),'left');
     await p.getByRole('tab',{name:'Robot',exact:true}).click();await individual();
-    assert.equal(await heading.isChecked(),false,'saved selection survives reload');
+    assert.match(await heading.innerText(),/Pinpoint/);
 
     const sensors=p.locator('[data-fca-devices]');
     const boards=[['externalImu','imu','REV 9-Axis IMU'],['webcam','webcam','Webcam'],['octoquad','octoquad','OctoQuad']];
@@ -174,7 +154,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     for(const [board,kind,title] of boards){
       const checkbox=device(board,kind);
       await checkbox.waitFor();
-      assert.match(await checkbox.evaluate(el=>el.labels[0].textContent),new RegExp(title,'i'));
+      assert.match(await checkbox.innerText(),new RegExp(title,'i'));
     }
     assert.equal(await sensors.locator('[data-hardware-check^=odo-]').count(),0,'removing the selected Pinpoint removes its checks');
     assert.ok(await runAll.isDisabled(),'configured devices do not allow an offline run');
@@ -187,14 +167,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await p.click('#mech-add-chassis [data-dialog-done]');
     await pinpointTile.waitFor();
     await calibrate();await individual();
-    await heading.waitFor();assert.equal(await travel.count(),1,'the Pinpoint is back with its checks');
+    await heading.waitFor();assert.equal(await heading.count(),1,'the Pinpoint is back with its checks');
     await p.reload();await calibrate();
     for(const [board,kind] of boards)await device(board,kind).waitFor();
     await individual();await heading.waitFor();
 
     // The configured boards alone, on the simulated robot: previews, with no measured values and no Control Hub checks.
     await p.click('[data-robot-section=chassis]');await p.click('#cal-gate-sim');
-    for(const [board,kind] of boards){const check=device(board,kind);await check.uncheck();await check.check();}
+    assert.equal(await sensors.locator('input').count(),0);
     before=(await saved()).runs?.length||0;
     await rowRun('devices').click();
     const extrasRun=await finished(before);
@@ -210,6 +190,6 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await calibrate();await individual();
     for(const [board,kind] of boards)assert.equal(await device(board,kind).count(),0,`deleted ${kind} leaves Calibrate`);
     await heading.waitFor();
-    assert.deepEqual(errors,[]);console.log('Guarded Setup and Calibrate passed Chassis Testing rows, individual tests, configured sensors, demo checks, camera replay, and saved selections.');
+    assert.deepEqual(errors,[]);console.log('Guarded Setup and Calibrate passed Chassis tuning rows, individual tests, configured sensors, demo checks, camera replay, and automatic selection.');
   }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

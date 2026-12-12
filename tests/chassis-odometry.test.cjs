@@ -192,7 +192,9 @@ test('reports bad configured Pinpoint pods separately and never offers travel fo
   assert.deepEqual(O.steps(solo,debug.evidence()).map(s=>s.id),['odo-heading']);
   const configured=project('encoders',{devices:{pinpoint:{name:'pinpoint'}}});
   assert.deepEqual(O.steps(configured,debug.evidence()).map(s=>s.id),['odo-heading']);
-  assert.deepEqual(O.steps(project('encoders'),debug.evidence()),[]);
+  const unmatched=O.steps(project('encoders'),debug.evidence());
+  assert.deepEqual(unmatched.map(s=>s.id),['device-pinpoint:pinpoint']);
+  assert.match(unmatched[0].blocked,/does not match Setup/);
 });
 
 test('a three-wheel run detects an immobile configured pod even when the other pod counts',async()=>{
@@ -291,4 +293,36 @@ test('Demo uses virtual pose to show signed readings and saves separately',async
   assert.equal(p.calibration.chassis.odometryChecks,undefined);
   assert.equal(O.applied(p),null);
   assert.equal(listeners.size,0);
+});
+
+test('automatic Pinpoint observes the same moves, rejects frozen pods and wrong buses, and never needs a command',()=>{
+  function run({stuck=false,bus=1}={}){
+    const p=project('fused'),d=hub(),a=O.automatic(p,d);
+    p.calibration.hub={config:{devices:[{name:'pinpoint',kind:'pinpoint',bus}]}};
+    d.latest().manifest.i2c[0].b=1;
+    for(const [id,x,y,h] of [['cw',0,0,-30],['ccw',0,0,30],['forward',8,0,0],['reverse',-8,0,0],['left',0,8,0],['right',0,-8,0]]){
+      d.feed(pin());
+      const end=a.observe(id);
+      d.feed(pin(x,y,h,stuck?0:undefined));
+      end?.({dYaw:h,e0:[0,0,0,0],e1:[400,400,400,400]},['fl','fr','bl','br']);
+    }
+    return {p,result:a.result()};
+  }
+  const {p,result}=run();
+  assert.equal(result.ok,true,result.text);assert.equal(result.checks.length,6);
+  assert.equal(result.candidate,null);
+  assert.equal(result.tracking.forward,.02);assert.equal(result.tracking.strafe,.02);
+  assert.ok(O.accept(p,result));assert.equal(O.applied(p),null);
+  assert.equal(T.sanitize(p.calibration).chassis.odometryChecks.checks.length,6);
+  assert.match(run({stuck:true}).result.text,/pod did not count/);
+  assert.match(run({bus:2}).result.text,/I²C bus/);
+});
+
+test('automatic readings require fresh evidence, the configured module and both directions',()=>{
+  const p=project('fused'),d=hub(),a=O.automatic(p,d);
+  a.observe('cw')({dYaw:-20},[]);
+  assert.match(a.result().text,/did not update/);
+  assert.match(O.automatic(p,hub({status:'FAULT_X_POD_NOT_DETECTED'})).result().text,/FAULT_X/);
+  assert.match(O.automatic(p,hub({name:'wrong'})).result().text,/Setup → Configure/);
+  assert.match(O.automatic(p,d).result().text,/both directions/);
 });

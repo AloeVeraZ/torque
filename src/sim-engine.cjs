@@ -142,12 +142,15 @@ class SimEngine{
     // How the robot's parts move (joints, actuators, actions): drawn from the joint values each frame carries.
     const kinematics=Kin.forEngine(raw.kinematics);
     this.config={field,physics,start,mechanisms,kinematics,alliance:raw.alliance==='blue'?'blue':'red',controller:raw.controller==='motionmodule'?'motionmodule':'ftc',timing:Timed.settings(raw.timing),elements:field!=='empty'&&raw.elements!==false,robot:config.robot(raw.robot,raw.controller==='motionmodule'?'motionmodule':'ftc'),bounds:config.bounds({...raw,field}),sensors:sensorConfig(raw.controller==='motionmodule'?{...raw.sensors,localization:config.localization('motionmodule',raw.sensors?.localization)}:raw.sensors,raw.robot,raw.controller==='motionmodule'?'motionmodule':'ftc'),tuning:raw.tuning&&typeof raw.tuning==='object'?raw.tuning:{}};this._empty=null;
+    const response=this.config.controller==='ftc'&&this.config.robot.drivetrain==='mecanum'?raw.driveResponse:null;
+    this.driveResponse=response||null;
+    if(finite(response?.gyroDrift)&&response.gyroDrift>=0&&response.gyroDrift<=120)this.config.sensors.gyroDrift=response.gyroDrift;
     this.origin=field==='empty'?{x:this.config.bounds.x1/2,y:this.config.bounds.y1/2}:{x:OFFSET,y:OFFSET};
     this.zones=Array.isArray(raw.zones)?raw.zones.slice(0,24).map(z=>{try{return planner.validateZone(z);}catch{return null;}}).filter(Boolean):[];
     this.build();
     // Timed driving needs no floor measurements: unless the team typed numbers measured on their robot,
     // speed, speed-up and coasting come from the robot settings (the simulated robot driven 1 s and 2 s).
-    if(this.config.timing.source==='robot'){const key=JSON.stringify([this.config.robot,this.config.timing.power]);if(this._timedAuto?.key!==key)this._timedAuto={key,value:this.timedCalibration(this.config.timing.power)};const {power,...value}=this._timedAuto.value;Object.assign(this.config.timing,value);}
+    if(this.config.timing.source==='robot'){const key=JSON.stringify([this.config.robot,this.config.timing.power,this.driveResponse]);if(this._timedAuto?.key!==key)this._timedAuto={key,value:this.timedCalibration(this.config.timing.power)};const {power,...value}=this._timedAuto.value;Object.assign(this.config.timing,value);}
     const r=this.world.robots[0],D=this.dsim,ext=D.footprintExtents(r.spec),dp=D.driveParams(r.spec);
     const mod=this.module(),walls=4,bounds=mod?mod.bounds:{halfX:OFFSET,halfY:OFFSET};
     const fieldZones=mod?mod.colliders.statics.slice(walls).map((s,i)=>({id:`field-${i}`,type:'rect',x:s.tx+OFFSET,y:s.ty+OFFSET,width:2*s.hx,height:2*s.hy,angle:s.rot*DEG})):[];
@@ -164,7 +167,7 @@ class SimEngine{
       bounds:field==='empty'?this.config.bounds:{x0:OFFSET-bounds.halfX,y0:OFFSET-bounds.halfY,x1:OFFSET+bounds.halfX,y1:OFFSET+bounds.halfY},fieldZones,
       footprint:{front:ext.front,rear:ext.rear,half:ext.half},
       robot:{...this.config.robot},driveProfile:config.drives[this.config.robot.drivetrain],
-      drive:{maxSpeed:dp.maxSpeed,maxStrafe:dp.maxSpeed*dp.strafeMult,maxTurnDeg:dp.maxTurn*DEG,accel:dp.accel},
+      driveResponse:this.driveResponse,drive:{maxSpeed:dp.maxSpeed*this.forwardScale,maxStrafe:dp.maxSpeed*dp.strafeMult*this.strafeScale,maxTurnDeg:dp.maxTurn*DEG,accel:dp.accel},
       mechanisms:this.config.mechanisms,alliance:this.config.alliance,target:Mech.target(this.config.mechanisms,field,this.config.alliance),
       timing:{...this.config.timing},sensors:this.config.sensors,localizationName:LOCALIZATION[this.config.sensors.localization],tuning:this.tuning(r.spec)};
     this.emitFrame(true);return this.info;
@@ -189,6 +192,10 @@ class SimEngine{
     // Preserve the drive model's historical 20 A torque reference at the editor's nominal
     // 10 A per-port setting. This calibration is a torque scale, not a measured current draw.
     Object.assign(r.spec,{length:c.robot.length,width:c.robot.width,heightIn:c.robot.heightIn,stowHeightIn:c.robot.heightIn,massLb:c.robot.massLb,driveRpm:c.robot.driveRpm,deckWheelMm:c.robot.wheelDiameterMm,deckDriveMotors:c.robot.drivetrain==='tank2'?2:4,drivetrain:engineDrive,deckIntakeReach:config.chassisHitbox(c.robot)?0:c.robot.intakeIn,deckBodyOnly:config.chassisHitbox(c.robot)});
+    // Apply the measured loss to both the follower's characterization runs and every simulated route.
+    const dp=D.driveParams(r.spec),factor=(rate,limit)=>finite(rate)&&rate>0&&limit>0?clamp(rate/limit,.15,1):1;
+    this.forwardScale=factor(this.driveResponse?.forward,dp.maxSpeed);
+    this.strafeScale=factor(this.driveResponse?.strafe,dp.maxSpeed*dp.strafeMult);
     // Mechanism parts beyond the game's builder (build adapter deck-mechanism-parts): intake sides, separate
     // pollen and nectar capacity, and fixed shooters that keep the heading mechanismTick gives them.
     if(m.enabled){const mount=Mech.engineIntakeMount(m);if(mount)r.spec.intakeMount=mount;r.spec.deckCaps={...m.capacity};r.spec.deckFixedYaw=m.shooters.map(s=>s.type==='fixed');r.spec.deckShooterPieces=m.shooters.map(s=>s.pieces);
@@ -212,7 +219,7 @@ class SimEngine{
   colliders(){const T=10,b=this.config.bounds,x0=b.x0-this.origin.x,x1=b.x1-this.origin.x,y0=b.y0-this.origin.y,y1=b.y1-this.origin.y,w=x1-x0,h=y1-y0,wall=(tx,ty,hx,hy)=>({tx,ty,hx,hy,rot:0});return this._empty||(this._empty={statics:[wall(x0-T,(y0+y1)/2,T,h/2+2*T),wall(x1+T,(y0+y1)/2,T,h/2+2*T),wall((x0+x1)/2,y0-T,w/2+2*T,T),wall((x0+x1)/2,y1+T,w/2+2*T,T)],bounds:{halfX:w/2,halfY:h/2}});}
   applyBarriers(){const triangles=[];for(const zone of this.zones){let p=planner.polygon(zone);if(p.length===2){const [a,b]=p,angle=Math.atan2(b.y-a.y,b.x-a.x)*DEG;p=planner.polygon({type:'rect',x:(a.x+b.x)/2,y:(a.y+b.y)/2,width:Math.hypot(b.x-a.x,b.y-a.y),height:1,angle});}const points=p.flatMap(q=>[q.x-this.origin.x,q.y-this.origin.y]),indices=this.dsim.Earcut.triangulate(points);for(let i=0;i<indices.length;i+=3)triangles.push(indices.slice(i,i+3).flatMap(j=>points.slice(j*2,j*2+2)));}this.world.deckPolygons=triangles;}
   physicsStep(world,cmd){
-    const D=this.dsim,dt=D.SIM_DT,mech=world===this.world&&this.config.mechanisms.enabled?this.mechOut:null,input={driveX:-cmd.strafe,driveY:cmd.forward,rotate:cmd.turn,leftDrive:clamp(cmd.forward-cmd.turn,-1,1),rightDrive:clamp(cmd.forward+cmd.turn,-1,1),intake:!!mech?.intake,fire:!!mech?.fire};
+    const D=this.dsim,dt=D.SIM_DT,mech=world===this.world&&this.config.mechanisms.enabled?this.mechOut:null,input={driveX:-cmd.strafe*this.strafeScale,driveY:cmd.forward*this.forwardScale,rotate:cmd.turn,leftDrive:clamp(cmd.forward-cmd.turn,-1,1),rightDrive:clamp(cmd.forward+cmd.turn,-1,1),intake:!!mech?.intake,fire:!!mech?.fire};
     // Explicit FLOAT commands coast unpowered axes instead of braking.
     world.robots[0].deckFloat=cmd.float===true;
     const mod=world===this.world?this.module():null;
@@ -224,7 +231,7 @@ class SimEngine{
   // Measure the simulated drivetrain: free speed,
   // then braking distance from two speeds (forward, strafe, turn) on a separate empty world.
   tuning(spec){
-    const D=this.dsim,key=JSON.stringify([spec.drivetrain,spec.length,spec.width,spec.intake,spec.deckIntakeReach,spec.massLb,spec.driveRpm,spec.deckWheelMm,spec.deckDriveMotors]);
+    const D=this.dsim,key=JSON.stringify([spec.drivetrain,spec.length,spec.width,spec.intake,spec.deckIntakeReach,spec.massLb,spec.driveRpm,spec.deckWheelMm,spec.deckDriveMotors,this.forwardScale,this.strafeScale]);
     if(this._tuning?.key===key)return this.userTuning(this._tuning.value);
     const make=()=>{const w=D.SIM_GAMES.decode.createWorld('free',1,[{id:0,alliance:'blue',spec,assists:{fieldCentric:false,aimAssist:false,autoIntake:false,autoFire:false},startIndex:0}]);w.balls=[];Object.assign(w.robots[0].spec,spec);Object.assign(w.robots[0],{pos:{x:0,y:0},heading:0,vel:{x:0,y:0},angVel:0,fieldCentric:false,autoIntake:false,autoFire:false,aimAssist:false,hopper:[]});return w;};
     const brake=(axis,power)=>{if(axis==='strafe'&&D.driveParams(spec).strafeMult===0)return brake('forward',power);const w=make(),r=w.robots[0],cmd={...ZERO,[axis]:power};

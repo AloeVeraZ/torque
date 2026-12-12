@@ -1,0 +1,77 @@
+# Mecanum tuning in Torque
+
+In Calibrate → Robot, Automatic tuning contains Chassis tuning. Manual tuning contains Onboard camera. Field groups camera setup and AprilTag tracking under Automatic tuning. The screen reference is [Good UI vs vibe-coded UI](../ui/ui-good-vs-vibe-coded.md).
+
+## Chassis tuning → Run All
+
+Run All takes one exclusive calibration session. Selecting a file, opening the screen or reconnecting cannot start or resume it. A hardware run requires the selected setup, fresh Torque Debug frames, four distinct configured motors, a heading sensor and the required helper capabilities. The initial floor clearance is 4 ft × 4 ft. A later inline pause asks for 3 ft clear on every side for the extra floor checks. The final powered check requires a stable stand. Continue rechecks the session. Stop, lost readings, a changed target or leaving the active view ends the run. A disconnected robot cannot acknowledge a stop command.
+
+The first seven rows reuse the chassis routines. Their original entry was **Chassis tuning**. The remaining diagnostics came from **Individual hardware tests**. All rows below are software-judged, subject to the limits in the last column. A skipped capability has no passing measurement. Click a finished row for evidence.
+
+| Order and original check | Prerequisite | What counts as a result |
+| --- | --- | --- |
+| 1 · IMU at rest | Stationary chassis, live heading | At least five samples over the existing 1.2 s window, standard deviation at most 1° and absolute drift at most 2°/s. |
+| 2 · Motor and encoder response | Steady heading and current telemetry | Each drive port must supply current evidence. Assigned drive encoders must identify their own port, count at least 20 ticks and show comparable reverse travel. Pod and absent encoder roles retain their existing limits. The power ladder stops on sufficient evidence or a fault. |
+| 3 · Which motor is on each wheel | Motor response and the four drive channels | Pair and direction measurements must resolve one layout and its verification moves. If the sensors cannot resolve a direction, Torque waits for consent before an observation move. |
+| 4 · Drive directions and IMU orientation | Verified motors, measured layout when available | Repeated turns must agree with the axis, signs and drive pattern. A changed wiring assignment still needs confirmation before acceptance. |
+| 5 · Forward, reverse, and sideways motion | Directions | Opposite moves must satisfy the existing yaw and translation checks. These do not certify a distance. |
+| 6 · Turn tuning | Directions and usable heading | A profile must meet the tuning tolerance. On supported hubs both signed target turns must settle. |
+| 7 · Drive encoder speed and balance | Directions and four observed drive encoders | Record forward and sideways speeds and balance. Skip when four channels are unavailable. |
+| Installed sensor readings | Devices in Setup, Configure or the live manifest | Read each supported device once. A missing or stale reading is reported against the device. Other independent sensors can still report. |
+| Position sensor | Configured goBILDA Pinpoint, OTOS or tracking wheels | Observe the existing chassis turns and forward, reverse, left and right moves. Require fresh samples, signed responses and counts from the assigned pods. Heading-only setups omit travel. A missing device, wrong bus or inconsistent reading leaves the other results intact. |
+| IMU noise and drift | Stationary hub | Separate three-second heading recording. Check sample sufficiency, noise and drift using the IMU rules. |
+| Drive power response | Verified drivetrain, floor confirmation | Forward and reverse response at 20%, 30% and 40%, then the existing escalation if needed. Missing or one-sided movement fails. |
+| Drive wheel balance | Verified drivetrain and drive counters | Opposing pulses starting at 25%. Check the assigned channels and report the spread. There is no new spread threshold. |
+| Turn response | Verified drivetrain and heading | Opposing open-loop pulses must each produce a clear heading change of at least 2°. |
+| Relative turns to a target | Relative turn support | Reuse the signed 45° pair from turn tuning when present. A separate run accepts 20–90°. Both turns must settle. |
+| Odometry straight-line estimate | Live XY source or measured drive scale | A bounded 25% pulse must return an uninterrupted finite pose. Report along-line, cross-line and heading error. A completed estimate does not prove the endpoint. |
+| Motor response and encoder ports on a stand | Current-capable helper, wheels raised, explicit confirmation | Isolate each motor without floor back-driving. Require current and matching encoder evidence in both directions. No floor command follows. |
+| Results | End of the sequence | One summary, with row-level evidence and reasons for failures, cancellations, blocks and skips. No additional motion. |
+
+The checks keep their original deadlines and pulse limits in `ui/imu-drive-cal.js`, `ui/robot-hardware-tests.js` and `ui/chassis-odometry.js`. A recoverable drivetrain fault permits independent readings only. Core calibration still commits at its existing acceptance boundary before the extra tests. Completed measurements survive a later cancellation. Rechecking a saved measurement never enables motion.
+
+### Installed sensor checks
+
+| Former Individual hardware tests selection | Automatic observation | Further operator work |
+| --- | --- | --- |
+| External IMU | Fresh axes, at most 1.5° variation and 5°/s peak at rest | Check mounting and turn sign by hand. |
+| Pinpoint | Fresh heading and READY status | Measure pod travel and heading against marks. |
+| OTOS | Fresh pose and heading | Verify scale and mount. |
+| OctoQuad | Firmware and eight channel counts | Confirm driver, pod roles and scale in Quickstart. |
+| Webcam | Live streaming, positive frame rate and advancing frames. Restore the previous camera. | Measure the lens and camera pose separately. |
+| Limelight | USB scan and a running pipeline with positive frame rate | Verify pipeline calibration separately. |
+
+The active localizer has its own row. Its readings are excluded from the passive device list. A configured but inactive sensor can supply a status check. A sensor missing from Setup, Configure and all live readings cannot be identified. Offline mode permits saved evidence review or explicit simulation. Simulation can rehearse observer questions and preview devices. It skips physical sensor verification. MotionModule has no Control Hub current or drive encoder stream.
+
+## Simulation
+
+The saved robot carries the accepted motion and sensor readings. The simulator checks the drive and localizer configuration and ignores previews and stale measurements. It uses measured hub drift when the hub supplies heading. To estimate each axis, Torque prefers a separately measured encoder scale. Otherwise, it compares travel and encoder counts in opposite directions. Consistent ratios and repeated speed samples can reduce the modeled speed for that axis. This feeds the follower, path estimates and Optimize without rewriting pins or power limits. An onboard estimate cannot certify absolute distance.
+
+Only a separate reference can support a physical scale change. The matching drive reference must still agree with the new wheel assignments. The operator chooses whether to apply the proposed setting.
+
+## Manual reference measurements inside Chassis tuning
+
+These optional controls need a real measurement, an observation or a handoff to another program. They stay folded below the automatic run. Onboard camera has its own tab for the lens and mounting measurements.
+
+| Former entry | Destination and setup | Trigger, judgment and record |
+| --- | --- | --- |
+| Individual → Hub mounting and turn sign | Verify a turn by hand, flat robot and live IMU | Start recording, turn left about 90° by hand and press Finish the turn within 20 s. Compare the detected axis and sign with Setup. The recording is saved. |
+| Chassis → unresolved wheel directions | Run All → direction prompt | Approve floor clearance and watch from behind. The shared chassis runner asks only for unresolved observations. Replay a move if needed. Acceptance still requires the sensor checks. |
+| Individual → Odometry heading | Measure absolute distance and angle, live heading | Check stationarity and enter a signed marked turn. Allowed error is the larger of 5° and 8%. |
+| Individual → Odometry travel | Measure absolute distance and angle, live XY source | Measure at least 6 in in both directions on both axes. Check sign, counts, straightness and error within the larger of 1 in and 8%. Review suggested settings and explicitly apply or keep readings only. |
+| Advanced → Drive encoder travel | Floor measurements and external tuners, four verified drive channels | Trigger each signed move and enter the distance. Save both axes only with both directions, at least 1 in and 20 ticks per trial and scale agreement within 10% of the axis mean. |
+| Advanced → Two dead wheels and IMU / Three dead wheels | Floor measurements and external tuners, respectively two or three distinct live pod inputs | Release Debug, run the matching Quickstart tuner, inspect axes and confirm the generated localizer result for the same hardware before import. |
+| Advanced → Pinpoint with pods / OTOS | Floor measurements and external tuners, live pose plus both pod counts for Pinpoint | Use the matching tuner and confirm the measured localizer settings before import. |
+| Advanced → Pinpoint heading | Floor measurements and external tuners → Electronics, live heading | Turn against a known reference and check sign and drift. Heading alone cannot establish XY travel. |
+| Advanced → OctoQuad MK2 | Floor measurements and external tuners, compatible driver and two distinct assigned channels | Use OctoQuadTuner. Verify channels, signs, scale and centered rotation, then keep the generated configuration in TeamCode. |
+| Advanced → Pedro Mecanum | Floor measurements and external tuners, four live motors | Hand off to AutoTune, complete the drivetrain tuner, confirm hardware and import the generated result. |
+| Advanced → Pedro Foresight | Floor measurements and external tuners, matching drive and measured localizer | Complete all ten external steps. Confirm and import the matching result. |
+| Advanced → Pedro Tests | Floor measurements and external tuners, configured position source and route | Run externally. Record endpoint evidence and scoring separately using marks or a registered camera. Missing evidence stays unknown. |
+| Electronics and Mechanisms | Setup → Configure and Setup → Debug | Check port assignments and wiring here. Chassis tuning now handles direction, wheel response and turn tuning. |
+| Field camera / onboard vision | Field and Onboard camera | Register the field and robot tag or lens and camera mounting, then validate pose against an independent reference. These separate workspaces require operator setup and are outside the chassis run. |
+
+Settings, code export, Setup’s Find wheels shortcut, mechanism setup and the wheel preview retain their existing roles. External handoffs require the operator to stop the external tuner before returning control to Torque.
+
+## Verification boundary
+
+Use the guarded Electron fixtures in `tests/chassis-run-all-ui.cjs`, `tests/chassis-pinpoint-ui.cjs`, `tests/field-camera-imu-ui.cjs`, `tests/chassis-motor-fault-ui.cjs`, `tests/calibration-line-ui.cjs` and `tests/chassis-file-progress-ui.cjs`. The combined-run fixture supplies deterministic core measurements and pulse samples through a mock hub. The separate simulator exercises the motion model. No physical bench validation is implied.

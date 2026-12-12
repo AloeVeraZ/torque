@@ -19,10 +19,10 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const general=page.locator('[data-cal-top=imucal]'),field=page.locator('[data-cal-top=fieldcam]');
     const home=page.locator('#cal-hardware-tests'),runRobot=page.locator('#cal-imucal [data-fca=start]');
     async function noPhysicalProcedure(){
-      // Chassis Testing lists its eight rows directly; Advanced tuning's procedures stay closed with no robot.
+      // Chassis tuning lists its configured rows directly; Advanced tuning's procedures stay closed with no robot.
       assert.ok(await page.locator('#cal-imucal [data-fca-phases] li[data-phase=checks]').isVisible());
-      assert.equal(await page.locator('#cal-imucal [data-fca-phases] li[data-phase]').count(),8);
-      await page.click('[data-robot-section=manual]');
+      assert.equal(await page.locator('#cal-imucal [data-fca-phases] li[data-phase]').count(),9);
+      await page.click('[data-chassis-reference] > summary');
       const advanced=home.locator('[data-hardware-advanced]');
       if(await advanced.locator('[data-hardware-optional]').count())assert.ok(await advanced.locator('[data-hardware-optional]').isDisabled());
       await page.click('[data-robot-section=chassis]');
@@ -37,7 +37,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await general.focus();await page.keyboard.press('ArrowRight');assert.equal(await field.getAttribute('data-here'),'');
     await page.keyboard.press('ArrowLeft');assert.equal(await general.getAttribute('data-here'),'');
     const robotSub=key=>page.locator(`[data-robot-section="${key}"]`);
-    await robotSub('electronics').click();assert.equal(await robotSub('electronics').getAttribute('aria-pressed'),'true');
+    await robotSub('camera').click();assert.equal(await robotSub('camera').getAttribute('aria-pressed'),'true');
     await robotSub('chassis').click();assert.equal(await robotSub('chassis').getAttribute('aria-pressed'),'true');
     // The physical setup has a Pi camera. Trying the simulated camera must preserve its source and tag settings.
     await field.click();await page.click('[data-line-view=setup]');await page.click('[data-fc-src=pi]');
@@ -68,9 +68,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await general.click();await page.click('#cal-gate-sim');
     const robotNav=page.locator('#cal-robot-nav');
     {
-      const auto=robotNav.getByRole('group',{name:'Testing'}),manual=robotNav.getByRole('group',{name:'Manual tuning'});
-      assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis Testing','Manual Testing','Settings']);
-      assert.deepEqual(await manual.locator('button:visible').allTextContents(),['Electronics','Mechanisms','Onboard camera']);
+      const auto=robotNav.getByRole('group',{name:'Automatic tuning'}),manual=robotNav.getByRole('group',{name:'Manual tuning'});
+      assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis tuning']);
+      assert.deepEqual(await manual.locator('button:visible').allTextContents(),['Onboard camera']);
       for(const width of [1280,800,390]){
         await page.setViewportSize({width,height:800});
         const a=await auto.boundingBox(),m=await manual.boundingBox();
@@ -78,13 +78,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
         assert.ok(await robotNav.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       }
       await page.setViewportSize({width:1280,height:800});
-      for(const section of ['electronics']){
-        await robotSub(section).click();
-        assert.ok(await page.locator('#cal-panel-electronics').isVisible());
-        assert.equal(await page.getAttribute('#cal-panel-electronics','aria-labelledby'),'cal-robot-'+section);
-        assert.equal(await general.getAttribute('aria-selected'),'true');
-        assert.equal(await robotSub(section).getAttribute('aria-pressed'),'true');
-      }
+      assert.equal(await robotNav.locator('button').count(),2);
       await robotSub('chassis').click();
     }
     await shoot('robot-tuning-sections');

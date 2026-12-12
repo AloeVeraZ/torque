@@ -58,14 +58,17 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await shot('stand-confirmation');
     await pane.locator('[data-fca=continue]').click();await start.waitFor();
     const done=await states();
-    assert.equal(done.results,'done',await pane.innerText());
+    assert.equal(done.results,'failed',await pane.innerText());
+    assert.equal(done.odometry,'failed');
+    assert.match(await pane.innerText(),/Pinpoint.*Configure.*cable/);
+    assert.match(await pane.innerText(),/Other completed checks were kept/);
     assert.equal(done['test:odometry-line'],'skipped');
     assert.match(await pane.locator('[data-phase="test:odometry-line"]').getAttribute('title'),/localizer/i);
-    assert.ok(Object.entries(done).every(([id,state])=>state===(id==='test:odometry-line'?'skipped':'done')));
+    assert.ok(Object.entries(done).every(([id,state])=>state===(id==='test:odometry-line'?'skipped':['odometry','results'].includes(id)?'failed':'done')));
     assert.deepEqual(await samples(),[...Array(10).fill(4),...Array(8).fill(1)]);
     assert.deepEqual(await page.evaluate(()=>rig.runs),[core]);
     const last=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.runs.at(-1));
-    assert.deepEqual(last.tests.map(t=>t.id),ids);assert.equal(last.outcome,'completed');
+    assert.deepEqual(last.tests.map(t=>t.id),ids);assert.equal(last.outcome,'failed');assert.match(last.phaseIssues.odometry,/Pinpoint/);
     await shot('guided-results');
     await page.evaluate(()=>{rig.samples=[];rig.fail='checks';});
     await go();await pane.locator('[data-phase=checks][data-state=failed]').waitFor();await start.waitFor();
@@ -85,7 +88,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await page.locator('#cal-gate-sim').waitFor({state:'visible'});
     await app.evaluate(()=>{global.__online=true;});await start.waitFor();
     assert.deepEqual(await samples(),[]);assert.equal(await page.evaluate(()=>rig.runs.length),4);
-    await page.click('[data-robot-section=manual]');
+    await page.click('[data-chassis-reference] > summary');
     await page.click('[data-hardware-run=imu-orientation]:enabled');
     await page.waitForTimeout(200);
     await app.evaluate(()=>{global.__yaw=102;});
@@ -96,7 +99,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     assert.equal(hand.id,'imu-orientation');assert.equal(Math.round(hand.turned),90);
     assert.deepEqual(await samples(),[]);assert.deepEqual(errors,[]);
     await shot('hand-result');
-    console.log('Run All passed both pauses, saved one ordered result, skipped the missing localizer, blocked failed prerequisites, stopped on cancel and disconnect, and saved a manual turn.');
+    console.log('Run All passed both pauses, saved one ordered result, identified a missing Pinpoint and kept the working steps, blocked failed prerequisites, stopped on cancel and disconnect, and saved a manual turn.');
   }catch(e){console.error(errors,await pane.innerText(),await samples());throw e;}
   finally{await app.close();await fs.rm(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

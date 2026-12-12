@@ -69,7 +69,7 @@
   function encoderProblem(name,label,f,portOf){
     if(f?.seen==='ambiguous'){
       const port=portOf?.(name),reason=`Torque powered ${name}${port?' on '+port:''}, but multiple drive encoders moved similar distances.`;
-      const check='With drive power off, trace its power and encoder leads to the hub. Use Chassis Testing with the wheels clear to isolate the motor.';
+      const check='With drive power off, trace its power and encoder leads to the hub. Use Chassis tuning with the wheels clear to isolate the motor.';
       return {text:reason+' '+check,fault:{part:name,kind:'motor',port,fault:reason,check}};
     }
     if(f?.seen!=='other')return null;
@@ -209,7 +209,7 @@
   const WHEEL_FAIL='The robot’s moves fit no layout of four mecanum wheels. Check that each wheel’s rollers point toward the middle of the robot seen from above, and that nothing slipped, then run it again.';
 
   // The sentence for a slide that never went right.
-  const SLIDE_FAIL='The robot still did not slide to its right after Torque tried the front and back motors both ways round. Check which motor is on each wheel in Calibrate → Electronics, and that each mecanum wheel’s rollers point toward the middle of the robot seen from above.';
+  const SLIDE_FAIL='The robot still did not slide to its right after Torque tried the front and back motors both ways round. Check which motor is on each wheel in Setup → Debug, and that each mecanum wheel’s rollers point toward the middle of the robot seen from above.';
 
   // ---------------------------------------------------------------- 7. health
   // m: motorHealth's motors ({name: {label, breakaway, ampsAtRef, vsOthers: {breakaway, ampsAtRef}, stiff}}); straight:

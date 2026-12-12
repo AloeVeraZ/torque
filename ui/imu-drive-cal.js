@@ -914,7 +914,7 @@
       // Every observation includes its return pulse, including a replay. Stop is checked before any further motion.
       async function observe(pattern,move,want,power,seconds,turners){
         // Never issue an observation-only pulse in an automatic hardware run.
-        if(o.automaticOnly)throw Object.assign(end('The sensors could not resolve every direction. Open Manual Testing and choose Verify wheel directions.'),{needsObserver:true});
+        if(o.automaticOnly)throw Object.assign(end('The sensors could not resolve every direction. Run Chassis tuning again and watch the unresolved moves.'),{needsObserver:true});
         const turning=move==='turnLeft',kind=turning?'turn':'go';
         for(;;){
           await watchMove(kind);o.onMove?.(turning?'wheel-turn':'wheel-go');
@@ -975,7 +975,7 @@
         if(found.ok)list=CT.wheelLayouts(found);
         else{
           const sweep=select(rows,still,'full');
-          if(!sweep.ok)return measuredFault('Torque could not identify the wheels from their turns. In Calibrate → Robot → Electronics, check each named motor on its own and confirm which wheel and encoder respond. Then run the wheel check again.',[],{rows});
+          if(!sweep.ok)return measuredFault('Torque could not identify the wheels from their turns. In Setup → Debug, check each named motor on its own and confirm which wheel and encoder respond. Then run the wheel check again.',[],{rows});
           clockwise=sweep.R;list=CT.wheelLayoutsFromTurn(clockwise);
         }
         const initial=list;
@@ -1053,7 +1053,14 @@
         const forward=CT.swapSide(d.forward,side);d=derive(forward.map((f,i)=>i%2?-f:f),kind);
         const at=swaps.indexOf(side);if(at>=0)swaps.splice(at,1);else swaps.push(side);
       }
-      const move=async(id,lbl,pattern)=>{o.onMove?.(id);say(`${lbl}.`);const r=await pulse(pattern,T,P);if(id==='forward')names.forEach((nm,i)=>{if(encoderEvidence[nm]?.role==='drive'&&encoderEvidence[nm].status==='observed'&&finite(r.e0[i])&&finite(r.e1[i]))fwdEnc[nm]=r.e1[i]-r.e0[i];});return r;};
+      // Only observe the final signed moves, after the wheel mapping is resolved.
+      const observedPulse=async(id,pattern)=>{
+        const finish=o.observeMotion?.(id);
+        let r;
+        try{return r=await pulse(pattern,T,P);}
+        finally{finish?.(r,names);}
+      };
+      const move=async(id,lbl,pattern)=>{o.onMove?.(id);say(`${lbl}.`);const r=await (activeCheck==='sample-moves'?observedPulse(id,pattern):pulse(pattern,T,P));if(id==='forward')names.forEach((nm,i)=>{if(encoderEvidence[nm]?.role==='drive'&&encoderEvidence[nm].status==='observed'&&finite(r.e0[i])&&finite(r.e1[i]))fwdEnc[nm]=r.e1[i]-r.e0[i];});return r;};
       if(measureDirections){
         probing='directions';begin('directions');enter('hub');
         rows??=await measureYawPatterns(P,T);
@@ -1061,7 +1068,7 @@
         if(!sel.ok&&headingStill(rows,still))return measuredFault(IMU_STILL,[{part:o.imuName||'imu',kind:'sensor',fault:'Its heading did not change while the wheels turned.',check:'Turn the robot by hand and watch its yaw.'}],{rows,still,drive});
         if(!sel.ok)return measuredFault(sel.text,[],{rows,still,drive});
         d=derive(sel.R,kind);
-        const cw=[],ccw=[],turn=async p=>{const r=await pulse(p,T,P);return {pattern:p,dYaw:r.dYaw,power:P,ran:r.ran};};
+        const cw=[],ccw=[],turn=async p=>{const r=await observedPulse(p===d.cw?'cw':'ccw',p);return {pattern:p,dYaw:r.dYaw,power:P,ran:r.ran};};
         for(let i=0;i<2;i++){say('Turning clockwise to check.');const a=await turn(d.cw);cw.push(a.dYaw);say('Turning counter-clockwise to check.');const b=await turn(d.ccw);ccw.push(b.dYaw);await trim([a,b]);}
         turners2=[{pattern:d.cw,dYaw:cw[0],power:P,ran:T},{pattern:d.ccw,dYaw:ccw[0],power:P,ran:T}];
         if(wheelMap){
@@ -1208,7 +1215,7 @@
         begin('directions');
         say('The movement checks are finished. Check the wheel connections before saving.');
         if((await asked(`Can you confirm the wheel connections? ${SLOTS.map((slot,i)=>`${slot.label}: ${names[i]}`).join(', ')}.`))!=='yes'){
-          return fail('Torque needs you to confirm the changed wheel connections. Check which motor is on each wheel in Calibrate → Electronics.');
+          return fail('Torque needs you to confirm the changed wheel connections. Check which motor is on each wheel in Setup → Debug.');
         }
         o.saveReusableCheck?.('directions',pendingWheelReview);
         await finish('completed',{directions:pendingWheelReview});

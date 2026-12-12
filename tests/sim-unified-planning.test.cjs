@@ -63,3 +63,22 @@ test('path correction is always on: sensor error and the retired 0–2 strength 
   const follower=Object.values(out.files).join('\n');assert.match(follower,/Math\.sqrt\(2\*a\*\(error-knee\/2\)\)/);assert.match(follower,/bisect for the largest share that fits/);
  }finally{e.dispose();}
 });
+
+test('chassis tuning reaches the path follower, timed runs and candidate evaluation with the same power ceiling',async()=>{
+ const e=new SimEngine({now:()=>0});try{
+  const config={field:'empty',start,sensors:{localization:'gyro'},tuning:{maxPathSpeed:.6}};
+  const base=await e.load(config);
+  const driveResponse={forward:29,strafe:19,gyroDrift:3};
+  const tuned=await e.load({...config,driveResponse});
+  assert.equal(tuned.sensors.gyroDrift,3);
+  assert.equal(tuned.tuning.maxPathSpeed,.6);
+  assert.ok(tuned.tuning.maxForward<base.tuning.maxForward*.7);
+  assert.ok(tuned.tuning.maxStrafe<base.tuning.maxStrafe*.7);
+  assert.ok(tuned.timing.forwardSpeed<base.timing.forwardSpeed);
+  const paths=[{x:65,y:24},{x:24,y:64}].map(pin=>P.plan({start,zones:[],pins:[pin],defaultPower:.6},tuned.footprint));
+  const results=await e.evaluate(paths);
+  assert.ok(results.every(r=>r.ok&&r.time>0),JSON.stringify(results));
+  const reset=await e.load(config);
+  assert.equal(reset.tuning.maxForward,base.tuning.maxForward);
+ }finally{e.dispose();}
+});

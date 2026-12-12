@@ -58,7 +58,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     await page.addInitScript(p=>localStorage.setItem('deck-simulation-project-v2',p),withGeneral);
     await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForSelector('#rs-configs .rs-config [data-cfg=edit]',{state:'attached'});
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('[data-cal-top=imucal]');await page.click('[data-robot-section=electronics]');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('[data-cal-top=imucal]');await page.evaluate(()=>simulation.flow('electronics'));
     await soon('Calibrate opens',async()=>await page.locator('#cal-gate').isHidden());await soon('Torque Debug started by Calibrate',async()=>(await app.evaluate(()=>global.__starts||0))>0,20000);
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await soon('the gate opens',()=>page.locator('#rs-debug-gate').isHidden());
     const send=m=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},m);
@@ -71,14 +71,14 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
       const imu={yaw:heading,pitch:0,roll:0,wx:0,wy:0,wz:rate},pin={x:0,y:0,h:heading,ex:pods,ey:pods};
       await send({frame:{t:t+=40,loop:6,v:13,m:MOTORS.map(()=>[0,0,0,0,0]),s:[],c:[],d:[],touch:[],l:[],a:[],i:[{age:10,v:imu},{age:10,v:{...imu}},{age:10,v:pin}],on:[1,1,1],b:[]}}).catch(()=>{});await wait(40);}})();
     await soon('frames drawn',async()=>/robot clock/.test(await page.textContent('[data-debug-stats]')));
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('[data-cal-top=imucal]');await page.click('[data-robot-section=electronics]');await page.waitForSelector('#cal-links [data-elec-pick]');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('[data-cal-top=imucal]');await page.evaluate(()=>simulation.flow('electronics'));await page.waitForSelector('#cal-links [data-elec-pick]');
     assert.ok(await page.locator('#cal-gate-sim').isHidden(),'the live FTC hub stays the calibration target');
     assert.ok(await page.locator('#calibrate-view [data-sample-banner]').isHidden());
     assert.equal(await page.locator('#cal-imucal [data-fca-sim]').count(),0);
     await page.click('[data-cal-top=imucal]');
     const advanced=page.locator('#cal-hardware-tests [data-hardware-advanced]'),pickProcedure=advanced.locator('[data-hardware-procedure]');
     const openAdvanced=async id=>{
-      if(!await advanced.isVisible())await page.click('[data-robot-section=manual]');
+      if(!await advanced.isVisible())await page.click('[data-chassis-reference] > summary');
       await advanced.waitFor();
       await pickProcedure.selectOption(id);
       return advanced.locator(`[data-hardware-optional="${id}"]`);
@@ -92,7 +92,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     assert.equal(await procedure.locator('[data-import=localizer]').count(),1);
     await procedure.getByRole('button',{name:'Close',exact:true}).click();
     assert.equal(await app.evaluate(()=>global.__driveCommands||0),sentBefore,'opening the live Pinpoint procedure only shows instructions');
-    await page.click('[data-cal-top=imucal]');await page.click('[data-robot-section=electronics]');
+    await page.click('[data-cal-top=imucal]');await page.evaluate(()=>simulation.flow('electronics'));
     const pick=name=>page.click(`[data-elec-pick="${name}"]`);
     for(const name of ['imu','imu2','pinpoint'])assert.equal(await page.locator(`[data-elec-pick="${name}"]`).count(),1,`a tile for ${name}`);
     // Under IMUs, in order: the Control Hub's, the Expansion Hub's, then the Pinpoint, each by where it is. The one the robot turns by

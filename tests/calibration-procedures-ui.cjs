@@ -11,7 +11,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await page.waitForFunction(()=>!!window.DeckCalibrationProcedures&&!!window.DeckAutoCalibration&&!!window.DeckPedroHardwareCalibration);
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
-    await page.click('[data-robot-section=manual]');await page.waitForSelector('[data-hardware-view=manual]');
+    await page.click('[data-chassis-reference] > summary');await page.waitForSelector('[data-hardware-view=manual]');
     await page.evaluate(()=>{
       const project={setupId:'ui-test',controller:'ftc',robot:DeckSimConfig.robot({},'ftc'),sensors:{localization:'encoders'},calibration:{chassis:{}}};
       const A=DeckAutoCalibration,wheels={},encoders={},rows=DeckWiring.state(project).rows;

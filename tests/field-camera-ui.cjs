@@ -41,7 +41,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.deepEqual(await page.$$eval('#calibrate-view .flow-tools [data-flow]',l=>l.map(b=>b.textContent.replace(/^New/,''))),['Robot','Field']);
     await page.click('[data-cal-top=fieldcam]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) #cal-line-nav');
     assert.equal(await page.getAttribute('[data-cal-top=fieldcam]','data-here'),'');
-    assert.deepEqual(await page.locator('#cal-line-nav [data-line-view]').allTextContents(),['Check','Setup']);
+    assert.deepEqual(await page.locator('#cal-line-nav [data-line-view]').allTextContents(),['Camera and AprilTags','Setup']);
     assert.equal(await page.getAttribute('[data-fc-src=sim]','aria-pressed'),'false','the simulated camera requires a choice');
     assert.equal(await page.locator('[data-fc-place=middle]').isVisible(),false);
     await page.click('[data-fc-src=sim]');await page.locator('[data-fc=find]').waitFor();
@@ -49,7 +49,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // is Calibrate → General chassis tuning, named in one line, with no switch here.
     await go('auto');
     await page.waitForSelector('[data-fc-auto]');assert.equal(await page.locator('[data-fc-auto] [data-fca-mode]').count(),0,'no IMU only switch');
-    assert.equal(await page.textContent('[data-fc-auto] [data-fca-imucal]'),'To tune the chassis using just the IMU, open Calibrate → Robot → Chassis Testing.');
+    assert.equal(await page.textContent('[data-fc-auto] [data-fca-imucal]'),'To tune the chassis using just the IMU, open Calibrate → Robot → Chassis tuning.');
     assert.match(await page.textContent('[data-fc-auto]'),/Finish Field setup first\..*Finish Robot setup first\./s);assert.equal(await page.isDisabled('[data-fc-auto] [data-fca=start]'),true);
     await shoot('auto-before-setup');
     // Tag setup: the question first; No offers the two ways and the print files; One colour shows the five pieces with their
@@ -142,7 +142,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
         await shoot('robot');
         await page.click('[data-fc=robot-done]');
         await page.click('[data-fc=demo-reference]');
-        await page.getByRole('heading',{name:'Field check',exact:true}).waitFor();
+        await page.getByRole('heading',{name:'Field tuning',exact:true}).waitFor();
         await go('auto');
         const has=await page.evaluate(()=>!!window.DeckFieldAuto?.create);
         if(has)assert.equal(await page.locator('[data-fc-pane] > [data-fc-auto]').count(),1,'DeckFieldAuto draws the pane');

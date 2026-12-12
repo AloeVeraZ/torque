@@ -32,7 +32,7 @@
     const xy=kind==='pinpoint'?!solo:kind==='otos'||pods.length>0;
     const hubScale=ch.odo.imu.scale*(ch.imuSign??(ch.odo.imu.reversed?-1:1));
     return {...ch,kind,name:kind==='pinpoint'?pin:kind==='otos'?otos:imu,xy,pods,pinpoint:pin,otos,imu,
-      up:L().setupUp(ch.mount),hubScale,title:kind==='pinpoint'?'Pinpoint':kind==='otos'?'OTOS':'Tracking wheels and hub IMU'};
+      up:L().setupUp(ch.mount),hubScale,title:kind==='pinpoint'?'goBILDA Pinpoint':kind==='otos'?'SparkFun OTOS':'Tracking wheels and hub IMU'};
   }
 
   function dependency(project,ch=setup(project)){
@@ -44,14 +44,15 @@
   function health(ch,manifest,frame,values,travel){
     const index=manifest?.i2c?.findIndex(d=>d.n===ch.name&&d.k===ch.kind);
     const key=q=>`i:${ch.name}:${q}`,age=values[key('age')],status=frame?.i?.[index]?.v?.status;
-    if(!(index>=0)||frame?.on?.[index]===0||frame?.on?.[index]===-1||finite(age)&&age>staleMs)
-      return `No fresh readings from ${ch.name}. Check its configuration and connection.`;
+    if(!(index>=0))return `${ch.title} “${ch.name}” not found. Check its name, driver and I²C bus in Setup → Configure, then check the cable.`;
+    if(frame?.i?.[index]?.v?.error||frame?.i?.[index]?.age>staleMs||frame?.on?.[index]===0||frame?.on?.[index]===-1||finite(age)&&age>staleMs)
+      return `No fresh readings from ${ch.title} “${ch.name}”. Check its wiring and power, then look for a hardware fault in Setup → Debug.`;
     if(ch.kind==='pinpoint'&&status&&status.toUpperCase()!=='READY'){
       const usableHeading=/^FAULT_(NO_PODS_DETECTED|X_POD_NOT_DETECTED|Y_POD_NOT_DETECTED)$/.test(status);
       if(travel||!usableHeading)return `Pinpoint reports ${status}. Check the configured pods and wait for the sensor to be ready.`;
     }
     const headingKey=ch.kind==='imu'?(ch.up.axis==='Z'?'yaw':'w'+ch.up.axis.toLowerCase()):'h';
-    if(!finite(values[key(headingKey)]))return `No heading reading from ${ch.name}.`;
+    if(!finite(values[key(headingKey)]))return `No heading reading from ${ch.title} “${ch.name}”. Check the I²C wiring and sensor in Setup → Debug.`;
     if(!travel)return '';
     if(podLoc(ch.loc)){
       if(ch.pods.length!==(ch.loc==='odometry3'?3:2)||new Set(ch.pods.map(p=>p.name)).size!==ch.pods.length)
@@ -81,12 +82,11 @@
     const configured=new Set([...config.values()].filter(d=>!internal(d)).map(d=>d.kind));
     for(const d of manifest?.i2c||[]){
       if(config.has(d.n)||configured.has(d.k))continue;
-      if(d.k==='octoquad'||d.k==='imu'&&(d.b>0||d.b===undefined&&(d.n!==ch.imu||external)))
+      if(['pinpoint','otos','octoquad'].includes(d.k)||d.k==='imu'&&(d.b>0||d.b===undefined&&(d.n!==ch.imu||external)))
         config.set(d.n,{name:d.n,kind:d.k,tag:d.tag,module:finite(d.h)?{address:d.h}:null,bus:d.b});
     }
     if(!configured.has('webcam'))for(const name of manifest?.cameras||[])if(!config.has(name))config.set(name,{name,kind:'webcam'});
     const candidates=[...config.values()].filter(d=>Object.hasOwn(deviceKinds,d.kind)&&!internal(d)&&
-      (!['pinpoint','otos'].includes(d.kind)||robot?.devices?.[d.kind]?.name===d.name)&&
       !(d.name===ch.name&&d.kind===ch.kind&&d.kind!=='imu'));
     const boards=S().boardIds(robot).map(id=>({id,type:S().boardKind(id)})).filter(b=>boardKinds[b.type]);
     const rows=boards.map(({id,type})=>{
@@ -100,8 +100,9 @@
     });
     const named=new Set((active||[]).map(d=>d.name));
     const seen=new Set([...(manifest?.i2c||[]).map(d=>d.n),...(manifest?.cameras||[])]);
-    for(const d of candidates)if((named.has(d.name)||readout.has(d.name)&&seen.has(d.name))&&!used.has(d.name)&&!boards.some(b=>boardKinds[b.type]===d.kind&&matchesBoard(b.type,d)))
-      rows.push({id:`device-${d.kind}:${d.name}`,kind:d.kind,name:d.name,deviceTitle:d.name,device:d});
+    for(const d of candidates)if((named.has(d.name)||seen.has(d.name)&&(readout.has(d.name)||['pinpoint','otos'].includes(d.kind)))&&!used.has(d.name)&&!boards.some(b=>boardKinds[b.type]===d.kind&&matchesBoard(b.type,d)))
+      rows.push({id:`device-${d.kind}:${d.name}`,kind:d.kind,name:d.name,deviceTitle:d.name,device:d,
+        unmatched:['pinpoint','otos'].includes(d.kind)&&robot?.devices?.[d.kind]?.name!==d.name});
     return rows.map(row=>({...row,hardware:T().hash([row.id,row.name,row.device?.tag,row.device?.serial,row.device?.module,
       row.device?.hub,row.device?.bus,row.device?.port])}));
   }
@@ -127,13 +128,14 @@
       pinpoint:'Read heading and the sensor’s pod status.',otos:'Read the optical sensor’s position and heading.'}[row.kind];
     let blocked='';
     if(!preview){
-      if(!row.name)blocked=`Match ${row.deviceTitle} to one device in Setup → Configure.`;
+      if(row.unmatched)blocked=`${deviceKinds[row.kind]} “${row.name}” is listed on the hub but does not match Setup. Check the position sensor name and I²C bus in Setup → Configure.`;
+      else if(!row.name)blocked=`Match ${row.deviceTitle} to one device in Setup → Configure. Check its wiring if it is missing.`;
       else if(!manifest||!frame)blocked='Start Torque Debug to read this sensor.';
       else if(row.kind==='webcam'&&!manifest.cameras?.includes(row.name))blocked=`Torque Debug did not find ${row.name}. Check its USB cable and active configuration.`;
       else if(row.kind==='limelight'&&!limelightAvailable)blocked='Use USB and scan for one Limelight on the selected Control Hub.';
       else if(!['webcam','limelight'].includes(row.kind)&&!deviceReading(row,manifest,frame))blocked=row.kind==='octoquad'?
         'No fresh OctoQuad readings. Check the cable, SDK driver and matching firmware, then restart Torque Debug.':
-        `No fresh readings from ${row.name}. Check the device and its configured port.`;
+        `No fresh readings from ${row.name}. Check the driver and port in Setup → Configure, then check wiring and hardware.`;
     }
     return {...row,title,detail,blocked,requiresSetup:!preview&&!row.name};
   }
@@ -141,7 +143,11 @@
   function steps(project,{manifest,frame,values={},source,limelightAvailable}={}){
     if(project?.controller!=='ftc')return [];
     const ch=setup(project);
-    const blocked=travel=>!manifest||!frame?source==='simulation'?'':'Start Torque Debug to check the configured odometry.':health(ch,manifest,frame,values,travel);
+    const device=project.calibration?.hub?.config?.devices?.find(d=>d.name===ch.name);
+    const actual=manifest?.i2c?.find(d=>d.n===ch.name);
+    const conflict=actual&&device&&(device.kind&&device.kind!==ch.kind||finite(device.bus)&&finite(actual.b)&&device.bus!==actual.b||
+      finite(device.module?.address)&&finite(actual.h)&&device.module.address!==actual.h);
+    const blocked=travel=>conflict?`${ch.title} “${ch.name}” does not match the hub or I²C bus in Setup → Configure. Check its wiring.`:!manifest||!frame?source==='simulation'?'':'Start Torque Debug to check the configured odometry.':health(ch,manifest,frame,values,travel);
     const label={kind:ch.kind,name:ch.name,deviceTitle:ch.title};
     const localizer=ch.kind?[{...label,id:'odo-heading',title:'Odometry heading',detail:`Watch ${ch.title} at rest and check a marked turn.`,blocked:blocked(false)},
       ...(ch.xy?[{...label,id:'odo-travel',title:'Odometry travel',detail:`Compare ${ch.title} with forward and sideways floor marks.`,blocked:blocked(true)}]:[])]:[];
@@ -169,6 +175,99 @@
       return {...pose,h,...(hubContinuous?{hubYaw}:{}),
         counts:Object.fromEntries(Object.entries(origin).filter(([,x])=>finite(x)).map(([k,x])=>[k,counts[k]-x]))};
     };
+  }
+
+  // Observe the existing IMU turns and four translations. This reader never sends commands.
+  function automatic(project,debug,reference){
+    const ch=setup(project),configuration=dependency(project,ch),checks=[];
+    const slots=['frontLeft','frontRight','backLeft','backRight'];
+    const initial=debug.latest()?.manifest;
+    let problem='';
+    function observe(id){
+      if(problem)return;
+      const turn=id==='cw'||id==='ccw',strafe=id==='left'||id==='right';
+      if(turn?ch.kind==='imu':!ch.xy)return;
+      const axis=turn?'heading':strafe?'strafe':'forward',direction=['cw','reverse','right'].includes(id)?-1:1;
+      const read=observer(ch,!turn);
+      let pose,last,first;
+      function sample(frame,values){
+        if(problem)return;
+        const t=frame?.t;
+        if(!finite(t)||t<last||t-last>staleMs){problem='Odometry readings stopped updating. Check the connection in Setup → Debug.';return;}
+        if(t===last)return;
+        problem=health(ch,initial,frame,values,!turn);
+        if(problem)return;
+        first??=t;last=t;pose=read(values,t);
+        if(!pose||!finite(pose.h))problem=ch.title+' did not return a usable pose. Check the sensor and its wiring.';
+      }
+      sample(debug.latest()?.frame,debug.values());
+      const off=debug.listen(sample);
+      return (pulse,names)=>{
+        off();
+        if(problem||!pulse)return;
+        sample(debug.latest()?.frame,debug.values());
+        if(problem)return;
+        if(last===first){problem=ch.title+' did not update during the move. Check the cable and I²C bus.';return;}
+        const observed=turn?pose.h:strafe?pose.y:pose.x,cross=strafe?pose.x:pose.y;
+        const magnitudeOK=turn&&Math.abs(Math.abs(observed)-Math.abs(pulse.dYaw))<=Math.max(5,Math.abs(pulse.dYaw)*.08);
+        const keys=turn||ch.kind==='otos'?[]:ch.kind==='pinpoint'?[strafe?'y':'x']:
+          ch.pods.filter(p=>(p.key==='perp')===strafe).map(p=>p.key);
+        const quiet=keys.find(k=>!finite(pose.counts[k])||Math.abs(pose.counts[k])<6);
+        const straight=!turn&&Math.abs(pose.h)<=5&&Math.abs(cross)<=Math.max(1,Math.abs(observed)*.12);
+        const agrees=turn?observed*direction>0&&magnitudeOK:
+          straight&&!quiet&&observed*direction>0&&Math.abs(observed)>Math.abs(cross);
+        const unit=turn?'degrees':'inches';
+        const detail=quiet?ch.title+' '+quiet+' pod did not count. Check the pod cable and wheel contact.':
+          !agrees?ch.title+' disagreed during the '+id+' move. Check mounting, pod direction and wiring.':
+          ch.title+' · '+id+' measured '+round(observed,2)+' '+unit+'.';
+        const row={id:turn?'odo-heading':'odo-travel',axis,direction,grade:agrees?'observed':'mismatch',
+          automatic:true,observed:round(observed),unit,counts:pose.counts,agrees,straight,detail};
+        if(turn)row.magnitudeOK=magnitudeOK;
+        // Only independently calibrated drive counters can supply a distance reference.
+        if(!turn&&agrees&&Array.isArray(pulse.e1)&&Array.isArray(pulse.e0)){
+          const ticks=names.map((_,i)=>Math.abs(pulse.e1[i]-pulse.e0[i]));
+          if(ticks.length===4&&ticks.every(n=>n>=I().LIMITS.encTicks&&Math.abs(n/avg(ticks)-1)<=.1))
+            row.driveTicks=round(avg(ticks));
+        }
+        if(!turn&&reference&&agrees&&row.driveTicks){
+          const ticks=slots.map((slot,i)=>{
+            const m=reference.motors[slot],j=names.indexOf(m.name);
+            return (pulse.e1[j]-pulse.e0[j])*m.sign*(strafe?[-1,1,1,-1][i]:1);
+          });
+          const distance=avg(ticks)*reference[axis+'InchesPerTick'];
+          if(validReference(axis,distance,direction)&&ticks.every(n=>Math.abs(n/avg(ticks)-1)<=.1))
+            row.reference=round(distance);
+        }
+        checks.push(row);
+      };
+    }
+    function result(flipped=false){
+      // The core run only resolves a reversed hub after the turn pair.
+      if(flipped)for(const c of checks)if(c.axis==='heading'){
+        c.direction*=-1;
+        c.agrees=c.observed*c.direction>0&&c.magnitudeOK;
+        c.grade=c.agrees?'observed':'mismatch';
+        c.detail=c.agrees?ch.title+' measured '+c.observed+' degrees.':ch.title+' disagreed with the corrected turn. Check its mounting.';
+      }
+      const live={...debug.latest(),values:debug.values(),source:'control-hub'};
+      const blocked=steps(project,live).find(s=>s.id.startsWith('odo-')&&s.blocked);
+      const changed=live.manifest!==initial||configuration!==dependency(project);
+      const complete=['heading','forward','strafe'].every(axis=>
+        (axis==='heading'?ch.kind==='imu':!ch.xy)||[1,-1].every(d=>checks.some(c=>c.axis===axis&&c.direction===d)));
+      const issue=changed?'The sensor setup changed. Run Chassis tuning again.':blocked?.blocked||problem||
+        checks.find(c=>!c.agrees)?.detail||(!complete?'Run Chassis tuning to record both directions on each axis.':'');
+      const candidate=!issue&&!P().measured(project).localizer&&checks.filter(c=>finite(c.reference)).length===4?proposal(ch,checks):null;
+      // Reciprocal travel estimates model wheel slip in simulation only. Never use them to calibrate their own sensor.
+      const tracking={hardware:A().dependency(project,'localizer')};
+      if(!issue&&ch.xy)for(const axis of ['forward','strafe']){
+        const ratios=checks.filter(c=>c.axis===axis&&c.driveTicks>0).map(c=>Math.abs(c.observed)/c.driveTicks);
+        const scale=repeat(ratios);
+        if(scale)tracking[axis]=scale;
+      }
+      return {ok:!issue,source:'control-hub',configuration,checks,candidate,tracking,
+        text:issue||ch.title+' responded in both directions.'+(ch.xy&&!candidate?' Absolute scale was kept.':'')};
+    }
+    return {observe,result};
   }
 
   function demoAdapter(ctx,ch){
@@ -520,5 +619,5 @@
     if(before)record[key]=before;else delete record[key];
     delete record[key+'Before'];return true;
   }
-  return {steps,isStepId,runSelected,accept,undo,dependency,applied,counterName};
+  return {steps,automatic,isStepId,runSelected,accept,undo,dependency,applied,counterName};
 });
