@@ -1219,4 +1219,4 @@ app.whenReady().then(async()=>{
 const usbFirst=process.env.DECK_USB_PRIORITY==='1'||process.env.DECK_HEADLESS!=='1'&&process.env.DECK_USB_PRIORITY!=='0',usbHoldLink=()=>robotLink.usbLink({noStart:true,wait:0}).then(f=>({port:f.link}));
 if(usbFirst&&!competition){robotLink.usbPriority.on=true;usbHold.enable(usbHoldLink);}
 let closing=false;app.on('before-quit',e=>{usbHold.enable(null);usbWatch?.quit();for(const a of Object.values(axons))a.quit();swyft?.quit();simulation?.stop();robotCheck?.stop();servoTest?.stop();if(closing){robotDebug?.stop();robotLink.stopUsbRelay();return;}e.preventDefault();closing=true;clearInterval(pollTimer);
-  void Promise.all([Promise.race([Promise.all([debugStop().then(mmLeave),robotCheck?.ended.catch(()=>{})]),delay(2000)]),closeRobot().catch(()=>{})]).finally(()=>{robotLink.stopUsbRelay();app.quit();});});app.on('window-all-closed',()=>app.quit());
+  void Promise.all([Promise.race([Promise.all([debugStop().then(mmLeave),robotCheck?.ended.catch(()=>{})]),delay(2000)]),closeRobot().catch(()=>{}),simulation?.projects.flush()]).finally(()=>{robotLink.stopUsbRelay();app.quit();});});app.on('window-all-closed',()=>app.quit());

@@ -11,8 +11,9 @@ const PROJECT_FILE_LIMIT=400*1024*1024,KIT_ROBOTS=['strafer'];
 const EXPORTS={onbot:{name:'OnBot Java autonomous',extensions:['java']},java:{name:'Route Java',extensions:['java']},pp:{name:'Torque path file',extensions:['pp']},timed:{name:'Timed drive commands',extensions:['json']},motionmodule:{name:'MotionModule autonomous',extensions:['py']},config:{name:'Robot configuration',extensions:['xml']}};
 const validKey=key=>typeof key==='string'&&/^[\w-]{1,64}$/.test(key);
 
+const {ProjectCheckpoints,stamp}=require('./project-checkpoints.cjs');
 class SimulationHost{
-  constructor({utilityProcess,dataDir,emit}){this.utilityProcess=utilityProcess;this.dataDir=dataDir;this.emit=emit;this.proc=null;this.pending=new Map();this.nextId=1;}
+  constructor({utilityProcess,dataDir,emit}){this.projects=new ProjectCheckpoints(dataDir);this.utilityProcess=utilityProcess;this.dataDir=dataDir;this.emit=emit;this.proc=null;this.pending=new Map();this.nextId=1;}
   get running(){return !!this.proc;}
   start(){
     if(this.proc)return this.proc;
@@ -86,6 +87,11 @@ class SimulationHost{
   }
   exportsFile(){return path.join(this.dataDir,'simulation','exports.json');}
   exportTargets(){try{const v=JSON.parse(fs.readFileSync(this.exportsFile(),'utf8'));return v&&typeof v==='object'?v:{};}catch{return {};}}
+  rememberOpen(file){
+    this.openProjects??=new Map();const token=crypto.randomUUID();
+    if(this.openProjects.size>=20)this.openProjects.delete(this.openProjects.keys().next().value);
+    this.openProjects.set(token,{file,stamp:stamp(file)});return token;
+  }
   async file(dialog,win,action,data){
     // Licensed CAD (FIRST field models, vendor chassis) is only present in personal local builds;
     // public releases leave it out and the window falls back to drawings and plain shapes.
@@ -108,10 +114,12 @@ class SimulationHost{
       fs.writeFileSync(path.join(kitCache,id+'.json'),JSON.stringify(Object.fromEntries(Object.entries(meta).filter(([k,v])=>k.length<40&&['string','number','boolean'].includes(typeof v)&&String(v).length<2000))));return {id};}
     const models=path.join(this.dataDir,'simulation','models');
     const open=async(title,filters,limit)=>{const r=await dialog.showOpenDialog(win,{title,properties:['openFile'],filters});if(r.canceled||!r.filePaths[0])return null;const file=r.filePaths[0];if(fs.statSync(file).size>limit)throw Error(`${path.basename(file)} is larger than ${Math.round(limit/1048576)} MB.`);return file;};
+    if(action==='project-checkpoint')return this.projects.write(data);
     if(action==='project-save'){
+      const setupId=data?.setupId;data=data?.text??data;
       if(typeof data!=='string'||data.length>PROJECT_FILE_LIMIT)throw Error('Project is too large to save.');
       const r=await dialog.showSaveDialog(win,{title:'Save simulation project',defaultPath:'deck-simulation.json',filters:[{name:'Simulation project',extensions:['json']}]});
-      if(r.canceled||!r.filePath)return null;fs.writeFileSync(r.filePath,data);return {name:path.basename(r.filePath)};
+      if(r.canceled||!r.filePath)return null;await this.projects.save(setupId,r.filePath,data);return {name:path.basename(r.filePath)};
     }
     // A robot file: robot settings, mechanisms, sensors and its CAD, to load into any setup.
     if(action==='robot-save'){
@@ -128,7 +136,17 @@ class SimulationHost{
     }
     if(action==='config-open'){const file=await open('Choose a robot configuration',[{name:'Robot configuration',extensions:['xml']}],1048576);return file&&{name:path.basename(file),text:fs.readFileSync(file,'utf8')};}
     if(action==='robot-open'){const file=await open('Load a robot',[{name:'Torque robot',extensions:['json']}],PROJECT_FILE_LIMIT);return file&&{name:path.basename(file),text:fs.readFileSync(file,'utf8')};}
-    if(action==='project-open'){const file=await open('Open simulation project',[{name:'Simulation project',extensions:['json']}],PROJECT_FILE_LIMIT);return file&&{name:path.basename(file),text:fs.readFileSync(file,'utf8')};}
+    if(action==='project-open'){
+      const file=await open('Open simulation project',[{name:'Simulation project',extensions:['json']}],PROJECT_FILE_LIMIT);
+      if(!file)return null;
+      return this.projects.enqueue(file,()=>{const text=fs.readFileSync(file,'utf8');return {name:path.basename(file),text,openToken:this.rememberOpen(file)};});
+    }
+    if(action==='project-bind'){
+      const opened=this.openProjects?.get(data?.openToken);
+      if(!opened)throw Error('Choose the robot file again.');
+      this.openProjects.delete(data.openToken);
+      return this.projects.enqueue(opened.file,()=>this.projects.bind(data.setupId,opened.file,opened.stamp));
+    }
     // A log from the real robot to compare with the plan: read only, never written back.
     if(action==='pp-open'){const file=await open('Import a path file',[{name:'Path file',extensions:['pp','json']}],8*1024*1024);return file&&{name:path.basename(file),text:fs.readFileSync(file,'utf8')};}
     if(action==='robot-log-open'){const file=await open('Compare with a robot log',[{name:'Robot log',extensions:['wpilog','csv','txt']}],64*1024*1024);return file&&{name:path.basename(file),bytes:new Uint8Array(fs.readFileSync(file))};}

@@ -15,31 +15,25 @@ test('the phases, in order',()=>{
 // yaw as the run reads it (imu), a person who answers from where the robot really went.
 const pairsOn=(truth,{yaw=40,ticks=300}={})=>[1,2,3].flatMap(j=>[1,-1].map(s=>{const pw=[1,0,0,0];pw[j]=s;
   return {j,s,dYaw:truth.imu*CT.wheelMotion(truth,pw).turn*yaw,travel:CT.wheelRolls(truth,pw).map(x=>Math.abs(x)*ticks)};}));
-function findOn(truth){const p=CT.wheelPairs(pairsOn(truth));if(!p.ok)return {p};let list=CT.wheelLayouts(p),asked=0;const first=list.length,kinds=[];
-  for(let a;list.length>1&&(a=CT.wheelAsk(list));asked++){kinds.push(a.kind);list=CT.wheelNarrow(list,a.pattern,a.kind,CT.wheelWent(truth,a.pattern)[a.kind]);}
-  return {p,first,list,asked,kinds};}
-test('the wheel finder: every motor on every wheel either way round, the IMU either way up, found from six pulses and three answers',()=>{
-  assert.equal(CT.LAYOUTS.length,768);
-  for(const truth of CT.LAYOUTS){const r=findOn(truth),tag=`${truth.at.join(',')} ${truth.f.join(',')} imu ${truth.imu}`;
-    assert.ok(r.p.ok,`${tag}: ${r.p.text}`);assert.equal(r.first,16,`${tag}: the pulses leave 16`);
-    assert.equal(r.list.length,1,tag);assert.deepEqual(r.list[0],truth,tag);assert.equal(r.asked,3,`${tag}: three questions`);}});
-test('the wheel finder: each move it asks about is plain to see (straight, a slide or a turn on the spot)',()=>{
-  for(const truth of CT.LAYOUTS){let list=CT.wheelLayouts(CT.wheelPairs(pairsOn(truth)));
-    for(let a;list.length>1&&(a=CT.wheelAsk(list));){
-      for(const l of list){const w=CT.wheelWent(l,a.pattern);assert.equal(a.kind==='go'?w.turn:w.go,'none',`${a.move} only ${a.kind==='go'?'moves':'turns'}`);}
-      list=CT.wheelNarrow(list,a.pattern,a.kind,CT.wheelWent(truth,a.pattern)[a.kind]);}}});
-test('a measured turn pattern and at most four observations identify every layout without a diagonal measurement',()=>{
+function binarySurvey(truth,list){
+  const answers=[];
+  while(list.length>1){
+    const q=CT.wheelAsk(list);
+    assert.ok(q,'an observable question distinguishes the remaining wheel positions');
+    for(const l of list){const w=CT.wheelWent(l,q.pattern);assert.equal(q.kind==='go'?w.turn:w.go,'none');}
+    const yes=CT.wheelWent(truth,q.pattern)[q.kind]===q.want;
+    list=list.filter(l=>(CT.wheelWent(l,q.pattern)[q.kind]===q.want)===yes);
+    answers.push(yes);
+  }
+  assert.deepEqual(list,[truth]);return answers;
+}
+test('yes/no forward, left slide and left turn observations distinguish every layout after clean or ambiguous pair pulses',()=>{
   for(const truth of CT.LAYOUTS){
+    const fromPairs=CT.wheelLayouts(CT.wheelPairs(pairsOn(truth)));
+    assert.equal(fromPairs.length,16);assert.ok(binarySurvey(truth,fromPairs).length<=6);
     const clockwise=CT.wheelPattern(truth,'turnLeft').map(sign=>-truth.imu*sign);
-    let list=CT.wheelLayoutsFromTurn(clockwise);
-    assert.equal(list.length,48);
-    for(let n=0;list.length>1;n++){
-      assert.ok(n<4);
-      const {kind,pattern}=CT.wheelAsk(list),went=CT.wheelWent(truth,pattern);
-      assert.equal(kind==='go'?went.turn:went.go,'none','the question asks only about the motion possible on that layout');
-      list=CT.wheelNarrow(list,pattern,kind,went[kind]);
-    }
-    assert.deepEqual(list,[truth]);
+    const fromTurn=CT.wheelLayoutsFromTurn(clockwise);
+    assert.equal(fromTurn.length,48);assert.ok(binarySurvey(truth,fromTurn).length<=10);
   }
 });
 test('the wheel finder says what is wrong instead of guessing',()=>{
@@ -186,11 +180,10 @@ function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false,s
     hub:({axis,flipped})=>{const sign=(axis===setupUp.axis?setupUp.sign:1)*(flipped?-1:1);return {axis,sign,...CT.hubCheck({axis,sign},{hubLogo:'up',hubUsb:'forward'},L)};},
     inPerTick:.0237,phase:id=>phases.push(id),say:t=>{said.push(t);if(/^(Drive forward|Slide right|Moving the robot a little|Turning the robot a little)\.$/.test(t))from=robot.pose();},
     ask:async q=>{asked.push(q);return rel().dx>0?'yes':'no';},
-    // The wheel finder's questions: where it went (front, back, left, right) or which way it turned; else the slide's.
-    choose:async(q,choices)=>{asked.push(q);const {dx,dy}=rel(),a=Math.abs,turned=((robot.pose().heading-from.heading+540)%360)-180;
-      if(/turn\?$/.test(q))return answer(q,a(turned)<2?'none':turned>0?'left':'right');
-      if(choices?.some(c=>c[0]==='front'))return answer(q,Math.max(a(dx),a(dy))<1?'none':a(dx)>=a(dy)?(dx>0?'front':'back'):(dy>0?'left':'right'));
-      return dy<-1?'right':dy>1?'left':'none';},...more});
+    choose:async(q,choices)=>{asked.push(q);assert.deepEqual(choices.map(c=>c[0]),['yes','no','retry']);
+      const {dx,dy}=rel(),turned=((robot.pose().heading-from.heading+540)%360)-180;
+      const yes=q==='Did the robot turn left?'?turned>2:q==='Did the robot slide left?'?dy>1&&dy>Math.abs(dx):dx>1&&dx>Math.abs(dy);
+      return answer(q,yes?'yes':'no');},...more});
   return {run,robot,phases,asked,truth,said};}
 
 test('stopping at the observation prompt ends the check before its move',async()=>{
@@ -215,19 +208,19 @@ test('a full run finds a left front/back swap, a reversed motor, an upside-down 
   assert.ok(r.comp.kS.lb>=.3,`${JSON.stringify(r.comp)}`);assert.equal(r.health.parts[0].part,'lb');assert.ok(r.health.score<85);
   assert.ok(r.turn.best,`turn tuning landed: ${JSON.stringify(r.turn)}`);
   assert.ok(r.motion.forward.length===2&&r.motion.forward.every(x=>x.speed>0),JSON.stringify(r.motion));
-  assert.equal(s.asked.filter(q=>/front/.test(q)).length,2,'the front question, and again after the flip');});
+  assert.equal(s.asked.filter(q=>/forward/.test(q)).length,2,'the front question, and again after the flip');});
 
 // The wheel finder in a whole run: motors on any wheel, any way round, the hub either way up. ALL asks for it as Calibrate does.
 const ALL=I.CHECKS.map(c=>c.id),truthRoles=t=>Object.fromEntries(Object.entries(t.slots).map(([n,k])=>[k,n]));
-test('sensor-first wheel mapping resolves swapped wheels, and one observed move orients an unknown mounting',async()=>{
+test('sensor-first wheel mapping resolves swapped wheels, and a confirmed move orients an unknown mounting',async()=>{
   const mount={a:'up',b:'backward'};
   for(const known of [true,false]){
     const s=setup({swap:['frontLeft','backRight'],reverse:['backLeft']},{imu:{mount},rollFree:true,sensing:{mount:known?mount:null},more:{checks:ALL}});
     const r=await s.run.go();assert.ok(r.ok,r.text);
     assert.deepEqual(r.roles,truthRoles(s.truth));assert.deepEqual(r.signs,s.truth.signs);
-    assert.equal(s.asked.length,known?0:1,s.asked.join('; '));
+    assert.ok(known?s.asked.length===0:s.asked.length>=1,s.asked.join('; '));
     assert.equal(r.wheelMap.answers.filter(a=>a.check&&a.source==='imu').length,1);
-    assert.deepEqual(r.evidence.translation.sources,{forward:'accelerometer',right:'accelerometer'});
+    assert.deepEqual(r.evidence.translation.sources,{forward:known?'accelerometer':'driver',left:'accelerometer'});
   }
 });
 test('the normal tuning run finds a swapped pair from the measured slide directions',async()=>{
@@ -236,15 +229,50 @@ test('the normal tuning run finds a swapped pair from the measured slide directi
     const s=setup({swap:['frontLeft','backLeft'],reverse:['frontRight']},{imu:{mount},sensing:{mount:known?mount:null}});
     const r=await s.run.go();assert.ok(r.ok,r.text);
     assert.deepEqual(r.roles,truthRoles(s.truth));assert.deepEqual(r.signs,s.truth.signs);
-    assert.equal(s.asked.length,known?0:1,s.asked.join('; '));
-    assert.ok(r.slideFromSweep);assert.equal(r.evidence.translation.sources.right,'accelerometer');
+    assert.ok(known?s.asked.length===0:s.asked.length>=1,s.asked.join('; '));
+    assert.ok(r.slideFromSweep);assert.equal(r.evidence.translation.sources.left,'accelerometer');
+  }
+});
+test('a fresh accelerometer reading that contradicts the sweep keeps the direction settings out',async()=>{
+  const mount={a:'up',b:'backward'},read=A.accelerationReader('imu',mount);
+  let reversed=false;
+  const s=setup({reverse:[]},{imu:{mount},sensing:{mount},more:{
+    onMove:id=>{if(id==='forward')reversed=true;},
+    acceleration:(values,axis)=>{
+      const reading=read(values,axis);
+      return reversed&&Number.isFinite(reading?.forward)?{...reading,forward:-reading.forward}:reading;
+    }}});
+  const r=await s.run.go();
+  assert.equal(r.ok,false);assert.match(r.text,/accelerometer measured different directions/);
+  assert.equal(r.retryPhase,'hub');assert.equal(r.checkResults.directions,'failed');
+  assert.equal(r.checkResults['motor-encoder'],'completed');
+});
+test('the four-move test reuses the measured axes and rejects a reversed slide even with a steady heading',async()=>{
+  const mount={a:'up',b:'backward'},faults={reverse:[]},reused={};
+  const baseline=setup(faults,{imu:{mount},sensing:{mount:null},
+    more:{saveReusableCheck:(id,record)=>{reused[id]=record;}}});
+  const result=await baseline.run.go();assert.ok(result.ok,result.text);
+  assert.deepEqual(result.straight.map(s=>s.measuredDirection),['front','back','left','right']);
+  for(const changed of [false,true]){
+    let sliding=false;
+    const read=A.accelerationReader('imu',null);
+    const s=setup(faults,{imu:{mount},sensing:{mount:null},more:{checks:['sample-moves'],reused,
+      onMove:id=>{sliding=id==='left'||id==='right';},acceleration:(values,axis)=>{
+        const sample=read(values,axis);
+        if(!changed||!sliding||!sample?.raw)return sample;
+        return {...sample,raw:[-sample.raw[0],-sample.raw[1],sample.raw[2]]};
+      }}});
+    const r=await s.run.go();assert.deepEqual(s.asked,[]);
+    assert.equal(r.ok,!changed,r.text);assert.equal(r.checkResults['motor-encoder'],'reused');
+    assert.deepEqual(r.straight.map(row=>row.measuredDirection),changed?['front','back','right','left']:['front','back','left','right']);
+    if(changed){assert.match(r.text,/accelerometer measured right movement/);assert.equal(r.retryPhase,'hub');}
   }
 });
 test('a level hub mounted a half turn away from Setup needs one observation and preserves the correct motor signs',async()=>{
   const s=setup({reverse:[]},{imu:{mount:{a:'up',b:'forward'}},sensing:{mount:{a:'up',b:'backward'}}});
   const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(s.asked.length,1);
   assert.deepEqual(r.signs,s.truth.signs);assert.equal(r.imuFlipped,false);
-  assert.deepEqual(r.evidence.translation.sources,{forward:'driver',right:'accelerometer'});
+  assert.deepEqual(r.evidence.translation.sources,{forward:'driver',left:'accelerometer'});
 });
 for(const [what,faults,imu] of [
   ['left and right swapped at the front, a motor reversed',{reverse:['backLeft'],swap:['frontLeft','frontRight']},{}],
@@ -257,8 +285,9 @@ for(const [what,faults,imu] of [
     assert.equal(r.imuFlipped,imu.sign===-1);assert.equal(r.wheelMap.moved,Object.entries(truthRoles(s.truth)).some(([k,n])=>GUESS[k]!==n));
     assert.deepEqual(r.wheelMap.wheels.map(w=>[w.key,w.name,w.forward]),KEYS.map(k=>[k,truthRoles(s.truth)[k],s.truth.signs[truthRoles(s.truth)[k]]]));
     assert.ok(s.phases.includes('corners'));assert.ok(CT.inOrder(s.phases),s.phases.join());assert.deepEqual(r.swaps,[]);
-    assert.equal(s.asked.filter(q=>/^Which way did the robot just (go|turn)\?$/.test(q)).length,6,'three questions, then forward, slide right and left turn');
-    assert.deepEqual(r.wheelMap.answers.filter(a=>a.check).map(a=>a.answer),['front','right','left']);assert.ok(!s.asked.some(q=>/front\?$/.test(q)),'no forward question');});
+    assert.ok(s.asked.every(q=>['Did the robot turn left?','Did the robot slide left?','Did the robot move forward?'].includes(q)));
+
+    assert.deepEqual(r.wheelMap.answers.filter(a=>a.check).map(a=>a.answer),['front','left','left']);});
 test('ambiguous pair turns recover in the same run, including when only the wheel check was requested',async()=>{
   const tune={...CT,wheelPairs:(pairs,limits)=>CT.wheelPairs(pairs.map(p=>({...p,dYaw:12})),limits)};
   for(const checks of [ALL,['motor-encoder','wheel-map']]){
@@ -267,10 +296,10 @@ test('ambiguous pair turns recover in the same run, including when only the whee
     assert.ok(r.ok,r.text);assert.equal(r.checkResults['wheel-map'],'completed');
     assert.equal(r.wheelMap.method,'turn-patterns');assert.equal(r.wheelMap.across,undefined);
     assert.deepEqual(r.wheelMap.wheels.map(w=>[w.name,w.forward]),KEYS.map(k=>[truthRoles(s.truth)[k],s.truth.signs[truthRoles(s.truth)[k]]]));
-    assert.deepEqual(r.wheelMap.answers.filter(a=>a.check).map(a=>a.answer),['front','right','left']);
+    assert.deepEqual(r.wheelMap.answers.filter(a=>a.check).map(a=>a.answer),['front','left','left']);
     assert.equal(s.said.filter(x=>x.endsWith('pulse 16 of 16.')).length,1);
   }
-  const wrong=setup({reverse:[]},{rollFree:true,more:{tune,checks:['motor-encoder','wheel-map']},answer:(q,a)=>a==='front'?'back':a});
+  const wrong=setup({reverse:[]},{rollFree:true,more:{tune,checks:['motor-encoder','wheel-map']},answer:()=> 'no'});
   const rejected=await wrong.run.go();
   assert.equal(rejected.ok,false);assert.equal(rejected.wheelMap,undefined);
 });
@@ -279,9 +308,52 @@ test('the automatic pulse sweep finishes before the first observation, and a ver
     beforeObservation:async()=>{assert.ok(s.said.includes('Test pulse 16 of 16.'));return true;}}});
   const r=await s.run.go();
   assert.ok(r.ok,r.text);
-  assert.equal(s.asked.length,4);
-  assert.ok(!s.asked.some(q=>q.includes('turn?')),'the sweep and the final turn check both use the verified IMU');
-  assert.deepEqual(r.wheelMap.answers.at(-1),{move:'turnLeft',answer:'left',check:true,source:'imu'});
+  assert.ok(s.asked.length>=2);
+  assert.ok(!s.asked.some(q=>q.includes('turn left?')),'the sweep and the final turn check both use the verified IMU');
+  const {pattern,...finalTurn}=r.wheelMap.answers.at(-1);
+  assert.equal(pattern.length,4);
+  assert.deepEqual(finalTurn,{move:'turnLeft',answer:'left',check:true,source:'imu'});
+});
+test('replaying a move and correcting an answer keep the initial motor and sensor readings',async()=>{
+  const faults={reverse:['backLeft'],swap:['frontLeft','frontRight']};
+  const base=setup(faults,{rollFree:true,more:{checks:ALL}});
+  assert.ok((await base.run.go()).ok);
+  let replayed=false,wrong=false,retries=0,answered=0;
+  const checkpoints=[];
+  const s=setup(faults,{rollFree:true,answer:(q,correct)=>{
+    if(!replayed){replayed=true;return 'retry';}
+    if(++answered===base.asked.length){wrong=true;return 'no';}
+    return correct;
+  },more:{checks:ALL,retryDirections:async message=>{assert.match(message,/direction checks/);return ++retries===1;},
+    onCheckComplete:(id,detail)=>checkpoints.push([id,detail])}});
+  const r=await s.run.go();
+  assert.ok(r.ok,r.text);assert.ok(replayed&&wrong);assert.equal(retries,1);
+  assert.deepEqual(r.roles,truthRoles(s.truth));
+  assert.equal(s.asked[0],s.asked[1]);
+  assert.equal(s.said.filter(x=>x.includes('pulse 1 of 6')).length,1);
+  assert.equal(s.said.filter(x=>x.includes('pulse 1 of 16')).length,1);
+  for(const id of ['imu-still','motor-encoder','wheel-map','directions']){
+    const matches=checkpoints.filter(c=>c[0]===id);
+    assert.equal(matches.length,1,id);assert.equal(matches[0][1].status,'completed');
+  }
+  assert.ok(checkpoints.find(([id])=>id==='imu-still')[1].still.n>0);
+  assert.deepEqual(checkpoints.find(([id])=>id==='directions')[1].directions.directionSources,r.evidence.translation.sources);
+  const moves=checkpoints.find(([id])=>id==='sample-moves')[1];
+  assert.deepEqual(moves.evidence.heading.turns,r.evidence.heading.turns);
+  assert.deepEqual(moves.straight,r.straight);
+});
+test('the next powered check waits for the robot file, and leaving during its write stops the run',async()=>{
+  let recordStarted,release;
+  const writing=new Promise(resolve=>{recordStarted=resolve;}),saved=new Promise(resolve=>{release=resolve;});
+  let left=false;
+  const s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder'],away:()=>left,
+    onCheckComplete:async id=>{assert.equal(id,'imu-still');recordStarted();await saved;},
+    onWheel:()=>assert.fail('the next motor check must not start')}});
+  const running=s.run.go();
+  await writing;left=true;release();
+  const r=await running;
+  assert.ok(r.stopped,r.text);assert.equal(r.checkResults['imu-still'],'completed');
+  assert.equal(r.checkResults['motor-encoder'],'not-run');assert.deepEqual(r.log,[]);
 });
 test('changed wheel connections are reviewed after motion measurements and saved only on acceptance',async()=>{
   for(const accept of [true,false]){
@@ -295,18 +367,20 @@ test('changed wheel connections are reviewed after motion measurements and saved
     const r=await s.run.go();assert.ok(reviewed,r.text);assert.equal(saved,accept);assert.equal(r.ok,accept);
   }
 });
-test('only the real layout passes its own forward, slide right and left turn',()=>{let caught=0;
+test('only the real layout passes its own forward move, left slide and left turn',()=>{let caught=0;
   for(const truth of CT.LAYOUTS)for(const found of CT.LAYOUTS){if(found===truth)continue;
     const fits=CT.WHEEL_CHECK.every(([m,kind,want])=>CT.wheelWent(truth,CT.wheelPattern(found,m))[kind]===want);
     if(fits)assert.deepEqual([found.at,found.f],[truth.at,truth.f],'the same wheels, the IMU aside');else caught++;}
   assert.ok(caught>0);});
-// A person who answers one move wrong: the run stops, or still finds every motor's wheel; it never names a motor for a wheel it is not on.
-const OTHER={front:'back',back:'front',left:'right',right:'left'};
-for(const wrong of [0,1,2,3,4,5])for(const [what,faults,imu] of [['left and right swapped at the front',{reverse:['backLeft'],swap:['frontLeft','frontRight']},{}],['every name right',{reverse:[]},{}],['the hub upside down',{reverse:[]},{sign:-1}]])
-  test(`a wrong answer to the wheel finder's question ${wrong+1} (${what}) never ends in the wrong wheels`,async()=>{let n=0;
-    const s=setup(faults,{rollFree:true,imu,more:{checks:ALL},answer:(q,a)=>/^Which way did the robot just (go|turn)\?$/.test(q)&&n++===wrong?OTHER[a]||a:a});
-    const r=await s.run.go();assert.equal(r.ok,false,'it stops');assert.equal(r.wheelMap,undefined,'and offers no wheels');
-    assert.ok([CT.WHEEL_WRONG,CT.WHEEL_FAIL].some(t=>r.text.startsWith(t)),r.text);});
+// A mistaken answer can reject a candidate, but the three independent final checks must never accept a wrong layout.
+for(const wrong of [0,1,2,3,4,5])for(const [what,faults,imu] of [['swapped wheels',{reverse:['backLeft'],swap:['frontLeft','frontRight']},{}],['correct names',{reverse:[]},{}],['upside-down hub',{reverse:[]},{sign:-1}]]){
+  test(`one mistaken yes/no answer ${wrong+1} (${what}) keeps incorrect wheel mappings out`,async()=>{let n=0;
+    const s=setup(faults,{rollFree:true,imu,more:{checks:ALL},answer:(_,a)=>n++===wrong?(a==='yes'?'no':'yes'):a});
+    const r=await s.run.go();
+    if(r.ok)assert.deepEqual(r.roles,truthRoles(s.truth));
+    else {assert.equal(r.wheelMap,undefined);assert.equal(r.retryPhase,'corners');}
+  });
+}
 test('the wheel finder needs the drive encoders: with none it says so and moves nothing more',async()=>{
   const s=setup({reverse:[]},{rollFree:true,more:{checks:ALL,noEncoders:true,inPerTick:NaN}});const values=s.robot.values;
   s.robot.values=()=>{const v=values();for(const k of Object.keys(v))if(/^m:.*:pos$/.test(k))v[k]=null;return v;};
@@ -348,7 +422,7 @@ test('optional drive feedback and a configured silent pod preserve the motor and
   assert.equal(r.evidence.encoders.lb.status,'unavailable');
   assert.equal(r.evidence.wheels.backLeft.movedBy,'yaw');
   assert.ok(r.evidence.heading.turns.clockwise.every(x=>x<0));
-  assert.deepEqual(r.evidence.translation,{forward:'confirmed',right:'confirmed',sources:{forward:'driver',right:'driver'},wheelCorners:'configured',endpoint:null});
+  assert.deepEqual(r.evidence.translation,{forward:'confirmed',left:'confirmed',sources:{forward:'driver',left:'driver'},wheelCorners:'configured',endpoint:null});
   assert.equal(r.evidence.scoring,'unknown');
   assert.deepEqual(r.motion.forward,[]);
   assert.deepEqual(r.motion.strafe,[]);
@@ -514,3 +588,13 @@ test('a heading that stands still while the wheels turn fails the directions che
   const s=setup({},{imu:{reads:0,drift:0}});const r=await s.run.go();
   assert.equal(r.ok,false);assert.match(r.text,/^The wheels turned in the test pulses, but the IMU’s heading did not change\. .* Chassis settings were kept\.$/);
   assert.deepEqual(r.faults.map(f=>f.part),['imu']);});
+
+test('a checkpoint that cannot be saved ends the run before powered checks',async()=>{
+  const recorded=[];
+  const s=setup({},{more:{checks:['imu-still','motor-encoder'],onCheckComplete:id=>{recorded.push(id);return false;}}});
+  const result=await s.run.go();
+  assert.deepEqual(recorded,['imu-still']);
+  assert.equal(result.ok,false);assert.equal(result.stopped,true);
+  assert.match(result.text,/could not save this check/);
+  assert.equal(result.checkResults['motor-encoder'],'not-run');
+});

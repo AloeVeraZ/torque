@@ -7,15 +7,12 @@
   //   1. Checks: every drive motor draws current (the quiet presence check), the IMU gives live, steady readings at rest, and
   //      each motor alone, increasing its power until it moves, up to 100 %, and observing its encoder (encoderFinding).
   //      Crossed ports and unresponsive wheels are recorded before the remaining independent checks.
-  //   2. Which wheel is which: the climb, the 16 patterns and the clockwise pattern (ui/imu-drive-cal.js), forward from it,
-  //      one question (did it drive toward its front), then a slide to the right and one question about it (slideNext).
-  //      Yaw cannot tell a front wheel from the back wheel on the same side: both turn the robot the same way. Swapped front
-  //      and back motors on one side make a slide into the wheels fighting each other (the robot hardly moves, and does not
-  //      spin); swapped on both sides, the robot slides the other way. Neither shows in the yaw, so the person says.
-  //   3. Hub placement: the hub axis the turns were read about (pickAxis), and which way it counts once the person has said
-  //      which way the front is, against Setup → Mechanisms' facing of the Control Hub (hubCheck). Only the facing can be
+  //   2. Which wheel is which: the paired motor and encoder measurements constrain the possible layouts. Opposite launch
+  //      impulses and turns identify the directions the sensors can resolve. Each remaining observation is a yes/no question.
+  //   3. Hub placement: the hub axis the turns were read about (pickAxis), and which way it counts once forward has been
+  //      confirmed, against Setup → Mechanisms' facing of the Control Hub (hubCheck). Only the facing can be
   //      measured: a gyro reads the same turn wherever it sits on the robot, so the hub's place is never checked.
-  //   4. Sample moves: forward, backward, slide left and slide right, each of which should hardly turn the robot.
+  //   4. Sample moves: forward, backward, slide left and slide right. Check yaw drift and any resolved acceleration directions.
   //   5. Turn tuning: IMU tuning's tune job (Torque Debug's U line) on a real robot; on the simulated robot the same law
   //      (DeckChassisTeleop.turnStep) in JavaScript.
   //   6. X and Y: each move's speed and how fast it gets there, from the drive encoders (motionOf).
@@ -133,8 +130,8 @@
   // it: what a wheel with no power is turned by.
   function wheelMotion(lay,powers){const v=[0,0,0];lay.at.forEach((c,m)=>{const s=lay.f[m]*(powers[m]||0);for(let k=0;k<3;k++)v[k]+=ROLL[c][k]*s/4;});return {forward:v[0],left:v[1],turn:v[2]};}
   function wheelRolls(lay,powers){const v=wheelMotion(lay,powers);return lay.at.map(c=>ROLL[c][0]*v.forward+ROLL[c][1]*v.left+ROLL[c][2]*v.turn);}
-  // Each motor's power sign that makes the robot go forward, slide right or turn left on a layout.
-  const MOVE_ROW={forward:[1,0,0],right:[0,-1,0],turnLeft:[0,0,1]};
+  // Each motor's power sign for a forward move, lateral slide or left turn on a layout.
+  const MOVE_ROW={forward:[1,0,0],right:[0,-1,0],left:[0,1,0],turnLeft:[0,0,1]};
   const wheelPattern=(lay,move)=>lay.at.map((c,m)=>lay.f[m]*Math.sign(ROLL[c].reduce((t,x,k)=>t+x*MOVE_ROW[move][k],0)));
   // Where a pattern takes the robot on a layout: go 'front' | 'back' | 'left' | 'right' | 'none', and turn 'left' | 'right' | 'none'.
   function wheelWent(lay,pattern){const v=wheelMotion(lay,pattern),a=Math.abs;
@@ -173,21 +170,21 @@
   // All surviving layouts agree which patterns turn and which translate. Some translations can leave the wheels pushing
   // against each other, so a stationary robot is a possible observation until the final three movement checks.
   const wheelLayoutsFromTurn=clockwise=>LAYOUTS.filter(l=>clockwise.every((sign,i)=>l.imu*yawOf(l,i)===-sign));
-  // The next move to ask the person about: of the layouts left, the one whose forward, slide or turn splits them most evenly by
-  // what the person would see (where it went, or which way it turned). Three of them always leave one. -> {pattern, kind: 'go' |
-  // 'turn', move} | null
-  const WHEEL_MOVES=[['forward','go'],['right','go'],['turnLeft','turn']];
-  function wheelAsk(list,canUse){let best=null;
-    for(const [move,kind] of WHEEL_MOVES)for(const l of list){const pattern=wheelPattern(l,move),n={};if(canUse&&!canUse(pattern,kind))continue;
-      for(const x of list){const w=wheelWent(x,pattern)[kind];n[w]=(n[w]||0)+1;}
-      const most=Math.max(...Object.values(n));if(!best||most<best.most)best={pattern,kind,move,most};}
-    return best&&best.most<list.length?{pattern:best.pattern,kind:best.kind,move:best.move}:null;}
+  // Ask the yes/no question that eliminates the most candidates in the worst case.
+  const WHEEL_CHECK=[['forward','go','front'],['left','go','left'],['turnLeft','turn','left']];
+  const WHEEL_MOVES=WHEEL_CHECK;
+  function wheelAsk(list,canUse){let best=null;const seen=new Set();
+    for(const [move,kind,want] of WHEEL_CHECK)for(const l of list){
+      const pattern=wheelPattern(l,move),key=move+pattern.join(',');
+      if(seen.has(key))continue;seen.add(key);
+      if(canUse&&!canUse(pattern,kind))continue;
+      const yes=list.filter(x=>wheelWent(x,pattern)[kind]===want).length;
+      const most=Math.max(yes,list.length-yes);
+      if(most<list.length&&(!best||most<best.most))best={pattern,kind,move,want,most};
+    }
+    return best;}
   const wheelNarrow=(list,pattern,kind,answer)=>list.filter(l=>wheelWent(l,pattern)[kind]===answer);
-  // The sentence when the answers fit no layout.
-  // The layout found, checked by its own forward, slide right and left turn: only the real layout makes all three go the way
-  // they should, so one wrong answer before them shows here (tests/chassis-tune.test.cjs runs every layout). [move, kind, answer]
-  const WHEEL_CHECK=[['forward','go','front'],['right','go','right'],['turnLeft','turn','left']];
-  const WHEEL_WRONG='The robot did not go the way Torque expected from your answers, so one of them was probably off. Run it again and watch each move from behind the robot.';
+  const WHEEL_WRONG='The direction checks did not agree. You can repeat them with the motor readings from this run.';
   const WHEEL_FAIL='The robot’s moves fit no layout of four mecanum wheels. Check that each wheel’s rollers point toward the middle of the robot seen from above, and that nothing slipped, then run it again.';
 
   // The sentence for a slide that never went right.

@@ -264,12 +264,12 @@
           const r=await pulse(pattern,power),m={...association(name,names,roles,r),power,seconds:r.ran,heading:r.dYaw};
           const feedback=roles[name]!=='none'&&roles[name]!=='pod'&&finite(r.e0[i])&&finite(r.e1[i]);
           if(m.counts.length||!feedback||power===1){
-            motors.push(m);
+            motors.push({...m,e0:r.e0,e1:r.e1});
             break;
           }
         }
       }
-      return {motors};
+      return {motors,names,roles};
     }
     if(id==='odometry-line'){
       const plan=linePlan(project,goal,ctx.reference,ctx.general);
@@ -298,24 +298,58 @@
       }
       moves.push(...pair);
       if(power<tried)continue;
-      const wheelMoved=m=>m.ticks.some(x=>finite(x)&&Math.abs(x)>=imuCal().LIMITS.encTicks);
-      const turnSeen=m=>Math.abs(m.heading)>=imuCal().LIMITS.floorDeg;
-      if(pair.every(id==='turn-response'?turnSeen:wheelMoved)){
-        const quiet=id==='turn-response'?[]:names.filter((n,i)=>roles[n]==='drive'&&pair.some(m=>!finite(m.ticks[i])||Math.abs(m.ticks[i])<imuCal().LIMITS.encTicks));
-        if(quiet.length)problem=`The drive encoder on ${quiet.join(', ')} showed too few counts in one or both directions. Check its cable and run Motor response and encoder ports with the wheels on a stand to test each wheel separately.`;
-        break;
-      }
-      if(pair.some(m=>wheelMoved(m)||turnSeen(m))){
-        problem='Only part of the expected motion was confirmed. Check the wheel directions and encoder cables in Calibrate → Electronics.';
-        break;
-      }
-      if(id!=='turn-response'&&pair.some(m=>m.ticks.every(x=>!finite(x)))){
-        problem='No drive encoder readings were available. Check the encoder assignments in Setup → Configure.';
-        break;
-      }
-      if(power===1)problem=`No clear ${id==='turn-response'?'heading change':'encoder movement'} was measured even at 100% power. Check the power and encoder cables and turn each wheel by hand with the robot switched off.`;
+      const verdict=pulseProblem(id,pair,names,roles,power);
+      if(verdict!==null){problem=verdict;break;}
     }
-    return {moves,names,problem};
+    return {moves,names,roles,problem};
+  }
+  function pulseProblem(id,pair,names,roles,power){
+    const wheelMoved=m=>m.ticks.some(x=>finite(x)&&Math.abs(x)>=imuCal().LIMITS.encTicks);
+    const turnSeen=m=>Math.abs(m.heading)>=imuCal().LIMITS.floorDeg;
+    if(pair.every(id==='turn-response'?turnSeen:wheelMoved)){
+      const quiet=id==='turn-response'?[]:names.filter((n,i)=>roles[n]==='drive'&&pair.some(m=>!finite(m.ticks[i])||Math.abs(m.ticks[i])<imuCal().LIMITS.encTicks));
+      return quiet.length?`The drive encoder on ${quiet.join(', ')} showed too few counts in one or both directions. Check its cable and run Motor response and encoder ports with the wheels on a stand to test each wheel separately.`:'';
+    }
+    if(pair.some(m=>wheelMoved(m)||turnSeen(m)))return 'Only part of the expected motion was confirmed. Check the wheel directions and encoder cables in Calibrate → Electronics.';
+    if(id!=='turn-response'&&pair.some(m=>m.ticks.every(x=>!finite(x))))return 'No drive encoder readings were available. Check the encoder assignments in Setup → Configure.';
+    return power===1?`No clear ${id==='turn-response'?'heading change':'encoder movement'} was measured even at 100% power. Check the power and encoder cables and turn each wheel by hand with the robot switched off.`:null;
+  }
+  // Recalculate a diagnostic from its own measured channels. Printed lines and a stored pass mark are insufficient.
+  function reviewDiagnostic(id,raw){
+    if(!raw)return null;
+    const names=raw.names,axes=['X','Y','Z'],signs=[1,-1];
+    const named=Array.isArray(names)&&names.length===4&&new Set(names).size===4&&names.every(n=>typeof n==='string'&&n);
+    let result,issue='';
+    if(id==='imu-still'){
+      if(!axes.includes(raw.axis)||!Number.isInteger(raw.samples)||raw.samples<5||![raw.noise,raw.drift,raw.duration].every(finite)||raw.duration<=0)return null;
+      result=raw;issue=tune().imuProblem({n:raw.samples,sd:raw.noise,rate:raw.drift},{noisyDeg:imuCal().LIMITS.noisyDeg})||'';
+    }else if(id==='imu-orientation'){
+      if(!axes.includes(raw.axis)||!axes.includes(raw.expected?.axis)||!signs.includes(raw.sign)||!signs.includes(raw.expected.sign)||!finite(raw.turned))return null;
+      result={...raw,agrees:raw.axis===raw.expected.axis&&raw.sign===raw.expected.sign};
+      if(!result.agrees)issue='The recorded turn disagrees with the mounting in Setup → Mechanisms.';
+    }else if(id==='relative-turn'){
+      try{result={...raw,...turnMetrics(raw)};}catch{return null;}
+      if(result.turns.length!==2||result.turns.some(t=>!t.settled))issue='The robot did not settle on both recorded targets.';
+    }else if(id==='odometry-line'){
+      if(![raw.pose?.x,raw.pose?.y,raw.pose?.h,raw.goal,raw.control?.power,raw.control?.seconds].every(finite))return null;
+      result={...raw,...poseError(raw.pose,raw.goal)};
+    }else if(id==='motor-encoder'){
+      if(!named||!raw.roles||!Array.isArray(raw.motors)||raw.motors.length!==4||!raw.motors.every((m,i)=>m?.name===names[i]&&finite(m.power)&&finite(m.seconds)&&
+        [m.e0,m.e1].every(e=>Array.isArray(e)&&e.length===4&&e.every(n=>finite(n)||n===null))))return null;
+      const motors=raw.motors.map(m=>({...m,...association(m.name,names,raw.roles,{e0:m.e0,e1:m.e1,amps:{[m.name]:m.amps}})}));
+      result={motors};if(motors.some(m=>m.status!=='matched'))issue='The saved encoder readings did not match every drive motor to its own port.';
+    }else if(['turn-response','power','balance'].includes(id)){
+      if(!named||!Array.isArray(raw.moves)||raw.moves.length<2||raw.moves.length%2||
+        !raw.moves.every(m=>m&&finite(m.power)&&finite(m.seconds)&&finite(m.heading)&&Array.isArray(m.ticks)&&m.ticks.length===4&&m.ticks.every(n=>finite(n)||n===null)))return null;
+      const pair=raw.moves.slice(-2),power=pair[0].power;
+      if(pair[0].direction!==1||pair[1].direction!==-1||pair[1].power!==power||power<(id==='power'?.4:.25))return null;
+      const hasCount=n=>finite(n)&&Math.abs(n)>=imuCal().LIMITS.encTicks;
+      if(id!=='turn-response'&&!raw.roles&&pair.every(m=>m.ticks.some(hasCount))&&!pair.every(m=>m.ticks.every(hasCount)))return null;
+      issue=pulseProblem(id,pair,names,raw.roles||{},power);
+      if(issue===null)return null;
+      result={...raw,problem:issue};
+    }else return null;
+    return {state:issue?'incomplete':'done',issue,lines:resultLines(id,result)};
   }
   function resultLines(id,r){
     if(id==='imu-still')return [`Axis ${r.axis}. Standard deviation ${f(r.noise,2)}° and signed drift ${f(r.drift,2)}°/s over ${f(r.duration,2)} s and ${r.samples} samples.`];
@@ -460,6 +494,7 @@
       const next=`${held?'<button type="button" class="secondary" data-hardware-resume>Resume Torque Debug</button>':''}<div data-hardware-view="chassis"${advancedView?' hidden':''}>${source!=='simulation'&&poweredHub?`<p class="notice" data-hardware-space>${esc(space)}</p>`:''}
         <div class="hardware-mode"><h2>Chassis tuning</h2>
           <div class="hardware-actions">
+            ${host.loadProgress?.()?`<button type="button" class="secondary" data-hardware-progress${inUse?' disabled':''}>View saved checks</button>`:''}
             <button type="button" class="text-button" data-hardware-clear${inUse||!selectedCount?' disabled':''}>Clear selection</button>
             ${button('general','general','Run chassis tuning',inUse||!!pending||plan.unavailable||!selectedCount,true)}
           </div></div>
@@ -550,7 +585,7 @@
         const blocksDrive=!!badMotor||!!result.problem&&['balance','power','turn-response'].includes(id);
         const problem=result.problem||(badMotor?`Check ${badMotor.name} before driving. ${lines[result.motors.indexOf(badMotor)]}`:'');
         await host.saveResult?.(id,{...meta,...result,lines,outcome,blocksDrive,problem},source);
-        return {outcome,lines,blocksDrive,problem};
+        return {outcome,lines,blocksDrive,problem,readings:result};
       }catch(e){
         const problem=e.message||String(e),outcome=e.aborted||stopped()||!sameRobot()||!current()?'aborted':'failed';
         const lines=[outcome==='aborted'?'Test stopped. '+problem:problem];
@@ -623,6 +658,7 @@
       if(active&&event.target.closest('[data-hardware-diagnostics] > summary'))event.preventDefault();
       const el=event.target.closest('button'),d=el?.dataset;
       if(!d)return;
+      if(d.hardwareProgress!==undefined&&!active){host.openProgress?.();return;}
       if(d.hardwareClear!==undefined&&!active&&!host.blocked?.()){
         for(const group of checklist())for(const check of group.items)disabledChecks.add(check.id);
         pickedTests.clear();host.saveExcludedChecks?.([...disabledChecks]);host.savePickedTests?.([]);paint();
@@ -647,5 +683,5 @@
     });
     return {refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active,automatic};
   }
-  return {catalog,COVERED,create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,optionalReadiness};
+  return {catalog,COVERED,create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
 });

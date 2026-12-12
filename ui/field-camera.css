@@ -82,7 +82,7 @@
 .fca-input-actions [data-input-choices] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin: 0; width: 100%; }
 .fca-input-actions [data-input-choices]:empty { display: none; }
 .fca-input-actions [data-input-choices] > :only-child { justify-self: start; grid-column: 1 / -1; }
-.fca-input-actions [data-fca-answer="none"] { grid-column: 1 / -1; }
+.fca-input-actions :is([data-fca-answer="none"],[data-fca-answer="retry"]) { grid-column: 1 / -1; }
 .cal-procedure-dialog { width: min(640px, calc(100% - 32px)); }
 .cal-procedure-dialog [data-proc-body] { display: grid; gap: var(--space-3); }
 .cal-procedure-dialog :is(.button-row, p, ol) { margin-block: 0; }
@@ -103,6 +103,7 @@
 .cal-phase-list [data-fca-detail] { min-height: 32px; }
 .fca-detail { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--space-3); container-type: inline-size; overflow-wrap: anywhere; }
 /* Measurement tables end with a reading, while the shared table reserves a narrow column for actions. */
+.fca-detail .reading { white-space: nowrap; }
 .fca-detail .fca-measurements td:last-child { width: auto; }
 @container (max-width: 30rem) {
   .fca-measurements, .fca-measurements tbody, .fca-measurements tr { display: block; }

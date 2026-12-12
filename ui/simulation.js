@@ -227,11 +227,13 @@ public class MyAuto implements DeckAutonomous {
   const geometry=()=>({footprint:info?.footprint||fallbackFootprint(),bounds:info?.bounds||C.bounds(L())});
   const fieldHeight=()=>L().field==='empty'?L().height:144;
   let start=L().start||field.edgePose(0,geometry()),preview={...start};
+  const fileSaveNotes=new Map(),fileWriteRequests=new Map();
   function snapshot(){const {setups,...data}=project;return JSON.parse(JSON.stringify(data));}
   // Everything in a setup (fields with their plans, robot, mechanisms, controller, program and run settings) is saved together.
   function save(){const note=$('#sim-saved');queueMicrotask(kitCadChanged);recordPlan();recordRobot();if(project.model)project.needsCad=false;
     try{const entry={id:project.setupId,name:project.setupName,data:snapshot()},i=project.setups.findIndex(s=>s.id===entry.id);if(i<0)project.setups.push(entry);else project.setups[i]=entry;localStorage.setItem(KEY,JSON.stringify(project));
-      if(note){note.textContent=`Saved automatically · ${new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`;note.classList.remove('failed');}return true;}
+      if(note&&fileSaveNotes.has(project.setupId)){const state=fileSaveNotes.get(project.setupId);note.textContent=state.message;note.classList.toggle('failed',state.failed);}
+      else if(note){note.textContent=`Saved automatically · ${new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`;note.classList.remove('failed');}return true;}
     catch{if(note){note.textContent='Could not save, because this computer’s storage for robots is full.';note.classList.add('failed');}return false;}}
 
   // ------------------------------------------------------------------ markup
@@ -2709,6 +2711,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   let calDemoId=null;
   const calConnection=()=>project.controller==='motionmodule'?(setupConn?.mm?setupConn:null):setupConn?.mm?null:setupConn||setupRobot;
   const calDemo=()=>!!calDemoId&&project.controller==='ftc'&&calDemoId===project.setupId&&!calConnection();
+  const generalViewKey=()=>JSON.stringify([project.setupId,project.controller,calDemo()]);
   const sampleOn=()=>project.controller==='ftc'&&(calibrating?calDemo():setupShown&&!setupRobot);
   // A reconnect to the same address is a new session for an in-flight run or Undo.
   let lastCalTarget=null,calTargetVersion=0;
@@ -2837,7 +2840,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(e?.error)return debugFailed(e.error,DEBUG_WAITS.test(e.error));
     debugAuto.fails++;debugAuto.upAt=0;debugAuto.retryAt=Date.now()+Math.min(60000,3000*2**(debugAuto.fails-1));}
   function calGate(){if(calConnection()||project.controller!=='ftc'||calDemoId!==project.setupId)calDemoId=null;
-    fieldCam?.syncTarget();if(generalOpen&&generalOpen!==calTargetKey()){generalOpen=false;calAutoShown();}if(calibrating&&calTop==='imucal'&&hardwareHere()&&!generalOpen)refreshTests?.();
+    fieldCam?.syncTarget();if(generalOpen&&generalOpen!==generalViewKey()){generalOpen=false;calAutoShown();}if(calibrating&&calTop==='imucal'&&hardwareHere()&&!generalOpen)refreshTests?.();
     const p=pipeline(),sample=sampleOn();sampleSync();for(const b of $$('.flow-steps [data-flow]')){if(b.id.startsWith('sim-setup-step-'))continue;const f=b.dataset.flow,locked=!sample&&(f==='configure'?!p.robot:['debug','electronics','tune','camera'].includes(f)?!p.config:false);if(b.hasAttribute('data-locked')!==locked)b.toggleAttribute('data-locked',locked);const why=locked?'Finish the step before this one first':'';if(b.title!==why)b.title=why;}
     if(!calRoot)return;
     // Whether the robot has Torque Debug is only known once asked: Calibrate asks for itself, at most every 5 s.
@@ -3271,9 +3274,34 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function unpackDevices(raw){const d=raw.deviceSettings;if(!d||typeof d!=='object')return;
     for(const k of DEVICE_KEYS)if(typeof d[k]==='string'&&d[k].length<4e6){try{JSON.parse(d[k]);localStorage.setItem(k,d[k]);}catch{}}
     try{liveDebug?.reloadStored?.();}catch{}try{liveCamera?.reloadStored?.();}catch{}}
+  function fileSaveNote(id,message,failed=false,name=fileSaveNotes.get(id)?.name){
+    fileSaveNotes.set(id,{message,failed,name});
+    if(project.setupId===id){const note=$('#sim-saved');note.textContent=message;note.classList.toggle('failed',failed);}
+  }
+  async function writeCheckpointFile(p){
+    if(!native)return;
+    const id=p.setupId,request=Symbol();
+    fileWriteRequests.set(id,request);
+    const name=fileSaveNotes.get(id)?.name;
+    if(name&&!fileSaveNotes.get(id)?.failed)fileSaveNote(id,'Saving checkpoint to '+name+'…');
+    try{
+      const r=await api.simFile('project-checkpoint',{setupId:id,calibration:p.calibration,robot:p.robot});
+      if(fileWriteRequests.get(id)!==request)return !!r;
+      if(r)fileSaveNote(id,'Checkpoint saved to '+r.name,false,r.name);
+      else if(name){fileSaveNotes.delete(id);if(project.setupId===id)$('#sim-saved').textContent='Checks saved on this computer. Use Save file to copy them.';}
+      return !!r;
+    }catch(e){
+      if(fileWriteRequests.get(id)!==request)return;
+      const message='Could not update the robot file. '+e.message+' Use Save file to save these checks.';
+      if(fileSaveNotes.get(id)?.message!==message&&project.setupId===id)setupNotice(message);
+      fileSaveNote(id,message,true);
+    }finally{if(fileWriteRequests.get(id)===request)fileWriteRequests.delete(id);}
+  }
   $('#sim-save').onclick=async()=>{
-    try{save();const data=snapshot(),cad=await packCad(data);data.deviceSettings=packDevices();
-      const r=await api.simFile('project-save',JSON.stringify({deckSimulation:2,...data}));if(r)status('#start-status',`Saved ${r.name}${cad?` with the robot’s CAD (${(cad/1048576).toFixed(1)} MB)`:''}, setup, calibration and every path.`);}catch(e){status('#start-status',e.message);}
+    try{save();const selected=project,data=snapshot(),before=JSON.stringify(data.calibration?.tuningProgress),cad=await packCad(data);data.deviceSettings=packDevices();
+      const r=await api.simFile('project-save',{setupId:data.setupId,text:JSON.stringify({deckSimulation:2,...data})});
+      if(r){fileSaveNote(data.setupId,'Saved to '+r.name,false,r.name);if(before!==JSON.stringify(selected.calibration?.tuningProgress))await writeCheckpointFile(selected);}
+      if(r)status('#start-status',`Saved ${r.name}${cad?` with the robot’s CAD (${(cad/1048576).toFixed(1)} MB)`:''}, setup, calibration and every path.`);}catch(e){status('#start-status',e.message);}
   };
   $('#sim-open').onclick=async()=>{try{const file=await api.simFile('project-open');if(file)await openProject(file);}catch(e){setupNotice(e.message);}};
   // A setup sent from the terminal (tools/deck-sim.cjs show): open it as a new saved setup, attach
@@ -3290,7 +3318,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const raw=JSON.parse(file.text),robotOnly=raw?.deckRobot===1;if(!robotOnly&&raw?.deckSimulation!==2&&raw?.deckSimulation!==1)throw Error('That file is not a robot saved by Torque.');
       const data=robotOnly?raw:oneField(raw),problem=chassisProblem(data);if(problem)throw Error(problem);if(robotOnly)return loadRobotFile(file,raw);
       const next=sanitize(data);await unpackCad(raw,next);unpackDevices(raw);
-      clearRun();save();const bank=project.setups,active=next.active;for(const l of next.layouts){const old=l.id;l.id=newId();if(old===active)next.active=l.id;}next.export.keep=false;next.setupId=newId();next.setupName=file.name.replace(/\.json$/i,'').slice(0,40);next.setups=bank;project=next;model=null;save();refreshAll();await switchLayout(project.active);await placeModel();status('#start-status',`Opened ${file.name}.`);
+      clearRun();save();const bank=project.setups,active=next.active;for(const l of next.layouts){const old=l.id;l.id=newId();if(old===active)next.active=l.id;}next.export.keep=false;next.setupId=newId();next.setupName=file.name.replace(/\.json$/i,'').slice(0,40);next.setups=bank;
+      if(file.openToken){await api.simFile('project-bind',{setupId:next.setupId,openToken:file.openToken});fileSaveNote(next.setupId,'Opened '+file.name,false,file.name);}
+      project=next;model=null;save();refreshAll();await switchLayout(project.active);await placeModel();status('#start-status',`Opened ${file.name}.`);
   }
   // Saved setups. Each one holds its fields (with their planned routes), robot, mechanisms, controller,
   // program and run settings. The picker lists what every setup holds; the bar beside it creates, renames
@@ -5579,7 +5609,7 @@ r.sensorPlace=sp;
   $('[data-hardware-run-plan]').runView=runView;
   function calAutoShown(){
     const robot=calibrating&&calTop==='imucal',camera=calibrating&&calTop==='fieldcam',has=hardwareHere(),tab=has&&robotSection||'chassis';
-    if(!robot||!has||tab!=='chassis'||generalOpen&&generalOpen!==calTargetKey())generalOpen=false;
+    if(!robot||!has||tab!=='chassis'||generalOpen&&generalOpen!==generalViewKey())generalOpen=false;
     const settings=robot&&has&&tab==='settings',home=robot&&has&&!generalOpen&&!settings,showGeneral=robot&&!home&&!settings&&project.robot?.drivetrain==='mecanum';
     const nav=$('#cal-robot-nav');nav.hidden=!calibrating||!robotSection;
     for(const id of ['advanced','settings'])nav.querySelector(`[data-robot-section="${id}"]`).hidden=!has;
@@ -5846,7 +5876,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const autoRecords={
       snapshot:()=>({...window.DeckFieldAuto.recordsOf(autoTarget(),autoSim()),target:calTargetKey()}),
       restore:snap=>{if(!snap||snap.target!==calTargetKey())return;const p=snap.sim?sampleProject():project;window.DeckFieldAuto.recordsBack(p,snap,C);
-        if(!snap.sim)calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));autoSaved(snap.sim);},
+        if(!snap.sim)calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));autoSaved(snap.sim);
+        if(!snap.sim)void writeCheckpointFile(project);},
       write:r=>{
         const sim=autoSim(),before=r.general&&!sim?currentMeasurements():null;
         const measured=window.DeckAutoCalibration.reusableChecks(project,before);
@@ -5956,8 +5987,17 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       const fieldCamera=project.calibration?.fieldCamera;
       return window.DeckFieldCalibrationReference?.[method](fieldCamera,fieldReferenceKey(fieldCamera),route,...args);
     };
+    const progressSource=()=>autoSim()?'simulation':project.controller==='motionmodule'?'motionmodule':'control-hub';
+    const loadProgress=()=>window.DeckCalibrationHistory.progress(project,progressSource());
+    async function saveProgress(record,expectedTarget){
+      if(expectedTarget!==calTargetKey())return;
+      const cal=project.calibration??={};
+      (cal.tuningProgress??={})[progressSource()]=record;
+      const local=save(),file=await writeCheckpointFile(project);
+      return !!(local||file);
+    }
     function saveResult(id,result,source=tuningSource()){
-      const saved=window.DeckCalibrationHistory.append(project,id,result,source);save();return saved;
+      const saved=window.DeckCalibrationHistory.append(project,id,result,source);save();if(saved&&id!=='general')void writeCheckpointFile(project);return saved;
     }
     const procedureHost={startUse,saveResult,physicalDriveKey,verifiedGeneral,verifiedDriveReference,project:autoTarget,source:tuningSource,targetKey:calTargetKey,tuningPlan,endpointRoute,handoffActive:tunerActive,
       fieldReference:route=>tuningSource()==='control-hub'&&route?cameraReference('available',route):null,
@@ -6003,10 +6043,15 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       if(!owner())return {ok:false,text:'The configuration was sent. Reconnect to the same robot to check its active configuration.'};
       const back=Object.fromEntries(Object.entries(p.renames).map(([a,b])=>[b,a]));
       chassisToSimulate(Object.fromEntries(p.rows.map(r=>[r.key,r.to])),back);window.DeckFieldAuto.renameFound(project,p);
-      for(const r of p.rows)wheelChecked(r.key,{reversed:r.direction==='REVERSE'});save();autoSaved(false);
+      for(const r of p.rows)wheelChecked(r.key,{reversed:r.direction==='REVERSE'});save();autoSaved(false);void writeCheckpointFile(project);
       return {ok:true,renamed:true,plan:{...p,configuration:to},text:`“${to}” is on the robot as its active configuration, with each drive motor named for its wheel. Setup → Configure shows it.`};}
-    window.DeckFieldAuto.host({startUse,saveResult,runView,runAside,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
+    window.DeckFieldAuto.host({startUse,saveResult,loadProgress,saveProgress,runView,runAside,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
       wheelPlan,putWheelNames,robotName:()=>autoTarget()?.setupName||'',
+      canSimulateCheck:()=>project.controller==='ftc',
+      simulateCheck:options=>{
+        if(calConnection()||project.controller!=='ftc'||calLease)return;
+        calDemoId=project.setupId;generalOpen=generalViewKey();calGate();calAutoShown();void imuCal.start(options);
+      },
       runHardwareTest:(id,o)=>hardwareTests?.automatic(id,o),
       runOdometry:ctx=>window.DeckChassisOdometry.runSelected(ctx.ids,{...ctx,project:autoTarget(),source:tuningSource(),limelight:limelightAvailable()?readCalibrationLimelight:undefined}),
       commitOdometry:(result,apply)=>{const accepted=window.DeckChassisOdometry.accept(autoTarget(),result,{apply,live:liveTuningEvidence()});if(accepted)autoSaved(autoSim());return accepted;},
@@ -6053,7 +6098,10 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       away:()=>document.visibilityState==='hidden'||!(calibrating&&(calTop==='fieldcam'||calTop==='imucal'))});
     // Calibrate → General chassis tuning: the same pane, IMU only (ui/chassis-tune.js and ui/imu-drive-cal.js through DeckFieldAuto), on a page of its own with no camera.
     const imuBox=$('#cal-imucal');if(imuBox)imuCal=window.DeckFieldAuto.create({box:imuBox,field:{fieldSize:144},mode:'imu',managedRun:()=>!!generalOpen,needDebug:on=>{if(imuCalDebug===!!on)return;imuCalDebug=!!on;void debugAutoTick();}});
-    const hardwareHost={...procedureHost,reusableChecks,resumeTorque,blocked:()=>!!calLease||!!linksCal?.busy(),savedResults:()=>project.calibration?.runs||[],chassis:()=>window.DeckFieldAuto.chassisNow('imu'),
+    const hardwareHost={...procedureHost,loadProgress,openProgress:()=>{
+        if(calLease||!loadProgress())return;
+        generalOpen=generalViewKey();calAutoShown();imuBox.focus({preventScroll:true});imuBox.scrollIntoView({block:'start'});
+      },reusableChecks,resumeTorque,blocked:()=>!!calLease||!!linksCal?.busy(),savedResults:()=>project.calibration?.runs||[],chassis:()=>window.DeckFieldAuto.chassisNow('imu'),
       evidence:liveTuningEvidence,isVisible:()=>calibrating&&calTop==='imucal'&&hardwareHere()&&!generalOpen&&robotSection!=='settings'&&!document.hidden,
       view:()=>robotSection==='advanced'?'advanced':'chassis',
       openProcedure:step=>openProcedure(typeof step==='string'?step:step.id,true),tuningPlan:()=>tuningPlan({individual:true}),
@@ -6064,7 +6112,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       saveExcludedChecks:ids=>{const c=(project.calibration??={}).chassis??={};c.excludedChecks=ids;c.wheelMapOn=!ids.includes('wheel-map');save();},
       pickedTests:()=>project.calibration?.chassis?.pickedTests??null,
       savePickedTests:ids=>{const c=(project.calibration??={}).chassis??={};c.pickedTests=ids;save();},
-      openGeneral:selection=>{if(calLease||!selection||!hardwareHere())return;generalOpen=calTargetKey();
+      openGeneral:selection=>{if(calLease||!selection||!hardwareHere())return;generalOpen=generalViewKey();
         tuneRun={phase:null,wheels:{}};
         calAutoShown();imuBox.focus({preventScroll:true});imuBox.scrollIntoView({block:'start'});void imuCal.start(selection);}};
     hardwareTests=window.DeckRobotHardwareTests?.create({box:$('#cal-hardware-tests'),host:hardwareHost});

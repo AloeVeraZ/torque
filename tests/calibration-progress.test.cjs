@@ -1,0 +1,150 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const H=require('../ui/calibration-history.js'),T=require('../ui/sim-tune.js'),CT=require('../ui/chassis-tune.js');
+const I=require('../ui/imu-drive-cal.js'),A=require('../ui/field-camera-auto.js');
+const names=['front left','front right','back left','back right'],keys=CT.CORNERS;
+const mapping=Object.fromEntries(keys.map((k,i)=>[k,names[i]]));
+const still={n:18,rate:.2,sd:.15},heading={axis:'Z',still};
+const motorRun={axis:'Z',motors:Object.fromEntries(names.map(n=>[n,{breakaway:.75,movedBy:'encoder'}])),
+  evidence:{heading,encoders:Object.fromEntries(names.map(n=>[n,{role:'drive',status:'observed',sign:1}]))}};
+const row=(state,run={})=>({state,run});
+test('recorded check evidence travels in the robot file, keeping simulated and physical measurements distinct',()=>{
+  const original={options:{checks:['imu-still','motor-encoder']},rows:{checks:row('done',{still}),wheels:row('done',motorRun)}};
+  original.rows.checks.measuredAt='2026-12-11T19:00:00Z';
+  original.rows.checks.review={at:'2026-12-11T20:00:00Z',state:'done'};
+  const cal=T.sanitize(JSON.parse(JSON.stringify({tuningProgress:{'control-hub':original,simulation:{...original,rows:{checks:row('failed',{still:{...still,rate:20}})}}}})));
+  const portable={setupId:'imported-on-another-computer',calibration:cal};
+  assert.deepEqual(Object.keys(H.progress(portable).rows.wheels.run.motors),names);
+  assert.equal(H.progress(portable).rows.checks.measuredAt,original.rows.checks.measuredAt);
+  assert.deepEqual(H.progress(portable).rows.checks.review,original.rows.checks.review);
+  assert.equal(H.recheck('wheels',H.progress(portable).rows.wheels).state,'done');
+  assert.equal(H.recheck('checks',H.progress(portable).rows.checks).state,'done');
+  assert.equal(H.recheck('checks',H.progress(portable,'simulation').rows.checks).state,'failed');
+  assert.equal(H.progress(portable,'motionmodule'),null);
+  assert.equal(H.recheck('checks',row('done')),null,'a saved pass mark alone cannot verify a reading');
+  assert.equal(H.recheck('wheels',row('done',{...motorRun,motors:{}})),null);
+  const failed=structuredClone(motorRun);failed.evidence.encoders[names[2]].status='unavailable';
+  assert.equal(H.recheck('wheels',row('done',failed)).state,'incomplete');
+});
+test('earlier saved general runs supply the last recorded outcome for each selected check',()=>{
+  const p={};
+  H.append(p,'general',{checks:['imu-still','motor-encoder'],checkResults:{'imu-still':'completed','motor-encoder':'stopped'},summary:'Connection lost.',evidence:{heading}},'control-hub');
+  H.append(p,'general',{checks:['motor-encoder'],checkResults:{'imu-still':'skipped','motor-encoder':'completed'},...motorRun},'control-hub');
+  const saved=H.progress(p);
+  assert.deepEqual(saved.options.checks,['imu-still','motor-encoder']);
+  assert.equal(saved.rows.checks.state,'done');assert.deepEqual(saved.rows.checks.run.evidence.heading,heading);
+  assert.equal(saved.rows.wheels.state,'done');assert.equal(H.progress(p,'simulation'),null);
+});
+test('offline wheel mapping recomputes candidate layouts from measured pulse pairs and recorded answers',()=>{
+  const layout=CT.LAYOUTS[42],pairs=[];
+  for(const j of [1,2,3])for(const s of [1,-1]){
+    const pattern=[1,0,0,0];pattern[j]=s;
+    pairs.push({j,s,dYaw:32*layout.imu*CT.wheelMotion(layout,pattern).turn,travel:CT.wheelRolls(layout,pattern).map(v=>v*100)});
+  }
+  const found=CT.wheelPairs(pairs);assert.ok(found.ok);
+  let layouts=CT.wheelLayouts(found);const answers=[];
+  while(layouts.length>1){
+    const {pattern,move,kind}=CT.wheelAsk(layouts);
+    const answer=CT.wheelWent(layout,pattern)[kind];answers.push({move,answer,pattern});
+    layouts=CT.wheelNarrow(layouts,pattern,kind,answer);
+  }
+  const wheelMap={before:names,minYaw:2,pairs,answers,imuFlipped:layout.imu===-1,wheels:layout.at.map((key,i)=>({key,name:names[i],forward:layout.f[i]}))};
+  assert.equal(H.recheck('corners',row('done',{wheelMap})).state,'done');
+  wheelMap.wheels[0].forward*=-1;assert.equal(H.recheck('corners',row('done',{wheelMap})).state,'failed');
+  delete answers[0].pattern;assert.equal(H.recheck('corners',row('done',{wheelMap})),null);
+});
+test('disconnect during the second check preserves completed evidence and opens a stopped checklist after a file reload',async()=>{
+  const manifest={motors:names,i2c:[{n:'imu'}],chassisPulse:true},box={innerHTML:'',addEventListener(){},querySelector(){return null;}};
+  let connected=true,session=1,p={},writes=0,starts=0;
+  const host={chassis:()=>({imu:'imu',guess:mapping,names}),targetKey:()=>session,robotConnected:()=>connected,simulationSelected:()=>false,
+    loadProgress:()=>H.progress(p),saveProgress:(rec,key)=>{assert.equal(key,session);p.calibration={tuningProgress:{'control-hub':structuredClone(rec)}};writes++;},
+    debug:{running:()=>connected,latest:()=>({manifest}),listen:()=>()=>{},values:()=>({}),send(){}},startUse:()=>()=>{}};
+  const old=globalThis.DeckImuDriveCal;
+  let pane;
+  try{
+    globalThis.DeckImuDriveCal={...I,createRun:o=>({stop(){},async go(){
+      starts++;o.phase('checks');o.onCheckComplete('imu-still',{status:'completed',still});o.phase('wheels');
+      assert.equal(H.progress(p).rows.checks.state,'done');assert.equal(H.progress(p).rows.wheels.state,'stopped');
+      session++;connected=false;pane.refresh();return {ok:false,stopped:true,text:'Disconnected.'};
+    }})};
+    A.host(host);pane=A.create({box,mode:'imu'});pane.shown(true);
+    const result=await pane.start({checks:['imu-still','motor-encoder']});
+    assert.equal(result.stopped,true);assert.equal(writes,3);
+    assert.match(box.innerHTML,/data-phase="checks" data-state="done"/);
+    assert.match(box.innerHTML,/data-phase="wheels" data-state="stopped"/);
+    assert.deepEqual(H.progress(p).rows.checks.run.still,still);
+    pane.shown(false);p.calibration=T.sanitize(JSON.parse(JSON.stringify(p.calibration)));
+    pane=A.create({box,mode:'imu'});pane.shown(true);connected=true;session++;pane.refresh();
+    assert.match(box.innerHTML,/data-phase="checks" data-state="done"/);
+    p={};session++;pane.refresh();assert.doesNotMatch(box.innerHTML,/data-state="done"/);assert.equal(starts,1);
+  }finally{pane?.shown(false);A.host(null);globalThis.DeckImuDriveCal=old;}
+});
+test('a telemetry stop between checks preserves the check that just finished saving',async()=>{
+  const manifest={motors:names,i2c:[{n:'imu'}],chassisPulse:true},box={innerHTML:'',addEventListener(){},querySelector(){return null;}};
+  let saved,ended;
+  const old=globalThis.DeckImuDriveCal;
+  let pane;
+  try{
+    globalThis.DeckImuDriveCal={...I,createRun:o=>({stop(){},async go(){
+      o.phase('checks');
+      await o.onCheckComplete('imu-still',{status:'completed',still});
+      return {ok:false,stopped:true,text:'Live readings stopped.',checkResults:{'imu-still':'completed','motor-encoder':'not-run'}};
+    }})};
+    A.host({robotConnected:()=>true,chassis:()=>({imu:'imu',guess:mapping,names}),debug:{running:()=>true,latest:()=>({manifest}),listen:()=>()=>{},onEnd:cb=>{ended=cb;return ()=>{};},values:()=>({}),send(){}},
+      saveProgress:async rec=>{saved=structuredClone(rec);if(!saved.rows.results&&saved.rows.checks?.state==='done')ended({ended:'lost'});}});
+    pane=A.create({box,mode:'imu'});pane.shown(true);
+    const result=await pane.start({checks:['imu-still','motor-encoder']});assert.equal(result.stopped,true);
+    assert.equal(saved.rows.checks.state,'done');assert.deepEqual(saved.rows.checks.run.still,still);
+    assert.equal(saved.rows.wheels,undefined);assert.equal(saved.rows.results.state,'stopped');
+  }finally{pane?.shown(false);A.host(null);globalThis.DeckImuDriveCal=old;}
+});
+test('optional hardware checks re-evaluate measured inputs; printed or incomplete readings need a connection',()=>{
+  const moves=[1,-1].map(direction=>({direction,power:.5,seconds:.2,heading:5*direction,ticks:[31,34,30,32]}));
+  const roles=Object.fromEntries(names.map(n=>[n,'drive']));
+  const motors=names.map((name,i)=>({name,power:.5,seconds:.2,amps:0,e0:[0,0,0,0],e1:names.map((_,j)=>i===j?30:0)}));
+  const turn=target=>({target,peak:target+2,final:target-1,seconds:1,settled:true});
+  const cases={
+    'imu-still':{axis:'Z',samples:20,noise:.2,drift:.15,duration:3},
+    'imu-orientation':{axis:'Z',sign:-1,expected:{axis:'Z',sign:-1},turned:85,agrees:false},
+    'motor-encoder':{names,motors,roles},power:{names,moves,roles},balance:{names,moves,roles},
+    'turn-response':{names,moves},'relative-turn':{turns:[turn(45),turn(-45)],tolerance:2},
+    'odometry-line':{pose:{x:5,y:2,h:1},goal:6,control:{power:.25,seconds:.4,source:'saved wheel speed'},localizer:'Pinpoint'}
+  };
+  const replay=(id,readings)=>H.recheck('test:'+id,row('failed',{tests:[{id,readings,lines:['prior text']}] }));
+  for(const [id,raw] of Object.entries(cases)){
+    assert.equal(replay(id,raw).state,'done',id);
+    assert.ok(replay(id,raw).lines.length>0);
+    assert.equal(replay(id,null),null,id);
+  }
+  cases['imu-orientation'].sign=1;
+  assert.equal(replay('imu-orientation',cases['imu-orientation']).state,'incomplete');
+  motors[0].e1=[0,32,0,0];assert.equal(replay('motor-encoder',cases['motor-encoder']).state,'incomplete');
+  moves[0].ticks[2]=0;assert.match(replay('power',cases.power).issue,/back left/);
+  assert.equal(replay('power',{names,moves}),null,'an old file must identify the quiet encoder’s role');
+  assert.match(replay('odometry-line',cases['odometry-line']).lines.join(' '),/along-line error -1.0/);
+});
+test('older optional test measurements restore only from the same session and diagnostic outcome',()=>{
+  const project={},source='control-hub',move=direction=>({direction,power:.4,seconds:.2,heading:0,ticks:[30,31,32,33]});
+  const test={id:'power',outcome:'completed',lines:['Earlier live measurements.']};
+  H.append(project,'power',{...test,session:'first',moves:[move(1),move(-1)],names},source);
+  H.append(project,'general',{session:'another',checks:[],tests:[test]},source);
+  assert.equal(H.recheck('test:power',H.progress(project).rows['test:power']),null);
+  H.append(project,'power',{...test,session:'same',moves:[move(1),move(-1)],names},source);
+  H.append(project,'general',{session:'same',checks:[],tests:[test]},source);
+  assert.equal(H.recheck('test:power',H.progress(project).rows['test:power']).state,'done');
+});
+test('the offline checklist describes hardware-only readings that need the robot',()=>{
+  const box={innerHTML:'',addEventListener(){},querySelector(){return null;}};
+  let pane;
+  try{
+    A.host({chassis:()=>({guess:mapping,names}),robotConnected:()=>false,simulationSelected:()=>false,canSimulateCheck:()=>false,
+      simulateCheck(){assert.fail('an unavailable hardware measurement cannot run in simulation');},
+      loadProgress:()=>({options:{checks:['imu-still'],tests:['power','imu-still']},rows:{
+        'test:power':row('skipped',{tests:[{id:'power',lines:['Not measured.']}]}),
+        'test:imu-still':row('done',{tests:[{id:'imu-still',readings:{samples:20,duration:3,noise:.1,drift:.2,axis:'Z'}}]})}})});
+    pane=A.create({box,mode:'imu'});pane.shown(true);
+    assert.doesNotMatch(box.innerHTML,/Run in simulation|data-fca-rerun="test:power"|data-fca-rerun="checks"/);
+    assert.match(box.innerHTML,/Reconnect the robot to measure this check/);
+    assert.match(box.innerHTML,/data-fca-rerun="test:imu-still"[^>]+>Recheck saved readings/);
+  }finally{pane?.shown(false);A.host(null);}
+});

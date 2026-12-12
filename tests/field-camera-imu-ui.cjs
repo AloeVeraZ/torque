@@ -42,10 +42,10 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const pane=async()=>await page.textContent('#cal-imucal')+await page.textContent('[data-run-found]'),P='#cal-panel-imucal ';
     // Only the fallback gets an observer: every answer comes from what the simulated robot actually did.
     const input=page.locator('dialog[data-fca-input][open]');
-    async function run({automatic=false,cancelAtAnswer=false}={}){
+    async function run({automatic=false,cancelAtAnswer=false,replayFirst=false,recoverWrongAnswers=false}={}){
       await page.click('[data-hardware-general]');await page.waitForSelector(P+'[data-fca=stop]');
       assert.equal(await page.locator('#cal-imucal [data-fca=start]').count(),0,'the outer Run starts the checks directly');
-      let approvals=0,firstDialog=null;const answers=[],phases=new Set();
+      let approvals=0,replays=0,recoveries=0,firstDialog=null,replayQuestion;const answers=[],questions=[],phases=new Set();
       for(const end=Date.now()+480000;Date.now()<end;){
         if(await page.locator(P+'[data-fca-results], '+P+'[data-fca-said]').count())break;
         const now=await page.locator(P+'[data-fca-phases] [data-state=now]').evaluateAll(rows=>rows[0]?.dataset.phase);if(now)phases.add(now);
@@ -67,10 +67,27 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
           if(await input.locator('[data-fca-answer]').count()){
             assert.equal(approvals,1,'the student was ready before the observed move');
             if(cancelAtAnswer){await page.keyboard.press('Escape');break;}
-            if(shots&&await input.locator('[data-fca-answer=right]').count())await page.screenshot({path:path.join(shots,'chassis-direction-popup.png')});
+            const retry=input.locator('[data-fca-answer=rerun]');
+            if(await retry.count()){
+              assert.ok(recoverWrongAnswers&&!recoveries,'unexpected direction retry: '+await input.innerText());
+              if(shots)await page.screenshot({path:path.join(shots,'retry-direction-test.png')});
+              assert.equal(await retry.innerText(),'Rerun direction test');await retry.click();recoveries++;
+              continue;
+            }
+            const question=await input.locator('h2').innerText();
+            if(shots)await page.screenshot({path:path.join(shots,'chassis-direction-popup.png')});
+            if(replayFirst&&!replays){
+              replayQuestion=question;
+              await input.getByRole('button',{name:'Rerun this move',exact:true}).click();replays++;
+              continue;
+            }
+            if(replayQuestion){assert.equal(question,replayQuestion,'the repeated move gets the same question');replayQuestion=null;}
             const motion=await input.locator('[data-fca-observation]').innerText();
-            const answer=/toward its front/.test(motion)?'front':/toward its back/.test(motion)?'back':/forward/.test(motion)?'yes':/backward/.test(motion)?'no':/right/.test(motion)?'right':/left/.test(motion)?'left':'none';
-            answers.push(answer);await input.locator(`[data-fca-answer=${answer}]`).click();
+            const directions={forward:/forward|toward its front/,left:/\bleft\b/};
+            const direction=Object.keys(directions).find(word=>question.toLowerCase().includes(word));
+            assert.ok(direction,`Unrecognized observation question: ${question}`);
+            const answer=recoverWrongAnswers&&!recoveries?'no':directions[direction].test(motion)?'yes':'no';
+            answers.push(answer);questions.push(question);await input.locator(`[data-fca-answer=${answer}]`).click();
           }
         }
         await wait(100);
@@ -81,7 +98,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
         assert.equal(approvals,1);await page.waitForSelector(P+'[data-fca-said]');
         assert.match(await pane(),/Stopped/i);
       }
-      return {answers,approvals,phases:[...phases]};
+      return {answers,questions,replays,recoveries,approvals,phases:[...phases]};
     }
     const remake=async faults=>{await page.evaluate(f=>window.DeckFieldAuto.simFaults(f),faults);
       // Away and back, so the simulated robot is made again with these mistakes.
@@ -90,9 +107,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       const api=window.DeckImuDriveCal,create=api.createRun;
       api.createRun=o=>{
         api.createRun=create;
-        let completedSweep=false;
-        return create({...o,say:line=>{if(/pulse 16 of 16/i.test(line))completedSweep=true;o.say(line);},
-          beforeObservation:kind=>{window.__sweptBeforeReplay=completedSweep;return o.beforeObservation(kind);},
+        let sweepCount=0;
+        return create({...o,say:line=>{if(/pulse 16 of 16/i.test(line))sweepCount++;o.say(line);},
+          beforeObservation:kind=>{window.__sweepsBeforeReplay=sweepCount;return o.beforeObservation(kind);},
           acceleration:(...args)=>{
           const sample=o.acceleration(...args);
           return sample?{...sample,right:0}:sample;
@@ -108,7 +125,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.locator(P+'[data-fca-results]').count(),1,'it finished: '+said);
     assert.deepEqual(phases,['checks','wheels','hub','moves','turn','xy','odometry','results'].filter(p=>phases.includes(p)),'phases in order');assert.ok(phases.length>=4,`${phases}`);
     assert.deepEqual(await page.$$eval(P+'[data-fca-phases] li',l=>l.map(x=>x.dataset.state)),Array(8).fill('done'),'every phase ticked');
-    assert.ok(answers.length>0&&answers.length<=4,'an upside-down IMU needs an observer for directions it cannot resolve yet');
+    assert.ok(answers.length>0,'an upside-down IMU needs an observer for directions it cannot resolve yet');
     // 1. The swap: each motor on the wheel it really drives.
     assert.match(said,new RegExp(`The motor named ${guess.backLeft} drives the front left wheel\\. Torque put it there\\.`));
     assert.match(said,new RegExp(`The motor named ${guess.frontLeft} drives the back left wheel\\. Torque put it there\\.`));
@@ -130,12 +147,12 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.ok(after.chassis.motion.forward.some(x=>x.speed>0));assert.equal(after.chassis.health.score,health);assert.equal(after.chassis.byGeneral.turnProfile.by,'General chassis tuning');
     assert.match(said,/Torque saved this turn profile with the chassis results/);
     const rec=after.chassis.byGeneral;assert.ok(rec?.at);assert.equal(rec.source,'simulation');
-    assert.equal(rec.evidence.translation.forward,'confirmed');assert.equal(rec.evidence.translation.right,'confirmed');
+    assert.equal(rec.evidence.translation.forward,'confirmed');assert.equal(rec.evidence.translation.left,'confirmed');
     assert.equal(rec.evidence.translation.wheelCorners,'configured');assert.equal(rec.evidence.translation.endpoint,null);
     assert.equal(rec.evidence.scoring,'unknown');assert.equal(rec.evidence.heading.tuned,true);
-    assert.equal(after.chassis.moves.forward,true);assert.equal(after.chassis.moves.right,true);
+    assert.equal(after.chassis.moves.forward,true);assert.equal(after.chassis.moves.left,true);
     assert.equal(!!after.chassis.moves.back,rec.evidence.translation.sources.forward==='accelerometer');
-    assert.equal(!!after.chassis.moves.left,rec.evidence.translation.sources.right==='accelerometer');
+    assert.equal(!!after.chassis.moves.right,rec.evidence.translation.sources.left==='accelerometer');
     const left=(el.left||[]).find(x=>x.by==='General chassis tuning');assert.ok(left,'the IMU’s left turn is kept');assert.equal(left.sign,-1);assert.equal(left.axis,'Z');
     if(shots)await page.screenshot({path:path.join(shots,'general-chassis-tuning-results.png'),fullPage:true});
     // Each finished check, selected, shows what it measured in place of What Torque found; Back, or the same check again, goes back.
@@ -169,18 +186,20 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal((clearResult.match(/already turned the right way/g)||[]).length,4,'all four healthy motors keep their signs');
     assert.doesNotMatch(clearResult,/but the robot’s turns say its logo faces/,'the mounting agrees with Setup');
     const sources=await page.evaluate(()=>window.DeckFieldAuto.records().chassis.byGeneral.evidence.translation.sources);
-    assert.deepEqual(sources,{forward:'accelerometer',right:'accelerometer'});
+    assert.deepEqual(sources,{forward:'accelerometer',left:'accelerometer'});
     if(shots)await page.screenshot({path:path.join(shots,'chassis-automatic-directions.png')});
     await page.click(P+'[data-fca=undo]');await page.waitForSelector(P+'[data-fca-said]');
     // With only the lateral channel suppressed, the forward result still comes from the sensor.
     await remake(healthy);
     await weakenLateralReading();
-    const mixed=await run();
-    assert.equal(mixed.approvals,1);assert.deepEqual(mixed.answers,['right'],'only the unresolved sideways move needs an observer');
-    assert.equal(await page.evaluate(()=>window.__sweptBeforeReplay),true,'automatic direction measurements precede the replay prompt');
+    const mixed=await run({replayFirst:true,recoverWrongAnswers:true});
+    assert.equal(mixed.approvals,1);assert.equal(mixed.replays,1);
+    assert.deepEqual([...new Set(mixed.questions)],['Did the robot slide left?'],'only the unresolved sideways move needs an observer');
+    assert.equal(mixed.recoveries,1);assert.equal(mixed.answers.at(-1),'yes');assert.ok(mixed.answers.includes('no'));
+    assert.equal(await page.evaluate(()=>window.__sweepsBeforeReplay),1,'retry keeps the automatic motor measurements');
     assert.equal(await page.locator(P+'[data-fca-results]').count(),1,await pane());
     assert.deepEqual(await page.evaluate(()=>window.DeckFieldAuto.records().chassis.byGeneral.evidence.translation.sources),
-      {forward:'accelerometer',right:'driver'});
+      {forward:'accelerometer',left:'driver'});
     await page.click(P+'[data-fca=undo]');await page.waitForSelector(P+'[data-fca-said]');
     // ---- the wheel finder: two motors each on the other's wheel and the hub upside down. Ticked, it finds every motor's wheel from
     // observed moves. The result and the test pulses appear beside the list.
