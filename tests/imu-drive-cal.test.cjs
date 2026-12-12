@@ -119,7 +119,9 @@ test('the motor current check runs first: a quiet 5 % current check does not ski
   // ui/motor-check.js's answer: one row a motor.
   const labels={rb:'Back right',lf:'Front left'},check=rows=>I.motorsOn(['lf','rb'],labels,{motorsOn:async()=>rows});
   assert.match((await check([{name:'lf',result:'on'},{name:'rb',result:'off'}])).text,/^The back right motor draws no current: check its cable and port\.$/);
-  assert.deepEqual(await check([{name:'lf',result:'on'},{name:'rb',result:'unknown'}]),{ok:true},'a motor Torque could not tell about does not stop it');
+  for(const rows of [[{name:'lf',result:'on'},{name:'rb',result:'unknown'}],[{name:'lf',result:'on'}]]){
+    const inconclusive=await check(rows);assert.equal(inconclusive.ok,false);assert.deepEqual(inconclusive.unknown,['rb']);
+  }
   assert.deepEqual(await check([{name:'lf',result:'unknown',stopped:true}]),{ok:false,text:'Stopped.'});
   assert.match((await check([{name:'lf',result:'unknown',stopped:true,why:'Live readings stopped. Reconnect Torque Debug before retrying.'}])).text,/Stopped: lf.*Live readings stopped.*Reconnect/);
   assert.deepEqual(await check(null),{ok:true},'nothing to check');});

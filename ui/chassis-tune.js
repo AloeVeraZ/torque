@@ -52,9 +52,10 @@
     const o=d.map((x,i)=>({x,i})).filter(y=>y.i!==self&&y.x>=ticks).sort((a,b)=>b.x-a.x)[0];
     return o?{seen:'other',other:names[o.i]}:{seen:'none',other:null};}
   // The sentence for an encoder on the wrong port, and the part the Debug pop-up points at.
-  function encoderProblem(name,label,f){if(f?.seen!=='other')return null;
-    return {text:`Torque powered the ${lower(label)} motor (${name}) and saw counts on the port of ${f.other}. Check which wheel moved and where each encoder and motor cable is plugged in.`,
-      fault:{part:name,kind:'motor',fault:`The encoder on ${f.other}’s port counted when Torque powered this motor.`,check:'Check which wheel turns and follow the cables to their ports.'}};}
+  function encoderProblem(name,label,f,portOf){if(f?.seen!=='other')return null;
+    const from=portOf?.(name),to=portOf?.(f.other);
+    return {text:`Torque powered the ${lower(label)} motor (${[name,from].filter(Boolean).join(', ')}) and saw counts on the port of ${f.other}${to?' ('+to+')':''}. Check which wheel moved and where each encoder and motor cable is plugged in.`,
+      fault:{part:name,kind:'motor',fault:`Torque powered ${name}${from?' on '+from:''}. The encoder for ${f.other}${to?' on '+to:''} counted instead.`,check:'Check which wheel turns and follow the cables to their ports.'}};}
   // still: DeckImuDriveCal.stillOf over the readings at rest. -> sentence | null
   function imuProblem(still,{noisyDeg=1}={}){if(!still||still.n<5)return 'The IMU gives no reading. Check its name in Setup → Configure.';
     if(!(still.sd<=noisyDeg))return `The IMU wanders ${finite(still.sd)?still.sd.toFixed(1):'a lot'}° with the robot still. Check that the hub is screwed down and nothing touches the robot.`;

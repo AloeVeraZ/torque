@@ -62,6 +62,15 @@
         ...(date(row.review?.at)&&Object.values(states).includes(row.review.state)?{review:{at:row.review.at,state:row.review.state}}:{}),...(typeof row.issue==='string'&&row.issue?{issue:row.issue.slice(0,3000)}:{}),
         ...(typeof row.hint==='string'&&row.hint?{hint:row.hint.slice(0,1200)}:{})};
     }
+    for(const id of ['wheels','test:motor-encoder']){
+      const row=rows[id];
+      if(row?.state!=='done')continue;
+      const review=recheck(id,row);
+      if(review?.state==='done')continue;
+      row.state=review?.state||'incomplete';row.issue=review?.issue||'These readings do not verify motor current and encoder movement during the same pulse. Reconnect and run this check again.';
+      delete row.review;
+      if(rows.results?.state==='done'){rows.results.state='incomplete';rows.results.issue=row.issue;}
+    }
     if(!Object.keys(rows).length)return null;
     const options={};
     for(const k of ['checks','odometry','tests'])if(Array.isArray(raw.options?.[k]))options[k]=raw.options[k].filter(s=>typeof s==='string'&&/^[\w.:-]{1,90}$/.test(s)).slice(0,80);
@@ -131,9 +140,26 @@
     }
     if(id==='wheels'){
       const names=Object.keys(run.motors||{}),encoders=run.evidence?.encoders,axis=run.axis||run.evidence?.heading?.axis;
-      if(names.length!==4||!encoders||!names.every(n=>Number.isFinite(run.motors[n]?.breakaway)&&encoders[n])||!axis)return null;
+      if(names.length!==4||!encoders||!axis||!names.every(n=>encoders[n]))return null;
       if(imu.validReusableCheck('motor-encoder',{axis,motors:run.motors,encoders},names,run.encoderRoles))return answer();
-      return answer('The saved motor readings did not confirm every selected encoder. Check its cable beside the motor cable and repeat the live test.','incomplete');
+      const mc=globalThis.DeckMotorCheck||(typeof require==='function'&&require('./motor-check.js'));
+      const issues=[];let failed=false;
+      for(const name of names){
+        const m=run.motors[name],raw=m?.current;
+        if(!finite(m?.testedPower)||m.testedPower<=0||m.testedPower>1||!Array.isArray(raw?.idle)||!raw.idle.some(finite)||
+          !Array.isArray(raw.during)||raw.during.filter(finite).length<2)return null;
+        const measured=mc.current(raw),port=m.port?`${name} (${m.port})`:name,at=`${Math.round(100*m.testedPower)}%`;
+        if(measured.result==='off'){
+          issues.push(`${port} drew no measurable current at ${at}. Check its power cable at both ends.`);
+          if(m.testedPower===1)failed=true;
+        }else if(measured.result!=='on'){
+          issues.push(`Torque could not confirm current for ${port} at ${at}. Check its readings in Setup → Debug.`);
+        }else if(encoders[name].status!=='observed'||!finite(m.encoderTicks)||Math.abs(m.encoderTicks)<imu.LIMITS.encTicks){
+          issues.push(`${port} drew ${measured.amps.toFixed(2)} A at ${at}. Check its encoder cable and turn the wheel by hand with drive power off to check for binding.`);
+          if(m.testedPower===1&&finite(m.encoderTicks)&&Math.abs(m.encoderTicks)<imu.LIMITS.encTicks&&run.encoderRoles?.[name]==='drive')failed=true;
+        }
+      }
+      return answer(issues.join(' ')||'These readings do not confirm current and matching encoder movement during the same pulse. Reconnect and run this check again.',failed?'failed':'incomplete');
     }
     if(id==='corners'){
       const m=run.wheelMap,pattern=p=>Array.isArray(p)&&p.length===4&&p.every(s=>s===1||s===-1);

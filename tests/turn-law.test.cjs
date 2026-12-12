@@ -183,14 +183,35 @@ public class Pulse {
     float[] q = {1, 0, 0, 0};
     d.i2c.add((IMU) Proxy.newProxyInstance(IMU.class.getClassLoader(), new Class<?>[]{IMU.class},
       (proxy, method, params) -> new Quaternion(q[0], q[1], q[2], q[3], System.nanoTime() - age[0])));
+    int[] reads = new int[4];
+    double[] amps = new double[4];
     for (String n : Arrays.asList("lf", "rf", "lb", "rb")) {
+      int port = d.motorNames.size();
       d.motorNames.add(n);
       d.motors.add((DcMotorEx) Proxy.newProxyInstance(DcMotorEx.class.getClassLoader(), new Class<?>[]{DcMotorEx.class},
-        (proxy, method, params) -> method.getName().equals("getCurrentPosition") ? 0 : null));
+        (proxy, method, params) -> {
+          if (method.getName().equals("getCurrent")) { reads[port]++; return amps[port]; }
+          if (method.getName().equals("getCurrentPosition")) return 0;
+          return null;
+        }));
     }
     String pulse = "A\\t1\\t500\\timu:imu\\tlf\\t0.25\\trf\\t0.25\\tlb\\t0.25\\trb\\t0.25";
     long now = System.currentTimeMillis();
     d.heard = now;
+    // Reverse the motor names in the command: the pulse slot can differ from the manifest index.
+    String one = "A\\t9\\t500\\timu:imu\\trb\\t0\\tlb\\t0\\trf\\t0.3\\tlf\\t0";
+    amps[1] = .002;
+    d.apply(one, d.client);
+    d.runChassisPulse(now);
+    require(d.chassisPulse.currentIndex == 2 && d.chassisPulse.idleAmps == .002 && reads[1] == 1,
+      "idle belongs to rf; the power-on tick is not a second current reading");
+    for (double a : new double[]{.16, .17}) {
+      amps[1] = a; d.chassisPulse.last -= 20_000_000; d.runChassisPulse(now);
+    }
+    d.chassisPulse.start -= 600_000_000; amps[1] = 9; d.runChassisPulse(now);
+    require(d.chassisPulse.duringAmps.toString().equals("0.16,0.17") && Arrays.equals(reads,new int[]{0,3,0,0}),
+      "fresh ADC reads only on the powered port, excluding cutoff");
+    require(d.chassisPulse.json().contains("\\"index\\":2,\\"idle\\":0.002,\\"during\\":[0.16,0.17]"), "proof carries its slot and times");
     d.apply(pulse, d.client);
     d.runChassisPulse(now);
     require(d.motorPower[0] == .25 && !d.chassisPulse.done, "first tick powers the motors");
@@ -214,7 +235,7 @@ public class Pulse {
     require(d.chassisPulse.done && d.motorPower[0] == 0, "out-of-range power is refused");
     d.motorCut[0] = true;
     d.apply(pulse, d.client);
-    require(d.motorCut[0] && d.chassisPulse.done && d.chassisPulse.problem.contains("current"), "calibration preserves a latched cut");
+    require(d.motorCut[0] && d.chassisPulse.done && d.chassisPulse.cutIndex == 0 && d.chassisPulse.problem.contains("current"), "calibration identifies the latched port and preserves its cut");
     d.motorCut[0] = false;
     d.apply(pulse.replace("0.25", "bad"), d.client);
     require(d.chassisPulse.done && d.motorPower[0] == 0, "bad commands cannot leave a pending pulse");

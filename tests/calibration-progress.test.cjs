@@ -5,7 +5,8 @@ const I=require('../ui/imu-drive-cal.js'),A=require('../ui/field-camera-auto.js'
 const names=['front left','front right','back left','back right'],keys=CT.CORNERS;
 const mapping=Object.fromEntries(keys.map((k,i)=>[k,names[i]]));
 const still={n:18,rate:.2,sd:.15},heading={axis:'Z',still};
-const motorRun={axis:'Z',motors:Object.fromEntries(names.map(n=>[n,{breakaway:.75,movedBy:'encoder'}])),
+const current={result:'on',amps:.42,idle:[0,0],during:[.42,.42],idleAmps:0,samples:2};
+const motorRun={axis:'Z',motors:Object.fromEntries(names.map(n=>[n,{breakaway:.75,testedPower:.75,encoderTicks:32,movedBy:'encoder',currentResult:'on',current,ampsAtBreakaway:.42}])),
   evidence:{heading,encoders:Object.fromEntries(names.map(n=>[n,{role:'drive',status:'observed',sign:1}]))}};
 const row=(state,run={})=>({state,run});
 test('recorded check evidence travels in the robot file, keeping simulated and physical measurements distinct',()=>{
@@ -25,6 +26,24 @@ test('recorded check evidence travels in the robot file, keeping simulated and p
   assert.equal(H.recheck('wheels',row('done',{...motorRun,motors:{}})),null);
   const failed=structuredClone(motorRun);failed.evidence.encoders[names[2]].status='unavailable';
   assert.equal(H.recheck('wheels',row('done',failed)).state,'incomplete');
+});
+test('old motor passes keep their readings and need a fresh check when per-pulse current is missing',()=>{
+  const stale=structuredClone(motorRun);
+  for(const m of Object.values(stale.motors)){delete m.current;delete m.currentResult;}
+  const saved=T.sanitize({tuningProgress:{'control-hub':{rows:{wheels:row('done',stale),results:row('done')}}}});
+  const restored=H.progress({calibration:saved});
+  assert.deepEqual(restored.rows.wheels.run.motors,stale.motors);
+  assert.equal(restored.rows.wheels.state,'incomplete');assert.equal(restored.rows.results.state,'incomplete');
+  assert.equal(H.recheck('wheels',restored.rows.wheels),null);
+  assert.match(restored.rows.wheels.issue,/Reconnect/);
+});
+test('a saved unplugged port still fails offline with its encoder ticking and other ports measured',()=>{
+  const failed=structuredClone(motorRun),first=failed.motors[names[0]];
+  Object.assign(first,{port:'Control Hub port 0',breakaway:null,testedPower:1,encoderTicks:44,movedBy:null,currentResult:'off',
+    current:{...current,amps:0,result:'off',during:[0,0]},ampsAtBreakaway:null});
+  const saved=JSON.parse(JSON.stringify(T.sanitize({tuningProgress:{'control-hub':{rows:{wheels:row('failed',failed)}}}})));
+  const result=H.recheck('wheels',H.progress({calibration:saved}).rows.wheels);
+  assert.equal(result.state,'failed');assert.match(result.issue,/front left \(Control Hub port 0\).*no measurable current at 100%.*power cable/);
 });
 test('earlier saved general runs supply the last recorded outcome for each selected check',()=>{
   const p={};
@@ -101,7 +120,7 @@ test('a telemetry stop between checks preserves the check that just finished sav
 test('optional hardware checks re-evaluate measured inputs; printed or incomplete readings need a connection',()=>{
   const moves=[1,-1].map(direction=>({direction,power:.5,seconds:.2,heading:5*direction,ticks:[31,34,30,32]}));
   const roles=Object.fromEntries(names.map(n=>[n,'drive']));
-  const motors=names.map((name,i)=>({name,power:.5,seconds:.2,amps:0,e0:[0,0,0,0],e1:names.map((_,j)=>i===j?30:0)}));
+  const motors=names.map((name,i)=>({name,power:.5,seconds:.2,amps:.42,currentResult:'on',current,e0:[0,0,0,0],e1:names.map((_,j)=>i===j?30:0)}));
   const turn=target=>({target,peak:target+2,final:target-1,seconds:1,settled:true});
   const cases={
     'imu-still':{axis:'Z',samples:20,noise:.2,drift:.15,duration:3},
@@ -118,7 +137,7 @@ test('optional hardware checks re-evaluate measured inputs; printed or incomplet
   }
   cases['imu-orientation'].sign=1;
   assert.equal(replay('imu-orientation',cases['imu-orientation']).state,'incomplete');
-  motors[0].e1=[0,32,0,0];assert.equal(replay('motor-encoder',cases['motor-encoder']).state,'incomplete');
+  motors[0].e1=[0,32,0,0];assert.equal(replay('motor-encoder',cases['motor-encoder']).state,'failed');
   moves[0].ticks[2]=0;assert.match(replay('power',cases.power).issue,/back left/);
   assert.equal(replay('power',{names,moves}),null,'an old file must identify the quiet encoder’s role');
   assert.match(replay('odometry-line',cases['odometry-line']).lines.join(' '),/along-line error -1.0/);

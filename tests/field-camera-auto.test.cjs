@@ -334,7 +334,7 @@ test('General tuning shows the current hardware plan, saved evidence and exclusi
   try{
     pane.shown(true);
     assert.match(box.innerHTML,/four mecanum motors and the Control Hub IMU/);
-    assert.match(box.innerHTML,/Setup has no drive encoders selected/);
+    assert.match(box.innerHTML,/Select each drive encoder in Setup → Configure/);
     assert.match(box.innerHTML,/data-fca-procedure="fused"/);assert.doesNotMatch(box.innerHTML,/data-fca-procedure="general"/);
     assert.match(box.innerHTML,/configured sensor is missing/);assert.match(box.innerHTML,/Front left: leftFront. Drive encoder counted/);
     assert.match(box.innerHTML,/You confirmed forward and right/);
@@ -419,8 +419,13 @@ test('passive device readings precede floor marks and are committed together',as
 test('the individual hardware tests run after the run’s checks, in order, under its lease; each one’s ending marks its own row',async()=>{
   const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
   let lease=false;const calls=[],outcomes={power:'completed','relative-turn':'missed','odometry-line':'skipped'};
-  const manifest={},adapter={running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send(){assert.fail('the tests drive the robot themselves');}};
-  const host={robotConnected:()=>true,simulationSelected:()=>false,chassis:()=>({names:[],guess:{}}),debug:adapter,
+  const imu=globalThis.DeckImuDriveCal;
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>{
+    assert.deepEqual(o.checks,['motor-encoder'],'powered tests recheck the motors on this run');
+    return {go:async()=>({ok:true,general:true,partial:true,checks:o.checks,checkResults:{'motor-encoder':'completed'}}),stop(){}};
+  }};
+  const manifest={motors:NAMES,i2c:[{n:'imu',k:'imu'}],chassisPulse:true,chassisPulseCurrent:true},adapter={running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send(line){assert.equal(line,'X');}};
+  const host={robotConnected:()=>true,simulationSelected:()=>false,drivetrain:()=>'mecanum',chassis:()=>({imu:'imu',names:NAMES,guess:GUESS}),debug:adapter,
     startUse:()=>{assert.equal(lease,false);lease=true;return ()=>{lease=false;};},records:{snapshot:()=>({}),write:()=>assert.fail('tests alone change no settings')},
     runHardwareTest:async(id,o)=>{assert.equal(lease,true);assert.equal(o.stopped(),false);calls.push(id);
       return outcomes[id]==='skipped'?{outcome:'skipped',problem:'No localizer.',lines:['No localizer.']}:{outcome:outcomes[id],lines:[`${id} reading.`]};}};
@@ -452,7 +457,7 @@ test('the individual hardware tests run after the run’s checks, in order, unde
     }});
     const changed=await pane.start({checks:[],tests:['power']});
     assert.ok(changed.stopped);assert.equal(pane.state().result,null,'old readings never appear on a different robot');
-  }finally{pane.shown(false);A.host(null);}
+  }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
 });
 
 test('powered odometry is offered only for axes with comparable measured travel in both directions',()=>{

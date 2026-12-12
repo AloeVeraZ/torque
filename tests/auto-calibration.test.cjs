@@ -37,7 +37,8 @@ test('chassis prerequisites follow the robot’s wiring and motor measurements, 
     names.map((n,i)=>`<Motor name="${n}" port="${i}" />`).join('')+'</LynxModule></LynxUsbDevice></Robot>';
   const config={source:'control-hub',xml,manifest,chassis};
   const first=A.measurementTarget(p,config);
-  const motor={axis:'Z',motors:Object.fromEntries(names.map(n=>[n,{breakaway:.2,movedBy:'encoder',vsOthers:{breakaway:.91}}])),
+  const current={result:'on',amps:.4,idle:[.002],during:[.4,.4]};
+  const motor={axis:'Z',motors:Object.fromEntries(names.map(n=>[n,{breakaway:.2,movedBy:'encoder',testedPower:.2,encoderTicks:44,currentResult:'on',current,ampsAtBreakaway:.4,vsOthers:{breakaway:.91}}])),
     encoders:Object.fromEntries(names.map(n=>[n,{role:'drive',status:'observed',sign:1}]))};
   assert.ok(first);assert.deepEqual(A.reusableChecks(p,first),{});
   assert.ok(A.storeMeasuredCheck(p,first,'motor-encoder',motor));
@@ -45,6 +46,8 @@ test('chassis prerequisites follow the robot’s wiring and motor measurements, 
   assert.ok(A.storeMeasuredCheck(p,first,'directions',directions));
   p.calibration=T.sanitize(JSON.parse(JSON.stringify(p.calibration)));
   assert.deepEqual(A.reusableChecks(p,first),{'motor-encoder':motor,directions});
+  const legacy=structuredClone(p);delete legacy.calibration.chassis.measuredChecks[0].checks['motor-encoder'].motors[names[0]].current;
+  assert.deepEqual(A.reusableChecks(legacy,first),{},'old motor and direction approvals need the new motor check');
   const target=(patch={})=>A.measurementTarget(p,{...config,...patch});
   assert.deepEqual(target({usbSerial:'abc123',xml:xml.replace('<Robot>','<Robot><!-- USB-only wiring note -->')}),first);
   assert.deepEqual(target({manifest:{...manifest,controlHubSerial:undefined},usbSerial:'ABC123'}),first);
@@ -65,7 +68,7 @@ test('chassis prerequisites follow the robot’s wiring and motor measurements, 
   assert.equal(target({xml:'malformed'}),null);
   p.robot.massLb+=5;assert.deepEqual(A.reusableChecks(p,target()),{});
   assert.equal(A.storeMeasuredCheck(p,first,'directions',{...directions,signs:[0,0,0,0]}),false);
-  const updated=structuredClone(motor);updated.encoders[names[0]].sign=-1;
+  const updated=structuredClone(motor);updated.encoders[names[0]].sign=-1;updated.motors[names[0]].encoderTicks=-44;
   assert.ok(A.storeMeasuredCheck(p,first,'motor-encoder',updated));
   assert.equal(A.reusableChecks(p,first).directions,undefined,'new counter evidence supersedes the previous directions');
   assert.ok(A.storeMeasuredCheck(p,first,'motor-encoder',null));

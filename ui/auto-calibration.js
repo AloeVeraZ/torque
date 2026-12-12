@@ -85,7 +85,8 @@
     if(!target)return {};
     const bank=project.calibration?.chassis?.measuredChecks;
     const stored=Array.isArray(bank)&&bank.findLast(row=>row?.key===target.key);
-    return Object.fromEntries(prerequisiteIds.filter(id=>imuCal().validReusableCheck(id,stored?.checks?.[id],target.names,target.roles))
+    if(!imuCal().validReusableCheck('motor-encoder',stored?.checks?.['motor-encoder'],target.names,target.roles))return {};
+    return Object.fromEntries(prerequisiteIds.filter(id=>id==='motor-encoder'||imuCal().validReusableCheck(id,stored?.checks?.[id],target.names,target.roles))
       .map(id=>[id,structuredClone(stored.checks[id])]));
   }
   function storeMeasuredCheck(project,target,id,record){

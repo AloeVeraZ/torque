@@ -6025,6 +6025,21 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     // that configuration with each drive motor named for its wheel put on the robot as its active one (DeckWheelMap,
     // DeckRobotConfig.withMotorNames). Setup's names and ports, and what Calibrate keeps by a motor's name, follow (renameFound).
     const activeConfig=()=>{if(autoSim()){const v=virtualConfig();return v?{name:v.name,xml:v.xml}:null;}const name=setupRead?.active?.name,xml=name&&setupRead?.files?.[name];return xml?{name,xml}:null;};
+    let portConfigXml,portConfigRows=[];
+    function chassisMotorPorts(manifest,sim,rows){
+      const xml=sim?null:setupRead?.files?.[setupRead.active?.name];
+      if(xml!==portConfigXml){
+        portConfigXml=xml;
+        try{portConfigRows=xml?window.DeckHubSetup.readout(RobotConfig.parse(xml)):[];}catch{portConfigRows=[];}
+      }
+      const ports=Object.fromEntries((manifest?.motors||[]).map((name,i)=>[name,manifest.motorPorts?.[i]||'']));
+      for(const row of (sim?rows:portConfigRows)){
+        if(row.kind!=='motor'||!Number.isInteger(row.port))continue;
+        const hub=row.hub?window.DeckHardware.hubName(row.hub,project.robot?.wiring):row.hubName;
+        if(hub)ports[row.name]=`${hub} port ${row.port}`;
+      }
+      return ports;
+    }
     const wheelPlan=map=>{const c=activeConfig();if(!c)return null;try{return {...window.DeckWheelMap.plan(map,RobotConfig.parse(c.xml)),configuration:c.name};}catch{return null;}};
     async function putWheelNames(map){const c=autoSim()?null:activeConfig();if(!setupConn||!c)return {ok:false,text:'Connect to the Control Hub by USB-C with the robot on, then press it again.'};
       const setup=project,id=setupConn.id,host=setupConn.host,owner=()=>project===setup&&setupConn?.id===id&&!autoSim();
@@ -6068,7 +6083,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       needDebug:on=>{if(fieldAutoDebug===!!on)return;fieldAutoDebug=!!on;void debugAutoTick();},
       // The four drive motors: Electronics' wheel picks, else its guess from the configuration's names; which way each is kept now.
       chassis:mode=>{const p=autoTarget(),L=window.DeckLinks,K=window.DeckChassisCal,sim=autoSim(),mm=project.controller==='motionmodule';
-        const live=sim?null:liveDebug?.latest(),manifest=live?.manifest,devs=L.devices(autoReadout(),mm&&manifest?.controller!=='motionmodule'?null:manifest);
+        const live=sim?null:liveDebug?.latest(),manifest=live?.manifest,readout=autoReadout(),devs=L.devices(readout,mm&&manifest?.controller!=='motionmodule'?null:manifest);
         const kept=p.calibration?.electronics?.chassis,c=kept?.type==='mecanum'&&kept.slots&&Object.values(kept.slots).some(x=>x?.motor)?kept:L.guessChassis('mecanum',devs);
         const guess=mm?mmRoles():Object.fromEntries(Object.entries(c.slots||{}).map(([k,v])=>[k,v?.motor||''])),ch=K.chassisOf(p,C),reversed={};
         for(const m of ch.motors){const n=guess[m.key];if(n)reversed[n]=p.calibration?.electronics?.dir?.[n]?.reversed??!!m.reversed;}
@@ -6076,7 +6091,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         // Which way the IMU counts a left turn as Torque knows it now (IMU only reads it so): Electronics' left turn, else the
         // hub axis Setup → Mechanisms has pointing up. {axis, sign}.
         const hub=mode==='imu'||K.hubHeading(ch),pin=!hub&&K.pinHeading(ch);
-        const imu=hub&&mode==='imu'&&!sim&&!mm?window.DeckRobotHardwareTests.hubImuName(manifest,autoReadout(),ch.imu):ch.imu;
+        const imu=hub&&mode==='imu'&&!sim&&!mm?window.DeckRobotHardwareTests.hubImuName(manifest,readout,ch.imu):ch.imu;
         const left=pin?ch.pinLeft:(imu===ch.imu?ch.imuLeft:null)||L.leftOf(p.calibration,imu,ch.mount);
         const up=left&&!left.stale&&(left.sign===1||left.sign===-1)?{axis:left.axis==='heading'?'heading':left.axis||'Z',sign:left.sign,from:'left'}:pin?{axis:'heading',sign:1,from:'setup'}:{...L.setupUp(ch.mount),from:'setup'};
         const hardware=window.DeckAutoCalibration?.dependency(p,'drive');
@@ -6091,7 +6106,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         // A left turn checks the vertical axis only. Use horizontal directions only with an identified mounting for this IMU.
         const accelMount=checked?{a:measured.logo,b:measured.usb,q:measured.quaternion}:
           (sim||imu===ch.imu&&placed?.q&&(!placed.kind||placed.kind==='controlHub'))?{a:mount.hubLogo,b:mount.hubUsb,q:placed?.q}:null;
-        return {names:Object.values(guess).filter(Boolean),encoderNames:Object.keys(encoderRoles).filter(n=>encoderRoles[n]==='drive'),guess,reversed,
+        return {names:Object.values(guess).filter(Boolean),motorPorts:chassisMotorPorts(manifest,sim,readout),encoderNames:Object.keys(encoderRoles).filter(n=>encoderRoles[n]==='drive'),guess,reversed,
           imu:hub?imu:pin?ch.pinpoint:'',imuKind:pin?'pinpoint':'hub',up,verifiedLeftAxis:up.from==='left'&&left.turned>0?up.axis:undefined,mount,accelMount,encoderRoles,hardware,headingForExport:K.hubHeading(ch)?'hub':K.pinHeading(ch)?'pinpoint':'other'};},
       inPerTick:()=>{const t=window.DeckChassisCal.chassisOf(autoTarget(),C).driveTicksPerIn;return t>0?1/t:NaN;},
       records:autoRecords,
@@ -6108,7 +6123,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       openHardwareSetup:()=>{if(!calLease)openMechItem('chassis');},
       // Which motor is on each wheel moves the robot more and asks three questions, so it starts unticked until the team ticks it
       // (Setup → Hubs' Find the wheels runs it by itself).
-      excludedChecks:()=>{const c=project.calibration?.chassis,ids=c?.excludedChecks||[];return c?.wheelMapOn?ids.filter(id=>id!=='wheel-map'):[...new Set([...ids,'wheel-map'])];},
+      excludedChecks:()=>{const c=project.calibration?.chassis,ids=c?.excludedChecks||[];return c?.wheelMapOn===false?[...new Set([...ids,'wheel-map'])]:ids;},
       saveExcludedChecks:ids=>{const c=(project.calibration??={}).chassis??={};c.excludedChecks=ids;c.wheelMapOn=!ids.includes('wheel-map');save();},
       pickedTests:()=>project.calibration?.chassis?.pickedTests??null,
       savePickedTests:ids=>{const c=(project.calibration??={}).chassis??={};c.pickedTests=ids;save();},
@@ -6116,10 +6131,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         tuneRun={phase:null,wheels:{}};
         calAutoShown();imuBox.focus({preventScroll:true});imuBox.scrollIntoView({block:'start'});void imuCal.start(selection);}};
     hardwareTests=window.DeckRobotHardwareTests?.create({box:$('#cal-hardware-tests'),host:hardwareHost});
-    // Setup → Hubs' Find the wheels: Calibrate → Robot's chassis tuning with only the wheel finder (and the motor check it needs,
-    // unless this robot has one saved).
-    findWheelsNow=()=>{if(calLease||!hardwareHere())return;const saved=reusableChecks()||{},reused=saved['motor-encoder']?{'motor-encoder':saved['motor-encoder']}:{};
-      toCalibrate('imucal');hardwareHost.openGeneral({checks:[...(reused['motor-encoder']?[]:['motor-encoder']),'wheel-map'],odometry:[],tests:[],reused});};
+    // Recheck the four motors before moving them together, including after a cable change.
+    findWheelsNow=()=>{if(calLease||!hardwareHere())return;
+      toCalibrate('imucal');hardwareHost.openGeneral({checks:['imu-still','motor-encoder','wheel-map'],odometry:[],tests:[]});};
     refreshTests=()=>{hardwareTests?.refresh();const summary=window.DeckSimFtc.usedCalibration?.(project)||[];
       const A=window.DeckAutoCalibration,P=window.DeckPedroCalibration,tuning=P.measured(project.calibration?.chassis,A.dependency(project,'foresight'));
       const external='Pedro Quickstart starter',nativeTarget='OnBot Java and FTC TeamCode';

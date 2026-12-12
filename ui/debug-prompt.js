@@ -15,13 +15,20 @@
   function words(f){const what=KIND[f?.kind]||'part';
     return {title:`Check the ${what} ${f?.part||''}`.trim(),
       lines:[f?.fault||'',`${f?.check||'Check its cable and port.'} Then run it by itself in Setup → Debug to see that it works.`].filter(Boolean)};}
-  // Shows the pop-up for one fault (one at a time: a new one replaces the last). -> {close}
-  function show(f){if(typeof document!=='object'||!f?.part)return {close(){}};open?.close();
-    const dlg=document.createElement('dialog'),w=words(f);dlg.className='cal-hand-dialog debug-prompt';dlg.setAttribute('aria-labelledby','debug-prompt-title');dlg.dataset.debugPrompt=f.part;
-    dlg.innerHTML=`<h2 id="debug-prompt-title">${esc(w.title)}</h2>${w.lines.map(l=>`<p>${esc(l)}</p>`).join('')}<div class="button-row"><button type="button" class="primary" data-debug-prompt="open">Open Setup → Debug</button><button type="button" class="secondary" data-debug-prompt="close">Close</button></div>`;
+  // Keep all the faults from this run together. Each Debug button opens its own motor.
+  function show(input){
+    const faults=(Array.isArray(input)?input:[input]).filter(f=>f?.part);
+    if(typeof document!=='object'||!faults.length)return {close(){}};
+    open?.close();
+    const many=faults.length>1,dlg=document.createElement('dialog'),first=faults[0],w=words(first);
+    dlg.className='cal-hand-dialog debug-prompt';dlg.setAttribute('aria-labelledby','debug-prompt-title');dlg.dataset.debugPrompt=first.part;
+    const details=many?faults.map((f,i)=>`<p><strong>${esc(f.part)}</strong><br>${esc(f.fault||'')} ${esc(f.check||'')}</p>
+      <button type="button" class="text-button" data-debug-prompt="open" data-fault-index="${i}">Inspect ${esc(f.part)} in Debug</button>`).join(''):
+      w.lines.map(l=>`<p>${esc(l)}</p>`).join('');
+    dlg.innerHTML=`<h2 id="debug-prompt-title">${many?'Check these '+faults.length+' parts':esc(w.title)}</h2>${details}<div class="button-row">${many?'':'<button type="button" class="primary" data-debug-prompt="open">Open Setup → Debug</button>'}<button type="button" class="secondary" data-debug-prompt="close">Close</button></div>`;
     let shut=false;const close=()=>{if(shut)return;shut=true;if(dlg.open)dlg.close();dlg.remove();if(open===me)open=null;},me={close};open=me;
     dlg.addEventListener('cancel',e=>{e.preventDefault();close();});
-    dlg.addEventListener('click',e=>{const b=e.target.closest('[data-debug-prompt]');if(!b)return;close();if(b.dataset.debugPrompt==='open')void host?.open?.(f);});
+    dlg.addEventListener('click',e=>{const b=e.target.closest('button[data-debug-prompt]');if(!b)return;close();if(b.dataset.debugPrompt==='open')void host?.open?.(faults[Number(b.dataset.faultIndex||0)]);});
     document.body.appendChild(dlg);dlg.showModal();dlg.querySelector('[data-debug-prompt=open]')?.focus();return me;}
   // In Setup → Debug (box), the part's place: scrolled to and outlined (the .debug-flash class, ui/simulation.css) for holdMs.
   // Debug lays its ports out once it shows, and draws them again as readings come, so this waits up to `waitMs` for the part

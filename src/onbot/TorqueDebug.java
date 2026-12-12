@@ -411,16 +411,20 @@ public class TorqueDebug extends LinearOpMode {
             p.sensor = i2cNames.indexOf(sensor[1]);
             String type = "pin".equals(sensor[0]) ? "pinpoint" : "imu";
             if (p.sensor < 0 || !i2cKinds.get(p.sensor).equals(type)) { p.finish("The heading sensor is missing."); return; }
+            int powered = 0;
             for (int i = 0; i < 4; i++) {
                 int m = motorNames.indexOf(f[4 + 2 * i]);
                 double power = Double.parseDouble(f[5 + 2 * i]);
                 if (m < 0 || !Double.isFinite(power) || Math.abs(power) > CHASSIS_MAX || motorPower[m] != 0 || loopOn(false, m) != null) {
                     p.finish("A drive motor was busy or the pulse was invalid."); return;
                 }
-                if (motorCut[m]) { p.finish("A motor is still stopped by the current limit."); return; }
+                if (motorCut[m]) { p.cutIndex = i; p.finish("A motor is still stopped by the current limit."); return; }
                 for (int j = 0; j < i; j++) if (p.motors[j] == m) { p.finish("The pulse must name four distinct motors."); return; }
                 p.motors[i] = m; p.powers[i] = power;
+                if (power != 0) { powered++; p.currentIndex = i; }
             }
+            if (powered == 1) p.idleAmps = pulseCurrent(p.motors[p.currentIndex]);
+            else p.currentIndex = -1;
             // The IMU's orientation before any motor has power: every reading in the pulse is judged against it.
             if (i2c.get(p.sensor) instanceof IMU && (p.q0 = unitQ(((IMU) i2c.get(p.sensor)).getRobotOrientationAsQuaternion())) == null) {
                 p.finish("The heading sensor stopped responding."); return;
@@ -441,6 +445,11 @@ public class TorqueDebug extends LinearOpMode {
         return Double.isFinite(n) && n > .5 ? new double[]{q.w / n, q.x / n, q.y / n, q.z / n} : null;
     }
 
+    double pulseCurrent(int m) {
+        try { return motors.get(m).getCurrent(CurrentUnit.AMPS); }
+        catch (RuntimeException e) { return Double.NaN; }
+    }
+
     void runChassisPulse(long now) {
         ChassisPulse p = chassisPulse;
         if (p == null || p.done || p.start == 0) return;
@@ -448,7 +457,9 @@ public class TorqueDebug extends LinearOpMode {
             long time = System.nanoTime();
             double elapsed = (time - p.start) / 1e6;
             if (!connected || p.owner != client || now - heard > WATCHDOG_MS) p.finish("Torque Debug disconnected.");
-            for (int m : p.motors) if (motorCut[m]) p.finish("A motor exceeded the current limit.");
+            for (int j = 0; !p.done && j < p.motors.length; j++) if (motorCut[p.motors[j]]) {
+                p.cutIndex = j; p.finish("A motor exceeded the current limit.");
+            }
             if (!p.done && (elapsed >= p.ms || time - p.last >= 20_000_000)) {
                 if (elapsed >= p.ms) for (int m : p.motors) motors.get(m).setPower(0);
                 HardwareDevice sensor = i2c.get(p.sensor);
@@ -473,11 +484,22 @@ public class TorqueDebug extends LinearOpMode {
                 }
                 if (!p.done && (!connected || p.owner != client || System.currentTimeMillis() - heard > WATCHDOG_MS)) p.finish("Torque Debug disconnected.");
                 if (!p.done) {
+                    // The first loop has not applied power yet. The deadline sample already has the outputs off.
+                    if (p.currentIndex >= 0 && p.last != 0 && System.nanoTime() - p.start < p.ms * 1_000_000L) {
+                        int m = p.motors[p.currentIndex];
+                        if (motorPower[m] == p.powers[p.currentIndex]) {
+                            double amps = pulseCurrent(m);
+                            if (System.nanoTime() - p.start < p.ms * 1_000_000L) {
+                                if (p.duringAmps.length() > 0) p.duringAmps.append(',');
+                                p.duringAmps.append(num(amps));
+                            }
+                        }
+                    }
                     StringBuilder row = new StringBuilder("[").append(num(Math.min(elapsed, p.ms) / 1000));
                     for (int m : p.motors) row.append(',').append(motors.get(m).getCurrentPosition());
                     if (p.samples.length() > 0) p.samples.append(',');
                     p.samples.append(row.append(']')); p.last = time;
-                    if (elapsed >= p.ms) p.finish("");
+                    if (System.nanoTime() - p.start >= p.ms * 1_000_000L) p.finish("");
                 }
             }
         } catch (RuntimeException e) {
@@ -1142,7 +1164,7 @@ public class TorqueDebug extends LinearOpMode {
     }
 
     String manifest() {
-        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true");
+        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"chassisPulseCurrent\":true,\"chassisPulseMax\":" + CHASSIS_MAX + ",\"relativeTurn\":true");
         b.append(",\"controlHubSerial\":").append(str(com.qualcomm.robotcore.util.Device.getSerialNumberOrUnknown()));
         List<String> motorPorts = new ArrayList<>();
         for (DcMotorEx motor : motors) {
@@ -1237,7 +1259,9 @@ final class ChassisPulse {
     final int[] motors = new int[4];
     final double[] powers = new double[4];
     final StringBuilder samples = new StringBuilder();
-    int ms, sensor;
+    int ms, sensor, currentIndex = -1, cutIndex = -1;
+    double idleAmps = Double.NaN;
+    final StringBuilder duringAmps = new StringBuilder();
     long start, last;
     Socket owner;
     double heading, turned;
@@ -1247,7 +1271,11 @@ final class ChassisPulse {
     String problem = "";
     ChassisPulse(int id) { this.id = id; }
     void finish(String reason) { if (!done) problem = reason; done = true; }
-    String json() { return "{\"id\":" + id + ",\"startTime\":" + TorqueDebug.num(start / 1e9) + ",\"done\":" + done + ",\"problem\":" + TorqueDebug.str(problem) + ",\"samples\":[" + samples + "]}"; }
+    String json() {
+        String current = currentIndex < 0 ? "" : ",\"current\":{\"index\":" + currentIndex + ",\"idle\":" + TorqueDebug.num(idleAmps) + ",\"during\":[" + duringAmps + "]}";
+        String cut = cutIndex < 0 ? "" : ",\"cutIndex\":" + cutIndex;
+        return "{\"id\":" + id + ",\"startTime\":" + TorqueDebug.num(start / 1e9) + ",\"done\":" + done + ",\"problem\":" + TorqueDebug.str(problem) + cut + current + ",\"samples\":[" + samples + "]}";
+    }
 }
 
 /**

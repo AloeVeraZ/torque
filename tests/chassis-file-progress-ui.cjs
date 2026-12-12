@@ -19,21 +19,40 @@ async function station(data,file){
       const motors=['front_left','front_right','back_left','back_right'];
       const xml='<Robot type="FirstInspires-FTC"><LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173"><LynxModule name="Control Hub" port="173">'+motors.map((n,i)=>'<goBILDA5202SeriesMotor name="'+n+'" port="'+i+'" />').join('')+'<ControlHubImuBHI260AP name="imu" port="0" bus="0" /></LynxModule></LynxUsbDevice></Robot>';
       const emit=data=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',data);};
-      let timer,clock=0;
-      ipcMain.removeHandler('robot-link');ipcMain.handle('robot-link',async(e,action)=>{
+      let timer,clock=0,pulse=null;
+      const positions=motors.map(()=>0),powers=motors.map(()=>0);
+      global.__pulses=[];global.__faults={};
+      ipcMain.removeHandler('robot-link');ipcMain.handle('robot-link',async(e,action,data)=>{
         const ok=value=>({ok:true,value});
         if(action==='detect')return ok({usb:{found:false},wifi:global.__online?{robot:true,reachable:true,host:'127.0.0.1',ssid:'FTC-fixture-RC'}:{robot:false}});
         if(action==='usb-status')return ok({found:false});
         if(action==='usb-watch')return ok({seq:1,devices:[],usb:false,hub:null,adb:{running:true,devices:[]},status:{found:false}});
         if(action==='debug-stop'){clearInterval(timer);return ok(true);}
         if(!global.__online)return {ok:false,error:'Fixture disconnected'};
+        if(action==='debug-send'){
+          const [command,...v]=String(data?.line||'').split('\t');
+          if(command==='M')powers[motors.indexOf(v[0])]=Number(v[1]);
+          if(command==='X')powers.fill(0);
+          if(command==='A'){
+            const order=[v[3],v[5],v[7],v[9]],indices=order.map(n=>motors.indexOf(n));
+            const sent=[v[4],v[6],v[8],v[10]].map(Number),index=sent.findIndex(p=>p!==0);
+            const motor=indices[index],fault=global.__faults[motor],start=indices.map(i=>positions[i]);
+            // An unplugged motor can still have its encoder back-driven. A stalled one draws current.
+            for(const [j,i] of indices.entries())if(global.__faults[i]!=='stalled')positions[i]+=Math.sign(sent[j])*80;
+            global.__pulses.push({ports:indices.filter((_,j)=>sent[j]!==0),power:sent[index]});
+            const amps=fault==='unplugged'?.002:.6;
+            pulse={id:Number(v[0]),done:true,problem:'',current:{index,idle:.002,during:[amps,amps,amps]},
+              samples:[[0,...start],[Number(v[1])/1000,...indices.map(i=>positions[i])]]};
+          }
+          return ok(true);
+        }
         if(action==='read-all')return ok({active:{name:'robot'},configurations:['robot'],files:{robot:xml}});
         if(action==='debug-current')return ok({current:true,opMode:'TorqueDebug-fixture'});
         if(action==='debug-start'){
           clearInterval(timer);
           setTimeout(()=>emit({manifest:{deck:'debug',version:1,motors,servos:[],crservos:[],analog:[],digital:[],touch:[],cameras:[],
-            i2c:[{n:'imu',k:'imu',h:173,b:0}],chassisPulse:true,chassisPulseMax:1,hubs:[{n:'Control Hub',address:173,parent:true}]}}),100);
-          timer=setInterval(()=>{if(global.__online)emit({frame:{t:clock+=20,loop:10,v:12.6,m:motors.map(()=>[0,0,0,.002,0,clock]),
+            i2c:[{n:'imu',k:'imu',h:173,b:0}],chassisPulse:true,chassisPulseCurrent:true,chassisPulseMax:1,motorPorts:motors.map((_,i)=>'Control Hub port '+i),hubs:[{n:'Control Hub',address:173,parent:true}]}}),100);
+          timer=setInterval(()=>{if(global.__online)emit({frame:{t:clock+=20,loop:10,v:12.6,m:motors.map((_,i)=>[positions[i],0,powers[i],powers[i]&&global.__faults[i]!=='unplugged'?.6:.002,0,clock]),cp:pulse,
             s:[],c:[],a:[],d:[],touch:[],b:[],on:[1],i:[{v:{yaw:12,pitch:0,roll:0,wx:0,wy:0,wz:0}}]}});},20);
         }
         if(action==='scan')return ok({portals:[{serial:'(embedded)',modules:[{address:173,parent:true}]}],others:[]});
@@ -60,7 +79,8 @@ async function openSavedRows(page){
   if(!await page.locator('#cal-imucal [data-phase=checks]').isVisible())await page.locator('[data-hardware-progress]').click();
   await page.locator('#cal-imucal [data-phase=checks][data-state=done]').waitFor();
 }
-(async()=>{
+module.exports={station,savedRow};
+if(require.main===module)(async()=>{
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'torque-file-progress-'));
   const student=path.join(directory,'Student robot.json'),copied=path.join(directory,'Robot copied to B.json');
   const stations=[];

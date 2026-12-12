@@ -278,7 +278,7 @@
       paint(true);}
     // ---- readings
     function values(f=frame){const m=manifest,out={};if(!m||!f)return out;
-      (m.motors||[]).forEach((n,i)=>{const r=f.m?.[i];if(!r)return;out[`m:${n}:pos`]=r[0];out[`m:${n}:vel`]=r[1];out[`m:${n}:power`]=r[2];out[`m:${n}:amps`]=r[3];out[`m:${n}:cut`]=r[4];});
+      (m.motors||[]).forEach((n,i)=>{const r=f.m?.[i];if(!r)return;out[`m:${n}:pos`]=r[0];out[`m:${n}:vel`]=r[1];out[`m:${n}:power`]=r[2];out[`m:${n}:amps`]=r[3];out[`m:${n}:cut`]=r[4];if(finite(r[5]))out[`m:${n}:currentRead`]=r[5];});
       (m.servos||[]).forEach((n,i)=>{const r=f.s?.[i];if(r){out[`s:${n}`]=r[0];out[`s:${n}:on`]=r[1];}});
       (m.crservos||[]).forEach((n,i)=>{out[`c:${n}`]=f.c?.[i];});
       (m.digital||[]).forEach((n,i)=>{out[`d:${n}`]=f.d?.[i];});(m.touch||[]).forEach((n,i)=>{out[`d:${n}`]=f.touch?.[i]?0:1;});// a pressed touch sensor reads like an active-low switch
@@ -470,7 +470,7 @@
       finally{pulse=null;pulsing=false;}}
     function summary(list,began,self){
       const before=list.filter(f=>f.t<began),during=list.filter(f=>f.t>=began);if(!before.length||!during.length)return {changes:[],error:'Not enough readings came back. Check the connection to the robot.'};
-      const series=k=>list.map(f=>[f.t,values(f)[k]]).filter(([,x])=>x!==undefined),keys=Object.keys(values(during[0])).filter(k=>!/:(power|cut|on)$/.test(k)&&!(self.startsWith('M:')&&k===`m:${self.slice(2)}:amps`)&&k!==`s:${self.slice(2)}`&&k!==`c:${self.slice(2)}`),changes=[];
+      const series=k=>list.map(f=>[f.t,values(f)[k]]).filter(([,x])=>x!==undefined),keys=Object.keys(values(during[0])).filter(k=>!/:(power|cut|on|currentRead)$/.test(k)&&!(self.startsWith('M:')&&k===`m:${self.slice(2)}:amps`)&&k!==`s:${self.slice(2)}`&&k!==`c:${self.slice(2)}`),changes=[];
       for(const k of keys){const s=series(k),pre=s.filter(([t])=>t<began).map(p=>p[1]),post=s.filter(([t])=>t>=began);if(!pre.length||!post.length)continue;
         const base=pre.reduce((a,b)=>a+b,0)/pre.length,noise=Math.max(...pre.map(x=>Math.abs(x-base)),k.startsWith('m:')&&k.endsWith(':pos')?2:k.startsWith('a:')?.02:k.startsWith('d:')?0:1e-3);
         const hit=post.find(([,x])=>Math.abs(x-base)>noise*3+1e-9);if(!hit)continue;const peak=post.reduce((a,[,x])=>Math.abs(x-base)>Math.abs(a-base)?x:a,base),at=(hit[0]-began)/1000;

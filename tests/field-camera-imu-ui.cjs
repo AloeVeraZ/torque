@@ -34,9 +34,10 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const defaults=page.locator('[data-hardware-check]:not([data-hardware-check^="hw:"])');
     assert.ok(await defaults.count()>=6);
     assert.equal(await defaults.filter({visible:true}).count(),await defaults.count());
-    // Which motor is on each wheel moves the robot by surprise, so it starts unticked; every other check starts ticked.
-    assert.equal(await page.isChecked('[data-hardware-check=wheel-map]'),false);
-    assert.equal(await page.locator('[data-hardware-check]:checked').count(),await defaults.count()-1);
+    // The default sequence identifies each motor before mapping the wheels. Exercise the optional map separately below.
+    assert.equal(await page.isChecked('[data-hardware-check=wheel-map]'),true);
+    assert.equal(await page.locator('[data-hardware-check]:checked').count(),await defaults.count());
+    await page.uncheck('[data-hardware-check=wheel-map]');
     const shots=process.env.DECK_SHOTS;if(shots){fs.mkdirSync(shots,{recursive:true});await page.locator('#calibrate-view nav.cal-flow').screenshot({path:path.join(shots,'calibrate-bar.png')});await page.screenshot({path:path.join(shots,'robot-hardware-page.png')});}
     // The run's checks are on the left (#cal-imucal); what Torque found is on the right once it stops ([data-run-found]).
     const pane=async()=>await page.textContent('#cal-imucal')+await page.textContent('[data-run-found]'),P='#cal-panel-imucal ';

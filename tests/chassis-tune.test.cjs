@@ -55,6 +55,8 @@ test('encoders: its own, another motor’s, none',()=>{
   assert.deepEqual(CT.encoderFinding(NAMES,0,[0,0,0,0],[3,0,0,0]),{seen:'none',other:null});
   assert.equal(CT.encoderFinding(NAMES,0,[],[]).seen,'unknown');
   const p=CT.encoderProblem('lf','Front left',{seen:'other',other:'lb'});assert.match(p.text,/Torque powered the front left motor \(lf\) and saw counts on the port of lb\./);assert.equal(p.fault.part,'lf');
+  const crossed=CT.encoderProblem('lf','Front left',{seen:'other',other:'lb'},n=>n==='lf'?'Control Hub port 0':'Expansion Hub port 0');
+  assert.match(crossed.fault.fault,/lf on Control Hub port 0.*lb on Expansion Hub port 0/);
   assert.equal(CT.encoderProblem('lf','Front left',{seen:'none'}),null);});
 
 test('the IMU at rest: no reading, noisy, drifting, fine',()=>{
@@ -97,18 +99,94 @@ test('Motor and encoder response: each motor at 20 %, a stiff one at 50 %, a mot
   const r=await s.run.go();assert.ok(r.ok,r.text);
   assert.deepEqual(grades,['lf testing','lf free','rf testing','rf stiff','lb testing','lb free','rb testing','rb bad']);
   // The step that turned a wheel grades it; the least power that turns it is found in the climb's steps under that step.
-  assert.deepEqual(NAMES.map(n=>r.motors[n].breakaway),[.2,.4,.2,.8]);assert.ok(s.said.includes('Finding the least power that turns the front right motor: 30 %.'),s.said.join('\n'));
-  assert.ok(s.said.includes('The back right motor did not turn. Trying 50 %.')&&s.said.includes('The back right motor did not turn. Trying 80 %.'),s.said.join('\n'));
-  assert.equal(I.validReusableCheck('motor-encoder',{axis:'Z',motors:r.motors,encoders:r.evidence.encoders},NAMES),true,'the 50 % and 80 % steps are kept like any other');
+  assert.deepEqual(NAMES.map(n=>r.motors[n].breakaway),[.2,.4,.2,.85]);assert.ok(s.said.includes('Finding the least power that turns the front right motor: 30 %.'),s.said.join('\n'));
+  assert.ok(s.said.includes('Checking the back right motor again at 50 %.')&&s.said.includes('Checking the back right motor again at 80 %.'),s.said.join('\n'));
+  assert.equal(I.validReusableCheck('motor-encoder',{axis:'Z',motors:r.motors,encoders:r.evidence.encoders},NAMES),true,'the motor record keeps the current and counts from its measured breakaway');
   const g2=[],dead=setup({reverse:[],friction:{backRight:1}},{more:{checks:['motor-encoder'],onWheel:(n,g)=>g2.push(`${n} ${g}`)}}),d=await dead.run.go();
-  assert.equal(d.ok,false);assert.match(d.text,/The back right motor \(rb\) showed no clear movement at 100 %\./);assert.equal(g2.at(-1),'rb dead');assert.equal(d.recoverable,true);
+  assert.equal(d.ok,false);assert.match(d.text,/The back right motor \(rb\) drew [\d.]+ A at 100 %, but its encoder did not show enough movement/);assert.equal(g2.at(-1),'rb dead');assert.equal(d.recoverable,true);
   assert.deepEqual(d.log.filter(p=>p.pattern==='000+'&&'moved' in p).map(p=>p.power),I.LIMITS.ladder);
-  const stiff=setup({reverse:[],friction:{frontLeft:.91}},{more:{checks:['motor-encoder'],
+  const stiff=setup({reverse:[],friction:{frontLeft:.89}},{more:{checks:['motor-encoder'],
     motorsOn:async()=>({ok:false,off:['lf']})}});
   const recovered=await stiff.run.go();assert.ok(recovered.ok,recovered.text);
   assert.equal(recovered.motors.lf.breakaway,1);assert.equal(recovered.motors.lf.movedBy,'encoder');
   assert.deepEqual([.1,.2,.3,.5,.51,.8,NaN].map(CT.wheelGrade),['free','free','stiff','stiff','bad','bad','dead']);});
 
+test('a disconnected motor on port zero cannot pass on encoder motion, yaw or a previously successful run',async()=>{
+  const saved={},names=Object.fromEntries(NAMES.map(n=>[n,'drive']));
+  const chassis={encoderRoles:names,portOf:n=>`Control Hub port ${NAMES.indexOf(n)}`,saveReusableCheck:(id,record)=>{saved[id]=record;}};
+  const previous=setup({reverse:[]},{more:{...chassis,checks:['motor-encoder']}});
+  assert.ok((await previous.run.go()).ok);
+  const checkpoints=[];
+  const s=setup({reverse:[]},{more:{...chassis,checks:['imu-still','motor-encoder','wheel-map'],reused:saved,
+    onCheckComplete:(id,data)=>{checkpoints.push([id,data]);},
+    clearReusableCheck:id=>{delete saved[id];}}});
+  const values=s.robot.values;
+  // A disconnected power lead, with its encoder still plugged in and being turned by hand.
+  // Keeping the virtual motion and the IMU response exercises both old false-positive routes.
+  s.robot.values=()=>({...values(),'m:lf:amps':.002});
+  const r=await s.run.go();
+  assert.equal(r.ok,false);assert.equal(r.checkResults['imu-still'],'completed');
+  assert.equal(r.checkResults['motor-encoder'],'failed');assert.equal(r.checkResults['wheel-map'],'not-run');
+  assert.deepEqual(r.faults.map(f=>f.part),['lf']);assert.match(r.text,/lf, Control Hub port 0.*no measurable current at 100 %/);
+  assert.equal(r.motors.lf.currentResult,'off');assert.ok(Math.abs(r.motors.lf.encoderTicks)>=20);
+  assert.equal(r.motors.lf.movedBy,null);assert.equal(r.motors.lf.testedPower,1);
+  assert.equal(r.evidence.encoders.lf.status,'unavailable');
+  assert.ok(NAMES.slice(1).every(n=>r.motors[n].currentResult==='on'&&r.evidence.encoders[n].status==='observed'));
+  assert.deepEqual(checkpoints.map(([id])=>id),['imu-still','motor-encoder']);
+  assert.equal(checkpoints[1][1].motors.lf.current.result,'off');
+  assert.equal(saved['motor-encoder'],undefined);
+});
+for(const [disconnected,name] of NAMES.entries())test(`a physical wheel-map rerun catches a freshly unplugged ${name} with a saved pass and a moving encoder`,async()=>{
+  const saved={},prior=setup({},{more:{checks:['motor-encoder'],saveReusableCheck:(id,r)=>{saved[id]=r;}}});
+  assert.ok((await prior.run.go()).ok);
+  const pulses=[],values=()=>Object.fromEntries([['i:imu:yaw',0],['i:imu:age',0],...NAMES.flatMap(n=>[[`m:${n}:pos`,200],[`m:${n}:amps`,.8]])]);
+  let listen,pulse;
+  const clock=clockOf(dt=>listen?.({t:(clock.now()+dt)*1000,cp:pulse},values()));
+  const link={running:()=>true,values,send(line){
+    if(line==='X')return true;
+    const [cmd,id,ms,,...motors]=line.split('\t');
+    assert.equal(cmd,'A');
+    const powers=motors.filter((_,k)=>k%2).map(Number),slot=powers.findIndex(Boolean);
+    assert.equal(powers.filter(Boolean).length,1,'only one motor can run before the hardware check passes');
+    pulses.push({slot,power:powers[slot]});
+    // The unplugged motor's encoder counts passively and its cached streaming current is .8 A.
+    // The readings sampled during this exact command show that its motor has no power connection.
+    pulse={id:Number(id),done:true,samples:[[0,0,0,0,0],[Number(ms)/1000,...powers.map(p=>p?45:0)]],
+      current:{index:slot,idle:.002,during:slot===disconnected?[.002,.002]:[.4,.4]}};
+    return true;
+  }};
+  const s=setup({},{more:{checks:['wheel-map'],reused:saved,sim:false,boundedPulse:true,pulseCurrentSupported:true,
+    link,clock,listen:fn=>{listen=fn;return ()=>{listen=null;};},encoderRoles:Object.fromEntries(NAMES.map(n=>[n,'drive']))}});
+  const r=await s.run.go();
+  assert.equal(r.ok,false);assert.equal(r.checkResults['motor-encoder'],'failed');assert.equal(r.checkResults['wheel-map'],'not-run');
+  assert.deepEqual(pulses.filter(p=>p.slot===disconnected).map(p=>p.power),I.LIMITS.ladder);
+  assert.deepEqual(r.faults.map(f=>f.part),[name]);assert.equal(r.motors[name].currentResult,'off');assert.equal(r.motors[name].encoderTicks,45);
+  assert.ok(NAMES.filter(n=>n!==name).every(n=>r.evidence.encoders[n].status==='observed'));
+});
+test('current alone cannot pass a configured encoder, and missing current stays unverified',async()=>{
+  for(const fault of ['encoder','current']){
+    const s=setup({reverse:[]},{more:{checks:['motor-encoder'],encoderRoles:{lf:'drive'}}});
+    const values=s.robot.values;
+    s.robot.values=()=>({...values(),[fault==='encoder'?'m:lf:pos':'m:lf:amps']:fault==='encoder'?15:null});
+    const r=await s.run.go();
+    assert.equal(r.ok,false);assert.equal(r.faults[0].part,'lf');assert.ok(r.motors.rb.breakaway>0);
+    if(fault==='encoder'){
+      assert.equal(r.motors.lf.currentResult,'on');assert.match(r.text,/encoder did not show enough movement/);
+      assert.equal(r.motors.lf.testedPower,1);
+    }else{
+      assert.equal(r.motors.lf.currentResult,'unknown');assert.match(r.text,/could not be verified/);
+      assert.equal(r.motors.lf.testedPower,I.LIMITS.climbFrom);
+    }
+  }
+});
+test('an older hub finishes the IMU checkpoint and requests a Debug update before a motor can be powered',async()=>{
+  const sent=[],s=setup({},{more:{checks:['imu-still','motor-encoder'],boundedPulse:true,pulseCurrentSupported:false,
+    link:{send:line=>sent.push(line),running:()=>true,values:()=>({'i:imu:yaw':0})},
+    motorsOn:()=>assert.fail('legacy hub powered a motor')}});
+  const r=await s.run.go();
+  assert.equal(r.checkResults['imu-still'],'completed');assert.equal(r.checkResults['motor-encoder'],'failed');
+  assert.match(r.text,/Install the current Torque Debug/);assert.ok(sent.every(l=>l==='X'));
+});
 test('a MotionModule bench limit ends the probe before sending a clipped command',async()=>{
   const s=setup({friction:{frontLeft:.8}},{more:{checks:['motor-encoder'],imuKind:'module',pulseMax:.5}});
   const result=await s.run.go();
@@ -174,7 +252,7 @@ function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false,s
   const watch=CT.axisWatch('imu'),clock=clockOf(dt=>{robot.step(dt);if(frame)frame({t:robot.time()},robot.values());}),link={send:l=>robot.send(l),running:()=>true,values:()=>robot.values()};
   let from=null;const phases=[],asked=[],said=[];
   const rel=()=>{const p=robot.pose(),h=from.heading*Math.PI/180;return {dx:Math.cos(h)*(p.x-from.x)+Math.sin(h)*(p.y-from.y),dy:-Math.sin(h)*(p.x-from.x)+Math.cos(h)*(p.y-from.y)};};
-  const run=I.createRun({general:true,link,clock,names:NAMES,kind:'mecanum',tune:CT,teleop:T,turnGains:K.turnGains,imuName:'imu',upAxis:setupUp.axis,
+  const run=I.createRun({general:true,sim:true,link,clock,names:NAMES,kind:'mecanum',tune:CT,teleop:T,turnGains:K.turnGains,imuName:'imu',upAxis:setupUp.axis,
     ...(sensing?{acceleration:A.accelerationReader('imu',sensing.mount),listen:fn=>{frame=fn;return ()=>{frame=null;};}}:{}),
     yaw:I.yawReader('hub','imu',setupUp),yawFor:axis=>I.yawReader('hub','imu',axis===setupUp.axis?setupUp:{axis,sign:1}),watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,
     hub:({axis,flipped})=>{const sign=(axis===setupUp.axis?setupUp.sign:1)*(flipped?-1:1);return {axis,sign,...CT.hubCheck({axis,sign},{hubLogo:'up',hubUsb:'forward'},L)};},
@@ -556,6 +634,9 @@ test('later chassis checks use the robot’s measured motors and confirmed direc
     c=>{c.directions.names[0]='anotherMotor';},
     c=>{c.directions.signs[1]=0;},
     c=>{c.directions.turns.cw=[0,0];},
+    c=>{delete c['motor-encoder'].motors.lf.current;},
+    c=>{c['motor-encoder'].motors.lf.current.during=[0,0];},
+    c=>{c['motor-encoder'].motors.lf.encoderTicks=0;},
     c=>{c['motor-encoder'].motors.lf.breakaway=0.99;},
     c=>{c['motor-encoder'].encoders.lf.sign=0;},
     c=>{c['motor-encoder'].encoders.anotherWheel=c['motor-encoder'].encoders.lf;}
