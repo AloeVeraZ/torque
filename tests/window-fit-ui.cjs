@@ -89,7 +89,7 @@ function check(along){
       ['Setup → SWYFT Programmer',()=>openSetupTool(page,'swyft')],
       ['Setup → Servo Test',()=>openSetupTool(page,'servotest')],
       ['Setup → Debug',()=>openSetupTool(page,'debug')],
-      ['Calibrate → General chassis tuning',async()=>{await go('calibrate');await click('#cal-tab-imucal');}],
+      ['Calibrate → Chassis tuning',async()=>{await go('calibrate');await click('#cal-tab-imucal');}],
       ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await openCalibrationSection(page,'electronics');}],
       ['Calibrate → Mechanisms',()=>openCalibrationSection(page,'mechanisms')],
       ['Calibrate → Camera',()=>openCalibrationSection(page,'camera')],
@@ -108,6 +108,12 @@ function check(along){
       for(const [label,open] of screens){await open();await page.waitForTimeout(700);const r=await page.evaluate(check,along);
         if(r.down>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.down}px`);if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);
         for(const c of [...r.cut,...r.bar,...r.sideways,...r.rails])problems.push(`${W}×${H} ${label}: ${c}`);
+        if(label==='Calibrate → Chassis tuning'){
+          const pane=await page.locator('#cal-panel-imucal').boundingBox();
+          const preview=await page.locator('[data-run-still]').boundingBox();
+          if(!preview||Math.abs(preview.width-preview.height)>1||preview.y+preview.height>pane.y+pane.height+1)
+            problems.push(`${W}×${H} ${label}: the idle wheel preview must be square and fully visible`);
+        }
         if(W===1280&&H===718)await page.screenshot({path:path.join(out,`${label.replace(/[^a-z]+/gi,'-').toLowerCase()}.png`)});}}
     assert.deepEqual(problems,[],'every screen fits the window');
     screens.push(['Drive',()=>go('drive')]);
@@ -135,7 +141,11 @@ function check(along){
     const stop=page.locator('#cal-imucal [data-fca=stop]');await stop.waitFor();
     for(const [width,height] of [[1024,600],[800,600],[360,480]]){
       await page.setViewportSize({width,height});
-      await page.locator('#cal-imucal [data-phase=results]').scrollIntoViewIfNeeded();
+      await page.locator('#cal-imucal [data-phase=turn]').evaluate(el=>el.scrollIntoView({block:'center'}));
+      assert.ok(await page.locator('[data-run-still]').evaluate(el=>{
+        const b=el.getBoundingClientRect(),top=document.querySelector('header').getBoundingClientRect().bottom;
+        return b.width>=80&&Math.abs(b.width-b.height)<=1&&b.top>=top-1&&b.bottom<=innerHeight;
+      }),'the square preview stays visible while scrolling the checklist at '+width+'×'+height);
       assert.ok(await stop.evaluate(el=>{
         const r=el.getBoundingClientRect();
         return r.top>=0&&r.bottom<=innerHeight&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));

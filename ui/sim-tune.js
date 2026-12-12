@@ -233,7 +233,15 @@
           const checks={},motor=row.checks?.['motor-encoder'],directions=row.checks?.directions;
           if(motor){
             const named=items=>Object.fromEntries(Object.entries(items||{}).slice(0,4).filter(([n])=>n&&n.length<=200).map(([n,item])=>[n,clean(item)]));
-            checks['motor-encoder']={axis:clean(motor.axis),motors:named(motor.motors),encoders:named(motor.encoders)};
+            const motors=named(motor.motors);
+            for(const [name,m] of Object.entries(motors)){
+              if(!m?.rotation)continue;
+              for(const leg of ['out','back']){
+                const counts=motor.motors[name].rotation[leg];
+                if(counts)m.rotation[leg]=Object.fromEntries(Object.keys(motors).filter(n=>Object.hasOwn(counts,n)).map(n=>[n,clean(counts[n])??null]));
+              }
+            }
+            checks['motor-encoder']={axis:clean(motor.axis),motors,encoders:named(motor.encoders)};
           }
           if(directions)checks.directions=clean(directions);
           return {key:row.key,checks};

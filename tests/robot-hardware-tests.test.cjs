@@ -25,7 +25,7 @@ test('individual motor and drive response checks raise power until encoder movem
   try{
     const out=await H.diagnostic('motor-encoder',ctx);
     assert.deepEqual(out.motors.map(m=>[m.name,m.power,m.status]),[['a',.95,'matched'],['b',.3,'matched'],['c',1,'no-drive-counts'],['d',.7,'matched']]);
-    assert.deepEqual(calls.filter(c=>c.pattern[0]&&c.power>=.7).map(c=>c.power),[.7,.75,.8,.85,.9,.95]);
+    assert.deepEqual(calls.filter(c=>c.pattern[0]>0&&c.power>=.7).map(c=>c.power),[.7,.75,.8,.85,.9,.95]);
     limits.fill(.95);calls.length=0;
     const drive=await H.diagnostic('balance',ctx);
     assert.equal(drive.moves.at(-1).power,.95);
@@ -44,7 +44,7 @@ test('a disconnected motor on port zero fails even if its encoder moves, while t
     manifest:{chassisPulseCurrent:true,motors:[...names].reverse(),motorPorts:['Expansion Hub port 3','Expansion Hub port 2','Control Hub port 1','Control Hub port 0']},
     current:()=>true,setStop(){},say(){}};
   global.DeckImuDriveCal={...imu,createRun(){return {sample:async(pattern,seconds)=>{
-    const i=pattern.indexOf(1),name=names[i],amps=i===0?0:.4;
+    const i=pattern.findIndex(Boolean),name=names[i],amps=i===0?0:.4;
     return {ok:true,e0:[0,0,0,0],e1:pattern.map(v=>v*40),amps:{[name]:amps},current:{[name]:proof(amps,i===0?'off':'on')},ran:seconds,dYaw:0};
   }}}};
   try{
@@ -60,6 +60,22 @@ test('a disconnected motor on port zero fails even if its encoder moves, while t
     assert.equal(H.reviewDiagnostic('motor-encoder',out).state,'failed');
     delete out.motors[0].current;assert.equal(H.reviewDiagnostic('motor-encoder',out),null);
   }finally{delete global.DeckImuDriveCal;}
+});
+test('individual motor checks stop climbing on missing channels and require measured return current',async t=>{
+  const imu=require('../ui/imu-drive-cal.js'),names=['a','b','c','d'],calls=[];
+  const ctx={debug:{},ch:{imu:'imu'},project:{},up:{axis:'Z',sign:1},roles:{},wheels:names.map(name=>({name,sign:1})),
+    current:()=>true,setStop(){},say(){}};
+  t.mock.method(imu,'createRun',()=>({sample:async(pattern,seconds,power)=>{
+    const i=pattern.findIndex(Boolean),name=names[i],off=i===0&&pattern[i]<0,amps=off?0:.4;
+    calls.push({name,power,sign:pattern[i]});
+    return {ok:true,e0:[0,0,0,0],e1:pattern.map((v,j)=>i===1&&j===1?null:v*40),amps:{[name]:amps},
+      current:{[name]:proof(amps,off?'off':'on')},ran:seconds,dYaw:0};
+  }}));
+  const run=await H.diagnostic('motor-encoder',ctx);
+  assert.deepEqual(run.motors.map(m=>m.status),['no-current','encoder-unavailable','matched','matched']);
+  assert.deepEqual(calls.filter(c=>c.name==='a'||c.name==='b').map(c=>[c.name,c.power,c.sign]),[['a',.2,1],['a',.2,-1],['b',.2,1]]);
+  const restored=H.reviewDiagnostic('motor-encoder',JSON.parse(JSON.stringify(run)));
+  assert.equal(restored.state,'failed');assert.match(restored.issue,/Return pulse.*No current draw/);
 });
 test('target metrics keep signed peaks and direction-independent overshoot and undershoot',()=>{
   const r=H.turnMetrics({tolerance:1.5,turns:[
@@ -142,7 +158,7 @@ test('run all holds a single lease, waits for the stand and floor, and stops on 
   const host={source:()=>'control-hub',project:()=>project,chassis:()=>ch,debug:()=>fakeDebug,targetKey:()=>key,view:()=>tab,
     startUse:()=>{leases++;return ()=>{releases++;};},saveResult:id=>saved.push(id)};
   t.mock.method(require('../ui/imu-drive-cal.js'),'createRun',()=>({sample:async(pattern,seconds,power)=>{
-    samples.push(power);const n=names[pattern.indexOf(1)];
+    samples.push(power);const n=names[pattern.findIndex(Boolean)];
     return {ok:true,amps:{[n]:.4},current:{[n]:proof(.4)},e0:[0,0,0,0],e1:pattern.map(sign=>sign*40),ran:seconds,dYaw:0};
   }}));
   const prev=global.DeckChassisOdometry;
@@ -154,13 +170,13 @@ test('run all holds a single lease, waits for the stand and floor, and stops on 
   assert.equal(leases,1);assert.equal(view.busy(),true);assert.equal(samples.length,0);
   assert.match(box.innerHTML,/data-hardware-continue="motor-encoder"/);
   click({hardwareContinue:'motor-encoder'});await settle();
-  assert.equal(samples.length,4);assert.deepEqual(saved,['motor-encoder']);assert.deepEqual(sent,['X']);
+  assert.equal(samples.length,8);assert.deepEqual(saved,['motor-encoder']);assert.deepEqual(sent,['X']);
   assert.match(box.innerHTML,/data-hardware-continue="imu-still"/);
   key='other-robot';view.refresh();await settle();
   assert.equal(releases,1);assert.equal(view.busy(),false);assert.deepEqual(sent,['X']);
   assert.doesNotMatch(box.innerHTML,/Motor response and encoder ports: completed/);
   click({hardwareAll:''});click({hardwareStop:'motor-encoder'});await settle();
-  assert.equal(releases,2);assert.equal(samples.length,4);
+  assert.equal(releases,2);assert.equal(samples.length,8);
   tab='advanced';view.refresh();click({hardwareAll:''});
   assert.match(box.innerHTML,/data-hardware-view="advanced"/);assert.doesNotMatch(box.innerHTML,/data-hardware-run=/);assert.equal(leases,2);
 });

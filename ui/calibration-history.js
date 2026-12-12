@@ -149,17 +149,30 @@
         if(!finite(m?.testedPower)||m.testedPower<=0||m.testedPower>1||!Array.isArray(raw?.idle)||!raw.idle.some(finite)||
           !Array.isArray(raw.during)||raw.during.filter(finite).length<2)return null;
         const measured=mc.current(raw),port=m.port?`${name} (${m.port})`:name,at=`${Math.round(100*m.testedPower)}%`;
+        const finding=m.rotation?.out?tune.encoderFinding(names,names.indexOf(name),names.map(()=>0),names.map(n=>m.rotation.out[n])):null;
+        const portIssue=tune.encoderProblem(name,m.label||name,finding,n=>run.motors[n]?.port);
         if(measured.result==='off'){
           issues.push(`${port} drew no measurable current at ${at}. Check its power cable at both ends.`);
           if(m.testedPower===1)failed=true;
         }else if(measured.result!=='on'){
           issues.push(`Torque could not confirm current for ${port} at ${at}. Check its readings in Setup → Debug.`);
+        }else if(portIssue){
+          issues.push(portIssue.text);failed=true;
+        }else if(m.rotation?.back&&!imu.verifiedCurrent(m.rotation.returnCurrent)){
+          const back=m.rotation.returnCurrent;
+          if(Array.isArray(back?.idle)&&back.idle.some(finite)&&Array.isArray(back.during)&&mc.current(back).result==='off'){
+            issues.push(`${port} drew no measurable return current. Check its motor power connection and rerun the check.`);failed=true;
+          }else issues.push(`${port} has no verified return current. Reconnect and rerun Motor and encoder response.`);
+        }else if(m.rotation?.back&&!tune.rotationVerified(name,m.rotation,names)){
+          const missing=names.filter(n=>![m.rotation.out?.[n],m.rotation.back[n]].every(finite));
+          if(missing.length)issues.push(`${port} is missing encoder readings for ${missing.join(', ')}. Reconnect and rerun the check.`);
+          else{issues.push(`${port} did not confirm comparable travel in opposite directions. Check its encoder plug and wheel for binding.`);failed=true;}
         }else if(encoders[name].status!=='observed'||!finite(m.encoderTicks)||Math.abs(m.encoderTicks)<imu.LIMITS.encTicks){
           issues.push(`${port} drew ${measured.amps.toFixed(2)} A at ${at}. Check its encoder cable and turn the wheel by hand with drive power off to check for binding.`);
           if(m.testedPower===1&&finite(m.encoderTicks)&&Math.abs(m.encoderTicks)<imu.LIMITS.encTicks&&run.encoderRoles?.[name]==='drive')failed=true;
         }
       }
-      return answer(issues.join(' ')||'These readings do not confirm current and matching encoder movement during the same pulse. Reconnect and run this check again.',failed?'failed':'incomplete');
+      return answer(issues.join(' ')||'These readings do not confirm current and matching encoder travel in both directions. Reconnect and run this check again.',failed?'failed':'incomplete');
     }
     if(id==='corners'){
       const m=run.wheelMap,pattern=p=>Array.isArray(p)&&p.length===4&&p.every(s=>s===1||s===-1);

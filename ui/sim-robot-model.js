@@ -545,20 +545,20 @@
       for(const part of parts.filter(p=>p.element.style.display!=='none').sort((a,b)=>a.depth-b.depth))cube.append(part.element);
     },dispose(){disposed=true;finish(true);for(const remove of listeners)remove();}};
   }
-  function preview(host,{onSide,bare}={}){
+  function preview(host,{onSide,bare,fixed=false}={}){
     const L=three(),T=L.THREE;
     host.innerHTML='<div class="model-view"><div class="model-canvas"></div><div class="view-cube" aria-label="Robot view cube"></div></div>';
     const box=host.querySelector('.model-canvas'),cubeHost=host.querySelector('.view-cube');cubeHost.hidden=!!bare;let renderer;
     try{renderer=new T.WebGLRenderer({antialias:true,alpha:true});}catch{box.textContent='3D preview needs WebGL.';return {update(){},look(){},dispose(){}};}
     renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));box.append(renderer.domElement);
     const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,1,.5,2000);camera.up.set(0,0,1);
-    const controls=new L.OrbitControls(camera,renderer.domElement);controls.enablePan=false;
+    const controls=new L.OrbitControls(camera,renderer.domElement);controls.enablePan=false;controls.enabled=!fixed;
     const navigator=viewCube(cubeHost,(direction,side,home)=>{if(home&&exploring)controls.target.copy(homeTarget);look(direction);onSide?.(side);},{controls,orbit:(dx,dy)=>{orbitCamera(camera,controls,dx,dy);onSide?.(null);draw();}});
     scene.add(new T.HemisphereLight(0xffffff,0x4b525c,2.3));const sun=new T.DirectionalLight(0xffffff,1.4);sun.position.set(40,-30,60);scene.add(sun);
     // bare: the robot alone, with no floor, grid or outline round it (General chassis tuning's view).
     if(!bare){const grid=new T.GridHelper(36,12,0x888888,0x888888);grid.rotation.x=Math.PI/2;grid.material.transparent=true;grid.material.opacity=.25;scene.add(grid);
     const floorMaterials=[new T.MeshStandardMaterial({color:0xabb3bc,transparent:true,opacity:.12,side:T.DoubleSide}),new T.MeshStandardMaterial({color:0x707b89,transparent:true,opacity:.12,side:T.DoubleSide})];for(let x=-18,i=0;x<18;x+=6,i++)for(let y=-18,j=0;y<18;y+=6,j++){const tile=new T.Mesh(new T.PlaneGeometry(6,6),floorMaterials[(i+j)%2]);tile.position.set(x+3,y+3,-.04);scene.add(tile);}}
-    let body=null,bodyKey=null,outline=null,raf=0,radius=18,exploring=null;const homeTarget=new T.Vector3();
+    let body=null,bodyKey=null,outline=null,raf=0,radius=18,exploring=null,fixedFit=null;const homeTarget=new T.Vector3();
     function frame(){raf=0;const w=Math.max(1,box.clientWidth),h=Math.max(1,box.clientHeight),size=renderer.getSize(new T.Vector2());if(size.x!==w||size.y!==h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
       controls.update();renderer.render(scene,camera);
       // The cube shows the robot frame the way the camera sees it (CSS y points down).
@@ -567,7 +567,7 @@
     const framed=new Set();const onFrame=fn=>{framed.add(fn);draw();return ()=>framed.delete(fn);};
     const draw=()=>{if(!raf)raf=requestAnimationFrame(frame);};controls.addEventListener('change',draw);
     // Shown after being hidden, or its window or panel resized: draw at the new size.
-    const sized=new ResizeObserver(()=>draw());sized.observe(box);
+    const sized=new ResizeObserver(()=>{if(fixedFit&&box.clientWidth&&box.clientHeight)fitBox(fixedFit.bounds,fixedFit.dir);draw();});sized.observe(box);
     // Straight up/down is degenerate for orbit controls, so top/bottom views tilt a hair.
     function look(side){const d=Array.isArray(side)?[...side]:side==='top'?[-.02,0,1]:side==='bottom'?[-.02,0,-1]:SIDES[side]||[1,-1,.8];if(!d[0]&&!d[1])d[0]=-.0001;const dir=new T.Vector3(...d).normalize();
       const aspect=Math.max(.1,box.clientWidth/Math.max(1,box.clientHeight)),halfAngle=Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,aspect));
@@ -579,7 +579,7 @@
     let turning=0;
     function turnTo(to){const from=camera.position.clone().sub(controls.target),start=from.clone().normalize(),r0=from.length();
       const end=to.offset?new T.Vector3(...to.offset):new T.Vector3(...to.dir).normalize().multiplyScalar(r0),r1=end.length(),endDir=end.clone().normalize(),target0=controls.target.clone(),target1=to.target?new T.Vector3(...to.target):target0.clone();
-      cancelAnimationFrame(turning);const css=getComputedStyle(host),ms=(window.DeckMotion?window.DeckMotion.reduced():matchMedia('(prefers-reduced-motion: reduce)').matches)?0:(parseFloat(css.getPropertyValue('--dur-3'))||260);
+      cancelAnimationFrame(turning);const css=getComputedStyle(host),ms=fixed||(window.DeckMotion?window.DeckMotion.reduced():matchMedia('(prefers-reduced-motion: reduce)').matches)?0:(parseFloat(css.getPropertyValue('--dur-3'))||260);
       const q=new T.Quaternion().setFromUnitVectors(start,endDir),t0=performance.now(),ease=t=>1-Math.pow(1-t,3);
       const step=()=>{const t=ms?Math.min(1,(performance.now()-t0)/ms):1,k=ease(t),d=start.clone().applyQuaternion(new T.Quaternion().slerp(q,k)).multiplyScalar(r0+(r1-r0)*k);
         controls.target.lerpVectors(target0,target1,k);camera.position.copy(controls.target).add(d);controls.update();draw();if(t<1)turning=requestAnimationFrame(step);else turning=0;};step();}
@@ -774,8 +774,22 @@
     // Turning to look at parts (keep as isolate's, or null for the whole robot) from a direction (robot frame), near enough that they fill the view.
     function aim(keep,dir){if(!body)return;const b=new T.Box3(),ids=keep?[...(keep.kit||[]),...(keep.leaves||[]).flat()]:[],pts=ids.length?partPoints(ids):null;
       if(pts?.length)for(let i=0;i<pts.length;i+=3)b.expandByPoint(new T.Vector3(pts[i],pts[i+1],pts[i+2]));else b.setFromObject(body);
-      const aspect=Math.max(.1,box.clientWidth/Math.max(1,box.clientHeight)),half=Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,aspect)),r=Math.max(1.5,b.getSize(new T.Vector3()).length()/2),d=new T.Vector3(...dir);if(!d.x&&!d.y)d.x=-.0001;
-      turnTo({offset:d.normalize().multiplyScalar(r*1.12/Math.sin(half)).toArray(),target:b.getCenter(new T.Vector3()).toArray()});}
+      if(fixed)fixedFit={bounds:b,dir};fitBox(b,dir);}
+    function fitBox(b,dir){
+      const aspect=Math.max(.1,box.clientWidth/Math.max(1,box.clientHeight)),slope=Math.tan(camera.fov*Math.PI/360);
+      const size=b.getSize(new T.Vector3()),d=new T.Vector3(...dir);if(!d.x&&!d.y)d.x=-.0001;d.normalize();
+      let distance=Math.max(1.5,size.length()/2)*1.12/Math.sin(Math.atan(slope*Math.min(1,aspect)));
+      if(fixed){
+        const right=new T.Vector3().crossVectors(camera.up,d).normalize(),up=new T.Vector3().crossVectors(d,right);
+        const half=size.multiplyScalar(.5),corner=new T.Vector3();distance=1;
+        // Fit the closest corner in each direction with room around it, including at narrow aspect ratios.
+        for(const x of [-half.x,half.x])for(const y of [-half.y,half.y])for(const z of [-half.z,half.z]){
+          corner.set(x,y,z);
+          const depth=Math.max(camera.near,1.08*Math.abs(corner.dot(right))/(slope*aspect),1.08*Math.abs(corner.dot(up))/slope);
+          distance=Math.max(distance,corner.dot(d)+depth);
+        }
+      }
+      turnTo({offset:d.multiplyScalar(distance).toArray(),target:b.getCenter(new T.Vector3()).toArray()});}
     // Parts each washed in a state's colour, drawn over the rest of the model: [{kit, leaves, color: a token's name}] or null.
     let tints=[],lastTint=null;
     function tint(groups){lastTint=groups;for(const m of tints){m.parent?.remove(m);if(!m.userData.shared)m.geometry.dispose();m.material.dispose();}tints=[];

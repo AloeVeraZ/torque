@@ -422,10 +422,20 @@ public class MyAuto implements DeckAutonomous {
     <div id="rs-step-configure" class="rs-configure" hidden></div><div id="rs-mm-hubs" class="rs-mm" hidden></div><div id="rs-mm-configure" class="rs-mm" hidden></div><div id="rs-step-axon" class="rs-axon" hidden></div><div id="rs-step-swyft" class="rs-swyft" hidden></div><div id="rs-step-servotest" class="rs-swyft rs-servotest" hidden></div><div id="rs-step-debug" class="rs-debug" hidden>${sampleBanner(false)}<div id="rs-debug-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p></div><section class="cal-card cal-debug" id="cal-debug" aria-labelledby="cal-debug-title"></section><section class="cal-card" id="cal-usb" aria-labelledby="cal-usb-title"></section></div></div>
     <dialog id="rs-active-confirm" aria-labelledby="rs-active-title"><form method="dialog"><h2 id="rs-active-title"></h2><p id="rs-active-text"></p><div class="button-row"><button id="rs-active-yes" class="primary" type="button">Yes, make it active</button><button id="rs-active-no" class="secondary" type="button">No</button></div></form></dialog>`;
   // Calibrate (its own app view): run the guided check, and the other things to measure on the real robot.
+  const RUN_WHEELS={frontLeft:'Front left',frontRight:'Front right',backLeft:'Back left',backRight:'Back right'};
+  const wheelDiagram=`<svg viewBox="0 0 220 222" role="img" aria-label="Four mecanum wheels viewed from above. Front at the top.">
+    <path class="wheel-frame" d="M44 47H176 M44 177H176 M60 47V177 M160 47V177"/>
+    <path class="wheel-front" d="m104 18 6-7 6 7"/><text x="110" y="33" text-anchor="middle">Front</text>
+    ${Object.entries(RUN_WHEELS).map(([key,label])=>{
+      const front=key.startsWith('front'),left=key.endsWith('Left'),mirror=front===left?1:-1;
+      return `<g data-location="${key}" transform="translate(${left?39:181} ${front?48:176})"><title>${label}</title>
+        <rect x="-15" y="-32" width="30" height="64" rx="8"/>
+        <path class="wheel-rollers" transform="scale(${mirror} 1)" d="m-10 -18 20 -9 m-20 21 20 -9 m-20 21 20 -9 m-20 21 20 -9 m-20 21 20 -9"/></g>`;
+    }).join('')}</svg>`;
   if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Connect robot</button><button id="cal-gate-sim" class="secondary" type="button" hidden>Use simulated robot</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-robot-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
-    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><section class="cal-card" id="cal-hardware-tests" hidden></section><section class="cal-card" data-hardware-settings aria-labelledby="cal-settings-title" hidden><h2 id="cal-settings-title">Settings used in autonomous</h2><div id="cal-auto-values"></div></section><div class="hardware-run-layout"><section class="cal-card cal-imucal" id="cal-imucal" aria-label="General chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-labelledby="hardware-run-title" hidden><div class="hardware-mode"><h2 id="hardware-run-title">Wheel preview</h2><button type="button" class="secondary" data-run-expand aria-haspopup="dialog" hidden>Expand preview</button></div><div class="hardware-run-model" data-run-model></div><div class="hardware-run-still" data-run-still hidden><img alt="" draggable="false"></div><ul class="hardware-run-wheels" data-run-wheels hidden>${['frontLeft','frontRight','backLeft','backRight'].map(key=>`<li data-wheel="${key}"></li>`).join('')}</ul><div class="hardware-run-found" data-run-found hidden></div><dialog class="hardware-run-expanded" aria-labelledby="expanded-motor-title"><div class="hardware-mode"><h2 id="expanded-motor-title">Motor and encoder response</h2><div class="button-row"><button type="button" class="secondary" data-run-collapse>Close preview</button><button type="button" class="primary" data-run-stop>Stop</button></div></div></dialog></section></div><p class="hint" data-hub-tuning-status role="status" hidden></p><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section></div>
+    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><section class="cal-card" id="cal-hardware-tests" hidden></section><section class="cal-card" data-hardware-settings aria-labelledby="cal-settings-title" hidden><h2 id="cal-settings-title">Settings used in autonomous</h2><div id="cal-auto-values"></div></section><div class="hardware-run-layout"><section class="cal-card cal-imucal" id="cal-imucal" aria-label="General chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-labelledby="hardware-run-title" hidden><div class="hardware-preview"><div class="hardware-mode"><h2 id="hardware-run-title">Wheel preview</h2><button type="button" class="secondary" data-run-expand aria-haspopup="dialog" hidden>Expand preview</button></div><div class="hardware-run-still" data-run-still hidden>${wheelDiagram}<span class="wheel-front-label" hidden>Front</span><div class="wheel-cad-host" aria-label="Robot CAD from above"></div></div></div><ul class="hardware-run-wheels" data-run-wheels hidden>${['frontLeft','frontRight','backLeft','backRight'].map(key=>`<li data-wheel="${key}"></li>`).join('')}</ul><div class="hardware-run-found" data-run-found hidden></div><dialog class="hardware-run-expanded" aria-labelledby="expanded-motor-title"><div class="hardware-mode"><h2 id="expanded-motor-title">Motor and encoder response</h2><div class="button-row"><button type="button" class="secondary" data-run-collapse>Close preview</button><button type="button" class="primary" data-run-stop>Stop</button></div></div></dialog></section></div><p class="hint" data-hub-tuning-status role="status" hidden></p><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section></div>
     <div id="cal-panel-fieldcam" role="tabpanel" data-cal-top-panel="fieldcam" aria-labelledby="cal-tab-fieldcam" hidden>${fieldNav}<div id="cal-field-content"><div id="cal-line-panel" class="cal-card"></div><div id="cal-fieldcam" class="fc-host"></div></div></div>
     <div id="cal-panel-calibrate" data-cal-top-panel="calibrate" hidden>
     <div id="cal-panel-electronics" role="tabpanel" aria-labelledby="cal-robot-electronics" data-cal-panel="electronics"><div id="cal-electronics"><div id="cal-links"></div></div></div>
@@ -5565,21 +5575,66 @@ r.sensorPlace=sp;
   // The two automatic panes share the simulated robot and Torque Debug's ask: the one hiding lets go before the one showing takes them.
   const hardwareHere=()=>project.controller==='ftc'&&project.robot?.drivetrain==='mecanum';
   const manualImuPath=()=>hardwareHere()?'Calibrate → Robot → Mechanisms → Show all calibration steps → IMU tuning':'Calibrate → Robot → Mechanisms → IMU tuning';
-  // General chassis tuning's right-hand view: the team's robot as Setup → Mechanisms draws it, with nothing round it, turned to
-  // each check as it begins (ui/field-camera-auto.js calls runView). The drive wheels show the motor check's grades: grey not
-  // checked yet, the text colour while one turns (the accent can be the same green as passed), green for an easy start, amber for higher start power, red for an unconfirmed wheel.
   const RUN_PHASES={checks:'IMU at rest',wheels:'Motor and encoder response',hub:'Drive directions and IMU orientation',moves:'Forward, reverse, and sideways motion',turn:'Turn tuning',xy:'Drive encoder speed and balance',devices:'Installed sensor readings',odometry:'Marked odometry checks',results:'Results'};
-  const RUN_WHEELS={frontLeft:'Front left',frontRight:'Front right',backLeft:'Back left',backRight:'Back right'};
-  const RUN_GRADES={testing:['--text','turning now'],free:['--success','turned'],stiff:['--warn','turned'],bad:['--warn','turned'],dead:['--bad','movement unconfirmed']};
-  let tuneRun={phase:null,wheels:{}},runPreview=null,runLoading=null;
+  const gradeText={testing:'turning now',free:'turned',stiff:'turned',bad:'turned',dead:'movement unconfirmed'};
+  let tuneRun={phase:null,wheels:{}};
   // Told while the panel is hidden too: the state is kept and shown when it opens.
   // A check run again alone keeps the wheels' last grades (Drive encoder speed shows them); the motor check itself starts them grey.
   function runView(e={}){if(e.start)tuneRun={phase:null,wheels:e.single?tuneRun.wheels:{}};if(e.phase){tuneRun.phase=e.phase;tuneRun.label=e.label;if(e.phase==='wheels')tuneRun.wheels={};}
     if(e.wheel&&RUN_WHEELS[e.wheel])tuneRun.wheels[e.wheel]={grade:e.grade,power:e.power};if(e.end&&!tuneRun.phase)tuneRun.phase='results';runPaint();}
-  // What Torque found, when no check runs (ui/field-camera-auto.js calls runAside with its HTML, or null while a check runs or
-  // after one failed): it takes the model's place.
-  let runFound=null;
-  function runAside(html){if(runFound===html)return;runFound=html;$('[data-run-found]').innerHTML=html||'';runPaint();}
+  // Report content is independent of the preview so scrolling between checks keeps the reading open.
+  let runFound=null,reviewWheels=null,browsedCheck=null;
+  function runAside(html,review=null){if(runFound===html&&JSON.stringify(reviewWheels)===JSON.stringify(review))return;
+    if(runFound!==html)$('[data-run-found]').innerHTML=html||'';runFound=html;reviewWheels=review;runPaint();}
+  // The original wheel test isolates the four CAD assemblies and tints their meshes.
+  // Keep the same camera for every pulse, including when the operator expands the preview.
+  const wheelInk={testing:'--text',free:'--success',stiff:'--warn',bad:'--bad',dead:'--bad'};
+  let wheelCAD=null,cadRig=null,cadGroups=[],cadSubject='',cadColors='';
+  function runFocus(check){browsedCheck=check;runPaint();}
+  function cadWheelGroups(view){
+    const kit=model.builtin&&!project.model;
+    const parts=kit?view.kitParts().filter(p=>p.kind==='wheel').map(p=>({kit:[p.uuid],leaves:[],x:(p.lo[0]+p.hi[0])/2,y:(p.lo[1]+p.hi[1])/2})):
+      wheelGroupsNow().map(g=>{const [x,y]=joints.toRobot(g.origin);return {kit:[],leaves:[g.leaves],x,y};});
+    const middle=axis=>parts.reduce((sum,p)=>sum+p[axis],0)/parts.length,mx=middle('x'),my=middle('y');
+    return Object.keys(RUN_WHEELS).map(key=>{
+      const placed=litOf(key,view);
+      if(placed?.kit.length||placed?.leaves.length)return {key,...placed};
+      const fx=key.startsWith('front')?1:-1,ly=key.endsWith('Left')?1:-1;
+      const corner=parts.filter(p=>Math.sign(p.x-mx)===fx&&Math.sign(p.y-my)===ly)
+        .sort((a,b)=>Math.hypot(b.x-mx,b.y-my)-Math.hypot(a.x-mx,a.y-my))[0];
+      return corner?{key,...corner}:null;
+    }).filter(Boolean);
+  }
+  function paintWheelCAD(active,grades,phase){
+    const host=motorPicture.querySelector('.wheel-cad-host'),rig=active&&model?.holder&&M()?mechRig():null;
+    if(!rig){wheelCAD?.dispose();wheelCAD=cadRig=null;cadGroups=[];}
+    else if(cadRig!==rig){
+      wheelCAD?.dispose();wheelCAD=M().preview(host,{bare:true,fixed:true});cadRig=rig;cadColors='';cadGroups=[];
+      cadSubject='';
+      if(wheelCAD.isolate){
+        wheelCAD.update(rig,chassisFootprint());
+        const groups=cadWheelGroups(wheelCAD),parts=groups.flatMap(g=>[...g.kit,...g.leaves.flat()]);
+        if(groups.length===4&&new Set(parts).size===parts.length)cadGroups=groups;
+      }
+    }
+    const subject=phase==='checks'?'hub':['hub','moves','turn','results'].includes(phase)?'chassis':'wheels';
+    const cad=!!rig&&!!wheelCAD?.isolate&&(subject!=='wheels'||cadGroups.length===4);
+    motorPicture.dataset.view=cad?'cad':'diagram';motorPicture.dataset.subject=subject;
+    motorPicture.querySelector('.wheel-front-label').hidden=!cad;
+    if(!cad)return;
+    if(cadSubject!==subject){
+      const hub=subject==='hub'?litOf('controller',wheelCAD):null;
+      const keep=subject==='wheels'?{kit:cadGroups.flatMap(g=>g.kit),leaves:cadGroups.flatMap(g=>g.leaves)}:
+        hub&&(hub.kit.length||hub.leaves.length)?hub:null;
+      wheelCAD.tint(null);wheelCAD.isolate(keep);wheelCAD.aim(keep,[-.02,0,1]);cadSubject=subject;cadColors='';
+    }
+    if(subject==='wheels'){
+      const colors=cadGroups.map(g=>wheelInk[grades[g.key]?.grade]||'--muted');
+      if(cadColors!==colors.join('|')){
+        wheelCAD.tint(cadGroups.map((g,i)=>({...g,color:colors[i]})));cadColors=colors.join('|');
+      }
+    }
+  }
   const runDialog=$('.hardware-run-expanded'),expandRun=$('[data-run-expand]');
   const motorPicture=$('[data-run-still]'),wheelReadings=$('[data-run-wheels]');
   expandRun.onclick=()=>{
@@ -5588,52 +5643,36 @@ r.sensorPlace=sp;
   };
   runDialog.onclose=()=>{
     if(runDialog.open)return;
-    $('[data-run-found]').before(motorPicture,wheelReadings);
+    $('.hardware-preview').append(motorPicture);$('[data-run-found]').before(wheelReadings);
     if(!expandRun.hidden)expandRun.focus({preventScroll:true});
   };
   $('[data-run-collapse]').onclick=()=>runDialog.close();
   $('[data-run-stop]').onclick=()=>{imuCal?.stop();runDialog.close();};
   function runPaint(){const panel=$('[data-hardware-run-plan]');if(!panel)return;
-    const phase=tuneRun.phase,found=!!runFound,wheelView=!found&&(phase==='wheels'||phase==='xy');
-    $('#hardware-run-title').textContent=found?'What Torque found':RUN_PHASES[phase]||tuneRun.label||'Wheel preview';wheelReadings.hidden=!wheelView;
-    const still=wheelView&&phase==='wheels';
-    expandRun.hidden=panel.hidden||!still||!imuCal?.state().running;
+    const live=imuCal?.state().running,review=live?null:reviewWheels||browsedCheck;
+    const phase=review?.id||tuneRun.phase,found=!!runFound,wheelView=['wheels','corners','xy'].includes(phase);
+    const title=review?.title||(review?.id==='corners'?'Measured wheel positions':review?.id==='wheels'?'Wheel positions in Setup':
+      phase==='corners'?'Which motor is on each wheel':RUN_PHASES[phase]||tuneRun.label||'Wheel preview');
+    $('#hardware-run-title').textContent=title;wheelReadings.hidden=!wheelView;
+    const grades=wheelView?(review?review.wheels||{}:tuneRun.wheels):{};
+    motorPicture.dataset.phase=phase||'';motorPicture.classList.toggle('reviewing',!!review);
+    const liveMotorCheck=phase==='wheels'&&live;
+    expandRun.hidden=panel.hidden||!(liveMotorCheck||review?.wheels);
+    $('[data-run-stop]').hidden=!liveMotorCheck;
+    $('#expanded-motor-title').textContent=phase==='wheels'?'Motor and encoder response':title;
     if(expandRun.hidden&&runDialog.open)runDialog.close();
-    if(panel.hidden&&!runPreview)return;
-    motorPicture.hidden=!still;
-    panel.querySelector('[data-run-found]').hidden=!found;panel.querySelector('[data-run-model]').hidden=found||still;
-    if(wheelView)for(const li of wheelReadings.children){
-      const key=li.dataset.wheel,wheel=tuneRun.wheels[key];
+    if(panel.hidden){paintWheelCAD(false,{});return;}
+    motorPicture.hidden=false;
+    panel.querySelector('[data-run-found]').hidden=!found;
+    for(const li of wheelReadings.children){
+      const key=li.dataset.wheel,wheel=grades[key];
+      const mark=motorPicture.querySelector(`[data-location="${key}"]`);mark.dataset.grade=wheel?.grade||'';
       if(wheel)li.dataset.grade=wheel.grade;else delete li.dataset.grade;
-      const reading=Number.isFinite(wheel?.power)?`${wheel.grade==='testing'?'testing':'turned'} at ${Math.round(wheel.power*100)} %`:RUN_GRADES[wheel?.grade]?.[1]||'not checked yet';
-      const text=RUN_WHEELS[key]+' · '+reading;if(li.textContent!==text)li.textContent=text;
+      const reading=Number.isFinite(wheel?.power)?`${wheel.grade==='testing'?'testing':'turned'} at ${Math.round(wheel.power*100)} %`:gradeText[wheel?.grade]||'not checked yet';
+      const text=RUN_WHEELS[key]+' · '+(wheel?.text||reading);if(li.textContent!==text)li.textContent=text;
     }
-    if(still){
-      const img=motorPicture.firstElementChild,src=model?.picture?.url||'assets/calibrate/robot-tag-top.avif';
-      if(img.getAttribute('src')!==src){
-        img.src=src;img.classList.toggle('front-right',!!model?.picture?.url);
-        img.alt=model?.picture?.url?'Your chassis from above, front at the top':'Example mecanum chassis from above';
-      }
-    }
-    if(panel.hidden||still||!model?.holder){runPreview?.dispose();runPreview=null;
-      if(!panel.hidden&&!found&&!still)panel.querySelector('[data-run-model]').textContent='The robot preview is unavailable.';
-      return;}
-    if(found)return;
-    if(!M()){runLoading??=three().then(runPaint).finally(()=>{runLoading=null;});return;}
-    const rig=mechRig();if(!runPreview)runPreview=M().preview(panel.querySelector('[data-run-model]'),{bare:true});
-    if(!runPreview.isolate)return; // WebGL is unavailable; the run and its text controls still work.
-    if(runPreview.rig!==rig){runPreview.rig=rig;runPreview.sig=runPreview.shown=null;runPreview.update(rig,chassisFootprint());}
-    const sig=JSON.stringify([phase,tuneRun.wheels]);if(runPreview.sig===sig)return;runPreview.sig=sig;
-    const lit=item=>{const l=litOf(item,runPreview);return l&&(l.kit.length||l.leaves.length)?l:null;};
-    // A wheel not placed in Setup → Mechanisms yet: the model's wheel in that corner, from the middle of all four.
-    const corner=k=>{const kit=model.builtin&&!project.model,list=kit?runPreview.kitParts().filter(p=>p.kind==='wheel').map(p=>({kit:[p.uuid],leaves:[],x:(p.lo[0]+p.hi[0])/2,y:(p.lo[1]+p.hi[1])/2})):wheelGroupsNow().map(g=>{const o=joints.toRobot(g.origin);return {kit:[],leaves:[g.leaves],x:o[0],y:o[1]};});
-      const mx=list.reduce((a,w)=>a+w.x,0)/list.length,my=list.reduce((a,w)=>a+w.y,0)/list.length,fx=k.startsWith('front')?1:-1,ly=k.endsWith('Left')?1:-1;
-      const w=list.filter(w=>Math.sign(w.x-mx)===fx&&Math.sign(w.y-my)===ly).sort((a,b)=>Math.hypot(b.x-mx,b.y-my)-Math.hypot(a.x-mx,a.y-my))[0];return w?{kit:w.kit,leaves:w.leaves}:null;};
-    const wheels=Object.keys(RUN_WHEELS).map(k=>[k,lit(k)||corner(k)]).filter(w=>w[1]),hub=phase==='checks'?lit('controller'):null;
-    const keep=hub||(wheelView&&wheels.length?{kit:wheels.flatMap(w=>w[1].kit),leaves:wheels.flatMap(w=>w[1].leaves)}:null);
-    runPreview.isolate(keep);runPreview.tint(wheelView?wheels.map(([k,l])=>({...l,color:RUN_GRADES[tuneRun.wheels[k]?.grade]?.[0]||'--muted'})):null);
-    // Wheels and turn tuning from above, front at the top so left is left (from below would mirror them), the rest from a corner.
-    const view=wheelView||phase==='turn'?[-.02,0,1]:[1,-1,.8],shown=phase+':'+!!keep;if(runPreview.shown!==shown){runPreview.shown=shown;runPreview.aim(keep,view);}}
+    paintWheelCAD(true,grades,phase);
+  }
   $('[data-hardware-run-plan]').runView=runView;
   function calAutoShown(){
     const robot=calibrating&&calTop==='imucal',camera=calibrating&&calTop==='fieldcam',has=hardwareHere();
@@ -6117,7 +6156,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       chassisToSimulate(Object.fromEntries(p.rows.map(r=>[r.key,r.to])),back);window.DeckFieldAuto.renameFound(project,p);
       for(const r of p.rows)wheelChecked(r.key,{reversed:r.direction==='REVERSE'});save();autoSaved(false);void writeCheckpointFile(project);
       return {ok:true,renamed:true,plan:{...p,configuration:to},text:`“${to}” is on the robot as its active configuration, with each drive motor named for its wheel. Setup → Configure shows it.`};}
-    window.DeckFieldAuto.host({startUse,saveResult,loadProgress,saveProgress,runView,runAside,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
+    window.DeckFieldAuto.host({startUse,saveResult,loadProgress,saveProgress,runView,runAside,runFocus,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
       wheelPlan,putWheelNames,robotName:()=>autoTarget()?.setupName||'',
       canSimulateCheck:()=>project.controller==='ftc',
       simulateCheck:options=>{

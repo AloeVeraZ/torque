@@ -39,7 +39,11 @@ async function station(data,file,usbFixture){
             const sent=[v[4],v[6],v[8],v[10]].map(Number),index=sent.findIndex(p=>p!==0);
             const motor=indices[index],fault=global.__faults[motor],start=indices.map(i=>positions[i]);
             // An unplugged motor can still have its encoder back-driven. A stalled one draws current.
-            for(const [j,i] of indices.entries())if(global.__faults[i]!=='stalled')positions[global.__encoderPorts?.[i]??i]+=Math.sign(sent[j])*80;
+            for(const [j,i] of indices.entries())if(global.__faults[i]!=='stalled'){
+              const channel=global.__encoderPorts?.[i]??i;
+              positions[channel]+=Math.sign(sent[j])*80;
+              if(channel!==i)positions[i]+=Math.sign(sent[j])*30; // passive floor travel also crosses the 20-tick threshold
+            }
             global.__pulses.push({ports:indices.filter((_,j)=>sent[j]!==0),power:sent[index]});
             const amps=fault==='unplugged'?.002:.6;
             pulse={id:Number(v[0]),done:true,problem:'',current:{index,idle:.002,during:[amps,amps,amps]},
@@ -104,6 +108,7 @@ if(require.main===module)(async()=>{
     await a.page.click('#sim-save');
     await a.app.evaluate(()=>{global.__online=true;});
     await a.page.locator('#cal-imucal [data-fca=start]:enabled').click();
+    await a.page.getByRole('button',{name:'Space is clear · start'}).click();
     await a.page.waitForSelector('#cal-imucal [data-phase=wheels][data-state=now]');
     await a.app.evaluate(()=>{global.__online=false;});
     await savedRow(student,'checks','done');

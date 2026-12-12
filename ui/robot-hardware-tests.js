@@ -103,12 +103,24 @@
     const active=counts.filter(c=>Math.abs(c.ticks)>=imuCal().LIMITS.encTicks);
     const drive=active.filter(c=>roles[c.name]!=='pod'&&roles[c.name]!=='none');
     const own=drive.find(x=>x.name===name),other=drive.filter(x=>x.name!==name);
+    const missing=names.some(n=>roles[n]!=='pod'&&roles[n]!=='none'&&!counts.some(c=>c.name===n));
     const amps=finite(sample.amps?.[name])?sample.amps[name]:null,current=sample.current?.[name];
     const currentResult=imuCal().motorCurrentOn(sample,name)?'on':current?.result==='off'&&amps!==null?'off':'unknown';
     const status=currentResult==='off'?'no-current':currentResult!=='on'?'current-unverified':
-      other.length?'ambiguous':own?'matched':roles[name]==='pod'?'tracking-pod':roles[name]==='none'?'no-encoder':
-      counts.some(c=>c.name===name)?'no-drive-counts':'encoder-unavailable';
+      roles[name]==='pod'?'tracking-pod':roles[name]==='none'?'no-encoder':missing?'encoder-unavailable':
+      other.length?'ambiguous':own?'matched':'no-drive-counts';
     return {name,counts:active,amps,currentResult,status};
+  }
+  function motorPair(names,roles,m){
+    if(m.status!=='matched')return m;
+    if(!m.return)return {...m,status:'return-unverified'};
+    const {e0,e1,current,seconds}=m.return,name=m.name;
+    const reverse=association(name,names,roles,{e0,e1,amps:{[name]:current?.amps},current:{[name]:current}});
+    if(reverse.status!=='matched')return {...m,status:reverse.status,failedReturn:true};
+    const driveNames=names.filter(n=>roles[n]!=='pod'&&roles[n]!=='none');
+    const travel=(from,to)=>Object.fromEntries(driveNames.map(n=>{const i=names.indexOf(n);return [n,to[i]-from[i]];}));
+    const rotation={out:travel(m.e0,m.e1),back:travel(e0,e1),seconds:m.seconds,returnSeconds:seconds};
+    return tune().rotationVerified(name,rotation,driveNames)?m:{...m,status:'return-travel',failedReturn:true};
   }
   function pulseReport(p,r,wheels,roles,pattern){
     const ticks=wheels.map(({name},i)=>finite(r.e0[i])&&finite(r.e1[i])&&roles[name]!=='pod'&&roles[name]!=='none'?
@@ -251,6 +263,7 @@
         settings:{angle,top:Math.min(.45,gains.top),tolerance:gains.done,least:gains.least,slowFrom:gains.slowFrom,brake:gains.brake}};
     }
     async function pulse(pattern,power,seconds=imuCal().pulseFor(power)){
+      if(!ctx.current())throw Object.assign(Error('The test stopped because the connection or setup changed.'),{aborted:true});
       const run=imuCal().createRun({general:true,boundedPulse:true,pulseMax:ctx.manifest?.chassisPulseMax??.85,link,clock,listen:fn=>debug.listen(fn),names,
         robot:project?.robot,imuName:ch.imu,imuKind:'hub',yaw:yaw(),away:()=>!ctx.current()});
       ctx.setStop(run.stop);
@@ -264,13 +277,18 @@
         const pattern=names.map((_,j)=>i===j?1:0);
         for(const power of imuCal().climbLevels()){
           ctx.say(`Checking ${name} at ${Math.round(power*100)}%.`);
-          const r=await pulse(pattern,power),m={...association(name,names,roles,r),power,seconds:r.ran,heading:r.dYaw};
-          const current=r.current?.[name];
-          const noCurrentTelemetry=!current?.idle?.length||m.amps===null||/before Torque turned it on/.test(current.why);
-          const noEncoder=roles[name]==='none'||roles[name]==='pod'||!finite(r.e0[i])||!finite(r.e1[i]);
-          if(['matched','ambiguous'].includes(m.status)||noCurrentTelemetry||m.currentResult==='on'&&noEncoder||power===1){
+          const r=await pulse(pattern,power),current=r.current?.[name];
+          let m={...association(name,names,roles,r),current,e0:r.e0,e1:r.e1,power,seconds:r.ran,heading:r.dYaw};
+          const noCurrentTelemetry=!current?.idle?.length||!(current.during?.length>=2)||m.amps===null||/before Torque turned it on/.test(current.why);
+          const missingEncoder=names.some((n,j)=>roles[n]!=='pod'&&roles[n]!=='none'&&(!finite(r.e0[j])||!finite(r.e1[j])));
+          if(m.status==='matched'){
+            const back=await pulse(pattern.map(v=>-v),power,r.ran);
+            m=motorPair(names,roles,{...m,return:{e0:back.e0,e1:back.e1,current:back.current?.[name],seconds:back.ran}});
+          }
+          if(!['no-current','no-drive-counts','current-unverified'].includes(m.status)||noCurrentTelemetry||missingEncoder||
+            m.failedReturn&&m.status!=='no-drive-counts'||power===1){
             const port=ctx.ch.motorPorts?.[name]||ctx.manifest?.motorPorts?.[ctx.manifest.motors?.indexOf(name)];
-            motors.push({...m,current,e0:r.e0,e1:r.e1,...(port?{port}:{})});
+            motors.push({...m,...(port?{port}:{})});
             break;
           }
         }
@@ -340,15 +358,17 @@
       if(![raw.pose?.x,raw.pose?.y,raw.pose?.h,raw.goal,raw.control?.power,raw.control?.seconds].every(finite))return null;
       result={...raw,...poseError(raw.pose,raw.goal)};
     }else if(id==='motor-encoder'){
-      if(!named||!raw.roles||!Array.isArray(raw.motors)||raw.motors.length!==4||!raw.motors.every((m,i)=>m?.name===names[i]&&finite(m.power)&&m.power>0&&m.power<=1&&finite(m.seconds)&&m.seconds>0&&
-        [m.e0,m.e1].every(e=>Array.isArray(e)&&e.length===4&&e.every(n=>finite(n)||n===null))))return null;
+      const sampleOk=m=>finite(m?.seconds)&&m.seconds>0&&[m.e0,m.e1].every(e=>Array.isArray(e)&&e.length===4&&e.every(n=>finite(n)||n===null));
+      if(!named||!raw.roles||!Array.isArray(raw.motors)||raw.motors.length!==4||!raw.motors.every((m,i)=>m?.name===names[i]&&finite(m.power)&&m.power>0&&m.power<=1&&sampleOk(m)&&
+        (!m.return||sampleOk(m.return))))return null;
       // Old versions kept a live current value that could belong to another pulse.
       if(raw.motors.some(m=>!Array.isArray(m.current?.idle)||!m.current.idle.some(finite)||
         !Array.isArray(m.current.during)||m.current.during.filter(finite).length<2))return null;
       const motors=raw.motors.map(m=>{
         const measured=motorCheck().current(m.current);
         const sample={e0:m.e0,e1:m.e1,amps:{[m.name]:measured.amps},current:{[m.name]:{...m.current,...measured}}};
-        return {...m,current:sample.current[m.name],...association(m.name,names,raw.roles,sample)};
+        const back=m.return,returnSample=back&&{...back,current:{...back.current,...motorCheck().current(back.current||{})}};
+        return motorPair(names,raw.roles,{...m,failedReturn:false,return:returnSample,current:sample.current[m.name],...association(m.name,names,raw.roles,sample)});
       });
       result={motors};
       const bad=motors.filter(m=>m.status!=='matched');
@@ -366,20 +386,22 @@
     }else return null;
     return {state:failed?'failed':issue?'incomplete':'done',issue,lines:resultLines(id,result)};
   }
-  const motorFault=m=>['no-current','no-drive-counts','ambiguous'].includes(m.status);
+  const motorFault=m=>['no-current','no-drive-counts','ambiguous','return-travel'].includes(m.status);
   function motorLine(m){
     const port=m.port?` (${m.port})`:'';
-    const reading=!finite(m.amps)?'Current unavailable.':`${f(m.amps,2)} A.`;
+    const reading=!finite(m.amps)?'Current unavailable.':m.return&&finite(m.return.current?.amps)?`${f(m.amps,2)} A out and ${f(m.return.current.amps,2)} A back.`:`${f(m.amps,2)} A.`;
     const counts=m.counts.map(c=>`${c.name} ${c.ticks} ticks`).join(', ');
-    const finding={matched:'Current and movement on the matching encoder were confirmed.',
+    const finding={matched:'Current and opposite travel on the matching encoder were confirmed in both directions.',
       ambiguous:'Check which wheel moved and follow the motor and encoder leads to their ports.',
       'tracking-pod':'This port reads a tracking pod. The drive motor’s encoder could not be checked.',
       'no-encoder':'Setup has no drive encoder assigned to this port.',
-      'encoder-unavailable':'Current flowed, but this port sent no usable encoder readings. Check its encoder connection and the live count in Setup → Debug.',
+      'encoder-unavailable':'Current flowed, but some drive encoders sent no usable readings. Check their connections and live counts in Setup → Debug.',
       'no-drive-counts':'Current flowed, but the matching encoder did not count. Check its cable and turn the wheel by hand with power off to check for binding.',
       'no-current':'No current draw was detected during the pulse. Check the motor power plug at the hub and at the motor.',
-      'current-unverified':(m.current?.why?m.current.why+' ':'Torque could not verify current during this pulse. ')+'Check live current in Setup → Debug and run this check again.'}[m.status];
-    return `${m.name}${port} at ${Math.round(m.power*100)}% for ${f(m.seconds,2)} s. ${reading} ${counts?counts+'. ':''}${finding}`;
+      'return-unverified':'Run the motor again to measure current and encoder travel during the return pulse.',
+      'return-travel':'The encoder did not confirm comparable travel in opposite directions. Check its connection and turn the wheel by hand with power off to check for binding.',
+      'current-unverified':((m.failedReturn?m.return?.current:m.current)?.why||'Torque could not verify current during this pulse.')+' Check live current in Setup → Debug and run this check again.'}[m.status];
+    return `${m.name}${port} at ${Math.round(m.power*100)}% for ${f(m.seconds,2)} s. ${reading} ${counts?counts+'. ':''}${m.failedReturn?'Return pulse. ':''}${finding}`;
   }
   function resultLines(id,r){
     if(id==='imu-still')return [`Axis ${r.axis}. Standard deviation ${f(r.noise,2)}° and signed drift ${f(r.drift,2)}°/s over ${f(r.duration,2)} s and ${r.samples} samples.`];

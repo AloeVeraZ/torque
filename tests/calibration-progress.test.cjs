@@ -6,7 +6,7 @@ const names=['front left','front right','back left','back right'],keys=CT.CORNER
 const mapping=Object.fromEntries(keys.map((k,i)=>[k,names[i]]));
 const still={n:18,rate:.2,sd:.15},heading={axis:'Z',still};
 const current={result:'on',amps:.42,idle:[0,0],during:[.42,.42],idleAmps:0,samples:2};
-const motorRun={axis:'Z',motors:Object.fromEntries(names.map(n=>[n,{breakaway:.75,testedPower:.75,encoderTicks:32,movedBy:'encoder',currentResult:'on',current,ampsAtBreakaway:.42}])),
+const motorRun={axis:'Z',motors:Object.fromEntries(names.map(n=>[n,{breakaway:.75,testedPower:.75,encoderTicks:32,rotation:{out:Object.fromEntries(names.map(k=>[k,k===n?32:0])),back:Object.fromEntries(names.map(k=>[k,k===n?-32:0])),seconds:.2,returnSeconds:.2,returnCurrent:current},movedBy:'encoder',currentResult:'on',current,ampsAtBreakaway:.42}])),
   evidence:{heading,encoders:Object.fromEntries(names.map(n=>[n,{role:'drive',status:'observed',sign:1}]))}};
 const row=(state,run={})=>({state,run});
 test('recorded check evidence travels in the robot file, keeping simulated and physical measurements distinct',()=>{
@@ -88,7 +88,7 @@ test('disconnect during the second check preserves completed evidence and opens 
     }})};
     A.host(host);pane=A.create({box,mode:'imu'});pane.shown(true);
     const result=await pane.start({checks:['imu-still','motor-encoder']});
-    assert.equal(result.stopped,true);assert.equal(writes,3);
+    assert.equal(result.stopped,true);assert.equal(writes,4);
     assert.match(box.innerHTML,/data-phase="checks" data-state="done"/);
     assert.match(box.innerHTML,/data-phase="wheels" data-state="stopped"/);
     assert.deepEqual(H.progress(p).rows.checks.run.still,still);
@@ -114,13 +114,14 @@ test('a telemetry stop between checks preserves the check that just finished sav
     pane=A.create({box,mode:'imu'});pane.shown(true);
     const result=await pane.start({checks:['imu-still','motor-encoder']});assert.equal(result.stopped,true);
     assert.equal(saved.rows.checks.state,'done');assert.deepEqual(saved.rows.checks.run.still,still);
-    assert.equal(saved.rows.wheels,undefined);assert.equal(saved.rows.results.state,'stopped');
+    assert.equal(saved.rows.wheels.state,'todo');assert.equal(saved.rows.results.state,'stopped');
   }finally{pane?.shown(false);A.host(null);globalThis.DeckImuDriveCal=old;}
 });
 test('optional hardware checks re-evaluate measured inputs; printed or incomplete readings need a connection',()=>{
   const moves=[1,-1].map(direction=>({direction,power:.5,seconds:.2,heading:5*direction,ticks:[31,34,30,32]}));
   const roles=Object.fromEntries(names.map(n=>[n,'drive']));
-  const motors=names.map((name,i)=>({name,power:.5,seconds:.2,amps:.42,currentResult:'on',current,e0:[0,0,0,0],e1:names.map((_,j)=>i===j?30:0)}));
+  const motors=names.map((name,i)=>({name,power:.5,seconds:.2,amps:.42,currentResult:'on',current,e0:[0,0,0,0],e1:names.map((_,j)=>i===j?30:0),
+    return:{seconds:.2,current,e0:[0,0,0,0],e1:names.map((_,j)=>i===j?-30:0)}}));
   const turn=target=>({target,peak:target+2,final:target-1,seconds:1,settled:true});
   const cases={
     'imu-still':{axis:'Z',samples:20,noise:.2,drift:.15,duration:3},

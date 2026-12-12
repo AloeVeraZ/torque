@@ -59,6 +59,16 @@ test('encoders: its own, another motor’s, none',()=>{
   assert.match(crossed.fault.fault,/lf on Control Hub port 0.*lb on Expansion Hub port 0/);
   assert.equal(CT.encoderProblem('lf','Front left',{seen:'none'}),null);});
 
+test('drive attribution separates passive roll, ambiguous counts and a non-reversing encoder',()=>{
+  const zero=[0,0,0,0],find=d=>CT.encoderFinding(NAMES,2,zero,d);
+  assert.deepEqual(find([0,0,30,-80]),{seen:'other',other:'rb'});
+  assert.equal(find([0,0,-69,80]).seen,'ambiguous');
+  assert.deepEqual(find([0,0,null,80]),{seen:'unknown',other:'rb'});
+  const rotation={out:{lf:0,rf:0,lb:-80,rb:30},back:{lf:0,rf:0,lb:65,rb:-24},seconds:.2,returnSeconds:.2};
+  assert.ok(CT.rotationVerified('lb',rotation));
+  for(const lb of [-65,10,400])assert.equal(CT.rotationVerified('lb',{...rotation,back:{...rotation.back,lb}}),false);
+  assert.equal(CT.rotationVerified('lb',{...rotation,back:{...rotation.back,rb:null}}),false);
+});
 test('the IMU at rest: no reading, noisy, drifting, fine',()=>{
   assert.match(CT.imuProblem({n:2}),/gives no reading/);assert.match(CT.imuProblem({n:20,sd:3,rate:0}),/wanders 3\.0°/);
   assert.match(CT.imuProblem({n:20,sd:.1,rate:4}),/drifts 4\.0° a second/);assert.equal(CT.imuProblem({n:20,sd:.1,rate:.2}),null);});
@@ -151,7 +161,7 @@ for(const [disconnected,name] of NAMES.entries())test(`a physical wheel-map reru
     pulses.push({slot,power:powers[slot]});
     // The unplugged motor's encoder counts passively and its cached streaming current is .8 A.
     // The readings sampled during this exact command show that its motor has no power connection.
-    pulse={id:Number(id),done:true,samples:[[0,0,0,0,0],[Number(ms)/1000,...powers.map(p=>p?45:0)]],
+    pulse={id:Number(id),done:true,samples:[[0,0,0,0,0],[Number(ms)/1000,...powers.map(p=>Math.sign(p)*45)]],
       current:{index:slot,idle:.002,during:slot===disconnected?[.002,.002]:[.4,.4]}};
     return true;
   }};
@@ -177,6 +187,24 @@ test('current alone cannot pass a configured encoder, and missing current stays 
       assert.equal(r.motors.lf.currentResult,'unknown');assert.match(r.text,/could not be verified/);
       assert.equal(r.motors.lf.testedPower,I.LIMITS.climbFrom);
     }
+  }
+});
+test('missing encoder telemetry and a return pulse without current stop the electrical ladder',async()=>{
+  for(const missing of [true,false]){
+    const s=setup({reverse:[]},{more:{checks:['motor-encoder'],encoderRoles:{lf:'drive'}}});
+    const values=s.robot.values;
+    s.robot.values=()=>{
+      const v=values(),p=v['m:lf:power'];
+      if(missing&&p>0){v['m:lf:pos']=null;v['m:lb:pos']+=100;}
+      if(!missing&&p<0)v['m:lf:amps']=.002;
+      return v;
+    };
+    const run=await s.run.go();
+    assert.equal(run.checkResults['motor-encoder'],'failed');
+    assert.equal(run.motors.lf.testedPower,I.LIMITS.climbFrom);
+    assert.equal(run.motors.lf.movedBy,null);
+    assert.equal(run.motors.rf.movedBy,'encoder');
+    assert.match(run.text,missing?/readings were unavailable: lf.*encoder for lb moved/:/no measurable current during the return pulse/);
   }
 });
 test('an older hub finishes the IMU checkpoint and requests a Debug update before a motor can be powered',async()=>{
@@ -290,6 +318,16 @@ test('a full run finds a left front/back swap, a reversed motor, an upside-down 
 
 // The wheel finder in a whole run: motors on any wheel, any way round, the hub either way up. ALL asks for it as Calibrate does.
 const ALL=I.CHECKS.map(c=>c.id),truthRoles=t=>Object.fromEntries(Object.entries(t.slots).map(([n,k])=>[k,n]));
+test('moving both motor and encoder leads between ports 2 and 3 passes electrical pairing and changes both measured corners',async()=>{
+  const mount={a:'up',b:'backward'};
+  const s=setup({swap:['backLeft','backRight'],reverse:[]},{imu:{mount},rollFree:true,sensing:{mount},
+    more:{checks:ALL,portOf:n=>`Control Hub port ${NAMES.indexOf(n)}`}});
+  const r=await s.run.go();assert.ok(r.ok,r.text);
+  assert.equal(r.checkResults['motor-encoder'],'completed');
+  assert.deepEqual(r.wheelMap.wheels.slice(2).map(w=>[w.key,w.name,w.portLabel]),[
+    ['backLeft','rb','Control Hub port 3'],['backRight','lb','Control Hub port 2']]);
+  assert.deepEqual(r.wheelMap.before,NAMES);
+});
 test('sensor-first wheel mapping resolves swapped wheels, and a confirmed move orients an unknown mounting',async()=>{
   const mount={a:'up',b:'backward'};
   for(const known of [true,false]){

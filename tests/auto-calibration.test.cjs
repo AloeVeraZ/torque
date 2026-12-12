@@ -38,7 +38,7 @@ test('chassis prerequisites follow the robot’s wiring and motor measurements, 
   const config={source:'control-hub',xml,manifest,chassis};
   const first=A.measurementTarget(p,config);
   const current={result:'on',amps:.4,idle:[.002],during:[.4,.4]};
-  const motor={axis:'Z',motors:Object.fromEntries(names.map(n=>[n,{breakaway:.2,movedBy:'encoder',testedPower:.2,encoderTicks:44,currentResult:'on',current,ampsAtBreakaway:.4,vsOthers:{breakaway:.91}}])),
+  const motor={axis:'Z',motors:Object.fromEntries(names.map(n=>[n,{breakaway:.2,movedBy:'encoder',testedPower:.2,encoderTicks:44,rotation:{out:Object.fromEntries(names.map(k=>[k,k===n?44:0])),back:Object.fromEntries(names.map(k=>[k,k===n?-44:0])),seconds:.2,returnSeconds:.2,returnCurrent:current},currentResult:'on',current,ampsAtBreakaway:.4,vsOthers:{breakaway:.91}}])),
     encoders:Object.fromEntries(names.map(n=>[n,{role:'drive',status:'observed',sign:1}]))};
   assert.ok(first);assert.deepEqual(A.reusableChecks(p,first),{});
   assert.ok(A.storeMeasuredCheck(p,first,'motor-encoder',motor));
@@ -69,6 +69,7 @@ test('chassis prerequisites follow the robot’s wiring and motor measurements, 
   p.robot.massLb+=5;assert.deepEqual(A.reusableChecks(p,target()),{});
   assert.equal(A.storeMeasuredCheck(p,first,'directions',{...directions,signs:[0,0,0,0]}),false);
   const updated=structuredClone(motor);updated.encoders[names[0]].sign=-1;updated.motors[names[0]].encoderTicks=-44;
+  updated.motors[names[0]].rotation.out[names[0]]=-44;updated.motors[names[0]].rotation.back[names[0]]=44;
   assert.ok(A.storeMeasuredCheck(p,first,'motor-encoder',updated));
   assert.equal(A.reusableChecks(p,first).directions,undefined,'new counter evidence supersedes the previous directions');
   assert.ok(A.storeMeasuredCheck(p,first,'motor-encoder',null));

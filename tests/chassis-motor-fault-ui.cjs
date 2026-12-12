@@ -8,18 +8,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
   const {app,page,errors}=await station(dir,path.join(dir,'robot.json'));
   try{
     await app.evaluate(()=>{global.__faults={0:'unplugged',3:'stalled'};global.__online=true;});
-    await page.locator('#cal-imucal [data-fca=start]:enabled').click();
+    const start=page.locator('#cal-imucal [data-fca=start]:enabled'),clearance=page.locator('dialog[data-fca-clearance][open]');
+    assert.equal(await start.locator('xpath=../following-sibling::*[1]').getAttribute('data-fca-phases'),'');
+    await start.click();await clearance.waitFor();assert.match(await clearance.innerText(),/4 ft × 4 ft.*2 × 2 field tiles/);
+    assert.deepEqual(await app.evaluate(()=>global.__pulses),[]);
+    await clearance.getByRole('button',{name:'Cancel'}).click();
+    await page.locator('[data-fca-rerun=checks]').click();
+    await page.locator('[data-phase=checks][data-state=done]').waitFor();
+    assert.equal(await clearance.count(),0);assert.deepEqual(await app.evaluate(()=>global.__pulses),[]);
+    const approve=async title=>{await clearance.getByRole('heading',{name:title,exact:true}).waitFor();await clearance.getByRole('button',{name:'Space is clear · start'}).click();};
+    await start.click();await approve('Run Chassis Tuning');
     const row=(phase,state)=>page.locator('#cal-imucal [data-phase='+phase+']'+(state?'[data-state='+state+']':''));
     await row('checks','done').waitFor();
-    const picture=page.locator('[data-run-still]:visible img');
+    const picture=page.locator('[data-run-still][data-view=cad]:visible .model-canvas canvas');
     await picture.waitFor();
-    await picture.evaluate(img=>img.decode());
-    const original=await picture.elementHandle(),bounds=await picture.boundingBox();
-    const frame=await page.locator('[data-run-still]').boundingBox();
-    assert.ok(bounds.width>=frame.width-2&&bounds.height>=frame.height-2);
-    await page.locator('[data-run-wheels] [data-grade]').first().waitFor();
-    assert.ok(await original.evaluate(img=>img.isConnected&&img===document.querySelector('[data-run-still] img')));
-    assert.equal(await page.locator('[data-run-model] canvas:visible').count(),0);
+    await row('wheels','now').waitFor();
+    await page.locator('[data-run-wheels] [data-grade=testing]').first().waitFor();
+    const original=await picture.elementHandle(),before=await picture.boundingBox();
+    await page.locator('[data-run-wheels] [data-grade=dead]').first().waitFor({timeout:85000});
+    assert.ok(await original.evaluate(el=>el.isConnected&&el===document.querySelector('[data-run-still] canvas')));
+    assert.deepEqual(await picture.boundingBox(),before,'color updates keep the CAD framing steady');
+    assert.ok(await page.locator('[data-run-still] .wheel-front-label').isVisible());
     if(process.env.DECK_SHOTS){await fs.mkdir(process.env.DECK_SHOTS,{recursive:true});await page.screenshot({path:path.join(process.env.DECK_SHOTS,'static-wheel-preview.png')});}
     const expand=page.getByRole('button',{name:'Expand preview'}),full=page.getByRole('dialog',{name:'Motor and encoder response'});
     await expand.click();await full.waitFor();
@@ -43,20 +52,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await prompt.getByRole('button',{name:'Close',exact:true}).click();
     await row('wheels').getByRole('button',{name:'Motor and encoder response',exact:true}).click();
     const details=page.locator('[data-fca-detail-view=wheels]:visible');
+    const replay=page.locator('[data-run-still].reviewing:visible');
+    await replay.waitFor();assert.equal(await replay.locator('[data-grade=dead]').count(),2);
+    assert.equal(await replay.locator('[data-grade=free]').count(),2);
+    await expand.click();await full.waitFor();
+    assert.equal(await full.locator('svg [data-location][data-grade=dead] rect').count(),2);
+    assert.equal(await full.getByRole('button',{name:'Stop',exact:true}).count(),0);
+    await full.getByRole('button',{name:'Close preview'}).click();
     assert.match(await details.innerText(),/Powered current/);
     assert.match(await details.innerText(),/Encoder travel/);
     if(process.env.DECK_SHOTS){await fs.mkdir(process.env.DECK_SHOTS,{recursive:true});await page.screenshot({path:path.join(process.env.DECK_SHOTS,'motor-ports.png')});}
     await app.evaluate(()=>{global.__faults={};});
-    await row('wheels').locator('[data-fca-rerun]').click();
+    await row('wheels').locator('[data-fca-rerun]').click();await approve('Motor and encoder response');
     await row('wheels','done').waitFor({timeout:85000});
     await app.evaluate(()=>{global.__faults={2:'unplugged'};global.__pulses=[];});
-    await row('corners').locator('[data-fca-rerun]').click();
+    await row('corners').locator('[data-fca-rerun]').click();await approve('Which motor is on each wheel');
     await row('wheels','failed').waitFor({timeout:85000});
     assert.match(await row('wheels').getAttribute('title'),/back_left[^.]*port 2[^.]*current/i);
     assert.ok((await app.evaluate(()=>global.__pulses)).every(p=>p.ports.length===1));
     await prompt.getByRole('button',{name:'Close',exact:true}).click();
     await app.evaluate(()=>{global.__faults={};global.__encoderPorts={2:3,3:2};});
-    await row('wheels').locator('[data-fca-rerun]').click();await prompt.waitFor({timeout:85000});
+    await row('wheels').locator('[data-fca-rerun]').click();await approve('Motor and encoder response');await prompt.waitFor({timeout:85000});
     await prompt.getByRole('heading',{name:'Encoder ports don’t match'}).waitFor();
     const pairs=prompt.locator('tbody tr');
     assert.deepEqual(await pairs.evaluateAll(rows=>rows.map(r=>[...r.querySelectorAll('strong,small')].map(el=>el.textContent))),[

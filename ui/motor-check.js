@@ -72,7 +72,8 @@
     const at=name=>{const p=portOf?.(name);return p?`${p} (${name})`:`the port of “${name}”`;};
     const moves=encoderMoves(enc),me=moves[self],settled=moves.every(x=>x.known||!finite(x.noise));
     const others=moves.map((x,k)=>({...x,k})).filter(x=>x.k!==self&&x.moved).sort((a,b)=>b.change-a.change).map(x=>names[x.k]).filter(Boolean);
-    const seen=!me||!finite(me.noise)?'unknown':!settled?'unknown':me.moved?'own':others.length?'other':'none';
+    const travel=moves.map(x=>x.moved?x.change:0),tune=globalThis.DeckChassisTune||(typeof require==='function'&&require('./chassis-tune.js'));
+    const seen=!me||!finite(me.noise)||!settled?'unknown':tune.encoderFinding(names,self,travel.map(()=>0),travel,1).seen;
     const encoderAt=seen==='own'?{name:names[self],own:true}:seen==='other'?{name:others[0],own:false}:null;
     const out=(state,text)=>({...c,state,text,encoder:seen,encoderAt,others});
     const list=xs=>xs.length>1?`${xs.slice(0,-1).map(at).join(', ')} and ${at(xs.at(-1))}`:at(xs[0]);
@@ -80,10 +81,11 @@
     if(seen==='unknown'){const why=!me||!finite(me.noise)?'the robot sent no encoder readings for it.':'an encoder was still moving before Torque turned it on. Keep the robot still, then check again.';
       return c.result==='on'?out('unknown',`Plugged in. Couldn’t tell about its encoder: ${why}`):out('fix',WORDS.off);}
     if(c.result==='on'){
+      if(seen==='ambiguous')return out('unknown','Several encoders moved similar distances. Check which part turned and trace its power and encoder cables to the hub.');
       if(seen==='own'){if(encoder===false)return out('fix','Working, and its encoder counts on its own port. Tick Encoder cable plugged in for it in Setup → Configure.');
         if(encoder==='other')return out('fix','Working, but its encoder moved on its own port, where Setup has something else reading. Check which cable is in this port’s encoder input.');
         return out('ok',`Working. Encoder on its own port.${others.length?` The encoder on ${list(others)} moved with it, so they turn together.`:''}`);}
-      if(seen==='other')return out('fix',`Runs, but its encoder is plugged into ${at(others[0])}. If this motor turned, move its encoder cable to its own port. If the motor on ${at(others[0])} turned instead, the power cables of these two are swapped.`);
+      if(seen==='other')return out('fix',`Runs, but the strongest encoder response came from ${at(others[0])}. If this motor turned, move its encoder cable to its own port. If the motor on ${at(others[0])} turned instead, the power cables of these two are swapped.`);
       if(encoder===false)return out('ok','Working (no encoder).');
       if(encoder==='other')return out('ok','Working. Its encoder input reads something else, so its encoder was not checked.');
       return out('fix','Runs, but no encoder moved. If it turned, check its encoder cable. If it did not turn, something is holding it.');}

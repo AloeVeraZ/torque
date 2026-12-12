@@ -14,6 +14,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
 (async()=>{
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-field-imu-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
+  let stopClock=false,advanceClock;
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
@@ -23,6 +24,12 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       if(action==='debug-send'){g.__sent.push(d?.line);return {ok:true,value:true};}
       if(action==='detect')return {ok:true,value:{usb:{found:false},wifi:{robot:false}}};if(action==='usb-status')return {ok:true,value:{found:false}};
       return {ok:false,error:'no robot in this test: '+action};});});
+    // Keep the simulated accelerometer's sample cadence independent of Chromium timer jitter under load.
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(Date.now()+1000));
+    advanceClock=(async()=>{
+      while(!stopClock){await page.clock.runFor(80);await wait(10);}
+    })();
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     await page.click('#cal-gate-sim');
     await page.click('[data-cal-top=imucal]');
@@ -156,7 +163,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       assert.equal(await page.getAttribute(P+`[data-fca-detail=${id}]`,'aria-pressed'),'true');assert.equal(await page.locator(F+'[data-fca-results]').count(),0,'in place of What Torque found');
       return page.textContent(v);};
     assert.match(await look('checks'),/Drift-?[\d.]+°\/sWobble[\d.]+°/);
-    const wheelsSaid=await look('wheels');assert.match(wheelsSaid,new RegExp(`Back left${guess.frontLeft}8\\d %`));assert.match(wheelsSaid,/static friction/);
+    const wheelsSaid=await look('wheels');assert.match(wheelsSaid,new RegExp(`Front left${guess.frontLeft}8\\d %`));assert.match(wheelsSaid,/static friction/);
     if(shots)await page.screenshot({path:path.join(shots,'check-readings-wheels.png')});
     await page.setViewportSize({width:360,height:600});
     const readings=page.locator('[data-run-found]');
@@ -218,8 +225,18 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.locator(F+'[data-fca=wheel-print]').count(),1);assert.equal(await page.locator(F+'[data-fca=wheel-names]').count(),0,'no configuration on the simulated robot');
     assert.deepEqual(await page.$$eval(P+'[data-fca-detail]',b=>b.map(x=>x.dataset.fcaDetail)),phasesExpected);
     const pulses=await look('corners');assert.match(pulses,/compared 16 motor patterns/);assert.doesNotMatch(pulses,/\(across\)/);
-    assert.match(pulses,/Direction checks/);assert.match(pulses,/The IMU measured a turn to the left/);
+    assert.equal(await page.locator('[data-run-still].reviewing [data-grade=stiff]').count(),2,'two measured corners differ from Setup');
+    assert.equal(await page.locator('[data-run-still].reviewing [data-grade=free]').count(),2);
+    assert.match(pulses,/Setup expected/);assert.match(pulses,/Direction checks/);assert.match(pulses,/The IMU measured a turn to the left/);
+    const codeCell=page.locator(F+'[data-fca-wheels] tbody td:last-child').first();
+    assert.equal(await codeCell.evaluate(cell=>{
+      const text=document.createRange();text.selectNodeContents(cell);
+      return text.getClientRects().length;
+    }),1,'the direction is readable on one line');
     if(shots)await page.screenshot({path:path.join(shots,'wheel-finder-readings.png')});
+    await page.setViewportSize({width:360,height:600});
+    assert.ok(await readings.evaluate(el=>el.clientHeight>0&&el.scrollWidth<=el.clientWidth+1),'wheel mapping fits a narrow results pane');
+    await page.setViewportSize({width:1280,height:800});
     await page.click(F+'[data-fca-detail-close]');await page.click(P+'[data-fca=undo]');await page.waitForSelector(P+'[data-fca-said]');
     // ---- a motor that never turns: the Debug pop-up, then Setup → Debug with that motor outlined
     await remake({reverse:[],swap:null,imuReads:1,imuSign:1,imuDrift:.1,imuNoise:.02,friction:{backRight:1}});
@@ -273,5 +290,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.locator('#cal-debug .debug-flash').count(),1,'only that motor');
     assert.deepEqual(await app.evaluate(()=>global.__sent),[],'nothing was sent to a robot');
     assert.deepEqual(errors,[]);console.log('field-camera-imu-ui: ok');
-  }finally{await app.close();}
+  }finally{
+    stopClock=true;
+    try{await advanceClock;}finally{await app.close();}
+  }
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -102,9 +102,11 @@
 .cal-phase-list li > [data-fca-rerun] { margin-inline-start: auto; }
 .cal-phase-list [data-fca-detail] { min-height: 32px; }
 .fca-detail { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--space-3); container-type: inline-size; overflow-wrap: anywhere; }
+.fca-wheels { container-type: inline-size; overflow-wrap: anywhere; }
 /* Measurement tables end with a reading, while the shared table reserves a narrow column for actions. */
 .fca-detail .reading { white-space: nowrap; }
-.fca-detail .fca-measurements td:last-child { width: auto; }
+.fca-measurements td:last-child { width: auto; }
+.fca-wheels td[data-label="In code"] { white-space: nowrap; }
 @container (max-width: 30rem) {
   .fca-measurements, .fca-measurements tbody, .fca-measurements tr { display: block; }
   .fca-measurements thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
@@ -212,46 +214,48 @@
     #cal-field-content { overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
   }
   .hardware-run-layout:has(#cal-imucal:not([hidden])) { padding: var(--space-3); background: var(--bg); }
-  .hardware-run-layout:has([data-fca="stop"]) { flex: 1; min-block-size: 0; display: flex; flex-direction: column; }
-  .hardware-run-layout:has([data-fca="stop"]) [data-hardware-run-plan]:not([hidden]) { flex: 1; overflow-y: auto; min-block-size: 5rem; }
-  @media (max-width: 860px) {
-    .hardware-run-layout:has([data-fca="stop"]) [data-hardware-run-plan]:not([hidden]) { max-block-size: 42dvh; }
+  .hardware-run-layout:has([data-hardware-run-plan]:not([hidden])) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-4); }
+  .hardware-preview {
+    position: sticky; inset-block-start: 0; z-index: 1; isolation: isolate; container-type: scroll-state;
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-2);
   }
-  /* The desktop checklist scrolls inside its pane. Keep its answers and Stop within reach. */
+  .hardware-preview::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+  @container scroll-state(stuck: top) {
+    .hardware-preview::before { background: var(--bg); }
+  }
+  .hardware-preview .hardware-mode { flex-direction: column; align-items: flex-start; margin: 0; }
+  .hardware-run-still { position: relative; flex: none; inline-size: clamp(7rem, 23dvh, 11rem); aspect-ratio: 1; }
   #cal-imucal .button-row:has([data-fca="stop"]) { position: sticky; inset-block-start: 0; z-index: 1; background: var(--bg); }
-  /* On short or stacked screens the whole page scrolls, including the run heading. */
   @media (max-width: 860px), (max-height: 559px) {
+    #cal-panel-imucal { overflow: visible; }
+    .hardware-run-layout:has([data-hardware-run-plan]:not([hidden])) { display: flex; flex-direction: column; }
+    [data-hardware-run-plan]:not([hidden]) { display: contents; }
+    .hardware-preview { order: -1; inset-block-start: var(--bar-height); }
+    .hardware-run-still { inline-size: clamp(5.5rem, 20dvh, 8rem); }
+    #cal-imucal :is(button, [data-phase]) { scroll-margin-block-start: calc(var(--bar-height) + clamp(5.5rem, 20dvh, 8rem) + 2 * var(--space-2)); }
     #cal-imucal .button-row:has([data-fca="stop"]) { position: static; }
     #cal-imucal [data-fca="stop"] { position: fixed; inset: auto var(--page-gutter) var(--space-3) auto; z-index: var(--z-bar); }
     .hardware-run-layout:has([data-fca="stop"]) { padding-block-end: calc(var(--h-lg) + 2 * var(--space-3)); }
   }
-  /* The run's robot, alone, turned to the check running; under it the drive wheels' grades in words, each dot the wheel's colour. */
-  [data-hardware-run-plan]:not([hidden]) { display: flex; flex-direction: column; }
-  .hardware-run-model { position: relative; flex: 1 1 0; min-block-size: 14rem; }
-  .hardware-run-still { position: relative; flex: 1 1 0; min-block-size: clamp(9rem, 23dvh, 14rem); container-type: size; }
-  .hardware-run-still img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: contain; }
-  /* The 2D field picture faces right. Show its front at the top, fitted to the whole pane. */
-  .hardware-run-still img.front-right { inset: 50% auto auto 50%; inline-size: 100cqh; block-size: 100cqw; transform: translate(-50%,-50%) rotate(-90deg); }
+  .wheel-cad-host { position: absolute; inset: 1.3rem 0 0; pointer-events: none; }
+  .wheel-front-label { position: absolute; inset: 0 0 auto; color: var(--muted); text-align: center; }
+  .hardware-run-still[data-view="diagram"] .wheel-cad-host, .hardware-run-still[data-view="cad"] > svg { visibility: hidden; }
+  .hardware-run-still > svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+  .hardware-run-still text { fill: var(--muted); font: 12px var(--font, sans-serif); }
+  .wheel-front, .wheel-frame { fill: none; stroke: var(--muted); stroke-width: 2; }
+  .wheel-frame { stroke: var(--line); stroke-width: 5; }
+  .hardware-run-still [data-location] { fill: var(--muted); }
+  .hardware-run-still [data-grade="free"] { fill: var(--success); }
+  .hardware-run-still [data-grade="stiff"] { fill: var(--warn); }
+  .hardware-run-still :is([data-grade="bad"],[data-grade="dead"]) { fill: var(--bad); }
+  .hardware-run-still [data-grade="testing"] { fill: var(--text); }
+  .wheel-rollers { fill: none; stroke: var(--bg); stroke-width: 3; stroke-linecap: round; }
   .hardware-run-expanded[open] { display: flex; flex-direction: column; position: fixed; inset: 0; inline-size: 100dvw; block-size: 100dvh; max-inline-size: none; max-block-size: none; margin: 0; border-radius: 0; animation: none; }
-  .hardware-run-expanded .hardware-run-still { min-block-size: 0; }
-  .hardware-run-found { flex: 1 1 0; min-block-size: 0; overflow-y: auto; }
-  .hardware-run-wheels { display: grid; gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; color: var(--muted); }
-  .hardware-run-still:not([hidden]) + .hardware-run-wheels { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .hardware-run-wheels li { display: flex; align-items: center; gap: var(--space-2); }
-  .hardware-run-wheels li::before { content: ''; flex: none; inline-size: .6em; block-size: .6em; border-radius: 50%; corner-shape: round; background: var(--muted); }
+  .hardware-run-expanded .hardware-run-still { flex: 1 1 0; inline-size: 100%; aspect-ratio: auto; min-block-size: 0; }
+  .hardware-run-found { min-inline-size: 0; }
+  .hardware-run-wheels { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; color: var(--muted); }
+  .hardware-run-wheels li { overflow-wrap: anywhere; }
   .hardware-run-wheels [data-grade] { color: var(--text); }
-  .hardware-run-wheels [data-grade="testing"]::before { background: var(--text); }
-  .hardware-run-wheels [data-grade="free"]::before { background: var(--success); }
-  .hardware-run-wheels :is([data-grade="stiff"], [data-grade="bad"])::before { background: var(--warn); }
-  .hardware-run-wheels [data-grade="dead"]::before { background: var(--bad); }
-  @media (max-width: 799px) {
-    .hardware-run-found { flex: none; overflow: visible; }
-    [data-hardware-run-plan] { border-block-start: 1px solid var(--line); padding-block-start: var(--space-2); }
-  }
-  @media (min-width: 800px) {
-    .hardware-run-layout:has([data-hardware-run-plan]:not([hidden])) { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--space-4); }
-    .hardware-run-layout:has([data-fca="stop"]) #cal-imucal { overflow-y: auto; }
-  }
   /* The card spans the page, so Run chassis tuning ends where Connect robot does; its lists and words keep a reading width. */
   [data-hardware-column] > *, #cal-hardware-tests > p, #cal-hardware-tests > details > :not(summary) { max-inline-size: 36rem; }
   .hardware-mode > h2 { margin: 0; font-size: var(--display-sm); }

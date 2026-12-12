@@ -333,8 +333,8 @@ test('General tuning shows the current hardware plan, saved evidence and exclusi
   const click=(selector,dataset)=>handlers.click({target:{closest:s=>s===selector?{dataset}:null}});
   try{
     pane.shown(true);
-    assert.match(box.innerHTML,/four mecanum motors and the Control Hub IMU/);
-    assert.match(box.innerHTML,/Select each drive encoder in Setup → Configure/);
+    assert.match(box.innerHTML,/Run Chassis Tuning<\/button><\/div><div data-fca-phases>/);
+    assert.doesNotMatch(box.innerHTML,/Clear a 4 ft × 4 ft area/);
     assert.match(box.innerHTML,/data-fca-procedure="fused"/);assert.doesNotMatch(box.innerHTML,/data-fca-procedure="general"/);
     assert.match(box.innerHTML,/configured sensor is missing/);assert.match(box.innerHTML,/Front left: leftFront. Drive encoder counted/);
     assert.match(box.innerHTML,/You confirmed forward and right/);
