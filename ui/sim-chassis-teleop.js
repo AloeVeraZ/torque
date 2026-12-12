@@ -507,6 +507,11 @@
   // times its balance plus its kS, a power under 0.02 left at 0, then all scaled together so none is over full power.
   // powers: wheelPowers' answer; comp: compOf's. No comp: the powers as they are.
   function compensate(powers,comp){if(!comp)return powers.slice();const out=powers.map((p,i)=>Math.abs(p)<.02?0:Math.sign(p)*(Math.abs(p)*(comp.balance[i]??1)+(comp.kS[i]||0))),top=Math.max(1,...out.map(Math.abs));return out.map(v=>v/top);}
+  // A differential swerve: two motors a module, both one way to steer it, one against the other to roll its wheel. Its code
+  // needs each module measured on the robot, and nothing measures that yet, so no code is written for it rather than code
+  // that guesses (a wrong sign there spins a module or drives the robot the wrong way).
+  const DIFF_SWERVE='Torque can’t write code for a differential swerve yet. It needs each module measured on the robot: which way both motors together turn it, how far a turn of the motors turns it, and which way its wheel rolls. Chassis tuning doesn’t measure these yet. You can still plan and run routes for it in Simulate, and run each motor by itself in Setup → Debug.';
+  const SWERVE_UNSTEERED='Torque found no steering it can drive on this swerve. Each module needs a position servo, or a continuous servo with an encoder on its output shaft (Setup → Mechanisms), and Calibrate → Robot → Chassis tuning done.';
   // o: {kind:'swerve'|'mecanum'|'xdrive'|'kiwi'|'tank', pods|motors, robot:{hubLogo, hubUsb}, imu:{name, scale}, tolerance, map, config, date,
   //   pinpoint: {name, scale} for a Pinpoint alone, whose heading the wheels' TeleOp and the IMU turn test read (pin above)}.
   // Returns {file, opMode, source}, or {error} saying what is not calibrated yet or not written for.
@@ -516,9 +521,9 @@
   function teleopOf(o){const m=mapOf(o.map),done=source=>({file:(o.className||NAME)+'.java',opMode:o.opMode||OP_MODE,source:withMechanisms(source,o)});
     if(o.kind==='swerve'){const error=swerveMissing(o);return error?{error}:done((o.pods||[]).every(isPositional)?servoSwerve(o,m):swerve(o,m));}
     if(Object.hasOwn(WHEELED,o.kind)){const need=o.kind==='kiwi'?3:o.kind==='tank'?2:4;if((o.motors||[]).length<need)return {error:`This chassis needs ${need} drive motors, but Setup has ${(o.motors||[]).length}.`};return done(wheels(o,{...m,lock:'none'}));}
-    if(/^diffSwerve/.test(o.kind||''))return {error:'A differential swerve needs its own calibration (each module’s angle from its two motors) before Torque can write its TeleOp: that is not built yet.'};
-    if(/swerve/i.test(o.kind||''))return {error:'Torque found no steering it can drive on this swerve. Each module needs a position servo, or a continuous servo with an encoder on its output shaft (Setup → Mechanisms), and Calibrate → Robot → Chassis tuning done.'};
+    if(/^diffSwerve/.test(o.kind||''))return {error:DIFF_SWERVE};
+    if(/swerve/i.test(o.kind||''))return {error:SWERVE_UNSTEERED};
     return {error:'Torque writes this TeleOp for swerve, mecanum, X-drive, kiwi and tank chassis.'};}
-  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnKept,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,swerveMissing,servoAim,isPositional,positionSteer,wheelPowers,compOf,compensate,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
+  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnKept,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,swerveMissing,servoAim,isPositional,positionSteer,DIFF_SWERVE,SWERVE_UNSTEERED,wheelPowers,compOf,compensate,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckChassisTeleop=api;
 })(typeof globalThis==='object'?globalThis:this);

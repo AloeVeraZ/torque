@@ -24,7 +24,11 @@
     if(!SUPPORTED[localization])throw Error('Autonomous on a Control Hub runs on the IMU alone, drive encoders, odometry pods, a Pinpoint or an OTOS.');
     const drivetrain=robot.drivetrain||'mecanum',tank=TANK.has(drivetrain),sw=swerve&&swerve.kind==='swerve'&&Array.isArray(swerve.pods)&&swerve.pods.length?swerve:null;
     let steered=null;if(sw){steered=(globalThis.DeckChassisTeleop||require('./sim-chassis-teleop.js')).swerveParts(sw);if(steered.error)throw Error(steered.error);}
-    if(!tank&&drivetrain!=='mecanum'&&!sw)throw Error('Autonomous on a Control Hub is exported for mecanum and tank drivetrains, and for a swerve once Calibrate has set its wheels straight. X-drive and Kiwi export timed commands or route geometry for your own drivetrain code.');
+    if(!tank&&drivetrain!=='mecanum'&&!sw){const T=globalThis.DeckChassisTeleop||require('./sim-chassis-teleop.js');
+      // A swerve's own words: a differential one is not written yet; a coaxial one is written once Calibrate has its pods.
+      if(/^diffSwerve/.test(drivetrain))throw Error(T.DIFF_SWERVE);
+      if(/swerve/i.test(drivetrain))throw Error(swerve?.kind==='swerve'?T.SWERVE_UNSTEERED:'Torque writes a swerve’s autonomous from what Calibrate → Robot → Chassis tuning measures on the robot. Do Chassis tuning first.');
+      throw Error('Autonomous on a Control Hub is exported for mecanum, tank and swerve drivetrains. X-drive and Kiwi export timed commands or route geometry for your own drivetrain code.');}
     const rpm=robot.driveRpm||312,inches=Math.PI*(robot.wheelDiameterMm||WHEEL_MM)/25.4;
     const mount=(globalThis.DeckSimConfig||require('./sim-config.js')).hubMounting(robot);
     // The robot's own names for these devices (Setup → Robot controller, or picked from its configuration), and drive
