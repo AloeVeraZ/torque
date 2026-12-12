@@ -23,9 +23,44 @@ test('a swerve’s TeleOp carries each pod as calibrated, with no package so eve
   // The short way round: past a quarter turn the wheel runs backwards instead (at a quarter turn, the way that leaves the pod forward or left).
   assert.match(s,/boolean flip = Math\.abs\(error\) > 95;/);assert.match(s,/if \(flip\) \{ error -= Math\.signum\(error\) \* 180; wheel = -wheel; \}/);
   assert.equal(s.split('{').length,s.split('}').length,'braces balance');
-  assert.match(T.teleopOf({...kiwi,pods:[pod('frontPod',8,0,{zero:undefined})]}).error,/Set the wheels straight first.*frontPod/);
+  assert.match(T.teleopOf({...kiwi,pods:[pod('frontPod',8,0,{zero:undefined})]}).error,/Point the wheels straight first in Calibrate → Robot → Chassis tuning.*frontPod/);
   assert.match(T.teleopOf({kind:'kiwi',motors:[{key:'front',name:'f'}]}).error,/needs 3 drive motors, but Setup has 1/);
   assert.match(T.teleopOf({kind:'diffSwerve',motors:[]}).error,/differential swerve needs its own calibration/);});
+
+// Pods a position servo steers (no encoder on the module's output shaft): sent to positions, kept inside the servo's travel.
+const spod=(drive,x,y,more={})=>({label:drive,drive,reversed:false,steer:'servo',servo:drive+'S',x,y,straight:.5,servoSense:1,range:315,speed:430,...more});
+const servoKiwi={kind:'swerve',robot:{hubLogo:'up',hubUsb:'forward'},imu:{name:'imu',scale:1},config:'swerve',date:'2026-12-12',pods:[spod('frontPod',8.5,0,{straight:.48}),spod('leftPod',-8.5,8.5,{servoSense:-1,reversed:true}),spod('rightPod',-8.5,-8.5,{straight:.52})]};
+test('a swerve whose pods position servos steer: its TeleOp sends each servo to a position from Calibrate’s straight and sense',()=>{
+  const t=T.teleopOf(servoKiwi);assert.ok(!t.error,t.error);const s=t.source;
+  assert.match(s,/import com\.qualcomm\.robotcore\.hardware\.Servo;/);assert.doesNotMatch(s,/AnalogInput|CRServo|class Steer/);
+  assert.match(s,/DRIVE = \{"frontPod", "leftPod", "rightPod"\}, STEER = \{"frontPodS", "leftPodS", "rightPodS"\};/);
+  assert.match(s,/STRAIGHT = \{0\.48, 0\.5, 0\.52\};/);assert.match(s,/SERVO_SENSE = \{1, -1, 1\};/);assert.match(s,/DEGREES_PER_POSITION = \{315\.0, 315\.0, 315\.0\}, SERVO_DEGREES_A_SECOND = \{430\.0, 430\.0, 430\.0\};/);
+  assert.match(s,/Not measured: from the servo's maker/,'what was not measured says so');
+  assert.match(s,/steer\[i\] = hardwareMap\.get\(Servo\.class, STEER\[i\]\);/);assert.match(s,/steer\[i\]\.setPosition\(positionOf\(i, sent\[i\]\)\);/);
+  assert.match(s,/return Math\.max\(0, Math\.min\(1, STRAIGHT\[i\] \+ SERVO_SENSE\[i\] \* angle \/ DEGREES_PER_POSITION\[i\]\)\);/);
+  assert.equal(s.split('{').length,s.split('}').length,'braces balance');
+  // What is missing is said, with where to do it.
+  assert.match(T.teleopOf({...servoKiwi,pods:[spod('frontPod',8,0,{straight:undefined})]}).error,/Point the wheels straight first in Calibrate → Robot → Chassis tuning\. Not done yet: frontPod\./);
+  assert.match(T.teleopOf({...servoKiwi,pods:[spod('frontPod',8,0,{servoSense:undefined})]}).error,/Check the steering directions first in Calibrate → Robot → Chassis tuning\. Not done yet: frontPod\./);
+  assert.match(T.teleopOf({...servoKiwi,pods:[spod('frontPod',8,0,{range:undefined})]}).error,/Pick each one’s model in Setup → Configure/);
+  assert.match(T.teleopOf({...servoKiwi,pods:[spod('frontPod',8,0,{range:171})]}).error,/turn 171° from position 0 to 1, and a module needs at least 180°/);
+  assert.match(T.teleopOf({...servoKiwi,pods:[spod('frontPod',8,0),pod('leftPod',-8,8)]}).error,/Every module has to steer the same way.*frontPod/);
+  assert.match(T.teleopOf({kind:'kiwiSwerve',motors:[]}).error,/no steering it can drive/);});
+
+test('a position servo takes the short way, reverses its wheel past a quarter turn, and never leaves its travel',()=>{
+  const p=spod('p',0,0),at=(pod,want,was)=>T.servoAim(pod,want,was);
+  // Straight ahead and the short way: no reversal.
+  assert.deepEqual(at(p,0,0),{angle:0,position:.5,wheel:1});const l=at(p,30,0);assert.ok(Math.abs(l.angle-30)<1e-9&&l.wheel===1&&Math.abs(l.position-(.5+30/315))<1e-9);
+  // Backwards: the pod stays and the wheel reverses.
+  const b=at(p,180,0);assert.equal(b.angle,0);assert.equal(b.wheel,-1);
+  // A larger position turns it right on a pod with sense -1.
+  assert.ok(Math.abs(at({...p,servoSense:-1},30,0).position-(.5-30/315))<1e-9);
+  // Near the end of its travel (straight at 0.05 of a 315° servo: it can turn 15.75° right), 60° right is 120° left with the wheel reversed.
+  const e=at({...p,straight:.05},-60,0);assert.ok(Math.abs(e.angle-120)<1e-9);assert.equal(e.wheel,-1);assert.ok(e.position>=0&&e.position<=1);
+  // Every way round, from anywhere it was sent, it stays in its travel, points along the wanted line, and turns at most a quarter turn unless the travel stops it.
+  for(const straight of [.05,.3,.5,.7,.95])for(let was=-15;was<=290;was+=37)for(let want=-180;want<180;want+=7){const q={...p,straight},from=Math.max(-straight*315,Math.min((1-straight)*315,was-straight*315+15));
+    const r=at(q,want,from),d=((r.angle-want)%180+180)%180;assert.ok(r.position>=-1e-9&&r.position<=1+1e-9,'inside the travel');assert.ok(d<1e-6||180-d<1e-6,'along the wanted line');
+    const forward=Math.abs(Math.cos((r.angle-want)*Math.PI/180)-1)<1e-6;assert.equal(r.wheel>0,forward,'the wheel reverses exactly when the pod points the other way');}});
 
 test('the controller is mapped the way the team picked',()=>{
   const d=T.teleopOf(mecanum).source;assert.match(d,/double forward = -gamepad1\.left_stick_y, left = -gamepad1\.left_stick_x, turn = -gamepad1\.right_stick_x;/);
@@ -43,7 +78,7 @@ test('each kind compiles against the FTC SDK stand-ins',t=>{
   if(!fs.existsSync(javac)||!fs.existsSync(stubs))return t.skip('the simulator’s JDK is not built here');
   const HM=require('../ui/sim-hub-mount.js'),tilted={code:'',...HM.javaOf({logo:'up',usb:'forward',off:30,quaternion:{w:.965926,x:.258819,y:0,z:0}})};
   assert.ok(T.teleopOf({...kiwi,imu:{name:'imu',scale:1,mount:tilted}}).source.includes('imu.initialize(new IMU.Parameters(new RevHubOrientationOnRobot(new Quaternion(0.965926f, 0.258819f, 0f, 0f, 0))));'),'a hub that is not square is given as its exact angle');
-  for(const [name,o] of [['swerve',kiwi],['swerve on a tilted hub',{...kiwi,imu:{name:'imu',scale:1,mount:tilted}}],['mecanum on a tilted hub',{...mecanum,imu:{name:'imu',scale:1,mount:tilted}}],['mecanum',mecanum],['mecanum mapped',{...mecanum,map:{drive:'right',turn:'triggers',slow:'left_bumper',reset:'dpad_up',field:'no'}}],['tank',tank]]){
+  for(const [name,o] of [['swerve',kiwi],['swerve on a tilted hub',{...kiwi,imu:{name:'imu',scale:1,mount:tilted}}],['mecanum on a tilted hub',{...mecanum,imu:{name:'imu',scale:1,mount:tilted}}],['mecanum',mecanum],['swerve on position servos',servoKiwi],['swerve on position servos with a lock',{...servoKiwi,map:{lock:'x',spin:'bumpers'}}],['mecanum mapped',{...mecanum,map:{drive:'right',turn:'triggers',slow:'left_bumper',reset:'dpad_up',field:'no'}}],['tank',tank]]){
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-chassis-')),file=path.join(dir,'TorqueChassis.java');fs.writeFileSync(file,T.teleopOf(o).source);
     try{execFileSync(javac,['-nowarn','-proc:none','-sourcepath',stubs,'-d',path.join(dir,'out'),file],{stdio:'pipe'});}catch(e){assert.fail(`${name} does not compile:\n${String(e.stderr||e.message).slice(0,1500)}`);}
     finally{fs.rmSync(dir,{recursive:true,force:true});}}});

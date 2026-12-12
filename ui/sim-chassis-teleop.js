@@ -264,8 +264,92 @@
       `    static final double VOLTS_PER_TURN = ${dbl(p[0]?.volts||3.3)}, TOLERANCE_DEGREES = ${dbl(o.tolerance||.9)}, IMU_SCALE = ${dbl(o.imu?.scale||1)};`];}
   const NEW_STEER='new Steer(SERVO_SIGN[i], GAIN[i], LEAD_P_SECONDS[i], LEAD_N_SECONDS[i], CREEP_P[i], CREEP_N[i], CREEP_P_DEGREES_A_SECOND[i], CREEP_N_DEGREES_A_SECOND[i], DEGREES_A_SECOND_PER_POWER[i], TOP_DEGREES_A_SECOND[i], PUSH_P_DEGREES_A_SECOND[i], PUSH_N_DEGREES_A_SECOND[i], ZONE_DEGREES[i], EASE_DEGREES[i], STILL_DEGREES_A_SECOND[i], PUSH_WAIT_SECONDS[i], TOLERANCE_DEGREES)';
   // What a swerve still needs before anything is written for it: '' when it is ready.
-  function swerveMissing(o){const p=o?.pods||[];if(!p.length)return 'This chassis has no pods to drive.';const bare=p.filter(x=>!x.servo||!x.encoder||!Number.isFinite(x.zero)).map(x=>x.label||x.drive);
-    return bare.length?`Set the wheels straight first in Calibrate → Mechanisms, with an absolute encoder on every pod. Not ready yet: ${bare.join(', ')}.`:'';}
+  const podNames=list=>list.map(x=>x.label||x.drive).join(', ');
+  function swerveMissing(o){const p=o?.pods||[];if(!p.length)return 'This chassis has no pods to drive.';const pos=p.filter(isPositional);
+    if(pos.length&&pos.length<p.length)return `Every module has to steer the same way, and these steer with a position servo while the others have a continuous servo and an encoder: ${podNames(pos)}. In Setup → Mechanisms, tick or untick Encoder on the output shaft for the whole drivetrain.`;
+    if(pos.length)return servoMissing(pos);
+    const bare=p.filter(x=>!x.servo||!x.encoder||!Number.isFinite(x.zero));
+    return bare.length?`Point the wheels straight first in Calibrate → Robot → Chassis tuning, with an absolute encoder on every pod. Not ready yet: ${podNames(bare)}.`:'';}
+  // ---- pods a position servo steers ----------------------------------------------------------------------------------
+  // A module with no encoder on its output shaft is steered by a servo in its normal (position) mode: Torque sends it to a
+  // position and nothing measures where the module really points. A pod for it: {steer: 'servo', servo (its name),
+  // straight (the position with the wheel straight ahead, from Calibrate), servoSense (+1 when a larger position turns
+  // the wheel left, counterclockwise from above), range (degrees the module turns from position 0 to 1, with the pulses the
+  // hub sends), speed (about how fast it turns, degrees a second), drive, reversed, x, y, label}.
+  // Module angle for a position p: servoSense * (p - straight) * range.
+  const isPositional=x=>x?.steer==='servo';
+  // A wheel reversed points every way within half a turn, so the servo needs at least that much travel.
+  const NEED_TRAVEL=180;
+  function servoMissing(pods){
+    const model=pods.filter(x=>!(x.range>0)||!(x.speed>0));if(model.length)return `Torque does not know how far these steering servos turn: ${podNames(model)}. Pick each one’s model in Setup → Configure.`;
+    const short=pods.filter(x=>x.range<NEED_TRAVEL);if(short.length)return `These steering servos turn ${[...new Set(short.map(x=>Math.round(x.range)+'°'))].join(' or ')} from position 0 to 1, and a module needs at least ${NEED_TRAVEL}° to point every way with its wheel reversed: ${podNames(short)}. Use a servo with more travel, or put an encoder on each module’s output shaft and run the servos in continuous mode.`;
+    const bent=pods.filter(x=>!Number.isFinite(x.straight)||x.straight<0||x.straight>1);if(bent.length)return `Point the wheels straight first in Calibrate → Robot → Chassis tuning. Not done yet: ${podNames(bent)}.`;
+    const way=pods.filter(x=>x.servoSense!==1&&x.servoSense!==-1);if(way.length)return `Check the steering directions first in Calibrate → Robot → Chassis tuning. Not done yet: ${podNames(way)}.`;
+    return '';}
+  // Setup's steering servos in position mode, from its rows (DeckHardware.rows): [{key ('robot.steerFront'), servo (its
+  // name), range, speed}]. range: degrees from position 0 to 1 with the pulses the hub sends (the SDK's 600–2400 µs unless
+  // the row says otherwise, so an Axon MAX rated 350° across 500–2500 µs turns 315°); speed: the maker's speed at 6 V
+  // times 5/6, as the hub's servo ports give 5 V. A servo with no model has neither: swerveMissing then asks for it.
+  function positionSteer(rows,H){const models=H?.MODELS||{};return (rows||[]).filter(r=>r.role==='steer'&&r.kind==='servo').map(r=>{const md=models[r.model],pulse=md?.pulse||[500,2500],pwm=Array.isArray(r.pwm)?r.pwm:[600,2400];
+    return {key:r.key,servo:r.name,...(md?.kind==='servo'&&md.range>0?{range:+(md.range*(pwm[1]-pwm[0])/(pulse[1]-pulse[0])).toFixed(2)}:{}),...(md?.speed>0?{speed:+(md.speed*5/6).toFixed(1)}:{})};});}
+  // Where a pod a position servo steers is sent for a wheel that should push along want (degrees, left positive), from the
+  // angle it was last sent to (was): the shortest way, as the continuous pods go (the wheel runs backwards rather than the
+  // pod turning more than a quarter turn), then kept inside the servo's travel by going round half a turn the other way
+  // (and reversing the wheel again) when the short way runs out of travel. Returns {angle, position, wheel}: wheel is the
+  // drive's sign times how much of its push goes the way it should (1 unless the travel cut it short).
+  function servoAim(pod,want,was=0){let error=wrapDeg(want-was),sign=1,flip=Math.abs(error)>95;
+    if(!flip&&Math.abs(error)>=85){const end=wrapDeg(want);flip=end<=-90||end>90;}
+    if(flip){error-=Math.sign(error)*180;sign=-1;}
+    const span=pod.range,lo=pod.servoSense>0?-pod.straight*span:(pod.straight-1)*span,hi=lo+span;let best=null;
+    for(let k=-12;k<=12;k++){const a=was+error+180*k,c=Math.max(lo,Math.min(hi,a)),cost=Math.abs(a-c)*1000+Math.abs(c-was)+Math.abs(k)*1e-3;if(!best||cost<best.cost)best={cost,angle:c,goal:a,sign:k%2===0?sign:-sign};}
+    return {angle:best.angle,position:pod.straight+pod.servoSense*best.angle/span,wheel:best.sign*Math.cos((best.goal-best.angle)*Math.PI/180)};}
+  // The same in Java, for the TeleOp and the autonomous (they keep the pods' constants below).
+  const SERVO_AIM=['    /** Where pod i\'s servo is sent (degrees, left positive) for a wheel that should push along want, from where it was sent',
+    '     *  last: the shortest way (the wheel runs backwards rather than the pod turning more than a quarter turn), kept inside',
+    '     *  the servo\'s travel. Returns {angle, wheel}: wheel is the drive\'s sign times how much of its push goes the right way. */',
+    '    static double[] aim(int i, double want, double was) {','        double error = want - was, sign = 1;','        error -= 360.0 * Math.round(error / 360.0);',
+    '        boolean flip = Math.abs(error) > 95;','        if (!flip && Math.abs(error) >= 85) { double end = want - 360.0 * Math.round(want / 360.0); flip = end <= -90 || end > 90; }',
+    '        if (flip) { error -= Math.signum(error) * 180; sign = -1; }',
+    '        double span = DEGREES_PER_POSITION[i], lo = SERVO_SENSE[i] > 0 ? -STRAIGHT[i] * span : (STRAIGHT[i] - 1) * span, hi = lo + span;',
+    '        double best = 0, goal = 0, cost = Double.MAX_VALUE, wheel = sign;','        // Half a turn the other way (and the wheel reversed again) when the short way runs out of travel.',
+    '        for (int k = -12; k <= 12; k++) {','            double a = was + error + 180.0 * k, c = Math.max(lo, Math.min(hi, a)), d = Math.abs(a - c) * 1000 + Math.abs(c - was) + Math.abs(k) * 1e-3;',
+    '            if (d < cost) { cost = d; best = c; goal = a; wheel = k % 2 == 0 ? sign : -sign; }','        }',
+    '        return new double[] {best, wheel * Math.cos(Math.toRadians(goal - best))};','    }',
+    '    /** The servo position that points pod i at an angle (degrees, left positive). */',
+    '    static double positionOf(int i, double angle) { return Math.max(0, Math.min(1, STRAIGHT[i] + SERVO_SENSE[i] * angle / DEGREES_PER_POSITION[i])); }'];
+  function servoConstants(o){const p=o.pods,col=(f,fn=dbl)=>list(p.map(x=>fn(x[f])));
+    return [
+      `    static final String[] DRIVE = ${col('drive',str)}, STEER = ${col('servo',str)};`,
+      `    static final boolean[] DRIVE_REVERSED = ${col('reversed',v=>String(!!v))};`,
+      `    // Where each pod is from the middle of the robot, inches: forward, then left.`,`    static final double[] POD_X = ${col('x')}, POD_Y = ${col('y')};`,
+      `    // Each pod's steering servo as calibrated: its position with the wheel straight, and +1 when a larger position turns`,`    // the wheel left (counterclockwise from above), -1 when it turns it right.`,
+      `    static final double[] STRAIGHT = ${col('straight',v=>dbl(v))};`,`    static final int[] SERVO_SENSE = ${col('servoSense',v=>String(v<0?-1:1))};`,
+      `    // Not measured: from the servo's maker. The degrees it turns from position 0 to 1 with the pulses the hub sends, and about`,`    // how fast it turns (degrees a second, a little under its rating at 6 V, as the hub's servo ports give 5 V).`,
+      `    static final double[] DEGREES_PER_POSITION = ${col('range')}, SERVO_DEGREES_A_SECOND = ${col('speed')};`,
+      `    static final double IMU_SCALE = ${dbl(o.imu?.scale||1)};`];}
+  // A TeleOp for pods position servos steer. Nothing measures where a pod points, so it is taken to turn toward where it was
+  // sent at about its servo's speed, and its wheel pushes only as much as it points the right way. Before the first move
+  // its servo may be anywhere in its travel: its wheel waits the time a whole sweep of the travel takes.
+  function servoSwerve(o,m){const lock=m.lock!=='none';
+    return [...head(o,[...COMMON,...(o.imu?.mount?.imports||[]),'com.qualcomm.robotcore.hardware.Servo']),
+      ...servoConstants(o),'',...SERVO_AIM,'',
+      '    @Override public void runOpMode() {','        int n = DRIVE.length;','        DcMotor[] drive = new DcMotor[n];','        Servo[] steer = new Servo[n];','        double radius = 1e-6;',
+      '        for (int i = 0; i < n; i++) {','            drive[i] = hardwareMap.get(DcMotor.class, DRIVE[i]);','            drive[i].setDirection(DRIVE_REVERSED[i] ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);','            drive[i].setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);',
+      '            steer[i] = hardwareMap.get(Servo.class, STEER[i]);','            radius = Math.max(radius, Math.hypot(POD_X[i], POD_Y[i]));','        }',...imu(o),
+      '        // target: where each wheel should push; sent: where its servo was sent; pod: where it is taken to point now.','        double[] target = new double[n], sent = new double[n], pod = new double[n], unknown = new double[n], speed = new double[n];',
+      '        for (int i = 0; i < n; i++) unknown[i] = DEGREES_PER_POSITION[i] / SERVO_DEGREES_A_SECOND[i];',
+      '        waitForStart();','        imu.resetYaw();','        long last = System.nanoTime();',
+      '        while (opModeIsActive()) {','            long now = System.nanoTime();','            double dt = Math.max(1e-3, (now - last) / 1e9);','            last = now;',...sticks(m),
+      '            boolean moving = Math.hypot(forward, left) > 0.05 || Math.abs(turn) > 0.05;','            double top = 1;',...(lock?[`            boolean lock = gamepad1.${m.lock};`]:[]),
+      '            // Each pod goes the way the robot is moving there: the drive, plus the turn about the middle.',
+      '            for (int i = 0; i < n; i++) {','                double vx = forward - turn * POD_Y[i] / radius, vy = left + turn * POD_X[i] / radius;','                speed[i] = Math.hypot(vx, vy);','                if (moving) target[i] = Math.toDegrees(Math.atan2(vy, vx));','                top = Math.max(top, speed[i]);','            }',
+      ...(lock?['            // Lock: every wheel turned to point at the middle of the robot and stopped, so it cannot be pushed off its spot.','            if (lock) for (int i = 0; i < n; i++) target[i] = Math.toDegrees(Math.atan2(POD_Y[i], POD_X[i]));']:[]),
+      '            for (int i = 0; i < n; i++) {','                double[] go = aim(i, target[i], sent[i]);','                sent[i] = go[0];','                steer[i].setPosition(positionOf(i, sent[i]));',
+      `                double wheel = moving${lock?' && !lock':''} ? speed[i] / top : 0;`,
+      '                // Not known yet where the servo started: the wheel waits until it has had time to get there.','                if (unknown[i] > 0) { unknown[i] -= dt; pod[i] = sent[i]; drive[i].setPower(0); continue; }',
+      '                double step = SERVO_DEGREES_A_SECOND[i] * dt;','                pod[i] += Math.max(-step, Math.min(step, sent[i] - pod[i]));',
+      '                // A wheel still turning to its angle pushes less, so it does not drag the robot sideways.','                drive[i].setPower(wheel * go[1] * Math.cos(Math.toRadians(sent[i] - pod[i])));','            }',
+      '            telemetry.addData("Heading", "%.1f", Math.toDegrees(heading));','            telemetry.update();','        }','    }','}',''].join('\n');}
   // The pieces another program needs to drive the same pods: {error} or {constants (lines), steer (the Steer class, lines),
   // newSteer (the expression that makes pod i's loop), imports}.
   // What turns the pods: continuous servos (CRServo), or steering motors (DcMotor) where Calibrate's pods say motor. A
@@ -274,7 +358,7 @@
   const steerType=o=>(o?.pods||[]).some(p=>p.motor)?'DcMotor':'CRServo';
   const steerSetup=(o,get)=>steerType(o)==='DcMotor'?[`            steer[i] = ${get}(DcMotor.class, STEER[i]);`,'            steer[i].setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);','            steer[i].setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);']:[`            steer[i] = ${get}(CRServo.class, STEER[i]);`];
   const steerMotorNote=o=>steerType(o)==='DcMotor'?['    // STEER names steering motors. Calibrate tunes continuous servos only: these steering numbers are gentle starting values.']:[];
-  function swerveParts(o){const error=swerveMissing(o),type=steerType(o);return error?{error}:{constants:[...steerMotorNote(o),...swerveConstants(o)],steer:STEER_CLASS.slice(),newSteer:NEW_STEER,steerType:type,imports:['com.qualcomm.hardware.lynx.LynxModule','com.qualcomm.robotcore.hardware.AnalogInput',`com.qualcomm.robotcore.hardware.${type}`]};}
+  function swerveParts(o){const error=swerveMissing(o),type=steerType(o);if(!error&&(o.pods||[]).every(isPositional))return {positional:true,constants:servoConstants(o),steer:SERVO_AIM.slice(),steerType:'Servo',imports:['com.qualcomm.robotcore.hardware.Servo']};return error?{error}:{constants:[...steerMotorNote(o),...swerveConstants(o)],steer:STEER_CLASS.slice(),newSteer:NEW_STEER,steerType:type,imports:['com.qualcomm.hardware.lynx.LynxModule','com.qualcomm.robotcore.hardware.AnalogInput',`com.qualcomm.robotcore.hardware.${type}`]};}
   function swerve(o,m){const lock=m.lock!=='none',type=steerType(o);
     return [...head(o,[...COMMON,...(o.imu?.mount?.imports||[]),'com.qualcomm.hardware.lynx.LynxModule','com.qualcomm.robotcore.hardware.AnalogInput',`com.qualcomm.robotcore.hardware.${type}`]),
       ...steerMotorNote(o),...swerveConstants(o),
@@ -430,10 +514,11 @@
   //   mechanisms: [{label, device, kind, reversed, mode, a, b, power, posA, posB}] (mechCode), pad: 'gamepad1' | 'gamepad2'.
   // Returns {file, opMode, source}, or {error} saying what is not calibrated yet or not written for.
   function teleopOf(o){const m=mapOf(o.map),done=source=>({file:(o.className||NAME)+'.java',opMode:o.opMode||OP_MODE,source:withMechanisms(source,o)});
-    if(o.kind==='swerve'){const error=swerveMissing(o);return error?{error}:done(swerve(o,m));}
+    if(o.kind==='swerve'){const error=swerveMissing(o);return error?{error}:done((o.pods||[]).every(isPositional)?servoSwerve(o,m):swerve(o,m));}
     if(Object.hasOwn(WHEELED,o.kind)){const need=o.kind==='kiwi'?3:o.kind==='tank'?2:4;if((o.motors||[]).length<need)return {error:`This chassis needs ${need} drive motors, but Setup has ${(o.motors||[]).length}.`};return done(wheels(o,{...m,lock:'none'}));}
     if(/^diffSwerve/.test(o.kind||''))return {error:'A differential swerve needs its own calibration (each module’s angle from its two motors) before Torque can write its TeleOp: that is not built yet.'};
+    if(/swerve/i.test(o.kind||''))return {error:'Torque found no steering it can drive on this swerve. Each module needs a position servo, or a continuous servo with an encoder on its output shaft (Setup → Mechanisms), and Calibrate → Robot → Chassis tuning done.'};
     return {error:'Torque writes this TeleOp for swerve, mecanum, X-drive, kiwi and tank chassis.'};}
-  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnKept,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,wheelPowers,compOf,compensate,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
+  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnKept,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,swerveMissing,servoAim,isPositional,positionSteer,wheelPowers,compOf,compensate,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckChassisTeleop=api;
 })(typeof globalThis==='object'?globalThis:this);
