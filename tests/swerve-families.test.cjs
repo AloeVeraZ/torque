@@ -7,8 +7,14 @@ const C=require('../ui/sim-config.js'),H=require('../ui/sim-hardware.js'),T=requ
 const near=(a,b,m,e=1e-6)=>assert.ok(Math.abs(a-b)<e,`${m}: ${a} is not ${b}`);
 
 test('every family and option is one drivetrain key, and the keys that were there keep their combinations',()=>{
-  assert.deepEqual(C.FAMILIES.map(f=>f.name),['Mecanum']);
-  assert.deepEqual(Object.keys(C.drives).filter(C.driveOffered),['mecanum']);
+  assert.deepEqual(C.FAMILIES.map(f=>f.id),['mecanum','swerve','diffSwerve']);
+  assert.deepEqual(C.FAMILIES.find(f=>f.id==='swerve').options,{modules:[2,3,4],steering:['servo']});assert.deepEqual(C.FAMILIES.find(f=>f.id==='diffSwerve').options,{modules:[2,3,4]});
+  assert.deepEqual(Object.keys(C.drives).filter(C.driveOffered).sort(),['coaxSwerve','coaxSwerve2','diffSwerve','diffSwerve2','diffSwerve3','kiwiSwerve','mecanum']);
+  // Motor-steered swerves still load, but are not offered.
+  for(const k of ['swerve','swerve3','swerve2'])assert.equal(C.driveOffered(k),false,k);
+  // Every offered drive is reached by exactly one combination.
+  const reached=new Set(C.FAMILIES.flatMap(f=>f.id==='swerve'?[2,3,4].flatMap(n=>f.options.steering.map(s=>C.keyOf('swerve',{modules:n,steering:s}))):f.id==='diffSwerve'?[2,3,4].map(n=>C.keyOf('diffSwerve',{modules:n})):[f.id]));
+  assert.deepEqual([...reached].sort(),Object.keys(C.drives).filter(C.driveOffered).sort());
   const want={swerve:[4,'motor'],coaxSwerve:[4,'servo'],kiwiSwerve:[3,'servo'],swerve3:[3,'motor'],swerve2:[2,'motor'],coaxSwerve2:[2,'servo']};
   for(const [key,[modules,steering]] of Object.entries(want)){assert.deepEqual(C.familyOf(key),{family:'swerve',modules,steering},key);assert.equal(C.keyOf('swerve',{modules,steering}),key);}
   for(const [key,modules] of Object.entries({diffSwerve2:2,diffSwerve3:3,diffSwerve:4})){assert.deepEqual(C.familyOf(key),{family:'diffSwerve',modules,steering:null},key);assert.equal(C.keyOf('diffSwerve',{modules}),key);}
