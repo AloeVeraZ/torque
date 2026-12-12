@@ -182,9 +182,11 @@ public class MyAuto implements DeckAutonomous {
     const d=defaults(),demo=cleanLayout({...P.layout(id),id:'preset-'+id}),name=`${MECH.PRESETS[id].name} demo`;Object.assign(d,P.apply(id,d,C));
     d.tuning={...d.tuning,maxPathSpeed:1,powerSet:true};d.model=null;d.layouts=[demo];d.active=demo.id;d.setupDone=true;d.setupName=name;
     const {setups,...data}=JSON.parse(JSON.stringify(d));return {...data,setups:[{id:'preset:'+id,name,data}],setupId:'preset:'+id,setupName:name};}
+  // Torque opens mecanum and every swerve (the offered ones and the motor-steered ones saved before, which still work);
+  // a tank, X-drive or kiwi robot is kept in the list but not opened.
   function chassisProblem(data){const drive=data?.robot?.drivetrain;
-    if(!drive||drive==='mecanum')return '';
-    return `This robot uses ${C.drives[drive]?.name||drive}. Torque currently opens mecanum robots only.`;}
+    if(!drive||drive==='mecanum'||Object.hasOwn(C.drives,drive)&&['swerve','diffSwerve'].includes(C.familyOf(drive).family))return '';
+    return `This robot uses ${C.drives[drive]?.name||drive}. Torque opens mecanum and swerve robots.`;}
   function setupNotice(message){status('#start-status',message);window.toast?.(message);}
   function compatibleSetup(bank){
     const entry=bank.find(s=>s?.data&&typeof s.id==='string'&&typeof s.name==='string'&&!chassisProblem(s.data));
@@ -319,7 +321,7 @@ public class MyAuto implements DeckAutonomous {
         <section class="sim-setup-page" data-setup-page="mechanisms" aria-labelledby="sim-setup-step-mechanisms" hidden><h2>Mechanisms</h2><p class="hint">Add everything on your robot that moves.</p><p class="hint setup-task">Set ports and device names in Setup → Configure.</p>
         <div class="sim-mech-layout"><aside class="sim-garage" aria-label="Your robot"><h3>Your robot</h3><div class="sim-mech-toolbar"><button type="button" class="primary" id="mech-add" aria-expanded="false" aria-controls="mech-picker">+ Add mechanism</button><button type="button" class="secondary" id="mech-from-cad">Configure from CAD</button></div><p id="mech-demo-note" class="hint sim-mech-status" hidden></p><p id="mech-list-status" class="hint sim-mech-status" role="status"></p><div id="mech-rail" class="sim-garage-rail"></div><p id="mech-count" class="hint sim-mech-count"></p></aside><div class="sim-mech-main"><div id="mech-stats" class="sim-stats" hidden></div>
         <div id="mech-preset" class="sim-mech-preset" hidden><p id="mech-preset-text"></p><div class="sim-preset-actions"><button type="button" class="secondary" data-preset-customize>Customize this robot</button><button type="button" class="secondary" data-preset-plan>Go to path planning</button></div></div>
-        <section id="mech-drive" class="sim-mech-part"><div class="sim-mech-head"><h4>Chassis</h4></div><div id="mech-chassis-clash" hidden></div><div class="sim-drive-group"><div class="sim-drive-pick"><div><label for="sim-drive-family">Drivetrain</label><select id="sim-drive-family" disabled><option value="mecanum">Mecanum</option></select></div></div><p id="sim-drive-parts" class="sim-drive-parts">4 drive motors.</p><p id="sim-drive-cad" class="hint"></p><p id="sim-drive-note" class="hint"></p></div><div id="sim-drive-settings"><span id="sim-drive-label" class="sim-mech-label">Motors &amp; power</span><div id="sim-wheel-type-box"><label for="sim-wheel-type">Mecanum wheels</label><select id="sim-wheel-type">${MECH.KIT.wheels.map(w=>`<option value="${w.mm}">${w.name}</option>`).join('')}<option value="other">Other: type the diameter</option></select></div><div class="start-xy"><div><label for="sim-rpm">Wheel RPM</label><input id="sim-rpm" type="number" min="30" max="6000" data-slider-max="6000" step="any" data-slider-step="1" data-slider-min="50"></div><div id="sim-wheel-box"><label for="sim-wheel">Wheel diameter · mm</label><input id="sim-wheel" type="number" min="20" max="300" step="any" data-slider-min="24" data-slider-max="200"></div></div><div id="mech-wheels-find" class="sim-wheels-find" hidden></div><div id="sim-ftc-drive-settings"><label for="sim-maxspeed">Default auto chassis motor power · 0–1</label><input id="sim-maxspeed" type="number" min="0" max="1" data-slider-max="1" data-slider-step="0.05" step="any"><label for="sim-drive-style">TeleOp driving style</label><select id="sim-drive-style"><option value="robot">Robot-centric</option><option value="field">Field-centric</option></select></div></div><div id="mech-drive-ports" class="sim-wire-block"></div></section>
+        <section id="mech-drive" class="sim-mech-part"><div class="sim-mech-head"><h4>Chassis</h4></div><div id="mech-chassis-clash" hidden></div><div class="sim-drive-group"><div class="sim-drive-pick"><div><label for="sim-drive-family">Drivetrain</label><select id="sim-drive-family"></select><button type="button" id="sim-customize-drive" class="text-button" hidden></button></div><div id="sim-drive-count-box" hidden><label for="sim-drive-count" id="sim-drive-count-label">Modules</label><select id="sim-drive-count"><option value="2">2: left and right</option><option value="3">3: one in front, two behind</option><option value="4">4: one at each corner</option></select></div><div id="sim-drive-type-box" hidden><label for="sim-drive-type">Type</label><select id="sim-drive-type"><option value="coaxial">Coaxial: a motor and a servo per module</option><option value="differential">Differential: two motors per module</option></select></div></div><div id="sim-drive-enc-box" class="sim-drive-enc" hidden><label class="check" for="sim-drive-enc"><input id="sim-drive-enc" type="checkbox"> Absolute encoder on each module’s output shaft</label><div id="sim-drive-enc-model-box"><label for="sim-drive-enc-model">Encoder</label><select id="sim-drive-enc-model"></select></div></div><p id="sim-drive-parts" class="sim-drive-parts"></p><p id="sim-drive-hint" class="hint"></p><div class="sr-only" aria-hidden="true"><label for="sim-drivetrain">Drive model</label><select id="sim-drivetrain" tabindex="-1">${Object.entries(C.drives).map(([k,drive])=>`<option value="${k}"${C.driveOffered(k)?'':' disabled'}>${drive.name}</option>`).join('')}</select></div><p id="sim-drive-cad" class="hint"></p><p id="sim-drive-note" class="hint"></p></div><div id="sim-drive-settings"><span id="sim-drive-label" class="sim-mech-label">Motors &amp; power</span><div id="sim-wheel-type-box"><label for="sim-wheel-type">Mecanum wheels</label><select id="sim-wheel-type">${MECH.KIT.wheels.map(w=>`<option value="${w.mm}">${w.name}</option>`).join('')}<option value="other">Other: type the diameter</option></select></div><div class="start-xy"><div><label for="sim-rpm">Wheel RPM</label><input id="sim-rpm" type="number" min="30" max="6000" data-slider-max="6000" step="any" data-slider-step="1" data-slider-min="50"></div><div id="sim-wheel-box"><label for="sim-wheel">Wheel diameter · mm</label><input id="sim-wheel" type="number" min="20" max="300" step="any" data-slider-min="24" data-slider-max="200"></div></div><div id="mech-wheels-find" class="sim-wheels-find" hidden></div><div id="sim-ftc-drive-settings"><label for="sim-maxspeed">Default auto chassis motor power · 0–1</label><input id="sim-maxspeed" type="number" min="0" max="1" data-slider-max="1" data-slider-step="0.05" step="any"><label for="sim-drive-style">TeleOp driving style</label><select id="sim-drive-style"><option value="robot">Robot-centric</option><option value="field">Field-centric</option></select></div></div><div id="mech-drive-ports" class="sim-wire-block"></div></section>
 
         <section id="mech-controller" class="sim-mech-part sim-mech-controller"><p id="mech-controller-note" class="hint"></p><div id="mech-controller-body"><div id="mech-controller-imu"></div><button type="button" id="mech-mm-configure" class="secondary" hidden>Configure motor channels</button></div></section>
         
@@ -1958,7 +1960,7 @@ public class MyAuto implements DeckAutonomous {
   function robotPanel(committed=false){
     wheelTypePanel();
     $('#sim-confirm-measurements').hidden=!project.needsCad||!!project.model;
-    const r=project.robot;for(const [id,value] of Object.entries({'#sim-length':r.length,'#sim-width':r.width,'#sim-height':r.heightIn,'#sim-mass':r.massLb,'#sim-rpm':r.driveRpm,'#sim-wheel':r.wheelDiameterMm,'#sim-drive-style':r.driveStyle,'#sim-appearance':r.appearance,'#sim-localization':project.sensors.localization,'#sim-maxspeed':project.tuning.maxPathSpeed??.8}))inputValue(id,value,committed);
+    const r=project.robot;for(const [id,value] of Object.entries({'#sim-drivetrain':r.drivetrain,'#sim-length':r.length,'#sim-width':r.width,'#sim-height':r.heightIn,'#sim-mass':r.massLb,'#sim-rpm':r.driveRpm,'#sim-wheel':r.wheelDiameterMm,'#sim-drive-style':r.driveStyle,'#sim-appearance':r.appearance,'#sim-localization':project.sensors.localization,'#sim-maxspeed':project.tuning.maxPathSpeed??.8}))inputValue(id,value,committed);
     const f=geometry().footprint,hitbox=C.chassisHitbox(r)?`Hitbox: the chassis, ${(f.front+f.rear).toFixed(2)} × ${(f.half*2).toFixed(2)} in.`:`Hitbox: ${f.front.toFixed(2)} in front, ${f.rear.toFixed(2)} in rear, ${f.half.toFixed(2)} in each side.`;let text='';
     const ext=field.extents(start.heading,C.footprint(r)),bounds=geometry().bounds;if(ext[1]-ext[0]>bounds.x1-bounds.x0||ext[3]-ext[2]>bounds.y1-bounds.y0)text+='This robot does not fit on this field at the chosen heading. Make the field bigger or the robot smaller.';
     if(info){const e=info.robot;if(e.length!==r.length||e.width!==r.width)text+=` (Using ${e.length} × ${e.width} in, the closest size the physics supports.)`;}
@@ -1995,6 +1997,60 @@ public class MyAuto implements DeckAutonomous {
 
   function appearanceOptions(){for(const o of $('#sim-appearance').options)if(o.value==='strafer'){o.disabled=!builtins.has(o.value);o.textContent=o.textContent.replace(/ \(not included in this build\)$/,'')+(o.disabled?' (not included in this build)':'');}}
   if(native&&typeof api.simFile==='function')void api.simFile('assets').then(a=>{builtins=new Set(a.robots);Object.assign(window.DeckFieldArt.available,a.fields);appearanceOptions();void placeModel();}).catch(()=>{});
+  const chassisFor=drive=>{const id=drive==='mecanum'?'strafer':'plain';return builtins.has(id)?id:'plain';};
+  // Another drivetrain. A swerve keeps its choice of an encoder on each module's output shaft (and that encoder's model)
+  // across Modules and Type; one that becomes a swerve starts coaxial with one, a differential without. Encoders of modules
+  // that are gone go with them (DeckWiring.setSwerveFeedback).
+  function switchDrive(key){const W=window.DeckWiring,was=W.swerveFeedback(project),gone=new Set((was?.modules||[]).map(m=>m.encoder?.id).filter(Boolean));
+    const w=window.DeckHardware.wiringOf(project.robot);project.robot=C.robot({...project.robot,drivetrain:key,wiring:{...w,sensors:w.sensors.filter(x=>!gone.has(x.id))}},project.controller);
+    const now=C.familyOf(key).family;if(now!=='swerve'&&now!=='diffSwerve')return;
+    const on=was?was.outputEncoder||was.modules.some(m=>m.encoder):now==='swerve',model=was?.modules.find(m=>m.encoder)?.encoder.model;
+    project.robot=C.robot({...project.robot,wiring:W.setSwerveFeedback(project,{on,model})},project.controller);}
+  $('#sim-drivetrain').onchange=e=>{if(project.robotPreset||!C.driveOffered(e.target.value)||e.target.value===project.robot.drivetrain){e.target.value=project.robot.drivetrain;return;}switchDrive(e.target.value);if(!project.model)project.robot.appearance=chassisFor(e.target.value);settle();robotPanel();mechanismsPanel();void placeModel();drivePicker();};
+  // ---- the chassis picker ----
+  // Drivetrain: Mecanum or Swerve. A swerve's Modules (2, 3, 4) and Type (coaxial: a drive motor and a steering servo each;
+  // differential: two motors each), and whether each module has an absolute encoder on its output shaft (the wiring says,
+  // DeckWiring.swerveFeedback), with the encoder's model. A saved drivetrain Setup no longer offers (a motor-steered swerve)
+  // stays shown until its owner picks another. A built-in robot is changed in a copy (Customize).
+  function encoderNames(){return {'axon-feedback':'Axon servo’s feedback wire (its 4th wire)','rev-through-bore-abs':'REV Through Bore Encoder V2 (absolute output)','andymark-am5200':'AndyMark HexBore (am-5200)','analog-absolute':'Another analog absolute encoder'};}
+  function setHtml(el,html,key='html'){if(el.dataset[key]!==html){el.innerHTML=html;el.dataset[key]=html;}}
+  function familyPicker(){const key=project.robot.drivetrain,at=C.familyOf(key),swerve=at.family==='swerve'||at.family==='diffSwerve',offered=C.driveOffered(key),famSel=$('#sim-drive-family'),cnt=$('#sim-drive-count'),type=$('#sim-drive-type'),enc=$('#sim-drive-enc'),encModel=$('#sim-drive-enc-model');
+    const fixed=!!project.robotPreset,customize=$('#sim-customize-drive'),copy=fixed&&builtin(project.setupId);
+    const why=fixed?(copy?'This is a built-in robot. Use Change drivetrain in a copy to change it.':'This robot follows its kit. Use Customize drivetrain to change it.'):'';
+    customize.hidden=!fixed;if(fixed){customize.textContent=copy?'Change drivetrain in a copy':'Customize drivetrain';customize.disabled=copy&&project.setups.length>=20;customize.title=customize.disabled?'You can save up to 20 robots.':'';}
+    const saved=offered?'':`<option value="saved" selected disabled>${escText(C.drives[key].name)} (saved drivetrain)</option>`;
+    setHtml(famSel,saved+[['mecanum','Mecanum'],['swerve','Swerve']].map(([v,n])=>`<option value="${v}">${n}</option>`).join(''));famSel.value=offered?(swerve?'swerve':'mecanum'):'saved';
+    const showMods=swerve&&offered;$('#sim-drive-count-box').hidden=$('#sim-drive-type-box').hidden=!showMods;
+    if(showMods){cnt.value=String(at.modules);type.value=at.family==='diffSwerve'?'differential':'coaxial';}
+    // The encoder: the wiring's, on a Control Hub (a MotionModule's swerve has no hub ports to put one on).
+    const f=showMods&&project.controller==='ftc'?window.DeckWiring.swerveFeedback(project):null,have=f?f.modules.filter(m=>m.encoder).length:0;$('#sim-drive-enc-box').hidden=!f;
+    if(f){enc.checked=f.outputEncoder;enc.indeterminate=have>0&&!f.outputEncoder;
+      const list=window.DeckWiring.OUTPUT_ENCODERS.filter(id=>f.family==='swerve'||id!=='axon-feedback'),now=f.modules.find(m=>m.encoder)?.encoder.model||window.DeckWiring.outputEncoderDefault(f.family);
+      setHtml(encModel,list.map(id=>`<option value="${id}">${escText(encoderNames()[id])}</option>`).join(''));encModel.value=list.includes(now)?now:list[0];$('#sim-drive-enc-model-box').hidden=!have;}
+    for(const el of [famSel,cnt,type,enc,encModel]){el.disabled=fixed;el.title=why;}}
+  const familyKey=(family,patch={})=>C.keyOf(family,{...C.familyOf(project.robot.drivetrain),steering:'servo',...patch});
+  const setDrive=key=>{if(!C.driveOffered(key))return;const sel=$('#sim-drivetrain');sel.value=key;sel.dispatchEvent(new Event('change'));};
+  // What the chassis needs, said once under the pickers, and at most one hint for the choice that matters.
+  function drivePicker(){familyPicker();const W=window.DeckWiring,ftc=project.controller==='ftc',st=ftc?(()=>{try{return W.state(project);}catch{return null;}})():null,key=project.robot.drivetrain,at=C.familyOf(key),mods=C.modulesOf(key);
+    const n=(k,w)=>`${k} ${w}${k===1?'':'s'}`,list=a=>a.length<2?a.join(''):`${a.slice(0,-1).join(', ')} and ${a[a.length-1]}`;
+    const rows=st?.rows||[],steer=rows.filter(r=>r.role==='steer'),f=ftc?W.swerveFeedback(project):null,encs=f?f.modules.filter(m=>m.encoder).length:0;
+    const drives=st?rows.filter(r=>r.role==='drive').length:mods.length+mods.filter(m=>m.second).length,cr=steer.filter(r=>r.kind==='crservo').length,pos=steer.filter(r=>r.kind==='servo').length,motor=steer.filter(r=>r.kind==='dcmotor').length;
+    const parts=[n(drives,'drive motor'),cr?n(cr,'steering servo')+' in continuous mode':'',pos?n(pos,'steering servo')+' that go'+(pos===1?'es':'')+' to set positions':'',motor?n(motor,'steering motor'):'',!st&&at.family==='swerve'?n(mods.length,'steering '+(at.steering==='motor'?'motor':'servo')):'',encs?n(encs,'absolute encoder')+' on analog ports':''].filter(Boolean);
+    $('#sim-drive-parts').textContent=`${list(parts)}.`;
+    // R503: 8 motors. A 4-module differential swerve takes them all.
+    const motors=drives+motor,hint=$('#sim-drive-hint');let say='',warn=false;
+    if(motors>=8&&at.family!=='mecanum'){warn=true;const mech=drivePicker.mech?.motors||0;say=mech?`This drivetrain uses all 8 motors FTC rule R503 allows, so the ${n(mech,'motor')} your mechanisms need are too many.`:'This drivetrain uses all 8 motors FTC rule R503 allows, so no mechanism can use a motor.';}
+    else if(f&&f.family==='swerve'&&f.outputEncoder){const axon=f.modules.some(m=>m.encoder.model==='axon-feedback'||/^axon-/.test(project.robot.wiring?.devices?.[m.steer.key]?.model||''));if(axon)say='Set each Axon to continuous mode in Setup → Axon Programmer.';}
+    else if(f&&f.family==='swerve'&&!encs)say='Each servo turns its module to set positions, so a module turns only as far as its servo’s travel.';
+    else if(f&&f.family==='diffSwerve'&&!encs)say='The module angles come from the two motors’ encoders, so point every wheel straight ahead before each run.';
+    hint.textContent=say;hint.className=warn?'notice warn sim-drive-hint':'hint sim-drive-hint';hint.hidden=!say;}
+  $('#sim-customize-drive').onclick=()=>{if(!project.robotPreset)return;if(builtin(project.setupId))return void customizeBuiltin();customRobot();};
+  $('#sim-drive-family').onchange=e=>{if(e.target.value==='mecanum')return setDrive('mecanum');const at=C.familyOf(project.robot.drivetrain);setDrive(familyKey(at.family==='diffSwerve'?'diffSwerve':'swerve',{modules:at.modules||4}));};
+  $('#sim-drive-count').onchange=e=>{const f=C.familyOf(project.robot.drivetrain)?.family;setDrive(familyKey(f,{modules:+e.target.value}));};
+  $('#sim-drive-type').onchange=e=>setDrive(familyKey(e.target.value==='differential'?'diffSwerve':'swerve',{modules:C.familyOf(project.robot.drivetrain).modules||4}));
+  // The tick and the encoder's model are the wiring's (one Ctrl+Z each, as any other Setup edit).
+  $('#sim-drive-enc').onchange=e=>{if(project.robotPreset)return drivePicker();applyWiring(window.DeckWiring.setSwerveFeedback(project,{on:e.target.checked,model:$('#sim-drive-enc-model').value}));drivePicker();};
+  $('#sim-drive-enc-model').onchange=e=>{if(project.robotPreset)return drivePicker();applyWiring(window.DeckWiring.setSwerveFeedback(project,{model:e.target.value}));drivePicker();};
   // Typing a size takes over from the CAD's own size. On the kit it changes the hitbox and the wheels' numbers only: its
   // CAD, hub, Pinpoint and pods stay where they are.
   const manual=()=>{if(project.model)project.model.autoSize=false;const kit=MECH.PRESETS[project.robotPreset];if(kit?.adjustable)project.robot=C.robot({...project.robot,...kitFix(kit,project.robot)},project.controller);};
@@ -2050,11 +2106,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Deck's own names for the drive motors and sensors, before any the team changed (project.robot.devices).
   const deviceDefaults=()=>window.DeckSimFtc.deviceSlots(C.robot({...project.robot,devices:undefined},project.controller),project.sensors.localization);
   // ---- Control Hub wiring (ui/sim-wiring.js) ----
-  function driveFromCad(){
-    const found=project.model?.drivetrain;
-    if(!found)return '';
-    return C.driveOffered(found)?'Your CAD’s wheel names match a mecanum chassis.':'This CAD identifies a different drivetrain. Torque supports mecanum chassis.';
-  }
+  // The drivetrain the CAD's part names say (a plain "swerve" is a servo-steered one, as most FTC swerves are), or null.
+  const cadOffered=d=>d==='swerve'?'coaxSwerve':C.driveOffered(d)?d:null;
+  function driveFromCad(){const found=project.model?.drivetrain;if(!found)return '';const key=cadOffered(found),name=C.drives[key||found]?.name||found;
+    return !key?`Your CAD’s part names say ${name}, which Torque does not open.`:key===project.robot.drivetrain?`Your CAD’s part names say ${name}.`:`Your CAD’s part names look like ${name}. You chose ${C.drives[project.robot.drivetrain].name}.`;}
   // A hub or Servo Power Module taken off (Setup → Hubs' −) takes its place on the chassis with it (DeckSensorPlace.pruneBoards).
   function applyWiring(next){const focus=document.activeElement?.id,was=project.robot.wiring?.devices||{};project.robot=C.robot(SP().pruneBoards({...project.robot,wiring:next}),project.controller);
     const now=project.robot.wiring?.devices||{},moved=Object.keys({...was,...now}).filter(k=>(was[k]?.model||'')!==(now[k]?.model||''));if(moved.length)modelSpeeds(moved,was);
@@ -3227,7 +3282,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(body.kinematics)project.kinematics=window.DeckKinematics.sanitize({...body.kinematics,model:stored.id});
       project.robotPreset=null;const cad=setUpFromCad({merge:true});project.model.autoSize=!cad?.robot;project.model.entered=[];placeModel.tracedId=`${stored.id}:${project.mechanisms.intakes.length+project.mechanisms.shooters.length}`;
       // The drivetrain from part names ("104mm Mecanum Wheel", "Swerve module"...).
-      const drive=MECH.drivetrainFromNames(result.names||[]);if(drive){project.model.drivetrain=drive;cad?.found.unshift(driveFromCad());}
+      const named=MECH.drivetrainFromNames(result.names||[]),drive=cadOffered(named);if(named)project.model.drivetrain=drive||named;if(drive){if(drive!==project.robot.drivetrain)switchDrive(drive);cad?.found.unshift(`Drivetrain: ${C.drives[drive].name}`);}
       save();robotPanel();mechanismsPanel();presetPanel();
       if(!stay)showSetupStep('robot');await placeModel();const sized=sizeFromModel();reload();
       // What powers each mechanism comes from the CAD too, so the count of motors and servos is the robot's and not a guess
@@ -4062,7 +4117,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     // Found while its card is selected, it flashes where it was found.
     setTimeout(async()=>{await findSensors({auto:true});if(garagePick===key&&railSelected)cardFlash();},0);}
   // The drivetrain the CAD's names say ("Kiwi Swerve Odometry", "104mm Mecanum Wheel"), or null.
-  function cadDrive(){const tree=model?.geometry?.userData?.parts;if(!tree)return null;const d=MECH.drivetrainFromNames(window.DeckKinematics.partIndex(tree).nodes.map(n=>String(n.name||'')));return C.driveOffered(d)?d:null;}
+  function cadDrive(){const tree=model?.geometry?.userData?.parts;if(!tree)return null;const d=MECH.drivetrainFromNames(window.DeckKinematics.partIndex(tree).nodes.map(n=>String(n.name||'')));return cadOffered(d);}
   // A team's CAD draws a wheel as many parts (each roller, its hub, its side plates). The whole wheel is one: from the CAD's
   // drive wheels (joints.cadWheels, its hub round the axle), the wheel's own assembly in the CAD's tree, the biggest one round
   // the hub that is still the size of a wheel; where the tree has none, every part that lies inside a wheel-sized cylinder
@@ -4410,8 +4465,10 @@ r.sensorPlace=sp;
     // The drive motors as DeckSimConfig lays the drivetrain out (modulesOf: a differential swerve module's second motor counts),
     // and a swerve's steering said beside them: servos or motors, as Steering says.
     const d=project.robot.drivetrain,fam=C.familyOf?.(d)||{},mods=C.modulesOf?.(d)||[],drive=mods.length?mods.length+mods.filter(m=>m.second).length:(fam.motors||(C.WHEELS_OF?.[d]||[]).length||4),all=motors+drive+(fam.family==='swerve'&&fam.steering==='motor'?mods.length:0);
-    const el=$('#mech-count');el.textContent=motors+servos+unsure.length?`${all} motors and ${servos} servo${servos===1?'':'s'}${all>8||servos>8?`. FTC rule R503 allows 8 of each. That’s ${[all>8?`${all-8} motor${all-8===1?'':'s'}`:'',servos>8?`${servos-8} servo${servos-8===1?'':'s'}`:''].filter(Boolean).join(' and ')} too many`:''}.${unsure.length?` Your CAD does not show what powers ${unsure.map(r=>r.label.replace(/^[A-Z](?![A-Z])/,c=>c.toLowerCase())).join(', ')}: pick a motor or servo for each.`:''}`:'';
-    el.classList.toggle('over',servos>8||all>8);}
+    // A servo-steered swerve's steering servos count among the 8 servos too.
+    drivePicker.mech={motors,servos};const steerServos=fam.family==='swerve'&&fam.steering==='servo'?mods.length:0;servos+=steerServos;
+    const el=$('#mech-count');el.textContent=motors+servos-steerServos+unsure.length?`${all} motors and ${servos} servo${servos===1?'':'s'}${all>8||servos>8?`. FTC rule R503 allows 8 of each. That’s ${[all>8?`${all-8} motor${all-8===1?'':'s'}`:'',servos>8?`${servos-8} servo${servos-8===1?'':'s'}`:''].filter(Boolean).join(' and ')} too many`:''}.${unsure.length?` Your CAD does not show what powers ${unsure.map(r=>r.label.replace(/^[A-Z](?![A-Z])/,c=>c.toLowerCase())).join(', ')}: pick a motor or servo for each.`:''}`:'';
+    el.classList.toggle('over',servos>8||all>8);drivePicker();}
   // A team's own CAD can be looked into (ui/sim-robot-model.js explore): zoom in, move the view, click a part and press V to hide
   // it. Not the kit robots or the Test robot, whose parts Torque drew. What is hidden comes back when another item is picked.
   const ownCad=()=>!!model?.holder&&!project.robotPreset&&project.model?.name!==window.DeckTestRobot?.NAME;
@@ -4536,7 +4593,7 @@ r.sensorPlace=sp;
     {const box=$('#mech-drive-ports'),rows=ftc?st.rows.filter(r=>['drive','steer'].includes(r.role)):C.modulesOf(project.robot.drivetrain).map(({key,name})=>({key,label:name,role:'drive'})),sense=ftc?st.rows.filter(r=>['pod','pinpoint','otos'].includes(r.role)):[],opts=itemOpts();
       // The wheels and modules, then what tells the robot where it is: each a part of the chassis, opened from its own item under Chassis.
       // The boards (each hub, Servo Power Module and other board but the Control Hub) sit between them.
-      const html=W.chassisHtml(rows,st||{project},opts)+(ftc&&rows.length?W.boardsHtml(st,opts)+W.senseHtml(sense,st,opts):'');box.hidden=!html;drawCard(box,html);
+      const html=W.chassisHtml(rows,st||{project},opts)+(ftc&&rows.length?W.boardsHtml(st,opts)+W.senseHtml(sense,st,opts):'');box.hidden=!html;drawCard(box,html);drivePicker();
       // Chassis itself: under Wheel RPM, the button that finds every wheel, and how Torque names them.
       // Two items on one part, listed once at the top of Chassis.
       {const list=chassisClashes(),el=$('#mech-chassis-clash'),h=list.map(c=>`<p class="notice bad sim-clash" data-chassis-clash>${W.esc(W.clashSaid(c).replace(/ Each needs its own, so .*$/,' Each needs its own, so open either one under Chassis to fix it.'))}</p>`).join('');el.hidden=!h;drawCard(el,h);}
@@ -4721,7 +4778,7 @@ r.sensorPlace=sp;
       if(r?.told?.length)said.push(...r.told.map(t=>t.replace(/\.$/,'')));
       const hardware=actuatorsFromCad();if(hardware.length)said.push(...hardware);
       // The chassis: the drivetrain the CAD's names say, and where each of its wheels is.
-      {const drive=cadDrive();if(drive&&drive!==project.robot.drivetrain){project.robot=C.robot({...project.robot,drivetrain:drive},project.controller);project.model.drivetrain=drive;said.push(`Drivetrain: ${C.drives[drive].name}, from your CAD’s names`);}
+      {const drive=cadDrive();if(drive&&drive!==project.robot.drivetrain){switchDrive(drive);project.model.drivetrain=drive;said.push(`Drivetrain: ${C.drives[drive].name}, from your CAD’s names`);}
         const wheels=findWheels();if(wheels)said.push(`Chassis: ${wheels.replace(/\.$/,'')}`);}
       await new Promise(done=>requestAnimationFrame(done));const furthest=[];project.mechanisms.intakes.forEach((_,n)=>{const r=joints.fitIntake(n);if(r?.name)furthest.push(`intake ${n+1}’s box reaches “${r.name}” (${r.kind})`);const col=joints.fitColumn(n);if(col)furthest.push(`intake ${n+1} picks up on its rollers`);});
       const sensed=sensorsFromCad(),placed=sensed?await placeCadBoards():0;if(sensed?.said.length)said.push(`Chassis: ${sensed.said.join(', ')}${placed?`. ${placed===1?'One board was':`${placed} boards were`} placed where your CAD has ${placed===1?'it':'them'}`:''}`);if(sensed?.sensors.length)said.push(...sensed.sensors.map(s=>`${s}: set its port under Chassis`));
@@ -5895,11 +5952,11 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     hubImus:()=>{const portals=setupRobot?.portals,n=project.calibration?.hub?.name||setupRead?.active?.name,xml=n&&setupRead?.files?.[n];if(sampleOn()||!portals?.length||!xml)return [];
       if(hubImusWas.xml===xml&&hubImusWas.portals===portals)return hubImusWas.out;hubImusWas={xml,portals,out:[]};
       try{const HS=window.DeckHubSetup,config=HS.withScan(RobotConfig.parse(xml),portals),own=Object.values(RobotConfig.IMU_TAGS),hubs=HS.hubsOf(config);
-        return hubImusWas.out=portals.flatMap(p=>(p.modules||[]).filter(m=>RobotConfig.IMU_TAGS[m.imu]&&!config.devices.some(d=>own.includes(d.tag)&&d.module?.portal===p.serial&&d.module?.address===m.address)).map(m=>hubs.ids.find(([,h])=>h.tag==='LynxModule'&&h.address===m.address&&(h.portal||'')===(p.serial||''))?.[0]).filter(Boolean).map(hub=>({hub})));}catch{return [];}},drives:Object.fromEntries(Object.entries(C.drives).map(([k,v])=>[k,v.name])),toConfigure,toCamera:()=>calSelect('camera'),camera:()=>({done:Object.keys(project.calibration?.lens||{}).length>0,here:camHere()}),
+        return hubImusWas.out=portals.flatMap(p=>(p.modules||[]).filter(m=>RobotConfig.IMU_TAGS[m.imu]&&!config.devices.some(d=>own.includes(d.tag)&&d.module?.portal===p.serial&&d.module?.address===m.address)).map(m=>hubs.ids.find(([,h])=>h.tag==='LynxModule'&&h.address===m.address&&(h.portal||'')===(p.serial||''))?.[0]).filter(Boolean).map(hub=>({hub})));}catch{return [];}},drives:Object.fromEntries(Object.entries(C.drives).map(([k,v])=>[k,v.name])),driveOffered:C.driveOffered,toConfigure,toCamera:()=>calSelect('camera'),camera:()=>({done:Object.keys(project.calibration?.lens||{}).length>0,here:camHere()}),
     // The chassis picked here is Simulate's: its drivetrain, and the names of its drive motors.
     // A wheel's motor, checked by itself in Electronics: which way it is mounted goes to Setup, and Mechanisms takes the wheel as checked. The wheels together are checked again there.
     setWheel:(key,answer)=>wheelChecked(key,answer),
-    setChassis:({devices})=>{if(!sampleOn()&&devices)chassisToSimulate(devices);},project:()=>sampleOn()?sampleProject():project,readout:()=>sampleOn()?sampleRobot().readout:project.controller==='ftc'?configReadout():[],config:()=>sampleOn()?sampleRobot().name:project.calibration?.hub?.name||setupRead?.active?.name||'',save:()=>sampleOn()?linksCal?.refresh():calSave()}):null;
+    setChassis:({type,devices})=>{if(sampleOn())return;if(type&&type!==project.robot.drivetrain){const sel=$('#sim-drivetrain');sel.value=type;sel.dispatchEvent(new Event('change'));}if(devices)chassisToSimulate(devices);},project:()=>sampleOn()?sampleProject():project,readout:()=>sampleOn()?sampleRobot().readout:project.controller==='ftc'?configReadout():[],config:()=>sampleOn()?sampleRobot().name:project.calibration?.hub?.name||setupRead?.active?.name||'',save:()=>sampleOn()?linksCal?.refresh():calSave()}):null;
   // Mechanisms starts with the chassis Simulate describes, checked on the real robot with Electronics' links (ui/sim-chassis-cal.js).
   // A Java file goes to the robot the way Send to robot's code does: saved in OnBot Java and built there.
   const sendSources=files=>{
