@@ -24,6 +24,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await picture.waitFor();
     await row('wheels','now').waitFor();
     await page.locator('[data-run-wheels] [data-grade=testing]').first().waitFor();
+    const heading=page.locator('#hardware-run-title');
+    assert.equal(await heading.innerText(),'Motor and encoder response');
+    assert.ok((await heading.boundingBox()).y>=(await picture.boundingBox()).y+(await picture.boundingBox()).height-1);
     const original=await picture.elementHandle(),before=await picture.boundingBox();
     await page.locator('[data-run-wheels] [data-grade=dead]').first().waitFor({timeout:85000});
     assert.ok(await original.evaluate(el=>el.isConnected&&el===document.querySelector('[data-run-still] canvas')));
@@ -53,7 +56,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await row('wheels').getByRole('button',{name:'Motor and encoder response',exact:true}).click();
     const details=page.locator('[data-fca-detail-view=wheels]:visible');
     const replay=page.locator('[data-run-still].reviewing:visible');
-    await replay.waitFor();assert.equal(await replay.locator('[data-grade=dead]').count(),2);
+    await replay.waitFor();assert.ok(await heading.isHidden());assert.equal(await replay.locator('[data-grade=dead]').count(),2);
     assert.equal(await replay.locator('[data-grade=free]').count(),2);
     await expand.click();await full.waitFor();
     assert.equal(await full.locator('svg [data-location][data-grade=dead] rect').count(),2);

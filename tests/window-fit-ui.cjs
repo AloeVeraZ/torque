@@ -113,6 +113,7 @@ function check(along){
           const preview=await page.locator('[data-run-still]').boundingBox();
           if(!preview||Math.abs(preview.width-preview.height)>1||preview.y+preview.height>pane.y+pane.height+1)
             problems.push(`${W}×${H} ${label}: the idle wheel preview must be square and fully visible`);
+          if(await page.locator('#hardware-run-title').isVisible())problems.push(`${W}×${H} ${label}: the preview has a title while idle`);
         }
         if(W===1280&&H===718)await page.screenshot({path:path.join(out,`${label.replace(/[^a-z]+/gi,'-').toLowerCase()}.png`)});}}
     assert.deepEqual(problems,[],'every screen fits the window');
@@ -139,6 +140,7 @@ function check(along){
     // Leaving the current check to inspect the checklist must keep Stop in reach.
     await click('[data-robot-section=chassis]');await click('#cal-imucal [data-fca=start]');
     const stop=page.locator('#cal-imucal [data-fca=stop]');await stop.waitFor();
+    const runTitle=page.locator('#hardware-run-title');await runTitle.waitFor();
     for(const [width,height] of [[1024,600],[800,600],[360,480]]){
       await page.setViewportSize({width,height});
       await page.locator('#cal-imucal [data-phase=turn]').evaluate(el=>el.scrollIntoView({block:'center'}));
@@ -152,6 +154,7 @@ function check(along){
       }),'Stop is reachable while reading run progress at '+width+'×'+height);
     }
     await stop.click();await page.locator('#cal-imucal [data-state=stopped]').waitFor();
+    assert.equal(await runTitle.isVisible(),false,'the preview title clears when the run stops');
     await click('#cal-imucal [data-fca-rerun=checks]');
     const found=page.locator('[data-run-found]');await found.locator('[data-fca-results]').waitFor();
     assert.ok(await found.evaluate(el=>el.clientHeight>=el.scrollHeight-1),'narrow screens show the completed measurements');
