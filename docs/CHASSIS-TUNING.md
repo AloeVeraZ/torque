@@ -50,7 +50,7 @@ Calibrate → Robot → Chassis tuning runs a swerve's own steps, in order. Each
 
 | Step | What you do | What Torque does and keeps |
 | --- | --- | --- |
-| Find each module's encoder | Keep clear of the modules. | On a swerve with an encoder on each output shaft, Torque turns each steering servo a little in turn and watches which analog input changes. It pairs each encoder with its module. A swapped, missing or shared encoder is reported by module. |
+| Find each module's encoder | Keep clear of the modules. | On a swerve with an encoder on each output shaft, Torque turns each module a little in turn (its steering servo, or both motors of a differential module) and watches which analog input changes. It pairs each encoder with its module. A swapped, missing or shared encoder is reported by module. |
 | Point the wheels straight | Turn each module by hand until its wheel points straight ahead, all the same way round (bevel gears on the same side), then confirm. | With an encoder, each encoder's reading is that module's zero. With position servos, Torque keeps each servo's position with the wheel straight. |
 | Steering directions | Watch each module as Torque turns it a quarter turn left, then right, and say which way it went. | Which way each servo turns its module, and which way each encoder counts. |
 | Steering tune | Keep clear while Torque turns each module back and forth, about two minutes a module. | Continuous servos with an encoder only: each module's steering loop, measured (how late a command shows, the least power that turns it, its speed). Position servos have no loop to tune. |
