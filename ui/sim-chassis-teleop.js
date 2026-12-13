@@ -491,7 +491,7 @@
     if(cmd.lock)for(let i=0;i<n;i++)targets[i]=Math.atan2(pods[i].y,pods[i].x)*180/Math.PI;
     for(let i=0;i<n;i++){let error=wrapDeg((targets[i]||0)-(angles[i]||0)),wheel=moving&&!cmd.lock?speed[i]/top:0,flip=Math.abs(error)>95;
       // A position servo's pod: sent the short way inside its travel (error is then how far it still turns, not wrapped).
-      if(isPositional(pods[i])&&pods[i].range>0){const a=servoAim(pods[i],targets[i]||0,angles[i]||0);error=a.angle-(angles[i]||0);out.push({target:targets[i]||0,error,power:wheel*a.wheel*Math.cos(error*Math.PI/180),flipped:a.wheel<0});continue;}
+      if(isPositional(pods[i])&&pods[i].range>0&&Number.isFinite(pods[i].straight)&&Math.abs(pods[i].servoSense)===1){const a=servoAim(pods[i],targets[i]||0,angles[i]||0);error=a.angle-(angles[i]||0);out.push({target:targets[i]||0,error,power:wheel*a.wheel*Math.cos(error*Math.PI/180),flipped:a.wheel<0});continue;}
       if(!flip&&Math.abs(error)>=85){const end=wrapDeg(targets[i]||0);flip=end<=-90||end>90;}
       if(flip){error-=Math.sign(error)*180;wheel=-wheel;}
       out.push({target:targets[i]||0,error,power:wheel*Math.cos(error*Math.PI/180),flipped:flip});}
