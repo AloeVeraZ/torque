@@ -173,11 +173,14 @@
   // Where each IMU and odometry sensor sits and which way it faces (DeckSensorPlace.sanitize; kept as it came without it).
   function sensorPlace(raw){const P=globalThis.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null);if(P){const v=P.sanitize(raw);return Object.keys(v).length?v:null;}
     try{return raw&&typeof raw==='object'?JSON.parse(JSON.stringify(raw)):null;}catch{return null;}}
-  // Drivetrains with no Strafer kit drawing of their own start plain (the others keep the Strafer they always had).
+  // Drivetrains with no Strafer kit drawing of their own start plain (the others keep the Strafer they always had). A swerve
+  // is never drawn as goBILDA's Strafer, a mecanum kit: with no CAD of its own it is the simple footprint.
   const PLAIN=new Set(['swerve','swerve3','swerve2','coaxSwerve2','diffSwerve3']);
+  const swerveKey=key=>Object.hasOwn(drives,key)&&['swerve','diffSwerve'].includes(familyOf(key).family);
+  const appearanceOf=(look,drive)=>swerveKey(drive)?(look==='custom'?'custom':'plain'):['strafer','plain','custom'].includes(look)?look:PLAIN.has(drive)?'plain':'strafer';
   function robot(raw={},controller){if(RETIRED[raw.drivetrain])raw={...raw,drivetrain:RETIRED[raw.drivetrain]};const own=devices(raw.devices),odo=odometry(raw.odometry),wire=wiring(raw.wiring),place=sensorPlace(raw.sensorPlace);return {drivetrain:Object.hasOwn(drives,raw.drivetrain)?raw.drivetrain:'mecanum',wheelPos:wheelPos(raw.wheelPos),intakeIn:intake(raw),...(finite(raw.driveTicksPerIn)&&raw.driveTicksPerIn>0&&raw.driveTicksPerIn<100000?{driveTicksPerIn:raw.driveTicksPerIn}:{}),
     length:positive(raw.length,17.56),width:positive(raw.width,17.79),heightIn:positive(raw.heightIn,12),massLb:positive(raw.massLb,9.41),driveRpm:positive(raw.driveRpm,312),wheelDiameterMm:positive(raw.wheelDiameterMm,104),driveAmps:current(raw.driveAmps,controller),driveStyle:raw.driveStyle==='field'?'field':'robot',...hubMounting(raw),
-    appearance:['strafer','plain','custom'].includes(raw.appearance)?raw.appearance:PLAIN.has(raw.drivetrain)?'plain':'strafer',...(Object.keys(own).length?{devices:own}:{}),...(Object.keys(odo).length?{odometry:odo}:{}),...(wire?{wiring:wire}:{}),...(place?{sensorPlace:place}:{})};}
+    appearance:appearanceOf(raw.appearance,raw.drivetrain),...(Object.keys(own).length?{devices:own}:{}),...(Object.keys(odo).length?{odometry:odo}:{}),...(wire?{wiring:wire}:{}),...(place?{sensorPlace:place}:{})};}
   // A robot imported from CAD (appearance custom) collides as its chassis only: length × width.
   const chassisHitbox=r=>r?.appearance==='custom';
   function footprint(raw){const r=robot(raw);return {front:r.length/2+(chassisHitbox(r)?0:r.intakeIn),rear:r.length/2,half:r.width/2};}

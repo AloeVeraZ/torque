@@ -33,8 +33,14 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/swerve-
     assert.deepEqual(await page.locator('#sim-drive-family option').allTextContents(),['Mecanum','Swerve']);
     assert.equal(await page.locator('#sim-drive-count-box').isHidden(),true);assert.equal(await page.locator('#sim-drive-enc-box').isHidden(),true);
     assert.equal(await parts(),'4 drive motors.');
+    // The robot drawn as goBILDA's Strafer while it is mecanum: a swerve is never drawn so.
+    await page.evaluate(()=>{const s=document.querySelector('#sim-appearance');s.value='strafer';s.dispatchEvent(new Event('change'));});
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.appearance==='strafer');
+    await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis"]');
     // Swerve: four coaxial modules, each with an Axon's feedback wire, until the team says otherwise.
     await page.selectOption('#sim-drive-family','swerve');await drive('coaxSwerve');
+    assert.equal((await project()).robot.appearance,'plain','a swerve with no CAD is the simple footprint');
+    {const o=page.locator('#sim-appearance option[value="strafer"]');assert.equal(await o.isDisabled(),true);assert.match(await o.getAttribute('title'),/Strafer is a mecanum kit/);}
     assert.deepEqual(await page.locator('#sim-drive-count option').evaluateAll(l=>l.map(o=>o.value)),['2','3','4']);assert.equal(await page.inputValue('#sim-drive-type'),'coaxial');
     assert.equal(await page.isChecked('#sim-drive-enc'),true);assert.equal(await page.inputValue('#sim-drive-enc-model'),'axon-feedback');
     assert.equal(await page.locator('#sim-wheel-type-box').isHidden(),true,'Mecanum wheels is for mecanum');assert.equal(await page.locator('#sim-rpm').isVisible(),true);assert.equal(await page.locator('#sim-wheel').isVisible(),true);

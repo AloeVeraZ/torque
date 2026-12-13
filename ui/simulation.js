@@ -1929,7 +1929,7 @@ public class MyAuto implements DeckAutonomous {
     project.robotPreset=null;project.customRobot=null;model=null;modelPreview?.dispose();modelPreview=null;save();presetPanel();robotPanel();mechanismsPanel();changed('robot');
     setupSteps();await placeModel();refreshAll();reload();}
   // Custom robot: the same robot (its CAD or bundled chassis, joints, wiring and mechanisms) with every setting open to change.
-  function customRobot(){project.robotPreset=null;project.robot.appearance=project.model?'custom':builtins.has(project.robot.appearance)?project.robot.appearance:'plain';$('#sim-appearance').value=project.robot.appearance;save();presetPanel();mechanismsPanel();robotPanel();void placeModel();reload();}
+  function customRobot(){project.robotPreset=null;project.robot.appearance=project.model?'custom':builtins.has(project.robot.appearance)&&!(project.robot.appearance==='strafer'&&swerveDrive())?project.robot.appearance:'plain';$('#sim-appearance').value=project.robot.appearance;save();presetPanel();mechanismsPanel();robotPanel();void placeModel();reload();}
   for(const b of $$('[data-preset]'))b.onclick=()=>void choosePreset(b.dataset.preset);
   // A preset in a setup already set up (its own CAD, mechanisms or route) asks first: open the preset's own setup, or put
   // the preset in this one (its custom robot is kept to come back to). In a preset's built-in setup, it opens the other's.
@@ -1958,7 +1958,7 @@ public class MyAuto implements DeckAutonomous {
       await unpackCad(raw,project);unpackDevices(raw);
       save();refreshAll();await placeModel();reload();status('#start-status',`Loaded the robot from ${file.name} into this setup.`);}
   function robotPanel(committed=false){
-    wheelTypePanel();
+    wheelTypePanel();appearanceOptions();
     $('#sim-confirm-measurements').hidden=!project.needsCad||!!project.model;
     const r=project.robot;for(const [id,value] of Object.entries({'#sim-drivetrain':r.drivetrain,'#sim-length':r.length,'#sim-width':r.width,'#sim-height':r.heightIn,'#sim-mass':r.massLb,'#sim-rpm':r.driveRpm,'#sim-wheel':r.wheelDiameterMm,'#sim-drive-style':r.driveStyle,'#sim-appearance':r.appearance,'#sim-localization':project.sensors.localization,'#sim-maxspeed':project.tuning.maxPathSpeed??.8}))inputValue(id,value,committed);
     const f=geometry().footprint,hitbox=C.chassisHitbox(r)?`Hitbox: the chassis, ${(f.front+f.rear).toFixed(2)} × ${(f.half*2).toFixed(2)} in.`:`Hitbox: ${f.front.toFixed(2)} in front, ${f.rear.toFixed(2)} in rear, ${f.half.toFixed(2)} in each side.`;let text='';
@@ -1995,7 +1995,9 @@ public class MyAuto implements DeckAutonomous {
   }
   // Bundled chassis CAD is only in personal local builds; public releases show the plain footprint.
 
-  function appearanceOptions(){for(const o of $('#sim-appearance').options)if(o.value==='strafer'){o.disabled=!builtins.has(o.value);o.textContent=o.textContent.replace(/ \(not included in this build\)$/,'')+(o.disabled?' (not included in this build)':'');}}
+  // goBILDA's Strafer is a mecanum kit: a swerve is never drawn as one (DeckSimConfig.robot makes it the simple footprint).
+  function swerveDrive(){return ['swerve','diffSwerve'].includes(C.familyOf(project.robot.drivetrain).family);}
+  function appearanceOptions(){const swerve=swerveDrive();for(const o of $('#sim-appearance').options)if(o.value==='strafer'){const missing=!builtins.has(o.value);o.disabled=missing||swerve;o.title=swerve?'The goBILDA Strafer is a mecanum kit, so a swerve robot is drawn as a simple footprint or from its own CAD.':'';o.textContent=o.textContent.replace(/ \(not included in this build\)$/,'')+(missing?' (not included in this build)':'');}}
   if(native&&typeof api.simFile==='function')void api.simFile('assets').then(a=>{builtins=new Set(a.robots);Object.assign(window.DeckFieldArt.available,a.fields);appearanceOptions();void placeModel();}).catch(()=>{});
   const chassisFor=drive=>{const id=drive==='mecanum'?'strafer':'plain';return builtins.has(id)?id:'plain';};
   // Another drivetrain. A swerve keeps its choice of an encoder on each module's output shaft (and that encoder's model)
@@ -3053,7 +3055,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   }
   // Switching to measured numbers starts from the worked-out ones.
   $('#sim-timed-measured').onchange=e=>{if(e.target.checked){Object.assign(project.timing,info?.timing?{forwardSpeed:info.timing.forwardSpeed,strafeSpeed:info.timing.strafeSpeed,startup:info.timing.startup,stopping:info.timing.stopping,strafeStopping:info.timing.strafeStopping}:{});project.timing.source='measured';}else project.timing.source='robot';save();robotPanel();reload();};
-  $('#sim-appearance').onchange=e=>{project.robot.appearance=e.target.value;project.needsCad=false;if(e.target.value!=='custom')project.model=null;if(e.target.value==='strafer')project.robot.drivetrain='mecanum';settle();robotPanel();void placeModel();};
+  $('#sim-appearance').onchange=e=>{if(e.target.value==='strafer'&&swerveDrive()){e.target.value=project.robot.appearance;return;}project.robot.appearance=e.target.value;project.needsCad=false;if(e.target.value!=='custom')project.model=null;if(e.target.value==='strafer')project.robot.drivetrain='mecanum';settle();robotPanel();void placeModel();};
   $('#sim-use-measurements').onclick=()=>{project.needsCad=false;save();robotPanel();setupPanel();stageMarks();$('[data-setup-page=robot] .sim-setup-nav .primary')?.focus();};
   const M=()=>window.DeckRobotModel,modelCache=new Map(),LIGHT_TRIANGLES=400000;
   async function three(){await script('vendor/three-view.js');await script('sim-robot-model.js');}

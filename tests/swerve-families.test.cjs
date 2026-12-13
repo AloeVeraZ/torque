@@ -25,6 +25,12 @@ test('every family and option is one drivetrain key, and the keys that were ther
   for(const key of ['tank','tank2','xdrive','kiwi','unknown'])assert.equal(C.driveOffered(key),false,key);
   for(const k of Object.keys(C.drives))assert.equal(C.robot({drivetrain:k},'ftc').drivetrain,k,k+' is kept as it is saved');});
 
+test('a swerve is never drawn as goBILDA’s Strafer (a mecanum kit): with no CAD it is the simple footprint',()=>{
+  for(const k of Object.keys(C.drives).filter(k=>['swerve','diffSwerve'].includes(C.familyOf(k).family))){
+    assert.equal(C.robot({drivetrain:k},'ftc').appearance,'plain',k);assert.equal(C.robot({drivetrain:k,appearance:'strafer'},'ftc').appearance,'plain',k+' saved as the Strafer');
+    assert.equal(C.robot({drivetrain:k,appearance:'custom'},'ftc').appearance,'custom',k+' keeps its own CAD');}
+  assert.equal(C.robot({drivetrain:'mecanum'},'ftc').appearance,'strafer');assert.equal(C.robot({drivetrain:'mecanum',appearance:'plain'},'ftc').appearance,'plain');});
+
 test('a saved butterfly drivetrain, which is no longer offered, loads as mecanum',()=>{
   assert.equal(C.drives.butterfly,undefined);assert.ok(!C.FAMILIES.some(f=>f.id==='butterfly'));
   assert.equal(C.robot({drivetrain:'butterfly'},'ftc').drivetrain,'mecanum');assert.equal(C.robot({drivetrain:'hdrive'},'ftc').drivetrain,'xdrive');});
