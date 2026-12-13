@@ -38,7 +38,7 @@ How the encoders are wired:
 - The original REV Through Bore Encoder (REV-11-1271) is incremental only on FTC: it plugs into a motor port's encoder input, and the FTC control system does not read its absolute output.
 - A Control Hub has 4 analog ports, one for each module of a 4-module swerve.
 
-On a differential swerve without an output-shaft encoder, the module angle would come from its two motors' encoders, which are relative: the wheels must point straight before every run. Torque does not write TeleOp or autonomous code for a differential swerve yet. You can plan and simulate its routes.
+On a differential swerve without an output-shaft encoder, the module angle comes from its two motors' encoders, which count from where the module pointed when the robot's code started: every wheel must point straight ahead before INIT, and the Driver Station says so. Torque writes a differential swerve's TeleOp and autonomous once Calibrate → Robot → Chassis tuning has measured every module: Point the wheels straight (with encoders), Steering directions, Tune the steering and Wheel directions (see [Swerve: Chassis tuning](CHASSIS-TUNING.md#swerve-chassis-tuning)).
 
 FTC rule R503 allows 8 motors and 8 servos this season. A 4-module coaxial swerve uses 4 motors and 4 servos. A 4-module differential swerve uses all 8 motors, so it leaves no motor for any mechanism, and every motor encoder input is taken.
 
