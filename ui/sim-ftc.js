@@ -34,7 +34,8 @@
     // The robot's own names for these devices (Setup → Robot controller, or picked from its configuration), and drive
     // motors set to turn the other way. mount is the physical truth the virtual Control Hub drives: -1 is REVERSE.
     const own=robot.devices||{},named=(key,fallback)=>own[key]?.name||fallback;
-    const motors=sw?Object.fromEntries(sw.pods.map((q,i)=>['pod'+i,{name:q.drive,mount:q.reversed?-1:1}])):Object.fromEntries(Object.entries(drivetrain==='tank2'?DIFF:MOTORS).map(([key,m])=>[key,{name:named(key,m.name),mount:typeof own[key]?.reversed==='boolean'?(own[key].reversed?-1:1):m.mount}]));
+    // A differential swerve's motors: every module's drive motor, then every module's second motor, all forward as Chassis tuning ran them.
+    const motors=sw?Object.fromEntries(steered.differential?[...sw.pods.map((q,i)=>['pod'+i,{name:q.drive,mount:1}]),...sw.pods.map((q,i)=>['podB'+i,{name:q.second,mount:1}])]:sw.pods.map((q,i)=>['pod'+i,{name:q.drive,mount:q.reversed?-1:1}])):Object.fromEntries(Object.entries(drivetrain==='tank2'?DIFF:MOTORS).map(([key,m])=>[key,{name:named(key,m.name),mount:typeof own[key]?.reversed==='boolean'?(own[key].reversed?-1:1):m.mount}]));
     // Odometry as mounted (Setup → Robot controller → Odometry): pod positions and directions, the Pinpoint's pod
     // offsets, directions and pod type, and the OTOS's position, rotation and scalars.
     // Every place measured from the point the robot turns about (DeckSimConfig.turnCentre), as the localizers take them.
@@ -242,7 +243,7 @@ public final class Constants {
   // A Pinpoint's status when it answers. With no pods plugged in it never says READY: goBILDA's driver reports the pods it
   // cannot find first (FAULT_NO_PODS_DETECTED, its LED purple), so a Pinpoint alone is answering when it says that.
   const PINPOINT_ANSWERS=['READY','FAULT_NO_PODS_DETECTED','FAULT_X_POD_NOT_DETECTED','FAULT_Y_POD_NOT_DETECTED'];
-  function robotDrive(h,options){const motors=Object.entries(h.drive.motors),pods=h.pods,kind=h.drive.kind,pp=h.pinpointMount,ot=h.otosMount,sw=kind==='swerve'?h.drive.steered:null,ps=!!sw?.positional;
+  function robotDrive(h,options){const motors=Object.entries(h.drive.motors),pods=h.pods,kind=h.drive.kind,pp=h.pinpointMount,ot=h.otosMount,sw=kind==='swerve'?h.drive.steered:null,ps=!!sw?.positional,ds=!!sw?.differential,N=ds?sw.n:0;
     // Calibrate's IMU tuning found the Pinpoint alone counts a turn to the left as a turn to the right (options.turn: DeckChassisCal's turn()).
     const back=!!h.pinpointImu&&options?.turn?.backwards===true;
     // IMU only ("motors only"): nothing measures how far it went, so that is taken from what it was told to do and for how long, at the speeds Setup gives the robot. Only the heading is measured.
@@ -262,7 +263,11 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 ${[...new Set(extra)].sort().map(i=>`import ${i};\n`).join('')}/** Motor names and directions, wheel gearing, the Control Hub's mounting and the odometry come from Torque's settings
  * (Setup → Robot controller); the guided check TeleOp finds the directions and odometry offsets on the robot.
- * Gains measured in simulation are starting values.${driveReference?' Forward and strafe scales come from measured marked travel.':''}${ps?`
+ * Gains measured in simulation are starting values.${driveReference?' Forward and strafe scales come from measured marked travel.':''}${ds?`
+ * A differential swerve: each module's two motors turn it together and roll its wheel against each other. Each module is
+ * turned to the way the robot should move there by its own steering loop, as Tune the steering measured it, taking the
+ * shortest way (turning, or staying and rolling its wheel backwards), as in Torque TeleOp.${sw.bare?` A module without an
+ * encoder counts its angle from its motors from where it pointed at INIT, so every wheel must point straight ahead then.`:''}`:ps?`
  * A swerve whose pods position servos steer: every servo is sent to the position that points its pod the way the robot
  * should move there, from where Calibrate found its wheel straight, taking the shortest way (turning, or staying and
  * running its motor backwards) inside the servo's travel, as in Torque TeleOp. Nothing measures a pod: it is taken to
@@ -270,7 +275,19 @@ ${[...new Set(extra)].sort().map(i=>`import ${i};\n`).join('')}/** Motor names a
  * A swerve: every pod is turned to the way the robot should move there by its own steering loop, as Calibrate tuned it
  * on the robot, taking the shortest way (turning, or staying and running its motor backwards), as in Torque TeleOp.`:''} */
 public final class RobotDrive implements Drivetrain, Localizer {
-${ps?`${sw.constants.join('\n')}
+${ds?`${sw.constants.join('\n')}
+
+${sw.steer.join('\n')}
+
+    /** Each module's two motors (drive[i] is motors[i], second[i] is motors[${N} + i]) and its absolute encoder where it has one. */
+    private final DcMotorEx[] drive = new DcMotorEx[${N}], second = new DcMotorEx[${N}];
+    private final AnalogInput[] encoder = new AnalogInput[${N}];
+    /** Each module: where it should point and where it points now (degrees, left is positive), its motors' common count at INIT,
+     *  and for how long it has been told to turn without turning. */
+    private final double[] target = new double[${N}], podAngle = new double[${N}], atInit = new double[${N}], stillFor = new double[${N}], stillAt = new double[${N}];
+    private double podRadius = 1e-6, steerTime = -1;
+    private boolean podsRead;
+`:ps?`${sw.constants.join('\n')}
 
 ${sw.steer.join('\n')}
 
@@ -309,7 +326,16 @@ ${h.drive.comp?`    private static final double[] DRIVE_KS = {${h.drive.comp.kS.
     double limit=${n(.6)};
     private MotionState state=MotionState.ofVelocity(Pose.zero(),Velocity.zero());
     public RobotDrive(HardwareMap map) {
-${ps?`        for (int i = 0; i < motors.length; i++) {
+${ds?`        for (int i = 0; i < ${N}; i++) {
+            drive[i] = map.get(DcMotorEx.class, DRIVE[i]); second[i] = map.get(DcMotorEx.class, SECOND[i]);
+            // Both forward, as Chassis tuning ran them: DIFF_STEER and DIFF_DRIVE say which way each one goes.
+            drive[i].setDirection(DcMotorSimple.Direction.FORWARD); second[i].setDirection(DcMotorSimple.Direction.FORWARD);
+            motors[i] = drive[i]; motors[${N} + i] = second[i];
+            if (HAS_ENCODER[i]) encoder[i] = map.get(AnalogInput.class, ENCODER[i]);
+            // A module without an encoder counts its angle from here, INIT: its wheel must point straight ahead now.
+            atInit[i] = (drive[i].getCurrentPosition() + second[i].getCurrentPosition()) / 2.0;
+            podRadius = Math.max(podRadius, Math.hypot(POD_X[i], POD_Y[i]));
+        }`:ps?`        for (int i = 0; i < motors.length; i++) {
             motors[i] = map.get(DcMotorEx.class, DRIVE[i]); motors[i].setDirection(DRIVE_REVERSED[i] ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);
             steer[i] = map.get(Servo.class, STEER[i]); unknown[i] = DEGREES_PER_POSITION[i] / SERVO_DEGREES_A_SECOND[i];
             podRadius = Math.max(podRadius, Math.hypot(POD_X[i], POD_Y[i]));
@@ -355,7 +381,9 @@ ${pods.map((p,i)=>`        pods[${i}]=map.get(DcMotorEx.class,${javaString(p.nam
         if(otos!=null)otos.setPosition(new SparkFunOTOS.Pose2D(p.x(),p.y(),p.heading()));
         state=MotionState.ofVelocity(p,Velocity.zero());
     }
-${sw&&!ps?`    /** Where each pod points now: its absolute encoder, from the reading with the wheel straight. */
+${ds?`    /** Where each module points now: its encoder, or its motors' common count against the count at INIT. */
+    private void readPods(){for(int i=0;i<${N};i++)podAngle[i]=angleOf(i,HAS_ENCODER[i]?encoder[i].getVoltage():0,(drive[i].getCurrentPosition()+second[i].getCurrentPosition())/2.0,atInit[i]);podsRead=true;}
+`:sw&&!ps?`    /** Where each pod points now: its absolute encoder, from the reading with the wheel straight. */
     private void readPods(){for(int i=0;i<podAngle.length;i++)podAngle[i]=ENCODER_SIGN[i]*(encoder[i].getVoltage()-ZERO_VOLTS[i])/VOLTS_PER_TURN*360.0;podsRead=true;}
 `:''}    public void update(){
         ${sw&&!ps?'readPods();':''}double now=clock.seconds(),dt=now-lastTime;if(dt<=0)return;lastTime=now;Pose p=state.pose(),next;
@@ -373,7 +401,12 @@ ${h.pinpointImu?`        // The Pinpoint alone uses its IMU even without pods.${
         }
         else if(otos!=null){SparkFunOTOS.Pose2D q=otos.getPosition();next=new Pose(q.x,q.y,q.h);}
         else {
-${sw?`            // Each wheel rolled along the way its pod points; less what turning on the spot gives a pod out where it is, the
+${ds?`            // Each wheel rolled along the way its module points: its motors' counts against each other, (drive - second) / 2, at
+            // Setup's wheel and motor (nominal counts an inch, not measured); less what turning on the spot gives a module out where
+            // it is, the modules together say how far the robot went.
+            double forward=0,left=0;
+            for(int i=0;i<${N};i++){int a=drive[i].getCurrentPosition(),b=second[i].getCurrentPosition();double d=DIFF_DRIVE[i]*((a-before[i])-(b-before[${N}+i]))/2.0*${n(1/h.drive.ticksPerInch)},r=Math.toRadians(podAngle[i]);before[i]=a;before[${N}+i]=b;forward+=d*Math.cos(r)+POD_Y[i]*dh;left+=d*Math.sin(r)-POD_X[i]*dh;}
+            forward/=${N};left/=${N};`:sw?`            // Each wheel rolled along the way its pod points; less what turning on the spot gives a pod out where it is, the
             // pods together say how far the robot went.
             double forward=0,left=0;
             for(int i=0;i<motors.length;i++){int ticks=motors[i].getCurrentPosition();double d=(ticks-before[i])*${n(1/h.drive.ticksPerInch)},a=Math.toRadians(podAngle[i]);before[i]=ticks;forward+=d*Math.cos(a)+POD_Y[i]*dh;left+=d*Math.sin(a)-POD_X[i]*dh;}
@@ -396,7 +429,31 @@ ${pods.length?`            double[] pod=new double[pods.length];for(int i=0;i<po
             throw new IllegalStateException("Position sensor jumped");
         state=MotionState.ofVelocity(next,new Velocity((next.x()-p.x())/dt,(next.y()-p.y())/dt,DeckFollower.angle(next.heading()-p.heading())/dt));
     }
-${ps?`    public void drive(DrivePowers p,boolean manual){
+${ds?`    public void drive(DrivePowers p,boolean manual){
+        double now=clock.seconds(),dt=steerTime<0?0.013:Math.max(0.001,Math.min(0.1,now-steerTime));steerTime=now;if(!podsRead)readPods();podsRead=false;
+        double forward=p.forward(),left=p.strafe(),turn=p.turn(),top=1;double[] speed=new double[${N}];
+        // A command too small to move the robot leaves the modules where they point, so they do not hunt while it holds still.
+        boolean moving=limit>0&&(Math.hypot(forward,left)>0.03||Math.abs(turn)>0.03);
+        // Each module goes the way the robot is moving there: the drive, plus the turn about the middle.
+        for(int i=0;i<${N};i++){double vx=forward-turn*POD_Y[i]/podRadius,vy=left+turn*POD_X[i]/podRadius;speed[i]=Math.hypot(vx,vy);if(moving)target[i]=Math.toDegrees(Math.atan2(vy,vx));top=Math.max(top,speed[i]/Math.max(.000001,limit));}
+        for(int i=0;i<${N};i++){
+            double error=target[i]-podAngle[i];error-=360.0*Math.round(error/360.0);double wheel=moving?speed[i]/top:0;
+            // The shortest way to get the wheel pushing where it should: more than a quarter turn away, the wheel rolls
+            // backwards instead and the module turns the short way.
+            boolean flip=Math.abs(error)>95;
+            if(!flip&&Math.abs(error)>=85){double end=target[i]-360.0*Math.round(target[i]/360.0);flip=end<=-90||end>90;}
+            if(flip){error-=Math.signum(error)*180;wheel=-wheel;}
+            double steer=steerPower(i,error);
+            // Told to turn well away from where it points and not turning for STALL_SECONDS: the autonomous stops (its encoder
+            // or a motor's cable is out, or something holds it).
+            if(steer==0||Math.abs(error)<10||Math.abs(podAngle[i]-stillAt[i])>2){stillAt[i]=podAngle[i];stillFor[i]=0;}
+            else if((stillFor[i]+=dt)>STALL_SECONDS)throw new IllegalStateException(MODULE[i]+" module is not turning: check its encoder and motor cables");
+            // A wheel still turning to its angle pushes less, so it does not drag the robot sideways.
+            double[] power=motorPowers(i,steer,wheel*Math.cos(Math.toRadians(error)));
+            drive[i].setPower(power[0]);second[i].setPower(power[1]);
+        }
+    }
+    public void stop(){for(DcMotorEx m:motors)m.setPower(0);steerTime=-1;for(int i=0;i<${N};i++)stillFor[i]=0;}`:ps?`    public void drive(DrivePowers p,boolean manual){
         double now=clock.seconds(),dt=steerTime<0?0.013:Math.max(0.001,Math.min(0.1,now-steerTime));steerTime=now;
         double forward=p.forward(),left=p.strafe(),turn=p.turn(),top=1;double[] speed=new double[motors.length];
         // A command too small to move the robot leaves the pods where they point.
@@ -483,7 +540,9 @@ public class ${options.opModeName} extends LinearOpMode {
         // Each hub reads all its inputs in one go per loop (bulk caching), so sensors and encoders cost no extra time.
         for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
         Path[] legs = ${R}.legs();
-        telemetry.addData("Route", legs.length + " legs");
+        telemetry.addData("Route", legs.length + " legs");${options.straightAtInit?`
+        // A differential swerve module without an encoder counted its angle from where it pointed as INIT was pressed.
+        telemetry.addLine("Every wheel must point straight ahead now. If one does not, press STOP, point it straight, then INIT again.");`:''}
         telemetry.update();
         String phase = "Done";${options.parts?.moves&&options.parts.list.length?`
         int confirm=0;
@@ -2437,7 +2496,7 @@ ${flywheels.length&&velocity?`
     const review=project&&kinematics?routeParts(project,parts,sensorSpecs,list,checked,exporter.legs(route)):{};
     // autoName: what the autonomous shows as on the Driver Station, when the team named it (one line, no quotes).
     if(h.response)tuning={...tuning,...h.response};
-    const options={tuning,turn:nativeTurn(project,turn),packageName,className,opModeName,layoutName:layout.name,autoName:String(autoName||'').replace(/[\r\n\t"\\]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60),setupName,exporter,mechanisms:mech,kinematics,parts,sensorSpecs,sequences:exporter.sequences?.(route)||[]};
+    const options={...(h.drive.steered?.differential&&h.drive.steered.bare?{straightAtInit:true}:{}),tuning,turn:nativeTurn(project,turn),packageName,className,opModeName,layoutName:layout.name,autoName:String(autoName||'').replace(/[\r\n\t"\\]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60),setupName,exporter,mechanisms:mech,kinematics,parts,sensorSpecs,sequences:exporter.sequences?.(route)||[]};
     if(mech)h.mechanisms=mechanismHardware(mech);
     // Older callers export geometry before passing the measured robot tuning. Resolve inherited
     // power here as well, so generated code and the virtual follower use the same default.

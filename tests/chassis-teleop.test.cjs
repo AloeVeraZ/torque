@@ -25,7 +25,7 @@ test('a swerve’s TeleOp carries each pod as calibrated, with no package so eve
   assert.equal(s.split('{').length,s.split('}').length,'braces balance');
   assert.match(T.teleopOf({...kiwi,pods:[pod('frontPod',8,0,{zero:undefined})]}).error,/Point the wheels straight first in Calibrate → Robot → Chassis tuning.*frontPod/);
   assert.match(T.teleopOf({kind:'kiwi',motors:[{key:'front',name:'f'}]}).error,/needs 3 drive motors, but Setup has 1/);
-  assert.match(T.teleopOf({kind:'diffSwerve',motors:[]}).error,/can’t write code for a differential swerve yet.*Simulate.*Setup → Debug/);});
+  assert.match(T.teleopOf({kind:'diffSwerve',motors:[]}).error,/writes a differential swerve’s TeleOp and autonomous from what Calibrate → Robot → Chassis tuning measures on the robot\. Run Chassis tuning first\./);});
 
 // Pods a position servo steers (no encoder on the module's output shaft): sent to positions, kept inside the servo's travel.
 const spod=(drive,x,y,more={})=>({label:drive,drive,reversed:false,steer:'servo',servo:drive+'S',x,y,straight:.5,servoSense:1,range:315,speed:430,...more});

@@ -148,7 +148,7 @@ test('where the robot stands when START is pressed is the start: the IMU, the en
 
 test('a swerve gets an autonomous only once Calibrate has its pods, and the others keep theirs',()=>{
   assert.throws(()=>F.hardware(robot,'encoders'),/Do Chassis tuning first/);
-  for(const d of ['diffSwerve','diffSwerve3','diffSwerve2'])assert.throws(()=>F.hardware({...robot,drivetrain:d},'encoders'),/can’t write code for a differential swerve yet/);
+  for(const d of ['diffSwerve','diffSwerve3','diffSwerve2'])assert.throws(()=>F.hardware({...robot,drivetrain:d},'encoders'),/differential swerve’s TeleOp and autonomous from what Calibrate → Robot → Chassis tuning measures/);
   assert.throws(()=>F.hardware(robot,'encoders',{kind:'swerve',pods:[{...swerve.pods[0],zero:undefined}]}),/Point the wheels straight first/);
   const h=F.hardware(robot,'encoders',swerve);assert.equal(h.drive.kind,'swerve');assert.deepEqual(Object.values(h.drive.motors).map(m=>[m.name,m.mount]),[['frontM',1],['leftM',1],['rightM',-1]]);
   // A mecanum is written as before, with or without a swerve's description beside it.

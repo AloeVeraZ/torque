@@ -123,7 +123,7 @@ test('a 3-module swerve a motor steers gets its TeleOp: steering motors on brake
   try{execFileSync(javac,['-nowarn','-proc:none','-sourcepath',stubs,'-d',path.join(dir,'out'),file],{stdio:'pipe'});}catch(e){assert.fail('it does not compile:\n'+String(e.stderr||e.message).slice(0,1500));}finally{fs.rmSync(dir,{recursive:true,force:true});}});
 
 test('a differential swerve of any count gets no TeleOp yet, and says why',()=>{
-  for(const kind of ['diffSwerve2','diffSwerve3','diffSwerve'])assert.match(T.teleopOf({kind,motors:[]}).error,/can’t write code for a differential swerve yet.*not yet how far a turn of the motors turns the module/);});
+  for(const kind of ['diffSwerve2','diffSwerve3','diffSwerve'])assert.match(T.teleopOf({kind,motors:[]}).error,/differential swerve’s TeleOp and autonomous from what Calibrate → Robot → Chassis tuning measures/);});
 
 test('Calibrate drives a steering motor as a motor: it stops it with M, skips the servo tuner and needs only the turns',()=>{
   // Calibrate's page as the app runs it, in this test's own process.
