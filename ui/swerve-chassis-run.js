@@ -149,7 +149,8 @@
     for(const pl of pulses){if(stopped())return null;if(pl.phase!=='back')say(++n,outs,modules.find(x=>x.key===pl.module)||{key:pl.module});
       const smp=P.sampler(spans),read=()=>smp.add(withPorts(link.values(),link.latest?.()));read();const off=link.listen?.(()=>read());
       const cmd=a=>a.kind==='servo'?'S':a.kind==='crservo'?'C':'M',on=pl.actuators.map(a=>`${cmd(a)}\t${a.name}\t${a.value}`),zero=pl.actuators.filter(a=>a.kind!=='servo').map(a=>`${cmd(a)}\t${a.name}\t0`);
-      if(pl.resendMs>0)for(let k=0;k<Math.ceil(pl.seconds*1000/pl.resendMs)&&!stopped();k++){for(const l of on)link.send(l);await sleep(pl.resendMs);}
+      // Sent again a little inside resendMs, so a late timer never lets Torque Debug's 300 ms watchdog come near.
+      if(pl.resendMs>0){const every=Math.max(20,pl.resendMs*.8);for(let k=0;k<Math.ceil(pl.seconds*1000/every)&&!stopped();k++){for(const l of on)link.send(l);await sleep(every);}}
       else{for(const l of on)link.send(l);await sleep(pl.seconds*1000);}
       for(const l of zero)link.send(l);await sleep(pl.settle*1000);read();off?.();samples.push(smp.result());}
     link.send('X');if(stopped())return null;const result=P.analyze(mods,pulses,samples,{config,spans});return {result,pairs:withSigns(result,pulses,samples,mods),pulses,samples};}
@@ -180,9 +181,10 @@
     const reversed=m=>{const x=rec().pods?.[m.key];if(host.sim()&&typeof x?.simReversed==='boolean')return x.simReversed;return !!(host.realProject?.()||proj()).robot?.devices?.[m.key]?.reversed;};
     const servoRange=m=>m.steer?.range||servoTravel(host.realProject?.()||proj(),m.steer||{});
     const say=t=>{said=t;const el=box.querySelector('[data-swr-status]');if(el)el.textContent=t;};
-    const stopped=()=>!run||run.stop;
+    // A run ends when Stop is pressed, and on a robot when its readings stop (the hub's watchdog has stopped its outputs).
+    const stopped=()=>{if(!run||run.stop)return true;if(!host.sim()&&!host.debug()?.running?.()){run.stop=true;run.lost=true;send('X');if(asking){const a=asking;asking=null;a.res(null);}return true;}return false;};
     // Re-sends a power every 100 ms for ms milliseconds (Torque Debug lets a power go after 300 ms), then 0.
-    async function pulse(lines,ms,off){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){for(const l of lines)send(l);await sleep(100);}for(const l of off)send(l);}
+    async function pulse(lines,ms,off){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){for(const l of lines)send(l);await sleep(80);}for(const l of off)send(l);}
     // Holds a coaxial module at an angle from straight with Torque Debug's loop (DeckChassisCal.steerLoop), or a position servo there.
     function hold(m,deg){const x=rec().pods?.[m.key]||{};
       if(m.steer?.kind==='servo'){const s=rec().steer?.straight?.[m.steer.name]??.5,pos=Math.max(0,Math.min(1,s+(x.servoSense||1)*deg/servoRange(m)));send(`S\t${m.steer.name}\t${pos.toFixed(4)}`);return true;}
@@ -282,7 +284,7 @@
     const diffSend=(m,s,d=0)=>{const [a,b]=diffPowers(rec().pods?.[m.key],s,d);send(`M\t${m.drive.name}\t${a.toFixed(3)}`);send(`M\t${m.second.name}\t${b.toFixed(3)}`);};
     const diffOff=mods=>{for(const m of mods){send(`M\t${m.drive.name}\t0`);send(`M\t${m.second.name}\t0`);}};
     // A steering share for a time on each module (sent again every 100 ms), then off. share(m) or one number for all.
-    async function diffPulse(mods,share,ms){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){for(const m of mods)diffSend(m,typeof share==='function'?share(m):share);await sleep(100);}diffOff(mods);}
+    async function diffPulse(mods,share,ms){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){for(const m of mods)diffSend(m,typeof share==='function'?share(m):share);await sleep(80);}diffOff(mods);}
     // Holds modules at angles (targets {key: degrees}) with gains {key: gains}, adding a drive share ({key: d}) when asked.
     // Ends once every module has stayed inside its tolerance for a quarter second (untilSettled) or after ms, and stops the
     // motors either way. -> {settled, traces: {key: [[seconds, error]]}}
@@ -367,7 +369,7 @@
       try{for(const row of rows){if(run.stop)break;if(only&&row.id!==only)continue;if(row.skip||row.id==='results')continue;
           const why=blocked(row.id,run.states,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id));if(why){run.states[row.id]={state:'blocked',text:why};if(only)break;continue;}
           run.now=row.id;run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
-          run.states[row.id]=run.stop?{state:'stopped',text:'Stopped.'}:out;keep();paint();}
+          run.states[row.id]=run.stop?{state:'stopped',text:run.lost?'The robot stopped sending readings, so Torque stopped.':'Stopped.'}:out;keep();paint();}
         if(!run.stop&&!only)run.states.results={state:'done'};
       }finally{send('X');const was=run;run=null;asking=null;if(was){if(was.stop)for(const [k,v] of Object.entries(was.states))if(v.state==='now')was.states[k]={state:'stopped',text:'Stopped.'};const r=rec();r.swerveRun={at:new Date().toISOString(),sim:host.sim(),rows:was.states};save();}
         said='';paint();if(was&&!was.stop&&!only)endPopup();}}
