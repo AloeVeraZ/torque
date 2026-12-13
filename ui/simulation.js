@@ -3024,6 +3024,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The stored one-body model, placed in the robot frame for 2D and 3D.
   // A preset whose vendor CAD is in this build (the goBILDA Strafer, NYC FIRST's A301 Swechanum) shows it, with its
   // curated wheel and module animation, in place of its generated model.
+  // The Strafer kit is a mecanum chassis: a swerve with no CAD of its own is drawn from its numbers, with its modules (ui/sim-3d.js).
+  const kitless=()=>C.drives[project.robot.drivetrain]?.engine==='swerve';
   const presetCad=()=>{const cad=PR()?.ROBOTS[project.robotPreset]?.cad;return cad&&builtins.has(cad)?cad:null;};
   // Each preset robot is a saved setup of its own ("Starter Mecanum"), built in: it cannot be deleted or renamed, and
   // opens on its demo route, optimized, ready to run. Clone one to change it freely.
@@ -3065,7 +3067,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(!presetLoading.has(preset))presetLoading.set(preset,presetRobot(preset).catch(e=>status('#start-status',`Could not build the ${MECH.PRESETS[preset].name}: ${e.message}`)).finally(()=>{presetLoading.delete(preset);placeModel.retried=placeModel.missing;placeModel.missing=null;}));
       await presetLoading.get(preset);}
     const seq=placeModel.seq=(placeModel.seq||0)+1;
-    const imported=project.model,builtin=!imported&&builtins.has(project.robot.appearance)?project.robot.appearance:null,identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
+    const imported=project.model,builtin=!imported&&builtins.has(project.robot.appearance)&&!kitless()?project.robot.appearance:null,identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
     const motion=project.controller==='motionmodule'&&(builtin==='strafer'||imported&&(imported.name===window.DeckTestRobot?.NAME||!!PR()?.ofModel(imported)));
     if(!identity||!native){model=null;modelUi();draw();view3d?.setModel(null);return;}
     try{await three();if(model?.id!==identity){model=modelCache.get(identity)||null;if(!model){const data=await api.simFile(builtin?'builtin-model':'model-read',identity);if(!data){if((imported?.name===window.DeckTestRobot?.NAME||PR()?.ofModel(imported))&&placeModel.retried!==identity){placeModel.missing=identity;return placeModel();}throw Error('The saved robot model is missing. Import it again.');}const object=builtin?await M().builtin(data.bytes,data.meta):await M().fromGlb(data.bytes);if(seq!==placeModel.seq)return;model={id:identity,geometry:object,builtin,meta:data.meta};modelCache.set(identity,model);}}

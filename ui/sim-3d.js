@@ -54,10 +54,38 @@ window.DeckSim3D={create(host,options){
     note.textContent=!info?'':info.physics==='3d'?'3D physics':'Flat (2D) physics, shown in 3D';
     lastOverlay='';trailKey='';trailMaterials.themed=false;estimateLine.material.color.copy(color('--warning'));robotModel();warm();schedule();
   }
+  // A swerve's modules as the 3D robot draws them with no CAD (swerveFrame), turned each frame to where the simulator steers them.
+  let pods=null;
   function robotModel(){
-    clear(robotGroup);
-    if(body){const c=body.clone();c.userData.keep=true;robotGroup.add(c);return;}
-    robotGroup.add(mecanumFrame(info?.footprint||{front:10.5,rear:7.5,half:9}));
+    clear(robotGroup);pods=null;
+    // What the robot is drawn as, for the UI tests: its model, a swerve's modules (with their number) or the mecanum frame.
+    if(body){const c=body.clone();c.userData.keep=true;robotGroup.add(c);host.dataset.robot='model';return;}
+    const f=info?.footprint||{front:10.5,rear:7.5,half:9},sw=swerveLayout();
+    if(sw){const g=swerveFrame(f,sw);pods=g.userData.pods;robotGroup.add(g);host.dataset.robot=`swerve ${sw.length}`;}else{robotGroup.add(mecanumFrame(f));host.dataset.robot='mecanum';}
+  }
+  // A swerve's modules where Setup puts them ([{key, x, y}], inches forward and left of the chassis centre), or null for any other drivetrain.
+  function swerveLayout(){const C=window.DeckSimConfig,r=info?.robot;if(!C||!r||C.drives?.[r.drivetrain]?.engine!=='swerve')return null;try{return C.moduleLayout(r);}catch{return null;}}
+  // No CAD on a swerve: a frame and a low deck, and each module as a round housing that stands above the deck with its wheel
+  // under it and a bar on top along the way the wheel rolls. The modules turn as the simulator steers them (frame.modules,
+  // in moduleLayout's order); the ghost keeps them straight.
+  function swerveFrame(f,layout,ghost){
+    const group=new THREE.Group(),len=f.front+f.rear,mid=(f.front-f.rear)/2,list=[];
+    const paint=(token,blend=0)=>ghost?.fill||new THREE.MeshStandardMaterial({color:color(token).lerp(color('--surface'),blend),roughness:.62});
+    const rail=paint('--text',.28),motor=paint('--muted'),deck=paint('--surface'),rubber=paint('--text'),accent=paint('--accent');
+    const part=(parent,geometry,mat,x,y,z,turn)=>{const mesh=new THREE.Mesh(geometry,mat);mesh.position.set(x,y,z);if(turn)mesh.rotation.set(...turn);parent.add(mesh);
+      if(ghost){const edge=new THREE.LineSegments(new THREE.EdgesGeometry(geometry,35),ghost.edge);edge.position.copy(mesh.position);edge.rotation.copy(mesh.rotation);parent.add(edge);}return mesh;};
+    const r=Math.max(.8,Math.min(1.6,f.half*.18)),t=.7*r,span=f.half,up=[Math.PI/2,0,0];
+    // The deck sits low between the rails, so the housings stand out above it.
+    part(group,new THREE.BoxGeometry(len*.9,span*1.8,.16*r),deck,mid,0,r*1.9);
+    for(const side of [-1,1]){part(group,new THREE.BoxGeometry(len,t*.6,r*.7),rail,mid,side*(span-.3*t),r*2.1);part(group,new THREE.BoxGeometry(t*.6,span*2,r*.7),side===1?accent:rail,mid+side*(len/2-t*.3),0,r*2.1);}
+    for(const m of layout){const pod=new THREE.Group();pod.position.set(m.x,m.y,0);group.add(pod);
+      part(pod,new THREE.CylinderGeometry(r,r,t,18),rubber,0,0,r);part(pod,new THREE.CylinderGeometry(.42*r,.42*r,t*1.15,12),motor,0,0,r);
+      part(pod,new THREE.CylinderGeometry(1.3*r,1.3*r,1.6*r,24),motor,0,0,r*2.6,up);
+      part(pod,new THREE.BoxGeometry(2.2*r,.4*r,.2*r),accent,.25*r,0,r*3.5);
+      list.push(pod);}
+    // Two short bars form the forward chevron on the deck, visible from overhead.
+    for(const side of [-1,1])part(group,new THREE.BoxGeometry(.2*len,.38*r,.2*r),accent,mid+len*.12,side*.06*len,r*2.05,[0,0,-side*.7]);
+    group.userData.pods=list;return group;
   }
   // No CAD. Draw a mecanum chassis and its heading within the same collision footprint
   // as the planner. The ghost and the running robot share the same geometry.
@@ -162,7 +190,7 @@ window.DeckSim3D={create(host,options){
   function prepare(){
     overlays();trails();if(video)renderer.shadowMap.needsUpdate=true;
     const t=frame?.truth,p=t||state?.start;if(!robotGroup.children.length)robotModel();
-    if(p){robotGroup.position.set(p.x,p.y,t?.z||0);robotGroup.rotation.set(0,0,p.heading*DEG);window.DeckRobotModel?.animate(robotGroup,frame);if(markers){markers.robot.position.copy(robotGroup.position);markers.robot.rotation.copy(robotGroup.rotation);}}
+    if(p){robotGroup.position.set(p.x,p.y,t?.z||0);robotGroup.rotation.set(0,0,p.heading*DEG);window.DeckRobotModel?.animate(robotGroup,frame);if(pods&&Array.isArray(frame?.modules))pods.forEach((g,i)=>{const a=frame.modules[i];if(Number.isFinite(a))g.rotation.z=a;});if(markers){markers.robot.position.copy(robotGroup.position);markers.robot.rotation.copy(robotGroup.rotation);}}
     markersHost.visible=!!state?.hitboxes;
     const world=frame?.fieldState;
     elementMarkers.visible=markersHost.visible;if(world&&markersHost.visible){const seen=new Set();for(const ball of world.balls){if(['held','stock','scored'].includes(ball.state?.kind))continue;seen.add(ball.id);let line=ballWires.get(ball.id);const radius=Number.isFinite(ball.r)?ball.r:info?.field==='biobuzz'?(ball.color==='yellow'?1.4:1.8):2.5;if(!line){line=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2*radius,2*radius,2*radius)),new THREE.LineBasicMaterial({color:0xff6373,depthTest:false}));line.renderOrder=12;ballWires.set(ball.id,line);elementMarkers.add(line);}line.position.set(ball.pos.x+72,ball.pos.y+72,(ball.z||0)+radius);}for(const [id,line]of ballWires)if(!seen.has(id)){elementMarkers.remove(line);dispose(line);ballWires.delete(id);}}
@@ -207,10 +235,10 @@ window.DeckSim3D={create(host,options){
     holder.traverse(o=>{if(!o.isMesh||o.isInstancedMesh||o.isSkinnedMesh||!o.geometry?.attributes?.position||!shown(o))return;
       const mesh=new THREE.Mesh(o.geometry,Array.isArray(o.material)?o.material.map(fade):fade(o.material));mesh.matrixAutoUpdate=false;mesh.matrix.multiplyMatrices(inv,o.matrixWorld);mesh.frustumCulled=false;group.add(mesh);});
     ghostMaterials=[...made.values()];return group;}
-  function ghostBody(){const f=info?.footprint||{front:9,rear:9,half:9},key=JSON.stringify([body?.uuid||'',f]);if(key===previewKey)return;previewKey=key;
+  function ghostBody(){const f=info?.footprint||{front:9,rear:9,half:9},key=JSON.stringify([body?.uuid||'',f,body?'':info?.robot?.drivetrain||'',body?'':swerveLayout()]);if(key===previewKey)return;previewKey=key;
     clear(previewGroup);for(const m of ghostMaterials)m.dispose();ghostMaterials=[];const look=ghostLook();
     // (A model with nothing to draw, or still loading, falls back to its coarse blocks.)
-    const copy=body?seeThrough(body):null;previewGroup.add(copy?.children.length?copy:body?blocks(body,look):mecanumFrame(f,look));previewGroup.traverse(o=>{o.renderOrder=9;});
+    const copy=body?seeThrough(body):null;const sw=body?null:swerveLayout();previewGroup.add(copy?.children.length?copy:body?blocks(body,look):sw?swerveFrame(f,sw,look):mecanumFrame(f,look));previewGroup.traverse(o=>{o.renderOrder=9;});
     for(const v of Object.values(fx||{}))v.dispose();const accent=new THREE.Color(GHOST),see=o=>new THREE.MeshBasicMaterial({color:accent,transparent:true,depthWrite:false,...o});
     fx={piece:new THREE.SphereGeometry(1.8,10,8),ring:new THREE.RingGeometry(.92,1,48),torus:new THREE.TorusGeometry(2.6,.35,6,20),slab:new THREE.BoxGeometry(1,1,1),
       solid:see({opacity:.45}),glow:see({opacity:.2,side:THREE.DoubleSide}),pulse:see({side:THREE.DoubleSide}),
