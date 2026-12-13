@@ -405,7 +405,7 @@ ${ds?`            // Each wheel rolled along the way its module points: its moto
             // Setup's wheel and motor (nominal counts an inch, not measured); less what turning on the spot gives a module out where
             // it is, the modules together say how far the robot went.
             double forward=0,left=0;
-            for(int i=0;i<${N};i++){int a=drive[i].getCurrentPosition(),b=second[i].getCurrentPosition();double d=DIFF_DRIVE[i]*((a-before[i])-(b-before[${N}+i]))/2.0*${n(1/h.drive.ticksPerInch)},r=Math.toRadians(podAngle[i]);before[i]=a;before[${N}+i]=b;forward+=d*Math.cos(r)+POD_Y[i]*dh;left+=d*Math.sin(r)-POD_X[i]*dh;}
+            for(int i=0;i<${N};i++){int a=drive[i].getCurrentPosition(),b=second[i].getCurrentPosition();double d=ROLL_COUNT_SIGN[i]*((a-before[i])-(b-before[${N}+i]))/2.0*${n(1/h.drive.ticksPerInch)},r=Math.toRadians(podAngle[i]);before[i]=a;before[${N}+i]=b;forward+=d*Math.cos(r)+POD_Y[i]*dh;left+=d*Math.sin(r)-POD_X[i]*dh;}
             forward/=${N};left/=${N};`:sw?`            // Each wheel rolled along the way its pod points; less what turning on the spot gives a pod out where it is, the
             // pods together say how far the robot went.
             double forward=0,left=0;

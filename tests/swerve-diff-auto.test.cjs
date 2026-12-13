@@ -17,11 +17,11 @@ const jdk=()=>fs.existsSync(bin('javac'))&&fs.existsSync(bin('java'))&&fs.exists
 // what Chassis tuning records for it: the module's steering and wheel signs, its encoder's zero and sense, and Tune the
 // steering's diffTune. truth: how the robot really is, so the bench and the record agree (or, to test a refusal, do not).
 const TUNE={kP:.012,kS:.06,maxPower:.5,tolDeg:1.5};
-function project(key,enc,{steer=k=>k%2?-1:1,roll=k=>k===1?-1:1,ticksPerDeg=4,record={}}={}){
+function project(key,enc,{steer=k=>k%2?-1:1,roll=k=>k===1?-1:1,count=()=>1,ticksPerDeg=4,record={}}={}){
   const robot={...C.robot({drivetrain:key},'ftc'),length:16,width:16},mods=C.modulesOf(key).map(m=>m.key);
   if(enc)robot.wiring={...robot.wiring,sensors:mods.map((k,i)=>({id:'e'+i,model:'rev-through-bore-abs',for:'robot.'+k,use:'position',hub:'control',port:i,name:k+'Enc'}))};
   const zero=Object.fromEntries(mods.map((k,i)=>[k+'Enc',+(.4+i*.7).toFixed(2)]));
-  const pods=Object.fromEntries(mods.map((k,i)=>[k,{diffSteer:steer(i),diffDrive:roll(i),...(enc?{sense:i===2?-1:1}:{}),drive:true,diffTune:{at:'2026-12-13T10:00:00.000Z',sim:false,ticksPerDeg,tickSign:steer(i),...TUNE}}]));
+  const pods=Object.fromEntries(mods.map((k,i)=>[k,{diffSteer:steer(i),diffDrive:roll(i),...(enc?{sense:i===2?-1:1}:{}),drive:true,diffTune:{at:'2026-12-13T10:00:00.000Z',sim:false,ticksPerDeg,tickSign:steer(i)*count(i),...TUNE}}]));
   for(const [k,v] of Object.entries(record))pods[k]={...pods[k],...v};
   return {controller:'ftc',robot,sensors:{localization:'encoders'},calibration:{chassis:{steer:{at:'2026-12-13T10:00:00.000Z',zero:enc?zero:{}},pods}},mechanisms:{enabled:false}};}
 const input=p=>({kind:'swerve',pods:T.diffPods(p,p.calibration.chassis),imu:{name:'imu',scale:1},robot:p.robot,map:T.DEFAULT,config:'diff',date:'2026-12-13'});
@@ -49,6 +49,8 @@ public final class DiffBench {
     // The robot as it really is: which way the same power on both motors turns each module (+1 left), which way drive forward
     // and second backward roll its wheel, its motors' common counts for a degree of turn, and its encoder's sense.
     static final int[] STEER = {${o.truth.steer.join(', ')}}, ROLL = {${o.truth.roll.join(', ')}}, ENC = {${o.pods.map(p=>p.sense??1).join(', ')}};
+    // +1 where a motor's count rises with its power, -1 where it falls (its encoder counts the other way).
+    static final int[] COUNT = {${o.truth.count.join(', ')}};
     static final double[] TPD = {${o.truth.ticksPerDeg.join(', ')}};
     static final double DT = 0.013, TICKS_PER_INCH = ${o.ticksPerInch}, TOP_TICKS = 2800;
     static final int N = DRIVE.length, DEAD = ${o.dead};
@@ -63,7 +65,7 @@ public final class DiffBench {
         double sx = 0, sy = 0, cx = 0, cy = 0; double[] wx = new double[N], wy = new double[N];
         for (int i = 0; i < N; i++) {
             wa[i] += (speedOf(a[i].wheelCommand()) - wa[i]) * Math.min(1, DT / 0.05); wb[i] += (speedOf(b[i].wheelCommand()) - wb[i]) * Math.min(1, DT / 0.05);
-            a[i].advance(wa[i] * DT, DT); b[i].advance(wb[i] * DT, DT);
+            a[i].advance(COUNT[i] * wa[i] * DT, DT); b[i].advance(COUNT[i] * wb[i] * DT, DT);
             // The motors' common motion turns the module; their difference rolls its wheel.
             angle[i] += STEER[i] * (wa[i] + wb[i]) / 2 / TPD[i] * DT;
             double roll = ROLL[i] * (wa[i] - wb[i]) / 2 / TICKS_PER_INCH, r = Math.toRadians(angle[i]);
@@ -111,7 +113,7 @@ const start={x:24,y:24,heading:0},layout={name:'Differential',field:'empty',widt
 function run(t,p,pins,{podStart,carried=false,dead=-1,truth={}}={}){
   if(!jdk()){t.skip('the simulator’s JDK is not built here');return null;}
   const o=input(p),n=o.pods.length,route=P.plan({start,zones:[],pins,style:'sharp',clearance:1},C.footprint(p.robot)),out=F.files({route,layout,tuning:{},robot:p.robot,localization:'encoders',routeJava:X.java(route,layout,{polygon:P.polygon}),swerve:o});
-  const rec=p.calibration.chassis.pods,keys=o.pods.map(q=>q.key),tr={steer:truth.steer||keys.map(k=>rec[k].diffSteer),roll:truth.roll||keys.map(k=>rec[k].diffDrive),ticksPerDeg:truth.ticksPerDeg||keys.map(k=>rec[k].diffTune.ticksPerDeg)};
+  const rec=p.calibration.chassis.pods,keys=o.pods.map(q=>q.key),tr={steer:truth.steer||keys.map(k=>rec[k].diffSteer),roll:truth.roll||keys.map(k=>rec[k].diffDrive),ticksPerDeg:truth.ticksPerDeg||keys.map(k=>rec[k].diffTune.ticksPerDeg),count:truth.count||keys.map(()=>1)};
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-diff-auto-')),list=[];
   try{const put=(f,src)=>{const at=path.join(dir,'src',f);fs.mkdirSync(path.dirname(at),{recursive:true});fs.writeFileSync(at,src);list.push(at);};
     for(const [f,src] of Object.entries(out.files))if(!f.startsWith('deck/'))put(f,src);put('deck/sim/BenchClock.java',CLOCK);
@@ -138,6 +140,8 @@ test('two differential modules (casters front and back) with encoders',t=>{
   drives(t,run(t,project('diffSwerve2',true),[{x:90,y:24},{x:90,y:60}],{podStart:'new double[] {100, -20}'}));});
 test('carried between INIT and START (turned, its wheels rolled), it still drives from where it stands, encoders or not',t=>{
   for(const enc of [false,true])drives(t,run(t,project('diffSwerve',enc),[{x:90,y:24}],{carried:true}));});
+test('motors whose counts run against their power (encoders wired the other way) still give the right angle and distance, from the signs Chassis tuning measured',t=>{
+  const count=k=>k===1?1:-1;drives(t,run(t,project('diffSwerve3',false,{count}),ROUTE,{truth:{count:[0,1,2].map(count)}}));});
 test('a module whose encoder stops answering is not driven blind: the autonomous stops and names it',t=>{
   const r=run(t,project('diffSwerve',true),[{x:90,y:24},{x:90,y:80}],{podStart:'new double[] {0, 0, 0, 90}',dead:3});if(!r)return;t.diagnostic(r.said.trim().split('\n').join(' | '));
   assert.match(r.said,/^FAULT Back right module is not turning: check its encoder and motor cables/m);assert.equal(r.num('STOP','left'),0,'and every motor is off');});
@@ -169,10 +173,11 @@ test('what a differential swerve still needs is said in the order Chassis tuning
   need(project('diffSwerve3',false,{record:{front:{diffTune:undefined}}}),new RegExp(`^In ${AT}, run Tune the steering first\\. Not done yet: Front\\.$`));
   need(project('diffSwerve3',false,{record:{backLeft:{diffTune:{...TUNE,tickSign:1}}}}),/run Tune the steering first\. Not done yet: Back left\./);
   need(project('diffSwerve3',false,{record:{backLeft:{diffTune:{...TUNE,ticksPerDeg:4,tickSign:1,maxPower:1.5}}}}),/run Tune the steering first\. Not done yet: Back left\./);
-  need(project('diffSwerve2',true,{record:{left:{diffTune:{...TUNE,sim:true}}}}),/Tune the steering ran on the simulated robot for Left, so its numbers are not the real robot’s\. Connect the robot and run Tune the steering again in Calibrate → Robot → Chassis tuning\./);
+  need(project('diffSwerve2',true,{record:{left:{diffTune:{...TUNE,tickSign:1,sim:true}}}}),/Tune the steering ran on the simulated robot for Left, so its numbers are not the real robot’s\. Connect the robot and run Tune the steering again in Calibrate → Robot → Chassis tuning\./);
   need(project('diffSwerve2',false,{record:{right:{diffDrive:undefined}}}),new RegExp(`^In ${AT}, run Wheel directions first\\. Not done yet: Right\\.$`));
-  // A module with an encoder needs no count for a degree: its encoder says where it points.
-  assert.equal(T.teleopOf(input(project('diffSwerve',true,{record:{frontLeft:{diffTune:{...TUNE}}}}))).error,undefined);
+  // A module with an encoder needs no count for a degree (its encoder says where it points), but which way its count runs.
+  assert.equal(T.teleopOf(input(project('diffSwerve',true,{record:{frontLeft:{diffTune:{...TUNE,tickSign:1}}}}))).error,undefined);
+  need(project('diffSwerve',true,{record:{frontLeft:{diffTune:{...TUNE}}}}),/run Tune the steering first\. Not done yet: Front left\./);
   // Nothing from Setup's wiring: the old refusal, which names Chassis tuning.
   assert.match(T.teleopOf({kind:'diffSwerve3',motors:[]}).error,/Run Chassis tuning first/);});
 
@@ -203,7 +208,7 @@ test('the TeleOp: both motors forward and on brake, the module angle from the en
   const route=P.plan({start,zones:[],pins:[{x:60,y:24}],style:'sharp',clearance:1},{front:8,rear:8,half:8}),routeJava=X.java(route,layout,{polygon:P.polygon});
   const bare=project('diffSwerve3',false),auto=F.onBotJava({route,layout,tuning:{},robot:bare.robot,localization:'encoders',routeJava,swerve:input(bare)}).source;
   assert.match(auto,/telemetry\.addLine\("Every wheel must point straight ahead now\. If one does not, press STOP, point it straight, then INIT again\."\);/);
-  assert.match(auto,/double d=DIFF_DRIVE\[i\]\*\(\(a-before\[i\]\)-\(b-before\[3\+i\]\)\)\/2\.0\*/);assert.match(auto,/nominal counts an inch, not measured/);
+  assert.match(auto,/double d=ROLL_COUNT_SIGN\[i\]\*\(\(a-before\[i\]\)-\(b-before\[3\+i\]\)\)\/2\.0\*/);assert.match(auto,/static final int\[\] ROLL_COUNT_SIGN = \{1, -1, 1\};/);assert.match(auto,/nominal counts an inch, not measured/);
   assert.match(auto,/throw new IllegalStateException\(MODULE\[i\]\+" module is not turning: check its encoder and motor cables"\);/);assert.match(auto,/public void stop\(\)\{for\(DcMotorEx m:motors\)m\.setPower\(0\);/);
   const withEnc=project('diffSwerve3',true);assert.doesNotMatch(F.onBotJava({route,layout,tuning:{},robot:withEnc.robot,localization:'encoders',routeJava,swerve:input(withEnc)}).source,/point it straight, then INIT again/);
   // Coaxial swerves keep their code: no differential parts in it.

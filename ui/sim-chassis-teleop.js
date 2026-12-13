@@ -375,10 +375,11 @@
     const r=project?.robot||{},at=Object.fromEntries((C?.moduleLayout?.(r)||[]).map(m=>[m.key,{x:C.fromCentre(r,'x',m.x),y:C.fromCentre(r,'y',m.y)}])),pods=rec?.pods||{},zero=rec?.steer?.zero||{};
     return fb.modules.map(m=>{const x=pods[m.key]||{},e=m.encoder?.name||null;
       return {key:m.key,label:m.name,drive:m.drive?.name||'',second:m.second?.name||'',x:at[m.key]?.x??0,y:at[m.key]?.y??0,encoder:e,...(e?{span:m.encoder.voltage||3.3,zero:zero[e],sense:x.sense}:{}),diffSteer:x.diffSteer,diffDrive:x.diffDrive,tune:x.diffTune&&typeof x.diffTune==='object'?x.diffTune:null};});}
-  // A steering tune the code can run on: gains that turn the module and stay under full power; a module with no encoder also
-  // needs how far its motors' common count goes for a degree, and which way.
-  const tuneOk=x=>{const t=x?.tune;if(!t)return false;const ok=fin(t.kP)&&t.kP>=0&&fin(t.kS)&&t.kS>=0&&t.kP+t.kS>0&&fin(t.maxPower)&&t.maxPower>0&&t.maxPower<=1&&fin(t.tolDeg)&&t.tolDeg>=0;
-    return ok&&(!!x.encoder||fin(t.ticksPerDeg)&&t.ticksPerDeg>0&&unit(t.tickSign));};
+  // A steering tune the code can run on: gains that turn the module and stay under full power, and which way the motors'
+  // common count runs as the module turns left (with diffSteer it says which way the counts run for a power, which the wheel's
+  // travel needs); a module with no encoder also needs how far that count goes for a degree.
+  const tuneOk=x=>{const t=x?.tune;if(!t)return false;const ok=fin(t.kP)&&t.kP>=0&&fin(t.kS)&&t.kS>=0&&t.kP+t.kS>0&&fin(t.maxPower)&&t.maxPower>0&&t.maxPower<=1&&fin(t.tolDeg)&&t.tolDeg>=0&&unit(t.tickSign);
+    return ok&&(!!x.encoder||fin(t.ticksPerDeg)&&t.ticksPerDeg>0);};
   // What a differential swerve still needs, in the order Chassis tuning runs its steps: '' when it is ready.
   const RUN_AT='Calibrate → Robot → Chassis tuning';
   function diffMissing(pods){const not=list=>`Not done yet: ${podNames(list)}.`;
@@ -425,6 +426,8 @@
       `    static final double[] ZERO_VOLTS = ${col(x=>x.encoder?x.zero:0)}, VOLTS_PER_TURN = ${col(x=>x.encoder?x.span:3.3)};`,
       `    static final int[] ENCODER_SIGN = ${col(x=>x.encoder?x.sense:1,int)}, TICK_SIGN = ${col(x=>t(x).tickSign,int)};`,
       `    static final double[] TICKS_PER_DEGREE = ${col(x=>fin(t(x).ticksPerDeg)&&t(x).ticksPerDeg>0?t(x).ticksPerDeg:1)};`,
+      `    // How far a wheel rolled comes from its motors' counts against each other, (drive - second) / 2: ROLL_COUNT_SIGN is +1 when`,`    // that rises as the wheel rolls forward (DIFF_DRIVE, and which way the counts run for a power: TICK_SIGN times DIFF_STEER).`,
+      `    static final int[] ROLL_COUNT_SIGN = ${col(x=>x.diffDrive*t(x).tickSign*x.diffSteer,int)};`,
       `    // Each module's steering as Tune the steering measured it: power for each degree it is off (KP), the least power that turns`,`    // it from rest (KS), the most power steering may take, so the wheel keeps some of its push (MAX_STEER), and the degrees off`,`    // inside which its steering is off (TOLERANCE_DEGREES).`,
       `    static final double[] KP = ${col(x=>t(x).kP)}, KS = ${col(x=>t(x).kS)}, MAX_STEER = ${col(x=>Math.min(1,t(x).maxPower))}, TOLERANCE_DEGREES = ${col(x=>t(x).tolDeg)};`,
       `    // Torque's own limit, not a measurement: a module told to turn more than 10 degrees that has not moved for STALL_SECONDS is`,`    // not turning (its encoder or a motor's cable is out, or something holds it).`,
