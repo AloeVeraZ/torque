@@ -35,6 +35,13 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     assert.ok(await visible('#cal-swerve'),'the swerve run shows');assert.equal(await visible('#cal-imucal'),false,'the mecanum run does not');assert.equal(await visible('[data-hardware-manual]'),false);
     assert.deepEqual(await rows(),['straight','directions','tune','wheels','together','results']);
     assert.equal(await page.locator('#cal-swerve [data-fca-rerun]').count(),0);
+    // Manual tuning → Chassis tuning: the per-step chassis page has no steps for differential modules, so the run's own rows
+    // show there (each with its own Run), with no link back to themselves; the run on Automatic tuning has none either.
+    assert.equal(await page.locator('#cal-swerve [data-swr=manual]').count(),0,'no Manual tuning link for a robot it has no steps for');
+    await page.click('[data-robot-section=measurements]');await wait(400);
+    assert.ok(await visible('#cal-swerve'),'the run rows show under Manual tuning');assert.equal(await visible('#cal-swerve-manual'),false,'not the per-step page');
+    assert.deepEqual(await rows(),['straight','directions','tune','wheels','together','results']);
+    await page.click('[data-robot-section=chassis]');await wait(300);
 
     // The run in simulation, answering yes to every question (Set straight, Done, Yes): -> the questions asked and the rows'
     // states at the end.

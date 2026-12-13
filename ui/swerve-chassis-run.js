@@ -171,7 +171,7 @@
   // host: {project() (the calibration's target: the simulated robot's own in simulation), realProject(), sim(), debug() (the
   //   robot's Torque Debug: send, values, listen, running), readout(), config() ({name, xml, names}), save(), setWheel(key,
   //   {reversed, enc}), setSteerZero(zero), tune(keys, names) (Promise of {key: {ok, text}}), stopTune(), putConfig({name, xml,
-  //   renames}) (Promise of {ok, text}), needDebug(on), openManual()}
+  //   renames}) (Promise of {ok, text}), needDebug(on), openManual(), hasManual() (false: the per-step page has no steps for this robot)}
   function create({box,preview,dialog,host}){
     // simStraight: the simulated pods' angles when Set straight was pressed (the person turning them straight, in simulation).
     let run=null,asking=null,said='',sim=null,simLinkNow=null,popup=null,shown=false,liveTimer=0,simStraight=null;
@@ -440,7 +440,7 @@
       const head=`<h2>Chassis tuning</h2>${offline?'<p class="hint" data-swr-sim>No robot is connected, so this runs on the simulated robot. Nothing it measures is saved as the real robot’s.</p>':'<p class="notice" data-swr-stand>Put the robot on a stand so its wheels are off the ground. Torque turns and spins every wheel, so keep hands clear and stay beside Stop.</p>'}`;
       const go=run?`<div class="button-row"><button type="button" class="primary" data-swr="stop">Stop</button></div>`:`<div class="button-row"><button type="button" class="primary" data-swr="start"${host.blocked?.()||notLive()?` disabled title="${esc(host.blocked?.()||notLive())}"`:''}>Run Chassis Tuning</button></div>`;
       const results=!run&&st.results?.state==='done'?`<h3>Results</h3><ul class="fca-results" data-swr-results>${resultLines(f,rec(),st,{sim:offline}).map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:'';
-      const html=`${head}${go}${askHtml(f)}${rowsHtml(f)}${results}${!run&&said?`<p class="notice" role="status" data-swr-said>${esc(said)}</p>`:''}<p class="hint">Manual tuning → Chassis tuning has these steps one at a time. <button type="button" class="text-button" data-swr="manual">Open it</button></p>`;
+      const html=`${head}${go}${askHtml(f)}${rowsHtml(f)}${results}${!run&&said?`<p class="notice" role="status" data-swr-said>${esc(said)}</p>`:''}${host.hasManual?.()===false?'':'<p class="hint">Manual tuning → Chassis tuning has these steps one at a time. <button type="button" class="text-button" data-swr="manual">Open it</button></p>'}`;
       if(box.dataset.html!==html){const focus=document.activeElement?.closest?.('[data-swr],[data-swr-answer],[data-swr-rerun],[data-swr-nudge],[data-swr-mark]'),key=focus?[...focus.attributes].filter(a=>a.name.startsWith('data-swr')).map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join(''):'';box.dataset.html=html;box.innerHTML=html;if(key)box.querySelector(key)?.focus({preventScroll:true});}
       livePaint();}
     // Torque Debug starting or stopping changes which buttons can be pressed: the whole pane is drawn again then.

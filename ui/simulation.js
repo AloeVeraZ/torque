@@ -5738,6 +5738,10 @@ r.sensorPlace=sp;
   // A swerve (any swerve key, FTC): Automatic → Chassis tuning is its own run (ui/swerve-chassis-run.js), and Manual tuning →
   // Chassis tuning holds the chassis page (DeckChassisCal) one step at a time, taken out of Mechanisms (placeChassis).
   const swerveHere=()=>project.controller==='ftc'&&!!window.DeckSwerveRun?.isSwerve(project);
+  // The per-step chassis page (ui/sim-chassis-cal.js) steps through coaxial pods a continuous servo or a motor steers. A swerve
+  // with a differential module or a position servo on a module has no steps there: its Manual tuning shows the run's own rows,
+  // each run with its own Run button.
+  const swervePerStep=()=>{if(!swerveHere())return false;try{const f=window.DeckWiring?.swerveFeedback?.(project);return !!f&&f.family==='swerve'&&!f.modules.some(m=>m.steer?.kind==='servo');}catch{return true;}};
   const manualImuPath=()=>'Calibrate → Robot → Chassis tuning';
   const RUN_PHASES={checks:'IMU at rest',wheels:'Motor and encoder response',hub:'Drive directions and IMU orientation',moves:'Forward, reverse, and sideways motion',turn:'Turn tuning',xy:'Drive encoder speed and balance',devices:'Installed sensor readings',odometry:'Odometry',results:'Results'};
   const gradeText={testing:'turning now',free:'turned',stiff:'turned',bad:'turned',dead:'movement unconfirmed'};
@@ -5849,7 +5853,7 @@ r.sensorPlace=sp;
     const measurements=robot&&robotSection==='measurements'&&has;
     $('#cal-robot-mechanisms').textContent=project.controller==='ftc'?'Mechanisms':'Wheel checks';
     $('#cal-robot-measurements').hidden=project.robot?.drivetrain!=='mecanum'&&!swerve;
-    const swerveAuto=robot&&swerve&&robotSection==='chassis',swerveManual=robot&&swerve&&robotSection==='measurements';placeChassis();
+    const perStep=swervePerStep(),swerveAuto=robot&&swerve&&(robotSection==='chassis'||robotSection==='measurements'&&!perStep),swerveManual=robot&&swerve&&robotSection==='measurements'&&perStep;placeChassis();
     $('#cal-swerve').hidden=!swerveAuto;$('[data-swerve-preview]').hidden=!swerveAuto;$('#cal-swerve-manual').hidden=!swerveManual;swerveRun?.shown(swerveAuto);if(swerveManual)swerveRail();
     $('[data-chassis-reference]').hidden=!measurements;
     $('[data-hardware-settings]').hidden=!chassis||!has;
@@ -6061,7 +6065,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       for(const f of fixes){const want=f.kind==='rename'?f.to:f.name,port=f.kind==='move'?f.to:f.port,hub=hubOf(f.address),x=(w.sensors||[]).find(q=>q.name===want);if(x&&hub&&Number.isInteger(port)){x.hub=hub;x.port=port;}}
       calKeepRead(()=>applyWiring(w));save();return {ok:true,text:`“${name}” is on the robot as its active configuration, with each module’s encoder named for its module. “${(from||{}).name||'The old configuration'}” stays on the robot as it was. Setup → Configure shows the new one.`};},
     needDebug:on=>{if(swerveDebug===!!on)return;swerveDebug=!!on;void debugAutoTick();},
-    openManual:()=>calSelect('imucal','measurements'),blocked:()=>calLease?'Another check is using the robot. Wait for it to finish.':''}}):null;
+    openManual:()=>calSelect('imucal','measurements'),hasManual:()=>swervePerStep(),blocked:()=>calLease?'Another check is using the robot. Wait for it to finish.':''}}):null;
   // Export → TeleOp (ui/sim-teleop-tab.js): the controller live, the chassis on its sticks, each mechanism Setup has on
   // buttons, the file sent to the robot by itself, and the one class of everything Calibrate measured. Its choices are kept
   // with the calibration; what was last sent is remembered apart, by setup.
