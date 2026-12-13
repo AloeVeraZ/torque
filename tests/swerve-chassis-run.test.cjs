@@ -64,3 +64,13 @@ test('Results say what was measured, and that the simulated robot’s readings a
   const lines=R.resultLines(f,rec,{pair:{state:'done'},directions:{state:'done'},wheels:{state:'done'}},{sim:true});
   assert.match(lines[0],/simulated robot/);assert.ok(lines.includes('Each module’s encoder: Front frontPodE, Back left leftPodE.'));assert.ok(lines.includes('No encoder moved with back right.'));
   assert.ok(lines.includes('Straight ahead is set for 2 of 3 modules.'));assert.ok(lines.some(l=>/other way round on front/.test(l)));assert.ok(lines.some(l=>/reversed on back right/.test(l)));});
+
+test('the constants class writes each position servo’s straight position and which way it turns',()=>{const K=require('../ui/sim-chassis-cal.js'),pos=lunala();pos.robot.wiring.sensors=[];for(const k of ['steerFront','steerBackLeft','steerBackRight'])pos.robot.wiring.devices['robot.'+k].model='axon-max';
+  const ch=K.chassisOf(pos,C),servos=R.feedback(pos).modules.map(m=>({key:m.key,servo:m.steer.name,range:m.steer.range}));assert.deepEqual(servos.map(x=>x.range),[315,315,315],'an Axon MAX turns 315° with the hub’s 600–2400 µs');
+  const code=K.codeOf({ch,rec:{steer:{straight:{frontPodS:.4875,leftPodS:.51}},pods:{front:{servoSense:-1},backLeft:{servoSense:1}}},steer:[],servos});
+  assert.match(code,/public static final double FRONT_POD_S_STRAIGHT = 0\.4875;/);assert.match(code,/public static final int FRONT_POD_S_SERVO_SENSE = -1;/);
+  assert.match(code,/public static final double LEFT_POD_S_STRAIGHT = 0\.5100;/);assert.match(code,/public static final int LEFT_POD_S_SERVO_SENSE = 1;/);
+  assert.match(code,/RIGHT_POD_S_STRAIGHT = 0\.5; \/\/ not set: Point the wheels straight sets it/);assert.match(code,/RIGHT_POD_S_SERVO_SENSE = 1; \/\/ not checked yet/);
+  assert.match(code,/FRONT_POD_S_TRAVEL_DEGREES = 315\.0;/);assert.match(code,/SERVO_SENSE \* \(position - STRAIGHT\) \* TRAVEL_DEGREES/);
+  // Lunala (continuous servos with encoders) gets none of these.
+  assert.doesNotMatch(K.codeOf({ch:K.chassisOf(lunala(),C),rec:{},steer:[],servos:[]}),/_STRAIGHT|SERVO_SENSE/);});

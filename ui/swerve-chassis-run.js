@@ -15,13 +15,19 @@
   const wrap=(x,span)=>{let t=x/span;t-=Math.round(t);return t*span;};
   const SWERVE_FAMILIES=['swerve','diffSwerve'];
   // ---- what the robot has: DeckWiring.swerveFeedback (spec contract 2), or the same read from the wiring until it lands ----
-  function feedback(project){const W=WR();if(W?.swerveFeedback)return W.swerveFeedback(project);
+  // A position servo's travel: degrees from position 0 to 1 with the pulses the hub sends (the SDK sends 600–2400 µs and
+  // Torque Debug sets no PWM range, so an Axon MAX rated 350° over 500–2500 µs turns 315°). DeckChassisTeleop.positionSteer
+  // works it out for the exports; DeckActuators.perUnit is the same sum until it is there.
+  function servoTravel(project,steer){try{const T=root.DeckChassisTeleop||req('./sim-chassis-teleop.js'),rows=WR()?.state(project)?.rows||[],got=T?.positionSteer?.(rows,HW())?.find(x=>x.servo===steer.name);if(Number.isFinite(got?.range)&&got.range>0)return got.range;}catch{}
+    const A=root.DeckActuators||req('./sim-actuators.js'),model=steer.model||project?.robot?.wiring?.devices?.['robot.'+steer.key]?.model,v=A?.perUnit?.({model});return Number.isFinite(v)&&v>0?v:270;}
+  function feedback(project){const f=feedbackOf(project);if(f)for(const m of f.modules)if(m.steer?.kind==='servo'&&!Number.isFinite(m.steer.range))m.steer={...m.steer,range:servoTravel(project,m.steer)};return f;}
+  function feedbackOf(project){const W=WR();if(W?.swerveFeedback)return W.swerveFeedback(project);
     const r=project?.robot||{},key=r.drivetrain,C=CF(),H=HW(),f=C.familyOf(key);if(!SWERVE_FAMILIES.includes(f.family))return null;
     let rows=[];try{rows=W.state(project).rows||[];}catch{rows=[];}const row=k=>rows.find(x=>x.key==='robot.'+k);
     const sensors=(r.wiring?.sensors||[]).filter(s=>s.use==='position'&&H.SENSOR_MODELS[s.model]?.family==='analog');
     const enc=k=>{const s=sensors.find(x=>x.for==='robot.'+k);return s?{model:s.model,name:s.name,hub:s.hub,port:s.port,voltage:H.SENSOR_MODELS[s.model]?.voltage||3.3}:null;};
     const modules=C.modulesOf(key).map(m=>{const d=row(m.key),s=m.steer&&row(m.steer),b=m.second&&row(m.second);
-      return {key:m.key,name:m.name,drive:{key:m.key,name:d?.name||r.devices?.[m.key]?.name||m.key},...(m.second?{second:{key:m.second,name:b?.name||r.devices?.[m.second]?.name||m.second}}:{}),...(m.steer?{steer:{key:m.steer,name:s?.name||r.devices?.[m.steer]?.name||m.steer,kind:s?.kind||'crservo'}}:{}),encoder:enc(f.family==='swerve'?m.steer:m.key)};});
+      return {key:m.key,name:m.name,drive:{key:m.key,name:d?.name||r.devices?.[m.key]?.name||m.key},...(m.second?{second:{key:m.second,name:b?.name||r.devices?.[m.second]?.name||m.second}}:{}),...(m.steer?{steer:{key:m.steer,name:s?.name||r.devices?.[m.steer]?.name||m.steer,kind:s?.kind||'crservo',...(s?.model?{model:s.model}:{})}}:{}),encoder:enc(f.family==='swerve'?m.steer:m.key)};});
     return {family:f.family,modules,outputEncoder:modules.length>0&&modules.every(m=>!!m.encoder)};}
   const isSwerve=project=>SWERVE_FAMILIES.includes(CF()?.familyOf(project?.robot?.drivetrain).family);
   // A module's words: "the front module".
@@ -103,7 +109,7 @@
       else{for(const l of on)link.send(l);await sleep(pl.seconds*1000);}
       for(const l of zero)link.send(l);await sleep(pl.settle*1000);read();off?.();samples.push(smp.result());}
     link.send('X');if(stopped())return null;const result=P.analyze(mods,pulses,samples,{config,spans});return {result,pairs:withSigns(result,pulses,samples,mods),pulses,samples};}
-  const api={measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
+  const api={servoTravel,measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   // ================= the pane =================
@@ -128,7 +134,7 @@
     const encName=m=>pairs()?.[m.key]?.encoder||m.encoder?.name||null;
     const spanOf=m=>m.encoder?.voltage||3.3;
     const reversed=m=>{const x=rec().pods?.[m.key];if(host.sim()&&typeof x?.simReversed==='boolean')return x.simReversed;return !!(host.realProject?.()||proj()).robot?.devices?.[m.key]?.reversed;};
-    const servoRange=m=>{const id=(host.realProject?.()||proj()).robot?.wiring?.devices?.['robot.'+m.steer?.key]?.model;return root.DeckActuators?.MODELS?.[id]?.range||350;};
+    const servoRange=m=>m.steer?.range||servoTravel(host.realProject?.()||proj(),m.steer||{});
     const say=t=>{said=t;const el=box.querySelector('[data-swr-status]');if(el)el.textContent=t;};
     const stopped=()=>!run||run.stop;
     // Re-sends a power every 100 ms for ms milliseconds (Torque Debug lets a power go after 300 ms), then 0.
@@ -266,7 +272,7 @@
       if(a.kind==='straight'){const servos=mods.filter(m=>a.servos.includes(m.key)),coax=mods.filter(m=>!a.servos.includes(m.key)&&m.encoder),bare=mods.filter(m=>m.second&&!m.encoder);
         return `<div data-swr-ask="straight"><p>${servos.length?'Torque moved each steering servo to its middle. Press the arrows until every wheel points straight ahead, bevel gears all on the same side, then press Set straight.':'Turn every wheel by hand until it points straight ahead, bevel gears all on the same side, then press Set straight.'}</p>
           ${coax.length?`<ul class="cal-sense-rows">${coax.map(m=>`<li><b>${esc(m.name)}</b> <code>${esc(encName(m))}</code>: <span class="reading" data-swr-volts="${esc(encName(m))}"></span> V</li>`).join('')}</ul>`:''}
-          ${servos.length?`<ul class="swr-nudges">${servos.map(m=>`<li><b>${esc(m.name)}</b><div class="button-row"><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="-0.01" aria-label="${esc(m.name)}: turn right">Right</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="-0.002" aria-label="${esc(m.name)}: a little right">A little right</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="0.002" aria-label="${esc(m.name)}: a little left">A little left</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="0.01" aria-label="${esc(m.name)}: turn left">Left</button></div></li>`).join('')}</ul>`:''}
+          ${servos.length?`<ul class="swr-nudges">${servos.map(m=>`<li><b>${esc(m.name)}</b><div class="button-row"><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="-5" aria-label="${esc(m.name)}: turn right 5°">Right 5°</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="-1" aria-label="${esc(m.name)}: turn right 1°">Right 1°</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="1" aria-label="${esc(m.name)}: turn left 1°">Left 1°</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="5" aria-label="${esc(m.name)}: turn left 5°">Left 5°</button></div></li>`).join('')}</ul>`:''}
           ${bare.length?'<p class="hint">Without an encoder on the module, Torque keeps the drive motors’ counts as straight until the robot is turned off.</p>':''}
           <div class="button-row"><button type="button" class="primary" data-swr-answer="yes">Set straight</button></div></div>`;}
       if(a.kind==='mark'){const marking=a.marking;return `<div data-swr-ask="${a.id}"><p><b>${esc(a.q)}</b></p>${marking?`<fieldset class="swr-mark"><legend>${esc(a.pick)}</legend>${mods.filter(m=>a.modules.includes(m.key)).map(m=>`<label><input type="checkbox" data-swr-mark="${m.key}"${a.picked?.has(m.key)?' checked':''}> ${esc(m.name)}</label>`).join('')}</fieldset>
@@ -296,7 +302,7 @@
     box?.addEventListener('click',e=>{const t=e.target.closest('[data-swr],[data-swr-answer],[data-swr-rerun],[data-swr-nudge]');if(!t||t.disabled)return;
       if(t.dataset.swr==='start')return void start();if(t.dataset.swr==='stop')return stop();if(t.dataset.swr==='manual')return host.openManual?.();
       if(t.dataset.swrRerun)return void start(t.dataset.swrRerun);
-      if(t.dataset.swrNudge){const m=fb().modules.find(x=>x.key===t.dataset.swrNudge);if(!m||!run)return;run.servo[m.key]=Math.max(0,Math.min(1,(run.servo[m.key]??.5)+(+t.dataset.by)*((rec().pods?.[m.key]?.servoSense)||1)));send(`S\t${m.steer.name}\t${run.servo[m.key].toFixed(4)}`);return;}
+      if(t.dataset.swrNudge){const m=fb().modules.find(x=>x.key===t.dataset.swrNudge);if(!m||!run)return;run.servo[m.key]=Math.max(0,Math.min(1,(run.servo[m.key]??.5)+(+t.dataset.by)/servoRange(m)*((rec().pods?.[m.key]?.servoSense)||1)));send(`S\t${m.steer.name}\t${run.servo[m.key].toFixed(4)}`);return;}
       const a=t.dataset.swrAnswer;if(!asking)return;
       if(asking.kind==='mark'){if(a==='yes')return answer([]);if(a==='no'){asking.marking=true;asking.picked=new Set();return paint();}if(a==='unmark'){asking.marking=false;return paint();}if(a==='marked')return answer([...asking.picked||[]]);}
       if(a==='yes')return answer(true);if(a==='no')return answer(false);});
