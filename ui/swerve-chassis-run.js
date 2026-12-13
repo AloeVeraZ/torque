@@ -55,7 +55,8 @@
   // each drive motor rolls its wheel and counts (m:<motor>:pos), backward where opts.reversed says the motor is mounted so.
   function simLink(sim,fb,{tick=20,auto=true,reversed={}}={}){let t=0,timer=null,alive=true;const listeners=new Set(),ends=new Set(),loops=new Map(),drives=new Map(),ticks={};
     const driveOf=name=>fb.modules.find(m=>m.drive?.name===name&&!m.second);
-    const values=()=>{const v=sim.values();for(const m of fb.modules){v[`m:${m.drive.name}:pos`]=Math.round(ticks[m.key]||0);if(m.second)v[`m:${m.second.name}:pos`]=Math.round(-(ticks[m.key]||0));}return v;};
+    // A differential module's two motors also count its steering: both the same way, 10 counts a degree here.
+    const values=()=>{const v=sim.values(),ang=sim.angles?.()||{};for(const m of fb.modules){const turn=m.second?(ang[m.key]||0)*10:0;v[`m:${m.drive.name}:pos`]=Math.round((ticks[m.key]||0)+turn);if(m.second)v[`m:${m.second.name}:pos`]=Math.round(-(ticks[m.key]||0)+turn);}return v;};
     const step=dt=>{t+=dt*1000;const v=sim.values();
       for(const [n,l] of loops){const now=v['a:'+l.sensor];if(!Number.isFinite(now))continue;const deg=wrap(l.target-now,l.span)/l.span*360;sim.send(`C\t${n}\t${Math.abs(deg)<=l.tolDeg?0:Math.max(-.5,Math.min(.5,l.g*(deg/60+Math.sign(deg)*.1))).toFixed(3)}`);}
       for(const m of fb.modules){const d=drives.get(m.drive.name);let p=d&&t-d.at<=300?d.v:0;if(m.second){const b=drives.get(m.second.name),q=b&&t-b.at<=300?b.v:0;p=(p-q)/2;}ticks[m.key]=(ticks[m.key]||0)+p*dt*2800*(reversed[m.key]?-1:1);}
@@ -261,9 +262,11 @@
     function remapZero(renames){const r=rec(),z=r.steer?.zero;if(!z||!Object.keys(renames).length)return;const next={};for(const [n,v] of Object.entries(z))next[Object.hasOwn(renames,n)?renames[n]:n]=v;r.steer.zero=next;}
     // ---- drawing ----
     function stateWord(x,i,why){const [mark,word]=MARK[x?.state]||[String(i+1),'not run yet'];return [mark||String(i+1),x?.needsRobot?word:x?.text||word];}
+    // On a robot nothing can run until Torque Debug sends its readings.
+    const notLive=()=>!host.sim()&&!host.debug()?.running?.()?'Wait until Calibrate says Torque Debug is running on the robot.':'';
     function rowsHtml(f){const rows=rowsFor(f),st=states(),busy=!!run,offline=host.sim();
       return `<div data-swr-phases><h3>Checks for this run</h3><ol class="cal-phase-list">${rows.map((row,i)=>{const x=st[row.id],[mark,word]=stateWord(x,i);
-        const why=busy?'A run is going on. Stop it first.':blocked(row.id,st,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id));
+        const why=busy?'A run is going on. Stop it first.':notLive()||blocked(row.id,st,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id));
         const needsRobot=row.id==='tune'&&offline&&!row.skip,verb=offline?'Run in simulation':!x||['blocked','skipped'].includes(x.state)?'Run':'Run again';
         const again=row.id==='results'||row.skip?'':needsRobot?'<small class="hint">Reconnect the robot to measure this check.</small>':busy&&run.now===row.id?'':`<button type="button" class="secondary" data-swr-rerun="${row.id}" aria-label="${esc(verb)}: ${esc(row.label)}"${why?` disabled title="${esc(why)}"`:''}>${esc(verb)}</button>`;
         return `<li data-phase="${row.id}" data-state="${x?.state||'todo'}"${x?.state==='now'?' aria-current="step"':''}><span class="fca-mark" aria-hidden="true">${esc(mark)}</span><div class="fca-phase-name"><span>${esc(row.label)}</span><small>${esc(x?.state==='now'?'running':row.skip&&!x?row.skip:word)}</small></div>${again}</li>`;}).join('')}</ol></div>`;}
@@ -288,15 +291,17 @@
         return `<g class="swr-mod${on?' on':''}" transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)})"${pick?` data-swr-pick="${m.key}" role="checkbox" tabindex="0" aria-checked="${on}" aria-label="${esc(m.name)}"`:''}><circle r="22" class="swr-mod-ring"/><g transform="rotate(${known?(-deg).toFixed(1):0})"><rect x="-7" y="-15" width="14" height="30" rx="3" class="swr-wheel${known?'':' unknown'}"/>${spin?`<path d="${spin>0?'M0 -26 l-5 7 h10z':'M0 26 l-5 -7 h10z'}" class="swr-roll"/>`:''}</g><text y="38" text-anchor="middle">${esc(m.name)}</text></g>`;};
       return `<svg viewBox="-150 -150 300 300" role="img" aria-label="The modules from above, front at the top"><rect x="${(-W*s).toFixed(1)}" y="${(-L*s).toFixed(1)}" width="${(2*W*s).toFixed(1)}" height="${(2*L*s).toFixed(1)}" rx="10" class="swr-frame"/><path d="M-8 ${(-L*s-6).toFixed(1)} l8 -10 l8 10" class="swr-front"/>${f.modules.map(mod).join('')}</svg>`;}
     const link0=()=>host.sim()?simLinkNow:host.debug();
-    function paint(){if(!box||!shown)return;const f=fb();if(!f){box.innerHTML='';return;}const offline=host.sim(),rows=rowsFor(f),st=states();
+    let liveWas=null;
+    function paint(){if(!box||!shown)return;const f=fb();if(!f){box.innerHTML='';return;}liveWas=notLive();const offline=host.sim(),rows=rowsFor(f),st=states();
       if(run&&run.rolling&&!run.rolled0)run.rolled0=simLinkNow?.rolled?.();if(run&&!run.rolling)run.rolled0=null;
       const head=`<h2>Chassis tuning</h2>${offline?'<p class="hint" data-swr-sim>No robot is connected, so this runs on the simulated robot. Nothing it measures is saved as the real robot’s.</p>':''}`;
-      const go=run?`<div class="button-row"><button type="button" class="primary" data-swr="stop">Stop</button></div>`:`<div class="button-row"><button type="button" class="primary" data-swr="start"${host.blocked?.()?` disabled title="${esc(host.blocked())}"`:''}>Run Chassis Tuning</button></div>`;
+      const go=run?`<div class="button-row"><button type="button" class="primary" data-swr="stop">Stop</button></div>`:`<div class="button-row"><button type="button" class="primary" data-swr="start"${host.blocked?.()||notLive()?` disabled title="${esc(host.blocked?.()||notLive())}"`:''}>Run Chassis Tuning</button></div>`;
       const results=!run&&st.results?.state==='done'?`<h3>Results</h3><ul class="fca-results" data-swr-results>${resultLines(f,rec(),st,{sim:offline}).map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:'';
       const html=`${head}${go}${askHtml(f)}${rowsHtml(f)}${results}${!run&&said?`<p class="notice" role="status" data-swr-said>${esc(said)}</p>`:''}<p class="hint">Manual tuning → Chassis tuning has these steps one at a time. <button type="button" class="text-button" data-swr="manual">Open it</button></p>`;
       if(box.dataset.html!==html){const focus=document.activeElement?.closest?.('[data-swr],[data-swr-answer],[data-swr-rerun],[data-swr-nudge],[data-swr-mark]'),key=focus?[...focus.attributes].filter(a=>a.name.startsWith('data-swr')).map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join(''):'';box.dataset.html=html;box.innerHTML=html;if(key)box.querySelector(key)?.focus({preventScroll:true});}
       livePaint();}
-    function livePaint(){if(!shown)return;const f=fb();if(!f)return;if(preview){const h=previewHtml(f);if(preview._h!==h){preview._h=h;preview.innerHTML=h;}}
+    // Torque Debug starting or stopping changes which buttons can be pressed: the whole pane is drawn again then.
+    function livePaint(){if(!shown)return;if(!run&&notLive()!==liveWas)return paint();const f=fb();if(!f)return;if(preview){const h=previewHtml(f);if(preview._h!==h){preview._h=h;preview.innerHTML=h;}}
       const v=link0()?.values?.()||{};for(const el of box.querySelectorAll('[data-swr-volts]')){const x=v['a:'+el.dataset.swrVolts],t=Number.isFinite(x)?x.toFixed(3):'—';if(el.textContent!==t)el.textContent=t;}}
     function toggleMark(key){if(!asking?.marking)return;const s=asking.picked||(asking.picked=new Set());if(s.has(key))s.delete(key);else s.add(key);paint();}
     box?.addEventListener('click',e=>{const t=e.target.closest('[data-swr],[data-swr-answer],[data-swr-rerun],[data-swr-nudge]');if(!t||t.disabled)return;

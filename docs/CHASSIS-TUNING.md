@@ -44,23 +44,26 @@ The checks keep their original deadlines and pulse limits in `ui/imu-drive-cal.j
 
 The active localizer has its own row. Its readings are excluded from the passive device list. A configured but inactive sensor can supply a status check. A sensor missing from Setup, Configure and all live readings cannot be identified. Offline mode permits saved evidence review or explicit simulation. Simulation can rehearse observer questions and preview devices. It skips physical sensor verification. MotionModule has no Control Hub current or drive encoder stream.
 
-## Swerve chassis tuning
+## Swerve: Chassis tuning
 
-Calibrate → Robot → Chassis tuning runs a swerve's own steps, in order. Each step needs the one before it. The same steps one at a time are in Calibrate → Robot → Manual tuning → Chassis tuning.
+On a swerve robot (any swerve drivetrain, FTC Control Hub), Automatic tuning → Chassis tuning is its own run (`ui/swerve-chassis-run.js`). Run Chassis Tuning goes through these rows in order and stops only where a person must act. Each row also has its own Run. Stop sends `X` at once. Every `C` and `M` power is sent again every 100 ms while it lasts, because Torque Debug drops a power after 300 ms.
 
-| Step | What you do | What Torque does and keeps |
-| --- | --- | --- |
-| Find each module's encoder | Keep clear of the modules. | On a swerve with an encoder on each output shaft, Torque turns each module a little in turn (its steering servo, or both motors of a differential module) and watches which analog input changes. It pairs each encoder with its module. A swapped, missing or shared encoder is reported by module. |
-| Point the wheels straight | Turn each module by hand until its wheel points straight ahead, all the same way round (bevel gears on the same side), then confirm. | With an encoder, each encoder's reading is that module's zero. With position servos, Torque keeps each servo's position with the wheel straight. |
-| Steering directions | Watch each module as Torque turns it a quarter turn left, then right, and say which way it went. | Which way each servo turns its module, and which way each encoder counts. |
-| Steering tune | Keep clear while Torque turns each module back and forth, about two minutes a module. | Continuous servos with an encoder only: each module's steering loop, measured (how late a command shows, the least power that turns it, its speed). Position servos have no loop to tune. |
-| Wheel directions | Watch each wheel as Torque spins it, and say whether it rolled forward. | Each drive motor's direction. |
-| Wheels together | Put the robot on the floor with room around it. | Drives forward, back, left and right and turns, with every module steering, and checks each move. |
-| Results | Read the summary. | One row a step, with what was measured. |
+| Row | Applies to | What happens | Record |
+| --- | --- | --- | --- |
+| Find each module’s encoder | Modules with an output-shaft encoder | Torque turns each module a little, one at a time, and pairs each encoder with the module that moved it (`DeckSwervePairing`). Problems are kept for the end. A module whose encoder is not found is left out of the steps that steer it. | `calibration.chassis.pairing` |
+| Point the wheels straight | Every swerve | The student turns every wheel straight ahead by hand and presses Set straight. Position servos start at their middle and are nudged straight with Left and Right. A differential module without an encoder keeps its motors’ counts until the robot is turned off. | `steer.zero`, `steer.straight` |
+| Steering directions | Every swerve | Every module turns a quarter turn left. The student answers once for all of them, or marks the ones that turned right. Torque corrects those and asks again. | `pods[module].sense`, `servoSense` |
+| Tune the steering | Continuous servos with encoders, on the robot | The existing steering tuner, every module, taking turns. Skipped with a reason for position servos, steering motors and differential modules. | `pods[module].pid` |
+| Wheel directions | Every swerve | With the modules straight, every wheel spins slowly forward. The student answers once, or marks the ones that rolled backward. | `pods[module].drive`, `enc`, the motor’s direction in Setup |
+| Wheels together | Coaxial swerves | The existing four together moves, each confirmed by the student. | `moves` |
+| Results | Every run | What was measured, in sentences. If the configuration was wrong, a pop-up offers to put a corrected configuration on the robot, named `<type> Chassis MM-DD-YY`, as a new file that becomes active. The old one stays. | `swerveRun` |
+
+With no robot connected the run drives simulated pods and keeps what it measures in the simulated robot’s own calibration, never the real robot’s. The steering tune needs the real robot. Manual tuning → Chassis tuning holds the per-step chassis page for a swerve, one step at a time. Calibrate → Mechanisms then shows only the mechanisms.
 
 If a step finds that the robot's configuration does not match the robot (for example two encoders are on each other's ports), Torque asks at the end: "Torque found an error with your configuration. Do you allow it to make its own?" If you allow it, Torque writes a new configuration to the Control Hub, named for the drivetrain and the date with dashes, for example "Swerve Chassis 12-12-26", and keeps every other device as it was.
 
 What Export writes from it: a coaxial swerve gets a TeleOp (Export → TeleOp) and an autonomous (Export → Autonomous). With encoders, each module's steering loop runs on its encoder. With position servos, each servo is sent to a position worked out from its straight position and direction, inside its travel; the servo's travel and speed come from its maker, not from a measurement. Export says what is still missing and where to do it. A differential swerve gets no TeleOp or autonomous yet: Chassis tuning does not measure its modules yet.
+
 
 ## Simulation
 
