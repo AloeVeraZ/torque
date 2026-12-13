@@ -2020,7 +2020,7 @@ public class MyAuto implements DeckAutonomous {
     customize.hidden=!fixed;if(fixed){customize.textContent=copy?'Change drivetrain in a copy':'Customize drivetrain';customize.disabled=copy&&project.setups.length>=20;customize.title=customize.disabled?'You can save up to 20 robots.':'';}
     const saved=offered?'':`<option value="saved" selected disabled>${escText(C.drives[key].name)} (saved drivetrain)</option>`;
     setHtml(famSel,saved+[['mecanum','Mecanum'],['swerve','Swerve']].map(([v,n])=>`<option value="${v}">${n}</option>`).join(''));famSel.value=offered?(swerve?'swerve':'mecanum'):'saved';
-    const showMods=swerve&&offered;$('#sim-drive-count-box').hidden=$('#sim-drive-type-box').hidden=!showMods;
+    const showMods=swerve&&offered;$('#sim-drive-count-box').hidden=$('#sim-drive-type-box').hidden=!showMods;$('.sim-drive-pick').classList.toggle('swerve',showMods);
     if(showMods){cnt.value=String(at.modules);type.value=at.family==='diffSwerve'?'differential':'coaxial';}
     // The encoder: the wiring's, on a Control Hub (a MotionModule's swerve has no hub ports to put one on).
     const f=showMods&&project.controller==='ftc'?window.DeckWiring.swerveFeedback(project):null,have=f?f.modules.filter(m=>m.encoder).length:0;$('#sim-drive-enc-box').hidden=!f;
