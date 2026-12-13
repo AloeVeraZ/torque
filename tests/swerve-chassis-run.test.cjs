@@ -18,7 +18,7 @@ test('rows: every swerve key gets its rows in order; a step that cannot apply sa
   assert.deepEqual(R.rowsFor(R.feedback(lunala())).map(r=>r.id),['pair','straight','directions','tune','wheels','together','results']);
   assert.ok(R.rowsFor(R.feedback(lunala())).every(r=>!r.skip));
   const d=R.rowsFor(R.feedback(diff(false)));assert.deepEqual(d.map(r=>r.id),['straight','directions','tune','wheels','together','results']);
-  assert.match(d.find(r=>r.id==='tune').skip,/differential modules is not automatic yet/);
+  assert.ok(!d.find(r=>r.id==='tune').skip&&!d.find(r=>r.id==='together').skip,'a differential swerve tunes its steering and drives its wheels together');
   assert.equal(R.rowsFor(R.feedback(diff(true)))[0].id,'pair');
   for(const key of ['coaxSwerve','kiwiSwerve','coaxSwerve2','diffSwerve','diffSwerve3','diffSwerve2','swerve','swerve3','swerve2']){const p={controller:'ftc',robot:C.robot({drivetrain:key},'ftc'),sensors:{},calibration:{}};const rows=R.rowsFor(R.feedback(p));
     assert.ok(rows.length>=6,key);assert.equal(rows.at(-1).id,'results');assert.ok(['straight','pair'].includes(rows[0].id),key);}
@@ -120,3 +120,35 @@ test('the run’s pairing sequence over Torque Debug’s real protocol: powers s
     const xml=P.fixedConfig(LUNALA_XML,P.fixes(f.modules,got.result,LUNALA_XML));
     assert.deepEqual(RC.parse(xml).devices.filter(x=>x.kind==='analog').map(x=>[x.name,x.port]),[['rightPodE',0],['frontPodE',1],['leftPodE',2]]);}
   finally{d.stop();await d.ended.catch(()=>{});}});
+
+test('a differential module’s motor powers: steering share and drive share, scaled down together (contract 9)',()=>{
+  assert.deepEqual(R.diffPowers({diffSteer:1,diffDrive:1},.2,0),[.2,.2],'steering alone: both motors the same way');
+  assert.deepEqual(R.diffPowers({diffSteer:1,diffDrive:1},0,.3),[.3,-.3],'driving alone: the motors opposite ways');
+  assert.deepEqual(R.diffPowers({diffSteer:-1,diffDrive:1},.2,.3).map(x=>+x.toFixed(3)),[.1,-.5],'diffSteer turns the steering share round');
+  assert.deepEqual(R.diffPowers({diffSteer:1,diffDrive:-1},.2,.3).map(x=>+x.toFixed(3)),[-.1,.5],'diffDrive turns the drive share round');
+  const [a,b]=R.diffPowers({},.3,.9);assert.equal(+b.toFixed(3),-.6/1.2);assert.equal(+a.toFixed(3),1,'neither motor over 1, and their ratio kept');
+  assert.deepEqual(R.diffPowers(undefined,.1,0),[.1,.1],'no record yet: +1 both ways');});
+
+test('ticksPerDeg and tickSign from pulses of common power, a full turn by hand, and the angle from the counts',()=>{
+  assert.deepEqual(R.diffTicks([{deg:20,ticks:200},{deg:-21,ticks:-205},{deg:19,ticks:192}]),{ticksPerDeg:9.956,tickSign:1,spread:1.04});
+  assert.equal(R.diffTicks([{deg:20,ticks:-200},{deg:-20,ticks:200}]).tickSign,-1,'counts falling as it turns left');
+  assert.equal(R.diffTicks([{deg:20,ticks:200},{deg:-20,ticks:-200},{deg:1,ticks:-50}]).ticksPerDeg,10,'a pulse that hardly turned it says nothing');
+  assert.equal(R.diffTicks([{deg:20,ticks:200},{deg:-20,ticks:210}]),null,'pulses that disagree on the way round');
+  assert.equal(R.diffTicks([{deg:20,ticks:200}]),null,'one pulse is not enough');
+  assert.deepEqual(R.handTicks(1000,4600),{ticksPerDeg:10,tickSign:1});assert.deepEqual(R.handTicks(0,-1800),{ticksPerDeg:5,tickSign:-1});assert.equal(R.handTicks(0,12),null,'it hardly counted');
+  assert.equal(R.diffAngle(1450,1000,{ticksPerDeg:10,tickSign:1}),45);assert.equal(R.diffAngle(1450,1000,{ticksPerDeg:5,tickSign:-1}),-90);
+  assert.equal(R.commonOf({drive:{name:'a'},second:{name:'b'}},{'m:a:pos':300,'m:b:pos':100}),200);});
+
+test('Torque’s own steering loop for a differential module: proportional with the starting power, nothing inside the tolerance, capped',()=>{
+  const g={kP:.005,kS:.06,maxPower:.3,tolDeg:2};
+  assert.equal(R.diffShare(1.5,g),0);assert.equal(R.diffShare(-2,g),0);assert.equal(+R.diffShare(10,g).toFixed(3),.11);assert.equal(+R.diffShare(-10,g).toFixed(3),-.11);
+  assert.equal(R.diffShare(200,g),.3);assert.equal(R.diffShare(-200,g),-.3);assert.equal(R.diffShare(NaN,g),0);
+  assert.ok(R.DIFF_GENTLE.maxPower<=.2,'untuned modules steer gently');assert.ok(R.DIFF_MAX<=.3);});
+
+test('choosing the differential gains: settled is kept; bouncing, slow and stalled each change the right number',()=>{
+  const g={kP:.006,kS:.07,maxPower:.3,tolDeg:2},ok={overshoot:1.2,crossings:1,settle:.6,held:.5},bounce={overshoot:12,crossings:4,settle:null,held:0},slow={overshoot:0,crossings:0,settle:2.2,held:.4},stall={overshoot:0,crossings:0,settle:null,held:0};
+  assert.deepEqual(R.diffVerdict([ok,ok,ok,ok],g),{verdict:'ok',next:null});
+  const b=R.diffVerdict([ok,bounce],g);assert.equal(b.verdict,'bounce');assert.ok(b.next.kP<g.kP&&b.next.kS===g.kS);
+  const s=R.diffVerdict([ok,slow],g);assert.equal(s.verdict,'slow');assert.ok(s.next.kP>g.kP);
+  const t=R.diffVerdict([stall,ok],g);assert.equal(t.verdict,'stall');assert.ok(t.next.kS>g.kS&&t.next.kS<=.25);
+  assert.equal(R.diffVerdict([],g).verdict,'stall');});
