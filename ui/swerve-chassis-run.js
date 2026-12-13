@@ -102,7 +102,12 @@
   // The steering share Torque's own loop asks for at an angle error (degrees, + to the left): proportional with the least
   // power that turns it from rest added, nothing within the tolerance, never more than maxPower.
   function diffShare(err,g){if(!Number.isFinite(err)||Math.abs(err)<=g.tolDeg)return 0;const p=g.kP*err+Math.sign(err)*g.kS;return Math.max(-g.maxPower,Math.min(g.maxPower,p));}
-  // Gentle numbers for a module that has not been tuned yet: a quarter of power at most.
+  // The power (the same on both motors) that turns a differential module back toward where it was, left: what is still to
+  // go (its encoder's reading, or without one its common count). With an encoder the reading went the way moved did when
+  // the module was sent power of sign way (turnLeft's: its diffSteer then, which the answer may since have flipped); without
+  // one, a motor's count follows its own power.
+  function backPower(left,{encoder=false,moved=1,way=1}={},power=.15){const s=Math.sign(left)*(encoder?(Math.sign(moved)||1)*(way===-1?-1:1):1);return s?+(power*s).toFixed(3):0;}
+  // Gentle numbers for a module that has not been tuned yet: a fifth of power at most.
   const DIFF_GENTLE={kP:.004,kS:.08,maxPower:.2,tolDeg:3},DIFF_MAX=.3;
   // How a set of moves went with one set of gains (stats: DeckChassisCal.stepStats of each move's error trace, degrees),
   // and what to try next: 'ok' (every move settled without swinging far past), 'bounce' (crossed or swung past: less
@@ -156,7 +161,7 @@
       else{for(const l of on)link.send(l);await sleep(pl.seconds*1000);}
       for(const l of zero)link.send(l);await sleep(pl.settle*1000);read();off?.();samples.push(smp.result());}
     link.send('X');if(stopped())return null;const result=P.analyze(mods,pulses,samples,{config,spans});return {result,pairs:withSigns(result,pulses,samples,mods),pulses,samples};}
-  const api={diffPowers,commonOf,diffTicks,handTicks,diffAngle,diffShare,diffVerdict,DIFF_GENTLE,DIFF_MAX,servoTravel,measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
+  const api={diffPowers,backPower,commonOf,diffTicks,handTicks,diffAngle,diffShare,diffVerdict,DIFF_GENTLE,DIFF_MAX,servoTravel,measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   // ================= the pane =================
@@ -218,9 +223,9 @@
     // Turns every module a quarter turn left (or, for a differential module, until its encoder or its motors say so).
     async function turnLeft(mods,deg=90){const loops=[];
       for(const m of mods)if(m.steer)hold(m,deg);
-      const diffs=mods.filter(m=>m.second);if(diffs.length){const v0=link().values()||{},start=Object.fromEntries(diffs.map(m=>[m.key,m.encoder?v0['a:'+encName(m)]:(v0[`m:${m.drive.name}:pos`]+v0[`m:${m.second.name}:pos`])/2]));
+      const diffs=mods.filter(m=>m.second);run.diffWay=Object.fromEntries(diffs.map(m=>[m.key,(rec().pods?.[m.key]?.diffSteer===-1?-1:1)*Math.sign(deg||1)]));if(diffs.length){const v0=link().values()||{},start=Object.fromEntries(diffs.map(m=>[m.key,m.encoder?v0['a:'+encName(m)]:(v0[`m:${m.drive.name}:pos`]+v0[`m:${m.second.name}:pos`])/2]));
         const t0=performance.now(),going=new Set(diffs.map(m=>m.key));while(!stopped()&&going.size&&performance.now()-t0<(deg?1500:2500)){const v=link().values()||{};
-          for(const m of diffs){if(!going.has(m.key))continue;const way=(rec().pods?.[m.key]?.diffSteer||1)*Math.sign(deg||1),pw=(.2*way).toFixed(2);
+          for(const m of diffs){if(!going.has(m.key))continue;const way=run.diffWay[m.key],pw=(.2*way).toFixed(2);
             const moved=m.encoder?Math.abs(wrap(v['a:'+encName(m)]-start[m.key],spanOf(m))/spanOf(m)*360):NaN;if(m.encoder&&moved>=Math.abs(deg||90)||!m.encoder&&performance.now()-t0>500){send(`M\t${m.drive.name}\t0`);send(`M\t${m.second.name}\t0`);going.delete(m.key);run.diffMoved[m.key]=m.encoder?wrap(v['a:'+encName(m)]-start[m.key],spanOf(m)):0;continue;}
             send(`M\t${m.drive.name}\t${pw}`);send(`M\t${m.second.name}\t${pw}`);}await sleep(100);}
         for(const m of diffs){send(`M\t${m.drive.name}\t0`);send(`M\t${m.second.name}\t0`);}}
@@ -229,7 +234,7 @@
     async function backStraight(mods){for(const m of mods)if(m.steer)hold(m,0);
       const diffs=mods.filter(m=>m.second);for(const m of diffs){const v0=link().values()||{},enc=m.encoder,start=enc?v0['a:'+encName(m)]:0,want=enc?-(run.diffMoved[m.key]||0):0,ref=run.session?.[m.key];const t0=performance.now();
         while(!stopped()&&performance.now()-t0<2000){const v=link().values()||{};let left;if(enc)left=want-wrap(v['a:'+encName(m)]-start,spanOf(m));else if(ref)left=-(((v[`m:${m.drive.name}:pos`]+v[`m:${m.second.name}:pos`])/2)-(ref.a+ref.b)/2);else break;
-          if(Math.abs(left)<(enc?.02:15))break;const pw=(.15*Math.sign(left)*(enc?Math.sign(run.diffSign?.[m.key]||1):1)).toFixed(2);send(`M\t${m.drive.name}\t${pw}`);send(`M\t${m.second.name}\t${pw}`);await sleep(100);}
+          if(Math.abs(left)<(enc?.02:15))break;const pw=backPower(left,{encoder:enc,moved:run.diffSign?.[m.key]||1,way:run.diffWay?.[m.key]||1}).toFixed(2);send(`M\t${m.drive.name}\t${pw}`);send(`M\t${m.second.name}\t${pw}`);await sleep(100);}
         send(`M\t${m.drive.name}\t0`);send(`M\t${m.second.name}\t0`);}
       await settle(mods.filter(m=>m.steer),0);}
     async function stepDirections(f){let mods=usableModules(f,pairs());run.diffMoved={};run.diffSign={};

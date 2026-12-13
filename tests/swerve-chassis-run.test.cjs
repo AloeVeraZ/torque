@@ -133,6 +133,20 @@ test('a differential module’s motor powers: steering share and drive share, sc
   const [a,b]=R.diffPowers({},.3,.9);assert.equal(+b.toFixed(3),-.6/1.2);assert.equal(+a.toFixed(3),1,'neither motor over 1, and their ratio kept');
   assert.deepEqual(R.diffPowers(undefined,.1,0),[.1,.1],'no record yet: +1 both ways');});
 
+test('back to straight after the quarter turn: the power turns a differential module back, whichever way it was sent and its reading runs',()=>{
+  // c: which way the module's reading goes for positive power on both motors (the robot's own wiring and gearing). The quarter
+  // turn sent power of sign way (its diffSteer then, -1 once a student has marked it as turning right) and saw moved = way·c.
+  for(const c of [1,-1])for(const way of [1,-1])for(const left of [.8,-.8]){const p=R.backPower(left,{encoder:true,moved:way*c,way});
+    assert.equal(Math.sign(p*c),Math.sign(left),`reading ${c}, sent ${way}, still to go ${left}: power ${p} turns it the wrong way`);assert.equal(Math.abs(p),.15);}
+  // Without an encoder: the common count follows the motors' own power, whatever the steering sign.
+  for(const way of [1,-1])for(const left of [40,-40])assert.equal(Math.sign(R.backPower(left,{way})),Math.sign(left));
+  assert.equal(R.backPower(0,{encoder:true,moved:1,way:-1}),0,'nothing left to go: no power');
+  // The run turns each module back with the sign it sent it round with, which it keeps from the quarter turn.
+  const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../ui/swerve-chassis-run.js'),'utf8');
+  assert.match(src,/run\.diffWay=Object\.fromEntries\(diffs\.map\(m=>\[m\.key,\(rec\(\)\.pods\?\.\[m\.key\]\?\.diffSteer===-1\?-1:1\)\*Math\.sign\(deg\|\|1\)\]\)\)/);
+  assert.match(src,/backPower\(left,\{encoder:enc,moved:run\.diffSign\?\.\[m\.key\]\|\|1,way:run\.diffWay\?\.\[m\.key\]\|\|1\}\)/);
+});
+
 test('ticksPerDeg and tickSign from pulses of common power, a full turn by hand, and the angle from the counts',()=>{
   assert.deepEqual(R.diffTicks([{deg:20,ticks:200},{deg:-21,ticks:-205},{deg:19,ticks:192}]),{ticksPerDeg:9.956,tickSign:1,spread:1.04});
   assert.equal(R.diffTicks([{deg:20,ticks:-200},{deg:-20,ticks:200}]).tickSign,-1,'counts falling as it turns left');
