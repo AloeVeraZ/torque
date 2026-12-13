@@ -37,14 +37,16 @@
   function rowsFor(fb){if(!fb)return [];const m=fb.modules,diff=fb.family==='diffSwerve',enc=m.some(x=>x.encoder),pos=!diff&&m.some(x=>x.steer?.kind==='servo'),motor=!diff&&m.some(x=>x.steer?.kind==='dcmotor');
     const tuneSkip=diff?'':pos?'Position servos hold their own angle, so there is no steering loop to tune.':motor?'Torque’s steering tuner is built for continuous servos, so it can’t tune a steering motor yet.':!enc?'The steering loop closes on an encoder on each module, and this robot has none.':'';
     const out=[];if(enc)out.push({id:'pair',auto:true});out.push({id:'straight'},{id:'directions'},{id:'tune',auto:true,...(tuneSkip?{skip:tuneSkip}:{})},{id:'wheels'},{id:'together'},{id:'results'});
-    return out.map(x=>({...x,label:LABELS[x.id]}));}
+    // A differential module without an encoder knows how far it has turned only from its tune (ticksPerDeg): Wheels together waits for it.
+    const bareDiff=diff&&m.some(x=>!x.encoder);
+    return out.map(x=>({...x,label:LABELS[x.id],needs:x.id==='together'&&bareDiff?[...NEEDS.together,'tune']:NEEDS[x.id]}));}
   // Which rows a row needs done first.
   // The steps that hold a module with the hub's steering loop need its sign, which Find each module's encoder measures (withSigns): they
   // wait for it on a robot that has that row, so a loop is never started the wrong way round.
   const NEEDS={straight:[],pair:[],directions:['pair','straight'],tune:['pair','straight','directions'],wheels:['straight'],together:['pair','directions','wheels'],results:[]};
   // Why a row cannot run now ('' when it can): a row it needs (of those this robot has: ids) has not passed, or no module can
   // be used for it.
-  function blocked(id,states,usable,ids=null){const need=(NEEDS[id]||[]).find(n=>(!ids||ids.includes(n))&&!['done','skipped'].includes(states[n]?.state));if(need)return `Finish ${LABELS[need]} first.`;
+  function blocked(id,states,usable,ids=null,needs=NEEDS[id]){const need=(needs||[]).find(n=>(!ids||ids.includes(n))&&!['done','skipped'].includes(states[n]?.state));if(need)return `Finish ${LABELS[need]} first.`;
     if(['straight','directions','tune','together'].includes(id)&&usable&&!usable.length)return 'Torque could not find any module’s encoder, so it cannot steer the modules. Check the encoder cables, then run Find each module’s encoder again.';return '';}
   // The modules a step can use: those whose encoder pairing found (or that need none).
   const usableModules=(fb,pairs)=>fb.modules.filter(m=>!m.encoder||!pairs||pairs[m.key]?.encoder&&!/^ap:/.test(pairs[m.key].encoder));
@@ -347,6 +349,7 @@
     // Wheels together, differential: each module held at the move's angle by Torque's loop (both motors sent again every
     // 50 ms), then a drive share of 0.3 for about a second, still held; then every output off and the same question.
     async function stepTogetherDiff(mods){const moves=K().togetherMoves(K().chassisOf(host.realProject?.()||proj(),C())),r=rec(),g=Object.fromEntries(mods.map(m=>[m.key,diffGains(m)])),v0=link().values()||{};r.moves={};
+      const untuned=mods.filter(m=>!m.encoder&&!run?.diffTicks?.[m.key]&&!rec().pods?.[m.key]?.diffTune);if(untuned.length)return {state:'failed',text:`Run Tune the steering first: without an encoder, Torque needs it to know how far ${untuned.map(m=>m.name.toLowerCase()).join(', ')} turns.`};
       const lost=mods.filter(m=>!Number.isFinite(diffAngleNow(m,v0)));if(lost.length)return {state:'failed',text:`Torque does not know where straight is on ${lost.map(m=>m.name.toLowerCase()).join(', ')}. Without an encoder it knows only until the robot is turned off: run Point the wheels straight again, then this.`};
       const zero=Object.fromEntries(mods.map(m=>[m.key,0]));
       for(const mv of moves){if(stopped())return {state:'stopped'};say(`${mv.label}: pointing the wheels…`);const targets=Object.fromEntries(mods.map(m=>[m.key,mv.deg||0]));
@@ -367,7 +370,7 @@
       for(const row of rows)if(!only||row.id===only){if(row.skip)run.states[row.id]={state:'skipped',text:row.skip};else if(!only)delete run.states[row.id];}
       paint();
       try{for(const row of rows){if(run.stop)break;if(only&&row.id!==only)continue;if(row.skip||row.id==='results')continue;
-          const why=blocked(row.id,run.states,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id));if(why){run.states[row.id]={state:'blocked',text:why};if(only)break;continue;}
+          const why=blocked(row.id,run.states,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id),row.needs);if(why){run.states[row.id]={state:'blocked',text:why};if(only)break;continue;}
           run.now=row.id;run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
           run.states[row.id]=run.stop?{state:'stopped',text:run.lost?'The robot stopped sending readings, so Torque stopped.':'Stopped.'}:out;keep();paint();}
         if(!run.stop&&!only)run.states.results={state:'done'};
@@ -400,7 +403,7 @@
     const notLive=()=>!host.sim()&&!host.debug()?.running?.()?'Wait until Calibrate says Torque Debug is running on the robot.':'';
     function rowsHtml(f){const rows=rowsFor(f),st=states(),busy=!!run,offline=host.sim();
       return `<div data-swr-phases><h3>Checks for this run</h3><ol class="cal-phase-list">${rows.map((row,i)=>{const x=st[row.id],[mark,word]=stateWord(x,i);
-        const why=busy?'A run is going on. Stop it first.':notLive()||blocked(row.id,st,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id));
+        const why=busy?'A run is going on. Stop it first.':notLive()||blocked(row.id,st,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id),row.needs);
         const verb=offline?'Run in simulation':!x||['blocked','skipped'].includes(x.state)?'Run':'Run again';
         const again=row.id==='results'||row.skip?'':busy&&run.now===row.id?'':`<button type="button" class="secondary" data-swr-rerun="${row.id}" aria-label="${esc(verb)}: ${esc(row.label)}"${why?` disabled title="${esc(why)}"`:''}>${esc(verb)}</button>`;
         return `<li data-phase="${row.id}" data-state="${x?.state||'todo'}"${x?.state==='now'?' aria-current="step"':''}><span class="fca-mark" aria-hidden="true">${esc(mark)}</span><div class="fca-phase-name"><span>${esc(row.label)}</span><small>${esc(x?.state==='now'?'running':row.skip&&!x?row.skip:word)}</small></div>${again}</li>`;}).join('')}</ol></div>`;}

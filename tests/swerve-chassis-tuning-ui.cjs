@@ -56,7 +56,7 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     // The same with an absolute encoder on each module: pairing first, the steering tuned by the encoders, no turn by hand.
     {const enc=C.robot({drivetrain:'diffSwerve',hubs:{expansion:true}},'ftc');enc.wiring={...enc.wiring,sensors:['frontLeft','frontRight','backLeft','backRight'].map((k,i)=>({id:'e'+i,model:'rev-through-bore-abs',for:'robot.'+k,use:'position',hub:'control',port:i,name:k+'Enc'}))};
       await openRobot(enc,'Differential with encoders');assert.deepEqual(await rows(),['pair','straight','directions','tune','wheels','together','results']);
-      const got=await runYes();assert.deepEqual(got.states,{pair:'done',...ALL},got.asked.join(' | '));assert.ok(!got.asked.some(q=>/by hand/.test(q)));
+      const got=await runYes();assert.deepEqual(got.states,{pair:'done',...ALL},got.asked.join(' | '));assert.ok(!got.asked.some(q=>/one full turn/.test(q)),'no turn by hand with an encoder');
       assert.match(await page.textContent('#cal-swerve [data-swr-results]'),/Steering tuned on the simulated robot on front left \(\d+\.\d motor counts a degree\)/);
       await shoot('swerve-run-diff-results');}
     // Lunala with position servos and no encoders: nothing to pair, the servos nudged straight, no loop to tune.

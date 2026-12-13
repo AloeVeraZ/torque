@@ -37,7 +37,11 @@ test('blocked: a row waits for the rows it needs, and nothing steers when no enc
   // With encoders, every step that holds a module with the hub's steering loop waits for pairing, which measures the loop's sign.
   for(const id of ['directions','tune','together'])assert.match(R.blocked(id,{straight:{state:'done'},directions:{state:'done'},wheels:{state:'done'}},null,all),/Find each module’s encoder first/,id);
   assert.equal(R.blocked('directions',{pair:{state:'done'},straight:{state:'done'}},null,all),'');
-  assert.equal(R.blocked('wheels',{straight:{state:'done'}},null,all),'','spinning the wheels needs no steering loop');});
+  assert.equal(R.blocked('wheels',{straight:{state:'done'}},null,all),'','spinning the wheels needs no steering loop');
+  // A differential swerve without encoders drives its wheels together only once its steering is tuned (it turns by its motor counts).
+  const together=R.rowsFor(R.feedback(diff(false))).find(r=>r.id==='together'),withEnc=R.rowsFor(R.feedback(diff(true))).find(r=>r.id==='together');
+  assert.ok(together.needs.includes('tune')&&!withEnc.needs.includes('tune'));
+  assert.match(R.blocked('together',{straight:{state:'done'},directions:{state:'done'},wheels:{state:'done'},tune:{state:'failed'}},null,bare,together.needs),/Tune the steering first/);});
 
 const fastSleep=link=>async ms=>{for(let t=0;t<ms;t+=20)link.step(.02);};
 const SENSE={front:1,backLeft:1,backRight:1};
