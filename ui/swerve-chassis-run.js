@@ -301,7 +301,7 @@
     async function stepTuneDiff(mods){const ticks={},kS={},fail=text=>{diffOff(mods);send('X');return {state:'failed',text};};run.diffTicks={};
       for(const m of mods.filter(x=>!x.encoder)){send('X');const c0=commonOf(m,link().values()||{});
         const a=await ask({id:'tune',kind:'done',q:`Turn the ${m.name.toLowerCase()} module one full turn to the left by hand, until its wheel points straight ahead again, then press Done.`});if(a===null)return {state:'stopped'};
-        if(host.sim())await simLinkNow?.handTurn?.(m.key,360);const v1=link().values()||{},got=handTicks(c0,commonOf(m,v1));
+        say('Reading the motors’ counts…');if(host.sim())await simLinkNow?.handTurn?.(m.key,360);const v1=link().values()||{},got=handTicks(c0,commonOf(m,v1));
         if(!got)return fail(`${m.name}: its motor counts hardly changed in a full turn. Check both motors’ encoder cables, then run this again.`);
         ticks[m.key]=got;run.diffTicks[m.key]=got;run.session={...run.session,[m.key]:{a:v1[`m:${m.drive.name}:pos`],b:v1[`m:${m.second.name}:pos`]}};}
       // The least power that turns each module from rest, each way: short pulses, a little more each time.
