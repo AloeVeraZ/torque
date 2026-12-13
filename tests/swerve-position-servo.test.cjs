@@ -34,3 +34,16 @@ test('what is missing is said, with where to do it',()=>{
 test('the Setup rows give the travel and speed of a position servo, and nothing for a continuous one',()=>{
   const rows=H.rows(project());assert.deepEqual(T.positionSteer(rows,H).map(x=>[x.key,x.servo,x.range]),[['robot.steerFront','frontPodS',315],['robot.steerBackLeft','leftPodS',315],['robot.steerBackRight','rightPodS',315]]);
   assert.deepEqual(T.positionSteer(H.rows(project('axon-max-cr')),H),[]);});
+
+// OnBot Java builds at Java 8: the TeleOp, the one-file autonomous and its check TeleOp, for pods position servos steer.
+test('for pods position servos steer, the TeleOp and the one-file autonomous build as OnBot Java (Java 8)',t=>{
+  const root=path.join(__dirname,'..'),javac=path.join(root,'sim-runtime/java/bin',process.platform==='win32'?'javac.exe':'javac'),classes=path.join(root,'sim-runtime/driver/classes');
+  if(!fs.existsSync(javac)||!fs.existsSync(classes))return t.skip('the simulator’s JDK is not built here');
+  const {spawnSync}=require('node:child_process'),os=require('node:os'),P=ui('sim-planner.js'),X=ui('sim-export.js'),p=project(),o={...inputOf(p),date:'2026-12-12'};
+  const start={x:24,y:24,heading:0},layout={name:'Servo swerve',field:'empty',width:144,height:144,start,zones:[]},route=P.plan({start,zones:[],pins:[{x:60,y:24},{x:60,y:50}],style:'sharp',clearance:1},C.footprint(p.robot));
+  const auto=F.onBotJava({route,layout,tuning:{},robot:p.robot,localization:'encoders',routeJava:X.java(route,layout,{polygon:P.polygon}),swerve:o,autoName:'Servo swerve'}),tele=T.teleopOf({...o,map:{lock:'x',spin:'bumpers'}});
+  assert.match(auto.source,/private final Servo\[\] steer = new Servo\[3\];/);
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-servo-swerve-'));
+  try{for(const [name,source] of [[auto.name,auto.source],[path.basename(auto.check.file||'PlannedRouteCheck.java'),auto.check.source],[tele.file,tele.source]]){const file=path.join(dir,name);fs.writeFileSync(file,source);
+      const r=spawnSync(javac,['--release','8','-nowarn','-encoding','UTF-8','-classpath',[classes,dir].join(path.delimiter),'-d',dir,file],{encoding:'utf8'});assert.equal(r.status,0,`${name}:\n${r.stderr}`);}}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}});
