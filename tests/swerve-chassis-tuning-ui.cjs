@@ -30,31 +30,42 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     const until=async(fn,arg,ms=40000)=>page.waitForFunction(fn,arg,{timeout:ms});
     const today=(()=>{const d=new Date();return [d.getMonth()+1,d.getDate(),d.getFullYear()%100].map(n=>String(n).padStart(2,'0')).join('-');})();
 
-    // A. A 4-module differential swerve: its rows (no encoders: nothing to pair; no tune), no mecanum rows.
+    // A. A 4-module differential swerve: its rows (no encoders: nothing to pair), no mecanum rows.
     const C=require('../ui/sim-config.js');await openRobot(C.robot({drivetrain:'diffSwerve',hubs:{expansion:true}},'ftc'));
     assert.ok(await visible('#cal-swerve'),'the swerve run shows');assert.equal(await visible('#cal-imucal'),false,'the mecanum run does not');assert.equal(await visible('[data-hardware-manual]'),false);
     assert.deepEqual(await rows(),['straight','directions','tune','wheels','together','results']);
-    assert.match(await page.textContent('#cal-swerve [data-phase=tune]'),/differential modules is not automatic yet/);
     assert.equal(await page.locator('#cal-swerve [data-fca-rerun]').count(),0);
 
-    // The run in simulation, answering yes to every question: -> the rows' states at the end.
+    // The run in simulation, answering yes to every question (Set straight, Done, Yes): -> the questions asked and the rows'
+    // states at the end.
     const ask=re=>until(re=>new RegExp(re).test(document.querySelector('#cal-swerve [data-swr-ask]')?.textContent||''),re.source);
-    const runYes=async({together=true,nudge=false}={})=>{await page.click('#cal-swerve [data-swr=start]');await until(()=>!!document.querySelector('#cal-swerve [data-swr-ask=straight]'));
-      if(nudge){await page.click('#cal-swerve [data-swr-nudge]:first-of-type');await wait(100);}await page.click('#cal-swerve [data-swr-answer=yes]');
-      await ask(/Did every module turn left/);await page.click('#cal-swerve [data-swr-answer=yes]');await ask(/Did every wheel roll forward/);await page.click('#cal-swerve [data-swr-answer=yes]');
-      if(together)for(let i=0;i<4;i++){await ask(/did every wheel do this/);await page.click('#cal-swerve [data-swr-answer=yes]');await wait(150);}
-      await until(()=>!!document.querySelector('#cal-swerve [data-swr-results]'));
-      return page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#cal-swerve [data-phase]')].map(li=>[li.dataset.phase,li.dataset.state])));};
-    // A differential swerve's run in simulation: straight kept for this session, directions, wheels; no tune, no together.
-    assert.deepEqual(await runYes({together:false}),{straight:'done',directions:'done',tune:'skipped',wheels:'done',together:'skipped',results:'done'});
-    assert.match(await page.textContent('#cal-swerve [data-swr-results]'),/point the wheels straight each time it is turned on/);
+    const runYes=async({nudge=false}={})=>{await page.click('#cal-swerve [data-swr=start]');const asked=[];let last='';
+      for(const end=Date.now()+240000;;){assert.ok(Date.now()<end,'the run ends: '+asked.join(' | '));
+        const now=await page.evaluate(()=>{const a=document.querySelector('#cal-swerve [data-swr-ask]');return {ask:a?.dataset.swrAsk||null,text:a?.textContent.trim()||'',ended:!!document.querySelector('#cal-swerve [data-swr=start]')};});
+        if(now.ended&&!now.ask)break;if(!now.ask||now.text===last&&asked.length&&now.ask!=='tune'){await wait(150);continue;}
+        if(now.ask==='straight'&&nudge){await page.click('#cal-swerve [data-swr-nudge]:first-of-type');await wait(100);}
+        asked.push(now.text);last=now.text;await page.click('#cal-swerve [data-swr-answer=yes]');await wait(250);}
+      return {asked,states:await page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#cal-swerve [data-phase]')].map(li=>[li.dataset.phase,li.dataset.state])))};};
+    const ALL={straight:'done',directions:'done',tune:'done',wheels:'done',together:'done',results:'done'};
+    // A differential swerve's run in simulation, no encoders: straight kept for this session, directions, the steering tuned
+    // from a full turn by hand of each module, wheels, and the wheels together held by Torque's own loop.
+    {const got=await runYes();assert.deepEqual(got.states,ALL,got.asked.join(' | '));
+      assert.equal(got.asked.filter(q=>/one full turn to the left by hand, until its wheel points straight ahead again, then press Done/.test(q)).length,4,'one turn by hand a module');
+      assert.equal(got.asked.filter(q=>/did every wheel do this/.test(q)).length,4,'four moves together');
+      const res=await page.textContent('#cal-swerve [data-swr-results]');assert.match(res,/point the wheels straight each time it is turned on/);assert.match(res,/Steering tuned on the simulated robot on front left \(\d+\.\d motor counts a degree, measured by a full turn by hand\)/);}
+    // The same with an absolute encoder on each module: pairing first, the steering tuned by the encoders, no turn by hand.
+    {const enc=C.robot({drivetrain:'diffSwerve',hubs:{expansion:true}},'ftc');enc.wiring={...enc.wiring,sensors:['frontLeft','frontRight','backLeft','backRight'].map((k,i)=>({id:'e'+i,model:'rev-through-bore-abs',for:'robot.'+k,use:'position',hub:'control',port:i,name:k+'Enc'}))};
+      await openRobot(enc,'Differential with encoders');assert.deepEqual(await rows(),['pair','straight','directions','tune','wheels','together','results']);
+      const got=await runYes();assert.deepEqual(got.states,{pair:'done',...ALL},got.asked.join(' | '));assert.ok(!got.asked.some(q=>/by hand/.test(q)));
+      assert.match(await page.textContent('#cal-swerve [data-swr-results]'),/Steering tuned on the simulated robot on front left \(\d+\.\d motor counts a degree\)/);
+      await shoot('swerve-run-diff-results');}
     // Lunala with position servos and no encoders: nothing to pair, the servos nudged straight, no loop to tune.
     {const pos=JSON.parse(JSON.stringify(fx.robot));pos.wiring.sensors=[];for(const k of ['steerFront','steerBackLeft','steerBackRight'])pos.wiring.devices['robot.'+k].model='axon-max';
       await openRobot(pos,'Lunala servos');assert.deepEqual(await rows(),['straight','directions','tune','wheels','together','results']);
       await page.click('#cal-swerve [data-swr=start]');await until(()=>!!document.querySelector('#cal-swerve [data-swr-nudge]'));
       assert.match(await page.textContent('#cal-swerve [data-swr-ask=straight]'),/Torque moved each steering servo to its middle/);await shoot('swerve-run-servos');await page.click('#cal-swerve [data-swr=stop]');
       await until(()=>!!document.querySelector('#cal-swerve [data-swr=start]'));
-      assert.deepEqual(await runYes({nudge:true}),{straight:'done',directions:'done',tune:'skipped',wheels:'done',together:'done',results:'done'});}
+      assert.deepEqual((await runYes({nudge:true})).states,{...ALL,tune:'skipped'});}
 
     // B. Lunala, encoders on the front and back right modules crossed in the simulation.
     await openRobot(fx.robot,'Lunala');
@@ -81,9 +92,10 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     await page.click('#cal-swerve [data-swr-answer=marked]');
     await until(()=>/Did these modules turn left now/.test(document.querySelector('#cal-swerve [data-swr-ask]')?.textContent||''));
     await page.click('#cal-swerve [data-swr-answer=yes]');
-    await until(()=>/Did every wheel roll forward/.test(document.querySelector('#cal-swerve [data-swr-ask]')?.textContent||''));
-    assert.equal(await page.getAttribute('#cal-swerve [data-phase=tune]','data-state'),'skipped');
-    assert.match(await page.textContent('#cal-swerve [data-phase=tune]'),/Reconnect the robot to measure this check/);
+    // The steering is tuned on the simulated pods (a short tune of the simulation's own), then the wheels.
+    await until(()=>/Did every wheel roll forward/.test(document.querySelector('#cal-swerve [data-swr-ask]')?.textContent||''),null,90000);
+    assert.equal(await page.getAttribute('#cal-swerve [data-phase=tune]','data-state'),'done');
+    assert.match(await page.textContent('#cal-swerve [data-phase=tune]'),/Tuned 3 simulated modules/);
     await page.click('#cal-swerve [data-swr-answer=yes]');
     for(let i=0;i<4;i++){await until(()=>/did every wheel do this/.test(document.querySelector('#cal-swerve [data-swr-ask]')?.textContent||''),null,30000);await page.click('#cal-swerve [data-swr-answer=yes]');await wait(150);}
     await until(()=>document.querySelector('#cal-swerve-config')?.open);
@@ -98,7 +110,7 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     await until(()=>!document.querySelector('#cal-swerve-config').open);
     assert.match(await page.textContent('#cal-swerve [data-swr-said]'),/In simulation nothing is written to a robot/);
     const res=await page.textContent('#cal-swerve [data-swr-results]');
-    assert.match(res,/simulated robot/);assert.match(res,/Front rightPodE/);assert.match(res,/Back right frontPodE/);assert.match(res,/other way round on back left/);
+    assert.match(res,/simulated robot/);assert.match(res,/Steering tuned on the simulated robot on front \(a quarter turn in \d\.\d\d s\)/);assert.match(res,/Front rightPodE/);assert.match(res,/Back right frontPodE/);assert.match(res,/other way round on back left/);
     await shoot('swerve-run-results');
     // Nothing of the simulation reached the robot's own record.
     const kept=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration?.chassis||null);
@@ -107,14 +119,8 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     // C. Correct wiring: the same run ends with no pop-up.
     await page.evaluate(()=>{window.__torqueSwerveSim={};});await page.click('[data-cal-top=fieldcam]');await page.click('[data-cal-top=imucal]');
     await openRobot(fx.robot,'Lunala');
-    await page.click('#cal-swerve [data-swr=start]');
-    await until(()=>!!document.querySelector('#cal-swerve [data-swr-ask=straight]'));
-    assert.match(await page.textContent('#cal-swerve [data-phase=pair]'),/as the configuration names them/);
-    await page.click('#cal-swerve [data-swr-answer=yes]');
-    await until(()=>/Did every module turn left/.test(document.querySelector('#cal-swerve [data-swr-ask]')?.textContent||''));await page.click('#cal-swerve [data-swr-answer=yes]');
-    await until(()=>/Did every wheel roll forward/.test(document.querySelector('#cal-swerve [data-swr-ask]')?.textContent||''));await page.click('#cal-swerve [data-swr-answer=yes]');
-    for(let i=0;i<4;i++){await until(()=>/did every wheel do this/.test(document.querySelector('#cal-swerve [data-swr-ask]')?.textContent||''),null,30000);await page.click('#cal-swerve [data-swr-answer=yes]');await wait(150);}
-    await until(()=>!!document.querySelector('#cal-swerve [data-swr-results]'));await wait(500);
+    {const got=await runYes();assert.deepEqual(got.states,{pair:'done',...ALL},got.asked.join(' | '));}
+    assert.match(await page.textContent('#cal-swerve [data-phase=pair]'),/as the configuration names them/);await wait(500);
     assert.equal(await page.evaluate(()=>document.querySelector('#cal-swerve-config').open),false,'no pop-up with correct wiring');
 
     // Stop stops the run.
