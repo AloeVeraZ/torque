@@ -3,7 +3,8 @@
 // modules placed, its pods zeroed and tuned in Calibrate: it is now Swerve with 3 modules and servo steering, and
 // everything Torque works out from it is what it was before swerve became one family (tests/fixtures/lunala-derive.cjs,
 // against tests/fixtures/lunala-kiwi-swerve.json from commit 12029f9).
-// Only the autonomous fingerprint was refreshed for the shared route and position checks.
+// Only the autonomous fingerprint was refreshed for the shared route and position checks, and the Pedro fingerprint for its
+// checklist, which now names the drivetrain in words ("not on swerve robots") instead of its key.
 // Lunala’s three-pod steering, wheel math, TeleOp and Pedro output retain the original baseline.
 const {test}=require('node:test'),assert=require('node:assert/strict'),path=require('node:path'),{execFileSync}=require('node:child_process');
 const C=require('../ui/sim-config.js');

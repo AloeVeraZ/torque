@@ -129,5 +129,5 @@ test('Pedro export for a swerve robot: no starter constants, and no claim that t
   const o=out(route,layout,{robot,hardware:F.hardwareIfSupported(robot,'fused'),tuning:{maxForward:80}});
   assert.ok(!Object.keys(o.files).some(k=>k.endsWith('DeckStarterConstants.java')));assert.match(source(o,'PlannedRoutePaths.java'),/\.tangent\(\)/);
   assert.equal(o.checklist.find(c=>/Follower/.test(c.label)).status,'physical');assert.equal(o.checklist.filter(c=>c.status==='verified').length,2);
-  assert.match(source(o,'PlannedRoutePedro.java'),/\[ \] Runs with Pedro’s Follower: Torque’s tests run this output with Pedro’s Follower on mecanum robots only, not with swerve/);
+  assert.match(source(o,'PlannedRoutePedro.java'),/\[ \] Runs with Pedro’s Follower: Torque’s tests run this output with Pedro’s Follower on mecanum robots only, not on swerve robots/);
 });
