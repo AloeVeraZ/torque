@@ -227,3 +227,13 @@ test('for 2, 3 and 4 differential modules, with and without encoders, the TeleOp
       for(const [name,source] of [[auto.name,auto.source],[path.basename(auto.check.file||'PlannedRouteCheck.java'),auto.check.source],[tele.file,tele.source]]){const file=path.join(d,name);fs.writeFileSync(file,source);
         const r=spawnSync(bin('javac'),['--release','8','-nowarn','-encoding','UTF-8','-classpath',[classes,d].join(path.delimiter),'-d',d,file],{encoding:'utf8'});assert.equal(r.status,0,`${key} ${enc?'with':'without'} encoders, ${name}:\n${r.stderr}`);}}}
   finally{fs.rmSync(dir,{recursive:true,force:true});}});
+
+test('Export → TeleOp draws each differential module with its wheel and, beside it, its two motors',()=>{
+  const R=require('../ui/sim-teleop-tab.js'),o=input(project('diffSwerve',false)),svg=R.chassisArt(o);
+  assert.equal(svg.split('data-rt-pod=').length-1,4);assert.match(svg,/aria-label="The chassis from above: each module, which way its wheel rolls, and the power on its two motors"/);
+  assert.deepEqual([...svg.matchAll(/data-rt-arrow="(m[^"]*)"/g)].map(m=>m[1]),['m0.0','m0.1','m1.0','m1.1','m2.0','m2.1','m3.0','m3.1']);
+  assert.deepEqual([...svg.matchAll(/data-rt-arrow="(\d+)"/g)].map(m=>m[1]),['0','1','2','3'],'one wheel arrow a module, turning with it');
+  // The motors stay on the chassis: outside the group that turns with the module.
+  assert.match(svg,/<g data-rt-pod="0">.*?<\/g><\/g><g transform="translate\(-16 0\) scale\(\.55\)">/);
+  // A coaxial swerve's picture is as it was: no motor arrows.
+  assert.doesNotMatch(R.chassisArt({kind:'swerve',pods:[{x:8,y:0},{x:-8,y:8},{x:-8,y:-8}]}),/data-rt-arrow="m/);});
