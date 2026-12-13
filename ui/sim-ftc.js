@@ -448,7 +448,8 @@ ${ds?`    public void drive(DrivePowers p,boolean manual){
             // or a motor's cable is out, or something holds it).
             if(steer==0||Math.abs(error)<10||Math.abs(podAngle[i]-stillAt[i])>2){stillAt[i]=podAngle[i];stillFor[i]=0;}
             else if((stillFor[i]+=dt)>STALL_SECONDS)throw new IllegalStateException(MODULE[i]+" module is not turning: check its encoder and motor cables");
-            // A wheel still turning to its angle pushes less, so it does not drag the robot sideways.
+            // A wheel still turning to its angle pushes less, so it does not drag the robot sideways. The route's motor power caps
+            // the wheel's share; the steering takes up to MAX_STEER on top, as Tune the steering allows, and motorPowers keeps both under 1.
             double[] power=motorPowers(i,steer,wheel*Math.cos(Math.toRadians(error)));
             drive[i].setPower(power[0]);second[i].setPower(power[1]);
         }
