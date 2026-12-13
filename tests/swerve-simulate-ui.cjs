@@ -1,8 +1,8 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Simulate with a swerve robot that has no CAD of its own: Lunala (tests/fixtures/lunala-kiwi-swerve.json's robot: a kiwi
-// swerve, three coaxial modules), the same robot left on the default look (the Strafer kit, a mecanum chassis, which a
-// swerve must not be drawn as), and a 4-module differential swerve. Each plans a short route, runs it, and the 3D view
+// swerve, three coaxial modules), the same robot saved with no look of its own (plain: a swerve is never drawn as the
+// Strafer kit, a mecanum chassis), and a 4-module differential swerve. Each plans a short route, runs it, and the 3D view
 // draws the swerve's own modules, with no error on the page. Screenshots go to test-results/swerve-simulate/.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/swerve-simulate-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
@@ -11,7 +11,7 @@ const C=require('../ui/sim-config.js');
 const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/swerve-simulate');fs.mkdirSync(out,{recursive:true});
 const lunala=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/lunala-kiwi-swerve.json'),'utf8')).robot;
 const {appearance:_,...plainLunala}=lunala;
-const ROBOTS=[['lunala',{...lunala,appearance:'plain'},'swerve 3'],['lunala-strafer',C.robot(plainLunala,'ftc'),'swerve 3'],['diff-swerve',C.robot({drivetrain:'diffSwerve',length:17,width:17,appearance:'plain'},'ftc'),'swerve 4']];
+const ROBOTS=[['lunala',{...lunala,appearance:'plain'},'swerve 3'],['lunala-no-look',C.robot(plainLunala,'ftc'),'swerve 3'],['diff-swerve',C.robot({drivetrain:'diffSwerve',length:17,width:17,appearance:'plain'},'ftc'),'swerve 4']];
 (async()=>{
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-swerve-sim-')),env={...process.env,DECK_HEADLESS:'1',DECK_TEST_SETUP:'1',DECK_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
@@ -19,7 +19,7 @@ const ROBOTS=[['lunala',{...lunala,appearance:'plain'},'swerve 3'],['lunala-stra
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1400,height:900});
     await page.evaluate(()=>window.deck.page('simulation'));await page.waitForTimeout(1000);
-    assert.equal(C.robot(plainLunala,'ftc').appearance,'strafer','with no look of its own, a kiwi swerve keeps the Strafer look it always had');
+    assert.equal(C.robot(plainLunala,'ftc').appearance,'plain','with no look of its own, a kiwi swerve is plain: never the goBILDA Strafer, a mecanum kit');
     for(const [name,robot,drawn] of ROBOTS){
       // The robot goes into the saved project (and its entry in the robot library), with no CAD, on an empty field.
       const was=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2'))),p={...was,robot,model:null,robotPreset:null},lay=p.layouts.find(l=>l.id===p.active);
