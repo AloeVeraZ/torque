@@ -303,6 +303,7 @@
   //     reads of the robot's tag)}
   // mode 'imu': only the drivetrain and an IMU (imu: its name) matter.
   function startProblems(o){
+    if(/swerve/i.test(o.drivetrain||''))return ['Automatic calibration works only for mecanum robots for now. This robot is a swerve in Setup: use Calibrate → Robot → Chassis tuning instead.'];
     if(o.drivetrain!=='mecanum')return [`Automatic calibration works only for mecanum robots for now. This robot is set up as ${o.drivetrain?`a ${o.drivetrain}`:'another drivetrain'} in Setup. Use Calibrate → Electronics and Calibrate → Mechanisms instead.`];
     if(o.mode==='imu'&&o.module&&!o.imuReady)return ['General chassis tuning needs live readings from the MotionModule IMU. Check the IMU in Setup → MotionModule and its readings in Setup → Debug.'];
     if(o.mode==='imu')return o.imu?[]:['Control Hub IMU not found. Check its name and I²C bus in Setup → Configure, then check its readings in Setup → Debug.'];

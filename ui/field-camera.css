@@ -263,6 +263,7 @@
   .swr-roll { fill: var(--accent); }
   .swr-mod text { fill: var(--muted); font-size: 13px; }
   #cal-swerve > h2 { margin-block-end: var(--space-2); }
+  [data-swr-phases] > h3 { margin-block: var(--space-4) var(--space-1); }
   #cal-swerve [data-swr-ask] { margin-block: var(--space-3); padding: var(--space-3); border: 1px solid var(--accent); border-radius: var(--r-box); }
   #cal-swerve [data-swr-ask] > p { margin-block: 0 var(--space-2); }
   #cal-swerve .button-row:has([data-swr="stop"]) { position: sticky; inset-block-start: 0; z-index: 1; background: var(--bg); }

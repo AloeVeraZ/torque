@@ -28,7 +28,8 @@ test('rows: every swerve key gets its rows in order; a step that cannot apply sa
   if(f.modules[0].steer.kind==='servo')assert.match(rows.find(r=>r.id==='tune').skip,/no steering loop/);});
 
 test('blocked: a row waits for the rows it needs, and nothing steers when no encoder was found',()=>{
-  assert.equal(R.blocked('straight',{},null),'');assert.match(R.blocked('directions',{straight:{state:'failed'}},null),/Point the wheels straight first/);
+  assert.equal(R.blocked('straight',{},null),'');assert.match(R.blocked('directions',{straight:{state:'failed'}},null),/Point the wheels straight first/);assert.match(R.blocked('directions',{},null),/Point the wheels straight first/);
+  assert.equal(R.blocked('together',{directions:{state:'done'},wheels:{state:'done'}},null,['straight','directions','wheels','together']),'');assert.equal(R.blocked('tune',{straight:{state:'done'},directions:{state:'done'}},null),'');
   assert.equal(R.blocked('directions',{straight:{state:'done'}},[{key:'a'}]),'');assert.match(R.blocked('directions',{straight:{state:'done'}},[]),/could not find any module’s encoder/);
   assert.match(R.blocked('together',{directions:{state:'done'},wheels:{state:'stopped'}},null),/Wheel directions first/);});
 

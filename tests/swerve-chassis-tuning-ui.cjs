@@ -20,9 +20,10 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     await ready();
     const shoot=async name=>{for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await wait(250);await page.screenshot({path:path.join(shots,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});};
     // A robot as its saved setup, written where the app keeps it, then the app started again on it (its own save held back).
-    const openRobot=async robot=>{await page.waitForFunction(()=>!!localStorage.getItem('deck-simulation-project-v2'),null,{timeout:30000});
-      await page.evaluate(robot=>{const k='deck-simulation-project-v2',p=JSON.parse(localStorage.getItem(k)),put=d=>{d.robot=robot;d.controller='ftc';d.calibration={};d.setupDone=true;};put(p);for(const s of p.setups||[])if(s.id===p.setupId)put(s.data);
-        localStorage.setItem(k,JSON.stringify(p));const was=Storage.prototype.setItem;Storage.prototype.setItem=function(a,b){if(a!==k)was.call(this,a,b);};},robot);
+    const openRobot=async(robot,name='Swerve robot')=>{await page.waitForFunction(()=>!!localStorage.getItem('deck-simulation-project-v2'),null,{timeout:30000});
+      await page.evaluate(([robot,name])=>{const k='deck-simulation-project-v2',p=JSON.parse(localStorage.getItem(k)),{setups=[],setupId:_i,setupName:_n,...rest}=p,id='test:'+name.replace(/\W+/g,'-').toLowerCase();
+        const data={...rest,robot,controller:'ftc',calibration:{},setupDone:true,robotPreset:null,model:null,kinematics:null,setupName:name},bank=[...setups.filter(s=>s.id!==id),{id,name,data}];
+        localStorage.setItem(k,JSON.stringify({...data,setups:bank,setupId:id,setupName:name}));const was=Storage.prototype.setItem;Storage.prototype.setItem=function(a,b){if(a!==k)was.call(this,a,b);};},[robot,name]);
       await page.reload();await ready();await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('[data-robot-section=chassis]');await wait(500);};
     const rows=()=>page.evaluate(()=>[...document.querySelectorAll('#cal-swerve [data-phase]')].map(li=>li.dataset.phase));
     const visible=sel=>page.locator(sel).isVisible();
@@ -37,7 +38,7 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     assert.equal(await page.locator('#cal-swerve [data-fca-rerun]').count(),0);
 
     // B. Lunala, encoders on the front and back right modules crossed in the simulation.
-    await openRobot(fx.robot);
+    await openRobot(fx.robot,'Lunala');
     assert.deepEqual(await rows(),['pair','straight','directions','tune','wheels','together','results']);
     assert.ok(await visible('#cal-swerve [data-swr-sim]'),'says it runs on the simulated robot');
     assert.match(await page.getAttribute('#cal-swerve [data-swr-rerun=directions]','title'),/Point the wheels straight first/,'a disabled Run says why');
@@ -86,7 +87,7 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
 
     // C. Correct wiring: the same run ends with no pop-up.
     await page.evaluate(()=>{window.__torqueSwerveSim={};});await page.click('[data-cal-top=fieldcam]');await page.click('[data-cal-top=imucal]');
-    await openRobot(fx.robot);
+    await openRobot(fx.robot,'Lunala');
     await page.click('#cal-swerve [data-swr=start]');
     await until(()=>!!document.querySelector('#cal-swerve [data-swr-ask=straight]'));
     assert.match(await page.textContent('#cal-swerve [data-phase=pair]'),/as the configuration names them/);
@@ -108,9 +109,11 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     assert.equal(await page.evaluate(()=>document.querySelector('#cal-chassis').closest('#cal-swerve-pane')!==null),true,'the chassis page is here');
     const steps=await page.evaluate(()=>[...document.querySelectorAll('#cal-swerve-pane .cal-chassis-step')].map(li=>({id:li.dataset.chassisStep,shown:!li.hidden})));
     assert.ok(steps.length>=5,'straight, a step per pod, wheels together, code, drive');assert.equal(steps.filter(x=>x.shown).length,1,'one step at a time');
-    assert.ok(await visible('#cal-swerve-rail [data-swerve-pick=steer]'));
-    await page.click('#cal-swerve-rail [data-swerve-pick="pod:backLeft"]');
-    assert.ok(await visible('#cal-swerve-pane [data-chassis-step="pod:backLeft"]'));assert.match(await page.textContent('#cal-swerve-pane [data-chassis-step="pod:backLeft"]'),/Spin it|Locked|Finish the step above/);
+    assert.match(await page.textContent('#cal-swerve-rail [data-swerve-pick="1"]'),/Point the wheels straight/);
+    assert.match(await page.getAttribute('#cal-swerve-pane [data-chassis=steer]','title'),/Connect the robot/,'a disabled button says why');
+    await page.click('#cal-swerve-rail [data-swerve-pick="3"]');
+    assert.ok(await visible('#cal-swerve-pane [data-chassis-step="3"]'));assert.match(await page.textContent('#cal-swerve-pane [data-chassis-step="3"]'),/Back left pod/);
+    assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#cal-swerve-pane .cal-chassis-step')].filter(li=>!li.hidden).length),1);
     await shoot('swerve-manual');
     await page.click('[data-robot-section=mechanisms]');await wait(500);
     assert.equal(await page.locator('#cal-mech-pane .cal-chassis-step').count(),0,'Mechanisms has no chassis steps on a swerve');

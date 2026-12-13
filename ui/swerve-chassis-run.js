@@ -34,8 +34,9 @@
     return out.map(x=>({...x,label:LABELS[x.id]}));}
   // Which rows a row needs done first.
   const NEEDS={straight:[],pair:[],directions:['straight'],tune:['straight','directions'],wheels:['straight'],together:['directions','wheels'],results:[]};
-  // Why a row cannot run now ('' when it can): a row it needs has not passed, or no module can be used for it.
-  function blocked(id,states,usable){const need=(NEEDS[id]||[]).find(n=>states[n]&&!['done','skipped'].includes(states[n].state));if(need)return `Finish ${LABELS[need]} first.`;
+  // Why a row cannot run now ('' when it can): a row it needs (of those this robot has: ids) has not passed, or no module can
+  // be used for it.
+  function blocked(id,states,usable,ids=null){const need=(NEEDS[id]||[]).find(n=>(!ids||ids.includes(n))&&!['done','skipped'].includes(states[n]?.state));if(need)return `Finish ${LABELS[need]} first.`;
     if(['straight','directions','tune','together'].includes(id)&&usable&&!usable.length)return 'Torque could not find any module’s encoder, so it cannot steer the modules. Check the encoder cables, then run Find each module’s encoder again.';return '';}
   // The modules a step can use: those whose encoder pairing found (or that need none).
   const usableModules=(fb,pairs)=>fb.modules.filter(m=>!m.encoder||!pairs||pairs[m.key]?.encoder&&!/^ap:/.test(pairs[m.key].encoder));
@@ -114,14 +115,15 @@
   //   {reversed, enc}), setSteerZero(zero), tune(keys, names) (Promise of {key: {ok, text}}), stopTune(), putConfig({name, xml,
   //   renames}) (Promise of {ok, text}), needDebug(on), openManual()}
   function create({box,preview,dialog,host}){
-    let run=null,asking=null,said='',sim=null,simLinkNow=null,popup=null,lastFb='',shown=false,liveOff=null,liveTimer=0;
+    // simStraight: the simulated pods' angles when Set straight was pressed (the person turning them straight, in simulation).
+    let run=null,asking=null,said='',sim=null,simLinkNow=null,popup=null,shown=false,liveTimer=0,simStraight=null;
     const P=()=>pairingApi(),C=()=>CF(),proj=()=>host.project(),fb=()=>feedback(host.realProject?.()||proj());
     const rec=()=>{const p=proj(),c=p.calibration||(p.calibration={});return c.chassis||(c.chassis={});},podRec=k=>{const r=rec();r.pods??={};return r.pods[k]??={};};
     const kept=()=>rec().swerveRun||null,states=()=>run?.states||kept()?.rows||{};
     const pairs=()=>rec().pairing?.pairs||null;
     // The link the run drives: the robot's Torque Debug, or the simulated pods when no robot is connected.
     // The simulated robot is wired as Setup says unless a test asks otherwise (__torqueSwerveSim: simPods' options, reversed).
-    const link=()=>{if(!host.sim())return host.debug();if(!simLinkNow){const f=fb(),o=root.__torqueSwerveSim||{};sim=P().simPods(f.modules,{sense:Object.fromEntries(f.modules.map(m=>[m.key,1])),...o});simLinkNow=simLink(sim,f,{reversed:o.reversed||{}});}return simLinkNow;};
+    let simKey='';const link=()=>{if(!host.sim())return host.debug();const f=fb(),o=root.__torqueSwerveSim||{},key=JSON.stringify([f.modules,o]);if(simLinkNow&&key!==simKey&&!run){simLinkNow.end();simLinkNow=null;simStraight=null;}if(!simLinkNow){simKey=key;sim=P().simPods(f.modules,{sense:Object.fromEntries(f.modules.map(m=>[m.key,1])),...o});simLinkNow=simLink(sim,f,{reversed:o.reversed||{}});}return simLinkNow;};
     const send=line=>link()?.send?.(line);
     const encName=m=>pairs()?.[m.key]?.encoder||m.encoder?.name||null;
     const spanOf=m=>m.encoder?.voltage||3.3;
@@ -152,7 +154,7 @@
       for(const m of servos){const s=rec().steer?.straight?.[m.steer.name]??.5;run.servo[m.key]=s;send(`S\t${m.steer.name}\t${s.toFixed(4)}`);}
       send('X');for(const m of servos)send(`S\t${m.steer.name}\t${run.servo[m.key].toFixed(4)}`);
       const a=await ask({id:'straight',kind:'straight',servos:servos.map(m=>m.key)});if(a===null)return {state:'stopped'};
-      const v=link().values()||{},r=rec(),zero={...(r.steer?.zero||{})},straight={...(r.steer?.straight||{})};
+      const v=link().values()||{},r=rec(),zero={...(r.steer?.zero||{})},straight={...(r.steer?.straight||{})};if(host.sim())simStraight=simLinkNow?.angles?.()||null;
       for(const m of [...coax,...diffEnc]){const n=encName(m);if(!Number.isFinite(v['a:'+n]))return {state:'failed',text:`No reading came from ${n}. Check its cable, then run this again.`};zero[n]=+v['a:'+n].toFixed(4);}
       for(const m of servos)straight[m.steer.name]=+run.servo[m.key].toFixed(4);
       if(diffBare.length)run.session=Object.fromEntries(diffBare.map(m=>[m.key,{a:v[`m:${m.drive.name}:pos`],b:v[`m:${m.second.name}:pos`]}]));
@@ -224,7 +226,7 @@
       for(const row of rows)if(!only||row.id===only){if(row.skip)run.states[row.id]={state:'skipped',text:row.skip};else if(!only)delete run.states[row.id];}
       paint();
       try{for(const row of rows){if(run.stop)break;if(only&&row.id!==only)continue;if(row.skip||row.id==='results')continue;
-          const why=blocked(row.id,run.states,row.id==='pair'?null:usableModules(f,pairs()));if(why){run.states[row.id]={state:'blocked',text:why};if(only)break;continue;}
+          const why=blocked(row.id,run.states,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id));if(why){run.states[row.id]={state:'blocked',text:why};if(only)break;continue;}
           run.now=row.id;run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
           run.states[row.id]=run.stop?{state:'stopped',text:'Stopped.'}:out;keep();paint();}
         if(!run.stop&&!only)run.states.results={state:'done'};
@@ -252,12 +254,12 @@
     // The zero kept by the name an encoder had goes with it to its new name.
     function remapZero(renames){const r=rec(),z=r.steer?.zero;if(!z||!Object.keys(renames).length)return;const next={};for(const [n,v] of Object.entries(z))next[Object.hasOwn(renames,n)?renames[n]:n]=v;r.steer.zero=next;}
     // ---- drawing ----
-    function stateWord(x,i,why){const [mark,word]=MARK[x?.state]||[String(i+1),'not run yet'];return [mark||String(i+1),x?.needsRobot?'Reconnect the robot to measure this check.':x?.text&&x.state!=='done'?x.text:word];}
+    function stateWord(x,i,why){const [mark,word]=MARK[x?.state]||[String(i+1),'not run yet'];return [mark||String(i+1),x?.needsRobot?word:x?.text||word];}
     function rowsHtml(f){const rows=rowsFor(f),st=states(),busy=!!run,offline=host.sim();
       return `<div data-swr-phases><h3>Checks for this run</h3><ol class="cal-phase-list">${rows.map((row,i)=>{const x=st[row.id],[mark,word]=stateWord(x,i);
-        const why=busy?'A run is going on. Stop it first.':row.skip||blocked(row.id,st,row.id==='pair'?null:usableModules(f,pairs()));
+        const why=busy?'A run is going on. Stop it first.':blocked(row.id,st,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id));
         const needsRobot=row.id==='tune'&&offline&&!row.skip,verb=offline?'Run in simulation':!x||['blocked','skipped'].includes(x.state)?'Run':'Run again';
-        const again=row.id==='results'?'':needsRobot?'<small class="hint">Reconnect the robot to measure this check.</small>':busy&&run.now===row.id?'':`<button type="button" class="secondary" data-swr-rerun="${row.id}" aria-label="${esc(verb)}: ${esc(row.label)}"${why?` disabled title="${esc(why)}"`:''}>${esc(verb)}</button>`;
+        const again=row.id==='results'||row.skip?'':needsRobot?'<small class="hint">Reconnect the robot to measure this check.</small>':busy&&run.now===row.id?'':`<button type="button" class="secondary" data-swr-rerun="${row.id}" aria-label="${esc(verb)}: ${esc(row.label)}"${why?` disabled title="${esc(why)}"`:''}>${esc(verb)}</button>`;
         return `<li data-phase="${row.id}" data-state="${x?.state||'todo'}"${x?.state==='now'?' aria-current="step"':''}><span class="fca-mark" aria-hidden="true">${esc(mark)}</span><div class="fca-phase-name"><span>${esc(row.label)}</span><small>${esc(x?.state==='now'?'running':row.skip&&!x?row.skip:word)}</small></div>${again}</li>`;}).join('')}</ol></div>`;}
     // The question or instruction of the step running now.
     function askHtml(f){if(!asking)return run?`<p role="status" data-swr-status>${esc(said||'Starting…')}</p>`:'';const a=asking,mods=f.modules;
@@ -266,7 +268,7 @@
           ${coax.length?`<ul class="cal-sense-rows">${coax.map(m=>`<li><b>${esc(m.name)}</b> <code>${esc(encName(m))}</code>: <span class="reading" data-swr-volts="${esc(encName(m))}"></span> V</li>`).join('')}</ul>`:''}
           ${servos.length?`<ul class="swr-nudges">${servos.map(m=>`<li><b>${esc(m.name)}</b><div class="button-row"><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="-0.01" aria-label="${esc(m.name)}: turn right">Right</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="-0.002" aria-label="${esc(m.name)}: a little right">A little right</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="0.002" aria-label="${esc(m.name)}: a little left">A little left</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="0.01" aria-label="${esc(m.name)}: turn left">Left</button></div></li>`).join('')}</ul>`:''}
           ${bare.length?'<p class="hint">Without an encoder on the module, Torque keeps the drive motors’ counts as straight until the robot is turned off.</p>':''}
-          <div class="button-row"><button type="button" class="primary" data-swr-answer="yes">Set straight</button><button type="button" class="secondary" data-swr="stop">Stop</button></div></div>`;}
+          <div class="button-row"><button type="button" class="primary" data-swr-answer="yes">Set straight</button></div></div>`;}
       if(a.kind==='mark'){const marking=a.marking;return `<div data-swr-ask="${a.id}"><p><b>${esc(a.q)}</b></p>${marking?`<fieldset class="swr-mark"><legend>${esc(a.pick)}</legend>${mods.filter(m=>a.modules.includes(m.key)).map(m=>`<label><input type="checkbox" data-swr-mark="${m.key}"${a.picked?.has(m.key)?' checked':''}> ${esc(m.name)}</label>`).join('')}</fieldset>
           <div class="button-row"><button type="button" class="primary" data-swr-answer="marked"${a.picked?.size?'':' disabled title="Mark at least one module first."'}>Done</button><button type="button" class="secondary" data-swr-answer="unmark">Back</button></div>`
         :`<div class="button-row"><button type="button" class="primary" data-swr-answer="yes">${esc(a.yes)}</button><button type="button" class="secondary" data-swr-answer="no">${esc(a.no)}</button></div>`}</div>`;}
@@ -275,7 +277,7 @@
     // encoder's from straight); a module to mark is a button.
     function previewHtml(f){const r=(host.realProject?.()||proj()).robot||{},lay=C().moduleLayout(r),L=(r.length||17)/2,W=(r.width||17)/2,v=link0()?.values?.()||{},simA=host.sim()?simLinkNow?.angles?.():null,rolled=host.sim()?simLinkNow?.rolled?.():null;
       const s=100/Math.max(L,W,1),marking=asking?.kind==='mark'&&asking.marking;
-      const mod=m=>{const at=lay.find(x=>x.key===m.key)||{x:0,y:0},cx=-at.y*s,cy=-at.x*s,deg=simA?simA[m.key]:angleNow(m,v),known=Number.isFinite(deg),pick=marking&&asking.modules.includes(m.key),on=pick&&asking.picked?.has(m.key);
+      const mod=m=>{const at=lay.find(x=>x.key===m.key)||{x:0,y:0},cx=-at.y*s,cy=-at.x*s,deg=simA?simA[m.key]-(simStraight?.[m.key]||0):angleNow(m,v),known=Number.isFinite(deg),pick=marking&&asking.modules.includes(m.key),on=pick&&asking.picked?.has(m.key);
         const spin=run?.rolling&&rolled?Math.sign((rolled[m.key]||0)-(run.rolled0?.[m.key]||0)):0;
         return `<g class="swr-mod${on?' on':''}" transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)})"${pick?` data-swr-pick="${m.key}" role="checkbox" tabindex="0" aria-checked="${on}" aria-label="${esc(m.name)}"`:''}><circle r="22" class="swr-mod-ring"/><g transform="rotate(${known?(-deg).toFixed(1):0})"><rect x="-7" y="-15" width="14" height="30" rx="3" class="swr-wheel${known?'':' unknown'}"/>${spin?`<path d="${spin>0?'M0 -26 l-5 7 h10z':'M0 26 l-5 -7 h10z'}" class="swr-roll"/>`:''}</g><text y="38" text-anchor="middle">${esc(m.name)}</text></g>`;};
       return `<svg viewBox="-150 -150 300 300" role="img" aria-label="The modules from above, front at the top"><rect x="${(-W*s).toFixed(1)}" y="${(-L*s).toFixed(1)}" width="${(2*W*s).toFixed(1)}" height="${(2*L*s).toFixed(1)}" rx="10" class="swr-frame"/><path d="M-8 ${(-L*s-6).toFixed(1)} l8 -10 l8 10" class="swr-front"/>${f.modules.map(mod).join('')}</svg>`;}
@@ -307,6 +309,6 @@
       host.needDebug?.(on&&!host.sim());}
     return {paint,shown:shownSet,start,stop,running:()=>!!run,state:()=>({running:!!run,asking:asking?{id:asking.id,kind:asking.kind}:null,states:states(),popup:popup?{name:popup.name,problems:popup.probs.map(p=>p.text)}:null}),
       // The simulated robot starts afresh (another robot, or the robot connected again).
-      reset(){if(run)stop();simLinkNow?.end();simLinkNow=null;sim=null;}};}
+      reset(){if(run)stop();simLinkNow?.end();simLinkNow=null;sim=null;simStraight=null;}};}
   root.DeckSwerveRun={...api,create};
 })(typeof globalThis==='object'?globalThis:this);

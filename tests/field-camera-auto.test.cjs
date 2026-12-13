@@ -119,7 +119,9 @@ test('a simulated camera never drives a real robot, a real one only a real robot
 test('only mecanum, and only once Field and Robot setup are done, the robot seen and clear of the walls',()=>{
   const ok={drivetrain:'mecanum',fieldReady:true,robotReady:true,pose:{x:72,y:72,heading:0,t:5},now:5.1};
   assert.deepEqual(A.startProblems(ok),[]);
-  for(const d of ['tank','kiwi','swerve','xdrive']){const p=A.startProblems({...ok,drivetrain:d});assert.equal(p.length,1);assert.match(p[0],/only for mecanum robots/);assert.match(p[0],/Calibrate → Electronics and Calibrate → Mechanisms/);}
+  for(const d of ['tank','kiwi','xdrive']){const p=A.startProblems({...ok,drivetrain:d});assert.equal(p.length,1);assert.match(p[0],/only for mecanum robots/);assert.match(p[0],/Calibrate → Electronics and Calibrate → Mechanisms/);}
+  // A swerve has its own chassis run.
+  for(const d of ['swerve','kiwiSwerve','coaxSwerve','diffSwerve2']){const p=A.startProblems({...ok,drivetrain:d});assert.equal(p.length,1);assert.match(p[0],/only for mecanum robots/);assert.match(p[0],/Calibrate → Robot → Chassis tuning/);}
   assert.match(A.startProblems({...ok,fieldReady:false}).join(' '),/Field setup/);assert.match(A.startProblems({...ok,robotReady:false}).join(' '),/Robot setup/);
   assert.match(A.startProblems({...ok,pose:null}).join(' '),/cannot see/);assert.match(A.startProblems({...ok,pose:{...ok.pose,y:20}}).join(' '),/24 in/);});
 
