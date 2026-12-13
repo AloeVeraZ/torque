@@ -54,7 +54,11 @@ test('the virtual hub catches wiring and compile mistakes that would fail on a r
 });
 
 test('unsupported drivetrains and sensing are refused for export on a Control Hub with a clear reason',()=>{
-  assert.throws(()=>F.hardware({drivetrain:'swerve',length:17,width:17,driveRpm:500},'odometry'),/mecanum and tank drivetrains/);assert.equal(F.hardware({drivetrain:'tank2',length:17,width:17,driveRpm:500},'odometry').drive.kind,'tank');
+  // A swerve is written from what Chassis tuning measured on it, so one not tuned yet is sent there; a drivetrain Torque does
+  // not write an autonomous for (X-drive, kiwi) says what it can export instead.
+  assert.throws(()=>F.hardware({drivetrain:'swerve',length:17,width:17,driveRpm:500},'odometry'),/Calibrate → Robot → Chassis tuning/);
+  assert.throws(()=>F.hardware({drivetrain:'diffSwerve',length:17,width:17,driveRpm:500},'odometry'),/differential/i);
+  assert.throws(()=>F.hardware({drivetrain:'xdrive',length:17,width:17,driveRpm:500},'odometry'),/mecanum, tank and swerve drivetrains/);assert.equal(F.hardware({drivetrain:'tank2',length:17,width:17,driveRpm:500},'odometry').drive.kind,'tank');
   assert.equal(F.hardware({length:17,width:17,driveRpm:500},'gyro').localization,'gyro','the IMU alone is enough: distance goes by time');assert.throws(()=>F.hardware({length:17,width:17,driveRpm:500},'none'),/runs on the IMU alone, drive encoders/);
   const h=F.hardware({length:17,width:17,driveRpm:500},'encoders');assert.equal(h.drive.ticksPerRev,336);assert.ok(Math.abs(h.drive.ticksPerInch-336/(Math.PI*104/25.4))<1e-9);
   assert.deepEqual(Object.values(h.drive.motors).map(m=>m.mount),[-1,1,-1,1]);

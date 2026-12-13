@@ -62,7 +62,7 @@ With no robot connected the run drives simulated pods and keeps what it measures
 
 If a step finds that the robot's configuration does not match the robot (for example two encoders are on each other's ports), Torque asks at the end: "Torque found an error with your configuration. Do you allow it to make its own?" If you allow it, Torque writes a new configuration to the Control Hub, named for the drivetrain and the date with dashes, for example "Swerve Chassis 12-12-26", and keeps every other device as it was.
 
-What Export writes from it: a coaxial swerve gets a TeleOp (Export → TeleOp) and an autonomous (Export → Autonomous). With encoders, each module's steering loop runs on its encoder. With position servos, each servo is sent to a position worked out from its straight position and direction, inside its travel; the servo's travel and speed come from its maker, not from a measurement. Export says what is still missing and where to do it. A differential swerve gets no TeleOp or autonomous yet: Chassis tuning does not measure its modules yet.
+What Export writes from it: a coaxial swerve gets a TeleOp (Export → TeleOp) and an autonomous (Export → Autonomous). With encoders, each module's steering loop runs on its encoder. With position servos, each servo is sent to a position worked out from its straight position and direction, inside its travel; the servo's travel and speed come from its maker, not from a measurement. Export says what is still missing and where to do it. A differential swerve gets no TeleOp or autonomous yet: Chassis tuning finds which way both motors turn each module and which way its wheel rolls, but not yet how far a turn of the motors turns the module, and it does not tune a differential module's steering.
 
 
 ## Simulation

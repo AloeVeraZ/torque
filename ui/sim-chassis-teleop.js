@@ -512,7 +512,7 @@
   // A differential swerve: two motors a module, both one way to steer it, one against the other to roll its wheel. Its code
   // needs each module measured on the robot, and nothing measures that yet, so no code is written for it rather than code
   // that guesses (a wrong sign there spins a module or drives the robot the wrong way).
-  const DIFF_SWERVE='Torque can’t write code for a differential swerve yet. It needs each module measured on the robot: which way both motors together turn it, how far a turn of the motors turns it, and which way its wheel rolls. Chassis tuning doesn’t measure these yet. You can still plan and run routes for it in Simulate, and run each motor by itself in Setup → Debug.';
+  const DIFF_SWERVE='Torque can’t write code for a differential swerve yet. Chassis tuning finds which way both motors together turn each module and which way its wheel rolls, but not yet how far a turn of the motors turns the module, and it can’t tune a differential module’s steering yet. You can still plan and run routes for it in Simulate, and run each motor by itself in Setup → Debug.';
   const SWERVE_UNSTEERED='Torque found no steering it can drive on this swerve. Each module needs a position servo, or a continuous servo with an encoder on its output shaft (Setup → Mechanisms), and Calibrate → Robot → Chassis tuning done.';
   // o: {kind:'swerve'|'mecanum'|'xdrive'|'kiwi'|'tank', pods|motors, robot:{hubLogo, hubUsb}, imu:{name, scale}, tolerance, map, config, date,
   //   pinpoint: {name, scale} for a Pinpoint alone, whose heading the wheels' TeleOp and the IMU turn test read (pin above)}.
