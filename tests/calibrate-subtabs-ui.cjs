@@ -139,13 +139,11 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.evaluate(()=>window.deck.page('simulation'));await page.waitForFunction(()=>state.page==='simulation');await page.evaluate(()=>window.deck.page('export'));await page.waitForFunction(()=>state.page==='export');
     assert.ok(await page.locator('#sim-export-files .sim-export-buttons').isVisible(),'still on Save to a file after Simulate');assert.equal(await page.locator('#simulation-view #sim-export-files').count(),0,'Simulate keeps none of it');
     assert.deepEqual(await page.$$eval('#simulation-view .sim-settings-tabs button',l=>l.map(b=>b.textContent).filter(t=>/Export/.test(t))),[],'no place in Simulate is called Export');
-    // A fresh mecanum setup exposes the same field and camera controls.
+    // A new robot is mecanum, with the same field and camera controls; it also offers Swerve. A swerve robot's Chassis tuning
+    // is its own run, and Field sends it there for its chassis.
     await page.evaluate(()=>window.deck.page('setup'));
     await page.click('#sim-setup-new');
     await page.getByRole('textbox',{name:'Setup name'}).press('Enter');
-    await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis"]');
-    assert.ok(await page.locator('#sim-drive-family').isDisabled());
-    assert.deepEqual(await page.locator('#sim-drive-family option').allTextContents(),['Mecanum']);
     await page.evaluate(()=>window.deck.page('calibrate'));await general.click();
     assert.equal(await page.locator('#cal-robot-electronics-checks').count(),0,'no Electronics checks button');
     await field.click();
@@ -153,6 +151,22 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.ok(await page.locator('[data-fc-src=pi]').isVisible());
     await page.click('[data-line-view=tags]');
     assert.equal(await page.getAttribute('[data-line-view=tags]','aria-pressed'),'true');
+    await page.evaluate(()=>window.deck.page('setup'));
+    await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis"]');
+    assert.ok(await page.locator('#sim-drive-family').isEnabled());
+    assert.deepEqual(await page.locator('#sim-drive-family option').allTextContents(),['Mecanum','Swerve']);
+    await page.selectOption('#sim-drive-family','swerve');
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain!=='mecanum');
+    await page.evaluate(()=>window.deck.page('calibrate'));await general.click();
+    await page.locator('#cal-swerve [data-swr=start]').waitFor();assert.ok(await page.locator('#cal-imucal').isHidden(),'the swerve run, not the mecanum one');
+    // Field: a swerve gets the camera's own tools, and its camera-assisted tuning sends the chassis to Chassis tuning.
+    await field.click();const standalone=page.locator('#cal-field-camera-nav');
+    const cameraTune=standalone.getByRole('group',{name:'Automatic'}).getByRole('button',{name:'Camera-assisted tuning'});
+    await cameraTune.click();assert.equal(await cameraTune.getAttribute('aria-pressed'),'true');
+    await page.getByText('use Calibrate → Robot → Chassis tuning instead',{exact:false}).first().waitFor();
+    const cameraSetup=standalone.getByRole('group',{name:'Manual tuning'}).getByRole('button',{name:'Camera setup'});
+    await cameraSetup.click();assert.equal(await cameraSetup.getAttribute('aria-pressed'),'true');
+    assert.ok(await page.locator('#cal-line-nav').isHidden());
     assert.deepEqual(errors,[]);console.log("Calibrate sub-tabs, Export and its route picker: all passed");
   }finally{await app.close();fs.rmSync(data,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});

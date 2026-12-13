@@ -60,7 +60,7 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     await openRobot(fx.robot,'Lunala');
     assert.deepEqual(await rows(),['pair','straight','directions','tune','wheels','together','results']);
     assert.ok(await visible('#cal-swerve [data-swr-sim]'),'says it runs on the simulated robot');
-    assert.match(await page.getAttribute('#cal-swerve [data-swr-rerun=directions]','title'),/Point the wheels straight first/,'a disabled Run says why');
+    assert.match(await page.getAttribute('#cal-swerve [data-swr-rerun=directions]','title'),/Find each module’s encoder first/,'a disabled Run says why: steering waits for pairing, which measures the loop\u2019s sign');
     assert.ok(await visible('[data-swerve-preview] svg'),'the modules from above');
     await shoot('swerve-run-ready');
     await page.evaluate(()=>{window.__torqueSwerveSim={cross:[['front','backRight']]};});
