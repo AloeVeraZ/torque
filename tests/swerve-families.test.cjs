@@ -139,3 +139,19 @@ test('Calibrate drives a steering motor as a motor: it stops it with M, skips th
   assert.equal(cal.needsImu(),false,'IMU tuning is not for a swerve');
   const src=fs.readFileSync(path.join(__dirname,'../ui/sim-chassis-cal.js'),'utf8');assert.match(src,/const still=st=>send\(`\$\{st\.motor\?'M':'C'\}\\t\$\{st\.servo\}\\t0`\);/);
   assert.match(src,/\(q\.steer\.motor\|\|tuned\(x\)\)&&!!x\.left&&!!x\.right/,'a motor-steered pod is ready once it turned both ways');});
+
+test('Export leaves out a steering tune measured on the simulated robot: that pod gets what a pod not tuned yet gets',()=>{
+  const L=require('../ui/sim-links.js');Object.assign(globalThis,{DeckSimConfig:C,DeckHardware:H,DeckChassisTeleop:T,DeckLinks:L,DeckSimFtc:F});
+  if(!globalThis.DeckChassisCal?.create)vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../ui/sim-chassis-cal.js'),'utf8'),{filename:'sim-chassis-cal.js'});const KC=globalThis.DeckChassisCal;
+  const abs=(id,key,port)=>({id,model:'analog-absolute',for:'robot.'+key,use:'position',hub:'control',port,name:key+'E'});
+  const robot=C.robot({drivetrain:'swerve3',wiring:{devices:{},sensors:[abs('a','steerFront',0),abs('b','steerBackLeft',1),abs('c','steerBackRight',2)]}},'ftc');
+  const tune={v:6,kP:77,leadP:.083,leadN:.071,cP:.115,cN:.085,vP:.3,vN:.4,slope:19,vmax:4.4,rP:1.1,rN:.65,zone:.0733,ease:.0092,still:.11,lag:.14,g:1};
+  const frontOf=pid=>{const project={controller:'ftc',robot,sensors:{localization:'encoders'},mechanisms:{enabled:false},
+      calibration:{chassis:{steer:{zero:{steerFrontE:1,steerBackLeftE:1,steerBackRightE:1}},pods:{front:{drive:true,left:true,right:true,...(pid?{pid}:{})},backLeft:{drive:true,left:true,right:true},backRight:{drive:true,left:true,right:true}}}}};
+    const rows=H.rows(project),steerEncoders=()=>rows.filter(r=>r.role==='steer').map(r=>{const e=rows.find(x=>x.role==='sensor'&&x.for===r.key);return {key:r.key,label:r.label,servo:r.name,name:e.name,volts:3.3};});
+    return KC.create({box:null,debug:{running:()=>true,send(){},values:()=>({})},project:()=>project,save(){},C,devices:()=>({actuators:[],sensors:[]}),steerEncoders}).teleopInput().pods.find(p=>p.label==='Front');};
+  assert.equal(frontOf(tune).gain,77,'a tune measured on the robot goes to its TeleOp');
+  const untuned=frontOf(null),fromSim=frontOf({...tune,sim:true});
+  assert.notEqual(fromSim.gain,77,'one measured on the simulated robot does not');
+  for(const k of ['gain','leadP','leadN','creepP','creepN','top','pushP','pushN'])assert.equal(fromSim[k],untuned[k],k+': the numbers a pod not tuned yet gets');
+});

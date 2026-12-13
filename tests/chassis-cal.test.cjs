@@ -140,6 +140,8 @@ test('a pod’s steering is tuned from how its own servo answers',()=>{
   assert.match(code,/LEFT_POD_S_PUSH_P_DEGREES_A_SECOND = 110; \/\/ what a push from rest gives/);assert.match(code,/LEFT_POD_S_ZONE_DEGREES = 7\.33; /);assert.match(code,/LEFT_POD_S_EASE_DEGREES = 0\.92; /);assert.match(code,/LEFT_POD_S_STILL_DEGREES_A_SECOND = 11; /);
   // Gains from an older Torque's tuner are not the law's numbers: they are left out, and Calibrate asks for a new tune.
   assert.doesNotMatch(K.codeOf({ch,rec:rec({v:4,kP:.36,kD:.009,kS:.04,pulse:.08,zone:.05,still:.1,lag:7,g:-1}),steer}),/LEFT_POD_S_GAIN|LEFT_POD_S_KP/);
+  // A tune measured on the simulated robot (pid.sim) is not this pod's either: its gains are left out of the team's code.
+  assert.doesNotMatch(K.codeOf({ch,rec:rec({v:6,...tuned,g:-1,sim:true}),steer}),/LEFT_POD_S_GAIN|LEFT_POD_S_LEAD_P_SECONDS|LEFT_POD_S_CREEP_P/);
   // With the loop itself, to copy into teleop and autonomous: the same Steer class the TeleOp runs.
   assert.match(code,/STEER_TOLERANCE_DEGREES = 1\.5;/);assert.match(code,/public static final class Steer \{/);assert.match(code,/double step\(double error, double angle, double dt\) \{/);assert.match(code,/servo\.setPower\(steer\.step\(error, angle, secondsSinceTheLastStep\)\);/);
   assert.equal(code.split('{').length,code.split('}').length,'braces balance');});
