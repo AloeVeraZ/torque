@@ -58,27 +58,42 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     await page.click('[data-garage="chassis"]');
     await page.screenshot({path:path.join(out,'chassis.png')});
     const modules=()=>page.$$eval('#mech-drive-ports [data-module]',l=>l.filter(x=>!x.dataset.board&&!/^(pod:|pinpoint|otos)/.test(x.dataset.module)).map(x=>x.dataset.moduleTitle));
-    assert.deepEqual(await modules(),['Front left wheel','Front right wheel','Back left wheel','Back right wheel']);
-    assert.deepEqual(await page.locator('#sim-drive-family option').allTextContents(),['Mecanum']);
-    assert.ok(await page.locator('#sim-drive-family').isDisabled());
-    assert.equal(await page.inputValue('#sim-drive-family'),'mecanum');assert.equal(await page.locator('#sim-drive-count-box').isHidden(),true,'mecanum has four motors, no choice');assert.equal(await page.locator('#sim-drive-steer-box').isHidden(),true);
+    // Kiwi swerve: three modules, each a drive motor with its steering.
+    await page.selectOption('#sim-drivetrain','kiwiSwerve');await page.waitForFunction(()=>document.querySelector('#mech-drive-ports').textContent.includes('Front module'),null,{timeout:15000});
+    assert.deepEqual(await modules(),['Front module','Back left module','Back right module']);
+    await page.click('[data-garage="chassis:front"]');assert.equal(await page.locator('#mech-drive-ports [data-module="front"] select').count(),0,'a module has no port to pick');
+    await page.setViewportSize({width:1280,height:1500});await page.evaluate(()=>document.querySelector('#mech-drive-ports').scrollIntoView({block:'center'}));await page.waitForTimeout(300);await page.screenshot({path:path.join(out,'kiwi.png')});await page.setViewportSize({width:1280,height:800});await page.click('[data-garage="chassis"]');
+    // A differential module is two drive motors, one module each side.
+    await page.selectOption('#sim-drivetrain','diffSwerve2');await page.waitForFunction(()=>document.querySelector('#mech-drive-ports').textContent.includes('Left module'),null,{timeout:15000});assert.deepEqual(await modules(),['Left module','Right module']);
+    await page.selectOption('#sim-drivetrain','mecanum');await page.waitForFunction(()=>document.querySelector('#mech-drive-ports').textContent.includes('Front left wheel'),null,{timeout:15000});
+    // The chassis picker: Mecanum or Swerve, a swerve's count of modules, its type and whether each module has an encoder on its output shaft.
+    assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Swerve']);
+    assert.equal(await page.inputValue('#sim-drive-family'),'mecanum');assert.equal(await page.locator('#sim-drive-count-box').isHidden(),true,'mecanum has four motors, no choice');assert.equal(await page.locator('#sim-drive-type-box').isHidden(),true);assert.equal(await page.locator('#sim-drive-enc-box').isHidden(),true);
     assert.match(await page.textContent('#sim-drive-parts'),/^4 drive motors\.$/);
+    await page.selectOption('#sim-drive-family','swerve');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='coaxSwerve');
+    assert.equal(await page.inputValue('#sim-drive-count'),'4');assert.equal(await page.textContent('#sim-drive-count-label'),'Modules');
+    await page.selectOption('#sim-drive-count','3');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='kiwiSwerve');
+    await page.waitForFunction(()=>document.querySelectorAll('#mech-drive-ports .sim-chassis-module:not([data-module^="pod:"]):not([data-module^=pinpoint]):not([data-module=otos]):not([data-board])').length===3,null,{timeout:15000});assert.match(await page.locator('#mech-drive-ports .sim-chassis-module-head').first().innerText(),/Front module/);
+    assert.match(await page.textContent('#sim-drive-parts'),/^3 drive motors, 3 steering servos in continuous mode and 3 absolute encoders on analog ports\.$/);
     // Each module is a part of the chassis: a tile under Chassis that opens it alone, where it is typed or clicked on the model.
     await page.waitForFunction(()=>document.querySelectorAll('#mech-rail .sim-tile-sub[data-garage]').length>=3);
-    assert.deepEqual(await page.$$eval('#mech-rail .sim-tile-sub[data-garage]',l=>l.map(b=>b.dataset.garage).filter(k=>/^chassis:/.test(k)&&!/^chassis:(pod:|pinpoint|otos$|expansion|servoHub|spm)/.test(k))),['chassis:frontLeft','chassis:frontRight','chassis:backLeft','chassis:backRight','chassis:controller'],'the modules first, then what runs the robot');
-    assert.equal(await page.locator('[data-module="frontLeft"]').isVisible(),false,'Chassis shows the drivetrain, not each module');
-    await page.click('[data-garage="chassis:frontLeft"]');assert.equal(await page.locator('[data-module="frontLeft"]').isVisible(),true);assert.equal(await page.locator('[data-module="backLeft"]').isVisible(),false);
-    await page.fill('[data-wheel-pos="frontLeft"][data-wheel-axis="x"]','6');await page.press('[data-wheel-pos="frontLeft"][data-wheel-axis="x"]','Tab');
-    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wheelPos?.frontLeft?.x===6);
-    const placed=(await project()).robot.wheelPos.frontLeft;
-    assert.ok((await page.locator('[data-module="frontLeft"]').innerText()).includes(Math.hypot(6,placed.y).toFixed(2)+' in from the middle of the chassis'));
+    assert.deepEqual(await page.$$eval('#mech-rail .sim-tile-sub[data-garage]',l=>l.map(b=>b.dataset.garage).filter(k=>/^chassis:/.test(k)&&!/^chassis:(pod:|pinpoint|otos$|expansion|servoHub|spm)/.test(k))),['chassis:front','chassis:backLeft','chassis:backRight','chassis:controller'],'the modules first, then what runs the robot');
+    assert.equal(await page.locator('[data-module="front"]').isVisible(),false,'Chassis shows the drivetrain, not each module');
+    await page.click('[data-garage="chassis:front"]');assert.equal(await page.locator('[data-module="front"]').isVisible(),true);assert.equal(await page.locator('[data-module="backLeft"]').isVisible(),false);
+    await page.fill('[data-wheel-pos="front"][data-wheel-axis="x"]','6');await page.press('[data-wheel-pos="front"][data-wheel-axis="x"]','Tab');
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wheelPos?.front?.x===6);
+    await page.waitForFunction(()=>/6\.00 in from the middle of the chassis/.test(document.querySelector('[data-module="front"]').textContent));
     // Click it on the model: moving over the model says what a click there would take, before anything is clicked.
-    await page.click('[data-wheel-place="frontLeft"]');assert.equal(await page.getAttribute('[data-wheel-place="frontLeft"]','aria-pressed'),'true');
+    await page.click('[data-wheel-place="front"]');assert.equal(await page.getAttribute('[data-wheel-place="front"]','aria-pressed'),'true');
     {const c=await page.locator('#mech-model-preview canvas').boundingBox();for(let i=0;i<12;i++)await page.mouse.move(c.x+c.width*(.3+i*.04),c.y+c.height*(.4+i*.02),{steps:2});await page.mouse.move(c.x+c.width*.43,c.y+c.height*.42,{steps:3});}
     await page.waitForFunction(()=>/click to (take|place it here)/.test(document.querySelector('#mech-model-help').textContent));
     await page.keyboard.press('Escape');
     // Find all the wheels in the CAD is on Chassis itself, under Wheel RPM.
-    await page.click('[data-garage="chassis"]');await page.click('#mech-wheels-find [data-wheels-find]');await page.waitForFunction(()=>/Import the robot’s CAD first|No drive wheels were found in the CAD|Found \d+ wheel/.test(document.querySelector('#mech-wheels-find [data-wheels-said]').textContent));
+    await page.click('[data-garage="chassis"]');await page.click('#mech-wheels-find [data-wheels-find]');await page.waitForFunction(()=>/Import the robot’s CAD first|No drive wheels were found in the CAD|Found \d+ wheel/.test(document.querySelector('#mech-wheels-find [data-wheels-said]').textContent));// Without an encoder on each module's output shaft the steering servos go to set positions; with one, they turn on.
+    await page.uncheck('#sim-drive-enc');await page.waitForFunction(()=>/^3 drive motors and 3 steering servos that go to set positions\.$/.test(document.querySelector('#sim-drive-parts').textContent));
+    await page.check('#sim-drive-enc');await page.waitForFunction(()=>/3 steering servos in continuous mode/.test(document.querySelector('#sim-drive-parts').textContent));
+    assert.equal((await project()).robot.drivetrain,'kiwiSwerve');
+    await page.selectOption('#sim-drive-family','mecanum');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='mecanum');
     // An impossible value there stops the steps after it, not the ones before.
     await page.fill('#sim-rpm','');await page.waitForTimeout(200);assert.equal(await page.locator('[data-setup-page=mechanisms] .sim-setup-nav .primary').isDisabled(),true);assert.equal(await page.locator('#sim-setup-step-robot').isDisabled(),false);await page.fill('#sim-rpm','312');await page.press('#sim-rpm','Tab');await page.waitForTimeout(200);assert.equal(await page.locator('[data-setup-page=mechanisms] .sim-setup-nav .primary').isDisabled(),false);
     // What runs the robot is not a step: it is picked once, in Setup → Robot (Control Hub or another robot), and Chassis's tile for it holds that one's own settings.
