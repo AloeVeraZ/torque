@@ -253,9 +253,9 @@
       const renames=Object.fromEntries(fixes.filter(x=>x.kind==='rename').map(x=>[x.from,x.to]));
       if(host.sim()){const r=rec();r.wouldWrite={at:new Date().toISOString(),name,xml,renames};remapZero(renames);save();dialog.close();said=`In simulation nothing is written to a robot. On the real robot Torque would put “${name}” on it, changed this way: ${fixes.map(x=>x.text.replace(/\.$/,'')).join('; ')}.`;popup=null;return paint();}
       for(const b of btns)b.disabled=true;if(el)el.textContent=`Putting “${name}” on the robot. The robot restarts…`;
-      const out=await host.putConfig({name,xml,renames,fixes}).catch(e=>({ok:false,text:e?.message||String(e)}));
+      const out=await host.putConfig({name,xml,renames,fixes,from:{name:cfg.name,xml:cfg.xml}}).catch(e=>({ok:false,text:e?.message||String(e)}));
       if(!out?.ok){for(const b of btns)b.disabled=false;if(el)el.textContent=out?.text||'It was not written.';return;}
-      remapZero(renames);const r=rec();if(r.pairing){r.pairing.problems=[];for(const m of fb().modules){const p=r.pairing.pairs[m.key];if(p?.encoder&&renames[p.encoder])p.encoder=renames[p.encoder];}}save();
+      remapZero(renames);if(Object.keys(rec().steer?.zero||{}).length)host.setSteerZero?.(rec().steer.zero);const r=rec();if(r.pairing){r.pairing.problems=[];for(const m of fb().modules){const p=r.pairing.pairs[m.key];if(p?.encoder&&renames[p.encoder])p.encoder=renames[p.encoder];}}save();
       dialog.close();popup=null;said=out.text;paint();}
     // The zero kept by the name an encoder had goes with it to its new name.
     function remapZero(renames){const r=rec(),z=r.steer?.zero;if(!z||!Object.keys(renames).length)return;const next={};for(const [n,v] of Object.entries(z))next[Object.hasOwn(renames,n)?renames[n]:n]=v;r.steer.zero=next;}

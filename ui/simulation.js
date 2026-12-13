@@ -6051,9 +6051,10 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     setWheel:(key,answer)=>wheelChecked(key,answer),setSteerZero:zero=>steerZeroToWiring(zero),
     tune:(keys,names)=>chassisCal?chassisCal.swerveTune(keys,names):Promise.resolve({}),stopTune:()=>chassisCal?.stopAll?.(),
     // The corrected configuration: on the robot, then Setup's encoders follow their names to the ports they are on now.
-    putConfig:async({name,xml,renames})=>{const from=activeConfigNow(),read=configReadout(),out=await putConfiguration({from,name,xml});if(!out.ok)return out;
-      const w=structuredClone(project.robot.wiring||{hubs:{},devices:{},sensors:[]});for(const x of w.sensors||[]){const was=Object.keys(renames).find(k=>renames[k]===x.name),d=was&&read.find(r=>r.name===was);if(d?.hub&&Number.isInteger(d.port)){x.hub=d.hub;x.port=d.port;}}
-      calKeepRead(()=>applyWiring(w));save();return {ok:true,text:`“${name}” is on the robot as its active configuration, with each module’s encoder named for its module. “${from.name}” stays on the robot as it was. Setup → Configure shows the new one.`};},
+    putConfig:async({name,xml,fixes=[],from})=>{const out=await putConfiguration({from:from||activeConfigNow(),name,xml});if(!out.ok)return out;
+      const w=structuredClone(project.robot.wiring||{hubs:{},devices:{},sensors:[]}),hubOf=address=>address===173?'control':Object.entries(w.hubs||{}).find(([,h])=>h?.address===address)?.[0];
+      for(const f of fixes){const want=f.kind==='rename'?f.to:f.name,port=f.kind==='move'?f.to:f.port,hub=hubOf(f.address),x=(w.sensors||[]).find(q=>q.name===want);if(x&&hub&&Number.isInteger(port)){x.hub=hub;x.port=port;}}
+      calKeepRead(()=>applyWiring(w));save();return {ok:true,text:`“${name}” is on the robot as its active configuration, with each module’s encoder named for its module. “${(from||{}).name||'The old configuration'}” stays on the robot as it was. Setup → Configure shows the new one.`};},
     needDebug:on=>{if(swerveDebug===!!on)return;swerveDebug=!!on;void debugAutoTick();},
     openManual:()=>calSelect('imucal','measurements'),blocked:()=>calLease?'Another check is using the robot. Wait for it to finish.':''}}):null;
   // Export → TeleOp (ui/sim-teleop-tab.js): the controller live, the chassis on its sticks, each mechanism Setup has on

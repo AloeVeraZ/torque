@@ -74,3 +74,43 @@ test('the constants class writes each position servo’s straight position and w
   assert.match(code,/FRONT_POD_S_TRAVEL_DEGREES = 315\.0;/);assert.match(code,/SERVO_SENSE \* \(position - STRAIGHT\) \* TRAVEL_DEGREES/);
   // Lunala (continuous servos with encoders) gets none of these.
   assert.doesNotMatch(K.codeOf({ch:K.chassisOf(lunala(),C),rec:{},steer:[],servos:[]}),/_STRAIGHT|SERVO_SENSE/);});
+
+// Lunala's configuration as Configure Robot saves it.
+const LUNALA_XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<Robot type="FirstInspires-FTC">
+    <LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173">
+        <LynxModule name="Control Hub" port="173">
+            <goBILDA5202SeriesMotor name="frontPod" port="0" />
+            <goBILDA5202SeriesMotor name="rightPod" port="1" />
+            <goBILDA5202SeriesMotor name="leftPod" port="2" />
+            <ContinuousRotationServo name="frontPodS" port="0" />
+            <ContinuousRotationServo name="rightPodS" port="1" />
+            <ContinuousRotationServo name="leftPodS" port="2" />
+            <AnalogInput name="frontPodE" port="0" />
+            <AnalogInput name="rightPodE" port="1" />
+            <AnalogInput name="leftPodE" port="2" />
+            <ControlHubImuBHI260AP name="imu" port="0" bus="0" />
+        </LynxModule>
+    </LynxUsbDevice>
+</Robot>
+`;
+test('the run’s pairing sequence over Torque Debug’s real protocol: powers sent again in time, crossed encoders found, the fix made',async t=>{
+  const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs'),L=require('../src/robot-link.cjs'),{startDebugServer}=require('../tools/ftc-sim.cjs'),RC=require('../ui/ftc/robot-config.js');
+  const address='127.0.0.13';let robot;try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
+  robot.sim.opModes=[...robot.sim.opModes,{flavor:'TELEOP',group:'Torque',name:'TorqueDebug-18.30-12-12-26',source:'ONBOTJAVA'}];
+  const f=R.feedback(lunala());
+  const debug=await startDebugServer({address:robot.tcpAddress,sim:robot.sim,xml:LUNALA_XML,port:20886,swerve:{modules:f.modules,cross:[['front','backRight']],seed:5}});t.after(()=>debug.close());
+  // The link the run drives on a robot: what liveDebug gives it (send, values, listen, latest).
+  let manifest=null,frames=0,values={},frame=null;const taps=new Set();
+  const d=L.runDebug(address,{onManifest:x=>{manifest=x;},onFrame:fr=>{frames++;frame=fr;const v={};manifest?.analog?.forEach((a,i)=>{v['a:'+a.n]=fr.a?.[i];});values=v;for(const fn of taps)fn(fr,v);},connect:{host:robot.tcpAddress,port:20886}});
+  const link={send:line=>d.send(line),values:()=>values,latest:()=>({frame}),listen:fn=>{taps.add(fn);return ()=>taps.delete(fn);}};
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  try{for(const end=Date.now()+10000;Date.now()<end&&!(manifest&&frames>2);)await sleep(50);assert.ok(frames>2,'readings');
+    const got=await R.measurePairing(link,f.modules,P,{config:LUNALA_XML,rawPorts:false});
+    assert.equal(got.pairs.front.encoder,'rightPodE');assert.equal(got.pairs.backRight.encoder,'frontPodE');assert.equal(got.pairs.backLeft.encoder,'leftPodE');
+    assert.deepEqual(got.result.problems.map(p=>p.kind),['swapped']);
+    // Every power the pulses sent was sent again within the watchdog's 300 ms, and the run ended on X.
+    await sleep(300);const sent=debug.commands.filter(l=>l!=='P');assert.equal(sent.at(-1),'X');assert.ok(sent.filter(l=>/^C\tfrontPodS\t0\.25/.test(l)).length>=4,'a pulse’s power is sent again while it lasts');
+    const xml=P.fixedConfig(LUNALA_XML,P.fixes(f.modules,got.result,LUNALA_XML));
+    assert.deepEqual(RC.parse(xml).devices.filter(x=>x.kind==='analog').map(x=>[x.name,x.port]),[['rightPodE',0],['frontPodE',1],['leftPodE',2]]);}
+  finally{d.stop();await d.ended.catch(()=>{});}});
