@@ -39,7 +39,9 @@
     const out=[];if(enc)out.push({id:'pair',auto:true});out.push({id:'straight'},{id:'directions'},{id:'tune',auto:true,...(tuneSkip?{skip:tuneSkip}:{})},{id:'wheels'},{id:'together',...(diff?{skip:'Wheels together on a differential swerve is not automatic yet.'}:{})},{id:'results'});
     return out.map(x=>({...x,label:LABELS[x.id]}));}
   // Which rows a row needs done first.
-  const NEEDS={straight:[],pair:[],directions:['straight'],tune:['straight','directions'],wheels:['straight'],together:['directions','wheels'],results:[]};
+  // The steps that hold a module with the hub's steering loop need its sign, which Find each module's encoder measures (withSigns): they
+  // wait for it on a robot that has that row, so a loop is never started the wrong way round.
+  const NEEDS={straight:[],pair:[],directions:['pair','straight'],tune:['pair','straight','directions'],wheels:['straight'],together:['pair','directions','wheels'],results:[]};
   // Why a row cannot run now ('' when it can): a row it needs (of those this robot has: ids) has not passed, or no module can
   // be used for it.
   function blocked(id,states,usable,ids=null){const need=(NEEDS[id]||[]).find(n=>(!ids||ids.includes(n))&&!['done','skipped'].includes(states[n]?.state));if(need)return `Finish ${LABELS[need]} first.`;
@@ -186,7 +188,7 @@
         send(`M\t${m.drive.name}\t0`);send(`M\t${m.second.name}\t0`);}
       await settle(mods.filter(m=>m.steer),0);}
     async function stepDirections(f){let mods=usableModules(f,pairs());run.diffMoved={};run.diffSign={};
-      for(let round=0;round<2;round++){say(round?'Turning the corrected modules a quarter turn to the left…':'Turning every module a quarter turn to the left…');await turnLeft(mods,90);if(stopped())return {state:'stopped'};
+      for(let round=0;round<2;round++){say(round?'Turning the corrected modules a quarter turn to the left…':'Turning every module a quarter turn to the left…');await turnLeft(mods,90);send('X');if(stopped())return {state:'stopped'};
         for(const m of mods.filter(x=>x.second&&x.encoder))run.diffSign[m.key]=Math.sign(run.diffMoved[m.key]||1);
         const a=await ask({id:'directions',kind:'mark',modules:mods.map(m=>m.key),q:round?'Did these modules turn left now?':'Did every module turn left?',yes:round?'Yes, they did':'Yes, every one',no:'No, some turned right',pick:'Mark the modules that turned right'});
         if(a===null){send('X');return {state:'stopped'};}
@@ -207,7 +209,7 @@
     async function stepWheels(f){const mods=f.modules;for(const m of mods)if(m.steer)hold(m,0);await settle(mods.filter(m=>m.steer),0,1500);
       const v0=link().values()||{};say('Spinning every wheel slowly forward…');
       const line=(m,p)=>m.second?[`M\t${m.drive.name}\t${(p*(rec().pods?.[m.key]?.diffDrive||1)).toFixed(2)}`,`M\t${m.second.name}\t${(-p*(rec().pods?.[m.key]?.diffDrive||1)).toFixed(2)}`]:[`M\t${m.drive.name}\t${(p*(reversed(m)?-1:1)).toFixed(2)}`];
-      run.rolling=true;await pulse(mods.flatMap(m=>line(m,.25)),1000,mods.flatMap(m=>line(m,0)));run.rolling=false;if(stopped()){send('X');return {state:'stopped'};}
+      run.rolling=true;await pulse(mods.flatMap(m=>line(m,.25)),1000,mods.flatMap(m=>line(m,0)));run.rolling=false;send('X');if(stopped())return {state:'stopped'};
       const v1=link().values()||{},ticks=Object.fromEntries(mods.map(m=>[m.key,(v1[`m:${m.drive.name}:pos`]-v0[`m:${m.drive.name}:pos`])*(m.second?1:reversed(m)?-1:1)]));
       const a=await ask({id:'wheels',kind:'mark',modules:mods.map(m=>m.key),q:'Did every wheel roll forward?',yes:'Yes, every one',no:'No, some rolled backward',pick:'Mark the wheels that rolled backward'});if(a===null){send('X');return {state:'stopped'};}
       const back=new Set(a);for(const m of mods){const x=podRec(m.key),t=ticks[m.key],enc=Number.isFinite(t)&&Math.abs(t)>2?(t<0?-1:1):undefined;
@@ -218,7 +220,7 @@
     async function stepTogether(f){const mods=usableModules(f,pairs()),ch=K().chassisOf(host.realProject?.()||proj(),C()),moves=K().togetherMoves(ch),r=rec();r.moves={};
       for(const mv of moves){if(stopped())return {state:'stopped'};say(`${mv.label}: pointing the wheels…`);for(const m of mods)hold(m,mv.deg||0);await settle(mods,mv.deg||0,2000);
         const pw=mods.map(m=>`M\t${m.drive.name}\t${(.3*(reversed(m)?-1:1)*(mv.wheels.find(w=>w.key===m.key)?.power??1)).toFixed(2)}`);say(`${mv.label}…`);
-        run.rolling=true;await pulse(pw,1000,mods.map(m=>`M\t${m.drive.name}\t0`));run.rolling=false;if(stopped()){send('X');return {state:'stopped'};}
+        run.rolling=true;await pulse(pw,1000,mods.map(m=>`M\t${m.drive.name}\t0`));run.rolling=false;send('X');if(stopped())return {state:'stopped'};
         const a=await ask({id:'together',kind:'yesno',q:`${mv.label}: did every wheel do this? Every wheel ${mv.wheels[0]?.does||'rolls'}.`,yes:'Yes, all of them',no:'No, one did not'});
         if(a===null){send('X');return {state:'stopped'};}if(!a){for(const m of mods)hold(m,0);await settle(mods,0,1500);send('X');save();return {state:'failed',text:`${mv.label}: one wheel did something else. Run Wheel directions again, then this.`};}
         r.moves[mv.id]=true;save();}
@@ -294,7 +296,7 @@
     let liveWas=null;
     function paint(){if(!box||!shown)return;const f=fb();if(!f){box.innerHTML='';return;}liveWas=notLive();const offline=host.sim(),rows=rowsFor(f),st=states();
       if(run&&run.rolling&&!run.rolled0)run.rolled0=simLinkNow?.rolled?.();if(run&&!run.rolling)run.rolled0=null;
-      const head=`<h2>Chassis tuning</h2>${offline?'<p class="hint" data-swr-sim>No robot is connected, so this runs on the simulated robot. Nothing it measures is saved as the real robot’s.</p>':''}`;
+      const head=`<h2>Chassis tuning</h2>${offline?'<p class="hint" data-swr-sim>No robot is connected, so this runs on the simulated robot. Nothing it measures is saved as the real robot’s.</p>':'<p class="notice" data-swr-stand>Put the robot on a stand so its wheels are off the ground. Torque turns and spins every wheel, so keep hands clear and stay beside Stop.</p>'}`;
       const go=run?`<div class="button-row"><button type="button" class="primary" data-swr="stop">Stop</button></div>`:`<div class="button-row"><button type="button" class="primary" data-swr="start"${host.blocked?.()||notLive()?` disabled title="${esc(host.blocked?.()||notLive())}"`:''}>Run Chassis Tuning</button></div>`;
       const results=!run&&st.results?.state==='done'?`<h3>Results</h3><ul class="fca-results" data-swr-results>${resultLines(f,rec(),st,{sim:offline}).map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:'';
       const html=`${head}${go}${askHtml(f)}${rowsHtml(f)}${results}${!run&&said?`<p class="notice" role="status" data-swr-said>${esc(said)}</p>`:''}<p class="hint">Manual tuning → Chassis tuning has these steps one at a time. <button type="button" class="text-button" data-swr="manual">Open it</button></p>`;

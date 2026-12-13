@@ -28,10 +28,16 @@ test('rows: every swerve key gets its rows in order; a step that cannot apply sa
   if(f.modules[0].steer.kind==='servo')assert.match(rows.find(r=>r.id==='tune').skip,/no steering loop/);});
 
 test('blocked: a row waits for the rows it needs, and nothing steers when no encoder was found',()=>{
-  assert.equal(R.blocked('straight',{},null),'');assert.match(R.blocked('directions',{straight:{state:'failed'}},null),/Point the wheels straight first/);assert.match(R.blocked('directions',{},null),/Point the wheels straight first/);
-  assert.equal(R.blocked('together',{directions:{state:'done'},wheels:{state:'done'}},null,['straight','directions','wheels','together']),'');assert.equal(R.blocked('tune',{straight:{state:'done'},directions:{state:'done'}},null),'');
-  assert.equal(R.blocked('directions',{straight:{state:'done'}},[{key:'a'}]),'');assert.match(R.blocked('directions',{straight:{state:'done'}},[]),/could not find any module’s encoder/);
-  assert.match(R.blocked('together',{directions:{state:'done'},wheels:{state:'stopped'}},null),/Wheel directions first/);});
+  // A robot without encoders has no Find each module's encoder row (ids): its rows wait only for the ones it has.
+  const bare=['straight','directions','tune','wheels','together','results'],all=['pair',...bare];
+  assert.equal(R.blocked('straight',{},null),'');assert.match(R.blocked('directions',{straight:{state:'failed'}},null,bare),/Point the wheels straight first/);assert.match(R.blocked('directions',{},null,bare),/Point the wheels straight first/);
+  assert.equal(R.blocked('together',{directions:{state:'done'},wheels:{state:'done'}},null,['straight','directions','wheels','together']),'');assert.equal(R.blocked('tune',{straight:{state:'done'},directions:{state:'done'}},null,bare),'');
+  assert.equal(R.blocked('directions',{straight:{state:'done'}},[{key:'a'}],bare),'');assert.match(R.blocked('directions',{straight:{state:'done'}},[],bare),/could not find any module’s encoder/);
+  assert.match(R.blocked('together',{directions:{state:'done'},wheels:{state:'stopped'}},null,bare),/Wheel directions first/);
+  // With encoders, every step that holds a module with the hub's steering loop waits for pairing, which measures the loop's sign.
+  for(const id of ['directions','tune','together'])assert.match(R.blocked(id,{straight:{state:'done'},directions:{state:'done'},wheels:{state:'done'}},null,all),/Find each module’s encoder first/,id);
+  assert.equal(R.blocked('directions',{pair:{state:'done'},straight:{state:'done'}},null,all),'');
+  assert.equal(R.blocked('wheels',{straight:{state:'done'}},null,all),'','spinning the wheels needs no steering loop');});
 
 const fastSleep=link=>async ms=>{for(let t=0;t<ms;t+=20)link.step(.02);};
 const SENSE={front:1,backLeft:1,backRight:1};
