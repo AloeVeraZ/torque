@@ -37,6 +37,25 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     assert.match(await page.textContent('#cal-swerve [data-phase=tune]'),/differential modules is not automatic yet/);
     assert.equal(await page.locator('#cal-swerve [data-fca-rerun]').count(),0);
 
+    // The run in simulation, answering yes to every question: -> the rows' states at the end.
+    const ask=re=>until(re=>new RegExp(re).test(document.querySelector('#cal-swerve [data-swr-ask]')?.textContent||''),re.source);
+    const runYes=async({together=true,nudge=false}={})=>{await page.click('#cal-swerve [data-swr=start]');await until(()=>!!document.querySelector('#cal-swerve [data-swr-ask=straight]'));
+      if(nudge){await page.click('#cal-swerve [data-swr-nudge]:first-of-type');await wait(100);}await page.click('#cal-swerve [data-swr-answer=yes]');
+      await ask(/Did every module turn left/);await page.click('#cal-swerve [data-swr-answer=yes]');await ask(/Did every wheel roll forward/);await page.click('#cal-swerve [data-swr-answer=yes]');
+      if(together)for(let i=0;i<4;i++){await ask(/did every wheel do this/);await page.click('#cal-swerve [data-swr-answer=yes]');await wait(150);}
+      await until(()=>!!document.querySelector('#cal-swerve [data-swr-results]'));
+      return page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#cal-swerve [data-phase]')].map(li=>[li.dataset.phase,li.dataset.state])));};
+    // A differential swerve's run in simulation: straight kept for this session, directions, wheels; no tune, no together.
+    assert.deepEqual(await runYes({together:false}),{straight:'done',directions:'done',tune:'skipped',wheels:'done',together:'skipped',results:'done'});
+    assert.match(await page.textContent('#cal-swerve [data-swr-results]'),/point the wheels straight each time it is turned on/);
+    // Lunala with position servos and no encoders: nothing to pair, the servos nudged straight, no loop to tune.
+    {const pos=JSON.parse(JSON.stringify(fx.robot));pos.wiring.sensors=[];for(const k of ['steerFront','steerBackLeft','steerBackRight'])pos.wiring.devices['robot.'+k].model='axon-max';
+      await openRobot(pos,'Lunala servos');assert.deepEqual(await rows(),['straight','directions','tune','wheels','together','results']);
+      await page.click('#cal-swerve [data-swr=start]');await until(()=>!!document.querySelector('#cal-swerve [data-swr-nudge]'));
+      assert.match(await page.textContent('#cal-swerve [data-swr-ask=straight]'),/Torque moved each steering servo to its middle/);await shoot('swerve-run-servos');await page.click('#cal-swerve [data-swr=stop]');
+      await until(()=>!!document.querySelector('#cal-swerve [data-swr=start]'));
+      assert.deepEqual(await runYes({nudge:true}),{straight:'done',directions:'done',tune:'skipped',wheels:'done',together:'done',results:'done'});}
+
     // B. Lunala, encoders on the front and back right modules crossed in the simulation.
     await openRobot(fx.robot,'Lunala');
     assert.deepEqual(await rows(),['pair','straight','directions','tune','wheels','together','results']);
