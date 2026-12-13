@@ -2,8 +2,11 @@
 const {env}=require('./no-robot.cjs');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+// DECK_TEST_NO_WEBGL=1 starts Torque without WebGL: a machine that draws WebGL in software (the cloud runner) blocks the page for seconds at
+// each 3D picture, and the simulated run's safety timeouts then stop it. Only the check that the run's 3D picture shows is skipped.
+const noGL=process.env.DECK_TEST_NO_WEBGL==='1';
 (async()=>{
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-line-')),app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[path.join(__dirname,'..')],env:env({DECK_HEADLESS:'1',DECK_DATA_DIR:dir})});
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-line-')),app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[...(noGL?['--disable-gpu','--disable-software-rasterizer']:[]),path.join(__dirname,'..')],env:env({DECK_HEADLESS:'1',DECK_DATA_DIR:dir})});
   try{
     const p=await app.firstWindow(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(8000);
     const calibrate=async()=>{
@@ -51,7 +54,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     // Offline, each check can still be practised on the simulated robot; Results has no Run of its own.
     assert.deepEqual(await chassisPane.locator('[data-fca-rerun]').evaluateAll(xs=>xs.map(x=>[x.dataset.fcaRerun,x.textContent,x.disabled])),
       ROWS.slice(0,-1).map(id=>[id,'Run in simulation',false]));
-    assert.equal(await p.locator('[data-robot-section]').count(),3);
+    assert.deepEqual(await p.locator('[data-robot-section]').evaluateAll(xs=>xs.map(x=>[x.dataset.robotSection,x.textContent])),[['chassis','Chassis tuning'],['measurements','Chassis tuning'],['mechanisms','Mechanisms'],['camera','Onboard camera']],'Automatic tuning: Chassis tuning; Manual tuning: Chassis tuning, Mechanisms, Onboard camera; no Electronics');
     const heading=chassisPane.locator('[data-phase=odometry]');
     assert.match(await heading.innerText(),/Pinpoint/);
     await individual();
@@ -85,7 +88,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     // The right shows the robot (a canvas) turned to the check running, with nothing to type.
     const snapshot=p.locator('[data-hardware-run-plan]');
     assert.ok(await snapshot.isVisible());
-    await snapshot.locator('canvas').waitFor();
+    if(!noGL)await snapshot.locator('canvas').waitFor();
     assert.equal(await snapshot.locator('input').count(),0);
     await stopButton.click();
     await runAll.waitFor();
