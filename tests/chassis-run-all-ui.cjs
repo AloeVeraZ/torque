@@ -19,6 +19,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await page.setViewportSize({width:1280,height:800});
     await app.evaluate(()=>{global.__online=true;});
     await start.waitFor();
+    // The robot's top-down picture is drawn once, from its CAD, after the app opens. Under software GL that takes seconds and
+    // holds up the live readings, so a run started before it is drawn can lose its readings partway: start after it.
+    if(require('node:fs').existsSync(path.join(__dirname,'..','ui/assets/robots/strafer.glb.gz')))await page.waitForFunction(()=>document.querySelector('#field-robot')?.classList.contains('has-model'),null,{timeout:60000});
     await page.evaluate(()=>{
       const rig=window.rig={runs:[],samples:[]};
       DeckImuDriveCal.createRun=o=>({
