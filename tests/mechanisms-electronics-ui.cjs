@@ -11,8 +11,8 @@ const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real
 //     moves silently: servos on the one deleted are taken off it. A hub with devices says Setup → Configure gives them ports.
 //  E. With the robot's IMU on the Expansion Hub (Setup → Configure's pick), the Expansion Hub's item edits that IMU's record
 //     and the Control Hub's item edits its own: one copy of the facings.
-//  F. A saved mecanum setup with four drive wheels, one Expansion Hub, two Servo Power Modules, a Pinpoint.
-//  G. Mecanum chassis photo and selector.
+//  F. A robot set up like Lunala Red: kiwi swerve, one Expansion Hub, two Servo Power Modules, a Pinpoint.
+//  G. Every drivetrain Setup offers, and each module count, keeps the order.
 //  Screenshots in both themes go to test-results/mechanisms-electronics/.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/mechanisms-electronics-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
@@ -98,27 +98,31 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     {const r=await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));return window.DeckSensorPlace.imuBoard({...p.robot,sensorPlace:{...p.robot.sensorPlace,imu:{kind:'expansionHub'}}});});assert.equal(r,'expansion','an IMU of the Expansion Hub kind is the Expansion Hub’s');}
     await del('expansion');assert.equal((await project()).robot.wiring.hubs.expansion,false,'the last Expansion Hub off: none comes back by itself');
     assert.ok(!(await keys()).includes('expansion'));
-    // F. Reopen a saved mecanum setup with the IMU on its Expansion Hub.
+    // F. A robot set up like Lunala Red, opened from a file as Setup → Open file… does.
     {await page.click('#sim-setup');await page.locator('.sim-setup-option[data-setup-id]').filter({hasNotText:'Starter'}).first().click().catch(()=>{});await page.waitForTimeout(1500);
-      const file=path.join(data,'mecanum-boards.json');
+      const fx=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/lunala-kiwi-swerve.json'),'utf8')),file=path.join(data,'lunala.json');
       await app.evaluate(({dialog},f)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:f});dialog.showOpenDialog=async()=>({canceled:false,filePaths:[f]});},file);
       await page.evaluate(()=>document.querySelector('#sim-save').click());await page.waitForFunction(()=>/^Saved /.test(document.querySelector('#start-status').textContent),null,{timeout:60000});
       const saved=JSON.parse(fs.readFileSync(file,'utf8'));let n=0;const walk=o=>{if(!o||typeof o!=='object')return;if(o.robot&&typeof o.robot==='object'&&o.robot.drivetrain){
-          o.robot={...o.robot,drivetrain:'mecanum',wiring:{...o.robot.wiring,hubs:{expansion:{address:2},spm:2}},sensorPlace:{imu:{kind:'expansionHub',x:1,y:2,z:3,from:'typed'}}};o.controller='ftc';if(o.sensors)o.sensors={...o.sensors,localization:'fused'};n++;}for(const v of Object.values(o))walk(v);};walk(saved);assert.ok(n>0,'the file has a robot');
+          o.robot={...o.robot,drivetrain:'kiwiSwerve',wheelPos:fx.robot.wheelPos,devices:fx.robot.devices,wiring:{...fx.robot.wiring,hubs:{expansion:{address:2},spm:2}},sensorPlace:{imu:{kind:'expansionHub',x:1,y:2,z:3,from:'typed'}}};o.controller='ftc';if(o.sensors)o.sensors={...o.sensors,localization:'fused'};n++;}for(const v of Object.values(o))walk(v);};walk(saved);assert.ok(n>0,'the file has a robot');
       fs.writeFileSync(file,JSON.stringify(saved));page.once('dialog',d=>void d.accept());await page.evaluate(()=>document.querySelector('#sim-open').click());await page.waitForFunction(()=>/^Opened /.test(document.querySelector('#start-status').textContent),null,{timeout:60000});await page.waitForTimeout(1500);}
     await toStep('mechanisms');await page.click('[data-garage="chassis"]');await page.waitForTimeout(800);
-    {const k=await inOrder('the saved mecanum setup');assert.deepEqual(k.slice(0,8),['frontLeft','frontRight','backLeft','backRight','controller','expansion','spm1','spm2'],`Mecanum: ${k}`);assert.ok(k.includes('pinpoint'),'its Pinpoint');}
+    {const k=await inOrder('Lunala Red');assert.deepEqual(k.slice(0,7),['front','backLeft','backRight','controller','expansion','spm1','spm2'],`Lunala: ${k}`);assert.ok(k.includes('pinpoint'),'its Pinpoint');}
     // E again: the Expansion Hub holds the IMU, so its card edits sensorPlace.imu, and the Control Hub's its own.
     await open('expansion');const lx='#mech-drive-ports [data-module="expansion"]';assert.equal(await page.locator(`${lx} [data-sense-board="imu"]`).count(),1,'the Expansion Hub’s card is the IMU’s');
     await page.selectOption(`${lx} [data-sense-face="imu:b"]`,'left');await page.waitForTimeout(400);assert.equal((await project()).robot.hubUsb,'left','its USB facing is the robot’s IMU facing');
-    await shoot('mecanum-expansion');
+    await shoot('lunala-expansion');
     await open('controller');assert.equal(await page.locator('#mech-controller-imu [data-sense-board="control"]').count(),1,'the Control Hub edits its own place');assert.equal(await page.locator('#mech-controller-imu [data-sense-board="imu"]').count(),0,'never a second copy of the IMU’s');
-    await open('spm2');await shoot('mecanum-spm');
-    await page.click('[data-garage="chassis"]');
-    assert.ok(await page.locator('#sim-drive-family').isDisabled());
-    assert.deepEqual(await page.locator('#sim-drive-family option').allTextContents(),['Mecanum']);
-    const photo=await page.evaluate(()=>window.DeckSimConfig.drivePhotoKey('mecanum'));
-    assert.equal(await page.getAttribute('#mech-rail [data-garage="chassis"] [data-fig]','data-fig'),photo);
+    await open('spm2');await shoot('lunala-spm');
+    // G. Every drivetrain and module count.
+    for(const [fam,count,type] of [['mecanum'],['swerve','2','coaxial'],['swerve','3','coaxial'],['swerve','4','coaxial'],['swerve','2','differential'],['swerve','3','differential'],['swerve','4','differential']]){
+      await page.click('[data-garage="chassis"]');await page.selectOption('#sim-drive-family',fam);await page.waitForTimeout(500);if(type){await page.selectOption('#sim-drive-type',type);await page.waitForTimeout(500);}if(count){await page.selectOption('#sim-drive-count',count);await page.waitForTimeout(500);}
+      if(type)assert.equal((await project()).robot.drivetrain,{coaxial:{2:'coaxSwerve2',3:'kiwiSwerve',4:'coaxSwerve'},differential:{2:'diffSwerve2',3:'diffSwerve3',4:'diffSwerve'}}[type][count],`${type} ${count}`);
+      // The Chassis item's own picture is the drivetrain's real photo (DeckSimConfig.drivePhotoKey), shown once it is on this computer.
+      {const want=await page.evaluate(()=>window.DeckSimConfig.drivePhotoKey(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain));assert.equal(await page.getAttribute('#mech-rail [data-garage="chassis"] [data-fig]','data-fig'),want,`${fam} ${count||''}: the Chassis photo`);
+        const shown=await page.waitForFunction(()=>!!document.querySelector('#mech-rail [data-garage="chassis"] [data-fig] img'),null,{timeout:30000}).then(()=>true,()=>false);if(!shown)console.log(`note: ${fam} ${count||''}: the Chassis photo ${want} did not arrive in a minute (a photo is fetched from its site, so this needs the internet)`);}
+      const k=await inOrder(`${fam} ${count||''}`);assert.deepEqual(k.filter(x=>/^(controller|expansion|spm)/.test(x)),['controller','expansion','spm1','spm2'],`${fam} ${count||''}: ${k}`);
+      if(type==='differential'&&count==='3'||type==='coaxial'&&count==='4'){await open(k[0]);await shoot(`rail-${type}${count}`);}}
     // H. Two boards on one place are both red, each saying so; then the Expansion Hub holding the IMU is deleted: the IMU is
     // the Control Hub's again, and Ctrl+Z puts the hub back with the IMU in it.
     {await open('spm1');const r=(await project()).robot,m=await page.evaluate(r=>{const P=window.DeckSensorPlace;return P.middle(P.of(r).imu);},r);
