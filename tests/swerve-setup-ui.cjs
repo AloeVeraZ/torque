@@ -86,6 +86,17 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/swerve-
     await card('differential-4');
     // Back to mecanum: the module encoders go.
     await page.selectOption('#sim-drive-family','mecanum');await drive('mecanum');assert.equal((await sensors()).length,0);
+    // A robot saved with a motor-steered swerve, which Setup no longer offers, opens with it and shows it as saved; picking
+    // Swerve turns it into the servo-steered one with as many modules.
+    await page.evaluate(()=>{const k='deck-simulation-project-v2',p=JSON.parse(localStorage.getItem(k));p.robot.drivetrain='swerve3';const own=p.setups.find(s=>s.id===p.setupId);if(own)own.data.robot.drivetrain='swerve3';
+      localStorage.setItem(k,JSON.stringify(p));const set=Storage.prototype.setItem;Storage.prototype.setItem=function(key,v){if(key===k)return;return set.call(this,key,v);};});
+    await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
+    await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis"]');await drive('swerve3');
+    assert.match(await page.locator('#sim-drive-family option:checked').textContent(),/^Swerve · 3 modules, drive motor and steering motor each \(saved drivetrain\)$/);
+    assert.equal(await page.locator('#sim-drive-family option:checked').isDisabled(),true);assert.equal(await page.locator('#sim-drive-count-box').isHidden(),true);
+    // Its steering runs on what its wiring says (the servos this test left there).
+    await page.waitForFunction(()=>/^3 drive motors and 3 steering (motors|servos that go to set positions)\.$/.test(document.querySelector('#sim-drive-parts').textContent));
+    await page.selectOption('#sim-drive-family','swerve');await drive('kiwiSwerve');
     assert.deepEqual(errors,[]);console.log('Swerve in Setup → Mechanisms → Chassis: all passed');
   }finally{await app.close();fs.rmSync(data,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});
