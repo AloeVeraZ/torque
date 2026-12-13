@@ -2,7 +2,7 @@
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 const C=require('../ui/sim-config.js');
 const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
-// Calibrate → Electronics in the real app, on a stubbed drivetrain-only robot (four motors, the hub's IMU, a beam-break
+// the links board (Motors to sensors; Robot’s row no longer has an Electronics button, so it is opened by its deep link, as Chassis tuning does), on a stubbed drivetrain-only robot (four motors, the hub's IMU, a beam-break
 // sensor and a claw servo with nothing on it): the student says everything is at zero, moves one thing at a time and
 // links what followed it, sees a swapped encoder cable against the configuration, says a servo moves no sensor, and links
 // the beam to a game piece put in by hand. Mechanisms then starts with the chassis. Electronics needs nothing from
@@ -97,7 +97,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // Camera is listed under Setup, to do until a lens is measured; its tile opens Calibrate's Camera tab, and Electronics is a press back.
     // The camera is set up in its own tab only: Electronics lists no Camera tile.
     assert.equal(await page.locator('[data-elec-camera]').count(),0,'no Camera tile in Electronics');assert.equal(await page.locator('#cal-robot-camera').isVisible(),true,'Onboard camera is in Robot’s row');
-    await openCalibrationSection(page,'camera');assert.equal(await page.getAttribute('#cal-robot-camera','aria-pressed'),'true');assert.equal(await page.locator('#cal-panel-camera').isVisible(),true);assert.equal(await page.getAttribute('#cal-robot-electronics','aria-pressed'),'false');
+    await openCalibrationSection(page,'camera');assert.equal(await page.getAttribute('#cal-robot-camera','aria-pressed'),'true');assert.equal(await page.locator('#cal-panel-camera').isVisible(),true);assert.equal(await page.locator('#cal-robot-electronics').count(),0,'Robot’s row has no Electronics button any more');assert.equal(await page.locator('#cal-panel-electronics').isVisible(),false,'so the Camera tab does not show the Electronics board');
     await page.focus('#cal-tab-imucal');await page.keyboard.press('ArrowRight');assert.equal(await page.getAttribute('#cal-tab-fieldcam','aria-selected'),'true');await openCalibrationSection(page,'electronics');assert.equal(await page.locator('#cal-links').isVisible(),true);
     assert.deepEqual(await page.$$eval('[data-elec-field=motor]',l=>l.map(s=>s.value)),['leftFront','rightFront','leftBack','rightBack']);
     const cables=()=>page.$$eval('[data-elec-cable-tick]',l=>l.map(i=>[i.dataset.elecCableTick,i.checked]));
@@ -290,8 +290,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     const devsBefore=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices);
     // No left turn yet: the step says so and names Electronics, and Run test asks for it in the same pop-up first. This hub counts the
     // turn down on its Z axis while Setup has its logo facing Top, so Setup has it upside down. Then the tuning starts by itself.
-    // One line points to Calibrate → General chassis tuning for every motor's direction, not only which way is left.
-    assert.equal((await page.textContent('[data-chassis-imucal]')).trim(),'To check all four motors and tune the chassis together, open Chassis Testing.');
+    // One line points to Calibrate → Robot → Chassis tuning for every motor's direction, not only which way is left.
+    assert.equal((await page.textContent('[data-chassis-imucal]')).trim(),'To check all four motors and tune the chassis together, open Chassis tuning.');
     assert.equal((await page.textContent('[data-chassis-left]')).trim(),'Torque doesn’t know which way is left on this robot yet. Run test first turns the robot to its left by itself and reads the IMU, so put it on the floor with room to turn. If that turn is unclear, Torque asks you to turn it by hand. You can also turn it by hand in Calibrate → Robot → Electronics → imu.');
     wheelsOnStand=true; // The wheels spin without turning the hub. Exercise the turn-by-hand fallback.
     await page.selectOption('[data-chassis-turn-want]','3');await page.selectOption('[data-chassis-turn-most]','0.8');await page.click('[data-chassis=tune-tune]');
@@ -342,11 +342,11 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     assert.equal(await page.locator('[data-cal-mech-row="drive"]').count(),0,'the chassis is not listed again below');
     await page.screenshot({path:path.join(root,'test-results/chassis-ui.png'),fullPage:true}).catch(()=>{});
 
-    // Simulate unfinished (no path planned): Calibrate still opens and Electronics still works; only Mechanisms waits.
+    // Simulate unfinished (no path planned): Calibrate still opens and the links board (reached by its deep link now that Robot has no Electronics button) still works; only Mechanisms waits.
     await page.evaluate(()=>document.querySelector('#sim-clear-pins').click());
     await page.evaluate(()=>window.deck.page('simulation'));await page.waitForFunction(()=>state.page==='simulation');await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     await page.getByRole('tab',{name:'Robot',exact:true}).click();
-    for(const section of ['electronics','mechanisms'])assert.ok(await page.locator('#cal-robot-'+section).isEnabled(),`Calibrate's ${section} step opens with no simulated path`);
+    assert.ok(await page.locator('#cal-robot-mechanisms').isEnabled(),'Calibrate’s Mechanisms step opens with no simulated path');assert.ok(await page.locator('#cal-robot-chassis').isEnabled(),'and so does Chassis tuning');
     // Mechanisms waits only for Simulate's Setup to have nothing in red: no path is needed, so this robot gets straight in.
     await openCalibrationSection(page,'mechanisms',{all:true});await page.waitForSelector('#cal-mech-rail [data-mech-pick=hub]',{state:'visible'});assert.equal(await page.locator('#cal-mech-sim').isVisible(),false,'nothing to finish in Simulate');await page.click('[data-mech-pick=hub]');assert.equal(await page.locator('#cal-hub-card').isVisible(),true);
     // Something in red there, and Mechanisms says only that.
