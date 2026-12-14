@@ -106,7 +106,7 @@
       for(const x of set?kinds:[])api.setIntake(x.intake,{kind:x.kind});
       const told=kinds.map(x=>`Intake ${x.intake+1} ${set?'is now':'looks like'} a ${x.kind==='ramp'?'deployable ramp':'kicker'}: ${x.why}${set?'':'. Open its '+(x.kind==='ramp'?'ramp':'kicker')+' below to set it up that way'}.`);
       // One short line: what each one is in the CAD goes to Mechanisms' "What was found"; only what needs the team stays here.
-      status(n?`${n} moving part${n>1?'s':''} found. ${lost} ${missing.length?`Not in your CAD yet: ${missing.map(j=>j.name).join(', ')}; open each to choose its parts.`:''} Check each one on the model.`.replace(/\s+/g,' '):'No moving parts were found. Add your mechanisms with + Add mechanism.');
+      status(n?`${n} moving part${n>1?'s':''} found. ${lost} ${missing.length?`Not in your CAD yet: ${missing.map(j=>j.name).join(', ')}; open each to choose its parts.`:''} Check each one on the model.`.replace(/\s+/g,' '):(TY()?.CHASSIS_ONLY?'No moving parts were found.':'No moving parts were found. Add your mechanisms with + Add mechanism.'));
       return {moving:n,matched:lastFound.matched,unmatched,told:[...told,...cad,...found.report.filter(r=>/swing arm/i.test(r))]};
     }
     // A mechanism the team sees in its list: a part of a mechanism type moved by route actions (not a drive wheel, and

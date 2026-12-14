@@ -57,7 +57,7 @@
     // Suggestions, most useful first. Each names what the run measured.
     const tips=[];
     if(timedOut){const at=out.at(-1);tips.push({pin:at?.pin??null,text:`The route needs more than the ${auto??'autonomous'}${auto?' s':''} period${at?` (it was on ${at.label})`:''}. Remove a path, shorten pauses or raise motor power.`});}
-    if(short.size)tips.push({pin:[...short.values()][0].pin,text:'Game pieces resting against a wall or a field part stop a robot that cannot pick them up. Move that end point further from the wall, add an intake in Setup → Mechanisms, or turn off Physical game elements in Simulate → Field.'});
+    if(short.size)tips.push({pin:[...short.values()][0].pin,text:`Game pieces resting against a wall or a field part stop a robot that cannot pick them up. Move that end point further from the wall, ${globalThis.DeckMechanismTypes?.CHASSIS_ONLY?'':'add an intake in Setup → Mechanisms, '}or turn off Physical game elements in Simulate → Field.`});
     if(grouped.size&&!driven)tips.push({pin:[...grouped.values()][0].pin,text:'Move that path’s points away from what it touched, or raise “Space around obstacles” in Path planning → Route options.',setting:'clearance'});
     const slow=out.length>1?out.reduce((a,b)=>b.total>a.total?b:a):null;
     if(slow&&total>0){const parts=[slow.pause>.05&&`${s1(slow.pause)} stopped for ${slow.actions.length?slow.actions.join(', ').toLowerCase():'a pause'}`,slow.turn>.05&&`${s1(slow.turn)} turning in place`,slow.idle>.2&&`${s1(slow.idle)} stopped`].filter(Boolean);
