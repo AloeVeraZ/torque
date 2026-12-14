@@ -24,7 +24,7 @@
       if(!end)return;
       const first=segs[from],path=pathOf(to[i]);
       // steps: the pin's steps, one after another (two or more; one step is the action itself). moving.steps: together.
-      out.push({segments:segs.slice(from,i+1),pin:here.length?here.at(-1).k+1:0,path:to[i]+1,wait,action,actionSeconds,cell,steps:many(acting_?.steps),note:here.map(p=>p.note).filter(Boolean).join(' '),turn,
+      out.push({segments:segs.slice(from,i+1),pin:here.length?here.at(-1).k+1:0,path:to[i]+1,fromPath:to[from]+1,wait,action,actionSeconds,cell,steps:many(acting_?.steps),note:here.map(p=>p.note).filter(Boolean).join(' '),turn,
         power:powerOf(to[i]),heading:finite(first.heading)?first.heading:route.heading,endHeading:finite(endOf(s))?endOf(s):route.heading,
         moving:path.kind==='action'?{action:path.action||'',note:path.note||'',seconds:finite(path.actionSeconds)?path.actionSeconds:null,cell:path.cell==='other'?1:0,steps:many(path.steps)}:null,rotate:path.rotate==='spin'?`spins ${Math.abs(path.spins)} turn${Math.abs(path.spins)>1?'s':''} ${path.spins>0?'counter-clockwise':'clockwise'}`:path.rotate==='relative'?`turns by ${n(path.angle)}°`:path.rotate==='start'?'returns to the starting heading':path.rotate==='track'?`tracks target (${n(path.target?.x)}, ${n(path.target?.y)})`:path.rotate==='tangent'?'faces along the path':path.rotate==='reverse'?'faces backwards along the path':path.rotate==='turn'?`turns to ${n(path.heading)}°`:''});
       from=i+1;
@@ -34,11 +34,13 @@
   // Action names become code identifiers: "Shoot ball" → shootBall (Java) and shoot_ball (Python).
   // The same name used at several pins or paths runs the same code.
   const JAVA_WORDS=new Set('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null var record yield init stop run'.split(' '));
+  // RouteActions' own methods for the team's code at the start, while driving and at each pin: an action never takes their names.
+  const HOOKS=new Set(['atStart','whileDriving','atPin']);
   const words=name=>String(name||'').normalize('NFKD').replace(/[^\w\s]/g,' ').replace(/_/g,' ').trim().split(/\s+/).filter(Boolean);
   // Letters outside A-Z (Chinese, Cyrillic, emoji...) cannot be part of a Java or Python name, so a slot keeps them as a
   // code-point suffix: two different non-Latin names never share a slot, and a name with no Latin letters still gets one.
   const foreign=name=>[...String(name||'').normalize('NFKD').replace(/\p{M}/gu,'')].filter(c=>c.codePointAt(0)>127&&/\S/u.test(c)).map(c=>c.codePointAt(0).toString(16)).join('').slice(0,24);
-  function slot(name){const w=words(name),f=foreign(name);if(!w.length&&!f)return '';let id=w.length?w.map((x,i)=>i?x[0].toUpperCase()+x.slice(1).toLowerCase():x.toLowerCase()).join(''):'action';if(/^\d/.test(id))id='action'+id[0].toUpperCase()+id.slice(1);if(f)return id.slice(0,24)+'U'+f;return JAVA_WORDS.has(id)?id+'Action':id.slice(0,48);}
+  function slot(name){const w=words(name),f=foreign(name);if(!w.length&&!f)return '';let id=w.length?w.map((x,i)=>i?x[0].toUpperCase()+x.slice(1).toLowerCase():x.toLowerCase()).join(''):'action';if(/^\d/.test(id))id='action'+id[0].toUpperCase()+id.slice(1);if(f)return id.slice(0,24)+'U'+f;return JAVA_WORDS.has(id)||HOOKS.has(id)?id+'Action':id.slice(0,48);}
   function pySlot(name){const w=words(name),f=foreign(name);if(!w.length&&!f)return '';let id=w.length?w.map(x=>x.toLowerCase()).join('_'):'action';if(/^\d/.test(id))id='action_'+id;if(f)return id.slice(0,24)+'_u'+f;return ['and','as','assert','break','class','continue','def','del','elif','else','except','finally','for','from','global','if','import','in','is','lambda','nonlocal','not','or','pass','raise','return','try','while','with','yield','run','stop','init','setup','math','os','time','importlib','drive','turn','hold','aim','action','plan','load_actions','create_autonomous','wrap180'].includes(id)?id+'_action':id.slice(0,48);}
   // Every named action with where it runs, in route order.
   function actions(route){

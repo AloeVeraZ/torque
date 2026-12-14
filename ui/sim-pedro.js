@@ -198,6 +198,7 @@ public class ${o.opMode} extends LinearOpMode {
     private Follower follower;
     private RouteActions actions;
     private final RouteActions.Step step = new RouteActions.Step();
+    private final RouteActions.Step yourStep = new RouteActions.Step();
 
     @Override
     public void runOpMode() throws InterruptedException {
@@ -236,6 +237,14 @@ public class ${o.opMode} extends LinearOpMode {
             double plannedHeading = ${R}.START.heading();
             int movingPath = 0;
             boolean movingDone = true, movingFirst = false;
+            // Your code at the start (RobotActions.java, atStart): the robot waits until it returns true.
+            boolean startFirst = true;
+            timer.reset();
+            while (opModeIsActive() && !actions.atStart(yours(timer.seconds(), startFirst, false, 0))) {
+                startFirst = false;
+                follower.update();
+                report(0, legs.length, "Your code at the start");
+            }
             for (int i = 0; i < legs.length && opModeIsActive(); i++) {
                 if (${R}.MAX_PATH_SPEED[i] <= 0) {
                     // Zero motor power in Torque: stay stopped until the end of autonomous.
@@ -265,7 +274,8 @@ public class ${o.opMode} extends LinearOpMode {
                 step.wait = 0;
                 // Close to the endpoint, use the settling check below. Elsewhere, no progress stops the route.
                 Pose mark = follower.pose();
-                ElapsedTime progress = new ElapsedTime();
+                ElapsedTime progress = new ElapsedTime(), legTimer = new ElapsedTime();
+                boolean legFirst = true;
                 while (opModeIsActive() && follower.following()) {
                     follower.update();
                     if (!finitePose()) {
@@ -287,6 +297,9 @@ public class ${o.opMode} extends LinearOpMode {
                         movingDone = act(moving, t, movingFirst, over, true, ${R}.PIN[i]) || over;
                         movingFirst = false;
                     }
+                    // Your code while driving this leg (RobotActions.java, whileDriving).
+                    actions.whileDriving(i + 1, yours(legTimer.seconds(), legFirst, true, ${R}.PIN[i]));
+                    legFirst = false;
                     report(i, legs.length, moving.isEmpty() ? "Driving" : "Action path");
                     if (${R}.THROUGH[i] && near(end, 1.5) && follower.completion() > 0.9) break;
                 }
@@ -345,6 +358,16 @@ public class ${o.opMode} extends LinearOpMode {
                     done = act(action, t, first, over, false, ${R}.PIN[i]) || over;
                     first = false;
                     report(i, legs.length, "Action");
+                }
+                // Your code at this pin (RobotActions.java, atPin): the robot stays here until it returns true.
+                if (${R}.PIN[i] > 0) {
+                    first = true;
+                    timer.reset();
+                    while (opModeIsActive() && !actions.atPin(${R}.PIN[i], yours(timer.seconds(), first, false, ${R}.PIN[i]))) {
+                        first = false;
+                        follower.update();
+                        report(i, legs.length, "Your code at pin " + ${R}.PIN[i]);
+                    }
                 }
             }
             // Route finished: hold the last pose until the autonomous period ends. Never restarts a leg.
@@ -420,6 +443,16 @@ public class ${o.opMode} extends LinearOpMode {
         follower.drivetrain.stop();
     }
 
+    /** What your code in RobotActions sees: seconds since it started, its first call, and where the robot is. */
+    private RouteActions.Step yours(double elapsed, boolean first, boolean moving, int pin) {
+        yourStep.elapsed = elapsed;
+        yourStep.first = first;
+        yourStep.moving = moving;
+        yourStep.pin = pin;
+        yourStep.pose = follower.pose();
+        return yourStep;
+    }
+
     private boolean act(String name, double elapsed, boolean first, boolean last, boolean moving, int pin) {
         step.elapsed = elapsed;
         step.first = first;
@@ -482,7 +515,7 @@ public class ${o.opMode} extends LinearOpMode {
     const startH=finite(layout.start.heading)?layout.start.heading:route.heading||0,through=throughs(legs,startH),check=checklist({mechanisms:mech,actions:list,drivetrain:robot?.drivetrain||'mecanum',noStarter,drive:!!starter&&drive,measuredTuning:!!starter&&measuredTuning,measuredHardware:!!starter&&(measuredHardware?.drivetrain||measuredHardware?.localizer),measuredOdometry:!!starter&&hardware?.measuredOdometry});
     const o={route,layout,legs,through,exporter,packageName,className,paths:nm.paths,opMode:nm.opMode,mechanisms:mech,constants,checklist:check,defaultPower};
     const {parts,sensorSpecs}=ftc.exportParts?ftc.exportParts({robot,localization,mechanisms,kinematics}):{parts:{list:[]},sensorSpecs:[]};
-    const shared={packageName,className,layoutName:layout.name,setupName,exporter,mechanisms:mech,kinematics,parts,sensorSpecs,sequences:exporter.sequences?.(route)||[],poseImport:'com.pedropathing.math.Pose'};
+    const shared={packageName,className,layoutName:layout.name,setupName,exporter,mechanisms:mech,kinematics,parts,sensorSpecs,sequences:exporter.sequences?.(route)||[],legs,poseImport:'com.pedropathing.math.Pose'};
     const out={[`${dir}/${nm.paths}.java`]:pathsFile(o),[`${dir}/${nm.opMode}.java`]:opModeFile(o),[`${dir}/RouteActions.java`]:ftc.routeActions(shared,list),[`${dir}/RobotActions.java`]:ftc.robotActions(shared,list)};
     if(mech)out[`${dir}/Mechanisms.java`]=ftc.mechanismsSource(shared,mech,target||{x:72,y:72},{length:robot?.length,width:robot?.width,wiring:robot?.wiring});
     if(parts.list.length)out[`${dir}/Parts.java`]=ftc.partsSource(shared,parts.list,sensorSpecs);
