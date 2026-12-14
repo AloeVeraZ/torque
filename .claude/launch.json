@@ -44,6 +44,17 @@
       },
       "port": 8807,
       "url": "http://127.0.0.1:8807"
+    },
+    {
+      "name": "torque-cable-test",
+      "runtimeExecutable": "/opt/homebrew/bin/npm",
+      "runtimeArgs": [
+        "--prefix",
+        "/Users/aloe/Github/torque-cable-test",
+        "start"
+      ],
+      "port": 8790,
+      "url": "http://127.0.0.1:8790"
     }
   ]
 }

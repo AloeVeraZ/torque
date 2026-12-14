@@ -380,7 +380,7 @@
           run.now=row.id;run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
           run.states[row.id]=run.stop?{state:'stopped',text:run.lost==='swap'?(run.sim?'A robot was connected during the simulated run, so Torque stopped it. Press it again.':'The robot was disconnected during the run, so Torque stopped.'):run.lost?'The robot stopped sending readings, so Torque stopped.':'Stopped.'}:out;keep();paint();}
         if(!run.stop&&!only)run.states.results={state:'done'};
-      }finally{send('X');const was=run;run=null;asking=null;if(was){if(was.stop)for(const [k,v] of Object.entries(was.states))if(v.state==='now')was.states[k]={state:'stopped',text:'Stopped.'};const r=rec();r.swerveRun={at:new Date().toISOString(),sim:host.sim(),rows:was.states};save();}
+      }finally{send('X');const was=run;run=null;asking=null;if(was){if(was.stop)for(const [k,v] of Object.entries(was.states))if(v.state==='now')was.states[k]={state:'stopped',text:'Stopped.'};if(was.lost!=='swap'){const c=was.project.calibration??={};(c.chassis??={}).swerveRun={at:new Date().toISOString(),sim:was.sim,rows:was.states};save();}}
         said='';paint();if(was&&!was.stop&&!only)endPopup();}}
     function stop(){if(!run)return;run.stop=true;send('X');host.stopTune?.();if(asking){const a=asking;asking=null;a.res(null);}paint();}
     // ---- the end pop-up: Torque found an error with your configuration ----

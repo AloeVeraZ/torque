@@ -6334,8 +6334,10 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       restore:(record,t)=>{
         const cal=project.calibration??={},progress=cal.tuningProgress?.['control-hub'];
         if(record.progress)for(const row of Object.values(record.progress.rows))row.hubKey=hubKey(t);
-        const merged=window.DeckHubTuningSync.merge(record,{config:t.config,progress,runs:cal.runs},history);
+        const merged=window.DeckHubTuningSync.merge(record,{config:t.config,progress:forHub(progress,t),runs:cal.runs},history);
         const runs=history.sanitize([...(cal.runs||[]).filter(r=>r.source!=='control-hub'),...merged.runs].sort((a,b)=>a.at.localeCompare(b.at)));
+        // Rows of another hub or configuration that this hub's record has no row for are kept (hidden by loadProgress, not deleted).
+        if(merged.progress&&progress?.rows)for(const [id,r] of Object.entries(progress.rows))if(r.hubKey&&r.hubKey!==hubKey(t)&&!(id in merged.progress.rows))merged.progress.rows[id]=r;
         if(JSON.stringify(merged.progress)===JSON.stringify(progress||null)&&JSON.stringify(runs)===JSON.stringify(cal.runs||[]))return;
         if(merged.progress)(cal.tuningProgress??={})['control-hub']=merged.progress;
         cal.runs=runs;save();void writeCheckpointFile(project);imuCal?.reloadProgress();refreshTests?.();
