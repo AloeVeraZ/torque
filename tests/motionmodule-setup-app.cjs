@@ -149,6 +149,8 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     // A custom robot can switch controllers without losing its FTC mechanisms.
     await page.evaluate(()=>window.deck.page('setup'));await page.click('#sim-setup-new');
     await soon('custom robot',async()=>!(await saved()).setupId.startsWith('preset:'));
+    // Torque is chassis only for now (DeckMechanismTypes.CHASSIS_ONLY); the add flow is still tested with it switched off.
+    await page.evaluate(()=>{window.DeckMechanismTypes.CHASSIS_ONLY=false;});
     await page.click('#sim-setup-step-mechanisms');await page.click('#mech-add');
     await page.click('#mech-picker button[data-pick-cat="lift"]');
     await page.click('#mech-picker [data-m="add"][data-v="cat:gb-viper-2s-336"]');

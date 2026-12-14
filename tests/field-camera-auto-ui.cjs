@@ -1,5 +1,5 @@
 'use strict';
-const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Calibrate → Field camera → Automatic calibration in the real app with no robot: the simulated camera watches the simulated
 // mecanum robot, which has two motors reversed, two on each other's wheels and an IMU that reads 4 % short. One run finds all
 // of it and writes it where Calibrate → Electronics reads it (the simulated robot's records), with the field camera's note
@@ -98,7 +98,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // The reversed ones: each wheel's direction against what was kept before (a reversed motor and a swapped one).
     const changed=['frontRight','backLeft'].map(k=>names[k]);for(const n of changed)assert.match(said,new RegExp(`\\(${n}\\) was (reversed when it should not be|not reversed when it should be)\\. Torque flipped it\\.`));
     // ---- Electronics shows the camera's answer
-    await page.click('[data-cal-top=imucal]');await page.click('[data-robot-section=electronics]');
+    await openCalibrationSection(page,'electronics');// Robot's row has no Electronics button: its deep link, as links-ui opens it
     const pick=page.locator(`#cal-links [data-elec-pick="${names.frontRight}"]`);
     if(await pick.count()){await pick.first().click();await page.waitForSelector('[data-elec-dir-kept]',{timeout:10000});assert.match(await page.textContent('[data-elec-dir-kept]'),/The field camera checked this\./);}
     else console.log('Electronics has no tile for',names.frontRight,'(not checked here)');

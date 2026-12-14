@@ -11,6 +11,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
     const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
     const pick=async(cat,id)=>{
+      // Torque is chassis only for now (DeckMechanismTypes.CHASSIS_ONLY); the add flow is still tested with it switched off.
+      await page.evaluate(()=>{window.DeckMechanismTypes.CHASSIS_ONLY=false;});
       await page.click('#mech-add');await page.click('button[data-pick-cat="'+cat+'"]');
       await page.click(id.startsWith('cat:')?'[data-v="'+id+'"]':'[data-lib="'+id+'"] [data-m="add"]');
     };

@@ -11,6 +11,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(15000);
     const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
     const flow=s=>page.click(`#setup-view .setup-flow [data-flow="${s}"]`),kit=async(query,id)=>{
+      // Torque is chassis only for now (DeckMechanismTypes.CHASSIS_ONLY); the add flow is still tested with it switched off.
+      await page.evaluate(()=>{window.DeckMechanismTypes.CHASSIS_ONLY=false;});
       await page.click('#mech-add');await page.fill('[data-types-search]',query);await page.click(`[data-v="cat:${id}"]`);
     };
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});

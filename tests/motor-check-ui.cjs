@@ -66,7 +66,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     await soon('every motor checked',async()=>{const t=await page.$$eval(`${cfg} .ce-check-result`,l=>l.map(x=>x.textContent));return t.length===4&&t.every(x=>x&&!x.startsWith('Checking'));},60000);
     assert.equal(dialogs.length,1,'warned once');
     const said=await page.$$eval(`${cfg} .ce-check-result`,l=>l.map(x=>x.textContent));
-    assert.match(said[0],/plugged into port 1 \(right\)/);assert.match(said[1],/plugged into port 0 \(left\)/);assert.match(said[2],/no encoder moved/,'the stiff arm does not turn at 20 %');assert.equal(said[3],'Draws no current: check its power cable and port');
+    assert.match(said[0],/encoder response came from port 1 \(right\)/);assert.match(said[1],/encoder response came from port 0 \(left\)/);assert.match(said[2],/no encoder moved/,'the stiff arm does not turn at 20 %');assert.equal(said[3],'Draws no current: check its power cable and port');
     const {sent,two}=await app.evaluate(()=>({sent:global.__sent,two:!!global.__twoAtOnce}));const pulses=sent.filter(l=>/^M\t/.test(l));
     assert.equal(two,false,'one motor at a time');assert.ok(pulses.length>=8&&pulses.every(l=>[0,.2].includes(+l.split('\t')[2])),`20 % only: ${pulses.slice(0,3)}`);
     for(const n of ['left','right','arm','lift']){const i=sent.lastIndexOf(`M\t${n}\t0`);assert.ok(i>=0,`${n} is stopped`);assert.equal(sent[i+1],'X',`X after ${n}`);}
@@ -99,7 +99,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     await page.click(`${cfg} [data-ce-back]`);
     await soon('leaving the motor list stops its check',async()=>(await app.evaluate(()=>global.__sent)).at(-1)==='X',650);
     // C. Away and back: still there. A new name is a change to save: the check is off until Save, and that motor's result goes.
-    await motors();assert.match(await page.textContent(`${cfg} .ce-check-result`),/plugged into port 1/);
+    await motors();assert.match(await page.textContent(`${cfg} .ce-check-result`),/encoder response came from port 1/);
     await page.fill(`${cfg} #ce-name-0`,'drive');await page.press(`${cfg} #ce-name-0`,'Tab');await soon('the check waits for Save',()=>page.isDisabled(`${cfg} [data-ce-motors-check]`));
     assert.match(await page.textContent(`${cfg} .ce-check-bar .hint`),/^Save first/);assert.equal(await page.textContent(`${cfg} .ce-check-result`),'','drive has not been checked');
     // E. Servos: either end of the PWM range. claw holds at 2400 µs; spin turns for a second at 600 µs, sent again every 100 ms.
@@ -145,7 +145,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     await app.evaluate(()=>{global.__sent=[];});await page.fill('#cal-debug [data-cable-power]','30');await page.press('#cal-debug [data-cable-power]','Tab');
     await page.click('#cal-debug [data-cable-all]');await soon('every motor checked in Debug',async()=>(await page.$$eval('#cal-debug [data-cable-text]',l=>l.map(x=>x.textContent))).every(x=>x&&!x.startsWith('Checking')),60000);
     const dsaid=Object.fromEntries(await page.$$eval('#cal-debug [data-cable-text]',l=>l.map(x=>[x.dataset.cableText,x.textContent])));
-    assert.match(dsaid.left,/plugged into port 1 \(right\)/);assert.match(dsaid.right,/plugged into port 0 \(left\)/);assert.equal(dsaid.lift,'Draws no current: check its power cable and port');
+    assert.match(dsaid.left,/encoder response came from port 1 \(right\)/);assert.match(dsaid.right,/encoder response came from port 0 \(left\)/);assert.equal(dsaid.lift,'Draws no current: check its power cable and port');
     assert.match(dsaid.arm,/^Runs, but no encoder moved/,'the stiff arm does not turn at 30 %');assert.equal(await retry.isVisible(),true);
     assert.match(await page.textContent('#cal-debug [data-cable-pairs]'),/Swap the encoder cables in port 0 and port 1/);
     {const sent=await app.evaluate(()=>global.__sent),pulses=sent.filter(l=>/^M\t/.test(l));assert.ok(pulses.length&&pulses.every(l=>[0,.3].includes(Math.abs(+l.split('\t')[2]))),`30 % only: ${pulses.slice(0,4)}`);assert.equal(await app.evaluate(()=>!!global.__twoAtOnce),false);

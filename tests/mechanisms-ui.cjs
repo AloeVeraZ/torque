@@ -150,6 +150,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     assert.match(await page.locator('[data-wheels-said]').first().textContent(),/^Odometry removed\. A drive motor has no encoder, so the robot drives its route by time/,'and it says the robot now drives by time');assert.equal(await page.locator('[data-garage="chassis:pinpoint"]').count(),0);
     // + Add to a mechanism: a claw added to a lift rides on it, and sits under it in the rail.
     // + Add mechanism is a pop-up library: a category, optionally one company, then a card with its store photo.
+    // Torque is chassis only for now (DeckMechanismTypes.CHASSIS_ONLY); the add flow is still tested with it switched off.
+    await page.evaluate(()=>{window.DeckMechanismTypes.CHASSIS_ONLY=false;});
     await page.click('#mech-add');await page.waitForSelector('#mech-add-dialog[open] .sim-mech-cat');assert.equal(await page.locator('#mech-picker [data-m="add"][data-v="cat:gb-viper-2s-336"]').isVisible(),false,'one category at a time');
     await page.click('#mech-picker button[data-pick-cat="lift"]');assert.equal(await page.locator('#mech-picker [data-m="add"][data-v="cat:gb-viper-2s-336"] .sim-mech-type-art').locator('svg,img').count(),1,'a picture on each card: a drawing, or its real photo once fetched');
     await page.fill('#mech-picker [data-types-search]','claw');assert.equal(await page.locator('#mech-picker [data-m="add"][data-v="cat:tx-gripper"]').isVisible(),true,'search looks in every category');await page.fill('#mech-picker [data-types-search]','');
