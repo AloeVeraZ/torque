@@ -11,6 +11,8 @@ window.DeckSimulation={create(root,views){
   // The view's own elements, then Calibrate's, Setup's and Export's (the files to save live in Export).
   const roots=[root,calRoot,setupRoot,exportRoot].filter(Boolean),$=selector=>{for(const r of roots){const n=r.querySelector(selector);if(n)return n;}return null;},$$=selector=>roots.flatMap(r=>[...r.querySelectorAll(selector)]),ns='http://www.w3.org/2000/svg';
   const KEY='deck-simulation-project-v2',OLD_KEY='deck-simulation-project-v1',finite=n=>typeof n==='number'&&Number.isFinite(n);
+  // Chassis only for now (DeckMechanismTypes.CHASSIS_ONLY): nothing in Setup adds a mechanism.
+  const chassisOnly=()=>!!window.DeckMechanismTypes?.CHASSIS_ONLY,CHASSIS_ONLY_SAY='Torque sets up the chassis only for now. Adding mechanisms comes in a later version.';
   const C=window.DeckSimConfig,MECH=window.DeckMechanisms,GAMES={empty:'Empty field',biobuzz:'BIOBUZZ'},STYLES={spline:'Smooth curves',sharp:'Straight lines'};
   const EXAMPLE=`import deck.pathing.DeckFollower;
 import deck.sim.DeckAutonomous;
@@ -337,7 +339,7 @@ public class MyAuto implements DeckAutonomous {
           <span class="sim-mech-label">Gear train</span><div id="mech-gears"></div><button type="button" class="secondary" id="mech-gear-add">+ Add a gear pair</button></div></section>
         <div id="mech-parts"></div>
         
-        <p id="mech-empty" class="hint sim-mech-empty" hidden>Add a mechanism or import CAD in Setup → Robot.</p>
+        <p id="mech-empty" class="hint sim-mech-empty" hidden>${chassisOnly()?'Set up the chassis here, or import CAD in Setup → Robot.':'Add a mechanism or import CAD in Setup → Robot.'}</p>
         <section id="mech-preloads"><h3>Preloads</h3><p class="hint">BIOBUZZ robots hold up to 4 pieces in total and start with up to 4 pollen.</p>
         <div class="start-xy"><div><label for="mech-cap-pollen">Pollen capacity</label><input id="mech-cap-pollen" type="number" min="0" max="4" step="1"></div><div><label for="mech-cap-nectar">Nectar capacity</label><input id="mech-cap-nectar" type="number" min="0" max="4" step="1"></div></div>
         <p id="mech-nectar-note" class="hint"></p>
@@ -3145,7 +3147,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     modelUi();draw();view3d?.setModel(fieldRig());
     // A setup whose CAD has not been traced yet (saved before this could, or a mechanism was removed): what powers what is
     // worked out once, by itself. Built-in test and preset robots come with theirs set.
-    if(imported&&model?.id===imported.id&&model.holder&&project.controller==='ftc'&&project.mechanisms.enabled&&!project.mechanisms.traced&&imported.name!==window.DeckTestRobot?.NAME&&!PR()?.ofModel(imported)&&placeModel.tracedId!==`${imported.id}:${project.mechanisms.intakes.length+project.mechanisms.shooters.length}`){
+    if(imported&&model?.id===imported.id&&model.holder&&project.controller==='ftc'&&project.mechanisms.enabled&&!chassisOnly()&&!project.mechanisms.traced&&imported.name!==window.DeckTestRobot?.NAME&&!PR()?.ofModel(imported)&&placeModel.tracedId!==`${imported.id}:${project.mechanisms.intakes.length+project.mechanisms.shooters.length}`){
       placeModel.tracedId=`${imported.id}:${project.mechanisms.intakes.length+project.mechanisms.shooters.length}`;
       try{if(project.kinematics.joints.length){actuatorsFromCad();save();reload();mechanismsPanel();robotPanel();}else void configureFromCad();}catch(e){status('#mech-list-status',`Could not read what powers each mechanism: ${e.message}`);}}
   }
@@ -3221,7 +3223,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     $('#sim-part-pick').hidden=!partSel;
     if(partSel){$('#sim-part-name').textContent=bare(partSel.name);$('#sim-part-path').textContent=partSel.key.split('/').slice(0,-1).map(bare).join(' › ');
       const current=choiceOf(project.model.parts?.find(p=>p.key===partSel.key));
-      const roles=project.controller==='motionmodule'?ROLES.filter(([key])=>key==='chassis'||key==='other'):ROLES;
+      const roles=project.controller==='motionmodule'||chassisOnly()?ROLES.filter(([key])=>key==='chassis'||key==='other'):ROLES;
       $('#sim-part-roles').replaceChildren(...roles.map(([k,label])=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=label;b.setAttribute('aria-pressed',String(current===k));b.onclick=()=>assignPart(partSel,k);return b;}));
       $('#sim-part-up').hidden=!(partSel.parent>=0&&!tree.top.includes(partSel));}
     modelPreview?.highlight?.(partSel?tree.under(partSel):null);
@@ -3266,7 +3268,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     // A robot is 4 to 48 in each way: a size outside that came from the wrong part, and the size there is stays.
     const sane=v=>Number.isFinite(v)&&v>=4&&v<=48;if(out.robot&&(!sane(out.robot.length)||!sane(out.robot.width)))out.robot=null;
     if(resize&&out.robot)Object.assign(project.robot,out.robot);
-    if(project.controller==='motionmodule')return {...out,found:out.robot?['Chassis']:[]};
+    if(project.controller==='motionmodule'||chassisOnly())return {...out,found:out.robot?['Chassis']:[]};
     if(merge&&!replace){const r=MECH.adoptCad(project.mechanisms,out);project.mechanisms=r.mechanisms;return {...out,matched:r.matched,extra:r.extra};}
     // A choice made by clicking (replace) sets the intakes and shooters to exactly what the parts say.
     if(out.intakes.length||out.shooters.length||replace){const m=structuredClone(project.mechanisms);if(!m.enabled||replace){m.intakes=[];m.shooters=[];}
@@ -3286,7 +3288,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       const parts=(body.groups||[]).map(g=>({name:g.name,...(g.key?{key:g.key}:{}),...MECH.partRole(g.name,g.inner),box:g.box}));
       project.model=M().meta({id:stored.id,name:result.name||stored.name,units:body.units,front:front||'+x',top:top||'+z',source:body.source,parts,bodyChassis:true});project.robot.appearance='custom';$('#sim-appearance').value='custom';model={id:stored.id,geometry:body.geometry};
       // A robot file's joints (URDF, SDFormat, MuJoCo, USD) come with it, confirmed.
-      if(body.kinematics)project.kinematics=window.DeckKinematics.sanitize({...body.kinematics,model:stored.id});
+      if(body.kinematics&&!chassisOnly())project.kinematics=window.DeckKinematics.sanitize({...body.kinematics,model:stored.id});
       project.robotPreset=null;const cad=setUpFromCad({merge:true});project.model.autoSize=!cad?.robot;project.model.entered=[];placeModel.tracedId=`${stored.id}:${project.mechanisms.intakes.length+project.mechanisms.shooters.length}`;
       // The drivetrain from part names ("104mm Mecanum Wheel", "Swerve module"...).
       const named=MECH.drivetrainFromNames(result.names||[]),drive=cadOffered(named);if(named)project.model.drivetrain=drive||named;if(drive){if(drive!==project.robot.drivetrain)switchDrive(drive);cad?.found.unshift(`Drivetrain: ${C.drives[drive].name}`);}
@@ -3295,7 +3297,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       // What powers each mechanism comes from the CAD too, so the count of motors and servos is the robot's and not a guess
       // (a robot file's joints are already confirmed).
       if(project.controller==='ftc'&&cad?.found.length&&!body.kinematics){importStatus('Finding what powers each mechanism…',true);try{await configureFromCad();}catch(e){status('#mech-list-status',`Could not read what powers each mechanism: ${e.message}`);}}
-      importStatus(`Imported ${body.parts} part${body.parts===1?'':'s'} in ${Math.round((Date.now()-began)/1000)} s${result.cached?' (from the last import of this file)':''}.${sized?` Size from the CAD: ${sized}.`:''}${cad?.found.length?` From the assembly names: ${cad.found.join('; ')}.`:body.kinematics||project.controller==='motionmodule'?'':' To set the robot up from your CAD, name its assemblies Chassis, Intake, Shooter (or Turret, Pollen shooter, Nectar shooter) and Indexer.'} Use the cube to check which side is the front and which is the top.${body.kinematics&&project.controller==='ftc'?` Its ${body.kinematics.joints.filter(j=>j.type!=='fixed').length} joints come from the ${body.format?body.format+' file':'file'} (Setup → Mechanisms → Moving parts).`:''}${body.missing?.length?` Not drawn: ${body.missing.slice(0,4).join('; ')}${body.missing.length>4?'…':''}.`:''}${body.notes?.length?` Not read from the file: ${body.notes.slice(0,2).join(' ')}${body.notes.length>2?` (and ${body.notes.length-2} more)`:''}`:''}`,false,true);
+      importStatus(`Imported ${body.parts} part${body.parts===1?'':'s'} in ${Math.round((Date.now()-began)/1000)} s${result.cached?' (from the last import of this file)':''}.${sized?` Size from the CAD: ${sized}.`:''}${cad?.found.length?` From the assembly names: ${cad.found.join('; ')}.`:body.kinematics||project.controller==='motionmodule'?'':chassisOnly()?' To size the robot from your CAD, name its chassis assembly Chassis.':' To set the robot up from your CAD, name its assemblies Chassis, Intake, Shooter (or Turret, Pollen shooter, Nectar shooter) and Indexer.'} Use the cube to check which side is the front and which is the top.${body.kinematics&&project.controller==='ftc'&&chassisOnly()?' Its joints were left out: Torque sets up the chassis only for now.':body.kinematics&&project.controller==='ftc'?` Its ${body.kinematics.joints.filter(j=>j.type!=='fixed').length} joints come from the ${body.format?body.format+' file':'file'} (Setup → Mechanisms → Moving parts).`:''}${body.missing?.length?` Not drawn: ${body.missing.slice(0,4).join('; ')}${body.missing.length>4?'…':''}.`:''}${body.notes?.length?` Not read from the file: ${body.notes.slice(0,2).join(' ')}${body.notes.length>2?` (and ${body.notes.length-2} more)`:''}`:''}`,false,true);
     }catch(e){importStatus(`Could not import the robot: ${e.message}`);}finally{clearInterval(ticking);$('#sim-model-drop').classList.remove('busy');}
   }
   // The robot is simulated as its CAD is posed, so nothing is read until the user confirms it is the starting configuration.
@@ -3746,7 +3748,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     add.closest('.sim-mech-toolbar').hidden=motion;add.disabled=motion||demo;
     const configure=$('#mech-from-cad'),why=demo?'Choose New robot to add mechanisms to your own robot.':motion?'Choose Control Hub in Setup → Robot to use mechanisms.':'';
     add.title=why;configure.disabled=!!why||!project.model||!!configure.dataset.reading;
-    configure.title=why||(!project.model?'Import CAD in Setup → Robot first.':configure.dataset.reading?'Torque is reading this model.':'Find mechanisms and electronics in your CAD.');$('#mech-count').hidden=motion;
+    configure.title=why||(!project.model?'Import CAD in Setup → Robot first.':configure.dataset.reading?'Torque is reading this model.':chassisOnly()?'Find the chassis and its electronics in your CAD.':'Find mechanisms and electronics in your CAD.');$('#mech-count').hidden=motion;
     note.hidden=!demo||motion;note.textContent=why;
     if(add.disabled&&mechList?.adding()!=null)mechList.close();
     queueMicrotask(stageMarks);mechList?.render();$('#mech-empty').hidden=motion||demo||intakes.length+shooters.length+(mechList?.listed().length||0)>0;if(!motion)mechCount(intakes,shooters);
@@ -4779,7 +4781,7 @@ r.sensorPlace=sp;
       if(game){const out=setUpFromCad({merge:true,resize:false});if(out?.matched?.length)said.push(...out.matched);if(out?.extra?.length)said.push(`Also in your CAD: ${out.extra.join(', ')} (add it with + Add mechanism to set it up)`);}
       save();robotPanel();mechanismsPanel();status('#mech-list-status','Looking through your CAD for each mechanism…');
       await placeModel();const r=await joints.discover({quiet:true,fromCad:true});
-      if(r===false)said.push('Torque finds mechanisms only in a STEP file whose assemblies have names, such as Lift, Claw or Arm');
+      if(r===false&&!chassisOnly())said.push('Torque finds mechanisms only in a STEP file whose assemblies have names, such as Lift, Claw or Arm');
       if(r?.matched?.length)said.push(...r.matched.map(x=>`${x.name} → “${x.cad}”`));
       if(r?.unmatched?.length)said.push(`Not found by name: ${r.unmatched.join(', ')}. Give its assembly that name in your CAD, or press Choose its parts on its card`);
       if(r?.told?.length)said.push(...r.told.map(t=>t.replace(/\.$/,'')));
@@ -4793,7 +4795,7 @@ r.sensorPlace=sp;
       const m=project.mechanisms,n=(k,one,many=one+'s')=>k?`${k} ${k===1?one:many}`:'',moving=project.kinematics.joints.filter(j=>j.type!=='fixed'&&j.drive?.signal!=='wheel'&&!/gear[0-9]*$/.test(j.id)).length;
       const what=[n(m.enabled?m.intakes.length:0,'intake'),n(m.enabled?m.shooters.length:0,m.shooters.some(s=>s.type==='turret')?'turret shooter':'shooter'),n(moving,'moving part'),n(new Set(window.DeckWiring.state(project).rows.filter(r=>(r.family==='motor'||r.family==='servo')&&!['pod','sensor','imu'].includes(r.role)).map(r=>r.name)).size+(m.enabled?m.others.length:0),'motor and servo','motors and servos')].filter(Boolean);
       const extra=[...(sensed?.said||[]),...(sensed?.sensors.length?[n(sensed.sensors.length,'sensor')]:[])];
-      status('#mech-list-status',said.length?`From your CAD: ${what.join(', ')||'nothing new'}${extra.length?` · ${extra.join(', ')}`:''}${furthest.length?` · ${furthest.join(', ')}`:''}${trainSaid.length?` · ${trainSaid.join(', ')}`:''}.`:'Nothing in your CAD is named like these mechanisms. Name the assemblies in your CAD (Intake, Lift, Claw and so on), or choose each one’s parts on the model.');
+      status('#mech-list-status',said.length?`From your CAD: ${what.join(', ')||'nothing new'}${extra.length?` · ${extra.join(', ')}`:''}${furthest.length?` · ${furthest.join(', ')}`:''}${trainSaid.length?` · ${trainSaid.join(', ')}`:''}.`:chassisOnly()?'Torque found nothing new for the chassis in your CAD.':'Nothing in your CAD is named like these mechanisms. Name the assemblies in your CAD (Intake, Lift, Claw and so on), or choose each one’s parts on the model.');
     }finally{delete button.dataset.reading;mechanismsPanel();}}
   // Mechanisms are on while the robot has any part; adding the first part starts from that part alone.
   function setMech(change){const m=structuredClone(project.mechanisms);if(!m.enabled){m.intakes=[];m.shooters=[];}change(m);m.enabled=m.intakes.length>0||m.shooters.length>0;project.mechanisms=MECH.sanitize(m);save();mechanismsPanel();reload();}
@@ -5158,7 +5160,7 @@ r.sensorPlace=sp;
   function railMarks(c){for(const t of $$('#mech-rail [data-garage]')){const [s,w]=c.items[t.dataset.garage]||['',''];if(s){if(t.dataset.state!==s)t.dataset.state=s;if(t.title!==w)t.title=w;}else if(t.dataset.state){delete t.dataset.state;t.removeAttribute('title');}}
     const now=garagePick&&garagePick!=='picker'?garageItems().find(i=>i.key===garagePick):null;if(now&&!$('#mech-stats').hidden)garageStats(now,c.items[now.key]);}
   // The items marked red, for the step's resume and Calibrate's lock. Torque's own robots are never held.
-  function mechRed(){if(builtin(project.setupId))return [];try{return mechChecks().bad;}catch{return [];}}
+  function mechRed(){if(builtin(project.setupId)||chassisOnly())return [];try{return mechChecks().bad;}catch{return [];}}
   // Opens an item in Setup → Mechanisms, with what is wrong on it in view.
   function openMechItem(key){showSetupStep('mechanisms');garagePick=key;garage();setTimeout(()=>{const tile=$(`#mech-rail [data-garage="${CSS.escape(key)}"]`);tile?.scrollIntoView({block:'nearest'});$('#mech-stats .notice')?.scrollIntoView({block:'nearest'});tile?.focus({preventScroll:true});},300);}
   function garage(){const items=garageItems(),checks=mechChecks(items),keys=new Set(items.map(i=>i.key)),picking=garagePick==='picker'&&!$('#mech-picker').hidden;
@@ -5300,7 +5302,7 @@ r.sensorPlace=sp;
     {const b=setupRoot?.querySelector('.setup-flow [data-flow=setup]');if(b){const name=ftc?'Hubs':'MotionModule',t=[...b.childNodes].find(n=>n.nodeType===3);if(t&&t.textContent!==name)t.textContent=name;}}flowNumbers();
     const after=s=>shown[shown.indexOf(s)+1]||(setupConn?'hubs':'plan'),before=s=>shown[shown.indexOf(s)-1];
     for(const [s,dir] of [['robot','next'],['robot','back'],['mechanisms','next'],['mechanisms','back'],['controller','next'],['controller','back']]){const b=document.querySelector(`[data-setup-page=${s}] .sim-setup-nav ${dir==='next'?'.primary':'.secondary'}`);if(!b)continue;const to=dir==='next'?after(s):before(s);if(dir==='back'){b.hidden=!to;if(!to)continue;}b.dataset.setupGo=to;b.textContent=dir==='next'?(to==='plan'?'Start path planning':to==='hubs'?(ftc?'Next: hubs':'Next: MotionModule'):`Next: ${stepName(to).toLowerCase()}`):'Back';}
-    page.querySelector('h2+.hint').textContent=ftc?'Add the parts that move. Set their ports, names and the robot’s IMU in Setup → Configure.':'Choose a wheel to set its position.';
+    page.querySelector('h2+.hint').textContent=ftc?(chassisOnly()?`${CHASSIS_ONLY_SAY} Set the chassis’s ports, names and IMU in Setup → Configure.`:'Add the parts that move. Set their ports, names and the robot’s IMU in Setup → Configure.'):'Choose a wheel to set its position.';
     page.dataset.game=String(game);for(const id of ['#mech-flywheel','#mech-preloads'])if(!game)$(id).hidden=true;
   }
   // Asked by the main process before the window closes: the setup being set up (Setup open, Path planning not yet), or null.
@@ -6808,7 +6810,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       const done=Object.values(states).every(s=>s==='pass'||s==='na');
       return `<section class="cal-mech${done?' done':''}" data-cal-mech-row="${calEsc(m.id)}"><div class="cal-mech-head"><div><h3>${calEsc(m.name)}${TU.ILLEGAL.has(m.type)?' <span class="cal-badge danger">Not FTC-legal: simulation only</span>':''}</h3>
         <small>${calEsc(m.label)} · ${m.row.family==='servo'?'Servo':'Motor'} ${W.linked(m.row,st,read)?`<code>${calEsc(m.row.name)}</code> ${calEsc(m.row.portLabel||'')}`:'<span class="cal-unlinked">not linked to its port yet</span>'} · ${calEsc(calFeedback(m))} · ${calEsc(m.feedback?TU.KINDS[m.feedback.kind].name:'Sensors only')}</small></div><div class="cal-chips">${chips}</div></div>${panel}</section>`;}).join('');
-    calHtml(box,(calDemo()?'':g0)+(list.length?rows:(project.controller==='motionmodule'?'<div data-cal-none><h2>Wheel checks</h2><p class="hint">Use General chassis tuning to check the MotionModule drivetrain.</p></div>':calDemo()&&builtin(project.setupId)?`<div class="cal-card" data-cal-none><h2>The ${calEsc(project.setupName||'demo')} has no mechanisms</h2><p class="hint">Mechanisms can’t be added to a demo. To calibrate your own, press New robot in Setup, set up your robot and add its mechanisms in Setup → Mechanisms.</p></div>`:'<div class="cal-card" data-cal-none><h2>No mechanisms in Setup yet</h2><p class="hint">Add mechanisms, such as an intake, a shooter or a lift, in Setup → Mechanisms, each with the motor or servo it runs on and the sensor that measures it. Each one you add there shows up here to calibrate.</p><div class="button-row"><button type="button" class="primary" data-cal-act="to-setup">Add one in Setup</button></div></div>'))+missing);
+    calHtml(box,(calDemo()?'':g0)+(list.length?rows:(project.controller==='motionmodule'?'<div data-cal-none><h2>Wheel checks</h2><p class="hint">Use General chassis tuning to check the MotionModule drivetrain.</p></div>':calDemo()&&builtin(project.setupId)?`<div class="cal-card" data-cal-none><h2>The ${calEsc(project.setupName||'demo')} has no mechanisms</h2><p class="hint">Mechanisms can’t be added to a demo. To calibrate your own, press New robot in Setup, set up your robot and add its mechanisms in Setup → Mechanisms.</p></div>`:chassisOnly()?'<div class="cal-card" data-cal-none><h2>No mechanisms to calibrate</h2><p class="hint">'+CHASSIS_ONLY_SAY+' Calibrate the chassis in Calibrate → Robot → Chassis tuning.</p></div>':'<div class="cal-card" data-cal-none><h2>No mechanisms in Setup yet</h2><p class="hint">Add mechanisms, such as an intake, a shooter or a lift, in Setup → Mechanisms, each with the motor or servo it runs on and the sensor that measures it. Each one you add there shows up here to calibrate.</p><div class="button-row"><button type="button" class="primary" data-cal-act="to-setup">Add one in Setup</button></div></div>'))+missing);
     calPlots();}
   // One gate's panel: what it does, what passes it, and its controls.
   function calPanel(m,g,rec,state,live){
@@ -6928,7 +6930,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     if(act==='to-configure'){toConfigure();return;}
     if(act==='to-hub'){calSelect('mechanisms');mechGo('hub');$('#cal-hub-setup').scrollIntoView({block:'center'});$('#cal-hub-setup').focus();return;}
     if(act==='to-live'){toDebug();return;}
-    if(act==='to-setup'){showSetupStep('mechanisms');nudgeMechAdd();return;}
+    if(act==='to-setup'){showSetupStep('mechanisms');if(!chassisOnly())nudgeMechAdd();return;}
     if(act==='g8-java'){const list=calMechList().filter(x=>project.calibration.mechs[x.id]?.gates?.G8);calTemp.java=TU.constants(list.map(x=>({name:x.name,template:x.template,rec:project.calibration.mechs[x.id]})),{when:new Date().toLocaleDateString(),lens:project.calibration.lens});calGates();return;}
     if(act==='g8-copy'){void navigator.clipboard?.writeText(calTemp.java||'');return;}
     if(!m)return;

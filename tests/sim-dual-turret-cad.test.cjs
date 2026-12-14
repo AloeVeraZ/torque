@@ -10,6 +10,9 @@ const F=require('./fixtures/biobuzz-cad.cjs'),S=require('./fixtures/mechanism-sh
 Object.assign(globalThis,{DeckKinematics:K,DeckDiscovery:D,DeckRobotModel:R,DeckMechanisms:Mech,DeckMechanismTypes:require('../ui/sim-mechanism-types.js'),DeckCollide:require('../ui/sim-collide.js')});
 globalThis.document??={activeElement:null,addEventListener(){}};
 require('../ui/sim-joints.js');
+// The mechanism framework as it runs once Torque sets up mechanisms again: Torque is chassis only for now, and the last test
+// here checks what Find adds while it is.
+const TY=globalThis.DeckMechanismTypes;TY.CHASSIS_ONLY=false;
 const ID='0123456789abcdef0123456789abcdef.glb';
 // The import as the page does it: the reader's meshes merged into one body with its part tree, and each named assembly
 // kept with its role from its name and its box (simulation.js importModel).
@@ -119,4 +122,13 @@ test('the import tree: a part named as its own instance is one node, an assembly
   const two=(parent,a,b)=>[a,a,b,b].map((name,i)=>mesh(['Robot',parent,name],'p'+i));
   const keys=SM.groups([mesh(['Robot','Chassis'],'Frame'),...two('Shooter','Turret <1>','Turret <2>'),...two('Shooters','Flywheel L','Flywheel R'),...two('Launcher','Top flywheel','Bottom flywheel'),...two('Intake','Intake roller top <1>','Intake roller bottom <1>')]).map(g=>g.key);
   assert.deepEqual(keys,['Robot/Chassis','Robot/Shooter/Turret <1>','Robot/Shooter/Turret <2>','Robot/Shooters/Flywheel L','Robot/Shooters/Flywheel R','Robot/Launcher','Robot/Intake']);
+});
+test('chassis only: Find adds the four drive wheels and none of the turrets, flywheels, hoods or intake',async()=>{
+  TY.CHASSIS_ONLY=true;
+  try{
+    const {meshes}=F.biobuzzCad('onshape'),{value,meta}=imported(meshes),ui=panel(value,meta,Mech.sanitize({}));
+    await ui.p.discover({fromCad:true});const joints=ui.project.kinematics.joints;
+    assert.equal(joints.filter(x=>x.drive?.signal==='wheel').length,4,ui.status());
+    assert.deepEqual(joints.filter(x=>!TY.isChassis(x)).map(x=>x.id),[]);
+  }finally{TY.CHASSIS_ONLY=false;}
 });

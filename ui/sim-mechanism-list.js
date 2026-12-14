@@ -89,7 +89,7 @@
       const where=j.matched?`In your CAD: “${esc(j.matched)}”.`:j.parts?.length?'Its parts are chosen on the model.':cad?'Press Configure from CAD to find it in your CAD by its name, or choose its parts on the model.':'Import your robot’s CAD in Setup → Robot to see it move.';
       return `<section class="sim-mech-part sim-mech-moving" data-mech="${esc(j.id)}" data-depth="${Math.min(depth,3)}"${parent?` data-parent="${esc(parent.id)}"`:''}><div class="sim-mech-head"><h4>${esc(j.name)}<em class="sim-joint-kind">${esc(t.name)}${parent?` · on ${esc(parent.name)}`:''}</em></h4><small class="sim-joint-badge" data-level="${lv}">${said}</small><button type="button" class="icon-button" data-m="remove" aria-label="Remove ${esc(j.name)}" title="Remove">×</button></div>
         ${!cad||j.matched||j.parts?.length?'':`<p class="hint">${where}</p>`}${j.product?`<p class="sim-mech-product" data-product><b>${esc(j.product.vendor)}</b> ${esc(j.product.name)}${j.product.sku?` · <code>${esc(j.product.sku)}</code>`:''}${j.product.url?` · <span class="hint">${esc(j.product.url.replace(/^https:\/\/(www\.)?/,'').split('/')[0])}</span>`:''}</p>`:''}
-        ${act.main}<div class="sim-joint-buttons">${cad?`<button type="button" class="secondary" data-m="show">Show on model</button><button type="button" class="secondary" data-m="choose">${j.parts?.length?'Change its parts':'Choose its parts'}</button>`:''}<button type="button" class="secondary" data-m="sub" title="Add a mechanism that rides on this one, like a claw on an arm or a wrist on a lift">+ Add to ${esc(j.name)}</button></div>
+        ${act.main}<div class="sim-joint-buttons">${cad?`<button type="button" class="secondary" data-m="show">Show on model</button><button type="button" class="secondary" data-m="choose">${j.parts?.length?'Change its parts':'Choose its parts'}</button>`:''}${TY().CHASSIS_ONLY?'':`<button type="button" class="secondary" data-m="sub" title="Add a mechanism that rides on this one, like a claw on an arm or a wrist on a lift">+ Add to ${esc(j.name)}</button>`}</div>
         ${worked(j,t,`<div class="start-xy"><div><label>Name<input data-m-f="name" maxlength="40" autocomplete="off" value="${esc(j.name)}"></label></div><div><label>Mechanism<select data-m-f="kind">${T.grouped({mechanismsOnly:true}).map(g=>`<optgroup label="${esc(g.name)}">${g.types.map(x=>opt(x.id,x.name,x.id===j.kind)).join('')}</optgroup>`).join('')}</select></label></div></div>
         ${j.type==='fixed'?'':positions(j,a)}${act.extra}`)}<div class="sim-wire-block" data-wire-for="kin:${esc(j.id)}"></div></section>`;}
     // + Add mechanism: a pop-up. Categories across the top (what it does), then where it comes from: Generic (any team's own
@@ -137,7 +137,7 @@
     function closeLib(){const box=picker.querySelector('.sim-mech-types'),d=box?.querySelector('.sim-mech-lib-detail');if(!d||d.hidden)return;const id=box.dataset.detail;d.hidden=true;d.innerHTML='';delete box.dataset.detail;
       box.querySelector(`[data-lib-open="${CSS.escape(id||'')}"]`)?.focus();}
     function pickerHtml(){
-      const T=TY(),C=root.DeckMechCatalog,game=api.game(),cards=[],records=[];
+      const T=TY(),C=root.DeckMechCatalog,game=api.game()&&!T.CHASSIS_ONLY,cards=[],records=[],only=T.CHASSIS_ONLY;
       const card=({id,name,blurb,find,cat,src,art,note='',specs=[],warn='',family='',more=0})=>{
         const fig=globalThis.DeckDeviceArt?.photoOf?.('mech:'+id);
         const summary=specs[0]||blurb;
@@ -148,7 +148,7 @@
           ${more?`<em class="sim-mech-type-more">+${more} sizes under ${esc(C.vendor(src).name)}</em>`:''}</button>`;
       };
       for(const it of C.ITEMS){
-        if(it.category==='drive'&&(!C.DRIVE_KITS[it.id]||parentOf))continue;
+        if(it.category==='drive'&&(!C.DRIVE_KITS[it.id]||parentOf)||only&&it.category!=='drive')continue;
         const t=T.TYPES[it.type],v=C.vendor(it.vendor);if(!t)continue;
         const cat=C.category(it),name=it.name,base={name,blurb:it.blurb||t.blurb,cat,src:it.vendor,specs:it.specs,warn:it.legal,note:[v.name,it.sku].filter(Boolean).join(' · ')};
         const search=[name,it.blurb,v.name,it.sku,t.name,cat,...(it.specs||[])].join(' ').toLowerCase();
@@ -156,14 +156,14 @@
         cards.push(card({...base,id:'cat:'+it.id,find:search,family,more:family==='lead'?2:0}));
       }
       for(const [cat,,ids] of C.COMMON){
-        if(parentOf&&['drive','odometry'].includes(cat))continue;
+        if(parentOf&&['drive','odometry'].includes(cat)||only&&!['drive','odometry'].includes(cat))continue;
         for(const id of ids.split(' ').filter(Boolean)){
           const r=libById().get(id);if(!r)continue;
           if(cat==='odometry'&&api.sensors&&!api.sensors().includes(C.CHASSIS[id]))continue;
           records.push({...r,category:cat});
         }
       }
-      for(const [type,cat,name] of C.COMMON_TYPES){
+      for(const [type,cat,name] of only?[]:C.COMMON_TYPES){
         const t=T.TYPES[type];
         cards.push(card({id:cat==='custom'?type:'type:'+name,name,cat,src:'generic',blurb:t.blurb,find:[name,t.name,t.blurb].join(' ').toLowerCase()}));
       }
@@ -175,8 +175,8 @@
       const srcs=C.VENDORS.map(v=>[v.id,v.name]);
       const on=parentOf&&kin().joints.find(x=>x.id===parentOf);
       return `<div class="sim-mech-types" role="group" aria-label="${on?`Add to ${esc(on.name)}`:'Add a mechanism'}" data-pick-cat="${esc(pickCat||'')}" data-pick-src="${esc(pickSrc)}">
-        <div class="sim-mech-types-head"><h2>${on?`Add to ${esc(on.name)}`:'Add a mechanism'}</h2><input type="search" data-types-search aria-label="Search mechanisms" placeholder="Search: claw, Viper slide, turret, hang…"><button type="button" class="secondary dialog-close" data-m="close" aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-x"/></svg></button></div>
-        ${on?`<p class="sim-mech-adding" data-adding-to="${esc(on.id)}">It rides on <b>${esc(on.name)}</b> and moves with it.</p>`:''}
+        <div class="sim-mech-types-head"><h2>${on?`Add to ${esc(on.name)}`:'Add a mechanism'}</h2><input type="search" data-types-search aria-label="Search mechanisms" placeholder="${only?'Search: Strafer, Pinpoint, dead wheels…':'Search: claw, Viper slide, turret, hang…'}"><button type="button" class="secondary dialog-close" data-m="close" aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-x"/></svg></button></div>
+        ${only?'<p class="hint" data-chassis-only>Torque sets up the chassis only for now. Adding mechanisms comes in a later version.</p>':''}${on?`<p class="sim-mech-adding" data-adding-to="${esc(on.id)}">It rides on <b>${esc(on.name)}</b> and moves with it.</p>`:''}
         <div class="sim-mech-cats" role="tablist" aria-label="What it does">${cats.map(([k,n])=>`<button type="button" role="tab" class="sim-mech-cat" data-pick-cat="${esc(k)}" aria-selected="${k===pickCat}">${esc(n)}</button>`).join('')}</div>
         <div class="sim-mech-srcs" role="group" aria-label="Only one company’s parts"><span class="sim-mech-srcs-label">Only from</span>${srcs.map(([k,n])=>`<button type="button" class="sim-mech-src" data-pick-src="${esc(k)}" aria-pressed="${k===pickSrc}">${esc(n)}</button>`).join('')}</div>
         <div class="sim-mech-type-grid">${cards.join('')}</div><div class="sim-mech-lib-detail" role="region" aria-label="About this mechanism" hidden></div>
@@ -230,6 +230,7 @@
       if(key||id.startsWith('cat:')&&catalog.DRIVE_KITS[id.slice(4)]){
         setPicking(false);api.chassis(key||id.slice(4));return;
       }
+      if(TY().CHASSIS_ONLY){setPicking(false);status('Torque sets up the chassis only for now. Adding mechanisms comes in a later version.');return;}
       const passive=rec&&catalog.PASSIVE.includes(rec.id),assembly=rec&&catalog.ASSEMBLIES[rec.id];
       if(rec){id=passive?'custom-pivot':assembly?.[0]||rec.type;if(!TY().TYPES[id])return;}
       if(kin().joints.length+(assembly?.length||1)>96){status('This robot can have up to 96 joints.');return;}
