@@ -153,10 +153,10 @@ test('the virtual Control Hub’s swerve pods pair over Torque Debug’s real pr
   const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs'),L=require('../src/robot-link.cjs'),{startDebugServer}=require('../tools/ftc-sim.cjs');
   const address='127.0.0.12';let robot;try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
   robot.sim.opModes=[...robot.sim.opModes,{flavor:'TELEOP',group:'Torque',name:'TorqueDebug-18.30-12-12-26',source:'ONBOTJAVA'}];
-  const debug=await startDebugServer({address:robot.tcpAddress,sim:robot.sim,xml:XML,port:20886,swerve:{modules:KIWI,cross:[['front','backRight']],seed:3}});t.after(()=>debug.close());
+  const debug=await startDebugServer({address:robot.tcpAddress,sim:robot.sim,xml:XML,port:20896,swerve:{modules:KIWI,cross:[['front','backRight']],seed:3}});t.after(()=>debug.close());
   assert.deepEqual(debug.manifest.crservos,['frontPodS','rightPodS','leftPodS']);assert.deepEqual(debug.manifest.analog.map(a=>a.n),['frontPodE','rightPodE','leftPodE']);
   let manifest=null,frames=0,taps=[];const d=L.runDebug(address,{onManifest:x=>{manifest=x;},onFrame:f=>{frames++;const v={};manifest?.analog?.forEach((a,i)=>{v['a:'+a.n]=f.a?.[i];});
-    for(const h of f.b||[])(h.a||[]).forEach((x,p)=>{v[`ap:${h.h}:${p}`]=x;});v.c=f.c;for(const fn of taps)fn(v);},connect:{host:robot.tcpAddress,port:20886}});
+    for(const h of f.b||[])(h.a||[]).forEach((x,p)=>{v[`ap:${h.h}:${p}`]=x;});v.c=f.c;for(const fn of taps)fn(v);},connect:{host:robot.tcpAddress,port:20896}});
   const sleep=ms=>new Promise(r=>setTimeout(r,ms)),until=async(test,what)=>{for(const end=Date.now()+10000;Date.now()<end;await sleep(50))if(test())return;assert.fail('timed out: '+what);};
   try{await until(()=>manifest&&frames>2,'readings');
     // A power sent once stops after the watchdog's 300 ms.

@@ -109,10 +109,10 @@ test('the run’s pairing sequence over Torque Debug’s real protocol: powers s
   const address='127.0.0.13';let robot;try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
   robot.sim.opModes=[...robot.sim.opModes,{flavor:'TELEOP',group:'Torque',name:'TorqueDebug-18.30-12-12-26',source:'ONBOTJAVA'}];
   const f=R.feedback(lunala());
-  const debug=await startDebugServer({address:robot.tcpAddress,sim:robot.sim,xml:LUNALA_XML,port:20886,swerve:{modules:f.modules,cross:[['front','backRight']],seed:5}});t.after(()=>debug.close());
+  const debug=await startDebugServer({address:robot.tcpAddress,sim:robot.sim,xml:LUNALA_XML,port:20897,swerve:{modules:f.modules,cross:[['front','backRight']],seed:5}});t.after(()=>debug.close());
   // The link the run drives on a robot: what liveDebug gives it (send, values, listen, latest).
   let manifest=null,frames=0,values={},frame=null;const taps=new Set();
-  const d=L.runDebug(address,{onManifest:x=>{manifest=x;},onFrame:fr=>{frames++;frame=fr;const v={};manifest?.analog?.forEach((a,i)=>{v['a:'+a.n]=fr.a?.[i];});values=v;for(const fn of taps)fn(fr,v);},connect:{host:robot.tcpAddress,port:20886}});
+  const d=L.runDebug(address,{onManifest:x=>{manifest=x;},onFrame:fr=>{frames++;frame=fr;const v={};manifest?.analog?.forEach((a,i)=>{v['a:'+a.n]=fr.a?.[i];});values=v;for(const fn of taps)fn(fr,v);},connect:{host:robot.tcpAddress,port:20897}});
   const link={send:line=>d.send(line),values:()=>values,latest:()=>({frame}),listen:fn=>{taps.add(fn);return ()=>taps.delete(fn);}};
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   try{for(const end=Date.now()+10000;Date.now()<end&&!(manifest&&frames>2);)await sleep(50);assert.ok(frames>2,'readings');
