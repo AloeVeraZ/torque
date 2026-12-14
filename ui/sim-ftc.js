@@ -999,7 +999,9 @@ ${i===0?`                // Your code here. For example, keep a turret pointed a
 `:`                // Your code for ${paths(l).toLowerCase()} here.
 `}                break;
 `).join('');
-    const stops=legs.map((l,i)=>({l,i})).filter(({l})=>l.pin),next=i=>legs.slice(i+1).find(x=>x.pin)?.pin;
+    // A place only at a pin the robot always stops at: the last, or one with a pause, an action or a turn. A pin that only
+    // changes the power or starts an action path may be driven through, and code there would never run.
+    const stops=legs.map((l,i)=>({l,i})).filter(({l,i})=>l.pin&&(i===legs.length-1||l.wait>0||l.action||l.turn!=null)),next=i=>legs.slice(i+1).find(x=>x.pin)?.pin;
     const pins=stops.map(({l,i},k)=>`            case ${l.pin}: // Pin ${l.pin}${at(l)}
 ${k===0?`                // Your code here. The robot stays at pin ${l.pin} until you return true${next(i)?`, then drives to pin ${next(i)}`:''}. For example, shoot once the flywheel is up to speed:
                 //     if (step.elapsed < 1.0) return false;

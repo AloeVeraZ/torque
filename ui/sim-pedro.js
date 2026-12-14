@@ -366,6 +366,10 @@ public class ${o.opMode} extends LinearOpMode {
                     while (opModeIsActive() && !actions.atPin(${R}.PIN[i], yours(timer.seconds(), first, false, ${R}.PIN[i]))) {
                         first = false;
                         follower.update();
+                        if (!finitePose() || !near(end, 1.0) || Math.abs(angle(end.heading() - follower.pose().heading())) > Math.toRadians(3)) {
+                            stopAt(i, legs.length, finitePose() ? "Stopped: moved during your code at pin " + ${R}.PIN[i] : "Stopped: localizer pose was invalid", end);
+                            return;
+                        }
                         report(i, legs.length, "Your code at pin " + ${R}.PIN[i]);
                     }
                 }
