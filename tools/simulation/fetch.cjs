@@ -7,7 +7,7 @@
 //     (jlink) for each requested target platform, built from that platform's own JDK modules;
 //   - Gson 2.11.0.
 // Every download is checked against the SHA-256 pinned here before use.
-// Usage: node tools/simulation/fetch.cjs [--targets win32-x64,linux-x64,darwin-arm64]
+// Usage: node tools/simulation/fetch.cjs [--targets win32-x64,linux-x64,darwin-arm64] [--skip-java]
 const fs=require('node:fs'),path=require('node:path'),https=require('node:https'),crypto=require('node:crypto'),{execFileSync}=require('node:child_process');
 const root=path.join(__dirname,'../..'),cache=path.join(root,'.cache'),runtime=path.join(cache,'simulation-runtime');
 const UPSTREAM={dsim:{url:'https://github.com/genius0412/dsim.git',commit:'0df84143a52dde4c7c196fb21b94264a13da91b6'}};
@@ -82,7 +82,9 @@ async function java(targets){
 async function main(){
   // The build machine's own runtime is always made too: build.cjs runs the simulator with it.
   const arg=process.argv.indexOf('--targets'),targets=[...new Set([host,...(arg>0?process.argv[arg+1].split(','):[])])];
-  upstream();npm();await java(targets);
+  upstream();npm();
+  if(process.argv.includes('--skip-java'))return;
+  await java(targets);
   await download(GSON.url,path.join(runtime,'gson.jar'),GSON.sha256);console.log('Gson 2.11.0: verified');
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});

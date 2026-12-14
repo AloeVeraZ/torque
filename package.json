@@ -16,7 +16,10 @@
   "description": "A free driver station and robot toolkit for FIRST Tech Challenge teams: drive a robot, set up and check its hardware, simulate autonomous routes and program Axon and SWYFT servos",
   "main": "src/main.cjs",
   "scripts": {
-    "start": "electron .",
+    "start": "node tools/web.cjs",
+    "prepare:web": "node tools/simulation/fetch.cjs --skip-java && node tools/simulation/build.cjs --public --skip-java",
+    "build:web": "node tools/web.cjs --build",
+    "start:desktop": "electron .",
     "test": "node --test tests/*.test.cjs",
     "simulator": "node tools/preview.cjs",
     "sim": "node tools/deck-sim.cjs",

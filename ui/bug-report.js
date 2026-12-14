@@ -28,7 +28,7 @@
   dialog.addEventListener('paste',e=>{const files=[...e.clipboardData.files];if(files.length){e.preventDefault();void addFiles(files);}});
   dialog.addEventListener('dragover',e=>e.preventDefault());dialog.addEventListener('drop',e=>{e.preventDefault();void addFiles([...e.dataTransfer.files]);});
   $('#bug-form').onsubmit=e=>{e.preventDefault();void(async()=>{const send=$('#bug-send');send.disabled=true;window.DeckMotion?.busy(send,true);say('Sending…');
-    try{const result=await api.bugReport(report());if(result.sent){reset();say(`Sent. Thank you! It is report ${result.number}.`);$('#bug-send').hidden=true;$('#bug-cancel').textContent='Close';return;}
+    try{const result=await api.bugReport(report());if(result.saved){say('Report saved on this computer.');return;}if(result.sent){reset();say(`Sent. Thank you! It is report ${result.number}.`);$('#bug-send').hidden=true;$('#bug-cancel').textContent='Close';return;}
       say(`${result.reason} You can send it on GitHub instead (this needs a free GitHub account, and the report is public there).`,true);$('#bug-browser').hidden=false;}
     catch(error){say(error.message,true);}finally{send.disabled=false;window.DeckMotion?.busy(send,false);}})();};
   $('#bug-browser').onclick=()=>void(async()=>{try{await api.bugReportBrowser(report());say('Opened on GitHub. Press Submit there to send it.');}catch(error){say(error.message,true);}})();

@@ -736,12 +736,14 @@ public class MyAuto implements DeckAutonomous {
     $('#sim-telemetry').replaceChildren(...rows.flatMap(([k,v,cls])=>[Object.assign(document.createElement('dt'),{textContent:k}),Object.assign(document.createElement('dd'),{textContent:v,className:cls||''})]));
     if(project.view!=='3d')drawRun();transport();
   }
+  const needsRuntime=()=>api.web&&project.practice.mode!=='teleop'&&project.program.kind!=='route';
+  const runtimeNote='To run in the browser, choose Program and log → Planned route. Java files can be edited and exported here.';
   function transport(){
     videoCheck?.();
     $('#sim-play').textContent=frame?.playing?'Pause':'Play';{const going=!!replayTimer||runState==='running'&&!!liveFrame?.playing&&(!runData||runData.live()),paused=!going,b=$('#sim-pause'),label=going?'Pause':runState==='running'?'Resume':runData&&!runData.live()&&runData.cursor()<runData.duration()-.03?'Play from here':'Play the run again';if(b.dataset.icon!==label){b.dataset.icon=label;b.innerHTML=`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${paused?'play':'pause'}"/></svg>`;b.setAttribute('aria-label',label);b.title=label;}}
     for(const id of ['#sim-play','#sim-stop','#sim-reset','#sim-speed'])$(id).disabled=!native;
     $('#sim-play').disabled=!native||(!frame?.practice&&runState!=='running')||frame?.practice?.phase==='finished';$('#sim-pause').disabled=!native||runState!=='running'&&!(runData?.frames().length>1);
-    $('#sim-run').disabled=!native||runState==='starting'||optimizing;$('#sim-optimize').disabled=!native||optimizing;
+    $('#sim-run').disabled=!native||needsRuntime()||runState==='starting'||optimizing;$('#sim-optimize').disabled=!native||optimizing;
     runReadiness();
   }
   // What Run will do, under Run: the sensors it follows the route with, or what is missing first. Route checks call it too.
@@ -754,7 +756,8 @@ public class MyAuto implements DeckAutonomous {
     // A route with yellow paths runs: say so, and what will happen.
     else if(!teleop&&L().route?.unclear?.length)$('#sim-run-readiness').textContent=`${unclearPaths()} ${L().route.unclear.length>1?'run':'runs'} into something. Move the yellow endpoints to avoid collisions.`;
     // What Run plays is chosen under Program and log, so the Run column says when it is not the planned route.
-    if(!teleop&&project.program.kind!=='route')$('#sim-run-readiness').textContent+=` Run plays ${project.program.kind==='opmode'?'the OnBot Java export':'your Java program'}. To change that, go to Program and log → What Run plays.`;
+    if(needsRuntime())$('#sim-run-readiness').textContent=runtimeNote;
+    else if(!teleop&&project.program.kind!=='route')$('#sim-run-readiness').textContent+=` Run plays ${project.program.kind==='opmode'?'the OnBot Java export':'your Java program'}. To change that, go to Program and log → What Run plays.`;
     // Only something to act on shows in the Run column: no route, a route to fix, or a program other than the route.
     $('#sim-run-readiness').classList.toggle('sim-routine',!noRoute&&!blocked&&(teleop||project.program.kind==='route'&&!L().route?.unclear?.length));
     resultsPanel();
@@ -1608,7 +1611,7 @@ public class MyAuto implements DeckAutonomous {
     try{if(format==='onbot'||format==='motionmodule'||format==='timed')await ready();
       const text=exportText(format),name=exportName(format);
       const r=await api.simFile('export-save',{key:L().id,format,text,name,keep:project.export.keep,companion:companion(format),beside:beside(format)});
-      if(r)status('#sim-export-status',(project.export.keep?`Exported ${r.name}. It updates whenever this route changes.`:`Exported ${r.name}.`)+(r.beside?.length?` It comes with ${r.beside.join(', ')}, a TeleOp that tests each device on the robot. Upload both to OnBot Java.`:'')+(r.created?` Created ${r.created} for your action code.`:''));}
+      if(r)status('#sim-export-status',((r.keep??project.export.keep)?`Exported ${r.name}. It updates whenever this route changes.`:`Exported ${r.name}.`)+(r.beside?.length?` It comes with ${r.beside.join(', ')}, a TeleOp that tests each device on the robot. Upload both to OnBot Java.`:'')+(r.created?` Created ${r.created} for your action code.`:''));}
     catch(e){status('#sim-export-status',e.message);}
   }
   // The robot configuration as a file, for Export → TeleOp → Save to a file: its name once saved, or null when the save was cancelled.
@@ -1621,7 +1624,7 @@ public class MyAuto implements DeckAutonomous {
   async function exportPanel(){
     exportChecklist();
     delete $('#sim-export-ready').dataset.pedro;
-    $('#sim-export-keep').checked=project.export.keep;$('#sim-export-package').value=project.export.packageName;$('#sim-export-class').value=exportClass();status('#sim-export-status','');
+    $('#sim-export-keep').disabled=!!api.web&&!window.showSaveFilePicker;$('#sim-export-keep').checked=project.export.keep&&!$('#sim-export-keep').disabled;$('#sim-export-package').value=project.export.packageName;$('#sim-export-class').value=exportClass();status('#sim-export-status','');
     if(native&&project.export.keep){try{const t=await api.simFile('export-status',{key:L().id});status('#sim-export-status',t?`Keeping ${t.name} updated.`:'');}catch{}}
   }
   // Everything a Control Hub needs for this route: OpMode, Deck controller configuration, route (and a drive-encoder
@@ -1662,7 +1665,8 @@ public class MyAuto implements DeckAutonomous {
   function exportLink(){const el=$('#export-link');if(!el)return;const wifi=link.wifi,usb=link.usb;let say,conn,read;
     // Setup's connection is declared further down this file: until that line has run, there is none to say.
     try{conn=setupConn;read=setupRead;}catch{conn=null;read=null;}
-    if(!native||!api.robotLink)say='Sending to a robot needs the Torque app on a computer.';
+    if(api.web)say=project.controller==='ftc'?'Save the code here, then open Drive → Program & Manage to upload it to the Hub.':'Save the code here and open your MotionModule’s web controls to upload it.';
+    else if(!native||!api.robotLink)say='Sending to a robot needs the Torque app on a computer.';
     else if(project.controller==='motionmodule'&&!conn?.mm)say='No MotionModule is connected. Find it in Setup → MotionModule to enable Send to MotionModule.';
     else if(conn?.mm)say=`Connected to MotionModule (${conn.address}) over Wi-Fi.`;
     else if(conn){const byUsb=conn.host==='usb',name=read?.deviceName||(byUsb?(usb?.serial?`Control Hub ${usb.serial}`:'the Control Hub'):wifi?.name||wifi?.ssid||`the robot at ${conn.host}`);
@@ -1715,7 +1719,7 @@ public class MyAuto implements DeckAutonomous {
   $('#sim-export-class').onchange=e=>{try{const v=e.target.value.trim();exporter.validName(v,project.export.packageName);if(v.length>60)throw Error('Use a class name of 60 characters or fewer.');if(project.layouts.some(l=>l!==L()&&(l.className||project.export.className)===v))throw Error(`Another route of this robot already exports as ${v}. Give this one its own name.`);L().className=e.target.value.trim();L().classAuto=false;save();exportRender();status('#sim-export-status','');}catch(err){status('#sim-export-status',err.message);}};
 
   // ------------------------------------------------------------------ run
-  function programPanel(){pressed('program',project.program.kind);$('#sim-program-note').textContent=project.program.kind==='opmode'?'Run plays the same single-file OnBot Java export that Send to robot uploads, on a virtual Control Hub with simulated motors, encoders and IMU.':project.program.kind==='source'?'Run plays your own Java autonomous, written with Torque’s controller API. Compiler errors and println messages show in Run output, under the Run controls.':'Run drives your planned route with Torque’s controller. Each step below comes from your path and pin settings.';$('#sim-source-box').hidden=project.program.kind!=='source';$('#sim-source').value=project.program.source;$('#sim-source-name').textContent=project.program.name?`Program · ${project.program.name}`:'Program';
+  function programPanel(){pressed('program',project.program.kind);$('#sim-program-note').textContent=api.web&&project.program.kind!=='route'?runtimeNote:project.program.kind==='opmode'?'Run plays the same single-file OnBot Java export that Send to robot uploads, on a virtual Control Hub with simulated motors, encoders and IMU.':project.program.kind==='source'?'Run plays your own Java autonomous, written with Torque’s controller API. Compiler errors and println messages show in Run output, under the Run controls.':'Run drives your planned route with Torque’s controller. Each step below comes from your path and pin settings.';$('#sim-source-box').hidden=project.program.kind!=='source';$('#sim-source').value=project.program.source;$('#sim-source-name').textContent=project.program.name?`Program · ${project.program.name}`:'Program';
     const box=$('#sim-program-preview');box.hidden=project.program.kind==='source';const route=L().route;box.textContent=route?exporter.legs(route).map((leg,i)=>`${i+1}. Path ${leg.path}: ${leg.power??route.defaultPower??project.tuning.maxPathSpeed} motor power${leg.rotate?' · '+leg.rotate:''}${leg.moving?.action?' · '+leg.moving.action+' while driving':''}${leg.turn!==null?' · then face '+field.round(leg.turn)+'°':''}${leg.wait?' · pause '+leg.wait+' s':''}${leg.action?' · '+leg.action:''}`).join('\n'):'Add pins in Path planning to make the autonomous steps.';
   }
   for(const b of $$('[data-program]'))b.onclick=()=>{project.program.kind=b.dataset.program;save();programPanel();transport();};
@@ -2453,7 +2457,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function mmRenamed(list){const roles=mmRoles(),names=new Map(list.filter(g=>g.what.startsWith('motor ')).map(g=>[g.old,g.now]));
     let moved=false;for(const key of Object.keys(roles))if(names.has(roles[key])){roles[key]=names.get(roles[key]);moved=true;}
     if(moved)mmKeepRoles(roles);}
-  var mmSetup=window.DeckMmSetup&&setupRoot?window.DeckMmSetup.create({hubs:$('#rs-mm-hubs'),config:$('#rs-mm-configure'),api,native,conn:()=>setupConn?.mm?setupConn:null,find:mmWatch,wheels:mmWheels,roles:mmRoles,setRole:mmSetRole,renamed:mmRenamed}):null;
+  var mmSetup=window.DeckMmSetup&&setupRoot?window.DeckMmSetup.create({setupId:()=>project.setupId,hubs:$('#rs-mm-hubs'),config:$('#rs-mm-configure'),api,native,conn:()=>setupConn?.mm?setupConn:null,find:mmWatch,wheels:mmWheels,roles:mmRoles,setRole:mmSetRole,renamed:mmRenamed}):null;
   // Each look: one at a time, and a change that came while asking asks again. Wi-Fi has nothing to push, so a timer keeps this going;
   // with the USB watch up, none of it runs ADB. Where the watch is down, a hub that stops answering gets one chance to come back.
   let hubAsking=false,hubAskAgain=false,hubNudged;
@@ -2507,7 +2511,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   async function virtualSave(name,xml){if(editorRobot!==project.setupId)throw Error('This configuration belongs to another robot. Open this robot’s own configuration from Setup → Hubs.');if(setupLocked())throw Error(LOCKED_SAY());const said=configToSetup(RobotConfig.parse(xml));cablesSaved(name);save();editorXml=virtualConfig()?.xml||editorXml;setupNote(`Saved into this robot’s Setup. ${said}`);setupRender();}
   function virtualOpen({go=false}={}){const v=virtualConfig();if(!v||!configEditor)return;if(editorVirtual&&editorRobot===project.setupId&&configEditor.current()===v.name){if(go){flowChosen=true;flowStep='configure';flowMarks();}return setupRender();}if(configEditor.edited()&&!confirm(`Your changes to “${configEditor.current()}” in Configure are not saved. Discard them?`))return;
     configEditor.open(v.name,v.xml,[virtualPortal()]);editorVirtual=true;editorXml=v.xml;editorRobot=project.setupId;if(go){flowChosen=true;flowStep='configure';flowMarks();}setupRender();}
-  async function configFileOut(name,xml){if(!xml)return setupNote(`Could not read “${name}”.`);try{const r=await api.simFile('config-save',{name,xml});if(r)setupNote(`Saved “${name}” as ${r.name}.${setupRobot?'':' Put it on your robot here, in Hubs, once the Control Hub is plugged in.'}`);}catch(e){setupNote(e.message);}}
+  async function configFileOut(name,xml){if(!xml)return setupNote(`Could not read “${name}”.`);try{const r=await api.simFile('config-save',{name,xml});if(r)setupNote(`Saved “${name}” as ${r.name}.${setupRobot||api.web?'':' Put it on your robot here, in Hubs, once the Control Hub is plugged in.'}`);}catch(e){setupNote(e.message);}}
   // A configuration file: with no robot, its names, ports and hubs fill in this robot's Setup; with one, it goes on the robot
   // (asking first, and before replacing one of the same name; the robot restarts to use it).
   async function configFileIn(){let file;try{file=await api.simFile('config-open');}catch(e){return setupNote(e.message);}if(!file)return;
@@ -2532,7 +2536,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const card=(name,note,n,kind)=>`<div class="sim-wire-hub sim-wire-card"><b>${name}</b><p class="hint">${note}</p><div class="sim-wire-stepper${kind&&!locked?' rs-sample-stepper':''}">${kind&&!locked?step(kind,name,-1,n<=0):''}<output>${n}</output>${kind&&!locked?step(kind,name,1,n>=room(kind)):''}</div></div>`;
     const row=(name,sub)=>`<div class="rs-hub rs-hub-row"><div class="rs-hub-head"><b>${esc(name)}</b><span class="rs-pill sample">Simulated</span></div><div class="rs-hub-end"><span class="hint">${esc(sub)}</span></div></div>`;
     const ex=H.hubsOfKind(w.hubs,'expansion').length,sh=H.hubsOfKind(w.hubs,'servoHub').length;
-    return `<div class="rs-scan"><div class="sim-wire-hubs">${card('Control Hub','Runs the robot.',1)}${card('Expansion Hubs','One per competition robot (R701).',ex,'expansion')}${card('Servo Hubs','Connects over RS485.',sh,'servoHub')}${card('Servo Power Modules','Add manually or from CAD. Scan can’t detect these.',w.hubs.spm||0,'spm')}${card('USB devices','Connect the Control Hub to see USB devices.',0)}</div>
+    return `<div class="rs-scan"><div class="sim-wire-hubs">${card('Control Hub','Runs the robot.',1)}${card('Expansion Hubs','One per competition robot (R701).',ex,'expansion')}${card('Servo Hubs','Connects over RS485.',sh,'servoHub')}${card('Servo Power Modules',api.web?'Add manually or from CAD.':'Add manually or from CAD. Scan can’t detect these.',w.hubs.spm||0,'spm')}${api.web?'':card('USB devices','Connect the Control Hub to see USB devices.',0)}</div>
       <section class="rs-hub-list">${H.hubIds(w).map(id=>row(H.hubName(id,w),id==='control'?'Address 173':`Address ${w.hubs[id].address}`)).join('')}<p class="hint">${locked?esc(LOCKED_SAY()):'Assign ports in Setup → Configure.'}</p></section></div>`;}
   function setupConfigs(){const box=$('#rs-configs'),prac=sampleOn(),v=virtualConfig(),names=prac?[]:[...(setupRead?.configurations||[])].sort((a,b)=>a.localeCompare(b)),active=setupRead?.active?.name;
     $('#rs-file-in').textContent=prac?'Fill Setup from a file…':'Put a file on the robot…';$('#rs-file-in').title=prac?'Open a configuration file (.xml) and fill in this robot’s Setup with its names, ports and hubs':'Put a configuration file (.xml) on the robot';$('#rs-file-in').disabled=setupLooksBusy()||!prac&&!setupRobot||prac&&setupLocked();
@@ -2947,11 +2951,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(calibrating&&calTop==='calibrate'&&p.config&&!liveDebug?.known?.()&&Date.now()-gateAsked>5000){gateAsked=Date.now();void liveDebug?.recheck?.();}
     const auto=calTop==='fieldcam'||calTop==='imucal',offline=calibrating&&!calConnection()&&!sample,ftc=project.controller==='ftc';
     const reds=ftc&&!offline&&calTop==='calibrate'&&calTab==='mechanisms'?mechRed():[];
-    const text=offline?(ftc?(calTop==='fieldcam'&&hardwareHere()?'You can set up the field camera and simulate a check now. Connect your Control Hub for a powered check.':'Connect your Control Hub by USB-C or join its Wi-Fi.'):'Join your MotionModule’s Wi-Fi and switch it on, then reconnect.'):reds.length?'Fix these parts in Setup → Mechanisms before calibrating them.':auto||sample?'':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
+    const text=offline&&api.web?(ftc?'Use the simulated robot to practice tuning. USB access in the browser only reads software versions.':'Live MotionModule tuning is unavailable in the browser.'):offline?(ftc?(calTop==='fieldcam'&&hardwareHere()?'You can set up the field camera and simulate a check now. Connect your Control Hub for a powered check.':'Connect your Control Hub by USB-C or join its Wi-Fi.'):'Join your MotionModule’s Wi-Fi and switch it on, then reconnect.'):reds.length?'Fix these parts in Setup → Mechanisms before calibrating them.':auto||sample?'':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
     const page=calRoot.querySelector('.cal-page'),g=$('#cal-gate');if(!page||!g)return;
     page.toggleAttribute('data-auto',auto);page.toggleAttribute('data-gated',!!text&&!(offline&&(auto||calTop==='camera')));page.toggleAttribute('data-sample',sample);
     setHidden(g,!text);if(g.firstChild.textContent!==text)g.firstChild.textContent=text;
-    setHidden($('#cal-reconnect'),!offline);setHidden($('#cal-gate-sim'),!offline||!ftc);
+    setHidden($('#cal-reconnect'),!offline||api.web);setHidden($('#cal-gate-sim'),!offline||!ftc);
     const banner=page.querySelector('[data-sample-banner]');if(banner)banner.hidden=!sample;
     calGateItems(reds);setTimeout(()=>void debugAutoTick(),0);if(!text&&calibrating&&calTop==='calibrate'&&calTab==='mechanisms')sensorCal?.refresh();linksCal?.refresh();calMechSim();}
   // Calibrate's lock while Setup → Mechanisms has something red (mechChecks): what is wrong, and a button to each red item.
@@ -3311,7 +3315,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const drop=$('#sim-model-drop');
   for(const type of ['dragenter','dragover'])drop.addEventListener(type,e=>{e.preventDefault();drop.classList.add('over');});
   drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
-  drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');const file=e.dataTransfer?.files?.[0];if(!file||!native)return;const filePath=api.simDropPath?.(file);if(!filePath)return importStatus('That file could not be opened.');void importConfirmed(filePath);});
+  drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');const file=e.dataTransfer?.files?.[0];if(!file||!native)return;const filePath=api.web?api.simDropPath(file,e.dataTransfer.files):api.simDropPath?.(file);if(!filePath)return importStatus('That file could not be opened.');void importConfirmed(filePath);});
   const reorient=side=>{if(!selectedSide||!model)return;const builtin=model.builtin,current=project.model||project.orientations?.[builtin]||{front:'+x',top:'+z'},next=M().assignSide(current,selectedSide,side);const followed=project.model?followOrientation(current,next):false;if(project.model)Object.assign(project.model,next);else project.orientations[builtin]=next;save();selectedSide=null;for(const b of $$('[data-assign-side]'))b.disabled=true;
     if(project.model){robotPanel();mechanismsPanel();reload();}if(followed)status('#mech-model-help','');
     const said=followed?'Orientation saved. The intakes and shooters from your CAD moved with it. If one looks wrong, press “Configure from CAD” in Mechanisms.':'Orientation saved. The floor marks the bottom.';

@@ -1107,6 +1107,6 @@
 .debug-fault-list li{padding-block:var(--space-3);border-block-end:1px solid var(--line);overflow-wrap:anywhere}
 .debug-fault-list p{margin-block:var(--space-1) var(--space-2)}
 /* Setup → Configure for a MotionModule (ui/sim-mm-setup.js): names sized for MotionModule's 32 characters, the wiring on one line. */
-.mm-config .cal-table td{vertical-align:middle}.mm-config .ce-name{max-width:260px}.mm-config td.mm-wire{white-space:nowrap}
+.mm-config .cal-table td{vertical-align:middle}.mm-config .cal-table td:last-child{width:auto}.mm-config .cal-table:has([data-mm-servo]) td:first-child{width:9rem}.mm-config .ce-name{max-width:260px}.mm-config td.mm-wire{white-space:nowrap}
 .mm-config .cal-table select{width:auto;max-width:100%}:root[data-font-wide] .mm-config td.mm-wire{white-space:normal}
 }

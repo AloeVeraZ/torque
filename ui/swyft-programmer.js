@@ -58,6 +58,9 @@ window.DeckSwyft=(()=>{
     if(!snap)return {tone:'wait',main:'Starting...',sub:''};
     if(snap.busy)return {tone:'busy',main:snap.busy.text,sub:snap.busy.kind==='write'?'Keep the servo and programmer plugged in.':''};
     if(error)return {tone:'bad',main:error,sub:''};
+    if(api.web&&!snap.supported)return {tone:'warn',main:'Web Serial is unavailable',sub:'Use Chrome with device access enabled.'};
+    if(api.web&&p.error)return {tone:'bad',main:'Check the USB connection',sub:p.error};
+    if(api.web&&!p.ready&&!p.handshakeFailed)return {tone:'wait',main:'Plug in the programmer and press Connect programmer',sub:'Choose the SWYFT serial port in the browser. Close any other app using the programmer.'};
     if(!snap.supported)return {tone:'warn',main:'This computer cannot reach the programmer',sub:'Programming SWYFT servos works on Windows for now. Everything here is a preview.'};
     if(p.error)return {tone:'bad',main:'Torque could not reach the programmer',sub:`${p.error} Antivirus software can block the small helper Torque uses to reach the programmer. Restart Torque, and if this keeps happening, tell your mentor.`};
     if(p.rivals.length)return {tone:'warn',main:'SWYFT\'s own programmer app is open',sub:'It uses the same programmer, and two apps using it at once get in each other’s way. Torque waits until it closes.',closeRivals:true};
@@ -125,7 +128,7 @@ window.DeckSwyft=(()=>{
     for(const r of box.querySelectorAll('input[type=range]'))setFill(r);
   }
   function renderHint(){
-    $('swyft-hint').textContent=pointing||(level==='advanced'?'Advanced shows every setting SWYFT\'s own app offers. Point at one to see what it does. A dot marks a change you have not applied yet.':'Simple shows the four settings most teams need. Advanced adds SWYFT\'s signal and PID settings. A dot marks a change you have not applied yet.');
+    $('swyft-hint').textContent=pointing||(level==='advanced'?'Point at a setting to see what it does. A dot marks a change you have not applied yet.':'Simple shows the four settings most teams need. Advanced adds SWYFT\'s signal and PID settings. A dot marks a change you have not applied yet.');
   }
 
   // ---- what the servo and programmer report, and what happened
@@ -236,7 +239,7 @@ window.DeckSwyft=(()=>{
   </div>`;
 
   return {
-    install(box,deck){if(!box)return;root=box;api=deck&&typeof deck.swyft==='function'?deck:null;box.innerHTML=PAGE;box.addEventListener('click',onClick);box.addEventListener('input',onInput);box.addEventListener('pointerover',onPoint);box.addEventListener('focusin',onPoint);box.addEventListener('toggle',syncTrace,true);
+    install(box,deck){if(!box)return;root=box;api=deck&&typeof deck.swyft==='function'?deck:null;if(deck?.web)level='advanced';box.innerHTML=PAGE;if(deck?.web)deck.programmerButton(box,'swyft');box.addEventListener('click',onClick);box.addEventListener('input',onInput);box.addEventListener('pointerover',onPoint);box.addEventListener('focusin',onPoint);box.addEventListener('toggle',syncTrace,true);
       $('swyft-ask').addEventListener('cancel',()=>{ask=null;});
       if(api)api.onSwyft(s=>{snap=s;if(shown)render();});
       render();},

@@ -18,6 +18,7 @@ and `app/licenses/`, and Electron's runtime notices are in `runtime/LICENSE` and
 | [Pedro Pathing](https://github.com/Pedro-Pathing/PedroPathing) 3.0.2, commit `cf4be314` | Pedro Pathing team | BSD 3-Clause | Historical drivetrain adapter math; no follower library is shipped or used |
 | [Rapier](https://rapier.rs) 2D 0.19.3 and 3D deterministic 0.20.0 | Dimforge | Apache License 2.0 | Rigid-body physics inside DSIM |
 | [three.js](https://threejs.org) 0.186.0 | three.js authors | MIT | 3D field view |
+| [fflate](https://github.com/101arrowz/fflate) | Arjun Barrett | [MIT](docs/FFLATE-LICENSE.txt) | ZIP downloads in the browser build, bundled with three.js |
 | [Clipper](https://sourceforge.net/projects/jsclipper/) (clipper-lib 6.4.2) | Angus Johnson; JavaScript port by Timo | Boost Software License 1.0 | Obstacle outlines for route planning |
 | [dijkstrajs](https://github.com/tcort/dijkstrajs) 1.0.3 | Thomas Cort and contributors | MIT | Shortest routes on the planning graph |
 | [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23 | Viktor Kovacs | LGPL-2.1 | Importing your own STEP robot models |

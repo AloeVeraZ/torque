@@ -2,22 +2,22 @@
 // Keybind profiles: which key presses each control when the keyboard is a controller. Kept in one file in the app's
 // data folder (keybinds.json), which updates leave alone, with the profile each controller uses. Default is the keys
 // Torque starts with; it is never changed, so a change made while it is picked is saved as a new profile.
-const fs=require('node:fs');
 const K=require('../ui/keyboard-layout.js');
 const MAX_PROFILES=50;
 
 class KeybindStore{
-  constructor({file=null}={}){this.file=file;this.profiles=new Map();this.active={1:K.DEFAULT_NAME,2:K.DEFAULT_NAME};}
+  constructor({file=null,storage=null}={}){this.file=file;this.storage=storage;this.profiles=new Map();this.active={1:K.DEFAULT_NAME,2:K.DEFAULT_NAME};}
   load(){
-    if(!this.file)return this;let data;try{data=JSON.parse(fs.readFileSync(this.file,'utf8'));}catch{return this;}
+    if(!this.file&&!this.storage)return this;let data;try{data=this.storage?this.storage.read():JSON.parse(require('node:fs').readFileSync(this.file,'utf8'));}catch{return this;}
     for(const [name,keys] of Object.entries(data?.profiles||{}).slice(0,MAX_PROFILES)){
       try{const checked=K.readFile(JSON.stringify(K.fileOf(name,keys)));this.profiles.set(checked.name,checked.keys);}catch{}
     }
     for(const slot of [1,2]){const name=data?.active?.[slot];if(this.profiles.has(name))this.active[slot]=name;}
     return this;
   }
-  save(){if(!this.file)return;const data={version:1,profiles:Object.fromEntries(this.profiles),active:this.active};
-    fs.writeFileSync(this.file+'.tmp',JSON.stringify(data,null,1),{mode:0o600});fs.renameSync(this.file+'.tmp',this.file);}
+  save(){if(!this.file&&!this.storage)return;const data={version:1,profiles:Object.fromEntries(this.profiles),active:this.active};
+    if(this.storage)return this.storage.write(data);
+    const fs=require('node:fs');fs.writeFileSync(this.file+'.tmp',JSON.stringify(data,null,1),{mode:0o600});fs.renameSync(this.file+'.tmp',this.file);}
   slot(slot){if(![1,2].includes(slot))throw Error('Choose controller 1 or controller 2.');return slot;}
   keys(slot){const name=this.active[this.slot(slot)];return {...(this.profiles.get(name)||K.DEFAULT_KEYS)};}
   state(){return {names:[K.DEFAULT_NAME,...[...this.profiles.keys()].sort((a,b)=>a.localeCompare(b))],active:{...this.active},keys:{1:this.keys(1),2:this.keys(2)}};}

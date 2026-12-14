@@ -6,12 +6,10 @@
 // Frames: the app uses inches with a bottom-left origin (+X right, +Y up, heading CCW from +X).
 // DSIM is centred on the field. Standard games add 72 on each axis; custom empty fields add
 // half their configured width/depth. Headings are identical.
-const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
 const planner=require('../ui/sim-planner.js');
 const config=require('../ui/sim-config.js');
 const {PracticeClock}=require('./sim-practice.cjs');
 const Timed=require('../ui/sim-timed.js');
-const Ftc=require('../ui/sim-ftc.js');
 const Export=require('../ui/sim-export.js');
 const Mech=require('../ui/sim-mechanisms.js'),Kin=require('../ui/sim-kinematics.js'),Act=require('../ui/sim-actuators.js');
 const MotionModule=require('../ui/sim-motionmodule.js');
@@ -58,6 +56,7 @@ function swerveModules(layout,vx,vy,omega,prev=[]){
   return layout.map((m,i)=>{const wx=vx-omega*m.y,wy=vy+omega*m.x,v=Math.hypot(wx,wy),was=finite(prev[i])?prev[i]:0;if(v<1e-3)return {key:m.key,x:m.x,y:m.y,angle:was,speed:0};
     let angle=Math.atan2(wy,wx),speed=v;if(Math.abs(wrap(angle-was))>Math.PI/2){angle=wrap(angle+Math.PI);speed=-v;}return {key:m.key,x:m.x,y:m.y,angle,speed};});}
 function hubKinematics(kin,robot){
+  const Ftc=require('../ui/sim-ftc.js');
   if(typeof Ftc.kinematicsHardware==='function')return Ftc.kinematicsHardware(kin,robot)||[];
   return (kin?.actuators||[]).filter(a=>PART_TYPES[a.kind]).map(a=>{const type=PART_TYPES[a.kind],v=Act.servo(a),port=robot?.wiring?.devices?.['kin.'+a.id]?.port;
     return {id:a.id,name:a.device||Act.camel(a.name),type,reversed:!!a.reversed,countsPerUnit:Act.countsPer(a),...(type==='servo'?{servo:{center:v.center,perUnit:Act.perUnit(a),sign:a.reversed?-1:1,ratio:finite(a.ratio)&&a.ratio?a.ratio:1,pwm:v.pwm}}:{}),...(Number.isInteger(port)?{port}:{})};});
@@ -73,6 +72,7 @@ function hubSensorType(s){const m=Hardware?.SENSORS?.find?.(x=>x.id===s.model),k
   if(m)return null;
   return /touch/i.test(id)?'touch':/limit|magnet|switch/i.test(id)?'digital':/colou?r/i.test(id)?'color':/dist|tof|range|lidar/i.test(id)?'distance':/bore|encoder|quad/i.test(id)?'encoder':/axon|analog|pot|abs/i.test(id)?'analog':null;}
 function hubSensors(robot,kin,mechanisms,localization){
+  const Ftc=require('../ui/sim-ftc.js');
   if(typeof Ftc.sensorHardware==='function')return Ftc.sensorHardware(robot,kin,mechanisms,localization)||[];
   const actuators=new Set((kin?.actuators||[]).map(a=>a.id)),joints=new Set((kin?.joints||[]).map(j=>j.id));
   return (robot?.wiring?.sensors||[]).map(s=>{const type=hubSensorType(s);if(!type)return null;const [list,index,field]=String(s.for||'').split('.'),n=+index,m=Hardware?.SENSORS?.find?.(x=>x.id===s.model);
@@ -124,9 +124,18 @@ function robotConfig(raw={}){
 let runFolders=0;
 
 class SimEngine{
-  constructor({runtimeDir=path.join(__dirname,'../sim-runtime'),workDir,emit=()=>{},now=()=>performance.now()}={}){
-    this.runtimeDir=runtimeDir;this.workDir=workDir||path.join(require('node:os').tmpdir(),'deck-sim');this.emit=emit;this.now=now;
-    this.dsim=require(path.join(runtimeDir,'dsim-host.cjs'));this.ready=null;
+  // A browser worker supplies the same DSIM bundle and an in-process route controller.
+  // Only the desktop host opens a work directory or starts external programs.
+  constructor({runtimeDir,workDir,local,emit=()=>{},now=()=>performance.now()}={}){
+    this.local=local;
+    if(local)this.dsim=local.dsim;
+    else{
+      const path=require('node:path');
+      this.runtimeDir=runtimeDir??path.join(__dirname,'../sim-runtime');
+      this.workDir=workDir||path.join(require('node:os').tmpdir(),'deck-sim');
+      this.dsim=require(path.join(this.runtimeDir,'dsim-host.cjs'));
+    }
+    this.emit=emit;this.now=now;this.ready=null;
     this.world=null;this.info=null;this.config=null;this.mode='idle';this.playing=false;this.speed=1;this.manualInput=null;this.practice=null;this.practiceInputAt=-Infinity;
     this.command={...ZERO};this.runSeq=0;this.child=null;this.pending=null;this.timer=null;this.busy=false;this.lastFrame=0;this.result=null;this.zones=[];
   }
@@ -411,13 +420,22 @@ class SimEngine{
     // 'motionmodule': an exported autonomous.py on MotionModule's real runtime (development check;
     // needs Python and the MotionModule source, see tools/simulation/motionmodule-bridge.py).
     const kind=['source','opmode','motionmodule'].includes(program.kind)?program.kind:'route';
+    if(this.local&&kind!=='route')throw Error('Open Torque on the desktop to run Java or Python code. The browser can run planned routes and TeleOp practice.');
     if(kind==='motionmodule'&&(typeof program.source!=='string'||!program.source.trim()||!program.python||!program.motionModule))throw Error('The virtual MotionModule needs autonomous.py, Python and the MotionModule source.');
     // Extra libraries for exported team code (Pedro Pathing, from tools/simulation/fetch-pedro.cjs): only
     // jars this checkout downloaded into its own .cache folder.
-    const cache=path.resolve(__dirname,'../.cache')+path.sep,extra=kind==='opmode'&&Array.isArray(program.classpath)?program.classpath.map(f=>path.resolve(String(f))):[];
-    if(extra.some(f=>!f.startsWith(cache)||!f.endsWith('.jar')||!fs.existsSync(f)))throw Error('Extra libraries must be jars in this checkout’s .cache folder.');
+    const extra=[];
+    if(kind==='opmode'&&Array.isArray(program.classpath)){
+      const fs=require('node:fs'),path=require('node:path'),cache=path.resolve(__dirname,'../.cache')+path.sep;
+      for(const name of program.classpath){
+        const f=path.resolve(String(name));
+        if(!f.startsWith(cache)||!f.endsWith('.jar')||!fs.existsSync(f))throw Error('Extra libraries must be jars in this checkout’s .cache folder.');
+        extra.push(f);
+      }
+    }
     let hub=null;
     if(kind==='opmode'){
+      const Ftc=require('../ui/sim-ftc.js');
       if(!program.files||typeof program.files!=='object'||typeof program.opMode!=='string')throw Error('Export the Control Hub files first.');
       const size=Object.values(program.files).reduce((s,v)=>s+(typeof v==='string'?v.length:Infinity),0);if(size>400000)throw Error('TeamCode files are limited to 400 KB.');
       if(!['mecanum','tank'].includes(config.drives[this.config.robot.drivetrain].engine))throw Error('The virtual Control Hub runs mecanum and tank-style drivetrains; choose one of those robots.');
@@ -449,20 +467,9 @@ class SimEngine{
     if(kind==='source'&&program.source.length>200000)throw Error('Program source is limited to 200 KB.');
     this.stopProgram('Restarted.');this.build();this.violations=new Set();this.contacts=[];this.contactEvents=new Set();
     if(timed){this.timed=new Timed.Runner(program.route,this.config.timing);this.mode='timed';this.estimate=null;this.follower=null;this.emit({type:'run',state:'starting',kind:'timed'});this.emit({type:'run',state:'running',kind:'timed'});this.play();return {ok:true,program:'Timed power + IMU heading hold'};}
-    // Java ships beside the app in releases (runtime-java, per platform) and inside sim-runtime in local builds.
-    const bin=process.platform==='win32'?'java.exe':'java',seq=++this.runSeq,java=[path.join(this.runtimeDir,'java/bin',bin),path.join(this.runtimeDir,'../../runtime/java/bin',bin),path.join(this.runtimeDir,'../../runtime-java/bin',bin)].find(f=>fs.existsSync(f))||path.join(this.runtimeDir,'java/bin',bin);
-    if(kind!=='motionmodule'&&!fs.existsSync(java))throw Error('The simulator Java runtime is missing. Rebuild with tools/simulation/build.cjs.');
-    const dir=path.join(this.workDir,`run-${process.pid}-${++runFolders}`);fs.rmSync(dir,{recursive:true,force:true});fs.mkdirSync(dir,{recursive:true});
-    const cp=[path.join(this.runtimeDir,'driver/classes'),path.join(this.runtimeDir,'driver/gson.jar'),...extra].join(path.delimiter);
-    const child=kind==='motionmodule'?spawn(program.python,['-I','-u',path.join(__dirname,'../tools/simulation/motionmodule-bridge.py')],{cwd:dir,stdio:['pipe','pipe','pipe'],windowsHide:true})
-      :spawn(java,['-Xmx256m','-Xss4m','-XX:+UseSerialGC','-XX:TieredStopAtLevel=1','-Dfile.encoding=UTF-8','-cp',cp,'deck.sim.RunBridge'],{cwd:dir,stdio:['pipe','pipe','pipe'],windowsHide:true});
-    const bridge={child,seq,dir,buffer:'',stderr:'',waiters:[],exited:false,started:this.now(),kind,ticks:0,parts:hub?.kinematics||null,sensed:hub?.sensors||null};this.child=bridge;
-    child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
-    child.stdout.on('data',chunk=>{bridge.buffer+=chunk;if(bridge.buffer.length>1<<20){this.fail('Program output exceeded the protocol limit.',seq);return;}let i;while((i=bridge.buffer.indexOf('\n'))>=0){const line=bridge.buffer.slice(0,i);bridge.buffer=bridge.buffer.slice(i+1);let msg;try{msg=JSON.parse(line);}catch{this.fail('The Torque bridge sent an unreadable reply.',seq);return;}const w=bridge.waiters.shift();if(w)w.resolve(msg);}});
-    child.stderr.on('data',chunk=>{if(bridge.stderr.length<20000)bridge.stderr+=chunk;});
-    child.on('error',e=>{bridge.exited=true;for(const w of bridge.waiters.splice(0))w.reject(Error('Java could not start: '+e.message));});
-    child.on('exit',code=>{bridge.exited=true;for(const w of bridge.waiters.splice(0))w.reject(Error(`The Torque process exited (code ${code}).${bridge.stderr?' '+bridge.stderr.trim().slice(-500):''}`));});
-    child.stdin.on('error',()=>{});
+    const bridge=this.local?{seq:++this.runSeq,kind,ticks:0,controller:new this.local.RouteController()}:this.startProcess(kind,program,hub,extra);
+    this.child=bridge;
+    const {seq,dir}=bridge;
     const t=this.truth(),route=program.route?.segments?.length?{heading:program.route.heading/DEG,turns:!!(program.route.turns||program.route.nonholonomic||program.route.segments.some(s=>finite(s.heading))),segments:program.route.segments,stops:(program.route.stops||[]).map(s=>({x:s.x,y:s.y,wait:finite(s.wait)?Math.max(0,s.wait):0,action:typeof s.action==='string'?s.action.slice(0,400):'',segment:Number.isInteger(s.segment)?s.segment:-1}))}:null;
     // The leg plan every export shares: where the robot stops, turns at pins and runs action paths.
     const legPlan=route?Export.legs(program.route):null;this.legPaths=legPlan?.map(l=>l.path)??null;this.legSeconds=legPlan?.map(l=>({pin:l.actionSeconds,moving:l.moving?.seconds??null}))??null;this.legCells=legPlan?.map(l=>({pin:l.cell||0,moving:l.moving?.cell||0}))??null;this.legSteps=legPlan?.map(l=>({pin:l.steps,moving:l.moving?.steps??null}))??null;
@@ -477,7 +484,26 @@ class SimEngine{
     if(ready.type==='error'){this.fail(this.describe(ready),seq,ready);return {ok:false,error:this.describe(ready)};}
     this.emit({type:'run',state:'running',kind,program:ready.program,log:ready.log});this.play();return {ok:true,program:ready.program};
   }
+  startProcess(kind,program,hub,extra){
+    const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
+    // Java ships beside the app in releases (runtime-java, per platform) and inside sim-runtime in local builds.
+    const bin=process.platform==='win32'?'java.exe':'java',seq=++this.runSeq,java=[path.join(this.runtimeDir,'java/bin',bin),path.join(this.runtimeDir,'../../runtime/java/bin',bin),path.join(this.runtimeDir,'../../runtime-java/bin',bin)].find(f=>fs.existsSync(f))||path.join(this.runtimeDir,'java/bin',bin);
+    if(kind!=='motionmodule'&&!fs.existsSync(java))throw Error('The simulator Java runtime is missing. Rebuild with tools/simulation/build.cjs.');
+    const dir=path.join(this.workDir,`run-${process.pid}-${++runFolders}`);fs.rmSync(dir,{recursive:true,force:true});fs.mkdirSync(dir,{recursive:true});
+    const cp=[path.join(this.runtimeDir,'driver/classes'),path.join(this.runtimeDir,'driver/gson.jar'),...extra].join(path.delimiter);
+    const child=kind==='motionmodule'?spawn(program.python,['-I','-u',path.join(__dirname,'../tools/simulation/motionmodule-bridge.py')],{cwd:dir,stdio:['pipe','pipe','pipe'],windowsHide:true})
+      :spawn(java,['-Xmx256m','-Xss4m','-XX:+UseSerialGC','-XX:TieredStopAtLevel=1','-Dfile.encoding=UTF-8','-cp',cp,'deck.sim.RunBridge'],{cwd:dir,stdio:['pipe','pipe','pipe'],windowsHide:true});
+    const bridge={child,seq,dir,buffer:'',stderr:'',waiters:[],exited:false,started:this.now(),kind,ticks:0,parts:hub?.kinematics||null,sensed:hub?.sensors||null};
+    child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
+    child.stdout.on('data',chunk=>{bridge.buffer+=chunk;if(bridge.buffer.length>1<<20){this.fail('Program output exceeded the protocol limit.',seq);return;}let i;while((i=bridge.buffer.indexOf('\n'))>=0){const line=bridge.buffer.slice(0,i);bridge.buffer=bridge.buffer.slice(i+1);let msg;try{msg=JSON.parse(line);}catch{this.fail('The Torque bridge sent an unreadable reply.',seq);return;}const w=bridge.waiters.shift();if(w)w.resolve(msg);}});
+    child.stderr.on('data',chunk=>{if(bridge.stderr.length<20000)bridge.stderr+=chunk;});
+    child.on('error',e=>{bridge.exited=true;for(const w of bridge.waiters.splice(0))w.reject(Error('Java could not start: '+e.message));});
+    child.on('exit',code=>{bridge.exited=true;for(const w of bridge.waiters.splice(0))w.reject(Error(`The Torque process exited (code ${code}).${bridge.stderr?' '+bridge.stderr.trim().slice(-500):''}`));});
+    child.stdin.on('error',()=>{});
+    return bridge;
+  }
   request(bridge,message,timeout,what){
+    if(bridge.controller)return bridge.controller.request(message);
     return new Promise((resolve,reject)=>{
       if(bridge.exited)return reject(Error('The Torque process is not running.'));
       const waiter={resolve:v=>{clearTimeout(timer);resolve(v);},reject:e=>{clearTimeout(timer);reject(e);}};
@@ -570,13 +596,17 @@ class SimEngine{
   stopProgram(reason){
     const bridge=this.child;this.runSeq++;this.child=null;this.timed=null;this.command={...ZERO};this.manualInput=null;this.waiting=null;this.acting=null;this.mechAct=null;this.mechDevices=null;this.mechBusy=false;if(this.mechCmd)this.mechCmd={intake:false,spin:false,aim:false,feed:false};
     if(['program','manual','timed'].includes(this.mode))this.mode='idle';
-    if(bridge){for(const w of bridge.waiters.splice(0))w.reject(Error(reason||'Stopped.'));try{bridge.child.stdin.end(JSON.stringify({type:'stop'})+'\n');}catch{}try{bridge.child.kill();}catch{}setTimeout(()=>{try{fs.rmSync(bridge.dir,{recursive:true,force:true});}catch{}},2000).unref?.();}
+    if(bridge?.child){const fs=require('node:fs');for(const w of bridge.waiters.splice(0))w.reject(Error(reason||'Stopped.'));try{bridge.child.stdin.end(JSON.stringify({type:'stop'})+'\n');}catch{}try{bridge.child.kill();}catch{}setTimeout(()=>{try{fs.rmSync(bridge.dir,{recursive:true,force:true});}catch{}},2000).unref?.();}
   }
   stop(){const running=!!this.child||!!this.timed||!!this.practice;this.practice=null;this.playing=false;this.stopProgram('Stopped.');if(this.world){this.world.robots[0].vel={x:0,y:0};this.world.robots[0].angVel=0;}if(running)this.emit({type:'run',state:'stopped'});this.emitFrame(true);}
   // quiet: a practice run starting resets without telling the window the run is over.
   reset(quiet=false){this.practice=null;this.stopProgram('Reset.');this.playing=false;this.build();this.violations=new Set();this.contacts=[];this.contactEvents=new Set();this.estimate=null;this.follower=null;this.telemetry=null;if(!quiet)this.emit({type:'run',state:'reset'});this.emitFrame(true);}
   setZones(zones){this.zones=Array.isArray(zones)?zones.slice(0,24).map(z=>{try{return planner.validateZone(z);}catch{return null;}}).filter(Boolean):[];this.lastLoad={...this.lastLoad,zones:structuredClone(this.zones)};if(this.world){if(this.world.game==='biobuzz')this.dsim.disposePhysics3dFor(this.world);this.applyBarriers();}}
   setStart(start){if(!start||![start.x,start.y,start.heading].every(finite))throw Error('Invalid start pose.');if(this.practice||this.timed)this.stop();this.config.start={...start};this.lastLoad={...this.lastLoad,start:{...start}};if(this.mode!=='program'){this.playing=false;this.build();this.emitFrame(true);}}
+
+  trial(name,emit){
+    return new SimEngine({local:this.local,runtimeDir:this.runtimeDir,workDir:this.local?undefined:require('node:path').join(this.workDir,name),now:()=>0,emit});
+  }
 
   // Test-drive candidate routes on fresh, headless copies of this simulation (same field, robot,
   // sensors and follower) as fast as the CPU allows. Nothing here moves the visible robot.
@@ -586,7 +616,7 @@ class SimEngine{
     const results=[],request=structuredClone(this.lastLoad);
     for(let i=0;i<candidates.length;i++){
       progress(i,candidates.length);
-      let failure='';const trial=new SimEngine({runtimeDir:this.runtimeDir,workDir:path.join(this.workDir,'trial'),now:()=>0,emit:m=>{if(m.type==='run'&&m.state==='error')failure=m.error;}});
+      let failure='';const trial=this.trial('trial',m=>{if(m.type==='run'&&m.state==='error')failure=m.error;});
       try{
         await trial.load(request);const started=await trial.run({kind:'route',route:candidates[i],turn:candidates[i].turnProfile});
         if(!started.ok){results.push({ok:false,error:started.error});continue;}
@@ -602,7 +632,7 @@ class SimEngine{
   // Run is pressed. Nothing here moves the visible robot.
   async preview(raw={}){
     if(!this.lastLoad)throw Error('Load the simulation first.');
-    let failure='';const frames=[],trial=new SimEngine({runtimeDir:this.runtimeDir,workDir:path.join(this.workDir,'preview'),now:()=>0,emit:m=>{if(m.type==='run'&&m.state==='error')failure=m.error;}});
+    let failure='';const frames=[],trial=this.trial('preview',m=>{if(m.type==='run'&&m.state==='error')failure=m.error;});
     try{
       await trial.load(structuredClone(this.lastLoad));const started=await trial.run(raw.program||{});if(!started.ok)return {ok:false,error:started.error};
       trial.practice=new PracticeClock('autonomous',raw.timing);trial.playing=true;frames.push(trial.frame());

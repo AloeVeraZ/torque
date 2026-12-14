@@ -90,6 +90,9 @@ window.DeckAxon=(()=>{
     if(!snap)return {tone:'wait',main:'Starting...',sub:''};
     if(b)return {tone:'busy',main:b.text,sub:b.kind==='flash'?'Keep the servo and programmer plugged in.':'',percent:b.percent};
     if(error)return {tone:'bad',main:error,sub:''};
+    if(api.web&&!snap.supported)return {tone:'warn',main:'WebHID is unavailable',sub:'Use Chrome with device access enabled.'};
+    if(api.web&&p.error)return {tone:'bad',main:'Check the USB connection',sub:p.error};
+    if(api.web&&!p.ready&&!p.handshakeFailed)return {tone:'wait',main:'Plug in the programmer and press Connect programmer',sub:'Choose the Axon programmer in the browser. Firmware updates and mode changes are unavailable.'};
     if(!snap.supported)return {tone:'warn',main:'This computer cannot reach the programmer',sub:'Programming Axon servos works on Windows for now.'};
     if(p.error)return {tone:'bad',main:'Torque could not reach USB',sub:`${p.error} Antivirus software can block the small helper Torque uses for USB. Restart Torque, and if this keeps happening, tell your mentor.`};
     if(p.rivals.length)return {tone:'warn',main:`${p.rivals.map(r=>r==='Program Software'?"Axon's V1 software":r).join(' and ')} is open`,sub:'It uses the same programmer, and two apps using it at once get in each other’s way. Torque waits until it closes.',closeRivals:true};
@@ -138,7 +141,7 @@ window.DeckAxon=(()=>{
     const prog=snap?.programmer?.ready?snap.programmer.kind:null;
     setHtml('axon-models',models().map(m=>{const off=busy()||(here&&m.code!==here)||(s.present&&m.family!==s.family)||(!!prog&&m.family!==prog&&!(s.present&&s.family===m.family));
       return `<button id="axon-model-${m.code}" type="button" class="axon-card secondary" data-axon="model" data-code="${m.code}" aria-pressed="${chosen===m.code}"${off?' disabled':''}><strong>${esc(m.title)}</strong><span${here===m.code||moved===m.code?' data-good':''}>${here===m.code?'Plugged in':moved===m.code?(guessed()?'Looks like this one':`Read on the ${other().home}`):`sold as ${esc(m.sold)}`}</span></button>`;}).join(''));
-    const now=modeNow(),locked=busy()||(s.present&&s.family==='unknown')||(s.present&&!s.model&&!!s.name);
+    const now=modeNow(),locked=api?.web||busy()||(s.present&&s.family==='unknown')||(s.present&&!s.model&&!!s.name);
     const mode=(key,title,text)=>`<button id="axon-mode-${key}" type="button" class="axon-card secondary" data-axon="mode" data-mode="${key}" aria-pressed="${wanted()===key}"${locked?' disabled':''}><strong>${title}${now===key?' <em>Now</em>':''}</strong><span>${text}</span></button>`;
     setHtml('axon-modes',mode('servo','Servo Mode','Moves to and holds a position')+mode('cr','CR Mode','Continuous rotation'));
   }
@@ -257,7 +260,7 @@ window.DeckAxon=(()=>{
     for(const r of box.querySelectorAll('input[type=range]'))setFill(r);
   }
   function renderHint(){
-    $('axon-hint').textContent=pointing||(view==='test'&&$('axon-test-graph')?'The position sent and the current are measured. No programmer can report where a servo actually is, so the servo’s line is a model, worked out from its settings and the load you picked. Change Damping, PWM Power or Sensitivity in Settings and the model follows.':view==='test'&&$('axon-drive-graph')?(viaBoot()?'The speed is the pulse Torque sends: 1500 µs stops it. Torque takes V1 continuous rotation as full speed at 1000 and 2000 µs, which is not measured.':'The speed is the pulse Torque sends: 1500 µs stops it, and MK2 continuous rotation reaches full speed at 1050 and 1950 µs.'):level==='advanced'?'Advanced shows every setting, and everything the servo and programmer report. Point at a setting to see what it does. A dot marks a change you have not applied yet.':'Simple shows the settings most teams need: how far the servo turns, where its centre is, how hard it pushes and which way it goes. Advanced shows the rest. A dot marks a change you have not applied yet.');
+    $('axon-hint').textContent=pointing||(view==='test'&&$('axon-test-graph')?'The position sent and the current are measured. No programmer can report where a servo actually is, so the servo’s line is a model, worked out from its settings and the load you picked. Change Damping, PWM Power or Sensitivity in Settings and the model follows.':view==='test'&&$('axon-drive-graph')?(viaBoot()?'The speed is the pulse Torque sends: 1500 µs stops it. Torque takes V1 continuous rotation as full speed at 1000 and 2000 µs, which is not measured.':'The speed is the pulse Torque sends: 1500 µs stops it, and MK2 continuous rotation reaches full speed at 1050 and 1950 µs.'):level==='advanced'?'Point at a setting to see what it does. A dot marks a change you have not applied yet.':'Simple shows the settings most teams need: how far the servo turns, where its centre is, how hard it pushes and which way it goes. Advanced shows the rest. A dot marks a change you have not applied yet.');
   }
 
   // ---- what the servo and programmer report, and what happened
@@ -269,10 +272,10 @@ window.DeckAxon=(()=>{
       adv&&['Link',s.family==='v1'||s.family==='v2'?`${s.family.toUpperCase()} servo through ${(p?.kind||'v2').toUpperCase()} programmer`:'-']])+
       (s.viaBoot?`<p class="axon-note">On the ${other().here} only the bootloader of a ${other().servo} answers: Torque can switch its mode${p?.kind==='v2'?' and test it':''}. To read or change its settings, use the ${other().home}.</p>`:s.family==='v1'&&p?.kind==='v2'?'<p class="axon-note">On the V2 programmer only the bootloader of a V1 servo answers: Torque can switch its mode and test it. To read or change its settings, use the V1 programmer.</p>':'')+
       (p?.kind==='v1'&&!adv?'':`<h4 class="axon-side-title">${p?.kind==='v1'?'V1':'V2'} programmer</h4>`)+rows([p?.kind!=='v1'&&['Power',t?`${t.volts.toFixed(2)} V, ${t.amps.toFixed(2)} A`:'-'],adv&&['Device',p?.ready?info?.product||'HID device':'-'],adv&&['Servo pins',t?(t.powerAlarm?'Alarm: off':t.powerOn?'On':'Off'):'-'],adv&&['Pulse out',t?`${t.outputPulse} µs`:'-'],adv&&['Signal in',signal||'-'],
-        ...(adv?[info&&['Maker',info.maker||'Not reported'],info&&['Serial number',info.serial||'Not reported'],info&&['USB IDs',`VID ${hex(info.vid)} PID ${hex(info.pid)}, version ${hex(info.version)}`],info&&['Report size',`${info.inLen} in, ${info.outLen} out`],t&&['Low return',t.lowReturn?'On':'Off'],t&&['Source byte',String(t.source)],t&&['Power byte',String(t.powerState)],p?.hello&&['Handshake reply',p.hello],t&&['Status report',t.raw]]:[])]));
+        ...(adv?[info&&['Maker',info.maker||'Not reported'],info&&['Serial number',info.serial||'Not reported'],info&&['USB IDs',`VID ${hex(info.vid)} PID ${hex(info.pid)}, version ${info.version==null?'not reported':hex(info.version)}`],info&&['Report size',`${info.inLen??'–'} in, ${info.outLen??'–'} out`],t&&['Low return',t.lowReturn?'On':'Off'],t&&['Source byte',String(t.source)],t&&['Power byte',String(t.powerState)],p?.hello&&['Handshake reply',p.hello],t&&['Status report',t.raw]]:[])]));
     const idle=!busy()&&!!p?.ready,live=!!st&&!switching();
     const able={'axon-read':idle&&!!s.editable,'axon-defaults':idle&&live,'axon-open-file':!busy()&&live,'axon-save-file':!busy()&&live,'axon-recover-go':idle&&!s.present};
-    for(const [id,on] of Object.entries(able))$(id).disabled=!on;$('axon-recover-go').hidden=!adv;$('axon-open-file').hidden=!adv;$('axon-save-file').hidden=!adv;
+    for(const [id,on] of Object.entries(able))$(id).disabled=!on;$('axon-recover-go').hidden=!adv||api?.web;$('axon-open-file').hidden=!adv;$('axon-save-file').hidden=!adv;
     setHtml('axon-result',result?.confirmed?.length?`<table class="axon-table"><thead><tr><th scope="col">Setting</th><th scope="col">You asked</th><th scope="col">Servo reports</th><th scope="col">Took</th></tr></thead><tbody>${result.confirmed.map(c=>`<tr><th scope="row">${esc(c.label)}</th><td>${esc(show(c.field,c.asked))}</td><td>${esc(show(c.field,c.now))}</td><td data-took="${c.took}">${c.took?'Yes':'No'}</td></tr>`).join('')}</tbody></table>`:result?`<p class="axon-result-line" data-ok="${!!result.ok}">${esc(result.message)}</p>`:'');
     setHtml('axon-log',(snap?.log||[]).length?`<ol class="axon-log">${snap.log.slice(-14).reverse().map(l=>`<li data-tone="${l.tone}">${esc(l.text)}</li>`).join('')}</ol>`:'<p class="hint">Nothing yet.</p>');
     $('axon-advanced').hidden=!adv;
@@ -401,7 +404,7 @@ window.DeckAxon=(()=>{
   </div>`;
 
   return {
-    install(box,deck){if(!box)return;root=box;api=deck&&typeof deck.axon==='function'?deck:null;box.innerHTML=PAGE;box.addEventListener('click',onClick);box.addEventListener('input',onInput);box.addEventListener('pointerover',onPoint);box.addEventListener('focusin',onPoint);box.addEventListener('toggle',syncTrace,true);
+    install(box,deck){if(!box)return;root=box;api=deck&&typeof deck.axon==='function'?deck:null;if(deck?.web)level='advanced';box.innerHTML=PAGE;if(deck?.web)deck.programmerButton(box,'axon');box.addEventListener('click',onClick);box.addEventListener('input',onInput);box.addEventListener('pointerover',onPoint);box.addEventListener('focusin',onPoint);box.addEventListener('toggle',syncTrace,true);
       // Space stops a spinning servo or a running test from anywhere on the tab, except while typing.
       document.addEventListener('keydown',e=>{if(e.code!=='Space'||!shown||!$('axon-drive-speed')&&!snap?.test?.running||e.target.closest?.('input[type=text],textarea,select,[contenteditable]'))return;e.preventDefault();if(snap?.test?.kind==='servo'&&snap.test.running)void axon('test-stop').catch(()=>{});else stopDrive();render();},true);
       $('axon-ask').addEventListener('cancel',()=>{ask=null;});

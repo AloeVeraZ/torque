@@ -81,7 +81,7 @@ Use **⋮ → Updates → Check for updates**, then **Download and install**. Th
 the download, installs it automatically, and restarts. Builds from `main` follow the **Main** (stable) channel; builds from `testing` follow **Testing**.
 Checks distinguish no published release, current version, available version, and
 network/access errors. A robot hotspot without internet cannot check GitHub.
-On Windows and Linux a development copy (`npm start`) downloads the update but leaves installing it to the installed
+On Windows and Linux a development copy (`npm run start:desktop`) downloads the update but leaves installing it to the installed
 app. On a Mac, **⋮ → Updates → Download and install** in a development copy installs the update into the installed
 Torque.app (or the older Deck Driver Station.app) in `/Applications`, then `~/Applications`, or a new one in
 `~/Applications`, quits, and opens it; the checkout is not changed. If this account can't change that app or its folder,
@@ -93,13 +93,13 @@ Testing remains available through the installed app's Main and Testing buttons.
 
 ```bash
 npm install
-npm start
+npm run start:desktop
 node --test tests/*.test.cjs
 node tools/preview.cjs
 ```
 
-The browser preview runs at `http://127.0.0.1:8787`; native Wi-Fi controls and the
-native HTTP authentication dialog require the installed app.
+Use [the browser build](WEB.md) for the offline app at `http://127.0.0.1:8787/torque/`.
+`npm start` serves that build. Stop the older simulator preview before using the same port.
 
 ```bash
 npx electron tools/icons.cjs           # every icon, from the τ mark in ui/sim-video.js

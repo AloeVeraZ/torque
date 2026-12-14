@@ -32,7 +32,7 @@ function network(info){
   wifi=info||{};robotDiscovery.network(wifi);
   const joining=joiningSsid!==null,chip=$('#network-chip'),named=wifi.connected&&!wifi.nameHidden&&wifi.ssid;
   const unknown=!wifi.connected&&wifi.native===false;
-  const chipName=joining?`Connecting to ${joiningSsid}…`:named||(wifi.connected?'Wi-Fi connected':unknown?'Wi-Fi status unavailable':'Connect to Wi-Fi');
+  const chipName=api.web?'Wi-Fi':joining?`Connecting to ${joiningSsid}…`:named||(wifi.connected?'Wi-Fi connected':unknown?'Wi-Fi status unavailable':'Connect to Wi-Fi');
   const bars=wifi.connected&&!joining?Math.min(4,Math.max(0,Number(wifi.bars)||0)):0;
   chip.toggleAttribute('data-joining',joining);drawWifiBars(chip,bars);
   chip.toggleAttribute('data-signal-unknown',!!wifi.connected&&!joining&&!bars);
@@ -42,9 +42,9 @@ function network(info){
   putIf($('#network-chip .dot'),'className',`dot${wifi.connected?' live':''}`);
   // A Mac shows the name only to the Torque Wi-Fi app allowed to use Location Services; say where to allow it when it is not.
   const location=wifi.connected&&!named&&['denied','off'].includes(wifi.location)?wifi.location:'';
-  putIf($('#wifi-summary'),'textContent',named?`Connected to ${named}.`:location==='off'?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Location Services, then Torque Wi-Fi, in System Settings → Privacy & Security → Location Services.':location?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services.':wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
+  putIf($('#wifi-summary'),'textContent',api.web?'Join the robot’s network in your computer’s Wi-Fi settings. Return to Drive and open Program & Manage.':named?`Connected to ${named}.`:location==='off'?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Location Services, then Torque Wi-Fi, in System Settings → Privacy & Security → Location Services.':location?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services.':wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
   $('#wifi-location').hidden=!location;
-  putIf($('#drive-wifi-status'),'textContent',wifi.connected?'Wi-Fi connected. Use the hub’s network to drive.':unknown?'Check your device’s Wi-Fi settings or connect over USB.':'Join your robot’s Wi-Fi or plug in its USB-C cable.');
+  putIf($('#drive-wifi-status'),'textContent',api.web?'Join the Hub’s Wi-Fi to open its console, or plug in USB-C to check software versions.':wifi.connected?'Wi-Fi connected. Use the hub’s network to drive.':unknown?'Check your device’s Wi-Fi settings or connect over USB.':'Join your robot’s Wi-Fi or plug in its USB-C cable.');
   showRobotNetwork();
   $('#wifi-disconnect-current').hidden=!(wifi.connected&&!named);
   if(!$('#wifi-popover').hidden)renderNetworks();
@@ -85,7 +85,7 @@ function renderLibrary(force=false){
   const key=JSON.stringify([state.robots,wifi.ssid,state.robot?.id,!!state.url,$('#library-search').value]);if(key===listKey&&!force)return;listKey=key;
   // Wi-Fi helps find a saved profile. Drive orders only successful connections, regardless of network.
   const query=$('#library-search').value.toLowerCase(),all=state.robots||[],here=r=>!!r.ssid&&r.ssid===wifi.ssid,robots=all.filter(r=>`${r.name} ${r.url} ${r.ssid}`.toLowerCase().includes(query)).sort((a,b)=>here(b)-here(a));
-  const recents=all.filter(r=>Number.isFinite(r.lastConnectedAt)&&r.lastConnectedAt>0).sort((a,b)=>b.lastConnectedAt-a.lastConnectedAt).slice(0,5);
+  const recents=(api.web?all.map(r=>({...r,lastConnectedAt:r.lastOpened})):all).filter(r=>Number.isFinite(r.lastConnectedAt)&&r.lastConnectedAt>0).sort((a,b)=>b.lastConnectedAt-a.lastConnectedAt).slice(0,5);
   const connect=r=>void task(()=>state.url&&state.robot?.id===r.id?showPage('drive'):openRobot({id:r.id}));
   $('#recent-robots').replaceChildren(...recents.map(r=>{
     const button=el('button','recent-robot'),network=r.ssid||hostOf(r.url),current=state.url&&state.robot?.id===r.id;
@@ -95,7 +95,7 @@ function renderLibrary(force=false){
   $('#recent-empty').hidden=recents.length>0;
   // A row arrives once: drawn again (a save, a new Wi-Fi), it stays where it is instead of rising in a second time.
   const shown=renderLibrary.shown||new Set();renderLibrary.shown=new Set(robots.map(r=>r.id));
-  $('#robot-list').replaceChildren(...robots.map((r,i)=>{const row=el('article','saved-row'+(here(r)?' here':'')+(state.robot?.id===r.id&&state.url?' open':'')+(shown.has(r.id)?' stays':'')),kind=el('span',r.kind==='ftc'?'robot-kind-mark hub-picture':'robot-kind-mark'),name=el('div','saved-name'),meta=el('small','',[hostOf(r.url),here(r)?'on this Wi-Fi':r.ssid?`on ${r.ssid}`:'any Wi-Fi',r.lastConnectedAt?`connected ${since(r.lastConnectedAt)}`:''].filter(Boolean).join(' · '));
+  $('#robot-list').replaceChildren(...robots.map((r,i)=>{const row=el('article','saved-row'+(here(r)?' here':'')+(state.robot?.id===r.id&&state.url?' open':'')+(shown.has(r.id)?' stays':'')),kind=el('span',r.kind==='ftc'?'robot-kind-mark hub-picture':'robot-kind-mark'),name=el('div','saved-name'),meta=el('small','',[hostOf(r.url),here(r)?'on this Wi-Fi':r.ssid?`on ${r.ssid}`:'any Wi-Fi',api.web&&r.lastOpened?`opened ${since(r.lastOpened)}`:r.lastConnectedAt?`connected ${since(r.lastConnectedAt)}`:''].filter(Boolean).join(' · '));
     row.style.setProperty('--i',String(Math.min(i,8)));kind.setAttribute('aria-hidden','true');
     kind.innerHTML=`<svg class="ui-icon" viewBox="0 0 24 24"><use href="#glyph-${r.kind==='ftc'?'cpu':'globe'}"/></svg>`;
     if(r.kind==='ftc')showHubPhoto(kind);
@@ -196,7 +196,7 @@ function scan(cached=false){
     scanMessage(error);if(!$('#wifi-popover').hidden)wifiRescanTimer=setTimeout(()=>void scan(true),10000);})();
   scanMessage();return scanPromise;
 }
-function openWifiPicker(){setMenu(false);$('#wifi-popover').hidden=false;$('#network-chip').setAttribute('aria-expanded','true');syncOverlay();renderNetworks();void scan(true);}
+function openWifiPicker(){setMenu(false);$('#wifi-popover').hidden=false;$('#network-chip').setAttribute('aria-expanded','true');syncOverlay();if(api.web)return;renderNetworks();void scan(true);}
 api.onWifiScan?.(showNearby);
 $('#refresh-wifi').onclick=()=>void scan();$('#wifi-location').onclick=()=>void task(()=>api.locationSettings());$('#system-wifi').onclick=()=>void task(()=>api.systemWifi());
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.wifi-anchor'))closeWifiPicker();});
@@ -251,7 +251,7 @@ function resetUpdateResult(){$('#update-download').hidden=true;$('#update-dismis
 async function showUpdates(){setMenu(false);$('#update-dialog').showModal();syncOverlay();resetUpdateResult();$('#testing-warning').hidden=true;$('#update-status').textContent='Loading update settings…';updateButtons(true);try{renderUpdateInfo(await api.updateInfo());$('#update-status').textContent='';}catch(e){$('#update-status').textContent=e.message;}finally{updateButtons(false);}}
 $('#update-close').onclick=()=>{$('#update-dialog').close();syncOverlay();};
 $('#update-dialog').addEventListener('cancel',e=>{if(updateBusy){e.preventDefault();return;}setTimeout(syncOverlay,0);});
-$('#update-check').onclick=()=>void(async()=>{updateButtons(true,'update-check');resetUpdateResult();$('#update-status').textContent='Checking GitHub…';try{const result=await api.updateCheck();$('#update-status').textContent=result.message;if(result.status==='available'){const size=result.asset?.size;$('#update-download').textContent=size?`Download and install · ${megabytes(size)}`:'Download and install';if(size)$('#update-status').textContent=`${result.message} ${result.asset.kind==='app'?'App code only':'Full app and runtime'}: ${megabytes(size)} from GitHub.`;$('#update-download').hidden=false;$('#update-notes').textContent=result.notes||'';$('#update-changelog').hidden=!result.notes;}}catch(e){$('#update-status').textContent='Could not check for updates: '+e.message;}finally{updateButtons(false);}})();
+$('#update-check').onclick=()=>void(async()=>{updateButtons(true,'update-check');resetUpdateResult();$('#update-status').textContent=api.web?'Checking for updates…':'Checking GitHub…';try{const result=await api.updateCheck();$('#update-status').textContent=result.message;if(result.status==='available'){const size=result.asset?.size;$('#update-download').textContent=size?`Download and install · ${megabytes(size)}`:'Download and install';if(size)$('#update-status').textContent=`${result.message} ${result.asset.kind==='app'?'App code only':'Full app and runtime'}: ${megabytes(size)} from GitHub.`;$('#update-download').hidden=false;$('#update-notes').textContent=result.notes||'';$('#update-changelog').hidden=!result.notes;}}catch(e){$('#update-status').textContent='Could not check for updates: '+e.message;}finally{updateButtons(false);}})();
 $('#update-download').onclick=()=>void(async()=>{updateButtons(true,'update-download');$('#update-status').textContent='Downloading and verifying update…';$('#update-progress').hidden=false;$('#update-progress').removeAttribute('value');try{await api.updateDownload();$('#update-download').hidden=true;$('#update-status').textContent='Update ready. Restarting the app…';}catch(e){$('#update-status').textContent='Update could not finish: '+e.message;$('#update-progress').hidden=true;updateButtons(false);}})();
 // The update icon beside the bug report (Windows, Mac and Steam Deck alike). Torque checks GitHub when it starts and every
 // few hours on the channel this install follows. The icon stays neutral; hovering turns it green (up to date) or yellow
@@ -275,7 +275,7 @@ async function checkInDialog(){updateButtons(true,'update-check');resetUpdateRes
   catch(e){$('#update-status').textContent='Could not check for updates: '+e.message;}finally{updateButtons(false);}}
 $('#update-ready').onclick=()=>void(async()=>{await showUpdates();if(!updateBusy)await checkInDialog();})();
 $('#update-dismiss').onclick=()=>{if(updateOffer){try{localStorage.setItem(DISMISSED,updateOffer.latest);}catch{}}$('#update-dismiss').hidden=true;paintUpdateIcon($('#update-ready').dataset.state,$('#update-ready').dataset.tip);};
-setTimeout(()=>void offerUpdate(),4000);setInterval(()=>void offerUpdate(),4*3600*1000);
+if(!api.web){setTimeout(()=>void offerUpdate(),4000);setInterval(()=>void offerUpdate(),4*3600*1000);}
 api.onUpdateProgress?.(p=>{if(p.phase==='installing'){$('#update-progress').removeAttribute('value');$('#update-status').textContent='Download verified. Installing update and restarting…';return;}if(p.total){$('#update-progress').max=p.total;$('#update-progress').value=p.bytes;}$('#update-status').textContent=p.total?`Downloading ${megabytes(p.bytes)} of ${megabytes(p.total)}…`:`Downloading ${megabytes(p.bytes)}…`;});
 
 // Asset sizes come from the GitHub release; small code-only updates read in kilobytes.
@@ -283,7 +283,7 @@ function megabytes(bytes){if(bytes<1048576)return `${Math.max(1,Math.round(bytes
 let selectedChannel='testing';
 // The three-dot menu says which build this is: Testing builds are GitHub pre-releases, Main builds the stable releases.
 function menuVersion(app){if(!app)return '';return app.channel==='testing'?`App version ${app.version} · Testing (pre-release, experimental)`:`App version ${app.version} · Main (stable release)`;}
-function renderUpdateInfo(info){selectedChannel=info.channel;for(const channel of ['main','testing'])$('#update-'+channel).setAttribute('aria-pressed',String(channel===info.channel));$('#update-version').textContent=`Installed ${info.version} · ${info.installedChannel||info.channel}`;$('#channel-note').textContent=info.channel==='testing'?'Following experimental Testing releases.':'Following stable Main releases.';}
+function renderUpdateInfo(info){if(api.web){$('#update-version').textContent='Torque '+info.version+' · Web';$('#channel-note').textContent='Updates are saved for offline use. Close all Torque tabs to switch to a new version.';return;}selectedChannel=info.channel;for(const channel of ['main','testing'])$('#update-'+channel).setAttribute('aria-pressed',String(channel===info.channel));$('#update-version').textContent=`Installed ${info.version} · ${info.installedChannel||info.channel}`;$('#channel-note').textContent=info.channel==='testing'?'Following experimental Testing releases.':'Following stable Main releases.';}
 async function switchChannel(channel,confirmed=false){updateButtons(true);resetUpdateResult();try{renderUpdateInfo(await api.updateChannel(channel,confirmed));$('#testing-warning').hidden=true;$('#update-status').textContent='Channel saved.';}catch(e){$('#update-status').textContent=e.message;updateButtons(false);return;}updateButtons(false);
   // The branch just chosen is checked at once, in the dialog and for the icon.
   await checkInDialog();void offerUpdate();}

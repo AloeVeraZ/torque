@@ -60,6 +60,7 @@ window.DeckServoTest=(()=>{
     setHtml('st-report',`<dl class="axon-rows"><dt>Hub</dt><dd>${esc(targetName())}</dd><dt>Pulse</dt><dd>${h?`${h.us??'?'} µs`:'—'}</dd><dt>Port ${port}</dt><dd data-tone="${h?.on===true?'good':portRefused()?'warn':''}">${h?(h.on===true?'On':h.on===false?'Off':'?'):'—'}</dd><dt>Battery</dt><dd data-tone="${v!==null&&v!==undefined&&v<8?'warn':''}">${v!==null&&v!==undefined?`${v.toFixed(1)} V`:'—'}</dd></dl>`);
   }
   function bar(){
+    if(api?.web)return {tone:'warn',main:'Hub servo output is unavailable in the browser',sub:'Check the pulse range here. No pulses are sent to the robot.'};
     if(!api)return {tone:'warn',main:'The Servo Test needs the installed app',sub:''};
     if(error)return {tone:'bad',main:error,sub:'',action:hubIn()?['Start sending','run']:null};
     if(!hubIn())return {tone:'wait',main:'Plug in a Control Hub',sub:'Use the USB-C cable, with the robot’s battery plugged in and switched on. The test never goes over Wi-Fi.'};

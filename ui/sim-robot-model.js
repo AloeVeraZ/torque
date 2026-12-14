@@ -52,7 +52,18 @@
     const L=three(),buffer=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
     if(format==='stl')return new L.THREE.Mesh(new L.STLLoader().parse(buffer),new L.THREE.MeshStandardMaterial({color:0x9aa4b2}));
     if(format==='obj')return new L.OBJLoader().parse(new TextDecoder().decode(buffer));
-    const loader=new L.GLTFLoader();loader.setMeshoptDecoder(L.MeshoptDecoder);
+    // Web projects can contain untrusted glTF URIs. Keep the camera's local-network
+    // permission separate from model loading, including nested meshes and textures.
+    let manager;
+    if(globalThis.deck?.web){
+      manager=new L.THREE.LoadingManager();
+      manager.setURLModifier(url=>{
+        if(/^data:(?:application\/(?:octet-stream|gltf-buffer)|image\/(?:png|jpeg|webp|avif|ktx2));base64,/i.test(url)||
+          url.startsWith('blob:'+location.origin+'/'))return url;
+        throw Error('Use a GLB or glTF with its textures and buffers embedded.');
+      });
+    }
+    const loader=new L.GLTFLoader(manager);loader.setMeshoptDecoder(L.MeshoptDecoder);
     return new Promise((resolve,reject)=>loader.parse(format==='gltf'?new TextDecoder().decode(buffer):buffer,'',gltf=>resolve(gltf.scene),e=>reject(Error('That model could not be read: '+(e?.message||e)))));
   }
   // Every mesh in the file, in its placed position, with its colour baked per vertex, merged.
@@ -471,7 +482,8 @@
   // the same model and orientation is reused: a new chassis size does not change the model, so it is not drawn again.
   function silhouette(holder,previous){
     // A top-down render of the model (the 2D field shows it in place of the plain robot shape).
-    const {THREE:T}=three(),box=new T.Box3().setFromObject(holder);if(previous?.url)return {url:previous.url,x0:box.min.x,x1:box.max.x,y0:box.min.y,y1:box.max.y};
+    const {THREE:T}=three(),box=new T.Box3().setFromObject(holder);
+    if(previous?.url&&(!globalThis.deck?.web||previous.url.startsWith('data:image/png;base64,')))return {url:previous.url,x0:box.min.x,x1:box.max.x,y0:box.min.y,y1:box.max.y};
     // The motor check can display this same cached image at window size.
     const length=box.max.x-box.min.x,width=box.max.y-box.min.y,ppi=Math.max(16,1024/Math.max(1,length,width));
     const w=Math.max(8,Math.min(2048,Math.round(length*ppi))),h=Math.max(8,Math.min(2048,Math.round(width*ppi)));

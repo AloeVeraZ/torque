@@ -875,7 +875,7 @@
     function stopSources(){if(rec.manual)stopWatch(false);cancelCameraVideo();stopLocal();piStop();}
     function kick(){if(active()&&st.cameraChoiceMade&&!timer)timer=setTimeout(loop,0);}
     function sync(){if(!active()){if(timer){clearTimeout(timer);timer=0;}ignoreThrough=seq;videoAt=-1;stopSources();referenceRun=null;simLast=0;if(finding){finding=null;}if(rec.on&&rec.stop())recorded();busy=false;return;}
-      if(st.source.kind==='local')void startLocal();if(st.source.kind==='pi'&&st.source.pi&&!piState.on&&!piState.busy&&!piState.error)void piConnect();kick();}
+      if(st.source.kind==='local')void startLocal();if(!o.native?.manualPi&&st.source.kind==='pi'&&st.source.pi&&!piState.on&&!piState.busy&&!piState.error)void piConnect();kick();}
     if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{if(!shown)return;sync();render();});
     function lineFrame(){const cam=cameraNow();
       if(!cam||!active()||cam.width!==size.w||cam.height!==size.h||time()-lastAt>.4||!reference()?.registered(st,referenceKey())||!reference().aligned(S(),cam,lay(),lastDets))return null;

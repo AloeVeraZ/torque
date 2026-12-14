@@ -6,7 +6,15 @@
 
 [Watch the whole run](docs/media/robot-run-full.mp4), saved from Torque's own video editor.
 
-## Install
+## Browser preview
+
+Run `npm run prepare:web` once from a fresh checkout, then `npm start`. Open
+[Torque in Chrome](http://127.0.0.1:8787/torque/) and wait for **Ready offline** on Drive.
+This preview runs the simulator and file tools locally. It can check Control Hub versions over USB.
+Live FTC driving still requires a Driver Station. See [Torque in a browser](docs/WEB.md)
+for offline use, hardware limits and the static build.
+
+## Install the desktop app
 
 **Windows:** open PowerShell, paste this and press Enter.
 
