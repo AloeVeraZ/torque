@@ -880,7 +880,8 @@
     // once (they take turns measuring). names: the encoder each module really turns, where pairing found another than Setup's.
     // -> Promise of {key: {ok, text}}.
     function swerveTune(keys,names={}){const c=ch(),list=podsOf(c,steerOf(c)).filter(q=>keys.includes(q.key)&&q.steer&&!q.steer.motor).map(q=>names[q.key]&&names[q.key]!==q.steer.name?{...q,steer:{...q.steer,name:names[q.key]}}:q);told='';
-      return Promise.all(list.map(q=>tune(q,true).then(()=>{const x=podRec(q.key),ok=tuned(x)&&!runs.has(q.key);return [q.key,{ok,text:told.startsWith(q.label+':')?told.slice(q.label.length+2):ok?'':'It did not finish.'}];}))).then(Object.fromEntries);}
+      // ok only when this tune saved its final setting (a failure keeps the earlier or the quick one, x.pid.quick).
+      return Promise.all(list.map(q=>{const before=podRec(q.key).pid;return tune(q,true).then(()=>{const x=podRec(q.key),ok=tuned(x)&&x.pid!==before&&!x.pid.quick&&!runs.has(q.key);return [q.key,{ok,text:told.startsWith(q.label+':')?told.slice(q.label.length+2):ok?'':'It did not finish.'}];});})).then(Object.fromEntries);}
     return {refresh:paint,tune:tuneForGeneral,swerveTune,stopAll:()=>{stop();paint();},code:()=>{const more=opts.moreCode?.()||null;if(!checked()&&!more?.mechs&&!more?.lens)return null;const c=ch();return codeOf({ch:c,rec:rec(),links:links(),steer:steerOf(c),servos:positionServos(),config:opts.config?.()||'',date:new Date().toLocaleDateString('en-CA'),more});},
       // For the TeleOp tab: what the chassis part is written from, its controller mapping, and whether it steers its wheels.
       // turn: how the code turns on the spot, and for a Pinpoint alone that counts backwards, backwards (the autonomous takes its heading the other way round).

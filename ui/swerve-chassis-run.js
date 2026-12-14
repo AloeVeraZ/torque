@@ -176,7 +176,7 @@
     // simStraight: the simulated pods' angles when Set straight was pressed (the person turning them straight, in simulation).
     let run=null,asking=null,said='',sim=null,simLinkNow=null,popup=null,shown=false,liveTimer=0,simStraight=null;
     const P=()=>pairingApi(),C=()=>CF(),proj=()=>host.project(),fb=()=>feedback(host.realProject?.()||proj());
-    const rec=()=>{const p=proj(),c=p.calibration||(p.calibration={});return c.chassis||(c.chassis={});},podRec=k=>{const r=rec();r.pods??={};return r.pods[k]??={};};
+    const rec=()=>{const p=run?.project||proj(),c=p.calibration||(p.calibration={});return c.chassis||(c.chassis={});},podRec=k=>{const r=rec();r.pods??={};return r.pods[k]??={};};
     const kept=()=>rec().swerveRun||null,states=()=>run?.states||kept()?.rows||{};
     const pairs=()=>rec().pairing?.pairs||null;
     // The link the run drives: the robot's Torque Debug, or the simulated pods when no robot is connected.
@@ -189,7 +189,8 @@
     const servoRange=m=>m.steer?.range||servoTravel(host.realProject?.()||proj(),m.steer||{});
     const say=t=>{said=t;const el=box.querySelector('[data-swr-status]');if(el)el.textContent=t;};
     // A run ends when Stop is pressed, and on a robot when its readings stop (the hub's watchdog has stopped its outputs).
-    const stopped=()=>{if(!run||run.stop)return true;if(!host.sim()&&!host.debug()?.running?.()){run.stop=true;run.lost=true;send('X');if(asking){const a=asking;asking=null;a.res(null);}return true;}return false;};
+    // A robot plugged in or unplugged mid-run (simulation and the real robot swap) ends it too, so no answer lands on the other one.
+    const stopped=()=>{if(!run||run.stop)return true;const swapped=host.sim()!==run.sim;if(swapped||!host.sim()&&!host.debug()?.running?.()){run.stop=true;run.lost=swapped?'swap':true;send('X');if(asking){const a=asking;asking=null;a.res(null);}return true;}return false;};
     // Re-sends a power every 100 ms for ms milliseconds (Torque Debug lets a power go after 300 ms), then 0.
     async function pulse(lines,ms,off){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){for(const l of lines)send(l);await sleep(80);}for(const l of off)send(l);}
     // Holds a coaxial module at an angle from straight with Torque Debug's loop (DeckChassisCal.steerLoop), or a position servo there.
@@ -202,7 +203,7 @@
     async function settle(mods,deg,ms=2500){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){const v=link().values()||{};if(mods.every(m=>m.steer?.kind==='servo'||!m.encoder||Math.abs(wrapDeg(angleNow(m,v)-deg))<6))break;await sleep(80);}await sleep(250);}
     const wrapDeg=d=>wrap(d,360);
     // The student's answer to the question on screen.
-    function ask(q){return new Promise(res=>{asking={...q,res};paint();});}
+    function ask(q){return new Promise(res=>{asking={...q,res};paint();}).then(a=>stopped()?null:a);}
     function answer(v){const a=asking;asking=null;a?.res(v);paint();}
     // ---- the steps ----
     async function stepPair(f){const mods=f.modules.filter(m=>m.encoder),got=await measurePairing(link(),f.modules,P(),{stopped,config:host.config?.()?.xml||null,rawPorts:!host.sim(),say:(i,n,m)=>say(`Turning ${modWords(m)} a little to see which encoder moves (${i} of ${n})…`)});
@@ -370,14 +371,14 @@
     function keep(){const r=rec();r.swerveRun={at:new Date().toISOString(),sim:host.sim(),rows:JSON.parse(JSON.stringify(run.states))};save();}
     const save=()=>host.save();
     async function start(only=null){if(run)return;const f=fb();if(!f)return;popup=null;said='';const rows=rowsFor(f),prev=kept()?.rows||{};
-      run={stop:false,only,states:only?{...prev}:{},servo:{},diffMoved:{},session:null};if(!host.sim())host.needDebug?.(true);
+      run={stop:false,only,states:only?{...prev}:{},servo:{},diffMoved:{},session:null,sim:host.sim(),project:proj()};if(!host.sim())host.needDebug?.(true);
       if(!host.sim()&&!host.debug()?.running?.()){run=null;said='Torque Debug is not running on the robot yet. Wait until Calibrate says it is, then press it again.';return paint();}
       for(const row of rows)if(!only||row.id===only){if(row.skip)run.states[row.id]={state:'skipped',text:row.skip};else if(!only)delete run.states[row.id];}
       paint();
       try{for(const row of rows){if(run.stop)break;if(only&&row.id!==only)continue;if(row.skip||row.id==='results')continue;
           const why=blocked(row.id,run.states,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id),row.needs);if(why){run.states[row.id]={state:'blocked',text:why};if(only)break;continue;}
           run.now=row.id;run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
-          run.states[row.id]=run.stop?{state:'stopped',text:run.lost?'The robot stopped sending readings, so Torque stopped.':'Stopped.'}:out;keep();paint();}
+          run.states[row.id]=run.stop?{state:'stopped',text:run.lost==='swap'?(run.sim?'A robot was connected during the simulated run, so Torque stopped it. Press it again.':'The robot was disconnected during the run, so Torque stopped.'):run.lost?'The robot stopped sending readings, so Torque stopped.':'Stopped.'}:out;keep();paint();}
         if(!run.stop&&!only)run.states.results={state:'done'};
       }finally{send('X');const was=run;run=null;asking=null;if(was){if(was.stop)for(const [k,v] of Object.entries(was.states))if(v.state==='now')was.states[k]={state:'stopped',text:'Stopped.'};const r=rec();r.swerveRun={at:new Date().toISOString(),sim:host.sim(),rows:was.states};save();}
         said='';paint();if(was&&!was.stop&&!only)endPopup();}}

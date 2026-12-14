@@ -390,12 +390,15 @@ async function readCableHub(socket,view){
 // (Linux with no keyring), only until Torque quits. Never sent to a page or written to a log.
 const robotWifi={map:null,file:()=>path.join(app.getPath('userData'),'robot-wifi.json'),
   canSave:()=>safeStorage.isEncryptionAvailable()&&safeStorage.getSelectedStorageBackend?.()!=='basic_text',
-  load(){if(this.map)return this.map;this.map=new Map();
-    try{if(this.canSave())for(const [ssid,sealed] of Object.entries(JSON.parse(fs.readFileSync(this.file(),'utf8'))))this.map.set(ssid,safeStorage.decryptString(Buffer.from(sealed,'base64')));}catch{}
+  // sealed keeps every entry as read, so one that cannot be decrypted now is written back unchanged, not dropped.
+  load(){if(this.map)return this.map;this.map=new Map();this.sealed={};
+    try{if(this.canSave())this.sealed=JSON.parse(fs.readFileSync(this.file(),'utf8'))||{};}catch{}
+    for(const [ssid,sealed] of Object.entries(this.sealed))try{this.map.set(ssid,safeStorage.decryptString(Buffer.from(sealed,'base64')));}catch{}
     return this.map;},
   has(ssid){return this.load().has(ssid);},get(ssid){return this.load().get(ssid)||'';},
   set(ssid,password){const m=this.load();if(!ssid||typeof password!=='string'||!password||m.get(ssid)===password)return;m.set(ssid,password);
-    try{if(this.canSave())fs.writeFileSync(this.file(),JSON.stringify(Object.fromEntries([...m].map(([n,p])=>[n,safeStorage.encryptString(p).toString('base64')]))),{mode:0o600});}catch{}}};
+    try{if(!this.canSave())return;this.sealed[ssid]=safeStorage.encryptString(password).toString('base64');
+      const tmp=this.file()+'.tmp';fs.writeFileSync(tmp,JSON.stringify(this.sealed),{mode:0o600});fs.renameSync(tmp,this.file());}catch{}}};
 // The cable came out while Drive had the robot over it: Drive carries on over that robot's own Wi-Fi (the same network name and
 // password as the cable read). Where this computer is on another network, it joins the robot's once for each time the cable comes
 // out (robotWifi has the password), and usbRelink's next try finds the robot there. A hub still on the cable (its app restarting,

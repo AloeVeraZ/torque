@@ -6334,7 +6334,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       restore:(record,t)=>{
         const cal=project.calibration??={},progress=cal.tuningProgress?.['control-hub'];
         if(record.progress)for(const row of Object.values(record.progress.rows))row.hubKey=hubKey(t);
-        const merged=window.DeckHubTuningSync.merge(record,{config:t.config,progress:forHub(progress,t),runs:cal.runs},history);
+        const merged=window.DeckHubTuningSync.merge(record,{config:t.config,progress,runs:cal.runs},history);
         const runs=history.sanitize([...(cal.runs||[]).filter(r=>r.source!=='control-hub'),...merged.runs].sort((a,b)=>a.at.localeCompare(b.at)));
         if(JSON.stringify(merged.progress)===JSON.stringify(progress||null)&&JSON.stringify(runs)===JSON.stringify(cal.runs||[]))return;
         if(merged.progress)(cal.tuningProgress??={})['control-hub']=merged.progress;
@@ -6343,8 +6343,10 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     async function saveProgress(record,expectedTarget,ids=[]){
       if(expectedTarget!==calTargetKey())return;
       const cal=project.calibration??={};
-      (cal.tuningProgress??={})[progressSource()]=record;
-      const target=usbTuningTarget();
+      const target=usbTuningTarget(),stored=cal.tuningProgress?.[progressSource()],key=target&&hubKey(target);
+      // Rows loadProgress hid (measured on another hub or configuration) were never in record: keep them, don't delete them.
+      const hidden=key&&stored?.rows?Object.fromEntries(Object.entries(stored.rows).filter(([id,r])=>r.hubKey&&r.hubKey!==key&&!(id in record.rows))):{};
+      (cal.tuningProgress??={})[progressSource()]=Object.keys(hidden).length?{...record,rows:{...hidden,...record.rows}}:record;
       if(target&&progressSource()==='control-hub'&&ids.length){
         for(const id of ids)if(record.rows[id])record.rows[id].hubKey=hubKey(target);
         const rows=Object.fromEntries(ids.filter(id=>record.rows[id]).map(id=>[id,record.rows[id]]));
