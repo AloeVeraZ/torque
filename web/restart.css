@@ -1,0 +1,11 @@
+@layer system {
+  /* Keep Restart and the version in sight even in a landscape phone window.
+     The rest of the menu scrolls as one list and keeps keyboard navigation. */
+  #menu .web-menu-list + .menu-group {margin-top:3px;padding-top:3px;border-top:1px solid var(--line)}
+  @media (max-height:640px) {
+    #menu:not([hidden]) {display:flex;flex-direction:column;overflow:visible}
+    #menu .web-menu-list {overflow-y:auto;overscroll-behavior:contain}
+    #menu .web-menu-list + .menu-group, #menu-version {flex:none}
+  }
+  #web-reset-saved {overflow-wrap:anywhere}
+}

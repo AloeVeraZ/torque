@@ -3,10 +3,9 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
-const source=require('node:fs').readFileSync(require.resolve('../web/folder.js'),'utf8');
 let openFolder,findRecovery,FILE;
 test.before(async()=>{
-  ({openFolder,findRecovery,FILE}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64')));
+  ({openFolder,findRecovery,FILE}=await import('../web/folder.js'));
 });
 
 const PROJECT='deck-simulation-project-v2',LIBRARY='torque-web:robots',CAMERA='torque-camera';
@@ -45,7 +44,8 @@ function directory(name='Robot'){
     return entries.get(key);
   }
   return {
-    name,entries,
+    name,entries,keys:()=>entries.keys(),
+    async removeEntry(key){entries.delete(key);},
     async getFileHandle(key,{create=false}={}){
       if(this.revoked)throw new DOMException('Permission revoked','NotAllowedError');
       return lookup(key,create,()=>file());
@@ -305,4 +305,72 @@ test('reverting a failed edit clears the unfinished copy and newer formats are l
   assert.equal(await findRecovery(dir),null);
   handle.contents=JSON.stringify({...JSON.parse(before),torqueFolder:3});
   assert.equal(await findRecovery(dir),null);
+});
+
+function namedRobot(name='Comet',mass=12,model){
+  const data={robot:{mass},tuning:{speed:11},layouts:[{name:'Route A'}],model};
+  return JSON.stringify({...data,version:2,setupId:'robot-id',setupName:name,
+    setups:[{id:'robot-id',name,data}]});
+}
+test('standalone robot file carries CAD, tuning and routes, and rename keeps unrelated notes',async()=>{
+  const dir=directory(),team=await openFolder(dir,{create:true});
+  const modelBytes=bytes('glTF classroom CAD'),model={id:modelName(modelBytes)};
+  await team.putAsset('model:'+model.id,modelBytes);
+  team.storage.setItem(PROJECT,namedRobot('Comet',10,model));
+  await team.flush();
+  const sub=dir.entries.get('Comet');
+  const portable=JSON.parse(sub.entries.get('Robot.json').contents);
+  assert.equal(portable.torqueOwner,team.id);
+  assert.equal(portable.setupName,'Comet');
+  assert.equal(portable.deckSimulation,2);
+  assert.equal(portable.tuning.speed,11);
+  assert.equal(portable.layouts[0].name,'Route A');
+  assert.equal(atob(portable.modelData),'glTF classroom CAD');
+  assert.equal(portable.setups,undefined);
+  sub.entries.set('notes',file('Keep these'));
+  team.storage.setItem(PROJECT,namedRobot('Atlas',11,model));
+  await team.flush();
+  assert.equal(sub.entries.get('notes').contents,'Keep these');
+  assert.equal(sub.entries.has('Robot.json'),false);
+  assert.equal(JSON.parse(dir.entries.get('Atlas').entries.get('Robot.json').contents).robot.mass,11);
+  dir.entries.get('Torque models').entries.delete(model.id);
+  await assert.rejects(team.archive(()=>assert.fail('Incomplete CAD archive')),/CAD file is missing/);
+});
+test('an outside edit stops the checkpoint before a portable copy is overwritten',async()=>{
+  const dir=directory(),team=await openFolder(dir,{create:true});
+  team.storage.setItem(PROJECT,namedRobot());await team.flush();
+  const copy=dir.entries.get('Comet').entries.get('Robot.json');
+  const original=dir.entries.get(FILE).contents;
+  copy.contents='Another team member’s copy';
+  team.storage.setItem(PROJECT,namedRobot('Comet',20));
+  await assert.rejects(team.flush(),/on disk has changed/);
+  assert.equal(copy.contents,'Another team member’s copy');
+  assert.equal(dir.entries.get(FILE).contents,original);
+  assert.equal(await findRecovery(dir),null);
+});
+test('recovery reconciles a portable file on either side of an interrupted save',async()=>{
+  for(const stop of ['primary','portable']){
+    for(const action of ['recover','keep']){
+      const dir=directory(),team=await openFolder(dir,{create:true});
+      team.storage.setItem(PROJECT,namedRobot());await team.flush();
+      const copy=dir.entries.get('Comet').entries.get('Robot.json');
+      const handle=stop==='primary'?dir.entries.get(FILE):copy;
+      handle.readOnly=true;
+      team.storage.setItem(PROJECT,namedRobot('Comet',19));
+      await assert.rejects(team.flush(),{name:'NotAllowedError'});
+      handle.readOnly=false;
+      const recovery=await findRecovery(dir);
+      await recovery[action]();
+      const mass=action==='recover'?19:12;
+      assert.equal(JSON.parse(copy.contents).robot.mass,mass);
+      assert.equal(JSON.parse(dir.entries.get(FILE).contents).project.robot.mass,mass);
+      assert.equal(await findRecovery(dir),null);
+    }
+  }
+});
+test('choosing a shared robot folder does not create a nested workspace',async()=>{
+  const dir=directory();
+  dir.entries.set('Robot.json',file('Existing robot'));
+  await assert.rejects(openFolder(dir,{create:true}),/one robot/);
+  assert.deepEqual([...dir.entries.keys()],['Robot.json']);
 });

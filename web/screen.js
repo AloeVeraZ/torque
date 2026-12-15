@@ -1,12 +1,13 @@
-import {setupCapabilities} from './capabilities.js';
+import {capability,setupCapabilities} from './capabilities.js';
+import {permissionSteps,permissionDialog} from './device-permissions.js';
 import {setupArchive} from './archive.js';
 import {setupPackages} from './updates.js';
 const $=selector=>document.querySelector(selector);
 const hub=window.TorqueHub;
 export const offline=window.TorqueOffline;
-let retryDevice;
+let retryDevice,askAgain;
 async function usbLabel(){
-  if(!hub.supported)return;
+  if(!hub.supported||!capability('usb').available)return;
   const devices=await hub.devices().catch(()=>[]);
   $('#open-usb').lastChild.textContent=devices.length===1?'Check connected Hub':'Check USB';
 }
@@ -24,14 +25,22 @@ function showUSB(device,message,code){
     title.textContent=k;value.textContent=v;list.append(title,value);
   }
   dialog.querySelector('p').textContent=message;
+  const help=$('#web-usb-permission');
+  askAgain=code==='blocked';
+  help.hidden=!askAgain&&!['open','claim','read','configure'].includes(code);
+  const canAsk=!help.hidden&&permissionSteps(help,'usb');
   $('#web-release').hidden=code!=='busy';
-  $('#web-retry').hidden=!['busy','open','configure','read','claim','protocol','timeout','active','disconnected'].includes(code);
+  $('#web-retry').hidden=!canAsk&&!['busy','open','configure','read','claim','protocol','timeout','active','disconnected','interface'].includes(code);
   $('#web-choose').hidden=!device;
   if(!dialog.open)dialog.showModal();
 }
 let inspecting=false;
 export async function inspectUSB(reuse=true,expected){
   if(inspecting)return;
+  if(!capability('usb').available){
+    showUSB(null,'USB permissions are unavailable in this window.','blocked');
+    return;
+  }
   inspecting=true;
   const modal=$('#web-hub');
   for(const id of ['#web-choose','#web-retry','#rs-read'])$(id).disabled=true;
@@ -86,14 +95,15 @@ function setupRobotTools(){
 export function setupBrowserUI({app}){
   setupRobotTools();
   $('#welcome').insertAdjacentHTML('beforeend','<p class="hint" id="web-offline" role="status"></p>');
-  document.body.insertAdjacentHTML('beforeend',`<dialog id="web-hub" aria-labelledby="web-hub-title"><h2 id="web-hub-title">USB details</h2><dl></dl><p role="status"></p>
+  document.body.insertAdjacentHTML('beforeend',`<dialog id="web-hub" class="web-utility" aria-labelledby="web-hub-title"><h2 id="web-hub-title">USB details</h2><dl></dl><p role="status"></p>
+    <section id="web-usb-permission" hidden></section>
     <details id="web-release" hidden><summary>Release the Hub from ADB</summary>
       <p>On a computer with ADB installed, run <code>adb devices -l</code> in a terminal. Find the Control Hub’s transport ID. With a libusb backend, use <code>adb -t ID detach</code>, replacing ID with that number. Then select Try again.</p>
       <p>To return it to ADB later, use <code>adb -t ID attach</code>. On a managed computer, ask the administrator to check USB permissions.</p>
     </details>
     <form method="dialog" class="button-row"><button type="button" id="web-choose" class="secondary">Choose another Hub</button>
     <button type="button" id="web-retry" class="primary">Try again</button><button id="web-done" class="secondary">Done</button></form></dialog>`);
-  $('#web-retry').onclick=()=>void inspectUSB(true,retryDevice);
+  $('#web-retry').onclick=()=>void inspectUSB(!askAgain,retryDevice);
   $('#web-choose').onclick=()=>void inspectUSB(false);
   $('#other-connection').insertAdjacentHTML('afterend',`
     <details id="web-maintenance">
@@ -144,7 +154,7 @@ export function setupBrowserUI({app}){
   $('#rs-read').textContent='Check USB';
   $('#rs-read').onclick=()=>$('#open-usb').click();
   $('#rs-scan').hidden=true;
-  if(!hub.supported)$('#open-usb').hidden=$('#rs-read').hidden=true;
+  if(!hub.supported&&capability('usb').status!=='blocked')$('#open-usb').hidden=$('#rs-read').hidden=true;
   // Chrome reserves Ctrl/Cmd + digit for selecting tabs. Keep the two shortcuts
   // in sync with both help surfaces and let Chrome handle the robot tab itself.
   for(const list of [$('#menu-shortcuts-list'),$('#shortcuts-dialog')]){
@@ -169,7 +179,8 @@ export function setupBrowserUI({app}){
   $('#bug-form .hint').textContent='Save a copy with your notes and pictures to share later. Leave out names and passwords.';
   $('#bug-send').textContent='Save report';
   $('#menu-version').textContent='Torque '+app.version+' · Web';
-  $('#about-version').textContent='Torque '+app.version+' · Web';
+  const build=document.body.dataset.torqueBuild;
+  $('#about-version').textContent='Torque '+app.version+' · Web'+(build?' · Build '+build.slice(0,8):'');
   // Only show the download when this server actually has the portable ZIP.
   // Local installations and older static builds can omit it.
   const zip=new URL('Torque-Local.zip',location.href);
@@ -195,8 +206,15 @@ export function programmerButton(box,kind,notice){
   const paint=()=>button.textContent=transport.connected(kind)?'Disconnect':'Connect programmer';
   button.onclick=async()=>{
     button.disabled=true;
-    try{await transport[kind](transport.connected(kind)?'disconnect':'connect');}
-    catch(e){notice(e.message);}
+    const connect=!transport.connected(kind),key=axon?'hid':'serial';
+    try{await transport[kind](connect?'connect':'disconnect');}
+    catch(e){
+      if(connect){
+        permissionDialog(key,()=>{
+          if(button.isConnected&&button.getClientRects().length&&!transport.connected(kind))button.click();
+        },!capability(key).available||['SecurityError','NotAllowedError'].includes(e.cause?.name)?'':e.message);
+      }else notice(e.message);
+    }
     finally{button.disabled=false;paint();}
   };
   transport[axon?'onAxon':'onSwyft'](paint);

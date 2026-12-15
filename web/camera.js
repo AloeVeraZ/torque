@@ -1,4 +1,5 @@
 import {capability} from './capabilities.js';
+import {permissionDialog} from './device-permissions.js';
 import {zipSync, strToU8} from 'fflate';
 import {checkPrint, parseAddress, MjpegSplitter} from '../src/field-camera.cjs';
 import {makeFiles as print} from '../ui/field-camera-print.js';
@@ -172,6 +173,7 @@ async function piSettings(address,{width,height,fps}) {
 window.TorqueCamera = {
   // The renderer calls getUserMedia itself, which requests camera permission.
   cameraAccess:async () => capability('camera').available ? 'granted' : 'denied',
+  cameraPermissionHelp:retry=>permissionDialog('camera',retry),
   manualPi:true, piStatus, piStart, piStop, piAck, piSettings,
   onPiFrame(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   makeFiles, savePiFiles

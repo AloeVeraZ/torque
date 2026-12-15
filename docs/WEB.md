@@ -9,23 +9,34 @@ depend on browser capabilities, drivers and school policy.
 ## First start and offline use
 
 1. Open Torque while connected to its site. The browser begins downloading the app, including its physics and CAD workers, immediately. There is no installer or account.
-2. Select **Choose robot folder** to link a new or existing Torque folder on your device. Allow read and write access. If the browser offers **Open file…** instead, you can [import a robot](#on-a-phone-or-tablet). **Opt out** keeps a separate library in this browser profile. Torque remembers your choice.
+2. Select **Create robot folder**, name the folder and choose its location. Or select **Choose robot folder** to open an existing library. Allow read and write access when prompted. Torque remembers the folder. Browsers without folder access can [save in the browser](#on-a-phone-or-tablet).
 3. Wait for **Ready offline**, then bookmark the full address ending in `/torque/`. Reopen it in the same browser profile when working on the robot's Wi-Fi. Chrome may need renewed permission. Select **Open** beside your folder name to grant it again.
 
-The website checks for new builds at startup, when the browser reconnects or comes back into view and every 15 minutes while open. A downloaded update can take over when a single Drive tab is idle, with no open dialog or pending save. It waits while you work. Tabs using an older updater may need closing once.
+**Opt out** starts a temporary session. Changes disappear when you reload or close the tab. To keep a robot, choose **Setup → Save file…** before leaving.
+
+The website checks for new builds at startup, when the browser reconnects or comes back into view and every five minutes while open. Use **Apply update** on Drive or the welcome page. A downloaded update can take over when a single Drive or welcome tab is idle, with no open dialog or pending save. It waits while you work. If you still see an old version, finish saving, close other Torque tabs and open [Refresh Torque](https://aloeveraz.github.io/torque/refresh.html) in the remaining tab while online. This updates the app without resetting your data.
 
 On each launch Torque checks the list of cached files and requests missing ones with SHA-256 integrity checks. If offline setup fails, reconnect to the site and reopen Torque. The old service worker stays active if a download fails.
 
 ### On a phone or tablet
 
-If the browser lacks a [folder picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker), choose **Open file…** to import a Torque robot JSON from Files, or **Opt out** to start without a file. Both choices save edits on this device in the current browser. The original file stays unchanged. Choose **Setup → Save file…** after important edits to keep a backup outside the browser. Use **Setup → Open file…** to restore it. Clearing site data or [browser storage eviction](https://webkit.org/blog/14403/updates-to-storage-policy/) can erase browser-only projects. Avoid private tabs for work you want to keep.
+In Safari on iPhone or iPad and other browsers without a [folder picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker), **Create robot folder** makes a library inside this browser. **Choose robot folder** lets you select a robot’s `Robot.json` from Files to import a copy. Both choices save edits in this browser profile. The original file stays unchanged.
+
+Choose **Setup → Save file…** after important edits to keep a backup in Files. Use **Setup → Open file…** to restore it. A factory reset, clearing site data or [browser storage eviction](https://webkit.org/blog/14403/updates-to-storage-policy/) can erase browser-only projects. Avoid private tabs for work you want to keep.
 
 ### Restart or change folders
 
-To switch folders and keep your library, use **Drive → folder name → Change folder**. To start fresh, close other Torque tabs and choose **⋮ → Restart → OK**. This deletes Torque's browser-only robots, CAD, routes, preferences, saved addresses, local update file and remembered folder for this site, including earlier sessions. It returns to the first screen. Files in your chosen folder, downloads and the cached offline app stay in place.
+To switch folders and keep your library where it is, use **Drive → folder name → Change folder**.
+
+To start fresh, first download any browser-only robots you want to keep with **Setup → Save file…**. Close other Torque tabs. Open **⋮** and choose **Restart** below **Licenses and credits**, or use **Settings → About → Factory reset**. Choose **Cancel** to keep working or **OK** to reset.
+
+- **Linked folder** — Torque finishes saving, copies its files into a dated folder such as `reset/2026-12-15 09-07-06/` and checks the copies before removing the originals. Other files and previous backups stay in place. If a file has changed, access is denied or space runs out, check the error before retrying.
+- **Browser data** — Torque deletes browser-only robots, CAD, routes, preferences, saved addresses, the staged update file and the remembered folder for this site, including earlier sessions. Downloads and the cached offline app stay on the device. A browser-only library has no folder archive.
+- **After the reset** — The first screen shows where Torque put the backup. Choose the original folder to start fresh. To resume the previous session, use **Choose robot folder** and select the dated folder inside `reset`. To leave the backup untouched, copy the dated folder to a new location and open that copy.
 
 ## Robot folders
 
+- **Share one robot** — Each robot has a folder named after it, such as `Practice robot/Robot.json`. Send that folder or its `Robot.json`. The recipient can use **Setup → Open file…** to import the robot with its routes, settings and available CAD. Keep private models within your team. Use a unique name for each new robot. If a folder with that name already exists, choose another name.
 - **Torque.json** holds the saved robot list, Wi-Fi names, projects, routes, configurations, calibration and related settings. **Torque models** holds imported CAD by content hash. Keep **Torque autosave.json** with the JSON and models directory when copying the folder. App code runs from the site or its offline cache. Torque never runs code from this folder.
 - With folder storage, the browser remembers the chosen directory handle. Changes to the library and project are written to disk. The browser still keeps its own appearance, controller preferences, update package and file grants. A previously used browser library is left intact. Uncheck **Copy this browser’s robots into a new folder** to start empty. Existing folders take precedence over that option.
 - On Drive, select the folder name for its location and **Change folder**. The same control is under **Settings → Saved robots → Robot folder**. Allow an in-progress save to finish before closing the tab. **Setup → Save file** makes a separate project file.
@@ -61,6 +72,8 @@ hover over a card to see why it is unavailable. You can’t add parts from
 this preview. Existing projects keep their saved mechanisms.
 
 ## Starter Mecanum CAD
+
+The built-in **Starter Mecanum demo** refreshes with each website build, including its setup, calibration and simulation examples. Routes you added to the demo stay with it. Student robots, imports and clones keep their own settings and routes. Clone the demo before customizing its chassis.
 
 Open **Setup → Robot** and select **Starter Mecanum demo**. For an editable copy,
 right-click the robot name, choose **Clone**, and press Enter. In **Mechanisms → Chassis**,

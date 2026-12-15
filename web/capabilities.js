@@ -20,9 +20,14 @@ export function capability(key, env = globalThis) {
       return result('blocked', 'Blocked by site policy. Open Torque directly or ask the site administrator to allow ' + key + ' access.');
   } catch { /* Policy introspection is optional. */ }
   try {
-    if (typeof method(env.navigator, env.window) !== 'function')
+    if (typeof method(env.navigator, env.window) !== 'function') {
+      const nav=env.navigator;
+      if (['usb','hid','serial'].includes(key) &&
+          (/iPhone|iPad|iPod/.test(nav.userAgent)||nav.platform==='MacIntel'&&nav.maxTouchPoints>1))
+        return result('missing','iPhone and iPad browsers cannot connect directly to USB devices. Use Chrome on a computer or Chromebook.');
       return result('missing', key === 'folder' ? 'Unavailable. Use downloads instead.' :
         'Unavailable in this browser. Try a current desktop version of Chrome or Edge.');
+    }
   } catch {
     return result('blocked', 'The browser blocked access. Check site permissions for Torque.');
   }

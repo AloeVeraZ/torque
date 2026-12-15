@@ -7,7 +7,7 @@ const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node
 const {serve}=require('../tools/web.cjs');
 const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/strict'),path=require('node:path');
 (async()=>{
-  const server=serve(undefined,0);
+  const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);
   await new Promise(resolve=>server.once('listening',resolve));
   const url='http://127.0.0.1:'+server.address().port+'/torque/';
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'torque-folders-'));
@@ -19,10 +19,15 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await isolate(ctx,url);
     await ctx.addInitScript(()=>{
       window.picks=0;
-      window.showDirectoryPicker=async()=>{
+      if(!sessionStorage.noPicker)window.showDirectoryPicker=async options=>{
         window.picks++;
         if(window.cancelPick)throw new DOMException('Cancelled','AbortError');
-        return (await navigator.storage.getDirectory()).getDirectoryHandle('Team 101',{create:true});
+        const root=await navigator.storage.getDirectory();
+        if(options.id==='torque-create'){
+          await root.getDirectoryHandle('Team 200',{create:true});
+          return root;
+        }
+        return root.getDirectoryHandle('Team 101',{create:true});
       };
       window.teamDir=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('Team 101');
       window.teamText=async()=> (await (await (await teamDir()).getFileHandle('Torque.json')).getFile()).text();
@@ -52,6 +57,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
   try{
     await visit();
     await p.locator('#web-folder-pick').waitFor();
+    assert.deepEqual(await p.locator('#web-folder-actions button:visible').allTextContents(),['Create robot folder','Choose robot folder','Opt out']);
     await p.waitForFunction(()=>document.querySelector('#web-cache-note').textContent==='Ready offline');
     await shot('first-boot');
     await p.setViewportSize({width:360,height:640});await shot('first-boot-narrow');
@@ -60,8 +66,22 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await p.evaluate(()=>{window.cancelPick=true;});
     await click('#web-folder-pick');await p.waitForFunction(()=>!document.querySelector('#web-folder-pick').disabled);
     assert.equal(await p.evaluate(()=>!!window.deck),false);
+    await click('#web-browser-store');
+    await p.fill('#web-create-name','Team 101');await click('#web-create-confirm');
+    await p.locator('#web-create-confirm:enabled').waitFor();
+    assert.ok(await p.locator('#web-create[open]').isVisible());
     await p.evaluate(()=>{window.cancelPick=false;});
-    await click('#web-folder-pick');await drive();
+    await p.fill('#web-create-name','team 200');await click('#web-create-confirm');
+    await p.locator('#web-create-error').filter({hasText:'name is taken'}).waitFor();
+    await shot('create-duplicate');
+    await p.fill('#web-create-name','Team 101');await click('#web-create-confirm');await drive();
+    assert.ok(await p.evaluate(async()=>window.TorqueWorkspace.dir.isSameEntry(await teamDir())));
+    assert.ok(await p.evaluate(async()=>{
+      const root=await navigator.storage.getDirectory();
+      for await(const name of root.keys())if(name==='Torque.json'||name==='team 200')return false;
+      for await(const name of (await root.getDirectoryHandle('Team 200')).keys())return false;
+      return true;
+    }));
     await click('#manage-robots');await add('Test robot','Network test');
     await done();
     const library=await p.evaluate(async()=>JSON.parse(await teamText()).robots.robots);
@@ -109,7 +129,11 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
 
     // Leave a damaged folder untouched. Migrate a separate browser library
     // into a new location, with real FileSystemFileHandle reads and writes.
-    await click('#web-browser-store');await drive();await click('#manage-robots');
+    await p.evaluate(()=>{sessionStorage.noPicker='yes';});await p.reload();
+    await p.locator('#web-project-pick').waitFor();
+    await click('#web-browser-store');await drive();
+    await p.evaluate(()=>{delete sessionStorage.noPicker;});await p.reload();await drive();
+    await click('#manage-robots');
     await add('From this browser','Imported network');
     await click('#web-folder-settings');await click('#web-folder-change');
     await p.locator('#web-folder-pick').waitFor();
@@ -131,7 +155,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     assert.deepEqual(loaded,[1,2,3,4]);
     assert.equal(await p.evaluate(()=>window.picks),0);
     assert.deepEqual(errors,[]);
-    console.log('PASS: cold local folder launch, cancelled selection, saved robot and project, network handoff, permission renewal, external edits, bad data, switching folders, migrating a browser library and loading CAD bytes.');
+    console.log('PASS: created a named subfolder, blocked duplicate names, cancelled selection, saved robot and project, network handoff, permission renewal, external edits, bad data, switching folders, migrating a browser library and loading CAD bytes.');
   }catch(e){
     if(p&&!p.isClosed()){
       await shot('folder-failure').catch(()=>{});

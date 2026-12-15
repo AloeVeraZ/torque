@@ -175,6 +175,7 @@ public class MyAuto implements DeckAutonomous {
     return {id:raw.id,name:String(raw.name||'Robot model').slice(0,120),units:['in','mm','cm','m'].includes(raw.units)?raw.units:'in',front,top:front[1]===top[1]?(front[1]==='z'?'+x':'+z'):top,source:raw.source==='step'?'step':'mesh',...(parts.length?{parts}:{}),...(raw.autoSize===true?{autoSize:true}:{}),...(raw.bodyChassis===true?{bodyChassis:true}:{}),...(typeof raw.drivetrain==='string'&&Object.hasOwn(C.drives,raw.drivetrain)?{drivetrain:raw.drivetrain}:{}),...(Array.isArray(raw.entered)?{entered:raw.entered.filter(k=>['mass','wheel','rpm'].includes(k))}:{})};
   }
   const browserStore=api.web&&!window.TorqueWorkspace;
+  const webBuild=api.web&&document.body.dataset.torqueBuild,starterSlot='preset:startermecanum';
   const savedProject=robotStore.getItem(KEY);
   const storedProject=browserStore?(savedProject??robotStore.getItem(OLD_KEY)):(savedProject||robotStore.getItem(OLD_KEY));
   // Each setup has one field, BIOBUZZ or an empty field; everything else is a setup of its own. A setup saved with more
@@ -186,7 +187,31 @@ public class MyAuto implements DeckAutonomous {
   function starterDemo(){const P=window.DeckPresetRobots,id='startermecanum';if(!P?.has(id)||!MECH.PRESETS[id])return null;
     const d=defaults(),demo=cleanLayout({...P.layout(id),id:'preset-'+id}),name=`${MECH.PRESETS[id].name} demo`;Object.assign(d,P.apply(id,d,C));
     d.tuning={...d.tuning,maxPathSpeed:1,powerSet:true};d.model=null;d.layouts=[demo];d.active=demo.id;d.setupDone=true;d.setupName=name;
-    const {setups,...data}=JSON.parse(JSON.stringify(d));return {...data,setups:[{id:'preset:'+id,name,data}],setupId:'preset:'+id,setupName:name};}
+    d.setupId=starterSlot;
+    if(webBuild){
+      d.demoBuild=webBuild;
+      // A demo saved beside a student's active robot must already have the same
+      // kit and extra routes it would have after opening it in Setup.
+      setKitModel(d,P.ROBOTS[id].cad);
+      for(const r of P.more(id))d.layouts.push(cleanLayout({...r.layout,id:demo.id+'-'+r.key}));
+    }
+    const {setups,...data}=JSON.parse(JSON.stringify(d));return {...data,setups:[{id:starterSlot,name,data}]};}
+  function refreshStarter(raw){
+    if(!webBuild||!raw?.robot)return raw;
+    // Only this reserved slot follows a release. Copies, imports and student
+    // robots can share its name, kit or model and must never be matched by them.
+    const bank=Array.isArray(raw.setups)?raw.setups:[],saved=bank.find(s=>s?.id===starterSlot);
+    const current=raw.setupId===starterSlot,previous=current?raw:saved?.data;
+    if(!previous||previous.demoBuild===webBuild)return raw;
+    const fresh=starterDemo()?.setups[0];if(!fresh)return raw;
+    // Routes students added to the demo are theirs, even on the read-only kit.
+    if(Array.isArray(previous.layouts)){
+      fresh.data.layouts.push(...previous.layouts.filter(l=>typeof l?.id==='string'&&!l.id.startsWith('preset-')));
+      if(fresh.data.layouts.some(l=>l.id===previous.active))fresh.data.active=previous.active;
+    }
+    const setups=saved?bank.map(s=>s===saved?fresh:s):[...bank,fresh];
+    return {...(current?fresh.data:raw),setups};
+  }
   // Torque opens mecanum and every swerve (the offered ones and the motor-steered ones saved before, which still work);
   // a tank, X-drive or kiwi robot is kept in the list but not opened.
   function chassisProblem(data){const drive=data?.robot?.drivetrain;
@@ -211,7 +236,7 @@ public class MyAuto implements DeckAutonomous {
     const bank=raw.setups.filter(s=>s&&typeof s==='object'),mine=bank.find(s=>s.id===raw.setupId);
     return {...(mine?mine.data:raw),setups:bank,setupId:raw.setupId,setupName:raw.setupName};}
   let project,unreadable=false;
-  try{let raw=storedProject?oneField(JSON.parse(storedProject)):fixtureRun?window.DeckTestRobot?.setup()??null:starterDemo();
+  try{let raw=storedProject?refreshStarter(oneField(JSON.parse(storedProject))):fixtureRun?window.DeckTestRobot?.setup()??null:starterDemo();
     // In browser storage the startup save must never replace an unreadable project with defaults.
     if(browserStore&&storedProject!=null&&(!storedProject||!raw?.robot||typeof raw.robot!=='object'||Array.isArray(raw.robot)||!Object.keys(raw.robot).length))throw Error('Invalid stored robot');
     const problem=chassisProblem(raw);if(problem){const {setups=[],...data}=raw,bank=setups.slice();
@@ -250,11 +275,13 @@ public class MyAuto implements DeckAutonomous {
   // Everything in a setup (fields with their plans, robot, mechanisms, controller, program and run settings) is saved together.
   function save(){const note=$('#sim-saved');queueMicrotask(kitCadChanged);recordPlan();keepImuSource();recordRobot();if(project.model)project.needsCad=false;
     try{const entry={id:project.setupId,name:project.setupName,data:snapshot()},i=project.setups.findIndex(s=>s.id===entry.id);if(i<0)project.setups.push(entry);else project.setups[i]=entry;
+      if(webBuild&&entry.id===starterSlot)entry.data.demoBuild=webBuild;
       if(unreadable)throw Error('Autosave paused. The original project could not be read.');
       robotStore.setItem(KEY,JSON.stringify(project));
       if(browserStore)window.TorqueStorageUI.projectError(null);
       if(note)delete note.dataset.folder;
       if(note&&fileSaveNotes.has(project.setupId)){const state=fileSaveNotes.get(project.setupId);note.textContent=state.message;note.classList.toggle('failed',state.failed);}
+      else if(note&&api.web&&window.TorqueTemporary){note.textContent='Temporary session · Changes won’t be saved';note.classList.remove('failed');}
       else if(note&&api.web&&window.TorqueWorkspace){note.dataset.folder='';window.TorqueStorageUI.display();}
       else if(note){note.textContent=`Saved automatically · ${new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`;note.classList.remove('failed');}return true;}
     catch(error){
@@ -1985,7 +2012,7 @@ public class MyAuto implements DeckAutonomous {
     if(presetPicking&&!project.robotPreset){presetPicking=false;presetPanel();setupSteps();return;}if(builtin(project.setupId))return void customizeBuiltin();if(project.robotPreset)void restoreCustom();};
   for(const b of $$('[data-preset-customize]'))b.onclick=()=>{if(builtin(project.setupId))return void customizeBuiltin().then(()=>showSetupStep('robot'));customRobot();showSetupStep('robot');};
   for(const b of $$('[data-preset-plan]'))b.onclick=()=>{const held=setupGate();if(held&&held!=='field')return showSetupStep(held);openSimulate('plan');void setView('2d');};
-  // A robot file from an older version (Save robot to file, before setup files held the robot) loads into this setup.
+  // Desktop legacy robot files load into this setup. Web imports always get their own setup.
   async function loadRobotFile(file,raw){
       const next=sanitize({...snapshot(),controller:raw.controller,robot:raw.robot,sensors:raw.sensors,imuSource:raw.imuSource,timing:raw.timing,mechanisms:raw.mechanisms,kinematics:raw.kinematics,model:raw.model,robotPreset:null});
       for(const k of ['controller','robot','sensors','imuSource','timing','mechanisms','kinematics'])project[k]=next[k];project.robotPreset=null;project.model=null;model=null;
@@ -3140,11 +3167,14 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
           sensed[key]={...a,part:kit[key].part,x:kit[key].x,y:kit[key].y,z:kit[key].z};
       }
     }
-    project.model=null;project.robot.appearance=cad;
-    const rig=project.kinematics;
-    project.kinematics=window.DeckKinematics.sanitize(api.web?{...rig,model:null,joints:rig.joints.filter(j=>
-      !(j.source==='metadata'&&j.drive?.signal==='wheel'&&j.parts?.some(p=>String(p).startsWith('Starter Mecanum/Chassis/'))))}:{});
+    setKitModel(project,cad);
     save();robotPanel();mechanismsPanel();
+  }
+  function setKitModel(data,cad){
+    data.model=null;data.robot.appearance=cad;
+    const rig=data.kinematics;
+    data.kinematics=window.DeckKinematics.sanitize(api.web?{...rig,model:null,joints:rig.joints.filter(j=>
+      !(j.source==='metadata'&&j.drive?.signal==='wheel'&&j.parts?.some(p=>String(p).startsWith('Starter Mecanum/Chassis/'))))}:{});
   }
   // Each preset robot is a saved setup of its own ("Starter Mecanum"), built in: it cannot be deleted or renamed, and
   // opens on its demo route, optimized, ready to run. Clone one to change it freely.
@@ -3160,6 +3190,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       const stops=pins=>JSON.stringify((pins||[]).map(q=>[q.x,q.y,q.action||'',q.wait||0])),fresh=have&&P.has(id)?cleanLayout({...P.layout(id),id:presetLayoutId(id)}):null;
       if(fresh&&(project.setupId===have.id?project:have.data)){const d=project.setupId===have.id?project:have.data,ls=Array.isArray(d.layouts)?d.layouts:[],l=ls.find(x=>x.id===fresh.id);if(!l||stops(l.pins)!==stops(fresh.pins)){d.layouts=l?ls.map(x=>x.id===fresh.id?fresh:x):[fresh,...ls];if(!l||!ls.some(x=>x.id===d.active))d.active=fresh.id;d.tuning={...d.tuning,maxPathSpeed:1,powerSet:true};const m=P.apply(id,d,C).mechanisms;d.mechanisms=m;if(d===project&&project.active===fresh.id){info=null;void switchLayout(fresh.id);}added=true;}}
       others(id);if(!P.has(id)||have||project.setups.length>=20)continue;
+      if(webBuild&&'preset:'+id===starterSlot){project.setups.push(starterDemo().setups[0]);added=true;continue;}
       const d=defaults(),demo=cleanLayout({...P.layout(id),id:presetLayoutId(id)});Object.assign(d,P.apply(id,d,C));d.tuning={...d.tuning,maxPathSpeed:1,powerSet:true};d.model=null;d.layouts=[demo];d.active=demo.id;d.setupDone=true;d.setupName=`${MECH.PRESETS[id].name} demo`;
       const {setups,...data}=JSON.parse(JSON.stringify(d));project.setups.push({id:'preset:'+id,name:`${MECH.PRESETS[id].name} demo`,data});added=true;others(id);}
     if(added){save();setupPanel();presetPanel();}}
@@ -3525,10 +3556,25 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       // Check the selected setup before defaults can turn an incomplete file into a new robot.
       if(api.web&&(robotOnly||raw.deckSimulation===2)&&(!data.robot||typeof data.robot!=='object'||Array.isArray(data.robot)||!Object.keys(data.robot).length))
         throw Error('This file is missing the robot setup. Choose another copy saved from Setup.');
-      const problem=chassisProblem(data);if(problem)throw Error(problem);if(robotOnly)return loadRobotFile(file,raw);
+      const problem=chassisProblem(data);if(problem)throw Error(problem);if(robotOnly&&!api.web)return loadRobotFile(file,raw);
+      // A transferred Robot.json carries its name inside. Import as a new robot
+      // and never bind checkpoints to the sender's managed file.
+      const managed=api.web&&(typeof raw.torqueOwner==='string'||/^robot\.json$/i.test(file.name));
+      let linkFile=file.openToken&&!managed&&!robotOnly;
+      let name=managed&&typeof raw.setupName==='string'?raw.setupName:file.name.replace(/\.json$/i,'').slice(0,40);
+      if(api.web){
+        if(project.setups.length>=20)throw Error('You can have up to 20 robots. Save a robot to a file before removing it.');
+        if(!await refreshSetupNames())return;
+        if(setupNameProblem(name)){
+          name=await askSetupName('Name the imported robot','Import robot',name);
+          if(!name)return;
+          // A renamed import is a copy. Keep the existing robot's file link.
+          linkFile=false;
+        }
+      }
       const next=sanitize(data);await unpackCad(raw,next);unpackDevices(raw);
-      clearRun();save();const bank=project.setups,active=next.active;for(const l of next.layouts){const old=l.id;l.id=newId();if(old===active)next.active=l.id;}next.export.keep=false;next.setupId=newId();next.setupName=file.name.replace(/\.json$/i,'').slice(0,40);next.setups=bank;
-      if(file.openToken){await api.simFile('project-bind',{setupId:next.setupId,openToken:file.openToken});fileSaveNote(next.setupId,'Opened '+file.name,false,file.name);}
+      clearRun();save();const bank=project.setups,active=next.active;for(const l of next.layouts){const old=l.id;l.id=newId();if(old===active)next.active=l.id;}next.export.keep=false;next.setupId=newId();next.setupName=name;next.setups=bank;
+      if(linkFile){await api.simFile('project-bind',{setupId:next.setupId,openToken:file.openToken});fileSaveNote(next.setupId,'Opened '+file.name,false,file.name);}
       project=next;model=null;save();refreshAll();await switchLayout(project.active);await placeModel();status('#start-status',`Opened ${file.name}.`);
   }
   // Saved setups. Each one holds its fields (with their planned routes), robot, mechanisms, controller,
@@ -3619,13 +3665,43 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function openSetupAt(){flowChosen=true;const resume=!project.setupDone;setupStep=resume&&project.setupStep||'robot';if(stepHidden(setupStep))setupStep=SETUP_ORDER.find(s=>!stepHidden(s))||'robot';flowStep=setupStep;setupStepPanel();flowMarks();if(!resume)project.setupFocus='';if(!setupShown)void api.page?.('setup');}
   function resumePlace(){const id=!project.setupDone&&project.setupFocus;if(!id)return;
     setTimeout(()=>{const el=document.getElementById(id);if(!el||!el.closest(`[data-setup-page=${setupStep}]`)||el.closest('[hidden]'))return;for(let d=el.closest('details');d;d=d.parentElement?.closest('details'))d.open=true;el.scrollIntoView({block:'center'});el.focus({preventScroll:true});},150);}
+  function setupNameProblem(name,id){
+    const key=api.web?api.setupNameKey:value=>value;
+    if(project.setups.some(s=>s.id!==id&&key(s.name)===key(name)))return 'A robot already has this name. Choose a different name.';
+    return api.web?api.setupNameProblem(name,id):'';
+  }
+  async function refreshSetupNames(){
+    try{await window.TorqueWorkspace?.refreshNames();return true;}
+    catch{setupNotice('Torque could not check your robot folder. Reconnect the drive and try again.');return false;}
+  }
+  function askSetupName(title,action,initial,id){
+    return api.askSetupName({title,action,initial,validate:name=>setupNameProblem(name,id)});
+  }
+  function freeSetupName(source){
+    if(source){
+      // Legacy names may contain characters a folder cannot use. Fall back to
+      // a plain numbered suggestion if no copy name can be used.
+      const base=source.name.slice(0,32).trim();
+      for(let n=1;n<=99;n++){
+        const candidate=base+(n===1?' copy':' copy '+n);
+        if(!setupNameProblem(candidate))return candidate;
+      }
+    }
+    let n=1;while(setupNameProblem('Robot '+n))n++;return 'Robot '+n;
+  }
   // Keep the original when a built-in robot is customized, and give each copy its own field IDs.
   async function cloneSetup(id,rename=true){
     save();if(project.setups.length>=20)return status('#start-status','You can have up to 20 robots.');const source=project.setups.find(s=>s.id===id);if(!source)return;const problem=chassisProblem(source.data);if(problem)return setupNotice(problem);if(!keepVirtualDraft())return;
-    const names=new Set(project.setups.map(s=>s.name)),base=source.name.slice(0,32);let name=`${base} copy`;for(let n=2;names.has(name);n++)name=`${base} copy ${n}`;
+    if(window.TorqueWorkspace&&!await refreshSetupNames())return;
+    let name=freeSetupName(source);
+    if(rename&&window.TorqueWorkspace){
+      name=await askSetupName('Name the copy','Create copy',name);
+      if(!name)return;
+      rename=false;
+    }
     // The copy gets its own field ids, so it never updates the original's kept export file.
     const data=JSON.parse(JSON.stringify(source.data));delete data.tuningId;for(const l of data.layouts||[]){const old=l.id;l.id=newId();if(data.active===old)data.active=l.id;}if(data.export)data.export.keep=false;
-    const entry={id:newId(),name,data};project.setups.splice(project.setups.indexOf(source)+1,0,entry);
+    const entry={id:newId(),name,data};data.setupId=entry.id;data.setupName=name;project.setups.splice(project.setups.indexOf(source)+1,0,entry);
     // A demo's copy is a robot of your own: everything on it can be changed (its CAD is made when the copy opens).
     await switchSetup(entry.id);if(project.setupId!==entry.id)return;if(builtin(id)){customRobot();setupSteps();}status('#start-status',`Cloned “${source.name}”. You are editing the copy; the original is unchanged.`);if(rename)renameSetup();return entry.id;
   }
@@ -3633,9 +3709,28 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(project.setups.length<2||builtin(id))return;if(id!==project.setupId){project.setups=project.setups.filter(s=>s.id!==id);save();setupPanel();return;}
     clearRun();const bank=project.setups.filter(s=>s.id!==id);project=sanitize(compatibleSetup(bank));model=null;save();setupPanel();openSetupAt();void switchLayout(project.active).then(()=>{refreshAll();resumePlace();});
   }
-  async function newSetup(){if(!keepVirtualDraft())return false;clearRun();keepPlace();save();if(project.setups.length>=20){status('#start-status','You can have up to 20 robots.');return false;}const next=defaults(),bank=project.setups,names=new Set(bank.map(s=>s.name));let n=1;while(names.has(`Robot ${n}`))n++;next.setupName=`Robot ${n}`;next.needsCad=true;next.robot=C.robot({...next.robot,appearance:'plain',wiring:window.DeckWiring.setHub(next.robot.wiring,'expansion',false)},next.controller);next.setups=bank;project=next;save();setupPanel();model=null;modelPreview?.dispose();modelPreview=null;modelUi();openSetupAt();await switchLayout(project.active);refreshAll();return true;}
-  $('#sim-setup-new').onclick=async()=>{if(await newSetup())renameSetup();};
-  function renameSetup(){const input=document.createElement('input'),sel=$('#sim-setup')?.offsetParent?$('#sim-setup'):$('#sim-active-setup>button');input.value=project.setupName;input.maxLength=40;input.setAttribute('aria-label','Setup name');sel.hidden=true;sel.after(input);input.focus();input.select();let done=false;const finish=keep=>{if(done)return;done=true;if(keep&&input.value.trim())project.setupName=input.value.trim();input.remove();sel.hidden=false;save();setupPanel();};input.onblur=()=>finish(true);input.onkeydown=e=>{if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false);};}
+  async function newSetup(){
+    if(!keepVirtualDraft())return false;
+    if(project.setups.length>=20){setupNotice('You can have up to 20 robots.');return false;}
+    if(window.TorqueWorkspace&&!await refreshSetupNames())return false;
+    const name=window.TorqueWorkspace?await askSetupName('New robot','Create robot',freeSetupName()):freeSetupName();
+    if(!name)return false;
+    clearRun();keepPlace();save();
+    const next=defaults();next.setupName=name;next.needsCad=true;
+    next.robot=C.robot({...next.robot,appearance:'plain',wiring:window.DeckWiring.setHub(next.robot.wiring,'expansion',false)},next.controller);
+    next.setups=project.setups;project=next;save();setupPanel();model=null;modelPreview?.dispose();modelPreview=null;modelUi();openSetupAt();
+    await switchLayout(project.active);refreshAll();return true;
+  }
+  async function addSetup(){if(await newSetup()&&!window.TorqueWorkspace)renameSetup();}
+  $('#sim-setup-new').onclick=addSetup;
+  async function renameSetup(){
+    if(api.web){
+      const id=project.setupId;
+      const name=await askSetupName('Rename robot','Rename',project.setupName,id);
+      if(name&&project.setupId===id&&project.setupName!==name){project.setupName=name;save();setupPanel();}
+      return;
+    }
+    const input=document.createElement('input'),sel=$('#sim-setup')?.offsetParent?$('#sim-setup'):$('#sim-active-setup>button');input.value=project.setupName;input.maxLength=40;input.setAttribute('aria-label','Setup name');sel.hidden=true;sel.after(input);input.focus();input.select();let done=false;const finish=keep=>{if(done)return;done=true;if(keep&&input.value.trim())project.setupName=input.value.trim();input.remove();sel.hidden=false;save();setupPanel();};input.onblur=()=>finish(true);input.onkeydown=e=>{if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false);};}
   // Deleting cannot be undone, so it always asks first, naming the setup; "No" is focused so Enter keeps it.
   const confirmDeleteSetup=id=>new Promise(resolve=>{
     const entry=project.setups.find(s=>s.id===id);if(!entry||project.setups.length<2||builtin(id))return resolve(false);const d=$('#sim-setup-delete-confirm');
@@ -3736,7 +3831,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   steps.after(activeSetup);
   activeSetup.querySelector('button').onclick=()=>showActiveList($('#sim-active-setup-list').hidden);
   $('#sim-active-setup-list').onclick=e=>{const act=e.target.closest('[data-active-act]')?.dataset.activeAct,b=e.target.closest('[data-setup-id]');if(!act&&!b)return;showActiveList(false);
-    if(act==='edit')return showSetupStep(project.setupStep||'robot');if(act==='new')return void newSetup().then(made=>{if(made)renameSetup();});
+    if(act==='edit')return showSetupStep(project.setupStep||'robot');if(act==='new')return void addSetup();
     activeSetup.querySelector('button').focus();void pickSetup(b.dataset.setupId);};
   $('#sim-active-setup-list').onkeydown=e=>{if(cycle($$('#sim-active-setup-list button'),e))return;if(e.key==='Escape'){showActiveList(false);activeSetup.querySelector('button').focus();}};
   const liveStatus=document.createElement('button');liveStatus.id='sim-live-status';liveStatus.type='button';liveStatus.className='sim-live-status';liveStatus.hidden=true;activeSetup.after(liveStatus);

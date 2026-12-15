@@ -1,26 +1,30 @@
 // Register once during startup. Drive reuses this state after replacing the welcome page.
 const saving='Saving Torque for offline use…';
-const waiting='Update ready. Finish your work, close other Torque tabs and leave Drive idle for a few seconds.';
+const waiting='Update ready. Close other Torque tabs, then apply the update or leave Drive idle for a few seconds.';
 const failed='Torque couldn’t save all its offline files. Check site storage and reconnect to try again.';
 let registration, starting, status='', saved=false, checking=true;
 let lastInput=Date.now(),pending,notified,applying=false,refreshing;
 
-function idle(){
-  return document.visibilityState==='visible'&&document.hasFocus()&&Date.now()-lastInput>=5000&&
-    document.querySelector('#connect-view:not([hidden])')&&document.querySelector('#web-storage-label')&&
-    !document.querySelector('#web-welcome,dialog[open],#menu:not([hidden]),#wifi-popover:not([hidden]),#web-choose:disabled,#web-save-error:not([hidden]),input:focus,textarea:focus,select:focus,[contenteditable]:focus')&&
-    !window.TorqueWorkspace?.dirty;
+function idle(manual=false){
+  if(window.TorqueTemporary||document.visibilityState!=='visible'||!document.hasFocus()||
+     !manual&&Date.now()-lastInput<5000||window.TorqueWorkspace?.dirty||
+     document.querySelector('dialog[open],#web-save-error:not([hidden]),input:focus,textarea:focus,select:focus,[contenteditable]:focus'))return false;
+  // A picker, recovery prompt or temporary session must never be interrupted.
+  if(document.querySelector('#web-welcome'))return !!document.querySelector('#web-folder-actions:not([hidden])')&&
+    !document.querySelector('#web-folder-actions button:disabled,#web-restore:not([hidden])');
+  return document.querySelector('#connect-view:not([hidden])')&&document.querySelector('#web-storage-label')&&
+    !document.querySelector('#menu:not([hidden]),#wifi-popover:not([hidden]),#web-choose:disabled');
 }
 
 // Ask only the waiting worker. It checks the cache and counts the in-scope
 // clients, then asks this tab one last time before replacing the controller.
-function tryUpdate(){
+function tryUpdate(manual=false){
   const worker=registration.waiting;
   if(!worker||applying)return;
-  if(!idle()){
+  if(!idle(manual)){
     if(notified!==worker&&window.toast&&!document.querySelector('#web-welcome')){
       notified=worker;
-      window.toast(waiting);
+      window.toast(window.TorqueTemporary?'Update ready. Download your work before reopening Torque.':'Update ready. Finish your work and open Drive to apply it.');
     }
     return;
   }
@@ -35,14 +39,14 @@ function tryUpdate(){
     applying=false;
   }
   function changed(){
-    const reload=accepted&&navigator.serviceWorker.controller===worker&&idle();
+    const reload=accepted&&navigator.serviceWorker.controller===worker&&idle(manual);
     finish();
     if(reload)location.reload();
   }
   const timeout=setTimeout(finish,10000);
   navigator.serviceWorker.addEventListener('controllerchange',changed);
   port1.onmessage=({data})=>{
-    if(data!=='ready'||registration.waiting!==worker||!idle()||document.body.inert)return finish();
+    if(data!=='ready'||registration.waiting!==worker||!idle(manual)||document.body.inert)return finish();
     accepted=true;
     // Avoid accepting new input in the short interval between the handshake
     // and controllerchange. Failure or a timeout releases the controls.
@@ -62,14 +66,26 @@ function watch(){
     activity();
     if(document.visibilityState==='visible')refresh();
   });
-  setInterval(refresh,15*60*1000);
+  setInterval(refresh,5*60*1000);
   if(registration.active)refresh();
 }
 
 function render(){
   for(const selector of ['#web-cache-note','#web-offline']){
     const note=document.querySelector(selector);
-    if(note)note.textContent=status;
+    if(!note)continue;
+    note.textContent=status;
+    if(status!==waiting||!note.append)continue;
+    if(window.TorqueTemporary){
+      note.textContent='Update ready. Download your work before reopening Torque.';
+      continue;
+    }
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='text-button';
+    button.textContent='Apply update';
+    button.onclick=()=>tryUpdate(true);
+    note.append(' ',button);
   }
 }
 function show(message){

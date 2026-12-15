@@ -11,8 +11,10 @@ trailing slash. [The browser guide](WEB.md) covers files, offline use and suppor
 ### Mobile and browser storage
 
 - On a phone, use the [HTTPS site](https://aloeveraz.github.io/torque/). A computer’s localhost address works only on that computer.
-- On browsers without a folder picker, **Open file…** imports a saved robot and **Opt out** starts without one. Autosaves stay in the browser. [Back up to Files](WEB.md#on-a-phone-or-tablet) before clearing site data or restarting. USB checks appear only where [WebUSB](https://developer.mozilla.org/en-US/docs/Web/API/WebUSB_API) is available.
-- **⋮ → Restart** replaces the web menu's manual update controls. **OK** clears Torque's browser data from all sessions for this site and forgets the chosen folder. Other open Torque tabs can block the reset. Background app updates continue automatically.
+- On browsers without a folder picker, **Create robot folder** saves a library in the browser. **Choose robot folder** imports one robot from a file. [Back up to Files](WEB.md#on-a-phone-or-tablet) before clearing site data or restarting. USB checks appear only where [WebUSB](https://developer.mozilla.org/en-US/docs/Web/API/WebUSB_API) is available.
+- **Opt out** starts a temporary session. Download a robot with **Setup → Save file…** before reloading or closing the tab. Temporary edits cannot be recovered after a crash.
+- **⋮ → Restart** sits below **Licenses and credits**. **Settings → About → Factory reset** opens the same confirmation. Close other Torque tabs first. **OK** archives linked files in `reset/YYYY-MM-DD HH-mm-ss/`, clears Torque’s browser data from all sessions and returns to the first screen. Browser-only data has no folder backup. See [how to restore a dated folder](WEB.md#restart-or-change-folders).
+- A linked folder includes a portable `Robot.json` inside each robot’s own folder. To share one robot, send its folder and open `Robot.json` with **Setup → Open file…**. If a new name is taken on disk, choose a different name. Recovery files, CAD and the library index belong together when moving the entire library.
 - In Setup, the step number and name turn red together for a blocking error. Amber means you can continue, for example while a wheel still needs offsets.
 - Safari in Apple's iPhone simulator reached **Ready offline**, showed the Setup warnings and returned to the first screen after **Restart**. Isolated WebKit phone and tablet profiles and a Chromium Android profile also reopened a downloaded robot offline. A physical phone, tablet and Hub still need hands-on checks.
 
@@ -21,12 +23,23 @@ trailing slash. [The browser guide](WEB.md) covers files, offline use and suppor
 | Issue | Browser behavior | Remaining limits |
 | --- | --- | --- |
 | Installing and reopening | The app downloads to Chrome’s offline cache on first launch. Each startup checks for missing assets and repairs them when online. | Chrome can evict the cache. Existing cached files are checked for presence. SHA-256 checks run on downloads. |
-| Keeping robot data on disk | Choose a folder once. Torque checks its JSON and referenced models before starting. Changes are saved there, with a recovery download on conflicts. | Chrome can require a renewed permission. Browser storage is an explicit fallback. Existing browser copies remain separate. |
+| Keeping robot data on disk | Choose a folder once. Torque checks its JSON and referenced models before starting. Changes are saved there, with a recovery download on conflicts. | Chrome can require renewed permission. Without directory access, autosaves stay in the browser. Only linked folders support dated reset archives. |
 | USB and programmers | Retry prefers the original Hub, then a unique serial match. Unplugged, busy, stale or policy-blocked devices have distinct handling. Device support lists exposed browser APIs. | A tab cannot claim a USB interface held by another process. Actual ports, drivers and school policies still vary. |
 | Robot Wi-Fi | Record a network name on a saved robot. Copy the name and open that robot from the Wi-Fi menu. | Network selection remains in system settings. Torque never scans or joins a network from the tab. |
 | Updates and recovery | Stage a selected update package offline, compare SHA-256 and download it. Create or inspect a ZIP of local team files and retrieve individual files. | These workflows never install packages, read a Hub filesystem or restore firmware. The live driving and calibration restrictions below still apply. |
 
 ## Starter Mecanum in Setup
+
+On a new website build, Torque refreshes the built-in **Starter Mecanum demo** even when another robot is selected. Its setup, calibration and simulation examples can change. Student-created routes, clones and individual robots remain yours. A robot’s name alone never makes it the built-in demo.
+
+### A device or file is blocked
+
+Torque explains permission failures when you connect a Hub, programmer or camera, choose a folder, or open or save a file. **Try again** opens a new request where the browser permits it. A failed programmer transfer is never repeated automatically.
+
+- In desktop Chrome, open **Settings → Privacy and security → Site settings → Additional permissions**, then select **USB devices**, **HID devices** or **Serial ports**. Allow sites to ask for access. Check [Chrome’s device permission guide](https://support.google.com/chrome/answer/12576972) if the chooser stays blocked.
+- For a camera, check both the website permission and your system’s camera permission for the browser. If the school manages the setting, ask the administrator.
+- If Torque already lists the Hub’s USB ID and reports a busy interface, release it from competing apps or tabs and reconnect it. The site cannot take control of a device held by another app or change system policy.
+- For files, approve access to the selected location. If saving fails, keep Torque open and download a copy before reloading. Your browser cannot recover an unsaved temporary session after you close it.
 
 ### Chrome still shows the solid plate
 
@@ -35,12 +48,12 @@ the top instead of a **Robot tools** button, check **Drive** for **Update ready*
 The server can be current while Chrome still runs a previous offline copy.
 
 1. Wait for **Saved automatically** and let any folder writes finish.
-2. On the current build, leave one Torque tab on **Drive** with no dialog open.
-   Older builds that ask you to close Torque need every tab at that address to
-   leave the app once. Reloading in place can keep the previous copy active.
-3. Reopen the same address in the same Chrome profile. If asked, choose the
-   original robot folder or **Opt out** for an existing browser
-   library. Keep site data intact. Clearing it can remove browser-only projects.
+2. Leave one Torque tab on **Drive** with no dialog open. If **Restart** is
+   missing or an old version persists, open [Refresh Torque](https://aloeveraz.github.io/torque/refresh.html)
+   in that single tab while online. Refresh updates the site and keeps your
+   robots. **Restart** is a factory reset.
+3. Use the same Chrome profile. If asked, choose the original robot folder.
+   Keep site data intact. Clearing it can remove browser-only projects.
 4. In **Setup → Mechanisms → Chassis**, check for the open frame, four wheels and
    the Control Hub. If the current build asks for a file, follow the
    [kit import instructions](WEB.md#starter-mecanum-cad).

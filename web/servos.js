@@ -1,3 +1,4 @@
+import {permissionDialog} from './device-permissions.js';
 import {capability} from './capabilities.js';
 import {AxonService} from '../src/axon-programmer.cjs';
 import {SwyftService} from '../src/swyft-programmer.cjs';
@@ -89,7 +90,7 @@ function programmer(isAxon) {
       }
       if (e.name === 'SecurityError' || e.name === 'NotAllowedError')
         throw Error(isAxon ? 'Allow USB access for HID devices in Torque’s site settings and try again.' :
-          'Allow serial port access in Torque’s site settings and try again.');
+          'Allow serial port access in Torque’s site settings and try again.', {cause:e});
       if (['NetworkError','InvalidStateError','NotReadableError'].includes(e.name)) {
         const platform = navigator.userAgentData?.platform || navigator.platform || '';
         const hint = /Linux/i.test(platform) ? (isAxon ? 'Check Linux permissions for the HID device.' : 'Check Linux permissions for the serial port.') :
@@ -105,23 +106,31 @@ function programmer(isAxon) {
     if (service.busy) throw Error('Wait for the programmer to finish first.');
     if (!window.confirm(message)) throw Error('Cancelled. No changes were sent.');
   }
+  async function transfer(operation){
+    try{return await operation();}
+    catch(error){
+      if(document.createElement)permissionDialog(isAxon?'hid':'serial',null,
+        error.message+' Check your connection and read the settings again before making changes. Torque won’t repeat the transfer.');
+      throw error;
+    }
+  }
   async function call(action, data = {}) {
     if (action === 'start') return isAxon ? [view(service.state())] : view(service.state());
     if (action === 'connect') return connect();
     if (action === 'stop' || action === 'disconnect') return disconnect();
     if (action === 'state') return view(service.state());
     if (action === 'trace') return service.traceLines.slice();
-    if (action === 'read') return structuredClone(await service.read());
+    if (action === 'read') return structuredClone(await transfer(()=>service.read()));
     if (action === 'write') {
       confirm('Write these settings to the connected ' + name + ' servo? Keep it plugged in until Torque verifies the changes.');
-      return service.write(structuredClone(data.changes));
+      return transfer(()=>service.write(structuredClone(data.changes)));
     }
     if (!isAxon) throw Error('Unknown SWYFT action.');
     if (action === 'preview') return structuredClone(service.preview(data.code, data.mode));
     if (action === 'open-settings' || action === 'save-settings') return settingsFile(service, action, data.changes);
     if (action === 'defaults') {
       confirm('Restore the connected Axon servo to factory settings? This replaces its current settings.');
-      return service.defaults();
+      return transfer(()=>service.defaults());
     }
     if (action === 'test-stop') { halt(); return {ok:true}; }
     if (action === 'drive' && data.speed == null) {

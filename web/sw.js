@@ -53,7 +53,7 @@ self.addEventListener('message',event=>{
   if(!event.source?.url?.startsWith(scope)||!event.ports?.[0])return;
   if(event.data==='torque-activate-idle')return event.waitUntil(activateIdle(event.source,event.ports[0]));
   if(event.data!=='torque-check-cache')return;
-  const reply=ok=>event.ports[0].postMessage({ok});
+  const reply=ok=>event.ports[0].postMessage({ok,version});
   event.waitUntil(verify().then(()=>reply(true),()=>reply(false)));
 });
 

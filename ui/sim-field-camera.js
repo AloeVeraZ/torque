@@ -452,10 +452,17 @@
         if(st!==from)return;
         const track_=s.getVideoTracks()[0],set=track_?.getSettings?.()||{};if(set.deviceId&&set.deviceId!==st.source.deviceId){st.source.deviceId=set.deviceId;st.source.label=track_.label||'';save();}
         await listDevices();kick();}
-      catch(e){if(st!==from)return;camErr=e?.name==='NotAllowedError'||e?.name==='SecurityError'?'Torque is not allowed to use the camera. On a Mac, turn on Torque in System Settings → Privacy & Security → Camera, then press Try again.'
+      catch(e){if(st!==from)return;
+        const denied=e?.name==='NotAllowedError'||e?.name==='SecurityError';
+        const blocked=o.native?.cameraPermissionHelp&&(denied||e?.name==='NotSupportedError');
+        camErr=blocked?'Check camera access for this site, then press Try again.'
+        :denied?'Torque is not allowed to use the camera. On a Mac, turn on Torque in System Settings → Privacy & Security → Camera, then press Try again.'
         :e?.name==='NotFoundError'||e?.name==='OverconstrainedError'?(st.source.deviceId?'That camera is not plugged in. Plug it in or pick another, then press Try again.':'Torque cannot find a camera on this computer. Plug one in, then press Try again.')
         :e?.name==='NotReadableError'?'Another app is using this camera. Close it, then press Try again.':e?.name==='NotSupportedError'?'This window cannot use cameras.':`The camera did not start: ${e?.message||e}`;
-        await listDevices();}
+        await listDevices();
+        if(blocked&&st===from&&active()&&st.source.kind==='local')o.native.cameraPermissionHelp(()=>{
+          if(st===from&&active()&&st.source.kind==='local'&&camErr)void startLocal();
+        });}
       finally{camStarting=false;if(from!==st&&active()&&st.source.kind==='local')void startLocal();render();}}
     function stopLocal(){if(stream){cancelCameraVideo();stream.getTracks().forEach(t=>t.stop());stream=null;}if(video){video.pause?.();video.srcObject=null;video.hidden=true;}}
     async function listDevices(){try{devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput').map((d,i)=>({id:d.deviceId,label:d.label||`Camera ${i+1}`}));}catch{devices=[];}}
@@ -875,7 +882,7 @@
     function stopSources(){if(rec.manual)stopWatch(false);cancelCameraVideo();stopLocal();piStop();}
     function kick(){if(active()&&st.cameraChoiceMade&&!timer)timer=setTimeout(loop,0);}
     function sync(){if(!active()){if(timer){clearTimeout(timer);timer=0;}ignoreThrough=seq;videoAt=-1;stopSources();referenceRun=null;simLast=0;if(finding){finding=null;}if(rec.on&&rec.stop())recorded();busy=false;return;}
-      if(st.source.kind==='local')void startLocal();if(!o.native?.manualPi&&st.source.kind==='pi'&&st.source.pi&&!piState.on&&!piState.busy&&!piState.error)void piConnect();kick();}
+      if(st.source.kind==='local'&&!(o.native?.cameraPermissionHelp&&camErr))void startLocal();if(!o.native?.manualPi&&st.source.kind==='pi'&&st.source.pi&&!piState.on&&!piState.busy&&!piState.error)void piConnect();kick();}
     if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{if(!shown)return;sync();render();});
     function lineFrame(){const cam=cameraNow();
       if(!cam||!active()||cam.width!==size.w||cam.height!==size.h||time()-lastAt>.4||!reference()?.registered(st,referenceKey())||!reference().aligned(S(),cam,lay(),lastDets))return null;
