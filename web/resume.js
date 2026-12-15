@@ -7,14 +7,14 @@ export function createResume(id){
   function previous(){
     try{return JSON.parse(localStorage.getItem(key))||{};}catch{return {};}
   }
-  const last=previous();
+  const last=window.TorqueTemporary?{}:previous();
   let place=Object.hasOwn(labels,last.page)?last.page:null;
   const details={};
   for(const name of ['settingsSection','flowStep','tab','planningStep','calTop','calTab','robotSection','exportTab','exportSub']){
     if(typeof last[name]==='string'&&/^[a-z-]{1,32}$/.test(last[name]))details[name]=last[name];
   }
   function remember(open=true){
-    if(!ready)return;
+    if(!ready||window.TorqueTemporary)return;
     if(current!=='drive')Object.assign(details,view?.capture(current));
     try{
       localStorage.setItem(key,JSON.stringify({...details,page:place,owner,open:open&&current!=='drive'}));

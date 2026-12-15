@@ -42,3 +42,14 @@ test('policy, missing methods, denied getters and insecure contexts are distinct
   assert.equal(env.capability('gamepad').status,'insecure');
   assert.deepEqual(calls,[]);
 });
+
+test('an iPad requesting the desktop site gets accurate USB guidance without opening a picker', () => {
+  const {env,calls}=browser();
+  Object.assign(env.navigator,{platform:'MacIntel',maxTouchPoints:5,usb:undefined,hid:undefined,serial:undefined});
+  for(const key of ['usb','hid','serial']){
+    assert.equal(env.capability(key).status,'missing');
+    assert.match(env.capability(key).message,/iPhone and iPad/);
+  }
+  assert.equal(env.capability('camera').available,true);
+  assert.deepEqual(calls,[]);
+});

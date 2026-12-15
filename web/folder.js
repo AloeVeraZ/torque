@@ -1,5 +1,6 @@
 // The chosen directory is authoritative. Only the directory grant is remembered
 // by the browser. The renderer needs synchronous reads during its first draw.
+import {checkFolders,robotFolders} from './robot-folders.js';
 export const FILE='Torque.json';
 const PROJECT='deck-simulation-project-v2', OLD='deck-simulation-project-v1', LIBRARY='torque-web:robots';
 const KEYS=[PROJECT,OLD,LIBRARY,'deck-simulation-start-v1','torque-debug-devices','torque-debug-checks',
@@ -27,7 +28,10 @@ function modelNames(project){
   if(project!=null){
     if(!record(project)||!Array.isArray(project.setups)||typeof project.setupId!=='string'||!record(project.robot))throw error();
     for(const setup of project.setups)if(!record(setup)||typeof setup.id!=='string'||!record(setup.data))throw error();
-    for(const p of [project,...project.setups.map(s=>s.data)]){
+    // The website replaces only the reserved demo on startup. Missing files
+    // belonging to an obsolete demo must not lock out a student's library.
+    for(const {id,data:p} of [{id:project.setupId,data:project},...project.setups]){
+      if(id==='preset:startermecanum')continue;
       if(!p.model)continue;
       if(typeof p.model.id!=='string'||!MODEL.test(p.model.id))throw error();
       names.add(p.model.id);
@@ -49,7 +53,7 @@ function unpack(text){
     if(!KEYS.includes(key)||key===PROJECT||key===LIBRARY)throw error();
     values.set(key,JSON.stringify(value));
   }
-  return {id:data.id,kit:data.kit||null,values};
+  return {id:data.id,kit:data.kit||null,values,folders:checkFolders(data.robotFolders)};
 }
 async function optional(dir,name){
   try{return await dir.getFileHandle(name);}
@@ -163,6 +167,16 @@ async function inspectRecovery(dir){
     if(!handle?now:(!now||!await handle.isSameEntry(now)||await textOf(now)!==before))throw conflict();
     if((await recoveryRecord(dir))?.raw!==entry.raw)throw conflict();
   }
+  // A power loss can split the journal, the shareable files and the primary.
+  // Reconcile the user's chosen revision before publishing that revision.
+  async function restoreCopies(text,other){
+    const doc=JSON.parse(text);
+    if(!doc.robotFolders?.length&&!other?.length)return;
+    const copies=await robotFolders(dir,doc.id,other||[],{readModel,write,digest});
+    const plan=await copies.plan(doc,verifyOriginal,true);
+    await plan.writeFiles();
+    await plan.finish();
+  }
   return {
     when:entry.when,kind:primary?'interrupted':handle?'damaged':'missing',
     recover:()=>withLock(async()=>{
@@ -177,6 +191,7 @@ async function inspectRecovery(dir){
         });
       }
       await verifyOriginal();
+      await restoreCopies(entry.text,primary?.folders);
       const main=handle||await dir.getFileHandle(FILE,{create:true});
       await write(main,entry.text,async()=>{
         if(handle)await verifyOriginal();
@@ -187,6 +202,7 @@ async function inspectRecovery(dir){
     // snapshot with the still-valid primary so it cannot resurface later.
     keep:primary?()=>withLock(async()=>{
       await verifyOriginal();
+      await restoreCopies(before,parsed.folders);
       const workspace=JSON.parse(before);
       const hash=await digest(JSON.stringify(workspace,null,2));
       await write(entry.file,JSON.stringify({torqueAutosave:1,when:Date.now(),base:hash,hash,workspace}),verifyOriginal);
@@ -195,17 +211,18 @@ async function inspectRecovery(dir){
 }
 
 export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}){
-  let expected,handle,id,kit,values;
+  let expected,handle,id,kit,values,folders=[],archiving=false;
   const checked=new Set();
   await withLock(async()=>{
     handle=await optional(dir,FILE);
     if(handle){
       expected=await textOf(handle);
-      ({id,kit,values}=unpack(expected));
+      ({id,kit,values,folders}=unpack(expected));
       // Verify only referenced files. Never enumerate an arbitrary directory.
       await validateAssets(dir,values,kit,checked);
       return;
     }
+    if(create&&await optional(dir,'Robot.json'))throw Error('This folder contains one robot. Choose its parent folder or use Setup → Open file… to import Robot.json.');
     if(!create)throw Error('Torque.json is missing. Restore it or choose a different robot folder.');
     id=crypto.randomUUID();kit=null;values=new Map();
     if(seed)for(const key of KEYS){
@@ -230,11 +247,12 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
     handle=await dir.getFileHandle(FILE,{create:true});
     await write(handle,expected,async()=>{if((await handle.getFile()).size)throw conflict();});
   });
-  function snapshot(recovery=false){
+  const copies=await robotFolders(dir,id,folders,{readModel,write,digest});
+  function snapshot(recovery=false,robotFolders=folders){
     const settings={};
     for(const [key,raw] of values)if(key!==LIBRARY&&key!==PROJECT)settings[key]=JSON.parse(raw);
     const text=JSON.stringify({torqueFolder:1,id,robots:JSON.parse(values.get(LIBRARY)),
-      project:JSON.parse(values.get(PROJECT)||'null'),settings,kit},null,2);
+      project:JSON.parse(values.get(PROJECT)||'null'),settings,kit,robotFolders},null,2);
     if(!recovery&&new Blob([text]).size>MAX)throw Error('Torque.json exceeds 32 MiB. Save a separate project file.');
     return text;
   }
@@ -250,14 +268,21 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
     failed=null;report();
     running=withLock(async()=>{
       while(changed!==saved){
-        const revision=changed,next=snapshot();
+        const revision=changed;
+        let next=snapshot();
         const parsed=unpack(next);
         await validateAssets(dir,parsed.values,parsed.kit,checked);
         await verify();
-        if(expected!==next||prior){
+        const doc=JSON.parse(next);
+        const plan=await copies.plan(doc,verify);
+        next=JSON.stringify({...doc,robotFolders:plan.entries},null,2);
+        if(new Blob([next]).size>MAX)throw Error('Torque.json exceeds 32 MiB. Save a separate project file.');
+        if(expected!==next||prior||plan.needsWrite){
           prior=await checkpoint(dir,id,expected,next,verify,prior);
+          await plan.writeFiles();
           if(expected!==next)await write(handle,next,verify);
-          expected=next;prior=null;
+          expected=next;prior=null;folders=plan.entries;
+          await plan.finish();
         }
         saved=revision;
       }
@@ -272,21 +297,42 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
     if(!failed)void flush().catch(()=>{});
     else report();
   }
+  let firstProject=true;
   const storage={
     getItem:key=>KEYS.includes(key)?values.get(key)??null:localStorage.getItem(key),
     setItem(key,raw){
+      if(archiving)return;
       if(!KEYS.includes(key))return localStorage.setItem(key,raw);
-      if(values.get(key)===raw)return;
+      // Materialize legacy workspaces when the renderer first exports its
+      // refreshed project, even if the rest of Torque.json was already current.
+      const first=key===PROJECT&&firstProject;
+      if(first)firstProject=false;
+      if(values.get(key)===raw&&(!first||folders.length))return;
       JSON.parse(raw);
       values.set(key,raw);edited();
     },
     removeItem(key){
+      if(archiving)return;
       if(!KEYS.includes(key))return localStorage.removeItem(key);
       if(values.delete(key))edited();
     }
   };
   report();
   return {id,dir,storage,snapshot,flush,get dirty(){return saved!==changed;},
+    nameProblem:copies.problem,refreshNames:copies.refreshNames,
+    async archive(callback){
+      await flush();
+      return withLock(async()=>{
+        if(archiving||changed!==saved)throw conflict();
+        await verify();
+        archiving=true;
+        try{
+          await validateAssets(dir,values,kit);
+          return await callback(dir,JSON.parse(expected));
+        }
+        catch(e){archiving=false;throw e;}
+      });
+    },
     get hasKit(){return !!kit;},
     async getAsset(key){
       if(key==='kit:strafer')return kit?{meta:kit.meta,bytes:await readModel(dir,kit.file)}:null;
@@ -294,6 +340,7 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
       return readModel(dir,key.slice(6));
     },
     async putAsset(key,data){
+      if(archiving)throw conflict();
       if(key==='kit:strafer'){
         kit={file:await addModel(dir,data.bytes),meta:data.meta};
         edited();await flush();

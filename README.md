@@ -10,7 +10,9 @@
 
 [Open Torque](https://aloeveraz.github.io/torque/) in Chrome or another Chromium browser on desktop or Android, or in Safari on iPhone or iPad. Wait for **Ready offline** before switching to the robot’s Wi-Fi.
 
-Select **Choose robot folder** to save to a folder on your device. If your browser offers **Open file…** instead, you can import a saved robot. **Opt out** keeps your work in the browser. [Back up your robot](docs/WEB.md#on-a-phone-or-tablet) before using **⋮ → Restart**, which clears Torque’s browser data.
+Use **Create robot folder** or **Choose robot folder** to save on your device. Each robot in a linked folder has its own `Robot.json` you can share. On [phones and browsers without folder access](docs/WEB.md#on-a-phone-or-tablet), Torque saves in the browser. **Opt out** starts a temporary session. Use **Setup → Save file…** to keep a copy before reloading or closing the tab.
+
+The **Starter Mecanum demo** follows website updates. Student robots and clones keep their own setups. If you see an older version, [refresh Torque](https://aloeveraz.github.io/torque/refresh.html) with just one Torque tab open. [**⋮ → Restart**](docs/WEB.md#restart-or-change-folders) is a factory reset. It archives linked robot files and deletes Torque’s browser data.
 
 The [Torque web project](https://github.com/AloeVeraZ/torque) publishes the site automatically from `main`. See the [browser guide](docs/WEB.md) for chassis setup, offline simulation, exports and hardware limits.
 

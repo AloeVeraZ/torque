@@ -1,4 +1,5 @@
 import {packageSlot} from './updates.js';
+import {archiveFolder} from './reset-archive.js';
 
 // Run the reset on a fresh document. The previous page can autosave on pagehide
 // and holds IndexedDB handles until it unloads. No project is opened here.
@@ -38,22 +39,67 @@ async function clearData(){
   }
 }
 
-export async function startStorage(){
-  if(sessionStorage.getItem(requestKey)==='confirmed'){
-    sessionStorage.removeItem(requestKey);
+// Close the gap between checking for open editors and moving the archive.
+// Existing editors own a shared lease. New tabs need this gate to obtain one.
+function gate(mode,fn){
+  if(!navigator.locks)return fn();
+  return navigator.locks.request('torque-web:restart-gate',{mode,ifAvailable:true},lock=>{
+    if(!lock)throw Error('Torque is opening or restarting in another tab. Try again when it finishes.');
+    return fn();
+  });
+}
+
+export function startStorage(){
+  return gate('shared',async()=>{
+    const request=sessionStorage.getItem(requestKey);
+    if(request==='confirmed'||request?.startsWith('confirmed:reset/')){
+      sessionStorage.removeItem(requestKey);
+      if(navigator.locks){
+        await navigator.locks.request(lease,{ifAvailable:true},lock=>{
+          if(!lock)throw Error(closeTabs);
+          return clearData();
+        });
+      }else await clearData();
+      if(request.startsWith('confirmed:reset/')){
+        const note=document.createElement('p');
+        note.id='web-reset-saved';note.setAttribute('role','status');
+        note.textContent='Your previous files are in '+request.slice('confirmed:'.length)+'. Open that dated folder to restore your robots.';
+        document.querySelector('#web-folder-actions').before(note);
+      }
+    }
     if(navigator.locks){
-      await navigator.locks.request(lease,{ifAvailable:true},lock=>{
-        if(!lock)throw Error(closeTabs);
-        return clearData();
+      const finished=new Promise(resolve=>addEventListener('pagehide',()=>resolve(),{once:true}));
+      await new Promise((resolve,reject)=>{
+        navigator.locks.request(lease,{mode:'shared'},()=>{resolve();return finished;}).catch(reject);
       });
-    }else await clearData();
+      addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+    }
+  });
+}
+
+async function reset(workspace){
+  if(navigator.locks?.query){
+    const {held}=await navigator.locks.query();
+    if(held.filter(l=>l.name===lease).length>1)throw Error(closeTabs);
   }
-  // An open editor in a second tab could restore the deleted project on its next save.
-  if(navigator.locks){
-    const finished=new Promise(resolve=>addEventListener('pagehide',()=>resolve(),{once:true}));
-    void navigator.locks.request(lease,{mode:'shared'},()=>finished);
-    addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
-  }
+  // Reserve enough space for the reload marker before changing a linked folder.
+  sessionStorage.setItem(requestKey,' '.repeat(96));
+  const guard=event=>{event.preventDefault();event.returnValue=true;};
+  addEventListener('beforeunload',guard);
+  try{
+    let request='confirmed';
+    if(workspace){
+      const {path}=await workspace.archive(archiveFolder);
+      request+=':'+path;
+    }
+    sessionStorage.setItem(requestKey,request);
+  }catch(e){
+    sessionStorage.removeItem(requestKey);
+    throw e;
+  }finally{removeEventListener('beforeunload',guard);}
+  const finished=new Promise(resolve=>addEventListener('pagehide',()=>resolve(),{once:true}));
+  location.reload();
+  return finished;
 }
 
 export function setupRestart(){
@@ -63,22 +109,39 @@ export function setupRestart(){
   button.setAttribute('aria-haspopup','dialog');
   button.innerHTML='<svg class="ui-icon" aria-hidden="true"><use href="#glyph-arrows-clockwise"/></svg>Restart';
   quit.replaceWith(button);
+  const menu=document.querySelector('#menu');
+  const list=document.createElement('div');
+  list.className='web-menu-list';
+  for(const group of menu.querySelectorAll('.menu-group')){
+    if(group!==button.parentElement)list.append(group);
+  }
+  menu.prepend(list);
+  const about=document.createElement('button');
+  about.id='about-reset';about.type='button';about.className='secondary';
+  about.textContent='Factory reset';about.setAttribute('aria-haspopup','dialog');
+  document.querySelector('#about-credits').after(about);
   const dialog=document.createElement('dialog');
   dialog.id='web-restart';dialog.className='web-utility';
   dialog.setAttribute('aria-labelledby','web-restart-title');
-  dialog.setAttribute('aria-describedby','web-restart-warning');
-  dialog.innerHTML=`<h2 id="web-restart-title">Restart Torque?</h2>
-    <p id="web-restart-warning">This resets your session and permanently deletes all Torque data in this browser, including robots, CAD, paths and settings from earlier sessions. Torque will forget your folder and return to the start screen.</p>
-    <p>Files in your chosen folder and downloads stay on your device. To keep a browser-only robot, cancel and choose Save file… in Setup first.</p>
-    <p role="alert" hidden></p>
+  dialog.setAttribute('aria-describedby','web-restart-warning web-restart-backup');
+  dialog.innerHTML=`<h2 id="web-restart-title">Factory reset Torque?</h2>
+    <p id="web-restart-warning">This permanently deletes Torque’s browser data, including robots, CAD, paths and settings from all sessions. Torque will forget your folder and return to the start screen.</p>
+    <p id="web-restart-backup"></p>
+    <p role="status" hidden></p>
+    <p role="alert" class="notice bad" hidden></p>
     <form method="dialog" class="button-row">
       <button class="secondary" autofocus>Cancel</button>
       <button type="button" class="primary" id="web-restart-ok">OK</button>
     </form>`;
   document.body.append(dialog);
   const ok=dialog.querySelector('#web-restart-ok'),error=dialog.querySelector('[role=alert]');
-  button.onclick=()=>{
-    if(!document.querySelector('#menu').hidden)document.querySelector('#more').click();
+  const progress=dialog.querySelector('[role=status]');
+  const workspace=window.TorqueWorkspace;
+  dialog.querySelector('#web-restart-backup').textContent=workspace?
+    'First, Torque will move its files from “'+workspace.dir.name+'” into a dated folder inside reset. Other files and previous backups stay where they are.':
+    'To keep a robot, cancel and choose Save file… in Setup first. Downloads stay on your device.';
+  button.onclick=about.onclick=()=>{
+    if(!menu.hidden)document.querySelector('#more').click();
     error.hidden=true;
     dialog.showModal();
   };
@@ -86,17 +149,18 @@ export function setupRestart(){
   ok.onclick=async()=>{
     const buttons=dialog.querySelectorAll('button');
     for(const b of buttons)b.disabled=true;
+    error.hidden=true;progress.hidden=false;
+    progress.textContent=workspace?'Saving and checking the backup. Keep this tab open.':'Restarting Torque…';
     try{
-      if(navigator.locks?.query){
-        const {held}=await navigator.locks.query();
-        if(held.filter(l=>l.name===lease).length>1)throw Error(closeTabs);
-      }
-      await window.TorqueWorkspace?.flush();
-      sessionStorage.setItem(requestKey,'confirmed');
-      location.reload();
+      await gate('exclusive',()=>reset(workspace));
     }catch(e){
+      progress.hidden=true;
       error.hidden=false;
-      error.textContent=e.message||'Torque could not restart. Check that your changes are saved and try again.';
+      error.textContent=e.name==='NotAllowedError'?'Allow read and write access to the folder and try again.':
+        e.name==='QuotaExceededError'?'There isn’t enough space for the backup. Free some space and try again.':
+        e.name==='TypeMismatchError'?'A file or folder is in the way. Check the robot folder for a file named “reset” and try again.':
+        e.name==='NotFoundError'?'A robot file is missing. Restore the missing file or reopen the folder and try again.':
+        e.message||'Torque could not restart. Check that your changes are saved and try again.';
       for(const b of buttons)b.disabled=false;
     }
   };

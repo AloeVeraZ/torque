@@ -193,7 +193,7 @@ test('online, visible, restored and periodic checks share one update request at 
   assert.equal(updates,3);
   window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));await offline.check();
   assert.equal(updates,4);
-  intervals.get(15*60*1000)();await offline.check();
+  intervals.get(5*60*1000)();await offline.check();
   assert.equal(updates,5);
 });
 

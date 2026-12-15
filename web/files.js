@@ -27,6 +27,14 @@
   // record. Await transaction completion so a quota error reaches the caller.
   let database;
   async function storage(method, ...args) {
+    const memory=window.TorqueTemporary?.files;
+    if(memory){
+      const [value,key]=args;
+      if(method==='getAllKeys')return [...memory.keys()];
+      if(method==='getKey')return memory.has(value)?value:undefined;
+      if(method==='put'){memory.set(key,value);return key;}
+      return memory[method](value);
+    }
     database ??= new Promise((resolve, reject) => {
       const request = indexedDB.open('torque-files', 1);
       request.onupgradeneeded = () => request.result.createObjectStore('files');
@@ -175,11 +183,12 @@
     if (action === 'robot-log-open') return {name, bytes:await bytesOf(file)};
     if (action === 'java-open') return {name, source:await file.text()};
     const result = {name, text:await file.text()};
-    if (action === 'project-open' && handle)
+    if (action === 'project-open' && handle && !window.TorqueTemporary && !/^robot\.json$/i.test(name))
       result.openToken = remember(opened, {handle, ...stamp(file)});
     return result;
   }
   async function bind(setupId, handle, expected) {
+    if(window.TorqueTemporary)return;
     if (!/^[\w:-]{1,80}$/.test(setupId || '')) return;
     const key = 'project:' + setupId;
     if (!handle) return remove(key);
@@ -204,7 +213,7 @@
     const permission = {mode:'readwrite'};
     if (await handle.queryPermission(permission) !== 'granted' &&
         (!canPick() || await handle.requestPermission(permission) !== 'granted'))
-      throw Error('Torque needs permission to update the selected file.');
+      throw new DOMException('Torque needs permission to update the selected file.','NotAllowedError');
     const file = await unchanged(entry);
     checkSize(file, maxProject);
     const setup = JSON.parse(await file.text());
@@ -541,5 +550,14 @@
       default: throw Error('Unknown simulator file action.');
     }
   }
-  window.TorqueFiles = {simFile, simDropPath, kitPhoto};
+  window.TorqueFiles = {
+    async simFile(action,data){
+      try{return await simFile(action,data);}
+      catch(error){
+        window.TorqueAccessHelp?.(error);
+        throw error;
+      }
+    },
+    simDropPath, kitPhoto
+  };
 })();

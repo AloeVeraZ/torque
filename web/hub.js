@@ -17,7 +17,7 @@
     ((d.vendorId === 0x2207 && d.productId === 0x0011) || /\bREV Robotics\b/i.test(d.manufacturerName || ''));
   const failure = (code, message) => Object.assign(new Error(message), {code});
   const invalid = () => failure('protocol', 'Torque could not read the Android USB reply.');
-  const blocked = () => failure('blocked', 'Check USB permissions in your browser and operating system.');
+  const blocked = () => failure('blocked', 'Torque could not access the Hub. Check USB permissions for this site.');
   const disconnected = () => failure('disconnected', 'The Hub disconnected. Reconnect its USB-C cable.');
   const busy = () => failure('busy', 'Chrome found the Hub but could not claim its USB interface. Close other Torque tabs, REV Hardware Client and Android Studio. A background ADB service can keep the cable busy even after those apps close.');
   const inUse = new WeakMap();
@@ -118,7 +118,7 @@
     try {
       if (!d) d = await usb.requestDevice({filters: [filter]});
     } catch (e) {
-      if (e.name === 'NotFoundError') throw failure('cancelled', 'No device was selected.');
+      if (['NotFoundError','AbortError'].includes(e.name)) throw failure('cancelled', 'No device was selected.');
       throw blocked();
     }
     const device = describe(d);

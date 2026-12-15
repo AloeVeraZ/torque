@@ -41,7 +41,7 @@
     await import('./startup.js').catch(()=>{throw Error('Reconnect to the internet and reload Torque to finish opening the app.');});
     await window.TorqueStart();
     // A confirmed restart can free a full browser profile during TorqueStart.
-    if(full&&!window.TorqueWorkspace&&storageFull()){
+    if(full&&!window.TorqueWorkspace&&!window.TorqueTemporary&&storageFull()){
       title.textContent='Browser storage is full';
       note.textContent='Changes may not be saved. Open your project and use Save file in Setup to keep a copy before clearing any site data.';
       const button=document.querySelector('#web-continue');

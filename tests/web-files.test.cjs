@@ -60,7 +60,7 @@ function browser() {
     DeckTestRobot:require('../ui/sim-test-robot.js'),
     TorqueModel:require('../src/sim-geometry.cjs')
   };
-  vm.runInNewContext(source,{window,indexedDB,crypto,navigator:{},Uint8Array,TextEncoder});
+  vm.runInNewContext(source,{window,indexedDB,crypto,navigator:{},Uint8Array,TextEncoder,DOMException});
   return {window,files,...window.TorqueFiles};
 }
 test('checkpoints preserve packed CAD, serialize changes and detect external edits', async () => {

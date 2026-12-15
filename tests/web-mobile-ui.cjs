@@ -23,7 +23,7 @@ async function check(browser,url,label,device){
         Object.defineProperty(navigator,'maxTouchPoints',{value:5});
       }
     },label);
-    page=await ctx.newPage();page.setDefaultTimeout(15000);
+    page=await ctx.newPage();page.setDefaultTimeout(url.startsWith('https:')?90000:15000);
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     const tap=selector=>page.locator(selector).tap();
@@ -36,13 +36,25 @@ async function check(browser,url,label,device){
     }
 
     await page.goto(url);
-    const optOut=page.getByRole('button',{name:'Opt out',exact:true});
+    const optOut=page.locator('#web-opt-out');
     await optOut.waitFor();
     await page.locator('#web-project-pick').waitFor();
+    assert.deepEqual(await page.locator('#web-folder-actions button:visible').allTextContents(),['Create robot folder','Choose robot folder','Opt out']);
     await shot('welcome');
     assert.ok(await page.locator('#web-folder-pick').isHidden());
     assert.ok(await page.evaluate(()=>!window.showDirectoryPicker&&!navigator.usb));
     await optOut.tap();
+    const warning=page.getByRole('dialog',{name:'Are you sure?'});
+    await warning.waitFor();
+    await shot('opt-out');
+    await warning.getByRole('button',{name:'Cancel'}).tap();
+    await optOut.tap();await tap('#web-opt-confirm');
+    await page.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor();
+    await tap('#robot-setup-tab');await tap('#sim-setup-new');
+    const name=page.getByRole('textbox',{name:'Setup name'});
+    await name.fill('Temporary chassis');await name.press('Enter');await selected('Temporary chassis');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('deck-simulation-project-v2')),null);
+    await page.reload();await tap('#web-browser-store');
     await page.locator('#web-offline').filter({hasText:'Ready offline'}).waitFor();
     assert.ok(await page.locator('#open-usb').isHidden());
     await tap('#web-storage-label');
@@ -52,7 +64,7 @@ async function check(browser,url,label,device){
     await view('robot-setup','setup');
     await tap('#sim-setup-new');
     assert.equal(await page.locator('.sim-robot-cad[data-kit-missing]').count(),0);
-    const name=page.getByRole('textbox',{name:'Setup name'});
+    await selected('Robot 1');
     await name.fill('Practice chassis');await name.press('Enter');
     await selected('Practice chassis');
     assert.ok(await page.locator('#sim-length').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));
@@ -92,7 +104,7 @@ async function check(browser,url,label,device){
     assert.equal(await page.inputValue('#sim-length'),'15.25');
     await shot('restored');
     assert.deepEqual(errors,[]);
-    console.log('PASS: '+label+' touch navigation, project download, import and offline reopening.');
+    console.log('PASS: '+label+' temporary session, touch navigation, project download, import and offline reopening.');
   }catch(error){
     await shot('failure').catch(()=>{});
     throw error;
@@ -100,10 +112,10 @@ async function check(browser,url,label,device){
 }
 
 (async()=>{
-  const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);
+  const server=process.env.TORQUE_WEB_ORIGIN==='pages'?null:serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);
   try{
-    await new Promise(resolve=>server.once('listening',resolve));
-    const url='http://127.0.0.1:'+server.address().port+'/torque/';
+    if(server)await new Promise(resolve=>server.once('listening',resolve));
+    const url=server?'http://127.0.0.1:'+server.address().port+'/torque/':'https://aloeveraz.github.io/torque/';
     const webkit=await pw.webkit.launch({env:env()});
     try{
       await check(webkit,url,'iphone',pw.devices['iPhone 13']);
@@ -111,5 +123,5 @@ async function check(browser,url,label,device){
     }finally{await webkit.close();}
     const chrome=await pw.chromium.launch({env:env(),executablePath:process.env.TORQUE_CHROMIUM,args:['--enable-unsafe-swiftshader']});
     try{await check(chrome,url,'android',pw.devices['Pixel 7']);}finally{await chrome.close();}
-  }finally{server.close();}
+  }finally{server?.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

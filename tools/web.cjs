@@ -15,7 +15,7 @@ function index(scripts){
   const body=html.indexOf('<body');
   const content=html.slice(html.indexOf('>',body)+1,html.indexOf('</body>'));
   return html.slice(0,body).replace("connect-src 'self'","connect-src 'self' http:").replace("frame-src http://127.0.0.1:*","frame-src 'none'").replace('</head>',
-    '<meta name="referrer" content="no-referrer"><link rel="stylesheet" href="web.css"><link rel="stylesheet" href="mobile-setup.css"></head>')+
+    '<meta name="referrer" content="no-referrer"><link rel="stylesheet" href="web.css"><link rel="stylesheet" href="mobile-setup.css"><link rel="stylesheet" href="restart.css"></head>')+
     '<body class="driver-station">'+read(path.join(web,'welcome.html'))+
     '<template id="application">'+content+'</template>'+
     '<script src="boot.js" data-scripts="'+sources.join(' ')+'"></script></body></html>';
@@ -33,7 +33,7 @@ async function build(){
   for(const f of ['docs/THEMES.md','docs/FFLATE-LICENSE.txt','THIRD-PARTY-NOTICES.md','LICENSE'])copy(path.join(root,f),path.basename(f).replace(/\.md$/,'.txt'));
   copy(path.join(deps,'three/examples/jsm/libs/fflate.module.js'),'vendor/fflate.module.js');
   copy(path.join(root,'sim-runtime/occt'),'occt');
-  for(const f of ['boot.js','web.css','mobile-setup.css','hub.js'])copy(path.join(web,f),f);
+  for(const f of ['boot.js','web.css','mobile-setup.css','restart.css','hub.js'])copy(path.join(web,f),f);
   const scripts=['hub.js','physics.js','servos.js','camera.js','motion-module.js','runtime.js'];
   await require('./web-physics.cjs').build(out);
   await require('./web-servos.cjs').build(out);
@@ -52,7 +52,18 @@ async function build(){
     if(source.includes('\r\n'))fs.writeFileSync(dest,source.replaceAll('\r\n','\n'));
   }
   const manifest=Object.fromEntries(files.map(f=>[f.replaceAll('\\','/'),'sha256-'+hash(fs.readFileSync(path.join(out,f)))]));
-  fs.writeFileSync(path.join(out,'sw.js'),'const assets='+JSON.stringify(manifest)+',version='+JSON.stringify(hash(JSON.stringify(manifest)))+';\n'+read(path.join(web,'sw.js')));
+  // The website can change between desktop version bumps. Stamp the page with
+  // its own asset revision so offline tabs never guess from the live site.
+  // An old unmarked HTML file used the plain manifest digest. Give stamped
+  // builds their own cache space and include changes to the worker itself.
+  const worker=read(path.join(web,'sw.js')).replaceAll('\r\n','\n');
+  const revision=hash('torque-web-v2\n'+worker+'\n'+JSON.stringify(manifest)),shell=path.join(out,'index.html');
+  const page=read(shell).replace('<body ',`<body data-torque-build="${revision}" `);
+  fs.writeFileSync(shell,page);
+  manifest['index.html']='sha256-'+hash(page);
+  // Network-only recovery page. A stale app worker must never intercept it.
+  for(const f of ['refresh.html','refresh.js'])copy(path.join(web,f),f);
+  fs.writeFileSync(path.join(out,'sw.js'),'const assets='+JSON.stringify(manifest)+',version='+JSON.stringify(revision)+';\n'+worker);
   return out;
 }
 // This module stays in the checkout. Never copy the personal CAD into the

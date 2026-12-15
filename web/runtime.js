@@ -2,12 +2,13 @@
 import {RobotAddresses,normalizeUrl} from '../src/robot-addresses.cjs';
 import * as geometry from '../src/sim-geometry.cjs';
 import {createResume} from './resume.js';
+import {askSetupName,nameKey,nameProblem} from './robot-names.js';
 import {setupNetwork} from './network.js';
 import {controllers} from './controllers.js';
 import {setupBrowserUI,inspectUSB,offline,programmerButton} from './screen.js';
 
 const resume=createResume(window.TorqueWorkspace?.id);
-const robotStorage=window.TorqueWorkspace?.storage||localStorage;
+const robotStorage=window.TorqueWorkspace?.storage||window.TorqueTemporary?.storage||localStorage;
 const read=(key,fallback)=>{try{return JSON.parse(robotStorage.getItem('torque-web:'+key))??fallback;}catch{return fallback;}};
 const write=(key,data)=>robotStorage.setItem('torque-web:'+key,JSON.stringify(data));
 const app={version:TORQUE_VERSION,channel:'testing'};
@@ -30,7 +31,11 @@ function render(){onState?.(snapshot());}
 function openTab(address){
   const url=normalizeUrl(address);
   const tab=window.open('about:blank','_blank');
-  if(!tab)throw Error('Allow pop-ups for Torque to open this page.');
+  if(!tab){
+    const error=Error('Allow pop-ups for Torque to open this page.');
+    window.TorqueAccessHelp?.(error,{popup:true,retry:()=>{try{openTab(address);}catch(e){window.toast?.(e.message);}}});
+    throw error;
+  }
   tab.opener=null;tab.location.replace(url);
 }
 async function open(input){
@@ -95,6 +100,8 @@ function navigate(next){
   page=next;render();resume.navigate(next);
 }
 window.deck={
+  askSetupName,setupNameKey:nameKey,
+  setupNameProblem:(name,id)=>nameProblem(name)||window.TorqueWorkspace?.nameProblem(name,id)||'',
   web:true,webUsb:window.TorqueHub.supported,resume,robotStorage,bootstrap:async()=>({app,hardware,state:snapshot()}),
   ...controllers({read,write,download,practice:()=>page==='simulation'}),
   ...window.TorqueFiles,...window.TorqueServos,fieldCamera:window.TorqueCamera,motionModule:window.TorqueMotionModule,
