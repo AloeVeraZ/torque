@@ -5,10 +5,11 @@ const root=path.join(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,what,ms=8000){const end=Date.now()+ms;while(Date.now()<end){try{if(await fn())return;}catch{}await wait(50);}throw Error('Timed out: '+what);}
 class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.pending=new Map();this.ready=new Promise(r=>this.ws.onopen=r);this.ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id){this.pending.get(d.id)?.(d);this.pending.delete(d.id);}};}async eval(expression){const id=++this.id,r=await new Promise(resolve=>{this.pending.set(id,resolve);this.ws.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,awaitPromise:true,returnByValue:true}}));});if(r.result?.exceptionDetails)throw Error(JSON.stringify(r.result.exceptionDetails));return r.result?.result?.value;}}
 (async()=>{
- const server=spawn(process.env.DECK_PYTHON||'python3',[path.join(__dirname,'motionmodule-server.py')],{cwd:root,env:process.env,stdio:['ignore','pipe','pipe']});let url='',stderr='';server.stderr.on('data',d=>stderr+=d);server.stdout.on('data',d=>{for(const line of d.toString().split(/\r?\n/)){try{url=JSON.parse(line).url||url;}catch{}}});let app,L,W;
+ const address=await require('./fixtures/robocol-loopback.cjs').robotAddress('127.0.0.2');
+ const server=spawn(process.env.DECK_PYTHON||'python3',[path.join(__dirname,'motionmodule-server.py'),address],{cwd:root,env:process.env,stdio:['ignore','pipe','pipe']});let url='',stderr='';server.stderr.on('data',d=>stderr+=d);server.stdout.on('data',d=>{for(const line of d.toString().split(/\r?\n/)){try{url=JSON.parse(line).url||url;}catch{}}});let app,L,W;
  try{
   await until(()=>url,'MotionModule simulator: '+stderr,15000);
-  const env={...process.env,DECK_DATA_DIR:fs.mkdtempSync(path.join(os.tmpdir(),'deck-motionmodule-')),DECK_DEVICE_MODEL:'Steam Deck LCD',DECK_CONTROLLER_TEST:'1',DECK_HEADLESS:'1'};delete env.ELECTRON_RUN_AS_NODE;
+  const env=require('./no-robot.cjs').env({DECK_DATA_DIR:fs.mkdtempSync(path.join(os.tmpdir(),'deck-motionmodule-')),DECK_DEVICE_MODEL:'Steam Deck LCD',DECK_CONTROLLER_TEST:'1',DECK_HEADLESS:'1'});delete env.ELECTRON_RUN_AS_NODE;
   app=spawn(process.env.DECK_ELECTRON||path.join(root,'.cache/runtime-win32-x64-44.8.0/electron.exe'),[root,'--remote-debugging-port=9335',...(env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--no-sandbox']:[])],{env,stdio:'ignore'});
   const targets=async()=>(await fetch('http://127.0.0.1:9335/json/list')).json();
   await until(async()=>{const t=(await targets()).find(t=>t.url.endsWith('ui/index.html'));if(t){L=new Cdp(t.webSocketDebuggerUrl);await L.ready;return true;}},'launcher',15000);

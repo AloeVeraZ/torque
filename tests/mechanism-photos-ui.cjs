@@ -6,7 +6,7 @@ const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real
 //     its figure is blank: no drawing is ever shown for a kind that has a photo.
 //  2. A fresh launch on that folder: the rail, the item's header, + Add to Chassis and its Odometry choices each have
 //     the photo (an <img> with a data: URL) in the very task that draws them, before anything is painted.
-// Needs the internet on the first launch, to fetch the photos.
+// The no-robot fixture supplies listings and a bundled image for downloads.
 // Screenshots: test-results/mechanisms-rebuild/fresh-launch-rail-<theme>.png and fresh-launch-add-chassis-<theme>.png.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/mechanism-photos-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');

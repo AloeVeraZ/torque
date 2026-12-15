@@ -6,7 +6,7 @@ const {spawn}=require('node:child_process');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.join(__dirname,'..');
 (async()=>{
  const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Keyboard robot fixture</title><body tabindex="-1"><button id="action">Robot action</button><input id="text" aria-label="Robot text"><div style="height:5000px">Scrollable robot page</div><script>window.keys=[];window.clicks=0;addEventListener("keydown",e=>keys.push(e.code));document.querySelector("button").onclick=()=>clicks++;</script>');});
- await new Promise(resolve=>server.listen(0,'127.0.0.2',resolve));
+ const target=await require('./fixtures/http-loopback.cjs').listenRobot(server);
  const env={...process.env,DECK_HEADLESS:'0',DECK_CONTROLLER_TEST:'1',DECK_DATA_DIR:fs.mkdtempSync(path.join(os.tmpdir(),'deck-keyboard-app-'))};delete env.ELECTRON_RUN_AS_NODE;
  let app,wm;
  try{
@@ -14,7 +14,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
   app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root,...(env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--no-sandbox']:[])],env});
   const station=await app.firstWindow();station.setDefaultTimeout(15000);await station.waitForFunction(()=>typeof state==='object'&&!!window.deck);
   await station.evaluate(()=>window.deck.controllerSource('keyboard'));
-  await station.evaluate(url=>window.deck.open({url,name:'Keyboard test'}),`http://127.0.0.2:${server.address().port}/`);await station.waitForFunction(()=>state.url&&!state.loading);
+  await station.evaluate(url=>window.deck.open({url,name:'Keyboard test'}),target+'/');await station.waitForFunction(()=>state.url&&!state.loading);
   const robot=app.context().pages().find(page=>page.url().startsWith('http://127.0.0.1:'));assert.ok(robot);robot.setDefaultTimeout(15000);
   // CDP key events bypass Electron's before-input-event; use native injection
   // for the complete physical-key -> gamepad -> browser-default regression.

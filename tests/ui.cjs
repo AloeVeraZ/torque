@@ -11,9 +11,7 @@ const launchArgs=[root,...(process.env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--n
     if(req.url==='/protected'&&req.headers.authorization!=='Basic '+Buffer.from('driver:secret-password').toString('base64')){res.writeHead(401,{'WWW-Authenticate':'Basic realm="Robot sign-in"'});res.end('Sign in');return;}
     if(req.url==='/robot-action'){let body='';for await(const chunk of req)body+=chunk;actions.push(body);res.end('{"ok":true}');return;}
     res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Original Robot Dashboard</title><h1 id="original">The actual robot interface</h1><button id="init">Initialize on robot</button><button id="teleop">Teleop</button><button id="auto">Autonomous</button><script>document.querySelector("#init").onclick=()=>fetch("/robot-action",{method:"POST",body:"robot-initialize"});</script>');
-  // Keep the simulated robot separate from the station's loopback interface:
-  // a discovery probe aimed at the station itself can receive its own UDP packet.
-  });await new Promise(r=>server.listen(0,'127.0.0.2',r));const target=`http://127.0.0.2:${server.address().port}`;
+  });const target=await require('./fixtures/http-loopback.cjs').listenRobot(server);
   const data=path.join(out,'data-'+Date.now());let app;
   // A Mac development copy installs an update into the installed Torque. Here HOME and the Applications folders it looks in
   // (DECK_TEST_APPLICATIONS) are a temp folder, so no real Torque can be touched, and the fixture bytes are not a zip, so

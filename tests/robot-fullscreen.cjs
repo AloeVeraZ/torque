@@ -10,14 +10,15 @@ async function until(fn,label){for(let i=0;i<100;i++){if(await fn())return;await
  // the Linux check with a real WM and a shown window, like a desktop install.
  const wm=process.platform==='linux'&&process.env.DECK_TEST_WINDOW_MANAGER==='openbox'?spawn('openbox',[],{stdio:'ignore'}):null;
  if(wm)await new Promise((resolve,reject)=>{wm.once('spawn',resolve);wm.once('error',reject);});
- const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Fullscreen robot fixture</title><style>body{margin:0;background:#111214;color:#f7f4ed;font:20px system-ui;padding:30px}h1{color:#9dccff}</style><h1>Robot interface</h1><p>The same robot page remains open.</p><script>window.pageToken=Math.random();setInterval(()=>window.sample=navigator.getGamepads()[0]?.axes[1],20)</script>');});await new Promise(r=>server.listen(0,'127.0.0.2',r));
+ const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Fullscreen robot fixture</title><style>body{margin:0;background:#111214;color:#f7f4ed;font:20px system-ui;padding:30px}h1{color:#9dccff}</style><h1>Robot interface</h1><p>The same robot page remains open.</p><script>window.pageToken=Math.random();setInterval(()=>window.sample=navigator.getGamepads()[0]?.axes[1],20)</script>');});
+ const url=await require('./fixtures/http-loopback.cjs').listenRobot(server);
  const env={...process.env,DECK_HEADLESS:process.platform==='linux'?'0':'1',DECK_CONTROLLER_TEST:'1',DECK_DATA_DIR:fs.mkdtempSync(path.join(os.tmpdir(),'deck-robot-fullscreen-'))};delete env.ELECTRON_RUN_AS_NODE;
  const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root,...(env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--no-sandbox']:[])],env});
  try{
   const page=await app.firstWindow();await page.waitForFunction(()=>typeof state==='object'&&!!window.deck);const native=await app.browserWindow(page);
   await assert.rejects(page.evaluate(()=>window.deck.robotFullscreen(true)),/Open a robot/);
   assert.equal(await page.locator('#robot-fullscreen').isVisible(),false);
-  await page.evaluate(url=>window.deck.open({url,name:'Fullscreen robot fixture'}),`http://127.0.0.2:${server.address().port}`);await page.waitForFunction(()=>state.url&&!state.loading);
+  await page.evaluate(url=>window.deck.open({url,name:'Fullscreen robot fixture'}),url);await page.waitForFunction(()=>state.url&&!state.loading);
   const robot=app.context().pages().find(p=>p.url().startsWith('http://127.0.0.1:'));assert.ok(robot);const token=await robot.evaluate(()=>window.pageToken);
   const pads=[{id:'Xbox One Controller',index:0,mapping:'standard',connected:true,axes:[0,-.65,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))}];
   await robot.evaluate(pads=>window.__deckGamepadTest.set(pads),pads);await page.evaluate(pads=>window.__deckGamepadTest.set(pads),pads);await robot.waitForFunction(()=>window.sample===-.65);
@@ -41,10 +42,18 @@ async function until(fn,label){for(let i=0;i<100;i++){if(await fn())return;await
   }
   await native.evaluate(w=>w.webContents.setZoomFactor(1));await page.evaluate(()=>bounds());
   if(process.env.DECK_ZOOM_ONLY==='1'){console.log('PASS: embedded native robot view stays inside its mount at 100/125/150/200% app zoom.');return;}
+  // macOS changes isFullScreen before the native transition ends. Starting
+  // the next case too soon can deliver the last case's exit event to it.
+  if(process.platform==='darwin')await native.evaluate(w=>{
+   w.testFullscreen=w.isFullScreen();
+   w.on('enter-full-screen',()=>{w.testFullscreen=true;});
+   w.on('leave-full-screen',()=>{w.testFullscreen=false;});
+  });
+  const settled=on=>native.evaluate((w,on)=>w.isFullScreen()===on&&(w.testFullscreen??on)===on,on);
   for(const method of ['button','escape','settings','already-fullscreen','close']){
-   if(method==='already-fullscreen'){await native.evaluate(w=>w.setFullScreen(true));await until(()=>native.evaluate(w=>w.isFullScreen()),'app fullscreen');}
+   if(method==='already-fullscreen'){await native.evaluate(w=>w.setFullScreen(true));await until(()=>settled(true),'app fullscreen');}
    await page.locator('#robot-fullscreen').click();await page.waitForFunction(()=>state.robotFullscreen&&document.body.classList.contains('robot-fullscreen'));
-   await until(()=>native.evaluate(w=>w.isFullScreen()),'robot fullscreen');
+   await until(()=>settled(true),'robot fullscreen');
    // Linux/macOS fullscreen transitions and child-view resize notifications are
    // asynchronous. Require the real viewport/overlay bounds to converge first.
    let views;
@@ -64,7 +73,7 @@ async function until(fn,label){for(let i=0;i<100;i++){if(await fn())return;await
    else await helper.locator('button').click();
    await page.waitForFunction(()=>!state.robotFullscreen&&!document.body.classList.contains('robot-fullscreen'));
    if(method==='already-fullscreen'){assert.equal(await native.evaluate(w=>w.isFullScreen()),true);await native.evaluate(w=>w.setFullScreen(false));}
-   await until(()=>native.evaluate(w=>!w.isFullScreen()),'normal window restored');
+   await until(()=>settled(false),'normal window restored');
    if(method==='settings'){await page.evaluate(()=>window.deck.page('drive'));await page.waitForFunction(()=>state.page==='drive');}
    if(method!=='close'){assert.equal(await robot.evaluate(()=>window.pageToken),token);assert.equal(await page.locator('body>header').isVisible(),true);}
   }

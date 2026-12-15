@@ -18,7 +18,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
-    const ready=async()=>{await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});};
+    const ready=async()=>{await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
+      // Production is chassis-only. Exercise the same full mechanism fixture as mechanisms-ui on each reload.
+      await page.evaluate(()=>{window.DeckMechanismTypes.CHASSIS_ONLY=false;});};
     await ready();
     await page.evaluate(()=>window.deck.page('simulation'));await page.waitForFunction(()=>state.page==='simulation');
     await page.waitForFunction(()=>/Deck test robot: [0-9.]+ × /.test(document.querySelector('#sim-mesh-size').textContent),null,{timeout:90000});

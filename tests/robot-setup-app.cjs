@@ -11,10 +11,10 @@ const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 //     and read back, and the Mechanisms gates: the hub read by Live debug, the intake confirmed, pulsed and signed.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/robot-setup-app.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
-const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),{startUdpRobot,startOnBotJava,startDebugServer,listBuilt,CONFIG_XML}=require('../tools/ftc-sim.cjs');
+const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),{startUdpRobot}=require('./fixtures/robocol-loopback.cjs'),{startOnBotJava,startDebugServer,listBuilt,CONFIG_XML}=require('../tools/ftc-sim.cjs');
 const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/robot-setup');fs.mkdirSync(out,{recursive:true});
-// The robot and the app's station use their own loopback addresses, so this runs beside the other app tests.
-const ROBOT='127.0.0.6',STATION='127.0.0.7',DEBUG_PORT=9337;
+// On hosts without loopback aliases the simulator needs exclusive use of TCP 8080 and 20886.
+const UDP_ROBOT='127.0.0.6',STATION='127.0.0.7',DEBUG_PORT=9337;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,ms=20000,what='condition'){const end=Date.now()+ms;while(Date.now()<end){try{const v=await fn();if(v)return v;}catch{}await wait(150);}throw Error('Timed out: '+what);}
 class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map();this.ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id&&this.cbs.has(d.id)){this.cbs.get(d.id)(d);this.cbs.delete(d.id);}};this.ready=new Promise(r=>this.ws.onopen=r);}
@@ -26,7 +26,7 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
   // Pedro Quickstart drive names, and no indexer or turret yet.
   const xml=CONFIG_XML.replace('"front_left"','"leftFront"').replace('"front_right"','"rightFront"').replace('"back_left"','"leftRear"').replace('"back_right"','"rightRear"')
     .replace('            <goBILDA5202SeriesMotor name="indexer" port="1" />\n','').replace('            <goBILDA5202SeriesMotor name="turret" port="2" />\n','');
-  const robot=await startUdpRobot({address:ROBOT,configurations:[{name:'competition',xml}]}),onbot=await startOnBotJava({address:ROBOT,port:8080,buildMs:300,built:listBuilt(robot.sim)});
+  const robot=await startUdpRobot({address:UDP_ROBOT,configurations:[{name:'competition',xml}]}),ROBOT=robot.tcpAddress,onbot=await startOnBotJava({address:ROBOT,port:8080,buildMs:300,built:listBuilt(robot.sim)});
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-robot-setup-')),env={...process.env,DECK_HEADLESS:'1',DECK_CONTROLLER_TEST:'1',DECK_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
   // This test's robot is the simulated one. A real Control Hub on this computer's USB takes no part: with this in ADB's place, nothing can talk to it.
   env.ADB=NO_ROBOT_ADB;
@@ -38,10 +38,14 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
   const debug=await startDebugServer({address:ROBOT,sim:robot.sim,xml});
   try{
     const page=await app.firstWindow();page.setDefaultTimeout(60000);page.on('pageerror',e=>errors.push(e.message));
-    await app.evaluate(({app},[robotHost,station])=>{const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json'),{FtcSocket}=req('./src/ftc.cjs'),open=FtcSocket.prototype.open;
+    await app.evaluate(({app,BrowserWindow},[robotHost,station,udpPort])=>{
+      // Keep the hidden test window's 100 ms motor check timers running at foreground speed.
+      for(const win of BrowserWindow.getAllWindows())win.webContents.setBackgroundThrottling(false);
+      const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json'),{FtcSocket}=req('./src/ftc.cjs'),open=FtcSocket.prototype.open;
+      if(udpPort)req('./tests/fixtures/robocol-loopback.cjs').routeLoopback([station],{peer:robotHost,port:udpPort});
       FtcSocket.prototype.open=function(){if(this.host===robotHost)this.localAddress=station;return open.call(this);};
       // On the robot's Wi-Fi, so Setup finds the saved robot there: Debug and Calibrate wait for Setup to have read it.
-      const {Network}=req('./src/network.cjs');Network.prototype.status=async()=>({connected:true,native:true,ssid:'FTC-Sim'});},[ROBOT,STATION]);
+      const {Network}=req('./src/network.cjs');Network.prototype.status=async()=>({connected:true,native:true,ssid:'FTC-Sim'});},[ROBOT,STATION,robot.udpPort]);
     const loaded=()=>page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});
     const exportPanel=async()=>{await page.evaluate(()=>window.deck.page('export'));await page.waitForFunction(()=>state.page==='export');
       await page.click('#export-tab-auto');await page.click('#export-auto-tab-send');};
@@ -70,9 +74,9 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     assert.deepEqual(robot.sim.opModes.filter(m=>m.source==='ONBOTJAVA').map(m=>m.name),['BIOBUZZ red auto (Torque)','BIOBUZZ red auto check (Torque)'],'the robot lists what it built');
     // Calibrate does not wait for Debug: it opens once the robot has an active configuration, and starts Torque Debug by itself
     // over the cable. This robot is on Wi-Fi, where nothing is built by itself: Debug's button puts it on.
-    await connected();await calibrateStep();assert.equal(await page.getAttribute('#cal-robot-electronics','data-locked'),null,'Calibrate does not wait for Debug');assert.equal(await page.getAttribute('#setup-view [data-flow=debug]','data-locked'),null);
+    await connected();await calibrateStep();assert.equal(await page.locator('#cal-panel-electronics').isVisible(),true,'Calibrate does not wait for Debug');assert.equal(await page.getAttribute('#setup-view [data-flow=debug]','data-locked'),null);
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await page.evaluate(()=>document.querySelector('[data-debug-install]').click());await page.waitForFunction(()=>/Torque Debug is on the robot|^Live/.test(document.querySelector('[data-debug-status]').textContent),null,{timeout:60000});
-    await calibrateStep();assert.equal(await page.getAttribute('#cal-robot-electronics','data-locked'),null);await openCalibrationSection(page,'mechanisms',{all:true});await page.click('[data-mech-pick=hub]');await page.waitForSelector('#cal-hub-setup',{state:'visible'});
+    await calibrateStep();assert.equal(await page.locator('#cal-panel-electronics').isVisible(),true);await openCalibrationSection(page,'mechanisms',{all:true});await page.click('[data-mech-pick=hub]');await page.waitForSelector('#cal-hub-setup',{state:'visible'});
     // Drive opens with the autonomous selected.
     await page.evaluate(host=>window.deck.open({url:host,name:'Sim hub',kind:'ftc'}),ROBOT);
     const target=await until(async()=>(await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`)).json()).find(t=>t.url.includes('ui/ftc/index.html')),20000,'Drive view');

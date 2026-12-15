@@ -1,11 +1,18 @@
 'use strict';
-const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
+const noRobot=require('./no-robot.cjs');
 const path=require('node:path');
 // Desktop FTC check: drives the real Electron app over CDP against the simulated Control Hub on 127.0.0.2.
 // DECK_ELECTRON=path/to/electron node tests/ftc-app.cjs
 const root=path.join(__dirname,'..'),{spawn}=require('node:child_process'),fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/strict');
 const model=process.env.DECK_TEST_MODEL||'Steam Deck LCD';
-const {startUdpRobot}=require(path.join(root,'tools/ftc-sim.cjs'));
+const {startUdpRobot,routeLoopback}=require('./fixtures/robocol-loopback.cjs');
+// On a single-address host Electron starts here so its discovery probe and
+// subsequent station socket reach this test's simulator, even on relaunch.
+if(process.versions.electron){
+  routeLoopback(['127.0.0.1'],{peer:'127.0.0.2',port:Number(process.env.DECK_TEST_UDP_PORT)});
+  require('../src/main.cjs');
+  return;
+}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,ms=8000,what='condition'){const end=Date.now()+ms;while(Date.now()<end){try{const v=await fn();if(v)return v;}catch{}await wait(100);}throw Error('Timed out: '+what);}
 class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map();this.ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id&&this.cbs.has(d.id)){this.cbs.get(d.id)(d);this.cbs.delete(d.id);}};this.ready=new Promise(r=>this.ws.onopen=r);}
@@ -17,7 +24,7 @@ async function targets(){return (await fetch('http://127.0.0.1:9333/json/list'))
   const robot=await startUdpRobot({address:'127.0.0.2'}),data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-e2e-')),out=path.join(root,'test-results','ftc');fs.mkdirSync(out,{recursive:true});
   // Ubuntu CI restricts unprivileged user namespaces. The sandbox exception is
   // confined to this simulated-robot test process, never the packaged launcher.
-  const launch=()=>spawn(process.env.DECK_ELECTRON||path.join(root,'.cache/runtime-win32-x64-44.8.0/electron.exe'),[root,'--remote-debugging-port=9333',...(process.env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--no-sandbox']:[])],{env:(()=>{const e={...process.env,ADB:NO_ROBOT_ADB,DECK_DATA_DIR:data,DECK_DEVICE_MODEL:model,DECK_CONTROLLER_TEST:'1',DECK_HEADLESS:process.env.DECK_FTC_SCREENSHOTS==='1'?'0':'1'};delete e.ELECTRON_RUN_AS_NODE;return e;})(),stdio:'ignore'});
+  const launch=()=>spawn(process.env.DECK_ELECTRON||path.join(root,'.cache/runtime-win32-x64-44.8.0/electron.exe'),[robot.udpPort?__filename:root,'--remote-debugging-port=9333',...(process.env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--no-sandbox']:[])],{env:(()=>{const e=noRobot.env({DECK_TEST_UDP_PORT:robot.udpPort,DECK_DATA_DIR:data,DECK_DEVICE_MODEL:model,DECK_CONTROLLER_TEST:'1',DECK_HEADLESS:process.env.DECK_FTC_SCREENSHOTS==='1'?'0':'1'});delete e.ELECTRON_RUN_AS_NODE;return e;})(),stdio:'ignore'});
   let app=launch();
   try{
     const launcherT=await until(async()=>(await targets()).find(t=>t.url.endsWith('ui/index.html')),15000,'launcher');const L=new Cdp(launcherT.webSocketDebuggerUrl);await L.ready;

@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import socket
 import sys
 from pathlib import Path
 
@@ -37,8 +38,16 @@ with MotionModule(default_config(), gpio=MockGPIO()) as module:
     def state():
         return jsonify({"commands": commands, "outputs": module.motor_values, "hardware": module.hardware})
 
-    server = make_server("127.0.0.2", 0, app, threaded=True)
-    print(json.dumps({"url": f"http://127.0.0.2:{server.server_port}/driver-station"}), flush=True)
+    address = sys.argv[1] if len(sys.argv) > 1 else "127.0.0.2"
+    if address not in ("127.0.0.1", "127.0.0.2"):
+        raise ValueError("The MotionModule fixture only runs on loopback.")
+    # On machines with just one loopback address, keep the station from
+    # receiving its own FTC discovery datagram as a reply from this web app.
+    if address == "127.0.0.1":
+        silent = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        silent.bind((address, 20884))
+    server = make_server(address, 0, app, threaded=True)
+    print(json.dumps({"url": f"http://{address}:{server.server_port}/driver-station"}), flush=True)
     try:
         server.serve_forever()
     finally:

@@ -1,4 +1,5 @@
 'use strict';
+const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 const {env}=require('./no-robot.cjs');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
@@ -41,7 +42,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await kit('viper','gb-viper-2s-336');
     const lift=(await project()).kinematics.actuators.find(a=>a.model==='gobilda-5203-435');assert.ok(lift);
     await flow('setup');await page.click('#rs-wire-more-expansion');await page.click('#rs-wire-more-spm');
-    await page.click('#calibrate-tab');await page.click('#cal-gate-sim');await page.click('#cal-robot-mechanisms');
+    await page.click('#calibrate-tab');if(await page.isVisible('#cal-gate-sim'))await page.click('#cal-gate-sim');await openCalibrationSection(page,'mechanisms',{all:true});
     assert.match(await page.innerText('#cal-mech-rail'),/November intake bundle/);
     await page.getByRole('button',{name:/Servo-Driven Gear Rack Kit/}).click();
     assert.match(await page.innerText('#cal-gates .cal-mech:visible'),/Position servo/);

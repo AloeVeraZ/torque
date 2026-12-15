@@ -10,9 +10,9 @@ class Cdp{
 }
 (async()=>{
  const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Robot gamepad fixture</title><h1>Robot controls</h1><script>window.connected=[];addEventListener("gamepadconnected",e=>connected.push(e.gamepad.index));setInterval(()=>window.sample=Array.from(navigator.getGamepads()).map(p=>p?{id:p.id,index:p.index,y:p.axes[1],a:p.buttons[0].pressed}:null),10);</script>');});
- await new Promise(r=>server.listen(0,'127.0.0.2',r));
+ const target=await require('./fixtures/http-loopback.cjs').listenRobot(server);
  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-web-controllers-'));
- const env={...process.env,DECK_DATA_DIR:data,DECK_DEVICE_MODEL:model,DECK_CONTROLLER_TEST:'1',DECK_HEADLESS:'1'};delete env.ELECTRON_RUN_AS_NODE;
+ const env=require('./no-robot.cjs').env({DECK_DATA_DIR:data,DECK_DEVICE_MODEL:model,DECK_CONTROLLER_TEST:'1',DECK_HEADLESS:'1'});delete env.ELECTRON_RUN_AS_NODE;
  const app=spawn(process.env.DECK_ELECTRON||path.join(root,'.cache/runtime-win32-x64-44.8.0/electron.exe'),[root,'--remote-debugging-port=9334',...(env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--no-sandbox']:[])],{env,stdio:'ignore'});
  const targets=async()=>(await fetch('http://127.0.0.1:9334/json/list')).json();let L,W;
  const make=(id,index,y=0,pressed=false)=>({id,index,connected:true,mapping:'standard',axes:[0,y,0,0],buttons:Array.from({length:17},(_,i)=>({pressed:pressed&&i===0,value:pressed&&i===0?1:0}))});
@@ -21,7 +21,7 @@ class Cdp{
  try{
   await until(async()=>{const t=(await targets()).find(t=>t.url.endsWith('ui/index.html'));if(t){L=new Cdp(t.webSocketDebuggerUrl);await L.ready;return true;}},'launcher',15000);
   await until(()=>L.eval('!!window.deck&&typeof state==="object"'),'launcher ready');
-  await L.eval('window.deck.open('+JSON.stringify({url:`http://127.0.0.2:${server.address().port}`,name:'Web robot'})+')');
+  await L.eval('window.deck.open('+JSON.stringify({url:target,name:'Web robot'})+')');
   await until(async()=>{const t=(await targets()).find(t=>t.url.startsWith('http://127.0.0.1:'));if(t){W=new Cdp(t.webSocketDebuggerUrl);await W.ready;return true;}},'robot view');
   await until(()=>W.eval('!!window.__deckGamepadTest'),'shared preload');await feed();
   await until(()=>W.eval('sample?.[0]?.y===-0.5&&sample[1]?.y===0.25'),'built-in physical 3 mapped to logical 0, and the USB controller plugged in beside it to logical 1 with nothing to choose');

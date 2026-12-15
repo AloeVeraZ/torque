@@ -35,7 +35,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     assert.deepEqual(await mainSteps.allTextContents(),['1Robot','2Mechanisms','3Hubs','4Configure'],'no kit-only Chassis step');
     await page.click('#sim-setup-step-mechanisms');await page.waitForSelector('[data-garage="chassis:controller"]');
     const next=page.locator('[data-setup-page=mechanisms] .sim-setup-nav .primary');
-    assert.equal(await next.getAttribute('data-setup-go'),'plan');
+    assert.equal(await next.getAttribute('data-setup-go'),'plan','without a connected Hub, Mechanisms leads to path planning');
     const tiles=await page.$$eval('#mech-rail [data-garage],#mech-rail [data-garage-add]',l=>l.map(b=>b.dataset.garage||'+'+b.dataset.garageAdd));
     for(const t of ['chassis','chassis:controller','chassis:frontLeft','chassis:frontRight','chassis:backLeft','chassis:backRight','chassis:pinpoint','+chassis'])assert.ok(tiles.includes(t),`${t} in ${tiles}`);
     assert.equal(await loc(),'fused','the Pinpoint is on');

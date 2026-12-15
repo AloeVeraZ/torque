@@ -12,7 +12,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await page.setViewportSize({width:1280,height:800});
     const guide=page.locator('[data-fc-guide]'),pane=page.locator('#cal-fieldcam');
     const nav=page.locator('#cal-line-nav'),section=id=>nav.locator(`[data-line-view=${id}]`);
-    const check=page.getByRole('heading',{name:'Field check',exact:true});
+    const check=page.getByRole('heading',{name:'Field tuning',exact:true});
     const snapshot=()=>page.evaluate(()=>{
       const selectors=['#cal-line-nav','#cal-gate','#cal-reconnect','#cal-gate-sim'];
       const controls=selectors.map(selector=>document.querySelector(selector));
@@ -46,7 +46,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     assert.equal(await page.locator('[data-fc-nav-slot]').count(),0);
     assert.equal(await pane.locator('[data-fc-fallback]:visible').count(),0,'embedded Field uses its single header navigation');
     assert.ok(await pane.locator('[data-fc-stage]').isVisible());
-    assert.deepEqual(await nav.locator('[data-line-view]').evaluateAll(items=>items.map(el=>[el.dataset.lineView,el.textContent])),[['tags','Check'],['setup','Setup']]);
+    assert.deepEqual(await nav.locator('[data-line-view]').evaluateAll(items=>items.map(el=>[el.dataset.lineView,el.textContent])),[['tags','Camera and AprilTags'],['setup','Setup']]);
     const menu=await nav.locator('[data-line-view]').evaluateAll(items=>items.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y};}));
     assert.ok(menu.every((item,i)=>Math.abs(item.y-menu[0].y)<2&&(!i||item.x>menu[i-1].x)),'Field sections share one horizontal row');
     const shared=await snapshot();
@@ -61,7 +61,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await shot('setup');
     await keyboardSelect('tags');await check.waitFor();await stationary();await shot('check');
     const simulate=page.locator('[data-lane-act=simulate]'),start=page.locator('[data-lane-act=start]');
-    assert.equal(await start.textContent(),'Run field check');
+    assert.equal(await start.textContent(),'Run field tuning');
     assert.ok(await simulate.isEnabled(),'the field example can run before camera setup');
     assert.ok(!await start.isVisible()||await start.isDisabled(),'there is no live run while offline');
     const records=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration?.runs?.filter(run=>run.id==='camera-tags')||[]);

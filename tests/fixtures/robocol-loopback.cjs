@@ -16,20 +16,29 @@ async function robotAddress(address){
 
 // Inside the test Electron process, give each virtual address its own UDP port.
 // Translate only the fixture's Robocol sockets, leaving other traffic alone.
-function routeLoopback(addresses){
+// When the simulator lives outside Electron, pass its ephemeral UDP port to
+// the station. The simulator replies to the loopback port the station used.
+function routeLoopback(addresses,{peer,port:peerPort,acceptStations=false}={}){
   const ports=new Map(),hosts=new Map(),bind=dgram.Socket.prototype.bind;
+  if(peerPort)hosts.set(peerPort,peer);
   dgram.Socket.prototype.bind=function(port,host,ready){
     if(port!==PORT||!addresses.includes(host))return bind.apply(this,arguments);
     // Preserve the real port-in-use error for a second Driver Station.
     if(ports.has(host))return bind.call(this,ports.get(host),'127.0.0.1',ready);
     const send=this.send,emit=this.emit;
     this.send=function(bytes,toPort,to,done){
-      if(toPort!==PORT||!ports.has(to))return done?.();
-      return send.call(this,bytes,ports.get(to),'127.0.0.1',done);
+      const destination=to===peer?peerPort:ports.get(to);
+      if(toPort!==PORT||!destination)return done?.();
+      return send.call(this,bytes,destination,'127.0.0.1',done);
     };
     this.emit=function(event,bytes,from){
       if(event!=='message')return emit.apply(this,arguments);
-      if(from.address!=='127.0.0.1'||!hosts.has(from.port))return false;
+      if(from.address!=='127.0.0.1')return false;
+      if(acceptStations&&!hosts.has(from.port)){
+        const station='station-'+from.port;
+        hosts.set(from.port,station);ports.set(station,from.port);
+      }
+      if(!hosts.has(from.port))return false;
       return emit.call(this,event,bytes,{...from,address:hosts.get(from.port),port:PORT});
     };
     return bind.call(this,0,'127.0.0.1',()=>{
@@ -39,17 +48,17 @@ function routeLoopback(addresses){
       ready?.();
     });
   };
+  return ports;
 }
 // Node runs each test file in its own process. A real alias stays on the SDK
 // port. Otherwise only the virtual Robocol endpoints use local ephemeral ports.
-let routed=false;
+let routed;
 async function startUdpRobot(options){
   const tcpAddress=await robotAddress(options.address);
   if(tcpAddress!==options.address&&!routed){
-    routeLoopback(Array.from({length:254},(_,i)=>'127.0.0.'+(i+1)));
-    routed=true;
+    routed=routeLoopback(Array.from({length:254},(_,i)=>'127.0.0.'+(i+1)),{acceptStations:true});
   }
   const robot=await require('../../tools/ftc-sim.cjs').startUdpRobot(options);
-  return {...robot,tcpAddress};
+  return {...robot,tcpAddress,udpPort:routed?.get(options.address)??null};
 }
 module.exports={robotAddress,routeLoopback,startUdpRobot};

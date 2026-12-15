@@ -49,11 +49,14 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     // Setup → Debug, the last of Setup's tools: its button opens Setup on it from anywhere.
     const toDebug=async()=>{await page.evaluate(()=>document.querySelector('#rs-tool-debug').click());await page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden);};
     // Torque Debug's one banner: same sentence, same place, on Calibrate's three tabs, and the same sentence on Setup → Debug; Calibrate's panes locked while it is put on.
-    const TABS=[['Electronics','#cal-robot-electronics'],['Mechanisms','#cal-robot-mechanisms'],['Camera','#cal-robot-camera']];
+    const TABS=[['Electronics','electronics'],['Mechanisms','mechanisms'],['Camera','camera']];
     const SHOTS=path.join(process.env.DECK_SHOTS||os.tmpdir(),'shots-c1');fs.mkdirSync(SHOTS,{recursive:true});
     const banner=()=>page.evaluate(()=>{const b=document.querySelector('#cal-debug-banner'),r=b.getBoundingClientRect();return {shown:!b.hidden&&r.height>0,text:b.querySelector('[data-banner-text]').textContent,top:Math.round(r.top),left:Math.round(r.left),height:Math.round(r.height),kind:b.classList.contains('bad')?'bad':b.classList.contains('warn')?'warn':'',retry:!b.querySelector('[data-banner-retry]').hidden};});
     const locked=()=>page.evaluate(()=>['#cal-panel-calibrate','#cal-panel-camera'].map(id=>document.querySelector(id).inert));
-    async function everyTab(label,shoot){await to('calibrate');const seen=[];for(const [name,sel] of TABS){await page.evaluate(s=>document.querySelector(s).click(),sel);await wait(350);const b=await banner();seen.push({name,...b});
+    async function everyTab(label,shoot){await to('calibrate');const seen=[];for(const [name,section] of TABS){
+        if(section==='electronics')await openCalibrationSection(page,section);
+        else await page.locator('#cal-robot-'+section).click();
+        await wait(350);const b=await banner();seen.push({name,...b});
         if(shoot)for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await wait(150);await page.screenshot({path:path.join(SHOTS,`${label}-${name}-${theme}.png`)});}}
       await page.evaluate(()=>{delete document.documentElement.dataset.theme;});return seen;}
     function same(seen,what){for(const b of seen){assert.equal(b.shown,true,`${what}: the banner shows on ${b.name}`);for(const k of ['text','top','left','height','kind','retry'])assert.equal(b[k],seen[0][k],`${what}: the banner's ${k} on ${b.name} is the one on ${seen[0].name}`);}return seen[0];}

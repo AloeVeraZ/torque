@@ -10,9 +10,10 @@ const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/camera-virtual-hub-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
-const {startUdpRobot,startUsbRelay,startOnBotJava,onBotCompile,startDebugServer,listBuilt}=require('../tools/ftc-sim.cjs'),Cam=require('../ui/sim-camera.js'),K=require('../ui/ftc/usb-kinds.js'),{parseUsb}=require('../src/hub-usb.cjs');
+const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs');
+const {startUsbRelay,startOnBotJava,onBotCompile,startDebugServer,listBuilt}=require('../tools/ftc-sim.cjs'),Cam=require('../ui/sim-camera.js'),K=require('../ui/ftc/usb-kinds.js'),{parseUsb}=require('../src/hub-usb.cjs');
 const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/camera-virtual-hub');fs.mkdirSync(out,{recursive:true});
-const ROBOT='127.0.0.61',STATION='127.0.0.62',RELAY_STATION='127.0.0.63',SERIAL='24677c4269e7e709';
+const UDP_ROBOT='127.0.0.61',STATION='127.0.0.62',RELAY_STATION='127.0.0.63',SERIAL='24677c4269e7e709';
 const config=camera=>`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type="FirstInspires-FTC">\n    ${camera?'<Webcam name="Webcam" serialNumber="Ucamera001" />\n    ':''}<LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173">\n        <LynxModule name="Control Hub" port="173">\n            <goBILDA5202SeriesMotor name="leftFront" port="0" />\n        </LynxModule>\n    </LynxUsbDevice>\n</Robot>\n`;
 // The camera on the user's hub: no gain control, in its own descriptors, and what the SDK reported for it on a real hub.
 const uvc=K.parseUvc(fs.readFileSync(path.join(root,'tests/fixtures/uvc-a108-2240.hex'),'utf8').replace(/\s+/g,''));assert.equal(Cam.controlsOf(uvc).gain,false,'the fixture is a camera with no gain');
@@ -21,7 +22,10 @@ const WEBCAM_SCAN={serial:'Ucamera001',type:'WEBCAM'};
 const WEBCAM={range:[0,100,1,10],modes:['Manual','AperturePriority']};
 (async()=>{
   const compile=onBotCompile();if(!compile){console.log('Camera on the virtual hub: skipped, the simulator’s Java is not built');return;}
-  const xml=config(true),robot=await startUdpRobot({address:ROBOT,opModes:[],configurations:[{name:'Control Hub only',xml}],active:'Control Hub only',usb:[WEBCAM_SCAN]}),onbot=await startOnBotJava({address:ROBOT,port:8080,buildMs:50,compile,built:listBuilt(robot.sim)});
+  // Removing Torque Debug leaves the team's Android Studio op mode listed.
+  // The real link waits for that list before deciding whether a build is safe.
+  const teamModes=[{name:'Team Auto',flavor:'AUTONOMOUS',group:'Team',source:'ANDROID_STUDIO'}];
+  const xml=config(true),robot=await startUdpRobot({address:UDP_ROBOT,opModes:teamModes,configurations:[{name:'Control Hub only',xml}],active:'Control Hub only',usb:[WEBCAM_SCAN]}),ROBOT=robot.tcpAddress,onbot=await startOnBotJava({address:ROBOT,port:8080,buildMs:50,compile,built:listBuilt(robot.sim)});
   const debug=await startDebugServer({address:ROBOT,sim:robot.sim,xml,port:20886,webcam:WEBCAM});
   let cable=null,relay=null,cableData=null;const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-camera-hub-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
   env.ADB=NO_ROBOT_ADB;
@@ -29,15 +33,20 @@ const WEBCAM={range:[0,100,1,10],modes:['Manual','AperturePriority']};
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
+    // Isolate Camera's own build consent and delayed release from the separate
+    // always-on Debug service that otherwise starts in Calibrate and USB Setup.
+    await page.evaluate(()=>{window.deckHoldAuto=true;});
     // A hidden window's timers and animation frames slow to a crawl, and this test goes by the clock.
     await app.evaluate(({BrowserWindow})=>{for(const w of BrowserWindow.getAllWindows())w.webContents.setBackgroundThrottling(false);});
     // The robot's Wi-Fi is the one thing this computer really is not on, and its address has to be reached from a loopback address of its own.
-    await app.evaluate(({app},[host,station])=>{const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json'),{FtcSocket}=req('./src/ftc.cjs'),{Network}=req('./src/network.cjs'),open=FtcSocket.prototype.open;FtcSocket.prototype.open=function(){if(this.host===host)this.localAddress=station;return open.call(this);};Network.prototype.status=async()=>({connected:true,ssid:'FTC-Virtual',native:true});},[ROBOT,STATION]);
+    await app.evaluate(({app},[host,station,udpPort])=>{const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json'),{FtcSocket}=req('./src/ftc.cjs'),{Network}=req('./src/network.cjs'),open=FtcSocket.prototype.open;
+      if(udpPort)req('./tests/fixtures/robocol-loopback.cjs').routeLoopback([station],{peer:host,port:udpPort});
+      FtcSocket.prototype.open=function(){if(this.host===host)this.localAddress=station;return open.call(this);};Network.prototype.status=async()=>({connected:true,ssid:'FTC-Virtual',native:true});},[ROBOT,STATION,robot.udpPort]);
     await page.evaluate(host=>window.deck.save({name:'Virtual hub',url:host,kind:'ftc'}),ROBOT);
     const status=()=>page.textContent('[data-cam-status]'),until=async(what,fn,ms=30000)=>{for(const end=Date.now()+ms;;await new Promise(r=>setTimeout(r,100))){if(await fn())return;if(Date.now()>end)assert.fail(`timed out: ${what}; the line says “${await status().catch(()=>'')}”`);}};
     const picture=()=>page.evaluate(async()=>{const i=document.querySelector('[data-cam-image]');if(!i||i.hidden||!i.src)return false;try{const n=new Image();n.src=i.src;await n.decode();return n.naturalWidth>0;}catch{return false;}}),mean=()=>page.evaluate(async()=>{for(let tries=0;;tries++){try{const i=new Image();i.src=document.querySelector('[data-cam-image]').src;await i.decode();const c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;const g=c.getContext('2d');g.drawImage(i,0,0);const d=g.getImageData(0,0,c.width,c.height).data;let s=0;for(let k=0;k<d.length;k+=4)s+=d[k];return s/(d.length/4);}catch(e){if(tries>10)throw e;await new Promise(r=>setTimeout(r,60));}}});
-    // Camera is Calibrate's step 3, reached straight from Calibrate's row. Leaving it is leaving for Electronics, Calibrate's first step.
-    const toCamera=(p=page)=>openCalibrationSection(p,'camera'),leaveFor=p=>openCalibrationSection(p,'electronics');
+    // Use a visible Robot tab to leave the camera without opening another Debug tool.
+    const toCamera=(p=page)=>openCalibrationSection(p,'camera'),leaveFor=p=>openCalibrationSection(p,'chassis');
     // Debug, and Camera with it, wait for a robot with an active configuration: Setup reads it, then Calibrate opens, on Camera.
     // (Calibrate on its own opens on Electronics, whose helper puts Torque Debug on by itself over the cable; this is the Camera tab by itself.)
     const connected=async(p=page,{rescan=false,usb=0}={})=>{if(p.evaluate===undefined)({rescan,usb=0}=p,p=page);await p.evaluate(()=>window.deck.page('setup'));await p.waitForFunction(()=>state.page==='setup');await p.waitForFunction(()=>document.querySelectorAll('#rs-configs .rs-config:has([data-cfg=edit])').length>0,null,{timeout:30000});if(rescan){await p.evaluate(()=>document.querySelector('#rs-read').click());await p.waitForTimeout(1500);await p.evaluate(()=>document.querySelector('#rs-scan').click());await p.waitForFunction(n=>document.querySelector('#rs-hubs').textContent.includes('devices on the hub’s USB ports.'+n),usb,{timeout:30000});}await openCalibrationSection(p,'camera');await p.waitForFunction(()=>state.page==='calibrate');await p.waitForSelector('#cal-gate',{state:'hidden'});};
@@ -45,7 +54,7 @@ const WEBCAM={range:[0,100,1,10],modes:['Manual','AperturePriority']};
 
     // Open the tab. The robot has no copy, and over Wi-Fi nothing goes on it by itself: one button, which builds with the real compiler, and starts.
     assert.equal(onbot.counts.builds,0);await tuned();await page.waitForSelector('[data-cam-install]:not([hidden])');assert.equal(await status(),'The camera program is not on this robot yet.');assert.equal(await page.textContent('[data-cam-install]'),'Put the camera program on the robot');assert.equal(await page.locator('[data-cam-again]').isVisible(),false);await new Promise(r=>setTimeout(r,3500));assert.equal(onbot.counts.builds,0,'nothing is built by itself');assert.equal(robot.sim.opState,'stopped');await page.screenshot({path:path.join(out,'0-put-it-on.png')});
-    await page.click('[data-cam-install]');await until('the build',()=>onbot.counts.builds===1,60000);assert.ok(onbot.files.has('/src/TorqueDebug.java'),'Torque Debug went on the robot');assert.deepEqual(onbot.state.log.match(/ERROR/g),null,onbot.state.log);assert.equal(onbot.state.successful,true,onbot.state.log);
+    await page.click('[data-cam-install]');await until('the build',()=>onbot.counts.builds===1&&onbot.state.completed,60000);assert.ok(onbot.files.has('/src/TorqueDebug.java'),'Torque Debug went on the robot');assert.deepEqual(onbot.state.log.match(/ERROR/g),null,onbot.state.log);assert.equal(onbot.state.successful,true,onbot.state.log);
     await until('it runs',()=>/^Torque_\d{4}-\d\d-\d\d_Debug$/.test(robot.sim.opMode)&&robot.sim.opState==='running',60000);assert.equal(debug.open(),'Webcam','and has the camera');
     await until('a real frame, through the Camera Stream, on the tab',picture);assert.equal(await page.textContent('[data-cam-name]'),'Webcam');await until('the frame rate',async()=>/^\d+ frames a second$/.test(await status()));await page.screenshot({path:path.join(out,'1-picture.png')});
     assert.deepEqual(debug.commands.filter(l=>!/^[PVDKWX]\b/.test(l)),[],'it drives nothing: no motor or servo command on this path');
@@ -67,7 +76,7 @@ const WEBCAM={range:[0,100,1,10],modes:['Manual','AperturePriority']};
     await page.evaluate(()=>window.deck.page('drive'));await until('it stops for Drive',()=>robot.sim.opState==='stopped',8000);await new Promise(r=>setTimeout(r,3000));assert.equal(robot.sim.opState,'stopped','nothing starts on Drive');assert.equal(onbot.counts.builds,builds);assert.match(await page.evaluate(host=>window.deck.robotLink('debug-install',{host,auto:true}).then(()=>'built',e=>e.message),ROBOT),/left this page/);assert.equal(onbot.counts.builds,builds,'not built');
 
     // A team's broken file stops every build. It names the file, the line and the symbol, and leaves the file alone.
-    onbot.files.delete('/src/TorqueDebug.java');robot.sim.opModes=[];onbot.files.set('/src/TeamAuto.java','public class TeamAuto {\n    void go() {\n        bar();\n    }\n}\n');const team=onbot.files.get('/src/TeamAuto.java');
+    onbot.files.delete('/src/TorqueDebug.java');robot.sim.opModes=teamModes;onbot.files.set('/src/TeamAuto.java','public class TeamAuto {\n    void go() {\n        bar();\n    }\n}\n');const team=onbot.files.get('/src/TeamAuto.java');
     await tuned();await page.waitForSelector('[data-cam-install]:not([hidden])');await page.click('[data-cam-install]');await until('the build fails',async()=>/TeamAuto\.java/.test(await status()),60000);assert.match(await status(),/^Your file TeamAuto\.java has an error on line 3: cannot find symbol: method bar\(\)\. OnBot Java builds every file together/);assert.match(await status(),/Torque did not change it/);assert.equal(onbot.files.get('/src/TeamAuto.java'),team);assert.equal(await page.locator('[data-cam-again]').isVisible(),true);await page.screenshot({path:path.join(out,'3-build-failed.png')});
     {const was=onbot.counts.builds;await new Promise(r=>setTimeout(r,3500));assert.equal(onbot.counts.builds,was,'it does not build over and over');onbot.files.delete('/src/TeamAuto.java');await page.click('[data-cam-again]');await until('fixed: a press gets it going',()=>robot.sim.opState==='running',60000);await until('its picture after that',picture);}
 
@@ -79,9 +88,24 @@ const WEBCAM={range:[0,100,1,10],modes:['Manual','AperturePriority']};
     robot.sim.reject=false;await until('it comes back by itself',()=>robot.sim.opState==='running',30000);await until('its picture once more',picture);
 
     // Someone driving is not disturbed, even by a press: no build while another Driver Station has the robot, or while a team's op mode runs. Their op mode is left alone.
-    await leaveFor(page);await until('it lets go for the next',()=>robot.sim.opState==='stopped',Cam.LINGER+10000);onbot.files.delete('/src/TorqueDebug.java');robot.sim.opModes=[];await new Promise(r=>setTimeout(r,2300));
+    await leaveFor(page);await until('it lets go for the next',()=>robot.sim.opState==='stopped',Cam.LINGER+10000);onbot.files.delete('/src/TorqueDebug.java');robot.sim.opModes=teamModes;await new Promise(r=>setTimeout(r,2300));
     {const built=onbot.counts.builds;await toCamera();await page.waitForSelector('[data-cam-install]:not([hidden])');robot.sim.reject=true;await page.click('[data-cam-install]');await until('it says another station has it',async()=>/Another Driver Station is connected/.test(await status()));assert.equal(onbot.counts.builds,built,'no build');robot.sim.reject=false;await page.waitForSelector('[data-cam-install]:not([hidden])',{timeout:30000});assert.equal(onbot.counts.builds,built,'still none, with nobody pressing');
-      await new Promise(r=>setTimeout(r,2300));robot.sim.setOpMode('Team Auto','running');const heard=robot.sim.commands.length;await page.click('[data-cam-install]');await until('it says what is running',async()=>/“Team Auto” is running on the robot/.test(await status()));assert.equal(onbot.counts.builds,built,'no build');assert.deepEqual(robot.sim.commands.slice(heard).filter(c=>/_OP_MODE$/.test(c.name)).map(c=>c.extra),[],'Torque told the robot to stop or start nothing');robot.sim.setOpMode('$Stop$Robot$','stopped');await page.waitForSelector('[data-cam-install]:not([hidden])',{timeout:30000});await page.click('[data-cam-install]');await until('free again: built and running',()=>robot.sim.opState==='running'&&/^Torque_\d{4}-\d\d-\d\d_Debug$/.test(robot.sim.opMode),60000);assert.equal(onbot.counts.builds,built+1);}
+      // Background discovery can keep the simulator's peer alive. Announce
+      // the team's running op mode to the new session that requests the list.
+      const sim=robot.sim,handle=sim.handle,heard=sim.commands.length;
+      sim.setOpMode('Team Auto','running');
+      sim.handle=function(name,extra){
+        handle.call(this,name,extra);
+        if(name==='CMD_REQUEST_OP_MODE_LIST'&&this.opMode==='Team Auto'&&this.opState==='running')
+          this.command('CMD_NOTIFY_RUN_OP_MODE',this.opMode);
+      };
+      try{
+        await page.click('[data-cam-install]');
+        await until('it says what is running',async()=>/“Team Auto” is running on the robot/.test(await status()));
+        assert.equal(sim.opMode,'Team Auto');
+        assert.equal(sim.opState,'running');
+      }finally{sim.handle=handle;}
+      assert.equal(onbot.counts.builds,built,'no build');assert.deepEqual(robot.sim.commands.slice(heard).filter(c=>/_OP_MODE$/.test(c.name)).map(c=>c.extra),[],'Torque told the robot to stop or start nothing');robot.sim.setOpMode('$Stop$Robot$','stopped');await page.waitForSelector('[data-cam-install]:not([hidden])',{timeout:30000});await page.click('[data-cam-install]');await until('free again: built and running',()=>robot.sim.opState==='running'&&/^Torque_\d{4}-\d\d-\d\d_Debug$/.test(robot.sim.opMode),60000);assert.equal(onbot.counts.builds,built+1);}
 
     // No camera in the configuration and none plugged in: the simulated webcam, and nothing goes on the robot.
     await leaveFor(page);await until('it lets go once more',()=>robot.sim.opState==='stopped',Cam.LINGER+10000);{const built=onbot.counts.builds;robot.sim.configurations[0].xml=config(false);robot.sim.usb=[];
@@ -91,10 +115,11 @@ const WEBCAM={range:[0,100,1,10],modes:['Manual','AperturePriority']};
     // Quitting with it running: the robot is told, and quitting does not hang on it.
     robot.sim.configurations[0].xml=config(true);robot.sim.usb=[WEBCAM_SCAN];await leaveFor(page);await new Promise(r=>setTimeout(r,700));await connected({rescan:true,usb:1});await toCamera();await until('it runs a last time',()=>robot.sim.opState==='running',30000);{const stops=()=>robot.sim.commands.filter(c=>c.name==='CMD_INIT_OP_MODE'&&c.extra==='$Stop$Robot$').length,was=stops(),began=Date.now();await app.close();assert.ok(stops()>was,'the stop reached the robot');assert.ok(Date.now()-began<10000,`${Date.now()-began} ms`);}
 
-    // ---- Over the cable. The picture needs nothing pressed, and a team's broken file only needs fixing and Try again.
-    onbot.files.delete('/src/TorqueDebug.java');robot.sim.opModes=[];await new Promise(r=>setTimeout(r,2300));
-    relay=await startUsbRelay({robot:ROBOT,station:RELAY_STATION});cableData=fs.mkdtempSync(path.join(os.tmpdir(),'deck-camera-cable-'));cable=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env:{...env,DECK_DATA_DIR:cableData}});
+    // ---- Over the cable. Camera's own Try again handles a missing build and a team's broken file.
+    onbot.files.delete('/src/TorqueDebug.java');robot.sim.opModes=teamModes;await new Promise(r=>setTimeout(r,2300));
+    relay=await startUsbRelay({robot:UDP_ROBOT,station:RELAY_STATION});cableData=fs.mkdtempSync(path.join(os.tmpdir(),'deck-camera-cable-'));cable=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env:{...env,DECK_DATA_DIR:cableData}});
     const onCable=await cable.firstWindow(),cableErrors=[];onCable.setDefaultTimeout(30000);onCable.on('pageerror',e=>cableErrors.push(e.message));await onCable.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await onCable.setViewportSize({width:1280,height:800});
+    await onCable.evaluate(()=>{window.deckHoldAuto=true;});
     await cable.evaluate(({app,ipcMain,BrowserWindow},{host,relayPort,serial,xml,list,hex})=>{for(const w of BrowserWindow.getAllWindows())w.webContents.setBackgroundThrottling(false);
       const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json'),L=req('./src/robot-link.cjs'),H=req('./src/hub-usb.cjs'),g=global.__cable={guards:0,crash:null},name='Control Hub only',client=()=>new L.OnBotJava(host,{port:8080}),{send,debugCurrent,runDebug}=L;
       L.usbStatus=async()=>({found:true,serial});L.usbCheck=async()=>[{name:'Control Hub on USB-C',ok:true,detail:serial}];L.usbLink=async()=>({link:relayPort,serial});L.usbForward=async()=>({serial,port:8080,link:relayPort,debug:20886});L.usbControllerUp=async()=>true;L.usbCrashes=async()=>[];L.rcHubs=async()=>[];
@@ -105,7 +130,7 @@ const WEBCAM={range:[0,100,1,10],modes:['Manual','AperturePriority']};
       const real=ipcMain._invokeHandlers.get('robot-link');ipcMain.removeHandler('robot-link');ipcMain.handle('robot-link',(e,action,d)=>action==='usb-watch'?{ok:false,error:'not in this test'}:real(e,action,d));},
       {host:ROBOT,relayPort:relay.port,serial:SERIAL,xml,list:parseUsb('1-1|a108|2240|ef|0090|480|1|2|HHYL|UVC Camera|Ucamera001|200mA|c0|0|0e/01/00/uvcvideo,0e/02/00/uvcvideo,'),hex:fs.readFileSync(path.join(root,'tests/fixtures/uvc-a108-2240.hex'),'utf8')});
     const line=()=>onCable.textContent('[data-cam-status]'),soon=async(what,fn,ms=30000)=>{for(const end=Date.now()+ms;;await new Promise(r=>setTimeout(r,100))){if(await fn())return;if(Date.now()>end)assert.fail(`over the cable, timed out: ${what}; the line says “${await line().catch(()=>'')}”`);}};
-    const cablePicture=()=>onCable.evaluate(async()=>{const i=document.querySelector('[data-cam-image]');if(!i||i.hidden||!i.src)return false;try{const n=new Image();n.src=i.src;await n.decode();return n.naturalWidth>0;}catch{return false;}}),guards=()=>cable.evaluate(()=>global.__cable.guards),gone=async()=>{onbot.files.delete('/src/TorqueDebug.java');robot.sim.opModes=[];};
+    const cablePicture=()=>onCable.evaluate(async()=>{const i=document.querySelector('[data-cam-image]');if(!i||i.hidden||!i.src)return false;try{const n=new Image();n.src=i.src;await n.decode();return n.naturalWidth>0;}catch{return false;}}),guards=()=>cable.evaluate(()=>global.__cable.guards),gone=async()=>{onbot.files.delete('/src/TorqueDebug.java');robot.sim.opModes=teamModes;};
     // Over the cable Calibrate's own steps keep Torque Debug going (Electronics works through it), so leaving here is leaving Calibrate, for Setup.
     const leave=async(what,warm=0)=>{await onCable.click('#robot-setup-tab');await soon(what,()=>robot.sim.opState==='stopped',Cam.LINGER+warm+10000);};
     await connected(onCable);await toCamera(onCable);

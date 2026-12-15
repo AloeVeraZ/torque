@@ -120,7 +120,7 @@ function mountFixture(){
     await page.evaluate(()=>{lineFixture.otherHub=false;});
     assert.equal(await value('x').count(),0);await options.click();await value('length').fill('12');await value('length').blur();await pane.locator('[data-lane-video]').check();await options.click();
     await act('start').click();
-    await pane.getByText('Field check saved · miss',{exact:true}).waitFor({timeout:12000});
+    await pane.getByText('Field tuning saved · miss',{exact:true}).waitFor({timeout:12000});
     const [live]=await records();
     assert.equal(live.source,'control-hub');
     assert.equal(live.id,'camera-tags');
@@ -174,7 +174,7 @@ function mountFixture(){
     await ready.getByText('Ready to score the selected time interval.').waitFor();
     assert.equal((await records()).length,4);
     await page.reload();await mount();await view('tags');await options.click();await value('target').selectOption('tape');
-    await pane.getByRole('heading',{name:'Field check'}).waitFor();
+    await pane.getByRole('heading',{name:'Field tuning'}).waitFor();
     assert.equal(await value('point').inputValue(),'roof');
     assert.equal(await page.evaluate(()=>lineFixture.projects.one.calibration.practiceLine.stripes.length),2);
     assert.equal((await records())[0].legs.length,4);

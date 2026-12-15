@@ -3,12 +3,16 @@ const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real
 // Drive keeps its robot on Setup and Calibrate, which talk to it over Drive's connection, and comes back as it was after Simulate, unless someone closed it. Competition mode keeps Torque off Wi-Fi. Sounds mute from the three-dot menu.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/drive-stays-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
-const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),{startUdpRobot}=require('../tools/ftc-sim.cjs'),root=path.join(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms)),ROBOT='127.0.0.12';
+const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),{startUdpRobot}=require('./fixtures/robocol-loopback.cjs'),root=path.join(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms)),ROBOT='127.0.0.12';
 (async()=>{
   const robot=await startUdpRobot({address:ROBOT}),data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-drive-stays-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
   try{
-    const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
+    if(robot.udpPort)await app.evaluate(({app},port)=>{
+    const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json');
+    req('./tests/fixtures/robocol-loopback.cjs').routeLoopback(['127.0.0.1','0.0.0.0'],{peer:'127.0.0.12',port});
+  },robot.udpPort);
+  const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     const go=async where=>{await page.evaluate(w=>window.deck.page(w),where);await page.waitForFunction(w=>state.page===w,where);},open=()=>page.evaluate(h=>window.deck.open({url:h,kind:'ftc',name:'Bench robot'}),ROBOT),on=()=>page.waitForFunction(()=>state.kind==='ftc'&&!state.loading&&!!state.url,null,{timeout:20000}),off=()=>page.waitForFunction(()=>!state.url);
     // ---- Drive stays on. Setup and Calibrate keep the robot Drive connected to, and talk to it over that connection.

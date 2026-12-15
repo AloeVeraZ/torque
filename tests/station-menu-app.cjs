@@ -23,6 +23,8 @@ const ROBOT='127.0.0.17',RELAY_STATION='127.0.0.18',USB='http://usb.control-hub/
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model,null,{polling:100});
     await app.evaluate(async({app},{ROBOT,RELAY_STATION})=>{
       const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json'),Sim=req('./tools/ftc-sim.cjs'),L=req('./src/robot-link.cjs'),{Network}=req('./src/network.cjs');
+      const {robotAddress,routeLoopback}=req('./tests/fixtures/robocol-loopback.cjs');
+      if(await robotAddress(ROBOT)!==ROBOT)routeLoopback([ROBOT,RELAY_STATION]);
       const g=global.__hub={Sim,sent:[],robot:await Sim.startUdpRobot({address:ROBOT}),relay:await Sim.startUsbRelay({robot:ROBOT,station:RELAY_STATION})};
       Network.prototype.status=async()=>({available:true,connected:false,native:true,ssid:'',device:'en0'});Network.prototype.scan=async()=>[];
       // The robot's web server as the cable's forward reaches it: one page with Program & Manage → Manage's Download Logs link.

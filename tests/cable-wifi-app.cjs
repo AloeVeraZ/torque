@@ -23,6 +23,8 @@ const ROBOT='127.0.0.14',RELAY_STATION='127.0.0.15',USB='http://usb.control-hub/
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model,null,{polling:100});
     await app.evaluate(async({app},{ROBOT,RELAY_STATION})=>{
       const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json'),Sim=req('./tools/ftc-sim.cjs'),L=req('./src/robot-link.cjs'),{Network}=req('./src/network.cjs');
+      const {robotAddress,routeLoopback}=req('./tests/fixtures/robocol-loopback.cjs');
+      if(await robotAddress(ROBOT)!==ROBOT)routeLoopback([ROBOT,RELAY_STATION,'127.0.0.1']);
       const off={available:true,connected:false,native:true,ssid:'',device:'en0'},on={available:true,connected:true,native:true,ssid:'1234-RC',device:'en0',robotHost:ROBOT};
       const g=global.__hub={Sim,off,on,wifi:off,plugged:'hub-1',pass:{'hub-1':'password1','hub-2':'password2'},joins:[],robot:await Sim.startUdpRobot({address:ROBOT}),relay:await Sim.startUsbRelay({robot:ROBOT,station:RELAY_STATION})};
       Network.prototype.status=async()=>({...g.wifi});Network.prototype.scan=async()=>[];

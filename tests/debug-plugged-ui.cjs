@@ -1,5 +1,6 @@
 'use strict';
 const {openSetupTool}=require('./fixtures/setup-tool.cjs');
+const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Debug on the lines a robot sends, in the real app with its real styles: what it says about an analog input stuck at 0 V, and about I2C devices with no read configuration behind them.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/debug-plugged-ui.cjs
@@ -24,9 +25,14 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
       if(action==='debug-current')return ok({current:true,opMode:'TorqueDebug-x'});if(['debug-start','debug-stop','debug-claim','debug-send'].includes(action))return ok(true);return {ok:false,error:'not in this test: '+action};});},{SERIAL:'24677c4269e7e709',xml:XML});
     // Debug needs a robot with an active configuration. Before one answers, it shows this robot's simulated Control Hub, and the "Simulated robot" banner says so.
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await openSetupTool(page,'debug');await soon('the banner',()=>page.locator('#rs-step-debug [data-sample-banner]').isVisible());assert.match(await page.textContent('#rs-step-debug [data-sample-banner]'),/^Simulated robot/);assert.equal(await page.locator('#rs-debug-gate').isVisible(),false,'no gate line');assert.equal(await page.locator('#cal-debug [data-port="motor:front_left"]').isVisible(),true,'the simulated robot shows until a robot answers');
-    assert.equal(await page.getAttribute('#setup-view [data-flow=debug]','data-locked'),null,'Debug is open, on the simulated robot');assert.equal(await page.getAttribute('#cal-robot-electronics','data-locked'),null,'and so is Electronics');
+    assert.equal(await page.getAttribute('#setup-view [data-flow=debug]','data-locked'),null,'Debug is open, on the simulated robot');
     // The simulated robot's boxes are to look at: nothing on them that would move something can be pressed.
     assert.ok(await page.$$eval('#cal-debug button:not([data-sim-cam]),#cal-debug input',l=>l.length>0&&l.every(e=>e.disabled)),'the sample is view-only');
+    await page.click('#calibrate-tab');
+    await page.click('#cal-gate-sim');
+    await openCalibrationSection(page,'electronics');
+    assert.equal(await page.locator('#cal-panel-electronics').evaluate(panel=>!!panel.closest('[inert],[data-locked]')),false,'Electronics is available on the simulated robot');
+    await openSetupTool(page,'debug');
     await app.evaluate(()=>{global.__plugged=true;});
     await soon('the robot is read',()=>page.evaluate(()=>!document.querySelector('#setup-view [data-sample-banner]:not([hidden])')),20000);await soon('the gate opens',()=>page.locator('#rs-debug-gate').isHidden());assert.equal(await page.getAttribute('#setup-view [data-flow=debug]','data-locked'),null);
     // Debug stays open after the robot answers; Camera is Calibrate's step 3 whether or not a camera is plugged in.

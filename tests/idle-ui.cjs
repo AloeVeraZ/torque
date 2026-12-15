@@ -36,8 +36,15 @@ const MOST=12;
     // Setup → Configure with no robot: the hub's list, then its Motors with Robot uses it as on each port.
     await page.click('#setup-view .setup-flow [data-flow="configure"]');await page.waitForSelector('#rs-step-configure [data-ce-family="motor"]');await check('Setup → Configure');
     await page.click('#rs-step-configure [data-ce-family="motor"]');await page.waitForSelector('#rs-step-configure [data-ce-use]');await check('Setup → Configure → Motors');
-    // The Driver Station, on a robot that is not there.
-    await page.evaluate(()=>window.deck.page('drive'));await page.evaluate(()=>window.deck.open({url:'10.9.9.9',name:'Practice bot',kind:'ftc'}));await page.waitForFunction(()=>state.kind==='ftc'&&!state.loading,null,{timeout:20000});await check('the Driver Station');
+    // Keep the absent robot on loopback. Route the station to an ephemeral
+    // port and leave the peer unbound so no discovery replies arrive.
+    await app.evaluate(({app})=>{
+      const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json');
+      req('./tests/fixtures/robocol-loopback.cjs').routeLoopback(['127.0.0.1']);
+      const {FtcSocket}=req('./src/ftc.cjs'),open=FtcSocket.prototype.open;
+      FtcSocket.prototype.open=function(){this.localAddress='127.0.0.1';return open.call(this);};
+    });
+    await page.evaluate(()=>window.deck.page('drive'));await page.evaluate(()=>window.deck.open({url:'127.0.0.2',name:'Practice bot',kind:'ftc'}));await page.waitForFunction(()=>state.kind==='ftc'&&!state.loading,null,{timeout:20000});await check('the Driver Station');
     // A controller the OS does not map, with nothing in slot 1: the bar says so, and says it once.
     await page.evaluate(()=>window.deck.page('drive'));await page.evaluate(()=>window.__deckGamepadTest.set([{id:'Generic USB Joystick',index:0,mapping:'',connected:true,axes:[0,0,0,0],buttons:Array.from({length:12},()=>({pressed:false,value:0}))}]));
     await page.waitForFunction(()=>/Unmapped device/.test(document.querySelector('#controller-1 small')?.textContent||''));await check('Drive with an unmapped controller','controller-1');

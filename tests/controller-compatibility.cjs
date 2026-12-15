@@ -8,12 +8,12 @@ const {profiles}=require('./fixtures/controller-profiles.json');
 const root=path.join(__dirname,'..');
 const pad=(id,index,mapping='standard')=>({id,index,mapping,connected:true,axes:[-.75,.4,.6,-.2],buttons:Array.from({length:17},(_,i)=>({pressed:i===0||i===15,value:i===0||i===15?1:i===6?.65:0}))});
 (async()=>{
- const server=http.createServer((_q,r)=>{r.setHeader('Content-Type','text/html');r.end('<!doctype html><title>Controller compatibility fixture</title><script>setInterval(()=>window.sample=Array.from(navigator.getGamepads()).map(p=>p?{id:p.id,index:p.index,mapping:p.mapping,axes:Array.from(p.axes),buttons:Array.from(p.buttons,b=>({value:b.value,pressed:b.pressed}))}:null),10)</script>');});await new Promise(r=>server.listen(0,'127.0.0.2',r));
+ const server=http.createServer((_q,r)=>{r.setHeader('Content-Type','text/html');r.end('<!doctype html><title>Controller compatibility fixture</title><script>setInterval(()=>window.sample=Array.from(navigator.getGamepads()).map(p=>p?{id:p.id,index:p.index,mapping:p.mapping,axes:Array.from(p.axes),buttons:Array.from(p.buttons,b=>({value:b.value,pressed:b.pressed}))}:null),10)</script>');});const target=await require('./fixtures/http-loopback.cjs').listenRobot(server);
  const env={...process.env,DECK_HEADLESS:'1',DECK_CONTROLLER_TEST:'1',DECK_DEVICE_MODEL:'Windows desktop',DECK_DATA_DIR:fs.mkdtempSync(path.join(os.tmpdir(),'deck-pad-compat-'))};delete env.ELECTRON_RUN_AS_NODE;
  const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root,...(env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--no-sandbox']:[])],env});
  try{
   const launcher=await app.firstWindow();await launcher.waitForFunction(()=>typeof state==='object'&&!!window.deck);
-  await launcher.evaluate(url=>window.deck.open({url,name:'Controller fixture',controllerCount:2}),`http://127.0.0.2:${server.address().port}`);await launcher.waitForFunction(()=>state.url&&!state.loading);
+  await launcher.evaluate(url=>window.deck.open({url,name:'Controller fixture',controllerCount:2}),target);await launcher.waitForFunction(()=>state.url&&!state.loading);
   const robot=app.context().pages().find(p=>p.url().startsWith('http://127.0.0.1:'));assert.ok(robot);await robot.waitForFunction(()=>!!window.__deckGamepadTest);
   const feed=async pads=>{await launcher.evaluate(p=>window.__deckGamepadTest.set(p),pads);await robot.evaluate(p=>window.__deckGamepadTest.set(p),pads);};
   for(const profile of profiles){

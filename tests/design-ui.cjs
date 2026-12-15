@@ -3,13 +3,17 @@ const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real
 // Native visual/interaction check against the existing UDP Control Hub simulator.
 const path=require('node:path'),fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
-const {startUdpRobot}=require('../tools/ftc-sim.cjs');
+const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs');
 const root=path.join(__dirname,'..'),out=path.join(root,'test-results','design');fs.mkdirSync(out,{recursive:true});
 (async()=>{
  const robot=await startUdpRobot({address:'127.0.0.2'});let robotClosed=false,app;
  const env={...process.env,DECK_HEADLESS:'1',DECK_DEVICE_MODEL:'Steam Deck LCD',DECK_DATA_DIR:fs.mkdtempSync(path.join(os.tmpdir(),'deck-design-'))};delete env.ELECTRON_RUN_AS_NODE;
  try{
   app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root,...(env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--no-sandbox']:[])],env});
+  if(robot.udpPort)await app.evaluate(({app},port)=>{
+    const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json');
+    req('./tests/fixtures/robocol-loopback.cjs').routeLoopback(['127.0.0.1','0.0.0.0'],{peer:'127.0.0.2',port});
+  },robot.udpPort);
   const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
   const window=await app.browserWindow(page);
   await app.evaluate(({app})=>{const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json'),{Network}=req('./src/network.cjs');Network.prototype.status=async()=>({connected:true,available:true,native:true,ssid:'Robotics Lab'});Network.prototype.scan=async()=>[{ssid:'Robotics Lab',security:'WPA2'},{ssid:'Robot Hotspot',security:'WPA2'}];});

@@ -48,7 +48,7 @@ const LIME={iface:'eth0',hubAddress:'172.29.0.23',address:'172.29.0.1',scanKey:'
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-gate-sim');
     assert.match(await text('#calibrate-view [data-sample-banner]'),/^Simulated robot[\s\S]*Practice checks are labeled as simulated/i);
     assert.equal(await page.getAttribute('#cal-tab-imucal','aria-selected'),'true');await openCalibrationSection(page,'electronics');
-    assert.equal(await page.locator('#cal-gate').isVisible(),false);assert.equal(await page.getAttribute('#cal-robot-electronics','aria-pressed'),'true');
+    assert.equal(await page.locator('#cal-gate').isVisible(),false);assert.equal(await page.locator('#cal-panel-electronics').isVisible(),true);
     assert.deepEqual(await page.$$eval('#calibrate-view .flow-steps [data-flow]',l=>l.map(b=>[b.dataset.flow,b.hasAttribute('data-locked')])),[['imucal',false],['fieldcam',false]]);
     assert.match(await text('#cal-links .cal-elec-listhead'),/Test setup/,'the configuration built from this robot’s Setup');assert.equal(await page.locator('#cal-links [data-elec-pick]').first().isDisabled(),false,'its devices can be looked through');
     {const motor=await page.$eval('#cal-links [data-elec-pick]:not([data-elec-pick^="@"])',b=>b.dataset.elecPick);await page.click(`#cal-links [data-elec-pick="${motor}"]`);
