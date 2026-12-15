@@ -34,14 +34,14 @@ async function build(){
   for(const f of ['docs/THEMES.md','docs/FFLATE-LICENSE.txt','THIRD-PARTY-NOTICES.md','LICENSE'])copy(path.join(root,f),path.basename(f).replace(/\.md$/,'.txt'));
   copy(path.join(deps,'three/examples/jsm/libs/fflate.module.js'),'vendor/fflate.module.js');
   copy(path.join(root,'sim-runtime/occt'),'occt');
-  for(const f of ['boot.js','web.css','hub.js','files.js'])copy(path.join(web,f),f);
-  const scripts=['hub.js','files.js','physics.js','servos.js','camera.js','motion-module.js','runtime.js'];
+  for(const f of ['boot.js','web.css','hub.js'])copy(path.join(web,f),f);
+  const scripts=['hub.js','physics.js','servos.js','camera.js','motion-module.js','runtime.js'];
   await require('./web-physics.cjs').build(out);
   await require('./web-servos.cjs').build(out);
   await require('./web-camera.cjs').build(out);
   await require('./web-motion-module.cjs').build(out);
   const esbuild=require(path.join(deps,'esbuild'));
-  await esbuild.build({entryPoints:['runtime.js','cad-worker.js'].map(f=>path.join(web,f)),outdir:out,
+  await esbuild.build({entryPoints:['startup.js','runtime.js','cad-worker.js'].map(f=>path.join(web,f)),outdir:out,
     bundle:true,format:'iife',target:'es2022',external:['node:fs'],define:{TORQUE_VERSION:JSON.stringify(require('../package.json').version)}});
   fs.writeFileSync(path.join(out,'index.html'),index(scripts));
   const files=fs.readdirSync(out,{recursive:true}).sort().filter(f=>fs.statSync(path.join(out,f)).isFile());

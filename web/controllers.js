@@ -1,3 +1,4 @@
+import {capability} from './capabilities.js';
 import {ControllerHub} from '../src/controller-hub.cjs';
 import {controllerOutput} from '../src/controller-output.cjs';
 import {KeyboardInput} from '../src/keyboard-input.cjs';
@@ -6,6 +7,7 @@ import {deadzone} from '../ui/controller-calibration.js';
 
 export function controllers({read,write,download,practice}) {
   const keys=window.DeckKeyboard;
+  const canPoll=capability('gamepad').available;
   const zones=Object.assign(Object.create(null),read('zones',{}));
   const hub=new ControllerHub({preferred:read('preferred',[]),persist:p=>write('preferred',p),zoneFor:id=>zones[id]||0});
   const profiles=new KeybindStore({storage:{read:()=>read('profiles',{}),write:data=>write('profiles',data)}}).load();
@@ -40,7 +42,11 @@ export function controllers({read,write,download,practice}) {
   });
   function state(){
     const pads=[];
-    for(const p of navigator.getGamepads?.()||[]){
+    // A site policy can expose getGamepads but throw when it is called.
+    // Ingest an empty list to release old input while keeping keyboard control.
+    let gamepads;
+    try { if(canPoll)gamepads=navigator.getGamepads(); } catch { gamepads=[]; }
+    for(const p of gamepads||[]){
       if(!p||!p.connected||(slot&&p.index===keys.INDEX))continue;
       pads.push({id:p.id,index:p.index,mapping:p.mapping,connected:true,axes:p.axes,axesActive:p.axes.some(x=>Math.abs(x)>.2),
         buttons:p.buttons.map(b=>b.value),buttonPressed:p.buttons.map(b=>b.pressed),buttonTouched:p.buttons.map(b=>b.touched),pressed:p.buttons.some(b=>b.pressed)});

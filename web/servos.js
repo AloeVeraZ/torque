@@ -1,3 +1,4 @@
+import {capability} from './capabilities.js';
 import {AxonService} from '../src/axon-programmer.cjs';
 import {SwyftService} from '../src/swyft-programmer.cjs';
 import {chooseAxon, openAxon, chooseSwyft, openSwyft} from './servos-usb.js';
@@ -33,7 +34,7 @@ function programmer(isAxon) {
   const choose = isAxon ? chooseAxon : chooseSwyft;
   const open = isAxon ? openAxon : openSwyft;
   const name = isAxon ? 'Axon' : 'SWYFT';
-  const idle = new Service({transport: {supported: !!(isAxon ? navigator.hid : navigator.serial)}});
+  const idle = new Service({transport: {supported: capability(isAxon ? 'hid' : 'serial').available}});
   const listeners = new Set();
   const view = s => structuredClone(isAxon ? {...s, which: 'all'} : s);
   const publish = state => { for (const listener of listeners) listener(view(state)); };
@@ -62,8 +63,10 @@ function programmer(isAxon) {
     if (connecting || service.busy) throw Error('Wait for the programmer to finish first.');
     connecting = true;
     const current = generation;
+    let selecting = true;
     try {
       const device = await choose();
+      selecting = false;
       if (!device || current !== generation || document.hidden) return false;
       await disconnect();
       const token = current + 1;
@@ -80,9 +83,20 @@ function programmer(isAxon) {
       publish(service.start());
       return true;
     } catch (e) {
-      if (['NotFoundError','AbortError'].includes(e.name)) return false;
-      if (e.name === 'SecurityError') throw Error('Allow USB access in Chrome and try again.');
-      if (e.name === 'NetworkError' || e.name === 'InvalidStateError') throw Error('Close other apps using this programmer and check USB permissions.');
+      if (['NotFoundError','AbortError'].includes(e.name)) {
+        if (selecting) return false;
+        throw Error('The programmer disconnected before it opened. Check the cable and press Connect programmer again.');
+      }
+      if (e.name === 'SecurityError' || e.name === 'NotAllowedError')
+        throw Error(isAxon ? 'Allow USB access for HID devices in Torque’s site settings and try again.' :
+          'Allow serial port access in Torque’s site settings and try again.');
+      if (['NetworkError','InvalidStateError','NotReadableError'].includes(e.name)) {
+        const platform = navigator.userAgentData?.platform || navigator.platform || '';
+        const hint = /Linux/i.test(platform) ? (isAxon ? 'Check Linux permissions for the HID device.' : 'Check Linux permissions for the serial port.') :
+          /Win/i.test(platform) && !isAxon ? 'Check the CP210x driver in Device Manager.' :
+          /Mac/i.test(platform) ? 'Allow the USB accessory if macOS asks.' : 'Check USB permissions.';
+        throw Error('Close other apps and tabs using this programmer. ' + hint);
+      }
       throw e;
     } finally { connecting = false; }
   }

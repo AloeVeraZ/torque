@@ -1,5 +1,5 @@
 // Nothing from the app (including its hardware support) runs on the unsupported page.
-(() => {
+(async () => {
   const nav=navigator, ua=nav.userAgent;
   const desktop=!nav.userAgentData?.mobile&&!/Android|iPhone|iPad|iPod|Mobile/i.test(ua)&&
     !(nav.platform==='MacIntel'&&nav.maxTouchPoints>1);
@@ -24,6 +24,14 @@
     return;
   }
   const list=document.currentScript.dataset.scripts.split(' ');
+  try{
+    await import('./startup.js');
+    await window.TorqueStart();
+  }catch(error){
+    title.textContent='Torque couldn’t start';
+    note.textContent=error.message;
+    return;
+  }
   const app=document.querySelector('#application');
   document.body.append(document.importNode(app.content,true));
   app.remove();

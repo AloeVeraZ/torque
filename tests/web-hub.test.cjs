@@ -154,3 +154,130 @@ test('two simultaneous checks do not race to open or release the interface',asyn
   release();await assert.rejects(first,{code:'auth'});
   assert.deepEqual(calls,['claim2','release2','close']);
 });
+
+test('retry never silently switches to another Hub or guesses between duplicate serials', async () => {
+  const {hub, usb, device, calls} = fake();
+  const [expected] = await hub.devices();
+  let prompts = 0;
+  usb.requestDevice = async () => {
+    prompts++;
+    throw new DOMException('', 'NotFoundError');
+  };
+  usb.getDevices = async () => [{...device, serialNumber:'other'}];
+  await assert.rejects(hub.choose({reuse:true, expected}), {code:'cancelled'});
+  usb.getDevices = async () => [{...device}, {...device}];
+  await assert.rejects(hub.choose({reuse:true, expected}), {code:'cancelled'});
+  await assert.rejects(hub.choose({reuse:true}), {code:'cancelled'});
+  assert.equal(prompts, 3);
+  assert.deepEqual(calls, []);
+});
+
+test('retry recognizes a unique replugged Hub in a list and requires identity when no serial is available', async () => {
+  const {hub, usb, device, reply} = fake();
+  const [expected] = await hub.devices();
+  const other = {...device, serialNumber:''};
+  const replugged = {...device};
+  usb.getDevices = async () => [other, replugged];
+  usb.requestDevice = async () => { throw new DOMException('', 'NotFoundError'); };
+  reply('AUTH', 1, 0, 'challenge');
+  await assert.rejects(hub.choose({reuse:true, expected}), e => e.code === 'auth' && e.device.serial === 'test');
+  const [anonymous] = await hub.devices();
+  reply('AUTH', 1, 0, 'challenge');
+  await assert.rejects(hub.choose({reuse:true, expected:anonymous}), e => e.code === 'auth' && !e.device.serial);
+  usb.getDevices = async () => [{...other}];
+  await assert.rejects(hub.choose({reuse:true, expected:anonymous}), {code:'cancelled'});
+});
+
+test('stale descriptors do not hide a valid Hub and alternate selection precedes any transfer', async () => {
+  const {hub, device, usb, calls, reply} = fake();
+  const stale = {...device, get configuration() { throw new DOMException('', 'NotFoundError'); }};
+  const bad = {...device, configuration:{interfaces:[{alternates:[{...device.configuration.interfaces[0].alternate, endpoints:[]}]}]}};
+  usb.getDevices = async () => [stale, bad, device];
+  const config = device.configuration;
+  const iface = config.interfaces[0];
+  iface.alternate = {alternateSetting:0};
+  iface.alternates[0].alternateSetting = 1;
+  config.configurationValue = 2;
+  device.configuration = null;
+  device.configurations = [{interfaces:[null]}, config];
+  device.selectConfiguration = async n => { calls.push('config'+n); device.configuration = config; };
+  device.selectAlternateInterface = async (n, value) => calls.push('alt'+n+'.'+value);
+  assert.equal((await hub.devices()).length, 1);
+  reply('AUTH', 1, 0, 'challenge');
+  await assert.rejects(hub.choose({reuse:true}), {code:'auth'});
+  assert.deepEqual(calls, ['open','config2','claim2','alt2.1','release2','close']);
+  let event;
+  const stop = hub.watch(type => { event = type; });
+  usb.dispatchEvent(Object.assign(new Event('disconnect'), {device:stale}));
+  stop();
+  assert.equal(event, 'disconnect');
+});
+
+test('enumeration denied by policy never shows a chooser or opens a device', async () => {
+  const {hub, usb, calls} = fake();
+  let prompts = 0;
+  usb.getDevices = async () => { throw new DOMException('', 'SecurityError'); };
+  usb.requestDevice = async () => { prompts++; };
+  await assert.rejects(hub.choose({reuse:true}), {code:'blocked'});
+  assert.equal(prompts, 0);
+  assert.deepEqual(calls, []);
+  const window = {};
+  vm.runInNewContext(source, {window, TextEncoder, navigator:{get usb(){throw new DOMException('', 'SecurityError');}}});
+  assert.equal(window.TorqueHub.supported, false);
+  await assert.rejects(window.TorqueHub.choose(), {code:'blocked'});
+});
+
+test('a timed out transfer cannot write to or close a later session on the same handle', async () => {
+  const {hub, device, calls, timeout, writes, reply} = fake();
+  const transfer = device.transferIn.bind(device);
+  reply('CNXN', 0x01000000, 4096, 'device::');
+  let late;
+  device.transferIn = async (n, size) => {
+    const header = await transfer(n, size);
+    return new Promise(resolve => { late = () => resolve(header); setImmediate(timeout); });
+  };
+  await assert.rejects(hub.choose(), {code:'timeout'});
+  const before = writes.length;
+  device.transferIn = async (n, size) => {
+    late();
+    await new Promise(resolve => setImmediate(resolve));
+    return transfer(n, size);
+  };
+  await transfer(3, 8); // discard old hello body
+  reply('AUTH', 1, 0, 'challenge');
+  await assert.rejects(hub.choose(), {code:'auth'});
+  assert.deepEqual(writes.slice(before).map(b => b.toString('ascii',0,4)), ['CNXN','host']);
+  assert.deepEqual(calls, ['open','claim2','close','open','claim2','release2','close']);
+});
+
+test('unplug during claim interrupts only that device and late success cannot start a query', async () => {
+  const {hub, device, usb, calls, writes} = fake();
+  let claim;
+  device.claimInterface = () => new Promise(resolve => { claim = resolve; });
+  const pending = hub.choose();
+  await new Promise(resolve => setImmediate(resolve));
+  const unplug = d => usb.dispatchEvent(Object.assign(new Event('disconnect'), {device:d}));
+  unplug({...device});
+  assert.deepEqual(calls, ['open']);
+  unplug(device);
+  await assert.rejects(pending, {code:'disconnected'});
+  claim();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['open','close']);
+  assert.deepEqual(writes, []);
+});
+
+test('a late open after timeout closes without claiming the Hub', async () => {
+  const {hub, device, timeout, calls, writes} = fake();
+  let finish;
+  device.open = () => new Promise(resolve => {
+    finish = () => { device.opened = true; resolve(); };
+    setImmediate(timeout);
+  });
+  await assert.rejects(hub.choose(), {code:'timeout'});
+  await assert.rejects(hub.choose(), {code:'active'});
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['close']);
+  assert.deepEqual(writes, []);
+});

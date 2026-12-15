@@ -1,0 +1,216 @@
+'use strict';
+// File System Access API doubles only. No persistent files, grants or browser profile.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {createHash}=require('node:crypto');
+const source=require('node:fs').readFileSync(require.resolve('../web/folder.js'),'utf8');
+let openFolder,FILE;
+test.before(async()=>{
+  ({openFolder,FILE}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64')));
+});
+
+const PROJECT='deck-simulation-project-v2',LIBRARY='torque-web:robots',CAMERA='torque-camera';
+const robot={id:'practice',name:'Practice τ',url:'http://example.invalid:8080/',ssid:'practice',controllerCount:2};
+const library={version:2,robots:[robot],lastId:robot.id};
+const seed=values=>({getItem:key=>Object.hasOwn(values,key)?JSON.stringify(values[key]):null});
+const modelName=bytes=>createHash('sha256').update(bytes).digest('hex').slice(0,32)+'.glb';
+const bytes=text=>new TextEncoder().encode(text);
+
+function file(contents=''){
+  return {
+    contents,commits:0,aborts:0,
+    async isSameEntry(other){return this===other;},
+    async getFile(){return new Blob([this.contents]);},
+    async createWritable({mode}){
+      assert.equal(mode,'exclusive');
+      if(this.readOnly)throw new DOMException('Read only','NotAllowedError');
+      if(this.locked)throw new DOMException('Busy','NoModificationAllowedError');
+      this.locked=true;
+      let pending;
+      return {
+        write:async data=>{pending=data;await this.duringWrite?.();},
+        close:async()=>{this.contents=pending;this.commits++;this.locked=false;},
+        abort:async()=>{this.aborts++;this.locked=false;}
+      };
+    }
+  };
+}
+function directory(name='Robot'){
+  const entries=new Map();
+  function lookup(key,create,make){
+    if(!entries.has(key)){
+      if(!create)throw new DOMException('Missing','NotFoundError');
+      entries.set(key,make());
+    }
+    return entries.get(key);
+  }
+  return {
+    name,entries,
+    async getFileHandle(key,{create=false}={}){
+      if(this.revoked)throw new DOMException('Permission revoked','NotAllowedError');
+      return lookup(key,create,()=>file());
+    },
+    async getDirectoryHandle(key,{create=false}={}){return lookup(key,create,()=>directory(key));}
+  };
+}
+
+test('create, autosave, reopen and remove settings without modifying unrelated files',async()=>{
+  const dir=directory(),states=[];
+  dir.entries.set('notes.txt',file('team notes'));
+  const folder=await openFolder(dir,{create:true,onState:s=>states.push(s)});
+  assert.equal(FILE,'Torque.json');
+  const handle=dir.entries.get(FILE);
+  assert.equal(handle.contents,folder.snapshot());
+  folder.storage.setItem(LIBRARY,JSON.stringify(library));
+  folder.storage.setItem(CAMERA,'{"gain":70}');
+  assert.ok(folder.dirty);
+  await folder.flush();
+  assert.equal(states.at(-1).dirty,false);
+  assert.equal(states.at(-1).name,dir.name);
+  const reopened=await openFolder(dir,{create:true,seed:seed({[CAMERA]:{gain:999}})});
+  assert.equal(reopened.id,folder.id);
+  assert.equal(reopened.storage.getItem(CAMERA),'{"gain":70}');
+  assert.deepEqual(JSON.parse(reopened.storage.getItem(LIBRARY)),library);
+  reopened.storage.removeItem(CAMERA);
+  await reopened.flush();
+  assert.equal((await openFolder(dir)).storage.getItem(CAMERA),null);
+  assert.equal(dir.entries.get('notes.txt').contents,'team notes');
+});
+
+test('invalid folders are never initialized over existing content, even with create enabled',async()=>{
+  const dir=directory();
+  const initial=JSON.parse((await openFolder(dir,{create:true})).snapshot());
+  for(const change of [
+    '{broken', {torqueFolder:2}, {id:'bad'}, {robots:{...library,robots:[robot,robot]}},
+    {robots:{...library,robots:[{...robot,url:'javascript:alert(1)'}]}},
+    {settings:{unknown:true}}, {project:{setups:[null]}},
+    {kit:{file:'../kit.glb',meta:{}}}
+  ]){
+    const text=typeof change==='string'?change:JSON.stringify({...initial,...change});
+    const handle=file(text);
+    dir.entries.set(FILE,handle);
+    await assert.rejects(openFolder(dir,{create:true}),/unsupported format/);
+    assert.equal(handle.commits,0);
+    assert.equal(handle.contents,text);
+  }
+});
+
+test('migrate library, active and saved CAD, and kit once, then reopen without browser assets',async()=>{
+  const dir=directory(),active=bytes('active'),other=bytes('other');
+  const kit={bytes:bytes('glTF strafer kit'),meta:{name:'Strafer'}};
+  const model={id:modelName(active)},second={id:modelName(other)};
+  const project={version:2,robot:{},setupId:'A',model,setups:[
+    {id:'A',data:{model}},{id:'B',data:{model:second}}
+  ]};
+  const assets=new Map([['model:'+model.id,active],['model:'+second.id,other],['kit:strafer',kit]]);
+  const lookups=[];
+  await openFolder(dir,{create:true,seed:seed({[PROJECT]:project,[LIBRARY]:library,unrelated:'private'}),
+    asset:async key=>{lookups.push(key);return assets.get(key);}});
+  assert.deepEqual(lookups.sort(),[...assets.keys()].sort());
+  const folder=await openFolder(dir);
+  assert.ok(folder.hasKit);
+  assert.deepEqual(JSON.parse(folder.storage.getItem(PROJECT)),project);
+  assert.deepEqual(JSON.parse(folder.storage.getItem(LIBRARY)),library);
+  assert.doesNotMatch(folder.snapshot(),/private/);
+  for(const [key,data] of assets)assert.deepEqual(await folder.getAsset(key),data);
+  const models=dir.entries.get('Torque models').entries;
+  assert.equal(models.size,3);
+  await folder.putAsset('model:'+model.id,active);
+  assert.equal(models.get(model.id).commits,1);
+  await assert.rejects(folder.putAsset('model:'+model.id,other),/changed/);
+  models.get(second.id).contents=active;
+  await assert.rejects(openFolder(dir),/CAD file changed/);
+  models.delete(second.id);
+  await assert.rejects(openFolder(dir),/CAD file is missing/);
+});
+
+test('edits queued during a pending write persist the newest revision without overlapping streams',async()=>{
+  const dir=directory(),folder=await openFolder(dir,{create:true});
+  const handle=dir.entries.get(FILE);
+  let once=true;
+  handle.duringWrite=()=>{
+    if(!once)return;
+    once=false;
+    folder.storage.setItem(CAMERA,'{"gain":2}');
+    folder.storage.setItem(CAMERA,'{"gain":3}');
+  };
+  folder.storage.setItem(CAMERA,'{"gain":1}');
+  await Promise.all([folder.flush(),folder.flush()]);
+  assert.equal(handle.commits,3);
+  assert.equal(folder.dirty,false);
+  assert.equal(JSON.parse(handle.contents).settings[CAMERA].gain,3);
+});
+
+test('another tab or a replacement file cannot be overwritten by a stale session',async()=>{
+  const dir=directory(),first=await openFolder(dir,{create:true}),second=await openFolder(dir);
+  first.storage.setItem(CAMERA,'{"gain":1}');
+  await first.flush();
+  second.storage.setItem(CAMERA,'{"gain":2}');
+  await assert.rejects(second.flush(),/changed outside/);
+  assert.ok(second.dirty);
+  assert.equal(JSON.parse(second.snapshot()).settings[CAMERA].gain,2);
+  assert.equal(dir.entries.get(FILE).contents,first.snapshot());
+  const replacement=file(first.snapshot());
+  dir.entries.set(FILE,replacement);
+  first.storage.removeItem(CAMERA);
+  await assert.rejects(first.flush(),/changed outside/);
+  assert.equal(replacement.commits,0);
+});
+
+test('a conflict discovered before close aborts the staged write and preserves external data',async()=>{
+  const dir=directory(),folder=await openFolder(dir,{create:true});
+  const handle=dir.entries.get(FILE);
+  handle.duringWrite=()=>{handle.contents='external edit';};
+  folder.storage.setItem(CAMERA,'{}');
+  await assert.rejects(folder.flush(),/changed outside/);
+  assert.equal(handle.aborts,1);
+  assert.equal(handle.contents,'external edit');
+  assert.equal(folder.dirty,true);
+});
+
+test('missing folder state is never recreated silently and revoked or read-only writes remain retryable',async()=>{
+  const dir=directory(),states=[];
+  await assert.rejects(openFolder(dir),/Torque.json is missing/);
+  assert.equal(dir.entries.size,0);
+  const folder=await openFolder(dir,{create:true,onState:s=>states.push(s)});
+  const handle=dir.entries.get(FILE),original=handle.contents;
+  handle.readOnly=true;
+  folder.storage.setItem(CAMERA,'{}');
+  await assert.rejects(folder.flush(),{name:'NotAllowedError'});
+  assert.ok(states.at(-1).dirty&&states.at(-1).error);
+  assert.equal(handle.contents,original);
+  handle.readOnly=false;
+  dir.revoked=true;
+  await assert.rejects(openFolder(dir,{create:true}),{name:'NotAllowedError'});
+  await assert.rejects(folder.flush(),{name:'NotAllowedError'});
+  dir.revoked=false;
+  await folder.flush();
+  assert.equal(folder.dirty,false);
+  assert.equal(handle.contents,folder.snapshot());
+  dir.entries.delete(FILE);
+  folder.storage.removeItem(CAMERA);
+  await assert.rejects(folder.flush(),/changed outside/);
+  assert.ok(!dir.entries.has(FILE));
+});
+
+test('a missing model in a new setup cannot replace the last readable project',async()=>{
+  const dir=directory(),folder=await openFolder(dir,{create:true});
+  const handle=dir.entries.get(FILE),before=handle.contents;
+  const data=bytes('new model'),model={id:modelName(data)};
+  const project={version:2,robot:{},setupId:'A',setups:[{id:'B',data:{model}}]};
+  folder.storage.setItem(PROJECT,JSON.stringify(project));
+  await assert.rejects(folder.flush(),/missing|CAD|model/i);
+  assert.ok(folder.dirty);
+  assert.equal(handle.contents,before);
+  assert.equal((await openFolder(dir)).storage.getItem(PROJECT),null);
+  await folder.putAsset('model:'+model.id,data);
+  await folder.flush();
+  assert.deepEqual(JSON.parse((await openFolder(dir)).storage.getItem(PROJECT)),project);
+});
+
+test('invalid kit metadata cannot create an unreadable Torque.json during migration',async()=>{
+  const dir=directory();
+  const asset=async key=>key==='kit:strafer'?{bytes:bytes('glTF invalid kit'),meta:null}:null;
+  await assert.rejects(openFolder(dir,{create:true,asset}),/kit|format|metadata/i);
+  assert.ok(!dir.entries.has(FILE));
+});

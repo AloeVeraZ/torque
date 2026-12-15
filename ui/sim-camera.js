@@ -131,7 +131,9 @@
     return c?.state==='default'?{state:'warn',text:'The default calibration is active, not one made for this Limelight.'}:{state:'na',text:'Torque has not read its calibration.'};}
   const LIME_STEPS=['Plug the Limelight into the computer, not the hub, and go to http://limelight.local:5801 in a web browser.','Open its Calibration tab and print a ChArUco board (the default is 11x8, 5x5_100).','Take at least 25 snapshots, then go on to 50, with edges and tilted views among them.','Aim for a reprojection error under 1 pixel. 0.3 to 0.8 is typical.','Plug it back into the Control Hub’s blue USB 3.0 port.'];
 
-  function create({host,api,native,debug,configured=()=>[],plugged=()=>null,active=()=>null,toConfigure,autoConfigure=null,autoNow=null,limelights=()=>[],lens=null,conn=()=>null,busy=()=>false}){const q=s=>host.querySelector(s);let store=(()=>{try{return JSON.parse(localStorage.getItem(STORE)||'{}')||{};}catch{return {};}})(),settings=sanitize(store),settingsKey=null,source='sim',tags=[],tuning=null,result=null,streaming=false,raf=0,lastDraw=0,hits=[],camUrl=null,cam=null,timer=null;
+  function create({host,api,native,debug,configured=()=>[],plugged=()=>null,active=()=>null,toConfigure,autoConfigure=null,autoNow=null,limelights=()=>[],lens=null,conn=()=>null,busy=()=>false}){
+    const robotStore=api?.robotStorage||globalThis.localStorage;
+    const q=s=>host.querySelector(s);let store=(()=>{try{return JSON.parse(robotStore.getItem(STORE)||'{}')||{};}catch{return {};}})(),settings=sanitize(store),settingsKey=null,source='sim',tags=[],tuning=null,result=null,streaming=false,raf=0,lastDraw=0,hits=[],camUrl=null,cam=null,timer=null;
     let lensBusy=false,lensFail='',lensSent=null,lensCopied=false,checkSize=LIVE_SIZE,drops,dropsAt=0,dropsKey=null,checksHtmlNow=null,lensHtmlNow=null,limeHtmlNow=null,controlsNow_=null,pickNow=null;const uvcs=new Map(),lime={at:0,calAt:0,busy:false,status:null,info:null,error:null,cal:null};
     // The link. failure: {text, hard, sticky, install, rc} what stopped it. pressed: someone pressed for the next start, which alone may start the Robot Controller app or clear a crash. moving: a start or stop on its way. pictureUp: a picture of this camera has arrived.
     // builds, ends, fails: this visit's builds with nobody pressing, runs that ended and failures that may not clear. startedAt: the last start, since a run that lasted is not a run that keeps ending.
@@ -140,7 +142,7 @@
     // What the robot's active configuration says about its cameras, from the robot itself: what this project last saw may be older than what is saved on the hub. guesses: answers in a row that had to guess which is active.
     let fresh=null,freshBusy=false,freshAt=0,guesses=0;
     // Each camera keeps its own settings (byCamera, by the same key as its lens); the flat copy beside them is the one last changed, which a camera never set before starts from.
-    const remember=()=>{store={...settings,byCamera:{...(store.byCamera&&typeof store.byCamera==='object'?store.byCamera:{}),[settingsKey||'sim']:settings}};try{localStorage.setItem(STORE,JSON.stringify(store));}catch{}};
+    const remember=()=>{store={...settings,byCamera:{...(store.byCamera&&typeof store.byCamera==='object'?store.byCamera:{}),[settingsKey||'sim']:settings}};try{robotStore.setItem(STORE,JSON.stringify(store));}catch{}};
     const adopt=()=>{const key=keyNow(current());if(key===settingsKey)return;settingsKey=key;const own=store.byCamera?.[key];if(own)settings=sanitize(own);};
     const cameras=()=>debug?.running()?(debug.latest().manifest?.cameras||[]):[];
     const cameraList=()=>fresh?.cameras&&(!fresh.guessed||fresh.cameras.length)?fresh.cameras:configured(),activeNow=()=>fresh?.name&&!fresh.guessed?fresh.name:active();
@@ -370,7 +372,7 @@
     q('[data-cam-add]').onclick=()=>{const now=current(),press=autoConfigure||globalThis.DeckAutoConfigure||globalThis.autoConfigure;if(now.state==='spare'&&typeof press==='function')void press();else toConfigure?.(now.serial);};
     q('[data-cam-again]').onclick=pressAgain;q('[data-cam-install]').onclick=()=>{needBuild=true;pressAgain();};
     paint();timer=setInterval(tick,500);
-    return {reloadStored(){try{store=JSON.parse(localStorage.getItem(STORE)||'{}')||{};}catch{store={};}settings=sanitize(store.byCamera?.[settingsKey]||store);paint();},
+    return {reloadStored(){try{store=JSON.parse(robotStore.getItem(STORE)||'{}')||{};}catch{store={};}settings=sanitize(store.byCamera?.[settingsKey]||store);paint();},
       // Every camera there is to pick, for Calibrate's list: its kind, whether it is the one showing, and whether its lens is measured (null where it has none to measure here).
       list:()=>offered().map(o=>({key:o.value,title:nameOf(o),state:o.state,absent:!!o.absent,on:o.value===current().value,lens:o.state==='limelight'?null:!!stored(keyNow(o))})),
       choose(value){if(value===current().value||!offered().some(o=>o.value===value))return;source=value;result=null;lensFail='';tags=[];pictureUp=false;camSent=null;limeReset();paint();syncCamera();tick();},ran(r,{usb=true}={}){if(r&&(r.cantBuild||r.problem||r.error)){took(r,usb);tick();}},replugged(){failure=null;tryAt=0;ends=0;fails=0;rebuilds=0;paint();},refresh:()=>{paint();tick();},settings:()=>settings,

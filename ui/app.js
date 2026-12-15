@@ -5,7 +5,8 @@ function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').hidden=true,5000);}
 async function task(fn){try{return await fn();}catch(e){toast(e.message);}}
 function setBusy(b){for(const id of ['open-wifi','open-usb','open-robot'])$('#'+id).disabled=b;}
-function formRobot(){const ftc=$('#robot-ftc').checked;return {id:$('#robot-id').value||undefined,url:$('#robot-url').value.trim()||(ftc?'192.168.43.1':''),name:$('#robot-name').value,kind:ftc?'ftc':'auto'};}
+function formRobot(){const ftc=$('#robot-ftc').checked;return {id:$('#robot-id').value||undefined,url:$('#robot-url').value.trim()||(ftc?'192.168.43.1':''),name:$('#robot-name').value,kind:ftc?'ftc':'auto',
+  ...(api.web&&$('#robot-options').dataset.action==='save'?{ssid:$('#web-robot-ssid').value}:{})};}
 async function openRobot(robot){
   setBusy(true);
   try{
@@ -42,7 +43,7 @@ function network(info){
   putIf($('#network-chip .dot'),'className',`dot${wifi.connected?' live':''}`);
   // A Mac shows the name only to the Torque Wi-Fi app allowed to use Location Services; say where to allow it when it is not.
   const location=wifi.connected&&!named&&['denied','off'].includes(wifi.location)?wifi.location:'';
-  putIf($('#wifi-summary'),'textContent',api.web?'Join the robot’s network in your computer’s Wi-Fi settings. Return to Drive and open Program & Manage.':named?`Connected to ${named}.`:location==='off'?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Location Services, then Torque Wi-Fi, in System Settings → Privacy & Security → Location Services.':location?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services.':wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
+  putIf($('#wifi-summary'),'textContent',api.web?'Join the robot’s network in your computer’s Wi-Fi settings, then open its address.':named?`Connected to ${named}.`:location==='off'?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Location Services, then Torque Wi-Fi, in System Settings → Privacy & Security → Location Services.':location?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services.':wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
   $('#wifi-location').hidden=!location;
   putIf($('#drive-wifi-status'),'textContent',api.web?'Join the Hub’s Wi-Fi to open its console, or plug in USB-C to check software versions.':wifi.connected?'Wi-Fi connected. Use the hub’s network to drive.':unknown?'Check your device’s Wi-Fi settings or connect over USB.':'Join your robot’s Wi-Fi or plug in its USB-C cable.');
   showRobotNetwork();
@@ -57,6 +58,7 @@ function setKind(ftc){$('#robot-ftc').checked=ftc;for(const b of document.queryS
 function showRobotForm(save,robot){
   const dialog=$('#robot-options');dialog.dataset.action=save?'save':'connect';
   $('#robot-id').value=robot?.id||'';$('#robot-url').value=robot?.url||'';$('#robot-name').value=robot?.autoName?'':robot?.name||'';
+  if(api.web){$('#web-network-field').hidden=!save;$('#web-robot-ssid').value=robot?.ssid||'';}
   $('#add-title').textContent=save?(robot?'Edit saved robot':'Add a robot'):'Connect by address';
   $('#open-robot').hidden=save;$('#save-robot').hidden=!save;$('#save-robot').textContent=robot?'Save changes':'Save robot';
   $('#robot-form-error').hidden=true;setKind(robot?robot.kind==='ftc':save);
@@ -144,7 +146,7 @@ $('#robot-form').onsubmit=async e=>{
   if(!robot.url){$('#robot-form-error').textContent='Enter the robot’s IP address or URL.';$('#robot-form-error').hidden=false;$('#robot-url').focus();return;}
   submit.disabled=true;$('#robot-form-error').hidden=true;
   try{
-    if(save){await api.save(robot);toast('Robot address saved on this device.');}else await openRobot(robot);
+    if(save){const result=await api.save(robot);if(!result?.unsaved)toast('Robot address saved on this device.');}else await openRobot(robot);
     dialog.close();
   }catch(error){$('#robot-form-error').textContent=error.message;$('#robot-form-error').hidden=false;}
   finally{submit.disabled=false;}

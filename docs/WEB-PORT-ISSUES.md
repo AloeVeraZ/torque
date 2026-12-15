@@ -4,6 +4,20 @@
 Wait for **Ready offline** before joining the robot network. Bookmark the address with its
 trailing slash. [The browser guide](WEB.md) covers files, offline use and supported workflows.
 
+## Current local build
+
+Use [the local preview](http://127.0.0.1:8787/torque/) for this round. The public site still runs the previous build. [First start and folder recovery](WEB.md#first-start-and-offline-use) describes the local controls.
+
+| Issue | Local change | Remaining boundary |
+| --- | --- | --- |
+| Installing and reopening | The app downloads to Chrome’s offline cache on first launch. Each startup checks for missing assets and repairs them when online. | Chrome can evict the cache. Existing cached files are checked for presence. SHA-256 checks run on downloads. |
+| Keeping robot data on disk | Choose a folder once. Torque checks its JSON and referenced models before starting. Changes are saved there, with a recovery download on conflicts. | Chrome can require a renewed permission. Browser storage is an explicit fallback. Existing browser copies remain separate. |
+| USB and programmers | Retry prefers the original Hub, then a unique serial match. Unplugged, busy, stale or policy-blocked devices have distinct handling. Device support lists exposed browser APIs. | A tab cannot claim a USB interface held by another process. Actual ports, drivers and school policies still vary. |
+| Robot Wi-Fi | Record a network name on a saved robot. Copy the name and open that robot from the Wi-Fi menu. | Network selection remains in system settings. Torque never scans or joins a network from the tab. |
+| Updates and recovery | Stage a selected update package offline, compare SHA-256 and download it. Create or inspect a ZIP of local team files and retrieve individual files. | These workflows never install packages, read a Hub filesystem or restore firmware. The live driving and calibration restrictions below still apply. |
+
+This round passed 152 focused unit tests and four local Chrome walkthroughs covering the app, offline startup and cache repair, robot folders and maintenance files. The folder walkthrough uses a temporary Chrome profile with a simulated folder picker backed by a real browser-private directory. It tests an offline restart, permission renewal, cancellation, saved Wi-Fi, external edits, malformed data, switching libraries and CAD reads. Native OS permission dialogs, real devices and other platforms were not exercised this round.
+
 ## When the Hub is busy
 
 Chrome could see the Control Hub v1.0 (`2207:0011`) but could not claim its ADB interface.
@@ -27,7 +41,7 @@ device from the local ADB server and left it detached for Chrome. I did not stop
    authentication request and busy interface have different messages.
 
 Chrome on this Mac read **Hub OS 1.1.6, Android 7.1.2 and Robot Controller 12.0** through the
-local web build. The connection closed after the read. These values describe this one device. The published origin was tested with simulated USB.
+local web build. The connection closed after the read. These values describe this one device. The earlier published build was tested with simulated USB.
 The web client sends a fixed version query, never an authorization key or a user-supplied command.
 
 ## What still differs from desktop Torque
@@ -41,7 +55,7 @@ The web client sends a fixed version query, never an authorization key or a user
 | Hub updates, backup and recovery | **Drive → Hub updates and backups** links to FIRST and REV instructions for OS, firmware, the Robot Controller app and backups. The Hub's console handles supported updates. Torque cannot flash a Hub, restore a complete backup or recover a Hub that cannot boot. A local project or FTC XML export covers only that data. [Update and backup references](WEB.md#updates-backup-and-recovery) |
 | Other hardware | Axon uses [WebHID](https://developer.chrome.com/docs/capabilities/hid) and SWYFT uses [Web Serial](https://developer.chrome.com/docs/capabilities/serial). The programmer tests use simulators. Physical programmers, servos, gamepads and cameras still need verification on the target computers. A browser tab can be suspended or closed. A software stop is not guaranteed. Axon firmware recovery and Hub Servo Test are unavailable. |
 | Projects and code | Offline simulation, editing and file exports run locally. The web app cannot compile and run arbitrary team Java or Python projects, deploy them to the Hub or run desktop helpers. MotionModule hardware edits are file-based. Production mechanism setup retains the desktop chassis-only restriction. Bundled product photos work offline. The desktop's online product-photo fetcher is absent. |
-| Storage and updates | Browser data belongs to the site and profile. Localhost and GitHub Pages have separate storage. Other pages on the same GitHub Pages origin share origin-level permissions and storage. Save a file before clearing browser data. If a file or exported class name changed outside Torque, reopen or export it again. An older automatic export may need a fresh manual export to establish its file hash. Close all Torque tabs before reopening the updated app. |
+| Storage and updates | In browser-only storage mode, data belongs to the site and profile. Localhost and GitHub Pages have separate storage. Other pages on the same GitHub Pages origin share origin-level permissions and storage. Save a file before clearing browser data. If a file or exported class name changed outside Torque, reopen or export it again. An older automatic export may need a fresh manual export to establish its file hash. Close all Torque tabs before reopening the updated app. |
 
 ## Desktop test incident
 
@@ -59,7 +73,7 @@ uses local product-photo fixtures. The guard test replaces the network calls wit
 testing simulated Hub addresses. Subsequent test copies used the guard and loopback fixtures.
 The deployed web app does not ship the desktop test runner.
 
-## Verification on December 14, 2026
+## Earlier published build verification on December 14, 2026
 
 - The public deployment is [site commit 34a707f](https://github.com/AloeVeraZ/AloeVeraZ.github.io/commit/34a707fe6b11f372887cf0acf46c0afe58cc9178). All 219 staged files matched the build. The public HTML, runtime and service worker matched the local files.
 - Chrome passed the local and hosted walkthroughs. These cover unsupported browser routing with a simulated Safari identifier, updates, USB permission denial, busy-to-released retry, keyboard controls, project save and reopen, XML and STEP import, simulated calibration, a route run, video editing, path and Java export and MotionModule file edits.

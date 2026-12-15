@@ -41,9 +41,13 @@
       tx.onabort = () => reject(tx.error || Error('Could not store the file in this browser.'));
     });
   }
-  const get = key => storage('get', key);
-  const put = (key, value) => storage('put', value, key);
-  const remove = key => storage('delete', key);
+  const workspace=()=>window.TorqueWorkspace;
+  const isAsset=key=>key.startsWith('model:')||key==='kit:strafer';
+  const scoped=key=>workspace()?workspace().id+':'+key:key;
+  window.TorqueBrowserAsset=key=>isAsset(key)?storage('get',key):null;
+  const get=key=>workspace()&&isAsset(key)?workspace().getAsset(key):storage('get',scoped(key));
+  const put=(key,value)=>workspace()&&isAsset(key)?workspace().putAsset(key,value):storage('put',value,scoped(key));
+  const remove=key=>storage('delete',scoped(key));
 
   // Queue background writes so an older checkpoint cannot finish after a
   // newer one. Open pickers before entering this queue to keep user activation.
@@ -163,7 +167,9 @@
     const file = expected ? await unchanged(expected) : await handle.getFile();
     // Opening the same file creates a new setup. Only that setup should be
     // allowed to save checkpoints back to the original file.
-    for (const other of await storage('getAllKeys')) {
+    for (const savedKey of await storage('getAllKeys')) {
+      if(!savedKey.startsWith(scoped('project:')))continue;
+      const other=savedKey.slice(scoped('').length);
       if (other === key || !other.startsWith('project:')) continue;
       const entry = await get(other);
       if (entry && await handle.isSameEntry(entry.handle)) await remove(other);
@@ -421,7 +427,7 @@
         const bytes = await get('model:' + data);
         return bytes ? {id:data,bytes} : null;
       }
-      case 'assets': return {robots:await storage('getKey','kit:strafer') ? ['strafer'] : [],
+      case 'assets': return {robots:(workspace()?workspace().hasKit:await storage('getKey','kit:strafer')) ? ['strafer'] : [],
         fields:{decode:false, biobuzz:false}};
       case 'kit-cache': return cacheKit(data);
       case 'builtin-model': {

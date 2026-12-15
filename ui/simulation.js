@@ -6,6 +6,7 @@ window.DeckSimulation={create(root,views){
   // calibrate: the Calibrate view's element; export: Export's.
   const calRoot=views?.calibrate||null,setupRoot=views?.setup||null,exportRoot=views?.export||null;
   const field=window.DeckField,planner=window.DeckPlanner,exporter=window.DeckSimExport,api=window.deck||{},native=typeof api.sim==='function';
+  const robotStore=api.robotStorage||window.localStorage;
   // Bundled chassis CAD present in this build (personal local builds only); see appearanceOptions().
   let builtins=new Set(['strafer']);
   // The view's own elements, then Calibrate's, Setup's and Export's (the files to save live in Export).
@@ -173,7 +174,7 @@ public class MyAuto implements DeckAutonomous {
       .map(p=>JSON.parse(JSON.stringify({name:String(p.name||'').slice(0,80),role:pick(p.role,['chassis','intake','shooter','indexer'])||'other',pieces:pick(p.pieces,['pollen','nectar','both']),type:pick(p.type,['turret','fixed']),kind:pick(p.kind,['sweeper','siderollers','ramp']),key:typeof p.key==='string'?p.key.slice(0,400):undefined,chosen:p.chosen===true||undefined,box:p.box.slice()}))):[];
     return {id:raw.id,name:String(raw.name||'Robot model').slice(0,120),units:['in','mm','cm','m'].includes(raw.units)?raw.units:'in',front,top:front[1]===top[1]?(front[1]==='z'?'+x':'+z'):top,source:raw.source==='step'?'step':'mesh',...(parts.length?{parts}:{}),...(raw.autoSize===true?{autoSize:true}:{}),...(raw.bodyChassis===true?{bodyChassis:true}:{}),...(typeof raw.drivetrain==='string'&&Object.hasOwn(C.drives,raw.drivetrain)?{drivetrain:raw.drivetrain}:{}),...(Array.isArray(raw.entered)?{entered:raw.entered.filter(k=>['mass','wheel','rpm'].includes(k))}:{})};
   }
-  const storedProject=localStorage.getItem(KEY)||localStorage.getItem(OLD_KEY);
+  const storedProject=robotStore.getItem(KEY)||robotStore.getItem(OLD_KEY);
   // Each setup has one field, BIOBUZZ or an empty field; everything else is a setup of its own. A setup saved with more
   // fields keeps the one it had open; each other field with a route becomes a setup of its own ("Setup 2 · Practice room"),
   // and the preset robots' old demo fields go (each preset is a built-in setup now).
@@ -225,7 +226,7 @@ public class MyAuto implements DeckAutonomous {
   let reviewLeg=null;
   let tab='field',planningStep='pins',setupStep=(s=>s==='controller'&&!MECH.PRESETS[project.robotPreset]?.adjustable?'mechanisms':s)(!project.setupDone&&project.setupStep||'robot'),runAttempt=0,loadError='';
   const L=()=>project.layouts.find(l=>l.id===project.active)||project.layouts[0];
-  if(!L().start){try{const legacy=field.restore(localStorage.getItem(field.KEY));if(legacy&&L().field==='empty')L().start=legacy;}catch{}}
+  if(!L().start){try{const legacy=field.restore(robotStore.getItem(field.KEY));if(legacy&&L().field==='empty')L().start=legacy;}catch{}}
   let diagnostics=[],analysisPending=false;
   let planError='',blockedPin=-1,sketch=null,cursor=null,info=null,frame=null,selected=null,tool='start',active=false,pointer=null,startGrab={dx:0,dy:0},stroke=null,drag=null,planSeq=0,keys=new Set(),trail=[],loading=null,view3d=null,runState='idle',logLines=[],model=null,modelPreview=null,selectedSide=null,optimizing=false,videoCheck=null,videoRefresh=null,videoReplay=null,studio=null;
   const fallbackFootprint=()=>C.footprint(project.robot);
@@ -243,8 +244,10 @@ public class MyAuto implements DeckAutonomous {
   function keepImuSource(){const sources=imuSources();if(!Object.hasOwn(sources,project.imuSource))project.imuSource=Object.keys(sources)[0];}
   // Everything in a setup (fields with their plans, robot, mechanisms, controller, program and run settings) is saved together.
   function save(){const note=$('#sim-saved');queueMicrotask(kitCadChanged);recordPlan();keepImuSource();recordRobot();if(project.model)project.needsCad=false;
-    try{const entry={id:project.setupId,name:project.setupName,data:snapshot()},i=project.setups.findIndex(s=>s.id===entry.id);if(i<0)project.setups.push(entry);else project.setups[i]=entry;localStorage.setItem(KEY,JSON.stringify(project));
+    try{const entry={id:project.setupId,name:project.setupName,data:snapshot()},i=project.setups.findIndex(s=>s.id===entry.id);if(i<0)project.setups.push(entry);else project.setups[i]=entry;robotStore.setItem(KEY,JSON.stringify(project));
+      if(note)delete note.dataset.folder;
       if(note&&fileSaveNotes.has(project.setupId)){const state=fileSaveNotes.get(project.setupId);note.textContent=state.message;note.classList.toggle('failed',state.failed);}
+      else if(note&&api.web&&window.TorqueWorkspace){note.dataset.folder='';window.TorqueStorageUI.display();}
       else if(note){note.textContent=`Saved automatically · ${new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`;note.classList.remove('failed');}return true;}
     catch{if(note){note.textContent='Could not save, because this computer’s storage for robots is full.';note.classList.add('failed');}return false;}}
 
@@ -968,7 +971,7 @@ public class MyAuto implements DeckAutonomous {
     const g=geometry(),next=field.validate(pose,g);
     if(info&&!planner.safePose(next,[...info.fieldZones,...L().zones],info.footprint,info.bounds))throw Error('That spot overlaps an obstacle. Choose a clear position outside the red boundary.');
     start=next;preview={...start};tool=startMode()?'start':'select';pointer=null;for(const key of ['x','y','heading'])delete $('#start-'+key).dataset.typed;inputs();L().start=start;
-    let saved=save();try{localStorage.setItem(field.KEY,field.serialize(start,g));}catch{saved=false;}
+    let saved=save();try{robotStore.setItem(field.KEY,field.serialize(start,g));}catch{saved=false;}
     status('#start-status',saved?'Starting pose saved.':'Starting pose set, but it could not be saved on this computer.');
     changed('start');if(native&&info)void api.sim('start',start).catch(e=>status('#start-status',e.message));
   }
@@ -3371,7 +3374,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const kit=builtins.has(project.robot.appearance)?project.robot.appearance:null;
     if(kit){const k=await api.simFile('builtin-model',kit);data.kitCad={id:kit,meta:k.meta||{id:kit},data:toBase64(k.bytes)};return k.bytes.length;}
     return 0;}
-  function packDevices(){const out={};for(const k of DEVICE_KEYS){try{const v=localStorage.getItem(k);if(v!==null)out[k]=v;}catch{}}return out;}
+  function packDevices(){const out={};for(const k of DEVICE_KEYS){try{const v=robotStore.getItem(k);if(v!==null)out[k]=v;}catch{}}return out;}
   // Opening: the CAD is stored on this computer (an older file's re-encoded model gets a new id, so the rig follows it),
   // a kit chassis this build lacks is kept for it, and the device calibration replaces this computer's.
   async function unpackCad(raw,next){
@@ -3379,7 +3382,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       next.model=modelMeta({...raw.model,id:stored.id});if(next.kinematics?.model===raw.model.id)next.kinematics={...next.kinematics,model:stored.id};}
     const kit=raw.kitCad;if(kit&&typeof kit.data==='string'&&kitId(kit.id)&&!builtins.has(kit.id)){await api.simFile('kit-cache',{id:kit.id,bytes:fromBase64(kit.data),meta:kit.meta});builtins.add(kit.id);appearanceOptions();}}
   function unpackDevices(raw){const d=raw.deviceSettings;if(!d||typeof d!=='object')return;
-    for(const k of DEVICE_KEYS)if(typeof d[k]==='string'&&d[k].length<4e6){try{JSON.parse(d[k]);localStorage.setItem(k,d[k]);}catch{}}
+    for(const k of DEVICE_KEYS)if(typeof d[k]==='string'&&d[k].length<4e6){try{JSON.parse(d[k]);robotStore.setItem(k,d[k]);}catch{}}
     try{liveDebug?.reloadStored?.();}catch{}try{liveCamera?.reloadStored?.();}catch{}}
   function fileSaveNote(id,message,failed=false,name=fileSaveNotes.get(id)?.name){
     fileSaveNotes.set(id,{message,failed,name});
@@ -3935,8 +3938,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // A robot's own CAD is looked through once, by itself: whatever its names say is the Control Hub, the Pinpoint, the OTOS or a
   // pod is placed from its body, unless the team typed or picked that one already. The Find … in the CAD button does it again.
   const FOUND_FOR='torque-cad-sensors-found';
-  function autoFindSensors(){const id=project.model?.id;if(!id||!model?.holder||project.robotPreset==='startermecanum'||project.controller!=='ftc')return;let done=[];try{done=JSON.parse(localStorage.getItem(FOUND_FOR)||'[]');}catch{}if(!Array.isArray(done))done=[];if(done.includes(id))return;
-    if(!cadSensors().length)return;try{localStorage.setItem(FOUND_FOR,JSON.stringify([...done.slice(-40),id]));}catch{}setTimeout(()=>findSensors({auto:true}),0);}
+  function autoFindSensors(){const id=project.model?.id;if(!id||!model?.holder||project.robotPreset==='startermecanum'||project.controller!=='ftc')return;let done=[];try{done=JSON.parse(robotStore.getItem(FOUND_FOR)||'[]');}catch{}if(!Array.isArray(done))done=[];if(done.includes(id))return;
+    if(!cadSensors().length)return;try{robotStore.setItem(FOUND_FOR,JSON.stringify([...done.slice(-40),id]));}catch{}setTimeout(()=>findSensors({auto:true}),0);}
   // A board found in the CAD before Torque knew that a goBILDA servo horn ("Servo Hub (GB)") or hub shaft is not one of the
   // robot's hubs (DeckHardware.mechanicalHub) is looked for again by its name once its CAD is shown: Lunala's Servo Hub had
   // been put on its intake's "Servo Hub Shaft - 16mm (GB)". With no real one of its kind free in the CAD, it stays where it is.
@@ -4947,12 +4950,12 @@ r.sensorPlace=sp;
   function helpFields(){for(const label of document.querySelectorAll('[data-setup-page=mechanisms] label[for],[data-setup-page=robot] .sim-hitbox label[for]')){const h=HELP.find(([re])=>re.test(label.htmlFor));if(!h||label.querySelector('[data-help]'))continue;const b=document.createElement('button');b.type='button';b.className='sim-help-btn';b.dataset.help=label.htmlFor;b.textContent='?';b.setAttribute('aria-label',`What is this? ${label.textContent.trim()}`);b.setAttribute('aria-expanded','false');label.append(b);}}
   $('#sim-panel-setup').addEventListener('click',e=>{const b=e.target.closest('[data-help]');if(!b)return;e.preventDefault();const place=b.closest('label').parentElement,had=place.querySelector(':scope>.sim-help');if(had){had.remove();b.setAttribute('aria-expanded','false');return;}const [,what,how]=HELP.find(([re])=>re.test(b.dataset.help)),p=document.createElement('p');p.className='sim-help';p.textContent=what;if(how){const m=document.createElement('b');m.textContent='Measure it: ';p.append(document.createElement('br'),m,how);}place.append(p);b.setAttribute('aria-expanded','true');});
   // Every card in Mechanisms can be folded away to its title, and stays folded.
-  const FOLDED='torque-folded-cards';let folded=new Set();try{folded=new Set(JSON.parse(localStorage.getItem(FOLDED)||'[]'));}catch{}
+  const FOLDED='torque-folded-cards';let folded=new Set();try{folded=new Set(JSON.parse(robotStore.getItem(FOLDED)||'[]'));}catch{}
   const foldKey=c=>{const h5=c.matches('.sim-mech-sub')?c.querySelector(':scope>h5')?.firstChild?.textContent||'':'';return `${c.closest('[data-part]')?.dataset.part||c.dataset.mech||c.id}${h5?'|'+h5:''}`;};
   function foldCards(){helpFields();const page=$('[data-setup-page=mechanisms]');for(const c of page.querySelectorAll('.sim-mech-sub')){const head=c.querySelector(':scope>.sim-mech-head,:scope>.sim-joints-head,:scope>h5,:scope>h3');if(!head)continue;let b=head.querySelector(':scope>[data-fold]');
       if(!b){b=document.createElement('button');b.type='button';b.className='icon-button sim-fold';b.dataset.fold='';const x=head.querySelector(':scope>[data-mech-remove],:scope>.icon-button:not([data-fold])');head.classList.add('sim-fold-head');head.insertBefore(b,x);}
       const on=folded.has(foldKey(c)),label=`${on?'Show':'Minimize'} ${(head.firstChild?.textContent||'this').trim()}`;c.toggleAttribute('data-folded',on);if(b.textContent!==(on?'+':'–'))b.textContent=on?'+':'–';if(b.getAttribute('aria-label')!==label){b.setAttribute('aria-label',label);b.title=on?'Show':'Minimize';}b.setAttribute('aria-expanded',String(!on));}}
-  $('[data-setup-page=mechanisms]').addEventListener('click',e=>{const b=e.target.closest('[data-fold]');if(!b)return;const c=b.closest('[data-folded],.sim-mech-sub,.sim-mech-part'),key=foldKey(c);if(folded.has(key))folded.delete(key);else folded.add(key);try{localStorage.setItem(FOLDED,JSON.stringify([...folded]));}catch{}foldCards();});
+  $('[data-setup-page=mechanisms]').addEventListener('click',e=>{const b=e.target.closest('[data-fold]');if(!b)return;const c=b.closest('[data-folded],.sim-mech-sub,.sim-mech-part'),key=foldKey(c);if(folded.has(key))folded.delete(key);else folded.add(key);try{robotStore.setItem(FOLDED,JSON.stringify([...folded]));}catch{}foldCards();});
   {let queued=false;new MutationObserver(()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;foldCards();});}).observe($('[data-setup-page=mechanisms]'),{childList:true,subtree:true});foldCards();}
   helpFields();
   $('#mech-add').onclick=()=>{$('#mech-add').classList.remove('nudge');mechList.open();garagePick='picker';garage();};
@@ -5689,9 +5692,9 @@ r.sensorPlace=sp;
   if(native){const P=window.DeckDeviceArt?.PHOTOS||{},chassis=Object.keys(P).filter(t=>/^mech:(wheel|kind):/.test(t)||/^mech:lib:(mecanum-drive|x-drive|h-drive|four-wheel-tank-drive|two-wheel-differential-drive)$/.test(t));
     void window.DeckPartPicker?.preload([...chassis,'mech:cat:gb-strafer','#ControlHub','goBILDAPinpoint','goBILDAOdometryPod','SparkFunOTOS','ControlHubImuBHI260AP','AdafruitBNO055IMU','goBILDA5202SeriesMotor',...chassisKinds().map(k=>k.art),...(()=>{try{return garageItems().map(garagePhoto);}catch{return [];}})()].filter(t=>P[window.DeckDeviceArt.photoKey(t)]));}
   const setupBar=$('.sim-setup-bar'),setupHome=setupBar?.nextElementSibling,reliable=document.createElement('div');reliable.id='sim-reliable';reliable.className='sim-reliable';reliable.setAttribute('role','status');reliable.hidden=true;reliable.innerHTML='<span></span><button type="button" class="secondary">Go to Setup</button><button type="button" class="sim-reliable-close" aria-label="Close this note" title="Close">×</button>';setupBar?.after(reliable);
-  const RELIABLE_CLOSED='torque-reliable-closed',reliableClosed=()=>{try{return new Set(JSON.parse(localStorage.getItem(RELIABLE_CLOSED)||'[]'));}catch{return new Set();}};
+  const RELIABLE_CLOSED='torque-reliable-closed',reliableClosed=()=>{try{return new Set(JSON.parse(robotStore.getItem(RELIABLE_CLOSED)||'[]'));}catch{return new Set();}};
   reliable.querySelector('button').onclick=()=>void api.page('setup');
-  reliable.querySelector('.sim-reliable-close').onclick=()=>{const closed=reliableClosed();closed.add(project.setupId);try{localStorage.setItem(RELIABLE_CLOSED,JSON.stringify([...closed]));}catch{}reliableNote();};
+  reliable.querySelector('.sim-reliable-close').onclick=()=>{const closed=reliableClosed();closed.add(project.setupId);try{robotStore.setItem(RELIABLE_CLOSED,JSON.stringify([...closed]));}catch{}reliableNote();};
   // The simulation stands on its own; Setup and Calibrate only make it more accurate, so this note says so and holds nothing back.
   // It is for a team's own robot: the demos that ship with Torque have no real electronics to set up. A team can close it, for that setup.
   function reliableNote(){const box=document.getElementById('sim-reliable');if(!box)return;const hub=project.calibration?.hub,done=!!hub?.config,tuned=Object.keys(project.calibration?.mechs||{}).length>0;box.hidden=project.controller!=='ftc'||builtin(project.setupId)||!!project.robotPreset||(done&&tuned)||reliableClosed().has(project.setupId);
@@ -6093,7 +6096,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       const ty=window.DeckMechanismTypes?.TYPES?.[m.type],states=ty&&ty.joint!=='continuous'?Object.keys(ty.states||{}):[];
       return {id:m.id,label:m.name,device:m.row.name||'',kind,type:m.type,template:m.template,states,reversed:project.calibration?.mechs?.[m.id]?.transform?.sign===-1,...(sv&&sv.max>sv.min?{posA:sv.min,posB:sv.max}:{})};});}catch{return [];}},
     store:{get:()=>project.calibration?.teleop,set:v=>{project.calibration.teleop=v;calSave();}},
-    sent:{get:()=>localStorage.getItem('torque-teleop-sent-v1:'+(project.setupId||'')),set:v=>localStorage.setItem('torque-teleop-sent-v1:'+(project.setupId||''),v)},
+    sent:{get:()=>robotStore.getItem('torque-teleop-sent-v1:'+(project.setupId||'')),set:v=>robotStore.setItem('torque-teleop-sent-v1:'+(project.setupId||''),v)},
     // Live readings use the robot's one program slot: they are stopped first, unless a check or a tune is using them.
     send:(t,target)=>putTeleopJava(t.file,t.source,target),connected:teleopTarget,competition,
     busy:exportBusy,
@@ -6155,7 +6158,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         return `Built on the robot in ${r.seconds} s. ${first}${picked}`;}finally{robotSending--;}},
     // Device names the robot's active configuration does not have: the autonomous would stop at INIT.
     names:()=>robotNameCheck(),
-    sent:{get:()=>localStorage.getItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id),set:v=>localStorage.setItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id,v)},
+    sent:{get:()=>robotStore.getItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id),set:v=>robotStore.setItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id,v)},
     connected:()=>setupConn&&!!setupConn.mm===(project.controller==='motionmodule')?calTargetKey():null,busy:exportBusy,
     toRun:async()=>{await api.page?.('simulation');selectTab('run');},
     toPlan:async()=>{await api.page?.('simulation');selectTab('plan');setStep('pins');$('#sim-tab-plan').focus();},
@@ -6332,7 +6335,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       return {host:'usb',serial,setupId:project.tuningId||project.setupId,config:name+'-'+window.DeckTune.hash(xml),connection:connectionVersion};
     }
     const history=window.DeckCalibrationHistory;
-    syncHubTuning=window.DeckHubTuningSync.create({target:usbTuningTarget,storage:localStorage,history,
+    syncHubTuning=window.DeckHubTuningSync.create({target:usbTuningTarget,storage:robotStore,history,
       transfer:(action,data)=>api.robotLink(action,data),busy:()=>!!imuCal?.state().running||!!calLease,
       status:text=>{const node=$('[data-hub-sync]');if(node&&node.textContent!==text)node.textContent=text;},
       restore:(record,t)=>{

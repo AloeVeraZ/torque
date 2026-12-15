@@ -20,8 +20,21 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),asse
       page.setDefaultTimeout(hosted?90000:30000);
       const res=await page.goto(url);
       assert.equal(res.status(),200);
+      if(!offline)await page.locator('#web-browser-store').click();
       if(offline)assert.ok(res.fromServiceWorker(),'the offline worker served the bookmark');
       await page.waitForFunction(()=>document.querySelector('#web-offline')?.textContent==='Ready offline');
+      if(!offline&&!hosted){
+        // Remove a lazy resource. The application must restore it on the next
+        // online launch before announcing it is ready to use offline.
+        const erased=await page.evaluate(async()=>{
+          const name=(await caches.keys()).find(k=>k.startsWith('torque:'+location.href+':'));
+          return (await caches.open(name)).delete(new URL('THEMES.txt',location.href));
+        });
+        assert.equal(erased,true);
+        await page.reload();
+        await page.waitForFunction(()=>document.querySelector('#web-offline')?.textContent==='Ready offline');
+        assert.equal(await page.evaluate(async()=>!!await caches.match(new URL('THEMES.txt',location.href))),true);
+      }
       await page.locator('#manage-robots').click();
       if(!offline){
         await page.locator('#add-saved-robot').click();

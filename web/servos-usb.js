@@ -1,3 +1,4 @@
+import {capability} from './capabilities.js';
 import * as A from '../src/axon-servo.cjs';
 import * as S from '../src/swyft-servo.cjs';
 
@@ -52,7 +53,8 @@ function inbox(DeviceLost) {
 
 const axonIds = [A.VID_V1, A.VID_V2];
 export async function chooseAxon() {
-  if (!navigator.hid) throw Error('Open Torque in Chrome with USB HID access enabled.');
+  const support = capability('hid');
+  if (!support.available) throw Error(support.label + '. ' + support.message);
   const [device] = await navigator.hid.requestDevice({filters: axonIds.map(vendorId => ({vendorId, productId: A.PID}))});
   if (!device) return null;
   if (!axonIds.includes(device.vendorId) || device.productId !== A.PID) throw Error('Choose an Axon programmer.');
@@ -115,7 +117,8 @@ export async function openAxon(device, canMove) {
 
 const swyftId = {usbVendorId: 0x10C4, usbProductId: 0xEA60};
 export async function chooseSwyft() {
-  if (!navigator.serial) throw Error('Open Torque in Chrome with serial port access enabled.');
+  const support = capability('serial');
+  if (!support.available) throw Error(support.label + '. ' + support.message);
   const port = await navigator.serial.requestPort({filters: [swyftId]});
   const info = port.getInfo();
   if (info.usbVendorId !== swyftId.usbVendorId || info.usbProductId !== swyftId.usbProductId) throw Error('Choose the SWYFT programmer.');
@@ -128,6 +131,7 @@ export async function openSwyft(port) {
   const box = inbox(S.DeviceLost);
   let reader, writer, closed = false;
   try {
+    if (!port.readable || !port.writable) throw Error('The serial port closed. Reconnect the SWYFT programmer.');
     reader = port.readable.getReader();
     writer = port.writable.getWriter();
   } catch (e) {

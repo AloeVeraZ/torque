@@ -1,0 +1,170 @@
+'use strict';
+// In-memory worker, browser and cache. No server, real browser or network.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const scope='https://example.invalid/torque/';
+const source=file=>fs.readFileSync(require.resolve('../web/'+file),'utf8');
+
+function worker(){
+  const events={}, files=new Map(), requests=[], deleted=[];
+  const cache={
+    keys:async()=>Array.from(files.keys(),url=>({url})),
+    put:async(url,response)=>files.set(url,response),
+    match:async url=>files.get(url)?.clone()
+  };
+  const caches={
+    open:async name=>{assert.equal(name,'torque:'+scope+':current');return cache;},
+    keys:async()=>['torque:'+scope+':old','torque:'+scope+':current','torque:other:current','projects'],
+    delete:async key=>deleted.push(key)
+  };
+  const self={registration:{scope},addEventListener:(type,handler)=>events[type]=handler,clients:{claim(){}}};
+  const assets={'index.html':'sha256-html','boot.js':'sha256-js','video.webm':'sha256-video'};
+  const state={offline:false};
+  async function fetch(url,options){
+    requests.push(url);
+    assert.equal(options.integrity,assets[url.slice(scope.length)]);
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.cache,'reload');
+    if(state.offline)throw Error('Offline');
+    return new Response('0123456789');
+  }
+  vm.runInNewContext(source('sw.js'),{self,caches,assets,version:'current',URL,Response,fetch});
+  function fire(type,params){
+    let pending;
+    const record=promise=>pending=promise;
+    events[type]({waitUntil:record,respondWith:record,...params});
+    return pending;
+  }
+  function get(url,range,method='GET'){
+    return fire('fetch',{request:{method,url,headers:new Headers(range?{Range:range}:{})}});
+  }
+  async function check(){
+    let result;
+    await fire('message',{data:'torque-check-cache',source:{url:scope},ports:[{postMessage:message=>result=message.ok}]});
+    return result;
+  }
+  return {files,requests,deleted,state,fire,get,check};
+}
+
+test('install and offline validation repair only missing manifest files, including an evicted cache',async()=>{
+  const {fire,files,requests,state,check,deleted}=worker();
+  await fire('install');
+  assert.equal(files.size,3);
+  assert.deepEqual(deleted,[]);
+  await fire('activate');
+  assert.deepEqual(deleted,['torque:'+scope+':old']);
+  state.offline=true;
+  assert.equal(await check(),true);
+  assert.equal(requests.length,3);
+  files.delete(scope+'boot.js');
+  files.set(scope+'unexpected',new Response('unrelated'));
+  assert.equal(await check(),false);
+  state.offline=false;
+  requests.length=0;
+  assert.deepEqual(await Promise.all([check(),check()]),[true,true]);
+  assert.deepEqual(requests,[scope+'boot.js']);
+  files.clear();
+  assert.equal(await check(),true);
+  assert.equal(files.size,3);
+});
+
+test('failed installation cannot delete the working cache or serve an unchecked response',async()=>{
+  const {state,fire,deleted,get,files}=worker();
+  state.offline=true;
+  await assert.rejects(fire('install'),/Offline/);
+  await assert.rejects(get(scope+'boot.js?stale'),/Offline/);
+  assert.deepEqual(deleted,[]);
+  assert.equal(files.size,0);
+});
+
+test('only exact manifest GETs trigger a complete integrity-pinned download, including range misses',async()=>{
+  const {get,requests,state}=worker();
+  for(const bad of ['https://example.invalid/other/','http://192.168.43.1/',scope+'%zz',scope+'../boot.js',scope+'constructor']){
+    assert.equal(get(bad),undefined);
+  }
+  assert.equal(get(scope+'boot.js',null,'POST'),undefined);
+  assert.deepEqual(requests,[]);
+  const partial=await get(scope+'video.webm?query','bytes=2-5');
+  assert.equal(partial.status,206);
+  assert.equal(await partial.text(),'2345');
+  assert.equal(partial.headers.get('Content-Range'),'bytes 2-5/10');
+  assert.deepEqual(requests,[scope+'video.webm']);
+  await get(scope+'?launch');
+  assert.equal(requests.at(-1),scope+'index.html');
+  state.offline=true;
+  assert.equal(await (await get(scope+'video.webm','bytes=-3')).text(),'789');
+  for(const range of ['bytes=-','bytes=1-0','bytes=10-','bytes=0-3,4-5','bytes=-0']){
+    assert.equal((await get(scope+'video.webm',range)).status,416);
+  }
+  assert.equal(await (await get(scope+'video.webm')).text(),'0123456789');
+});
+
+function browser(){
+  const notes={'#web-cache-note':{}};
+  const registration=new EventTarget();
+  let count=0,ok=true;
+  const worker=Object.assign(new EventTarget(),{
+    state:'activated',
+    postMessage(type,[port]){
+      assert.equal(type,'torque-check-cache');
+      port.postMessage({ok});
+    }
+  });
+  registration.active=worker;
+  registration.update=async()=>{};
+  const navigator={serviceWorker:{async register(){count++;return registration;}}};
+  const document={querySelector:id=>notes[id]};
+  const context={document,navigator,MessageChannel,setTimeout,clearTimeout,URL,location:{href:scope}};
+  vm.runInNewContext(source('offline.js').replace('export const offline','globalThis.offline'),context);
+  return {offline:context.offline,notes,registration,worker,navigator,count:()=>count,valid:value=>ok=value};
+}
+
+test('startup waits for first activation, checks once and renders on Drive after the welcome page',async()=>{
+  const {offline,notes,registration,worker,count}=browser();
+  registration.active=null;
+  registration.installing=worker;
+  worker.state='installing';
+  const start=offline.start();
+  assert.equal(offline.start(),start);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(notes['#web-cache-note'].textContent,/Saving/);
+  registration.active=worker;
+  registration.installing=null;
+  worker.state='activated';
+  worker.dispatchEvent(new Event('statechange'));
+  await start;
+  assert.equal(notes['#web-cache-note'].textContent,'Ready offline');
+  delete notes['#web-cache-note'];
+  notes['#web-offline']={};
+  offline.render();
+  assert.equal(notes['#web-offline'].textContent,'Ready offline');
+  assert.equal(count(),1);
+});
+
+test('failed checks report missing files, retry recovers and update failure preserves a working copy',async()=>{
+  const {offline,notes,registration,valid}=browser();
+  valid(false);
+  await offline.start();
+  assert.match(notes['#web-cache-note'].textContent,/couldn’t save/);
+  valid(true);
+  assert.equal((await offline.check()).status,'current');
+  registration.update=async()=>{throw Error('Offline');};
+  assert.match((await offline.check()).message,/Reconnect/);
+  assert.equal(notes['#web-cache-note'].textContent,'Ready offline');
+  registration.update=async()=>{registration.waiting={};};
+  assert.match((await offline.check()).message,/Close all Torque tabs/);
+});
+
+test('an offline registration error can still validate the previous worker for this site only',async()=>{
+  for(const same of [true,false]){
+    const {navigator,registration,offline,notes}=browser();
+    registration.scope=same?scope:'https://example.invalid/';
+    navigator.serviceWorker.register=async()=>{throw Error('Offline');};
+    navigator.serviceWorker.getRegistration=async()=>registration;
+    await offline.start();
+    assert.equal(notes['#web-cache-note'].textContent==='Ready offline',same);
+  }
+});

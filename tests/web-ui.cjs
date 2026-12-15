@@ -32,6 +32,7 @@ fs.mkdirSync(results,{recursive:true});
     assert.equal(await page.evaluate(()=>!!window.deck),false);
     await shot('unsupported');await page.context().close();
     page=await testPage();
+    await click('#web-browser-store');
     await until('#web-offline','Ready offline');
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     await shot('drive');

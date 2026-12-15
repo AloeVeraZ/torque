@@ -1,34 +1,10 @@
+import {setupCapabilities} from './capabilities.js';
+import {setupArchive} from './archive.js';
+import {setupPackages} from './updates.js';
 const $=selector=>document.querySelector(selector);
 const hub=window.TorqueHub;
-const readyText='Ready offline';
-let registration;
-function offlineStatus(text){$('#web-offline').textContent=text;}
-export const offline={
-  async start(){
-    if(!('serviceWorker' in navigator))return offlineStatus('Offline storage is disabled in this browser.');
-    offlineStatus('Saving Torque for offline use…');
-    try{
-      registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
-      const installed=()=>{
-        if(registration.waiting)return offlineStatus('Update ready. Close all Torque tabs and reopen Torque.');
-        if(registration.active?.state==='activated')return offlineStatus(readyText);
-        if(registration.active||registration.installing)return;
-        offlineStatus('Offline setup failed. Reconnect and reload Torque.');
-      };
-      const watch=()=>registration.installing?.addEventListener('statechange',installed);
-      registration.addEventListener('updatefound',watch);watch();installed();
-      navigator.serviceWorker.ready.then(reg=>{reg.active?.addEventListener('statechange',installed);installed();});
-    }catch{offlineStatus('Offline setup failed. Check site storage and reload Torque.');}
-  },
-  async check(){
-    if(!registration)return {message:'Offline storage is unavailable.'};
-    try{await registration.update();}catch{return {message:'Reconnect to the internet to check for updates.'};}
-    if(registration.waiting)return {message:'Update ready. Close all Torque tabs and reopen Torque.'};
-    if(registration.installing)return {message:'Saving the new version for offline use…'};
-    return {status:'current',message:'Torque is up to date.'};
-  }
-};
-
+export const offline=window.TorqueOffline;
+let retryDevice;
 async function usbLabel(){
   if(!hub.supported)return;
   const devices=await hub.devices().catch(()=>[]);
@@ -36,11 +12,12 @@ async function usbLabel(){
 }
 function showUSB(device,message,code){
   const dialog=$('#web-hub'), list=dialog.querySelector('dl');
+  retryDevice=code?device:null;
   list.replaceChildren();
   const hex=value=>value.toString(16).padStart(4,'0');
   if(device)for(const [k,v] of [
     ['Device',device.model||device.name],['USB ID',hex(device.vendorId)+':'+hex(device.productId)],
-    ['Hub OS',device.os],['Android',device.android],['Robot Controller',device.rc]
+    ['Serial number',device.serial],['Hub OS',device.os],['Android',device.android],['Robot Controller',device.rc]
   ]){
     if(!v)continue;
     const title=document.createElement('dt'),value=document.createElement('dd');
@@ -53,14 +30,14 @@ function showUSB(device,message,code){
   if(!dialog.open)dialog.showModal();
 }
 let inspecting=false;
-export async function inspectUSB(reuse=true){
+export async function inspectUSB(reuse=true,expected){
   if(inspecting)return;
   inspecting=true;
   const modal=$('#web-hub');
   for(const id of ['#web-choose','#web-retry','#rs-read'])$(id).disabled=true;
   if(modal.open)modal.querySelector('p').textContent='Checking USB…';
   try{
-    const d=await hub.choose({reuse});
+    const d=await hub.choose({reuse,expected});
     showUSB(d,d.rc?'Version check complete. Torque released the USB connection.':'No Robot Controller version was reported.');
   }catch(e){
     if(e.code!=='cancelled')showUSB(e.device,e.message,e.code);
@@ -80,18 +57,45 @@ export function setupBrowserUI({app}){
     </details>
     <form method="dialog" class="button-row"><button type="button" id="web-choose" class="secondary">Choose another Hub</button>
     <button type="button" id="web-retry" class="primary">Try again</button><button id="web-done" class="secondary">Done</button></form></dialog>`);
-  $('#web-retry').onclick=()=>void inspectUSB();
+  $('#web-retry').onclick=()=>void inspectUSB(true,retryDevice);
   $('#web-choose').onclick=()=>void inspectUSB(false);
   $('#other-connection').insertAdjacentHTML('afterend',`
     <details id="web-maintenance">
       <summary>Hub updates and backups</summary>
+      <div class="button-row">
+        <button id="web-backup" type="button" class="secondary">Back up team files</button>
+        <button id="web-packages" type="button" class="secondary">Prepare update</button>
+      </div>
       <p class="hint">Before switching to the Hub’s Wi-Fi, download the file for the update you need. Follow FIRST’s instructions for the
         <a rel="noopener noreferrer" target="_blank" href="https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/controlhub_os/Updating-the-Control-Hub-OS.html">Hub OS</a>,
         <a rel="noopener noreferrer" target="_blank" href="https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/hub_firmware/Updating-Hub-Firmware.html">Hub firmware</a> or
         <a rel="noopener noreferrer" target="_blank" href="https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/rc_app/Updating-the-RC-App.html">Robot Controller app</a>.</p>
       <p class="hint">On the Hub’s Wi-Fi, open Program &amp; Manage and select Manage. The Hub handles the update.</p>
-      <p class="hint">Save file in Setup saves your Torque project. It does not back up the Hub’s code. Full Hub backup, restore and recovery are unavailable here.</p>
+      <p class="hint">Full Hub backup and recovery require REV’s tools.</p>
     </details>`);
+  $('#library-panel .settings-group-body').insertAdjacentHTML('beforeend',`
+    <div id="web-library-tools" class="button-row">
+      <button type="button" class="secondary" id="web-folder-settings">Robot folder</button>
+      <button type="button" class="secondary" id="web-device-settings">Device support</button>
+    </div>`);
+  $('#web-folder-settings').onclick=()=>$('#web-folder-info').showModal();
+  for(const [id,title,show] of [
+    ['web-backup','Local backup',setupArchive],
+    ['web-packages','Prepare update',setupPackages],
+    ['web-device-settings','Device support',setupCapabilities]
+  ]){
+    const dialog=document.createElement('dialog');
+    dialog.id=id+'-dialog';dialog.className='web-utility';
+    dialog.setAttribute('aria-labelledby',id+'-title');
+    dialog.innerHTML=`<h2 id="${id}-title">${title}</h2><section></section>
+      <form method="dialog" class="button-row"><button type="submit" class="secondary">Done</button></form>`;
+    document.body.append(dialog);
+    let initialized=false;
+    $('#'+id).onclick=()=>{
+      if(!initialized){show(dialog.querySelector('section'));initialized=true;}
+      dialog.showModal();
+    };
+  }
   $('#open-wifi').lastChild.textContent='Program & Manage';
   $('#open-wifi').title='Open the Robot Controller Console in a new tab';
   $('#open-usb').lastChild.textContent='Check USB';
@@ -123,7 +127,7 @@ export function setupBrowserUI({app}){
   $('#menu-version').textContent='Torque '+app.version+' · Web';
   $('#about-version').textContent='Torque '+app.version+' · Web';
   hub.watch(()=>void usbLabel());void usbLabel();
-  void offline.start();
+  offline.render();
 }
 
 export function programmerButton(box,kind,notice){

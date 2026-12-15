@@ -236,3 +236,29 @@ browserTest('a denied HID picker and a busy serial port leave both programmers d
   await assert.rejects(swyft('connect'), /Close other apps/);
   for (const call of [axon, swyft]) assert.equal((await call('state')).programmer.ready, false);
 });
+
+browserTest('site policy prevents HID and serial pickers, even with both APIs present', async t => {
+  const {axon,swyft,document,navigator} = browser(t);
+  document.permissionsPolicy = {allowsFeature:() => false};
+  navigator.hid.requestDevice = navigator.serial.requestPort = () => assert.fail('Unexpected picker');
+  for (const call of [axon,swyft]) await assert.rejects(call('connect'), /site policy/);
+});
+
+browserTest('picker cancellation is quiet, while a lost handle or a blocked port explains the next step', async t => {
+  const port = serialPort(new Swyft());
+  const {swyft,navigator} = browser(t,{port});
+  const request = navigator.serial.requestPort;
+  navigator.serial.requestPort = async () => { throw new DOMException('Cancelled','NotFoundError'); };
+  assert.equal(await swyft('connect'),false);
+  navigator.serial.requestPort = request;
+  for (const [name,pattern] of [['NotFoundError',/disconnected/],['NotAllowedError',/serial port access/],['NetworkError',/CP210x/]]) {
+    navigator.platform = 'Win32';
+    port.open = async () => { throw new DOMException('Failed',name); };
+    await assert.rejects(swyft('connect'),pattern);
+  }
+  port.open = async () => {};
+  let closed = false;
+  port.close = async () => { closed = true; };
+  await assert.rejects(swyft('connect'),/serial port closed/);
+  assert.ok(closed);
+});

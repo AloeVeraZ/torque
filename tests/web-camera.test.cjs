@@ -22,7 +22,7 @@ test.before(async () => {
     ({unzipSync} = await import(require('node:url').pathToFileURL(fflate).href));
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });
-function browser() {
+function browser(navigator = {userActivation:{isActive:true}}) {
   const window = {}, calls = [], downloads = [];
   let submit, input;
   const document = {
@@ -39,10 +39,10 @@ function browser() {
   };
   class BrowserURL extends URL { static createObjectURL(blob) { return blob; } }
   vm.runInNewContext(source,{window,document,URL:BrowserURL,Uint8Array,TextDecoder,TextEncoder,
-    Blob,fetch,AbortController,navigator:{userActivation:{isActive:true}},
+    Blob,fetch,AbortController,navigator,
     setTimeout:(fn,ms) => setTimeout(fn,ms).unref(),clearTimeout});
   return {
-    api:window.TorqueCamera,calls,
+    api:window.TorqueCamera,calls,document,
     async unzip() { return unzipSync(new Uint8Array(await downloads.shift().arrayBuffer())); },
     submit(value) { submit({isTrusted:true,target:{matches:() => true,querySelector:() => ({value})}}); },
     frame(n) { input.enqueue(Uint8Array.from([255,216,255,n,255,217])); }
@@ -98,4 +98,11 @@ cameraTest('no automatic Pi connections, external addresses or redirects, and on
   await api.piStop();
   assert.equal(calls.length,2);
   assert.ok(calls.every(({init}) => init.redirect === 'error' && init.credentials === 'omit'));
+});
+
+cameraTest('a blocked webcam is unavailable without prompting for permission',async () => {
+  const {api,document} = browser({mediaDevices:{getUserMedia:()=>assert.fail('Unexpected camera request')}});
+  assert.equal(await api.cameraAccess(),'granted');
+  document.featurePolicy = {allowsFeature:key=>key!=='camera'};
+  assert.equal(await api.cameraAccess(),'denied');
 });

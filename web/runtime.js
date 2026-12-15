@@ -1,11 +1,13 @@
 // The renderer uses the same interface as Electron. All persistent data stays on this device.
 import {RobotAddresses,normalizeUrl} from '../src/robot-addresses.cjs';
 import * as geometry from '../src/sim-geometry.cjs';
+import {setupNetwork} from './network.js';
 import {controllers} from './controllers.js';
 import {setupBrowserUI,inspectUSB,offline,programmerButton} from './screen.js';
 
-const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('torque-web:'+key))??fallback;}catch{return fallback;}};
-const write=(key,data)=>localStorage.setItem('torque-web:'+key,JSON.stringify(data));
+const robotStorage=window.TorqueWorkspace?.storage||localStorage;
+const read=(key,fallback)=>{try{return JSON.parse(robotStorage.getItem('torque-web:'+key))??fallback;}catch{return fallback;}};
+const write=(key,data)=>robotStorage.setItem('torque-web:'+key,JSON.stringify(data));
 const app={version:TORQUE_VERSION,channel:'testing'};
 const hardware={model:'Chromium browser',platform:'web',display:{width:screen.width,height:screen.height,scale:devicePixelRatio}};
 const network={native:false,connected:false,ssid:''};
@@ -81,14 +83,19 @@ async function robotLink(action){
 }
 const ignore=async()=>{};
 window.deck={
-  web:true,bootstrap:async()=>({app,hardware,state:snapshot()}),
+  web:true,robotStorage,bootstrap:async()=>({app,hardware,state:snapshot()}),
   ...controllers({read,write,download,practice:()=>page==='simulation'}),
   ...window.TorqueFiles,...window.TorqueServos,fieldCamera:window.TorqueCamera,motionModule:window.TorqueMotionModule,
   sim:window.TorquePhysics.sim,onSim:window.TorquePhysics.onSim,robotLink,
   onState:fn=>{onState=fn;},onNotice:fn=>{notice=fn;},onNetwork:()=>{},onAuth:()=>{},
   onWindowState:fn=>document.addEventListener('visibilitychange',()=>fn({hidden:document.hidden})),
   page:async next=>{if(page==='simulation'&&next!==page)window.TorquePhysics.practiceInput(null);page=next;render();},
-  save:async data=>{robots.upsert(data);render();},remove:async id=>{robots.remove(id);render();},
+  save:async data=>{
+    robots.upsert(data);render();
+    // A pending folder change remains available for download if the commit fails.
+    try{await window.TorqueWorkspace?.flush();}catch{return {unsaved:true};}
+  },
+  remove:async id=>{robots.remove(id);render();await window.TorqueWorkspace?.flush();},
   devicePhoto:async tag=>{const file=window.DeckDeviceArt.PHOTOS[tag]?.[2]?.file;return file?"assets/mechanisms/"+file:null;},
   open,openExternal:async address=>openTab(address),
   bounds:ignore,overlay:ignore,touchKeyboard:ignore,keepAwake,
@@ -99,5 +106,5 @@ window.deck={
   bugReport:async report=>{download('Torque report.json',JSON.stringify(report,null,2));return {saved:true};},
   updateInfo:async()=>app,updateState:async()=>app,updateCheck:offline.check,
   programmerButton:(box,kind)=>programmerButton(box,kind,text=>notice?.(text)),
-  webReady:()=>setupBrowserUI({app})
+  webReady:()=>{setupBrowserUI({app});setupNetwork({robots,open});window.TorqueStorageUI.mount();}
 };

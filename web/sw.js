@@ -1,35 +1,65 @@
-// The build prepends an integrity manifest and a content-specific version. A failed
-// download cannot supersede a working offline copy. Never cache projects or robot traffic.
+// The build prepends the SHA-256 manifest and content version. Only manifest URLs
+// enter the cache. Project files and requests to robots never go through it.
 const scope=self.registration.scope, prefix='torque:'+scope+':', name=prefix+version;
-self.addEventListener('install',event=>event.waitUntil((async()=>{
-  const cache=await caches.open(name);
-  const entries=Object.entries(assets);
-  while(entries.length){
-    await Promise.all(entries.splice(0,12).map(async([path,integrity])=>{
-      const url=new URL(path,scope);
-      const response=await fetch(url,{integrity,cache:'reload',credentials:'omit',redirect:'error'});
-      if(!response.ok)throw Error(path);
+const manifest=new Map(Object.entries(assets).map(([file,hash])=>[new URL(file,scope).href,hash]));
+const downloads=new Map();
+
+function download(url,cache){
+  if(!downloads.has(url)){
+    downloads.set(url,(async()=>{
+      const response=await fetch(url,{integrity:manifest.get(url),cache:'reload',credentials:'omit',redirect:'error'});
+      if(response.status!==200)throw Error('Incomplete download: '+url);
       await cache.put(url,response);
-    }));
+    })().finally(()=>downloads.delete(url)));
   }
-})()));
+  return downloads.get(url);
+}
+
+let checking;
+function verify(){
+  return checking??=(async()=>{
+    const cache=await caches.open(name);
+    const saved=new Set((await cache.keys()).map(request=>request.url));
+    const missing=[...manifest.keys()].filter(url=>!saved.has(url));
+    while(missing.length)await Promise.all(missing.splice(0,12).map(url=>download(url,cache)));
+  })().finally(()=>{checking=undefined;});
+}
+
+// No skipWaiting. A failed download must leave the previous worker and its cache intact.
+self.addEventListener('install',event=>event.waitUntil(verify()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
   for(const key of await caches.keys())if(key.startsWith(prefix)&&key!==name)await caches.delete(key);
   await self.clients.claim();
 })()));
+self.addEventListener('message',event=>{
+  if(event.data!=='torque-check-cache'||!event.source?.url?.startsWith(scope)||!event.ports?.[0])return;
+  const reply=ok=>event.ports[0].postMessage({ok});
+  event.waitUntil(verify().then(()=>reply(true),()=>reply(false)));
+});
+
+async function serve(url,range){
+  const cache=await caches.open(name);
+  let hit=await cache.match(url);
+  if(!hit){
+    // Fetch the complete version-pinned file, never the request's range, query or cookies.
+    await download(url,cache);
+    hit=await cache.match(url);
+    if(!hit)throw Error('Offline file unavailable');
+  }
+  if(!range)return hit;
+  const parts=/^bytes=(\d*)-(\d*)$/i.exec(range.trim());
+  const data=await hit.blob();
+  const invalid=()=>new Response(null,{status:416,headers:{'Content-Range':'bytes */'+data.size}});
+  if(!parts||!parts.slice(1).every(n=>Number.isSafeInteger(Number(n))))return invalid();
+  const start=parts[1]?Number(parts[1]):Math.max(0,data.size-Number(parts[2]));
+  const end=parts[1]&&parts[2]?Math.min(Number(parts[2]),data.size-1):data.size-1;
+  if(start>end)return invalid();
+  return new Response(data.slice(start,end+1),{status:206,headers:{'Content-Type':data.type,'Content-Length':String(end-start+1),'Content-Range':'bytes '+start+'-'+end+'/'+data.size}});
+}
 self.addEventListener('fetch',event=>{
   const request=event.request;
   if(request.method!=='GET'||!request.url.startsWith(scope))return;
-  const file=request.url.slice(scope.length).split('?')[0]||'index.html';
-  if(!Object.hasOwn(assets,file))return;
-  event.respondWith((async()=>{
-    const hit=await (await caches.open(name)).match(new URL(file,scope));
-    if(!hit)return fetch(request);
-    // Chromium requests ranges for offline video.
-    const range=request.headers.get('Range')?.match(/^bytes=(\d+)-(\d*)$/);
-    if(!range)return hit;
-    const data=await hit.blob(), start=Number(range[1]), end=Math.min(Number(range[2]||data.size-1),data.size-1);
-    if(start>end)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+data.size}});
-    return new Response(data.slice(start,end+1),{status:206,headers:{'Content-Type':data.type,'Content-Length':String(end-start+1),'Content-Range':'bytes '+start+'-'+end+'/'+data.size}});
-  })());
+  const url=request.url.split(/[?#]/,1)[0];
+  const key=url===scope?new URL('index.html',scope).href:url;
+  if(manifest.has(key))event.respondWith(serve(key,request.headers.get('Range')));
 });

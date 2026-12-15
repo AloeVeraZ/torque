@@ -14,3 +14,36 @@
   #web-hub dd {margin:0;overflow-wrap:anywhere}
   #web-hub .button-row {justify-content:flex-end;margin-top:1rem}
 }
+
+@layer features {
+  body:has(#web-welcome) {overflow:auto}
+  #web-welcome {width:min(35rem,90%);margin-block:clamp(2rem,18vh,11rem) 2rem}
+  #web-welcome #web-title {text-wrap:balance;font-family:var(--font-display);overflow-wrap:anywhere}
+  #web-welcome #web-note:not(:empty) {color:var(--text);overflow-wrap:anywhere}
+  #web-folder-actions,#web-maintenance .button-row,#web-network .button-row,
+  #web-library-tools,.web-utility .button-row,#web-save-error .button-row {flex-wrap:wrap;gap:.6rem}
+  #web-folder-actions {margin-top:1.35rem}
+  #web-folder-actions button {max-width:100%;overflow-wrap:anywhere}
+  #web-folder-migration {display:flex;align-items:center;gap:.55rem;margin-block:.75rem}
+  #web-welcome #web-cache-note {margin-top:2rem;border-top:1px solid var(--line);padding-top:.8rem}
+  #web-cache-note:empty {display:none}
+  #web-folder-info,.web-utility {width:min(34rem,94vw);max-height:88dvh;overflow:auto;overflow-wrap:anywhere}
+  #web-folder-info p,.web-utility p {margin:.6rem 0 1rem}
+  .web-utility h3 {margin-top:1.2rem}
+  .web-utility form .button-row,.web-utility form.button-row,#web-folder-info .button-row {justify-content:flex-end;margin-top:1.4rem}
+  .web-utility dl {display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:.9rem 1.2rem}
+  .web-utility dd {margin:0;color:var(--muted)}
+  #web-storage-label {max-width:45%;overflow-wrap:anywhere;white-space:normal;text-align:right}
+  #web-save-error {display:grid;gap:.7rem;position:fixed;z-index:30;inset:auto 1rem 1rem auto;max-width:min(28rem,90vw);padding:1rem;background:var(--surface);overflow-wrap:anywhere}
+  #web-save-error p {margin:0}
+  #web-maintenance .button-row,#web-library-tools {margin-block:.8rem}
+  #package-summary {white-space:pre-line}
+  #package-reference,#archive-list,#web-network select,#web-robot-ssid {width:100%;min-width:0;margin-block:.6rem}
+  #web-network {padding:.6rem}
+  #web-network-field {margin-block:.6rem}
+  #web-network-field label span {color:var(--muted)}
+  @media(max-width:620px){
+    #welcome {flex-wrap:wrap;gap:.4rem}
+    #web-storage-label {max-width:100%;text-align:left}
+  }
+}

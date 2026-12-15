@@ -1,27 +1,27 @@
 # Torque in a browser
 
-Open [Torque](https://aloeveraz.github.io/torque/) in a current desktop version of Chrome on Windows, macOS, Linux or ChromeOS.
+Open the [local preview](http://127.0.0.1:8787/torque/) in desktop Chrome. The latest
+robot folder workflow is local to this checkout. The [public site](https://aloeveraz.github.io/torque/)
+still runs the earlier release. The browser targets Windows, macOS, Linux and ChromeOS.
 Other desktop Chromium browsers such as Edge and Brave can load it. Available hardware
 features depend on browser settings, drivers and school policy. Safari, Firefox and mobile
 browsers get a page listing supported browsers before the app starts.
 
-## Going offline
+## First start and offline use
 
-1. Open the site while online. Wait for **Ready offline** on Drive before switching networks.
-2. Bookmark the complete address ending in `/torque/`. Use that same address and browser profile offline.
-3. Use **Setup → Save file** to keep an independent copy of a robot project. **Open file** loads it again.
-   In browsers that support local file permissions, Torque can update a selected file. Otherwise
-   it downloads a copy or a ZIP for a group of files.
+1. Open Torque while connected to its site. The browser begins downloading the app, including its physics and CAD workers, immediately. There is no installer or account.
+2. Select **Choose robot folder**. Pick a dedicated folder on this computer and allow Chrome to read and write there. You can also open an existing Torque folder. If a school policy blocks folders, **Use browser storage** keeps a separate library in that profile.
+3. Wait for **Ready offline**, then bookmark the full address ending in `/torque/`. Reopen it in the same browser profile when working on the robot's Wi-Fi. Chrome may need renewed permission. Select **Open** beside your folder name to grant it again.
 
-There is no account. Saved robots, settings, imported fonts, models and local project data
-stay in the browser or the files you choose. Private browsing, storage eviction, a school
-profile reset or clearing site data can remove the browser copy. Another computer or
-another address, including localhost, starts with separate storage.
+On each launch Torque checks the list of cached files and requests missing ones with SHA-256 integrity checks. If offline setup fails, reconnect to the site and reopen Torque. Check **App updates** in the three-dot menu for a new offline copy. Close all Torque tabs before reopening an updated version. The old service worker stays active if a download fails.
 
-**App updates** in the three-dot menu checks for a new offline copy. Close all Torque tabs
-and reopen the bookmark to use a pending update. A failed download leaves the current
-offline version active. The cache covers the app, including the physics and CAD workers.
-It excludes robot traffic, projects, external pages and update packages for the Hub.
+## Robot folders
+
+- **Torque.json** holds the saved robot list, Wi-Fi names, projects, routes, configurations, calibration and related settings. **Torque models** holds imported CAD by content hash. Copy the JSON and the models directory together. App code runs from the site or its offline cache. Torque never runs code from this folder.
+- With folder storage, the browser remembers the chosen directory handle. Changes to the library and project are written to disk. The browser still keeps its own appearance, controller preferences, update package and file grants. A previously used browser library is left intact. Uncheck **Copy this browser’s robots into a new folder** to start empty. Existing folders take precedence over that option.
+- On Drive, select the folder name for its location and **Change folder**. The same control is under **Settings → Saved robots → Robot folder**. Allow an in-progress save to finish before closing the tab. **Setup → Save file** makes a separate project file.
+- A missing or invalid previously selected folder stops startup before the editor opens. Restore the missing files or select a different folder. If another editor or tab changes Torque.json, Torque stops saving. Use **Download changes** to preserve the pending JSON. To inspect it, save the downloaded file as `Torque.json` in a separate folder with a copy of **Torque models** if present, then open that folder. Keep the original until you have checked both copies.
+- Clearing site data can remove browser-only robots, saved permissions and the offline cache. It leaves the chosen folder on disk. Reconnect to the site and choose that folder again. A cloud-synced folder may be copied by the computer's own sync service. Use a local folder to keep data on this device.
 
 ## What works locally
 
@@ -53,7 +53,7 @@ See [the USB troubleshooting notes](WEB-PORT-ISSUES.md#when-the-hub-is-busy).
 Windows may need WinUSB and Linux may need
 device access rules. See [Chrome's platform notes](https://developer.chrome.com/docs/capabilities/build-for-webusb).
 
-**Wi-Fi.** Join the robot's network in the computer's Wi-Fi settings. A tab has no
+**Wi-Fi.** You can save an optional Wi-Fi name when editing a robot in Settings. Use the bar’s Wi-Fi menu to copy the name and open the matching robot page after joining that network in the computer’s settings. A tab has no
 network picker for nearby SSIDs. The [Network Information API](https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/type)
 reports connection types. **Drive → Program & Manage** opens the
 [REV Robot Controller Console](https://docs.revrobotics.com/duo-control/menu/control-hub-gs/connect-to-the-control-hub-robot-control-console)
@@ -70,6 +70,10 @@ writes and automatic deployment remain unavailable. Use a Driver Station for liv
 
 ## Updates, backup and recovery
 
+Open **Drive → Hub updates and backups**. **Back up team files** creates a ZIP of selected local files or a folder, with a limit of 1,000 entries and 32 MiB of uncompressed content. Use **Open ZIP** to verify checksums and download a selected file or ZIP copy. For large CAD, copy the robot folder using the system file manager.
+
+**Prepare update** keeps one selected ZIP, APK, BIN or IMG file up to 512 MiB in private browser storage. You can compare it with a SHA-256 checksum from the publisher and download it when offline. Retain the original. This check cannot establish compatibility. No update is installed automatically.
+
 Drive includes links under **Hub updates and backups**. FIRST documents the Hub console's
 Manage workflow for [Control Hub OS](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/controlhub_os/Updating-the-Control-Hub-OS.html),
 [Hub firmware](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/hub_firmware/Updating-Hub-Firmware.html)
@@ -83,6 +87,8 @@ exported XML file cannot restore that entire collection. Full Hub backup, restor
 recovery of a Hub that cannot boot are unavailable in this preview.
 
 ## Other hardware
+
+**Settings → Saved robots → Device support** checks which features Chrome exposes to Torque, including policy restrictions when visible. The list does not request a device or verify its connection.
 
 The Axon and SWYFT screens use [WebHID](https://developer.chrome.com/docs/capabilities/hid)
 and [Web Serial](https://developer.chrome.com/docs/capabilities/serial) respectively.
@@ -119,14 +125,11 @@ origin still share origin-level storage and permissions, so that origin must be 
 ## Checks
 
 Run `node --test tests/web-*.test.cjs` and, after building, `node tests/web-ui.cjs`.
-Run `node tests/web-offline-ui.cjs` to close the test browser, stop its local server
-and reopen the saved bookmark offline.
+Run `node tests/web-offline-ui.cjs` to verify cache repair and reopen the bookmark offline in a new Chrome process. Use `node tests/web-folder-ui.cjs` for folder persistence and conflicts and `node tests/web-maintenance-ui.cjs` for team archives and update files.
 The UI checks use Chrome and Playwright Core (`DECK_PLAYWRIGHT` or the local Playwright
 cache), an isolated profile, `tests/no-robot.cjs`, simulated device APIs and local requests.
 They cover the unsupported page using a Safari browser identifier, offline reload, local
-files, simulation, exports and USB denial. Set
-`TORQUE_WEB_ORIGIN=pages` for either UI command to run against GitHub
-Pages with a fresh profile. The permission denial, busy interface and retry in these
-tests use simulated devices. The physical Hub's software versions were also read with
+files, simulation, exports and USB denial. The local tests use the loopback server and isolated browser storage. The permission denial, busy interface and retry in these
+tests use simulated devices. In the earlier round, the physical Hub’s software versions were read with
 Chrome on macOS at the local origin. [Web port issues](WEB-PORT-ISSUES.md) records the
 remaining restrictions, device coverage and desktop test incident.

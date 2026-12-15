@@ -35,6 +35,7 @@
     if(md.kind==='potentiometer'){/* REV: V = 445.5·(θ−270)/(θ²−270θ−36450), solved for θ (non-linear) */const a=v,b=-270*v-445.5,c=-36450*v+445.5*270;const d=b*b-4*a*c;if(!a||d<0)return '';return `${fix((-b-Math.sqrt(d))/(2*a),1)}° (REV curve)`;}
     if(md.degrees)return `${fix(v/span*md.degrees,1)}°`;return '';}
   function create({host,api,native,project,link,sessionTarget=()=>link().host,handoff=()=>false,retry=()=>{},holding=()=>false,onChange=()=>{},onSensing=()=>{},encoder=()=>undefined,alsoWanted=()=>false,sample=()=>null,mm={}}){
+    const robotStore=api?.robotStorage||globalThis.localStorage;
     // flowing: from the robot's first line until it ends, readings are on their way.
     let flowing=false;
     let manifest=null,frame=null,frames=[],running=false,starting=false,plot=new Set(),edges={},seen={},pulse=null,lastPaint=0,paintQueued=false;
@@ -83,9 +84,9 @@
     const status=(text,kind='')=>{said={text,kind};q('[data-debug-status]').textContent=text;q('[data-debug-dot]').className=`dot${kind?' '+kind:''}`;};
     // ---- what each device is checked with, set on its own box and kept by its name
     const C=()=>root.DeckDebugCheck,SETTINGS='torque-debug-devices';
-    let settings=(()=>{try{const s=JSON.parse(localStorage.getItem(SETTINGS)||'null');return s&&typeof s==='object'?s:{};}catch{return {};}})();
+    let settings=(()=>{try{const s=JSON.parse(robotStore.getItem(SETTINGS)||'null');return s&&typeof s==='object'?s:{};}catch{return {};}})();
     const settingsOf=(kind,name)=>C().deviceParams(kind,Object.hasOwn(settings,name)?settings[name]:null);
-    function setSetting(kind,name,change){settings={...settings,[name]:C().deviceParams(kind,{...(Object.hasOwn(settings,name)?settings[name]:null),...change})};try{localStorage.setItem(SETTINGS,JSON.stringify(settings));}catch{}}
+    function setSetting(kind,name,change){settings={...settings,[name]:C().deviceParams(kind,{...(Object.hasOwn(settings,name)?settings[name]:null),...change})};try{robotStore.setItem(SETTINGS,JSON.stringify(settings));}catch{}}
     const options=(list,now,unit)=>list.map(v=>`<option value="${v}"${v===now?' selected':''}>${v}${unit}</option>`).join('');
     function setHtml(kind,name){const c=C(),p=settingsOf(kind,name),n=esc(name),on=`data-set-kind="${kind}" data-set-name="${n}"`;
       if(kind==='motor'||kind==='crservo')return `<label class="cal-port-set">Check at<select data-set="speed" ${on}>${options(c.speeds(),p.speed,'%')}</select></label>${p.speed>c.SAFE_SPEED?'<p class="cal-debug-warn">Not recommended: make sure nothing can hit a hard stop.</p>':''}`;
@@ -93,8 +94,8 @@
       return '';}
     const checkHtml=(kind,name)=>`<div class="cal-port-check" data-check-row="${esc(name)}" data-state="idle"><div data-set-box="${esc(name)}">${setHtml(kind,name)}</div><p class="cal-check-text" role="status" data-check-text></p><div class="cal-port-go" data-check-act></div></div>`;
     // ---- the device check: every device the op mode found, one at a time, each saying how it went on its own box
-    const CHECKS='torque-debug-checks',checks=new Map((()=>{try{const s=JSON.parse(localStorage.getItem(CHECKS)||'[]');return Array.isArray(s)?s.filter(([n,c])=>typeof n==='string'&&['pass','fail'].includes(c?.state)):[];}catch{return [];}})());let checkRun=null;
-    const keepChecks=()=>{try{localStorage.setItem(CHECKS,JSON.stringify([...checks].filter(([,c])=>c.state==='pass'||c.state==='fail')));}catch{}};
+    const CHECKS='torque-debug-checks',checks=new Map((()=>{try{const s=JSON.parse(robotStore.getItem(CHECKS)||'[]');return Array.isArray(s)?s.filter(([n,c])=>typeof n==='string'&&['pass','fail'].includes(c?.state)):[];}catch{return [];}})());let checkRun=null;
+    const keepChecks=()=>{try{robotStore.setItem(CHECKS,JSON.stringify([...checks].filter(([,c])=>c.state==='pass'||c.state==='fail')));}catch{}};
     const devices=()=>{const m=manifest;if(!m)return [];return [...(m.motors||[]).map(name=>({kind:'motor',name})),...(m.crservos||[]).map(name=>({kind:'crservo',name})),...(m.servos||[]).map(name=>({kind:'servo',name})),...(m.digital||[]).map(name=>({kind:'digital',name})),...(m.touch||[]).map(name=>({kind:'touch',name})),...(m.analog||[]).map(a=>({kind:'analog',name:a.n}))];};
     // What a device reads now, if it reads anything: what says it is there and answering.
     const reading=d=>{const v=values();return d.kind==='motor'?v[`m:${d.name}:pos`]:d.kind==='analog'?v[`a:${d.name}`]:d.kind==='digital'||d.kind==='touch'?v[`d:${d.name}`]:undefined;};
@@ -109,10 +110,10 @@
     // What Debug has seen of how the robot can know where it is, kept by device name: a motor's encoder counted (true) or
     // its check found it does not (false), and each I2C device in the configuration with its kind and whether it answered
     // (1, 0). read: Debug has read the robot's configuration at least once. onSensing hears of each change.
-    const SENSING='torque-debug-sensing';let sensing=(()=>{try{const s=JSON.parse(localStorage.getItem(SENSING)||'null');return s&&typeof s==='object'&&s.motors&&s.i2c?s:null;}catch{return null;}})()||{read:false,motors:{},i2c:{}};
-    function sensed(change){const next=JSON.stringify(change(JSON.parse(JSON.stringify(sensing))));if(next===JSON.stringify(sensing))return;sensing=JSON.parse(next);try{localStorage.setItem(SENSING,next);}catch{}onSensing();}
-    const FOUND='torque-debug-found';let found=(()=>{try{const s=JSON.parse(localStorage.getItem(FOUND)||'[]');return Array.isArray(s)?s.filter(x=>x&&typeof x.name==='string'&&typeof x.key==='string'):[];}catch{return [];}})();
-    const foundSet=(name,kind,key,dir)=>{found=[...found.filter(x=>!(x.name===name&&x.key===key)),{name,kind,key,dir}];try{localStorage.setItem(FOUND,JSON.stringify(found));}catch{}};
+    const SENSING='torque-debug-sensing';let sensing=(()=>{try{const s=JSON.parse(robotStore.getItem(SENSING)||'null');return s&&typeof s==='object'&&s.motors&&s.i2c?s:null;}catch{return null;}})()||{read:false,motors:{},i2c:{}};
+    function sensed(change){const next=JSON.stringify(change(JSON.parse(JSON.stringify(sensing))));if(next===JSON.stringify(sensing))return;sensing=JSON.parse(next);try{robotStore.setItem(SENSING,next);}catch{}onSensing();}
+    const FOUND='torque-debug-found';let found=(()=>{try{const s=JSON.parse(robotStore.getItem(FOUND)||'[]');return Array.isArray(s)?s.filter(x=>x&&typeof x.name==='string'&&typeof x.key==='string'):[];}catch{return [];}})();
+    const foundSet=(name,kind,key,dir)=>{found=[...found.filter(x=>!(x.name===name&&x.key===key)),{name,kind,key,dir}];try{robotStore.setItem(FOUND,JSON.stringify(found));}catch{}};
     const stopped=()=>!checkRun||checkRun.stop;
     const pause=async ms=>{for(const end=performance.now()+ms;performance.now()<end&&!stopped();)await new Promise(r=>setTimeout(r,Math.min(50,ms)));};
     async function holdOut(cmd,name,power,ms){const line=`${cmd}\t${name}\t${power.toFixed(3)}`;void send(line);const keep=setInterval(()=>void send(line),100);try{await pause(ms);}finally{clearInterval(keep);void send(`${cmd}\t${name}\t0`);}}
@@ -480,10 +481,10 @@
     function record(ms){return new Promise(resolve=>{const got=[],off=(listeners.add(fn),()=>listeners.delete(fn));function fn(f,v){got.push({t:f.t/1000,v});}setTimeout(()=>{off();resolve(got);},ms);});}
     // A robot file opened from Setup wrote its device settings, checks and sensing into storage: take them up and redraw.
     function reloadStored(){
-      try{const s=JSON.parse(localStorage.getItem(SETTINGS)||'null');settings=s&&typeof s==='object'?s:{};}catch{settings={};}
-      checks.clear();try{const s=JSON.parse(localStorage.getItem(CHECKS)||'[]');if(Array.isArray(s))for(const [n,c] of s)if(typeof n==='string'&&['pass','fail'].includes(c?.state))checks.set(n,c);}catch{}
-      try{const s=JSON.parse(localStorage.getItem(SENSING)||'null');sensing=s&&typeof s==='object'&&s.motors&&s.i2c?s:{read:false,motors:{},i2c:{}};}catch{sensing={read:false,motors:{},i2c:{}};}
-      try{const s=JSON.parse(localStorage.getItem(FOUND)||'[]');found=Array.isArray(s)?s.filter(x=>x&&typeof x.name==='string'&&typeof x.key==='string'):[];}catch{found=[];}
+      try{const s=JSON.parse(robotStore.getItem(SETTINGS)||'null');settings=s&&typeof s==='object'?s:{};}catch{settings={};}
+      checks.clear();try{const s=JSON.parse(robotStore.getItem(CHECKS)||'[]');if(Array.isArray(s))for(const [n,c] of s)if(typeof n==='string'&&['pass','fail'].includes(c?.state))checks.set(n,c);}catch{}
+      try{const s=JSON.parse(robotStore.getItem(SENSING)||'null');sensing=s&&typeof s==='object'&&s.motors&&s.i2c?s:{read:false,motors:{},i2c:{}};}catch{sensing={read:false,motors:{},i2c:{}};}
+      try{const s=JSON.parse(robotStore.getItem(FOUND)||'[]');found=Array.isArray(s)?s.filter(x=>x&&typeof x.name==='string'&&typeof x.key==='string'):[];}catch{found=[];}
       for(const d of devices()){const box=host.querySelector(`[data-set-box="${CSS.escape(d.name)}"]`);if(box)box.innerHTML=setHtml(d.kind,d.name);}
       checkPaint();onSensing();}
     // Start only (Calibrate's steps): a press while it is already starting or putting Torque Debug on the robot never stops it.
