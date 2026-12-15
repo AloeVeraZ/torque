@@ -30,6 +30,7 @@
     // Parts that only follow another (a claw's second finger) and the game's own parts (under its intakes and shooters)
     // are not listed; the Moving parts panel shows every one.
     function listed(){
+      if(TY().CHASSIS_ONLY)return [];
       const k=kin(),follows=new Set(k.couplings.map(c=>c.to)),mech=k.joints.filter(j=>api.isMechanism(j)&&!follows.has(j.id)),ids=new Set(mech.map(j=>j.id)),out=[];
       const visit=(j,d)=>{out.push([j,d]);for(const c of mech.filter(x=>x.parent===j.id))visit(c,d+1);};
       for(const j of mech)if(!j.parent||!ids.has(j.parent))visit(j,0);return out;}
@@ -137,18 +138,20 @@
     function closeLib(){const box=picker.querySelector('.sim-mech-types'),d=box?.querySelector('.sim-mech-lib-detail');if(!d||d.hidden)return;const id=box.dataset.detail;d.hidden=true;d.innerHTML='';delete box.dataset.detail;
       box.querySelector(`[data-lib-open="${CSS.escape(id||'')}"]`)?.focus();}
     function pickerHtml(){
-      const T=TY(),C=root.DeckMechCatalog,game=api.game()&&!T.CHASSIS_ONLY,cards=[],records=[],only=T.CHASSIS_ONLY;
-      const card=({id,name,blurb,find,cat,src,art,note='',specs=[],warn='',family='',more=0})=>{
-        const fig=globalThis.DeckDeviceArt?.photoOf?.('mech:'+id);
+      const T=TY(),C=root.DeckMechCatalog,game=api.game(),cards=[],records=[],only=T.CHASSIS_ONLY;
+      // Preview cards stay focusable for keyboard users. They never dispatch an Add action.
+      const action=only?'aria-disabled="true" aria-describedby="mech-preview-note"':'data-m="add"';
+      const card=({id,name,blurb,find,cat,src,art,note='',specs=[],warn='',family='',more=0,photo})=>{
+        const fig=photo??(globalThis.DeckDeviceArt?.photoOf?.('mech:'+id)?'mech:'+id:'');
         const summary=specs[0]||blurb;
-        return `<button type="button" class="sim-mech-type sim-mech-pic" data-m="add" data-v="${esc(id)}" data-cat="${esc(cat)}" data-src="${esc(src)}" data-find="${esc(find)}"${family?` data-family="${esc(family)}"`:''} title="${esc([blurb,...specs].join(' '))}">
-          ${fig?`<span class="sim-mech-type-art" data-fig="mech:${esc(id)}"></span>`:''}
+        return `<button type="button" class="sim-mech-type sim-mech-pic" ${action} data-v="${esc(id)}" data-cat="${esc(cat)}" data-src="${esc(src)}" data-find="${esc(find)}"${family?` data-family="${esc(family)}"`:''} title="${esc([blurb,...specs,only?T.PREVIEW_MESSAGE:''].filter(Boolean).join(' '))}">
+          ${fig?`<span class="sim-mech-type-art" data-fig="${esc(fig)}"></span>`:''}
           <strong>${esc(name)}</strong>${summary?`<small>${esc(summary)}</small>`:''}
           ${note?`<em>${esc(note)}</em>`:''}${warn?`<em class="sim-mech-type-warn" title="${esc(warn)}">Check R301</em>`:''}
           ${more?`<em class="sim-mech-type-more">+${more} sizes under ${esc(C.vendor(src).name)}</em>`:''}</button>`;
       };
       for(const it of C.ITEMS){
-        if(it.category==='drive'&&(!C.DRIVE_KITS[it.id]||parentOf)||only&&it.category!=='drive')continue;
+        if(it.category==='drive'&&(only||parentOf||!C.DRIVE_KITS[it.id]))continue;
         const t=T.TYPES[it.type],v=C.vendor(it.vendor);if(!t)continue;
         const cat=C.category(it),name=it.name,base={name,blurb:it.blurb||t.blurb,cat,src:it.vendor,specs:it.specs,warn:it.legal,note:[v.name,it.sku].filter(Boolean).join(' · ')};
         const search=[name,it.blurb,v.name,it.sku,t.name,cat,...(it.specs||[])].join(' ').toLowerCase();
@@ -156,18 +159,19 @@
         cards.push(card({...base,id:'cat:'+it.id,find:search,family,more:family==='lead'?2:0}));
       }
       for(const [cat,,ids] of C.COMMON){
-        if(parentOf&&['drive','odometry'].includes(cat)||only&&!['drive','odometry'].includes(cat))continue;
+        if((only||parentOf)&&['drive','odometry'].includes(cat))continue;
         for(const id of ids.split(' ').filter(Boolean)){
           const r=libById().get(id);if(!r)continue;
           if(cat==='odometry'&&api.sensors&&!api.sensors().includes(C.CHASSIS[id]))continue;
           records.push({...r,category:cat});
         }
       }
-      for(const [type,cat,name] of only?[]:C.COMMON_TYPES){
+      for(const [type,cat,name] of C.COMMON_TYPES){
         const t=T.TYPES[type];
         cards.push(card({id:cat==='custom'?type:'type:'+name,name,cat,src:'generic',blurb:t.blurb,find:[name,t.name,t.blurb].join(' ').toLowerCase()}));
       }
-      for(const r of records)cards.push(libCard(r));
+      for(const r of records)cards.push(only?card({id:libValue(r),name:r.name,cat:r.category,src:'library',
+        blurb:r.short,find:L().words(r),photo:libPhoto(r)}):libCard(r));
       if(game&&!parentOf)for(const g of GAME)cards.push(card({...g,cat:'game',src:'generic',find:(g.name+' '+g.blurb+' biobuzz').toLowerCase()}));
       const cats=C.CATEGORIES.filter(([k])=>cards.some(c=>c.includes(`data-cat="${k}"`)));
       if(game&&!parentOf)cats.push(['game','BIOBUZZ']);
@@ -175,12 +179,14 @@
       const srcs=C.VENDORS.map(v=>[v.id,v.name]);
       const on=parentOf&&kin().joints.find(x=>x.id===parentOf);
       return `<div class="sim-mech-types" role="group" aria-label="${on?`Add to ${esc(on.name)}`:'Add a mechanism'}" data-pick-cat="${esc(pickCat||'')}" data-pick-src="${esc(pickSrc)}">
-        <div class="sim-mech-types-head"><h2>${on?`Add to ${esc(on.name)}`:'Add a mechanism'}</h2><input type="search" data-types-search aria-label="Search mechanisms" placeholder="${only?'Search: Strafer, Pinpoint, dead wheels…':'Search: claw, Viper slide, turret, hang…'}"><button type="button" class="secondary dialog-close" data-m="close" aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-x"/></svg></button></div>
-        ${only?'<p class="hint" data-chassis-only>Torque sets up the chassis only for now. Adding mechanisms comes in a later version.</p>':''}${on?`<p class="sim-mech-adding" data-adding-to="${esc(on.id)}">It rides on <b>${esc(on.name)}</b> and moves with it.</p>`:''}
+        <div class="sim-mech-types-head"><h2>${on?`Add to ${esc(on.name)}`:'Add a mechanism'}</h2><input type="search" data-types-search aria-label="Search mechanisms" placeholder="Search: claw, Viper slide, turret, hang…"><button type="button" class="secondary dialog-close" data-m="close" aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-x"/></svg></button></div>
+        ${only?`<p class="notice" id="mech-preview-note" data-chassis-only><strong>${esc(T.PREVIEW_MESSAGE)}</strong> You can set up and tune the chassis now.</p>`:''}${on?`<p class="sim-mech-adding" data-adding-to="${esc(on.id)}">It rides on <b>${esc(on.name)}</b> and moves with it.</p>`:''}
+        <div class="sim-mech-browse">
         <div class="sim-mech-cats" role="tablist" aria-label="What it does">${cats.map(([k,n])=>`<button type="button" role="tab" class="sim-mech-cat" data-pick-cat="${esc(k)}" aria-selected="${k===pickCat}">${esc(n)}</button>`).join('')}</div>
         <div class="sim-mech-srcs" role="group" aria-label="Only one company’s parts"><span class="sim-mech-srcs-label">Only from</span>${srcs.map(([k,n])=>`<button type="button" class="sim-mech-src" data-pick-src="${esc(k)}" aria-pressed="${k===pickSrc}">${esc(n)}</button>`).join('')}</div>
-        <div class="sim-mech-type-grid">${cards.join('')}</div><div class="sim-mech-lib-detail" role="region" aria-label="About this mechanism" hidden></div>
-        <p class="hint sim-mech-types-none" hidden>No matching mechanisms.</p></div>`;}
+        <div class="sim-mech-type-grid">${cards.join('')}</div>
+        <p class="hint sim-mech-types-none" hidden>No matching mechanisms.</p></div>
+        <div class="sim-mech-lib-detail" role="region" aria-label="About this mechanism" hidden></div></div>`;}
     function refilter(){
       const box=picker.querySelector('.sim-mech-types');if(!box)return;
       const words=box.querySelector('[data-types-search]').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -197,11 +203,12 @@
         const more=c.querySelector('.sim-mech-type-more');if(more)more.hidden=!!pickSrc||!!words.length;
       }
       box.querySelector('.sim-mech-types-none').hidden=cards.some(c=>!c.hidden);
+      box.querySelector('.sim-mech-browse').scrollTop=0;
       globalThis.DeckPartPicker?.dress?.(box);
     }
     function render(){
       const typing=(host.contains(document.activeElement)||picker.contains(document.activeElement))&&document.activeElement.matches('input:not([type=checkbox]),select');
-      const k=kin(),key=JSON.stringify([k.joints,k.actuators,k.couplings,api.cad(),api.game()]);
+      const k=kin(),key=JSON.stringify([k.joints,k.actuators,k.couplings,api.cad(),api.game(),TY().CHASSIS_ONLY]);
       if(!typing&&key!==lastKey){lastKey=key;const open=new Set([...host.querySelectorAll('details[open]')].map(d=>d.closest('[data-mech]')?.dataset.mech));
         host.innerHTML=listed().map(([j,d])=>card(j,d)).join('');for(const d of host.querySelectorAll('details'))d.open=open.has(d.closest('[data-mech]')?.dataset.mech);}
       picker.hidden=!picking;if(picking&&!picker.firstChild){picker.innerHTML=pickerHtml();refilter();}
@@ -223,6 +230,7 @@
     // usual one; a servo that slides is a linear servo.
     const kindOf=r=>r.id==='servo-linear-actuator'?'linear':({motor:'dcmotor',servo:'servo',crservo:'crservo'})[r.actuation];
     function add(id){
+      if(TY().CHASSIS_ONLY)return;
       // A library record adds as its joint type; one with none moves nothing and is not added.
       const catalog=root.DeckMechCatalog,rec=libOf(id),custom=catalog.COMMON_TYPES.find(([,cat,name])=>cat!=='custom'&&id==='type:'+name);
       if(custom)id=custom[0];
@@ -230,7 +238,6 @@
       if(key||id.startsWith('cat:')&&catalog.DRIVE_KITS[id.slice(4)]){
         setPicking(false);api.chassis(key||id.slice(4));return;
       }
-      if(TY().CHASSIS_ONLY){setPicking(false);status('Torque sets up the chassis only for now. Adding mechanisms comes in a later version.');return;}
       const passive=rec&&catalog.PASSIVE.includes(rec.id),assembly=rec&&catalog.ASSEMBLIES[rec.id];
       if(rec){id=passive?'custom-pivot':assembly?.[0]||rec.type;if(!TY().TYPES[id])return;}
       if(kin().joints.length+(assembly?.length||1)>96){status('This robot can have up to 96 joints.');return;}

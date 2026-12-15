@@ -1,9 +1,6 @@
 import {setupCapabilities} from './capabilities.js';
 import {setupArchive} from './archive.js';
 import {setupPackages} from './updates.js';
-// runtime.js loads after the mechanism catalog and before app.js creates Setup.
-// Use the full picker and joint discovery in the browser.
-window.DeckMechanismTypes.CHASSIS_ONLY=false;
 const $=selector=>document.querySelector(selector);
 const hub=window.TorqueHub;
 export const offline=window.TorqueOffline;
@@ -53,7 +50,6 @@ export async function inspectUSB(reuse=true,expected){
 }
 function setupRobotTools(){
   const page=$('[data-setup-page="mechanisms"]');
-  page.querySelector('.setup-task').innerHTML='Pick a part under Your robot to edit it.<span> Use + Add mechanism for moving parts such as an intake or a lift.</span>';
   page.querySelector('.sim-mech-toolbar').before($('#mech-rail'));
 
   // Keep the existing buttons and their handlers in the Setup navigation.

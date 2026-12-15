@@ -79,12 +79,13 @@
       status('Looking for pivots, axles and moving parts in your CAD…');
       // The mechanisms the team added that have no CAD parts yet are looked for by name (Configure from CAD); after a new
       // CAD every one of them is looked for again (its old parts were in the old CAD).
-      const before=kin(),moved=!!before.model&&before.model!==m.id,mine=j=>isMechanism(j)&&j.source==='user';
-      const want=before.joints.filter(j=>mine(j)&&(moved||!j.parts?.length)).map(j=>({id:j.id,kind:j.kind,name:j.name}));
+      const only=TY()?.CHASSIS_ONLY,before=kin(),moved=!!before.model&&before.model!==m.id,mine=j=>isMechanism(j)&&j.source==='user';
+      const want=only?[]:before.joints.filter(j=>mine(j)&&(moved||!j.parts?.length)).map(j=>({id:j.id,kind:j.kind,name:j.name}));
       const found=await find({rows:rows(),unit:unit(),meta:m,mechanisms:api.mechanisms(),want});
       if(!found.ok){status('Could not look through the CAD: '+found.error);return false;}if(meta()?.id!==m.id)return false;
       const now=kin(),same=now.model===m.id||!now.model;
-      const keptRaw=same?now.joints.filter(j=>j.source==='user'||j.source==='metadata'):now.joints.filter(mine).map(j=>{const {matched:_m,note:_n,radius:_r,...rest}=j;return {...rest,parts:[],parent:null};});
+      // A chassis refresh must leave existing mechanism settings and their CAD bindings intact.
+      const keptRaw=same?now.joints.filter(j=>j.source==='user'||j.source==='metadata'||only&&!TY().isChassis(j)&&j.drive?.signal!=='wheel'):now.joints.filter(mine).map(j=>{const {matched:_m,note:_n,radius:_r,...rest}=j;return {...rest,parts:[],parent:null};});
       // What was found for an added mechanism becomes that mechanism: its CAD parts, pivot and travel; its name, type, motor
       // and the positions the team set stay. Found joints that ride on it, or follow it, now name it.
       const {kept,merged,renamed,unmatched}=adopt(keptRaw,found.joints,want);
@@ -94,7 +95,7 @@
       // the file's wheelFL): a found wheel that turns CAD parts a kept wheel turns is that wheel again, not one more.
       const cadParts=K().partIndex(model()?.geometry?.userData?.parts),isWheel=j=>j.drive?.signal==='wheel',turned=new Set(kept.filter(isWheel).flatMap(j=>[...cadParts.expand(j.parts)]));
       // Chassis only for now (DeckMechanismTypes.CHASSIS_ONLY): of what the CAD shows, only the chassis's own parts are added.
-      const fresh=found.joints.filter(j=>!merged.has(j)&&!ids.has(j.id)&&!(isWheel(j)&&[...cadParts.expand(j.parts)].some(k=>turned.has(k)))&&(!TY()?.CHASSIS_ONLY||TY().isChassis(j))&&!(j.drive&&j.drive.signal!=='wheel'&&bound.has(j.drive.signal+':'+(j.drive.of||'')))).map(j=>{const {for:_,...rest}=j;return rest;});
+      const fresh=found.joints.filter(j=>!merged.has(j)&&!ids.has(j.id)&&!(isWheel(j)&&[...cadParts.expand(j.parts)].some(k=>turned.has(k)))&&(!only||TY().isChassis(j))&&!(j.drive&&j.drive.signal!=='wheel'&&bound.has(j.drive.signal+':'+(j.drive.of||'')))).map(j=>{const {for:_,...rest}=j;return rest;});
       for(const j of fresh)if(renamed.has(j.parent))j.parent=renamed.get(j.parent);
       // The team's couplings stay; found ones (gears following a turret or hood) come with the joints found again.
       const all=new Set([...kept,...fresh].map(j=>j.id)),freshIds=new Set(fresh.map(j=>j.id)),mapped=c=>({...c,from:renamed.get(c.from)||c.from,to:renamed.get(c.to)||c.to});
@@ -104,12 +105,17 @@
       lastFound={matched:[...merged.values()].map(x=>({id:x.id,name:x.name,cad:x.matched})),unmatched};
       const lost=unmatched.length?`Not found by name: ${unmatched.join(', ')}. Give its assembly in your CAD the same name, or choose its parts on the model.`:'';
       // What each of the game's intakes and shooters is in the CAD ("Shooter 2 is “Turret <2>” in your CAD: a turret on…").
+      if(only){
+        const moving=kept.filter(TY().isChassis).length+fresh.length;
+        status(moving?`${moving} moving chassis part${moving===1?'':'s'} found. Check each one on the model.`:'No moving chassis parts were found.');
+        return {moving,matched:[],unmatched:[],told:[]};
+      }
       const n=kept.length+fresh.length,missing=fresh.filter(j=>j.source==='standin'),cad=found.report.filter(r=>/^(Shooter|Intake) \d+ is /.test(r));
       const intakes=api.mechanisms().intakes,kinds=(found.intakes||[]).filter(x=>intakes[x.intake]&&!['ramp','kicker'].includes(intakes[x.intake].kind)&&fresh.some(j=>j.id===x.joint)),set=fromCad||!same;
       for(const x of set?kinds:[])api.setIntake(x.intake,{kind:x.kind});
       const told=kinds.map(x=>`Intake ${x.intake+1} ${set?'is now':'looks like'} a ${x.kind==='ramp'?'deployable ramp':'kicker'}: ${x.why}${set?'':'. Open its '+(x.kind==='ramp'?'ramp':'kicker')+' below to set it up that way'}.`);
       // One short line: what each one is in the CAD goes to Mechanisms' "What was found"; only what needs the team stays here.
-      status(n?`${n} moving part${n>1?'s':''} found. ${lost} ${missing.length?`Not in your CAD yet: ${missing.map(j=>j.name).join(', ')}; open each to choose its parts.`:''} Check each one on the model.`.replace(/\s+/g,' '):(TY()?.CHASSIS_ONLY?'No moving parts were found.':'No moving parts were found. Add your mechanisms with + Add mechanism.'));
+      status(n?`${n} moving part${n>1?'s':''} found. ${lost} ${missing.length?`Not in your CAD yet: ${missing.map(j=>j.name).join(', ')}; open each to choose its parts.`:''} Check each one on the model.`.replace(/\s+/g,' '):'No moving parts were found. Add your mechanisms with + Add mechanism.');
       return {moving:n,matched:lastFound.matched,unmatched,told:[...told,...cad,...found.report.filter(r=>/swing arm/i.test(r))]};
     }
     // A mechanism the team sees in its list: a part of a mechanism type moved by route actions (not a drive wheel, and

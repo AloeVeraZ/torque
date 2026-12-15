@@ -11,8 +11,6 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
     const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
     const pick=async(cat,id)=>{
-      // Torque is chassis only for now (DeckMechanismTypes.CHASSIS_ONLY); the add flow is still tested with it switched off.
-      await page.evaluate(()=>{window.DeckMechanismTypes.CHASSIS_ONLY=false;});
       await page.click('#mech-add');await page.click('button[data-pick-cat="'+cat+'"]');
       await page.click(id.startsWith('cat:')?'[data-v="'+id+'"]':'[data-lib="'+id+'"] [data-m="add"]');
     };
@@ -22,6 +20,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await page.click('[data-setup-page=robot] .sim-setup-nav .primary');
     await page.locator('#mech-from-cad').hover();await page.locator('#disabled-reason').waitFor();
     assert.match(await page.innerText('#disabled-reason'),/Import CAD/);
+    // This test exercises the editable catalog, including its drivetrain choices.
+    await page.evaluate(()=>{window.DeckMechanismTypes.CHASSIS_ONLY=false;});
     await page.click('#mech-add');
     assert.equal(await page.locator('#disabled-reason').count(),0);
     assert.deepEqual(await page.locator('#mech-picker [data-cat=drive]').evaluateAll(items=>items.map(el=>el.dataset.v||el.dataset.lib)),

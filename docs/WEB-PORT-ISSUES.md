@@ -52,12 +52,19 @@ The original desktop CAD stays outside Git, the website bundle, the local ZIP an
 the guest driver port. [Load the original on another device](WEB.md#starter-mecanum-cad)
 using a private setup file or the verified kit archive.
 
-The installed desktop app showed **Add mechanism** and a **Robot tools** menu.
-The web view uses those controls with the newer branch's joint handling. Desktop
-builds retain their existing chassis-only setting. The selected theme, connected
+The browser previously enabled the full mechanism editor during startup.
+The browser and desktop now share [chassis setup](WEB.md#chassis-setup).
+**+ Add mechanism** previews upcoming parts. It cannot add a second drivetrain
+or change the robot. **Configure from CAD** finds chassis parts and leaves
+saved mechanisms alone when rescanning the same model. The selected theme, connected
 inputs and installed sensors affect the appearance. The local editor can use the
 six matching product thumbnails in `.cache/strafer-photos/`. Other devices use
 Torque's drawings when a photo is unavailable.
+
+The catalog preview passed in Chrome and Chromium on a demo and an editable
+robot. A simulated three-module Swerve steering test failed once and passed on
+a complete rerun. The cause of that intermittent failure is still unconfirmed.
+These checks did not connect to a physical robot.
 
 This local CAD round passed 117 focused unit checks, six browser walkthroughs
 and three desktop walkthroughs. The clone walkthrough ran in both Chrome and

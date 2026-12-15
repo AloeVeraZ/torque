@@ -328,5 +328,6 @@
   // robot file's named parts). The framework stays, and mechanisms a robot already has load, simulate and export as before.
   // Read at each use, so a test can switch it off. A chassis part: drive wheels, swerve steering, odometry and their kin.
   const CHASSIS_ONLY=true,isChassis=j=>of(j)?.group==='drive';
-  return {GROUPS,LIST,TYPES,detect,tidy,of,settings,joint,retype,motorFor,direction,grouped,short,says,likeness,alike,VENDOR,HARDWARE,CHASSIS_ONLY,isChassis};
+  const PREVIEW_MESSAGE='Mechanisms are coming in a future update.';
+  return {GROUPS,LIST,TYPES,detect,tidy,of,settings,joint,retype,motorFor,direction,grouped,short,says,likeness,alike,VENDOR,HARDWARE,CHASSIS_ONLY,PREVIEW_MESSAGE,isChassis};
 });

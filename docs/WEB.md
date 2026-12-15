@@ -36,11 +36,22 @@ Torque remembers the last screen separately for each folder. A crashed session c
 | View | Browser workflow |
 | --- | --- |
 | Drive | Save robot addresses, reopen recent pages, check Hub versions and open the robot console. The five recent entries track pages opened. Chrome prevents Torque from reading another site's connection status. |
-| Setup | Edit robot geometry, wiring, mechanisms and configurations. Import models including STEP, load or save FTC XML, and edit a local MotionModule `hardware.py` file. See [Starter Mecanum CAD](#starter-mecanum-cad) for the desktop kit. |
+| Setup | Edit chassis geometry, wiring and configurations. Import models including STEP, load or save FTC XML, and edit a local MotionModule `hardware.py` file. See [Starter Mecanum CAD](#starter-mecanum-cad) for the desktop kit. |
 | Calibrate | Practice with the simulated robot and inspect controller input. A live Hub and its readings are unavailable for robot tests. |
 | Simulate | Plan and run routes, practice with a keyboard or gamepad, review results and edit run videos. The worker runs DSIM, Rapier and Torque's built-in route follower. You can edit and export team code. This build has no runtime for arbitrary Java or Python. |
 | Export | Save paths, robot configurations, code and logs locally. Use the robot's own tools to deploy files. |
 | Settings | Manage robots, controller preferences, colours, themes and fonts. Bug reports download as local files. |
+
+## Chassis setup
+
+Import your CAD in **Setup → Robot**. In **Mechanisms → Chassis**, choose
+**Mecanum** or **Swerve** under **Drivetrain**. For the Starter demo, select
+**Change drivetrain in a copy** first. Use **+ Add to Chassis** for boards
+and odometry. Tune the drivetrain in **Calibrate → Robot → Chassis tuning**.
+
+**+ Add mechanism** opens a preview. Search or browse the categories and
+hover over a card to see why it is unavailable. You can’t add parts from
+this preview. Existing projects keep their saved mechanisms.
 
 ## Starter Mecanum CAD
 

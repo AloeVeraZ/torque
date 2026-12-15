@@ -132,3 +132,19 @@ test('chassis only: Find adds the four drive wheels and none of the turrets, fly
     assert.deepEqual(joints.filter(x=>!TY.isChassis(x)).map(x=>x.id),[]);
   }finally{TY.CHASSIS_ONLY=false;}
 });
+test('refreshing the chassis in an older project leaves its saved mechanisms intact',async()=>{
+  const {meshes}=F.biobuzzCad('onshape'),{value,meta}=imported(meshes);
+  const ui=panel(value,meta,configure(meta,{}).mechanisms);
+  await ui.p.discover({fromCad:true});
+  const saved=()=>structuredClone({mechanisms:ui.project.mechanisms,
+    joints:ui.project.kinematics.joints.filter(j=>!TY.isChassis(j)),couplings:ui.project.kinematics.couplings});
+  const before=saved();
+  assert.ok(before.joints.some(j=>j.drive?.signal==='turret'));
+  TY.CHASSIS_ONLY=true;
+  try{
+    const result=await ui.p.discover({fromCad:true});
+    assert.deepEqual(saved(),before);
+    assert.deepEqual(result.told,[]);
+    assert.equal(result.moving,4);
+  }finally{TY.CHASSIS_ONLY=false;}
+});
