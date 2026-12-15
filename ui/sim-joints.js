@@ -90,8 +90,11 @@
       const {kept,merged,renamed,unmatched}=adopt(keptRaw,found.joints,want);
       // A game signal the team's parts already follow is not given to a found one too (route actions are not a signal).
       const bound=new Set(kept.filter(j=>j.drive&&j.drive.signal!=='action').map(j=>j.drive.signal+':'+(j.drive.of||''))),ids=new Set(kept.map(j=>j.id));
+      // Every wheel shares the wheel signal, so wheels pass that check, and the finder names them its own way (wheel1, not
+      // the file's wheelFL): a found wheel that turns CAD parts a kept wheel turns is that wheel again, not one more.
+      const cadParts=K().partIndex(model()?.geometry?.userData?.parts),isWheel=j=>j.drive?.signal==='wheel',turned=new Set(kept.filter(isWheel).flatMap(j=>[...cadParts.expand(j.parts)]));
       // Chassis only for now (DeckMechanismTypes.CHASSIS_ONLY): of what the CAD shows, only the chassis's own parts are added.
-      const fresh=found.joints.filter(j=>!merged.has(j)&&!ids.has(j.id)&&(!TY()?.CHASSIS_ONLY||TY().isChassis(j))&&!(j.drive&&j.drive.signal!=='wheel'&&bound.has(j.drive.signal+':'+(j.drive.of||'')))).map(j=>{const {for:_,...rest}=j;return rest;});
+      const fresh=found.joints.filter(j=>!merged.has(j)&&!ids.has(j.id)&&!(isWheel(j)&&[...cadParts.expand(j.parts)].some(k=>turned.has(k)))&&(!TY()?.CHASSIS_ONLY||TY().isChassis(j))&&!(j.drive&&j.drive.signal!=='wheel'&&bound.has(j.drive.signal+':'+(j.drive.of||'')))).map(j=>{const {for:_,...rest}=j;return rest;});
       for(const j of fresh)if(renamed.has(j.parent))j.parent=renamed.get(j.parent);
       // The team's couplings stay; found ones (gears following a turret or hood) come with the joints found again.
       const all=new Set([...kept,...fresh].map(j=>j.id)),freshIds=new Set(fresh.map(j=>j.id)),mapped=c=>({...c,from:renamed.get(c.from)||c.from,to:renamed.get(c.to)||c.to});
