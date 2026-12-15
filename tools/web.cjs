@@ -55,13 +55,71 @@ async function build(){
   fs.writeFileSync(path.join(out,'sw.js'),'const assets='+JSON.stringify(manifest)+',version='+JSON.stringify(hash(JSON.stringify(manifest)))+';\n'+read(path.join(web,'sw.js')));
   return out;
 }
-function serve(directory=out,port=8787){
-  return require('../src/local-web.cjs').serve(directory,port);
+// This module stays in the checkout. Never copy the personal CAD into the
+// public build, the offline manifest, the local download or the guest server.
+function kitPhotos(){
+  // Only these product photos, copied into the local checkout. No profile access.
+  const photos={};
+  for(const tag of ['#ControlHub','goBILDAPinpoint','goBILDAOdometryPod',...['96','104','140'].map(mm=>'mech:wheel:gb-mecanum-'+mm)]){
+    for(const [ext,type] of [['jpg','jpeg'],['webp','webp'],['png','png'],['avif','avif']]){
+      const file=path.join(root,'.cache','strafer-photos',tag.replace(/[^\w.-]+/g,'_')+'.'+ext);
+      try{
+        const stat=fs.lstatSync(file,{throwIfNoEntry:false});
+        if(!stat?.isFile()||stat.size>1024*1024||fs.realpathSync(file)!==file)continue;
+        photos[tag]='data:image/'+type+';base64,'+fs.readFileSync(file).toString('base64');
+        break;
+      }catch{ /* The built-in drawing remains available. */ }
+    }
+  }
+  return JSON.stringify(photos);
+}
+function desktopAsset(req,res){
+  // Advertise the optional kit without requesting a nonexistent file on
+  // ordinary static servers. The site itself is identical in both cases.
+  const probe=req.method==='HEAD'&&req.url==='/torque/';
+  const photos=req.url==='/torque/assets/robots/strafer-photos.json';
+  if(!probe&&!photos&&req.url!=='/torque/assets/robots/strafer.glb.gz')return false;
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+  const headers=req.headers,origin='http://'+headers.host;
+  if(!['GET','HEAD'].includes(req.method)||headers['sec-fetch-site']!=='same-origin'||
+     headers['sec-fetch-mode']!=='same-origin'||(headers.origin!==undefined&&headers.origin!==origin)||
+     (headers.referer!==undefined&&!headers.referer.startsWith(origin+'/'))){
+    if(probe)return false;
+    res.writeHead(403);res.end();return true;
+  }
+  const model=path.join(ui,'assets/robots/strafer.glb.gz');
+  let stat;
+  try{
+    if(fs.realpathSync(model)===model)stat=fs.lstatSync(model);
+  }catch{ /* The local kit is optional and may be missing or unreadable. */ }
+  if(probe){
+    if(stat?.isFile())res.setHeader('X-Torque-Kit','strafer');
+    return false;
+  }
+  if(!stat?.isFile()){
+    res.writeHead(404);res.end();return true;
+  }
+  if(photos){
+    res.writeHead(200,{'Content-Type':'application/json','X-Content-Type-Options':'nosniff'});
+    res.end(req.method==='HEAD'?undefined:kitPhotos());return true;
+  }
+  res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':stat.size,'X-Content-Type-Options':'nosniff'});
+  if(req.method==='HEAD')res.end();
+  else{
+    const stream=fs.createReadStream(model,{flags:fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW});
+    res.once('close',()=>stream.destroy());
+    stream.on('error',()=>res.destroy()).pipe(res);
+  }
+  return true;
+}
+function serve(directory=out,port=8787,{desktopKit=false}={}){
+  return require('../src/local-web.cjs').serve(directory,port,{localAsset:desktopKit?desktopAsset:undefined});
 }
 module.exports={build,serve};
 if(require.main===module)build().then(async directory=>{
   if(process.argv.includes('--build'))return console.log(directory);
   await require('./package-web.cjs').packageWeb();
-  const server=serve(directory,Number(process.env.PORT||8787));
+  const server=serve(directory,Number(process.env.PORT||8787),{desktopKit:true});
   server.on('listening',()=>console.log('Torque → http://127.0.0.1:'+server.address().port+'/torque/'));
 }).catch(error=>{console.error(error);process.exitCode=1;});

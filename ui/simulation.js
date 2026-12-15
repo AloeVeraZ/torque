@@ -8,7 +8,7 @@ window.DeckSimulation={create(root,views){
   const field=window.DeckField,planner=window.DeckPlanner,exporter=window.DeckSimExport,api=window.deck||{},native=typeof api.sim==='function';
   const robotStore=api.robotStorage||window.localStorage;
   // Bundled chassis CAD present in this build (personal local builds only); see appearanceOptions().
-  let builtins=new Set(['strafer']);
+  let builtins=new Set(api.web?[]:['strafer']),assetsReady;
   // The view's own elements, then Calibrate's, Setup's and Export's (the files to save live in Export).
   const roots=[root,calRoot,setupRoot,exportRoot].filter(Boolean),$=selector=>{for(const r of roots){const n=r.querySelector(selector);if(n)return n;}return null;},$$=selector=>roots.flatMap(r=>[...r.querySelectorAll(selector)]),ns='http://www.w3.org/2000/svg';
   const KEY='deck-simulation-project-v2',OLD_KEY='deck-simulation-project-v1',finite=n=>typeof n==='number'&&Number.isFinite(n);
@@ -1963,7 +1963,7 @@ public class MyAuto implements DeckAutonomous {
     project.robotPreset=null;project.customRobot=null;model=null;modelPreview?.dispose();modelPreview=null;save();presetPanel();robotPanel();mechanismsPanel();changed('robot');
     setupSteps();await placeModel();refreshAll();reload();}
   // Custom robot: the same robot (its CAD or bundled chassis, joints, wiring and mechanisms) with every setting open to change.
-  function customRobot(){project.robotPreset=null;project.robot.appearance=project.model?'custom':builtins.has(project.robot.appearance)&&!(project.robot.appearance==='strafer'&&swerveDrive())?project.robot.appearance:'plain';$('#sim-appearance').value=project.robot.appearance;save();presetPanel();mechanismsPanel();robotPanel();void placeModel();reload();}
+  function customRobot(){project.robotPreset=null;project.robot.appearance=project.model?'custom':(builtins.has(project.robot.appearance)||api.web&&project.robot.appearance==='strafer')&&!(project.robot.appearance==='strafer'&&swerveDrive())?project.robot.appearance:'plain';$('#sim-appearance').value=project.robot.appearance;save();presetPanel();mechanismsPanel();robotPanel();void placeModel();reload();}
   for(const b of $$('[data-preset]'))b.onclick=()=>void choosePreset(b.dataset.preset);
   // A preset in a setup already set up (its own CAD, mechanisms or route) asks first: open the preset's own setup, or put
   // the preset in this one (its custom robot is kept to come back to). In a preset's built-in setup, it opens the other's.
@@ -2032,7 +2032,10 @@ public class MyAuto implements DeckAutonomous {
   // goBILDA's Strafer is a mecanum kit: a swerve is never drawn as one (DeckSimConfig.robot makes it the simple footprint).
   function swerveDrive(){return ['swerve','diffSwerve'].includes(C.familyOf(project.robot.drivetrain).family);}
   function appearanceOptions(){const swerve=swerveDrive();for(const o of $('#sim-appearance').options)if(o.value==='strafer'){const missing=!builtins.has(o.value);o.disabled=missing||swerve;o.title=swerve?'The goBILDA Strafer is a mecanum kit, so a swerve robot is drawn as a simple footprint or from its own CAD.':'';o.textContent=o.textContent.replace(/ \(not included in this build\)$/,'')+(missing?' (not included in this build)':'');}}
-  if(native&&typeof api.simFile==='function')void api.simFile('assets').then(a=>{builtins=new Set(a.robots);Object.assign(window.DeckFieldArt.available,a.fields);appearanceOptions();void placeModel();}).catch(()=>{});
+  if(native&&typeof api.simFile==='function'){
+    assetsReady=api.simFile('assets').then(a=>{builtins=new Set(a.robots);Object.assign(window.DeckFieldArt.available,a.fields);appearanceOptions();}).catch(()=>{});
+    void assetsReady.then(placeModel);
+  }
   const chassisFor=drive=>{const id=drive==='mecanum'?'strafer':'plain';return builtins.has(id)?id:'plain';};
   // Another drivetrain. A swerve keeps its choice of an encoder on each module's output shaft (and that encoder's model)
   // across Modules and Type; one that becomes a swerve starts coaxial with one, a differential without. Encoders of modules
@@ -3110,14 +3113,39 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   async function testRobot(){const T=window.DeckTestRobot;return storeGenerated(await api.simFile('test-robot'),T.MODEL,()=>T.kinematics());}
   // A preset robot's CAD: kept only while the setup still has that preset (chosen, or customized from it).
   async function presetRobot(id){const P=PR();return storeGenerated(await api.simFile('preset-robot',{id}),P.model(id),()=>P.kinematics(id),()=>project.robotPreset===id&&!project.model||P.ofModel(project.model)===id);}
-  const presetLoading=new Map();
+  const presetLoading=new Map(),kitLoading=new Map();
   let testRobotLoading=null;
   // The stored one-body model, placed in the robot frame for 2D and 3D.
   // A preset whose vendor CAD is in this build (the goBILDA Strafer, NYC FIRST's A301 Swechanum) shows it, with its
   // curated wheel and module animation, in place of its generated model.
   // The Strafer kit is a mecanum chassis: a swerve with no CAD of its own is drawn from its numbers, with its modules (ui/sim-3d.js).
   const kitless=()=>C.drives[project.robot.drivetrain]?.engine==='swerve';
-  const presetCad=()=>{const cad=PR()?.ROBOTS[project.robotPreset]?.cad;return cad&&builtins.has(cad)?cad:null;};
+  // The first Chrome build stored a generated plate as ordinary CAD. A clone lost
+  // its preset id, so identify that exact generated file, never a team's CAD by name.
+  const oldStarter=()=>api.web&&project.model?.id==='29b87ac594627fc6e10288b13cf8de5d.glb'&&
+    project.model.name==='Starter Mecanum'&&project.robot.drivetrain==='mecanum';
+  const presetCad=()=>{
+    if(api.web&&project.model)return oldStarter()&&builtins.has('strafer')?'strafer':null;
+    const cad=PR()?.ROBOTS[project.robotPreset]?.cad;
+    // Keep the kit reference even on a device still waiting for the original file.
+    return cad&&(builtins.has(cad)||api.web&&cad==='strafer')?cad:null;
+  };
+  function useKit(cad){
+    if(oldStarter()){
+      // Only undo the two placements auto-detected on the generated plate.
+      const sensed=project.robot.sensorPlace,kit=MECH.PRESETS.startermecanum.robot.sensorPlace;
+      for(const [key,name,x,y,z] of [['imu','Control Hub',.61,.709,3.434],['pinpoint','Pinpoint',6.61,0,3.31]]){
+        const a=sensed?.[key];
+        if(a?.from==='cad'&&!a.clicked&&a.part===name&&a.x===x&&a.y===y&&a.z===z)
+          sensed[key]={...a,part:kit[key].part,x:kit[key].x,y:kit[key].y,z:kit[key].z};
+      }
+    }
+    project.model=null;project.robot.appearance=cad;
+    const rig=project.kinematics;
+    project.kinematics=window.DeckKinematics.sanitize(api.web?{...rig,model:null,joints:rig.joints.filter(j=>
+      !(j.source==='metadata'&&j.drive?.signal==='wheel'&&j.parts?.some(p=>String(p).startsWith('Starter Mecanum/Chassis/'))))}:{});
+    save();robotPanel();mechanismsPanel();
+  }
   // Each preset robot is a saved setup of its own ("Starter Mecanum"), built in: it cannot be deleted or renamed, and
   // opens on its demo route, optimized, ready to run. Clone one to change it freely.
   function ensurePresetSetups(){const P=PR();if(!P)return;let added=false;
@@ -3147,21 +3175,39 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function kitCadChanged(){if(model?.builtin!=='strafer'||!model.placeKey||project.model||project.robot.appearance!=='strafer')return;let was;try{was=JSON.stringify(JSON.parse(model.placeKey)[0]?.kit);}catch{return;}
     if(was!==JSON.stringify(kitCad()))void placeModel();}
   async function placeModel(){
-    const cad=presetCad();if(cad&&(project.model||project.robot.appearance!==cad)){project.model=null;project.robot.appearance=cad;project.kinematics=window.DeckKinematics.sanitize({});save();robotPanel();mechanismsPanel();}
+    if(api.web)await assetsReady;
+    const cad=presetCad();if(cad&&(project.model||project.robot.appearance!==cad))useKit(cad);
     if(native&&typeof api.simFile==='function'&&(!project.model&&project.robot.appearance==='custom'&&testRobotParts()||project.model?.name===window.DeckTestRobot?.NAME&&placeModel.missing===project.model.id)){
       testRobotLoading??=testRobot().catch(e=>status('#start-status',`Could not build the Test robot: ${e.message}`)).finally(()=>{testRobotLoading=null;placeModel.retried=placeModel.missing;placeModel.missing=null;});await testRobotLoading;}
     // A preset robot's CAD is made when it has none yet (just chosen, or a setup saved before presets had CAD; that one gets
     // the rest of its preset too) and again when its stored file is gone (a cleared models folder, another computer).
     const preset=project.robotPreset&&!project.model?(cad?null:project.robotPreset):PR()?.ofModel(project.model);
-    if(native&&typeof api.simFile==='function'&&PR()?.has(preset)&&(!project.model||placeModel.missing===project.model.id)){
+    if(native&&typeof api.simFile==='function'&&!(api.web&&preset==='startermecanum')&&PR()?.has(preset)&&(!project.model||placeModel.missing===project.model.id)){
       if(!project.model&&!project.kinematics.joints.some(j=>(j.parts||[]).some(p=>String(p).startsWith(PR().ROBOTS[preset].name+'/'))))Object.assign(project,PR().apply(preset,project,C));
       if(!presetLoading.has(preset))presetLoading.set(preset,presetRobot(preset).catch(e=>status('#start-status',`Could not build the ${MECH.PRESETS[preset].name}: ${e.message}`)).finally(()=>{presetLoading.delete(preset);placeModel.retried=placeModel.missing;placeModel.missing=null;}));
       await presetLoading.get(preset);}
     const seq=placeModel.seq=(placeModel.seq||0)+1;
-    const imported=project.model,builtin=!imported&&builtins.has(project.robot.appearance)&&!kitless()?project.robot.appearance:null,identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
+    const imported=oldStarter()?null:project.model,builtin=!imported&&builtins.has(project.robot.appearance)&&!kitless()?project.robot.appearance:null,identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
     const motion=project.controller==='motionmodule'&&(builtin==='strafer'||imported&&(imported.name===window.DeckTestRobot?.NAME||!!PR()?.ofModel(imported)));
     if(!identity||!native){model=null;modelUi();draw();view3d?.setModel(null);return;}
-    try{await three();if(model?.id!==identity){model=modelCache.get(identity)||null;if(!model){const data=await api.simFile(builtin?'builtin-model':'model-read',identity);if(!data){if((imported?.name===window.DeckTestRobot?.NAME||PR()?.ofModel(imported))&&placeModel.retried!==identity){placeModel.missing=identity;return placeModel();}throw Error('The saved robot model is missing. Import it again.');}const object=builtin?await M().builtin(data.bytes,data.meta):await M().fromGlb(data.bytes);if(seq!==placeModel.seq)return;model={id:identity,geometry:object,builtin,meta:data.meta};modelCache.set(identity,model);}}
+    try{await three();if(seq!==placeModel.seq)return;
+      if(model?.id!==identity){
+        // Several panels can request this large scene while it is decoding.
+        if(builtin&&!modelCache.has(identity)){
+          if(!kitLoading.has(identity))kitLoading.set(identity,api.simFile('builtin-model',identity).then(async data=>{
+            const geometry=await M().builtin(data.bytes,data.meta);
+            modelCache.set(identity,{id:identity,geometry,builtin,meta:data.meta});
+          }).finally(()=>kitLoading.delete(identity)));
+          await kitLoading.get(identity);if(seq!==placeModel.seq)return;
+        }
+        model=modelCache.get(identity)||null;
+        if(!model){
+          const data=await api.simFile('model-read',identity);if(seq!==placeModel.seq)return;
+          if(!data){if((imported?.name===window.DeckTestRobot?.NAME||PR()?.ofModel(imported))&&placeModel.retried!==identity){placeModel.missing=identity;return placeModel();}throw Error('The saved robot model is missing. Import it again.');}
+          const object=await M().fromGlb(data.bytes);if(seq!==placeModel.seq)return;
+          model={id:identity,geometry:object,builtin,meta:data.meta};modelCache.set(identity,model);
+        }
+      }
       if(seq!==placeModel.seq)return;const chassis=chassisFootprint(),key=JSON.stringify([meta,chassis,!!motion]),look=JSON.stringify([meta?.front,meta?.top,!!motion]);
       // The top-down picture is drawn again only when the model turns; a new chassis size only moves the hitbox.
       if(key!==model.placeKey){const current=model;
@@ -3170,7 +3216,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
         const {geometry,controller}=(motion&&current.motionModule)||current;
         if(current.renderGeometry!==geometry){current.renderGeometry=geometry;current.lite=undefined;}
         current.holder=M().place(geometry,meta,chassis,controller);current.picture=M().silhouette(current.holder,current.look===look?current.picture:null);current.look=look;current.placeKey=key;}
-    }catch(e){model=null;placeModel.lost=e.message;status('#start-status',e.message);}
+    }catch(e){if(seq!==placeModel.seq)return;model=null;placeModel.lost=e.message;status('#start-status',e.message);
+      if(api.web&&builtin)builtins.delete(builtin);}
     modelUi();draw();view3d?.setModel(fieldRig());
     // A setup whose CAD has not been traced yet (saved before this could, or a mechanism was removed): what powers what is
     // worked out once, by itself. Built-in test and preset robots come with theirs set.
@@ -3209,7 +3256,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(model.builtin==='strafer'&&!project.model){const part=key==='imu'&&p.kind==='controlHub'||key==='control'?'hub':key==='pinpoint'?'pinpoint':null;if(!part)return false;let has=false;h.traverse(o=>{if(o.isMesh&&o.userData.deckPart?.key===part)has=true;});return has;}
     return !!project.model&&p.from==='cad'&&!!p.part;}
   function modelUi(){
-    const meta=project.model,builtin=model?.builtin;$('#sim-model-box').hidden=!meta&&!builtin;$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin);
+    const meta=oldStarter()?null:project.model,builtin=model?.builtin;
+    if(api.web){
+      const missing=!builtin&&!meta&&(oldStarter()||project.robot.appearance==='strafer');
+      $('.sim-robot-cad').toggleAttribute('data-kit-missing',missing);
+      $('#sim-model-drop p').textContent=missing?'To show the original Starter Mecanum, drop strafer.glb.gz here or open a Torque setup saved with its CAD.':'Drop a CAD file here.';
+    }
+    $('#sim-model-box').hidden=!meta&&!builtin;$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin);
     $('#sim-model-credit').textContent=builtin?model.meta?.credit||'':meta?'Its moving parts, such as turrets, hoods, rollers and ramps, are found and checked in Setup → Mechanisms.':'Choose a bundled chassis or import your own.';
     // The Mechanisms page shows the same model with its parts marked.
     queueMicrotask(()=>{mechModel();runPaint();});
@@ -3220,7 +3273,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       $('#sim-model-preview').hidden=!!lost;$('#sim-model-help').hidden=!!lost;$('#sim-model-box .sim-side-assignments').hidden=!!lost;$('#sim-model-status').hidden=!!lost;}
     $('#sim-units-box').hidden=!!builtin||meta?.source==='step';$('#sim-model-units').value=meta?.units||'in';
     const s=model?.holder?.userData.size,name=meta?.name||model?.meta?.name||'Chassis';$('#sim-mesh-size').textContent=s?`${name}: ${s.length.toFixed(1)} × ${s.width.toFixed(1)} in, ${s.height.toFixed(1)} in tall.`:name;
-    if(model?.holder){if(!modelPreview){modelPreview=M().preview($('#sim-model-preview'),{onSide:side=>{selectedSide=side;for(const b of $$('[data-assign-side]'))b.disabled=!side;status('#sim-model-help','');}});modelPreview.pick?.(pickPart);}modelPreview.update(model.holder,chassisFootprint());}
+    if(model?.holder){if(!modelPreview){modelPreview=M().preview($('#sim-model-preview'),{onSide:side=>{selectedSide=side;for(const b of $$('[data-assign-side]'))b.disabled=!side;status('#sim-model-help','');}});modelPreview.pick?.(pickPart);}modelPreview.update(model.holder,chassisFootprint(),api.web&&builtin==='strafer'?starterView:null);}
     partsPanel();needsYou();
   }
   // ---- the CAD's parts: click one, say what it is (like a slicer's object list) ----------------------------
@@ -3309,6 +3362,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const began=Date.now();let ticking=null;
     importProgress=null;const reading=()=>{const t=Math.round((Date.now()-began)/1000),p=importProgress;importStatus(`Reading your robot… ${p?.stage==='read'?`${p.done} of ${p.total} pieces · `:p?.stage==='split'?'splitting the assembly · ':''}${t} s`,true);};
     try{await three();ticking=setInterval(reading,1000);reading();const result=await get();clearInterval(ticking);if(!result){importStatus('');return;}
+      if(result.kind==='kit'){
+        builtins.add(result.id);appearanceOptions();modelCache.delete(result.id);
+        model=null;useKit(result.id);await placeModel();reload();
+        importStatus(model?.builtin===result.id?'Loaded the original Starter Mecanum CAD.':placeModel.lost,false,true);
+        return;
+      }
       if(result.kind==='step')importStatus(`Merging ${result.parts} parts into one body…`,true);
       const body=await M().bodyFromImport(result),glb=await M().toGlb(body.geometry),stored=await api.simFile('model-save',{name:result.name||'robot.glb',bytes:glb});
       // Each named assembly (chassis, intake, shooter...) is kept as a part with its box, classified by its name.
@@ -3331,6 +3390,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const confirmStart=name=>new Promise(resolve=>{const d=$('#sim-start-confirm');$('#sim-start-confirm-file').textContent=name;d.returnValue='';
     d.addEventListener('close',()=>resolve(d.returnValue==='yes'),{once:true});d.showModal();$('#sim-start-no').focus();});
   const importConfirmed=async(file,options)=>{const name=file.split(/[\\/]/).pop();
+    if(api.web&&project.robotPreset==='startermecanum'&&!/\.gz$/i.test(name)&&!builtins.has('strafer')&&builtin(project.setupId))
+      return importStatus('Choose strafer.glb.gz for this demo. To import your own CAD, choose New robot.');
+    if(api.web&&/\.gz$/i.test(name)){
+      if(swerveDrive())return importStatus('Open a mecanum robot to use the Strafer CAD.');
+      if(oldStarter()||!project.model&&(project.robot.appearance==='strafer'||project.robotPreset==='startermecanum'))
+        return importModel(()=>api.simFile('model-drop',{file}),options);
+    }
     if(options?.ask!==false&&configured()){const a=await askMajor(`Import ${name}?`,`“${project.setupName}” is already set up${project.model?` with ${project.model.name}`:project.robotPreset?` as the ${MECH.PRESETS[project.robotPreset].name}`:''}. Make a new robot for this CAD, or replace this robot’s CAD with it.`,'Make a new robot');
       if(a==='cancel')return;if(a==='new'&&!await newSetup())return;}
     if(!await confirmStart(name))return importStatus('Import canceled. Export your CAD in the robot’s starting position, then import it again.');return importModel(()=>api.simFile('model-drop',{file}),options);};
@@ -3387,6 +3453,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const toBase64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=32768)s+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(s);};
   const fromBase64=text=>{const bin=atob(text),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return bytes;};
   async function packCad(data){
+    if(api.web)await assetsReady;
     if(project.model){let bytes=(await api.simFile('model-read',project.model.id).catch(()=>null))?.bytes;
       if(!bytes&&model?.id===project.model.id&&!model.builtin){await three();bytes=await M().toGlb(model.geometry);}
       if(!bytes)throw Error('This robot’s CAD file is missing on this computer, so it cannot go in the file. Import the CAD again, then save.');
@@ -3398,6 +3465,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Opening: the CAD is stored on this computer (an older file's re-encoded model gets a new id, so the rig follows it),
   // a kit chassis this build lacks is kept for it, and the device calibration replaces this computer's.
   async function unpackCad(raw,next){
+    if(api.web)await assetsReady;
     if(typeof raw.modelData==='string'&&raw.model){const stored=await api.simFile('model-save',{name:raw.model.name||'robot.glb',bytes:fromBase64(raw.modelData)});
       next.model=modelMeta({...raw.model,id:stored.id});if(next.kinematics?.model===raw.model.id)next.kinematics={...next.kinematics,model:stored.id};}
     const kit=raw.kitCad;if(kit&&typeof kit.data==='string'&&kitId(kit.id)&&!builtins.has(kit.id)){await api.simFile('kit-cache',{id:kit.id,bytes:fromBase64(kit.data),meta:kit.meta});builtins.add(kit.id);appearanceOptions();}}
@@ -3895,12 +3963,21 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(project.controller==='motionmodule')return k==='chassis'||wheelKeys().includes(item)?k:null;
     return item!=='controller'&&!SP().isBoard(item)?k:null;};
   let noCadOff=null;
-  function noCadSync(){const on=!!noCadItem()&&!podItem()&&!!mechPreview&&!$('#mech-model-box').hidden;if(on&&!noCadOff)noCadOff=mechPreview.onFrame(noCadMarks);else if(!on&&noCadOff){noCadOff();noCadOff=null;$('#mech-model-preview .sim-wheel-view')?.remove();}if(on)noCadMarks();}
+  function noCadSync(){
+    const on=!!noCadItem()&&!podItem()&&!!mechPreview&&!$('#mech-model-box').hidden;
+    if(on){noCadOff??=mechPreview.onFrame(noCadMarks);noCadMarks();return;}
+    // A student can select Chassis before the model finishes decoding. Stop
+    // both the draw callback and the flash timer when the real wheels arrive.
+    if(noCadOff||noCadLit){
+      noCadOff?.();noCadOff=null;clearTimeout(noCadLit?.timer);noCadLit=null;
+      $('#mech-model-preview .sim-wheel-view')?.remove();
+    }
+  }
   // A robot with no CAD flashes its marks as a CAD's parts do: the card's mark (Chassis: every one) in the accent, held, then
   // faded back by the marks' own transition (none under reduced motion, so it goes in one step).
   function noCadFlash(key){clearTimeout(noCadLit?.timer);noCadLit=key?{key}:null;noCadMarks();if(!key)return;const step=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-3'))||260;
     noCadLit.timer=setTimeout(()=>{noCadLit=null;noCadMarks();},4*step);}
-  function noCadMarks(){const host=$('#mech-model-preview .model-view');if(!host||!mechPreview)return;let el=host.querySelector('.sim-wheel-view');if(!el){el=document.createElement('div');el.className='sim-wheel-view';el.setAttribute('aria-hidden','true');host.append(el);}
+  function noCadMarks(){if(!noCadOff||model?.holder)return;const host=$('#mech-model-preview .model-view');if(!host||!mechPreview)return;let el=host.querySelector('.sim-wheel-view');if(!el){el=document.createElement('div');el.className='sim-wheel-view';el.setAttribute('aria-hidden','true');host.append(el);}
     const box=el.getBoundingClientRect(),f=chassisFootprint(),keys=wheelKeys(),open=(garagePick||'').slice(8),slot=k=>{const w=k.replace(/B$/,'').replace(/([A-Z])/g,' $1').toLowerCase(),x=/front/.test(w)?1:/back/.test(w)?-1:0,y=/left/.test(w)?1:/right/.test(w)?-1:0;return {x:x*(x>0?f.front:f.rear)*.75,y:y*f.half*.75};};
     while(el.children.length>keys.length)el.lastChild.remove();while(el.children.length<keys.length)el.append(document.createElement('span'));
     keys.forEach((k,i)=>{const at=project.robot.wheelPos?.[k]||slot(k),q=mechPreview.screenAt([at.x,at.y,0]),n=el.children[i];n.className=`sim-pod-mark-3d sim-wheel-mark${noCadLit&&(noCadLit.key==='chassis'||noCadLit.key===`chassis:${k}`)?' on':''}`;n.dataset.wheelMark=k;n.style.left=`${q.x-box.left}px`;n.style.top=`${q.y-box.top}px`;});}
@@ -4523,6 +4600,8 @@ r.sensorPlace=sp;
     const gone=hidden?`${hidden} part${hidden===1?' is':'s are'} hidden until you pick another item in the list. Press ${back} to bring back the last one.`:'';
     status('#mech-model-help',part!==null?`“${lookName(part)}” is selected. Press V to hide it, or Shift+V to hide its sub-assembly.${gone?' '+gone:''}`:gone||'Click a part to select it, then press V to hide it or Shift+V to hide its sub-assembly. Scroll to zoom in, and right-drag or Shift-drag to move the view.');}
   // The robot model with each part marked; "Place on model" picks a part's position by clicking it.
+  // Front and top of the installed Starter chassis, with the whole footprint in view.
+  const starterView={direction:[1,-.04,.92],distance:2.09};
   function mechModel(){
     const game=L().field==='biobuzz',show=(!!model?.holder||!!podItem()||!!noCadItem())&&setupStep==='mechanisms';$('#mech-model-box').hidden=!show;
     if(!show){mechPreview?.pick(null);joints.hide();return;}
@@ -4539,9 +4618,10 @@ r.sensorPlace=sp;
     // A robot with no CAD still shows its odometry seen from below while a pod's item is open: the outline, the axes, the
     // centre of rotation and a mark for each pod (podOverlay).
     if(!model?.holder){mechPreview.pick(null);mechPreview.update(null,chassisFootprint());podViewSync();noCadSync();return;}
+    noCadSync();
     // The model is fitted to the chassis (not the intakes), so parts are placed from the chassis edges.
     const f=chassisFootprint(),m=game&&project.mechanisms.enabled?project.mechanisms:{intakes:[],shooters:[]},r=project.robot,cx=(f.front-f.rear)/2,hl=r.length/2,hw=r.width/2,h=(model.holder.userData.size?.height||12)*.7;
-    mechPreview.update(mechRig(),chassisFootprint());mechPreview.explore?.(ownCad(),{onChange:lookSaid,group:lookGroup});
+    mechPreview.update(mechRig(),chassisFootprint(),api.web&&model.builtin==='strafer'?starterView:null);mechPreview.explore?.(ownCad(),{onChange:lookSaid,group:lookGroup});
     // Intakes: see-through green boxes at their real size. Shooters: dots (yellow pollen, red nectar, orange both).
     const normal={front:[1,0],back:[-1,0],left:[0,1],right:[0,-1]},marks=[],colors={pollen:0xf2d14b,nectar:0xe5484d,both:0xf2994a};
     for(const i of m.intakes)if(i.pickup==='rollers'&&i.column)marks.push({from:[i.column.a[0]+cx,i.column.a[1],i.column.a[2]],to:[i.column.b[0]+cx,i.column.b[1],i.column.b[2]],radius:i.column.d/2,color:0x49cbb3});

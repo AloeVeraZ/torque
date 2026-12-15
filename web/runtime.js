@@ -108,7 +108,7 @@ window.deck={
     try{await window.TorqueWorkspace?.flush();}catch{return {unsaved:true};}
   },
   remove:async id=>{robots.remove(id);render();await window.TorqueWorkspace?.flush();},
-  devicePhoto:async tag=>{const file=window.DeckDeviceArt.PHOTOS[tag]?.[2]?.file;return file?"assets/mechanisms/"+file:null;},
+  devicePhoto:async tag=>{const file=window.DeckDeviceArt.PHOTOS[tag]?.[2]?.file;return file?"assets/mechanisms/"+file:window.TorqueFiles.kitPhoto(tag);},
   open,openExternal:async address=>openTab(address),
   bounds:ignore,overlay:ignore,touchKeyboard:ignore,keepAwake,
   network:async()=>network,scan:async()=>[],fullscreen:()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(),

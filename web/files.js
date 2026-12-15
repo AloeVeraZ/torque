@@ -13,7 +13,7 @@
     'pp-open': ['pp json', 8 * MB],
     'robot-log-open': ['wpilog csv txt', 64 * MB],
     'java-open': ['java', 200 * 1024],
-    'model-pick': [['step','stp',...descriptions,...meshTypes].join(' '), maxModel]
+    'model-pick': [['step','stp',...descriptions,...meshTypes,'gz'].join(' '), maxModel]
   };
   const nameOf = path => String(path).split(/[\\/]/).pop();
   const ext = name => name.split('.').pop().toLowerCase();
@@ -203,6 +203,11 @@
     if (!selected) throw Error('Choose the robot file again.');
     const {file, selection} = selected, name = file.name, format = ext(name);
     checkSize(file, maxModel);
+    if (format === 'gz') {
+      const kit = await unpackStrafer(await bytesOf(file));
+      await cacheKit({id:'strafer', ...kit});
+      return {kind:'kit', id:'strafer'};
+    }
     if (format === 'step' || format === 'stp')
       return {kind:'step', name, ...await window.TorqueModel.convertStep(file)};
     if (meshTypes.includes(format)) return {kind:'mesh', name, format, bytes:await bytesOf(file)};
@@ -246,6 +251,74 @@
       ['string','number','boolean'].includes(typeof v) && String(v).length < 2000);
     await put('kit:' + id, {bytes, meta:Object.fromEntries(fields)});
     return {id};
+  }
+
+  // The same curated scene as the desktop bridge. Verify the compressed bytes
+  // before inflating so neither arbitrary archives nor ordinary CAD get treated
+  // as a kit with named wheels, a controller, a Pinpoint and pods.
+  async function unpackStrafer(compressed) {
+    const meta = window.TorqueStrafer;
+    if (!meta?.assetSha256.includes(await fingerprint(compressed)))
+      throw Error('Choose the original strafer.glb.gz from Torque or open a setup saved with its CAD.');
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return {bytes:await bytesOf(new Response(stream)), meta};
+  }
+  const kitPath = 'assets/robots/strafer.glb.gz';
+  const kitOptions = {mode:'same-origin', cache:'no-store', redirect:'error'};
+  const localKey = () => 'desktop-strafer:' + window.TorqueStrafer.assetSha256.at(-1);
+  let localCheck, loadingKit;
+  async function hasLocalKit() {
+    if (!window.TorqueStrafer || !['127.0.0.1','localhost'].includes(window.location?.hostname)) return false;
+    return localCheck ??= (async () => {
+      if (await storage('getKey',localKey()).catch(() => null)) return true;
+      const response = await fetch('./', {...kitOptions, method:'HEAD'});
+      return response.ok && response.headers.get('X-Torque-Kit') === 'strafer';
+    })().catch(() => false);
+  }
+  // Keep the checkout asset separate from a team's folder and the public
+  // service worker manifest. Offline restarts use the same verified bytes.
+  async function localKit() {
+    const key = localKey(), cached = await storage('get',key).catch(() => null);
+    if (cached) {
+      try { return await unpackStrafer(cached); }
+      catch { await storage('delete',key).catch(() => {}); }
+    }
+    const response = await fetch(kitPath,kitOptions);
+    if (!response.ok) throw Error('The local Strafer model is unavailable.');
+    const compressed = await bytesOf(response);
+    const kit = await unpackStrafer(compressed);
+    await storage('put',compressed,key).catch(() => {}); // Rendering also works with no spare browser storage.
+    return kit;
+  }
+  let pictures;
+  async function kitPhoto(tag) {
+    if (!await hasLocalKit()) return null;
+    pictures ??= (async () => {
+      const key = localKey() + ':photos';
+      const saved = await storage('get',key).catch(() => null);
+      if (saved) return saved;
+      const response = await fetch('assets/robots/strafer-photos.json',kitOptions);
+      if (!response.ok) return {};
+      const images = await response.json();
+      if (Object.keys(images).length) await storage('put',images,key).catch(() => {});
+      return images;
+    })().catch(() => ({}));
+    const url = (await pictures)[tag];
+    return /^data:image\/(jpeg|webp|png|avif);base64,/.test(url) ? url : null;
+  }
+  async function builtinKit() {
+    if (await hasLocalKit()) {
+      try { return await localKit(); }
+      catch (error) {
+        localCheck = Promise.resolve(false);
+        const saved = await get('kit:strafer');
+        if (saved) return saved;
+        throw error;
+      }
+    }
+    const saved = await get('kit:strafer');
+    if (!saved) throw Error('Open a setup saved with this robot’s CAD.');
+    return saved;
   }
 
   async function archive(name, entries) {
@@ -427,14 +500,12 @@
         const bytes = await get('model:' + data);
         return bytes ? {id:data,bytes} : null;
       }
-      case 'assets': return {robots:(workspace()?workspace().hasKit:await storage('getKey','kit:strafer')) ? ['strafer'] : [],
+      case 'assets': return {robots:await hasLocalKit() || (workspace()?workspace().hasKit:await storage('getKey','kit:strafer')) ? ['strafer'] : [],
         fields:{decode:false, biobuzz:false}};
       case 'kit-cache': return cacheKit(data);
-      case 'builtin-model': {
-        const kit = data === 'strafer' && await get('kit:strafer');
-        if (!kit) throw Error('Open a setup saved with this robot’s CAD.');
-        return kit;
-      }
+      case 'builtin-model':
+        if (data !== 'strafer') throw Error('Unknown bundled robot.');
+        return loadingKit ??= builtinKit().finally(() => { loadingKit = null; });
       case 'motionmodule-model': {
         const response = await fetch('assets/robots/components/motionmodule.glb.gz');
         if (!response.ok) throw Error('Could not load the MotionModule model.');
@@ -451,5 +522,5 @@
       default: throw Error('Unknown simulator file action.');
     }
   }
-  window.TorqueFiles = {simFile, simDropPath};
+  window.TorqueFiles = {simFile, simDropPath, kitPhoto};
 })();

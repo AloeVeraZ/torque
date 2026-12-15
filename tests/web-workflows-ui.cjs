@@ -36,6 +36,13 @@ fs.mkdirSync(results,{recursive:true});
     await setup('setup');assert.match((await download('[data-cfg=virtual-file]')).text,/front_left/);await shot('hubs');
     await setup('configure');await click('[data-ce-family=motor]');
     assert.equal(await page.inputValue('#ce-name-0'),'front_left');await shot('motors');
+    const tools=page.getByRole('button',{name:'Robot tools',exact:true});
+    assert.equal(await tools.getAttribute('aria-expanded'),'false');
+    await tools.press('ArrowDown');
+    assert.equal(await tools.getAttribute('aria-expanded'),'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await tools.getAttribute('aria-expanded'),'false');
+    await tools.click();
     await setup('debug');await visible('#cal-debug');await shot('debug');
     for(const tool of ['axon','swyft']){
       await setup(tool);await visible('[data-web-connect='+tool+']');await shot(tool);

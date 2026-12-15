@@ -102,8 +102,10 @@ fs.mkdirSync(results,{recursive:true});
       return [data.kind,data.triangles];
     },step.data.toString());
     assert.equal(mesh[0],'step');assert.ok(mesh[1]>0);
+    await click('#setup-tools-toggle');
     for(const kind of ['axon','swyft']){
       await click('#setup-tools [data-flow='+kind+']');
+      await page.locator('#setup-tools-toggle').waitFor();
       await page.locator('[data-web-connect='+kind+']').waitFor();await shot(kind);
     }
     await click('#calibrate-tab');await click('#cal-gate-sim');await page.locator('[data-sample-banner]:visible').first().waitFor();await shot('calibrate');

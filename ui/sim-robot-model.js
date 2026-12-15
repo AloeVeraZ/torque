@@ -565,7 +565,7 @@
     renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));box.append(renderer.domElement);
     const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,1,.5,2000);camera.up.set(0,0,1);
     const controls=new L.OrbitControls(camera,renderer.domElement);controls.enablePan=false;controls.enabled=!fixed;
-    const navigator=viewCube(cubeHost,(direction,side,home)=>{if(home&&exploring)controls.target.copy(homeTarget);look(direction);onSide?.(side);},{controls,orbit:(dx,dy)=>{orbitCamera(camera,controls,dx,dy);onSide?.(null);draw();}});
+    const navigator=viewCube(cubeHost,(direction,side,home)=>{if(home&&exploring)controls.target.copy(homeTarget);look(home?null:direction);onSide?.(side);},{controls,orbit:(dx,dy)=>{orbitCamera(camera,controls,dx,dy);onSide?.(null);draw();}});
     scene.add(new T.HemisphereLight(0xffffff,0x4b525c,2.3));const sun=new T.DirectionalLight(0xffffff,1.4);sun.position.set(40,-30,60);scene.add(sun);
     // bare: the robot alone, with no floor, grid or outline round it (General chassis tuning's view).
     if(!bare){const grid=new T.GridHelper(36,12,0x888888,0x888888);grid.rotation.x=Math.PI/2;grid.material.transparent=true;grid.material.opacity=.25;scene.add(grid);
@@ -581,9 +581,10 @@
     // Shown after being hidden, or its window or panel resized: draw at the new size.
     const sized=new ResizeObserver(()=>{if(fixedFit&&box.clientWidth&&box.clientHeight)fitBox(fixedFit.bounds,fixedFit.dir);draw();});sized.observe(box);
     // Straight up/down is degenerate for orbit controls, so top/bottom views tilt a hair.
-    function look(side){const d=Array.isArray(side)?[...side]:side==='top'?[-.02,0,1]:side==='bottom'?[-.02,0,-1]:SIDES[side]||[1,-1,.8];if(!d[0]&&!d[1])d[0]=-.0001;const dir=new T.Vector3(...d).normalize();
+    let homeView=null;
+    function look(side){const home=!side&&homeView;const d=home?[...home.direction]:Array.isArray(side)?[...side]:side==='top'?[-.02,0,1]:side==='bottom'?[-.02,0,-1]:SIDES[side]||[1,-1,.8];if(!d[0]&&!d[1])d[0]=-.0001;const dir=new T.Vector3(...d).normalize();
       const aspect=Math.max(.1,box.clientWidth/Math.max(1,box.clientHeight)),halfAngle=Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,aspect));
-      camera.position.copy(dir.multiplyScalar(radius*1.12/Math.sin(halfAngle))).add(controls.target);controls.update();draw();}
+      camera.position.copy(dir.multiplyScalar(radius*(home?.distance||1.12)/Math.sin(halfAngle))).add(controls.target);controls.update();draw();}
     // The view now, to put back later: where the camera is from what it looks at.
     const viewNow=()=>({offset:camera.position.clone().sub(controls.target).toArray(),target:controls.target.toArray()});
     // Turning the view to look from a direction (robot frame, from the target) or to a view kept by viewNow, the shortest
@@ -598,7 +599,8 @@
     // Looking at the robot from below, its front at the top of the view (a hair behind straight under it, as top and bottom views tilt).
     const fromBelow=()=>turnTo({dir:[.02,0,-1]});
     const turned=()=>!!turning;
-    function update(holder,footprint){
+    function update(holder,footprint,view=null){
+      if(view!==homeView){homeView=view;update.looked=false;}
       if(body){scene.remove(body);}body=holder?holder.clone():null;if(body)scene.add(body);
       if(outline){scene.remove(outline);outline.geometry.dispose();outline.material.dispose();outline=null;}
       if(!bare){

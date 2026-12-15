@@ -47,7 +47,10 @@ async function launch(args=process.argv.slice(2),stateDir=path.join(os.homedir()
     }
   }
   const port=Number(process.env.PORT||8787);
-  const server=serve(()=>root,port);
+  // Only the source checkout has the personal desktop kit handler.
+  const server=fs.existsSync(path.join(__dirname,'tools/web.cjs'))
+    ?require('./tools/web.cjs').serve(()=>root,port,{desktopKit:true})
+    :serve(()=>root,port);
   await require('node:events').once(server,'listening');
   console.log('Torque → http://127.0.0.1:'+server.address().port+'/torque/');
   console.log('Automatic website updates are '+(automatic?'on.':'off.'));

@@ -1,6 +1,9 @@
 import {setupCapabilities} from './capabilities.js';
 import {setupArchive} from './archive.js';
 import {setupPackages} from './updates.js';
+// runtime.js loads after the mechanism catalog and before app.js creates Setup.
+// Use the full picker and joint discovery in the browser.
+window.DeckMechanismTypes.CHASSIS_ONLY=false;
 const $=selector=>document.querySelector(selector);
 const hub=window.TorqueHub;
 export const offline=window.TorqueOffline;
@@ -48,7 +51,44 @@ export async function inspectUSB(reuse=true,expected){
     void usbLabel();
   }
 }
+function setupRobotTools(){
+  const page=$('[data-setup-page="mechanisms"]');
+  page.querySelector('.setup-task').innerHTML='Pick a part under Your robot to edit it.<span> Use + Add mechanism for moving parts such as an intake or a lift.</span>';
+  page.querySelector('.sim-mech-toolbar').before($('#mech-rail'));
+
+  // Keep the existing buttons and their handlers in the Setup navigation.
+  const tools=$('#setup-tools');
+  $('#sim-saved').insertAdjacentHTML('afterend',`<button type="button" id="setup-tools-toggle" class="text-button" aria-controls="setup-tools">
+    Robot tools<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-caret-down"/></svg></button>`);
+  const toggle=$('#setup-tools-toggle');
+  tools.removeAttribute('aria-label');
+  tools.setAttribute('aria-labelledby',toggle.id);
+  function expand(open){
+    tools.hidden=!open;
+    toggle.setAttribute('aria-expanded',String(open));
+  }
+  const selected=()=>tools.querySelector('[data-here]');
+  expand(!!selected());
+  toggle.onclick=()=>expand(tools.hidden);
+  toggle.onkeydown=event=>{
+    if(event.key!=='ArrowDown')return;
+    event.preventDefault();
+    expand(true);
+    (selected()||tools.querySelector('button:not([disabled])'))?.focus();
+  };
+  tools.addEventListener('keydown',event=>{
+    if(event.key!=='Escape')return;
+    event.preventDefault();
+    expand(false);
+    toggle.focus();
+  });
+  // A shortcut or restored session can open a tool without using this button.
+  new MutationObserver(()=>{if(selected())expand(true);})
+    .observe(tools,{subtree:true,attributes:true,attributeFilter:['data-here']});
+}
+
 export function setupBrowserUI({app}){
+  setupRobotTools();
   $('#welcome').insertAdjacentHTML('beforeend','<p class="hint" id="web-offline" role="status"></p>');
   document.body.insertAdjacentHTML('beforeend',`<dialog id="web-hub" aria-labelledby="web-hub-title"><h2 id="web-hub-title">USB details</h2><dl></dl><p role="status"></p>
     <details id="web-release" hidden><summary>Release the Hub from ADB</summary>

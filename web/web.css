@@ -4,6 +4,31 @@
   #web-welcome h1 {font-size:clamp(2rem,4vw,2.75rem);line-height:1.1;margin-bottom:1rem}
   #web-welcome p {color:var(--muted);margin-bottom:.75rem}
   #web-welcome a {color:var(--accent)}
+  /* Keep the actions within reach when the robot has enough parts to scroll. */
+  @media (min-width:861px) and (min-height:560px){
+    #sim-panel-setup [data-setup-page=mechanisms] .sim-garage {display:flex;flex-direction:column}
+    #sim-panel-setup #mech-rail {min-height:0;overflow-y:auto;overscroll-behavior:contain}
+    #sim-panel-setup .sim-garage .sim-mech-toolbar {flex:none}
+  }
+  /* The bar follows the robot into other views. Only Setup has robot tools.
+     Keep the toggle available when a programmer hides the other robot actions. */
+  #setup-view [data-preset=adjust] [data-kit-missing] .sim-cad-head .button-row {display:flex!important}
+  #setup-view [data-preset=adjust] [data-kit-missing] #sim-model-drop {display:block!important}
+  #setup-tools-toggle {display:none}
+  #setup-view #setup-tools-toggle,
+  #setup-view:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden])) .sim-setup-bar > #setup-tools-toggle {
+    display:inline-flex;align-items:center;gap:4px;flex:none;margin-inline-start:auto;white-space:nowrap;
+  }
+  #setup-tools-toggle[aria-expanded=true] .ui-icon {rotate:180deg}
+  @media (min-width:1101px){
+    #setup-view:not(:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden]))) #sim-saved.failed + #setup-tools-toggle {margin-inline-start:var(--space-4)}
+  }
+  @media (min-width:1181px){
+    #setup-view:not(:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden]))) #sim-saved + #setup-tools-toggle {margin-inline-start:var(--space-4)}
+  }
+  @media (max-width:1100px){
+    #setup-tools-toggle {grid-area:1 / 3;justify-self:end}
+  }
   body.web-loading > :not(#web-welcome) {visibility:hidden}
   #web-offline {max-width:26rem;margin:0}
   #web-maintenance p {margin:0 0 .75rem}

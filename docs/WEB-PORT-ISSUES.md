@@ -16,6 +16,37 @@ Use [the local preview](http://127.0.0.1:8787/torque/) for this round. The publi
 | Robot Wi-Fi | Record a network name on a saved robot. Copy the name and open that robot from the Wi-Fi menu. | Network selection remains in system settings. Torque never scans or joins a network from the tab. |
 | Updates and recovery | Stage a selected update package offline, compare SHA-256 and download it. Create or inspect a ZIP of local team files and retrieve individual files. | These workflows never install packages, read a Hub filesystem or restore firmware. The live driving and calibration restrictions below still apply. |
 
+## Starter Mecanum in Setup
+
+The older browser build generated a plate with two parts when the desktop kit was
+absent. Cloning that plate could also move the Control Hub and Pinpoint. The local
+build recognizes the generated file by its content ID. It restores the original
+assembly and corrects only the automatic locations from that plate. A team's own
+CAD with the same name, typed positions, clicked placements and extra joints stay
+in the project. The wheel finder also keeps one joint per drive wheel on repeated scans.
+
+The local checkout and the installed Torque 2.4.44 app had identical Strafer files.
+The uncompressed GLB has 93,431,940 bytes and SHA-256
+`2d025ea0748a83205c5d6bcfb527c99665c965af5caa4886c2ef45ed9f3f15c4`.
+Chrome returned that digest after import, cloning, saving and offline reopening.
+The original desktop CAD stays outside Git, the website bundle, the local ZIP and
+the guest driver port. [Load the original on another device](WEB.md#starter-mecanum-cad)
+using a private setup file or the verified kit archive.
+
+The installed desktop app showed **Add mechanism** and a **Robot tools** menu.
+The web view uses those controls with the newer branch's joint handling. Desktop
+builds retain their existing chassis-only setting. The selected theme, connected
+inputs and installed sensors affect the appearance. The local editor can use the
+six matching product thumbnails in `.cache/strafer-photos/`. Other devices use
+Torque's drawings when a photo is unavailable.
+
+This local CAD round passed 117 focused unit checks, six browser walkthroughs
+and three desktop walkthroughs. The clone walkthrough ran in both Chrome and
+bundled Chromium. It held back the model while opening Mechanisms, checked that
+temporary wheel markers disappeared and verified camera reset. An isolated copy
+of the older Pages build also opened a private JSON export carrying the same mesh.
+These checks used disposable profiles on this Mac with robot access blocked.
+
 ## Student recovery and deployment
 
 | Situation | Tested locally | Limit |

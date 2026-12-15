@@ -1,6 +1,10 @@
 import './files.js';
+import {strafer} from '../ui/assets/robots/catalog.json';
 import {openFolder,findRecovery} from './folder.js';
 import {offline} from './offline.js';
+
+// Only the desktop catalog entry travels with the app. Geometry stays on the device.
+window.TorqueStrafer=strafer;
 
 const $=s=>document.querySelector(s);
 const permission={mode:'readwrite'};
