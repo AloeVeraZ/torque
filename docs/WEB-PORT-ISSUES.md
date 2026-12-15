@@ -1,0 +1,70 @@
+# Torque web port issues
+
+[Open Torque](https://aloeveraz.github.io/torque/) in a current desktop Chromium browser.
+Wait for **Ready offline** before joining the robot network. Bookmark the address with its
+trailing slash. [The browser guide](WEB.md) covers files, offline use and supported workflows.
+
+## When the Hub is busy
+
+Chrome could see the Control Hub v1.0 (`2207:0011`) but could not claim its ADB interface.
+On the Mac used for this check, a background ADB server from REV Hardware Client held that
+interface. Closing a visible window can leave the service running. I released only that
+device from the local ADB server and left it detached for Chrome. I did not stop the server.
+
+1. Close other Torque tabs, REV Hardware Client and Android Studio. Use **Drive → Check USB**
+   and select the Control Hub. The public site needs its own permission even if localhost
+   already has access. With exactly one previously allowed Hub, click **Check connected Hub**.
+2. If the message says another app has the cable, expand **Release the Hub from ADB**.
+   For an existing [ADB installation using libusb](https://android.googlesource.com/platform/packages/modules/adb/%2Bshow/refs/heads/main/docs/user/adb.1.md),
+   `adb devices -l` lists each transport. Match the Hub to its current transport ID.
+   Use `adb -t ID detach` with that number to release just this device. Another app may
+   take it again on reconnect. Use `adb -t ID attach` to hand it back to that server.
+   These optional commands run on the computer. Torque runs without a companion service.
+3. Click **Try again**. Chrome can retry a claim, but cannot evict a native driver or process.
+   If the chooser is empty, check for a USB data cable, browser permission, device policy
+   and the [platform's USB driver requirements](https://developer.chrome.com/docs/capabilities/build-for-webusb).
+   For multiple Hubs use **Choose another Hub**. A blocked permission, disconnected cable,
+   authentication request and busy interface have different messages.
+
+Chrome on this Mac read **Hub OS 1.1.6, Android 7.1.2 and Robot Controller 12.0** through the
+local web build. The connection closed after the read. These values describe this one device. The published origin was tested with simulated USB.
+The web client sends a fixed version query, never an authorization key or a user-supplied command.
+
+## What still differs from desktop Torque
+
+| Task | Current browser behavior and limits |
+| --- | --- |
+| Browser and OS | Chrome on macOS was exercised. Other desktop Chromium browsers, Windows, Linux and managed ChromeOS are targets. Their hardware access is unverified. ChromeOS administrators can restrict access. Safari, Firefox and mobile browsers get the compatibility page. |
+| USB discovery | [WebUSB](https://developer.chrome.com/docs/capabilities/usb) requires permission per origin. Torque recognizes an allowed Control Hub and checks versions on request. It does not open arbitrary Android devices, claim every USB device or bypass authorization. |
+| Wi-Fi and robot pages | Join Wi-Fi in system settings. The [network information API](https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/type) cannot enumerate nearby networks. **Program & Manage** opens the Hub console in another tab. An opened tab does not confirm a working connection. Browser [local network access](https://developer.chrome.com/blog/local-network-access), CORS, mixed content or popup policy can stop local camera and robot requests. |
+| Driver Station and live calibration | FTC Robocol uses raw UDP. Chrome limits [Direct Sockets](https://developer.chrome.com/docs/iwa/direct-sockets) to installed Isolated Web Apps. The desktop USB route also installs and runs a relay. Use a Driver Station for driving. Live robot calibration, Debug, actuator commands, automatic configuration and deployment are unavailable in this web build. |
+| Hub updates, backup and recovery | **Drive → Hub updates and backups** links to FIRST and REV instructions for OS, firmware, the Robot Controller app and backups. The Hub's console handles supported updates. Torque cannot flash a Hub, restore a complete backup or recover a Hub that cannot boot. A local project or FTC XML export covers only that data. [Update and backup references](WEB.md#updates-backup-and-recovery) |
+| Other hardware | Axon uses [WebHID](https://developer.chrome.com/docs/capabilities/hid) and SWYFT uses [Web Serial](https://developer.chrome.com/docs/capabilities/serial). The programmer tests use simulators. Physical programmers, servos, gamepads and cameras still need verification on the target computers. A browser tab can be suspended or closed. A software stop is not guaranteed. Axon firmware recovery and Hub Servo Test are unavailable. |
+| Projects and code | Offline simulation, editing and file exports run locally. The web app cannot compile and run arbitrary team Java or Python projects, deploy them to the Hub or run desktop helpers. MotionModule hardware edits are file-based. Production mechanism setup retains the desktop chassis-only restriction. Bundled product photos work offline. The desktop's online product-photo fetcher is absent. |
+| Storage and updates | Browser data belongs to the site and profile. Localhost and GitHub Pages have separate storage. Other pages on the same GitHub Pages origin share origin-level permissions and storage. Save a file before clearing browser data. If a file or exported class name changed outside Torque, reopen or export it again. An older automatic export may need a fresh manual export to establish its file hash. Close all Torque tabs before reopening the updated app. |
+
+## Desktop test incident
+
+The initial Electron test guard disabled physical ADB and MotionModule connections but missed
+FTC Wi-Fi. While the Mac was on the Hub network, desktop test copies automatically contacted
+the Hub beyond the authorized USB details and versions. Local logs across 28 test profiles
+recorded **13 automatic Drive opens, 22 Setup connections and 10 scan attempts**. The logs
+record attempts without establishing success. I found no log confirmation of a write,
+installation, restart or movement. Those logs cannot rule them out. I stopped the affected
+tests and did not reconnect to the real Hub to investigate.
+
+The desktop test harness now suppresses network discovery, blocks non-loopback TCP and UDP
+connections and filters Electron requests. It disables physical programmer transports and
+uses local product-photo fixtures. The guard test replaces the network calls with spies before
+testing simulated Hub addresses. Subsequent test copies used the guard and loopback fixtures.
+The deployed web app does not ship the desktop test runner.
+
+## Verification on December 14, 2026
+
+- The public deployment is [site commit 34a707f](https://github.com/AloeVeraZ/AloeVeraZ.github.io/commit/34a707fe6b11f372887cf0acf46c0afe58cc9178). All 219 staged files matched the build. The public HTML, runtime and service worker matched the local files.
+- Chrome passed the local and hosted walkthroughs. These cover unsupported browser routing with a simulated Safari identifier, updates, USB permission denial, busy-to-released retry, keyboard controls, project save and reopen, XML and STEP import, simulated calibration, a route run, video editing, path and Java export and MotionModule file edits.
+- A separate Chrome restart test saved a robot, closed the full browser and reopened the bookmark offline. The robot and 218 cache entries persisted on both origins. The local test also stopped the preview server.
+- `npm test` passed 1,834 of 1,838 checks with zero failures. The four skips cover private Axon firmware and key material, two Windows-only helper cases and the helper build check. All 38 browser unit tests passed.
+- All 79 standalone desktop UI and integration scripts passed on guarded reruns. USB and Wi-Fi sessions used simulations or loopback. The camera test for manual approval holds the independent automatic Debug process off. Dedicated automatic Debug tests ran separately. The Save Flow test checks that the initial build only lists the program, before the automatic session starts. The mechanisms warning test enables the full mechanism fixture to exercise that deferred screen.
+- Design checks passed across 80 screen and theme combinations. Layout passed 192 cases in each of the standard and OpenDyslexic runs. Window fit passed.
+- The installer bootstrap and Linux updater shell fixtures passed on macOS. The Windows updater scripts return immediately on macOS. A Windows PowerShell environment, Steam Deck installer and matching pair of release and app-update packages were unavailable. No release install or hardware update was attempted.
