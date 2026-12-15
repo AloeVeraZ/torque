@@ -1,16 +1,16 @@
 # Torque web port issues
 
-[Open Torque](https://aloeveraz.github.io/torque/) in a current desktop Chromium browser.
+[Open Torque](https://aloeveraz.github.io/torque/) in a Chromium browser on desktop or Android, or in Safari on iPhone or iPad.
 Wait for **Ready offline** before joining the robot network. Bookmark the address with its
 trailing slash. [The browser guide](WEB.md) covers files, offline use and supported workflows.
 
-## Current local build
+## Current web app
 
-Use [the local preview](http://127.0.0.1:8787/torque/) for this round. The public site still runs the previous build. [First start and folder recovery](WEB.md#first-start-and-offline-use) describes the local controls.
+[AloeVeraZ/torque](https://github.com/AloeVeraZ/torque) publishes the website from its own `main` branch. The public address stays the same. Reopen the same bookmark with the same browser profile to keep using saved robots. The [optional local download](WEB.md#optional-download) uses a separate storage location.
 
 ### Mobile and browser storage
 
-- iPhone and iPad Safari and Android Chromium can open the web app. The preview address is local to this computer. A phone needs the updated build on HTTPS.
+- On a phone, use the [HTTPS site](https://aloeveraz.github.io/torque/). A computer’s localhost address works only on that computer.
 - On browsers without a folder picker, **Open file…** imports a saved robot and **Opt out** starts without one. Autosaves stay in the browser. [Back up to Files](WEB.md#on-a-phone-or-tablet) before clearing site data or restarting. USB checks appear only where [WebUSB](https://developer.mozilla.org/en-US/docs/Web/API/WebUSB_API) is available.
 - **⋮ → Restart** replaces the web menu's manual update controls. **OK** clears Torque's browser data from all sessions for this site and forgets the chosen folder. Other open Torque tabs can block the reset. Background app updates continue automatically.
 - In Setup, the step number and name turn red together for a blocking error. Amber means you can continue, for example while a wheel still needs offsets.
@@ -18,7 +18,7 @@ Use [the local preview](http://127.0.0.1:8787/torque/) for this round. The publi
 
 ### Browser capabilities
 
-| Issue | Local change | Remaining boundary |
+| Issue | Browser behavior | Remaining limits |
 | --- | --- | --- |
 | Installing and reopening | The app downloads to Chrome’s offline cache on first launch. Each startup checks for missing assets and repairs them when online. | Chrome can evict the cache. Existing cached files are checked for presence. SHA-256 checks run on downloads. |
 | Keeping robot data on disk | Choose a folder once. Torque checks its JSON and referenced models before starting. Changes are saved there, with a recovery download on conflicts. | Chrome can require a renewed permission. Browser storage is an explicit fallback. Existing browser copies remain separate. |
@@ -48,9 +48,9 @@ The server can be current while Chrome still runs a previous offline copy.
 ### Restoring the model
 
 The older browser build generated a plate with two parts when the desktop kit was
-absent. Cloning that plate could also move the Control Hub and Pinpoint. The local
-build recognizes the generated file by its content ID. It restores the original
-assembly and corrects only the automatic locations from that plate. A team's own
+absent. Cloning that plate could also move the Control Hub and Pinpoint. Torque
+recognizes the generated file by its content ID. Once the original kit is available,
+it restores the assembly and corrects only the automatic locations from that plate. A team's own
 CAD with the same name, typed positions, clicked placements and extra joints stay
 in the project. The wheel finder also keeps one joint per drive wheel on repeated scans.
 
@@ -91,13 +91,13 @@ These checks used disposable profiles on this Mac with robot access blocked.
 | Another tab opens | The original tab keeps its place. Changed files block stale writes. An interrupted save can be kept or discarded explicitly. | A student may need to choose which copy to keep. |
 | Browser storage is full or unreadable | Torque shows a warning and offers a project download. Releasing space and retrying saved the changes. The original damaged browser project remained available for download. | Browser-only storage can be cleared by school policy. Folder mode needs an operating system grant. |
 | A bad file is opened | Malformed or incomplete projects no longer create a blank robot. Version 1 import, offline edits, setup switching and restoration of a ZIP into a fresh profile passed. | Unreadable or missing CAD still needs a good copy. |
-| The site changes | A two-build Chrome test waited for the editor, an open dialog and a second tab before activating the new build on idle Drive. | Older site versions may require closing all Torque tabs once. Publishing needs the website repository secret described in [the guide](WEB.md#publishing-from-main). |
+| The site changes | A two-build Chrome test waited for the editor, an open dialog and a second tab before activating the new build on idle Drive. | Older site versions may require closing all Torque tabs once. Check the [Pages deployment](https://github.com/AloeVeraZ/torque/actions/workflows/web.yml) if no update arrives. |
 | A team downloads Torque | A test downloaded the ZIP from Settings, extracted it and launched the editor with `node start.cjs` in a clean folder. A simulated release verified opt-in, restart and opt-out. | Node.js 24 or newer is required for hosting. Only browser assets update automatically. For host changes, replace the ZIP. |
 | A guest drives | A loopback HTTPS test approved a guest, ran a simulated TeleOp and stopped it on controller loss and host revocation. Tests rejected stale commands, wrong origins, expired tickets and autonomous modes. | No router, public certificate, actual internet link or physical robot was tested. Lost packets can prevent a physical stop. Read [the supervised hosting instructions](REMOTE-ACCESS.md). |
 
 The local run passed **123 checks in 21 web and isolation unit suites, 13 browser walkthroughs and 59 related FTC, TeleOp, autonomous export and release checks**. Chrome, bundled Chromium and an embedded Chromium window ran locally. Firefox and WebKit were checked for the unsupported-browser page. Mobile identifiers, gamepads, device access and picker choices were simulated. A Chromebook-sized window was tested on macOS. Real Windows, Linux, ChromeOS, Edge, Brave and Safari installations were outside this run.
 
-The web workflow and local packaging steps were exercised with temporary files. No GitHub workflow was dispatched, no site or release was published and no router configuration was changed.
+The local packaging tests used temporary files and left router settings unchanged. See [publishing from main](WEB.md#publishing-from-main) for the deployment process.
 
 ## When the Hub is busy
 
@@ -156,7 +156,7 @@ The deployed web app does not ship the desktop test runner.
 
 ## Earlier published build verification on December 14, 2026
 
-- The public deployment is [site commit 34a707f](https://github.com/AloeVeraZ/AloeVeraZ.github.io/commit/34a707fe6b11f372887cf0acf46c0afe58cc9178). All 219 staged files matched the build. The public HTML, runtime and service worker matched the local files.
+- The earlier deployment used site commit `34a707f`. All 219 staged files matched that build. The public HTML, runtime and service worker matched the local files.
 - Chrome passed the local and hosted walkthroughs. These cover unsupported browser routing with a simulated Safari identifier, updates, USB permission denial, busy-to-released retry, keyboard controls, project save and reopen, XML and STEP import, simulated calibration, a route run, video editing, path and Java export and MotionModule file edits.
 - A separate Chrome restart test saved a robot, closed the full browser and reopened the bookmark offline. The robot and 218 cache entries persisted on both origins. The local test also stopped the preview server.
 - `npm test` passed 1,834 of 1,838 checks with zero failures. The four skips cover private Axon firmware and key material, two Windows-only helper cases and the helper build check. All 38 browser unit tests passed.

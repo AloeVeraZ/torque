@@ -13,6 +13,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   validate:
+    # Publishing the website must never create a desktop tag or release.
+    if: github.repository != 'AloeVeraZ/torque'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}

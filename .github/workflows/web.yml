@@ -3,68 +3,65 @@ name: Publish Torque website
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# Finish an active deployment and keep the latest queued push.
+concurrency:
+  group: torque-pages
+  cancel-in-progress: false
+
 jobs:
-  publish:
-    if: github.repository == 'AloeVeraZ/Torque-RobotController' && github.ref == 'refs/heads/main' && !github.event.deleted
+  build:
+    if: github.repository == 'AloeVeraZ/torque' && github.ref == 'refs/heads/main' && !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          path: source
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - name: Build the public site and local download
-        working-directory: source
         run: |
           npm run prepare:web
-          npm run build:web
-          node tools/package-web.cjs
+          npm run package:web
+      - name: Check browser code and public files
+        run: |
           node --test --test-concurrency=2 tests/web-*.test.cjs tests/test-isolation.test.cjs
-      - name: Check out the website
-        uses: actions/checkout@v4
+          node tools/publish-web.cjs
+      # GitHub Pages supplies /torque/ from the repository name.
+      - uses: actions/upload-pages-artifact@v5
         with:
-          repository: AloeVeraZ/AloeVeraZ.github.io
-          ref: main
-          path: website
-          token: ${{ secrets.TORQUE_SITE_TOKEN }}
-      - name: Publish only the Torque directory
-        shell: bash
-        working-directory: website
+          path: dist/web/torque
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Skip builds superseded by a newer main commit
+        id: source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          current_source() {
-            local latest
-            latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-            if [[ "$latest" != "$GITHUB_SHA" ]]; then
-              echo "A newer main commit superseded this build."
-              exit 0
-            fi
-          }
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          # Rebuild the site commit on the latest website tip after a concurrent
-          # edit. Never force-push or merge an old generated directory.
-          for attempt in 1 2 3; do
-            current_source
-            git fetch --no-tags --depth=1 origin refs/heads/main
-            git switch --detach FETCH_HEAD
-            node ../source/tools/publish-web.cjs
-            if git diff --cached --quiet -- torque; then
-              echo "The website already has these files."
-              exit 0
-            fi
-            git commit -m "Publish Torque from $GITHUB_SHA" -- torque
-            current_source
-            if git push origin HEAD:refs/heads/main; then exit 0; fi
-          done
-          echo "::error::Could not publish Torque to the website."
-          exit 1
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "A newer main commit superseded this build."
+          fi
+      - name: Deploy Torque to GitHub Pages
+        if: steps.source.outputs.current == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v5

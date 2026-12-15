@@ -6,11 +6,13 @@
 
 [Watch the whole run](docs/media/robot-run-full.mp4), saved from Torque's own video editor.
 
-## Use Torque in Chrome
+## Use Torque in a browser
 
-[Open Torque](https://aloeveraz.github.io/torque/) on a desktop Chromium browser. Choose your robot folder and wait for **Ready offline**. The site downloads its own browser files. Projects stay on the computer. New website builds follow `main` and install when it is safe to reload.
+[Open Torque](https://aloeveraz.github.io/torque/) in Chrome or another Chromium browser on desktop or Android, or in Safari on iPhone or iPad. Wait for **Ready offline** before switching to the robot’s Wi-Fi.
 
-The local testing build also supports iPhone and iPad Safari and Android Chromium browsers. See [mobile storage and backups](docs/WEB.md#on-a-phone-or-tablet) before using **⋮ → Restart**.
+Select **Choose robot folder** to save to a folder on your device. If your browser offers **Open file…** instead, you can import a saved robot. **Opt out** keeps your work in the browser. [Back up your robot](docs/WEB.md#on-a-phone-or-tablet) before using **⋮ → Restart**, which clears Torque’s browser data.
+
+The [Torque web project](https://github.com/AloeVeraZ/torque) publishes the site automatically from `main`. See the [browser guide](docs/WEB.md) for chassis setup, offline simulation, exports and hardware limits.
 
 ## Optional local download
 
@@ -25,6 +27,8 @@ Open [Torque on this computer](http://127.0.0.1:8787/torque/). Use `node start.c
 For supervised practice, the computer beside the robot can [host an invited driver](docs/REMOTE-ACCESS.md) on a separate HTTPS port. Sharing is off by default. The browser-only site never opens a router port. See [browser features and limits](docs/WEB.md) and [publishing from main](docs/WEB.md#publishing-from-main).
 
 ## Install the desktop app
+
+The [desktop project](https://github.com/AloeVeraZ/Torque-RobotController) publishes its installers separately. The feature walkthroughs below describe the desktop app.
 
 **Windows:** open PowerShell, paste this and press Enter.
 
@@ -121,9 +125,9 @@ Pick a theme for Torque and another for the FTC Driver Station in **⋮ → Sett
 
 ## Updating
 
-Open **⋮ → Updates → Check for updates**. Your saved robots and settings are kept.
+The website checks for new versions automatically. After saving, leave one Torque tab idle on **Drive** to let it apply a pending update.
 
-You can also switch to the **Testing** channel there to try new features early.
+In the desktop app, open **⋮ → Updates → Check for updates**. Your saved robots and settings are kept. You can also switch to the **Testing** channel there to try new features early.
 
 ## Good to know
 
