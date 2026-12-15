@@ -91,8 +91,11 @@ function renderLibrary(force=false){
   const connect=r=>void task(()=>state.url&&state.robot?.id===r.id?showPage('drive'):openRobot({id:r.id}));
   $('#recent-robots').replaceChildren(...recents.map(r=>{
     const button=el('button','recent-robot'),network=r.ssid||hostOf(r.url),current=state.url&&state.robot?.id===r.id;
-    button.type='button';button.title=r.name+' · '+r.url;button.setAttribute('aria-label',(current?'Back to ':'Connect to ')+r.name+' · '+network);
-    button.append(el('strong','',r.name),el('small','',network),el('span','',current?'Resume':'Connect'));button.onclick=()=>connect(r);return button;
+    const detail=network&&network!==r.name?network:'';
+    button.type='button';button.title=r.name+' · '+r.url;button.setAttribute('aria-label',(current?'Back to ':'Connect to ')+r.name+(detail?' · '+detail:''));
+    button.append(el('strong','',r.name));
+    if(detail)button.append(el('small','',detail));
+    button.append(el('span','',current?'Resume':'Connect'));button.onclick=()=>connect(r);return button;
   }));
   $('#recent-empty').hidden=recents.length>0;
   // A row arrives once: drawn again (a save, a new Wi-Fi), it stays where it is instead of rising in a second time.
@@ -122,7 +125,16 @@ function render(next){
   $('#robots-page').hidden=!state.url;$('#connect-back').hidden=!(state.page==='connect'&&state.url&&!state.error);$('#connect-back-text').textContent=`${state.title||'Your robot'} is still connected.`;$('#simulation-view').hidden=state.page!=='simulation';$('#calibrate-view').hidden=state.page!=='calibrate';$('#setup-view').hidden=state.page!=='setup';$('#export-view').hidden=state.page!=='export';simulation.activate(state.page==='simulation');simulation.calibrate(state.page==='calibrate');simulation.setup(state.page==='setup');simulation.exporting(state.page==='export');$('#drive-tab').classList.toggle('active',state.page==='drive'||state.page==='connect');$('#simulate-tab').classList.toggle('active',state.page==='simulation');$('#robot-setup-tab').classList.toggle('active',state.page==='setup');$('#robot-setup-tab').setAttribute('aria-current',state.page==='setup'?'page':'false');$('#calibrate-tab').classList.toggle('active',state.page==='calibrate');$('#calibrate-tab').setAttribute('aria-current',state.page==='calibrate'?'page':'false');$('#export-tab').classList.toggle('active',state.page==='export');$('#export-tab').setAttribute('aria-current',state.page==='export'?'page':'false');$('#menu-settings').setAttribute('aria-current',state.page==='settings'?'page':'false');const displayUrl=state.url||'No robot open';if($('#current-url').textContent!==displayUrl)$('#current-url').textContent=displayUrl;$('#drive-tab').setAttribute('aria-current',state.page==='drive'||state.page==='connect'?'page':'false');$('#simulate-tab').setAttribute('aria-current',state.page==='simulation'?'page':'false');$('#page-status').dataset.kind=state.error?'error':'loading';$('#robot-title').textContent=state.title||'Ready to connect';$('#page-dot').className=`dot${state.error?' error':state.robot&&!state.loading?' live':''}`;$('#close-page').hidden=!state.url;$('#manager-close').hidden=!state.manager;$('#view-kind').textContent=state.kind==='ftc'?(state.manager?'Program & Manage · on the robot':'FTC Driver Station'):'Robot web UI';$('#drive-view').classList.toggle('station-view',state.kind==='ftc'&&!state.manager&&!!state.url&&!state.loading&&!state.error);$('#back').disabled=!state.url;$('#reload').disabled=!state.url;$('#page-status').hidden=!state.loading&&!state.error;$('#page-status-title').textContent=state.error?(state.recovering?'Robot connection paused':'Robot page unavailable'):'Opening robot…';$('#page-status-message').textContent=state.error||state.url;$('#retry').hidden=!state.error;$('#error-settings').hidden=!state.error;renderLibrary();renderExtras();sendStationLook();if(state.page==='settings')renderThemes();void bounds();}
 function bounds(){if(state.page!=='drive'||state.robotFullscreen)return Promise.resolve();const r=$('#robot-mount').getBoundingClientRect();return api.bounds({x:r.x,y:r.y,width:r.width,height:r.height}).catch(()=>{});}
 $('#drive-tab').onclick=()=>showPage('drive');$('#robot-setup-tab').onclick=()=>showPage('setup');$('#calibrate-tab').onclick=()=>showPage('calibrate');$('#simulate-tab').onclick=()=>showPage('simulation');$('#export-tab').onclick=()=>showPage('export');for(const b of document.querySelectorAll('[data-flow]'))b.onclick=()=>{simulation.flow(b.dataset.flow);showPage(simulation.pageOf(b.dataset.flow));};$('#network-chip').onclick=()=>$('#wifi-popover').hidden?openWifiPicker():closeWifiPicker();$('#robots-page').onclick=()=>showPage('connect');$('#connect-back-button').onclick=()=>showPage('drive');
-$('#more').onclick=()=>setMenu($('#menu').hidden);$('#menu-settings').onclick=()=>showPage('settings');$('#menu-updates').onclick=()=>void task(showUpdates);$('#menu-library').onclick=showRobotLibrary;$('#manage-robots').onclick=showRobotLibrary;$('#menu-shortcuts').onclick=()=>openInfo('#shortcuts-dialog');$('#menu-credits').onclick=()=>openInfo('#credits-dialog');$('#menu-fullscreen').onclick=()=>void task(async()=>{await api.fullscreen();setMenu(false);});$('#menu-quit').onclick=()=>void api.quit();
+$('#more').onclick=()=>setMenu($('#menu').hidden);$('#menu-settings').onclick=()=>showPage('settings');$('#menu-updates').onclick=()=>void task(showUpdates);$('#menu-library').onclick=showRobotLibrary;$('#manage-robots').onclick=showRobotLibrary;$('#menu-shortcuts').onclick=()=>openInfo('#shortcuts-dialog');$('#menu-credits').onclick=()=>openInfo('#credits-dialog');
+$('#menu-fullscreen').onclick=()=>void task(async()=>{
+  setMenu(false);
+  try{await api.fullscreen();}
+  catch(error){
+    if(!api.web)throw error;
+    toast('The browser blocked full screen. Try the full screen option in your browser menu.');
+  }
+});
+$('#menu-quit').onclick=()=>void api.quit();
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu')&&!e.target.closest('#more'))setMenu(false);});
 $('#menu').addEventListener('keydown',event=>{
   if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
@@ -294,8 +306,13 @@ $('#update-testing').onclick=()=>{if(selectedChannel==='testing')return;resetUpd
 $('#testing-confirm').onclick=()=>void switchChannel('testing',true);$('#testing-cancel').onclick=()=>{$('#testing-warning').hidden=true;$('#update-check').disabled=false;$('#update-main').focus();};
 
 // Preferences stay on this device: theme, keep-awake, on-screen keyboard and shortcut labels.
-let settingsSection='appearance';
+const savedSection=api.resume?.read()?.settingsSection;
+let settingsSection=Array.from(document.querySelectorAll('[data-settings-section]')).some(button=>button.dataset.settingsSection===savedSection)?savedSection:'appearance';
 function showSettingsSection(section){
+  if(section!==settingsSection){
+    api.resume?.write({settingsSection:section});
+    $('#settings-view').scrollTop=0;
+  }
   settingsSection=section;
   for(const button of document.querySelectorAll('[data-settings-section]'))button.setAttribute('aria-pressed',String(button.dataset.settingsSection===section));
   for(const panel of document.querySelectorAll('[data-settings-panel]'))panel.hidden=panel.dataset.settingsPanel!==section;
@@ -313,8 +330,10 @@ const setMode=mode=>{prefs.set('deck-theme',mode);applyTheme(mode);};
 $('#theme-cycle').onclick=()=>setMode({system:'light',light:'dark',dark:'system'}[$('#theme-cycle').dataset.mode]);
 for(const b of document.querySelectorAll('#mode-pick [data-mode]'))b.onclick=()=>setMode(b.dataset.mode);
 applyTheme(prefs.get('deck-theme','system'));
-const sendKeepAwake=()=>void api.keepAwake?.($('#keep-awake').checked).catch(()=>{});
-$('#keep-awake').checked=prefs.get('deck-keep-awake','on')!=='off';$('#keep-awake').onchange=()=>{prefs.set('deck-keep-awake',$('#keep-awake').checked?'on':'off');sendKeepAwake();};sendKeepAwake();
+const sendKeepAwake=(requested=false)=>void api.keepAwake?.($('#keep-awake').checked).catch(()=>{
+  if(api.web&&requested&&$('#keep-awake').checked)toast('The browser couldn’t keep the screen awake. Check your device’s power settings.');
+});
+$('#keep-awake').checked=prefs.get('deck-keep-awake','on')!=='off';$('#keep-awake').onchange=()=>{prefs.set('deck-keep-awake',$('#keep-awake').checked?'on':'off');sendKeepAwake(true);};sendKeepAwake();
 const syncKeyboardMenu=()=>$('#menu-keyboard').setAttribute('aria-checked',String($('#touch-keyboard-auto').checked));
 $('#menu-keyboard').onclick=()=>{$('#touch-keyboard-auto').checked=!$('#touch-keyboard-auto').checked;$('#touch-keyboard-auto').onchange();};
 // Reduce motion (ui/motion.js): the menu's tick box and Simulate → Video editor's show the one switch.

@@ -1,10 +1,12 @@
 // The renderer uses the same interface as Electron. All persistent data stays on this device.
 import {RobotAddresses,normalizeUrl} from '../src/robot-addresses.cjs';
 import * as geometry from '../src/sim-geometry.cjs';
+import {createResume} from './resume.js';
 import {setupNetwork} from './network.js';
 import {controllers} from './controllers.js';
 import {setupBrowserUI,inspectUSB,offline,programmerButton} from './screen.js';
 
+const resume=createResume(window.TorqueWorkspace?.id);
 const robotStorage=window.TorqueWorkspace?.storage||localStorage;
 const read=(key,fallback)=>{try{return JSON.parse(robotStorage.getItem('torque-web:'+key))??fallback;}catch{return fallback;}};
 const write=(key,data)=>robotStorage.setItem('torque-web:'+key,JSON.stringify(data));
@@ -13,7 +15,13 @@ const hardware={model:'Chromium browser',platform:'web',display:{width:screen.wi
 const network={native:false,connected:false,ssid:''};
 class BrowserRobots extends RobotAddresses {
   constructor(){super();const saved=read('robots',null);if(Array.isArray(saved?.robots))this.data=saved;}
-  save(){write('robots',this.data);}
+  save(){
+    try{write('robots',this.data);}
+    catch(e){
+      this.data=read('robots',null)||{version:2,robots:[],lastId:null};
+      throw e.name==='QuotaExceededError'?Error('There is no room to save this robot. Free space in this browser or choose a robot folder.'):e;
+    }
+  }
 }
 const robots=new BrowserRobots();
 let page='drive',onState,notice,awake=false,lock;
@@ -82,14 +90,18 @@ async function robotLink(action){
   }
 }
 const ignore=async()=>{};
+function navigate(next){
+  if(page==='simulation'&&next!==page)window.TorquePhysics.practiceInput(null);
+  page=next;render();resume.navigate(next);
+}
 window.deck={
-  web:true,robotStorage,bootstrap:async()=>({app,hardware,state:snapshot()}),
+  web:true,resume,robotStorage,bootstrap:async()=>({app,hardware,state:snapshot()}),
   ...controllers({read,write,download,practice:()=>page==='simulation'}),
   ...window.TorqueFiles,...window.TorqueServos,fieldCamera:window.TorqueCamera,motionModule:window.TorqueMotionModule,
   sim:window.TorquePhysics.sim,onSim:window.TorquePhysics.onSim,robotLink,
   onState:fn=>{onState=fn;},onNotice:fn=>{notice=fn;},onNetwork:()=>{},onAuth:()=>{},
   onWindowState:fn=>document.addEventListener('visibilitychange',()=>fn({hidden:document.hidden})),
-  page:async next=>{if(page==='simulation'&&next!==page)window.TorquePhysics.practiceInput(null);page=next;render();},
+  page:async next=>navigate(next),
   save:async data=>{
     robots.upsert(data);render();
     // A pending folder change remains available for download if the commit fails.
@@ -106,5 +118,5 @@ window.deck={
   bugReport:async report=>{download('Torque report.json',JSON.stringify(report,null,2));return {saved:true};},
   updateInfo:async()=>app,updateState:async()=>app,updateCheck:offline.check,
   programmerButton:(box,kind)=>programmerButton(box,kind,text=>notice?.(text)),
-  webReady:()=>{setupBrowserUI({app});setupNetwork({robots,open});window.TorqueStorageUI.mount();}
+  webReady:()=>{setupBrowserUI({app});setupNetwork({robots,open});window.TorqueStorageUI.mount();resume.mount(navigate);}
 };

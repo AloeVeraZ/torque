@@ -96,6 +96,10 @@ export function setupBrowserUI({app}){
       dialog.showModal();
     };
   }
+  $('#colour-station-title + p').textContent='Preview Driver Station colours and themes here. They only apply to Torque’s built-in Driver Station in the desktop app.';
+  $('#theme-station-title + p').hidden=true;
+  $('label[for=keep-awake] b').textContent='Keep the screen awake while this tab is visible';
+  $('#robot-name').placeholder='Uses the Wi-Fi name or robot address';
   $('#open-wifi').lastChild.textContent='Program & Manage';
   $('#open-wifi').title='Open the Robot Controller Console in a new tab';
   $('#open-usb').lastChild.textContent='Check USB';
@@ -126,6 +130,19 @@ export function setupBrowserUI({app}){
   $('#bug-send').textContent='Save report';
   $('#menu-version').textContent='Torque '+app.version+' · Web';
   $('#about-version').textContent='Torque '+app.version+' · Web';
+  // Only show the download when this server actually has the portable ZIP.
+  // Local installations and older static builds can omit it.
+  const zip=new URL('Torque-Local.zip',location.href);
+  void fetch(zip,{method:'HEAD',redirect:'error'}).then(response=>{
+    if(!response.ok||!response.headers.get('content-type')?.includes('zip'))return;
+    $('#about-version').parentElement.insertAdjacentHTML('beforeend',`
+      <h3>Run Torque on localhost</h3>
+      <p class="hint">For optional driver hosting, extract the ZIP and run <code>node start.cjs</code> in its folder with Node.js 24 or newer. The website works without a download.</p>
+      <div class="button-row"><button type="button" id="web-local-download" class="secondary">Download Torque Local</button></div>`);
+    $('#web-local-download').onclick=()=>{
+      const link=document.createElement('a');link.href=zip.href;link.download='Torque-Local.zip';link.click();
+    };
+  }).catch(()=>{});
   hub.watch(()=>void usbLabel());void usbLabel();
   offline.render();
 }

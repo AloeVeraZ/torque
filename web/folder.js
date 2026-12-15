@@ -93,6 +93,107 @@ async function addModel(dir,bytes,expected){
 function withLock(task){
   return globalThis.navigator?.locks?.request ? navigator.locks.request('torque-folder-write',task):task();
 }
+// Write one complete recovery point in the selected folder before replacing
+// the primary file. Both the record and the version it was based on are pinned.
+const BACKUP='Torque autosave.json';
+async function digest(text){
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+}
+async function recoveryRecord(dir){
+  const file=await optional(dir,BACKUP);
+  if(!file)return null;
+  const f=await file.getFile();
+  if(!f.size)return {file,raw:''}; // interrupted before the first close
+  if(f.size>MAX+1024)return null;
+  const raw=await f.text();
+  try{
+    const data=JSON.parse(raw);
+    if(data.torqueAutosave!==1||!Number.isSafeInteger(data.when)||typeof data.base!=='string')return null;
+    const text=JSON.stringify(data.workspace,null,2);
+    if(await digest(text)!==data.hash)return null;
+    const {id}=unpack(text);
+    return {file,raw,id,text,base:data.base,when:data.when,hash:data.hash};
+  }catch{return null;}
+}
+async function checkpoint(dir,id,base,next,verify,prior){
+  const entry=await recoveryRecord(dir);
+  const baseHash=await digest(base),hash=await digest(next);
+  if((!entry&&await optional(dir,BACKUP))||(entry?.id&&entry.id!==id))
+    throw Error('Keep the file named Torque autosave.json in a safe place and move it out of this folder before retrying.');
+  if(entry?.hash===hash&&entry.base===baseHash)return hash;
+  if(entry?.base===baseHash&&entry.hash!==baseHash&&entry.hash!==prior)
+    throw Error('Another tab left an unfinished save. Download your changes and reopen the folder to recover it.');
+  const file=entry?.file||await dir.getFileHandle(BACKUP,{create:true});
+  const record={torqueAutosave:1,when:Date.now(),base:baseHash,hash,workspace:JSON.parse(next)};
+  await write(file,JSON.stringify(record),async()=>{
+    if(await (await file.getFile()).text()!==(entry?.raw||''))throw conflict();
+    await verify();
+  });
+  return hash;
+}
+async function validateAssets(dir,values,kit,checked=new Set()){
+  for(const name of modelNames(JSON.parse(values.get(PROJECT)||'null'))){
+    if(!checked.has(name)){await readModel(dir,name);checked.add(name);}
+  }
+  if(kit&&!checked.has(kit.file)){await readModel(dir,kit.file);checked.add(kit.file);}
+}
+// Wait for an ordinary save in a different tab before offering recovery.
+export function findRecovery(dir){return withLock(()=>inspectRecovery(dir));}
+async function inspectRecovery(dir){
+  const entry=await recoveryRecord(dir);
+  if(!entry?.hash)return null;
+  const handle=await optional(dir,FILE);
+  const before=handle?await textOf(handle):null;
+  if(before===entry.text)return null;
+  let primary;
+  try{if(before!==null)primary=unpack(before);}catch{ /* keep broken bytes before repair */ }
+  // An independently edited, readable project always wins over a stale copy.
+  if(primary&&(primary.id!==entry.id||entry.base!==await digest(before)))return null;
+  if(!primary&&before){
+    // A newer file format or a different project is not a failed write.
+    let data;
+    try{data=JSON.parse(before);}catch{ /* unreadable primary */ }
+    if(data&&((data.id&&data.id!==entry.id)||(data.torqueFolder&&data.torqueFolder!==1)))return null;
+  }
+  const parsed=unpack(entry.text);
+  await validateAssets(dir,parsed.values,parsed.kit);
+  async function verifyOriginal(){
+    const now=await optional(dir,FILE);
+    if(!handle?now:(!now||!await handle.isSameEntry(now)||await textOf(now)!==before))throw conflict();
+    if((await recoveryRecord(dir))?.raw!==entry.raw)throw conflict();
+  }
+  return {
+    when:entry.when,kind:primary?'interrupted':handle?'damaged':'missing',
+    recover:()=>withLock(async()=>{
+      await verifyOriginal();
+      if(!primary&&handle){
+        // Preserve the exact original, even if it was not valid UTF-8.
+        const name='Torque damaged '+crypto.randomUUID()+'.json';
+        const copy=await dir.getFileHandle(name,{create:true});
+        await write(copy,await handle.getFile(),async()=>{
+          if((await copy.getFile()).size)throw conflict();
+          await verifyOriginal();
+        });
+      }
+      await verifyOriginal();
+      const main=handle||await dir.getFileHandle(FILE,{create:true});
+      await write(main,entry.text,async()=>{
+        if(handle)await verifyOriginal();
+        else if((await main.getFile()).size||(await recoveryRecord(dir))?.raw!==entry.raw)throw conflict();
+      });
+    }),
+    // Discarding an interrupted edit is explicit. Replace just our own staged
+    // snapshot with the still-valid primary so it cannot resurface later.
+    keep:primary?()=>withLock(async()=>{
+      await verifyOriginal();
+      const workspace=JSON.parse(before);
+      const hash=await digest(JSON.stringify(workspace,null,2));
+      await write(entry.file,JSON.stringify({torqueAutosave:1,when:Date.now(),base:hash,hash,workspace}),verifyOriginal);
+    }):null
+  };
+}
+
 export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}){
   let expected,handle,id,kit,values;
   const checked=new Set();
@@ -102,8 +203,7 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
       expected=await textOf(handle);
       ({id,kit,values}=unpack(expected));
       // Verify only referenced files. Never enumerate an arbitrary directory.
-      for(const name of modelNames(JSON.parse(values.get(PROJECT)||'null'))){await readModel(dir,name);checked.add(name);}
-      if(kit)await readModel(dir,kit.file);
+      await validateAssets(dir,values,kit,checked);
       return;
     }
     if(!create)throw Error('Torque.json is missing. Restore it or choose a different robot folder.');
@@ -123,7 +223,10 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
     }
     expected=snapshot();
     unpack(expected);
-    if(await optional(dir,FILE))throw conflict();
+    const absent=async()=>{if(await optional(dir,FILE))throw conflict();};
+    await absent();
+    await checkpoint(dir,id,'',expected,absent);
+    await absent();
     handle=await dir.getFileHandle(FILE,{create:true});
     await write(handle,expected,async()=>{if((await handle.getFile()).size)throw conflict();});
   });
@@ -135,7 +238,7 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
     if(!recovery&&new Blob([text]).size>MAX)throw Error('Torque.json exceeds 32 MiB. Save a separate project file.');
     return text;
   }
-  let changed=0,saved=0,running,failed;
+  let changed=0,saved=0,running,failed,prior;
   function report(){onState({name:dir.name,dirty:changed!==saved,error:failed});}
   async function verify(){
     const current=await optional(dir,FILE);
@@ -149,13 +252,12 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
       while(changed!==saved){
         const revision=changed,next=snapshot();
         const parsed=unpack(next);
-        for(const name of modelNames(JSON.parse(parsed.values.get(PROJECT)||'null'))){
-          if(!checked.has(name)){await readModel(dir,name);checked.add(name);}
-        }
+        await validateAssets(dir,parsed.values,parsed.kit,checked);
         await verify();
-        if(expected!==next){
-          await write(handle,next,verify);
-          expected=next;
+        if(expected!==next||prior){
+          prior=await checkpoint(dir,id,expected,next,verify,prior);
+          if(expected!==next)await write(handle,next,verify);
+          expected=next;prior=null;
         }
         saved=revision;
       }

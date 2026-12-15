@@ -4,9 +4,9 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
 const source=require('node:fs').readFileSync(require.resolve('../web/folder.js'),'utf8');
-let openFolder,FILE;
+let openFolder,findRecovery,FILE;
 test.before(async()=>{
-  ({openFolder,FILE}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64')));
+  ({openFolder,findRecovery,FILE}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64')));
 });
 
 const PROJECT='deck-simulation-project-v2',LIBRARY='torque-web:robots',CAMERA='torque-camera';
@@ -213,4 +213,96 @@ test('invalid kit metadata cannot create an unreadable Torque.json during migrat
   const asset=async key=>key==='kit:strafer'?{bytes:bytes('glTF invalid kit'),meta:null}:null;
   await assert.rejects(openFolder(dir,{create:true,asset}),/kit|format|metadata/i);
   assert.ok(!dir.entries.has(FILE));
+});
+
+const BACKUP='Torque autosave.json';
+async function interrupted(){
+  const dir=directory(),folder=await openFolder(dir,{create:true});
+  const handle=dir.entries.get(FILE),before=handle.contents;
+  handle.readOnly=true;
+  folder.storage.setItem(CAMERA,'{"gain":12}');
+  await assert.rejects(folder.flush(),{name:'NotAllowedError'});
+  handle.readOnly=false;
+  assert.equal(handle.contents,before);
+  const offered=await findRecovery(dir);
+  assert.equal(offered.kind,'interrupted');
+  assert.equal(handle.contents,before);
+  return {dir,folder,handle,before,offered};
+}
+test('an interrupted save offers a verified recovery point and never writes before the student chooses',async()=>{
+  const {dir,folder,offered}=await interrupted();
+  await offered.recover();
+  assert.equal((await openFolder(dir)).snapshot(),folder.snapshot());
+  assert.equal(await findRecovery(dir),null);
+  await assert.rejects(offered.recover(),/changed outside/);
+});
+test('a student can keep the original without a recurring recovery prompt',async()=>{
+  const {dir,handle,before,offered}=await interrupted();
+  await offered.keep();
+  assert.equal(handle.contents,before);
+  assert.equal(await findRecovery(dir),null);
+  const next=await openFolder(dir);
+  next.storage.setItem(CAMERA,'{"gain":42}');
+  await next.flush();
+  assert.equal(handle.contents,next.snapshot());
+});
+test('a second session cannot discard another tab’s unfinished save or replace edited files during recovery',async()=>{
+  const {dir,handle,before,offered}=await interrupted();
+  const other=await openFolder(dir);
+  other.storage.setItem(CAMERA,'{}');
+  await assert.rejects(other.flush(),/unfinished save/);
+  handle.contents=JSON.stringify({...JSON.parse(before),settings:{[CAMERA]:{gain:8}}});
+  await assert.rejects(offered.recover(),/changed outside/);
+  await assert.rejects(offered.keep(),/changed outside/);
+  assert.equal(await findRecovery(dir),null);
+  assert.equal(JSON.parse(handle.contents).settings[CAMERA].gain,8);
+});
+test('a missing or broken primary can be restored while preserving the damaged bytes',async()=>{
+  const {dir,handle,folder}=await interrupted();
+  const broken=new Uint8Array([0xff,0x80,0x61]);
+  handle.contents=broken;
+  const repair=await findRecovery(dir);
+  assert.equal(repair.kind,'damaged');
+  assert.equal(repair.keep,null);
+  await repair.recover();
+  const original=Array.from(dir.entries).find(([name])=>name.startsWith('Torque damaged '))[1];
+  assert.deepEqual(new Uint8Array(await (await original.getFile()).arrayBuffer()),broken);
+  assert.equal(handle.contents,folder.snapshot());
+  dir.entries.delete(FILE);
+  const missing=await findRecovery(dir);
+  assert.equal(missing.kind,'missing');
+  assert.ok(!dir.entries.has(FILE));
+  await missing.recover();
+  assert.equal((await openFolder(dir)).snapshot(),folder.snapshot());
+});
+test('a damaged autosave or a foreign file can never overwrite current work',async()=>{
+  const {dir,handle,offered,before}=await interrupted();
+  const copy=dir.entries.get(BACKUP);
+  const tampered=JSON.parse(copy.contents);
+  tampered.workspace.settings[CAMERA].gain=100;
+  copy.contents=JSON.stringify(tampered);
+  assert.equal(await findRecovery(dir),null);
+  await assert.rejects(offered.recover(),/changed outside/);
+  assert.equal(handle.contents,before);
+  copy.contents='team notes';
+  const next=await openFolder(dir);
+  next.storage.setItem(CAMERA,'{}');
+  await assert.rejects(next.flush(),/safe place/);
+  assert.equal(copy.contents,'team notes');
+  assert.equal(handle.contents,before);
+});
+test('an initial browser migration has recovery even before the first edit',async()=>{
+  const dir=directory();
+  await openFolder(dir,{create:true,seed:seed({[LIBRARY]:library})});
+  dir.entries.delete(FILE);
+  await (await findRecovery(dir)).recover();
+  assert.deepEqual(JSON.parse((await openFolder(dir)).storage.getItem(LIBRARY)),library);
+});
+test('reverting a failed edit clears the unfinished copy and newer formats are left alone',async()=>{
+  const {dir,folder,handle,before}=await interrupted();
+  folder.storage.removeItem(CAMERA);
+  await folder.flush();
+  assert.equal(await findRecovery(dir),null);
+  handle.contents=JSON.stringify({...JSON.parse(before),torqueFolder:3});
+  assert.equal(await findRecovery(dir),null);
 });

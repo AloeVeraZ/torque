@@ -1,12 +1,12 @@
 import './files.js';
-import {openFolder} from './folder.js';
+import {openFolder,findRecovery} from './folder.js';
 import {offline} from './offline.js';
 
 const $=s=>document.querySelector(s);
 const permission={mode:'readwrite'};
 const switching='torque-pick-another-folder';
 const title=$('#web-title'),note=$('#web-note');
-let current=null, lastState, db;
+let current=null, lastState, db, projectFailure=null;
 async function remembered(value){
   db??=new Promise((resolve,reject)=>{
     const request=indexedDB.open('torque-folders',1);
@@ -23,20 +23,37 @@ async function remembered(value){
   });
 }
 function message(e){
-  if(['SecurityError','NotAllowedError'].includes(e.name))return 'Allow read and write access to your robot folder in Chrome, or choose another folder.';
+  if(['SecurityError','NotAllowedError'].includes(e.name))return 'Allow read and write access to your robot folder, or choose another folder.';
   if(e.name==='NotFoundError')return 'The robot folder is missing. Reconnect the drive or choose the folder again.';
   if(e.name==='QuotaExceededError')return 'There is not enough space to save robot data. Free some space and try again.';
   return e.message||'Torque could not read the robot folder.';
+}
+// The simulator attempts its first save before mount(). Keep a failed write visible
+// across views, even when the simulator's own save status is off screen.
+function projectError(failure){
+  if(current||(!failure&&!projectFailure))return;
+  projectFailure=failure;
+  display();
 }
 function display(state=lastState){
   lastState=state;
   const label=$('#web-storage-label'), alert=$('#web-save-error');
   if(!label)return;
   const status=state?.error?'Changes not saved':state?.dirty?'Saving…':'Saved';
-  label.textContent=state?status+' · '+state.name:'Browser storage';
+  label.textContent=state?status+' · '+state.name:projectFailure?'Changes not saved':'Browser storage';
   label.setAttribute('aria-label','Robot folder. '+label.textContent);
-  $('#web-storage-description').textContent=state?'Torque reads and saves robots in '+state.name+' / Torque.json. Keep the Torque models folder with this file.':'Your robots are stored in this browser profile. Clearing site data can remove them.';
-  alert.hidden=!state?.error;
+  $('#web-storage-description').textContent=state?'Torque reads and saves robots in '+state.name+' / Torque.json. Keep Torque autosave.json and the Torque models folder with it.':'Your robots are stored in this browser profile. Clearing site data can remove them.';
+  alert.hidden=!state?.error&&!projectFailure;
+  if(projectFailure){
+    const damaged=projectFailure.original!=null;
+    const why=projectFailure.error.name==='QuotaExceededError'?'Browser storage is full. Free space and try again.':'Torque couldn’t save your changes in this browser. Check site storage and try again.';
+    alert.querySelector('p').textContent=damaged?
+      'Torque couldn’t read your saved project. The original is unchanged. Autosave is off. Use Save file… to keep your current robot before closing Torque.':
+      why+' Use Save file… to keep a copy of your current robot.';
+    $('#web-save-copy').textContent='Save file…';
+    $('#web-save-retry').hidden=damaged;
+    $('#web-save-original').hidden=!damaged;
+  }
   if(state?.error){
     alert.querySelector('p').textContent=message(state.error);
     const toast=$('#toast');
@@ -45,10 +62,10 @@ function display(state=lastState){
   const sim=$('#sim-saved');
   if(sim&&state&&sim.dataset.folder!==undefined)sim.textContent=status+' · '+state.name;
 }
-function downloadCopy(){
+function downloadCopy(text,name){
   const a=document.createElement('a');
-  const url=URL.createObjectURL(new Blob([current.snapshot(true)],{type:'application/json'}));
-  a.href=url;a.download='Torque recovery.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 function mount(){
   $('#welcome').insertAdjacentHTML('beforeend','<button type="button" class="text-button" id="web-storage-label" title="Robot folder"></button>');
@@ -61,6 +78,7 @@ function mount(){
     </dialog>
     <section id="web-save-error" class="notice" role="alert" hidden>
       <p></p><div class="button-row"><button class="secondary" id="web-save-copy">Download changes</button>
+      <button class="secondary" id="web-save-original" hidden>Download original</button>
       <button class="primary" id="web-save-retry">Try again</button></div>
     </section>`);
   $('#web-storage-label').onclick=()=>$('#web-folder-info').showModal();
@@ -73,8 +91,10 @@ function mount(){
       location.reload();
     }catch(e){if(!lastState?.error)window.toast?.(message(e));}
   };
-  $('#web-save-copy').onclick=downloadCopy;
+  $('#web-save-copy').onclick=()=>current?downloadCopy(current.snapshot(true),'Torque recovery.json'):$('#sim-save').click();
+  $('#web-save-original').onclick=()=>downloadCopy(projectFailure.original,'Torque original.json');
   $('#web-save-retry').onclick=async()=>{
+    if(!current)return projectFailure?.retry();
     try{
       if(current.dir.requestPermission)await current.dir.requestPermission(permission);
       await current.flush();
@@ -94,8 +114,9 @@ async function start(){
   const choose=$('#web-folder-pick'),local=$('#web-browser-store'),resume=$('#web-folder-resume');
   const controls=$('#web-folder-actions'),description=$('#web-folder-guide');
   const supported=typeof window.showDirectoryPicker==='function';
-  let choice;
-  try{choice=await remembered();}catch{throw Error('Allow Torque to remember your folder in Chrome site storage, then reload.');}
+  const restore=$('#web-restore'),keep=$('#web-keep-original');
+  let choice,pending;
+  try{choice=await remembered();}catch{throw Error('Allow Torque to remember your folder in browser site storage, then reload.');}
   function prompt(detail=''){
     title.textContent=choice?.dir?'Open your robot folder':'Where should Torque save your robots?';
     description.hidden=false;
@@ -109,11 +130,29 @@ async function start(){
     local.textContent=choice?.dir?'Open separate browser storage':'Use browser storage';
     local.className=supported?'secondary':'primary';
     $('#web-folder-migration').hidden=!supported||!localStorage.getItem('deck-simulation-project-v2')&&!localStorage.getItem('torque-web:robots');
+    restore.hidden=!pending;
+    keep.hidden=!pending?.item.keep;
+    if(pending){
+      const {dir,item}=pending;
+      title.textContent=item.keep?'Recover your last changes?':'Restore your robot folder?';
+      description.textContent=(item.keep?'Torque stopped while saving changes to '+dir.name+'.':
+        item.kind==='missing'?'Torque.json is missing from '+dir.name+'.':
+        'Torque can’t read Torque.json in '+dir.name+'. If you restore it, a copy of the damaged file stays in the folder.')+
+        ' The last autosave was '+new Date(item.when).toLocaleString()+'.';
+      restore.textContent=item.keep?'Recover changes':'Restore autosave';
+      choose.textContent='Choose another folder';
+      choose.className='secondary';
+      resume.hidden=true;
+      $('#web-folder-migration').hidden=true;
+      restore.focus();
+    }else choose.textContent='Choose robot folder';
   }
-  async function load(dir,create){
+  async function load(dir,create,migrate=create&&!$('#web-folder-migration').hidden&&$('#web-folder-copy').checked){
     title.textContent='Checking '+dir.name+'…';
     note.textContent='';
-    const migrate=create&&!$('#web-folder-migration').hidden&&$('#web-folder-copy').checked;
+    pending=null;
+    const item=await findRecovery(dir);
+    if(item){pending={dir,create,item};return false;}
     const folder=await openFolder(dir,{create,seed:migrate?localStorage:null,asset:migrate?window.TorqueBrowserAsset:null,onState:display});
     if(create)await remembered({dir});
     current=folder;
@@ -121,15 +160,16 @@ async function start(){
   }
   if(!change&&choice?.dir){
     try{
-      if(await choice.dir.queryPermission(permission)==='granted')await load(choice.dir,false);
-      else prompt('Chrome needs permission to reopen '+choice.dir.name+'.');
+      if(await choice.dir.queryPermission(permission)==='granted'){
+        if(await load(choice.dir,false)===false)prompt();
+      }else prompt('Allow access to reopen '+choice.dir.name+'.');
     }catch(e){prompt(message(e));}
   }else if(change||!choice?.browser)prompt();
   if(!controls.hidden)await new Promise(resolve=>{
     async function act(fn){
       controls.querySelectorAll('button').forEach(b=>b.disabled=true);
       try{
-        await fn();
+        if(await fn()===false)return prompt();
         controls.hidden=true;
         description.hidden=true;
         $('#web-folder-migration').hidden=true;
@@ -137,16 +177,24 @@ async function start(){
         resolve();
       }catch(e){
         prompt(e.name==='AbortError'?'':message(e));
+      }finally{
         controls.querySelectorAll('button').forEach(b=>b.disabled=false);
+        if(pending&&!controls.hidden)restore.focus();
       }
     }
+    for(const button of [restore,keep])button.onclick=()=>act(async()=>{
+      const {dir,create,item}=pending;
+      try{await (button===restore?item.recover():item.keep());}
+      catch(e){pending=null;throw e;}
+      return load(dir,create,false);
+    });
     choose.onclick=()=>act(async()=>{
       const dir=await window.showDirectoryPicker({mode:'readwrite',id:'torque-robots'});
-      await load(dir,true);
+      return load(dir,true);
     });
     resume.onclick=()=>act(async()=>{
       if(await choice.dir.requestPermission(permission)!=='granted')throw new DOMException('Permission needed','NotAllowedError');
-      await load(choice.dir,false);
+      return load(choice.dir,false);
     });
     local.onclick=()=>act(async()=>{
       if(!choice?.browser)await remembered({browser:true});
@@ -159,5 +207,5 @@ async function start(){
   await ready;
   navigator.storage?.persist?.().catch(()=>{});
 }
-window.TorqueStorageUI={mount,display};
+window.TorqueStorageUI={mount,display,projectError};
 window.TorqueStart=start;

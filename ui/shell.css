@@ -464,7 +464,8 @@
   .keybind-bar select { width: 180px; min-width: 0; }
   .controller-scroll { display: flex; flex-direction: column; }
   .controller-identity { margin-bottom: 8px; }
-  #controller-input-view:not([hidden]) { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  /* Let the outer scroll area hold the full diagram and readings before the help text. */
+  #controller-input-view:not([hidden]) { display: flex; flex-direction: column; flex: 1 0 auto; }
   #controller-visual svg.tester-diagram { height: clamp(112px, calc(100dvh - 460px), 230px); }
   .stick-plots { margin-top: 0; }
   .stick-plot svg { width: 64px; height: 64px; }

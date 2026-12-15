@@ -174,7 +174,9 @@ public class MyAuto implements DeckAutonomous {
       .map(p=>JSON.parse(JSON.stringify({name:String(p.name||'').slice(0,80),role:pick(p.role,['chassis','intake','shooter','indexer'])||'other',pieces:pick(p.pieces,['pollen','nectar','both']),type:pick(p.type,['turret','fixed']),kind:pick(p.kind,['sweeper','siderollers','ramp']),key:typeof p.key==='string'?p.key.slice(0,400):undefined,chosen:p.chosen===true||undefined,box:p.box.slice()}))):[];
     return {id:raw.id,name:String(raw.name||'Robot model').slice(0,120),units:['in','mm','cm','m'].includes(raw.units)?raw.units:'in',front,top:front[1]===top[1]?(front[1]==='z'?'+x':'+z'):top,source:raw.source==='step'?'step':'mesh',...(parts.length?{parts}:{}),...(raw.autoSize===true?{autoSize:true}:{}),...(raw.bodyChassis===true?{bodyChassis:true}:{}),...(typeof raw.drivetrain==='string'&&Object.hasOwn(C.drives,raw.drivetrain)?{drivetrain:raw.drivetrain}:{}),...(Array.isArray(raw.entered)?{entered:raw.entered.filter(k=>['mass','wheel','rpm'].includes(k))}:{})};
   }
-  const storedProject=robotStore.getItem(KEY)||robotStore.getItem(OLD_KEY);
+  const browserStore=api.web&&!window.TorqueWorkspace;
+  const savedProject=robotStore.getItem(KEY);
+  const storedProject=browserStore?(savedProject??robotStore.getItem(OLD_KEY)):(savedProject||robotStore.getItem(OLD_KEY));
   // Each setup has one field, BIOBUZZ or an empty field; everything else is a setup of its own. A setup saved with more
   // fields keeps the one it had open; each other field with a route becomes a setup of its own ("Setup 2 · Practice room"),
   // and the preset robots' old demo fields go (each preset is a built-in setup now).
@@ -208,11 +210,14 @@ public class MyAuto implements DeckAutonomous {
     if(!Array.isArray(raw.setups)||!raw.setups.length)return raw;
     const bank=raw.setups.filter(s=>s&&typeof s==='object'),mine=bank.find(s=>s.id===raw.setupId);
     return {...(mine?mine.data:raw),setups:bank,setupId:raw.setupId,setupName:raw.setupName};}
-  let project;try{let raw=storedProject?oneField(JSON.parse(storedProject)):fixtureRun?window.DeckTestRobot?.setup()??null:starterDemo();
+  let project,unreadable=false;
+  try{let raw=storedProject?oneField(JSON.parse(storedProject)):fixtureRun?window.DeckTestRobot?.setup()??null:starterDemo();
+    // In browser storage the startup save must never replace an unreadable project with defaults.
+    if(browserStore&&storedProject!=null&&(!storedProject||!raw?.robot||typeof raw.robot!=='object'||Array.isArray(raw.robot)||!Object.keys(raw.robot).length))throw Error('Invalid stored robot');
     const problem=chassisProblem(raw);if(problem){const {setups=[],...data}=raw,bank=setups.slice();
       if(!bank.some(s=>s.id===raw.setupId))bank.push({id:raw.setupId||newId(),name:raw.setupName||'Saved robot',data});
       raw=compatibleSetup(bank);queueMicrotask(()=>setupNotice(`${problem} Opened ${raw.setupName} instead.`));}
-    project=sanitize(raw);}catch{project=defaults();}
+    project=sanitize(raw);}catch{unreadable=browserStore;project=defaults();}
   // The autonomous driven in the background so the timeline is whole before Run is pressed: the route it drove and its
   // frames (kept, so coming back to the tab is instant), which route is being driven now, and whether it is on screen.
   let bgRunCache=null,bgRunBusy=null,bgRunShown=false,bgRunWait=null,watchedRun=false;// watchedRun: the timeline holds a run that was started with Run and driven live
@@ -244,12 +249,18 @@ public class MyAuto implements DeckAutonomous {
   function keepImuSource(){const sources=imuSources();if(!Object.hasOwn(sources,project.imuSource))project.imuSource=Object.keys(sources)[0];}
   // Everything in a setup (fields with their plans, robot, mechanisms, controller, program and run settings) is saved together.
   function save(){const note=$('#sim-saved');queueMicrotask(kitCadChanged);recordPlan();keepImuSource();recordRobot();if(project.model)project.needsCad=false;
-    try{const entry={id:project.setupId,name:project.setupName,data:snapshot()},i=project.setups.findIndex(s=>s.id===entry.id);if(i<0)project.setups.push(entry);else project.setups[i]=entry;robotStore.setItem(KEY,JSON.stringify(project));
+    try{const entry={id:project.setupId,name:project.setupName,data:snapshot()},i=project.setups.findIndex(s=>s.id===entry.id);if(i<0)project.setups.push(entry);else project.setups[i]=entry;
+      if(unreadable)throw Error('Autosave paused. The original project could not be read.');
+      robotStore.setItem(KEY,JSON.stringify(project));
+      if(browserStore)window.TorqueStorageUI.projectError(null);
       if(note)delete note.dataset.folder;
       if(note&&fileSaveNotes.has(project.setupId)){const state=fileSaveNotes.get(project.setupId);note.textContent=state.message;note.classList.toggle('failed',state.failed);}
       else if(note&&api.web&&window.TorqueWorkspace){note.dataset.folder='';window.TorqueStorageUI.display();}
       else if(note){note.textContent=`Saved automatically · ${new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`;note.classList.remove('failed');}return true;}
-    catch{if(note){note.textContent='Could not save, because this computer’s storage for robots is full.';note.classList.add('failed');}return false;}}
+    catch(error){
+      if(browserStore)window.TorqueStorageUI.projectError({error,retry:save,original:unreadable?storedProject:null});
+      if(note){note.textContent=unreadable?error.message:browserStore?'Changes not saved in this browser.':'Could not save, because this computer’s storage for robots is full.';note.classList.add('failed');}
+      return false;}}
 
   // ------------------------------------------------------------------ markup
   const options=(list,value)=>Object.entries(list).map(([k,v])=>`<option value="${k}"${k===value?' selected':''}>${v}</option>`).join('');
@@ -377,8 +388,8 @@ public class MyAuto implements DeckAutonomous {
         ${segmented('program',{route:'Planned route',opmode:'OnBot Java export',source:'Java program'},'Program')}<p id="sim-program-note" class="hint"></p><pre id="sim-program-preview" class="sim-program-preview"></pre>
         <div class="sim-run-row"><button id="sim-run" class="primary" type="button">Run</button><button id="sim-pause" class="secondary sim-pause" type="button" aria-label="Pause" title="Pause" disabled></button><label class="sr-only" for="sim-speed">Speed</label><select id="sim-speed">${options({'0.25':'0.25×','0.5':'0.5×','1':'1×','2':'2×','4':'4×'},'1')}</select><button id="sim-record" class="secondary sim-record" type="button" aria-pressed="false" title="Film the next run from the view on screen, in 2D or 3D">Record</button></div>
         <p id="sim-run-status" role="status"></p><section id="sim-run-analysis" class="sim-run-analysis" hidden><h3>Run report</h3><div id="sim-run-report" class="sim-run-report"></div></section><div id="sim-error" class="sim-error" role="alert" hidden></div>
-        <div id="sim-source-box" hidden><div class="button-row"><button id="sim-java-open" class="secondary" type="button">Open .java…</button><button id="sim-java-example" class="secondary" type="button">Example</button></div>
-          <label for="sim-source" id="sim-source-name">Program</label><textarea id="sim-source" spellcheck="false" wrap="off"></textarea></div>
+        <div id="sim-source-box" hidden><div class="button-row"><button id="sim-java-open" class="secondary" type="button">Open .java…</button>${api.web?'<button id="sim-java-save" class="secondary" type="button">Save .java…</button>':''}<button id="sim-java-example" class="secondary" type="button">Example</button></div>
+          ${api.web?'<div id="sim-java-note" role="status"></div>':''}<label for="sim-source" id="sim-source-name">Program</label><textarea id="sim-source" spellcheck="false" wrap="off"></textarea></div>
         <section class="sim-log"><pre id="sim-log" role="log" aria-label="Run output">No run yet.</pre></section>
         <p class="hint sim-credit">Torque plans and follows routes with its own controller. The licences for the third-party physics and parts are in the app’s licenses folder.</p></div>
     </section></div>`;
@@ -413,10 +424,10 @@ public class MyAuto implements DeckAutonomous {
   const exportSubs=(tab,label,subs)=>`<div class="segmented cal-cam-tabs export-subtabs" role="tablist" aria-label="${label}">${subs.map(([k,name],i)=>`<button type="button" role="tab" id="export-${tab}-tab-${k}" aria-controls="export-${tab}-pane-${k}" data-export-sub="${tab}:${k}" aria-selected="${i===0}"${i?' tabindex="-1"':''}>${name}</button>`).join('')}</div>`;
   const exportPane=(tab,k,inner,hidden)=>`<div id="export-${tab}-pane-${k}" class="export-pane" role="tabpanel" aria-labelledby="export-${tab}-tab-${k}" data-export-pane="${tab}:${k}"${hidden?' hidden':''}>${inner}</div>`;
   if(exportRoot)exportRoot.innerHTML=`<div class="cal-page">${exportFlow}<p id="export-link" class="notice export-link" role="status"></p>
-    <div id="export-panel-auto" role="tabpanel" aria-labelledby="export-tab-auto" data-export-panel="auto"><div class="cal-field at-pick" hidden><label for="at-route-pick">Route</label><select id="at-route-pick"></select></div>${exportSubs('auto','Autonomous',[['send','Send to robot'],['files','Save to a file']])}
+    <div id="export-panel-auto" role="tabpanel" aria-labelledby="export-tab-auto" data-export-panel="auto"><div class="cal-field at-pick" hidden><label for="at-route-pick">Route</label><select id="at-route-pick"></select></div>${exportSubs('auto','Autonomous',[['send',api.web?'Review route':'Send to robot'],['files','Save to a file']])}
       ${exportPane('auto','send','<div id="export-auto" class="rt at"></div>')}
       ${exportPane('auto','files','<section class="cal-card export-card" id="sim-export-files" aria-label="Save the autonomous to a file"><div id="export-auto-files"></div><div class="sim-format-grid" id="sim-export-recommended"></div><details id="sim-export-formats" class="sim-fold"><summary>More formats and file options</summary></details></section>',true)}</div>
-    <div id="export-panel-teleop" role="tabpanel" aria-labelledby="export-tab-teleop" data-export-panel="teleop" hidden>${exportSubs('teleop','TeleOp',[['controls','Controls and sending'],['files','Save to a file']])}
+    <div id="export-panel-teleop" role="tabpanel" aria-labelledby="export-tab-teleop" data-export-panel="teleop" hidden>${exportSubs('teleop','TeleOp',[['controls',api.web?'Controls and code':'Controls and sending'],['files','Save to a file']])}
       ${exportPane('teleop','controls','<div id="export-teleop" class="rt"></div>')}
       ${exportPane('teleop','files','<section class="cal-card export-card" id="export-teleop-files" aria-label="Save the TeleOp to a file"></section>',true)}</div></div>`;
   // Setup (its own app view): the electronics on the robot and what is plugged into them, typed in or read from the Control
@@ -1722,11 +1733,20 @@ public class MyAuto implements DeckAutonomous {
   $('#sim-export-class').onchange=e=>{try{const v=e.target.value.trim();exporter.validName(v,project.export.packageName);if(v.length>60)throw Error('Use a class name of 60 characters or fewer.');if(project.layouts.some(l=>l!==L()&&(l.className||project.export.className)===v))throw Error(`Another route of this robot already exports as ${v}. Give this one its own name.`);L().className=e.target.value.trim();L().classAuto=false;save();exportRender();status('#sim-export-status','');}catch(err){status('#sim-export-status',err.message);}};
 
   // ------------------------------------------------------------------ run
-  function programPanel(){pressed('program',project.program.kind);$('#sim-program-note').textContent=api.web&&project.program.kind!=='route'?runtimeNote:project.program.kind==='opmode'?'Run plays the same single-file OnBot Java export that Send to robot uploads, on a virtual Control Hub with simulated motors, encoders and IMU.':project.program.kind==='source'?'Run plays your own Java autonomous, written with Torque’s controller API. Compiler errors and println messages show in Run output, under the Run controls.':'Run drives your planned route with Torque’s controller. Each step below comes from your path and pin settings.';$('#sim-source-box').hidden=project.program.kind!=='source';$('#sim-source').value=project.program.source;$('#sim-source-name').textContent=project.program.name?`Program · ${project.program.name}`:'Program';
+  function programPanel(){if(api.web)status('#sim-java-note','');pressed('program',project.program.kind);$('#sim-program-note').textContent=api.web&&project.program.kind!=='route'?runtimeNote:project.program.kind==='opmode'?'Run plays the same single-file OnBot Java export that Send to robot uploads, on a virtual Control Hub with simulated motors, encoders and IMU.':project.program.kind==='source'?'Run plays your own Java autonomous, written with Torque’s controller API. Compiler errors and println messages show in Run output, under the Run controls.':'Run drives your planned route with Torque’s controller. Each step below comes from your path and pin settings.';$('#sim-source-box').hidden=project.program.kind!=='source';$('#sim-source').value=project.program.source;$('#sim-source-name').textContent=project.program.name?`Program · ${project.program.name}`:'Program';
     const box=$('#sim-program-preview');box.hidden=project.program.kind==='source';const route=L().route;box.textContent=route?exporter.legs(route).map((leg,i)=>`${i+1}. Path ${leg.path}: ${leg.power??route.defaultPower??project.tuning.maxPathSpeed} motor power${leg.rotate?' · '+leg.rotate:''}${leg.moving?.action?' · '+leg.moving.action+' while driving':''}${leg.turn!==null?' · then face '+field.round(leg.turn)+'°':''}${leg.wait?' · pause '+leg.wait+' s':''}${leg.action?' · '+leg.action:''}`).join('\n'):'Add pins in Path planning to make the autonomous steps.';
   }
   for(const b of $$('[data-program]'))b.onclick=()=>{project.program.kind=b.dataset.program;save();programPanel();transport();};
-  $('#sim-source').oninput=e=>{project.program.source=e.target.value;save();};
+  $('#sim-source').oninput=e=>{project.program.source=e.target.value;if(api.web)status('#sim-java-note','');save();};
+  if(api.web)$('#sim-java-save').onclick=async()=>{
+    const {source:text,name}=project.program;
+    const type=text.match(/^\s*public\s+(?:final\s+|abstract\s+)?class\s+([\w$]+)/m);
+    const fileName=type?type[1].slice(0,115)+'.java':/^[\w$ -]{1,115}\.java$/i.test(name)?name:'MyAuto.java';
+    try{
+      const saved=await api.simFile('code-save',{name:fileName,text});
+      status('#sim-java-note',saved?'Exported '+saved+'.':'');
+    }catch(e){status('#sim-java-note',e.message);}
+  };
   $('#sim-java-example').onclick=()=>{project.program={kind:'source',name:'MyAuto.java',source:EXAMPLE};save();programPanel();};
   $('#sim-java-open').onclick=async()=>{try{const file=await api.simFile('java-open');if(file){project.program={kind:'source',name:file.name,source:file.source};save();programPanel();}}catch(e){status('#sim-run-status',e.message);}};
   $('#sim-run').onclick=async()=>{
@@ -3425,8 +3445,14 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     void api.simOpenReady().catch(()=>{});
   }
   async function openProject(file){if(!keepVirtualDraft())return;
-    const raw=JSON.parse(file.text),robotOnly=raw?.deckRobot===1;if(!robotOnly&&raw?.deckSimulation!==2&&raw?.deckSimulation!==1)throw Error('That file is not a robot saved by Torque.');
-      const data=robotOnly?raw:oneField(raw),problem=chassisProblem(data);if(problem)throw Error(problem);if(robotOnly)return loadRobotFile(file,raw);
+    let raw;
+    try{raw=JSON.parse(file.text);}catch{throw Error('Torque couldn’t read this file. Choose an intact JSON file saved from Setup.');}
+    const robotOnly=raw?.deckRobot===1;if(!robotOnly&&raw?.deckSimulation!==2&&raw?.deckSimulation!==1)throw Error('That file is not a robot saved by Torque.');
+      const data=robotOnly?raw:oneField(raw);
+      // Check the selected setup before defaults can turn an incomplete file into a new robot.
+      if(api.web&&(robotOnly||raw.deckSimulation===2)&&(!data.robot||typeof data.robot!=='object'||Array.isArray(data.robot)||!Object.keys(data.robot).length))
+        throw Error('This file is missing the robot setup. Choose another copy saved from Setup.');
+      const problem=chassisProblem(data);if(problem)throw Error(problem);if(robotOnly)return loadRobotFile(file,raw);
       const next=sanitize(data);await unpackCad(raw,next);unpackDevices(raw);
       clearRun();save();const bank=project.setups,active=next.active;for(const l of next.layouts){const old=l.id;l.id=newId();if(old===active)next.active=l.id;}next.export.keep=false;next.setupId=newId();next.setupName=file.name.replace(/\.json$/i,'').slice(0,40);next.setups=bank;
       if(file.openToken){await api.simFile('project-bind',{setupId:next.setupId,openToken:file.openToken});fileSaveNote(next.setupId,'Opened '+file.name,false,file.name);}
@@ -6089,7 +6115,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     robotSending++;
     try{await sendJava(file,source);}finally{robotSending--;}
   }
-  teleopTab=window.DeckTeleopTab&&window.DeckChassisTeleop&&$('#export-teleop')?window.DeckTeleopTab.create({box:$('#export-teleop'),filesBox:$('#export-teleop-files'),T:window.DeckChassisTeleop,art:window.DeckControllerArt,
+  teleopTab=window.DeckTeleopTab&&window.DeckChassisTeleop&&$('#export-teleop')?window.DeckTeleopTab.create({web:api.web,box:$('#export-teleop'),filesBox:$('#export-teleop-files'),T:window.DeckChassisTeleop,art:window.DeckControllerArt,
     chassis:()=>chassisCal?.teleopInput()||null,map:()=>chassisCal?.map()||window.DeckChassisTeleop.mapOf({}),setMap:(k,v)=>chassisCal?.setMap(k,v),swerve:()=>!!chassisCal?.swerve(),
     mechs:()=>{try{return calMechList().map(m=>{const kind=m.row.family==='motor'?'motor':m.row.kind==='crservo'?'crservo':'servo',sv=kind==='servo'&&/^kin:/.test(m.id)?window.DeckActuators?.servo?.((project.kinematics.actuators||[]).find(a=>'kin:'+a.id===m.id)):null;
       // Its named positions (open and closed, down and up, front, left and right) label its controls; what only spins has none.
@@ -6108,6 +6134,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       return {java,jsonName:`torque-calibration-${name.replace(/[^\w-]+/g,'-').toLowerCase()||'robot'}.json`,json:JSON.stringify({torque:'calibration',setup:name,saved:new Date().toISOString(),drivetrain:project.robot?.drivetrain||'',chassis:chassisCal.values(),mechanisms:project.calibration?.mechs||{},cameras:project.calibration?.lens||{}},null,2)};},
     sendValues:async(java,target)=>{await putTeleopJava('TorqueCalibration.java',java,target);return 'On the robot, in OnBot Java, as TorqueCalibration.java.';},
     toSetup:()=>toSetupParts(),
+    toFiles:()=>{const b=$('#export-teleop-tab-files');b.click();b.focus();},
     // Robot configuration (.xml), the same file as Export → Autonomous → Save to a file's. A MotionModule robot has none.
     config:{can:()=>project.controller!=='motionmodule',save:()=>native?exportConfig():Promise.reject(Error('saving needs the desktop app'))}}):null;
   // Export → Autonomous (ui/sim-auto-tab.js): what Simulate planned and ran, sent to the robot as its autonomous under
@@ -6115,7 +6142,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // Replanning after a load can replace the route with an identical copy during an upload.
   const routeStamps=new WeakMap();
   const routeStamp=r=>{if(!r)return 0;if(!routeStamps.has(r))routeStamps.set(r,TU.hash(r));return routeStamps.get(r);};
-  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({competition,box:$('#export-auto'),filesBox:$('#export-auto-files'),routePick:$('#at-route-pick'),motionModule:()=>project.controller==='motionmodule',
+  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({web:api.web,competition,box:$('#export-auto'),filesBox:$('#export-auto-files'),routePick:$('#at-route-pick'),motionModule:()=>project.controller==='motionmodule',
     calibrationKey:()=>{const c=project.calibration;return TU.hash([project.setupId,project.setupName,L().id,exportClass(),project.export.packageName,start,project.robot,
       project.sensors.localization,project.timing,project.tuning,project.kinematics,project.mechanisms,c?.mechs,c?.hub?.readout,c?.hub?.hash,c?.hub?.source,c?.hub?.guessed,c?.chassis,c?.electronics?.left,c?.fieldCamera?.setup,info?.tuning,info?.target]);},
     // This robot's routes, and the one in use: picking one here also picks it in Simulate and clears the previous run.
@@ -6985,6 +7012,35 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // The setup bar's right-click menu works here too.
   // The robot bar heads Setup and Calibrate: its right-click menu works in both.
   for(const view of [calRoot,setupRoot])view?.addEventListener('contextmenu',e=>{const b=e.target.closest('[data-setup-id],#sim-setup');if(!b)return;e.preventDefault();const r=b.getBoundingClientRect();setupMenu(b.dataset.setupId||project.setupId,e.clientX||r.left+16,e.clientY||r.bottom);});
+  // Reopen only passive views. Commands, previews, device sessions and
+  // permission prompts always require a new action after an interruption.
+  api.resume?.attach({
+    capture(page){
+      if(page==='setup')return {flowStep};
+      if(page==='simulation')return {tab,planningStep};
+      if(page==='calibrate')return {calTop,calTab,robotSection};
+      if(page==='export')return {exportTab,exportSub:exportSub[exportTab]};
+      return {};
+    },
+    restore(page,s){
+      if(page==='setup'&&['robot','mechanisms','setup','configure'].includes(s.flowStep)){
+        if(SETUP_ORDER.includes(s.flowStep))showSetupStep(s.flowStep);
+        else{flowChosen=true;flowStep=s.flowStep;flowMarks();setupRender();}
+      }
+      if(page==='simulation'&&['field','plan'].includes(s.tab)){
+        selectTab(s.tab);
+        if(s.tab==='plan')setStep(s.planningStep==='zones'&&hasObstacleStep()?'zones':'pins');
+      }
+      if(page==='calibrate'){
+        if(s.calTop==='imucal'&&['chassis','measurements','electronics','mechanisms'].includes(s.robotSection))calSelect('imucal',s.robotSection);
+        else if(s.calTop==='calibrate'&&['electronics','mechanisms'].includes(s.calTab))calSelect(s.calTab);
+      }
+      if(page==='export'&&['auto','teleop'].includes(s.exportTab)){
+        exportSelect(s.exportTab);
+        if(s.exportSub!=='send'&&$$('[data-export-sub]').some(b=>b.dataset.exportSub===s.exportTab+':'+s.exportSub))exportSubSelect(s.exportTab,s.exportSub);
+      }
+    }
+  });
   gateLive=true;calMigrate();
   return {pageOf:step=>Object.hasOwn(EXPORT_FLOWS,step)?'export':Object.hasOwn(CAL_FLOWS,step)?'calibrate':'setup',
     flow(step){if(Object.hasOwn(EXPORT_FLOWS,step))return exportSelect(EXPORT_FLOWS[step]);if(!Object.hasOwn(CAL_FLOWS,step))flowChosen=true;if(Object.hasOwn(CAL_FLOWS,step))calSelect(CAL_FLOWS[step]||calTab);else if(SETUP_ORDER.includes(step))showSetupStep(step);else{flowStep=step;setupRender();}flowMarks();hubWatch();axonShown();swyftShown();servoTestShown();debugOpened();},setup(value){const was=setupShown;setupShown=!!value&&!!setupRoot;if(was&&!setupShown)$('#sim-setup-resume').hidden=true;if(setupShown)barTo(setupRoot);if(setupShown&&!was&&!flowChosen)flowStep=setupConn?'setup':SETUP_ORDER.includes(flowStep)?flowStep:'robot';if(setupShown&&!was){if(SETUP_ORDER.includes(flowStep)){if(stepHidden(flowStep))flowStep=SETUP_ORDER.find(s=>!stepHidden(s))||'robot';setupStep=flowStep;setupSteps();setupStepPanel();setupGate();}setupRender();flowMarks();}hubWatch();axonShown();swyftShown();servoTestShown();if(setupShown&&!was)debugOpened();if(!setupShown&&was){if(hubTest){hubTest=null;void liveDebug?.stop();}}},
