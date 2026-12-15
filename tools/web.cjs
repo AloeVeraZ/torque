@@ -45,6 +45,13 @@ async function build(){
     bundle:true,format:'iife',target:'es2022',external:['node:fs'],define:{TORQUE_VERSION:JSON.stringify(require('../package.json').version)}});
   fs.writeFileSync(path.join(out,'index.html'),index(scripts));
   const files=fs.readdirSync(out,{recursive:true}).sort().filter(f=>fs.statSync(path.join(out,f)).isFile());
+  // GitHub Pages sites often check text in with LF endings. Normalize bundled
+  // text before hashing so checkout cannot invalidate offline installation.
+  for(const file of files){
+    if(!/\.(?:js|css|html|txt|svg|json)$|LICENSE$/.test(file))continue;
+    const dest=path.join(out,file),source=read(dest);
+    if(source.includes('\r\n'))fs.writeFileSync(dest,source.replaceAll('\r\n','\n'));
+  }
   const manifest=Object.fromEntries(files.map(f=>[f.replaceAll('\\','/'),'sha256-'+hash(fs.readFileSync(path.join(out,f)))]));
   fs.writeFileSync(path.join(out,'sw.js'),'const assets='+JSON.stringify(manifest)+',version='+JSON.stringify(hash(JSON.stringify(manifest)))+';\n'+read(path.join(web,'sw.js')));
   return out;

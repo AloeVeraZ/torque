@@ -32,9 +32,9 @@ export const offline={
 async function usbLabel(){
   if(!hub.supported)return;
   const devices=await hub.devices().catch(()=>[]);
-  $('#open-usb').lastChild.textContent=devices.length?'Check connected Hub':'Check USB';
+  $('#open-usb').lastChild.textContent=devices.length===1?'Check connected Hub':'Check USB';
 }
-function showUSB(device,message){
+function showUSB(device,message,code){
   const dialog=$('#web-hub'), list=dialog.querySelector('dl');
   list.replaceChildren();
   const hex=value=>value.toString(16).padStart(4,'0');
@@ -47,19 +47,41 @@ function showUSB(device,message){
     title.textContent=k;value.textContent=v;list.append(title,value);
   }
   dialog.querySelector('p').textContent=message;
+  $('#web-release').hidden=code!=='busy';
+  $('#web-retry').hidden=!['busy','open','configure','read','claim','protocol','timeout','active','disconnected'].includes(code);
+  $('#web-choose').hidden=!device;
   if(!dialog.open)dialog.showModal();
 }
-export async function inspectUSB(){
+let inspecting=false;
+export async function inspectUSB(reuse=true){
+  if(inspecting)return;
+  inspecting=true;
+  const modal=$('#web-hub');
+  for(const id of ['#web-choose','#web-retry','#rs-read'])$(id).disabled=true;
+  if(modal.open)modal.querySelector('p').textContent='Checking USB…';
   try{
-    const d=await hub.choose();
+    const d=await hub.choose({reuse});
     showUSB(d,d.rc?'Version check complete. Torque released the USB connection.':'No Robot Controller version was reported.');
   }catch(e){
-    if(e.code!=='cancelled')showUSB(e.device,e.message);
-  }finally{void usbLabel();}
+    if(e.code!=='cancelled')showUSB(e.device,e.message,e.code);
+    else if(modal.open)modal.close();
+  }finally{
+    inspecting=false;
+    for(const id of ['#web-choose','#web-retry','#rs-read'])$(id).disabled=false;
+    void usbLabel();
+  }
 }
 export function setupBrowserUI({app}){
   $('#welcome').insertAdjacentHTML('beforeend','<p class="hint" id="web-offline" role="status"></p>');
-  document.body.insertAdjacentHTML('beforeend','<dialog id="web-hub" aria-labelledby="web-hub-title"><h2 id="web-hub-title">USB details</h2><dl></dl><p role="status"></p><form method="dialog" class="button-row"><button class="primary">Done</button></form></dialog>');
+  document.body.insertAdjacentHTML('beforeend',`<dialog id="web-hub" aria-labelledby="web-hub-title"><h2 id="web-hub-title">USB details</h2><dl></dl><p role="status"></p>
+    <details id="web-release" hidden><summary>Release the Hub from ADB</summary>
+      <p>On a computer with ADB installed, run <code>adb devices -l</code> in a terminal. Find the Control Hub’s transport ID. With a libusb backend, use <code>adb -t ID detach</code>, replacing ID with that number. Then select Try again.</p>
+      <p>To return it to ADB later, use <code>adb -t ID attach</code>. On a managed computer, ask the administrator to check USB permissions.</p>
+    </details>
+    <form method="dialog" class="button-row"><button type="button" id="web-choose" class="secondary">Choose another Hub</button>
+    <button type="button" id="web-retry" class="primary">Try again</button><button id="web-done" class="secondary">Done</button></form></dialog>`);
+  $('#web-retry').onclick=()=>void inspectUSB();
+  $('#web-choose').onclick=()=>void inspectUSB(false);
   $('#other-connection').insertAdjacentHTML('afterend',`
     <details id="web-maintenance">
       <summary>Hub updates and backups</summary>

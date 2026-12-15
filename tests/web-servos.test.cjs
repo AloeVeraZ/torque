@@ -41,7 +41,8 @@ function serialPort(sim) {
     async open(options) {
       this.options = {...options};
       this.readable = new ReadableStream({
-        start(controller) {
+        start: controller => {
+          this.unplug = () => controller.error(new Error('USB removed'));
           sim.push = bytes => {
             controller.enqueue(bytes.subarray(0, 7));
             controller.enqueue(bytes.subarray(7));
@@ -95,7 +96,7 @@ browserTest('offline previews, explicit selection and no firmware commands', asy
   for (const action of ['flash','choose-firmware','import-keys','download','software-open']) await assert.rejects(axon(action), /firmware/);
 });
 
-for (const family of ['v1','v2']) test('Axon ' + family + ' reads, confirms changes and closes HID', async t => {
+for (const family of ['v1','v2']) browserTest('Axon ' + family + ' reads, confirms changes and closes HID', async t => {
   const sim = new Axon(family,'servo',family === 'v1' ? 'SA81BHMW' : 'MAXMK2', {powerOn:family === 'v1'});
   const hid = hidDevice(sim);
   const {axon, onAxon, window} = browser(t, {hid});
@@ -177,12 +178,53 @@ browserTest('a failed Axon handshake releases HID and never reopens it automatic
   let opens = 0;
   hid.open = async () => { opens++; hid.opened = true; };
   hid.sendReport = async () => { throw Error('USB removed'); };
-  const {axon} = browser(t, {hid});
+  const {axon, connected} = browser(t, {hid});
   await axon('connect');
   await until(() => hid.opened === false);
   assert.equal((await axon('state')).programmer.ready, false);
+  assert.equal(connected('axon'), false);
   await axon('stop');
   assert.equal(opens, 1);
+});
+
+browserTest('HID unplug stops motion and a fresh selection waits for the previous handle', async t => {
+  const sim = new Axon('v2','cr','MAXMK2'), hid = hidDevice(sim);
+  let opens = 0;
+  hid.open = async () => {
+    assert.ok(!hid.opened);
+    opens++;
+    hid.opened = true;
+  };
+  const {axon, connected, navigator, window} = browser(t, {hid});
+  await axon('connect');
+  await until(async () => (await axon('state')).settings);
+  await axon('drive', {speed:.4});
+  await until(() => sim.out > 1500);
+  navigator.hid.dispatchEvent(Object.assign(new Event('disconnect'), {device:hid}));
+  await until(() => !connected('axon'));
+  assert.match((await axon('state')).programmer.error, /Connect programmer/);
+  assert.equal(opens, 1);
+  await axon('connect');
+  await until(async () => (await axon('state')).settings);
+  assert.equal(opens, 2);
+  assert.equal(sim.out, 0);
+  window.confirm = () => false;
+  await assert.rejects(axon('drive', {speed:.4}), /Cancelled/);
+});
+
+browserTest('serial read failure releases both locks before an explicit reconnect', async t => {
+  const sim = new Swyft(), port = serialPort(sim), replacement = serialPort(new Swyft());
+  const {swyft, connected, navigator} = browser(t, {port});
+  await swyft('connect');
+  await until(async () => (await swyft('state')).servo.present);
+  port.unplug();
+  await until(() => !connected('swyft'));
+  assert.equal((await swyft('state')).programmer.ready, false);
+  navigator.serial.requestPort = async () => replacement;
+  await swyft('connect');
+  assert.equal(sim.closed, true);
+  await until(async () => (await swyft('state')).servo.present);
+  assert.equal(connected('swyft'), true);
 });
 
 browserTest('a denied HID picker and a busy serial port leave both programmers disconnected', async t => {

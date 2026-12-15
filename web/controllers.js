@@ -14,13 +14,27 @@ export function controllers({read,write,download,practice}) {
   const handlers=new Set();
   const typing=()=>document.activeElement?.matches('input,textarea,select,[contenteditable=true]');
   const dialog=()=>document.querySelector('dialog[open],#menu:not([hidden]),#wifi-popover:not([hidden])');
+  let driving=false;
+  window.TorquePhysics.onSim(event=>{
+    if(event.type==='frame')driving=event.playing&&event.practice?.phase==='teleop';
+    if(event.type==='host-exit')driving=false;
+  });
   function release(){keyboard.release();window.TorquePhysics.practiceInput(null);}
   window.addEventListener('blur',release);
   document.addEventListener('visibilitychange',release);
-  document.addEventListener('focusin',()=>{if(typing())release();});
+  document.addEventListener('focusin',()=>{if(typing()||dialog())release();});
+  document.addEventListener('close',release,true);
   for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
     if(!slot||listening||event.isComposing)return;
-    if(type==='keydown'&&(typing()||dialog()&&!event.target.closest('#controller-dialog')))return;
+    if(type==='keydown'){
+      const testing=event.target.closest('#controller-dialog[data-source="keyboard"]:not([data-editing])');
+      if(typing()||document.hidden||!document.hasFocus()||(!testing&&(dialog()||slot!==1||!practice()||!driving)))return;
+      // A bound Space or Enter must not also click Run. Leave Tab for focus navigation.
+      if(event.key==='Tab')return;
+      if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&keyboard.used().has(keys.code(event)))event.preventDefault();
+      // A key held while typing or before TeleOp started needs a fresh press.
+      if(event.repeat)return;
+    }
     keyboard.key({type:type==='keydown'?'keyDown':'keyUp',code:event.code,key:event.key,control:event.ctrlKey,
       meta:event.metaKey,alt:event.altKey,isAutoRepeat:event.repeat});
   });
@@ -43,7 +57,12 @@ export function controllers({read,write,download,practice}) {
     lastPoll=time;
     const info=state(), stamp=JSON.stringify(info);
     if(stamp!==last){last=stamp;for(const fn of handlers)fn(info);}
-    if(practice())window.TorquePhysics.practiceInput(controllerOutput(info)[0]);
+    if(practice()){
+      const pad=info.slots[0];
+      // A synthetic centered pad would clear the simulator's re-centering requirement.
+      const blocked=info.paused||info.capture||!pad||info.blocked.includes(pad.index+':'+pad.id);
+      window.TorquePhysics.practiceInput(blocked?null:controllerOutput(info)[0]);
+    }
   }
   requestAnimationFrame(poll);
   return {

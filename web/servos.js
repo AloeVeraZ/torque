@@ -38,6 +38,7 @@ function programmer(isAxon) {
   const view = s => structuredClone(isAxon ? {...s, which: 'all'} : s);
   const publish = state => { for (const listener of listeners) listener(view(state)); };
   let service = idle, generation = 0, connecting = false, motionApproved = false;
+  let closing = Promise.resolve();
   function halt() {
     motionApproved = false;
     if (!isAxon || service === idle) return;
@@ -45,16 +46,17 @@ function programmer(isAxon) {
     service.drive(null);
     service.transport.link.halt();
   }
-  async function disconnect() {
+  function disconnect(lost = false) {
     generation++;
     halt();
     const old = service;
     service = idle;
+    // Request another device from the click handler, but finish releasing this
+    // handle before opening the next one (which may be the very same device).
+    if (old !== idle) closing = old.dispose().finally(() => old.transport.link.close());
+    idle.programmer.error = lost ? 'The USB connection ended. Check the cable and press Connect programmer to try again.' : null;
     publish(idle.state());
-    if (old !== idle) {
-      await old.dispose();
-      await old.transport.link.close();
-    }
+    return closing;
   }
   async function connect() {
     if (connecting || service.busy) throw Error('Wait for the programmer to finish first.');
@@ -72,6 +74,9 @@ function programmer(isAxon) {
       const transport = await open(device, canMove);
       if (token !== generation || document.hidden) { await transport.link.close(); return false; }
       service = new Service({transport, onState: s => { if (token === generation) publish(s); }});
+      transport.link.ended.then(() => {
+        if (token === generation) void disconnect(true);
+      });
       publish(service.start());
       return true;
     } catch (e) {

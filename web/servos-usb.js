@@ -1,18 +1,32 @@
 import * as A from '../src/axon-servo.cjs';
 import * as S from '../src/swyft-servo.cjs';
 
+// Bound the last pulse-off request as well. A stalled HID write must not
+// prevent the close that releases the handle for a subsequent selection.
+async function sendWithTimeout(write) {
+  let timer;
+  try {
+    await Promise.race([write(), new Promise((_, reject) => {
+      timer = setTimeout(reject, 1500);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
 // Both services issue one request at a time. Replies can arrive before the write resolves.
 // Keep a single reader across timeouts so a late reply cannot steal the next read.
 function inbox(DeviceLost) {
   const pending = [];
-  let wake, error;
+  let wake, error, retire;
+  const ended = new Promise(resolve => { retire = resolve; });
   function lost() {
+    if (error) return error;
     error = new DeviceLost('The USB connection was lost. Reconnect the programmer.');
+    retire();
     wake?.();
     return error;
   }
   return {
-    lost,
+    lost, ended,
     push(bytes) {
       if (pending.length >= 64) { lost(); return; }
       pending.push(bytes);
@@ -30,14 +44,8 @@ function inbox(DeviceLost) {
     },
     async send(write) {
       if (error) throw error;
-      let timer;
-      try {
-        await Promise.race([write(), new Promise((_, reject) => {
-          timer = setTimeout(reject, 1500);
-        })]);
-        return true;
-      } catch { throw lost(); }
-      finally { clearTimeout(timer); }
+      try { await sendWithTimeout(write); return true; }
+      catch { throw lost(); }
     }
   };
 }
@@ -63,7 +71,7 @@ export async function openAxon(device, canMove) {
     box.push(frame);
   };
   const disconnected = e => {
-    if (e.device === device) { box.lost(); void link.close(); }
+    if (e.device === device) box.lost();
   };
   await device.open();
   device.addEventListener('inputreport', input);
@@ -72,9 +80,9 @@ export async function openAxon(device, canMove) {
   // WebHID carries the report ID separately. Never send firmware records, or the
   // V1-only update-mode command to V2 (it would change the programmer's identity).
   const send = frame => device.sendReport(frame[0], frame.subarray(1));
-  const off = () => send(A.frame(0xAC)).catch(() => {});
+  const off = () => sendWithTimeout(() => send(A.frame(0xAC))).catch(() => {});
   const link = {
-    read: box.read, flush: box.flush,
+    ended: box.ended, read: box.read, flush: box.flush,
     async write(frame) {
       const command = frame[1];
       if (command === 0x81 || command === 0x82 || (command === 0x90 && info.vid !== A.VID_V1)) throw box.lost();
@@ -94,6 +102,8 @@ export async function openAxon(device, canMove) {
     async close() {
       if (closed) return;
       closed = true;
+      // A rejected handshake also retires this one-shot browser grant.
+      box.lost();
       navigator.hid.removeEventListener('disconnect', disconnected);
       device.removeEventListener('inputreport', input);
       if (activePulse && device.opened) await off();
@@ -136,7 +146,7 @@ export async function openSwyft(port) {
   }
   const listening = listen();
   const link = {
-    read: box.read, flush: box.flush,
+    ended: box.ended, read: box.read, flush: box.flush,
     write: bytes => box.send(() => writer.write(bytes)),
     async close() {
       if (closed) return;

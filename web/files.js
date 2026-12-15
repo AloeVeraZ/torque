@@ -228,8 +228,7 @@
   async function storeModel({bytes, name}) {
     if (!(bytes instanceof Uint8Array) || bytes.length > maxStored || typeof name !== 'string')
       throw Error('Invalid model data.');
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-    const id = Array.from(hash.slice(0,16), n => n.toString(16).padStart(2,'0')).join('') + '.glb';
+    const id = (await fingerprint(bytes)).slice(0,32) + '.glb';
     await put('model:' + id, bytes);
     return {id, name:nameOf(name).slice(0,120)};
   }
@@ -289,6 +288,21 @@
   // Grant background updates only to the originally selected files. A later
   // change to a Java class name cannot silently create another file in a folder.
   const formats = {java:'java', onbot:'java', pp:'pp', timed:'json', motionmodule:'py', config:'xml'};
+  // Compare bytes with the last generated output. An editor can preserve both
+  // the size and timestamp, and two routes may have picked the same file.
+  async function fingerprint(bytes) {
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return Array.from(hash, n => n.toString(16).padStart(2,'0')).join('');
+  }
+  async function keptOutput(handle, text) {
+    const bytes = new TextEncoder().encode(text);
+    return {handle, size:bytes.length, hash:await fingerprint(bytes)};
+  }
+  async function checkOutput({handle, size, hash}) {
+    const file = await handle.getFile();
+    if (file.size !== size || await fingerprint(await file.arrayBuffer()) !== hash)
+      throw Error(handle.name + ' changed outside this route. Check your edits and export again.');
+  }
   async function exportFiles(action, data) {
     if (typeof data?.key !== 'string' || !/^[\w-]{1,64}$/.test(data.key)) throw Error('Invalid export target.');
     const {format, text, companion, beside, keep} = data, key = 'export:' + data.key;
@@ -303,23 +317,34 @@
     if (extras.some(f => !/^\w+\.java$/.test(f.name) || typeof f.text !== 'string' || f.text.length > maxExport) ||
         (companion && (format !== 'motionmodule' || !/^\w+\.py$/.test(companion.name) ||
           typeof companion.text !== 'string' || companion.text.length > maxExport))) throw Error('Invalid companion file.');
+    const name = safeName(data.name, 'PlannedRoute.' + formats[format]);
     if (action === 'export-update') return enqueue(async () => {
       const target = await get(key);
       if (!target || target.format !== format) return null;
-      if (target.extras.length !== extras.length || target.extras.some((h,i) => h.name !== extras[i].name))
+      if (!target.outputs) throw Error('Export this route again to enable automatic updates.');
+      if (formats[format] === 'java' && target.suggested !== name)
+        throw Error('The Java class name changed. Export this route again.');
+      const others = target.outputs.slice(1);
+      if (others.length !== extras.length || others.some((o,i) => o.handle.name !== extras[i].name))
         throw Error('The companion file name changed. Export this route again.');
-      await write(target.handle, text);
-      for (const [i,h] of target.extras.entries()) await write(h, extras[i].text);
-      return {name:target.name, beside:target.extras.map(h => h.name)};
+      // Check all companions before changing any file, then check again
+      // before each stream replaces its original.
+      await Promise.all(target.outputs.map(checkOutput));
+      for (const [i,output] of target.outputs.entries()) {
+        const contents = i ? extras[i-1].text : text;
+        await write(output.handle, contents, () => checkOutput(output));
+        target.outputs[i] = await keptOutput(output.handle, contents);
+      }
+      await put(key, target);
+      return {name:target.name, beside:others.map(o => o.handle.name)};
     });
-    const name = safeName(data.name, 'PlannedRoute.' + formats[format]);
     if (name === '.' || name === '..' || extras.some(f => f.name === name) || companion?.name === name)
       throw Error('Choose a different export name.');
     if (!extras.length && !companion) {
       let updating = false;
       const result = await save(name, text, keep ? async handle => {
         if (handle) {
-          await put(key, {format, handle, name:handle.name, extras:[]});
+          await put(key, {format, suggested:name, name:handle.name, outputs:[await keptOutput(handle,text)]});
           updating = true;
         } else await remove(key);
       } : null);
@@ -336,19 +361,20 @@
     const dir = await choose(window.showDirectoryPicker({mode:'readwrite'}));
     if (!dir) return null;
     return enqueue(async () => {
-      const handle = await dir.getFileHandle(name, create), handles = [];
+      const handle = await dir.getFileHandle(name, create), outputs = [];
       await write(handle, text);
+      if (keep) outputs.push(await keptOutput(handle,text));
       for (const extra of extras) {
         const h = await dir.getFileHandle(extra.name, create);
         await write(h, extra.text);
-        handles.push(h);
+        if (keep) outputs.push(await keptOutput(h,extra.text));
       }
       let created;
       if (companion && !await existing(dir, companion.name)) {
         await write(await dir.getFileHandle(companion.name, create), companion.text);
         created = companion.name;
       }
-      if (keep) await put(key, {format, handle, name, extras:handles});
+      if (keep) await put(key, {format, suggested:name, name, outputs});
       return {name, created, beside:besideNames, keep:!!keep};
     });
   }

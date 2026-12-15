@@ -53,7 +53,7 @@ function network(info){
     if(robot)void task(()=>openRobot(robot));
   }else if(pendingWifi)showSystemWifiMessage();
   renderLibrary();}
-function setKind(ftc){$('#robot-ftc').checked=ftc;for(const b of document.querySelectorAll('[data-robot-kind]'))b.setAttribute('aria-pressed',String((b.dataset.robotKind==='ftc')===ftc));$('#robot-url').placeholder=ftc?'192.168.43.1':'192.168.4.1';$('#robot-discovery').hidden=ftc;}
+function setKind(ftc){$('#robot-ftc').checked=ftc;for(const b of document.querySelectorAll('[data-robot-kind]'))b.setAttribute('aria-pressed',String((b.dataset.robotKind==='ftc')===ftc));$('#robot-url').placeholder=ftc?'192.168.43.1':'192.168.4.1';$('#robot-discovery').hidden=ftc||!!api.web;}
 function showRobotForm(save,robot){
   const dialog=$('#robot-options');dialog.dataset.action=save?'save':'connect';
   $('#robot-id').value=robot?.id||'';$('#robot-url').value=robot?.url||'';$('#robot-name').value=robot?.autoName?'':robot?.name||'';
@@ -124,7 +124,7 @@ $('#more').onclick=()=>setMenu($('#menu').hidden);$('#menu-settings').onclick=()
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu')&&!e.target.closest('#more'))setMenu(false);});
 $('#menu').addEventListener('keydown',event=>{
   if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
-  const items=Array.from($('#menu').querySelectorAll('button')),i=items.indexOf(document.activeElement);
+  const items=Array.from($('#menu').querySelectorAll('button:enabled')).filter(button=>!button.closest('[hidden]')),i=items.indexOf(document.activeElement);
   const step=event.key==='ArrowDown'?1:-1;
   const next=event.key==='Home'?0:event.key==='End'?items.length-1:(i+step+items.length)%items.length;
   event.preventDefault();items[next].focus();

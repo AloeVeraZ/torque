@@ -6,19 +6,8 @@ const vm = require('node:vm');
 const source = require('node:fs').readFileSync(require.resolve('../web/hub.js'), 'utf8');
 
 function fake() {
-  const writes = [], reads = [], calls = [];
-  function reply(command, a, b, text = '') {
-    const body = Buffer.from(text);
-    const header = Buffer.alloc(24);
-    header.write(command);
-    header.writeUInt32LE(a, 4);
-    header.writeUInt32LE(b, 8);
-    header.writeUInt32LE(body.length, 12);
-    header.writeUInt32LE(body.reduce((n, x) => n+x, 0), 16);
-    header.writeUInt32LE(0xffffffff - header.readUInt32LE(), 20);
-    reads.push(header);
-    if (body.length) reads.push(body);
-  }
+  const writes = [], calls = [];
+  const {reads, reply} = require('./fixtures/adb-replies.cjs').replies();
   const alternate = {alternateSetting: 0, interfaceClass: 255, interfaceSubclass: 66, interfaceProtocol: 1,
     endpoints: ['in','out'].map((direction,i) => ({direction, type: 'bulk', endpointNumber: i+3, packetSize: 64}))};
   const device = {
@@ -48,7 +37,7 @@ function fake() {
     async getDevices() { return [device, {configurations: []}]; }
   });
   let expire;
-  const context = {window: {}, navigator: {usb}, TextEncoder, TextDecoder, setTimeout: fn => { expire = fn; }, clearTimeout() {}};
+  const context = {window: {}, navigator: {usb}, TextEncoder, TextDecoder, setTimeout: (fn,ms) => { if(ms===8000)expire=fn;else queueMicrotask(fn); }, clearTimeout() {}};
   vm.runInNewContext(source, context);
   return {hub: context.window.TorqueHub, device, usb, writes, reads, calls, reply, timeout: () => expire()};
 }
@@ -128,4 +117,40 @@ test('an unrelated Android selection is not opened or queried', async () => {
   device.productName='Android phone';device.vendorId=1;device.productId=2;
   await assert.rejects(hub.choose(),{code:'unsupported'});
   assert.deepEqual(calls,[]);assert.deepEqual(writes,[]);
+});
+
+test('a single granted Hub is reused on click and a transient claim recovers before sending the query',async()=>{
+  const {hub,usb,device,reply,calls,writes}=fake();
+  usb.requestDevice=()=>assert.fail('Already permitted');
+  let n=0;
+  device.claimInterface=async()=>{if(!n++)throw new DOMException('busy','NetworkError');};
+  reply('CNXN',0x01000000,4096,'device::');
+  reply('OKAY',2,1);
+  reply('WRTE',2,1,'Control Hub\nREV\n1.1.6\n7.1.2\nversionName=12.0\n');
+  reply('CLSE',2,1);
+  assert.equal((await hub.choose({reuse:true})).rc,'12.0');
+  assert.equal(n,2);
+  assert.equal(writes.filter(b=>b.toString().startsWith('shell:')).length,1);
+  assert.deepEqual(calls,['open','release2','close']);
+});
+
+test('an open failure cannot close a different USB owner or be mistaken for ADB contention',async()=>{
+  const {hub,device,calls}=fake();
+  device.open=async()=>{device.opened=true;throw new DOMException('failed','NetworkError');};
+  await assert.rejects(hub.choose(),{code:'open'});
+  await assert.rejects(hub.choose(),{code:'active'});
+  assert.deepEqual(calls,[]);
+});
+
+test('two simultaneous checks do not race to open or release the interface',async()=>{
+  const {hub,device,calls,reply}=fake();
+  let release;
+  device.open=()=>new Promise(r=>{release=()=>{device.opened=true;r();};});
+  reply('AUTH',1,0,'challenge');
+  const first=hub.choose();
+  await new Promise(resolve=>setImmediate(resolve));
+  await assert.rejects(hub.choose(),{code:'active'});
+  assert.deepEqual(calls,[]);
+  release();await assert.rejects(first,{code:'auth'});
+  assert.deepEqual(calls,['claim2','release2','close']);
 });

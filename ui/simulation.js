@@ -1619,7 +1619,7 @@ public class MyAuto implements DeckAutonomous {
   function exportName(format){return format==='config'?`${(project.setupName||'Deck').replace(/[^\w -]/g,'')||'Deck'} configuration.xml`:format==='onbot'?exportClass()+'Auto.java':format==='java'?exportClass()+'.java':format==='motionmodule'?'autonomous.py':(L().name.replace(/[^\w -]/g,'')||'route')+(format==='timed'?'.json':'.pp');}
   async function autoExport(){
     if(!native||!project.export.keep||!L().route)return;
-    for(const format of ['onbot','java','pp','timed','motionmodule']){try{const r=await api.simFile('export-update',{key:L().id,format,text:exportText(format),companion:companion(format),beside:beside(format)});if(r)status('#sim-export-status',`Updated ${r.name}.`);}catch(e){status('#sim-export-status',e.message);}}
+    for(const format of ['onbot','java','pp','timed','motionmodule']){try{const r=await api.simFile('export-update',{key:L().id,format,name:exportName(format),text:exportText(format),companion:companion(format),beside:beside(format)});if(r)status('#sim-export-status',`Updated ${r.name}.`);}catch(e){status('#sim-export-status',e.message);}}
   }
   async function exportPanel(){
     exportChecklist();

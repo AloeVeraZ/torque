@@ -233,6 +233,14 @@
     .connect-title { margin-bottom: 0; }
   }
 
+  @media (max-width: 410px) {
+    .connect-add .button-row { margin-top: 8px; }
+    .connect-add .button-row > button { flex: 1 1 auto; padding-inline: 8px; }
+    .connect-add .button-row .ui-icon { display: none; }
+    .connect-note { margin-top: 6px; }
+    .connect-grid { gap: 8px; }
+  }
+
   @media (max-height: 600px) and (min-width: 671px) {
     #connect-view { padding-block: 12px; }
     .connect-head { margin-bottom: 8px; }

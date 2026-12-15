@@ -214,7 +214,7 @@ window.DeckAxon=(()=>{
     const r=servoRun(p),moves=R.measureMoves(r.model,r.targets,plan.tol),deg=v=>`${v.toFixed(1)}°`,running=!!r.run?.running;
     $('axon-test-graph').innerHTML=R.plotRun({targets:r.targets,until:r.until,model:r.model,current:r.current,tol:plan.tol,moves,done:r.done,span:r.span});
     $('axon-test-title').textContent=r.preview?'Preview: press Start test':running?`Running move ${Math.max(1,r.run.at)} of ${r.run.plan.length-1}`:r.run.ok?'Done':'Stopped';
-    const go=$('axon-test-go');go.disabled=running||busy()||!canDrive()||testMode()!=='servo';go.textContent=running?'Testing...':'Start test';$('axon-test-halt').disabled=!running;
+    const go=$('axon-test-go');go.disabled=running||busy()||!canDrive()||testMode()!=='servo';go.textContent=running?'Testing...':'Start test';$('axon-test-halt').disabled=!running&&snap?.busy?.kind!=='test';
     for(const el of root.querySelectorAll('[data-axon-plan],[data-axon-test=remove]'))el.disabled=running;$('axon-test-add').disabled=running||plan.steps.length>MAX_MOVES;
     const status=$('axon-test-status');status.dataset.tone=r.run&&!running?(r.run.ok?'good':'warn'):'';
     status.textContent=!canDrive()?`To run it, ${noDrive()}`:running?`Moving to ${posText(r.run.plan[r.run.at]?.position??.5)}.${r.run.volts?` ${r.run.volts.toFixed(2)} V, ${r.run.amps.toFixed(2)} A.`:''}`:r.run?(r.run.ok?`You did it! ${r.run.message}`:r.run.message):'A position is the number your code sends, from 0 to 1, with 0.50 in the middle. The servo moves to each one and holds it there. On a laptop’s USB port, keep moves small: a big one can draw more current than the port gives.';
@@ -222,7 +222,7 @@ window.DeckAxon=(()=>{
     $('axon-test-facts').innerHTML=r.done?`<dl class="axon-try-facts">${moves.slice(0,3).map(m=>card(`Move ${m.index}: ${deg(m.move)}`,m.overshoot?`+${deg(m.overshoot)} past`:'No overshoot',`${m.undershoot?`${deg(m.undershoot)} short coming back, `:''}${m.settle===null?`never inside ±${plan.tol}°`:`inside ±${plan.tol}° in ${m.settle.toFixed(2)} s`}`)).join('')}${r.run?card('Lowest voltage',`${r.run.minVolts.toFixed(2)} V`,'Measured. Under 4 V the USB port is struggling'):card('From the model','Preview','This servo\'s settings and the load')}</dl>`:'';
   }
   function paintDrive(){
-    const t=snap?.test?.kind==='cr'?snap.test:null,able=canDrive()&&testMode()==='cr',slider=$('axon-drive-speed');slider.disabled=!able||busy()&&snap.busy.kind!=='drive';$('axon-drive-stop').disabled=!t?.running;setFill(slider);
+    const t=snap?.test?.kind==='cr'?snap.test:null,able=canDrive()&&testMode()==='cr',slider=$('axon-drive-speed');slider.disabled=!able||busy()&&snap.busy.kind!=='drive';$('axon-drive-stop').disabled=!t?.running&&snap?.busy?.kind!=='drive';setFill(slider);
     $('axon-drive-speed-v').textContent=t?.running&&Math.abs(t.speed)>.02?`${Math.round(Math.abs(t.speed)*100)}% ${t.speed>0?'one way':'the other way'}`:'Stopped';
     $('axon-drive-us').textContent=`${t?.running?t.us:1500} µs`;$('axon-drive-power').textContent=t?.volts?`${t.volts.toFixed(2)} V, ${t.amps.toFixed(2)} A`:'--';
     $('axon-drive-note').textContent=!able?`To spin it, ${noDrive()}`:t?.held?'The USB port could not keep up, so Torque is holding the speed back. A powered USB hub lets it go faster.':t?.message||'Move the slider to spin it. It speeds up gently. Space, Stop or leaving this page stops it.';
@@ -230,7 +230,7 @@ window.DeckAxon=(()=>{
     $('axon-drive-graph').innerHTML=`<svg class="axon-try-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Current over the last 10 seconds"><text class="axon-try-tick" x="4" y="12">Current (measured), last 10 s</text><polyline class="axon-try-current" points="${rows.filter(r=>r[0]>=t0).map(r=>`${((r[0]-t0)/10000*W).toFixed(1)},${(H-4-r[3]/amp*(H-20)).toFixed(1)}`).join(' ')}"/><text class="axon-try-tick" x="${W-4}" y="12" text-anchor="end">${amp.toFixed(1)} A</text></svg>`;
   }
   function setDrive(speed){driveWant=speed;if(driveTimer)return;driveTimer=setTimeout(()=>{driveTimer=null;void axon('drive',{speed:driveWant}).catch(e=>{error=e.message;render();});},90);}
-  function stopDrive(){driveWant=0;if(driveTimer){clearTimeout(driveTimer);driveTimer=null;}const s=$('axon-drive-speed');if(s){s.value=0;setFill(s);}if(api&&snap?.test?.kind==='cr'&&snap.test.running)void axon('drive',{speed:null}).catch(()=>{});}
+  function stopDrive(){driveWant=0;if(driveTimer){clearTimeout(driveTimer);driveTimer=null;}const s=$('axon-drive-speed');if(s){s.value=0;setFill(s);}if(api&&(snap?.busy?.kind==='drive'||snap?.test?.kind==='cr'&&snap.test.running))void axon('drive',{speed:null}).catch(()=>{});}
   function testAct(b){
     const a=b.dataset.axonTest;
     if(a==='add'){const last=plan.steps.at(-1);plan.steps.push({position:Math.min(1,Math.max(0,Math.round((last.position+(last.position>=.5?-.1:.1))*20)/20)),hold:1});}
@@ -406,7 +406,7 @@ window.DeckAxon=(()=>{
   return {
     install(box,deck){if(!box)return;root=box;api=deck&&typeof deck.axon==='function'?deck:null;if(deck?.web)level='advanced';box.innerHTML=PAGE;if(deck?.web)deck.programmerButton(box,'axon');box.addEventListener('click',onClick);box.addEventListener('input',onInput);box.addEventListener('pointerover',onPoint);box.addEventListener('focusin',onPoint);box.addEventListener('toggle',syncTrace,true);
       // Space stops a spinning servo or a running test from anywhere on the tab, except while typing.
-      document.addEventListener('keydown',e=>{if(e.code!=='Space'||!shown||!$('axon-drive-speed')&&!snap?.test?.running||e.target.closest?.('input[type=text],textarea,select,[contenteditable]'))return;e.preventDefault();if(snap?.test?.kind==='servo'&&snap.test.running)void axon('test-stop').catch(()=>{});else stopDrive();render();},true);
+      document.addEventListener('keydown',e=>{if(e.code!=='Space'||!shown||!$('axon-drive-speed')&&!snap?.test?.running&&!['drive','test'].includes(snap?.busy?.kind)||e.target.closest?.('input[type=text],textarea,select,[contenteditable]'))return;e.preventDefault();if(snap?.busy?.kind==='test'||snap?.test?.kind==='servo'&&snap.test.running)void axon('test-stop').catch(()=>{});else stopDrive();render();},true);
       $('axon-ask').addEventListener('cancel',()=>{ask=null;});
       if(api)api.onAxon(s=>{snaps[s.which]=s;pickSnap();if(shown)render();});
       render();},

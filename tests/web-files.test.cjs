@@ -60,7 +60,7 @@ function browser() {
     DeckTestRobot:require('../ui/sim-test-robot.js'),
     TorqueModel:require('../src/sim-geometry.cjs')
   };
-  vm.runInNewContext(source,{window,indexedDB,crypto,navigator:{},Uint8Array});
+  vm.runInNewContext(source,{window,indexedDB,crypto,navigator:{},Uint8Array,TextEncoder});
   return {window,files,...window.TorqueFiles};
 }
 test('checkpoints preserve packed CAD, serialize changes and detect external edits', async () => {
@@ -132,6 +132,49 @@ test('a kept route updates its own file without replacing student Python actions
   assert.equal(await (await files.get('robot_actions.py').getFile()).text(),'student');
   await simFile('export-forget',data);
   assert.equal(await simFile('export-update',data),null);
+});
+test('kept Java exports stop on class rename or same-size external edits', async () => {
+  const {simFile,files,window} = browser();
+  const handle = fileHandle('chosen.java');
+  window.showSaveFilePicker = async () => handle;
+  const data = {key:'route',format:'java',name:'First.java',text:'start',keep:true};
+  await simFile('export-save',data);
+  for (const text of ['abc','éxy']) await simFile('export-update',{...data,text});
+  await assert.rejects(simFile('export-update',{...data,name:'Second.java'}),/class name changed/);
+  assert.equal(await (await handle.getFile()).text(),'éxy');
+  const editor = await handle.createWritable();
+  await editor.write('mine');
+  await editor.close();
+  await assert.rejects(simFile('export-update',data),/chosen.java changed/);
+  assert.equal(await (await handle.getFile()).text(),'mine');
+  assert.equal(files.size,0);
+});
+test('a concurrent edit after preflight aborts the pending automatic write', async () => {
+  const {simFile,files} = browser();
+  const data = {key:'route',format:'pp',name:'Route.pp',text:'start',keep:true};
+  await simFile('export-save',data);
+  const handle = files.get(data.name), open = handle.createWritable;
+  handle.createWritable = async () => {
+    const editor = await open();
+    await editor.write('editing');
+    await editor.close();
+    return open();
+  };
+  await assert.rejects(simFile('export-update',{...data,text:'next'}),/Route.pp changed/);
+  assert.equal(await (await handle.getFile()).text(),'editing');
+});
+test('kept OnBot exports check every file before replacing the main file', async () => {
+  const {simFile,files} = browser();
+  const data = {key:'route',format:'onbot',name:'FirstAuto.java',text:'start',keep:true,
+    beside:[{name:'Check.java',text:'check'}]};
+  await simFile('export-save',data);
+  await simFile('export-update',{...data,text:'next',beside:[{name:'Check.java',text:'updated'}]});
+  const first = files.get(data.name), check = files.get('Check.java');
+  assert.equal(await (await check.getFile()).text(),'updated');
+  await simFile('export-save',{...data,key:'another',name:'OtherAuto.java'});
+  await assert.rejects(simFile('export-update',data),/Check.java changed/);
+  assert.equal(await (await first.getFile()).text(),'next');
+  assert.equal(await (await check.getFile()).text(),'check');
 });
 test('TeamCode preserves existing actions and rejects invalid package paths', async () => {
   const {simFile,files} = browser();

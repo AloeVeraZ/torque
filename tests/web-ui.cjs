@@ -7,9 +7,9 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('n
 const results=path.resolve(__dirname,'../test-results/web');
 fs.mkdirSync(results,{recursive:true});
 (async()=>{
-  const server=serve(undefined,0);
-  await new Promise(resolve=>server.once('listening',resolve));
-  const url='http://127.0.0.1:'+server.address().port+'/torque/';
+  const server=process.env.TORQUE_WEB_ORIGIN==='pages'?null:serve(undefined,0);
+  if(server)await new Promise(resolve=>server.once('listening',resolve));
+  const url=server?'http://127.0.0.1:'+server.address().port+'/torque/':'https://aloeveraz.github.io/torque/';
   const browser=await chromium.launch({channel:'chrome',env:env(),headless:true,args:['--enable-unsafe-swiftshader']});
   let page;
   try{
@@ -28,7 +28,7 @@ fs.mkdirSync(results,{recursive:true});
       });
       await ctx.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort());
       const p=await ctx.newPage();
-      p.setDefaultTimeout(12000);
+      p.setDefaultTimeout(server?12000:90000);
       p.on('pageerror',e=>{errors.push(e.message);console.error(e);});
       p.on('response',r=>{if(!r.ok())errors.push(r.status()+' '+r.url());});
       await p.goto(url);return p;
@@ -44,14 +44,43 @@ fs.mkdirSync(results,{recursive:true});
     await until('#web-offline','Ready offline');
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     await shot('drive');
-    await click('#more');await click('#menu-updates');
+    await click('#more');await page.keyboard.press('End');
+    assert.ok(await page.evaluate(()=>document.activeElement.closest('#menu')&&!document.activeElement.closest('[hidden]')));
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'menu-keyboard');
+    await click('#menu-updates');
     await until('#update-version','Web');await click('#update-check');await until('#update-status','up to date');
     await shot('updates');await click('#update-close');
     await page.keyboard.press('Alt+Shift+Digit2');
     assert.equal(await page.getAttribute('#menu-settings','aria-current'),'page');
     await page.keyboard.press('Alt+Shift+Digit1');await page.locator('#open-usb').waitFor();
     await click('#web-maintenance summary');await page.locator('#web-maintenance a').first().waitFor();await click('#web-maintenance summary');
-    await click('#open-usb');await until('#web-hub p','permissions');await shot('usb');await click('#web-hub button');
+    await click('#open-usb');await until('#web-hub p','permissions');await shot('usb');await click('#web-done');
+    // Same approved Hub, first held by another client, then released without unplugging.
+    const {reply,reads}=require('./fixtures/adb-replies.cjs').replies();
+    reply('CNXN',0x01000000,4096,'device::\0');reply('OKAY',7,1);
+    reply('WRTE',7,1,'Control Hub\nREV\n1.1.6\n7.1.2\nversionName=12.0\n');reply('CLSE',7,1);
+    await page.evaluate(packets=>{
+      const alternate={alternateSetting:0,interfaceClass:255,interfaceSubclass:66,interfaceProtocol:1,
+        endpoints:['in','out'].map((direction,i)=>({type:'bulk',direction,endpointNumber:i+3,packetSize:64}))};
+      const d=window.testHub={vendorId:0x2207,productId:0x0011,productName:'Control Hub v1.0',busy:true,
+        configuration:{interfaces:[{interfaceNumber:2,alternate,alternates:[alternate]}]},
+        async open(){this.opened=true;},async close(){this.opened=false;},
+        async claimInterface(){if(this.busy)throw new DOMException('Busy','NetworkError');},
+        async releaseInterface(){this.released=true;},
+        async transferOut(n,data){return {status:'ok',bytesWritten:data.byteLength};},
+        async transferIn(){return {status:'ok',data:new DataView(Uint8Array.from(packets.shift()).buffer)};}};
+      navigator.usb.getDevices=async()=>[d];
+    },reads.map(b=>[...b]));
+    await click('#open-usb');await until('#web-hub p','could not claim');
+    await until('#web-hub dl','2207:0011');await click('#web-release summary');
+    await page.getByText('adb -t ID detach',{exact:true}).waitFor();await shot('usb-busy');
+    assert.equal(await page.evaluate(()=>window.testHub.opened),false);
+    await page.evaluate(()=>{window.testHub.busy=false;});await click('#web-retry');
+    await until('#web-hub p','Version check complete');await until('#web-hub dl','12.0');
+    assert.equal(await page.evaluate(()=>window.testHub.released&&!window.testHub.opened),true);
+    assert.equal(await page.locator('#web-retry').isVisible(),false);
+    await shot('usb-recovered');await click('#web-done');
     await click('#network-chip');await until('#wifi-summary','computer');await click('#network-chip');
     await click('#controller-1');await click('#input-source [data-source=keyboard]');
     await page.keyboard.down('w');await page.waitForFunction(async()=>((await window.deck.controllerInfo()).readings[0]?.axes[1]||0)<0);
@@ -70,7 +99,7 @@ fs.mkdirSync(results,{recursive:true});
     const file=page.waitForEvent('download');await click('#sim-save');
     const raw=fs.readFileSync(await (await file).path(),'utf8');assert.equal(JSON.parse(raw).deckSimulation,2);
     await click('#setup-view .setup-flow [data-flow=setup]');
-    await click('#rs-read');await until('#web-hub p','permissions');await click('#web-hub button');
+    await click('#rs-read');await until('#web-hub p','permissions');await click('#web-done');
     const xml=page.waitForEvent('download');await click('[data-cfg="virtual-file"]');
     assert.match(fs.readFileSync(await (await xml).path(),'utf8'),/<Robot\b/);await shot('hubs');
     await click('[data-cfg="virtual-edit"]');await page.locator('#rs-step-configure').waitFor();
@@ -121,5 +150,5 @@ fs.mkdirSync(results,{recursive:true});
       console.log((await page.locator('body').innerText()).slice(0,1350));
     }
     throw error;
-  }finally{await browser.close();server.close();}
+  }finally{await browser.close();server?.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

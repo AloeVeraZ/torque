@@ -11,7 +11,8 @@
   const failure = (code, message) => Object.assign(new Error(message), {code});
   const invalid = () => failure('protocol', 'Torque could not read the Android USB reply.');
   const blocked = () => failure('blocked', 'Check USB permissions in your browser and operating system.');
-  const busy = () => failure('busy', 'Close the REV Hardware Client and other apps using ADB, then try again. Check the USB driver if this continues.');
+  const busy = () => failure('busy', 'Chrome found the Hub but could not claim its USB interface. Close other Torque tabs, REV Hardware Client and Android Studio. A background ADB service can keep the cable busy even after those apps close.');
+  const inUse = new WeakSet();
 
   function adbInterface(d) {
     for (const config of d.configuration ? [d.configuration] : d.configurations) {
@@ -89,11 +90,15 @@
     return {model, product, os, android, rc};
   }
 
-  async function choose() {
+  async function choose({reuse=false}={}) {
     if (!usb) throw failure('unsupported', 'Open Torque in Chrome over HTTPS to use USB.');
     let d;
     try {
-      d = await usb.requestDevice({filters: [filter]});
+      if(reuse){
+        const known=await granted();
+        if(known.length===1)d=known[0];
+      }
+      if(!d)d=await usb.requestDevice({filters: [filter]});
     } catch (e) {
       if (e.name === 'NotFoundError') throw failure('cancelled', 'No device was selected.');
       throw blocked();
@@ -101,27 +106,44 @@
     const device = describe(d);
     if (!isControlHub(d)) throw Object.assign(failure('unsupported', 'Select a REV Control Hub to read its software versions.'), {device});
     const port = adbInterface(d);
-    if (!port) throw Object.assign(invalid(), {device});
-    if (d.opened) throw Object.assign(busy(), {device});
+    if (!port) throw Object.assign(failure('interface','The Hub has no Android USB interface available. Check the USB-C data connection and the device driver.'), {device});
+    if (d.opened || inUse.has(d)) throw Object.assign(failure('active','A USB check is already running. Wait for it to finish.'), {device});
     const {config, iface, alt} = port;
     const number = iface.interfaceNumber;
-    let claimed = false, timedOut = false, timer;
+    let opened = false, claimed = false, timedOut = false, timer, stage='open';
     const timeout = failure('timeout', 'The device took too long to answer. Check the cable and try again.');
     async function probe() {
+      inUse.add(d);
       try {
         await d.open();
+        opened=true;
         if (timedOut) throw timeout;
+        stage='configure';
         if (!d.configuration) await d.selectConfiguration(config.configurationValue);
         if (timedOut) throw timeout;
-        await d.claimInterface(number);
+        stage='claim';
+        // On replug a previous handle can take a moment to release. Retry only
+        // the claim, never the Android command or a declined permission request.
+        for(let attempt=0;;attempt++){
+          try {await d.claimInterface(number);break;}
+          catch(e){
+            if(e.name!=='NetworkError'||attempt>=2)throw e;
+            await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
+            if(timedOut)throw timeout;
+          }
+        }
         claimed = true;
         if (timedOut) throw timeout;
+        stage='configure';
         if (iface.alternate.alternateSetting !== alt.alternateSetting) await d.selectAlternateInterface(number, alt.alternateSetting);
         if (timedOut) throw timeout;
+        stage='read';
         return {...device, ...await inspect(d, port)};
       } finally {
-        if (claimed) await d.releaseInterface(number).catch(() => {});
-        if (d.opened) await d.close().catch(() => {});
+        try{
+          if (claimed && d.opened) await d.releaseInterface(number).catch(() => {});
+          if (opened && d.opened) await d.close().catch(() => {});
+        }finally{inUse.delete(d);}
       }
     }
     try {
@@ -129,25 +151,30 @@
         timer = setTimeout(() => {
           timedOut = true;
           // Closing cancels a pending bulk read. A late open/claim is cleaned up in probe.
-          if (d.opened) d.close().catch(() => {});
+          if (opened && d.opened) d.close().catch(() => {});
           reject(timeout);
         }, 8000);
       })]);
     } catch (e) {
       const error = typeof e.code === 'string' ? e :
         ['SecurityError', 'NotAllowedError'].includes(e.name) ? blocked() :
-        claimed || e.name === 'NotFoundError' ? failure('disconnected', 'Check the USB cable and reconnect the device.') : busy();
+        e.name==='NotFoundError' ? failure('disconnected','The Hub disconnected. Reconnect its USB-C cable.') :
+        stage==='claim' && e.name==='NetworkError' ? busy() :
+        stage==='open' ? failure(stage,'Chrome could not open this USB device. Check the computer’s USB permissions and driver.') :
+        stage==='read' ? failure(stage,'The USB connection opened but the version check was interrupted. Check that the Hub has finished starting.') :
+        failure(stage,'Chrome could not select the Hub’s Android USB interface. Check the data cable and USB driver.');
       throw Object.assign(error, {device});
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async function devices() {
+  async function granted() {
     if (!usb) return [];
-    try { return (await usb.getDevices()).filter(d => isControlHub(d) && adbInterface(d)).map(describe); }
+    try { return (await usb.getDevices()).filter(d => isControlHub(d) && adbInterface(d)); }
     catch { throw blocked(); }
   }
+  async function devices(){return (await granted()).map(describe);}
   function watch(callback) {
     const changed = e => { if (isControlHub(e.device) && adbInterface(e.device)) callback(e.type, describe(e.device)); };
     for (const type of ['connect', 'disconnect']) usb?.addEventListener(type, changed);
