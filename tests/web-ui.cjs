@@ -1,6 +1,7 @@
 'use strict';
 // Real Chrome, isolated profile, no access to robot devices or hosts. Build before running.
 const {env}=require('./no-robot.cjs');
+const {isolate}=require('./fixtures/web-browser.cjs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
 const {serve}=require('../tools/web.cjs');
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
@@ -16,17 +17,7 @@ fs.mkdirSync(results,{recursive:true});
     const errors=[];
     async function testPage(options={}){
       const ctx=await browser.newContext({viewport:{width:1280,height:800},...options});
-      await ctx.addInitScript(()=>{
-        // Record robot tab destinations without opening another origin or touching a Hub.
-        window.open=()=>({location:{replace:url=>{window.lastRobotTab=url;}}});
-        // Prevent both existing grants and new USB, serial, HID or camera requests.
-        const usb=new EventTarget();
-        usb.getDevices=async()=>[];
-        usb.requestDevice=async()=>{throw new DOMException('Denied','SecurityError');};
-        for(const key of ['usb','hid','serial','mediaDevices'])Object.defineProperty(navigator,key,{value:key==='usb'?usb:undefined});
-        for(const key of ['showSaveFilePicker','showOpenFilePicker','showDirectoryPicker'])Object.defineProperty(window,key,{value:undefined});
-      });
-      await ctx.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort());
+      await isolate(ctx,url);
       const p=await ctx.newPage();
       p.setDefaultTimeout(server?12000:90000);
       p.on('pageerror',e=>{errors.push(e.message);console.error(e);});
