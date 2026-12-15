@@ -1,6 +1,8 @@
 'use strict';
 const BugReport=require('./bug-report.cjs');
 const {app,BrowserWindow,WebContentsView,ipcMain,screen,Menu,shell,powerMonitor,powerSaveBlocker,utilityProcess,dialog,net,systemPreferences,nativeTheme,safeStorage}=require('electron');
+const testIsolation=process.env.DECK_NO_ROBOT==='1'?require('./test-isolation.cjs'):null;
+testIsolation?.install(app);
 const fs=require('node:fs'),path=require('node:path');const {execFile,spawn}=require('node:child_process');const {promisify}=require('node:util');const {createHash,randomUUID}=require('node:crypto');
 const {Library,normalizeUrl,cleanSsid}=require('./library.cjs');const {Network,mergeNetworks}=require('./network.cjs');const {RobotProxy}=require('./robot-proxy.cjs');const {FtcSocket,UsbFtcSocket,probeFtc,findFtc,usbHold,sharedLink}=require('./ftc.cjs');
 const {Updater,prepareInstall,launchInstall,pruneStages}=require('./updater.cjs');const {shortcut}=require('./shortcuts.cjs');let build={};try{build=JSON.parse(fs.readFileSync(path.join(__dirname,'../build.json'),'utf8'));}catch{}const meta=require('../package.json');let updater;
@@ -28,15 +30,19 @@ const offlinePage=page=>page==='simulation'||page==='calibrate'||page==='setup'|
 const state={page:'drive',loading:false,url:'',title:'',error:'',robot:null,kind:'',manager:false,robotFullscreen:false,recovering:false};let overlay=false;
 // Where the system keeps the Wi-Fi's name to itself, a robot's network is named by its Robot Controller (not in Competition mode,
 // where nothing of Torque's goes to the robot over Wi-Fi).
-const network=new Network({robotName:host=>competition?'':robotLink.rcWifi(host,{timeout:1500}).then(w=>w?.ssid||'')});
+const network=new Network(testIsolation?{platform:'fixture'}:{robotName:host=>competition?'':robotLink.rcWifi(host,{timeout:1500}).then(w=>w?.ssid||'')});
 app.setName('Torque');
 // Torque was Deck Driver Station: a computer that has that app's data (saved setups, robots, CAD, settings) keeps using
 // its folder, so nothing is moved or lost.
 const LEGACY_NAME='Deck Driver Station';
 if(!process.env.DECK_DATA_DIR){const legacy=path.join(app.getPath('appData'),LEGACY_NAME);if(fs.existsSync(legacy)&&!fs.existsSync(path.join(app.getPath('appData'),'Torque')))app.setPath('userData',legacy);}
 // Offline simulator: a utility process started by the Simulation view, never connected to a robot.
-const {DevicePhotos}=require('./device-photos.cjs');let devicePhotos=null;const photos=()=>devicePhotos||=new DevicePhotos(path.join(app.getPath('userData'),'device-photos'));
+const {DevicePhotos}=require('./device-photos.cjs');let devicePhotos=null;const photos=()=>devicePhotos||=new DevicePhotos(path.join(app.getPath('userData'),'device-photos'),testIsolation?.photoOptions);
 const {SimulationHost}=require('./sim-bridge.cjs');const {RobotNetWatch}=require('./robot-net-watch.cjs');let simulation=null;const robotLink=require('./robot-link.cjs'),{OwnSwitch}=require('./own-switch.cjs'),axonProgrammer=require('./axon-programmer.cjs'),swyftProgrammer=require('./swyft-programmer.cjs'),axonSoftware=require('./axon-software.cjs'),{UsbWatch}=require('./usb-watch.cjs'),HubUsb=require('./hub-usb.cjs');let axon=null,usbWatch=null;const axons={};
+if(testIsolation){
+  // A test can supply a simulator explicitly. Never discover physical programmers.
+  for(const api of [axonProgrammer,swyftProgrammer])api.overrides.transport={supported:false};
+}
 if(process.env.DECK_DATA_DIR){fs.mkdirSync(process.env.DECK_DATA_DIR,{recursive:true});app.setPath('userData',process.env.DECK_DATA_DIR);}
 // UI checks on GPU-less CI displays: Chromium's software WebGL, which it no longer falls back to on its own. Compositing
 // is software from the start: a mid-run fallback from SwiftShader compositing left a hidden window's renderer drawing no
@@ -311,9 +317,9 @@ async function openRobot(input){
     controllerSession(session);
     session.setPermissionRequestHandler((_w,_p,cb)=>cb(false));session.setPermissionCheckHandler(()=>false);
     session.webRequest.onBeforeRequest((details,cb)=>{
-      try{const u=new URL(details.url);
+      try{if(testIsolation?.blocked(details.url))return cb({cancel:true});const u=new URL(details.url);
         if(['http:','https:'].includes(u.protocol)&&u.origin===proxy.target.origin)return cb({redirectURL:proxy.origin+u.pathname+u.search});
-        if(['http:','https:','ws:','wss:'].includes(u.protocol)&&['127.0.0.1','localhost'].includes(u.hostname)&&u.port!==new URL(proxy.origin).port){u.hostname=proxy.target.hostname;if(u.href!==details.url)return cb({redirectURL:u.href});}
+        if(['http:','https:','ws:','wss:'].includes(u.protocol)&&['127.0.0.1','localhost'].includes(u.hostname)&&u.port!==new URL(proxy.origin).port){u.hostname=proxy.target.hostname;if(testIsolation?.blocked(u.href))return cb({cancel:true});if(u.href!==details.url)return cb({redirectURL:u.href});}
       }catch{}cb({});
     });
     const allowed=url=>{try{return new URL(url).origin===proxy.origin;}catch{return false;}};
