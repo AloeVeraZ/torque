@@ -18,6 +18,25 @@ Use [the local preview](http://127.0.0.1:8787/torque/) for this round. The publi
 
 ## Starter Mecanum in Setup
 
+### Chrome still shows the solid plate
+
+If Setup lists Debug, Axon Programmer, SWYFT Programmer and Servo Test across
+the top instead of a **Robot tools** button, check **Drive** for **Update ready**.
+The server can be current while Chrome still runs a previous offline copy.
+
+1. Wait for **Saved automatically** and let any folder writes finish.
+2. On the current build, leave one Torque tab on **Drive** with no dialog open.
+   Older builds that ask you to close Torque need every tab at that address to
+   leave the app once. Reloading in place can keep the previous copy active.
+3. Reopen the same address in the same Chrome profile. If asked, choose the
+   original robot folder or **Use browser storage** for an existing browser
+   library. Keep site data intact. Clearing it can remove browser-only projects.
+4. In **Setup → Mechanisms → Chassis**, check for the open frame, four wheels and
+   the Control Hub. If the current build asks for a file, follow the
+   [kit import instructions](WEB.md#starter-mecanum-cad).
+
+### Restoring the model
+
 The older browser build generated a plate with two parts when the desktop kit was
 absent. Cloning that plate could also move the Control Hub and Pinpoint. The local
 build recognizes the generated file by its content ID. It restores the original
