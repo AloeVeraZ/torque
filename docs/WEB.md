@@ -13,15 +13,23 @@ browsers get a page listing supported browsers before the app starts.
 2. Select **Choose robot folder**. Pick a dedicated folder on this computer and allow Chrome to read and write there. You can also open an existing Torque folder. If a school policy blocks folders, **Use browser storage** keeps a separate library in that profile.
 3. Wait for **Ready offline**, then bookmark the full address ending in `/torque/`. Reopen it in the same browser profile when working on the robot's Wi-Fi. Chrome may need renewed permission. Select **Open** beside your folder name to grant it again.
 
+The website checks for new builds at startup, when the browser reconnects or comes back into view and every 15 minutes while open. A downloaded update can take over when a single Drive tab is idle, with no open dialog or pending save. It waits while you work. Tabs using an older updater may need closing once.
+
 On each launch Torque checks the list of cached files and requests missing ones with SHA-256 integrity checks. If offline setup fails, reconnect to the site and reopen Torque. Check **App updates** in the three-dot menu for a new offline copy. Close all Torque tabs before reopening an updated version. The old service worker stays active if a download fails.
 
 ## Robot folders
 
-- **Torque.json** holds the saved robot list, Wi-Fi names, projects, routes, configurations, calibration and related settings. **Torque models** holds imported CAD by content hash. Copy the JSON and the models directory together. App code runs from the site or its offline cache. Torque never runs code from this folder.
+- **Torque.json** holds the saved robot list, Wi-Fi names, projects, routes, configurations, calibration and related settings. **Torque models** holds imported CAD by content hash. Keep **Torque autosave.json** with the JSON and models directory when copying the folder. App code runs from the site or its offline cache. Torque never runs code from this folder.
 - With folder storage, the browser remembers the chosen directory handle. Changes to the library and project are written to disk. The browser still keeps its own appearance, controller preferences, update package and file grants. A previously used browser library is left intact. Uncheck **Copy this browser’s robots into a new folder** to start empty. Existing folders take precedence over that option.
 - On Drive, select the folder name for its location and **Change folder**. The same control is under **Settings → Saved robots → Robot folder**. Allow an in-progress save to finish before closing the tab. **Setup → Save file** makes a separate project file.
 - A missing or invalid previously selected folder stops startup before the editor opens. Restore the missing files or select a different folder. If another editor or tab changes Torque.json, Torque stops saving. Use **Download changes** to preserve the pending JSON. To inspect it, save the downloaded file as `Torque.json` in a separate folder with a copy of **Torque models** if present, then open that folder. Keep the original until you have checked both copies.
 - Clearing site data can remove browser-only robots, saved permissions and the offline cache. It leaves the chosen folder on disk. Reconnect to the site and choose that folder again. A cloud-synced folder may be copied by the computer's own sync service. Use a local folder to keep data on this device.
+
+## After a crash
+
+Open the same bookmark in the same browser profile. Grant folder access again if asked. A completed save opens normally. If a save stopped between writing **Torque autosave.json** and replacing **Torque.json**, check the time shown and choose **Recover changes** or **Keep saved version**. If the main file was damaged, **Restore autosave** preserves its original bytes in a separate file. Missing or modified CAD must be restored separately. Keep a backup on a different device in case the drive itself fails.
+
+Torque remembers the last screen separately for each folder. A crashed session can reopen to the previous page. After an ordinary reload, use **Continue in Setup**, **Continue in Simulate** or the corresponding button on Drive. Torque restores safe parts of the interface such as the planning view. It never resumes a robot session or presses START. Uncommitted typing, running video edits and changes that never reached an autosave can be lost. Browser-only storage does not get a folder recovery file.
 
 ## What works locally
 
@@ -66,7 +74,7 @@ cross-origin permissions can restrict camera or other requests from an HTTPS sit
 Isolated Web Apps. WebRTC and WebTransport use different protocols. Electron's USB drive
 path also copies and runs a relay on the Hub. Both routes fall outside this browser-only,
 read-only preview. Live FTC driving, hardware calibration, on-robot debugging, configuration
-writes and automatic deployment remain unavailable. Use a Driver Station for live FTC control.
+writes and automatic deployment remain unavailable. For supervised TeleOp practice only, the [optional local driver host](REMOTE-ACCESS.md) can run the UDP link outside the browser. The hosted editor has no such access.
 
 ## Updates, backup and recovery
 
@@ -98,6 +106,10 @@ Axon firmware changes and recovery are unavailable. The Hub-based Servo Test can
 Field camera tools support a local webcam with permission, a manually entered local Pi
 address with CORS, and downloads for printable tags and the Pi camera software.
 
+## Optional download
+
+[Download Torque Local](https://aloeveraz.github.io/torque/Torque-Local.zip) from **Settings → About** on the deployed site. Extract it and run `node start.cjs` with Node.js 24 or newer. This opens a static server on loopback. The ZIP includes all browser assets and needs no npm install. From a fresh source checkout the same command prepares missing public assets using Git and npm. Use `node start.cjs --updates` to opt in to automatic website updates. See [Torque Local and invited drivers](REMOTE-ACCESS.md) for the separate, optional HTTPS listener.
+
 ## Build and preview
 
 Developers need Git, a recent Node.js (22 or newer) and npm. The first command fetches
@@ -122,14 +134,24 @@ The build also produces a root `.nojekyll` file for standalone hosting. The port
 activating an offline copy. Its scope is limited to `/torque/`. Other pages on the same
 origin still share origin-level storage and permissions, so that origin must be trusted.
 
+## Publishing from main
+
+The [website workflow](../.github/workflows/web.yml) runs on pushes to `main`, independently of versioned desktop releases. It builds the public assets, generates a verified local download and stages only `torque/` in `AloeVeraZ/AloeVeraZ.github.io`. An older job skips publication if a newer source commit has arrived. Failed builds leave the live site untouched.
+
+One repository setting is needed before the first deployment. In the Torque repository, set the Actions secret `TORQUE_SITE_TOKEN` to a fine-grained token with **Contents → Read and write** for the website repository only. The website must allow the publishing account to push to its `main` branch and publish that branch through Pages. GitHub documents [cross-repository checkout](https://github.com/actions/checkout#checkout-multiple-repos-private) and [workflow triggers](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow). Store the token only in Actions secrets. Never include it in the ZIP, localhost configuration or website.
+
+For a local packaging check, run `npm run package:web` after preparing the build. It creates `dist/web/torque/Torque-Local.zip` and `local-manifest.json`. Both stay out of the offline cache so ordinary users never download the launcher. The site’s HTTPS origin is the trust source for local updates. Hashes detect incomplete and mixed downloads.
+
 ## Checks
 
-Run `node --test tests/web-*.test.cjs` and, after building, `node tests/web-ui.cjs`.
-Run `node tests/web-offline-ui.cjs` to verify cache repair and reopen the bookmark offline in a new Chrome process. Use `node tests/web-folder-ui.cjs` for folder persistence and conflicts and `node tests/web-maintenance-ui.cjs` for team archives and update files.
-The UI checks use Chrome and Playwright Core (`DECK_PLAYWRIGHT` or the local Playwright
-cache), an isolated profile, `tests/no-robot.cjs`, simulated device APIs and local requests.
-They cover the unsupported page using a Safari browser identifier, offline reload, local
-files, simulation, exports and USB denial. The local tests use the loopback server and isolated browser storage. The permission denial, busy interface and retry in these
-tests use simulated devices. In the earlier round, the physical Hub’s software versions were read with
-Chrome on macOS at the local origin. [Web port issues](WEB-PORT-ISSUES.md) records the
-remaining restrictions, device coverage and desktop test incident.
+Run `npm run test:web` on a prepared checkout. It builds and packages once, then runs the web unit suites and browser walkthroughs with two workers, isolated profiles and temporary folders. Results and logs are under `test-results/web/`. The runner ignores the hosted-site flag. Driver tests use loopback TLS and simulated robot packets. They never need a real robot.
+
+The browser tests require installed Chrome, OpenSSL for the temporary test certificate, the repository’s Electron dependency and a matching Playwright Core with Chromium, Firefox and WebKit. Set `DECK_PLAYWRIGHT` to that module or prepare the local test cache.
+
+```sh
+npm install --prefix .cache/web-tests --no-save playwright-core@1.65.1
+node .cache/web-tests/node_modules/playwright-core/cli.js install chromium firefox webkit
+npm run test:web
+```
+
+See [web port issues](WEB-PORT-ISSUES.md) for remaining restrictions, device coverage and the earlier desktop test incident.

@@ -19,7 +19,8 @@ function worker(){
     keys:async()=>['torque:'+scope+':old','torque:'+scope+':current','torque:other:current','projects'],
     delete:async key=>deleted.push(key)
   };
-  const self={registration:{scope},addEventListener:(type,handler)=>events[type]=handler,clients:{claim(){}}};
+  const self={registration:{scope},addEventListener:(type,handler)=>events[type]=handler,
+    clients:{claim(){},matchAll:async()=>state.tabs},skipWaiting:async()=>{state.activated=true;}};
   const assets={'index.html':'sha256-html','boot.js':'sha256-js','video.webm':'sha256-video'};
   const state={offline:false};
   async function fetch(url,options){
@@ -31,7 +32,7 @@ function worker(){
     if(state.offline)throw Error('Offline');
     return new Response('0123456789');
   }
-  vm.runInNewContext(source('sw.js'),{self,caches,assets,version:'current',URL,Response,fetch});
+  vm.runInNewContext(source('sw.js'),{self,caches,assets,version:'current',URL,Response,fetch,setTimeout,clearTimeout});
   function fire(type,params){
     let pending;
     const record=promise=>pending=promise;
@@ -102,6 +103,25 @@ test('only exact manifest GETs trigger a complete integrity-pinned download, inc
   assert.equal(await (await get(scope+'video.webm')).text(),'0123456789');
 });
 
+test('only a single visible tab can activate a verified waiting worker after confirming it is still idle',async()=>{
+  const {state,fire,files}=worker();
+  const source={url:scope,id:'a',focused:true,visibilityState:'visible'},other={...source,id:'b'};
+  const request=confirm=>fire('message',{data:'torque-activate-idle',source,ports:[{
+    postMessage(message){if(message==='ready')this.onmessage({data:confirm()});}
+  }]});
+  state.tabs=[source,other];
+  await request(()=>assert.fail('Two clients'));
+  state.tabs=[source];
+  await request(()=>'busy');
+  await request(()=>{state.tabs.push(other);return 'activate';});
+  state.tabs=[source];state.offline=true;files.clear();
+  await request(()=>assert.fail('Incomplete cache'));
+  assert.ok(!state.activated);
+  state.offline=false;
+  await request(()=>'activate');
+  assert.ok(state.activated);
+});
+
 function browser(){
   const notes={'#web-cache-note':{}};
   const registration=new EventTarget();
@@ -115,11 +135,14 @@ function browser(){
   });
   registration.active=worker;
   registration.update=async()=>{};
-  const navigator={serviceWorker:{async register(){count++;return registration;}}};
-  const document={querySelector:id=>notes[id]};
-  const context={document,navigator,MessageChannel,setTimeout,clearTimeout,URL,location:{href:scope}};
+  const navigator={serviceWorker:Object.assign(new EventTarget(),{async register(){count++;return registration;}})};
+  const document=Object.assign(new EventTarget(),{querySelector:selector=>selector.split(',').map(id=>notes[id]).find(Boolean),
+    visibilityState:'visible',hasFocus:()=>true,body:{}});
+  const window=new EventTarget(),intervals=new Map(),clock={time:0,now:()=>clock.time};
+  const context={document,window,navigator,MessageChannel,setTimeout,clearTimeout,URL,Date:clock,location:{href:scope},
+    setInterval(fn,ms){intervals.set(ms,fn);return ms;},clearInterval(ms){intervals.delete(ms);}};
   vm.runInNewContext(source('offline.js').replace('export const offline','globalThis.offline'),context);
-  return {offline:context.offline,notes,registration,worker,navigator,count:()=>count,valid:value=>ok=value};
+  return {offline:context.offline,notes,registration,worker,navigator,document,window,intervals,clock,count:()=>count,valid:value=>ok=value};
 }
 
 test('startup waits for first activation, checks once and renders on Drive after the welcome page',async()=>{
@@ -155,7 +178,47 @@ test('failed checks report missing files, retry recovers and update failure pres
   assert.match((await offline.check()).message,/Reconnect/);
   assert.equal(notes['#web-cache-note'].textContent,'Ready offline');
   registration.update=async()=>{registration.waiting={};};
-  assert.match((await offline.check()).message,/Close all Torque tabs/);
+  assert.match((await offline.check()).message,/leave Drive idle/);
+});
+
+test('online, visible, restored and periodic checks share one update request at a time',async()=>{
+  const {offline,registration,document,window,intervals}=browser();
+  let updates=0;
+  registration.update=async()=>{updates++;};
+  await offline.start();await offline.check();
+  assert.equal(updates,1);
+  window.dispatchEvent(new Event('online'));await offline.check();
+  assert.equal(updates,2);
+  document.dispatchEvent(new Event('visibilitychange'));await offline.check();
+  assert.equal(updates,3);
+  window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));await offline.check();
+  assert.equal(updates,4);
+  intervals.get(15*60*1000)();await offline.check();
+  assert.equal(updates,5);
+});
+
+test('idle checks never request activation mid-edit, during a grant or before storage settles',async()=>{
+  const {offline,notes,registration,document,window,intervals,clock}=browser();
+  let attempts=0;
+  registration.waiting={postMessage(type,[reply]){
+    assert.equal(type,'torque-activate-idle');
+    attempts++;reply.postMessage('busy');reply.close();
+  }};
+  await offline.start();await offline.check();
+  const tick=intervals.get(3000);
+  notes['#web-storage-label']={};
+  clock.time=6000;
+  tick(); // No Drive view, e.g. simulation.
+  notes['#connect-view:not([hidden])']={};
+  for(const selector of ['#web-welcome','#web-choose:disabled','dialog[open]','#web-save-error:not([hidden])','input:focus']){
+    notes[selector]={};tick();delete notes[selector];
+  }
+  window.TorqueWorkspace={dirty:true};tick();
+  window.TorqueWorkspace.dirty=false;
+  document.dispatchEvent(new Event('input'));tick();
+  assert.equal(attempts,0);
+  clock.time+=6000;tick();
+  assert.equal(attempts,1);
 });
 
 test('an offline registration error can still validate the previous worker for this site only',async()=>{

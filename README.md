@@ -6,13 +6,21 @@
 
 [Watch the whole run](docs/media/robot-run-full.mp4), saved from Torque's own video editor.
 
-## Browser preview
+## Use Torque in Chrome
 
-Run `npm run prepare:web` once from a fresh checkout, then `npm start`. Open
-[Torque in Chrome](http://127.0.0.1:8787/torque/) and wait for **Ready offline** on Drive.
-This preview runs the simulator and file tools locally. It can check Control Hub versions over USB.
-Live FTC driving still requires a Driver Station. See [Torque in a browser](docs/WEB.md)
-for offline use, hardware limits and the static build.
+[Open Torque](https://aloeveraz.github.io/torque/) on a desktop Chromium browser. Choose your robot folder and wait for **Ready offline**. The site downloads its own browser files. Projects stay on the computer. New website builds follow `main` and install when it is safe to reload.
+
+## Optional local download
+
+[Download Torque Local](https://aloeveraz.github.io/torque/Torque-Local.zip) or use **Settings → About → Download Torque Local** in the web app. Extract the folder, install Node.js 24 or newer and run one command from that folder.
+
+```sh
+node start.cjs
+```
+
+Open [Torque on this computer](http://127.0.0.1:8787/torque/). Use `node start.cjs --updates` to opt in to website updates or `node start.cjs --no-updates` to turn them off. The same launcher works from a source checkout with Git and npm available for the first build.
+
+For supervised practice, the computer beside the robot can [host an invited driver](docs/REMOTE-ACCESS.md) on a separate HTTPS port. Sharing is off by default. The browser-only site never opens a router port. See [browser features and limits](docs/WEB.md) and [publishing from main](docs/WEB.md#publishing-from-main).
 
 ## Install the desktop app
 

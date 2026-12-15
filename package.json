@@ -18,7 +18,10 @@
   "scripts": {
     "start": "node tools/web.cjs",
     "prepare:web": "node tools/simulation/fetch.cjs --skip-java && node tools/simulation/build.cjs --public --skip-java",
+    "package:web": "npm run build:web && node tools/package-web.cjs",
     "build:web": "node tools/web.cjs --build",
+    "test:web": "node tools/check-web.cjs",
+    "host:robot": "node tools/host-robot.cjs",
     "start:desktop": "electron .",
     "test": "node --test tests/*.test.cjs",
     "simulator": "node tools/preview.cjs",

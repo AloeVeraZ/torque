@@ -1,8 +1,70 @@
 // Register once during startup. Drive reuses this state after replacing the welcome page.
 const saving='Saving Torque for offline use…';
-const waiting='Update ready. Close all Torque tabs and reopen Torque.';
+const waiting='Update ready. Finish your work, close other Torque tabs and leave Drive idle for a few seconds.';
 const failed='Torque couldn’t save all its offline files. Check site storage and reconnect to try again.';
 let registration, starting, status='', saved=false, checking=true;
+let lastInput=Date.now(),pending,notified,applying=false,refreshing;
+
+function idle(){
+  return document.visibilityState==='visible'&&document.hasFocus()&&Date.now()-lastInput>=5000&&
+    document.querySelector('#connect-view:not([hidden])')&&document.querySelector('#web-storage-label')&&
+    !document.querySelector('#web-welcome,dialog[open],#menu:not([hidden]),#wifi-popover:not([hidden]),#web-choose:disabled,#web-save-error:not([hidden]),input:focus,textarea:focus,select:focus,[contenteditable]:focus')&&
+    !window.TorqueWorkspace?.dirty;
+}
+
+// Ask only the waiting worker. It checks the cache and counts the in-scope
+// clients, then asks this tab one last time before replacing the controller.
+function tryUpdate(){
+  const worker=registration.waiting;
+  if(!worker||applying)return;
+  if(!idle()){
+    if(notified!==worker&&window.toast&&!document.querySelector('#web-welcome')){
+      notified=worker;
+      window.toast(waiting);
+    }
+    return;
+  }
+  applying=true;
+  const {port1,port2}=new MessageChannel();
+  let accepted=false;
+  function finish(){
+    clearTimeout(timeout);
+    port1.close();
+    navigator.serviceWorker.removeEventListener('controllerchange',changed);
+    if(accepted)document.body.inert=false;
+    applying=false;
+  }
+  function changed(){
+    const reload=accepted&&navigator.serviceWorker.controller===worker&&idle();
+    finish();
+    if(reload)location.reload();
+  }
+  const timeout=setTimeout(finish,10000);
+  navigator.serviceWorker.addEventListener('controllerchange',changed);
+  port1.onmessage=({data})=>{
+    if(data!=='ready'||registration.waiting!==worker||!idle()||document.body.inert)return finish();
+    accepted=true;
+    // Avoid accepting new input in the short interval between the handshake
+    // and controllerchange. Failure or a timeout releases the controls.
+    document.body.inert=true;
+    port1.postMessage('activate');
+  };
+  try{worker.postMessage('torque-activate-idle',[port2]);}catch{finish();}
+}
+
+function watch(){
+  const refresh=()=>{if(navigator.onLine!==false)void check();};
+  const activity=()=>{lastInput=Date.now();};
+  for(const event of ['pointerdown','keydown','input','wheel'])document.addEventListener(event,activity,true);
+  window.addEventListener('online',refresh);
+  window.addEventListener('pageshow',event=>{if(event.persisted)refresh();});
+  document.addEventListener('visibilitychange',()=>{
+    activity();
+    if(document.visibilityState==='visible')refresh();
+  });
+  setInterval(refresh,15*60*1000);
+  if(registration.active)refresh();
+}
 
 function render(){
   for(const selector of ['#web-cache-note','#web-offline']){
@@ -16,7 +78,11 @@ function show(message){
 }
 function report(){
   if(checking)return;
-  if(registration.waiting)return show(waiting);
+  clearInterval(pending);
+  if(registration.waiting){
+    pending=setInterval(tryUpdate,3000);
+    return show(waiting);
+  }
   if(registration.installing)return show(saving);
   show(saved?'Ready offline':failed);
 }
@@ -74,6 +140,7 @@ async function setup(){
       update.addEventListener('statechange',report);
     }
     registration.addEventListener('updatefound',watchUpdate);
+    watch();
     watchUpdate();
     const worker=registration.active||registration.installing||registration.waiting;
     saved=!!worker&&await activation(worker)&&await verify(worker);
@@ -84,7 +151,7 @@ async function setup(){
 function start(){
   return starting??=setup();
 }
-async function check(){
+async function refresh(){
   await start();
   if(!registration)return {message:status};
   try{await registration.update();}
@@ -93,6 +160,9 @@ async function check(){
   report();
   if(!saved||registration.installing||registration.waiting)return {message:status};
   return {status:'current',message:'Torque is up to date.'};
+}
+function check(){
+  return refreshing??=refresh().finally(()=>{refreshing=null;});
 }
 
 export const offline={start,check,render};

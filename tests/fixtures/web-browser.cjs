@@ -1,8 +1,11 @@
 'use strict';
 // Install before opening Torque in any browser profile used by the web tests.
-async function isolate(ctx,url){
+async function isolate(ctx,url,{guest=false}={}){
   const site=new URL(url);
-  if(!(/^http:\/\/127\.0\.0\.1:\d+$/.test(site.origin)||site.origin==='https://aloeveraz.github.io')||site.pathname!=='/torque/')
+  if(guest){
+    if(!/^https:\/\/127\.0\.0\.1:\d+$/.test(site.origin)||site.pathname!=='/')
+      throw Error('Guest tests require an isolated loopback TLS server.');
+  }else if(!(/^http:\/\/127\.0\.0\.1:\d+$/.test(site.origin)||site.origin==='https://aloeveraz.github.io')||site.pathname!=='/torque/')
     throw Error('Web tests require the Torque test server or its Pages site.');
   await ctx.addInitScript(()=>{
     // Tests can install simulated inputs and an OPFS picker over these defaults.
@@ -28,7 +31,7 @@ async function isolate(ctx,url){
   });
   await ctx.route('**/*',r=>{
     const request=r.request(), target=new URL(request.url());
-    return target.origin===site.origin&&target.pathname.startsWith(site.pathname)&&['GET','HEAD'].includes(request.method())?
+    return target.origin===site.origin&&target.pathname.startsWith(site.pathname)&&(guest?['GET','HEAD','POST']:['GET','HEAD']).includes(request.method())?
       r.continue():r.abort();
   });
 }

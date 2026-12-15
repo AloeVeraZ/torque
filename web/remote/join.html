@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Join a robot session · Torque</title>
+  <link rel="icon" href="/_torque/icon.svg">
+  <link rel="stylesheet" href="/_torque/tokens.css">
+  <link rel="stylesheet" href="/_torque/base.css">
+  <link rel="stylesheet" href="/_torque/join.css">
+  <script src="/_torque/join.js" defer></script>
+</head>
+<body>
+  <main>
+    <div class="brand"><img src="/_torque/icon.svg" width="38" height="38" alt="">Torque</div>
+    <h1 id="join-title">Join a robot session</h1>
+    <p id="join-status" role="status" aria-atomic="true">Checking your session…</p>
+    <output class="reading" id="join-number" aria-label="Request number" hidden></output>
+    <form id="join-form" hidden autocomplete="off">
+      <label for="join-code">One-time invitation code</label>
+      <input id="join-code" type="text" required autocomplete="off" autocapitalize="none"
+        spellcheck="false" aria-describedby="join-format join-status">
+      <p id="join-format" class="hint">Enter 32 characters using 0–9 and A–F. Spaces and dashes are optional.</p>
+      <div class="button-row"><button class="primary" id="join-submit" type="submit">Request access</button></div>
+    </form>
+    <div class="button-row" id="join-actions" hidden>
+      <button class="primary" id="join-open" type="button" hidden>Open robot controls</button>
+      <button class="primary" id="join-retry" type="button" hidden>Check again</button>
+      <button class="secondary" id="join-leave" type="button" hidden>Leave session</button>
+    </div>
+    <noscript>Enable JavaScript and reload this page to join.</noscript>
+    <p class="safety">Before moving the robot, ask the operator beside it to confirm the area is clear. Access lasts up to five minutes from approval.</p>
+    <p>To leave from the controls, return to <code>/_torque/</code> and select Leave session, or ask the operator to stop sharing.</p>
+  </main>
+</body>
+</html>

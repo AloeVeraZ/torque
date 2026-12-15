@@ -25,14 +25,34 @@ function verify(){
   })().finally(()=>{checking=undefined;});
 }
 
-// No skipWaiting. A failed download must leave the previous worker and its cache intact.
+// Installation alone never replaces the worker used by a running app.
 self.addEventListener('install',event=>event.waitUntil(verify()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
   for(const key of await caches.keys())if(key.startsWith(prefix)&&key!==name)await caches.delete(key);
   await self.clients.claim();
 })()));
+async function activateIdle(source,port){
+  async function alone(){
+    const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    const tabs=clients.filter(client=>client.url.startsWith(scope));
+    return tabs.length===1&&tabs[0].id===source.id&&tabs[0].visibilityState==='visible'&&tabs[0].focused;
+  }
+  try{
+    if(!await alone())return port.postMessage('busy');
+    await verify();
+    const confirmed=await new Promise(resolve=>{
+      const timer=setTimeout(()=>resolve(false),2000);
+      port.onmessage=event=>{clearTimeout(timer);resolve(event.data==='activate');};
+      port.postMessage('ready');
+    });
+    if(confirmed&&await alone())return await self.skipWaiting();
+  }catch{ /* Keep the working cache if the staged update cannot activate. */ }
+  port.postMessage('busy');
+}
 self.addEventListener('message',event=>{
-  if(event.data!=='torque-check-cache'||!event.source?.url?.startsWith(scope)||!event.ports?.[0])return;
+  if(!event.source?.url?.startsWith(scope)||!event.ports?.[0])return;
+  if(event.data==='torque-activate-idle')return event.waitUntil(activateIdle(event.source,event.ports[0]));
+  if(event.data!=='torque-check-cache')return;
   const reply=ok=>event.ports[0].postMessage({ok});
   event.waitUntil(verify().then(()=>reply(true),()=>reply(false)));
 });

@@ -1,12 +1,11 @@
 'use strict';
 // A static site. The local server has no API or access to USB, projects or robot networks.
-const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto'), http=require('node:http');
+const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto');
 const root=path.resolve(__dirname,'..'),ui=path.join(root,'ui'),web=path.join(root,'web');
 const deps=path.join(root,'.cache/simulation-deps/node_modules');
 const out=path.join(root,'dist/web/torque');
 const read=file=>fs.readFileSync(file,'utf8');
 const hash=data=>crypto.createHash('sha256').update(data).digest('base64');
-const mime={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json',svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',webp:'image/webp',avif:'image/avif',webm:'video/webm',woff2:'font/woff2',wasm:'application/wasm',md:'text/plain'};
 function index(scripts){
   // Keep the app inert until the compatibility check passes. Preserve the renderer's script order.
   const sources=[];
@@ -57,23 +56,12 @@ async function build(){
   return out;
 }
 function serve(directory=out,port=8787){
-  return http.createServer((req,res)=>{
-    let url;
-    try{url=new URL(req.url,'http://127.0.0.1');}
-    catch{res.writeHead(400);return res.end();}
-    if(['/', '/torque'].includes(url.pathname)){res.writeHead(302,{location:'/torque/'});return res.end();}
-    const file=url.pathname.slice('/torque/'.length)||'index.html';
-    const dest=path.resolve(directory,file);
-    if(!['GET','HEAD'].includes(req.method)||!url.pathname.startsWith('/torque/')||!dest.startsWith(directory+path.sep)||!fs.statSync(dest,{throwIfNoEntry:false})?.isFile()){
-      res.writeHead(404);return res.end();
-    }
-    res.writeHead(200,{'Content-Type':mime[file.split('.').pop()]||'application/octet-stream','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});
-    fs.createReadStream(dest).on('error',()=>res.destroy()).pipe(res);
-  }).listen(port,'127.0.0.1');
+  return require('../src/local-web.cjs').serve(directory,port);
 }
 module.exports={build,serve};
-if(require.main===module)build().then(directory=>{
+if(require.main===module)build().then(async directory=>{
   if(process.argv.includes('--build'))return console.log(directory);
+  await require('./package-web.cjs').packageWeb();
   const server=serve(directory,Number(process.env.PORT||8787));
   server.on('listening',()=>console.log('Torque → http://127.0.0.1:'+server.address().port+'/torque/'));
 }).catch(error=>{console.error(error);process.exitCode=1;});

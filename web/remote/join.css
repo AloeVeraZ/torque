@@ -1,0 +1,12 @@
+@layer features {
+  main {width:min(35rem,90%);margin:clamp(2rem,18vh,11rem) auto 2rem;overflow-wrap:anywhere}
+  .brand {display:flex;align-items:center;gap:10px;font-size:1.3rem;font-weight:650;margin-bottom:2rem}
+  h1 {font-size:clamp(2rem,4vw,2.75rem);text-wrap:balance;margin-bottom:1rem}
+  #join-number {display:block;font-size:var(--display-md)}
+  .safety {margin-top:2rem;border-top:1px solid var(--line);padding-top:1rem}
+  @media (max-height:640px) {
+    main {margin-block:1.5rem}
+    .brand {margin-bottom:1.25rem}
+    .safety {margin-top:1.5rem}
+  }
+}
