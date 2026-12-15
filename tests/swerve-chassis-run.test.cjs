@@ -1,0 +1,172 @@
+'use strict';
+// The swerve Chassis tuning run's pure parts (ui/swerve-chassis-run.js): which rows a swerve gets, what blocks a row, the
+// stand-in pairing against the simulated pods (crossed encoders found and fixed), the simulated link's watchdog, the end
+// pop-up's problems and name, and the Results lines.
+const test=require('node:test'),assert=require('node:assert/strict');
+const C=require('../ui/sim-config.js'),H=require('../ui/sim-hardware.js');Object.assign(globalThis,{DeckSimConfig:C,DeckHardware:H});
+globalThis.DeckWiring=require('../ui/sim-wiring.js');globalThis.DeckChassisCal=require('../ui/sim-chassis-cal.js');
+const P=require('../ui/swerve-pairing.js'),R=require('../ui/swerve-chassis-run.js'),fx=require('./fixtures/lunala-kiwi-swerve.json');
+const lunala=()=>({controller:'ftc',robot:JSON.parse(JSON.stringify(fx.robot)),sensors:{localization:'encoders'},calibration:{},mechanisms:{enabled:false}});
+const diff=(enc)=>{const robot=C.robot({drivetrain:'diffSwerve'},'ftc');if(enc)robot.wiring={...robot.wiring,sensors:['frontLeft','frontRight','backLeft','backRight'].map((k,i)=>({id:'e'+i,model:'rev-through-bore-abs',for:'robot.'+k,use:'position',hub:'control',port:i,name:k+'Enc'}))};return {controller:'ftc',robot,sensors:{localization:'encoders'},calibration:{},mechanisms:{enabled:false}};};
+
+test('Lunala: three coaxial modules, each with its servo and encoder',()=>{const f=R.feedback(lunala());
+  assert.equal(f.family,'swerve');assert.equal(f.outputEncoder,true);
+  assert.deepEqual(f.modules.map(m=>[m.key,m.drive.name,m.steer.name,m.steer.kind,m.encoder.name]),[['front','frontPod','frontPodS','crservo','frontPodE'],['backLeft','leftPod','leftPodS','crservo','leftPodE'],['backRight','rightPod','rightPodS','crservo','rightPodE']]);
+  assert.equal(R.feedback({robot:{drivetrain:'mecanum'}}),null);});
+
+test('rows: every swerve key gets its rows in order; a step that cannot apply says why',()=>{
+  assert.deepEqual(R.rowsFor(R.feedback(lunala())).map(r=>r.id),['pair','straight','directions','tune','wheels','together','results']);
+  assert.ok(R.rowsFor(R.feedback(lunala())).every(r=>!r.skip));
+  const d=R.rowsFor(R.feedback(diff(false)));assert.deepEqual(d.map(r=>r.id),['straight','directions','tune','wheels','together','results']);
+  assert.ok(!d.find(r=>r.id==='tune').skip&&!d.find(r=>r.id==='together').skip,'a differential swerve tunes its steering and drives its wheels together');
+  assert.equal(R.rowsFor(R.feedback(diff(true)))[0].id,'pair');
+  for(const key of ['coaxSwerve','kiwiSwerve','coaxSwerve2','diffSwerve','diffSwerve3','diffSwerve2','swerve','swerve3','swerve2']){const p={controller:'ftc',robot:C.robot({drivetrain:key},'ftc'),sensors:{},calibration:{}};const rows=R.rowsFor(R.feedback(p));
+    assert.ok(rows.length>=6,key);assert.equal(rows.at(-1).id,'results');assert.ok(['straight','pair'].includes(rows[0].id),key);}
+  // Position servos (no encoder): nothing to pair, no loop to tune.
+  const pos=lunala();pos.robot.wiring.sensors=[];for(const k of ['steerFront','steerBackLeft','steerBackRight'])pos.robot.wiring.devices['robot.'+k].model='axon-max';
+  const f=R.feedback(pos);assert.equal(f.outputEncoder,false);const rows=R.rowsFor(f);assert.equal(rows[0].id,'straight');
+  if(f.modules[0].steer.kind==='servo')assert.match(rows.find(r=>r.id==='tune').skip,/no steering loop/);});
+
+test('blocked: a row waits for the rows it needs, and nothing steers when no encoder was found',()=>{
+  // A robot without encoders has no Find each module's encoder row (ids): its rows wait only for the ones it has.
+  const bare=['straight','directions','tune','wheels','together','results'],all=['pair',...bare];
+  assert.equal(R.blocked('straight',{},null),'');assert.match(R.blocked('directions',{straight:{state:'failed'}},null,bare),/Point the wheels straight first/);assert.match(R.blocked('directions',{},null,bare),/Point the wheels straight first/);
+  assert.equal(R.blocked('together',{directions:{state:'done'},wheels:{state:'done'}},null,['straight','directions','wheels','together']),'');assert.equal(R.blocked('tune',{straight:{state:'done'},directions:{state:'done'}},null,bare),'');
+  assert.equal(R.blocked('directions',{straight:{state:'done'}},[{key:'a'}],bare),'');assert.match(R.blocked('directions',{straight:{state:'done'}},[],bare),/could not find any module’s encoder/);
+  assert.match(R.blocked('together',{directions:{state:'done'},wheels:{state:'stopped'}},null,bare),/Wheel directions first/);
+  // With encoders, every step that holds a module with the hub's steering loop waits for pairing, which measures the loop's sign.
+  for(const id of ['directions','tune','together'])assert.match(R.blocked(id,{straight:{state:'done'},directions:{state:'done'},wheels:{state:'done'}},null,all),/Find each module’s encoder first/,id);
+  assert.equal(R.blocked('directions',{pair:{state:'done'},straight:{state:'done'}},null,all),'');
+  assert.equal(R.blocked('wheels',{straight:{state:'done'}},null,all),'','spinning the wheels needs no steering loop');
+  // A differential swerve without encoders drives its wheels together only once its steering is tuned (it turns by its motor counts).
+  const together=R.rowsFor(R.feedback(diff(false))).find(r=>r.id==='together'),withEnc=R.rowsFor(R.feedback(diff(true))).find(r=>r.id==='together');
+  assert.ok(together.needs.includes('tune')&&!withEnc.needs.includes('tune'));
+  assert.match(R.blocked('together',{straight:{state:'done'},directions:{state:'done'},wheels:{state:'done'},tune:{state:'failed'}},null,bare,together.needs),/Tune the steering first/);});
+
+const fastSleep=link=>async ms=>{for(let t=0;t<ms;t+=20)link.step(.02);};
+const SENSE={front:1,backLeft:1,backRight:1};
+async function pairSim(opts){const f=R.feedback(lunala()),sim=P.simPods(f.modules,{sense:SENSE,...opts}),link=R.simLink(sim,f,{auto:false});
+  const got=await R.measurePairing(link,f.modules,P,{sleep:fastSleep(link)});return {f,got};}
+
+test('pairing against the simulated pods: correct wiring finds every encoder and no problem',async()=>{const {got}=await pairSim({});
+  assert.deepEqual(Object.fromEntries(Object.entries(got.pairs).map(([k,v])=>[k,v.encoder])),{front:'frontPodE',backLeft:'leftPodE',backRight:'rightPodE'});
+  assert.equal(got.result.problems.length,0);assert.ok(Object.values(got.pairs).every(p=>p.sure&&p.g===1));});
+
+test('pairing finds crossed encoders and which way each servo moves its encoder',async()=>{const {f,got}=await pairSim({cross:[['front','backRight']],sense:{...SENSE,backLeft:-1}});
+  assert.equal(got.pairs.front.encoder,'rightPodE');assert.equal(got.pairs.backRight.encoder,'frontPodE');assert.equal(got.pairs.backLeft.encoder,'leftPodE');assert.equal(got.pairs.backLeft.g,-1);assert.equal(got.pairs.front.g,1);
+  assert.equal(got.result.problems.length,1);assert.equal(got.result.problems[0].kind,'swapped');assert.match(got.result.problems[0].text,/front and back right modules are swapped/);
+  assert.equal(R.configProblems(f,{problems:got.result.problems},[]).length,1);
+  assert.equal(R.pairingApi().configName('swerve',new Date(2026,11,12),[]),'Swerve Chassis 12-12-26');assert.equal(R.DATE(new Date(2027,0,5)),'01-05-27');});
+
+test('the simulated link lets a power go after 300 ms unless it is sent again, and X stops a held loop, and a wheel counts as it rolls',()=>{const f=R.feedback(lunala()),sim=P.simPods(f.modules,{start:{front:0,backLeft:0,backRight:0},sense:SENSE,noise:0}),link=R.simLink(sim,f,{auto:false});
+  link.send('C\tfrontPodS\t0.3');for(let i=0;i<10;i++)link.step(.02);const a=sim.angles().front;assert.ok(a>5,'it turned');for(let i=0;i<30;i++)link.step(.02);const b=sim.angles().front;for(let i=0;i<30;i++)link.step(.02);assert.ok(Math.abs(sim.angles().front-b)<1,'stopped once the power lapsed');
+  const v=link.values()['a:leftPodE'],target=((v+.825)%3.3),a0=sim.angles().backLeft;link.send(['Q','leftPodS','ana:leftPodE','pos',target.toFixed(4),'0.3','0','0.01','0','0.03','0','0.0083','3.3','0'].join('\t'));
+  for(let i=0;i<100;i++)link.step(.02);assert.ok(Math.abs(sim.angles().backLeft-a0-90)<4,'held a quarter turn left');link.send('X');const c=sim.angles().backLeft;for(let i=0;i<20;i++)link.step(.02);assert.ok(Math.abs(sim.angles().backLeft-c)<2);
+  link.send('M\tfrontPod\t0.3');for(let i=0;i<10;i++)link.step(.02);assert.ok(link.values()['m:frontPod:pos']>100);
+  link.end();assert.equal(link.running(),false);});
+
+test('configuration problems name what Setup expects that the hub does not have',()=>{const f=R.feedback(lunala()),read=[{name:'frontPod'},{name:'leftPod'},{name:'rightPod'},{name:'frontPodS'},{name:'leftPodS'},{name:'rightPodS'},{name:'frontPodE'},{name:'leftPodE'}];
+  const p=R.configProblems(f,null,read);assert.equal(p.length,1);assert.equal(p[0].text,'Setup calls the back right module’s encoder rightPodE, but the robot’s configuration has nothing by that name.');
+  assert.equal(R.configProblems(f,null,[]).length,0);});
+
+test('Results say what was measured, and that the simulated robot’s readings are its own',()=>{const f=R.feedback(lunala());
+  const rec={pairing:{pairs:{front:{encoder:'frontPodE'},backLeft:{encoder:'leftPodE'},backRight:{encoder:null}}},steer:{zero:{frontPodE:1,leftPodE:2}},pods:{front:{sense:-1},backRight:{flippedDrive:true}}};
+  const lines=R.resultLines(f,rec,{pair:{state:'done'},directions:{state:'done'},wheels:{state:'done'}},{sim:true});
+  assert.match(lines[0],/simulated robot/);assert.ok(lines.includes('Each module’s encoder: Front frontPodE, Back left leftPodE.'));assert.ok(lines.includes('No encoder moved with back right.'));
+  assert.ok(lines.includes('Straight ahead is set for 2 of 3 modules.'));assert.ok(lines.some(l=>/other way round on front/.test(l)));assert.ok(lines.some(l=>/reversed on back right/.test(l)));});
+
+test('the constants class writes each position servo’s straight position and which way it turns',()=>{const K=require('../ui/sim-chassis-cal.js'),pos=lunala();pos.robot.wiring.sensors=[];for(const k of ['steerFront','steerBackLeft','steerBackRight'])pos.robot.wiring.devices['robot.'+k].model='axon-max';
+  const ch=K.chassisOf(pos,C),servos=R.feedback(pos).modules.map(m=>({key:m.key,servo:m.steer.name,range:m.steer.range}));assert.deepEqual(servos.map(x=>x.range),[315,315,315],'an Axon MAX turns 315° with the hub’s 600–2400 µs');
+  const code=K.codeOf({ch,rec:{steer:{straight:{frontPodS:.4875,leftPodS:.51}},pods:{front:{servoSense:-1},backLeft:{servoSense:1}}},steer:[],servos});
+  assert.match(code,/public static final double FRONT_POD_S_STRAIGHT = 0\.4875;/);assert.match(code,/public static final int FRONT_POD_S_SERVO_SENSE = -1;/);
+  assert.match(code,/public static final double LEFT_POD_S_STRAIGHT = 0\.5100;/);assert.match(code,/public static final int LEFT_POD_S_SERVO_SENSE = 1;/);
+  assert.match(code,/RIGHT_POD_S_STRAIGHT = 0\.5; \/\/ not set: Point the wheels straight sets it/);assert.match(code,/RIGHT_POD_S_SERVO_SENSE = 1; \/\/ not checked yet/);
+  assert.match(code,/FRONT_POD_S_TRAVEL_DEGREES = 315\.0;/);assert.match(code,/SERVO_SENSE \* \(position - STRAIGHT\) \* TRAVEL_DEGREES/);
+  // Lunala (continuous servos with encoders) gets none of these.
+  assert.doesNotMatch(K.codeOf({ch:K.chassisOf(lunala(),C),rec:{},steer:[],servos:[]}),/_STRAIGHT|SERVO_SENSE/);});
+
+// Lunala's configuration as Configure Robot saves it.
+const LUNALA_XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<Robot type="FirstInspires-FTC">
+    <LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173">
+        <LynxModule name="Control Hub" port="173">
+            <goBILDA5202SeriesMotor name="frontPod" port="0" />
+            <goBILDA5202SeriesMotor name="rightPod" port="1" />
+            <goBILDA5202SeriesMotor name="leftPod" port="2" />
+            <ContinuousRotationServo name="frontPodS" port="0" />
+            <ContinuousRotationServo name="rightPodS" port="1" />
+            <ContinuousRotationServo name="leftPodS" port="2" />
+            <AnalogInput name="frontPodE" port="0" />
+            <AnalogInput name="rightPodE" port="1" />
+            <AnalogInput name="leftPodE" port="2" />
+            <ControlHubImuBHI260AP name="imu" port="0" bus="0" />
+        </LynxModule>
+    </LynxUsbDevice>
+</Robot>
+`;
+test('the run’s pairing sequence over Torque Debug’s real protocol: powers sent again in time, crossed encoders found, the fix made',async t=>{
+  const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs'),L=require('../src/robot-link.cjs'),{startDebugServer}=require('../tools/ftc-sim.cjs'),RC=require('../ui/ftc/robot-config.js');
+  const address='127.0.0.13';let robot;try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
+  robot.sim.opModes=[...robot.sim.opModes,{flavor:'TELEOP',group:'Torque',name:'TorqueDebug-18.30-12-12-26',source:'ONBOTJAVA'}];
+  const f=R.feedback(lunala());
+  const debug=await startDebugServer({address:robot.tcpAddress,sim:robot.sim,xml:LUNALA_XML,port:20897,swerve:{modules:f.modules,cross:[['front','backRight']],seed:5}});t.after(()=>debug.close());
+  // The link the run drives on a robot: what liveDebug gives it (send, values, listen, latest).
+  let manifest=null,frames=0,values={},frame=null;const taps=new Set();
+  const d=L.runDebug(address,{onManifest:x=>{manifest=x;},onFrame:fr=>{frames++;frame=fr;const v={};manifest?.analog?.forEach((a,i)=>{v['a:'+a.n]=fr.a?.[i];});values=v;for(const fn of taps)fn(fr,v);},connect:{host:robot.tcpAddress,port:20897}});
+  const link={send:line=>d.send(line),values:()=>values,latest:()=>({frame}),listen:fn=>{taps.add(fn);return ()=>taps.delete(fn);}};
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  try{for(const end=Date.now()+10000;Date.now()<end&&!(manifest&&frames>2);)await sleep(50);assert.ok(frames>2,'readings');
+    const got=await R.measurePairing(link,f.modules,P,{config:LUNALA_XML,rawPorts:false});
+    assert.equal(got.pairs.front.encoder,'rightPodE');assert.equal(got.pairs.backRight.encoder,'frontPodE');assert.equal(got.pairs.backLeft.encoder,'leftPodE');
+    assert.deepEqual(got.result.problems.map(p=>p.kind),['swapped']);
+    // Every power the pulses sent was sent again within the watchdog's 300 ms, and the run ended on X.
+    await sleep(300);const sent=debug.commands.filter(l=>l!=='P');assert.equal(sent.at(-1),'X');assert.ok(sent.filter(l=>/^C\tfrontPodS\t0\.25/.test(l)).length>=4,'a pulse’s power is sent again while it lasts');
+    const xml=P.fixedConfig(LUNALA_XML,P.fixes(f.modules,got.result,LUNALA_XML));
+    assert.deepEqual(RC.parse(xml).devices.filter(x=>x.kind==='analog').map(x=>[x.name,x.port]),[['rightPodE',0],['frontPodE',1],['leftPodE',2]]);}
+  finally{d.stop();await d.ended.catch(()=>{});}});
+
+test('a differential module’s motor powers: steering share and drive share, scaled down together (contract 9)',()=>{
+  assert.deepEqual(R.diffPowers({diffSteer:1,diffDrive:1},.2,0),[.2,.2],'steering alone: both motors the same way');
+  assert.deepEqual(R.diffPowers({diffSteer:1,diffDrive:1},0,.3),[.3,-.3],'driving alone: the motors opposite ways');
+  assert.deepEqual(R.diffPowers({diffSteer:-1,diffDrive:1},.2,.3).map(x=>+x.toFixed(3)),[.1,-.5],'diffSteer turns the steering share round');
+  assert.deepEqual(R.diffPowers({diffSteer:1,diffDrive:-1},.2,.3).map(x=>+x.toFixed(3)),[-.1,.5],'diffDrive turns the drive share round');
+  const [a,b]=R.diffPowers({},.3,.9);assert.equal(+b.toFixed(3),-.6/1.2);assert.equal(+a.toFixed(3),1,'neither motor over 1, and their ratio kept');
+  assert.deepEqual(R.diffPowers(undefined,.1,0),[.1,.1],'no record yet: +1 both ways');});
+
+test('back to straight after the quarter turn: the power turns a differential module back, whichever way it was sent and its reading runs',()=>{
+  // c: which way the module's reading goes for positive power on both motors (the robot's own wiring and gearing). The quarter
+  // turn sent power of sign way (its diffSteer then, -1 once a student has marked it as turning right) and saw moved = way·c.
+  for(const c of [1,-1])for(const way of [1,-1])for(const left of [.8,-.8]){const p=R.backPower(left,{encoder:true,moved:way*c,way});
+    assert.equal(Math.sign(p*c),Math.sign(left),`reading ${c}, sent ${way}, still to go ${left}: power ${p} turns it the wrong way`);assert.equal(Math.abs(p),.15);}
+  // Without an encoder: the common count follows the motors' own power, whatever the steering sign.
+  for(const way of [1,-1])for(const left of [40,-40])assert.equal(Math.sign(R.backPower(left,{way})),Math.sign(left));
+  assert.equal(R.backPower(0,{encoder:true,moved:1,way:-1}),0,'nothing left to go: no power');
+  // The run turns each module back with the sign it sent it round with, which it keeps from the quarter turn.
+  const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../ui/swerve-chassis-run.js'),'utf8');
+  assert.match(src,/run\.diffWay=Object\.fromEntries\(diffs\.map\(m=>\[m\.key,\(rec\(\)\.pods\?\.\[m\.key\]\?\.diffSteer===-1\?-1:1\)\*Math\.sign\(deg\|\|1\)\]\)\)/);
+  assert.match(src,/backPower\(left,\{encoder:enc,moved:run\.diffSign\?\.\[m\.key\]\|\|1,way:run\.diffWay\?\.\[m\.key\]\|\|1\}\)/);
+});
+
+test('ticksPerDeg and tickSign from pulses of common power, a full turn by hand, and the angle from the counts',()=>{
+  assert.deepEqual(R.diffTicks([{deg:20,ticks:200},{deg:-21,ticks:-205},{deg:19,ticks:192}]),{ticksPerDeg:9.956,tickSign:1,spread:1.04});
+  assert.equal(R.diffTicks([{deg:20,ticks:-200},{deg:-20,ticks:200}]).tickSign,-1,'counts falling as it turns left');
+  assert.equal(R.diffTicks([{deg:20,ticks:200},{deg:-20,ticks:-200},{deg:1,ticks:-50}]).ticksPerDeg,10,'a pulse that hardly turned it says nothing');
+  assert.equal(R.diffTicks([{deg:20,ticks:200},{deg:-20,ticks:210}]),null,'pulses that disagree on the way round');
+  assert.equal(R.diffTicks([{deg:20,ticks:200}]),null,'one pulse is not enough');
+  assert.deepEqual(R.handTicks(1000,4600),{ticksPerDeg:10,tickSign:1});assert.deepEqual(R.handTicks(0,-1800),{ticksPerDeg:5,tickSign:-1});assert.equal(R.handTicks(0,12),null,'it hardly counted');
+  assert.equal(R.diffAngle(1450,1000,{ticksPerDeg:10,tickSign:1}),45);assert.equal(R.diffAngle(1450,1000,{ticksPerDeg:5,tickSign:-1}),-90);
+  assert.equal(R.commonOf({drive:{name:'a'},second:{name:'b'}},{'m:a:pos':300,'m:b:pos':100}),200);});
+
+test('Torque’s own steering loop for a differential module: proportional with the starting power, nothing inside the tolerance, capped',()=>{
+  const g={kP:.005,kS:.06,maxPower:.3,tolDeg:2};
+  assert.equal(R.diffShare(1.5,g),0);assert.equal(R.diffShare(-2,g),0);assert.equal(+R.diffShare(10,g).toFixed(3),.11);assert.equal(+R.diffShare(-10,g).toFixed(3),-.11);
+  assert.equal(R.diffShare(200,g),.3);assert.equal(R.diffShare(-200,g),-.3);assert.equal(R.diffShare(NaN,g),0);
+  assert.ok(R.DIFF_GENTLE.maxPower<=.2,'untuned modules steer gently');assert.ok(R.DIFF_MAX<=.3);});
+
+test('choosing the differential gains: settled is kept; bouncing, slow and stalled each change the right number',()=>{
+  const g={kP:.006,kS:.07,maxPower:.3,tolDeg:2},ok={overshoot:1.2,crossings:1,settle:.6,held:.5},bounce={overshoot:12,crossings:4,settle:null,held:0},slow={overshoot:0,crossings:0,settle:2.2,held:.4},stall={overshoot:0,crossings:0,settle:null,held:0};
+  assert.deepEqual(R.diffVerdict([ok,ok,ok,ok],g),{verdict:'ok',next:null});
+  const b=R.diffVerdict([ok,bounce],g);assert.equal(b.verdict,'bounce');assert.ok(b.next.kP<g.kP&&b.next.kS===g.kS);
+  const s=R.diffVerdict([ok,slow],g);assert.equal(s.verdict,'slow');assert.ok(s.next.kP>g.kP);
+  const t=R.diffVerdict([stall,ok],g);assert.equal(t.verdict,'stall');assert.ok(t.next.kS>g.kS&&t.next.kS<=.25);
+  assert.equal(R.diffVerdict([],g).verdict,'stall');});

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.deckdriverstation.wifi</string>
+<key>CFBundleName</key><string>Torque Wi-Fi</string>
+<key>CFBundleDisplayName</key><string>Torque Wi-Fi</string>
+<key>CFBundleExecutable</key><string>torque-wifi</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>torque.icns</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>12.0</string>
+<key>LSUIElement</key><true/>
+<key>NSLocationUsageDescription</key><string>Torque shows the name of the Wi-Fi network this computer is on, so you can see when you are on your robot’s network. macOS shares that name only with apps allowed to use Location Services. Torque never reads where you are.</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>Torque shows the name of the Wi-Fi network this computer is on, so you can see when you are on your robot’s network. macOS shares that name only with apps allowed to use Location Services. Torque never reads where you are.</string>
+</dict></plist>

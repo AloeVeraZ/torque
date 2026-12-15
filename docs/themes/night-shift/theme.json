@@ -1,0 +1,13 @@
+{
+  "format": "torque-theme",
+  "version": 1,
+  "name": "Night Shift",
+  "for": "station",
+  "author": "Team 9999",
+  "colours": {
+    "dark":  { "accent": "#ffa94d", "background": "#0b0f1a", "surface": "#121828", "text": "#eef1f8", "muted": "#a8b0c4", "line": "#222b40" },
+    "light": { "accent": "#b2560a", "background": "#f3f5fa", "surface": "#fcfdff", "text": "#121726", "muted": "#4a5268", "line": "#d9deea" }
+  },
+  "background": { "image": "background.jpg", "position": "center", "opacity": 0.45 },
+  "logo": { "dark": "logo.png", "light": "logo-light.png" }
+}

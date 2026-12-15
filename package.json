@@ -1,0 +1,35 @@
+{
+  "name": "deck-driver-station",
+  "productName": "Torque",
+  "version": "2.4.44",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AloeVeraZ/Torque-RobotController.git"
+  },
+  "updateChannel": "main",
+  "testingReleaseTargets": ["macos-arm64"],
+  "mainReleaseTargets": ["steamdeck", "windows", "macos-arm64"],
+  "releaseName": "V2",
+  "bugReportUrl": "",
+  "private": true,
+  "license": "MIT",
+  "description": "A free driver station and robot toolkit for FIRST Tech Challenge teams: drive a robot, set up and check its hardware, simulate autonomous routes and program Axon and SWYFT servos",
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "node tools/web.cjs",
+    "prepare:web": "node tools/simulation/fetch.cjs --skip-java && node tools/simulation/build.cjs --public --skip-java",
+    "package:web": "npm run build:web && node tools/package-web.cjs",
+    "build:web": "node tools/web.cjs --build",
+    "test:web": "node tools/check-web.cjs",
+    "host:robot": "node tools/host-robot.cjs",
+    "start:desktop": "electron .",
+    "test": "node --test tests/*.test.cjs",
+    "simulator": "node tools/preview.cjs",
+    "sim": "node tools/deck-sim.cjs",
+    "preview": "node tools/preview.cjs",
+    "build:steamdeck": "python3 tools/package.py"
+  },
+  "devDependencies": {
+    "electron": "44.8.0"
+  }
+}

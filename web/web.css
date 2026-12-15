@@ -1,0 +1,96 @@
+@layer features {
+  #web-welcome {width:min(32rem,90%);margin:clamp(3rem,22vh,14rem) auto;line-height:1.55;overflow:visible;height:auto;display:block}
+  #web-welcome .web-brand {display:flex;align-items:center;gap:10px;font-size:1.3rem;font-weight:650;margin-bottom:2rem}
+  #web-welcome h1 {font-size:clamp(2rem,4vw,2.75rem);line-height:1.1;margin-bottom:1rem}
+  #web-welcome p {color:var(--muted);margin-bottom:.75rem}
+  #web-welcome a {color:var(--accent)}
+  /* Keep the actions within reach when the robot has enough parts to scroll. */
+  @media (min-width:861px) and (min-height:560px){
+    #sim-panel-setup [data-setup-page=mechanisms] .sim-garage {display:flex;flex-direction:column}
+    #sim-panel-setup #mech-rail {min-height:0;overflow-y:auto;overscroll-behavior:contain}
+    #sim-panel-setup .sim-garage .sim-mech-toolbar {flex:none}
+  }
+  /* The bar follows the robot into other views. Only Setup has robot tools.
+     Keep the toggle available when a programmer hides the other robot actions. */
+  #setup-view [data-preset=adjust] [data-kit-missing] .sim-cad-head .button-row {display:flex!important}
+  #setup-view [data-preset=adjust] [data-kit-missing] #sim-model-drop {display:block!important}
+  #setup-tools-toggle {display:none}
+  #setup-view #setup-tools-toggle,
+  #setup-view:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden])) .sim-setup-bar > #setup-tools-toggle {
+    display:inline-flex;align-items:center;gap:4px;flex:none;margin-inline-start:auto;white-space:nowrap;
+  }
+  #setup-tools-toggle[aria-expanded=true] .ui-icon {rotate:180deg}
+  @media (min-width:1101px){
+    #setup-view:not(:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden]))) #sim-saved.failed + #setup-tools-toggle {margin-inline-start:var(--space-4)}
+  }
+  @media (min-width:1181px){
+    #setup-view:not(:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden]))) #sim-saved + #setup-tools-toggle {margin-inline-start:var(--space-4)}
+  }
+  @media (max-width:1100px){
+    #setup-tools-toggle {grid-area:1 / 3;justify-self:end}
+  }
+  body.web-loading > :not(#web-welcome) {visibility:hidden}
+  #web-offline {max-width:26rem;margin:0}
+  #web-maintenance p {margin:0 0 .75rem}
+  #web-maintenance a {color:var(--accent-text)}
+  #web-hub {width:min(32rem,92vw)}
+  #web-hub dl {display:grid;grid-template-columns:auto 1fr;gap:.6rem 1.5rem;margin:1rem 0}
+  #web-hub dt {color:var(--muted)}
+  #web-hub dd {margin:0;overflow-wrap:anywhere}
+  #web-hub .button-row {justify-content:flex-end;margin-top:1rem}
+}
+
+@layer features {
+  body:has(#web-welcome) {overflow:auto}
+  #web-welcome {width:min(35rem,90%);margin-block:clamp(2rem,18vh,11rem) 2rem}
+  #web-welcome #web-title {text-wrap:balance;font-family:var(--font-display);overflow-wrap:anywhere}
+  #web-welcome #web-note:not(:empty) {color:var(--text);overflow-wrap:anywhere}
+  #web-folder-actions,#web-maintenance .button-row,#web-network .button-row,
+  #web-library-tools,.web-utility .button-row,#web-save-error .button-row {flex-wrap:wrap;gap:.6rem}
+  #web-folder-actions {margin-top:1.35rem}
+  #web-folder-actions button {max-width:100%;overflow-wrap:anywhere}
+  #web-folder-migration {display:flex;align-items:center;gap:.55rem;margin-block:.75rem}
+  #web-welcome #web-cache-note {margin-top:2rem;border-top:1px solid var(--line);padding-top:.8rem}
+  #web-cache-note:empty {display:none}
+  #web-folder-info,.web-utility {width:min(34rem,94vw);max-height:88dvh;overflow:auto;overflow-wrap:anywhere}
+  #web-folder-info p,.web-utility p {margin:.6rem 0 1rem}
+  .web-utility h3 {margin-top:1.2rem}
+  .web-utility form .button-row,.web-utility form.button-row,#web-folder-info .button-row {justify-content:flex-end;margin-top:1.4rem}
+  .web-utility dl {display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:.9rem 1.2rem}
+  .web-utility dd {margin:0;color:var(--muted)}
+  #web-storage-label {max-width:45%;overflow-wrap:anywhere;white-space:normal;text-align:right}
+  #web-save-error {display:grid;gap:.7rem;position:fixed;z-index:30;inset:auto 1rem 1rem auto;max-width:min(28rem,90vw);padding:1rem;background:var(--surface);overflow-wrap:anywhere}
+  #web-save-error p {margin:0}
+  #web-maintenance .button-row,#web-library-tools {margin-block:.8rem}
+  #package-summary {white-space:pre-line}
+  #package-reference,#archive-list,#web-network select,#web-robot-ssid {width:100%;min-width:0;margin-block:.6rem}
+  #web-network {padding:.6rem}
+  #web-network-field {margin-block:.6rem}
+  #web-network-field label span {color:var(--muted)}
+  @media(max-width:620px){
+    #welcome {flex-wrap:wrap;gap:.4rem}
+    #web-storage-label {max-width:100%;text-align:left}
+  }
+}
+
+@layer system {
+  @media (any-pointer: coarse) {
+    /* Keep iOS from zooming the whole page when an editor gets focus. */
+    html {-webkit-text-size-adjust:100%;text-size-adjust:100%}
+    body :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]),select,textarea) {
+      font-size:max(16px,1em);
+    }
+  }
+  @media (any-pointer: coarse) and (max-width:700px) {
+    /* The shared robot bar moves with the project across the three views. */
+    :is(#calibrate-view,#export-view) .sim-setup-bar {display:grid;grid-template-columns:auto minmax(0,1fr)}
+    :is(#calibrate-view,#export-view) :is(#workspace-title,.sim-setup-actions,#sim-saved) {grid-column:1 / -1}
+    :is(#calibrate-view,#export-view) .sim-setup-current {width:100%}
+    header > .menu {max-height:calc(100dvh - var(--bar-height) - 8px);overflow-y:auto}
+    .menu-sub-wrap :is(.menu-sub,.menu-sub-arrow) {display:none}
+  }
+  @media (any-pointer: coarse) and (max-width:360px) {
+    .sim-setup-bar .sim-setup-actions .ui-icon {display:none}
+    .sim-setup-bar .sim-setup-actions > button {padding-inline:6px}
+  }
+}

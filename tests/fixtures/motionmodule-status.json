@@ -1,0 +1,119 @@
+{
+    "ok": true,
+    "recovery": {
+        "active": false,
+        "error": ""
+    },
+    "robot": {
+        "hardware": true,
+        "imu": {
+            "acceleration_g": [
+                -0.0042724609375,
+                -0.006591796875,
+                1.0706787109375
+            ],
+            "calibrated": true,
+            "chip": "MPU6500",
+            "connected": true,
+            "detail": "MPU6500 at 0x68 (WHO_AM_I 0x70): streaming.",
+            "gyro_dps": [
+                -0.012431500461057787,
+                -0.11228223159408035,
+                0.028395871066776213
+            ],
+            "identity": "0x70",
+            "name": "Main IMU",
+            "pitch": -0.3758628995395795,
+            "rate": 0.02918207141292294,
+            "roll": 0.23263704169376684,
+            "yaw": 3.1334050587816193
+        },
+        "motor_names": {
+            "1": "front_left",
+            "2": "rear_left",
+            "3": "front_right",
+            "4": "rear_right",
+            "5": "driver_3a",
+            "6": "driver_3b",
+            "7": "driver_4a",
+            "8": "driver_4b"
+        },
+        "motors": {
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0,
+            "6": 0.0,
+            "7": 0.0,
+            "8": 0.0
+        },
+        "servo_boards": [
+            {
+                "address": "0x40",
+                "available": true,
+                "error": null,
+                "fault": null,
+                "index": 0
+            }
+        ],
+        "servo_commands": {},
+        "servo_names": {
+            "0:0": "servo_0",
+            "0:1": "servo_1",
+            "0:10": "servo_10",
+            "0:11": "servo_11",
+            "0:12": "servo_12",
+            "0:13": "servo_13",
+            "0:14": "servo_14",
+            "0:15": "servo_15",
+            "0:2": "servo_2",
+            "0:3": "servo_3",
+            "0:4": "servo_4",
+            "0:5": "servo_5",
+            "0:6": "servo_6",
+            "0:7": "servo_7",
+            "0:8": "servo_8",
+            "0:9": "servo_9"
+        },
+        "servo_output_enable": {
+            "enabled": true,
+            "gpio": 4,
+            "wired": true
+        },
+        "servo_outputs": {},
+        "servos": {},
+        "watchdog_armed": false,
+        "watchdog_ms": 500,
+        "watchdog_tripped": false
+    },
+    "system": {
+        "active_project": "teleop/Mecanum",
+        "cooling": {
+            "fan_found": true,
+            "level": "ok",
+            "max_state": 4,
+            "pwm": 0,
+            "rpm": 0,
+            "state": 0,
+            "summary": "CPU 40.2 \u00b0C; fan off, as expected below 47 \u00b0C, 0 RPM.",
+            "temperature_c": 40.2
+        },
+        "disk": {
+            "free": 6134857728,
+            "total": 15065772032,
+            "used_percent": 54.7
+        },
+        "hostname": "motionmodule",
+        "load_1m": 0.41,
+        "memory": {
+            "available": 3745808384,
+            "total": 4245815296,
+            "used_percent": 11.8
+        },
+        "temperature_c": 40.2,
+        "uptime_seconds": 705.0,
+        "username": "angelo",
+        "version": "0.13.1"
+    }
+}

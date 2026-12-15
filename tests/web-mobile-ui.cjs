@@ -1,0 +1,115 @@
+'use strict';
+// Touch sessions use the browser's own storage and file download path. No desktop
+// file handles, USB devices or connections to robot networks are available here.
+const {env}=require('./no-robot.cjs');
+const {isolate}=require('./fixtures/web-browser.cjs');
+const {serve}=require('../tools/web.cjs');
+const pw=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const out=path.resolve(__dirname,'../test-results/web-mobile');
+fs.mkdirSync(out,{recursive:true});
+
+async function check(browser,url,label,device){
+  const ctx=await browser.newContext({...device,reducedMotion:'reduce'});
+  let page;
+  const shot=view=>page.screenshot({path:path.join(out,label+'-'+view+'.png'),scale:'css'});
+  try{
+    await isolate(ctx,url);
+    await ctx.addInitScript(label=>{
+      navigator.usb=undefined;
+      if(label==='ipad'){
+        // Safari can request a desktop site, including the Mac user agent.
+        Object.defineProperty(navigator,'platform',{value:'MacIntel'});
+        Object.defineProperty(navigator,'maxTouchPoints',{value:5});
+      }
+    },label);
+    page=await ctx.newPage();page.setDefaultTimeout(15000);
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    const tap=selector=>page.locator(selector).tap();
+    const selected=name=>page.locator('#sim-setup strong').filter({hasText:name}).waitFor();
+    async function view(tab,id=tab){
+      await tap('#'+tab+'-tab');
+      await page.locator('#'+id+'-view').waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label+' '+id+' overflows');
+      await shot(id);
+    }
+
+    await page.goto(url);
+    const optOut=page.getByRole('button',{name:'Opt out',exact:true});
+    await optOut.waitFor();
+    await page.locator('#web-project-pick').waitFor();
+    await shot('welcome');
+    assert.ok(await page.locator('#web-folder-pick').isHidden());
+    assert.ok(await page.evaluate(()=>!window.showDirectoryPicker&&!navigator.usb));
+    await optOut.tap();
+    await page.locator('#web-offline').filter({hasText:'Ready offline'}).waitFor();
+    assert.ok(await page.locator('#open-usb').isHidden());
+    await tap('#web-storage-label');
+    await page.locator('#web-folder-info[open]').waitFor();
+    assert.ok(await page.locator('#web-folder-change').isHidden());
+    await tap('#web-folder-done');
+    await view('robot-setup','setup');
+    await tap('#sim-setup-new');
+    assert.equal(await page.locator('.sim-robot-cad[data-kit-missing]').count(),0);
+    const name=page.getByRole('textbox',{name:'Setup name'});
+    await name.fill('Practice chassis');await name.press('Enter');
+    await selected('Practice chassis');
+    assert.ok(await page.locator('#sim-length').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));
+    await page.fill('#sim-length','15.25');
+    await tap('#sim-width');
+
+    const [download]=await Promise.all([page.waitForEvent('download'),tap('#sim-save')]);
+    const buffer=fs.readFileSync(await download.path()),saved=JSON.parse(buffer);
+    assert.equal(saved.deckSimulation,2);assert.equal(saved.setupName,'Practice chassis');
+    assert.equal(saved.robot.length,15.25);
+    const [picker]=await Promise.all([page.waitForEvent('filechooser'),tap('#sim-open')]);
+    await picker.setFiles({name:'Reopened.json',mimeType:'application/json',buffer});
+    await selected('Reopened');
+    await tap('#sim-setup-step-mechanisms');
+    await tap('#mech-add');
+    await page.locator('[data-chassis-only]').waitFor();
+    await shot('preview');await tap('#mech-picker [data-m=close]');
+    await view('calibrate');
+    await view('simulate','simulation');
+    await view('export');
+    await view('drive','connect');
+
+    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+    await ctx.setOffline(true);await page.reload();
+    await view('robot-setup','setup');
+    await selected('Reopened');
+    await tap('#sim-setup-step-robot');
+    assert.equal(await page.inputValue('#sim-length'),'15.25');
+    // Return to the first screen offline and use the system file chooser
+    // directly. The saved download is independent of the cleared browser.
+    await tap('#more');await tap('#menu-restart');await tap('#web-restart-ok');
+    await optOut.waitFor();
+    const [first]=await Promise.all([page.waitForEvent('filechooser'),tap('#web-project-pick')]);
+    await first.setFiles({name:'Team backup.json',mimeType:'application/json',buffer});
+    await selected('Team backup');
+    await page.locator('#setup-view').waitFor();
+    assert.equal(await page.inputValue('#sim-length'),'15.25');
+    await shot('restored');
+    assert.deepEqual(errors,[]);
+    console.log('PASS: '+label+' touch navigation, project download, import and offline reopening.');
+  }catch(error){
+    await shot('failure').catch(()=>{});
+    throw error;
+  }finally{await ctx.close();}
+}
+
+(async()=>{
+  const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);
+  try{
+    await new Promise(resolve=>server.once('listening',resolve));
+    const url='http://127.0.0.1:'+server.address().port+'/torque/';
+    const webkit=await pw.webkit.launch({env:env()});
+    try{
+      await check(webkit,url,'iphone',pw.devices['iPhone 13']);
+      await check(webkit,url,'ipad',{...pw.devices['iPad Pro 11'],userAgent:pw.devices['Desktop Safari'].userAgent});
+    }finally{await webkit.close();}
+    const chrome=await pw.chromium.launch({env:env(),executablePath:process.env.TORQUE_CHROMIUM,args:['--enable-unsafe-swiftshader']});
+    try{await check(chrome,url,'android',pw.devices['Pixel 7']);}finally{await chrome.close();}
+  }finally{server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

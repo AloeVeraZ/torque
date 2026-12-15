@@ -1,0 +1,85 @@
+// The build prepends the SHA-256 manifest and content version. Only manifest URLs
+// enter the cache. Project files and requests to robots never go through it.
+const scope=self.registration.scope, prefix='torque:'+scope+':', name=prefix+version;
+const manifest=new Map(Object.entries(assets).map(([file,hash])=>[new URL(file,scope).href,hash]));
+const downloads=new Map();
+
+function download(url,cache){
+  if(!downloads.has(url)){
+    downloads.set(url,(async()=>{
+      const response=await fetch(url,{integrity:manifest.get(url),cache:'reload',credentials:'omit',redirect:'error'});
+      if(response.status!==200)throw Error('Incomplete download: '+url);
+      await cache.put(url,response);
+    })().finally(()=>downloads.delete(url)));
+  }
+  return downloads.get(url);
+}
+
+let checking;
+function verify(){
+  return checking??=(async()=>{
+    const cache=await caches.open(name);
+    const saved=new Set((await cache.keys()).map(request=>request.url));
+    const missing=[...manifest.keys()].filter(url=>!saved.has(url));
+    while(missing.length)await Promise.all(missing.splice(0,12).map(url=>download(url,cache)));
+  })().finally(()=>{checking=undefined;});
+}
+
+// Installation alone never replaces the worker used by a running app.
+self.addEventListener('install',event=>event.waitUntil(verify()));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+  for(const key of await caches.keys())if(key.startsWith(prefix)&&key!==name)await caches.delete(key);
+  await self.clients.claim();
+})()));
+async function activateIdle(source,port){
+  async function alone(){
+    const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    const tabs=clients.filter(client=>client.url.startsWith(scope));
+    return tabs.length===1&&tabs[0].id===source.id&&tabs[0].visibilityState==='visible'&&tabs[0].focused;
+  }
+  try{
+    if(!await alone())return port.postMessage('busy');
+    await verify();
+    const confirmed=await new Promise(resolve=>{
+      const timer=setTimeout(()=>resolve(false),2000);
+      port.onmessage=event=>{clearTimeout(timer);resolve(event.data==='activate');};
+      port.postMessage('ready');
+    });
+    if(confirmed&&await alone())return await self.skipWaiting();
+  }catch{ /* Keep the working cache if the staged update cannot activate. */ }
+  port.postMessage('busy');
+}
+self.addEventListener('message',event=>{
+  if(!event.source?.url?.startsWith(scope)||!event.ports?.[0])return;
+  if(event.data==='torque-activate-idle')return event.waitUntil(activateIdle(event.source,event.ports[0]));
+  if(event.data!=='torque-check-cache')return;
+  const reply=ok=>event.ports[0].postMessage({ok});
+  event.waitUntil(verify().then(()=>reply(true),()=>reply(false)));
+});
+
+async function serve(url,range){
+  const cache=await caches.open(name);
+  let hit=await cache.match(url);
+  if(!hit){
+    // Fetch the complete version-pinned file, never the request's range, query or cookies.
+    await download(url,cache);
+    hit=await cache.match(url);
+    if(!hit)throw Error('Offline file unavailable');
+  }
+  if(!range)return hit;
+  const parts=/^bytes=(\d*)-(\d*)$/i.exec(range.trim());
+  const data=await hit.blob();
+  const invalid=()=>new Response(null,{status:416,headers:{'Content-Range':'bytes */'+data.size}});
+  if(!parts||!parts.slice(1).every(n=>Number.isSafeInteger(Number(n))))return invalid();
+  const start=parts[1]?Number(parts[1]):Math.max(0,data.size-Number(parts[2]));
+  const end=parts[1]&&parts[2]?Math.min(Number(parts[2]),data.size-1):data.size-1;
+  if(start>end)return invalid();
+  return new Response(data.slice(start,end+1),{status:206,headers:{'Content-Type':data.type,'Content-Length':String(end-start+1),'Content-Range':'bytes '+start+'-'+end+'/'+data.size}});
+}
+self.addEventListener('fetch',event=>{
+  const request=event.request;
+  if(request.method!=='GET'||!request.url.startsWith(scope))return;
+  const url=request.url.split(/[?#]/,1)[0];
+  const key=url===scope?new URL('index.html',scope).href:url;
+  if(manifest.has(key))event.respondWith(serve(key,request.headers.get('Range')));
+});

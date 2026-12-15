@@ -1,0 +1,195 @@
+# Torque in a browser
+
+[Open Torque](https://aloeveraz.github.io/torque/) in a current Chromium browser on
+desktop or Android, or in Safari on iPhone or iPad. The [local preview](http://127.0.0.1:8787/torque/)
+is available on a computer running [Torque Local](#optional-download).
+Desktop Safari and Firefox show the list of supported browsers. Hardware features
+depend on browser capabilities, drivers and school policy.
+
+## First start and offline use
+
+1. Open Torque while connected to its site. The browser begins downloading the app, including its physics and CAD workers, immediately. There is no installer or account.
+2. Select **Choose robot folder** to link a new or existing Torque folder on your device. Allow read and write access. If the browser offers **Open file…** instead, you can [import a robot](#on-a-phone-or-tablet). **Opt out** keeps a separate library in this browser profile. Torque remembers your choice.
+3. Wait for **Ready offline**, then bookmark the full address ending in `/torque/`. Reopen it in the same browser profile when working on the robot's Wi-Fi. Chrome may need renewed permission. Select **Open** beside your folder name to grant it again.
+
+The website checks for new builds at startup, when the browser reconnects or comes back into view and every 15 minutes while open. A downloaded update can take over when a single Drive tab is idle, with no open dialog or pending save. It waits while you work. Tabs using an older updater may need closing once.
+
+On each launch Torque checks the list of cached files and requests missing ones with SHA-256 integrity checks. If offline setup fails, reconnect to the site and reopen Torque. The old service worker stays active if a download fails.
+
+### On a phone or tablet
+
+If the browser lacks a [folder picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker), choose **Open file…** to import a Torque robot JSON from Files, or **Opt out** to start without a file. Both choices save edits on this device in the current browser. The original file stays unchanged. Choose **Setup → Save file…** after important edits to keep a backup outside the browser. Use **Setup → Open file…** to restore it. Clearing site data or [browser storage eviction](https://webkit.org/blog/14403/updates-to-storage-policy/) can erase browser-only projects. Avoid private tabs for work you want to keep.
+
+### Restart or change folders
+
+To switch folders and keep your library, use **Drive → folder name → Change folder**. To start fresh, close other Torque tabs and choose **⋮ → Restart → OK**. This deletes Torque's browser-only robots, CAD, routes, preferences, saved addresses, local update file and remembered folder for this site, including earlier sessions. It returns to the first screen. Files in your chosen folder, downloads and the cached offline app stay in place.
+
+## Robot folders
+
+- **Torque.json** holds the saved robot list, Wi-Fi names, projects, routes, configurations, calibration and related settings. **Torque models** holds imported CAD by content hash. Keep **Torque autosave.json** with the JSON and models directory when copying the folder. App code runs from the site or its offline cache. Torque never runs code from this folder.
+- With folder storage, the browser remembers the chosen directory handle. Changes to the library and project are written to disk. The browser still keeps its own appearance, controller preferences, update package and file grants. A previously used browser library is left intact. Uncheck **Copy this browser’s robots into a new folder** to start empty. Existing folders take precedence over that option.
+- On Drive, select the folder name for its location and **Change folder**. The same control is under **Settings → Saved robots → Robot folder**. Allow an in-progress save to finish before closing the tab. **Setup → Save file** makes a separate project file.
+- A missing or invalid previously selected folder stops startup before the editor opens. Restore the missing files or select a different folder. If another editor or tab changes Torque.json, Torque stops saving. Use **Download changes** to preserve the pending JSON. To inspect it, save the downloaded file as `Torque.json` in a separate folder with a copy of **Torque models** if present, then open that folder. Keep the original until you have checked both copies.
+- Clearing site data can remove browser-only robots, saved permissions and the offline cache. It leaves the chosen folder on disk. Reconnect to the site and choose that folder again. A cloud-synced folder may be copied by the computer's own sync service. Use a local folder to keep data on this device.
+
+## After a crash
+
+Open the same bookmark in the same browser profile. Grant folder access again if asked. A completed save opens normally. If a save stopped between writing **Torque autosave.json** and replacing **Torque.json**, check the time shown and choose **Recover changes** or **Keep saved version**. If the main file was damaged, **Restore autosave** preserves its original bytes in a separate file. Missing or modified CAD must be restored separately. Keep a backup on a different device in case the drive itself fails.
+
+Torque remembers the last screen separately for each folder. A crashed session can reopen to the previous page. After an ordinary reload, use **Continue in Setup**, **Continue in Simulate** or the corresponding button on Drive. Torque restores safe parts of the interface such as the planning view. It never resumes a robot session or presses START. Uncommitted typing, running video edits and changes that never reached an autosave can be lost. Browser-only storage does not get a folder recovery file.
+
+## What works in a browser
+
+| View | Browser workflow |
+| --- | --- |
+| Drive | Save robot addresses, reopen recent pages, check Hub versions and open the robot console. The five recent entries track pages opened. Chrome prevents Torque from reading another site's connection status. |
+| Setup | Edit chassis geometry, wiring and configurations. Import models including STEP, load or save FTC XML, and edit a local MotionModule `hardware.py` file. See [Starter Mecanum CAD](#starter-mecanum-cad) for the desktop kit. |
+| Calibrate | Practice with the simulated robot and inspect controller input. A live Hub and its readings are unavailable for robot tests. |
+| Simulate | Plan and run routes, practice with a keyboard or gamepad, review results and edit run videos. The worker runs DSIM, Rapier and Torque's built-in route follower. You can edit and export team code. This build has no runtime for arbitrary Java or Python. |
+| Export | Save paths, robot configurations, code and logs locally. Use the robot's own tools to deploy files. |
+| Settings | Manage robots, controller preferences, colours, themes and fonts. Bug reports download as local files. |
+
+## Chassis setup
+
+Import your CAD in **Setup → Robot**. In **Mechanisms → Chassis**, choose
+**Mecanum** or **Swerve** under **Drivetrain**. For the Starter demo, select
+**Change drivetrain in a copy** first. Use **+ Add to Chassis** for boards
+and odometry. Tune the drivetrain in **Calibrate → Robot → Chassis tuning**.
+
+**+ Add mechanism** opens a preview. Search or browse the categories and
+hover over a card to see why it is unavailable. You can’t add parts from
+this preview. Existing projects keep their saved mechanisms.
+
+## Starter Mecanum CAD
+
+Open **Setup → Robot** and select **Starter Mecanum demo**. For an editable copy,
+right-click the robot name, choose **Clone**, and press Enter. In **Mechanisms → Chassis**,
+drag to orbit the model. The Home button under the view cube brings back the front and
+top view. **Robot tools** opens Debug, the two programmers and Servo Test.
+
+- **Source checkout** — Run `npm start`. When `ui/assets/robots/strafer.glb.gz` is
+  present, the local editor verifies it against the desktop catalog and loads the same
+  3D assembly. Wait for the model to appear once before going offline. The local kit
+  cache is separate from each team's project folder.
+- **Static site or portable download** — Use **Setup → Open file…** with a setup saved
+  from desktop Torque that includes the kit. Alternatively, choose **Import CAD…** on
+  the demo and select your own original `strafer.glb.gz`. A normal STEP import does
+  not carry the desktop kit's wheel and board assignments.
+- **Moving to a different computer** — With the kit visible, use **Save file…** to
+  include the CAD in the setup. Keep the file private. Its embedded model makes it
+  about 119 MiB. A different browser profile or site address has its own storage.
+
+The [desktop asset notes](../ui/assets/robots/NOTICES.md) describe the source assembly.
+The public site and ZIP omit the private geometry. Without a local source, Torque shows
+import instructions and keeps the robot's measurements available.
+
+## Connecting a Control Hub
+
+**USB.** Use **Drive → Check USB** or **Setup → Hubs → Check USB** and select the
+Control Hub. [Chrome WebUSB](https://developer.chrome.com/docs/capabilities/usb)
+requires a user gesture and permission. Reconnecting a previously allowed device can
+change the button label. Opening Torque alone never runs the version query.
+
+Torque checks the device description and Android Debug Bridge interface, requests only
+the model, product, Hub OS, Android and Robot Controller versions, then releases USB.
+It sends no authorization keys, installs no relay and has no command entry field.
+A busy interface, an authorization challenge or a blocked USB policy can prevent the read.
+On a busy connection Torque retries the interface claim briefly. **Release the Hub from ADB**
+explains how to release the selected device from a computer running libusb ADB. **Try again**
+rechecks a single previously allowed Hub. **Choose another Hub** opens Chrome's chooser.
+See [the USB troubleshooting notes](WEB-PORT-ISSUES.md#when-the-hub-is-busy).
+
+Windows may need WinUSB and Linux may need
+device access rules. See [Chrome's platform notes](https://developer.chrome.com/docs/capabilities/build-for-webusb).
+
+**Wi-Fi.** You can save an optional Wi-Fi name when editing a robot in Settings. Use the bar’s Wi-Fi menu to copy the name and open the matching robot page after joining that network in the computer’s settings. A tab has no
+network picker for nearby SSIDs. The [Network Information API](https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/type)
+reports connection types. **Drive → Program & Manage** opens the
+[REV Robot Controller Console](https://docs.revrobotics.com/duo-control/menu/control-hub-gs/connect-to-the-control-hub-robot-control-console)
+at `http://192.168.43.1:8080/` in a separate tab. Other robot websites open in their own tabs too.
+[Local Network Access](https://developer.chrome.com/blog/local-network-access) and the target's
+cross-origin permissions can restrict camera or other requests from an HTTPS site.
+
+**Live control.** FTC Robocol needs raw UDP on port 20884. Chrome reserves
+[Direct Sockets](https://developer.chrome.com/docs/iwa/direct-sockets) for installed
+Isolated Web Apps. WebRTC and WebTransport use different protocols. Electron's USB drive
+path also copies and runs a relay on the Hub. Both routes fall outside this browser-only,
+read-only preview. Live FTC driving, hardware calibration, on-robot debugging, configuration
+writes and automatic deployment remain unavailable. For supervised TeleOp practice only, the [optional local driver host](REMOTE-ACCESS.md) can run the UDP link outside the browser. The hosted editor has no such access.
+
+## Updates, backup and recovery
+
+Open **Drive → Hub updates and backups**. **Back up team files** creates a ZIP of selected local files or a folder, with a limit of 1,000 entries and 32 MiB of uncompressed content. Use **Open ZIP** to verify checksums and download a selected file or ZIP copy. For large CAD, copy the robot folder using the system file manager.
+
+**Prepare update** keeps one selected ZIP, APK, BIN or IMG file up to 512 MiB in private browser storage. You can compare it with a SHA-256 checksum from the publisher and download it when offline. Retain the original. This check cannot establish compatibility. No update is installed automatically.
+
+Drive includes links under **Hub updates and backups**. FIRST documents the Hub console's
+Manage workflow for [Control Hub OS](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/controlhub_os/Updating-the-Control-Hub-OS.html),
+[Hub firmware](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/hub_firmware/Updating-Hub-Firmware.html)
+and the [Robot Controller app](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/rc_app/Updating-the-RC-App.html).
+Download the correct package while online. Any update runs in the Hub's console and can
+restart it. Torque never starts an update on the Hub.
+
+The [REV backup and restore workflow](https://docs.revrobotics.com/rev-hardware-client/duo/control-hub/restore)
+includes files from the Hub such as robot code and configuration. A Torque project or
+exported XML file cannot restore that entire collection. Full Hub backup, restore and
+recovery of a Hub that cannot boot are unavailable in this preview.
+
+## Other hardware
+
+**Settings → Saved robots → Device support** checks which features Chrome exposes to Torque, including policy restrictions when visible. The list does not request a device or verify its connection.
+
+The Axon and SWYFT screens use [WebHID](https://developer.chrome.com/docs/capabilities/hid)
+and [Web Serial](https://developer.chrome.com/docs/capabilities/serial) respectively.
+Connection requires an explicit selection. These paths have been exercised with simulated
+devices only. A browser can suspend or close a tab, so a software stop cannot be guaranteed.
+Axon firmware changes and recovery are unavailable. The Hub-based Servo Test cannot move hardware.
+Field camera tools support a local webcam with permission, a manually entered local Pi
+address with CORS, and downloads for printable tags and the Pi camera software.
+
+## Optional download
+
+[Download Torque Local](https://aloeveraz.github.io/torque/Torque-Local.zip) from **Settings → About** on the deployed site. Extract it and run `node start.cjs` with Node.js 24 or newer. This opens a static server on loopback. The ZIP includes all browser assets and needs no npm install. From a fresh source checkout the same command prepares missing public assets using Git and npm. Use `node start.cjs --updates` to opt in to automatic website updates. See [Torque Local and invited drivers](REMOTE-ACCESS.md) for the separate, optional HTTPS listener.
+
+## Build and preview
+
+Developers need Git, a recent Node.js (22 or newer) and npm. The first command fetches
+the pinned simulator source and dependencies and builds public assets without a JDK.
+Run it on a fresh checkout or when simulator dependencies change.
+
+```sh
+npm run prepare:web
+npm start
+```
+
+Open [the local preview](http://127.0.0.1:8787/torque/). The preview server only serves
+static files on loopback. It has no device API. The Electron entry point remains available
+as `npm run start:desktop` with the desktop dependencies installed.
+
+`npm run build:web` generates `dist/web/torque/`. Building locally never publishes
+anything. Preserve the generated bytes and relative paths, including `sw.js` and the
+WebAssembly files. The service worker verifies SHA-256 hashes before activating an offline
+copy. On the public site its scope is limited to `/torque/`. Other pages on the same
+origin share browser storage and permissions, so that origin must be trusted.
+
+## Publishing from main
+
+Push web changes to `main` in [AloeVeraZ/torque](https://github.com/AloeVeraZ/torque). The [website workflow](https://github.com/AloeVeraZ/torque/actions/workflows/web.yml) builds the public assets and local download, runs the web checks and deploys through GitHub Pages. The deployment uses the contents of `dist/web/torque/` as the site root. GitHub supplies the `/torque/` prefix from the project name, so `index.html` opens directly at [aloeveraz.github.io/torque/](https://aloeveraz.github.io/torque/).
+
+For initial setup, select **GitHub Actions** under **Settings → Pages → Build and deployment → Source** in the web repository. The [Pages workflow](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) uses that repository’s built-in permissions. The portfolio and [desktop releases](https://github.com/AloeVeraZ/Torque-RobotController/releases) are managed independently.
+
+For a local packaging check, run `npm run package:web` after preparing the build. It creates `dist/web/torque/Torque-Local.zip` and `local-manifest.json`. Both stay out of the offline cache so ordinary users never download the launcher. The site’s HTTPS origin is the trust source for local updates. Hashes detect incomplete and mixed downloads.
+
+## Checks
+
+Run `npm run test:web` on a prepared checkout. It builds and packages once, then runs the web unit suites and browser walkthroughs with two workers, isolated profiles and temporary folders. Results and logs are under `test-results/web/`. The runner ignores the hosted-site flag. Driver tests use loopback TLS and simulated robot packets. They never need a real robot.
+
+The browser tests require installed Chrome, OpenSSL for the temporary test certificate, the repository’s Electron dependency and a matching Playwright Core with Chromium, Firefox and WebKit. Set `DECK_PLAYWRIGHT` to that module or prepare the local test cache.
+
+```sh
+npm install --prefix .cache/web-tests --no-save playwright-core@1.65.1
+node .cache/web-tests/node_modules/playwright-core/cli.js install chromium firefox webkit
+npm run test:web
+```
+
+See [web port issues](WEB-PORT-ISSUES.md) for remaining restrictions, device coverage and the earlier desktop test incident.

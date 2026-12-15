@@ -1,0 +1,1443 @@
+{
+ "rampTwoTurrets": {
+  "sanitized": {
+   "enabled": true,
+   "intakes": [
+    {
+     "kind": "ramp",
+     "sides": [
+      "front"
+     ],
+     "reach": 4.25,
+     "width": 16.25,
+     "height": 14.5,
+     "motor": "intake",
+     "power": 1,
+     "parts": [
+      "intake v4 <1>",
+      "FRONT RAMP"
+     ],
+     "column": {
+      "a": [
+       8.47,
+       -6.45,
+       3.69
+      ],
+      "b": [
+       8.47,
+       6.44,
+       3.69
+      ],
+      "d": 1.85
+     },
+     "pickup": "rollers",
+     "down": 0.27,
+     "up": 0.27,
+     "servo": "ramp",
+     "downPos": 0,
+     "upPos": 1,
+     "travel": 95
+    }
+   ],
+   "shooters": [
+    {
+     "type": "turret",
+     "pieces": "pollen",
+     "mount": "back",
+     "facing": "front",
+     "motor": "shooter",
+     "indexer": "intake",
+     "indexerKind": "motor",
+     "turretMotor": "turret",
+     "turretMotor2": "turretb",
+     "hood": "hood",
+     "at": {
+      "x": -4.92,
+      "y": -0.04,
+      "z": 14.33
+     },
+     "parts": [
+      "POLLEN V2 <1>",
+      "turret final <2>"
+     ]
+    },
+    {
+     "type": "turret",
+     "pieces": "nectar",
+     "mount": "front",
+     "facing": "front",
+     "motor": "shooter2",
+     "indexer": "intake",
+     "indexerKind": "motor",
+     "turretMotor": "turret2",
+     "turretMotor2": "turret2b",
+     "hood": "hood2",
+     "at": {
+      "x": 4.02,
+      "y": 0.16,
+      "z": 14.39
+     },
+     "parts": [
+      "NECTAR V2 <1>",
+      "turret final <2>"
+     ]
+    }
+   ],
+   "others": [],
+   "guessed": [],
+   "power": {},
+   "traced": 0,
+   "capacity": {
+    "pollen": 4,
+    "nectar": 4
+   },
+   "preload": {
+    "pollen": 3
+   },
+   "storage": 4,
+   "transfer": {
+    "seconds": 1
+   },
+   "indexer": {
+    "seconds": 0.35,
+    "power": 1,
+    "kind": "motor",
+    "name": "intake",
+    "pushSeconds": 0.15
+   },
+   "shooter": {
+    "hood": 75,
+    "rpm": 3000,
+    "ticksPerRev": 28,
+    "spinUp": 0.8,
+    "control": "velocity",
+    "power": 1,
+    "tolerance": 0.05,
+    "type": "turret",
+    "mount": "back",
+    "motor": "shooter"
+   },
+   "turret": {
+    "speed": 669,
+    "min": -170,
+    "max": 170,
+    "ticksPerDegree": 4.6,
+    "kind": "servo",
+    "servoCenter": 0.5,
+    "servoDegrees": 351.40562248995985,
+    "gears": [
+     [
+      100,
+      24
+     ],
+     [
+      20,
+      83
+     ]
+    ],
+    "motor": "turret"
+   },
+   "intake": {
+    "enabled": true,
+    "kind": "ramp",
+    "sides": [
+     "front"
+    ],
+    "side": "front",
+    "motor": "intake",
+    "power": 1
+   },
+   "target": null
+  },
+  "engine": {
+   "intakeMount": "front",
+   "ballStorage": 4,
+   "scoreMode": "twinturret",
+   "shooterMount": "back",
+   "bbMech": {
+    "launcher": {
+     "kind": "twinturret",
+     "mount": "back",
+     "mount2": "front",
+     "hoodDeg": 75
+    },
+    "lift": null,
+    "intake": {
+     "kind": "ramp"
+    }
+   }
+  },
+  "actions": [
+   "Intake",
+   "Ramp down",
+   "Ramp up",
+   "Spin up",
+   "Aim",
+   "Shoot"
+  ],
+  "target": {
+   "x": 59.25,
+   "y": 58.56015175866929
+  },
+  "loaded": {
+   "mechanisms": {
+    "enabled": true,
+    "intakes": [
+     {
+      "kind": "ramp",
+      "sides": [
+       "front"
+      ],
+      "reach": 4.25,
+      "width": 16.25,
+      "height": 14.5,
+      "motor": "intake",
+      "power": 1,
+      "parts": [
+       "intake v4 <1>",
+       "FRONT RAMP"
+      ],
+      "column": {
+       "a": [
+        8.47,
+        -6.45,
+        3.69
+       ],
+       "b": [
+        8.47,
+        6.44,
+        3.69
+       ],
+       "d": 1.85
+      },
+      "pickup": "rollers",
+      "down": 0.27,
+      "up": 0.27,
+      "servo": "ramp",
+      "downPos": 0,
+      "upPos": 1,
+      "travel": 95
+     }
+    ],
+    "shooters": [
+     {
+      "type": "turret",
+      "pieces": "pollen",
+      "mount": "back",
+      "facing": "front",
+      "motor": "shooter",
+      "indexer": "intake",
+      "indexerKind": "motor",
+      "turretMotor": "turret",
+      "turretMotor2": "turretb",
+      "hood": "hood",
+      "at": {
+       "x": -4.92,
+       "y": -0.04,
+       "z": 14.33
+      },
+      "parts": [
+       "POLLEN V2 <1>",
+       "turret final <2>"
+      ]
+     },
+     {
+      "type": "turret",
+      "pieces": "nectar",
+      "mount": "front",
+      "facing": "front",
+      "motor": "shooter2",
+      "indexer": "intake",
+      "indexerKind": "motor",
+      "turretMotor": "turret2",
+      "turretMotor2": "turret2b",
+      "hood": "hood2",
+      "at": {
+       "x": 4.02,
+       "y": 0.16,
+       "z": 14.39
+      },
+      "parts": [
+       "NECTAR V2 <1>",
+       "turret final <2>"
+      ]
+     }
+    ],
+    "others": [],
+    "guessed": [],
+    "power": {},
+    "traced": 0,
+    "capacity": {
+     "pollen": 4,
+     "nectar": 4
+    },
+    "preload": {
+     "pollen": 3
+    },
+    "storage": 4,
+    "transfer": {
+     "seconds": 1
+    },
+    "indexer": {
+     "seconds": 0.35,
+     "power": 1,
+     "kind": "motor",
+     "name": "intake",
+     "pushSeconds": 0.15
+    },
+    "shooter": {
+     "hood": 75,
+     "rpm": 3000,
+     "ticksPerRev": 28,
+     "spinUp": 0.8,
+     "control": "velocity",
+     "power": 1,
+     "tolerance": 0.05,
+     "type": "turret",
+     "mount": "back",
+     "motor": "shooter"
+    },
+    "turret": {
+     "speed": 669,
+     "min": -170,
+     "max": 170,
+     "ticksPerDegree": 4.6,
+     "kind": "servo",
+     "servoCenter": 0.5,
+     "servoDegrees": 351.40562248995985,
+     "gears": [
+      [
+       100,
+       24
+      ],
+      [
+       20,
+       83
+      ]
+     ],
+     "motor": "turret"
+    },
+    "intake": {
+     "enabled": true,
+     "kind": "ramp",
+     "sides": [
+      "front"
+     ],
+     "side": "front",
+     "motor": "intake",
+     "power": 1
+    },
+    "target": null
+   },
+   "target": {
+    "x": 59.25,
+    "y": 58.56015175866929
+   },
+   "footprint": {
+    "front": 9.399999999999999,
+    "rear": 8.78,
+    "half": 8.895
+   }
+  },
+  "hardware": {
+   "intakes": [
+    {
+     "name": "intake",
+     "kind": "motor",
+     "mount": 1,
+     "part": 0
+    }
+   ],
+   "ramps": [
+    {
+     "name": "ramp",
+     "down": 0,
+     "up": 1
+    }
+   ],
+   "shooters": [
+    {
+     "hood": {
+      "name": "hood"
+     },
+     "flywheels": [
+      {
+       "name": "shooter",
+       "mount": 1
+      }
+     ],
+     "ticksPerSecond": 1400,
+     "indexer": {
+      "name": "intake",
+      "kind": "motor",
+      "mount": 1
+     },
+     "turret": {
+      "name": "turret",
+      "kind": "servo",
+      "center": 0.5,
+      "degrees": 351.40562248995985,
+      "mount": 1
+     }
+    },
+    {
+     "hood": {
+      "name": "hood2"
+     },
+     "flywheels": [
+      {
+       "name": "shooter2",
+       "mount": 1
+      }
+     ],
+     "ticksPerSecond": 1400,
+     "indexer": {
+      "name": "intake",
+      "kind": "motor",
+      "mount": 1
+     },
+     "turret": {
+      "name": "turret2",
+      "kind": "servo",
+      "center": 0.5,
+      "degrees": 351.40562248995985,
+      "mount": 1
+     }
+    }
+   ]
+  },
+  "devices": [
+   {
+    "part": "intake",
+    "index": 0,
+    "role": "roller",
+    "field": "intake1",
+    "constant": "INTAKE_1",
+    "name": "intake",
+    "device": "motor",
+    "reversed": false,
+    "power": 1,
+    "label": "Intake 1 roller",
+    "setting": {
+     "list": "intakes",
+     "index": 0,
+     "field": "motor"
+    }
+   },
+   {
+    "part": "intake",
+    "index": 0,
+    "role": "ramp",
+    "field": "ramp1",
+    "constant": "RAMP_1",
+    "name": "ramp",
+    "device": "servo",
+    "down": 0,
+    "up": 1,
+    "label": "Intake 1 ramp",
+    "setting": {
+     "list": "intakes",
+     "index": 0,
+     "field": "servo"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 0,
+    "role": "flywheel",
+    "field": "flywheel1",
+    "constant": "FLYWHEEL_1",
+    "name": "shooter",
+    "device": "motor",
+    "reversed": false,
+    "label": "Shooter 1 flywheel",
+    "setting": {
+     "list": "shooters",
+     "index": 0,
+     "field": "motor"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 0,
+    "role": "feeder",
+    "field": "feeder1",
+    "constant": "FEEDER_1",
+    "name": "intake",
+    "device": "motor",
+    "feeder": "motor",
+    "reversed": false,
+    "label": "Shooter 1 feeder",
+    "setting": {
+     "list": "shooters",
+     "index": 0,
+     "field": "indexer"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 0,
+    "role": "turret",
+    "field": "turret1",
+    "constant": "TURRET_1",
+    "name": "turret",
+    "device": "servo",
+    "reversed": false,
+    "offset": [
+     -4.9799999999999995,
+     0
+    ],
+    "label": "Shooter 1 turret",
+    "setting": {
+     "list": "shooters",
+     "index": 0,
+     "field": "turretMotor"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 0,
+    "role": "turret2",
+    "field": "turret1b",
+    "constant": "TURRET_1B",
+    "name": "turretb",
+    "device": "servo",
+    "reversed": false,
+    "label": "Shooter 1 turret, second servo",
+    "setting": {
+     "list": "shooters",
+     "index": 0,
+     "field": "turretMotor2"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 0,
+    "role": "hood",
+    "field": "hood1",
+    "constant": "HOOD_1",
+    "name": "hood",
+    "device": "servo",
+    "shoot": 0.5,
+    "rest": 0.5,
+    "label": "Shooter 1 hood",
+    "setting": {
+     "list": "shooters",
+     "index": 0,
+     "field": "hood"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 1,
+    "role": "flywheel",
+    "field": "flywheel2",
+    "constant": "FLYWHEEL_2",
+    "name": "shooter2",
+    "device": "motor",
+    "reversed": false,
+    "label": "Shooter 2 flywheel",
+    "setting": {
+     "list": "shooters",
+     "index": 1,
+     "field": "motor"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 1,
+    "role": "feeder",
+    "field": "feeder2",
+    "constant": "FEEDER_2",
+    "name": "intake",
+    "device": "motor",
+    "feeder": "motor",
+    "reversed": false,
+    "label": "Shooter 2 feeder",
+    "setting": {
+     "list": "shooters",
+     "index": 1,
+     "field": "indexer"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 1,
+    "role": "turret",
+    "field": "turret2",
+    "constant": "TURRET_2",
+    "name": "turret2",
+    "device": "servo",
+    "reversed": false,
+    "offset": [
+     4.9799999999999995,
+     0
+    ],
+    "label": "Shooter 2 turret",
+    "setting": {
+     "list": "shooters",
+     "index": 1,
+     "field": "turretMotor"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 1,
+    "role": "turret2",
+    "field": "turret2b",
+    "constant": "TURRET_2B",
+    "name": "turret2b",
+    "device": "servo",
+    "reversed": false,
+    "label": "Shooter 2 turret, second servo",
+    "setting": {
+     "list": "shooters",
+     "index": 1,
+     "field": "turretMotor2"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 1,
+    "role": "hood",
+    "field": "hood2",
+    "constant": "HOOD_2",
+    "name": "hood2",
+    "device": "servo",
+    "shoot": 0.5,
+    "rest": 0.5,
+    "label": "Shooter 2 hood",
+    "setting": {
+     "list": "shooters",
+     "index": 1,
+     "field": "hood"
+    }
+   }
+  ],
+  "config": "1230ac86378f0999",
+  "checklist": [
+   {
+    "status": "verified",
+    "label": "Compiles",
+    "detail": "Torque’s export check compiles OnBot Java and TeamCode output against FTC SDK 12.0.0 (tools/simulation/check-ftc-sdk.cjs)."
+   },
+   {
+    "status": "verified",
+    "label": "Runs in simulation",
+    "detail": "Run & review → Program and log → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics."
+   },
+   {
+    "status": "team",
+    "label": "Hardware names",
+    "detail": "Motor, IMU and sensor names, motor directions and IMU mounting must match your Control Hub configuration. Send to robot checks the names against it."
+   },
+   {
+    "status": "calibration",
+    "label": "Calibration",
+    "detail": "Wheel travel, pod offsets and the generated gains are starting values. Check them on your robot."
+   },
+   {
+    "status": "team",
+    "label": "Actions",
+    "detail": "Mechanisms.java drives the intake and shooter set up in Torque. Run the check TeleOp first: it tests every device, its direction, servo positions and flywheel speed. Other actions need code in RobotActions.java."
+   },
+   {
+    "status": "physical",
+    "label": "Real-world test",
+    "detail": "Drive it on a practice field at low power first. Simulation and compilation do not prove the robot will follow the path."
+   }
+  ],
+  "pedro": {
+   "org/firstinspires/ftc/teamcode/PlannedRoutePaths.java": "b2bd44dc9033feae",
+   "org/firstinspires/ftc/teamcode/PlannedRoutePedro.java": "bca3dda23db1d05a",
+   "org/firstinspires/ftc/teamcode/RouteActions.java": "aa2334ee62720fc8",
+   "org/firstinspires/ftc/teamcode/RobotActions.java": "971c7f539ef932b1",
+   "org/firstinspires/ftc/teamcode/Mechanisms.java": "3f9a2a37c8d1594c",
+   "org/firstinspires/ftc/teamcode/PlannedRouteCheck.java": "c2ae11614fd778e1"
+  },
+  "sim": "37a2cee24b1b46b8"
+ },
+ "sweeperFixed": {
+  "sanitized": {
+   "enabled": true,
+   "intakes": [
+    {
+     "kind": "sweeper",
+     "sides": [
+      "left",
+      "right"
+     ],
+     "reach": 2,
+     "width": 12,
+     "height": 5,
+     "motor": "intake",
+     "power": 0.8,
+     "withFeeder": true
+    }
+   ],
+   "shooters": [
+    {
+     "type": "fixed",
+     "pieces": "both",
+     "mount": "right",
+     "facing": "left",
+     "motor": "shooter",
+     "indexer": "gate",
+     "indexerKind": "gate",
+     "turretMotor": "turret",
+     "motor2": "shooterB",
+     "reversed2": true,
+     "feedPos": 1,
+     "restPos": 0
+    }
+   ],
+   "others": [],
+   "guessed": [],
+   "power": {},
+   "traced": 0,
+   "capacity": {
+    "pollen": 3,
+    "nectar": 1
+   },
+   "preload": {
+    "pollen": 2
+   },
+   "storage": 4,
+   "transfer": {
+    "seconds": 1.4
+   },
+   "indexer": {
+    "seconds": 0.5,
+    "power": 1,
+    "kind": "gate",
+    "name": "gate",
+    "pushSeconds": 0.15
+   },
+   "shooter": {
+    "hood": 78,
+    "rpm": 3400,
+    "ticksPerRev": 28,
+    "spinUp": 1,
+    "control": "velocity",
+    "power": 1,
+    "tolerance": 0.05,
+    "type": "fixed",
+    "mount": "right",
+    "motor": "shooter"
+   },
+   "turret": {
+    "speed": 240,
+    "min": -170,
+    "max": 170,
+    "ticksPerDegree": 4.6,
+    "kind": "motor",
+    "servoCenter": 0.5,
+    "servoDegrees": 300,
+    "motor": "turret"
+   },
+   "intake": {
+    "enabled": true,
+    "kind": "sweeper",
+    "sides": [
+     "left",
+     "right"
+    ],
+    "side": "side",
+    "motor": "intake",
+    "power": 0.8
+   },
+   "target": null
+  },
+  "engine": {
+   "intakeMount": "side",
+   "ballStorage": 4,
+   "scoreMode": "turret",
+   "shooterMount": "right",
+   "bbMech": {
+    "launcher": {
+     "kind": "turret",
+     "mount": "right",
+     "hoodDeg": 78
+    },
+    "lift": null,
+    "intake": {
+     "kind": "sweeper"
+    }
+   }
+  },
+  "actions": [
+   "Intake",
+   "Spin up",
+   "Shoot"
+  ],
+  "target": {
+   "x": 59.25,
+   "y": 58.56015175866929
+  },
+  "loaded": {
+   "mechanisms": {
+    "enabled": true,
+    "intakes": [
+     {
+      "kind": "sweeper",
+      "sides": [
+       "left",
+       "right"
+      ],
+      "reach": 2,
+      "width": 12,
+      "height": 5,
+      "motor": "intake",
+      "power": 0.8,
+      "withFeeder": true
+     }
+    ],
+    "shooters": [
+     {
+      "type": "fixed",
+      "pieces": "both",
+      "mount": "right",
+      "facing": "left",
+      "motor": "shooter",
+      "indexer": "gate",
+      "indexerKind": "gate",
+      "turretMotor": "turret",
+      "motor2": "shooterB",
+      "reversed2": true,
+      "feedPos": 1,
+      "restPos": 0
+     }
+    ],
+    "others": [],
+    "guessed": [],
+    "power": {},
+    "traced": 0,
+    "capacity": {
+     "pollen": 3,
+     "nectar": 1
+    },
+    "preload": {
+     "pollen": 2
+    },
+    "storage": 4,
+    "transfer": {
+     "seconds": 1.4
+    },
+    "indexer": {
+     "seconds": 0.5,
+     "power": 1,
+     "kind": "gate",
+     "name": "gate",
+     "pushSeconds": 0.15
+    },
+    "shooter": {
+     "hood": 78,
+     "rpm": 3400,
+     "ticksPerRev": 28,
+     "spinUp": 1,
+     "control": "velocity",
+     "power": 1,
+     "tolerance": 0.05,
+     "type": "fixed",
+     "mount": "right",
+     "motor": "shooter"
+    },
+    "turret": {
+     "speed": 240,
+     "min": -170,
+     "max": 170,
+     "ticksPerDegree": 4.6,
+     "kind": "motor",
+     "servoCenter": 0.5,
+     "servoDegrees": 300,
+     "motor": "turret"
+    },
+    "intake": {
+     "enabled": true,
+     "kind": "sweeper",
+     "sides": [
+      "left",
+      "right"
+     ],
+     "side": "side",
+     "motor": "intake",
+     "power": 0.8
+    },
+    "target": null
+   },
+   "target": {
+    "x": 59.25,
+    "y": 58.56015175866929
+   },
+   "footprint": {
+    "front": 8.78,
+    "rear": 8.78,
+    "half": 10.895
+   }
+  },
+  "hardware": {
+   "intakes": [
+    {
+     "name": "intake",
+     "kind": "motor",
+     "mount": 1,
+     "part": 0
+    }
+   ],
+   "shooters": [
+    {
+     "flywheels": [
+      {
+       "name": "shooter",
+       "mount": 1
+      },
+      {
+       "name": "shooterB",
+       "mount": -1
+      }
+     ],
+     "ticksPerSecond": 1586.6666666666667,
+     "indexer": {
+      "name": "gate",
+      "kind": "gate",
+      "mount": 1,
+      "feed": 1,
+      "rest": 0
+     }
+    }
+   ]
+  },
+  "devices": [
+   {
+    "part": "intake",
+    "index": 0,
+    "role": "roller",
+    "field": "intake1",
+    "constant": "INTAKE_1",
+    "name": "intake",
+    "device": "motor",
+    "reversed": false,
+    "power": 0.8,
+    "label": "Intake 1 roller",
+    "setting": {
+     "list": "intakes",
+     "index": 0,
+     "field": "motor"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 0,
+    "role": "flywheel",
+    "field": "flywheel1",
+    "constant": "FLYWHEEL_1",
+    "name": "shooter",
+    "device": "motor",
+    "reversed": false,
+    "label": "Shooter 1 flywheel",
+    "setting": {
+     "list": "shooters",
+     "index": 0,
+     "field": "motor"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 0,
+    "role": "flywheel",
+    "field": "flywheel1b",
+    "constant": "FLYWHEEL_1B",
+    "name": "shooterB",
+    "device": "motor",
+    "reversed": true,
+    "label": "Shooter 1 second flywheel motor",
+    "setting": {
+     "list": "shooters",
+     "index": 0,
+     "field": "motor2"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 0,
+    "role": "feeder",
+    "field": "feeder1",
+    "constant": "FEEDER_1",
+    "name": "gate",
+    "device": "servo",
+    "feeder": "gate",
+    "reversed": false,
+    "feed": 1,
+    "rest": 0,
+    "label": "Shooter 1 feeder",
+    "setting": {
+     "list": "shooters",
+     "index": 0,
+     "field": "indexer"
+    }
+   }
+  ],
+  "config": "fadeb2513e96d240",
+  "checklist": [
+   {
+    "status": "verified",
+    "label": "Compiles",
+    "detail": "Torque’s export check compiles OnBot Java and TeamCode output against FTC SDK 12.0.0 (tools/simulation/check-ftc-sdk.cjs)."
+   },
+   {
+    "status": "verified",
+    "label": "Runs in simulation",
+    "detail": "Run & review → Program and log → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics."
+   },
+   {
+    "status": "team",
+    "label": "Hardware names",
+    "detail": "Motor, IMU and sensor names, motor directions and IMU mounting must match your Control Hub configuration. Send to robot checks the names against it."
+   },
+   {
+    "status": "calibration",
+    "label": "Calibration",
+    "detail": "Wheel travel, pod offsets and the generated gains are starting values. Check them on your robot."
+   },
+   {
+    "status": "team",
+    "label": "Actions",
+    "detail": "Mechanisms.java drives the intake and shooter set up in Torque. Run the check TeleOp first: it tests every device, its direction, servo positions and flywheel speed. Other actions need code in RobotActions.java."
+   },
+   {
+    "status": "physical",
+    "label": "Real-world test",
+    "detail": "Drive it on a practice field at low power first. Simulation and compilation do not prove the robot will follow the path."
+   }
+  ],
+  "pedro": {
+   "org/firstinspires/ftc/teamcode/PlannedRoutePaths.java": "97f5b1bb045210a2",
+   "org/firstinspires/ftc/teamcode/PlannedRoutePedro.java": "bca3dda23db1d05a",
+   "org/firstinspires/ftc/teamcode/RouteActions.java": "aa2334ee62720fc8",
+   "org/firstinspires/ftc/teamcode/RobotActions.java": "971c7f539ef932b1",
+   "org/firstinspires/ftc/teamcode/Mechanisms.java": "378273e5bd68cdaf",
+   "org/firstinspires/ftc/teamcode/PlannedRouteCheck.java": "4f17457d018255b2"
+  },
+  "sim": "8294e9cc15ca343a"
+ },
+ "kickerTurretMotor": {
+  "sanitized": {
+   "enabled": true,
+   "intakes": [
+    {
+     "kind": "kicker",
+     "sides": [
+      "back"
+     ],
+     "reach": 6,
+     "width": 9,
+     "height": 4,
+     "motor": "intake",
+     "power": 1,
+     "down": 0.5,
+     "up": 0.45,
+     "servo": "kicker",
+     "downPos": 0.1,
+     "upPos": 0.9
+    },
+    {
+     "kind": "siderollers",
+     "sides": [
+      "front"
+     ],
+     "reach": 1,
+     "width": null,
+     "height": 6,
+     "motor": "intake2",
+     "power": 1,
+     "device": "crservo"
+    }
+   ],
+   "shooters": [
+    {
+     "type": "turret",
+     "pieces": "pollen",
+     "mount": "center",
+     "facing": "front",
+     "motor": "shooter",
+     "indexer": "indexer",
+     "indexerKind": "pusher",
+     "turretMotor": "turret",
+     "feedPos": 0.8,
+     "restPos": 0.2
+    }
+   ],
+   "others": [],
+   "guessed": [],
+   "power": {},
+   "traced": 0,
+   "capacity": {
+    "pollen": 4,
+    "nectar": 0
+   },
+   "preload": {
+    "pollen": 4
+   },
+   "storage": 4,
+   "transfer": {
+    "seconds": 1
+   },
+   "indexer": {
+    "seconds": 0.35,
+    "power": 1,
+    "kind": "pusher",
+    "name": "indexer",
+    "pushSeconds": 0.15
+   },
+   "shooter": {
+    "hood": 75,
+    "rpm": 3000,
+    "ticksPerRev": 28,
+    "spinUp": 0.8,
+    "control": "velocity",
+    "power": 1,
+    "tolerance": 0.05,
+    "type": "turret",
+    "mount": "center",
+    "motor": "shooter"
+   },
+   "turret": {
+    "speed": 200,
+    "min": -120,
+    "max": 150,
+    "ticksPerDegree": 5.2,
+    "kind": "motor",
+    "servoCenter": 0.5,
+    "servoDegrees": 300,
+    "motor": "turret"
+   },
+   "intake": {
+    "enabled": true,
+    "kind": "kicker",
+    "sides": [
+     "front",
+     "back"
+    ],
+    "side": "frontback",
+    "motor": "intake",
+    "power": 1
+   },
+   "target": null
+  },
+  "engine": {
+   "intakeMount": "frontback",
+   "ballStorage": 4,
+   "scoreMode": "turret",
+   "shooterMount": "center",
+   "bbMech": {
+    "launcher": {
+     "kind": "turret",
+     "mount": "center",
+     "hoodDeg": 75
+    },
+    "lift": null,
+    "intake": {
+     "kind": "siderollers"
+    }
+   }
+  },
+  "actions": [
+   "Intake",
+   "Spin up",
+   "Aim",
+   "Shoot"
+  ],
+  "target": {
+   "x": 59.25,
+   "y": 58.56015175866929
+  },
+  "loaded": {
+   "mechanisms": {
+    "enabled": true,
+    "intakes": [
+     {
+      "kind": "kicker",
+      "sides": [
+       "back"
+      ],
+      "reach": 6,
+      "width": 9,
+      "height": 4,
+      "motor": "intake",
+      "power": 1,
+      "down": 0.5,
+      "up": 0.45,
+      "servo": "kicker",
+      "downPos": 0.1,
+      "upPos": 0.9
+     },
+     {
+      "kind": "siderollers",
+      "sides": [
+       "front"
+      ],
+      "reach": 1,
+      "width": null,
+      "height": 6,
+      "motor": "intake2",
+      "power": 1,
+      "device": "crservo"
+     }
+    ],
+    "shooters": [
+     {
+      "type": "turret",
+      "pieces": "pollen",
+      "mount": "center",
+      "facing": "front",
+      "motor": "shooter",
+      "indexer": "indexer",
+      "indexerKind": "pusher",
+      "turretMotor": "turret",
+      "feedPos": 0.8,
+      "restPos": 0.2
+     }
+    ],
+    "others": [],
+    "guessed": [],
+    "power": {},
+    "traced": 0,
+    "capacity": {
+     "pollen": 4,
+     "nectar": 0
+    },
+    "preload": {
+     "pollen": 4
+    },
+    "storage": 4,
+    "transfer": {
+     "seconds": 1
+    },
+    "indexer": {
+     "seconds": 0.35,
+     "power": 1,
+     "kind": "pusher",
+     "name": "indexer",
+     "pushSeconds": 0.15
+    },
+    "shooter": {
+     "hood": 75,
+     "rpm": 3000,
+     "ticksPerRev": 28,
+     "spinUp": 0.8,
+     "control": "velocity",
+     "power": 1,
+     "tolerance": 0.05,
+     "type": "turret",
+     "mount": "center",
+     "motor": "shooter"
+    },
+    "turret": {
+     "speed": 200,
+     "min": -120,
+     "max": 150,
+     "ticksPerDegree": 5.2,
+     "kind": "motor",
+     "servoCenter": 0.5,
+     "servoDegrees": 300,
+     "motor": "turret"
+    },
+    "intake": {
+     "enabled": true,
+     "kind": "kicker",
+     "sides": [
+      "front",
+      "back"
+     ],
+     "side": "frontback",
+     "motor": "intake",
+     "power": 1
+    },
+    "target": null
+   },
+   "target": {
+    "x": 59.25,
+    "y": 58.56015175866929
+   },
+   "footprint": {
+    "front": 9.78,
+    "rear": 14.78,
+    "half": 8.895
+   }
+  },
+  "hardware": {
+   "intakes": [
+    {
+     "name": "intake2",
+     "kind": "crservo",
+     "mount": 1,
+     "part": 1
+    }
+   ],
+   "kickers": [
+    {
+     "name": "kicker",
+     "down": 0.1,
+     "up": 0.9
+    }
+   ],
+   "shooters": [
+    {
+     "flywheels": [
+      {
+       "name": "shooter",
+       "mount": 1
+      }
+     ],
+     "ticksPerSecond": 1400,
+     "indexer": {
+      "name": "indexer",
+      "kind": "pusher",
+      "mount": 1,
+      "feed": 0.8,
+      "rest": 0.2
+     },
+     "turret": {
+      "name": "turret",
+      "kind": "motor",
+      "ticksPerDegree": 5.2,
+      "mount": 1
+     }
+    }
+   ]
+  },
+  "devices": [
+   {
+    "part": "intake",
+    "index": 0,
+    "role": "kicker",
+    "field": "kicker1",
+    "constant": "KICKER_1",
+    "name": "kicker",
+    "device": "servo",
+    "down": 0.1,
+    "up": 0.9,
+    "label": "Intake 1 kicker",
+    "setting": {
+     "list": "intakes",
+     "index": 0,
+     "field": "servo"
+    }
+   },
+   {
+    "part": "intake",
+    "index": 1,
+    "role": "roller",
+    "field": "intake2",
+    "constant": "INTAKE_2",
+    "name": "intake2",
+    "device": "crservo",
+    "reversed": false,
+    "power": 1,
+    "label": "Intake 2 roller",
+    "setting": {
+     "list": "intakes",
+     "index": 1,
+     "field": "motor"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 0,
+    "role": "flywheel",
+    "field": "flywheel1",
+    "constant": "FLYWHEEL_1",
+    "name": "shooter",
+    "device": "motor",
+    "reversed": false,
+    "label": "Shooter 1 flywheel",
+    "setting": {
+     "list": "shooters",
+     "index": 0,
+     "field": "motor"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 0,
+    "role": "feeder",
+    "field": "feeder1",
+    "constant": "FEEDER_1",
+    "name": "indexer",
+    "device": "servo",
+    "feeder": "pusher",
+    "reversed": false,
+    "feed": 0.8,
+    "rest": 0.2,
+    "label": "Shooter 1 feeder",
+    "setting": {
+     "list": "shooters",
+     "index": 0,
+     "field": "indexer"
+    }
+   },
+   {
+    "part": "shooter",
+    "index": 0,
+    "role": "turret",
+    "field": "turret1",
+    "constant": "TURRET_1",
+    "name": "turret",
+    "device": "motor",
+    "reversed": false,
+    "offset": [
+     0,
+     0
+    ],
+    "label": "Shooter 1 turret",
+    "setting": {
+     "list": "shooters",
+     "index": 0,
+     "field": "turretMotor"
+    }
+   }
+  ],
+  "config": "015eb1d825fb5873",
+  "checklist": [
+   {
+    "status": "verified",
+    "label": "Compiles",
+    "detail": "Torque’s export check compiles OnBot Java and TeamCode output against FTC SDK 12.0.0 (tools/simulation/check-ftc-sdk.cjs)."
+   },
+   {
+    "status": "verified",
+    "label": "Runs in simulation",
+    "detail": "Run & review → Program and log → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics."
+   },
+   {
+    "status": "team",
+    "label": "Hardware names",
+    "detail": "Motor, IMU and sensor names, motor directions and IMU mounting must match your Control Hub configuration. Send to robot checks the names against it."
+   },
+   {
+    "status": "calibration",
+    "label": "Calibration",
+    "detail": "Wheel travel, pod offsets and the generated gains are starting values. Check them on your robot."
+   },
+   {
+    "status": "team",
+    "label": "Actions",
+    "detail": "Mechanisms.java drives the intake and shooter set up in Torque. Run the check TeleOp first: it tests every device, its direction, servo positions and flywheel speed. Other actions need code in RobotActions.java."
+   },
+   {
+    "status": "physical",
+    "label": "Real-world test",
+    "detail": "Drive it on a practice field at low power first. Simulation and compilation do not prove the robot will follow the path."
+   }
+  ],
+  "pedro": {
+   "org/firstinspires/ftc/teamcode/PlannedRoutePaths.java": "b367dee406dc656c",
+   "org/firstinspires/ftc/teamcode/PlannedRoutePedro.java": "bca3dda23db1d05a",
+   "org/firstinspires/ftc/teamcode/RouteActions.java": "aa2334ee62720fc8",
+   "org/firstinspires/ftc/teamcode/RobotActions.java": "971c7f539ef932b1",
+   "org/firstinspires/ftc/teamcode/Mechanisms.java": "54ddd4d196f3ad2c",
+   "org/firstinspires/ftc/teamcode/PlannedRouteCheck.java": "7ac653313b85c0e7"
+  },
+  "sim": "24a693e3898039cb"
+ }
+}

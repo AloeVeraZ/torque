@@ -1,0 +1,118 @@
+import {capability} from './capabilities.js';
+import {ControllerHub} from '../src/controller-hub.cjs';
+import {controllerOutput} from '../src/controller-output.cjs';
+import {KeyboardInput} from '../src/keyboard-input.cjs';
+import {KeybindStore} from '../src/keybinds.cjs';
+import {deadzone} from '../ui/controller-calibration.js';
+
+export function controllers({read,write,download,practice}) {
+  const keys=window.DeckKeyboard;
+  const canPoll=capability('gamepad').available;
+  const zones=Object.assign(Object.create(null),read('zones',{}));
+  const hub=new ControllerHub({preferred:read('preferred',[]),persist:p=>write('preferred',p),zoneFor:id=>zones[id]||0});
+  const profiles=new KeybindStore({storage:{read:()=>read('profiles',{}),write:data=>write('profiles',data)}}).load();
+  let slot=read('keyboard',0), listening=false, last='', lastPoll=0;
+  const keyboard=new KeyboardInput({used:()=>keys.usedOf(profiles.keys(slot||1))});
+  const handlers=new Set();
+  const typing=()=>document.activeElement?.matches('input,textarea,select,[contenteditable=true]');
+  const dialog=()=>document.querySelector('dialog[open],#menu:not([hidden]),#wifi-popover:not([hidden])');
+  let driving=false;
+  window.TorquePhysics.onSim(event=>{
+    if(event.type==='frame')driving=event.playing&&event.practice?.phase==='teleop';
+    if(event.type==='host-exit')driving=false;
+  });
+  function release(){keyboard.release();window.TorquePhysics.practiceInput(null);}
+  window.addEventListener('blur',release);
+  document.addEventListener('visibilitychange',release);
+  document.addEventListener('focusin',()=>{if(typing()||dialog())release();});
+  document.addEventListener('close',release,true);
+  for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
+    if(!slot||listening||event.isComposing)return;
+    if(type==='keydown'){
+      const testing=event.target.closest('#controller-dialog[data-source="keyboard"]:not([data-editing])');
+      if(typing()||document.hidden||!document.hasFocus()||(!testing&&(dialog()||slot!==1||!practice()||!driving)))return;
+      // A bound Space or Enter must not also click Run. Leave Tab for focus navigation.
+      if(event.key==='Tab')return;
+      if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&keyboard.used().has(keys.code(event)))event.preventDefault();
+      // A key held while typing or before TeleOp started needs a fresh press.
+      if(event.repeat)return;
+    }
+    keyboard.key({type:type==='keydown'?'keyDown':'keyUp',code:event.code,key:event.key,control:event.ctrlKey,
+      meta:event.metaKey,alt:event.altKey,isAutoRepeat:event.repeat});
+  });
+  function state(){
+    const pads=[];
+    // A site policy can expose getGamepads but throw when it is called.
+    // Ingest an empty list to release old input while keeping keyboard control.
+    let gamepads;
+    try { if(canPoll)gamepads=navigator.getGamepads(); } catch { gamepads=[]; }
+    for(const p of gamepads||[]){
+      if(!p||!p.connected||(slot&&p.index===keys.INDEX))continue;
+      pads.push({id:p.id,index:p.index,mapping:p.mapping,connected:true,axes:p.axes,axesActive:p.axes.some(x=>Math.abs(x)>.2),
+        buttons:p.buttons.map(b=>b.value),buttonPressed:p.buttons.map(b=>b.pressed),buttonTouched:p.buttons.map(b=>b.touched),pressed:p.buttons.some(b=>b.pressed)});
+    }
+    if(slot)pads.push(keys.pad(keyboard.down,profiles.keys(slot)));
+    hub.ingest(pads,{pin:slot?keys.ID:null,pinSlot:slot||1});
+    const value=hub.state();
+    return {...value,source1:slot===1?'keyboard':'controller',keyboardSlot:slot,keybinds:profiles.state(),keybindListening:listening,
+      deadzones:value.slots.map(p=>p?zones[p.id]||0:0),paused:!!dialog()||document.hidden||!document.hasFocus()||!!typing()};
+  }
+  function poll(time){
+    requestAnimationFrame(poll);
+    if(time-lastPoll<30)return;
+    lastPoll=time;
+    const info=state(), stamp=JSON.stringify(info);
+    if(stamp!==last){last=stamp;for(const fn of handlers)fn(info);}
+    if(practice()){
+      const pad=info.slots[0];
+      // A synthetic centered pad would clear the simulator's re-centering requirement.
+      const blocked=info.paused||info.capture||!pad||info.blocked.includes(pad.index+':'+pad.id);
+      window.TorquePhysics.practiceInput(blocked?null:controllerOutput(info)[0]);
+    }
+  }
+  requestAnimationFrame(poll);
+  return {
+    controllerInfo:async()=>state(),
+    onControllerState:fn=>{handlers.add(fn);return()=>handlers.delete(fn);},
+    controllerCapture:async n=>{hub.begin(n);return state();},
+    controllerAutomatic:async()=>{hub.automatic();return state();},
+    controllerCancel:async()=>{hub.cancel();return state();},
+    controllerCalibration:async(n,zone)=>{
+      const pad=state().slots[n-1];if(!pad||pad.mapping!=='standard')throw Error('Connect a mapped controller first.');
+      zones[pad.id]=deadzone(zone);write('zones',zones);hub.blocked.add(pad.index+':'+pad.id);return state();
+    },
+    controllerSource:async(source,n=1)=>{
+      const was=slot;
+      slot=source==='keyboard'?n:slot===n?0:slot;
+      if(slot&&was&&slot!==was)profiles.use(slot,profiles.active[was]);
+      write('keyboard',slot);keyboard.reset();state();if(was===1&&slot!==1)hub.promote();return state();
+    },
+    keybinds:async(action,data)=>{
+      const {slot:n,name,id,code}=data;
+      let result;
+      switch(action){
+        case 'listen':listening=data.on;keyboard.reset();return state();
+        case 'use':result=profiles.use(n,name);break;
+        case 'set':result=profiles.set(n,id,code);listening=false;break;
+        case 'defaults':result=profiles.defaults(n);break;
+        case 'save-as':result=profiles.saveAs(n,name);break;
+        case 'delete':result=profiles.remove(n);break;
+        case 'export':{
+          const p=profiles.exported(n),file=p.name+'.torque-keybinds.json';
+          download(file,p.text);return {file};
+        }
+        case 'import':{
+          if(!window.showOpenFilePicker)throw Error('Allow local file access to import keybinds.');
+          try{
+            const [handle]=await showOpenFilePicker(),file=await handle.getFile();
+            if(file.size>65536)throw Error('Choose a Torque keybinds file under 64 KB.');
+            result=profiles.imported(n,await file.text());
+          }catch(e){if(e.name==='AbortError')return null;throw e;}
+          break;
+        }
+        default:throw Error('Unknown keybind action.');
+      }
+      keyboard.reset();return {...result,state:state()};
+    }
+  };
+}

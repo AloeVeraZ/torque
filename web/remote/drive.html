@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Drive · Torque</title>
+  <link rel="icon" href="/_torque/icon.svg">
+  <link rel="stylesheet" href="/_torque/tokens.css">
+  <link rel="stylesheet" href="/_torque/base.css">
+  <link rel="stylesheet" href="/_torque/drive.css">
+  <script src="/_torque/drive.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand"><img src="/_torque/icon.svg" width="38" height="38" alt="">Torque</div>
+      <button class="secondary" type="button" id="drive-leave">Leave session</button>
+    </header>
+    <h1>Drive</h1>
+    <p>Ask the operator beside the robot to clear the area and stay ready to stop it. The robot can move during INIT.</p>
+    <noscript>Enable JavaScript and reload this page to connect.</noscript>
+    <div class="controls">
+      <button class="primary" type="button" id="drive-connect">Connect</button>
+      <button class="primary" type="button" id="drive-init" disabled>INIT</button>
+      <button class="primary" type="button" id="drive-start" disabled>START</button>
+      <button class="primary danger" type="button" id="drive-stop" disabled>STOP</button>
+    </div>
+    <p id="drive-status" role="status">Press Connect to check the robot and your gamepads.</p>
+    <p id="drive-warning" class="notice" role="alert" hidden></p>
+    <dl>
+      <dt>TeleOp</dt><dd id="drive-mode">—</dd>
+      <dt>Robot</dt><dd id="drive-phase">Disconnected</dd>
+      <dt>Battery</dt><dd class="reading" id="drive-battery">—</dd>
+      <dt>Gamepad 1</dt><dd id="drive-pad1">—</dd>
+      <dt>Gamepad 2</dt><dd id="drive-pad2">—</dd>
+    </dl>
+    <h2>Telemetry</h2>
+    <div id="drive-telemetry" tabindex="0" role="region" aria-label="Telemetry">No readings yet.</div>
+  </main>
+</body>
+</html>

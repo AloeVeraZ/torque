@@ -1,0 +1,276 @@
+name: Check and package desktop apps
+# Branch pushes only: a release tag is checked by its own publish run, and checking it here
+# as well queues a second full matrix ahead of that release's builds.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to the same branch supersedes the older check.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    # The standalone Pages project builds and checks the browser app in web.yml.
+    if: github.repository != 'AloeVeraZ/torque'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # No check here needs USB. With Android's real adb, its server outlives the app and holds the test's output open.
+    env:
+      ADB: /bin/true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The tests load the git-ignored simulator bundles (ui/vendor, sim-runtime), so build them first.
+      - name: Build the offline simulator (public assets only)
+        run: |
+          node tools/simulation/fetch.cjs --targets linux-x64
+          node tools/simulation/build.cjs --public
+      - run: node --test --test-timeout=300000 tests/*.test.cjs
+        timeout-minutes: 15
+      - run: bash -n packaging/install.sh packaging/launch.sh
+      - run: mkdir -p test-results && bash tests/update-linux.sh
+      - run: bash tests/install-bootstrap.sh
+      - run: pwsh -NoProfile -File tests/install-bootstrap.ps1
+  # Real installers and in-app updates on each OS's own runner: install version A, launch it,
+  # update to B with the small App package and with the full package, relaunch, check icons.
+  install-update:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: steamdeck
+            adb: /bin/true
+          - os: windows-latest
+            target: windows
+            adb: C:\Windows\System32\where.exe
+          - os: macos-latest
+            target: macos-arm64
+            adb: /usr/bin/true
+    runs-on: ${{ matrix.os }}
+    env:
+      ADB: ${{ matrix.adb }}
+    # Normally about 25 minutes on Windows. Each long step has its own limit too, so a hang names the step.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build the offline simulator (public assets only)
+        shell: bash
+        run: |
+          case "${{ matrix.target }}" in steamdeck) t=linux-x64;; windows) t=win32-x64;; macos-arm64) t=darwin-arm64;; esac
+          mkdir -p test-results/ci
+          { node tools/simulation/fetch.cjs --targets "$t" && node tools/simulation/build.cjs --public; } 2>&1 | tee test-results/ci/simulator-build.log
+      - name: Unit tests on this OS
+        shell: bash
+        timeout-minutes: 15
+        run: node --test --test-timeout=300000 tests/*.test.cjs 2>&1 | tee test-results/ci/unit-tests.log
+      - name: Build two versions (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python tools/package.py --target windows --version 9.0.0
+          python tools/package.py --target windows --version 9.0.1
+          python tools/package.py --target app --version 9.0.1
+      - name: Build two versions
+        if: runner.os != 'Windows'
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python3 tools/package.py --target ${{ matrix.target }} --version 9.0.0
+          python3 tools/package.py --target ${{ matrix.target }} --version 9.0.1
+          python3 tools/package.py --target app --version 9.0.1
+      - name: Linux display and sandbox
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Windows update helpers
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: |
+          node tests/update-install.cjs
+          node tests/update-app-install.cjs
+      - name: Install and update end to end
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          { if [[ "$RUNNER_OS" == Linux ]]; then xvfb-run -a node tests/install-e2e.cjs dist 9.0.0 9.0.1
+          else node tests/install-e2e.cjs dist 9.0.0 9.0.1; fi; } 2>&1 | tee test-results/ci/install-e2e.log
+      - name: Check simulation in native Windows and Apple Silicon Electron
+        if: runner.os != 'Linux'
+        shell: bash
+        timeout-minutes: 25
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          npm install --prefix .cache/ui-check --no-save playwright@1.62.1
+          export DECK_PLAYWRIGHT="$(node -p 'require("path").resolve(".cache/ui-check/node_modules/playwright")')"
+          electron=$(node -p 'require("./package.json").devDependencies.electron')
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            ditto -x -k ".cache/electron-v$electron-darwin-arm64.zip" .cache/simulation-runtime
+            export DECK_ELECTRON="$PWD/.cache/simulation-runtime/Electron.app/Contents/MacOS/Electron"
+            sudo ifconfig lo0 alias 127.0.0.2
+            sudo ifconfig lo0 alias 127.0.0.3
+          else
+            export DECK_ELECTRON="$(node -p 'require("path").resolve(".cache/runtime-win32-x64-"+require("./package.json").devDependencies.electron+"/electron.exe")')"
+          fi
+          node tests/simulation-ui.cjs 2>&1 | tee test-results/ci/simulation-ui.log
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os != 'Linux'
+        with:
+          name: simulation-${{ matrix.target }}
+          path: test-results/simulation/*.png
+      # Job logs need a signed-in viewer; annotations do not.
+      - name: Show failures as annotations
+        if: failure()
+        shell: bash
+        run: node tools/ci-annotate.cjs test-results/ci/*.log
+  desktop:
+    needs: verify
+    runs-on: ubuntu-latest
+    # Normally about 25 minutes for the Steam Deck build, which runs the Linux UI checks.
+    timeout-minutes: 75
+    env:
+      ADB: /bin/true
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [steamdeck, windows, macos-arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: sudo apt-get update && sudo apt-get install -y p7zip-full
+        if: matrix.target == 'windows'
+      - name: Build the offline simulator (public assets only)
+        shell: bash
+        run: |
+          case "${{ matrix.target }}" in steamdeck) t=linux-x64;; windows) t=win32-x64;; macos-arm64) t=darwin-arm64;; esac
+          mkdir -p test-results/ci
+          { node tools/simulation/fetch.cjs --targets "$t" && node tools/simulation/build.cjs --public; } 2>&1 | tee test-results/ci/simulator-build.log
+      - run: python3 tools/package.py --target ${{ matrix.target }} 2>&1 | tee test-results/ci/package.log
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+      - run: bash tests/installer-linux.sh
+        if: matrix.target == 'steamdeck'
+      - name: Check handheld controller assignment in Linux Electron
+        if: matrix.target == 'steamdeck'
+        timeout-minutes: 15
+        env:
+          DECK_ELECTRON_TEST_NO_SANDBOX: '1'
+          DECK_TEST_CONTROLLERS_ONLY: '1'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb openbox libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+          export DECK_ELECTRON="$PWD/.cache/runtime-linux-x64-$(node -p 'require("./package.json").devDependencies.electron')/electron"
+          for model in 'Steam Deck LCD' 'Steam Deck OLED' 'ROG Ally X' 'Lenovo Legion Go'; do
+            DECK_TEST_MODEL="$model" xvfb-run -a node tests/ftc-app.cjs
+          done
+          for model in 'Steam Deck LCD' 'Windows handheld' 'Apple Silicon'; do
+            DECK_TEST_MODEL="$model" xvfb-run -a node tests/controller-app.cjs
+          done
+      - name: Check redesigned controller and FTC layouts in Linux Electron
+        if: matrix.target == 'steamdeck'
+        timeout-minutes: 40
+        env:
+          DECK_ELECTRON_TEST_NO_SANDBOX: '1'
+          DECK_TEST_SOFTWARE_GL: '1'
+          DECK_TEST_SHOW_WINDOW: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        shell: bash
+        run: |
+          npm install --prefix .cache/ui-check --no-save playwright@1.62.1
+          export DECK_PLAYWRIGHT="$PWD/.cache/ui-check/node_modules/playwright"
+          export DECK_ELECTRON="$PWD/.cache/runtime-linux-x64-$(node -p 'require("./package.json").devDependencies.electron')/electron"
+          mkdir -p test-results/ci/linux-ui
+          # Every check runs, each to its own log, so one round names every failure. The failing ones' last lines are
+          # repeated at the end, where the run's annotations read them; a check that hangs is stopped after 10 minutes.
+          fails=()
+          check(){ local name=$1 log="test-results/ci/linux-ui/${1//[^A-Za-z0-9]/-}.log"; shift; echo "== $name"; timeout -k 15 600 env "$@" 2>&1 | tee "$log" || fails+=("$name"); }
+          {
+          check "tests/ui.cjs" DECK_UI_LAYOUT_ONLY=1 xvfb-run -a -s "-screen 0 3840x2160x24" node tests/ui.cjs
+          check "tests/controller-ui.cjs" xvfb-run -a node tests/controller-ui.cjs
+          check "tests/layout-audit.cjs" xvfb-run -a -s "-screen 0 3840x2160x24" node tests/layout-audit.cjs
+          check "tests/layout-audit.cjs in OpenDyslexic" DECK_TEST_FONT=dyslexic xvfb-run -a -s "-screen 0 3840x2160x24" node tests/layout-audit.cjs
+          check "tests/controller-session.cjs" xvfb-run -a node tests/controller-session.cjs
+          check "tests/keyboard-app.cjs" DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/keyboard-app.cjs
+          check "tests/recovery-app.cjs" xvfb-run -a node tests/recovery-app.cjs
+          check "tests/discovery-ui.cjs" xvfb-run -a node tests/discovery-ui.cjs
+          check "tests/simulation-ui.cjs" xvfb-run -a node tests/simulation-ui.cjs
+          check "tests/design-ui.cjs" xvfb-run -a node tests/design-ui.cjs
+          check "tests/design-audit.cjs" xvfb-run -a node tests/design-audit.cjs
+          check "tests/themes-ui.cjs" xvfb-run -a node tests/themes-ui.cjs
+          check "tests/robot-fullscreen.cjs" DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/robot-fullscreen.cjs
+          check "tests/touch-ui.cjs" DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/touch-ui.cjs
+          # A touch-only screen has no mouse. A shown window on the virtual screen gets its hover from the screen's pointer,
+          # which a simulated finger never moves, so this check, which never resizes, keeps its window hidden.
+          check "tests/touch-hover-ui.cjs" DECK_TEST_SHOW_WINDOW=0 xvfb-run -a node tests/touch-hover-ui.cjs
+          check "tests/controller-compatibility.cjs" xvfb-run -a node tests/controller-compatibility.cjs
+          for name in "${fails[@]}"; do echo "== $name failed:"; tail -n 40 "test-results/ci/linux-ui/${name//[^A-Za-z0-9]/-}.log"; done
+          if ((${#fails[@]})); then printf 'Failed: %s\n' "${fails[@]}"; exit 1; fi
+          } 2>&1 | tee test-results/ci/linux-ui.log
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'steamdeck' && always()
+        with:
+          name: driver-station-ui-checks
+          path: |
+            test-results/controllers/*.png
+            test-results/design/*.png
+            test-results/v2/*.png
+            test-results/touch/*.png
+            test-results/discovery/*.png
+            test-results/simulation/*.png
+            test-results/recovery/*.png
+            test-results/layout-audit/*.png
+            test-results/layout-audit/report.json
+            test-results/design-audit/report.json
+            test-results/ci/linux-ui/*.log
+      - uses: actions/checkout@v4
+        if: matrix.target == 'steamdeck'
+        with:
+          repository: AloeVeraZ/MotionModule
+          ref: bbd8c33dadcd68256bb98e20437b02a0e99b3a0b
+          path: .cache/motionmodule-source
+          persist-credentials: false
+      - name: Check actual MotionModule driver station with simulated GPIO
+        if: matrix.target == 'steamdeck'
+        timeout-minutes: 10
+        env:
+          DECK_ELECTRON_TEST_NO_SANDBOX: '1'
+          DECK_PYTHON: python3
+        run: |
+          python3 -m pip install --target .cache/motionmodule-test-deps 'Flask>=3.1,<4' 'smbus2>=0.5,<1' 'pyserial>=3.5,<4'
+          export DECK_ELECTRON="$PWD/.cache/runtime-linux-x64-$(node -p 'require("./package.json").devDependencies.electron')/electron"
+          export DECK_MOTIONMODULE_SOURCE="$PWD/.cache/motionmodule-source"
+          xvfb-run -a node tests/motionmodule-app.cjs 2>&1 | tee test-results/ci/motionmodule-app.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}-installer
+          path: dist/*
+      - name: Show failures as annotations
+        if: failure()
+        shell: bash
+        run: node tools/ci-annotate.cjs test-results/ci/*.log
