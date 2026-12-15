@@ -1018,12 +1018,11 @@
 /* Calibrate → the map: its box only holds the drawing, filled in place with every reading. */
 .cal-fieldmap-box{display:contents}
 
-/* Step bars: a hidden step (and the arrow after it) takes no room; a step needing a look carries the same red or amber mark
-   the robot's own pages always had. The Setup header tab carries the robot setup's mark. */
+/* Setup colours the step number and label in workspace.css. The header and other flows keep their indicators. */
 .driver-station .flow-steps button[hidden],.flow-steps button[hidden]+.flow-arrow{display:none!important}
-.driver-station .flow-steps button[data-state=attention]::after,.driver-station .flow-steps button[data-state=incomplete]::after,.driver-station header .tab[data-state=attention]::after,.driver-station header .tab[data-state=incomplete]::after{content:'';display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:var(--warning);vertical-align:middle}
-.driver-station .flow-steps button[data-state=incomplete]::after,.driver-station header .tab[data-state=incomplete]::after{background:var(--danger)}
-.driver-station .flow-steps button[data-state=incomplete]:not([data-here]){border-color:color-mix(in srgb,var(--danger) 60%,var(--line-strong))}
+.driver-station .flow-steps:not(.setup-flow) button:is([data-state=attention],[data-state=incomplete])::after,.driver-station header .tab:is([data-state=attention],[data-state=incomplete])::after{content:'';display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:var(--warning);vertical-align:middle}
+.driver-station .flow-steps:not(.setup-flow) button[data-state=incomplete]::after,.driver-station header .tab[data-state=incomplete]::after{background:var(--danger)}
+.driver-station .flow-steps:not(.setup-flow) button[data-state=incomplete]:not([data-here]){border-color:color-mix(in srgb,var(--danger) 60%,var(--line-strong))}
 /* Setup's robot pages sit under its step bar, as wide as the page. */
 #setup-view #rs-step-robot[hidden]{display:none}#setup-view .sim-robot-panel>#sim-panel-setup{padding:0}
 /* Simulate → Field: the field's settings in the side panel beside the field, one column. */

@@ -15,7 +15,7 @@ function index(scripts){
   const body=html.indexOf('<body');
   const content=html.slice(html.indexOf('>',body)+1,html.indexOf('</body>'));
   return html.slice(0,body).replace("connect-src 'self'","connect-src 'self' http:").replace("frame-src http://127.0.0.1:*","frame-src 'none'").replace('</head>',
-    '<meta name="referrer" content="no-referrer"><link rel="stylesheet" href="web.css"></head>')+
+    '<meta name="referrer" content="no-referrer"><link rel="stylesheet" href="web.css"><link rel="stylesheet" href="mobile-setup.css"></head>')+
     '<body class="driver-station">'+read(path.join(web,'welcome.html'))+
     '<template id="application">'+content+'</template>'+
     '<script src="boot.js" data-scripts="'+sources.join(' ')+'"></script></body></html>';
@@ -33,7 +33,7 @@ async function build(){
   for(const f of ['docs/THEMES.md','docs/FFLATE-LICENSE.txt','THIRD-PARTY-NOTICES.md','LICENSE'])copy(path.join(root,f),path.basename(f).replace(/\.md$/,'.txt'));
   copy(path.join(deps,'three/examples/jsm/libs/fflate.module.js'),'vendor/fflate.module.js');
   copy(path.join(root,'sim-runtime/occt'),'occt');
-  for(const f of ['boot.js','web.css','hub.js'])copy(path.join(web,f),f);
+  for(const f of ['boot.js','web.css','mobile-setup.css','hub.js'])copy(path.join(web,f),f);
   const scripts=['hub.js','physics.js','servos.js','camera.js','motion-module.js','runtime.js'];
   await require('./web-physics.cjs').build(out);
   await require('./web-servos.cjs').build(out);

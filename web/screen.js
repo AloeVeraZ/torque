@@ -114,6 +114,7 @@ export function setupBrowserUI({app}){
       <button type="button" class="secondary" id="web-folder-settings">Robot folder</button>
       <button type="button" class="secondary" id="web-device-settings">Device support</button>
     </div>`);
+  if(!window.showDirectoryPicker)$('#web-folder-settings').textContent='Robot storage';
   $('#web-folder-settings').onclick=()=>$('#web-folder-info').showModal();
   for(const [id,title,show] of [
     ['web-backup','Local backup',setupArchive],
@@ -143,6 +144,7 @@ export function setupBrowserUI({app}){
   $('#rs-read').textContent='Check USB';
   $('#rs-read').onclick=()=>$('#open-usb').click();
   $('#rs-scan').hidden=true;
+  if(!hub.supported)$('#open-usb').hidden=$('#rs-read').hidden=true;
   // Chrome reserves Ctrl/Cmd + digit for selecting tabs. Keep the two shortcuts
   // in sync with both help surfaces and let Chrome handle the robot tab itself.
   for(const list of [$('#menu-shortcuts-list'),$('#shortcuts-dialog')]){
@@ -159,8 +161,10 @@ export function setupBrowserUI({app}){
   $('#drive-practice').textContent='Live FTC driving needs a Driver Station. Use Simulate to practice with a controller.';
   $('#recent-empty').textContent='Robot pages you open will appear here.';
   $('#robot-discovery').hidden=true;
-  for(const s of ['#refresh-wifi','#system-wifi','#wifi-list','#update-channel-label','.update-channels','#menu-quit','#update-ready'])$(s).hidden=true;
-  $('#menu-quit').parentElement.hidden=true;
+  for(const s of ['#refresh-wifi','#system-wifi','#wifi-list','#update-channel-label','.update-channels','#update-ready'])$(s).hidden=true;
+  $('#menu-updates').closest('.menu-group').setAttribute('aria-label','Help');
+  $('#menu-updates').remove();
+  if(!document.fullscreenEnabled)$('#menu-fullscreen').parentElement.hidden=true;
   $('#update-dialog > p:last-child').hidden=true;
   $('#bug-form .hint').textContent='Save a copy with your notes and pictures to share later. Leave out names and passwords.';
   $('#bug-send').textContent='Save report';

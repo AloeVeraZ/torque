@@ -23,12 +23,7 @@ async function check(engine,url){
       await ctx.addInitScript(mode=>{
         // Keep these tests independent of installation and the offline cache.
         Object.defineProperty(navigator,'serviceWorker',{value:undefined});
-        if(mode==='mobile')Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (Linux; Android 14) Chrome/132.0 Mobile'});
-        if(mode==='tablet')Object.defineProperty(navigator,'userAgentData',{value:{mobile:false,platform:'Android'}});
-        if(mode==='ipad'){
-          Object.defineProperty(navigator,'platform',{value:'MacIntel'});
-          Object.defineProperty(navigator,'maxTouchPoints',{value:5});
-        }
+        if(mode==='unsupported')Object.defineProperty(window,'structuredClone',{value:undefined});
         if(['localStorage','sessionStorage','indexedDB'].includes(mode))
           Object.defineProperty(window,mode,{get(){throw new DOMException('Denied','SecurityError');}});
         if(mode==='full')localStorage.setItem('data','x'.repeat(5*1024*1024-4));
@@ -53,7 +48,8 @@ async function check(engine,url){
       assert.ok(await p.evaluate(()=>document.body.scrollWidth<=innerWidth),name+' overflows');
       await p.screenshot({path:path.join(results,name+'.png'),animations:'disabled',fullPage:true});
     }
-    for(const mode of engine==='chromium'?['mobile','tablet','ipad','localStorage','sessionStorage','indexedDB','missing']:[engine]){
+    // Supported phone and tablet sessions run in web-mobile-ui.cjs.
+    for(const mode of engine==='chromium'?['unsupported','localStorage','sessionStorage','indexedDB','missing']:[engine]){
       const p=await visit(mode);
       const blocked=mode.endsWith('Storage')||mode==='indexedDB';
       const heading=blocked?'Allow site storage for Torque':mode==='missing'?'Torque couldn’t start':'Open Torque in a supported browser';
@@ -72,7 +68,7 @@ async function check(engine,url){
       await shot(p,'denied-folder');
       await pick.click();
       await p.waitForFunction(()=>!document.querySelector('#web-note').textContent);
-      await p.getByRole('button',{name:'Use browser storage'}).click();
+      await p.getByRole('button',{name:'Opt out',exact:true}).click();
       await p.setViewportSize({width:1280,height:800});
       await p.locator('#web-storage-label').waitFor();
       await shot(p,'drive');
@@ -81,7 +77,7 @@ async function check(engine,url){
       await p.context().close();
 
       const full=await visit('full');
-      await full.getByRole('button',{name:'Use browser storage'}).click();
+      await full.getByRole('button',{name:'Opt out',exact:true}).click();
       await full.getByRole('heading',{name:'Browser storage is full'}).waitFor();
       await shot(full,'storage-full');
       await full.keyboard.press('Enter');

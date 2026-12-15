@@ -8,6 +8,16 @@ trailing slash. [The browser guide](WEB.md) covers files, offline use and suppor
 
 Use [the local preview](http://127.0.0.1:8787/torque/) for this round. The public site still runs the previous build. [First start and folder recovery](WEB.md#first-start-and-offline-use) describes the local controls.
 
+### Mobile and browser storage
+
+- iPhone and iPad Safari and Android Chromium can open the web app. The preview address is local to this computer. A phone needs the updated build on HTTPS.
+- On browsers without a folder picker, **Open file…** imports a saved robot and **Opt out** starts without one. Autosaves stay in the browser. [Back up to Files](WEB.md#on-a-phone-or-tablet) before clearing site data or restarting. USB checks appear only where [WebUSB](https://developer.mozilla.org/en-US/docs/Web/API/WebUSB_API) is available.
+- **⋮ → Restart** replaces the web menu's manual update controls. **OK** clears Torque's browser data from all sessions for this site and forgets the chosen folder. Other open Torque tabs can block the reset. Background app updates continue automatically.
+- In Setup, the step number and name turn red together for a blocking error. Amber means you can continue, for example while a wheel still needs offsets.
+- Safari in Apple's iPhone simulator reached **Ready offline**, showed the Setup warnings and returned to the first screen after **Restart**. Isolated WebKit phone and tablet profiles and a Chromium Android profile also reopened a downloaded robot offline. A physical phone, tablet and Hub still need hands-on checks.
+
+### Browser capabilities
+
 | Issue | Local change | Remaining boundary |
 | --- | --- | --- |
 | Installing and reopening | The app downloads to Chrome’s offline cache on first launch. Each startup checks for missing assets and repairs them when online. | Chrome can evict the cache. Existing cached files are checked for presence. SHA-256 checks run on downloads. |
@@ -29,7 +39,7 @@ The server can be current while Chrome still runs a previous offline copy.
    Older builds that ask you to close Torque need every tab at that address to
    leave the app once. Reloading in place can keep the previous copy active.
 3. Reopen the same address in the same Chrome profile. If asked, choose the
-   original robot folder or **Use browser storage** for an existing browser
+   original robot folder or **Opt out** for an existing browser
    library. Keep site data intact. Clearing it can remove browser-only projects.
 4. In **Setup → Mechanisms → Chassis**, check for the open frame, four wheels and
    the Control Hub. If the current build asks for a file, follow the
@@ -119,7 +129,7 @@ The web client sends a fixed version query, never an authorization key or a user
 
 | Task | Current browser behavior and limits |
 | --- | --- |
-| Browser and OS | Chrome on macOS was exercised. Other desktop Chromium browsers, Windows, Linux and managed ChromeOS are targets. Their hardware access is unverified. ChromeOS administrators can restrict access. Safari, Firefox and mobile browsers get the compatibility page. |
+| Browser and OS | On desktop, use Chrome or another Chromium browser. Desktop Safari and Firefox show the compatibility page. On mobile, use Safari on iPhone or iPad, or a Chromium browser on Android. Hardware access depends on the device and browser. School policies can restrict it. |
 | USB discovery | [WebUSB](https://developer.chrome.com/docs/capabilities/usb) requires permission per origin. Torque recognizes an allowed Control Hub and checks versions on request. It does not open arbitrary Android devices, claim every USB device or bypass authorization. |
 | Wi-Fi and robot pages | Join Wi-Fi in system settings. The [network information API](https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/type) cannot enumerate nearby networks. **Program & Manage** opens the Hub console in another tab. An opened tab does not confirm a working connection. Browser [local network access](https://developer.chrome.com/blog/local-network-access), CORS, mixed content or popup policy can stop local camera and robot requests. |
 | Driver Station and live calibration | FTC Robocol uses raw UDP. Chrome limits [Direct Sockets](https://developer.chrome.com/docs/iwa/direct-sockets) to installed Isolated Web Apps. The desktop USB route also installs and runs a relay. For supervised practice the optional local host can connect to one TeleOp over the robot network. Use an official Driver Station for matches. Live robot calibration, Debug, actuator commands, automatic configuration and deployment are unavailable in this web build. |

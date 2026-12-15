@@ -883,10 +883,11 @@ public class MyAuto implements DeckAutonomous {
   function stepMarks(held,check){
     const marks={};if(held)marks[held]=held!==setupRed?['incomplete','Import your robot’s CAD or confirm the measurements.',()=>$('#sim-model-open')]:['incomplete','A value marked red is empty or out of range.',()=>$(`[data-setup-page=${held}] .sim-bad-input`)];
     // Mechanisms is marked by the rail's own rule (mechChecks), naming the item to open.
-    {let c=null;try{c=mechChecks();railMarks(c);}catch{}if(c?.step)marks.mechanisms=[c.step[0],c.step[1],()=>{openMechItem(c.step[2]);return null;}];}
+    {let c=null;try{c=mechChecks();railMarks(c);}catch{}if(c?.step&&(held!=='mechanisms'||c.step[0]==='incomplete'))marks.mechanisms=[c.step[0],c.step[1],()=>{openMechItem(c.step[2]);return null;}];}
     {const byStep={};for(const k of check)(byStep[$(NEEDS[k][0]).closest('[data-setup-page]').dataset.setupPage]||=[]).push(k);
       for(const [step,keys] of Object.entries(byStep))if(!marks[step])marks[step]=['attention',`Your CAD has no ${keys.map(k=>NEEDS[k][1]).join(', ').replace(/, ([^,]*)$/,' or $1')}. Check the amber box${keys.length>1?'es':''}. To keep the number shown, click into ${keys.length>1?'each one':'it'} and out again.`,()=>$(NEEDS[keys[0]][0])];}
-    for(const step of SETUP_ORDER){const b=$(`#sim-setup-step-${step}`),[state,note]=marks[step]||['',''];if(!b)continue;b.dataset.state=state;if(!b.disabled)b.title=note;}
+    for(const step of SETUP_ORDER){const b=$(`#sim-setup-step-${step}`),[state,note]=marks[step]||['',''];if(!b)continue;b.dataset.state=state;if(!b.disabled)b.title=note;
+      b.title?b.setAttribute('aria-description',b.title):b.removeAttribute('aria-description');}
     const box=$('#sim-setup-flags'),list=Object.entries(marks).filter(([step])=>!(step==='mechanisms'&&held!=='mechanisms'||step==='robot'&&held==='robot'&&held!==setupRed));if(!box)return;const key=JSON.stringify(list.map(([s,[st,t]])=>[s,st,t]));if(box.dataset.key===key)return;box.dataset.key=key;box.hidden=!list.length;
     box.replaceChildren(...list.map(([step,[state,text,target]])=>{const b=document.createElement('button');b.type='button';b.className=`sim-setup-flag ${state}`;b.innerHTML='<b></b> <span></span>';b.querySelector('b').textContent=SETUP_NAMES[step]+':';b.querySelector('span').textContent=text;
       b.onclick=()=>{showSetupStep(step);requestAnimationFrame(()=>{const el=target();if(el){el.scrollIntoView({block:'center'});el.focus?.({preventScroll:true});}});};return b;}));}
@@ -2976,7 +2977,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(calibrating&&calTop==='calibrate'&&p.config&&!liveDebug?.known?.()&&Date.now()-gateAsked>5000){gateAsked=Date.now();void liveDebug?.recheck?.();}
     const auto=calTop==='fieldcam'||calTop==='imucal',offline=calibrating&&!calConnection()&&!sample,ftc=project.controller==='ftc';
     const reds=ftc&&!offline&&calTop==='calibrate'&&calTab==='mechanisms'?mechRed():[];
-    const text=offline&&api.web?(ftc?'Use the simulated robot to practice tuning. USB access in the browser only reads software versions.':'Live MotionModule tuning is unavailable in the browser.'):offline?(ftc?(calTop==='fieldcam'&&hardwareHere()?'You can set up the field camera and simulate a check now. Connect your Control Hub for a powered check.':'Connect your Control Hub by USB-C or join its Wi-Fi.'):'Join your MotionModule’s Wi-Fi and switch it on, then reconnect.'):reds.length?'Fix these parts in Setup → Mechanisms before calibrating them.':auto||sample?'':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
+    const text=offline&&api.web?(ftc?'Use the simulated robot to practice tuning.'+(api.webUsb?' USB access in the browser only reads software versions.':''):'Live MotionModule tuning is unavailable in the browser.'):offline?(ftc?(calTop==='fieldcam'&&hardwareHere()?'You can set up the field camera and simulate a check now. Connect your Control Hub for a powered check.':'Connect your Control Hub by USB-C or join its Wi-Fi.'):'Join your MotionModule’s Wi-Fi and switch it on, then reconnect.'):reds.length?'Fix these parts in Setup → Mechanisms before calibrating them.':auto||sample?'':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
     const page=calRoot.querySelector('.cal-page'),g=$('#cal-gate');if(!page||!g)return;
     page.toggleAttribute('data-auto',auto);page.toggleAttribute('data-gated',!!text&&!(offline&&(auto||calTop==='camera')));page.toggleAttribute('data-sample',sample);
     setHidden(g,!text);if(g.firstChild.textContent!==text)g.firstChild.textContent=text;
@@ -3259,7 +3260,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(api.web){
       const missing=!builtin&&!meta&&(oldStarter()||project.robot.appearance==='strafer');
       $('.sim-robot-cad').toggleAttribute('data-kit-missing',missing);
-      $('#sim-model-drop p').textContent=missing?'To show the original Starter Mecanum, drop strafer.glb.gz here or open a Torque setup saved with its CAD.':'Drop a CAD file here.';
+      $('#sim-model-drop p').textContent=missing?'To show the original Starter Mecanum, use Import CAD… to choose strafer.glb.gz or open a Torque setup saved with its CAD.':'Drop a CAD file here.';
     }
     $('#sim-model-box').hidden=!meta&&!builtin;$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin);
     $('#sim-model-credit').textContent=builtin?model.meta?.credit||'':meta?'Its moving parts, such as turrets, hoods, rollers and ramps, are found and checked in Setup → Mechanisms.':'Choose a bundled chassis or import your own.';
@@ -3500,7 +3501,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(r){fileSaveNote(data.setupId,'Saved to '+r.name,false,r.name);if(before!==JSON.stringify(selected.calibration?.tuningProgress))await writeCheckpointFile(selected);}
       if(r)status('#start-status',`Saved ${r.name}${cad?` with the robot’s CAD (${(cad/1048576).toFixed(1)} MB)`:''}, setup, calibration and every path.`);}catch(e){status('#start-status',e.message);}
   };
-  $('#sim-open').onclick=async()=>{try{const file=await api.simFile('project-open');if(file)await openProject(file);}catch(e){setupNotice(e.message);}};
+  async function openSetupFile(file){
+    try{file??=await api.simFile('project-open');if(file)await openProject(file);}
+    catch(e){setupNotice(e.message);}
+  }
+  $('#sim-open').onclick=()=>openSetupFile();
+  api.onProjectOpen?.(openSetupFile);
   // A setup sent from the terminal (tools/deck-sim.cjs show): open it as a new saved setup, attach
   // the robot CAD it names, plan it and show the requested tab, optionally starting the run.
   if(native&&api.onSimOpen){
@@ -3627,7 +3633,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(project.setups.length<2||builtin(id))return;if(id!==project.setupId){project.setups=project.setups.filter(s=>s.id!==id);save();setupPanel();return;}
     clearRun();const bank=project.setups.filter(s=>s.id!==id);project=sanitize(compatibleSetup(bank));model=null;save();setupPanel();openSetupAt();void switchLayout(project.active).then(()=>{refreshAll();resumePlace();});
   }
-  async function newSetup(){if(!keepVirtualDraft())return false;clearRun();keepPlace();save();if(project.setups.length>=20){status('#start-status','You can have up to 20 robots.');return false;}const next=defaults(),bank=project.setups,names=new Set(bank.map(s=>s.name));let n=1;while(names.has(`Robot ${n}`))n++;next.setupName=`Robot ${n}`;next.needsCad=true;next.robot=C.robot({...next.robot,appearance:'plain',wiring:window.DeckWiring.setHub(next.robot.wiring,'expansion',false)},next.controller);next.setups=bank;project=next;save();setupPanel();model=null;modelPreview?.dispose();modelPreview=null;openSetupAt();await switchLayout(project.active);refreshAll();return true;}
+  async function newSetup(){if(!keepVirtualDraft())return false;clearRun();keepPlace();save();if(project.setups.length>=20){status('#start-status','You can have up to 20 robots.');return false;}const next=defaults(),bank=project.setups,names=new Set(bank.map(s=>s.name));let n=1;while(names.has(`Robot ${n}`))n++;next.setupName=`Robot ${n}`;next.needsCad=true;next.robot=C.robot({...next.robot,appearance:'plain',wiring:window.DeckWiring.setHub(next.robot.wiring,'expansion',false)},next.controller);next.setups=bank;project=next;save();setupPanel();model=null;modelPreview?.dispose();modelPreview=null;modelUi();openSetupAt();await switchLayout(project.active);refreshAll();return true;}
   $('#sim-setup-new').onclick=async()=>{if(await newSetup())renameSetup();};
   function renameSetup(){const input=document.createElement('input'),sel=$('#sim-setup')?.offsetParent?$('#sim-setup'):$('#sim-active-setup>button');input.value=project.setupName;input.maxLength=40;input.setAttribute('aria-label','Setup name');sel.hidden=true;sel.after(input);input.focus();input.select();let done=false;const finish=keep=>{if(done)return;done=true;if(keep&&input.value.trim())project.setupName=input.value.trim();input.remove();sel.hidden=false;save();setupPanel();};input.onblur=()=>finish(true);input.onkeydown=e=>{if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false);};}
   // Deleting cannot be undone, so it always asks first, naming the setup; "No" is focused so Enter keeps it.
@@ -5230,8 +5236,8 @@ r.sensorPlace=sp;
   //     (R503), shown on every item whose device counts.
   //   warn (amber): the CAD does not show what powers a part; a number the CAD did not give (NEEDS); not placed on the model;
   //     wheels that do not make the drivetrain's shape.
-  // An item marked bad makes the step red and locks Calibrate. Only the CAD warnings (step:true) make the step amber, as
-  // before: a part not placed yet still runs in the simulation. A problem that no item holds goes on Chassis (or the first item).
+  // A red item takes priority. CAD checks and unfinished placements turn the step amber without blocking simulation.
+  // A problem that no item holds goes on Chassis (or the first item).
   // A new item plugs in by being in garageItems() with its own el (or module, or sub). What is marked red inside it, the
   // device rows ([data-wire-row]) inside it, and its place are found there. Its place is `placed` (true, false or a
   // function) when it has one; otherwise a Chassis part whose line says "Not placed yet" is not placed.
@@ -5276,7 +5282,7 @@ r.sensorPlace=sp;
       out[i.key]=worst?[worst[0],worst[1]]:['done',TILE_WHY.done];}
     // Anything left over (an item hidden since) still counts toward the step.
     for(const [k,o] of Object.entries(own))if(!items.some(i=>i.key===k))(o[0]==='bad'?bad:warn).push({key:k,title:k,why:o[1],step:o[2]});
-    const first=bad[0]||warn.find(w=>w.step);const step=first?[bad[0]?'incomplete':'attention',`${first.title} ${bad[0]?'needs fixing':'is not finished'}. ${first.why}`,first.key]:null;
+    const first=bad[0]||warn.find(w=>w.step)||warn[0];const step=first?[bad[0]?'incomplete':'attention',`${first.title} ${bad[0]?'needs fixing':'is not finished'}. ${first.why}`,first.key]:null;
     return {items:out,bad,warn,step};}
   function tileState(i,items,checks=mechChecks(items)){return checks.items[i.key]||['',''];}
   // The rail's marks and the open item's sentence, brought up to date whenever the step is marked (a box just turned red).

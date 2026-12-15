@@ -1,13 +1,13 @@
 // Nothing from the app (including its hardware support) runs on the unsupported page.
 (async () => {
   const nav=navigator, ua=nav.userAgent;
-  const desktop=!nav.userAgentData?.mobile&&!/Android|iPhone|iPad|iPod|Mobile|iOS/i.test(ua+' '+(nav.userAgentData?.platform||''))&&
-    !(nav.platform==='MacIntel'&&nav.maxTouchPoints>1);
+  // iPadOS can present the desktop Mac user agent. Its touch points distinguish it.
+  const ios=/iPhone|iPad|iPod/i.test(ua)||(nav.platform==='MacIntel'&&nav.maxTouchPoints>1);
   const chromium=/\b(?:HeadlessChrome|Chrome|Chromium)\/\d+/.test(ua);
   const title=document.querySelector('#web-title'), note=document.querySelector('#web-note');
-  if(!desktop||!chromium||!window.WebAssembly||!window.Worker||!window.structuredClone||!window.HTMLDialogElement){
+  if(!(chromium||ios&&/AppleWebKit\//.test(ua))||!window.WebAssembly||!window.Worker||!window.structuredClone||!window.HTMLDialogElement){
     title.textContent='Open Torque in a supported browser';
-    note.textContent='Torque needs a desktop Chromium browser. Safari, Firefox and mobile browsers aren’t supported.';
+    note.textContent='Use a current browser from the list below to open Torque on this device.';
     document.querySelector('#web-browsers').hidden=false;
     return;
   }
@@ -16,25 +16,32 @@
     note.textContent='A secure connection is needed for offline files and USB access.';
     return;
   }
-  let full=false;
+  function storageFull(){
+    const key='torque-check-'+crypto.randomUUID();
+    try{
+      localStorage.setItem(key,'1');
+      localStorage.removeItem(key);
+      return false;
+    }catch(error){
+      if(error.name==='QuotaExceededError')return true;
+      throw error;
+    }
+  }
+  let full;
   try{
     if(!window.indexedDB||!window.sessionStorage||!window.localStorage)throw Error();
-    const key='torque-check-'+crypto.randomUUID();
-    localStorage.setItem(key,'1');
-    localStorage.removeItem(key);
-  }catch(error){
-    if(error.name==='QuotaExceededError')full=true;
-    else{
-      title.textContent='Allow site storage for Torque';
-      note.textContent='Torque needs browser storage to keep your projects and settings on this computer. Allow site storage, then reload.';
-      return;
-    }
+    full=storageFull();
+  }catch{
+    title.textContent='Allow site storage for Torque';
+    note.textContent='Torque needs browser storage to keep your projects and settings on this device. Allow site storage, then reload.';
+    return;
   }
   const list=document.currentScript.dataset.scripts.split(' ');
   try{
     await import('./startup.js').catch(()=>{throw Error('Reconnect to the internet and reload Torque to finish opening the app.');});
     await window.TorqueStart();
-    if(full&&!window.TorqueWorkspace){
+    // A confirmed restart can free a full browser profile during TorqueStart.
+    if(full&&!window.TorqueWorkspace&&storageFull()){
       title.textContent='Browser storage is full';
       note.textContent='Changes may not be saved. Open your project and use Save file in Setup to keep a copy before clearing any site data.';
       const button=document.querySelector('#web-continue');

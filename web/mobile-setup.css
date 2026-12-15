@@ -1,0 +1,74 @@
+@layer features {
+  @media (any-pointer: coarse) {
+    /* A finger needs room for Home without covering the model's front wheel. */
+    #sim-panel-setup .sim-model-preview .view-cube {
+      top: 4px;
+      right: 4px;
+      width: 88px;
+      height: 132px;
+      transform: none;
+    }
+    #sim-panel-setup .view-cube-svg {width: 88px; height: 88px}
+    #sim-panel-setup .cube-home {top: 88px; right: 22px; width: 44px; height: 44px}
+    #sim-panel-setup :is(.sim-setup-nav, .sim-mech-toolbar, .sim-side-assignments) button,
+    #sim-panel-setup :is(#sim-measurements, #mech-drive) :is(select, input[type=number]) {min-height: 44px}
+  }
+
+  @media (any-pointer: coarse) and (max-width: 999px) {
+    /* Leave space to scroll past a model, even when a landscape phone is short. */
+    #sim-panel-setup [data-setup-page=robot] :is(#sim-model-box, .sim-model-preview) {min-height: 0}
+    #sim-panel-setup :is(#sim-model-preview, #mech-model-preview) {
+      flex: none;
+      height: clamp(190px, min(37svh, 76vw), 340px);
+    }
+    #sim-panel-setup .sim-cad-head .button-row {width: 100%}
+    #sim-panel-setup .sim-cad-head .button-row > button {flex: 1 1 auto}
+    #sim-panel-setup .sim-robot-layout, #sim-panel-setup .sim-mech-layout {gap: var(--space-4)}
+    #sim-panel-setup .sim-mech-model {margin: 0}
+    #sim-panel-setup .sim-garage .sim-mech-toolbar {flex-flow: row wrap}
+    #sim-panel-setup .sim-mech-toolbar > button {flex: 1 1 140px; width: auto}
+    /* Swipe each filter row so the first preview stays in reach. */
+    #mech-add-dialog :is(.sim-mech-cats, .sim-mech-srcs) {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding: 4px;
+      margin: 4px -4px 0;
+    }
+    #mech-add-dialog :is(.sim-mech-cats, .sim-mech-srcs) > * {flex: none; white-space: nowrap}
+  }
+
+  /* Keep paired wheels alongside each other. Parent rows still span their children. */
+  @media (any-pointer: coarse) and (min-width: 350px) and (max-width: 999px) {
+    #sim-panel-setup #mech-rail {grid-template-columns: repeat(2, minmax(0, 1fr))}
+    #mech-rail :is(.sim-tile-fam, .sim-tile-add) {grid-column: 1 / -1}
+    #mech-rail :is(.sim-tile-sub, .sim-tile-fam-sub) {margin-left: 0}
+    #mech-rail .sim-tile-sub::before {display: none}
+    #mech-rail .sim-tile-sub:not(.sim-tile-parent) {padding-inline: 5px; gap: 6px}
+    #mech-rail .sim-tile-sub .sim-tile-text {overflow-wrap: anywhere}
+  }
+
+  @media (any-pointer: coarse) and (max-width: 700px) {
+    /* Start with the file picker or CAD, then the measurements it fills in. */
+    #setup-view .setup-flow .flow-group > button {--rail-gap: var(--space-2)}
+    #sim-panel-setup .sim-robot-layout {display: flex; flex-direction: column}
+    #sim-panel-setup .sim-robot-cad {order: -1}
+    #sim-panel-setup [data-preset=adjust] .sim-robot-cad:not([data-kit-missing]) .sim-cad-head {margin: 0}
+    /* Keep the missing-kit instructions and live import status visible. */
+    .sim-robot-cad:not([data-kit-missing]) #sim-model-drop:not(.busy):has(.sim-import-status:empty) {display: none}
+    #sim-panel-setup .sim-setup-nav {margin-top: var(--space-4); padding-top: var(--space-3)}
+    #sim-panel-setup .sim-setup-nav > button {padding-inline: 12px}
+    #mech-add-dialog :is(.sim-mech-cat, .sim-mech-src) {padding-inline: 8px}
+  }
+
+  /* iPad portrait and landscape phones can show the selected part beside the CAD. */
+  @media (any-pointer: coarse) and (min-width: 701px) and (max-width: 999px) {
+    #sim-panel-setup .sim-robot-layout, #sim-panel-setup .sim-mech-layout {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+    #sim-panel-setup .sim-hitbox {grid-template-columns: repeat(2, minmax(0, 1fr))}
+    #sim-panel-setup .sim-mech-layout {grid-template-rows: auto 1fr}
+    #sim-panel-setup .sim-mech-main {grid-area: 1 / 2 / 3 / 3}
+  }
+}

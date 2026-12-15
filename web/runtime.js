@@ -11,7 +11,7 @@ const robotStorage=window.TorqueWorkspace?.storage||localStorage;
 const read=(key,fallback)=>{try{return JSON.parse(robotStorage.getItem('torque-web:'+key))??fallback;}catch{return fallback;}};
 const write=(key,data)=>robotStorage.setItem('torque-web:'+key,JSON.stringify(data));
 const app={version:TORQUE_VERSION,channel:'testing'};
-const hardware={model:'Chromium browser',platform:'web',display:{width:screen.width,height:screen.height,scale:devicePixelRatio}};
+const hardware={model:'Web browser',platform:'web',display:{width:screen.width,height:screen.height,scale:devicePixelRatio}};
 const network={native:false,connected:false,ssid:''};
 class BrowserRobots extends RobotAddresses {
   constructor(){super();const saved=read('robots',null);if(Array.isArray(saved?.robots))this.data=saved;}
@@ -24,7 +24,7 @@ class BrowserRobots extends RobotAddresses {
   }
 }
 const robots=new BrowserRobots();
-let page='drive',onState,notice,awake=false,lock;
+let page='drive',onState,notice,awake=false,lock,openProject;
 const snapshot=()=>({page,network,loading:false,url:'',title:'',error:'',robot:null,robots:robots.list()});
 function render(){onState?.(snapshot());}
 function openTab(address){
@@ -80,7 +80,7 @@ window.TorqueModel={...geometry,convertStep:file=>new Promise((resolve,reject)=>
   worker.onerror=e=>{stop();reject(Error(e.message||'The CAD reader stopped.'));};
   worker.postMessage(file);
 })};
-const readOnly='Check USB reads the Hub’s software versions. Changes to your robot stay in this project.';
+const readOnly=!window.TorqueHub.supported?'USB access is unavailable in this browser. You can set up your robot here and save the configuration as a file.':'Check USB reads the Hub’s software versions. Changes to your robot stay in this project.';
 async function robotLink(action){
   switch(action){
     case 'detect':return {usb:{found:false,message:readOnly},wifi:null};
@@ -95,7 +95,7 @@ function navigate(next){
   page=next;render();resume.navigate(next);
 }
 window.deck={
-  web:true,resume,robotStorage,bootstrap:async()=>({app,hardware,state:snapshot()}),
+  web:true,webUsb:window.TorqueHub.supported,resume,robotStorage,bootstrap:async()=>({app,hardware,state:snapshot()}),
   ...controllers({read,write,download,practice:()=>page==='simulation'}),
   ...window.TorqueFiles,...window.TorqueServos,fieldCamera:window.TorqueCamera,motionModule:window.TorqueMotionModule,
   sim:window.TorquePhysics.sim,onSim:window.TorquePhysics.onSim,robotLink,
@@ -118,5 +118,11 @@ window.deck={
   bugReport:async report=>{download('Torque report.json',JSON.stringify(report,null,2));return {saved:true};},
   updateInfo:async()=>app,updateState:async()=>app,updateCheck:offline.check,
   programmerButton:(box,kind)=>programmerButton(box,kind,text=>notice?.(text)),
-  webReady:()=>{setupBrowserUI({app});setupNetwork({robots,open});window.TorqueStorageUI.mount();resume.mount(navigate);}
+  onProjectOpen:fn=>{openProject=fn;},
+  webReady:()=>{
+    setupBrowserUI({app});setupNetwork({robots,open});
+    const file=window.TorqueStorageUI.mount();
+    resume.mount(navigate);
+    if(file){navigate('setup');void openProject(file);}
+  }
 };

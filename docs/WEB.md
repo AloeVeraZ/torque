@@ -1,21 +1,29 @@
 # Torque in a browser
 
-Open the [local preview](http://127.0.0.1:8787/torque/) in desktop Chrome. The latest
-robot folder workflow is local to this checkout. The [public site](https://aloeveraz.github.io/torque/)
-still runs the earlier release. The browser targets Windows, macOS, Linux and ChromeOS.
-Other desktop Chromium browsers such as Edge and Brave can load it. Available hardware
-features depend on browser settings, drivers and school policy. Safari, Firefox and mobile
-browsers get a page listing supported browsers before the app starts.
+Open the [local preview](http://127.0.0.1:8787/torque/) on the computer running Torque.
+This checkout supports current Chromium browsers on desktop and Android, plus Safari
+on iPhone and iPad. On another device, open a copy of this build served over HTTPS.
+The [public site](https://aloeveraz.github.io/torque/) still runs the earlier release.
+Desktop Safari and Firefox show the list of supported browsers. Hardware features
+depend on browser capabilities, drivers and school policy.
 
 ## First start and offline use
 
 1. Open Torque while connected to its site. The browser begins downloading the app, including its physics and CAD workers, immediately. There is no installer or account.
-2. Select **Choose robot folder**. Pick a dedicated folder on this computer and allow Chrome to read and write there. You can also open an existing Torque folder. If a school policy blocks folders, **Use browser storage** keeps a separate library in that profile.
+2. Select **Choose robot folder** to link a new or existing Torque folder on your device. Allow read and write access. **Opt out** keeps a separate library in this browser profile. Torque remembers your choice.
 3. Wait for **Ready offline**, then bookmark the full address ending in `/torque/`. Reopen it in the same browser profile when working on the robot's Wi-Fi. Chrome may need renewed permission. Select **Open** beside your folder name to grant it again.
 
 The website checks for new builds at startup, when the browser reconnects or comes back into view and every 15 minutes while open. A downloaded update can take over when a single Drive tab is idle, with no open dialog or pending save. It waits while you work. Tabs using an older updater may need closing once.
 
-On each launch Torque checks the list of cached files and requests missing ones with SHA-256 integrity checks. If offline setup fails, reconnect to the site and reopen Torque. Check **App updates** in the three-dot menu for a new offline copy. Close all Torque tabs before reopening an updated version. The old service worker stays active if a download fails.
+On each launch Torque checks the list of cached files and requests missing ones with SHA-256 integrity checks. If offline setup fails, reconnect to the site and reopen Torque. The old service worker stays active if a download fails.
+
+### On a phone or tablet
+
+If the browser lacks a [folder picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker), choose **Open file…** to import a Torque robot JSON from Files, or **Opt out** to start without a file. Both choices save edits on this device in the current browser. The original file stays unchanged. Choose **Setup → Save file…** after important edits to keep a backup outside the browser. Use **Setup → Open file…** to restore it. Clearing site data or [browser storage eviction](https://webkit.org/blog/14403/updates-to-storage-policy/) can erase browser-only projects. Avoid private tabs for work you want to keep.
+
+### Restart or change folders
+
+To switch folders and keep your library, use **Drive → folder name → Change folder**. To start fresh, close other Torque tabs and choose **⋮ → Restart → OK**. This deletes Torque's browser-only robots, CAD, routes, preferences, saved addresses, local update file and remembered folder for this site, including earlier sessions. It returns to the first screen. Files in your chosen folder, downloads and the cached offline app stay in place.
 
 ## Robot folders
 

@@ -1,6 +1,7 @@
 // One browser-local package. A fixed header and a single OPFS write keep the
 // original name, checksum and payload together even across an interrupted save.
 const slot = 'torque-update-v1', headerSize = 2048, MB = 1024 * 1024;
+export {slot as packageSlot};
 const maxSize = 512 * MB;
 const damaged = 'The saved copy is damaged. Remove it and choose the original again.';
 const digestPattern = /^[a-f0-9]{64}$/;

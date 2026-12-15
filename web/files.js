@@ -69,19 +69,35 @@
   }
   async function pick(extensions, multiple) {
     const accept = extensions.split(' ').map(s => '.' + s);
-    if (window.showOpenFilePicker) {
+    if (typeof window.showOpenFilePicker === 'function') {
       const handles = await choose(window.showOpenFilePicker({multiple, types:[{accept:{'application/octet-stream':accept}}]}));
       if (!handles) return [];
       return Promise.all(handles.map(async handle => ({handle, file:await handle.getFile()})));
     }
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
       const input = document.createElement('input');
       input.type = 'file';
-      input.accept = accept.join(',');
+      // Mobile Files pickers can grey out unregistered types like STEP,
+      // URDF and WPILOG. Let those files through and check them on selection.
+      const touch = navigator.maxTouchPoints > 0;
+      if (!touch) input.accept = accept.join(',');
+      else if (extensions === 'json') input.accept = '.json,application/json';
+      else if (extensions === 'xml') input.accept = '.xml,application/xml,text/xml';
       input.multiple = multiple;
-      input.oncancel = () => resolve([]);
-      input.onchange = () => resolve(Array.from(input.files, file => ({file})));
-      input.click();
+      input.hidden = true;
+      input.oncancel = () => { input.remove(); resolve([]); };
+      input.onchange = () => {
+        const files = Array.from(input.files, file => ({file}));
+        input.remove();
+        // A robot description can have additional meshes in the selection.
+        if (touch && !multiple && files.length && !accept.includes('.' + ext(files[0].file.name))) {
+          reject(Error('Choose a file ending in ' + accept.join(' or ') + '.'));
+          return;
+        }
+        resolve(files);
+      };
+      document.body.append(input);
+      try { input.click(); } catch (e) { input.remove(); reject(e); }
     });
   }
 
@@ -89,7 +105,10 @@
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([contents], {type:'application/octet-stream'}));
     a.download = name;
+    a.hidden = true;
+    document.body.append(a);
     a.click();
+    a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     return {name, message:'Downloading ' + name + '.'};
   }

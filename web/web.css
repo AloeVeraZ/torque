@@ -72,3 +72,25 @@
     #web-storage-label {max-width:100%;text-align:left}
   }
 }
+
+@layer system {
+  @media (any-pointer: coarse) {
+    /* Keep iOS from zooming the whole page when an editor gets focus. */
+    html {-webkit-text-size-adjust:100%;text-size-adjust:100%}
+    body :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]),select,textarea) {
+      font-size:max(16px,1em);
+    }
+  }
+  @media (any-pointer: coarse) and (max-width:700px) {
+    /* The shared robot bar moves with the project across the three views. */
+    :is(#calibrate-view,#export-view) .sim-setup-bar {display:grid;grid-template-columns:auto minmax(0,1fr)}
+    :is(#calibrate-view,#export-view) :is(#workspace-title,.sim-setup-actions,#sim-saved) {grid-column:1 / -1}
+    :is(#calibrate-view,#export-view) .sim-setup-current {width:100%}
+    header > .menu {max-height:calc(100dvh - var(--bar-height) - 8px);overflow-y:auto}
+    .menu-sub-wrap :is(.menu-sub,.menu-sub-arrow) {display:none}
+  }
+  @media (any-pointer: coarse) and (max-width:360px) {
+    .sim-setup-bar .sim-setup-actions .ui-icon {display:none}
+    .sim-setup-bar .sim-setup-actions > button {padding-inline:6px}
+  }
+}

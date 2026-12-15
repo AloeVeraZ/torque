@@ -107,7 +107,11 @@ fs.mkdirSync(results,{recursive:true});
     const [download]=await Promise.all([p.waitForEvent('download'),click('#bug-send')]);
     const report=JSON.parse(fs.readFileSync(await download.path(),'utf8'));
     assert.equal(report.title,'Test report');assert.equal(report.images.length,1);await click('#bug-cancel');
-    await menu('menu-updates');await click('#update-check');await until('#update-status','up to date');await click('#update-close');
+    await click('#more');
+    await visible('#menu');
+    assert.ok(await p.getByRole('menuitem',{name:/updates/i}).isHidden());
+    await visible('#menu-restart');
+    await p.keyboard.press('Escape');
     for(const n of [1,2]){
       await click('#controller-'+n);await visible('#controller-visual svg');
       await shot('controller-'+n);

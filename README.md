@@ -10,6 +10,8 @@
 
 [Open Torque](https://aloeveraz.github.io/torque/) on a desktop Chromium browser. Choose your robot folder and wait for **Ready offline**. The site downloads its own browser files. Projects stay on the computer. New website builds follow `main` and install when it is safe to reload.
 
+The local testing build also supports iPhone and iPad Safari and Android Chromium browsers. See [mobile storage and backups](docs/WEB.md#on-a-phone-or-tablet) before using **⋮ → Restart**.
+
 ## Optional local download
 
 [Download Torque Local](https://aloeveraz.github.io/torque/Torque-Local.zip) or use **Settings → About → Download Torque Local** in the web app. Extract the folder, install Node.js 24 or newer and run one command from that folder.

@@ -29,7 +29,7 @@ fs.mkdirSync(results,{recursive:true});
     assert.match(await p.evaluate(()=>navigator.userAgent),/Electron\//);
     assert.equal(await p.evaluate(()=>typeof require),'undefined');
     const shot=name=>p.screenshot({path:path.join(results,name+'.png'),animations:'disabled'});
-    const storage=p.getByRole('button',{name:'Use browser storage'});
+    const storage=p.getByRole('button',{name:'Opt out',exact:true});
     await storage.waitFor();
     await shot('welcome');
     await storage.click();

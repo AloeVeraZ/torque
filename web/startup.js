@@ -1,4 +1,5 @@
 import './files.js';
+import {startStorage,setupRestart} from './restart.js';
 import {strafer} from '../ui/assets/robots/catalog.json';
 import {openFolder,findRecovery} from './folder.js';
 import {offline} from './offline.js';
@@ -9,8 +10,9 @@ window.TorqueStrafer=strafer;
 const $=s=>document.querySelector(s);
 const permission={mode:'readwrite'};
 const switching='torque-pick-another-folder';
+const supported=typeof window.showDirectoryPicker==='function';
 const title=$('#web-title'),note=$('#web-note');
-let current=null, lastState, db, projectFailure=null;
+let current=null, lastState, db, projectFailure=null, initialProject=null;
 async function remembered(value){
   db??=new Promise((resolve,reject)=>{
     const request=indexedDB.open('torque-folders',1);
@@ -45,8 +47,8 @@ function display(state=lastState){
   if(!label)return;
   const status=state?.error?'Changes not saved':state?.dirty?'Saving…':'Saved';
   label.textContent=state?status+' · '+state.name:projectFailure?'Changes not saved':'Browser storage';
-  label.setAttribute('aria-label','Robot folder. '+label.textContent);
-  $('#web-storage-description').textContent=state?'Torque reads and saves robots in '+state.name+' / Torque.json. Keep Torque autosave.json and the Torque models folder with it.':'Your robots are stored in this browser profile. Clearing site data can remove them.';
+  label.setAttribute('aria-label',label.title+'. '+label.textContent);
+  $('#web-storage-description').textContent=state?'Torque reads and saves robots in '+state.name+' / Torque.json. Keep Torque autosave.json and the Torque models folder with it.':'Your robots are saved in this browser on this device. Clearing site data can remove them.';
   alert.hidden=!state?.error&&!projectFailure;
   if(projectFailure){
     const damaged=projectFailure.original!=null;
@@ -69,16 +71,20 @@ function display(state=lastState){
 function downloadCopy(text,name){
   const a=document.createElement('a');
   const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
-  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  a.href=url;a.download=name;a.hidden=true;document.body.append(a);
+  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 function mount(){
-  $('#welcome').insertAdjacentHTML('beforeend','<button type="button" class="text-button" id="web-storage-label" title="Robot folder"></button>');
+  setupRestart();
+  const canChange=supported||!!current;
+  const heading=canChange?'Robot folder':'Robot storage';
+  $('#welcome').insertAdjacentHTML('beforeend',`<button type="button" class="text-button" id="web-storage-label" title="${heading}"></button>`);
   document.body.insertAdjacentHTML('beforeend',`
-    <dialog id="web-folder-info" aria-labelledby="web-folder-title"><h2 id="web-folder-title">Robot folder</h2>
+    <dialog id="web-folder-info" aria-labelledby="web-folder-title"><h2 id="web-folder-title">${heading}</h2>
       <p id="web-storage-description"></p>
-      <p class="hint">Switching folders reopens Torque. Changes stay in the current folder.</p>
-      <div class="button-row"><button type="button" class="primary" id="web-folder-change">Change folder</button>
-        <button type="button" class="secondary" id="web-folder-done">Done</button></div>
+      <p class="hint">${canChange?'Switching folders reopens Torque. Changes stay in the current folder.':'In Setup, choose Save file… to download a backup or Open file… to restore one.'}</p>
+      <div class="button-row"><button type="button" class="primary" id="web-folder-change" ${canChange?'':'hidden'}>Change folder</button>
+        <button type="button" class="${canChange?'secondary':'primary'}" id="web-folder-done">Done</button></div>
     </dialog>
     <section id="web-save-error" class="notice" role="alert" hidden>
       <p></p><div class="button-row"><button class="secondary" id="web-save-copy">Download changes</button>
@@ -108,31 +114,36 @@ function mount(){
     if(current?.dirty){event.preventDefault();event.returnValue=true;}
   });
   display();
+  const file=initialProject;
+  initialProject=null;
+  return file;
 }
 async function start(){
+  await startStorage();
   // Cache the app independently from the local data. Never put executable files
   // in a user directory or execute code supplied by a robot project.
   const ready=offline.start();
   window.TorqueOffline=offline;
   const change=sessionStorage.getItem(switching)==='1';
   const choose=$('#web-folder-pick'),local=$('#web-browser-store'),resume=$('#web-folder-resume');
+  const open=$('#web-project-pick');
   const controls=$('#web-folder-actions'),description=$('#web-folder-guide');
-  const supported=typeof window.showDirectoryPicker==='function';
   const restore=$('#web-restore'),keep=$('#web-keep-original');
   let choice,pending;
-  try{choice=await remembered();}catch{throw Error('Allow Torque to remember your folder in browser site storage, then reload.');}
+  try{choice=await remembered();}catch{throw Error('Allow site storage for Torque, then reload.');}
   function prompt(detail=''){
-    title.textContent=choice?.dir?'Open your robot folder':'Where should Torque save your robots?';
+    title.textContent=choice?.dir?'Open your robot folder':supported?'Where should Torque save your robots?':'Keep robots on this device';
     description.hidden=false;
-    description.textContent=supported?'Choose a dedicated folder on this computer. Torque opens an existing Torque.json or creates one for your saved robots, setups and routes. Your data stays on this device.':'Folder access is unavailable here. Use browser storage and keep a separate copy with Save file in Setup.';
+    description.textContent=supported?
+      'Choose a folder so Torque can open and save your robots, CAD and routes there. Opt out to keep them only in this browser. Clearing site data will erase browser-only projects.':
+      'This browser can’t link a folder. Open a robot file or choose Opt out to start without one. Changes stay in this browser. Use Save file… in Setup to keep a backup in Files.';
     note.textContent=detail;
     controls.hidden=false;
     choose.hidden=!supported;
+    open.hidden=supported;
     resume.hidden=!choice?.dir;
     choose.className=choice?.dir?'secondary':'primary';
     if(choice?.dir)resume.textContent='Open '+choice.dir.name;
-    local.textContent=choice?.dir?'Open separate browser storage':'Use browser storage';
-    local.className=supported?'secondary':'primary';
     $('#web-folder-migration').hidden=!supported||!localStorage.getItem('deck-simulation-project-v2')&&!localStorage.getItem('torque-web:robots');
     restore.hidden=!pending;
     keep.hidden=!pending?.item.keep;
@@ -200,8 +211,15 @@ async function start(){
       if(await choice.dir.requestPermission(permission)!=='granted')throw new DOMException('Permission needed','NotAllowedError');
       return load(choice.dir,false);
     });
-    local.onclick=()=>act(async()=>{
+    async function useBrowser(){
       if(!choice?.browser)await remembered({browser:true});
+    }
+    local.onclick=()=>act(useBrowser);
+    open.onclick=()=>act(async()=>{
+      const file=await window.TorqueFiles.simFile('project-open');
+      if(!file)return false;
+      await useBrowser();
+      initialProject=file;
     });
   });
   sessionStorage.removeItem(switching);

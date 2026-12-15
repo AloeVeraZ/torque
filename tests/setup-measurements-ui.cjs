@@ -17,6 +17,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     const width=page.locator('#sim-width'),control=page.getByRole('group',{name:'Robot controller'});
     const hub=control.getByRole('button',{name:'Control Hub',exact:true}),motion=control.getByRole('button',{name:'MotionModule',exact:true});
     const next=page.locator('[data-setup-page="robot"] [data-setup-go="mechanisms"]');
+    const checkStep=async(step,status,token)=>{
+      const button=page.locator('#sim-setup-step-'+step);
+      await button.hover();
+      await page.locator(`#sim-setup-step-${step}[data-state="${status}"]`).waitFor();
+      const {number,label,expected,indicator}=await button.evaluate(async(b,token)=>{
+        await Promise.allSettled(b.getAnimations().map(a=>a.finished));
+        const probe=document.createElement('span');probe.style.color='var('+token+')';b.append(probe);
+        const expected=getComputedStyle(probe).color;probe.remove();
+        return {number:getComputedStyle(b.querySelector('.flow-num')).color,label:getComputedStyle(b).color,
+          expected,indicator:getComputedStyle(b,'::after').content};
+      },token);
+      assert.equal(number,expected);assert.equal(label,expected);assert.equal(indicator,'none');
+      assert.ok(await button.getAttribute('aria-description'));
+      if(process.env.DECK_STEP_SHOTS)await page.screenshot({path:path.join(process.env.DECK_STEP_SHOTS,step+'-'+status+'.png')});
+    };
     const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
     assert.equal(await hub.getAttribute('aria-pressed'),'true');
     for(const key of ['length','width','height','mass'])assert.ok(await page.locator('#sim-'+key).isEditable());
@@ -45,15 +60,26 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     const useMeasurements=page.locator('#sim-use-measurements');
     await width.fill('0');await width.blur();
     assert.equal(await useMeasurements.isDisabled(),true);
+    await checkStep('robot','incomplete','--bad');
     await width.fill('20');await width.blur();
     await useMeasurements.click();
     assert.equal(await useMeasurements.isVisible(),false);
     await page.waitForFunction(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));return !p.needsCad&&p.robot.width===20&&!p.model;});
-    await page.click('#simulate-tab');
+    await next.click();
+    await checkStep('mechanisms','attention','--warn');
+    assert.match(await page.locator('#sim-setup-step-mechanisms').getAttribute('title'),/offsets/);
+    const rpm=page.locator('#sim-rpm'),original=await rpm.inputValue();
+    const startPlanning=page.locator('[data-setup-page="mechanisms"] .sim-setup-nav .primary');
+    await rpm.fill('');
+    await checkStep('mechanisms','incomplete','--bad');
+    assert.ok(await startPlanning.isDisabled());
+    await rpm.fill(original);await rpm.blur();
+    await checkStep('mechanisms','attention','--warn');
+    await startPlanning.click();
     const planning=page.locator('.sim-tabs [data-tab="plan"]');
     await planning.waitFor();
     assert.equal(await planning.isEnabled(),true);
     assert.deepEqual(errors,[]);
-    console.log('Controller switching, inline measurements, persistence and planning without CAD passed.');
+    console.log('Controller switching, measurements, persistence, step warnings and planning without CAD passed.');
   }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
