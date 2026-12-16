@@ -1,7 +1,7 @@
 'use strict';
 // Simulate → Run & review → Code in the web build, used as a student would: Code is the first tab and the one shown
 // while Run autonomous plays the Starter Mecanum demo route; the running line moves down the exported Java and ends on
-// finish(); the timeline and Next step move it; Results and Log switch; nothing spills sideways, wide or narrow, light
+// finish() and stays in view when the list is shown again; the timeline and Next step move it; Results and Log switch; nothing spills sideways, wide or narrow, light
 // or dark. Build first, under the shared lock:
 //   lockf -t 1200 /tmp/torque-web-build.lock sh -c 'npm run build:web && node tests/sim-code-view-ui.cjs'
 const {env}=require('./no-robot.cjs');
@@ -79,11 +79,26 @@ fs.mkdirSync(shots,{recursive:true});
       const look=await page.evaluate(()=>{const li=document.querySelector('#sim-code-lines [aria-current]'),c=getComputedStyle(li);return {bg:c.backgroundColor,fg:c.color};});
       assert.notEqual(look.bg,'rgba(0, 0, 0, 0)',scheme+': the running line has a background');await fits('code-'+scheme);}
     await page.setViewportSize({width:760,height:800});await page.waitForTimeout(300);await fits('code-narrow');
-    // A custom Java program shows in its own editor in the Code tab instead.
-    await click('[data-program=source]');await click('#sim-java-example');
-    assert.ok(await page.isVisible('#sim-source'),'the program editor is shown');assert.ok(!await page.isVisible('#sim-code-lines'),'and the export is not');
-    assert.ok(!await page.isVisible('#sim-code-error'));await fits('code-own-program');
-    await click('[data-program=route]');assert.ok(await page.isVisible('#sim-code-lines'));
+    // Code is the export and its note only: no choice of program and no Java editor.
+    assert.equal(await page.locator('[data-program],#sim-source,#sim-run-program').count(),0,'no What Run plays');
+    await page.setViewportSize({width:1280,height:800});
+    // The current step stays in view whenever the list is laid out again: 3D, another tab and back, a reload.
+    const inView=()=>{const l=document.querySelector('#sim-code-lines'),li=l.querySelector('[aria-current]');
+      return !!li&&l.clientHeight>0&&li.offsetTop>=l.scrollTop&&li.offsetTop+li.offsetHeight<=l.scrollTop+l.clientHeight;};
+    await seek(0);await page.waitForFunction(inView);
+    await click('[data-view="3d"]');await click('#sim-tab-plan');await click('#sim-tab-run');
+    await page.waitForFunction(inView,null,{timeout:5000});
+    await tabs.nth(2).click();await tabs.nth(0).click();await page.waitForFunction(inView,null,{timeout:5000});
+    // A saved project that ran another kind of program loads as the planned route.
+    await page.evaluate(()=>{const k='deck-simulation-project-v2',p=JSON.parse(window.deck.robotStorage.getItem(k));p.program={kind:'source',name:'MyAuto.java',source:'class MyAuto {}'};window.deck.robotStorage.setItem(k,JSON.stringify(p));});
+    await page.reload();await page.locator('#web-browser-store').click({timeout:3000}).catch(()=>{});
+    await page.waitForFunction(()=>document.querySelector('#simulate-tab')?.offsetParent);await click('#simulate-tab');await click('#sim-tab-run');
+    await page.waitForFunction(()=>document.querySelectorAll('#sim-code-lines li').length>200,null,{timeout:60000});
+    assert.match(await page.textContent('#sim-program-note'),/The browser drives the route/);
+    await page.waitForFunction(inView,null,{timeout:10000});
+    assert.equal(await page.evaluate(()=>JSON.parse(window.deck.robotStorage.getItem('deck-simulation-project-v2')).program.kind),'route');
+    await click('#sim-run');await page.waitForFunction(f=>{const li=document.querySelector('#sim-code-lines [aria-current]');return li&&[...li.parentElement.children].indexOf(li)+1===f;},finish,{timeout:90000});
+    await fits('code-after-reload');
     assert.deepEqual(errors,[]);
     console.log(`Run & review → Code: ${seen.size} lines highlighted in turn, Next step and the timeline move it. Screenshots in ${shots}.`);
   }finally{await browser?.close();server.close();}

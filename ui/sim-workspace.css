@@ -185,9 +185,7 @@ body.sim-workspace{overflow:hidden}
 .sim-pin-pages{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:var(--text-sm)}
 .sim-workspace .sim-practice-clock{padding:8px 0;margin:6px 0}
 .sim-workspace .sim-practice-clock>strong{font-size:26px}
-.sim-workspace #sim-source{min-height:100px;height:calc(100dvh - 400px);max-height:300px;resize:none}
 .sim-workspace .sim-log pre{max-height:calc(100dvh - 310px)}
-.sim-workspace .sim-credit{font-size:var(--text-xs)}
 .sim-workspace #sim-plan-next{margin:10px 0 0}
 .sim-grab-cursor{stroke:var(--accent);stroke-width:.7;pointer-events:none;fill:none}
 #simulation-field[data-dragging=true]{cursor:none!important}
@@ -227,7 +225,6 @@ body.sim-workspace{overflow:hidden}
  .sim-workspace #simulation-view:is([data-tab=plan],[data-tab=run]) .simulation-layout{grid-template-rows:auto auto;flex:none;min-height:auto}
  .sim-workspace #simulation-view:is([data-tab=plan],[data-tab=run]) .sim-stage{flex:none;aspect-ratio:168/172;width:100%;min-height:0}
  .sim-workspace #simulation-view:is([data-tab=plan],[data-tab=run]) .sim-toolbar{position:static}
- .sim-workspace #sim-source{height:120px}
  .sim-workspace .sim-panel input.num-slider{display:none}
  .sim-workspace .sim-panel .num-field:focus-within input.num-slider{display:block}
  .sim-workspace .sim-panel .hint{font-size:var(--text-xs)}
@@ -241,7 +238,6 @@ body.sim-workspace{overflow:hidden}
  .sim-workspace .sim-panel button{min-height:26px;padding-block:3px}
  .sim-workspace .sim-panel label{margin-bottom:3px;font-size:var(--text-xs)}
  .sim-workspace .sim-panel .hint{font-size:var(--text-xs);line-height:1.25;margin-block:4px}
- .sim-workspace #sim-source{height:70px;min-height:60px}
  .sim-workspace .sim-log pre{max-height:90px}
  .sim-workspace #field-help{display:none}
 }

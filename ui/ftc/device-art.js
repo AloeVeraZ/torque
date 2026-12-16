@@ -139,7 +139,7 @@
   // Product photos: each device's listing on its maker's store, as [page, what the photo shows, {image, mask}]. The app
   // reads the listing's main product image (its og:image), or the gallery photo named by image where the main one is a
   // close-up, a crop or a group shot, when it is online and keeps it on this computer for the times it is on the robot's
-  // Wi-Fi; the photos stay the makers' own and are never bundled with Deck. mask lists [x, y, w, h] boxes (fractions of
+  // Wi-Fi; the photos stay the makers' own. file names a copy that ships in assets/mechanisms (NOTICES.md). mask lists [x, y, w, h] boxes (fractions of
   // the photo) painted white to hide a store's stamp ("FTC Legal", "Patented") beside the part. A discontinued part
   // shows its maker's archived listing. A generic type shows a common part of that kind; only Unspecified Motor
   // and Other device keep a drawing.
@@ -171,8 +171,8 @@
     ModernRoboticsI2cRangeSensor:MR('range-sensor','0000400_range-sensor_500','45-2008 Range Sensor'),
     ControlHubImuBHI260AP:[REV('31-1595'),'Inside the REV Control Hub'],LynxEmbeddedIMU:[REV('31-1153'),'Inside the REV hub'],RevExternalImu:[REV('31-3332'),'REV-31-3332'],
     AdafruitBNO055IMU:[AM('absolute-orientation-imu-fusion-breakout'),'Adafruit BNO055 breakout'],AndyMarkIMU:[AM('imu-andymark-standard-sensors-2'),'AndyMark am-5638'],KauaiLabsNavxMicro:[AM('navx2-micro-navigation-sensor'),'AndyMark am-3554a'],
-    goBILDAOdometryPod:[GB('swingarm-odometry-pod-48mm-wheel'),'goBILDA 3110-0001-0001'],
-    goBILDAPinpoint:[GB('pinpoint-odometry-computer-imu-sensor-fusion-for-2-wheel-odometry'),'goBILDA 3110-0002-0001',{image:GBI('2262/13386/unnamed__75902__17614.1726607396'),mask:[[.6,.83,.4,.17]]}],SparkFunOTOS:['https://www.sparkfun.com/sparkfun-optical-tracking-odometry-sensor-paa5160e1-qwiic.html','SparkFun SEN-24904'],
+    goBILDAOdometryPod:[GB('swingarm-odometry-pod-48mm-wheel'),'goBILDA 3110-0001-0001',{file:'gb-odometry-pod.jpg'}],
+    goBILDAPinpoint:[GB('pinpoint-odometry-computer-imu-sensor-fusion-for-2-wheel-odometry'),'goBILDA 3110-0002-0001',{file:'gb-pinpoint.jpg',image:GBI('2262/13386/unnamed__75902__17614.1726607396'),mask:[[.6,.83,.4,.17]]}],SparkFunOTOS:['https://www.sparkfun.com/sparkfun-optical-tracking-odometry-sensor-paa5160e1-qwiic.html','SparkFun SEN-24904'],
     OctoQuadFTC:['https://www.tindie.com/products/digitalchickenlabs/octoquad-ftc-ed-mk2-8x-encoderpwm-imu/','OctoQuad FTC Edition MK2',
       {image:'https://img.tindie.com/images/resize/bFPvBQRWnsoWWMAng1wdRAjEBNw=/p/fit-in/1032x688/filters:fill(fff)/i/730853/products/2025-03-08T23:58:39.498Z-MK2_CaseClosed.jpg?1741449693'}],HuskyLens:['https://www.dfrobot.com/product-1922.html','DFRobot SEN0305'],
     RevColorSensorV3:[REV('31-1557'),'REV-31-1557'],LynxColorSensor:[REV('31-1537'),'REV-31-1537'],REV_VL53L0X_RANGE_SENSOR:[REV('31-1505'),'REV-31-1505'],
@@ -195,7 +195,7 @@
         'axon-feedback':[AX('max'),'Shown: Axon MAX'],'rev-potentiometer':[REV('31-1155'),'REV-31-1155'],'andymark-am5200':[AM('hex-bore-encoder'),'AndyMark am-5200'],'analog-absolute':[US('absolute/shaft/ma3'),'Shown: US Digital MA3'],'rev-magnetic-limit':[REV('31-1462'),'REV-31-1462'],'limit-switch':[AM('limit-switch'),'Shown: AndyMark am-3372']};
       return Object.fromEntries(Object.entries(table).map(([id,p])=>['model-'+id,p]));})(),
     // The hubs themselves, for the pinout's panel headings.
-    '#ControlHub':[REV('31-1595'),'REV-31-1595 Control Hub'],'#ExpansionHub':[REV('31-1153'),'REV-31-1153 Expansion Hub'],'#ServoHub':[REV('11-1855'),'REV-11-1855 Servo Hub'],'#ServoPowerModule':[REV('11-1144'),'REV-11-1144 Servo Power Module'],
+    '#ControlHub':[REV('31-1595'),'REV-31-1595 Control Hub',{file:'rev-control-hub.webp'}],'#ExpansionHub':[REV('31-1153'),'REV-31-1153 Expansion Hub'],'#ServoHub':[REV('11-1855'),'REV-11-1855 Servo Hub'],'#ServoPowerModule':[REV('11-1144'),'REV-11-1144 Servo Power Module'],
     // Chassis items' own photos where the device's above is a stand-in: each maker's listing image, checked on 2026-11-28.
     '#Limelight3A':['https://limelightvision.io/products/limelight-3a','Limelight 3A',{image:'https://limelightvision.io/cdn/shop/files/3A_RENDER_ISO_1.png?v=1725724978&width=2048'}],
     '#NavX2Micro':[AM('navx2-micro-navigation-sensor'),'AndyMark am-3554a',{image:'https://andymark.com/cdn/shop/files/am-3554a_f74a208b-2560-4f4a-b0d8-39635076a8f5_1200x1200.jpg'}]};

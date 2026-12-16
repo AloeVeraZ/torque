@@ -46,6 +46,7 @@ self.addEventListener('activate',event=>event.waitUntil((async()=>{
   for(const key of await caches.keys())if(key.startsWith(prefix)&&key!==name)await caches.delete(key);
   await self.clients.claim();
 })()));
+// refresh.html, and tabs from builds before the Update button, still ask to activate only when alone.
 async function activateIdle(source,port){
   async function alone(){
     const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
@@ -67,6 +68,8 @@ async function activateIdle(source,port){
 self.addEventListener('message',event=>{
   if(!event.source?.url?.startsWith(scope)||!event.ports?.[0])return;
   if(event.data==='torque-activate-idle')return event.waitUntil(activateIdle(event.source,event.ports[0]));
+  // The bar's Update button: every open tab saves and reloads itself on controllerchange.
+  if(event.data==='torque-update')return event.waitUntil(verify().then(()=>self.skipWaiting()).catch(()=>event.ports[0].postMessage('failed')));
   if(event.data!=='torque-check-cache')return;
   const reply=ok=>event.ports[0].postMessage({ok,version});
   event.waitUntil(verify().then(()=>reply(true),()=>reply(false)));

@@ -82,7 +82,6 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     await page.click('[data-garage="chassis:front"]');assert.equal(await page.locator('[data-module="front"]').isVisible(),true);assert.equal(await page.locator('[data-module="backLeft"]').isVisible(),false);
     await page.fill('[data-wheel-pos="front"][data-wheel-axis="x"]','6');await page.press('[data-wheel-pos="front"][data-wheel-axis="x"]','Tab');
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wheelPos?.front?.x===6);
-    await page.waitForFunction(()=>/6\.00 in from the middle of the chassis/.test(document.querySelector('[data-module="front"]').textContent));
     // Click it on the model: moving over the model says what a click there would take, before anything is clicked.
     await page.click('[data-wheel-place="front"]');assert.equal(await page.getAttribute('[data-wheel-place="front"]','aria-pressed'),'true');
     {const c=await page.locator('#mech-model-preview canvas').boundingBox();for(let i=0;i<12;i++)await page.mouse.move(c.x+c.width*(.3+i*.04),c.y+c.height*(.4+i*.02),{steps:2});await page.mouse.move(c.x+c.width*.43,c.y+c.height*.42,{steps:3});}

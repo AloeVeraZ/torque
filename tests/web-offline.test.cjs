@@ -136,6 +136,18 @@ test('only a single visible tab can activate a verified waiting worker after con
   assert.ok(state.activated);
 });
 
+test('the Update button activates a verified waiting worker with other tabs open, and reports a failed check',async()=>{
+  const {state,fire,files}=worker();
+  const source={url:scope,id:'a'},replies=[];
+  const request=()=>fire('message',{data:'torque-update',source,ports:[{postMessage:message=>replies.push(message)}]});
+  state.tabs=[source,{...source,id:'b'}];state.offline=true;
+  await request();
+  assert.deepEqual(replies,['failed']);assert.ok(!state.activated);
+  state.offline=false;
+  await request();
+  assert.equal(files.size,3);assert.deepEqual(replies,['failed']);assert.ok(state.activated);
+});
+
 function browser(){
   const notes={'#web-cache-note':{}};
   const registration=new EventTarget();
@@ -152,11 +164,11 @@ function browser(){
   const navigator={serviceWorker:Object.assign(new EventTarget(),{async register(){count++;return registration;}})};
   const document=Object.assign(new EventTarget(),{querySelector:selector=>selector.split(',').map(id=>notes[id]).find(Boolean),
     visibilityState:'visible',hasFocus:()=>true,body:{}});
-  const window=new EventTarget(),intervals=new Map(),clock={time:0,now:()=>clock.time};
-  const context={document,window,navigator,MessageChannel,setTimeout,clearTimeout,URL,Date:clock,location:{href:scope},
+  const window=new EventTarget(),intervals=new Map(),clock={time:0,now:()=>clock.time},location={href:scope,reloads:0,reload(){this.reloads++;}};
+  const context={document,window,navigator,MessageChannel,setTimeout,clearTimeout,URL,Date:clock,location,confirm:()=>window.answer,
     setInterval(fn,ms){intervals.set(ms,fn);return ms;},clearInterval(ms){intervals.delete(ms);}};
   vm.runInNewContext(source('offline.js').replace('export const offline','globalThis.offline'),context);
-  return {offline:context.offline,notes,registration,worker,navigator,document,window,intervals,clock,count:()=>count,valid:value=>ok=value};
+  return {offline:context.offline,notes,registration,worker,navigator,document,window,intervals,clock,location,count:()=>count,valid:value=>ok=value};
 }
 
 test('startup waits for first activation, checks once and renders on Drive after the welcome page',async()=>{
@@ -192,7 +204,7 @@ test('failed checks report missing files, retry recovers and update failure pres
   assert.match((await offline.check()).message,/Reconnect/);
   assert.equal(notes['#web-cache-note'].textContent,'Ready offline');
   registration.update=async()=>{registration.waiting={};};
-  assert.match((await offline.check()).message,/leave Drive idle/);
+  assert.match((await offline.check()).message,/Select Update in the bar/);
 });
 
 test('online, visible, restored and periodic checks share one update request at a time',async()=>{
@@ -211,28 +223,42 @@ test('online, visible, restored and periodic checks share one update request at 
   assert.equal(updates,5);
 });
 
-test('idle checks never request activation mid-edit, during a grant or before storage settles',async()=>{
-  const {offline,notes,registration,document,window,intervals,clock}=browser();
-  let attempts=0;
-  registration.waiting={postMessage(type,[reply]){
-    assert.equal(type,'torque-activate-idle');
-    attempts++;reply.postMessage('busy');reply.close();
-  }};
-  await offline.start();await offline.check();
-  const tick=intervals.get(3000);
-  notes['#web-storage-label']={};
-  clock.time=6000;
-  tick(); // No Drive view, e.g. simulation.
-  notes['#connect-view:not([hidden])']={};
-  for(const selector of ['#web-welcome','#web-choose:disabled','dialog[open]','#web-save-error:not([hidden])','input:focus']){
-    notes[selector]={};tick();delete notes[selector];
-  }
-  window.TorqueWorkspace={dirty:true};tick();
-  window.TorqueWorkspace.dirty=false;
-  document.dispatchEvent(new Event('input'));tick();
-  assert.equal(attempts,0);
-  clock.time+=6000;tick();
-  assert.equal(attempts,1);
+test('Update shows only for a waiting build, saves before reloading and every tab reloads on a real takeover',async()=>{
+  const {offline,notes,registration,navigator,window,location}=browser();
+  const settle=()=>new Promise(resolve=>setTimeout(resolve,450));
+  const button=notes['#web-update']={};
+  await offline.start();
+  assert.equal(button.hidden,true);
+  // A first install's claim is not an update.
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
+  assert.equal(location.reloads,0);
+  // Another tab's update leaves a temporary session alone until its student presses Update.
+  window.TorqueTemporary={};
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
+  assert.equal(location.reloads,0);assert.equal(button.hidden,false);
+  delete window.TorqueTemporary;
+  let asked=0;
+  registration.waiting={postMessage(type,[port]){assert.equal(type,'torque-update');asked++;port.close();}};
+  await offline.check();
+  assert.equal(button.hidden,false);
+  assert.equal(notes['#web-cache-note'].textContent,'Ready offline');
+  // Opt out: Cancel changes nothing.
+  window.TorqueTemporary={};window.answer=false;
+  button.onclick();
+  assert.equal(asked,0);
+  window.answer=true;button.onclick();
+  assert.equal(asked,1);assert.equal(button.disabled,true);
+  delete window.TorqueTemporary;
+  // A folder save in flight finishes first; a failed one keeps the tab and its button.
+  let flushes=0;
+  window.TorqueWorkspace={dirty:true,async flush(){flushes++;throw Error('Denied');}};
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
+  assert.equal(location.reloads,0);assert.equal(flushes,1);
+  registration.waiting=null;offline.render();
+  assert.equal(button.hidden,false);assert.equal(button.disabled,false);
+  window.TorqueWorkspace={dirty:true,async flush(){flushes++;this.dirty=false;}};
+  button.onclick();await settle();
+  assert.equal(location.reloads,1);assert.equal(flushes,2);
 });
 
 test('an offline registration error can still validate the previous worker for this site only',async()=>{

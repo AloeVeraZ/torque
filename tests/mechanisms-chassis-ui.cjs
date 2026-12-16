@@ -217,8 +217,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     {const order=await page.$$eval(`${hub} :is(.sim-item-actions,[data-item-said],[data-sense-pos],select)`,l=>l.map(e=>e.matches('.sim-item-actions')?'buttons':e.dataset.itemSaid?'said':e.dataset.sensePos||e.id));
       assert.deepEqual(order,['buttons','said','imu:x','imu:y','imu:z','sense-face-imu-a','sense-face-imu-b']);}
     assert.deepEqual(await page.$$eval(`${hub} .sim-chassis-pos label`,l=>l.map(x=>x.firstChild.textContent.trim())),['Forward · in','Left · in','Height above the floor · in']);
-    assert.equal(await page.locator('#setup-view [data-frame]:visible').count(),1,'where the numbers are measured from is said once');
-    assert.equal(await page.textContent('#mech-stats [data-frame]'),'Everything here is as you see the robot standing behind it. Forward and left are measured from the centre of the robot, where its wheels’ diagonals cross, and height from the floor.');
+    assert.equal(await page.locator('#setup-view [data-frame]').count(),0,'the fields say what they are without a paragraph on it');
     await page.fill(`${hub} [data-sense-pos="imu:x"]`,'1');await page.press(`${hub} [data-sense-pos="imu:x"]`,'Tab');await page.waitForTimeout(300);
     await page.click(`${hub} [data-sensors-find="imu"]`);await page.waitForFunction(()=>/kit’s CAD/.test(document.querySelector('#mech-controller-imu [data-item-said="imu"]')?.textContent||''));
     const kitSaid='Placed where the kit’s CAD has it, with its logo facing Top and its USB ports facing Back.';
@@ -253,7 +252,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
       assert.deepEqual(tiles.map(t=>t.key),['chassis:pinpoint','chassis:pinpoint:x','chassis:pinpoint:y'],'the Pinpoint, then its two wheels under it');
       assert.deepEqual(tiles.slice(1).map(t=>t.title),['Parallel wheel','Perpendicular wheel']);
       assert.deepEqual(tiles.map(t=>t.deep),[false,true,true],'the wheels sit one step further in');
-      assert.deepEqual(tiles.slice(1).map(t=>t.line),['X pod · rolls when driving forward','Y pod · rolls when driving sideways']);}
+      assert.deepEqual(tiles.slice(1).map(t=>t.line),['X pod','Y pod']);}
     assert.equal(await page.locator('#setup-view [data-pod-measures]').count(),0,'no choice of which way a pod measures: each is what it is');
     const above=(await view()).cam;assert.ok(above[2]>0,'the model is seen from above before a pod is open');
     await page.click('[data-garage="chassis:pinpoint"]');const pin='#mech-drive-ports [data-sense-board="pinpoint"]';await page.waitForSelector(pin);await settled();

@@ -76,8 +76,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/hub-pla
       assert.equal(said,'Placed where the kit’s CAD has it, with its logo facing Top and its USB ports facing Back.');
       assert.doesNotMatch(said,/no Control Hub|named in your CAD/i);assert.deepEqual([r.hubLogo,r.hubUsb],['up','backward']);
       assert.equal(await page.inputValue(`${card} [data-sense-pos="imu:x"]`),'4.25');assert.equal(await page.inputValue(`${card} [data-sense-pos="imu:y"]`),'4.75');}
-    // D. Said once: where the numbers are measured from.
-    assert.equal(await page.locator('#setup-view [data-frame]:visible').count(),1);assert.equal(await page.textContent('#mech-stats [data-frame]'),'Everything here is as you see the robot standing behind it. Forward and left are measured from the centre of the robot, where its wheels’ diagonals cross, and height from the floor.');
+    // D. No paragraph on where the numbers are measured from: the fields say Forward · in and Left · in.
+    assert.equal(await page.locator('#setup-view [data-frame]').count(),0);
     // The part an open item is about is lit on the model, whole: the hub, then the wheel.
     const lit=()=>page.evaluate(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,parts=p.kitParts(),g=p.glowing();return {seen:g.flash.kitIds.map(u=>parts.find(x=>x.uuid===u)).map(x=>x&&(x.key||x.kind)),hover:g.hover.map(u=>parts.find(x=>x.uuid===u)).map(x=>x&&(x.key||x.kind))};});
     // A press in the pane (Find) left the card open but not selected, and the model plain; selecting the card lights the hub.

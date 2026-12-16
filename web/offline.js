@@ -1,69 +1,49 @@
 // Register once during startup. Drive reuses this state after replacing the welcome page.
 const saving='Saving Torque and the Starter Mecanum model for offline use…';
-const waiting='Update ready. Close other Torque tabs, then apply the update or leave Drive idle for a few seconds.';
 const failed='Torque couldn’t save all its offline files. Check site storage and reconnect to try again.';
 let registration, starting, status='', saved=false, checking=true;
-let lastInput=Date.now(),pending,notified,applying=false,refreshing;
+let refreshing,stale=false,updating=false,controlled=!!navigator.serviceWorker?.controller;
 
-function idle(manual=false){
-  if(window.TorqueTemporary||document.visibilityState!=='visible'||!document.hasFocus()||
-     !manual&&Date.now()-lastInput<5000||window.TorqueWorkspace?.dirty||
-     document.querySelector('dialog[open],#web-save-error:not([hidden]),input:focus,textarea:focus,select:focus,[contenteditable]:focus'))return false;
-  // A picker, recovery prompt or temporary session must never be interrupted.
-  if(document.querySelector('#web-welcome'))return !!document.querySelector('#web-folder-actions:not([hidden])')&&
-    !document.querySelector('#web-folder-actions button:disabled,#web-restore:not([hidden])');
-  return document.querySelector('#connect-view:not([hidden])')&&document.querySelector('#web-storage-label')&&
-    !document.querySelector('#menu:not([hidden]),#wifi-popover:not([hidden]),#web-choose:disabled');
+// Save, then reload into the build now in control. A failed save keeps this
+// tab and its Update button so nothing is lost.
+async function reload(){
+  updating=true;render();
+  try{
+    document.activeElement?.blur?.();
+    // shortcut: waits out Setup's 300 ms autosave (ui/simulation.js); expose its saveNow if that delay grows.
+    await new Promise(resolve=>setTimeout(resolve,400));
+    while(window.TorqueWorkspace?.dirty)await window.TorqueWorkspace.flush();
+    location.reload();
+  }catch{
+    stale=true;updating=false;render();
+  }
 }
-
-// Ask only the waiting worker. It checks the cache and counts the in-scope
-// clients, then asks this tab one last time before replacing the controller.
-function tryUpdate(manual=false){
-  const worker=registration.waiting;
-  if(!worker||applying)return;
-  if(!idle(manual)){
-    if(notified!==worker&&window.toast&&!document.querySelector('#web-welcome')){
-      notified=worker;
-      window.toast(window.TorqueTemporary?'Update ready. Download your work before reopening Torque.':'Update ready. Finish your work and open Drive to apply it.');
-    }
-    return;
-  }
-  applying=true;
+// Every tab reloads itself once the new worker takes control, except a
+// temporary session another tab updated: it keeps its button until its student chooses.
+function changed(){
+  const update=controlled;
+  controlled=true;
+  if(!update)return;
+  if(window.TorqueTemporary&&!updating){stale=true;render();}
+  else void reload();
+}
+function update(){
+  if(updating||window.TorqueTemporary&&!confirm('Updating reloads Torque, and this temporary session’s robots and changes will be lost. To keep a copy, cancel and choose Setup → Save file… first.'))return;
+  const worker=registration?.waiting;
+  if(!worker)return void reload();
+  updating=true;render();
   const {port1,port2}=new MessageChannel();
-  let accepted=false;
-  function finish(){
-    clearTimeout(timeout);
-    port1.close();
-    navigator.serviceWorker.removeEventListener('controllerchange',changed);
-    if(accepted)document.body.inert=false;
-    applying=false;
-  }
-  function changed(){
-    const reload=accepted&&navigator.serviceWorker.controller===worker&&idle(manual);
-    finish();
-    if(reload)location.reload();
-  }
-  const timeout=setTimeout(finish,10000);
-  navigator.serviceWorker.addEventListener('controllerchange',changed);
-  port1.onmessage=({data})=>{
-    if(data!=='ready'||registration.waiting!==worker||!idle(manual)||document.body.inert)return finish();
-    accepted=true;
-    // Avoid accepting new input in the short interval between the handshake
-    // and controllerchange. Failure or a timeout releases the controls.
-    document.body.inert=true;
-    port1.postMessage('activate');
-  };
-  try{worker.postMessage('torque-activate-idle',[port2]);}catch{finish();}
+  // On success controllerchange reloads every tab; a reply means it failed.
+  port1.onmessage=()=>{port1.close();updating=false;render();};
+  try{worker.postMessage('torque-update',[port2]);}catch{port1.onmessage();}
 }
 
 function watch(){
   const refresh=()=>{if(navigator.onLine!==false)void check();};
-  const activity=()=>{lastInput=Date.now();};
-  for(const event of ['pointerdown','keydown','input','wheel'])document.addEventListener(event,activity,true);
+  navigator.serviceWorker.addEventListener('controllerchange',changed);
   window.addEventListener('online',refresh);
   window.addEventListener('pageshow',event=>{if(event.persisted)refresh();});
   document.addEventListener('visibilitychange',()=>{
-    activity();
     if(document.visibilityState==='visible')refresh();
   });
   setInterval(refresh,5*60*1000);
@@ -73,20 +53,14 @@ function watch(){
 function render(){
   for(const selector of ['#web-cache-note','#web-offline']){
     const note=document.querySelector(selector);
-    if(!note)continue;
-    note.textContent=status;
-    if(status!==waiting||!note.append)continue;
-    if(window.TorqueTemporary){
-      note.textContent='Update ready. Download your work before reopening Torque.';
-      continue;
-    }
-    const button=document.createElement('button');
-    button.type='button';
-    button.className='text-button';
-    button.textContent='Apply update';
-    button.onclick=()=>tryUpdate(true);
-    note.append(' ',button);
+    if(note)note.textContent=status;
   }
+  // The bar's Update button (web/screen.js) shows once a newer build is fully cached.
+  const button=document.querySelector('#web-update');
+  if(!button)return;
+  button.hidden=!(stale||!checking&&registration?.waiting);
+  button.disabled=updating;
+  button.onclick=update;
 }
 function show(message){
   status=message;
@@ -94,12 +68,8 @@ function show(message){
 }
 function report(){
   if(checking)return;
-  clearInterval(pending);
-  if(registration.waiting){
-    pending=setInterval(tryUpdate,3000);
-    return show(waiting);
-  }
-  if(registration.installing)return show(saving);
+  // A newer build downloading behind a working one changes nothing on screen until it is ready.
+  if(registration.installing&&!registration.active)return show(saving);
   show(saved?'Ready offline':failed);
 }
 
@@ -153,7 +123,7 @@ async function setup(){
     function watchUpdate(){
       const update=registration.installing;
       if(!update)return;
-      show(saving);
+      if(!registration.active)show(saving);
       // A slow first download can outlast the wait in setup(); check again once it is active.
       update.addEventListener('statechange',async()=>{if(update.state==='activated'&&!checking)saved=await verify(update);report();});
     }
@@ -176,7 +146,8 @@ async function refresh(){
   catch{return {message:'Reconnect to the internet to check for updates.'};}
   if(registration.active)saved=await verify(registration.active);
   report();
-  if(!saved||registration.installing||registration.waiting)return {message:status};
+  if(registration.waiting)return {message:'A new version of Torque is ready. Select Update in the bar to use it.'};
+  if(!saved||registration.installing)return {message:status};
   return {status:'current',message:'Torque is up to date.'};
 }
 function check(){

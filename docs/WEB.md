@@ -14,7 +14,7 @@ depend on browser capabilities, drivers and school policy.
 
 **Opt out** starts a temporary session. Changes disappear when you reload or close the tab. To keep a robot, choose **Setup → Save file…** before leaving.
 
-The website checks for new builds at startup, when the browser reconnects or comes back into view and every five minutes while open. Use **Apply update** on Drive or the welcome page. A downloaded update can take over when a single Drive or welcome tab is idle, with no open dialog or pending save. It waits while you work. If you still see an old version, finish saving, close other Torque tabs and open [Refresh Torque](https://aloeveraz.github.io/torque/refresh.html) in the remaining tab while online. This updates the app without resetting your data.
+The website checks for new builds at startup, when the browser reconnects or comes back into view and every five minutes while open. Nothing changes while you work: once a new build is downloaded, an **Update** button appears in the bar beside Light or dark. Press it to reload Torque on the new build. Every open Torque tab saves and reloads itself. In an **Opt out** session Torque asks first, because reloading discards the session; a tab in such a session that another tab updated keeps its **Update** button until you press it. If you close every Torque tab instead, the next launch starts on the downloaded build. If you still see an old version, close the other Torque tabs and open [Refresh Torque](https://aloeveraz.github.io/torque/refresh.html) in the remaining tab while online. This updates the app without resetting your data.
 
 On each launch Torque checks the list of cached files and requests missing ones with SHA-256 integrity checks. If offline setup fails, reconnect to the site and reopen Torque. The old service worker stays active if a download fails.
 
@@ -56,7 +56,7 @@ Torque remembers the last screen separately for each folder. A crashed session c
 | Drive | Save robot addresses, reopen recent pages, check Hub versions and open the robot console. The five recent entries track pages opened. Chrome prevents Torque from reading another site's connection status. |
 | Setup | Edit chassis geometry, wiring and configurations. Import models including STEP, load or save FTC XML, and edit a local MotionModule `hardware.py` file. See [Starter Mecanum CAD](#starter-mecanum-cad) for the demo's model. |
 | Calibrate | Practice with the simulated robot and inspect controller input. A live Hub and its readings are unavailable for robot tests. |
-| Simulate | Plan and run routes, practice with a keyboard or gamepad, review results and edit run videos. The worker runs DSIM, Rapier and Torque's built-in route follower. You can edit and export team code. This build has no runtime for arbitrary Java or Python. |
+| Simulate | Plan and run routes, practice with a keyboard or gamepad, review results and edit run videos. The worker runs DSIM, Rapier and Torque's built-in route follower. Run & review → Code shows the exported autonomous with the running line highlighted. This build has no runtime for arbitrary Java or Python. |
 | Export | Save paths, robot configurations, code and logs locally. Use the robot's own tools to deploy files. |
 | Settings | Manage robots, controller preferences, colours, themes and fonts. Bug reports download as local files. |
 
@@ -91,9 +91,9 @@ memory for the model keeps the measurements.
 
 **Save file…** on the demo or a clone includes the model, which makes the file about 119 MiB.
 The [asset notes](../ui/assets/robots/NOTICES.md) describe the source assembly and its
-attribution. The site shows Torque's drawings of the Control Hub, Pinpoint, pods and wheels;
-a source checkout running `npm start` can also show the product photos cached in
-`.cache/strafer-photos/`, which are never published. **Import CAD…** stays for a team's own robot.
+attribution. Setup → Mechanisms shows product photos of the Control Hub, Pinpoint, pods and
+wheels; they ship with the site in `ui/assets/mechanisms/` ([photo notes](../ui/assets/mechanisms/NOTICES.md)).
+**Import CAD…** stays for a team's own robot.
 
 ## Connecting a Control Hub
 

@@ -28,41 +28,88 @@ function copy(source,dir,revision){
   try{
     await new Promise(resolve=>server.once('listening',resolve));
     const url='http://127.0.0.1:'+server.address().port+'/torque/';
-    source=copy(build,path.join(temp,'first'),'first');
+    const first=copy(build,path.join(temp,'first'),'first');
     const next=copy(build,path.join(temp,'second'),'second');
+    const version=dir=>/,version="([^"]+)";/.exec(fs.readFileSync(path.join(dir,'sw.js'),'utf8'))[1];
     browser=await chromium.launch({channel:'chrome',env:env(),headless:true,args:['--enable-unsafe-swiftshader']});
-    const ctx=await browser.newContext({viewport:{width:1366,height:660}});
-    await isolate(ctx,url);
     const errors=[];
-    ctx.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
-    page=await ctx.newPage();page.setDefaultTimeout(20000);
-    const click=s=>page.locator(s).click();
-    const shot=name=>page.screenshot({path:path.join(out,name+'.png'),animations:'disabled'});
-    async function keepOld(message){
-      // Exceed both the five-second idle threshold and one activation attempt.
-      await page.waitForTimeout(8300);
-      assert.equal(await page.getAttribute('meta[name=test-build]','content'),'first',message);
-      assert.ok(await page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting),message);
+    async function open(ctx){
+      const p=await ctx.newPage();p.setDefaultTimeout(20000);
+      p.on('pageerror',e=>errors.push(e.message));
+      await p.goto(url);return p;
     }
-    await page.goto(url);await click('#web-browser-store');
-    await page.locator('#web-offline').filter({hasText:'Ready offline'}).waitFor();
-    await click('#robot-setup-tab');await click('#sim-setup-new');
+    const revision=p=>p.getAttribute('meta[name=test-build]','content');
+    const button=p=>p.locator('#web-update');
+    async function publish(...pages){
+      source=next;
+      for(const p of pages)await p.evaluate(()=>window.dispatchEvent(new Event('online')));
+      for(const p of pages)await button(p).waitFor();
+    }
+    async function ready(p){
+      await p.locator('#web-offline').filter({hasText:'Ready offline'}).waitFor({state:'attached'});
+      await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
+    }
+
+    // Two tabs on build 1: Simulate in one, idle Drive in the other.
+    source=first;
+    let ctx=await browser.newContext({viewport:{width:1366,height:660}});
+    await isolate(ctx,url);
+    page=await open(ctx);await page.click('#web-browser-store');await ready(page);
+    await page.click('#robot-setup-tab');await page.click('#sim-setup-new');
     const name=page.getByLabel('Setup name',{exact:true});
-    await name.fill('Practice before update');
-    source=next;
-    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
-    await page.waitForFunction(()=>document.querySelector('#web-offline').textContent.includes('Update ready'));
-    await keepOld('Interrupting setup');assert.equal(await name.inputValue(),'Practice before update');
-    await name.press('Enter');await click('#drive-tab');await click('#web-storage-label');
-    await keepOld('Interrupting a dialog');await click('#web-folder-done');
-    const second=await ctx.newPage();await second.goto(url);await second.locator('#web-storage-label').waitFor();
-    await page.bringToFront();await keepOld('Two tabs');await shot('waiting');
-    await second.close();await page.bringToFront();
-    await page.locator('meta[name=test-build][content=second]').waitFor({state:'attached'});
-    await page.locator('#web-offline').filter({hasText:'Ready offline'}).waitFor();
-    await click('#robot-setup-tab');await page.locator('#sim-setup strong').filter({hasText:'Practice before update'}).waitFor();
-    await shot('updated');assert.deepEqual(errors,[]);
-    console.log('PASS: an online check staged the new site, waited for Setup, a dialog and a second tab, then updated idle Drive and preserved the project.');
+    await name.fill('Practice before update');await name.press('Enter');
+    await page.locator('#sim-setup strong').filter({hasText:'Practice before update'}).waitFor();
+    await page.click('#simulate-tab');
+    const drive=await open(ctx);await ready(drive);
+    await publish(page,drive);
+    // Nothing takes over by itself, not even an idle Drive tab on its own.
+    await drive.bringToFront();await page.close();
+    await drive.waitForTimeout(8300);
+    assert.equal(await revision(drive),'first','Idle Drive updated by itself');
+    assert.equal(await drive.locator('#web-offline').innerText(),'Ready offline');
+    page=await open(ctx);await ready(page);
+    assert.equal(await revision(page),'first');await button(page).waitFor();
+    await page.click('#simulate-tab');
+    await page.screenshot({path:path.join(out,'waiting.png'),animations:'disabled'});
+    // An edit made just before pressing Update is saved before the reload.
+    await page.click('#robot-setup-tab');await page.fill('#sim-length','15.25');
+    await button(page).click();
+    for(const p of [page,drive]){
+      await p.locator('meta[name=test-build][content=second]').waitFor({state:'attached'});
+      await ready(p);
+      assert.ok(await button(p).isHidden());
+    }
+    assert.deepEqual(await page.evaluate(()=>caches.keys()),['torque:'+url+':'+version(next)]);
+    await page.click('#robot-setup-tab');
+    await page.locator('#sim-setup strong').filter({hasText:'Practice before update'}).waitFor();
+    assert.equal(await page.inputValue('#sim-length'),'15.25');
+    await page.screenshot({path:path.join(out,'updated.png'),animations:'disabled'});
+    await ctx.close();
+
+    // Opt out: Update asks first, and Cancel leaves the session as it was.
+    source=first;
+    ctx=await browser.newContext({viewport:{width:375,height:812}});
+    await isolate(ctx,url);
+    page=await open(ctx);await page.click('#web-opt-out');await page.click('#web-opt-confirm');await ready(page);
+    await page.click('#robot-setup-tab');await page.click('#sim-setup-new');
+    await page.getByLabel('Setup name',{exact:true}).fill('Temporary robot');await page.keyboard.press('Enter');
+    await page.locator('#sim-setup strong').filter({hasText:'Temporary robot'}).waitFor();
+    await publish(page);
+    await page.screenshot({path:path.join(out,'phone.png'),animations:'disabled'});
+    let asked='';
+    page.once('dialog',d=>{asked=d.message();void d.dismiss();});
+    await button(page).click();
+    assert.match(asked,/temporary session.*Save file/);
+    await page.waitForTimeout(1000);
+    assert.equal(await revision(page),'first');
+    await page.locator('#sim-setup strong').filter({hasText:'Temporary robot'}).waitFor();
+    // Closing the last tab and opening Torque again starts on the downloaded build.
+    await page.close();
+    page=await open(ctx);
+    assert.equal(await revision(page),'second');
+    await ctx.close();
+    assert.deepEqual(errors,[]);
+    console.log('PASS: build 2 waited behind the Update button in two tabs and on idle Drive, Update reloaded both tabs with the last edit saved and old caches gone, Opt out asked first, and a fresh load started on build 2.');
   }catch(e){
     await page?.screenshot({path:path.join(out,'failure.png')}).catch(()=>{});
     throw e;

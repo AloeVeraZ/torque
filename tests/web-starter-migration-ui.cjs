@@ -14,7 +14,7 @@ const output=path.resolve(__dirname,'../test-results/web-migration');
     console.log('SKIP: no private Strafer model in this checkout.');return;
   }
   fs.mkdirSync(output,{recursive:true});
-  const server=serve(undefined,0,{desktopKit:true});
+  const server=serve(undefined,0);
   let browser,p;
   try{
     await new Promise(resolve=>server.once('listening',resolve));

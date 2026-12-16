@@ -78,10 +78,8 @@
 .sim-list .icon-button{width:30px;height:30px;min-height:30px;padding:0}
 .sim-tested{font-size:var(--text-sm);margin-bottom:8px}.sim-tested-row{padding:2px 0;color:var(--muted)}.sim-tested-row.best{color:var(--text);font-weight:600}
 .sim-run-row{display:grid;grid-template-columns:1fr 84px;gap:8px;}.sim-run-row select{margin:0}
-#sim-source{width:100%;min-height:260px;font:var(--text-sm)/1.45 var(--mono);white-space:pre;tab-size:4;resize:vertical;border:1px solid var(--line);border-radius:var(--r-box);padding:8px;background:var(--well);color:var(--text)}
 .sim-error{border:1px solid var(--danger);background:var(--danger-bg);border-radius:var(--r-box);padding:8px 10px;margin:8px 0;font-size:var(--text-sm)}.sim-error p{margin:0 0 4px;color:var(--text)}.sim-error pre{margin:0;white-space:pre-wrap;font:var(--text-xs) var(--mono);max-height:160px;overflow:auto}
 .sim-log{margin-top:10px;font-size:var(--text-sm)}.sim-log pre{max-height:160px;overflow:auto;font:var(--text-xs) var(--mono);white-space:pre-wrap;margin:6px 0}
-.sim-credit{margin-top:16px;font-size:var(--text-xs)}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media(max-width:900px){.driver-station #simulation-view{padding:16px}.simulation-layout{grid-template-columns:minmax(0,1fr);gap:20px}.simulation-heading{align-items:start;flex-wrap:wrap}.start-controls{max-width:640px;width:100%;margin:auto}#simulation-field{max-height:520px}.sim-3d{height:420px}}
 @media(max-height:720px) and (min-width:901px){.driver-station #simulation-view{padding-top:12px}.simulation-layout{grid-template-columns:minmax(0,1fr) 300px;gap:24px}#simulation-field{max-height:calc(100dvh - 250px)}.sim-telemetry{font-size:var(--text-xs)}}
@@ -801,10 +799,10 @@
    system layer) draws several of these flat, so these win over it with !important. */
 :is(#cal-camera, #export-teleop .rt-pane > .rt-card, #export-auto > .at-card, #export-view .export-card,
   #simulation-view :is(#sim-panel-field > section, #sim-route-step > section, #sim-route-space, #sim-plan-diagnostics, .sim-run-controls, #sim-run-checks,
-    #sim-run-analysis, .sim-run-graphs, #sim-log-compare, #sim-run-program, #sim-run-save, .studio-side > .studio-pane)){box-sizing:border-box!important;width:fit-content!important;max-width:100%!important;padding:14px 16px!important;border:1px solid var(--line)!important;border-radius:var(--r-box)!important;background:var(--surface)!important;box-shadow:none!important}
+    #sim-run-analysis, .sim-run-graphs, #sim-log-compare, #sim-run-save, .studio-side > .studio-pane)){box-sizing:border-box!important;width:fit-content!important;max-width:100%!important;padding:14px 16px!important;border:1px solid var(--line)!important;border-radius:var(--r-box)!important;background:var(--surface)!important;box-shadow:none!important}
 #export-auto > .at-card + .at-card{margin-top:16px!important}
 :is(#sim-route-space, #sim-plan-diagnostics, .sim-run-controls, #sim-run-checks){margin-bottom:12px!important}
-:is(#sim-run-analysis, .sim-run-graphs, #sim-log-compare, #sim-run-program, #sim-run-save) + *{margin-top:12px!important}
+:is(#sim-run-analysis, .sim-run-graphs, #sim-log-compare, #sim-run-save) + *{margin-top:12px!important}
 /* Inside those boxes: nothing boxed again. The camera's picture keeps its own ground without an edge; a fold, a panel of
    options, a leg's detail, a log tile and a check list's rows lie flat. */
 :is(#cal-camera .cal-cam-view, #sim-period-fold, #sim-export-options, .sim-report-leg-detail, #sim-run-save .sim-export-card, #sim-run-checks .sim-diag-pick,
@@ -1113,4 +1111,12 @@
 /* Setup → Configure for a MotionModule (ui/sim-mm-setup.js): names sized for MotionModule's 32 characters, the wiring on one line. */
 .mm-config .cal-table td{vertical-align:middle}.mm-config .cal-table td:last-child{width:auto}.mm-config .cal-table:has([data-mm-servo]) td:first-child{width:9rem}.mm-config .ce-name{max-width:260px}.mm-config td.mm-wire{white-space:nowrap}
 .mm-config .cal-table select{width:auto;max-width:100%}:root[data-font-wide] .mm-config td.mm-wire{white-space:normal}
+/* Run & review's 2D: the 3D scene from straight above (sim-3d.js setTop) under the 2D field's labels, zones, route, pins and
+   trail. The drawn floor, structures, robot and pieces give way once the 3D field is in. */
+#simulation-view[data-top-down] #sim-3d{position:absolute;inset:0;height:auto;min-height:0;border:0}
+#simulation-view[data-top-down] #simulation-field{position:relative;z-index:1}
+#sim-3d.top :is(.sim-field-cube,.sim-3d-note){display:none}
+/* The CAD floor is the same grey in both themes: a ground-coloured halo keeps the trail and route lines readable on it. */
+#simulation-view[data-top-down] #simulation-field :is(#sim-trail,#sim-route,#sim-start,#sim-log-path){filter:drop-shadow(0 0 .35px var(--bg)) drop-shadow(0 0 .35px var(--bg))}
+#simulation-view[data-top-down] .sim-stage:has(#sim-3d[data-field-ready]:not([data-field-ready=""])) #simulation-field :is(.field-floor,.field-grid,#sim-walls,.sim-field-detail,#field-robot,#sim-elements){display:none}
 }

@@ -181,8 +181,15 @@ window.DeckSim3D={create(host,options){
   let boxSize=null;const lastCamera=new THREE.Matrix4();
   const watch=!video&&typeof ResizeObserver==='function'?new ResizeObserver(()=>{boxSize=null;schedule();}):null;watch?.observe(box);
   const shown=()=>{boxSize??={w:box.clientWidth,h:box.clientHeight};return boxSize.w>0&&boxSize.h>0;};
+  // Run & review's 2D: the same scene straight down through the orthographic camera, framed on the field rectangle
+  // topView() gives for this canvas ({x0,x1,y0,y1} in inches), so it lines up under the 2D field's labels and route.
+  let topView=null;
+  function setTop(fn){topView=fn||null;host.classList.toggle('top',!!topView);if(controls)controls.enabled=!topView;schedule();}
   function render(){
     raf=0;if(video||!host.isConnected||host.hidden||!shown())return;resize();prepare();
+    overlay.visible=trailGroup.visible=!topView;
+    if(topView){const v=topView();if(!v||v.x1-v.x0<=0||v.y1-v.y0<=0)return;estimateLine.visible=false;const cx=(v.x0+v.x1)/2,cy=(v.y0+v.y1)/2,hw=(v.x1-v.x0)/2,hh=(v.y1-v.y0)/2;
+      Object.assign(top,{left:-hw,right:hw,top:hh,bottom:-hh});top.position.set(cx,cy,1000);top.lookAt(cx,cy,0);top.updateProjectionMatrix();renderer.render(scene,top);return;}
     // The view cube is redrawn only when the camera turns (the orbit controls move it by rounding noise every frame).
     controls.update();camera.updateMatrixWorld();if(camera.matrixWorld.elements.some((v,i)=>Math.abs(v-lastCamera.elements[i])>1e-6)){lastCamera.copy(camera.matrixWorld);navigator.update(camera);}renderer.render(scene,camera);
   }
@@ -328,5 +335,5 @@ window.DeckSim3D={create(host,options){
   function resize(){shown();const w=Math.max(1,boxSize.w),h=Math.max(1,boxSize.h),size=renderer.getSize(new THREE.Vector2());if(size.x!==w||size.y!==h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(framed&&controls)fitCamera(camera.position.clone().sub(controls.target).toArray());}}
   controls?.addEventListener('change',schedule);
   const themeObserver=new MutationObserver(()=>{if(info)setField(info);});themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});const scheme=matchMedia('(prefers-color-scheme: dark)'),themeChanged=()=>{if(info)setField(info);};scheme.addEventListener('change',themeChanged);
-  return {setField,setModel,update,draw:drawNow,shoot,picture,size,canvas:()=>renderer.domElement,resize:()=>{boxSize=null;schedule();},dispose(){disposed=true;fieldSequence++;cancelAnimationFrame(raf);watch?.disconnect();themeObserver.disconnect();scheme.removeEventListener('change',themeChanged);navigator?.dispose();controls?.dispose();clear(scene);renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
+  return {setField,setModel,setTop,update,draw:drawNow,shoot,picture,size,canvas:()=>renderer.domElement,resize:()=>{boxSize=null;schedule();},dispose(){disposed=true;fieldSequence++;cancelAnimationFrame(raf);watch?.disconnect();themeObserver.disconnect();scheme.removeEventListener('change',themeChanged);navigator?.dispose();controls?.dispose();clear(scene);renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
 }};

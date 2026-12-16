@@ -61,7 +61,7 @@
       if(html!==drawn&&!box.querySelector?.('dialog[open]')){drawn=html;box.innerHTML=html;}
       // Save to a file: this autonomous as the code Send to robot puts on the robot, or why there is none yet (the formats under
       // it can also include companion files).
-      if(!o.filesBox)return;const files=`<h2>Save autonomous code</h2><p class="hint">Save “${esc(name)}” as a single source file, or choose a format below to include companion files.</p>
+      if(!o.filesBox)return;const files=`<h2>Save autonomous code</h2>
         ${problem?`<p class="cal-sense-note bad">${esc(problem)}</p>`:''}
         ${guidance}
         <div class="button-row">${planButton}<button type="button" class="primary" data-at="save"${disabled(unavailable)}>Save source file…</button><button type="button" class="secondary" data-at="copy"${disabled(unavailable)}>Copy code</button><span class="hint" role="status" data-at-saved>${esc(savedNote)}</span></div>
