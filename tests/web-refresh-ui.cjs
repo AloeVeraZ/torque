@@ -91,7 +91,7 @@ function previousRelease(dir){
         await page.waitForURL(url);
       }else{
         await page.evaluate(()=>window.dispatchEvent(new Event('online')));
-        await page.locator('#web-update').waitFor();
+        await page.locator('#web-update.danger').waitFor();
         await shot('manual');
         await page.getByRole('button',{name:'Update',exact:true}).click();
         await page.waitForFunction(build=>document.body?.dataset.torqueBuild===build,version);
