@@ -75,7 +75,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     for(const want of ['Click it on the model','Find the Expansion Hub in the CAD','Reset'])assert.ok((await page.locator(`${exp} .sim-item-actions button`).allTextContents()).includes(want),`${want} on the Expansion Hub`);
     await page.fill(`${exp} [data-sense-pos="expansion:x"]`,'2.5');await page.press(`${exp} [data-sense-pos="expansion:x"]`,'Tab');await page.fill(`${exp} [data-sense-pos="expansion:z"]`,'4');await page.press(`${exp} [data-sense-pos="expansion:z"]`,'Tab');
     await page.fill(`${exp} [data-sense-pos="expansion:y"]`,'-1');await page.press(`${exp} [data-sense-pos="expansion:y"]`,'Tab');await page.selectOption(`${exp} [data-sense-face="expansion:a"]`,'down');await page.waitForTimeout(400);
-    assert.equal(await mark('expansion'),'done','placed, it is done');assert.equal(await page.textContent('#mech-rail [data-garage="chassis:expansion"] small'),'Placed');
+    assert.equal(await mark('expansion'),'done','placed, it is done');assert.equal(await page.locator('#mech-rail [data-garage="chassis:expansion"] small').count(),0);
     {const b=(await project()).robot.sensorPlace.boards.expansion;assert.equal(b.from,'typed');assert.equal(b.z,4);assert.equal(b.a,'down','the logo faces down');assert.ok(Number.isFinite(b.x),'forward is saved');}
     assert.equal(await page.locator(`${exp} [data-sense-face="expansion:a"]`).count(),1,'an Expansion Hub has facings');
     await page.click(`${exp} [data-sensors-find="expansion"]`);await page.waitForTimeout(400);assert.match(await page.textContent(`${exp} [data-item-said="expansion"]`),/kit’s CAD has only the Control Hub and the Pinpoint/);
@@ -87,7 +87,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     {const c=await page.locator('#mech-model-preview canvas').boundingBox();let ok=false;for(let i=0;i<30&&!ok;i++){await page.mouse.move(c.x+c.width*(.3+(i%6)*.08),c.y+c.height*(.35+Math.floor(i/6)*.07));await page.waitForTimeout(120);ok=/click to place it here/.test(await page.textContent('#mech-model-help'));}
       assert.ok(ok,'the pointer finds a place for it');await page.mouse.down();await page.mouse.up();await page.waitForTimeout(600);}
     {const b=(await project()).robot.sensorPlace.boards.spm1;assert.ok(Number.isFinite(b?.x)&&Number.isFinite(b?.y),`clicked on the model, it is placed: ${JSON.stringify(b)}`);}
-    assert.equal(await page.textContent('#mech-rail [data-garage="chassis:spm1"] small'),'Placed');
+    assert.equal(await page.locator('#mech-rail [data-garage="chassis:spm1"] small').count(),0);
     await shoot('starter-spm');
     // D. Servo Power Module 1 deleted: 2 becomes 1 with its place.
     await open('spm2');await page.fill('#mech-drive-ports [data-module="spm2"] [data-sense-pos="spm2:y"]','-3');await page.press('#mech-drive-ports [data-module="spm2"] [data-sense-pos="spm2:y"]','Tab');await page.waitForTimeout(300);

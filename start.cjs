@@ -47,10 +47,7 @@ async function launch(args=process.argv.slice(2),stateDir=path.join(os.homedir()
     }
   }
   const port=Number(process.env.PORT||8787);
-  // Only the source checkout serves its local product photos of the kit.
-  const server=fs.existsSync(path.join(__dirname,'tools/web.cjs'))
-    ?require('./tools/web.cjs').serve(()=>root,port,{desktopKit:true})
-    :serve(()=>root,port);
+  const server=serve(()=>root,port);
   await require('node:events').once(server,'listening');
   console.log('Torque → http://127.0.0.1:'+server.address().port+'/torque/');
   console.log('Automatic website updates are '+(automatic?'on.':'off.'));

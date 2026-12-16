@@ -40,54 +40,27 @@ async function client(t,server){
   });
 }
 
-test('the kit is an ordinary site file; only a checkout serves its product photos',async t=>{
+test('the kit is an ordinary site file and there is no private photo route',async t=>{
   const {root,directory}=fixture(t);
   const {serve}=require(path.join(root,'tools/web.cjs'));
-  const basic=await client(t,serve(directory,0));
-  const local=await client(t,serve(directory,0,{desktopKit:true}));
+  const local=await client(t,serve(directory,0));
   // No probe header and no route of its own: the build folder decides.
-  for(const server of [basic,local]){
-    assert.equal((await server('/torque/','HEAD')).headers['x-torque-kit'],undefined);
-    assert.equal((await server()).status,404);
-  }
+  assert.equal((await local('/torque/','HEAD')).headers['x-torque-kit'],undefined);
+  assert.equal((await local()).status,404);
   fs.mkdirSync(path.join(directory,'assets/robots'),{recursive:true});
   fs.writeFileSync(path.join(directory,'assets/robots/strafer.glb.gz'),bytes);
   const response=await local(modelPath,'GET',{});
   assert.equal(response.status,200);
   assert.deepEqual(response.body,bytes);
   assert.equal(response.headers['content-encoding'],undefined);
-  const photos='/torque/assets/robots/strafer-photos.json';
-  const cache=path.join(root,'.cache/strafer-photos');
-  fs.mkdirSync(cache,{recursive:true});
-  fs.writeFileSync(path.join(cache,'_ControlHub.webp'),bytes);
-  fs.writeFileSync(path.join(cache,'student.jpg'),bytes);
-  assert.equal((await basic(photos)).status,404);
-  for(const fields of [{},{...headers,Host:'example.invalid'},{...headers,Origin:'https://example.invalid'},{...headers,Referer:'https://example.invalid/'},
-    {...headers,'Sec-Fetch-Site':'cross-site'},{...headers,'Sec-Fetch-Mode':'no-cors'}]){
-    assert.equal((await local(photos,'GET',fields)).status,403);
-  }
-  assert.equal((await local(photos,'POST')).status,403);
-  const served=await local(photos);
-  assert.equal(served.headers['cache-control'],'no-store');
-  assert.deepEqual(JSON.parse(served.body),{'#ControlHub':'data:image/webp;base64,'+bytes.toString('base64')});
-});
-
-test('start.cjs serves photos only from a checkout',async t=>{
-  const previous=process.env.PORT;
-  process.env.PORT='0';
-  t.after(()=>{if(previous===undefined)delete process.env.PORT;else process.env.PORT=previous;});
-  for(const checkout of [true,false]){
-    const {root}=fixture(t,checkout);
-    fs.mkdirSync(path.join(root,'.cache/strafer-photos'),{recursive:true});
-    const {launch}=require(path.join(root,'start.cjs'));
-    const local=await client(t,await launch(['--no-updates'],path.join(root,'state')));
-    assert.equal((await local('/torque/assets/robots/strafer-photos.json')).status,checkout?200:404);
-  }
+  fs.mkdirSync(path.join(root,'.cache/strafer-photos'),{recursive:true});
+  fs.writeFileSync(path.join(root,'.cache/strafer-photos/_ControlHub.webp'),bytes);
+  assert.equal((await local('/torque/assets/robots/strafer-photos.json')).status,404);
 });
 
 // The real build, when one is present (CI tests after npm run package:web).
 const site=path.join(__dirname,'../dist/web/torque');
-test('the website build ships the verified kit, its notice and no photos',{skip:!fs.existsSync(path.join(site,'sw.js'))&&'no web build'},()=>{
+test('the website build ships the verified kit, its notice and the parts\' photos',{skip:!fs.existsSync(path.join(site,'sw.js'))&&'no web build'},()=>{
   const real=fs.readFileSync(path.join(__dirname,'../ui/assets/robots/strafer.glb.gz'));
   const {createHash}=require('node:crypto'),sha=createHash('sha256').update(real);
   const hex=sha.copy().digest('hex'),base64=sha.digest('base64');
@@ -97,7 +70,9 @@ test('the website build ships the verified kit, its notice and no photos',{skip:
   const assets=JSON.parse(worker.slice('const assets='.length,worker.indexOf(',version=')));
   assert.equal(assets['assets/robots/strafer.glb.gz'],'sha256-'+base64);
   assert.ok(assets['vendor/licenses/ROBOT-CAD-NOTICES.md']);
-  assert.ok(!Object.keys(assets).some(name=>/FIELD-CAD-NOTICES|strafer-photos|swechanum|decode|\.deck\.gz$/.test(name)));
+  for(const f of ['vendor/licenses/FIELD-CAD-NOTICES.md','vendor/models/biobuzz/field.glb','vendor/models/biobuzz/elements.glb'])assert.ok(assets[f],f);
+  assert.ok(!Object.keys(assets).some(name=>/strafer-photos|swechanum|decode|field-low|\.deck\.gz$/.test(name)));
+  for(const f of ['rev-control-hub.webp','gb-pinpoint.jpg','gb-odometry-pod.jpg','gb-mecanum-96.jpg','gb-mecanum-104.jpg','gb-mecanum-140.jpg'])assert.ok(assets['assets/mechanisms/'+f],f);
   const local=path.join(site,'local-manifest.json');
   if(fs.existsSync(local))assert.equal(JSON.parse(fs.readFileSync(local,'utf8')).files['assets/robots/strafer.glb.gz'],hex);
 });

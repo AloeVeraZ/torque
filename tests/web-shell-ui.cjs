@@ -87,6 +87,7 @@ fs.mkdirSync(results,{recursive:true});
     await click('#web-network-copy');await until('#wifi-scan-message','Could not copy');
     await click('#web-network-open');await until('#wifi-scan-message','Allow pop-ups');
     await p.evaluate(()=>{window.open=window.fakeOpen;});
+    await click('#web-file-access button.secondary');await click('#network-chip');
     await click('#web-network-open');await until('#wifi-scan-message','new tab');
     assert.equal(await p.evaluate(()=>window.lastRobotTab),'http://192.168.43.1:8080/');
     await p.keyboard.press('Escape');await click('#drive-tab');await click('#recent-robots button');await shot('drive');

@@ -10,9 +10,9 @@
   return {
   // The drive wheels a robot's chassis has, from goBILDA's listings: the Strafer's 104 mm GripForce mecanum wheels, the
   // 96 and 140 mm mecanum sets, and a 96 mm omni and Rhino traction wheel for robots whose wheels Torque cannot name.
-  "mech:wheel:gb-mecanum-104":["https://www.gobilda.com/gripforce-mecanum-wheel-set-o104mm-40a-durometer-rollers/","goBILDA GripForce Mecanum Wheel Set (104 mm)"],
-  "mech:wheel:gb-mecanum-96":["https://www.gobilda.com/96mm-mecanum-wheel-set-70a-durometer-bearing-supported-rollers/","goBILDA Mecanum Wheel Set (96 mm) 3213-3606-0002"],
-  "mech:wheel:gb-mecanum-140":["https://www.gobilda.com/140mm-mecanum-wheel-set-70a-durometer-bearing-supported-rollers/","goBILDA Mecanum Wheel Set (140 mm)"],
+  "mech:wheel:gb-mecanum-104":["https://www.gobilda.com/gripforce-mecanum-wheel-set-o104mm-40a-durometer-rollers/","goBILDA GripForce Mecanum Wheel Set (104 mm)",{"file":"gb-mecanum-104.jpg"}],
+  "mech:wheel:gb-mecanum-96":["https://www.gobilda.com/96mm-mecanum-wheel-set-70a-durometer-bearing-supported-rollers/","goBILDA Mecanum Wheel Set (96 mm) 3213-3606-0002",{"file":"gb-mecanum-96.jpg"}],
+  "mech:wheel:gb-mecanum-140":["https://www.gobilda.com/140mm-mecanum-wheel-set-70a-durometer-bearing-supported-rollers/","goBILDA Mecanum Wheel Set (140 mm)",{"file":"gb-mecanum-140.jpg"}],
   "mech:wheel:gb-omni-96":["https://www.gobilda.com/96mm-omni-wheel-14mm-bore-50a-durometer/","Shown: goBILDA 96 mm Omni Wheel"],
   "mech:wheel:gb-rhino-96":["https://www.gobilda.com/3601-series-rhino-wheel-32mm-bore-96mm-diameter/","Shown: goBILDA Rhino Wheel (96 mm) 3601-0032-0096"],
   // Each drivetrain's photo (mech:drive:<family>[-<modules or motors>], from drivePhotoKey in sim-config.js), for the Chassis item and the Drivetrain list.

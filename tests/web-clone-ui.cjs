@@ -16,7 +16,7 @@ fs.mkdirSync(out,{recursive:true});
 
 // No checkout routes: only the built files, with ETags and a short max-age as GitHub Pages sends.
 const kitDownloads=[];
-const types={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json',svg:'image/svg+xml',png:'image/png',wasm:'application/wasm',woff2:'font/woff2'};
+const types={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json',svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',webp:'image/webp',avif:'image/avif',wasm:'application/wasm',woff2:'font/woff2'};
 function staticSite(){
   return http.createServer((req,res)=>{
     const name=decodeURIComponent(new URL(req.url,'http://'+host).pathname.replace(/^\/torque\//,''))||'index.html';
@@ -48,9 +48,8 @@ async function check(browser,url,mode){
       fake(window,'showDirectoryPicker',folder?async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('Team',{create:true}):undefined);
     },mode==='folder');
     page=await ctx.newPage();page.setDefaultTimeout(120000);
-    const errors=[],photos=[];
+    const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
-    page.on('request',r=>{if(r.url().includes('strafer-photos'))photos.push(r.url());});
     const click=s=>page.locator(s).click();
     const shot=name=>page.screenshot({path:path.join(out,mode+'-'+name+'.png'),animations:'disabled'});
     async function enter(){
@@ -117,7 +116,15 @@ async function check(browser,url,mode){
         await reloadOffline(demo);
         assert.equal((await preview('offline')).dimensions,original.dimensions);await verifyMesh();
       }
-      assert.deepEqual(photos,[],'The public site never asks for the checkout photos.');
+      // The parts' product photos ship with the site: every row in Setup → Mechanisms and the detail panel show one.
+      await click('#sim-setup-step-mechanisms');
+      const rows=page.locator('#mech-rail [data-garage]');await rows.first().waitFor();
+      await page.waitForFunction(()=>[...document.querySelectorAll('#mech-rail [data-garage]')].every(b=>b.querySelector('img')?.naturalWidth>0));
+      const srcs=await rows.evaluateAll(list=>list.map(b=>b.querySelector('img').getAttribute('src')));
+      for(const f of ['gb-mecanum-104.jpg','rev-control-hub.webp','gb-pinpoint.jpg','gb-odometry-pod.jpg'])assert.ok(srcs.includes('assets/mechanisms/'+f),f);
+      await click('#mech-rail [data-garage="chassis:controller"]');
+      await page.waitForFunction(()=>[...document.querySelectorAll('[data-fig="#ControlHub"] img')].some(i=>i.offsetParent&&!i.closest('#mech-rail')&&i.naturalWidth>0));
+      await shot('parts');
       console.log(mode+': the model was downloaded '+kitDownloads.length+' time(s).');
       assert.deepEqual(errors,[]);
       console.log('PASS: '+mode+' shows the shipped Starter Mecanum model'+(mode==='opt-out'?', also offline.':', and its clone keeps it.'));
@@ -184,7 +191,6 @@ async function check(browser,url,mode){
     await selected(demo);
     assert.deepEqual(await preview('original'),original);
     assert.deepEqual(errors,[]);
-    assert.deepEqual(photos,[]);
     console.log(mode+': the model was downloaded '+kitDownloads.length+' time(s).');
     console.log('PASS: the shipped Strafer mesh loads while the editor is in use and matches the demo, clone export and offline reload. The original retained its mass.');
   }catch(e){

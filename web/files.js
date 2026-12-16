@@ -295,17 +295,7 @@
   // ready offline this fetch is answered from the service worker's verified cache.
   const kitPath = 'assets/robots/strafer.glb.gz';
   const kitOptions = {mode:'same-origin', cache:'no-store', redirect:'error'};
-  let loadingKit, pictures;
-  // Only a source checkout serves its own product photos. Other sites keep the drawings.
-  async function kitPhoto(tag) {
-    if (!['127.0.0.1','localhost'].includes(window.location?.hostname)) return null;
-    pictures ??= (async () => {
-      const response = await fetch('assets/robots/strafer-photos.json',kitOptions);
-      return response.ok ? response.json() : {};
-    })().catch(() => ({}));
-    const url = (await pictures)[tag];
-    return /^data:image\/(jpeg|webp|png|avif);base64,/.test(url) ? url : null;
-  }
+  let loadingKit;
   async function builtinKit() {
     let compressed;
     try {
@@ -500,7 +490,7 @@
         return bytes ? {id:data,bytes} : null;
       }
       case 'assets': return {robots:window.TorqueStrafer ? ['strafer'] : [],
-        fields:{decode:false, biobuzz:false}};
+        fields:{decode:false, biobuzz:true}};
       case 'kit-cache': return cacheKit(data);
       case 'builtin-model':
         if (data !== 'strafer') throw Error('Unknown bundled robot.');
@@ -529,6 +519,6 @@
         throw error;
       }
     },
-    simDropPath, kitPhoto
+    simDropPath
   };
 })();

@@ -44,13 +44,13 @@ Torque explains permission failures when you connect a Hub, programmer or camera
 ### Chrome still shows the solid plate
 
 If Setup lists Debug, Axon Programmer, SWYFT Programmer and Servo Test across
-the top instead of a **Robot tools** button, check **Drive** for **Update ready**.
+the top instead of a **Robot tools** button, press **Update** in the bar if it shows.
 The server can be current while Chrome still runs a previous offline copy.
 
 1. Wait for **Saved automatically** and let any folder writes finish.
-2. Leave one Torque tab on **Drive** with no dialog open. If **Restart** is
+2. Close the other Torque tabs. If **Restart** is
    missing or an old version persists, open [Refresh Torque](https://aloeveraz.github.io/torque/refresh.html)
-   in that single tab while online. Refresh updates the site and keeps your
+   in the remaining tab while online. Refresh updates the site and keeps your
    robots. **Restart** is a factory reset.
 3. Use the same Chrome profile. If asked, choose the original robot folder.
    Keep site data intact. Clearing it can remove browser-only projects.
@@ -79,9 +79,8 @@ The browser and desktop share one mechanism editor ([chassis and mechanisms](WEB
 **+ Add mechanism** adds intakes, lifts, arms, claws, shooters and the rest; on the
 Starter demo it first makes a copy. **Configure from CAD** finds mechanisms as well as
 the chassis. The selected theme, connected
-inputs and installed sensors affect the appearance. A source checkout can use the
-six matching product thumbnails in `.cache/strafer-photos/`. The public site and other
-devices use Torque's drawings.
+inputs and installed sensors affect the appearance. The Starter Mecanum's parts show
+product photos that ship with the site (`ui/assets/mechanisms/`), on every origin and offline.
 
 `tests/web-mechanisms-ui.cjs` adds, renames, removes and undoes mechanisms on a demo
 copy in an Opt out session, adds an Expansion Hub, opens Configure and checks that a
@@ -104,7 +103,7 @@ These checks used disposable profiles on this Mac with robot access blocked.
 | Another tab opens | The original tab keeps its place. Changed files block stale writes. An interrupted save can be kept or discarded explicitly. | A student may need to choose which copy to keep. |
 | Browser storage is full or unreadable | Torque shows a warning and offers a project download. Releasing space and retrying saved the changes. The original damaged browser project remained available for download. | Browser-only storage can be cleared by school policy. Folder mode needs an operating system grant. |
 | A bad file is opened | Malformed or incomplete projects no longer create a blank robot. Version 1 import, offline edits, setup switching and restoration of a ZIP into a fresh profile passed. | Unreadable or missing CAD still needs a good copy. |
-| The site changes | A two-build Chrome test waited for the editor, an open dialog and a second tab before activating the new build on idle Drive. | Older site versions may require closing all Torque tabs once. Check the [Pages deployment](https://github.com/AloeVeraZ/torque/actions/workflows/web.yml) if no update arrives. |
+| The site changes | A two-build Chrome test kept two tabs, idle Drive included, on the old build until **Update** was pressed, then reloaded both with the last edit saved. | Versions from before the **Update** button may require closing all Torque tabs once. Check the [Pages deployment](https://github.com/AloeVeraZ/torque/actions/workflows/web.yml) if no update arrives. |
 | A team downloads Torque | A test downloaded the ZIP from Settings, extracted it and launched the editor with `node start.cjs` in a clean folder. A simulated release verified opt-in, restart and opt-out. | Node.js 24 or newer is required for hosting. Only browser assets update automatically. For host changes, replace the ZIP. |
 | A guest drives | A loopback HTTPS test approved a guest, ran a simulated TeleOp and stopped it on controller loss and host revocation. Tests rejected stale commands, wrong origins, expired tickets and autonomous modes. | No router, public certificate, actual internet link or physical robot was tested. Lost packets can prevent a physical stop. Read [the supervised hosting instructions](REMOTE-ACCESS.md). |
 

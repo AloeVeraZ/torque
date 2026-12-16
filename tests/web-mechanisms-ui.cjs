@@ -11,7 +11,7 @@ const out=path.resolve(__dirname,'../test-results/web-mechanisms');
 fs.mkdirSync(out,{recursive:true});
 
 (async()=>{
-  const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0,{desktopKit:true});
+  const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);
   let browser,page;
   try{
     await new Promise(resolve=>server.once('listening',resolve));

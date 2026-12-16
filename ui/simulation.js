@@ -136,7 +136,7 @@ public class MyAuto implements DeckAutonomous {
     p.tuning.maxPathSpeed=finite(t.maxPathSpeed)&&(t.maxPathSpeed!==.6||t.powerSet)?Math.max(0,Math.min(1,t.maxPathSpeed)):.8;if(t.powerSet)p.tuning.powerSet=true;
     // Path correction is automatic: retire the old 0–2 strength and raw gain overrides.
     delete p.tuning.correctionScale;delete p.tuning.translationalP;delete p.tuning.headingP;
-    const g=raw.program||{};p.program={kind:g.kind==='opmode'?'opmode':g.kind==='source'?'source':'route',name:typeof g.name==='string'?g.name.slice(0,120):'',source:typeof g.source==='string'&&g.source.length<=200000?(g.source===LEGACY_EXAMPLE?EXAMPLE:g.source):EXAMPLE};
+    const g=raw.program||{};p.program={kind:'route',name:typeof g.name==='string'?g.name.slice(0,120):'',source:typeof g.source==='string'&&g.source.length<=200000?(g.source===LEGACY_EXAMPLE?EXAMPLE:g.source):EXAMPLE};
     p.model=modelMeta(raw.model);p.mechanisms=window.DeckMechanisms.sanitize(raw.mechanisms);p.kinematics=window.DeckKinematics.sanitize(raw.kinematics);p.calibration=window.DeckTune.sanitize(raw.calibration);p.sensors.driveEncoders=raw.sensors?.driveEncoders===true;p.robotPreset=Object.hasOwn(window.DeckMechanisms.PRESETS,raw.robotPreset)?raw.robotPreset:null;p.kitOpen=true;
     // A preset's size, weight, wheels and power are its own: a setup saved with other numbers (the kit once took any) gets them back.
     // Its odometry keeps which way each pod counts, which depends on how a team plugged it in. The kit's CAD is goBILDA's, with its front and sides as drawn.
@@ -258,7 +258,7 @@ public class MyAuto implements DeckAutonomous {
   const L=()=>project.layouts.find(l=>l.id===project.active)||project.layouts[0];
   if(!L().start){try{const legacy=field.restore(robotStore.getItem(field.KEY));if(legacy&&L().field==='empty')L().start=legacy;}catch{}}
   let diagnostics=[],analysisPending=false;
-  let planError='',blockedPin=-1,sketch=null,cursor=null,info=null,frame=null,selected=null,tool='start',active=false,pointer=null,startGrab={dx:0,dy:0},stroke=null,drag=null,planSeq=0,keys=new Set(),trail=[],loading=null,view3d=null,runState='idle',logLines=[],model=null,modelPreview=null,selectedSide=null,optimizing=false,videoCheck=null,videoRefresh=null,videoReplay=null,studio=null;
+  let topFailed=false,planError='',blockedPin=-1,sketch=null,cursor=null,info=null,frame=null,selected=null,tool='start',active=false,pointer=null,startGrab={dx:0,dy:0},stroke=null,drag=null,planSeq=0,keys=new Set(),trail=[],loading=null,view3d=null,runState='idle',logLines=[],model=null,modelPreview=null,selectedSide=null,optimizing=false,videoCheck=null,videoRefresh=null,videoReplay=null,studio=null;
   const fallbackFootprint=()=>C.footprint(project.robot);
   // The chassis alone (size settings, no intakes): the red outline in the model preview and what the model is fitted to.
   const chassisFootprint=()=>({front:project.robot.length/2,rear:project.robot.length/2,half:project.robot.width/2});
@@ -322,7 +322,7 @@ public class MyAuto implements DeckAutonomous {
     </section>
     <section class="start-controls sim-panel" aria-label="Simulation settings">
       <div data-panel="field" id="sim-panel-field" role="tabpanel" aria-labelledby="sim-tab-field"><section class="sim-setup-page sim-field-page" data-field-page aria-label="Field">
-        <h2>Field</h2><p class="hint">Pick the field to practise on: BIOBUZZ, this season’s FTC game, or an empty field of any size.</p><div class="sim-setup-cols"><div class="sim-setup-col"><div class="sim-row"><label class="sr-only" for="sim-field">Field</label><select id="sim-field"></select></div>
+        <h2>Field</h2><div class="sim-setup-cols"><div class="sim-setup-col"><div class="sim-row"><label class="sr-only" for="sim-field">Field</label><select id="sim-field"></select></div>
         <p id="sim-field-note" class="hint"></p>
         <div id="sim-alliance-box"><label>Alliance</label>${segmented('alliance',{red:'Red',blue:'Blue'},'Alliance')}<p class="hint" id="sim-alliance-note">Your alliance decides which hive your robot shoots at and scores in. Switching moves the starting pose, paths and obstacles to the other side of the field, turned 180° about its centre.</p></div></div><div class="sim-setup-col"><p id="sim-field-official" class="sim-field-official" hidden></p><div id="sim-field-size"><div class="start-xy"><div><label for="sim-field-width">Field width · in</label><input id="sim-field-width" type="number" min="1" step="any" data-slider-min="24" data-slider-max="288" data-slider-step="1"></div><div><label for="sim-field-height">Field depth · in</label><input id="sim-field-height" type="number" min="1" step="any" data-slider-min="24" data-slider-max="288" data-slider-step="1"></div></div><p class="hint" id="sim-field-size-note"></p></div>
         <label class="check"><input id="sim-game-elements" type="checkbox"> Physical game elements</label><p class="hint">With this on, game pieces are real objects: your robot can push them, and pick them up and score with the mechanisms you added in Setup. Turn it off to drive on an empty field.</p></div></div>
@@ -412,13 +412,11 @@ public class MyAuto implements DeckAutonomous {
       <div data-panel="run" id="sim-panel-run" role="tabpanel" aria-labelledby="sim-tab-run" hidden>${segmented('practice',{autonomous:'Autonomous',teleop:'TeleOp',match:'Full match'},'Practice mode')}
         <div class="sim-grid3"><div><label for="sim-auto-seconds">Auto</label><input id="sim-auto-seconds" type="number" min="0.1" step="any" data-slider-min="1" data-slider-max="120" data-slider-step="1"></div><div><label for="sim-transition-seconds">Transition</label><input id="sim-transition-seconds" type="number" min="0" step="any" data-slider-max="60" data-slider-step="1"></div><div><label for="sim-teleop-seconds">Teleop</label><input id="sim-teleop-seconds" type="number" min="0.1" step="any" data-slider-min="1" data-slider-max="300" data-slider-step="1"></div></div><div id="sim-practice-clock" class="sim-practice-clock" role="timer" aria-live="off"><span id="sim-practice-phase">Ready</span><strong id="sim-practice-time">0:30</strong></div>
         <p class="hint" id="sim-run-readiness"></p><button id="sim-run-sensors" type="button" class="secondary" hidden>Choose position sensing</button><button id="sim-run-plan" type="button" class="secondary" hidden>Go to Path planning</button><p class="hint" id="sim-practice-help"></p>
-        ${segmented('program',{route:'Planned route',opmode:'OnBot Java export',source:'Java program'},'Program')}<p id="sim-program-note" class="hint"></p>
+        <p id="sim-program-note" class="hint"></p>
         <div class="sim-run-row"><button id="sim-run" class="primary" type="button">Run</button><button id="sim-pause" class="secondary sim-pause" type="button" aria-label="Pause" title="Pause" disabled></button><button type="button" id="sim-next-step" class="secondary" title="Run to the start of the next line of the code, then pause" disabled>Next step</button><label class="sr-only" for="sim-speed">Speed</label><select id="sim-speed">${options({'0.25':'0.25×','0.5':'0.5×','1':'1×','2':'2×','4':'4×'},'1')}</select><button id="sim-record" class="secondary sim-record" type="button" aria-pressed="false" title="Film the next run from the view on screen, in 2D or 3D">Record</button></div>
         <p id="sim-run-status" role="status"></p><section id="sim-run-analysis" class="sim-run-analysis" hidden><h3>Run report</h3><div id="sim-run-report" class="sim-run-report"></div></section><div id="sim-error" class="sim-error" role="alert" hidden></div>
-        <div id="sim-source-box" hidden><div class="button-row"><button id="sim-java-open" class="secondary" type="button">Open .java…</button>${api.web?'<button id="sim-java-save" class="secondary" type="button">Save .java…</button>':''}<button id="sim-java-example" class="secondary" type="button">Example</button></div>
-          ${api.web?'<div id="sim-java-note" role="status"></div>':''}<label for="sim-source" id="sim-source-name">Program</label><textarea id="sim-source" spellcheck="false" wrap="off"></textarea></div>
         <section class="sim-log"><pre id="sim-log" role="log" aria-label="Run output">No run yet.</pre></section>
-        <p class="hint sim-credit">Torque plans and follows routes with its own controller. The licences for the third-party physics and parts are in the app’s licenses folder.</p></div>
+        </div>
     </section></div>`;
   // One tab, three steps: Setup says what electronics the robot has, Configure says what is plugged into them and what each
   // is called, and Calibrate debugs and tunes them on the robot. Setup and Configure share an app view; all show these steps.
@@ -528,7 +526,7 @@ public class MyAuto implements DeckAutonomous {
     minimap.addEventListener('pointermove',move);minimap.addEventListener('pointerup',end);minimap.addEventListener('pointercancel',end);});
   minimap.addEventListener('wheel',e=>{e.preventDefault();zoomBy(Math.exp(-e.deltaY*(e.deltaMode===1?.05:.0015)));},{passive:false});
   function applyZoom(){const w=fitBox.w/zoom.z,h=fitBox.h/zoom.z;zoom.cx=Math.max(fitBox.x+w/2,Math.min(fitBox.x+fitBox.w-w/2,zoom.cx));zoom.cy=Math.max(fitBox.y+h/2,Math.min(fitBox.y+fitBox.h-h/2,zoom.cy));
-    graph.setAttribute('viewBox',`${zoom.cx-w/2} ${zoom.cy-h/2} ${w} ${h}`);graph.dataset.zoomed=String(zoom.z>1.001);graph.style.setProperty('--line-scale',String(marker()));minimapView(w,h);
+    graph.setAttribute('viewBox',`${zoom.cx-w/2} ${zoom.cy-h/2} ${w} ${h}`);graph.dataset.zoomed=String(zoom.z>1.001);graph.style.setProperty('--line-scale',String(marker()));minimapView(w,h);if(topDown())view3d?.resize();
     for(const t of $$('.field-labels text')){t.dataset.size??=t.getAttribute('font-size');t.setAttribute('font-size',t.dataset.size/zoom.z);}if(!zoomDraw){zoomDraw=true;requestAnimationFrame(()=>{zoomDraw=false;draw();});}for(const b of $$('[data-zoom]'))b.disabled=b.dataset.zoom==='in'?zoom.z>=8:zoom.z<=1.001;}
   // Zoom by a factor, keeping the SVG point under (clientX, clientY) where it is.
   function zoomBy(factor,clientX,clientY){const m=graph.getScreenCTM(),z=Math.max(1,Math.min(8,zoom.z*factor));if(!m||z===zoom.z)return;const r=graph.getBoundingClientRect(),x=clientX??r.left+r.width/2,y=clientY??r.top+r.height/2,p=new DOMPoint(x,y).matrixTransform(m.inverse());
@@ -673,7 +671,7 @@ public class MyAuto implements DeckAutonomous {
     let t=glide.clock+dt*Math.max(.6,Math.min(1.4,1+(target-glide.clock)*3));if(Math.abs(target-t)>.5)t=target;
     t=Math.max(l[0].time,Math.min(newest.time,t));glide.clock=t;
     const k=l.findIndex(f=>f.time>t);glide.shown=k<0?newest:k===0?l[0]:between(l[k-1],l[k],(t-l[k-1].time)/(l[k].time-l[k-1].time));
-    paint();if(project.view==='3d')view3d?.draw();
+    paint();if(scene3d())view3d?.draw();
   }
   // The picture between two frames: pose, estimate, mechanism angles and pieces in between; the rest is the later frame's.
   function between(a,b,u){
@@ -700,7 +698,7 @@ public class MyAuto implements DeckAutonomous {
   // Draws the run's moving parts as the frame shown now has them: the glide's picture while a run plays.
   function paint(){
     const f=glide.shown||frame;
-    if(project.view==='3d'&&view3d){view3d.update(f,state3d());return;}
+    if(scene3d()&&view3d){view3d.update(f,state3d());if(!topDown())return;}
     pieces((f?.fieldState?.balls||[]).filter(b=>!['held','stock','scored'].includes(b.state?.kind)).map(b=>({id:b.id,cx:b.pos.x+72,cy:b.pos.y+72,r:L().field==='biobuzz'?(b.color==='yellow'?1.4:1.8):2.5,fill:{yellow:'#f2d14b',red:'#e2564d',blue:'#007be1',purple:'#a568ce',green:'#69bd74'}[b.color]||'#dadada',stroke:'#17191c','stroke-width':'.25','data-element':b.id})));
     // Attributes are set only when they change: setting one, even to the same value, makes the page lay out again.
     const set=(n,k,v)=>{v=String(v);if(n.getAttribute(k)!==v)n.setAttribute(k,v);};
@@ -795,9 +793,7 @@ public class MyAuto implements DeckAutonomous {
     else if(blocked)$('#sim-run-readiness').textContent=`The route cannot run yet. ${blocked.pin!==null?`Fix path ${blocked.pin+1}`:'Fix the problem'} in Path planning.`;
     // A route with yellow paths runs: say so, and what will happen.
     else if(!teleop&&L().route?.unclear?.length)$('#sim-run-readiness').textContent=`${unclearPaths()} ${L().route.unclear.length>1?'run':'runs'} into something. Move the yellow endpoints to avoid collisions.`;
-    // What Run plays is chosen under Code, so the Run column says when it is not the planned route.
     if(needsRuntime())$('#sim-run-readiness').textContent=runtimeNote;
-    else if(!teleop&&project.program.kind!=='route')$('#sim-run-readiness').textContent+=` Run plays ${project.program.kind==='opmode'?'the OnBot Java export':'your Java program'}. To change that, go to Code → What Run plays.`;
     // Only something to act on shows in the Run column: no route, a route to fix, or a program other than the route.
     $('#sim-run-readiness').classList.toggle('sim-routine',!noRoute&&!blocked&&(teleop||project.program.kind==='route'&&!L().route?.unclear?.length));
     resultsPanel();
@@ -1152,7 +1148,7 @@ public class MyAuto implements DeckAutonomous {
     $('#sim-preview-note').textContent=q?`Path ${q.path+1}${act?' · '+act.name:q.turning?' · turning':''} · ${field.round(q.d)} of ${field.round(q.total)} in`:'';
     // The path card being previewed is marked in the list.
     for(const li of $$('#sim-pin-list .sim-path-row'))li.classList.toggle('previewing',!!q&&li.dataset.path===String(q.path));
-    if(project.view==='3d')view3d?.update(frame,state3d());
+    if(scene3d())view3d?.update(frame,state3d());
     if(!q)return $('#sim-preview-ghost').replaceChildren();const r=q.heading*Math.PI/180;
     $('#sim-preview-ghost').replaceChildren(svg('polygon',{class:'sim-preview-robot'+(act?' acting':''),points:pts(planner.body(q,q.fp))}),svg('path',{class:'sim-preview-heading',d:`M${q.x.toFixed(2)} ${q.y.toFixed(2)}L${(q.x+Math.cos(r)*q.fp.front).toFixed(2)} ${(q.y+Math.sin(r)*q.fp.front).toFixed(2)}`}),...previewActShapes(q));}
   // The 2D outline's action: pieces flying to the goal along a dashed aim line, the intake side lit, or a ring for a pause.
@@ -1789,22 +1785,9 @@ public class MyAuto implements DeckAutonomous {
   $('#sim-export-class').onchange=e=>{try{const v=e.target.value.trim();exporter.validName(v,project.export.packageName);if(v.length>60)throw Error('Use a class name of 60 characters or fewer.');if(project.layouts.some(l=>l!==L()&&(l.className||project.export.className)===v))throw Error(`Another route of this robot already exports as ${v}. Give this one its own name.`);L().className=e.target.value.trim();L().classAuto=false;save();exportRender();status('#sim-export-status','');}catch(err){status('#sim-export-status',err.message);}};
 
   // ------------------------------------------------------------------ run
-  function programPanel(){if(api.web)status('#sim-java-note','');pressed('program',project.program.kind);$('#sim-program-note').textContent=api.web&&project.program.kind!=='route'?runtimeNote:project.program.kind==='opmode'?'Run plays the same single-file OnBot Java export that Send to robot uploads, on a virtual Control Hub with simulated motors, encoders and IMU.':project.program.kind==='source'?'Run plays your own Java autonomous, written with Torque’s controller API. Compiler errors and println messages show under Log.':`${api.web?'The browser':'Run'} drives the route with Torque’s built-in follower and steps through the same lines.`;$('#sim-source-box').hidden=project.program.kind!=='source';$('#sim-source').value=project.program.source;$('#sim-source-name').textContent=project.program.name?`Program · ${project.program.name}`:'Program';
+  function programPanel(){$('#sim-program-note').textContent=`${api.web?'The browser':'Run'} drives the route with Torque’s built-in follower and steps through the same lines.`;
     codeView();
   }
-  for(const b of $$('[data-program]'))b.onclick=()=>{project.program.kind=b.dataset.program;save();programPanel();transport();};
-  $('#sim-source').oninput=e=>{project.program.source=e.target.value;if(api.web)status('#sim-java-note','');save();};
-  if(api.web)$('#sim-java-save').onclick=async()=>{
-    const {source:text,name}=project.program;
-    const type=text.match(/^\s*public\s+(?:final\s+|abstract\s+)?class\s+([\w$]+)/m);
-    const fileName=type?type[1].slice(0,115)+'.java':/^[\w$ -]{1,115}\.java$/i.test(name)?name:'MyAuto.java';
-    try{
-      const saved=await api.simFile('code-save',{name:fileName,text});
-      status('#sim-java-note',saved?'Exported '+saved+'.':'');
-    }catch(e){status('#sim-java-note',e.message);}
-  };
-  $('#sim-java-example').onclick=()=>{project.program={kind:'source',name:'MyAuto.java',source:EXAMPLE};save();programPanel();};
-  $('#sim-java-open').onclick=async()=>{try{const file=await api.simFile('java-open');if(file){project.program={kind:'source',name:file.name,source:file.source};save();programPanel();}}catch(e){status('#sim-run-status',e.message);}};
   $('#sim-run').onclick=async()=>{
     // Run shows Code, with the running line highlighted (a Java program being edited is in the same tab).
     if(runViews?.shown()!==0)showRunView(0);
@@ -1891,7 +1874,6 @@ public class MyAuto implements DeckAutonomous {
     $('#sim-practice-phase').textContent=current?{auto:'Autonomous',transition:project.practice.mode==='autonomous'?'Autonomous complete · transition':'Transition · controls locked',teleop:current.neutralRequired?'TeleOp · centre the sticks':'TeleOp · Controller 1',finished:'Complete'}[current.phase]:'Ready';$('#sim-practice-time').textContent=clockText(current?.remaining??(project.practice.mode==='teleop'?project.practice.teleopSeconds:project.practice.autoSeconds));
     $('#sim-practice-help').textContent=project.practice.mode==='autonomous'?'The autonomous runs, then the transition. You can’t drive with a controller in this mode.':project.practice.mode==='match'?'The autonomous runs first, then the transition, then TeleOp. If the autonomous finishes early, the robot waits until its time is up. Controller 1 drives only during TeleOp.':'Drive with Controller 1: the left stick moves, the right stick turns and the left bumper slows down. Let go of both sticks after you start or reconnect.';
     if(project.mechanisms.enabled&&project.practice.mode!=='autonomous')$('#sim-practice-help').textContent+=` For mechanisms in TeleOp, the right bumper runs the intake, the left trigger spins up the shooter and the right trigger shoots${project.mechanisms.intakes?.some(i=>i.kind==='ramp')?', and Y folds the ramp down or back up (default keys: E, Shift, G, F)':' (default keys: E, Shift, G)'}.`;
-    $('[data-program]').parentElement.hidden=project.practice.mode==='teleop'||project.controller==='motionmodule';if($('#sim-run-program'))$('#sim-run-program').hidden=$('[data-program]').parentElement.hidden;$('#sim-source-box').hidden=project.practice.mode==='teleop'||project.controller==='motionmodule'||project.program.kind!=='source';
   }
   for(const b of $$('[data-practice]'))b.onclick=()=>{if(native&&(frame?.playing||frame?.practice))void call('stop');project.practice.mode=b.dataset.practice;save();practicePanel(null);transport();};
   for(const [id,key] of [['#sim-auto-seconds','autoSeconds'],['#sim-transition-seconds','transitionSeconds'],['#sim-teleop-seconds','teleopSeconds']])$(id).onchange=e=>{const n=e.target.valueAsNumber;if(finite(n)){project.practice[key]=Math.max(key==='transitionSeconds'?0:.000001,n);save();}e.target.value=project.practice[key];window.DeckNumberSliders?.sync(e.target);practicePanel();};
@@ -2064,7 +2046,7 @@ public class MyAuto implements DeckAutonomous {
     $('#sim-imu-note').textContent='';
     $('#sim-sensor-note').textContent={gyro:'Nothing measures position: the robot drives for set times and the IMU keeps it facing the right way. It cannot correct a missed spot, so expect a few inches of error.',odometry:'Two odometry pods, one along the robot and one across it, plus the IMU you chose.',odometry3:'Three odometry pods, two along the robot and one across it, plus the IMU you chose.',encoders:'The drive motors’ encoders and the IMU, with no odometry pods. When a wheel slips, the position drifts.',fused:'Two odometry pods plugged into the goBILDA Pinpoint, which has its own IMU.',optical:'The SparkFun OTOS tracks position and heading by watching the floor, with no odometry pods. How high it sits and the floor surface affect how well it works.'}[project.sensors.localization];
     $('#sim-timed-settings').hidden=s.translation;timedPanel(committed);sensorList();odometryPanel();wiringPanel();
-    const hub=!motion&&s.translation&&['mecanum','tank'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-onbot').hidden=!hub;$('#sim-export-config').hidden=motion;$('#sim-export-java').hidden=motion||!s.translation;$('#sim-export-timed').hidden=s.translation;$('#sim-export-teamcode').hidden=!hub;$('#sim-export-pedro').hidden=motion||!s.translation||!['mecanum','swerve'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-motionmodule').hidden=!motion;for(const b of $$('[data-program=opmode]'))b.hidden=!hub;if(!hub&&project.program.kind==='opmode')project.program.kind='route';$('#sim-execution-note').textContent=motion?'Saves the route as autonomous.py for MotionModule, with a Mechanisms class on its motor and servo outputs.':!s.translation?'The timed-command JSON file lists powers, seconds, pauses and an IMU heading. It does not set up or send anything to a robot.':hub?'To upload it yourself, use Program & Manage → OnBot Java, then press Build Everything.':'This drivetrain exports as Route Java or Pedro Pathing 3.';
+    const hub=!motion&&s.translation&&['mecanum','tank'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-onbot').hidden=!hub;$('#sim-export-config').hidden=motion;$('#sim-export-java').hidden=motion||!s.translation;$('#sim-export-timed').hidden=s.translation;$('#sim-export-teamcode').hidden=!hub;$('#sim-export-pedro').hidden=motion||!s.translation||!['mecanum','swerve'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-motionmodule').hidden=!motion;$('#sim-execution-note').textContent=motion?'Saves the route as autonomous.py for MotionModule, with a Mechanisms class on its motor and servo outputs.':!s.translation?'The timed-command JSON file lists powers, seconds, pauses and an IMU heading. It does not set up or send anything to a robot.':hub?'To upload it yourself, use Program & Manage → OnBot Java, then press Build Everything.':'This drivetrain exports as Route Java or Pedro Pathing 3.';
     $('#sim-export-names-note').textContent=s.translation&&!motion?'Before you run it, make sure the device names, sensor offsets and calibration match your robot. '+(project.mechanisms.enabled?'Intake and shooter actions drive the mechanisms you set up in Torque (check their device names); other actions need your own code.':'Actions need your own mechanism code. Set up Mechanisms in Setup to get working intake and shooter code.'):'';
     transport();queueMicrotask(stageMarks);
   }
@@ -2296,7 +2278,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const r=robotRead,select=$('#sim-robot-configs'),box=$('#sim-robot-devices');if(!r){select.hidden=true;box.replaceChildren();return;}
     const opts=r.configurations.map(n=>new Option(n===r.active?.name?`${n} (active)`:n,n));select.replaceChildren(...opts);select.value=robotEdit?.name||r.active?.name||'';select.hidden=!r.configurations.length;
     if(!robotEdit){box.replaceChildren();return;}
-    const E=robotEdit,devices=E.devices,hubs=RobotConfig.parse(r.files[E.name]).hubs.filter(h=>h.tag==='LynxModule'||h.tag==='ServoHub'),java=RobotConfig.javaOf(devices),editor=!$('#sim-source-box').hidden;
+    const E=robotEdit,devices=E.devices,hubs=RobotConfig.parse(r.files[E.name]).hubs.filter(h=>h.tag==='LynxModule'||h.tag==='ServoHub'),java=RobotConfig.javaOf(devices);
     const esc=window.DeckWiring.esc,familyName={motor:'Motor port',servo:'Servo port',analog:'Analog port',digital:'Digital port',i2c:'I2C bus'};
     const sameHub=(d,h)=>d.module?d.module.address===h.address&&!!d.module.servoHub===(h.tag==='ServoHub'):d.hub===h.name;
     const html=hubs.map(h=>{const mine=devices.map((d,i)=>({d,i})).filter(x=>sameHub(x.d,h));
@@ -2304,7 +2286,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
         return `<tr data-dev="${i}"><td><select data-dev-port aria-label="Port">${Array.from({length:n},(_,k)=>`<option value="${k}"${k===at?' selected':''}>${familyName[fam]||'Port'} ${k}</option>`).join('')}</select></td>
           <td><select data-dev-tag aria-label="Type">${[...types.some(([t])=>t===d.tag)?[]:[[d.tag,d.tag]],...types].map(([t,l])=>`<option value="${esc(t)}"${t===d.tag?' selected':''}>${esc(l)}</option>`).join('')}</select></td>
           <td><input data-dev-name aria-label="Name" maxlength="40" spellcheck="false" value="${esc(d.name)}"></td><td><code>${esc(j.declare)}</code></td>
-          <td><button type="button" class="text-button" data-dev-copy>Copy</button>${editor?'<button type="button" class="text-button" data-dev-insert>Insert</button>':''}<button type="button" class="icon-button" data-dev-remove aria-label="Remove ${esc(d.name)}" title="Remove">×</button></td></tr>`;}).join('');
+          <td><button type="button" class="text-button" data-dev-copy>Copy</button><button type="button" class="icon-button" data-dev-remove aria-label="Remove ${esc(d.name)}" title="Remove">×</button></td></tr>`;}).join('');
       return `<h4 class="sim-setup-group">${esc(h.name)}${h.parent?'':` (address ${h.address})`}</h4><table class="sim-wire-table sim-robot-table"><thead><tr><th>Port</th><th>Type</th><th>Name</th><th>Java</th><th></th></tr></thead><tbody>${rows}</tbody></table>
         <div class="button-row"><label class="sr-only" for="sim-robot-add-${h.address}">Add a device to ${esc(h.name)}</label><select id="sim-robot-add-${h.address}" data-dev-add="${h.address}"><option value="">+ Add a device…</option>${Object.entries(familyName).map(([f,l])=>`<option value="${f}">${l.replace(/ (port|bus)$/,'')}</option>`).join('')}</select></div>`;}).join('');
     const save=`<div class="sim-robot-save"><label for="sim-robot-save-name">Save to the robot as</label><div class="button-row"><input id="sim-robot-save-name" maxlength="40" spellcheck="false" value="${esc(E.saveName||RobotConfig.configurationName(RobotConfig.copyName(E.name),r.configurations))}"><button type="button" class="primary" id="sim-config-save"${E.changed?'':' disabled'}>Save and make active</button>${E.name!==r.active?.name?'<button type="button" class="secondary" id="sim-config-activate">Make this one active</button>':''}</div><p class="hint">This saves a new configuration, so “${esc(E.name)}” stays as it is. The robot makes the new one active and restarts, as it does after Configure Robot.</p></div>`;
@@ -2320,13 +2302,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     else if(el.id==='sim-robot-save-name'){E.saveName=el.value;return;}else return;
     E.changed=true;robotReadPanel();});
   robotBox.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!robotEdit)return;const i=+b.closest('[data-dev]')?.dataset.dev,java=RobotConfig.javaOf(robotEdit.devices);
-    if(b.matches('[data-dev-copy]'))return void copyText(java.list[i].declare);if(b.matches('[data-dev-insert]'))return insertSource(java.list[i].declare);
+    if(b.matches('[data-dev-copy]'))return void copyText(java.list[i].declare);
     if(b.matches('[data-dev-remove]')){robotEdit.devices.splice(i,1);robotEdit.changed=true;return robotReadPanel();}
     if(b.id==='sim-robot-copy-all')return void copyText([...java.imports,'',...java.fields.map(f=>'    '+f),'','    // in init:',...java.init.map(l=>'    '+l)].join('\n'));
     if(b.id==='sim-robot-use')return useRobotConfig();
     if(b.id==='sim-config-save')return void saveRobotConfig();if(b.id==='sim-config-activate')return void activateRobotConfig();});
   async function copyText(text){try{await navigator.clipboard.writeText(text);status('#sim-robot-status','Copied.');}catch{status('#sim-robot-status','Could not copy. Select the line and copy it yourself.');}}
-  function insertSource(line){const t=$('#sim-source'),at=t.selectionStart??t.value.length;t.value=t.value.slice(0,at)+line+'\n'+t.value.slice(t.selectionEnd??at);project.program.source=t.value;save();t.focus();}
   async function readRobotConfigs(){const b=$('#sim-robot-usb'),source=$('#sim-robot-source').value||'usb';b.disabled=true;window.DeckMotion?.busy(b,true);status('#sim-robot-status',source==='usb'?'Reading the Control Hub on USB…':`Reading the robot at ${source}…`);
     try{robotRead=source==='usb'?await api.robotLink('read-usb'):await api.robotLink('read-all',{host:source});robotSelect(robotRead.active?.name||robotRead.configurations[0]);robotReadPanel();const n=robotDevices().length,c=robotRead.configurations.length;
       status('#sim-robot-status',c?`${robotRead.source==='usb'?`Control Hub ${robotRead.serial} on USB`:`The robot at ${robotRead.host}`}: ${c} configuration${c>1?'s':''}. ${robotRead.active?.guessed?'The robot did not say which is active; this is the newest.':`“${robotRead.active.name}” is active`}, with ${n} device${n===1?'':'s'}.`:'The robot has no configurations yet. Make one in Configure Robot, or press Put on the robot in Setup → Hubs, under Available configurations.');}
@@ -2615,10 +2596,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Hubs with no Control Hub: this robot's own hubs, from its wiring (+ and − add or take one away), each said to be simulated.
   function virtualHubsHtml(st){const W=window.DeckWiring,H=window.DeckHardware,w=st.wiring,esc=W.esc,locked=setupLocked(),room=kind=>kind==='spm'?H.MAX_SPM:H.MAX_CHAINED-(H.hubIds(w).length-1)+H.hubsOfKind(w.hubs,kind).length;
     const step=(kind,name,dir,off)=>`<button type="button" class="secondary" id="rs-wire-${dir>0?'more':'less'}-${kind}" data-wire-hub-step="${kind}" data-step="${dir}" aria-label="${dir>0?'One more':'One fewer'}: ${name}"${off?` disabled title="${dir>0?'No room for another hub or module.':'There are none to remove.'}"`:''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${dir>0?'plus':'minus'}"/></svg></button>`;
-    const card=(name,note,n,kind)=>`<div class="sim-wire-hub sim-wire-card"><b>${name}</b><p class="hint">${note}</p><div class="sim-wire-stepper${kind&&!locked?' rs-sample-stepper':''}">${kind&&!locked?step(kind,name,-1,n<=0):''}<output>${n}</output>${kind&&!locked?step(kind,name,1,n>=room(kind)):''}</div></div>`;
+    const card=(name,note,n,kind)=>`<div class="sim-wire-hub sim-wire-card"><b>${name}</b>${note?`<p class="hint">${note}</p>`:''}<div class="sim-wire-stepper${kind&&!locked?' rs-sample-stepper':''}">${kind&&!locked?step(kind,name,-1,n<=0):''}<output>${n}</output>${kind&&!locked?step(kind,name,1,n>=room(kind)):''}</div></div>`;
     const row=(name,sub)=>`<div class="rs-hub rs-hub-row"><div class="rs-hub-head"><b>${esc(name)}</b><span class="rs-pill sample">Simulated</span></div><div class="rs-hub-end"><span class="hint">${esc(sub)}</span></div></div>`;
     const ex=H.hubsOfKind(w.hubs,'expansion').length,sh=H.hubsOfKind(w.hubs,'servoHub').length;
-    return `<div class="rs-scan"><div class="sim-wire-hubs">${card('Control Hub','Runs the robot.',1)}${card('Expansion Hubs','One per competition robot (R701).',ex,'expansion')}${card('Servo Hubs','Connects over RS485.',sh,'servoHub')}${card('Servo Power Modules',api.web?'Add manually or from CAD.':'Add manually or from CAD. Scan can’t detect these.',w.hubs.spm||0,'spm')}${api.web?'':card('USB devices','Connect the Control Hub to see USB devices.',0)}</div>
+    return `<div class="rs-scan"><div class="sim-wire-hubs">${card('Control Hub','',1)}${card('Expansion Hubs','One per competition robot (R701).',ex,'expansion')}${card('Servo Hubs','',sh,'servoHub')}${card('Servo Power Modules',api.web?'':'Scan can’t detect these.',w.hubs.spm||0,'spm')}${api.web?'':card('USB devices','Connect the Control Hub to see USB devices.',0)}</div>
       <section class="rs-hub-list">${H.hubIds(w).map(id=>row(H.hubName(id,w),id==='control'?'Address 173':`Address ${w.hubs[id].address}`)).join('')}<p class="hint">${locked?esc(LOCKED_SAY()):'Assign ports in Setup → Configure.'}</p></section></div>`;}
   function setupConfigs(){const box=$('#rs-configs'),prac=sampleOn(),v=virtualConfig(),names=prac?[]:[...(setupRead?.configurations||[])].sort((a,b)=>a.localeCompare(b)),active=setupRead?.active?.name;
     $('#rs-file-in').textContent=prac?'Fill Setup from a file…':'Put a file on the robot…';$('#rs-file-in').title=prac?'Open a configuration file (.xml) and fill in this robot’s Setup with its names, ports and hubs':'Put a configuration file (.xml) on the robot';$('#rs-file-in').disabled=setupLooksBusy()||!prac&&!setupRobot||prac&&setupLocked();
@@ -3812,18 +3793,24 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function script(src){return script.cache[src]||(script.cache[src]=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>{delete script.cache[src];reject(Error(`Could not load ${src}.`));};document.head.append(s);}));}
   script.cache={};
   function state3d(){return {layout:L(),start,info,trail,frame,hitboxes:project.hitboxes,preview:tab==='plan'&&previewAt>0&&previewPose()||null};}
+  // Run & review's 2D is the 3D scene seen straight down, under the 2D field's labels, route, pins and trail (which
+  // keep its zoom, pan and readout). Path planning's 2D stays the drawn field; so does Run & review's without WebGL.
+  function topDown(){return tab==='run'&&project.view!=='3d'&&!topFailed;}
+  function scene3d(){return project.view==='3d'||topDown();}
+  // The field rectangle (inches) the 3D canvas covers, read through the 2D field's own mapping.
+  function topFrame(){const m=graph.getScreenCTM(),c=view3d?.canvas();if(!m||!c)return null;const r=c.getBoundingClientRect(),i=m.inverse(),a=new DOMPoint(r.left,r.top).matrixTransform(i),b=new DOMPoint(r.right,r.bottom).matrixTransform(i),h=fieldHeight();return {x0:a.x,x1:b.x,y0:h-b.y,y1:h-a.y};}
   async function setView(next){
-    project.view=next;save();pressed('view',next);const three3=next==='3d';$('#sim-3d').hidden=!three3;graph.style.display=three3?'none':'';applyZoom();
-    // −/Fit/+ zoom the 2D field only, so 3D shows Hitboxes in their place.
-    $('[data-tool]').parentElement.classList.toggle('three',three3);$('#sim-hitboxes').hidden=!three3;$('.sim-zoom').hidden=three3;$('#sim-hitboxes').setAttribute('aria-pressed',String(project.hitboxes));videoRefresh?.();
-    if(three3){
-      tool='select';
+    project.view=next;save();pressed('view',next);const three3=next==='3d',top=topDown();$('#sim-3d').hidden=!three3&&!top;graph.style.display=three3?'none':'';root.toggleAttribute('data-top-down',top);applyZoom();
+    // −/Fit/+ zoom the 2D field only, so 3D shows Hitboxes in their place; the top-down view has both.
+    $('[data-tool]').parentElement.classList.toggle('three',three3);$('#sim-hitboxes').hidden=!three3&&!top;$('.sim-zoom').hidden=three3;$('#sim-hitboxes').setAttribute('aria-pressed',String(project.hitboxes));videoRefresh?.();
+    if(three3||top){
+      if(three3)tool='select';
       try{
         await three();await script('sim-3d.js');
-        if(project.view!=='3d')return;
-        view3d??=window.DeckSim3D.create($('#sim-3d'),{onUnavailable:show2d});
+        if(!scene3d())return;
+        view3d??=window.DeckSim3D.create($('#sim-3d'),{onUnavailable:show2d});view3d.setTop(topDown()?topFrame:null);
         await view3d.setField(info,L());
-        if(project.view!=='3d'||!view3d)return;
+        if(!scene3d()||!view3d)return;
         view3d.setModel(fieldRig());view3d.resize();view3d.update(frame,state3d());
       }catch(e){show2d(e.message);}
     }else if(tab==='plan'&&planningStep==='pins'&&tool==='select')tool='pin';
@@ -3831,7 +3818,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   }
   function show2d(message){
     view3d?.dispose();view3d=null;
-    if(project.view!=='3d')return;
+    if(!scene3d())return;
+    if(project.view!=='3d')topFailed=true;
     void setView('2d');
     status(tab==='run'?'#sim-run-status':'#sim-plan-status',message+' Showing the 2D field.');
   }
@@ -3839,7 +3827,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   $('#sim-hitboxes').onclick=()=>showHitboxes(!project.hitboxes);
   $('#sim-game-elements').onchange=e=>{L().elements=e.target.checked;save();reload();};
   function selectTab(name){if(tab!==name){pointer=null;drag=null;}tab=name;if(name==='run')setTimeout(()=>void previewRun(),0);if(active&&!project.setupDone){project.setupDone=true;save();}root.dataset.tab=name;const placed=name==='plan'&&tool==='start'&&!!L().start&&!startMode();if(placed)tool=planningStep==='pins'?'pin':'select';if(name==='plan'&&startMode())tool='start';for(const b of $$('[data-tab]')){b.setAttribute('aria-selected',String(b.dataset.tab===name));b.tabIndex=b.dataset.tab===name?0:-1;}railFit();for(const p of root.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;$('.simulation-layout').hidden=name==='video';studio?.show(name==='video');$('.sim-toolbar [data-tool]').parentElement.hidden=name!=='plan';$('#sim-telemetry').hidden=name!=='run';$('#sim-run-timing').hidden=name!=='run';$('.sim-planning-steps').hidden=name!=='plan'||!hasObstacleStep();
-    document.body.classList.toggle('sim-workspace',active);if($('#sim-live-status'))$('#sim-live-status').hidden=name!=='plan'||!$('#sim-live-status').textContent;activeSetupPanel();window.scrollTo(0,0);if(name==='plan')planningPanel();if(placed)draw();stageMarks();if(name!=='video')refreshDiagnostics();if(name!=='run'&&frame?.playing)void call('pause');view3d?.resize();modelPreview?.resize?.();}
+    document.body.classList.toggle('sim-workspace',active);if($('#sim-live-status'))$('#sim-live-status').hidden=name!=='plan'||!$('#sim-live-status').textContent;activeSetupPanel();window.scrollTo(0,0);if(name==='plan')planningPanel();if(placed)draw();stageMarks();if(name!=='video')refreshDiagnostics();if(name!=='run'&&frame?.playing)void call('pause');if(project.view!=='3d'&&root.hasAttribute('data-top-down')!==topDown())void setView('2d');view3d?.resize();modelPreview?.resize?.();}
   // Field obstacles are a step only on the empty field; game fields go from the start straight to paths.
   const hasObstacleStep=()=>L().field==='empty';
   function planningPanel(){if(planningStep==='zones'&&!hasObstacleStep())planningStep='pins';const zones=hasObstacleStep();$('#sim-step-zones').hidden=!zones;
@@ -4623,7 +4611,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Where the wheels' centre is against the middle of the chassis, said once on Chassis, as information only: a CAD's wheels
   // need not sit round its middle. Nothing when two wheels are on one part (that clash is said instead, and is what moved it).
   function wheelCentre(){const keys=wheelKeys(),pos=project.robot.wheelPos||{};if(keys.length<2||!keys.every(k=>pos[k]))return '';if(chassisClashes().some(c=>c.kind==='wheel'))return '';const c=C.turnCentre(project.robot);if(!c.wheels)return '';const d=Math.hypot(c.x,c.y),bad=wheelShape();
-    return `<p class="hint" data-wheel-centre>${d<.005?'The wheels’ centre is the middle of the chassis, so offsets are measured from there.':`The wheels’ centre is ${[Math.abs(c.x)>=.005&&toward(c.x,'x'),Math.abs(c.y)>=.005&&toward(c.y,'y')].filter(Boolean).join(' and ')} of the middle of the chassis, so offsets are measured from there.`}</p>${bad?`<p class="cal-sense-note bad" data-wheel-shape>${window.DeckWiring.esc(bad)}</p>`:''}`;}
+    return `${d<.005?'':`<p class="hint" data-wheel-centre>The wheels’ centre is ${[Math.abs(c.x)>=.005&&toward(c.x,'x'),Math.abs(c.y)>=.005&&toward(c.y,'y')].filter(Boolean).join(' and ')} of the middle of the chassis, so offsets are measured from there.</p>`}${bad?`<p class="cal-sense-note bad" data-wheel-shape>${window.DeckWiring.esc(bad)}</p>`:''}`;}
   // Wheels that do not make the drivetrain's shape, which is what a wheel on the wrong part looks like: a front pair (or a back
   // pair) not level with each other, a left side (or right side) not in line, the left wheels not on the left or the front ones
   // not at the front, or a three-module robot's front module off the middle of its back pair. One sentence naming the two
@@ -5263,11 +5251,11 @@ r.sensorPlace=sp;
     // each Expansion Hub, Servo Hub, Servo Power Module and other board (DeckSensorPlace.boardIds), then what tells it where
     // it is (odometry, a Pinpoint, an OTOS) last. Boards and odometry are added with + Add to Chassis.
     $('#mech-controller').toggleAttribute('data-unset',!project.controllerSet);const ctlOn=!$('#mech-drive').hidden,addController=()=>{if(!ctlOn||items.some(i=>i.key==='chassis:controller'))return;const picked=project.controllerSet,motion=project.controller==='motionmodule';
-      add('chassis:controller',!picked?'Robot controller':motion?'MotionModule':'Control Hub',motion?'board':'hub',$('#mech-controller'),{parent:'chassis',tint:'part',line:()=>!picked?'Pick Control Hub or MotionModule':'Runs the robot'});};
+      add('chassis:controller',!picked?'Robot controller':motion?'MotionModule':'Control Hub',motion?'board':'hub',$('#mech-controller'),{parent:'chassis',tint:'part',line:()=>!picked?'Pick Control Hub or MotionModule':''});};
     // The Pinpoint's odometry pod 1 and pod 2 sit under the Pinpoint, each saying which way it measures.
     const modules=$('#mech-drive').hidden?[]:$$('#mech-drive-ports [data-module]'),stage=el=>SENSE_ITEM.test(el.dataset.module)?2:el.dataset.board?1:0;
     for(const pass of [0,1,2]){if(pass===1)addController();for(const el of modules){if(stage(el)!==pass)continue;const k=el.dataset.module,board=el.dataset.board||null,pos=board?SP().of(project.robot)[SP().boardKey(project.robot,k)]?.placed:k.startsWith('pod:')?null:project.robot.wheelPos?.[k],sense=SENSE_ITEM.test(k),pinPod=k.startsWith('pinpoint:');
-      add('chassis:'+k,el.dataset.moduleTitle||k,board?(/Hub$/.test(board)?'hub':'board'):k.startsWith('pod:')||pinPod?'pod':k==='pinpoint'||k==='otos'?k:/ module$/.test(el.dataset.moduleTitle||'')?'swerve':/ wheel$/.test(el.dataset.moduleTitle||'')?'wheel':'board',$('#mech-drive'),{module:k,parent:pinPod?'chassis:pinpoint':'chassis',...(sense||board?{tint:'part'}:{}),...(board?{board,placed:()=>!!SP().of(project.robot)[SP().boardKey(project.robot,k)]?.placed}:{}),line:()=>el.dataset.podRole?(el.dataset.podRole==='y'?'Y pod · rolls when driving sideways':'X pod · rolls when driving forward'):sense?'Tells where the robot is':pos?'Placed':'Not placed yet'});}}
+      add('chassis:'+k,el.dataset.moduleTitle||k,board?(/Hub$/.test(board)?'hub':'board'):k.startsWith('pod:')||pinPod?'pod':k==='pinpoint'||k==='otos'?k:/ module$/.test(el.dataset.moduleTitle||'')?'swerve':/ wheel$/.test(el.dataset.moduleTitle||'')?'wheel':'board',$('#mech-drive'),{module:k,parent:pinPod?'chassis:pinpoint':'chassis',...(sense||board?{tint:'part'}:{}),...(board?{board,placed:()=>!!SP().of(project.robot)[SP().boardKey(project.robot,k)]?.placed}:{}),line:()=>el.dataset.podRole?(el.dataset.podRole==='y'?'Y pod':'X pod'):sense||pos?'':'Not placed yet'});}}
     addController();
     if(chassisOnly()||project.controller==='motionmodule')return items.map(i=>project.railNames?.[i.key]?{...i,title:project.railNames[i.key]}:i);
     let num=1;for(const el of $$('#mech-intakes>.sim-mech-part')){const n=+el.dataset.part.split(':')[1],kind=m.intakes[n]?.kind;
@@ -5317,25 +5305,18 @@ r.sensorPlace=sp;
   function garageStats(item,mark){const m=project.mechanisms,r=project.robot,t=m.turret,k=item.key;let tip='';
     // A Chassis part that already says it on its card (a clash, or its own line on what to do) is not told twice.
     {const own=item.module?item.el?.querySelector?.(`[data-module="${CSS.escape(item.module)}"]`):null,said=own?[...own.querySelectorAll('[data-clash],[data-item-said]')].map(x=>x.textContent.trim()).filter(Boolean):[];if(mark&&(said.includes(mark[1])||mark[0]==='warn'&&said.length))mark=null;}
-    if(k==='chassis')tip=`Each wheel${project.controller==='ftc'?' and sensor':''} has its own entry under Chassis on the left. Top speed is about ${Math.round(r.driveRpm/60*Math.PI*r.wheelDiameterMm/25.4)} in/s.`;
+    if(k==='chassis')tip=`Top speed is about ${Math.round(r.driveRpm/60*Math.PI*r.wheelDiameterMm/25.4)} in/s.`;
     else if(k==='group:intake')tip='Drag another intake part here to group it.';
-    else if(k==='chassis:controller')tip=!project.controllerSet?'Pick what runs your robot.':project.controller==='motionmodule'?'':'Where the hub sits and which way it faces.';
+    else if(k==='chassis:controller')tip=!project.controllerSet?'Pick what runs your robot.':'';
     else if(/^chassis:(pinpoint:|pod:)/.test(k))tip='';
-    else if(k==='chassis:pinpoint')tip='Where the Pinpoint sits and which way its sticker faces. Its two odometry pods are under it on the left.';
     else if(k.startsWith('chassis:'))tip=model?.holder?'':'Type where it is.';
     // An intake, its ramp or rollers, the feeder, a shooter or a turret says nothing more than its name: what it runs on is
     // its own (Runs on, Servos − 1 +), and what Torque worked out is under its Change button.
     else if(k==='preloads')tip='What the robot can carry, and what it starts the match with.';
     else if(k==='moving')tip='Press Play to watch everything move. Open a part only if it moves wrong on the model.';
     else if(k==='picker')tip='Pick what your robot has. It is added to your robot on the left.';
-    // Where the numbers are measured from and which way they run, said once on the page of whatever has a place on the chassis.
-    // A wheel is measured from the chassis's middle; everything else from the point the robot turns about (DeckSimConfig.turnCentre),
-    // where a four-wheel robot's wheel diagonals cross, and its height from the floor (the CAD's 0).
-    let frame='';if(k.startsWith('chassis:')&&(project.controller==='ftc'?(k!=='chassis:controller'||project.controllerSet):item.module)){const c=C.turnCentre(r),four=(C.WHEELS_OF[r.drivetrain]||[]).length===4;
-      frame=/^(pinpoint:|pod:)/.test(item.module||'')?'Forward and left are measured from the centre of rotation, where the drive wheels’ diagonals cross.':item.module&&!SENSE_ITEM.test(item.module)&&!item.board?'Everything here is as you see the robot standing behind it. A wheel’s forward and left are measured from the middle of the chassis, as Setup → Robot places the CAD.'
-        :`Everything here is as you see the robot standing behind it. Forward and left are measured from ${c.wheels&&four?'the centre of the robot, where its wheels’ diagonals cross':c.wheels?c.words:'the middle of the chassis, until every wheel is placed'}, and height from the floor.`;}
     const box=$('#mech-stats'),off=item.el?.querySelector?.(':scope>.sim-mech-head [data-mech-remove],:scope>.sim-mech-head .icon-button:not([data-fold])'),inGroup=item.parent==='group:intake',canGroup=GROUPABLE.test(item.key)&&intakeKind(item.key)&&!(inGroup&&/^kin:/.test(garageItems().find(i=>i.key===item.key)?.parent||'')),
-      html=`<div class="sim-hero"><span class="sim-hero-art">${garageArt(item)}</span><div class="sim-hero-text"><h3>${escText(item.title)}</h3>${tip?`<p>${escText(tip)}</p>`:''}${mark&&(mark[0]==='bad'||mark[0]==='warn')?`<p class="notice ${mark[0]}" role="status">${escText(mark[1])}</p>`:''}${frame?`<p data-frame>${escText(frame)}</p>`:''}${canGroup?`<button type="button" class="text-button" data-hero-group="${inGroup?'out':'in'}">${inGroup?'Take it out of the Intake':'Make it part of the Intake'}</button>`:''}</div>${off?`<button type="button" class="icon-button" data-hero-remove aria-label="${escText(off.getAttribute('aria-label')||'Remove')}" title="Remove">×</button>`:''}</div>`;box.hidden=false;if(box.dataset.html!==html){box.innerHTML=html;window.DeckPartPicker?.dress?.(box);box.dataset.html=html;}}
+      html=`<div class="sim-hero"><span class="sim-hero-art">${garageArt(item)}</span><div class="sim-hero-text"><h3>${escText(item.title)}</h3>${tip?`<p>${escText(tip)}</p>`:''}${mark&&(mark[0]==='bad'||mark[0]==='warn')?`<p class="notice ${mark[0]}" role="status">${escText(mark[1])}</p>`:''}${canGroup?`<button type="button" class="text-button" data-hero-group="${inGroup?'out':'in'}">${inGroup?'Take it out of the Intake':'Make it part of the Intake'}</button>`:''}</div>${off?`<button type="button" class="icon-button" data-hero-remove aria-label="${escText(off.getAttribute('aria-label')||'Remove')}" title="Remove">×</button>`:''}</div>`;box.hidden=false;if(box.dataset.html!==html){box.innerHTML=html;window.DeckPartPicker?.dress?.(box);box.dataset.html=html;}}
   const escText=v=>String(v??'').replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
   // + Add to …: a small tile closing each family in the rail. Chassis always has one (position sensing: a Pinpoint and its
   // pods, odometry pods, an OTOS); a moving mechanism has one while it or a part of it is open (a mechanism riding on it).
@@ -5424,7 +5405,7 @@ r.sensorPlace=sp;
     if(!picking&&!keys.has(garagePick))garagePick=items[0]?.key||null;if(garage.looked!==garagePick){garage.looked=garagePick;mechPreview?.reveal?.();findOpened(garagePick);itemGlow();}if(garagePick&&garagePick!=='picker'&&project.garageTile!==garagePick){project.garageTile=garagePick;clearTimeout(garage.saving);garage.saving=setTimeout(save,400);}
     const now=picking?{key:'picker',el:$('#mech-picker'),title:'Add a mechanism',icon:'part',tint:'part'}:items.find(i=>i.key===garagePick),rail=$('#mech-rail'),folded=new Set(project.railFolded||[]),parents=new Set(items.map(i=>i.parent).filter(Boolean)),under=i=>{let x=i;for(let n=0;n<8&&x?.parent;n++){if(folded.has(x.parent))return true;x=items.find(y=>y.key===x.parent);}return false;},html=items.map(i=>{if(under(i))return '';const line=i.line?i.line():garageLine(i.sub===undefined?i.el:i.el.querySelectorAll('.sim-mech-sub')[i.sub]||i.el);const [st,why]=tileState(i,items,checks),fam=parents.has(i.key),drag=GROUPABLE.test(i.key);
       const deep=i.parent&&items.find(x=>x.key===i.parent)?.parent;
-      const tile=`<button type="button" class="sim-tile${i.parent?' sim-tile-sub':''}${deep?' sim-tile-sub2':''}${fam?' sim-tile-parent':''}" data-garage="${escText(i.key)}" aria-pressed="${i.key===garagePick&&!picking}"${i.key===garagePick&&!picking&&railSelected?' data-selected':''}${drag?' draggable="true"':''}${st?` data-state="${st}" title="${escText(why)}"`:''}><span class="sim-tile-icon">${garageArt(i)}</span><span class="sim-tile-text"><b>${escText(i.title)}</b><small>${line}</small></span></button>`;
+      const tile=`<button type="button" class="sim-tile${i.parent?' sim-tile-sub':''}${deep?' sim-tile-sub2':''}${fam?' sim-tile-parent':''}" data-garage="${escText(i.key)}" aria-pressed="${i.key===garagePick&&!picking}"${i.key===garagePick&&!picking&&railSelected?' data-selected':''}${drag?' draggable="true"':''}${st?` data-state="${st}" title="${escText(why)}"`:''}><span class="sim-tile-icon">${garageArt(i)}</span><span class="sim-tile-text"><b>${escText(i.title)}</b>${line?`<small>${line}</small>`:''}</span></button>`;
       return `${addTileBefore(i,items)}${fam?`<div class="sim-tile-fam${i.parent?' sim-tile-fam-sub':''}">${tile}<button type="button" class="sim-tile-fold" data-garage-fold="${escText(i.key)}" aria-expanded="${!folded.has(i.key)}" aria-label="${folded.has(i.key)?'Show':'Hide'} the parts of ${escText(i.title)}" title="${folded.has(i.key)?'Show':'Hide'} its parts"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#glyph-caret-down"/></svg></button></div>`:tile}`;}).join('');
     const tail=addTileBefore(null,items),full=html+tail;if(rail.dataset.html!==full){
       const focused=rail.contains(document.activeElement)?document.activeElement:null;
@@ -5621,8 +5602,8 @@ r.sensorPlace=sp;
   helpButton.onclick=()=>showHelp(helpPop.hidden);helpClose.onclick=()=>{showHelp(false);helpButton.focus();};
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!helpPop.hidden){e.stopPropagation();showHelp(false);if(helpPop.contains(document.activeElement))helpButton.focus();}},true);
   document.addEventListener('pointerdown',e=>{if(!helpPop.hidden&&!helpPop.contains(e.target)&&!helpButton.contains(e.target))showHelp(false);});
-  const runPanel=$('#sim-panel-run'),runChildren=[...runPanel.children],timers=runPanel.querySelector('.sim-grid3'),clock=$('#sim-practice-clock'),programButtons=$('[data-program]').parentElement;
-  const programNodes=[programButtons,$('#sim-source-box')],outputNodes=runChildren.filter(n=>n.matches('.sim-log,.sim-credit'));
+  const runPanel=$('#sim-panel-run'),runChildren=[...runPanel.children],timers=runPanel.querySelector('.sim-grid3'),clock=$('#sim-practice-clock');
+  const outputNodes=runChildren.filter(n=>n.matches('.sim-log'));
   const timing=document.createElement('section');timing.id='sim-run-timing';timing.className='sim-run-timing';timing.hidden=true;timing.setAttribute('aria-label','Practice timing');
   // Run & review runs the practice from a column beside the field: clock, mode and Run stay in
   // view, and the period lengths and live readout scroll under them on short screens. Both
@@ -5670,7 +5651,7 @@ r.sensorPlace=sp;
     try{const file=await api.simFile('robot-log-open');if(!file)return;robotLog.data=window.DeckRobotLog.parse(file,{origin:$('#sim-log-origin').value});robotLog.name=file.name;drawRobotLog();status.textContent=robotLog.data.others.length?`Also in this log: ${robotLog.data.others.slice(0,4).join(', ')}.`:'';}catch(e){status.textContent=e.message;}};
   compareBox.querySelector('#sim-log-clear').onclick=()=>{robotLog.data=null;drawRobotLog();$('#sim-log-result').replaceChildren();$('#sim-log-clear').hidden=true;};
   compareBox.querySelector('#sim-log-origin').onchange=()=>{if(robotLog.data?.format==='csv')compareBox.querySelector('#sim-log-status').textContent='Open the CSV again to use these coordinates.';};
-  const logNodes=[Object.assign(document.createElement('h3'),{textContent:'Run log'}),Object.assign(document.createElement('p'),{className:'hint',textContent:'The last run with every value, in the WPILOG format FTC and FRC log viewers read.'}),logButton,logStatus];
+  const logNodes=[logButton,logStatus];
   // Run videos, filmed by a camera of their own rather than from the window: 2D looks straight down at the whole
   // field; 3D follows the robot and turns to the goal while it shoots, with the whole field in a corner. Record
   // beside Run films the next run (or the one playing) with the camera of the view on screen, 2D or 3D. When the
@@ -5845,12 +5826,12 @@ r.sensorPlace=sp;
     b.append(Object.assign(document.createElement('span'),{className:'sim-diag-title',textContent:title}),Object.assign(document.createElement('strong'),{className:'sim-diag-value'}));diagPick.append(b);}
   const showDiag=view=>{pressedIn(diagPick,'diagview',view);for(const [key,{nodes}] of Object.entries(diagViews))for(const n of nodes)n.hidden=key!==view;};
   for(const b of diagPick.querySelectorAll('[data-diagview]'))b.onclick=()=>showDiag(b.dataset.diagview);showDiag('checks');
-  // Code has what Run plays; Log has the run's output and saving the last run. The files to save, with the on-robot
+  // Code has the exported autonomous; Log has the run's output and saving the last run. The files to save, with the on-robot
   // checklist, are Export's (its own app view).
   const exportCard=(id,title,nodes)=>{const c=Object.assign(document.createElement('section'),{id,className:'sim-export-card'});if(title)c.append(Object.assign(document.createElement('h3'),{textContent:title}));c.append(...nodes.filter(Boolean));return c;};
   const saveTiles=Object.assign(document.createElement('div'),{className:'sim-save-tiles'});// (Videos of a run are made in the Video editor tab, not here.)
   saveTiles.append(exportCard('sim-run-log-tile','',logNodes));
-  const codeNodes=[$('#sim-program-note'),Object.assign(document.createElement('p'),{id:'sim-code-error',className:'hint'}),Object.assign(document.createElement('ol'),{id:'sim-code-lines',className:'sim-code-lines',ariaLabel:'The autonomous code'}),exportCard('sim-run-program','What Run plays',programNodes)];
+  const codeNodes=[$('#sim-program-note'),Object.assign(document.createElement('p'),{id:'sim-code-error',className:'hint'}),Object.assign(document.createElement('ol'),{id:'sim-code-lines',className:'sim-code-lines',ariaLabel:'The autonomous code'})];
   const logNodesAll=[...outputNodes.filter(n=>n.matches('.sim-log')),exportCard('sim-run-save','Save this run',[saveTiles]),...outputNodes.filter(n=>!n.matches('.sim-log'))];
   if(exportRoot){
     const buttons=$('.sim-export-buttons'),formats=$('#sim-export-formats'),ready=$('#sim-export-ready'),result=$('#sim-export-status');
@@ -5867,6 +5848,8 @@ r.sensorPlace=sp;
   replayBox.append(dataBox);
   runViews=settingsViews(runPanel,[['Code',codeNodes],['Results',[resultsReady,replayBox,$('#sim-run-analysis'),graphsBox,compareBox]],['Log',logNodesAll]]);
   runViews.panes[0].pane.classList.add('sim-code-page');runViews.panes[0].button.addEventListener('click',()=>{code.shown=-1;codeView();});
+  // A hidden list has no height to scroll in (and loses its scroll): bring the current step back into view whenever it is laid out again.
+  new ResizeObserver(()=>{if($('#sim-code-lines').clientHeight){code.shown=-1;codeView();}}).observe($('#sim-code-lines'));
   // The route checks live in the run column, under the autonomous and teleop periods: a card with their count, and the list.
   {const box=Object.assign(document.createElement('section'),{id:'sim-run-checks',className:'sim-run-checks'});box.setAttribute('aria-label','Route checks');box.append(diagPick,...diagViews.checks.nodes);timing.append(box);}codeView();
   const obstacleStep=$('#sim-obstacle-step');$('#sim-zone-editor').hidden=true;const obstacleHelp=document.createElement('p');obstacleHelp.className='hint';obstacleHelp.textContent='Drag an existing obstacle to move it. Double-click it to edit its dimensions and corners, then press Done to save.';obstacleStep.append(obstacleHelp);

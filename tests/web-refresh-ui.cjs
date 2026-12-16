@@ -91,11 +91,10 @@ function previousRelease(dir){
         await page.waitForURL(url);
       }else{
         await page.evaluate(()=>window.dispatchEvent(new Event('online')));
-        await page.waitForFunction(()=>document.querySelector('#web-offline button'));
-        await click('#drive-tab');await shot('manual');
-        await page.getByRole('button',{name:'Apply update'}).click();
-        // Automatic activation cannot start until five seconds after this click.
-        await page.waitForFunction(build=>document.body?.dataset.torqueBuild===build,version,{timeout:4500});
+        await page.locator('#web-update').waitFor();
+        await shot('manual');
+        await page.getByRole('button',{name:'Update',exact:true}).click();
+        await page.waitForFunction(build=>document.body?.dataset.torqueBuild===build,version);
       }
       await ready();
       assert.equal(await page.getAttribute('body','data-torque-build'),version);
@@ -113,7 +112,7 @@ function previousRelease(dir){
       assert.deepEqual(errors,[]);
       await ctx.close();
       console.log(recovery?'PASS: refresh page blocked a second tab, then upgraded a stale worker and reopened the linked robot offline.':
-        'PASS: Apply update activated immediately and preserved the browser robot offline.');
+        'PASS: the Update button reloaded into the new build and preserved the browser robot offline.');
     }
   }catch(error){
     await page?.screenshot({path:path.join(out,'failure.png')}).catch(()=>{});

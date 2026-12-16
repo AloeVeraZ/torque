@@ -171,6 +171,7 @@ export function setupBrowserUI({app}){
   $('#drive-practice').textContent='Live FTC driving needs a Driver Station. Use Simulate to practice with a controller.';
   $('#recent-empty').textContent='Robot pages you open will appear here.';
   $('#robot-discovery').hidden=true;
+  $('#theme-cycle').insertAdjacentHTML('afterend','<button id="web-update" type="button" class="primary" hidden>Update</button>');
   for(const s of ['#refresh-wifi','#system-wifi','#wifi-list','#update-channel-label','.update-channels','#update-ready'])$(s).hidden=true;
   $('#menu-updates').closest('.menu-group').setAttribute('aria-label','Help');
   $('#menu-updates').remove();

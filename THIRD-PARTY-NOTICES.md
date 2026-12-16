@@ -77,10 +77,16 @@ Torque bundles a tessellated copy at its original scale for offline rendering. T
 
 ## What is not included
 
-The official FIRST field CAD, the NYC FIRST A301 Swechanum chassis model and the BIOBUZZ field
-mesh are not shipped. Without them the simulator draws fields from DSIM's own code-drawn layouts
-and the real physics outlines. You can still import your own STEP robot model, which stays on your
-computer.
+The official DECODE field CAD and the NYC FIRST A301 Swechanum chassis model are not shipped.
+Desktop releases also leave out the BIOBUZZ field mesh; without it the simulator draws the field
+from DSIM's own code-built layout and the real physics outlines. You can still import your own STEP
+robot model, which stays on your computer.
+
+The Torque website ships the BIOBUZZ field and scoring-element meshes (`vendor/models/biobuzz/`), at
+the owner's decision. They are DSIM's meshes, derived from FIRST's official BIOBUZZ field STEP
+(v26-27.2, 2026-09-15); source, hashes and terms are in `ui/assets/fields/NOTICES.md`
+(`vendor/licenses/FIELD-CAD-NOTICES.md` on the website). The field design and CAD are FIRST's work;
+Torque asserts no licence or redistribution permission for them.
 
 One CAD model is shipped, at the owner's decision: the Starter Mecanum, a simplified visual model
 prepared from goBILDA's Strafer chassis kit CAD (with goBILDA's 96 mm and 140 mm mecanum wheels,

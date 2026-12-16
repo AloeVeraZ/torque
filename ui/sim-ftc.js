@@ -2759,7 +2759,7 @@ ${flywheels.length&&velocity?`
   function checklist({mechanisms=null,actions=[]}={}){
     return [
       {status:'verified',label:'Compiles',detail:'Torque’s export check compiles OnBot Java and TeamCode output against FTC SDK 12.0.0 (tools/simulation/check-ftc-sdk.cjs).'},
-      {status:'verified',label:'Runs in simulation',detail:'Run & review → Code → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics.'},
+      {status:'verified',label:'Runs in simulation',detail:'Run & review → Code shows this file and highlights each line as the simulated robot drives the route.'},
       {status:'team',label:'Hardware names',detail:'Motor, IMU and sensor names, motor directions and IMU mounting must match your Control Hub configuration. Send to robot checks the names against it.'},
       {status:'calibration',label:'Calibration',detail:'Wheel travel, pod offsets and the generated gains are starting values. Check them on your robot.'},
       {status:'team',label:'Actions',detail:actions.length?(mechanisms?'Mechanisms.java drives the intake and shooter set up in Torque. Run the check TeleOp first: it tests every device, its direction, servo positions and flywheel speed. Other actions need code in RobotActions.java.':'Write the code for each action in RobotActions.java; until then they finish at once.'):'No actions in this route.'},

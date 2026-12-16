@@ -53,7 +53,7 @@ function previousSite(dir){
   try{
     previousSite(temp);
     fs.mkdirSync(out,{recursive:true});
-    server=serve(()=>root,0,{desktopKit:true});
+    server=serve(()=>root,0);
     await once(server,'listening');
     const origin='http://127.0.0.1:'+server.address().port;
     const url=origin+'/torque/';

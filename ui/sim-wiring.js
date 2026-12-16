@@ -144,7 +144,7 @@
     return groups.map(g=>{const title=g[0].label.replace(/ drive motor$/,'').replace(/, motor 1$/,'').replace(/ drive$/,''),module=g.length>1;
       // Where it is: inches forward and left of the robot's centre, found in the CAD or typed.
       const k=g[0].key.replace(/^robot\./,''),p=st.project?.robot?.wheelPos?.[k],num=(axis,label)=>`<label>${label}<input type="number" step="0.25" min="-36" max="36" data-slider="off" data-wheel-pos="${esc(k)}" data-wheel-axis="${axis}" value="${p?esc(+(+p[axis]).toFixed(2)):''}"></label>`;
-      const pos=`<div class="sim-chassis-pos">${num('x','Forward · in')}${num('y','Left · in')}<small>${p?`${Math.hypot(p.x,p.y).toFixed(2)} in from the middle of the chassis${p.from==='cad'?' · from the CAD':''}${p.r?` · ${(2*p.r).toFixed(2)} in wheel`:''}`:'Not placed yet'}</small></div>`;
+      const pos=`<div class="sim-chassis-pos">${num('x','Forward · in')}${num('y','Left · in')}${(t=>t?`<small>${t}</small>`:'')(p?[p.from==='cad'&&'From the CAD',p.r&&`${(2*p.r).toFixed(2)} in wheel`].filter(Boolean).join(' · '):'Not placed yet')}</div>`;
       return `<div class="sim-chassis-module" data-module="${esc(k)}" data-module-title="${esc(title)} ${module?'module':'wheel'}"><div class="sim-chassis-module-head"><b>${esc(title)} ${module?'module':'wheel'}</b></div>${actions(placeBtn(k,title,opts))}${saidLine(k,opts)}${pos}</div>`;}).join('');}
   // What tells the chassis where it is, each an item of its own like a wheel's: an odometry pod on a motor port's encoder
   // input, a goBILDA Pinpoint (the board, then its odometry pod 1 and pod 2 under it) or an OTOS.
