@@ -12,4 +12,6 @@ ui/assets/robots/*.glb
 # never committed or packaged (see THIRD-PARTY-NOTICES.md).
 ui/assets/fields/*.glb.gz
 ui/assets/robots/*.glb.gz
+# The Starter Mecanum kit ships with the website at the owner's decision (ui/assets/robots/NOTICES.md).
+!ui/assets/robots/strafer.glb.gz
 ui/assets/robots/*.deck.gz
