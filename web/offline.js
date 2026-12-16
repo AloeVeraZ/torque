@@ -55,12 +55,14 @@ function render(){
     const note=document.querySelector(selector);
     if(note)note.textContent=status;
   }
-  // The bar's Update button (web/screen.js) shows once a newer build is fully cached.
+  // The bar's button (web/screen.js): green while this is the newest build, red once a newer one is fully cached.
   const button=document.querySelector('#web-update');
   if(!button)return;
-  button.hidden=!(stale||!checking&&registration?.waiting);
+  const ready=stale||!checking&&!!registration?.waiting;
+  button.textContent=ready?'Update':'Up to date';
+  button.className=ready?'primary danger':'primary';
   button.disabled=updating;
-  button.onclick=update;
+  button.onclick=ready?update:()=>void check().then(result=>window.toast?.(result.message));
 }
 function show(message){
   status=message;

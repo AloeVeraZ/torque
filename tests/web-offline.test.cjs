@@ -223,24 +223,24 @@ test('online, visible, restored and periodic checks share one update request at 
   assert.equal(updates,5);
 });
 
-test('Update shows only for a waiting build, saves before reloading and every tab reloads on a real takeover',async()=>{
+test('Update turns red only for a waiting build, saves before reloading and every tab reloads on a real takeover',async()=>{
   const {offline,notes,registration,navigator,window,location}=browser();
   const settle=()=>new Promise(resolve=>setTimeout(resolve,450));
   const button=notes['#web-update']={};
   await offline.start();
-  assert.equal(button.hidden,true);
+  assert.equal(button.textContent,'Up to date');assert.equal(button.className,'primary');
   // A first install's claim is not an update.
   navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
   assert.equal(location.reloads,0);
   // Another tab's update leaves a temporary session alone until its student presses Update.
   window.TorqueTemporary={};
   navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
-  assert.equal(location.reloads,0);assert.equal(button.hidden,false);
+  assert.equal(location.reloads,0);assert.equal(button.textContent,'Update');assert.equal(button.className,'primary danger');
   delete window.TorqueTemporary;
   let asked=0;
   registration.waiting={postMessage(type,[port]){assert.equal(type,'torque-update');asked++;port.close();}};
   await offline.check();
-  assert.equal(button.hidden,false);
+  assert.equal(button.textContent,'Update');
   assert.equal(notes['#web-cache-note'].textContent,'Ready offline');
   // Opt out: Cancel changes nothing.
   window.TorqueTemporary={};window.answer=false;
@@ -255,7 +255,7 @@ test('Update shows only for a waiting build, saves before reloading and every ta
   navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
   assert.equal(location.reloads,0);assert.equal(flushes,1);
   registration.waiting=null;offline.render();
-  assert.equal(button.hidden,false);assert.equal(button.disabled,false);
+  assert.equal(button.textContent,'Update');assert.equal(button.disabled,false);
   window.TorqueWorkspace={dirty:true,async flush(){flushes++;this.dirty=false;}};
   button.onclick();await settle();
   assert.equal(location.reloads,1);assert.equal(flushes,2);

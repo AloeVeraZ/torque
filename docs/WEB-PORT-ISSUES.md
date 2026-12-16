@@ -44,7 +44,7 @@ Torque explains permission failures when you connect a Hub, programmer or camera
 ### Chrome still shows the solid plate
 
 If Setup lists Debug, Axon Programmer, SWYFT Programmer and Servo Test across
-the top instead of a **Robot tools** button, press **Update** in the bar if it shows.
+the top instead of a **Robot tools** button, press **Update** in the bar when it is red.
 The server can be current while Chrome still runs a previous offline copy.
 
 1. Wait for **Saved automatically** and let any folder writes finish.
