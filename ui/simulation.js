@@ -13,7 +13,7 @@ window.DeckSimulation={create(root,views){
   const roots=[root,calRoot,setupRoot,exportRoot].filter(Boolean),$=selector=>{for(const r of roots){const n=r.querySelector(selector);if(n)return n;}return null;},$$=selector=>roots.flatMap(r=>[...r.querySelectorAll(selector)]),ns='http://www.w3.org/2000/svg';
   const KEY='deck-simulation-project-v2',OLD_KEY='deck-simulation-project-v1',finite=n=>typeof n==='number'&&Number.isFinite(n);
   // Chassis only for now (DeckMechanismTypes.CHASSIS_ONLY): nothing in Setup adds a mechanism.
-  const chassisOnly=()=>!!window.DeckMechanismTypes?.CHASSIS_ONLY,CHASSIS_ONLY_SAY=window.DeckMechanismTypes.PREVIEW_MESSAGE,CHASSIS_ONLY_CAL='<h2>No mechanisms to calibrate</h2><p class="hint">'+CHASSIS_ONLY_SAY+' Calibrate the chassis in Calibrate → Robot → Chassis tuning.</p>';
+  const chassisOnly=()=>!!window.DeckMechanismTypes?.CHASSIS_ONLY,CHASSIS_ONLY_SAY='Torque sets up the chassis only for now.',CHASSIS_ONLY_CAL='<h2>No mechanisms to calibrate</h2><p class="hint">'+CHASSIS_ONLY_SAY+' Calibrate the chassis in Calibrate → Robot → Chassis tuning.</p>';
   const C=window.DeckSimConfig,MECH=window.DeckMechanisms,GAMES={empty:'Empty field',biobuzz:'BIOBUZZ'},STYLES={spline:'Smooth curves',sharp:'Straight lines'};
   const EXAMPLE=`import deck.pathing.DeckFollower;
 import deck.sim.DeckAutonomous;
@@ -248,7 +248,7 @@ public class MyAuto implements DeckAutonomous {
   let bgRunCache=null,bgRunBusy=null,bgRunShown=false,bgRunWait=null,watchedRun=false;// watchedRun: the timeline holds a run that was started with Run and driven live
   let replayTimer=0;// the Pause button's replay of the recording (a requestAnimationFrame id), 0 when it is not playing
   let runData=null,liveFrame=null,reportKey='',lastReport=null,estimateTimer=0,estimateSeq=0;const estimates=new Map();
-  // Run & review's side views (Results, Program and log) and the Results parts shown before and after a run.
+  // Run & review's side views (Code, Results, Log) and the Results parts shown before and after a run.
   let runViews=null,resultsReady=null,replayBox=null,reportShown=-1;
   // Export (its own app view) shows, and which of its tabs.
   let exporting=false,exportTab='auto',autoExportPicked=false;const exportSub={auto:'send',teleop:'controls'};
@@ -412,8 +412,8 @@ public class MyAuto implements DeckAutonomous {
       <div data-panel="run" id="sim-panel-run" role="tabpanel" aria-labelledby="sim-tab-run" hidden>${segmented('practice',{autonomous:'Autonomous',teleop:'TeleOp',match:'Full match'},'Practice mode')}
         <div class="sim-grid3"><div><label for="sim-auto-seconds">Auto</label><input id="sim-auto-seconds" type="number" min="0.1" step="any" data-slider-min="1" data-slider-max="120" data-slider-step="1"></div><div><label for="sim-transition-seconds">Transition</label><input id="sim-transition-seconds" type="number" min="0" step="any" data-slider-max="60" data-slider-step="1"></div><div><label for="sim-teleop-seconds">Teleop</label><input id="sim-teleop-seconds" type="number" min="0.1" step="any" data-slider-min="1" data-slider-max="300" data-slider-step="1"></div></div><div id="sim-practice-clock" class="sim-practice-clock" role="timer" aria-live="off"><span id="sim-practice-phase">Ready</span><strong id="sim-practice-time">0:30</strong></div>
         <p class="hint" id="sim-run-readiness"></p><button id="sim-run-sensors" type="button" class="secondary" hidden>Choose position sensing</button><button id="sim-run-plan" type="button" class="secondary" hidden>Go to Path planning</button><p class="hint" id="sim-practice-help"></p>
-        ${segmented('program',{route:'Planned route',opmode:'OnBot Java export',source:'Java program'},'Program')}<p id="sim-program-note" class="hint"></p><pre id="sim-program-preview" class="sim-program-preview"></pre>
-        <div class="sim-run-row"><button id="sim-run" class="primary" type="button">Run</button><button id="sim-pause" class="secondary sim-pause" type="button" aria-label="Pause" title="Pause" disabled></button><label class="sr-only" for="sim-speed">Speed</label><select id="sim-speed">${options({'0.25':'0.25×','0.5':'0.5×','1':'1×','2':'2×','4':'4×'},'1')}</select><button id="sim-record" class="secondary sim-record" type="button" aria-pressed="false" title="Film the next run from the view on screen, in 2D or 3D">Record</button></div>
+        ${segmented('program',{route:'Planned route',opmode:'OnBot Java export',source:'Java program'},'Program')}<p id="sim-program-note" class="hint"></p>
+        <div class="sim-run-row"><button id="sim-run" class="primary" type="button">Run</button><button id="sim-pause" class="secondary sim-pause" type="button" aria-label="Pause" title="Pause" disabled></button><button type="button" id="sim-next-step" class="secondary" title="Run to the start of the next line of the code, then pause" disabled>Next step</button><label class="sr-only" for="sim-speed">Speed</label><select id="sim-speed">${options({'0.25':'0.25×','0.5':'0.5×','1':'1×','2':'2×','4':'4×'},'1')}</select><button id="sim-record" class="secondary sim-record" type="button" aria-pressed="false" title="Film the next run from the view on screen, in 2D or 3D">Record</button></div>
         <p id="sim-run-status" role="status"></p><section id="sim-run-analysis" class="sim-run-analysis" hidden><h3>Run report</h3><div id="sim-run-report" class="sim-run-report"></div></section><div id="sim-error" class="sim-error" role="alert" hidden></div>
         <div id="sim-source-box" hidden><div class="button-row"><button id="sim-java-open" class="secondary" type="button">Open .java…</button>${api.web?'<button id="sim-java-save" class="secondary" type="button">Save .java…</button>':''}<button id="sim-java-example" class="secondary" type="button">Example</button></div>
           ${api.web?'<div id="sim-java-note" role="status"></div>':''}<label for="sim-source" id="sim-source-name">Program</label><textarea id="sim-source" spellcheck="false" wrap="off"></textarea></div>
@@ -591,7 +591,7 @@ public class MyAuto implements DeckAutonomous {
     if(message.type==='run')runEvent(message);
     else if(message.type==='practice')practicePanel(message);
     else if(message.type==='optimize'&&optimizing&&optimize.layoutId===L().id)status('#sim-plan-status',`Test-driving option ${message.index+1} of ${message.total}…`);
-    else if(message.type==='log'){logLines.push(...message.lines);logLines=logLines.slice(-200);$('#sim-log').textContent=logLines.join('\n');outputSummary();}
+    else if(message.type==='log'){logLines.push(...message.lines);logLines=logLines.slice(-200);$('#sim-log').textContent=logLines.join('\n');}
     else if(message.type==='cad-progress')importProgress=message;
     else if(message.type==='host-exit'){info=null;frame=null;runState='idle';if(message.error)status('#sim-run-status',message.error);transport();}
   });
@@ -604,9 +604,7 @@ public class MyAuto implements DeckAutonomous {
   // Adds a frame's position to a trail, which starts again after a jump (a reset); returns the trail.
   function trailAdd(list,f){let last=list.at(-1);const t=f.truth;if(last&&Math.hypot(last.x-t.x,last.y-t.y)>12){list=[];last=null;}if(!last||Math.hypot(last.x-t.x,last.y-t.y)>.4||(f.estimate&&!last.e))list.push({x:t.x,y:t.y,e:f.estimate?{x:f.estimate.x,y:f.estimate.y}:null});if(list.length>3000)list.splice(0,1000);return list;}
   function trailPoint(f){trail=trailAdd(trail,f);}
-  function appendRunLog(line){logLines.push(line);logLines=logLines.slice(-200);$('#sim-log').textContent=logLines.join('\n');outputSummary();}
-  // Diagnostics' Run output card: how much the last run printed.
-  function outputSummary(){const value=$('[data-diagview=output] .sim-diag-value');if(!value)return;const text=logLines.length?`${logLines.length} line${logLines.length===1?'':'s'}`:'No run yet';if(value.textContent!==text)value.textContent=text;}
+  function appendRunLog(line){logLines.push(line);logLines=logLines.slice(-200);$('#sim-log').textContent=logLines.join('\n');}
   // How a run ended, in one sentence, for the status line and Run output alike.
   function finishedText(r){if(!r||!Number.isFinite(r.time))return 'Finished.';const last=L().pins.at(-1);let text=`Finished in ${r.time.toFixed(2)} s.`;
     if(last&&['route','timed'].includes(r.kind))text+=` Ended ${Math.hypot(r.truth.x-last.x,r.truth.y-last.y).toFixed(2)} in from the last path’s end point.${r.kind==='timed'?' A timed drive cannot measure where it is.':''}`;
@@ -778,13 +776,14 @@ public class MyAuto implements DeckAutonomous {
     if(project.view!=='3d')drawRun();transport();
   }
   const needsRuntime=()=>api.web&&project.practice.mode!=='teleop'&&project.program.kind!=='route';
-  const runtimeNote='To run in the browser, choose Program and log → Planned route. Java files can be edited and exported here.';
+  const runtimeNote='To run in the browser, choose Code → Planned route. Java files can be edited and exported here.';
   function transport(){
     videoCheck?.();
     $('#sim-play').textContent=frame?.playing?'Pause':'Play';{const going=!!replayTimer||runState==='running'&&!!liveFrame?.playing&&(!runData||runData.live()),paused=!going,b=$('#sim-pause'),label=going?'Pause':runState==='running'?'Resume':runData&&!runData.live()&&runData.cursor()<runData.duration()-.03?'Play from here':'Play the run again';if(b.dataset.icon!==label){b.dataset.icon=label;b.innerHTML=`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${paused?'play':'pause'}"/></svg>`;b.setAttribute('aria-label',label);b.title=label;}}
     for(const id of ['#sim-play','#sim-stop','#sim-reset','#sim-speed'])$(id).disabled=!native;
     $('#sim-play').disabled=!native||(!frame?.practice&&runState!=='running')||frame?.practice?.phase==='finished';$('#sim-pause').disabled=!native||runState!=='running'&&!(runData?.frames().length>1);
     $('#sim-run').disabled=!native||needsRuntime()||runState==='starting'||optimizing;$('#sim-optimize').disabled=!native||optimizing;
+    codeView();$('#sim-next-step').disabled=!native||project.program.kind==='source'||!code.steps.length||runState!=='running'&&!(runData?.frames().length>1);
     runReadiness();
   }
   // What Run will do, under Run: the sensors it follows the route with, or what is missing first. Route checks call it too.
@@ -796,9 +795,9 @@ public class MyAuto implements DeckAutonomous {
     else if(blocked)$('#sim-run-readiness').textContent=`The route cannot run yet. ${blocked.pin!==null?`Fix path ${blocked.pin+1}`:'Fix the problem'} in Path planning.`;
     // A route with yellow paths runs: say so, and what will happen.
     else if(!teleop&&L().route?.unclear?.length)$('#sim-run-readiness').textContent=`${unclearPaths()} ${L().route.unclear.length>1?'run':'runs'} into something. Move the yellow endpoints to avoid collisions.`;
-    // What Run plays is chosen under Program and log, so the Run column says when it is not the planned route.
+    // What Run plays is chosen under Code, so the Run column says when it is not the planned route.
     if(needsRuntime())$('#sim-run-readiness').textContent=runtimeNote;
-    else if(!teleop&&project.program.kind!=='route')$('#sim-run-readiness').textContent+=` Run plays ${project.program.kind==='opmode'?'the OnBot Java export':'your Java program'}. To change that, go to Program and log → What Run plays.`;
+    else if(!teleop&&project.program.kind!=='route')$('#sim-run-readiness').textContent+=` Run plays ${project.program.kind==='opmode'?'the OnBot Java export':'your Java program'}. To change that, go to Code → What Run plays.`;
     // Only something to act on shows in the Run column: no route, a route to fix, or a program other than the route.
     $('#sim-run-readiness').classList.toggle('sim-routine',!noRoute&&!blocked&&(teleop||project.program.kind==='route'&&!L().route?.unclear?.length));
     resultsPanel();
@@ -811,10 +810,10 @@ public class MyAuto implements DeckAutonomous {
     const frames=runData.frames(),end=[...frames].reverse().find(f=>f.result)?.result,m=frames.at(-1)?.mechanisms,key=JSON.stringify([runAttempt,frames[0]?.time,end?.time,end?.reason,m?.score,m?.landed,m?.shots]);if(key===reportKey)return;reportKey=key;
     const report=lastReport=window.DeckSimReport.build(frames,{pins:L().pins,defaultPower:project.tuning.maxPathSpeed,autoSeconds:project.practice.mode==='teleop'?null:project.practice.autoSeconds,optimized:!!L().tested?.length,whole:project.practice.mode==='teleop'});
     if(reportShown!==runAttempt)reviewLeg=null;
-    window.DeckSimReport.render($('#sim-run-report'),report,{onEdit:editPath,onSeek:t=>runData.seek(t),onExport:()=>{exportSelect('auto');exportSubSelect('auto',setupConn&&!!setupConn.mm===(project.controller==='motionmodule')?'send':'files');void api.page?.('export');},onOutput:()=>{showDiag('output');$('#sim-run-checks').scrollIntoView({block:'nearest'});},onSetting:openSetting,
+    window.DeckSimReport.render($('#sim-run-report'),report,{onEdit:editPath,onSeek:t=>runData.seek(t),onExport:()=>{exportSelect('auto');exportSubSelect('auto',setupConn&&!!setupConn.mm===(project.controller==='motionmodule')?'send':'files');void api.page?.('export');},onOutput:()=>showRunView(2),onSetting:openSetting,
       selected:reviewLeg?.index??null,onSelect:leg=>{const changed=reviewLeg?.pin!==leg.pin;reviewLeg={index:leg.index,pin:leg.pin};if(changed)draw();}});
     // A new run's report: Results shows it from the top, or its tab is marked when another view is open.
-    videoTab();if(report&&reportShown!==runAttempt){reportShown=runAttempt;const results=runViews?.panes[0];if(runViews?.shown()===0)results.pane.scrollTop=0;else results?.button.classList.add('has-news');}
+    videoTab();if(report&&reportShown!==runAttempt){reportShown=runAttempt;const results=runViews?.panes[1];if(runViews?.shown()===1)results.pane.scrollTop=0;else results?.button.classList.add('has-news');}
     stageMarks();
   }
   // Route-check messages say "pin", the planner's word (and Run reads the number from it); the panels say path and end point.
@@ -845,6 +844,35 @@ public class MyAuto implements DeckAutonomous {
     requestAnimationFrame(()=>{el.scrollIntoView({block:'nearest'});el.focus();});
   }
   function showRunView(i){if(!runViews)return;runViews.choose(i);runViews.panes[i].pane.scrollTop=0;}
+  // Run & review → Code: the OnBot Java autonomous Torque exports, with the step the run is at highlighted and kept in
+  // view (DeckSimFtc.runSteps reads it from the frames, for the exported Java and the built-in follower alike). Pause,
+  // action and pin steps are marked as the places for the team's own mechanism code. A custom Java program shows in its
+  // own editor instead. stepFrom: the step Next step is running on from, live, until the next one starts.
+  const code={route:null,name:'',info:null,steps:[],items:[],first:null,count:-1,at:[],shown:-1};let stepFrom=null;
+  const frameAt=F=>{if(!F.length||!frame)return -1;if(runData.live())return F.length-1;let a=0,b=F.length-1;while(a<b){const m=(a+b+1)>>1;if(F[m].time<=frame.time+1e-9)a=m;else b=m-1;}return a;};
+  const esc=t=>t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  function codeView(){
+    const list=$('#sim-code-lines');if(!list)return;const own=project.program.kind==='source',route=own?null:L().route;list.hidden=own;
+    if(own)$('#sim-code-error').hidden=true;
+    else if(code.route!==route||code.name!==exportClass()||code.info!==info){Object.assign(code,{route,name:exportClass(),info,steps:[],first:null,count:-1,shown:-1});let text='',why='';
+      if(route&&info)try{const out=teamCode(route,true);text=out.source;code.steps=out.lines;}catch(e){why=e.message;}
+      else why=L().pins.length?'The code shows once the route is planned.':'Add a path in Path planning to see the code for it.';
+      const yours=new Set(code.steps.filter(s=>['start','pause','action','pin'].includes(s.kind)).map(s=>s.line));
+      // Comments are set apart; that is all the colouring the code needs to be read.
+      list.innerHTML=text.split('\n').map((t,i)=>{const c=/^\s*(\/\/|\/\*|\*)/.test(t)?0:t.indexOf(' // ');return `<li${yours.has(i+1)?' class="yours"':''}><span>${c<0?esc(t):`${esc(t.slice(0,c))}<i>${esc(t.slice(c))}</i>`}</span></li>`;}).join('');
+      code.items=[...list.children];const e=$('#sim-code-error');e.textContent=why;e.hidden=!why;}
+    if(own)return;const F=runData?.frames()||[];
+    if(code.first!==F[0]||code.count!==F.length){code.first=F[0];code.count=F.length;code.at=window.DeckSimFtc.runSteps(F,code.steps);}
+    const k=frameAt(F),step=k<0?0:code.at[k];
+    if(step!==code.shown&&code.steps[step]){code.items[code.steps[code.shown]?.line-1]?.removeAttribute('aria-current');const li=code.items[code.steps[step].line-1];li.setAttribute('aria-current','step');code.shown=list.clientHeight?step:-1;
+      // Kept in view a third of the way down the list, without scrolling the page.
+      if(li.offsetTop<list.scrollTop||li.offsetTop+li.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=li.offsetTop-list.clientHeight/3;}
+    // Next step, live: pause where the next step starts, and show its first frame.
+    if(stepFrom!==null&&k>=0&&step!==stepFrom){stepFrom=null;void call('pause').catch(()=>{});const j=code.at.indexOf(step);if(j>=0)runData.seek(F[j].time-F[0].time);}
+  }
+  function nextStep(){codeView();const F=runData.frames(),k=frameAt(F),from=k<0?0:code.at[k],j=code.at.findIndex((s,n)=>n>k&&s!==from);
+    if(j>=0){replayStop();if(runState==='running'&&liveFrame?.playing)void call('pause').catch(()=>{});runData.seek(F[j].time-F[0].time);return;}
+    if(runState==='running'){stepFrom=from;if(!liveFrame?.playing)void call('play').catch(e=>status('#sim-run-status',e.message));}}
   // Results before a run: what Run does in this practice mode and what this view will show. Once the run's clock
   // moves, the replay and graphs take its place, and the report joins them when the route ends.
   function resultsPanel(){
@@ -1761,8 +1789,8 @@ public class MyAuto implements DeckAutonomous {
   $('#sim-export-class').onchange=e=>{try{const v=e.target.value.trim();exporter.validName(v,project.export.packageName);if(v.length>60)throw Error('Use a class name of 60 characters or fewer.');if(project.layouts.some(l=>l!==L()&&(l.className||project.export.className)===v))throw Error(`Another route of this robot already exports as ${v}. Give this one its own name.`);L().className=e.target.value.trim();L().classAuto=false;save();exportRender();status('#sim-export-status','');}catch(err){status('#sim-export-status',err.message);}};
 
   // ------------------------------------------------------------------ run
-  function programPanel(){if(api.web)status('#sim-java-note','');pressed('program',project.program.kind);$('#sim-program-note').textContent=api.web&&project.program.kind!=='route'?runtimeNote:project.program.kind==='opmode'?'Run plays the same single-file OnBot Java export that Send to robot uploads, on a virtual Control Hub with simulated motors, encoders and IMU.':project.program.kind==='source'?'Run plays your own Java autonomous, written with Torque’s controller API. Compiler errors and println messages show in Run output, under the Run controls.':'Run drives your planned route with Torque’s controller. Each step below comes from your path and pin settings.';$('#sim-source-box').hidden=project.program.kind!=='source';$('#sim-source').value=project.program.source;$('#sim-source-name').textContent=project.program.name?`Program · ${project.program.name}`:'Program';
-    const box=$('#sim-program-preview');box.hidden=project.program.kind==='source';const route=L().route;box.textContent=route?exporter.legs(route).map((leg,i)=>`${i+1}. Path ${leg.path}: ${leg.power??route.defaultPower??project.tuning.maxPathSpeed} motor power${leg.rotate?' · '+leg.rotate:''}${leg.moving?.action?' · '+leg.moving.action+' while driving':''}${leg.turn!==null?' · then face '+field.round(leg.turn)+'°':''}${leg.wait?' · pause '+leg.wait+' s':''}${leg.action?' · '+leg.action:''}`).join('\n'):'Add pins in Path planning to make the autonomous steps.';
+  function programPanel(){if(api.web)status('#sim-java-note','');pressed('program',project.program.kind);$('#sim-program-note').textContent=api.web&&project.program.kind!=='route'?runtimeNote:project.program.kind==='opmode'?'Run plays the same single-file OnBot Java export that Send to robot uploads, on a virtual Control Hub with simulated motors, encoders and IMU.':project.program.kind==='source'?'Run plays your own Java autonomous, written with Torque’s controller API. Compiler errors and println messages show under Log.':`${api.web?'The browser':'Run'} drives the route with Torque’s built-in follower and steps through the same lines.`;$('#sim-source-box').hidden=project.program.kind!=='source';$('#sim-source').value=project.program.source;$('#sim-source-name').textContent=project.program.name?`Program · ${project.program.name}`:'Program';
+    codeView();
   }
   for(const b of $$('[data-program]'))b.onclick=()=>{project.program.kind=b.dataset.program;save();programPanel();transport();};
   $('#sim-source').oninput=e=>{project.program.source=e.target.value;if(api.web)status('#sim-java-note','');save();};
@@ -1778,8 +1806,8 @@ public class MyAuto implements DeckAutonomous {
   $('#sim-java-example').onclick=()=>{project.program={kind:'source',name:'MyAuto.java',source:EXAMPLE};save();programPanel();};
   $('#sim-java-open').onclick=async()=>{try{const file=await api.simFile('java-open');if(file){project.program={kind:'source',name:file.name,source:file.source};save();programPanel();}}catch(e){status('#sim-run-status',e.message);}};
   $('#sim-run').onclick=async()=>{
-    // Run shows Results, where the run is graphed and then reported; a Java program being edited under Program and log stays open.
-    if(!(project.program.kind==='source'&&runViews?.shown()===1))showRunView(0);
+    // Run shows Code, with the running line highlighted (a Java program being edited is in the same tab).
+    if(runViews?.shown()!==0)showRunView(0);
     const attempt=++runAttempt;$('#sim-error').hidden=true;status('#sim-run-status','Starting…');runState='starting';transport();
     try{
       await ready();if(attempt!==runAttempt)return;const edited=schedulePlan.pending();schedulePlan.cancel();const teleop=project.practice.mode==='teleop',needsRoute=['route','opmode'].includes(project.program.kind)&&!teleop;let route=L().route;
@@ -1854,6 +1882,7 @@ public class MyAuto implements DeckAutonomous {
   function clearRun(){replayStop();bgRunShown=false;replayLog=false;watchedRun=false;bgRunCache=null;runAttempt++;runState='idle';trail=[];frame=null;liveFrame=null;lastReport=null;reportKey='';reviewLeg=null;reportShown=-1;runData?.reset();$('#sim-run-report').replaceChildren();$('#sim-run-analysis').hidden=true;if(resultsReady)resultsReady.dataset.key='';$('#sim-error').hidden=true;status('#sim-run-status','');if(native&&info)void call('stop').catch(()=>{});if(!take){studio?.clear();studioRun=null;videoTab();}transport();}
   function stopRun(){replayStop();if(replayLog){replayLog=false;appendRunLog('You stopped the run.');}runAttempt++;runState='idle';status('#sim-run-status','Stopped. Press Run to start again.');transport();void call('stop').catch(e=>status('#sim-run-status',e.message));}
   $('#sim-stop').onclick=stopRun;
+  $('#sim-next-step').onclick=nextStep;
   $('#sim-reset').onclick=()=>{replayStop();if(bgRunShown)runData.seek(0);runAttempt++;runState='idle';trail=[];void call('reset').catch(e=>status('#sim-run-status',e.message));};
   $('#sim-speed').onchange=e=>void call('speed',Number(e.target.value)).catch(()=>{});
   const clockText=seconds=>`${Math.floor(Math.ceil(seconds)/60)}:${String(Math.ceil(seconds)%60).padStart(2,'0')}`;
@@ -2058,7 +2087,7 @@ public class MyAuto implements DeckAutonomous {
 
   // goBILDA's Strafer is a mecanum kit: a swerve is never drawn as one (DeckSimConfig.robot makes it the simple footprint).
   function swerveDrive(){return ['swerve','diffSwerve'].includes(C.familyOf(project.robot.drivetrain).family);}
-  function appearanceOptions(){const swerve=swerveDrive();for(const o of $('#sim-appearance').options)if(o.value==='strafer'){const missing=!builtins.has(o.value);o.disabled=missing||swerve;o.title=swerve?'The goBILDA Strafer is a mecanum kit, so a swerve robot is drawn as a simple footprint or from its own CAD.':'';o.textContent=o.textContent.replace(/ \(not included in this build\)$/,'')+(missing?' (not included in this build)':'');}}
+  function appearanceOptions(){const swerve=swerveDrive();for(const o of $('#sim-appearance').options)if(o.value==='strafer'){const missing=!builtins.has(o.value);o.disabled=missing||swerve;o.title=swerve?'The goBILDA Strafer is a mecanum kit, so a swerve robot is drawn as a simple footprint or from its own CAD.':'';o.textContent=o.textContent.replace(/ \(not loaded on this device yet\)$/,'')+(missing?' (not loaded on this device yet)':'');}}
   if(native&&typeof api.simFile==='function'){
     assetsReady=api.simFile('assets').then(a=>{builtins=new Set(a.robots);Object.assign(window.DeckFieldArt.available,a.fields);appearanceOptions();}).catch(()=>{});
     void assetsReady.then(placeModel);
@@ -3229,7 +3258,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
             const geometry=await M().builtin(data.bytes,data.meta);
             modelCache.set(identity,{id:identity,geometry,builtin,meta:data.meta});
           }).finally(()=>kitLoading.delete(identity)));
-          await kitLoading.get(identity);if(seq!==placeModel.seq)return;
+          modelUi();await kitLoading.get(identity);if(seq!==placeModel.seq)return;
         }
         model=modelCache.get(identity)||null;
         if(!model){
@@ -3291,7 +3320,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(api.web){
       const missing=!builtin&&!meta&&(oldStarter()||project.robot.appearance==='strafer');
       $('.sim-robot-cad').toggleAttribute('data-kit-missing',missing);
-      $('#sim-model-drop p').textContent=missing?'To show the original Starter Mecanum, use Import CAD… to choose strafer.glb.gz or open a Torque setup saved with its CAD.':'Drop a CAD file here.';
+      $('#sim-model-drop p').textContent=missing?(kitLoading.has('strafer')?'Loading the Starter Mecanum model…':'The Starter Mecanum model isn’t available on this device yet, so the robot uses its measurements.'):'Drop a CAD file here.';
     }
     $('#sim-model-box').hidden=!meta&&!builtin;$('#sim-model-remove').hidden=!meta||!!builtin;$('#sim-model-drop').classList.toggle('compact',!!meta||!!builtin);
     $('#sim-model-credit').textContent=builtin?model.meta?.credit||'':meta?'Its moving parts, such as turrets, hoods, rollers and ramps, are found and checked in Setup → Mechanisms.':'Choose a bundled chassis or import your own.';
@@ -3422,7 +3451,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     d.addEventListener('close',()=>resolve(d.returnValue==='yes'),{once:true});d.showModal();$('#sim-start-no').focus();});
   const importConfirmed=async(file,options)=>{const name=file.split(/[\\/]/).pop();
     if(api.web&&project.robotPreset==='startermecanum'&&!/\.gz$/i.test(name)&&!builtins.has('strafer')&&builtin(project.setupId))
-      return importStatus('Choose strafer.glb.gz for this demo. To import your own CAD, choose New robot.');
+      return importStatus('This demo uses the Starter Mecanum model. To import your own CAD, choose New robot.');
     if(api.web&&/\.gz$/i.test(name)){
       if(swerveDrive())return importStatus('Open a mecanum robot to use the Strafer CAD.');
       if(oldStarter()||!project.model&&(project.robot.appearance==='strafer'||project.robotPreset==='startermecanum'))
@@ -3946,10 +3975,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       const together=$('#mech-with-intake'),named=MECH.onOneMotor(m);together.closest('label').hidden=!intakes.length;together.checked=MECH.chained(m);together.disabled=named;}
     $('#sim-action-list').replaceChildren(...MECH.actions(m).map(v=>new Option(v,v)));
     const motion=project.controller==='motionmodule',demo=builtin(project.setupId),add=$('#mech-add'),note=$('#mech-demo-note');
-    const preview=chassisOnly(),toolbar=add.closest('.sim-mech-toolbar');
-    toolbar.hidden=motion&&!preview;toolbar.toggleAttribute('data-preview',preview);add.disabled=!preview&&(motion||demo);
-    const configure=$('#mech-from-cad'),why=demo?(chassisOnly()?'Choose New robot to set up your own robot.':'Choose New robot to add mechanisms to your own robot.'):motion?'Choose Control Hub in Setup → Robot to use mechanisms.':'';
-    add.title=preview?CHASSIS_ONLY_SAY:why;configure.hidden=motion;configure.disabled=!!why||!project.model||!!configure.dataset.reading;
+    // On a demo, + Add mechanism makes a copy and adds to that (its click handler).
+    add.closest('.sim-mech-toolbar').hidden=motion;add.disabled=motion||chassisOnly();
+    const configure=$('#mech-from-cad'),why=demo?'This demo stays as it is. + Add mechanism adds to a copy of it.':motion?'Choose Control Hub in Setup → Robot to use mechanisms.':'';
+    add.title=chassisOnly()?CHASSIS_ONLY_SAY:why;configure.hidden=motion;configure.disabled=!!why||!project.model||!!configure.dataset.reading;
     configure.title=why||(!project.model?'Import CAD in Setup → Robot first.':configure.dataset.reading?'Torque is reading this model.':chassisOnly()?'Find the chassis and its electronics in your CAD.':'Find mechanisms and electronics in your CAD.');$('#mech-count').hidden=motion;
     note.hidden=!demo||motion;note.textContent=why;
     if(add.disabled&&mechList?.adding()!=null)mechList.close();
@@ -5174,7 +5203,7 @@ r.sensorPlace=sp;
   $('[data-setup-page=mechanisms]').addEventListener('click',e=>{const b=e.target.closest('[data-fold]');if(!b)return;const c=b.closest('[data-folded],.sim-mech-sub,.sim-mech-part'),key=foldKey(c);if(folded.has(key))folded.delete(key);else folded.add(key);try{robotStore.setItem(FOLDED,JSON.stringify([...folded]));}catch{}foldCards();});
   {let queued=false;new MutationObserver(()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;foldCards();});}).observe($('[data-setup-page=mechanisms]'),{childList:true,subtree:true});foldCards();}
   helpFields();
-  $('#mech-add').onclick=()=>{$('#mech-add').classList.remove('nudge');mechList.open();if(!chassisOnly()){garagePick='picker';garage();}};
+  $('#mech-add').onclick=async()=>{$('#mech-add').classList.remove('nudge');if(builtin(project.setupId)||$('[data-setup-page=mechanisms]').hasAttribute('data-locked')){if(!await editPresetOnRobotPage())return;showSetupStep('mechanisms');}mechList.open();garagePick='picker';garage();};
   // Calibrate → Mechanisms with none in Setup sends here: + Add mechanism glows until it is pressed (or a while passes).
   function nudgeMechAdd(){setTimeout(()=>{const b=$('#mech-add');if(!b)return;b.classList.add('nudge');b.scrollIntoView({block:'center',behavior:window.DeckMotion?.scroll()||'smooth'});b.focus({preventScroll:true});clearTimeout(nudgeMechAdd.t);nudgeMechAdd.t=setTimeout(()=>b.classList.remove('nudge'),10000);},350);}
   // What Simulate's mechanisms say moves what, as Electronics' planned links: a motor with its encoder counts on it, and each
@@ -5403,7 +5432,7 @@ r.sensorPlace=sp;
       rail.innerHTML=full;window.DeckPartPicker?.dress?.(rail);rail.dataset.html=full;
       if(key)rail.querySelector(`[${attr}="${CSS.escape(key)}"]`)?.focus({preventScroll:true});
     }
-    for(const el of [$('#mech-drive'),...$$('#mech-intakes>.sim-mech-part'),$('#mech-feeder'),...$$('#mech-shooters>.sim-mech-part'),$('#mech-turret'),...$$('#mech-parts [data-mech]'),$('#mech-flywheel'),$('#mech-preloads'),$('#mech-joints'),$('#mech-controller')]){el.toggleAttribute('data-garage-off',!(now?.els||[now?.el]).includes(el)&&!(el.id==='mech-flywheel'&&/^shooter:/.test(now?.key||'')));if(now?.els&&now.els.includes(el)){el.toggleAttribute('data-garage-second',false);[...el.querySelectorAll(':scope>.sim-mech-sub')].forEach(c=>c.toggleAttribute('data-garage-off',false));}if(el===now?.el){const part=now.sub;el.toggleAttribute('data-garage-second',part===1);[...el.querySelectorAll(':scope>.sim-mech-sub')].forEach((c,n)=>c.toggleAttribute('data-garage-off',part!==undefined&&n!==part));}}
+    for(const el of [$('#mech-drive'),...$$('#mech-intakes>.sim-mech-part'),$('#mech-feeder'),...$$('#mech-shooters>.sim-mech-part'),$('#mech-turret'),...$$('#mech-parts [data-mech]'),$('#mech-flywheel'),$('#mech-preloads'),$('#mech-joints'),$('#mech-picker'),$('#mech-controller')]){el.toggleAttribute('data-garage-off',!(now?.els||[now?.el]).includes(el)&&!(el.id==='mech-flywheel'&&/^shooter:/.test(now?.key||'')));if(now?.els&&now.els.includes(el)){el.toggleAttribute('data-garage-second',false);[...el.querySelectorAll(':scope>.sim-mech-sub')].forEach(c=>c.toggleAttribute('data-garage-off',false));}if(el===now?.el){const part=now.sub;el.toggleAttribute('data-garage-second',part===1);[...el.querySelectorAll(':scope>.sim-mech-sub')].forEach((c,n)=>c.toggleAttribute('data-garage-off',part!==undefined&&n!==part));}}
     $('#mech-empty').toggleAttribute('data-garage-off',now?.key!=='chassis');
     // A shooter's turret tile shows only that shooter's turret servos or motor.
     {const t=$('#mech-turret');if(now?.turretOf!==undefined)t.dataset.turretOf=now.turretOf;else delete t.dataset.turretOf;}
@@ -5593,7 +5622,7 @@ r.sensorPlace=sp;
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!helpPop.hidden){e.stopPropagation();showHelp(false);if(helpPop.contains(document.activeElement))helpButton.focus();}},true);
   document.addEventListener('pointerdown',e=>{if(!helpPop.hidden&&!helpPop.contains(e.target)&&!helpButton.contains(e.target))showHelp(false);});
   const runPanel=$('#sim-panel-run'),runChildren=[...runPanel.children],timers=runPanel.querySelector('.sim-grid3'),clock=$('#sim-practice-clock'),programButtons=$('[data-program]').parentElement;
-  const programNodes=[programButtons,$('#sim-program-note'),$('#sim-program-preview'),$('#sim-source-box')],outputNodes=runChildren.filter(n=>n.matches('.sim-log,.sim-credit'));
+  const programNodes=[programButtons,$('#sim-source-box')],outputNodes=runChildren.filter(n=>n.matches('.sim-log,.sim-credit'));
   const timing=document.createElement('section');timing.id='sim-run-timing';timing.className='sim-run-timing';timing.hidden=true;timing.setAttribute('aria-label','Practice timing');
   // Run & review runs the practice from a column beside the field: clock, mode and Run stay in
   // view, and the period lengths and live readout scroll under them on short screens. Both
@@ -5809,21 +5838,20 @@ r.sensorPlace=sp;
   const videoNodes=[Object.assign(document.createElement('h3'),{textContent:'Run video'}),Object.assign(document.createElement('p'),{className:'hint',textContent:'Replays the last run at real speed with the clock and points on it. 2D shows the whole field; 3D follows the robot. To film while you drive, press Record beside Run.'}),
     Object.assign(document.createElement('label'),{textContent:'Camera'}),videoView,Object.assign(document.createElement('label'),{htmlFor:'sim-video-section',textContent:'Part of the run'}),videoSection,videoButton,videoStatus];
   videoButtons();
-  // Diagnostics: two cards to pick from, each with its own count, the route's checks and warnings or the last run's
-  // output, then the one picked.
-  const diagViews={checks:{title:'Route checks',text:'Whether every path keeps the robot clear, and any warnings about this robot.',nodes:[diagnosticBox('sim-run-diagnostics')]},
-    output:{title:'Run output',text:'What the last run did, step by step, and anything your Java program prints.',nodes:outputNodes}};
+  // Diagnostics: the route's checks and warnings, with their count. The run's output is under Log.
+  const diagViews={checks:{title:'Route checks',text:'Whether every path keeps the robot clear, and any warnings about this robot.',nodes:[diagnosticBox('sim-run-diagnostics')]}};
   const diagPick=Object.assign(document.createElement('div'),{className:'sim-diag-pick'});diagPick.setAttribute('role','group');diagPick.setAttribute('aria-label','Diagnostics view');
   for(const [key,{title,text}] of Object.entries(diagViews)){const b=Object.assign(document.createElement('button'),{type:'button',className:'sim-diag-card',title:text});b.dataset.diagview=key;
     b.append(Object.assign(document.createElement('span'),{className:'sim-diag-title',textContent:title}),Object.assign(document.createElement('strong'),{className:'sim-diag-value'}));diagPick.append(b);}
   const showDiag=view=>{pressedIn(diagPick,'diagview',view);for(const [key,{nodes}] of Object.entries(diagViews))for(const n of nodes)n.hidden=key!==view;};
   for(const b of diagPick.querySelectorAll('[data-diagview]'))b.onclick=()=>showDiag(b.dataset.diagview);showDiag('checks');
-  // Program and log: what Run plays, and saving the last run. The files to save, with the on-robot
+  // Code has what Run plays; Log has the run's output and saving the last run. The files to save, with the on-robot
   // checklist, are Export's (its own app view).
   const exportCard=(id,title,nodes)=>{const c=Object.assign(document.createElement('section'),{id,className:'sim-export-card'});if(title)c.append(Object.assign(document.createElement('h3'),{textContent:title}));c.append(...nodes.filter(Boolean));return c;};
   const saveTiles=Object.assign(document.createElement('div'),{className:'sim-save-tiles'});// (Videos of a run are made in the Video editor tab, not here.)
   saveTiles.append(exportCard('sim-run-log-tile','',logNodes));
-  const runMore=[exportCard('sim-run-program','What Run plays',programNodes),exportCard('sim-run-save','Save this run',[saveTiles])];
+  const codeNodes=[$('#sim-program-note'),Object.assign(document.createElement('p'),{id:'sim-code-error',className:'hint'}),Object.assign(document.createElement('ol'),{id:'sim-code-lines',className:'sim-code-lines',ariaLabel:'The autonomous code'}),exportCard('sim-run-program','What Run plays',programNodes)];
+  const logNodesAll=[...outputNodes.filter(n=>n.matches('.sim-log')),exportCard('sim-run-save','Save this run',[saveTiles]),...outputNodes.filter(n=>!n.matches('.sim-log'))];
   if(exportRoot){
     const buttons=$('.sim-export-buttons'),formats=$('#sim-export-formats'),ready=$('#sim-export-ready'),result=$('#sim-export-status');
     $('#sim-export-recommended').append(...buttons.querySelectorAll('[data-main]'));
@@ -5833,14 +5861,14 @@ r.sensorPlace=sp;
     formats.after(ready);
     ready.open=false;
   }
-  // Results first: before any run it says what Run will show, after one the run report leads with what to do next,
-  // then the replay and graphs; the robot-log comparison folds away below. Then what Run plays and saving the run; then the
-  // checks and the run's output.
+  // Code first, the one shown while a run plays. Results: before any run it says what Run will show, after one the run
+  // report leads with what to do next, then the replay and graphs; the robot-log comparison folds away below. Log: the
+  // run's output and saving the run.
   replayBox.append(dataBox);
-  runViews=settingsViews(runPanel,[['Results',[resultsReady,replayBox,$('#sim-run-analysis'),graphsBox,compareBox]],['Program and log',runMore]]);
-  // The route checks and the run's output live in the run column, under the autonomous and teleop periods: two small
-  // cards (what state each is in) and the one picked listed under them.
-  {const box=Object.assign(document.createElement('section'),{id:'sim-run-checks',className:'sim-run-checks'});box.setAttribute('aria-label','Route checks and run output');box.append(diagPick,...diagViews.checks.nodes,...diagViews.output.nodes);timing.append(box);}outputSummary();
+  runViews=settingsViews(runPanel,[['Code',codeNodes],['Results',[resultsReady,replayBox,$('#sim-run-analysis'),graphsBox,compareBox]],['Log',logNodesAll]]);
+  runViews.panes[0].pane.classList.add('sim-code-page');runViews.panes[0].button.addEventListener('click',()=>{code.shown=-1;codeView();});
+  // The route checks live in the run column, under the autonomous and teleop periods: a card with their count, and the list.
+  {const box=Object.assign(document.createElement('section'),{id:'sim-run-checks',className:'sim-run-checks'});box.setAttribute('aria-label','Route checks');box.append(diagPick,...diagViews.checks.nodes);timing.append(box);}codeView();
   const obstacleStep=$('#sim-obstacle-step');$('#sim-zone-editor').hidden=true;const obstacleHelp=document.createElement('p');obstacleHelp.className='hint';obstacleHelp.textContent='Drag an existing obstacle to move it. Double-click it to edit its dimensions and corners, then press Done to save.';obstacleStep.append(obstacleHelp);
   // Paginate settings blocks when a short viewport cannot fit a whole settings view.
   // No fields are discarded, and the field itself stays in the same viewport.

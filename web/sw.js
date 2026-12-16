@@ -4,9 +4,24 @@ const scope=self.registration.scope, prefix='torque:'+scope+':', name=prefix+ver
 const manifest=new Map(Object.entries(assets).map(([file,hash])=>[new URL(file,scope).href,hash]));
 const downloads=new Map();
 
+// A file unchanged since the previous release is copied from its cache, but only
+// when its bytes still hash to the new manifest entry. Anything else is fetched.
+async function reuse(url,cache){
+  for(const key of await caches.keys()){
+    if(!key.startsWith(prefix)||key===name)continue;
+    const old=await (await caches.open(key)).match(url);
+    if(!old)continue;
+    const bytes=await old.arrayBuffer(),sum=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+    if('sha256-'+btoa(String.fromCharCode(...sum))!==manifest.get(url))continue;
+    await cache.put(url,new Response(bytes,{headers:old.headers}));
+    return true;
+  }
+  return false;
+}
 function download(url,cache){
   if(!downloads.has(url)){
     downloads.set(url,(async()=>{
+      if(await reuse(url,cache).catch(()=>false))return;
       const response=await fetch(url,{integrity:manifest.get(url),cache:'reload',credentials:'omit',redirect:'error'});
       if(response.status!==200)throw Error('Incomplete download: '+url);
       await cache.put(url,response);

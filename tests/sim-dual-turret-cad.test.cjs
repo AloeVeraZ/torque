@@ -10,8 +10,7 @@ const F=require('./fixtures/biobuzz-cad.cjs'),S=require('./fixtures/mechanism-sh
 Object.assign(globalThis,{DeckKinematics:K,DeckDiscovery:D,DeckRobotModel:R,DeckMechanisms:Mech,DeckMechanismTypes:require('../ui/sim-mechanism-types.js'),DeckCollide:require('../ui/sim-collide.js')});
 globalThis.document??={activeElement:null,addEventListener(){}};
 require('../ui/sim-joints.js');
-// The mechanism framework as it runs once Torque sets up mechanisms again: Torque is chassis only for now, and the last test
-// here checks what Find adds while it is.
+// The mechanism framework with mechanisms on; the last tests check what Find adds with DeckMechanismTypes.CHASSIS_ONLY on.
 const TY=globalThis.DeckMechanismTypes;TY.CHASSIS_ONLY=false;
 const ID='0123456789abcdef0123456789abcdef.glb';
 // The import as the page does it: the reader's meshes merged into one body with its part tree, and each named assembly

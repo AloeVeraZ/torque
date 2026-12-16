@@ -287,66 +287,37 @@
   async function unpackStrafer(compressed) {
     const meta = window.TorqueStrafer;
     if (!meta?.assetSha256.includes(await fingerprint(compressed)))
-      throw Error('Choose the original strafer.glb.gz from Torque or open a setup saved with its CAD.');
+      throw Error('This file is not the Starter Mecanum model that comes with Torque.');
     const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
     return {bytes:await bytesOf(new Response(stream)), meta};
   }
+  // The kit ships with the site and is in the offline manifest, so once Torque is
+  // ready offline this fetch is answered from the service worker's verified cache.
   const kitPath = 'assets/robots/strafer.glb.gz';
   const kitOptions = {mode:'same-origin', cache:'no-store', redirect:'error'};
-  const localKey = () => 'desktop-strafer:' + window.TorqueStrafer.assetSha256.at(-1);
-  let localCheck, loadingKit;
-  async function hasLocalKit() {
-    if (!window.TorqueStrafer || !['127.0.0.1','localhost'].includes(window.location?.hostname)) return false;
-    return localCheck ??= (async () => {
-      if (await storage('getKey',localKey()).catch(() => null)) return true;
-      const response = await fetch('./', {...kitOptions, method:'HEAD'});
-      return response.ok && response.headers.get('X-Torque-Kit') === 'strafer';
-    })().catch(() => false);
-  }
-  // Keep the checkout asset separate from a team's folder and the public
-  // service worker manifest. Offline restarts use the same verified bytes.
-  async function localKit() {
-    const key = localKey(), cached = await storage('get',key).catch(() => null);
-    if (cached) {
-      try { return await unpackStrafer(cached); }
-      catch { await storage('delete',key).catch(() => {}); }
-    }
-    const response = await fetch(kitPath,kitOptions);
-    if (!response.ok) throw Error('The local Strafer model is unavailable.');
-    const compressed = await bytesOf(response);
-    const kit = await unpackStrafer(compressed);
-    await storage('put',compressed,key).catch(() => {}); // Rendering also works with no spare browser storage.
-    return kit;
-  }
-  let pictures;
+  let loadingKit, pictures;
+  // Only a source checkout serves its own product photos. Other sites keep the drawings.
   async function kitPhoto(tag) {
-    if (!await hasLocalKit()) return null;
+    if (!['127.0.0.1','localhost'].includes(window.location?.hostname)) return null;
     pictures ??= (async () => {
-      const key = localKey() + ':photos';
-      const saved = await storage('get',key).catch(() => null);
-      if (saved) return saved;
       const response = await fetch('assets/robots/strafer-photos.json',kitOptions);
-      if (!response.ok) return {};
-      const images = await response.json();
-      if (Object.keys(images).length) await storage('put',images,key).catch(() => {});
-      return images;
+      return response.ok ? response.json() : {};
     })().catch(() => ({}));
     const url = (await pictures)[tag];
     return /^data:image\/(jpeg|webp|png|avif);base64,/.test(url) ? url : null;
   }
   async function builtinKit() {
-    if (await hasLocalKit()) {
-      try { return await localKit(); }
-      catch (error) {
-        localCheck = Promise.resolve(false);
-        const saved = await get('kit:strafer');
-        if (saved) return saved;
-        throw error;
-      }
-    }
-    const saved = await get('kit:strafer');
-    if (!saved) throw Error('Open a setup saved with this robot’s CAD.');
-    return saved;
+    let compressed;
+    try {
+      const response = await fetch(kitPath,kitOptions);
+      if (response.ok) compressed = await bytesOf(response);
+      // A phone short of memory fails here with a RangeError; the robot keeps its measurements.
+      if (compressed) return await unpackStrafer(compressed);
+    } catch { /* Try a copy stored with an opened setup. */ }
+    const saved = await get('kit:strafer').catch(() => null);
+    if (saved) return saved;
+    throw Error(compressed ? 'This device could not open the Starter Mecanum model, so the robot is drawn from its measurements.'
+      : 'The Starter Mecanum model has not finished downloading. Reconnect to the internet and reopen Torque.');
   }
 
   async function archive(name, entries) {
@@ -528,7 +499,7 @@
         const bytes = await get('model:' + data);
         return bytes ? {id:data,bytes} : null;
       }
-      case 'assets': return {robots:await hasLocalKit() || (workspace()?workspace().hasKit:await storage('getKey','kit:strafer')) ? ['strafer'] : [],
+      case 'assets': return {robots:window.TorqueStrafer ? ['strafer'] : [],
         fields:{decode:false, biobuzz:false}};
       case 'kit-cache': return cacheKit(data);
       case 'builtin-model':

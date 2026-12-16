@@ -139,12 +139,10 @@
       box.querySelector(`[data-lib-open="${CSS.escape(id||'')}"]`)?.focus();}
     function pickerHtml(){
       const T=TY(),C=root.DeckMechCatalog,game=api.game(),cards=[],records=[],only=T.CHASSIS_ONLY;
-      // Preview cards stay focusable for keyboard users. They never dispatch an Add action.
-      const action=only?'aria-disabled="true" aria-describedby="mech-preview-note"':'data-m="add"';
       const card=({id,name,blurb,find,cat,src,art,note='',specs=[],warn='',family='',more=0,photo})=>{
         const fig=photo??(globalThis.DeckDeviceArt?.photoOf?.('mech:'+id)?'mech:'+id:'');
         const summary=specs[0]||blurb;
-        return `<button type="button" class="sim-mech-type sim-mech-pic" ${action} data-v="${esc(id)}" data-cat="${esc(cat)}" data-src="${esc(src)}" data-find="${esc(find)}"${family?` data-family="${esc(family)}"`:''} title="${esc([blurb,...specs,only?T.PREVIEW_MESSAGE:''].filter(Boolean).join(' '))}">
+        return `<button type="button" class="sim-mech-type sim-mech-pic" data-m="add" data-v="${esc(id)}" data-cat="${esc(cat)}" data-src="${esc(src)}" data-find="${esc(find)}"${family?` data-family="${esc(family)}"`:''} title="${esc([blurb,...specs].join(' '))}">
           ${fig?`<span class="sim-mech-type-art" data-fig="${esc(fig)}"></span>`:''}
           <strong>${esc(name)}</strong>${summary?`<small>${esc(summary)}</small>`:''}
           ${note?`<em>${esc(note)}</em>`:''}${warn?`<em class="sim-mech-type-warn" title="${esc(warn)}">Check R301</em>`:''}
@@ -170,8 +168,7 @@
         const t=T.TYPES[type];
         cards.push(card({id:cat==='custom'?type:'type:'+name,name,cat,src:'generic',blurb:t.blurb,find:[name,t.name,t.blurb].join(' ').toLowerCase()}));
       }
-      for(const r of records)cards.push(only?card({id:libValue(r),name:r.name,cat:r.category,src:'library',
-        blurb:r.short,find:L().words(r),photo:libPhoto(r)}):libCard(r));
+      for(const r of records)cards.push(libCard(r));
       if(game&&!parentOf)for(const g of GAME)cards.push(card({...g,cat:'game',src:'generic',find:(g.name+' '+g.blurb+' biobuzz').toLowerCase()}));
       const cats=C.CATEGORIES.filter(([k])=>cards.some(c=>c.includes(`data-cat="${k}"`)));
       if(game&&!parentOf)cats.push(['game','BIOBUZZ']);
@@ -180,7 +177,7 @@
       const on=parentOf&&kin().joints.find(x=>x.id===parentOf);
       return `<div class="sim-mech-types" role="group" aria-label="${on?`Add to ${esc(on.name)}`:'Add a mechanism'}" data-pick-cat="${esc(pickCat||'')}" data-pick-src="${esc(pickSrc)}">
         <div class="sim-mech-types-head"><h2>${on?`Add to ${esc(on.name)}`:'Add a mechanism'}</h2><input type="search" data-types-search aria-label="Search mechanisms" placeholder="Search: claw, Viper slide, turret, hang…"><button type="button" class="secondary dialog-close" data-m="close" aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-x"/></svg></button></div>
-        ${only?`<p class="notice" id="mech-preview-note" data-chassis-only><strong>${esc(T.PREVIEW_MESSAGE)}</strong> You can set up and tune the chassis now.</p>`:''}${on?`<p class="sim-mech-adding" data-adding-to="${esc(on.id)}">It rides on <b>${esc(on.name)}</b> and moves with it.</p>`:''}
+        ${on?`<p class="sim-mech-adding" data-adding-to="${esc(on.id)}">It rides on <b>${esc(on.name)}</b> and moves with it.</p>`:''}
         <div class="sim-mech-browse">
         <div class="sim-mech-cats" role="tablist" aria-label="What it does">${cats.map(([k,n])=>`<button type="button" role="tab" class="sim-mech-cat" data-pick-cat="${esc(k)}" aria-selected="${k===pickCat}">${esc(n)}</button>`).join('')}</div>
         <div class="sim-mech-srcs" role="group" aria-label="Only one company’s parts"><span class="sim-mech-srcs-label">Only from</span>${srcs.map(([k,n])=>`<button type="button" class="sim-mech-src" data-pick-src="${esc(k)}" aria-pressed="${k===pickSrc}">${esc(n)}</button>`).join('')}</div>

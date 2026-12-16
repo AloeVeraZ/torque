@@ -47,7 +47,7 @@ async function launch(args=process.argv.slice(2),stateDir=path.join(os.homedir()
     }
   }
   const port=Number(process.env.PORT||8787);
-  // Only the source checkout has the personal desktop kit handler.
+  // Only the source checkout serves its local product photos of the kit.
   const server=fs.existsSync(path.join(__dirname,'tools/web.cjs'))
     ?require('./tools/web.cjs').serve(()=>root,port,{desktopKit:true})
     :serve(()=>root,port);

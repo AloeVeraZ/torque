@@ -25,17 +25,18 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
 /** Upload this file to OnBot Java, match the robot hardware names and IMU mounting,
  * then Build Everything. Select this autonomous on the Driver Station and INIT/START.
- * All driving code is included. The intake and shooter set up in Deck run in Mechanisms;
- * write anything else (or your own version of an action) in RobotActions.
+ * All driving code is included.
+ * Write any remaining actions in RobotActions.
  * Calibrate wheel travel, pod offsets and control gains on the actual robot.
  */
-@Autonomous(name = "BIOBUZZ dual red (Deck)", group = "Torque")
+@Autonomous(name = "BIOBUZZ dual red (Torque)", group = "Torque")
 public class PlannedRouteAuto extends LinearOpMode {
     /** Seconds without getting half an inch further along a leg before everything is stopped. */
     private static final double STUCK_SECONDS = 2.0;
     private DeckFollower follower;
     private RouteActions actions;
     private final RouteActions.Step step = new RouteActions.Step();
+    private final RouteActions.Step yourStep = new RouteActions.Step();
 
     @Override
     public void runOpMode() throws InterruptedException {
@@ -45,7 +46,7 @@ public class PlannedRouteAuto extends LinearOpMode {
         actions.init(hardwareMap, telemetry);
         // Each hub reads all its inputs in one go per loop (bulk caching), so sensors and encoders cost no extra time.
         for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
-        DeckFollower.Path[] legs = PlannedRoute.legs();
+        legs = PlannedRoute.legs();
         telemetry.addData("Route", legs.length + " legs");
         telemetry.update();
         waitForStart();
@@ -54,109 +55,29 @@ public class PlannedRouteAuto extends LinearOpMode {
         // between INIT and START is counted.
         follower.setPose(PlannedRoute.START);
         try {
-            ElapsedTime timer = new ElapsedTime(), movingTimer = new ElapsedTime();
-            double plannedHeading = PlannedRoute.START.heading();
-            int movingPath = 0;
-            boolean movingDone = true, movingFirst = false;
-            for (int i = 0; i < legs.length && opModeIsActive(); i++) {
-                Constants.motorPower(PlannedRoute.MOTOR_POWER[i]);
-                if (PlannedRoute.MOTOR_POWER[i] == 0) {
-                    follower.stop();
-                    while (opModeIsActive()) { report(i, legs.length, "Zero motor power: stopped"); idle(); }
-                    break;
-                }
-                // Turn only where the plan changes heading (turning routes), not to chase small drift.
-                if (Math.abs(angle(PlannedRoute.START_HEADING[i] - plannedHeading)) > Math.toRadians(0.5)) turnTo(PlannedRoute.START_HEADING[i], i, legs.length);
-                // An action path's action starts with the path and may span several legs of it.
-                String moving = PlannedRoute.MOVING_ACTIONS[i];
-                if (!moving.isEmpty() && PlannedRoute.PATH[i] != movingPath) {
-                    movingPath = PlannedRoute.PATH[i];
-                    movingDone = false;
-                    movingFirst = true;
-                    movingTimer.reset();
-                }
-                follower.follow(legs[i]);
-                step.wait = 0;
-                boolean through = i + 1 < legs.length && PlannedRoute.WAIT_SECONDS[i] == 0 && PlannedRoute.ACTIONS[i].isEmpty() && Double.isNaN(PlannedRoute.TURN_AFTER[i]) && DeckFollower.continuous(legs[i],legs[i+1]);
-                // A robot that stops getting anywhere along the leg is stopped, not driven on: blocked by a wall or another robot,
-                // or its position no longer changing because a sensor stopped answering (an odometry cable out), which would
-                // otherwise drive it blind for the rest of the autonomous. Within an inch of the end it is only settling, and moves on.
-                double best = follower.remainingDistance();
-                ElapsedTime progress = new ElapsedTime();
-                boolean stuck = false;
-                while (opModeIsActive() && follower.following()) {
-                    follower.update();
-                    double left = follower.remainingDistance();
-                    if (left < best - 0.5) { best = left; progress.reset(); }
-                    else if (progress.seconds() > (left > 1.0 ? STUCK_SECONDS : 3)) { stuck = left > 1.0; break; }
-                    if (!moving.isEmpty() && !movingDone) {
-                        // A set time runs the action from the start of its path; the last call stops it.
-                        double t = movingTimer.seconds();
-                        boolean over = PlannedRoute.MOVING_SECONDS[i] > 0 && t >= PlannedRoute.MOVING_SECONDS[i];
-                        step.duration = PlannedRoute.MOVING_SECONDS[i];
-                        step.cell = PlannedRoute.MOVING_CELL[i];
-                        movingDone = act(moving, t, movingFirst, over, true, PlannedRoute.PIN[i]) || over;
-                        movingFirst = false;
-                    }
-                    report(i, legs.length, moving.isEmpty() ? "Driving" : "Action path");
-                    if (through && follower.remainingDistance() < 1.5 && near(legs[i].endPose(),1.5)) break;
-                }
-                if (stuck) {
-                    // Everything stops and stays stopped: the drive, then the mechanisms. Nothing more of the route runs.
-                    try { follower.stop(); } finally { actions.stop(); }
-                    while (opModeIsActive()) {
-                        telemetry.addData("Leg", (i + 1) + " of " + legs.length);
-                        telemetry.addData("Phase", "Stopped: no progress for " + STUCK_SECONDS + " s");
-                        telemetry.addLine("The robot stopped moving along its path: it is blocked, or a position sensor stopped answering (check the odometry cables). Everything is off.");
-                        telemetry.update();
-                        idle();
-                    }
-                    break;
-                }
-                boolean pathEnds = i == legs.length - 1 || PlannedRoute.PATH[i + 1] != movingPath || PlannedRoute.MOVING_ACTIONS[i + 1].isEmpty();
-                if (!moving.isEmpty() && pathEnds) {
-                    // The path is over: one last call so the action can stop its mechanisms.
-                    if (!movingDone) { step.duration = PlannedRoute.MOVING_SECONDS[i]; act(moving, movingTimer.seconds(), movingFirst, true, true, PlannedRoute.PIN[i]); }
-                    movingDone = true;
-                    movingPath = 0;
-                }
-                DeckFollower.Pose end = legs[i].endPose();
-                plannedHeading = end.heading();
-                if (through) continue;
-                timer.reset();
-                while (opModeIsActive() && timer.seconds() < 3 && !(near(end, 0.75) && follower.velocity().linSpeed() < .5)) {
-                    follower.update();
-                    report(i, legs.length, "Settling");
-                }
-                if (!Double.isNaN(PlannedRoute.TURN_AFTER[i])) {
-                    turnTo(PlannedRoute.TURN_AFTER[i], i, legs.length);
-                    plannedHeading = PlannedRoute.TURN_AFTER[i];
-                }
-                // At the pin: pause, then run the action for its set time (or until it reports done), then drive on.
-                timer.reset();
-                while (opModeIsActive() && timer.seconds() < PlannedRoute.WAIT_SECONDS[i]) {
-                    follower.update();
-                    report(i, legs.length, "Pause");
-                }
-                String action = PlannedRoute.ACTIONS[i];
-                step.wait = PlannedRoute.WAIT_SECONDS[i];
-                step.duration = PlannedRoute.ACTION_SECONDS[i];
-                step.cell = PlannedRoute.ACTION_CELL[i];
-                boolean done = action.isEmpty(), first = true;
-                timer.reset();
-                while (opModeIsActive() && !done) {
-                    follower.update();
-                    double t = timer.seconds();
-                    boolean over = PlannedRoute.ACTION_SECONDS[i] > 0 && t >= PlannedRoute.ACTION_SECONDS[i];
-                    done = act(action, t, first, over, false, PlannedRoute.PIN[i]) || over;
-                    first = false;
-                    report(i, legs.length, "Action");
-                }
-            }
-            while (opModeIsActive()) {
-                follower.update();
-                report(legs.length - 1, legs.length, "Done");
-            }
+            // The route, step by step, as planned in Torque: drive(i) drives leg i, turnAfter(i) turns in place at its end,
+            // pause(i) waits there, action(i) runs the pin's action and atPin(i) runs your own code for the pin. Once the
+            // route has stopped (zero motor power, or the OpMode stopped) every later step does nothing.
+            begin();          // your own code at the start goes in RobotActions.atStart
+            // Path 1 · Off the wall, flywheels spinning up
+            drive(0);         // to pin 1 at (13, 24), running “Spin up” on the way
+            action(0);        // “Shoot”: Torque’s mechanism code runs it. To do it your own way, override shoot(step) in RobotActions · Shoot the 4 preloads from beside the start: 3 tip the hive (its start cell holds 3 nectar)
+            atPin(0);         // your own code at pin 1 goes in RobotActions.atPin
+            // Path 2 · Front intake sweeps the 4 garden pollen in the corner
+            drive(1);         // to pin 2 at (10, 13), running “Intake” on the way
+            action(1);        // “Intake”: Torque’s mechanism code runs it. To do it your own way, override intake(step) in RobotActions · Front intake holds the last garden pollen a moment
+            atPin(1);         // your own code at pin 2 goes in RobotActions.atPin
+            // Path 3 · Up the left side to the rear of the hive
+            drive(2);         // to pin 3 at (28, 104), running “Spin up” on the way
+            action(2);        // “Shoot”: Torque’s mechanism code runs it. To do it your own way, override shoot(step) in RobotActions · Shoot the garden pollen into the other cell (up after the tip)
+            atPin(2);         // your own code at pin 3 goes in RobotActions.atPin
+            // Path 4 · Right-side intake sweeps the 4 loading-zone pollen
+            drive(3);         // to pin 4 at (11, 107), running “Intake” on the way
+            action(3);        // “Shoot”: Torque’s mechanism code runs it. To do it your own way, override shoot(step) in RobotActions · PARK in the red loading zone and shoot its 4 pollen into the other cell
+            atPin(3);         // your own code at pin 4 goes in RobotActions.atPin
+            finish();         // the route is done: the drive stops first, then the mechanisms
+        } catch (IllegalStateException fault) {
+            phase = "Stopped: " + fault.getMessage();
         } finally {
             // Stop the drive first: an error in a mechanism's stop code must not leave the wheels turning.
             try {
@@ -165,22 +86,222 @@ public class PlannedRouteAuto extends LinearOpMode {
                 actions.stop();
             }
         }
+        while (opModeIsActive()) {
+            telemetry.addData("Phase", phase);
+            DeckFollower.Pose p = follower.pose();
+            telemetry.addData("x", "%.1f", p.x());
+            telemetry.addData("y", "%.1f", p.y());
+            telemetry.addData("heading", "%.1f", Math.toDegrees(p.heading()));
+            if (phase.startsWith("Stopped")) telemetry.addLine("Check the path, drive and position sensors before restarting.");
+            telemetry.update();
+            idle();
+        }
     }
 
-    /** Turn in place: done when the heading has stayed within 1.5 degrees for 0.15 s (at most 5 s). */
-    private void turnTo(double heading, int leg, int legs) {
-        DeckFollower.Pose here = follower.pose();
-        follower.hold(new DeckFollower.Pose(here.x(), here.y(), heading));
+    // What the steps of the route share: where the plan has the robot facing, the action path running, the end of the
+    // leg just driven, and whether the route has stopped or drove straight through the last pin.
+    private DeckFollower.Path[] legs;
+    private String phase = "Done";
+    private final ElapsedTime timer = new ElapsedTime(), movingTimer = new ElapsedTime();
+    private double plannedHeading;
+    private int movingPath;
+    private boolean movingDone, movingFirst, halted, passedThrough;
+    private DeckFollower.Pose end;
+    // The steps at a pin always run in this order: 1 turnAfter, 2 pause, 3 action, 4 atPin. One the plan has nothing for
+    // is not written in the route above, but it still runs (and does nothing) between the others, so every pin is the same.
+    private int atStep = 4;
+
+    /** Runs the steps at leg i's pin that come before step and are not written in the route. */
+    private void stepsBefore(int i, int step) {
+        while (atStep + 1 < step) {
+            atStep++;
+            if (atStep == 1) turnAfter(i); else if (atStep == 2) pause(i); else if (atStep == 3) action(i); else atPin(i);
+        }
+        atStep = step;
+    }
+
+    /** The route is done: the steps left at the last pin. */
+    private void finish() {
+        stepsBefore(legs.length - 1, 5);
+    }
+
+    /** Your code at the start (RobotActions.java, atStart): the robot waits until it returns true. */
+    private void begin() {
+        plannedHeading = PlannedRoute.START.heading();
+        movingPath = 0;
+        movingDone = true;
+        movingFirst = false;
+        boolean startFirst = true;
+        timer.reset();
+        while (opModeIsActive() && !actions.atStart(yours(timer.seconds(), startFirst, false, 0))) {
+            startFirst = false;
+            follower.update();
+            report(0, legs.length, "Your code at the start");
+        }
+    }
+
+    /** Leg i: turn first where the plan changes heading, follow the leg (running an action path's action), then settle at its end. */
+    private void drive(int i) {
+        stepsBefore(i - 1, 5);
+        if (halted || !opModeIsActive()) { halted = true; return; }
+        passedThrough = false;
+        Constants.motorPower(PlannedRoute.MOTOR_POWER[i]);
+        if (PlannedRoute.MOTOR_POWER[i] == 0) {
+            phase = "Zero motor power: stopped";
+            halted = true;
+            return;
+        }
+        // Turn only where the plan changes heading (turning routes), not to chase small drift.
+        if (Math.abs(angle(PlannedRoute.START_HEADING[i] - plannedHeading)) > Math.toRadians(0.5)) turnTo(i == 0 ? PlannedRoute.START : legs[i-1].endPose(), PlannedRoute.START_HEADING[i], i, legs.length);
+        // An action path's action starts with the path and may span several legs of it.
+        String moving = PlannedRoute.MOVING_ACTIONS[i];
+        if (!moving.isEmpty() && PlannedRoute.PATH[i] != movingPath) {
+            movingPath = PlannedRoute.PATH[i];
+            movingDone = false;
+            movingFirst = true;
+            movingTimer.reset();
+        }
+        follower.follow(legs[i]);
+        step.wait = 0;
+        boolean through = i + 1 < legs.length && PlannedRoute.WAIT_SECONDS[i] == 0 && PlannedRoute.ACTIONS[i].isEmpty() && Double.isNaN(PlannedRoute.TURN_AFTER[i]) && DeckFollower.continuous(legs[i],legs[i+1]);
+        // A robot that stops getting anywhere along the leg is stopped, not driven on: blocked by a wall or another robot,
+        // or its position no longer changing because a sensor stopped answering (an odometry cable out), which would
+        // otherwise drive it blind for the rest of the autonomous.
+        double best = follower.remainingDistance();
+        ElapsedTime progress = new ElapsedTime(), legTimer = new ElapsedTime();
+        boolean legFirst = true;
+        while (opModeIsActive() && follower.following()) {
+            follower.update();
+            double left = follower.remainingDistance();
+            if (left < best - 0.5) { best = left; progress.reset(); }
+            else if (progress.seconds() > STUCK_SECONDS) throw new IllegalStateException("no progress for " + STUCK_SECONDS + " s");
+            if (!moving.isEmpty() && !movingDone) {
+                if (!near(follower.closestPose(), 4)) throw new IllegalStateException("Off the action path");
+                // A set time runs the action from the start of its path; the last call stops it.
+                double t = movingTimer.seconds();
+                boolean over = PlannedRoute.MOVING_SECONDS[i] > 0 && t >= PlannedRoute.MOVING_SECONDS[i];
+                step.duration = PlannedRoute.MOVING_SECONDS[i];
+                step.cell = PlannedRoute.MOVING_CELL[i];
+                movingDone = act(moving, t, movingFirst, over, true, PlannedRoute.PIN[i]) || over;
+                movingFirst = false;
+            }
+            // Your code while driving this leg (RobotActions.java, whileDriving).
+            actions.whileDriving(i + 1, yours(legTimer.seconds(), legFirst, true, PlannedRoute.PIN[i]));
+            legFirst = false;
+            report(i, legs.length, moving.isEmpty() ? "Driving" : "Action path");
+            if (through && follower.remainingDistance() < 1.5 && aligned(legs[i].endPose(),1.5)) break;
+        }
+        if (!opModeIsActive()) { halted = true; return; }
+        boolean pathEnds = i == legs.length - 1 || PlannedRoute.PATH[i + 1] != movingPath || PlannedRoute.MOVING_ACTIONS[i + 1].isEmpty();
+        if (!moving.isEmpty() && pathEnds) {
+            // The path is over: one last call so the action can stop its mechanisms.
+            if (!movingDone) { step.duration = PlannedRoute.MOVING_SECONDS[i]; act(moving, movingTimer.seconds(), movingFirst, true, true, PlannedRoute.PIN[i]); }
+            movingDone = true;
+            movingPath = 0;
+        }
+        end = legs[i].endPose();
+        plannedHeading = end.heading();
+        // Driving straight on into the next leg: nothing happens at this pin.
+        if (through && aligned(end,1.5)) { passedThrough = true; return; }
+        settle(end, i, legs.length);
+        atStep = 0;
+    }
+
+    /** Turn in place to TURN_AFTER[i] at the end of leg i. */
+    private void turnAfter(int i) {
+        stepsBefore(i, 1);
+        if (halted || passedThrough || Double.isNaN(PlannedRoute.TURN_AFTER[i])) return;
+        plannedHeading = PlannedRoute.TURN_AFTER[i];
+        end = turnTo(end, plannedHeading, i, legs.length);
+    }
+
+    /** Wait at the pin after leg i for WAIT_SECONDS[i], then settle after a pause or a turn. */
+    private void pause(int i) {
+        stepsBefore(i, 2);
+        if (halted || passedThrough) return;
+        timer.reset();
+        while (opModeIsActive() && timer.seconds() < PlannedRoute.WAIT_SECONDS[i]) {
+            follower.update();
+            report(i, legs.length, "Pause");
+        }
+        if (PlannedRoute.WAIT_SECONDS[i] > 0 || !Double.isNaN(PlannedRoute.TURN_AFTER[i])) settle(end, i, legs.length);
+    }
+
+    /** Run the action at the pin after leg i for its set time (or until it reports done). RobotActions.java has your code for it. */
+    private void action(int i) {
+        stepsBefore(i, 3);
+        if (halted || passedThrough) return;
+        String action = PlannedRoute.ACTIONS[i];
+        step.wait = PlannedRoute.WAIT_SECONDS[i];
+        step.duration = PlannedRoute.ACTION_SECONDS[i];
+        step.cell = PlannedRoute.ACTION_CELL[i];
+        boolean done = action.isEmpty(), first = true;
+        timer.reset();
+        while (opModeIsActive() && !done) {
+            follower.update();
+            if (!aligned(end, 1.0)) throw new IllegalStateException("Moved during pin action");
+            double t = timer.seconds();
+            boolean over = PlannedRoute.ACTION_SECONDS[i] > 0 && t >= PlannedRoute.ACTION_SECONDS[i];
+            done = act(action, t, first, over, false, PlannedRoute.PIN[i]) || over;
+            first = false;
+            report(i, legs.length, "Action");
+        }
+    }
+
+    /** Your code at this pin (RobotActions.java, atPin): the robot stays here until it returns true. */
+    private void atPin(int i) {
+        stepsBefore(i, 4);
+        if (halted || passedThrough || PlannedRoute.PIN[i] <= 0) return;
+        boolean first = true;
+        timer.reset();
+        while (opModeIsActive() && !actions.atPin(PlannedRoute.PIN[i], yours(timer.seconds(), first, false, PlannedRoute.PIN[i]))) {
+            first = false;
+            follower.update();
+            if (!aligned(end, 1.0)) throw new IllegalStateException("Moved during your code at pin " + PlannedRoute.PIN[i]);
+            report(i, legs.length, "Your code at pin " + PlannedRoute.PIN[i]);
+        }
+    }
+
+    private boolean aligned(DeckFollower.Pose target, double inches) {
+        return near(target, inches) && Math.abs(angle(target.heading() - follower.pose().heading())) <= Math.toRadians(3.0);
+    }
+
+    private void settle(DeckFollower.Pose target, int leg, int legs) {
+        ElapsedTime timer = new ElapsedTime();
+        while (opModeIsActive()) {
+            follower.update();
+            if (aligned(target, .9) && follower.velocity().linSpeed() < .5 && Math.abs(follower.velocity().heading()) < .2) return;
+            if (timer.seconds() > 3) throw new IllegalStateException("Could not settle at pin");
+            report(leg, legs, "Settling");
+        }
+    }
+
+    /** Keep the planned centre through the turn, including after a bump. */
+    private DeckFollower.Pose turnTo(DeckFollower.Pose centre, double heading, int leg, int legs) {
+        DeckFollower.Pose target = new DeckFollower.Pose(centre.x(), centre.y(), heading);
+        follower.hold(target);
         ElapsedTime timer = new ElapsedTime();
         double settledSince = -1;
-        while (opModeIsActive() && timer.seconds() < 5) {
+        while (opModeIsActive()) {
             follower.update();
             report(leg, legs, "Turning");
-            boolean on = Math.abs(angle(heading - follower.pose().heading())) < Math.toRadians(1.5);
+            boolean on = near(target, .9) && Math.abs(angle(heading - follower.pose().heading())) < Math.toRadians(1.5);
             if (!on) settledSince = -1;
             else if (settledSince < 0) settledSince = timer.seconds();
             else if (timer.seconds() - settledSince > 0.15) break;
+            if (timer.seconds() > 5) throw new IllegalStateException("Turn did not settle");
         }
+        return target;
+    }
+
+    /** What your code in RobotActions sees: seconds since it started, its first call, and where the robot is. */
+    private RouteActions.Step yours(double elapsed, boolean first, boolean moving, int pin) {
+        yourStep.elapsed = elapsed;
+        yourStep.first = first;
+        yourStep.moving = moving;
+        yourStep.pin = pin;
+        yourStep.pose = follower.pose();
+        return yourStep;
     }
 
     private boolean act(String name, double elapsed, boolean first, boolean last, boolean moving, int pin) {
@@ -387,6 +508,20 @@ public class PlannedRouteAuto extends LinearOpMode {
         mech.init(hardwareMap);
     }
 
+    /** Your code at the start, before the robot drives: write it in RobotActions.java. True when finished. */
+    public boolean atStart(Step step) {
+        return true;
+    }
+
+    /** Your code while the robot drives leg number leg (1 is the first): write it in RobotActions.java. */
+    public void whileDriving(int leg, Step step) {
+    }
+
+    /** Your code at a pin where the robot has stopped: write it in RobotActions.java. True when finished. */
+    public boolean atPin(int pin, Step step) {
+        return true;
+    }
+
     /** "Spin up": while driving the path to pin 1; while driving the path to pin 3. Return true when finished. */
     public boolean spinUp(Step step) {
         mech.spin(true);
@@ -434,12 +569,12 @@ public class PlannedRouteAuto extends LinearOpMode {
 
     public static class RobotActions extends RouteActions {
 
-    // Deck's Intake, Spin up, Aim and Shoot already run the mechanisms set up in Deck (Mechanisms.java, as
+    // Torque's Intake, Spin up, Aim and Shoot already run the mechanisms set up in Torque (Mechanisms.java, as
     // mech). To do one of them your own way, override it here. For example, to shoot with your own code:
     //     @Override
     //     public boolean shoot(Step step) {
     //         // Called every loop until it returns true. Never sleep() here: the robot stops following its path.
-    //         return mech.shoot(0, step); // Deck's version: start from it, or replace it
+    //         return mech.shoot(0, step); // Torque's version: start from it, or replace it
     //     }
 
     // Example: private DcMotorEx intake;
@@ -448,6 +583,66 @@ public class PlannedRouteAuto extends LinearOpMode {
     public void init(HardwareMap hardwareMap, Telemetry telemetry) {
         super.init(hardwareMap, telemetry);
         // Example: intake = hardwareMap.get(DcMotorEx.class, "intake");
+    }
+
+    // ---- Your mechanism code at the start, along the route and at each pin ----
+    // Torque wrote a place for each part of the route when it made this file. Write your code where it should run;
+    // the lines starting with // are examples. Never sleep() here: the robot would stop following its path.
+    // step.elapsed is the seconds since it started, step.first is true on the first call, step.pose is where the robot is.
+
+    /** At the start, before the robot drives. Called every loop until it returns true: the robot waits until then. */
+    @Override
+    public boolean atStart(Step step) {
+        // Your code here. For example, hold the preloaded piece:
+        //     if (step.first) claw.setPosition(0.2);
+        //     return step.elapsed > 0.3;
+        return true;
+    }
+
+    /** While the robot drives, every loop. The robot keeps driving and never waits for it. */
+    @Override
+    public void whileDriving(int leg, Step step) {
+        switch (leg) {
+            case 1: // Path 1: from the start to pin 1 (13, 24)
+                // Your code here. For example, keep a turret pointed at the goal (here at x 72, y 144) and spin up the flywheel:
+                //     double toGoal = Math.atan2(144 - step.pose.y(), 72 - step.pose.x()) - step.pose.heading();
+                //     turret.setPosition(0.5 + toGoal / Math.PI);
+                //     if (step.first) flywheel.setPower(1);
+                break;
+            case 2: // Path 2: from pin 1 to pin 2 (10, 13)
+                // Your code for path 2 here.
+                break;
+            case 3: // Path 3: from pin 2 to pin 3 (28, 104)
+                // Your code for path 3 here.
+                break;
+            case 4: // Path 4: from pin 3 to pin 4 (11, 107)
+                // Your code for path 4 here.
+                break;
+        }
+    }
+
+    /** At a pin where the robot stops, after its pause. Called every loop until it returns true: the robot stays at
+     *  the pin until then. It runs only where the robot stops: to stop at another pin, give it a pause in Torque. */
+    @Override
+    public boolean atPin(int pin, Step step) {
+        switch (pin) {
+            case 1: // Pin 1 (13, 24)
+                // Your code here. The robot stays at pin 1 until you return true, then drives to pin 2. For example, shoot once the flywheel is up to speed:
+                //     if (step.elapsed < 1.0) return false;
+                //     feeder.setPosition(1);
+                //     return step.elapsed > 1.5;
+                return true;
+            case 2: // Pin 2 (10, 13)
+                // Your code for pin 2 here. The robot stays here until you return true, then drives to pin 3.
+                return true;
+            case 3: // Pin 3 (28, 104)
+                // Your code for pin 3 here. The robot stays here until you return true, then drives to pin 4.
+                return true;
+            case 4: // Pin 4 (11, 107)
+                // Your code for pin 4 here. The robot stays here until you return true.
+                return true;
+        }
+        return true;
     }
 
     @Override
@@ -482,10 +677,12 @@ public class PlannedRouteAuto extends LinearOpMode {
     private final DcMotorEx[] motors = new DcMotorEx[4], pods = new DcMotorEx[0];
     private final IMU imu;
     private final GoBildaPinpointDriver pinpoint;
+    /** A Pinpoint with its two pods gives the whole position. Alone it gives the heading, and the drive motors (or time) the distance. */
+    private static final boolean PINPOINT_HAS_PODS = true;
     private final SparkFunOTOS otos;
     private final ElapsedTime clock = new ElapsedTime();
     private final int[] before = new int[4], podBefore = new int[0];
-    private double oldImu, lastTime, trusted;
+    private double oldImu, lastTime, oldPinpoint = Double.NaN;
     double limit=0.6;
     private DeckFollower.MotionState state=DeckFollower.MotionState.ofVelocity(DeckFollower.Pose.zero(),DeckFollower.Velocity.zero());
     public RobotDrive(HardwareMap map) {
@@ -498,10 +695,10 @@ public class PlannedRouteAuto extends LinearOpMode {
         imu=map.get(IMU.class,"imu");
         // How the IMU is mounted (Torque: Setup → Mechanisms → Chassis). If this is wrong, every turn and heading is wrong.
         // Control Hub IMU: Logo up, USB ports forward.
-        imu.initialize(new IMU.Parameters(new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.UP,RevHubOrientationOnRobot.UsbFacingDirection.FORWARD)));
+        if(!imu.initialize(new IMU.Parameters(new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.UP,RevHubOrientationOnRobot.UsbFacingDirection.FORWARD))))throw new IllegalStateException("IMU initialization failed");
         pinpoint=map.get(GoBildaPinpointDriver.class,"pinpoint");
-        // The Pinpoint's pods: X is the forward pod (its offset: inches left of the robot's centre), Y the strafe pod (inches
-        // forward of it). Resetting also calibrates its IMU, so the robot must be still at INIT. The reset takes about 0.25 s
+        // The Pinpoint's pods: X is the forward pod (its offset: inches left of the chassis centre), Y the
+        // strafe pod (inches forward of it). Resetting also calibrates its IMU, so the robot must be still at INIT. The reset takes about 0.25 s
         // and a position set before it ends is lost, so wait for it (Pedro's PinpointLocalizer waits 0.5 s too).
         pinpoint.setOffsets(4.0,-3.0,DistanceUnit.INCH);
         pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
@@ -516,16 +713,21 @@ public class PlannedRouteAuto extends LinearOpMode {
     public void setPose(DeckFollower.Pose p){
         for(int i=0;i<motors.length;i++)before[i]=motors[i].getCurrentPosition();
         for(int i=0;i<pods.length;i++)podBefore[i]=pods[i].getCurrentPosition();
-        oldImu=imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);lastTime=trusted=clock.seconds();
-        if(pinpoint!=null)pinpoint.setPosition(new Pose2D(DistanceUnit.INCH,p.x(),p.y(),AngleUnit.RADIANS,p.heading()));
+        oldImu=imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);lastTime=clock.seconds();oldPinpoint=Double.NaN;
+        if(pinpoint!=null&&PINPOINT_HAS_PODS)pinpoint.setPosition(new Pose2D(DistanceUnit.INCH,p.x(),p.y(),AngleUnit.RADIANS,p.heading()));
         if(otos!=null)otos.setPosition(new SparkFunOTOS.Pose2D(p.x(),p.y(),p.heading()));
         state=DeckFollower.MotionState.ofVelocity(p,DeckFollower.Velocity.zero());
     }
     public void update(){
         double now=clock.seconds(),dt=now-lastTime;if(dt<=0)return;lastTime=now;DeckFollower.Pose p=state.pose(),next;
         double yaw=imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS),dh=DeckFollower.angle(yaw-oldImu);oldImu=yaw;
-        // The Pinpoint turns with its own IMU; while it does not answer (a loose cable), the Control Hub's IMU carries the heading.
-        if(pinpoint!=null){pinpoint.update();next=pinpoint.getDeviceStatus()==GoBildaPinpointDriver.DeviceStatus.READY?new DeckFollower.Pose(pinpoint.getPosX(DistanceUnit.INCH),pinpoint.getPosY(DistanceUnit.INCH),pinpoint.getHeading(AngleUnit.RADIANS)):new DeckFollower.Pose(p.x(),p.y(),p.heading()+dh);}
+        if(dt>.25)throw new IllegalStateException("Position update delayed");
+        if(pinpoint!=null&&PINPOINT_HAS_PODS){
+            pinpoint.update();
+            if(pinpoint.getDeviceStatus()!=GoBildaPinpointDriver.DeviceStatus.READY)
+                throw new IllegalStateException("Pinpoint " + pinpoint.getDeviceStatus());
+            next=new DeckFollower.Pose(pinpoint.getPosX(DistanceUnit.INCH),pinpoint.getPosY(DistanceUnit.INCH),pinpoint.getHeading(AngleUnit.RADIANS));
+        }
         else if(otos!=null){SparkFunOTOS.Pose2D q=otos.getPosition();next=new DeckFollower.Pose(q.x,q.y,q.h);}
         else {
             double[] d=new double[motors.length];for(int i=0;i<d.length;i++){int ticks=motors[i].getCurrentPosition();d[i]=(ticks-before[i])*0.0333065;before[i]=ticks;}
@@ -533,14 +735,11 @@ public class PlannedRouteAuto extends LinearOpMode {
 
             double mid=p.heading()+dh/2;next=new DeckFollower.Pose(p.x()+forward*Math.cos(mid)-left*Math.sin(mid),p.y()+forward*Math.sin(mid)+left*Math.cos(mid),p.heading()+dh);
         }
-        // A reading that is not a number (a sensor that failed mid-read) is no reading: the pose stays where it was, and the
-        // autonomous stops the robot if it stays there.
-        if(!(Double.isFinite(next.x())&&Double.isFinite(next.y())&&Double.isFinite(next.heading())))next=new DeckFollower.Pose(p.x(),p.y(),p.heading());
-        // A position further off than the robot could have driven since the last good one (3 in, and 100 in/s for at most a
-        // quarter second) is no reading either: a Pinpoint or OTOS that lost power or reset reads 0,0, and a robot that believed
-        // it would drive hard at wherever that says it is not. The hub's IMU carries the heading meanwhile.
-        else if(Math.hypot(next.x()-p.x(),next.y()-p.y())>3+100*Math.min(.25,now-trusted))next=new DeckFollower.Pose(p.x(),p.y(),p.heading()+dh);
-        else trusted=now;
+        // A missing or implausible measurement must never count as a stationary robot at a pin.
+        if(!(Double.isFinite(next.x())&&Double.isFinite(next.y())&&Double.isFinite(next.heading())))
+            throw new IllegalStateException("Invalid position reading");
+        if(next.distance(p)>3+120*dt || Math.abs(DeckFollower.angle(next.heading()-p.heading()))>Math.toRadians(20)+15*dt)
+            throw new IllegalStateException("Position sensor jumped");
         state=DeckFollower.MotionState.ofVelocity(next,new DeckFollower.Velocity((next.x()-p.x())/dt,(next.y()-p.y())/dt,DeckFollower.angle(next.heading()-p.heading())/dt));
     }
     public void drive(DeckFollower.DrivePowers p,boolean manual){
@@ -892,7 +1091,7 @@ public class PlannedRouteAuto extends LinearOpMode {
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         // Velocity control uses the SDK's default PIDF. For a heavy flywheel, measure its top speed with the
-        // mechanism check (Y) and enter the PIDF it prints in Deck.
+        // mechanism check (Y) and enter the PIDF it prints in Torque.
         return motor;
     }
 

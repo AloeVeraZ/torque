@@ -506,7 +506,51 @@ ${h.drive.comp?`        // Same breakaway and balance as General chassis tuning.
     public void stop(){for(DcMotorEx m:motors)m.setPower(0);${timed?'toldForward=0;toldStrafe=0;':''}}`}
 }
 `;}
-  function opMode(options){const R=options.className;return `package ${options.packageName};
+  // runOpMode() as a route script, one statement per step in route order: begin(), then for each leg drive(i) and,
+  // where its arrays say so, turnAfter(i), pause(i), action(i) and atPin(i). A step is left out only where its helper
+  // would do nothing for that leg's data, so the script runs exactly as the old loop over legs did. {code, kind, leg,
+  // text}: code is the statement (unique in the file), text the line with its comment.
+  function routeSteps(options){const legs=options.legs||[],mech=options.mechanisms,Ex=options.exporter,out=[],deg=r=>`${Math.round(r*10)/10}°`,
+      at=l=>{const p=l.segments?.at(-1)?.points?.at(-1);return p?` at (${Math.round(p.x*10)/10}, ${Math.round(p.y*10)/10})`:'';},
+      add=(kind,leg,code,note)=>out.push({kind,leg,code,text:(code+' '.repeat(Math.max(1,18-code.length))+'// '+comment(note)).trimEnd()}),
+      yours=name=>mechanismAction(name,mech,options.parts)?`Torque’s mechanism code runs it. To do it your own way, override ${Ex.slot(name)}(step) in RobotActions`:Ex.slot(name)&&!/ then | \+ /.test(name)?`your own mechanism code goes in RobotActions.${Ex.slot(name)}(step)`:'your own mechanism code goes in RobotActions';
+    add('start',null,'begin();','your own code at the start goes in RobotActions.atStart');
+    let heading=legs.length?legs[0].heading:0,path=null;
+    legs.forEach((l,i)=>{
+      // The comment says whether the robot turns first, worked out as the Java does it (drive() decides at run time).
+      const turns=Number.isFinite(l.heading)&&Math.abs(((l.heading-heading)%360+540)%360-180)>.5;heading=Number.isFinite(l.endHeading)?l.endHeading:heading;
+      if(l.path!==path){path=l.path;const note=[l.moving?.note,l.rotate&&`the robot ${l.rotate}`].filter(Boolean).join(' · ');out.push({kind:'comment',leg:i,text:`// ${l.fromPath&&l.fromPath<l.path?`Paths ${l.fromPath} to ${l.path}`:`Path ${l.path}`}${note?' · '+comment(note):''}`});}
+      add('drive',i,`drive(${i});`,`${l.pin?`to pin ${l.pin}`:'to a turn point'}${at(l)}${turns?`, turning to ${deg(l.heading)} first`:''}${l.moving?.action?`, running “${l.moving.action}” on the way`:''}`);
+      if(l.turn!==null){heading=l.turn;add('turn',i,`turnAfter(${i});`,`turn to ${deg(l.turn)}${l.pin?` at pin ${l.pin}`:''}`);}
+      // WAIT_SECONDS is written to three decimals, so a wait that rounds to 0 is no pause in the Java either.
+      if(Number(Number(l.wait).toFixed(3))>0)add('pause',i,`pause(${i});`,`wait ${Number(Number(l.wait).toFixed(3))} s at pin ${l.pin}: a place for your own mechanism code (RobotActions.atPin)`);
+      if(javaString(l.action)!=='""')add('action',i,`action(${i});`,`“${l.action}”: ${yours(l.action)}${l.note?' · '+l.note:''}`);
+      if(l.pin>0)add('pin',i,`atPin(${i});`,`your own code at pin ${l.pin} goes in RobotActions.atPin`);
+    });
+    add('finish',null,'finish();','the route is done: the drive stops first, then the mechanisms');
+    return out;}
+  // Where each step is in the finished file: [{line (1-based), kind, leg}]. Steps are found in order after runOpMode(),
+  // so nothing else in the file can match.
+  function stepLines(source,steps){const lines=source.split('\n'),out=[];let k=lines.findIndex(t=>/void runOpMode\(\)/.test(t));
+    if(k<0)return out;for(const s of steps){if(!s.code)continue;const at=lines.findIndex((t,j)=>j>k&&t.trim().startsWith(s.code));if(at<0)throw Error('Step not found in the autonomous: '+s.code);k=at;out.push({line:at+1,kind:s.kind,leg:s.leg});}
+    return out;}
+  // Which step each recorded run frame is at, as an index into lines (stepLines), or -1 before the run. Frames carry
+  // "leg N of M" and a phase, from the exported Java (Turning, Driving, Action path, Settling, Pause, Action, Your code
+  // at ...) or Torque's built-in follower (Turning chassis, Turning at pin, Driving leg, Backing out, Action: ...). A
+  // leg only moves forward, so a "Turning" after the leg has driven is its turn at the pin, and Settling stays where it is.
+  function runSteps(frames,lines){const find=(leg,kind)=>lines.findIndex(m=>m.leg===leg&&m.kind===kind),out=[];let cur=find(null,'start'),drove=-1,halted=false;
+    for(const f of frames){const t=f.telemetry||{},m=/^(\d+) of \d+$/.exec(String(t.leg??t.Leg??'')),phase=String(t.phase??t.Phase??'');
+      if(f.result?.reason==='finished'||phase==='Done'){const end=find(null,'finish');if(end>=0)cur=end;}
+      // The exported Java stops at a leg with zero motor power in its drive(i), and says so without a leg.
+      else if(!m&&/^Zero motor power/.test(phase)){if(!halted){halted=true;const next=lines.findIndex((s,j)=>j>cur&&s.kind==='drive');if(next>=0)cur=next;}}
+      else if(m&&!/^Your code at the start/.test(phase)){const leg=Number(m[1])-1;
+        if(/^(Driving|Action path|Settling|Backing out)/.test(phase))drove=leg;
+        const kind=/^Your code at pin/.test(phase)?'pin':/^Action(?! path)/.test(phase)?'action':/^Pause/.test(phase)?'pause':
+          /^Turning at pin/.test(phase)||phase==='Turning'&&drove===leg?'turn':/^Settling/.test(phase)&&lines[cur]?.leg===leg?lines[cur].kind:'drive';
+        const at=find(leg,kind)>=0?find(leg,kind):find(leg,'drive');if(at>=0)cur=at;}
+      out.push(cur);}
+    return out;}
+  function opMode(options){const R=options.className,steps=routeSteps(options);return `package ${options.packageName};
 
 import deck.pathing.DeckFollower;
 import deck.pathing.DeckFollower.Pose;
@@ -541,12 +585,11 @@ public class ${options.opModeName} extends LinearOpMode {
         actions.init(hardwareMap, telemetry);
         // Each hub reads all its inputs in one go per loop (bulk caching), so sensors and encoders cost no extra time.
         for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
-        Path[] legs = ${R}.legs();
+        legs = ${R}.legs();
         telemetry.addData("Route", legs.length + " legs");${options.straightAtInit?`
         // A differential swerve module without an encoder counted its angle from where it pointed as INIT was pressed.
         telemetry.addLine("Every wheel must point straight ahead now. If one does not, press STOP, point it straight, then INIT again.");`:''}
-        telemetry.update();
-        String phase = "Done";${options.parts?.moves&&options.parts.list.length?`
+        telemetry.update();${options.parts?.moves&&options.parts.list.length?`
         int confirm=0;
         while(opModeInInit()){
             boolean pressed=gamepad1.left_bumper && gamepad1.right_bumper;
@@ -566,114 +609,10 @@ public class ${options.opModeName} extends LinearOpMode {
         try {
 ${options.parts?.moves&&options.parts.list.length?`            if(confirm!=3 || isStopRequested())throw new IllegalStateException("Confirm mechanisms in INIT before START");
             actions.parts.checkHome();
-`:''}            ElapsedTime timer = new ElapsedTime(), movingTimer = new ElapsedTime();
-            double plannedHeading = ${R}.START.heading();
-            int movingPath = 0;
-            boolean movingDone = true, movingFirst = false;
-            // Your code at the start (RobotActions.java, atStart): the robot waits until it returns true.
-            boolean startFirst = true;
-            timer.reset();
-            while (opModeIsActive() && !actions.atStart(yours(timer.seconds(), startFirst, false, 0))) {
-                startFirst = false;
-                follower.update();
-                report(0, legs.length, "Your code at the start");
-            }
-            for (int i = 0; i < legs.length && opModeIsActive(); i++) {
-                Constants.motorPower(${R}.MOTOR_POWER[i]);
-                if (${R}.MOTOR_POWER[i] == 0) {
-                    phase = "Zero motor power: stopped";
-                    break;
-                }
-                // Turn only where the plan changes heading (turning routes), not to chase small drift.
-                if (Math.abs(angle(${R}.START_HEADING[i] - plannedHeading)) > Math.toRadians(0.5)) turnTo(i == 0 ? ${R}.START : legs[i-1].endPose(), ${R}.START_HEADING[i], i, legs.length);
-                // An action path's action starts with the path and may span several legs of it.
-                String moving = ${R}.MOVING_ACTIONS[i];
-                if (!moving.isEmpty() && ${R}.PATH[i] != movingPath) {
-                    movingPath = ${R}.PATH[i];
-                    movingDone = false;
-                    movingFirst = true;
-                    movingTimer.reset();
-                }
-                follower.follow(legs[i]);
-                step.wait = 0;
-                boolean through = i + 1 < legs.length && ${R}.WAIT_SECONDS[i] == 0 && ${R}.ACTIONS[i].isEmpty() && Double.isNaN(${R}.TURN_AFTER[i]) && DeckFollower.continuous(legs[i],legs[i+1]);
-                // A robot that stops getting anywhere along the leg is stopped, not driven on: blocked by a wall or another robot,
-                // or its position no longer changing because a sensor stopped answering (an odometry cable out), which would
-                // otherwise drive it blind for the rest of the autonomous.
-                double best = follower.remainingDistance();
-                ElapsedTime progress = new ElapsedTime(), legTimer = new ElapsedTime();
-                boolean legFirst = true;
-                while (opModeIsActive() && follower.following()) {
-                    follower.update();
-                    double left = follower.remainingDistance();
-                    if (left < best - 0.5) { best = left; progress.reset(); }
-                    else if (progress.seconds() > STUCK_SECONDS) throw new IllegalStateException("no progress for " + STUCK_SECONDS + " s");
-                    if (!moving.isEmpty() && !movingDone) {
-                        if (!near(follower.closestPose(), 4)) throw new IllegalStateException("Off the action path");
-                        // A set time runs the action from the start of its path; the last call stops it.
-                        double t = movingTimer.seconds();
-                        boolean over = ${R}.MOVING_SECONDS[i] > 0 && t >= ${R}.MOVING_SECONDS[i];
-                        step.duration = ${R}.MOVING_SECONDS[i];
-                        step.cell = ${R}.MOVING_CELL[i];
-                        movingDone = act(moving, t, movingFirst, over, true, ${R}.PIN[i]) || over;
-                        movingFirst = false;
-                    }
-                    // Your code while driving this leg (RobotActions.java, whileDriving).
-                    actions.whileDriving(i + 1, yours(legTimer.seconds(), legFirst, true, ${R}.PIN[i]));
-                    legFirst = false;
-                    report(i, legs.length, moving.isEmpty() ? "Driving" : "Action path");
-                    if (through && follower.remainingDistance() < 1.5 && aligned(legs[i].endPose(),1.5)) break;
-                }
-                if (!opModeIsActive()) return;
-                boolean pathEnds = i == legs.length - 1 || ${R}.PATH[i + 1] != movingPath || ${R}.MOVING_ACTIONS[i + 1].isEmpty();
-                if (!moving.isEmpty() && pathEnds) {
-                    // The path is over: one last call so the action can stop its mechanisms.
-                    if (!movingDone) { step.duration = ${R}.MOVING_SECONDS[i]; act(moving, movingTimer.seconds(), movingFirst, true, true, ${R}.PIN[i]); }
-                    movingDone = true;
-                    movingPath = 0;
-                }
-                Pose end = legs[i].endPose();
-                plannedHeading = end.heading();
-                if (through && aligned(end,1.5)) continue;
-                settle(end, i, legs.length);
-                if (!Double.isNaN(${R}.TURN_AFTER[i])) {
-                    plannedHeading = ${R}.TURN_AFTER[i];
-                    end = turnTo(end, plannedHeading, i, legs.length);
-                }
-                // At the pin: pause, then run the action for its set time (or until it reports done), then drive on.
-                timer.reset();
-                while (opModeIsActive() && timer.seconds() < ${R}.WAIT_SECONDS[i]) {
-                    follower.update();
-                    report(i, legs.length, "Pause");
-                }
-                if (${R}.WAIT_SECONDS[i] > 0 || !Double.isNaN(${R}.TURN_AFTER[i])) settle(end, i, legs.length);
-                String action = ${R}.ACTIONS[i];
-                step.wait = ${R}.WAIT_SECONDS[i];
-                step.duration = ${R}.ACTION_SECONDS[i];
-                step.cell = ${R}.ACTION_CELL[i];
-                boolean done = action.isEmpty(), first = true;
-                timer.reset();
-                while (opModeIsActive() && !done) {
-                    follower.update();
-                    if (!aligned(end, 1.0)) throw new IllegalStateException("Moved during pin action");
-                    double t = timer.seconds();
-                    boolean over = ${R}.ACTION_SECONDS[i] > 0 && t >= ${R}.ACTION_SECONDS[i];
-                    done = act(action, t, first, over, false, ${R}.PIN[i]) || over;
-                    first = false;
-                    report(i, legs.length, "Action");
-                }
-                // Your code at this pin (RobotActions.java, atPin): the robot stays here until it returns true.
-                if (${R}.PIN[i] > 0) {
-                    first = true;
-                    timer.reset();
-                    while (opModeIsActive() && !actions.atPin(${R}.PIN[i], yours(timer.seconds(), first, false, ${R}.PIN[i]))) {
-                        first = false;
-                        follower.update();
-                        if (!aligned(end, 1.0)) throw new IllegalStateException("Moved during your code at pin " + ${R}.PIN[i]);
-                        report(i, legs.length, "Your code at pin " + ${R}.PIN[i]);
-                    }
-                }
-            }
+`:''}            // The route, step by step, as planned in Torque: drive(i) drives leg i, turnAfter(i) turns in place at its end,
+            // pause(i) waits there, action(i) runs the pin's action and atPin(i) runs your own code for the pin. Once the
+            // route has stopped (zero motor power, or the OpMode stopped) every later step does nothing.
+${steps.map(s=>'            '+s.text).join('\n')}
         } catch (IllegalStateException fault) {
             phase = "Stopped: " + fault.getMessage();
         } finally {
@@ -695,6 +634,170 @@ ${options.parts?.moves&&options.parts.list.length?`            if(confirm!=3 || 
             // End the OpMode on a fault so the SDK releases position servos too.
             if (!phase.equals("Done")) return;`:''}
             idle();
+        }
+    }
+
+    // What the steps of the route share: where the plan has the robot facing, the action path running, the end of the
+    // leg just driven, and whether the route has stopped or drove straight through the last pin.
+    private Path[] legs;
+    private String phase = "Done";
+    private final ElapsedTime timer = new ElapsedTime(), movingTimer = new ElapsedTime();
+    private double plannedHeading;
+    private int movingPath;
+    private boolean movingDone, movingFirst, halted, passedThrough;
+    private Pose end;
+    // The steps at a pin always run in this order: 1 turnAfter, 2 pause, 3 action, 4 atPin. One the plan has nothing for
+    // is not written in the route above, but it still runs (and does nothing) between the others, so every pin is the same.
+    private int atStep = 4;
+
+    /** Runs the steps at leg i's pin that come before step and are not written in the route. */
+    private void stepsBefore(int i, int step) {
+        while (atStep + 1 < step) {
+            atStep++;
+            if (atStep == 1) turnAfter(i); else if (atStep == 2) pause(i); else if (atStep == 3) action(i); else atPin(i);
+        }
+        atStep = step;
+    }
+
+    /** The route is done: the steps left at the last pin. */
+    private void finish() {
+        stepsBefore(legs.length - 1, 5);
+    }
+
+    /** Your code at the start (RobotActions.java, atStart): the robot waits until it returns true. */
+    private void begin() {
+        plannedHeading = ${R}.START.heading();
+        movingPath = 0;
+        movingDone = true;
+        movingFirst = false;
+        boolean startFirst = true;
+        timer.reset();
+        while (opModeIsActive() && !actions.atStart(yours(timer.seconds(), startFirst, false, 0))) {
+            startFirst = false;
+            follower.update();
+            report(0, legs.length, "Your code at the start");
+        }
+    }
+
+    /** Leg i: turn first where the plan changes heading, follow the leg (running an action path's action), then settle at its end. */
+    private void drive(int i) {
+        stepsBefore(i - 1, 5);
+        if (halted || !opModeIsActive()) { halted = true; return; }
+        passedThrough = false;
+        Constants.motorPower(${R}.MOTOR_POWER[i]);
+        if (${R}.MOTOR_POWER[i] == 0) {
+            phase = "Zero motor power: stopped";
+            halted = true;
+            return;
+        }
+        // Turn only where the plan changes heading (turning routes), not to chase small drift.
+        if (Math.abs(angle(${R}.START_HEADING[i] - plannedHeading)) > Math.toRadians(0.5)) turnTo(i == 0 ? ${R}.START : legs[i-1].endPose(), ${R}.START_HEADING[i], i, legs.length);
+        // An action path's action starts with the path and may span several legs of it.
+        String moving = ${R}.MOVING_ACTIONS[i];
+        if (!moving.isEmpty() && ${R}.PATH[i] != movingPath) {
+            movingPath = ${R}.PATH[i];
+            movingDone = false;
+            movingFirst = true;
+            movingTimer.reset();
+        }
+        follower.follow(legs[i]);
+        step.wait = 0;
+        boolean through = i + 1 < legs.length && ${R}.WAIT_SECONDS[i] == 0 && ${R}.ACTIONS[i].isEmpty() && Double.isNaN(${R}.TURN_AFTER[i]) && DeckFollower.continuous(legs[i],legs[i+1]);
+        // A robot that stops getting anywhere along the leg is stopped, not driven on: blocked by a wall or another robot,
+        // or its position no longer changing because a sensor stopped answering (an odometry cable out), which would
+        // otherwise drive it blind for the rest of the autonomous.
+        double best = follower.remainingDistance();
+        ElapsedTime progress = new ElapsedTime(), legTimer = new ElapsedTime();
+        boolean legFirst = true;
+        while (opModeIsActive() && follower.following()) {
+            follower.update();
+            double left = follower.remainingDistance();
+            if (left < best - 0.5) { best = left; progress.reset(); }
+            else if (progress.seconds() > STUCK_SECONDS) throw new IllegalStateException("no progress for " + STUCK_SECONDS + " s");
+            if (!moving.isEmpty() && !movingDone) {
+                if (!near(follower.closestPose(), 4)) throw new IllegalStateException("Off the action path");
+                // A set time runs the action from the start of its path; the last call stops it.
+                double t = movingTimer.seconds();
+                boolean over = ${R}.MOVING_SECONDS[i] > 0 && t >= ${R}.MOVING_SECONDS[i];
+                step.duration = ${R}.MOVING_SECONDS[i];
+                step.cell = ${R}.MOVING_CELL[i];
+                movingDone = act(moving, t, movingFirst, over, true, ${R}.PIN[i]) || over;
+                movingFirst = false;
+            }
+            // Your code while driving this leg (RobotActions.java, whileDriving).
+            actions.whileDriving(i + 1, yours(legTimer.seconds(), legFirst, true, ${R}.PIN[i]));
+            legFirst = false;
+            report(i, legs.length, moving.isEmpty() ? "Driving" : "Action path");
+            if (through && follower.remainingDistance() < 1.5 && aligned(legs[i].endPose(),1.5)) break;
+        }
+        if (!opModeIsActive()) { halted = true; return; }
+        boolean pathEnds = i == legs.length - 1 || ${R}.PATH[i + 1] != movingPath || ${R}.MOVING_ACTIONS[i + 1].isEmpty();
+        if (!moving.isEmpty() && pathEnds) {
+            // The path is over: one last call so the action can stop its mechanisms.
+            if (!movingDone) { step.duration = ${R}.MOVING_SECONDS[i]; act(moving, movingTimer.seconds(), movingFirst, true, true, ${R}.PIN[i]); }
+            movingDone = true;
+            movingPath = 0;
+        }
+        end = legs[i].endPose();
+        plannedHeading = end.heading();
+        // Driving straight on into the next leg: nothing happens at this pin.
+        if (through && aligned(end,1.5)) { passedThrough = true; return; }
+        settle(end, i, legs.length);
+        atStep = 0;
+    }
+
+    /** Turn in place to TURN_AFTER[i] at the end of leg i. */
+    private void turnAfter(int i) {
+        stepsBefore(i, 1);
+        if (halted || passedThrough || Double.isNaN(${R}.TURN_AFTER[i])) return;
+        plannedHeading = ${R}.TURN_AFTER[i];
+        end = turnTo(end, plannedHeading, i, legs.length);
+    }
+
+    /** Wait at the pin after leg i for WAIT_SECONDS[i], then settle after a pause or a turn. */
+    private void pause(int i) {
+        stepsBefore(i, 2);
+        if (halted || passedThrough) return;
+        timer.reset();
+        while (opModeIsActive() && timer.seconds() < ${R}.WAIT_SECONDS[i]) {
+            follower.update();
+            report(i, legs.length, "Pause");
+        }
+        if (${R}.WAIT_SECONDS[i] > 0 || !Double.isNaN(${R}.TURN_AFTER[i])) settle(end, i, legs.length);
+    }
+
+    /** Run the action at the pin after leg i for its set time (or until it reports done). RobotActions.java has your code for it. */
+    private void action(int i) {
+        stepsBefore(i, 3);
+        if (halted || passedThrough) return;
+        String action = ${R}.ACTIONS[i];
+        step.wait = ${R}.WAIT_SECONDS[i];
+        step.duration = ${R}.ACTION_SECONDS[i];
+        step.cell = ${R}.ACTION_CELL[i];
+        boolean done = action.isEmpty(), first = true;
+        timer.reset();
+        while (opModeIsActive() && !done) {
+            follower.update();
+            if (!aligned(end, 1.0)) throw new IllegalStateException("Moved during pin action");
+            double t = timer.seconds();
+            boolean over = ${R}.ACTION_SECONDS[i] > 0 && t >= ${R}.ACTION_SECONDS[i];
+            done = act(action, t, first, over, false, ${R}.PIN[i]) || over;
+            first = false;
+            report(i, legs.length, "Action");
+        }
+    }
+
+    /** Your code at this pin (RobotActions.java, atPin): the robot stays here until it returns true. */
+    private void atPin(int i) {
+        stepsBefore(i, 4);
+        if (halted || passedThrough || ${R}.PIN[i] <= 0) return;
+        boolean first = true;
+        timer.reset();
+        while (opModeIsActive() && !actions.atPin(${R}.PIN[i], yours(timer.seconds(), first, false, ${R}.PIN[i]))) {
+            first = false;
+            follower.update();
+            if (!aligned(end, 1.0)) throw new IllegalStateException("Moved during your code at pin " + ${R}.PIN[i]);
+            report(i, legs.length, "Your code at pin " + ${R}.PIN[i]);
         }
     }
 
@@ -2621,7 +2724,9 @@ ${flywheels.length&&velocity?`
     // Deck runs these actions itself: an old RobotActions.java's untouched empty methods for them are taken out (retireStubs).
     const retire={[`${dir}/RobotActions.java`]:list.filter(a=>mechanismAction(a.name,mech,parts)).map(a=>a.slot)};
     const pendingActions=list.filter(a=>!mechanismAction(a.name,mech,parts)).map(a=>a.name);
-    return {files:out,...review,pendingActions,keep:[`${dir}/RobotActions.java`],retire,opMode:`${packageName}.${opModeName}`,check:{path:check,opMode:`${packageName}.${checkName}`},hardware:h,actions:list};
+    // steps and lines: the autonomous's route script, each step with its line in the OpMode's file (the Code view).
+    const steps=routeSteps(options);
+    return {files:out,...review,steps,lines:stepLines(out[`${dir}/${opModeName}.java`],steps),pendingActions,keep:[`${dir}/RobotActions.java`],retire,opMode:`${packageName}.${opModeName}`,check:{path:check,opMode:`${packageName}.${checkName}`},hardware:h,actions:list};
   }
   // One SDK-only .java file for OnBot Java: controller, route, wiring and action slots
   // are nested in its OpMode. No external library upload or Android Studio project is needed.
@@ -2642,7 +2747,7 @@ ${flywheels.length&&velocity?`
     // The check TeleOp is its own file (an OpMode cannot be nested) and uses this file's Mechanisms.
     const dir=packageName.replace(/\./g,'/'),checkName=out.check.opMode.split('.').at(-1),mech=options.mechanisms?.enabled?options.mechanisms:null;
     const check={name:checkName+'.java',source:checkOpMode({packageName,layoutName:options.layout.name,setupName:options.setupName,checkName},checkHardware(out.hardware),mech,name+'.Mechanisms'),opMode:out.check.opMode};
-    return {name:name+'.java',source,opMode:out.opMode,pendingActions:out.pendingActions,armActions:out.armActions,partsCalibration:out.partsCalibration,omittedActions:out.omittedActions,check,files:{[dir+'/'+name+'.java']:source,[dir+'/'+check.name]:check.source},hardware:out.hardware};
+    return {name:name+'.java',source,lines:stepLines(source,out.steps),opMode:out.opMode,pendingActions:out.pendingActions,armActions:out.armActions,partsCalibration:out.partsCalibration,omittedActions:out.omittedActions,check,files:{[dir+'/'+name+'.java']:source,[dir+'/'+check.name]:check.source},hardware:out.hardware};
   }
   // The robot's own moving parts and the sensors the code reads, for one export.
   function exportParts({robot,localization,mechanisms,kinematics}){const list=partDevices(kinematics),rows=wiredRows(robot,localization,mechanisms?.enabled?mechanisms:null,kinematics);
@@ -2654,12 +2759,12 @@ ${flywheels.length&&velocity?`
   function checklist({mechanisms=null,actions=[]}={}){
     return [
       {status:'verified',label:'Compiles',detail:'Torque’s export check compiles OnBot Java and TeamCode output against FTC SDK 12.0.0 (tools/simulation/check-ftc-sdk.cjs).'},
-      {status:'verified',label:'Runs in simulation',detail:'Run & review → Program and log → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics.'},
+      {status:'verified',label:'Runs in simulation',detail:'Run & review → Code → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics.'},
       {status:'team',label:'Hardware names',detail:'Motor, IMU and sensor names, motor directions and IMU mounting must match your Control Hub configuration. Send to robot checks the names against it.'},
       {status:'calibration',label:'Calibration',detail:'Wheel travel, pod offsets and the generated gains are starting values. Check them on your robot.'},
       {status:'team',label:'Actions',detail:actions.length?(mechanisms?'Mechanisms.java drives the intake and shooter set up in Torque. Run the check TeleOp first: it tests every device, its direction, servo positions and flywheel speed. Other actions need code in RobotActions.java.':'Write the code for each action in RobotActions.java; until then they finish at once.'):'No actions in this route.'},
       {status:'physical',label:'Real-world test',detail:'Drive it on a practice field at low power first. Simulation and compilation do not prove the robot will follow the path.'}
     ];
   }
-  return {checklist,hardware,hardwareIfSupported,autonomousHardware,nativeTurn,usedCalibration,deviceSlots,robotNeeds,files,onBotJava,mechanismDevices,mechanismHardware,mechanismAction,sensorHardware,kinematicsHardware,sensorSpecs,wiredRows,partDevices,partAction,partsSource,exportParts,robotConfiguration,retireStubs,hoodPositions,routeActions,robotActions,mechanismsSource,checkOpMode,checkResults,applyCheck,SUPPORTED,MOTORS,TANK,ticksPerRev};
+  return {routeSteps,stepLines,runSteps,checklist,hardware,hardwareIfSupported,autonomousHardware,nativeTurn,usedCalibration,deviceSlots,robotNeeds,files,onBotJava,mechanismDevices,mechanismHardware,mechanismAction,sensorHardware,kinematicsHardware,sensorSpecs,wiredRows,partDevices,partAction,partsSource,exportParts,robotConfiguration,retireStubs,hoodPositions,routeActions,robotActions,mechanismsSource,checkOpMode,checkResults,applyCheck,SUPPORTED,MOTORS,TANK,ticksPerRev};
 });

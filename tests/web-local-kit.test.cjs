@@ -1,5 +1,5 @@
 'use strict';
-// Use a miniature source checkout and synthetic bytes. Never copy the personal CAD.
+// A miniature source checkout and synthetic bytes, then the real build if one is present.
 require('./no-robot.cjs');
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
@@ -40,69 +40,64 @@ async function client(t,server){
   });
 }
 
-test('only an opted-in checkout serves the exact same-origin kit request',async t=>{
+test('the kit is an ordinary site file; only a checkout serves its product photos',async t=>{
   const {root,directory}=fixture(t);
   const {serve}=require(path.join(root,'tools/web.cjs'));
   const basic=await client(t,serve(directory,0));
-  assert.equal((await basic()).status,404);
-  assert.equal((await basic('/torque/','HEAD')).headers['x-torque-kit'],undefined);
   const local=await client(t,serve(directory,0,{desktopKit:true}));
-  assert.equal((await local('/torque/','HEAD')).headers['x-torque-kit'],'strafer');
+  // No probe header and no route of its own: the build folder decides.
+  for(const server of [basic,local]){
+    assert.equal((await server('/torque/','HEAD')).headers['x-torque-kit'],undefined);
+    assert.equal((await server()).status,404);
+  }
+  fs.mkdirSync(path.join(directory,'assets/robots'),{recursive:true});
+  fs.writeFileSync(path.join(directory,'assets/robots/strafer.glb.gz'),bytes);
+  const response=await local(modelPath,'GET',{});
+  assert.equal(response.status,200);
+  assert.deepEqual(response.body,bytes);
+  assert.equal(response.headers['content-encoding'],undefined);
   const photos='/torque/assets/robots/strafer-photos.json';
   const cache=path.join(root,'.cache/strafer-photos');
   fs.mkdirSync(cache,{recursive:true});
   fs.writeFileSync(path.join(cache,'_ControlHub.webp'),bytes);
   fs.writeFileSync(path.join(cache,'student.jpg'),bytes);
   assert.equal((await basic(photos)).status,404);
-  assert.equal((await local(photos,'GET',{})).status,403);
-  assert.deepEqual(JSON.parse((await local(photos)).body),{'#ControlHub':'data:image/webp;base64,'+bytes.toString('base64')});
-  const response=await local();
-  assert.equal(response.status,200);
-  assert.deepEqual(response.body,bytes);
-  assert.equal(response.headers['cache-control'],'no-store');
-  assert.equal(response.headers['cross-origin-resource-policy'],'same-origin');
-  assert.equal(response.headers['access-control-allow-origin'],undefined);
-  assert.equal(response.headers['content-encoding'],undefined);
-  const head=await local(modelPath,'HEAD');
-  assert.equal(head.status,200);assert.equal(head.body.length,0);
-  assert.equal(Number(head.headers['content-length']),bytes.length);
-  assert.equal((await local('/torque/','GET',{})).body.toString(),'public');
   for(const fields of [{},{...headers,Host:'example.invalid'},{...headers,Origin:'https://example.invalid'},{...headers,Referer:'https://example.invalid/'},
-    {...headers,'Sec-Fetch-Site':'cross-site'},{...headers,'Sec-Fetch-Site':'same-site'},
-    {...headers,'Sec-Fetch-Mode':'navigate'},{...headers,'Sec-Fetch-Mode':'no-cors'}]){
-    assert.equal((await local(modelPath,'GET',fields)).status,403);
+    {...headers,'Sec-Fetch-Site':'cross-site'},{...headers,'Sec-Fetch-Mode':'no-cors'}]){
+    assert.equal((await local(photos,'GET',fields)).status,403);
   }
-  assert.equal((await local(modelPath,'POST')).status,403);
-  for(const url of [modelPath+'?copy',modelPath.replace('/robots/','/other/../robots/'),
-    '/torque/assets/robots/catalog.json','/torque/../ui/assets/robots/strafer.glb.gz',
-    '/torque/assets/robots/%2e%2e/robots/strafer.glb.gz','/torque/assets/robots/other.glb.gz'])
-    assert.equal((await local(url)).status,404,url);
-  assert.deepEqual(fs.readdirSync(directory),['index.html']);
+  assert.equal((await local(photos,'POST')).status,403);
+  const served=await local(photos);
+  assert.equal(served.headers['cache-control'],'no-store');
+  assert.deepEqual(JSON.parse(served.body),{'#ControlHub':'data:image/webp;base64,'+bytes.toString('base64')});
 });
 
-test('missing models and symlinks never serve a substitute',{skip:process.platform==='win32'},async t=>{
-  const {root,directory,model}=fixture(t);
-  const local=await client(t,require(path.join(root,'tools/web.cjs')).serve(directory,0,{desktopKit:true}));
-  fs.unlinkSync(model);
-  assert.equal((await local()).status,404);
-  fs.symlinkSync(path.join(directory,'index.html'),model);
-  assert.equal((await local()).status,404);
-  const folder=path.dirname(model),other=path.join(root,'outside');
-  fs.renameSync(folder,other);
-  fs.unlinkSync(path.join(other,path.basename(model)));
-  fs.writeFileSync(path.join(other,path.basename(model)),'outside');
-  fs.symlinkSync(other,folder);
-  assert.equal((await local()).status,404);
-});
-
-test('start.cjs enables the kit in a checkout and leaves portable downloads isolated',async t=>{
+test('start.cjs serves photos only from a checkout',async t=>{
   const previous=process.env.PORT;
   process.env.PORT='0';
   t.after(()=>{if(previous===undefined)delete process.env.PORT;else process.env.PORT=previous;});
   for(const checkout of [true,false]){
     const {root}=fixture(t,checkout);
+    fs.mkdirSync(path.join(root,'.cache/strafer-photos'),{recursive:true});
     const {launch}=require(path.join(root,'start.cjs'));
     const local=await client(t,await launch(['--no-updates'],path.join(root,'state')));
-    assert.equal((await local()).status,checkout?200:404);
+    assert.equal((await local('/torque/assets/robots/strafer-photos.json')).status,checkout?200:404);
   }
+});
+
+// The real build, when one is present (CI tests after npm run package:web).
+const site=path.join(__dirname,'../dist/web/torque');
+test('the website build ships the verified kit, its notice and no photos',{skip:!fs.existsSync(path.join(site,'sw.js'))&&'no web build'},()=>{
+  const real=fs.readFileSync(path.join(__dirname,'../ui/assets/robots/strafer.glb.gz'));
+  const {createHash}=require('node:crypto'),sha=createHash('sha256').update(real);
+  const hex=sha.copy().digest('hex'),base64=sha.digest('base64');
+  assert.ok(JSON.parse(fs.readFileSync(path.join(__dirname,'../ui/assets/robots/catalog.json'),'utf8')).strafer.assetSha256.includes(hex));
+  assert.deepEqual(fs.readFileSync(path.join(site,'assets/robots/strafer.glb.gz')),real);
+  const worker=fs.readFileSync(path.join(site,'sw.js'),'utf8');
+  const assets=JSON.parse(worker.slice('const assets='.length,worker.indexOf(',version=')));
+  assert.equal(assets['assets/robots/strafer.glb.gz'],'sha256-'+base64);
+  assert.ok(assets['vendor/licenses/ROBOT-CAD-NOTICES.md']);
+  assert.ok(!Object.keys(assets).some(name=>/FIELD-CAD-NOTICES|strafer-photos|swechanum|decode|\.deck\.gz$/.test(name)));
+  const local=path.join(site,'local-manifest.json');
+  if(fs.existsSync(local))assert.equal(JSON.parse(fs.readFileSync(local,'utf8')).files['assets/robots/strafer.glb.gz'],hex);
 });

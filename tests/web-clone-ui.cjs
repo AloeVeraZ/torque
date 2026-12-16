@@ -1,47 +1,77 @@
 'use strict';
-// Private CAD stays on loopback. A fresh public-site profile must not see it.
+// The website ships the Starter Mecanum kit. Serve the build as a plain static
+// site on a name that is not loopback, as GitHub Pages does, and check that the
+// demo shows the model by itself after Opt out, in a linked folder and in a
+// browser library (Create robot folder with no folder picker), then offline.
 const {env}=require('./no-robot.cjs');
-const {isolate}=require('./fixtures/web-browser.cjs');
-const {serve}=require('../tools/web.cjs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
-const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const {gunzipSync}=require('node:zlib'),{createHash}=require('node:crypto');
 const kit=path.resolve(__dirname,'../ui/assets/robots/strafer.glb.gz');
-const build=process.argv[2]?path.resolve(process.argv[2]):undefined;
+const build=fs.realpathSync(process.argv[2]?path.resolve(process.argv[2]):path.resolve(__dirname,'../dist/web/torque'));
 const out=path.resolve(__dirname,'../test-results/web-clone');
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+const host='torque.test';
 fs.mkdirSync(out,{recursive:true});
 
-async function check(browser,desktopKit){
-  const server=desktopKit?serve(build,0,{desktopKit:true}):serve(build,0);
+// No checkout routes: only the built files, with ETags and a short max-age as GitHub Pages sends.
+const kitDownloads=[];
+const types={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json',svg:'image/svg+xml',png:'image/png',wasm:'application/wasm',woff2:'font/woff2'};
+function staticSite(){
+  return http.createServer((req,res)=>{
+    const name=decodeURIComponent(new URL(req.url,'http://'+host).pathname.replace(/^\/torque\//,''))||'index.html';
+    const file=path.resolve(build,name);
+    if(!file.startsWith(build+path.sep)||!fs.statSync(file,{throwIfNoEntry:false})?.isFile()){res.writeHead(404);return res.end();}
+    const stat=fs.statSync(file),etag='"'+stat.size+'-'+stat.mtimeMs+'"';
+    if(req.headers['if-none-match']===etag){res.writeHead(304,{ETag:etag});return res.end();}
+    if(name==='assets/robots/strafer.glb.gz')kitDownloads.push(name);
+    res.writeHead(200,{'Content-Type':types[name.split('.').pop()]||'application/octet-stream','Cache-Control':'max-age=600',ETag:etag});
+    fs.createReadStream(file).pipe(res);
+  }).listen(0,'127.0.0.1');
+}
+
+async function check(browser,url,mode){
   let ctx,page;
   try{
-    await new Promise(resolve=>server.once('listening',resolve));
-    const url='http://127.0.0.1:'+server.address().port+'/torque/';
     ctx=await browser.newContext({viewport:{width:1278,height:767}});
-    await isolate(ctx,url);
-    // Public import exercises a team folder. Local automatic loading exercises
-    // browser-only storage. Both profiles are disposable.
-    if(!desktopKit)await ctx.addInitScript(()=>{
-      window.showDirectoryPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('Team',{create:true});
-    });
-    page=await ctx.newPage();page.setDefaultTimeout(60000);
-    const errors=[];
+    // Stay on the test site. A linked folder is a disposable OPFS directory.
+    await ctx.route('**/*',r=>new URL(r.request().url()).host===new URL(url).host?r.continue():r.abort());
+    // As tests/fixtures/web-browser.cjs: no device access and downloads instead of file pickers.
+    await ctx.addInitScript(folder=>{
+      const fake=(object,key,value)=>Object.defineProperty(object,key,{value,writable:true,configurable:true});
+      const usb=new EventTarget();
+      usb.getDevices=async()=>[];
+      usb.requestDevice=async()=>{throw new DOMException('Denied','SecurityError');};
+      fake(navigator,'usb',usb);
+      for(const key of ['hid','serial','bluetooth'])fake(navigator,key,undefined);
+      for(const key of ['showSaveFilePicker','showOpenFilePicker'])fake(window,key,undefined);
+      fake(window,'showDirectoryPicker',folder?async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('Team',{create:true}):undefined);
+    },mode==='folder');
+    page=await ctx.newPage();page.setDefaultTimeout(120000);
+    const errors=[],photos=[];
     page.on('pageerror',e=>errors.push(e.message));
+    page.on('request',r=>{if(r.url().includes('strafer-photos'))photos.push(r.url());});
     const click=s=>page.locator(s).click();
-    const shot=name=>page.screenshot({path:path.join(out,name+'.png'),animations:'disabled'});
-    // Hold back the actual mesh so we can visit Mechanisms before it arrives.
+    const shot=name=>page.screenshot({path:path.join(out,mode+'-'+name+'.png'),animations:'disabled'});
+    async function enter(){
+      if(mode==='opt-out'){await click('#web-opt-out');await click('#web-opt-confirm');}
+      else if(mode==='folder')await click('#web-folder-pick');
+      else await click('#web-browser-store');
+      await click('#robot-setup-tab');
+    }
+    // Hold back the mesh so the editor can be used while it is still arriving.
     const gate=Promise.withResolvers();
-    if(desktopKit)await page.route(url+'assets/robots/strafer.glb.gz',async route=>{
+    if(mode==='library')await page.route(url+'assets/robots/strafer.glb.gz',async route=>{
       await gate.promise;await route.fallback();
     });
-    await page.goto(url);await click(desktopKit?'#web-browser-store':'#web-folder-pick');await click('#robot-setup-tab');
+    kitDownloads.length=0;
+    await page.goto(url);await enter();
+    assert.equal(await page.evaluate(()=>location.hostname),host);
     const demo='Starter Mecanum demo',copy='Practice Mecanum';
     const selected=name=>page.locator('#sim-setup strong').filter({hasText:name}).waitFor();
     await selected(demo);
-    const available=await page.evaluate(async()=>(await window.deck.simFile('assets')).robots.includes('strafer'));
-    assert.equal(available,desktopKit,'Only the local server with desktop CAD should offer the private kit.');
-    const expected=fs.existsSync(kit)?digest(gunzipSync(fs.readFileSync(kit))):null;
+    assert.ok(await page.evaluate(async()=>(await window.deck.simFile('assets')).robots.includes('strafer')),'The site offers its own kit.');
+    const expected=digest(gunzipSync(fs.readFileSync(kit)));
     async function preview(label){
       await page.waitForFunction(()=>/Strafer.*in tall\./i.test(document.querySelector('#sim-mesh-size')?.textContent));
       await page.locator('#sim-model-preview canvas').first().waitFor();
@@ -50,7 +80,8 @@ async function check(browser,desktopKit){
         return {id:p.setupId,appearance:p.robot.appearance,model:p.model?.id||null,
           dimensions:document.querySelector('#sim-mesh-size').textContent,mass:document.querySelector('#sim-mass').value};
       });
-      assert.equal(state.appearance,'strafer',label);assert.equal(state.model,null,label+' should use the desktop kit');
+      assert.equal(state.appearance,'strafer',label);assert.equal(state.model,null,label+' should use the shipped kit');
+      assert.equal(await page.locator('.sim-robot-cad[data-kit-missing]').count(),0,label);
       await shot(label);
       return state;
     }
@@ -60,41 +91,40 @@ async function check(browser,desktopKit){
         const hash=await crypto.subtle.digest('SHA-256',bytes);
         return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
       });
-      assert.equal(sha,expected,'The browser must use the exact uncompressed desktop mesh.');
+      assert.equal(sha,expected,'The browser must use the exact uncompressed kit mesh.');
     }
     async function reloadOffline(robot){
       await page.waitForFunction(()=>navigator.serviceWorker.controller&&document.querySelector('#web-offline')?.textContent==='Ready offline');
       await ctx.setOffline(true);
-      await page.reload();await click('#robot-setup-tab');await selected(robot);
+      await page.reload();
+      if(mode==='opt-out')await enter();else await click('#robot-setup-tab');
+      await selected(robot);
     }
-    if(!desktopKit){
-      await page.locator('#sim-model-drop').filter({hasText:'strafer.glb.gz'}).waitFor();
-      await page.locator('#sim-model-open').waitFor();
-      assert.equal(await page.locator('#sim-model-preview canvas:visible').count(),0);
-      await shot('public');
-      const [wrong]=await Promise.all([page.waitForEvent('filechooser'),click('#sim-model-open')]);
-      await wrong.setFiles({name:'strafer.glb.gz',mimeType:'application/gzip',buffer:Buffer.from('not a kit')});
-      await page.locator('#sim-model-import-status').filter({hasText:'original strafer.glb.gz'}).waitFor();
-      assert.equal(await page.evaluate(async()=>(await window.deck.simFile('assets')).robots.length),0);
-      if(expected){
-        const [picker]=await Promise.all([page.waitForEvent('filechooser'),click('#sim-model-open')]);
-        await picker.setFiles(kit);
-        const imported=await preview('public-import');await verifyMesh();
-        const file=await page.evaluate(async()=>{
-          const team=window.TorqueWorkspace;
-          await team.flush();
-          const record=JSON.parse(await (await (await team.dir.getFileHandle('Torque.json')).getFile()).text());
-          return record.kit.file;
+    if(mode!=='library'){
+      const original=await preview('demo');await verifyMesh();
+      if(mode==='folder'){
+        await page.locator('#sim-setup').click({button:'right'});await click('[data-setup-act=clone]');
+        const name=page.getByLabel('Setup name',{exact:true});
+        await name.fill(copy);await name.press('Enter');await selected(copy);
+        assert.equal((await preview('clone')).dimensions,original.dimensions);
+        // The folder keeps no second copy of a model the site already has.
+        const record=await page.evaluate(async()=>{
+          const team=window.TorqueWorkspace;await team.flush();
+          return JSON.parse(await (await (await team.dir.getFileHandle('Torque.json')).getFile()).text());
         });
-        assert.equal(file,expected.slice(0,32)+'.glb');
+        assert.equal(record.kit,null);
+      }else{
         await reloadOffline(demo);
-        assert.deepEqual(await preview('public-reloaded'),imported);await verifyMesh();
-        console.log('PASS: Import CAD loads the original Strafer mesh and keeps it after an offline reload.');
+        assert.equal((await preview('offline')).dimensions,original.dimensions);await verifyMesh();
       }
+      assert.deepEqual(photos,[],'The public site never asks for the checkout photos.');
+      console.log(mode+': the model was downloaded '+kitDownloads.length+' time(s).');
       assert.deepEqual(errors,[]);
-      console.log('PASS: public profile offers import help without supplying private desktop CAD.');
+      console.log('PASS: '+mode+' shows the shipped Starter Mecanum model'+(mode==='opt-out'?', also offline.':', and its clone keeps it.'));
       return;
     }
+    await page.locator('#sim-model-drop').filter({hasText:'Loading the Starter Mecanum model'}).waitFor();
+    assert.notEqual(await page.locator('#web-offline').textContent().catch(()=>''),'Ready offline');
     await click('#sim-setup-step-mechanisms');
     await click('#mech-rail [data-garage=chassis]');
     await page.locator('#mech-model-preview .sim-wheel-view').waitFor();
@@ -154,19 +184,23 @@ async function check(browser,desktopKit){
     await selected(demo);
     assert.deepEqual(await preview('original'),original);
     assert.deepEqual(errors,[]);
-    console.log('PASS: desktop Strafer mesh matches the demo, clone export and offline reload. The original retained its mass.');
+    assert.deepEqual(photos,[]);
+    console.log(mode+': the model was downloaded '+kitDownloads.length+' time(s).');
+    console.log('PASS: the shipped Strafer mesh loads while the editor is in use and matches the demo, clone export and offline reload. The original retained its mass.');
   }catch(e){
-    await page?.screenshot({path:path.join(out,'failure.png')}).catch(()=>{});
+    await page?.screenshot({path:path.join(out,mode+'-failure.png')}).catch(()=>{});
     throw e;
-  }finally{await ctx?.close();server.close();}
+  }finally{await ctx?.close();}
 }
 
 (async()=>{
+  const server=staticSite();
+  await new Promise(resolve=>server.once('listening',resolve));
+  const port=server.address().port,url=`http://${host}:${port}/torque/`;
   const executable=process.env.TORQUE_CHROMIUM?{executablePath:process.env.TORQUE_CHROMIUM}:{channel:'chrome'};
-  const browser=await chromium.launch({...executable,headless:true,env:env(),args:['--enable-unsafe-swiftshader']});
+  const browser=await chromium.launch({...executable,headless:true,env:env(),args:['--enable-unsafe-swiftshader',
+    `--host-resolver-rules=MAP ${host} 127.0.0.1`,`--unsafely-treat-insecure-origin-as-secure=http://${host}:${port}`]});
   try{
-    await check(browser,false);
-    if(fs.existsSync(kit))await check(browser,true);
-    else console.log('SKIP: no private Strafer model in this checkout.');
-  }finally{await browser.close();}
+    for(const mode of ['opt-out','folder','library'])await check(browser,url,mode);
+  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

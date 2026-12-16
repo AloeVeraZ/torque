@@ -66,6 +66,8 @@ body.sim-workspace{overflow:hidden}
 .sim-workspace .sim-planning-steps{flex:none;margin-bottom:8px;}
 .sim-workspace .sim-planning-steps button{min-height:34px;padding:4px 8px}
 .sim-workspace .simulation-layout,.sim-workspace #simulation-view[data-tab=run] .simulation-layout{flex:1;min-height:0;grid-template-columns:minmax(0,1fr) 350px;gap:16px;align-items:stretch}
+/* Code needs the width to be read; the field has room to give on a wide window. */
+@media(min-width:1200px){.sim-workspace #simulation-view[data-tab=run] .simulation-layout:has(.sim-code-page:not([hidden])){grid-template-columns:minmax(0,1fr) clamp(350px,36vw,540px)}}
 .sim-workspace .field-area{position:static;min-height:0;display:flex;flex-direction:column}
 /* The field square is capped by the width left beside the Run timing column in every
    workspace tab, and the toolbar and footer have fixed heights, so planning and review match. */
@@ -155,7 +157,6 @@ body.sim-workspace{overflow:hidden}
 .sim-save-tiles{display:grid;gap:8px}.sim-save-tiles .sim-export-card{margin:0;background:var(--surface)}
 .sim-workspace #sim-panel-run .sim-save-tiles h3{margin:0 0 2px;font-size:var(--text-sm)}.sim-save-tiles .hint{margin-top:2px}
 .sim-save-tiles select,.sim-save-tiles button{width:100%}
-#sim-run-program .sim-program-preview{max-height:160px;overflow:auto;margin:6px 0 0;padding:8px;border-radius:var(--r-tag);background:var(--well);font:var(--text-xs)/1.45 var(--mono)}
 #sim-check-status:empty{display:none}
 .sim-workspace .sim-panel button{min-height:30px;padding-block:5px}
 .sim-settings-tabs{display:flex;margin:0 0 14px}
@@ -175,7 +176,6 @@ body.sim-workspace{overflow:hidden}
 .sim-path-tooltip[hidden]{display:none!important}
 .sim-editor-grip{margin-left:auto;cursor:move;color:var(--muted);font-size:24px;line-height:1}
 .sim-editor-save-note{font-size:var(--text-xs);color:var(--muted);margin:8px 0 4px}
-.sim-program-preview{font:var(--text-sm)/1.5 var(--font);white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;background:var(--well);border:1px solid var(--line);border-radius:var(--r-ctl);max-height:180px;overflow:auto}
 #sim-effects .button-row{justify-content:flex-end}
 .sim-legend .key-hold{color:#aeb8c5}.sim-legend .key-power{color:#f2bc62}.sim-legend .key-rotation{color:#b79bff}.sim-legend .key-track{color:#49cbb3}.sim-legend .key-action{color:#63c5ff}
 .sim-settings-page[hidden]{display:none!important}
@@ -308,6 +308,18 @@ body.sim-workspace{overflow:hidden}
 .sim-workspace #sim-panel-run>.sim-settings-tabs>button{padding-inline:2px;text-overflow:clip}
 .sim-workspace #sim-panel-run>.sim-settings-page{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:2px}
 .sim-workspace #sim-panel-run .sim-run-analysis{margin:0 0 12px}
+/* Run & review → Code: the autonomous fills the view and scrolls on its own, numbered, the running line in the accent;
+   a muted bar in the gutter marks the lines where the team's own mechanism code goes. */
+.sim-workspace #sim-panel-run>.sim-code-page:not([hidden]){display:flex;flex-direction:column}
+.sim-code-lines{position:relative;flex:1 1 auto;min-height:12rem;margin:0 0 12px;padding:6px 0;overflow:auto;list-style:none;counter-reset:line;background:var(--well);border:1px solid var(--line);border-radius:var(--r-ctl);font:var(--text-xs)/1.55 var(--mono);color:var(--text)}
+.sim-code-lines li{counter-increment:line;display:flex;white-space:pre-wrap;padding-right:10px}
+.sim-code-lines li>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.sim-code-lines li::before{content:counter(line);flex:none;width:5ch;margin-right:1.5ch;padding-right:1ch;text-align:right;color:var(--muted);border-right:3px solid transparent;user-select:none}
+.sim-code-lines li.yours::before{border-right-color:var(--muted)}
+.sim-code-lines li[aria-current]{background:var(--accent-bg)}
+.sim-code-lines li[aria-current]::before{border-right-color:var(--accent);color:var(--text)}
+.sim-code-lines i{font-style:normal;color:var(--muted)}
+#sim-code-error[hidden]{display:none}
 
 /* Run analysis: what the run picked up, shot and scored. */
 .sim-run-analysis{margin-top:14px;padding:10px 12px;}.sim-run-analysis[hidden]{display:none!important}
@@ -534,18 +546,16 @@ body.sim-workspace{overflow:hidden}
 .sim-path-list .sim-field-main .sim-steps .sim-step .sim-step-time input.sim-step-num{width:54px}
 .sim-path-list .sim-field-main .sim-steps-add{margin-top:8px}
 /* Run & review's run column: under the controls and the period lengths, the route checks and the run's output
-   (two small state cards, then the one picked). The column scrolls when they are long. */
+   (the Route checks card with its count, then its list). The column scrolls when they are long. */
 .sim-run-timing{overflow-y:auto;overscroll-behavior:contain}
 .sim-run-checks{flex:none;display:grid;gap:8px;padding:12px;border-top:1px solid var(--line)}
-.sim-run-checks .sim-diag-pick{display:grid;grid-template-columns:1fr 1fr;margin:0}
+.sim-run-checks .sim-diag-pick{display:grid;grid-template-columns:1fr;margin:0}
 .driver-station .sim-run-checks .sim-diag-card{min-width:0;padding:7px 9px}
 .sim-run-checks .sim-diag-title{font-size:var(--text-xs)}
 .sim-run-checks #sim-run-diagnostics h3{display:none}
 .sim-run-checks #sim-run-diagnostics ul{margin:0;padding:0;list-style:none;font-size:var(--text-xs);line-height:1.4}
 .sim-run-checks #sim-run-diagnostics li{margin:0 0 6px}
 .sim-run-checks .hint{font-size:var(--text-xs);line-height:1.4;margin:0}
-.sim-run-checks .sim-log{margin:0}
-.sim-run-checks .sim-log pre{max-height:220px;overflow:auto;margin:0;padding:8px;font-size:var(--text-xs);line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--well)}
 .sim-run-checks [hidden]{display:none!important}
 /* Path planning's left panel is only the paths (one view, so no tabs). Space around obstacles, Optimize and the
    route's status line head the route checks card on the right. Next is amber while the route has issues. */

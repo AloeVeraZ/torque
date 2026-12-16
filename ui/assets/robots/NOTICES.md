@@ -23,9 +23,16 @@ user. No vendor hardware, control software or CAD authoring program is included.
   placing the powered swerve wheels below the passive mecanum frame. Four measured wheel
   compounds and their lower holders animate; this does not reproduce a particular motor API.
 
-Source CAD attribution and ownership remain with the original authors. No additional CAD
-license or redistribution permission is asserted by this repository. These assets were
-prepared for the user's local driver station; nothing was published.
+Source CAD attribution and ownership remain with the original authors: goBILDA (Servocity) for the
+Strafer kit, its wheels, the Pinpoint and the odometry pods, REV Robotics for the Control Hub, and
+NYC FIRST for the A301 Swechanum. No additional CAD license or redistribution permission is
+asserted by this repository, and none is shown by the source files.
+
+What is distributed: at the owner's decision, the prepared Strafer kit model
+(`ui/assets/robots/strafer.glb.gz`, the Starter Mecanum) is committed to this repository and
+ships with the Torque website, its offline cache and the Torque-Local download, with this notice
+as `vendor/licenses/ROBOT-CAD-NOTICES.md`. Desktop releases still leave it out. The A301 Swechanum model stays outside Git and every
+public build; it is kept for the user's local driver station only.
 
 Preparation uses Open CASCADE through `cadquery-ocp-novtk 7.9.3.1.1` and meshoptimizer 0.25.0
 (MIT). The app does not ship those native preparation tools. Generated geometry is simplified

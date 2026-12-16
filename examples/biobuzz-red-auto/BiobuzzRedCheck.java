@@ -22,11 +22,11 @@ import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
  * Each step turns one device or moves one servo, then asks on the Driver Station. Answer on gamepad 1:
  *  - a device that turned: A yes, B no (it turned the other way), X nothing moved, Y run it again;
  *  - a servo: the D-pad moves it (up and down a little, right and left more), A saves where it is, B keeps the setting.
- * The answers are Deck settings, listed on the "Deck results" line. Deck applies them when it runs this check
- * (Send to robot, Guided check); otherwise enter them in Deck. Then export (or send) again.
+ * The answers are Torque settings, listed on the "Torque results" line. Torque applies them when it runs this check
+ * (Send to robot, Guided check); otherwise enter them in Torque. Then export (or send) again.
  * After the last step: right bumper runs the intake, left trigger the flywheels, right trigger the feeders.
  */
-@TeleOp(name = "BIOBUZZ red auto check (Deck)", group = "Torque")
+@TeleOp(name = "BIOBUZZ red auto check (Torque)", group = "Torque")
 public class BiobuzzRedCheck extends LinearOpMode {
     /** The drive motors, and which are reversed (as the autonomous sets them). */
     private static final String[] DRIVE = new String[] {"front_left", "front_right", "back_left", "back_right"};
@@ -39,10 +39,10 @@ public class BiobuzzRedCheck extends LinearOpMode {
     private static final boolean[] DRIVE_LEFT = {true, false, true, false};
     private static final double SPIN_POWER = 0.3;
     private static final String PUSHED = "A: pushed it 48 in | X: pushed it another distance | B: skip";
-    /** The Pinpoint's pods as set up in Deck (goBILDA 4-bar pods), and their directions until the pushes measure them. */
+    /** The Pinpoint's pods as set up in Torque (goBILDA 4-bar pods), and their directions until the pushes measure them. */
     private static final double PINPOINT_TICKS_PER_MM = 19.894367218017578, PINPOINT_TICKS_PER_INCH = PINPOINT_TICKS_PER_MM * 25.4;
     private static final boolean PINPOINT_X_REVERSED = false, PINPOINT_Y_REVERSED = false;
-    /** The answers as Deck settings: "v1", then key=value for each (a value starting with ? is a problem). */
+    /** The answers as Torque settings: "v1", then key=value for each (a value starting with ? is a problem). */
     private final StringBuilder results = new StringBuilder("v1");
     private int step;
     private String title = "";
@@ -66,7 +66,7 @@ public class BiobuzzRedCheck extends LinearOpMode {
         GoBildaPinpointDriver pinpoint = hardwareMap.tryGet(GoBildaPinpointDriver.class, "pinpoint");
         // Measured with both pods counting forward: what the check sees is how the pods are mounted.
         if (pinpoint != null) { pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD, GoBildaPinpointDriver.EncoderDirection.FORWARD); pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD); pinpoint.resetPosAndIMU(); }
-        show("Deck's guided check: " + STEPS + " steps. Put the robot on blocks with its wheels off the floor, then press START.", "");
+        show("Torque's guided check: " + STEPS + " steps. Put the robot on blocks with its wheels off the floor, then press START.", "");
         waitForStart();
         // Once STOP is pressed no further step is begun (next() ends the check), and whatever was turning is switched off,
         // also when a step fails.
@@ -78,7 +78,7 @@ public class BiobuzzRedCheck extends LinearOpMode {
                 boolean tilted = Math.abs(level.getPitch(AngleUnit.DEGREES)) > 15 || Math.abs(level.getRoll(AngleUnit.DEGREES)) > 15;
                 result("imu.level", tilted ? "?tilted" : "ok");
                 double before = level.getYaw(AngleUnit.DEGREES);
-                if (ask(String.format(Locale.US, "The IMU reads pitch %.0f and roll %.0f degrees%s. Turn the robot a quarter turn LEFT (counterclockwise, seen from above), then press A.", level.getPitch(AngleUnit.DEGREES), level.getRoll(AngleUnit.DEGREES), tilted ? ": tilted, so the Control Hub mounting in Deck is wrong" : ""), "A: turned it | B: skip") == YES) {
+                if (ask(String.format(Locale.US, "The IMU reads pitch %.0f and roll %.0f degrees%s. Turn the robot a quarter turn LEFT (counterclockwise, seen from above), then press A.", level.getPitch(AngleUnit.DEGREES), level.getRoll(AngleUnit.DEGREES), tilted ? ": tilted, so the Control Hub mounting in Torque is wrong" : ""), "A: turned it | B: skip") == YES) {
                     double turned = AngleUnit.normalizeDegrees(imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES) - before);
                     result("imu.turn", turned > 45 ? "ok" : turned < -45 ? "?backward" : "?none");
                 }
@@ -237,8 +237,8 @@ public class BiobuzzRedCheck extends LinearOpMode {
                 if (feed != feeding) { feeding = feed; mech.feed(feeding); }
             }
             telemetry.addData("Step", "Done");
-            telemetry.addLine("Every step is done. Send to robot again from Deck to use the results. To try the mechanisms with the settings in this code: right bumper intake, left trigger flywheels, right trigger feeders.");
-            telemetry.addData("Deck results", results.toString());
+            telemetry.addLine("Every step is done. Send to robot again from Torque to use the results. To try the mechanisms with the settings in this code: right bumper intake, left trigger flywheels, right trigger feeders.");
+            telemetry.addData("Torque results", results.toString());
             telemetry.update();
         }
         if (mech != null) mech.stop();
@@ -257,7 +257,7 @@ public class BiobuzzRedCheck extends LinearOpMode {
     }
 
     /** STOP was pressed: the check ends where it is. */
-    private static final class Stopped extends RuntimeException { }
+    private static final class Stopped extends RuntimeException { private static final long serialVersionUID = 1L; }
 
     private void next(String what) {
         if (!opModeIsActive()) throw new Stopped();
@@ -274,7 +274,7 @@ public class BiobuzzRedCheck extends LinearOpMode {
         telemetry.addData("Step", step == 0 ? "Ready" : String.format(Locale.US, "%d of %d: %s", step, STEPS, title));
         telemetry.addLine(what);
         if (!answers.isEmpty()) telemetry.addData("Answer", answers);
-        telemetry.addData("Deck results", results.toString());
+        telemetry.addData("Torque results", results.toString());
         telemetry.update();
     }
 

@@ -6,8 +6,8 @@ const library=require('../ui/sim-mech-library.js'),records=require('../ui/sim-me
 const source=fs.readFileSync(require.resolve('../ui/sim-mechanism-list.js'),'utf8');
 // Render the actual catalog and capture the picker click handler. Browser tests
 // exercise live filtering, so this fixture doesn't need to model a DOM.
-function openPicker(only){
-  const context={DeckMechanismTypes:{...types,CHASSIS_ONLY:only},DeckMechCatalog:catalog,
+function openPicker(){
+  const context={DeckMechanismTypes:types,DeckMechCatalog:catalog,
     DeckMechLibrary:library,DeckMechLibraryData:records,document:{addEventListener(){}},URL};
   vm.runInNewContext(source,context);
   const listeners={},calls=[];
@@ -21,28 +21,17 @@ function openPicker(only){
   return {html:picker.innerHTML,add,calls};
 }
 
-test('chassis-only catalog keeps searchable preview cards and excludes chassis choices',()=>{
-  const {html}=openPicker(true);
-  for(const marker of ['data-chassis-only','data-types-search','data-pick-cat="lift"','data-v="lib:arm-with-wrist"'])
-    assert.ok(html.includes(marker),marker);
-  assert.ok(!/data-(?:pick-)?cat="(?:drive|odometry)"|data-m="add"|data-lib-add/.test(html));
-  for(const id of [...Object.keys(catalog.CHASSIS),...Object.keys(catalog.DRIVE_KITS)])
-    assert.ok(!html.includes('data-v="lib:'+id+'"')&&!html.includes('data-v="cat:'+id+'"'),id);
-  const cards=html.match(/<button [^>]*data-find="[^"]*"[^>]*>/g)||[];
-  for(const card of cards)assert.match(card,/aria-disabled="true"/);
-  const roller=cards.find(tag=>tag.includes('data-v="cat:os-roller-pack"'));
-  const index=roller?.match(/data-find="([^"]*)"/)?.[1]||'';
-  assert.match(index,/november/);assert.match(index,/pack-rol/);
+test('mechanisms can be added on desktop and on the website',()=>{
+  assert.equal(types.CHASSIS_ONLY,false);
+  assert.equal(types.PREVIEW_MESSAGE,undefined);
 });
 
-test('stale Add actions are ignored in preview and still work in the editable picker',()=>{
-  const preview=openPicker(true);
+test('the picker adds mechanisms, chassis kits and game parts',()=>{
   for(const [value,expected] of [['cat:gb-strafer',['chassis','gb-strafer']],['lib:gobilda-pinpoint',['chassis','fused']],
     ['cat:gb-viper-2s-336',['joint','lift']],['game:shooter:fixed',['shooter','fixed']]]){
-    preview.add(value);assert.deepEqual(preview.calls,[],value);
-    const editable=openPicker(false);
-    assert.ok(!editable.html.includes('data-chassis-only'));
-    assert.ok(editable.html.includes('data-m="add" data-v="'+value+'"'),value);
-    editable.add(value);assert.deepEqual(editable.calls,[expected],value);
+    const picker=openPicker();
+    assert.ok(!/data-chassis-only|aria-disabled|future update/.test(picker.html));
+    assert.ok(picker.html.includes('data-m="add" data-v="'+value+'"'),value);
+    picker.add(value);assert.deepEqual(picker.calls,[expected],value);
   }
 });
