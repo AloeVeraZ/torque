@@ -1,5 +1,5 @@
 // Register once during startup. Drive reuses this state after replacing the welcome page.
-const saving='Saving Torque for offline use…';
+const saving='Saving Torque and the Starter Mecanum model for offline use…';
 const waiting='Update ready. Close other Torque tabs, then apply the update or leave Drive idle for a few seconds.';
 const failed='Torque couldn’t save all its offline files. Check site storage and reconnect to try again.';
 let registration, starting, status='', saved=false, checking=true;
@@ -113,7 +113,8 @@ function verify(worker){
       port1.close();
       resolve(ok);
     }
-    const timer=setTimeout(()=>done(false),60000);
+    // The 35 MB Starter Mecanum model can take minutes on a slow connection.
+    const timer=setTimeout(()=>done(false),300000);
     port1.onmessage=event=>done(event.data?.ok===true);
     try{worker.postMessage('torque-check-cache',[port2]);}
     catch{done(false);}
@@ -153,7 +154,8 @@ async function setup(){
       const update=registration.installing;
       if(!update)return;
       show(saving);
-      update.addEventListener('statechange',report);
+      // A slow first download can outlast the wait in setup(); check again once it is active.
+      update.addEventListener('statechange',async()=>{if(update.state==='activated'&&!checking)saved=await verify(update);report();});
     }
     registration.addEventListener('updatefound',watchUpdate);
     watch();

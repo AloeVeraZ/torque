@@ -2,7 +2,7 @@
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Simulate → Run & review: Run autonomous on the Starter Mecanum demo's planned route plays the autonomous Torque already drove
 // for the timeline. Run output still says what happened: it starts with "Starting autonomous…", ends with how the route
-// finished, and its tile counts the lines. Reset and Run again write it afresh.
+// finished. It is under Run & review → Log. Reset and Run again write it afresh.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/run-output-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
@@ -24,7 +24,7 @@ const root=path.resolve(__dirname,'..');
       const log=(await page.textContent('#sim-log')).split('\n');
       assert.equal(log[0],'Starting the autonomous route…',`run ${round}: the log starts with the run`);
       assert.equal(log.at(-1),(await page.textContent('#sim-run-status')).trim(),`run ${round}: the log ends as the status line does`);assert.doesNotMatch(log.join('\n'),/\(s\)/);
-      assert.equal((await page.textContent('[data-diagview=output] .sim-diag-value')).trim(),`${log.length} lines`,`run ${round}: the Run output tile counts them`);
+      assert.equal(await page.locator('[data-diagview=output]').count(),0,`run ${round}: the output is under Log, not beside the field too`);
       await page.click('#sim-stop');await page.click('#sim-reset');await page.waitForTimeout(500);}
     // Run, stopped halfway: the log says so.
     const log=()=>page.textContent('#sim-log'),last=async()=>(await log()).split('\n').at(-1);

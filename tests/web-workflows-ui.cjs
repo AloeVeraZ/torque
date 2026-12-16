@@ -59,7 +59,7 @@ fs.mkdirSync(results,{recursive:true});
     await click('[data-line-view=tags]');await click('[data-lane-act=simulate]');assert.match(await page.innerText('#cal-line-panel'),/Simulation complete/);await shot('field-tuning');
     await click('#simulate-tab');await click('#sim-tab-field');await shot('field');await click('#sim-field-next');
     await visible('#sim-panel-plan');await page.waitForFunction(()=>document.querySelector('#sim-plan-status').textContent.includes('Route ready'));
-    await shot('plan');await click('#sim-tab-run');await page.getByText('Program and log',{exact:true}).click();
+    await shot('plan');await click('#sim-tab-run');await page.getByRole('tab',{name:'Code',exact:true}).click();
     await click('[data-program=source]');
     const java='public class Practice {\n    // Day 1\n}\n';
     await page.fill('#sim-source',java);assert.ok(await page.isDisabled('#sim-run'));

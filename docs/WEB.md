@@ -54,7 +54,7 @@ Torque remembers the last screen separately for each folder. A crashed session c
 | View | Browser workflow |
 | --- | --- |
 | Drive | Save robot addresses, reopen recent pages, check Hub versions and open the robot console. The five recent entries track pages opened. Chrome prevents Torque from reading another site's connection status. |
-| Setup | Edit chassis geometry, wiring and configurations. Import models including STEP, load or save FTC XML, and edit a local MotionModule `hardware.py` file. See [Starter Mecanum CAD](#starter-mecanum-cad) for the desktop kit. |
+| Setup | Edit chassis geometry, wiring and configurations. Import models including STEP, load or save FTC XML, and edit a local MotionModule `hardware.py` file. See [Starter Mecanum CAD](#starter-mecanum-cad) for the demo's model. |
 | Calibrate | Practice with the simulated robot and inspect controller input. A live Hub and its readings are unavailable for robot tests. |
 | Simulate | Plan and run routes, practice with a keyboard or gamepad, review results and edit run videos. The worker runs DSIM, Rapier and Torque's built-in route follower. You can edit and export team code. This build has no runtime for arbitrary Java or Python. |
 | Export | Save paths, robot configurations, code and logs locally. Use the robot's own tools to deploy files. |
@@ -67,9 +67,10 @@ Import your CAD in **Setup → Robot**. In **Mechanisms → Chassis**, choose
 **Change drivetrain in a copy** first. Use **+ Add to Chassis** for boards
 and odometry. Tune the drivetrain in **Calibrate → Robot → Chassis tuning**.
 
-**+ Add mechanism** opens a preview. Search or browse the categories and
-hover over a card to see why it is unavailable. You can’t add parts from
-this preview. Existing projects keep their saved mechanisms.
+Use **+ Add mechanism** for everything else that moves: an intake, a lift, an
+arm, a claw or a shooter. On the Starter demo it makes a copy first and adds
+to that. Assign each mechanism's motors and servos to hubs and ports in
+**Setup → Hubs** and **Setup → Configure**; no Control Hub is needed for that.
 
 ## Starter Mecanum CAD
 
@@ -80,21 +81,19 @@ right-click the robot name, choose **Clone**, and press Enter. In **Mechanisms �
 drag to orbit the model. The Home button under the view cube brings back the front and
 top view. **Robot tools** opens Debug, the two programmers and Servo Test.
 
-- **Source checkout** — Run `npm start`. When `ui/assets/robots/strafer.glb.gz` is
-  present, the local editor verifies it against the desktop catalog and loads the same
-  3D assembly. Wait for the model to appear once before going offline. The local kit
-  cache is separate from each team's project folder.
-- **Static site or portable download** — Use **Setup → Open file…** with a setup saved
-  from desktop Torque that includes the kit. Alternatively, choose **Import CAD…** on
-  the demo and select your own original `strafer.glb.gz`. A normal STEP import does
-  not carry the desktop kit's wheel and board assignments.
-- **Moving to a different computer** — With the kit visible, use **Save file…** to
-  include the CAD in the setup. Keep the file private. Its embedded model makes it
-  about 119 MiB. A different browser profile or site address has its own storage.
+The demo's 3D model comes with the site, so there is nothing to import. It loads by itself
+whether you choose **Opt out**, keep robots in the browser or link a robot folder, and clones
+of the demo keep it. The model is about 35 MB. Torque saves it with the rest of the app, so
+**Ready offline** appears only once the model is saved too. Until then you can keep working:
+Setup shows **Loading the Starter Mecanum model…** and the robot uses its measurements. If the
+download is interrupted, reconnect and reopen Torque to finish it. A device without enough
+memory for the model keeps the measurements.
 
-The [desktop asset notes](../ui/assets/robots/NOTICES.md) describe the source assembly.
-The public site and ZIP omit the private geometry. Without a local source, Torque shows
-import instructions and keeps the robot's measurements available.
+**Save file…** on the demo or a clone includes the model, which makes the file about 119 MiB.
+The [asset notes](../ui/assets/robots/NOTICES.md) describe the source assembly and its
+attribution. The site shows Torque's drawings of the Control Hub, Pinpoint, pods and wheels;
+a source checkout running `npm start` can also show the product photos cached in
+`.cache/strafer-photos/`, which are never published. **Import CAD…** stays for a team's own robot.
 
 ## Connecting a Control Hub
 

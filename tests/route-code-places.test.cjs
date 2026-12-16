@@ -49,8 +49,8 @@ test('the Pedro autonomous calls the same places',()=>{
   assert.equal(X.slot('At start'),'atStartAction');
 });
 
-test('chassis only: drive wheels, swerve steering and odometry are the chassis, mechanisms are not',()=>{
-  assert.equal(TY.CHASSIS_ONLY,true);
+test('drive wheels, swerve steering and odometry are the chassis, mechanisms are not',()=>{
+  assert.equal(TY.CHASSIS_ONLY,false);
   for(const kind of ['drive-wheel','swerve-steer','odometry-pod'])assert.ok(TY.isChassis({kind}),kind);
   for(const kind of ['claw','lift','roller-intake','flywheel','turret'])assert.ok(!TY.isChassis({kind}),kind);
   assert.ok(TY.isChassis({drive:{signal:'wheel'}}));assert.ok(!TY.isChassis({drive:{signal:'action'}}));

@@ -7,21 +7,24 @@ const fs=require('node:fs');
 const scope='https://example.invalid/torque/';
 const source=file=>fs.readFileSync(require.resolve('../web/'+file),'utf8');
 
-function worker(){
+function worker(assets={'index.html':'sha256-html','boot.js':'sha256-js','video.webm':'sha256-video'},stored={}){
   const events={}, files=new Map(), requests=[], deleted=[];
-  const cache={
-    keys:async()=>Array.from(files.keys(),url=>({url})),
-    put:async(url,response)=>files.set(url,response),
-    match:async url=>files.get(url)?.clone()
-  };
+  const store=map=>({
+    keys:async()=>Array.from(map.keys(),url=>({url})),
+    put:async(url,response)=>map.set(url,response),
+    match:async url=>map.get(url)?.clone()
+  });
+  const cache=store(files);
+  // Earlier releases' caches, by name, as {url: body}.
+  const others=Object.fromEntries(Object.entries(stored).map(([key,entries])=>
+    [key,store(new Map(Object.entries(entries).map(([url,body])=>[url,new Response(body)])))]));
   const caches={
-    open:async name=>{assert.equal(name,'torque:'+scope+':current');return cache;},
+    open:async name=>name==='torque:'+scope+':current'?cache:others[name]??store(new Map()),
     keys:async()=>['torque:'+scope+':old','torque:'+scope+':current','torque:other:current','projects'],
     delete:async key=>deleted.push(key)
   };
   const self={registration:{scope},addEventListener:(type,handler)=>events[type]=handler,
     clients:{claim(){},matchAll:async()=>state.tabs},skipWaiting:async()=>{state.activated=true;}};
-  const assets={'index.html':'sha256-html','boot.js':'sha256-js','video.webm':'sha256-video'};
   const state={offline:false};
   async function fetch(url,options){
     requests.push(url);
@@ -32,7 +35,7 @@ function worker(){
     if(state.offline)throw Error('Offline');
     return new Response('0123456789');
   }
-  vm.runInNewContext(source('sw.js'),{self,caches,assets,version:'current',URL,Response,fetch,setTimeout,clearTimeout});
+  vm.runInNewContext(source('sw.js'),{self,caches,assets,version:'current',URL,Response,fetch,setTimeout,clearTimeout,crypto,btoa});
   function fire(type,params){
     let pending;
     const record=promise=>pending=promise;
@@ -70,6 +73,17 @@ test('install and offline validation repair only missing manifest files, includi
   files.clear();
   assert.equal(await check(),true);
   assert.equal(files.size,3);
+});
+
+test('a new release copies files whose bytes still match and downloads the changed ones',async()=>{
+  const sri=text=>'sha256-'+require('node:crypto').createHash('sha256').update(text).digest('base64');
+  // The previous build had the same model; boot.js changed and the old copy of index.html is damaged.
+  const assets={'model.glb.gz':sri('same model'),'boot.js':sri('0123456789'),'index.html':sri('0123456789')};
+  const old={[scope+'model.glb.gz']:'same model',[scope+'boot.js']:'old boot',[scope+'index.html']:'damaged'};
+  const {fire,files,requests}=worker(assets,{['torque:'+scope+':old']:old,'torque:other:old':{[scope+'boot.js']:'0123456789'}});
+  await fire('install');
+  assert.deepEqual(requests.sort(),[scope+'boot.js',scope+'index.html']);
+  assert.equal(await files.get(scope+'model.glb.gz').text(),'same model');
 });
 
 test('failed installation cannot delete the working cache or serve an unchecked response',async()=>{

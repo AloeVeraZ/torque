@@ -324,10 +324,9 @@
     if(words())s+=.5;
     return +s.toFixed(3);
   }
-  // Chassis only, for now: no new mechanism can be added to a robot (+ Add mechanism, Configure from CAD, a CAD's or a
-  // robot file's named parts). The framework stays, and mechanisms a robot already has load, simulate and export as before.
-  // Read at each use, so a test can switch it off. A chassis part: drive wheels, swerve steering, odometry and their kin.
-  const CHASSIS_ONLY=true,isChassis=j=>of(j)?.group==='drive';
-  const PREVIEW_MESSAGE='Mechanisms are coming in a future update.';
-  return {GROUPS,LIST,TYPES,detect,tidy,of,settings,joint,retype,motorFor,direction,grouped,short,says,likeness,alike,VENDOR,HARDWARE,CHASSIS_ONLY,PREVIEW_MESSAGE,isChassis};
+  // CHASSIS_ONLY switches Setup to the chassis alone (no + Add mechanism, Configure from CAD finds only chassis parts).
+  // Off: mechanisms are added, wired and simulated on desktop and on the website. Read at each use, so a test can switch
+  // it on. A chassis part: drive wheels, swerve steering, odometry and their kin.
+  const CHASSIS_ONLY=false,isChassis=j=>of(j)?.group==='drive';
+  return {GROUPS,LIST,TYPES,detect,tidy,of,settings,joint,retype,motorFor,direction,grouped,short,says,likeness,alike,VENDOR,HARDWARE,CHASSIS_ONLY,isChassis};
 });

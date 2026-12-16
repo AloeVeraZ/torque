@@ -80,8 +80,10 @@ async function check(browser,url,label,device){
     await selected('Reopened');
     await tap('#sim-setup-step-mechanisms');
     await tap('#mech-add');
-    await page.locator('[data-chassis-only]').waitFor();
-    await shot('preview');await tap('#mech-picker [data-m=close]');
+    await page.locator('#mech-picker [data-types-search]').fill('viper');
+    await tap('#mech-picker [data-v="cat:gb-viper-2s-336"]');
+    await page.locator('#mech-rail [data-garage="kin:lift"]').waitFor();
+    await shot('mechanism');
     await view('calibrate');
     await view('simulate','simulation');
     await view('export');

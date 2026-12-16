@@ -1,6 +1,6 @@
 (function(root,factory){const value=factory();if(typeof module==='object'&&module.exports)module.exports=value;else root.DeckWpilog=value;})(typeof globalThis==='object'?globalThis:this,()=>{
   'use strict';
-  // A simulator run as a WPILOG file (Run & review → Program and log → Save this run). It follows WPILib's data
+  // A simulator run as a WPILOG file (Run & review → Log → Save this run). It follows WPILib's data
   // log format and AdvantageKit's key layout, so log viewers such as AdvantageScope read the match
   // timeline, the robot pose, game pieces, a Mechanism2d of the robot's mechanisms and every value.
   const INCH=.0254,DEG=Math.PI/180;

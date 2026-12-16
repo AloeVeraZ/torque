@@ -624,7 +624,7 @@
    {
     "status": "verified",
     "label": "Runs in simulation",
-    "detail": "Run & review → Program and log → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics."
+    "detail": "Run & review → Code → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics."
    },
    {
     "status": "team",
@@ -987,7 +987,7 @@
    {
     "status": "verified",
     "label": "Runs in simulation",
-    "detail": "Run & review → Program and log → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics."
+    "detail": "Run & review → Code → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics."
    },
    {
     "status": "team",
@@ -1407,7 +1407,7 @@
    {
     "status": "verified",
     "label": "Runs in simulation",
-    "detail": "Run & review → Program and log → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics."
+    "detail": "Run & review → Code → What Run plays → OnBot Java export runs this exact file on the virtual Control Hub with simulated motors, sensors and physics."
    },
    {
     "status": "team",

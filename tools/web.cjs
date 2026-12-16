@@ -26,10 +26,12 @@ async function build(){
   fs.writeFileSync(path.join(out,'../.nojekyll'),'');
   const copy=(from,to)=>fs.cpSync(from,path.join(out,to),{recursive:true});
   // Never include private CAD, robot data, local caches, Electron preload scripts or Node modules.
+  // The Starter Mecanum kit is the one CAD the website ships (ui/assets/robots/NOTICES.md).
   for(const f of fs.readdirSync(ui))if(/\.(js|css)$/.test(f)||/^icon\.(svg|png)$/.test(f))copy(path.join(ui,f),f);
   for(const f of ['ftc/robot-config.js','ftc/mech-photos.js','ftc/device-art.js','ftc/pinout.js','ftc/usb-kinds.js','ftc/inspection.js','fonts','assets/calibrate','assets/mechanisms','assets/motionmodule',
-    'assets/robots/components/motionmodule.glb.gz','vendor/three-view.js','vendor/planning.js'])copy(path.join(ui,f),f);
+    'assets/robots/components/motionmodule.glb.gz','assets/robots/strafer.glb.gz','vendor/three-view.js','vendor/planning.js'])copy(path.join(ui,f),f);
   for(const f of fs.readdirSync(path.join(ui,'vendor/licenses')))if(!f.includes('CAD-NOTICES'))copy(path.join(ui,'vendor/licenses',f),'vendor/licenses/'+f);
+  copy(path.join(ui,'assets/robots/NOTICES.md'),'vendor/licenses/ROBOT-CAD-NOTICES.md');
   for(const f of ['docs/THEMES.md','docs/FFLATE-LICENSE.txt','THIRD-PARTY-NOTICES.md','LICENSE'])copy(path.join(root,f),path.basename(f).replace(/\.md$/,'.txt'));
   copy(path.join(deps,'three/examples/jsm/libs/fflate.module.js'),'vendor/fflate.module.js');
   copy(path.join(root,'sim-runtime/occt'),'occt');
@@ -66,7 +68,7 @@ async function build(){
   fs.writeFileSync(path.join(out,'sw.js'),'const assets='+JSON.stringify(manifest)+',version='+JSON.stringify(revision)+';\n'+worker);
   return out;
 }
-// This module stays in the checkout. Never copy the personal CAD into the
+// This module stays in the checkout. The product photos never go into the
 // public build, the offline manifest, the local download or the guest server.
 function kitPhotos(){
   // Only these product photos, copied into the local checkout. No profile access.
@@ -85,44 +87,18 @@ function kitPhotos(){
   return JSON.stringify(photos);
 }
 function desktopAsset(req,res){
-  // Advertise the optional kit without requesting a nonexistent file on
-  // ordinary static servers. The site itself is identical in both cases.
-  const probe=req.method==='HEAD'&&req.url==='/torque/';
-  const photos=req.url==='/torque/assets/robots/strafer-photos.json';
-  if(!probe&&!photos&&req.url!=='/torque/assets/robots/strafer.glb.gz')return false;
+  // Only the checkout's own photos. The kit itself is an ordinary file of the site.
+  if(req.url!=='/torque/assets/robots/strafer-photos.json')return false;
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Cross-Origin-Resource-Policy','same-origin');
   const headers=req.headers,origin='http://'+headers.host;
   if(!['GET','HEAD'].includes(req.method)||headers['sec-fetch-site']!=='same-origin'||
      headers['sec-fetch-mode']!=='same-origin'||(headers.origin!==undefined&&headers.origin!==origin)||
      (headers.referer!==undefined&&!headers.referer.startsWith(origin+'/'))){
-    if(probe)return false;
     res.writeHead(403);res.end();return true;
   }
-  const model=path.join(ui,'assets/robots/strafer.glb.gz');
-  let stat;
-  try{
-    if(fs.realpathSync(model)===model)stat=fs.lstatSync(model);
-  }catch{ /* The local kit is optional and may be missing or unreadable. */ }
-  if(probe){
-    if(stat?.isFile())res.setHeader('X-Torque-Kit','strafer');
-    return false;
-  }
-  if(!stat?.isFile()){
-    res.writeHead(404);res.end();return true;
-  }
-  if(photos){
-    res.writeHead(200,{'Content-Type':'application/json','X-Content-Type-Options':'nosniff'});
-    res.end(req.method==='HEAD'?undefined:kitPhotos());return true;
-  }
-  res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':stat.size,'X-Content-Type-Options':'nosniff'});
-  if(req.method==='HEAD')res.end();
-  else{
-    const stream=fs.createReadStream(model,{flags:fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW});
-    res.once('close',()=>stream.destroy());
-    stream.on('error',()=>res.destroy()).pipe(res);
-  }
-  return true;
+  res.writeHead(200,{'Content-Type':'application/json','X-Content-Type-Options':'nosniff'});
+  res.end(req.method==='HEAD'?undefined:kitPhotos());return true;
 }
 function serve(directory=out,port=8787,{desktopKit=false}={}){
   return require('../src/local-web.cjs').serve(directory,port,{localAsset:desktopKit?desktopAsset:undefined});

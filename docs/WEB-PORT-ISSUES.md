@@ -55,14 +55,14 @@ The server can be current while Chrome still runs a previous offline copy.
 3. Use the same Chrome profile. If asked, choose the original robot folder.
    Keep site data intact. Clearing it can remove browser-only projects.
 4. In **Setup → Mechanisms → Chassis**, check for the open frame, four wheels and
-   the Control Hub. If the current build asks for a file, follow the
-   [kit import instructions](WEB.md#starter-mecanum-cad).
+   the Control Hub. If Setup says the model is still loading or isn't available yet,
+   reconnect and reopen Torque. See [Starter Mecanum CAD](WEB.md#starter-mecanum-cad).
 
 ### Restoring the model
 
 The older browser build generated a plate with two parts when the desktop kit was
 absent. Cloning that plate could also move the Control Hub and Pinpoint. Torque
-recognizes the generated file by its content ID. Once the original kit is available,
+recognizes the generated file by its content ID. Now that the site loads the original kit itself,
 it restores the assembly and corrects only the automatic locations from that plate. A team's own
 CAD with the same name, typed positions, clicked placements and extra joints stay
 in the project. The wheel finder also keeps one joint per drive wheel on repeated scans.
@@ -71,21 +71,21 @@ The local checkout and the installed Torque 2.4.44 app had identical Strafer fil
 The uncompressed GLB has 93,431,940 bytes and SHA-256
 `2d025ea0748a83205c5d6bcfb527c99665c965af5caa4886c2ef45ed9f3f15c4`.
 Chrome returned that digest after import, cloning, saving and offline reopening.
-The original desktop CAD stays outside Git, the website bundle, the local ZIP and
-the guest driver port. [Load the original on another device](WEB.md#starter-mecanum-cad)
-using a private setup file or the verified kit archive.
+The compressed kit now ships with the website, its offline cache and the local ZIP,
+checked against the hashes in `ui/assets/robots/catalog.json`, so every device
+[loads it by itself](WEB.md#starter-mecanum-cad). It is still kept off the guest driver port.
 
-The browser previously enabled the full mechanism editor during startup.
-The browser and desktop now share [chassis setup](WEB.md#chassis-setup).
-**+ Add mechanism** previews upcoming parts. It cannot add a second drivetrain
-or change the robot. **Configure from CAD** finds chassis parts and leaves
-saved mechanisms alone when rescanning the same model. The selected theme, connected
-inputs and installed sensors affect the appearance. The local editor can use the
-six matching product thumbnails in `.cache/strafer-photos/`. Other devices use
-Torque's drawings when a photo is unavailable.
+The browser and desktop share one mechanism editor ([chassis and mechanisms](WEB.md#chassis-setup)).
+**+ Add mechanism** adds intakes, lifts, arms, claws, shooters and the rest; on the
+Starter demo it first makes a copy. **Configure from CAD** finds mechanisms as well as
+the chassis. The selected theme, connected
+inputs and installed sensors affect the appearance. A source checkout can use the
+six matching product thumbnails in `.cache/strafer-photos/`. The public site and other
+devices use Torque's drawings.
 
-The catalog preview passed in Chrome and Chromium on a demo and an editable
-robot. A simulated three-module Swerve steering test failed once and passed on
+`tests/web-mechanisms-ui.cjs` adds, renames, removes and undoes mechanisms on a demo
+copy in an Opt out session, adds an Expansion Hub, opens Configure and checks that a
+robot folder in the browser keeps its mechanisms after a reload. A simulated three-module Swerve steering test failed once and passed on
 a complete rerun. The cause of that intermittent failure is still unconfirmed.
 These checks did not connect to a physical robot.
 
@@ -148,7 +148,7 @@ The web client sends a fixed version query, never an authorization key or a user
 | Driver Station and live calibration | FTC Robocol uses raw UDP. Chrome limits [Direct Sockets](https://developer.chrome.com/docs/iwa/direct-sockets) to installed Isolated Web Apps. The desktop USB route also installs and runs a relay. For supervised practice the optional local host can connect to one TeleOp over the robot network. Use an official Driver Station for matches. Live robot calibration, Debug, actuator commands, automatic configuration and deployment are unavailable in this web build. |
 | Hub updates, backup and recovery | **Drive → Hub updates and backups** links to FIRST and REV instructions for OS, firmware, the Robot Controller app and backups. The Hub's console handles supported updates. Torque cannot flash a Hub, restore a complete backup or recover a Hub that cannot boot. A local project or FTC XML export covers only that data. [Update and backup references](WEB.md#updates-backup-and-recovery) |
 | Other hardware | Axon uses [WebHID](https://developer.chrome.com/docs/capabilities/hid) and SWYFT uses [Web Serial](https://developer.chrome.com/docs/capabilities/serial). The programmer tests use simulators. Physical programmers, servos, gamepads and cameras still need verification on the target computers. A browser tab can be suspended or closed. A software stop is not guaranteed. Axon firmware recovery and Hub Servo Test are unavailable. |
-| Projects and code | Offline simulation, editing and file exports run locally. The web app cannot compile and run arbitrary team Java or Python projects, deploy them to the Hub or run desktop helpers. MotionModule hardware edits are file-based. Production mechanism setup retains the desktop chassis-only restriction. Bundled product photos work offline. The desktop's online product-photo fetcher is absent. |
+| Projects and code | Offline simulation, editing and file exports run locally. The web app cannot compile and run arbitrary team Java or Python projects, deploy them to the Hub or run desktop helpers. MotionModule hardware edits are file-based. Mechanisms, hubs and the configuration are set up as on desktop. Bundled product photos work offline. The desktop's online product-photo fetcher is absent. |
 | Storage and updates | In browser-only storage mode, data belongs to the site and profile. Localhost and GitHub Pages have separate storage. Other pages on the same GitHub Pages origin share origin-level permissions and storage. Save a file before clearing browser data. If a file or exported class name changed outside Torque, reopen or export it again. An older automatic export may need a fresh manual export to establish its file hash. Close all Torque tabs before reopening the updated app. |
 
 ## Desktop test incident
