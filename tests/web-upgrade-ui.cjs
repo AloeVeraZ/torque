@@ -39,8 +39,8 @@ function copy(source,dir,revision){
       await p.goto(url);return p;
     }
     const revision=p=>p.getAttribute('meta[name=test-build]','content');
-    // Red means a newer build is waiting; green ('Up to date') does not match.
-    const button=p=>p.locator('#web-update.danger');
+    // Red with a dot means a newer build is waiting; green ('Up to date') does not match.
+    const button=p=>p.locator('#web-update.ready');
     async function publish(...pages){
       source=next;
       for(const p of pages)await p.evaluate(()=>window.dispatchEvent(new Event('online')));

@@ -33,8 +33,6 @@
   }
   body.web-loading > :not(#web-welcome) {visibility:hidden}
   #web-offline {max-width:26rem;margin:0}
-  /* The bar's Update button (web/offline.js): its touch target, beside Light or dark. */
-  #web-update {flex:none;min-height:var(--h-md);margin-inline:4px}
   #web-maintenance p {margin:0 0 .75rem}
   #web-maintenance a {color:var(--accent-text)}
   #web-hub {width:min(32rem,92vw)}
@@ -78,6 +76,11 @@
 }
 
 @layer system {
+  /* The bar's Update icon (web/offline.js), beside Light or dark. The dot marks an update without relying on colour. */
+  #web-update {position:relative;flex:none;color:var(--ok)}
+  #web-update.ready {color:var(--bad)}
+  #web-update.ready::after {content:'';position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--bad-fill)}
+  #web-update svg {width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
   @media (any-pointer: coarse) {
     /* Keep iOS from zooming the whole page when an editor gets focus. */
     html {-webkit-text-size-adjust:100%;text-size-adjust:100%}

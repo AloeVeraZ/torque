@@ -6,12 +6,14 @@ let refreshing,stale=false,updating=false,controlled=!!navigator.serviceWorker?.
 
 // Save, then reload into the build now in control. A failed save keeps this
 // tab and its Update button so nothing is lost.
-async function reload(){
+// Tabs share one saved copy and the last save wins, so only the tab where Update was pressed waits:
+// the others save and reload at once, and the edit just made there lands last.
+async function reload(pressed=true){
   updating=true;render();
   try{
     document.activeElement?.blur?.();
     // shortcut: waits out Setup's 300 ms autosave (ui/simulation.js); expose its saveNow if that delay grows.
-    await new Promise(resolve=>setTimeout(resolve,400));
+    if(pressed)await new Promise(resolve=>setTimeout(resolve,400));
     while(window.TorqueWorkspace?.dirty)await window.TorqueWorkspace.flush();
     location.reload();
   }catch{
@@ -25,7 +27,7 @@ function changed(){
   controlled=true;
   if(!update)return;
   if(window.TorqueTemporary&&!updating){stale=true;render();}
-  else void reload();
+  else void reload(updating);
 }
 function update(){
   if(updating||window.TorqueTemporary&&!confirm('Updating reloads Torque, and this temporary session’s robots and changes will be lost. To keep a copy, cancel and choose Setup → Save file… first.'))return;
@@ -55,12 +57,12 @@ function render(){
     const note=document.querySelector(selector);
     if(note)note.textContent=status;
   }
-  // The bar's button (web/screen.js): green while this is the newest build, red once a newer one is fully cached.
+  // The bar's icon (web/screen.js): green while this is the newest build, red with a dot once a newer one is fully cached.
   const button=document.querySelector('#web-update');
   if(!button)return;
   const ready=stale||!checking&&!!registration?.waiting;
-  button.textContent=ready?'Update':'Up to date';
-  button.className=ready?'primary danger':'primary';
+  button.ariaLabel=button.title=ready?'Update':'Up to date';
+  button.className=ready?'more ready':'more';
   button.disabled=updating;
   button.onclick=ready?update:()=>void check().then(result=>window.toast?.(result.message));
 }

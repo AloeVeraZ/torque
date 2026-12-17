@@ -228,19 +228,19 @@ test('Update turns red only for a waiting build, saves before reloading and ever
   const settle=()=>new Promise(resolve=>setTimeout(resolve,450));
   const button=notes['#web-update']={};
   await offline.start();
-  assert.equal(button.textContent,'Up to date');assert.equal(button.className,'primary');
+  assert.equal(button.ariaLabel,'Up to date');assert.equal(button.className,'more');
   // A first install's claim is not an update.
   navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
   assert.equal(location.reloads,0);
   // Another tab's update leaves a temporary session alone until its student presses Update.
   window.TorqueTemporary={};
   navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
-  assert.equal(location.reloads,0);assert.equal(button.textContent,'Update');assert.equal(button.className,'primary danger');
+  assert.equal(location.reloads,0);assert.equal(button.ariaLabel,'Update');assert.equal(button.className,'more ready');
   delete window.TorqueTemporary;
   let asked=0;
   registration.waiting={postMessage(type,[port]){assert.equal(type,'torque-update');asked++;port.close();}};
   await offline.check();
-  assert.equal(button.textContent,'Update');
+  assert.equal(button.ariaLabel,'Update');
   assert.equal(notes['#web-cache-note'].textContent,'Ready offline');
   // Opt out: Cancel changes nothing.
   window.TorqueTemporary={};window.answer=false;
@@ -255,7 +255,7 @@ test('Update turns red only for a waiting build, saves before reloading and ever
   navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
   assert.equal(location.reloads,0);assert.equal(flushes,1);
   registration.waiting=null;offline.render();
-  assert.equal(button.textContent,'Update');assert.equal(button.disabled,false);
+  assert.equal(button.ariaLabel,'Update');assert.equal(button.disabled,false);
   window.TorqueWorkspace={dirty:true,async flush(){flushes++;this.dirty=false;}};
   button.onclick();await settle();
   assert.equal(location.reloads,1);assert.equal(flushes,2);
