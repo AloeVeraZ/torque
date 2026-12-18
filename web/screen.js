@@ -171,7 +171,7 @@ export function setupBrowserUI({app}){
   $('#drive-practice').textContent='Live FTC driving needs a Driver Station. Use Simulate to practice with a controller.';
   $('#recent-empty').textContent='Robot pages you open will appear here.';
   $('#robot-discovery').hidden=true;
-  $('#theme-cycle').insertAdjacentHTML('afterend','<button id="web-update" type="button" class="primary">Up to date</button>');
+  $('#theme-cycle').insertAdjacentHTML('afterend','<button id="web-update" type="button" class="more" aria-label="Up to date" title="Up to date"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.4" y="3.4" width="17.2" height="17.2" rx="1.6"/><path d="M6.24 .8v1.7M6.24 21.5v1.7M.8 6.24h1.7M21.5 6.24h1.7M10.08 .8v1.7M10.08 21.5v1.7M.8 10.08h1.7M21.5 10.08h1.7M13.92 .8v1.7M13.92 21.5v1.7M.8 13.92h1.7M21.5 13.92h1.7M17.76 .8v1.7M17.76 21.5v1.7M.8 17.76h1.7M21.5 17.76h1.7"/><path d="M12 6.7a5.3 5.3 0 1 1-3.75 1.55M6.2 7.2h3.4v3.4"/></svg></button>');
   for(const s of ['#refresh-wifi','#system-wifi','#wifi-list','#update-channel-label','.update-channels','#update-ready'])$(s).hidden=true;
   $('#menu-updates').closest('.menu-group').setAttribute('aria-label','Help');
   $('#menu-updates').remove();
