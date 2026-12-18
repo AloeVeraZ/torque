@@ -6662,7 +6662,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       drivetrain:()=>project.robot?.drivetrain||'mecanum',
       wheels:()=>C.moduleLayout(project.robot),
       robotHalf:()=>Math.max(6,Math.min(project.robot.length||18,project.robot.width||18)/2),
-      robotConnected:()=>!!calConnection(),simulationSelected:autoSim,targetKey:calTargetKey,
+      robotConnected:()=>!!calConnection(),simulationSelected:autoSim,targetKey:calTargetKey,web:!!api.web,
       camera:()=>fieldCam?.state?.()?.st?.source?.kind||'',
       debug:{running:()=>!!liveDebug?.running(),send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},latest:()=>liveDebug?.latest()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},onEnd:fn=>liveDebug?.onEnd(fn)||(()=>{})},
       hardware:()=>window.DeckAutoCalibration?.dependency(autoTarget(),'drive'),

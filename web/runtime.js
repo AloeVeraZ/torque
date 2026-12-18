@@ -28,14 +28,20 @@ const robots=new BrowserRobots();
 let page='drive',onState,notice,awake=false,lock,openProject;
 const snapshot=()=>({page,network,loading:false,url:'',title:'',error:'',robot:null,robots:robots.list()});
 function render(){onState?.(snapshot());}
-function openTab(address){
+function openTab(address,robot=false){
   const url=normalizeUrl(address);
   const tab=window.open('about:blank','_blank');
   if(!tab){
     const error=Error('Allow pop-ups for Torque to open this page.');
-    window.TorqueAccessHelp?.(error,{popup:true,retry:()=>{try{openTab(address);}catch(e){window.toast?.(e.message);}}});
+    window.TorqueAccessHelp?.(error,{popup:true,retry:()=>{try{openTab(address,robot);}catch(e){window.toast?.(e.message);}}});
     throw error;
   }
+  // Chrome shows about:blank until the page answers, and a robot's page answers only over its Wi-Fi: say so meanwhile.
+  try{
+    tab.document.title='Opening '+url;
+    for(const text of ['Opening '+url+' …',...robot?['If the robot’s page doesn’t open, this computer is not on the robot’s Wi-Fi. A USB cable alone can’t open the robot’s pages in a browser. Join the robot’s Wi-Fi in your computer’s Wi-Fi settings, then reload this tab.']:[]])
+      tab.document.body.append(Object.assign(tab.document.createElement('p'),{textContent:text}));
+  }catch{}
   tab.opener=null;tab.location.replace(url);
 }
 async function open(input){
@@ -43,7 +49,7 @@ async function open(input){
   const url=new URL(normalizeUrl(r.url));
   if(url.hostname==='usb.control-hub')return inspectUSB();
   if(r.kind==='ftc'&&!url.port)url.port='8080';
-  openTab(url.href);
+  openTab(url.href,true);
   // The browser can confirm a tab was opened, but cannot read the other origin's connection state.
   robots.upsert(r,{opened:true});render();
 }

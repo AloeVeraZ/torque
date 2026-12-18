@@ -139,7 +139,7 @@ test('Setup groups Debug with its tools, Calibrate has its own steps and Debug l
   const src=fs.readFileSync(path.join(__dirname,'../ui/simulation.js'),'utf8');
   // Export: Autonomous and TeleOp, numbered. Each has two sub-tabs: Send to robot (Controls and sending on TeleOp), then Save to a file.
   assert.deepEqual([...src.matchAll(/flowStep_\('export-tab-(\w+)','([\w-]+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]),[['auto',1,'Autonomous'],['teleop',2,'TeleOp']]);
-  assert.match(src,/exportSubs\('auto','Autonomous',\[\['send','Send to robot'\],\['files','Save to a file'\]\]\)/);assert.match(src,/exportSubs\('teleop','TeleOp',\[\['controls','Controls and sending'\],\['files','Save to a file'\]\]\)/);
+  assert.match(src,/exportSubs\('auto','Autonomous',\[\['send',api\.web\?'Review route':'Send to robot'\],\['files','Save to a file'\]\]\)/);assert.match(src,/exportSubs\('teleop','TeleOp',\[\['controls',api\.web\?'Controls and code':'Controls and sending'\],\['files','Save to a file'\]\]\)/);
   // Calibrate separates automatic and manual procedures. Setup lists Debug with the optional tools.
   const calBar=src.slice(src.indexOf('const calFlow='),src.indexOf('`;',src.indexOf('const calFlow='))),setupBar=src.slice(src.indexOf('const setupFlow='),src.indexOf('`;',src.indexOf('const setupFlow=')));
   assert.deepEqual([...calBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['imucal','fieldcam'],'Robot and Field are Calibrate\u2019s tools');

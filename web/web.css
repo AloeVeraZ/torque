@@ -89,10 +89,10 @@
     }
   }
   @media (any-pointer: coarse) and (max-width:700px) {
-    /* The shared robot bar moves with the project across the three views. */
-    :is(#calibrate-view,#export-view) .sim-setup-bar {display:grid;grid-template-columns:auto minmax(0,1fr)}
-    :is(#calibrate-view,#export-view) :is(#workspace-title,.sim-setup-actions,#sim-saved) {grid-column:1 / -1}
-    :is(#calibrate-view,#export-view) .sim-setup-current {width:100%}
+    /* The shared robot bar moves with the project across Calibrate, Simulate and Export. */
+    :is(#calibrate-view,#simulation-view,#export-view) .sim-setup-bar {display:grid;grid-template-columns:auto minmax(0,1fr)}
+    :is(#calibrate-view,#simulation-view,#export-view) :is(#workspace-title,.sim-setup-actions,#sim-saved) {grid-column:1 / -1}
+    :is(#calibrate-view,#simulation-view,#export-view) .sim-setup-current {width:100%}
     header > .menu {max-height:calc(100dvh - var(--bar-height) - 8px);overflow-y:auto}
     .menu-sub-wrap :is(.menu-sub,.menu-sub-arrow) {display:none}
   }
