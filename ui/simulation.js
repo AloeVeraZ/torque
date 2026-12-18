@@ -449,7 +449,7 @@ public class MyAuto implements DeckAutonomous {
   const exportSubs=(tab,label,subs)=>`<div class="segmented cal-cam-tabs export-subtabs" role="tablist" aria-label="${label}">${subs.map(([k,name],i)=>`<button type="button" role="tab" id="export-${tab}-tab-${k}" aria-controls="export-${tab}-pane-${k}" data-export-sub="${tab}:${k}" aria-selected="${i===0}"${i?' tabindex="-1"':''}>${name}</button>`).join('')}</div>`;
   const exportPane=(tab,k,inner,hidden)=>`<div id="export-${tab}-pane-${k}" class="export-pane" role="tabpanel" aria-labelledby="export-${tab}-tab-${k}" data-export-pane="${tab}:${k}"${hidden?' hidden':''}>${inner}</div>`;
   if(exportRoot)exportRoot.innerHTML=`<div class="cal-page">${exportFlow}<p id="export-link" class="notice export-link" role="status"></p>
-    <div id="export-panel-auto" role="tabpanel" aria-labelledby="export-tab-auto" data-export-panel="auto"><div class="cal-field at-pick" hidden><label for="at-route-pick">Route</label><select id="at-route-pick"></select></div>${exportSubs('auto','Autonomous',[['send',api.web?'Review route':'Send to robot'],['files','Save to a file']])}
+    <div id="export-panel-auto" role="tabpanel" aria-labelledby="export-tab-auto" data-export-panel="auto"><div class="export-bar">${exportSubs('auto','Autonomous',[['send',api.web?'Review route':'Send to robot'],['files','Save to a file']])}<div class="cal-field at-pick" hidden><label for="at-route-pick">Route</label><select id="at-route-pick"></select></div></div>
       ${exportPane('auto','send','<div id="export-auto" class="rt at"></div>')}
       ${exportPane('auto','files','<section class="cal-card export-card" id="sim-export-files" aria-label="Save the autonomous to a file"><div id="export-auto-files"></div><div class="sim-format-grid" id="sim-export-recommended"></div><details id="sim-export-formats" class="sim-fold"><summary>More formats and file options</summary></details></section>',true)}</div>
     <div id="export-panel-teleop" role="tabpanel" aria-labelledby="export-tab-teleop" data-export-panel="teleop" hidden>${exportSubs('teleop','TeleOp',[['controls',api.web?'Controls and code':'Controls and sending'],['files','Save to a file']])}
@@ -3611,7 +3611,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function setupPanel(){
     reliableNote();
     const current=$('#sim-setup'),facts=setupFacts(project);current.querySelector('strong').textContent=project.setupName;current.querySelector('small').textContent=facts.slice(0,4).map(f=>f[1]).join(' · ');current.title=facts.map(f=>f.join(': ')).join('\n');
-    if(!$('#sim-setup-list').hidden)setupList();if($('#sim-active-setup-list')?.hidden===false)activeSetupList();activeSetupPanel();pathPanel();
+    if(!$('#sim-setup-list').hidden)setupList();pathPanel();
   }
   function setupList(list=$('#sim-setup-list')){
     const tip=document.createElement('p');
@@ -3639,15 +3639,15 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     menu.style.left=Math.max(4,Math.min(x,innerWidth-menu.offsetWidth-4))+'px';menu.style.top=Math.max(4,Math.min(y,innerHeight-menu.offsetHeight-4))+'px';
     menu.querySelector('button:not([hidden]):not(:disabled)')?.focus();
   }
-  root.addEventListener('contextmenu',e=>{const b=e.target.closest('[data-setup-id],#sim-setup,#sim-active-setup>button');if(!b)return;e.preventDefault();const r=b.getBoundingClientRect();setupMenu(b.dataset.setupId||project.setupId,e.clientX||r.left+16,e.clientY||r.bottom);});
+  root.addEventListener('contextmenu',e=>{const b=e.target.closest('[data-setup-id],#sim-setup');if(!b)return;e.preventDefault();const r=b.getBoundingClientRect();setupMenu(b.dataset.setupId||project.setupId,e.clientX||r.left+16,e.clientY||r.bottom);});
   $('#sim-setup-menu').onclick=e=>{
     const button=e.target.closest('[data-setup-act]'),id=menuSetup;if(!button||!id)return;const act=button.dataset.setupAct;
-    hideSetupMenu();showSetupList(false);showActiveList(false);
+    hideSetupMenu();showSetupList(false);
     if(act==='open')void switchSetup(id);else if(act==='clone')void cloneSetup(id);else if(act==='delete')void confirmDeleteSetup(id);
     else if(act==='rename')void (id===project.setupId?Promise.resolve():switchSetup(id)).then(()=>{if(id===project.setupId)renameSetup();});
   };
   $('#sim-setup-menu').onkeydown=e=>{if(cycle($$('#sim-setup-menu button').filter(b=>!b.hidden&&!b.disabled),e))return;if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();hideSetupMenu();$('#sim-setup').focus();}};
-  document.addEventListener('pointerdown',e=>{if(!$('#sim-setup-menu').hidden&&!e.target.closest?.('#sim-setup-menu'))hideSetupMenu();if(!$('#sim-setup-list').hidden&&!e.target.closest?.('.sim-setup-picker,#sim-setup-menu'))showSetupList(false);if($('#sim-active-setup-list')?.hidden===false&&!e.target.closest?.('#sim-active-setup,#sim-setup-menu'))showActiveList(false);},true);
+  document.addEventListener('pointerdown',e=>{if(!$('#sim-setup-menu').hidden&&!e.target.closest?.('#sim-setup-menu'))hideSetupMenu();if(!$('#sim-setup-list').hidden&&!e.target.closest?.('.sim-setup-picker,#sim-setup-menu'))showSetupList(false);},true);
   function builtin(id){return String(id||'').startsWith('preset:');}
   function configured(){return !!(project.model||project.robotPreset||project.mechanisms.enabled||L().pins.length);}
   // A big change (a new CAD, a preset robot) to a setup already set up: 'new' (a setup of its own), 'this' or 'cancel'.
@@ -3740,7 +3740,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(name&&project.setupId===id&&project.setupName!==name){project.setupName=name;save();setupPanel();}
       return;
     }
-    const input=document.createElement('input'),sel=$('#sim-setup')?.offsetParent?$('#sim-setup'):$('#sim-active-setup>button');input.value=project.setupName;input.maxLength=40;input.setAttribute('aria-label','Setup name');sel.hidden=true;sel.after(input);input.focus();input.select();let done=false;const finish=keep=>{if(done)return;done=true;if(keep&&input.value.trim())project.setupName=input.value.trim();input.remove();sel.hidden=false;save();setupPanel();};input.onblur=()=>finish(true);input.onkeydown=e=>{if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false);};}
+    const input=document.createElement('input'),sel=$('#sim-setup');input.value=project.setupName;input.maxLength=40;input.setAttribute('aria-label','Setup name');sel.hidden=true;sel.after(input);input.focus();input.select();let done=false;const finish=keep=>{if(done)return;done=true;if(keep&&input.value.trim())project.setupName=input.value.trim();input.remove();sel.hidden=false;save();setupPanel();};input.onblur=()=>finish(true);input.onkeydown=e=>{if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false);};}
   // Deleting cannot be undone, so it always asks first, naming the setup; "No" is focused so Enter keeps it.
   const confirmDeleteSetup=id=>new Promise(resolve=>{
     const entry=project.setups.find(s=>s.id===id);if(!entry||project.setups.length<2||builtin(id))return resolve(false);const d=$('#sim-setup-delete-confirm');
@@ -3774,12 +3774,6 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   async function deletePath(){const l=L();if(project.layouts.length<2||pathIsDemo(l.id))return;if(!confirm(`Delete the route “${l.name}”? Its pins and paths go with it, and this cannot be undone.`))return;
     project.layouts=project.layouts.filter(x=>x!==l);if(native)void api.simFile('export-forget',{key:l.id}).catch(()=>{});await switchPath(project.layouts[0].id);}
   // It is the same saved-setup picker as Setup's: pick another setup here and stay on this tab, unless it isn't finished.
-  function activeSetupPanel(){const b=$('#sim-active-setup');if(!b)return;b.querySelector('strong').textContent=project.setupName;b.querySelector('button').title=`${setupFacts(project).map(f=>f.join(': ')).join('\n')}\n\nClick to change robot.`;b.hidden=false;}
-  function activeSetupList(){const list=$('#sim-active-setup-list');setupList(list);
-    const row=document.createElement('div');row.className='sim-setup-list-actions';
-    for(const [act,text] of [['edit','Edit this robot'],['new','+ New robot']]){const b=document.createElement('button');b.type='button';b.className='secondary';b.dataset.activeAct=act;b.textContent=text;row.append(b);}
-    list.append(row);}
-  function showActiveList(open){const list=$('#sim-active-setup-list');if(!list)return;if(open)activeSetupList();list.hidden=!open;$('#sim-active-setup>button').setAttribute('aria-expanded',String(open));if(open)(list.querySelector('[aria-selected=true]')||list.querySelector('button'))?.focus();}
   // Autosave: handlers save as they change things, and any edit, click or drag in the simulator saves again
   // a moment later, so no change in Setup, Path planning or Run & review waits for a Save button.
   let autosaveTimer=0;const autosave=()=>{clearTimeout(autosaveTimer);autosaveTimer=setTimeout(save,300);};
@@ -3827,7 +3821,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   $('#sim-hitboxes').onclick=()=>showHitboxes(!project.hitboxes);
   $('#sim-game-elements').onchange=e=>{L().elements=e.target.checked;save();reload();};
   function selectTab(name){if(tab!==name){pointer=null;drag=null;}tab=name;if(name==='run')setTimeout(()=>void previewRun(),0);if(active&&!project.setupDone){project.setupDone=true;save();}root.dataset.tab=name;const placed=name==='plan'&&tool==='start'&&!!L().start&&!startMode();if(placed)tool=planningStep==='pins'?'pin':'select';if(name==='plan'&&startMode())tool='start';for(const b of $$('[data-tab]')){b.setAttribute('aria-selected',String(b.dataset.tab===name));b.tabIndex=b.dataset.tab===name?0:-1;}railFit();for(const p of root.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;$('.simulation-layout').hidden=name==='video';studio?.show(name==='video');$('.sim-toolbar [data-tool]').parentElement.hidden=name!=='plan';$('#sim-telemetry').hidden=name!=='run';$('#sim-run-timing').hidden=name!=='run';$('.sim-planning-steps').hidden=name!=='plan'||!hasObstacleStep();
-    document.body.classList.toggle('sim-workspace',active);if($('#sim-live-status'))$('#sim-live-status').hidden=name!=='plan'||!$('#sim-live-status').textContent;activeSetupPanel();window.scrollTo(0,0);if(name==='plan')planningPanel();if(placed)draw();stageMarks();if(name!=='video')refreshDiagnostics();if(name!=='run'&&frame?.playing)void call('pause');if(project.view!=='3d'&&root.hasAttribute('data-top-down')!==topDown())void setView('2d');view3d?.resize();modelPreview?.resize?.();}
+    document.body.classList.toggle('sim-workspace',active);if($('#sim-live-status'))$('#sim-live-status').hidden=name!=='plan'||!$('#sim-live-status').textContent;window.scrollTo(0,0);if(name==='plan')planningPanel();if(placed)draw();stageMarks();if(name!=='video')refreshDiagnostics();if(name!=='run'&&frame?.playing)void call('pause');if(project.view!=='3d'&&root.hasAttribute('data-top-down')!==topDown())void setView('2d');view3d?.resize();modelPreview?.resize?.();}
   // Field obstacles are a step only on the empty field; game fields go from the start straight to paths.
   const hasObstacleStep=()=>L().field==='empty';
   function planningPanel(){if(planningStep==='zones'&&!hasObstacleStep())planningStep='pins';const zones=hasObstacleStep();$('#sim-step-zones').hidden=!zones;
@@ -3843,19 +3837,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function startMode(){return !!placeStart.open&&planningStep==='pins';}
   function setStep(next){if(sketch)finishShape();placeStart.open=false;planningStep=next;selected=null;tool=next==='pins'?'pin':'select';preview={...start};planningPanel();placeStart();draw();}
   const steps=$('.sim-planning-steps');$('.sim-panel').prepend(steps);steps.hidden=true;
-  const activeSetup=document.createElement('div');activeSetup.id='sim-active-setup';activeSetup.className='sim-setup-picker sim-active-picker';activeSetup.hidden=true;
-  activeSetup.innerHTML='<button type="button" class="sim-active-setup" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-active-setup-list"><span>Robot</span><strong></strong><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-caret-down"/></svg></button><div id="sim-active-setup-list" class="sim-setup-list" role="listbox" aria-label="Robots" hidden></div>';
-  steps.after(activeSetup);
-  activeSetup.querySelector('button').onclick=()=>showActiveList($('#sim-active-setup-list').hidden);
-  $('#sim-active-setup-list').onclick=e=>{const act=e.target.closest('[data-active-act]')?.dataset.activeAct,b=e.target.closest('[data-setup-id]');if(!act&&!b)return;showActiveList(false);
-    if(act==='edit')return showSetupStep(project.setupStep||'robot');if(act==='new')return void addSetup();
-    activeSetup.querySelector('button').focus();void pickSetup(b.dataset.setupId);};
-  $('#sim-active-setup-list').onkeydown=e=>{if(cycle($$('#sim-active-setup-list button'),e))return;if(e.key==='Escape'){showActiveList(false);activeSetup.querySelector('button').focus();}};
-  const liveStatus=document.createElement('button');liveStatus.id='sim-live-status';liveStatus.type='button';liveStatus.className='sim-live-status';liveStatus.hidden=true;activeSetup.after(liveStatus);
+  const liveStatus=document.createElement('button');liveStatus.id='sim-live-status';liveStatus.type='button';liveStatus.className='sim-live-status';liveStatus.hidden=true;steps.after(liveStatus);
   // The robot's routes, under it: each its own field, start and paths, and an autonomous of its own when exported.
   const activePath=document.createElement('div');activePath.id='sim-active-path';activePath.className='sim-setup-picker sim-active-picker';
   activePath.innerHTML='<button type="button" class="sim-active-setup" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-path-list"><span>Route</span><strong></strong><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-caret-down"/></svg></button><div id="sim-path-list" class="sim-setup-list" role="listbox" aria-label="Routes" hidden></div>';
-  activeSetup.after(activePath);
+  steps.after(activePath);
   activePath.querySelector('button').onclick=()=>showPathList($('#sim-path-list').hidden);
   $('#sim-path-list').onclick=e=>{const act=e.target.closest('[data-path-act]')?.dataset.pathAct,b=e.target.closest('[data-path-id]');if(!act&&!b)return;showPathList(false);
     if(act==='new')return void newPath();if(act==='clone')return void newPath(true);if(act==='rename')return renamePath();if(act==='delete')return void deletePath();
@@ -5839,7 +5825,7 @@ r.sensorPlace=sp;
     result.setAttribute('role','status');
     formats.before($('#sim-execution-note'),result);
     formats.append(buttons,$('#sim-export-options'));
-    formats.after(ready);
+    formats.after(ready);ready.className='sim-fold';
     ready.open=false;
   }
   // Code first, the one shown while a run plays. Results: before any run it says what Run will show, after one the run
