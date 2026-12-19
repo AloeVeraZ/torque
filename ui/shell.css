@@ -252,7 +252,8 @@
     .connect-add .button-row .ui-icon { display: none; }
     .connect-note { margin-top: 6px; }
     .connect-grid { gap: 8px; }
-    /* A phone's groups sit closer, so more of Recent robots shows. */
+    /* On a phone the connect page fits without scrolling: the groups sit closer and Recent robots shows two (Saved robots lists them all). */
+    #recent-robots > :nth-child(n+3) { display: none; }
     .connect-add .hub-picture { width: 36px; height: 28px; }
     #mm-title, #other-title, #rs-conn-mm-title { margin-top: 8px; }
   }
