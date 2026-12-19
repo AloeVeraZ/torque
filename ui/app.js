@@ -8,7 +8,7 @@ function setBusy(b){for(const id of ['open-wifi','open-usb','open-mm','open-robo
 function formRobot(){const ftc=$('#robot-ftc').checked;return {id:$('#robot-id').value||undefined,url:$('#robot-url').value.trim()||(ftc?'192.168.43.1':''),name:$('#robot-name').value,kind:ftc?'ftc':'auto',
   ...(api.web&&$('#robot-options').dataset.action==='save'?{ssid:$('#web-robot-ssid').value}:{})};}
 async function openRobot(robot){
-  setBusy(true);
+  setBusy(true);driveClosed=false;
   try{
     const result=await api.open(robot);if(!result?.needsWifi)return;
     const ssid=result.needsWifi.ssid,info=await joinWifi(ssid);
@@ -154,17 +154,17 @@ function render(next){
 // and arriving at Drive with nothing open tries it once. USB and the hub's Wi-Fi need nothing here: the desktop opens the cable, then
 // the hub's Wi-Fi, by itself (src/main.cjs autoOpenUsb, autoOpenFtc), and so does the website (web/runtime.js driveArrive, autoDrive).
 // A MotionModule opens by itself on the desktop; the website can open its tab only on a press, so it gets a button.
-let linkedUrl='',arrived=false;
+// driveClosed: the student pressed Close on Drive, so Drive doesn't open the MotionModule again until they open a robot themselves.
+// leftOpen: a robot was open when the student left Drive, so main opens it again on the way back (src/main.cjs driveAgain).
+let linkedUrl='',arrived=false,driveClosed=false,leftOpen=false;
 function driveLink(){
   const open=state.url&&!state.loading&&!state.error?state.url:'';
   if(open&&open!==linkedUrl&&state.kind==='ftc')simulation.linked({via:/usb\.control-hub/i.test(open)?'usb':'wifi'});
-  // Drive closed it: Setup → Connect stops saying it is connected (the remembered link stays for next time).
-  if(!open&&linkedUrl)simulation.unlinked();
   linkedUrl=open;
   const empty=!state.url&&!state.loading&&!state.error,l=simulation.link(),mm=l?.via==='mm'?l.address:'';
   $('#drive-mm-row').hidden=!(api.web&&mm);putIf($('#drive-mm-open'),'textContent',`Open the MotionModule at ${mm}`);
-  if(state.page!=='drive'){arrived=false;return;}if(arrived)return;arrived=true;
-  if(empty&&mm&&!api.web)void api.motionModule.find({address:mm}).then(r=>r&&state.page==='drive'&&!state.url&&!state.loading&&!state.error?mmOpenRobot(r):null).catch(()=>{});
+  if(state.page!=='drive'){if(arrived)leftOpen=!!state.url;arrived=false;return;}if(arrived)return;arrived=true;const reopening=leftOpen;leftOpen=false;
+  if(empty&&mm&&!api.web&&!driveClosed&&!reopening)void api.motionModule.find({address:mm}).then(r=>r&&state.page==='drive'&&!state.url&&!state.loading&&!state.error&&!driveClosed?mmOpenRobot(r):null).catch(()=>{});
 }
 $('#drive-mm-open').onclick=()=>{const l=simulation.link();if(l?.via==='mm')void task(()=>mmOpenRobot({address:l.address,name:'MotionModule'}));};
 function bounds(){if(state.page!=='drive'||state.robotFullscreen)return Promise.resolve();const r=$('#robot-mount').getBoundingClientRect();return api.bounds({x:r.x,y:r.y,width:r.width,height:r.height}).catch(()=>{});}
@@ -217,10 +217,12 @@ for(const b of document.querySelectorAll('[data-mm-mode]'))b.onclick=()=>mmMode(
 if(api.web)$('#mm-auto').textContent='Torque looks for the MotionModule at motionmodule.local on this Wi-Fi, then on its own hotspot at 10.42.0.1.';
 const mmSay=text=>{$('#mm-error').textContent=text;$('#mm-error').hidden=!text;};
 // Its own Driver Station page (MotionModule's dashboard.py serves /driver-station), not its dashboard home.
-async function mmOpenRobot(r){await openRobot({url:'http://'+r.address+'/driver-station',name:r.name,kind:'web'});simulation.linked({via:'mm',address:r.address});}
+async function mmOpenRobot(r,forId=simulation.setupId()){await openRobot({url:'http://'+r.address+'/driver-station',name:r.name,kind:'web'});simulation.linked({via:'mm',address:r.address},forId);}
 // stay: opened from Setup → Connect, which only checks that the MotionModule answers and stays in Setup.
-let mmStay=false;
-function mmOpen(stay){mmStay=stay;$('#mm-address').value='';$('#mm-status').hidden=true;mmMode(false);$('#mm-connect').showModal();syncOverlay();}
+// mmRun: each open and close of the dialog starts over, so a search still going from before it does nothing more.
+let mmStay=false,mmRun=0;
+function mmOpen(stay){mmStay=stay;mmRun++;$('#mm-submit').disabled=false;$('#mm-address').value='';$('#mm-status').hidden=true;mmMode(false);$('#mm-connect').showModal();syncOverlay();}
+$('#mm-connect').addEventListener('close',()=>{mmRun++;syncOverlay();});
 $('#open-mm').onclick=()=>mmOpen(false);
 // Setup → Connect: Drive's own connect actions, but Setup only checks that the robot answers, and stays (ui/simulation.js setupConnect).
 for(const b of document.querySelectorAll('[data-setup-connect]'))b.onclick=()=>{const how=b.dataset.setupConnect;if(how==='mm')return mmOpen(true);
@@ -230,19 +232,24 @@ $('#mm-form').onsubmit=async e=>{
   e.preventDefault();const submit=$('#mm-submit');if(submit.disabled)return;
   const manual=$('[data-mm-mode=manual]').getAttribute('aria-pressed')==='true',address=$('#mm-address').value.trim().replace(/^https?:\/\//i,'').replace(/\/.*$/,'');
   if(manual&&!address){mmSay('Enter the MotionModule’s IP address.');$('#mm-address').focus();return;}
+  const run=++mmRun,stay=mmStay,setupId=simulation.setupId(),live=()=>run===mmRun;
   submit.disabled=true;mmSay('');$('#mm-status').hidden=false;
   try{
-    let r=await api.motionModule.find(manual?{address}:{});
-    // Not found on this Wi-Fi: the desktop joins the MotionModule's hotspot (src/motionmodule-link.cjs HOTSPOT) and looks once more.
-    if(!r&&!manual&&!api.web&&wifi.ssid!=='MotionModule'){const info=await joinWifi('MotionModule').catch(()=>null);// A fresh join can take a few seconds before the MotionModule answers (DHCP): up to 3 looks, 2 s apart.
-      if(info&&!info.needsSystem)for(let i=0;i<3&&!r;i++){if(i)await new Promise(ok=>setTimeout(ok,2000));r=await api.motionModule.find({address:'10.42.0.1'});}}
+    let r=await api.motionModule.find(manual?{address}:{});if(!live())return;
+    // Not found on this Wi-Fi: the desktop joins the MotionModule's hotspot (src/motionmodule-link.cjs HOTSPOT) and looks once more,
+    // unless a robot is in use over Wi-Fi, which the switch would cut.
+    if(!r&&!manual&&!api.web){const joined=wifi.ssid==='MotionModule';
+      if(!joined&&(state.url&&!/usb\.control-hub/i.test(state.url)||simulation.robotBusy()))throw Error('Torque didn’t switch this computer to the MotionModule’s Wi-Fi because a robot is connected. Close it first, or join the MotionModule hotspot (password motionrobot) yourself, then press Connect again.');
+      const info=joined?{}:await joinWifi('MotionModule').catch(()=>null);if(!live())return;// A fresh join can take a few seconds before the MotionModule answers (DHCP): up to 3 looks, 2 s apart.
+      if(info&&!info.needsSystem)for(let i=0;i<3&&!r;i++){if(i){await new Promise(ok=>setTimeout(ok,2000));if(!live())return;}r=await api.motionModule.find({address:'10.42.0.1'});if(!live())return;}}
     if(!r)throw Error(manual?`No MotionModule answered at ${address}. Check the address and that this computer is on the MotionModule’s Wi-Fi.`:`Torque couldn’t find a MotionModule. Turn it on and give it a minute, then join the same Wi-Fi as the MotionModule, or its MotionModule hotspot (password motionrobot)${api.web?', in your computer’s Wi-Fi settings':','} and press Connect again. You can also choose Manual and type its IP address.`);
-    if(mmStay)await simulation.connect('mm',r);else await mmOpenRobot(r);$('#mm-connect').close();
-  }catch(error){mmSay(error.message);}
-  finally{submit.disabled=false;$('#mm-status').hidden=true;}
+    if(stay)await simulation.connect('mm',r,setupId);else await mmOpenRobot(r,setupId);if(live())$('#mm-connect').close();
+  }catch(error){if(live())mmSay(error.message);}
+  finally{if(live()){submit.disabled=false;$('#mm-status').hidden=true;}}
 };
 $('#robot-options').addEventListener('close',()=>{robotDiscovery.reset();syncOverlay();});
-$('#library-search').oninput=()=>renderLibrary();$('#close-page').onclick=()=>void task(()=>api.close());$('#manager-close').onclick=()=>void task(()=>api.managerClose());api.onNotice?.(toast);$('#reload').onclick=()=>void task(()=>api.reload());$('#back').onclick=()=>void task(()=>api.back());$('#retry').onclick=()=>void task(()=>openRobot(state.robot?.id?{id:state.robot.id}:{...state.robot,url:state.url}));$('#error-settings').onclick=()=>showPage('connect');
+$('#library-search').oninput=()=>renderLibrary();// Only this Close tells Setup → Connect the robot is gone: leaving Drive, loading and errors don't (the remembered link stays either way).
+$('#close-page').onclick=()=>void task(async()=>{await api.close();driveClosed=true;simulation.unlinked();});$('#manager-close').onclick=()=>void task(()=>api.managerClose());api.onNotice?.(toast);$('#reload').onclick=()=>void task(()=>api.reload());$('#back').onclick=()=>void task(()=>api.back());$('#retry').onclick=()=>void task(()=>openRobot(state.robot?.id?{id:state.robot.id}:{...state.robot,url:state.url}));$('#error-settings').onclick=()=>showPage('connect');
 // Opening the picker reads the device's network list. Refresh asks the device for a fresh scan.
 let wifiRescanTimer=null;const wifiRows=new Map();
 function closeWifiPicker(){clearTimeout(wifiRescanTimer);if($('#wifi-popover').hidden)return;$('#wifi-popover').hidden=true;$('#network-chip').setAttribute('aria-expanded','false');selectedNetwork=null;$('#wifi-connect-panel').hidden=true;syncOverlay();}

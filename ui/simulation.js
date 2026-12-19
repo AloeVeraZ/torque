@@ -2406,26 +2406,30 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Setup → Connect says what Torque is connected to now, from the same connection as the bar's button (setupConn). A robot of the
   // other kind than Setup → Robot's controller can't be setupConn (Setup's watch looks only for that kind), so the last one found
   // in Setup or Drive this session (linkSeen) stands in for it. The link that worked is kept with the setup (project.link) for Drive.
-  let linkSeen=null;
-  function connectSays(){const c=setupConn,mm=project.controller==='motionmodule',seen=c?null:linkSeen&&(linkSeen.via==='mm')!==mm?linkSeen:null;
+  // Nothing in Setup keeps watching a robot of the other kind, so what was seen of one counts for 30 s after its last answer.
+  let linkSeen=null,linkSeenAt=0,linkSeenTimer=0;const SEEN_MS=30000;
+  const seenOther=()=>!setupConn&&!!linkSeen&&(linkSeen.via==='mm')!==(project.controller==='motionmodule')&&Date.now()-linkSeenAt<SEEN_MS;
+  function connectSays(){const c=setupConn,seen=seenOther()?linkSeen:null;
     if(c?.mm||seen?.via==='mm')return [`Connected to the MotionModule at ${(c||seen).address}.`,true];
     if(seen)return [`Connected to the Control Hub over ${seen.via==='usb'?'USB':'Wi-Fi'}.`,true];
     if(!c)return ['Not connected. Torque works without a robot. Connect one to read its hubs and drive it.',false];
     const name=setupRobot?.id===c.id&&setupRead?.deviceName||'';return [`Connected to the Control Hub${name?` “${name}”`:''} over ${c.host==='usb'?'USB':'Wi-Fi'}.`,true];}
-  function connectPaint(){const p=$('#rs-conn-status');if(!p)return;const [said,on]=connectSays(),mm=project.controller==='motionmodule',other=!setupConn&&!!linkSeen&&(linkSeen.via==='mm')!==mm;
+  function connectPaint(){const p=$('#rs-conn-status');if(!p)return;const [said,on]=connectSays(),mm=project.controller==='motionmodule',other=seenOther();
     const span=p.querySelector('span'),dot=`dot${on?' live':''}`;if(span.textContent!==said)span.textContent=said;if(p.firstElementChild.className!==dot)p.firstElementChild.className=dot;
     const kind=$('#rs-conn-kind'),k=other?`This is a ${mm?'Control Hub':'MotionModule'}, but this robot is set up for a ${mm?'MotionModule':'Control Hub'}. To change that, go to Setup → Robot → Robot controller.`:'';kind.hidden=!k;if(kind.textContent!==k)kind.textContent=k;
     const b=$('#sim-setup-step-connect');if(b&&(b.dataset.state==='done')!==on){b.dataset.state=on?'done':'';b.title=on?said:'';on?b.setAttribute('aria-description',said):b.removeAttribute('aria-description');}}
-  function rememberLink(l){linkSeen=l;if(JSON.stringify(project.link||null)!==JSON.stringify(l)){project.link=l;save();}connectPaint();}
+  // forId: the Setup robot the link was made for, when it was found after an await. Only a link of the robot's own kind is kept with it.
+  function rememberLink(l,forId=project.setupId){linkSeen=l;linkSeenAt=Date.now();clearTimeout(linkSeenTimer);linkSeenTimer=setTimeout(()=>{connectPaint();if(setupShown)flowMarks();},SEEN_MS+100);
+    if(forId===project.setupId&&(l.via==='mm')===(project.controller==='motionmodule')&&JSON.stringify(project.link||null)!==JSON.stringify(l)){project.link=l;save();}connectPaint();}
   const connectNote=text=>{const n=$('#rs-conn-note');if(!n)return;n.textContent=text;n.hidden=!text;};
   // Setup → Connect's buttons (ui/app.js presses them with Drive's own actions): they only check that the robot answers, and stay in Setup.
-  async function setupConnect(how,found){connectNote('');flowChosen=true;// a robot found now must not move the student on to Hubs
-    if(how==='mm'){rememberLink({via:'mm',address:found.address});if(project.controller==='motionmodule')await mmWatch(found.address).catch(()=>{});return;}
+  async function setupConnect(how,found,forId=project.setupId){connectNote('');flowChosen=true;// a robot found now must not move the student on to Hubs
+    if(how==='mm'){rememberLink({via:'mm',address:found.address},forId);if(project.controller==='motionmodule')await mmWatch(found.address).catch(()=>{});return;}
     // The website's first press opens Chrome's USB picker; reading the hub is what Setup does with it next anyway.
     if(how==='usb'&&api.web)try{await api.robotLink('read-usb',{host:'usb'});}catch(e){return connectNote(e.message);}
     const d=await api.robotLink('detect',how==='wifi'?{look:true}:undefined).catch(e=>({usb:{found:false,message:e.message}}));
     const ok=how==='usb'?!!d?.usb?.found:!!d?.wifi?.robot&&d.wifi.reachable!==false;
-    if(ok)rememberLink({via:how});
+    if(ok)rememberLink({via:how},forId);
     await setupWatch();
     if(ok){if(how==='wifi'&&setupConn?.host==='usb')connectNote(`The Control Hub answers over Wi-Fi at ${d.wifi.host}. Setup uses the USB cable while it is plugged in.`);return;}
     connectNote(d?.missing&&how==='wifi'?d.missing:how==='usb'?'Torque can’t see a Control Hub on USB. Plug it into this computer with a USB-C cable, with the robot switched on, then press Connect over USB again.'
@@ -5606,7 +5610,7 @@ r.sensorPlace=sp;
   function openSimulate(to){if(to==='plan'){selectTab('plan');setStep(hasObstacleStep()&&!L().pins.length?'zones':'pins');}else selectTab('field');if(!active)void api.page?.('simulation');}
   function showSetupStep(step,{keepNote=false}={}){flowChosen=true;if(step==='plan'||step==='field'){if(step==='plan'&&setupGate()&&setupGate()!=='field')return showSetupStep(setupGate());return openSimulate(step);}
     if(step==='hubs'){flowStep='setup';flowMarks();setupRender();if(!setupShown)void api.page?.('setup');return;}
-    if(!keepNote)$('#sim-setup-resume').hidden=true;if(stepHidden(step))step=SETUP_ORDER.filter(s=>!stepHidden(s)&&SETUP_ORDER.indexOf(s)<SETUP_ORDER.indexOf(step)).at(-1)||'robot';setupGate();const held=setupRed;if(held&&SETUP_ORDER.indexOf(step)>SETUP_ORDER.indexOf(held))step=held;if(flowStep==='robot'&&step!=='robot'&&!project.controllerSet)project.controllerSet=true;setupStep=step;project.setupStep=step;project.setupFocus='';flowStep=step;setupStepPanel();setupGate();flowMarks();window.scrollTo(0,0);save();if(!setupShown)void api.page?.('setup');}
+    if(!keepNote)$('#sim-setup-resume').hidden=true;if(stepHidden(step))step=SETUP_ORDER.filter(s=>!stepHidden(s)&&SETUP_ORDER.indexOf(s)<SETUP_ORDER.indexOf(step)).at(-1)||'robot';setupGate();const held=setupRed;if(held&&SETUP_ORDER.indexOf(step)>SETUP_ORDER.indexOf(held))step=held;if(!project.controllerSet&&['connect','robot'].includes(flowStep)&&SETUP_ORDER.indexOf(step)>SETUP_ORDER.indexOf('robot'))project.controllerSet=true;setupStep=step;project.setupStep=step;project.setupFocus='';flowStep=step;setupStepPanel();setupGate();flowMarks();window.scrollTo(0,0);save();if(!setupShown)void api.page?.('setup');}
   for(const b of $$('[data-setup-go]'))b.onclick=()=>{
     // Continuing from valid dimensions confirms them even without an imported model.
     if(b.closest('[data-setup-page=robot]')&&b.dataset.setupGo==='mechanisms'&&project.needsCad&&!$('#sim-use-measurements').disabled)$('#sim-use-measurements').click();
@@ -7307,7 +7311,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     }
   });
   gateLive=true;calMigrate();
-  return {connect:setupConnect,link:()=>project.link||null,linked:rememberLink,unlinked:()=>{linkSeen=null;connectPaint();},pageOf:step=>Object.hasOwn(EXPORT_FLOWS,step)?'export':Object.hasOwn(CAL_FLOWS,step)?'calibrate':'setup',
+  return {connect:setupConnect,link:()=>project.link||null,linked:rememberLink,unlinked:()=>{linkSeen=null;connectPaint();},setupId:()=>project.setupId,
+    // A robot Setup reaches over Wi-Fi, or a check or Torque Debug running on one: switching this computer's Wi-Fi would cut it. A USB cable doesn't care.
+    robotBusy:()=>setupConn?setupConn.host!=='usb':!!(calLease||liveDebug?.running?.()),pageOf:step=>Object.hasOwn(EXPORT_FLOWS,step)?'export':Object.hasOwn(CAL_FLOWS,step)?'calibrate':'setup',
     flow(step){if(Object.hasOwn(EXPORT_FLOWS,step))return exportSelect(EXPORT_FLOWS[step]);if(!Object.hasOwn(CAL_FLOWS,step))flowChosen=true;if(Object.hasOwn(CAL_FLOWS,step))calSelect(CAL_FLOWS[step]||calTab);else if(SETUP_ORDER.includes(step))showSetupStep(step);else{flowStep=step;setupRender();}flowMarks();hubWatch();axonShown();swyftShown();servoTestShown();debugOpened();},setup(value){const was=setupShown;setupShown=!!value&&!!setupRoot;if(was&&!setupShown)$('#sim-setup-resume').hidden=true;if(setupShown)barTo(setupRoot);if(setupShown&&!was&&!flowChosen)flowStep=setupConn?'setup':SETUP_ORDER.includes(flowStep)?flowStep:'connect';if(setupShown&&!was){if(SETUP_ORDER.includes(flowStep)){if(stepHidden(flowStep))flowStep=SETUP_ORDER.find(s=>!stepHidden(s))||'connect';setupStep=flowStep;setupSteps();setupStepPanel();setupGate();}setupRender();flowMarks();}hubWatch();axonShown();swyftShown();servoTestShown();if(setupShown&&!was)debugOpened();if(!setupShown&&was){if(hubTest){hubTest=null;void liveDebug?.stop();}}},
     // Export: the robot bar heads it, the tab last open shows, and the robot is looked for (never Torque Debug: main stops it).
     exporting(value){const was=exporting;exporting=!!value&&!!exportRoot;if(exporting)barTo(exportRoot);if(exporting&&!was){
