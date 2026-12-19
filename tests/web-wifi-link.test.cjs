@@ -114,3 +114,13 @@ linkTest('the undo’s build not running: the team is told to build',async()=>{
   let n=0;const http=h.http;h.http=async(m,p,b,o)=>{if(p==='/java/build/start'&&++n>1)return {status:500,text:'busy'};return http(m,p,b,o);};
   assert.equal(await putWifiLink(h),'rebuild');assert.equal(h.file(),null);
 });
+linkTest('a copy that never built is taken off, not put back, when its build fails',async()=>{
+  const {putWifiLink}=await load(),h=hub('Q',{onHub:true,buildOk:[false,true]});
+  assert.equal(await putWifiLink(h),'undone');assert.equal(h.file(),null);
+});
+linkTest('the cable dropping before any build: no Build message, and a later read undoes it',async()=>{
+  const {putWifiLink}=await load(),h=hub('R');let drop=true;const http=h.http;
+  h.http=async(m,p,b,o)=>{if(drop&&(p==='/java/build/start'||p==='/java/file/delete'))throw Error('The Control Hub disconnected.');return http(m,p,b,o);};
+  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),SOURCE,'saved, never built');
+  drop=false;assert.equal(await putWifiLink(h),true,'the next read builds it and finishes');
+});

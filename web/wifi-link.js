@@ -21,16 +21,16 @@ export async function putWifiLink(c){
   // As build in src/robot-link.cjs: true or false once built, null while still building after 3 minutes (never taken off under it).
   const build=async()=>{let began=NaN;
     for(let i=0;i<2;i++){const r=await c.http('GET','/java/build/start',undefined,{timeout:20000});
-      if(r.status===200){began=Number(r.text.trim());break;}
+      if(r.status===200){started=true;began=Number(r.text.trim());break;}
       for(let w=0;w<180&&(await status()).running;w++)await sleep(1000);} // another build first
     // Not started, or no start time to tell its status from the last one: leave it as if still building.
     if(!Number.isFinite(began))return null;
     for(let i=0;i<180;i++){await sleep(1000);const s=await status();if(s.completed&&!s.running&&(!Number.isFinite(began)||s.startTimestamp>=began))return !!s.successful;}
     return null;};
   // Puts back the file that was there (an older link that worked) or takes Torque's off, and builds the team's code again:
-  // 'undone', 'broken' if that fails too, 'rebuild' if the build didn't run (the team's op modes may be off until someone builds).
+  // 'undone', 'broken' if that fails too, 'rebuild' if it didn't run after one that did (the team's op modes may be off), else nothing.
   const save=text=>post('/java/file/save?f=/src/TorqueLink.java','data='+form(text));
-  const undo=async(prior)=>{await (prior?save(prior):remove());const b=await build();return b===true?'undone':b===false?'broken':'rebuild';};
+  const undo=async(prior)=>{await (prior?save(prior):remove());const b=await build();return b===true?'undone':b===false?'broken':started?'rebuild':undefined;};
   // A Driver Station that has just connected hears nothing about op modes until it asks (seen on a Control Hub, SDK 12).
   const idle=()=>Wire.session(c,async({ds,until})=>{const asked=Date.now();ds.command('CMD_REQUEST_UI_STATE','');
     await until(s=>s.uiStateAt>=asked,4000,'The robot did not say whether an op mode is running.');
@@ -41,7 +41,7 @@ export async function putWifiLink(c){
   const unbuilt=async()=>{const jar=(await c.shell('ls -1td /sdcard/FIRST/java/build/jars/*/OnBotJava.jar 2>/dev/null | head -n 1')).trim().replace(/'/g,'');
     return !!jar&&!!(await c.shell(`j='${jar}'; [ "$(date +%Y)" -lt 2020 ] && echo clock; [ "$(date +%s)" -lt "$(stat -c %Y "$j")" ] && echo clock; `+
       `find ${SRC} -name '*.java' ! -name TorqueLink.java \\( -newer "$j" -o -mtime +2000 \\) 2>/dev/null | head -n 1`)).trim();};
-  let wrote=false,built,prior=null;
+  let wrote=false,built,prior=null,started=false;
   try{
     let version=0;try{version=Number(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque)||0;}catch{}
     if(version>=LINK_VERSION)return;
@@ -57,7 +57,8 @@ export async function putWifiLink(c){
     }
     // Busy now, or the team's saved code isn't built yet: a later read tries again.
     if(!before.completed||before.running||await unbuilt()||!await idle())return void linkTried.delete(c.serial);
-    wrote=true;prior=onHub?on.text:null;
+    // Only a link that answered is put back if this goes wrong: a copy that never built is taken off.
+    wrote=true;prior=onHub&&version>=1&&on.text!==linkSource?on.text:null;
     if(!onHub||on.text!==linkSource)await save(linkSource);
     // Built even when the file was already there: a copy saved but never built is why the link did not answer.
     built=await build();
@@ -72,6 +73,8 @@ export async function putWifiLink(c){
     // Nothing written yet (the Robot Controller app still starting, say), or built and only the restart is left: a later read tries
     // again. Written and not built: put the team's code back as it was, if the hub is still there.
     if(!wrote||built===true)linkTried.delete(c.serial);
-    else try{return await undo(prior);}catch{return 'rebuild';}
+    // Once a build ran the team's op modes may be off, so say to build; before that they're untouched and a later read undoes it.
+    else try{const r=await undo(prior);if(r)return r;}catch{if(started)return 'rebuild';}
+    linkTried.delete(c.serial);
   }
 }
