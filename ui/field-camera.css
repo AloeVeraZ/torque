@@ -334,7 +334,7 @@
   #cal-line-panel .proc-fields label, #cal-fieldcam .proc-fields label { display: grid; gap: .2rem; min-width: 0; }
 
   .cal-page[data-auto] > #cal-gate { flex-flow: row wrap; align-items: center; justify-content: space-between; padding-block: var(--space-2); }
-  .cal-page[data-auto] #cal-gate > .ce-none { padding: 0; margin: 0; min-height: 0; }
+  .cal-page[data-auto] #cal-gate > .cal-wait { flex: 1 1 20rem; margin: 0; }
   .cal-page[data-auto] #cal-gate > .button-row { margin: 0; }
   #cal-line-panel { min-width: 0; }
   #cal-line-panel .lane-overview { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(8rem, .7fr); align-items: start; gap: var(--space-4); }

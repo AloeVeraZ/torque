@@ -56,7 +56,7 @@ function open(host){
     const init={...local,method,signal:AbortSignal.timeout(timeout)};
     if(body!=null){init.body=body;init.headers={'Content-Type':'application/x-www-form-urlencoded'};}
     let r;try{r=await fetch(`${url}/torque/rc?path=${encodeURIComponent(path)}`,init);}
-    catch(e){throw Object.assign(Error(await lost(host)),e.name==='TimeoutError'?{code:'timeout'}:{});}
+    catch(e){throw Object.assign(Error(await lost(host)),e.name==='TimeoutError'?{code:'timeout'}:e.name==='TypeError'?{code:'lost'}:{});}
     return {status:r.status,text:await r.text()};
   }
   // Long-poll Robocol: each POST carries framed packets out and its reply framed packets in. It carries driving, so it can move the robot.

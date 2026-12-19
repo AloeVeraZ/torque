@@ -111,9 +111,9 @@ export function station(env){
       if(new TextEncoder().encode(name).length>32)throw Error('Shorten the robot name. A Wi-Fi name can use up to 32 bytes.');
       if(password&&!/^[\x20-\x7e]{8,63}$/.test(password))throw Error('The Wi-Fi password must be 8 to 63 letters, numbers or symbols.');
       const body=[['name',name],...(password?[['password',password]]:[]),...(channel?[['channelName',channel]]:[])].map(([k,v])=>`${k}=${encodeURIComponent(v)}`).join('&');
-      // Over Wi-Fi the robot drops its network as it takes the new one, so only a request that timed out counts as taken (rcNetworkSettings).
+      // Over Wi-Fi the robot answered just before and drops its network as it takes the new one, so a request that then times out or loses the network counts as taken (rcNetworkSettings).
       let r;try{r=await mine.c.http('POST','/changeNetworkSettings',body,{timeout:15000});}
-      catch(e){if(mine.c.kind!=='usb'&&e?.code==='timeout')r={status:200,text:''};else throw Error('Torque could not send the Wi-Fi settings. Check the robot connection and try again.');}
+      catch(e){if(mine.c.kind!=='usb'&&(e?.code==='timeout'||e?.code==='lost'))r={status:200,text:''};else throw Error('Torque could not send the Wi-Fi settings. Check the robot connection and try again.');}
       if(r.status!==200)throw Error(`The robot did not take the new Wi-Fi settings${r.text?`: ${r.text}`:'.'}`);
       // Robots saved on its old network move to the new one.
       const old=before.networkName||before.deviceName;

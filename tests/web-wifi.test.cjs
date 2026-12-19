@@ -191,6 +191,11 @@ test('cannot asks each name of the local network permission, and names iPhone an
   assert.match(await (await fresh()).cannot(),/^iPhone and iPad/,'an iPad that says it is a Mac');
 });
 
+test('a network error is marked lost',async()=>{
+  const W=await load(),c=W.open('192.168.43.1');fake(()=>{throw new TypeError('Failed to fetch');});
+  await assert.rejects(c.http('GET','/hardware'),e=>e.code==='lost');
+});
+
 test('a timeout gives the same help as a robot that did not answer, marked as a timeout',async()=>{
   const W=await load(),c=W.open('192.168.43.1'),late=()=>{throw Object.assign(Error('timed out'),{name:'TimeoutError'});};
   fake(late);

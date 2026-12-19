@@ -185,6 +185,12 @@ test('Over Wi-Fi only a request that timed out counts as new Wi-Fi settings take
   await assert.rejects(api.rcNetwork({name:'New'}),/Torque could not send the Wi-Fi settings/);assert.equal(ups.length,0);
   c.http=async()=>{throw Object.assign(Error('timed out'),{code:'timeout'});};
   assert.deepEqual(await api.rcNetwork({name:'New'}),{name:'New',renamed:true,newPassword:false});assert.equal(ups[0].ssid,'New');
+  c.http=async()=>{throw Object.assign(Error('offline'),{code:'lost'});};ups.length=0;
+  assert.deepEqual(await api.rcNetwork({name:'New'}),{name:'New',renamed:true,newPassword:false});assert.equal(ups[0].ssid,'New');
+  c.http=async()=>{throw Object.assign(Error('x'),{code:'other'});};
+  await assert.rejects(api.rcNetwork({name:'New'}),/Torque could not send the Wi-Fi settings/);
+  c.kind='usb';c.http=async()=>{throw Object.assign(Error('offline'),{code:'lost'});};
+  await assert.rejects(api.rcNetwork({name:'New'}),/Torque could not send the Wi-Fi settings/);
 });
 
 test('info gives the op mode Export just sent; a relink while the Robot Controller app starts says so; leaving the page stops the op mode first',async()=>{

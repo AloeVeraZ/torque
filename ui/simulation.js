@@ -2448,7 +2448,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // press: a button was pressed for this, which may start the Robot Controller app if it has stopped. Nothing else may.
   async function setupRead_({check=false,press=false}={}){const asked=setupGen;while(setupBusy)await setupIdle();if(asked!==setupGen||project.controller!=='ftc'||!setupConn)return;setupBusy=true;const conn=setupConn,gen=setupGen;setupRender();
     try{setupPlug('Control Hub found. Reading what is connected…',true);setupNote('');
-      const read=conn.host==='usb'?await api.robotLink('read-usb'):await api.robotLink('read-all',{host:conn.host});if(gen!==setupGen)return;
+      const read=conn.host==='usb'?await api.robotLink('read-usb',press?undefined:{auto:true}):await api.robotLink('read-all',{host:conn.host});if(gen!==setupGen)return;
       const name=read.active?.name||read.configurations[0],xml=name?read.files?.[name]:null,config=xml?RobotConfig.parse(xml):{devices:[],hubs:[]},had=setupRobot?.id===conn.id?setupRobot:null;
       setupRead=read;setupRobot={id:conn.id,serial:read.serial||conn.host,configured:config.hubs.map(h=>h.address),...(had?.scanned?{portals:had.portals,scanned:had.scanned,hubsKey:had.hubsKey}:{})};linkSay();
       useHubConfig(window.DeckHubSetup.withScan(config,had?.portals),{name:name||'no configuration',...(read.serial?{serial:read.serial}:{}),guessed:!!read.active?.guessed,background:true},'#rs-matched',document.createElement('ul'));
@@ -2466,7 +2466,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       // seconds. It is asked again at the next look (every 3 s) instead of the page staying on the simulated hub until the network changes.
       else if(conn.host!=='usb'){setupTried=null;setupPlug(`Connected to the robot over Wi-Fi. Reading it… (${e.message})`,true);}
       // Setup's own button reads again; Connect USB elsewhere opens the hub but doesn't read it for Setup.
-      else setupPlug(`Could not read the Control Hub. ${e.message.replace(/press Connect USB( again)?\.$/,'press Check again.')}`,false);}
+      else setupPlug(`Could not read the Control Hub. ${e.message.replace(/(press Connect USB( again)?|try again)\.$/,'press Check again.')}`,false);}
     finally{if(gen===setupGen){setupFree();setupRender();}}}
   // Scan: what answers on the robot now, as Configure Robot's Scan does. It adds what it found to the hubs Setup uses.
   // What Scan has so far: the hubs the robot has open at once, then each answer from the cable. Setup only takes new hubs when the list changes.
