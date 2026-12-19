@@ -5,15 +5,16 @@ import {KeyboardInput} from '../src/keyboard-input.cjs';
 import {KeybindStore} from '../src/keybinds.cjs';
 import {deadzone} from '../ui/controller-calibration.js';
 
-export function controllers({read,write,download,practice}) {
+// robot(): true while Drive shows an open robot. Only then can its Driver Station (station below) get live gamepads.
+export function controllers({read,write,download,practice,robot=()=>false}) {
   const keys=window.DeckKeyboard;
   const canPoll=capability('gamepad').available;
   const zones=Object.assign(Object.create(null),read('zones',{}));
   const hub=new ControllerHub({preferred:read('preferred',[]),persist:p=>write('preferred',p),zoneFor:id=>zones[id]||0});
   const profiles=new KeybindStore({storage:{read:()=>read('profiles',{}),write:data=>write('profiles',data)}}).load();
-  let slot=read('keyboard',0), listening=false, last='', lastPoll=0;
+  let slot=read('keyboard',0), listening=false, last='', lastPoll=0, lastInput='', input=null, wasRobot=false;
   const keyboard=new KeyboardInput({used:()=>keys.usedOf(profiles.keys(slot||1))});
-  const handlers=new Set();
+  const handlers=new Set(), inputFns=new Set(), captureFns=new Set();
   const typing=()=>document.activeElement?.matches('input,textarea,select,[contenteditable=true]');
   const dialog=()=>document.querySelector('dialog[open],#menu:not([hidden]),#wifi-popover:not([hidden])');
   let driving=false;
@@ -57,12 +58,22 @@ export function controllers({read,write,download,practice}) {
     return {...value,source1:slot===1?'keyboard':'controller',keyboardSlot:slot,keybinds:profiles.state(),keybindListening:listening,
       deadzones:value.slots.map(p=>p?zones[p.id]||0:0),paused:!!dialog()||document.hidden||!document.hasFocus()||!!typing()};
   }
+  // src/main.cjs's inputConfig for Drive's Driver Station: the two logical pads, at rest unless Drive shows a robot and the page and its frame
+  // have the keys. at says when the page last polled: the frame reads an old one as no gamepads (web/station-host.js).
+  function inputOf(info){
+    const paused=info.paused||!robot();
+    return {count:info.count,slots:info.slots,paused,keyboardKeys:slot&&!listening?[...keyboard.used()]:[],pads:controllerOutput({...info,paused}),at:Date.now()};
+  }
   function poll(time){
     requestAnimationFrame(poll);
     if(time-lastPoll<30)return;
     lastPoll=time;
+    // A key held while Drive's robot comes or goes needs a fresh press, so it cannot carry into a robot or out of one.
+    const r=!!robot();if(r!==wasRobot){wasRobot=r;keyboard.release();}
     const info=state(), stamp=JSON.stringify(info);
     if(stamp!==last){last=stamp;for(const fn of handlers)fn(info);}
+    input=inputOf(info);const routing=JSON.stringify({...input,at:0});
+    if(routing!==lastInput){lastInput=routing;for(const fn of inputFns)fn(input);}
     if(practice()){
       const pad=info.slots[0];
       // A synthetic centered pad would clear the simulator's re-centering requirement.
@@ -71,10 +82,26 @@ export function controllers({read,write,download,practice}) {
     }
   }
   requestAnimationFrame(poll);
+  // As src/main.cjs's captureController, for Drive's User buttons and the dialog's Assign alike: the keyboard's own slot is already the
+  // keyboard, and the page hears which slot so its controller dialog opens there and says to press a button.
+  function capture(n){if(slot&&slot===n)hub.cancel();else hub.begin(n);const value=state();for(const fn of captureFns)fn({...value,monitorSlot:n});return value;}
   return {
+    // For web/station.js: what Drive's Driver Station frame gets, as src/main.cjs gives robot pages. can MOVE THE ROBOT: these pads drive it.
+    station:{
+      input:()=>input||(input=inputOf(state())),
+      onInput:fn=>{inputFns.add(fn);return()=>inputFns.delete(fn);},
+      // A key pressed inside the frame, which this page's own key listeners never see. A key up can only let go, so it always counts.
+      key({type,code,key,ctrl,meta,alt,repeat}={}){
+        if(!slot||!['keydown','keyup'].includes(type)||type==='keydown'&&(listening||repeat||!robot()))return;
+        keyboard.key({type:type==='keydown'?'keyDown':'keyUp',code:String(code||''),key:String(key||''),control:!!ctrl,meta:!!meta,alt:!!alt,isAutoRepeat:!!repeat});
+      },
+      release:()=>{keyboard.release();},
+      capture
+    },
     controllerInfo:async()=>state(),
     onControllerState:fn=>{handlers.add(fn);return()=>handlers.delete(fn);},
-    controllerCapture:async n=>{hub.begin(n);return state();},
+    onControllerCapture:fn=>{captureFns.add(fn);return()=>captureFns.delete(fn);},
+    controllerCapture:async n=>capture(n),
     controllerAutomatic:async()=>{hub.automatic();return state();},
     controllerCancel:async()=>{hub.cancel();return state();},
     controllerCalibration:async(n,zone)=>{

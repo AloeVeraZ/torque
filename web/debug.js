@@ -10,7 +10,7 @@ const LEFT='Torque left this page before the robot started.';
 const CRASHED='Last time, the Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque will not put it back by itself. Press Try again to put it on once more.';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
-export function debugActions({own,over,hold,page,emit,progress,read,write,keep}){
+export function debugActions({own,over,hold,page,emit,progress,read,write,keep,servoRunning}){
   let robotDebug=null,debugBusy=null,starting=0,guarding=null;
   const hostOf=data=>data?.host==='usb'||data?.host==null?'usb':data.host;
   const debugStop=async(confirm=false)=>{const debug=robotDebug;if(!debug)return true;debug.stop('stopped',confirm);const over=await Promise.race([debug.ended.then(why=>why,()=>null),delay(5000).then(()=>false)]);
@@ -40,6 +40,8 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep})
     if(!own&&debugBusy&&DEBUG_HOLDS.has(action))await debugBusy.catch(()=>{});
     if(robotDebug?.auto||robotDebug&&(action==='configure'||action==='activate'))await debugStop();
     if(robotDebug)throw Error(BUSY);}
+  // The robot runs one op mode at a time: Torque Debug waits while the Servo Test runs (web/servo.js).
+  const servoFree=()=>{if(servoRunning?.())throw Error('The Servo Test is using the robot. Torque Debug starts again once it stops.');};
   async function start(data){
     starting++;
     try{return await over(hostOf(data),data,async c=>{
@@ -72,8 +74,9 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep})
     if(action==='debug-claim'){if(robotDebug)robotDebug.auto=false;return true;}
     if(action==='debug-release'){if(robotDebug)robotDebug.auto=true;return true;}
     // An install asked for while one runs waits for it, so two never build at once: debugBusy is set before anything waits.
-    if(action==='debug-install'){const before=debugBusy,job=(async()=>{await before?.catch(()=>{});await giveWay(action,true);return debugInstall(data);})(),done=()=>{if(debugBusy===job)debugBusy=null;};debugBusy=job;job.then(done,done);return job;}
+    if(action==='debug-install'){const before=debugBusy,job=(async()=>{await before?.catch(()=>{});await giveWay(action,true);servoFree();return debugInstall(data);})(),done=()=>{if(debugBusy===job)debugBusy=null;};debugBusy=job;job.then(done,done);return job;}
     await giveWay(action);
+    if(action==='debug-start')servoFree();
     if(action==='debug-current')return over(hostOf(data),data,c=>own.debugCurrent(c));
     if(action==='debug-start')return start(data);
     throw Error('Unknown Torque Debug action.');}

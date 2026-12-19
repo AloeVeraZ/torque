@@ -20,13 +20,14 @@ const MANIFEST='{"deck":"debug","version":1,"devices":[{"name":"leftFront","type
 const reading=i=>JSON.stringify({t:i,motors:{leftFront:{pos:i*10}},note:'é'.repeat(4)});
 
 // A Driver Station as robot-wire.js hands one to a task: its state, and the robot answering INIT, START and STOP.
-function station({opModes=[],running=null,list=true}={}){
+// telemetry(n): the lines the op mode shows after its nth INIT (the Servo Test's torque.* lines).
+function station({opModes=[],running=null,list=true,telemetry=null}={}){let inits=0;
   const handlers={state:new Set(),frame:new Set()},sentCmds=[];
-  const state={connection:'connected',opModes:list?opModes.map(name=>({name})):[],activeOpMode:running||'$Stop$Robot$',opModeState:running?'running':'stopped',pendingAction:null};
+  const state={connection:'connected',opModes:list?opModes.map(name=>({name})):[],activeOpMode:running||'$Stop$Robot$',opModeState:running?'running':'stopped',pendingAction:null,telemetry:{lines:[]}};
   const emit=()=>{for(const h of [...handlers.state])h(state);};
   const set=patch=>setTimeout(()=>{Object.assign(state,patch);emit();},5);
   const ds={state,sentCmds,on(ev,h){handlers[ev].add(h);return ()=>handlers[ev].delete(h);},connected:()=>state.connection==='connected',requestFrame(){},
-    initOpMode(m){sentCmds.push('INIT '+m);set({activeOpMode:m,opModeState:'init'});},startOpMode(m){sentCmds.push('START '+m);set({opModeState:'running'});},
+    initOpMode(m){sentCmds.push('INIT '+m);inits++;set({activeOpMode:m,opModeState:'init',...(telemetry?{telemetry:{lines:telemetry(inits)}}:{})});},startOpMode(m){sentCmds.push('START '+m);set({opModeState:'running'});},
     stopOpMode(){sentCmds.push('STOP');set({opModeState:'stopped',activeOpMode:'$Stop$Robot$'});return 'STOP';},set,emit};
   const until=(t,ms,message)=>new Promise((ok,fail)=>{if(t(state))return ok(state);const off=ds.on('state',s=>{if(t(s)){clearTimeout(timer);off();ok(s);}}),timer=setTimeout(()=>{off();fail(Error(message));},ms);});
   return {ds,until,sent:async()=>{}};}
@@ -155,4 +156,69 @@ ownTest('runDebug: a link that hands over its first line as the listener is adde
   for(let i=0;i<200&&!manifests.length;i++)await sleep(10);
   assert.equal(manifests.length,1);assert.equal(data.size,1,'only Torque Debug’s own reader listens');assert.equal(closes.size,1,'and only its own close watch');
   d.stop();await d.ended;
+});
+
+// ---- the Servo Test (src/robot-link.cjs's Servo Test section, on the carrier)
+const SERVO_JAVA='TorqueServoTest.java',SERVO='Torque_2026-12-18_ServoTest';
+ownTest('servoPlanText: the desktop’s limits and words, and the plan as the op mode reads it',async()=>{
+  const own=await load(),bad=(plan,message)=>assert.throws(()=>own.servoPlanText(plan),e=>e.message===message);
+  bad({port:6,live:true},'The servo port must be 0 to 5.');bad({port:1.5,live:true},'The servo port must be 0 to 5.');bad({hub:255,live:true},'Which hub?');
+  bad({live:true,us:2501},'A pulse must be 0 to 2500 µs.');bad({live:true,us:-1},'A pulse must be 0 to 2500 µs.');bad({live:true,seq:-1},'Bad count.');
+  bad({steps:[]},'A servo test is 1 to 12 steps.');bad({steps:Array(13).fill({us:1500,ms:100})},'A servo test is 1 to 12 steps.');
+  bad({steps:[{us:499,ms:100}]},'A pulse must be 500 to 2500 µs.');bad({steps:[{us:1500,ms:19}]},'A step must last 0.02 to 10 s.');bad({steps:[{us:1500,ms:10001}]},'A step must last 0.02 to 10 s.');
+  assert.equal(own.servoPlanText({port:1,hub:2,live:true,us:1500.4,seq:3}),'hub 2\nport 1\nenable 1\nlive 1\nseq 3\nus 1500\n');
+  assert.equal(own.servoPlanText({port:0,enable:false,steps:[{us:1000,ms:500},{us:2000,ms:20}]}),'hub 0\nport 0\nenable 0\n1000 500\n2000 20\n');
+});
+ownTest('servoPlan: one shell command writes beside the plan and moves it over, and an answer without torque-ok fails',async()=>{
+  const own=await load(),cmds=[];let answer='torque-ok\n';const c={shell:async cmd=>{cmds.push(cmd);return answer;}};
+  assert.equal(await own.servoPlan(c,{port:1,live:true,us:1500,seq:3}),'hub 0\nport 1\nenable 1\nlive 1\nseq 3\nus 1500\n');
+  assert.deepEqual(cmds,["printf 'hub 0\\nport 1\\nenable 1\\nlive 1\\nseq 3\\nus 1500\\n' > /sdcard/FIRST/torque-servo-test.txt.tmp && mv -f /sdcard/FIRST/torque-servo-test.txt.tmp /sdcard/FIRST/torque-servo-test.txt && echo torque-ok"]);
+  answer='mv: /sdcard/FIRST/torque-servo-test.txt: Read-only file system\n';
+  await assert.rejects(own.servoPlan(c,{live:true}),e=>e.message==='Torque could not write the servo plan to the Control Hub.');
+  await assert.rejects(own.servoPlan(c,{port:9,live:true}),/The servo port must be 0 to 5\./);assert.equal(cmds.length,2,'a bad plan sends nothing');
+});
+ownTest('servoTestSource names today’s op mode, is @Disabled when off, and servoTestCurrent wants that copy built',async()=>{
+  const own=await load(),on=own.servoTestSource({at:'2026-12-18'}),off=own.servoTestSource({at:'2026-12-18',off:true});
+  assert.equal(own.servoTestName(new Date(2026,11,18)),SERVO);assert.equal(own.SERVO_TEST_FILE,SERVO_JAVA);
+  assert.ok(on.includes(`@TeleOp(name = "${SERVO}", group = "Torque")`)&&!/@Disabled/.test(on));
+  assert.ok(off.includes(`@Disabled\n@TeleOp(name = "${SERVO}", group = "Torque")`)&&off.includes('import com.qualcomm.robotcore.eventloop.opmode.Disabled;'));
+  assert.ok(on.startsWith('// Torque manages this file'));
+  assert.equal(await own.servoTestCurrent(hub({files:{[SERVO_JAVA]:on.replace(/\n/g,'\r\n')}}),{at:'2026-12-18'}),true);
+  assert.equal(await own.servoTestCurrent(hub({files:{[SERVO_JAVA]:on}}),{at:'2026-12-19'}),false);
+  assert.equal(await own.servoTestCurrent(hub({files:{[SERVO_JAVA]:on},build:{completed:true,running:false,successful:false,startTimestamp:5}}),{at:'2026-12-18'}),false);
+  assert.equal(await own.servoTestCurrent(hub({files:{}}),{at:'2026-12-18'}),false);
+});
+ownTest('switchOff: Torque’s copy goes back @Disabled under its own day after idle, and one already off or a team’s file is left',async()=>{
+  const own=await load(),h=hub({files:{[SERVO_JAVA]:own.servoTestSource({at:'2026-12-14'})}});let idles=0;
+  assert.deepEqual({...await own.switchOff(h,'servo',{idle:async()=>{idles++;}})},{changed:true,built:true});
+  assert.equal(idles,1);assert.equal(h.files[SERVO_JAVA],own.servoTestSource({at:'2026-12-14',off:true}));
+  assert.deepEqual({...await own.switchOff(h,'servo',{idle:async()=>{idles++;}})},{changed:false,built:true});assert.equal(idles,1);
+  const team=hub({files:{[SERVO_JAVA]:'public class TorqueServoTest extends LinearOpMode {}'}});
+  assert.equal((await own.switchOff(team,'servo')).changed,false);assert.ok(!team.log.includes('POST /java/file/save'));
+  const wanted=hub({files:{[SERVO_JAVA]:own.servoTestSource({at:'2026-12-14'})}});
+  await assert.rejects(own.switchOff(wanted,'servo',{still:()=>false}),/Torque needs it again\./);assert.ok(!wanted.log.includes('POST /java/file/save'));
+});
+const READY=plan=>['torque.state : ready','torque.plan : '+plan,'torque.step : 0/0','torque.hub : 1500 on','torque.volts : 12.5'];
+ownTest('runServoTest: ready, INIT then START, its telemetry handed on, and stop sends STOP',async()=>{
+  const own=await load(),h=hub({ds:station({opModes:['TeamAuto',SERVO],telemetry:()=>READY('live')})}),updates=[];
+  const t=own.runServoTest(h,{live:true,opMode:SERVO,onUpdate:u=>updates.push(u)});
+  for(let i=0;i<200&&!updates.length;i++)await sleep(5);
+  assert.deepEqual(h.ds.sentCmds,['INIT '+SERVO,'START '+SERVO]);
+  assert.equal(updates[0].state,'ready');assert.deepEqual({...updates[0].hub},{us:1500,on:true});assert.equal(updates[0].volts,12.5);
+  t.stop();assert.equal(await t.ended,'stopped');assert.equal(h.ds.sentCmds.at(-1),'STOP');
+});
+ownTest('runServoTest: a wrong plan is stopped and asked again, up to 4 times',async()=>{
+  const own=await load(),h=hub({ds:station({opModes:[SERVO],telemetry:n=>READY(n<3?'2 steps':'3 steps')})});
+  const t=own.runServoTest(h,{steps:3,opMode:SERVO,retryMs:5});for(let i=0;i<400&&!h.ds.sentCmds.includes('START '+SERVO);i++)await sleep(5);
+  assert.deepEqual(h.ds.sentCmds,['INIT '+SERVO,'STOP','INIT '+SERVO,'STOP','INIT '+SERVO,'START '+SERVO]);t.stop();await t.ended;
+  const never=hub({ds:station({opModes:[SERVO],telemetry:()=>READY('2 steps')})});
+  await assert.rejects(own.runServoTest(never,{steps:3,opMode:SERVO,retryMs:5}).ended,e=>e.message==='The Servo Test on the robot did not take the plan.');
+  assert.equal(never.ds.sentCmds.filter(x=>x.startsWith('INIT')).length,4);assert.ok(!never.ds.sentCmds.some(x=>x.startsWith('START')));
+});
+ownTest('runServoTest: stopped while it gets ready, it never starts; a team op mode or none on the robot is refused',async()=>{
+  const own=await load(),h=hub({ds:station({opModes:[SERVO],telemetry:()=>READY('live')})});
+  const t=own.runServoTest(h,{live:true,opMode:SERVO});t.stop();
+  assert.equal(await t.ended,'stopped');assert.deepEqual(h.ds.sentCmds,['INIT '+SERVO,'STOP']);
+  await assert.rejects(own.runServoTest(hub({ds:station({opModes:[SERVO,'TeamAuto'],running:'TeamAuto'})}),{opMode:SERVO}).ended,/“TeamAuto” is running on the robot\. Stop it first\./);
+  await assert.rejects(own.runServoTest(hub({ds:station({opModes:['TeamAuto']})}),{opMode:SERVO}).ended,/The robot has no Servo Test op mode yet\./);
 });

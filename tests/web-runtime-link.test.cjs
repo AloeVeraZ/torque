@@ -9,11 +9,12 @@ let code;
 function bundle(){
   // Every import of runtime.js but robot-addresses and sim-geometry is a stand-in read from the test's globals.
   const stubs={'./resume.js':'export const createResume=()=>({navigate(){},mount(){}});','./robot-names.js':'export const askSetupName=0,nameKey=0,nameProblem=0;',
-    './network.js':'export const setupNetwork=()=>{};','./controllers.js':'export const controllers=()=>({});',
+    './network.js':'export const setupNetwork=()=>{};','./controllers.js':'export const controllers=o=>{globalThis.__controllers=o;return {station:{input:()=>({}),onInput:()=>()=>{},key(){},release(){},capture(){}},controllerInfo:1};};',
     './screen.js':'export const setupBrowserUI=o=>{globalThis.__ui=o;},inspectUSB=()=>{globalThis.__log.push("inspect");return null;},offline={},programmerButton=()=>{},'+
       'connectUSB=()=>{globalThis.__log.push("connectUSB");},usbPending=()=>!!globalThis.__pending;',
-    './own.js':['debugCurrent','debugIdle','send','runDebug','debugGuard','usbCrashes','debugName','debugSource','buildProblem'].map(n=>`export const ${n}=(...a)=>globalThis.__own.${n}(...a);`).join('')+
-      'export const DEBUG_FILE="TorqueDebug.java",RETIRED_FILES=[];',
+    './own.js':['debugCurrent','debugIdle','send','runDebug','debugGuard','usbCrashes','debugName','debugSource','buildProblem',
+      'servoTestName','servoTestSource','servoTestCurrent','servoPlanText','servoPlan','runServoTest','switchOff'].map(n=>`export const ${n}=(...a)=>globalThis.__own.${n}(...a);`).join('')+
+      'export const DEBUG_FILE="TorqueDebug.java",RETIRED_FILES=[],SERVO_TEST_FILE="TorqueServoTest.java";',
     './usb.js':'export const TorqueUsb=globalThis.__usb;','./wifi-link.js':'export const putWifiLink=(c,o)=>globalThis.__put?globalThis.__put(c,o):Promise.resolve(false);','./wifi.js':'export const TorqueWifi=globalThis.__wifi;',
     '../ui/ftc/robot-wire.js':'export default globalThis.__wire;','../ui/ftc/robot-config.js':'export default globalThis.DeckRobotConfig;'};
   const plugin={name:'stubs',setup(b){
@@ -28,6 +29,8 @@ function bundle(){
 const UP='  2: 2B00A8C0:5194 00000000:0000 07\n',XML='<Robot type="FirstInspires-FTC"><LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173" port="0" /></Robot>';
 // A Driver Station link that answers nothing: enough for web/link.js and web/station.js.
 const fakeLink=()=>({send(){},onPacket:()=>()=>{},onClose(){},async close(){}});
+// Every world stops following the hub's USB ports after its test, so no read timer outlives it.
+const worlds=[];test.afterEach(async()=>{for(const w of worlds.splice(0))await w.link('usb-watch',{on:false}).catch(()=>{});});
 async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,helper:false}),udp=UP}={}){
   const log=[],store=new Map(),files={'/sdcard/FIRST/':'Arm.xml\nOld.xml\nnotes.txt\n'};
   const usb={kind:'usb',host:'usb',id:'usb:HUB1',serial:'HUB1',robocol:async()=>{log.push('robocol usb');return fakeLink();},
@@ -50,7 +53,9 @@ async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,hel
   const context={console,setTimeout,clearTimeout,queueMicrotask,TextEncoder,TextDecoder,URL,crypto:globalThis.crypto,localStorage:storage,screen:{},devicePixelRatio:1,
     document,TorquePhysics:{practiceInput(){}},addEventListener:(t,fn)=>{listeners[t]=fn;},__log:log,
     toast:text=>w.toasts.push(text),open:(url,target)=>{log.push(`tab ${url} ${target}`);const tab={opener:'me'};w.tabs.push(tab);return tab;},
-    TorqueStorageUI:null,__own:{debugCurrent:async()=>({current:true}),debugIdle:async()=>true,usbCrashes:async()=>null,debugGuard:async()=>{},
+    TorqueStorageUI:null,__own:{servoTestName:()=>'Torque_Servo',servoTestSource:()=>'servo',servoTestCurrent:async()=>true,servoPlanText:()=>'',
+      servoPlan:async(c,plan)=>{log.push('plan '+c.kind);},switchOff:async()=>({changed:false}),
+      runServoTest:(c,o)=>{let end;const t={o,stop:why=>end(why??'stopped'),ended:new Promise(r=>{end=r;})};log.push('servo '+c.kind);w.servos.push(t);return t;},debugCurrent:async()=>({current:true}),debugIdle:async()=>true,usbCrashes:async()=>null,debugGuard:async()=>{},
       debugName:()=>'Torque_Debug',debugSource:()=>'source',buildProblem:()=>'',send:async()=>{log.push('install');await w.installing;return {built:true};},runDebug:(c,o)=>{let end;const d={o,camera:()=>true,send:()=>true,stop:why=>end(why),abandon(){},ended:new Promise(r=>{end=r;})};w.sessions.push(d);return d;}},
     DeckRobotConfig:require('../ui/ftc/robot-config.js'),DeckTune:require('../ui/sim-tune.js'),DeckCalibrationHistory:require('../ui/calibration-history.js'),
     __wire:wire,
@@ -58,10 +63,10 @@ async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,hel
       current:()=>w.current?{...usb,serial:w.current,id:'usb:'+w.current}:null,close:()=>{log.push('close');return !!w.current;},onChange:fn=>{w.usbChange=fn;}},
     __wifi:{open:host=>{log.push('wifi '+host);return wifiOf(host);},ping:async host=>{log.push('ping '+host);return w.ping(host);},missing:host=>'missing helper at '+host}};
   context.window=context;
-  const w={log,hubs,udp,answers:{},usb,store,ping,frames:[],tabs:[],toasts:[],sessions:[],listeners,pushed:[],debugEvents:[]};
+  const w={log,hubs,udp,answers:{},usb,store,ping,frames:[],tabs:[],toasts:[],sessions:[],servos:[],listeners,pushed:[],debugEvents:[],servoEvents:[]};worlds.push(w);
   vm.runInNewContext(await bundle(),context);
   w.link=context.deck.robotLink;w.deck=context.deck;w.context=context;
-  context.deck.onUsbWatch(s=>w.pushed.push(s));context.deck.onRobotDebug(e=>w.debugEvents.push(e));
+  context.deck.onUsbWatch(s=>w.pushed.push(s));context.deck.onRobotDebug(e=>w.debugEvents.push(e));context.deck.onRobotServo(e=>w.servoEvents.push(e));
   // The page starting up: web/screen.js is given the robot it opens hubs in.
   context.TorqueStorageUI={mount:()=>null};context.deck.webReady();w.robot=context.__ui.robot;
   return w;
@@ -147,13 +152,10 @@ linkTest('tuning sync checks the active configuration and stages its write',asyn
 
 linkTest('what the website does not do yet says so, and cleanup calls stay quiet',async()=>{
   const w=await world();
-  for(const a of ['servo-test-start','servo-test-hubs'])
-    await assert.rejects(w.link(a,{host:'usb'}),{message:'To move a servo from its hub, use Setup → Servo Test in the Torque app on a computer.'});
   for(const [a,d] of [['debug-mm-spin',{}],['debug-start',{host:'mm:10.0.0.7'}],['read-all',{host:'mm:10.0.0.7'}]])
     await assert.rejects(w.link(a,d),{message:'The website doesn’t connect to a MotionModule. Use the Torque app on a computer.'});
-  assert.equal(await w.link('servo-test-stop'),true);assert.equal(await w.link('servo-test-set',{}),false);
+  assert.equal(await w.link('servo-test-stop'),true);assert.equal(await w.link('servo-test-set',{us:1500}),false);
   await assert.rejects(w.link('usb-dashboard'),/Join the robot’s Wi-Fi, press Connect over Wi-Fi in Drive, then open Program & Manage from the Driver Station’s menu\./);
-  for(const a of ['hub-usb','hub-usb-drops','limelight'])await assert.rejects(w.link(a,{}),/Control Hub’s own USB ports/);
   assert.equal(await w.link('debug-stop',{}),true);assert.equal(await w.link('debug-camera',{on:true}),false);
   assert.deepEqual(plain(await w.link('usb-recover')),{did:null});
   assert.ok(!w.log.some(l=>l.startsWith('open')),'none of these opened the hub');
@@ -181,7 +183,7 @@ linkTest('leaving Setup, Calibrate and Export lets go of the hub, and usb-recove
 
 linkTest('leaving Setup while the Wi-Fi link goes on lets go of the hub only once it is done',async()=>{
   const w=await world();let done;w.context.__put=()=>new Promise(r=>{done=r;});
-  w.current='HUB1';await w.link('read-usb');
+  w.current='HUB1';await w.deck.page('setup');await w.link('read-usb');
   await w.link('usb-watch',{on:false});
   assert.ok(!w.log.includes('close'),'held while the install runs');
   done(false);await new Promise(r=>setTimeout(r,0));
@@ -437,4 +439,65 @@ linkTest('Configure Robot in Setup opens the hub on the cable as a press does, e
 linkTest('tuning sync reaches the hub it names when another is plugged in too',async()=>{
   const w=await world({hubs:[{serial:'HUB2'},{serial:'HUB1'}]}),config='Arm-'+require('../ui/sim-tune.js').hash(XML);
   assert.deepEqual(plain(await w.link('tuning-read',{host:'usb',serial:'HUB1',setupId:'s1',config})),{record:null});assert.ok(w.log.includes('open HUB1'));
+});
+
+const SERVO={host:'usb',hub:0,port:1,enable:true,steps:[{us:1500,ms:500}]};
+linkTest('the hub’s own USB ports are read over the cable, while Torque Debug runs too, and never open the picker',async()=>{
+  const w=await world();w.current='HUB1';
+  const shell=w.usb.shell;w.usb.shell=async cmd=>cmd.startsWith('ip ')?'7: eth0    inet 172.29.0.23/24 brd 172.29.0.255 scope global eth0\n':shell(cmd);
+  await w.deck.page('setup');await w.link('debug-start',{host:'usb',session:'s'});
+  const list=await w.link('hub-usb',{});assert.equal(list.serial,'HUB1');assert.deepEqual(plain(list.addresses.map(a=>a.address)),['172.29.0.23']);
+  assert.deepEqual(plain(await w.link('hub-usb-drops')),[]);assert.deepEqual(plain(await w.link('hub-usb-camera',{path:'1-1'})),{hex:''});
+  assert.deepEqual(plain(await w.link('limelight',{})),{iface:'eth0',hubAddress:'172.29.0.23',address:'172.29.0.1',scanKey:'EthernetOverUsb:eth0:172.29.0.23',status:null});
+  assert.ok(w.log.some(l=>l.startsWith('sh xxd -p /sys/bus/usb/devices/1-1/'))&&w.log.some(l=>l.startsWith('sh dmesg')));
+  assert.ok(w.sessions.length===1&&!w.debugEvents.some(e=>'ended' in e),'Torque Debug carried on');
+  w.current=null;w.hubs=[];w.log.length=0;
+  await assert.rejects(w.link('hub-usb',{}),/press Connect USB/);assert.ok(!w.log.includes('choose'),'no picker');
+});
+
+linkTest('the hub status carries what is on its USB ports, followed only while a page wants the hub',async()=>{
+  const w=await world();w.current='HUB1';let reads=0;
+  w.usb.shell=async cmd=>{if(cmd.startsWith('ip '))reads++;return '';};
+  await w.link('usb-watch',{on:true});
+  for(let i=0;i<50&&!w.pushed.some(s=>s.why==='hub-usb');i++)await new Promise(r=>setTimeout(r,5));
+  const pushed=w.pushed.find(s=>s.why==='hub-usb');assert.equal(pushed.hubUsb.serial,'HUB1');assert.deepEqual(plain(pushed.hub),{serial:'HUB1',state:'device'});
+  assert.equal((await w.link('usb-watch',{on:true})).hubUsb.serial,'HUB1','the usb-watch answer carries it, as the desktop’s does');
+  const off=await w.link('usb-watch',{on:false});assert.equal(off.hubUsb,undefined,'not followed once no page wants the hub');
+  const n=reads;await new Promise(r=>setTimeout(r,50));assert.equal(reads,n,'and no more reads');
+});
+
+linkTest('a hub first read off Setup stays open for the Servo Test’s switch-off, once a connection',async()=>{
+  const w=await world();w.current='HUB1';
+  await w.link('read-usb');await w.link('usb-watch',{on:false});
+  assert.ok(!w.log.includes('close'),'its switch-off waits 30 s and needs the hub open');
+});
+
+linkTest('the Servo Test runs over the cable from Setup, and the robot’s other work waits or refuses while it runs',async()=>{
+  const w=await world();w.current='HUB1';await w.deck.page('setup');
+  assert.equal(await w.link('servo-test-start',{...SERVO,host:null}),true,'no host is the cable');
+  assert.ok(w.log.includes('plan usb')&&w.log.includes('servo usb'));assert.deepEqual(plain(w.servoEvents.map(e=>e.stage)),['connecting','plan','starting']);
+  assert.equal(w.context.TorqueRobotBusy(),true,'a Servo Test is robot work');
+  await assert.rejects(w.link('send',{host:'usb',serial:'HUB1',files:{'A.java':'x'}}),{message:'The robot is busy. Wait for the current operation to finish.'});
+  await assert.rejects(w.link('debug-start',{host:'usb',session:'s'}),{message:'The Servo Test is using the robot. Torque Debug starts again once it stops.'});
+  assert.equal(w.sessions.length,0);
+  await assert.rejects(w.link('servo-test-start',{...SERVO,host:'10.0.0.5'}),/USB cable only/);
+  w.usbChange({why:'unplugged'});await settle();
+  assert.equal(w.servos[0].stopped??'lost','lost');assert.deepEqual(plain(w.servoEvents.at(-1)),{ended:'lost'},'a hub unplugged ends it');
+  assert.equal(w.context.TorqueRobotBusy(),false);
+});
+
+linkTest('leaving Setup or the page ends the Servo Test',async()=>{
+  const w=await world();w.current='HUB1';await w.deck.page('setup');
+  await w.link('servo-test-start',SERVO);await w.deck.page('drive');await settle();
+  assert.deepEqual(plain(w.servoEvents.at(-1)),{ended:'stopped'});
+  await w.deck.page('setup');await w.link('servo-test-start',SERVO);
+  await w.context.TorqueLeaving();assert.deepEqual(plain(w.servoEvents.at(-1)),{ended:'stopped'});assert.equal(w.context.TorqueRobotBusy(),false);
+});
+
+linkTest('Settings → Controllers reaches Drive’s Driver Station, live only while Drive shows an open robot',async()=>{
+  const w=await world(),o=w.context.__controllers;
+  assert.equal(w.deck.controllerInfo,1);assert.equal(w.deck.station,undefined,'the station’s half goes to Drive, not the pages');
+  assert.equal(o.robot(),false,'Drive with nothing open');
+  await w.robot.show(w.usb,{pressed:true});assert.equal(o.robot(),true);
+  await w.deck.page('setup');assert.equal(o.robot(),false,'off Drive');
 });

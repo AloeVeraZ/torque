@@ -61,6 +61,7 @@ window.DeckServoTest=(()=>{
   }
   function bar(){
     if(!api)return {tone:'warn',main:'To move a servo from its hub, use Setup → Servo Test in the Torque app on a computer.',sub:''};
+    const cant=ctx?.hub?.()?.cant;if(cant)return {tone:'warn',main:cant,sub:''};
     if(error)return {tone:'bad',main:error,sub:'',action:hubIn()?['Start sending','run']:null};
     if(!hubIn())return {tone:'wait',main:'Plug in a Control Hub',sub:'Use the USB-C cable, with the robot’s battery plugged in and switched on. The test never goes over Wi-Fi.'};
     if(live()){
@@ -80,6 +81,7 @@ window.DeckServoTest=(()=>{
   const STAGES={connecting:'Connecting to the Control Hub…',building:'Putting the Servo Test on the Control Hub and building it (only the first time)…',plan:'Sending the pulse to the Control Hub…',starting:'Starting the Servo Test on the Control Hub…'};
   async function start(){
     if(!api){error='The Servo Test needs the installed app.';render();return;}
+    const cant=ctx?.hub?.()?.cant;if(cant){error=cant;render();return;}
     if(!ctx?.hub?.()?.onUsb){error='Plug the Control Hub in with USB first.';render();return;}
     error='';run={starting:STAGES.connecting,hub:null,volts:null};render();
     try{await api.robotLink('servo-test-start',{host:'usb',hub,port,enable:true,live:true,us});}

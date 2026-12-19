@@ -216,3 +216,53 @@ test('Open robot in the Wi-Fi menu opens an FTC robot in Drive, and says why whe
   answer={opened:true,kind:'ftc'};await find('web-network-open').onclick();assert.equal(status.textContent,'Opening the Driver Station in Drive.');
   answer={opened:false,error:'No FTC robot answered at 192.168.43.1.'};await find('web-network-open').onclick();assert.equal(status.textContent,'No FTC robot answered at 192.168.43.1.');
 });
+
+test('With Settings → Controllers (env.pads), Drive\'s gamepad buttons assign a controller and the frame reads its gamepads at once',async()=>{
+  const w=world(),{station}=await load(),calls=[];let tell;
+  const pads={input:()=>({count:2,at:1}),onInput:fn=>{tell=fn;return()=>{};},key:e=>calls.push(['key',e.code]),release:()=>calls.push(['release']),capture:n=>{calls.push(['capture',n]);return {capture:{slot:n}};}};
+  const s=station({...w.env,pads});await s.open(carrier(),{name:'R',url:'http://10.0.0.5/',kind:'ftc'});
+  const api=w.win.TorqueStation.connect(w.frameWindow),heard=[];api.onControllerInput(c=>heard.push(c));
+  assert.deepEqual(await api.controllerCapture(2),{capture:{slot:2}});assert.deepEqual(api.controllerInput(),{count:2,at:1});
+  tell({count:1});assert.deepEqual(heard,[{count:1}]);
+  api.controllerKey({type:'keydown',code:'KeyW'});api.controllerRelease();
+  await s.close();assert.deepEqual(calls,[['capture',2],['key','KeyW'],['release'],['release']],'closing lets go of keys held in the frame');
+  const t=world(),old=station(t.env);await old.open(carrier(),{name:'R',url:'http://10.0.0.5/',kind:'ftc'});const a=t.win.TorqueStation.connect(t.frameWindow);
+  assert.equal(a.controllerInput,undefined,'without env.pads, as before');await assert.rejects(a.controllerCapture(1),/^Error: In the browser, User 1 is the first gamepad/);
+});
+
+// web/station-host.js's gamepads in a fake frame: can MOVE THE ROBOT, so a doubt is no gamepads.
+function padFrame(api){
+  const code=fs.readFileSync(path.join(root,'web/station-host.js'),'utf8'),on={},docOn={};
+  const ctx=vm.createContext({setTimeout,performance:{now:()=>0}});ctx.window=ctx;
+  vm.runInContext('globalThis.structuredClone=v=>JSON.parse(JSON.stringify(v));class HTMLElement{matches(){return false;}}class HTMLInputElement extends HTMLElement{}globalThis.HTMLElement=HTMLElement;globalThis.HTMLInputElement=HTMLInputElement;globalThis.Event=class{constructor(t){this.type=t;}}',ctx);
+  const browserPads=()=>['browser pad'];
+  Object.assign(ctx,{parent:{TorqueStation:{connect:()=>api}},navigator:{getGamepads:browserPads},document:{readyState:'complete',addEventListener:(t,fn)=>{docOn[t]=fn;}},
+    addEventListener:(t,fn)=>{(on[t]||(on[t]=[])).push(fn);},dispatchEvent(){}});
+  vm.runInContext(code,ctx);
+  const key=(type,code,target={})=>{let prevented=false;for(const fn of on[type]||[])fn({code,key:'',ctrlKey:false,metaKey:false,altKey:false,isComposing:false,repeat:false,composedPath:()=>[target],preventDefault(){prevented=true;},stopImmediatePropagation(){}});return prevented;};
+  return {ctx,on,docOn,key,browserPads,input:()=>new ctx.HTMLInputElement()};
+}
+test('station-host.js gives the Driver Station the pads Torque picked, none from a stale config, and passes on the keys it swallows',()=>{
+  const config={count:2,slots:[{id:'Pad A',index:3,mapping:'standard'},null],paused:false,keyboardKeys:['KeyW'],at:Date.now(),
+    pads:[{id:'Pad A',index:0,mapping:'standard',connected:true,axes:[0,-.5,0,0],buttons:[{value:1,pressed:true,touched:true}]},null]};
+  const keys=[];let released=0,tell;
+  const f=padFrame({controllerInput:()=>config,onControllerInput:fn=>{tell=fn;return()=>{};},controllerKey:e=>keys.push([e.type,e.code]),controllerRelease:()=>released++});
+  let p=f.ctx.navigator.getGamepads();assert.equal(p.length,4);assert.equal(p[1],null);
+  assert.equal(p[0].id,'Pad A');assert.equal(p[0].index,0);assert.equal(p[0].axes[1],-.5);assert.equal(p[0].buttons[0].pressed,true);
+  assert.equal(f.ctx.__deckControllerInput.state().count,2);assert.equal(typeof tell,'function');
+  config.pads[0].axes[1]=.25;assert.equal(f.ctx.navigator.getGamepads()[0].axes[1],.25,'every read asks for the latest');
+  config.at=Date.now()-600;p=f.ctx.navigator.getGamepads();assert.ok(p.every(x=>x===null),'the page around stopped polling: no gamepads');
+  config.at=Date.now();assert.equal(f.key('keydown','KeyW'),true);assert.deepEqual(keys,[['keydown','KeyW']]);
+  assert.equal(f.key('keydown','KeyQ'),false,'a key the controller does not use is left alone');
+  assert.equal(f.key('keydown','KeyW',f.input()),false,'typed into a text field');assert.deepEqual(keys.length,1);
+  f.key('keyup','KeyW',f.input());assert.deepEqual(keys.at(-1),['keyup','KeyW'],'a key coming up always lets go');
+  for(const fn of f.on.blur)fn();f.docOn.visibilitychange();assert.equal(released,2);
+});
+test('station-host.js leaves the browser\'s gamepads alone without controllerInput, or when setting up throws',()=>{
+  const plain=padFrame({});assert.equal(plain.ctx.navigator.getGamepads,plain.browserPads);assert.equal(plain.ctx.__deckControllerInput,undefined);
+  const broken=padFrame({controllerInput:()=>({at:Date.now()}),onControllerInput:()=>{throw Error('no');}});
+  assert.equal(broken.ctx.navigator.getGamepads,broken.browserPads);assert.equal(broken.ctx.__deckControllerInput,undefined);
+  const keys=[],late=padFrame({controllerInput:()=>({at:Date.now(),keyboardKeys:['KeyW']}),onControllerInput:()=>{throw Error('late');},controllerKey:e=>keys.push(e)});
+  assert.equal(late.ctx.navigator.getGamepads,late.browserPads,'a throw after getGamepads was replaced puts the browser\'s back');assert.equal(late.ctx.__deckControllerInput,undefined);
+  assert.equal(late.key('keydown','KeyW'),false);assert.equal(keys.length,0,'and its key listeners do nothing');
+});

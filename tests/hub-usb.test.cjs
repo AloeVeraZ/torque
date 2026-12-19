@@ -159,6 +159,11 @@ test('drops come from the kernel log, read without clearing it',async()=>{
   const f=fake(()=>LOG),got=await H.recentDrops(SERIAL,{run:f.run});assert.equal(got.length,4);const cmd=f.calls[0].args[3];assert.match(cmd,/^dmesg\|grep/);assert.doesNotMatch(cmd,/dmesg -c/);assert.match(cmd,/;true$/);
   assert.deepEqual(await H.recentDrops(SERIAL,{run:fake(()=>'').run}),[]);
 });
+test('each read\'s own timeout still reaches adb',async()=>{
+  const f=fake(cmd=>cmd.startsWith('dmesg')?'':cmd.startsWith('ip ')?IP_ETH:HTTP(STATUS));await H.recentDrops(SERIAL,{run:f.run});await H.limelightGet(SERIAL,'/status',{run:f.run});await H.readHubUsb(SERIAL,{run:fake(()=>REAL).run});
+  assert.deepEqual(f.calls.map(c=>c.opts.timeout),[15000,6000]);assert.equal((await H.limelightGet(SERIAL,'/status',{run:f.run,timeout:900}),f.calls[2].opts.timeout),900);
+  const g=fake(()=>REAL);await H.readHubUsb(SERIAL,{run:g.run});assert.equal(g.calls[0].opts.timeout,10000);
+});
 
 // ---- following one hub, as the main process does
 const {UsbWatch}=require('../src/usb-watch.cjs');

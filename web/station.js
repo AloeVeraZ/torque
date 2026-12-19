@@ -122,9 +122,15 @@ export function station(env){
       if(cur===mine&&usb()){mine.name=name;mine.hub=name;emit('robotName',name);}
       env.render();return {name,renamed:old!==name,newPassword:!!password};},
     useConfiguration(c){if(cur&&typeof c?.xml==='string'&&c.xml.length<200000&&typeof c.name==='string')for(const fn of configFns)fn({name:c.name,xml:c.xml});},
-    async controllerCapture(){open1();throw Error(said.capture);},
+    // env.pads (web/controllers.js's station): Settings → Controllers picks User 1 and User 2. Without it the browser's own order stands.
+    async controllerCapture(n){open1();if(env.pads)return env.pads.capture(n);throw Error(said.capture);},
     async inspectDriverHub(){return {found:false,error:said.inspect};}
   };
+  // can MOVE THE ROBOT: the gamepads the frame's Driver Station sends, read at once by web/station-host.js (src/controller-preload.cjs on the desktop).
+  if(env.pads){
+    env.pads.onInput(config=>emit('controllerInput',config));
+    Object.assign(api,{controllerInput:()=>env.pads.input(),onControllerInput:on('controllerInput'),controllerKey:event=>env.pads.key(event),controllerRelease:()=>env.pads.release()});
+  }
   // The frame's page asks for this once it loads (web/station-host.js). A new page drops the old page's listeners.
   win.TorqueStation={connect(w){if(!frame||w!==frame.contentWindow)return null;listeners=new Map();return api;}};
   doc.addEventListener('fullscreenchange',()=>{if(frame)emit('fullscreen',doc.fullscreenElement===frame);});
@@ -161,11 +167,12 @@ export function station(env){
     // An op mode the station started stops before its link closes; the robot also stops on its own once the station is gone.
     if(f&&l){shutdown(f);await delay(80);}
     if(link===l)link=null;if(frame===f){frame=null;wasHidden=null;}if(listeners===ls)listeners=new Map();
-    f?.remove();await l?.close().catch(()=>{});
+    // A key held in the frame never comes up once the frame is gone.
+    f?.remove();env.pads?.release();await l?.close().catch(()=>{});
     if(!cur&&(mine||Object.keys(st).length)){st={};env.render();}
   }
   // The page's own pagehide sends STOP for a running op mode, as the desktop's webContents.reload().
-  function reload(){if(!frame)return;set({loading:true});try{frame.contentWindow.location.reload();}catch{}}
+  function reload(){if(!frame)return;set({loading:true});env.pads?.release();try{frame.contentWindow.location.reload();}catch{}}
   // The tab going away sends STOP: over the cable from web/usb.js's onLeave, before it hushes the cable; over Wi-Fi from pagehide,
   // whose Robocol post web/wifi.js sends with keepalive. Nothing after that is sure to reach the robot.
   globalThis.TorqueUsb?.onLeave?.(()=>{if(link)shutdown();});

@@ -11,7 +11,7 @@ const debugTest=(name,fn)=>test(name,{skip:fs.existsSync(path.join(deps,'esbuild
 const tick=()=>new Promise(r=>setTimeout(r,0));
 
 // A fake robot behind web/own.js, and web/runtime.js's over/hold/page/storage, recording what the module does.
-async function setup({kind='usb',page='calibrate',built=true,gate=null}={}){
+async function setup({kind='usb',page='calibrate',built=true,gate=null,servoRunning}={}){
   const {debugActions}=new Function(await bundle()+';return dbg;')();
   const log=[],events=[],stages=[],store={},sessions=[],kept=[];let holds=0,guard=null;
   const c={kind,host:kind==='usb'?'usb':'192.168.43.1',serial:kind==='usb'?'HUB1':undefined,...(kind==='usb'?{shell:async()=>''}:{})};
@@ -22,7 +22,7 @@ async function setup({kind='usb',page='calibrate',built=true,gate=null}={}){
     runDebug(_c,options){let end;const s={options,lines:[],ended:new Promise((ok,fail)=>{end={ok,fail};}),send:line=>{s.lines.push(line);return true;},camera:on=>on,stop:why=>{s.stopped=why;end.ok(why);},abandon(){},end};sessions.push(s);return s;}};
   const hold=async task=>{holds++;try{return await task();}finally{holds--;}};
   const state={page};
-  const m=debugActions({own,hold,page:()=>state.page,emit:e=>events.push(e),progress:p=>stages.push(p),
+  const m=debugActions({own,hold,servoRunning,page:()=>state.page,emit:e=>events.push(e),progress:p=>stages.push(p),
     read:(k,f)=>k in store?JSON.parse(store[k]):f,write:(k,v)=>{store[k]=JSON.stringify(v);},keep:async(robot,name,text)=>{kept.push({robot,name,text});return name;},
     over:(host,data,task)=>{log.push(['over',host,data?.noStart===true]);return hold(()=>task(c));}});
   return {m,log,events,stages,store,sessions,kept,state,holds:()=>holds,guard:()=>guard};
@@ -140,4 +140,10 @@ debugTest('a hidden tab ends the session, since its heartbeat would come late',a
     listeners.visibilitychange();assert.equal(t.sessions[0].stopped,undefined,'shown: carries on');
     globalThis.document.hidden=true;listeners.visibilitychange();assert.equal(t.sessions[0].stopped,'stopped');
   }finally{delete globalThis.document;}
+});
+debugTest('while the Servo Test runs, an install and a start are refused with the desktop’s words and nothing reaches the robot',async()=>{
+  let running=true;const t=await setup({servoRunning:()=>running}),{m}=t,words=e=>e.message==='The Servo Test is using the robot. Torque Debug starts again once it stops.';
+  await assert.rejects(m.run('debug-install',{host:'usb'}),words);await assert.rejects(m.run('debug-start',{session:'a'}),words);
+  assert.deepEqual(t.log,[]);assert.equal(t.sessions.length,0);assert.ok(!m.active());
+  running=false;assert.equal(await m.run('debug-start',{session:'a'}),true);assert.equal(t.sessions.length,1);
 });

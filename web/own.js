@@ -1,15 +1,17 @@
 // Torque Debug from the website: the desktop's own robot work (src/robot-link.cjs) on one robot's carrier (web/usb.js, the Wi-Fi
-// link). Same steps, waits, limits and words as the desktop; only the sockets and files are the browser's. Torque Debug only for now.
+// link). Same steps, waits, limits and words as the desktop; only the sockets and files are the browser's. Torque Debug, and the
+// Servo Test over the cable.
 import Wire from '../ui/ftc/robot-wire.js';
 import Own from '../ui/ftc/torque-own.js';
 import debugJava from '../src/onbot/TorqueDebug.java';
+import servoJava from '../src/onbot/TorqueServoTest.java';
 
 const delay=ms=>new Promise(r=>setTimeout(r,ms)),base=file=>String(file).split('/').pop(),lf=s=>String(s).replace(/\r\n/g,'\n');
 
 // ---- Torque's own op modes (src/robot-link.cjs OWN, ownSource and the rest)
 const MANAGED='// Torque manages this file: it puts it on the robot and runs it from Setup, Calibrate and Simulate. Please do not edit it;\n// Torque writes it again whenever its copy differs, and switches it off when it is done with it.';
 const TELEOP_IMPORT='import com.qualcomm.robotcore.eventloop.opmode.TeleOp;',DISABLED_IMPORT='import com.qualcomm.robotcore.eventloop.opmode.Disabled;';
-const OWN=Object.freeze({debug:Object.freeze({file:'TorqueDebug.java',cls:'TorqueDebug',job:'Debug',source:debugJava})});
+const OWN=Object.freeze({debug:Object.freeze({file:'TorqueDebug.java',cls:'TorqueDebug',job:'Debug',source:debugJava}),servo:Object.freeze({file:'TorqueServoTest.java',cls:'TorqueServoTest',job:'ServoTest',source:servoJava})});
 const two=n=>String(n).padStart(2,'0');
 const ownDay=(at=new Date())=>typeof at==='string'&&/^\d{4}-\d\d-\d\d$/.test(at)?at:`${at.getFullYear()}-${two(at.getMonth()+1)}-${two(at.getDate())}`;
 const ownName=(kind,at=new Date())=>`Torque_${ownDay(at)}_${OWN[kind].job}`;
@@ -26,6 +28,18 @@ export const isOff=text=>/^\s*@Disabled\b/m.test(String(text));
 const sameText=(a,b)=>typeof a==='string'&&lf(a).trim()===lf(b).trim();
 // A Robot Controller that has not built since it started says "not successful" with startTimestamp -1: no failed build.
 const buildFailed=build=>!!(build?.completed&&build.successful===false&&build.startTimestamp!==-1);
+// WRITES AND BUILDS ON ROBOT: switches one of Torque's own op modes off, its copy again with @Disabled, built, so no Driver Station
+// lists it, under the day the copy had. Nothing is written when the robot has no copy of Torque's, or has it off and built already.
+// idle: stops whatever of Torque's the robot runs and throws on anything else, so nothing is built under a team's op mode. still:
+// whether to go on. Throws when it could not be done; src/own-switch.cjs tries again later.
+export async function switchOff(c,kind,{idle=async()=>{},still=()=>true}={}){const {file}=OWN[kind],client=onBot(c);
+  const build=await webReady(client),theirs=await client.read(file);
+  if(!ownFile(kind,theirs)||isOff(theirs)&&!buildFailed(build))return {changed:false,built:true};
+  if(build?.running)throw Error('A build is running on the robot.');
+  await idle();if(!still())throw Error('Torque needs it again.');
+  const day=/^Torque_(\d{4}-\d\d-\d\d)_/.exec(opModeNameIn(theirs)||'')?.[1],r=await send(c,{[file]:ownSource(kind,{at:day||new Date(),off:true})},{still});
+  if(!r.built)throw Error(`The robot did not build: ${buildProblem(r.errors)}`);
+  return {changed:true,built:true};}
 
 // ---- Torque Debug
 export const DEBUG_PORT=20886,DEBUG_FILE='TorqueDebug.java';
@@ -200,3 +214,65 @@ export async function debugGuard(c,{watch=40000,pause=2000,before,still=()=>true
     const now=await usbCrashes(c);if(!old||!now||!now.some(l=>!old.includes(l))||!still())continue;
     await c.shell(`rm -f /sdcard/FIRST/java/src/${DEBUG_FILE}; rm -rf /sdcard/FIRST/java/build/jars/* /sdcard/FIRST/java/build/classes/*`);await controller(c);
     throw Object.assign(Error('The Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque took that program off and restarted the app. Your OnBot Java files are all still there, but their last build had to be cleared too, so your OnBot Java op modes will not show until you open OnBot Java and press Build Everything.'),{crashed:true,serial:c.serial});}}
+
+// ---- Servo Test (Setup → Servo Test), over the cable: its own op mode (src/onbot/TorqueServoTest.java), not Torque Debug
+export const SERVO_TEST_FILE=OWN.servo.file;
+const SERVO_PLAN='/sdcard/FIRST/torque-servo-test.txt';
+export const servoTestName=(at=new Date())=>ownName('servo',at),servoTestSource=({at=new Date(),off=false}={})=>ownSource('servo',{at,off});
+// Whether the robot has today's copy on and built: the file must match and the last build must not have failed.
+export async function servoTestCurrent(c,{at=new Date()}={}){const client=onBot(c),build=await webReady(client),theirs=await client.read(SERVO_TEST_FILE);
+  return sameText(theirs,servoTestSource({at}))&&!buildFailed(build);}
+// The plan, as the op mode reads it: "port N", "enable 0|1", then either "us ms" a step, or live: "live 1", "seq N" and "us N"
+// (the pulse now, 0 for none), which the op mode reads again every 50 ms. Only numbers, checked here, go into it.
+export function servoPlanText({port=0,hub=0,enable=true,steps,live=false,us=0,seq=0}={}){
+  if(!Number.isInteger(port)||port<0||port>5)throw Error('The servo port must be 0 to 5.');
+  if(!Number.isInteger(hub)||hub<0||hub>254)throw Error('Which hub?');const head=[`hub ${hub}`,`port ${port}`];
+  if(live){const pulse=Math.round(Number(us)),count=Math.round(Number(seq));if(!(pulse>=0&&pulse<=2500))throw Error('A pulse must be 0 to 2500 µs.');if(!(count>=0))throw Error('Bad count.');
+    return [...head,`enable ${enable?1:0}`,'live 1',`seq ${count}`,`us ${pulse}`].join('\n')+'\n';}
+  if(!Array.isArray(steps)||!steps.length||steps.length>12)throw Error('A servo test is 1 to 12 steps.');
+  const lines=steps.map(x=>{const us=Math.round(Number(x?.us)),ms=Math.round(Number(x?.ms));if(!(us>=500&&us<=2500))throw Error('A pulse must be 500 to 2500 µs.');if(!(ms>=20&&ms<=10000))throw Error('A step must last 0.02 to 10 s.');return `${us} ${ms}`;});
+  return [...head,`enable ${enable?1:0}`,...lines].join('\n')+'\n';
+}
+// WRITES ON ROBOT, and its pulse MOVES THE SERVO: the plan, to a file beside it, then renamed over it, so the op mode (which reads it
+// every 50 ms in live mode) never sees it half written. The cable's shell gives no exit code, so the last command says it worked.
+export async function servoPlan(c,plan){const text=servoPlanText(plan);
+  const said=await c.shell(`printf '${text.replace(/\n/g,'\\n')}' > ${SERVO_PLAN}.tmp && mv -f ${SERVO_PLAN}.tmp ${SERVO_PLAN} && echo torque-ok`);
+  if(!/torque-ok/.test(said))throw Error('Torque could not write the servo plan to the Control Hub.');return text;}
+// MOVES THE SERVO: runs the Servo Test op mode as a Driver Station does (INIT, then START) and follows its telemetry: onUpdate gets
+// {state, step, of, pulse, hub} as it plays. It ends by itself after the last step (ended), or on stop() (stopped).
+// steps: how many the plan has. Just after a build the robot can still run the copy it had loaded, which does not find the plan:
+// INIT must report it ready with that many steps, or it is stopped and asked again (up to 4 times, 2.5 s apart).
+export function runServoTest(c,{onUpdate=()=>{},limit=3*60e3,timeout=8000,steps=0,live=false,retryMs=2500,opMode=servoTestName()}={}){const OP=opMode;
+  let finish=()=>{},stopping=false;const done=new Promise(r=>{finish=why=>{stopping=true;r(why);};});
+  const ended=Wire.session(c,async({ds,until})=>{
+    await until(st=>st.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});
+    if(!ds.state.opModes.some(m=>m.name===OP))throw Error('The robot has no Servo Test op mode yet.');
+    if(ds.state.opModeState!=='stopped'){if(ds.state.activeOpMode!==OP)throw Error(`“${ds.state.activeOpMode}” is running on the robot. Stop it first.`);ds.stopOpMode();await until(st=>st.opModeState==='stopped',5000,'The robot did not stop the last Servo Test.');}
+    const read=()=>{const v={};for(const line of ds.state.telemetry.lines||[]){const m=/^torque\.(\w+) : (.*)$/.exec(line);if(m)v[m[1]]=m[2];}const [step,of]=String(v.step||'').split('/').map(Number),[us,on]=String(v.hub||'').split(' ');
+      return {state:v.state||'',step:step||0,of:of||0,pulse:Number(v.pulse)||0,hub:v.hub?{us:Number(us)||null,on:on==='on'?true:on==='off'?false:null}:null,volts:Number.isFinite(Number(v.volts))?Number(v.volts):null,plan:v.plan||''};};
+    let ready=null;
+    for(let attempt=1;;attempt++){
+      // INIT, or running already: either counts.
+      ds.initOpMode(OP);await until(st=>st.activeOpMode===OP&&(st.opModeState==='init'||st.opModeState==='running'),10000,'The robot did not INIT the Servo Test.');
+      if(stopping){ds.stopOpMode();await until(st=>st.opModeState==='stopped',3000,'').catch(()=>{});return 'stopped';}
+      await until(()=>read().state,3000,'').catch(()=>{});ready=read();
+      const planned=Number((/(\d+) steps/.exec(ready.plan)||[])[1]);
+      if(ready.state==='ready'&&(live?/live/.test(ready.plan):!steps||planned===steps))break;
+      ds.stopOpMode();await until(st=>st.opModeState==='stopped',3000,'').catch(()=>{});
+      if(attempt>=4)throw Error(ready.state&&ready.state!=='ready'?ready.state:'The Servo Test on the robot did not take the plan.');
+      await delay(retryMs);if(stopping)return 'stopped';
+    }
+    // Stopped while it was getting ready (the page was left, Stop was pressed): it is not started.
+    if(stopping){ds.stopOpMode();await until(st=>st.opModeState==='stopped',3000,'').catch(()=>{});return 'stopped';}
+    if(ds.state.opModeState!=='running')ds.startOpMode(OP);await until(st=>st.opModeState==='running'||st.opModeState==='stopped',10000,'The robot did not START the Servo Test.');
+    const report=()=>onUpdate(read());report();
+    // A link that drops shows as the station's connection leaving 'connected': the test ends as lost.
+    const off=ds.on('state',st=>{report();if(st.connection!=='connected')finish('lost');else if(st.opModeState==='stopped')finish('ended');}),timer=setTimeout(()=>finish('time'),limit);
+    if(ds.state.opModeState==='stopped')finish('ended');
+    const why=await done;clearTimeout(timer);off();onUpdate(read());
+    if(ds.connected()&&ds.state.opModeState!=='stopped'){ds.stopOpMode();await until(st=>st.opModeState==='stopped',3000,'').catch(()=>{});}
+    return why;
+  },{timeout});
+  ended.catch(()=>{});
+  return {ended,stop(why='stopped'){finish(why);}};
+}
