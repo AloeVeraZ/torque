@@ -43,6 +43,8 @@ export function servoActions({own,over,hold,page,emit,giveWay,settle,busy,workin
     try{
       // As the desktop's gate: Torque Debug gives way or refuses; Torque's Wi-Fi link going on (which restarts the app) finishes first.
       await giveWay('servo-test-start');await settle();
+      // A Torque Debug install building, or other robot work, still on: no servo moves under it.
+      if(working())throw Error(BUSY_ROBOT);
       say('connecting');
       return await over('usb',data,async c=>{
         // Today's copy, on, built if the robot's is not that. It goes off again once nothing needs it (ownSwitch).
@@ -69,8 +71,9 @@ export function servoActions({own,over,hold,page,emit,giveWay,settle,busy,workin
     finally{starting--;}}
   // Stops a running test and resolves once it has ended, 5 s at most.
   async function stop(){ends++;const test=servoTest;if(!test)return;test.stop();await Promise.race([test.finished,delay(5000)]);}
-  // lost: the hub left (the op mode turns the port off by itself 3 s after Torque stops writing); stopped: the tab is closing or hidden.
-  function end(why){ends++;servoTest?.stop(why);}
+  // lost: the hub left (the op mode turns the port off by itself 3 s after Torque stops writing); stopped: the tab is closing or hidden,
+  // whose STOP goes out at once (halt), before web/usb.js hushes the cable as the page goes.
+  function end(why){ends++;if(why!=='lost')servoTest?.halt?.();servoTest?.stop(why);}
   // A hidden tab's timers slow to about one a second, so the keep-alive would come late: the test stops, as Torque Debug does.
   globalThis.document?.addEventListener?.('visibilitychange',()=>{if(globalThis.document.hidden)end('stopped');});
   async function run(action,data){

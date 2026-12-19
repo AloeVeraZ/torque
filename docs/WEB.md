@@ -20,13 +20,13 @@ On each launch Torque checks the list of cached files and requests missing ones 
 
 ### On a phone or tablet
 
-In Safari on iPhone or iPad and other browsers without a [folder picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker), **Create robot folder** makes a library inside this browser. **Choose robot folder** lets you select a robot’s `Robot.json` from Files to import a copy. Both choices save edits in this browser profile. The original file stays unchanged.
+In Safari on iPhone or iPad and other browsers without a [folder picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker), **Create library** makes a library inside this browser. **Choose robot folder** lets you select a robot’s `Robot.json` from Files to import a copy. Both choices save edits in this browser profile. The original file stays unchanged.
 
 Choose **Setup → Save file…** after important edits to keep a backup in Files. Use **Setup → Open file…** to restore it. A factory reset, clearing site data or [browser storage eviction](https://webkit.org/blog/14403/updates-to-storage-policy/) can erase browser-only projects. Avoid private tabs for work you want to keep.
 
 ### Restart or change folders
 
-To switch folders and keep your library where it is, use **Drive → folder name → Change folder**.
+To switch folders and keep your library where it is, use **Drive → folder name → Change robot folder**, or **Change robot folder** in the three-dot menu.
 
 To start fresh, first download any browser-only robots you want to keep with **Setup → Save file…**. Close other Torque tabs. Open **⋮** and choose **Restart** below **Licenses and credits**, or use **Settings → About → Factory reset**. Choose **Cancel** to keep working or **OK** to reset.
 
@@ -39,7 +39,7 @@ To start fresh, first download any browser-only robots you want to keep with **S
 - **Share one robot** — Each robot has a folder named after it, such as `Practice robot/Robot.json`. Send that folder or its `Robot.json`. The recipient can use **Setup → Open file…** to import the robot with its routes, settings and available CAD. Keep private models within your team. Use a unique name for each new robot. If a folder with that name already exists, choose another name.
 - **Torque.json** holds the saved robot list, Wi-Fi names, projects, routes, configurations, calibration and related settings. **Torque models** holds imported CAD by content hash. Keep **Torque autosave.json** with the JSON and models directory when copying the folder. App code runs from the site or its offline cache. Torque never runs code from this folder.
 - With folder storage, the browser remembers the chosen directory handle. Changes to the library and project are written to disk. The browser still keeps its own appearance, controller preferences, update package and file grants. A previously used browser library is left intact. Uncheck **Copy this browser’s robots into a new folder** to start empty. Existing folders take precedence over that option.
-- On Drive, select the folder name for its location and **Change folder**. The same control is under **Settings → Saved robots → Robot folder**. Allow an in-progress save to finish before closing the tab. **Setup → Save file** makes a separate project file.
+- On Drive, select the folder name for its location and **Change robot folder**. The same control is under **Settings → Saved robots → Robot folder**. Allow an in-progress save to finish before closing the tab. **Setup → Save file** makes a separate project file.
 - A missing or invalid previously selected folder stops startup before the editor opens. Restore the missing files or select a different folder. If another editor or tab changes Torque.json, Torque stops saving. Use **Download changes** to preserve the pending JSON. To inspect it, save the downloaded file as `Torque.json` in a separate folder with a copy of **Torque models** if present, then open that folder. Keep the original until you have checked both copies.
 - Clearing site data can remove browser-only robots, saved permissions and the offline cache. It leaves the chosen folder on disk. Reconnect to the site and choose that folder again. A cloud-synced folder may be copied by the computer's own sync service. Use a local folder to keep data on this device.
 

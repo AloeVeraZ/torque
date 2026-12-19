@@ -148,10 +148,14 @@ function connectRetry(c,ms,stopped){
 // its watchdog needs to keep any output on. Commands sent through it can MOVE THE ROBOT. ended resolves with stopped, ended, time or lost.
 export function runDebug(c,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},limit=60*60e3,timeout=8000,opMode=null,startWait=20000}={}){
   const bytes=s=>new TextEncoder().encode(s);
-  let finish=()=>{},stopping=false,link=null,closed=true,station=null,wantCamera=false,abandoned=false,confirmStop=false;const done=new Promise(r=>{finish=why=>{stopping=true;r(why);};});
+  let finish=()=>{},stopping=false,link=null,closed=true,station=null,wantCamera=false,abandoned=false,confirmStop=false,began=false,dsNow=null;const done=new Promise(r=>{finish=why=>{stopping=true;r(why);};});
   const write=s=>{if(link&&!closed)link.write(bytes(s)).catch(()=>{});};
-  const ended=Wire.session(c,async({ds,until,sent})=>{
-    const step=(test,ms,message)=>Promise.race([until(test,ms,message),done]);let began=false;
+  // STOP now, in this turn of the event loop, not from the finally a microtask later: the page may be going (web/usb.js hushes the cable
+  // right after its pagehide listeners). Only Torque Debug this session ran, or one left running, is stopped, never a team's op mode.
+  const halt=()=>{if(abandoned)return;write('X\n');const ds=dsNow;
+    if(ds?.connected()&&(began||ds.state.opModeState!=='stopped'&&isDebugOpMode({name:ds.state.activeOpMode})))ds.stopOpMode();};
+  const ended=Wire.session(c,async({ds,until,sent})=>{dsNow=ds;
+    const step=(test,ms,message)=>Promise.race([until(test,ms,message),done]);
     await step(s=>s.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});if(stopping){if(confirmStop)throw Error('Torque Debug stopped before the robot could confirm its state.');return done;}
     const mode=(opMode?ds.state.opModes.find(m=>m.name===opMode):ds.state.opModes.find(isDebugOpMode))?.name;if(!mode)throw Error('The robot has no Torque Debug op mode yet. Put Torque Debug on the robot first.');
     if(ds.state.opModeState!=='stopped'&&ds.state.activeOpMode!==mode){if(!isDebugOpMode({name:ds.state.activeOpMode}))throw Error(`“${ds.state.activeOpMode}” is running on the robot. Stop it first.`);
@@ -190,6 +194,7 @@ export function runDebug(c,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},lim
     send(line){if(!link||closed||typeof line!=='string'||!line||line.length>400||/[\r\n]/.test(line))return false;write(line+'\n');return true;},
     camera(on){wantCamera=!!on;return !!station;},
     stop(why='stopped',confirm=false){confirmStop ||= confirm;finish(why);},
+    halt,
     abandon(){abandoned=true;finish('stopped');}};}
 
 // ---- the crash guard over the cable (usbController, crashLines, usbCrashes, usbDebugGuard)
@@ -243,7 +248,7 @@ export async function servoPlan(c,plan){const text=servoPlanText(plan);
 // steps: how many the plan has. Just after a build the robot can still run the copy it had loaded, which does not find the plan:
 // INIT must report it ready with that many steps, or it is stopped and asked again (up to 4 times, 2.5 s apart).
 export function runServoTest(c,{onUpdate=()=>{},limit=3*60e3,timeout=8000,steps=0,live=false,retryMs=2500,opMode=servoTestName()}={}){const OP=opMode;
-  let finish=()=>{},stopping=false;const done=new Promise(r=>{finish=why=>{stopping=true;r(why);};});
+  let finish=()=>{},stopping=false,inited=null;const done=new Promise(r=>{finish=why=>{stopping=true;r(why);};});
   const ended=Wire.session(c,async({ds,until})=>{
     await until(st=>st.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});
     if(!ds.state.opModes.some(m=>m.name===OP))throw Error('The robot has no Servo Test op mode yet.');
@@ -253,7 +258,7 @@ export function runServoTest(c,{onUpdate=()=>{},limit=3*60e3,timeout=8000,steps=
     let ready=null;
     for(let attempt=1;;attempt++){
       // INIT, or running already: either counts.
-      ds.initOpMode(OP);await until(st=>st.activeOpMode===OP&&(st.opModeState==='init'||st.opModeState==='running'),10000,'The robot did not INIT the Servo Test.');
+      inited=ds;ds.initOpMode(OP);await until(st=>st.activeOpMode===OP&&(st.opModeState==='init'||st.opModeState==='running'),10000,'The robot did not INIT the Servo Test.');
       if(stopping){ds.stopOpMode();await until(st=>st.opModeState==='stopped',3000,'').catch(()=>{});return 'stopped';}
       await until(()=>read().state,3000,'').catch(()=>{});ready=read();
       const planned=Number((/(\d+) steps/.exec(ready.plan)||[])[1]);
@@ -274,5 +279,6 @@ export function runServoTest(c,{onUpdate=()=>{},limit=3*60e3,timeout=8000,steps=
     return why;
   },{timeout});
   ended.catch(()=>{});
-  return {ended,stop(why='stopped'){finish(why);}};
+  // halt: STOP now, not a microtask later (see runDebug), once this test has sent INIT.
+  return {ended,stop(why='stopped'){finish(why);},halt(){if(inited?.connected())inited.stopOpMode();}};
 }

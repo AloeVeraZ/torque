@@ -282,6 +282,43 @@ test('a tab using a robot waits for its student, and Update stops the robot befo
   assert.deepEqual(order,['stop','release']);assert.equal(location.reloads,1);
 });
 
+test('Update in a temporary session offers a robot folder first, and Not now gives the old warning',async()=>{
+  const {offline,notes,registration,window}=browser();
+  const button=notes['#web-update']={};
+  await offline.start();
+  let asked=0,prompts=0,answer;
+  registration.waiting={postMessage(type,[port]){asked++;port.close();}};
+  await offline.check();
+  window.TorqueTemporary={};
+  // As the real prompt (web/startup.js): 'later' when closed, and no answer at all once it reopens Torque in a folder.
+  window.TorqueSavePrompt=()=>{prompts++;return answer==='later'?Promise.resolve('later'):new Promise(()=>{});};
+  // Saving to a folder reopens Torque itself: no warning, no update from this press.
+  window.answer=true;
+  void button.onclick();await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(prompts,1);assert.equal(asked,0);
+  // Not now, then Cancel on the warning, changes nothing; Not now, then OK, updates as before.
+  answer='later';window.answer=false;
+  await button.onclick();
+  assert.equal(prompts,2);assert.equal(asked,0);
+  window.answer=true;
+  await button.onclick();
+  assert.equal(prompts,3);assert.equal(asked,1);
+});
+
+test('a reload Torque starts itself takes a waiting build with it, and a failed takeover reloads on the old one',async()=>{
+  const {offline,registration,location,notes}=browser();
+  notes['#web-update']={};
+  await offline.start();
+  offline.reloadInto();
+  assert.equal(location.reloads,1,'nothing waiting: a plain reload');
+  let reply;
+  registration.waiting={postMessage(type,[port]){assert.equal(type,'torque-update');reply=port;}};
+  offline.reloadInto();
+  assert.equal(location.reloads,1,'the takeover reloads the tab');
+  reply.postMessage('failed');await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(location.reloads,2);
+});
+
 test('an offline registration error can still validate the previous worker for this site only',async()=>{
   for(const same of [true,false]){
     const {navigator,registration,offline,notes}=browser();

@@ -2,8 +2,8 @@
 // by the browser. The renderer needs synchronous reads during its first draw.
 import {checkFolders,robotFolders} from './robot-folders.js';
 export const FILE='Torque.json';
-const PROJECT='deck-simulation-project-v2', OLD='deck-simulation-project-v1', LIBRARY='torque-web:robots';
-const KEYS=[PROJECT,OLD,LIBRARY,'deck-simulation-start-v1','torque-debug-devices','torque-debug-checks',
+export const PROJECT='deck-simulation-project-v2', OLD='deck-simulation-project-v1', LIBRARY='torque-web:robots';
+export const KEYS=[PROJECT,OLD,LIBRARY,'deck-simulation-start-v1','torque-debug-devices','torque-debug-checks',
   'torque-debug-sensing','torque-debug-found','torque-camera','torque-cad-sensors-found'];
 const MAX=32*1024*1024, MAX_CAD=150*1024*1024;
 const MODEL=/^[0-9a-f]{32}\.glb$/;

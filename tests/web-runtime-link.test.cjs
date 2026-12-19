@@ -55,15 +55,15 @@ async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,hel
     toast:text=>w.toasts.push(text),open:(url,target)=>{log.push(`tab ${url} ${target}`);const tab={opener:'me'};w.tabs.push(tab);return tab;},
     TorqueStorageUI:null,__own:{servoTestName:()=>'Torque_Servo',servoTestSource:()=>'servo',servoTestCurrent:async()=>true,servoPlanText:()=>'',
       servoPlan:async(c,plan)=>{log.push('plan '+c.kind);},switchOff:async()=>({changed:false}),
-      runServoTest:(c,o)=>{let end;const t={o,stop:why=>end(why??'stopped'),ended:new Promise(r=>{end=r;})};log.push('servo '+c.kind);w.servos.push(t);return t;},debugCurrent:async()=>({current:true}),debugIdle:async()=>true,usbCrashes:async()=>null,debugGuard:async()=>{},
-      debugName:()=>'Torque_Debug',debugSource:()=>'source',buildProblem:()=>'',send:async()=>{log.push('install');await w.installing;return {built:true};},runDebug:(c,o)=>{let end;const d={o,camera:()=>true,send:()=>true,stop:why=>end(why),abandon(){},ended:new Promise(r=>{end=r;})};w.sessions.push(d);return d;}},
+      runServoTest:(c,o)=>{let end;const t={o,halts:0,halt(){t.halts++;},stop:why=>{t.stopped??=why??'stopped';end(why??'stopped');},ended:new Promise(r=>{end=r;})};log.push('servo '+c.kind);w.servos.push(t);return t;},debugCurrent:async()=>({current:true}),debugIdle:async()=>true,usbCrashes:async()=>null,debugGuard:async()=>{},
+      debugName:()=>'Torque_Debug',debugSource:()=>'source',buildProblem:()=>'',send:async()=>{log.push('install');await w.installing;return {built:true};},runDebug:(c,o)=>{let end;const d={o,halts:0,halt(){d.halts++;},camera:()=>true,send:()=>true,stop:why=>end(why),abandon(){},ended:new Promise(r=>{end=r;})};w.sessions.push(d);return d;}},
     DeckRobotConfig:require('../ui/ftc/robot-config.js'),DeckTune:require('../ui/sim-tune.js'),DeckCalibrationHistory:require('../ui/calibration-history.js'),
     __wire:wire,
     __usb:{supported:true,devices:async()=>{log.push('devices');return w.hubs;},open:async serial=>{log.push('open '+serial);return usb;},choose:async()=>{log.push('choose');return w.picked??null;},
-      current:()=>w.current?{...usb,serial:w.current,id:'usb:'+w.current}:null,close:()=>{log.push('close');return !!w.current;},onChange:fn=>{w.usbChange=fn;}},
+      current:()=>w.current?{...usb,serial:w.current,id:'usb:'+w.current}:null,close:()=>{log.push('close');return !!w.current;},onChange:fn=>{w.usbChange=fn;},onLeave:fn=>{w.leavers.push(fn);}},
     __wifi:{open:host=>{log.push('wifi '+host);return wifiOf(host);},ping:async host=>{log.push('ping '+host);return w.ping(host);},missing:host=>'missing helper at '+host}};
   context.window=context;
-  const w={log,hubs,udp,answers:{},usb,store,ping,frames:[],tabs:[],toasts:[],sessions:[],servos:[],listeners,pushed:[],debugEvents:[],servoEvents:[]};worlds.push(w);
+  const w={leavers:[],log,hubs,udp,answers:{},usb,store,ping,frames:[],tabs:[],toasts:[],sessions:[],servos:[],listeners,pushed:[],debugEvents:[],servoEvents:[]};worlds.push(w);
   vm.runInNewContext(await bundle(),context);
   w.link=context.deck.robotLink;w.deck=context.deck;w.context=context;
   context.deck.onUsbWatch(s=>w.pushed.push(s));context.deck.onRobotDebug(e=>w.debugEvents.push(e));context.deck.onRobotServo(e=>w.servoEvents.push(e));
@@ -444,10 +444,10 @@ linkTest('tuning sync reaches the hub it names when another is plugged in too',a
 const SERVO={host:'usb',hub:0,port:1,enable:true,steps:[{us:1500,ms:500}]};
 linkTest('the hub’s own USB ports are read over the cable, while Torque Debug runs too, and never open the picker',async()=>{
   const w=await world();w.current='HUB1';
-  const shell=w.usb.shell;w.usb.shell=async cmd=>cmd.startsWith('ip ')?'7: eth0    inet 172.29.0.23/24 brd 172.29.0.255 scope global eth0\n':shell(cmd);
+  const shell=w.usb.shell;w.usb.shell=async cmd=>cmd.startsWith('ip ')?'7: eth0    inet 172.29.0.23/24 brd 172.29.0.255 scope global eth0\n':cmd.startsWith('xxd ')?shell(cmd).then(()=>'12010002ef020140\n'):shell(cmd);
   await w.deck.page('setup');await w.link('debug-start',{host:'usb',session:'s'});
   const list=await w.link('hub-usb',{});assert.equal(list.serial,'HUB1');assert.deepEqual(plain(list.addresses.map(a=>a.address)),['172.29.0.23']);
-  assert.deepEqual(plain(await w.link('hub-usb-drops')),[]);assert.deepEqual(plain(await w.link('hub-usb-camera',{path:'1-1'})),{hex:''});
+  assert.deepEqual(plain(await w.link('hub-usb-drops')),[]);assert.deepEqual(plain(await w.link('hub-usb-camera',{path:'1-1'})),{hex:'12010002ef020140'});
   assert.deepEqual(plain(await w.link('limelight',{})),{iface:'eth0',hubAddress:'172.29.0.23',address:'172.29.0.1',scanKey:'EthernetOverUsb:eth0:172.29.0.23',status:null});
   assert.ok(w.log.some(l=>l.startsWith('sh xxd -p /sys/bus/usb/devices/1-1/'))&&w.log.some(l=>l.startsWith('sh dmesg')));
   assert.ok(w.sessions.length===1&&!w.debugEvents.some(e=>'ended' in e),'Torque Debug carried on');
@@ -482,7 +482,7 @@ linkTest('the Servo Test runs over the cable from Setup, and the robot’s other
   assert.equal(w.sessions.length,0);
   await assert.rejects(w.link('servo-test-start',{...SERVO,host:'10.0.0.5'}),/USB cable only/);
   w.usbChange({why:'unplugged'});await settle();
-  assert.equal(w.servos[0].stopped??'lost','lost');assert.deepEqual(plain(w.servoEvents.at(-1)),{ended:'lost'},'a hub unplugged ends it');
+  assert.equal(w.servos[0].stopped,'lost');assert.deepEqual(plain(w.servoEvents.at(-1)),{ended:'lost'},'a hub unplugged ends it');
   assert.equal(w.context.TorqueRobotBusy(),false);
 });
 
@@ -492,6 +492,35 @@ linkTest('leaving Setup or the page ends the Servo Test',async()=>{
   assert.deepEqual(plain(w.servoEvents.at(-1)),{ended:'stopped'});
   await w.deck.page('setup');await w.link('servo-test-start',SERVO);
   await w.context.TorqueLeaving();assert.deepEqual(plain(w.servoEvents.at(-1)),{ended:'stopped'});assert.equal(w.context.TorqueRobotBusy(),false);
+});
+
+linkTest('the page going away halts Torque Debug and the Servo Test in the same turn, before web/usb.js hushes the cable',async()=>{
+  const w=await world();w.current='HUB1';await w.deck.page('setup');
+  await w.link('debug-start',{host:'usb',session:'s'});const d=w.sessions[0];
+  for(const fn of w.leavers)fn();// web/usb.js's pagehide: its leavers, then at once the hush
+  assert.equal(d.halts,1,'Torque Debug’s X and STOP are handed over now, not from a finally a microtask later');
+  await settle();await w.link('servo-test-start',SERVO);const t=w.servos[0];
+  for(const fn of w.leavers)fn();assert.equal(t.halts,1,'and the Servo Test’s STOP');assert.equal(t.stopped,'stopped');
+});
+
+linkTest('a Stop pressed while the Servo Test waits to start cancels that start',async()=>{
+  const w=await world();w.current='HUB1';await w.deck.page('setup');
+  const started=w.link('servo-test-start',SERVO);await w.link('servo-test-stop');
+  await assert.rejects(started,{message:'The servo port is off.'});assert.equal(w.servos.length,0,'no servo moves later');
+});
+
+linkTest('the Servo Test refuses while Torque Debug installs, and Pedro AutoTune while the Servo Test runs',async()=>{
+  const w=await world();w.current='HUB1';await w.deck.page('setup');let built;w.installing=new Promise(r=>{built=r;});
+  const install=w.link('debug-install',{host:'usb'});await settle();
+  await assert.rejects(w.link('servo-test-start',SERVO),{message:'The robot is busy. Wait for the current operation to finish.'});assert.equal(w.servos.length,0);
+  built();await install;
+  await w.link('servo-test-start',SERVO);
+  await assert.rejects(w.link('debug-stop',{confirm:true}),{message:'Stop the other robot work before opening Pedro AutoTune.'});
+});
+
+linkTest('detect asks the local network permission by either of its names, through the Wi-Fi carrier',async()=>{
+  const w=await world({hubs:[]});w.context.__wifi.permission=async()=>({state:'granted'});
+  await w.link('detect');assert.ok(w.log.includes('ping 192.168.43.1'),'a granted permission lets it look where a Control Hub puts itself');
 });
 
 linkTest('Settings → Controllers reaches Drive’s Driver Station, live only while Drive shows an open robot',async()=>{

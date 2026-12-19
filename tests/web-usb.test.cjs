@@ -281,13 +281,21 @@ usbTest('a hub that is really gone says to plug it back in; a link that dropped 
   w.shellError=()=>new DOMException("Failed to execute 'transferIn' on 'USBDevice': The device was disconnected.",'NotFoundError');
   await assert.rejects(hub.shell('ls'),e=>e.code==='disconnected'&&e.message==='The Control Hub disconnected. Plug it back in with USB-C, then try again.');
 });
-usbTest('functions registered with onLeave send before the hush, on beforeunload and on pagehide',async()=>{
-  for(const event of ['beforeunload','pagehide']){
-    const w=await world(),hub=await w.usb.open('HUB1'),link=await hub.robocol();
-    const off=w.usb.onLeave(()=>link.send(new Uint8Array([9])));w.usb.onLeave(()=>{throw Error('listener');});
-    const sock=w.sockets.find(s=>s.address==='tcp:20885'),n=sock.written.length;
-    w.leave(event);link.send(new Uint8Array([1]));await tick();
-    assert.deepEqual(sock.written.slice(n).map(b=>[...b]),[[0,1,9]],event+': the STOP goes out, and a later send is hushed');
-    off();
-  }
+usbTest('functions registered with onLeave send on pagehide before the hush',async()=>{
+  const w=await world(),hub=await w.usb.open('HUB1'),link=await hub.robocol();
+  const off=w.usb.onLeave(()=>link.send(new Uint8Array([9])));w.usb.onLeave(()=>{throw Error('listener');});
+  const sock=w.sockets.find(s=>s.address==='tcp:20885'),n=sock.written.length;
+  w.leave('pagehide');link.send(new Uint8Array([1]));await tick();
+  assert.deepEqual(sock.written.slice(n).map(b=>[...b]),[[0,1,9]],'the STOP goes out, and a later send is hushed');
+  off();
+});
+usbTest('Stay on the Leave site prompt stops nothing and hushes nothing',async()=>{
+  const w=await world(),hub=await w.usb.open('HUB1'),link=await hub.robocol();let left=0;w.usb.onLeave(()=>left++);
+  let go;w.shellWait=new Promise(r=>{go=r;});const work=hub.shell('ls');await tick();
+  const sock=w.sockets.find(s=>s.address==='tcp:20885'),n=sock.written.length;
+  assert.equal(w.leave('beforeunload'),true,'a running read asks first');
+  link.send(new Uint8Array([5]));await tick();
+  assert.equal(left,0,'nothing is stopped while the person may still choose Stay');
+  assert.deepEqual(sock.written.slice(n).map(b=>[...b]),[[0,1,5]],'and the link carries on sending');
+  go();await work;
 });

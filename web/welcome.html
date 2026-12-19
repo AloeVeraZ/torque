@@ -14,18 +14,6 @@
     <button id="web-project-pick" type="button" class="secondary" hidden>Choose robot folder</button>
     <button id="web-opt-out" type="button" class="text-button">Opt out</button>
   </div>
-  <dialog id="web-create" class="web-utility" aria-labelledby="web-create-title">
-    <h2 id="web-create-title">Create robot folder</h2>
-    <form>
-      <p>In the next window, open Documents, make a new folder there, and choose it. If you choose a folder that already has files in it, Torque makes a folder with the name below inside it.</p>
-      <label for="web-create-name">Folder name</label>
-      <input id="web-create-name" value="Torque robots" maxlength="40" required autofocus>
-      <p id="web-create-hint" class="hint">Your browser won’t open Documents, Desktop, Downloads or your home folder themselves.</p>
-      <p id="web-create-error" role="alert" hidden></p>
-      <div class="button-row"><button type="button" class="secondary">Cancel</button>
-        <button id="web-create-confirm" class="primary">Choose location…</button></div>
-    </form>
-  </dialog>
   <dialog id="web-opt-warning" class="web-utility" aria-labelledby="web-opt-title" aria-describedby="web-opt-description">
     <h2 id="web-opt-title">Are you sure?</h2>
     <p id="web-opt-description">By opting out, you will be unable to save your data. Your changes will disappear when you reload or close this tab.</p>
@@ -38,3 +26,16 @@
   <p id="web-browsers" hidden>On iPhone or iPad, use Safari. On Android or a computer, use <a href="https://www.google.com/chrome/">Google Chrome</a>, <a href="https://www.microsoft.com/edge">Microsoft Edge</a>, Brave or another Chromium browser.</p>
   <noscript>Enable JavaScript and reload this page to open Torque.</noscript>
 </main>
+<!-- Outside the start screen, which goes once Torque opens: the folder prompt inside the app uses it too (web/startup.js). -->
+<dialog id="web-create" class="web-utility" aria-labelledby="web-create-title">
+  <h2 id="web-create-title">Create robot folder</h2>
+  <form>
+    <p>In the next window, open Documents, make a new folder there, and choose it. If you choose a folder that already has files in it, Torque makes a folder with the name below inside it.</p>
+    <label for="web-create-name">Folder name</label>
+    <input id="web-create-name" value="Torque robots" maxlength="40" required autofocus>
+    <p id="web-create-hint" class="hint">Your browser won’t open Documents, Desktop, Downloads or your home folder themselves.</p>
+    <p id="web-create-error" role="alert" hidden></p>
+    <div class="button-row"><button type="button" class="secondary">Cancel</button>
+      <button id="web-create-confirm" class="primary">Choose location…</button></div>
+  </form>
+</dialog>

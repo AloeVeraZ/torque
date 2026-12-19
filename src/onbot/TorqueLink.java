@@ -1,3 +1,5 @@
+// Torque manages this file: the Torque website puts it on the robot as Torque's Wi-Fi link. Please do not edit it; Torque
+// replaces it with a newer link, and takes it off again if it does not build. Torque never writes over a TorqueLink.java without this line.
 import android.content.Context;
 
 import com.qualcomm.robotcore.util.WebHandlerManager;

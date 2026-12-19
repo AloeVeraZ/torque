@@ -222,3 +222,17 @@ ownTest('runServoTest: stopped while it gets ready, it never starts; a team op m
   await assert.rejects(own.runServoTest(hub({ds:station({opModes:[SERVO,'TeamAuto'],running:'TeamAuto'})}),{opMode:SERVO}).ended,/“TeamAuto” is running on the robot\. Stop it first\./);
   await assert.rejects(own.runServoTest(hub({ds:station({opModes:['TeamAuto']})}),{opMode:SERVO}).ended,/The robot has no Servo Test op mode yet\./);
 });
+ownTest('runDebug and runServoTest: halt hands X and STOP to the link in the same turn, before the cable is hushed as the page goes',async()=>{
+  const own=await load(),name='Torque_2026-12-14_Debug',h=hub({ds:station({opModes:[name]})}),frames=[];
+  const d=own.runDebug(h,{onFrame:f=>frames.push(f)});for(let i=0;i<200&&frames.length<3;i++)await sleep(10);
+  const link=h.links.at(-1),n=link.writes.length,cmds=h.ds.sentCmds.length;
+  d.halt();// nothing awaited: web/usb.js hushes right after its pagehide listeners return
+  assert.deepEqual(link.writes.slice(n),['X\n']);assert.deepEqual(h.ds.sentCmds.slice(cmds),['STOP']);
+  d.stop();await d.ended;
+  // A team's op mode running while Torque Debug still waits for the list is never stopped.
+  const team=hub({ds:station({opModes:[name,'TeamAuto'],running:'TeamAuto',list:false})}),t=own.runDebug(team,{timeout:200});await sleep(20);
+  t.halt();assert.deepEqual(team.ds.sentCmds,[]);t.stop();await t.ended.catch(()=>{});
+  const s=hub({ds:station({opModes:[SERVO],telemetry:()=>READY('live')})}),updates=[];
+  const servo=own.runServoTest(s,{live:true,opMode:SERVO,onUpdate:u=>updates.push(u)});for(let i=0;i<200&&!updates.length;i++)await sleep(5);
+  servo.halt();assert.equal(s.ds.sentCmds.at(-1),'STOP','the Servo Test too');servo.stop();await servo.ended;
+});

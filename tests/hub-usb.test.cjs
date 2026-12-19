@@ -60,11 +60,14 @@ test('the commands only read',()=>{
 
 test('descriptors are read on demand, and only for cameras',async()=>{
   const f=fake(()=>'12010002ef0201\n4008a140 \r\n2290\n'),list=H.parseUsb(REAL);
-  assert.equal(await H.readDescriptors(SERIAL,'1-1',{run:f.run}),'12010002ef02014008a1402290');assert.equal(f.calls[0].args[3],'xxd -p /sys/bus/usb/devices/1-1/descriptors');
+  assert.equal(await H.readDescriptors(SERIAL,'1-1',{run:f.run}),'12010002ef02014008a1402290');assert.equal(f.calls[0].args[3],'xxd -p /sys/bus/usb/devices/1-1/descriptors 2>/dev/null');
   const g=fake(()=>'aa'),got=await H.readCameraDescriptors(SERIAL,list,{run:g.run});assert.deepEqual(got,{'1-1':'aa'});assert.equal(g.calls.length,1);
   await assert.rejects(H.readDescriptors(SERIAL,'1-1;reboot',{run:f.run}),/not a USB device/);await assert.rejects(H.readDescriptors(SERIAL,'../../etc',{run:f.run}),/not a USB device/);assert.equal(f.calls.length,1);
   // A camera that left while reading is left out.
   assert.deepEqual(await H.readCameraDescriptors(SERIAL,list,{run:fake(()=>Error('gone')).run}),{});
+  // The website's shell answers stderr too: xxd's complaint about a camera that has gone is not its descriptors, nor is nothing.
+  for(const said of ['xxd: /sys/bus/usb/devices/1-1/descriptors: No such file or directory\n',''])
+    assert.deepEqual(await H.readCameraDescriptors(SERIAL,list,{run:fake(()=>said).run}),{},JSON.stringify(said));
 });
 
 // ---- the watch

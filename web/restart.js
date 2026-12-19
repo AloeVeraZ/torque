@@ -77,11 +77,16 @@ export function startStorage(){
   });
 }
 
-async function reset(workspace){
+// Every open Torque tab holds the lease, so one in another tab would keep saving where this one is leaving
+// (also used by the folder prompt, web/startup.js).
+export async function onlyTab(){
   if(navigator.locks?.query){
     const {held}=await navigator.locks.query();
     if(held.filter(l=>l.name===lease).length>1)throw Error(closeTabs);
   }
+}
+async function reset(workspace){
+  await onlyTab();
   // Stop the robot before anything changes, so a stop that fails leaves the reset unstarted.
   await window.TorqueLeaving?.();
   // Reserve enough space for the reload marker before changing a linked folder.

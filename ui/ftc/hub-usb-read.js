@@ -32,7 +32,10 @@
   // ---- a webcam's raw descriptors, for usb-kinds' parseUvc. Reading them does not touch the camera.
   // The path goes into a shell command and can come from a page: only a USB device's own name passes.
   const PATH=/^\d+-\d+(\.\d+)*$/,isCamera=d=>(d.interfaces||[]).some(i=>i.class==='0e');
-  async function readDescriptors(sh,path){if(!PATH.test(path))throw Error('That is not a USB device on the hub.');return (await sh(`xxd -p /sys/bus/usb/devices/${path}/descriptors`)).replace(/\s+/g,'');}
+  // The website's shell mixes in what the command says on stderr: a camera that leaves part way through would answer xxd's complaint.
+  async function readDescriptors(sh,path){if(!PATH.test(path))throw Error('That is not a USB device on the hub.');
+    const hex=String(await sh(`xxd -p /sys/bus/usb/devices/${path}/descriptors 2>/dev/null`)).replace(/\s+/g,'');
+    if(!/^[0-9a-f]+$/i.test(hex))throw Error('That device has left the hub.');return hex;}
   // Each camera in a list from readHubUsb: {path: hex}. A camera that has just left is left out.
   async function readCameraDescriptors(sh,devices){const out={};for(const d of devices.filter(isCamera)){try{out[d.path]=await readDescriptors(sh,d.path);}catch{}}return out;}
 

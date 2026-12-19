@@ -10,7 +10,7 @@ const LEFT='Torque left this page before the robot started.';
 const CRASHED='Last time, the Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque will not put it back by itself. Press Try again to put it on once more.';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
-export function debugActions({own,over,hold,page,emit,progress,read,write,keep,servoRunning}){
+export function debugActions({own,over,hold,page,emit,progress,read,write,keep,servoRunning,otherWork}){
   let robotDebug=null,debugBusy=null,starting=0,guarding=null;
   const hostOf=data=>data?.host==='usb'||data?.host==null?'usb':data.host;
   const debugStop=async(confirm=false)=>{const debug=robotDebug;if(!debug)return true;debug.stop('stopped',confirm);const over=await Promise.race([debug.ended.then(why=>why,()=>null),delay(5000).then(()=>false)]);
@@ -54,7 +54,7 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
       let seen=false,again=false;
       const run=()=>own.runDebug(c,{opMode:typeof data?.opMode==='string'?data.opMode:null,onManifest:manifest=>{seen=true;report({manifest});},onFrame:frame=>report({frame}),onCamera:bytes=>report({camera:Uint8Array.from(bytes)})});
       let inner=run();
-      const debug={send:line=>inner.send(line),camera:on=>inner.camera(on),stop(...a){debug.halted=true;return inner.stop(...a);},abandon(){debug.halted=true;return inner.abandon();}};
+      const debug={send:line=>inner.send(line),camera:on=>inner.camera(on),halt:()=>inner.halt?.(),stop(...a){debug.halted=true;return inner.stop(...a);},abandon(){debug.halted=true;return inner.abandon();}};
       // A stale station dropped with the relay (USB_RELAY_RESTARTED) before Torque Debug said anything gets one more try, as overLink.
       debug.ended=inner.ended.catch(e=>{if(e?.code!=='USB_RELAY_RESTARTED'||seen||again||debug.halted||robotDebug!==debug)throw e;again=true;inner=run();return inner.ended;});
       robotDebug=debug;debug.session=session;debug.serial=data?.serial;debug.usb=c.kind==='usb';debug.auto=data?.auto===true;
@@ -68,7 +68,8 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
     // MOVES THE ROBOT: one command to Torque Debug's outputs.
     if(action==='debug-send')return !!robotDebug?.send(String(data?.line||''));
     if(action==='debug-stop'){const confirm=data?.confirm===true;
-      if(confirm&&debugBusy)throw Error('Stop the other robot work before opening Pedro AutoTune.');
+      // As the desktop: an install, the Servo Test, a send or any other robot work keeps it from taking the robot.
+      if(confirm&&(debugBusy||servoRunning?.()||otherWork?.()))throw Error('Stop the other robot work before opening Pedro AutoTune.');
       return await debugStop(confirm)||!confirm;}
     // Calibrate → Camera runs it by itself, and that gives way to anything a student asks of the robot, until something has driven an output (debug-claim).
     if(action==='debug-claim'){if(robotDebug)robotDebug.auto=false;return true;}
@@ -83,9 +84,10 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
   // A hidden tab's timers slow to about one a second, so the 100 ms heartbeat would come late and an output would pulse on and off
   // with nobody watching: the session ends, and the page starts it again by itself when it shows.
   globalThis.document?.addEventListener?.('visibilitychange',()=>{if(globalThis.document.hidden)end('stopped');});
-  // end: lost, the link has gone, so the page hears it now rather than when it times out; stopped, the tab is closing or hidden.
+  // end: lost, the link has gone, so the page hears it now rather than when it times out; stopped, the tab is closing or hidden,
+  // whose STOP goes out at once (halt), before web/usb.js hushes the cable as the page goes.
   // usbOnly: the hub on the cable left, so only a session over the cable ends; one over Wi-Fi carries on.
-  function end(why,{usbOnly=false}={}){const debug=robotDebug;if(!debug||usbOnly&&!debug.usb)return;if(why==='lost'){robotDebug=null;debug.told=true;debug.stop('lost');emit({ended:'lost',session:debug.session});}else debug.stop(why);}
+  function end(why,{usbOnly=false}={}){const debug=robotDebug;if(!debug||usbOnly&&!debug.usb)return;if(why==='lost'){robotDebug=null;debug.told=true;debug.stop('lost');emit({ended:'lost',session:debug.session});}else{debug.halt();debug.stop(why);}}
   return {handles:action=>ACTIONS.has(action),run,giveWay,end,
     // Ends a session and waits for its STOP (5 s at most): for leaving the page.
     stop:()=>debugStop(),

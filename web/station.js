@@ -111,12 +111,16 @@ export function station(env){
       if(new TextEncoder().encode(name).length>32)throw Error('Shorten the robot name. A Wi-Fi name can use up to 32 bytes.');
       if(password&&!/^[\x20-\x7e]{8,63}$/.test(password))throw Error('The Wi-Fi password must be 8 to 63 letters, numbers or symbols.');
       const body=[['name',name],...(password?[['password',password]]:[]),...(channel?[['channelName',channel]]:[])].map(([k,v])=>`${k}=${encodeURIComponent(v)}`).join('&');
-      // Over Wi-Fi the robot answered just before and drops its network as it takes the new one, so a request that then times out or loses the network counts as taken (rcNetworkSettings).
+      const old=before.networkName||before.deviceName,failed='Torque could not send the Wi-Fi settings. Check the robot connection and try again.';
+      // Over Wi-Fi the robot answered just before and drops its network as it takes the new one, so a request that then times out or
+      // loses the network may still have been taken: asked again 3 s later, a robot still under its old name did not take it, and one
+      // that has gone (or answers with the new name) did (rcNetworkSettings).
       let r;try{r=await mine.c.http('POST','/changeNetworkSettings',body,{timeout:15000});}
-      catch(e){if(mine.c.kind!=='usb'&&(e?.code==='timeout'||e?.code==='lost'))r={status:200,text:''};else throw Error('Torque could not send the Wi-Fi settings. Check the robot connection and try again.');}
+      catch(e){if(mine.c.kind==='usb'||e?.code!=='timeout'&&e?.code!=='lost')throw Error(failed);
+        await delay(3000);const now=await Wire.rcInfo(mine.c).catch(()=>null);
+        if(now&&old!==name&&(now.networkName||now.deviceName)===old)throw Error('The robot still has its old Wi-Fi name, so it did not take the new settings. Try again.');r={status:200,text:''};}
       if(r.status!==200)throw Error(`The robot did not take the new Wi-Fi settings${r.text?`: ${r.text}`:'.'}`);
       // Robots saved on its old network move to the new one.
-      const old=before.networkName||before.deviceName;
       if(old&&old!==name&&env.robots)for(const saved of env.robots.list().filter(x=>x.ssid===old)){const moved=env.robots.upsert({...saved,ssid:name});env.robots.updateTitle?.(moved.id,name);
         if(cur?.robot.id===moved.id){cur.robot=moved;set({robot:moved,title:moved.name});}}
       if(cur===mine&&usb()){mine.name=name;mine.hub=name;emit('robotName',name);}

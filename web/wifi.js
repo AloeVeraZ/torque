@@ -39,10 +39,28 @@ async function ping(host,ms=700){
 }
 const oldLink=()=>`Torque's Wi-Fi link on this robot is older than this website. ${plugIn()} and Torque updates it by itself.`;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+// Until busy() is false (a STOP still waiting or on its way), 1 s at most, so closing a link never aborts its own STOP.
+const drained=async busy=>{for(const end=Date.now()+1000;busy()&&Date.now()<end;)await sleep(20);};
+// The page going away: what each open link still has to send is posted at once, with keepalive, beside any post still out, and so is
+// anything sent after. shortcut: such a post can overtake one still out; fine for Robocol packets and Torque Debug's whole lines.
+let leaving=false;const rushes=new Set();
+globalThis.addEventListener?.('pagehide',()=>{leaving=true;for(const fn of rushes)fn();});
+globalThis.addEventListener?.('pageshow',()=>{leaving=false;});
+// One tab drives a robot over Wi-Fi at a time (a Web Lock a host, as web/usb.js holds the cable): a duplicated tab copies this tab's
+// station name, so it would join as the same Driver Station. Held while any of this tab's links to the host is open.
+const OTHER_TAB='Another Torque tab is connected to this robot. Close that tab, then try again.';
+const claims=new Map();
+function claim(host){let h=claims.get(host);
+  if(!h||h.gone){const before=h?.done;h={n:0,gone:false};const me=h;claims.set(host,h);
+    // A lock let go a moment ago is still held until its request settles: wait for it, or this tab would refuse itself.
+    h.got=Promise.resolve(before).catch(()=>{}).then(()=>!globalThis.navigator?.locks||new Promise(ok=>{
+      me.done=navigator.locks.request('torque-wifi:'+host,{ifAvailable:true},lock=>{ok(!!lock);return lock&&new Promise(r=>{me.release=r;});});}));}
+  const me=h;me.n++;let once=false;const free=()=>{if(once)return;once=true;if(--me.n)return;me.gone=true;me.release?.();};
+  return me.got.then(ok=>{if(!ok){free();throw Object.assign(Error(OTHER_TAB),{code:'tab'});}return free;});}
 
 // One station name per robot for this tab, kept over a reload: the helper refuses a new name for 3 s after the last poll, and each
-// action opens its own session, as the desktop's Driver Station always uses the same port. shortcut: two sessions at once (or a
-// duplicated tab, which copies sessionStorage) would share the helper's queue.
+// action opens its own session, as the desktop's Driver Station always uses the same port. A duplicated tab copies sessionStorage,
+// so the name too: claim() keeps it from joining. shortcut: two sessions at once in one tab share the helper's queue.
 const stations=new Map();
 const station=host=>{if(!stations.has(host)){const key='torque-wifi-station:'+host;let id=crypto.randomUUID();
   try{const kept=sessionStorage.getItem(key);if(kept)id=kept;else sessionStorage.setItem(key,id);}catch{}stations.set(host,id);}return stations.get(host);};
@@ -62,34 +80,40 @@ function open(host){
   // Long-poll Robocol: each POST carries framed packets out and its reply framed packets in. It carries driving, so it can move the robot.
   async function robocol(){
     const at=`${url}/torque/robocol?s=${station(host)}`,listeners=new Set(),ends=new Set(),stop=new AbortController();
-    let out=[],closed=false,sending=false;
-    const end=()=>{closed=true;stop.abort();listeners.clear();for(const fn of [...ends])fn();ends.clear();};
+    const free=await claim(host);
+    let out=[],closed=false,sending=false,carrying=0;
+    const end=()=>{closed=true;stop.abort();listeners.clear();for(const fn of [...ends])fn();ends.clear();rushes.delete(rush);free();};
+    const rush=()=>{if(closed||!out.length)return;const body=join(out.map(frame));out=[];fetch(at,{...local,method:'POST',body,keepalive:true}).catch(()=>{});};
     const post=async()=>{
       const body=join(out.map(frame));out=[];
       // keepalive: a Driver Station STOP written as the tab closes still leaves.
-      const r=await fetch(at,{...local,method:'POST',body,keepalive:true,signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});
+      let r;if(body.length)carrying++;
+      try{r=await fetch(at,{...local,method:'POST',body,keepalive:true,signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});}finally{if(body.length)carrying--;}
       if(r.status===409)throw Error((await r.text().catch(()=>'')).trim()||'Another Driver Station is using Torque\'s Wi-Fi link on this robot. Disconnect it, then try again.'); // the helper says why: the USB cable has the robot, or another station does
       if(!r.ok)throw Error(r.status===404?missing(host):unreachable(host));
       for(const p of unframe(new Uint8Array(await r.arrayBuffer())))for(const fn of [...listeners])fn(p);
     };
     // Packets waiting while a send is out go together in the next one, so at most a poll and a send are open at once.
     const flush=async()=>{if(sending||closed)return;sending=true;try{while(out.length&&!closed)await post();}catch{}finally{sending=false;}};
-    try{await post();}catch(e){throw ['TypeError','TimeoutError'].includes(e.name)?Error(await lost(host)):e;}
+    try{await post();}catch(e){free();throw ['TypeError','TimeoutError'].includes(e.name)?Error(await lost(host)):e;}
+    rushes.add(rush);
     (async()=>{let fails=0;while(!closed){try{await post();fails=0;}catch{if(closed||++fails>=3)break;await sleep(100);}}end();})();
     return {
-      send(bytes){if(closed)return;out.push(bytes);flush();},
+      send(bytes){if(closed)return;out.push(bytes);if(leaving)rush();else flush();},
       onPacket(fn){listeners.add(fn);return ()=>listeners.delete(fn);},
       onClose(fn){if(closed)fn();else ends.add(fn);},
-      async close(){end();}
+      async close(){await drained(()=>!closed&&(out.length||carrying));end();}
     };
   }
   // Torque Debug's port through the helper's /torque/debug, the same shape as web/usb.js tcp. THIS CAN MOVE THE ROBOT: Torque Debug runs
   // motors and servos on what is written. The helper never writes by itself, so when this stops, the op mode's watchdog stops every output.
   async function tcp(port){
     if(port!==20886)throw Error('Over Wi-Fi Torque can only reach Torque Debug, on port 20886.');
+    const free=await claim(host);
     const at=`${url}/torque/debug?s=${station(host)}&c=${++conns}`,heard=new Set(),ends=new Set(),stop=new AbortController();
     let out=[],early=[],closed=false,sending=false,fails=0;
-    const end=()=>{if(closed)return;closed=true;stop.abort();heard.clear();for(const fn of [...ends])fn();ends.clear();};
+    const end=()=>{if(closed)return;closed=true;stop.abort();heard.clear();for(const fn of [...ends])fn();ends.clear();rushes.delete(rush);free();};
+    const rush=()=>{if(closed||!out.length)return;const all=join(out);out=[];for(let i=0;i<all.length;i+=4096)fetch(at,{...local,method:'POST',body:all.slice(i,i+4096),keepalive:true}).catch(()=>{});};
     // Bytes before anyone listens (the manifest can ride the first answer) wait for the first listener.
     const hand=bytes=>{if(!bytes.length)return;if(!heard.size)early.push(bytes);else for(const fn of [...heard])fn(bytes);};
     const post=async(body=new Uint8Array())=>{
@@ -100,7 +124,7 @@ function open(host){
     };
     let began=Date.now();
     try{await post();}
-    catch(e){
+    catch(e){free();
       // An older helper lacks the route and the RC's own answer has no CORS header, so fetch throws as if nothing answered.
       if(e.name==='TypeError'){const p=await ping(host);if(p.helper&&p.version<3)throw Object.assign(Error(oldLink()),{code:'old-link'});throw Error(await lost(host));}
       if(e.name==='TimeoutError')throw Error(await lost(host));
@@ -109,6 +133,7 @@ function open(host){
       if(e.status===404||(e.status&&(await ping(host)).version<3))throw Object.assign(Error(oldLink()),{code:'old-link'});
       throw e.status?Error(unreachable(host)):e;
     }
+    rushes.add(rush);
     // One poll at a time, each at least 40 ms after the last began; three failures in a row, or 410, close the link.
     (async()=>{while(!closed){await sleep(Math.max(0,40-(Date.now()-began)));if(closed)break;began=Date.now();try{await post();fails=0;}catch{if(closed||++fails>=3)break;}}end();})();
     // Writes don't wait for the poll: one out at a time, and bytes written meanwhile go together in the next, in order, in parts the
@@ -116,13 +141,13 @@ function open(host){
     const flush=async()=>{if(sending)return;sending=true;
       try{while(out.length&&!closed){const all=join(out);out=[];for(let i=0;i<all.length&&!closed;i+=4096)try{await post(all.slice(i,i+4096));fails=0;}catch{end();}}}finally{sending=false;}};
     return {
-      async write(bytes){if(closed)return false;out.push(bytes);flush();return true;},
+      async write(bytes){if(closed)return false;out.push(bytes);if(leaving)rush();else flush();return true;},
       onData(fn){heard.add(fn);const was=early;early=[];for(const b of was)fn(b);return ()=>heard.delete(fn);},
       onClose(fn){if(closed)fn();else ends.add(fn);},
-      async close(){end();}
+      async close(){await drained(()=>!closed&&(out.length||sending));end();}
     };
   }
   return {kind:'wifi',host,id:'wifi:'+host,http,robocol,tcp};
 }
 
-export const TorqueWifi={ping,open,missing,cannot};
+export const TorqueWifi={ping,open,missing,cannot,permission,otherTab:OTHER_TAB};

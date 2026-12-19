@@ -3764,7 +3764,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     next.setups=project.setups;project=next;save();setupPanel();model=null;modelPreview?.dispose();modelPreview=null;modelUi();openSetupAt();
     await switchLayout(project.active);refreshAll();return true;
   }
-  async function addSetup(){if(await newSetup()&&!window.TorqueWorkspace)renameSetup();}
+  // A temporary session on the website offers a robot folder once its new robot is named (web/startup.js).
+  async function addSetup(){if(await newSetup()&&!window.TorqueWorkspace){await renameSetup();if(window.TorqueTemporary)void window.TorqueSavePrompt?.({once:true});}}
   $('#sim-setup-new').onclick=addSetup;
   async function renameSetup(){
     if(api.web){
@@ -3815,6 +3816,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Typed values commit when their box loses focus, so closing or suspending the app commits the box being edited first.
   const saveNow=()=>{if([root,setupRoot,calRoot].some(v=>v?.contains(document.activeElement)))document.activeElement.blur?.();clearTimeout(autosaveTimer);keepPlace();save();};
   addEventListener('pagehide',saveNow);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveNow();});
+  // The website saves now before it moves this session into a robot folder (web/startup.js).
+  if(api.web)window.TorqueSaveNow=saveNow;
 
   // ------------------------------------------------------------------ views
   function script(src){return script.cache[src]||(script.cache[src]=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>{delete script.cache[src];reject(Error(`Could not load ${src}.`));};document.head.append(s);}));}

@@ -29,7 +29,8 @@ let hub=null,opening=null,dropped=Promise.resolve(),leaving=false,leftAt=0,hushU
 const watchers=new Set(),emit=why=>{for(const fn of watchers)try{fn({why});}catch{}};
 const onChange=fn=>{watchers.add(fn);return()=>watchers.delete(fn);};
 const hushed=()=>Date.now()<hushUntil;
-// Run as the page may be closing, before the hush: a Driver Station STOP sent here still goes out.
+// Run as the page goes away (pagehide), before the hush: a STOP sent here, in this turn, still goes out. Not on beforeunload, whose
+// Leave site prompt can end with Stay.
 const leavers=new Set(),onLeave=fn=>{leavers.add(fn);return()=>leavers.delete(fn);},left=()=>{for(const fn of leavers)try{fn();}catch{}};
 
 async function devices(){return manager?(await manager.getDevices()).filter(d=>isControlHub(d.raw)).map(d=>({serial:d.serial,name:d.raw.productName})):[];}
@@ -172,7 +173,8 @@ async function release(ms=15000){
     while(!h.dropping&&Date.now()<end)await new Promise(r=>setTimeout(r,50));}
   await within(dropped,2500,'').catch(()=>{});}
 // Leaving mid-write cuts an ADB packet in half, and the hub ignores every later hello until a USB reset or a replug: ask first.
-globalThis.addEventListener?.('beforeunload',e=>{left();hushUntil=Date.now()+1500;if(hub?.work&&!leaving){e.preventDefault();e.returnValue=true;}});
+// Only ask: Stay keeps everything running.
+globalThis.addEventListener?.('beforeunload',e=>{if(hub?.work&&!leaving){e.preventDefault();e.returnValue=true;}});
 // A page that may be dying starts no new packet on the open links; if the person stays, sending resumes when the 1.5 s are up.
 globalThis.addEventListener?.('pagehide',()=>{left();hushUntil=Date.now()+1500;});
 export const TorqueUsb={supported:!!manager,devices,choose,open,close,release,onChange,onLeave,current:()=>hub?.carrier??null};

@@ -103,6 +103,17 @@ test('Closing stops the op mode first, then lets go of the link and the frame',a
   api.send(new Uint8Array([1]));assert.equal(c.links[0].sent.length,0,'nothing reaches the robot after closing');
 });
 
+test('Leaving the page hands Drive\'s STOP to the link at once, over Wi-Fi and the cable',async()=>{
+  for(const kind of ['wifi','usb']){
+    const w=world(),{station}=await load(),s=station(w.env),c=carrier(kind);w.next=()=>c;
+    await s.open(c,{name:'R',url:'http://10.0.0.5/',kind:'ftc'});await tick(5);w.mounted[0].onload();
+    // The frame's deckShutdown sends its STOP through ftcHost.send, as ui/ftc/ds.js does.
+    const api=w.win.TorqueStation.connect(w.frameWindow);w.frameWindow.deckShutdown=()=>api.send(new Uint8Array([7]));
+    const l=c.links.at(-1),n=l.sent.length;for(const fn of w.leaving)fn();
+    assert.deepEqual(l.sent.slice(n).map(b=>[...b]),[[7]],kind+': in the same turn, before web/usb.js hushes the cable');
+  }
+});
+
 test('Hiding the tab tells the station; the op mode and link carry on',async()=>{
   const w=world(),{station}=await load(),s=station(w.env),c=carrier();
   await s.open(c,{name:'R',url:'http://10.0.0.5/',kind:'ftc'});w.mounted[0].onload();
@@ -176,17 +187,26 @@ test('Leaving Drive leaves the station\'s full screen',async()=>{
   s.pageChanged('settings');assert.ok(w.log.includes('exit fullscreen'));assert.equal(w.doc.fullscreenElement,null);
 });
 
-test('Over Wi-Fi only a request that timed out counts as new Wi-Fi settings taken; anything else changes no saved robot',async()=>{
+test('Over Wi-Fi a request that timed out or lost the network counts as taken only once the robot has gone or has the new name',async t=>{
+  const real=globalThis.setTimeout;globalThis.setTimeout=(f,ms,...a)=>real(f,ms===3000?1:ms,...a);t.after(()=>{globalThis.setTimeout=real;});// the 3 s wait, at once
   const w=world(),{station}=await load(),saved=[{id:'r1',name:'Old',ssid:'Old'}],ups=[];
   const robots={list:()=>saved,find:()=>null,upsert:(r)=>{ups.push(r);return r;}};
-  const s=station({...w.env,robots}),c=carrier();c.info={networkName:'Old',isREVControlHub:true};
+  const s=station({...w.env,robots}),c=carrier(),before={networkName:'Old',isREVControlHub:true};c.info=before;
   await s.open(c,{name:'R',url:'http://10.0.0.5/',kind:'ftc'});const api=w.win.TorqueStation.connect(w.frameWindow);ups.length=0;
+  // Asked again after the failed request, the robot answers as given (null: nothing answered).
+  const after=(code,then)=>{c.info=before;c.http=async()=>{c.info=then;throw Object.assign(Error(code),{code});};};
   c.http=async()=>{throw Error('fetch failed');};
   await assert.rejects(api.rcNetwork({name:'New'}),/Torque could not send the Wi-Fi settings/);assert.equal(ups.length,0);
-  c.http=async()=>{throw Object.assign(Error('timed out'),{code:'timeout'});};
-  assert.deepEqual(await api.rcNetwork({name:'New'}),{name:'New',renamed:true,newPassword:false});assert.equal(ups[0].ssid,'New');
-  c.http=async()=>{throw Object.assign(Error('offline'),{code:'lost'});};ups.length=0;
-  assert.deepEqual(await api.rcNetwork({name:'New'}),{name:'New',renamed:true,newPassword:false});assert.equal(ups[0].ssid,'New');
+  for(const code of ['timeout','lost']){
+    after(code,{...before});
+    await assert.rejects(api.rcNetwork({name:'New'}),{message:'The robot still has its old Wi-Fi name, so it did not take the new settings. Try again.'},code+': still under its old name');
+    assert.equal(ups.length,0,'no saved robot moves');
+    after(code,null);
+    assert.deepEqual(await api.rcNetwork({name:'New'}),{name:'New',renamed:true,newPassword:false});assert.equal(ups[0].ssid,'New',code+': gone, so taken');ups.length=0;
+    after(code,{...before,networkName:'New'});
+    assert.deepEqual(await api.rcNetwork({name:'New'}),{name:'New',renamed:true,newPassword:false});assert.equal(ups[0].ssid,'New',code+': under the new name');ups.length=0;
+  }
+  c.info=before;
   c.http=async()=>{throw Object.assign(Error('x'),{code:'other'});};
   await assert.rejects(api.rcNetwork({name:'New'}),/Torque could not send the Wi-Fi settings/);
   c.kind='usb';c.http=async()=>{throw Object.assign(Error('offline'),{code:'lost'});};

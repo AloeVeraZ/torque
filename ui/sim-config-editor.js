@@ -177,7 +177,7 @@
   function liveHtml(d,check){if(!check||!String(d.name).trim())return '';const key=esc(check.key(d)),box=check.saved?check.box(d):'';
     if(!readable(d))return box?`<div class="ce-debug" data-ce-key="${key}">${box}</div>`:'';
     const on=check.live(d),id=`ce-live-${d.family}-${d.port}${d.bus!==undefined?'-'+d.bus:''}`;
-    return `<div class="ce-details" data-ce-key="${key}"><label class="ce-switch" for="${id}">Check<input type="checkbox" id="${id}" data-ce-live="${useKey(d)}"${on?' checked':''}${check.off&&!on?' disabled':''}${check.off?` title="${esc(check.off)}"`:''}></label></div>${on?`<div class="ce-debug" data-ce-key="${key}">${box||wait(check.waiting(d))}</div>`:''}`;}
+    return `<div class="ce-details" data-ce-key="${key}"><label class="ce-switch" for="${id}">Check<input type="checkbox" id="${id}" data-ce-live="${useKey(d)}"${on?' checked':''}${check.off&&!on?' disabled':''}${check.off?` title="${esc(check.off)}"`:''}></label></div>${on?`<div class="ce-debug" data-ce-key="${key}">${box||`<p class="hint">${esc(check.waiting(d))}</p>`}</div>`:''}`;}
   function useSelect(d,use){if(!use||!use.list.length&&!use.now)return '';const id=`ce-use-${d.family}-${d.port}${d.bus!==undefined?'-'+d.bus:''}`;
     return `<div class="ce-role"><label for="${id}">Robot uses it as</label><select id="${id}" data-ce-use="${useKey(d)}"><option value=""${use.now?'':' selected'}>Not one of Setup’s devices</option>${use.list.map(r=>`<option value="${esc(r.key)}"${r.key===use.now?' selected':''}>${esc(r.label)}</option>`).join('')}</select></div>${(use.problems||[]).map(t=>`<p class="cal-debug-warn ce-port-note">${esc(t)}</p>`).join('')}`;}
   // The left side, with a family open: its ports.

@@ -103,8 +103,10 @@ public class WebHub {
 const listen=(server,port,host)=>new Promise((ok,fail)=>{server.once('error',fail);server.listen(port,host,()=>ok(server.address().port));});
 const freePort=async()=>{const s=net.createServer(),port=await listen(s,0,'127.0.0.1');await new Promise(r=>s.close(r));return port;};
 
-// rcInfo.json as a Control Hub's Robot Controller (FTC SDK 11/12) answers it; the versions and name are the simulator's (tools/ftc-sim.cjs).
-const rcInfo=sim=>({deviceName:'9999-C-RC',networkName:'9999-C-RC',isREVControlHub:true,activeConfigName:sim.active,rcVersion:'11.0',sdkVersion:'11.0',
+// rcInfo.json as a Control Hub's Robot Controller (FTC SDK 11/12) answers it, its Wi-Fi password too; the versions and name are the
+// simulator's (tools/ftc-sim.cjs).
+const PASSPHRASE='sim-hub-pass';
+const rcInfo=sim=>({deviceName:'9999-C-RC',networkName:'9999-C-RC',passphrase:PASSPHRASE,isREVControlHub:true,activeConfigName:sim.active,rcVersion:'11.0',sdkVersion:'11.0',
   chOsVersion:'1.1.6',serialNumber:'(simulated)',appUpdateRequiresReboot:false,
   revHubNamesAndVersions:[{moduleAddress:173,name:'Control Hub',parentSerial:'(embedded)',revProductNumber:3215698,imuType:'BHI260AP'},{moduleAddress:2,name:'Expansion Hub 2',parentSerial:'(embedded)',revProductNumber:3215698,imuType:'none'}]});
 // Blocks' hardware list (/hardware): "<name>As<Type>" for each device of the active configuration.
@@ -156,7 +158,7 @@ async function startWebHub({port=8080,host='127.0.0.1',torqueDebug=true}={}){
       java.stdout.on('data',c=>{out+=c;const m=/listening (\d+)/.exec(out);if(m)ok(Number(m[1]));});java.stderr.on('data',c=>err+=c);
       java.once('exit',code=>fail(Error(`The simulated hub's server stopped (${code}) before listening on ${host}:${port}: ${err.trim().split('\n').slice(0,3).join(' ')}`)));});
     java.stderr.resume();
-    return {url:`http://${host}:${actual}`,port:actual,host,close,robot,onbot,debug,network};
+    return {url:`http://${host}:${actual}`,port:actual,host,close,robot,onbot,debug,network,passphrase:PASSPHRASE};
   }catch(e){await close();throw e;}
 }
 module.exports={startWebHub};

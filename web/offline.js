@@ -32,8 +32,13 @@ function changed(){
   if((window.TorqueTemporary||window.TorqueRobotBusy?.())&&!updating){stale=true;render();}
   else void reload(updating);
 }
-function update(){
-  if(updating||window.TorqueTemporary&&!confirm('Updating reloads Torque, and this temporary session’s robots and changes will be lost. To keep a copy, cancel and choose Setup → Save file… first.'))return;
+async function update(){
+  if(updating)return;
+  if(window.TorqueTemporary){
+    // A robot folder keeps the session first (web/startup.js); Not now leaves the warning as it was.
+    if(window.TorqueSavePrompt&&await window.TorqueSavePrompt()!=='later')return;
+    if(!confirm('Updating reloads Torque, and this temporary session’s robots and changes will be lost. To keep a copy, cancel and choose Setup → Save file… first.'))return;
+  }
   const worker=registration?.waiting;
   if(!worker)return void reload();
   updating=true;render();
@@ -41,6 +46,17 @@ function update(){
   // On success controllerchange reloads every tab; a reply means it failed.
   port1.onmessage=()=>{port1.close();updating=false;render();};
   try{worker.postMessage('torque-update',[port2]);}catch{port1.onmessage();}
+}
+
+// A reload Torque starts itself (the folder prompt, web/startup.js) takes a waiting build with it, as Update does: its
+// takeover reloads this tab (changed()), and a failed one reloads it here on the old build.
+function reloadInto(){
+  const worker=registration?.waiting;
+  if(!worker||updating)return location.reload();
+  updating=true;render();
+  const {port1,port2}=new MessageChannel();
+  port1.onmessage=()=>{port1.close();location.reload();};
+  try{worker.postMessage('torque-update',[port2]);}catch{location.reload();}
 }
 
 function watch(){
@@ -161,4 +177,4 @@ function check(){
   return refreshing??=refresh().finally(()=>{refreshing=null;});
 }
 
-export const offline={start,check,render};
+export const offline={start,check,render,reloadInto};

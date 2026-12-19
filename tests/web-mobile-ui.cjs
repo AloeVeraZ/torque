@@ -40,7 +40,7 @@ async function check(browser,url,label,device){
     const optOut=page.locator('#web-opt-out');
     await optOut.waitFor();
     await page.locator('#web-project-pick').waitFor();
-    assert.deepEqual(await page.locator('#web-folder-actions button:visible').allTextContents(),['Create robot folder','Choose robot folder','Opt out']);
+    assert.deepEqual(await page.locator('#web-folder-actions button:visible').allTextContents(),['Create library','Choose robot folder','Opt out']);
     await shot('welcome');
     assert.ok(await page.locator('#web-folder-pick').isHidden());
     assert.ok(await page.evaluate(label=>!window.showDirectoryPicker&&(label==='android')===!!navigator.usb,label));

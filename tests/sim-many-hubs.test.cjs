@@ -226,5 +226,5 @@ test('Configure says why its checks can’t run once per family, in the full-siz
   const blocks=html=>html.match(/<div class="notice warn cal-wait"><p>[^<]*<\/p><\/div>/g)||[],off='Save first, so the robot has the names and ports shown here. Then check them.';
   for(const f of ['motor','servo']){e.family=f;const html=CE.portsHtml(e,{check:check(off)});assert.deepEqual(blocks(html),[`<div class="notice warn cal-wait"><p>${off}</p></div>`],f+': once');assert.ok(html.indexOf('cal-wait')<html.indexOf('<button'),f+': above its buttons');assert.match(html,/disabled title="Save first/,f+': the buttons keep their title');}
   e.family='motor';const on=CE.portsHtml(e,{check:check('')});assert.equal(blocks(on).length,0,'nothing blocks: no block');assert.match(on,/<p class="hint">Check runs one motor/,'and the helper line stays a hint');
-  e.family='analog';assert.match(CE.portsHtml(e,{check:check('')}),/<div class="ce-debug" data-ce-key="pot"><div class="notice warn cal-wait"><p>Waiting for Torque Debug to send readings…<\/p><\/div><\/div>/);
+  e.family='analog';assert.match(CE.portsHtml(e,{check:check('')}),/<div class="ce-debug" data-ce-key="pot"><p class="hint">Waiting for Torque Debug to send readings…<\/p><\/div>/);
 });

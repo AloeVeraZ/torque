@@ -97,7 +97,7 @@
       if(same)return `On the robot as “${b.tele.opMode||T.FULL_OP_MODE}”${last.at?`, sent ${last.at}`:''}. Pick it in Drive.`;
       // With no robot, the line at the top of Export says so: only what it does not say is said here.
       if(!o.connected())return '';
-      if(o.busy())return `It is sent when that is done${automatic()?'':' and you press Send'}.`;
+      if(o.busy())return `It is sent once the robot is free${automatic()?'':' and you press Send to robot'}.`;
       return last.sig?'Changed since it was last sent.':'Not on the robot yet.';};
     const sentShort=b=>{const last=lastSent();return sending?'Sending…':b.tele.error?'Not ready':b.tele.source&&last.sig===sig(b.tele.source)?'On the robot':!o.connected()?'No robot connected':last.sig?'Changed since it was sent':'Not sent yet';};
     // What a job on the chassis is bound by, said in the bind button's prompt.

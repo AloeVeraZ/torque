@@ -297,6 +297,7 @@ async function hold(task){holds++;try{return await task();}finally{if(!--holds)l
 const LINK_SAID={true:'Torque put its Wi-Fi link on this robot, so it connects over the robot’s Wi-Fi too. The Robot Controller app restarted.',
   undone:'Torque couldn’t put its Wi-Fi link in this robot’s OnBot Java, so it put the robot’s code back as it was. Your op modes are as they were.',
   rebuild:'Torque couldn’t finish putting its Wi-Fi link on this robot. Join the robot’s Wi-Fi, open Program & Manage from the Driver Station’s menu in Drive, then OnBot Java, and press Build so your op modes are on the robot.',
+  theirs:'This robot’s OnBot Java has a file of yours called TorqueLink.java, so Torque didn’t add its Wi-Fi link. Rename that file in OnBot Java if you want Torque to connect over the robot’s Wi-Fi.',
   broken:'OnBot Java on this robot doesn’t build. Join the robot’s Wi-Fi, open Program & Manage from the Driver Station’s menu in Drive, then OnBot Java, and press Build so your op modes are on the robot.'};
 const HUB_HOSTS=['192.168.43.1','192.168.49.1'];
 // What detect() says about the cable, and what the hub watch pushes as its status: the open hub first, else the first this site may
@@ -334,7 +335,7 @@ async function look(){
   const named=new Map();
   for(const r of robots.list().filter(r=>r.kind==='ftc'))try{const h=new URL(normalizeUrl(r.url)).hostname;if(!named.has(h))named.set(h,r.name||'');}catch{}
   // Asking a local address brings up Chrome's local network prompt, so a visitor who never had a robot here isn't asked about one.
-  const lan=await globalThis.navigator?.permissions?.query({name:'local-network-access'}).then(p=>p.state,()=>null);
+  const lan=await TorqueWifi.permission?.().then(p=>p?.state,()=>null);
   if(named.size||lan==='granted'||read('hub-seen',false))for(const h of HUB_HOSTS)if(!named.has(h))named.set(h,'');
   const found=await Promise.all([...named].map(async([host,name])=>({host,name,...await TorqueWifi.ping(host).catch(()=>({}))})));
   const live=found.find(f=>f.helper),bare=!live&&found.find(f=>f.robot);
@@ -350,6 +351,8 @@ let misses=0;
 // nothing open, not closed by the student, no hub on the cable or its dialog pending, and no dialog of the page open.
 function autoDrive(live){
   if(page!=='drive'||document.hidden||driven()||opening||dismissed||usbPending()||document.querySelector('dialog[open]'))return;
+  // Another tab of this browser drives it: said once, not asked again every few seconds.
+  const said=drive.state().error;if(said&&said===TorqueWifi.otherTab)return;
   const saved=robots.list().find(r=>r.kind==='ftc'&&hostOf(r.url)===live.host);
   void openFtc(saved||{url:live.host,kind:'ftc',name:live.name||''}).catch(()=>{});
 }
@@ -388,7 +391,7 @@ async function keepCopy(robot,name,text){
   }catch{throw Error(`Torque couldn’t keep a copy of your ${name} in this browser, so it didn’t write over it on the robot. Free some space in this browser, then send again.`);}
 }
 // Torque Debug: the desktop's debug-* actions over the website's carrier. Its install and the Wi-Fi link's never run together.
-const debug=debugActions({own,over,hold,page:()=>page,emit:debugFans.emit,progress:linkFans.emit,read,write,keep:keepCopy,servoRunning:()=>servo.active()});
+const debug=debugActions({own,over,hold,page:()=>page,emit:debugFans.emit,progress:linkFans.emit,read,write,keep:keepCopy,servoRunning:()=>servo.active(),otherWork:()=>sending>0||robotWork>0});
 // Setup → Servo Test over the cable: MOVES A SERVO, and WRITES AND BUILDS ON ROBOT (web/servo.js). Its switch-off uses only the hub already
 // open, through the one shared Driver Station link, and waits while Torque Debug, the Wi-Fi link or other robot work (robotWork) goes on.
 let robotWork=0;
@@ -423,8 +426,9 @@ async function sendCode(host,data){
   }finally{sending--;}
 }
 // Robot work waits for a Servo Test switch-off to finish, and a switch-off stops while any of it goes on (robotWork), as the desktop's
-// handle('robot-link') with DEBUG_HOLDS, so the two never share the robot's Driver Station link or a build.
-const SWITCH_WAITS=new Set([...GIVE_WAY,'send','debug-current','debug-install','debug-start','servo-test-start','servo-test-hubs']);
+// handle('robot-link') with DEBUG_HOLDS, so the two never share the robot's Driver Station link or a build. servo-test-start waits inside
+// (ownSwitch.idle), as on the desktop, so a Stop pressed meanwhile cancels it.
+const SWITCH_WAITS=new Set([...GIVE_WAY,'send','debug-current','debug-install','debug-start','servo-test-hubs']);
 async function robotLink(action,data){
   if(!SWITCH_WAITS.has(action))return robotLinkAction(action,data);
   robotWork++;try{await servo.idle();return await robotLinkAction(action,data);}finally{robotWork--;}
@@ -461,7 +465,7 @@ async function robotLinkAction(action,data){
       // WRITES AND BUILDS ON ROBOT, and restarts the Robot Controller app: Torque's Wi-Fi link (web/wifi-link.js), never beside Torque Debug
       // or a send. It stops before it starts the build or the restart once Drive shows (still), so it never restarts under a Driver Station.
       if(c.serial!==servoHub){servoHub=c.serial;servo.connected();}
-      if(!linking&&!debug.active()&&!debugAsked&&!sending&&!servo.active()){const job=hold(()=>putWifiLink(c,{onWrite:()=>window.toast?.(PUTTING),still:()=>page!=='drive'}))
+      if(!linking&&!debug.active()&&!debugAsked&&!sending&&!servo.active()){const job=hold(()=>putWifiLink(c,{onWrite:()=>window.toast?.(PUTTING),still:()=>page!=='drive',backup:(n,t)=>keepCopy(c.serial,n,t)}))
         .then(put=>{const said=LINK_SAID[put];if(said)window.toast?.(said);},()=>{})
         .finally(()=>{if(linking===job){linking=null;void hubState().then(usbFn,()=>{});}});
         linking=job;void hubState().then(usbFn,()=>{});}

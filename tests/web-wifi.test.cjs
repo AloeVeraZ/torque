@@ -204,10 +204,54 @@ test('a timeout gives the same help as a robot that did not answer, marked as a 
   await assert.rejects(c.tcp(20886),/could not reach the robot at 192\.168\.43\.1/);
 });
 
-test('Robocol posts with keepalive, so a STOP written as the tab closes still leaves',async()=>{
-  const W=await load(),calls=fake(async()=>{await wait(5);return reply(200,new Uint8Array());});
-  const link=await W.open('192.168.43.1').robocol();link.send(Uint8Array.from([1]));await wait(20);await link.close();
-  assert.ok(calls.length>=2&&calls.every(x=>x.init.keepalive===true));
+// Every post after the first hangs until aborted: one poll, then a send, stay out, as on a slow robot.
+const hanging=()=>{let n=0;return fake((u,init)=>n++===0?reply(200,new Uint8Array()):new Promise((_,no)=>init.signal?.addEventListener('abort',()=>no(init.signal.reason))));};
+const bodies=(calls,from=0)=>calls.slice(from).map(x=>[...(x.init.body||[])]);
+test('a STOP written while a send is still out leaves at once, with keepalive, when the page goes away',async t=>{
+  const page={};setGlobal(t,'addEventListener',(n,fn)=>{page[n]=fn;});const W=await fresh(),calls=hanging();
+  const link=await W.open('192.168.43.1').robocol();t.after(()=>link.close());await wait(5);
+  link.send(Uint8Array.from([1]));link.send(Uint8Array.from([2]));const n=calls.length;
+  page.pagehide();link.send(Uint8Array.from([3]));
+  assert.deepEqual(bodies(calls,n),[[0,1,2],[0,1,3]],'what waited behind the send, then what came after, each posted at once');
+  assert.ok(calls.slice(n).every(x=>x.init.keepalive===true&&!x.init.signal),'with keepalive, and nothing that closing the link aborts');
+  page.pageshow();const debugCalls=hanging(),debug=await W.open('192.168.43.1').tcp(20886);t.after(()=>debug.close());await wait(60);
+  debug.write(new TextEncoder().encode('P\n'));await wait(1);page.pagehide();const m=debugCalls.length;debug.write(new TextEncoder().encode('X\n'));
+  assert.deepEqual(bodies(debugCalls,m).map(b=>String.fromCharCode(...b)),['X\n'],'Torque Debug\'s X too, even with a write still out');
+  assert.equal(debugCalls.at(-1).init.keepalive,true);
+  page.pageshow();debug.write(new TextEncoder().encode('Y\n'));assert.equal(debugCalls.length,m+1,'a page shown again from the back-forward cache sends as before');
+});
+
+test('closing a link waits for its STOP to be answered (1 s at most) before it aborts what is out',async t=>{
+  const W=await fresh();let n=0;const seen=[];
+  fake((u,init)=>{if(n++===0)return reply(200,new Uint8Array());
+    if(!init.body?.length)return new Promise((_,no)=>init.signal.addEventListener('abort',()=>no(init.signal.reason)));
+    return wait(100).then(()=>{seen.push(init.signal.aborted);return reply(200,new Uint8Array());});});
+  const link=await W.open('192.168.43.1').robocol();t.after(()=>link.close());await wait(5);
+  link.send(Uint8Array.from([9]));const began=Date.now();await link.close();
+  assert.deepEqual(seen,[false],'the STOP\'s post was not aborted by the close');assert.ok(Date.now()-began<1100);
+  n=0;seen.length=0;const debug=await W.open('192.168.43.1').tcp(20886);await wait(5);
+  debug.write(new TextEncoder().encode('X\n'));await debug.close();assert.deepEqual(seen,[false],'nor Torque Debug\'s X');
+  // A robot that never answers holds the close 1 s at most.
+  n=0;fake((u,init)=>n++===0?reply(200,new Uint8Array()):new Promise((_,no)=>init.signal.addEventListener('abort',()=>no(init.signal.reason))));
+  const stuck=await W.open('192.168.43.1').robocol();stuck.send(Uint8Array.from([9]));const t0=Date.now();await stuck.close();assert.ok(Date.now()-t0<1300);
+});
+
+test('a duplicated tab, which copies the station name, is refused while another tab is connected to that robot',async t=>{
+  // A Web Lock as the browser keeps it: let go only once the holder's promise has settled, a moment later.
+  const held=new Set(),asked=[];
+  const locks={request(name,opts,cb){asked.push([name,opts.ifAvailable]);if(held.has(name))return Promise.resolve(cb(null));held.add(name);
+    return Promise.resolve(cb({name})).then(()=>wait(1)).then(()=>{held.delete(name);});}};
+  setGlobal(t,'navigator',{locks});const W=await fresh(),calls=fake(async()=>{await wait(1);return reply(200,new Uint8Array());}),c=W.open('192.168.43.1');
+  held.add('torque-wifi:192.168.43.1');
+  await assert.rejects(c.robocol(),{message:'Another Torque tab is connected to this robot. Close that tab, then try again.'});
+  await assert.rejects(c.tcp(20886),{message:'Another Torque tab is connected to this robot. Close that tab, then try again.'});
+  assert.equal(calls.length,0,'nothing reaches the robot');assert.equal(W.otherTab,'Another Torque tab is connected to this robot. Close that tab, then try again.');
+  held.delete('torque-wifi:192.168.43.1');
+  const link=await c.robocol(),debug=await c.tcp(20886);assert.ok(held.has('torque-wifi:192.168.43.1'),'this tab holds it while its links are open');
+  await link.close();assert.ok(held.has('torque-wifi:192.168.43.1'),'one link still open keeps it');
+  await debug.close();await (await c.robocol()).close();
+  assert.deepEqual(asked[0],['torque-wifi:192.168.43.1',true]);
+  await wait(5);assert.equal(held.size,0,'let go once the last link closes, and the same tab opens again at once');
 });
 
 test('the station name survives a reload of the tab, and works without sessionStorage',async t=>{

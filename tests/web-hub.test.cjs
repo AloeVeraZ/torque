@@ -10,7 +10,7 @@ const freePort=()=>new Promise((ok,fail)=>{const s=net.createServer();s.once('er
 
 // The website's modules in one bundle, with fetch given in: it rewrites the robot's port 8080 to the fixture's and sends the page's Origin.
 async function website(hubUrl){
-  const entry=`export {TorqueWifi} from '../web/wifi.js';export {debugCurrent,debugName} from '../web/own.js';import Wire from '../ui/ftc/robot-wire.js';export {Wire};`;
+  const entry=`export {TorqueWifi} from '../web/wifi.js';export {debugCurrent,debugName} from '../web/own.js';export {station} from '../web/station.js';import Wire from '../ui/ftc/robot-wire.js';export {Wire};`;
   // robot-config.js reaches for the simulator's hardware list only to name a model, inside a try: left out here (it pulls the whole app in).
   const noHardware={name:'no-hardware',setup(b){b.onResolve({filter:/sim-hardware\.js$/},()=>({path:'none',namespace:'none'}));b.onLoad({filter:/.*/,namespace:'none'},()=>({contents:'module.exports=null',loader:'js'}));}};
   const code=(await require(path.join(deps,'esbuild')).build({stdin:{contents:entry,resolveDir:__dirname,loader:'js'},bundle:true,write:false,format:'iife',globalName:'web',platform:'browser',target:'es2022',loader:{'.java':'text'},plugins:[noHardware],logLevel:'silent'})).outputFiles[0].text;
@@ -27,8 +27,9 @@ test('a browser on the local copy reaches the simulated hub through the real Tor
   r=await fetch(hub.url+'/torque/rc?path=%2Fjs%2FrcInfo.json');
   assert.equal(r.status,403,'no Origin: refused');assert.equal(r.headers.get('access-control-allow-origin'),null);
   r=await ask('/torque/rc?path=%2Fjs%2FrcInfo.json');
-  assert.equal(r.status,200);const info=await r.json();
+  assert.equal(r.status,200);assert.equal(r.headers.get('access-control-allow-origin'),ORIGIN);const info=await r.json();
   assert.deepEqual([info.deviceName,info.isREVControlHub,info.activeConfigName],['9999-C-RC',true,'competition']);
+  assert.equal(info.passphrase,hub.passphrase,'the link passes rcInfo as the Robot Controller gives it, Wi-Fi password and all');
   r=await fetch(hub.url+'/torque/nothing');assert.equal(r.status,404);assert.equal(r.headers.get('access-control-allow-origin'),null,'an unknown page: 404 with no CORS, as the RC');
   r=await ask('/torque/robocol?s=x',{method:'OPTIONS'});assert.equal(r.status,204,'a preflight reaches the helper');
 
@@ -68,4 +69,17 @@ test('a browser on the local copy reaches the simulated hub through the real Tor
   // Settings → Robot Controller: the Wi-Fi settings pass through the link as Manage sends them.
   assert.equal((await c.http('POST','/changeNetworkSettings','name=9999-C-RC&password=torque%2012&channelName=auto')).status,200);
   assert.deepEqual(hub.network,[{name:'9999-C-RC',password:'torque 12',channelName:'auto'}]);
+
+  // Every route's reply names the page's origin, a refusal too (no station named, so none is taken over).
+  for(const route of ['/torque/robocol','/torque/debug']){r=await ask(route,{method:'POST',body:''});
+    assert.equal(r.status,400,route);assert.equal(r.headers.get('access-control-allow-origin'),ORIGIN,route);}
+
+  // Drive's Driver Station asks rcInfo through web/station.js, which never hands the robot's Wi-Fi password to the page.
+  const doc={hidden:false,addEventListener(){},createElement:()=>({setAttribute(){},addEventListener(){},focus(){},remove(){},contentWindow:frameWindow})},frameWindow={focus(){}};
+  Object.assign(globalThis,{document:doc,window:{addEventListener(){}}});t.after(()=>{delete globalThis.document;delete globalThis.window;});
+  const s=web.station({mount:()=>({ownerDocument:doc,append(){}}),render(){},navigate(){},notes:{get:()=>null,set(){}},hardware:{}});
+  try{assert.equal((await s.open(c,{name:'9999-C-RC',url:'http://127.0.0.1/',kind:'ftc'})).opened,true);
+    const shown=await window.TorqueStation.connect(frameWindow).rcInfo();
+    assert.equal(shown.deviceName,'9999-C-RC');assert.ok(!('passphrase' in shown),'no Wi-Fi password');assert.ok(!JSON.stringify(shown).includes(hub.passphrase));}
+  finally{await s.close();}
 });

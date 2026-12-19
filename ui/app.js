@@ -184,7 +184,9 @@ $('#robot-form').onsubmit=async e=>{
   if(!robot.url){$('#robot-form-error').textContent='Enter the robot’s IP address or URL.';$('#robot-form-error').hidden=false;$('#robot-url').focus();return;}
   submit.disabled=true;$('#robot-form-error').hidden=true;
   try{
-    if(save){const result=await api.save(robot);if(!result?.unsaved)toast(window.TorqueTemporary?'Robot address added for this session only.':'Robot address saved on this device.');}else await openRobot(robot);
+    if(save){const result=await api.save(robot);
+      // A temporary session on the website offers a robot folder once (web/startup.js); Not now gives the old word.
+      if(!result?.unsaved){if(window.TorqueTemporary)void window.TorqueSavePrompt({once:true}).then(answer=>{if(answer==='later')toast('Robot address added for this session only.');});else toast('Robot address saved on this device.');}}else await openRobot(robot);
     dialog.close();
   }catch(error){$('#robot-form-error').textContent=error.message;$('#robot-form-error').hidden=false;}
   finally{submit.disabled=false;}
