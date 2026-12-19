@@ -209,3 +209,7 @@ usbTest('a read during the let-go doesn’t keep the hub',async()=>{
   const w=await world();const c=await w.usb.open('HUB1');const work=c.shell('ls');const going=w.usb.release(2000);
   await w.usb.open('HUB1');await work;await going;assert.equal(w.held,false);
 });
+usbTest('no new open while Torque lets go to reload',async()=>{
+  const w=await world();await w.usb.open('HUB1');await w.usb.release(2000);
+  await assert.rejects(w.usb.open('HUB1'),e=>e.code==='leaving');assert.equal(w.held,false);
+});
