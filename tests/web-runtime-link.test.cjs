@@ -164,3 +164,11 @@ linkTest('leaving Setup while the Wi-Fi link goes on lets go of the hub only onc
   done(false);await new Promise(r=>setTimeout(r,0));
   assert.ok(w.log.includes('close'),'and let go after');
 });
+
+linkTest('coming back to Setup while the Wi-Fi link goes on keeps the hub',async()=>{
+  const w=await world();let done;w.context.__put=()=>new Promise(r=>{done=r;});
+  w.current='HUB1';await w.link('read-usb');
+  await w.link('usb-watch',{on:false});await w.link('usb-watch',{on:true});
+  done(false);await new Promise(r=>setTimeout(r,0));
+  assert.ok(!w.log.includes('close'));
+});

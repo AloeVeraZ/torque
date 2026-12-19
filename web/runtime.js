@@ -254,7 +254,7 @@ async function robotLink(action,data){
     case 'detect':return detect();
     case 'robots':return robots.list().filter(r=>r.kind==='ftc');
     // Setup, Calibrate and Export all closed: let go of the hub (web/usb.js waits for work still running on it).
-    case 'usb-watch':if(data?.on===false){if(holds)closeLater=true;else TorqueUsb.close();}return;
+    case 'usb-watch':if(data?.on===false){if(holds)closeLater=true;else TorqueUsb.close();}else closeLater=false;return;
     // Nothing runs on the robot from the website for these to claim, stop or log.
     case 'net-log':case 'select':case 'competition':return;
     case 'debug-claim':case 'debug-release':case 'debug-stop':case 'servo-test-stop':return true;

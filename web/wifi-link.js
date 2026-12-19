@@ -23,6 +23,8 @@ export async function putWifiLink(c){
     for(let i=0;i<2;i++){const r=await c.http('GET','/java/build/start',undefined,{timeout:20000});
       if(r.status===200){began=Number(r.text.trim());break;}
       for(let w=0;w<180&&(await status()).running;w++)await sleep(1000);} // another build first
+    // Not started, or no start time to tell its status from the last one: leave it as if still building.
+    if(!Number.isFinite(began))return null;
     for(let i=0;i<180;i++){await sleep(1000);const s=await status();if(s.completed&&!s.running&&(!Number.isFinite(began)||s.startTimestamp>=began))return !!s.successful;}
     return null;};
   // Takes Torque's file off and builds the team's code again: 'undone', 'broken' if that fails too, nothing while still building.
@@ -32,19 +34,24 @@ export async function putWifiLink(c){
     await until(s=>s.uiStateAt>=asked,4000,'The robot did not say whether an op mode is running.');
     await sleep(500); // its RUN notice can follow the INIT one
     return ds.state.opModeState==='stopped'&&ds.state.activeOpMode===STOP_OP_MODE;});
-  // Code saved after the last build that worked (the newest OnBotJava.jar) is not built yet, and may not build.
+  // Code saved after the last build that worked (the newest OnBotJava.jar) is not built yet, and may not build. A Control Hub's clock
+  // starts at 1970 until a Driver Station sets it, so a clock before 2020 or behind the jar, or a file over 2000 days old, can't be told.
   const unbuilt=async()=>{const jar=(await c.shell('ls -1td /sdcard/FIRST/java/build/jars/*/OnBotJava.jar 2>/dev/null | head -n 1')).trim().replace(/'/g,'');
-    return !!jar&&!!(await c.shell(`find ${SRC} -name '*.java' ! -name TorqueLink.java -newer '${jar}' 2>/dev/null | head -n 1`)).trim();};
+    return !!jar&&!!(await c.shell(`j='${jar}'; [ "$(date +%Y)" -lt 2020 ] && echo clock; [ "$(date +%s)" -lt "$(stat -c %Y "$j")" ] && echo clock; `+
+      `find ${SRC} -name '*.java' ! -name TorqueLink.java \\( -newer "$j" -o -mtime +2000 \\) 2>/dev/null | head -n 1`)).trim();};
   let wrote=false,built;
   try{
-    try{if(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque>=LINK_VERSION)return;}catch{}
+    let version=0;try{version=Number(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque)||0;}catch{}
+    if(version>=LINK_VERSION)return;
     const before=await status(),on=await c.http('GET','/java/file/get?f=/src/TorqueLink.java',undefined,{timeout:20000}).catch(()=>null);
     const onHub=on?.status===200&&/\bclass TorqueLink\b/.test(on.text);
     // startTimestamp -1 is no build since the app started, not a failed one (buildFailed in src/robot-link.cjs).
     if(before.successful===false&&before.startTimestamp!==-1){
-      // OnBot Java fails to build already: taking our file off can only help, and the team's own code is theirs to fix.
-      if(onHub){wrote=true;return await undo();}
-      return;
+      // OnBot Java fails to build already: taking our file off can only help, and the team's own code is theirs to fix. Not a link
+      // that answers (it built, so it isn't what fails), and never under a build or an op mode.
+      if(!onHub||version>=1)return;
+      if(before.running||!await idle())return void linkTried.delete(c.serial);
+      wrote=true;return await undo();
     }
     // Busy now, or the team's saved code isn't built yet: a later read tries again.
     if(!before.completed||before.running||await unbuilt()||!await idle())return void linkTried.delete(c.serial);

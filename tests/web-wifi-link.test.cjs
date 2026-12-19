@@ -13,13 +13,13 @@ function bundle(){
 }
 const SOURCE=fs.readFileSync(path.join(__dirname,'../src/onbot/TorqueLink.java'),'utf8');
 // A hub's web server and shell as OnBot Java and the Robot Controller app answer them.
-function hub(serial,{helper=false,version=2,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0}={}){
+function hub(serial,{helper=false,version=2,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0,startRefused=0}={}){
   const log=[];let builds=0,idle=0,file=onHub?SOURCE:null;
   const status=()=>({completed:true,running:false,successful:teamFails?false:true,startTimestamp:builds?100+builds:teamFails?5:-1});
   const http=async(method,p,body)=>{log.push(method+' '+p.split('?')[0]);
     if(p==='/torque/ping')return helper?{status:200,text:`{"torque":${version}}`}:{status:500,text:'Mime type unknown'};
     if(p==='/java/build/status'){const s=status();if(builds)s.successful=buildOk[Math.min(builds-1,buildOk.length-1)];return {status:200,text:JSON.stringify(s)};}
-    if(p==='/java/build/start'){if(startFails-->0)throw Error('The Control Hub disconnected.');builds++;return {status:200,text:String(100+builds)};}
+    if(p==='/java/build/start'){if(startFails-->0)throw Error('The Control Hub disconnected.');if(startRefused-->0)return {status:500,text:'busy'};builds++;return {status:200,text:String(100+builds)};}
     if(p.startsWith('/java/file/get'))return file===null?{status:404,text:''}:{status:200,text:file};
     if(p.startsWith('/java/file/save')){file=decodeURIComponent(body.slice(5));return {status:200,text:'{}'};}
     if(p==='/java/file/delete'){file=null;return {status:200,text:'{"success":"true"}'};}
@@ -31,7 +31,7 @@ function hub(serial,{helper=false,version=2,teamFails=false,running=[false],buil
     return task({ds,until:async test=>{if(!test(state))throw Error(asked?'no answer':'never asked');}});};
   const shell=async cmd=>{log.push('shell '+cmd.split(' ')[0]+' '+cmd.split(' ')[1]);
     if(cmd.startsWith('ls ')&&cmd.includes('OnBotJava.jar'))return '/sdcard/FIRST/java/build/jars/onBotJavaJar-1/OnBotJava.jar\n';
-    if(cmd.startsWith('find '))return unbuilt?'/sdcard/FIRST/java/src/TeamAuto.java\n':'';return '';};
+    if(cmd.includes('find '))return unbuilt?'/sdcard/FIRST/java/src/TeamAuto.java\n':'';return '';};
   return {serial,http,session,shell,log,file:()=>file};
 }
 // Each load is a fresh module, so "once per hub per visit" starts over; the 1 s build poll runs at once.
@@ -91,4 +91,14 @@ linkTest('the Robot Controller app not answering yet: nothing is written, and a 
 linkTest('an older link answering is replaced by this one',async()=>{
   const {putWifiLink}=await load(),h=hub('K',{helper:true,version:1});
   assert.equal(await putWifiLink(h),true);assert.equal(h.file(),SOURCE);
+});
+linkTest('OnBot Java already failing: Torque’s file stays while an op mode runs, and a link that answers is never taken off',async()=>{
+  let {putWifiLink}=await load(),h=hub('L',{teamFails:true,onHub:true,running:[true]});
+  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),SOURCE);assert.ok(!h.log.some(l=>/delete|build\/start/.test(l)));
+  ({putWifiLink}=await load());h=hub('M',{teamFails:true,onHub:true,helper:true,version:1});
+  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),SOURCE);assert.ok(!h.log.some(l=>/delete|build\/start/.test(l)));
+});
+linkTest('a build the robot won’t start is never taken for a finished one: no restart',async()=>{
+  const {putWifiLink}=await load(),h=hub('N',{startRefused:2});
+  assert.equal(await putWifiLink(h),undefined);assert.ok(!h.log.some(l=>/shell am/.test(l)));
 });
