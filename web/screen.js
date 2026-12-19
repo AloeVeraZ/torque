@@ -164,7 +164,7 @@ export function setupBrowserUI({app,robot}){
   $('#web-retry').onclick=()=>void inspectUSB(!askAgain);
   $('#web-choose').onclick=()=>void inspectUSB(false);
   watchUSB(robot);
-  $('#other-connection').insertAdjacentHTML('afterend',`
+  $('#other-connection').parentElement.insertAdjacentHTML('afterend',`
     <details id="web-maintenance">
       <summary>Hub updates and backups</summary>
       <div class="button-row">

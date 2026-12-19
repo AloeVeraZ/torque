@@ -270,7 +270,7 @@ async function openSystemWifi(){try{await api.systemWifi();}catch(error){$('#wif
 function showSystemWifiMessage(){
   const {ssid,robot}=pendingWifi;
   let message=`Choose ${ssid} in the device’s Wi-Fi settings.`;
-  if(robot)message+=wifi.connected&&wifi.nameHidden?' This device hides the network name. After connecting, choose Done and enter the robot’s address under Other connection… on Drive.':' Torque will open your robot when the device reports that network name.';
+  if(robot)message+=wifi.connected&&wifi.nameHidden?' This device hides the network name. After connecting, choose Done and press Connect by address on Drive and enter the robot’s address.':' Torque will open your robot when the device reports that network name.';
   putIf($('#wifi-dialog-message'),'textContent',message);
 }
 async function requestSystemWifi(ssid,robot=null){
