@@ -27,8 +27,10 @@ export async function putWifiLink(c){
     if(!Number.isFinite(began))return null;
     for(let i=0;i<180;i++){await sleep(1000);const s=await status();if(s.completed&&!s.running&&(!Number.isFinite(began)||s.startTimestamp>=began))return !!s.successful;}
     return null;};
-  // Takes Torque's file off and builds the team's code again: 'undone', 'broken' if that fails too, nothing while still building.
-  const undo=async()=>{await remove();const b=await build();return b===true?'undone':b===false?'broken':undefined;};
+  // Puts back the file that was there (an older link that worked) or takes Torque's off, and builds the team's code again:
+  // 'undone', 'broken' if that fails too, 'rebuild' if the build didn't run (the team's op modes may be off until someone builds).
+  const save=text=>post('/java/file/save?f=/src/TorqueLink.java','data='+form(text));
+  const undo=async(prior)=>{await (prior?save(prior):remove());const b=await build();return b===true?'undone':b===false?'broken':'rebuild';};
   // A Driver Station that has just connected hears nothing about op modes until it asks (seen on a Control Hub, SDK 12).
   const idle=()=>Wire.session(c,async({ds,until})=>{const asked=Date.now();ds.command('CMD_REQUEST_UI_STATE','');
     await until(s=>s.uiStateAt>=asked,4000,'The robot did not say whether an op mode is running.');
@@ -39,7 +41,7 @@ export async function putWifiLink(c){
   const unbuilt=async()=>{const jar=(await c.shell('ls -1td /sdcard/FIRST/java/build/jars/*/OnBotJava.jar 2>/dev/null | head -n 1')).trim().replace(/'/g,'');
     return !!jar&&!!(await c.shell(`j='${jar}'; [ "$(date +%Y)" -lt 2020 ] && echo clock; [ "$(date +%s)" -lt "$(stat -c %Y "$j")" ] && echo clock; `+
       `find ${SRC} -name '*.java' ! -name TorqueLink.java \\( -newer "$j" -o -mtime +2000 \\) 2>/dev/null | head -n 1`)).trim();};
-  let wrote=false,built;
+  let wrote=false,built,prior=null;
   try{
     let version=0;try{version=Number(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque)||0;}catch{}
     if(version>=LINK_VERSION)return;
@@ -55,12 +57,12 @@ export async function putWifiLink(c){
     }
     // Busy now, or the team's saved code isn't built yet: a later read tries again.
     if(!before.completed||before.running||await unbuilt()||!await idle())return void linkTried.delete(c.serial);
-    wrote=true;
-    if(!onHub||on.text!==linkSource)await post('/java/file/save?f=/src/TorqueLink.java','data='+form(linkSource));
+    wrote=true;prior=onHub?on.text:null;
+    if(!onHub||on.text!==linkSource)await save(linkSource);
     // Built even when the file was already there: a copy saved but never built is why the link did not answer.
     built=await build();
     if(built===null)return;
-    if(!built)return await undo();
+    if(!built)return await undo(prior);
     // Someone may have started an op mode during the build: restart later instead.
     if(!await idle())return void linkTried.delete(c.serial);
     await c.shell('am force-stop com.qualcomm.ftcrobotcontroller; am start -n com.qualcomm.ftcrobotcontroller/org.firstinspires.ftc.robotcontroller.internal.PermissionValidatorWrapper');
@@ -70,6 +72,6 @@ export async function putWifiLink(c){
     // Nothing written yet (the Robot Controller app still starting, say), or built and only the restart is left: a later read tries
     // again. Written and not built: put the team's code back as it was, if the hub is still there.
     if(!wrote||built===true)linkTried.delete(c.serial);
-    else try{return await undo();}catch{}
+    else try{return await undo(prior);}catch{return 'rebuild';}
   }
 }

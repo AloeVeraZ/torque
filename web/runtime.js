@@ -226,7 +226,8 @@ async function tuning(action,data){
 let holds=0,closeLater=false;
 async function hold(task){holds++;try{return await task();}finally{if(!--holds&&closeLater){closeLater=false;TorqueUsb.close();}}}
 const LINK_SAID={true:'Torque put its Wi-Fi link on this robot, so it connects over the robot’s Wi-Fi too. The Robot Controller app restarted.',
-  undone:'Torque couldn’t add its Wi-Fi link to this robot’s OnBot Java, so it took it off again. Your op modes are as they were.',
+  undone:'Torque couldn’t put its Wi-Fi link in this robot’s OnBot Java, so it put the robot’s code back as it was. Your op modes are as they were.',
+  rebuild:'Torque couldn’t finish putting its Wi-Fi link on this robot. Open Drive → Program & Manage, then OnBot Java, and press Build so your op modes are on the robot.',
   broken:'OnBot Java on this robot doesn’t build. Open Drive → Program & Manage, then OnBot Java, to see why.'};
 const HUB_HOSTS=['192.168.43.1','192.168.49.1'];
 async function detect(){

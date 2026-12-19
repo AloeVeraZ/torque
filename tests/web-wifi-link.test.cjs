@@ -102,3 +102,15 @@ linkTest('a build the robot won’t start is never taken for a finished one: no 
   const {putWifiLink}=await load(),h=hub('N',{startRefused:2});
   assert.equal(await putWifiLink(h),undefined);assert.ok(!h.log.some(l=>/shell am/.test(l)));
 });
+linkTest('a failed update puts the older link back instead of taking it off',async()=>{
+  const {putWifiLink}=await load(),h=hub('O',{helper:true,version:1,onHub:true,buildOk:[false,true]});
+  // the hub's file is the older link
+  await h.http('POST','/java/file/save?f=/src/TorqueLink.java','data='+encodeURIComponent('public class TorqueLink { /* v1 */ }'));
+  assert.equal(await putWifiLink(h),'undone');assert.equal(h.file(),'public class TorqueLink { /* v1 */ }');
+  assert.ok(!h.log.includes('POST /java/file/delete'));
+});
+linkTest('the undo’s build not running: the team is told to build',async()=>{
+  const {putWifiLink}=await load(),h=hub('P',{buildOk:[false],startRefused:0});
+  let n=0;const http=h.http;h.http=async(m,p,b,o)=>{if(p==='/java/build/start'&&++n>1)return {status:500,text:'busy'};return http(m,p,b,o);};
+  assert.equal(await putWifiLink(h),'rebuild');assert.equal(h.file(),null);
+});

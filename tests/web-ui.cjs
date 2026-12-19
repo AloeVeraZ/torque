@@ -101,7 +101,7 @@ fs.mkdirSync(results,{recursive:true});
     const raw=fs.readFileSync(await (await file).path(),'utf8');assert.equal(JSON.parse(raw).deckSimulation,2);
     await click('#setup-view .setup-flow [data-flow=setup]');
     // With no hub on the cable, Setup says where to connect one.
-    await click('#rs-read');await page.getByText('Torque connects by itself').filter({visible:true}).first().waitFor();
+    await click('#rs-read');await page.getByText(/Plug in the Control Hub with USB-C(,| and press Connect USB,) or join its Wi-Fi/).filter({visible:true}).first().waitFor();
     const xml=page.waitForEvent('download');await click('[data-cfg="virtual-file"]');
     assert.match(fs.readFileSync(await (await xml).path(),'utf8'),/<Robot\b/);await shot('hubs');
     await click('[data-cfg="virtual-edit"]');await page.locator('#rs-step-configure').waitFor();
