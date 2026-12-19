@@ -201,7 +201,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       await shot('save-folder-prompt');
       await click('#web-save-folder-later');await prompt.waitFor({state:'hidden'});
       assert.equal(await setupName(),'Session chassis');
-      await p.fill('#sim-length','15.75');await p.keyboard.press('Tab');
+      await p.click('#sim-setup-step-robot');await p.fill('#sim-length','15.75');await p.keyboard.press('Tab');
       await click('#sim-setup-new');await p.getByLabel('Setup name',{exact:true}).fill('Second chassis');await p.keyboard.press('Enter');
       await p.locator('#sim-setup strong').filter({hasText:'Second chassis'}).waitFor();
       assert.equal(await prompt.isVisible(),false,'It asks once a session.');
@@ -209,6 +209,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       const v=[[0,0,0],[10,0,0],[10,10,0],[0,10,0],[0,0,10],[10,0,10],[10,10,10],[0,10,10]];
       const faces=[[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]];
       const stl='solid cube\n'+faces.map(f=>'facet normal 0 0 0\nouter loop\n'+f.map(i=>'vertex '+v[i].join(' ')).join('\n')+'\nendloop\nendfacet').join('\n')+'\nendsolid cube\n';
+      await p.click('#sim-setup-step-robot');
       const [chooser]=await Promise.all([p.waitForEvent('filechooser'),click('#sim-model-open')]);
       await chooser.setFiles({name:'Cube.stl',mimeType:'model/stl',buffer:Buffer.from(stl)});
       await p.waitForSelector('#sim-major-confirm[open],#sim-start-confirm[open]');

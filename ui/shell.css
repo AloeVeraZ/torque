@@ -196,7 +196,10 @@
   /* The button rows share the first column, so a lone button spans as wide as the Control Hub's two together. Grid margins don't collapse, so headings give their space to what follows. */
   .connect-add { display: grid; grid-template-columns: fit-content(100%) minmax(0, 1fr); align-content: start; padding-right: 32px; border-right: 1px solid var(--line); }
   .connect-add > :not(.button-row) { grid-column: 1 / -1; }
-  .connect-add > h2 { min-height: var(--h-lg); display: flex; align-items: center; margin-bottom: 0; }
+  .connect-add > :is(h2, h3) { min-height: var(--h-lg); display: flex; align-items: center; margin-bottom: 0; }
+  /* Setup → Connect draws Drive's connect column on a Setup page, without the line beside Recent robots. */
+  .setup-connect .connect-add { padding-right: 0; border-right: 0; }
+  #drive-mm-row { margin: 0 0 var(--space-3); }
   /* A saved robot is a row: what it is, its name and where it is, and Connect. Rows arrive one after another. */
   .robot-list { display: grid; }
   .saved-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; min-width: 0; padding: 12px 4px; border-top: 1px solid var(--line); animation: rise-in var(--dur-3) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 45ms); transition: background-color var(--dur-1) var(--ease); }
@@ -206,8 +209,8 @@
   .robot-kind-mark, .hub-picture { display: inline-grid; place-items: center; width: 44px; height: 40px; flex: none; color: var(--muted); }
   .hub-picture img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: var(--r-ctl); }
   .hub-picture .ui-icon, .robot-kind-mark .ui-icon { width: 26px; height: 26px; }
-  #connect-title, #mm-title, #other-title { gap: var(--space-2); }
-  #mm-title, #other-title { margin-top: 24px; }
+  #connect-title, #mm-title, #other-title, .setup-connect h3 { gap: var(--space-2); }
+  #mm-title, #other-title, #rs-conn-mm-title { margin-top: 24px; }
   .connect-add .button-row button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); }
   .connection-icon { display: none; width: 40px; height: 40px; margin: 0 auto var(--space-3); color: var(--muted); }
   .page-status[data-kind=loading] .connection-icon.seeking { display: block; animation: link-seek var(--dur-turn) var(--ease) infinite; }
@@ -238,7 +241,7 @@
     .connect-add { padding: 0; border: 0; }
     .connect-head { margin-bottom: 8px; }
     .connect-add > h2 { min-height: 0; }
-    #mm-title, #other-title { margin-top: 16px; }
+    #mm-title, #other-title, #rs-conn-mm-title { margin-top: 16px; }
     .connect-title { margin-bottom: 0; }
   }
 
@@ -249,12 +252,23 @@
     .connect-add .button-row .ui-icon { display: none; }
     .connect-note { margin-top: 6px; }
     .connect-grid { gap: 8px; }
+    /* A phone's groups sit closer, so more of Recent robots shows. */
+    .connect-add .hub-picture { width: 36px; height: 28px; }
+    #mm-title, #other-title, #rs-conn-mm-title { margin-top: 8px; }
   }
 
   @media (max-height: 600px) and (min-width: 671px) {
     #connect-view { padding-block: 12px; }
     .connect-head { margin-bottom: 8px; }
     .connect-head h1 { font-size: var(--display-md); }
+    /* Drive's connect page fits a short screen (800 × 480) without scrolling: the Control Hub's two buttons stay on one line and the groups sit closer. */
+    .connect-grid { grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 0 32px; }
+    .connect-add { padding-right: 24px; }
+    .connect-add > :is(h2, h3) { min-height: 0; }
+    .connect-add .hub-picture { height: 32px; }
+    #mm-title, #other-title, #rs-conn-mm-title { margin-top: 10px; }
+    .connect-add .button-row { margin-top: 8px; }
+    .connect-note { margin-top: 8px; }
   }
 
   /* The robot to open. */

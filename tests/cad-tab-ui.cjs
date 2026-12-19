@@ -18,9 +18,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     await page.evaluate(()=>window.deck.page('simulation'));await page.waitForFunction(()=>state.page==='simulation');
     await page.waitForFunction(()=>/Deck test robot: [0-9.]+ × /.test(document.querySelector('#sim-mesh-size').textContent),null,{timeout:90000});
     const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
-    // A. One screen. The robot's pages are Setup's steps now: Robot (its CAD) first, then Mechanisms, Hubs and Configure.
+    // A. One screen. The robot's pages are Setup's steps now: Connect first, then Robot (its CAD), Mechanisms, Hubs and Configure.
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
-    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Robot','2Mechanisms','3Hubs','4Configure'],'Robot, with its CAD, is step 1');
+    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Connect','2Robot','3Mechanisms','4Hubs','5Configure'],'Connect is step 1, then Robot with its CAD');
     await page.click('#sim-setup-step-robot');await page.waitForTimeout(500);
     const fits=async(height,label)=>{await page.setViewportSize({width:1280,height});await page.waitForTimeout(300);
       const r=await page.evaluate(()=>{const box=s=>{const e=document.querySelector(s);if(!e||e.hidden||e.closest('[hidden]'))return null;const b=e.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,h:b.height};};
@@ -113,7 +113,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     // C. The kit: no CAD and no Mechanisms step, so wheels and power stay beside its size.
     await page.click('#sim-setup');const all=await page.locator('.sim-setup-option').evaluateAll(l=>l.map(o=>[o.dataset.setupId,o.textContent]));const kit=all.find(o=>/Starter Mecanum/.test(o[1]));
     await page.locator(`.sim-setup-option[data-setup-id="${kit[0]}"]`).click();await page.waitForFunction(i=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId===i,kit[0]);await page.waitForTimeout(300);
-    assert.equal(await page.locator('#sim-setup-step-robot').textContent(),'1Robot');await page.click('#sim-setup-step-robot');await page.waitForTimeout(300);
+    assert.equal(await page.locator('#sim-setup-step-robot').textContent(),'2Robot');await page.click('#sim-setup-step-robot');await page.waitForTimeout(300);
     for(const id of ['sim-length','sim-mass'])assert.equal(await page.locator(`[data-setup-page=robot] #${id}`).isVisible(),true,`${id} on the kit`);
     await page.screenshot({path:path.join(out,'kit.png')});
     // It is set up on Mechanisms like any robot (no Chassis step of its own): its wheels, power and ports in Chassis there, and they work.

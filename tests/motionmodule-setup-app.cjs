@@ -145,7 +145,7 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     assert.equal(await tuning.locator('[data-fca-sim]').count(),0);
     assert.ok(await tuning.locator('[data-fca=start]').isDisabled(),'offline tuning cannot send any commands');
     await page.click('#cal-reconnect');
-    await soon('reconnect opens MotionModule setup',()=>page.locator('#rs-mm-hubs [data-mm-find]').isVisible());
+    await soon('reconnect opens Setup → Connect',()=>page.locator('#rs-conn-mm').isVisible());
     // A custom robot can switch controllers without losing its FTC mechanisms.
     await page.evaluate(()=>window.deck.page('setup'));await page.click('#sim-setup-new');
     await soon('custom robot',async()=>!(await saved()).setupId.startsWith('preset:'));

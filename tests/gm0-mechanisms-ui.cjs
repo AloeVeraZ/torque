@@ -17,7 +17,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     await page.click('#robot-setup-tab');await page.click('#sim-setup-new');
     await page.getByRole('textbox',{name:'Setup name'}).press('Enter');
-    await page.click('[data-setup-page=robot] .sim-setup-nav .primary');
+    await page.click('[data-setup-page=connect] .sim-setup-nav .primary');await page.click('[data-setup-page=robot] .sim-setup-nav .primary');
     await page.locator('#mech-from-cad').hover();await page.locator('#disabled-reason').waitFor();
     assert.match(await page.innerText('#disabled-reason'),/Import CAD/);
     // This test exercises the editable catalog, including its drivetrain choices.

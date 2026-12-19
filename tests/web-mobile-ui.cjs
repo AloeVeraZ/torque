@@ -78,6 +78,7 @@ async function check(browser,url,label,device){
     await selected('Robot 1');
     await name.fill('Practice chassis');await name.press('Enter');
     await selected('Practice chassis');
+    await tap('#sim-setup-step-robot');
     assert.ok(await page.locator('#sim-length').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));
     await page.fill('#sim-length','15.25');
     await tap('#sim-width');

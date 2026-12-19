@@ -70,7 +70,7 @@ function previousRelease(dir){
       const input=page.getByLabel('Setup name',{exact:true});
       await input.fill('Team project');await input.press('Enter');
       await page.locator('#sim-setup strong').filter({hasText:'Team project'}).waitFor();
-      await page.fill('#sim-length','15.25');await page.keyboard.press('Tab');
+      await click('#sim-setup-step-robot');await page.fill('#sim-length','15.25');await page.keyboard.press('Tab');
       const original=await project();
       assert.equal(original.robot.length,15.25);
       assert.deepEqual(await page.evaluate(()=>caches.keys()),['torque:'+url+':'+old]);

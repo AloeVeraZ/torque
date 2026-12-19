@@ -108,6 +108,12 @@ fs.mkdirSync(results,{recursive:true});
     assert.equal(await page.evaluate(()=>window.lastRobotTab),undefined);assert.equal(await page.isVisible('#page-status'),true);
     await click('#robot-setup-tab');
     await page.locator('#sim-save').waitFor();await shot('setup');
+    // Setup → Connect is step 1 of five, with Drive's Control Hub and MotionModule actions; with no robot it says so, and Next goes on to Robot.
+    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Connect','2Robot','3Mechanisms','4Hubs','5Configure']);
+    await click('#sim-setup-step-connect');await until('#rs-conn-status','Not connected. Torque works without a robot');
+    assert.equal(await page.isVisible('#rs-conn-usb'),true);assert.equal(await page.isVisible('#rs-conn-mm'),true);await shot('setup-connect');
+    await click('[data-setup-page=connect] .sim-setup-nav .primary');
+    assert.equal(await page.evaluate(()=>document.querySelector('#setup-view .setup-flow [data-here]')?.dataset.flow),'robot');
     const file=page.waitForEvent('download');await click('#sim-save');
     const raw=fs.readFileSync(await (await file).path(),'utf8');assert.equal(JSON.parse(raw).deckSimulation,2);
     await click('#setup-view .setup-flow [data-flow=setup]');

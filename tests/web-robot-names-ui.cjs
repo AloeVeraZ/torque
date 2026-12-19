@@ -86,7 +86,7 @@ fs.mkdirSync(out,{recursive:true});
     await click('dialog[open] button.secondary');await selected('Atlantic 2');
     await click('#sim-open');await reject('PACIFIC',/already/);await accept('North Pacific');
     assert.notEqual((await read('North Pacific')).setupId,original.setupId);
-    await page.fill('#sim-length','15.25');await page.keyboard.press('Tab');
+    await page.click('#sim-setup-step-robot');await page.fill('#sim-length','15.25');await page.keyboard.press('Tab');
     await click('#sim-use-measurements');
     assert.equal((await read('North Pacific')).robot.length,15.25);
     assert.deepEqual(await read('Pacific'),beforeImport);

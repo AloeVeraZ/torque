@@ -73,7 +73,7 @@ async function check(browser,url,mode){
     const expected=digest(gunzipSync(fs.readFileSync(kit)));
     async function preview(label){
       await page.waitForFunction(()=>/Strafer.*in tall\./i.test(document.querySelector('#sim-mesh-size')?.textContent));
-      await page.locator('#sim-model-preview canvas').first().waitFor();
+      await page.click('#sim-setup-step-robot');await page.locator('#sim-model-preview canvas').first().waitFor();
       const state=await page.evaluate(()=>{
         const p=JSON.parse(window.deck.robotStorage.getItem('deck-simulation-project-v2'));
         return {id:p.setupId,appearance:p.robot.appearance,model:p.model?.id||null,
@@ -130,7 +130,7 @@ async function check(browser,url,mode){
       console.log('PASS: '+mode+' shows the shipped Starter Mecanum model'+(mode==='opt-out'?', also offline.':', and its clone keeps it.'));
       return;
     }
-    await page.locator('#sim-model-drop').filter({hasText:'Loading the Starter Mecanum model'}).waitFor();
+    await page.click('#sim-setup-step-robot');await page.locator('#sim-model-drop').filter({hasText:'Loading the Starter Mecanum model'}).waitFor();
     assert.notEqual(await page.locator('#web-offline').textContent().catch(()=>''),'Ready offline');
     await click('#sim-setup-step-mechanisms');
     await click('#mech-rail [data-garage=chassis]');
@@ -183,7 +183,7 @@ async function check(browser,url,mode){
     assert.equal(digest(Buffer.from(saved.kitCad.data,'base64')),expected);
     await download.delete();
     const mass=String(Number(original.mass)+1);
-    await page.fill('#sim-mass',mass);await page.keyboard.press('Tab');
+    await page.click('#sim-setup-step-robot');await page.fill('#sim-mass',mass);await page.keyboard.press('Tab');
     await reloadOffline(copy);
     const reloaded=await preview('reloaded');
     assert.deepEqual(reloaded,{...clone,mass});await verifyMesh();

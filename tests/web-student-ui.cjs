@@ -44,7 +44,7 @@ fs.mkdirSync(results,{recursive:true});
       await page.waitForFunction(length=>document.querySelector('#sim-length')?.valueAsNumber===length,length);
     }
     async function edit(length){
-      await page.fill('#sim-length',String(length));await page.keyboard.press('Tab');
+      await page.click('#sim-setup-step-robot');await page.fill('#sim-length',String(length));await page.keyboard.press('Tab');
     }
     async function switchTo(name,length){
       await click('#sim-setup');
