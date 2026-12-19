@@ -29,6 +29,13 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
         }
         return root.getDirectoryHandle(sessionStorage.pickName||'Team 101',{create:true});
       };
+      window.storedKeys=()=>new Promise((resolve,reject)=>{
+        const r=indexedDB.open('torque-files',1);
+        r.onupgradeneeded=()=>r.result.createObjectStore('files');
+        r.onerror=()=>reject(r.error);
+        r.onsuccess=()=>{const q=r.result.transaction('files').objectStore('files').getAllKeys();
+          q.onsuccess=()=>{resolve(q.result);r.result.close();};q.onerror=()=>reject(q.error);};
+      });
       window.folderText=async(name,file='Torque.json')=>{
         try{
           let dir=await navigator.storage.getDirectory();
@@ -220,6 +227,8 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       assert.equal(await p.evaluate(()=>folderText('Team 101')),'another team');
       assert.ok(await p.evaluate(()=>!!window.TorqueTemporary&&!window.TorqueWorkspace));
       assert.equal(await setupName(),'Session chassis');
+      // A route export's link to its output file, as Export keeps one (web/files.js), goes too.
+      await p.evaluate(()=>window.TorqueTemporary.files.set('export:test-route',{format:'java',suggested:'TestRoute',name:'TestRoute.java',outputs:[]}));
       // Create robot folder: the session moves in and Torque reopens on Setup with the edit.
       await tab.click();await click('#web-save-folder-create');
       await p.fill('#web-create-name','Session robots');await click('#web-create-confirm');
@@ -233,6 +242,8 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       assert.equal(kept.setups.find(s=>s.name==='Session chassis').data.robot.length,15.75);
       assert.equal(kept.setups.find(s=>s.name==='Second chassis').data.model.id,cad);
       assert.ok(await p.evaluate(name=>folderText('Session robots/Torque models',name).then(t=>t!==null),cad),'The session’s CAD is in the folder.');
+      assert.ok(await p.evaluate(async id=>(await window.deck.simFile('model-read',id)).bytes.length>0,cad),'model:'+cad+' reads from the folder.');
+      assert.ok(await p.evaluate(async()=>(await storedKeys()).includes(window.TorqueWorkspace.id+':export:test-route')),'The export link moved under the folder.');
       // A linked folder: no button in the bar, Change robot folder above Restart opens the same question.
       assert.equal(await tab.count(),0);
       await click('#more');
@@ -268,6 +279,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       await click('#drive-tab');await click('#web-storage-label');await click('#web-folder-change');
       await click('#web-opt-out');await click('#web-opt-confirm');
       await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor();
+      const phoneCad=await p.evaluate(async()=>(await window.deck.simFile('model-save',{name:'Phone CAD.glb',bytes:new Uint8Array([5,6,7,8])})).id);
       await click('#manage-robots');
       await click('#add-saved-robot');await p.fill('#robot-name','Phone address');await click('#save-robot');
       await prompt.locator('h2').filter({hasText:'Where should Torque save your robots?'}).waitFor();
@@ -282,6 +294,8 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       await p.waitForFunction(()=>window.deck&&!window.TorqueTemporary&&!window.TorqueWorkspace);
       await p.locator('#settings-view:visible').waitFor();
       await p.locator('#robot-list').getByText('Phone address',{exact:true}).first().waitFor();
+      assert.ok((await p.evaluate(()=>storedKeys())).includes('model:'+phoneCad),'The session’s model is in this browser.');
+      assert.deepEqual(await p.evaluate(async id=>Array.from((await window.deck.simFile('model-read',id)).bytes),phoneCad),[5,6,7,8]);
       assert.equal(await tab.count(),0);
       await ctx.close();
     }finally{fs.rmSync(second,{force:true,recursive:true,maxRetries:5});}

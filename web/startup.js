@@ -231,8 +231,13 @@ function setupFolderPrompt(){
     await onlyTab();
     window.TorqueSaveNow?.();
     // A move that stopped part-way may have left its autosave there: the start screen offers to restore it.
-    const folder=await carryToFolder(dir,{seed:temporary?.storage||localStorage,asset:window.TorqueBrowserAsset},carried)
-      .catch(e=>{carried=dir;carriedId=undefined;throw e;});
+    let folder;
+    try{folder=await carryToFolder(dir,{seed:temporary?.storage||localStorage,asset:window.TorqueBrowserAsset},carried);}
+    catch(e){
+      // This page's own only once Torque wrote there; a failure before any write leaves it as it was.
+      if(await holdsRobots(dir).catch(()=>false)){carried=dir;carriedId=undefined;}
+      throw e;
+    }
     if(folder==='ours')return finish({dir},carriedId);
     if(!folder)return taken(dir);
     carried=dir;carriedId=folder.id;

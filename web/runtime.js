@@ -297,7 +297,7 @@ async function hold(task){holds++;try{return await task();}finally{if(!--holds)l
 const LINK_SAID={true:'Torque put its Wi-Fi link on this robot, so it connects over the robot’s Wi-Fi too. The Robot Controller app restarted.',
   undone:'Torque couldn’t put its Wi-Fi link in this robot’s OnBot Java, so it put the robot’s code back as it was. Your op modes are as they were.',
   rebuild:'Torque couldn’t finish putting its Wi-Fi link on this robot. Join the robot’s Wi-Fi, open Program & Manage from the Driver Station’s menu in Drive, then OnBot Java, and press Build so your op modes are on the robot.',
-  theirs:'This robot’s OnBot Java has a file of yours called TorqueLink.java, so Torque didn’t add its Wi-Fi link. Rename that file in OnBot Java if you want Torque to connect over the robot’s Wi-Fi.',
+  theirs:'This robot’s OnBot Java has a file of yours called TorqueLink.java, so Torque didn’t add its Wi-Fi link. To let Torque connect over the robot’s Wi-Fi, rename that file and the class inside it in OnBot Java.',
   broken:'OnBot Java on this robot doesn’t build. Join the robot’s Wi-Fi, open Program & Manage from the Driver Station’s menu in Drive, then OnBot Java, and press Build so your op modes are on the robot.'};
 const HUB_HOSTS=['192.168.43.1','192.168.49.1'];
 // What detect() says about the cable, and what the hub watch pushes as its status: the open hub first, else the first this site may

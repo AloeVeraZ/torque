@@ -39,7 +39,7 @@ async function ping(host,ms=700){
 }
 const oldLink=()=>`Torque's Wi-Fi link on this robot is older than this website. ${plugIn()} and Torque updates it by itself.`;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-// Until busy() is false (a STOP still waiting or on its way), 1 s at most, so closing a link never aborts its own STOP.
+// Until busy() is false (a STOP on its way), 1 s at most, so closing a link never aborts its own STOP.
 const drained=async busy=>{for(const end=Date.now()+1000;busy()&&Date.now()<end;)await sleep(20);};
 // The page going away: what each open link still has to send is posted at once, with keepalive, beside any post still out, and so is
 // anything sent after. shortcut: such a post can overtake one still out; fine for Robocol packets and Torque Debug's whole lines.
@@ -102,7 +102,8 @@ function open(host){
       send(bytes){if(closed)return;out.push(bytes);if(leaving)rush();else flush();},
       onPacket(fn){listeners.add(fn);return ()=>listeners.delete(fn);},
       onClose(fn){if(closed)fn();else ends.add(fn);},
-      async close(){await drained(()=>!closed&&(out.length||carrying));end();}
+      // What is queued (a STOP) is posted now, so it never waits behind a post still out; only posts on their way are waited for.
+      async close(){rush();await drained(()=>!closed&&carrying);end();}
     };
   }
   // Torque Debug's port through the helper's /torque/debug, the same shape as web/usb.js tcp. THIS CAN MOVE THE ROBOT: Torque Debug runs
@@ -144,7 +145,7 @@ function open(host){
       async write(bytes){if(closed)return false;out.push(bytes);if(leaving)rush();else flush();return true;},
       onData(fn){heard.add(fn);const was=early;early=[];for(const b of was)fn(b);return ()=>heard.delete(fn);},
       onClose(fn){if(closed)fn();else ends.add(fn);},
-      async close(){await drained(()=>!closed&&(out.length||sending));end();}
+      async close(){rush();await drained(()=>!closed&&sending);end();}
     };
   }
   return {kind:'wifi',host,id:'wifi:'+host,http,robocol,tcp};

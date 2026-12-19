@@ -236,6 +236,17 @@ test('closing a link waits for its STOP to be answered (1 s at most) before it a
   const stuck=await W.open('192.168.43.1').robocol();stuck.send(Uint8Array.from([9]));const t0=Date.now();await stuck.close();assert.ok(Date.now()-t0<1300);
 });
 
+test('a STOP queued behind a send that is still out after 1 s still leaves when the link closes',async t=>{
+  const W=await fresh(),calls=hanging(),link=await W.open('192.168.43.1').robocol();t.after(()=>link.close());await wait(5);
+  link.send(Uint8Array.from([1]));link.send(Uint8Array.from([2]));const n=calls.length;
+  await link.close();
+  assert.deepEqual(bodies(calls,n),[[0,1,2]],'the STOP is posted, not dropped with the post that never answered');
+  const again=hanging(),debug=await W.open('192.168.43.1').tcp(20886);t.after(()=>debug.close());await wait(5);
+  debug.write(new TextEncoder().encode('P\n'));await wait(1);debug.write(new TextEncoder().encode('X\n'));const m=again.length;
+  await debug.close();
+  assert.deepEqual(bodies(again,m).filter(b=>b.length).map(b=>String.fromCharCode(...b)),['X\n'],'Torque Debug\'s X too (beside its polls)');
+});
+
 test('a duplicated tab, which copies the station name, is refused while another tab is connected to that robot',async t=>{
   // A Web Lock as the browser keeps it: let go only once the holder's promise has settled, a moment later.
   const held=new Set(),asked=[];

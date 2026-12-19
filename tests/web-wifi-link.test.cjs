@@ -12,9 +12,10 @@ function bundle(){
     globalName:'link',platform:'browser',target:'es2022',loader:{'.java':'text'},plugins:[wire]}).then(r=>r.outputFiles[0].text);
 }
 const SOURCE=fs.readFileSync(path.join(__dirname,'../src/onbot/TorqueLink.java'),'utf8');
-// Links Torque put on hubs before its file had a mark, as git holds them: v1 (898fda8), v2 (970c9e3) and v3 (affa58e).
-const blob=id=>{try{return require('node:child_process').execFileSync('git',['cat-file','blob',id],{cwd:__dirname,encoding:'utf8',stdio:['ignore','pipe','ignore']});}catch{return null;}};
-const V1=blob('036beb92902066acb08ab7e2833b7371044a9342'),V2=blob('686615605502e286f0d1ce7819ee2cd2c7d7928b'),V3=blob('2aec5d721d59b9eb16c5eb323d4a3cc23249f4a7');
+// Links Torque put on hubs before its file had a mark, byte for byte from git: v1 (898fda8), v2 (970c9e3) and v3 (affa58e). Kept as
+// fixtures, since a checkout of one commit (CI) has no history to read them from.
+const old=v=>fs.readFileSync(path.join(__dirname,`fixtures/torque-link-v${v}.java`),'utf8');
+const V1=old(1),V2=old(2),V3=old(3);
 const TEAM='package org.firstinspires.ftc.teamcode;\npublic class TorqueLink extends LinearOpMode { /* the team’s own */ }\n';
 // A hub's web server and shell as OnBot Java and the Robot Controller app answer them.
 function hub(serial,{helper=false,version=3,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0,startRefused=0,linkBuilt=false}={}){
@@ -43,7 +44,7 @@ function hub(serial,{helper=false,version=3,teamFails=false,running=[false],buil
 // Each load is a fresh module, so "once per hub per visit" starts over; the 1 s build poll runs at once.
 async function load(){const vm=require('node:vm'),ctx={console:{warn(){}},setTimeout:f=>setTimeout(f,0)};
   vm.createContext(ctx);vm.runInContext(await bundle()+';globalThis.link=link;',ctx);return ctx.link;}
-const linkTest=(name,fn)=>test(name,{skip:!fs.existsSync(path.join(deps,'esbuild'))?'Build simulation dependencies first.':!V1||!V2||!V3?'git does not have the older links here.':false},fn);
+const linkTest=(name,fn)=>test(name,{skip:!fs.existsSync(path.join(deps,'esbuild'))?'Build simulation dependencies first.':false},fn);
 const put=(h,text)=>h.http('POST','/java/file/save?f=/src/TorqueLink.java','data='+encodeURIComponent(text));
 
 linkTest('a hub without the link gets it, built, then the Robot Controller app restarts',async()=>{
