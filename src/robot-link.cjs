@@ -13,51 +13,18 @@
 //  - Runs the guided check TeleOp when the person asks (runCheck). It never starts the autonomous.
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),net=require('node:net'),{createHash}=require('node:crypto');
 const CalibrationHistory=require('../ui/calibration-history.js');
-const Robocol=require('../ui/ftc/robocol.js'),Own=require('../ui/ftc/torque-own.js'),RobotConfig=require('../ui/ftc/robot-config.js'),{FtcSocket}=require('./ftc.cjs');
+const Wire=require('../ui/ftc/robot-wire.js'),Own=require('../ui/ftc/torque-own.js'),RobotConfig=require('../ui/ftc/robot-config.js'),{FtcSocket}=require('./ftc.cjs');
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 // A robot address: an IP address or a host name, nothing else (no scheme, port or path).
 function checkHost(host){const h=String(host||'').trim();if(!net.isIP(h)&&!/^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\.)*[A-Za-z0-9-]{1,63}$/.test(h))throw Error('Enter the robot address, such as 192.168.43.1.');return h;}
 
-// ---- a Driver Station session, over Robocol
-// Connects as a Driver Station, runs task, then disconnects. ask(command, extra) sends a command and waits for the
-// robot's next <command>_RESP; until(test) waits for the station's state to pass test; sent(command) waits until the
-// robot has acknowledged a command.
-async function session(host,task,{timeout=8000,socket=null}={}){
-  host=checkHost(host);
-  let link=socket;if(!link){try{link=await new FtcSocket(host).open();}catch(e){throw Error(/in use/.test(e.message)?'Another FTC Driver Station on this computer is using the robot connection. Close the robot in Drive (or the other app) and try again.':e.message);}}
-  const ds=new Robocol.DriverStation({send:bytes=>link.send(bytes)}),off=link.onPacket(bytes=>ds.receive(bytes)),answers=new Map(),waiters=[];
-  ds.on('command',c=>{answers.set(c.name,c.extra);for(const w of [...waiters])if(w.name===c.name){waiters.splice(waiters.indexOf(w),1);w.done(c.extra);}});
-  const answer=(name,ms=timeout)=>answers.has(name)?Promise.resolve(answers.get(name)):new Promise((done,fail)=>{const w={name,done:v=>{clearTimeout(t);done(v);}},t=setTimeout(()=>{waiters.splice(waiters.indexOf(w),1);fail(Error(`The robot did not answer ${name}.`));},ms);waiters.push(w);});
-  const ask=(name,extra='',ms=timeout)=>{answers.delete(name+'_RESP');ds.command(name,extra);return answer(name+'_RESP',ms);};
-  const until=(test,ms,message)=>new Promise((done,fail)=>{if(test(ds.state))return done(ds.state);const stop=ds.on('state',s=>{if(test(s)){clearTimeout(t);stop();done(s);}}),t=setTimeout(()=>{stop();fail(Error(message));},ms);});
-  const sent=(command,ms=timeout)=>new Promise((done,fail)=>{const began=Date.now(),end=error=>{clearInterval(t);stop();error?fail(error):done();};
-    const stop=ds.on('command-failed',c=>{if(c===command)end(Error(`The robot did not take ${command.name}.`));});
-    // A command the station gave up on (the link dropped, or there was no robot to ask) has left its list too: that is not the robot taking it.
-    const t=setInterval(()=>{if(command.failed)end(Error(`The robot did not take ${command.name}.`));else if(!ds.pending.includes(command))end();else if(Date.now()-began>ms)end(Error(`The robot did not take ${command.name}.`));},20);
-    if(command.failed)end(Error(`The robot did not take ${command.name}.`));});
-  let live=false,over=false;
-  try{
-    ds.start();
-    const reached=s=>['connected','rejected','incompatible'].includes(s.connection);
-    const answered=until(reached,host==='usb'?Math.max(timeout,usbCrowdCheck.floor):timeout,host==='usb'?'The Robot Controller app on the Control Hub did not answer over the USB cable. Restart the robot, then try again.':`No FTC robot answered at ${host}. Join the robot's Wi-Fi and check the Robot Controller app is running.`);
-    // Over the cable the relay passes one station at a time. A station left connected that nothing uses any more keeps that
-    // place, and this one waits behind it hearing nothing. If the hub shows another station ahead of this one, the relay is
-    // restarted, which drops every station; the caller opens a new link and tries again (USB_RELAY_RESTARTED).
-    const crowded=host==='usb'?(async()=>{await delay(usbCrowdCheck.after);const fine=()=>over||reached(ds.state)||usbLive>0;if(fine()||!await usbCrowdCheck.crowded()||fine())return answered;
-      await usbCrowdCheck.restart();throw Object.assign(Error('Another link was holding the USB cable. Torque restarted its USB link to the Control Hub. Try again.'),{code:'USB_RELAY_RESTARTED'});})():null;
-    if(crowded)answered.catch(()=>{});
-    const s=await (crowded?Promise.race([answered,crowded]):answered);
-    const refused='Another Driver Station is connected to this robot. Disconnect it, then try again.';let s2=s,tookOver=false;
-    // USB comes first: the robot is taken from the station on its Wi-Fi (usbTakeOver), with this one asking all the way through the restart.
-    if(s.connection==='rejected'&&host==='usb'&&usbPriority.on&&Date.now()-usbPriority.at>usbPriority.every){usbPriority.at=Date.now();const fast=setInterval(()=>ds.discover(),50);
-      try{await usbPriority.take();s2=await until(x=>['connected','incompatible'].includes(x.connection),usbPriority.wait,refused);tookOver=true;}finally{clearInterval(fast);}}
-    if(s2.connection==='rejected')throw Error(refused);
-    if(s2.connection==='incompatible')throw Error(`This robot runs an FTC SDK older than this app supports (Robocol ${s2.robot?.robocol}).`);
-    // While a session of this app is connected over the cable, a second station on the hub is not a stale one to drop.
-    if(host==='usb'){usbLive++;live=true;}
-    return await task({ds,ask,answer,until,sent,host,tookOver});
-  }finally{over=true;if(live)usbLive--;ds.stop();off();if(!socket)await link.close();}
-}
+// ---- a Driver Station session, over Robocol (ui/ftc/robot-wire.js), carried by this computer's own sockets
+// The robot at host as a carrier: Robocol through FtcSocket (UDP, or the USB relay for 'usb'), its web server through rcAt and request.
+const usbHooks={get floor(){return usbCrowdCheck.floor;},get after(){return usbCrowdCheck.after;},crowded:()=>usbCrowdCheck.crowded(),restartRelay:()=>usbCrowdCheck.restart(),get priority(){return usbPriority;}};
+const carrierOf=host=>({kind:String(host??'').trim()==='usb'?'usb':'wifi',get host(){return checkHost(host);},get hooks(){return this.kind==='usb'?usbHooks:undefined;},
+  http:async(method,route,body,options)=>{const at=await rcAt(host);return request(at.host,method,route,body,{...options,port:at.port});},
+  robocol:async()=>{try{return await new FtcSocket(checkHost(host)).open();}catch(e){throw Error(/in use/.test(e.message)?'Another FTC Driver Station on this computer is using the robot connection. Close the robot in Drive (or the other app) and try again.':e.message);}}});
+const session=async(host,task,options)=>Wire.session(carrierOf(host),task,options);
 // The cable is the priority way to use the robot. A Robot Controller holds one Driver Station and refuses the rest, and nothing a
 // second station sends makes it let go; but it takes the first one that asks after it starts. So when a station on the robot's
 // Wi-Fi (a Driver Hub left on) has it, the Robot Controller app is restarted over ADB, as Restart Robot does plus a few seconds,
@@ -67,14 +34,7 @@ async function session(host,task,{timeout=8000,socket=null}={}){
 const RC_PACKAGE='com.qualcomm.ftcrobotcontroller',RC_START=RC_PACKAGE+'/org.firstinspires.ftc.robotcontroller.internal.PermissionValidatorWrapper';
 const usbPriority={on:false,at:0,every:60000,wait:75000,take:()=>usbTakeOver()};
 async function usbTakeOver({run}={}){const {serial}=await usbForward({run}),sh=cmd=>adb(['-s',serial,'shell',cmd],{run});await sh('am force-stop '+RC_PACKAGE);await sh('am start -n '+RC_START).catch(()=>{});}
-const configFile=name=>({name,resourceId:0,location:'LOCAL_STORAGE',isDirty:false});
-// The saved configurations (RobotConfigFile entries) and the active one's name.
-async function configurations({ask,until},timeout){
-  const list=JSON.parse(await ask('CMD_REQUEST_CONFIGURATIONS')),files=Array.isArray(list)?list.filter(c=>c&&typeof c.name==='string'):[];
-  // On connecting the station asks for the op modes and the active configuration.
-  const active=(await until(s=>s.activeConfig,timeout,'The robot did not say which configuration is active.')).activeConfig.name;
-  return {files,active};
-}
+const configFile=name=>({name,resourceId:0,location:'LOCAL_STORAGE',isDirty:false}),configurations=Wire.configurations;
 // The robot's hubs: each hub portal's serial number ("(embedded)" for a Control Hub's own board) and the hubs behind it.
 // IMUs the scan answers UNKNOWN come from the robot's web server (RobotConfig.withImus).
 async function scanHubs(ask,host){
@@ -86,11 +46,7 @@ async function scanHubs(ask,host){
 // Where the Robot Controller's web server is: through ADB's forward over the cable ('usb'), else port 8080 at the address.
 const rcAt=async host=>host==='usb'?{host:'127.0.0.1',port:(await usbForward()).port}:{host:checkHost(host),port:8080};
 // The Robot Controller's own details from its web server (/js/rcInfo.json), over the cable ('usb') or at an address; null when it cannot be read.
-async function rcInfo(host,{timeout=4000}={}){
-  try{const at=await rcAt(host);
-    const r=await request(at.host,'GET','/js/rcInfo.json',undefined,{port:at.port,timeout}),info=r.status===200?JSON.parse(r.text):null;
-    return info&&typeof info==='object'?info:null;}catch{return null;}
-}
+const rcInfo=(host,options)=>Wire.rcInfo(carrierOf(host),options);
 // Changes a Control Hub's own Wi-Fi as Program & Manage → Manage does (POST /changeNetworkSettings): its name, which is also its
 // network's (2 to 32 characters, no spaces), a new password (8 to 63 characters; none keeps the one it has) and a channel by its
 // name in rcInfo's availableChannels. The hub's Wi-Fi restarts with them, so over Wi-Fi the answer may never come: that counts as sent.
@@ -105,21 +61,15 @@ async function rcNetworkSettings(host,{name,password='',channel=''}={}){
   return {sent:true};
 }
 // The hubs the Robot Controller's web server lists (revHubNamesAndVersions); none when it cannot be read.
-async function rcHubs(host){const hubs=(await rcInfo(host))?.revHubNamesAndVersions;return Array.isArray(hubs)?hubs:[];}
+const rcHubs=host=>Wire.rcHubs(carrierOf(host));
 // The robot's own Wi-Fi as its Robot Controller gives it: the network's name, the robot's name, and key, a fingerprint of the
 // network's name and password together. Two links reach the same robot when their keys match; the password is not in what this returns.
 function wifiOf(info){const text=v=>typeof v==='string'?v:'',name=text(info?.deviceName),ssid=text(info?.networkName)||name;
   return ssid?{ssid,name:name||ssid,key:text(info.passphrase)?createHash('sha256').update(`${ssid}\0${info.passphrase}`).digest('hex'):null}:null;}
 const rcWifi=async(host,options)=>wifiOf(await rcInfo(host,options));
 
-// Every hub on the robot right now, from the robot itself: no configuration read, nothing started, nothing changed.
-// Configure Robot's Scan, exactly: what answers on the wire now. A hub the robot has open but that does not answer is not
-// counted; its web server only corrects a product number the scan failed to read.
-// live: the web server's list when already read. onProgress({portals, others}): after each answer, to show it at once.
-const scanDevices=(host,{timeout=8000,socket=null,live=null,onProgress}={})=>session(host,async link=>{const [scan,open]=await Promise.all([link.ask('CMD_SCAN','',20000),live||rcHubs(host)]),portals=[],others=RobotConfig.otherUsb(scan);
-  const result=list=>{const found=RobotConfig.withLiveHubs(list,open,{add:false}).filter(p=>p.modules.length);return {portals:RobotConfig.unknownImus(found)?RobotConfig.withImus(found,open):found,others};};
-  for(const serial of RobotConfig.lynxSerials(scan)){const i=portals.length;portals.push(await RobotConfig.discover(()=>link.ask('CMD_DISCOVER_LYNX_MODULES',serial,20000),{expect:open.filter(h=>h?.parentSerial===serial).map(h=>h.moduleAddress),onAnswer:p=>{const so=[...portals];so[i]=p;onProgress?.(result(so));}}));}
-  return result(portals);},{timeout:Math.max(timeout,8000),socket});
+// Every hub on the robot right now, as Configure Robot's Scan finds it (robot-wire.js scanDevices).
+const scanDevices=async(host,options)=>Wire.scanDevices(carrierOf(host),options);
 const scanRobot=(host,{timeout=8000,socket=null}={})=>session(host,link=>scanHubs(link.ask,host),{timeout:Math.max(timeout,8000),socket});
 // ---- the robot configuration
 // The active configuration's devices and hubs. scan: also scan the robot's hubs (portals), to add devices or to make
@@ -133,54 +83,20 @@ async function readRobot(host,{timeout=8000,socket=null,scan=false}={}){
     return {robot:ds.state.robot,configurations:names,active:{name:active.name,dirty:!!active.isDirty},xml,...parsed,opModes:ds.state.opModes,...extra};
   },{timeout,socket});
 }
-// Saves xml as a new configuration and makes it active (the robot announces it), reads it back, then restarts the robot
-// so its hardware map is built from it. A name the robot already has is refused.
-async function writeConfiguration(host,{name,xml,replace=false}={},{timeout=8000,socket=null,restart=true}={}){
-  if(!RobotConfig.validName(name))throw Error('A configuration name has letters, digits, spaces, - and _ only (up to 40).');
-  // A Robocol command carries at most 64 KB.
-  if(typeof xml!=='string'||Buffer.byteLength(xml)>60000)throw Error('That is not a robot configuration the robot can take.');
-  const devices=RobotConfig.parse(xml).devices;if(xml.includes(';'))throw Error('The robot cannot take a configuration with a ; in it.');
-  return session(host,async link=>{
-    const {ds,ask,until,sent}=link,{files}=await configurations(link,timeout);
-    if(!replace&&files.some(c=>c.name.toLowerCase()===name.toLowerCase()))throw Error(`The robot already has a configuration named “${name}”. Torque never replaces one.`);
-    await sent(ds.command('CMD_SAVE_CONFIGURATION',`${JSON.stringify(configFile(name))};${xml}`));
-    await until(s=>s.activeConfig?.name===name,15000,`The robot did not save “${name}”. Check the Robot Controller app, then try again.`);
-    const saved=RobotConfig.parse(await ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name)))).devices;
-    if(saved.length!==devices.length||devices.some(d=>!saved.some(s=>s.name===d.name&&s.tag===d.tag&&s.port===d.port&&s.bus===d.bus)))throw Error(`The robot saved “${name}” differently from what was sent. Check it in Configure Robot.`);
-    if(restart)await sent(ds.restartRobot());
-    return {name,devices:saved.length,restarted:restart};
-  },{timeout,socket});
-}
+// Saves xml as a new configuration, makes it active and restarts the robot (robot-wire.js). WRITES ON ROBOT.
+const writeConfiguration=async(host,config,options)=>Wire.writeConfiguration(carrierOf(host),config,options);
 
-// Every configuration the robot keeps, read as Configure Robot lists them: {configurations, active, files: {name: xml}}. deviceName: the robot's name, from its web server, when it says.
-async function readConfigurations(host,{timeout=8000,socket=null}={}){
-  return session(host,async link=>{const {ask}=link,{files,active}=await configurations(link,timeout),out={};
-    for(const f of files.slice(0,24)){try{const xml=await ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(f.name)));if(/<Robot\b/.test(xml))out[f.name]=xml;}catch{}}
-    const deviceName=host==='usb'?null:await rcDeviceName(host);return {source:'wifi',host,configurations:Object.keys(out),active:{name:active},files:out,...(deviceName?{deviceName}:{})};},{timeout,socket});}
-const rcDeviceName=async host=>{const name=(await rcInfo(host))?.deviceName;return typeof name==='string'&&name?name:null;};
+const readConfigurations=async(host,options)=>Wire.readConfigurations(carrierOf(host),options);
 // A configuration's wiring notes are a comment in its file, and the robot sends configurations without comments, so over Wi-Fi they cannot be read and a write would take them out of the file.
 // What the cable reads is kept on this computer (store: {get(robot, name), set(robot, name, notes)}), and what Wi-Fi reads gets it back. Notes this computer has never seen cannot come back.
 function notesThrough(read,store){const robot=read?.deviceName;if(!robot||!read.files)return read;
   for(const [name,xml] of Object.entries(read.files)){const own=RobotConfig.notesOf(xml);if(Object.keys(own).length){store.set(robot,name,own);continue;}
     if(read.source!=='wifi')continue;const kept=store.get(robot,name);if(kept&&Object.keys(kept).length)read.files[name]=RobotConfig.withNotes(xml,kept);}
   return read;}
-// Makes a saved configuration the active one, as the Driver Station's Configure Robot does, then restarts the robot so
-// its hardware map is built from it.
-async function activateConfiguration(host,name,{timeout=8000,socket=null,restart=true}={}){
-  return session(host,async link=>{const {ds,until,sent}=link,{files}=await configurations(link,timeout);if(!files.some(c=>c.name===name))throw Error(`The robot has no configuration named “${name}”.`);
-    await sent(ds.command('CMD_ACTIVATE_CONFIGURATION',JSON.stringify(configFile(name))));await until(s=>s.activeConfig?.name===name,15000,`The robot did not make “${name}” active.`);
-    if(restart)await sent(ds.restartRobot());return {name,restarted:restart};},{timeout,socket});}
-
-// Deletes a saved configuration, as the Driver Station's Configure Robot does.
-async function deleteConfiguration(host,name,{timeout=8000,socket=null}={}){
-  return session(host,async link=>{const {ds,ask,sent}=link,{files}=await configurations(link,timeout);if(!files.some(c=>c.name===name))throw Error(`The robot has no configuration named “${name}”.`);
-    await sent(ds.command('CMD_DELETE_CONFIGURATION',JSON.stringify(configFile(name))));const left=JSON.parse(await ask('CMD_REQUEST_CONFIGURATIONS'));if(Array.isArray(left)&&left.some(c=>c?.name===name))throw Error(`The robot did not delete “${name}”.`);return {name};},{timeout,socket});}
-// That data really goes both ways with this robot, whichever hub and FTC SDK it has. Each step: {name, ok, detail}.
-async function connectionCheck(host,{timeout=8000,socket=null}={}){
-  return session(host,async({ds,ask,tookOver})=>{const robot=ds.state.robot||{},began=Date.now(),list=JSON.parse(await ask('CMD_REQUEST_CONFIGURATIONS')),ms=Date.now()-began,live=await rcHubs(host);
-    return [...(tookOver?[{name:'USB comes first',ok:true,detail:'A Driver Station on the robot’s Wi-Fi had the robot. Torque restarted the Robot Controller app and took it for the cable; that station now waits its turn.'}]:[]),{name:'Robot Controller app',ok:true,detail:`FTC SDK ${robot.sdk||'unknown'}, Robocol ${robot.robocol??'unknown'}${ds.state.adaptedVersion?' (matched to this robot)':''}`},
-      {name:'Data to and from the robot',ok:true,detail:`${Array.isArray(list)?list.length:0} configuration${Array.isArray(list)&&list.length===1?'':'s'} read in ${ms} ms`},
-      {name:'Robot web server',ok:live.length>0,detail:live.length?`${live.length} hub${live.length===1?'':'s'} open`:'Did not answer. Hubs, sending code and logs may not work until the robot restarts.'}];},{timeout,socket});}
+// Makes a saved configuration active and restarts the robot; deletes one (robot-wire.js). Both WRITE ON ROBOT.
+const activateConfiguration=async(host,name,options)=>Wire.activateConfiguration(carrierOf(host),name,options);
+const deleteConfiguration=async(host,name,options)=>Wire.deleteConfiguration(carrierOf(host),name,options);
+const connectionCheck=async(host,options)=>Wire.connectionCheck(carrierOf(host),options);
 
 // ---- the guided check, run from Deck
 // Runs the check TeleOp as a Driver Station does (INIT, then START once it has initialized) and stays connected while
@@ -609,9 +525,7 @@ function adbPath(){const fsx=require('node:fs');if(process.env.DECK_HEADLESS==='
 const adb=(args,{timeout=10000,run=execFile}={})=>new Promise((resolve,reject)=>run(adbPath(),args,{timeout,maxBuffer:8*1024*1024,windowsHide:true,encoding:'utf8'},(e,out,err)=>e?reject(Object.assign(Error(e.code==='ENOENT'?'Torque could not find its USB tool. Install the REV Hardware Client, which includes it.':(String(err||e.message).trim()||e.message)),{code:e.code})):resolve(String(out))));
 // GET a path of the robot's web server forwarded to this computer's port (it hangs up on a kept-alive request).
 const getLocal=(port,p,timeout=5000)=>new Promise((resolve,reject)=>{const req=http.get({host:'127.0.0.1',port,path:p,timeout,headers:{'User-Agent':'Deck Driver Station','Accept':'*/*','Connection':'close'}},res=>{let body='';res.setEncoding('utf8');res.on('data',c=>body+=c);res.on('end',()=>res.statusCode===200?resolve(body):reject(Error(`HTTP ${res.statusCode}`)));});req.on('timeout',()=>req.destroy(Error('timed out')));req.on('error',reject);});
-// Blocks' hardware names: "frontleftAsDcMotor" is the device "frontleft" as a DcMotor (hub modules left out).
-function blocksHardware(js){const m=/allHardwareIdentifiers\s*=\s*\[([^\]]*)\]/.exec(String(js||''));if(!m)return [];
-  return [...m[1].matchAll(/'((?:\\.|[^'\\])*)'/g)].map(x=>x[1].replace(/\\(.)/g,'$1')).map(id=>{const i=id.lastIndexOf('As');return i>0?{identifier:id,name:id.slice(0,i),type:id.slice(i+2)}:null;}).filter(x=>x&&!/^(REVModule|ServoController|VoltageSensor|MotorController|LynxModule)$/.test(x.type));}
+const blocksHardware=Wire.blocksHardware;
 const usbList=async(run,timeout)=>{const all=(await adb(['devices','-l'],{run,...(timeout?{timeout}:{})})).split(/\r?\n/).slice(1).map(l=>l.trim()).filter(Boolean);return all.filter(l=>!/\bmodel:Driver_Hub\b/.test(l)).map(l=>l.split(/\s+/)).filter(x=>x[0]);};
 // These are measurements only. The installed op mode never watches this folder or executes its contents.
 const TUNING_DIR='/sdcard/FIRST/settings/torque/tuning',TUNING_LIMIT=4*1024*1024;
@@ -774,7 +688,6 @@ async function usbRelayCrowded({run}={}){try{const {serial}=await usbForward({ru
 async function usbRestartRelay({run}={}){stopUsbRelay();try{const {serial}=await usbForward({run});
   await adb(['-s',serial,'shell','for p in /proc/[0-9]*; do [ ${p#/proc/} != $$ ] && grep -q DeckUsbRelay $p/cmdline 2>/dev/null && kill ${p#/proc/}; done; true'],{run,timeout:5000});}catch{}
   for(let i=0;i<20;i++){try{const {serial}=await usbForward({run});if(!/:5195 [0-9A-F:]+ 0A /i.test(await adb(['-s',serial,'shell','cat /proc/net/tcp /proc/net/tcp6 2>/dev/null'],{run})))return;}catch{return;}await delay(100);}}
-let usbLive=0;
 // Tests replace these.
 const usbCrowdCheck={floor:30000,after:4000,crowded:()=>usbRelayCrowded(),restart:()=>usbRestartRelay()};
 function stopUsbRelay(){const child=usbRelayChild;usbRelayChild=null;usbRelaySerial=null;usbRelayOpening=null;if(!child)return;try{child.stdin.end();}catch{}try{child.kill();}catch{}}

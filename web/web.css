@@ -80,7 +80,7 @@
   #web-update {position:relative;flex:none;color:var(--ok)}
   #web-update.ready {color:var(--bad)}
   #web-update.ready::after {content:'';position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--bad-fill)}
-  #web-update svg {width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+  #web-update svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
   @media (any-pointer: coarse) {
     /* Keep iOS from zooming the whole page when an editor gets focus. */
     html {-webkit-text-size-adjust:100%;text-size-adjust:100%}
@@ -89,10 +89,10 @@
     }
   }
   @media (any-pointer: coarse) and (max-width:700px) {
-    /* The shared robot bar moves with the project across the three views. */
-    :is(#calibrate-view,#export-view) .sim-setup-bar {display:grid;grid-template-columns:auto minmax(0,1fr)}
-    :is(#calibrate-view,#export-view) :is(#workspace-title,.sim-setup-actions,#sim-saved) {grid-column:1 / -1}
-    :is(#calibrate-view,#export-view) .sim-setup-current {width:100%}
+    /* The shared robot bar moves with the project across Calibrate, Simulate and Export. */
+    :is(#calibrate-view,#simulation-view,#export-view) .sim-setup-bar {display:grid;grid-template-columns:auto minmax(0,1fr)}
+    :is(#calibrate-view,#simulation-view,#export-view) :is(#workspace-title,.sim-setup-actions,#sim-saved) {grid-column:1 / -1}
+    :is(#calibrate-view,#simulation-view,#export-view) .sim-setup-current {width:100%}
     header > .menu {max-height:calc(100dvh - var(--bar-height) - 8px);overflow-y:auto}
     .menu-sub-wrap :is(.menu-sub,.menu-sub-arrow) {display:none}
   }

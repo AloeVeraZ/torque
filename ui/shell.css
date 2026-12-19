@@ -25,7 +25,7 @@
   header nav .tab.active { background: var(--accent-soft); color: var(--accent-text); }
   #update-ready:not(.has-update) { display: none; }
   @media (min-width: 1181px) {
-    header nav .tab .ui-icon { display: block; width: 16px; height: 16px; }
+    header nav .tab .ui-icon { display: block; }
   }
   @media (max-width: 1120px) {
     .header-right .controller small { display: none; }
@@ -43,6 +43,12 @@
   .network-chip:hover:not(:where([data-touch] *)):not(:disabled), :is(button.controller, .more):hover:not(:where([data-touch] *)):not(:disabled), .network-chip[aria-expanded=true] { background: var(--control); }
   .network-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .network-chip .dot { display: none; }
+  .network-chip .usb-icon, .network-chip[data-usb] .network-icon { display: none; }
+  .network-chip[data-usb] .usb-icon { display: block; width: 18px; height: 18px; }
+  .robot-link { padding: 8px 6px 10px 10px; border-bottom: 1px solid var(--line); }
+  .robot-link h2 { margin: 0; font-size: var(--display-sm); }
+  .robot-link p { margin: 2px 0 0; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .robot-link button { margin-top: 8px; }
   /* Fill bars to the measured signal level. Outline them when Wi-Fi is connected but strength is unavailable. */
   .network-icon { --wifi-off: color-mix(in srgb, var(--text) 24%, transparent); width: 18px; height: 18px; color: var(--text); }
   .network-icon .bar { fill: currentColor; stroke: none; transform-box: fill-box; transform-origin: center bottom; }
@@ -94,7 +100,7 @@
 
   /* A controller slot: a pad, its number, then what is in it. The pad turns green while one is in the slot. */
   button.controller { display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; background: none; text-align: left; }
-  .pad-icon { flex: none; width: 20px; height: 20px; color: var(--quiet); transition: color var(--dur-2) var(--ease); }
+  .pad-icon { flex: none; color: var(--quiet); transition: color var(--dur-2) var(--ease); }
   .controller:has(.dot.live) .pad-icon { color: var(--ok); }
   .controller:has(.dot.error) .pad-icon { color: var(--warn); }
   .controller > span { min-width: 10px; margin-right: 2px; color: var(--text); font: 700 18px/1 var(--font-display); }
@@ -105,8 +111,7 @@
   .controller .dot { display: none; }
   .more { display: inline-grid; place-items: center; min-width: var(--h-lg); height: var(--h-lg); padding: 0; border: 0; background: none; color: var(--muted); }
   .more:hover:not(:where([data-touch] *)):not(:disabled) { color: var(--text); }
-  #more .ui-icon { stroke-width: 2.6; }
-  #theme-cycle svg { display: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  #theme-cycle svg { display: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
   #theme-cycle[data-mode=system] [data-for=system], #theme-cycle[data-mode=light] [data-for=light], #theme-cycle[data-mode=dark] [data-for=dark] { display: block; }
   #theme-cycle svg [data-fill] { fill: currentColor; stroke: none; }
 

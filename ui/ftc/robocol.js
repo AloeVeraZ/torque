@@ -109,7 +109,7 @@ class DriverStation {
     this.timeZone=timeZone||(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';}catch{return 'UTC';}})();
     this.identity={version:VERSION,month:sdk?.month||SDK.month,year:sdk?.year||SDK.year,major:sdk?.major??SDK.major,minor:sdk?.minor??SDK.minor};
     this.pending=[];this.seen=[];this.gamepads={1:null,2:null};this.synthetic={1:0,2:0};this.frames=null;this.lastReceive=0;this.lastHeartbeat=0;this.pings=new Map();
-    this.state={connection:'idle',ping:null,robotState:'UNKNOWN',opModes:[],activeOpMode:STOP_OP_MODE,opModeState:'stopped',pendingAction:null,activeConfig:null,battery:null,rcBattery:null,
+    this.state={connection:'idle',ping:null,robotState:'UNKNOWN',opModes:[],activeOpMode:STOP_OP_MODE,opModeState:'stopped',uiStateAt:0,pendingAction:null,activeConfig:null,battery:null,rcBattery:null,
       telemetry:{lines:[],format:'CLASSIC',updated:0},systemError:'',systemWarning:'',robot:null,streamAvailable:false,adaptedVersion:false};
     this.lastStarted=null;
   }
@@ -212,9 +212,9 @@ class DriverStation {
         const previous=this.state;const stopped=extra===STOP_OP_MODE;
         if(stopped&&previous.activeOpMode!==STOP_OP_MODE&&previous.opModeState==='running'){const ended=this.state.opModes.find(m=>m.name===previous.activeOpMode);this.emit('op-mode-ended',ended||{name:previous.activeOpMode});}
         if(!stopped&&extra!==previous.activeOpMode)this.update({telemetry:{...this.state.telemetry,lines:[],updated:Date.now()}});
-        this.update({activeOpMode:extra,opModeState:stopped?'stopped':'init',pendingAction:null});break;
+        this.update({activeOpMode:extra,opModeState:stopped?'stopped':'init',pendingAction:null,uiStateAt:Date.now()});break;
       }
-      case 'CMD_NOTIFY_RUN_OP_MODE':this.update({activeOpMode:extra,opModeState:extra===STOP_OP_MODE?'stopped':'running',pendingAction:null});break;
+      case 'CMD_NOTIFY_RUN_OP_MODE':this.update({activeOpMode:extra,opModeState:extra===STOP_OP_MODE?'stopped':'running',pendingAction:null,uiStateAt:Date.now()});break;
       case 'CMD_NOTIFY_ROBOT_STATE':this.update({robotState:robotStateName(Number(extra))});break;
       case 'CMD_SET_TELEM_DISPL_FORMAT':if(['CLASSIC','MONOSPACE','HTML'].includes(extra))this.update({telemetry:{...this.state.telemetry,format:extra}});break;
       case 'CMD_SHOW_TOAST':{const t=json(extra,{message:extra});this.emit('toast',{message:String(t?.message??''),duration:Number(t?.duration)||0});break;}

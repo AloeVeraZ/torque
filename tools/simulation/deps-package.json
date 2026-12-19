@@ -5,6 +5,9 @@
   "dependencies": {
     "@dimforge/rapier2d-compat": "0.19.3",
     "@dimforge/rapier3d-deterministic-compat": "0.20.0",
+    "@yume-chan/adb": "2.6.4",
+    "@yume-chan/adb-credential-web": "2.1.0",
+    "@yume-chan/adb-daemon-webusb": "2.3.2",
     "clipper-lib": "6.4.2",
     "dijkstrajs": "1.0.3",
     "esbuild": "0.25.12",

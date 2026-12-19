@@ -449,7 +449,7 @@ public class MyAuto implements DeckAutonomous {
   const exportSubs=(tab,label,subs)=>`<div class="segmented cal-cam-tabs export-subtabs" role="tablist" aria-label="${label}">${subs.map(([k,name],i)=>`<button type="button" role="tab" id="export-${tab}-tab-${k}" aria-controls="export-${tab}-pane-${k}" data-export-sub="${tab}:${k}" aria-selected="${i===0}"${i?' tabindex="-1"':''}>${name}</button>`).join('')}</div>`;
   const exportPane=(tab,k,inner,hidden)=>`<div id="export-${tab}-pane-${k}" class="export-pane" role="tabpanel" aria-labelledby="export-${tab}-tab-${k}" data-export-pane="${tab}:${k}"${hidden?' hidden':''}>${inner}</div>`;
   if(exportRoot)exportRoot.innerHTML=`<div class="cal-page">${exportFlow}<p id="export-link" class="notice export-link" role="status"></p>
-    <div id="export-panel-auto" role="tabpanel" aria-labelledby="export-tab-auto" data-export-panel="auto"><div class="cal-field at-pick" hidden><label for="at-route-pick">Route</label><select id="at-route-pick"></select></div>${exportSubs('auto','Autonomous',[['send',api.web?'Review route':'Send to robot'],['files','Save to a file']])}
+    <div id="export-panel-auto" role="tabpanel" aria-labelledby="export-tab-auto" data-export-panel="auto"><div class="export-bar">${exportSubs('auto','Autonomous',[['send',api.web?'Review route':'Send to robot'],['files','Save to a file']])}<div class="cal-field at-pick" hidden><label for="at-route-pick">Route</label><select id="at-route-pick"></select></div></div>
       ${exportPane('auto','send','<div id="export-auto" class="rt at"></div>')}
       ${exportPane('auto','files','<section class="cal-card export-card" id="sim-export-files" aria-label="Save the autonomous to a file"><div id="export-auto-files"></div><div class="sim-format-grid" id="sim-export-recommended"></div><details id="sim-export-formats" class="sim-fold"><summary>More formats and file options</summary></details></section>',true)}</div>
     <div id="export-panel-teleop" role="tabpanel" aria-labelledby="export-tab-teleop" data-export-panel="teleop" hidden>${exportSubs('teleop','TeleOp',[['controls',api.web?'Controls and code':'Controls and sending'],['files','Save to a file']])}
@@ -1725,7 +1725,7 @@ public class MyAuto implements DeckAutonomous {
   // so anything started before that can tell, and neither its late answer nor its late error reaches the screen.
   let hubLive=null,setupGen=0,robotSending=0;const HUB_UNPLUGGED='The Control Hub was unplugged. Plug it back in and try again.';
   function detectLink(){if(!native||!api.robotLink)return Promise.resolve();if(link.looking)return link.looking;link.at=Date.now();
-    link.looking=(async()=>{try{const d=await api.robotLink('detect');link.usb=hubLive?.status??d.usb;link.wifi=d.wifi;}catch(e){link.usb=hubLive?.status??{found:false,message:e.message};link.wifi=null;}finally{link.looking=null;exportLink();mechanismsPanel();robotPanel();}})();return link.looking;}
+    link.looking=(async()=>{try{const d=await api.robotLink('detect');link.usb=hubLive?.status??d.usb;link.wifi=d.wifi;}catch(e){link.usb=hubLive?.status??{found:false,message:e.message};link.wifi=null;}finally{link.looking=null;exportLink();mechanismsPanel();robotPanel();linkSay();}})();return link.looking;}
   // Export's one line about the robot, above every step: which robot its Send to robot buttons reach and how, or why there is none.
   // Kept current on every page (calRender, hubLinkFollow), so it is right the moment Export opens.
   function exportLink(){const el=$('#export-link');if(!el)return;const wifi=link.wifi,usb=link.usb;let say,conn,read;
@@ -2369,7 +2369,19 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const changedAvailability=!!setupConn!==!!next;
     setupConn=next;
     if(changedAvailability&&setupShown)setupSteps();
+    linkSay();
   }
+  // The bar's connection button (ui/app.js) says on every page how Torque reaches the robot: this connection, else what the last look found.
+  // watching: the desktop knows only while a page that uses the robot watches. read: Torque has read this robot, not only seen it.
+  let linkSaid='';
+  function linkSay(){let detail;try{const conn=setupConn,read=setupRobot?.id===conn?.id?setupRead:null,m=link.usb?.message;
+      // A MotionModule is found over Wi-Fi, never on the cable, and finding it is all its connection needs.
+      const mm=project.controller==='motionmodule';
+      detail={watching:!!setupTimer,conn:conn&&{host:conn.host,serial:conn.serial||'',ssid:conn.ssid||''},read:mm?!!conn?.mm:!!read,name:mm?conn?.name||'':read?.deviceName||link.wifi?.name||'',
+        usb:{found:!mm&&!!link.usb?.found},message:mm?(api.web?'Open the MotionModule dashboard from Setup → MotionModule. The website doesn’t connect to it.':'No MotionModule found. Join the Wi-Fi the MotionModule is on, or its own hotspot, with it switched on.'):m&&!/Not plugged|^Command failed: .* devices -l/.test(m)?m:HUB_PLUG};}
+    catch{return;} // before Setup's state exists: nothing to say yet
+    const said=JSON.stringify(detail);if(said===linkSaid)return;linkSaid=said;
+    document.dispatchEvent(new CustomEvent('torque-robot-link',{detail}));}
   let setupShown=false,setupGone=0,setupRead=null,setupRobot=null,setupConn=null,setupTried=null,setupBusy=false,setupTimer=null,hubTest=null,configEditor=null,setupChecking=null,setupAutoFor=null,setupAutoTries=0,setupAgain=0;
   // What the last Scan found on the Control Hub's USB (a webcam, a Limelight), kept with the setup. Over the USB-C cable Torque reads the hub's ports itself as well, and .devices is
   // what is on them now (DeckUsbKinds.classifyAll, undefined until read; Wi-Fi never has it). Setup, Configure and Camera all read this, so they cannot disagree; null when no hub is
@@ -2430,7 +2442,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     try{setupPlug('Control Hub found. Reading what is connected…',true);setupNote('');
       const read=conn.host==='usb'?await api.robotLink('read-usb'):await api.robotLink('read-all',{host:conn.host});if(gen!==setupGen)return;
       const name=read.active?.name||read.configurations[0],xml=name?read.files?.[name]:null,config=xml?RobotConfig.parse(xml):{devices:[],hubs:[]},had=setupRobot?.id===conn.id?setupRobot:null;
-      setupRead=read;setupRobot={id:conn.id,serial:read.serial||conn.host,configured:config.hubs.map(h=>h.address),...(had?.scanned?{portals:had.portals,scanned:had.scanned,hubsKey:had.hubsKey}:{})};
+      setupRead=read;setupRobot={id:conn.id,serial:read.serial||conn.host,configured:config.hubs.map(h=>h.address),...(had?.scanned?{portals:had.portals,scanned:had.scanned,hubsKey:had.hubsKey}:{})};linkSay();
       useHubConfig(window.DeckHubSetup.withScan(config,had?.portals),{name:name||'no configuration',...(read.serial?{serial:read.serial}:{}),guessed:!!read.active?.guessed,background:true},'#rs-matched',document.createElement('ul'));
       if(!name)setupNote('The robot has no configuration yet. Press New configuration to make one from what Scan finds.');
       setupPlug(`Control Hub ${setupRobot.serial} connected over ${conn.host==='usb'?'USB-C':'Wi-Fi'}.`,true);
@@ -2524,7 +2536,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Each look: one at a time, and a change that came while asking asks again. Wi-Fi has nothing to push, so a timer keeps this going;
   // with the USB watch up, none of it runs ADB. Where the watch is down, a hub that stops answering gets one chance to come back.
   let hubAsking=false,hubAskAgain=false,hubNudged;
-  async function setupWatch(){const watched=()=>setupShown||calibrating||active||exporting;if(!watched()||setupBusy||!native||!api.robotLink)return;if(project.controller==='motionmodule')return mmWatch();if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
+  async function setupWatch(){const watched=()=>robotPage()||!!api.web;if(api.web&&document.hidden)return;
+    // Connect USB on Drive opens the hub; off the pages that use it, the website lets go again so other apps can have it.
+    if(api.web&&!robotPage())void api.robotLink('usb-watch',{on:false}).catch(()=>{});if(!watched()||setupBusy||!native||!api.robotLink)return;if(project.controller==='motionmodule')return mmWatch();if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
     if(hubAskAgain){hubAskAgain=false;return setupWatch();}if(!watched()||setupBusy||project.controller!=='ftc')return;
     // What the watch last pushed is newer than this answer.
     const usb=hubLive?.status??d.usb,pushing=hubLive?.usb||hubLive?.adb?.running;
@@ -2541,7 +2555,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!conn){const wasOn=!!setupConn;setSetupConnection(null);if(wasOn)calRender();setupTried=null;setupAutoFor=null;setupAutoTries=0;setupAgain=0;if(setupRobot){setupRobot=null;setupRead=null;setupChecks([]);setupRender();}if(hubUsbForget())hubUsbChanged();
       if(!usb?.plugged&&d.wifi?.robot&&d.wifi.reachable===false)return setupPlug(`This computer is on ${d.wifi.name||(d.wifi.ssid&&d.wifi.ssid!=='FTC-robot'?d.wifi.ssid:'the robot’s Wi-Fi')}. Waiting for the Control Hub to answer, which takes up to a minute after it is switched on.`,true);
       setupPlug(usb?.plugged?(stuck&&Date.now()-hubPlugAt>90000?'Control Hub plugged in, but it is not answering. Check that the robot is switched on, or unplug the hub and plug it back in.':usb.message):usb?.message&&!/Not plugged|^Command failed: .* devices -l/.test(usb.message)?usb.message:HUB_PLUG,!!usb?.plugged);return;}
-    const had=setupConn;setSetupConnection(conn);if(!had){hubUsbChanged();calRender();if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup connected to ${conn.host} over Wi-Fi`}).catch(()=>{});}if(!had&&!flowChosen&&setupShown&&flowStep!=='setup'){flowStep='setup';flowMarks();}void hubUsbAsk();void hubLimeAsk();hubScanLook();void hubRcLook();if((setupShown||calibrating||active||exporting)&&setupRobot?.id!==conn.id&&setupTried!==conn.id){setupTried=conn.id;await setupRead_({check:setupShown});}
+    const had=setupConn;setSetupConnection(conn);if(!had){hubUsbChanged();calRender();if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup connected to ${conn.host} over Wi-Fi`}).catch(()=>{});}if(!had&&!flowChosen&&setupShown&&flowStep!=='setup'){flowStep='setup';flowMarks();}if(robotPage()){void hubUsbAsk();void hubLimeAsk();hubScanLook();void hubRcLook();}if((setupShown||calibrating||active||exporting)&&setupRobot?.id!==conn.id&&setupTried!==conn.id){setupTried=conn.id;await setupRead_({check:setupShown});}
     else if((setupShown||calibrating)&&setupRobot?.id===conn.id&&setupAgain>0&&setupAgain<8)await setupRead_();
     // Plugged in: it scans by itself, once for each time the hub is connected.
     if(setupShown&&setupRobot?.id===conn.id&&setupAutoFor!==conn.id&&!setupBusy&&!hubRobotBusy()&&(setupAgain===0||setupAgain>=8)){setupAutoFor=conn.id;setupAutoTries++;if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup scans ${conn.host} by itself`}).catch(()=>{});await setupScan({auto:true});}}
@@ -2620,7 +2634,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const HUB_PLUG='Plug the Control Hub into this computer with a USB-C cable, or join its Wi-Fi, with the robot switched on.';
   let hubOnUsb=false,hubMisses=0,hubPushedOn=false,hubPlugAt=0,hubDarkAt=0;const HUB_DARK_MS=15000;
   // Export's line follows the cable too. Only that: Simulate's panels are heavy to draw, are not on these tabs, and look for themselves when they show (detectLink).
-  function hubLinkFollow(usb,wifi=link.wifi){if(JSON.stringify(link.usb)===JSON.stringify(usb)&&JSON.stringify(link.wifi)===JSON.stringify(wifi))return;link.usb=usb;link.wifi=wifi;exportLink();}
+  function hubLinkFollow(usb,wifi=link.wifi){if(JSON.stringify(link.usb)===JSON.stringify(usb)&&JSON.stringify(link.wifi)===JSON.stringify(wifi))return;link.usb=usb;link.wifi=wifi;exportLink();linkSay();}
   // It left the cable: everything about it goes now, whatever was going on. A read or scan still out there is abandoned (setupGen).
   function hubLeft(){hubOnUsb=false;hubPushedOn=false;hubMisses=0;setupGen++;setupFree();setupScanning=null;setupChecking=null;setSetupConnection(null);setupTried=null;setupAutoFor=null;setupAutoTries=0;setupAgain=0;setupRobot=null;setupRead=null;setupChecks([]);setupNote('');
     if(hubTest){hubTest=null;void liveDebug?.stop();}liveDebug?.unplugged();setupPlug(HUB_PLUG,false);hubLinkFollow({found:false,message:'Not plugged in.'});
@@ -2646,8 +2660,14 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function netPushed(n){if(!setupTimer)return;for(const t of netTimers)clearTimeout(t);netTimers=[];void setupWatch();if(!n?.nets?.length)return;
     netTimers=[1500,3000,5000,8000,12000,20000].map(ms=>setTimeout(()=>{if(setupTimer&&!(setupConn&&setupConn.host!=='usb'))void setupWatch();},ms));}
   if(native&&api.onRobotNet)api.onRobotNet(netPushed);
-  function hubWatch(){const on=(setupShown&&!setupProgrammer())||active||exporting||calibrating;if(on&&!setupTimer){hubOnUsb=false;hubMisses=0;hubPushedOn=false;hubLive=null;hubDarkAt=0;if(hubScanWhy)hubScanFails=0;setupTimer=setInterval(()=>void setupWatch(),3000);if(native&&api.robotLink)void api.robotLink('usb-watch',{on:true}).then(hubPushed,()=>{});void setupWatch();}
-    else if(!on&&setupTimer){clearInterval(setupTimer);setupTimer=null;hubLive=null;hubPushedOn=false;clearTimeout(hubScanTimer);hubScanTimer=null;if(native&&api.robotLink)void api.robotLink('usb-watch',{on:false}).catch(()=>{});}}
+  const robotPage=()=>(setupShown&&!setupProgrammer())||active||exporting||calibrating;
+  // The website looks for the robot on every page, so the bar's button is right everywhere, but holds the hub only while a page uses
+  // it, so desktop Torque, the REV Hardware Client or adb can have it otherwise. The desktop watches only while such a page is open.
+  let hubHeld=false;
+  function hubWatch(){const page=robotPage(),on=page||!!api.web;
+    if(api.web&&hubHeld!==page){hubHeld=page;void api.robotLink('usb-watch',{on:page}).catch(()=>{});}if(on&&!setupTimer){hubOnUsb=false;hubMisses=0;hubPushedOn=false;hubLive=null;hubDarkAt=0;if(hubScanWhy)hubScanFails=0;setupTimer=setInterval(()=>void setupWatch(),3000);if(native&&api.robotLink)void api.robotLink('usb-watch',{on:true}).then(hubPushed,()=>{});void setupWatch();}
+    else if(!on&&setupTimer){clearInterval(setupTimer);setupTimer=null;hubLive=null;hubPushedOn=false;clearTimeout(hubScanTimer);hubScanTimer=null;if(native&&api.robotLink)void api.robotLink('usb-watch',{on:false}).catch(()=>{});linkSay();}}
+  if(api.web)setTimeout(hubWatch,0);
   const setupAskActive=name=>new Promise(done=>{const d=$('#rs-active-confirm'),unsaved=configEditor?.dirty();if(d.open)return done(false);const answer=v=>{d.oncancel=d.onkeydown=null;d.close();done(v);};$('#rs-active-title').textContent=`Make “${name}” your active configuration?`;$('#rs-active-text').textContent=`The robot restarts to use it, and Configure shows it.${unsaved?` Your changes to “${configEditor.current()}” are not saved and will be lost.`:''}`;$('#rs-active-yes').onclick=()=>answer(true);$('#rs-active-no').onclick=()=>answer(false);d.oncancel=ev=>{ev.preventDefault();answer(false);};d.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();answer(false);}};d.showModal();$('#rs-active-no').focus();});
   // Only the active configuration is ever on the Configure screen. Anything else has to become active first, and the team says so.
   async function setupSwitch(name,{go=false}={}){const show=()=>{if(go){flowStep='configure';flowMarks();}setupRender();};
@@ -3014,7 +3034,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(calibrating&&calTop==='calibrate'&&p.config&&!liveDebug?.known?.()&&Date.now()-gateAsked>5000){gateAsked=Date.now();void liveDebug?.recheck?.();}
     const auto=calTop==='fieldcam'||calTop==='imucal',offline=calibrating&&!calConnection()&&!sample,ftc=project.controller==='ftc';
     const reds=ftc&&!offline&&calTop==='calibrate'&&calTab==='mechanisms'?mechRed():[];
-    const text=offline&&api.web?(ftc?'Use the simulated robot to practice tuning.'+(api.webUsb?' USB access in the browser only reads software versions.':''):'Live MotionModule tuning is unavailable in the browser.'):offline?(ftc?(calTop==='fieldcam'&&hardwareHere()?'You can set up the field camera and simulate a check now. Connect your Control Hub for a powered check.':'Connect your Control Hub by USB-C or join its Wi-Fi.'):'Join your MotionModule’s Wi-Fi and switch it on, then reconnect.'):reds.length?'Fix these parts in Setup → Mechanisms before calibrating them.':auto||sample?'':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
+    const text=offline&&api.web?(ftc?'Live tuning needs the Torque app on a computer for now. Use the simulated robot to practice tuning.':'Live MotionModule tuning is unavailable in the browser.'):offline?(ftc?(calTop==='fieldcam'&&hardwareHere()?'You can set up the field camera and simulate a check now. Connect your Control Hub for a powered check.':'Connect your Control Hub by USB-C or join its Wi-Fi.'):'Join your MotionModule’s Wi-Fi and switch it on, then reconnect.'):reds.length?'Fix these parts in Setup → Mechanisms before calibrating them.':auto||sample?'':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
     const page=calRoot.querySelector('.cal-page'),g=$('#cal-gate');if(!page||!g)return;
     page.toggleAttribute('data-auto',auto);page.toggleAttribute('data-gated',!!text&&!(offline&&(auto||calTop==='camera')));page.toggleAttribute('data-sample',sample);
     setHidden(g,!text);if(g.firstChild.textContent!==text)g.firstChild.textContent=text;
@@ -3611,7 +3631,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function setupPanel(){
     reliableNote();
     const current=$('#sim-setup'),facts=setupFacts(project);current.querySelector('strong').textContent=project.setupName;current.querySelector('small').textContent=facts.slice(0,4).map(f=>f[1]).join(' · ');current.title=facts.map(f=>f.join(': ')).join('\n');
-    if(!$('#sim-setup-list').hidden)setupList();if($('#sim-active-setup-list')?.hidden===false)activeSetupList();activeSetupPanel();pathPanel();
+    if(!$('#sim-setup-list').hidden)setupList();pathPanel();
   }
   function setupList(list=$('#sim-setup-list')){
     const tip=document.createElement('p');
@@ -3639,15 +3659,15 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     menu.style.left=Math.max(4,Math.min(x,innerWidth-menu.offsetWidth-4))+'px';menu.style.top=Math.max(4,Math.min(y,innerHeight-menu.offsetHeight-4))+'px';
     menu.querySelector('button:not([hidden]):not(:disabled)')?.focus();
   }
-  root.addEventListener('contextmenu',e=>{const b=e.target.closest('[data-setup-id],#sim-setup,#sim-active-setup>button');if(!b)return;e.preventDefault();const r=b.getBoundingClientRect();setupMenu(b.dataset.setupId||project.setupId,e.clientX||r.left+16,e.clientY||r.bottom);});
+  root.addEventListener('contextmenu',e=>{const b=e.target.closest('[data-setup-id],#sim-setup');if(!b)return;e.preventDefault();const r=b.getBoundingClientRect();setupMenu(b.dataset.setupId||project.setupId,e.clientX||r.left+16,e.clientY||r.bottom);});
   $('#sim-setup-menu').onclick=e=>{
     const button=e.target.closest('[data-setup-act]'),id=menuSetup;if(!button||!id)return;const act=button.dataset.setupAct;
-    hideSetupMenu();showSetupList(false);showActiveList(false);
+    hideSetupMenu();showSetupList(false);
     if(act==='open')void switchSetup(id);else if(act==='clone')void cloneSetup(id);else if(act==='delete')void confirmDeleteSetup(id);
     else if(act==='rename')void (id===project.setupId?Promise.resolve():switchSetup(id)).then(()=>{if(id===project.setupId)renameSetup();});
   };
   $('#sim-setup-menu').onkeydown=e=>{if(cycle($$('#sim-setup-menu button').filter(b=>!b.hidden&&!b.disabled),e))return;if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();hideSetupMenu();$('#sim-setup').focus();}};
-  document.addEventListener('pointerdown',e=>{if(!$('#sim-setup-menu').hidden&&!e.target.closest?.('#sim-setup-menu'))hideSetupMenu();if(!$('#sim-setup-list').hidden&&!e.target.closest?.('.sim-setup-picker,#sim-setup-menu'))showSetupList(false);if($('#sim-active-setup-list')?.hidden===false&&!e.target.closest?.('#sim-active-setup,#sim-setup-menu'))showActiveList(false);},true);
+  document.addEventListener('pointerdown',e=>{if(!$('#sim-setup-menu').hidden&&!e.target.closest?.('#sim-setup-menu'))hideSetupMenu();if(!$('#sim-setup-list').hidden&&!e.target.closest?.('.sim-setup-picker,#sim-setup-menu'))showSetupList(false);},true);
   function builtin(id){return String(id||'').startsWith('preset:');}
   function configured(){return !!(project.model||project.robotPreset||project.mechanisms.enabled||L().pins.length);}
   // A big change (a new CAD, a preset robot) to a setup already set up: 'new' (a setup of its own), 'this' or 'cancel'.
@@ -3740,7 +3760,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(name&&project.setupId===id&&project.setupName!==name){project.setupName=name;save();setupPanel();}
       return;
     }
-    const input=document.createElement('input'),sel=$('#sim-setup')?.offsetParent?$('#sim-setup'):$('#sim-active-setup>button');input.value=project.setupName;input.maxLength=40;input.setAttribute('aria-label','Setup name');sel.hidden=true;sel.after(input);input.focus();input.select();let done=false;const finish=keep=>{if(done)return;done=true;if(keep&&input.value.trim())project.setupName=input.value.trim();input.remove();sel.hidden=false;save();setupPanel();};input.onblur=()=>finish(true);input.onkeydown=e=>{if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false);};}
+    const input=document.createElement('input'),sel=$('#sim-setup');input.value=project.setupName;input.maxLength=40;input.setAttribute('aria-label','Setup name');sel.hidden=true;sel.after(input);input.focus();input.select();let done=false;const finish=keep=>{if(done)return;done=true;if(keep&&input.value.trim())project.setupName=input.value.trim();input.remove();sel.hidden=false;save();setupPanel();};input.onblur=()=>finish(true);input.onkeydown=e=>{if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false);};}
   // Deleting cannot be undone, so it always asks first, naming the setup; "No" is focused so Enter keeps it.
   const confirmDeleteSetup=id=>new Promise(resolve=>{
     const entry=project.setups.find(s=>s.id===id);if(!entry||project.setups.length<2||builtin(id))return resolve(false);const d=$('#sim-setup-delete-confirm');
@@ -3774,12 +3794,6 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   async function deletePath(){const l=L();if(project.layouts.length<2||pathIsDemo(l.id))return;if(!confirm(`Delete the route “${l.name}”? Its pins and paths go with it, and this cannot be undone.`))return;
     project.layouts=project.layouts.filter(x=>x!==l);if(native)void api.simFile('export-forget',{key:l.id}).catch(()=>{});await switchPath(project.layouts[0].id);}
   // It is the same saved-setup picker as Setup's: pick another setup here and stay on this tab, unless it isn't finished.
-  function activeSetupPanel(){const b=$('#sim-active-setup');if(!b)return;b.querySelector('strong').textContent=project.setupName;b.querySelector('button').title=`${setupFacts(project).map(f=>f.join(': ')).join('\n')}\n\nClick to change robot.`;b.hidden=false;}
-  function activeSetupList(){const list=$('#sim-active-setup-list');setupList(list);
-    const row=document.createElement('div');row.className='sim-setup-list-actions';
-    for(const [act,text] of [['edit','Edit this robot'],['new','+ New robot']]){const b=document.createElement('button');b.type='button';b.className='secondary';b.dataset.activeAct=act;b.textContent=text;row.append(b);}
-    list.append(row);}
-  function showActiveList(open){const list=$('#sim-active-setup-list');if(!list)return;if(open)activeSetupList();list.hidden=!open;$('#sim-active-setup>button').setAttribute('aria-expanded',String(open));if(open)(list.querySelector('[aria-selected=true]')||list.querySelector('button'))?.focus();}
   // Autosave: handlers save as they change things, and any edit, click or drag in the simulator saves again
   // a moment later, so no change in Setup, Path planning or Run & review waits for a Save button.
   let autosaveTimer=0;const autosave=()=>{clearTimeout(autosaveTimer);autosaveTimer=setTimeout(save,300);};
@@ -3827,7 +3841,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   $('#sim-hitboxes').onclick=()=>showHitboxes(!project.hitboxes);
   $('#sim-game-elements').onchange=e=>{L().elements=e.target.checked;save();reload();};
   function selectTab(name){if(tab!==name){pointer=null;drag=null;}tab=name;if(name==='run')setTimeout(()=>void previewRun(),0);if(active&&!project.setupDone){project.setupDone=true;save();}root.dataset.tab=name;const placed=name==='plan'&&tool==='start'&&!!L().start&&!startMode();if(placed)tool=planningStep==='pins'?'pin':'select';if(name==='plan'&&startMode())tool='start';for(const b of $$('[data-tab]')){b.setAttribute('aria-selected',String(b.dataset.tab===name));b.tabIndex=b.dataset.tab===name?0:-1;}railFit();for(const p of root.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;$('.simulation-layout').hidden=name==='video';studio?.show(name==='video');$('.sim-toolbar [data-tool]').parentElement.hidden=name!=='plan';$('#sim-telemetry').hidden=name!=='run';$('#sim-run-timing').hidden=name!=='run';$('.sim-planning-steps').hidden=name!=='plan'||!hasObstacleStep();
-    document.body.classList.toggle('sim-workspace',active);if($('#sim-live-status'))$('#sim-live-status').hidden=name!=='plan'||!$('#sim-live-status').textContent;activeSetupPanel();window.scrollTo(0,0);if(name==='plan')planningPanel();if(placed)draw();stageMarks();if(name!=='video')refreshDiagnostics();if(name!=='run'&&frame?.playing)void call('pause');if(project.view!=='3d'&&root.hasAttribute('data-top-down')!==topDown())void setView('2d');view3d?.resize();modelPreview?.resize?.();}
+    document.body.classList.toggle('sim-workspace',active);if($('#sim-live-status'))$('#sim-live-status').hidden=name!=='plan'||!$('#sim-live-status').textContent;window.scrollTo(0,0);if(name==='plan')planningPanel();if(placed)draw();stageMarks();if(name!=='video')refreshDiagnostics();if(name!=='run'&&frame?.playing)void call('pause');if(project.view!=='3d'&&root.hasAttribute('data-top-down')!==topDown())void setView('2d');view3d?.resize();modelPreview?.resize?.();}
   // Field obstacles are a step only on the empty field; game fields go from the start straight to paths.
   const hasObstacleStep=()=>L().field==='empty';
   function planningPanel(){if(planningStep==='zones'&&!hasObstacleStep())planningStep='pins';const zones=hasObstacleStep();$('#sim-step-zones').hidden=!zones;
@@ -3843,19 +3857,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function startMode(){return !!placeStart.open&&planningStep==='pins';}
   function setStep(next){if(sketch)finishShape();placeStart.open=false;planningStep=next;selected=null;tool=next==='pins'?'pin':'select';preview={...start};planningPanel();placeStart();draw();}
   const steps=$('.sim-planning-steps');$('.sim-panel').prepend(steps);steps.hidden=true;
-  const activeSetup=document.createElement('div');activeSetup.id='sim-active-setup';activeSetup.className='sim-setup-picker sim-active-picker';activeSetup.hidden=true;
-  activeSetup.innerHTML='<button type="button" class="sim-active-setup" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-active-setup-list"><span>Robot</span><strong></strong><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-caret-down"/></svg></button><div id="sim-active-setup-list" class="sim-setup-list" role="listbox" aria-label="Robots" hidden></div>';
-  steps.after(activeSetup);
-  activeSetup.querySelector('button').onclick=()=>showActiveList($('#sim-active-setup-list').hidden);
-  $('#sim-active-setup-list').onclick=e=>{const act=e.target.closest('[data-active-act]')?.dataset.activeAct,b=e.target.closest('[data-setup-id]');if(!act&&!b)return;showActiveList(false);
-    if(act==='edit')return showSetupStep(project.setupStep||'robot');if(act==='new')return void addSetup();
-    activeSetup.querySelector('button').focus();void pickSetup(b.dataset.setupId);};
-  $('#sim-active-setup-list').onkeydown=e=>{if(cycle($$('#sim-active-setup-list button'),e))return;if(e.key==='Escape'){showActiveList(false);activeSetup.querySelector('button').focus();}};
-  const liveStatus=document.createElement('button');liveStatus.id='sim-live-status';liveStatus.type='button';liveStatus.className='sim-live-status';liveStatus.hidden=true;activeSetup.after(liveStatus);
+  const liveStatus=document.createElement('button');liveStatus.id='sim-live-status';liveStatus.type='button';liveStatus.className='sim-live-status';liveStatus.hidden=true;steps.after(liveStatus);
   // The robot's routes, under it: each its own field, start and paths, and an autonomous of its own when exported.
   const activePath=document.createElement('div');activePath.id='sim-active-path';activePath.className='sim-setup-picker sim-active-picker';
   activePath.innerHTML='<button type="button" class="sim-active-setup" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-path-list"><span>Route</span><strong></strong><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-caret-down"/></svg></button><div id="sim-path-list" class="sim-setup-list" role="listbox" aria-label="Routes" hidden></div>';
-  activeSetup.after(activePath);
+  steps.after(activePath);
   activePath.querySelector('button').onclick=()=>showPathList($('#sim-path-list').hidden);
   $('#sim-path-list').onclick=e=>{const act=e.target.closest('[data-path-act]')?.dataset.pathAct,b=e.target.closest('[data-path-id]');if(!act&&!b)return;showPathList(false);
     if(act==='new')return void newPath();if(act==='clone')return void newPath(true);if(act==='rename')return renamePath();if(act==='delete')return void deletePath();
@@ -5839,7 +5845,7 @@ r.sensorPlace=sp;
     result.setAttribute('role','status');
     formats.before($('#sim-execution-note'),result);
     formats.append(buttons,$('#sim-export-options'));
-    formats.after(ready);
+    formats.after(ready);ready.className='sim-fold';
     ready.open=false;
   }
   // Code first, the one shown while a run plays. Results: before any run it says what Run will show, after one the run
@@ -6676,7 +6682,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       drivetrain:()=>project.robot?.drivetrain||'mecanum',
       wheels:()=>C.moduleLayout(project.robot),
       robotHalf:()=>Math.max(6,Math.min(project.robot.length||18,project.robot.width||18)/2),
-      robotConnected:()=>!!calConnection(),simulationSelected:autoSim,targetKey:calTargetKey,
+      robotConnected:()=>!!calConnection(),simulationSelected:autoSim,targetKey:calTargetKey,web:!!api.web,
       camera:()=>fieldCam?.state?.()?.st?.source?.kind||'',
       debug:{running:()=>!!liveDebug?.running(),send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},latest:()=>liveDebug?.latest()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},onEnd:fn=>liveDebug?.onEnd(fn)||(()=>{})},
       hardware:()=>window.DeckAutoCalibration?.dependency(autoTarget(),'drive'),

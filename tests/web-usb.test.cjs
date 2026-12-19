@@ -1,0 +1,189 @@
+'use strict';
+require('./no-robot.cjs');
+// web/usb.js against a fake Tango and fake navigator.usb/locks: nothing here reaches a real Control Hub.
+const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const deps=path.resolve(__dirname,'../.cache/simulation-deps/node_modules');
+const available=fs.existsSync(path.join(deps,'esbuild'))&&fs.existsSync(path.join(deps,'@yume-chan/adb'));
+const usbTest=(name,fn)=>test(name,{skip:available?false:'Build simulation dependencies first.'},fn);
+const wire=path.resolve(__dirname,'../ui/ftc/robot-wire.js');
+
+let code;
+function bundle(){
+  const fake={name:'fake-tango',setup(b){
+    b.onResolve({filter:/^@yume-chan\//},a=>({path:a.path,namespace:'tango'}));
+    b.onLoad({filter:/.*/,namespace:'tango'},a=>({contents:a.path.endsWith('credential-web')?'module.exports=__tango.AdbWebCredentialStore':'module.exports=__tango',loader:'js'}));
+    // As tools/web.cjs: robot-config.js is a page global, and usb.js never uses it.
+    b.onResolve({filter:/\/robot-config\.js$/},()=>({path:'rc',namespace:'page'}));
+    b.onLoad({filter:/.*/,namespace:'page'},()=>({contents:'module.exports={}',loader:'js'}));
+    // Until ui/ftc/robot-wire.js lands, a stand-in with the plan's httpRequest/httpParse/frame/unframe.
+    if(!fs.existsSync(wire))b.onResolve({filter:/robot-wire\.js$/},()=>({path:'wire',namespace:'wire'}));
+    b.onLoad({filter:/.*/,namespace:'wire'},()=>({loader:'js',contents:`const e=new TextEncoder(),d=new TextDecoder();
+      module.exports={httpRequest:(m,p,b)=>e.encode(m+' '+p+' HTTP/1.1\\r\\nConnection: close\\r\\n\\r\\n'+(b||'')),
+        httpParse(bytes){const t=d.decode(bytes),i=t.indexOf('\\r\\n\\r\\n');return {status:+/^HTTP\\/\\S+ (\\d+)/.exec(t)[1],text:t.slice(i+4)};},
+        frame:p=>{const o=new Uint8Array(p.length+2);o[0]=p.length>>8;o[1]=p.length&255;o.set(p,2);return o;},
+        unframe(b){const ps=[];let i=0;while(i+2<=b.length){const n=b[i]<<8|b[i+1];if(i+2+n>b.length)break;ps.push(b.subarray(i+2,i+2+n));i+=2+n;}return [ps,b.slice(i)];}};`}));
+  }};
+  return code??=require(path.join(deps,"esbuild")).build({entryPoints:[require.resolve('../web/usb.js')],bundle:true,write:false,format:'iife',
+    globalName:'api',platform:'browser',target:'es2022',loader:{'.dex':'binary'},plugins:[fake]}).then(r=>r.outputFiles[0].text);
+}
+
+const UDP='  1: 0100007F:4E34 00000000:0000 07\n  2: 2B00A8C0:5194 00000000:0000 07\n',TCP_RELAY='  0: 0100007F:5195 00000000:0000 0A 0\n';
+async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast=1}={}){
+  const log=[],sockets=[],stream=chunks=>new ReadableStream({start(c){for(const x of chunks)c.enqueue(x);if(chunks.close!==false)c.close();}});
+  let held=false,lockOk=true;const listeners={};
+  class DeviceBusyError extends Error {}
+  const raw={productName:'Control Hub v1.0',vendorId:0x2207,productId:0x0011,async close(){log.push('raw.close');}};
+  const hub={serial:'HUB1',raw,async connect(){log.push('connect');if(w.busy)throw new DeviceBusyError();return {};}};
+  const phone={serial:'PHONE',raw:{productName:'Pixel 8',vendorId:0x18d1,productId:1},async connect(){log.push('connect phone');}};
+  const adb={
+    subprocess:{noneProtocol:{async spawnWaitText(cmd){log.push('sh '+cmd.split(' ')[0]+(cmd.includes('/udp')?' udp':cmd.includes('/tcp')?' tcp':''));return cmd.includes('/udp')?w.udp:cmd.includes('/tcp')?w.tcp:'';},
+      async spawn(cmd){log.push('spawn '+cmd);const out=new TextEncoder().encode(w.relaySays),chunks=[out];if(w.relaySays.includes('ready'))chunks.close=false;
+        let end;const exited=new Promise(r=>{end=r;});return {output:stream(chunks),exited,kill(){log.push('kill relay');end();}};}}},
+    async sync(){return {async write({filename,file}){const r=file.getReader();let n=0;for(;;){const {done,value}=await r.read();if(done)break;n+=value.length;}log.push(`push ${filename} ${n>0}`);},async dispose(){}};},
+    async rm(p){log.push('rm '+p);},
+    async createSocket(address){log.push('socket '+address);if(w.slowSocket&&address==='tcp:20885')await new Promise(r=>setTimeout(r,w.slowSocket));const written=[];let push;
+      const readable=address==='tcp:8080'?stream([new TextEncoder().encode('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}')]):new ReadableStream({start(c){push=c;}});
+      const s={address,written,push:b=>push.enqueue(b),readable,writable:new WritableStream({write(b){written.push(b);}}),async close(){log.push('close '+address);}};sockets.push(s);return s;},
+    async close(){log.push('adb.close');if(w.hang)return new Promise(()=>{});}};
+  let lost;adb.disconnected=new Promise(r=>{lost=r;});
+  const w={log,sockets,udp,tcp,busy,relaySays,raw,devices,get held(){return held;},otherTab(){lockOk=false;},
+    unplug(){listeners.disconnect?.({device:raw});},lose(){lost();}};
+  // fast shortens every timer in usb.js, for the timeouts.
+  const context={console,setTimeout:(f,ms)=>setTimeout(f,ms/fast),clearTimeout,TextEncoder,TextDecoder,ReadableStream,WritableStream,atob,Uint8Array,
+    navigator:{usb:{addEventListener:(n,fn)=>{listeners[n]=fn;}},
+      locks:{request(name,opts,cb){assert.equal(name,'torque-usb');assert.equal(opts.ifAvailable,true);
+        if(held||!lockOk)return Promise.resolve(cb(null));held=true;return Promise.resolve(cb({name})).finally(()=>{held=false;});}}},
+    __tango:{Adb:class {constructor(){return adb;}},AdbDaemonTransport:{authenticate:async()=>({close(){}})},
+      AdbDaemonWebUsbDevice:{DeviceBusyError},AdbWebCredentialStore:class {},
+      AdbDaemonWebUsbDeviceManager:{BROWSER:{getDevices:async()=>w.devices??[phone,hub],requestDevice:async o=>{w.asked=o;return hub;}}}}};
+  w.usb=vm.runInNewContext(await bundle()+';api',context).TorqueUsb;
+  return w;
+}
+const tick=()=>new Promise(r=>setTimeout(r,10)),plain=v=>JSON.parse(JSON.stringify(v));
+
+usbTest('devices() lists Control Hubs only and never opens one',async()=>{
+  const w=await world();
+  assert.deepEqual(JSON.parse(JSON.stringify(await w.usb.devices())),[{serial:'HUB1',name:'Control Hub v1.0'}]);
+  assert.deepEqual(w.log,[]);assert.equal(w.held,false);
+  assert.equal(await w.usb.choose(),'HUB1');assert.deepEqual(w.log,[]);
+  assert.deepEqual(plain(w.asked),{filters:[{vendorId:0x2207,productId:0x0011}]},'the picker lists Control Hubs only');
+});
+
+usbTest('http opens one tcp:8080 socket per request and parses the reply',async()=>{
+  const w=await world(),hub=await w.usb.open('HUB1');
+  assert.equal(hub.kind,'usb');assert.equal(hub.id,'usb:HUB1');assert.equal(w.held,true);
+  assert.equal(await w.usb.open('HUB1'),hub,'a second press shares the open hub');
+  for(let i=0;i<2;i++){const {status,text}=await hub.http('GET','/js/rcInfo.json');assert.deepEqual({status,text},{status:200,text:'{}'});}
+  assert.equal(hub.host,'usb','robot-wire.js names the link by carrier.host');
+  assert.deepEqual(w.log.filter(l=>l.includes('8080')),['socket tcp:8080','close tcp:8080','socket tcp:8080','close tcp:8080']);
+  assert.match(new TextDecoder().decode(w.sockets[0].written[0]),/^GET \/js\/rcInfo\.json HTTP\/1\.1/);
+});
+
+usbTest('robocol() pushes the relay, waits for ready, deletes it, and callers share one start',async()=>{
+  const w=await world(),hub=await w.usb.open('HUB1');w.log.length=0;
+  const [a,b]=await Promise.all([hub.robocol(),hub.robocol()]);
+  const start=w.log.filter(l=>!l.startsWith('socket'));
+  assert.deepEqual(start,['sh cat udp','sh cat tcp','push /data/local/tmp/deck-usb-relay.dex true',
+    'spawn CLASSPATH=/data/local/tmp/deck-usb-relay.dex app_process /system/bin DeckUsbRelay','rm /data/local/tmp/deck-usb-relay.dex']);
+  assert.equal(w.log.filter(l=>l==='socket tcp:20885').length,2);
+  const got=[];a.onPacket(p=>got.push([...p]));a.send(new Uint8Array([7,8,9]));await tick();
+  const sock=w.sockets.find(s=>s.address==='tcp:20885');
+  assert.deepEqual([...sock.written[0]],[0,3,7,8,9]);
+  sock.push(new Uint8Array([0,2,1,2,0]));sock.push(new Uint8Array([1,5]));await tick();
+  assert.deepEqual(got,[[1,2],[5]]);
+  await b.close();await hub.close();
+  assert.ok(w.log.includes('kill relay'),'closing the hub ends the relay');assert.equal(w.held,false);
+});
+
+usbTest('a relay already on the hub is reused, and a stopped Robot Controller is reported without writing',async()=>{
+  let w=await world({tcp:TCP_RELAY}),hub=await w.usb.open('HUB1');await hub.robocol();
+  assert.ok(!w.log.some(l=>/^(push|spawn|rm)/.test(l)));
+  w=await world({udp:'  1: 0100007F:5194 00000000:0000 07\n'});hub=await w.usb.open('HUB1');
+  await assert.rejects(hub.robocol(),/Robot Controller app isn't running/);
+  assert.ok(!w.log.some(l=>/^(push|spawn)/.test(l)));
+});
+
+usbTest('a relay that will not start is killed and its file still deleted',async()=>{
+  const w=await world({relaySays:'Exception in thread main\n'}),hub=await w.usb.open('HUB1');
+  await assert.rejects(hub.robocol(),/couldn't run Torque's USB relay\. Exception/);
+  assert.deepEqual(w.log.slice(-2),['kill relay','rm /data/local/tmp/deck-usb-relay.dex']);
+});
+
+usbTest('a busy cable names the programs to quit and lets go of the lock',async()=>{
+  const w=await world({busy:true});
+  await assert.rejects(w.usb.open('HUB1'),e=>e.code==='busy'&&/desktop Torque, REV Hardware Client and Android Studio, run adb kill-server/.test(e.message));
+  assert.equal(w.held,false);assert.ok(w.log.includes('raw.close'));
+  w.busy=false;assert.equal((await w.usb.open('HUB1')).serial,'HUB1');
+});
+
+usbTest('another tab holding the hub is refused before the cable is touched',async()=>{
+  const w=await world();w.otherTab();
+  await assert.rejects(w.usb.open('HUB1'),e=>e.code==='tab'&&/Another Torque tab/.test(e.message));
+  assert.deepEqual(w.log,[]);
+});
+
+usbTest('unplugging drops the hub, the relay and the lock',async()=>{
+  const w=await world(),hub=await w.usb.open('HUB1');await hub.robocol();
+  w.unplug();await tick();
+  assert.ok(w.log.includes('kill relay'));assert.ok(w.log.includes('adb.close'));assert.equal(w.held,false);
+  await assert.rejects(hub.http('GET','/js/rcInfo.json'),e=>e.code==='disconnected');
+  assert.notEqual(await w.usb.open('HUB1'),hub,'plugging back in starts clean');
+});
+
+usbTest('crowded() counts stations on the relay port',async()=>{
+  const w=await world({tcp:'  0: 0100007F:5195 0100007F:A000 01 0\n  1: 0100007F:5195 0100007F:A001 03 0\n'}),hub=await w.usb.open('HUB1');
+  assert.equal(await hub.hooks.crowded(),true);w.tcp=TCP_RELAY;assert.equal(await hub.hooks.crowded(),false);
+});
+
+usbTest('close() lets go of the hub at once when idle, and after the last Driver Station link ends when not',async()=>{
+  let w=await world(),hub=await w.usb.open('HUB1');
+  assert.equal(w.usb.current(),hub);
+  assert.equal(w.usb.close(),true);await tick();
+  assert.equal(w.held,false);assert.equal(w.usb.current(),null);assert.equal(w.usb.close(),false);
+  w=await world();hub=await w.usb.open('HUB1');const link=await hub.robocol();
+  w.usb.close();await hub.http('GET','/js/rcInfo.json');await tick();
+  assert.equal(w.held,true,'a session on the hub is never cut off');assert.equal(w.usb.current(),hub);
+  await link.close();await tick();
+  assert.equal(w.held,false);assert.ok(w.log.includes('kill relay'));
+  w=await world();hub=await w.usb.open('HUB1');const again=await hub.robocol();
+  w.usb.close();assert.equal(await w.usb.open('HUB1'),hub,'opening it again keeps it');await again.close();await tick();
+  assert.equal(w.held,true);
+});
+
+usbTest('an ADB link that ends drops the hub, and a hub gone while opening is let go',async()=>{
+  let w=await world();const hub=await w.usb.open('HUB1');
+  w.lose();await tick();
+  assert.equal(w.held,false);assert.equal(w.usb.current(),null);
+  await assert.rejects(hub.shell('true'),e=>e.code==='disconnected');
+  w=await world();w.devices=[];
+  // getDevices is asked twice: once to find the hub, then again before keeping it.
+  let n=0;const list=w.devices;Object.defineProperty(w,'devices',{get:()=>n++?list:undefined});
+  await assert.rejects(w.usb.open('HUB1'),e=>e.code==='disconnected');
+  assert.equal(w.held,false);assert.ok(w.log.includes('adb.close'));assert.equal(w.usb.current(),null);
+});
+
+usbTest('a relay socket that arrives after its timeout is closed',async()=>{
+  const w=await world({fast:100}),hub=await w.usb.open('HUB1');w.slowSocket=100;
+  await assert.rejects(hub.robocol(),/didn't take the connection/);
+  await new Promise(r=>setTimeout(r,150));
+  assert.ok(w.log.includes('close tcp:20885'));
+});
+
+usbTest('a close that hangs on a gone hub still lets go of the lock',async()=>{
+  const w=await world({fast:100});await w.usb.open('HUB1');w.hang=true;
+  w.unplug();await tick();
+  assert.equal(w.held,false);
+  await new Promise(r=>setTimeout(r,30));assert.ok(w.log.includes('raw.close'),'the next close still runs after a second');
+});
+usbTest('a let-go asked for while the hub opens is cancelled by a later open of it',async()=>{
+  const w=await world();
+  const first=w.usb.open('HUB1');     // Connect USB on Drive
+  assert.equal(w.usb.close(),true);   // a watch tick off the robot pages while it opens
+  const c=await w.usb.open('HUB1');   // Setup's read shares the open after coming back
+  await first;
+  assert.equal(await c.shell('ls'),'');assert.equal(await c.shell('getprop'),'','still open for Setup');
+});
+usbTest('a let-go asked for while the hub opens happens once it has opened',async()=>{
+  const w=await world();const opened=w.usb.open('HUB1');assert.equal(w.usb.close(),true);const c=await opened;
+  await assert.rejects(c.shell('ls'),e=>e.code==='disconnected');
+});

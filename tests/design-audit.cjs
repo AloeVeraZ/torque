@@ -37,7 +37,7 @@ function probe(){
     const side=s=>parseFloat(cs['border'+s+'Width'])*(cs['border'+s+'Style']!=='none'&&colour(cs['border'+s+'Color']).a>.05?1:0),bw=['Top','Right','Bottom','Left'].map(side);
     const bordered=bw.every(w=>w>0),bg=colour(cs.backgroundColor),under=e.parentElement?ground(e.parentElement):null,filled=bg.a>.04&&under&&!same(over(bg,under),under),rad=parseFloat(cs.borderTopLeftRadius)||0;
     const control=/^(BUTTON|INPUT|SELECT|TEXTAREA|SUMMARY|A|KBD|CODE|PRE|PROGRESS|METER|LABEL|CANVAS|IMG|VIDEO)$/.test(e.tagName)||e.getAttribute('role')==='button';
-    if((bordered||filled)&&r.width>60&&r.height>28&&!control&&e.children.length>0&&!e.matches(FLOATS))boxed.add(e);
+    if((bordered||filled)&&r.width>60&&r.height>28&&!control&&e.children.length>0&&!e.matches(FLOATS)&&!e.matches('.sim-code-lines li'))boxed.add(e);
     if((bordered||filled)&&rad>=Math.min(r.height,r.width)/2-.5&&r.width>r.height*1.35&&r.height>=16&&!e.matches(ROUND))add('capsule',name(e));
     if(cs.boxShadow!=='none'&&!/^rgba?\([^)]*\) 0px 0px 0px/.test(cs.boxShadow)&&!/inset/.test(cs.boxShadow)&&cs.position!=='fixed'&&!e.closest(FLOATS)&&!e.matches(ROUND))add('shadow on something that does not float',name(e));
     if(cs.backdropFilter&&cs.backdropFilter!=='none')add('blur',name(e));
@@ -48,7 +48,7 @@ function probe(){
     if(!/^(Inter|Barlow Condensed)$/.test(family)&&!code&&!e.matches('.font-sample'))add('type face',name(e)+' '+family);
     if(!code&&!(family==='Barlow Condensed'?['700']:['400','500','600']).includes(cs.fontWeight))add('type weight',name(e)+' '+family+' '+cs.fontWeight);
     if(letters.length>=3&&size<=12.5&&(cs.textTransform==='uppercase'||(letters===letters.toUpperCase()&&parseFloat(cs.letterSpacing)>.3)))add('small capitals',name(e)+' “'+own.slice(0,24)+'”');
-    if(code&&!e.closest('pre,code,kbd,samp,textarea,.lines,.sim-log,.cal-java,.sim-program-preview')&&!/^[\d\s.,:+\-−%°/xX#]+$/.test(own))add('code type on plain words',name(e)+' “'+own.slice(0,24)+'”');
+    if(code&&!e.closest('pre,code,kbd,samp,textarea,.lines,.sim-log,.cal-java,.sim-program-preview,.sim-code-lines')&&!/^[\d\s.,:+\-−%°/xX#]+$/.test(own))add('code type on plain words',name(e)+' “'+own.slice(0,24)+'”');
     if(e.matches('button,a,summary,[role=button]')&&/[→←↗↘➜▸►]/.test(own))add('arrow on a button',name(e)+' “'+own.slice(0,28)+'”');
     if(!e.closest('[disabled],:disabled,[aria-disabled=true],[inert]')){const on=ground(e),c=contrast(over(colour(cs.color),on),on),need=size>=18.66||(size>=14&&+cs.fontWeight>=700)?3:4.5;if(c<need-.05)add('faint text',name(e)+' '+c.toFixed(2)+' “'+own.slice(0,24)+'”');}
   }

@@ -1014,12 +1014,12 @@
 /* Simulate → Field: the field's settings in the side panel beside the field, one column. */
 #sim-panel-field .sim-setup-cols{display:block}#sim-panel-field .sim-setup-col+.sim-setup-col{margin-top:12px}#sim-panel-field>.sim-field-page>h2{margin-top:0}
 
-/* The robot bar heads Setup, Calibrate and Export; in Simulate the Robot and Path chips stand for it. */
-#setup-view .sim-setup-bar,#calibrate-view .sim-setup-bar,#export-view .sim-setup-bar{margin:0 0 12px}
+/* The robot bar heads Setup, Calibrate, Export and Simulate. */
+#setup-view .sim-setup-bar,#calibrate-view .sim-setup-bar,#export-view .sim-setup-bar,#simulation-view .sim-setup-bar{margin:0 0 12px}#simulation-view>.sim-setup-bar{order:-1}
 /* Export's line about the robot (exportLink), between the steps and the pane: the shared notice, spaced like Calibrate's Simulated robot line. */
 #export-view .export-link{margin:0 0 12px}
 /* Calibrate's line under its steps: which of them are manual and which automatic. */
-#sim-active-path{margin-top:-2px}.sim-path-facts{display:block;font-size:var(--text-xs)}
+.sim-path-facts{display:block;font-size:var(--text-xs)}
 
 /* Hubs with no Control Hub: this robot's own hubs, + and − on the counts. */
 #rs-hubs .rs-sample-stepper{gap:10px;align-items:center}.driver-station #rs-hubs .rs-sample-stepper>button{flex:0 0 32px;width:32px;height:32px;border:1px solid var(--line-strong);border-radius:50%;background:var(--control)}.driver-station #rs-hubs .rs-sample-stepper>button:disabled{opacity:.4}
@@ -1093,7 +1093,10 @@
 [data-debug-locked]{opacity:.45;transition:opacity var(--dur-slow) ease-out}:where(:root[data-reduce-motion]) {[data-debug-locked]{transition:none}}
 /* Calibrate → Camera's two sub-tabs (ui/sim-camera.js), Export → Autonomous' and TeleOp's drawn the same way (ui/simulation.js), and Export → Autonomous' route picker (ui/sim-auto-tab.js). */
 #export-view [data-export-pane][hidden]{display:none}#export-view .export-subtabs{width:fit-content;max-width:100%}#export-view .export-subtabs>button{min-width:min(11rem,40vw)}.cal-cam-tabs{margin:0 0 var(--space-3)}.cal-cam-tabs>button{white-space:nowrap}.cal-cam[hidden],.cal-cam-lens[hidden]{display:none}.cal-cam-lens{max-width:720px}
-.at-pick{max-width:360px;margin:0 0 var(--space-3)}.at-pick select{width:100%}
+.export-bar{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-4);margin:0 0 var(--space-3)}.export-bar>.export-subtabs{margin:0}
+.at-pick{display:flex;align-items:center;gap:var(--space-2);min-width:0}.at-pick[hidden]{display:none}.at-pick>label{margin:0;color:var(--muted);font-weight:500}.at-pick select{width:min(280px,100%);margin:0}
+/* Export's boxes share one width, so the page keeps one left column from step to step. */
+#export-view :is(#export-auto>.at-card,#sim-export-files.export-card,#export-teleop-files.export-card){width:min(720px,100%)!important}#sim-export-files #sim-execution-note{margin:var(--space-2) 0 0}
 /* Setup → Debug opened from a pop-up (ui/debug-prompt.js): the part it names keeps an accent outline for a moment, and a
    second outline swells out from it twice. Under Reduce motion only the steady outline shows. */
 .debug-flash{position:relative;outline:2px solid var(--accent);outline-offset:2px}
