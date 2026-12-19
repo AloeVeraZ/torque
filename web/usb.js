@@ -26,8 +26,9 @@ async function devices(){return manager?(await manager.getDevices()).filter(d=>i
 // The browser's device picker; it needs a press. Returns the serial, or null when nothing was picked.
 async function choose(){if(!manager)throw fail('unsupported','This browser can\'t use USB devices. Open Torque in Google Chrome or Microsoft Edge.');return (await manager.requestDevice({filters:[{vendorId:0x2207,productId:0x0011}]}))?.serial??null;}
 // Two presses at once share one open; opening another hub first lets go of this one.
-function open(serial){if(hub?.serial===serial){hub.closing=false;return Promise.resolve(hub.carrier);}if(opening?.serial===serial)return opening.ready;
-  const ready=connect(serial).finally(()=>{if(opening?.ready===ready)opening=null;});opening={serial,ready};return ready;}
+function open(serial){if(hub?.serial===serial){hub.closing=false;return Promise.resolve(hub.carrier);}if(opening?.serial===serial){opening.closing=false;return opening.ready;}
+  // A let-go asked for while it opens is a flag, so a later open of the same hub cancels it.
+  const o={serial};o.ready=connect(serial).then(c=>{if(o.closing)close();return c;}).finally(()=>{if(opening===o)opening=null;});opening=o;return o.ready;}
 
 async function connect(serial){
   // A drop still closing the USB device would close it under this new connection: wait for it.
@@ -105,7 +106,7 @@ function drop(h){if(hub===h)hub=null;return h.dropping??=(dropped=(async()=>{h.r
 // Work still running on it (a configuration write, a Driver Station session) finishes first; the hub closes when it ends.
 function close(){const h=hub;
   // Still opening: let go once it has opened.
-  if(!h&&opening){opening.ready.then(()=>close(),()=>{});return true;}
+  if(!h&&opening){opening.closing=true;return true;}
   if(!h)return false;if(h.busy)h.closing=true;else drop(h);return true;}
 // The cable was pulled: everything kept for that hub goes with it, so plugging it back in starts clean.
 if(manager)navigator.usb.addEventListener('disconnect',e=>{if(hub&&e.device===hub.device.raw)drop(hub);});

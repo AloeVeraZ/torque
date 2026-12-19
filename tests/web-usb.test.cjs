@@ -175,3 +175,15 @@ usbTest('a close that hangs on a gone hub still lets go of the lock',async()=>{
   assert.equal(w.held,false);
   await new Promise(r=>setTimeout(r,30));assert.ok(w.log.includes('raw.close'),'the next close still runs after a second');
 });
+usbTest('a let-go asked for while the hub opens is cancelled by a later open of it',async()=>{
+  const w=await world();
+  const first=w.usb.open('HUB1');     // Connect USB on Drive
+  assert.equal(w.usb.close(),true);   // a watch tick off the robot pages while it opens
+  const c=await w.usb.open('HUB1');   // Setup's read shares the open after coming back
+  await first;
+  assert.equal(await c.shell('ls'),'');assert.equal(await c.shell('getprop'),'','still open for Setup');
+});
+usbTest('a let-go asked for while the hub opens happens once it has opened',async()=>{
+  const w=await world();const opened=w.usb.open('HUB1');assert.equal(w.usb.close(),true);const c=await opened;
+  await assert.rejects(c.shell('ls'),e=>e.code==='disconnected');
+});
