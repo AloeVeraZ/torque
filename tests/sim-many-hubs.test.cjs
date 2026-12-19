@@ -218,3 +218,13 @@ test('Configure numbers a configuration’s hubs as Setup does: the Control Hub,
   const hubs=[{tag:'LynxModule',address:173,parent:true,portal:'(embedded)'},{tag:'LynxModule',address:5,portal:'(embedded)'},{tag:'LynxModule',address:2,portal:'(embedded)'},{tag:'ServoHub',address:7,portal:'(embedded)'},{tag:'ServoHub',address:3,portal:'(embedded)'}];
   assert.deepEqual(hubs.map(h=>W.hubIdOf(h,hubs)),['control','expansion2','expansion','servoHub2','servoHub']);
 });
+
+test('Configure says why its checks can’t run once per family, in the full-size block above the buttons, and a Check still waiting the same way',()=>{
+  const CE=require('../ui/sim-config-editor.js');globalThis.DeckRobotConfig=RC;globalThis.DeckDeviceArt=require('../ui/ftc/device-art.js');
+  const xml=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><Robot type="FirstInspires-FTC"><LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173"><LynxModule name="Control Hub" port="173"><goBILDA5202SeriesMotor name="fl" port="0" /><goBILDA5202SeriesMotor name="fr" port="1" /><Servo name="claw" port="0" /><AnalogInput name="pot" port="0" /></LynxModule></LynxUsbDevice></Robot>`;
+  const e=CE.load('lunala',xml),lives=new Set(['pot']),check=off=>({off,busy:false,saved:!off,now:()=>false,result:()=>null,power:()=>20,said:()=>'',live:d=>lives.has(d.name),key:d=>d.name,box:()=>'',waiting:()=>'Waiting for Torque Debug to send readings…'});
+  const blocks=html=>html.match(/<div class="notice warn cal-wait"><p>[^<]*<\/p><\/div>/g)||[],off='Save first, so the robot has the names and ports shown here. Then check them.';
+  for(const f of ['motor','servo']){e.family=f;const html=CE.portsHtml(e,{check:check(off)});assert.deepEqual(blocks(html),[`<div class="notice warn cal-wait"><p>${off}</p></div>`],f+': once');assert.ok(html.indexOf('cal-wait')<html.indexOf('<button'),f+': above its buttons');assert.match(html,/disabled title="Save first/,f+': the buttons keep their title');}
+  e.family='motor';const on=CE.portsHtml(e,{check:check('')});assert.equal(blocks(on).length,0,'nothing blocks: no block');assert.match(on,/<p class="hint">Check runs one motor/,'and the helper line stays a hint');
+  e.family='analog';assert.match(CE.portsHtml(e,{check:check('')}),/<div class="ce-debug" data-ce-key="pot"><p class="hint">Waiting for Torque Debug to send readings…<\/p><\/div>/);
+});

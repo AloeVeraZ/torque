@@ -151,7 +151,7 @@ test('the TeleOp is written from the choices kept, and sent by itself only when 
   const enable=checked=>change({target:{dataset:{rtAuto:''},checked}});
   ui.show('send');assert.doesNotMatch(o.box.innerHTML,/No Control Hub is connected|Simulated<\/span>/);assert.match(o.box.innerHTML,/data-rt-auto disabled data-disabled-reason="Connect the Control Hub/);assert.match(o.box.innerHTML,/data-rt="send" disabled/);await wait(1700);assert.equal(sent.length,0,'no robot: nothing is sent');
   connected='A';ui.refresh();await wait(1700);assert.equal(sent.length,0,'imported automatic preference cannot upload');
-  enable(true);busy='A check or a tune is running in Mechanisms.';ui.refresh();assert.match(o.box.innerHTML,/A check or a tune is running in Mechanisms\. It is sent when that is done/);await wait(1700);assert.equal(sent.length,0,'the robot is in use: it waits');
+  enable(true);busy='A check or a tune is running in Mechanisms.';ui.refresh();assert.match(o.box.innerHTML,/<div class="rt-pane"><div class="notice warn cal-wait"><p>A check or a tune is running in Mechanisms\.<\/p><\/div><section class="cal-card rt-card">/,'why Send is off: the full-size block above its card, not in it');assert.match(o.box.innerHTML,/data-rt-status>It is sent once the robot is free\.</);await wait(1700);assert.equal(sent.length,0,'the robot is in use: it waits');
   busy='';visible=false;ui.refresh();await wait(1700);assert.equal(sent.length,0,'the TeleOp tab is not showing: it waits');
   visible=true;ui.refresh();await wait(1800);assert.equal(sent.length,1,'then it goes by itself');assert.equal(sent[0].file,'TorqueTeleOp.java');assert.match(o.box.innerHTML,/On the robot as “Torque TeleOp”/);
   ui.refresh();await wait(1700);assert.equal(sent.length,1,'what is on the robot already is not sent again');
@@ -287,6 +287,15 @@ test('Autonomous sends what Simulate has, under the name the team gives it',asyn
   routePick.value='f';await routePick.onchange();await wait();assert.equal(active,'f');assert.equal(routePick.disabled,false);assert.match(box.innerHTML,/<b>Final<\/b>/);
 });
 
+test('why Autonomous’ Send to robot is off is the full-size block above its card, once, and not a hover tip only',async()=>{
+  let code=null,busy='',stamp=1;const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},wait=()=>new Promise(r=>setTimeout(r,20)),block=s=>`<div class="notice warn cal-wait"><p>${s}</p></div><section class="cal-card rt-card at-card">`;
+  const ui=A.create({box,route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>code,send:async()=>'',sent:{get:()=>null,set(){}},connected:()=>true,busy:()=>busy,toRun(){},saveFile:async()=>null,copy:async()=>{}});
+  ui.refresh();await wait();assert.ok(box.innerHTML.includes(block('Wait for Torque to generate the autonomous.')));assert.match(box.innerHTML,/data-at="send" disabled data-disabled-reason="Wait for Torque to generate the autonomous\."/);
+  code={files:{'a/R.java':'x'},name:'R.java',source:'x',opMode:'R'};busy='A check or a tune is running in Mechanisms.';stamp=2;ui.refresh();await wait();ui.refresh();
+  assert.ok(box.innerHTML.includes(block('A check or a tune is running in Mechanisms.')));assert.equal(box.innerHTML.split('A check or a tune is running').length-1,2,'the block and the button’s own reason, not the status line too');
+  busy='';ui.refresh();assert.doesNotMatch(box.innerHTML,/cal-wait/,'nothing blocks: no block');
+});
+
 // The IMU turn test (Calibrate → Mechanisms, after IMU tuning, ui/sim-turn-test.js) runs in Torque Debug (Mechanisms' chassis runs
 // the U line's test job): no op mode is sent, and the team says whether it faced each way. Export → Autonomous has no turn test.
 test('the IMU turn test runs in Torque Debug, shows how it goes, and ends with a question',()=>{
@@ -368,4 +377,18 @@ test('the TeleOp goes under the name the team gives it: kept with the choices, c
   const b=R.build(o);assert.equal(b.state.name,'Comp Bot TeleOp');assert.equal(b.tele.opMode,'Comp Bot TeleOp');assert.match(b.tele.source,/@TeleOp\(name = "Comp Bot TeleOp"/);assert.match(b.tele.source,/class TorqueTeleOp /,'the file and class stay, so a renamed one replaces the old');
   kept={};const d=R.build(o);assert.equal(d.state.name,undefined);assert.equal(d.tele.opMode,T.FULL_OP_MODE);assert.match(d.tele.source,/@TeleOp\(name = "Torque TeleOp"/);
   const page=fs.readFileSync(path.join(__dirname,'../ui/sim-teleop-tab.js'),'utf8');assert.match(page,/Name the TeleOp/);assert.match(page,/if\(a==='send'\|\|a==='rename'\)return ask\(a==='send'\);/,'Send asks for the name first');
+});
+
+// On the website an FTC robot sends as on the desktop; only a MotionModule there is save-only (ui/simulation.js webSaveOnly).
+test('Export’s tabs follow the save-only flag as it changes, so the website sends to a Control Hub',async()=>{
+  let saveOnly=false;const box=()=>({innerHTML:'',addEventListener(){},querySelector(){return null;}});
+  const t={box:box(),filesBox:box(),get web(){return saveOnly;},T,chassis:()=>({...KINDS.mecanum,...common}),map:()=>T.mapOf({}),setMap(){},swerve:()=>false,mechs:()=>[],
+    store:{get:()=>undefined,set(){}},sent:{get:()=>null,set(){}},send:async()=>'ok',connected:()=>'hub',busy:()=>'',visible:()=>false,saveFile:async()=>null,copy:async()=>{}};
+  const tele=R.create(t);tele.show('send');tele.refresh();
+  assert.match(t.box.innerHTML,/<h2>Send to robot<\/h2>/);assert.match(t.box.innerHTML,/data-rt="send"/);assert.doesNotMatch(t.box.innerHTML,/data-rt="send" disabled/);
+  saveOnly=true;tele.refresh();assert.match(t.box.innerHTML,/<h2>TeleOp code<\/h2>/);assert.doesNotMatch(t.box.innerHTML,/data-rt="send"/);
+  const a={box:box(),filesBox:box(),get web(){return saveOnly;},route:()=>({name:'Q',paths:1,actions:0,seconds:1,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},
+    code:async()=>({files:{'a/Q.java':'x'},name:'Q.java',source:'x',opMode:'Q'}),send:async()=>'ok',sent:{get:()=>null,set(){}},connected:()=>'hub',busy:()=>'',saveFile:async()=>null,copy:async()=>{}};
+  const auto=A.create(a);auto.refresh();await new Promise(r=>setTimeout(r,20));assert.doesNotMatch(a.box.innerHTML,/data-at="send"/);
+  saveOnly=false;auto.refresh();assert.match(a.box.innerHTML,/data-at="send">Send to robot/);
 });

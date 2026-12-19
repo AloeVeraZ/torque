@@ -52,3 +52,23 @@ test('a plan left on the robot is never played: a live one waits for Torque’s 
   // STOP interrupts the op mode's thread: the port is still turned off.
   assert.match(src,/boolean interrupted = Thread\.interrupted\(\);[\s\S]*LynxSetServoEnableCommand\(hub, port, false\)\.send\(\); break;[\s\S]*catch \(InterruptedException e\)[\s\S]*Thread\.currentThread\(\)\.interrupt\(\);/);
 });
+test('the page says why the Servo Test cannot start when this browser cannot use USB',()=>{
+  const els={},el=id=>els[id]||=({id,dataset:{},style:{setProperty(){}},classList:{},value:'1500',innerHTML:'',textContent:'',setAttribute(){},addEventListener(){}});
+  const root={querySelector:s=>el(s.slice(1)),querySelectorAll:()=>[],addEventListener(){},innerHTML:''};
+  global.window=global;global.document={addEventListener(){}};delete require.cache[require.resolve('../ui/servo-test.js')];require('../ui/servo-test.js');
+  const sent=[],cant='The Servo Test goes over the USB cable, and this browser can’t use USB.',hub={onUsb:true,cant};
+  window.DeckServoTest.install(root,{robotLink:async(...a)=>{sent.push(a);return [];}},{hub:()=>hub});
+  assert.match(els['servo-test-banner'].innerHTML,/this browser can’t use USB/,'the banner leads with the sentence');assert.equal(els['servo-test-banner'].dataset.tone,'warn');assert.equal(els['servo-test-go'].hidden,true,'no button');
+  assert.deepEqual(sent,[],'nothing went to the robot');
+  hub.cant=null;hub.onUsb=false;window.DeckServoTest.shown(true);window.DeckServoTest.shown(false);assert.match(els['servo-test-banner'].innerHTML,/Plug in a Control Hub/,'the plug-in line returns when the browser can');
+});
+test('the website’s Servo Test offers Connect USB with no hub in; the desktop does not',()=>{
+  const els={},el=id=>els[id]||=({id,dataset:{},style:{setProperty(){}},classList:{},value:'1500',innerHTML:'',textContent:'',setAttribute(){},addEventListener(){}});
+  let click,box={querySelector:s=>el(s.slice(1)),querySelectorAll:()=>[],addEventListener(t,f){if(t==='click')click=f;},innerHTML:''};
+  global.window=global;global.document={addEventListener(){}};delete require.cache[require.resolve('../ui/servo-test.js')];require('../ui/servo-test.js');
+  let n=0;const sent=[],hub={onUsb:false,connect:()=>n++};
+  window.DeckServoTest.install(box,{robotLink:async(...a)=>{sent.push(a);return [];}},{hub:()=>hub});
+  assert.equal(els['servo-test-go'].hidden,false);assert.equal(els['servo-test-go'].textContent,'Connect USB');assert.equal(els['servo-test-go'].className,'primary');assert.match(els['servo-test-banner'].innerHTML,/then press Connect USB/);
+  click({target:{closest:()=>({dataset:{st:'connect'}})}});assert.equal(n,1);assert.deepEqual(sent,[]);
+  hub.connect=null;window.DeckServoTest.shown(true);window.DeckServoTest.shown(false);assert.equal(els['servo-test-go'].hidden,true);assert.doesNotMatch(els['servo-test-banner'].innerHTML,/Connect USB/);
+});

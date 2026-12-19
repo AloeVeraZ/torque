@@ -14,8 +14,8 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
   const out=path.resolve(__dirname,'../test-results/web');fs.mkdirSync(out,{recursive:true});
   let ctx,p;
   const errors=[];
-  async function visit(offline=false){
-    ctx=await chromium.launchPersistentContext(profile,{channel:'chrome',headless:true,env:env(),offline,viewport:{width:1280,height:800}});
+  async function visit(offline=false,dir=profile){
+    ctx=await chromium.launchPersistentContext(dir,{channel:'chrome',headless:true,env:env(),offline,viewport:{width:1280,height:800}});
     await isolate(ctx,url);
     await ctx.addInitScript(()=>{
       window.picks=0;
@@ -27,7 +27,21 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
           await root.getDirectoryHandle('Team 200',{create:true});
           return root;
         }
-        return root.getDirectoryHandle('Team 101',{create:true});
+        return root.getDirectoryHandle(sessionStorage.pickName||'Team 101',{create:true});
+      };
+      window.storedKeys=()=>new Promise((resolve,reject)=>{
+        const r=indexedDB.open('torque-files',1);
+        r.onupgradeneeded=()=>r.result.createObjectStore('files');
+        r.onerror=()=>reject(r.error);
+        r.onsuccess=()=>{const q=r.result.transaction('files').objectStore('files').getAllKeys();
+          q.onsuccess=()=>{resolve(q.result);r.result.close();};q.onerror=()=>reject(q.error);};
+      });
+      window.folderText=async(name,file='Torque.json')=>{
+        try{
+          let dir=await navigator.storage.getDirectory();
+          for(const part of name.split('/'))dir=await dir.getDirectoryHandle(part);
+          return await (await (await dir.getFileHandle(file)).getFile()).text();
+        }catch{return null;}
       };
       window.teamDir=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('Team 101');
       window.teamText=async()=> (await (await (await teamDir()).getFileHandle('Torque.json')).getFile()).text();
@@ -92,15 +106,16 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await click('#network-chip');await click('#web-network-copy');
     assert.equal(await p.evaluate(()=>navigator.clipboard.readText()),'Network test');
     await shot('saved-network');
-    await click('#web-network-open');await p.waitForFunction(()=>!!window.lastRobotTab);
-    assert.equal(await p.evaluate(()=>window.lastRobotTab),'http://192.168.43.1:8080/');
+    await click('#web-network-open');await p.waitForFunction(()=>/could not reach the robot/.test(document.querySelector('#wifi-scan-message').textContent));
+    assert.equal(await p.evaluate(()=>document.querySelector('#wifi-scan-message').textContent),"Torque could not reach the robot at 192.168.43.1. Join the robot's Wi-Fi, and allow Torque to find devices on this network if your browser asks, then try again.");
+    assert.equal(await p.evaluate(()=>window.lastRobotTab),undefined);
     await click('#network-chip');await click('#robot-setup-tab');
     await p.locator('#setup-view').waitFor();await p.waitForFunction(async()=>!!JSON.parse(await teamText()).project);
     await done();
     const data=await p.evaluate(async()=>JSON.parse(await teamText()));
     assert.ok(data.project.setups.length);
     assert.equal(await p.evaluate(()=>localStorage.getItem('deck-simulation-project-v2')),null);
-    await click('#drive-tab');await click('#web-storage-label');await shot('folder-info');
+    await click('#drive-tab');assert.equal(await p.locator('#page-status-title').textContent(),'Robot page unavailable');await click('#close-page');await click('#web-storage-label');await shot('folder-info');
     await click('#web-folder-done');await done();await ctx.close();
     await visit(true);await drive();await done();
     assert.equal(await p.evaluate(()=>window.picks),0);
@@ -135,13 +150,13 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await p.evaluate(()=>{delete sessionStorage.noPicker;});await p.reload();await drive();
     await click('#manage-robots');
     await add('From this browser','Imported network');
+    // Change robot folder asks the same question as the menu, and copies this browser's robots into the new folder.
     await click('#web-folder-settings');await click('#web-folder-change');
-    await p.locator('#web-folder-pick').waitFor();
-    assert.equal(await p.locator('#web-folder-copy').isChecked(),true);
+    await p.locator('#web-save-folder[open]').waitFor();
     await p.evaluate(()=>{
       window.showDirectoryPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('Other team',{create:true});
     });
-    await click('#web-folder-pick');await drive();await done();
+    await click('#web-save-folder-pick');await done();
     const copied=await p.evaluate(async()=>{
       const root=await navigator.storage.getDirectory();
       const other=await root.getDirectoryHandle('Other team');
@@ -154,8 +169,139 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     const loaded=await p.evaluate(async id=>Array.from((await window.deck.simFile('model-read',id)).bytes),model.id);
     assert.deepEqual(loaded,[1,2,3,4]);
     assert.equal(await p.evaluate(()=>window.picks),0);
+
+    // The folder prompt inside the app, in a fresh profile: what a temporary session or this browser holds moves into
+    // the folder chosen, and Torque reopens there on the same page.
+    await ctx.close();
+    const second=fs.mkdtempSync(path.join(os.tmpdir(),'torque-prompt-'));
+    try{
+      await visit(false,second);
+      const prompt=p.locator('#web-save-folder');
+      const buttons=()=>prompt.locator('.button-row button:visible').allTextContents();
+      const tab=p.locator('#web-save-folder-tab');
+      const length=()=>p.evaluate(()=>document.querySelector('#sim-length').valueAsNumber);
+      const setupName=()=>p.locator('#sim-setup strong').innerText();
+      // Someone else's robots in Team 101: the prompt never writes over them.
+      await p.evaluate(async()=>{
+        const file=await (await (await navigator.storage.getDirectory()).getDirectoryHandle('Team 101',{create:true})).getFileHandle('Torque.json',{create:true});
+        const stream=await file.createWritable();await stream.write('another team');await stream.close();
+      });
+      await click('#web-opt-out');await click('#web-opt-confirm');
+      await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor();
+      assert.equal(await tab.innerText(),'Save to a folder');
+      assert.equal(await p.evaluate(()=>document.querySelector('#export-tab').nextElementSibling.id),'web-save-folder-tab');
+      assert.equal(await p.locator('#menu-folder').count(),0);
+      await shot('save-folder-tab');
+      // A new robot in a temporary session asks once; Not now leaves it as it was.
+      await click('#robot-setup-tab');await click('#sim-setup-new');
+      await p.getByLabel('Setup name',{exact:true}).fill('Session chassis');await p.keyboard.press('Enter');
+      await prompt.locator('h2').filter({hasText:'Where should Torque save your robots?'}).waitFor();
+      assert.deepEqual(await buttons(),['Create robot folder','Choose robot folder','Not now']);
+      assert.match(await prompt.innerText(),/copies the robots you have now into the folder and reopens on this page/);
+      await shot('save-folder-prompt');
+      await click('#web-save-folder-later');await prompt.waitFor({state:'hidden'});
+      assert.equal(await setupName(),'Session chassis');
+      await p.fill('#sim-length','15.75');await p.keyboard.press('Tab');
+      await click('#sim-setup-new');await p.getByLabel('Setup name',{exact:true}).fill('Second chassis');await p.keyboard.press('Enter');
+      await p.locator('#sim-setup strong').filter({hasText:'Second chassis'}).waitFor();
+      assert.equal(await prompt.isVisible(),false,'It asks once a session.');
+      // CAD imported in the session goes with it: a 10 mm cube, written here as an ASCII STL.
+      const v=[[0,0,0],[10,0,0],[10,10,0],[0,10,0],[0,0,10],[10,0,10],[10,10,10],[0,10,10]];
+      const faces=[[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]];
+      const stl='solid cube\n'+faces.map(f=>'facet normal 0 0 0\nouter loop\n'+f.map(i=>'vertex '+v[i].join(' ')).join('\n')+'\nendloop\nendfacet').join('\n')+'\nendsolid cube\n';
+      const [chooser]=await Promise.all([p.waitForEvent('filechooser'),click('#sim-model-open')]);
+      await chooser.setFiles({name:'Cube.stl',mimeType:'model/stl',buffer:Buffer.from(stl)});
+      await p.waitForSelector('#sim-major-confirm[open],#sim-start-confirm[open]');
+      if(await p.locator('#sim-major-confirm').isVisible())await click('#sim-major-this');
+      await click('#sim-start-yes');
+      const cad=await p.waitForFunction(()=>JSON.parse(window.deck.robotStorage.getItem('deck-simulation-project-v2')).model?.id,null,{timeout:60000}).then(h=>h.jsonValue());
+      await click('#sim-setup');await p.locator('#sim-setup-list').getByText('Session chassis',{exact:true}).click();
+      await p.locator('#sim-setup strong').filter({hasText:'Session chassis'}).waitFor();
+      assert.equal(await length(),15.75);
+      // Choosing a folder that has robots says so and offers Save file…; Not now changes nothing.
+      await tab.click();await click('#web-save-folder-pick');
+      await prompt.locator('h2').filter({hasText:'This folder already has Torque robots'}).waitFor();
+      assert.deepEqual(await buttons(),['Choose another folder','Save file…','Open Team 101','Not now']);
+      await shot('save-folder-taken');
+      await click('#web-save-folder-later');
+      assert.equal(await p.evaluate(()=>folderText('Team 101')),'another team');
+      assert.ok(await p.evaluate(()=>!!window.TorqueTemporary&&!window.TorqueWorkspace));
+      assert.equal(await setupName(),'Session chassis');
+      // A route export's link to its output file, as Export keeps one (web/files.js), goes too.
+      await p.evaluate(()=>window.TorqueTemporary.files.set('export:test-route',{format:'java',suggested:'TestRoute',name:'TestRoute.java',outputs:[]}));
+      // Create robot folder: the session moves in and Torque reopens on Setup with the edit.
+      await tab.click();await click('#web-save-folder-create');
+      await p.fill('#web-create-name','Session robots');await click('#web-create-confirm');
+      await done();
+      assert.equal(await p.evaluate(()=>window.TorqueWorkspace.dir.name),'Session robots');
+      await p.locator('#setup-view:visible').waitFor();
+      await p.locator('#sim-setup strong').filter({hasText:'Session chassis'}).waitFor();
+      assert.equal(await length(),15.75);
+      const kept=await p.evaluate(async()=>JSON.parse(await folderText('Session robots')).project);
+      assert.deepEqual(kept.setups.map(s=>s.name).filter(n=>/chassis/.test(n)).sort(),['Second chassis','Session chassis']);
+      assert.equal(kept.setups.find(s=>s.name==='Session chassis').data.robot.length,15.75);
+      assert.equal(kept.setups.find(s=>s.name==='Second chassis').data.model.id,cad);
+      assert.ok(await p.evaluate(name=>folderText('Session robots/Torque models',name).then(t=>t!==null),cad),'The session’s CAD is in the folder.');
+      assert.ok(await p.evaluate(async id=>(await window.deck.simFile('model-read',id)).bytes.length>0,cad),'model:'+cad+' reads from the folder.');
+      assert.ok(await p.evaluate(async()=>(await storedKeys()).includes(window.TorqueWorkspace.id+':export:test-route')),'The export link moved under the folder.');
+      // A linked folder: no button in the bar, Change robot folder above Restart opens the same question.
+      assert.equal(await tab.count(),0);
+      await click('#more');
+      assert.deepEqual(await p.locator('#menu [role=menuitem]:visible').evaluateAll(bs=>bs.slice(-2).map(b=>b.innerText.trim())),['Change robot folder','Restart']);
+      await click('#menu-folder');
+      await prompt.locator('h2').filter({hasText:'Where should Torque save your robots?'}).waitFor();
+      assert.match(await prompt.innerText(),/Changes stay in the current folder/);
+      await click('#web-save-folder-later');await prompt.waitFor({state:'hidden'});
+
+      // This browser's library: a saved robot address moves into a chosen folder.
+      // Without the picker, Change robot folder goes back to the start screen.
+      await p.evaluate(()=>{sessionStorage.noPicker='yes';});await p.reload();await done();
+      await click('#drive-tab');await click('#web-storage-label');await click('#web-folder-change');
+      await click('#web-browser-store');await drive();
+      assert.equal(await tab.count(),0,'Without the picker a browser library has nowhere better to go.');
+      await p.evaluate(()=>{delete sessionStorage.noPicker;});await p.reload();await drive();
+      await click('#manage-robots');await add('Kept address','Kept network');
+      await tab.click();await click('#web-save-folder-pick');
+      await prompt.locator('h2').filter({hasText:'This folder already has Torque robots'}).waitFor();
+      assert.deepEqual(await buttons(),['Choose another folder','Open Team 101','Not now']);
+      assert.match(await prompt.innerText(),/the robots in this browser stay here/);
+      await p.evaluate(()=>{sessionStorage.pickName='Team 300';});
+      await click('#web-save-folder-pick');await done();
+      assert.equal(await p.evaluate(()=>window.TorqueWorkspace.dir.name),'Team 300');
+      await p.locator('#settings-view:visible').waitFor();
+      const moved=await p.evaluate(async()=>JSON.parse(await folderText('Team 300')).robots.robots);
+      assert.deepEqual(moved.map(r=>[r.name,r.ssid]),[['Kept address','Kept network']]);
+      assert.equal(await p.evaluate(()=>folderText('Team 101')),'another team');
+
+      // A browser without the folder picker keeps a temporary session in its own library, never over one it has.
+      // Without the picker, Change robot folder goes back to the start screen.
+      await p.evaluate(()=>{sessionStorage.noPicker='yes';});await p.reload();await done();
+      await click('#drive-tab');await click('#web-storage-label');await click('#web-folder-change');
+      await click('#web-opt-out');await click('#web-opt-confirm');
+      await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor();
+      const phoneCad=await p.evaluate(async()=>(await window.deck.simFile('model-save',{name:'Phone CAD.glb',bytes:new Uint8Array([5,6,7,8])})).id);
+      await click('#manage-robots');
+      await click('#add-saved-robot');await p.fill('#robot-name','Phone address');await click('#save-robot');
+      await prompt.locator('h2').filter({hasText:'Where should Torque save your robots?'}).waitFor();
+      assert.deepEqual(await buttons(),['Create library','Not now']);
+      await click('#web-save-folder-create');
+      await prompt.locator('h2').filter({hasText:'This browser already has Torque robots'}).waitFor();
+      assert.deepEqual(await buttons(),['Save file…','Open this browser’s robots','Not now']);
+      await click('#web-save-folder-later');
+      await p.locator('#toast').filter({hasText:'for this session only'}).waitFor();
+      await p.evaluate(()=>{for(const key of ['deck-simulation-project-v2','torque-web:robots'])localStorage.removeItem(key);});
+      await tab.click();await click('#web-save-folder-create');
+      await p.waitForFunction(()=>window.deck&&!window.TorqueTemporary&&!window.TorqueWorkspace);
+      await p.locator('#settings-view:visible').waitFor();
+      await p.locator('#robot-list').getByText('Phone address',{exact:true}).first().waitFor();
+      assert.ok((await p.evaluate(()=>storedKeys())).includes('model:'+phoneCad),'The session’s model is in this browser.');
+      assert.deepEqual(await p.evaluate(async id=>Array.from((await window.deck.simFile('model-read',id)).bytes),phoneCad),[5,6,7,8]);
+      assert.equal(await tab.count(),0);
+      await ctx.close();
+    }finally{fs.rmSync(second,{force:true,recursive:true,maxRetries:5});}
+
     assert.deepEqual(errors,[]);
-    console.log('PASS: created a named subfolder, blocked duplicate names, cancelled selection, saved robot and project, network handoff, permission renewal, external edits, bad data, switching folders, migrating a browser library and loading CAD bytes.');
+    console.log('PASS: created a named subfolder, blocked duplicate names, cancelled selection, saved robot and project, network handoff, permission renewal, external edits, bad data, switching folders, migrating a browser library, loading CAD bytes and moving a temporary session or browser library into a folder from inside the app.');
   }catch(e){
     if(p&&!p.isClosed()){
       await shot('folder-failure').catch(()=>{});

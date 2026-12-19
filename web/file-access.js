@@ -1,3 +1,6 @@
+// Browsers block a site from the home folder, Documents, Desktop or Downloads themselves (and system folders)
+// with their own dialog; the page only ever sees a cancel, so say it before and after.
+export const folderHint='Your browser won’t let a website use your home folder or your Documents, Desktop or Downloads folder itself, so choose or make a folder inside one, such as Documents → Torque.';
 // Keep the user's next click inside the permission request. Never retry an
 // export or an external file write automatically after a permission change.
 const denied=new Set(['SecurityError','NotAllowedError']);

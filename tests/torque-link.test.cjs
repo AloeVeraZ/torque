@@ -16,7 +16,7 @@ public abstract class NanoHTTPD {
   public static class ResponseException extends Exception {}
   public interface IHTTPSession { Map<String, String> getHeaders(); Method getMethod(); String getUri(); @Deprecated Map<String, String> getParms(); InputStream getInputStream(); }
   public static class Response { public interface IStatus { int getRequestStatus(); }
-    public enum Status implements IStatus { OK(200), NO_CONTENT(204), BAD_REQUEST(400), FORBIDDEN(403), NOT_FOUND(404), METHOD_NOT_ALLOWED(405), CONFLICT(409), INTERNAL_ERROR(500); final int c; Status(int c) { this.c = c; } public int getRequestStatus() { return c; } }
+    public enum Status implements IStatus { OK(200), NO_CONTENT(204), BAD_REQUEST(400), FORBIDDEN(403), NOT_FOUND(404), METHOD_NOT_ALLOWED(405), CONFLICT(409), GONE(410), PAYLOAD_TOO_LARGE(413), INTERNAL_ERROR(500), SERVICE_UNAVAILABLE(503); final int c; Status(int c) { this.c = c; } public int getRequestStatus() { return c; } }
     public IStatus status; public String type; public byte[] data; public Map<String, String> headers = new LinkedHashMap<>();
     public boolean closed; public void closeConnection(boolean c) { closed = c; }
     public void addHeader(String k, String v) { headers.put(k, v); } }
@@ -48,7 +48,16 @@ public class Check {
     { NanoHTTPD.Response r = ask("GET", "/torque/rc", null, "path", "/java/build/start", new byte[0]); System.out.println("closed " + r.closed); }
     say("barepoll", ask("GET", "/torque/robocol", null, "s", "Z", new byte[0]));
     say("preflight", ask("OPTIONS", "/torque/robocol", "http://localhost:8787", null, null, new byte[0]));
-    say("network", ask("POST", "/torque/rc", site, "path", "/changeNetworkSettings", "name=x".getBytes()));
+    // The RC's pages (TorqueLink.rc asks 127.0.0.1:8080) are a stand-in that reads the request and hangs up without an answer.
+    ServerSocket pages = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")); String[] heard = {""};
+    Proxy toPages = new Proxy(Proxy.Type.HTTP, pages.getLocalSocketAddress());
+    ProxySelector.setDefault(new ProxySelector() { public List<Proxy> select(URI u) { return Collections.singletonList(toPages); } public void connectFailed(URI u, SocketAddress s, IOException e) {} });
+    Thread hear = new Thread(() -> { try (Socket s = pages.accept()) { BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream())); String first = in.readLine(); int n = 0;
+      for (String l; (l = in.readLine()) != null && !l.isEmpty(); ) if (l.toLowerCase().startsWith("content-length:")) n = Integer.parseInt(l.substring(15).trim());
+      char[] b = new char[n]; for (int i = 0; i < n; ) i += in.read(b, i, n - i); heard[0] = first.split(" ")[0] + " " + new URL(first.split(" ")[1]).getPath() + " " + new String(b); } catch (Exception e) { heard[0] = "failed " + e; } });
+    hear.start();
+    say("network", ask("POST", "/torque/rc", site, "path", "/changeNetworkSettings", "name=x&channelName=auto".getBytes()));
+    hear.join(2000); pages.close(); System.out.println("pages " + heard[0].replace(' ', '|'));
     DatagramSocket rc = new DatagramSocket(0, InetAddress.getByName("127.0.0.1")); rc.setSoTimeout(2000);
     TorqueLink.controller = (InetSocketAddress) rc.getLocalSocketAddress(); TorqueLink.localPort = 0; TorqueLink.dropMs = 400; TorqueLink.relayTables = new String[]{a[2]};
     say("foreign", ask("POST", "/torque/robocol", "https://example.com", "s", "evil", frame("go")));
@@ -63,7 +72,63 @@ public class Check {
     say("after", ask("POST", "/torque/robocol", site, "s", "B", new byte[0]));
     java.nio.file.Files.write(java.nio.file.Paths.get(a[2]), "   0: 0100007F:5195 00000000:0000 0A 00000000:00000000 00:00000000 00000000  2000 0 1 1\\n".getBytes(), java.nio.file.StandardOpenOption.APPEND);
     say("usb", ask("POST", "/torque/robocol", site, "s", "B", new byte[0]));
+    debug(site);
     rc.close(); System.exit(0);
+  }
+  static long now() { return System.currentTimeMillis(); }
+  static NanoHTTPD.Response dbg(String origin, String s, long c, byte[] body) throws Exception {
+    Ask a = new Ask("POST", "/torque/debug", origin, body); a.q.put("s", s); a.q.put("c", "" + c); return manager.routes.get("/torque/debug").getResponse(a); }
+  static void line(Socket s, String text) throws Exception { s.getOutputStream().write((text + "\\n").getBytes()); s.getOutputStream().flush(); }
+  // A stand-in Torque Debug: a ServerSocket on this computer's loopback, as the op mode listens on 20886.
+  static void debug(String site) throws Exception {
+    InetAddress lo = InetAddress.getByName("127.0.0.1"); byte[] none = new byte[0];
+    ServerSocket gone = new ServerSocket(0, 1, lo); TorqueLink.debugPort = gone.getLocalPort(); gone.close();
+    say("dnone", dbg(site, "D", 1, none));
+    ServerSocket op = new ServerSocket(0, 5, lo); TorqueLink.debugPort = op.getLocalPort();
+    say("dbare", dbg(null, "D", 1, "P\\n".getBytes()));
+    say("dforeign", dbg("https://example.com", "D", 1, "P\\n".getBytes()));
+    op.setSoTimeout(300); try { op.accept(); System.out.println("dleak yes"); } catch (SocketTimeoutException e) { System.out.println("dleak no"); }
+    op.setSoTimeout(3000);
+    say("dfirst", dbg(site, "D", 1, none));
+    Socket mode = op.accept(); mode.setSoTimeout(3000);
+    BufferedReader r = new BufferedReader(new InputStreamReader(mode.getInputStream()));
+    line(mode, "{\\"manifest\\":1}"); Thread.sleep(100);
+    say("dpoll", dbg(site, "D", 1, none));
+    long[] took = new long[1];
+    Thread held = new Thread(() -> { long t = now(); try { say("dheld", dbg(site, "D", 1, none)); } catch (Exception e) { System.out.println("dheld 0"); } took[0] = now() - t; });
+    held.start(); Thread.sleep(40);
+    long t = now(); say("dwrite", dbg(site, "D", 1, "P\\n".getBytes())); long write = now() - t;
+    System.out.println("dgot " + r.readLine());
+    held.join(); System.out.println("dtook " + took[0] + " " + write);
+    byte[] big = new byte[4097]; Arrays.fill(big, (byte) 'x');
+    say("dbig", dbg(site, "D", 1, big));
+    dbg(site, "D", 1, "Q\\n".getBytes()); System.out.println("dnext " + r.readLine());
+    say("dother", dbg(site, "E", 1, none));
+    // The op mode stops with a reading left unread: connection 2 of the same station never hears it.
+    line(mode, "{\\"old\\":1}"); Thread.sleep(100); mode.close(); Thread.sleep(150);
+    say("dfresh", dbg(site, "D", 2, none));
+    Socket mode2 = op.accept(); mode2.setSoTimeout(3000); BufferedReader r2 = new BufferedReader(new InputStreamReader(mode2.getInputStream()));
+    line(mode2, "{\\"manifest\\":2}"); Thread.sleep(100);
+    say("dfresh2", dbg(site, "D", 2, none));
+    // A late request of connection 1 hears 410, writes nothing and takes nothing from connection 2.
+    line(mode2, "{\\"t\\":2}"); Thread.sleep(100);
+    say("dlate", dbg(site, "D", 1, "X\\n".getBytes()));
+    say("dkept", dbg(site, "D", 2, "Y\\n".getBytes())); System.out.println("dlategot " + r2.readLine());
+    // Opened again with a higher number while the op mode still listens: a fresh socket and a fresh first line.
+    say("dre", dbg(site, "D", 3, none));
+    Socket mode3 = op.accept(); mode3.setSoTimeout(3000);
+    System.out.println("dreold " + mode2.getInputStream().read());
+    line(mode3, "{\\"manifest\\":3}"); Thread.sleep(100);
+    say("dre2", dbg(site, "D", 3, none));
+    mode3.close(); Thread.sleep(150);
+    say("dended", dbg(site, "D", 3, none));
+    say("dended2", dbg(site, "D", 3, none));
+    say("dagain", dbg(site, "D", 4, none));
+    Socket again = op.accept(); again.setSoTimeout(3000); System.out.println("daccepted yes");
+    t = now(); int end = again.getInputStream().read(); System.out.println("dsilent " + end + " " + (now() - t));
+    // A new station once the old one is silent takes over with its own connection.
+    say("dtake", dbg(site, "E", 1, none)); op.accept(); System.out.println("dtaken yes");
+    op.close();
   }
 }`};
 
@@ -91,17 +156,18 @@ test('the link passes only Torque’s pages and origins, and one station’s Rob
     const tcp=path.join(dir,'tcp');fs.writeFileSync(tcp,'  sl  local_address rem_address   st\n   1: 0100007F:5195 0100007F:A000 01 00000000:00000000 00:00000000 00000000  2000 0 2 1\n');
     const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Check',paths.join(','),origins.join(','),tcp],{encoding:'utf8',timeout:20000}).trim().split(/\r?\n/).map(l=>l.split(' '));
     const said=Object.fromEntries(out.filter(l=>!['path','origin'].includes(l[0])).map(l=>[l[0],l.slice(1)]));
-    assert.equal(said.routes.join(' '),'[/torque/ping, /torque/rc, /torque/robocol]');
+    assert.equal(said.routes.join(' '),'[/torque/debug, /torque/ping, /torque/rc, /torque/robocol]');
     const ok=Object.fromEntries(out.filter(l=>l[0]==='path').map(l=>[l[1],l[2]==='true']));
-    assert.deepEqual(paths.filter(p=>ok[p]),['/js/rcInfo.json','/hardware','/java/file/get?f=/src/A.java','/java/file/save?f=/src/A.java','/java/build/start','/hardware?x=1%0d','/java/file/delete'],'an encoded character in the query is the page’s business, a raw one is refused');
+    assert.deepEqual(paths.filter(p=>ok[p]),['/js/rcInfo.json','/hardware','/java/file/get?f=/src/A.java','/java/file/save?f=/src/A.java','/java/build/start','/changeNetworkSettings','/hardware?x=1%0d','/java/file/delete'],'an encoded character in the query is the page’s business, a raw one is refused');
     assert.deepEqual(out.filter(l=>l[0]==='origin'&&l[2]==='true').map(l=>l[1]),origins.slice(0,3));
     const b=s=>Buffer.from(s,'base64');
-    assert.deepEqual(said.ping.slice(0,2),['200','https://aloeveraz.github.io']);
+    assert.deepEqual(said.ping.slice(0,2),['200','https://aloeveraz.github.io']);assert.equal(b(said.ping[3]).toString(),'{"torque":3}');
     assert.equal(said.bareping[0],'200','ping answers with no Origin, as the website asks over the USB cable');
     assert.deepEqual([said.bare[0],said.barepoll[0]],['403','403'],'no Origin is an <img>, a navigation or a rebound page: refused');
     assert.deepEqual(said.closed,['true'],'a refusal ends the connection, so its unread body is never read as a request');
     assert.deepEqual(said.preflight.slice(0,3),['204','http://localhost:8787','true'],'a preflight is answered for Torque’s origins');
-    assert.deepEqual(said.network.slice(0,2),['403','https://aloeveraz.github.io'],'network settings are never passed, and the refusal is readable');
+    assert.equal(said.pages[0],'POST|/changeNetworkSettings|name=x&channelName=auto','the Wi-Fi settings reach the RC as a form POST, as Manage sends them');
+    assert.deepEqual(said.network.slice(0,2),['500','https://aloeveraz.github.io'],'an RC that hangs up is a readable 500, not a reply the website cannot read');
     assert.deepEqual(said.foreign.slice(0,2),['403','-'],'another site is refused before anything is sent');
     assert.equal(said.nameless[0],'400');
     assert.equal(said.send[0],'200');assert.equal(said.rc[0],'hi','only the named station’s packet reached the Robot Controller, not the other site’s');
@@ -109,5 +175,27 @@ test('the link passes only Torque’s pages and origins, and one station’s Rob
     assert.equal(said.other[0],'409','a second station waits while the first is polling');
     assert.equal(said.after[0],'200','and takes over once the first has stopped');
     assert.deepEqual([said.usb[0],b(said.usb[3]).toString()],['409','The robot is in use over its USB cable.'],'no Wi-Fi station while the USB relay listens');
+    // Torque Debug's port
+    assert.deepEqual([said.dnone[0],b(said.dnone[3]).toString()],['503','Torque Debug is not running on this robot.']);
+    assert.deepEqual([said.dbare[0],said.dforeign[0],said.dleak[0]],['403','403','no'],'no Origin or another site: refused before connecting');
+    assert.deepEqual([said.dfirst[0],said.dfirst[3]??''],['200',''],'the first poll connects and waits for a line');
+    assert.deepEqual([said.dfirst[1],said.dfirst[2]],['https://aloeveraz.github.io','-']);
+    assert.equal(b(said.dpoll[3]).toString(),'{"manifest":1}\n','the manifest comes back through a poll');
+    assert.equal(said.dgot[0],'P','a body reaches Torque Debug');
+    assert.deepEqual([said.dheld[0],said.dwrite[0]],['200','200']);
+    assert.ok(Number(said.dtook[1])<120&&Number(said.dtook[0])>=150,'a write answers at once while a poll is held: '+said.dtook);
+    assert.equal(said.dbig[0],'413');assert.equal(said.dnext[0],'Q','a body over 4 KB is not written');
+    assert.deepEqual([said.dother[0],b(said.dother[3]).toString()],['409',"Another Torque is reading this robot's Torque Debug. Close it there, then try again."]);
+    assert.deepEqual([said.dfresh[0],said.dfresh[3]??''],['200',''],'connection 2 never hears connection 1’s leftover reading');
+    assert.equal(b(said.dfresh2[3]).toString(),'{"manifest":2}\n','its first bytes are the op mode’s new first line');
+    assert.deepEqual([said.dlate[0],b(said.dlate[3]).toString()],['410','Torque Debug ended.'],'an older connection’s request is refused');
+    assert.equal(said.dlategot[0],'Y','and wrote nothing: the newer connection’s write is the next line');
+    assert.equal(b(said.dkept[3]).toString(),'{"t":2}\n','the newer connection lost nothing');
+    assert.equal(said.dreold[0],'-1','a higher number closes the old socket');
+    assert.equal(b(said.dre2[3]).toString(),'{"manifest":3}\n','and reads a fresh first line');
+    assert.deepEqual([said.dended[0],b(said.dended[3]).toString(),said.dended2[0]],['410','Torque Debug ended.','410'],'an ended connection stays ended');
+    assert.deepEqual([said.dagain[0],said.daccepted[0]],['200','yes'],'the next connection connects afresh');
+    assert.equal(said.dsilent[0],'-1','a silent station’s connection is closed');assert.ok(Number(said.dsilent[1])<2000);
+    assert.deepEqual([said.dtake[0],said.dtaken[0]],['200','yes']);
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

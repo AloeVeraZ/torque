@@ -14,11 +14,18 @@ function index(scripts){
   for(const src of sources)if(!fs.existsSync(path.join(out,src)))throw Error('Missing web asset '+src);
   const body=html.indexOf('<body');
   const content=html.slice(html.indexOf('>',body)+1,html.indexOf('</body>'));
-  return html.slice(0,body).replace("connect-src 'self'","connect-src 'self' http:").replace("frame-src http://127.0.0.1:*","frame-src 'none'").replace('</head>',
+  return html.slice(0,body).replace("connect-src 'self'","connect-src 'self' http:").replace("frame-src http://127.0.0.1:*","frame-src 'self'").replace('</head>',
     '<meta name="referrer" content="no-referrer"><link rel="stylesheet" href="web.css"><link rel="stylesheet" href="mobile-setup.css"><link rel="stylesheet" href="restart.css"></head>')+
     '<body class="driver-station">'+read(path.join(web,'welcome.html'))+
     '<template id="application">'+content+'</template>'+
     '<script src="boot.js" data-scripts="'+sources.join(' ')+'"></script></body></html>';
+}
+// Drive's Driver Station page as the desktop has it, with its ftcHost (web/station-host.js) loaded before anything else on it.
+function driverStation(){
+  const html=read(path.join(ui,'ftc/index.html')),first=html.indexOf('<script ');
+  if(first<0||!html.includes("script-src 'self'"))throw Error('ui/ftc/index.html changed: check its scripts and CSP for the website.');
+  for(const [,file] of html.matchAll(/(?:src|href)="([^"#][^"]*)"/g))if(!fs.existsSync(path.join(out,'ftc',file)))throw Error('Missing web asset ftc/'+file);
+  return html.slice(0,first)+'<script src="host.js"></script>'+html.slice(first);
 }
 // ui/ftc/robot-config.js is already on the page as DeckRobotConfig; bundling it again would pull in its Node-only CAD readers.
 const pageGlobals={name:'page-globals',setup(b){b.onResolve({filter:/\/robot-config\.js$/},()=>({path:'DeckRobotConfig',namespace:'page'}));
@@ -32,7 +39,7 @@ async function build(){
   // The Starter Mecanum kit and the BIOBUZZ field are the CAD the website ships (ui/assets/robots/NOTICES.md,
   // ui/assets/fields/NOTICES.md).
   for(const f of fs.readdirSync(ui))if(/\.(js|css)$/.test(f)||/^icon\.(svg|png)$/.test(f))copy(path.join(ui,f),f);
-  for(const f of ['ftc/robot-config.js','ftc/mech-photos.js','ftc/device-art.js','ftc/pinout.js','ftc/usb-kinds.js','ftc/inspection.js','fonts','assets/calibrate','assets/mechanisms','assets/motionmodule',
+  for(const f of ['ftc/ds.css','ftc/robocol.js','ftc/pages.js','ftc/trip-run.js','ftc/torque-own.js','ftc/ds.js','ftc/robot-config.js','ftc/mech-photos.js','ftc/device-art.js','ftc/pinout.js','ftc/usb-kinds.js','ftc/inspection.js','fonts','assets/calibrate','assets/mechanisms','assets/motionmodule',
     'assets/robots/components/motionmodule.glb.gz','assets/robots/strafer.glb.gz','vendor/three-view.js','vendor/planning.js'])copy(path.join(ui,f),f);
   for(const f of fs.readdirSync(path.join(ui,'vendor/licenses')))if(!f.includes('CAD-NOTICES'))copy(path.join(ui,'vendor/licenses',f),'vendor/licenses/'+f);
   copy(path.join(ui,'assets/robots/NOTICES.md'),'vendor/licenses/ROBOT-CAD-NOTICES.md');
@@ -48,6 +55,7 @@ async function build(){
   copy(path.join(deps,'@yume-chan/adb/LICENSE'),'vendor/licenses/TANGO-LICENSE'); // web/usb.js bundles Tango into runtime.js
   copy(path.join(root,'sim-runtime/occt'),'occt');
   for(const f of ['boot.js','web.css','mobile-setup.css','restart.css'])copy(path.join(web,f),f);
+  copy(path.join(web,'station-host.js'),'ftc/host.js');fs.writeFileSync(path.join(out,'ftc/index.html'),driverStation());
   const scripts=['physics.js','servos.js','camera.js','motion-module.js','runtime.js'];
   await require('./web-physics.cjs').build(out);
   await require('./web-servos.cjs').build(out);

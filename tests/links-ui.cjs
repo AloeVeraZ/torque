@@ -198,8 +198,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // The IMU: nothing turns it by itself, so the student turns the robot to its left once, in a pop-up. Here the pop-up is only
     // looked at and closed: the turn is made later, when IMU tuning's Run test asks for it, and comes back here as the same record.
     await pick('imu');await oneBox('[data-elec-device="imu"]','An IMU');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head h3')).trim(),'Control Hub IMU');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head small')).trim(),'imu · I2C 0');
-    // Setup has this robot turning by a Pinpoint its configuration does not have: the IMU's step says so, by what it is.
-    assert.equal((await page.textContent('[data-elec-device="imu"] [data-elec-left-by]')).trim(),'The robot turns by the Pinpoint, which the robot’s configuration doesn’t have.');assert.equal(await page.locator('[data-elec-device="imu"] [data-elec-left]').count(),1);
+    // Setup has this robot turning by a Pinpoint its configuration does not have: the full-size block right above the IMU's box says so, by what it is.
+    assert.equal((await page.textContent('.cal-wait[data-elec-left-by]:has(+ [data-elec-device="imu"])')).trim(),'The robot turns by the Pinpoint, which the robot’s configuration doesn’t have.');assert.equal(await page.locator('[data-elec-device="imu"] [data-elec-left]').count(),1);
     await page.click('[data-elec-left]');await page.waitForSelector('dialog.cal-left-dialog[open]');
     assert.equal((await page.textContent('dialog.cal-left-dialog p')).trim(),'Stand behind the robot and turn it to its left by hand, about a quarter turn, then press Done.');assert.equal((await page.textContent('#cal-left-title')).trim(),'Turn the robot to its left');
     await page.click('dialog.cal-left-dialog [data-left=done]');assert.match(await page.textContent('dialog.cal-left-dialog [data-left-said]'),/hardly changed|No reading/,'Done before turning it keeps the pop-up open');

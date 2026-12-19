@@ -261,6 +261,64 @@ test('Update turns red only for a waiting build, saves before reloading and ever
   assert.equal(location.reloads,1);assert.equal(flushes,2);
 });
 
+test('a tab using a robot waits for its student, and Update stops the robot before letting go of the hub',async()=>{
+  const {offline,notes,navigator,window,location}=browser();
+  const settle=()=>new Promise(resolve=>setTimeout(resolve,450));
+  const button=notes['#web-update']={};
+  await offline.start();
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
+  // Another tab's update never reloads this one while its Driver Station or Torque Debug is open.
+  window.TorqueRobotBusy=()=>true;
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
+  assert.equal(location.reloads,0);assert.equal(button.ariaLabel,'Update');
+  const order=[];
+  window.TorqueUsb={async release(){order.push('release');}};
+  // A stop that fails keeps the tab and its button instead of reloading.
+  window.TorqueLeaving=async()=>{throw Error('Stop failed');};
+  button.onclick();await settle();
+  assert.equal(location.reloads,0);assert.equal(button.disabled,false);assert.deepEqual(order,[]);
+  window.TorqueLeaving=async()=>{order.push('stop');};
+  button.onclick();await settle();
+  assert.deepEqual(order,['stop','release']);assert.equal(location.reloads,1);
+});
+
+test('Update in a temporary session offers a robot folder first, and Not now gives the old warning',async()=>{
+  const {offline,notes,registration,window}=browser();
+  const button=notes['#web-update']={};
+  await offline.start();
+  let asked=0,prompts=0,answer;
+  registration.waiting={postMessage(type,[port]){asked++;port.close();}};
+  await offline.check();
+  window.TorqueTemporary={};
+  // As the real prompt (web/startup.js): 'later' when closed, and no answer at all once it reopens Torque in a folder.
+  window.TorqueSavePrompt=()=>{prompts++;return answer==='later'?Promise.resolve('later'):new Promise(()=>{});};
+  // Saving to a folder reopens Torque itself: no warning, no update from this press.
+  window.answer=true;
+  void button.onclick();await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(prompts,1);assert.equal(asked,0);
+  // Not now, then Cancel on the warning, changes nothing; Not now, then OK, updates as before.
+  answer='later';window.answer=false;
+  await button.onclick();
+  assert.equal(prompts,2);assert.equal(asked,0);
+  window.answer=true;
+  await button.onclick();
+  assert.equal(prompts,3);assert.equal(asked,1);
+});
+
+test('a reload Torque starts itself takes a waiting build with it, and a failed takeover reloads on the old one',async()=>{
+  const {offline,registration,location,notes}=browser();
+  notes['#web-update']={};
+  await offline.start();
+  offline.reloadInto();
+  assert.equal(location.reloads,1,'nothing waiting: a plain reload');
+  let reply;
+  registration.waiting={postMessage(type,[port]){assert.equal(type,'torque-update');reply=port;}};
+  offline.reloadInto();
+  assert.equal(location.reloads,1,'the takeover reloads the tab');
+  reply.postMessage('failed');await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(location.reloads,2);
+});
+
 test('an offline registration error can still validate the previous worker for this site only',async()=>{
   for(const same of [true,false]){
     const {navigator,registration,offline,notes}=browser();

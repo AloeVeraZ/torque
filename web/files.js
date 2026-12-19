@@ -35,24 +35,39 @@
       if(method==='put'){memory.set(key,value);return key;}
       return memory[method](value);
     }
+    return stored(method, ...args);
+  }
+  function stored(method, ...args) {
     database ??= new Promise((resolve, reject) => {
       const request = indexedDB.open('torque-files', 1);
       request.onupgradeneeded = () => request.result.createObjectStore('files');
       request.onerror = () => reject(request.error);
       request.onsuccess = () => resolve(request.result);
     });
-    const db = await database;
-    return new Promise((resolve, reject) => {
+    return database.then(db => new Promise((resolve, reject) => {
       const tx = db.transaction('files', method.startsWith('get') ? 'readonly' : 'readwrite');
       const request = tx.objectStore('files')[method](...args);
       tx.oncomplete = () => resolve(request.result);
       tx.onabort = () => reject(tx.error || Error('Could not store the file in this browser.'));
-    });
+    }));
   }
   const workspace=()=>window.TorqueWorkspace;
   const isAsset=key=>key.startsWith('model:')||key==='kit:strafer';
   const scoped=key=>workspace()?workspace().id+':'+key:key;
   window.TorqueBrowserAsset=key=>isAsset(key)?storage('get',key):null;
+  // A temporary session's files, kept in this browser before Torque reopens on its library (web/startup.js).
+  // The session's own links (a route export's output files) under the folder Torque reopens in (web/startup.js).
+  // Keys another folder scoped with its id are left alone.
+  window.TorqueBrowserAsset.carry=async id=>{
+    const memory=window.TorqueTemporary?.files;
+    for(const key of memory?[...memory.keys()]:await stored('getAllKeys')){
+      if(typeof key!=='string'||isAsset(key)||/^[0-9a-f-]{36}:/.test(key))continue;
+      await stored('put',memory?memory.get(key):await stored('get',key),id+':'+key);
+    }
+  };
+  window.TorqueBrowserAsset.keep=async()=>{
+    for(const [key,value] of window.TorqueTemporary?.files||[])await stored('put',value,key);
+  };
   const get=key=>workspace()&&isAsset(key)?workspace().getAsset(key):storage('get',scoped(key));
   const put=(key,value)=>workspace()&&isAsset(key)?workspace().putAsset(key,value):storage('put',value,scoped(key));
   const remove=key=>storage('delete',scoped(key));
@@ -74,6 +89,14 @@
       if (error.name === 'AbortError') return null;
       throw error;
     }
+  }
+  // A cancel here may follow the browser's block on Documents itself, which the page
+  // can't tell apart, and the export screens are outside the web folder, so a toast says it conditionally.
+  // The id keeps the last export folder; startIn applies only the first time.
+  async function chooseFolder() {
+    const dir = await choose(window.showDirectoryPicker({mode:'readwrite', id:'torque-export', startIn:'documents'}));
+    if (!dir) window.toast?.('If your browser said it can’t open that folder, choose or make a folder inside it, such as Documents → Torque.');
+    return dir;
   }
   async function pick(extensions, multiple) {
     const accept = extensions.split(' ').map(s => '.' + s);
@@ -329,7 +352,7 @@
       const {name} = await archive('TeamCode.zip', entries);
       return {name, count:entries.length};
     }
-    const folder = await choose(window.showDirectoryPicker({mode:'readwrite'}));
+    const folder = await chooseFolder();
     if (!folder) return null;
     const kept = [], retired = [], preserve = new Set(keep);
     for (const [path, text] of entries) {
@@ -426,7 +449,7 @@
       if (keep) await enqueue(() => remove(key));
       return {...result, keep:false, beside:besideNames, created:companion?.name};
     }
-    const dir = await choose(window.showDirectoryPicker({mode:'readwrite'}));
+    const dir = await chooseFolder();
     if (!dir) return null;
     return enqueue(async () => {
       const handle = await dir.getFileHandle(name, create), outputs = [];

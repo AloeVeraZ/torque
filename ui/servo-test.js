@@ -60,10 +60,11 @@ window.DeckServoTest=(()=>{
     setHtml('st-report',`<dl class="axon-rows"><dt>Hub</dt><dd>${esc(targetName())}</dd><dt>Pulse</dt><dd>${h?`${h.us??'?'} µs`:'—'}</dd><dt>Port ${port}</dt><dd data-tone="${h?.on===true?'good':portRefused()?'warn':''}">${h?(h.on===true?'On':h.on===false?'Off':'?'):'—'}</dd><dt>Battery</dt><dd data-tone="${v!==null&&v!==undefined&&v<8?'warn':''}">${v!==null&&v!==undefined?`${v.toFixed(1)} V`:'—'}</dd></dl>`);
   }
   function bar(){
-    if(api?.web)return {tone:'warn',main:'Hub servo output is unavailable in the browser',sub:'Check the pulse range here. No pulses are sent to the robot.'};
-    if(!api)return {tone:'warn',main:'The Servo Test needs the installed app',sub:''};
-    if(error)return {tone:'bad',main:error,sub:'',action:hubIn()?['Start sending','run']:null};
-    if(!hubIn())return {tone:'wait',main:'Plug in a Control Hub',sub:'Use the USB-C cable, with the robot’s battery plugged in and switched on. The test never goes over Wi-Fi.'};
+    if(!api)return {tone:'warn',main:'To move a servo from its hub, use Setup → Servo Test in the Torque app on a computer.',sub:''};
+    const cant=ctx?.hub?.()?.cant;if(cant)return {tone:'warn',main:cant,sub:''};
+    if(error)return {tone:'bad',main:error,sub:'',action:hubIn()?['Start sending','run']:ctx?.hub?.()?.connect?['Connect USB','connect']:null};
+    const connect=ctx?.hub?.()?.connect;
+    if(!hubIn())return {tone:'wait',main:'Plug in a Control Hub',sub:`Use the USB-C cable, with the robot’s battery plugged in and switched on${connect?', then press Connect USB':''}. The test never goes over Wi-Fi.`,action:connect?['Connect USB','connect']:null};
     if(live()){
       if(run.starting)return {tone:'busy',main:run.starting,sub:'',action:['Stop','stop']};
       if(portRefused())return {tone:'warn',main:`The hub did not turn servo port ${port} on`,sub:`Plug in and switch on the robot's 12 V battery: servo ports get their power from it.${run.volts!==null&&run.volts!==undefined?` The hub reads ${run.volts.toFixed(1)} V.`:''}`,action:['Stop','stop']};
@@ -81,6 +82,7 @@ window.DeckServoTest=(()=>{
   const STAGES={connecting:'Connecting to the Control Hub…',building:'Putting the Servo Test on the Control Hub and building it (only the first time)…',plan:'Sending the pulse to the Control Hub…',starting:'Starting the Servo Test on the Control Hub…'};
   async function start(){
     if(!api){error='The Servo Test needs the installed app.';render();return;}
+    const cant=ctx?.hub?.()?.cant;if(cant){error=cant;render();return;}
     if(!ctx?.hub?.()?.onUsb){error='Plug the Control Hub in with USB first.';render();return;}
     error='';run={starting:STAGES.connecting,hub:null,volts:null};render();
     try{await api.robotLink('servo-test-start',{host:'usb',hub,port,enable:true,live:true,us});}
@@ -112,6 +114,7 @@ window.DeckServoTest=(()=>{
     if(a==='hub'){if(!live())hub=+b.dataset.v;}
     else if(a==='port'){if(!live())port=+b.dataset.v;}
     else if(a==='preset'){setPulse(+b.dataset.us);autoStart();return;}
+    else if(a==='connect'){ctx?.hub?.()?.connect?.();return;}
     else if(a==='run'){void start();return;}
     else if(a==='stop'){void stop();return;}
     render();

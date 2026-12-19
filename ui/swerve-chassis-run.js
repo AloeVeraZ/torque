@@ -272,10 +272,10 @@
       const sP=await startOf(1),sN=await startOf(-1);if(stopped())return {ok:false};if(!sP.u&&!sN.u)return {ok:false,text:'It did not turn at half power.'};
       const creepOf=async(sign,from)=>{let c=from+.01;for(let i=0;i<5&&!stopped();i++,c+=.015){const b=await burst(sign*c,.45);if(Math.abs(b.v)>=20*per)return {c:+c.toFixed(3),v:Math.abs(b.v)};}return {c:+Math.min(.6,c).toFixed(3),v:20*per};};
       const cP=await creepOf(1,sP.u||sN.u),cN=await creepOf(-1,sN.u||sP.u),mids=[];for(const [sign,x] of [[1,cP],[-1,cN]]){const b=await burst(sign*Math.min(1,x.c+.1),.3);mids.push((Math.abs(b.v)-x.v)/.1);}
-      const tops=[],stops={1:[],[-1]:[]};for(const sign of [1,-1,1,-1]){const b=await burst(sign,.22);const v=Math.abs(b.v);if(v>40*per){tops.push(v);stops[sign].push(Math.abs(b.c)/v);}}
+      const tops=[],stops={1:[],[-1]:[]};let way=0;for(const sign of [1,-1,1,-1]){const b=await burst(sign,.22);way+=sign*b.t;const v=Math.abs(b.v);if(v>40*per){tops.push(v);stops[sign].push(Math.abs(b.c)/v);}}
       const rests={1:[],[-1]:[]};for(const sign of [1,-1]){const b=await burst(sign*(sign>0?cP.c:cN.c),.06);if(Math.abs(b.t)>per*.5)rests[sign].push(Math.abs(b.t)/.06);}
       if(stopped())return {ok:false};if(!tops.length)return {ok:false,text:'It barely moved at full power.'};
-      const avg=a=>a.reduce((t,x)=>t+x,0)/a.length,mid=a=>a.length?[...a].sort((x,y)=>x-y)[a.length>>1]:NaN,vmax=avg(tops),slopes=mids.filter(x=>x>50*per),g=sP.dir||-sN.dir||1;
+      const avg=a=>a.reduce((t,x)=>t+x,0)/a.length,mid=a=>a.length?[...a].sort((x,y)=>x-y)[a.length>>1]:NaN,vmax=avg(tops),slopes=mids.filter(x=>x>50*per),g=Math.sign(way)||sP.dir||-sN.dir||1;// which way power turns it: from the full-power turns, which the reading's noise cannot flip (startOf's first 1° can be noise)
       const pid={...K().steerGains({cP:cP.c,cN:cN.c,vP:Math.min(cP.v,vmax*.5),vN:Math.min(cN.v,vmax*.5),slope:slopes.length?avg(slopes):Math.max(100*per,(vmax-Math.max(cP.v,cN.v))/.3),vmax,stopP:mid(stops[1]),stopN:mid(stops[-1]),rP:rests[1].length?avg(rests[1]):NaN,rN:rests[-1].length?avg(rests[-1]):NaN,span}),g};
       // Quarter turns each way and back, held by the steering law with these numbers.
       const z=rec().steer?.zero?.[n],sense=rec().pods?.[m.key]?.sense||1,settles=[];if(!Number.isFinite(z))return {ok:false,text:'Point the wheels straight first.'};

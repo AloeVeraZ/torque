@@ -60,11 +60,14 @@ test('the commands only read',()=>{
 
 test('descriptors are read on demand, and only for cameras',async()=>{
   const f=fake(()=>'12010002ef0201\n4008a140 \r\n2290\n'),list=H.parseUsb(REAL);
-  assert.equal(await H.readDescriptors(SERIAL,'1-1',{run:f.run}),'12010002ef02014008a1402290');assert.equal(f.calls[0].args[3],'xxd -p /sys/bus/usb/devices/1-1/descriptors');
+  assert.equal(await H.readDescriptors(SERIAL,'1-1',{run:f.run}),'12010002ef02014008a1402290');assert.equal(f.calls[0].args[3],'xxd -p /sys/bus/usb/devices/1-1/descriptors 2>/dev/null');
   const g=fake(()=>'aa'),got=await H.readCameraDescriptors(SERIAL,list,{run:g.run});assert.deepEqual(got,{'1-1':'aa'});assert.equal(g.calls.length,1);
   await assert.rejects(H.readDescriptors(SERIAL,'1-1;reboot',{run:f.run}),/not a USB device/);await assert.rejects(H.readDescriptors(SERIAL,'../../etc',{run:f.run}),/not a USB device/);assert.equal(f.calls.length,1);
   // A camera that left while reading is left out.
   assert.deepEqual(await H.readCameraDescriptors(SERIAL,list,{run:fake(()=>Error('gone')).run}),{});
+  // The website's shell answers stderr too: xxd's complaint about a camera that has gone is not its descriptors, nor is nothing.
+  for(const said of ['xxd: /sys/bus/usb/devices/1-1/descriptors: No such file or directory\n',''])
+    assert.deepEqual(await H.readCameraDescriptors(SERIAL,list,{run:fake(()=>said).run}),{},JSON.stringify(said));
 });
 
 // ---- the watch
@@ -158,6 +161,11 @@ test('drops come from the kernel log, read without clearing it',async()=>{
     {at:400.5,path:'3-1.1',kind:'disconnect',device:3,wifi:true,text:'USB disconnect, device number 3'}]);
   const f=fake(()=>LOG),got=await H.recentDrops(SERIAL,{run:f.run});assert.equal(got.length,4);const cmd=f.calls[0].args[3];assert.match(cmd,/^dmesg\|grep/);assert.doesNotMatch(cmd,/dmesg -c/);assert.match(cmd,/;true$/);
   assert.deepEqual(await H.recentDrops(SERIAL,{run:fake(()=>'').run}),[]);
+});
+test('each read\'s own timeout still reaches adb',async()=>{
+  const f=fake(cmd=>cmd.startsWith('dmesg')?'':cmd.startsWith('ip ')?IP_ETH:HTTP(STATUS));await H.recentDrops(SERIAL,{run:f.run});await H.limelightGet(SERIAL,'/status',{run:f.run});await H.readHubUsb(SERIAL,{run:fake(()=>REAL).run});
+  assert.deepEqual(f.calls.map(c=>c.opts.timeout),[15000,6000]);assert.equal((await H.limelightGet(SERIAL,'/status',{run:f.run,timeout:900}),f.calls[2].opts.timeout),900);
+  const g=fake(()=>REAL);await H.readHubUsb(SERIAL,{run:g.run});assert.equal(g.calls[0].opts.timeout,10000);
 });
 
 // ---- following one hub, as the main process does

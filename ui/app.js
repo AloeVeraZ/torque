@@ -67,7 +67,7 @@ function network(info){
   putIf($('#network-chip .dot'),'className',`dot${wifi.connected?' live':''}`);
   // A Mac shows the name only to the Torque Wi-Fi app allowed to use Location Services; say where to allow it when it is not.
   const location=wifi.connected&&!named&&['denied','off'].includes(wifi.location)?wifi.location:'';
-  putIf($('#wifi-summary'),'textContent',api.web?'Join the robot’s Wi-Fi in your computer’s Wi-Fi settings. Torque finds the robot by itself.':named?`Connected to ${named}.`:location==='off'?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Location Services, then Torque Wi-Fi, in System Settings → Privacy & Security → Location Services.':location?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services.':wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
+  putIf($('#wifi-summary'),'textContent',api.web?'Join the robot’s Wi-Fi in your computer’s Wi-Fi settings, then press Connect over Wi-Fi in Drive. After the first time, Torque finds the robot by itself.':named?`Connected to ${named}.`:location==='off'?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Location Services, then Torque Wi-Fi, in System Settings → Privacy & Security → Location Services.':location?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services.':wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
   $('#wifi-location').hidden=!location;
   // On the website robotChip says how the robot is reached here instead.
   if(!api.web)putIf($('#drive-wifi-status'),'textContent',wifi.connected?'Wi-Fi connected. Use the hub’s network to drive.':unknown?'Check your device’s Wi-Fi settings or connect over USB.':'Join your robot’s Wi-Fi or plug in its USB-C cable.');
@@ -184,7 +184,9 @@ $('#robot-form').onsubmit=async e=>{
   if(!robot.url){$('#robot-form-error').textContent='Enter the robot’s IP address or URL.';$('#robot-form-error').hidden=false;$('#robot-url').focus();return;}
   submit.disabled=true;$('#robot-form-error').hidden=true;
   try{
-    if(save){const result=await api.save(robot);if(!result?.unsaved)toast(window.TorqueTemporary?'Robot address added for this session only.':'Robot address saved on this device.');}else await openRobot(robot);
+    if(save){const result=await api.save(robot);
+      // A temporary session on the website offers a robot folder once (web/startup.js); Not now gives the old word.
+      if(!result?.unsaved){if(window.TorqueTemporary)void window.TorqueSavePrompt({once:true}).then(answer=>{if(answer==='later')toast('Robot address added for this session only.');});else toast('Robot address saved on this device.');}}else await openRobot(robot);
     dialog.close();
   }catch(error){$('#robot-form-error').textContent=error.message;$('#robot-form-error').hidden=false;}
   finally{submit.disabled=false;}

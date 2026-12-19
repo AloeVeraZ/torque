@@ -34,7 +34,8 @@
     const status=(route,name)=>{const last=lastSent();if(sending)return 'Sending it to the robot and building it there…';if(said)return said;
       if(code&&o.connected()&&last.target===o.connected()&&last.sig===sig(code.source))return `On the robot as “${last.name||name}”${last.at?`, sent ${last.at}`:''}. Pick it on ${station()} under Autonomous.`;
       // With no robot, the line at the top of Export says so and why Send to robot is off.
-      if(!o.connected())return '';const why=o.busy();if(why)return why;
+      // A robot in use is said in the block above Send to robot.
+      if(!o.connected()||o.busy())return '';
       return last.sig&&last.target===o.connected()?'The route has changed since you last sent it.':'Not on the robot yet.';};
     function render(){const route=o.route(),why=o.supported(),name=nameOf(o,route),ok=!why&&!route.problem;if(ok)make(route,name);
       const sim=!o.connected(),names=!sim&&o.names?.()||'',run=route.report?`Run &amp; review: ${esc(route.report.title)}`:'Not run in Run &amp; review yet. Run it there first to check that it finishes before the real robot tries it.';
@@ -44,12 +45,15 @@
       const unavailable=problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':!code?'Wait for Torque to generate the autonomous.':'');
       const sendReason=unavailable||(sim?(o.motionModule?.()?'Connect the MotionModule first.':'Connect the Control Hub by USB or Wi-Fi first.'):o.busy());
       const disabled=reason=>reason?` disabled data-disabled-reason="${esc(reason)}"`:'';
+      // Why Send to robot is off, in the full-size block above it: not a problem already said in red, nor no robot (Export's own line says that).
+      const sendWhy=o.web||sending?'':unavailable?(unavailable===problem?'':unavailable):sim?'':o.busy();
       const feedback=o.motionModule?.()||code?.feedback==='gyro'?'Only heading is measured. Timed travel cannot correct a sideways push.':
         code?.feedback==='encoders'?'Drive encoders and the IMU correct measured errors. Wheel slip can hide a push.':
         code?.feedback?`The robot uses ${({fused:'Pinpoint',optical:'OTOS'})[code.feedback]||'odometry pods and the IMU'} to correct its position and heading.`:'';
       const actions=ok&&code?`${code.armActions?.length?`<p class="cal-sense-note">Place ${esc(code.armActions.join(', '))} at their home positions and check clearance before INIT. During INIT, press and release both bumpers on gamepad 1. Wait for confirmation before START.</p>`:''}${code.omittedActions?`<p class="cal-sense-note">${esc(code.omittedActions)}</p>`:''}`:'';
       const guidance=(o.competition?.()||'')+actions+(ok&&code?`${feedback?`<p class="hint">${feedback}</p>`:''}${code.pendingActions?.length?`<p class="cal-sense-note">Add code in RobotActions for ${esc(code.pendingActions.join(', '))}. These actions will be skipped until then.</p>`:''}`:'');
-      const html=`<section class="cal-card rt-card at-card"><h2>Autonomous</h2><p class="hint">${o.web?'Review the route before saving your code.':sendLabel()+' puts the route you planned in Simulate on the robot.'} The first time you run it, put the robot on a stand so its wheels are off the ground.</p>
+      // Why Send is off is the full-size block above the card, never inside it (one level of boxes).
+      const html=`${sendWhy?`<div class="notice warn cal-wait"><p>${esc(sendWhy)}</p></div>`:''}<section class="cal-card rt-card at-card"><h2>Autonomous</h2><p class="hint">${o.web?'Review the route before saving your code.':sendLabel()+' puts the route you planned in Simulate on the robot.'} The first time you run it, put the robot on a stand so its wheels are off the ground.</p>
         <div class="at-route"><div class="at-facts"><b>${esc(route.name||'Route')}</b><span>${esc(route.paths?facts(route):'No paths yet')}</span>${route.paths?`<span class="at-run${route.report?.level?` ${esc(route.report.level)}`:''}">${run}</span>`:''}</div><div class="button-row">${planButton||'<button type="button" class="secondary" data-at="run">Open Run &amp; review</button>'}</div></div>
         ${guidance}
         ${o.fieldCamera?`<label class="check-row at-fieldcam"><input type="checkbox" data-at-fieldcam${o.fieldCamera.get()?' checked':''}><span><b>Make this a Field camera run</b>Open Watch in Calibrate → Field to compare this route’s real run with the plan from Simulate.</span></label>`:''}

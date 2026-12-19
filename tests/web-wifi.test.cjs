@@ -10,17 +10,19 @@ function fake(route){const calls=[];globalThis.fetch=async(url,init={})=>{calls.
 test('ping tells the helper, a robot without it, and nothing apart',async()=>{
   const W=await load();
   fake(u=>{assert.equal(u.host,'192.168.43.1:8080');return reply(200,'{"torque":1}');});
-  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:true});
+  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:true,version:1});
   // TorqueLinkProbe answers the same route with torque:0: the robot is there, the link is not.
   fake(()=>reply(200,'{"torque":0}'));
-  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:false});
+  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:false,version:0});
+  fake(()=>reply(200,'{"torque":3}'));
+  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:true,version:3});
   fake(()=>reply(200,'ok'));
-  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:false});
+  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:false,version:0});
   const calls=fake((u,init)=>{if(u.pathname==='/torque/ping')throw new TypeError('CORS');assert.equal(init.mode,'no-cors');return reply(0);});
-  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:false});
+  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:false,version:0});
   assert.deepEqual(calls.map(c=>new URL(c.url).pathname),['/torque/ping','/js/rcInfo.json']);
   fake(()=>{throw new TypeError('Failed to fetch');});
-  assert.deepEqual(await W.ping('192.168.43.1'),{robot:false,helper:false});
+  assert.deepEqual(await W.ping('192.168.43.1'),{robot:false,helper:false,version:0});
   await assert.rejects(W.ping('evil.com/x?'),/Enter the robot address/);
 });
 
@@ -59,6 +61,7 @@ test('Robocol long-polls framed packets both ways and stops on close',async()=>{
   await new Promise(r=>setTimeout(r,30));
   assert.ok(polls<=after+1,'no polls after close');
   link.send(Uint8Array.from([1]));
+  let ended=0;link.onClose(()=>ended++);assert.equal(ended,1,'onClose runs at once on a closed link');
   // The helper holds one station and refuses a new name for 3 s: the next action's session must come back as the same one.
   const again=await W.open('192.168.43.1').robocol();await again.close();
   assert.equal(ids.size,1,'one station name for this robot across sessions');
@@ -74,17 +77,238 @@ test('Robocol says when the helper is missing or taken',async()=>{
   await assert.rejects(c.robocol(),/could not reach the robot/);
 });
 
-test('a blocked fetch names Chrome only when its local network permission is denied',async t=>{
+test('a blocked fetch says the browser is blocking only when its local network permission is denied',async t=>{
   const W=await load(),c=W.open('192.168.43.1'),had=Object.getOwnPropertyDescriptor(globalThis,'navigator');
   t.after(()=>had?Object.defineProperty(globalThis,'navigator',had):delete globalThis.navigator);
   let state='denied',asked=[];
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{permissions:{query:async d=>{asked.push(d.name);return {state};}}}});
   fake(()=>{throw new TypeError('Failed to fetch');});
-  await assert.rejects(c.http('GET','/hardware'),/^Error: Chrome is blocking Torque from devices on this network\. Allow it in the site settings/);
-  await assert.rejects(c.robocol(),/Chrome is blocking Torque/);
+  await assert.rejects(c.http('GET','/hardware'),/^Error: Your browser is blocking Torque from devices on this network\. Allow it in the site settings/);
+  await assert.rejects(c.robocol(),/Your browser is blocking Torque/);
   assert.deepEqual(asked,['local-network-access','local-network-access']);
   state='prompt';
-  await assert.rejects(c.robocol(),/Join the robot's Wi-Fi, and allow Torque to find devices on this network if Chrome asks/);
+  await assert.rejects(c.robocol(),/Join the robot's Wi-Fi, and allow Torque to find devices on this network if your browser asks/);
   globalThis.navigator.permissions.query=async()=>{throw new TypeError('not a permission name');};
   await assert.rejects(c.http('GET','/hardware'),/could not reach the robot at 192\.168\.43\.1/);
+});
+
+test('Robocol runs onClose once when its polls give up',async()=>{
+  const W=await load(),c=W.open('192.168.43.1');let n=0;
+  fake(()=>++n===1?reply(200,new Uint8Array()):reply(500));
+  const link=await c.robocol();let ended=0;link.onClose(()=>ended++);
+  await new Promise(r=>setTimeout(r,400));
+  assert.equal(ended,1);await link.close();assert.equal(ended,1,'and not again on close');
+});
+
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+test('Torque Debug long-polls its bytes, writes at once in order, and closes on 410',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),bodies=[],ids=new Set();let polls=0,inFlight=0,most=0,writing=0,mostWrites=0,gone=false;const starts=[];
+  fake(async(u,init)=>{
+    assert.equal(u.pathname,'/torque/debug');assert.equal(init.method,'POST');ids.add(u.searchParams.get('s')+' '+u.searchParams.get('c'));
+    if(init.body.length){writing++;mostWrites=Math.max(mostWrites,writing);bodies.push(new TextDecoder().decode(init.body));await wait(20);writing--;return reply(200,new Uint8Array());}
+    if(gone)return reply(410,'Torque Debug ended.');
+    const n=++polls;starts.push(Date.now());inFlight++;most=Math.max(most,inFlight);
+    // The first poll carries the manifest; later polls are held open as the helper holds them.
+    await wait(n===1?1:60);inFlight--;
+    if(init.signal.aborted)throw Object.assign(Error('aborted'),{name:'AbortError'});
+    return reply(200,n===1?new TextEncoder().encode('{"manifest":1}\n'):n===3?new TextEncoder().encode('{"t":1}\n'):new Uint8Array());
+  });
+  await assert.rejects(c.tcp(8080),/only reach Torque Debug/);
+  const link=await c.tcp(20886),got=[];let ended=0;
+  link.onData(b=>got.push(new TextDecoder().decode(b)));link.onClose(()=>ended++);
+  assert.deepEqual(got,['{"manifest":1}\n'],'bytes that came with the opening answer reach the first listener');
+  await wait(10);const at=Date.now();
+  assert.equal(await link.write(new TextEncoder().encode('P\n')),true);
+  link.write(new TextEncoder().encode('A 1\n'));link.write(new TextEncoder().encode('P\n'));
+  await wait(5);assert.ok(bodies.length>=1&&Date.now()-at<40,'a write goes out without waiting for the held poll');
+  await wait(200);
+  assert.deepEqual(bodies,['P\n','A 1\nP\n'],'one write at a time; what waited goes together, in order');
+  assert.equal(mostWrites,1);assert.equal(most,1,'one poll at a time');
+  assert.ok(starts.slice(1).every((t,i)=>t-starts[i]>=38),'polls start at least 40 ms apart');
+  assert.ok(got.includes('{"t":1}\n'));assert.equal(ids.size,1,'every request of one link carries the same station and connection number');
+  gone=true;await wait(150);
+  assert.equal(ended,1,'410 closes the link and onClose runs once');
+  assert.equal(await link.write(new TextEncoder().encode('P\n')),false,'a closed link takes no writes');
+  await link.close();assert.equal(ended,1);
+});
+
+test('Torque Debug says why it could not open, and gives up after three failures',async()=>{
+  const W=await load(),c=W.open('192.168.43.1');
+  fake(()=>reply(503,'Torque Debug is not running on this robot.'));
+  await assert.rejects(c.tcp(20886),e=>e.code==='refused'&&e.message==='Torque Debug is not running on this robot.');
+  fake(()=>reply(409,"Another Torque is reading this robot's Torque Debug. Close it there, then try again."));
+  await assert.rejects(c.tcp(20886),/^Error: Another Torque is reading this robot's Torque Debug/);
+  const old=/^Error: Torque's Wi-Fi link on this robot is older than this website\. Plug the Control Hub in with USB-C once, and Torque updates it by itself\.$/;
+  fake(()=>reply(404));
+  await assert.rejects(c.tcp(20886),e=>e.code==='old-link'&&old.test(String(e)));
+  fake(u=>u.pathname==='/torque/ping'?reply(200,'{"torque":2}'):reply(400,'Too long.'));
+  await assert.rejects(c.tcp(20886),e=>e.code==='old-link');
+  fake(u=>u.pathname==='/torque/ping'?reply(200,'{"torque":3}'):reply(400,'Too long.'));
+  await assert.rejects(c.tcp(20886),e=>!e.code&&/could not reach the robot/.test(e.message));
+  fake(()=>{throw new TypeError('Failed to fetch');});
+  await assert.rejects(c.tcp(20886),/could not reach the robot at 192\.168\.43\.1/);
+  // A v2 helper's RC answers the unknown route without CORS: the browser throws, and ping tells it apart.
+  fake(u=>{if(u.pathname==='/torque/ping')return reply(200,'{"torque":2}');throw new TypeError('Failed to fetch');});
+  await assert.rejects(c.tcp(20886),e=>e.code==='old-link');
+  let n=0;fake(()=>++n===1?reply(200,new Uint8Array()):reply(500));
+  const link=await c.tcp(20886);let ended=0;link.onClose(()=>ended++);
+  await wait(300);assert.equal(ended,1,'three failed requests in a row close it');assert.equal(n,4);
+});
+
+test('each Torque Debug link is a new, higher connection number',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),seen=[];
+  fake(u=>{seen.push([u.searchParams.get('s'),Number(u.searchParams.get('c'))]);return reply(200,new Uint8Array());});
+  const one=await c.tcp(20886);await wait(100);await one.write(Uint8Array.from([80,10]));await wait(30);await one.close();
+  const mine=new Set(seen.map(x=>x.join(' ')));assert.equal(mine.size,1,'polls and writes of one link share its number');
+  const before=seen.length,two=await W.open('192.168.43.1').tcp(20886);await two.close();
+  assert.equal(seen[before][0],seen[0][0],'the same station');assert.ok(seen[before][1]>seen[0][1],'a higher number');
+});
+
+test('a browser that cannot reach a robot over Wi-Fi from a website says so',async t=>{
+  const W=await load(),had=Object.getOwnPropertyDescriptor(globalThis,'navigator'),loc=Object.getOwnPropertyDescriptor(globalThis,'location');
+  t.after(()=>{had?Object.defineProperty(globalThis,'navigator',had):delete globalThis.navigator;loc?Object.defineProperty(globalThis,'location',loc):delete globalThis.location;});
+  const sentence='This browser can’t reach a robot over Wi-Fi from a website. Open Torque in the latest Chrome, Edge or Opera on a computer, or in Chrome on Android.';
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{permissions:{query:async()=>{throw new TypeError('not a permission name');}}}});
+  Object.defineProperty(globalThis,'location',{configurable:true,value:{protocol:'http:'}});
+  assert.equal(await W.cannot(),'','the local copy over http always can');
+  Object.defineProperty(globalThis,'location',{configurable:true,value:{protocol:'https:'}});
+  assert.equal(await W.cannot(),sentence);
+  const c=W.open('192.168.43.1');fake(()=>{throw new TypeError('Failed to fetch');});
+  for(const go of [()=>c.http('GET','/hardware'),()=>c.robocol(),()=>c.tcp(20886)])await assert.rejects(go(),e=>e.message===sentence);
+});
+
+// A fresh copy of the module: its station names and the per-protocol answer start again, as on a page reload.
+let copies=0;const fresh=()=>import('../web/wifi.js?copy='+(++copies)).then(m=>m.TorqueWifi);
+const setGlobal=(t,name,value)=>{const had=Object.getOwnPropertyDescriptor(globalThis,name);t.after(()=>had?Object.defineProperty(globalThis,name,had):delete globalThis[name]);Object.defineProperty(globalThis,name,{configurable:true,writable:true,value});};
+
+test('cannot asks each name of the local network permission, and names iPhone and iPad',async t=>{
+  setGlobal(t,'location',{protocol:'https:'});const asked=[];
+  setGlobal(t,'navigator',{permissions:{query:async d=>{asked.push(d.name);if(d.name==='local-network-access')throw new TypeError('not a permission name');return {state:'prompt'};}}});
+  assert.equal(await (await fresh()).cannot(),'','an older name that answers is enough');assert.deepEqual(asked,['local-network-access','local-network']);
+  setGlobal(t,'navigator',{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',permissions:{query:async()=>{throw new TypeError('no');}}});
+  assert.equal(await (await fresh()).cannot(),'iPhone and iPad can’t connect to a robot from a website, in any browser. Open Torque in Chrome, Edge or Opera on a computer, or in Chrome on Android.');
+  setGlobal(t,'navigator',{platform:'MacIntel',maxTouchPoints:5,permissions:{query:async()=>{throw new TypeError('no');}}});
+  assert.match(await (await fresh()).cannot(),/^iPhone and iPad/,'an iPad that says it is a Mac');
+});
+
+test('a network error is marked lost',async()=>{
+  const W=await load(),c=W.open('192.168.43.1');fake(()=>{throw new TypeError('Failed to fetch');});
+  await assert.rejects(c.http('GET','/hardware'),e=>e.code==='lost');
+});
+
+test('a timeout gives the same help as a robot that did not answer, marked as a timeout',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),late=()=>{throw Object.assign(Error('timed out'),{name:'TimeoutError'});};
+  fake(late);
+  await assert.rejects(c.http('GET','/hardware'),e=>e.code==='timeout'&&/^Torque could not reach the robot at 192\.168\.43\.1\. Join the robot's Wi-Fi/.test(e.message));
+  await assert.rejects(c.robocol(),/could not reach the robot at 192\.168\.43\.1/);
+  await assert.rejects(c.tcp(20886),/could not reach the robot at 192\.168\.43\.1/);
+});
+
+// Every post after the first hangs until aborted: one poll, then a send, stay out, as on a slow robot.
+const hanging=()=>{let n=0;return fake((u,init)=>n++===0?reply(200,new Uint8Array()):new Promise((_,no)=>init.signal?.addEventListener('abort',()=>no(init.signal.reason))));};
+const bodies=(calls,from=0)=>calls.slice(from).map(x=>[...(x.init.body||[])]);
+test('a STOP written while a send is still out leaves at once, with keepalive, when the page goes away',async t=>{
+  const page={};setGlobal(t,'addEventListener',(n,fn)=>{page[n]=fn;});const W=await fresh(),calls=hanging();
+  const link=await W.open('192.168.43.1').robocol();t.after(()=>link.close());await wait(5);
+  link.send(Uint8Array.from([1]));link.send(Uint8Array.from([2]));const n=calls.length;
+  page.pagehide();link.send(Uint8Array.from([3]));
+  assert.deepEqual(bodies(calls,n),[[0,1,2],[0,1,3]],'what waited behind the send, then what came after, each posted at once');
+  assert.ok(calls.slice(n).every(x=>x.init.keepalive===true&&!x.init.signal),'with keepalive, and nothing that closing the link aborts');
+  page.pageshow();const debugCalls=hanging(),debug=await W.open('192.168.43.1').tcp(20886);t.after(()=>debug.close());await wait(60);
+  debug.write(new TextEncoder().encode('P\n'));await wait(1);page.pagehide();const m=debugCalls.length;debug.write(new TextEncoder().encode('X\n'));
+  assert.deepEqual(bodies(debugCalls,m).map(b=>String.fromCharCode(...b)),['X\n'],'Torque Debug\'s X too, even with a write still out');
+  assert.equal(debugCalls.at(-1).init.keepalive,true);
+  page.pageshow();debug.write(new TextEncoder().encode('Y\n'));assert.equal(debugCalls.length,m+1,'a page shown again from the back-forward cache sends as before');
+});
+
+test('closing a link waits for its STOP to be answered (1 s at most) before it aborts what is out',async t=>{
+  const W=await fresh();let n=0;const seen=[];
+  fake((u,init)=>{if(n++===0)return reply(200,new Uint8Array());
+    if(!init.body?.length)return new Promise((_,no)=>init.signal.addEventListener('abort',()=>no(init.signal.reason)));
+    return wait(100).then(()=>{seen.push(init.signal.aborted);return reply(200,new Uint8Array());});});
+  const link=await W.open('192.168.43.1').robocol();t.after(()=>link.close());await wait(5);
+  link.send(Uint8Array.from([9]));const began=Date.now();await link.close();
+  assert.deepEqual(seen,[false],'the STOP\'s post was not aborted by the close');assert.ok(Date.now()-began<1100);
+  n=0;seen.length=0;const debug=await W.open('192.168.43.1').tcp(20886);await wait(5);
+  debug.write(new TextEncoder().encode('X\n'));await debug.close();assert.deepEqual(seen,[false],'nor Torque Debug\'s X');
+  // A robot that never answers holds the close 1 s at most.
+  n=0;fake((u,init)=>n++===0?reply(200,new Uint8Array()):new Promise((_,no)=>init.signal.addEventListener('abort',()=>no(init.signal.reason))));
+  const stuck=await W.open('192.168.43.1').robocol();stuck.send(Uint8Array.from([9]));const t0=Date.now();await stuck.close();assert.ok(Date.now()-t0<1300);
+});
+
+test('a STOP queued behind a send that is still out after 1 s still leaves when the link closes',async t=>{
+  const W=await fresh(),calls=hanging(),link=await W.open('192.168.43.1').robocol();t.after(()=>link.close());await wait(5);
+  link.send(Uint8Array.from([1]));link.send(Uint8Array.from([2]));const n=calls.length;
+  await link.close();
+  assert.deepEqual(bodies(calls,n),[[0,1,2]],'the STOP is posted, not dropped with the post that never answered');
+  const again=hanging(),debug=await W.open('192.168.43.1').tcp(20886);t.after(()=>debug.close());await wait(5);
+  debug.write(new TextEncoder().encode('P\n'));await wait(1);debug.write(new TextEncoder().encode('X\n'));const m=again.length;
+  await debug.close();
+  assert.deepEqual(bodies(again,m).filter(b=>b.length).map(b=>String.fromCharCode(...b)),['X\n'],'Torque Debug\'s X too (beside its polls)');
+});
+
+test('closing Torque Debug posts its X after a write still going out, and still posts it when that write hangs past 1 s',async t=>{
+  const W=await fresh();let n=0,answer=null;const order=[];
+  fake((u,init)=>{if(n++===0)return reply(200,new Uint8Array());const text=String.fromCharCode(...(init.body||[]));
+    if(!text)return new Promise((_,no)=>init.signal?.addEventListener('abort',()=>no(init.signal.reason)));
+    order.push('start '+text);
+    if(text==='P\n')return new Promise((ok,no)=>{answer=()=>{order.push('end '+text);ok(reply(200,new Uint8Array()));};init.signal?.addEventListener('abort',()=>no(init.signal.reason));});
+    return reply(200,new Uint8Array());});
+  const debug=await W.open('192.168.43.1').tcp(20886);t.after(()=>debug.close());await wait(5);
+  debug.write(new TextEncoder().encode('P\n'));await wait(1);debug.write(new TextEncoder().encode('X\n'));
+  const closing=debug.close();await wait(50);assert.deepEqual(order,['start P\n'],'X waits while P is still going out');
+  answer();await closing;assert.deepEqual(order,['start P\n','end P\n','start X\n'],'then X, after it');
+  n=0;order.length=0;const hung=await W.open('192.168.43.1').tcp(20886);t.after(()=>hung.close());await wait(5);
+  hung.write(new TextEncoder().encode('P\n'));await wait(1);hung.write(new TextEncoder().encode('X\n'));
+  const began=Date.now();await hung.close();
+  assert.deepEqual(order,['start P\n','start X\n'],'a write that never answers holds X 1 s at most');assert.ok(Date.now()-began<1300);
+});
+
+test('a duplicated tab, which copies the station name, is refused while another tab is connected to that robot',async t=>{
+  // A Web Lock as the browser keeps it: let go only once the holder's promise has settled, a moment later.
+  const held=new Set(),asked=[];
+  const locks={request(name,opts,cb){asked.push([name,opts.ifAvailable]);if(held.has(name))return Promise.resolve(cb(null));held.add(name);
+    return Promise.resolve(cb({name})).then(()=>wait(1)).then(()=>{held.delete(name);});}};
+  setGlobal(t,'navigator',{locks});const W=await fresh(),calls=fake(async()=>{await wait(1);return reply(200,new Uint8Array());}),c=W.open('192.168.43.1');
+  held.add('torque-wifi:192.168.43.1');
+  await assert.rejects(c.robocol(),{message:'Another Torque tab is connected to this robot. Close that tab, then try again.'});
+  await assert.rejects(c.tcp(20886),{message:'Another Torque tab is connected to this robot. Close that tab, then try again.'});
+  assert.equal(calls.length,0,'nothing reaches the robot');assert.equal(W.otherTab,'Another Torque tab is connected to this robot. Close that tab, then try again.');
+  held.delete('torque-wifi:192.168.43.1');
+  const link=await c.robocol(),debug=await c.tcp(20886);assert.ok(held.has('torque-wifi:192.168.43.1'),'this tab holds it while its links are open');
+  await link.close();assert.ok(held.has('torque-wifi:192.168.43.1'),'one link still open keeps it');
+  await debug.close();await (await c.robocol()).close();
+  assert.deepEqual(asked[0],['torque-wifi:192.168.43.1',true]);
+  await wait(5);assert.equal(held.size,0,'let go once the last link closes, and the same tab opens again at once');
+});
+
+test('the station name survives a reload of the tab, and works without sessionStorage',async t=>{
+  const kept=new Map();setGlobal(t,'sessionStorage',{getItem:k=>kept.get(k)??null,setItem:(k,v)=>kept.set(k,v)});
+  const names=async()=>{const seen=[];fake(async u=>{await wait(1);seen.push(u.searchParams.get('s')+' '+(u.searchParams.get('c')??''));return reply(200,new Uint8Array());});
+    const W=await fresh(),c=W.open('192.168.43.1');await (await c.robocol()).close();await (await c.tcp(20886)).close();return seen;};
+  const one=await names(),two=await names();
+  assert.equal(one[0].split(' ')[0],two[0].split(' ')[0],'the same station after a reload');
+  assert.ok(Number(two.at(-1).split(' ')[1])>Number(one.at(-1).split(' ')[1]),'and a higher Torque Debug connection number, which the helper takes');
+  assert.equal(kept.size,1);
+  setGlobal(t,'sessionStorage',{getItem(){throw Error('blocked');},setItem(){throw Error('blocked');}});
+  const three=await names();assert.ok(three[0].split(' ')[0]&&three[0].split(' ')[0]!=='null','a name of its own in memory');
+});
+
+test('without USB in this browser the link advice names a browser that has it',async t=>{
+  const W=await load();
+  setGlobal(t,'TorqueUsb',{supported:false});
+  assert.equal(W.missing(),"Torque's Wi-Fi link isn't on this robot yet. Plug the Control Hub in with USB-C once in Torque in Chrome, Edge or Opera on a computer, and Torque puts the link on it by itself.");
+  globalThis.TorqueUsb={supported:true};
+  assert.equal(W.missing(),"Torque's Wi-Fi link isn't on this robot yet. Plug the Control Hub in with USB-C once, and Torque puts the link on it by itself.");
+});
+
+test('Torque Debug ends the link on the first failed write, and never posts more than the helper takes',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),sizes=[];let failWrites=false;
+  fake(async(u,init)=>{if(init.body.length){sizes.push(init.body.length);if(failWrites)return reply(500);return reply(200,new Uint8Array());}await wait(30);return reply(200,new Uint8Array());});
+  const link=await c.tcp(20886);let ended=0;link.onClose(()=>ended++);
+  link.write(new Uint8Array(3000));link.write(new Uint8Array(3000));link.write(new Uint8Array(3000));await wait(60);
+  assert.ok(sizes.every(n=>n<=4096),'every body fits the helper: '+sizes);assert.equal(sizes.reduce((a,b)=>a+b,0),9000,'and all of it went, in order');
+  failWrites=true;await link.write(Uint8Array.from([88,10]));await wait(30);
+  assert.equal(ended,1,'one failed write closes the link, so the page stops the robot');
+  assert.equal(await link.write(Uint8Array.from([80,10])),false);
 });

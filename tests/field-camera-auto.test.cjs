@@ -379,6 +379,7 @@ test('chassis opens its eight checks and the main button always runs the full co
   assert.deepEqual(calls,[['imu-still']]);
   blocked='Wait for fresh Torque Debug readings.';pane.refresh();
   assert.match(box.innerHTML,/data-fca="start" disabled/);
+  assert.equal((box.innerHTML.match(/<div class="notice warn cal-wait"[^>]*><p>Wait for fresh Torque Debug readings\.<\/p><\/div>/g)||[]).length,1,'why Run All and the reruns are off: once, in the full-size block');
   click('[data-fca]',{fca:'start'});await new Promise(r=>setImmediate(r));
   assert.equal(calls.length,1,'readiness is checked again at launch');
   blocked='';pane.refresh();click('[data-fca]',{fca:'start'});await new Promise(r=>setImmediate(r));
@@ -598,4 +599,17 @@ test('a device-specific failure allows remaining sensor readings, without hiding
     assert.deepEqual(calls,['device-webcam:front','device-imu:backup']);
     assert.equal(r.ok,false);assert.equal(r.phaseStates.devices,'failed');assert.match(r.phaseIssues.devices,/USB cable/);
   }finally{pane.shown(false);A.host(null);globalThis.DeckChassisOdometry=old;}
+});
+
+test('the pane is drawn again on its first tick after it shows, even when the readiness matches the last visit',()=>{
+  let html='',draws=0,motion='Wait for live Torque Debug readings.',tick=null;
+  const box={get innerHTML(){return html;},set innerHTML(v){html=v;draws++;},querySelector:()=>null,addEventListener(){}};
+  const realSet=globalThis.setInterval;globalThis.setInterval=fn=>{tick=fn;return 0;};
+  A.host({robotConnected:()=>true,simulationSelected:()=>false,chassis:()=>({names:NAMES,guess:GUESS,imu:'imu'}),checkReadiness:()=>({motion})});
+  const pane=A.create({box,mode:'imu'});
+  try{
+    pane.shown(true);tick();motion='';tick();pane.shown(false);
+    motion='Wait for live Torque Debug readings.';pane.shown(true);
+    motion='';draws=0;tick();assert.ok(draws>0,'readings that came up before the first tick are drawn');
+  }finally{pane.shown(false);A.host(null);globalThis.setInterval=realSet;}
 });

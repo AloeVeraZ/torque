@@ -12,8 +12,13 @@ function bundle(){
     globalName:'link',platform:'browser',target:'es2022',loader:{'.java':'text'},plugins:[wire]}).then(r=>r.outputFiles[0].text);
 }
 const SOURCE=fs.readFileSync(path.join(__dirname,'../src/onbot/TorqueLink.java'),'utf8');
+// Links Torque put on hubs before its file had a mark, byte for byte from git: v1 (898fda8), v2 (970c9e3) and v3 (affa58e). Kept as
+// fixtures, since a checkout of one commit (CI) has no history to read them from.
+const old=v=>fs.readFileSync(path.join(__dirname,`fixtures/torque-link-v${v}.java`),'utf8');
+const V1=old(1),V2=old(2),V3=old(3);
+const TEAM='package org.firstinspires.ftc.teamcode;\npublic class TorqueLink extends LinearOpMode { /* the team’s own */ }\n';
 // A hub's web server and shell as OnBot Java and the Robot Controller app answer them.
-function hub(serial,{helper=false,version=2,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0,startRefused=0,linkBuilt=false}={}){
+function hub(serial,{helper=false,version=3,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0,startRefused=0,linkBuilt=false}={}){
   const log=[];let builds=0,idle=0,file=onHub?SOURCE:null,built=linkBuilt;
   const status=()=>({completed:true,running:false,successful:teamFails?false:true,startTimestamp:builds?100+builds:teamFails?5:-1});
   const http=async(method,p,body)=>{log.push(method+' '+p.split('?')[0]);
@@ -39,7 +44,8 @@ function hub(serial,{helper=false,version=2,teamFails=false,running=[false],buil
 // Each load is a fresh module, so "once per hub per visit" starts over; the 1 s build poll runs at once.
 async function load(){const vm=require('node:vm'),ctx={console:{warn(){}},setTimeout:f=>setTimeout(f,0)};
   vm.createContext(ctx);vm.runInContext(await bundle()+';globalThis.link=link;',ctx);return ctx.link;}
-const linkTest=(name,fn)=>test(name,{skip:fs.existsSync(path.join(deps,'esbuild'))?false:'Build simulation dependencies first.'},fn);
+const linkTest=(name,fn)=>test(name,{skip:!fs.existsSync(path.join(deps,'esbuild'))?'Build simulation dependencies first.':false},fn);
+const put=(h,text)=>h.http('POST','/java/file/save?f=/src/TorqueLink.java','data='+encodeURIComponent(text));
 
 linkTest('a hub without the link gets it, built, then the Robot Controller app restarts',async()=>{
   const {putWifiLink}=await load(),h=hub('A');
@@ -91,25 +97,23 @@ linkTest('the Robot Controller app not answering yet: nothing is written, and a 
   assert.equal(await putWifiLink(h),true);
 });
 linkTest('an older link answering is replaced by this one',async()=>{
-  const {putWifiLink}=await load(),h=hub('K',{helper:true,version:1});
-  await h.http('POST','/java/file/save?f=/src/TorqueLink.java','data='+encodeURIComponent('public class TorqueLink { /* v1 */ }'));
-  assert.equal(await putWifiLink(h),true);assert.equal(h.file(),SOURCE);
+  const {putWifiLink}=await load(),h=hub('K',{helper:true,version:1,linkBuilt:true});await put(h,V1);const kept=[];
+  assert.equal(await putWifiLink(h,{backup:(name,text)=>kept.push([name,text])}),true);assert.equal(h.file(),SOURCE);
+  assert.deepEqual(kept,[['TorqueLink.java',V1]],'the older link is kept first');
 });
 linkTest('OnBot Java already failing: Torque’s file stays while an op mode runs, and a link that answers is never taken off',async()=>{
   let {putWifiLink}=await load(),h=hub('L',{teamFails:true,onHub:true,running:[true]});
   assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),SOURCE);assert.ok(!h.log.some(l=>/delete|build\/start/.test(l)));
-  ({putWifiLink}=await load());h=hub('M',{teamFails:true,onHub:true,helper:true,version:1});
-  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),SOURCE);assert.ok(!h.log.some(l=>/delete|build\/start/.test(l)));
+  ({putWifiLink}=await load());h=hub('M',{teamFails:true,helper:true,version:2});await put(h,V2);
+  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),V2);assert.ok(!h.log.some(l=>/delete|build\/start/.test(l)));
 });
 linkTest('a build the robot won’t start is never taken for a finished one: no restart',async()=>{
   const {putWifiLink}=await load(),h=hub('N',{startRefused:2});
   assert.equal(await putWifiLink(h),undefined);assert.ok(!h.log.some(l=>/shell am/.test(l)));
 });
 linkTest('a failed update puts the older link back instead of taking it off',async()=>{
-  const {putWifiLink}=await load(),h=hub('O',{helper:true,version:1,onHub:true,buildOk:[false,true]});
-  // the hub's file is the older link
-  await h.http('POST','/java/file/save?f=/src/TorqueLink.java','data='+encodeURIComponent('public class TorqueLink { /* v1 */ }'));
-  assert.equal(await putWifiLink(h),'undone');assert.equal(h.file(),'public class TorqueLink { /* v1 */ }');
+  const {putWifiLink}=await load(),h=hub('O',{helper:true,version:1,buildOk:[false,true]});await put(h,V1);
+  assert.equal(await putWifiLink(h),'undone');assert.equal(h.file(),V1);
   assert.ok(!h.log.includes('POST /java/file/delete'));
 });
 linkTest('the undo’s build not running: the team is told to build',async()=>{
@@ -145,9 +149,33 @@ linkTest('this link already built but the app not restarted: only the restart is
   const {putWifiLink}=await load(),h=hub('V',{onHub:true,linkBuilt:true});
   assert.equal(await putWifiLink(h),true);assert.ok(!h.log.some(l=>/save|build\/start/.test(l)));assert.equal(h.log.at(-1),'shell am force-stop');
 });
-linkTest('an older link answers and this copy was saved over it, never built: left alone',async()=>{
-  const {putWifiLink}=await load(),h=hub('W',{helper:true,version:1,onHub:true});
-  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),SOURCE);assert.ok(!h.log.some(l=>/save|delete|build\/start|shell am/.test(l)));
+linkTest('an older link answers and this copy was saved over it, never built: built now, so the team’s next build can’t fail on it',async()=>{
+  let {putWifiLink}=await load(),h=hub('W',{helper:true,version:2,onHub:true});
+  assert.equal(await putWifiLink(h),true);assert.equal(h.file(),SOURCE);assert.ok(!h.log.includes('POST /java/file/save'));assert.equal(h.log.at(-1),'shell am force-stop');
+  ({putWifiLink}=await load());const g=hub('W2',{helper:true,version:2,onHub:true,buildOk:[false,true]});
+  assert.equal(await putWifiLink(g),'undone','its build failing takes it off and builds again');assert.equal(g.file(),null);
+});
+linkTest('an update whose build failed while the older link still answers is taken off on a later visit, and OnBot Java builds again',async()=>{
+  // v3 saved over v2, its build failed, and the tab closed before the undo: the Robot Controller still runs v2.
+  for(const [serial,text] of [['X1',SOURCE],['X2',V3]]){const {putWifiLink}=await load(),h=hub(serial,{teamFails:true,helper:true,version:2});await put(h,text);
+    assert.equal(await putWifiLink(h),'undone',serial);assert.equal(h.file(),null);assert.ok(h.log.includes('POST /java/file/delete')&&h.log.includes('GET /java/build/start'));
+    assert.ok(!h.log.some(l=>/shell am/.test(l)));}
+});
+linkTest('a TorqueLink.java of the team’s own is never written over or taken off, and the student is told',async()=>{
+  for(const [serial,opts] of [['TA',{}],['TB',{teamFails:true}],['TC',{helper:true,version:2}]]){
+    for(const text of [TEAM,'// notes\n',V2+'\n// edited\n']){const {putWifiLink}=await load(),h=hub(serial,opts);await put(h,text);h.log.length=0;
+      assert.equal(await putWifiLink(h),'theirs',serial);assert.equal(h.file(),text);assert.ok(!h.log.some(l=>/save|delete|build\/start|shell/.test(l)),serial);
+      assert.equal(await putWifiLink(h),undefined,'said once a visit');}}
+});
+linkTest('a TorqueLink.java that can’t be read: nothing is written, and a later read tries again',async()=>{
+  const {putWifiLink}=await load(),h=hub('RB');await put(h,TEAM);h.log.length=0;const http=h.http;let fail=true;
+  h.http=async(m,p,b,o)=>fail&&p.startsWith('/java/file/get')?{status:500,text:''}:http(m,p,b,o);
+  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),TEAM);assert.ok(!h.log.some(l=>/file\/save|delete|build\/start/.test(l)));
+  fail=false;assert.equal(await putWifiLink(h),'theirs','tried again');
+});
+linkTest('an older link that can’t be kept is not written over',async()=>{
+  const {putWifiLink}=await load(),h=hub('KB',{helper:true,version:1,linkBuilt:true});await put(h,V1);h.log.length=0;
+  assert.equal(await putWifiLink(h,{backup:async()=>{throw Error('full');}}),undefined);assert.equal(h.file(),V1);assert.ok(!h.log.some(l=>/save|delete|build\/start/.test(l)));
 });
 linkTest('a build that ran but can’t be followed lets a later read undo it',async()=>{
   const {putWifiLink}=await load(),h=hub('Y');const http=h.http;let stuck=true;
@@ -156,11 +184,30 @@ linkTest('a build that ran but can’t be followed lets a later read undo it',as
   assert.equal(await putWifiLink(h),true,'the next read sees it built and restarts');
 });
 linkTest('no build ran after the save: the older link’s source goes back',async()=>{
-  const {putWifiLink}=await load(),h=hub('Z',{helper:true,version:1,startRefused:9});
-  await h.http('POST','/java/file/save?f=/src/TorqueLink.java','data='+encodeURIComponent('public class TorqueLink { /* v1 */ }'));
-  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),'public class TorqueLink { /* v1 */ }');
+  const {putWifiLink}=await load(),h=hub('Z',{helper:true,version:1,startRefused:9,linkBuilt:true});await put(h,V1);
+  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),V1);
 });
 linkTest('no build ran after the save of a new link: the copy is taken off again',async()=>{
   const {putWifiLink}=await load(),h=hub('AA',{startRefused:9});
   assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),null);
+});
+linkTest('still() false before the save: nothing is written, and a later read tries again',async()=>{
+  const {putWifiLink}=await load(),h=hub('S1');
+  assert.equal(await putWifiLink(h,{still:()=>false}),undefined);assert.equal(h.file(),null);
+  assert.ok(!h.log.some(l=>/save|delete|build\/start|shell am/.test(l)));
+  assert.equal(await putWifiLink(h),true,'tried again');
+});
+linkTest('still() false once the file is saved: no build, the file is taken off again',async()=>{
+  const {putWifiLink}=await load(),h=hub('S2');let asks=0;
+  assert.equal(await putWifiLink(h,{still:()=>++asks<2}),undefined);assert.equal(h.file(),null);
+  assert.ok(h.log.includes('POST /java/file/save')&&!h.log.some(l=>/build\/start|shell am/.test(l)));
+  assert.equal(await putWifiLink(h),true,'tried again');
+});
+linkTest('still() false just before the restart: no restart, and a later read only restarts',async()=>{
+  const {putWifiLink}=await load(),h=hub('S3');let asks=0;
+  assert.equal(await putWifiLink(h,{still:()=>++asks<3}),undefined);assert.equal(h.file(),SOURCE,'built and left on');
+  assert.ok(!h.log.some(l=>/shell am/.test(l)),'never restarted');
+  const builds=h.log.filter(l=>l==='GET /java/build/start').length;
+  assert.equal(await putWifiLink(h),true);assert.equal(h.log.filter(l=>l==='GET /java/build/start').length,builds,'no second build');
+  assert.equal(h.log.at(-1),'shell am force-stop');
 });

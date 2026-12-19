@@ -86,15 +86,21 @@ fs.mkdirSync(results,{recursive:true});
     await click('#controller-1');await click('#input-source [data-source=keyboard]');
     await page.keyboard.down('w');await page.waitForFunction(async()=>((await window.deck.controllerInfo()).readings[0]?.axes[1]||0)<0);
     await page.keyboard.up('w');await click('#controller-done');
+    // Done in the USB dialog opened the hub's Driver Station in Drive, which hides the connect panel; Close robot in the station brings it back.
+    const station=page.frameLocator('#station-frame');await station.locator('#ds-close').waitFor();
+    assert.equal(await page.isVisible('#manage-robots'),false);await station.locator('#ds-close').click();
     await click('#manage-robots');await click('#add-saved-robot');
     await page.fill('#robot-name','Practice robot');await click('#save-robot');
     await until('#robot-list','Practice robot');
     await page.context().setOffline(true);
     await page.reload();await until('#web-offline','Ready offline');
     await click('#manage-robots');await until('#robot-list','Practice robot');
-    await click('#robot-list .delete');await click('#robot-setup-tab');
+    // The hub opened over USB is saved too, so only the practice robot's row is deleted.
+    await page.locator('#robot-list li,#robot-list>*').filter({hasText:'Practice robot'}).locator('.delete').last().click();await click('#robot-setup-tab');
     await click('#drive-tab');await click('#open-wifi');
-    assert.equal(await page.evaluate(()=>window.lastRobotTab),'http://192.168.43.1:8080/');
+    // Connect over Wi-Fi never opens a browser tab: with no robot reachable, Drive stays on its own page and says why.
+    await until('#page-status-title','Robot page unavailable');await until('#page-status-message','could not reach the robot at 192.168.43.1');
+    assert.equal(await page.evaluate(()=>window.lastRobotTab),undefined);assert.equal(await page.isVisible('#page-status'),true);
     await click('#robot-setup-tab');
     await page.locator('#sim-save').waitFor();await shot('setup');
     const file=page.waitForEvent('download');await click('#sim-save');
@@ -134,7 +140,8 @@ fs.mkdirSync(results,{recursive:true});
     await shot('export');
     await click('#robot-setup-tab');await click('#setup-view [data-flow=robot]');
     const pick=page.waitForEvent('filechooser');await click('#sim-open');
-    await (await pick).setFiles({name:'Reopened.json',mimeType:'application/json',buffer:Buffer.from(raw)});
+    const reopened=path.join(results,'Reopened.json');fs.writeFileSync(reopened,raw);// a project with its CAD is over the 50 MB Playwright allows as a buffer
+    await (await pick).setFiles(reopened);
     await until('#start-status','Opened Reopened');
     await click('#rs-control-card [data-controller=motionmodule]');
     await page.locator('#rs-control-card [data-controller=motionmodule][aria-pressed=true]').waitFor();

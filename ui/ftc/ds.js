@@ -4,6 +4,8 @@
 (()=>{
 const $=s=>document.querySelector(s),R=window.Robocol,STOP=R.STOP_OP_MODE,AUTO_SECONDS=30;
 const host=window.ftcHost;
+// Torque itself stopped the op mode (Drive left, the page going away): no TeleOp is INITed after it until the student presses INIT or START.
+let torqueStopped=false;
 let session=null,info={name:'FTC Robot',host:'',ssid:''},robotNetwork='',linkNote='',aboutQuiet=false,game=null,shown=true,selected=null,timerOn=false,timerEnd=0,countdown=null,inputsOn=true,cameraUrl=null,renderQueued=false,lastTelemetry=-1,lastState={},rumbleToken=0,minVolts=null,dsBattery=null;
 const users={1:null,2:null},padKeys={1:'',2:''},padStamps={1:0,2:0};
 // Driver Station settings (the menu's Settings), kept on this computer.
@@ -175,7 +177,7 @@ function openPicker(flavor){
 function closePicker(){$('#picker').hidden=true;menusChanged();}
 function mainAction(){
   const s=session.state;
-  if(s.opModeState==='running')stop();else if(s.opModeState==='init')session.startOpMode(s.activeOpMode);else if(selected)session.initOpMode(selected.name);
+  if(s.opModeState==='running')stop();else if(s.opModeState==='init'){torqueStopped=false;session.startOpMode(s.activeOpMode);}else if(selected){torqueStopped=false;session.initOpMode(selected.name);}
   queueRender();
 }
 function stop(){stopCountdown();session.stopOpMode();queueRender();}
@@ -413,7 +415,7 @@ async function boot(){
   // The autonomous the simulator's Send to robot just built is selected once the robot lists it, unless one is chosen first.
   let sent=info.select||null;
   session.on('state',s=>{if(!sent)return;if(selected||s.opModeState!=='stopped'){sent=null;return;}const m=opMode(sent);if(m){selected=m;sent=null;toast(`Torque just sent ${m.name} to the robot, so it is selected.`);queueRender();}});
-  session.on('op-mode-ended',m=>{const next=m.autoTransition&&opMode(m.autoTransition);if(next&&next.flavor==='TELEOP'){selected=next;timerOn=false;session.initOpMode(next.name);toast(`Initializing ${next.name}`);}});
+  session.on('op-mode-ended',m=>{if(torqueStopped)return;const next=m.autoTransition&&opMode(m.autoTransition);if(next&&next.flavor==='TELEOP'){selected=next;timerOn=false;session.initOpMode(next.name);toast(`Initializing ${next.name}`);}});
   session.on('toast',t=>toast(t.message,(t.duration||3)*1000));
   session.on('dialog',d=>{$('#ds-dialog').dataset.id=d.id;showDialog(d.title||'Robot Controller',d.message);});
   session.on('dismiss-dialog',id=>{const d=$('#ds-dialog');if(d.open&&(id==='*'||d.dataset.id===id))d.close();});
@@ -425,7 +427,7 @@ async function boot(){
   session.on('about',a=>{const n=networkName(a);if(n&&n!==robotNetwork){robotNetwork=n;$('#ds-name').textContent=dsName();queueRender();}if(aboutQuiet||!$('#ds-dialog').open||$('#dialog-title').textContent!=='About'){aboutQuiet=false;return;}showDialog('About',`Robot: ${info.name}\nAddress: ${info.host}\nRobot Controller app: ${a.appVersion||'—'}\nSDK library: ${a.libVersion||'—'}\nRobocol: ${a.networkProtocolVersion||session.identity.version}\nBuilt: ${a.buildTime||'—'}\nOperating system: ${a.osVersion||'—'}\nNetwork: ${a.networkConnectionInfo||'—'}`);});
   session.on('connected',()=>{host.connected?.();aboutQuiet=true;session.requestAbout();});
   session.on('disconnected',()=>{stopCountdown();toast('Robot connection lost. Searching…');});
-  window.deckShutdown=()=>{session.shutdown();return true;};window.addEventListener('pagehide',()=>session.shutdown());
+  window.deckShutdown=()=>{torqueStopped=true;session.shutdown();return true;};window.addEventListener('pagehide',()=>{torqueStopped=true;session.shutdown();});
   // An op mode in init or running on a connected robot: the app moves this robot to the USB cable only when it is not.
   window.deckBusy=()=>session.state.connection==='connected'&&(!!session.state.pendingAction||session.state.opModeState!=='stopped');
   window.addEventListener('blur',pollGamepads);window.addEventListener('focus',pollGamepads);

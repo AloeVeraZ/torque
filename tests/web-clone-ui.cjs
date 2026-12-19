@@ -2,7 +2,7 @@
 // The website ships the Starter Mecanum kit. Serve the build as a plain static
 // site on a name that is not loopback, as GitHub Pages does, and check that the
 // demo shows the model by itself after Opt out, in a linked folder and in a
-// browser library (Create robot folder with no folder picker), then offline.
+// browser library (Create library with no folder picker), then offline.
 const {env}=require('./no-robot.cjs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');

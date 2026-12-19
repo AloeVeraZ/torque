@@ -76,6 +76,12 @@ export function createResume(id){
     });
     addEventListener('pageshow',e=>{if(e.persisted){markOpen();remember();}});
   }
-  return {read:()=>({...details}),write:part=>{Object.assign(details,part);remember();},
+  // The place, for the folder or library Torque reopens in (web/startup.js): a fresh owner no tab holds, so the reload
+  // lands where the student was. A temporary session never saved one, so it is read from the view here.
+  function carry(id){
+    if(current!=='drive')Object.assign(details,view?.capture(current));
+    localStorage.setItem('torque-web:resume:'+(id||'browser'),JSON.stringify({...details,page:place,owner:crypto.randomUUID(),open:current!=='drive'}));
+  }
+  return {read:()=>({...details}),write:part=>{Object.assign(details,part);remember();},carry,
     attach:controller=>{view=controller;},navigate,mount};
 }

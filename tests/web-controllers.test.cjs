@@ -3,7 +3,7 @@ const test=require('node:test'), assert=require('node:assert/strict'), vm=requir
 const available=fs.existsSync(require('node:path').resolve(__dirname,'../.cache/simulation-deps/node_modules/esbuild'));
 const browserTest=(name,fn)=>test(name,{skip:available?false:'Build simulation dependencies first.'},fn);
 
-function browser(featurePolicy){
+function browser(featurePolicy,robot){
   const {SimEngine}=require('../src/sim-engine.cjs');
   const sim=new SimEngine({local:{},now:()=>0});
   sim.practice={phase:'teleop',neutralRequired:true};
@@ -14,21 +14,21 @@ function browser(featurePolicy){
   const pad={index:0,id:'Test controller',mapping:'standard',connected:true,axes:[0,0,0,0],buttons:[]};
   const window={DeckKeyboard:require('../ui/keyboard-layout.js'),addEventListener:on,
     TorquePhysics:{onSim:fn=>{notify=fn;},practiceInput:p=>sim.practiceInput(p)}};
-  const document={featurePolicy,addEventListener:on,querySelector:()=>modal,hasFocus:()=>focus,activeElement:{matches:()=>editing}};
+  const document={featurePolicy,hidden:false,addEventListener:on,querySelector:()=>modal,hasFocus:()=>focus,activeElement:{matches:()=>editing}};
   const code=require('../.cache/simulation-deps/node_modules/esbuild').buildSync({
     entryPoints:[require.resolve('../web/controllers.js')],bundle:true,write:false,external:['node:fs'],
     format:'iife',globalName:'api',platform:'browser'
   }).outputFiles[0].text;
   const navigator={getGamepads:()=>[pad]};
   const {controllers}=vm.runInNewContext(code+';api',{window,document,navigator,requestAnimationFrame:fn=>{tick=fn;}});
-  const api=controllers({read:(_,fallback)=>fallback,write(){},practice:()=>true});
+  const api=controllers({read:(_,fallback)=>fallback,write(){},practice:()=>!robot,robot});
   function poll(){tick(time+=40);}
   function key(code,type='keydown',extra={}){
     let prevented=false;
     events[type]({target:{closest:()=>modal},code,key:code,repeat:false,preventDefault:()=>{prevented=true;},...extra});
     poll();return prevented;
   }
-  return {sim,pad,api,poll,key,navigator,drive:playing=>notify({type:'frame',playing,practice:sim.practice}),
+  return {sim,pad,api,poll,key,navigator,document,drive:playing=>notify({type:'frame',playing,practice:sim.practice}),
     focus(v){focus=v;if(!v)events.blur();poll();},
     dialog(v){modal=v;if(v)events.focusin();else events.close();poll();},
     edit(v){editing=v;events.focusin();poll();}};
@@ -85,4 +85,55 @@ browserTest('a known gamepad policy restriction prevents polling entirely',async
   navigator.getGamepads=()=>{requests++;return [];};
   poll();poll();await api.controllerInfo();
   assert.equal(requests,0);
+});
+
+// Drive's Driver Station (web/station.js) gets User 1 and User 2 from station.input(). can MOVE THE ROBOT: everything in doubt is at rest.
+browserTest('Drive\'s Driver Station gets the controllers Settings → Controllers picked, at rest unless Drive shows a robot with nothing over it',async()=>{
+  let robot=false;const b=browser(undefined,()=>robot),{api,pad,poll,document}=b,station=api.station,heard=[];
+  station.onInput(c=>heard.push(c));
+  const rest=c=>c.pads[0].axes.every(v=>v===0)&&c.pads[0].buttons.every(x=>!x.pressed&&x.value===0);
+  poll();pad.axes[1]=-1;pad.buttons=[{value:1,pressed:true,touched:true}];poll();
+  assert.equal(station.input().paused,true);assert.ok(rest(station.input()),'no robot: at rest');assert.equal(station.input().slots[0].id,'Test controller');
+  robot=true;poll();let c=station.input();assert.equal(c.paused,false);assert.equal(c.pads[0].axes[1],-1);assert.equal(c.pads[0].buttons[0].pressed,true);
+  assert.ok(Math.abs(c.at-Date.now())<1000);assert.equal(heard.at(-1),c);
+  const n=heard.length;poll();assert.equal(heard.length,n,'only a change is told');
+  b.dialog(true);assert.equal(station.input().paused,true);assert.ok(rest(station.input()),'a dialog is open');b.dialog(false);
+  assert.equal(station.input().paused,false);
+  document.hidden=true;poll();assert.ok(rest(station.input()),'the tab is hidden');document.hidden=false;poll();
+  b.focus(false);assert.ok(rest(station.input()),'another window has the keys');b.focus(true);
+  b.edit(true);assert.ok(rest(station.input()),'someone types in the page');b.edit(false);
+  assert.equal(station.input().paused,false);
+});
+
+browserTest('Drive\'s Driver Station follows the controllers the gamepad list gives and the one a press assigns',async()=>{
+  const {api,pad,poll,navigator}=browser(undefined,()=>true),station=api.station;
+  const other={index:1,id:'Other controller',mapping:'standard',connected:true,axes:[0,0,0,0],buttons:[{value:0,pressed:false,touched:false}]};
+  navigator.getGamepads=()=>[pad,other];poll();
+  assert.equal(station.input().slots[0].id,'Test controller');
+  station.capture(1);poll();assert.ok(station.input().pads.every(p=>!p||p.axes.every(v=>v===0)),'at rest while it waits for a press');
+  other.buttons=[{value:1,pressed:true,touched:true}];poll();other.buttons=[{value:0,pressed:false,touched:false}];poll();
+  assert.equal(station.input().slots[0].id,'Other controller');assert.equal(station.input().pads[0].id,'Other controller');
+});
+
+browserTest('A User button in the Driver Station tells the page which controller dialog to open, as the desktop does',async()=>{
+  const {api}=browser(undefined,()=>true),heard=[],stop=api.onControllerCapture(info=>heard.push(info));
+  api.station.capture(2);
+  assert.equal(heard.length,1);assert.equal(heard[0].monitorSlot,2);assert.equal(heard[0].capture?.slot,2);
+  stop();api.station.capture(1);assert.equal(heard.length,1,'stopped');
+});
+
+browserTest('A key pressed in the Driver Station counts only while the keyboard is a controller and Drive shows a robot',async()=>{
+  let robot=false;const {api,poll}=browser(undefined,()=>robot),station=api.station;
+  const y=async()=>(await api.controllerInfo()).readings[0]?.axes[1]||0;
+  station.key({type:'keydown',code:'KeyW',key:'w'});poll();assert.equal(station.input().keyboardKeys.length,0);
+  await api.controllerSource('keyboard');poll();assert.ok(station.input().keyboardKeys.includes('KeyW'));
+  station.key({type:'keydown',code:'KeyW',key:'w'});poll();assert.equal(await y(),0,'no robot');
+  robot=true;poll();station.key({type:'keydown',code:'KeyW',key:'w',repeat:true});poll();assert.equal(await y(),0,'a repeat is not a press');
+  station.key({type:'keydown',code:'KeyW',key:'w'});poll();assert.equal(await y(),-1);assert.equal(station.input().pads[0].axes[1],-1);
+  station.release();poll();assert.equal(await y(),0,'let go');assert.equal(station.input().pads[0].axes[1],0);
+  station.key({type:'keydown',code:'KeyW',key:'w',repeat:true});poll();assert.equal(await y(),0,'a held key needs a fresh press');
+  station.key({type:'keyup',code:'KeyW',key:'w'});station.key({type:'keydown',code:'KeyW',key:'w'});poll();assert.equal(await y(),-1);
+  robot=false;poll();assert.equal(await y(),0,'leaving the robot lets go');
+  await api.keybinds('listen',{on:true});robot=true;poll();assert.equal(station.input().keyboardKeys.length,0,'no keys while one is being bound');
+  station.key({type:'keydown',code:'KeyW',key:'w'});poll();assert.equal(await y(),0);
 });

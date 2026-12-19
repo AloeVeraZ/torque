@@ -129,3 +129,26 @@ test('Configure Robot and Self Inspect from the Driver Station: delete a configu
   ds.command('CMD_REQUEST_INSPECTION_REPORT');await until(()=>answers.some(c=>c.name==='CMD_REQUEST_INSPECTION_REPORT_RESP'));
   const report=JSON.parse(answers.find(c=>c.name==='CMD_REQUEST_INSPECTION_REPORT_RESP').extra);assert.equal(report.name,'9999-C-RC');assert.equal(report.bt,false);assert.equal(report.chOs,'1.1.6');
 });
+
+// Drive's screen (ui/ftc/ds.js) on a stand-in page and session: an autonomous that ends goes on to its TeleOp only when the
+// student ran it. A stop Torque sent as Drive is left or the page goes away INITs nothing on a robot nobody is watching.
+test('an autonomous Torque stopped as Drive was left does not INIT its TeleOp',async()=>{
+  const vm=require('node:vm'),{EventEmitter}=require('node:events'),fs=require('node:fs');
+  const els=new Map(),anything=()=>new Proxy(function(){},{get:(o,k)=>k==='then'?undefined:k===Symbol.toPrimitive?()=>'':k===Symbol.iterator?[][Symbol.iterator]:k in o?o[k]:(o[k]=anything()),set:(o,k,v)=>{o[k]=v;return true;},apply:()=>anything(),construct:()=>anything()});
+  const el=s=>{if(!els.has(s))els.set(s,anything());return els.get(s);},events={},inits=[];
+  class Session extends EventEmitter{constructor(){super();this.state=Object.assign(anything(),{connection:'connected',opModeState:'stopped',opModes:[{name:'Auto',flavor:'AUTONOMOUS'},{name:'Drive',flavor:'TELEOP'}]});}
+    initOpMode(n){inits.push(n);}startOpMode(){}stopOpMode(){}shutdown(){}start(){}requestAbout(){}}
+  let session;const window={Robocol:{STOP_OP_MODE:'$Stop$Robot$',DriverStation:class{constructor(){return session=new Session();}}},
+    DeckTorqueOwn:{kind:()=>'',listed:m=>m||[]},DeckDsPages:{init(){},open:()=>false},ftcHost:{info:async()=>({name:'R',host:'192.168.43.1'}),send(){},onPacket(){}},
+    addEventListener:(e,fn)=>{events[e]=fn;}};
+  const g={window,document:{querySelector:el,createElement:anything,createElementNS:anything,createTextNode:anything,addEventListener(){},documentElement:anything(),body:anything(),fonts:anything(),hasFocus:()=>false,hidden:false},
+    navigator:{getGamepads:()=>[]},localStorage:{getItem:()=>null,setItem(){}},setTimeout,clearTimeout,setInterval:()=>0,clearInterval(){},requestAnimationFrame:()=>0,console};
+  g.DeckTorqueOwn=window.DeckTorqueOwn;g.addEventListener=window.addEventListener;Object.assign(window,{document:g.document,navigator:g.navigator});
+  // Any other browser name the screen reaches for is a stand-in that does nothing.
+  vm.runInNewContext(fs.readFileSync(require.resolve('../ui/ftc/ds.js'),'utf8'),new Proxy(g,{get:(o,k)=>k in o?o[k]:k in globalThis?globalThis[k]:(o[k]=anything()),has:()=>true}));await wait(20);
+  const ended=()=>session.emit('op-mode-ended',{name:'Auto',autoTransition:'Drive'});
+  ended();assert.deepEqual(inits,['Drive'],'the student’s autonomous goes on to its TeleOp');
+  window.deckShutdown();ended();assert.deepEqual(inits,['Drive'],'nothing is INITed after Drive is left');
+  el('#main-action').onclick();assert.deepEqual(inits,['Drive','Drive'],'the student pressed INIT');ended();assert.equal(inits.length,3,'a press of INIT allows it again');
+  events.pagehide();ended();assert.equal(inits.length,3,'nothing is INITed as the page goes away');
+});

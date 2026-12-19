@@ -76,6 +76,13 @@
 }
 
 @layer system {
+  /* Save to a folder (web/startup.js), after Export while no folder is linked: its words only where the bar has room for
+     them beside the connection and controllers, its icon alone elsewhere, so the five places keep their room. */
+  header nav #web-save-folder-tab {flex:none;padding-inline:12px}
+  header nav #web-save-folder-tab .ui-icon {display:block}
+  @media (max-width:1399px){
+    header nav #web-save-folder-tab span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  }
   /* The bar's Update icon (web/offline.js), beside Light or dark. The dot marks an update without relying on colour. */
   #web-update {position:relative;flex:none;color:var(--ok)}
   #web-update.ready {color:var(--bad)}
@@ -100,4 +107,9 @@
     .sim-setup-bar .sim-setup-actions .ui-icon {display:none}
     .sim-setup-bar .sim-setup-actions > button {padding-inline:6px}
   }
+}
+/* Drive's Driver Station (web/station.js) fills the robot's box, as the desktop's view is sized to it. */
+@layer features {
+  #station-frame {position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
+  #station-frame[hidden] {display:none}
 }

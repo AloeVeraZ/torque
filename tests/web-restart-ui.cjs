@@ -27,7 +27,9 @@ async function run(engine,url,mobile){
     const ready=async()=>{await visible('#drive-tab');await page.locator('#web-offline').filter({hasText:'Ready offline'}).waitFor();};
     const open=async()=>{
       await click('#more');
-      assert.deepEqual(await page.locator('#menu [role=menuitem]:visible').evaluateAll(bs=>bs.slice(-2).map(b=>b.innerText.trim())),['Licenses and credits','Restart']);
+      // A linked folder puts Change robot folder (web/startup.js) directly above Restart.
+      const above=await page.evaluate(()=>window.TorqueWorkspace?'Change robot folder':'Licenses and credits');
+      assert.deepEqual(await page.locator('#menu [role=menuitem]:visible').evaluateAll(bs=>bs.slice(-2).map(b=>b.innerText.trim())),[above,'Restart']);
       assert.equal(await page.locator('#menu-updates').count(),0);
       assert.ok(await page.locator('#menu-restart').evaluate(button=>{
         const box=button.getBoundingClientRect();

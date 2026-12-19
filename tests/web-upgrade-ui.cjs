@@ -95,12 +95,17 @@ function copy(source,dir,revision){
     await page.click('#robot-setup-tab');await page.click('#sim-setup-new');
     await page.getByLabel('Setup name',{exact:true}).fill('Temporary robot');await page.keyboard.press('Enter');
     await page.locator('#sim-setup strong').filter({hasText:'Temporary robot'}).waitFor();
+    // A new robot in a temporary session offers a robot folder once, and so does Update; Not now goes on as before.
+    const prompt=page.getByRole('dialog',{name:'Where should Torque save your robots?'});
+    await prompt.getByRole('button',{name:'Not now'}).click();await prompt.waitFor({state:'hidden'});
     await publish(page);
     await page.screenshot({path:path.join(out,'phone.png'),animations:'disabled'});
-    let asked='';
-    page.once('dialog',d=>{asked=d.message();void d.dismiss();});
+    const warning=page.waitForEvent('dialog');
     await button(page).click();
-    assert.match(asked,/temporary session.*Save file/);
+    await prompt.getByRole('button',{name:'Not now'}).click();
+    const asked=await warning;
+    assert.match(asked.message(),/temporary session.*Save file/);
+    await asked.dismiss();
     await page.waitForTimeout(1000);
     assert.equal(await revision(page),'first');
     await page.locator('#sim-setup strong').filter({hasText:'Temporary robot'}).waitFor();

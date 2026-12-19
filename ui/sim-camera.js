@@ -228,7 +228,7 @@
     // Read once a visit, and again when something says the configuration changed. Over USB it only reads files on the hub and starts nothing. An answer that had to guess which is active (the app is still starting) is asked again, less often once it has gone on too long.
     async function readFresh(){const c=conn();if(!c||!native||!api.robotLink||freshBusy||moving||busy())return;const s=debug?.state?.();if(s?.running||s?.starting||s?.installing)return;const key=JSON.stringify([c.id,c.host,configured(),active()]);
       if(fresh?.key===key&&!fresh.guessed&&!fresh.failed&&!fresh.stale)return;if(Date.now()-freshAt<(guesses>=GUESSES?GUESS_AGAIN:c.host==='usb'?5000:15000))return;
-      freshBusy=true;freshAt=Date.now();try{const read=await api.robotLink(c.host==='usb'?'read-usb':'read-all',c.host==='usb'?undefined:{host:c.host}),name=read?.active?.name||read?.configurations?.[0]||null,xml=name?read.files?.[name]:null,guessed=!!read?.active?.guessed;guesses=guessed?guesses+1:0;
+      freshBusy=true;freshAt=Date.now();try{const read=await api.robotLink(c.host==='usb'?'read-usb':'read-all',c.host==='usb'?{auto:true}:{host:c.host}),name=read?.active?.name||read?.configurations?.[0]||null,xml=name?read.files?.[name]:null,guessed=!!read?.active?.guessed;guesses=guessed?guesses+1:0;
         fresh={key,guessed,name,cameras:(xml?R().parse(xml).devices:[]).filter(d=>d.tag==='Webcam').map(d=>({name:d.name,serial:d.serial}))};}
       catch(e){fresh={...fresh,key,failed:true,stale:false,why:e.message};}finally{freshBusy=false;}paint();}
     // ---- the link: Torque Debug runs by itself while this tab shows a camera it can open

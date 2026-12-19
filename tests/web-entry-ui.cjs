@@ -72,7 +72,8 @@ async function check(engine,url){
       await shot(p,'denied-folder');
       await help.getByRole('button',{name:'Try again'}).click();
       await help.waitFor({state:'hidden'});
-      await p.waitForFunction(()=>!document.querySelector('#web-note').textContent);
+      // A cancel returns to the screen with the folder hint (affa58e), not an empty note.
+      await p.waitForFunction(()=>/Your browser won’t let a website use your home folder/.test(document.querySelector('#web-note').textContent));
       await p.click('#web-opt-out');
       const warning=p.getByRole('dialog',{name:'Are you sure?'});
       await warning.waitFor();
@@ -86,7 +87,13 @@ async function check(engine,url){
       await shot(p,'drive');
       await p.click('#manage-robots');await p.click('#add-saved-robot');
       await p.fill('#robot-name','Temporary robot');await p.click('#save-robot');
+      // A temporary session offers a robot folder once; Not now keeps the session as it was.
+      const prompt=p.getByRole('dialog',{name:'Where should Torque save your robots?'});
+      await prompt.waitFor();
+      await prompt.getByRole('button',{name:'Not now'}).click();
+      await p.locator('#toast').filter({hasText:'for this session only'}).waitFor();
       await p.locator('#robot-list').getByText('Temporary robot',{exact:true}).first().waitFor();
+      assert.equal(await p.evaluate(()=>!!window.TorqueTemporary&&!window.TorqueWorkspace),true);
       await p.click('#robot-setup-tab');await p.click('#sim-setup-new');
       const field=p.getByRole('textbox',{name:'Setup name'});
       await field.fill('Temporary chassis');await field.press('Enter');
@@ -104,7 +111,7 @@ async function check(engine,url){
       await p.context().close();
 
       const full=await visit('full');
-      await full.getByRole('button',{name:'Create robot folder',exact:true}).click();
+      await full.getByRole('button',{name:'Create library',exact:true}).click();
       await full.getByRole('heading',{name:'Browser storage is full'}).waitFor();
       await shot(full,'storage-full');
       await full.keyboard.press('Enter');

@@ -54,7 +54,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     // A. No robot: the sample configuration, and Check motors is off with the words to connect first.
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await flow('configure');await page.waitForSelector(`${cfg} [data-ce-family="motor"]`);await motors();
     await page.waitForSelector(`${cfg} [data-ce-motors-check]`);assert.equal(await page.isDisabled(`${cfg} [data-ce-motors-check]`),true,'off with no robot');
-    assert.match(await page.textContent(`${cfg} .ce-check-bar .hint`),/^Connect to the robot first/);
+    assert.match(await page.textContent(`${cfg} .cal-wait:has(+ .ce-check-bar)`),/^Connect to the robot first/);
     // B. The robot answers. Its own configuration opens, with left and right.
     await app.evaluate(()=>{global.__plugged=true;});
     await soon('the robot’s configuration in Configure',async()=>(await page.textContent(`${cfg} .ce-bar`)).includes('robot')&&await page.locator(`${cfg} [data-ce-hub]`).count()>0);
@@ -101,7 +101,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     // C. Away and back: still there. A new name is a change to save: the check is off until Save, and that motor's result goes.
     await motors();assert.match(await page.textContent(`${cfg} .ce-check-result`),/encoder response came from port 1/);
     await page.fill(`${cfg} #ce-name-0`,'drive');await page.press(`${cfg} #ce-name-0`,'Tab');await soon('the check waits for Save',()=>page.isDisabled(`${cfg} [data-ce-motors-check]`));
-    assert.match(await page.textContent(`${cfg} .ce-check-bar .hint`),/^Save first/);assert.equal(await page.textContent(`${cfg} .ce-check-result`),'','drive has not been checked');
+    assert.match(await page.textContent(`${cfg} .cal-wait:has(+ .ce-check-bar)`),/^Save first/);assert.equal(await page.textContent(`${cfg} .ce-check-result`),'','drive has not been checked');
     // E. Servos: either end of the PWM range. claw holds at 2400 µs; spin turns for a second at 600 µs, sent again every 100 ms.
     const family=async(f,bus)=>{if(await page.locator(`${cfg} [data-ce-back]`).count())await page.click(`${cfg} [data-ce-back]`);await page.click(`${cfg} [data-ce-family="${f}"]${bus===undefined?'':`[data-ce-bus="${bus}"]`}`);};
     await app.evaluate(()=>{global.__sent=[];});await family('servo');
