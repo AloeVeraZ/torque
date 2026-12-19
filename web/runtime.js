@@ -224,13 +224,15 @@ const HUB_HOSTS=['192.168.43.1','192.168.49.1'];
 async function detect(){
   const hubs=TorqueUsb.supported?await TorqueUsb.devices().catch(()=>[]):[];
   const open=TorqueUsb.current()?.serial;
-  if(hubs.length)return {usb:{found:true,serial:hubs.find(h=>h.serial===open)?.serial??hubs[0].serial,plugged:true,state:'device'},wifi:null};
+  if(hubs.length){if(!read('hub-seen',false))try{write('hub-seen',true);}catch{}return {usb:{found:true,serial:hubs.find(h=>h.serial===open)?.serial??hubs[0].serial,plugged:true,state:'device'},wifi:null};}
   let message=TorqueUsb.supported?PLUG:NO_USB;
-  // Saved robots first, then where a Control Hub (192.168.43.1) or a Robot Controller phone (192.168.49.1) puts itself on its own
-  // Wi-Fi, all at once, so joining the robot's Wi-Fi is all it takes.
+  // Saved robots, and where a Control Hub (192.168.43.1) or a Robot Controller phone (192.168.49.1) puts itself on its own Wi-Fi,
+  // all at once, so joining the robot's Wi-Fi is all it takes.
   const named=new Map();
   for(const r of robots.list().filter(r=>r.kind==='ftc'))try{const h=new URL(normalizeUrl(r.url)).hostname;if(!named.has(h))named.set(h,r.name||'');}catch{}
-  for(const h of HUB_HOSTS)if(!named.has(h))named.set(h,'');
+  // Asking a local address brings up Chrome's local network prompt, so a visitor who never had a robot here isn't asked about one.
+  const lan=await globalThis.navigator?.permissions?.query({name:'local-network-access'}).then(p=>p.state,()=>null);
+  if(named.size||lan==='granted'||read('hub-seen',false))for(const h of HUB_HOSTS)if(!named.has(h))named.set(h,'');
   const found=await Promise.all([...named].map(async([host,name])=>({host,name,...await TorqueWifi.ping(host).catch(()=>({}))})));
   const live=found.find(f=>f.helper);
   if(live)return {usb:{found:false,message},wifi:{ssid:'',robot:true,reachable:true,host:live.host,name:live.name}};

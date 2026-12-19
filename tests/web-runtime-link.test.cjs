@@ -63,7 +63,9 @@ linkTest('detect lists a hub on the cable without opening it, else a saved robot
   assert.equal(d.wifi,null);assert.equal(d.usb.message,'missing helper at 10.0.0.5');
   w=await world({hubs:[]});
   assert.match((await w.link('detect')).usb.message,/Torque connects by itself/);
-  assert.deepEqual(w.log.filter(l=>l.startsWith('ping')).sort(),['ping 192.168.43.1','ping 192.168.49.1'],'with nothing saved, where a Control Hub or a Robot Controller phone puts itself');
+  assert.ok(!w.log.some(l=>l.startsWith('ping')),'a browser that never had a robot is not asked about the local network');
+  w.store.set('torque-web:hub-seen','true');await w.link('detect');
+  assert.deepEqual(w.log.filter(l=>l.startsWith('ping')).sort(),['ping 192.168.43.1','ping 192.168.49.1'],'once a hub was here, where a Control Hub or a Robot Controller phone puts itself');
 });
 
 linkTest('each Robocol action goes to the carrier its host names',async()=>{

@@ -82,7 +82,7 @@ fs.mkdirSync(results,{recursive:true});
     // Unplugging lets go of the hub, so Setup later sees no hub on the cable.
     await page.evaluate(()=>{navigator.usb.getDevices=async()=>[];const e=new Event('disconnect');e.device=window.testHub;navigator.usb.dispatchEvent(e);});
     await page.waitForFunction(()=>!window.testHub.opened);
-    await click('#network-chip');await until('#wifi-summary','device');await click('#network-chip');
+    await click('#network-chip');await until('#wifi-summary','finds the robot by itself');await until('#robot-link-status','Plug in the Control Hub');await click('#network-chip');
     await click('#controller-1');await click('#input-source [data-source=keyboard]');
     await page.keyboard.down('w');await page.waitForFunction(async()=>((await window.deck.controllerInfo()).readings[0]?.axes[1]||0)<0);
     await page.keyboard.up('w');await click('#controller-done');
@@ -101,7 +101,7 @@ fs.mkdirSync(results,{recursive:true});
     const raw=fs.readFileSync(await (await file).path(),'utf8');assert.equal(JSON.parse(raw).deckSimulation,2);
     await click('#setup-view .setup-flow [data-flow=setup]');
     // With no hub on the cable, Setup says where to connect one.
-    await click('#rs-read');await page.getByText('Torque connects by itself').first().waitFor();
+    await click('#rs-read');await page.getByText('Torque connects by itself').filter({visible:true}).first().waitFor();
     const xml=page.waitForEvent('download');await click('[data-cfg="virtual-file"]');
     assert.match(fs.readFileSync(await (await xml).path(),'utf8'),/<Robot\b/);await shot('hubs');
     await click('[data-cfg="virtual-edit"]');await page.locator('#rs-step-configure').waitFor();
