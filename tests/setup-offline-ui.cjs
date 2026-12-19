@@ -127,6 +127,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     assert.equal(await page.locator('#rs-conn-wifi').isVisible(),true);assert.equal(await page.locator('#rs-conn-mm').isVisible(),true);
     assert.equal(await page.locator('#setup-view #other-connection, #setup-view [data-setup-connect=other]').count(),0,'no Other connection in Setup');
     await page.screenshot({path:path.join(out,'connect.png')});
+    assert.equal(await page.textContent('[data-setup-page=connect] .sim-setup-nav .primary'),'Next: Robot','Next names the step as the step bar does');
+    assert.match(await page.textContent('#rs-conn-status'),/without a robot\. Connect one to read its hubs and drive it\.$/);
     await page.click('[data-setup-page=connect] .sim-setup-nav .primary');assert.equal(await here(),'robot','Next goes on to Robot');
     const reopen=async step=>{await page.evaluate(step=>{const k='deck-simulation-project-v2',p=JSON.parse(localStorage.getItem(k));for(const o of [p,p.setups.find(s=>s.id===p.setupId).data]){o.setupDone=false;if(step)o.setupStep=step;else delete o.setupStep;}localStorage.setItem(k,JSON.stringify(p));},step);
       await page.reload();await page.waitForFunction(()=>window.deck?.page&&document.querySelector('#sim-setup-step-connect'));
