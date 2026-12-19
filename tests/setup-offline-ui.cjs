@@ -135,7 +135,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     assert.match(await page.textContent('#rs-conn-status'),/without a robot\. Connect one to read its hubs and drive it\.$/);
     await page.click('[data-setup-page=connect] .sim-setup-nav .primary');assert.equal(await here(),'robot','Next goes on to Robot');
     // Back from Robot to Connect picks no controller; going on past Robot, even straight from Connect, keeps the one shown.
-    await page.click('#sim-setup-step-connect');assert.equal(await here(),'connect');assert.equal((await project()).controllerSet,false,'Back to Connect picks no controller');
+    assert.equal(await page.evaluate(()=>document.querySelector('[data-setup-page=connect] .sim-setup-nav .secondary').hidden),true,'Connect is the first step, so it has no Back');
+    await page.click('[data-setup-page=robot] .sim-setup-nav .secondary');assert.equal(await here(),'connect','Robot’s Back goes to Connect');assert.equal((await project()).controllerSet,false,'Back to Connect picks no controller');
     await page.click('#sim-setup-step-mechanisms');assert.equal((await project()).controllerSet,true,'Connect to Mechanisms keeps the controller shown');
     const reopen=async step=>{await page.evaluate(step=>{const k='deck-simulation-project-v2',p=JSON.parse(localStorage.getItem(k));for(const o of [p,p.setups.find(s=>s.id===p.setupId).data]){o.setupDone=false;if(step)o.setupStep=step;else delete o.setupStep;}localStorage.setItem(k,JSON.stringify(p));},step);
       await page.reload();await page.waitForFunction(()=>window.deck?.page&&document.querySelector('#sim-setup-step-connect'));
