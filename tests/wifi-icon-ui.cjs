@@ -40,7 +40,7 @@ const root=path.join(__dirname,'..'),out=process.env.DECK_WIFI_OUT;if(out)fs.mkd
   await page.evaluate(()=>network({connected:true,ssid:'Robotics Lab with a long access point name',bars:3}));
    for(const width of [360,811,850,1121,1280]){
     await page.setViewportSize({width,height:800});
-    const wifi=await chip.boundingBox(),icon=await chip.locator('svg').boundingBox(),pad=await page.locator('#controller-1').boundingBox();
+    const wifi=await chip.boundingBox(),icon=await chip.locator('svg.network-icon').boundingBox(),pad=await page.locator('#controller-1').boundingBox();
     assert.ok(wifi.width>=44&&icon.x>=wifi.x&&icon.x+icon.width<=wifi.x+wifi.width&&wifi.x+wifi.width<=pad.x,'separate Wi-Fi and controller at '+width+'px');
    }
   const picker=page.locator('#wifi-popover'),dialog=page.locator('#wifi-dialog'),action=page.locator('#join-network');

@@ -290,7 +290,9 @@ test('why a check cannot move the robot is said once per step, in the full-size 
   const devs=L.devices([{name:'leftFront',kind:'motor'},{name:'leftBack',kind:'motor'},{name:'rightFront',kind:'motor'},{name:'rightBack',kind:'motor'},{name:'imu',kind:'imu'}],null);
   const draw=running=>{const box={dataset:{},innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}};
     globalThis.DeckChassisCal.create({box,debug:{running:()=>running,send(){},values:()=>({}),state:()=>({})},project:()=>project,save(){},C,devices:()=>devs}).refresh();return box.innerHTML;};
-  const off=draw(false),blocks=off.match(/<div class="notice warn cal-wait"><p>[^<]*/g)||[];
+  const off=draw(false),blocks=off.match(/<li class="notice warn cal-wait"><p>[^<]*/g)||[];
   assert.equal(blocks.filter(b=>b.endsWith('Connect the robot and wait for its live readings first.')).length,1,'once for the four moves of All wheels together');
-  assert.match(off,/cal-wait"><p>Connect the robot and wait for its live readings first\.<\/p><\/div><div class="button-row"><button[^>]*data-chassis="move-go"[^>]* disabled title="Connect the robot/,'above the first button, which keeps its title');
+  // A step is a box in Mechanisms: the block is the list item above it, never inside it.
+  const above='<li class="notice warn cal-wait"><p>Connect the robot and wait for its live readings first.</p></li><li class="cal-chassis-step"';assert.ok(off.includes(above),'above its step, as an item of the list');assert.doesNotMatch(off,/<div class="notice warn cal-wait">/,'none is left inside a step');
+  assert.match(off.slice(off.indexOf(above)+above.length).split('<li class="cal-chassis-step"')[0],/data-move-check[\s\S]*data-chassis="move-go"[^>]* disabled title="Connect the robot/,'the step under it is All wheels together, whose first button keeps its title');
   assert.doesNotMatch(draw(true),/live readings first/,'live: nothing blocks the moves');});

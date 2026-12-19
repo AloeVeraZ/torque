@@ -436,12 +436,14 @@
     const PHOTO_WHEELS=['backLeft','backRight','frontLeft','frontRight'];
     const photoFits=()=>{const k=slotsOf(chassis().type).map(s=>s.key).sort();return k.length===4&&k.every((x,i)=>x===PHOTO_WHEELS[i]);};
     // The picked device: its controls, what followed its last move, and its links.
+    // What leftHtml found the configuration lacks: deviceHtml says it above the part's box.
+    let leftBy='';
     function deviceHtml(d,pr){const a=d.actuators.find(x=>x.name===picked),sensorsHere=d.sensors.filter(s=>s.name===picked&&!(a?.kind==='motor'&&s.key===`m:${picked}:pos`)),dev=read().find(x=>x.name===picked)||{name:picked,kind:a?.kind||sensorsHere[0]?.kind},act=a&&pr.acts.find(x=>x.name===a.name);
       const lock=lockText(),row=rows(d,pr).find(x=>x.name===picked),done=row?.done,wheel=a?.kind==='motor'?wheelOf(a.name):null;
       const skipped=(el().skipped||[]).includes(picked),where=IMUS.has(dev.kind)&&dev.bus!==undefined?`I2C ${dev.bus}`:dev.port!==undefined||dev.bus!==undefined?place(dev):'';
       const what=wheel?`${wheel.label}${/\d/.test(wheel.label)?'':' wheel'}`:IMUS.has(dev.kind)?imuTitle(dev):KIND_WORD[dev.kind]||dev.kind||'';
       const imu=IMUS.has(dev.kind),head=`<div class="cal-hub-head"><div><h3>${esc(imu?what:picked)}</h3><small class="hint">${esc([imu?picked:what,where].filter(Boolean).join(' · '))}</small></div><div class="cal-elec-skip">${skipped?'<span class="rs-pill">Skipped</span><button type="button" class="text-button" data-elec-skip="off">Check it after all</button>':`${done?'<span class="rs-pill ok">Done</span>':''}<button type="button" class="text-button" data-elec-skip="on">Skip this check</button>`}</div></div>`;
-      let controls='';
+      let controls='';leftBy='';
       if(a&&a.kind!=='servo'){const s=set(a.name,a.kind);
         controls=`${wheel?.steer?'<p class="hint">Point the wheel straight ahead by hand first.</p>':''}
           <div class="cal-elec-controls cal-elec-move">${a.kind==='motor'?'':`<label>Direction<select data-elec-set="dir">${opt(1,'Positive',s.dir>0)}${opt(-1,'Negative',s.dir<0)}</select></label>`}<label>Speed<select data-elec-set="speed">${SPEEDS.map(v=>opt(v,`${v}%`,v===s.speed)).join('')}</select></label><label>Burst<select data-elec-set="secs">${BURSTS.map(v=>opt(v,`${v} s`,v===s.secs)).join('')}</select></label>
@@ -456,10 +458,11 @@
       const mine=links().filter(l=>(l.causes.some(c=>c.name===picked)||sensorsHere.some(s=>s.key===l.effect.key))&&!(a?.kind==='motor'&&l.effect.key===`m:${picked}:pos`&&l.causes.length===1));
       const after=a?.kind==='motor'?motorSeen(a,d)+keptHtml(a):seen&&(seen.cause.name===picked||seen.cause.kind==='piece')?seenHtml(d):'';
       // A wheel's motor: the robot photo beside its controls and what its move did, so all of it is in view on a small screen.
-      const photo=a?.kind==='motor'&&wheel&&photoFits()?globalThis.DeckImuLeft?.photo?.({wheel:wheel.key})||'':'',body=photo?`<div class="cal-elec-motor"><div class="cal-elec-photo">${photo}</div><div class="cal-elec-motor-side">${lock?`<div class="notice warn cal-wait"><p>${esc(lock)}</p></div>`:''}${controls}${after}</div></div>`:`${lock?`<div class="notice warn cal-wait"><p>${esc(lock)}</p></div>`:''}${controls}${watching}${after}`;
+      const photo=a?.kind==='motor'&&wheel&&photoFits()?globalThis.DeckImuLeft?.photo?.({wheel:wheel.key})||'':'',body=photo?`<div class="cal-elec-motor"><div class="cal-elec-photo">${photo}</div><div class="cal-elec-motor-side">${controls}${after}</div></div>`:`${controls}${watching}${after}`;
       // Next: the first other part still to do, named, while no question here waits for an answer.
       const all=rows(d,pr),asking=a?.kind==='motor'&&!!seen&&seen.cause.name===a.name&&!seen.error,next=asking?null:all.find(x=>!x.done&&x.name!==picked);
-      return `<section class="cal-elec-device" data-elec-device="${esc(picked)}">${head}${body}${mine.length?`<h4 class="cal-group-title">Its links</h4><ol class="cal-link-list">${mine.map(l=>linkHtml(l,d)).join('')}</ol>`:''}
+      // Why it can't run yet is the full-size block above the part's box, never inside it (one level of boxes).
+      return `${lock?`<div class="notice warn cal-wait"><p>${esc(lock)}</p></div>`:''}${leftBy?`<div class="notice warn cal-wait" data-elec-left-by><p>${esc(leftBy)}</p></div>`:''}<section class="cal-elec-device" data-elec-device="${esc(picked)}">${head}${body}${mine.length?`<h4 class="cal-group-title">Its links</h4><ol class="cal-link-list">${mine.map(l=>linkHtml(l,d)).join('')}</ol>`:''}
         ${next?`<div class="button-row"><button type="button" class="secondary" data-elec-next="${esc(next.name)}">Check ${esc(titleOf(next.name))}</button></div>`:''}</section>`;}
     // An IMU, Pinpoint or OTOS: move it by hand while Torque watches, then every reading before and after.
     // What a device is moved by hand as: its kind, but a Pinpoint alone (by the robot's sensing in Setup) as the IMU it is (BY_HAND.pinpointImu).
@@ -477,7 +480,7 @@
     function leftHtml(dev,lock,{alone=false,section=false}={}){const mount=mountNow(),l=leftOf(cal(),dev.name,mount),by=turnsBy(),other=!!by&&by!==dev.name,here=other&&(read().some(x=>x.name===by)||devs().sensors.some(s=>s.name===by));
       const K=globalThis.DeckChassisCal,ch=other&&!here?K?.chassisOf?.(p(),globalThis.DeckSimConfig):null,lacks=other&&!here?`The robot turns by ${ch&&K.pinHeading(ch)?'the Pinpoint':'the Control Hub IMU'}, which the robot’s configuration doesn’t have.`:'';
       const html=globalThis.DeckImuLeft.pane({name:dev.name,kind:dev.kind,where:dev.kind==='imu'?hubWords(dev):'',alone,section,turnsBy:by===dev.name,turnsWith:here?`the ${titleOf(by)}`:'',left:l,words:leftWords(l,mount),old:l?.from==='tuning',disabled:!!(lock||busy||checking)});
-      if(!lacks)return html;const line=`<div class="notice warn cal-wait" data-elec-left-by><p>${esc(lacks)}</p></div>`,at=html.indexOf('<div class="cal-elec-controls">');return at<0?html+line:html.slice(0,at)+line+html.slice(at);}
+      leftBy=lacks;return html;}
     function handHtml(dev,lock){const k=handKind(dev);if(k==='imu'||k==='pinpointImu')return leftHtml(dev,lock,{alone:k==='pinpointImu'});
       return podsHtml(dev,lock)+(k==='pinpoint'&&p().sensors?.localization==='fused'?leftHtml(dev,lock,{section:true}):'');}
     function podsHtml(dev,lock){const m=el().moved?.[dev.name],watching=busy==='hand';

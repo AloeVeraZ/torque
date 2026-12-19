@@ -151,7 +151,7 @@ test('the TeleOp is written from the choices kept, and sent by itself only when 
   const enable=checked=>change({target:{dataset:{rtAuto:''},checked}});
   ui.show('send');assert.doesNotMatch(o.box.innerHTML,/No Control Hub is connected|Simulated<\/span>/);assert.match(o.box.innerHTML,/data-rt-auto disabled data-disabled-reason="Connect the Control Hub/);assert.match(o.box.innerHTML,/data-rt="send" disabled/);await wait(1700);assert.equal(sent.length,0,'no robot: nothing is sent');
   connected='A';ui.refresh();await wait(1700);assert.equal(sent.length,0,'imported automatic preference cannot upload');
-  enable(true);busy='A check or a tune is running in Mechanisms.';ui.refresh();assert.match(o.box.innerHTML,/<div class="notice warn cal-wait"><p>A check or a tune is running in Mechanisms\.<\/p><\/div><div class="button-row rt-send">/,'why Send is off: the full-size block above it');assert.match(o.box.innerHTML,/data-rt-status>It is sent when that is done\.</);await wait(1700);assert.equal(sent.length,0,'the robot is in use: it waits');
+  enable(true);busy='A check or a tune is running in Mechanisms.';ui.refresh();assert.match(o.box.innerHTML,/<div class="rt-pane"><div class="notice warn cal-wait"><p>A check or a tune is running in Mechanisms\.<\/p><\/div><section class="cal-card rt-card">/,'why Send is off: the full-size block above its card, not in it');assert.match(o.box.innerHTML,/data-rt-status>It is sent when that is done\.</);await wait(1700);assert.equal(sent.length,0,'the robot is in use: it waits');
   busy='';visible=false;ui.refresh();await wait(1700);assert.equal(sent.length,0,'the TeleOp tab is not showing: it waits');
   visible=true;ui.refresh();await wait(1800);assert.equal(sent.length,1,'then it goes by itself');assert.equal(sent[0].file,'TorqueTeleOp.java');assert.match(o.box.innerHTML,/On the robot as “Torque TeleOp”/);
   ui.refresh();await wait(1700);assert.equal(sent.length,1,'what is on the robot already is not sent again');
@@ -287,8 +287,8 @@ test('Autonomous sends what Simulate has, under the name the team gives it',asyn
   routePick.value='f';await routePick.onchange();await wait();assert.equal(active,'f');assert.equal(routePick.disabled,false);assert.match(box.innerHTML,/<b>Final<\/b>/);
 });
 
-test('why Autonomous’ Send to robot is off is the full-size block above it, once, and not a hover tip only',async()=>{
-  let code=null,busy='',stamp=1;const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},wait=()=>new Promise(r=>setTimeout(r,20)),block=s=>`<div class="notice warn cal-wait"><p>${s}</p></div><div class="button-row rt-send">`;
+test('why Autonomous’ Send to robot is off is the full-size block above its card, once, and not a hover tip only',async()=>{
+  let code=null,busy='',stamp=1;const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},wait=()=>new Promise(r=>setTimeout(r,20)),block=s=>`<div class="notice warn cal-wait"><p>${s}</p></div><section class="cal-card rt-card at-card">`;
   const ui=A.create({box,route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>code,send:async()=>'',sent:{get:()=>null,set(){}},connected:()=>true,busy:()=>busy,toRun(){},saveFile:async()=>null,copy:async()=>{}});
   ui.refresh();await wait();assert.ok(box.innerHTML.includes(block('Wait for Torque to generate the autonomous.')));assert.match(box.innerHTML,/data-at="send" disabled data-disabled-reason="Wait for Torque to generate the autonomous\."/);
   code={files:{'a/R.java':'x'},name:'R.java',source:'x',opMode:'R'};busy='A check or a tune is running in Mechanisms.';stamp=2;ui.refresh();await wait();ui.refresh();

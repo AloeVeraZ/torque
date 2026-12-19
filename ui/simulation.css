@@ -1088,8 +1088,8 @@
 .sim-mech-count-step>.sim-mech-label{margin:0}
 /* Calibrate's Torque Debug banner (simulation.js debugBanner): one sentence under the tab row, the same on every tab, large and in
    the state's colour on its ground (.notice.warn / .notice.bad). The panes it locks are dimmed. A card's own wait (.cal-wait,
-   why a check cannot run yet) is the same block in amber. */
-.cal-debug-banner,.cal-wait{align-items:center;flex-wrap:wrap;margin:0 0 var(--space-3);padding:14px 16px}.cal-debug-banner[hidden]{display:none}
+   why a check cannot run yet) is the same block in amber, drawn above the box it explains and never inside one. */
+.cal-debug-banner,.cal-wait{align-items:center;flex-wrap:wrap;margin:0 0 var(--space-3);padding:14px 16px}.cal-debug-banner[hidden]{display:none}:is(.rt-pane,.cal-chassis-steps)>.cal-wait{margin:0}.cal-chassis-steps>.cal-wait:has(+ .cal-chassis-step[hidden]){display:none}/* goes with its step (Mechanisms shows one at a time) */
 .cal-debug-banner>p,.cal-wait>p{flex:1 1 320px;margin:0;color:inherit;font-size:var(--text-xl);font-weight:700;line-height:1.25}.cal-debug-banner>button{flex:none}
 [data-debug-locked]{opacity:.45;transition:opacity var(--dur-slow) ease-out}:where(:root[data-reduce-motion]) {[data-debug-locked]{transition:none}}
 /* Calibrate → Camera's two sub-tabs (ui/sim-camera.js), Export → Autonomous' and TeleOp's drawn the same way (ui/simulation.js), and Export → Autonomous' route picker (ui/sim-auto-tab.js). */
