@@ -23,7 +23,7 @@ function showUSB(device,message,code){
   help.hidden=!askAgain;
   const canAsk=!help.hidden&&permissionSteps(help,'usb');
   $('#web-release').hidden=code!=='busy';
-  $('#web-retry').hidden=!canAsk&&!['busy','tab','usb','missing','rc','disconnected','unanswered'].includes(code);
+  $('#web-retry').hidden=!canAsk&&!['busy','tab','usb','missing','rc','disconnected','unanswered','leaving'].includes(code);
   $('#web-choose').hidden=!device&&!code||code==='blocked'&&!canAsk;
   if(!dialog.open)dialog.showModal();
 }

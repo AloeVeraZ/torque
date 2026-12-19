@@ -2453,7 +2453,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(check){setupChecks([{name:'Checking the connection…',ok:true}]);const checking=api.robotLink('check',{host:conn.host,...(press?{}:{noStart:true})}).then(steps=>{if(gen===setupGen)setupChecks(steps);},e=>{if(gen===setupGen)setupChecks([{name:'Talk to the robot',ok:false,detail:e.message}]);}).finally(()=>{if(setupChecking===checking)setupChecking=null;});setupChecking=checking;}}
     catch(e){if(gen!==setupGen)return;setupRobot=null;setupAutoFor=null;if(/still starting/.test(e.message)){setupTried=null;setupPlug(e.message,true);}
       // Just plugged in, ADB can say it is not there yet or not ready. That is only a wait: the next look reads it.
-      else if(hubOnUsb&&/No Control Hub on USB|has not allowed|on USB is /.test(e.message)){setupTried=null;setupPlug('Control Hub plugged in. Waiting for it to answer…',true);}
+      else if(e.code==='leaving'||hubOnUsb&&/No Control Hub on USB|has not allowed|on USB is /.test(e.message)){setupTried=null;setupPlug('Control Hub plugged in. Waiting for it to answer…',true);}
       // Over Wi-Fi a first try often fails for a moment: just after Drive let go of the robot, the robot still holds that Driver Station for a few
       // seconds. It is asked again at the next look (every 3 s) instead of the page staying on the simulated hub until the network changes.
       else if(conn.host!=='usb'){setupTried=null;setupPlug(`Connected to the robot over Wi-Fi. Reading it… (${e.message})`,true);}
