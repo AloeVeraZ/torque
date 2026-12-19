@@ -262,8 +262,8 @@ async function robotLink(action,data){
     case 'debug-camera':case 'servo-test-set':return false;
     // Lets go of the hub; the next action opens it again.
     case 'usb-recover':return {did:TorqueUsb.close()?'closed':null};
-    case 'hub-rc-up':return rcUp(await carrier('usb',data?.serial));
-    case 'rc-start':if(host==='usb')await rcStart(await carrier('usb',data?.serial));return true;
+    case 'hub-rc-up':return hold(async()=>rcUp(await carrier('usb',data?.serial)));
+    case 'rc-start':if(host==='usb')await hold(async()=>rcStart(await carrier('usb',data?.serial)));return true;
     case 'read-usb':{const c=await carrier('usb',data?.serial),r=await hold(async()=>readThrough(await readUsb(c)));void hold(()=>putWifiLink(c)).then(put=>{const said=LINK_SAID[put];if(said)window.toast?.(said);});return r;}
     case 'read-all':return readThrough(await over(host,data,c=>Wire.readConfigurations(c)));
     case 'check':return over(host,data,c=>Wire.connectionCheck(c)).catch(e=>[{name:'Talk to the robot',ok:false,detail:e.message}]);

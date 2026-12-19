@@ -2377,8 +2377,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function linkSay(){let detail;try{const conn=setupConn,read=setupRobot?.id===conn?.id?setupRead:null,m=link.usb?.message;
       // A MotionModule is found over Wi-Fi, never on the cable, and finding it is all its connection needs.
       const mm=project.controller==='motionmodule';
-      detail={watching:!!setupTimer,conn:conn&&{host:conn.host,serial:conn.serial||'',ssid:conn.ssid||''},read:mm?!!conn:!!read,name:mm?conn?.name||'':read?.deviceName||link.wifi?.name||'',
-        usb:{found:!mm&&!!link.usb?.found},message:mm?'No MotionModule found. Join the Wi-Fi the MotionModule is on, or its own hotspot, with it switched on.':m&&!/Not plugged|^Command failed: .* devices -l/.test(m)?m:HUB_PLUG};}
+      detail={watching:!!setupTimer,conn:conn&&{host:conn.host,serial:conn.serial||'',ssid:conn.ssid||''},read:mm?!!conn?.mm:!!read,name:mm?conn?.name||'':read?.deviceName||link.wifi?.name||'',
+        usb:{found:!mm&&!!link.usb?.found},message:mm?(api.web?'Open the MotionModule dashboard from Setup → MotionModule. The website doesn’t connect to it.':'No MotionModule found. Join the Wi-Fi the MotionModule is on, or its own hotspot, with it switched on.'):m&&!/Not plugged|^Command failed: .* devices -l/.test(m)?m:HUB_PLUG};}
     catch{return;} // before Setup's state exists: nothing to say yet
     const said=JSON.stringify(detail);if(said===linkSaid)return;linkSaid=said;
     document.dispatchEvent(new CustomEvent('torque-robot-link',{detail}));}

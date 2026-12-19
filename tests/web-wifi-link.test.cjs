@@ -155,3 +155,12 @@ linkTest('a build that ran but can’t be followed lets a later read undo it',as
   assert.equal(await putWifiLink(h),'rebuild');stuck=false;
   assert.equal(await putWifiLink(h),true,'the next read sees it built and restarts');
 });
+linkTest('no build ran after the save: the older link’s source goes back',async()=>{
+  const {putWifiLink}=await load(),h=hub('Z',{helper:true,version:1,startRefused:9});
+  await h.http('POST','/java/file/save?f=/src/TorqueLink.java','data='+encodeURIComponent('public class TorqueLink { /* v1 */ }'));
+  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),'public class TorqueLink { /* v1 */ }');
+});
+linkTest('no build ran after the save of a new link: the copy is taken off again',async()=>{
+  const {putWifiLink}=await load(),h=hub('AA',{startRefused:9});
+  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),null);
+});

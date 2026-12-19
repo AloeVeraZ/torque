@@ -79,7 +79,9 @@ export async function putWifiLink(c){
       built=await build();
     }
     // Still building after 3 minutes, or no start time to follow it by: if it fails the op modes are off, so say to build.
-    if(built===null){linkTried.delete(c.serial);return started?'rebuild':undefined;}
+    if(built===null){linkTried.delete(c.serial);if(started)return 'rebuild';
+      // No build ran: put back what was there, so no copy that a build never read is left for a later read to trust.
+      if(prior)await save(prior);else if(!same)await remove();return;}
     if(!built){const r=await undo(prior);if(r==='rebuild')linkTried.delete(c.serial);return r;}
     // Someone may have started an op mode during the build: restart later instead.
     if(!await idle())return void linkTried.delete(c.serial);
