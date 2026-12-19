@@ -4,11 +4,11 @@ const $=s=>document.querySelector(s),api=window.deck;let state={page:'drive',rob
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').hidden=true,5000);}
 async function task(fn){try{return await fn();}catch(e){toast(e.message);}}
-function setBusy(b){for(const id of ['open-wifi','open-usb','open-robot'])$('#'+id).disabled=b;}
+function setBusy(b){for(const id of ['open-wifi','open-usb','open-mm','open-robot'])$('#'+id).disabled=b;}
 function formRobot(){const ftc=$('#robot-ftc').checked;return {id:$('#robot-id').value||undefined,url:$('#robot-url').value.trim()||(ftc?'192.168.43.1':''),name:$('#robot-name').value,kind:ftc?'ftc':'auto',
   ...(api.web&&$('#robot-options').dataset.action==='save'?{ssid:$('#web-robot-ssid').value}:{})};}
 async function openRobot(robot){
-  setBusy(true);
+  setBusy(true);driveClosed=false;
   try{
     const result=await api.open(robot);if(!result?.needsWifi)return;
     const ssid=result.needsWifi.ssid,info=await joinWifi(ssid);
@@ -142,13 +142,31 @@ function renderLibrary(force=false){
 const robotFullscreen=window.DeckRobotFullscreen.create(api),touchscreen=window.DeckTouchUI.create({handheld:()=>hardware.builtInController,enabled:()=>$('#touch-keyboard-auto').checked});window.DeckNumberSliders.attach(document.body);
 document.addEventListener('click',event=>{if(event.pointerType==='touch'&&state.page==='drive')setTimeout(()=>void api.robotFocus?.().catch(()=>{}),0);});
 const simulation=window.DeckSimulation.create($('#simulation-view'),{calibrate:$('#calibrate-view'),setup:$('#setup-view'),export:$('#export-view')});
+if($('#rs-conn-hub-title'))showHubPhoto($('#rs-conn-hub-title .hub-picture'));
 const robotDiscovery=window.DeckRobotDiscovery.create({api,found:robot=>{$('#robot-url').value=robot.url;showRobotNetwork();setKind(robot.kind==='ftc');$('#robot-url').focus();}});
 for(const b of document.querySelectorAll('[data-robot-kind]'))b.onclick=()=>setKind(b.dataset.robotKind==='ftc');setKind(true);
 document.addEventListener('robot-fullscreen-error',event=>toast(event.detail));
 function render(next){
   putIf($('#workspace-title'),'textContent',({setup:'Setup',calibrate:'Calibrate',simulation:'Simulate',export:'Export'})[next.page]||'');
   if(next.page!==state.page||next.loading)touchscreen.hide();state=next;if(editing&&state.page!=='settings')closeEditor(true,false);robotFullscreen.render(state);if(next.network)network(next.network);const robotUp=!!state.url||!!state.loading||!!state.error,connect=state.page==='connect'||state.page==='drive'&&!robotUp;$('#connect-view').hidden=!connect;$('#drive-view').hidden=!(state.page==='drive'&&robotUp);$('#settings-view').hidden=state.page!=='settings';
-  $('#robots-page').hidden=!state.url;$('#connect-back').hidden=!(state.page==='connect'&&state.url&&!state.error);$('#connect-back-text').textContent=`${state.title||'Your robot'} is still connected.`;$('#simulation-view').hidden=state.page!=='simulation';$('#calibrate-view').hidden=state.page!=='calibrate';$('#setup-view').hidden=state.page!=='setup';$('#export-view').hidden=state.page!=='export';simulation.activate(state.page==='simulation');simulation.calibrate(state.page==='calibrate');simulation.setup(state.page==='setup');simulation.exporting(state.page==='export');$('#drive-tab').classList.toggle('active',state.page==='drive'||state.page==='connect');$('#simulate-tab').classList.toggle('active',state.page==='simulation');$('#robot-setup-tab').classList.toggle('active',state.page==='setup');$('#robot-setup-tab').setAttribute('aria-current',state.page==='setup'?'page':'false');$('#calibrate-tab').classList.toggle('active',state.page==='calibrate');$('#calibrate-tab').setAttribute('aria-current',state.page==='calibrate'?'page':'false');$('#export-tab').classList.toggle('active',state.page==='export');$('#export-tab').setAttribute('aria-current',state.page==='export'?'page':'false');$('#menu-settings').setAttribute('aria-current',state.page==='settings'?'page':'false');const displayUrl=state.url||'No robot open';if($('#current-url').textContent!==displayUrl)$('#current-url').textContent=displayUrl;$('#drive-tab').setAttribute('aria-current',state.page==='drive'||state.page==='connect'?'page':'false');$('#simulate-tab').setAttribute('aria-current',state.page==='simulation'?'page':'false');$('#page-status').dataset.kind=state.error?'error':'loading';$('#robot-title').textContent=state.title||'Ready to connect';$('#page-dot').className=`dot${state.error?' error':state.robot&&!state.loading?' live':''}`;$('#close-page').hidden=!state.url;$('#manager-close').hidden=!state.manager;$('#view-kind').textContent=state.kind==='ftc'?(state.manager?'Program & Manage · on the robot':'FTC Driver Station'):'Robot web UI';$('#drive-view').classList.toggle('station-view',state.kind==='ftc'&&!state.manager&&!!state.url&&!state.loading&&!state.error);$('#back').disabled=!state.url;$('#reload').disabled=!state.url;$('#page-status').hidden=!state.loading&&!state.error;$('#page-status-title').textContent=state.error?(state.recovering?'Robot connection paused':'Robot page unavailable'):'Opening robot…';$('#page-status-message').textContent=state.error||state.url;$('#retry').hidden=!state.error;$('#error-settings').hidden=!state.error;renderLibrary();renderExtras();sendStationLook();if(state.page==='settings')renderThemes();void bounds();}
+  $('#robots-page').hidden=!state.url;$('#connect-back').hidden=!(state.page==='connect'&&state.url&&!state.error);$('#connect-back-text').textContent=`${state.title||'Your robot'} is still connected.`;$('#simulation-view').hidden=state.page!=='simulation';$('#calibrate-view').hidden=state.page!=='calibrate';$('#setup-view').hidden=state.page!=='setup';$('#export-view').hidden=state.page!=='export';simulation.activate(state.page==='simulation');simulation.calibrate(state.page==='calibrate');simulation.setup(state.page==='setup');simulation.exporting(state.page==='export');$('#drive-tab').classList.toggle('active',state.page==='drive'||state.page==='connect');$('#simulate-tab').classList.toggle('active',state.page==='simulation');$('#robot-setup-tab').classList.toggle('active',state.page==='setup');$('#robot-setup-tab').setAttribute('aria-current',state.page==='setup'?'page':'false');$('#calibrate-tab').classList.toggle('active',state.page==='calibrate');$('#calibrate-tab').setAttribute('aria-current',state.page==='calibrate'?'page':'false');$('#export-tab').classList.toggle('active',state.page==='export');$('#export-tab').setAttribute('aria-current',state.page==='export'?'page':'false');$('#menu-settings').setAttribute('aria-current',state.page==='settings'?'page':'false');const displayUrl=state.url||'No robot open';if($('#current-url').textContent!==displayUrl)$('#current-url').textContent=displayUrl;$('#drive-tab').setAttribute('aria-current',state.page==='drive'||state.page==='connect'?'page':'false');$('#simulate-tab').setAttribute('aria-current',state.page==='simulation'?'page':'false');$('#page-status').dataset.kind=state.error?'error':'loading';$('#robot-title').textContent=state.title||'Ready to connect';$('#page-dot').className=`dot${state.error?' error':state.robot&&!state.loading?' live':''}`;$('#close-page').hidden=!state.url;$('#manager-close').hidden=!state.manager;$('#view-kind').textContent=state.kind==='ftc'?(state.manager?'Program & Manage · on the robot':'FTC Driver Station'):'Robot web UI';$('#drive-view').classList.toggle('station-view',state.kind==='ftc'&&!state.manager&&!!state.url&&!state.loading&&!state.error);$('#back').disabled=!state.url;$('#reload').disabled=!state.url;$('#page-status').hidden=!state.loading&&!state.error;$('#page-status-title').textContent=state.error?(state.recovering?'Robot connection paused':'Robot page unavailable'):'Opening robot…';$('#page-status-message').textContent=state.error||state.url;$('#retry').hidden=!state.error;$('#error-settings').hidden=!state.error;renderLibrary();renderExtras();sendStationLook();if(state.page==='settings')renderThemes();driveLink();void bounds();}
+// Drive and Setup → Connect share one remembered link for each Setup robot (ui/simulation.js project.link): what Drive opens is kept,
+// and arriving at Drive with nothing open tries it once. USB and the hub's Wi-Fi need nothing here: the desktop opens the cable, then
+// the hub's Wi-Fi, by itself (src/main.cjs autoOpenUsb, autoOpenFtc), and so does the website (web/runtime.js driveArrive, autoDrive).
+// A MotionModule opens by itself on the desktop; the website can open its tab only on a press, so it gets a button.
+// driveClosed: the student pressed Close on Drive, so Drive doesn't open the MotionModule again until they open a robot themselves.
+// leftOpen: a robot was open when the student left Drive, so main opens it again on the way back (src/main.cjs driveAgain).
+let linkedUrl='',arrived=false,driveClosed=false,leftOpen=false;
+function driveLink(){
+  const open=state.url&&!state.loading&&!state.error?state.url:'';
+  if(open&&open!==linkedUrl&&state.kind==='ftc')simulation.linked({via:/usb\.control-hub/i.test(open)?'usb':'wifi'});
+  linkedUrl=open;
+  const empty=!state.url&&!state.loading&&!state.error,l=simulation.link(),mm=l?.via==='mm'?l.address:'';
+  $('#drive-mm-row').hidden=!(api.web&&mm);putIf($('#drive-mm-open'),'textContent',`Open the MotionModule at ${mm}`);
+  if(state.page!=='drive'){if(arrived)leftOpen=!!state.url;arrived=false;return;}if(arrived)return;arrived=true;const reopening=leftOpen;leftOpen=false;
+  if(empty&&mm&&!api.web&&!driveClosed&&!reopening)void api.motionModule.find({address:mm}).then(r=>r&&state.page==='drive'&&!state.url&&!state.loading&&!state.error&&!driveClosed?mmOpenRobot(r):null).catch(()=>{});
+}
+$('#drive-mm-open').onclick=()=>{const l=simulation.link();if(l?.via==='mm')void task(()=>mmOpenRobot({address:l.address,name:'MotionModule'}));};
 function bounds(){if(state.page!=='drive'||state.robotFullscreen)return Promise.resolve();const r=$('#robot-mount').getBoundingClientRect();return api.bounds({x:r.x,y:r.y,width:r.width,height:r.height}).catch(()=>{});}
 $('#drive-tab').onclick=()=>showPage('drive');$('#robot-setup-tab').onclick=()=>showPage('setup');$('#calibrate-tab').onclick=()=>showPage('calibrate');$('#simulate-tab').onclick=()=>showPage('simulation');$('#export-tab').onclick=()=>showPage('export');for(const b of document.querySelectorAll('[data-flow]'))b.onclick=()=>{simulation.flow(b.dataset.flow);showPage(simulation.pageOf(b.dataset.flow));};$('#network-chip').onclick=()=>$('#wifi-popover').hidden?openWifiPicker():closeWifiPicker();$('#robots-page').onclick=()=>showPage('connect');$('#connect-back-button').onclick=()=>showPage('drive');
 $('#more').onclick=()=>setMenu($('#menu').hidden);$('#menu-settings').onclick=()=>showPage('settings');$('#menu-updates').onclick=()=>void task(showUpdates);$('#menu-library').onclick=showRobotLibrary;$('#manage-robots').onclick=showRobotLibrary;$('#menu-shortcuts').onclick=()=>openInfo('#shortcuts-dialog');$('#menu-credits').onclick=()=>openInfo('#credits-dialog');
@@ -192,8 +210,46 @@ $('#robot-form').onsubmit=async e=>{
   finally{submit.disabled=false;}
 };
 $('#cancel-robot-edit').onclick=()=>$('#robot-options').close();
+// Drive → Connect a MotionModule. Automatic looks where MotionModule's README puts it: motionmodule.local, then its own hotspot
+// (network MotionModule, website 10.42.0.1), which the desktop joins itself; the website can't join Wi-Fi. Manual asks one address.
+function mmMode(manual){for(const b of document.querySelectorAll('[data-mm-mode]'))b.setAttribute('aria-pressed',String((b.dataset.mmMode==='manual')===manual));$('#mm-auto').hidden=manual;$('#mm-manual').hidden=!manual;$('#mm-error').hidden=true;if(manual)$('#mm-address').focus();}
+for(const b of document.querySelectorAll('[data-mm-mode]'))b.onclick=()=>mmMode(b.dataset.mmMode==='manual');
+if(api.web)$('#mm-auto').textContent='Torque looks for the MotionModule at motionmodule.local on this Wi-Fi, then on its own hotspot at 10.42.0.1.';
+const mmSay=text=>{$('#mm-error').textContent=text;$('#mm-error').hidden=!text;};
+// Its own Driver Station page (MotionModule's dashboard.py serves /driver-station), not its dashboard home.
+async function mmOpenRobot(r,forId=simulation.setupId()){await openRobot({url:'http://'+r.address+'/driver-station',name:r.name,kind:'web'});simulation.linked({via:'mm',address:r.address},forId);}
+// stay: opened from Setup → Connect, which only checks that the MotionModule answers and stays in Setup.
+// mmRun: each open and close of the dialog starts over, so a search still going from before it does nothing more.
+let mmStay=false,mmRun=0;
+function mmOpen(stay){mmStay=stay;mmRun++;$('#mm-submit').disabled=false;$('#mm-address').value='';$('#mm-status').hidden=true;mmMode(false);$('#mm-connect').showModal();syncOverlay();}
+$('#mm-connect').addEventListener('close',()=>{mmRun++;syncOverlay();});
+$('#open-mm').onclick=()=>mmOpen(false);
+// Setup → Connect: Drive's own connect actions, but Setup only checks that the robot answers, and stays (ui/simulation.js setupConnect).
+for(const b of document.querySelectorAll('[data-setup-connect]'))b.onclick=()=>{const how=b.dataset.setupConnect;if(how==='mm')return mmOpen(true);
+  void task(async()=>{b.disabled=true;driveClosed=false;try{await simulation.connect(how);}finally{b.disabled=false;}});};
+$('#mm-cancel').onclick=()=>$('#mm-connect').close();
+$('#mm-form').onsubmit=async e=>{
+  e.preventDefault();const submit=$('#mm-submit');if(submit.disabled)return;
+  const manual=$('[data-mm-mode=manual]').getAttribute('aria-pressed')==='true',address=$('#mm-address').value.trim().replace(/^https?:\/\//i,'').replace(/\/.*$/,'');
+  if(manual&&!address){mmSay('Enter the MotionModule’s IP address.');$('#mm-address').focus();return;}
+  const run=++mmRun,stay=mmStay,setupId=simulation.setupId(),live=()=>run===mmRun;
+  submit.disabled=true;mmSay('');$('#mm-status').hidden=false;
+  try{
+    let r=await api.motionModule.find(manual?{address}:{});if(!live())return;
+    // Not found on this Wi-Fi: the desktop joins the MotionModule's hotspot (src/motionmodule-link.cjs HOTSPOT) and looks once more,
+    // unless a robot is in use over Wi-Fi, which the switch would cut.
+    if(!r&&!manual&&!api.web){const joined=wifi.ssid==='MotionModule';
+      if(!joined&&(state.url&&!state.error&&!/usb\.control-hub/i.test(state.url)||simulation.robotBusy()))throw Error('Torque didn’t switch this computer to the MotionModule’s Wi-Fi because a robot is connected. Close it first, or join the MotionModule hotspot (password motionrobot) yourself, then press Connect again.');
+      const info=joined?{}:await joinWifi('MotionModule').catch(()=>null);if(!live())return;// A fresh join can take a few seconds before the MotionModule answers (DHCP): up to 3 looks, 2 s apart.
+      if(info&&!info.needsSystem)for(let i=0;i<3&&!r;i++){if(i){await new Promise(ok=>setTimeout(ok,2000));if(!live())return;}r=await api.motionModule.find({address:'10.42.0.1'});if(!live())return;}}
+    if(!r)throw Error(manual?`No MotionModule answered at ${address}. Check the address and that this computer is on the MotionModule’s Wi-Fi.`:`Torque couldn’t find a MotionModule. Turn it on and give it a minute, then join the same Wi-Fi as the MotionModule, or its MotionModule hotspot (password motionrobot)${api.web?', in your computer’s Wi-Fi settings':','} and press Connect again. You can also choose Manual and type its IP address.`);
+    if(stay){driveClosed=false;await simulation.connect('mm',r,setupId);}else await mmOpenRobot(r,setupId);if(live())$('#mm-connect').close();
+  }catch(error){if(live())mmSay(error.message);}
+  finally{if(live()){submit.disabled=false;$('#mm-status').hidden=true;}}
+};
 $('#robot-options').addEventListener('close',()=>{robotDiscovery.reset();syncOverlay();});
-$('#library-search').oninput=()=>renderLibrary();$('#close-page').onclick=()=>void task(()=>api.close());$('#manager-close').onclick=()=>void task(()=>api.managerClose());api.onNotice?.(toast);$('#reload').onclick=()=>void task(()=>api.reload());$('#back').onclick=()=>void task(()=>api.back());$('#retry').onclick=()=>void task(()=>openRobot(state.robot?.id?{id:state.robot.id}:{...state.robot,url:state.url}));$('#error-settings').onclick=()=>showPage('connect');
+$('#library-search').oninput=()=>renderLibrary();// Only this Close tells Setup → Connect the robot is gone: leaving Drive, loading and errors don't (the remembered link stays either way).
+$('#close-page').onclick=()=>void task(async()=>{await api.close();driveClosed=true;simulation.unlinked();});$('#manager-close').onclick=()=>void task(()=>api.managerClose());api.onNotice?.(toast);$('#reload').onclick=()=>void task(()=>api.reload());$('#back').onclick=()=>void task(()=>api.back());$('#retry').onclick=()=>void task(()=>openRobot(state.robot?.id?{id:state.robot.id}:{...state.robot,url:state.url}));$('#error-settings').onclick=()=>showPage('connect');
 // Opening the picker reads the device's network list. Refresh asks the device for a fresh scan.
 let wifiRescanTimer=null;const wifiRows=new Map();
 function closeWifiPicker(){clearTimeout(wifiRescanTimer);if($('#wifi-popover').hidden)return;$('#wifi-popover').hidden=true;$('#network-chip').setAttribute('aria-expanded','false');selectedNetwork=null;$('#wifi-connect-panel').hidden=true;syncOverlay();}
@@ -246,7 +302,7 @@ async function openSystemWifi(){try{await api.systemWifi();}catch(error){$('#wif
 function showSystemWifiMessage(){
   const {ssid,robot}=pendingWifi;
   let message=`Choose ${ssid} in the device’s Wi-Fi settings.`;
-  if(robot)message+=wifi.connected&&wifi.nameHidden?' This device hides the network name. After connecting, choose Done and enter the robot’s address under Other connection… on Drive.':' Torque will open your robot when the device reports that network name.';
+  if(robot)message+=wifi.connected&&wifi.nameHidden?' This device hides the network name. After connecting, choose Done and press Connect by address on Drive and enter the robot’s address.':' Torque will open your robot when the device reports that network name.';
   putIf($('#wifi-dialog-message'),'textContent',message);
 }
 async function requestSystemWifi(ssid,robot=null){

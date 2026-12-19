@@ -37,7 +37,8 @@ const output=path.resolve(__dirname,'../test-results/web-migration');
         const text=document.querySelector('#sim-mesh-size')?.textContent;
         return text?.includes(name)&&text.includes('in tall.');
       },name);
-      await p.locator('#sim-model-preview canvas').first().waitFor();
+      // Setup opens on Connect; the model shows on Robot.
+      await p.click('#sim-setup-step-robot');await p.locator('#sim-model-preview canvas').first().waitFor();
     }
     await p.goto(url);await p.click('#web-browser-store');await p.click('#robot-setup-tab');
     await preview('Strafer');

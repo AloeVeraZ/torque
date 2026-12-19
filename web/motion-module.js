@@ -1,5 +1,5 @@
 // The web editor treats hardware.py as data. It never executes Python or
-// communicates with the MotionModule.
+// sends anything to the MotionModule: find() only asks whether something answers, for Drive → Connect a MotionModule.
 import {parse, edit, renamed, DEPLOY} from '../src/motionmodule-hardware.cjs';
 
 function pick() {
@@ -30,4 +30,17 @@ function editHardware(original, edits) {
   return {hardwareText,hardware:parse(hardwareText),renamed:renamed(original,hardwareText)};
 }
 
-window.TorqueMotionModule = {localOnly:true,openHardware,editHardware};
+// The typed address, else motionmodule.local then its hotspot's 10.42.0.1, each asked once. The page can't read another
+// origin's answer (no-cors), so anything that answers counts. Short, so Drive's new tab still opens from the click.
+async function find({address=''}={}) {
+  for (const host of address ? [address] : ['motionmodule.local','10.42.0.1']) {
+    try {
+      await fetch('http://'+host+'/healthz',{targetAddressSpace:'local',cache:'no-store',mode:'no-cors',signal:AbortSignal.timeout(1500)});
+      return {address:host,name:'MotionModule'};
+    } catch {}
+  }
+  return null;
+}
+
+// localOnly: Setup and Export still never talk to a MotionModule from the website.
+window.TorqueMotionModule = {localOnly:true,find,openHardware,editHardware};

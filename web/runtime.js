@@ -317,12 +317,12 @@ async function noHub(){
 }
 // What detect() says about the cable that differs from last time goes to the pages too: they keep the last pushed status over detect's.
 let lastSaid=null;
-async function detect(){
-  const d=await look(),said=JSON.stringify(d.usb);
+async function detect(asked=false){
+  const d=await look(asked),said=JSON.stringify(d.usb);
   if(said!==lastSaid){lastSaid=said;void hubState().then(s=>usbFn?.(s),()=>{});}
   return d;
 }
-async function look(){
+async function look(asked=false){
   // The robot Drive has open over Wi-Fi is the one Setup and Calibrate use, and it has Torque's link: once its station has loaded
   // without an error, so a robot that is still being asked for (or isn't there) doesn't count as one that answers.
   const s=driven(),drove=s&&s.host!=='usb'&&!drive.state().loading?s:null;if(drove)missingSaid='';
@@ -334,9 +334,9 @@ async function look(){
   // all at once, so joining the robot's Wi-Fi is all it takes.
   const named=new Map();
   for(const r of robots.list().filter(r=>r.kind==='ftc'))try{const h=new URL(normalizeUrl(r.url)).hostname;if(!named.has(h))named.set(h,r.name||'');}catch{}
-  // Asking a local address brings up Chrome's local network prompt, so a visitor who never had a robot here isn't asked about one.
+  // Asking a local address brings up Chrome's local network prompt, so a visitor who never had a robot here isn't asked about one unless they pressed for it (Setup → Connect's Connect over Wi-Fi: asked).
   const lan=await TorqueWifi.permission?.().then(p=>p?.state,()=>null);
-  if(named.size||lan==='granted'||read('hub-seen',false))for(const h of HUB_HOSTS)if(!named.has(h))named.set(h,'');
+  if(asked||named.size||lan==='granted'||read('hub-seen',false))for(const h of HUB_HOSTS)if(!named.has(h))named.set(h,'');
   const found=await Promise.all([...named].map(async([host,name])=>({host,name,...await TorqueWifi.ping(host).catch(()=>({}))})));
   const live=found.find(f=>f.helper),bare=!live&&found.find(f=>f.robot);
   missingSaid=bare?TorqueWifi.missing(bare.host):'';
@@ -344,7 +344,8 @@ async function look(){
   misses=live||bare?0:misses+1;if(misses>=3)dismissed=false;
   if(live){autoDrive(live);return {usb:{...none,message},wifi:{ssid:'',robot:true,reachable:true,host:live.host,name:live.name}};}
   if(bare)message=missingSaid;
-  return {usb:{...none,message},wifi:null};
+  // missing: a robot answers over Wi-Fi without Torque's link, and this says how to put it on (Setup → Connect shows it).
+  return {usb:{...none,message},wifi:null,...(bare?{missing:missingSaid}:{})};
 }
 let misses=0;
 // A robot whose Wi-Fi link answers opens in Drive by itself, as autoOpenFtc in src/main.cjs: only while Drive shows in a visible tab with
@@ -448,7 +449,7 @@ async function robotLinkAction(action,data){
   if(GIVE_WAY.has(action))await debug.giveWay(action);
   if(LINK_WAITS.has(action))while(linking)await linking;
   switch(action){
-    case 'detect':return detect();
+    case 'detect':return detect(data?.look===true);
     case 'robots':return robots.list().filter(r=>r.kind==='ftc').map(r=>({name:r.name,host:hostOf(r.url)})).filter(r=>r.host);
     // On: a page uses the hub. Off (every 3 s off Setup, Calibrate, Simulate and Export): let it go when nothing else wants it.
     case 'usb-watch':if(data?.shown)return;wanted=data?.on===true;if(!wanted)letGo();return hubState(undefined,{reply:true});

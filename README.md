@@ -69,7 +69,7 @@ Connect to your robot and drive it.
 
 Open the Wi-Fi button in the top bar to connect or disconnect. Torque uses the Wi-Fi profiles already saved on the device. When a network needs credentials, the operating system handles sign-in.
 
-On **Drive**, choose **Connect over Wi-Fi** for an FTC Control Hub, or **Connect over USB** with its USB-C cable plugged in. For a robot with its own website, choose **Other connection…**, select the robot type and enter its address.
+On **Drive**, choose **Connect over Wi-Fi** for an FTC Control Hub, or **Connect over USB** with its USB-C cable plugged in. For a robot with its own website, choose **Connect by address** under Other connection, select the robot type and enter its address.
 
 ![The controller test screen showing every stick and button](docs/media/controller-test.jpg)
 

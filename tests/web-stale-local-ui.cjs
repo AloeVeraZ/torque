@@ -107,7 +107,7 @@ function previousSite(dir){
     await editor.click('#setup-tools-toggle');
     if(fs.existsSync(kit)){
       await editor.waitForFunction(()=>/Strafer.*in tall\./i.test(document.querySelector('#sim-mesh-size')?.textContent));
-      await editor.locator('#sim-model-preview canvas').first().waitFor();
+      await editor.click('#sim-setup-step-robot');await editor.locator('#sim-model-preview canvas').first().waitFor();
     }
     const saved=await editor.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
     assert.equal(saved.setupId,'legacy-team');

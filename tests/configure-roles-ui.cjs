@@ -33,7 +33,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/configu
     await flow('configure');await page.waitForSelector(`${cfg} [data-ce-family="motor"]`);
     await page.click('#sim-setup');await page.locator('.sim-setup-option[data-setup-id="preset:startermecanum"]').click();
     await until('the demo',()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId==='preset:startermecanum');await page.waitForTimeout(1500);
-    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Robot','2Mechanisms','3Hubs','4Configure'],'Setup runs in order');
+    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Connect','2Robot','3Mechanisms','4Hubs','5Configure'],'Setup runs in order');
     await flow('configure');await page.waitForSelector(`${cfg} [data-ce-family="motor"]`);
     assert.match(await page.textContent(`${cfg} .ce-bar`),/Starter Mecanum demo/);
     await page.locator('#sim-setup').click({button:'right'});await page.click('[data-setup-act=clone]');

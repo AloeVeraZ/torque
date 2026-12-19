@@ -73,7 +73,7 @@ function copy(source,dir,revision){
     await page.click('#simulate-tab');
     await page.screenshot({path:path.join(out,'waiting.png'),animations:'disabled'});
     // An edit made just before pressing Update is saved before the reload.
-    await page.click('#robot-setup-tab');await page.fill('#sim-length','15.25');
+    await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');await page.fill('#sim-length','15.25');
     await button(page).click();
     for(const p of [page,drive]){
       await p.locator('meta[name=test-build][content=second]').waitFor({state:'attached'});

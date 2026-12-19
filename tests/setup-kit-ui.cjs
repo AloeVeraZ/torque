@@ -20,6 +20,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await page.evaluate(()=>deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
     await flow('configure');await page.click('#sim-setup-new');
     const name=page.getByRole('textbox',{name:'Setup name'});await name.fill('Kit test');await name.press('Enter');
+    // A new robot starts at Connect; Next goes on to Robot.
+    await page.click('[data-setup-page=connect] .sim-setup-nav .primary');
     await page.fill('#sim-width','17.25');await page.click('[data-setup-page=robot] .sim-setup-nav .primary');
     assert.equal((await project()).robot.width,17.25);assert.ok(!(await project()).needsCad);
     assert.match(await page.getAttribute('#mech-from-cad','title'),/Import CAD/);

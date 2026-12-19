@@ -156,7 +156,7 @@ test('Setup groups Debug with its tools, Calibrate has its own steps and Debug l
   assert.match(setupBar,/id="setup-tools" role="group" aria-label="Robot tools">.*?data-flow="debug">Debug<\/button>/);
   assert.doesNotMatch(src,/data-cal-top="(axon|swyft|servotest)"|cal-panel-(axon|swyft|servotest)/,'nothing of them left in Calibrate');
   // Setup: Robot, Mechanisms (or a kit's Chassis), Hubs, Configure.
-  assert.deepEqual([...src.matchAll(/flowStep_\('(?:sim-setup-step-\w+)?','(\w+)',\d,'([^']+)'/g)].map(m=>[m[1],m[2]]),[['robot','Robot'],['mechanisms','Mechanisms'],['controller','Chassis'],['setup','Hubs'],['configure','Configure']]);
+  assert.deepEqual([...src.matchAll(/flowStep_\('(?:sim-setup-step-\w+)?','(\w+)',\d,'([^']+)'/g)].map(m=>[m[1],m[2]]),[['connect','Connect'],['robot','Robot'],['mechanisms','Mechanisms'],['controller','Chassis'],['setup','Hubs'],['configure','Configure']]);
   assert.doesNotMatch(src,/cal-panel-usb|cal-tab-usb/);
   const electronics=src.slice(src.indexOf('id="cal-panel-electronics"'),src.indexOf('id="cal-panel-mechanisms"')),debug=src.slice(src.indexOf('id="rs-step-debug"'),src.indexOf('</div>',src.indexOf('id="cal-usb"')));assert.doesNotMatch(src,/cal-panel-debug/);assert.doesNotMatch(electronics,/id="cal-usb"/);assert.match(debug,/id="cal-usb"/);assert.match(src,/DeckUsbDevices\.createLive/);
 });

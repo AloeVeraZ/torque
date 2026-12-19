@@ -52,7 +52,7 @@ function browser() {
 browserTest('web MotionModule setup stays offline and opens a separate dashboard only on submit',async () => {
   const {editor,hubs,config,module,tabs} = browser();
   await editor.refresh();
-  assert.equal(module.find,undefined);
+  assert.equal(typeof module.find,'function');
   assert.equal(editor.discoveryVersion(),null);
   assert.equal(tabs.length,0);
   assert.match(hubs.innerHTML,/Open dashboard/);
@@ -85,4 +85,26 @@ browserTest('local editing preserves wiring, validates names and keeps setup dra
   assert.equal(editor.edited(),false);
   assert.equal(roles[0].old,'front_left');
   assert.equal(roles[0].now,'left_wheel');
+});
+
+// Drive → Connect a MotionModule on the website: one no-cors probe per host, the first that answers wins.
+function finder(answers) {
+  const asked = [], window = {};
+  const fetch = async (url,o) => { asked.push(url); assert.equal(o.mode,'no-cors'); assert.equal(o.targetAddressSpace,'local'); if (!answers.includes(new URL(url).host)) throw TypeError('Failed to fetch'); return {type:'opaque'}; };
+  script.runInContext(vm.createContext({window,document:{},TextDecoder,TextEncoder,fetch,AbortSignal}));
+  return {find:window.TorqueMotionModule.find,asked};
+}
+browserTest('web MotionModule find asks motionmodule.local, then the hotspot, once each',async () => {
+  let f = finder(['motionmodule.local']);
+  assert.deepEqual({...await f.find()},{address:'motionmodule.local',name:'MotionModule'});
+  assert.deepEqual(f.asked,['http://motionmodule.local/healthz']);
+  f = finder(['10.42.0.1']);
+  assert.deepEqual({...await f.find()},{address:'10.42.0.1',name:'MotionModule'});
+  assert.deepEqual(f.asked,['http://motionmodule.local/healthz','http://10.42.0.1/healthz']);
+  f = finder([]);
+  assert.equal(await f.find(),null);
+  assert.equal(f.asked.length,2);
+  f = finder(['motionmodule.local']);
+  assert.equal(await f.find({address:'192.168.1.50'}),null);
+  assert.deepEqual(f.asked,['http://192.168.1.50/healthz']);
 });

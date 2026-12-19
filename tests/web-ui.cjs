@@ -97,12 +97,23 @@ fs.mkdirSync(results,{recursive:true});
     await click('#manage-robots');await until('#robot-list','Practice robot');
     // The hub opened over USB is saved too, so only the practice robot's row is deleted.
     await page.locator('#robot-list li,#robot-list>*').filter({hasText:'Practice robot'}).locator('.delete').last().click();await click('#robot-setup-tab');
+    // Drive → Connect a MotionModule: the website can't join Wi-Fi, so Automatic says where it looks; Manual asks for an address.
+    await click('#drive-tab');await click('#open-mm');await page.locator('#mm-connect').waitFor({state:'visible'});
+    assert.equal(await page.getAttribute('[data-mm-mode=auto]','aria-pressed'),'true');await until('#mm-auto','then on its own hotspot at 10.42.0.1.');
+    await click('[data-mm-mode=manual]');await click('#mm-submit');await until('#mm-error','Enter the MotionModule’s IP address.');
+    await click('#mm-cancel');await page.locator('#mm-connect').waitFor({state:'hidden'});
     await click('#drive-tab');await click('#open-wifi');
     // Connect over Wi-Fi never opens a browser tab: with no robot reachable, Drive stays on its own page and says why.
     await until('#page-status-title','Robot page unavailable');await until('#page-status-message','could not reach the robot at 192.168.43.1');
     assert.equal(await page.evaluate(()=>window.lastRobotTab),undefined);assert.equal(await page.isVisible('#page-status'),true);
     await click('#robot-setup-tab');
     await page.locator('#sim-save').waitFor();await shot('setup');
+    // Setup → Connect is step 1 of five, with Drive's Control Hub and MotionModule actions; with no robot it says so, and Next goes on to Robot.
+    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Connect','2Robot','3Mechanisms','4Hubs','5Configure']);
+    await click('#sim-setup-step-connect');await until('#rs-conn-status','Not connected. Torque works without a robot');
+    assert.equal(await page.isVisible('#rs-conn-usb'),true);assert.equal(await page.isVisible('#rs-conn-mm'),true);await shot('setup-connect');
+    await click('[data-setup-page=connect] .sim-setup-nav .primary');
+    assert.equal(await page.evaluate(()=>document.querySelector('#setup-view .setup-flow [data-here]')?.dataset.flow),'robot');
     const file=page.waitForEvent('download');await click('#sim-save');
     const raw=fs.readFileSync(await (await file).path(),'utf8');assert.equal(JSON.parse(raw).deckSimulation,2);
     await click('#setup-view .setup-flow [data-flow=setup]');
