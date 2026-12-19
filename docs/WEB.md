@@ -97,11 +97,17 @@ wheels; they ship with the site in `ui/assets/mechanisms/` ([photo notes](../ui/
 
 ## Connecting a Control Hub
 
-**USB.** Plug the Control Hub into the computer with USB-C, press **Drive → Connect USB** and
-choose the Control Hub in Chrome's picker. [Chrome WebUSB](https://developer.chrome.com/docs/capabilities/usb)
-asks for permission once per site. Opening Torque alone never opens the Hub. After that, Setup
-and Calibrate use the Hub over the cable until you unplug it or close the tab. One Torque tab
-can hold the Hub at a time.
+**USB.** Plug the Control Hub into the computer with USB-C. The first time, Chrome has to be told
+which device Torque may use, and its picker opens only on a press: the first button you press that
+needs the robot opens it (or press **Connect USB** in Drive or under the connection button in the
+bar), and you choose the Control Hub. [Chrome WebUSB](https://developer.chrome.com/docs/capabilities/usb)
+remembers that once per site. From then on Torque connects by itself on every page whenever the Hub is
+plugged in, and keeps it until you unplug it or close the tab. One Torque tab can hold the Hub at a time.
+
+**The Wi-Fi link goes on by itself.** The first time a Hub is connected over USB, Torque puts its Wi-Fi
+link (`TorqueLink.java`) on it through OnBot Java, builds it and restarts the Robot Controller app, then
+says so. It waits while an op mode is running or a build is going, never adds it while the team's own
+code fails to build, and takes it off again if the build fails, so the team's op modes stay.
 
 Over the cable the website talks to the Hub the way Android Debug Bridge (ADB) does, and it
 changes things on the robot:
@@ -131,9 +137,10 @@ reports connection types. **Drive → Program & Manage** opens the
 [REV Robot Controller Console](https://docs.revrobotics.com/duo-control/menu/control-hub-gs/connect-to-the-control-hub-robot-control-console)
 at `http://192.168.43.1:8080/` in a separate tab. Other robot websites open in their own tabs too.
 
-Setup and Calibrate can use a robot over Wi-Fi only when Torque's helper runs in the
-Robot Controller app on it. Nothing installs that helper yet, so for now Setup tells you to
-connect over USB instead. Chrome asks to allow Torque to find devices on your local network
+Setup and Calibrate use a robot over Wi-Fi through Torque's Wi-Fi link in its Robot Controller
+app, which goes on by itself the first time the Hub is connected over USB (see above). Join the
+robot's Wi-Fi and Torque finds it by itself: it looks at the robots you saved and at the addresses a
+Control Hub (192.168.43.1) and a Robot Controller phone (192.168.49.1) give themselves. Chrome asks to allow Torque to find devices on your local network
 the first time; allow it, or change it later in the site settings.
 [Local Network Access](https://developer.chrome.com/blog/local-network-access) and the target's
 cross-origin permissions can also restrict camera or other requests from an HTTPS site.

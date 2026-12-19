@@ -11,14 +11,14 @@ function bundle(){
   const stubs={'./resume.js':'export const createResume=()=>({});','./robot-names.js':'export const askSetupName=0,nameKey=0,nameProblem=0;',
     './network.js':'export const setupNetwork=()=>{};','./controllers.js':'export const controllers=()=>({});',
     './screen.js':'export const setupBrowserUI=()=>{},inspectUSB=()=>{},offline={},programmerButton=()=>{};',
-    './usb.js':'export const TorqueUsb=globalThis.__usb;','./wifi.js':'export const TorqueWifi=globalThis.__wifi;',
+    './usb.js':'export const TorqueUsb=globalThis.__usb;','./wifi-link.js':'export const putWifiLink=async()=>false;','./wifi.js':'export const TorqueWifi=globalThis.__wifi;',
     '../ui/ftc/robot-wire.js':'export default globalThis.__wire;','../ui/ftc/robot-config.js':'export default globalThis.DeckRobotConfig;'};
   const plugin={name:'stubs',setup(b){
     b.onResolve({filter:/.*/},a=>a.importer.endsWith('runtime.js')&&stubs[a.path]?{path:a.path,namespace:'stub'}:undefined);
     b.onLoad({filter:/.*/,namespace:'stub'},a=>({contents:stubs[a.path],loader:'js'}));
   }};
   return code??=require(path.join(deps,'esbuild')).build({entryPoints:[require.resolve('../web/runtime.js')],bundle:true,write:false,format:'iife',
-    platform:'browser',target:'es2022',define:{TORQUE_VERSION:'"test"'},plugins:[plugin]}).then(r=>r.outputFiles[0].text);
+    platform:'browser',target:'es2022',loader:{'.java':'text'},define:{TORQUE_VERSION:'"test"'},plugins:[plugin]}).then(r=>r.outputFiles[0].text);
 }
 
 const UP='  2: 2B00A8C0:5194 00000000:0000 07\n',XML='<Robot type="FirstInspires-FTC"><LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173" port="0" /></Robot>';
@@ -52,7 +52,7 @@ async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,hel
 // Answers come from the VM's realm, so they are compared as plain data.
 const plain=v=>JSON.parse(JSON.stringify(v)),ftc=(name,url)=>({id:name,name,url,kind:'ftc'});
 
-linkTest('detect lists a hub on the cable without opening it, else a saved robot whose Wi-Fi link answers',async()=>{
+linkTest('detect lists a hub on the cable without opening it, else a saved robot or the hub’s own address whose Wi-Fi link answers',async()=>{
   let w=await world({saved:[ftc('Bot','http://10.0.0.5:8080')]});
   assert.deepEqual(plain(await w.link('detect')),{usb:{found:true,serial:'HUB1',plugged:true,state:'device'},wifi:null});
   assert.deepEqual(w.log,['devices'],'no open and no ping while a hub is on the cable');
@@ -62,8 +62,8 @@ linkTest('detect lists a hub on the cable without opening it, else a saved robot
   const d=await w.link('detect');
   assert.equal(d.wifi,null);assert.equal(d.usb.message,'missing helper at 10.0.0.5');
   w=await world({hubs:[]});
-  assert.match((await w.link('detect')).usb.message,/press Drive → Connect USB/);
-  assert.ok(!w.log.some(l=>l.startsWith('ping')),'only saved robots are asked');
+  assert.match((await w.link('detect')).usb.message,/Torque connects by itself/);
+  assert.deepEqual(w.log.filter(l=>l.startsWith('ping')).sort(),['ping 192.168.43.1','ping 192.168.49.1'],'with nothing saved, where a Control Hub or a Robot Controller phone puts itself');
 });
 
 linkTest('each Robocol action goes to the carrier its host names',async()=>{
@@ -137,7 +137,7 @@ linkTest('what the website does not do yet says so, and cleanup calls stay quiet
 
 linkTest('USB work goes to the hub Connect USB opened, the one named, or the only one plugged in',async()=>{
   const w=await world({hubs:[{serial:'HUB1'},{serial:'HUB2'}]});
-  await assert.rejects(w.link('read-usb'),{message:'Press Drive → Connect USB and choose the Control Hub.'});
+  await assert.rejects(w.link('read-usb'),{message:'Press Connect USB and choose the Control Hub.'});
   await assert.rejects(w.link('configure',{host:'usb',name:'Arm',xml:XML}),/choose the Control Hub/);
   assert.ok(!w.log.some(l=>l.startsWith('open')||l.startsWith('writeConfiguration')),'nothing opened or written on a hub nobody chose');
   w.log.length=0;await w.link('rc-start',{host:'usb',serial:'HUB2'});assert.ok(w.log.includes('open HUB2'));

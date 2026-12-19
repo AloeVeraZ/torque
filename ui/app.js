@@ -29,6 +29,27 @@ let joiningSsid=null;
 const wifiParts=window.wifiParts=level=>[1,2,3,4].map(n=>n<=level);
 function drawWifiBars(button,bars){const lit=wifiParts(bars);button.querySelectorAll('.bar').forEach((part,i)=>part.toggleAttribute('data-on',lit[i]));}
 async function joinWifi(ssid){joiningSsid=ssid;network(wifi);try{return await api.join(ssid);}finally{joiningSsid=null;network(wifi);}}
+// The bar's one connection button: how Torque reaches the robot (Setup's watch announces it, ui/simulation.js linkSay) comes
+// before the computer's own Wi-Fi.
+let robotLink={};
+document.addEventListener('torque-robot-link',e=>{robotLink=e.detail||{};network(wifi);});
+function robotChip(){
+  const chip=$('#network-chip'),{conn,name,usb}=robotLink,overUsb=conn?.host==='usb';
+  const who=name||(overUsb?'the Control Hub':conn?.host||'');
+  const status=conn?(overUsb?`Connected to ${who} over USB.`:`Connected to ${who} over Wi-Fi at ${conn.host}.`)
+    :usb?.found?'The Control Hub is on the cable. Connecting…':usb?.message||'No robot connected. Plug in the Control Hub with USB-C, or join its Wi-Fi.';
+  putIf($('#robot-link-status'),'textContent',status);
+  $('#robot-link-usb').hidden=!(api.web&&api.webUsb&&!overUsb);
+  chip.toggleAttribute('data-usb',overUsb);
+  if(api.web)putIf($('#drive-wifi-status'),'textContent',status);
+  // The desktop with no robot keeps the computer's Wi-Fi on the button, as before.
+  if(!conn&&!api.web)return;
+  if(conn&&!overUsb&&api.web)drawWifiBars(chip,4);
+  const label=conn?(overUsb?'USB':'Wi-Fi'):'Connect robot',title=conn?status.slice(0,-1):'No robot connected';
+  putIf($('#network-chip span'),'textContent',label);putIf(chip,'title',title);attrIf(chip,'aria-label',title+'. Open the connection menu');
+  putIf($('#network-chip .dot'),'className',`dot${conn?' live':''}`);
+}
+$('#robot-link-usb').onclick=()=>$('#open-usb')?.click();
 function network(info){
   wifi=info||{};robotDiscovery.network(wifi);
   const joining=joiningSsid!==null,chip=$('#network-chip'),named=wifi.connected&&!wifi.nameHidden&&wifi.ssid;
@@ -43,12 +64,13 @@ function network(info){
   putIf($('#network-chip .dot'),'className',`dot${wifi.connected?' live':''}`);
   // A Mac shows the name only to the Torque Wi-Fi app allowed to use Location Services; say where to allow it when it is not.
   const location=wifi.connected&&!named&&['denied','off'].includes(wifi.location)?wifi.location:'';
-  putIf($('#wifi-summary'),'textContent',api.web?'Join the robot’s network in your device’s Wi-Fi settings, then open its address.':named?`Connected to ${named}.`:location==='off'?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Location Services, then Torque Wi-Fi, in System Settings → Privacy & Security → Location Services.':location?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services.':wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
+  putIf($('#wifi-summary'),'textContent',api.web?'Join the robot’s Wi-Fi in your computer’s Wi-Fi settings. Torque finds the robot by itself.':named?`Connected to ${named}.`:location==='off'?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Location Services, then Torque Wi-Fi, in System Settings → Privacy & Security → Location Services.':location?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services.':wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
   $('#wifi-location').hidden=!location;
   putIf($('#drive-wifi-status'),'textContent',api.web?(api.webUsb?'Plug in the Control Hub with USB-C and press Connect USB, or join its Wi-Fi.':'Join the Hub’s Wi-Fi, then open Program & Manage.'):wifi.connected?'Wi-Fi connected. Use the hub’s network to drive.':unknown?'Check your device’s Wi-Fi settings or connect over USB.':'Join your robot’s Wi-Fi or plug in its USB-C cable.');
   showRobotNetwork();
   $('#wifi-disconnect-current').hidden=!(wifi.connected&&!named);
   if(!$('#wifi-popover').hidden)renderNetworks();
+  robotChip();
   if(pendingWifi&&wifi.connected&&!wifi.nameHidden&&wifi.ssid===pendingWifi.ssid){
     const robot=pendingWifi.robot;closeWifiDialog();
     if(robot)void task(()=>openRobot(robot));

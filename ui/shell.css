@@ -43,6 +43,12 @@
   .network-chip:hover:not(:where([data-touch] *)):not(:disabled), :is(button.controller, .more):hover:not(:where([data-touch] *)):not(:disabled), .network-chip[aria-expanded=true] { background: var(--control); }
   .network-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .network-chip .dot { display: none; }
+  .network-chip .usb-icon, .network-chip[data-usb] .network-icon { display: none; }
+  .network-chip[data-usb] .usb-icon { display: block; width: 18px; height: 18px; }
+  .robot-link { padding: 8px 6px 10px 10px; border-bottom: 1px solid var(--line); }
+  .robot-link h2 { margin: 0; font-size: var(--display-sm); }
+  .robot-link p { margin: 2px 0 0; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .robot-link button { margin-top: 8px; }
   /* Fill bars to the measured signal level. Outline them when Wi-Fi is connected but strength is unavailable. */
   .network-icon { --wifi-off: color-mix(in srgb, var(--text) 24%, transparent); width: 18px; height: 18px; color: var(--text); }
   .network-icon .bar { fill: currentColor; stroke: none; transform-box: fill-box; transform-origin: center bottom; }

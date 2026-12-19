@@ -1725,7 +1725,7 @@ public class MyAuto implements DeckAutonomous {
   // so anything started before that can tell, and neither its late answer nor its late error reaches the screen.
   let hubLive=null,setupGen=0,robotSending=0;const HUB_UNPLUGGED='The Control Hub was unplugged. Plug it back in and try again.';
   function detectLink(){if(!native||!api.robotLink)return Promise.resolve();if(link.looking)return link.looking;link.at=Date.now();
-    link.looking=(async()=>{try{const d=await api.robotLink('detect');link.usb=hubLive?.status??d.usb;link.wifi=d.wifi;}catch(e){link.usb=hubLive?.status??{found:false,message:e.message};link.wifi=null;}finally{link.looking=null;exportLink();mechanismsPanel();robotPanel();}})();return link.looking;}
+    link.looking=(async()=>{try{const d=await api.robotLink('detect');link.usb=hubLive?.status??d.usb;link.wifi=d.wifi;}catch(e){link.usb=hubLive?.status??{found:false,message:e.message};link.wifi=null;}finally{link.looking=null;exportLink();mechanismsPanel();robotPanel();linkSay();}})();return link.looking;}
   // Export's one line about the robot, above every step: which robot its Send to robot buttons reach and how, or why there is none.
   // Kept current on every page (calRender, hubLinkFollow), so it is right the moment Export opens.
   function exportLink(){const el=$('#export-link');if(!el)return;const wifi=link.wifi,usb=link.usb;let say,conn,read;
@@ -2369,7 +2369,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const changedAvailability=!!setupConn!==!!next;
     setupConn=next;
     if(changedAvailability&&setupShown)setupSteps();
+    linkSay();
   }
+  // The bar's connection button (ui/app.js) says on every page how Torque reaches the robot: this connection, else what the last look found.
+  function linkSay(){let conn=null,read=null;try{conn=setupConn;read=setupRead;}catch{}
+    document.dispatchEvent(new CustomEvent('torque-robot-link',{detail:{conn:conn&&{host:conn.host,serial:conn.serial||'',ssid:conn.ssid||''},name:read?.deviceName||link.wifi?.name||'',usb:link.usb,wifi:link.wifi}}));}
   let setupShown=false,setupGone=0,setupRead=null,setupRobot=null,setupConn=null,setupTried=null,setupBusy=false,setupTimer=null,hubTest=null,configEditor=null,setupChecking=null,setupAutoFor=null,setupAutoTries=0,setupAgain=0;
   // What the last Scan found on the Control Hub's USB (a webcam, a Limelight), kept with the setup. Over the USB-C cable Torque reads the hub's ports itself as well, and .devices is
   // what is on them now (DeckUsbKinds.classifyAll, undefined until read; Wi-Fi never has it). Setup, Configure and Camera all read this, so they cannot disagree; null when no hub is
@@ -2430,7 +2434,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     try{setupPlug('Control Hub found. Reading what is connected…',true);setupNote('');
       const read=conn.host==='usb'?await api.robotLink('read-usb'):await api.robotLink('read-all',{host:conn.host});if(gen!==setupGen)return;
       const name=read.active?.name||read.configurations[0],xml=name?read.files?.[name]:null,config=xml?RobotConfig.parse(xml):{devices:[],hubs:[]},had=setupRobot?.id===conn.id?setupRobot:null;
-      setupRead=read;setupRobot={id:conn.id,serial:read.serial||conn.host,configured:config.hubs.map(h=>h.address),...(had?.scanned?{portals:had.portals,scanned:had.scanned,hubsKey:had.hubsKey}:{})};
+      setupRead=read;linkSay();setupRobot={id:conn.id,serial:read.serial||conn.host,configured:config.hubs.map(h=>h.address),...(had?.scanned?{portals:had.portals,scanned:had.scanned,hubsKey:had.hubsKey}:{})};
       useHubConfig(window.DeckHubSetup.withScan(config,had?.portals),{name:name||'no configuration',...(read.serial?{serial:read.serial}:{}),guessed:!!read.active?.guessed,background:true},'#rs-matched',document.createElement('ul'));
       if(!name)setupNote('The robot has no configuration yet. Press New configuration to make one from what Scan finds.');
       setupPlug(`Control Hub ${setupRobot.serial} connected over ${conn.host==='usb'?'USB-C':'Wi-Fi'}.`,true);
@@ -2524,7 +2528,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Each look: one at a time, and a change that came while asking asks again. Wi-Fi has nothing to push, so a timer keeps this going;
   // with the USB watch up, none of it runs ADB. Where the watch is down, a hub that stops answering gets one chance to come back.
   let hubAsking=false,hubAskAgain=false,hubNudged;
-  async function setupWatch(){const watched=()=>setupShown||calibrating||active||exporting;if(!watched()||setupBusy||!native||!api.robotLink)return;if(project.controller==='motionmodule')return mmWatch();if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
+  async function setupWatch(){const watched=()=>setupShown||calibrating||active||exporting||!!api.web;if(!watched()||setupBusy||!native||!api.robotLink)return;if(project.controller==='motionmodule')return mmWatch();if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
     if(hubAskAgain){hubAskAgain=false;return setupWatch();}if(!watched()||setupBusy||project.controller!=='ftc')return;
     // What the watch last pushed is newer than this answer.
     const usb=hubLive?.status??d.usb,pushing=hubLive?.usb||hubLive?.adb?.running;
@@ -2620,7 +2624,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const HUB_PLUG='Plug the Control Hub into this computer with a USB-C cable, or join its Wi-Fi, with the robot switched on.';
   let hubOnUsb=false,hubMisses=0,hubPushedOn=false,hubPlugAt=0,hubDarkAt=0;const HUB_DARK_MS=15000;
   // Export's line follows the cable too. Only that: Simulate's panels are heavy to draw, are not on these tabs, and look for themselves when they show (detectLink).
-  function hubLinkFollow(usb,wifi=link.wifi){if(JSON.stringify(link.usb)===JSON.stringify(usb)&&JSON.stringify(link.wifi)===JSON.stringify(wifi))return;link.usb=usb;link.wifi=wifi;exportLink();}
+  function hubLinkFollow(usb,wifi=link.wifi){if(JSON.stringify(link.usb)===JSON.stringify(usb)&&JSON.stringify(link.wifi)===JSON.stringify(wifi))return;link.usb=usb;link.wifi=wifi;exportLink();linkSay();}
   // It left the cable: everything about it goes now, whatever was going on. A read or scan still out there is abandoned (setupGen).
   function hubLeft(){hubOnUsb=false;hubPushedOn=false;hubMisses=0;setupGen++;setupFree();setupScanning=null;setupChecking=null;setSetupConnection(null);setupTried=null;setupAutoFor=null;setupAutoTries=0;setupAgain=0;setupRobot=null;setupRead=null;setupChecks([]);setupNote('');
     if(hubTest){hubTest=null;void liveDebug?.stop();}liveDebug?.unplugged();setupPlug(HUB_PLUG,false);hubLinkFollow({found:false,message:'Not plugged in.'});
@@ -2646,8 +2650,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function netPushed(n){if(!setupTimer)return;for(const t of netTimers)clearTimeout(t);netTimers=[];void setupWatch();if(!n?.nets?.length)return;
     netTimers=[1500,3000,5000,8000,12000,20000].map(ms=>setTimeout(()=>{if(setupTimer&&!(setupConn&&setupConn.host!=='usb'))void setupWatch();},ms));}
   if(native&&api.onRobotNet)api.onRobotNet(netPushed);
-  function hubWatch(){const on=(setupShown&&!setupProgrammer())||active||exporting||calibrating;if(on&&!setupTimer){hubOnUsb=false;hubMisses=0;hubPushedOn=false;hubLive=null;hubDarkAt=0;if(hubScanWhy)hubScanFails=0;setupTimer=setInterval(()=>void setupWatch(),3000);if(native&&api.robotLink)void api.robotLink('usb-watch',{on:true}).then(hubPushed,()=>{});void setupWatch();}
+  // The website connects on every page (it holds no hub another app needs); the desktop only while a page that uses the robot is open.
+  function hubWatch(){const on=(setupShown&&!setupProgrammer())||active||exporting||calibrating||!!api.web;if(on&&!setupTimer){hubOnUsb=false;hubMisses=0;hubPushedOn=false;hubLive=null;hubDarkAt=0;if(hubScanWhy)hubScanFails=0;setupTimer=setInterval(()=>void setupWatch(),3000);if(native&&api.robotLink)void api.robotLink('usb-watch',{on:true}).then(hubPushed,()=>{});void setupWatch();}
     else if(!on&&setupTimer){clearInterval(setupTimer);setupTimer=null;hubLive=null;hubPushedOn=false;clearTimeout(hubScanTimer);hubScanTimer=null;if(native&&api.robotLink)void api.robotLink('usb-watch',{on:false}).catch(()=>{});}}
+  if(api.web)setTimeout(hubWatch,0);
   const setupAskActive=name=>new Promise(done=>{const d=$('#rs-active-confirm'),unsaved=configEditor?.dirty();if(d.open)return done(false);const answer=v=>{d.oncancel=d.onkeydown=null;d.close();done(v);};$('#rs-active-title').textContent=`Make “${name}” your active configuration?`;$('#rs-active-text').textContent=`The robot restarts to use it, and Configure shows it.${unsaved?` Your changes to “${configEditor.current()}” are not saved and will be lost.`:''}`;$('#rs-active-yes').onclick=()=>answer(true);$('#rs-active-no').onclick=()=>answer(false);d.oncancel=ev=>{ev.preventDefault();answer(false);};d.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();answer(false);}};d.showModal();$('#rs-active-no').focus();});
   // Only the active configuration is ever on the Configure screen. Anything else has to become active first, and the team says so.
   async function setupSwitch(name,{go=false}={}){const show=()=>{if(go){flowStep='configure';flowMarks();}setupRender();};

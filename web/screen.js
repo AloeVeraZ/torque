@@ -27,7 +27,7 @@ function showUSB(device,message,code){
   if(!dialog.open)dialog.showModal();
 }
 let inspecting=false;
-// Drive → Connect USB: the browser's picker the first time, then the hub stays open for Setup and Calibrate.
+// Connect USB (Drive and the bar's connection button): the browser's picker the first time, then the hub stays open for Setup and Calibrate.
 export async function inspectUSB(reuse=true){
   if(inspecting)return;
   if(!capability('usb').available){

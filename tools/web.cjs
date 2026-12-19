@@ -55,7 +55,7 @@ async function build(){
   await require('./web-motion-module.cjs').build(out);
   const esbuild=require(path.join(deps,'esbuild'));
   await esbuild.build({entryPoints:['startup.js','runtime.js','cad-worker.js'].map(f=>path.join(web,f)),outdir:out,
-    bundle:true,format:'iife',target:'es2022',external:['node:fs'],nodePaths:[deps],loader:{'.dex':'binary'},plugins:[pageGlobals],define:{TORQUE_VERSION:JSON.stringify(require('../package.json').version)}});
+    bundle:true,format:'iife',target:'es2022',external:['node:fs'],nodePaths:[deps],loader:{'.dex':'binary','.java':'text'},plugins:[pageGlobals],define:{TORQUE_VERSION:JSON.stringify(require('../package.json').version)}});
   fs.writeFileSync(path.join(out,'index.html'),index(scripts));
   const files=fs.readdirSync(out,{recursive:true}).sort().filter(f=>fs.statSync(path.join(out,f)).isFile());
   // GitHub Pages sites often check text in with LF endings. Normalize bundled

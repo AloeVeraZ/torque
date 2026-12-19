@@ -67,7 +67,7 @@ test('Robocol long-polls framed packets both ways and stops on close',async()=>{
 test('Robocol says when the helper is missing or taken',async()=>{
   const W=await load(),c=W.open('192.168.43.1');
   fake(()=>reply(404));
-  await assert.rejects(c.robocol(),/Wi-Fi link isn't on this robot yet\. Plug the Control Hub in with USB-C and press Drive → Connect USB/);
+  await assert.rejects(c.robocol(),/Wi-Fi link isn't on this robot yet\. Plug the Control Hub in with USB-C once, and Torque puts the link on it by itself/);
   fake(()=>reply(409));
   await assert.rejects(c.robocol(),/Another Driver Station/);
   fake(()=>{throw new TypeError('Failed to fetch');});

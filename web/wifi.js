@@ -9,7 +9,7 @@ const base=host=>`http://${checkHost(host)}:8080`;
 // Over the helper each Robocol packet is a 2-byte big-endian length, then the packet (as DeckUsbRelay.java).
 const frame=Wire.frame,unframe=bytes=>Wire.unframe(bytes)[0];
 const join=parts=>{const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let i=0;for(const p of parts){out.set(p,i);i+=p.length;}return out;};
-const missing=()=>"Torque's Wi-Fi link isn't on this robot yet. Plug the Control Hub in with USB-C and press Drive → Connect USB to use it over the cable.";
+const missing=()=>"Torque's Wi-Fi link isn't on this robot yet. Plug the Control Hub in with USB-C once, and Torque puts the link on it by itself.";
 const unreachable=host=>`Torque could not reach the robot at ${host}. Join the robot's Wi-Fi, and allow Torque to find devices on this network if Chrome asks, then try again.`;
 // fetch throws the same TypeError when Chrome's Local Network Access blocks the page as when nothing answers; the permission tells them apart.
 const lost=async host=>{

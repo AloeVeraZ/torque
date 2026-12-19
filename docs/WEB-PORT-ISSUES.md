@@ -119,7 +119,7 @@ interface. Closing a visible window can leave the service running. I released on
 device from the local ADB server and left it detached for Chrome. I did not stop the server.
 
 1. Close other Torque tabs, desktop Torque, REV Hardware Client and Android Studio. Press
-   **Drive → Connect USB** and choose the Control Hub. The public site needs its own permission
+   **Connect USB** (in Drive or under the bar's connection button) and choose the Control Hub. The public site needs its own permission
    even if localhost already has access. Once a Hub is allowed, **Connect USB** opens it
    without the picker; **Choose another Hub** opens the picker again.
 2. If the message says another program has the Control Hub's USB connection, run
