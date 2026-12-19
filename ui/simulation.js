@@ -2424,7 +2424,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const connectNote=text=>{const n=$('#rs-conn-note');if(!n)return;n.textContent=text;n.hidden=!text;};
   // Setup → Connect's buttons (ui/app.js presses them with Drive's own actions): they only check that the robot answers, and stay in Setup.
   async function setupConnect(how,found,forId=project.setupId){connectNote('');flowChosen=true;// a robot found now must not move the student on to Hubs
-    if(how==='mm'){rememberLink({via:'mm',address:found.address},forId);if(project.controller==='motionmodule')await mmWatch(found.address).catch(()=>{});return;}
+    if(how==='mm'){rememberLink({via:'mm',address:found.address},forId);if(forId===project.setupId&&project.controller==='motionmodule')await mmWatch(found.address).catch(()=>{});return;}
     // The website's first press opens Chrome's USB picker; reading the hub is what Setup does with it next anyway.
     if(how==='usb'&&api.web)try{await api.robotLink('read-usb',{host:'usb'});}catch(e){return connectNote(e.message);}
     const d=await api.robotLink('detect',how==='wifi'?{look:true}:undefined).catch(e=>({usb:{found:false,message:e.message}}));

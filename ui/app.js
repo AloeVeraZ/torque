@@ -226,7 +226,7 @@ $('#mm-connect').addEventListener('close',()=>{mmRun++;syncOverlay();});
 $('#open-mm').onclick=()=>mmOpen(false);
 // Setup → Connect: Drive's own connect actions, but Setup only checks that the robot answers, and stays (ui/simulation.js setupConnect).
 for(const b of document.querySelectorAll('[data-setup-connect]'))b.onclick=()=>{const how=b.dataset.setupConnect;if(how==='mm')return mmOpen(true);
-  void task(async()=>{b.disabled=true;try{await simulation.connect(how);}finally{b.disabled=false;}});};
+  void task(async()=>{b.disabled=true;driveClosed=false;try{await simulation.connect(how);}finally{b.disabled=false;}});};
 $('#mm-cancel').onclick=()=>$('#mm-connect').close();
 $('#mm-form').onsubmit=async e=>{
   e.preventDefault();const submit=$('#mm-submit');if(submit.disabled)return;
@@ -239,11 +239,11 @@ $('#mm-form').onsubmit=async e=>{
     // Not found on this Wi-Fi: the desktop joins the MotionModule's hotspot (src/motionmodule-link.cjs HOTSPOT) and looks once more,
     // unless a robot is in use over Wi-Fi, which the switch would cut.
     if(!r&&!manual&&!api.web){const joined=wifi.ssid==='MotionModule';
-      if(!joined&&(state.url&&!/usb\.control-hub/i.test(state.url)||simulation.robotBusy()))throw Error('Torque didn’t switch this computer to the MotionModule’s Wi-Fi because a robot is connected. Close it first, or join the MotionModule hotspot (password motionrobot) yourself, then press Connect again.');
+      if(!joined&&(state.url&&!state.error&&!/usb\.control-hub/i.test(state.url)||simulation.robotBusy()))throw Error('Torque didn’t switch this computer to the MotionModule’s Wi-Fi because a robot is connected. Close it first, or join the MotionModule hotspot (password motionrobot) yourself, then press Connect again.');
       const info=joined?{}:await joinWifi('MotionModule').catch(()=>null);if(!live())return;// A fresh join can take a few seconds before the MotionModule answers (DHCP): up to 3 looks, 2 s apart.
       if(info&&!info.needsSystem)for(let i=0;i<3&&!r;i++){if(i){await new Promise(ok=>setTimeout(ok,2000));if(!live())return;}r=await api.motionModule.find({address:'10.42.0.1'});if(!live())return;}}
     if(!r)throw Error(manual?`No MotionModule answered at ${address}. Check the address and that this computer is on the MotionModule’s Wi-Fi.`:`Torque couldn’t find a MotionModule. Turn it on and give it a minute, then join the same Wi-Fi as the MotionModule, or its MotionModule hotspot (password motionrobot)${api.web?', in your computer’s Wi-Fi settings':','} and press Connect again. You can also choose Manual and type its IP address.`);
-    if(stay)await simulation.connect('mm',r,setupId);else await mmOpenRobot(r,setupId);if(live())$('#mm-connect').close();
+    if(stay){driveClosed=false;await simulation.connect('mm',r,setupId);}else await mmOpenRobot(r,setupId);if(live())$('#mm-connect').close();
   }catch(error){if(live())mmSay(error.message);}
   finally{if(live()){submit.disabled=false;$('#mm-status').hidden=true;}}
 };
