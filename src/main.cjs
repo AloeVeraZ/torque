@@ -304,7 +304,7 @@ async function openRobot(input){
     // FTC Robot Controllers answer Robocol discovery on UDP 20884 and get the Driver Station; everything else is a website.
     // The Settings "FTC robot" box forces the Driver Station; unticked ("auto") detects again.
     // The USB address is not a real host name: it is always the Driver Station over the cable, never a website.
-    let kind=usb||input.kind==='ftc'?'ftc':input.kind==='auto'?undefined:saved?.url===target.url?saved.kind:undefined;
+    let kind=usb||input.kind==='ftc'?'ftc':input.kind==='web'?'web':input.kind==='auto'?undefined:saved?.url===target.url?saved.kind:undefined;
     if(!kind){kind=(await probeFtc(new URL(target.url).hostname)).ftc?'ftc':'web';}
     if(epoch!==connectionEpoch||suspended)return {opened:false};
     if(kind==='ftc')return await openFtc(target,ssid,epoch);
@@ -1089,7 +1089,7 @@ handle('discovery-info',async()=>{const context=await network.context();return {
 handle('discover-robot',async input=>{if(finding)throw Error('Already finding a robot.');if(robotView||opening)throw Error('Close the current robot before finding another.');const controller=new AbortController();finding=controller;try{return await discovery.discover({network,ssid:input?.ssid,confirmed:input?.confirmed,signal:controller.signal});}finally{if(finding===controller)finding=null;}});
 handle('discovery-cancel',()=>{finding?.abort();});
 handle('join',async ssid=>{
-  try{const info=await network.join(ssid,{password:robotWifi.get(ssid)});await applyNetworkStatus(info);update();setTimeout(()=>void autoOpenFtc(),500);return info;}
+  try{const info=await network.join(ssid,{password:robotWifi.get(ssid)||(ssid===mmLink.HOTSPOT.ssid?mmLink.HOTSPOT.password:undefined)});await applyNetworkStatus(info);update();setTimeout(()=>void autoOpenFtc(),500);return info;}
   catch(error){if(error.code==='SYSTEM_WIFI')return {needsSystem:true,ssid,message:error.message};throw error;}
 });
 handle('disconnect-wifi',async ssid=>{

@@ -8,6 +8,9 @@ const MM=require('../src/motionmodule-link.cjs');
 const STATUS=require('./fixtures/motionmodule-status.json');
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
+// MotionModule's README: its fallback hotspot, which Drive → Connect a MotionModule joins on the desktop.
+test('the MotionModule hotspot is the one its README names',()=>assert.deepEqual(MM.HOTSPOT,{ssid:'MotionModule',password:'motionrobot',address:'10.42.0.1'}));
+
 // A MotionModule: its token, its motors, and every request it was sent.
 function fakeModule({programs={active:'teleop/Mecanum',list:['teleop/Mecanum','autonomous/Autonomous Driver']},available=true}={}){
   const mm={token:'t1',requests:[],motors:{},stops:0,down:false,status:500,controls:[],programs,hardware:'HARDWARE = {}\n',deploys:[],selects:[],fail:null};

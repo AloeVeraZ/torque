@@ -4,7 +4,7 @@ const $=s=>document.querySelector(s),api=window.deck;let state={page:'drive',rob
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').hidden=true,5000);}
 async function task(fn){try{return await fn();}catch(e){toast(e.message);}}
-function setBusy(b){for(const id of ['open-wifi','open-usb','open-robot'])$('#'+id).disabled=b;}
+function setBusy(b){for(const id of ['open-wifi','open-usb','open-mm','open-robot'])$('#'+id).disabled=b;}
 function formRobot(){const ftc=$('#robot-ftc').checked;return {id:$('#robot-id').value||undefined,url:$('#robot-url').value.trim()||(ftc?'192.168.43.1':''),name:$('#robot-name').value,kind:ftc?'ftc':'auto',
   ...(api.web&&$('#robot-options').dataset.action==='save'?{ssid:$('#web-robot-ssid').value}:{})};}
 async function openRobot(robot){
@@ -192,6 +192,30 @@ $('#robot-form').onsubmit=async e=>{
   finally{submit.disabled=false;}
 };
 $('#cancel-robot-edit').onclick=()=>$('#robot-options').close();
+// Drive → Connect a MotionModule. Automatic looks where MotionModule's README puts it: motionmodule.local, then its own hotspot
+// (network MotionModule, website 10.42.0.1), which the desktop joins itself; the website can't join Wi-Fi. Manual asks one address.
+function mmMode(manual){for(const b of document.querySelectorAll('[data-mm-mode]'))b.setAttribute('aria-pressed',String((b.dataset.mmMode==='manual')===manual));$('#mm-auto').hidden=manual;$('#mm-manual').hidden=!manual;$('#mm-error').hidden=true;if(manual)$('#mm-address').focus();}
+for(const b of document.querySelectorAll('[data-mm-mode]'))b.onclick=()=>mmMode(b.dataset.mmMode==='manual');
+if(api.web)$('#mm-auto').textContent='Torque looks for the MotionModule at motionmodule.local on this Wi-Fi, then on its own hotspot at 10.42.0.1.';
+const mmSay=text=>{$('#mm-error').textContent=text;$('#mm-error').hidden=!text;};
+$('#open-mm').onclick=()=>{$('#mm-address').value='';$('#mm-status').hidden=true;mmMode(false);$('#mm-connect').showModal();syncOverlay();};
+$('#mm-cancel').onclick=()=>$('#mm-connect').close();
+$('#mm-form').onsubmit=async e=>{
+  e.preventDefault();const submit=$('#mm-submit');if(submit.disabled)return;
+  const manual=$('[data-mm-mode=manual]').getAttribute('aria-pressed')==='true',address=$('#mm-address').value.trim().replace(/^https?:\/\//i,'').replace(/\/.*$/,'');
+  if(manual&&!address){mmSay('Enter the MotionModule’s IP address.');$('#mm-address').focus();return;}
+  submit.disabled=true;mmSay('');$('#mm-status').hidden=false;
+  try{
+    let r=await api.motionModule.find(manual?{address}:{});
+    // Not found on this Wi-Fi: the desktop joins the MotionModule's hotspot (src/motionmodule-link.cjs HOTSPOT) and looks once more.
+    if(!r&&!manual&&!api.web&&wifi.ssid!=='MotionModule'){const info=await joinWifi('MotionModule').catch(()=>null);// A fresh join can take a few seconds before the MotionModule answers (DHCP): up to 3 looks, 2 s apart.
+      if(info&&!info.needsSystem)for(let i=0;i<3&&!r;i++){if(i)await new Promise(ok=>setTimeout(ok,2000));r=await api.motionModule.find({address:'10.42.0.1'});}}
+    if(!r)throw Error(manual?`No MotionModule answered at ${address}. Check the address and that this computer is on the MotionModule’s Wi-Fi.`:`Torque couldn’t find a MotionModule. Turn it on and give it a minute, then join the same Wi-Fi as the MotionModule, or its MotionModule hotspot (password motionrobot)${api.web?', in your computer’s Wi-Fi settings':','} and press Connect again. You can also choose Manual and type its IP address.`);
+    // Its own Driver Station page (MotionModule's dashboard.py serves /driver-station), not its dashboard home.
+    await openRobot({url:'http://'+r.address+'/driver-station',name:r.name,kind:'web'});$('#mm-connect').close();
+  }catch(error){mmSay(error.message);}
+  finally{submit.disabled=false;$('#mm-status').hidden=true;}
+};
 $('#robot-options').addEventListener('close',()=>{robotDiscovery.reset();syncOverlay();});
 $('#library-search').oninput=()=>renderLibrary();$('#close-page').onclick=()=>void task(()=>api.close());$('#manager-close').onclick=()=>void task(()=>api.managerClose());api.onNotice?.(toast);$('#reload').onclick=()=>void task(()=>api.reload());$('#back').onclick=()=>void task(()=>api.back());$('#retry').onclick=()=>void task(()=>openRobot(state.robot?.id?{id:state.robot.id}:{...state.robot,url:state.url}));$('#error-settings').onclick=()=>showPage('connect');
 // Opening the picker reads the device's network list. Refresh asks the device for a fresh scan.

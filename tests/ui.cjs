@@ -38,6 +38,14 @@ const launchArgs=[root,...(process.env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--n
     await window.evaluate(w=>w.setContentSize(1280,800));
     assert.ok((await page.locator('#about-version').textContent()).startsWith(`Torque ${require('../package.json').version}, `),'About names the version');
     assert.equal(await page.locator('#drive-tab').getAttribute('aria-current'),'page');
+    // Drive → Connect a MotionModule: Automatic first, Manual asks for an address. Connect is never pressed in Automatic here:
+    // finding none, the desktop would join the MotionModule hotspot.
+    await page.locator('#open-mm').click();await page.locator('#mm-connect').waitFor({state:'visible'});
+    assert.equal(await page.locator('[data-mm-mode=auto]').getAttribute('aria-pressed'),'true');assert.ok(await page.locator('#mm-auto').isVisible()&&!await page.locator('#mm-address').isVisible());
+    await page.locator('[data-mm-mode=manual]').click();assert.ok(await page.locator('#mm-address').isVisible());await page.locator('#mm-address').press('Enter');
+    assert.equal(await page.locator('#mm-error').textContent(),'Enter the MotionModule’s IP address.');assert.ok(await page.locator('#mm-error').isVisible());
+    await page.locator('#mm-cancel').click();await page.locator('#mm-connect').waitFor({state:'hidden'});
+    await page.locator('#open-mm').click();assert.equal(await page.locator('[data-mm-mode=auto]').getAttribute('aria-pressed'),'true','Automatic each time');assert.ok(!await page.locator('#mm-error').isVisible());await page.locator('#mm-cancel').click();
     await page.locator('#network-chip').click();await page.keyboard.press('Escape');assert.equal(await page.locator('#network-chip').getAttribute('aria-expanded'),'false');
     await page.locator('#more').click();await page.screenshot({timeout:60000,path:path.join(out,'menu.png'),scale:'css'}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));await page.keyboard.press('Escape');assert.equal(await page.locator('#more').getAttribute('aria-expanded'),'false');
     await page.locator('#network-chip').click();await page.locator('.wifi-row').filter({hasText:'Robot Wi-Fi'}).click();await page.locator('#join-network').click();await page.waitForFunction(()=>document.querySelector('#wifi-popover').hidden&&!document.querySelector('#wifi-dialog').open);assert.equal(await page.locator('#robot-network').textContent(),'Robot Wi-Fi');assert.equal(await page.locator('#manual-ssid').count(),0);await page.locator('#other-connection').click();await page.locator('[data-robot-kind=other]').click();await page.locator('#robot-url').fill(target);await page.locator('#robot-name').fill('');

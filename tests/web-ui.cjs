@@ -97,6 +97,11 @@ fs.mkdirSync(results,{recursive:true});
     await click('#manage-robots');await until('#robot-list','Practice robot');
     // The hub opened over USB is saved too, so only the practice robot's row is deleted.
     await page.locator('#robot-list li,#robot-list>*').filter({hasText:'Practice robot'}).locator('.delete').last().click();await click('#robot-setup-tab');
+    // Drive → Connect a MotionModule: the website can't join Wi-Fi, so Automatic says where it looks; Manual asks for an address.
+    await click('#drive-tab');await click('#open-mm');await page.locator('#mm-connect').waitFor({state:'visible'});
+    assert.equal(await page.getAttribute('[data-mm-mode=auto]','aria-pressed'),'true');await until('#mm-auto','then on its own hotspot at 10.42.0.1.');
+    await click('[data-mm-mode=manual]');await click('#mm-submit');await until('#mm-error','Enter the MotionModule’s IP address.');
+    await click('#mm-cancel');await page.locator('#mm-connect').waitFor({state:'hidden'});
     await click('#drive-tab');await click('#open-wifi');
     // Connect over Wi-Fi never opens a browser tab: with no robot reachable, Drive stays on its own page and says why.
     await until('#page-status-title','Robot page unavailable');await until('#page-status-message','could not reach the robot at 192.168.43.1');

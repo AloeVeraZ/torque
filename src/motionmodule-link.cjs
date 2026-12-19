@@ -40,6 +40,8 @@ async function httpFetch(url,{method='GET',headers={},body,signal,agent=false}={
 
 const MAX_POWER=1,TEST_POWER=0.5,OWN_NAME='Torque',OWN_ID='teleop/Torque';
 const DEFAULT_HOSTS=['motionmodule.local','10.42.0.1'];
+// MotionModule's own Wi-Fi when it finds no other (its README): Drive → Connect a MotionModule joins it on the desktop.
+const HOTSPOT={ssid:'MotionModule',password:'motionrobot',address:'10.42.0.1'};
 // A real timer: it keeps Node running while Torque waits (an unref'd one let a script exit part way through a restart).
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const finite=v=>typeof v==='number'&&Number.isFinite(v);
@@ -342,4 +344,4 @@ async function saveHardware(c,{edits,previous,expectedProgram,expectedHardware,w
   if(after.active!==expectedProgram)throw Error(`MotionModule restarted with ${after.active||'no program'} selected. Check ${expectedProgram} on MotionModule’s page before driving.`);
   return {program:expectedProgram,changed:true,files:Object.keys(out).length,renamed:gone};}
 
-module.exports={httpFetch,MAX_POWER,TEST_POWER,OWN_NAME,OWN_ID,DEFAULT_HOSTS,checkHost,baseAddress,loopback,client,find,manifestOf,frameOf,parseLine,runDebug,ownStamp,ownFiles,ownCurrent,activeStamp,programs,deployOwn,select,selectOwn,selectBack,untilBack,deployForm,autoName,autoWrapper,deployAutonomous,info,hardwareEdited,saveHardware};
+module.exports={httpFetch,MAX_POWER,TEST_POWER,OWN_NAME,OWN_ID,DEFAULT_HOSTS,HOTSPOT,checkHost,baseAddress,loopback,client,find,manifestOf,frameOf,parseLine,runDebug,ownStamp,ownFiles,ownCurrent,activeStamp,programs,deployOwn,select,selectOwn,selectBack,untilBack,deployForm,autoName,autoWrapper,deployAutonomous,info,hardwareEdited,saveHardware};
