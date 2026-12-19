@@ -3,7 +3,7 @@
 [Open Torque](https://aloeveraz.github.io/torque/) in a current Chromium browser on
 desktop or Android, or in Safari on iPhone or iPad. The [local preview](http://127.0.0.1:8787/torque/)
 is available on a computer running [Torque Local](#optional-download).
-Desktop Safari and Firefox show the list of supported browsers. Hardware features
+Desktop Safari and Firefox open Torque too, without USB, robot Wi-Fi or folder links, and say so where those are used. Hardware features
 depend on browser capabilities, drivers and school policy.
 
 ## First start and offline use

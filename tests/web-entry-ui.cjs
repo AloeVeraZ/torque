@@ -24,6 +24,8 @@ async function check(engine,url){
         // Keep these tests independent of installation and the offline cache.
         Object.defineProperty(navigator,'serviceWorker',{value:undefined});
         if(mode==='unsupported')Object.defineProperty(window,'structuredClone',{value:undefined});
+        // The fixture's stand-in WebUSB goes: these engines have none of their own.
+        if(mode==='firefox'||mode==='webkit')navigator.usb=undefined;
         if(['localStorage','sessionStorage','indexedDB'].includes(mode))
           Object.defineProperty(window,mode,{get(){throw new DOMException('Denied','SecurityError');}});
         if(mode==='full')localStorage.setItem('data','x'.repeat(5*1024*1024-4));
@@ -49,7 +51,23 @@ async function check(engine,url){
       await p.screenshot({path:path.join(results,name+'.png'),animations:'disabled',fullPage:true});
     }
     // Supported phone and tablet sessions run in web-mobile-ui.cjs.
-    for(const mode of engine==='chromium'?['unsupported','localStorage','sessionStorage','indexedDB','missing']:[engine]){
+    if(engine!=='chromium'){
+      // Desktop Safari and Firefox open Torque too; they keep their robots in the browser and say where USB isn't available.
+      const p=await visit(engine);
+      await p.locator('#web-opt-out').waitFor();
+      assert.deepEqual(await p.locator('#web-folder-actions button:visible').allTextContents(),['Create library','Choose robot folder','Opt out']);
+      await shot(p,engine+'-start');
+      await p.setViewportSize({width:1280,height:800});
+      await p.click('#web-browser-store');
+      await p.locator('#web-storage-label').filter({hasText:'Browser storage'}).waitFor();
+      await p.click('#open-usb');
+      await p.locator('#web-hub p[role=status]').filter({hasText:'This browser can\'t use USB devices'}).waitFor();
+      await shot(p,engine+'-usb');
+      await p.click('#web-hub button:has-text("Done")');
+      await p.click('#export-tab');await p.locator('#export-view').waitFor();
+      await p.context().close();
+    }
+    for(const mode of engine==='chromium'?['unsupported','localStorage','sessionStorage','indexedDB','missing']:[]){
       const p=await visit(mode);
       const blocked=mode.endsWith('Storage')||mode==='indexedDB';
       const heading=blocked?'Allow site storage for Torque':mode==='missing'?'Torque couldn’t start':'Open Torque in a supported browser';

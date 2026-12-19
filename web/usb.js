@@ -10,6 +10,9 @@ import {iosRobot} from './capabilities.js';
 const RELAY_REMOTE='/data/local/tmp/deck-usb-relay.dex',RELAY_PORT=20885; // as src/robot-link.cjs
 const fail=(code,message)=>Object.assign(Error(message),{code});
 const BUSY='Another program has the Control Hub\'s USB connection. Quit desktop Torque, REV Hardware Client and Android Studio, run adb kill-server in a terminal, then try again.';
+// Windows refuses the claim the same way when the hub's ADB interface has no WinUSB driver (Google's USB Driver is one), so there it says both.
+const BUSY_WINDOWS='Windows won’t let Chrome use the Control Hub. Quit desktop Torque, REV Hardware Client and Android Studio, and run adb kill-server in a terminal. If that doesn’t help, the Control Hub needs Google’s USB driver: install it from Android Studio’s SDK Manager (Google USB Driver), then unplug the hub, plug it back in, and press Connect USB.';
+const windows=()=>/Windows/.test(globalThis.navigator?.userAgentData?.platform||globalThis.navigator?.userAgent||'');
 const OTHER_TAB='Another Torque tab has the Control Hub. Close that tab, then try again.';
 const STUCK='The Control Hub didn\'t answer over USB, even after Torque reset its USB connection. Unplug the USB-C cable from the Control Hub, plug it back in, then try again.';
 const NO_RESET='The Control Hub didn\'t answer over USB. Unplug the USB-C cable from the Control Hub, plug it back in, then try again.';
@@ -56,7 +59,7 @@ async function connect(serial){
   const credentialStore=new AdbWebCredentialStore('Torque');
   // Claims the hub and says hello. A Control Hub lets anyone in (ro.adb.secure=0) and answers within a second when its link is clear.
   const hello=async ms=>{let connection;try{connection=await device.connect();}catch(e){// On Windows, Chrome answers Access denied (SecurityError) when adb, desktop Torque or REV Hardware Client holds the hub.
-    throw e instanceof AdbDaemonWebUsbDevice.DeviceBusyError||['SecurityError','NetworkError'].includes(e?.name)?fail('busy',BUSY):e?.name==='NotFoundError'?fail('disconnected',GONE):e;}
+    throw e instanceof AdbDaemonWebUsbDevice.DeviceBusyError||['SecurityError','NetworkError'].includes(e?.name)?fail('busy',windows()?BUSY_WINDOWS:BUSY):e?.name==='NotFoundError'?fail('disconnected',GONE):e;}
     auth=AdbDaemonTransport.authenticate({serial,connection,credentialStore});return within(auth,ms,STUCK);};
   try{let transport;
     try{transport=await hello(4000);}

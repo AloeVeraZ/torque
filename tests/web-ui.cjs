@@ -28,9 +28,9 @@ fs.mkdirSync(results,{recursive:true});
     const shot=name=>page.screenshot({path:path.join(results,name+'.png'),animations:'disabled'});
     const until=(selector,re)=>page.waitForFunction(([s,re])=>new RegExp(re).test(document.querySelector(s)?.textContent),[selector,re]);
     page=await testPage({userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.5 Safari/605.1.15'});
-    await until('#web-title','supported browser');
-    assert.equal(await page.evaluate(()=>!!window.deck),false);
-    await shot('unsupported');await page.context().close();
+    // A browser named Safari is let in by what it can do, not by its name (desktop Safari and Firefox are in web-entry-ui).
+    await until('#web-title','Where should Torque save your robots');
+    await shot('safari-name');await page.context().close();
     page=await testPage();
     await click('#web-browser-store');
     await until('#web-offline','Ready offline');
