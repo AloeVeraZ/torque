@@ -18,6 +18,7 @@ public abstract class NanoHTTPD {
   public static class Response { public interface IStatus { int getRequestStatus(); }
     public enum Status implements IStatus { OK(200), NO_CONTENT(204), BAD_REQUEST(400), FORBIDDEN(403), NOT_FOUND(404), METHOD_NOT_ALLOWED(405), CONFLICT(409), INTERNAL_ERROR(500); final int c; Status(int c) { this.c = c; } public int getRequestStatus() { return c; } }
     public IStatus status; public String type; public byte[] data; public Map<String, String> headers = new LinkedHashMap<>();
+    public boolean closed; public void closeConnection(boolean c) { closed = c; }
     public void addHeader(String k, String v) { headers.put(k, v); } }
   public static Response newFixedLengthResponse(Response.IStatus s, String t, String txt) { Response r = new Response(); r.status = s; r.type = t; r.data = txt.getBytes(java.nio.charset.StandardCharsets.UTF_8); return r; }
   public static Response newFixedLengthResponse(Response.IStatus s, String t, InputStream in, long n) { Response r = new Response(); r.status = s; r.type = t; try { r.data = in.readAllBytes(); } catch (IOException e) { throw new UncheckedIOException(e); } return r; }
@@ -44,6 +45,7 @@ public class Check {
     say("ping", ask("GET", "/torque/ping", site, null, null, new byte[0]));
     say("bareping", ask("GET", "/torque/ping", null, null, null, new byte[0]));
     say("bare", ask("GET", "/torque/rc", null, "path", "/java/build/start", new byte[0]));
+    { NanoHTTPD.Response r = ask("GET", "/torque/rc", null, "path", "/java/build/start", new byte[0]); System.out.println("closed " + r.closed); }
     say("barepoll", ask("GET", "/torque/robocol", null, "s", "Z", new byte[0]));
     say("preflight", ask("OPTIONS", "/torque/robocol", "http://localhost:8787", null, null, new byte[0]));
     say("network", ask("POST", "/torque/rc", site, "path", "/changeNetworkSettings", "name=x".getBytes()));
@@ -97,6 +99,7 @@ test('the link passes only Torque’s pages and origins, and one station’s Rob
     assert.deepEqual(said.ping.slice(0,2),['200','https://aloeveraz.github.io']);
     assert.equal(said.bareping[0],'200','ping answers with no Origin, as the website asks over the USB cable');
     assert.deepEqual([said.bare[0],said.barepoll[0]],['403','403'],'no Origin is an <img>, a navigation or a rebound page: refused');
+    assert.deepEqual(said.closed,['true'],'a refusal ends the connection, so its unread body is never read as a request');
     assert.deepEqual(said.preflight.slice(0,3),['204','http://localhost:8787','true'],'a preflight is answered for Torque’s origins');
     assert.deepEqual(said.network.slice(0,2),['403','https://aloeveraz.github.io'],'network settings are never passed, and the refusal is readable');
     assert.deepEqual(said.foreign.slice(0,2),['403','-'],'another site is refused before anything is sent');

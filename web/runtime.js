@@ -99,7 +99,7 @@ window.TorqueModel={...geometry,convertStep:file=>new Promise((resolve,reject)=>
 // The robot over this browser's USB cable (web/usb.js) or Torque's Wi-Fi link on the robot (web/wifi.js), through the desktop's own
 // robot work (ui/ftc/robot-wire.js). Live tuning, Servo Test and sending code still need the desktop app this round.
 const NO_USB='USB access is unavailable in this browser. Join the robot’s Wi-Fi, or set up your robot here and save the configuration as a file.';
-const PLUG='Plug in the Control Hub with USB-C, or join its Wi-Fi. Torque connects by itself.';
+const PLUG='Plug in the Control Hub with USB-C, or join its Wi-Fi. Torque connects by itself; if it doesn’t, press Connect USB.';
 // Chrome lets this site use a hub only after someone chooses it once in its picker.
 const FIRST='Plug in the Control Hub with USB-C and press Connect USB, or join its Wi-Fi.';
 const LIVE='Live tuning and Servo Test need the Torque app on a computer for now.';
@@ -135,11 +135,11 @@ async function rcStart(c){
 // A Robocol task on the robot at host. Over the cable a press may start the Robot Controller app first (noStart: nobody pressed),
 // and a stale station dropped with the relay (USB_RELAY_RESTARTED) gets one more try, as overLink in src/main.cjs.
 // Over the cable the first Robocol session WRITES ON ROBOT: it puts Torque's relay on the hub (web/usb.js).
-async function over(host,data,task){
+async function over(host,data,task){return hold(async()=>{
   const c=await carrier(host,data?.serial);
   if(c.kind==='usb'&&data?.noStart!==true)await rcStart(c);
   try{return await task(c);}catch(e){if(e?.code!=='USB_RELAY_RESTARTED')throw e;return task(c);}
-}
+});}
 // The configuration files over the cable: unlike Robocol they keep the wiring notes. As readUsb in src/robot-link.cjs.
 async function readUsb(c,onlyConfig){
   const serial=c.serial,none={source:'usb',serial,configurations:[],active:null,devices:[],hubs:[],files:{}};
@@ -264,7 +264,7 @@ async function robotLink(action,data){
     case 'usb-recover':return {did:TorqueUsb.close()?'closed':null};
     case 'hub-rc-up':return rcUp(await carrier('usb',data?.serial));
     case 'rc-start':if(host==='usb')await rcStart(await carrier('usb',data?.serial));return true;
-    case 'read-usb':{const c=await carrier('usb',data?.serial),r=readThrough(await readUsb(c));void hold(()=>putWifiLink(c)).then(put=>{const said=LINK_SAID[put];if(said)window.toast?.(said);});return r;}
+    case 'read-usb':{const c=await carrier('usb',data?.serial),r=await hold(async()=>readThrough(await readUsb(c)));void hold(()=>putWifiLink(c)).then(put=>{const said=LINK_SAID[put];if(said)window.toast?.(said);});return r;}
     case 'read-all':return readThrough(await over(host,data,c=>Wire.readConfigurations(c)));
     case 'check':return over(host,data,c=>Wire.connectionCheck(c)).catch(e=>[{name:'Talk to the robot',ok:false,detail:e.message}]);
     case 'scan':return over(host,data,async c=>{

@@ -109,6 +109,8 @@ public class TorqueLink implements WebHandler {
         if (origin != null && allowedOrigin(origin)) r.addHeader("Access-Control-Allow-Origin", origin);
         r.addHeader("Vary", "Origin");
         r.addHeader("Cache-Control", "no-store");
+        // A refusal leaves the body unread, and the server would read it as the next request: every reply ends the connection.
+        r.closeConnection(true);
         return r;
     }
 

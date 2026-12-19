@@ -2375,8 +2375,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // watching: the desktop knows only while a page that uses the robot watches. read: Torque has read this robot, not only seen it.
   let linkSaid='';
   function linkSay(){let detail;try{const conn=setupConn,read=setupRobot?.id===conn?.id?setupRead:null,m=link.usb?.message;
-      detail={watching:!!setupTimer,conn:conn&&{host:conn.host,serial:conn.serial||'',ssid:conn.ssid||''},read:!!read,name:read?.deviceName||link.wifi?.name||'',
-        usb:{found:!!link.usb?.found},message:m&&!/Not plugged|^Command failed: .* devices -l/.test(m)?m:HUB_PLUG};}
+      // A MotionModule is found over Wi-Fi, never on the cable, and finding it is all its connection needs.
+      const mm=project.controller==='motionmodule';
+      detail={watching:!!setupTimer,conn:conn&&{host:conn.host,serial:conn.serial||'',ssid:conn.ssid||''},read:mm?!!conn:!!read,name:mm?conn?.name||'':read?.deviceName||link.wifi?.name||'',
+        usb:{found:!mm&&!!link.usb?.found},message:mm?'No MotionModule found. Join the Wi-Fi the MotionModule is on, or its own hotspot, with it switched on.':m&&!/Not plugged|^Command failed: .* devices -l/.test(m)?m:HUB_PLUG};}
     catch{return;} // before Setup's state exists: nothing to say yet
     const said=JSON.stringify(detail);if(said===linkSaid)return;linkSaid=said;
     document.dispatchEvent(new CustomEvent('torque-robot-link',{detail}));}
@@ -2534,7 +2536,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Each look: one at a time, and a change that came while asking asks again. Wi-Fi has nothing to push, so a timer keeps this going;
   // with the USB watch up, none of it runs ADB. Where the watch is down, a hub that stops answering gets one chance to come back.
   let hubAsking=false,hubAskAgain=false,hubNudged;
-  async function setupWatch(){const watched=()=>robotPage()||!!api.web;if(api.web&&document.hidden)return;if(!watched()||setupBusy||!native||!api.robotLink)return;if(project.controller==='motionmodule')return mmWatch();if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
+  async function setupWatch(){const watched=()=>robotPage()||!!api.web;if(api.web&&document.hidden)return;
+    // Connect USB on Drive opens the hub; off the pages that use it, the website lets go again so other apps can have it.
+    if(api.web&&!robotPage())void api.robotLink('usb-watch',{on:false}).catch(()=>{});if(!watched()||setupBusy||!native||!api.robotLink)return;if(project.controller==='motionmodule')return mmWatch();if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
     if(hubAskAgain){hubAskAgain=false;return setupWatch();}if(!watched()||setupBusy||project.controller!=='ftc')return;
     // What the watch last pushed is newer than this answer.
     const usb=hubLive?.status??d.usb,pushing=hubLive?.usb||hubLive?.adb?.running;

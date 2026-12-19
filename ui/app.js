@@ -40,7 +40,7 @@ function robotChip(){
   $('.robot-link').hidden=!known;
   const who=name||(overUsb?'the Control Hub':'the robot');
   const status=!conn?(usb?.found?'The Control Hub is on the cable.':message||'No robot connected. Plug in the Control Hub with USB-C, or join its Wi-Fi.')
-    :!read?(overUsb?'The Control Hub is on the cable, ready to use.':`The robot answers over Wi-Fi at ${conn.host}.`)
+    :!read?(overUsb?'The Control Hub is on the cable.':`The robot answers over Wi-Fi at ${conn.host}.`)
     :overUsb?`Connected to ${who} over USB.`:`Connected to ${who} over Wi-Fi at ${conn.host}.`;
   putIf($('#robot-link-status'),'textContent',status);
   $('#robot-link-usb').hidden=!(api.web&&api.webUsb&&!overUsb);

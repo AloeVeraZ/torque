@@ -13,15 +13,15 @@ function bundle(){
 }
 const SOURCE=fs.readFileSync(path.join(__dirname,'../src/onbot/TorqueLink.java'),'utf8');
 // A hub's web server and shell as OnBot Java and the Robot Controller app answer them.
-function hub(serial,{helper=false,version=2,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0,startRefused=0}={}){
-  const log=[];let builds=0,idle=0,file=onHub?SOURCE:null;
+function hub(serial,{helper=false,version=2,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0,startRefused=0,linkBuilt=false}={}){
+  const log=[];let builds=0,idle=0,file=onHub?SOURCE:null,built=linkBuilt;
   const status=()=>({completed:true,running:false,successful:teamFails?false:true,startTimestamp:builds?100+builds:teamFails?5:-1});
   const http=async(method,p,body)=>{log.push(method+' '+p.split('?')[0]);
     if(p==='/torque/ping')return helper?{status:200,text:`{"torque":${version}}`}:{status:500,text:'Mime type unknown'};
     if(p==='/java/build/status'){const s=status();if(builds)s.successful=buildOk[Math.min(builds-1,buildOk.length-1)];return {status:200,text:JSON.stringify(s)};}
-    if(p==='/java/build/start'){if(startFails-->0)throw Error('The Control Hub disconnected.');if(startRefused-->0)return {status:500,text:'busy'};builds++;return {status:200,text:String(100+builds)};}
+    if(p==='/java/build/start'){if(startFails-->0)throw Error('The Control Hub disconnected.');if(startRefused-->0)return {status:500,text:'busy'};builds++;built=!!buildOk[Math.min(builds-1,buildOk.length-1)];return {status:200,text:String(100+builds)};}
     if(p.startsWith('/java/file/get'))return file===null?{status:404,text:''}:{status:200,text:file};
-    if(p.startsWith('/java/file/save')){file=decodeURIComponent(body.slice(5));return {status:200,text:'{}'};}
+    if(p.startsWith('/java/file/save')){file=decodeURIComponent(body.slice(5));built=false;return {status:200,text:'{}'};}
     if(p==='/java/file/delete'){file=null;return {status:200,text:'{"success":"true"}'};}
     return {status:404,text:''};};
   const session=async task=>{const r=running[Math.min(idle++,running.length-1)];if(r==='down')throw Error('The robot did not answer.');
@@ -31,6 +31,8 @@ function hub(serial,{helper=false,version=2,teamFails=false,running=[false],buil
     return task({ds,until:async test=>{if(!test(state))throw Error(asked?'no answer':'never asked');}});};
   const shell=async cmd=>{log.push('shell '+cmd.split(' ')[0]+' '+cmd.split(' ')[1]);
     if(cmd.startsWith('ls ')&&cmd.includes('OnBotJava.jar'))return '/sdcard/FIRST/java/build/jars/onBotJavaJar-1/OnBotJava.jar\n';
+    // Torque's own file saved since the last build that worked
+    if(cmd.includes('find ')&&!cmd.includes('! -name'))return file!==null&&!built?'/sdcard/FIRST/java/src/TorqueLink.java\n':'';
     if(cmd.includes('find '))return unbuilt?'/sdcard/FIRST/java/src/TeamAuto.java\n':'';return '';};
   return {serial,http,session,shell,log,file:()=>file};
 }
@@ -138,4 +140,18 @@ linkTest('a build still running after 3 minutes: the team is told to build',asyn
   const {putWifiLink}=await load(),h=hub('U');const http=h.http;
   h.http=async(m,p,b,o)=>p==='/java/build/status'&&h.log.includes('GET /java/build/start')?{status:200,text:'{"completed":false,"running":true,"successful":false,"startTimestamp":101}'}:http(m,p,b,o);
   assert.equal(await putWifiLink(h),'rebuild');assert.ok(!h.log.some(l=>/shell am/.test(l)));
+});
+linkTest('this link already built but the app not restarted: only the restart is left',async()=>{
+  const {putWifiLink}=await load(),h=hub('V',{onHub:true,linkBuilt:true});
+  assert.equal(await putWifiLink(h),true);assert.ok(!h.log.some(l=>/save|build\/start/.test(l)));assert.equal(h.log.at(-1),'shell am force-stop');
+});
+linkTest('an older link answers and this copy was saved over it, never built: left alone',async()=>{
+  const {putWifiLink}=await load(),h=hub('W',{helper:true,version:1,onHub:true});
+  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),SOURCE);assert.ok(!h.log.some(l=>/save|delete|build\/start|shell am/.test(l)));
+});
+linkTest('a build that ran but can’t be followed lets a later read undo it',async()=>{
+  const {putWifiLink}=await load(),h=hub('Y');const http=h.http;let stuck=true;
+  h.http=async(m,p,b,o)=>stuck&&p==='/java/build/status'&&h.log.includes('GET /java/build/start')?{status:200,text:'{"completed":false,"running":true,"successful":false,"startTimestamp":101}'}:http(m,p,b,o);
+  assert.equal(await putWifiLink(h),'rebuild');stuck=false;
+  assert.equal(await putWifiLink(h),true,'the next read sees it built and restarts');
 });

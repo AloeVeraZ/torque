@@ -22,7 +22,8 @@ export async function putWifiLink(c){
   const build=async()=>{let began=NaN;
     for(let i=0;i<2;i++){const r=await c.http('GET','/java/build/start',undefined,{timeout:20000});
       if(r.status===200){started=true;began=Number(r.text.trim());break;}
-      for(let w=0;w<180&&(await status()).running;w++)await sleep(1000);} // another build first
+      for(let w=0;w<180&&(await status()).running;w++)await sleep(1000); // another build first
+      if(!await idle().catch(()=>false))return null;} // and someone may have started an op mode meanwhile
     // Not started, or no start time to tell its status from the last one: leave it as if still building.
     if(!Number.isFinite(began))return null;
     for(let i=0;i<180;i++){await sleep(1000);const s=await status();if(s.completed&&!s.running&&(!Number.isFinite(began)||s.startTimestamp>=began))return !!s.successful;}
@@ -41,9 +42,13 @@ export async function putWifiLink(c){
     return ds.state.opModeState==='stopped'&&ds.state.activeOpMode===STOP_OP_MODE;});
   // Code saved after the last build that worked (the newest OnBotJava.jar) is not built yet, and may not build. A Control Hub's clock
   // starts at 1970 until a Driver Station sets it, so a clock before 2020 or behind the jar, or a file over 2000 days old, can't be told.
-  const unbuilt=async()=>{const jar=(await c.shell('ls -1td /sdcard/FIRST/java/build/jars/*/OnBotJava.jar 2>/dev/null | head -n 1')).trim().replace(/'/g,'');
-    return !!jar&&!!(await c.shell(`j='${jar}'; [ "$(date +%Y)" -lt 2020 ] && echo clock; [ "$(date +%s)" -lt "$(stat -c %Y "$j")" ] && echo clock; `+
-      `find ${SRC} -name '*.java' ! -name TorqueLink.java \\( -newer "$j" -o -mtime +2000 \\) 2>/dev/null | head -n 1`)).trim();};
+  const newer=async names=>{const jar=(await c.shell('ls -1td /sdcard/FIRST/java/build/jars/*/OnBotJava.jar 2>/dev/null | head -n 1')).trim().replace(/'/g,'');
+    if(!jar)return null;
+    return !!(await c.shell(`j='${jar}'; [ "$(date +%Y)" -lt 2020 ] && echo clock; [ "$(date +%s)" -lt "$(stat -c %Y "$j")" ] && echo clock; `+
+      `find ${SRC} -name '*.java' ${names} \\( -newer "$j" -o -mtime +2000 \\) 2>/dev/null | head -n 1`)).trim();};
+  const unbuilt=async()=>!!await newer('! -name TorqueLink.java');
+  // Torque's file is in the last build that worked: only the restart is left.
+  const ours=async()=>await newer('-name TorqueLink.java')===false;
   let wrote=false,built,prior=null,started=false;
   try{
     let version=0;try{version=Number(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque)||0;}catch{}
@@ -56,20 +61,26 @@ export async function putWifiLink(c){
       // that answers (it built, so it isn't what fails), and never under a build or an op mode.
       if(!onHub||version>=1)return;
       if(before.running||!await idle())return void linkTried.delete(c.serial);
-      wrote=true;return await undo();
+      wrote=true;const r=await undo();if(r==='rebuild')linkTried.delete(c.serial);return r;
     }
     // Busy now, or the team's saved code isn't built yet: a later read tries again.
     if(!before.completed||before.running||await unbuilt()||!await idle())return void linkTried.delete(c.serial);
     // A link answers but its file couldn't be read back: never write over what can't be put back. A later read tries again.
     if(version>=1&&!onHub)return void linkTried.delete(c.serial);
-    // Only a link that answered is put back if this goes wrong: a copy that never built is taken off.
-    wrote=true;prior=onHub&&version>=1&&on.text!==linkSource?on.text:null;
-    if(!onHub||on.text!==linkSource)await save(linkSource);
-    // Built even when the file was already there: a copy saved but never built is why the link did not answer.
-    built=await build();
+    const same=onHub&&on.text===linkSource;
+    if(same&&await ours())built=true;
+    else{
+      // A link answers and its older source is gone (this copy was saved over it, never built): leave it rather than risk it.
+      if(same&&version>=1)return;
+      // Only a link that answered is put back if this goes wrong: a copy that never built is taken off.
+      wrote=true;prior=onHub&&version>=1&&!same?on.text:null;
+      if(!same)await save(linkSource);
+      // Built even when the file was already there: a copy saved but never built is why the link did not answer.
+      built=await build();
+    }
     // Still building after 3 minutes, or no start time to follow it by: if it fails the op modes are off, so say to build.
-    if(built===null)return started?'rebuild':void linkTried.delete(c.serial);
-    if(!built)return await undo(prior);
+    if(built===null){linkTried.delete(c.serial);return started?'rebuild':undefined;}
+    if(!built){const r=await undo(prior);if(r==='rebuild')linkTried.delete(c.serial);return r;}
     // Someone may have started an op mode during the build: restart later instead.
     if(!await idle())return void linkTried.delete(c.serial);
     await c.shell('am force-stop com.qualcomm.ftcrobotcontroller; am start -n com.qualcomm.ftcrobotcontroller/org.firstinspires.ftc.robotcontroller.internal.PermissionValidatorWrapper');
@@ -80,7 +91,7 @@ export async function putWifiLink(c){
     // again. Written and not built: put the team's code back as it was, if the hub is still there.
     if(!wrote||built===true)linkTried.delete(c.serial);
     // Once a build ran the team's op modes may be off, so say to build; before that they're untouched and a later read undoes it.
-    else try{const r=await undo(prior);if(r)return r;}catch{if(started)return 'rebuild';}
+    else try{const r=await undo(prior);if(r&&r!=='rebuild')return r;if(r)return linkTried.delete(c.serial),r;}catch{if(started)return linkTried.delete(c.serial),'rebuild';}
     linkTried.delete(c.serial);
   }
 }
