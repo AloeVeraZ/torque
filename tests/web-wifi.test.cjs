@@ -247,6 +247,23 @@ test('a STOP queued behind a send that is still out after 1 s still leaves when 
   assert.deepEqual(bodies(again,m).filter(b=>b.length).map(b=>String.fromCharCode(...b)),['X\n'],'Torque Debug\'s X too (beside its polls)');
 });
 
+test('closing Torque Debug posts its X after a write still going out, and still posts it when that write hangs past 1 s',async t=>{
+  const W=await fresh();let n=0,answer=null;const order=[];
+  fake((u,init)=>{if(n++===0)return reply(200,new Uint8Array());const text=String.fromCharCode(...(init.body||[]));
+    if(!text)return new Promise((_,no)=>init.signal?.addEventListener('abort',()=>no(init.signal.reason)));
+    order.push('start '+text);
+    if(text==='P\n')return new Promise((ok,no)=>{answer=()=>{order.push('end '+text);ok(reply(200,new Uint8Array()));};init.signal?.addEventListener('abort',()=>no(init.signal.reason));});
+    return reply(200,new Uint8Array());});
+  const debug=await W.open('192.168.43.1').tcp(20886);t.after(()=>debug.close());await wait(5);
+  debug.write(new TextEncoder().encode('P\n'));await wait(1);debug.write(new TextEncoder().encode('X\n'));
+  const closing=debug.close();await wait(50);assert.deepEqual(order,['start P\n'],'X waits while P is still going out');
+  answer();await closing;assert.deepEqual(order,['start P\n','end P\n','start X\n'],'then X, after it');
+  n=0;order.length=0;const hung=await W.open('192.168.43.1').tcp(20886);t.after(()=>hung.close());await wait(5);
+  hung.write(new TextEncoder().encode('P\n'));await wait(1);hung.write(new TextEncoder().encode('X\n'));
+  const began=Date.now();await hung.close();
+  assert.deepEqual(order,['start P\n','start X\n'],'a write that never answers holds X 1 s at most');assert.ok(Date.now()-began<1300);
+});
+
 test('a duplicated tab, which copies the station name, is refused while another tab is connected to that robot',async t=>{
   // A Web Lock as the browser keeps it: let go only once the holder's promise has settled, a moment later.
   const held=new Set(),asked=[];

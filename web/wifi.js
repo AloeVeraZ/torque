@@ -102,7 +102,7 @@ function open(host){
       send(bytes){if(closed)return;out.push(bytes);if(leaving)rush();else flush();},
       onPacket(fn){listeners.add(fn);return ()=>listeners.delete(fn);},
       onClose(fn){if(closed)fn();else ends.add(fn);},
-      // What is queued (a STOP) is posted now, so it never waits behind a post still out; only posts on their way are waited for.
+      // The STOP goes now, not behind a long-poll; a packet still out can't start anything after it, so order doesn't matter here.
       async close(){rush();await drained(()=>!closed&&carrying);end();}
     };
   }
@@ -145,7 +145,8 @@ function open(host){
       async write(bytes){if(closed)return false;out.push(bytes);if(leaving)rush();else flush();return true;},
       onData(fn){heard.add(fn);const was=early;early=[];for(const b of was)fn(b);return ()=>heard.delete(fn);},
       onClose(fn){if(closed)fn();else ends.add(fn);},
-      async close(){rush();await drained(()=>!closed&&sending);end();}
+      // In order: X goes after a write still out (a motor power sent after the STOP would move the robot), and at once past 1 s.
+      async close(){await drained(()=>!closed&&(out.length||sending));rush();end();}
     };
   }
   return {kind:'wifi',host,id:'wifi:'+host,http,robocol,tcp};

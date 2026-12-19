@@ -85,6 +85,12 @@ test('a rollback in a full browser takes the new keys out first, so a larger ori
   const browser=quota({'torque-web:configuration-notes':big},big.length+160);
   assert.throws(()=>save.keepTemporary(session,browser),{name:'QuotaExceededError'});
   assert.deepEqual(Object.fromEntries(browser.data),{'torque-web:configuration-notes':big});
+  // A browser library (all): a robots key whose session copy is smaller is written first, so its original only fits back once
+  // every key written after it has gone too.
+  const K='torque-debug-devices',large='x'.repeat(100);
+  const library=quota({[K]:large},K.length+large.length+95);
+  assert.throws(()=>save.keepTemporary(store({[K]:'s','torque-web:a':'y'.repeat(90),'torque-web:b':'z'.repeat(150)}),library,true),{name:'QuotaExceededError'});
+  assert.deepEqual(Object.fromEntries(library.data),{[K]:large},'the original is back, whole');
   // A write that fails changes nothing, so the original stays.
   const tight=store({'torque-web:hub-seen':'false'});
   tight.setItem=()=>{throw new DOMException('Full','QuotaExceededError');};
