@@ -6,8 +6,8 @@ let refreshing,stale=false,updating=false,controlled=!!navigator.serviceWorker?.
 
 // Save, then reload into the build now in control. A failed save keeps this
 // tab and its Update button so nothing is lost.
-// Tabs share one saved copy and the last save wins, so only the tab where Update was pressed waits:
-// the others save and reload at once, and the edit just made there lands last.
+// Tabs share one saved copy and the last save wins. Each tab saves as its page goes away (pagehide in ui/simulation.js), not when
+// reload() is called, so the order isn't ours to pick: a tab with nothing new writes nothing, and that keeps the pressed tab's edit.
 async function reload(pressed=true){
   updating=true;render();
   try{

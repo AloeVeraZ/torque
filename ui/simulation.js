@@ -273,11 +273,14 @@ public class MyAuto implements DeckAutonomous {
     return device?{device:project.sensors.localization==='fused'?'Pinpoint integrated IMU':'OTOS integrated IMU'}:motion?{module:'MotionModule IMU',external:'Separate IMU over I²C'}:{hub:'Control Hub built-in IMU',external:'Separate IMU over I²C'};}
   function keepImuSource(){const sources=imuSources();if(!Object.hasOwn(sources,project.imuSource))project.imuSource=Object.keys(sources)[0];}
   // Everything in a setup (fields with their plans, robot, mechanisms, controller, program and run settings) is saved together.
+  // An idle tab writes only what changed in it, so its stale copy never lands over another tab's newer save (the Update reload).
+  let written='';
   function save(){const note=$('#sim-saved');queueMicrotask(kitCadChanged);recordPlan();keepImuSource();recordRobot();if(project.model)project.needsCad=false;
     try{const entry={id:project.setupId,name:project.setupName,data:snapshot()},i=project.setups.findIndex(s=>s.id===entry.id);if(i<0)project.setups.push(entry);else project.setups[i]=entry;
       if(webBuild&&entry.id===starterSlot)entry.data.demoBuild=webBuild;
       if(unreadable)throw Error('Autosave paused. The original project could not be read.');
-      robotStore.setItem(KEY,JSON.stringify(project));
+      // A store can drop a write without throwing (a linked folder while it is being archived), so only what it holds counts as written.
+      const text=JSON.stringify(project);if(text!==written){robotStore.setItem(KEY,text);written=robotStore.getItem(KEY)===text?text:'';}
       if(browserStore)window.TorqueStorageUI.projectError(null);
       if(note)delete note.dataset.folder;
       if(note&&fileSaveNotes.has(project.setupId)){const state=fileSaveNotes.get(project.setupId);note.textContent=state.message;note.classList.toggle('failed',state.failed);}

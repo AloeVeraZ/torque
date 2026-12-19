@@ -72,7 +72,8 @@ async function check(engine,url){
       await shot(p,'denied-folder');
       await help.getByRole('button',{name:'Try again'}).click();
       await help.waitFor({state:'hidden'});
-      await p.waitForFunction(()=>!document.querySelector('#web-note').textContent);
+      // A cancel returns to the screen with the folder hint (affa58e), not an empty note.
+      await p.waitForFunction(()=>/Your browser won’t let a website use your home folder/.test(document.querySelector('#web-note').textContent));
       await p.click('#web-opt-out');
       const warning=p.getByRole('dialog',{name:'Are you sure?'});
       await warning.waitFor();

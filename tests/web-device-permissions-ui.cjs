@@ -44,6 +44,8 @@ const output=path.resolve(__dirname,'../test-results/web-device-permissions');
       assert.equal(await page.evaluate(k=>window.permissionCalls[k],key),1);
       await click(usb?'#web-retry':'#web-device-access .primary');
       await dialog.waitFor({state:'hidden'});
+      // A closed dialog stays in the page until its close event removes it; two copies would confuse the next read.
+      if(!usb)await dialog.waitFor({state:'detached'});
       await page.waitForFunction(k=>window.permissionCalls[k]===2,key);
     }
     await page.goto(url);await click('#web-browser-store');
