@@ -28,7 +28,7 @@ function bundle(){
 }
 
 const UDP='  1: 0100007F:4E34 00000000:0000 07\n  2: 2B00A8C0:5194 00000000:0000 07\n',TCP_RELAY='  0: 0100007F:5195 00000000:0000 0A 0\n';
-async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast=1}={}){
+async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast=1,userAgent}={}){
   const log=[],sockets=[],stream=chunks=>new ReadableStream({start(c){for(const x of chunks)c.enqueue(x);if(chunks.close!==false)c.close();}});
   let held=false,lockOk=true;const listeners={},page={};
   class DeviceBusyError extends Error {}
@@ -52,7 +52,7 @@ async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast
     leave(name='beforeunload'){let asked=false;page[name]?.({preventDefault(){asked=true;}});return asked;}};
   // fast shortens every timer in usb.js, for the timeouts.
   const context={console,DOMException,addEventListener:(n,fn)=>{page[n]=fn;},setTimeout:(f,ms)=>setTimeout(f,ms/fast),clearTimeout,TextEncoder,TextDecoder,ReadableStream,WritableStream,atob,Uint8Array,
-    navigator:{usb:{addEventListener:(n,fn)=>{listeners[n]=fn;}},
+    navigator:{userAgent,usb:{addEventListener:(n,fn)=>{listeners[n]=fn;}},
       locks:{request(name,opts,cb){assert.equal(name,'torque-usb');assert.equal(opts.ifAvailable,true);
         if(held||!lockOk)return Promise.resolve(cb(null));held=true;return Promise.resolve(cb({name})).finally(()=>{held=false;});}}},
     __tango:{Adb:class {constructor(){return adb;}},AdbDaemonTransport:{authenticate:async()=>{log.push('hello');if(w.helloError)throw w.helloError();if(w.stuck)return new Promise(()=>{});return {close(){}};}},
@@ -275,6 +275,16 @@ usbTest('Access denied from Chrome when another program holds the hub (Windows) 
     await assert.rejects(w.usb.open('HUB1'),e=>e.code==='busy'&&/run adb kill-server in a terminal, then try again\.$/.test(e.message),name);
     assert.equal(w.held,false);
   }
+});
+usbTest('on Windows a refused claim also names the missing USB driver, as a busy hub does elsewhere',async()=>{
+  const userAgent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+  for(const name of ['SecurityError','NetworkError']){
+    const w=await world({userAgent});w.connectError=()=>new DOMException('Access denied.',name);
+    await assert.rejects(w.usb.open('HUB1'),e=>e.code==='busy'&&/^Windows won’t let Chrome use the Control Hub\./.test(e.message)&&/adb kill-server/.test(e.message)&&/SDK Manager \(Google USB Driver\).*press Connect USB\.$/.test(e.message),name);
+    assert.equal(w.held,false);
+  }
+  const w=await world({userAgent,busy:true});
+  await assert.rejects(w.usb.open('HUB1'),e=>e.code==='busy'&&/Google USB Driver/.test(e.message));
 });
 usbTest('a hub that is really gone says to plug it back in; a link that dropped with the hub there says Torque connects again',async()=>{
   const w=await world(),hub=await w.usb.open('HUB1');w.devices=[];

@@ -1,11 +1,8 @@
 // Nothing from the app (including its hardware support) runs on the unsupported page.
 (async () => {
-  const nav=navigator, ua=nav.userAgent;
-  // iPadOS can present the desktop Mac user agent. Its touch points distinguish it.
-  const ios=/iPhone|iPad|iPod/i.test(ua)||(nav.platform==='MacIntel'&&nav.maxTouchPoints>1);
-  const chromium=/\b(?:HeadlessChrome|Chrome|Chromium)\/\d+/.test(ua);
   const title=document.querySelector('#web-title'), note=document.querySelector('#web-note');
-  if(!(chromium||ios&&/AppleWebKit\//.test(ua))||!window.WebAssembly||!window.Worker||!window.structuredClone||!window.HTMLDialogElement){
+  // Any browser with these opens Torque; what it lacks (USB, robot Wi-Fi, folders) says so where it is used.
+  if(!window.WebAssembly||!window.Worker||!window.structuredClone||!window.HTMLDialogElement){
     title.textContent='Open Torque in a supported browser';
     note.textContent='Use a current browser from the list below to open Torque on this device.';
     document.querySelector('#web-browsers').hidden=false;
