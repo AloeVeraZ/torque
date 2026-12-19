@@ -22,13 +22,14 @@ const within=(promise,ms,message)=>{let t;return Promise.race([promise,new Promi
 const join=(a,b)=>{const out=new Uint8Array(a.length+b.length);out.set(a);out.set(b,a.length);return out;};
 // Stations on the hub's relay port 20885 (:5195), connected (01) or queued in the handshake (03), as relayStations in src/robot-link.cjs.
 const relayStations=table=>String(table).split(/\r?\n/).filter(l=>/^\s*\d+:\s+[0-9A-F]+:5195\s+[0-9A-F]+:[0-9A-F]{4}\s+0[13]\s/i.test(l)).length;
-let hub=null,opening=null,dropped=Promise.resolve();
+let hub=null,opening=null,dropped=Promise.resolve(),leaving=false;
 
 async function devices(){return manager?(await manager.getDevices()).filter(d=>isControlHub(d.raw)).map(d=>({serial:d.serial,name:d.raw.productName})):[];}
 // The browser's device picker; it needs a press. Returns the serial, or null when nothing was picked.
 async function choose(){if(!manager)throw fail('unsupported','This browser can\'t use USB devices. Open Torque in Google Chrome or Microsoft Edge.');return (await manager.requestDevice({filters:[{vendorId:0x2207,productId:0x0011}]}))?.serial??null;}
 // Two presses at once share one open; opening another hub first lets go of this one.
-function open(serial){if(hub?.serial===serial){hub.closing=false;return Promise.resolve(hub.carrier);}if(opening?.serial===serial){opening.closing=false;return opening.ready;}
+// While Torque is letting go to reload itself, an open still shares the hub but never cancels the let-go.
+function open(serial){if(hub?.serial===serial){hub.closing=leaving;return Promise.resolve(hub.carrier);}if(opening?.serial===serial){opening.closing=leaving;return opening.ready;}
   // A let-go asked for while it opens is a flag, so a later open of the same hub cancels it.
   const o={serial};o.ready=connect(serial).then(c=>{if(o.closing)close();return c;}).finally(()=>{if(opening===o)opening=null;});opening=o;return o.ready;}
 
@@ -130,11 +131,14 @@ if(manager)navigator.usb.addEventListener('disconnect',e=>{if(hub&&e.device===hu
 
 // Lets go of the hub before Torque reloads itself: work on it finishes (at most ms), then ADB closes in order, so no packet is cut in half.
 async function release(ms=15000){
-  if(opening){opening.closing=true;await opening.ready.catch(()=>{});}
-  const h=hub;if(!h)return;h.closing=true;if(!h.busy)drop(h);
-  for(const end=Date.now()+ms;!h.dropping&&Date.now()<end;)await new Promise(r=>setTimeout(r,50));
-  await within(h.dropping||Promise.resolve(),2500,'').catch(()=>{});}
+  leaving=true;const end=Date.now()+ms;
+  // If the reload doesn't happen (it failed, or was cancelled), the page keeps its hub as before.
+  setTimeout(()=>{leaving=false;},ms+5000);
+  if(opening){opening.closing=true;await within(opening.ready,ms,'').catch(()=>{});}
+  const h=hub;if(h){h.closing=true;if(!h.busy)drop(h);
+    while(!h.dropping&&Date.now()<end)await new Promise(r=>setTimeout(r,50));}
+  await within(dropped,2500,'').catch(()=>{});}
 // Leaving mid-write cuts an ADB packet in half, and the hub ignores every later hello until a USB reset or a replug: ask first.
-globalThis.addEventListener?.('beforeunload',e=>{if(hub?.busy){e.preventDefault();e.returnValue=true;}});
+globalThis.addEventListener?.('beforeunload',e=>{if(hub?.busy&&!leaving){e.preventDefault();e.returnValue=true;}});
 export const TorqueUsb={supported:!!manager,devices,choose,open,close,release,current:()=>hub?.carrier??null};
 globalThis.TorqueUsb=TorqueUsb;

@@ -205,3 +205,7 @@ usbTest('letting go before a reload waits for work on the hub, then closes it',a
   const w=await world();const c=await w.usb.open('HUB1');let done=false;
   const work=c.shell('ls').then(()=>{done=true;});await w.usb.release();assert.ok(done,'the read finished first');assert.equal(w.held,false);await work;
 });
+usbTest('a read during the let-go doesn’t keep the hub',async()=>{
+  const w=await world();const c=await w.usb.open('HUB1');const work=c.shell('ls');const going=w.usb.release(2000);
+  await w.usb.open('HUB1');await work;await going;assert.equal(w.held,false);
+});
