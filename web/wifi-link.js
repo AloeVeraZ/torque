@@ -14,6 +14,7 @@ export async function putWifiLink(c){
   const form=text=>encodeURIComponent(text).replace(/[!'()*]/g,ch=>'%'+ch.charCodeAt(0).toString(16)); // as formEncode in src/robot-link.cjs
   const status=async()=>JSON.parse(await get('/java/build/status'));
   const idle=()=>Wire.session(c,async({ds,until})=>{await until(s=>s.opModes.length>0,4000,'').catch(()=>{});return ds.state.opModeState==='stopped'&&ds.state.activeOpMode===STOP_OP_MODE;});
+  let wrote=false;
   try{
     try{if(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque>=1)return;}catch{}
     const before=await status();
@@ -23,7 +24,7 @@ export async function putWifiLink(c){
     if(!before.completed||before.running||!await idle())return void linkTried.delete(c.serial);
     const on=await c.http('GET','/java/file/get?f=/src/TorqueLink.java',undefined,{timeout:20000}).catch(()=>null);
     if(on?.status!==200||on.text!==linkSource){
-      await post('/java/file/save?f=/src/TorqueLink.java','data='+form(linkSource));
+      wrote=true;await post('/java/file/save?f=/src/TorqueLink.java','data='+form(linkSource));
       const build=async()=>{const began=Number((await get('/java/build/start')).trim());
         for(let i=0;i<180;i++){await new Promise(r=>setTimeout(r,1000));const s=await status();if(s.completed&&!s.running&&s.startTimestamp>=began)return s.successful;}
         return false;};
@@ -33,6 +34,10 @@ export async function putWifiLink(c){
     if(!await idle())return void linkTried.delete(c.serial);
     await c.shell('am force-stop com.qualcomm.ftcrobotcontroller; am start -n com.qualcomm.ftcrobotcontroller/org.firstinspires.ftc.robotcontroller.internal.PermissionValidatorWrapper');
     return true;
-  }catch(e){console.warn('Torque could not put its Wi-Fi link on the robot:',e.message);}
+  }catch(e){
+    // Nothing written yet (the Robot Controller app still starting, say): a later read tries again.
+    if(!wrote)linkTried.delete(c.serial);
+    console.warn('Torque could not put its Wi-Fi link on the robot:',e.message);
+  }
   return false;
 }

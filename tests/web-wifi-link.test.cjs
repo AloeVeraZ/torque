@@ -24,7 +24,7 @@ function hub(serial,{helper=false,teamFails=false,running=[false],buildOk=[true]
     if(p.startsWith('/java/file/save')){file=decodeURIComponent(body.slice(5));return {status:200,text:'{}'};}
     if(p==='/java/file/delete'){file=null;return {status:200,text:'{"success":"true"}'};}
     return {status:404,text:''};};
-  const session=async task=>{const r=running[Math.min(idle++,running.length-1)];
+  const session=async task=>{const r=running[Math.min(idle++,running.length-1)];if(r==='down')throw Error('The robot did not answer.');
     return task({ds:{state:{opModeState:r?'running':'stopped',activeOpMode:r?'TeamAuto':'$Stop$Robot$'}},until:async()=>{}});};
   return {serial,http,session,shell:async cmd=>{log.push('shell '+cmd.split(' ')[0]+' '+cmd.split(' ')[1]);return '';},log,file:()=>file};
 }
@@ -63,4 +63,9 @@ linkTest('a build that fails takes the file off and builds again, so the team’
   const {putWifiLink}=await load(),h=hub('F',{buildOk:[false,true]});
   assert.notEqual(await putWifiLink(h),true);
   assert.equal(h.file(),null);assert.equal(h.log.filter(l=>/build\/start/.test(l)).length,2);assert.ok(!h.log.some(l=>/^shell/.test(l)));
+});
+linkTest('the Robot Controller app not answering yet: nothing is written, and a later read tries again',async()=>{
+  const {putWifiLink}=await load(),h=hub('G',{running:['down',false,false]});
+  assert.equal(await putWifiLink(h),false);assert.ok(!h.log.some(l=>/save|build\/start|shell/.test(l)));
+  assert.equal(await putWifiLink(h),true);
 });
