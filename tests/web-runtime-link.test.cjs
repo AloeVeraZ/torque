@@ -114,7 +114,7 @@ linkTest('tuning sync checks the active configuration and stages its write',asyn
   assert.deepEqual(plain(await w.link('tuning-read',t)),{record:null});
   const run={id:'r',at:'2026-12-01T00:00:00.000Z',source:'control-hub',session:'x',checks:[]};
   await assert.rejects(w.link('tuning-write',{...t,record:{config,runs:[{...run,source:'simulation'}]}}),/Only measured Control Hub runs/);
-  await assert.rejects(w.link('tuning-read',{...t,serial:'OTHER'}),/expected Control Hub/);
+  await assert.rejects(w.link('tuning-read',{...t,serial:'OTHER'}),/belong to Control Hub OTHER, and a different Control Hub is plugged in/);
   await assert.rejects(w.link('tuning-read',{...t,config:'Arm-0'}),/active configuration changed/);
   assert.ok(!w.log.some(l=>l.startsWith('push')),'nothing written on a refused sync');
   await w.link('tuning-write',{...t,record:{config,runs:[run]}});

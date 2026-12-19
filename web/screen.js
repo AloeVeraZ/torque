@@ -19,11 +19,12 @@ function showUSB(device,message,code){
   dialog.querySelector('p').textContent=message;
   const help=$('#web-usb-permission');
   askAgain=code==='blocked';
-  help.hidden=!askAgain&&code!=='usb';
+  // Chrome's settings are the cause only when it blocked USB: a hub that didn't answer or went away needs the cable, not settings.
+  help.hidden=!askAgain;
   const canAsk=!help.hidden&&permissionSteps(help,'usb');
   $('#web-release').hidden=code!=='busy';
-  $('#web-retry').hidden=!canAsk&&!['busy','tab','usb','missing','rc','disconnected'].includes(code);
-  $('#web-choose').hidden=!device&&!code;
+  $('#web-retry').hidden=!canAsk&&!['busy','tab','usb','missing','rc','disconnected','unanswered'].includes(code);
+  $('#web-choose').hidden=!device&&!code||code==='blocked'&&!canAsk;
   if(!dialog.open)dialog.showModal();
 }
 let inspecting=false;
@@ -48,7 +49,9 @@ export async function inspectUSB(reuse=true){
     showUSB({serial,model,os,android,rc:/^versionName=(\S+)/m.exec(pkg.join('\n'))?.[1]||''},'Connected. Setup and Calibrate use this Control Hub over USB now.');
   }catch(e){
     const blocked=['SecurityError','NotAllowedError'].includes(e.name);
-    showUSB(null,blocked?'Torque could not use USB. Check USB permissions for this site.':e.message,blocked?'blocked':e.code||'usb');
+    // A read that failed after the hub let go of this browser is a disconnect, not a permission problem.
+    const gone=!blocked&&!e.code&&!TorqueUsb.current();
+    showUSB(null,blocked?'Torque could not use USB. Check USB permissions for this site.':gone?'The Control Hub disconnected. Plug it back in with USB-C, then press Try again.':e.message,blocked?'blocked':gone?'disconnected':e.code||'usb');
   }finally{
     inspecting=false;
     for(const id of ['#web-choose','#web-retry'])$(id).disabled=false;

@@ -2457,7 +2457,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       // Over Wi-Fi a first try often fails for a moment: just after Drive let go of the robot, the robot still holds that Driver Station for a few
       // seconds. It is asked again at the next look (every 3 s) instead of the page staying on the simulated hub until the network changes.
       else if(conn.host!=='usb'){setupTried=null;setupPlug(`Connected to the robot over Wi-Fi. Reading it… (${e.message})`,true);}
-      else setupPlug(`Could not read the Control Hub. ${e.message}`,false);}
+      // Setup's own button reads again; Connect USB elsewhere opens the hub but doesn't read it for Setup.
+      else setupPlug(`Could not read the Control Hub. ${e.message.replace(/press Connect USB( again)?\.$/,'press Check again.')}`,false);}
     finally{if(gen===setupGen){setupFree();setupRender();}}}
   // Scan: what answers on the robot now, as Configure Robot's Scan does. It adds what it found to the hubs Setup uses.
   // What Scan has so far: the hubs the robot has open at once, then each answer from the cable. Setup only takes new hubs when the list changes.

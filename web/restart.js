@@ -98,6 +98,7 @@ async function reset(workspace){
     throw e;
   }finally{removeEventListener('beforeunload',guard);}
   const finished=new Promise(resolve=>addEventListener('pagehide',()=>resolve(),{once:true}));
+  await window.TorqueUsb?.release();
   location.reload();
   return finished;
 }
