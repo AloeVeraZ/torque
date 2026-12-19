@@ -32,7 +32,7 @@ async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast
   const log=[],sockets=[],stream=chunks=>new ReadableStream({start(c){for(const x of chunks)c.enqueue(x);if(chunks.close!==false)c.close();}});
   let held=false,lockOk=true;const listeners={};
   class DeviceBusyError extends Error {}
-  const raw={productName:'Control Hub v1.0',vendorId:0x2207,productId:0x0011,async close(){log.push('raw.close');}};
+  const raw={productName:'Control Hub v1.0',vendorId:0x2207,productId:0x0011,async close(){log.push('raw.close');},async reset(){log.push('reset');w.stuck=0;}};
   const hub={serial:'HUB1',raw,async connect(){log.push('connect');if(w.busy)throw new DeviceBusyError();return {};}};
   const phone={serial:'PHONE',raw:{productName:'Pixel 8',vendorId:0x18d1,productId:1},async connect(){log.push('connect phone');}};
   const adb={
@@ -53,7 +53,7 @@ async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast
     navigator:{usb:{addEventListener:(n,fn)=>{listeners[n]=fn;}},
       locks:{request(name,opts,cb){assert.equal(name,'torque-usb');assert.equal(opts.ifAvailable,true);
         if(held||!lockOk)return Promise.resolve(cb(null));held=true;return Promise.resolve(cb({name})).finally(()=>{held=false;});}}},
-    __tango:{Adb:class {constructor(){return adb;}},AdbDaemonTransport:{authenticate:async()=>({close(){}})},
+    __tango:{Adb:class {constructor(){return adb;}},AdbDaemonTransport:{authenticate:async()=>{log.push('hello');if(w.stuck)return new Promise(()=>{});return {close(){}};}},
       AdbDaemonWebUsbDevice:{DeviceBusyError},AdbWebCredentialStore:class {},
       AdbDaemonWebUsbDeviceManager:{BROWSER:{getDevices:async()=>w.devices??[phone,hub],requestDevice:async o=>{w.asked=o;return hub;}}}}};
   w.usb=vm.runInNewContext(await bundle()+';api',context).TorqueUsb;
@@ -186,4 +186,22 @@ usbTest('a let-go asked for while the hub opens is cancelled by a later open of 
 usbTest('a let-go asked for while the hub opens happens once it has opened',async()=>{
   const w=await world();const opened=w.usb.open('HUB1');assert.equal(w.usb.close(),true);const c=await opened;
   await assert.rejects(c.shell('ls'),e=>e.code==='disconnected');
+});
+usbTest('a hub left waiting on half a packet is reset and let in',async()=>{
+  const w=await world({fast:20});w.stuck=1;
+  const c=await w.usb.open('HUB1');assert.deepEqual(w.log.filter(l=>/hello|reset/.test(l)),['hello','reset','hello']);
+  assert.equal(await c.shell('ls'),'');
+});
+usbTest('a hub that still doesn’t answer after the reset says to plug it in again, without permission steps',async()=>{
+  const w=await world({fast:200});w.stuck=1;w.raw.reset=async()=>{w.log.push('reset');};
+  await assert.rejects(w.usb.open('HUB1'),e=>e.code==='unanswered'&&/Unplug the USB-C cable/.test(e.message));
+  assert.equal(w.held,false,'lets go of the hub');
+});
+usbTest('where Chrome can’t reset a hub (Windows), a stuck hub says to plug it in again without a long wait',async()=>{
+  const w=await world({fast:200});w.stuck=1;w.raw.reset=async()=>{w.log.push('reset');throw Object.assign(Error('reset'),{name:'NetworkError'});};
+  await assert.rejects(w.usb.open('HUB1'),e=>e.code==='unanswered'&&!/reset/.test(e.message)&&/Unplug the USB-C cable/.test(e.message));
+});
+usbTest('letting go before a reload waits for work on the hub, then closes it',async()=>{
+  const w=await world();const c=await w.usb.open('HUB1');let done=false;
+  const work=c.shell('ls').then(()=>{done=true;});await w.usb.release();assert.ok(done,'the read finished first');assert.equal(w.held,false);await work;
 });

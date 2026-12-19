@@ -109,6 +109,7 @@ function mount(){
     try{
       await current?.flush();
       sessionStorage.setItem(switching,'1');
+      await window.TorqueUsb?.release();
       location.reload();
     }catch(e){if(!lastState?.error)window.toast?.(message(e));}
   };

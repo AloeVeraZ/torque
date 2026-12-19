@@ -199,7 +199,7 @@ async function tuning(action,data){
   // A slower earlier write must not replace a later completed phase.
   const job=(tuningJobs.get(key)||Promise.resolve()).catch(()=>{}).then(()=>hold(async()=>{
     const c=await carrier('usb',serial);
-    if(c.serial!==serial)throw Error('The expected Control Hub is not connected and authorized over USB.');
+    if(c.serial!==serial)throw Error(`These tuning checks belong to Control Hub ${serial}, and a different Control Hub is plugged in. Plug in Control Hub ${serial} with USB-C, then try again.`);
     const active=await readUsb(c,config.slice(0,config.lastIndexOf('-'))),name=active.active?.name,xml=active.files?.[name];
     if(active.active?.guessed||!xml||name+'-'+window.DeckTune.hash(xml)!==config)throw Error('The active configuration changed. Refresh the Control Hub configuration before syncing.');
     if(action==='tuning-read'){

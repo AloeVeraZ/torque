@@ -15,6 +15,7 @@ async function reload(pressed=true){
     // shortcut: waits out Setup's 300 ms autosave (ui/simulation.js); expose its saveNow if that delay grows.
     if(pressed)await new Promise(resolve=>setTimeout(resolve,400));
     while(window.TorqueWorkspace?.dirty)await window.TorqueWorkspace.flush();
+    await window.TorqueUsb?.release();
     location.reload();
   }catch{
     stale=true;updating=false;render();
