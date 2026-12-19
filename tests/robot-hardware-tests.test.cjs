@@ -156,3 +156,13 @@ test('a stationary, sideways or backwards pose cannot pass a forward estimate',(
   for(const x of [0,-5,.1])assert.equal(review({x,y:.2,h:0}).state,'incomplete');
   assert.equal(review({x:4,y:.2,h:0}).state,'done');
 });
+
+test('why a hardware check is off is the full-size block above its button, not a hover tip only',()=>{
+  const was=globalThis.DeckChassisOdometry;globalThis.DeckChassisOdometry={steps:()=>[]};
+  try{let blocked=true;const box={innerHTML:'',ownerDocument:{activeElement:null},contains:()=>false,addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]};
+    const ui=H.create({box,host:{view:()=>'manual',blocked:()=>blocked,project:()=>({robot:{},sensors:{localization:'encoders'}}),source:()=>'control-hub',debug:()=>({running:()=>true}),targetKey:()=>'x',tuningPlan:()=>({steps:[]})}});
+    ui.refresh();const say='<div class="notice warn cal-wait"><p>Finish or stop the current check first.</p></div>';
+    assert.ok(box.innerHTML.includes(say+'<button type="button" class="secondary" data-hardware-guided="" disabled data-disabled-reason="Finish or stop the current check first.">'),'above Guided drive');
+    assert.match(box.innerHTML,/cal-wait"><p>Finish or stop the current check first\.<\/p><\/div>\s*<div class="button-row"><button[^>]*data-hardware-run="imu-orientation" disabled/,'above Start recording');
+    blocked=false;ui.refresh();assert.doesNotMatch(box.innerHTML,/Finish or stop the current check first/,'nothing running: no block');
+  }finally{globalThis.DeckChassisOdometry=was;}});

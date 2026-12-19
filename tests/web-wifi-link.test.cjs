@@ -13,7 +13,7 @@ function bundle(){
 }
 const SOURCE=fs.readFileSync(path.join(__dirname,'../src/onbot/TorqueLink.java'),'utf8');
 // A hub's web server and shell as OnBot Java and the Robot Controller app answer them.
-function hub(serial,{helper=false,version=2,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0,startRefused=0,linkBuilt=false}={}){
+function hub(serial,{helper=false,version=3,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0,startRefused=0,linkBuilt=false}={}){
   const log=[];let builds=0,idle=0,file=onHub?SOURCE:null,built=linkBuilt;
   const status=()=>({completed:true,running:false,successful:teamFails?false:true,startTimestamp:builds?100+builds:teamFails?5:-1});
   const http=async(method,p,body)=>{log.push(method+' '+p.split('?')[0]);
@@ -163,4 +163,24 @@ linkTest('no build ran after the save: the older link’s source goes back',asyn
 linkTest('no build ran after the save of a new link: the copy is taken off again',async()=>{
   const {putWifiLink}=await load(),h=hub('AA',{startRefused:9});
   assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),null);
+});
+linkTest('still() false before the save: nothing is written, and a later read tries again',async()=>{
+  const {putWifiLink}=await load(),h=hub('S1');
+  assert.equal(await putWifiLink(h,{still:()=>false}),undefined);assert.equal(h.file(),null);
+  assert.ok(!h.log.some(l=>/save|delete|build\/start|shell am/.test(l)));
+  assert.equal(await putWifiLink(h),true,'tried again');
+});
+linkTest('still() false once the file is saved: no build, the file is taken off again',async()=>{
+  const {putWifiLink}=await load(),h=hub('S2');let asks=0;
+  assert.equal(await putWifiLink(h,{still:()=>++asks<2}),undefined);assert.equal(h.file(),null);
+  assert.ok(h.log.includes('POST /java/file/save')&&!h.log.some(l=>/build\/start|shell am/.test(l)));
+  assert.equal(await putWifiLink(h),true,'tried again');
+});
+linkTest('still() false just before the restart: no restart, and a later read only restarts',async()=>{
+  const {putWifiLink}=await load(),h=hub('S3');let asks=0;
+  assert.equal(await putWifiLink(h,{still:()=>++asks<3}),undefined);assert.equal(h.file(),SOURCE,'built and left on');
+  assert.ok(!h.log.some(l=>/shell am/.test(l)),'never restarted');
+  const builds=h.log.filter(l=>l==='GET /java/build/start').length;
+  assert.equal(await putWifiLink(h),true);assert.equal(h.log.filter(l=>l==='GET /java/build/start').length,builds,'no second build');
+  assert.equal(h.log.at(-1),'shell am force-stop');
 });

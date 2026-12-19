@@ -261,6 +261,27 @@ test('Update turns red only for a waiting build, saves before reloading and ever
   assert.equal(location.reloads,1);assert.equal(flushes,2);
 });
 
+test('a tab using a robot waits for its student, and Update stops the robot before letting go of the hub',async()=>{
+  const {offline,notes,navigator,window,location}=browser();
+  const settle=()=>new Promise(resolve=>setTimeout(resolve,450));
+  const button=notes['#web-update']={};
+  await offline.start();
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
+  // Another tab's update never reloads this one while its Driver Station or Torque Debug is open.
+  window.TorqueRobotBusy=()=>true;
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
+  assert.equal(location.reloads,0);assert.equal(button.ariaLabel,'Update');
+  const order=[];
+  window.TorqueUsb={async release(){order.push('release');}};
+  // A stop that fails keeps the tab and its button instead of reloading.
+  window.TorqueLeaving=async()=>{throw Error('Stop failed');};
+  button.onclick();await settle();
+  assert.equal(location.reloads,0);assert.equal(button.disabled,false);assert.deepEqual(order,[]);
+  window.TorqueLeaving=async()=>{order.push('stop');};
+  button.onclick();await settle();
+  assert.deepEqual(order,['stop','release']);assert.equal(location.reloads,1);
+});
+
 test('an offline registration error can still validate the previous worker for this site only',async()=>{
   for(const same of [true,false]){
     const {navigator,registration,offline,notes}=browser();

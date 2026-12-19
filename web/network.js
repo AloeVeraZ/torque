@@ -57,8 +57,11 @@ export function setupNetwork({robots, open}) {
         await navigator.clipboard.writeText(robot.ssid);
         message = 'Wi-Fi name copied.';
       } else {
-        await open({id:robot.id});
-        message = 'Robot address opened in a new tab.';
+        const opened = await open({id:robot.id});
+        // An FTC robot opens in Drive's Driver Station, not in a tab.
+        if (robot.kind !== 'ftc') message = 'Robot address opened in a new tab.';
+        else if (opened?.opened === false) message = opened.error || 'Torque could not open the Driver Station. Go to Drive to see why.';
+        else message = 'Opening the Driver Station in Drive.';
       }
     } catch (error) {
       message = button === copy ? 'Could not copy. Choose ' + robot.ssid + ' in your Wi-Fi settings.' :

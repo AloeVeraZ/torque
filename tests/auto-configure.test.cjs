@@ -139,7 +139,14 @@ test('Setup groups Debug with its tools, Calibrate has its own steps and Debug l
   const src=fs.readFileSync(path.join(__dirname,'../ui/simulation.js'),'utf8');
   // Export: Autonomous and TeleOp, numbered. Each has two sub-tabs: Send to robot (Controls and sending on TeleOp), then Save to a file.
   assert.deepEqual([...src.matchAll(/flowStep_\('export-tab-(\w+)','([\w-]+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]),[['auto',1,'Autonomous'],['teleop',2,'TeleOp']]);
-  assert.match(src,/exportSubs\('auto','Autonomous',\[\['send',api\.web\?'Review route':'Send to robot'\],\['files','Save to a file'\]\]\)/);assert.match(src,/exportSubs\('teleop','TeleOp',\[\['controls',api\.web\?'Controls and code':'Controls and sending'\],\['files','Save to a file'\]\]\)/);
+  assert.match(src,/exportSubs\('auto','Autonomous',\[\['send','Send to robot'\],\['files','Save to a file'\]\]\)/);assert.match(src,/exportSubs\('teleop','TeleOp',\[\['controls','Controls and sending'\],\['files','Save to a file'\]\]\)/);
+  // The website sends to a Control Hub as the desktop does; only a MotionModule there keeps the save-only words.
+  assert.match(src,/function webSaveOnly\(\)\{return !!api\.web&&project\.controller!=='ftc';\}/);assert.match(src,/saveOnly\?'Review route':'Send to robot'/);assert.match(src,/saveOnly\?'Controls and code':'Controls and sending'/);assert.match(src,/DeckAutoTab\.create\(\{get web\(\)\{return webSaveOnly\(\);\}/);assert.match(src,/DeckTeleopTab\.create\(\{get web\(\)\{return webSaveOnly\(\);\}/);
+  // A browser that can never connect says why in Calibrate's gate and on the motor check, with no Connect robot (runtime's usb.unsupported).
+  assert.match(src,/function browserCant\(\)\{const u=link\.usb\?\.unsupported\?link\.usb:hubLive\?\.status\?\.unsupported\?hubLive\.status:null;return u\?\.message\|\|'';\}/);
+  assert.match(src,/cant=offline&&ftc\?browserCant\(\):''/);assert.match(src,/const text=cant\|\|\(/);assert.match(src,/setHidden\(\$\('#cal-reconnect'\),!offline\|\|api\.web&&!ftc\|\|!!cant\)/);assert.match(src,/off:\(\)=>[^\n]*\?browserCant\(\)\|\|'Connect to the robot first/);
+  // While Torque puts its Wi-Fi link on the robot, Torque Debug's banner says so rather than that it is starting.
+  assert.match(src,/if\(want&&!live\)\{if\(hubLive\?\.linking\)text='Torque is putting its Wi-Fi link on this robot first\. Torque Debug starts when that is done, in about a minute\.';\n\s*else if\(failed&&!doing\)/);assert.match(src,/if\(saveOnly\)say=[^\n]*\n\s*else if\(browserCant\(\)\)say=browserCant\(\);/);
   // Calibrate separates automatic and manual procedures. Setup lists Debug with the optional tools.
   const calBar=src.slice(src.indexOf('const calFlow='),src.indexOf('`;',src.indexOf('const calFlow='))),setupBar=src.slice(src.indexOf('const setupFlow='),src.indexOf('`;',src.indexOf('const setupFlow=')));
   assert.deepEqual([...calBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['imucal','fieldcam'],'Robot and Field are Calibrate\u2019s tools');
@@ -203,4 +210,18 @@ test('wiring notes read over the cable come back over Wi-Fi, where the robot sen
   const wifi=L.notesThrough({source:'wifi',deviceName:'FTC-1',files:{robot:XML,other:XML}},store);assert.deepEqual(R.notesOf(wifi.files.robot),{left:{gear:'13.7:1'}});assert.equal(wifi.files.other,XML,'none known: as it came');
   const e=E.load('robot',wifi.files.robot,null);assert.equal(e.devices[0].gear,'13.7:1','Configure shows them');assert.deepEqual(R.notesOf(E.xmlOf(e)),{left:{gear:'13.7:1'}},'and Save keeps them');
   assert.equal(L.notesThrough({source:'wifi',files:{robot:XML}},store).files.robot,XML,'no name for the robot: nothing to go by');store.set('FTC-1','robot',{});assert.equal(L.notesThrough({source:'wifi',deviceName:'FTC-1',files:{robot:XML}},store).files.robot,XML,'cleared by a save');
+});
+
+test('a reason a robot action is blocked is drawn in the full-size block (.notice.warn.cal-wait), not as small hint text',()=>{
+  const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../ui/simulation.js'),'utf8');
+  // Calibrate's and Setup → Debug's gates: the sentence goes into the block's own <p>, which a textContent on the gate would wipe.
+  assert.match(src,/<div id="cal-gate" class="cal-gate" role="status" hidden><div class="notice warn cal-wait"><p><\/p><\/div>/);
+  assert.match(src,/<div id="rs-debug-gate" class="cal-gate" role="status" hidden><div class="notice warn cal-wait"><p><\/p><\/div><\/div>/);
+  assert.equal((src.match(/const say=g\.querySelector\('\.cal-wait>p'\);if\(say\.textContent!==text\)say\.textContent=text;/g)||[]).length,2);assert.doesNotMatch(src,/g\.firstChild\.textContent=text/);
+  // A preset's locked electronics, and no robot for Setup's configurations.
+  assert.match(src,/\$\{locked\?`<div class="notice warn cal-wait"><p>\$\{esc\(LOCKED_SAY\(\)\)\}<\/p><\/div>`:'<p class="hint">Assign ports in Setup → Configure\.<\/p>'\}/);
+  assert.match(src,/'<div class="notice warn cal-wait"><p>Connect to the robot to see its configurations\.<\/p><\/div>'/);
+  // Export's line says why Send to robot is off as the block, and is a plain line once a robot is connected.
+  assert.match(src,/<div id="export-link" class="notice export-link" role="status"><p><\/p><\/div>/);
+  assert.match(src,/const off=!say\.startsWith\('Connected to'\);el\.classList\.toggle\('warn',off\);el\.classList\.toggle\('cal-wait',off\);/);
 });

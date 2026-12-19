@@ -440,6 +440,8 @@
       }
       return live;
     };
+    // Why a section's button is off is said above it in the full-size block; the button keeps it as its own reason too.
+    const wait=reason=>reason?`<div class="notice warn cal-wait"><p>${esc(reason)}</p></div>`:'';
     const button=(attr,id,label,reason='',primary=false)=>`<button type="button" class="${primary?'primary':'secondary'}" data-hardware-${attr}="${esc(id)}"${reason?` disabled data-disabled-reason="${esc(reason)}"`:''}>${esc(label)}</button>`;
     function sensors(project,source){
       return globalThis.DeckChassisOdometry.steps(project,{...host.evidence?.(),source});
@@ -470,11 +472,11 @@
         const procedures=availableProcedures(),chosen=procedures.find(r=>r.id===optional)||procedures.find(r=>r.ready)||procedures[0];
         next+=`<section><h2>Check wheel directions</h2>
           <p>Use Guided drive if the sensors couldn’t identify a wheel or you need to test the motors on a stand.</p>
-          ${button('guided','','Guided drive',unavailable)}</section>
+          ${wait(unavailable)}${button('guided','','Guided drive',unavailable)}</section>
           <section data-hardware-view="manual" data-hardware-diagnostics>
           <h2>Verify a turn by hand</h2>
           <p>Keep the robot flat. Start recording, turn it left about 90° by hand, then select Finish the turn. Torque saves the axis and sign and compares them with Setup.</p>
-          ${blocked[id]&&!active?`<p class="hint">${esc(blocked[id])}</p>`:''}
+          ${active?'':wait(unavailable||blocked[id])}
           <div class="button-row">${active?button('finish',id,'Finish the turn',false,true)+button('stop',id,'Stop'):
             button('run',id,'Start recording',unavailable||blocked[id],true)}</div>
           <p role="status" data-hardware-status>${esc(active?.text||(noticeTarget===host.targetKey()?notice:''))}</p>
@@ -483,11 +485,11 @@
           </section>
           ${installed.length?`<section data-hardware-sensors><h2>Measure absolute distance and angle</h2>
             <p>Mark the starting position. Follow each move, then enter the measured angle or distance with its sign. Review the difference before applying changes.</p>
-            ${[...new Set(installed.map(s=>s.blocked).filter(Boolean))].map(reason=>`<p class="hint">${esc(reason)}</p>`).join('')}
+            ${unavailable||source==='disconnected'?wait(unavailable||sensorIssue):[...new Set(installed.map(s=>s.blocked).filter(Boolean))].map(wait).join('')}
             ${button('sensors-run','','Check against marks',unavailable||sensorIssue)}</section>`:''}
           <section data-hardware-advanced><h2>Floor measurements and external tuners</h2>
           ${chosen?`<label>Procedure<select data-hardware-procedure${inUse?' disabled':''}>${procedures.map(r=>`<option value="${esc(r.id)}"${r===chosen?' selected':''}>${esc(r.title)}</option>`).join('')}</select></label>
-          <p class="hint">${esc(chosen.reason||chosen.detail||'')}</p>${button('optional',chosen.id,'Open procedure',busy||chosen.reason)}`:'<p class="hint">No measured procedures are available for this setup.</p>'}</section>`;
+          ${busy||chosen.reason?wait(busy||chosen.reason):`<p class="hint">${esc(chosen.detail||'')}</p>`}${button('optional',chosen.id,'Open procedure',busy||chosen.reason)}`:'<p class="hint">No measured procedures are available for this setup.</p>'}</section>`;
       }
       if(markup===next)return;
       const focus=box.ownerDocument.activeElement;

@@ -1,0 +1,212 @@
+'use strict';
+require('./no-robot.cjs');
+// web/station.js and web/station-host.js with fake carriers, a fake frame and a fake page: nothing here reaches a robot.
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const root=path.join(__dirname,'..');
+const source=fs.readFileSync(path.join(root,'web/station.js'),'utf8').replace("import Wire from '../ui/ftc/robot-wire.js';",'const Wire=globalThis.__wire;');
+const load=()=>import('data:text/javascript,'+encodeURIComponent(source+'\n//'+Math.random()));
+const tick=ms=>new Promise(r=>setTimeout(r,ms));
+
+function link(){const l={sent:[],heard:new Set(),closes:new Set(),closed:0,
+  send:b=>l.sent.push(b),onPacket(fn){l.heard.add(fn);return()=>l.heard.delete(fn);},onClose(fn){l.closes.add(fn);},
+  async close(){l.closed++;},end(){for(const fn of [...l.closes])fn();},hear(b){for(const fn of [...l.heard])fn(b);}};return l;}
+function carrier(kind='wifi',{fail=null}={}){const c={kind,host:kind==='usb'?'usb':'10.0.0.5',id:kind==='usb'?'usb:HUB1':'wifi:10.0.0.5',serial:kind==='usb'?'HUB1':undefined,
+  links:[],fail,async robocol(){if(c.fail)throw Error(c.fail);const l=link();c.links.push(l);return l;},
+  async http(method,p){c.asked=(c.asked||[]).concat(method+' '+p);return {status:200,text:''};}};return c;}
+function world(){
+  const log=[],events={},docEvents={};
+  const frameWindow={focus(){},location:{reload(){log.push('reload');}},deckShutdown(){log.push('shutdown');}};
+  const doc={hidden:false,fullscreenElement:null,baseURI:'https://example.test/torque/',exitFullscreen:async()=>{log.push('exit fullscreen');doc.fullscreenElement=null;},
+    addEventListener:(t,fn)=>{docEvents[t]=fn;},
+    createElement(){const f={attrs:{},hidden:false,contentWindow:frameWindow,setAttribute(k,v){f.attrs[k]=v;},addEventListener(t,fn){f['on'+t]=fn;},
+      focus(){log.push('focus');},remove(){log.push('removed');f.gone=true;}};return f;}};
+  const win={addEventListener:(t,fn)=>{events[t]=fn;}};globalThis.document=doc;globalThis.window=win;
+  const leaving=[];globalThis.TorqueUsb={onLeave:fn=>{leaving.push(fn);return()=>{};}};
+  const mounted=[],mount={ownerDocument:doc,append:f=>mounted.push(f)},notes=new Map();
+  const w={log,doc,win,mounted,events,docEvents,frameWindow,leaving,renders:0,tabs:[],pages:[],downloads:[],carriers:[],
+    env:{mount:()=>mount,render:()=>w.renders++,navigate:p=>w.pages.push(p),openTab:a=>w.tabs.push(a),download:(n,c)=>{w.downloads.push([n,c]);return n;},
+      notes:{get:(r,n)=>notes.get(r+'\n'+n)||null,set:(r,n,v)=>notes.set(r+'\n'+n,v)},hardware:{model:'Web browser',platform:'web'},
+      carrier:async()=>{const c=w.next();w.carriers.push(c);return c;}}};
+  w.next=()=>{throw Error('Plug in the Control Hub with USB-C.');};
+  globalThis.__wire={rcInfo:async c=>c.info??null,rcHubs:async c=>c.info?.revHubNamesAndVersions||[]};
+  return w;
+}
+
+test('Opening over Wi-Fi joins the link, mounts the frame and goes from loading to connected',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),c=carrier();
+  const r=await s.open(c,{name:'1234-RC',url:'http://10.0.0.5/',kind:'ftc'});
+  assert.deepEqual(r,{opened:true,kind:'ftc'});assert.equal(c.links.length,1);
+  const f=w.mounted[0];assert.equal(f.src,'ftc/index.html');assert.equal(f.attrs.allow,'gamepad; fullscreen');assert.equal(f.title,'FTC Driver Station');
+  assert.equal(s.state().loading,true);assert.equal(f.hidden,true,'hidden while it loads');
+  f.onload();assert.equal(s.state().loading,false);assert.equal(f.hidden,false);assert.ok(w.log.includes('focus'));
+  assert.deepEqual(s.state(),{url:'http://10.0.0.5/',title:'1234-RC',kind:'ftc',loading:false,error:'',robot:{name:'1234-RC',url:'http://10.0.0.5/',kind:'ftc'}});
+  assert.deepEqual(s.current(),{id:'wifi:10.0.0.5',host:'10.0.0.5',serial:undefined,name:'1234-RC'});
+});
+
+test('A Wi-Fi robot that does not answer shows the error, with no frame',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env);
+  const r=await s.open(carrier('wifi',{fail:'No FTC robot answered at 10.0.0.5.'}),{name:'R',url:'http://10.0.0.5/',kind:'ftc'});
+  assert.deepEqual(r,{opened:false,error:'No FTC robot answered at 10.0.0.5.'});assert.equal(s.state().error,'No FTC robot answered at 10.0.0.5.');assert.equal(w.mounted.length,0);
+});
+
+test('The frame\'s ftcHost: the desktop\'s answers, in the desktop\'s shape',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),c=carrier();
+  await s.open(c,{name:'1234-RC',url:'http://10.0.0.5/',kind:'ftc'});
+  assert.equal(w.win.TorqueStation.connect({}),null,'only the station\'s own frame connects');
+  const api=w.win.TorqueStation.connect(w.frameWindow),info=api.info();
+  assert.equal(info.host,'10.0.0.5');assert.equal(info.controllerCount,2);assert.equal(info.name,'1234-RC');assert.equal(info.theme,'system');
+  const heard=[];api.onPacket(b=>heard.push(b));c.links[0].hear(new Uint8Array([1,2]));assert.deepEqual([...heard[0]],[1,2]);
+  api.send(new Uint8Array([9]));assert.deepEqual([...c.links[0].sent[0]],[9]);
+  await api.programAndManage();assert.deepEqual(w.tabs,['http://10.0.0.5:8080/']);
+  assert.equal(api.updateRobotController,undefined,'ds.js hides Update Robot Controller when the host has none');
+  const picks=[];s.onStationTheme(p=>picks.push(p));await api.pickTheme({kind:'theme',id:'dev'});assert.deepEqual(picks,[{kind:'theme',id:'dev'}]);
+  await assert.rejects(api.pickTheme({kind:'x',id:'dev'}),/Unknown theme or colour/);
+  const configs=[];s.onRobotConfig(x=>configs.push(x));api.useConfiguration({name:'Arm',xml:'<Robot/>'});assert.deepEqual(configs,[{name:'Arm',xml:'<Robot/>'}]);
+  await api.wiringNotes({robot:'1234-RC',name:'Arm',notes:{m:1}});assert.deepEqual(await api.wiringNotes({robot:'1234-RC',name:'Arm'}),{m:1});
+  assert.equal(await api.saveFile({name:'a/b',kind:'svg',data:'<svg/>'}),'a b.svg');
+  await api.openSettings();assert.deepEqual(w.pages,['connect']);
+  c.info={deviceName:'1234-RC',passphrase:'secret',isREVControlHub:true};const rc=await api.rcInfo();assert.equal(rc.passphrase,undefined);assert.equal(rc.usb,false);
+  w.mounted[0].onload();const looks=[],themes=[];api.onLook(l=>looks.push(l));api.onTheme(t=>themes.push(t));s.look({theme:{id:'dev'}});s.theme('dark');s.theme('nope');
+  assert.deepEqual(looks,[{theme:{id:'dev'}}]);assert.deepEqual(themes,['dark']);
+  const active=[];api.onActive(a=>active.push(a));await tick(0);s.pageChanged('settings');s.pageChanged('drive');assert.deepEqual(active.slice(-3),[true,false,true]);
+  s.pageChanged('setup');assert.ok(w.log.includes('shutdown'),'Setup stops what Drive was running');
+});
+
+test('Over the cable: Program & Manage opens on the robot\'s Wi-Fi when it answers, else says to join it, and the hub\'s name is read once the link is up',async()=>{
+  const w=world(),{station}=await load();let reach=null;const s=station({...w.env,reach:async()=>reach}),c=carrier('usb');c.info={deviceName:'1234-RC'};w.next=()=>c;
+  await s.open(c,{name:'Control Hub (USB)',url:'http://usb.control-hub/',kind:'ftc'});
+  const api=w.win.TorqueStation.connect(w.frameWindow),names=[];api.onRobotName(n=>names.push(n));
+  await tick(20);assert.equal(c.links.length,1);assert.deepEqual(names,['1234-RC']);assert.equal(api.info().host,'usb');assert.equal(api.info().ssid,'1234-RC');
+  await assert.rejects(api.programAndManage(),/^Error: Program & Manage opens over the robot’s Wi-Fi\. Join the robot’s Wi-Fi, then open Program & Manage again\.$/);
+  reach='192.168.43.1';await api.programAndManage();assert.deepEqual(w.tabs,['http://192.168.43.1:8080/']);
+});
+
+test('A lost link is asked for again until it answers, with the reason shown, and never by two loops',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),first=carrier('usb'),notes=[];
+  await s.open(first,{name:'Hub',url:'http://usb.control-hub/',kind:'ftc'});
+  const api=w.win.TorqueStation.connect(w.frameWindow);api.onLinkNote(n=>notes.push(n));
+  await tick(10);assert.equal(first.links.length,1,'the carrier it was opened with is tried first');
+  let asks=0;const back=carrier('usb');w.next=()=>{asks++;if(asks<2)throw Error('Plug in the Control Hub with USB-C.');return back;};
+  first.links[0].end();first.links[0].end();// a second end must not start a second loop
+  await tick(1000);
+  assert.equal(asks,2);assert.equal(back.links.length,1);assert.deepEqual(notes,['Plug in the Control Hub with USB-C.',''],'the reason, then cleared once it is back');
+  const heard=[];api.onPacket(b=>heard.push(b[0]));back.links[0].hear(new Uint8Array([7]));first.links[0].hear(new Uint8Array([8]));assert.deepEqual(heard,[7]);
+  await s.close();await tick(2100);assert.equal(asks,2,'closing ends the loop');
+});
+
+test('Closing stops the op mode first, then lets go of the link and the frame',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),c=carrier();
+  await s.open(c,{name:'R',url:'http://10.0.0.5/',kind:'ftc'});w.mounted[0].onload();
+  const api=w.win.TorqueStation.connect(w.frameWindow);await api.closeRobot();
+  assert.deepEqual(w.log.filter(x=>x!=='focus'),['shutdown','removed']);assert.equal(c.links[0].closed,1);
+  assert.deepEqual(s.state(),{});assert.equal(s.isOpen(),false);assert.equal(s.current(),null);
+  api.send(new Uint8Array([1]));assert.equal(c.links[0].sent.length,0,'nothing reaches the robot after closing');
+});
+
+test('Hiding the tab tells the station; the op mode and link carry on',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),c=carrier();
+  await s.open(c,{name:'R',url:'http://10.0.0.5/',kind:'ftc'});w.mounted[0].onload();
+  const api=w.win.TorqueStation.connect(w.frameWindow),states=[];api.onWindowState(x=>states.push(x.hidden));
+  w.doc.hidden=true;w.docEvents.visibilitychange();w.doc.hidden=false;w.docEvents.visibilitychange();
+  assert.deepEqual(states,[true,false]);assert.ok(!w.log.includes('shutdown'));assert.equal(c.links[0].closed,0);
+  w.events.pagehide();assert.ok(w.log.includes('shutdown'),'the tab going away stops the op mode');
+});
+
+test('station-host.js builds ftcHost with this page\'s own bytes, and does nothing opened by itself',()=>{
+  const code=fs.readFileSync(path.join(root,'web/station-host.js'),'utf8');
+  const alone=vm.createContext({structuredClone});alone.window=alone;vm.runInContext(code,alone);assert.equal(alone.ftcHost,undefined);
+  const sent=[];let packet;
+  const api={info:async()=>({name:'R',data:new Uint8Array([1])}),send:b=>sent.push(b),onPacket:fn=>{packet=fn;return()=>{};},onLook:fn=>{fn({a:1});return()=>{};},
+    rcHubs:async()=>{throw Error('No FTC robot is open.');}};
+  const frame=vm.createContext({});frame.window=frame;frame.window.parent={TorqueStation:{connect:()=>api}};
+  vm.runInContext('globalThis.structuredClone=v=>JSON.parse(JSON.stringify(v))',frame);// shortcut: this context has no structuredClone of its own
+  vm.runInContext(code,frame);
+  const host=frame.ftcHost,FrameU8=vm.runInContext('Uint8Array',frame);
+  assert.ok(Object.isFrozen(host));
+  const got=[];host.onPacket(b=>got.push(b));packet(new Uint8Array([5,6]));assert.ok(got[0] instanceof FrameU8);assert.deepEqual([...got[0]],[5,6]);
+  host.send(new FrameU8([3]));assert.equal(sent.length,1);
+  return host.rcHubs().then(()=>assert.fail(),e=>assert.match(e.message,/No FTC robot is open/));
+});
+
+test('The website build ships the Driver Station with host.js first, and lets the page frame its own files',{skip:fs.existsSync(path.join(root,'dist/web/torque/ftc/index.html'))?false:'Run npm run build:web first.'},()=>{
+  const html=fs.readFileSync(path.join(root,'dist/web/torque/ftc/index.html'),'utf8'),scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(scripts[0],'host.js');assert.ok(scripts.includes('ds.js'));assert.match(html,/script-src 'self';/);
+  for(const f of scripts.concat([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m=>m[1])))assert.ok(fs.existsSync(path.join(root,'dist/web/torque/ftc',f)),f);
+  const main=fs.readFileSync(path.join(root,'dist/web/torque/index.html'),'utf8');assert.match(main,/frame-src 'self'/);assert.doesNotMatch(main,/frame-src 'none'/);
+  assert.match(fs.readFileSync(path.join(root,'dist/web/torque/sw.js'),'utf8'),/"ftc\/index.html":"sha256-/);
+});
+
+test('A robot that must answer first (ready) shows why it can\'t open, with no link and no frame',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),c=carrier();
+  const r=await s.open(c,{name:'R',url:'http://10.0.0.5/',kind:'ftc'},{ready:async()=>{throw Error('Torque\'s Wi-Fi link isn\'t on this robot yet.');}});
+  assert.deepEqual(r,{opened:false,error:'Torque\'s Wi-Fi link isn\'t on this robot yet.'});assert.equal(s.state().error,'Torque\'s Wi-Fi link isn\'t on this robot yet.');
+  assert.equal(c.links.length,0);assert.equal(w.mounted.length,0);
+  let asked=false;assert.deepEqual(await s.open(c,{name:'R',url:'http://10.0.0.5/',kind:'ftc'},{ready:async()=>{asked=true;}}),{opened:true,kind:'ftc'});
+  assert.ok(asked);assert.equal(c.links.length,1);
+});
+
+test('Closing the robot in the Driver Station\'s own bar tells the runtime the student closed it',async()=>{
+  const w=world(),{station}=await load();let dismissed=0;const s=station({...w.env,dismissed:()=>{dismissed++;w.log.push('dismissed');}});
+  await s.open(carrier(),{name:'R',url:'http://10.0.0.5/',kind:'ftc'});
+  await w.win.TorqueStation.connect(w.frameWindow).closeRobot();assert.equal(dismissed,1);
+  assert.ok(w.log.indexOf('dismissed')<w.log.indexOf('removed'),'said before the close, so a look that finishes meanwhile cannot reopen it');
+  await s.open(carrier(),{name:'R',url:'http://10.0.0.5/',kind:'ftc'});await s.close();assert.equal(dismissed,1,'closing from the runtime is not the bar');
+});
+
+test('A station opened while an old one still waits to relink gets its own link',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),a=carrier();
+  await s.open(a,{name:'A',url:'http://10.0.0.5/',kind:'ftc'});a.links[0].end();// A's relink now waits 250 ms
+  await s.close();const b=carrier('usb');await s.open(b,{name:'B',url:'http://usb.control-hub/',kind:'ftc'});
+  await tick(20);assert.equal(b.links.length,1);
+  const api=w.win.TorqueStation.connect(w.mounted.at(-1).contentWindow);api.send(new Uint8Array([4]));assert.deepEqual([...b.links[0].sent[0]],[4]);
+});
+
+test('A close that finishes late leaves a newer station alone',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),a=carrier();
+  await s.open(a,{name:'A',url:'http://10.0.0.5/',kind:'ftc'});a.links[0].close=async()=>{await tick(50);a.links[0].closed++;};
+  // B opens while A's link is still closing, after A let go of its frame
+  const closing=s.close(),b=carrier();await tick(90);await s.open(b,{name:'B',url:'http://10.0.0.6/',kind:'ftc'});await closing;await tick(80);
+  assert.equal(s.isOpen(),true);assert.equal(s.state().title,'B');assert.equal(a.links[0].closed,1);
+  const api=w.win.TorqueStation.connect(w.mounted.at(-1).contentWindow);api.send(new Uint8Array([2]));assert.equal(b.links[0].sent.length,1);
+});
+
+test('Leaving Drive leaves the station\'s full screen',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env);
+  await s.open(carrier(),{name:'R',url:'http://10.0.0.5/',kind:'ftc'});w.doc.fullscreenElement=w.mounted[0];
+  s.pageChanged('settings');assert.ok(w.log.includes('exit fullscreen'));assert.equal(w.doc.fullscreenElement,null);
+});
+
+test('Over Wi-Fi only a request that timed out counts as new Wi-Fi settings taken; anything else changes no saved robot',async()=>{
+  const w=world(),{station}=await load(),saved=[{id:'r1',name:'Old',ssid:'Old'}],ups=[];
+  const robots={list:()=>saved,find:()=>null,upsert:(r)=>{ups.push(r);return r;}};
+  const s=station({...w.env,robots}),c=carrier();c.info={networkName:'Old',isREVControlHub:true};
+  await s.open(c,{name:'R',url:'http://10.0.0.5/',kind:'ftc'});const api=w.win.TorqueStation.connect(w.frameWindow);ups.length=0;
+  c.http=async()=>{throw Error('fetch failed');};
+  await assert.rejects(api.rcNetwork({name:'New'}),/Torque could not send the Wi-Fi settings/);assert.equal(ups.length,0);
+  c.http=async()=>{throw Object.assign(Error('timed out'),{code:'timeout'});};
+  assert.deepEqual(await api.rcNetwork({name:'New'}),{name:'New',renamed:true,newPassword:false});assert.equal(ups[0].ssid,'New');
+});
+
+test('info gives the op mode Export just sent; a relink while the Robot Controller app starts says so; leaving the page stops the op mode first',async()=>{
+  const w=world(),{station}=await load(),notes=[];const s=station({...w.env,selected:h=>h==='usb'?'Auto':null});
+  let started;const starting=new Promise(r=>{started=r;}),c=carrier('usb',{fail:'The Robot Controller app is not running. Restart the robot.'});
+  w.next=()=>c;await s.open(c,{name:'Hub',url:'http://usb.control-hub/',kind:'ftc'},{starting});
+  const api=w.win.TorqueStation.connect(w.frameWindow);api.onLinkNote(n=>notes.push(n));
+  assert.equal(api.info().select,'Auto');
+  await tick(300);assert.deepEqual([...new Set(notes)],['Starting the Robot Controller app on the robot…']);
+  started();await tick(0);notes.length=0;await tick(600);assert.match(notes.at(-1),/Restart the robot/);
+  assert.equal(w.leaving.length,1);w.leaving[0]();assert.ok(!w.log.includes('shutdown'),'no link, nothing to stop');
+  c.fail=null;await tick(2100);w.leaving[0]();assert.ok(w.log.includes('shutdown'),'the cable\'s leave sends STOP');
+  await s.close();
+});
+
+test('Open robot in the Wi-Fi menu opens an FTC robot in Drive, and says why when it can\'t',async()=>{
+  const code=fs.readFileSync(path.join(root,'web/network.js'),'utf8').replace('export function','function'),els=new Map();
+  const find=id=>{if(!els.has(id))els.set(id,{parentElement:{},insertAdjacentHTML(){},focus(){},replaceChildren(...o){this.options=o;this.value=o[0]?.value;}});return els.get(id);};
+  let refresh,answer;const context={URL,document:{getElementById:find},navigator:{},Option:class{constructor(t,v){this.value=v;}},MutationObserver:class{constructor(fn){refresh=fn;}observe(){}}};
+  vm.runInNewContext(code,context);
+  context.setupNetwork({robots:{list:()=>[{id:'r',name:'R',ssid:'R',url:'http://192.168.43.1/',kind:'ftc'}]},open:async()=>answer});
+  find('wifi-popover').hidden=false;refresh();const status=find('wifi-scan-message');
+  answer={opened:true,kind:'ftc'};await find('web-network-open').onclick();assert.equal(status.textContent,'Opening the Driver Station in Drive.');
+  answer={opened:false,error:'No FTC robot answered at 192.168.43.1.'};await find('web-network-open').onclick();assert.equal(status.textContent,'No FTC robot answered at 192.168.43.1.');
+});

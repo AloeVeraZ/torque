@@ -5,15 +5,17 @@ import {AdbDaemonWebUsbDevice,AdbDaemonWebUsbDeviceManager} from '@yume-chan/adb
 import AdbWebCredentialStore from '@yume-chan/adb-credential-web';
 import Wire from '../ui/ftc/robot-wire.js';
 import relayDex from '../src/usb-relay/classes.dex';
+import {iosRobot} from './capabilities.js';
 
 const RELAY_REMOTE='/data/local/tmp/deck-usb-relay.dex',RELAY_PORT=20885; // as src/robot-link.cjs
 const fail=(code,message)=>Object.assign(Error(message),{code});
-const BUSY='Another program has the Control Hub\'s USB connection. Quit desktop Torque, REV Hardware Client and Android Studio, run adb kill-server in a terminal, then press Connect USB again.';
-const OTHER_TAB='Another Torque tab has the Control Hub. Close that tab, then press Connect USB again.';
-const STUCK='The Control Hub didn\'t answer over USB, even after Torque reset its USB connection. Unplug the USB-C cable from the Control Hub, plug it back in, then press Connect USB.';
-const NO_RESET='The Control Hub didn\'t answer over USB. Unplug the USB-C cable from the Control Hub, plug it back in, then press Connect USB.';
-const OPEN_FAILED='Torque couldn\'t open the Control Hub over USB. Unplug the USB-C cable from the Control Hub, plug it back in, then press Connect USB.';
-const GONE='The Control Hub disconnected. Plug it back in with USB-C, then press Connect USB.';
+const BUSY='Another program has the Control Hub\'s USB connection. Quit desktop Torque, REV Hardware Client and Android Studio, run adb kill-server in a terminal, then try again.';
+const OTHER_TAB='Another Torque tab has the Control Hub. Close that tab, then try again.';
+const STUCK='The Control Hub didn\'t answer over USB, even after Torque reset its USB connection. Unplug the USB-C cable from the Control Hub, plug it back in, then try again.';
+const NO_RESET='The Control Hub didn\'t answer over USB. Unplug the USB-C cable from the Control Hub, plug it back in, then try again.';
+const OPEN_FAILED='Torque couldn\'t open the Control Hub over USB. Unplug the USB-C cable from the Control Hub, plug it back in, then try again.';
+const GONE='The Control Hub disconnected. Plug it back in with USB-C, then try again.';
+const LOST='The Control Hub\'s USB link dropped. Torque connects again by itself. If it doesn\'t, unplug the USB-C cable from the Control Hub and plug it back in.';
 // A site policy that blocks USB makes navigator.usb throw: then this browser has no USB here, and the rest of the website still loads.
 let manager;try{manager=AdbDaemonWebUsbDeviceManager.BROWSER;}catch{}
 // REV Control Hub v1.0 is a Rockchip ADB device. Other Android devices are left alone.
@@ -22,11 +24,17 @@ const within=(promise,ms,message)=>{let t;return Promise.race([promise,new Promi
 const join=(a,b)=>{const out=new Uint8Array(a.length+b.length);out.set(a);out.set(b,a.length);return out;};
 // Stations on the hub's relay port 20885 (:5195), connected (01) or queued in the handshake (03), as relayStations in src/robot-link.cjs.
 const relayStations=table=>String(table).split(/\r?\n/).filter(l=>/^\s*\d+:\s+[0-9A-F]+:5195\s+[0-9A-F]+:[0-9A-F]{4}\s+0[13]\s/i.test(l)).length;
-let hub=null,opening=null,dropped=Promise.resolve(),leaving=false,leftAt=0;
+let hub=null,opening=null,dropped=Promise.resolve(),leaving=false,leftAt=0,hushUntil=0;
+// Live hub events: plugged, unplugged, opened, dropped. A listener that throws never breaks the USB link.
+const watchers=new Set(),emit=why=>{for(const fn of watchers)try{fn({why});}catch{}};
+const onChange=fn=>{watchers.add(fn);return()=>watchers.delete(fn);};
+const hushed=()=>Date.now()<hushUntil;
+// Run as the page may be closing, before the hush: a Driver Station STOP sent here still goes out.
+const leavers=new Set(),onLeave=fn=>{leavers.add(fn);return()=>leavers.delete(fn);},left=()=>{for(const fn of leavers)try{fn();}catch{}};
 
 async function devices(){return manager?(await manager.getDevices()).filter(d=>isControlHub(d.raw)).map(d=>({serial:d.serial,name:d.raw.productName})):[];}
 // The browser's device picker; it needs a press. Returns the serial, or null when nothing was picked.
-async function choose(){if(!manager)throw fail('unsupported','This browser can\'t use USB devices. Open Torque in Google Chrome or Microsoft Edge.');return (await manager.requestDevice({filters:[{vendorId:0x2207,productId:0x0011}]}))?.serial??null;}
+async function choose(){if(!manager)throw fail('unsupported',iosRobot()||'This browser can\'t use USB devices. Open Torque in Google Chrome or Microsoft Edge.');return (await manager.requestDevice({filters:[{vendorId:0x2207,productId:0x0011}]}))?.serial??null;}
 // Two presses at once share one open; opening another hub first lets go of this one.
 // While Torque is letting go to reload itself, an open still shares the hub but never cancels the let-go.
 function open(serial){if(hub?.serial===serial){hub.closing=leaving;return Promise.resolve(hub.carrier);}if(opening?.serial===serial){opening.closing=leaving;return opening.ready;}
@@ -40,13 +48,14 @@ async function connect(serial){
   if(hub)drop(hub);await dropped;
   const find=async()=>manager&&(await manager.getDevices()).find(d=>d.serial===serial&&isControlHub(d.raw));
   let device=await find();
-  if(!device)throw fail('missing','Torque can\'t see that Control Hub. Plug it in with USB-C, then press Connect USB.');
+  if(!device)throw fail('missing','Torque can\'t see that Control Hub. Plug it in with USB-C, then try again.');
   let release,auth;
   if(!await new Promise(ok=>navigator.locks.request('torque-usb',{ifAvailable:true},lock=>{ok(!!lock);return lock&&new Promise(r=>{release=r;});})))throw fail('tab',OTHER_TAB);
-  const h={serial,device,release,relay:null,starting:null,busy:0,closing:false};
+  const h={serial,device,release,relay:null,starting:null,busy:0,work:0,closing:false};
   const credentialStore=new AdbWebCredentialStore('Torque');
   // Claims the hub and says hello. A Control Hub lets anyone in (ro.adb.secure=0) and answers within a second when its link is clear.
-  const hello=async ms=>{let connection;try{connection=await device.connect();}catch(e){throw e instanceof AdbDaemonWebUsbDevice.DeviceBusyError?fail('busy',BUSY):e?.name==='NotFoundError'?fail('disconnected',GONE):e;}
+  const hello=async ms=>{let connection;try{connection=await device.connect();}catch(e){// On Windows, Chrome answers Access denied (SecurityError) when adb, desktop Torque or REV Hardware Client holds the hub.
+    throw e instanceof AdbDaemonWebUsbDevice.DeviceBusyError||['SecurityError','NetworkError'].includes(e?.name)?fail('busy',BUSY):e?.name==='NotFoundError'?fail('disconnected',GONE):e;}
     auth=AdbDaemonTransport.authenticate({serial,connection,credentialStore});return within(auth,ms,STUCK);};
   try{let transport;
     try{transport=await hello(4000);}
@@ -61,12 +70,20 @@ async function connect(serial){
       if(!device)throw fail('disconnected',GONE);
       h.device=device;transport=await hello(reset?15000:4000).catch(e=>{throw e.message===STUCK&&!reset?fail('unanswered',NO_RESET):e;});}
     h.adb=new Adb(transport);}
-  catch(e){release();auth?.then(t=>t.close(),()=>{});try{await within(device?.raw.close(),1000,'');}catch{}throw e.code?e:e.message===STUCK?fail('unanswered',STUCK):fail('usb',OPEN_FAILED);}
+  catch(e){release();auth?.then(t=>t.close(),()=>{});try{await within(device?.raw.close(),1000,'');}catch{}throw typeof e?.code==='string'?e:e?.message===STUCK?fail('unanswered',STUCK):fail('usb',OPEN_FAILED);}
   // The ADB link ending without a USB disconnect (or while this was still opening) drops the hub too, so the next press starts clean.
   h.adb.disconnected.then(()=>{h.gone=true;if(hub===h)drop(h);},()=>{});
   const adb=()=>{if(hub!==h)throw fail('disconnected',GONE);return h.adb;};
+  // A failed call on the hub: a WebUSB error, or any error once the hub has gone, means the link dropped. Chrome's own words never
+  // reach a student. The ADB link ending shows a moment after the failed call returns, so a plain error waits for it.
+  // DOMException has a numeric .code of its own: only Torque's word codes pass through.
+  const lost=async e=>{if(typeof e?.code==='string')throw e;const usb=!!globalThis.DOMException&&e instanceof DOMException;
+    if(!usb&&hub===h&&!h.gone)await new Promise(r=>setTimeout(r,50));
+    if(usb||hub!==h||h.gone){drop(h);const there=await manager.getDevices().then(l=>l.some(d=>d.raw===h.device.raw),()=>true);
+      throw fail('disconnected',there?LOST:GONE);}throw e;};
   // Work running on the hub: close() waits for it to end, so a write or a Driver Station session is never cut off.
-  const using=async fn=>{h.busy++;try{return await fn();}finally{idle();}};
+  // h.work counts only calls that send data now (not idle open links), for the Leave site prompt.
+  const using=async fn=>{h.busy++;h.work++;try{return await fn();}catch(e){await lost(e);}finally{h.work--;idle();}};
   const idle=()=>{if(!--h.busy&&h.closing)drop(h);};
   const shell=cmd=>using(()=>adb().subprocess.noneProtocol.spawnWaitText(cmd));
   // WRITES ON ROBOT: puts bytes in a file on the hub.
@@ -98,29 +115,42 @@ async function connect(serial){
       (async()=>{try{while(!(await reader.read()).done);}catch{}})(); // keep reading so its output never holds up the cable
     }finally{await adb().rm(RELAY_REMOTE,{force:true}).catch(()=>{});}}
   // A Driver Station link through the relay; its packets can MOVE THE ROBOT. Each packet is framed with a 2-byte length (DeckUsbRelay.java).
-  async function robocol(){await relay();
+  async function robocol(){let socket;try{await relay();
     // A socket that comes after the timeout is closed, or it would hold the relay's one station place.
     const pending=adb().createSocket(`tcp:${RELAY_PORT}`);
-    const socket=await within(pending,5000,'Torque\'s USB relay didn\'t take the connection.').catch(e=>{pending.then(s=>s.close(),()=>{});h.starting=null;throw e;});
+    socket=await within(pending,5000,'Torque\'s USB relay didn\'t take the connection.').catch(e=>{pending.then(s=>s.close(),()=>{});h.starting=null;throw e;});}
+    catch(e){await lost(e);}
     // The hub counts as in use while this link is open.
-    h.busy++;let open=true;const done=()=>{if(open){open=false;idle();}};
+    h.busy++;let open=true;const closed=new Set(),done=()=>{if(!open)return;open=false;idle();for(const fn of closed)try{fn();}catch{}};
     const writer=socket.writable.getWriter(),listeners=new Set();let rest=new Uint8Array(0);
     (async()=>{const reader=socket.readable.getReader();try{for(;;){const {done,value}=await reader.read();if(done)break;let packets;[packets,rest]=Wire.unframe(join(rest,value));
       for(const p of packets)for(const fn of listeners)fn(p);}}catch{}done();})();
-    return {send:bytes=>{writer.write(Wire.frame(bytes)).catch(()=>{});},onPacket(fn){listeners.add(fn);return()=>listeners.delete(fn);},close:async()=>{try{await socket.close();}catch{}done();}};}
+    return {send:bytes=>{if(!hushed())writer.write(Wire.frame(bytes)).catch(()=>{});},onPacket(fn){listeners.add(fn);return()=>listeners.delete(fn);},
+      onClose(fn){if(open)closed.add(fn);else fn();},close:async()=>{try{await socket.close();}catch{}done();}};}
+  // A link to one TCP port on the hub, such as Torque Debug's 20886; what is written there can MOVE THE ROBOT.
+  async function tcp(port){let socket;try{const pending=adb().createSocket(`tcp:${port}`);
+    // A socket that comes after the timeout is closed, so it never holds the port.
+    socket=await within(pending,5000,`The robot's port ${port} didn't take the connection.`).catch(e=>{pending.then(s=>s.close(),()=>{});throw e;});}
+    // Tango's words when the hub has nothing listening on that port (it answers within milliseconds).
+    catch(e){if(e?.message==='Socket open failed'&&hub===h&&!h.gone)throw fail('refused',`Nothing is listening on the robot's port ${port}.`);await lost(e);}
+    h.busy++;let open=true;const heard=new Set(),closed=new Set(),done=()=>{if(!open)return;open=false;idle();for(const fn of closed)try{fn();}catch{}};
+    const writer=socket.writable.getWriter();
+    (async()=>{const reader=socket.readable.getReader();try{for(;;){const {done:end,value}=await reader.read();if(end)break;for(const fn of heard)fn(value);}}catch{}done();})();
+    return {write:bytes=>hushed()?Promise.resolve(false):writer.write(bytes).then(()=>true,()=>false),onData(fn){heard.add(fn);return()=>heard.delete(fn);},
+      onClose(fn){if(open)closed.add(fn);else fn();},close:async()=>{try{await socket.close();}catch{}done();}};}
   const hooks={crowded:async()=>{try{return relayStations(await shell('cat /proc/net/tcp /proc/net/tcp6 2>/dev/null'))>1;}catch{return false;}},
     // Ends the relay on the hub, whoever started it, and every station on it (stops a process on the robot). The next robocol() starts a new one.
     async restartRelay(){try{await h.relay?.kill();}catch{}h.relay=null;h.starting=null;
       try{await shell('for p in /proc/[0-9]*; do [ ${p#/proc/} != $$ ] && grep -q DeckUsbRelay $p/cmdline 2>/dev/null && kill ${p#/proc/}; done; true');
         for(let i=0;i<20&&/:5195 [0-9A-F:]+ 0A /i.test(await shell('cat /proc/net/tcp /proc/net/tcp6 2>/dev/null'));i++)await new Promise(r=>setTimeout(r,100));}catch{}}};
-  h.carrier={kind:'usb',host:'usb',id:'usb:'+serial,serial,http,robocol,shell,push,hooks,close:()=>hub===h?drop(h):undefined};
+  h.carrier={kind:'usb',host:'usb',id:'usb:'+serial,serial,http,robocol,tcp,shell,push,hooks,close:()=>hub===h?drop(h):undefined};
   // The cable was pulled while this was opening.
   if(!(await manager.getDevices()).some(d=>d.raw===device.raw)||h.gone){await drop(h);throw fail('disconnected',GONE);}
-  return (hub=h).carrier;
+  hub=h;emit('opened');return h.carrier;
 }
 // Ends the relay (closing its shell closes its stdin, which stops it) and lets go of the hub and the tab's lock. The lock goes
 // first and each close gets a second, so a hub that is already gone can't keep the lock.
-function drop(h){if(hub===h)hub=null;return h.dropping??=(dropped=(async()=>{h.release();
+function drop(h){if(hub===h){hub=null;emit('dropped');}return h.dropping??=(dropped=(async()=>{h.release();
   for(const end of [()=>h.relay?.kill(),()=>h.adb?.close(),()=>h.device.raw.close()])try{await within(Promise.resolve().then(end),1000,'');}catch{}})());}
 // Setup, Calibrate and Export are all closed: let go of the hub so desktop Torque, REV Hardware Client and adb can use it.
 // Work still running on it (a configuration write, a Driver Station session) finishes first; the hub closes when it ends.
@@ -129,7 +159,8 @@ function close(){const h=hub;
   if(!h&&opening){opening.closing=true;return true;}
   if(!h)return false;if(h.busy)h.closing=true;else drop(h);return true;}
 // The cable was pulled: everything kept for that hub goes with it, so plugging it back in starts clean.
-if(manager)navigator.usb.addEventListener('disconnect',e=>{if(hub&&e.device===hub.device.raw)drop(hub);});
+if(manager){navigator.usb.addEventListener('disconnect',e=>{if(hub&&e.device===hub.device.raw)drop(hub);if(isControlHub(e.device))emit('unplugged');});
+  navigator.usb.addEventListener('connect',e=>{if(isControlHub(e.device))emit('plugged');});}
 
 // Lets go of the hub before Torque reloads itself: work on it finishes (at most ms), then ADB closes in order, so no packet is cut in half.
 async function release(ms=15000){
@@ -141,6 +172,8 @@ async function release(ms=15000){
     while(!h.dropping&&Date.now()<end)await new Promise(r=>setTimeout(r,50));}
   await within(dropped,2500,'').catch(()=>{});}
 // Leaving mid-write cuts an ADB packet in half, and the hub ignores every later hello until a USB reset or a replug: ask first.
-globalThis.addEventListener?.('beforeunload',e=>{if(hub?.busy&&!leaving){e.preventDefault();e.returnValue=true;}});
-export const TorqueUsb={supported:!!manager,devices,choose,open,close,release,current:()=>hub?.carrier??null};
+globalThis.addEventListener?.('beforeunload',e=>{left();hushUntil=Date.now()+1500;if(hub?.work&&!leaving){e.preventDefault();e.returnValue=true;}});
+// A page that may be dying starts no new packet on the open links; if the person stays, sending resumes when the 1.5 s are up.
+globalThis.addEventListener?.('pagehide',()=>{left();hushUntil=Date.now()+1500;});
+export const TorqueUsb={supported:!!manager,devices,choose,open,close,release,onChange,onLeave,current:()=>hub?.carrier??null};
 globalThis.TorqueUsb=TorqueUsb;

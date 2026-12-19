@@ -17,9 +17,10 @@
   <dialog id="web-create" class="web-utility" aria-labelledby="web-create-title">
     <h2 id="web-create-title">Create robot folder</h2>
     <form>
-      <p>Choose where Torque should create your new folder. You can share each robot’s folder separately.</p>
+      <p>In the next window, open Documents, make a new folder there, and choose it. If you choose a folder that already has files in it, Torque makes a folder with the name below inside it.</p>
       <label for="web-create-name">Folder name</label>
       <input id="web-create-name" value="Torque robots" maxlength="40" required autofocus>
+      <p id="web-create-hint" class="hint">Your browser won’t open Documents, Desktop, Downloads or your home folder themselves.</p>
       <p id="web-create-error" role="alert" hidden></p>
       <div class="button-row"><button type="button" class="secondary">Cancel</button>
         <button id="web-create-confirm" class="primary">Choose location…</button></div>

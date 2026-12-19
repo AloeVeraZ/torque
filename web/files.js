@@ -75,6 +75,14 @@
       throw error;
     }
   }
+  // A cancel here may follow the browser's block on Documents itself, which the page
+  // can't tell apart, and the export screens are outside the web folder, so a toast says it conditionally.
+  // The id keeps the last export folder; startIn applies only the first time.
+  async function chooseFolder() {
+    const dir = await choose(window.showDirectoryPicker({mode:'readwrite', id:'torque-export', startIn:'documents'}));
+    if (!dir) window.toast?.('If your browser said it can’t open that folder, choose or make a folder inside it, such as Documents → Torque.');
+    return dir;
+  }
   async function pick(extensions, multiple) {
     const accept = extensions.split(' ').map(s => '.' + s);
     if (typeof window.showOpenFilePicker === 'function') {
@@ -329,7 +337,7 @@
       const {name} = await archive('TeamCode.zip', entries);
       return {name, count:entries.length};
     }
-    const folder = await choose(window.showDirectoryPicker({mode:'readwrite'}));
+    const folder = await chooseFolder();
     if (!folder) return null;
     const kept = [], retired = [], preserve = new Set(keep);
     for (const [path, text] of entries) {
@@ -426,7 +434,7 @@
       if (keep) await enqueue(() => remove(key));
       return {...result, keep:false, beside:besideNames, created:companion?.name};
     }
-    const dir = await choose(window.showDirectoryPicker({mode:'readwrite'}));
+    const dir = await chooseFolder();
     if (!dir) return null;
     return enqueue(async () => {
       const handle = await dir.getFileHandle(name, create), outputs = [];

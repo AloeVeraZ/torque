@@ -15,19 +15,21 @@ async function reload(pressed=true){
     // shortcut: waits out Setup's 300 ms autosave (ui/simulation.js); expose its saveNow if that delay grows.
     if(pressed)await new Promise(resolve=>setTimeout(resolve,400));
     while(window.TorqueWorkspace?.dirty)await window.TorqueWorkspace.flush();
+    // Stops Torque Debug and closes Drive's Driver Station, so the robot is stopped before the page goes.
+    await window.TorqueLeaving?.();
     await window.TorqueUsb?.release();
     location.reload();
   }catch{
     stale=true;updating=false;render();
   }
 }
-// Every tab reloads itself once the new worker takes control, except a
-// temporary session another tab updated: it keeps its button until its student chooses.
+// Every tab reloads itself once the new worker takes control, except a temporary session
+// or a tab using a robot that another tab updated: it keeps its button until its student chooses.
 function changed(){
   const update=controlled;
   controlled=true;
   if(!update)return;
-  if(window.TorqueTemporary&&!updating){stale=true;render();}
+  if((window.TorqueTemporary||window.TorqueRobotBusy?.())&&!updating){stale=true;render();}
   else void reload(updating);
 }
 function update(){

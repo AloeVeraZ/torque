@@ -101,6 +101,11 @@ test('cancelling a picker is distinct from a failed write', async () => {
   assert.equal(await simFile('code-save',{text:'example'}),null);
   assert.equal(await simFile('teamcode-save',{files:{'Example.java':'example'}}),null);
   assert.equal(await simFile('export-save',{key:'a',format:'java',text:'example',keep:true}),null);
+  // The page can't tell a cancel from the browser's block on Documents itself, so the toast says it conditionally.
+  const toasts = [];
+  window.toast = text => toasts.push(text);
+  assert.equal(await simFile('teamcode-save',{files:{'Example.java':'example'}}),null);
+  assert.deepEqual(toasts,['If your browser said it can’t open that folder, choose or make a folder inside it, such as Documents → Torque.']);
   window.showSaveFilePicker = async () => ({createWritable:abort});
   await assert.rejects(simFile('code-save',{text:'example'}),/aborted/);
 });

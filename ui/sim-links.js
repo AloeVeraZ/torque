@@ -456,7 +456,7 @@
       const mine=links().filter(l=>(l.causes.some(c=>c.name===picked)||sensorsHere.some(s=>s.key===l.effect.key))&&!(a?.kind==='motor'&&l.effect.key===`m:${picked}:pos`&&l.causes.length===1));
       const after=a?.kind==='motor'?motorSeen(a,d)+keptHtml(a):seen&&(seen.cause.name===picked||seen.cause.kind==='piece')?seenHtml(d):'';
       // A wheel's motor: the robot photo beside its controls and what its move did, so all of it is in view on a small screen.
-      const photo=a?.kind==='motor'&&wheel&&photoFits()?globalThis.DeckImuLeft?.photo?.({wheel:wheel.key})||'':'',body=photo?`<div class="cal-elec-motor"><div class="cal-elec-photo">${photo}</div><div class="cal-elec-motor-side">${lock?`<p class="hint">${esc(lock)}</p>`:''}${controls}${after}</div></div>`:`${lock?`<p class="hint">${esc(lock)}</p>`:''}${controls}${watching}${after}`;
+      const photo=a?.kind==='motor'&&wheel&&photoFits()?globalThis.DeckImuLeft?.photo?.({wheel:wheel.key})||'':'',body=photo?`<div class="cal-elec-motor"><div class="cal-elec-photo">${photo}</div><div class="cal-elec-motor-side">${lock?`<div class="notice warn cal-wait"><p>${esc(lock)}</p></div>`:''}${controls}${after}</div></div>`:`${lock?`<div class="notice warn cal-wait"><p>${esc(lock)}</p></div>`:''}${controls}${watching}${after}`;
       // Next: the first other part still to do, named, while no question here waits for an answer.
       const all=rows(d,pr),asking=a?.kind==='motor'&&!!seen&&seen.cause.name===a.name&&!seen.error,next=asking?null:all.find(x=>!x.done&&x.name!==picked);
       return `<section class="cal-elec-device" data-elec-device="${esc(picked)}">${head}${body}${mine.length?`<h4 class="cal-group-title">Its links</h4><ol class="cal-link-list">${mine.map(l=>linkHtml(l,d)).join('')}</ol>`:''}
@@ -477,7 +477,7 @@
     function leftHtml(dev,lock,{alone=false,section=false}={}){const mount=mountNow(),l=leftOf(cal(),dev.name,mount),by=turnsBy(),other=!!by&&by!==dev.name,here=other&&(read().some(x=>x.name===by)||devs().sensors.some(s=>s.name===by));
       const K=globalThis.DeckChassisCal,ch=other&&!here?K?.chassisOf?.(p(),globalThis.DeckSimConfig):null,lacks=other&&!here?`The robot turns by ${ch&&K.pinHeading(ch)?'the Pinpoint':'the Control Hub IMU'}, which the robot’s configuration doesn’t have.`:'';
       const html=globalThis.DeckImuLeft.pane({name:dev.name,kind:dev.kind,where:dev.kind==='imu'?hubWords(dev):'',alone,section,turnsBy:by===dev.name,turnsWith:here?`the ${titleOf(by)}`:'',left:l,words:leftWords(l,mount),old:l?.from==='tuning',disabled:!!(lock||busy||checking)});
-      if(!lacks)return html;const line=`<p class="hint" data-elec-left-by>${esc(lacks)}</p>`,at=html.indexOf('<div class="cal-elec-controls">');return at<0?html+line:html.slice(0,at)+line+html.slice(at);}
+      if(!lacks)return html;const line=`<div class="notice warn cal-wait" data-elec-left-by><p>${esc(lacks)}</p></div>`,at=html.indexOf('<div class="cal-elec-controls">');return at<0?html+line:html.slice(0,at)+line+html.slice(at);}
     function handHtml(dev,lock){const k=handKind(dev);if(k==='imu'||k==='pinpointImu')return leftHtml(dev,lock,{alone:k==='pinpointImu'});
       return podsHtml(dev,lock)+(k==='pinpoint'&&p().sensors?.localization==='fused'?leftHtml(dev,lock,{section:true}):'');}
     function podsHtml(dev,lock){const m=el().moved?.[dev.name],watching=busy==='hand';

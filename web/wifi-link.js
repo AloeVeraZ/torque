@@ -9,9 +9,11 @@ import linkSource from '../src/onbot/TorqueLink.java';
 // off again. Answers true (put on and restarted), 'undone' (did not build, taken off again), 'broken' (OnBot Java does not build
 // even without it) or nothing.
 // The link's version that /torque/ping answers (src/onbot/TorqueLink.java): an older one is replaced.
-const LINK_VERSION=2,STOP_OP_MODE='$Stop$Robot$',SRC='/sdcard/FIRST/java/src',linkTried=new Set();
+const LINK_VERSION=3,STOP_OP_MODE='$Stop$Robot$',SRC='/sdcard/FIRST/java/src',linkTried=new Set();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-export async function putWifiLink(c){
+// onWrite is told once, just before the helper's file is first saved on the robot, so the page can say what is about to happen.
+// still() is asked before the file is first saved, before a build and just before the restart: false stops there (a team driving).
+export async function putWifiLink(c,{onWrite,still=()=>true}={}){
   if(linkTried.has(c.serial))return;linkTried.add(c.serial);
   const get=async path=>{const r=await c.http('GET',path,undefined,{timeout:20000});if(r.status!==200)throw Error(`${path}: HTTP ${r.status}`);return r.text;};
   const post=async(path,body)=>{const r=await c.http('POST',path,body,{timeout:20000});if(r.status!==200)throw Error(`${path}: HTTP ${r.status}`);};
@@ -23,7 +25,7 @@ export async function putWifiLink(c){
     for(let i=0;i<2;i++){const r=await c.http('GET','/java/build/start',undefined,{timeout:20000});
       if(r.status===200){started=true;began=Number(r.text.trim());break;}
       for(let w=0;w<180&&(await status()).running;w++)await sleep(1000); // another build first
-      if(!await idle().catch(()=>false))return null;} // and someone may have started an op mode meanwhile
+      if(!still()||!await idle().catch(()=>false))return null;} // and someone may have started an op mode meanwhile
     // Not started, or no start time to tell its status from the last one: leave it as if still building.
     if(!Number.isFinite(began))return null;
     for(let i=0;i<180;i++){await sleep(1000);const s=await status();if(s.completed&&!s.running&&(!Number.isFinite(began)||s.startTimestamp>=began))return !!s.successful;}
@@ -33,7 +35,7 @@ export async function putWifiLink(c){
   const save=text=>post('/java/file/save?f=/src/TorqueLink.java','data='+form(text));
   const undo=async(prior)=>{await (prior?save(prior):remove());
     // Never a build under an op mode someone started meanwhile: the file is back already, so pressing Build later is safe.
-    if(!await idle().catch(()=>false))return started?'rebuild':undefined;
+    if(!still()||!await idle().catch(()=>false))return started?'rebuild':undefined;
     const b=await build();return b===true?'undone':b===false?'broken':started?'rebuild':undefined;};
   // A Driver Station that has just connected hears nothing about op modes until it asks (seen on a Control Hub, SDK 12).
   const idle=()=>Wire.session(c,async({ds,until})=>{const asked=Date.now();ds.command('CMD_REQUEST_UI_STATE','');
@@ -60,7 +62,7 @@ export async function putWifiLink(c){
       // OnBot Java fails to build already: taking our file off can only help, and the team's own code is theirs to fix. Not a link
       // that answers (it built, so it isn't what fails), and never under a build or an op mode.
       if(!onHub||version>=1)return;
-      if(before.running||!await idle())return void linkTried.delete(c.serial);
+      if(before.running||!still()||!await idle())return void linkTried.delete(c.serial);
       wrote=true;const r=await undo();if(r==='rebuild')linkTried.delete(c.serial);return r;
     }
     // Busy now, or the team's saved code isn't built yet: a later read tries again.
@@ -72,11 +74,12 @@ export async function putWifiLink(c){
     else{
       // A link answers and its older source is gone (this copy was saved over it, never built): leave it rather than risk it.
       if(same&&version>=1)return;
+      if(!still())return void linkTried.delete(c.serial);
       // Only a link that answered is put back if this goes wrong: a copy that never built is taken off.
       wrote=true;prior=onHub&&version>=1&&!same?on.text:null;
-      if(!same)await save(linkSource);
+      if(!same){onWrite?.();await save(linkSource);}
       // Built even when the file was already there: a copy saved but never built is why the link did not answer.
-      built=await build();
+      built=still()?await build():null;
     }
     // Still building after 3 minutes, or no start time to follow it by: if it fails the op modes are off, so say to build.
     if(built===null){linkTried.delete(c.serial);if(started)return 'rebuild';
@@ -84,7 +87,7 @@ export async function putWifiLink(c){
       if(prior)await save(prior);else if(!same)await remove();return;}
     if(!built){const r=await undo(prior);if(r==='rebuild')linkTried.delete(c.serial);return r;}
     // Someone may have started an op mode during the build: restart later instead.
-    if(!await idle())return void linkTried.delete(c.serial);
+    if(!await idle()||!still())return void linkTried.delete(c.serial);
     await c.shell('am force-stop com.qualcomm.ftcrobotcontroller; am start -n com.qualcomm.ftcrobotcontroller/org.firstinspires.ftc.robotcontroller.internal.PermissionValidatorWrapper');
     return true;
   }catch(e){

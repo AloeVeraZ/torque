@@ -34,7 +34,8 @@
     const status=(route,name)=>{const last=lastSent();if(sending)return 'Sending it to the robot and building it there…';if(said)return said;
       if(code&&o.connected()&&last.target===o.connected()&&last.sig===sig(code.source))return `On the robot as “${last.name||name}”${last.at?`, sent ${last.at}`:''}. Pick it on ${station()} under Autonomous.`;
       // With no robot, the line at the top of Export says so and why Send to robot is off.
-      if(!o.connected())return '';const why=o.busy();if(why)return why;
+      // A robot in use is said in the block above Send to robot.
+      if(!o.connected()||o.busy())return '';
       return last.sig&&last.target===o.connected()?'The route has changed since you last sent it.':'Not on the robot yet.';};
     function render(){const route=o.route(),why=o.supported(),name=nameOf(o,route),ok=!why&&!route.problem;if(ok)make(route,name);
       const sim=!o.connected(),names=!sim&&o.names?.()||'',run=route.report?`Run &amp; review: ${esc(route.report.title)}`:'Not run in Run &amp; review yet. Run it there first to check that it finishes before the real robot tries it.';
@@ -44,6 +45,8 @@
       const unavailable=problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':!code?'Wait for Torque to generate the autonomous.':'');
       const sendReason=unavailable||(sim?(o.motionModule?.()?'Connect the MotionModule first.':'Connect the Control Hub by USB or Wi-Fi first.'):o.busy());
       const disabled=reason=>reason?` disabled data-disabled-reason="${esc(reason)}"`:'';
+      // Why Send to robot is off, in the full-size block above it: not a problem already said in red, nor no robot (Export's own line says that).
+      const sendWhy=o.web||sending?'':unavailable?(unavailable===problem?'':unavailable):sim?'':o.busy();
       const feedback=o.motionModule?.()||code?.feedback==='gyro'?'Only heading is measured. Timed travel cannot correct a sideways push.':
         code?.feedback==='encoders'?'Drive encoders and the IMU correct measured errors. Wheel slip can hide a push.':
         code?.feedback?`The robot uses ${({fused:'Pinpoint',optical:'OTOS'})[code.feedback]||'odometry pods and the IMU'} to correct its position and heading.`:'';
@@ -54,7 +57,7 @@
         ${guidance}
         ${o.fieldCamera?`<label class="check-row at-fieldcam"><input type="checkbox" data-at-fieldcam${o.fieldCamera.get()?' checked':''}><span><b>Make this a Field camera run</b>Open Watch in Calibrate → Field to compare this route’s real run with the plan from Simulate.</span></label>`:''}
         ${problem?`<p class="cal-sense-note bad">${esc(problem)}</p>`:names?`<p class="cal-sense-note bad" data-at-names>${esc(names)}</p>`:''}
-        <div class="button-row rt-send">${o.web?'<button type="button" class="primary" data-at="files">Save to a file</button>':`<button type="button" class="primary" data-at="send"${disabled(sendReason)}${sending?' aria-busy="true"':''}>${sending?'Sending…':sendLabel()}</button>${sim&&o.toFiles?'<button type="button" class="secondary" data-at="files">Save to a file</button>':''}`}<span class="hint at-named">Shows on ${station()} as “${esc(name)}”. <button type="button" class="text-button" data-at="rename"${disabled(unavailable)}>Rename…</button></span></div>
+        ${sendWhy?`<div class="notice warn cal-wait"><p>${esc(sendWhy)}</p></div>`:''}<div class="button-row rt-send">${o.web?'<button type="button" class="primary" data-at="files">Save to a file</button>':`<button type="button" class="primary" data-at="send"${disabled(sendReason)}${sending?' aria-busy="true"':''}>${sending?'Sending…':sendLabel()}</button>${sim&&o.toFiles?'<button type="button" class="secondary" data-at="files">Save to a file</button>':''}`}<span class="hint at-named">Shows on ${station()} as “${esc(name)}”. <button type="button" class="text-button" data-at="rename"${disabled(unavailable)}>Rename…</button></span></div>
         <p class="hint" role="status" data-at-status>${esc(ok?status(route,name):'')}</p></section>
         <dialog class="at-name" aria-labelledby="at-name-title"><form method="dialog"><h2 id="at-name-title">Name the autonomous</h2><p class="hint">This is the name ${station()} shows in its Autonomous list.</p><div class="cal-field"><label for="at-name-input">Name</label><input id="at-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div><div class="button-row"><button type="submit" value="go" class="primary" data-at-go>${sendLabel()}</button><button type="submit" value="no" class="secondary">Cancel</button></div></form></dialog>`;
       // The same page again changes nothing: an open pop-up or the code being read is left alone.

@@ -8,13 +8,17 @@ const linkTest=(name,fn)=>test(name,{skip:fs.existsSync(path.join(deps,'esbuild'
 let code;
 function bundle(){
   // Every import of runtime.js but robot-addresses and sim-geometry is a stand-in read from the test's globals.
-  const stubs={'./resume.js':'export const createResume=()=>({});','./robot-names.js':'export const askSetupName=0,nameKey=0,nameProblem=0;',
+  const stubs={'./resume.js':'export const createResume=()=>({navigate(){},mount(){}});','./robot-names.js':'export const askSetupName=0,nameKey=0,nameProblem=0;',
     './network.js':'export const setupNetwork=()=>{};','./controllers.js':'export const controllers=()=>({});',
-    './screen.js':'export const setupBrowserUI=()=>{},inspectUSB=()=>{},offline={},programmerButton=()=>{};',
-    './usb.js':'export const TorqueUsb=globalThis.__usb;','./wifi-link.js':'export const putWifiLink=c=>globalThis.__put?globalThis.__put(c):Promise.resolve(false);','./wifi.js':'export const TorqueWifi=globalThis.__wifi;',
+    './screen.js':'export const setupBrowserUI=o=>{globalThis.__ui=o;},inspectUSB=()=>{globalThis.__log.push("inspect");return null;},offline={},programmerButton=()=>{},'+
+      'connectUSB=()=>{globalThis.__log.push("connectUSB");},usbPending=()=>!!globalThis.__pending;',
+    './own.js':['debugCurrent','debugIdle','send','runDebug','debugGuard','usbCrashes','debugName','debugSource','buildProblem'].map(n=>`export const ${n}=(...a)=>globalThis.__own.${n}(...a);`).join('')+
+      'export const DEBUG_FILE="TorqueDebug.java",RETIRED_FILES=[];',
+    './usb.js':'export const TorqueUsb=globalThis.__usb;','./wifi-link.js':'export const putWifiLink=(c,o)=>globalThis.__put?globalThis.__put(c,o):Promise.resolve(false);','./wifi.js':'export const TorqueWifi=globalThis.__wifi;',
     '../ui/ftc/robot-wire.js':'export default globalThis.__wire;','../ui/ftc/robot-config.js':'export default globalThis.DeckRobotConfig;'};
   const plugin={name:'stubs',setup(b){
-    b.onResolve({filter:/.*/},a=>a.importer.endsWith('runtime.js')&&stubs[a.path]?{path:a.path,namespace:'stub'}:undefined);
+    // robot-wire.js is stood in for wherever it is imported (web/station.js too); the rest only from runtime.js.
+    b.onResolve({filter:/.*/},a=>stubs[a.path]&&(a.importer.endsWith('runtime.js')||a.path==='../ui/ftc/robot-wire.js')?{path:a.path,namespace:'stub'}:undefined);
     b.onLoad({filter:/.*/,namespace:'stub'},a=>({contents:stubs[a.path],loader:'js'}));
   }};
   return code??=require(path.join(deps,'esbuild')).build({entryPoints:[require.resolve('../web/runtime.js')],bundle:true,write:false,format:'iife',
@@ -22,31 +26,44 @@ function bundle(){
 }
 
 const UP='  2: 2B00A8C0:5194 00000000:0000 07\n',XML='<Robot type="FirstInspires-FTC"><LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173" port="0" /></Robot>';
+// A Driver Station link that answers nothing: enough for web/link.js and web/station.js.
+const fakeLink=()=>({send(){},onPacket:()=>()=>{},onClose(){},async close(){}});
 async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,helper:false}),udp=UP}={}){
   const log=[],store=new Map(),files={'/sdcard/FIRST/':'Arm.xml\nOld.xml\nnotes.txt\n'};
-  const usb={kind:'usb',host:'usb',serial:'HUB1',
+  const usb={kind:'usb',host:'usb',id:'usb:HUB1',serial:'HUB1',robocol:async()=>{log.push('robocol usb');return fakeLink();},
     async shell(cmd){log.push('sh '+cmd);if(cmd.includes('/proc/net/udp'))return w.udp;if(cmd.startsWith('am start')){w.udp=UP;return '';}
       if(cmd.startsWith('ls'))return files['/sdcard/FIRST/'];const cat=/^cat '([^']+)'/.exec(cmd);if(cat)return cat[1].endsWith('.xml')?XML:'';
       if(cmd.startsWith('if [ -f'))return w.tuningFile??'missing\n';if(cmd.startsWith('mv -f'))return 'moved\n';return '';},
     async http(method,p){log.push('http '+p);return p==='/js/rcInfo.json'?{status:200,text:JSON.stringify({activeConfigName:'Arm',deviceName:'1234-RC'})}:{status:200,text:"allHardwareIdentifiers = ['armAsDcMotor']"};},
     async push(p,bytes){log.push('push '+p.replace(/\.[0-9a-f-]{36}\.tmp$/,'.tmp'));w.pushed=new TextDecoder().decode(bytes);}};
-  const wifiOf=host=>({kind:'wifi',host,id:'wifi:'+host});
+  const wifiOf=host=>({kind:'wifi',host,id:'wifi:'+host,robocol:async()=>{log.push('robocol '+host);if(w.unreachable)throw Error('Torque could not reach the robot at '+host+'.');return fakeLink();},
+    http:async()=>({status:404,text:''})});
   const record=name=>async(c,...args)=>{log.push(`${name} ${c.kind}:${c.host}`);if(w.restarted?.[name]>0){w.restarted[name]--;throw Object.assign(Error('restarted'),{code:'USB_RELAY_RESTARTED'});}return w.answers[name]??{name,args};};
   const wire={};for(const n of ['readConfigurations','connectionCheck','scanDevices','writeConfiguration','activateConfiguration','deleteConfiguration','rcHubs'])wire[n]=record(n);
   wire.rcInfo=async c=>JSON.parse((await c.http('GET','/js/rcInfo.json')).text);wire.blocksHardware=js=>/armAsDcMotor/.test(js)?[{name:'arm'}]:[];
   const storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
   storage.setItem('torque-web:robots',JSON.stringify({version:2,lastId:null,robots:saved}));
-  const context={console,setTimeout,clearTimeout,TextEncoder,TextDecoder,URL,crypto:globalThis.crypto,localStorage:storage,screen:{},devicePixelRatio:1,
-    document:{addEventListener(){}},TorquePhysics:{},
+  const mount={append:f=>{log.push('frame');w.frames.push(f);}},listeners={};
+  const document={hidden:false,fullscreenElement:null,baseURI:'https://torque.test/',addEventListener(){},
+    querySelector:q=>q==='#robot-mount'?mount:q==='dialog[open]'?(w.dialogOpen?{}:null):null,
+    createElement:()=>({setAttribute(){},addEventListener(t,fn){this['on'+t]=fn;},remove(){},contentWindow:{}})};
+  const context={console,setTimeout,clearTimeout,queueMicrotask,TextEncoder,TextDecoder,URL,crypto:globalThis.crypto,localStorage:storage,screen:{},devicePixelRatio:1,
+    document,TorquePhysics:{practiceInput(){}},addEventListener:(t,fn)=>{listeners[t]=fn;},__log:log,
+    toast:text=>w.toasts.push(text),open:(url,target)=>{log.push(`tab ${url} ${target}`);const tab={opener:'me'};w.tabs.push(tab);return tab;},
+    TorqueStorageUI:null,__own:{debugCurrent:async()=>({current:true}),debugIdle:async()=>true,usbCrashes:async()=>null,debugGuard:async()=>{},
+      debugName:()=>'Torque_Debug',debugSource:()=>'source',buildProblem:()=>'',send:async()=>{log.push('install');await w.installing;return {built:true};},runDebug:(c,o)=>{let end;const d={o,camera:()=>true,send:()=>true,stop:why=>end(why),abandon(){},ended:new Promise(r=>{end=r;})};w.sessions.push(d);return d;}},
     DeckRobotConfig:require('../ui/ftc/robot-config.js'),DeckTune:require('../ui/sim-tune.js'),DeckCalibrationHistory:require('../ui/calibration-history.js'),
     __wire:wire,
-    __usb:{supported:true,devices:async()=>{log.push('devices');return w.hubs;},open:async serial=>{log.push('open '+serial);return usb;},
-      current:()=>w.current?{serial:w.current}:null,close:()=>{log.push('close');return !!w.current;}},
-    __wifi:{open:host=>{log.push('wifi '+host);return wifiOf(host);},ping:async host=>{log.push('ping '+host);return ping(host);},missing:host=>'missing helper at '+host}};
+    __usb:{supported:true,devices:async()=>{log.push('devices');return w.hubs;},open:async serial=>{log.push('open '+serial);return usb;},choose:async()=>{log.push('choose');return w.picked??null;},
+      current:()=>w.current?{...usb,serial:w.current,id:'usb:'+w.current}:null,close:()=>{log.push('close');return !!w.current;},onChange:fn=>{w.usbChange=fn;}},
+    __wifi:{open:host=>{log.push('wifi '+host);return wifiOf(host);},ping:async host=>{log.push('ping '+host);return w.ping(host);},missing:host=>'missing helper at '+host}};
   context.window=context;
-  const w={log,hubs,udp,answers:{},usb,store};
+  const w={log,hubs,udp,answers:{},usb,store,ping,frames:[],tabs:[],toasts:[],sessions:[],listeners,pushed:[],debugEvents:[]};
   vm.runInNewContext(await bundle(),context);
   w.link=context.deck.robotLink;w.deck=context.deck;w.context=context;
+  context.deck.onUsbWatch(s=>w.pushed.push(s));context.deck.onRobotDebug(e=>w.debugEvents.push(e));
+  // The page starting up: web/screen.js is given the robot it opens hubs in.
+  context.TorqueStorageUI={mount:()=>null};context.deck.webReady();w.robot=context.__ui.robot;
   return w;
 }
 // Answers come from the VM's realm, so they are compared as plain data.
@@ -54,8 +71,8 @@ const plain=v=>JSON.parse(JSON.stringify(v)),ftc=(name,url)=>({id:name,name,url,
 
 linkTest('detect lists a hub on the cable without opening it, else a saved robot or the hub’s own address whose Wi-Fi link answers',async()=>{
   let w=await world({saved:[ftc('Bot','http://10.0.0.5:8080')]});
-  assert.deepEqual(plain(await w.link('detect')),{usb:{found:true,serial:'HUB1',plugged:true,state:'device'},wifi:null});
-  assert.deepEqual(w.log,['devices'],'no open and no ping while a hub is on the cable');
+  assert.deepEqual(plain(await w.link('detect')),{usb:{found:true,serial:'HUB1'},wifi:null},'found, and nothing more: the page asks to recover a hub said to be plugged in');
+  assert.ok(!w.log.some(l=>/^(open|ping)/.test(l)),'no open and no ping while a hub is on the cable');
   w=await world({hubs:[],saved:[ftc('Bot','http://10.0.0.5:8080')],ping:()=>({robot:true,helper:true})});
   assert.deepEqual(plain((await w.link('detect')).wifi),{ssid:'',robot:true,reachable:true,host:'10.0.0.5',name:'Bot'});
   w=await world({hubs:[],saved:[ftc('Bot','http://10.0.0.5:8080')],ping:()=>({robot:true,helper:false})});
@@ -69,7 +86,7 @@ linkTest('detect lists a hub on the cable without opening it, else a saved robot
 });
 
 linkTest('each Robocol action goes to the carrier its host names',async()=>{
-  const w=await world();
+  const w=await world();w.answers.connectionCheck=[];
   for(const [action,fn] of [['read-all','readConfigurations'],['check','connectionCheck'],['activate','activateConfiguration'],['delete-config','deleteConfiguration'],['configure','writeConfiguration']]){
     for(const host of ['usb','10.0.0.5']){
       w.log.length=0;await w.link(action,{host,name:'Arm',xml:XML});
@@ -77,12 +94,16 @@ linkTest('each Robocol action goes to the carrier its host names',async()=>{
     }
   }
   w.log.length=0;await w.link('activate',{host:'usb',name:'Arm',noStart:true});
-  assert.ok(!w.log.some(l=>l.includes('/proc/net/udp')),'nobody pressed, so the Robot Controller is not started');
-  w.answers.connectionCheck=undefined;w.restarted={connectionCheck:1};w.log.length=0;
+  assert.ok(!w.log.some(l=>l.startsWith('sh am start')),'nobody pressed, so the Robot Controller is not started');
+  w.udp='';w.log.length=0;
+  await assert.rejects(w.link('scan',{host:'usb',noStart:true}),{message:'The Robot Controller app on this Control Hub is not answering. Press Scan to start it, or restart the robot.'});
+  assert.ok(!w.log.some(l=>l.startsWith('sh am start')||l.startsWith('scanDevices')||l.startsWith('rcHubs')),'and the task does not run on a hub whose app is down');
+  w.udp=UP;
+  w.restarted={connectionCheck:1};w.log.length=0;
   await w.link('check',{host:'usb'});
   assert.equal(w.log.filter(l=>l.startsWith('connectionCheck')).length,2,'one more try after the relay restarted');
   w.restarted={connectionCheck:2};
-  assert.deepEqual(plain(await w.link('check',{host:'usb'})),[{name:'Talk to the robot',ok:false,detail:'restarted'}]);
+  assert.deepEqual(plain(await w.link('check',{host:'usb'})),[{name:'Control Hub on USB-C',ok:true,detail:'HUB1'},{name:'Talk to the robot',ok:false,detail:'restarted'}]);
 });
 
 linkTest('scan shows the hubs the robot has open first, then each answer',async()=>{
@@ -126,10 +147,12 @@ linkTest('tuning sync checks the active configuration and stages its write',asyn
 
 linkTest('what the website does not do yet says so, and cleanup calls stay quiet',async()=>{
   const w=await world();
-  for(const a of ['debug-start','debug-install','debug-current','servo-test-start','servo-test-hubs'])
-    await assert.rejects(w.link(a,{host:'usb'}),{message:'Live tuning and Servo Test need the Torque app on a computer for now.'});
-  await assert.rejects(w.link('usb-dashboard'),/Program & Manage opens over the robot’s Wi-Fi/);
-  await assert.rejects(w.link('send',{host:'usb'}),/can’t send code/);
+  for(const a of ['servo-test-start','servo-test-hubs'])
+    await assert.rejects(w.link(a,{host:'usb'}),{message:'To move a servo from its hub, use Setup → Servo Test in the Torque app on a computer.'});
+  for(const [a,d] of [['debug-mm-spin',{}],['debug-start',{host:'mm:10.0.0.7'}],['read-all',{host:'mm:10.0.0.7'}]])
+    await assert.rejects(w.link(a,d),{message:'The website doesn’t connect to a MotionModule. Use the Torque app on a computer.'});
+  assert.equal(await w.link('servo-test-stop'),true);assert.equal(await w.link('servo-test-set',{}),false);
+  await assert.rejects(w.link('usb-dashboard'),/Join the robot’s Wi-Fi, press Connect over Wi-Fi in Drive, then open Program & Manage from the Driver Station’s menu\./);
   for(const a of ['hub-usb','hub-usb-drops','limelight'])await assert.rejects(w.link(a,{}),/Control Hub’s own USB ports/);
   assert.equal(await w.link('debug-stop',{}),true);assert.equal(await w.link('debug-camera',{on:true}),false);
   assert.deepEqual(plain(await w.link('usb-recover')),{did:null});
@@ -152,7 +175,7 @@ linkTest('USB work goes to the hub Connect USB opened, the one named, or the onl
 
 linkTest('leaving Setup, Calibrate and Export lets go of the hub, and usb-recover closes it',async()=>{
   const w=await world();w.current='HUB1';
-  await w.link('usb-watch',{on:false});assert.deepEqual(w.log,['close']);
+  await w.link('usb-watch',{on:false});assert.deepEqual(w.log.filter(l=>l==='close'),['close']);
   assert.deepEqual(plain(await w.link('usb-recover')),{did:'closed'});
 });
 
@@ -171,4 +194,247 @@ linkTest('coming back to Setup while the Wi-Fi link goes on keeps the hub',async
   await w.link('usb-watch',{on:false});await w.link('usb-watch',{on:true});
   done(false);await new Promise(r=>setTimeout(r,0));
   assert.ok(!w.log.includes('close'));
+});
+
+const settle=async()=>{for(let i=0;i<40;i++)await new Promise(r=>setImmediate(r));};
+const stateOf=async w=>plain((await w.deck.bootstrap()).state);
+
+linkTest('Drive’s robot is the one Setup and Calibrate use: reaching a robot another way says to close it in Drive',async()=>{
+  const w=await world({hubs:[],ping:()=>({robot:true,helper:true})});
+  await w.deck.open({url:'10.0.0.5',kind:'ftc',name:'Bot'});
+  assert.equal((await w.link('detect')).wifi?.drive,undefined,'a station still loading is not a robot that answers');
+  w.frames[0].onload();
+  await assert.rejects(w.link('read-all',{host:'usb'}),{message:'Close the robot in Drive to use the USB cable here: Drive is connected to the robot over Wi-Fi, and Setup and Calibrate use that connection. Or unplug the cable to keep working over Wi-Fi.'});
+  await assert.rejects(w.link('read-all',{host:'10.0.0.6'}),{message:'Close the robot in Drive to reach 10.0.0.6: Drive is connected to Bot, and Setup and Calibrate use that connection.'});
+  await w.link('read-all',{host:'10.0.0.5'});assert.ok(w.log.includes('readConfigurations wifi:10.0.0.5'));
+  assert.deepEqual(plain((await w.link('detect')).wifi),{ssid:'',robot:true,reachable:true,host:'10.0.0.5',name:'Bot',drive:true});
+  assert.equal(w.log.filter(l=>l==='wifi 10.0.0.5').length,1,'one carrier for the robot, whoever asks');
+  await w.deck.close();w.hubs=[{serial:'HUB1'}];
+  await w.robot.show(w.usb,{pressed:true});
+  await assert.rejects(w.link('read-all',{host:'10.0.0.5'}),{message:'Close the robot in Drive to use its Wi-Fi here: Drive is connected to the robot over the USB cable, and Setup and Calibrate use that connection.'});
+});
+
+linkTest('an FTC robot opens in Drive’s Driver Station, never a tab; a robot’s own web page opens in a tab at its address',async()=>{
+  let w=await world({hubs:[],ping:()=>({robot:true,helper:true})});
+  await w.deck.page('setup');await w.deck.open({url:'10.0.0.5',kind:'ftc',name:'Bot'});
+  let st=await stateOf(w);
+  assert.deepEqual([st.page,st.kind,st.error,st.title],['drive','ftc','','Bot']);assert.equal(w.frames.length,1);assert.equal(w.tabs.length,0);
+  w=await world({hubs:[],ping:()=>({robot:true,helper:false})});
+  await w.deck.open({url:'10.0.0.5',kind:'ftc'});st=await stateOf(w);
+  assert.equal(st.error,'missing helper at 10.0.0.5','the robot answers without Torque’s Wi-Fi link');
+  assert.equal(w.frames.length,0);assert.equal(w.tabs.length,0);assert.ok(!w.log.includes('robocol 10.0.0.5'));
+  w=await world({hubs:[]});w.unreachable=true;
+  await w.deck.open({url:'10.0.0.5',kind:'ftc'});st=await stateOf(w);
+  assert.equal(st.error,'Torque could not reach the robot at 10.0.0.5.','nothing answers: the link’s own reason');assert.equal(w.tabs.length,0);
+  await w.deck.open({url:'http://10.0.0.9/',kind:'auto'});
+  assert.ok(w.log.includes('tab http://10.0.0.9/ _blank'));assert.equal(w.tabs[0].opener,null);assert.ok(!w.log.some(l=>l.includes('about:blank')));
+  await w.deck.open({url:'http://usb.control-hub/',kind:'ftc'});assert.ok(w.log.includes('inspect'),'Try again on the USB robot is Connect USB');
+});
+
+linkTest('a hub connected by itself opens in Drive only on Drive and unless the student closed it; Done always opens it',async()=>{
+  let w=await world();
+  await w.deck.page('setup');await w.robot.show(w.usb,{pressed:false});
+  assert.equal(w.frames.length,0,'not on Drive');assert.equal(w.robot.auto(),true);
+  await w.robot.show(w.usb,{pressed:true});let st=await stateOf(w);
+  assert.deepEqual([st.page,st.title,st.url],['drive','Control Hub (USB)','http://usb.control-hub/']);assert.equal(w.robot.auto(),false,'no hub is connected by itself under an open station');
+  await settle();assert.ok(w.log.some(l=>l.startsWith('sh cat /proc/net/udp')),'the Robot Controller app is checked and started if need be');
+  await w.robot.show(w.usb,{pressed:false});await w.robot.show(w.usb,{pressed:true});assert.equal(w.frames.length,1,'already open on this hub');
+  await w.deck.close();await w.robot.show(w.usb,{pressed:false});assert.equal(w.frames.length,1,'the student closed it');
+  w.usbChange({why:'plugged'});await w.robot.show(w.usb,{pressed:false});assert.equal(w.frames.length,2,'plugging it in again opens it');
+  w=await world();await w.robot.show(w.usb,{pressed:false});assert.equal(w.frames.length,1,'on Drive, by itself');
+});
+
+linkTest('going to Drive opens the hub this page has open, else asks screen.js to connect one, once a visit',async()=>{
+  let w=await world();w.current='HUB1';
+  await w.deck.page('setup');await w.deck.page('drive');await settle();assert.equal(w.frames.length,1);
+  w=await world();
+  await w.deck.page('setup');await w.deck.page('drive');await w.deck.page('drive');
+  assert.equal(w.log.filter(l=>l==='connectUSB').length,1);
+  await w.deck.page('setup');await w.deck.page('drive');assert.equal(w.log.filter(l=>l==='connectUSB').length,2);
+});
+
+linkTest('a robot whose Wi-Fi link answers opens in Drive by itself, but not while a dialog is open or after the student closed it',async()=>{
+  const w=await world({hubs:[],saved:[ftc('Bot','http://10.0.0.5:8080')],ping:()=>({robot:true,helper:true})});
+  w.dialogOpen=true;await w.link('detect');await settle();assert.equal(w.frames.length,0);
+  w.dialogOpen=false;await w.link('detect');await settle();assert.equal(w.frames.length,1);assert.equal((await stateOf(w)).title,'Bot');
+  await w.deck.close();await w.link('detect');await settle();assert.equal(w.frames.length,1,'closed stays closed while the robot is there');
+  w.ping=()=>({robot:false,helper:false});await w.link('detect');
+  w.ping=()=>({robot:true,helper:true});await w.link('detect');await settle();assert.equal(w.frames.length,1,'one missed ping does not reopen it');
+  w.ping=()=>({robot:false,helper:false});for(let i=0;i<3;i++)await w.link('detect');
+  w.ping=()=>({robot:true,helper:true});await w.link('detect');await settle();assert.equal(w.frames.length,2,'gone for three looks and back opens it again');
+});
+
+linkTest('the hub is let go only when no page wants it, no work holds it, Drive isn’t on it and no connect waits',async()=>{
+  const w=await world();w.current='HUB1';
+  await w.robot.show(w.usb,{pressed:true});await settle();
+  w.log.length=0;await w.link('usb-watch',{on:false});assert.ok(!w.log.includes('close'),'Drive’s station is on it');
+  assert.deepEqual(plain(await w.link('usb-recover')),{did:null});
+  await w.deck.close();assert.ok(w.log.includes('close'),'closed in Drive, and no page wants it');
+  w.log.length=0;w.context.__pending=true;await w.link('usb-watch',{on:false});assert.ok(!w.log.includes('close'),'a connect or its dialog waits');
+  w.context.__pending=false;await w.link('usb-watch',{on:false});assert.ok(w.log.includes('close'));
+  w.log.length=0;await w.link('usb-watch',{on:true});await w.robot.show(w.usb,{pressed:false});await w.deck.page('setup');assert.ok(!w.log.includes('close'),'a page wants it');
+});
+
+linkTest('the pages hear a hub plugged in and unplugged, with detect’s status and no desktop-only fields',async()=>{
+  const w=await world({hubs:[]});
+  w.hubs=[{serial:'HUB1'}];w.usbChange({why:'plugged'});await settle();
+  const bare=s=>{const {seq,at,...rest}=plain(s);assert.equal(typeof seq,'number');assert.equal(typeof at,'number');return rest;};
+  assert.deepEqual(bare(w.pushed[0]),{why:'+',usb:true,hub:{serial:'HUB1',state:'device'},status:{found:true,serial:'HUB1'},drop:null});
+  w.hubs=[];w.usbChange({why:'unplugged'});await settle();
+  assert.deepEqual(bare(w.pushed[1]),{why:'-',usb:true,hub:null,status:{found:false,message:'Plug in the Control Hub with USB-C, or join its Wi-Fi. Torque connects by itself; if it doesn’t, press Connect USB.'},drop:'unplugged'});
+  w.usbChange({why:'unplugged'});w.usbChange({why:'opened'});w.usbChange({why:'dropped'});await settle();
+  assert.equal(w.pushed.length,3,'opened and dropped push nothing');assert.equal(w.pushed[2].drop,null,'a hub nobody was told about leaving is no drop');
+  assert.ok(w.pushed[2].seq>w.pushed[1].seq);
+  w.hubs=[{serial:'HUB1'}];
+  for(const on of [true,false])assert.deepEqual(bare(await w.link('usb-watch',{on})),{usb:true,hub:{serial:'HUB1',state:'device'},status:{found:true,serial:'HUB1'},drop:null});
+  assert.equal(await w.link('usb-watch',{shown:3,at:1}),undefined);
+});
+
+linkTest('what detect says about the cable that changes reaches the pages too, since they keep the last pushed status',async()=>{
+  const w=await world({hubs:[],saved:[ftc('Bot','http://10.0.0.5:8080')],ping:()=>({robot:true,helper:false})});
+  await w.deck.page('setup');const d=await w.link('detect');await settle();
+  assert.equal(w.pushed.at(-1).status.message,'missing helper at 10.0.0.5');assert.equal(d.usb.message,'missing helper at 10.0.0.5');
+  const n=w.pushed.length;await w.link('detect');await settle();assert.equal(w.pushed.length,n,'nothing new, nothing pushed');
+  w.hubs=[{serial:'HUB1'}];await w.link('detect');await settle();
+  assert.deepEqual(plain(w.pushed.at(-1).hub),{serial:'HUB1',state:'device'},'a hub listed without a plug event');
+  w.hubs=[];await w.link('usb-watch',{on:false});await w.link('detect');await settle();
+  assert.equal(w.pushed.at(-1).drop,'unplugged','a poll between the unplug and its push does not hide the drop');
+  w.usbChange({why:'unplugged'});await settle();assert.equal(w.pushed.at(-1).drop,null,'and it is said once');
+});
+
+linkTest('a Wi-Fi robot that could not open leaves Drive to the hub on the cable',async()=>{
+  const w=await world({hubs:[],ping:()=>({robot:true,helper:false})});
+  await w.deck.open({url:'10.0.0.5',kind:'ftc'});assert.equal((await stateOf(w)).error,'missing helper at 10.0.0.5');
+  assert.equal(w.robot.auto(),true,'screen.js may connect the hub that sentence asks for');
+  w.hubs=[{serial:'HUB1'}];await w.link('read-all',{host:'usb'});assert.ok(w.log.includes('readConfigurations usb:usb'),'Setup is not told to close it in Drive');
+  await w.robot.show(w.usb,{pressed:false});
+  const st=await stateOf(w);assert.deepEqual([st.title,st.error],['Control Hub (USB)','']);
+});
+
+linkTest('Torque Debug runs through web/debug.js: its events reach the page, it holds off other work, and a hub leaving ends it',async()=>{
+  const w=await world();w.current='HUB1';await w.deck.page('setup');
+  assert.equal(await w.link('debug-start',{host:'usb',session:'s1'}),true);
+  w.sessions[0].o.onFrame({v:1});assert.deepEqual(plain(w.debugEvents),[{frame:{v:1},session:'s1'}]);
+  await w.link('debug-claim',{session:'s1'});
+  await assert.rejects(w.link('read-all',{host:'usb'}),/Torque Debug is busy with a test in Calibrate/);
+  w.usbChange({why:'unplugged'});assert.deepEqual(plain(w.debugEvents.at(-1)),{ended:'lost',session:'s1'});
+  await settle();
+  assert.equal(await w.link('debug-start',{host:'10.0.0.5',session:'s2'}),true);
+  w.usbChange({why:'dropped'});assert.equal(w.debugEvents.length,2,'a session over Wi-Fi carries on');
+});
+
+linkTest('the Wi-Fi link install and Torque Debug never overlap',async()=>{
+  const w=await world();let done;w.context.__put=(c,o)=>{w.log.push('put');w.putOptions=o;return new Promise(r=>{done=r;});};
+  w.current='HUB1';await w.deck.page('setup');await w.link('read-usb');
+  let answered=false;const asked=w.link('debug-current',{host:'usb'}).then(()=>{answered=true;});
+  await settle();assert.equal(answered,false,'Torque Debug waits for the link');
+  w.putOptions.onWrite();assert.deepEqual(w.toasts,['Torque is putting its Wi-Fi link on this robot. This takes about a minute, and the Robot Controller app restarts at the end.']);
+  done(true);await asked;assert.match(w.toasts[1],/^Torque put its Wi-Fi link on this robot/);
+  let finish;w.installing=new Promise(r=>{finish=r;});w.log.length=0;
+  const install=w.link('debug-install',{host:'usb'});await settle();
+  const read=w.link('read-usb');await settle();
+  assert.ok(w.log.includes('install'));assert.ok(!w.log.includes('put')&&!w.log.some(l=>l.startsWith('sh ls')),'a read waits for the install');
+  finish();await install;await read;assert.ok(w.log.includes('put'),'then the link may go on');
+});
+
+linkTest('Done in the Connect USB dialog goes to Drive even when Drive’s station is already on that hub',async()=>{
+  const w=await world();await w.robot.show(w.usb,{pressed:true});
+  await w.deck.page('setup');await w.robot.show(w.usb,{pressed:true});
+  assert.equal((await stateOf(w)).page,'drive');assert.equal(w.frames.length,1,'the same station, not a second one');
+});
+
+linkTest('only a press opens Chrome’s USB picker, and a hub named is never swapped for another',async()=>{
+  const w=await world({hubs:[]});
+  await w.robot.show(w.usb,{pressed:false});await w.link('scan',{host:'usb',noStart:true}).catch(()=>{});
+  await w.link('debug-current',{host:'usb',noStart:true}).catch(()=>{});
+  assert.ok(!w.log.includes('choose'),'background work never opens the picker');
+  await assert.rejects(w.link('read-usb'),/press Connect USB/);assert.ok(w.log.includes('choose'),'a read someone pressed for does');
+  w.hubs=[{serial:'HUB2'}];w.log.length=0;
+  await assert.rejects(w.link('read-all',{host:'usb',serial:'HUB1',noStart:true}),{message:'Press Connect USB and choose the Control Hub.'});
+  assert.ok(!w.log.some(l=>l.startsWith('open')),'hub A’s work never goes to hub B, the only one plugged in');
+  w.hubs=[];await assert.rejects(w.link('read-all',{host:'usb',serial:'HUB1',noStart:true}),/press Connect USB|Torque connects by itself/i);
+  w.picked='HUB2';w.hubs=[];w.log.length=0;
+  await assert.rejects(w.link('read-all',{host:'usb',serial:'HUB1'}),/choose the Control Hub/,'a different hub picked for a named one is refused');
+  assert.ok(!w.log.some(l=>l.startsWith('open')));
+});
+
+linkTest('send writes through web/own.js on the hub Export showed, one at a time, and after the Wi-Fi link is on',async()=>{
+  const w=await world(),progress=[];w.deck.onRobotLink(p=>progress.push(p));let gate=null;
+  w.context.__own.send=async(c,files,o)=>{w.log.push('send '+c.serial+' '+Object.keys(files));o.onProgress('uploading','A.java');w.sendOptions=o;if(gate)await gate;return {built:true,log:'',errors:[],written:['A.java'],kept:[],backups:[],fixed:[]};};
+  await assert.rejects(w.link('send',{host:'usb',files:{'A.java':'x'}}),{message:'Reconnect the Control Hub before sending.'});
+  w.current='HUB2';await assert.rejects(w.link('send',{host:'usb',serial:'HUB1',files:{'A.java':'x'}}),/choose the Control Hub/);
+  w.current='HUB1';
+  assert.deepEqual(plain(await w.link('send',{host:'usb',serial:'HUB1',files:{'A.java':'x'},keep:['B.java']})),{built:true,log:'',errors:[],written:['A.java'],kept:[],backups:[],fixed:[]});
+  assert.ok(w.log.includes('send HUB1 A.java'));assert.deepEqual(plain(progress),[{stage:'uploading',file:'A.java'}]);assert.deepEqual(plain(w.sendOptions.keep),['B.java']);
+  // No IndexedDB in this test's window: a copy that can't be kept stops the write.
+  await assert.rejects(w.sendOptions.backup('Team.java','old'),/couldn’t keep a copy of your Team\.java in this browser, so it didn’t write over it/);
+  let open;gate=new Promise(r=>{open=r;});const first=w.link('send',{host:'usb',serial:'HUB1',files:{'A.java':'x'}});
+  await assert.rejects(w.link('send',{host:'usb',serial:'HUB1',files:{'A.java':'x'}}),{message:'The robot is busy. Wait for the current operation to finish.'});
+  open();await first;
+  let done;w.context.__put=()=>new Promise(r=>{done=r;});await w.link('read-usb');await settle();
+  assert.equal(w.pushed.at(-1).linking,true,'the pages hear the link is going on');
+  gate=null;w.log.length=0;let sent=false;const later=w.link('send',{host:'usb',serial:'HUB1',files:{'A.java':'x'}}).then(()=>{sent=true;});
+  const configured=w.link('configure',{host:'usb',name:'Arm',xml:XML});
+  await settle();assert.equal(sent,false,'a send waits for the link to go on');assert.ok(!w.log.some(l=>l.startsWith('writeConfiguration')),'and so does configure');
+  done(false);await later;await configured;await settle();assert.equal(w.pushed.at(-1).linking,undefined,'and hear when it is done');
+});
+
+linkTest('a team file’s copy is kept by robot and name, once while it stays the same',async()=>{
+  const w=await world(),db=new Map(),key=k=>k.join('\u0000');
+  w.context.IDBKeyRange={bound:lo=>({lo:key(lo),hi:key(lo)+'\u0000\uffff'})};
+  w.context.indexedDB={open(){const r={result:{transaction(){const tx={objectStore:()=>({
+      openCursor(range){const c={};queueMicrotask(()=>{const k=[...db.keys()].filter(k=>k>range.lo&&k<range.hi).sort((a,b)=>a.localeCompare(b,'en',{numeric:true})).at(-1);c.result=k?{value:db.get(k)}:null;c.onsuccess();queueMicrotask(()=>tx.oncomplete());});return c;},
+      put(v,k){db.set(key(k),v);}})};return tx;}}};queueMicrotask(()=>r.onsuccess());return r;}};
+  w.context.__own.send=async(c,files,o)=>{await o.backup('Team.java','v1');await o.backup('Team.java','v1');await o.backup('Team.java','v2');return {built:true};};
+  await w.link('send',{host:'10.0.0.5',files:{'Team.java':'new'}});
+  assert.deepEqual([...db.values()],['v1','v2']);assert.ok([...db.keys()].every(k=>k.startsWith('10.0.0.5\u0000Team.java\u0000')));
+});
+
+linkTest('select remembers the op mode Export sent, robots answers names and hosts, and hosts are one key',async()=>{
+  const w=await world({hubs:[],saved:[ftc('Bot','http://10.0.0.5:8080'),{id:'w',name:'Page',url:'http://10.0.0.9/',kind:'auto'}],ping:()=>({robot:true,helper:true})});
+  await assert.rejects(w.link('select',{host:'10.0.0.5'}),{message:'No op mode to select.'});
+  assert.equal(await w.link('select',{host:'10.0.0.5',opMode:'Auto'}),true);
+  assert.deepEqual(plain(await w.link('robots')),[{name:'Bot',host:'10.0.0.5'}]);
+  await w.link('read-all',{host:' 10.0.0.5:8080 '});await w.link('read-all',{host:'10.0.0.5'});
+  assert.equal(w.log.filter(l=>l==='wifi 10.0.0.5').length,1,'one carrier whatever way the address is written');
+  await assert.rejects(w.link('read-all',{host:'10.0.0.5/x?y'}),{message:'Enter the robot address, such as 192.168.43.1.'});
+});
+
+linkTest('a browser that can’t reach a robot at all says so, with the iPhone and iPad sentence there',async()=>{
+  const w=await world({hubs:[]});w.context.__usb.supported=false;w.context.__wifi.cannot=async()=>'no';
+  let d=await w.link('detect');assert.equal(d.usb.unsupported,true);assert.match(d.usb.message,/^This browser can’t connect to a robot\./);
+  w.context.navigator={userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'};
+  d=await w.link('detect');assert.equal(d.usb.message,'iPhone and iPad can’t connect to a robot from a website, in any browser. Open Torque in Chrome, Edge or Opera on a computer, or in Chrome on Android.');
+  assert.equal(w.pushed.at(-1).status.unsupported,true);
+});
+
+linkTest('check over the cable puts the hub first and tries once more when the robot was not up yet',async()=>{
+  const w=await world();let tries=0;w.context.__wire.connectionCheck=async()=>{if(!tries++)throw Error('Robot offline');return [{name:'Talk to the robot',ok:true}];};
+  assert.deepEqual(plain(await w.link('check',{host:'usb'})),[{name:'Control Hub on USB-C',ok:true,detail:'HUB1'},{name:'Talk to the robot',ok:true}]);assert.equal(tries,2);
+});
+
+linkTest('every listener hears, and leaving the page stops what drives the robot within a few seconds',async()=>{
+  const w=await world(),a=[],b=[];w.deck.onUsbWatch(s=>a.push(s));const off=w.deck.onUsbWatch(s=>b.push(s));
+  w.usbChange({why:'plugged'});await settle();assert.equal(a.length,1);assert.equal(b.length,1);off();
+  w.usbChange({why:'unplugged'});await settle();assert.equal(a.length,2);assert.equal(b.length,1);
+  w.hubs=[{serial:'HUB1'}];w.current='HUB1';assert.equal(w.context.TorqueRobotBusy(),false);
+  await w.robot.show(w.usb,{pressed:true});assert.equal(w.context.TorqueRobotBusy(),true,'a Driver Station is open');
+  await w.deck.page('setup');await w.link('debug-start',{host:'usb',session:'s'});
+  const s=w.sessions[0],stop=s.stop;s.stop=why=>{w.stoppedWhy=why;stop(why);};
+  await w.context.TorqueLeaving();
+  assert.equal(w.stoppedWhy,'stopped','Torque Debug ended');assert.equal((await stateOf(w)).kind,undefined,'Drive’s Driver Station closed');
+  s.stop=()=>{};await w.deck.page('calibrate');await w.link('debug-start',{host:'usb',session:'t'});
+  const began=Date.now();await w.context.TorqueLeaving();assert.ok(Date.now()-began<3500,'a robot that never answers does not hold the page');
+});
+
+linkTest('Configure Robot in Setup opens the hub on the cable as a press does, even after the student closed it',async()=>{
+  const w=await world();await w.robot.show(w.usb,{pressed:true});await w.deck.close();
+  await w.deck.page('setup');w.log.length=0;const r=await w.deck.configureRobot();
+  assert.equal(r?.opened,true);assert.equal((await stateOf(w)).page,'drive');assert.equal(w.frames.length,2);
+  await settle();assert.ok(w.log.some(l=>l.startsWith('sh cat /proc/net/udp')),'the Robot Controller app is checked and started if need be');
+});
+
+linkTest('tuning sync reaches the hub it names when another is plugged in too',async()=>{
+  const w=await world({hubs:[{serial:'HUB2'},{serial:'HUB1'}]}),config='Arm-'+require('../ui/sim-tune.js').hash(XML);
+  assert.deepEqual(plain(await w.link('tuning-read',{host:'usb',serial:'HUB1',setupId:'s1',config})),{record:null});assert.ok(w.log.includes('open HUB1'));
 });

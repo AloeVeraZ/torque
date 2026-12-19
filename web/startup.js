@@ -1,5 +1,5 @@
 import './files.js';
-import {accessHelp} from './file-access.js';
+import {accessHelp,folderHint} from './file-access.js';
 window.TorqueAccessHelp=accessHelp;
 import {nameKey,nameProblem} from './robot-names.js';
 import {startStorage,setupRestart} from './restart.js';
@@ -109,6 +109,7 @@ function mount(){
     try{
       await current?.flush();
       sessionStorage.setItem(switching,'1');
+      await window.TorqueLeaving?.();
       await window.TorqueUsb?.release();
       location.reload();
     }catch(e){if(!lastState?.error)window.toast?.(message(e));}
@@ -144,7 +145,7 @@ async function start(){
   const restore=$('#web-restore'),keep=$('#web-keep-original');
   let choice,pending;
   try{choice=await remembered();}catch{throw Error('Allow site storage for Torque, then reload.');}
-  function prompt(detail=''){
+  function prompt(detail=supported&&!pending?folderHint:''){
     title.textContent=choice?.dir?'Open your robot folder':'Where should Torque save your robots?';
     description.hidden=false;
     description.textContent=supported?
@@ -204,7 +205,7 @@ async function start(){
         note.textContent='';
         resolve();
       }catch(e){
-        prompt(e.name==='AbortError'?'':message(e));
+        prompt(e.name==='AbortError'?undefined:message(e));
         if(retry)accessHelp(e,{folder:true,retry});
       }finally{
         controls.querySelectorAll('button').forEach(b=>b.disabled=false);
@@ -218,8 +219,9 @@ async function start(){
       return load(dir,create,false);
     });
     choose.onclick=()=>act(async()=>{
-      const dir=await window.showDirectoryPicker({mode:'readwrite',id:'torque-robots'});
-      return load(dir,true);
+      // A cancel, or Chrome's block on Documents itself, returns to the screen with folderHint.
+      const dir=await window.showDirectoryPicker({mode:'readwrite',id:'torque-robots',startIn:'documents'}).catch(e=>{if(e.name==='AbortError')return null;throw e;});
+      return dir?load(dir,true):false;
     },()=>choose.click());
     resume.onclick=()=>act(async()=>{
       if(await choice.dir.requestPermission(permission)!=='granted')throw new DOMException('Permission needed','NotAllowedError');
@@ -243,16 +245,27 @@ async function start(){
       if(ok.disabled)return;
       ok.disabled=true;
       try{
-        const parent=await window.showDirectoryPicker({mode:'readwrite',id:'torque-create'});
+        error.hidden=true;
+        const parent=await window.showDirectoryPicker({mode:'readwrite',id:'torque-create',startIn:'documents'});
+        let empty=true;
         for await(const item of parent.keys()){
           if(nameKey(item)===nameKey(name))throw Error('That name is taken. Enter a different name or choose the existing folder.');
+          // A new folder can already hold the system's hidden files, such as .DS_Store.
+          if(!item.startsWith('.'))empty=false;
         }
         if(!create.open)return;
-        const dir=await parent.getDirectoryHandle(name,{create:true});
+        // An empty folder is the one the student just made in the picker: it becomes the robot folder.
+        const dir=empty?parent:await parent.getDirectoryHandle(name,{create:true});
         create.close();
         await act(()=>load(dir,true),()=>choose.click());
       }catch(e){
-        if(e.name!=='AbortError'){error.textContent=message(e);error.hidden=false;accessHelp(e,{folder:true,retry:()=>ok.click()});}
+        // A cancel leaves the dialog open with folderHint above the button.
+        if(e.name==='AbortError')return;
+        // A folder the browser can't write in gives raw browser text otherwise.
+        const blocked=['NoModificationAllowedError','InvalidModificationError','TypeMismatchError'].includes(e.name);
+        error.textContent=blocked?'Torque couldn’t make a folder there. Choose a different place, such as a folder inside Documents.':message(e);
+        error.hidden=false;
+        if(!blocked)accessHelp(e,{folder:true,retry:()=>ok.click()});
       }finally{ok.disabled=false;}
     };
     const warning=$('#web-opt-warning');

@@ -1017,7 +1017,7 @@
 /* The robot bar heads Setup, Calibrate, Export and Simulate. */
 #setup-view .sim-setup-bar,#calibrate-view .sim-setup-bar,#export-view .sim-setup-bar,#simulation-view .sim-setup-bar{margin:0 0 12px}#simulation-view>.sim-setup-bar{order:-1}
 /* Export's line about the robot (exportLink), between the steps and the pane: the shared notice, spaced like Calibrate's Simulated robot line. */
-#export-view .export-link{margin:0 0 12px}
+#export-view .export-link{margin:0 0 12px}#export-view .export-link>p{margin:0}
 /* Calibrate's line under its steps: which of them are manual and which automatic. */
 .sim-path-facts{display:block;font-size:var(--text-xs)}
 
@@ -1087,9 +1087,10 @@
 .sim-mech-count-step{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
 .sim-mech-count-step>.sim-mech-label{margin:0}
 /* Calibrate's Torque Debug banner (simulation.js debugBanner): one sentence under the tab row, the same on every tab, large and in
-   the state's colour on its ground (.notice.warn / .notice.bad). The panes it locks are dimmed. */
-.cal-debug-banner{align-items:center;flex-wrap:wrap;margin:0 0 var(--space-3);padding:14px 16px}.cal-debug-banner[hidden]{display:none}
-.cal-debug-banner>p{flex:1 1 320px;margin:0;color:inherit;font-size:var(--text-xl);font-weight:700;line-height:1.25}.cal-debug-banner>button{flex:none}
+   the state's colour on its ground (.notice.warn / .notice.bad). The panes it locks are dimmed. A card's own wait (.cal-wait,
+   why a check cannot run yet) is the same block in amber. */
+.cal-debug-banner,.cal-wait{align-items:center;flex-wrap:wrap;margin:0 0 var(--space-3);padding:14px 16px}.cal-debug-banner[hidden]{display:none}
+.cal-debug-banner>p,.cal-wait>p{flex:1 1 320px;margin:0;color:inherit;font-size:var(--text-xl);font-weight:700;line-height:1.25}.cal-debug-banner>button{flex:none}
 [data-debug-locked]{opacity:.45;transition:opacity var(--dur-slow) ease-out}:where(:root[data-reduce-motion]) {[data-debug-locked]{transition:none}}
 /* Calibrate → Camera's two sub-tabs (ui/sim-camera.js), Export → Autonomous' and TeleOp's drawn the same way (ui/simulation.js), and Export → Autonomous' route picker (ui/sim-auto-tab.js). */
 #export-view [data-export-pane][hidden]{display:none}#export-view .export-subtabs{width:fit-content;max-width:100%}#export-view .export-subtabs>button{min-width:min(11rem,40vw)}.cal-cam-tabs{margin:0 0 var(--space-3)}.cal-cam-tabs>button{white-space:nowrap}.cal-cam[hidden],.cal-cam-lens[hidden]{display:none}.cal-cam-lens{max-width:720px}

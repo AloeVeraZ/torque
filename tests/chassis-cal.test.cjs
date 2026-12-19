@@ -281,3 +281,16 @@ test('the highest turn power IMU tuning kept is what the autonomous turns at, on
   const start={x:9.83,y:27,heading:0},route=P.plan({start,zones:[],pins:[{x:40,y:30}],clearance:2},{front:8.5,rear:8.5,half:8.5}),layout={name:'Turn power',start,zones:[]};
   const out=F.onBotJava({route,layout,tuning:{},robot:{drivetrain:'mecanum',length:17,width:17,heightIn:12,driveRpm:312,intakeIn:0},localization:'gyro',mechanisms:Mech.sanitize({enabled:false}),target:{x:59,y:58},setupName:'Turn power',turn:tn,routeJava:X.java(route,layout,{polygon:P.polygon})});
   const java=Object.values(out.files).join('\n');assert.match(java,/config\.turnTop=0\.85;/,'the robot’s autonomous, which Simulate’s Run plays as it is');});
+
+test('why a check cannot move the robot is said once per step, in the full-size block above its buttons, and not once it can',()=>{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  Object.assign(globalThis,{DeckSimConfig:C,DeckHardware:require('../ui/sim-hardware.js'),DeckChassisTeleop:require('../ui/sim-chassis-teleop.js'),DeckLinks:L,DeckSimFtc:require('../ui/sim-ftc.js'),document:globalThis.document||{activeElement:null,getElementById:()=>null}});
+  if(!globalThis.DeckChassisCal?.create)vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../ui/sim-chassis-cal.js'),'utf8'),{filename:'sim-chassis-cal.js'});
+  const project={...robot(),calibration:{chassis:{pods:{frontLeft:{drive:true},frontRight:{drive:true},backLeft:{drive:true},backRight:{drive:true}}}},mechanisms:{enabled:false}};
+  const devs=L.devices([{name:'leftFront',kind:'motor'},{name:'leftBack',kind:'motor'},{name:'rightFront',kind:'motor'},{name:'rightBack',kind:'motor'},{name:'imu',kind:'imu'}],null);
+  const draw=running=>{const box={dataset:{},innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}};
+    globalThis.DeckChassisCal.create({box,debug:{running:()=>running,send(){},values:()=>({}),state:()=>({})},project:()=>project,save(){},C,devices:()=>devs}).refresh();return box.innerHTML;};
+  const off=draw(false),blocks=off.match(/<div class="notice warn cal-wait"><p>[^<]*/g)||[];
+  assert.equal(blocks.filter(b=>b.endsWith('Connect the robot and wait for its live readings first.')).length,1,'once for the four moves of All wheels together');
+  assert.match(off,/cal-wait"><p>Connect the robot and wait for its live readings first\.<\/p><\/div><div class="button-row"><button[^>]*data-chassis="move-go"[^>]* disabled title="Connect the robot/,'above the first button, which keeps its title');
+  assert.doesNotMatch(draw(true),/live readings first/,'live: nothing blocks the moves');});

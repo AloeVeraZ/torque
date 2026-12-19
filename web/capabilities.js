@@ -9,6 +9,12 @@ const features = {
   folder: ['Folder picker', (_, w) => w.showDirectoryPicker]
 };
 
+// iPhone and iPad (iPadOS shows itself as a Mac with touch) can't reach a robot from any browser: the sentence to show there, else null.
+export function iosRobot(nav = globalThis.navigator) {
+  return /iPhone|iPad|iPod/.test(nav?.userAgent) || nav?.platform === 'MacIntel' && nav?.maxTouchPoints > 1 ?
+    'iPhone and iPad can’t connect to a robot from a website, in any browser. Open Torque in Chrome, Edge or Opera on a computer, or in Chrome on Android.' : null;
+}
+
 export function capability(key, env = globalThis) {
   const [label, method] = features[key];
   const result = (status, message) => ({label, status, available:status === 'available', message});
@@ -21,10 +27,9 @@ export function capability(key, env = globalThis) {
   } catch { /* Policy introspection is optional. */ }
   try {
     if (typeof method(env.navigator, env.window) !== 'function') {
-      const nav=env.navigator;
-      if (['usb','hid','serial'].includes(key) &&
-          (/iPhone|iPad|iPod/.test(nav.userAgent)||nav.platform==='MacIntel'&&nav.maxTouchPoints>1))
-        return result('missing','iPhone and iPad browsers cannot connect directly to USB devices. Use Chrome on a computer or Chromebook.');
+      const ios = iosRobot(env.navigator);
+      if (['usb','hid','serial'].includes(key) && ios)
+        return result('missing', key === 'usb' ? ios : 'iPhone and iPad browsers cannot connect directly to USB devices. Use Chrome on a computer or Chromebook.');
       return result('missing', key === 'folder' ? 'Unavailable. Use downloads instead.' :
         'Unavailable in this browser. Try a current desktop version of Chrome or Edge.');
     }

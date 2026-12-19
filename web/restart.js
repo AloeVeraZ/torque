@@ -82,6 +82,8 @@ async function reset(workspace){
     const {held}=await navigator.locks.query();
     if(held.filter(l=>l.name===lease).length>1)throw Error(closeTabs);
   }
+  // Stop the robot before anything changes, so a stop that fails leaves the reset unstarted.
+  await window.TorqueLeaving?.();
   // Reserve enough space for the reload marker before changing a linked folder.
   sessionStorage.setItem(requestKey,' '.repeat(96));
   const guard=event=>{event.preventDefault();event.returnValue=true;};
