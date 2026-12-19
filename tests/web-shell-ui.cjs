@@ -82,19 +82,20 @@ fs.mkdirSync(results,{recursive:true});
     assert.equal(await p.evaluate(()=>navigator.clipboard.readText()),'TEAM');
     await p.evaluate(()=>{
       navigator.clipboard.writeText=async()=>{throw new DOMException('Denied','NotAllowedError');};
-      window.fakeOpen=window.open;window.open=()=>null;
+      window.fakeOpen=window.open;window.openCalls=0;window.open=()=>{window.openCalls++;return null;};
     });
     await click('#web-network-copy');await until('#wifi-scan-message','Could not copy');
-    await click('#web-network-open');await until('#wifi-scan-message','Allow pop-ups');
-    await p.evaluate(()=>{window.open=window.fakeOpen;});
-    await click('#web-file-access button.secondary');await click('#network-chip');
-    await click('#web-network-open');await until('#wifi-scan-message','new tab');
-    assert.equal(await p.evaluate(()=>window.lastRobotTab),'http://192.168.43.1:8080/');
-    await p.keyboard.press('Escape');await click('#drive-tab');await click('#recent-robots button');await shot('drive');
+    await click('#web-network-open');await until('#wifi-scan-message','Torque could not reach the robot at 192.168.43.1');
+    // A robot never opens in a new tab: with none answering, the message says so and nothing is opened.
+    assert.deepEqual(await p.evaluate(()=>[window.openCalls,window.lastRobotTab]),[0,undefined]);await p.evaluate(()=>{window.open=window.fakeOpen;});
+    await p.keyboard.press('Escape');await click('#drive-tab');await until('main','Robot page unavailable');await until('main','Torque could not reach the robot at 192.168.43.1');
+    assert.equal(await p.locator('#recent-robots').isHidden(),true);await click('#close-page');await click('#recent-robots button');await shot('drive');
     await menu('menu-library');await click('#robot-list .delete');await visible('#library-empty');
     // Opening addresses adds all six to Settings, with only the latest five on Drive.
     await click('#drive-tab');
     for(let i=1;i<=6;i++){
+      // A station left open on the last robot hides Drive's connect panel: close it first.
+      if(await p.locator('#close-page').isVisible())await click('#close-page');
       await click('#other-connection');await p.fill('#robot-url','practice'+i+'.invalid');await click('#open-robot');
       await p.locator('#robot-options').waitFor({state:'hidden'});
     }

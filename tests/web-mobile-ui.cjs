@@ -16,7 +16,8 @@ async function check(browser,url,label,device){
   try{
     await isolate(ctx,url);
     await ctx.addInitScript(label=>{
-      navigator.usb=undefined;
+      // Chrome on Android has WebUSB, so it keeps it; Safari has none.
+      if(label!=='android')navigator.usb=undefined;
       if(label==='ipad'){
         // Safari can request a desktop site, including the Mac user agent.
         Object.defineProperty(navigator,'platform',{value:'MacIntel'});
@@ -42,7 +43,7 @@ async function check(browser,url,label,device){
     assert.deepEqual(await page.locator('#web-folder-actions button:visible').allTextContents(),['Create robot folder','Choose robot folder','Opt out']);
     await shot('welcome');
     assert.ok(await page.locator('#web-folder-pick').isHidden());
-    assert.ok(await page.evaluate(()=>!window.showDirectoryPicker&&!navigator.usb));
+    assert.ok(await page.evaluate(label=>!window.showDirectoryPicker&&(label==='android')===!!navigator.usb,label));
     await optOut.tap();
     const warning=page.getByRole('dialog',{name:'Are you sure?'});
     await warning.waitFor();
@@ -56,7 +57,17 @@ async function check(browser,url,label,device){
     assert.equal(await page.evaluate(()=>localStorage.getItem('deck-simulation-project-v2')),null);
     await page.reload();await tap('#web-browser-store');
     await page.locator('#web-offline').filter({hasText:'Ready offline'}).waitFor();
-    assert.ok(await page.locator('#open-usb').isHidden());
+    // Connect USB is offered on every phone. With WebUSB (Chrome on Android) it fits the screen beside Connect over Wi-Fi; without it (Safari) it says why.
+    await tap('#drive-tab');await page.locator('#open-usb').waitFor();
+    const [usb,wifi]=await Promise.all(['#open-usb','#open-wifi'].map(s=>page.locator(s).evaluate(el=>{const b=el.getBoundingClientRect();return {l:b.left,r:b.right,t:b.top,b:b.bottom};})));
+    assert.ok(usb.l>=0&&usb.r<=await page.evaluate(()=>innerWidth)&&usb.b>usb.t,label+' Connect USB leaves the screen');
+    assert.ok(usb.l>=wifi.r||usb.t>=wifi.b||usb.b<=wifi.t||usb.r<=wifi.l,label+' Connect USB overlaps Connect over Wi-Fi');
+    if(label!=='android'){
+      await tap('#open-usb');
+      const why=page.locator('#web-hub p[role=status]');
+      await why.filter({hasText:label==='iphone'||label==='ipad'?'iPhone and iPad can’t connect to a robot from a website':'This browser can\'t use USB devices'}).waitFor();
+      await tap('#web-hub button:has-text("Done")');
+    }
     await tap('#web-storage-label');
     await page.locator('#web-folder-info[open]').waitFor();
     assert.ok(await page.locator('#web-folder-change').isHidden());

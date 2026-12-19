@@ -77,10 +77,10 @@ fs.mkdirSync(results,{recursive:true});
     await click('[data-rt-view=nomech]');await visible('[data-rt=setup]');
     await click('[data-rt-view=code]');await shot('cal-code');
     await click('[data-rt-view=send]');await click('[data-rt=rename]');await page.fill('#rt-name-input','Practice drive');
-    await click('[data-rt-go]');await shot('teleop-review');await click('[data-rt=files]');
+    await click('[data-rt-go]');await shot('teleop-review');assert.equal(await page.locator('[data-rt=send]').isDisabled(),true);await click('#export-teleop-tab-files');
     await click('[data-rt=copy]');const tele=await download('[data-rt=save]');
     assert.match(tele.text,/Practice drive/);assert.equal(tele.text,await page.evaluate(()=>navigator.clipboard.readText()));
-    assert.equal(await page.locator('[data-rt=send],[data-rt-auto],[data-at=send]').count(),0);
+    assert.equal(await page.locator('#export-teleop-files [data-rt=send],#export-teleop-files [data-rt-auto]').count(),0);
     await shot('teleop-files');assert.deepEqual(errors,[]);
     console.log('PASS: Chrome Setup, simulated calibration, field, route, Code, run, video controls, route and TeleOp downloads.');
   }catch(error){

@@ -62,8 +62,9 @@ window.DeckServoTest=(()=>{
   function bar(){
     if(!api)return {tone:'warn',main:'To move a servo from its hub, use Setup → Servo Test in the Torque app on a computer.',sub:''};
     const cant=ctx?.hub?.()?.cant;if(cant)return {tone:'warn',main:cant,sub:''};
-    if(error)return {tone:'bad',main:error,sub:'',action:hubIn()?['Start sending','run']:null};
-    if(!hubIn())return {tone:'wait',main:'Plug in a Control Hub',sub:'Use the USB-C cable, with the robot’s battery plugged in and switched on. The test never goes over Wi-Fi.'};
+    if(error)return {tone:'bad',main:error,sub:'',action:hubIn()?['Start sending','run']:ctx?.hub?.()?.connect?['Connect USB','connect']:null};
+    const connect=ctx?.hub?.()?.connect;
+    if(!hubIn())return {tone:'wait',main:'Plug in a Control Hub',sub:`Use the USB-C cable, with the robot’s battery plugged in and switched on${connect?', then press Connect USB':''}. The test never goes over Wi-Fi.`,action:connect?['Connect USB','connect']:null};
     if(live()){
       if(run.starting)return {tone:'busy',main:run.starting,sub:'',action:['Stop','stop']};
       if(portRefused())return {tone:'warn',main:`The hub did not turn servo port ${port} on`,sub:`Plug in and switch on the robot's 12 V battery: servo ports get their power from it.${run.volts!==null&&run.volts!==undefined?` The hub reads ${run.volts.toFixed(1)} V.`:''}`,action:['Stop','stop']};
@@ -113,6 +114,7 @@ window.DeckServoTest=(()=>{
     if(a==='hub'){if(!live())hub=+b.dataset.v;}
     else if(a==='port'){if(!live())port=+b.dataset.v;}
     else if(a==='preset'){setPulse(+b.dataset.us);autoStart();return;}
+    else if(a==='connect'){ctx?.hub?.()?.connect?.();return;}
     else if(a==='run'){void start();return;}
     else if(a==='stop'){void stop();return;}
     render();
