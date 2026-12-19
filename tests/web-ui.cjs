@@ -46,32 +46,42 @@ fs.mkdirSync(results,{recursive:true});
     assert.equal(await page.getAttribute('#menu-settings','aria-current'),'page');
     await page.keyboard.press('Alt+Shift+Digit1');await page.locator('#open-usb').waitFor();
     await click('#web-maintenance summary');await page.locator('#web-maintenance a').first().waitFor();await click('#web-maintenance summary');
-    await click('#open-usb');await until('#web-hub p','permissions');await shot('usb');await click('#web-done');
-    // Same approved Hub, first held by another client, then released without unplugging.
-    const {reply,reads}=require('./fixtures/adb-replies.cjs').replies();
-    reply('CNXN',0x01000000,4096,'device::\0');reply('OKAY',7,1);
-    reply('WRTE',7,1,'Control Hub\nREV\n1.1.6\n7.1.2\nversionName=12.0\n');reply('CLSE',7,1);
-    await page.evaluate(packets=>{
+    // Connect USB asks the browser's picker; closing it without a hub shows nothing.
+    await page.evaluate(()=>{window.usbAsks=0;navigator.usb.requestDevice=async()=>{window.usbAsks++;throw new DOMException('No device selected.','NotFoundError');};});
+    await click('#open-usb');await page.waitForFunction(()=>window.usbAsks===1);
+    assert.equal(await page.isVisible('#web-hub'),false);
+    // Same approved Hub, first held by another program, then released without unplugging.
+    // The hub answers each step of the version check only once Torque has sent its part, as a real one does.
+    const {replies}=require('./fixtures/adb-replies.cjs'),hello=replies(),versions=replies(),bye=replies();
+    hello.reply('CNXN',0x01000000,4096,'device::\0');versions.reply('OKAY',7,1);
+    versions.reply('WRTE',7,1,'Control Hub\n1.1.6\n7.1.2\nversionName=12.0\n');bye.reply('CLSE',7,1);
+    await page.evaluate(([packets,...later])=>{
       const alternate={alternateSetting:0,interfaceClass:255,interfaceSubclass:66,interfaceProtocol:1,
         endpoints:['in','out'].map((direction,i)=>({type:'bulk',direction,endpointNumber:i+3,packetSize:64}))};
-      const d=window.testHub={vendorId:0x2207,productId:0x0011,productName:'Control Hub v1.0',busy:true,
-        configuration:{interfaces:[{interfaceNumber:2,alternate,alternates:[alternate]}]},
+      const configuration={configurationValue:1,interfaces:[{interfaceNumber:2,claimed:false,alternate,alternates:[alternate]}]};
+      const d=window.testHub={vendorId:0x2207,productId:0x0011,productName:'Control Hub v1.0',serialNumber:'TESTHUB',busy:true,
+        configuration,configurations:[configuration],opened:false,
         async open(){this.opened=true;},async close(){this.opened=false;},
         async claimInterface(){if(this.busy)throw new DOMException('Busy','NetworkError');},
-        async releaseInterface(){this.released=true;},
-        async transferOut(n,data){return {status:'ok',bytesWritten:data.byteLength};},
-        async transferIn(){return {status:'ok',data:new DataView(Uint8Array.from(packets.shift()).buffer)};}};
+        async releaseInterface(){},
+        async transferOut(n,data){
+          if(data.byteLength>=4&&/OPEN|OKAY/.test(String.fromCharCode(...new Uint8Array(data.buffer,data.byteOffset,4)))){packets.push(...later.shift()||[]);this.wake?.();}
+          return {status:'ok',bytesWritten:data.byteLength};},
+        // Each packet takes a moment, as on a cable. After its script the hub stays quiet.
+        transferIn(){return packets.length?new Promise(r=>setTimeout(()=>r({status:'ok',data:new DataView(Uint8Array.from(packets.shift()).buffer)}),1)):new Promise(r=>{this.wake=()=>{this.wake=null;r(this.transferIn());};});}};
       navigator.usb.getDevices=async()=>[d];
-    },reads.map(b=>[...b]));
-    await click('#open-usb');await until('#web-hub p','could not claim');
-    await until('#web-hub dl','2207:0011');await click('#web-release summary');
+    },[hello,versions,bye].map(({reads})=>reads.map(b=>[...b])));
+    await click('#open-usb');await until('#web-hub p','Another program has');
+    await click('#web-release summary');
     await page.getByText('adb -t ID detach',{exact:true}).waitFor();await shot('usb-busy');
     assert.equal(await page.evaluate(()=>window.testHub.opened),false);
     await page.evaluate(()=>{window.testHub.busy=false;});await click('#web-retry');
-    await until('#web-hub p','Version check complete');await until('#web-hub dl','12.0');
-    assert.equal(await page.evaluate(()=>window.testHub.released&&!window.testHub.opened),true);
+    await until('#web-hub p','Connected');await until('#web-hub dl','12.0');
     assert.equal(await page.locator('#web-retry').isVisible(),false);
     await shot('usb-recovered');await click('#web-done');
+    // Unplugging lets go of the hub, so Setup later sees no hub on the cable.
+    await page.evaluate(()=>{navigator.usb.getDevices=async()=>[];const e=new Event('disconnect');e.device=window.testHub;navigator.usb.dispatchEvent(e);});
+    await page.waitForFunction(()=>!window.testHub.opened);
     await click('#network-chip');await until('#wifi-summary','device');await click('#network-chip');
     await click('#controller-1');await click('#input-source [data-source=keyboard]');
     await page.keyboard.down('w');await page.waitForFunction(async()=>((await window.deck.controllerInfo()).readings[0]?.axes[1]||0)<0);
@@ -90,7 +100,8 @@ fs.mkdirSync(results,{recursive:true});
     const file=page.waitForEvent('download');await click('#sim-save');
     const raw=fs.readFileSync(await (await file).path(),'utf8');assert.equal(JSON.parse(raw).deckSimulation,2);
     await click('#setup-view .setup-flow [data-flow=setup]');
-    await click('#rs-read');await until('#web-hub p','permissions');await click('#web-done');
+    // With no hub on the cable, Setup says where to connect one.
+    await click('#rs-read');await page.getByText('press Drive → Connect USB').first().waitFor();
     const xml=page.waitForEvent('download');await click('[data-cfg="virtual-file"]');
     assert.match(fs.readFileSync(await (await xml).path(),'utf8'),/<Robot\b/);await shot('hubs');
     await click('[data-cfg="virtual-edit"]');await page.locator('#rs-step-configure').waitFor();
@@ -136,7 +147,7 @@ fs.mkdirSync(results,{recursive:true});
     assert.ok(await page.locator('[data-mm-servo-name]').first().evaluate(e=>e.clientWidth>=160));
     await shot('motion-module');
     assert.deepEqual(errors,[]);
-    console.log('PASS: Chrome gate, menu navigation, USB denial, keyboard, offline reload, library, console link, project round trip, XML, STEP import, programmers, simulated calibration, run, video editor, path and Java export, hardware.py edit.');
+    console.log('PASS: Chrome gate, menu navigation, USB picker, busy and recovered hub, keyboard, offline reload, library, console link, project round trip, XML, STEP import, programmers, simulated calibration, run, video editor, path and Java export, hardware.py edit.');
   }catch(error){
     if(page&&!page.isClosed()){
       await page.screenshot({path:path.join(results,'failure.png')}).catch(()=>{});

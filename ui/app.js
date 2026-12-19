@@ -45,7 +45,7 @@ function network(info){
   const location=wifi.connected&&!named&&['denied','off'].includes(wifi.location)?wifi.location:'';
   putIf($('#wifi-summary'),'textContent',api.web?'Join the robot’s network in your device’s Wi-Fi settings, then open its address.':named?`Connected to ${named}.`:location==='off'?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Location Services, then Torque Wi-Fi, in System Settings → Privacy & Security → Location Services.':location?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services.':wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
   $('#wifi-location').hidden=!location;
-  putIf($('#drive-wifi-status'),'textContent',api.web?(api.webUsb?'Join the Hub’s Wi-Fi to open its console, or plug in USB-C to check software versions.':'Join the Hub’s Wi-Fi, then open Program & Manage.'):wifi.connected?'Wi-Fi connected. Use the hub’s network to drive.':unknown?'Check your device’s Wi-Fi settings or connect over USB.':'Join your robot’s Wi-Fi or plug in its USB-C cable.');
+  putIf($('#drive-wifi-status'),'textContent',api.web?(api.webUsb?'Plug in the Control Hub with USB-C and press Connect USB, or join its Wi-Fi.':'Join the Hub’s Wi-Fi, then open Program & Manage.'):wifi.connected?'Wi-Fi connected. Use the hub’s network to drive.':unknown?'Check your device’s Wi-Fi settings or connect over USB.':'Join your robot’s Wi-Fi or plug in its USB-C cable.');
   showRobotNetwork();
   $('#wifi-disconnect-current').hidden=!(wifi.connected&&!named);
   if(!$('#wifi-popover').hidden)renderNetworks();

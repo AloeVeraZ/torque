@@ -20,6 +20,9 @@ function index(scripts){
     '<template id="application">'+content+'</template>'+
     '<script src="boot.js" data-scripts="'+sources.join(' ')+'"></script></body></html>';
 }
+// ui/ftc/robot-config.js is already on the page as DeckRobotConfig; bundling it again would pull in its Node-only CAD readers.
+const pageGlobals={name:'page-globals',setup(b){b.onResolve({filter:/\/robot-config\.js$/},()=>({path:'DeckRobotConfig',namespace:'page'}));
+  b.onLoad({filter:/.*/,namespace:'page'},a=>({contents:`module.exports=globalThis.${a.path}`,loader:'js'}));}};
 async function build(){
   if(!fs.existsSync(path.join(ui,'vendor/three-view.js')))throw Error('Build simulation dependencies first. See docs/WEB.md.');
   fs.rmSync(out,{recursive:true,force:true});fs.mkdirSync(out,{recursive:true});
@@ -42,16 +45,17 @@ async function build(){
   copy(path.join(ui,'assets/fields/NOTICES.md'),'vendor/licenses/FIELD-CAD-NOTICES.md');
   for(const f of ['docs/THEMES.md','docs/FFLATE-LICENSE.txt','THIRD-PARTY-NOTICES.md','LICENSE'])copy(path.join(root,f),path.basename(f).replace(/\.md$/,'.txt'));
   copy(path.join(deps,'three/examples/jsm/libs/fflate.module.js'),'vendor/fflate.module.js');
+  copy(path.join(deps,'@yume-chan/adb/LICENSE'),'vendor/licenses/TANGO-LICENSE'); // web/usb.js bundles Tango into runtime.js
   copy(path.join(root,'sim-runtime/occt'),'occt');
-  for(const f of ['boot.js','web.css','mobile-setup.css','restart.css','hub.js'])copy(path.join(web,f),f);
-  const scripts=['hub.js','physics.js','servos.js','camera.js','motion-module.js','runtime.js'];
+  for(const f of ['boot.js','web.css','mobile-setup.css','restart.css'])copy(path.join(web,f),f);
+  const scripts=['physics.js','servos.js','camera.js','motion-module.js','runtime.js'];
   await require('./web-physics.cjs').build(out);
   await require('./web-servos.cjs').build(out);
   await require('./web-camera.cjs').build(out);
   await require('./web-motion-module.cjs').build(out);
   const esbuild=require(path.join(deps,'esbuild'));
   await esbuild.build({entryPoints:['startup.js','runtime.js','cad-worker.js'].map(f=>path.join(web,f)),outdir:out,
-    bundle:true,format:'iife',target:'es2022',external:['node:fs'],define:{TORQUE_VERSION:JSON.stringify(require('../package.json').version)}});
+    bundle:true,format:'iife',target:'es2022',external:['node:fs'],nodePaths:[deps],loader:{'.dex':'binary'},plugins:[pageGlobals],define:{TORQUE_VERSION:JSON.stringify(require('../package.json').version)}});
   fs.writeFileSync(path.join(out,'index.html'),index(scripts));
   const files=fs.readdirSync(out,{recursive:true}).sort().filter(f=>fs.statSync(path.join(out,f)).isFile());
   // GitHub Pages sites often check text in with LF endings. Normalize bundled

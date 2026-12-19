@@ -811,7 +811,7 @@
       if(!running&&sim?.owner===pane)sim=null;
       if(!running&&shown&&choice().kind==='sim')ensureSim();
     }
-    function choice(){if(!H().robotConnected?.()&&H().simulationSelected&&!H().simulationSelected())return {refuse:H().web?'The website can’t tune a real robot. In a browser, USB only reads the Hub’s software versions. Press Use simulated robot to practice here, or tune the robot in the Torque app on a computer.':'Connect the selected robot to start tuning.'};return linkChoice({camera:H().camera?.()||'',robotConnected:!!H().robotConnected?.(),mode:mode()});}
+    function choice(){if(!H().robotConnected?.()&&H().simulationSelected&&!H().simulationSelected())return {refuse:H().web?'Live tuning needs the Torque app on a computer for now. Press Use simulated robot to practice here.':'Connect the selected robot to start tuning.'};return linkChoice({camera:H().camera?.()||'',robotConnected:!!H().robotConnected?.(),mode:mode()});}
 
     // A single retry keeps the evidence for the other rows.
     const FOR_PHASE=HISTORY().phaseChecks;

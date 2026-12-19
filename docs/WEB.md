@@ -53,9 +53,9 @@ Torque remembers the last screen separately for each folder. A crashed session c
 
 | View | Browser workflow |
 | --- | --- |
-| Drive | Save robot addresses, reopen recent pages, check Hub versions and open the robot console. The five recent entries track pages opened. Chrome prevents Torque from reading another site's connection status. |
-| Setup | Edit chassis geometry, wiring and configurations. Import models including STEP, load or save FTC XML, and edit a local MotionModule `hardware.py` file. See [Starter Mecanum CAD](#starter-mecanum-cad) for the demo's model. |
-| Calibrate | Practice with the simulated robot and inspect controller input. A live Hub and its readings are unavailable for robot tests. |
+| Drive | Save robot addresses, reopen recent pages, connect a Control Hub over USB and open the robot console. The five recent entries track pages opened. Chrome prevents Torque from reading another site's connection status. |
+| Setup | Edit chassis geometry, wiring and configurations. Import models including STEP, load or save FTC XML, and edit a local MotionModule `hardware.py` file. With a Control Hub connected, read, write and activate its configurations. See [Starter Mecanum CAD](#starter-mecanum-cad) for the demo's model. |
+| Calibrate | Practice with the simulated robot and inspect controller input. Live tuning on a real robot needs the Torque app on a computer. |
 | Simulate | Plan and run routes, practice with a keyboard or gamepad, review results and edit run videos. The worker runs DSIM, Rapier and Torque's built-in route follower. Run & review → Code shows the exported autonomous with the running line highlighted. This build has no runtime for arbitrary Java or Python. |
 | Export | Save paths, robot configurations, code and logs locally. Use the robot's own tools to deploy files. |
 | Settings | Manage robots, controller preferences, colours, themes and fonts. Bug reports download as local files. |
@@ -97,19 +97,30 @@ wheels; they ship with the site in `ui/assets/mechanisms/` ([photo notes](../ui/
 
 ## Connecting a Control Hub
 
-**USB.** Use **Drive → Check USB** or **Setup → Hubs → Check USB** and select the
-Control Hub. [Chrome WebUSB](https://developer.chrome.com/docs/capabilities/usb)
-requires a user gesture and permission. Reconnecting a previously allowed device can
-change the button label. Opening Torque alone never runs the version query.
+**USB.** Plug the Control Hub into the computer with USB-C, press **Drive → Connect USB** and
+choose the Control Hub in Chrome's picker. [Chrome WebUSB](https://developer.chrome.com/docs/capabilities/usb)
+asks for permission once per site. Opening Torque alone never opens the Hub. After that, Setup
+and Calibrate use the Hub over the cable until you unplug it or close the tab. One Torque tab
+can hold the Hub at a time.
 
-Torque checks the device description and Android Debug Bridge interface, requests only
-the model, product, Hub OS, Android and Robot Controller versions, then releases USB.
-It sends no authorization keys, installs no relay and has no command entry field.
-A busy interface, an authorization challenge or a blocked USB policy can prevent the read.
-On a busy connection Torque retries the interface claim briefly. **Release the Hub from ADB**
-explains how to release the selected device from a computer running libusb ADB. **Try again**
-rechecks a single previously allowed Hub. **Choose another Hub** opens Chrome's chooser.
-See [the USB troubleshooting notes](WEB-PORT-ISSUES.md#when-the-hub-is-busy).
+Over the cable the website talks to the Hub the way Android Debug Bridge (ADB) does, and it
+changes things on the robot:
+
+- It reads the Hub's configurations and what is plugged into it, and in Setup it writes,
+  activates and deletes configurations. Saving or activating a configuration restarts the
+  Robot Controller app. If the app isn't running, Torque can start it.
+- It copies a small relay to a temporary file on the Hub, starts it and deletes the file once
+  the relay is running. The relay stops when the Hub is unplugged or the tab closes. Torque's
+  Driver Station link runs through it, and a Driver Station on the robot's Wi-Fi has to wait
+  while the cable has the robot.
+- Torque keeps the robot's tuning checks in `/sdcard/FIRST/settings/torque/tuning` on the Hub.
+- The browser makes an ADB key and keeps it in this site's storage, so the Hub knows it next
+  time. Clearing site data removes the key. A Hub may ask to trust the browser the first time.
+
+If another program holds the cable (desktop Torque, REV Hardware Client, Android Studio or an
+ADB server), Torque says so. Quit those programs or run `adb kill-server`, then press
+**Connect USB** again. **Release the Hub from ADB** explains how to release one device from a
+computer running libusb ADB. See [the USB troubleshooting notes](WEB-PORT-ISSUES.md#when-the-hub-is-busy).
 
 Windows may need WinUSB and Linux may need
 device access rules. See [Chrome's platform notes](https://developer.chrome.com/docs/capabilities/build-for-webusb).
@@ -119,15 +130,17 @@ network picker for nearby SSIDs. The [Network Information API](https://developer
 reports connection types. **Drive → Program & Manage** opens the
 [REV Robot Controller Console](https://docs.revrobotics.com/duo-control/menu/control-hub-gs/connect-to-the-control-hub-robot-control-console)
 at `http://192.168.43.1:8080/` in a separate tab. Other robot websites open in their own tabs too.
-[Local Network Access](https://developer.chrome.com/blog/local-network-access) and the target's
-cross-origin permissions can restrict camera or other requests from an HTTPS site.
 
-**Live control.** FTC Robocol needs raw UDP on port 20884. Chrome reserves
-[Direct Sockets](https://developer.chrome.com/docs/iwa/direct-sockets) for installed
-Isolated Web Apps. WebRTC and WebTransport use different protocols. Electron's USB drive
-path also copies and runs a relay on the Hub. Both routes fall outside this browser-only,
-read-only preview. Live FTC driving, hardware calibration, on-robot debugging, configuration
-writes and automatic deployment remain unavailable. For supervised TeleOp practice only, the [optional local driver host](REMOTE-ACCESS.md) can run the UDP link outside the browser. The hosted editor has no such access.
+Setup and Calibrate can use a robot over Wi-Fi only when Torque's helper runs in the
+Robot Controller app on it. Nothing installs that helper yet, so for now Setup tells you to
+connect over USB instead. Chrome asks to allow Torque to find devices on your local network
+the first time; allow it, or change it later in the site settings.
+[Local Network Access](https://developer.chrome.com/blog/local-network-access) and the target's
+cross-origin permissions can also restrict camera or other requests from an HTTPS site.
+
+**Still desktop only.** Live tuning, Debug, Servo Test, sending code to the robot, Program &
+Manage over USB and the devices plugged into the Hub's own USB ports need the Torque app on a
+computer. Live FTC driving needs a Driver Station. For supervised TeleOp practice only, the [optional local driver host](REMOTE-ACCESS.md) can run the UDP link outside the browser. The hosted editor has no such access.
 
 ## Updates, backup and recovery
 

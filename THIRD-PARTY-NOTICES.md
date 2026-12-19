@@ -74,6 +74,7 @@ Torque bundles a tessellated copy at its original scale for offline rendering. T
 | [OpenDyslexic](https://github.com/antijingoist/opendyslexic) | Abbie Gonzalez | SIL Open Font License 1.1, Reserved Font Name OpenDyslexic |
 | [AprilTag](https://github.com/AprilRobotics/apriltag) 36h11 tag codes (`ui/field-camera-36h11.js`, Calibrate → Field camera) | The Regents of The University of Michigan, APRIL Robotics Lab | BSD 2-Clause (the notice is kept in the file) |
 | [NSIS](https://nsis.sourceforge.io) (Windows installer, build only) | NSIS contributors | zlib/libpng license |
+| [Tango](https://github.com/yume-chan/ya-webadb) (`@yume-chan/adb` 2.6.4, `adb-daemon-webusb` 2.3.2, `adb-credential-web` 2.1.0, `async` 4.2.2, `event` 2.0.0, `struct` 2.3.2, `stream-extra` 2.6.1, `no-data-view` 2.0.0), in the website only, for the Control Hub over USB | Simon Chan | MIT |
 
 ## What is not included
 

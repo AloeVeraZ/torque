@@ -6,6 +6,10 @@ import {askSetupName,nameKey,nameProblem} from './robot-names.js';
 import {setupNetwork} from './network.js';
 import {controllers} from './controllers.js';
 import {setupBrowserUI,inspectUSB,offline,programmerButton} from './screen.js';
+import {TorqueUsb} from './usb.js';
+import {TorqueWifi} from './wifi.js';
+import Wire from '../ui/ftc/robot-wire.js';
+import RobotConfig from '../ui/ftc/robot-config.js';
 
 const resume=createResume(window.TorqueWorkspace?.id);
 const robotStorage=window.TorqueWorkspace?.storage||window.TorqueTemporary?.storage||localStorage;
@@ -91,14 +95,177 @@ window.TorqueModel={...geometry,convertStep:file=>new Promise((resolve,reject)=>
   worker.onerror=e=>{stop();reject(Error(e.message||'The CAD reader stopped.'));};
   worker.postMessage(file);
 })};
-const readOnly=!window.TorqueHub.supported?'USB access is unavailable in this browser. You can set up your robot here and save the configuration as a file.':'Check USB reads the Hub’s software versions. Changes to your robot stay in this project.';
-async function robotLink(action){
-  switch(action){
-    case 'detect':return {usb:{found:false,message:readOnly},wifi:null};
-    case 'robots':return robots.list().filter(r=>r.kind==='ftc');
-    case 'usb-watch':case 'net-log':return;
-    default:throw Error(readOnly);
+// The robot over this browser's USB cable (web/usb.js) or Torque's Wi-Fi link on the robot (web/wifi.js), through the desktop's own
+// robot work (ui/ftc/robot-wire.js). Live tuning, Servo Test and sending code still need the desktop app this round.
+const NO_USB='USB access is unavailable in this browser. Join the robot’s Wi-Fi, or set up your robot here and save the configuration as a file.';
+const PLUG='Plug in the Control Hub with USB-C and press Drive → Connect USB, or join its Wi-Fi.';
+const LIVE='Live tuning and Servo Test need the Torque app on a computer for now.';
+const HUB_PORTS='The website can’t read what is plugged into the Control Hub’s own USB ports yet. The Torque app on a computer shows them.';
+const UNSUPPORTED={'usb-dashboard':'Program & Manage opens over the robot’s Wi-Fi. Join it, then press Program & Manage.',
+  send:'The website can’t send code to the robot yet. Save the code here, then open Drive → Program & Manage to upload it to the Hub.',
+  'hub-usb':HUB_PORTS,'hub-usb-drops':HUB_PORTS,'hub-usb-camera':HUB_PORTS,limelight:HUB_PORTS};
+const CHOOSE='Press Drive → Connect USB and choose the Control Hub.';
+// The hub the person opened with Connect USB, or the one named. Another hub is used only when it is the only one plugged in, so
+// a write never goes to a Control Hub nobody chose.
+async function carrier(host,serial){
+  if(host!=='usb')return TorqueWifi.open(host);
+  const open=TorqueUsb.current()?.serial;
+  if(serial&&open&&serial!==open)throw Error(CHOOSE);
+  if(open)return TorqueUsb.open(open);
+  const hubs=await TorqueUsb.devices();
+  if(!hubs.length)throw Error(TorqueUsb.supported?PLUG:NO_USB);
+  if(serial)return TorqueUsb.open(serial);
+  if(hubs.length>1)throw Error(CHOOSE);
+  return TorqueUsb.open(hubs[0].serial);
+}
+// The Robot Controller app listens for Driver Stations on UDP 20884 (:5194) at the hub's own address, as src/robot-link.cjs.
+const rcUp=async c=>/^\s*\d+:\s+(?![0-9A-F]*0100007F:)[0-9A-F]+:5194 /im.test(await c.shell('cat /proc/net/udp /proc/net/udp6 2>/dev/null'));
+// STARTS THE ROBOT CONTROLLER APP on the hub when it is not running (am start), then waits up to 70 s for it, as usbController.
+async function rcStart(c){
+  if(await rcUp(c))return false;
+  await c.shell('am start -n com.qualcomm.ftcrobotcontroller/org.firstinspires.ftc.robotcontroller.internal.PermissionValidatorWrapper').catch(()=>{});
+  for(const end=Date.now()+70000;Date.now()<end;){await new Promise(r=>setTimeout(r,500));if(await rcUp(c))return true;}
+  throw Error('The Robot Controller app on this Control Hub is not running and did not start. Restart the robot, then try again.');
+}
+// A Robocol task on the robot at host. Over the cable a press may start the Robot Controller app first (noStart: nobody pressed),
+// and a stale station dropped with the relay (USB_RELAY_RESTARTED) gets one more try, as overLink in src/main.cjs.
+// Over the cable the first Robocol session WRITES ON ROBOT: it puts Torque's relay on the hub (web/usb.js).
+async function over(host,data,task){
+  const c=await carrier(host,data?.serial);
+  if(c.kind==='usb'&&data?.noStart!==true)await rcStart(c);
+  try{return await task(c);}catch(e){if(e?.code!=='USB_RELAY_RESTARTED')throw e;return task(c);}
+}
+// The configuration files over the cable: unlike Robocol they keep the wiring notes. As readUsb in src/robot-link.cjs.
+async function readUsb(c,onlyConfig){
+  const serial=c.serial,none={source:'usb',serial,configurations:[],active:null,devices:[],hubs:[],files:{}};
+  const listing=await c.shell('ls -1t /sdcard/FIRST/ 2>/dev/null');
+  // The hub answers on USB before Android has finished starting, so its storage can fail to list.
+  if(!listing.trim()&&(await c.shell('getprop sys.boot_completed')).trim()!=='1')
+    throw Object.assign(Error('The Control Hub is still starting up. This takes about a minute after the battery goes on.'),{code:'HUB_STARTING'});
+  const files=listing.split(/\r?\n/).map(s=>s.trim()).filter(s=>/\.xml$/i.test(s)&&!/^\./.test(s)&&(onlyConfig===undefined||s.replace(/\.xml$/i,'')===onlyConfig));
+  const out={};
+  for(const f of files.slice(0,20)){const xml=await c.shell(`cat '/sdcard/FIRST/${f.replace(/'/g,'')}'`).catch(()=>'');if(/<Robot\b/.test(xml))out[f.replace(/\.xml$/i,'')]=xml;}
+  const names=Object.keys(out);if(!names.length)return none;
+  const info=await Wire.rcInfo(c),active=typeof info?.activeConfigName==='string'&&out[info.activeConfigName]?info.activeConfigName:null;
+  const deviceName=typeof info?.deviceName==='string'&&info.deviceName?info.deviceName:null;
+  let blocks=[];
+  if(onlyConfig===undefined)try{const r=await c.http('GET','/hardware',undefined,{timeout:10000});if(r.status===200)blocks=Wire.blocksHardware(r.text);}catch{}
+  const name=active||names[0];
+  return {source:'usb',serial,configurations:names,active:{name,...(active?{}:{guessed:true})},xml:out[name],...RobotConfig.parse(out[name]),blocks,files:out,...(deviceName?{deviceName}:{})};
+}
+// Robocol strips a configuration's wiring notes, so what the cable reads is kept in this browser and Wi-Fi reads get it back (notesThrough in src/robot-link.cjs).
+let notesRobot=null;
+const notes={key:(robot,name)=>`${String(robot).slice(0,80)}\n${String(name).slice(0,80)}`,
+  get:(robot,name)=>read('configuration-notes',{})[notes.key(robot,name)]||null,
+  set(robot,name,value){const all=read('configuration-notes',{}),k=notes.key(robot,name);if(JSON.stringify(all[k]??null)===JSON.stringify(value))return;all[k]=value;try{write('configuration-notes',all);}catch{}}};
+function readThrough(r){
+  const robot=r?.deviceName;if(!robot||!r.files)return r;notesRobot=robot;
+  for(const [name,xml] of Object.entries(r.files)){
+    const own=RobotConfig.notesOf(xml);if(Object.keys(own).length){notes.set(robot,name,own);continue;}
+    if(r.source!=='wifi')continue;const kept=notes.get(robot,name);if(kept&&Object.keys(kept).length)r.files[name]=RobotConfig.withNotes(xml,kept);
   }
+  return r;
+}
+// Calibrate's measured checks kept on the hub, as usbTuning in src/robot-link.cjs: the same file, checks and limits.
+const TUNING_DIR='/sdcard/FIRST/settings/torque/tuning',TUNING_LIMIT=4*1024*1024,size=text=>new TextEncoder().encode(text).length,tuningJobs=new Map();
+function tuningRecord(value){
+  if(!value||typeof value.config!=='string'||!value.config.trim()||value.config.length>512)throw Error('The tuning record needs a verified active robot configuration.');
+  if(value.runs!=null&&(!Array.isArray(value.runs)||value.runs.some(r=>r?.source!=='control-hub')))throw Error('Only measured Control Hub runs can be saved on the robot.');
+  const history=window.DeckCalibrationHistory,runs=history.sanitize(value.runs),progress=history.sanitizeProgress({'control-hub':value.progress})?.['control-hub']||null;
+  if(value.progress&&!progress||!progress&&!runs.length)throw Error('The tuning record contains no valid measured checks.');
+  return {config:value.config,progress,runs};
+}
+// tuning-write WRITES ON ROBOT: one file of measurements in /sdcard/FIRST/settings/torque/tuning, staged then moved into place.
+async function tuning(action,data){
+  const {host,serial,setupId,config}=data||{};
+  if(host!=='usb'||typeof serial!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(serial)||/^(?:adb-|emulator-)/i.test(serial))throw Error('Connect the Control Hub over USB to sync its tuning checks.');
+  if(typeof setupId!=='string'||!setupId.trim()||setupId.length>256)throw Error('The robot setup needs an ID to sync its tuning checks.');
+  if(typeof config!=='string'||!config.trim()||config.length>512)throw Error('Verify the active robot configuration before syncing tuning checks.');
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([setupId,config])));
+  const file=TUNING_DIR+'/'+[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('')+'.json',key=serial+':'+file;
+  let text,record;
+  if(action==='tuning-write'){
+    if(size(JSON.stringify(data.record)||'')>TUNING_LIMIT)throw Error('The tuning record is too large.');
+    record=tuningRecord(data.record);
+    if(record.config!==config)throw Error('The tuning record belongs to a different robot configuration.');
+    text=JSON.stringify({version:1,serial,setupId,record});
+    if(size(text)>TUNING_LIMIT)throw Error('The tuning record is too large.');
+  }
+  // A slower earlier write must not replace a later completed phase.
+  const job=(tuningJobs.get(key)||Promise.resolve()).catch(()=>{}).then(async()=>{
+    const c=await carrier('usb',serial);
+    if(c.serial!==serial)throw Error('The expected Control Hub is not connected and authorized over USB.');
+    const active=await readUsb(c,config.slice(0,config.lastIndexOf('-'))),name=active.active?.name,xml=active.files?.[name];
+    if(active.active?.guessed||!xml||name+'-'+window.DeckTune.hash(xml)!==config)throw Error('The active configuration changed. Refresh the Control Hub configuration before syncing.');
+    if(action==='tuning-read'){
+      const body=await c.shell(`if [ -f ${file} ]; then head -c ${TUNING_LIMIT+1} ${file}; else echo missing; fi`);
+      if(body.trim()==='missing')return {record:null};
+      if(size(body)>TUNING_LIMIT)throw Error('The tuning file on the Control Hub is too large.');
+      const saved=JSON.parse(body);
+      if(saved?.version!==1||saved.serial!==serial||saved.setupId!==setupId||saved.record?.config!==config)throw Error('The tuning file belongs to a different robot setup.');
+      return {record:tuningRecord(saved.record)};
+    }
+    const staged=file+'.'+crypto.randomUUID()+'.tmp';
+    try{
+      await c.shell('mkdir -p '+TUNING_DIR);await c.push(staged,new TextEncoder().encode(text));
+      // The shell gives no exit code, so the move says when it worked.
+      if(!/^moved/m.test(await c.shell(`mv -f ${staged} ${file} && echo moved`)))throw Error('The Control Hub did not save the tuning checks.');
+    }catch(e){await c.shell('rm -f '+staged).catch(()=>{});throw e;}
+    return {record};
+  });
+  tuningJobs.set(key,job);
+  try{return await job;}finally{if(tuningJobs.get(key)===job)tuningJobs.delete(key);}
+}
+// Setup's look, every 3 s: a Control Hub this site may use on the cable (never opened here), else a saved FTC robot whose Wi-Fi link answers.
+async function detect(){
+  const hubs=TorqueUsb.supported?await TorqueUsb.devices().catch(()=>[]):[];
+  const open=TorqueUsb.current()?.serial;
+  if(hubs.length)return {usb:{found:true,serial:hubs.find(h=>h.serial===open)?.serial??hubs[0].serial,plugged:true,state:'device'},wifi:null};
+  let message=TorqueUsb.supported?PLUG:NO_USB;
+  for(const r of robots.list().filter(r=>r.kind==='ftc')){
+    let host;try{host=new URL(normalizeUrl(r.url)).hostname;}catch{continue;}
+    const {robot,helper}=await TorqueWifi.ping(host).catch(()=>({}));
+    if(helper)return {usb:{found:false,message},wifi:{ssid:'',robot:true,reachable:true,host,name:r.name||''}};
+    if(robot)message=TorqueWifi.missing(host);
+  }
+  return {usb:{found:false,message},wifi:null};
+}
+let scanned;
+async function robotLink(action,data){
+  const host=data?.host==='usb'||data?.host==null?'usb':data.host;
+  switch(action){
+    case 'detect':return detect();
+    case 'robots':return robots.list().filter(r=>r.kind==='ftc');
+    // Setup, Calibrate and Export all closed: let go of the hub (web/usb.js waits for work still running on it).
+    case 'usb-watch':if(data?.on===false)TorqueUsb.close();return;
+    // Nothing runs on the robot from the website for these to claim, stop or log.
+    case 'net-log':case 'select':case 'competition':return;
+    case 'debug-claim':case 'debug-release':case 'debug-stop':case 'servo-test-stop':return true;
+    case 'debug-camera':case 'servo-test-set':return false;
+    // Lets go of the hub; the next action opens it again.
+    case 'usb-recover':return {did:TorqueUsb.close()?'closed':null};
+    case 'hub-rc-up':return rcUp(await carrier('usb',data?.serial));
+    case 'rc-start':if(host==='usb')await rcStart(await carrier('usb',data?.serial));return true;
+    case 'read-usb':return readThrough(await readUsb(await carrier('usb',data?.serial)));
+    case 'read-all':return readThrough(await over(host,data,c=>Wire.readConfigurations(c)));
+    case 'check':return over(host,data,c=>Wire.connectionCheck(c)).catch(e=>[{name:'Talk to the robot',ok:false,detail:e.message}]);
+    case 'scan':return over(host,data,async c=>{
+      const live=await Wire.rcHubs(c),onProgress=p=>scanned?.(p);
+      if(live.length)onProgress({portals:RobotConfig.openHubs(live)});
+      return Wire.scanDevices(c,{live,onProgress});
+    });
+    // WRITES ON ROBOT: these three change its saved configurations; configure and activate restart the Robot Controller app.
+    case 'configure':{
+      const saved=await over(host,data,c=>Wire.writeConfiguration(c,{name:data?.name,xml:data?.xml,replace:data?.replace===true}));
+      if(notesRobot)notes.set(notesRobot,data?.name,RobotConfig.notesOf(data?.xml));
+      return saved;
+    }
+    case 'activate':return over(host,data,c=>Wire.activateConfiguration(c,data?.name));
+    case 'delete-config':return over(host,data,c=>Wire.deleteConfiguration(c,data?.name));
+    case 'tuning-read':case 'tuning-write':return tuning(action,data);
+  }
+  if(/^(debug|servo-test)-/.test(action))throw Error(LIVE);
+  throw Error(UNSUPPORTED[action]||'The website can’t do that with a robot yet. The Torque app on a computer can.');
 }
 const ignore=async()=>{};
 function navigate(next){
@@ -108,10 +275,10 @@ function navigate(next){
 window.deck={
   askSetupName,setupNameKey:nameKey,
   setupNameProblem:(name,id)=>nameProblem(name)||window.TorqueWorkspace?.nameProblem(name,id)||'',
-  web:true,webUsb:window.TorqueHub.supported,resume,robotStorage,bootstrap:async()=>({app,hardware,state:snapshot()}),
+  web:true,webUsb:TorqueUsb.supported,resume,robotStorage,bootstrap:async()=>({app,hardware,state:snapshot()}),
   ...controllers({read,write,download,practice:()=>page==='simulation'}),
   ...window.TorqueFiles,...window.TorqueServos,fieldCamera:window.TorqueCamera,motionModule:window.TorqueMotionModule,
-  sim:window.TorquePhysics.sim,onSim:window.TorquePhysics.onSim,robotLink,
+  sim:window.TorquePhysics.sim,onSim:window.TorquePhysics.onSim,robotLink,onRobotScan:fn=>{scanned=fn;},
   onState:fn=>{onState=fn;},onNotice:fn=>{notice=fn;},onNetwork:()=>{},onAuth:()=>{},
   onWindowState:fn=>document.addEventListener('visibilitychange',()=>fn({hidden:document.hidden})),
   page:async next=>navigate(next),

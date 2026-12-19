@@ -2,24 +2,16 @@ import {capability,setupCapabilities} from './capabilities.js';
 import {permissionSteps,permissionDialog} from './device-permissions.js';
 import {setupArchive} from './archive.js';
 import {setupPackages} from './updates.js';
+import {TorqueUsb} from './usb.js';
 const $=selector=>document.querySelector(selector);
-const hub=window.TorqueHub;
 export const offline=window.TorqueOffline;
-let retryDevice,askAgain;
-async function usbLabel(){
-  if(!hub.supported||!capability('usb').available)return;
-  const devices=await hub.devices().catch(()=>[]);
-  $('#open-usb').lastChild.textContent=devices.length===1?'Check connected Hub':'Check USB';
-}
+let askAgain;
+// The software versions Connect USB shows: read only.
+const VERSIONS='getprop ro.product.model; getprop ro.controlhub.os.version; getprop ro.build.version.release; dumpsys package com.qualcomm.ftcrobotcontroller | grep versionName';
 function showUSB(device,message,code){
   const dialog=$('#web-hub'), list=dialog.querySelector('dl');
-  retryDevice=code?device:null;
   list.replaceChildren();
-  const hex=value=>value.toString(16).padStart(4,'0');
-  if(device)for(const [k,v] of [
-    ['Device',device.model||device.name],['USB ID',hex(device.vendorId)+':'+hex(device.productId)],
-    ['Serial number',device.serial],['Hub OS',device.os],['Android',device.android],['Robot Controller',device.rc]
-  ]){
+  if(device)for(const [k,v] of [['Device',device.model||device.name],['Serial number',device.serial],['Hub OS',device.os],['Android',device.android],['Robot Controller',device.rc]]){
     if(!v)continue;
     const title=document.createElement('dt'),value=document.createElement('dd');
     title.textContent=k;value.textContent=v;list.append(title,value);
@@ -27,15 +19,16 @@ function showUSB(device,message,code){
   dialog.querySelector('p').textContent=message;
   const help=$('#web-usb-permission');
   askAgain=code==='blocked';
-  help.hidden=!askAgain&&!['open','claim','read','configure'].includes(code);
+  help.hidden=!askAgain&&code!=='usb';
   const canAsk=!help.hidden&&permissionSteps(help,'usb');
   $('#web-release').hidden=code!=='busy';
-  $('#web-retry').hidden=!canAsk&&!['busy','open','configure','read','claim','protocol','timeout','active','disconnected','interface'].includes(code);
-  $('#web-choose').hidden=!device;
+  $('#web-retry').hidden=!canAsk&&!['busy','tab','usb','missing','rc','disconnected'].includes(code);
+  $('#web-choose').hidden=!device&&!code;
   if(!dialog.open)dialog.showModal();
 }
 let inspecting=false;
-export async function inspectUSB(reuse=true,expected){
+// Drive → Connect USB: the browser's picker the first time, then the hub stays open for Setup and Calibrate.
+export async function inspectUSB(reuse=true){
   if(inspecting)return;
   if(!capability('usb').available){
     showUSB(null,'USB permissions are unavailable in this window.','blocked');
@@ -43,18 +36,22 @@ export async function inspectUSB(reuse=true,expected){
   }
   inspecting=true;
   const modal=$('#web-hub');
-  for(const id of ['#web-choose','#web-retry','#rs-read'])$(id).disabled=true;
-  if(modal.open)modal.querySelector('p').textContent='Checking USB…';
+  for(const id of ['#web-choose','#web-retry'])$(id).disabled=true;
+  if(modal.open)modal.querySelector('p').textContent='Connecting…';
   try{
-    const d=await hub.choose({reuse,expected});
-    showUSB(d,d.rc?'Version check complete. Torque released the USB connection.':'No Robot Controller version was reported.');
+    // Try again keeps the hub already open, or the only one plugged in; with several, the person picks.
+    const hubs=reuse&&!TorqueUsb.current()?await TorqueUsb.devices():[];
+    const serial=reuse&&(TorqueUsb.current()?.serial||hubs.length===1&&hubs[0].serial)||await TorqueUsb.choose();
+    if(!serial){if(modal.open)modal.close();return;}
+    const carrier=await TorqueUsb.open(serial);
+    const [model,os,android,...pkg]=(await carrier.shell(VERSIONS)).replace(/\r/g,'').split('\n').map(s=>s.trim());
+    showUSB({serial,model,os,android,rc:/^versionName=(\S+)/m.exec(pkg.join('\n'))?.[1]||''},'Connected. Setup and Calibrate use this Control Hub over USB now.');
   }catch(e){
-    if(e.code!=='cancelled')showUSB(e.device,e.message,e.code);
-    else if(modal.open)modal.close();
+    const blocked=['SecurityError','NotAllowedError'].includes(e.name);
+    showUSB(null,blocked?'Torque could not use USB. Check USB permissions for this site.':e.message,blocked?'blocked':e.code||'usb');
   }finally{
     inspecting=false;
-    for(const id of ['#web-choose','#web-retry','#rs-read'])$(id).disabled=false;
-    void usbLabel();
+    for(const id of ['#web-choose','#web-retry'])$(id).disabled=false;
   }
 }
 function setupRobotTools(){
@@ -103,7 +100,7 @@ export function setupBrowserUI({app}){
     </details>
     <form method="dialog" class="button-row"><button type="button" id="web-choose" class="secondary">Choose another Hub</button>
     <button type="button" id="web-retry" class="primary">Try again</button><button id="web-done" class="secondary">Done</button></form></dialog>`);
-  $('#web-retry').onclick=()=>void inspectUSB(!askAgain,retryDevice);
+  $('#web-retry').onclick=()=>void inspectUSB(!askAgain);
   $('#web-choose').onclick=()=>void inspectUSB(false);
   $('#other-connection').insertAdjacentHTML('afterend',`
     <details id="web-maintenance">
@@ -149,12 +146,9 @@ export function setupBrowserUI({app}){
   $('#robot-name').placeholder='Uses the Wi-Fi name or robot address';
   $('#open-wifi').lastChild.textContent='Program & Manage';
   $('#open-wifi').title='Open the Robot Controller Console in a new tab';
-  $('#open-usb').lastChild.textContent='Check USB';
-  $('#open-usb').title='Choose your Control Hub to read USB details and software versions';
-  $('#rs-read').textContent='Check USB';
-  $('#rs-read').onclick=()=>$('#open-usb').click();
-  $('#rs-scan').hidden=true;
-  if(!hub.supported&&capability('usb').status!=='blocked')$('#open-usb').hidden=$('#rs-read').hidden=true;
+  $('#open-usb').lastChild.textContent='Connect USB';
+  $('#open-usb').title='Choose your Control Hub so Setup and Calibrate can use it over USB';
+  if(!TorqueUsb.supported&&capability('usb').status!=='blocked')$('#open-usb').hidden=true;
   // Chrome reserves Ctrl/Cmd + digit for selecting tabs. Keep the two shortcuts
   // in sync with both help surfaces and let Chrome handle the robot tab itself.
   for(const list of [$('#menu-shortcuts-list'),$('#shortcuts-dialog')]){
@@ -195,7 +189,6 @@ export function setupBrowserUI({app}){
       const link=document.createElement('a');link.href=zip.href;link.download='Torque-Local.zip';link.click();
     };
   }).catch(()=>{});
-  hub.watch(()=>void usbLabel());void usbLabel();
   offline.render();
 }
 

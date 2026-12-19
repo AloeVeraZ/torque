@@ -11,7 +11,7 @@ trailing slash. [The browser guide](WEB.md) covers files, offline use and suppor
 ### Mobile and browser storage
 
 - On a phone, use the [HTTPS site](https://aloeveraz.github.io/torque/). A computer’s localhost address works only on that computer.
-- On browsers without a folder picker, **Create robot folder** saves a library in the browser. **Choose robot folder** imports one robot from a file. [Back up to Files](WEB.md#on-a-phone-or-tablet) before clearing site data or restarting. USB checks appear only where [WebUSB](https://developer.mozilla.org/en-US/docs/Web/API/WebUSB_API) is available.
+- On browsers without a folder picker, **Create robot folder** saves a library in the browser. **Choose robot folder** imports one robot from a file. [Back up to Files](WEB.md#on-a-phone-or-tablet) before clearing site data or restarting. **Connect USB** appears only where [WebUSB](https://developer.mozilla.org/en-US/docs/Web/API/WebUSB_API) is available.
 - **Opt out** starts a temporary session. Download a robot with **Setup → Save file…** before reloading or closing the tab. Temporary edits cannot be recovered after a crash.
 - **⋮ → Restart** sits below **Licenses and credits**. **Settings → About → Factory reset** opens the same confirmation. Close other Torque tabs first. **OK** archives linked files in `reset/YYYY-MM-DD HH-mm-ss/`, clears Torque’s browser data from all sessions and returns to the first screen. Browser-only data has no folder backup. See [how to restore a dated folder](WEB.md#restart-or-change-folders).
 - A linked folder includes a portable `Robot.json` inside each robot’s own folder. To share one robot, send its folder and open `Robot.json` with **Setup → Open file…**. If a new name is taken on disk, choose a different name. Recovery files, CAD and the library index belong together when moving the entire library.
@@ -24,8 +24,8 @@ trailing slash. [The browser guide](WEB.md) covers files, offline use and suppor
 | --- | --- | --- |
 | Installing and reopening | The app downloads to Chrome’s offline cache on first launch. Each startup checks for missing assets and repairs them when online. | Chrome can evict the cache. Existing cached files are checked for presence. SHA-256 checks run on downloads. |
 | Keeping robot data on disk | Choose a folder once. Torque checks its JSON and referenced models before starting. Changes are saved there, with a recovery download on conflicts. | Chrome can require renewed permission. Without directory access, autosaves stay in the browser. Only linked folders support dated reset archives. |
-| USB and programmers | Retry prefers the original Hub, then a unique serial match. Unplugged, busy, stale or policy-blocked devices have distinct handling. Device support lists exposed browser APIs. | A tab cannot claim a USB interface held by another process. Actual ports, drivers and school policies still vary. |
-| Robot Wi-Fi | Record a network name on a saved robot. Copy the name and open that robot from the Wi-Fi menu. | Network selection remains in system settings. Torque never scans or joins a network from the tab. |
+| USB and programmers | **Connect USB** opens a chosen Control Hub for Setup and Calibrate, which read and write its configurations over the cable. Unplugged, busy, untrusted and policy-blocked Hubs have their own messages. Device support lists exposed browser APIs. | A tab cannot claim a USB interface held by another program, and one Torque tab holds the Hub at a time. Actual ports, drivers and school policies still vary. |
+| Robot Wi-Fi | Record a network name on a saved robot. Copy the name and open that robot from the Wi-Fi menu. | Network selection remains in system settings. Torque never scans or joins a network from the tab. Setup and Calibrate over Wi-Fi need Torque's helper on the robot, which nothing installs yet. |
 | Updates and recovery | Stage a selected update package offline, compare SHA-256 and download it. Create or inspect a ZIP of local team files and retrieve individual files. | These workflows never install packages, read a Hub filesystem or restore firmware. The live driving and calibration restrictions below still apply. |
 
 ## Starter Mecanum in Setup
@@ -118,33 +118,36 @@ On the Mac used for this check, a background ADB server from REV Hardware Client
 interface. Closing a visible window can leave the service running. I released only that
 device from the local ADB server and left it detached for Chrome. I did not stop the server.
 
-1. Close other Torque tabs, REV Hardware Client and Android Studio. Use **Drive → Check USB**
-   and select the Control Hub. The public site needs its own permission even if localhost
-   already has access. With exactly one previously allowed Hub, click **Check connected Hub**.
-2. If the message says another app has the cable, expand **Release the Hub from ADB**.
+1. Close other Torque tabs, desktop Torque, REV Hardware Client and Android Studio. Press
+   **Drive → Connect USB** and choose the Control Hub. The public site needs its own permission
+   even if localhost already has access. Once a Hub is allowed, **Connect USB** opens it
+   without the picker; **Choose another Hub** opens the picker again.
+2. If the message says another program has the Control Hub's USB connection, run
+   `adb kill-server` in a terminal, or expand **Release the Hub from ADB**.
    For an existing [ADB installation using libusb](https://android.googlesource.com/platform/packages/modules/adb/%2Bshow/refs/heads/main/docs/user/adb.1.md),
    `adb devices -l` lists each transport. Match the Hub to its current transport ID.
    Use `adb -t ID detach` with that number to release just this device. Another app may
    take it again on reconnect. Use `adb -t ID attach` to hand it back to that server.
    These optional commands run on the computer. Torque runs without a companion service.
-3. Click **Try again**. Chrome can retry a claim, but cannot evict a native driver or process.
-   If the chooser is empty, check for a USB data cable, browser permission, device policy
+3. Press **Try again**. Chrome can retry a claim, but cannot evict a native driver or process.
+   If the picker is empty, check for a USB data cable, browser permission, device policy
    and the [platform's USB driver requirements](https://developer.chrome.com/docs/capabilities/build-for-webusb).
-   For multiple Hubs use **Choose another Hub**. A blocked permission, disconnected cable,
-   authentication request and busy interface have different messages.
+   A blocked permission, a disconnected cable, a Hub that doesn't trust the browser yet,
+   another Torque tab and a busy interface have different messages.
 
-Chrome on this Mac read **Hub OS 1.1.6, Android 7.1.2 and Robot Controller 12.0** through the
-local web build. The connection closed after the read. These values describe this one device. The earlier published build was tested with simulated USB.
-The web client sends a fixed version query, never an authorization key or a user-supplied command.
+An earlier build only read versions over USB. The current build connects with an ADB key it
+keeps in the browser, copies a temporary relay to the Hub and deletes the file once the relay
+runs, and reads and writes configurations. [What it does over USB](WEB.md#connecting-a-control-hub).
+Its USB steps are tested with a simulated Hub; it has not yet been run against a real Control Hub.
 
 ## What still differs from desktop Torque
 
 | Task | Current browser behavior and limits |
 | --- | --- |
 | Browser and OS | On desktop, use Chrome or another Chromium browser. Desktop Safari and Firefox show the compatibility page. On mobile, use Safari on iPhone or iPad, or a Chromium browser on Android. Hardware access depends on the device and browser. School policies can restrict it. |
-| USB discovery | [WebUSB](https://developer.chrome.com/docs/capabilities/usb) requires permission per origin. Torque recognizes an allowed Control Hub and checks versions on request. It does not open arbitrary Android devices, claim every USB device or bypass authorization. |
+| USB discovery | [WebUSB](https://developer.chrome.com/docs/capabilities/usb) requires permission per origin. Torque recognizes an allowed Control Hub and opens it when you press **Connect USB** or use Setup. It does not open other Android devices or bypass the Hub's authorization. Program & Manage over USB, the devices plugged into the Hub's own USB ports and sending code still need the Torque app on a computer. |
 | Wi-Fi and robot pages | Join Wi-Fi in system settings. The [network information API](https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/type) cannot enumerate nearby networks. **Program & Manage** opens the Hub console in another tab. An opened tab does not confirm a working connection. Browser [local network access](https://developer.chrome.com/blog/local-network-access), CORS, mixed content or popup policy can stop local camera and robot requests. |
-| Driver Station and live calibration | FTC Robocol uses raw UDP. Chrome limits [Direct Sockets](https://developer.chrome.com/docs/iwa/direct-sockets) to installed Isolated Web Apps. The desktop USB route also installs and runs a relay. For supervised practice the optional local host can connect to one TeleOp over the robot network. Use an official Driver Station for matches. Live robot calibration, Debug, actuator commands, automatic configuration and deployment are unavailable in this web build. |
+| Driver Station and live calibration | FTC Robocol uses raw UDP. Chrome limits [Direct Sockets](https://developer.chrome.com/docs/iwa/direct-sockets) to installed Isolated Web Apps. Over USB the website runs a temporary relay on the Hub for Setup's configuration work, as the desktop app does. Over Wi-Fi it needs Torque's helper on the robot, which nothing installs yet, and Chrome asks to allow local network access. For supervised practice the optional local host can connect to one TeleOp over the robot network. Use an official Driver Station for matches. Live tuning, Debug, Servo Test and deployment need the Torque app on a computer. |
 | Hub updates, backup and recovery | **Drive → Hub updates and backups** links to FIRST and REV instructions for OS, firmware, the Robot Controller app and backups. The Hub's console handles supported updates. Torque cannot flash a Hub, restore a complete backup or recover a Hub that cannot boot. A local project or FTC XML export covers only that data. [Update and backup references](WEB.md#updates-backup-and-recovery) |
 | Other hardware | Axon uses [WebHID](https://developer.chrome.com/docs/capabilities/hid) and SWYFT uses [Web Serial](https://developer.chrome.com/docs/capabilities/serial). The programmer tests use simulators. Physical programmers, servos, gamepads and cameras still need verification on the target computers. A browser tab can be suspended or closed. A software stop is not guaranteed. Axon firmware recovery and Hub Servo Test are unavailable. |
 | Projects and code | Offline simulation, editing and file exports run locally. The web app cannot compile and run arbitrary team Java or Python projects, deploy them to the Hub or run desktop helpers. MotionModule hardware edits are file-based. Mechanisms, hubs and the configuration are set up as on desktop. Bundled product photos work offline. The desktop's online product-photo fetcher is absent. |

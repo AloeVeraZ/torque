@@ -1,4 +1,6 @@
 'use strict';
+// Keep usbLink's device scan off the real adb, which would start an adb server that holds a Hub on this computer's cable.
+require('./no-robot.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),C=require('../ui/sim-debug-check.js'),RC=require('../ui/ftc/robot-config.js'),L=require('../src/robot-link.cjs'),HS=require('../ui/sim-hub-setup.js');
 
 test('Torque Debug is named for the day it went on, and has no package or nested class, on or off',()=>{
