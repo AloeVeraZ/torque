@@ -30,7 +30,10 @@ export async function putWifiLink(c){
   // Puts back the file that was there (an older link that worked) or takes Torque's off, and builds the team's code again:
   // 'undone', 'broken' if that fails too, 'rebuild' if it didn't run after one that did (the team's op modes may be off), else nothing.
   const save=text=>post('/java/file/save?f=/src/TorqueLink.java','data='+form(text));
-  const undo=async(prior)=>{await (prior?save(prior):remove());const b=await build();return b===true?'undone':b===false?'broken':started?'rebuild':undefined;};
+  const undo=async(prior)=>{await (prior?save(prior):remove());
+    // Never a build under an op mode someone started meanwhile: the file is back already, so pressing Build later is safe.
+    if(!await idle().catch(()=>false))return started?'rebuild':undefined;
+    const b=await build();return b===true?'undone':b===false?'broken':started?'rebuild':undefined;};
   // A Driver Station that has just connected hears nothing about op modes until it asks (seen on a Control Hub, SDK 12).
   const idle=()=>Wire.session(c,async({ds,until})=>{const asked=Date.now();ds.command('CMD_REQUEST_UI_STATE','');
     await until(s=>s.uiStateAt>=asked,4000,'The robot did not say whether an op mode is running.');
@@ -57,12 +60,15 @@ export async function putWifiLink(c){
     }
     // Busy now, or the team's saved code isn't built yet: a later read tries again.
     if(!before.completed||before.running||await unbuilt()||!await idle())return void linkTried.delete(c.serial);
+    // A link answers but its file couldn't be read back: never write over what can't be put back. A later read tries again.
+    if(version>=1&&!onHub)return void linkTried.delete(c.serial);
     // Only a link that answered is put back if this goes wrong: a copy that never built is taken off.
     wrote=true;prior=onHub&&version>=1&&on.text!==linkSource?on.text:null;
     if(!onHub||on.text!==linkSource)await save(linkSource);
     // Built even when the file was already there: a copy saved but never built is why the link did not answer.
     built=await build();
-    if(built===null)return;
+    // Still building after 3 minutes, or no start time to follow it by: if it fails the op modes are off, so say to build.
+    if(built===null)return started?'rebuild':void linkTried.delete(c.serial);
     if(!built)return await undo(prior);
     // Someone may have started an op mode during the build: restart later instead.
     if(!await idle())return void linkTried.delete(c.serial);

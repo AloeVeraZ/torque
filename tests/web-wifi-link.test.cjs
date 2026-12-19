@@ -90,6 +90,7 @@ linkTest('the Robot Controller app not answering yet: nothing is written, and a 
 });
 linkTest('an older link answering is replaced by this one',async()=>{
   const {putWifiLink}=await load(),h=hub('K',{helper:true,version:1});
+  await h.http('POST','/java/file/save?f=/src/TorqueLink.java','data='+encodeURIComponent('public class TorqueLink { /* v1 */ }'));
   assert.equal(await putWifiLink(h),true);assert.equal(h.file(),SOURCE);
 });
 linkTest('OnBot Java already failing: Torque’s file stays while an op mode runs, and a link that answers is never taken off',async()=>{
@@ -123,4 +124,18 @@ linkTest('the cable dropping before any build: no Build message, and a later rea
   h.http=async(m,p,b,o)=>{if(drop&&(p==='/java/build/start'||p==='/java/file/delete'))throw Error('The Control Hub disconnected.');return http(m,p,b,o);};
   assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),SOURCE,'saved, never built');
   drop=false;assert.equal(await putWifiLink(h),true,'the next read builds it and finishes');
+});
+linkTest('a link answers but its file can’t be read back: nothing is written',async()=>{
+  const {putWifiLink}=await load(),h=hub('S',{helper:true,version:1,onHub:true});const http=h.http;
+  h.http=async(m,p,b,o)=>p.startsWith('/java/file/get')?{status:500,text:''}:http(m,p,b,o);
+  assert.equal(await putWifiLink(h),undefined);assert.equal(h.file(),SOURCE);assert.ok(!h.log.some(l=>/save|delete|build\/start/.test(l)));
+});
+linkTest('an op mode started during a build that fails: the file goes back, but nothing builds under it',async()=>{
+  const {putWifiLink}=await load(),h=hub('T',{running:[false,true,true],buildOk:[false,true]});
+  assert.equal(await putWifiLink(h),'rebuild');assert.equal(h.file(),null);assert.equal(h.log.filter(l=>/build\/start/.test(l)).length,1);
+});
+linkTest('a build still running after 3 minutes: the team is told to build',async()=>{
+  const {putWifiLink}=await load(),h=hub('U');const http=h.http;
+  h.http=async(m,p,b,o)=>p==='/java/build/status'&&h.log.includes('GET /java/build/start')?{status:200,text:'{"completed":false,"running":true,"successful":false,"startTimestamp":101}'}:http(m,p,b,o);
+  assert.equal(await putWifiLink(h),'rebuild');assert.ok(!h.log.some(l=>/shell am/.test(l)));
 });
