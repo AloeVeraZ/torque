@@ -12,9 +12,9 @@ const BUSY='Another program has the Control Hub\'s USB connection. Quit desktop 
 const OTHER_TAB='Another Torque tab has the Control Hub. Close that tab, then press Connect USB again.';
 const UNTRUSTED='The Control Hub didn\'t let this browser in within 20 seconds. A Control Hub can ask before it trusts a new computer, and to the hub this browser is a new one. Press Connect USB to try again.';
 const GONE='The Control Hub disconnected. Plug it back in with USB-C, then press Connect USB.';
-// A site policy that blocks USB makes navigator.usb throw (as web/hub.js): then this browser has no USB here, and the rest of the website still loads.
+// A site policy that blocks USB makes navigator.usb throw: then this browser has no USB here, and the rest of the website still loads.
 let manager;try{manager=AdbDaemonWebUsbDeviceManager.BROWSER;}catch{}
-// As web/hub.js: REV Control Hub v1.0 is a Rockchip ADB device. Other Android devices are left alone.
+// REV Control Hub v1.0 is a Rockchip ADB device. Other Android devices are left alone.
 const isControlHub=d=>/\bControl Hub\b/i.test(d?.productName||'')&&((d.vendorId===0x2207&&d.productId===0x0011)||/\bREV Robotics\b/i.test(d.manufacturerName||''));
 const within=(promise,ms,message)=>{let t;return Promise.race([promise,new Promise((_,no)=>{t=setTimeout(()=>no(Error(message)),Math.max(0,ms));})]).finally(()=>clearTimeout(t));};
 const join=(a,b)=>{const out=new Uint8Array(a.length+b.length);out.set(a);out.set(b,a.length);return out;};

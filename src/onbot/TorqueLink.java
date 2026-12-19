@@ -59,6 +59,7 @@ public class TorqueLink implements WebHandler {
     static final String[] RC_PATHS = {"/js/rcInfo.json", "/hardware", "/java/file/get", "/java/file/save", "/java/file/delete",
             "/java/build/status", "/java/build/start", "/java/build/log"};
     static final int ROBOCOL_PORT = 20884, HOLD_MS = 200, QUEUE = 256, MAX_RC_BODY = 4 << 20, MAX_PACKETS = 1 << 16;
+    static final java.util.concurrent.Semaphore BODIES = new java.util.concurrent.Semaphore(2);
     // The tests point these at a stand-in Robot Controller on this computer's loopback.
     static int dropMs = 3000, localPort = ROBOCOL_PORT;
     static InetSocketAddress controller;
@@ -96,7 +97,9 @@ public class TorqueLink implements WebHandler {
     public NanoHTTPD.Response getResponse(NanoHTTPD.IHTTPSession session) throws IOException, NanoHTTPD.ResponseException {
         String origin = session.getHeaders().get("origin");
         NanoHTTPD.Response r;
-        if (origin != null && !allowedOrigin(origin)) r = text(NanoHTTPD.Response.Status.FORBIDDEN, "Only Torque's own pages can use this link.");
+        // Torque's pages always send an Origin (their requests are cross-site). One without it is an <img>, a navigation or a
+        // DNS-rebound page, so only /torque/ping, which the website also asks over the USB cable, answers it.
+        if (origin == null ? !"/torque/ping".equals(session.getUri()) : !allowedOrigin(origin)) r = text(NanoHTTPD.Response.Status.FORBIDDEN, "Only Torque's own pages can use this link.");
         else if (session.getMethod() == NanoHTTPD.Method.OPTIONS) {
             r = text(NanoHTTPD.Response.Status.NO_CONTENT, "");
             r.addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -112,18 +115,25 @@ public class TorqueLink implements WebHandler {
     private NanoHTTPD.Response route(NanoHTTPD.IHTTPSession session) throws IOException {
         String uri = session.getUri();
         NanoHTTPD.Method method = session.getMethod();
-        if ("/torque/ping".equals(uri)) return text(NanoHTTPD.Response.Status.OK, "{\"torque\":1}");
+        // The version, so the website replaces an older link (web/wifi-link.js LINK_VERSION). 2: Origin required, two bodies at once.
+        if ("/torque/ping".equals(uri)) return text(NanoHTTPD.Response.Status.OK, "{\"torque\":2}");
         if (method != NanoHTTPD.Method.GET && method != NanoHTTPD.Method.POST) return text(NanoHTTPD.Response.Status.METHOD_NOT_ALLOWED, "Use GET or POST.");
         String length = session.getHeaders().get("content-length");
         int size;
         try { size = length == null ? 0 : Integer.parseInt(length.trim()); } catch (NumberFormatException e) { return text(NanoHTTPD.Response.Status.BAD_REQUEST, "Bad length."); }
         if (size < 0 || size > ("/torque/rc".equals(uri) ? MAX_RC_BODY : MAX_PACKETS)) return text(NanoHTTPD.Response.Status.BAD_REQUEST, "Too long.");
-        byte[] body = new byte[size];
-        new DataInputStream(session.getInputStream()).readFully(body);
-        String s = session.getParms().get("s"), path = session.getParms().get("path");
-        if ("/torque/rc".equals(uri)) return allowedPath(path) ? rc(method.name(), path, body) : text(NanoHTTPD.Response.Status.FORBIDDEN, "Torque's link does not pass that page.");
-        if ("/torque/robocol".equals(uri)) return robocol(s, body);
-        return text(NanoHTTPD.Response.Status.NOT_FOUND, "Not found.");
+        // Each body is held in the Robot Controller app's memory, so only two large ones at once: many could stop the robot.
+        boolean held = "/torque/rc".equals(uri) && size > 0;
+        if (held && !BODIES.tryAcquire()) return text(NanoHTTPD.Response.Status.CONFLICT, "Torque's link is busy with another save. Try again.");
+        try {
+            byte[] body = new byte[size];
+            new DataInputStream(session.getInputStream()).readFully(body);
+            String path = session.getParms().get("path");
+            if ("/torque/rc".equals(uri)) return allowedPath(path) ? rc(method.name(), path, body) : text(NanoHTTPD.Response.Status.FORBIDDEN, "Torque's link does not pass that page.");
+            return robocol(session.getParms().get("s"), body);
+        } finally {
+            if (held) BODIES.release();
+        }
     }
 
     // Passes one request to this RC's own pages. Through /java/file/save and /java/file/delete it WRITES ON THE ROBOT.

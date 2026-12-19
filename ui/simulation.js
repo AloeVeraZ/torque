@@ -2372,8 +2372,14 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     linkSay();
   }
   // The bar's connection button (ui/app.js) says on every page how Torque reaches the robot: this connection, else what the last look found.
-  function linkSay(){let conn=null,read=null;try{conn=setupConn;read=setupRead;}catch{}
-    document.dispatchEvent(new CustomEvent('torque-robot-link',{detail:{conn:conn&&{host:conn.host,serial:conn.serial||'',ssid:conn.ssid||''},name:read?.deviceName||link.wifi?.name||'',usb:link.usb,wifi:link.wifi}}));}
+  // watching: the desktop knows only while a page that uses the robot watches. read: Torque has read this robot, not only seen it.
+  let linkSaid='';
+  function linkSay(){let detail;try{const conn=setupConn,read=setupRobot?.id===conn?.id?setupRead:null,m=link.usb?.message;
+      detail={watching:!!setupTimer,conn:conn&&{host:conn.host,serial:conn.serial||'',ssid:conn.ssid||''},read:!!read,name:read?.deviceName||link.wifi?.name||'',
+        usb:{found:!!link.usb?.found},message:m&&!/Not plugged|^Command failed: .* devices -l/.test(m)?m:HUB_PLUG};}
+    catch{return;} // before Setup's state exists: nothing to say yet
+    const said=JSON.stringify(detail);if(said===linkSaid)return;linkSaid=said;
+    document.dispatchEvent(new CustomEvent('torque-robot-link',{detail}));}
   let setupShown=false,setupGone=0,setupRead=null,setupRobot=null,setupConn=null,setupTried=null,setupBusy=false,setupTimer=null,hubTest=null,configEditor=null,setupChecking=null,setupAutoFor=null,setupAutoTries=0,setupAgain=0;
   // What the last Scan found on the Control Hub's USB (a webcam, a Limelight), kept with the setup. Over the USB-C cable Torque reads the hub's ports itself as well, and .devices is
   // what is on them now (DeckUsbKinds.classifyAll, undefined until read; Wi-Fi never has it). Setup, Configure and Camera all read this, so they cannot disagree; null when no hub is
@@ -2528,7 +2534,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Each look: one at a time, and a change that came while asking asks again. Wi-Fi has nothing to push, so a timer keeps this going;
   // with the USB watch up, none of it runs ADB. Where the watch is down, a hub that stops answering gets one chance to come back.
   let hubAsking=false,hubAskAgain=false,hubNudged;
-  async function setupWatch(){const watched=()=>setupShown||calibrating||active||exporting||!!api.web;if(!watched()||setupBusy||!native||!api.robotLink)return;if(project.controller==='motionmodule')return mmWatch();if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
+  async function setupWatch(){const watched=()=>robotPage()||!!api.web;if(api.web&&document.hidden)return;if(!watched()||setupBusy||!native||!api.robotLink)return;if(project.controller==='motionmodule')return mmWatch();if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
     if(hubAskAgain){hubAskAgain=false;return setupWatch();}if(!watched()||setupBusy||project.controller!=='ftc')return;
     // What the watch last pushed is newer than this answer.
     const usb=hubLive?.status??d.usb,pushing=hubLive?.usb||hubLive?.adb?.running;
@@ -2545,7 +2551,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!conn){const wasOn=!!setupConn;setSetupConnection(null);if(wasOn)calRender();setupTried=null;setupAutoFor=null;setupAutoTries=0;setupAgain=0;if(setupRobot){setupRobot=null;setupRead=null;setupChecks([]);setupRender();}if(hubUsbForget())hubUsbChanged();
       if(!usb?.plugged&&d.wifi?.robot&&d.wifi.reachable===false)return setupPlug(`This computer is on ${d.wifi.name||(d.wifi.ssid&&d.wifi.ssid!=='FTC-robot'?d.wifi.ssid:'the robot’s Wi-Fi')}. Waiting for the Control Hub to answer, which takes up to a minute after it is switched on.`,true);
       setupPlug(usb?.plugged?(stuck&&Date.now()-hubPlugAt>90000?'Control Hub plugged in, but it is not answering. Check that the robot is switched on, or unplug the hub and plug it back in.':usb.message):usb?.message&&!/Not plugged|^Command failed: .* devices -l/.test(usb.message)?usb.message:HUB_PLUG,!!usb?.plugged);return;}
-    const had=setupConn;setSetupConnection(conn);if(!had){hubUsbChanged();calRender();if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup connected to ${conn.host} over Wi-Fi`}).catch(()=>{});}if(!had&&!flowChosen&&setupShown&&flowStep!=='setup'){flowStep='setup';flowMarks();}void hubUsbAsk();void hubLimeAsk();hubScanLook();void hubRcLook();if((setupShown||calibrating||active||exporting)&&setupRobot?.id!==conn.id&&setupTried!==conn.id){setupTried=conn.id;await setupRead_({check:setupShown});}
+    const had=setupConn;setSetupConnection(conn);if(!had){hubUsbChanged();calRender();if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup connected to ${conn.host} over Wi-Fi`}).catch(()=>{});}if(!had&&!flowChosen&&setupShown&&flowStep!=='setup'){flowStep='setup';flowMarks();}if(robotPage()){void hubUsbAsk();void hubLimeAsk();hubScanLook();void hubRcLook();}if((setupShown||calibrating||active||exporting)&&setupRobot?.id!==conn.id&&setupTried!==conn.id){setupTried=conn.id;await setupRead_({check:setupShown});}
     else if((setupShown||calibrating)&&setupRobot?.id===conn.id&&setupAgain>0&&setupAgain<8)await setupRead_();
     // Plugged in: it scans by itself, once for each time the hub is connected.
     if(setupShown&&setupRobot?.id===conn.id&&setupAutoFor!==conn.id&&!setupBusy&&!hubRobotBusy()&&(setupAgain===0||setupAgain>=8)){setupAutoFor=conn.id;setupAutoTries++;if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup scans ${conn.host} by itself`}).catch(()=>{});await setupScan({auto:true});}}
@@ -2650,9 +2656,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function netPushed(n){if(!setupTimer)return;for(const t of netTimers)clearTimeout(t);netTimers=[];void setupWatch();if(!n?.nets?.length)return;
     netTimers=[1500,3000,5000,8000,12000,20000].map(ms=>setTimeout(()=>{if(setupTimer&&!(setupConn&&setupConn.host!=='usb'))void setupWatch();},ms));}
   if(native&&api.onRobotNet)api.onRobotNet(netPushed);
-  // The website connects on every page (it holds no hub another app needs); the desktop only while a page that uses the robot is open.
-  function hubWatch(){const on=(setupShown&&!setupProgrammer())||active||exporting||calibrating||!!api.web;if(on&&!setupTimer){hubOnUsb=false;hubMisses=0;hubPushedOn=false;hubLive=null;hubDarkAt=0;if(hubScanWhy)hubScanFails=0;setupTimer=setInterval(()=>void setupWatch(),3000);if(native&&api.robotLink)void api.robotLink('usb-watch',{on:true}).then(hubPushed,()=>{});void setupWatch();}
-    else if(!on&&setupTimer){clearInterval(setupTimer);setupTimer=null;hubLive=null;hubPushedOn=false;clearTimeout(hubScanTimer);hubScanTimer=null;if(native&&api.robotLink)void api.robotLink('usb-watch',{on:false}).catch(()=>{});}}
+  const robotPage=()=>(setupShown&&!setupProgrammer())||active||exporting||calibrating;
+  // The website looks for the robot on every page, so the bar's button is right everywhere, but holds the hub only while a page uses
+  // it, so desktop Torque, the REV Hardware Client or adb can have it otherwise. The desktop watches only while such a page is open.
+  let hubHeld=false;
+  function hubWatch(){const page=robotPage(),on=page||!!api.web;
+    if(api.web&&hubHeld!==page){hubHeld=page;if(!page)void api.robotLink('usb-watch',{on:false}).catch(()=>{});}if(on&&!setupTimer){hubOnUsb=false;hubMisses=0;hubPushedOn=false;hubLive=null;hubDarkAt=0;if(hubScanWhy)hubScanFails=0;setupTimer=setInterval(()=>void setupWatch(),3000);if(native&&api.robotLink)void api.robotLink('usb-watch',{on:true}).then(hubPushed,()=>{});void setupWatch();}
+    else if(!on&&setupTimer){clearInterval(setupTimer);setupTimer=null;hubLive=null;hubPushedOn=false;clearTimeout(hubScanTimer);hubScanTimer=null;if(native&&api.robotLink)void api.robotLink('usb-watch',{on:false}).catch(()=>{});linkSay();}}
   if(api.web)setTimeout(hubWatch,0);
   const setupAskActive=name=>new Promise(done=>{const d=$('#rs-active-confirm'),unsaved=configEditor?.dirty();if(d.open)return done(false);const answer=v=>{d.oncancel=d.onkeydown=null;d.close();done(v);};$('#rs-active-title').textContent=`Make “${name}” your active configuration?`;$('#rs-active-text').textContent=`The robot restarts to use it, and Configure shows it.${unsaved?` Your changes to “${configEditor.current()}” are not saved and will be lost.`:''}`;$('#rs-active-yes').onclick=()=>answer(true);$('#rs-active-no').onclick=()=>answer(false);d.oncancel=ev=>{ev.preventDefault();answer(false);};d.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();answer(false);}};d.showModal();$('#rs-active-no').focus();});
   // Only the active configuration is ever on the Configure screen. Anything else has to become active first, and the team says so.

@@ -100,6 +100,8 @@ window.TorqueModel={...geometry,convertStep:file=>new Promise((resolve,reject)=>
 // robot work (ui/ftc/robot-wire.js). Live tuning, Servo Test and sending code still need the desktop app this round.
 const NO_USB='USB access is unavailable in this browser. Join the robot’s Wi-Fi, or set up your robot here and save the configuration as a file.';
 const PLUG='Plug in the Control Hub with USB-C, or join its Wi-Fi. Torque connects by itself.';
+// Chrome lets this site use a hub only after someone chooses it once in its picker.
+const FIRST='Plug in the Control Hub with USB-C and press Connect USB, or join its Wi-Fi.';
 const LIVE='Live tuning and Servo Test need the Torque app on a computer for now.';
 const HUB_PORTS='The website can’t read what is plugged into the Control Hub’s own USB ports yet. The Torque app on a computer shows them.';
 const UNSUPPORTED={'usb-dashboard':'Program & Manage opens over the robot’s Wi-Fi. Join it, then press Program & Manage.',
@@ -119,7 +121,7 @@ async function carrier(host,serial){
   // Chrome lets a site use a USB device only after someone picks it once, and the picker opens only on a press. So the first
   // press that needs the robot opens it there and then; background checks never do (they have no press).
   if(TorqueUsb.supported&&globalThis.navigator?.userActivation?.isActive){const picked=await TorqueUsb.choose();if(picked)return TorqueUsb.open(picked);}
-  throw Error(!TorqueUsb.supported?NO_USB:hubs.length?CHOOSE:PLUG);
+  throw Error(!TorqueUsb.supported?NO_USB:hubs.length?CHOOSE:read('hub-seen',false)?PLUG:FIRST);
 }
 // The Robot Controller app listens for Driver Stations on UDP 20884 (:5194) at the hub's own address, as src/robot-link.cjs.
 const rcUp=async c=>/^\s*\d+:\s+(?![0-9A-F]*0100007F:)[0-9A-F]+:5194 /im.test(await c.shell('cat /proc/net/udp /proc/net/udp6 2>/dev/null'));
@@ -195,7 +197,7 @@ async function tuning(action,data){
     if(size(text)>TUNING_LIMIT)throw Error('The tuning record is too large.');
   }
   // A slower earlier write must not replace a later completed phase.
-  const job=(tuningJobs.get(key)||Promise.resolve()).catch(()=>{}).then(async()=>{
+  const job=(tuningJobs.get(key)||Promise.resolve()).catch(()=>{}).then(()=>hold(async()=>{
     const c=await carrier('usb',serial);
     if(c.serial!==serial)throw Error('The expected Control Hub is not connected and authorized over USB.');
     const active=await readUsb(c,config.slice(0,config.lastIndexOf('-'))),name=active.active?.name,xml=active.files?.[name];
@@ -215,17 +217,23 @@ async function tuning(action,data){
       if(!/^moved/m.test(await c.shell(`mv -f ${staged} ${file} && echo moved`)))throw Error('The Control Hub did not save the tuning checks.');
     }catch(e){await c.shell('rm -f '+staged).catch(()=>{});throw e;}
     return {record};
-  });
+  }));
   tuningJobs.set(key,job);
   try{return await job;}finally{if(tuningJobs.get(key)===job)tuningJobs.delete(key);}
 }
 // Setup's look, every 3 s: a Control Hub this site may use on the cable (never opened here), else a saved FTC robot whose Wi-Fi link answers.
+// Leaving Setup lets go of the hub (usb-watch), but never in the middle of work that takes several steps on it.
+let holds=0,closeLater=false;
+async function hold(task){holds++;try{return await task();}finally{if(!--holds&&closeLater){closeLater=false;TorqueUsb.close();}}}
+const LINK_SAID={true:'Torque put its Wi-Fi link on this robot, so it connects over the robot’s Wi-Fi too. The Robot Controller app restarted.',
+  undone:'Torque couldn’t add its Wi-Fi link to this robot’s OnBot Java, so it took it off again. Your op modes are as they were.',
+  broken:'OnBot Java on this robot doesn’t build. Open Drive → Program & Manage, then OnBot Java, to see why.'};
 const HUB_HOSTS=['192.168.43.1','192.168.49.1'];
 async function detect(){
   const hubs=TorqueUsb.supported?await TorqueUsb.devices().catch(()=>[]):[];
   const open=TorqueUsb.current()?.serial;
   if(hubs.length){if(!read('hub-seen',false))try{write('hub-seen',true);}catch{}return {usb:{found:true,serial:hubs.find(h=>h.serial===open)?.serial??hubs[0].serial,plugged:true,state:'device'},wifi:null};}
-  let message=TorqueUsb.supported?PLUG:NO_USB;
+  let message=!TorqueUsb.supported?NO_USB:read('hub-seen',false)?PLUG:FIRST;
   // Saved robots, and where a Control Hub (192.168.43.1) or a Robot Controller phone (192.168.49.1) puts itself on its own Wi-Fi,
   // all at once, so joining the robot's Wi-Fi is all it takes.
   const named=new Map();
@@ -246,7 +254,7 @@ async function robotLink(action,data){
     case 'detect':return detect();
     case 'robots':return robots.list().filter(r=>r.kind==='ftc');
     // Setup, Calibrate and Export all closed: let go of the hub (web/usb.js waits for work still running on it).
-    case 'usb-watch':if(data?.on===false)TorqueUsb.close();return;
+    case 'usb-watch':if(data?.on===false){if(holds)closeLater=true;else TorqueUsb.close();}return;
     // Nothing runs on the robot from the website for these to claim, stop or log.
     case 'net-log':case 'select':case 'competition':return;
     case 'debug-claim':case 'debug-release':case 'debug-stop':case 'servo-test-stop':return true;
@@ -255,7 +263,7 @@ async function robotLink(action,data){
     case 'usb-recover':return {did:TorqueUsb.close()?'closed':null};
     case 'hub-rc-up':return rcUp(await carrier('usb',data?.serial));
     case 'rc-start':if(host==='usb')await rcStart(await carrier('usb',data?.serial));return true;
-    case 'read-usb':{const c=await carrier('usb',data?.serial),r=readThrough(await readUsb(c));void putWifiLink(c).then(put=>{if(put)window.toast?.('Torque put its Wi-Fi link on this robot, so it connects over the robot’s Wi-Fi too. The Robot Controller app restarted.');});return r;}
+    case 'read-usb':{const c=await carrier('usb',data?.serial),r=readThrough(await readUsb(c));void hold(()=>putWifiLink(c)).then(put=>{const said=LINK_SAID[put];if(said)window.toast?.(said);});return r;}
     case 'read-all':return readThrough(await over(host,data,c=>Wire.readConfigurations(c)));
     case 'check':return over(host,data,c=>Wire.connectionCheck(c)).catch(e=>[{name:'Talk to the robot',ok:false,detail:e.message}]);
     case 'scan':return over(host,data,async c=>{

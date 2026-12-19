@@ -1014,7 +1014,7 @@
 /* Simulate → Field: the field's settings in the side panel beside the field, one column. */
 #sim-panel-field .sim-setup-cols{display:block}#sim-panel-field .sim-setup-col+.sim-setup-col{margin-top:12px}#sim-panel-field>.sim-field-page>h2{margin-top:0}
 
-/* The robot bar heads Setup, Calibrate and Export; in Simulate the Robot and Path chips stand for it. */
+/* The robot bar heads Setup, Calibrate, Export and Simulate. */
 #setup-view .sim-setup-bar,#calibrate-view .sim-setup-bar,#export-view .sim-setup-bar,#simulation-view .sim-setup-bar{margin:0 0 12px}#simulation-view>.sim-setup-bar{order:-1}
 /* Export's line about the robot (exportLink), between the steps and the pane: the shared notice, spaced like Calibrate's Simulated robot line. */
 #export-view .export-link{margin:0 0 12px}

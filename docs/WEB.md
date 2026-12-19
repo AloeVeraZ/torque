@@ -107,7 +107,13 @@ plugged in, and keeps it until you unplug it or close the tab. One Torque tab ca
 **The Wi-Fi link goes on by itself.** The first time a Hub is connected over USB, Torque puts its Wi-Fi
 link (`TorqueLink.java`) on it through OnBot Java, builds it and restarts the Robot Controller app, then
 says so. It waits while an op mode is running or a build is going, never adds it while the team's own
-code fails to build, and takes it off again if the build fails, so the team's op modes stay.
+code fails to build or it has saved code it hasn't built yet, and takes it off again if the build fails,
+so the team's op modes stay.
+
+The link answers only Torque's own pages: `https://aloeveraz.github.io` (every GitHub Pages site of that
+account shares this origin) and the local copy at `http://127.0.0.1:8787` or `http://localhost:8787`.
+Anything on the robot's Wi-Fi could already reach the Robot Controller's own pages; the link adds no more
+than that. To take it off, delete `TorqueLink.java` in OnBot Java and build.
 
 Over the cable the website talks to the Hub the way Android Debug Bridge (ADB) does, and it
 changes things on the robot:

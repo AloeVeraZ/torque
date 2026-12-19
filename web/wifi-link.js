@@ -4,40 +4,65 @@ import linkSource from '../src/onbot/TorqueLink.java';
 
 // WRITES AND BUILDS ON ROBOT, and restarts the Robot Controller app: puts Torque's Wi-Fi link (src/onbot/TorqueLink.java) on a
 // Control Hub on the cable that lacks it, so the same reads and writes work over its Wi-Fi. Once per hub per visit, in the
-// background. Never while an op mode runs or a build is running, never when the team's own code doesn't build (OnBot Java builds
-// every file together), and a build that fails takes the file off again so the team's op modes come back.
-const STOP_OP_MODE='$Stop$Robot$',linkTried=new Set();
+// background. OnBot Java builds every file together and a build that fails takes the team's op modes off the robot, so it never
+// builds while the team has saved code it hasn't built, nor while a build or an op mode runs, and a build that fails takes the file
+// off again. Answers true (put on and restarted), 'undone' (did not build, taken off again), 'broken' (OnBot Java does not build
+// even without it) or nothing.
+// The link's version that /torque/ping answers (src/onbot/TorqueLink.java): an older one is replaced.
+const LINK_VERSION=2,STOP_OP_MODE='$Stop$Robot$',SRC='/sdcard/FIRST/java/src',linkTried=new Set();
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 export async function putWifiLink(c){
   if(linkTried.has(c.serial))return;linkTried.add(c.serial);
   const get=async path=>{const r=await c.http('GET',path,undefined,{timeout:20000});if(r.status!==200)throw Error(`${path}: HTTP ${r.status}`);return r.text;};
   const post=async(path,body)=>{const r=await c.http('POST',path,body,{timeout:20000});if(r.status!==200)throw Error(`${path}: HTTP ${r.status}`);};
   const form=text=>encodeURIComponent(text).replace(/[!'()*]/g,ch=>'%'+ch.charCodeAt(0).toString(16)); // as formEncode in src/robot-link.cjs
   const status=async()=>JSON.parse(await get('/java/build/status'));
-  const idle=()=>Wire.session(c,async({ds,until})=>{await until(s=>s.opModes.length>0,4000,'').catch(()=>{});return ds.state.opModeState==='stopped'&&ds.state.activeOpMode===STOP_OP_MODE;});
-  let wrote=false;
+  const remove=()=>post('/java/file/delete','delete='+form(JSON.stringify(['/src/TorqueLink.java'])));
+  // As build in src/robot-link.cjs: true or false once built, null while still building after 3 minutes (never taken off under it).
+  const build=async()=>{let began=NaN;
+    for(let i=0;i<2;i++){const r=await c.http('GET','/java/build/start',undefined,{timeout:20000});
+      if(r.status===200){began=Number(r.text.trim());break;}
+      for(let w=0;w<180&&(await status()).running;w++)await sleep(1000);} // another build first
+    for(let i=0;i<180;i++){await sleep(1000);const s=await status();if(s.completed&&!s.running&&(!Number.isFinite(began)||s.startTimestamp>=began))return !!s.successful;}
+    return null;};
+  // Takes Torque's file off and builds the team's code again: 'undone', 'broken' if that fails too, nothing while still building.
+  const undo=async()=>{await remove();const b=await build();return b===true?'undone':b===false?'broken':undefined;};
+  // A Driver Station that has just connected hears nothing about op modes until it asks (seen on a Control Hub, SDK 12).
+  const idle=()=>Wire.session(c,async({ds,until})=>{const asked=Date.now();ds.command('CMD_REQUEST_UI_STATE','');
+    await until(s=>s.uiStateAt>=asked,4000,'The robot did not say whether an op mode is running.');
+    await sleep(500); // its RUN notice can follow the INIT one
+    return ds.state.opModeState==='stopped'&&ds.state.activeOpMode===STOP_OP_MODE;});
+  // Code saved after the last build that worked (the newest OnBotJava.jar) is not built yet, and may not build.
+  const unbuilt=async()=>{const jar=(await c.shell('ls -1td /sdcard/FIRST/java/build/jars/*/OnBotJava.jar 2>/dev/null | head -n 1')).trim().replace(/'/g,'');
+    return !!jar&&!!(await c.shell(`find ${SRC} -name '*.java' ! -name TorqueLink.java -newer '${jar}' 2>/dev/null | head -n 1`)).trim();};
+  let wrote=false,built;
   try{
-    try{if(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque>=1)return;}catch{}
-    const before=await status();
+    try{if(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque>=LINK_VERSION)return;}catch{}
+    const before=await status(),on=await c.http('GET','/java/file/get?f=/src/TorqueLink.java',undefined,{timeout:20000}).catch(()=>null);
+    const onHub=on?.status===200&&/\bclass TorqueLink\b/.test(on.text);
     // startTimestamp -1 is no build since the app started, not a failed one (buildFailed in src/robot-link.cjs).
-    if(before.successful===false&&before.startTimestamp!==-1)return; // the team's code doesn't build: adding a file would not help
-    // Busy now (a build, or an op mode running): try again on a later read.
-    if(!before.completed||before.running||!await idle())return void linkTried.delete(c.serial);
-    const on=await c.http('GET','/java/file/get?f=/src/TorqueLink.java',undefined,{timeout:20000}).catch(()=>null);
-    if(on?.status!==200||on.text!==linkSource){
-      wrote=true;await post('/java/file/save?f=/src/TorqueLink.java','data='+form(linkSource));
-      const build=async()=>{const began=Number((await get('/java/build/start')).trim());
-        for(let i=0;i<180;i++){await new Promise(r=>setTimeout(r,1000));const s=await status();if(s.completed&&!s.running&&s.startTimestamp>=began)return s.successful;}
-        return false;};
-      if(!await build()){await post('/java/file/delete','delete='+form(JSON.stringify(['/src/TorqueLink.java'])));await build();return;}
+    if(before.successful===false&&before.startTimestamp!==-1){
+      // OnBot Java fails to build already: taking our file off can only help, and the team's own code is theirs to fix.
+      if(onHub){wrote=true;return await undo();}
+      return;
     }
+    // Busy now, or the team's saved code isn't built yet: a later read tries again.
+    if(!before.completed||before.running||await unbuilt()||!await idle())return void linkTried.delete(c.serial);
+    wrote=true;
+    if(!onHub||on.text!==linkSource)await post('/java/file/save?f=/src/TorqueLink.java','data='+form(linkSource));
+    // Built even when the file was already there: a copy saved but never built is why the link did not answer.
+    built=await build();
+    if(built===null)return;
+    if(!built)return await undo();
     // Someone may have started an op mode during the build: restart later instead.
     if(!await idle())return void linkTried.delete(c.serial);
     await c.shell('am force-stop com.qualcomm.ftcrobotcontroller; am start -n com.qualcomm.ftcrobotcontroller/org.firstinspires.ftc.robotcontroller.internal.PermissionValidatorWrapper');
     return true;
   }catch(e){
-    // Nothing written yet (the Robot Controller app still starting, say): a later read tries again.
-    if(!wrote)linkTried.delete(c.serial);
     console.warn('Torque could not put its Wi-Fi link on the robot:',e.message);
+    // Nothing written yet (the Robot Controller app still starting, say), or built and only the restart is left: a later read tries
+    // again. Written and not built: put the team's code back as it was, if the hub is still there.
+    if(!wrote||built===true)linkTried.delete(c.serial);
+    else try{return await undo();}catch{}
   }
-  return false;
 }

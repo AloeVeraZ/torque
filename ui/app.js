@@ -34,20 +34,23 @@ async function joinWifi(ssid){joiningSsid=ssid;network(wifi);try{return await ap
 let robotLink={};
 document.addEventListener('torque-robot-link',e=>{robotLink=e.detail||{};network(wifi);});
 function robotChip(){
-  const chip=$('#network-chip'),{conn,name,usb}=robotLink,overUsb=conn?.host==='usb';
-  const who=name||(overUsb?'the Control Hub':conn?.host||'');
-  const status=conn?(overUsb?`Connected to ${who} over USB.`:`Connected to ${who} over Wi-Fi at ${conn.host}.`)
-    :usb?.found?'The Control Hub is on the cable. Connecting…':usb?.message||'No robot connected. Plug in the Control Hub with USB-C, or join its Wi-Fi.';
+  const chip=$('#network-chip'),{watching,read,name,usb,message}=robotLink;
+  // The desktop knows the robot only while a page that uses it watches; otherwise the button is the computer's Wi-Fi, as before.
+  const known=!!api.web||!!watching,conn=known?robotLink.conn:null,overUsb=conn?.host==='usb';
+  $('.robot-link').hidden=!known;
+  const who=name||(overUsb?'the Control Hub':'the robot');
+  const status=!conn?(usb?.found?'The Control Hub is on the cable.':message||'No robot connected. Plug in the Control Hub with USB-C, or join its Wi-Fi.')
+    :!read?(overUsb?'The Control Hub is on the cable, ready to use.':`The robot answers over Wi-Fi at ${conn.host}.`)
+    :overUsb?`Connected to ${who} over USB.`:`Connected to ${who} over Wi-Fi at ${conn.host}.`;
   putIf($('#robot-link-status'),'textContent',status);
   $('#robot-link-usb').hidden=!(api.web&&api.webUsb&&!overUsb);
   chip.toggleAttribute('data-usb',overUsb);
   if(api.web)putIf($('#drive-wifi-status'),'textContent',status);
-  // The desktop with no robot keeps the computer's Wi-Fi on the button, as before.
   if(!conn&&!api.web)return;
   if(conn&&!overUsb&&api.web)drawWifiBars(chip,4);
-  const label=conn?(overUsb?'USB':'Wi-Fi'):'Connect robot',title=conn?status.slice(0,-1):'No robot connected';
-  putIf($('#network-chip span'),'textContent',label);putIf(chip,'title',title);attrIf(chip,'aria-label',title+'. Open the connection menu');
-  putIf($('#network-chip .dot'),'className',`dot${conn?' live':''}`);
+  const label=conn?(overUsb?'USB':'Wi-Fi'):'Connect robot';
+  putIf($('#network-chip span'),'textContent',label);putIf(chip,'title',status);attrIf(chip,'aria-label',`${label}. ${status} Open the connection menu.`);
+  putIf($('#network-chip .dot'),'className',`dot${conn&&read?' live':''}`);
 }
 $('#robot-link-usb').onclick=()=>$('#open-usb')?.click();
 function network(info){
@@ -66,7 +69,8 @@ function network(info){
   const location=wifi.connected&&!named&&['denied','off'].includes(wifi.location)?wifi.location:'';
   putIf($('#wifi-summary'),'textContent',api.web?'Join the robot’s Wi-Fi in your computer’s Wi-Fi settings. Torque finds the robot by itself.':named?`Connected to ${named}.`:location==='off'?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Location Services, then Torque Wi-Fi, in System Settings → Privacy & Security → Location Services.':location?'Connected. macOS shows the network’s name only to apps allowed to use Location Services. Turn on Torque Wi-Fi in System Settings → Privacy & Security → Location Services.':wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
   $('#wifi-location').hidden=!location;
-  putIf($('#drive-wifi-status'),'textContent',api.web?(api.webUsb?'Plug in the Control Hub with USB-C and press Connect USB, or join its Wi-Fi.':'Join the Hub’s Wi-Fi, then open Program & Manage.'):wifi.connected?'Wi-Fi connected. Use the hub’s network to drive.':unknown?'Check your device’s Wi-Fi settings or connect over USB.':'Join your robot’s Wi-Fi or plug in its USB-C cable.');
+  // On the website robotChip says how the robot is reached here instead.
+  if(!api.web)putIf($('#drive-wifi-status'),'textContent',wifi.connected?'Wi-Fi connected. Use the hub’s network to drive.':unknown?'Check your device’s Wi-Fi settings or connect over USB.':'Join your robot’s Wi-Fi or plug in its USB-C cable.');
   showRobotNetwork();
   $('#wifi-disconnect-current').hidden=!(wifi.connected&&!named);
   if(!$('#wifi-popover').hidden)renderNetworks();

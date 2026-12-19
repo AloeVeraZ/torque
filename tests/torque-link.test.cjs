@@ -42,6 +42,9 @@ public class Check {
     for (String o : a[1].split(",")) System.out.println("origin " + o + " " + TorqueLink.allowedOrigin(o));
     String site = "https://aloeveraz.github.io";
     say("ping", ask("GET", "/torque/ping", site, null, null, new byte[0]));
+    say("bareping", ask("GET", "/torque/ping", null, null, null, new byte[0]));
+    say("bare", ask("GET", "/torque/rc", null, "path", "/java/build/start", new byte[0]));
+    say("barepoll", ask("GET", "/torque/robocol", null, "s", "Z", new byte[0]));
     say("preflight", ask("OPTIONS", "/torque/robocol", "http://localhost:8787", null, null, new byte[0]));
     say("network", ask("POST", "/torque/rc", site, "path", "/changeNetworkSettings", "name=x".getBytes()));
     DatagramSocket rc = new DatagramSocket(0, InetAddress.getByName("127.0.0.1")); rc.setSoTimeout(2000);
@@ -92,6 +95,8 @@ test('the link passes only Torque’s pages and origins, and one station’s Rob
     assert.deepEqual(out.filter(l=>l[0]==='origin'&&l[2]==='true').map(l=>l[1]),origins.slice(0,3));
     const b=s=>Buffer.from(s,'base64');
     assert.deepEqual(said.ping.slice(0,2),['200','https://aloeveraz.github.io']);
+    assert.equal(said.bareping[0],'200','ping answers with no Origin, as the website asks over the USB cable');
+    assert.deepEqual([said.bare[0],said.barepoll[0]],['403','403'],'no Origin is an <img>, a navigation or a rebound page: refused');
     assert.deepEqual(said.preflight.slice(0,3),['204','http://localhost:8787','true'],'a preflight is answered for Torque’s origins');
     assert.deepEqual(said.network.slice(0,2),['403','https://aloeveraz.github.io'],'network settings are never passed, and the refusal is readable');
     assert.deepEqual(said.foreign.slice(0,2),['403','-'],'another site is refused before anything is sent');

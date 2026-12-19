@@ -11,7 +11,7 @@ function bundle(){
   const stubs={'./resume.js':'export const createResume=()=>({});','./robot-names.js':'export const askSetupName=0,nameKey=0,nameProblem=0;',
     './network.js':'export const setupNetwork=()=>{};','./controllers.js':'export const controllers=()=>({});',
     './screen.js':'export const setupBrowserUI=()=>{},inspectUSB=()=>{},offline={},programmerButton=()=>{};',
-    './usb.js':'export const TorqueUsb=globalThis.__usb;','./wifi-link.js':'export const putWifiLink=async()=>false;','./wifi.js':'export const TorqueWifi=globalThis.__wifi;',
+    './usb.js':'export const TorqueUsb=globalThis.__usb;','./wifi-link.js':'export const putWifiLink=c=>globalThis.__put?globalThis.__put(c):Promise.resolve(false);','./wifi.js':'export const TorqueWifi=globalThis.__wifi;',
     '../ui/ftc/robot-wire.js':'export default globalThis.__wire;','../ui/ftc/robot-config.js':'export default globalThis.DeckRobotConfig;'};
   const plugin={name:'stubs',setup(b){
     b.onResolve({filter:/.*/},a=>a.importer.endsWith('runtime.js')&&stubs[a.path]?{path:a.path,namespace:'stub'}:undefined);
@@ -46,7 +46,7 @@ async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,hel
   context.window=context;
   const w={log,hubs,udp,answers:{},usb,store};
   vm.runInNewContext(await bundle(),context);
-  w.link=context.deck.robotLink;w.deck=context.deck;
+  w.link=context.deck.robotLink;w.deck=context.deck;w.context=context;
   return w;
 }
 // Answers come from the VM's realm, so they are compared as plain data.
@@ -62,9 +62,9 @@ linkTest('detect lists a hub on the cable without opening it, else a saved robot
   const d=await w.link('detect');
   assert.equal(d.wifi,null);assert.equal(d.usb.message,'missing helper at 10.0.0.5');
   w=await world({hubs:[]});
-  assert.match((await w.link('detect')).usb.message,/Torque connects by itself/);
+  assert.match((await w.link('detect')).usb.message,/press Connect USB/,'Chrome needs the hub chosen once, in its picker');
   assert.ok(!w.log.some(l=>l.startsWith('ping')),'a browser that never had a robot is not asked about the local network');
-  w.store.set('torque-web:hub-seen','true');await w.link('detect');
+  w.store.set('torque-web:hub-seen','true');assert.match((await w.link('detect')).usb.message,/Torque connects by itself/,'and after that it connects by itself');
   assert.deepEqual(w.log.filter(l=>l.startsWith('ping')).sort(),['ping 192.168.43.1','ping 192.168.49.1'],'once a hub was here, where a Control Hub or a Robot Controller phone puts itself');
 });
 
@@ -154,4 +154,13 @@ linkTest('leaving Setup, Calibrate and Export lets go of the hub, and usb-recove
   const w=await world();w.current='HUB1';
   await w.link('usb-watch',{on:false});assert.deepEqual(w.log,['close']);
   assert.deepEqual(plain(await w.link('usb-recover')),{did:'closed'});
+});
+
+linkTest('leaving Setup while the Wi-Fi link goes on lets go of the hub only once it is done',async()=>{
+  const w=await world();let done;w.context.__put=()=>new Promise(r=>{done=r;});
+  w.current='HUB1';await w.link('read-usb');
+  await w.link('usb-watch',{on:false});
+  assert.ok(!w.log.includes('close'),'held while the install runs');
+  done(false);await new Promise(r=>setTimeout(r,0));
+  assert.ok(w.log.includes('close'),'and let go after');
 });

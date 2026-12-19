@@ -13,20 +13,26 @@ function bundle(){
 }
 const SOURCE=fs.readFileSync(path.join(__dirname,'../src/onbot/TorqueLink.java'),'utf8');
 // A hub's web server and shell as OnBot Java and the Robot Controller app answer them.
-function hub(serial,{helper=false,teamFails=false,running=[false],buildOk=[true]}={}){
-  const log=[];let builds=0,idle=0,file=null;
-  const status=()=>({completed:true,running:false,successful:teamFails?false:true,startTimestamp:teamFails?5:builds?100+builds:-1});
+function hub(serial,{helper=false,version=2,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0}={}){
+  const log=[];let builds=0,idle=0,file=onHub?SOURCE:null;
+  const status=()=>({completed:true,running:false,successful:teamFails?false:true,startTimestamp:builds?100+builds:teamFails?5:-1});
   const http=async(method,p,body)=>{log.push(method+' '+p.split('?')[0]);
-    if(p==='/torque/ping')return helper?{status:200,text:'{"torque":1}'}:{status:500,text:'Mime type unknown'};
+    if(p==='/torque/ping')return helper?{status:200,text:`{"torque":${version}}`}:{status:500,text:'Mime type unknown'};
     if(p==='/java/build/status'){const s=status();if(builds)s.successful=buildOk[Math.min(builds-1,buildOk.length-1)];return {status:200,text:JSON.stringify(s)};}
-    if(p==='/java/build/start'){builds++;return {status:200,text:String(100+builds)};}
+    if(p==='/java/build/start'){if(startFails-->0)throw Error('The Control Hub disconnected.');builds++;return {status:200,text:String(100+builds)};}
     if(p.startsWith('/java/file/get'))return file===null?{status:404,text:''}:{status:200,text:file};
     if(p.startsWith('/java/file/save')){file=decodeURIComponent(body.slice(5));return {status:200,text:'{}'};}
     if(p==='/java/file/delete'){file=null;return {status:200,text:'{"success":"true"}'};}
     return {status:404,text:''};};
   const session=async task=>{const r=running[Math.min(idle++,running.length-1)];if(r==='down')throw Error('The robot did not answer.');
-    return task({ds:{state:{opModeState:r?'running':'stopped',activeOpMode:r?'TeamAuto':'$Stop$Robot$'}},until:async()=>{}});};
-  return {serial,http,session,shell:async cmd=>{log.push('shell '+cmd.split(' ')[0]+' '+cmd.split(' ')[1]);return '';},log,file:()=>file};
+    // The robot says what runs only once asked (CMD_REQUEST_UI_STATE), as a real Control Hub does.
+    let asked=false;const state={opModeState:'stopped',activeOpMode:'$Stop$Robot$',uiStateAt:0};
+    const ds={state,command(name){if(name!=='CMD_REQUEST_UI_STATE')return;asked=true;Object.assign(state,{opModeState:r?'running':'stopped',activeOpMode:r?'TeamAuto':'$Stop$Robot$',uiStateAt:Date.now()});}};
+    return task({ds,until:async test=>{if(!test(state))throw Error(asked?'no answer':'never asked');}});};
+  const shell=async cmd=>{log.push('shell '+cmd.split(' ')[0]+' '+cmd.split(' ')[1]);
+    if(cmd.startsWith('ls ')&&cmd.includes('OnBotJava.jar'))return '/sdcard/FIRST/java/build/jars/onBotJavaJar-1/OnBotJava.jar\n';
+    if(cmd.startsWith('find '))return unbuilt?'/sdcard/FIRST/java/src/TeamAuto.java\n':'';return '';};
+  return {serial,http,session,shell,log,file:()=>file};
 }
 // Each load is a fresh module, so "once per hub per visit" starts over; the 1 s build poll runs at once.
 async function load(){const vm=require('node:vm'),ctx={console:{warn(){}},setTimeout:f=>setTimeout(f,0)};
@@ -49,23 +55,40 @@ linkTest('the team’s code failing to build: nothing is added',async()=>{
   const {putWifiLink}=await load(),h=hub('C',{teamFails:true});
   await putWifiLink(h);assert.ok(!h.log.some(l=>/save|build\/start|shell/.test(l)));
 });
+linkTest('the team saved code it hasn’t built: nothing is added (it may not build), and a later read tries again',async()=>{
+  const {putWifiLink}=await load(),h=hub('H',{unbuilt:true});
+  assert.notEqual(await putWifiLink(h),true);assert.ok(!h.log.some(l=>/save|build\/start|shell am/.test(l)));
+  await putWifiLink(h);assert.equal(h.log.filter(l=>l==='GET /torque/ping').length,2);
+});
+linkTest('OnBot Java already failing with Torque’s file on: it is taken off and built again',async()=>{
+  const {putWifiLink}=await load(),h=hub('I',{teamFails:true,onHub:true});
+  assert.equal(await putWifiLink(h),'undone');assert.equal(h.file(),null);assert.ok(!h.log.some(l=>/save|shell am/.test(l)));
+});
+linkTest('the cable dropping after the save: the file is taken off again',async()=>{
+  const {putWifiLink}=await load(),h=hub('J',{startFails:1});
+  assert.equal(await putWifiLink(h),'undone');assert.equal(h.file(),null);assert.ok(!h.log.some(l=>/shell am/.test(l)));
+});
 linkTest('an op mode running: nothing is written, and a later read tries again',async()=>{
   const {putWifiLink}=await load(),h=hub('D',{running:[true,false,false]});
-  assert.notEqual(await putWifiLink(h),true);assert.ok(!h.log.some(l=>/save|build\/start|shell/.test(l)));
+  assert.notEqual(await putWifiLink(h),true);assert.ok(!h.log.some(l=>/save|build\/start|shell am/.test(l)));
   assert.equal(await putWifiLink(h),true,'tried again once the op mode stopped');
 });
 linkTest('an op mode started during the build: no restart now, a later read restarts',async()=>{
   const {putWifiLink}=await load(),h=hub('E',{running:[false,true,false,false]});
-  assert.notEqual(await putWifiLink(h),true);assert.ok(!h.log.some(l=>/^shell/.test(l)),'never restarted under a running op mode');
-  assert.equal(await putWifiLink(h),true);assert.equal(h.log.filter(l=>/build\/start/.test(l)).length,1,'the file already there is not built again');
+  assert.notEqual(await putWifiLink(h),true);assert.ok(!h.log.some(l=>/^shell am/.test(l)),'never restarted under a running op mode');
+  assert.equal(await putWifiLink(h),true);assert.equal(h.log.filter(l=>/file\/save/.test(l)).length,1,'the file already there is not saved again');
 });
 linkTest('a build that fails takes the file off and builds again, so the team’s op modes come back',async()=>{
   const {putWifiLink}=await load(),h=hub('F',{buildOk:[false,true]});
-  assert.notEqual(await putWifiLink(h),true);
-  assert.equal(h.file(),null);assert.equal(h.log.filter(l=>/build\/start/.test(l)).length,2);assert.ok(!h.log.some(l=>/^shell/.test(l)));
+  assert.equal(await putWifiLink(h),'undone');
+  assert.equal(h.file(),null);assert.equal(h.log.filter(l=>/build\/start/.test(l)).length,2);assert.ok(!h.log.some(l=>/^shell am/.test(l)));
 });
 linkTest('the Robot Controller app not answering yet: nothing is written, and a later read tries again',async()=>{
   const {putWifiLink}=await load(),h=hub('G',{running:['down',false,false]});
-  assert.equal(await putWifiLink(h),false);assert.ok(!h.log.some(l=>/save|build\/start|shell/.test(l)));
+  assert.notEqual(await putWifiLink(h),true);assert.ok(!h.log.some(l=>/save|build\/start|shell am/.test(l)));
   assert.equal(await putWifiLink(h),true);
+});
+linkTest('an older link answering is replaced by this one',async()=>{
+  const {putWifiLink}=await load(),h=hub('K',{helper:true,version:1});
+  assert.equal(await putWifiLink(h),true);assert.equal(h.file(),SOURCE);
 });
