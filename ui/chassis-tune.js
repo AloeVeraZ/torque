@@ -52,8 +52,10 @@
     if(!finite(e0?.[self])||!finite(e1?.[self]))return {seen:'unknown',other:active[0]?.name||null};
     if(!active.length)return {seen:'none',other:null};
     const [first,second]=active;
+    // The powered wheel's own encoder leading is its own turn: on the floor it drags the others along (50 vs 29 ticks seen).
+    if(first.i===self&&(!second||first.travel>=1.25*second.travel))return {seen:'own',other:null};
     if(second&&first.travel<2*second.travel)return {seen:'ambiguous',other:null};
-    return first.i===self?{seen:'own',other:null}:{seen:'other',other:first.name};
+    return {seen:'other',other:first.name};
   }
   // Compare signed travel on equal-power pulses, scaled by their actual durations. Allow substantial
   // friction and load differences. Outside this broad envelope the pair cannot verify repeatable rotation.
