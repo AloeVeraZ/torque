@@ -43,7 +43,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await page.selectOption(drive,'servo');
     await kit('viper','gb-viper-2s-336');
     const lift=(await project()).kinematics.actuators.find(a=>a.model==='gobilda-5203-435');assert.ok(lift);
-    await flow('setup');await page.click('#rs-wire-more-expansion');await page.click('#rs-wire-more-spm');
+    await flow('setup');await page.click('#rs-wire-more-expansion');
     await page.click('#calibrate-tab');if(await page.isVisible('#cal-gate-sim'))await page.click('#cal-gate-sim');await openCalibrationSection(page,'mechanisms',{all:true});
     assert.match(await page.innerText('#cal-mech-rail'),/November intake bundle/);
     await page.getByRole('button',{name:/Servo-Driven Gear Rack Kit/}).click();
@@ -71,7 +71,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     assert.equal(await page.inputValue('[data-ce-name]'),'heading');
     assert.equal(await page.inputValue('[data-ce-role]'),'imu');
     const saved=await project();assert.equal(saved.robot.sensorPlace.imu.kind,'externalImu');
-    assert.equal(saved.robot.wiring.devices['robot.imu'].bus,1);assert.equal(saved.robot.wiring.hubs.spm,1);
+    assert.equal(saved.robot.wiring.devices['robot.imu'].bus,1);
     assert.equal(saved.mechanisms.intakes[0].kit,'os-roller-pack');assert.deepEqual(errors,[]);
     console.log('Kit selection, actuator switching, hub configuration, odometry and external IMU passed.');
   }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true});}

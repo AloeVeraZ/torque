@@ -2699,7 +2699,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const card=(name,note,n,kind)=>`<div class="sim-wire-hub sim-wire-card"><b>${name}</b>${note?`<p class="hint">${note}</p>`:''}<div class="sim-wire-stepper${kind&&!locked?' rs-sample-stepper':''}">${kind&&!locked?step(kind,name,-1,n<=0):''}<output>${n}</output>${kind&&!locked?step(kind,name,1,n>=room(kind)):''}</div></div>`;
     const row=(name,sub)=>`<div class="rs-hub rs-hub-row"><div class="rs-hub-head"><b>${esc(name)}</b><span class="rs-pill sample">Simulated</span></div><div class="rs-hub-end"><span class="hint">${esc(sub)}</span></div></div>`;
     const ex=H.hubsOfKind(w.hubs,'expansion').length,sh=H.hubsOfKind(w.hubs,'servoHub').length;
-    return `<div class="rs-scan"><div class="sim-wire-hubs">${card('Control Hub','',1)}${card('Expansion Hubs','One per competition robot (R701).',ex,'expansion')}${card('Servo Hubs','',sh,'servoHub')}${card('Servo Power Modules','Scan can’t detect these.',w.hubs.spm||0,'spm')}${card('USB devices','Connect the Control Hub to see USB devices.',0)}</div>
+    return `<div class="rs-scan"><div class="sim-wire-hubs">${card('Control Hub','',1)}${card('Expansion Hubs','One per competition robot (R701).',ex,'expansion')}${card('Servo Hubs','',sh,'servoHub')}${card('USB devices','Connect the Control Hub to see USB devices.',0)}</div>
       <section class="rs-hub-list">${H.hubIds(w).map(id=>row(H.hubName(id,w),id==='control'?'Address 173':`Address ${w.hubs[id].address}`)).join('')}${locked?`<div class="notice warn cal-wait"><p>${esc(LOCKED_SAY())}</p></div>`:'<p class="hint">Assign ports in Setup → Configure.</p>'}</section></div>`;}
   function setupConfigs(){const box=$('#rs-configs'),prac=sampleOn(),v=virtualConfig(),names=prac?[]:[...(setupRead?.configurations||[])].sort((a,b)=>a.localeCompare(b)),active=setupRead?.active?.name;
     $('#rs-file-in').textContent=prac?'Fill Setup from a file…':'Put a file on the robot…';$('#rs-file-in').title=prac?'Open a configuration file (.xml) and fill in this robot’s Setup with its names, ports and hubs':'Put a configuration file (.xml) on the robot';$('#rs-file-in').disabled=setupLooksBusy()||!prac&&!setupRobot||prac&&setupLocked();
@@ -6802,8 +6802,12 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         // A left turn checks the vertical axis only. Use horizontal directions only with an identified mounting for this IMU.
         const accelMount=checked?{a:measured.logo,b:measured.usb,q:measured.quaternion}:
           (sim||imu===ch.imu&&placed?.q&&(!placed.kind||placed.kind==='controlHub'))?{a:mount.hubLogo,b:mount.hubUsb,q:placed?.q}:null;
-        return {names:Object.values(guess).filter(Boolean),motorPorts:chassisMotorPorts(manifest,sim,readout),encoderNames:Object.keys(encoderRoles).filter(n=>encoderRoles[n]==='drive'),guess,reversed,
-          imu:hub?imu:pin?ch.pinpoint:'',imuKind:pin?'pinpoint':'hub',up,verifiedLeftAxis:up.from==='left'&&left.turned>0?up.axis:undefined,mount,accelMount,encoderRoles,hardware,headingForExport:K.hubHeading(ch)?'hub':K.pinHeading(ch)?'pinpoint':'other'};},
+        // What Calibrate lists follows Setup → Configure (DeckImuDriveCal.applicableChecks): no heading sensor there is imu '', and
+        // driveEncoders is false once a drive motor has no encoder by Configure's tick (encoderNote) or lends its port to a pod.
+        const names=Object.values(guess).filter(Boolean),heading=hub?imu:pin?ch.pinpoint:'';
+        return {names,motorPorts:chassisMotorPorts(manifest,sim,readout),encoderNames:Object.keys(encoderRoles).filter(n=>encoderRoles[n]==='drive'),guess,reversed,
+          imu:heading&&window.DeckChassisOdometry.inConfiguration(p,heading,hub?'imu':'pinpoint')?heading:'',imuKind:pin?'pinpoint':'hub',
+          driveEncoders:sim?undefined:names.some(n=>encoderNote(n)===false||encoderRoles[n]==='pod')?false:undefined,up,verifiedLeftAxis:up.from==='left'&&left.turned>0?up.axis:undefined,mount,accelMount,encoderRoles,hardware,headingForExport:K.hubHeading(ch)?'hub':K.pinHeading(ch)?'pinpoint':'other'};},
       inPerTick:()=>{const t=window.DeckChassisCal.chassisOf(autoTarget(),C).driveTicksPerIn;return t>0?1/t:NaN;},
       records:autoRecords,
       away:()=>document.visibilityState==='hidden'||!(calibrating&&(calTop==='fieldcam'||calTop==='imucal'))});

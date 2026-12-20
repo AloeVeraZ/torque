@@ -65,10 +65,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     assert.equal(await title('expansion'),'Expansion Hub');assert.equal(await title('spm2'),'Servo Power Module 2');
     assert.equal((await project()).robot.wiring.hubs.spm,2,'Setup → Hubs’ record says two');
     // Setup → Hubs shows the same, and its steppers change Chassis.
-    await toStep('hubs');const hubsSaid=await page.locator('#rs-hubs').innerText();assert.match(hubsSaid,/Expansion Hubs[\s\S]*?1/);assert.match(hubsSaid,/Servo Power Modules[\s\S]*?2/);
-    await page.click('#rs-wire-more-servoHub');await page.waitForTimeout(400);await page.click('#rs-wire-less-spm');await page.waitForTimeout(400);
-    await toStep('mechanisms');assert.deepEqual((await inOrder('after Setup → Hubs')).filter(k=>/^(expansion|servoHub|spm)/.test(k)),['expansion','servoHub','spm1'],'Chassis follows Setup → Hubs');
-    await toStep('hubs');await page.click('#rs-wire-less-servoHub');await page.click('#rs-wire-more-spm');await page.waitForTimeout(400);await toStep('mechanisms');
+    await toStep('hubs');const hubsSaid=await page.locator('#rs-hubs').innerText();assert.match(hubsSaid,/Expansion Hubs[\s\S]*?1/);assert.doesNotMatch(hubsSaid,/Servo Power Modules/);
+    await page.click('#rs-wire-more-servoHub');await page.waitForTimeout(400);
+    await toStep('mechanisms');assert.deepEqual((await inOrder('after Setup → Hubs')).filter(k=>/^(expansion|servoHub|spm)/.test(k)),['expansion','servoHub','spm1','spm2'],'Chassis follows Setup → Hubs');
+    await toStep('hubs');await page.click('#rs-wire-less-servoHub');await page.waitForTimeout(400);await toStep('mechanisms');
     // C. Typed, picked, clicked, reset, found.
     await open('expansion');const exp='#mech-drive-ports [data-module="expansion"]';
     const mark=k=>page.getAttribute(`#mech-rail [data-garage="chassis:${k}"]`,'data-state');assert.equal(await mark('expansion'),'warn','an Expansion Hub not placed yet is amber, as a wheel not placed is');

@@ -37,6 +37,16 @@ function person(sim){let from=null;return {say:t=>{if(/^Drive forward/.test(t))f
 async function runOn(sim,kind,more={}){const who=person(sim);const r=I.createRun({link:sim.link,clock:sim.clock,names:NAMES,yaw:I.yawReader('hub','imu',{axis:'Z',sign:1}),kind,askFront:true,say:who.say,ask:who.ask,...more});return r.go();}
 const signsOf=r=>NAMES.map(n=>r.signs[n]);
 
+test('the checks that fit the configuration: a hub IMU with encoders, no IMU, motors without encoders, unknown facts',()=>{
+  const all=I.CHECKS.map(c=>c.id);
+  assert.deepEqual(I.applicableChecks({imu:'imu',driveEncoders:true}),all,'encoders and the hub IMU: every check');
+  assert.deepEqual(I.applicableChecks({imu:'pinpoint'}),all,'a Pinpoint heading with unknown encoders keeps them');
+  assert.deepEqual(I.applicableChecks({imu:''}),[],'no heading sensor: nothing the run can start');
+  assert.deepEqual(I.applicableChecks({imu:'imu',driveEncoders:false}),all.filter(id=>!['wheel-map','encoder-speed'].includes(id)),'no drive encoders');
+  assert.deepEqual(I.applicableChecks(),all);
+  for(const enc of [true,false])assert.equal(I.normalizeChecks(I.applicableChecks({imu:'imu',driveEncoders:enc})).problem,'','what fits keeps every need');
+});
+
 test('the brief’s patterns: 8 pairs, each with its inverse, 16 in all, all different',()=>{
   assert.equal(I.PAIRS.length,8);assert.equal(new Set(I.PATTERNS.map(I.keyOf)).size,16);
   for(const [a,b] of I.PAIRS)assert.deepEqual(b,a.map(x=>-x));

@@ -174,19 +174,17 @@ test('the Control Hub Portal follows what is plugged in: a Servo Hub is found an
   assert.deepEqual(RC.matchHubs(hubs,null).hubs,hubs);
 });
 
-test('Scan counts are read-only. Only passive Servo Power Modules are adjusted manually',()=>{
+test('Scan counts are read-only, and Servo Power Modules are not counted there',()=>{
   const st={wiring:W.setHubCount(W.setHubCount(null,'expansion',1),'servoHub',1),rows:[]};
   const manualOnly=html=>{
-    assert.doesNotMatch(html,/<select|<input/);
-    const buttons=html.match(/<button[^>]*>/g)||[];assert.equal(buttons.length,2);
-    for(const button of buttons)assert.match(button,/data-wire-hub-step="spm"/);
-    assert.match(html,/Scan can’t detect these/);
+    assert.doesNotMatch(html,/<select|<input|<button/);
+    assert.doesNotMatch(html,/Servo Power Modules/);
   };
   const before=W.scanHtml(st,null);assert.ok(before.includes('press Scan'));manualOnly(before);
-  assert.deepEqual([...before.matchAll(/<output>([^<]*)</g)].map(x=>x[1]),['–','–','–','0','–'],'nothing scanned and no manually assigned power modules');
+  assert.deepEqual([...before.matchAll(/<output>([^<]*)</g)].map(x=>x[1]),['–','–','–','–'],'nothing scanned');
   st.wiring=W.setSpmCount(st.wiring,2);
   const after=W.scanHtml(st,{expansion:1,servoHub:0,others:[{serial:'UVC:046D:0825',type:'WEBCAM'}]},{conn:{id:'usb:test'},seen:id=>id==='servoHub'?{level:'bad',text:'In the configuration, not found'}:null});
-  manualOnly(after);assert.deepEqual([...after.matchAll(/<output>([^<]*)</g)].map(x=>x[1]),['1','1','0','2','1']);assert.ok(after.includes('Webcam'));assert.ok(after.includes('In the configuration, not found'));
+  manualOnly(after);assert.deepEqual([...after.matchAll(/<output>([^<]*)</g)].map(x=>x[1]),['1','1','0','1']);assert.ok(after.includes('Webcam'));assert.ok(after.includes('In the configuration, not found'));
   assert.deepEqual(RC.otherUsb('{"map":[{"key":"(embedded)","value":"LYNX_USB_DEVICE"},{"key":"UVC:046D:0825","value":"WEBCAM"}]}'),[{serial:'UVC:046D:0825',type:'WEBCAM'}]);
   // A hub the robot has open but that does not answer is not counted; a wrong product number is still corrected.
   const live=[{moduleAddress:5,parentSerial:'(embedded)',revProductNumber:1120341},{moduleAddress:3,parentSerial:'(embedded)',revProductNumber:1120341}],scan=RC.lynxModules('{"serialNumber":"(embedded)","modules":[{"moduleAddress":173,"isParent":true,"imuType":"NONE"},{"moduleAddress":3,"isParent":false,"imuType":"NONE"}]}');

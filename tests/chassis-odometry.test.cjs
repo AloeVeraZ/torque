@@ -192,6 +192,18 @@ test('reports bad configured Pinpoint pods separately and never offers travel fo
   assert.deepEqual(O.steps(solo,debug.evidence()).map(s=>s.id),['odo-heading']);
   const configured=project('encoders',{devices:{pinpoint:{name:'pinpoint'}}});
   assert.deepEqual(O.steps(configured,debug.evidence()).map(s=>s.id),['odo-heading']);
+  // The hub's configuration, once read, has no Pinpoint: Calibrate doesn't ask for the one Setup still lists.
+  const gone=project('encoders',{devices:{pinpoint:{name:'pinpoint'}}});gone.calibration={...gone.calibration,hub:{config:{devices:[{name:'imu',kind:'imu'}]}}};
+  assert.ok(!O.steps(gone,debug.evidence()).some(s=>s.id==='odo-heading'||/Pinpoint/.test(s.blocked||'')),'no Pinpoint asked for');
+  // Pinpoint with pods: its rows only while the read configuration has it; an IMU-only configuration drops them, and pods
+  // with the hub IMU need an IMU in the configuration.
+  const withPin=project('fused');withPin.calibration.hub={config:{devices:[{name:'imu',kind:'imu'},{name:'pinpoint',kind:'pinpoint'}]}};
+  assert.deepEqual(O.steps(withPin,debug.evidence()).filter(s=>s.id.startsWith('odo-')).map(s=>s.id),['odo-heading','odo-travel']);
+  const noPin=project('fused');noPin.calibration.hub={config:{devices:[{name:'imu',kind:'imu'}]}};
+  assert.ok(!O.steps(noPin,debug.evidence()).some(s=>s.id.startsWith('odo-')),'a Pinpoint missing from the configuration has no odometry rows');
+  assert.equal(O.inConfiguration(noPin,'imu','imu'),true);assert.equal(O.inConfiguration(project('fused'),'pinpoint','pinpoint'),true,'before a read, Setup decides');
+  const noImu=project('odometry');noImu.calibration.hub={config:{devices:[{name:'leftFront',kind:'motor'}]}};
+  assert.equal(O.inConfiguration(noImu,'imu','imu'),false);assert.ok(!O.steps(noImu,{}).some(s=>s.id.startsWith('odo-')),'pods with no IMU configured');
   const unmatched=O.steps(project('encoders'),debug.evidence());
   assert.deepEqual(unmatched.map(s=>s.id),['device-pinpoint:pinpoint']);
   assert.match(unmatched[0].blocked,/does not match Setup/);

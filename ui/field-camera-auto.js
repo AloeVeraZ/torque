@@ -819,33 +819,34 @@
     const passiveSensor=id=>id.startsWith('device-');
     const guided=()=>!!H().guidedDrive?.();
     const testIds=()=>guided()?HW().guidedIds:HW().automaticIds;
+    // What Run All runs and the list shows: the checks that fit the sensors in the robot's configuration (IMU().applicableChecks).
     function fullPlan(){
-      const module=H().chassis?.('imu')?.imuKind==='module',plan=module?null:H().diagnostics?.();
-      return {checks:IMU().CHECKS.filter(c=>!module||c.id!=='wheel-map').map(c=>c.id),
+      const ch=H().chassis?.('imu'),module=ch?.imuKind==='module',plan=module?null:H().diagnostics?.();
+      // A MotionModule's IMU is known only while its live readings come, so its rows stay and the start checks refuse without it.
+      return {checks:IMU().applicableChecks(module?{driveEncoders:false}:ch||{}),
         tests:plan?.tests?.filter(id=>testIds().includes(id))||[],odometry:[...plan?.devices||[],...plan?.localizer||[]].map(s=>s.id)};
     }
     function localizerLabel(){
       const steps=H().diagnostics?.()?.localizer;
       return steps?.length?steps[0].deviceTitle+(steps.length>1?' · heading and travel':' · heading'):'Odometry';
     }
-    function phaseRows(){const base=TUNE()?.PHASES||[],ch=H().chassis?.(mode()),failed=result&&!result.ok&&!running,single=!!lastOptions.single,L=single||restored?listOptions:lastOptions;
+    function phaseRows(){const base=TUNE()?.PHASES||[],failed=result&&!result.ok&&!running,single=!!lastOptions.single,L=single||restored?listOptions:lastOptions;
       const plan=(running||result)&&!single?lastOptions:fullPlan();
       const tests=[...new Set([...(!running&&guided()?fullPlan().tests:[]),...(plan.tests||[]),...(L.tests||[])])].filter(id=>testIds().includes(id)).map(t=>({id:'test:'+t,label:testTitle(t),test:t}));
       // Current Setup determines the sensor rows even if an older file contains other modules.
       const sensors=!running&&!manual&&H().diagnostics?fullPlan().odometry:[...(plan.odometry||[]),...(L.odometry||[])],passive=sensors.some(passiveSensor),marked=sensors.some(id=>!passiveSensor(id));
-      const P=[...base.slice(0,-1),...(passive?[{id:'devices',label:'Installed sensor readings'}]:[]),
+      const fits=fullPlan().checks,P=[...base.slice(0,-1).filter(x=>!FOR_PHASE[x.id]||fits.includes(FOR_PHASE[x.id])),...(passive?[{id:'devices',label:'Installed sensor readings'}]:[]),
         ...(marked?[{id:'odometry',label:localizerLabel()}]:[]),...tests,...base.slice(-1)];
       const inRun=x=>!single||!!(running||result)&&(FOR_PHASE[x.id]?!!lastOptions.checks?.includes(FOR_PHASE[x.id]):x.test?!!lastOptions.tests?.includes(x.test):
         (lastOptions.odometry||[]).some(id=>passiveSensor(id)?x.id==='devices':x.id==='odometry'));
       const rows=P.map(x=>{
         const label=IMU().CHECKS.find(c=>c.id===FOR_PHASE[x.id])?.label||x.label;
-        if(x.id==='corners'&&ch?.imuKind==='module')return {id:x.id,label,state:'skipped',issue:'Finding wheel positions needs four drive encoders. MotionModule has no drive encoder readings.'};
         if(restored||!inRun(x))return {id:x.id,label,state:'todo',...kept[x.id]};
         if(running&&checkpoint?.rows[x.id]&&(phasesDone.includes(x.id)||x.test&&testStates[x.test])&&x.id!==phaseNow)
           return {id:x.id,label,...checkpoint.rows[x.id]};
         const now=x.id===phaseNow,seen=x.id==='odometry'?!!result?.odometry?.ok:x.id==='results'&&(lastOptions.odometry?.length||lastOptions.tests?.length)?!!result?.ok:phasesDone.includes(x.id);
-        const missingXY=result?.evidence?Object.values(result.evidence.encoders||{}).filter(e=>e.role==='drive'&&e.status==='observed').length<4:ch?.imuKind==='module';
-        const skipped=x.id==='xy'&&(ch?.imuKind==='module'||phasesDone.includes('xy')&&missingXY);
+        const missingXY=!!result?.evidence&&Object.values(result.evidence.encoders||{}).filter(e=>e.role==='drive'&&e.status==='observed').length<4;
+        const skipped=x.id==='xy'&&phasesDone.includes('xy')&&missingXY;
         const incomplete=x.id==='turn'&&result?.ok&&(!result.turn?.best||result.turn.relative?.turns.some(t=>!t.settled));
         const checkState=result?.checkResults?.[FOR_PHASE[x.id]];
         const reported=HISTORY().states[checkState];
@@ -891,7 +892,7 @@
       const end=rows.find(r=>r.id==='results');if(single&&end&&!result?.phaseStates?.results)end.state=!running&&result?.ok&&rows.every(r=>r===end||['done','skipped','incomplete'].includes(r.state))?'done':'todo';
       return rows;}
     function phaseList(said=[]){const rows=phaseRows(),readiness=H().checkReadiness?.()||{},unavailable=checks()[0]||choice().refuse;
-      const module=H().chassis?.('imu')?.imuKind==='module',blocked=!running&&H().diagnostics?.()?.blocked;
+      const blocked=!running&&H().diagnostics?.()?.blocked;
       // The first reason a check can't run is said once, above the list, in the full-size block, unless the page already says it
       // (said: the reasons above Run All); each button keeps its own title.
       let why='';
@@ -901,8 +902,8 @@
           verb=offline?(saved?'Recheck saved readings':'Run in simulation'):['todo','blocked'].includes(x.state)?'Run':'Run again';
         const reason=offline||running?'':unavailable||((x.id==='checks'||x.id==='test:imu-still')?readiness.hub:readiness.motion)||
           (x.id.startsWith('test:')?blocked?.[x.id.slice(5)]:'');
-        if(!why&&!running&&x.id!=='results')why=needsRobot?'Reconnect the robot to measure the checks below that need it.':x.id==='corners'&&module?'':reason;
-        const again=needsRobot?'<small class="hint">Reconnect the robot to measure this check.</small>':!running&&x.id!=='results'&&!(x.id==='corners'&&module)?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}"${reason?` disabled title="${esc(reason)}"`:''}>${verb}</button>`:'';
+        if(!why&&!running&&x.id!=='results')why=needsRobot?'Reconnect the robot to measure the checks below that need it.':reason;
+        const again=needsRobot?'<small class="hint">Reconnect the robot to measure this check.</small>':!running&&x.id!=='results'?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}"${reason?` disabled title="${esc(reason)}"`:''}>${verb}</button>`:'';
         const open=(!running||x.issue)&&x.state!=='todo'&&!!checkDetail(x.id,x),on=open&&picked===x.id;
         const name=open?`<button type="button" class="text-button" data-fca-detail="${x.id}" aria-pressed="${on}">${esc(x.label)}</button>`:`<span>${esc(x.label)}</span>`;
         return `<li data-phase="${x.id}" data-state="${x.state}"${x.issue||x.hint?` title="${esc(x.issue||x.hint)}"`:''}${x.state==='now'?' aria-current="step"':''}${on?' data-picked':''}><span class="fca-mark" aria-hidden="true">${mark}</span><div class="fca-phase-name">${name}<small>${word}${x.review?.at?' · Rechecked offline '+esc(new Date(x.review.at).toLocaleDateString()):''}</small></div>${again}</li>`;}).join('');
@@ -914,7 +915,7 @@
       const check=FOR_PHASE[id],options=test?{checks:['imu-still','motor-encoder'].includes(test)?[]:['imu-still','motor-encoder','directions'],tests:[test],reused:{directions:true}}:
         check?{checks:[check],reused:{'motor-encoder':true,directions:true},withMissing:true}:
         id==='devices'?{checks:[],odometry:fullPlan().odometry.filter(passiveSensor)}:
-        id==='odometry'?{checks:['imu-still','motor-encoder','wheel-map','directions','sample-moves'],odometry:fullPlan().odometry.filter(k=>!passiveSensor(k))}:null;
+        id==='odometry'?{checks:['imu-still','motor-encoder','wheel-map','directions','sample-moves'].filter(c=>fullPlan().checks.includes(c)),odometry:fullPlan().odometry.filter(k=>!passiveSensor(k))}:null;
       if(!options||options.odometry&&!options.odometry.length)return;
       if(choice().refuse&&H().simulateCheck){
         const row=phaseRows().find(r=>r.id===id),review=HISTORY().recheck(id,row);
@@ -1425,7 +1426,7 @@
           acceleration:pin||module?null:accelerationReader(ch.imu,ch.accelMount),
           verifiedLeftAxis:ch.verifiedLeftAxis,headingSignFor:axis=>axis===up.axis||pin?up.sign:1,tune:TUNE(),teleop:TELEOP(),turnGains:CHASSIS().turnGains,link,clock,names,kind:'mecanum',host:H(),robot:H().project?.()?.robot,imuName:ch.imu,
           yaw:IMU().yawReader(pin?'pinpoint':'hub',ch.imu,up),...(watch?{upAxis:up.axis,watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,yawFor:axis=>IMU().yawReader('hub',ch.imu,axis===up.axis?up:{axis,sign:1})}:{}),
-          hub:hubSeen,inPerTick:pick.kind==='sim'?H().inPerTick?.():NaN,noEncoders:module,phase:id=>{if(id==='results'&&(ids.length||tests.length))return;enterPhase(id);phasesDone.push(id);H().runView?.({phase:id});const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();},
+          hub:hubSeen,inPerTick:pick.kind==='sim'?H().inPerTick?.():NaN,noEncoders:module,driveEncoders:ch.driveEncoders,phase:id=>{if(id==='results'&&(ids.length||tests.length))return;enterPhase(id);phasesDone.push(id);H().runView?.({phase:id});const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();},
           onWheel:(name,grade,power)=>H().runView?.({wheel:SLOTS[names.indexOf(name)]?.key,grade,power}),
           encoderRoles:ch.encoderRoles,boundedPulse,pulseCurrentSupported:!boundedPulse||manifest?.chassisPulseCurrent===true,pulseMax:boundedPulse||module?manifest?.chassisPulseMax??.85:1,listen,imuKind:ch.imuKind,sim:pick.kind==='sim',confirmWheels:pick.kind==='robot',
           tuneTurn:boundedPulse?candidate=>tuneOnHub({link,clock,listen,away,say:saying,verifyRelative},candidate,ch):null,

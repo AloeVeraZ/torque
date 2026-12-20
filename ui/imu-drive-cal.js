@@ -55,6 +55,15 @@
     const missing=CHECKS.filter(c=>required.has(c.id)&&!checks.includes(c.id)&&!reused?.[c.id]);
     return {checks,missing,problem:missing.length?`Also required: ${missing.map(c=>c.label).join(', ')}.`:''};
   }
+  // The checks that fit the robot's configuration (Setup → Configure), in order: none without the heading sensor every run reads
+  // first (imu ''), none that count the drive wheels when a drive motor has no encoder (driveEncoders false), and none whose
+  // need is gone. An unknown fact (undefined) keeps its checks.
+  function applicableChecks({imu,driveEncoders}={}){
+    if(imu==='')return [];
+    const out=[];
+    for(const c of CHECKS)if(!(driveEncoders===false&&['wheel-map','encoder-speed'].includes(c.id))&&c.requires.every(id=>out.includes(id)))out.push(c.id);
+    return out;
+  }
 
   const LIMITS={
     power:.25,        // the least each motor gets in the measured pulses
@@ -1238,7 +1247,7 @@
       // A saved run can survive disconnects and still describe a cable that has since been unplugged.
       const requested=o.boundedPulse&&Array.isArray(o.checks)&&o.checks.some(id=>id!=='imu-still')?['motor-encoder',...o.checks]:o.checks;
       for(const id of ['motor-encoder','directions'])if(!requested?.includes(id)&&validReusableCheck(id,o.reused?.[id],names,o.encoderRoles))reused[id]=o.reused[id];
-      const {checks,problem}=normalizeChecks(requested,{reused}),partial=CHECKS.some(c=>!c.optIn&&!checks.includes(c.id));
+      const {checks,problem}=normalizeChecks(requested,{reused}),partial=CHECKS.some(c=>!c.optIn&&applicableChecks({driveEncoders:o.noEncoders?false:o.driveEncoders}).includes(c.id)&&!checks.includes(c.id));
       const checkResults=Object.fromEntries(CHECKS.map(c=>[c.id,checks.includes(c.id)?'not-run':reused[c.id]?'reused':'skipped']));
       const scope={checks,checkResults,partial},progress={};
       if(problem)return {ok:false,text:problem,...scope};
@@ -1290,5 +1299,5 @@
       return {ok:true,rec:o.measure(samples)};}
     finally{off?.();sendStop();}}
 
-  return {LIMITS,SLOTS,CHECKS,normalizeChecks,validReusableCheck,verifiedCurrent,motorCurrentOn,PAIRS,PATTERNS,SINGLES,keyOf,climbLevels,pulseFor,settleFor,motorHealth,drivePowers,samePower,stillOf,threshold,corrected,fitK,select,derive,flipped,validate,yawReader,launchDirection,launchVector,confirmedVector,headingAnchor,anchoredDirection,confirmedTranslation,confirmedTurn,motorsOn,createRun,leftTurnRun};
+  return {LIMITS,SLOTS,CHECKS,normalizeChecks,applicableChecks,validReusableCheck,verifiedCurrent,motorCurrentOn,PAIRS,PATTERNS,SINGLES,keyOf,climbLevels,pulseFor,settleFor,motorHealth,drivePowers,samePower,stillOf,threshold,corrected,fitK,select,derive,flipped,validate,yawReader,launchDirection,launchVector,confirmedVector,headingAnchor,anchoredDirection,confirmedTranslation,confirmedTurn,motorsOn,createRun,leftTurnRun};
 });
