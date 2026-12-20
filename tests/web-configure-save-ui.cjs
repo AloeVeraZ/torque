@@ -8,7 +8,7 @@
 //  4. a save the robot read back but whose restart it never answered is saved, and says to restart the robot;
 //  5. a device renamed keeps its Robot uses it as until and after Save; a role picked on a second port says the first lost it;
 //  6. a save the robot answers too late is saved when the robot has it; a robot gone says the changes are still here.
-// Build the site first (npm run package:web). DECK_PLAYWRIGHT=$PWD/.cache/web-tests/node_modules/playwright-core node tests/web-configure-save-ui.cjs
+// Build the site first (npm run package:web). DECK_PLAYWRIGHT=$PWD/.cache/web-tests/node_modules/playwright-core node tests/web-configure-save-ui.cjs [site folder]
 // The site always asks the robot at 127.0.0.1:8080 and TorqueLink answers only Torque's own origins, so the browser's requests to
 // 8080 are carried to the fixture's own port as if from the local copy's origin; and Chrome refuses a loopback robot asked for as
 // a local-network one, so that one fetch option is left out for 127.0.0.1:8080 only. Nothing else of the site is changed.
@@ -19,7 +19,7 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
   if(!fs.existsSync(path.join(__dirname,'../sim-runtime/java/bin')))throw Error('The simulator’s JDK (sim-runtime/java) is not built here.');
-  const hub=await startWebHub({port:0}),sim=hub.robot.sim,server=serve(undefined,0);await new Promise(r=>server.once('listening',r));
+  const hub=await startWebHub({port:0}),sim=hub.robot.sim,server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);await new Promise(r=>server.once('listening',r));
   const url='http://127.0.0.1:'+server.address().port+'/torque/',origin=new URL(url).origin;let browser;
   // 4: the robot takes every command but never answers a restart.
   // 6: lateSave: the robot's answer to a save is lost; gone: the robot hears nothing at all.
@@ -37,7 +37,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     const page=await ctx.newPage(),errors=[];page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
     await page.goto(url);await page.click('#web-browser-store');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');
     await page.evaluate(()=>{document.querySelector('#robot-ftc').checked=true;});await page.click('#open-robot');
-    await page.click('#robot-setup-tab');await page.waitForSelector('#setup-view [data-cfg=edit]');
+    await page.click('#robot-setup-tab',{timeout:60000});await page.waitForSelector('#setup-view [data-cfg=edit]',{timeout:60000});
     await page.click('#setup-view [data-flow=configure]');await page.waitForSelector('[data-ce-save]');
     await page.locator('.ce-main button',{hasText:/Motors/}).first().click();
     const name=i=>page.locator('.ce-main input[id^=ce-name-]').nth(i),note=()=>page.locator('.ce-note').textContent();
@@ -63,16 +63,20 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     // 3. Cancel straight after typing.
     await typeIn(0,'oops');await press('[data-ce-cancel]');await wait(400);
     assert.equal(await name(0).inputValue(),'shoulder','Cancel took the typed name back');assert.equal(await page.locator('[data-ce-save]').isDisabled(),true);assert.equal(saves().length,2);
+    // 3b. A gear picked from its list, then Save pressed once. Chrome's native list often keeps the release to itself, so the page
+    // hears the press go down and never come up: the pick must still count as the end of the press.
+    {const sel='.ce-main select[data-ce-gear="0"]';await page.locator(sel).dispatchEvent('pointerdown');await page.selectOption(sel,'19.2:1');
+      await press('[data-ce-save]');assert.match(await saved(3),/name="shoulder"/);}
     // 4. Saved and read back, but the restart after it is never answered.
     quietRestart=true;await typeIn(0,'elbow');await press('[data-ce-save]');
     await page.waitForFunction(()=>/restart the robot to use it/.test(document.querySelector('.ce-note').textContent),null,{timeout:30000});
-    assert.equal(saves().length,3);assert.match(await note(),/^Saved\./);quietRestart=false;
+    assert.equal(saves().length,4);assert.match(await note(),/^Saved\./);quietRestart=false;
     // 6. The robot saves it but its answer never comes: read back, it is saved.
     lateSave=true;await typeIn(0,'wrist');await press('[data-ce-save]');await page.waitForFunction(()=>/^Saved/.test(document.querySelector('.ce-note').textContent),null,{timeout:40000});
-    assert.equal(saves().length,4);assert.equal(await page.locator('[data-ce-save]').isDisabled(),true,'nothing left to save');lateSave=false;
+    assert.equal(saves().length,5);assert.equal(await page.locator('[data-ce-save]').isDisabled(),true,'nothing left to save');lateSave=false;
     // The robot gone without Torque noticing yet: the changes stay, and the message says so.
     gone=true;await typeIn(0,'hand');await press('[data-ce-save]');await page.waitForFunction(()=>/Your changes are still here/.test(document.querySelector('.ce-note').textContent),null,{timeout:60000});
-    assert.equal(await name(0).inputValue(),'hand','the typed name is kept');assert.equal(saves().length,4);gone=false;
+    assert.equal(await name(0).inputValue(),'hand','the typed name is kept');assert.equal(saves().length,5);gone=false;
     assert.deepEqual(errors,[]);
     console.log('web-configure-save-ui: passed');
   }finally{await browser?.close();server.close();await hub.close();}

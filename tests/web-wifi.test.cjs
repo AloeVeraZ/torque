@@ -376,3 +376,42 @@ test('a heartbeat never waits behind a slow write on a version 4 helper, and doe
   const v4=await beatGaps(4);assert.ok(v4<300,'largest gap between heartbeats on version 4: '+v4.toFixed(0)+' ms');
   const v3=await beatGaps(3);assert.ok(v3>=330,'version 3 keeps one write at a time: '+v3.toFixed(0)+' ms');
 });
+
+test('no heartbeat goes beside a STOP still out, so a stalled STOP lets the hub watchdog stop the robot',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),dec=new TextDecoder(),enc=s=>new TextEncoder().encode(s),sent=[];let release;
+  fake(async(u,init)=>{
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":4}');
+    const body=dec.decode(init.body||new Uint8Array());
+    if(!body){await wait(200);return reply(200,new Uint8Array());}
+    sent.push(body);
+    if(/(^|\n)X\n/.test(body))await new Promise(r=>release=r);else await wait(30);
+    return reply(200,new Uint8Array());
+  });
+  const link=await c.tcp(20886);await wait(20);
+  await link.write(enc('M frontLeft 0.3\nX\n'));await wait(5);
+  for(let i=0;i<5;i++){await link.write(enc('P\n'));await wait(60);}
+  assert.deepEqual(sent,['M frontLeft 0.3\nX\n'],'nothing else while the STOP is stalled');
+  release();await wait(60);
+  assert.equal(sent[1],'P\nP\nP\nP\nP\n','the heartbeats follow it, in the queue');
+  // With an X waiting behind a slow write, no heartbeat goes ahead either.
+  sent.length=0;await link.write(enc('M frontLeft 0.3\n'));await link.write(enc('X\n'));await link.write(enc('P\n'));
+  assert.equal(sent.length,1);release();await wait(80);
+  assert.deepEqual(sent,['M frontLeft 0.3\n','X\nP\n']);release?.();
+  await link.close();
+});
+
+test('a write over 4 KB is cut only at line ends',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),dec=new TextDecoder(),bodies=[];
+  fake(async(u,init)=>{
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":4}');
+    const body=dec.decode(init.body||new Uint8Array());
+    if(!body){await wait(200);return reply(200,new Uint8Array());}
+    bodies.push(body);return reply(200,new Uint8Array());
+  });
+  const link=await c.tcp(20886),lines=Array.from({length:400},(_,i)=>`M motor${i} 0.${i%10}\n`).join('');
+  await link.write(new TextEncoder().encode(lines));await wait(50);
+  assert.ok(bodies.length>1,'more than one part');
+  for(const b of bodies){assert.ok(b.endsWith('\n'),'each part ends on a whole line');assert.ok(new TextEncoder().encode(b).length<=4096);}
+  assert.equal(bodies.join(''),lines,'nothing lost or reordered');
+  await link.close();
+});

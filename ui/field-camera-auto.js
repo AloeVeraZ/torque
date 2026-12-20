@@ -1437,7 +1437,8 @@
       }
       const entered=new Set();
       // A single Run measures its own row. A check it reran on the way never turns a saved pass into anything else.
-      const keepsPass=(id,state)=>!!options.focus&&id!==options.focus&&checkpoint?.rows[id]?.state==='done'&&state!=='done';
+      // A single Run keeps another check's saved pass over a skip, a Stop or a hold, never over a real failure it measured.
+      const keepsPass=(id,state)=>!!options.focus&&id!==options.focus&&checkpoint?.rows[id]?.state==='done'&&['now','todo','skipped','stopped','blocked'].includes(state);
       function saveRow(id,state,run={},issue=''){
         if(!imuOnly||!sameTarget()||!checkpoint||!H().saveProgress||keepsPass(id,state))return;
         const wheelPlan=id==='corners'&&run.wheelMap?H().wheelPlan?.(run.wheelMap):null;
@@ -1704,7 +1705,8 @@
             const phase='test:'+id,stand=id==='motor-encoder',moves=id!=='imu-still';
             const plan=H().diagnostics?.();
             const unsafe=H().checkReadiness?.()?.motion;
-            if(unsafe&&!independentOnly){connectionStop=unsafe;stopNow(unsafe);break;}
+            // Only a check that moves the robot waits for it to be safe to move; the IMU lying still runs regardless.
+            if(unsafe&&!independentOnly&&moves){connectionStop=unsafe;stopNow(unsafe);break;}
             const already=id==='relative-turn'&&out.turn?.relative;
             const blocked=!already&&moves&&blockDrive?'Fix the chassis fault and run the failed check again first.':
               demo?'This check needs a live Control Hub.':!already&&plan?.blocked[id]||

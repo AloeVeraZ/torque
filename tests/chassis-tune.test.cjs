@@ -311,7 +311,8 @@ test('stopping at the observation prompt ends the check before its move',async()
   const s=setup({},{more:{beforeObservation:async()=>{prompted=true;return false;},onMove:()=>assert.fail('movement began without OK')}});
   const result=await s.run.go();
   assert.ok(prompted);
-  assert.match(result.text,/Stopped/);
+  assert.match(result.text,/Stopped before the robot moved, because Torque did not get your OK/,'a plain reason, not a bare Stopped');
+  assert.equal(result.stopped,false,'no person pressed Stop');
   assert.deepEqual(s.asked,[]);
 });
 

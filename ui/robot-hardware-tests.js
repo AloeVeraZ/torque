@@ -541,13 +541,16 @@
         const bad=result.motors?.filter(m=>m.status!=='matched')||[];
         const missed=result.agrees===false||result.problem||bad.length||id==='relative-turn'&&(result.turns.length!==2||result.turns.some(t=>!t.settled));
         const outcome=bad.some(motorFault)?'failed':missed?'missed':'completed';
-        const blocksDrive=bad.length>0||!!result.problem&&['balance','power','turn-response'].includes(id);
+        // A turn that did not settle holds the floor checks after it, as the one Turn tuning already sent does.
+        const blocksDrive=bad.length>0||!!result.problem&&['balance','power','turn-response'].includes(id)||id==='relative-turn'&&outcome!=='completed';
         const problem=result.problem||bad.map(motorLine).join(' ')||(result.agrees===false?lines.at(-1):'');
         await host.saveResult?.(id,{...meta,...result,lines,outcome,blocksDrive,problem},source);
         return {outcome,lines,blocksDrive,problem,readings:result};
       }catch(e){
         const problem=e.message||String(e),outcome=canceled()?'aborted':'failed';
-        const lines=[outcome==='aborted'?'Tuning stopped. '+problem:problem],blocksDrive=id==='motor-encoder';
+        // A check that moves the robot and was cut short (a safety guard, the link, power) holds every moving check after it;
+        // only Stop pressed by a person does not, as the run ends there anyway.
+        const lines=[outcome==='aborted'?'Tuning stopped. '+problem:problem],blocksDrive=moves&&outcome!=='aborted';
         if(host.project()===project&&host.targetKey()===key)try{await host.saveResult?.(id,{...meta,outcome,problem,lines,blocksDrive},source);}
         catch{/* The error is still visible on this row. */}
         return {outcome,problem,lines,blocksDrive};

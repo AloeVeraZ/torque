@@ -11,8 +11,9 @@ let refreshing,stale=false,updating=false,controlled=!!navigator.serviceWorker?.
 async function reload(){
   updating=true;render();
   try{
-    // Commits a typed box and Setup's 300 ms autosave (ui/simulation.js), so the flush below takes them.
-    window.TorqueSaveNow?.();
+    // Commits a typed box and Setup's 300 ms autosave (ui/simulation.js), so the flush below takes them. A refused save
+    // keeps this tab and its note about saving, as a failed flush does.
+    if(window.TorqueSaveNow?.()===false)throw Error('Not saved');
     while(window.TorqueWorkspace?.dirty)await window.TorqueWorkspace.flush();
     // Stops Torque Debug and closes Drive's Driver Station, so the robot is stopped before the page goes.
     await window.TorqueLeaving?.();
@@ -40,12 +41,18 @@ function go(){
   window.TorqueReloading=true;
   location.reload();
 }
-// A takeover sends no reply when it works. If it never reaches this tab, reload after 60 s as web/refresh.js waits.
+// A takeover sends no reply when it works. If it never reaches this tab, reload after 60 s as web/refresh.js waits: through
+// reload(), which saves and stops the robot first, and never while a robot is driven or Torque Debug runs.
 let takeover;
+function late(){
+  if(!window.TorqueRobotBusy?.())return void reload();
+  stale=true;updating=false;render();
+  window.toast?.('A new version of Torque is ready. Stop the robot, then select Update in the bar to use it.');
+}
 function ask(worker,failed){
   updating=true;render();
   const {port1,port2}=new MessageChannel();
-  takeover=setTimeout(go,60000);
+  takeover=setTimeout(late,60000);
   port1.onmessage=()=>{clearTimeout(takeover);port1.close();failed();};
   try{worker.postMessage('torque-update',[port2]);}catch{port1.onmessage();}
 }

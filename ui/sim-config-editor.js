@@ -266,7 +266,7 @@
         if(here())servos.set(k,sent?`Spun for a second at ${us} µs, full speed ${end?'forward':'in reverse'}.`:'The command did not reach the servo.');
       }finally{spinning=false;render();}}
     // Drawn again whenever anything changes, a new scan included, so a name still being typed comes through: it goes back in its box, and is taken when the box is left.
-    function render(){if(held){if(!later){later=true;document.addEventListener('pointerup',()=>setTimeout(()=>{later=false;render();}),{once:true});}return;}
+    function render(){if(held){later=true;return;}
       if(checkRun&&!checkRun.visible())checkRun.stopped=true;const main=box.querySelector('.ce-main'),top=main?.scrollTop||0,sideTop=box.querySelector('.ce-hubs')?.scrollTop||0,active=document.activeElement,focus=active?.id,typing=active?.matches?.('input.ce-name')&&box.contains(active)&&active.value!==active.defaultValue?{id:active.id,value:active.value,from:active.selectionStart,to:active.selectionEnd}:null;
       if(typing)active.value=active.defaultValue;
       if(!edit){box.innerHTML='<p class="hint ce-none">Connect to the robot, then press Edit next to one of its configurations in Setup → Hubs.</p>';sessionEnd();return;}
@@ -331,7 +331,12 @@
     const savedNote=out=>out?.restarted===false?'Saved. The robot did not restart, so restart the robot to use it.':api.savedText?.()||'Saved to the robot.';
     // A device renamed and not saved yet is still, to Setup, the device it was on the robot: its Robot uses it as stays on the port.
     const roleOf=(d,h,hubs)=>{const r=api.portRole?.(d,h,hubs);return r&&!r.now&&d.was!==undefined&&d.was!==d.name?api.portRole({...d,name:d.was},h,hubs)||r:r;};
-    box.addEventListener('pointerdown',()=>{held=true;},true);for(const e of ['pointerup','pointercancel'])document.addEventListener(e,()=>{held=false;},true);
+    // The press is over when the pointer is let go or canceled, the window loses focus, or a list or tick box takes the pick (a native
+    // list often keeps the release to itself). A name left as a button goes down is not the end: that press is still on.
+    // What waited is drawn after the press's click.
+    const release=()=>{held=false;if(later){later=false;setTimeout(render);}};
+    box.addEventListener('pointerdown',()=>{held=true;},true);for(const e of ['pointerup','pointercancel'])document.addEventListener(e,release,true);window.addEventListener('blur',release);
+    box.addEventListener('change',ev=>{if(!ev.target.matches?.('input.ce-name,[data-ce-usb-name]'))release();},true);
     const ready=()=>{if(!busy)for(const b of box.querySelectorAll('[data-ce-save],[data-ce-cancel]')){b.disabled=false;b.removeAttribute('title');}};
     const drawAfterPress=()=>{if(held){ready();const n=box.querySelector('.ce-note');if(n)n.textContent=note;}render();};
     box.addEventListener('input',ev=>{const el=ev.target;if(edit&&(el.matches('input.ce-name')||el.dataset?.ceUsbName!==undefined)&&el.value!==el.defaultValue)ready();});

@@ -125,3 +125,25 @@ test('a request the robot never answers is said in plain words, with the command
   const c=carrier('wifi',{lose:(p,from)=>from==='rc'&&p.name==='CMD_REQUEST_PARTICULAR_CONFIGURATION_RESP'});t.after(()=>c.stop());
   await W.session(c,async({ask})=>{await assert.rejects(ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify({name:'competition'}),500),e=>e.command==='CMD_REQUEST_PARTICULAR_CONFIGURATION_RESP'&&/^The robot did not answer while Torque read the configuration “competition”\. Check that the robot is on/.test(e.message)&&!/CMD_/.test(e.message));});
 });
+
+// Over Wi-Fi the helper runs inside the Robot Controller app, so the restart after a save closes the link. A save already read back is
+// saved: that close is the restart, not a failure. The same for activate.
+test('a link that closes as the robot restarts after a verified save or activation is not an error',async t=>{
+  let c;c=carrier('wifi',{lose:(p,from)=>{if(from==='ds'&&command(p,'CMD_RESTART_ROBOT'))setTimeout(()=>c.seen.links.at(-1).end('The Wi-Fi link closed.'));return false;}});t.after(()=>c.stop());
+  const out=await W.writeConfiguration(c,{name:'spare',xml:CONFIG_XML});assert.equal(out.name,'spare');assert.equal(typeof out.restarted,'boolean');
+  const on=await W.activateConfiguration(c,'competition');assert.equal(on.name,'competition');assert.equal(typeof on.restarted,'boolean');
+});
+
+// The read of the file as it was went unanswered and so did the save: the robot's old file, alike in names and ports, must not pass for it.
+test('a lost save over a file Torque could not read first stays unsaved',async t=>{
+  // Every copy of the robot's answer to that first read is lost (the robot sends it again until taken), up to the save.
+  let saving=false;const c=carrier('wifi',{lose:(p,from)=>{if(from==='ds'&&command(p,'CMD_SAVE_CONFIGURATION')){saving=true;return true;}return from==='rc'&&p.name==='CMD_REQUEST_PARTICULAR_CONFIGURATION_RESP'&&!saving;}});t.after(()=>c.stop());
+  await assert.rejects(W.writeConfiguration(c,{name:'competition',xml:CONFIG_XML,replace:true},{timeout:1500,restart:false}),/did not answer while saving “competition”/);
+});
+
+// A restart is not sent again for the whole wait: a second copy after the robot came back could restart it twice.
+test('the restart after a save is tried for about 2 s only',async t=>{
+  const c=carrier('wifi',{lose:(p,from)=>from==='rc'&&p.acknowledged&&p.name==='CMD_RESTART_ROBOT'});t.after(()=>c.stop());
+  const began=Date.now();assert.equal((await W.writeConfiguration(c,{name:'spare',xml:CONFIG_XML},{timeout:8000})).restarted,false);
+  assert.ok(Date.now()-began<5000,`given up after ${Date.now()-began} ms`);
+});

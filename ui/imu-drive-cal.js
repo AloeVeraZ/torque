@@ -736,7 +736,7 @@
       const asked=async(q,choices)=>{const a=choices?await o.choose?.(q,choices):await o.ask?.(q);t0=now();look();const w=why(null,0);if(w)throw end(w);if(a==='stop'||a===undefined)throw end('Stopped.');return a;};
       const watchMove=async kind=>{
         if(!o.beforeObservation)return;
-        if(!await o.beforeObservation(kind))throw end(why(null,0)||'Stopped.');
+        if(!await o.beforeObservation(kind))throw end(why(null,0)||(canceled()?'Stopped.':'Stopped before the robot moved, because Torque did not get your OK. Run it again when you are ready.'));
         t0=now();look();const problem=why(null,0);if(problem)throw end(problem);
       };
       const label=i=>SLOTS[i].label,motorFault=(name,fault,check)=>({part:name,kind:'motor',fault,check});

@@ -387,6 +387,23 @@ test('chassis opens its eight checks and the main button always runs the full co
   assert.deepEqual(calls[2],imu.CHECKS.map(c=>c.id),'a single-phase rerun does not narrow the next full run');
 });
 
+test('while only moving is held, the IMU-still check still runs and its real result is reported',async t=>{
+  const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
+  const imu=require('../ui/imu-drive-cal.js'),previous=globalThis.DeckImuDriveCal,ran=[];
+  const manifest={motors:NAMES,i2c:[{n:'imu',k:'imu'}],chassisPulse:true};
+  globalThis.DeckImuDriveCal={...imu,createRun:o=>({stop(){},go:async()=>({ok:true,general:true,partial:true,checks:o.checks,checkResults:{'imu-still':'completed'}})})};
+  A.host({robotConnected:()=>true,simulationSelected:()=>false,drivetrain:()=>'mecanum',chassis:()=>({names:NAMES,guess:GUESS,imu:'imu'}),
+    checkReadiness:()=>({motion:'Wait for fresh Torque Debug readings.'}),startUse:()=>()=>{},
+    debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send:line=>assert.equal(line,'X')},
+    runHardwareTest:async id=>{ran.push(id);return {outcome:'completed',lines:['Still.']};}});
+  const pane=A.create({box,mode:'imu'});
+  t.after(()=>{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=previous;});
+  pane.shown(true);
+  const r=await pane.start({checks:['imu-still'],tests:['imu-still'],all:true});
+  assert.deepEqual(ran,['imu-still'],'the check that does not move runs');
+  assert.deepEqual(r.tests.map(x=>[x.id,x.outcome]),[['imu-still','completed']]);assert.notEqual(r.stopped,true);
+});
+
 test('the list and Run All follow the sensors in the configuration',async t=>{
   const handlers={},box={innerHTML:'',querySelector:()=>null,addEventListener:(event,fn)=>{handlers[event]=fn;}};
   const imu=require('../ui/imu-drive-cal.js'),previous=globalThis.DeckImuDriveCal,calls=[];
@@ -542,7 +559,7 @@ test('the individual hardware tests run after the run’s checks, in order, unde
   try{
     pane.shown(true);
     const r=await pane.start({checks:[],tests:['power','relative-turn','odometry-line']});
-    // A missed turn is advice: the next check still runs. Only a drive fault (blocksDrive) holds the floor checks after it.
+    // A missed result without blocksDrive is advice: the next check still runs. Only blocksDrive (a drive fault, a cut-short or unsettled move) holds them.
     assert.equal(r.ok,false);assert.deepEqual(calls,['power','relative-turn','odometry-line']);assert.equal(lease,false);
     assert.deepEqual(r.tests.map(t=>t.outcome),['completed','missed','skipped']);
     assert.match(r.text,/Relative turns/);

@@ -169,7 +169,7 @@ test('the offline checklist describes hardware-only readings that need the robot
     assert.match(box.innerHTML,/data-fca-rerun="test:imu-still"[^>]+>Recheck saved readings/);
   }finally{pane?.shown(false);A.host(null);}
 });
-test('a single Run measures its own row: a check it reran on the way keeps its saved pass, and nothing is marked blocked',async()=>{
+async function singleRun(go){
   const manifest={motors:names,i2c:[{n:'imu'}],chassisPulse:true},box={innerHTML:'',addEventListener(){},querySelector(){return null;}};
   let p={calibration:{tuningProgress:{'control-hub':{options:{checks:['imu-still','motor-encoder','directions','encoder-speed']},
     rows:{checks:row('done',{still}),wheels:row('done',motorRun),hub:row('done',{})}}}}};
@@ -178,14 +178,23 @@ test('a single Run measures its own row: a check it reran on the way keeps its s
     debug:{running:()=>true,latest:()=>({manifest}),listen:()=>()=>{},values:()=>({}),send(){}},startUse:()=>()=>{}};
   const old=globalThis.DeckImuDriveCal;let pane;
   try{
-    // The run reruns Drive directions on the way, which fails this time, so Drive encoder speed and balance never starts.
-    globalThis.DeckImuDriveCal={...I,createRun:o=>({stop(){},async go(){
-      o.phase('hub');await o.onCheckComplete('directions',{status:'failed',text:'Live readings stopped.'});
-      return {ok:false,text:'Live readings stopped.',checkResults:{directions:'failed','encoder-speed':'not-run'}};}})};
+    globalThis.DeckImuDriveCal={...I,createRun:o=>({stop(){},go:()=>go(o)})};
     A.host(host);pane=A.create({box,mode:'imu'});pane.shown(true);
     await pane.start({checks:['encoder-speed'],reused:{'motor-encoder':true,directions:true},withMissing:true,single:true,focus:'xy'});
-assert.equal(H.progress(p).rows.hub.state,'done','the earlier pass stays');
-    assert.match(box.innerHTML,/data-phase="hub" data-state="done"/);
-    assert.doesNotMatch(box.innerHTML,/data-state="blocked"/,'advice, never a block');
+    return {rows:H.progress(p).rows,html:box.innerHTML};
   }finally{pane?.shown(false);A.host(null);globalThis.DeckImuDriveCal=old;}
+}
+test('a single Run measures its own row: a check it only started on the way keeps its saved pass, and nothing is marked blocked',async()=>{
+  // The link goes before Drive directions is measured again, so nothing new is known about it.
+  const {rows,html}=await singleRun(async o=>{o.phase('hub');return {ok:false,text:'Live readings stopped.',checkResults:{directions:'not-run','encoder-speed':'not-run'}};});
+  assert.equal(rows.hub.state,'done','the earlier pass stays');
+  assert.match(html,/data-phase="hub" data-state="done"/);
+  assert.doesNotMatch(html,/data-state="blocked"/,'advice, never a block');
+});
+test('a single Run that measures a failure on a check it reran saves the failure over the old pass',async()=>{
+  // Its saved record no longer fits (the ports changed in Setup → Configure), so Drive directions is measured again and fails.
+  const {rows,html}=await singleRun(async o=>{o.phase('hub');await o.onCheckComplete('directions',{status:'failed',text:'The back right wheel turned the wrong way.'});
+    return {ok:false,text:'The back right wheel turned the wrong way.',checkResults:{directions:'failed','encoder-speed':'not-run'}};});
+  assert.equal(rows.hub.state,'failed','kept after a reload');
+  assert.doesNotMatch(html,/data-phase="hub" data-state="done"/);
 });

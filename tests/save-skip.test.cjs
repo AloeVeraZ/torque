@@ -19,3 +19,6 @@ test('in browser storage a save after another tab saved stops instead of writing
   assert.throws(()=>t.save({a:3}),e=>e.name==='TorqueOtherTab');
   assert.equal(t.calls.length,1);assert.equal(t.robotStore.getItem(),'{"b":2}');
 });
+test('saveNow hands on whether the save happened, so a reload or folder move can stop (web/offline.js, web/startup.js)',()=>{
+  assert.match(src,/const saveNow=\(\)=>\{[^\n]*return save\(\);\};/);
+});

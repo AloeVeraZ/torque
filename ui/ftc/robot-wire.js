@@ -28,10 +28,12 @@ async function session(carrier,task,{timeout=8000,socket=null}={}){
     // A command the station gave up on (the link dropped, or there was no robot to ask) has left its list too: that is not the robot taking it.
     const t=setInterval(()=>{if(command.failed)end(Error(message));else if(!ds.pending.includes(command))end();else if(Date.now()-began>ms)end(Error(message));},20);
     if(command.failed)end(Error(message));});
-  let live=false,over=false;
+  let live=false,over=false,restarting=false;
   // The link closing (the cable pulled, the relay restarted, the Wi-Fi helper giving the robot to another station) ends the session
   // at once with why, not when its wait runs out. why: the link's own words when it has them (the helper's 409 answer).
-  let closeOff=null;const closed=new Promise((_,fail)=>{const offClose=link.onClose?.(why=>{if(!over)fail(Error(typeof why==='string'&&why?why:usb?'The Control Hub disconnected from the USB cable. Check the cable, then try again.':`The Wi-Fi link to the robot at ${host} closed. Check that this computer is still on the robot’s Wi-Fi, then try again.`));});
+  // Once the task says the robot is restarting (restart()), a link that closes is that restart (the Wi-Fi helper runs in the
+  // Robot Controller app), and the task finishes by itself.
+  let closeOff=null;const closed=new Promise((_,fail)=>{const offClose=link.onClose?.(why=>{if(!over&&!restarting)fail(Error(typeof why==='string'&&why?why:usb?'The Control Hub disconnected from the USB cable. Check the cable, then try again.':`The Wi-Fi link to the robot at ${host} closed. Check that this computer is still on the robot’s Wi-Fi, then try again.`));});
     closeOff=typeof offClose==='function'?offClose:null;}),gone=p=>{p.catch(()=>{});return Promise.race([p,closed]);};closed.catch(()=>{});
   try{
     ds.start();
@@ -52,7 +54,10 @@ async function session(carrier,task,{timeout=8000,socket=null}={}){
     if(s2.connection==='incompatible')throw Error(`This robot runs an FTC SDK older than this app supports (Robocol ${s2.robot?.robocol}).`);
     // While a session of this app is connected over the cable, a second station on the hub is not a stale one to drop.
     if(usb){usbLive++;live=true;}
-    return await gone(task({ds,ask,answer,until,sent,host,tookOver}));
+    // restart(): asks the robot to restart, with the old ten tries only (a restart sent again after the robot came back could restart it
+    // twice). True when the robot took it; false when it did not say, which is only a warning.
+    const restart=()=>{restarting=true;return sent(ds.restartRobot()).then(()=>true,()=>false);};
+    return await gone(task({ds,ask,answer,until,sent,host,tookOver,restart}));
   }finally{over=true;closeOff?.();if(live)usbLive--;ds.stop();off();if(!socket)await link.close();}
 }
 const configFile=name=>({name,resourceId:0,location:'LOCAL_STORAGE',isDirty:false});
@@ -97,21 +102,22 @@ async function writeConfiguration(carrier,{name,xml,replace=false}={},{timeout=8
   const devices=RobotConfig.parse(xml).devices;if(xml.includes(';'))throw Error('The robot cannot take a configuration with a ; in it.');
   const same=list=>list.length===devices.length&&devices.every(d=>list.some(s=>s.name===d.name&&s.tag===d.tag&&s.port===d.port&&s.bus===d.bus));
   return session(carrier,async link=>{
-    const {ds,ask,until,sent}=link,{files}=await configurations(link,timeout);
+    const {ds,ask,until,sent}=link,{files}=await configurations(link,timeout),had=files.some(c=>c.name===name);
     if(!RobotConfig.validName(name)&&!files.some(c=>c.name===name))throw Error(badName);
     if(!replace&&files.some(c=>c.name.toLowerCase()===name.toLowerCase()))throw Error(`The robot already has a configuration named “${name}”. Torque never replaces one.`);
     // The robot may have saved it and only its answer was lost, so this does not say the save failed.
     const quiet=`The robot did not answer while saving “${name}”. Your changes are still here. Check that the robot is on and connected, then try again.`;
     // Replacing one the robot has: its file as it was, so a save whose answer was lost is told from one that never arrived.
-    const read=ms=>ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name)),ms),before=files.some(c=>c.name===name)?await read(Math.min(timeout,3000)).catch(()=>null):null;
+    const read=ms=>ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name)),ms),before=had?await read(Math.min(timeout,3000)).catch(()=>null):null;
     const lost=await sent(ds.command('CMD_SAVE_CONFIGURATION',`${JSON.stringify(configFile(name))};${xml}`,{retryMs:timeout}),timeout,quiet).then(()=>null,e=>e);
-    // No answer to the save: the robot may still have it. It counts as saved only when the robot now sends it back as sent, changed from before.
-    if(lost){const back=await read().catch(()=>null);if(!back||back===before||!same(RobotConfig.parse(back).devices))throw lost;}
+    // No answer to the save: the robot may still have it. It counts as saved only when the robot now sends it back as sent, changed from
+    // before. Over one it already had, with no copy from before to compare, the old file could pass for it, so that stays unsaved.
+    if(lost){const back=had&&before===null?null:await read().catch(()=>null);if(!back||back===before||!same(RobotConfig.parse(back).devices))throw lost;}
     await until(s=>s.activeConfig?.name===name,15000,`The robot took “${name}” but did not make it active. Your changes are still here. Check that the Robot Controller app is running, then try again.`);
     // Saving over the active configuration can read back the old file for a moment: asked again, as Configure Robot's Save does (ui/ftc/pages.js).
     let saved=[];for(let i=0;i<5;i++){if(i)await delay(300);saved=RobotConfig.parse(await ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name))).catch(()=>{throw Error(`The robot did not answer when Torque read “${name}” back after saving. Open it in Setup → Configure to check it was saved.`);})).devices;if(same(saved))break;}
     if(!same(saved))throw Error(`The robot saved “${name}” differently from what was sent. Open it in Setup → Configure to check it, then save again.`);
-    let restarted=false;if(restart)restarted=await sent(ds.restartRobot({retryMs:timeout}),timeout).then(()=>true,()=>false);
+    const restarted=restart?await link.restart():false;
     return {name,devices:saved.length,restarted};
   },{timeout,socket});
 }
@@ -125,7 +131,7 @@ async function readConfigurations(carrier,{timeout=8000,socket=null}={}){
 async function activateConfiguration(carrier,name,{timeout=8000,socket=null,restart=true}={}){
   return session(carrier,async link=>{const {ds,until,sent}=link,{files}=await configurations(link,timeout);if(!files.some(c=>c.name===name))throw Error(`The robot has no configuration named “${name}”.`);
     await sent(ds.command('CMD_ACTIVATE_CONFIGURATION',JSON.stringify(configFile(name)),{retryMs:timeout}),timeout,QUIET(`did not answer while making “${name}” active`));await until(s=>s.activeConfig?.name===name,15000,QUIET(`did not make “${name}” active`));
-    let restarted=false;if(restart)restarted=await sent(ds.restartRobot({retryMs:timeout}),timeout).then(()=>true,()=>false);return {name,restarted};},{timeout,socket});}
+    const restarted=restart?await link.restart():false;return {name,restarted};},{timeout,socket});}
 // Deletes a saved configuration, as the Driver Station's Configure Robot does. WRITES ON ROBOT.
 async function deleteConfiguration(carrier,name,{timeout=8000,socket=null}={}){
   return session(carrier,async link=>{const {ds,ask,sent}=link,{files}=await configurations(link,timeout);if(!files.some(c=>c.name===name))throw Error(`The robot has no configuration named “${name}”.`);

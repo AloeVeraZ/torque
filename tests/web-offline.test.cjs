@@ -335,9 +335,51 @@ test('Update on a page loaded without a worker (Ctrl+Shift+R) reloads on the tak
     if(comes){
       navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await new Promise(resolve=>setTimeout(resolve,20));
       assert.equal(fallbacks.size,0,'the takeover cancels the fallback');
-    }else for(const t of fallbacks)t.fn();
+    }else{for(const t of fallbacks)t.fn();await new Promise(resolve=>setTimeout(resolve,20));}
     assert.equal(location.reloads,1);
   }
+});
+
+test('the 60 s fallback saves and stops the robot first, and never reloads while a robot is driven',async()=>{
+  const {offline,notes,registration,window,location,fallbacks}=browser();
+  const button=notes['#web-update']={};
+  await offline.start();
+  registration.waiting={postMessage(type,[port]){port.close();}};
+  await offline.check();
+  const order=[],toasts=[];
+  window.TorqueSaveNow=()=>{order.push('save');return true;};
+  window.TorqueLeaving=async()=>{order.push('stop');};
+  window.TorqueUsb={async release(){order.push('release');}};
+  window.toast=message=>toasts.push(message);
+  // Still driving: no reload, and Update waits for the student.
+  window.TorqueRobotBusy=()=>true;
+  button.onclick();
+  for(const t of [...fallbacks])t.fn();fallbacks.clear();await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(location.reloads,0);assert.deepEqual(order,[]);
+  assert.equal(button.disabled,false);assert.equal(button.ariaLabel,'Update');
+  assert.match(toasts[0],/Stop the robot, then select Update in the bar/);
+  // Stopped: the fallback goes through the same save and stop as Update.
+  window.TorqueRobotBusy=()=>false;
+  button.onclick();
+  for(const t of [...fallbacks])t.fn();fallbacks.clear();await new Promise(resolve=>setTimeout(resolve,20));
+  assert.deepEqual(order,['save','stop','release']);assert.equal(location.reloads,1);
+});
+
+test('a refused save keeps the tab and its Update button instead of reloading',async()=>{
+  const {offline,notes,registration,navigator,window,location}=browser();
+  const button=notes['#web-update']={};
+  await offline.start();
+  registration.waiting={postMessage(type,[port]){port.close();}};
+  await offline.check();
+  window.TorqueSaveNow=()=>false;
+  let stopped=0;window.TorqueLeaving=async()=>{stopped++;};
+  button.onclick();
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(location.reloads,0);assert.equal(stopped,0);assert.equal(button.disabled,false);assert.equal(button.ariaLabel,'Update');
+  window.TorqueSaveNow=()=>true;
+  button.onclick();
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(location.reloads,1);
 });
 
 test('an offline registration error can still validate the previous worker for this site only',async()=>{

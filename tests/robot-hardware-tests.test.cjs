@@ -200,6 +200,18 @@ test('a hardware check ends as canceled only on Stop: lost readings fail with a 
     assert.doesNotMatch(lost.problem,/Setup → Debug/);
   }finally{clearInterval(timer);}
 });
+test('a moving check cut short holds the floor checks after it, unless a person pressed Stop',async()=>{
+  // No readings ever come, so the check fails inside its guards before any reading is kept.
+  const manifest={i2c:[{n:'imu',k:'imu'}],motors:['a','b','c','d'],chassisPulse:true,chassisPulseCurrent:true};
+  const debug={running:()=>true,latest:()=>({manifest,frame:{t:0,on:[1]}}),values:()=>({'i:imu:yaw':0,'i:imu:age':0}),listen:()=>()=>{},send:async()=>true,onEnd:()=>()=>{}};
+  const host={project:()=>({robot:{}}),chassis:()=>({imu:'imu',mount:{hubLogo:'up',hubUsb:'forward'},guess:{frontLeft:'a',frontRight:'b',backLeft:'c',backRight:'d'}}),
+    debug:()=>debug,source:()=>'control-hub',targetKey:()=>'k',saveResult:async()=>{}};
+  const tests=H.create({box:{ownerDocument:{hidden:false,addEventListener(){},removeEventListener(){}},addEventListener(){}},host});
+  const cut=await tests.automatic('power',{stopped:()=>false});
+  assert.equal(cut.outcome,'failed');assert.equal(cut.blocksDrive,true,cut.problem);
+  const pressed=await tests.automatic('power',{stopped:()=>true,canceled:()=>true});
+  assert.equal(pressed.outcome,'aborted');assert.equal(pressed.blocksDrive,false);
+});
 test('IMU noise and drift passes on a real Control Hub standing still',()=>{
   const I=require('../ui/imu-drive-cal.js'),{frames}=require('./fixtures/real-still-imu.json'),read=I.yawReader('hub','imu',{axis:'Z',sign:1}),kept=[];
   for(const {t,imu} of frames){const h=read(Object.fromEntries(Object.entries(imu).map(([k,v])=>['i:imu:'+k,v])),t/1000);if(Number.isFinite(h))kept.push({t:t/1000,yaw:h});}

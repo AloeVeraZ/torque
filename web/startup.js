@@ -138,6 +138,8 @@ function downloadCopy(text,name){
   a.href=url;a.download=name;a.hidden=true;document.body.append(a);
   a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
+// A save this page refused (ui/simulation.js saveNow): moving or reloading now would lose the last edit.
+const unsaved=()=>Error('Torque couldn’t save your last change, so it didn’t move your robots. Use Save file… to keep a copy of your robot, then try again.');
 // The start screen's question inside the app, wherever a student would otherwise lose work: the bar's Save to a folder
 // (no folder yet), the three-dot menu's Change robot folder (a folder linked), and a temporary session's warnings
 // (window.TorqueSavePrompt). Without a folder, what the session holds moves into the one chosen before Torque reopens there.
@@ -233,7 +235,7 @@ function setupFolderPrompt(){
       return leave();
     }
     await onlyTab();
-    window.TorqueSaveNow?.();
+    if(window.TorqueSaveNow?.()===false)throw unsaved();
     // A move that stopped part-way may have left its autosave there: the start screen offers to restore it.
     let folder;
     try{folder=await carryToFolder(dir,{seed:temporary?.storage||localStorage,asset:window.TorqueBrowserAsset},carried);}
@@ -251,7 +253,7 @@ function setupFolderPrompt(){
     await onlyTab();
     if(!kept){
       if(browserHoldsRobots(localStorage))return taken(null);
-      window.TorqueSaveNow?.();
+      if(window.TorqueSaveNow?.()===false)throw unsaved();
       await window.TorqueBrowserAsset.keep();
       keepTemporary(temporary.storage,localStorage,true);
       kept=true;
@@ -331,7 +333,7 @@ function mount(){
   $('#web-save-copy').onclick=()=>current?downloadCopy(current.snapshot(true),'Torque recovery.json'):$('#sim-save').click();
   $('#web-save-original').onclick=()=>downloadCopy(projectFailure.original,'Torque original.json');
   $('#web-save-retry').onclick=async()=>{
-    if(projectFailure?.error.name==='TorqueOtherTab')return location.reload();
+    if(projectFailure?.error.name==='TorqueOtherTab'){window.TorqueReloading=true;return location.reload();}
     if(!current)return projectFailure?.retry();
     try{
       if(current.dir.requestPermission)await current.dir.requestPermission(permission);
@@ -340,9 +342,10 @@ function mount(){
   };
   window.addEventListener('beforeunload',event=>{
     // A typed box or Setup's autosave timer still holds the last edit: saving it now marks a linked folder dirty while it writes.
-    window.TorqueSaveNow?.();
-    // A temporary session keeps nothing, unless Torque reloads it after asking (web/offline.js, web/restart.js).
-    if(window.TorqueTemporary&&!window.TorqueReloading||current?.dirty){event.preventDefault();event.returnValue=true;}
+    // A refused save (another tab's newer save, full storage) asks too, so the student can stay and keep the edit.
+    const saved=window.TorqueSaveNow?.();
+    // A temporary session keeps nothing, unless Torque reloads it after asking (web/offline.js, web/restart.js, the save note's Reload).
+    if(!window.TorqueReloading&&(saved===false||window.TorqueTemporary)||current?.dirty){event.preventDefault();event.returnValue=true;}
   });
   setupFolderPrompt();
   display();

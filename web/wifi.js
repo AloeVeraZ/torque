@@ -10,6 +10,10 @@ const base=host=>`http://${checkHost(host)}:8080`;
 // Over the helper each Robocol packet is a 2-byte big-endian length, then the packet (as DeckUsbRelay.java).
 const frame=Wire.frame,unframe=bytes=>Wire.unframe(bytes)[0];
 const POST_MAX=60000,KEEP_MAX=8192;
+// Parts of at most 4096 bytes (the helper's MAX_DEBUG_BODY), each ending on a whole line: a heartbeat sent beside a write can then
+// only land between lines, never inside one (Torque Debug drops a broken line). A single line over 4096 bytes is cut where it must.
+const pieces=all=>{const got=[];for(let i=0;i<all.length;){let j=Math.min(all.length,i+4096);if(j<all.length){const nl=all.lastIndexOf(10,j-1);if(nl>=i)j=nl+1;}got.push(all.slice(i,j));i=j;}return got;};
+const hasX=bytes=>/(^|\n)X\n/.test(new TextDecoder().decode(bytes));
 const join=parts=>{const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let i=0;for(const p of parts){out.set(p,i);i+=p.length;}return out;};
 // Where this browser has no USB, plugging in only helps in a browser that has it.
 const plugIn=()=>globalThis.TorqueUsb?.supported===false?'Plug the Control Hub in with USB-C once in Torque in Chrome, Edge or Opera on a computer,':'Plug the Control Hub in with USB-C once,';
@@ -125,7 +129,7 @@ function open(host){
     // As the page goes: what is waiting leaves at once. A write still out may reach the helper after it, so a STOP among it is sent
     // once more when that write has answered: X always lands last, and should the page be gone first, the hub's 300 ms watchdog ends it.
     const rush=()=>{if(closed||!out.length)return;const all=join(out);out=[];const send=body=>fetch(at,{...local(host),method:'POST',body,keepalive:true}).catch(()=>{});
-      for(let i=0;i<all.length;i+=4096)send(all.slice(i,i+4096));
+      for(const piece of pieces(all))send(piece);
       if(writing&&/(^|\n)X\n/.test(new TextDecoder().decode(all)))writing.catch(()=>{}).then(()=>send(new TextEncoder().encode('X\n')));};
     // Bytes before anyone listens (the manifest can ride the first answer) wait for the first listener.
     const hand=bytes=>{if(!bytes.length)return;if(!heard.size)early.push(bytes);else for(const fn of [...heard])fn(bytes);};
@@ -155,13 +159,16 @@ function open(host){
     (async()=>{while(!closed){await sleep(Math.max(0,40-(Date.now()-began)));if(closed)break;began=Date.now();try{await post();fails=0;}catch{if(closed||++fails>=4)break;await sleep(150<<(fails-1));}}end();})();
     // Writes don't wait for the poll: one out at a time, and bytes written meanwhile go together in the next, in order, in parts the
     // helper takes (MAX_DEBUG_BODY). A write that fails ends the link, as over USB: a lost stop is never left unsent while beats go on.
+    // stopping: a STOP (X) is out or still to go, so no heartbeat goes beside it: should it stall, the hub hears nothing and its watchdog stops the robot.
+    let stopping=false;
     const flush=async()=>{if(sending)return;sending=true;
-      try{while(out.length&&!closed){const all=join(out);out=[];for(let i=0;i<all.length&&!closed;i+=4096)try{writing=post(all.slice(i,i+4096));await writing;fails=0;}catch{end();}}}finally{sending=false;writing=null;}};
+      try{while(out.length&&!closed){const all=join(out);out=[];let left=all.length;for(const piece of pieces(all)){if(closed)break;stopping=hasX(all.subarray(all.length-left));left-=piece.length;
+        try{writing=post(piece);await writing;fails=0;}catch{end();}}}}finally{sending=false;writing=null;stopping=false;}};
     return {
       async write(bytes){if(closed)return false;
         // A heartbeat alone (P) waits behind nothing: behind a slow write the hub would hear nothing for 300 ms and stop the robot.
         // It carries no command, so going ahead of queued lines changes nothing they do; at most two are out at once.
-        if(fast&&sending&&!leaving&&bytes.length===2&&bytes[0]===80&&bytes[1]===10){if(beats<2){beats++;post(bytes).catch(()=>{}).finally(()=>beats--);}return true;}
+        if(fast&&sending&&!leaving&&!stopping&&!out.some(hasX)&&bytes.length===2&&bytes[0]===80&&bytes[1]===10){if(beats<2){beats++;post(bytes).catch(()=>{}).finally(()=>beats--);}return true;}
         out.push(bytes);if(leaving)rush();else flush();return true;},
       onData(fn){heard.add(fn);const was=early;early=[];for(const b of was)fn(b);return ()=>heard.delete(fn);},
       onClose(fn){if(closed)fn();else ends.add(fn);},
