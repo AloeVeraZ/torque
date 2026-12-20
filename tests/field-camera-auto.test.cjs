@@ -386,6 +386,34 @@ test('chassis opens its eight checks and the main button always runs the full co
   assert.deepEqual(calls[1],imu.CHECKS.map(c=>c.id),'a single-phase rerun does not narrow the next full run');
 });
 
+test('the list and Run All follow the sensors in the configuration',async t=>{
+  const handlers={},box={innerHTML:'',querySelector:()=>null,addEventListener:(event,fn)=>{handlers[event]=fn;}};
+  const imu=require('../ui/imu-drive-cal.js'),previous=globalThis.DeckImuDriveCal,calls=[];
+  const manifest={motors:NAMES,i2c:[{n:'imu'}],chassisPulse:true};
+  let ch={names:NAMES,guess:GUESS,imu:'imu',driveEncoders:false};
+  globalThis.DeckImuDriveCal={...imu,createRun(options){
+    calls.push(options);
+    return {stop(){},go:async()=>({ok:true,general:true,checks:options.checks,checkResults:{}})};
+  }};
+  A.host({robotConnected:()=>true,chassis:()=>ch,checkReadiness:()=>({}),
+    debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send:()=>true}});
+  const pane=A.create({box,mode:'imu'}),phases=()=>[...box.innerHTML.matchAll(/<li data-phase="([^"]+)"/g)].map(m=>m[1]);
+  t.after(()=>{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=previous;});
+  pane.shown(true);
+  // Drive motors without encoders: no wheel finder and no encoder speed, and Run All leaves them out.
+  assert.deepEqual(phases(),['checks','wheels','hub','moves','turn','results']);
+  handlers.click({target:{closest:x=>x==='[data-fca]'?{dataset:{fca:'start'}}:null}});
+  await new Promise(r=>setImmediate(r));
+  assert.deepEqual(calls[0]?.checks,['imu-still','motor-encoder','directions','sample-moves','turn']);
+  assert.equal(calls[0].driveEncoders,false);
+  // Encoders and the hub IMU: every check.
+  ch={names:NAMES,guess:GUESS,imu:'imu'};pane.refresh();
+  assert.deepEqual(phases(),['checks','wheels','corners','hub','moves','turn','xy','results']);
+  // No IMU in the configuration: none of the chassis checks is listed.
+  ch={names:NAMES,guess:GUESS,imu:''};pane.refresh();
+  assert.deepEqual(phases(),['results']);
+});
+
 test('one guided hub turn runs the signed relative check when the tuned profile is available',async t=>{
   const previous={links:global.DeckLinks,tests:global.DeckRobotHardwareTests};
   t.after(()=>{global.DeckLinks=previous.links;global.DeckRobotHardwareTests=previous.tests;});

@@ -6802,8 +6802,12 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         // A left turn checks the vertical axis only. Use horizontal directions only with an identified mounting for this IMU.
         const accelMount=checked?{a:measured.logo,b:measured.usb,q:measured.quaternion}:
           (sim||imu===ch.imu&&placed?.q&&(!placed.kind||placed.kind==='controlHub'))?{a:mount.hubLogo,b:mount.hubUsb,q:placed?.q}:null;
-        return {names:Object.values(guess).filter(Boolean),motorPorts:chassisMotorPorts(manifest,sim,readout),encoderNames:Object.keys(encoderRoles).filter(n=>encoderRoles[n]==='drive'),guess,reversed,
-          imu:hub?imu:pin?ch.pinpoint:'',imuKind:pin?'pinpoint':'hub',up,verifiedLeftAxis:up.from==='left'&&left.turned>0?up.axis:undefined,mount,accelMount,encoderRoles,hardware,headingForExport:K.hubHeading(ch)?'hub':K.pinHeading(ch)?'pinpoint':'other'};},
+        // What Calibrate lists follows Setup → Configure (DeckImuDriveCal.applicableChecks): no heading sensor there is imu '', and
+        // driveEncoders is false once a drive motor has no encoder by Configure's tick (encoderNote) or lends its port to a pod.
+        const names=Object.values(guess).filter(Boolean),heading=hub?imu:pin?ch.pinpoint:'';
+        return {names,motorPorts:chassisMotorPorts(manifest,sim,readout),encoderNames:Object.keys(encoderRoles).filter(n=>encoderRoles[n]==='drive'),guess,reversed,
+          imu:heading&&window.DeckChassisOdometry.inConfiguration(p,heading,hub?'imu':'pinpoint')?heading:'',imuKind:pin?'pinpoint':'hub',
+          driveEncoders:sim?undefined:names.some(n=>encoderNote(n)===false||encoderRoles[n]==='pod')?false:undefined,up,verifiedLeftAxis:up.from==='left'&&left.turned>0?up.axis:undefined,mount,accelMount,encoderRoles,hardware,headingForExport:K.hubHeading(ch)?'hub':K.pinHeading(ch)?'pinpoint':'other'};},
       inPerTick:()=>{const t=window.DeckChassisCal.chassisOf(autoTarget(),C).driveTicksPerIn;return t>0?1/t:NaN;},
       records:autoRecords,
       away:()=>document.visibilityState==='hidden'||!(calibrating&&(calTop==='fieldcam'||calTop==='imucal'))});

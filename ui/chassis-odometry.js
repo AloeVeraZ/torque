@@ -18,12 +18,18 @@
   const wrap=d=>((d+180)%360+360)%360-180;
   const counterName=row=>row?.planned?row.name:row?.via||row?.name;
 
+  // Whether the robot's configuration has this device (any IMU for 'imu'): the hub's, once read; before that, Setup's own has it.
+  function inConfiguration(project,name,kind){
+    const read=project?.calibration?.hub?.config?.devices;
+    return !Array.isArray(read)||read.some(d=>kind==='imu'?d?.kind==='imu':!!name&&d?.name===name);
+  }
+
   function setup(project){
     const ch=K().chassisOf(project,C()),rows=W().state(project).rows;
     const name=(role,fallback)=>rows.find(r=>r.role===role)?.name||fallback;
     // A Pinpoint Setup still lists counts only while the hub's configuration, once read, has it too: Calibrate follows Configure.
-    const listed=project.robot?.devices?.pinpoint?.name,read=project.calibration?.hub?.config?.devices;
-    const auxPin=['gyro','encoders'].includes(ch.loc)&&listed&&(!Array.isArray(read)||read.some(d=>d?.name===listed))?listed:null;
+    const listed=project.robot?.devices?.pinpoint?.name;
+    const auxPin=['gyro','encoders'].includes(ch.loc)&&listed&&inConfiguration(project,listed)?listed:null;
     const pin=name('pinpoint',auxPin||ch.pinpoint),solo=ch.pinpointImu||project.robot?.pinpointImu===true||!!auxPin;
     const kind=ch.loc==='fused'||solo?'pinpoint':ch.loc==='optical'?'otos':podLoc(ch.loc)?'imu':null;
     const pods=ch.pods.map(p=>{
@@ -152,7 +158,7 @@
       finite(device.module?.address)&&finite(actual.h)&&device.module.address!==actual.h);
     const blocked=travel=>conflict?`${ch.title} “${ch.name}” does not match the hub or I²C bus in Setup → Configure. Check its wiring.`:!manifest||!frame?source==='simulation'?'':'Start Torque Debug to check the configured odometry.':health(ch,manifest,frame,values,travel);
     const label={kind:ch.kind,name:ch.name,deviceTitle:ch.title};
-    const localizer=ch.kind?[{...label,id:'odo-heading',title:'Odometry heading',detail:`Watch ${ch.title} at rest and check a marked turn.`,blocked:blocked(false)},
+    const localizer=ch.kind&&inConfiguration(project,ch.name,ch.kind)?[{...label,id:'odo-heading',title:'Odometry heading',detail:`Watch ${ch.title} at rest and check a marked turn.`,blocked:blocked(false)},
       ...(ch.xy?[{...label,id:'odo-travel',title:'Odometry travel',detail:`Compare ${ch.title} with forward and sideways floor marks.`,blocked:blocked(true)}]:[])]:[];
     return [...installed(project,ch,manifest).map(row=>deviceStep(row,{source,manifest,frame,limelightAvailable})),...localizer];
   }
@@ -627,5 +633,5 @@
     if(before)record[key]=before;else delete record[key];
     delete record[key+'Before'];return true;
   }
-  return {steps,automatic,isStepId,runSelected,accept,undo,dependency,applied,counterName};
+  return {steps,automatic,isStepId,inConfiguration,runSelected,accept,undo,dependency,applied,counterName};
 });
