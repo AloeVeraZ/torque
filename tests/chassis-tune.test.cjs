@@ -63,6 +63,8 @@ test('drive attribution separates passive roll, ambiguous counts and a non-rever
   const zero=[0,0,0,0],find=d=>CT.encoderFinding(NAMES,2,zero,d);
   assert.deepEqual(find([0,0,30,-80]),{seen:'other',other:'rb'});
   assert.equal(find([0,0,-69,80]).seen,'ambiguous');
+  // On the floor the powered wheel drags its neighbour: a clear lead is still its own turn (a real robot: 50 vs 29).
+  assert.equal(find([29,0,50,0]).seen,'own');assert.equal(find([45,0,50,0]).seen,'ambiguous');
   assert.deepEqual(find([0,0,null,80]),{seen:'unknown',other:'rb'});
   const rotation={out:{lf:0,rf:0,lb:-80,rb:30},back:{lf:0,rf:0,lb:65,rb:-24},seconds:.2,returnSeconds:.2};
   assert.ok(CT.rotationVerified('lb',rotation));

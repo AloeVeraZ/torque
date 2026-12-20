@@ -57,7 +57,7 @@
     return (moves?live.drive:live.hub)||(moves&&id!=='relative-turn'?live.motion:'')||
       (id==='motor-encoder'&&!live.manifest?.chassisPulseCurrent?'Install the current Torque Debug in Setup → Debug to measure current during each motor pulse.':'')||
       (id==='relative-turn'&&!live.manifest?.relativeTurn?'Install the current Torque Debug from Setup → Debug.':'')||
-      (id==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?'A live XY localizer or measured drive encoder scale is required.':'');
+      (id==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?(['encoders','gyro'].includes(chassisCal().chassisOf(project,config()).loc)?'Finish Drive encoder speed and balance first. The straight-line check uses the wheel travel it measures.':'Torque needs live position readings from the odometry sensor in Setup → Configure for the straight-line check.'):'');
   }
   function wheelSetup(ch,directions){
     return slots.map((key,i)=>{
