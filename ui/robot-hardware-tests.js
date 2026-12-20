@@ -66,6 +66,8 @@
       return {name,key,sign};
     });
   }
+  // The IMU Calibrate reads: the one Setup → Configure marks as the robot's, by its name, once the robot lists it; else the hub's own.
+  const robotImuName=(manifest,readout,configured)=>manifest?.i2c?.some(d=>d.n===configured)?configured:hubImuName(manifest,readout,configured);
   function hubImuName(manifest,readout,configured){
     if(!manifest)return configured;
     const internal=['ControlHubImuBHI260AP','LynxEmbeddedIMU'];
@@ -620,5 +622,5 @@
     });
     return {plan,refresh(){if(active&&!active.valid())stop();paint();},stop,busy:()=>!!active,automatic};
   }
-  return {catalog,automaticIds,guidedIds,create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
+  return {catalog,automaticIds,guidedIds,create,availability,hubImuName,robotImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
 });

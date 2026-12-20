@@ -2776,7 +2776,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!configEditor||!xml||configEditor.edited())return;
     if(configEditor.current()!==name)configEditor.open(name,xml,portals);else if(editorRead!==setupRead||editorPortals!==portals)configEditor.refresh(name,xml,portals);editorRead=setupRead;editorPortals=portals;}
   // Saved on the robot, the configuration's own note is the answer again: what Torque kept for it goes.
-  const setupSave=async(name,xml)=>{await setupDo(()=>api.robotLink('configure',{host:setupConn.host,name,xml,replace:true}));if(setupRead?.files&&Object.hasOwn(setupRead.files,name))setupRead.files[name]=xml;cablesSaved(name);save();liveDebug?.warm(90000,10000);};
+  // With the robot out of reach (unplugged, or this computer on another Wi-Fi network) nothing is written: the changes stay in
+  // Configure until Save is pressed again with the robot connected.
+  const setupSave=async(name,xml)=>{if(!setupConn)throw Error('Torque is not connected to the robot, so nothing was written. Your changes are kept here. Join the robot’s Wi-Fi or plug in its USB-C cable, then press Save again.');await setupDo(()=>api.robotLink('configure',{host:setupConn.host,name,xml,replace:true}));if(setupRead?.files&&Object.hasOwn(setupRead.files,name))setupRead.files[name]=xml;cablesSaved(name);save();liveDebug?.warm(90000,10000);};
   // Configure's checks (ui/sim-config-editor.js), all through Torque Debug: a motor at the power beside its Check
   // (ui/motor-check.js: current and encoders), a servo to either end of its PWM range, and live readings of digital, analog and
   // IMU devices. Off with no robot, and while Torque is busy with the robot. Torque Debug starts by itself on Setup only over
@@ -2801,16 +2803,19 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     // Afterwards Torque Debug gives way again to anything Setup asks of the robot (debug-release), and one these checks started
     // where Setup would not have (over Wi-Fi) stops.
     end(){const was=checkStarted;checkStarted=null;liveDebug.release?.();if(was===false&&!debugWanted()&&liveDebug.running())void liveDebug.stop();}};
-  function setupEditor(){if(configEditor||!setupRoot)return configEditor;const W=window.DeckWiring;configEditor=window.DeckConfigEditor.create({box:$('#rs-step-configure'),api:{save:(name,xml)=>editorVirtual?virtualSave(name,xml):setupSave(name,xml),virtual:()=>editorVirtual,savedText:()=>editorVirtual?'Saved the names, ports and hubs into this robot’s Setup. Nothing was sent to a real robot.':'',photo:tag=>api.devicePhoto(tag),names:()=>editorVirtual?[virtualName()]:setupRead?.configurations||[],pick:name=>editorVirtual?virtualOpen():void setupSwitch(name),pinout:o=>window.DeckPinoutView.show({...o,photo:native?tag=>api.devicePhoto(tag):null,save:api.savePinout}),usb:hubUsb,auto:()=>autoConfigure(),autoOff:()=>autoBusy||!setupConn,told:()=>autoTold,axon:axonTab,roleOf:sensorRoleOf,setRole:setSensorRole,portRole,setPortRole,setEncoderRole,setEncoderCable,cables:cablesOf,cablesDropped:name=>{cablesSaved(name);save();linksCal?.refresh();},unplaced:cfgUnplaced,motorCheck:motorCheckApi,
+  function setupEditor(){if(configEditor||!setupRoot)return configEditor;const W=window.DeckWiring;configEditor=window.DeckConfigEditor.create({box:$('#rs-step-configure'),api:{save:(name,xml)=>editorVirtual?virtualSave(name,xml):setupSave(name,xml),virtual:()=>editorVirtual,savedText:()=>editorVirtual?'Saved the names, ports and hubs into this robot’s Setup. Nothing was sent to a real robot. To put them on the robot, connect to it, then press Put on the robot in Setup → Hubs, under Available configurations.':'',photo:tag=>api.devicePhoto(tag),names:()=>editorVirtual?[virtualName()]:setupRead?.configurations||[],pick:name=>editorVirtual?virtualOpen():void setupSwitch(name),pinout:o=>window.DeckPinoutView.show({...o,photo:native?tag=>api.devicePhoto(tag):null,save:api.savePinout}),usb:hubUsb,auto:()=>autoConfigure(),autoOff:()=>autoBusy||!setupConn,told:()=>autoTold,axon:axonTab,roleOf:sensorRoleOf,setRole:setSensorRole,portRole,setPortRole,setEncoderRole,setEncoderCable,cables:cablesOf,cablesDropped:name=>{cablesSaved(name);save();linksCal?.refresh();},unplaced:cfgUnplaced,motorCheck:motorCheckApi,
       chassis:()=>project.controller==='ftc'?{mode:project.sensors.localization,locked:setupLocked()?LOCKED_SAY():''}:null,
       setTracking:mode=>{if(setupLocked())return;setLocalization(mode);mechanismsPanel();configFollow();}}});return configEditor;}
   // Configure → an I2C bus: an IMU marked as the robot's IMU, or a Pinpoint or OTOS as odometry + IMU (ui/sim-sensor-place.js).
   // It names the device in Setup and, for an IMU, says which kind it is (the hub it is in, a navX); its position and which way
   // it faces are set under Mechanisms → Chassis.
   const SP=()=>window.DeckSensorPlace,devName=k=>project.robot.devices?.[k]?.name||({otos:'sensor_otos'}[k]||k);
-  function sensorRoleOf(d,h){const kind=SP().kindOfTag(d.tag,{parent:!!h?.parent}),name=String(d.name).trim(),loc=project.sensors.localization;if(!kind||!name)return '';
+  // One device at a time is the robot's IMU: the one with its name on the I2C bus Setup has it on (two of the same name on
+  // different hubs or buses are not both it). Marking another takes the role from the one before (setSensorRole).
+  function sensorRoleOf(d,h,hubs){const kind=SP().kindOfTag(d.tag,{parent:!!h?.parent}),name=String(d.name).trim(),loc=project.sensors.localization;if(!kind||!name)return '';
     if(kind==='pinpoint')return loc==='fused'&&devName('pinpoint')===name?'odometry':'';if(kind==='otos')return loc==='optical'&&devName('otos')===name?'odometry':'';
-    return devName('imu')===name?'imu':'';}
+    const at=project.robot.wiring?.devices?.['robot.imu'];
+    return devName('imu')===name&&(!at?.hub||!hubs||at.hub===cfgHub(h,hubs)&&(at.bus??0)===d.bus)?'imu':'';}
   function setSensorRole(d,h,role,hubs){const kind=SP().kindOfTag(d.tag,{parent:!!h?.parent}),name=String(d.name).trim();if(!kind||!name)return 'Name it first.';if(setupLocked())return LOCKED_SAY();const K=SP().KINDS[kind],was=sensorRoleOf(d,h);
     if(role==='imu'){deviceName('robot.imu',name);project.robot=C.robot(SP().selectImu(project.robot,kind),project.controller);}
     else if(role==='odometry'){deviceName('robot.'+kind,name);project.robot=C.robot(project.robot,project.controller);setLocalization(kind==='pinpoint'?'fused':'optical');}
@@ -6787,7 +6792,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         // Which way the IMU counts a left turn as Torque knows it now (IMU only reads it so): Electronics' left turn, else the
         // hub axis Setup → Mechanisms has pointing up. {axis, sign}.
         const hub=mode==='imu'||K.hubHeading(ch),pin=!hub&&K.pinHeading(ch);
-        const imu=hub&&mode==='imu'&&!sim&&!mm?window.DeckRobotHardwareTests.hubImuName(manifest,readout,ch.imu):ch.imu;
+        const imu=hub&&mode==='imu'&&!sim&&!mm?window.DeckRobotHardwareTests.robotImuName(manifest,readout,ch.imu):ch.imu;
         const left=pin?ch.pinLeft:(imu===ch.imu?ch.imuLeft:null)||L.leftOf(p.calibration,imu,ch.mount);
         const up=left&&!left.stale&&(left.sign===1||left.sign===-1)?{axis:left.axis==='heading'?'heading':left.axis||'Z',sign:left.sign,from:'left'}:pin?{axis:'heading',sign:1,from:'setup'}:{...L.setupUp(ch.mount),from:'setup'};
         const hardware=window.DeckAutoCalibration?.dependency(p,'drive');

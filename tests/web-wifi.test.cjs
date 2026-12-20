@@ -207,6 +207,21 @@ test('a timeout gives the same help as a robot that did not answer, marked as a 
 // Every post after the first hangs until aborted: one poll, then a send, stay out, as on a slow robot.
 const hanging=()=>{let n=0;return fake((u,init)=>n++===0?reply(200,new Uint8Array()):new Promise((_,no)=>init.signal?.addEventListener('abort',()=>no(init.signal.reason))));};
 const bodies=(calls,from=0)=>calls.slice(from).map(x=>[...(x.init.body||[])]);
+test('a large command sent again while it is still out reaches the helper, each POST no longer than it takes',async t=>{
+  const W=await fresh(),sizes=[];
+  fake(async(u,init)=>{const n=init.body?.length||0;sizes.push({n,keepalive:init.keepalive});await wait(30);
+    return n>65536?reply(400,'Too long.'):reply(200,new Uint8Array());});
+  const link=await W.open('192.168.43.1').robocol();t.after(()=>link.close());await wait(5);
+  // A saved configuration (up to 60000 bytes of XML) the robot is slow to answer: Robocol sends it again every 200 ms.
+  const big=new Uint8Array(40000).fill(7);
+  link.send(big);await wait(5);link.send(big);link.send(big);
+  await wait(200);
+  const sent=sizes.filter(x=>x.n>0);
+  assert.ok(sent.every(x=>x.n<=65536),`each POST fits the helper: ${sent.map(x=>x.n)}`);
+  assert.equal(sent.filter(x=>x.n===40002).length,3,'every copy arrives');
+  assert.ok(sent.every(x=>!x.keepalive),'a large body never takes a STOP’s keepalive room');
+});
+
 test('a STOP written while a send is still out leaves at once, with keepalive, when the page goes away',async t=>{
   const page={};setGlobal(t,'addEventListener',(n,fn)=>{page[n]=fn;});const W=await fresh(),calls=hanging();
   const link=await W.open('192.168.43.1').robocol();t.after(()=>link.close());await wait(5);
