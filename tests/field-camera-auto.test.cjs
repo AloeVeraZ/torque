@@ -704,3 +704,54 @@ test('the pane is drawn again on its first tick after it shows, even when the re
     motion='';draws=0;tick();assert.ok(draws>0,'readings that came up before the first tick are drawn');
   }finally{pane.shown(false);A.host(null);globalThis.setInterval=realSet;}
 });
+
+// A pause the run waits at is counted and stopped, so a prompt that should not appear fails the test instead of hanging it.
+function watchPauses(pane){const seen={count:0},id=setInterval(()=>{if(pane.state().paused){seen.count++;pane.stop();}},5);seen.end=()=>clearInterval(id);return seen;}
+function floorHost(prompts,calls){
+  const dialog=()=>({dataset:{},innerHTML:'',open:false,setAttribute(){},remove(){},
+    showModal(){this.open=true;prompts.push(this.innerHTML);this.returnValue='run';queueMicrotask(()=>{this.open=false;this.onclose();});},
+    close(v){this.open=false;this.returnValue=v;this.onclose?.();}});
+  const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{},ownerDocument:{createElement:dialog,body:{append(){}},addEventListener(){}}};
+  const manifest={motors:NAMES,i2c:[{n:'imu',k:'imu'}],chassisPulse:true,chassisPulseCurrent:true};
+  A.host({robotConnected:()=>true,simulationSelected:()=>false,drivetrain:()=>'mecanum',chassis:()=>({imu:'imu',names:NAMES,guess:GUESS}),
+    debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send:()=>true},
+    diagnostics:()=>({blocked:{},min:12,max:48}),records:{snapshot:()=>({}),write(){}},
+    runHardwareTest:async id=>{calls.push(id);return {outcome:'completed',lines:['Checked.']};}});
+  return box;
+}
+for(const [name,options] of [['Run All',{all:true,checks:[],tests:['power','balance']}],
+  ['a single test Run',{checks:['imu-still','motor-encoder','directions'],tests:['power'],single:true}]]){
+  test(`${name} on a real robot asks about the floor once, before anything moves`,async()=>{
+    const imu=globalThis.DeckImuDriveCal,prompts=[],calls=[];
+    globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>({stop(){},
+      go:async()=>({ok:true,general:true,partial:true,checks:o.checks,checkResults:Object.fromEntries(o.checks.map(c=>[c,'completed']))})})};
+    const box=floorHost(prompts,calls),pane=A.create({box,mode:'imu'}),pauses=watchPauses(pane);
+    try{
+      pane.shown(true);const r=await pane.start(options);
+      assert.equal(pauses.count,0,'no second floor prompt after the first');assert.equal(prompts.length,1);
+      assert.match(prompts[0],/3 ft clear on every side/);assert.match(prompts[0],/stay beside Stop/);
+      assert.deepEqual(calls,options.tests);assert.ok(!r.stopped,r.text);
+    }finally{pauses.end();pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+  });
+}
+
+for(const agrees of [true,false]){
+  test(`measured odometry settings are ${agrees?'applied when every check agrees':'kept when a check disagrees'}, without a question`,async()=>{
+    const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}},applied=[],manifest={};
+    A.host({robotConnected:()=>true,simulationSelected:()=>false,chassis:()=>({names:[],guess:{}}),
+      debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{}},records:{snapshot:()=>({}),write(){}},
+      runOdometry:async()=>({ok:true,source:'control-hub',text:'Odometry checked.',candidate:{text:'Set the pod scale to 1.02.'},
+        checks:[{id:'odo-heading',axis:'heading',observed:agrees?90:70,reference:90,unit:'degrees',agrees}]}),
+      commitOdometry:(r,apply)=>{applied.push(apply);return true;}});
+    const pane=A.create({box,mode:'imu'}),pauses=watchPauses(pane);
+    try{
+      pane.shown(true);const r=await pane.start({checks:[],odometry:['odo-heading']});
+      assert.equal(pauses.count,0,'Torque does not ask whether to apply');assert.ok(r.ok,r.text);
+      assert.deepEqual(applied,[agrees]);
+      const line=r.summary.lines.find(l=>/odometry settings because/.test(l.text));
+      assert.equal(line?.text,agrees?'Torque applied the measured odometry settings because every check agreed.':
+        'Torque kept the current odometry settings because not every check agreed. The readings were saved.');
+      assert.equal(line.changed,agrees);
+    }finally{pauses.end();pane.shown(false);A.host(null);}
+  });
+}

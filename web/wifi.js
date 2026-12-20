@@ -44,6 +44,11 @@ async function ping(host,ms=700){
   try{await fetch(url+'/js/rcInfo.json',{...local(host),mode:'no-cors',signal:AbortSignal.timeout(ms)});return {robot:true,helper:false,version:0};}catch{return {robot:false,helper:false,version:0};}
 }
 const oldLink=()=>`Torque's Wi-Fi link on this robot is older than this website. ${plugIn()} and Torque updates it by itself.`;
+// The link's version that /torque/ping answers (src/onbot/TorqueLink.java): web/wifi-link.js replaces an older one over the cable.
+export const LINK_VERSION=4;
+// A link older than LINK_VERSION still drives, but Torque Debug's heartbeats can wait behind its writes. Over Wi-Fi it can't be updated: the
+// Robot Controller app reads the link only when it starts, and Wi-Fi has no way to restart it (nor to see the team's unbuilt code).
+const outdated=()=>"Torque's Wi-Fi link on this robot is older than this website. It still works. To update it, plug the Control Hub in with USB-C once, and Torque does the rest.";
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Until busy() is false (a STOP on its way), 1 s at most, so closing a link never aborts its own STOP.
 const drained=async busy=>{for(const end=Date.now()+1000;busy()&&Date.now()<end;)await sleep(20);};
@@ -154,9 +159,13 @@ function open(host){
     rushes.add(rush);
     // A helper of version 4 or later answers a write with nothing (only the poll reads), so a heartbeat may go beside a write still out.
     let fast=false,beats=0;ping(host).then(p=>{fast=p.version>=4;});
+    // A version 3 helper writes a poll's body to Torque Debug and answers at once with what is waiting, so while a write is out the poll
+    // carries the heartbeat: the hub hears one about every 40 ms however slow that write is. Never while a STOP is out or waiting, so a
+    // stalled STOP lets the hub go quiet and its watchdog stop the robot.
+    const BEAT=Uint8Array.from([80,10]),beside=()=>!fast&&sending&&!stopping&&!out.some(hasX)?BEAT:undefined;
     // One poll at a time, each at least 40 ms after the last began. A failure is tried again after 150, 300 and 600 ms, well inside
     // the 3 s the helper holds a silent link; a fourth in a row, or 410, closes the link.
-    (async()=>{while(!closed){await sleep(Math.max(0,40-(Date.now()-began)));if(closed)break;began=Date.now();try{await post();fails=0;}catch{if(closed||++fails>=4)break;await sleep(150<<(fails-1));}}end();})();
+    (async()=>{while(!closed){await sleep(Math.max(0,40-(Date.now()-began)));if(closed)break;began=Date.now();try{await post(beside());fails=0;}catch{if(closed||++fails>=4)break;await sleep(150<<(fails-1));}}end();})();
     // Writes don't wait for the poll: one out at a time, and bytes written meanwhile go together in the next, in order, in parts the
     // helper takes (MAX_DEBUG_BODY). A write that fails ends the link, as over USB: a lost stop is never left unsent while beats go on.
     // stopping: a STOP (X) is out or still to go, so no heartbeat goes beside it: should it stall, the hub hears nothing and its watchdog stops the robot.
@@ -179,4 +188,4 @@ function open(host){
   return {kind:'wifi',host,id:'wifi:'+host,http,robocol,tcp};
 }
 
-export const TorqueWifi={ping,open,missing,cannot,permission,otherTab:OTHER_TAB};
+export const TorqueWifi={ping,open,missing,outdated,linkVersion:LINK_VERSION,cannot,permission,otherTab:OTHER_TAB};

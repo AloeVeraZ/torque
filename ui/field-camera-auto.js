@@ -539,6 +539,10 @@
   function translationFinding(translation){
     const sources=translation?.sources;
     const lateral=sources?.left||(translation?.left==='confirmed'&&!sources?.right)?'left':'right';
+    if(sources?.forward==='setup'||sources?.[lateral]==='setup'){
+      const one=(source,what)=>source==='accelerometer'?`The accelerometer measured ${what}.`:source==='setup'?`${what[0].toUpperCase()+what.slice(1)} came from the motor names in Setup → Configure, because the sensors could not measure it.`:`You confirmed ${what}.`;
+      return `${one(sources.forward,'forward')} ${one(sources[lateral],`the ${lateral} slide`)}`;
+    }
     if(sources?.forward==='accelerometer'&&sources[lateral]==='accelerometer')return 'The accelerometer measured forward, backward, left and right.';
     if(sources?.forward==='accelerometer')return `The accelerometer measured forward and backward. You confirmed the ${lateral} slide.`;
     if(sources?.[lateral]==='accelerometer')return 'You confirmed forward. The accelerometer measured the left and right slides.';
@@ -579,6 +583,8 @@
     if(more.length||slow.length)out.push({changed:true,text:`Torque ${[more.length?`gives ${more.map(([n,v])=>`the ${lbl(n)} motor ${pc(v)}`).join(' and ')} more power to start`:'',slow.length?`slows ${slow.map(([n,v])=>`the ${lbl(n)} motor to ${pc(v)}`).join(' and ')} of its power`:''].filter(Boolean).join(' and ')}.`});
     out.push(...climbLines(run,true).filter(l=>!/^The .* wheel needs/.test(l.text)));
     return out;}
+  // Every odometry check passed and agreed: a device reading with no mismatch, a marked check within tolerance.
+  const odometryAgreed=r=>!!r?.checks?.length&&r.checks.every(c=>c.kind?c.grade!=='mismatch':c.agrees===true);
   function odometryLines(result){
     if(!result?.ok)return [];
     const report=result.checks.map(c=>{
@@ -1134,9 +1140,21 @@
       return `<section class="fca-wheels" data-fca-wheels><h3>Which motor is on each wheel</h3>
         <table class="cal-table fca-measurements"><thead><tr><th scope="col">Wheel</th><th scope="col">Motor</th><th scope="col">Plugged into</th><th scope="col">In code</th></tr></thead>
         <tbody>${p.rows.map(x=>`<tr><th scope="row">${esc(x.label)}</th><td data-label="Motor">${esc(on?x.to:x.name)}</td><td data-label="Plugged into">${esc(map?.wheels?.find(w=>w.key===x.key)?.portLabel||(x.port==null?'–':`${x.hub||'Hub'} port ${x.port}`))}</td><td data-label="In code">${esc(x.direction)}</td></tr>`).join('')}</tbody></table>
-        ${changes.map(t=>`<p class="notice warn">${esc(t)}</p>`).join('')}${words?`<p class="hint">${esc(words)}</p>`:''}${wheelSaid?`<p class="hint" role="status" data-fca-wheel-said>${esc(wheelSaid)}</p>`:''}
-        ${readOnly?'':`<div class="button-row">${n&&!on&&!p.problem&&!r.sim&&H().putWheelNames?'<button type="button" class="primary" data-fca="wheel-names">Put these names on the robot</button>':''}<button type="button" class="secondary" data-fca="wheel-print">Print</button></div>`}</section>`;}
+        ${changes.map(t=>`<p class="notice warn">${esc(t)}</p>`).join('')}${map?.note?`<p class="notice">${esc(map.note)}</p>`:''}${words?`<p class="hint">${esc(words)}</p>`:''}${wheelSaid?`<p class="hint" role="status" data-fca-wheel-said>${esc(wheelSaid)}</p>`:''}
+        ${readOnly?'':`<div class="button-row">${n&&!on&&!p.problem&&!r.sim&&H().putWheelNames?'<button type="button" class="primary" data-fca="wheel-names">Put these names on the robot</button>':''}${r===result&&r.ok&&!on&&!running?'<button type="button" class="secondary" data-fca="wheel-other-end">The front is the other end</button>':''}<button type="button" class="secondary" data-fca="wheel-print">Print</button></div>`}</section>`;}
     async function wheelAct(a){const p=wheelPlanOf(result);if(!p)return;
+      // A symmetric mecanum chassis has no front the sensors can find: the same result turned end for end, saved over this
+      // run's (Undo still goes back to before the run).
+      if(a==='wheel-other-end'&&!running&&result?.ok&&result.roles){
+        try{
+          const flipped=TUNE().otherEnd(result,globalThis.DeckSimConfig?.hubMounting?.(H().project?.()?.robot||{}));flipped.summary=summary(flipped,result.was||{roles:result.roles,reversed:{}});
+          H().records?.write?.({...flipped,wheels:flipped.summary.wheels,imuName:result.imuName,imuKind:result.imuKind});
+          // The write renames the wheels on this same robot: keep showing it, and drop the saved directions a single Run would reuse.
+          shownTarget=target();H().clearReusableCheck?.('directions',result.sim?'simulation':'control-hub',H().reusableCheckTarget?.());
+          result=flipped;wheelSaid=result.otherEnd?'Torque turned the result end for end: the front is now the other end.':'Torque turned the result back to the front it measured.';
+        }catch(e){wheelSaid=`Torque could not save the other end (${e?.message||e}). The result was kept as it was.`;}
+        return paint();
+      }
       if(a==='wheel-print'){globalThis.DeckWheelMap?.print(p,{robot:H().robotName?.()||'',configuration:p.configuration||'',date:new Date().toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'}),renamed:!!result.wheelNamesOn});return;}
       // The new configuration restarts the robot, and its reconnection clears the run (syncTarget): the same run is kept across
       // that one switch, so the card and Print stay with the new names.
@@ -1231,7 +1249,8 @@
     // The chassis health score, its reasons, and that the robot still drives.
     const healthHtml=h=>!h?'':`<h3>Chassis health</h3><p class="fca-health" data-fca-health data-grade="${esc(h.grade)}"><b class="reading">${h.score}</b> out of 100, ${esc(h.grade)}.</p>${h.reasons.length?`<ul class="fca-results" data-fca-health-reasons>${h.reasons.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}<p class="hint">${esc(h.still)}</p>`;
 
-    function confirmFloorSpace(checkId){
+    // floorTests: driving checks follow without another prompt, so this one asks for their 3 ft on every side.
+    function confirmFloorSpace(checkId,floorTests){
       const movements={
         'motor-encoder':'Each motor runs in both directions. The chassis can move as the wheels turn.',
         'wheel-map':'The robot turns and slides to identify which motor drives each wheel.',
@@ -1243,7 +1262,7 @@
       const title=checkId==='observer'?'Verify wheel directions':IMU().CHECKS.find(c=>c.id===checkId)?.label||'Run All';
       const dialog=box.ownerDocument.createElement('dialog');
       dialog.dataset.fcaClearance='';dialog.setAttribute('aria-labelledby','fca-clearance-title');
-      dialog.innerHTML=`<h2 id="fca-clearance-title">${esc(title)}</h2><p>Clear a 4 ft × 4 ft area (2 × 2 field tiles). Place the robot in the center.</p>
+      dialog.innerHTML=`<h2 id="fca-clearance-title">${esc(title)}</h2><p>${floorTests?'Center the robot on the floor with 3 ft clear on every side. It stays there for the driving checks that follow.':'Clear a 4 ft × 4 ft area (2 × 2 field tiles). Place the robot in the center.'}</p>
         <p>${esc(movements[checkId]||'The robot will turn, drive, and slide during tuning.')} Motor power can reach 100%. Keep everyone clear and stay beside Stop.</p>
         <form method="dialog" class="button-row"><button class="secondary" value="cancel" autofocus>Cancel</button><button class="primary" value="run">Space is clear · start</button></form>`;
       clearanceDialog=dialog;box.ownerDocument.body.append(dialog);
@@ -1298,7 +1317,7 @@
       if(installedSteps&&ids.some(id=>!installedSteps.some(step=>step.id===id)))
         return refuse('A selected sensor check is unavailable with the current setup.');
       if(powered&&new Set((ch.names||[]).filter(Boolean)).size!==4)return refuse('Torque needs four distinct drive motors named in Setup → Configure.');
-      const wheels=wheelsOf(H().wheels?.());let link,simTimer=null,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null,verifyRelative=false,manifest=null;
+      const wheels=wheelsOf(H().wheels?.());let floorCleared=false,link,simTimer=null,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null,verifyRelative=false,manifest=null;
       if(imuOnly&&runBase&&!ch.imu)return refuse('General chassis tuning needs the IMU the robot turns by, named in Setup → Configure.');
       const module=pick.kind==='robot'&&ch.imuKind==='module',boundedPulse=imuOnly&&pick.kind==='robot'&&!module&&powered;
       if(ids.length&&(!H().runOdometry||!H().commitOdometry||module))return refuse('The selected sensor checks are unavailable on this robot.');
@@ -1318,7 +1337,8 @@
         listen=fn=>d.listen?.(fn)||(()=>{});}
       if(imuOnly&&powered&&pick.kind==='robot'&&box.ownerDocument){
         const only=guided()?'observer':options.checks?.length===1?options.checks[0]:tests.length&&!options.all?'directions':null;
-        if(!await confirmFloorSpace(only))return {ok:false,stopped:true,text:'Canceled before tuning started.'};
+        if(!await confirmFloorSpace(only,tests.some(id=>!['imu-still','motor-encoder'].includes(id))))return {ok:false,stopped:true,text:'Canceled before tuning started.'};
+        floorCleared=true;
         if(!shown||!sameTarget()||!link.running()||choice().kind!=='robot'||H().tunerActive?.()||H().checkReadiness?.()?.motion)
           return refuse('The robot connection or setup changed. Check it and start again.');
       }
@@ -1629,12 +1649,7 @@
           }else{
             phasesDone.push('odometry');
             optionalResult=out.odometry={...reading,checks:[...(optionalResult?.checks||[]),...reading.checks]};
-            if(!automaticOnly&&reading.candidate&&current()){
-              const answer=await askingOdometry({text:reading.candidate.text,
-                choices:[['apply','Apply measured settings'],['keep','Keep readings only']]});
-              if(answer===null)stopNow();
-              out.applyOdometry=answer==='apply';
-            }
+            if(reading.candidate)out.applyOdometry=!deviceProblems.length&&odometryAgreed(optionalResult);
           }
           await saveRow('odometry',phaseStates.odometry||'done',{odometry:reading},phaseIssues.odometry);
         }
@@ -1657,12 +1672,7 @@
           }
           else {
             out.odometry=optionalResult;
-            if(out.ok&&optionalResult.candidate?.text&&current()&&!demo){
-              const answer=await askingOdometry({text:optionalResult.candidate.text,
-                choices:[['apply','Apply measured settings'],['keep','Keep readings only']]});
-              if(answer===null)stopNow();
-              out.applyOdometry=answer==='apply';
-            }
+            if(out.ok&&optionalResult.candidate&&!demo)out.applyOdometry=!deviceProblems.length&&odometryAgreed(optionalResult);
           }
         }
         if(out.ok&&!current())out={...out,ok:false,stopped:true,text:'Calibration stopped. The previous settings were kept.'};
@@ -1671,14 +1681,19 @@
         out.sim=!!demo;
         if(out.ok&&imuOnly&&out.roles)out=out.general?generalFound(out,ch):imuFound(out,ch);
         if(out.ok){
-          const was={roles:ch.guess,reversed:ch.reversed};
+          const was={roles:ch.guess,reversed:ch.reversed};out.was=was;out.imuName??=ch.imu;
           out.summary=out.partial?selectedSummary(out):summary(out,was);
           if(out.odometry&&!out.partial)out.summary.lines.push(...odometryLines(out.odometry));
           undoToken=null;
           if(!out.partial||optionalResult){
             undoToken=before??H().records?.snapshot?.()??null;
             try{
-              if(optionalResult&&H().commitOdometry(optionalResult,out.applyOdometry===true)===false){
+              const committed=optionalResult&&H().commitOdometry(optionalResult,out.applyOdometry===true);
+              // Measured settings are applied only when every check agreed; the line says which, and Undo covers it.
+              if(committed&&out.applyOdometry!==undefined)out.summary.lines.push(out.applyOdometry?
+                {changed:true,text:'Torque applied the measured odometry settings because every check agreed.'}:
+                {changed:false,text:'Torque kept the current odometry settings because not every check agreed. The readings were saved.'});
+              if(committed===false){
                 if(manual)throw Error('the sensor configuration changed');
                 const id=autoOdo?'odometry':'devices';
                 phaseStates[id]='failed';
@@ -1726,7 +1741,9 @@
                 const goal=!automaticOnly&&!options.all&&tests.includes('odometry-line')&&!plan.blocked['odometry-line'];
                 const fields=stand?'':(angle?'<label>Turn each way (degrees)<input type="number" name="angle" required min="20" max="90" value="45"></label>':'')+
                   (goal?`<label>Forward goal (inches)<input type="number" name="goal" required min="${plan.min}" max="${plan.max}" step="any" value="${Math.round((plan.min+plan.max)*5)/10}"></label>`:'');
-                const answer=await setupPause(stand?'Place the robot on a stable stand with all four wheels off the floor. Keep clear. Each motor will turn in both directions.':
+                // The floor prompt at the start already placed the robot and nothing has asked to move it since.
+                const answer=!stand&&floorCleared&&!fields?{}:await setupPause(stand?'Place the robot on a stable stand with all four wheels off the floor. Keep clear. Each motor will turn in both directions.':
+                  floorCleared?'Enter the values for the driving checks, then press Continue. Keep everyone clear and stay beside Stop.':
                   'Center the robot on the floor with 3 ft clear on every side. Keep everyone clear and stay beside Stop during the driving checks.',fields);
                 if(!answer||answer==='stop'||!current()){stopNow(current()?undefined:'The robot or the page changed before the check started. Run it again.');break;}
                 inputs=answer;floorReady=true;
@@ -1864,7 +1881,7 @@
         return void start({...plan,all:true});
       }
       if(a==='odometry'&&mode()==='imu'&&secondIds().size)return void start({...sectionPlan(true),single:true});
-      if(a==='wheel-names'||a==='wheel-print')return void wheelAct(a);
+      if(a==='wheel-names'||a==='wheel-print'||a==='wheel-other-end')return void wheelAct(a);
       if(a==='undo'&&undoToken!==null){H().records?.restore?.(undoToken);undoToken=null;undone=true;result=null;picked='';paint();}});
     const away=()=>{if(document.visibilityState==='hidden')stopNow('Torque was hidden while chassis tuning ran. Keep Calibrate in view and run it again.');};
     if(typeof document==='object')document.addEventListener('visibilitychange',away);

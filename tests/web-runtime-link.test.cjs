@@ -61,7 +61,7 @@ async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,hel
     __wire:wire,
     __usb:{supported:true,devices:async()=>{log.push('devices');return w.hubs;},open:async serial=>{log.push('open '+serial);return usb;},choose:async()=>{log.push('choose');return w.picked??null;},
       current:()=>w.current?{...usb,serial:w.current,id:'usb:'+w.current}:null,close:()=>{log.push('close');return !!w.current;},onChange:fn=>{w.usbChange=fn;},onLeave:fn=>{w.leavers.push(fn);}},
-    __wifi:{open:host=>{log.push('wifi '+host);return wifiOf(host);},ping:async host=>{log.push('ping '+host);return w.ping(host);},missing:host=>'missing helper at '+host}};
+    __wifi:{open:host=>{log.push('wifi '+host);return wifiOf(host);},ping:async host=>{log.push('ping '+host);return w.ping(host);},missing:host=>'missing helper at '+host,outdated:()=>'older link',linkVersion:4}};
   context.window=context;
   const w={leavers:[],log,hubs,udp,answers:{},usb,store,ping,frames:[],tabs:[],toasts:[],sessions:[],servos:[],listeners,pushed:[],debugEvents:[],servoEvents:[]};worlds.push(w);
   vm.runInNewContext(await bundle(),context);
@@ -201,6 +201,13 @@ linkTest('coming back to Setup while the Wi-Fi link goes on keeps the hub',async
 const settle=async()=>{for(let i=0;i<40;i++)await new Promise(r=>setImmediate(r));};
 const stateOf=async w=>plain((await w.deck.bootstrap()).state);
 
+linkTest('a robot whose Wi-Fi link is older than this website says to plug in once, once a visit',async()=>{
+  const w=await world({hubs:[],ping:()=>({robot:true,helper:true,version:3})});
+  await w.link('read-all',{host:'10.0.0.5'});await w.link('read-all',{host:'10.0.0.5'});await new Promise(r=>setTimeout(r,0));
+  assert.deepEqual(plain(w.toasts),['older link']);assert.ok(w.log.includes('readConfigurations wifi:10.0.0.5'),'it still reads');
+  w.ping=()=>({robot:true,helper:true,version:4});await w.link('read-all',{host:'10.0.0.6'});await new Promise(r=>setTimeout(r,0));
+  assert.deepEqual(plain(w.toasts),['older link'],'a current link says nothing');
+});
 linkTest('Drive’s robot is the one Setup and Calibrate use: reaching a robot another way says to close it in Drive',async()=>{
   const w=await world({hubs:[],ping:()=>({robot:true,helper:true})});
   await w.deck.open({url:'10.0.0.5',kind:'ftc',name:'Bot'});

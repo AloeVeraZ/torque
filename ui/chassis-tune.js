@@ -170,9 +170,11 @@
   //    power sign s), partner (j), still: [, ratio1, ratio2, ratio3] (the other wheels' travel over the pair's, cancelled)} or
   //    {ok: false, text}
   function wheelPairs(pairs,{minYaw=2,minTicks=LIMITS.encTicks}={}){const rel=[],still=[],yaws=[];let unclear='';
-    for(const j of [1,2,3]){const two=pairs.filter(p=>p.j===j&&finite(p.dYaw));if(two.length!==2)return {ok:false,text:'Torque did not finish the test pulses.'};
-      const [add,cancel]=two.sort((a,b)=>Math.abs(b.dYaw)-Math.abs(a.dYaw));
-      const weak=Math.abs(add.dYaw)<minYaw,tied=Math.abs(cancel.dYaw)>Math.abs(add.dYaw)/2;
+    for(const j of [1,2,3]){const two=pairs.filter(p=>p.j===j&&finite(p.dYaw)),a=two.find(p=>p.s===1),b=two.find(p=>p.s===-1);if(two.length!==2||!a||!b)return {ok:false,text:'Torque did not finish the test pulses.'};
+      // Each motor's own share of the turn: the two pulses are u0 + uj and u0 − uj. A tight wheel (less turn for its power)
+      // still gives its sign, where comparing the bigger pulse with the smaller would call the pair a tie.
+      const u0=(a.dYaw+b.dYaw)/2,uj=(a.dYaw-b.dYaw)/2,weak=Math.abs(a.dYaw)<minYaw&&Math.abs(b.dYaw)<minYaw,tied=!weak&&Math.min(Math.abs(u0),Math.abs(uj))<minYaw/2;
+      const add=Math.sign(u0)*Math.sign(uj)===1?a:b,cancel=add===a?b:a;
       if(weak||tied){
         if(!two.some(p=>p.travel?.length===4&&p.travel.every(finite)&&(Math.abs(p.travel[0])+Math.abs(p.travel[j]))/2>=minTicks))
           return {ok:false,text:'Torque could not confirm movement from the wheel encoders during the paired motor test. Check that the wheels turn freely and the drive encoder cables are plugged in. Then run the wheel check again.'};
@@ -188,8 +190,9 @@
     const order=[1,2,3].sort((a,b)=>still[a]-still[b]),[lo,next]=[still[order[0]],still[order[1]]];
     if(!(next>=.15&&lo<=next/2.5))return {ok:false,ambiguous:true,text:'Torque could not tell which wheels are across from each other: the other wheels turned about the same with every pair. Check that all four wheels touch the floor and are mecanum wheels, then run it again.'};
     return {ok:true,yaw0:yaws[0],rel,partner:order[0],still};}
-  // Every layout that fits the pair pulses (16 when they are clean: which side is the front, a mirror image, and the IMU's way
-  // up are not in them). A person's three answers narrow them to one.
+  // Every layout that fits the pair pulses (16 when they are clean: which end is the front, a quarter turn, a mirror image and
+  // the IMU's way up are not in them, since yaw and wheel rolls read the same for all of them). The IMU's gravity, the
+  // accelerometer and, last, Setup's names narrow them to one (ui/imu-drive-cal.js).
   const yawOf=(lay,m)=>lay.f[m]*ROLL[lay.at[m]][2];
   const wheelLayouts=p=>LAYOUTS.filter(l=>l.imu*yawOf(l,0)===p.yaw0&&[1,2,3].every(j=>yawOf(l,j)*yawOf(l,0)===p.rel[j])&&l.at[p.partner]===DIAGONAL[l.at[0]]);
   // A measured clockwise pattern fixes each motor’s contribution to yaw, even if the pairs did not reveal a diagonal.
@@ -210,6 +213,32 @@
     }
     return best;}
   const wheelNarrow=(list,pattern,kind,answer)=>list.filter(l=>wheelWent(l,pattern)[kind]===answer);
+  // When the sensors leave more than one layout: the one Setup → Configure's names give (every motor on the wheel its name
+  // says), with the yaw counting as Setup's hub facing has it if that is still open. -> layout | null (none fits, or a tie)
+  // shortcut: only an exact fit counts; a part-match ties with its mirror image (FL/BL swapped looks like FR/BR swapped).
+  // The best fit wins, not only an exact one: once the accelerometer has ruled out the mirror images (handedness), a single
+  // swap still fits its own layout best. A tie (a mirror image, or no fit better than another) is never guessed.
+  // exact: only a layout with every motor where its name says (when the pulses found no diagonal partner, a part-match says
+  // too little).
+  function wheelByRoles(list,{exact=false}={}){const score=l=>l.at.filter((c,i)=>c===CORNERS[i]).length,best=Math.max(0,...list.map(score));
+    let top=list.filter(l=>score(l)===best);if(top.length>1&&top.some(l=>l.imu===1))top=top.filter(l=>l.imu===1);
+    return best>(exact?3:0)&&top.length===1?top[0]:null;}
+  // A run's result with the other end as the robot's front. A symmetric mecanum chassis has no front of its own: each motor
+  // goes to the wheel diagonally across and turns the other way for forward; turns are unchanged. The Control Hub turns end
+  // for end with it (its logo and USB ports facing the other way front to back and side to side), so the accelerometer reads
+  // the new front next time. r: the run's result (roles, names, signs, R, F, motors, wheelMap, evidence.wheels, assign, hub);
+  // mount: Setup's hub facing {hubLogo, hubUsb}, used when the run kept it. -> a new result
+  const END_FOR_END={forward:'backward',backward:'forward',left:'right',right:'left',up:'up',down:'down'};
+  function otherEnd(r,mount){const roles=Object.fromEntries(CORNERS.map(k=>[k,r.roles[DIAGONAL[k]]])),names=CORNERS.map(k=>roles[k]),at=n=>r.names.indexOf(n);
+    const signs=Object.fromEntries(Object.entries(r.signs||{}).map(([n,s])=>[n,-s])),label=k=>({frontLeft:'Front left',frontRight:'Front right',backLeft:'Back left',backRight:'Back right'})[k];
+    const out={...r,roles,names,signs,R:r.R&&names.map(n=>r.R[at(n)]),F:r.F&&names.map(n=>-r.F[at(n)]),otherEnd:!r.otherEnd};
+    if(r.assign)out.assign={...r.assign,roles:{...roles},signs:{...signs}};
+    if(r.motors)out.motors=Object.fromEntries(Object.entries(r.motors).map(([n,m])=>{const k=CORNERS.find(c=>roles[c]===n);return [n,k?{...m,label:label(k)}:m];}));
+    if(r.wheelMap)out.wheelMap={...r.wheelMap,wheels:r.wheelMap.wheels.map(w=>{const was=r.wheelMap.wheels.find(x=>x.key===DIAGONAL[w.key]);return {...w,name:was.name,portLabel:was.portLabel,forward:-was.forward};}),
+      moved:names.some((n,i)=>n!==r.wheelMap.before?.[i])};
+    const f=r.hub?.facing||mount;if(f?.hubLogo&&f.hubUsb)out.hub={...r.hub,facing:{hubLogo:END_FOR_END[f.hubLogo]||f.hubLogo,hubUsb:END_FOR_END[f.hubUsb]||f.hubUsb}};
+    const ew=r.evidence?.wheels;if(ew)out.evidence={...r.evidence,wheels:Object.fromEntries(CORNERS.map(k=>[k,{...ew[DIAGONAL[k]],driveSign:-ew[DIAGONAL[k]].driveSign}]))};
+    return out;}
   const WHEEL_WRONG='The direction checks did not agree. You can repeat them with the motor readings from this run.';
   const WHEEL_FAIL='The robot’s moves fit no layout of four mecanum wheels. Check that each wheel’s rollers point toward the middle of the robot seen from above, and that nothing slipped, then run it again.';
 
@@ -269,5 +298,5 @@
       :{done:tol,rounds:res?.rounds||[],repeats:res?.repeats,none:true,problem:res?.problem||'',at,by};}
 
   return {PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
-    CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,wheelLayoutsFromTurn,WHEEL_MOVES,wheelAsk,wheelNarrow,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
+    CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,wheelLayoutsFromTurn,WHEEL_MOVES,wheelAsk,wheelNarrow,wheelByRoles,otherEnd,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });

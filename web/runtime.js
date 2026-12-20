@@ -169,7 +169,10 @@ const CHOOSE='Press Connect USB and choose the Control Hub.';
 const wifiCarriers=new Map();
 async function carrier(host,serial,press=false){return shared(await rawCarrier(host,serial,press));}
 async function rawCarrier(host,serial,press){
-  if(host!=='usb'){host=robotHost(host);if(!wifiCarriers.has(host))wifiCarriers.set(host,TorqueWifi.open(host));return wifiCarriers.get(host);}
+  if(host!=='usb'){host=robotHost(host);
+    // Said once a visit for each robot: an older Wi-Fi link drives, but only the cable updates it.
+    if(!wifiCarriers.has(host)){wifiCarriers.set(host,TorqueWifi.open(host));void TorqueWifi.ping(host,1500).then(p=>{if(p.helper&&p.version<TorqueWifi.linkVersion)window.toast?.(TorqueWifi.outdated());},()=>{});}
+    return wifiCarriers.get(host);}
   const open=TorqueUsb.current()?.serial;
   if(serial&&open&&serial!==open)throw Error(CHOOSE);
   if(open)return TorqueUsb.open(open);

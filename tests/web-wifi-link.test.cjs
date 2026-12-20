@@ -66,6 +66,11 @@ linkTest('a version 3 link is replaced by version 4 over the cable, its file kep
   assert.equal(await putWifiLink(h,{backup:(n,t)=>kept.push([n,t])}),true);assert.equal(h.file(),SOURCE);
   assert.deepEqual(kept,[['TorqueLink.java',v3]]);assert.equal(h.log.at(-1),'shell am force-stop');
 });
+linkTest('over Wi-Fi a version 3 link is left as it is: nothing is saved, built or restarted',async()=>{
+  // A Wi-Fi carrier has no shell: it can't see the team's unbuilt code or restart the Robot Controller app (TorqueWifi.outdated says to plug in).
+  const {putWifiLink}=await load(),h=hub('W3',{helper:true,version:3}),{shell,...wifi}=h;
+  assert.equal(await putWifiLink({...wifi,kind:'wifi'}),undefined);assert.deepEqual([...h.log],[]);assert.equal(h.file(),null);
+});
 linkTest('the team’s code failing to build: nothing is added',async()=>{
   const {putWifiLink}=await load(),h=hub('C',{teamFails:true});
   await putWifiLink(h);assert.ok(!h.log.some(l=>/save|build\/start|shell/.test(l)));

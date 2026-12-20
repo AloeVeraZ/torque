@@ -2,6 +2,13 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "torque-web",
+      "runtimeExecutable": "/opt/homebrew/bin/node",
+      "runtimeArgs": ["tools/web.cjs"],
+      "port": 8787,
+      "url": "http://127.0.0.1:8787"
+    },
+    {
       "name": "preview",
       "runtimeExecutable": "C:\\Users\\angel\\OneDrive\\Documents\\Github\\SteamDeck-RobotController\\.cache\\runtime-win32-x64-44.8.0\\electron.exe",
       "runtimeArgs": [

@@ -27,6 +27,11 @@ test('ping tells the helper, a robot without it, and nothing apart',async()=>{
 });
 
 // Chrome blocks a fetch whose named address space doesn't match: this computer is 'loopback', a hub on the network 'local'.
+test('a link older than this website says to plug in once, since only the cable updates it',async()=>{
+  const {LINK_VERSION,TorqueWifi:W}=await import('../web/wifi.js');
+  assert.equal(LINK_VERSION,Number(/\{\\"torque\\":(\d+)\}/.exec(require('node:fs').readFileSync(require.resolve('../src/onbot/TorqueLink.java'),'utf8'))[1]),'the version TorqueLink.java answers');
+  assert.equal(W.outdated(),"Torque's Wi-Fi link on this robot is older than this website. It still works. To update it, plug the Control Hub in with USB-C once, and Torque does the rest.");
+});
 test('a robot on this computer is asked as loopback, one on the network as local',async()=>{
   const W=await load(),spaces={};
   globalThis.fetch=async(url,init={})=>{spaces[new URL(url).hostname]=init.targetAddressSpace;return reply(200,'{"torque":1}');};
@@ -112,10 +117,12 @@ test('Robocol runs onClose once when its polls give up',async()=>{
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 test('Torque Debug long-polls its bytes, writes at once in order, and closes on 410',async()=>{
-  const W=await load(),c=W.open('192.168.43.1'),bodies=[],ids=new Set();let polls=0,inFlight=0,most=0,writing=0,mostWrites=0,gone=false;const starts=[];
+  const W=await load(),c=W.open('192.168.43.1'),bodies=[],beside=[],ids=new Set();let polls=0,inFlight=0,most=0,writing=0,mostWrites=0,gone=false;const starts=[];
   fake(async(u,init)=>{
     assert.equal(u.pathname,'/torque/debug');assert.equal(init.method,'POST');ids.add(u.searchParams.get('s')+' '+u.searchParams.get('c'));
-    if(init.body.length){writing++;mostWrites=Math.max(mostWrites,writing);bodies.push(new TextDecoder().decode(init.body));await wait(20);writing--;return reply(200,new Uint8Array());}
+    // A poll beside a write carries a heartbeat (version 3): it is still a poll, not a write.
+    const text=new TextDecoder().decode(init.body);if(text==='P\n'&&writing){beside.push(text);return reply(200,new Uint8Array());}
+    if(init.body.length){writing++;mostWrites=Math.max(mostWrites,writing);bodies.push(text);await wait(20);writing--;return reply(200,new Uint8Array());}
     if(gone)return reply(410,'Torque Debug ended.');
     const n=++polls;starts.push(Date.now());inFlight++;most=Math.max(most,inFlight);
     // The first poll carries the manifest; later polls are held open as the helper holds them.
@@ -372,9 +379,9 @@ async function beatGaps(version){
   await link.close();
   return Math.max(...beats.slice(1).map((t,i)=>t-beats[i]));
 }
-test('a heartbeat never waits behind a slow write on a version 4 helper, and does on version 3 as before',async()=>{
+test('a heartbeat never waits behind a slow write: on version 4 in its own request, on version 3 carried by the poll',async()=>{
   const v4=await beatGaps(4);assert.ok(v4<300,'largest gap between heartbeats on version 4: '+v4.toFixed(0)+' ms');
-  const v3=await beatGaps(3);assert.ok(v3>=330,'version 3 keeps one write at a time: '+v3.toFixed(0)+' ms');
+  const v3=await beatGaps(3);assert.ok(v3<300,'largest gap between heartbeats on version 3: '+v3.toFixed(0)+' ms');
 });
 
 test('no heartbeat goes beside a STOP still out, so a stalled STOP lets the hub watchdog stop the robot',async()=>{
@@ -414,4 +421,28 @@ test('a write over 4 KB is cut only at line ends',async()=>{
   for(const b of bodies){assert.ok(b.endsWith('\n'),'each part ends on a whole line');assert.ok(new TextEncoder().encode(b).length<=4096);}
   assert.equal(bodies.join(''),lines,'nothing lost or reordered');
   await link.close();
+});
+
+test('on a version 3 helper no poll carries a heartbeat while a STOP is out or waiting',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),dec=new TextDecoder(),enc=s=>new TextEncoder().encode(s),sent=[];let release=()=>{};
+  fake(async(u,init)=>{
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":3}');
+    const body=dec.decode(init.body||new Uint8Array());
+    if(!body){await wait(30);return reply(200,new Uint8Array());}
+    sent.push(body);
+    if(/(^|\n)X\n/.test(body)||body.startsWith('M '))await new Promise(r=>{const was=release;release=()=>{was();r();};});else await wait(10);
+    return reply(200,new Uint8Array());
+  });
+  const link=await c.tcp(20886);await wait(20);
+  try{
+    // A slow motor write: the polls carry the heartbeat meanwhile.
+    await link.write(enc('M frontLeft 0.3\n'));await wait(150);
+    assert.ok(sent.filter(b=>b==='P\n').length>=2,'polls carry P beside a slow write: '+JSON.stringify(sent));
+    // A STOP waiting behind it: the polls go quiet.
+    await link.write(enc('X\n'));const before=sent.length;await wait(200);
+    assert.equal(sent.length,before,'no P while a STOP waits');
+    // The motor write answers and the STOP goes out and stalls: still quiet.
+    release();release=()=>{};await wait(30);assert.equal(sent.at(-1),'X\n');const at=sent.length;await wait(200);
+    assert.equal(sent.length,at,'no P while a STOP is out');
+  }finally{release();await link.close();}
 });
