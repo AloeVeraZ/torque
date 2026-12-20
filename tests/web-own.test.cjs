@@ -236,3 +236,8 @@ ownTest('runDebug and runServoTest: halt hands X and STOP to the link in the sam
   const servo=own.runServoTest(s,{live:true,opMode:SERVO,onUpdate:u=>updates.push(u)});for(let i=0;i<200&&!updates.length;i++)await sleep(5);
   servo.halt();assert.equal(s.ds.sentCmds.at(-1),'STOP','the Servo Test too');servo.stop();await servo.ended;
 });
+ownTest('debugCurrent over Wi-Fi waits out a robot web server that does not answer for a moment (lost)',async()=>{
+  const own=await load(),h=hub({files:{}}),http=h.http;let misses=1;
+  h.http=async(...a)=>{if(misses-->0)throw Object.assign(Error('Torque lost the robot.'),{code:'lost'});return http(...a);};
+  assert.equal((await own.debugCurrent(h)).current,false);assert.ok(misses<0,'asked again after the miss');
+});

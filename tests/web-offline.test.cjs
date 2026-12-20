@@ -165,10 +165,14 @@ function browser(){
   const document=Object.assign(new EventTarget(),{querySelector:selector=>selector.split(',').map(id=>notes[id]).find(Boolean),
     visibilityState:'visible',hasFocus:()=>true,body:{}});
   const window=new EventTarget(),intervals=new Map(),clock={time:0,now:()=>clock.time},location={href:scope,reloads:0,reload(){this.reloads++;}};
-  const context={document,window,navigator,MessageChannel,setTimeout,clearTimeout,URL,Date:clock,location,confirm:()=>window.answer,
+  // The 60 s takeover fallback is kept here, to run by hand, instead of holding the test open.
+  const fallbacks=new Set();
+  const later=(fn,ms)=>{if(ms<60000)return setTimeout(fn,ms);const t={fn};fallbacks.add(t);return t;};
+  const cancel=t=>fallbacks.has(t)?fallbacks.delete(t):clearTimeout(t);
+  const context={document,window,navigator,MessageChannel,setTimeout:later,clearTimeout:cancel,URL,Date:clock,location,confirm:()=>window.answer,
     setInterval(fn,ms){intervals.set(ms,fn);return ms;},clearInterval(ms){intervals.delete(ms);}};
   vm.runInNewContext(source('offline.js').replace('export const offline','globalThis.offline'),context);
-  return {offline:context.offline,notes,registration,worker,navigator,document,window,intervals,clock,location,count:()=>count,valid:value=>ok=value};
+  return {offline:context.offline,notes,registration,worker,navigator,document,window,intervals,clock,location,fallbacks,count:()=>count,valid:value=>ok=value};
 }
 
 test('startup waits for first activation, checks once and renders on Drive after the welcome page',async()=>{
@@ -317,6 +321,23 @@ test('a reload Torque starts itself takes a waiting build with it, and a failed 
   assert.equal(location.reloads,1,'the takeover reloads the tab');
   reply.postMessage('failed');await new Promise(resolve=>setTimeout(resolve,20));
   assert.equal(location.reloads,2);
+});
+
+test('Update on a page loaded without a worker (Ctrl+Shift+R) reloads on the takeover, and one that never comes reloads after 60 s',async()=>{
+  for(const comes of [true,false]){
+    const {offline,notes,registration,navigator,location,fallbacks}=browser();
+    const button=notes['#web-update']={};
+    await offline.start();
+    registration.waiting={postMessage(type,[port]){assert.equal(type,'torque-update');port.close();}};
+    await offline.check();
+    button.onclick();
+    assert.equal(button.disabled,true);assert.equal(fallbacks.size,1);
+    if(comes){
+      navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await new Promise(resolve=>setTimeout(resolve,20));
+      assert.equal(fallbacks.size,0,'the takeover cancels the fallback');
+    }else for(const t of fallbacks)t.fn();
+    assert.equal(location.reloads,1);
+  }
 });
 
 test('an offline registration error can still validate the previous worker for this site only',async()=>{

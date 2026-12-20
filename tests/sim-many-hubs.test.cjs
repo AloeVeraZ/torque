@@ -75,6 +75,21 @@ test('the name a team gives a hub is one number per hub, and survives an address
   assert.equal(W.setHubAddress(w,'expansion',9).hubs.expansion2.label,1,'the hub keeps its name when renumbered by address');
 });
 
+test('the hub test’s “Which one moved?” picker saves the hub’s number with the robot',()=>{
+  const s=setup();s.robot=C.robot({...s.robot,wiring:W.setHubCount(s.robot.wiring,'expansion',2)},'ftc');let saved=null,on=null;
+  W.bind({addEventListener:(type,f)=>{if(type==='change')on=f;}},{project:()=>s,apply:w=>{saved=w;}});
+  on({target:{dataset:{wireHubLabel:'expansion2'},value:'1'}});
+  assert.ok(saved,'the choice is saved');assert.equal(saved.hubs.expansion2.label,1);assert.equal(D.hubName('expansion2',saved),'Expansion Hub 1');
+});
+
+test('reading the Control Hub keeps each hub’s number while its address is the same',()=>{
+  const s=setup();let w=W.setHubCount(s.robot.wiring,'expansion',2);w=W.setHubLabel(w,'expansion2',1);w=W.setHubLabel(w,'expansion',2);s.robot=C.robot({...s.robot,wiring:w},'ftc');
+  const xml=(a,b)=>RC.parse(`<?xml version='1.0'?><Robot type="FirstInspires-FTC"><LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173"><LynxModule name="Control Hub" port="173"><goBILDA5202SeriesMotor name="frontLeft" port="0" /></LynxModule><LynxModule name="A" port="${a}"></LynxModule><LynxModule name="B" port="${b}"></LynxModule></LynxUsbDevice></Robot>`);
+  const {expansion:e1,expansion2:e2}=D.wiringOf(s.robot).hubs,same=HS.apply(s,HS.plan(s,xml(e1.address,e2.address))),hubs=D.wiringOf(same.robot).hubs;
+  assert.deepEqual([hubs.expansion.label,hubs.expansion2.label],[2,1]);
+  const moved=D.wiringOf(HS.apply(s,HS.plan(s,xml(e1.address,9))).robot).hubs;assert.equal(moved.expansion.label,2);assert.equal(moved.expansion2.label,undefined,'a hub at a new address is not assumed to be the same one');
+});
+
 test('more than one Expansion Hub is a warning under R701, and works',()=>{
   const two=W.setHubCount(null,'expansion',2),one=W.setHubCount(null,'expansion',1),rule=w=>D.conflicts([],w).filter(p=>/R701/.test(p.text));
   assert.equal(rule(one).length,0);assert.deepEqual(rule(two).map(p=>p.level),['amber']);

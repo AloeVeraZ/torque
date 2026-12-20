@@ -1,6 +1,21 @@
 // Browsers block a site from the home folder, Documents, Desktop or Downloads themselves (and system folders)
 // with their own dialog; the page only ever sees a cancel, so say it before and after.
 export const folderHint='Your browser won’t let a website use your home folder or your Documents, Desktop or Downloads folder itself, so choose or make a folder inside one, such as Documents → Torque.';
+// Chrome's own words ("Failed to execute 'createWritable' on 'FileSystemFileHandle': …") never reach a student: Torque's own
+// errors keep their sentence, a browser error gets a plain one by its name, and anything else the caller's fallback.
+const plain={
+  NoModificationAllowedError:'Another program, such as OneDrive or antivirus, is holding the file. Close that program or wait a moment, then try again.',
+  NotAllowedError:'Allow Torque to use the folder when the browser asks, then try again.',
+  SecurityError:'Allow Torque to use the folder when the browser asks, then try again.',
+  NotFoundError:'A file Torque needs is missing. Reconnect the drive or choose the folder again.',
+  NotReadableError:'Torque couldn’t read the file. Close other programs using it, then try again.',
+  QuotaExceededError:'There isn’t enough space. Free some space on this device, then try again.',
+  TypeMismatchError:'A file or folder with the same name is in the way. Rename or move it, then try again.'
+};
+plain.InvalidModificationError=plain.NoModificationAllowedError;
+export function plainError(e,fallback){
+  return plain[e?.name]||(e?.name==='Error'&&e.message)||fallback;
+}
 // Keep the user's next click inside the permission request. Never retry an
 // export or an external file write automatically after a permission change.
 const denied=new Set(['SecurityError','NotAllowedError']);

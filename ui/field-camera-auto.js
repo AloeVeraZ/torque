@@ -1647,7 +1647,7 @@
         }
         if(out.ok&&!current())out={...out,ok:false,stopped:true,text:'Calibration stopped. The previous settings were kept.'};
         if(stopped&&!out.ok)out.stopped=true;
-        if(!sameTarget())return {...out,ok:false,stopped:true,text:'The selected robot changed. The previous settings were kept.'};
+        if(!sameTarget())return {...out,ok:false,stopped:personStop,text:'The selected robot changed. The previous settings were kept.'};
         out.sim=!!demo;
         if(out.ok&&imuOnly&&out.roles)out=out.general?generalFound(out,ch):imuFound(out,ch);
         if(out.ok){
@@ -1716,7 +1716,7 @@
                 setStop:fn=>{testStop=fn;}})||{outcome:'skipped',lines:['Connect a Control Hub to run this check.']};
               testStop=null;
             }
-            if(!sameTarget())return {ok:false,stopped:true,text:'The selected robot changed. Chassis tuning stopped.'};
+            if(!sameTarget())return {ok:false,stopped:personStop,text:'The selected robot changed. Chassis tuning stopped.'};
             const state=({completed:'done',missed:'incomplete',aborted:'stopped',skipped:'skipped',blocked:'blocked'})[r.outcome]||'failed';
             testStates[id]=state;
             const reason=state==='done'?'':r.problem||r.lines.at(-1)||'Repeat this check.';
@@ -1768,7 +1768,7 @@
         if(!out.ok&&!out.stopped&&out.faults?.length)promptDebug(out.faults);
         return out;
       }catch(e){
-        if(!sameTarget())return {ok:false,stopped:true,text:'The selected robot changed. Calibration stopped.'};
+        if(!sameTarget())return {ok:false,stopped:personStop,text:'The selected robot changed. Calibration stopped.'};
         result={ok:false,stopped:personStop,text:`Calibration stopped: ${e?.message||e}. The previous settings were kept.`,checks:selected.checks};
         if(imuOnly&&sameTarget()&&!module)H().saveResult?.('general',{outcome:personStop?'stopped':'failed',summary:result.text,checks:selected.checks,session:startTarget},source);
         return result;

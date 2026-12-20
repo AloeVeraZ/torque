@@ -304,3 +304,133 @@ test('bounded relative turns report the signed peak, final angle and settlement 
     }
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+// A heading that never moves while the wheels turn (a frozen Pinpoint, or an IMU that stopped mid-run): IMU tuning stops at 50%
+// with a problem, not climbing to 100% power over 3 s of unchecked spinning; a check stops at its first quarter turn.
+test('a frozen heading stops IMU tuning by 50% power, and stops the check at its first turn',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    const data=SIM.replace('public double heading() {','public double travel() { return Math.abs(th) * 5; } public double heading() { if (frozen) { adv(0.008); return 12.5; }')
+      .replace('boolean glitch, flip;','boolean glitch, flip, frozen = true;')
+      .replace('System.out.println(u.result == null ? "none " + u.state : u.result);','System.out.println("t=" + Math.round(s.t * 10) / 10.0 + " " + (u.result == null ? "none " + u.state : u.result));');
+    fs.writeFileSync(path.join(dir,'Sim.java'),data);compile(dir,['Sim.java']);
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Sim','tune:1','check:1'],{encoding:'utf8',timeout:120000}).trim().split(/\r?\n/);
+    const secs=l=>+/^t=([\d.]+)/.exec(l)[1];
+    const tune=T.turnResultOf(out[0].replace(/^t=[\d.]+ /,''));assert.ok(tune,out[0]);assert.match(tune.problem,/^The wheels turned but the heading did not move at all/,out[0]);
+    assert.equal(tune.rounds.length,0,'no power was tried');assert.ok(secs(out[0])<8,`stopped after ${secs(out[0])} s`);
+    assert.match(out[1],/none problem: The heading did not change while it turned/,out[1]);assert.ok(secs(out[1])<5,`the check stopped after ${secs(out[1])} s`);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+// IMU turning on the hub, as the op mode's loop runs it (runTurn): a dead IMU never turns the robot, and a turn started by hand
+// stops at once for a new connection, a stall cut, an M on one of its motors, or a U that replaces it.
+test('Torque Debug: a dead IMU is refused, and a hand-started turn lets go of its motors when it ends any way, and the servo power port waits for a servo command',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    fs.writeFileSync(path.join(dir,'Hub.java'),`import java.lang.reflect.Proxy;
+import java.net.Socket;
+import java.util.Arrays;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.IMU;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.ServoController;
+import com.qualcomm.hardware.lynx.LynxModule;
+import org.firstinspires.ftc.robotcore.external.navigation.*;
+
+public class Hub {
+  static void require(boolean ok, String message) { if (!ok) throw new AssertionError(message); }
+  static TorqueDebug d; static double most;
+  // The op mode's loop, kept fed, until the turn has power on its motors (or ends).
+  static void loopUntilPowered() throws Exception {
+    long end = System.currentTimeMillis() + 3000;
+    while (System.currentTimeMillis() < end) {
+      d.heard = System.currentTimeMillis(); d.runTurn(d.heard);
+      for (double p : d.motorPower) most = Math.max(most, Math.abs(p));
+      if (d.motorPower[0] != 0 || d.imuTurn.finished) return;
+      Thread.sleep(5);
+    }
+  }
+  static void waitFinished() throws Exception { long end = System.currentTimeMillis() + 3000; while (!d.imuTurn.finished && System.currentTimeMillis() < end) Thread.sleep(5); }
+  static boolean allOff() { for (double p : d.motorPower) if (p != 0) return false; return true; }
+  public static void main(String[] args) throws Exception {
+    d = new TorqueDebug();
+    d.client = new Socket(); d.connected = true; d.heard = System.currentTimeMillis();
+    d.motorPower = new double[4]; d.motorAt = new long[4]; d.motorCut = new boolean[4]; d.motorOverSince = new long[4];
+    d.crPower = new double[0]; d.lightOn = new boolean[0];
+    d.i2cNames.add("imu"); d.i2cKinds.add("imu"); d.i2cOn = new int[]{1};
+    float[] q = {0, 0, 0, 0};
+    d.i2c.add((IMU) Proxy.newProxyInstance(IMU.class.getClassLoader(), new Class<?>[]{IMU.class}, (proxy, method, params) -> {
+      switch (method.getName()) {
+        case "getRobotOrientationAsQuaternion": return new Quaternion(q[0], q[1], q[2], q[3], System.nanoTime());
+        case "getRobotYawPitchRollAngles": return new YawPitchRollAngles(AngleUnit.DEGREES, 0, 0, 0, System.nanoTime());
+        case "initialize": return true;
+        default: return null;
+      }
+    }));
+    for (String n : Arrays.asList("lf", "rf", "lb", "rb")) {
+      d.motorNames.add(n);
+      d.motors.add((DcMotorEx) Proxy.newProxyInstance(DcMotorEx.class.getClassLoader(), new Class<?>[]{DcMotorEx.class},
+        (proxy, method, params) -> method.getName().equals("getCurrentPosition") ? 0 : null));
+    }
+    String u = "U\\ttune\\t1\\t2\\t0.5\\t0.1\\t60\\t0.002\\t0.02\\timu:imu\\tL:UP:FORWARD\\t1\\tlf\\t-1\\trf\\t1\\tlb\\t-1\\trb\\t1";
+
+    // A dead IMU (no orientation at all): refused before any power.
+    d.apply(u, d.client); loopUntilPowered(); waitFinished();
+    require(d.imuTurn.finished && d.imuTurn.state.startsWith("problem: The IMU gives no reading") && most == 0, "a dead IMU is refused: " + d.imuTurn.state + " " + most);
+
+    q[0] = 1;
+    // A new connection: the turn is not its, so its motors go off on the very next loop.
+    d.apply(u, d.client); loopUntilPowered();
+    require(d.motorPower[0] != 0, "a live IMU turns: " + d.imuTurn.state);
+    d.client = new Socket(); d.runTurn(System.currentTimeMillis());
+    require(allOff() && d.imuTurn.stopped, "a new connection stops the turn: " + Arrays.toString(d.motorPower));
+
+    // A stall cut on one drive motor stops the whole turn, and says why.
+    d.apply(u, d.client); loopUntilPowered();
+    require(d.motorPower[0] != 0, "turning again");
+    d.motorCut[2] = true; d.runTurn(System.currentTimeMillis());
+    require(allOff() && d.imuTurn.stopped, "a stall cut stops the turn: " + Arrays.toString(d.motorPower));
+    waitFinished();
+    require(d.imuTurn.state.equals(TorqueDebugTurn.CUT), "it says the current limit stopped it: " + d.imuTurn.state);
+    d.motorCut[2] = false;
+
+    // An M on one drive motor: the others let go now, and the M stays.
+    d.apply(u, d.client); loopUntilPowered();
+    d.apply("M\\tlf\\t0.2", d.client); d.runTurn(System.currentTimeMillis());
+    require(d.motorPower[0] == 0.2 && d.motorPower[1] == 0 && d.motorPower[2] == 0 && d.motorPower[3] == 0, "M keeps its motor, the turn lets go of the rest: " + Arrays.toString(d.motorPower));
+    d.motorPower[0] = 0; waitFinished();
+
+    // A U that is refused still ends the turn before it, and its power with it.
+    d.apply(u, d.client); loopUntilPowered();
+    d.apply(u.replace("\\trb\\t", "\\tnone\\t"), d.client);
+    require(allOff() && d.imuTurn.finished, "a refused U stops the old turn's power: " + Arrays.toString(d.motorPower));
+
+    // A turn that ends by itself lets go on the next loop, not 300 ms later.
+    d.apply(u, d.client); loopUntilPowered();
+    TorqueDebugTurn t = d.imuTurn; t.finished = true; d.runTurn(System.currentTimeMillis());
+    require(allOff(), "a finished turn lets go at once: " + Arrays.toString(d.motorPower));
+    t.stop();
+
+    // The servo power port: chosen at INIT with nothing sent, kept on from the first S, and off again with X.
+    LynxModule hub = new Expansion();
+    Ctl ctl = new Ctl(); ctl.hub = hub;
+    d.servos.add((Servo) Proxy.newProxyInstance(Servo.class.getClassLoader(), new Class<?>[]{Servo.class},
+      (proxy, method, params) -> method.getName().equals("getController") ? ctl : method.getName().equals("getPortNumber") ? 0 : null));
+    d.servoNames.add("arm"); d.servoPos = new double[]{Double.NaN}; d.servoOn = new boolean[1]; d.servoLatched = new boolean[1];
+    d.keepServoPower();
+    require(d.railKept.equals(Arrays.asList(2)) && d.railPort.get(hub) == 5 && d.railOn.isEmpty(), "INIT only picks the port: " + d.railKept + " " + d.railOn);
+    d.apply("S\tarm\t0.5", d.client);
+    require(d.railOn.equals(Arrays.asList(hub)), "the first S keeps its hub's servo power on");
+    d.apply("X", d.client);
+    require(d.railOn.isEmpty(), "X lets the port go");
+    d.apply("E\tarm\t0", d.client);
+    require(d.railOn.equals(Arrays.asList(hub)), "letting a servo go keeps its hub's servo power on, so an Axon still reads");
+    System.exit(0);
+  }
+  static final class Expansion extends LynxModule { public int getModuleAddress() { return 2; } public boolean isParent() { return false; } }
+  static final class Ctl implements ServoController { LynxModule hub; public void pwmEnable() { } public void pwmDisable() { } }
+}`);
+    compile(dir,['Hub.java']);
+    execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Hub'],{stdio:'pipe',timeout:60000});
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

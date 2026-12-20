@@ -565,7 +565,7 @@ test('the individual hardware tests run after the run’s checks, in order, unde
       robot='second';pane.refresh();return {outcome:'aborted',lines:['The first robot disconnected.']};
     }});
     const changed=await pane.start({checks:[],tests:['power']});
-    assert.ok(changed.stopped);assert.equal(pane.state().result,null,'old readings never appear on a different robot');
+    assert.equal(changed.ok,false);assert.equal(changed.stopped,false,'a robot change is not a Stop');assert.equal(pane.state().result,null,'old readings never appear on a different robot');
   }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
 });
 

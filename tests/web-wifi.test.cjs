@@ -327,3 +327,18 @@ test('Torque Debug ends the link on the first failed write, and never posts more
   assert.equal(ended,1,'one failed write closes the link, so the page stops the robot');
   assert.equal(await link.write(Uint8Array.from([80,10])),false);
 });
+
+test('as the page goes, Torque Debug’s X lands after a motor power still out: it goes at once and once more after that write',async t=>{
+  const page={};setGlobal(t,'addEventListener',(n,fn)=>{page[n]=fn;});const W=await fresh();let n=0,answer=null;const order=[];
+  fake((u,init)=>{if(n++===0)return reply(200,new Uint8Array());const text=String.fromCharCode(...(init.body||[]));
+    if(!text)return new Promise((_,no)=>init.signal?.addEventListener('abort',()=>no(init.signal.reason)));
+    order.push(text);
+    if(text.startsWith('M'))return new Promise(ok=>{answer=()=>{order.push('answered');ok(reply(200,new Uint8Array()));};});
+    return reply(200,new Uint8Array());});
+  const debug=await W.open('192.168.43.1').tcp(20886);t.after(()=>{page.pageshow?.();return debug.close();});await wait(5);
+  debug.write(new TextEncoder().encode('M\tlf\t0.500\n'));await wait(1);
+  page.pagehide();debug.write(new TextEncoder().encode('X\n'));
+  assert.deepEqual(order,['M\tlf\t0.500\n','X\n'],'X leaves at once, beside the write still out');
+  answer();await wait(5);
+  assert.deepEqual(order,['M\tlf\t0.500\n','X\n','answered','X\n'],'and once more after it, so X is the last thing the hub hears');
+});

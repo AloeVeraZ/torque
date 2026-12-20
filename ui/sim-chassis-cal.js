@@ -766,8 +766,9 @@
     function runTurn(job){if(tuneRun||runs.size||leftOpen||autoTurn||!live())return;told='';if((job==='check'||job==='test')&&held(turnProfiles(rec()))){if(job==='test'){testSaid=`IMU tuning has something to sort out first. Open ${imuTuning()}.`;return testChanged();}return paint();}if(job==='test'){testSaid='';testAsk=null;}else{imuSaid='';}const t=turnLine(job);if(t.error){if(job==='test'){testSaid=t.error;return testChanged();}imuSaid=t.error;return paint();}
       tuneRun={job,id:tuneN,state:'Starting on the robot…',rows:[],p:0,h:NaN,at:performance.now(),seen:false};send(t.line);follow();if(job==='test')testChanged();
       // Live readings stopping, or the robot never taking it up (a Torque Debug from before IMU turning), ends it here.
-      tuneRun.timer=setInterval(()=>{const run=tuneRun;if(!run){return;}if(!live())return endTurn('The live readings stopped, so the robot stopped turning.');
-        if(!run.seen&&performance.now()-run.at>4000)endTurn('The robot did not start the turn. Stop live readings and start them again, so Torque can put its newest Torque Debug on the robot first.');},500);paint();}
+      // Giving up here stops it on the robot too (X): the hub may still be running a turn this page no longer follows.
+      tuneRun.timer=setInterval(()=>{const run=tuneRun;if(!run){return;}if(!live()){send('X');return endTurn('The live readings stopped, so the robot stopped turning.');}
+        if(!run.seen&&performance.now()-run.at>4000){send('X');endTurn('The robot did not start the turn. Stop live readings and start them again, so Torque can put its newest Torque Debug on the robot first.');}},500);paint();}
     // Run test: live readings start by themselves when they are not running. Which way is left comes from Electronics' left
     // turn; a robot that has none is asked for it first, in the same pop-up, and the tuning starts once it is kept.
     function runTest(){if(tuneRun||runs.size||waitLive||leftOpen||autoTurn)return;const go=()=>headLeft(ch())?tuneOrHold():askLeft(tuneOrHold);if(live())return go();imuSaid='';debug?.start?.();const t0=performance.now();

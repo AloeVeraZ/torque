@@ -496,6 +496,7 @@
       else if(d.wirePort){const row=st.rows.find(r=>r.key===d.wirePort);
         // A port of its own again gives it a name of its own.
         if(row&&sharedWith(row,st)&&share)share(d.wirePort,null);next=setPort(project().robot.wiring,d.wirePort,el.value,row?.family);}
+      else if(d.wireHubLabel)next=setHubLabel(w,d.wireHubLabel,el.value);
       else if(d.wireKind){if(setKind)setKind(d.wireKind,el.value);return;}
       else if(d.wireSensorAdd){if(!el.value)return;next=addSensor(w,st.rows.find(r=>r.key===d.wireSensorAdd)||{key:d.wireSensorAdd},el.value);}
       else if(d.wireSensorUse)next=setSensor(w,d.wireSensorUse,s=>{s.use=el.value;});

@@ -184,3 +184,14 @@ test('a browser move that stops part-way puts this browser back as it was',()=>{
   assert.equal(save.browserHoldsRobots(full),false,'so the retry is not told this browser has robots');
 });
 
+
+test('a browser error reaches the student as a plain sentence, never Chrome’s own text',async()=>{
+  const {plainError}=await import('../web/file-access.js');
+  const chrome=name=>new DOMException("Failed to execute 'createWritable' on 'FileSystemFileHandle': The object can not be modified.",name);
+  assert.match(plainError(chrome('NoModificationAllowedError'),'x'),/^Another program, such as OneDrive or antivirus, is holding the file\./);
+  assert.equal(plainError(chrome('InvalidModificationError'),'x'),plainError(chrome('NoModificationAllowedError'),'x'));
+  assert.match(plainError(chrome('NotAllowedError'),'x'),/^Allow Torque to use the folder/);
+  assert.equal(plainError(chrome('AbortError'),'Torque couldn’t save.'),'Torque couldn’t save.');
+  assert.equal(plainError(TypeError('x is undefined'),'Torque couldn’t save.'),'Torque couldn’t save.');
+  assert.equal(plainError(Error('Torque.json changed outside this tab.'),'x'),'Torque.json changed outside this tab.');
+});

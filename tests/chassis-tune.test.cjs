@@ -745,3 +745,11 @@ test('tight back wheels that carry the robot on the floor are stiff wheels with 
   const back=['lb','rb'].map(n=>r.motors?.[n]||{}),front=['lf','rf'].map(n=>r.motors?.[n]||{});
   for(const m of back)assert.ok(m.breakaway>front[0].breakaway&&m.stiff,JSON.stringify(m));
 });
+test('Run All on a healthy robot with a known hub mounting passes every check without asking anyone to watch',async()=>{
+  for(const mount of [{a:'up',b:'forward'},{a:'up',b:'backward'}])
+  // The website's simulated Starter Mecanum: its back right motor wired the other way round (SIM_DEFAULT), the IMU a little off.
+  for(const [rollFree,reverse] of [[true,[]],[false,[]],[true,['backRight']]]){
+    const s=setup({reverse},{imu:{mount,reads:.97,drift:.2,noise:.05},rollFree,sensing:{mount},more:{checks:ALL,automaticOnly:true,beforeObservation:()=>assert.fail('asked the observer')}});
+    const r=await s.run.go();assert.ok(r.ok,`${mount.b} rollFree ${rollFree} reverse ${reverse}: ${r.text}`);assert.deepEqual(s.asked,[]);
+  }
+});

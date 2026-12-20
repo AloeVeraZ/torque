@@ -210,7 +210,7 @@
   // (which robot), send(line), values(), manifest(), listen(fn), onEnd(fn), shown() (Configure is on the screen), end() (the
   // checks are done with Torque Debug)}. A result stays beside its motor while the configuration, hub, port, name and type are
   // the same.
-  function create({box,api}){let edit=null,note='',busy=false,menu=null;const photos=new Map(),photo=tag=>{if(!api.photo||!tag||!A().photoOf(tag))return Promise.resolve(null);if(!photos.has(tag))photos.set(tag,Promise.resolve(api.photo(tag)).catch(()=>null).then(u=>{if(!u)photos.delete(tag);return u;}));return photos.get(tag);};
+  function create({box,api}){let edit=null,note='',busy=false,menu=null,held=false,later=false;const photos=new Map(),photo=tag=>{if(!api.photo||!tag||!A().photoOf(tag))return Promise.resolve(null);if(!photos.has(tag))photos.set(tag,Promise.resolve(api.photo(tag)).catch(()=>null).then(u=>{if(!u)photos.delete(tag);return u;}));return photos.get(tag);};
     const dress=root=>{for(const f of root.querySelectorAll('[data-fig]')){void photo(f.dataset.fig).then(url=>{if(!url||!f.isConnected)return;const img=document.createElement('img');img.alt='';img.src=url;f.replaceChildren(img);f.classList.add('photo');});}};
     const checks=new Map();let checking=null,checkRun=false;
     const checkKey=d=>[api.motorCheck?.robot?.()||'',edit?.name,d.module?.portal,d.module?.address,d.port,String(d.name).trim(),d.tag].join('|');
@@ -227,7 +227,7 @@
     const warn=()=>warned||(warned=confirm('Motors and servos move while Torque checks them. Put the robot on a stand with its wheels off the ground first. Check now?'));
     // What a motor's encoder input should read, for the words: its own encoder (true), none (false), or something else ('other').
     const hubOf=d=>edit.hubs.find(x=>sameHub(d,x)),motorNamed=n=>edit.devices.find(v=>v.family==='motor'&&String(v.name).trim()===n);
-    const encoderOf=d=>{const u=d&&api.portRole?.(d,hubOf(d),edit.hubs)?.encoder;return !u?undefined:u.plugged===false?false:u.now?'other':u.plugged;};
+    const encoderOf=d=>{const u=d&&roleOf(d,hubOf(d),edit.hubs)?.encoder;return !u?undefined:u.plugged===false?false:u.now?'other':u.plugged;};
     const portWords=n=>{const d=motorNamed(n),h=d&&hubOf(d);return !d?null:h&&h!==edit.hubs[edit.hub]?`${h.name} port ${d.port}`:`port ${d.port}`;};
     // One motor or a hub's motors, one at a time, each at the power beside its Check for about a second: its current and every
     // motor port's encoder say whether it turned and where its encoder cable is.
@@ -266,10 +266,11 @@
         if(here())servos.set(k,sent?`Spun for a second at ${us} µs, full speed ${end?'forward':'in reverse'}.`:'The command did not reach the servo.');
       }finally{spinning=false;render();}}
     // Drawn again whenever anything changes, a new scan included, so a name still being typed comes through: it goes back in its box, and is taken when the box is left.
-    function render(){if(checkRun&&!checkRun.visible())checkRun.stopped=true;const main=box.querySelector('.ce-main'),top=main?.scrollTop||0,sideTop=box.querySelector('.ce-hubs')?.scrollTop||0,active=document.activeElement,focus=active?.id,typing=active?.matches?.('input.ce-name')&&box.contains(active)&&active.value!==active.defaultValue?{id:active.id,value:active.value,from:active.selectionStart,to:active.selectionEnd}:null;
+    function render(){if(held){if(!later){later=true;document.addEventListener('pointerup',()=>setTimeout(()=>{later=false;render();}),{once:true});}return;}
+      if(checkRun&&!checkRun.visible())checkRun.stopped=true;const main=box.querySelector('.ce-main'),top=main?.scrollTop||0,sideTop=box.querySelector('.ce-hubs')?.scrollTop||0,active=document.activeElement,focus=active?.id,typing=active?.matches?.('input.ce-name')&&box.contains(active)&&active.value!==active.defaultValue?{id:active.id,value:active.value,from:active.selectionStart,to:active.selectionEnd}:null;
       if(typing)active.value=active.defaultValue;
       if(!edit){box.innerHTML='<p class="hint ce-none">Connect to the robot, then press Edit next to one of its configurations in Setup → Hubs.</p>';sessionEnd();return;}
-      const crumbs=trail(edit),usb=api.usb?.(),plan=api.auto?autoPlan(edit,usb):null,off=busy||!!api.autoOff?.(),told=api.told?.()||note;box.innerHTML=`<div class="ce-bar">${edit.family?'<button type="button" class="ce-back" data-ce-back aria-label="Back to this hub">‹</button>':''}<h3>${esc(crumbs.at(-1))}</h3><label class="ce-config"><span>Active configuration</span><select data-ce-config${busy?' disabled':''}>${[...new Set([edit.name,...(api.names?.()||[])])].sort((a,b)=>a.localeCompare(b)).map(n=>`<option value="${esc(n)}"${n===edit.name?' selected':''}>${esc(n)}</option>`).join('')}</select></label>${api.pinout?`<button type="button" class="secondary" data-ce-pinout${busy?' disabled':''}>Get pinout</button>`:''}<div class="ce-bar-end">${api.auto?`<button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button>`:''}<button type="button" class="secondary" data-ce-cancel${edit.dirty&&!busy?'':' disabled'}>Cancel</button><button type="button" class="primary" data-ce-save data-draft="${edit.dirty?1:0}"${(edit.dirty||plan?.writes)&&!busy?'':' disabled'}>Save</button></div></div><div class="ce-sub"><p class="ce-trail">${crumbs.map(esc).join('  ›  ')}</p><p class="ce-note" role="status">${esc(told)}</p></div>${ruleNotes(edit).map(t=>`<p class="cal-debug-warn ce-rules" role="note">${esc(t)}</p>`).join('')}<div class="ce-grid"><section class="ce-main">${portsHtml(edit,{roleOf:api.roleOf,portRole:api.portRole,unplaced:api.unplaced,check:checkView()})}</section><nav class="ce-hubs" aria-label="Hubs and USB devices">${hubsHtml(edit,!!api.virtual?.())}${usbHtml(edit,usb,{offer:plan?.writes?`<div class="rs-auto" data-auto-offer><span>${esc(offerText(plan))}</span><button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button></div>`:''})}${chassisHtml(edit,api,busy)}${api.extra?.()||''}</nav></div>`;
+      const crumbs=trail(edit),usb=api.usb?.(),plan=api.auto?autoPlan(edit,usb):null,off=busy||!!api.autoOff?.(),told=api.told?.()||note;box.innerHTML=`<div class="ce-bar">${edit.family?'<button type="button" class="ce-back" data-ce-back aria-label="Back to this hub">‹</button>':''}<h3>${esc(crumbs.at(-1))}</h3><label class="ce-config"><span>Active configuration</span><select data-ce-config${busy?' disabled':''}>${[...new Set([edit.name,...(api.names?.()||[])])].sort((a,b)=>a.localeCompare(b)).map(n=>`<option value="${esc(n)}"${n===edit.name?' selected':''}>${esc(n)}</option>`).join('')}</select></label>${api.pinout?`<button type="button" class="secondary" data-ce-pinout${busy?' disabled':''}>Get pinout</button>`:''}<div class="ce-bar-end">${api.auto?`<button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button>`:''}<button type="button" class="secondary" data-ce-cancel${edit.dirty&&!busy?'':' disabled'}>Cancel</button><button type="button" class="primary" data-ce-save data-draft="${edit.dirty?1:0}"${(edit.dirty||plan?.writes)&&!busy?'':' disabled'}>Save</button></div></div><div class="ce-sub"><p class="ce-trail">${crumbs.map(esc).join('  ›  ')}</p><p class="ce-note" role="status">${esc(told)}</p></div>${ruleNotes(edit).map(t=>`<p class="cal-debug-warn ce-rules" role="note">${esc(t)}</p>`).join('')}<div class="ce-grid"><section class="ce-main">${portsHtml(edit,{roleOf:api.roleOf,portRole:roleOf,unplaced:api.unplaced,check:checkView()})}</section><nav class="ce-hubs" aria-label="Hubs and USB devices">${hubsHtml(edit,!!api.virtual?.())}${usbHtml(edit,usb,{offer:plan?.writes?`<div class="rs-auto" data-auto-offer><span>${esc(offerText(plan))}</span><button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button></div>`:''})}${chassisHtml(edit,api,busy)}${api.extra?.()||''}</nav></div>`;
       const waiting='Wait for the current operation to finish.';
       for(const button of box.querySelectorAll('button:disabled'))if(!button.title)button.title=busy?waiting:
         button.hasAttribute('data-ce-auto')?(api.virtual?.()?'Connect a Control Hub to scan its devices.':waiting):
@@ -318,7 +319,22 @@
       if(d.cePinout!==undefined){note='Drawing the pinout…';render();try{await api.pinout({name:edit.name,config:pinoutConfig(edit),unsaved:edit.dirty,back:()=>box.querySelector('[data-ce-pinout]')?.focus()});note='';}catch(e){note=e.message;}render();return;}
       if(d.ceCancel!==undefined){api.cablesDropped?.(edit.name);const {hub,family,bus}=edit;edit={...load(edit.name,edit.xml,edit.portals),dirty:false,hub,family,bus};note='';render();return;}
       if(d.ceSave!==undefined){let xml;try{if(api.auto)autoApply(edit,api.usb?.());xml=xmlOf(edit);}catch(e){note=e.message;render();return;}busy=true;note=`Saving “${edit.name}”. The robot restarts to use it…`;sessionEnd();api.motorCheck?.end();render();
-        try{await api.save(edit.name,xml);const {hub,family,bus,portals}=edit;edit={...load(edit.name,xml,portals),hub,family,bus};note=api.savedText?.()||'Saved to the robot.';}catch(e){note=e.message;}finally{busy=false;render();}}});
+        const renamed=edit.devices.filter(x=>x.was!==undefined&&x.was!==x.name&&hubOf(x)).map(x=>({x,key:roleOf(x,hubOf(x),edit.hubs)?.now})).filter(r=>r.key),hubs=edit.hubs,names=edit.devices.map(x=>x.name);
+        try{const out=await api.save(edit.name,xml);
+          // Saved under its new name, the device is still the one Setup has on that port: Setup takes the new name.
+          for(const {x,key} of renamed)api.setPortRole?.(x,hubs.find(h=>sameHub(x,h)),hubs,key,names);
+          const {hub,family,bus,portals}=edit;edit={...load(edit.name,xml,portals),hub,family,bus};note=savedNote(out);}catch(e){note=e.message;}finally{busy=false;render();}}});
+    // A name typed and a button pressed straight after: leaving the name takes it as the button goes down, and a redraw then would
+    // take the button from under the pointer, so that press did nothing. Typing makes Save and Cancel ready at once, and nothing
+    // is drawn again while a pointer is held on the editor: it is drawn once the press is over (render).
+    // A save the robot read back but did not restart after (restarted:false) is saved, and used once the robot restarts.
+    const savedNote=out=>out?.restarted===false?'Saved. The robot did not restart, so restart the robot to use it.':api.savedText?.()||'Saved to the robot.';
+    // A device renamed and not saved yet is still, to Setup, the device it was on the robot: its Robot uses it as stays on the port.
+    const roleOf=(d,h,hubs)=>{const r=api.portRole?.(d,h,hubs);return r&&!r.now&&d.was!==undefined&&d.was!==d.name?api.portRole({...d,name:d.was},h,hubs)||r:r;};
+    box.addEventListener('pointerdown',()=>{held=true;},true);for(const e of ['pointerup','pointercancel'])document.addEventListener(e,()=>{held=false;},true);
+    const ready=()=>{if(!busy)for(const b of box.querySelectorAll('[data-ce-save],[data-ce-cancel]')){b.disabled=false;b.removeAttribute('title');}};
+    const drawAfterPress=()=>{if(held){ready();const n=box.querySelector('.ce-note');if(n)n.textContent=note;}render();};
+    box.addEventListener('input',ev=>{const el=ev.target;if(edit&&(el.matches('input.ce-name')||el.dataset?.ceUsbName!==undefined)&&el.value!==el.defaultValue)ready();});
     // A motor's power slider: kept as it moves, with no redraw, so the drag goes on.
     box.addEventListener('input',ev=>{const el=ev.target;if(!edit||el.dataset?.cePower===undefined)return;const h=edit.hubs[edit.hub],x=edit.devices.find(v=>sameHub(v,h)&&v.family==='motor'&&v.port===+el.dataset.cePower);if(!x)return;
       const p=+el.value;powers.set(powerKey(x),p);el.style.setProperty('--fill',fillOf(p));el.nextElementSibling.textContent=`${p} %`;});
@@ -332,13 +348,13 @@
     // One press of Auto-configure, once the student has said about any unsaved edits. withEdits: they go too. Without it the robot gets only what is new, and the edits stay here, still to save.
     // Only hubs and edits take the file written afresh, as Save writes it. Anything less goes in by text.
     async function autoWrite(withEdits){if(!edit)return {ok:false,error:'Connect to the robot first.'};const usb=api.usb?.(),plan=autoPlan(edit,usb),base=withEdits?edit:load(edit.name,edit.xml,edit.portals),added=autoApply(base,usb);let xml;try{xml=withEdits||plan.hubs.length||plan.imus.some(m=>!m.name)?xmlOf(base):autoText(edit.xml,base,plan);}catch(e){note=e.message;render();return {ok:false,error:e.message};}
-      busy=true;note='';sessionEnd();api.motorCheck?.end();render();try{await api.save(edit.name,xml);}catch(e){busy=false;note=e.message;render();return {ok:false,error:e.message};}
+      busy=true;note='';sessionEnd();api.motorCheck?.end();render();let out;try{out=await api.save(edit.name,xml);}catch(e){busy=false;note=e.message;render();return {ok:false,error:e.message};}
       if(withEdits){const {hub,family,bus,portals}=edit;edit={...load(edit.name,xml,portals),hub,family,bus};}else{autoApply(edit,usb);edit.xml=xml;edit.dirty=edited(edit);}
-      busy=false;note='Saved to the robot.';render();return {ok:true,xml,...added};}
+      busy=false;note=savedNote(out);render();return {ok:true,xml,...added};}
     box.addEventListener('change',ev=>{if(!edit)return;const el=ev.target,d=el.dataset,h=edit.hubs[edit.hub],motor=p=>edit.devices.find(v=>sameHub(v,h)&&v.family==='motor'&&v.port===+p);if(el.matches('input.ce-name'))el.defaultValue=el.value;
       if(d.ceTracking!==undefined){api.setTracking?.(el.value);note='';render();return;}
       if(d.ceConfig!==undefined){const name=el.value;el.value=edit.name;api.pick?.(name);return;}
-      if(d.ceUsbName!==undefined){note=renameWebcam(edit,+d.ceUsbName,el.value)||'';render();return;}
+      if(d.ceUsbName!==undefined){note=renameWebcam(edit,+d.ceUsbName,el.value)||'';drawAfterPress();return;}
       if(d.ceGear!==undefined){const x=motor(d.ceGear);if(x){x.gear=el.value||undefined;edit.dirty=true;render();}return;}
       if(d.ceEncoder!==undefined){const x=motor(d.ceEncoder);if(x){x.encoder=el.checked;edit.dirty=true;note=api.setEncoderCable?.(x,h,edit.hubs,el.checked,edit.name)||'';render();}return;}
       if(d.ceEncUse!==undefined){const x=motor(d.ceEncUse);if(x&&api.setEncoderRole){note=api.setEncoderRole(x,h,edit.hubs,el.value)||'';render();}return;}
@@ -347,14 +363,14 @@
       if(d.ceUse!==undefined){const [f,p,b]=d.ceUse.split('|'),x=edit.devices.find(v=>sameHub(v,h)&&v.family===f&&v.port===+p&&(b===''||v.bus===+b));if(!x||!api.setPortRole)return;
         // A device with no name yet takes the name Setup has for what it is. With no robot the configuration is Torque's own,
         // so the port Torque had put that device on comes out of it; on a robot, a name another device has is the team's to change.
-        const item=api.portRole?.(x,h,edit.hubs)?.list.find(r=>r.key===el.value),blank=!String(x.name).trim(),name=String(blank?item?.name||'':x.name).trim(),virt=!!api.virtual?.();
+        const item=roleOf(x,h,edit.hubs)?.list.find(r=>r.key===el.value),blank=!String(x.name).trim(),name=String(blank?item?.name||'':x.name).trim(),virt=!!api.virtual?.();
         const twins=name&&el.value?edit.devices.filter(o=>o!==x&&o.family===x.family&&String(o.name).trim().toLowerCase()===name.toLowerCase()):[];
         if(twins.length&&!virt){note=`Another device here is already named “${name}”. Give this one its own name first.`;render();return;}
         const before=draftOf(edit);if(el.value){if(blank&&name){x.name=name;edit.dirty=true;}for(const o of twins){edit.devices.splice(edit.devices.indexOf(o),1);edit.dirty=true;}}
         // Setup takes it at once; the configuration needs Save only when this changed it too.
         const said=api.setPortRole(x,h,edit.hubs,el.value,[...edit.devices,...edit.webcams,...(edit.limelights||[]),...(edit.outside||[])].map(o=>o.name))||'',changed=draftOf(edit)!==before;
         note=said?`${said} ${changed?virt?'Press Save to keep it in this configuration.':'Press Save to put the name on the robot.':edit.dirty?'Setup has it now.':'Setup has it now. Nothing to save.'}`:'';render();return;}
-      if(d.ceName!==undefined){const [f,p,b]=d.ceName.split('|'),x=edit.devices.find(v=>sameHub(v,h)&&v.family===f&&v.port===+p&&(b===''||v.bus===+b));if(x){x.name=el.value.trim();edit.dirty=true;note='';render();}}});
+      if(d.ceName!==undefined){const [f,p,b]=d.ceName.split('|'),x=edit.devices.find(v=>sameHub(v,h)&&v.family===f&&v.port===+p&&(b===''||v.bus===+b));if(x){if(x.was===undefined)x.was=x.name;x.name=el.value.trim();edit.dirty=true;note='';drawAfterPress();}}});
     // Escape: out of the section being edited (a hub's motors, servos, …) back to the hub, every change kept, as ‹ does; Save
     // still puts them on the robot. A name being typed is taken first. An open device menu closes first (its own Escape), and a
     // dialog keeps its own.
@@ -368,6 +384,6 @@
     return {render,open(name,xml,portals){edit=load(name,xml,portals);encoders(api.cables?.(name));note='';render();},
       // The same configuration read again: its new contents, on the screen the team was on.
       refresh(name,xml,portals){const was=edit?.name===name?edit:null;edit=load(name,xml,portals??was?.portals);encoders(api.cables?.(name));if(was){edit.hub=Math.min(was.hub,Math.max(0,edit.hubs.length-1));edit.family=was.family;edit.bus=was.bus;}render();},
-      encoders(map){if(encoders(map))render();},close(){edit=null;note='';render();},say(text){note=text;render();},showUsb,showI2c,autoWrite,current:()=>edit?.name||null,dirty:()=>!!edit?.dirty,edited:()=>!!edit&&edited(edit),usePortals(p){if(edit)withPortals(edit,p);},plan:()=>edit?autoPlan(edit,api.usb?.()):null};}
+      encoders(map){if(encoders(map))render();},close(){edit=null;note='';render();},say(text){note=text;render();},showUsb,showI2c,autoWrite,current:()=>edit?.name||null,dirty:()=>!!edit?.dirty,edited:()=>!!edit&&edited(edit),usePortals(p){if(!edit)return;if(p)withPortals(edit,p);else edit.connected=null;},plan:()=>edit?autoPlan(edit,api.usb?.()):null};}
   return {create,load,setType,addI2c,addWebcam,renameWebcam,removeWebcam,addLimelight,fixLimelight,removeLimelight,usbRows,usbHtml,autoPlan,autoApply,ruleNotes,edited,withPortals,offerText,xmlOf,pinoutConfig,hubsHtml,familiesHtml,portsHtml,menuTypes,trail};
 });

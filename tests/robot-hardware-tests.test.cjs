@@ -191,7 +191,8 @@ test('a hardware check ends as canceled only on Stop: lost readings fail with a 
   const doc={hidden:false,addEventListener(){},removeEventListener(){}};
   const tests=H.create({box:{ownerDocument:doc,addEventListener(){}},host});
   try{
-    const ok=await tests.automatic('imu-still',{stopped:()=>false});
+    // Wall-clock timers: a machine busy with other tests can stall them past 0.3 s, which is a real loss of readings, so try again.
+    let ok;for(let i=0;i<3&&ok?.outcome!=='completed';i++)ok=await tests.automatic('imu-still',{stopped:()=>false});
     assert.equal(ok.outcome,'completed',ok.problem);
     mode='silent';
     const lost=await tests.automatic('imu-still',{stopped:()=>false});

@@ -157,7 +157,7 @@ public class TorqueDebug extends LinearOpMode {
         b.power = clamp(Double.parseDouble(f[3]), -1, 1); double secs = clamp(Double.parseDouble(f[4]), .02, 2); b.moveBy = Math.abs(Double.parseDouble(f[5])); b.wrap = Double.parseDouble(f[6]); b.id = (int) Double.parseDouble(f[7]);
         endLoop(true, b.index); endBurst(b.index);
         b.startNanos = System.nanoTime(); b.endNanos = b.startNanos + (long) (secs * 1e9); b.last = analogs.get(b.sensorIndex).getVoltage();
-        crTold[b.index] = true; crPower[b.index] = b.power; bursts.add(b);
+        keepRail(crservos.get(b.index)); crTold[b.index] = true; crPower[b.index] = b.power; bursts.add(b);
     }
     void runBursts() {
         long t = System.nanoTime();
@@ -187,6 +187,22 @@ public class TorqueDebug extends LinearOpMode {
     /** IMU turning running here (the U command), or the last one, until another starts or Torque stops everything. */
     volatile TorqueDebugTurn imuTurn;
     TorqueDebugTurn turnRunning() { TorqueDebugTurn t = imuTurn; return t != null && !t.finished && !t.stopped ? t : null; }
+    /** The turn whose powers the loop last put on its drive motors. */
+    TorqueDebugTurn poweredTurn;
+    /** A turn that ended lets go of its drive motors now, not when their power runs out WATCHDOG_MS later. */
+    void releaseTurn(TorqueDebugTurn t) { if (t == null || t.outputsReleased) return; t.outputsReleased = true; for (int m : t.motors) motorPower[m] = 0; }
+    /** Once a loop: the running turn's power on its drive motors. A stall cut or a lost owner stops any turn, hand-started or automatic. */
+    void runTurn(long now) {
+        TorqueDebugTurn tt = turnRunning();
+        if (poweredTurn != null && poweredTurn != tt) { releaseTurn(poweredTurn); poweredTurn = null; }
+        if (tt == null) return;
+        // alive() already gives a hand-started turn its 2.5 s grace, so this ends only what its own thread would end a step later.
+        for (int i : tt.motors) if (motorCut[i] || !tt.alive()) { tt.stop(); if (motorCut[i]) tt.state = TorqueDebugTurn.CUT; }
+        if (tt.stopped) { releaseTurn(tt); return; }
+        poweredTurn = tt;
+        boolean fresh = connected && System.currentTimeMillis() - heard <= WATCHDOG_MS;
+        for (int j = 0; j < tt.motors.length; j++) { int i = tt.motors[j]; motorPower[i] = fresh ? clamp(tt.powers[j] * tt.powerNow, -1, 1) : 0; motorAt[i] = now; }
+    }
     volatile double loopMsNow = 20;
 
     // ---- one webcam of the configuration's at a time, the first until told otherwise (W): its picture goes to the Driver Station's Camera Stream
@@ -281,12 +297,6 @@ public class TorqueDebug extends LinearOpMode {
             while (opModeIsActive()) {
                 for (LynxModule hub : hubs) hub.clearBulkCache();
                 long now = System.currentTimeMillis();
-                TorqueDebugTurn oldTurn = imuTurn;
-                if (oldTurn != null && oldTurn.automatic && !oldTurn.outputsReleased &&
-                        (oldTurn.finished || oldTurn.stopped || !oldTurn.alive())) {
-                    for (int m : oldTurn.motors) motorPower[m] = 0;
-                    oldTurn.outputsReleased = true;
-                }
                 while (true) {
                     Socket owner = client;
                     String line = commands.poll();
@@ -304,11 +314,8 @@ public class TorqueDebug extends LinearOpMode {
                 // A power Deck stopped repeating has expired (a slider let go without its 0 arriving).
                 for (int i = 0; i < motors.size(); i++) if (now - motorAt[i] > WATCHDOG_MS && loopOn(false, i) == null) motorPower[i] = 0;
                 for (int i = 0; i < crservos.size(); i++) if (now - crAt[i] > WATCHDOG_MS && loopOn(true, i) == null && burstOn(i) == null) crPower[i] = 0;
-                runLoop(); runBursts(); runChassisPulse(now);
+                runLoop(); runBursts(); runChassisPulse(now); runTurn(now);
                 TorqueDebugTurn tt = turnRunning();
-                boolean fresh = connected && System.currentTimeMillis() - heard <= WATCHDOG_MS;
-                if (tt != null && tt.automatic) for (int i : tt.motors) if (motorCut[i] || !tt.alive()) tt.stop();
-                if (tt != null) for (int j = 0; j < tt.motors.length; j++) { int i = tt.motors[j]; motorPower[i] = fresh && !tt.stopped ? clamp(tt.powers[j] * tt.powerNow, -1, 1) : 0; motorAt[i] = now; }
                 for (int i = 0; i < motors.size(); i++) motors.get(i).setPower(motorCut[i] ? 0 : motorPower[i]);
                 for (int i = 0; i < crservos.size(); i++) {
                     CRServo c = crservos.get(i);
@@ -347,6 +354,8 @@ public class TorqueDebug extends LinearOpMode {
             for (int i = 0; i < lights.size(); i++) if (lightSent[i]) setLight(i, false);
             closePortal();
             close();
+            // The servo power port goes off with the op mode: nothing else turns it off.
+            dropRails();
         }
     }
 
@@ -385,18 +394,18 @@ public class TorqueDebug extends LinearOpMode {
             switch (f[0]) {
                 case "P": break;
                 case "A": startChassisPulse(f, owner); break;
-                case "M": { int i = motorNames.indexOf(f[1]); if (i >= 0) { TorqueDebugTurn t = turnRunning(); if (t != null) for (int j : t.motors) if (j == i) t.stop(); endLoop(false, i); motorPower[i] = clamp(Double.parseDouble(f[2]), -1, 1); motorAt[i] = System.currentTimeMillis(); motorCut[i] = false; motorOverSince[i] = 0; } break; }
+                case "M": { int i = motorNames.indexOf(f[1]); if (i >= 0) { TorqueDebugTurn t = turnRunning(); if (t != null) for (int j : t.motors) if (j == i) { t.stop(); releaseTurn(t); } endLoop(false, i); motorPower[i] = clamp(Double.parseDouble(f[2]), -1, 1); motorAt[i] = System.currentTimeMillis(); motorCut[i] = false; motorOverSince[i] = 0; } break; }
                 case "B": startBurst(f); break;
-                case "C": { int i = crNames.indexOf(f[1]); if (i >= 0) { endLoop(true, i); endBurst(i); crPower[i] = clamp(Double.parseDouble(f[2]), -1, 1); crAt[i] = System.currentTimeMillis(); crTold[i] = true; } break; }
-                case "S": { int i = servoNames.indexOf(f[1]); if (i >= 0) { servoPos[i] = clamp(Double.parseDouble(f[2]), 0, 1); servoOn[i] = true; } break; }
-                case "E": { int i = servoNames.indexOf(f[1]); if (i >= 0) servoOn[i] = "1".equals(f[2]) && !Double.isNaN(servoPos[i]); break; }
+                case "C": { int i = crNames.indexOf(f[1]); if (i >= 0) { keepRail(crservos.get(i)); endLoop(true, i); endBurst(i); crPower[i] = clamp(Double.parseDouble(f[2]), -1, 1); crAt[i] = System.currentTimeMillis(); crTold[i] = true; } break; }
+                case "S": { int i = servoNames.indexOf(f[1]); if (i >= 0) { keepRail(servos.get(i)); servoPos[i] = clamp(Double.parseDouble(f[2]), 0, 1); servoOn[i] = true; } break; }
+                case "E": { int i = servoNames.indexOf(f[1]); if (i >= 0) keepRail(servos.get(i)); if (i >= 0) servoOn[i] = "1".equals(f[2]) && !Double.isNaN(servoPos[i]); break; }
                 case "L": { int i = servoNames.indexOf(f[1]); if (i >= 0) servoLatched[i] = "1".equals(f[2]); break; }
                 case "R": { int i = motorNames.indexOf(f[1]); if (i >= 0) { DcMotorEx m = motors.get(i); m.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER); m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER); } break; }
                 case "G": { int i = lightNames.indexOf(f[1]); if (i >= 0) lightOn[i] = "1".equals(f[2]); break; }
                 case "Q": startLoop(f); break;
                 case "U": startTurn(f, owner); break;
                 case "T": if (loop != null) { loop.target = Double.parseDouble(f[1]); loop.integral = 0; loop.from = Double.NaN; loop.wait = 0; loop.fire = 0; loop.rest = false; } break;
-                case "X": stopOutputs(false); break;
+                case "X": stopOutputs(false); dropRails(); break;
                 case "V": case "D": case "K": case "W": cameraCommands.add(f); break;
                 default: break;
             }
@@ -519,7 +528,8 @@ public class TorqueDebug extends LinearOpMode {
 
     /** The U command: an IMU turning, on its own thread. One that cannot start says why in its state. */
     void startTurn(String[] f, Socket owner) {
-        TorqueDebugTurn old = imuTurn; if (old != null) old.stop();
+        // The turn it replaces lets go of its motors now, even when this one is refused below.
+        TorqueDebugTurn old = imuTurn; if (old != null) { old.stop(); releaseTurn(old); }
         boolean targetTest = "angles-auto".equals(f[1]);
         boolean automatic = targetTest || "tune-auto".equals(f[1]);
         String job = "tune-auto".equals(f[1]) ? "tune" : f[1];
@@ -535,6 +545,8 @@ public class TorqueDebug extends LinearOpMode {
         for (int i = 12; i + 1 < end; i += 2) { int m = motorNames.indexOf(f[i]); if (m < 0) missing = f[i]; else { drive.add(m); powers.add(clamp(Double.parseDouble(f[i + 1]), -1, 1)); } }
         final String[] mnt = mount.split(":");
         TorqueDebugTurnHub robot = new TorqueDebugTurnHub(this, device, pin, drive, mnt);
+        // Every turn belongs to the connection that started it: a new one never picks up a turn it did not start.
+        robot.owner = owner;
         TorqueDebugTurn t = new TorqueDebugTurn(robot, job, id, tol);
         t.pinpoint = pin; t.most = clamp(extra, 0.5, 1); t.automatic = automatic;
         t.top = clamp(Double.parseDouble(f[4]), 0.1, 1); t.least = clamp(Double.parseDouble(f[5]), 0.02, 0.3); t.slowFrom = clamp(Double.parseDouble(f[6]), 10, 180);
@@ -558,7 +570,7 @@ public class TorqueDebug extends LinearOpMode {
             for (int m : t.motors) if (motorCut[m] || motorPower[m] != 0 || loopOn(false, m) != null) {
                 t.state = "problem: A drive motor is busy or stopped by the current limit."; t.finished = true; return;
             }
-            robot.automatic = true; robot.owner = owner; robot.sensorIndex = k;
+            robot.automatic = true; robot.sensorIndex = k;
         }
         t.after = old == null ? null : old.thread;
         Thread run = new Thread(t, "Torque IMU turning"); run.setDaemon(true); t.thread = run; run.start();
@@ -592,7 +604,7 @@ public class TorqueDebug extends LinearOpMode {
             l.vP = Math.abs(Double.parseDouble(f[19])); l.vN = Math.abs(Double.parseDouble(f[20])); l.slope = Math.max(1e-6, Math.abs(Double.parseDouble(f[21]))); l.vmax = Math.abs(Double.parseDouble(f[22]));
             l.zone = Math.abs(Double.parseDouble(f[23])); l.rP = Math.max(1e-6, Math.abs(Double.parseDouble(f[24]))); l.rN = Math.max(1e-6, Math.abs(Double.parseDouble(f[25]))); l.still = Math.abs(Double.parseDouble(f[26])); l.lag = Math.abs(Double.parseDouble(f[27])); l.ease = Math.abs(Double.parseDouble(f[28]));
         }
-        if (l.cr) { crTold[l.index] = true; endBurst(l.index); } else { motorCut[l.index] = false; motorOverSince[l.index] = 0; }
+        if (l.cr) { keepRail(crservos.get(l.index)); crTold[l.index] = true; endBurst(l.index); } else { motorCut[l.index] = false; motorOverSince[l.index] = 0; }
         endLoop(l.cr, l.index);
         double[] learned = l.steer ? steerLearned.get(l.actuator) : null;
         if (learned != null) { l.gainP = learned[0]; l.gainN = learned[1]; }
@@ -721,7 +733,7 @@ public class TorqueDebug extends LinearOpMode {
 
     void stopOutputs(boolean all) {
         loop = null; loops.clear(); bursts.clear();
-        TorqueDebugTurn t = imuTurn; if (t != null) t.stop();
+        TorqueDebugTurn t = imuTurn; if (t != null) { t.stop(); releaseTurn(t); }
         if (chassisPulse != null) chassisPulse.finish("Stopped.");
         java.util.Arrays.fill(motorPower, 0);
         java.util.Arrays.fill(crPower, 0);
@@ -1128,8 +1140,12 @@ public class TorqueDebug extends LinearOpMode {
      * An Axon's analog position comes from the servo's own board, so with that power off its analog wire reads nothing. Every servo
      * here is let go (no PWM) when nothing drives it, so each hub with a servo keeps PWM on one port no servo is configured on: a
      * 1500 µs pulse to an empty port, which keeps the power on. An Axon whose Lose PPM is Release then turns by hand and still reads.
+     * Here the port is only chosen (railPort); its pulse starts with the first S, E, C, B or Q line for a servo on that hub (E above all: a servo let go is what it is for) (keepRail), so
+     * nothing moves before START or before Torque drives a servo, and X stops it (dropRails).
      */
-    void keepServoPower() throws InterruptedException {
+    final Map<LynxModule, Integer> railPort = new HashMap<>();
+    final List<LynxModule> railOn = new ArrayList<>();
+    void keepServoPower() {
         Map<LynxModule, boolean[]> used = new HashMap<>();
         List<HardwareDevice> all = new ArrayList<>(servos); all.addAll(crservos);
         for (HardwareDevice d : all) {
@@ -1143,15 +1159,30 @@ public class TorqueDebug extends LinearOpMode {
         for (Map.Entry<LynxModule, boolean[]> e : used.entrySet()) {
             for (int ch = 5; ch >= 0; ch--) {
                 if (e.getValue()[ch]) continue;
-                try {
-                    new LynxSetServoConfigurationCommand(e.getKey(), ch, 20000).send();
-                    new LynxSetServoPulseWidthCommand(e.getKey(), ch, 1500).send();
-                    new LynxSetServoEnableCommand(e.getKey(), ch, true).send();
-                    railKept.add(e.getKey().getModuleAddress());
-                } catch (LynxNackException | RuntimeException ignored) { }
+                railPort.put(e.getKey(), ch); railKept.add(e.getKey().getModuleAddress());
                 break;
             }
         }
+    }
+    /** The servo power of the hub this servo is on, kept from now on (see keepServoPower). */
+    void keepRail(HardwareDevice d) {
+        LynxModule hub = moduleOf(d instanceof Servo ? ((Servo) d).getController() : ((CRServo) d).getController());
+        Integer ch = hub == null ? null : railPort.get(hub);
+        if (ch == null || railOn.contains(hub)) return;
+        railOn.add(hub);
+        try {
+            new LynxSetServoConfigurationCommand(hub, ch, 20000).send();
+            new LynxSetServoPulseWidthCommand(hub, ch, 1500).send();
+            new LynxSetServoEnableCommand(hub, ch, true).send();
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); } catch (LynxNackException | RuntimeException ignored) { }
+    }
+    /** Every kept port's pulse off. */
+    void dropRails() {
+        for (LynxModule hub : railOn) {
+            try { new LynxSetServoEnableCommand(hub, railPort.get(hub), false).send(); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); } catch (LynxNackException | RuntimeException ignored) { }
+        }
+        railOn.clear();
     }
 
     int servoHubs() {
@@ -1349,6 +1380,12 @@ final class TorqueDebugTurn implements Runnable {
     boolean automatic, outputsReleased;
     /** What a job says when a turn ran away, as the page shows it. */
     static final String RUNAWAY = "problem: The robot turned away from where it was asked to go, so Torque stopped it. Its left and right drive motors may be swapped in Setup → Configure, or its heading may count a left turn as a right one. See IMU tuning in Calibrate → Mechanisms.";
+    /** What IMU tuning says when the wheels turned and the heading did not move at all. */
+    static final String FROZEN = "The wheels turned but the heading did not move at all, so Torque stopped before trying more power. If the robot is up on a stand, put it on the floor. Otherwise check the IMU or Pinpoint chosen in Setup → Configure, then watch its heading in Setup → Debug while you turn the robot by hand.";
+    /** What a turn says when a drive motor's stall cut stopped it. */
+    static final String CUT = "problem: A drive motor drew too much current, so Torque stopped the turn. Check that the wheels turn freely and nothing is caught in them, then run it again.";
+    /** What a check or turn test says when a turn's heading did not change. */
+    static final String BLIND = "problem: The heading did not change while it turned, so it stopped. Check the IMU in Calibrate → Electronics, and that the wheels can turn the robot.";
     /** Its thread, and the one before it, which has to finish (and let the IMU go) before this one sets it up. */
     Thread thread, after;
     volatile String state = "starting", result;
@@ -1404,7 +1441,7 @@ final class TorqueDebugTurn implements Runnable {
     /** How old a heading is by the time the power it decides reaches the wheels, here: the read, and the op mode's loop. */
     double lagHere() { return (readMs + 0.5 * robot.loopMs() + 5) / 1000.0; }
 
-    void say(String now) { state = now; }
+    void say(String now) { if (!stopped) state = now; }
 
     /** Waits until it has stopped turning (or two seconds). */
     void rest() throws InterruptedException { rest(null); }
@@ -1466,8 +1503,11 @@ final class TorqueDebugTurn implements Runnable {
             robot.setUp(); if ("check".equals(job)) check(); else if ("test".equals(job)) test(); else if ("watch".equals(job)) watch();
             else if ("angles-auto".equals(job)) relativeTurns(); else tune(); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        // Thrown only with words for the student (a dead IMU at setUp, or an automatic turn's stop): said as they are, for every job.
+        // A turn stopped with its own problem (a stall cut) keeps saying that, not the stop it then ran into.
+        catch (IllegalStateException e) { result = null; if (!(stopped && state.startsWith("problem:"))) state = "problem: " + e.getMessage(); }
         catch (RuntimeException e) {
-            if (automatic) { result = null; state = "problem: " + e.getMessage(); }
+            if (automatic) { result = null; if (!(stopped && state.startsWith("problem:"))) state = "problem: " + e.getMessage(); }
             else if (result == null) finish(false, 0, "It stopped: " + e.getClass().getSimpleName());
         }
         finally { power(0); try { robot.tearDown(); } catch (RuntimeException ignored) { } if (result == null && !state.startsWith("problem:")) state = stopped ? "stopped" : "ended"; finished = true; }
@@ -1511,6 +1551,8 @@ final class TorqueDebugTurn implements Runnable {
             say(names[i]);
             double[] r = turnTo(base + offsets[i]);
             if (runaway) { power(0); state = RUNAWAY; return; }
+            // A heading that never moved would have the next quarter turn spin on blind, as test() already stops.
+            if (blind) { power(0); state = BLIND; return; }
             rows.add(String.format(java.util.Locale.US, "%s: %.1f° off, %.1f° past, %.2f s", names[i], r[0], r[1], r[2]));
             if (turns.length() > 0) turns.append(',');
             turns.append(String.format(java.util.Locale.US, "{\"target\":%.0f,\"off\":%.2f,\"over\":%.2f,\"seconds\":%.2f}", offsets[i], r[0], r[1], r[2]));
@@ -1530,7 +1572,7 @@ final class TorqueDebugTurn implements Runnable {
             say(String.format(java.util.Locale.US, "Turning to %.0f°", a));
             double[] r = turnTo(a);
             if (runaway) { power(0); state = RUNAWAY; return; }
-            if (blind) { power(0); state = "problem: The heading did not change while it turned, so it stopped. Check the IMU in Calibrate → Electronics, and that the wheels can turn the robot."; return; }
+            if (blind) { power(0); state = BLIND; return; }
             rows.add(String.format(java.util.Locale.US, "%.0f°: %.1f° off, %.1f° past, %.2f s", a, r[0], r[1], r[2]));
             if (turns.length() > 0) turns.append(',');
             turns.append(String.format(java.util.Locale.US, "{\"target\":%.0f,\"off\":%.2f,\"over\":%.2f,\"seconds\":%.2f}", a, r[0], r[1], r[2]));
@@ -1550,7 +1592,7 @@ final class TorqueDebugTurn implements Runnable {
 
         // Which way the heading counts: a turn to the left has to count up.
         say("Which way the heading counts");
-        double t0, probeTurn = 0;
+        double t0, probeTurn = 0, h0 = heading, w0 = robot.travel();
         for (int percent = 30; percent <= 100; percent += percent < 70 ? 10 : 5) {
             say("Checking turn direction at " + percent + "%");
             double before = read();
@@ -1561,6 +1603,9 @@ final class TorqueDebugTurn implements Runnable {
             if (!alive()) return;
             probeTurn = heading - before;
             if (Math.abs(probeTurn) >= 3) break;
+            // Wheels that turned under a heading that never moved: a frozen sensor, and every power above this would spin the robot unchecked.
+            // shortcut: 100 ticks is a few degrees of wheel on any drive motor's encoder; unplugged encoders read 0, so then it climbs to 100% as before.
+            if (percent >= 50 && Math.abs(heading - h0) < 0.5 && robot.travel() - w0 > 100) { finish(false, 0, FROZEN); return; }
         }
         if (Math.abs(probeTurn) < 3) { finish(false, 0, "The heading did not change by 3° in a turn pulse, even at 100% power. Check that the wheels turn freely and watch the heading in Setup → Debug while turning the robot by hand."); return; }
         boolean backwards = probeTurn < 0;
@@ -1647,16 +1692,19 @@ final class TorqueDebugTurn implements Runnable {
 }
 
 /** What an IMU turning turns: the robot as TorqueDebug gives it (TorqueDebugTurnHub), or a simulated one in a test. heading(): degrees, left positive, as the sensor counts it (wrapping at ±180 is fine). */
-interface TorqueDebugTurnRobot { double heading(); void power(double turn); boolean alive(); void pause(long ms) throws InterruptedException; double seconds(); double loopMs(); void setUp(); void tearDown(); }
+interface TorqueDebugTurnRobot { double heading(); void power(double turn); boolean alive(); void pause(long ms) throws InterruptedException; double seconds(); double loopMs(); void setUp(); void tearDown();
+    /** How far the drive wheels have turned since setUp, in encoder ticks on average; NaN when it cannot tell. */
+    default double travel() { return Double.NaN; } }
 
 /** The real robot for an IMU turning: its heading sensor, read here; the op mode's loop puts the turn power on the drive motors. */
 final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
     final TorqueDebug debug; final HardwareDevice device; final boolean pin; final List<Integer> drive; final String[] mount;
     final DcMotor.ZeroPowerBehavior[] before;
+    final int[] from;
     boolean automatic;
     Socket owner;
     int sensorIndex;
-    TorqueDebugTurnHub(TorqueDebug debug, HardwareDevice device, boolean pin, List<Integer> drive, String[] mount) { this.debug = debug; this.device = device; this.pin = pin; this.drive = drive; this.mount = mount; before = new DcMotor.ZeroPowerBehavior[drive.size()]; }
+    TorqueDebugTurnHub(TorqueDebug debug, HardwareDevice device, boolean pin, List<Integer> drive, String[] mount) { this.debug = debug; this.device = device; this.pin = pin; this.drive = drive; this.mount = mount; before = new DcMotor.ZeroPowerBehavior[drive.size()]; from = new int[drive.size()]; }
     public double heading() {
         if (automatic && (!alive() || debug.i2cOn[sensorIndex] == 0)) return Double.NaN;
         if (pin) { GoBildaPinpointDriver p = (GoBildaPinpointDriver) device; p.update(); return p.getHeading(AngleUnit.DEGREES); }
@@ -1671,7 +1719,7 @@ final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
         return y.getYaw(AngleUnit.DEGREES);
     }
     public void power(double turn) { }
-    public boolean alive() { return debug.running && debug.connected && (!automatic || owner == debug.client) && System.currentTimeMillis() - debug.heard < (automatic ? TorqueDebug.WATCHDOG_MS : 2500) && !debug.isStopRequested(); }
+    public boolean alive() { return debug.running && debug.connected && owner == debug.client && System.currentTimeMillis() - debug.heard < (automatic ? TorqueDebug.WATCHDOG_MS : 2500) && !debug.isStopRequested(); }
     public void pause(long ms) throws InterruptedException { Thread.sleep(ms); }
     public double seconds() { return System.nanoTime() / 1e9; }
     public double loopMs() { return debug.loopMsNow; }
@@ -1679,7 +1727,17 @@ final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
         // It turns the way the robot's own code does: braking at zero power, the IMU told how the hub really sits.
         for (int j = 0; j < drive.size(); j++) { DcMotorEx m = debug.motors.get(drive.get(j)); before[j] = m.getZeroPowerBehavior(); m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE); }
         if (!pin) TorqueDebug.mountImu((IMU) device, mount);
+        // A dead IMU (the SDK never started it) gives no orientation and a yaw that never moves: a turn by it would spin unchecked.
+        // A moment after it is set up (or a turn before let it go) it may not have one yet, so it gets a second.
+        for (int i = 0; !pin && orientation() == null; i++) {
+            if (i >= 50) throw new IllegalStateException("The IMU gives no reading, so Torque did not turn the robot. Check that the IMU chosen in Setup → Configure is the chip this Control Hub has, then save the configuration.");
+            try { Thread.sleep(20); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException("Stopped."); }
+        }
+        for (int j = 0; j < drive.size(); j++) from[j] = debug.motors.get(drive.get(j)).getCurrentPosition();
     }
+    double[] orientation() { try { return TorqueDebug.unitQ(((IMU) device).getRobotOrientationAsQuaternion()); } catch (RuntimeException e) { return null; } }
+    /** How far the drive wheels have turned since setUp, in encoder ticks on average. */
+    public double travel() { double s = 0; for (int j = 0; j < drive.size(); j++) s += Math.abs(debug.motors.get(drive.get(j)).getCurrentPosition() - from[j]); return drive.isEmpty() ? Double.NaN : s / drive.size(); }
     public void tearDown() {
         for (int j = 0; j < drive.size(); j++) if (before[j] != null) debug.motors.get(drive.get(j)).setZeroPowerBehavior(before[j]);
         if (!pin) TorqueDebug.mountImu((IMU) device, new String[]{"L", "UP", "FORWARD"});

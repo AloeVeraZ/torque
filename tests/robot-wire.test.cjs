@@ -109,3 +109,19 @@ test('a link that closes mid-session ends it at once with the reason',async t=>{
     await assert.rejects(W.scanDevices(c,{live:[]}),want);assert.ok(Date.now()-began<3000,`at once, not after the 20 s wait (${Date.now()-began} ms)`);
   }
 });
+
+// The robot saved it and made it active, but its answer to the save never came within the wait: read back, that is a save.
+// The same silence over a file that did not change is still not called saved.
+test('a save whose answer is lost but that the robot has is saved; one it does not have still fails',async t=>{
+  const c=carrier('wifi',{lose:(p,from)=>from==='rc'&&p.acknowledged&&p.name==='CMD_SAVE_CONFIGURATION'});t.after(()=>c.stop());
+  assert.deepEqual(await W.writeConfiguration(c,{name:'spare',xml:CONFIG_XML},{timeout:1500,restart:false}),{name:'spare',devices:10,restarted:false});
+  const xml=CONFIG_XML.replace(/name="([a-z]\w*)"/i,'name="$1two"');
+  assert.deepEqual(await W.writeConfiguration(c,{name:'competition',xml,replace:true},{timeout:1500,restart:false}),{name:'competition',devices:10,restarted:false});
+  const d=carrier('wifi',{lose:(p,from)=>from==='ds'&&command(p,'CMD_SAVE_CONFIGURATION')});t.after(()=>d.stop());
+  await assert.rejects(W.writeConfiguration(d,{name:'competition',xml:CONFIG_XML,replace:true},{timeout:1500,restart:false}),/did not answer while saving “competition”\. Your changes are still here/);
+});
+
+test('a request the robot never answers is said in plain words, with the command kept for logs',async t=>{
+  const c=carrier('wifi',{lose:(p,from)=>from==='rc'&&p.name==='CMD_REQUEST_PARTICULAR_CONFIGURATION_RESP'});t.after(()=>c.stop());
+  await W.session(c,async({ask})=>{await assert.rejects(ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify({name:'competition'}),500),e=>e.command==='CMD_REQUEST_PARTICULAR_CONFIGURATION_RESP'&&/^The robot did not answer while Torque read the configuration “competition”\. Check that the robot is on/.test(e.message)&&!/CMD_/.test(e.message));});
+});

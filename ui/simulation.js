@@ -81,7 +81,7 @@ public class MyAuto implements DeckAutonomous {
   const newId=()=>'f'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const layout=(game,name)=>({id:newId(),name,field:game,alliance:'red',width:144,height:144,elements:true,start:null,zones:[],pins:[],clearance:2,style:'sharp',rotate:true,route:null,tested:null});
   function defaults(){const layouts=[layout('biobuzz','BIOBUZZ')];
-    return {version:2,setupId:newId(),setupName:'Setup 1',setups:[],controller:'ftc',imuSource:'hub',ftcSensors:null,motionSensors:null,timing:window.DeckTimed.settings(),orientations:{},hitboxes:false,setupDone:false,robot:{...ROBOT},sensors:{localization:'encoders'},tuning:{maxPathSpeed:.8},practice:{mode:'autonomous',autoSeconds:30,transitionSeconds:8,teleopSeconds:120},program:{kind:'route',name:'',source:EXAMPLE},model:null,view:'2d',mechanisms:window.DeckMechanisms.sanitize({}),kinematics:window.DeckKinematics.sanitize({}),layouts,active:layouts[0].id,export:{packageName:'org.firstinspires.ftc.teamcode',className:'PlannedRoute',keep:false}};}
+    return {version:2,setupId:newId(),setupName:'Setup 1',setups:[],controller:'ftc',imuSource:'hub',ftcSensors:null,motionSensors:null,timing:window.DeckTimed.settings(),orientations:{},hitboxes:false,setupDone:false,robot:{...ROBOT},sensors:{localization:'encoders'},tuning:{maxPathSpeed:.8},practice:{mode:'autonomous',autoSeconds:30,transitionSeconds:8,teleopSeconds:120},program:{kind:'route',name:'',source:EXAMPLE},model:null,view:'2d',mechanisms:window.DeckMechanisms.sanitize({}),kinematics:window.DeckKinematics.sanitize({}),calibration:window.DeckTune.sanitize({}),layouts,active:layouts[0].id,export:{packageName:'org.firstinspires.ftc.teamcode',className:'PlannedRoute',keep:false}};}
   function cleanLayout(raw){
     // Last season's DECODE layouts are no longer offered; their zones and pins stay, on an empty field.
     const l=layout(Object.hasOwn(GAMES,raw?.field)?raw.field:'empty',(String(raw?.name||'Field')+(raw?.field==='decode'?' (was DECODE)':'')).slice(0,40));if(typeof raw?.id==='string'&&/^[\w-]{1,40}$/.test(raw.id))l.id=raw.id;
@@ -274,13 +274,16 @@ public class MyAuto implements DeckAutonomous {
   function keepImuSource(){const sources=imuSources();if(!Object.hasOwn(sources,project.imuSource))project.imuSource=Object.keys(sources)[0];}
   // Everything in a setup (fields with their plans, robot, mechanisms, controller, program and run settings) is saved together.
   // An idle tab writes only what changed in it, so its stale copy never lands over another tab's newer save (the Update reload).
-  let written='';
+  // In browser storage it starts as what this tab read, so a save after another tab's (two tabs on one library) stops instead of writing over it.
+  let written=browserStore?savedProject??'':'';
   function save(){const note=$('#sim-saved');queueMicrotask(kitCadChanged);recordPlan();keepImuSource();recordRobot();if(project.model)project.needsCad=false;
     try{const entry={id:project.setupId,name:project.setupName,data:snapshot()},i=project.setups.findIndex(s=>s.id===entry.id);if(i<0)project.setups.push(entry);else project.setups[i]=entry;
       if(webBuild&&entry.id===starterSlot)entry.data.demoBuild=webBuild;
       if(unreadable)throw Error('Autosave paused. The original project could not be read.');
       // A store can drop a write without throwing (a linked folder while it is being archived), so only what it holds counts as written.
-      const text=JSON.stringify(project);if(text!==written){robotStore.setItem(KEY,text);written=robotStore.getItem(KEY)===text?text:'';}
+      const text=JSON.stringify(project);if(text!==written){
+        if(browserStore&&(robotStore.getItem(KEY)??'')!==written)throw Object.assign(Error('Another Torque tab changed the robots saved in this browser. Reload this tab to see them.'),{name:'TorqueOtherTab'});
+        robotStore.setItem(KEY,text);written=robotStore.getItem(KEY)===text?text:'';}
       if(browserStore)window.TorqueStorageUI.projectError(null);
       if(note)delete note.dataset.folder;
       if(note&&fileSaveNotes.has(project.setupId)){const state=fileSaveNotes.get(project.setupId);note.textContent=state.message;note.classList.toggle('failed',state.failed);}
@@ -391,7 +394,7 @@ public class MyAuto implements DeckAutonomous {
           <span class="sim-mech-label">Gear train</span><div id="mech-gears"></div><button type="button" class="secondary" id="mech-gear-add">+ Add a gear pair</button></div></section>
         <div id="mech-parts"></div>
         
-        <p id="mech-empty" class="hint sim-mech-empty" hidden>${chassisOnly()?'Set up the chassis here, or import CAD in Setup → Robot.':'Add a mechanism or import CAD in Setup → Robot.'}</p>
+        <p id="mech-empty" class="hint sim-mech-empty" hidden>${chassisOnly()?'Set up the chassis here, or press Import CAD… in Setup → Robot.':'Press + Add mechanism under Your robot, or press Import CAD… in Setup → Robot.'}</p>
         <section id="mech-preloads"><h3>Preloads</h3><p class="hint">BIOBUZZ robots hold up to 4 pieces in total and start with up to 4 pollen.</p>
         <div class="start-xy"><div><label for="mech-cap-pollen">Pollen capacity</label><input id="mech-cap-pollen" type="number" min="0" max="4" step="1"></div><div><label for="mech-cap-nectar">Nectar capacity</label><input id="mech-cap-nectar" type="number" min="0" max="4" step="1"></div></div>
         <p id="mech-nectar-note" class="hint"></p>
@@ -2499,13 +2502,18 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // A read without the hub's name (USB before the Robot Controller app answers, or Wi-Fi without it) never claims the hub, nor decides a match that found no owner.
   const hubFull=read=>!!read?.deviceName&&!read.active?.guessed;
   const hubKeys=read=>{const name=typeof read?.deviceName==='string'?read.deviceName.trim():'';return [typeof read?.serial==='string'&&read.serial&&read.serial!=='(embedded)'?'s:'+read.serial:'',name&&name!=='FTC-robot'?'n:'+name:''].filter(k=>k&&k.length<=90);};
-  const hubOwner=keys=>!keys.length||keys.some(k=>(project.hubs||[]).includes(k))?null:project.setups.find(s=>s.id!==project.setupId&&s.data?.controller!=='motionmodule'&&keys.some(k=>Array.isArray(s.data?.hubs)&&s.data.hubs.includes(k)))||null;
+  // A team's hubs often share a name, so a serial some robot knows decides alone; the name counts only when no robot knows the serial.
+  const hubSeen=k=>(project.hubs||[]).includes(k)||project.setups.some(s=>Array.isArray(s.data?.hubs)&&s.data.hubs.includes(k));
+  const hubId=keys=>keys[0]?.startsWith('s:')?hubSeen(keys[0])?[keys[0]]:keys.slice(1):keys;
+  const hubOwner=all=>{const keys=hubId(all);return !keys.length||keys.some(k=>(project.hubs||[]).includes(k))?null:project.setups.find(s=>s.id!==project.setupId&&s.data?.controller!=='motionmodule'&&keys.some(k=>Array.isArray(s.data?.hubs)&&s.data.hubs.includes(k)))||null;};
   // Never switch under unsaved Configure edits (no dialog) or while something is using the robot.
   const hubSwitchHeld=()=>!!(configEditor?.edited?.()||hubRobotBusy()||tunerActive()||calLease||checking?.running||hubTest||autoBusy||chassisCal?.busy?.());
   // One robot per hub: the robot this read went into claims it, and every other robot lets it go.
   function hubOwn(read){const keys=hubKeys(read);if(!keys.length||!hubFull(read)||!(setupShown||calibrating)||hubMatch?.id!==setupRobot?.id||!hubMatch.own)return;
     const mine=[...keys,...(project.hubs||[]).filter(k=>!keys.includes(k))].slice(0,10);let changed=mine.join()!==(project.hubs||[]).join();project.hubs=mine;
-    for(const s of project.setups)if(s.id!==project.setupId&&Array.isArray(s.data?.hubs)&&s.data.hubs.some(k=>keys.includes(k))){s.data.hubs=s.data.hubs.filter(k=>!keys.includes(k));changed=true;}
+    // The name goes too, unless that robot has another hub's serial: then the name is that other hub's as well.
+    const ser=keys.find(k=>k.startsWith('s:')),gone=(k,hubs)=>keys.includes(k)&&(k===ser||!ser||!hubs.some(x=>x.startsWith('s:')&&x!==ser));
+    for(const s of project.setups)if(s.id!==project.setupId&&Array.isArray(s.data?.hubs)&&s.data.hubs.some(k=>gone(k,s.data.hubs))){const hubs=s.data.hubs;s.data.hubs=hubs.filter(k=>!gone(k,hubs));changed=true;}
     if(changed)save();}
   async function hubSwitch(){const h=hubKept;if(!h)return;
     if(h.connId===setupConn?.id&&!setupBusy&&!hubSwitchHeld())await hubOpen(h.to);
@@ -2648,8 +2656,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // One press that changes something on the robot, in its turn, then the robot read again. What must not happen unless the robot took it, such as closing a draft, goes at the end of task.
   // Throws what went wrong, in words for the student, and HUB_UNPLUGGED if the hub left meanwhile.
   async function setupDo(task){if(!setupConn)throw Error(HUB_UNPLUGGED);const gen=setupGen;setupPress++;setupRender();while(setupBusy)await setupIdle();setupPress--;if(gen!==setupGen||!setupConn){setupRender();throw Error(HUB_UNPLUGGED);}setupBusy=true;setupRender();
-    try{if(setupChecking)await setupChecking;if(gen!==setupGen)throw Error(HUB_UNPLUGGED);await task();}catch(e){if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();setupRender();throw e;}
-    if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();await setupRead_();if(gen!==setupGen)throw Error(HUB_UNPLUGGED);}
+    try{if(setupChecking)await setupChecking;if(gen!==setupGen)throw Error(HUB_UNPLUGGED);var out=await task();}catch(e){if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();setupRender();throw e;}
+    if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();await setupRead_();if(gen!==setupGen)throw Error(HUB_UNPLUGGED);return out;}
   // The same with what it is doing on the screen, and what went wrong too. Answers whether it happened.
   async function setupAct(doing,task){const gen=setupGen;setupNote(doing);try{await setupDo(()=>{setupNote(doing);return task();});return true;}catch(e){if(gen===setupGen)setupNote(e.message);return false;}}
   // ---- the robot's own configuration, built from its Setup (the names and ports Configure set, the hubs on its wiring), never typed
@@ -2778,7 +2786,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Saved on the robot, the configuration's own note is the answer again: what Torque kept for it goes.
   // With the robot out of reach (unplugged, or this computer on another Wi-Fi network) nothing is written: the changes stay in
   // Configure until Save is pressed again with the robot connected.
-  const setupSave=async(name,xml)=>{if(!setupConn)throw Error('Torque is not connected to the robot, so nothing was written. Your changes are kept here. Join the robot’s Wi-Fi or plug in its USB-C cable, then press Save again.');await setupDo(()=>api.robotLink('configure',{host:setupConn.host,name,xml,replace:true}));if(setupRead?.files&&Object.hasOwn(setupRead.files,name))setupRead.files[name]=xml;cablesSaved(name);save();liveDebug?.warm(90000,10000);};
+  const setupSave=async(name,xml)=>{if(!setupConn)throw Error('Torque is not connected to the robot, so nothing was written. Your changes are kept here. Join the robot’s Wi-Fi or plug in its USB-C cable, then press Save again.');// Whatever stopped it, the changes stay in Configure, and the message says so.
+    const out=await setupDo(()=>api.robotLink('configure',{host:setupConn.host,name,xml,replace:true})).catch(e=>{throw /changes are (still|kept) here/i.test(e.message)?e:Error(`${e.message} Your changes are still here. Press Save again once Torque is connected to the robot.`);});if(setupRead?.files&&Object.hasOwn(setupRead.files,name))setupRead.files[name]=xml;cablesSaved(name);save();liveDebug?.warm(90000,10000);return out;};
   // Configure's checks (ui/sim-config-editor.js), all through Torque Debug: a motor at the power beside its Check
   // (ui/motor-check.js: current and encoders), a servo to either end of its PWM range, and live readings of digital, analog and
   // IMU devices. Off with no robot, and while Torque is busy with the robot. Torque Debug starts by itself on Setup only over
@@ -2863,8 +2872,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(abs)w=W.setChassisEncoder(w,abs,at,name);
     else if(row.role==='sensor')w=W.assignSensor(w,row.id,`${at}|${name}`);
     else for(const r of moving){deviceName(r.key,name);w=W.setPort(w,r.key,at,r.family);}
+    // The port it was on before (another port of this configuration) no longer has it, and the student is told which.
+    const place=(h2,p2)=>window.DeckHardware.portLabel(d.family==='i2c'?{hub:h2,bus:p2}:{hub:h2,port:p2},d.family==='i2c'?'i2c':d.family,project.robot.wiring),left=row&&row.wired&&row.hub&&!(row.hub===hub&&portOf(row)===port)?place(row.hub,portOf(row)):'';
     applyWiring(w);configFollow();
-    const label=abs?W.moduleLabel(abs):row.label;return `${label} is “${name}” on ${window.DeckHardware.portLabel(d.family==='i2c'?{hub,bus:port}:{hub,port},d.family==='i2c'?'i2c':d.family,project.robot.wiring)}.`;}
+    const label=abs?W.moduleLabel(abs):row.label;return `${label} is “${name}” on ${place(hub,port)}.${left?` ${left} is no longer the ${label.charAt(0).toLowerCase()+label.slice(1)}.`:''}`;}
   // What reads through a motor port's encoder input: the motor's own encoder (key ''), an odometry pod or an encoder sensor.
   // A pod there is read by the motor's name, so it takes that name; one taken off gets its own name back.
   function encoderOff(w,r,st){const W=window.DeckWiring;if(r.role==='sensor')return W.setSensorPort(w,r.id,'');
@@ -3822,7 +3833,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       rename=false;
     }
     // The copy gets its own field ids, so it never updates the original's kept export file.
-    const data=JSON.parse(JSON.stringify(source.data));delete data.tuningId;for(const l of data.layouts||[]){const old=l.id;l.id=newId();if(data.active===old)data.active=l.id;}if(data.export)data.export.keep=false;
+    const data=JSON.parse(JSON.stringify(source.data));delete data.tuningId;delete data.hubs;for(const l of data.layouts||[]){const old=l.id;l.id=newId();if(data.active===old)data.active=l.id;}if(data.export)data.export.keep=false;
     const entry={id:newId(),name,data};data.setupId=entry.id;data.setupName=name;project.setups.splice(project.setups.indexOf(source)+1,0,entry);
     // A demo's copy is a robot of your own: everything on it can be changed (its CAD is made when the copy opens).
     await switchSetup(entry.id);if(project.setupId!==entry.id)return;if(builtin(id)){customRobot();setupSteps();}status('#start-status',`Cloned “${source.name}”. You are editing the copy; the original is unchanged.`);if(rename)renameSetup();return entry.id;
@@ -3844,12 +3855,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     await switchLayout(project.active);refreshAll();return true;
   }
   // A temporary session on the website offers a robot folder once its new robot is named (web/startup.js).
-  async function addSetup(){if(await newSetup()&&!window.TorqueWorkspace){await renameSetup();if(window.TorqueTemporary)void window.TorqueSavePrompt?.({once:true});}}
+  async function addSetup(){if(await newSetup()&&!window.TorqueWorkspace){await renameSetup('Name the new robot','Save name');if(window.TorqueTemporary)void window.TorqueSavePrompt?.({once:true});}}
   $('#sim-setup-new').onclick=addSetup;
-  async function renameSetup(){
+  async function renameSetup(title='Rename robot',button='Rename'){
     if(api.web){
       const id=project.setupId;
-      const name=await askSetupName('Rename robot','Rename',project.setupName,id);
+      const name=await askSetupName(title,button,project.setupName,id);
       if(name&&project.setupId===id&&project.setupName!==name){project.setupName=name;save();setupPanel();}
       return;
     }

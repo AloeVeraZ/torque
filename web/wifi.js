@@ -119,13 +119,18 @@ function open(host){
     if(port!==20886)throw Error('Over Wi-Fi Torque can only reach Torque Debug, on port 20886.');
     const free=await claim(host);
     const at=`${url}/torque/debug?s=${station(host)}&c=${++conns}`,heard=new Set(),ends=new Set(),stop=new AbortController();
-    let out=[],early=[],closed=false,sending=false,fails=0;
+    let out=[],early=[],closed=false,sending=false,fails=0,writing=null;
     const end=()=>{if(closed)return;closed=true;stop.abort();heard.clear();for(const fn of [...ends])fn();ends.clear();rushes.delete(rush);free();};
-    const rush=()=>{if(closed||!out.length)return;const all=join(out);out=[];for(let i=0;i<all.length;i+=4096)fetch(at,{...local,method:'POST',body:all.slice(i,i+4096),keepalive:true}).catch(()=>{});};
+    // As the page goes: what is waiting leaves at once. A write still out may reach the helper after it, so a STOP among it is sent
+    // once more when that write has answered: X always lands last, and should the page be gone first, the hub's 300 ms watchdog ends it.
+    const rush=()=>{if(closed||!out.length)return;const all=join(out);out=[];const send=body=>fetch(at,{...local,method:'POST',body,keepalive:true}).catch(()=>{});
+      for(let i=0;i<all.length;i+=4096)send(all.slice(i,i+4096));
+      if(writing&&/(^|\n)X\n/.test(new TextDecoder().decode(all)))writing.catch(()=>{}).then(()=>send(new TextEncoder().encode('X\n')));};
     // Bytes before anyone listens (the manifest can ride the first answer) wait for the first listener.
     const hand=bytes=>{if(!bytes.length)return;if(!heard.size)early.push(bytes);else for(const fn of [...heard])fn(bytes);};
     const post=async(body=new Uint8Array())=>{
-      const r=await fetch(at,{...local,method:'POST',body,signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});
+      // A write is keepalive: one still out when the page goes is not cut off before the X that follows it.
+      const r=await fetch(at,{...local,method:'POST',body,...(body.length?{keepalive:true}:{}),signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});
       if(r.status===410){end();throw Error('Torque Debug ended.');}
       if(!r.ok)throw Object.assign(Error((await r.text().catch(()=>'')).trim()),{status:r.status});
       hand(new Uint8Array(await r.arrayBuffer()));
@@ -147,7 +152,7 @@ function open(host){
     // Writes don't wait for the poll: one out at a time, and bytes written meanwhile go together in the next, in order, in parts the
     // helper takes (MAX_DEBUG_BODY). A write that fails ends the link, as over USB: a lost stop is never left unsent while beats go on.
     const flush=async()=>{if(sending)return;sending=true;
-      try{while(out.length&&!closed){const all=join(out);out=[];for(let i=0;i<all.length&&!closed;i+=4096)try{await post(all.slice(i,i+4096));fails=0;}catch{end();}}}finally{sending=false;}};
+      try{while(out.length&&!closed){const all=join(out);out=[];for(let i=0;i<all.length&&!closed;i+=4096)try{writing=post(all.slice(i,i+4096));await writing;fails=0;}catch{end();}}}finally{sending=false;writing=null;}};
     return {
       async write(bytes){if(closed)return false;out.push(bytes);if(leaving)rush();else flush();return true;},
       onData(fn){heard.add(fn);const was=early;early=[];for(const b of was)fn(b);return ()=>heard.delete(fn);},

@@ -19,8 +19,9 @@ async function session(carrier,task,{timeout=8000,socket=null}={}){
   const link=socket||await carrier.robocol();
   const ds=new Robocol.DriverStation({send:bytes=>link.send(bytes)}),off=link.onPacket(bytes=>ds.receive(bytes)),answers=new Map(),waiters=[];
   ds.on('command',c=>{answers.set(c.name,c.extra);for(const w of [...waiters])if(w.name===c.name){waiters.splice(waiters.indexOf(w),1);w.done(c.extra);}});
-  const answer=(name,ms=timeout)=>answers.has(name)?Promise.resolve(answers.get(name)):new Promise((done,fail)=>{const w={name,done:v=>{clearTimeout(t);done(v);}},t=setTimeout(()=>{waiters.splice(waiters.indexOf(w),1);fail(Error(`The robot did not answer ${name}.`));},ms);waiters.push(w);});
-  const ask=(name,extra='',ms=timeout)=>{answers.delete(name+'_RESP');ds.command(name,extra,/CONFIGURATION/.test(name)?{retryMs:ms}:undefined);return answer(name+'_RESP',ms);};
+  // An answer that never comes says which step it was in plain words; command keeps the protocol's name for logs and tests.
+  const answer=(name,ms=timeout,extra='')=>answers.has(name)?Promise.resolve(answers.get(name)):new Promise((done,fail)=>{const w={name,done:v=>{clearTimeout(t);done(v);}},t=setTimeout(()=>{waiters.splice(waiters.indexOf(w),1);fail(Object.assign(Error(QUIET(`did not answer ${stepOf(name.replace(/_RESP$/,''),extra)}`)),{command:name}));},ms);waiters.push(w);});
+  const ask=(name,extra='',ms=timeout)=>{answers.delete(name+'_RESP');ds.command(name,extra,/CONFIGURATION/.test(name)?{retryMs:ms}:undefined);return answer(name+'_RESP',ms,extra);};
   const until=(test,ms,message)=>new Promise((done,fail)=>{if(test(ds.state))return done(ds.state);const stop=ds.on('state',s=>{if(test(s)){clearTimeout(t);stop();done(s);}}),t=setTimeout(()=>{stop();fail(Error(message));},ms);});
   const sent=(command,ms=timeout,message=`The robot did not take ${command.name}.`)=>new Promise((done,fail)=>{const began=Date.now(),end=error=>{clearInterval(t);stop();error?fail(error):done();};
     const stop=ds.on('command-failed',c=>{if(c===command)end(Error(message));});
@@ -56,6 +57,10 @@ async function session(carrier,task,{timeout=8000,socket=null}={}){
 }
 const configFile=name=>({name,resourceId:0,location:'LOCAL_STORAGE',isDirty:false});
 const QUIET=what=>`The robot ${what}. Check that the robot is on and connected, then try again.`;
+// What Torque was doing when it asked the robot command, for a message a student reads.
+function stepOf(command,extra){let name='';try{name=JSON.parse(extra)?.name||'';}catch{}
+  return {CMD_REQUEST_CONFIGURATIONS:'while Torque read its list of configurations',CMD_REQUEST_PARTICULAR_CONFIGURATION:`while Torque read the configuration${name?` “${name}”`:''}`,
+    CMD_SCAN:'while it scanned for hubs',CMD_DISCOVER_LYNX_MODULES:'while it listed the hubs on one of its USB ports'}[command]||'in time';}
 // The saved configurations (RobotConfigFile entries) and the active one's name.
 async function configurations({ask,until},timeout){
   const list=JSON.parse(await ask('CMD_REQUEST_CONFIGURATIONS').catch(()=>{throw Error(QUIET('did not send its list of configurations'));})),files=Array.isArray(list)?list.filter(c=>c&&typeof c.name==='string'):[];
@@ -97,7 +102,11 @@ async function writeConfiguration(carrier,{name,xml,replace=false}={},{timeout=8
     if(!replace&&files.some(c=>c.name.toLowerCase()===name.toLowerCase()))throw Error(`The robot already has a configuration named “${name}”. Torque never replaces one.`);
     // The robot may have saved it and only its answer was lost, so this does not say the save failed.
     const quiet=`The robot did not answer while saving “${name}”. Your changes are still here. Check that the robot is on and connected, then try again.`;
-    await sent(ds.command('CMD_SAVE_CONFIGURATION',`${JSON.stringify(configFile(name))};${xml}`,{retryMs:timeout}),timeout,quiet);
+    // Replacing one the robot has: its file as it was, so a save whose answer was lost is told from one that never arrived.
+    const read=ms=>ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name)),ms),before=files.some(c=>c.name===name)?await read(Math.min(timeout,3000)).catch(()=>null):null;
+    const lost=await sent(ds.command('CMD_SAVE_CONFIGURATION',`${JSON.stringify(configFile(name))};${xml}`,{retryMs:timeout}),timeout,quiet).then(()=>null,e=>e);
+    // No answer to the save: the robot may still have it. It counts as saved only when the robot now sends it back as sent, changed from before.
+    if(lost){const back=await read().catch(()=>null);if(!back||back===before||!same(RobotConfig.parse(back).devices))throw lost;}
     await until(s=>s.activeConfig?.name===name,15000,`The robot took “${name}” but did not make it active. Your changes are still here. Check that the Robot Controller app is running, then try again.`);
     // Saving over the active configuration can read back the old file for a moment: asked again, as Configure Robot's Save does (ui/ftc/pages.js).
     let saved=[];for(let i=0;i<5;i++){if(i)await delay(300);saved=RobotConfig.parse(await ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name))).catch(()=>{throw Error(`The robot did not answer when Torque read “${name}” back after saving. Open it in Setup → Configure to check it was saved.`);})).devices;if(same(saved))break;}
