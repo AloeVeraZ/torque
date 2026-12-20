@@ -94,6 +94,7 @@
     xyS:.5,           // ... each this long, or less to stay on the tiles (spaceIn), then the same move back
     holdTickMs:50,    // a closed-loop move (hold) sends new powers this often
     capS:.3,          // a pulse runs at most its time plus this
+    replyS:2,         // a pulse the hub times itself may answer this late over Wi-Fi: the hub stops the motor on time either way
     spaceIn:48,       // General chassis tuning fits on a 2 × 2 block of field tiles (24 in each), the robot started in its middle
     spaceMarginIn:3   // ... and no single move may carry the robot nearer than this to the block's edge
   };
@@ -465,7 +466,7 @@
       if(o.verifiedLeftAxis===axisNow)return sign===-1?null:1;
       return sign;
     }
-    function look(){const t=now(),v=link.values?.()||{},fresh=!o.listen||imuAt!==null&&t-imuAt<=LIMITS.capS;
+    function look(slack=LIMITS.capS){const t=now(),v=link.values?.()||{},fresh=!o.listen||imuAt!==null&&t-imuAt<=slack;
       const y=fresh?yawFn(v,t):null;yawNow=finite(y)?y:null;
       if(yawNow!==null){o.watch?.(v,t);trace.push({t,yaw:y});if(trace.length>400)trace.shift();}return yawNow;}
     // The robot's turn rate over at least the last quarter second (a reading repeated, then a jump, would read fast over less).
@@ -475,14 +476,14 @@
       return `Stopped: the hub cut power to ${name}${port?' ('+port+')':''} at its current limit. Check the wheel for binding and inspect its current in Setup → Debug.`;
     }
     // Every stop, the first that fires: -> sentence | null
-    function why(pulseStart,seconds){
+    function why(pulseStart,seconds,slack=LIMITS.capS){
       if(stopPressed)return 'Stopped.';
       if(cutMotor)return cutReason(cutMotor);
       if(o.away?.())return 'Stopped: Torque was hidden or Calibrate was left. Keep Calibrate visible and run the check again.';
       if(!link.running())return 'Stopped: the link to Torque Debug dropped. Reconnect in Drive and check that readings are updating in Setup → Debug before running this check again.';
-      if(frameAt!==null&&now()-frameAt>LIMITS.capS)return 'Stopped: live readings from Torque Debug stopped. Check the robot connection in Drive, then open Setup → Debug. Run this check again when the readings are updating.';
+      if(frameAt!==null&&now()-frameAt>slack)return 'Stopped: live readings from Torque Debug stopped. Check the robot connection in Drive, then open Setup → Debug. Run this check again when the readings are updating.';
       if(now()-t0>LIMITS.runS)return 'Stopped: the run took too long.';
-      if(finite(pulseStart)&&now()-pulseStart>seconds+LIMITS.capS)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
+      if(finite(pulseStart)&&now()-pulseStart>seconds+slack)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
       if(yawNow===null)return 'Stopped: the IMU stopped giving readings. Wait for the heading to update in Setup → Debug, then run this check again.';
       if(Math.abs(rate())>LIMITS.rateCap)return `Stopped: the robot turned faster than ${LIMITS.rateCap}° a second, far more than a test pulse should. Return it to the starting mark and check the wheel directions.`;
       if(start!==null&&Math.abs(yawNow-start)>LIMITS.awayDeg)return 'Stopped: the robot turned too far from where it started. Return it to the starting mark and check the wheel directions before retrying.';
@@ -535,7 +536,7 @@
           hubPulse=null;
           const line=['A',++pulseId,Math.round(seconds*1000),target,...names.flatMap((n,i)=>[n,powerOf[i]])].join('\t');
           if(await link.send(line)===false)throw end('Stopped: Torque Debug did not receive the pulse.');
-          while(!hubPulse?.done){look();const w=why(s0,seconds);if(w)throw end(w);
+          while(!hubPulse?.done){look(LIMITS.replyS);const w=why(s0,seconds,LIMITS.replyS);if(w)throw end(w);
             if(single<0&&hubPulse)readPowered();
             await clock.wait(20);}
           if(hubPulse.problem){
