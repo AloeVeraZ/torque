@@ -169,3 +169,23 @@ test('the offline checklist describes hardware-only readings that need the robot
     assert.match(box.innerHTML,/data-fca-rerun="test:imu-still"[^>]+>Recheck saved readings/);
   }finally{pane?.shown(false);A.host(null);}
 });
+test('a single Run measures its own row: a check it reran on the way keeps its saved pass, and nothing is marked blocked',async()=>{
+  const manifest={motors:names,i2c:[{n:'imu'}],chassisPulse:true},box={innerHTML:'',addEventListener(){},querySelector(){return null;}};
+  let p={calibration:{tuningProgress:{'control-hub':{options:{checks:['imu-still','motor-encoder','directions','encoder-speed']},
+    rows:{checks:row('done',{still}),wheels:row('done',motorRun),hub:row('done',{})}}}}};
+  const host={chassis:()=>({imu:'imu',guess:mapping,names}),targetKey:()=>1,robotConnected:()=>true,simulationSelected:()=>false,
+    loadProgress:()=>H.progress(p),saveProgress:rec=>{p={calibration:{tuningProgress:{'control-hub':structuredClone(rec)}}};},
+    debug:{running:()=>true,latest:()=>({manifest}),listen:()=>()=>{},values:()=>({}),send(){}},startUse:()=>()=>{}};
+  const old=globalThis.DeckImuDriveCal;let pane;
+  try{
+    // The run reruns Drive directions on the way, which fails this time, so Drive encoder speed and balance never starts.
+    globalThis.DeckImuDriveCal={...I,createRun:o=>({stop(){},async go(){
+      o.phase('hub');await o.onCheckComplete('directions',{status:'failed',text:'Live readings stopped.'});
+      return {ok:false,text:'Live readings stopped.',checkResults:{directions:'failed','encoder-speed':'not-run'}};}})};
+    A.host(host);pane=A.create({box,mode:'imu'});pane.shown(true);
+    await pane.start({checks:['encoder-speed'],reused:{'motor-encoder':true,directions:true},withMissing:true,single:true,focus:'xy'});
+assert.equal(H.progress(p).rows.hub.state,'done','the earlier pass stays');
+    assert.match(box.innerHTML,/data-phase="hub" data-state="done"/);
+    assert.doesNotMatch(box.innerHTML,/data-state="blocked"/,'advice, never a block');
+  }finally{pane?.shown(false);A.host(null);globalThis.DeckImuDriveCal=old;}
+});

@@ -156,7 +156,9 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await p.evaluate(()=>{
       window.showDirectoryPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('Other team',{create:true});
     });
-    await click('#web-save-folder-pick');await done();
+    // Torque reopens in the new folder and writes it once more; a reload before that write ends offers to recover it.
+    await click('#web-save-folder-pick');
+    await p.waitForFunction(()=>window.TorqueWorkspace?.dir.name==='Other team'&&document.querySelector('#web-storage-label')&&!window.TorqueWorkspace.dirty);
     const copied=await p.evaluate(async()=>{
       const root=await navigator.storage.getDirectory();
       const other=await root.getDirectoryHandle('Other team');
@@ -267,8 +269,8 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       assert.deepEqual(await buttons(),['Choose another folder','Open Team 101','Not now']);
       assert.match(await prompt.innerText(),/the robots in this browser stay here/);
       await p.evaluate(()=>{sessionStorage.pickName='Team 300';});
-      await click('#web-save-folder-pick');await done();
-      assert.equal(await p.evaluate(()=>window.TorqueWorkspace.dir.name),'Team 300');
+      await click('#web-save-folder-pick');
+      await p.waitForFunction(()=>window.TorqueWorkspace?.dir.name==='Team 300'&&document.querySelector('#web-storage-label')&&!window.TorqueWorkspace.dirty);
       await p.locator('#settings-view:visible').waitFor();
       const moved=await p.evaluate(async()=>JSON.parse(await folderText('Team 300')).robots.robots);
       assert.deepEqual(moved.map(r=>[r.name,r.ssid]),[['Kept address','Kept network']]);

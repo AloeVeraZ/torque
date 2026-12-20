@@ -227,7 +227,7 @@
     for(const m of list){const h=motors[m.name];if(!h.stiff)continue;const rest=list.filter(x=>x!==m&&finite(x.breakaway)).map(x=>x.breakaway),lo=Math.min(...rest),hi=Math.max(...rest);
       notes.push(`The ${m.label.toLowerCase()} wheel needs ${pct(m.breakaway)} to turn while the others turn at ${lo===hi?pct(lo):`${Math.round(lo*100)} to ${pct(hi)}`}. Check it for rubbing, a tight bevel gear or a bent shaft. Torque drives it harder to make up for it.`);}
     const high=list.filter(m=>m.breakaway>=.7&&!motors[m.name].stiff);
-    if(high.length)notes.push(`High starting power was measured on ${high.map(m=>m.label.toLowerCase()+' ('+pct(m.breakaway)+')').join(', ')}. With drive power off, check for rubbing wheels, tight bearings or gears. Check the battery under load in Setup → Debug.`);
+    if(high.length)notes.push(`High starting power was measured on ${high.map(m=>m.label.toLowerCase()+' ('+pct(m.breakaway)+')').join(', ')}. With drive power off, check for rubbing wheels, tight bearings or gears. Charge the battery or try a fresh one.`);
     return {motors,notes};}
   // The power each motor gets in the measured pulses, from its climb: at least LIMITS.power; a motor that needed the climb
   // gets a step more than the least that moved it, so it turns clearly; never above LIMITS.maxPower.
@@ -276,7 +276,7 @@
   const threshold=still=>Math.max(LIMITS.floorDeg,LIMITS.noiseK*(finite(still?.sd)?still.sd:0));
   // Wheels that clearly turned (two or more encoders past encTicks in at least half the pulses) while no pulse moved the
   // heading past the threshold: the IMU's reading is at fault, not the battery or the floor.
-  const IMU_STILL='The wheels turned in the test pulses, but the IMU’s heading did not change. Turn the robot by hand and watch the IMU’s yaw in Setup → Debug.';
+  const IMU_STILL='The wheels turned in the test pulses, but the IMU’s heading did not change. Check the IMU’s name in Setup → Configure, and that the hub is screwed down flat.';
   const headingStill=(rows,still)=>rows.length>0&&Math.max(...rows.map(r=>Math.abs(r.dYaw)))<threshold(still)&&
     rows.filter(r=>(r.travel||[]).filter(t=>t>=LIMITS.encTicks).length>=2).length>=rows.length/2;
   // A pulse's yaw change, the drift over its time taken out.
@@ -414,7 +414,7 @@
       if(!finite(o.pulseMax)||top<=o.pulseMax+1e-9)return;
       const limit=pct(o.pulseMax);
       if(o.imuKind==='module')throw end(`Stopped: the MotionModule bench test allows up to ${limit}. Update MotionModule to a version that can switch programs, then reconnect and run this check again.`);
-      throw end(`Stopped: this Torque Debug supports chassis pulses up to ${limit}. Install the current Torque Debug in Setup → Debug to test above ${limit}, then run this check again.`);
+      throw end(`Stopped: this Torque Debug supports chassis pulses up to ${limit}. Torque puts the current Torque Debug on the robot by itself; run this check again once its readings come.`);
     }
     function sendPowers(pattern,power){if(!armed||stopPressed)return false;const p=powersOf(pattern,power);
       checkPower(Math.max(...p.map(Math.abs)));names.forEach((n,i)=>armed&&!stopPressed&&link.send(`M\t${n}\t${Math.max(-LIMITS.maxPower,Math.min(LIMITS.maxPower,p[i])).toFixed(3)}`));return true;}
@@ -469,7 +469,8 @@
       if(o.verifiedLeftAxis===axisNow)return sign===-1?null:1;
       return sign;
     }
-    function look(slack=LIMITS.capS){const t=now(),v=link.values?.()||{},fresh=!o.listen||imuAt!==null&&t-imuAt<=slack;
+    // The simulated robot has no link: its readings are always its latest, however slowly a busy page steps it.
+    function look(slack=LIMITS.capS){const t=now(),v=link.values?.()||{},fresh=!o.listen||o.sim||imuAt!==null&&t-imuAt<=slack;
       const y=fresh?yawFn(v,t):null;yawNow=finite(y)?y:null;
       if(yawNow!==null){o.watch?.(v,t);trace.push({t,yaw:y});if(trace.length>400)trace.shift();}return yawNow;}
     // The robot's turn rate over at least the last quarter second (a reading repeated, then a jump, would read fast over less).
@@ -484,9 +485,9 @@
       if(cutMotor)return cutReason(cutMotor);
       if(o.away?.())return 'Stopped: Torque was hidden or Calibrate was left. Keep Calibrate visible and run the check again.';
       if(!link.running())return 'Stopped: the link to Torque Debug dropped. Reconnect in Drive, then run this check again.';
-      if(frameAt!==null&&now()-frameAt>slack)return 'Stopped: live readings from Torque Debug stopped. Check the robot connection in Drive, then run this check again.';
+      if(!o.sim&&frameAt!==null&&now()-frameAt>slack)return 'Stopped: live readings from Torque Debug stopped. Check the robot connection in Drive, then run this check again.';
       if(now()-t0>LIMITS.runS)return 'Stopped: the run took too long.';
-      if(finite(pulseStart)&&now()-pulseStart>seconds+slack)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
+      if(!o.sim&&finite(pulseStart)&&now()-pulseStart>seconds+slack)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
       if(yawNow===null)return 'Stopped: the IMU stopped giving readings. Check the IMU’s name in Setup → Configure, then run this check again.';
       if(Math.abs(rate())>LIMITS.rateCap)return `Stopped: the robot turned faster than ${LIMITS.rateCap}° a second, far more than a test pulse should. Return it to the starting mark and check the wheel directions.`;
       if(start!==null&&Math.abs(yawNow-start)>LIMITS.awayDeg)return 'Stopped: the robot turned too far from where it started. Return it to the starting mark and check the wheel directions before retrying.';
@@ -755,7 +756,7 @@
       begin(checks.find(id=>id!=='imu-still'));if(reportStill&&measureMotors)enter('wheels');say('Checking that every drive motor is on.');
       if(o.boundedPulse&&o.pulseCurrentSupported===false){
         o.clearReusableCheck?.('motor-encoder');
-        return fail('Install the current Torque Debug in Setup → Debug, then rerun Motor and encoder response. This version on the hub cannot measure current during each motor pulse.');
+        return fail('The Torque Debug on the robot cannot measure current during each motor pulse. Torque puts the current one on by itself; run Motor and encoder response again once its readings come.');
       }
       const cut=names.find(n=>link.values?.()?.[`m:${n}:cut`]);
       if(cut){
@@ -988,7 +989,7 @@
         if(found.ok)list=CT.wheelLayouts(found);
         else{
           const sweep=select(rows,still,'full');
-          if(!sweep.ok)return measuredFault('Torque could not identify the wheels from their turns. In Setup → Debug, check each named motor on its own and confirm which wheel and encoder respond. Then run the wheel check again.',[],{rows});
+          if(!sweep.ok)return measuredFault('Torque could not identify the wheels from their turns. Run Which motor is on each wheel with the wheels on the floor, or check each motor’s port in Setup → Configure. Then run the wheel check again.',[],{rows});
           clockwise=sweep.R;list=CT.wheelLayoutsFromTurn(clockwise);
         }
         const initial=list;
@@ -1229,7 +1230,7 @@
         begin('directions');
         say('The movement checks are finished. Check the wheel connections before saving.');
         if((await asked(`Can you confirm the wheel connections? ${SLOTS.map((slot,i)=>`${slot.label}: ${names[i]}`).join(', ')}.`))!=='yes'){
-          return fail('Torque needs you to confirm the changed wheel connections. Check which motor is on each wheel in Setup → Debug.');
+          return fail('Torque needs you to confirm the changed wheel connections. Run Which motor is on each wheel again and answer what you see.');
         }
         o.saveReusableCheck?.('directions',pendingWheelReview);
         await finish('completed',{directions:pendingWheelReview});

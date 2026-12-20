@@ -2,7 +2,8 @@
 // (src/onbot/TorqueLink.java, routes on the RC's own port 8080). Only simple requests (GET/POST, safelisted or no
 // Content-Type) so no CORS preflight is needed; targetAddressSpace asks Chrome's Local Network Access for the hub.
 import Wire from '../ui/ftc/robot-wire.js';
-const local={targetAddressSpace:'local',cache:'no-store'};
+import {addressSpace} from './address-space.js';
+const local=host=>({targetAddressSpace:addressSpace(host),cache:'no-store'});
 // A robot address: an IP address or a host name, nothing that could change the URL.
 const checkHost=host=>{const h=String(host||'').trim();if(!/^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\.)*[A-Za-z0-9-]{1,63}$/.test(h))throw Error('Enter the robot address, such as 192.168.43.1.');return h;};
 const base=host=>`http://${checkHost(host)}:8080`;
@@ -35,8 +36,8 @@ const lost=async host=>{
 // alone means the RC's own server answered (an opaque no-cors reply still resolves) but the helper isn't there; neither means nothing answered.
 async function ping(host,ms=700){
   const url=base(host);
-  try{const r=await fetch(url+'/torque/ping',{...local,signal:AbortSignal.timeout(ms)});if(r.ok){const version=Number((await r.json().catch(()=>null))?.torque)||0;return {robot:true,helper:version>=1,version};}}catch{}
-  try{await fetch(url+'/js/rcInfo.json',{...local,mode:'no-cors',signal:AbortSignal.timeout(ms)});return {robot:true,helper:false,version:0};}catch{return {robot:false,helper:false,version:0};}
+  try{const r=await fetch(url+'/torque/ping',{...local(host),signal:AbortSignal.timeout(ms)});if(r.ok){const version=Number((await r.json().catch(()=>null))?.torque)||0;return {robot:true,helper:version>=1,version};}}catch{}
+  try{await fetch(url+'/js/rcInfo.json',{...local(host),mode:'no-cors',signal:AbortSignal.timeout(ms)});return {robot:true,helper:false,version:0};}catch{return {robot:false,helper:false,version:0};}
 }
 const oldLink=()=>`Torque's Wi-Fi link on this robot is older than this website. ${plugIn()} and Torque updates it by itself.`;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -72,7 +73,7 @@ function open(host){
   host=checkHost(host);const url=base(host);
   // Passes any RC request through the helper, so a POST here can write on the robot (the helper allow-lists the paths).
   async function http(method,path,body,{timeout=8000}={}){
-    const init={...local,method,signal:AbortSignal.timeout(timeout)};
+    const init={...local(host),method,signal:AbortSignal.timeout(timeout)};
     if(body!=null){init.body=body;init.headers={'Content-Type':'application/x-www-form-urlencoded'};}
     let r;try{r=await fetch(`${url}/torque/rc?path=${encodeURIComponent(path)}`,init);}
     catch(e){throw Object.assign(Error(await lost(host)),e.name==='TimeoutError'?{code:'timeout'}:e.name==='TypeError'?{code:'lost'}:{});}
@@ -89,13 +90,13 @@ function open(host){
     // waits for the next. A large command, as a configuration being saved, that the robot is slow to answer is sent again every
     // 200 ms (ui/ftc/robocol.js), and its copies joined into one body were refused together.
     const take=()=>{let n=0,i=0;while(i<out.length&&(!i||n+out[i].length+2<=POST_MAX))n+=out[i++].length+2;return join(out.splice(0,i).map(frame));};
-    const rush=()=>{while(!closed&&out.length){const body=take();fetch(at,{...local,method:'POST',body,keepalive:body.length<=KEEP_MAX}).catch(()=>{});}};
+    const rush=()=>{while(!closed&&out.length){const body=take();fetch(at,{...local(host),method:'POST',body,keepalive:body.length<=KEEP_MAX}).catch(()=>{});}};
     const post=async()=>{
       const body=take();
       // keepalive: a Driver Station STOP written as the tab closes still leaves. Only for a small body: Chrome refuses
       // keepalive bodies over 64 KB in flight together, and a large one would take a STOP's place.
       let r;if(body.length)carrying++;
-      try{r=await fetch(at,{...local,method:'POST',body,keepalive:body.length<=KEEP_MAX,signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});}finally{if(body.length)carrying--;}
+      try{r=await fetch(at,{...local(host),method:'POST',body,keepalive:body.length<=KEEP_MAX,signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});}finally{if(body.length)carrying--;}
       if(r.status===409)throw Error((await r.text().catch(()=>'')).trim()||'Another Driver Station is using Torque\'s Wi-Fi link on this robot. Disconnect it, then try again.'); // the helper says why: the USB cable has the robot, or another station does
       if(!r.ok)throw Error(r.status===404?missing(host):unreachable(host));
       for(const p of unframe(new Uint8Array(await r.arrayBuffer())))for(const fn of [...listeners])fn(p);
@@ -123,14 +124,14 @@ function open(host){
     const end=()=>{if(closed)return;closed=true;stop.abort();heard.clear();for(const fn of [...ends])fn();ends.clear();rushes.delete(rush);free();};
     // As the page goes: what is waiting leaves at once. A write still out may reach the helper after it, so a STOP among it is sent
     // once more when that write has answered: X always lands last, and should the page be gone first, the hub's 300 ms watchdog ends it.
-    const rush=()=>{if(closed||!out.length)return;const all=join(out);out=[];const send=body=>fetch(at,{...local,method:'POST',body,keepalive:true}).catch(()=>{});
+    const rush=()=>{if(closed||!out.length)return;const all=join(out);out=[];const send=body=>fetch(at,{...local(host),method:'POST',body,keepalive:true}).catch(()=>{});
       for(let i=0;i<all.length;i+=4096)send(all.slice(i,i+4096));
       if(writing&&/(^|\n)X\n/.test(new TextDecoder().decode(all)))writing.catch(()=>{}).then(()=>send(new TextEncoder().encode('X\n')));};
     // Bytes before anyone listens (the manifest can ride the first answer) wait for the first listener.
     const hand=bytes=>{if(!bytes.length)return;if(!heard.size)early.push(bytes);else for(const fn of [...heard])fn(bytes);};
     const post=async(body=new Uint8Array())=>{
       // A write is keepalive: one still out when the page goes is not cut off before the X that follows it.
-      const r=await fetch(at,{...local,method:'POST',body,...(body.length?{keepalive:true}:{}),signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});
+      const r=await fetch(at,{...local(host),method:'POST',body,...(body.length?{keepalive:true}:{}),signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});
       if(r.status===410){end();throw Error('Torque Debug ended.');}
       if(!r.ok)throw Object.assign(Error((await r.text().catch(()=>'')).trim()),{status:r.status});
       hand(new Uint8Array(await r.arrayBuffer()));
@@ -147,14 +148,21 @@ function open(host){
       throw e.status?Error(unreachable(host)):e;
     }
     rushes.add(rush);
-    // One poll at a time, each at least 40 ms after the last began; three failures in a row, or 410, close the link.
-    (async()=>{while(!closed){await sleep(Math.max(0,40-(Date.now()-began)));if(closed)break;began=Date.now();try{await post();fails=0;}catch{if(closed||++fails>=3)break;}}end();})();
+    // A helper of version 4 or later answers a write with nothing (only the poll reads), so a heartbeat may go beside a write still out.
+    let fast=false,beats=0;ping(host).then(p=>{fast=p.version>=4;});
+    // One poll at a time, each at least 40 ms after the last began. A failure is tried again after 150, 300 and 600 ms, well inside
+    // the 3 s the helper holds a silent link; a fourth in a row, or 410, closes the link.
+    (async()=>{while(!closed){await sleep(Math.max(0,40-(Date.now()-began)));if(closed)break;began=Date.now();try{await post();fails=0;}catch{if(closed||++fails>=4)break;await sleep(150<<(fails-1));}}end();})();
     // Writes don't wait for the poll: one out at a time, and bytes written meanwhile go together in the next, in order, in parts the
     // helper takes (MAX_DEBUG_BODY). A write that fails ends the link, as over USB: a lost stop is never left unsent while beats go on.
     const flush=async()=>{if(sending)return;sending=true;
       try{while(out.length&&!closed){const all=join(out);out=[];for(let i=0;i<all.length&&!closed;i+=4096)try{writing=post(all.slice(i,i+4096));await writing;fails=0;}catch{end();}}}finally{sending=false;writing=null;}};
     return {
-      async write(bytes){if(closed)return false;out.push(bytes);if(leaving)rush();else flush();return true;},
+      async write(bytes){if(closed)return false;
+        // A heartbeat alone (P) waits behind nothing: behind a slow write the hub would hear nothing for 300 ms and stop the robot.
+        // It carries no command, so going ahead of queued lines changes nothing they do; at most two are out at once.
+        if(fast&&sending&&!leaving&&bytes.length===2&&bytes[0]===80&&bytes[1]===10){if(beats<2){beats++;post(bytes).catch(()=>{}).finally(()=>beats--);}return true;}
+        out.push(bytes);if(leaving)rush();else flush();return true;},
       onData(fn){heard.add(fn);const was=early;early=[];for(const b of was)fn(b);return ()=>heard.delete(fn);},
       onClose(fn){if(closed)fn();else ends.add(fn);},
       // In order: X goes after a write still out (a motor power sent after the STOP would move the robot), and at once past 1 s.

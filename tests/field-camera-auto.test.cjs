@@ -378,12 +378,13 @@ test('chassis opens its eight checks and the main button always runs the full co
   click('[data-fca-rerun]',{fcaRerun:'checks'});await new Promise(r=>setImmediate(r));
   assert.deepEqual(calls,[['imu-still']]);
   blocked='Wait for fresh Torque Debug readings.';pane.refresh();
-  assert.match(box.innerHTML,/data-fca="start" disabled/);
-  assert.equal((box.innerHTML.match(/<div class="notice warn cal-wait"[^>]*><p>Wait for fresh Torque Debug readings\.<\/p><\/div>/g)||[]).length,1,'why Run All and the reruns are off: once, in the full-size block');
-  click('[data-fca]',{fca:'start'});await new Promise(r=>setImmediate(r));
-  assert.equal(calls.length,1,'readiness is checked again at launch');
+  // Only the moving checks are held: Run All still runs what does not move the robot, and says why the rest were skipped.
+  assert.doesNotMatch(box.innerHTML,/data-fca="start" disabled/);
+  assert.equal((box.innerHTML.match(/<div class="notice warn cal-wait"[^>]*><p>Wait for fresh Torque Debug readings\.<\/p><\/div>/g)||[]).length,1,'why the moving reruns are off: once, in the full-size block');
+  click('[data-fca]',{fca:'start'});for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));
+  assert.deepEqual(calls[1],['imu-still'],'the IMU still runs');assert.match(box.innerHTML,/skipped: Wait for fresh Torque Debug readings/);
   blocked='';pane.refresh();click('[data-fca]',{fca:'start'});await new Promise(r=>setImmediate(r));
-  assert.deepEqual(calls[1],imu.CHECKS.map(c=>c.id),'a single-phase rerun does not narrow the next full run');
+  assert.deepEqual(calls[2],imu.CHECKS.map(c=>c.id),'a single-phase rerun does not narrow the next full run');
 });
 
 test('the list and Run All follow the sensors in the configuration',async t=>{

@@ -219,7 +219,7 @@ test('an older hub finishes the IMU checkpoint and requests a Debug update befor
     motorsOn:()=>assert.fail('legacy hub powered a motor')}});
   const r=await s.run.go();
   assert.equal(r.checkResults['imu-still'],'completed');assert.equal(r.checkResults['motor-encoder'],'failed');
-  assert.match(r.text,/Install the current Torque Debug/);assert.ok(sent.every(l=>l==='X'));
+  assert.match(r.text,/Torque puts the current one on by itself/);assert.doesNotMatch(r.text,/Setup → Debug/);assert.ok(sent.every(l=>l==='X'));
 });
 test('a MotionModule bench limit ends the probe before sending a clipped command',async()=>{
   const s=setup({friction:{frontLeft:.8}},{more:{checks:['motor-encoder'],imuKind:'module',pulseMax:.5}});
@@ -752,4 +752,13 @@ test('Run All on a healthy robot with a known hub mounting passes every check wi
     const s=setup({reverse},{imu:{mount,reads:.97,drift:.2,noise:.05},rollFree,sensing:{mount},more:{checks:ALL,automaticOnly:true,beforeObservation:()=>assert.fail('asked the observer')}});
     const r=await s.run.go();assert.ok(r.ok,`${mount.b} rollFree ${rollFree} reverse ${reverse}: ${r.text}`);assert.deepEqual(s.asked,[]);
   }
+});
+test('on the simulated robot a page too busy to step it on time never stops a pulse for a link it does not have',async()=>{
+  const s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder']}});
+  const robot=s.robot;
+  // The busy page: one frame comes, then none for the whole pulse, as when the simulator is stepped late.
+  const run=I.createRun({general:true,sim:true,link:{send:l=>robot.send(l),running:()=>true,values:()=>robot.values()},clock:clockOf(dt=>{robot.step(dt);}),
+    listen:fn=>{fn({t:0},robot.values());return ()=>{};},names:NAMES,imuName:'imu',imuKind:'hub',yaw:I.yawReader('hub','imu')});
+  const r=await run.sample([1,1,1,1],.3,.25);
+  assert.ok(r.ok,r.text);
 });

@@ -55,8 +55,8 @@
   function testBlocked(id,live,project,ch,reference){
     const moves=powered(id);
     return (moves?live.drive:live.hub)||(moves&&id!=='relative-turn'?live.motion:'')||
-      (id==='motor-encoder'&&!live.manifest?.chassisPulseCurrent?'Install the current Torque Debug in Setup → Debug to measure current during each motor pulse.':'')||
-      (id==='relative-turn'&&!live.manifest?.relativeTurn?'Install the current Torque Debug from Setup → Debug.':'')||
+      (id==='motor-encoder'&&!live.manifest?.chassisPulseCurrent?'Torque is putting the current Torque Debug on the robot, which measures current during each motor pulse. This check can run once its readings come.':'')||
+      (id==='relative-turn'&&!live.manifest?.relativeTurn?'Torque is putting the current Torque Debug on the robot. This check can run once its readings come.':'')||
       (id==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?'Torque needs live position readings from the odometry sensor in Setup → Configure for the straight-line check.':'');
   }
   function wheelSetup(ch,directions){
@@ -95,7 +95,7 @@
     });
     const drive=hub||(new Set(all.filter(Boolean)).size!==4||!all.every(n=>manifest.motors?.includes(n))?'Set up four live mecanum drive motors in Setup → Configure.':
       cut.length?`The hub’s current limit stopped ${cut.join(', ')}. Switch off drive power and turn each wheel by hand to feel for binding.`:'');
-    const motion=drive||(!manifest.chassisPulse?'Install the current Torque Debug from Setup → Debug.':'');
+    const motion=drive||(!manifest.chassisPulse?'Torque is putting the current Torque Debug on the robot. This check can run once its readings come.':'');
     return {manifest,frame:latest?.frame,v,mount,up,drive,motion,hub};
   }
   function association(name,names,roles,sample){
@@ -274,7 +274,7 @@
       finally{ctx.setStop(null);}
     }
     if(id==='motor-encoder'){
-      if(ctx.manifest&&!ctx.manifest.chassisPulseCurrent)throw Error('Install the current Torque Debug in Setup → Debug to measure current during each motor pulse.');
+      if(ctx.manifest&&!ctx.manifest.chassisPulseCurrent)throw Error('Torque is putting the current Torque Debug on the robot, which measures current during each motor pulse. This check can run once its readings come.');
       const motors=[];
       for(const [i,name] of names.entries()){
         const pattern=names.map((_,j)=>i===j?1:0);

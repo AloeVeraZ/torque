@@ -281,9 +281,7 @@ public class MyAuto implements DeckAutonomous {
       if(webBuild&&entry.id===starterSlot)entry.data.demoBuild=webBuild;
       if(unreadable)throw Error('Autosave paused. The original project could not be read.');
       // A store can drop a write without throwing (a linked folder while it is being archived), so only what it holds counts as written.
-      const text=JSON.stringify(project);if(text!==written){
-        if(browserStore&&(robotStore.getItem(KEY)??'')!==written)throw Object.assign(Error('Another Torque tab changed the robots saved in this browser. Reload this tab to see them.'),{name:'TorqueOtherTab'});
-        robotStore.setItem(KEY,text);written=robotStore.getItem(KEY)===text?text:'';}
+      const text=JSON.stringify(project);if(text!==written){if(browserStore&&(robotStore.getItem(KEY)??'')!==written)throw Object.assign(Error('Another Torque tab changed the robots saved in this browser. Reload this tab to see them.'),{name:'TorqueOtherTab'});robotStore.setItem(KEY,text);written=robotStore.getItem(KEY)===text?text:'';}
       if(browserStore)window.TorqueStorageUI.projectError(null);
       if(note)delete note.dataset.folder;
       if(note&&fileSaveNotes.has(project.setupId)){const state=fileSaveNotes.get(project.setupId);note.textContent=state.message;note.classList.toggle('failed',state.failed);}
@@ -1697,7 +1695,7 @@ public class MyAuto implements DeckAutonomous {
   }
   // The robot configuration as a file, for Export → TeleOp → Save to a file: its name once saved, or null when the save was cancelled.
   async function exportConfig(){const r=await api.simFile('export-save',{key:L().id,format:'config',text:exportText('config'),name:exportName('config'),keep:false});return r?.name||null;}
-  function exportName(format){return format==='config'?`${(project.setupName||'Deck').replace(/[^\w -]/g,'')||'Deck'} configuration.xml`:format==='onbot'?exportClass()+'Auto.java':format==='java'?exportClass()+'.java':format==='motionmodule'?'autonomous.py':(L().name.replace(/[^\w -]/g,'')||'route')+(format==='timed'?'.json':'.pp');}
+  function exportName(format){return format==='config'?`${(project.setupName||'Torque').replace(/[^\w -]/g,'')||'Torque'} configuration.xml`:format==='onbot'?exportClass()+'Auto.java':format==='java'?exportClass()+'.java':format==='motionmodule'?'autonomous.py':(L().name.replace(/[^\w -]/g,'')||'route')+(format==='timed'?'.json':'.pp');}
   async function autoExport(){
     if(!native||!project.export.keep||!L().route)return;
     for(const format of ['onbot','java','pp','timed','motionmodule']){try{const r=await api.simFile('export-update',{key:L().id,format,name:exportName(format),text:exportText(format),companion:companion(format),beside:beside(format)});if(r)status('#sim-export-status',`Updated ${r.name}.`);}catch(e){status('#sim-export-status',e.message);}}
@@ -3835,8 +3833,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     // The copy gets its own field ids, so it never updates the original's kept export file.
     const data=JSON.parse(JSON.stringify(source.data));delete data.tuningId;delete data.hubs;for(const l of data.layouts||[]){const old=l.id;l.id=newId();if(data.active===old)data.active=l.id;}if(data.export)data.export.keep=false;
     const entry={id:newId(),name,data};data.setupId=entry.id;data.setupName=name;project.setups.splice(project.setups.indexOf(source)+1,0,entry);
-    // A demo's copy is a robot of your own: everything on it can be changed (its CAD is made when the copy opens).
-    await switchSetup(entry.id);if(project.setupId!==entry.id)return;if(builtin(id)){customRobot();setupSteps();}status('#start-status',`Cloned “${source.name}”. You are editing the copy; the original is unchanged.`);if(rename)renameSetup();return entry.id;
+    // A demo's copy is made a robot of your own before its CAD loads, so a reload in the meantime never leaves it locked as the kit.
+    const opening=switchSetup(entry.id);if(builtin(id)&&project.setupId===entry.id){customRobot();setupSteps();}await opening;if(project.setupId!==entry.id)return;status('#start-status',`Cloned “${source.name}”. You are editing the copy; the original is unchanged.`);if(rename)renameSetup();return entry.id;
   }
   function deleteSetup(id){
     if(project.setups.length<2||builtin(id))return;if(id!==project.setupId){project.setups=project.setups.filter(s=>s.id!==id);save();setupPanel();return;}
@@ -6091,6 +6089,7 @@ r.sensorPlace=sp;
   // each run with its own Run button.
   const swervePerStep=()=>{if(!swerveHere())return false;try{const f=window.DeckWiring?.swerveFeedback?.(project);return !!f&&f.family==='swerve'&&!f.modules.some(m=>m.steer?.kind==='servo');}catch{return true;}};
   const manualImuPath=()=>'Calibrate → Robot → Chassis tuning';
+  const imuFirst=()=>`Tune the IMU first in ${manualImuPath()}. The autonomous turns by what it finds.`;
   const RUN_PHASES={checks:'IMU at rest',wheels:'Motor and encoder response',hub:'Drive directions and IMU orientation',moves:'Forward, reverse, and sideways motion',turn:'Turn tuning',xy:'Drive encoder speed and balance',devices:'Installed sensor readings',odometry:'Odometry',results:'Results'};
   const gradeText={testing:'turning now',free:'turned',stiff:'turned',bad:'turned',dead:'movement unconfirmed'};
   let tuneRun={phase:null,wheels:{}};
@@ -6462,8 +6461,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     route:()=>{const l=L(),r=l.route;let actions=0;try{actions=r?exporter.actions(r).length:0;}catch{}
       return {name:l.name,paths:l.pins.length,actions,seconds:routeEstimate()?.time??null,stamp:routeStamp(r),problem:!r||r.unclear?.length?noRoute():'',report:lastReport&&project.practice.mode!=='teleop'?{title:lastReport.title,level:lastReport.level}:null};},
     supported:()=>{if(project.controller==='motionmodule')return '';
-      if(chassisCal?.needsImu?.())return `Tune the IMU first in ${manualImuPath()}. The autonomous turns by what it finds.`;
       try{window.DeckSimFtc.hardware(project.robot,project.sensors.localization,swerveNow());return '';}catch(e){return e.message;}},
+    // Only Send waits for IMU tuning (f74f6fe): the code can still be saved, copied, renamed and exported as OnBot Java.
+    sendBlock:()=>chassisCal?.needsImu?.()?imuFirst():'',
     name:{get:()=>L().autoName||'',set:v=>{const l=L();if(v)l.autoName=v;else delete l.autoName;save();}},
     // Make this a Field camera run: Calibrate → Field camera compares this route's run with its plan from Simulate.
     fieldCamera:{get:()=>!!L().fieldCamera,set:v=>{const l=L();if(v)l.fieldCamera=true;else delete l.fieldCamera;save();}},

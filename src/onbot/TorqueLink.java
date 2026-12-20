@@ -139,7 +139,8 @@ public class TorqueLink implements WebHandler {
         String uri = session.getUri();
         NanoHTTPD.Method method = session.getMethod();
         // The version, so the website replaces an older link (web/wifi-link.js LINK_VERSION). 2: Origin required, two bodies at once. 3: /torque/debug.
-        if ("/torque/ping".equals(uri)) return text(NanoHTTPD.Response.Status.OK, "{\"torque\":3}");
+        // 4: a /torque/debug write answers empty and only the poll reads, so Torque Debug's lines reach the page in order and a heartbeat may go beside a write.
+        if ("/torque/ping".equals(uri)) return text(NanoHTTPD.Response.Status.OK, "{\"torque\":4}");
         if (method != NanoHTTPD.Method.GET && method != NanoHTTPD.Method.POST) return text(NanoHTTPD.Response.Status.METHOD_NOT_ALLOWED, "Use GET or POST.");
         String length = session.getHeaders().get("content-length");
         int size;
@@ -301,10 +302,15 @@ public class TorqueLink implements WebHandler {
                 closeDebug(s);
             }
         }
+        // A write never takes Torque Debug's lines: two requests answering in either order would hand them over out of order.
+        if (body.length > 0) {
+            synchronized (debugLock) { if (s != debugSocket) return text(status(410), "Torque Debug ended."); }
+            return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, "application/octet-stream", new ByteArrayInputStream(new byte[0]), 0);
+        }
         byte[] reply;
         synchronized (debugLock) {
-            // A poll with nothing to send waits a moment for Torque Debug's next line; one carrying commands returns at once.
-            if (body.length == 0 && debugInbox.size() == 0 && debugOpen && s == debugSocket) {
+            // The poll waits a moment for Torque Debug's next line.
+            if (debugInbox.size() == 0 && debugOpen && s == debugSocket) {
                 try { debugLock.wait(HOLD_MS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             }
             if (s != debugSocket) return text(status(410), "Torque Debug ended.");

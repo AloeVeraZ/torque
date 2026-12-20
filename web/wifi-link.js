@@ -9,7 +9,7 @@ import linkSource from '../src/onbot/TorqueLink.java';
 // off again. Answers true (put on and restarted), 'undone' (did not build, taken off again), 'broken' (OnBot Java does not build
 // even without it), 'theirs' (the team has a TorqueLink.java of its own, never written over or taken off) or nothing.
 // The link's version that /torque/ping answers (src/onbot/TorqueLink.java): an older one is replaced.
-const LINK_VERSION=3,STOP_OP_MODE='$Stop$Robot$',SRC='/sdcard/FIRST/java/src',linkTried=new Set();
+const LINK_VERSION=4,STOP_OP_MODE='$Stop$Robot$',SRC='/sdcard/FIRST/java/src',linkTried=new Set();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Torque's own TorqueLink.java has this line. The links put on before it had none are known by their whole text (src/onbot/TorqueLink.java
 // at 898fda8, 0718a74, 970c9e3 and affa58e): length and FNV-1a of it -> the version each answers.

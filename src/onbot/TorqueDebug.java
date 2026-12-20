@@ -284,7 +284,7 @@ public class TorqueDebug extends LinearOpMode {
         Thread serve = new Thread(this::serve, "Torque Debug server"), send = new Thread(this::send, "Torque Debug sender");
         serve.setDaemon(true); send.setDaemon(true); serve.start(); send.start();
         startCamera();
-        telemetry.addLine("Torque Debug: press START, then open Setup → Debug in Torque.");
+        telemetry.addLine("Torque Debug: press START so Torque can read and run the robot.");
         telemetry.addData("Devices", "%d motors, %d servos, %d CR servos, %d digital, %d analog, %d I2C", motors.size(), servos.size(), crservos.size(), digitals.size() + touches.size(), analogs.size(), i2c.size());
         telemetry.update();
         waitForStart();
@@ -484,7 +484,7 @@ public class TorqueDebug extends LinearOpMode {
                     double[] u = unitQ(q);
                     if (u == null || q.acquisitionTime > 0 && time - q.acquisitionTime > 250_000_000) p.finish("The heading sensor stopped responding.");
                     else if (Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(u[0] * p.q0[0] + u[1] * p.q0[1] + u[2] * p.q0[2] + u[3] * p.q0[3])))) > PULSE_TURN_MAX)
-                        p.finish("The IMU says the robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse. If it hardly moved, watch the IMU in Setup → Debug while one drive motor runs.");
+                        p.finish("The IMU says the robot turned more than " + (int) PULSE_TURN_MAX + "° in one pulse. If it hardly moved, check that the IMU chosen in Setup → Configure is the one on this Control Hub.");
                 } else {
                     GoBildaPinpointDriver pin = (GoBildaPinpointDriver) sensor; pin.update();
                     double heading = pin.getHeading(AngleUnit.DEGREES);
@@ -1379,13 +1379,13 @@ final class TorqueDebugTurn implements Runnable {
     boolean pinpoint;
     boolean automatic, outputsReleased;
     /** What a job says when a turn ran away, as the page shows it. */
-    static final String RUNAWAY = "problem: The robot turned away from where it was asked to go, so Torque stopped it. Its left and right drive motors may be swapped in Setup → Configure, or its heading may count a left turn as a right one. See IMU tuning in Calibrate → Mechanisms.";
+    static final String RUNAWAY = "problem: The robot turned away from where it was asked to go, so Torque stopped it. Its left and right drive motors may be swapped in Setup → Configure, or its heading may count a left turn as a right one. In Calibrate → Robot → Chassis tuning, run Drive directions and IMU orientation again.";
     /** What IMU tuning says when the wheels turned and the heading did not move at all. */
-    static final String FROZEN = "The wheels turned but the heading did not move at all, so Torque stopped before trying more power. If the robot is up on a stand, put it on the floor. Otherwise check the IMU or Pinpoint chosen in Setup → Configure, then watch its heading in Setup → Debug while you turn the robot by hand.";
+    static final String FROZEN = "The wheels turned but the heading did not move at all, so Torque stopped before trying more power. If the robot is up on a stand, put it on the floor. Otherwise check that the IMU or Pinpoint chosen in Setup → Configure is the one on this robot, then run Chassis tuning again in Calibrate → Robot.";
     /** What a turn says when a drive motor's stall cut stopped it. */
     static final String CUT = "problem: A drive motor drew too much current, so Torque stopped the turn. Check that the wheels turn freely and nothing is caught in them, then run it again.";
     /** What a check or turn test says when a turn's heading did not change. */
-    static final String BLIND = "problem: The heading did not change while it turned, so it stopped. Check the IMU in Calibrate → Electronics, and that the wheels can turn the robot.";
+    static final String BLIND = "problem: The heading did not change while it turned, so it stopped. Check that the IMU or Pinpoint chosen in Setup → Configure is the one on this robot, and that the wheels can turn the robot.";
     /** Its thread, and the one before it, which has to finish (and let the IMU go) before this one sets it up. */
     Thread thread, after;
     volatile String state = "starting", result;
@@ -1607,7 +1607,7 @@ final class TorqueDebugTurn implements Runnable {
             // shortcut: 100 ticks is a few degrees of wheel on any drive motor's encoder; unplugged encoders read 0, so then it climbs to 100% as before.
             if (percent >= 50 && Math.abs(heading - h0) < 0.5 && robot.travel() - w0 > 100) { finish(false, 0, FROZEN); return; }
         }
-        if (Math.abs(probeTurn) < 3) { finish(false, 0, "The heading did not change by 3° in a turn pulse, even at 100% power. Check that the wheels turn freely and watch the heading in Setup → Debug while turning the robot by hand."); return; }
+        if (Math.abs(probeTurn) < 3) { finish(false, 0, "The heading did not change by 3° in a turn pulse, even at 100% power. Check that the wheels turn freely, and that the IMU or Pinpoint chosen in Setup → Configure is the one on this robot."); return; }
         boolean backwards = probeTurn < 0;
         if (backwards) { sign = -1; heading = -heading; }
 
@@ -1669,7 +1669,7 @@ final class TorqueDebugTurn implements Runnable {
         if (landedAny) { top = keepTop; slowFrom = keepSlow; brake = keepBrake; finish(backwards, least, ""); return; }
         // Every power that was tried had a turn go the wrong way: not a matter of power, so it says what it is.
         String sensorWords = pinpoint ? "the Pinpoint" : "the Control Hub’s IMU";
-        if (tried > 0 && wrongWay == tried) { finish(backwards, least, "At every power, a turn went the wrong way, so Torque kept none of them. The drive motors may be on the wrong wheels, or " + sensorWords + " may count a turn the other way from your turn by hand. Check which motor is on each wheel in Calibrate → Electronics, turn the robot left again there, then run the tuning again."); return; }
+        if (tried > 0 && wrongWay == tried) { finish(backwards, least, "At every power, a turn went the wrong way, so Torque kept none of them. The drive motors may be on the wrong wheels, or " + sensorWords + " may count a turn the other way from your turn by hand. In Calibrate → Robot → Chassis tuning, run Drive directions and IMU orientation again, then run the tuning again."); return; }
         finish(backwards, least, most > 0.5 + 1e-9 ? "Pick a lower turn power, or allow a few more degrees." : "Allow a few more degrees, then run it again.");
     }
 

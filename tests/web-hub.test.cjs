@@ -23,7 +23,7 @@ test('a browser on the local copy reaches the simulated hub through the real Tor
   const ask=(p,init={})=>fetch(hub.url+p,{...init,headers:{Origin:ORIGIN,...init.headers}});
 
   let r=await ask('/torque/ping');
-  assert.equal(r.status,200);assert.equal(await r.text(),'{"torque":3}');assert.equal(r.headers.get('access-control-allow-origin'),ORIGIN);
+  assert.equal(r.status,200);assert.equal(await r.text(),'{"torque":4}');assert.equal(r.headers.get('access-control-allow-origin'),ORIGIN);
   r=await fetch(hub.url+'/torque/rc?path=%2Fjs%2FrcInfo.json');
   assert.equal(r.status,403,'no Origin: refused');assert.equal(r.headers.get('access-control-allow-origin'),null);
   r=await ask('/torque/rc?path=%2Fjs%2FrcInfo.json');

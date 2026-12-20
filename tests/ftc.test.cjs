@@ -151,6 +151,15 @@ test('an autonomous Torque stopped as Drive was left does not INIT its TeleOp',a
   window.deckShutdown();ended();assert.deepEqual(inits,['Drive'],'nothing is INITed after Drive is left');
   el('#main-action').onclick();assert.deepEqual(inits,['Drive','Drive'],'the student pressed INIT');ended();assert.equal(inits.length,3,'a press of INIT allows it again');
   events.pagehide();ended();assert.equal(inits.length,3,'nothing is INITed as the page goes away');
+  // The robot gone: the greyed op mode controls say why (ui/pointer.js shows it), not "Complete the current step".
+  const ids=['#auto-list','#teleop-list','#opmode-name','#main-action'],reasons=()=>ids.map(id=>el(id).dataset.disabledReason);
+  session.state.connection='searching';session.emit('state',session.state);await wait(20);
+  assert.equal(el('#main-action').disabled,true);
+  assert.deepEqual(reasons(),ids.map(()=>'The robot is not connected. Wait for Robot Connected, then try again.'));
+  session.state.connection='rejected';session.emit('state',session.state);await wait(20);
+  assert.match(el('#main-action').dataset.disabledReason,/Another Driver Station is connected/);
+  session.state.connection='connected';session.emit('state',session.state);await wait(20);
+  assert.deepEqual(reasons(),ids.map(()=>''));
 });
 
 // A configuration command waits as long as its caller does: the robot is still there (its packets come) but has not taken the save.

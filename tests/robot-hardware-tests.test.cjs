@@ -48,7 +48,7 @@ test('a disconnected motor on port zero fails even if its encoder moves, while t
     return {ok:true,e0:[0,0,0,0],e1:pattern.map(v=>v*40),amps:{[name]:amps},current:{[name]:proof(amps,i===0?'off':'on')},ran:seconds,dYaw:0};
   }}}};
   try{
-    await assert.rejects(H.diagnostic('motor-encoder',{...ctx,manifest:{...ctx.manifest,chassisPulseCurrent:false}}),/Install.*Torque Debug/);
+    await assert.rejects(H.diagnostic('motor-encoder',{...ctx,manifest:{...ctx.manifest,chassisPulseCurrent:false}}),/current Torque Debug/);
     const out=await H.diagnostic('motor-encoder',ctx);
     assert.deepEqual(out.motors.map(m=>m.status),['no-current','matched','matched','matched']);
     assert.equal(out.motors[0].power,1);assert.equal(out.motors[0].port,'Control Hub port 0');

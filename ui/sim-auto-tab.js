@@ -6,7 +6,7 @@
   // the Driver Station, in a pop-up, and remembers it with the route. The same code saved as a file or copied, with the code
   // itself, is drawn in filesBox (Export → Autonomous → Save to a file), when there is one.
   //   o: {box, filesBox, route() -> {name, paths, actions, seconds|null, problem ('' when it can be sent), report: {title, level}|null},
-  //       supported() -> '' or why no autonomous is written for this robot, name: {get() -> text ('' = not named), set(text)},
+  //       supported() -> '' or why no autonomous is written for this robot, sendBlock() -> '' or why only Send waits, name: {get() -> text ('' = not named), set(text)},
   //       code() -> Promise<{files (the autonomous and its check TeleOp), name (the file), source, opMode (as the Driver Station shows it),
   //         checkOpMode (the check TeleOp's)}>,
   //       send(out) -> Promise<text>, sent: {get() -> text, set(text)}, connected(), busy() -> why not now or '', visible(),
@@ -43,10 +43,13 @@
         if(options!==routesDrawn){routesDrawn=options;routePick.innerHTML=options;}if(!picking)routePick.value=o.activeRoute();routePick.disabled=picking||sending;routePick.parentElement.hidden=routes.length<2;}
       const problem=route.problem||why||codeErr,planButton=route.problem&&o.toPlan?'<button type="button" class="secondary" data-at="plan">Open Path planning</button>':'';
       const unavailable=problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':!code?'Wait for Torque to generate the autonomous.':'');
-      const sendReason=unavailable||(sim?(o.motionModule?.()?'Connect the MotionModule first.':'Connect the Control Hub by USB or Wi-Fi first.'):o.busy());
+      // Renaming needs only the route: a robot Torque writes no autonomous for yet (supported()) can still be named.
+      const renameWhy=route.problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':'');
+      // block: why only Send waits (an IMU not tuned yet); the code is still written, saved and copied.
+      const block=o.sendBlock?.()||'',sendReason=unavailable||block||(sim?(o.motionModule?.()?'Connect the MotionModule first.':'Connect the Control Hub by USB or Wi-Fi first.'):o.busy());
       const disabled=reason=>reason?` disabled data-disabled-reason="${esc(reason)}"`:'';
       // Why Send to robot is off, in the full-size block above it: not a problem already said in red, nor no robot (Export's own line says that).
-      const sendWhy=o.web||sending?'':unavailable?(unavailable===problem?'':unavailable):sim?'':o.busy();
+      const sendWhy=o.web||sending?'':unavailable?(unavailable===problem?'':unavailable):block||(sim?'':o.busy());
       const feedback=o.motionModule?.()||code?.feedback==='gyro'?'Only heading is measured. Timed travel cannot correct a sideways push.':
         code?.feedback==='encoders'?'Drive encoders and the IMU correct measured errors. Wheel slip can hide a push.':
         code?.feedback?`The robot uses ${({fused:'Pinpoint',optical:'OTOS'})[code.feedback]||'odometry pods and the IMU'} to correct its position and heading.`:'';
@@ -58,7 +61,7 @@
         ${guidance}
         ${o.fieldCamera?`<label class="check-row at-fieldcam"><input type="checkbox" data-at-fieldcam${o.fieldCamera.get()?' checked':''}><span><b>Make this a Field camera run</b>Open Watch in Calibrate → Field to compare this route’s real run with the plan from Simulate.</span></label>`:''}
         ${problem?`<p class="cal-sense-note bad">${esc(problem)}</p>`:names?`<p class="cal-sense-note bad" data-at-names>${esc(names)}</p>`:''}
-        <div class="button-row rt-send">${o.web?'<button type="button" class="primary" data-at="files">Save to a file</button>':`<button type="button" class="primary" data-at="send"${disabled(sendReason)}${sending?' aria-busy="true"':''}>${sending?'Sending…':sendLabel()}</button>${sim&&o.toFiles?'<button type="button" class="secondary" data-at="files">Save to a file</button>':''}`}<span class="hint at-named">Shows on ${station()} as “${esc(name)}”. <button type="button" class="text-button" data-at="rename"${disabled(unavailable)}>Rename…</button></span></div>
+        <div class="button-row rt-send">${o.web?'<button type="button" class="primary" data-at="files">Save to a file</button>':`<button type="button" class="primary" data-at="send"${disabled(sendReason)}${sending?' aria-busy="true"':''}>${sending?'Sending…':sendLabel()}</button>${sim&&o.toFiles?'<button type="button" class="secondary" data-at="files">Save to a file</button>':''}`}<span class="hint at-named">Shows on ${station()} as “${esc(name)}”. <button type="button" class="text-button" data-at="rename"${disabled(renameWhy)}>Rename…</button></span></div>
         <p class="hint" role="status" data-at-status>${esc(ok?status(route,name):'')}</p></section>
         <dialog class="at-name" aria-labelledby="at-name-title"><form method="dialog"><h2 id="at-name-title">Name the autonomous</h2><p class="hint">This is the name ${station()} shows in its Autonomous list.</p><div class="cal-field"><label for="at-name-input">Name</label><input id="at-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div><div class="button-row"><button type="submit" value="go" class="primary" data-at-go>${sendLabel()}</button><button type="submit" value="no" class="secondary">Cancel</button></div></form></dialog>`;
       // The same page again changes nothing: an open pop-up or the code being read is left alone.
@@ -74,7 +77,7 @@
     // The pop-up: the name, then what to do with it (send it, or only keep it).
     function ask(sendAfter){const d=box.querySelector('dialog.at-name');if(!d)return;const target=o.connected(),route=o.route(),original=sourceKey(route,nameOf(o,route)),input=d.querySelector('input'),go=d.querySelector('[data-at-go]');input.value=nameOf(o,route);go.textContent=sendAfter?sendLabel():'Save the name';d.returnValue='';
       d.onclose=()=>{if(d.returnValue!=='go')return render();
-        const live=o.route();if(original!==sourceKey(live,nameOf(o,live))||live.problem||o.supported()||sendAfter&&(o.busy()||target!==o.connected())){
+        const live=o.route();if(original!==sourceKey(live,nameOf(o,live))||live.problem||sendAfter&&(o.supported()||o.sendBlock?.()||o.busy()||target!==o.connected())){
           said=o.busy()||'The route or robot changed. Review it and try again.';render();return;
         }
         const next=cleanName(input.value);o.name.set(next===defaultName(route)?'':next);said='';codeKey='';code=null;drawn='';
@@ -82,7 +85,7 @@
         const expected=sourceKey(o.route(),nameOf(o,o.route()));
         Promise.resolve().then(()=>o.code()).then(out=>{
           const now=o.route();
-          if(expected!==sourceKey(now,nameOf(o,now))||now.problem||o.supported()||o.busy()||target!==o.connected())throw Error('The route or robot changed. Review it and send again.');
+          if(expected!==sourceKey(now,nameOf(o,now))||now.problem||o.supported()||o.sendBlock?.()||o.busy()||target!==o.connected())throw Error('The route or robot changed. Review it and send again.');
           code=out;return Promise.resolve(o.send(out,target)).then(t=>{
             const current=o.route();
             if(expected!==sourceKey(current,nameOf(o,current))||target!==o.connected())return;
