@@ -412,6 +412,9 @@ test('the list and Run All follow the sensors in the configuration',async t=>{
   // No IMU in the configuration: none of the chassis checks is listed.
   ch={names:NAMES,guess:GUESS,imu:''};pane.refresh();
   assert.deepEqual(phases(),['results']);
+  // A MotionModule before its live readings come: its rows stay; the start checks refuse without the IMU.
+  ch={names:NAMES,guess:GUESS,imu:'',imuKind:'module'};pane.refresh();
+  assert.ok(phases().includes('turn'));
 });
 
 test('one guided hub turn runs the signed relative check when the tuned profile is available',async t=>{

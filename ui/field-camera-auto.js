@@ -822,7 +822,8 @@
     // What Run All runs and the list shows: the checks that fit the sensors in the robot's configuration (IMU().applicableChecks).
     function fullPlan(){
       const ch=H().chassis?.('imu'),module=ch?.imuKind==='module',plan=module?null:H().diagnostics?.();
-      return {checks:IMU().applicableChecks(module?{...ch,driveEncoders:false}:ch||{}),
+      // A MotionModule's IMU is known only while its live readings come, so its rows stay and the start checks refuse without it.
+      return {checks:IMU().applicableChecks(module?{driveEncoders:false}:ch||{}),
         tests:plan?.tests?.filter(id=>testIds().includes(id))||[],odometry:[...plan?.devices||[],...plan?.localizer||[]].map(s=>s.id)};
     }
     function localizerLabel(){
