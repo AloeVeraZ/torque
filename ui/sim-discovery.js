@@ -804,7 +804,7 @@
   // CAD's frame, {lo, hi, leaves, name}, or null. A part named like a hub that is a mechanical one (a goBILDA servo horn,
   // "Servo Hub (GB)"; a hex hub: DeckHardware.mechanicalHub) is never one, and of copies of one board sharing a name (two
   // REV Servo Hubs) only the one clicked is taken. inch: CAD units in an inch, when known (sensorsInCad's size check).
-  const SENSOR_NAMES=/control ?hub|expansion ?hub|servo ?hub|servo power module|limelight|webcam|octoquad|blinkin|spark ?mini|REV-11-1855|REV-11-1144|\bhub\b|\bimu\b|pinpoint|\botos\b|navx|odometry computer|REV-31-1595|REV-31-1153|3110-0002|REV-31-3332|9[- ]?axis|SEN-24904/i;
+  const SENSOR_NAMES=/control ?hub|expansion ?hub|servo ?hub|limelight|webcam|octoquad|blinkin|spark ?mini|REV-11-1855|\bhub\b|\bimu\b|pinpoint|\botos\b|navx|odometry computer|REV-31-1595|REV-31-1153|3110-0002|REV-31-3332|9[- ]?axis|SEN-24904/i;
   const HW=()=>root.DeckHardware||(typeof require==='function'?require('./sim-hardware.js'):null);
   const mechanical=name=>!!HW()?.mechanicalHub?.(name);
   // A part's box alone, its vertices' bounds as feature gives them (null for a part with no triangles), without working out
@@ -840,7 +840,7 @@
   const SENSOR_KINDS=[['controlHub',/control ?hub|REV-31-1595|REV-31-1152/i],['expansionHub',/expansion ?hub|REV-31-1153/i],['pinpoint',/pinpoint|odometry computer|3110-0002/i],
     ['otos',/\botos\b|optical tracking odometry|SEN-24904/i],['navx',/navx/i],['externalImu',/REV-31-3332|9[- ]?axis imu|external imu/i],
     // The chassis's other boards (DeckSensorPlace.BOARDS), found by name for their own items' Find … in the CAD.
-    ['servoHub',/servo ?hub|REV-11-1855/i],['spm',/servo power module|REV-11-1144/i],['limelight',/limelight/i],['webcam',/webcam|\bC270\b|\bC920\b/i],['octoquad',/octoquad/i],['blinkin',/blinkin|REV-11-1105/i],['sparkmini',/spark ?mini|REV-31-1230/i]];
+    ['servoHub',/servo ?hub|REV-11-1855/i],['limelight',/limelight/i],['webcam',/webcam|\bC270\b|\bC920\b/i],['octoquad',/octoquad/i],['blinkin',/blinkin|REV-11-1105/i],['sparkmini',/spark ?mini|REV-31-1230/i]];
   // The least a board so named can measure along its longest side, in inches (REV's Servo Hub is 3.37 in long; a servo horn
   // is about 1.3 in across).
   const LEAST_LONG={servoHub:2};

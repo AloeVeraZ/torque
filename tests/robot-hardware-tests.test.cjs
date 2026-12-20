@@ -175,3 +175,33 @@ test('why a hardware check is off is the full-size block above its button, not a
     assert.match(box.innerHTML,/cal-wait"><p>Finish or stop the current check first\.<\/p><\/div>\s*<div class="button-row"><button[^>]*data-hardware-run="imu-orientation" disabled/,'above Start recording');
     blocked=false;ui.refresh();assert.doesNotMatch(box.innerHTML,/Finish or stop the current check first/,'nothing running: no block');
   }finally{globalThis.DeckChassisOdometry=was;}});
+test('a hardware check ends as canceled only on Stop: lost readings fail with a reason, and a late frame is skipped',async()=>{
+  const manifest={i2c:[{n:'imu',k:'imu'}],motors:['a','b','c','d'],chassisPulse:true};
+  let t=0,mode='late',listeners=new Set();
+  const values=()=>({'i:imu:yaw':0,'i:imu:age':0});
+  const debug={running:()=>true,latest:()=>({manifest,frame:{t,on:[1]}}),values,listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);},send:async()=>true,onEnd:()=>()=>{}};
+  const timer=setInterval(()=>{
+    if(mode==='silent')return;
+    t+=30;for(const fn of listeners)fn({t,on:[1]},values());
+    // One frame a little older than the last, as a link can deliver it late.
+    if(mode==='late')for(const fn of listeners)fn({t:t-45,on:[1]},values());
+  },30);
+  const host={project:()=>({robot:{}}),chassis:()=>({imu:'imu',mount:{hubLogo:'up',hubUsb:'forward'},guess:{frontLeft:'a',frontRight:'b',backLeft:'c',backRight:'d'}}),
+    debug:()=>debug,source:()=>'control-hub',targetKey:()=>'k',saveResult:async()=>{}};
+  const doc={hidden:false,addEventListener(){},removeEventListener(){}};
+  const tests=H.create({box:{ownerDocument:doc,addEventListener(){}},host});
+  try{
+    const ok=await tests.automatic('imu-still',{stopped:()=>false});
+    assert.equal(ok.outcome,'completed',ok.problem);
+    mode='silent';
+    const lost=await tests.automatic('imu-still',{stopped:()=>false});
+    assert.equal(lost.outcome,'failed',lost.problem);assert.match(lost.problem,/stopped for a moment/);
+    assert.doesNotMatch(lost.problem,/Setup → Debug/);
+  }finally{clearInterval(timer);}
+});
+test('IMU noise and drift passes on a real Control Hub standing still',()=>{
+  const I=require('../ui/imu-drive-cal.js'),{frames}=require('./fixtures/real-still-imu.json'),read=I.yawReader('hub','imu',{axis:'Z',sign:1}),kept=[];
+  for(const {t,imu} of frames){const h=read(Object.fromEntries(Object.entries(imu).map(([k,v])=>['i:imu:'+k,v])),t/1000);if(Number.isFinite(h))kept.push({t:t/1000,yaw:h});}
+  const s=I.stillOf(kept),review=H.reviewDiagnostic('imu-still',{axis:'Z',noise:s.sd,drift:s.rate,samples:s.n,duration:kept.at(-1).t-kept[0].t});
+  assert.equal(review.state,'done',review.issue);assert.ok(frames.every((f,i)=>!i||f.t-frames[i-1].t<300),'no gap a check counts as lost');
+});

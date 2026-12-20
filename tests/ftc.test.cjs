@@ -152,3 +152,30 @@ test('an autonomous Torque stopped as Drive was left does not INIT its TeleOp',a
   el('#main-action').onclick();assert.deepEqual(inits,['Drive','Drive'],'the student pressed INIT');ended();assert.equal(inits.length,3,'a press of INIT allows it again');
   events.pagehide();ended();assert.equal(inits.length,3,'nothing is INITed as the page goes away');
 });
+
+// A configuration command waits as long as its caller does: the robot is still there (its packets come) but has not taken the save.
+// An op mode command, and any command asked without a window, gives up after ten more tries, 200 ms apart, as before.
+test('a configuration command is sent for its whole window; op mode commands still give up after about 2 s',()=>{
+  let now=0;const ds=new R.DriverStation({send:()=>{},monotonic:()=>now,clock:()=>now}),failed=[];ds.on('command-failed',c=>failed.push(c.name));
+  const alive=()=>ds.receive(R.encodePeerDiscovery({seq:1,peerType:R.PeerType.PEER}));alive();ds.pending=[];
+  const save=ds.command('CMD_SAVE_CONFIGURATION','x',{retryMs:8000}),plain=ds.command('CMD_REQUEST_ABOUT_INFO'),init=ds.command('CMD_INIT_OP_MODE','Red Auto',{retryMs:8000}),restart=ds.restartRobot({retryMs:8000});
+  const run=ms=>{for(const end=now+ms;now<end;){now+=40;alive();ds.tick();}};
+  run(2600);assert.deepEqual(failed,['CMD_REQUEST_ABOUT_INFO','CMD_INIT_OP_MODE'],'the plain command and the op mode command, whatever window was asked');
+  run(2400);assert.equal(save.failed,undefined,'still sent at 5 s');assert.equal(restart.failed,undefined);assert.ok(save.attempts>20,`sent ${save.attempts} times`);
+  run(3400);assert.equal(save.failed,true,'gone after its 8 s');assert.equal(restart.failed,true);assert.equal(plain.failed,true);assert.equal(init.failed,true);
+  // The link dropping still fails one inside its window at once.
+  const late=ds.command('CMD_DELETE_CONFIGURATION','y',{retryMs:60000});run(200);now+=2100;ds.tick();assert.equal(late.failed,true);assert.equal(ds.state.connection,'searching');
+});
+
+// START, then STOP before the robot took the START: the START copy must not be sent again after the STOP, or a lost first copy
+// over Wi-Fi starts the op mode after the student stopped it.
+test('a START not yet acknowledged is not sent again after STOP',()=>{
+  const out=[];let mono=0;
+  const ds=new R.DriverStation({send:b=>{const p=R.decode(b);if(p.type===R.Msg.COMMAND)out.push(p.name+' '+p.extra);},monotonic:()=>mono});
+  ds.receive(R.encodePeerDiscovery({}));assert.equal(ds.state.connection,'connected');out.length=0;
+  const start=ds.startOpMode('TeamAuto');mono+=50;const init=ds.initOpMode('Other');mono+=50;ds.stopOpMode();
+  assert.equal(start.failed,true);assert.equal(init.failed,true);assert.equal(ds.state.pendingAction,'stop');
+  const stop=ds.pending.find(c=>c.extra===R.STOP_OP_MODE);ds.receive(R.encodeCommand({timestamp:stop.timestamp,acknowledged:true,name:stop.name}));
+  out.length=0;for(let i=0;i<10;i++){mono+=250;ds.flush(mono);}
+  assert.ok(!out.some(x=>x.startsWith('CMD_RUN_OP_MODE')||x==='CMD_INIT_OP_MODE Other'),`sent after the acknowledged STOP: ${out}`);
+});

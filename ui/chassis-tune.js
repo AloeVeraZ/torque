@@ -52,8 +52,11 @@
     if(!finite(e0?.[self])||!finite(e1?.[self]))return {seen:'unknown',other:active[0]?.name||null};
     if(!active.length)return {seen:'none',other:null};
     const [first,second]=active;
-    // The powered wheel's own encoder leading is its own turn: on the floor it drags the others along (50 vs 29 ticks seen).
-    if(first.i===self&&(!second||first.travel>=1.25*second.travel))return {seen:'own',other:null};
+    // The powered wheel's own encoder moving about as far as the most is its own turn. On the floor it carries the robot, so the
+    // other wheels roll too: a mecanum wheel's diagonal partner about as far, more on a tight chassis that needs more power. A
+    // wrong or dead encoder port shows little or nothing of the powered turn (with the wheels clear of the floor, nothing).
+    const own=active.find(row=>row.i===self);
+    if(own&&own.travel>=.5*first.travel)return {seen:'own',other:null};
     if(second&&first.travel<2*second.travel)return {seen:'ambiguous',other:null};
     return {seen:'other',other:first.name};
   }

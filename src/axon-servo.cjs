@@ -128,7 +128,7 @@ class Programmer{
 // Values are in the servo's own raw units, so reading and writing one back can never drift through rounding. Each field says
 // what it means twice: short sits beside the control, and what is the fuller version on the hint line when it is pointed at.
 // format says how its raw number reads to a person (drawn by ui/axon-programmer.js).
-const POWER='How hard the motor may push, as a share of full power. Lower it if the servo stalls on a Control Hub: Axon suggests about 66% (MAX) or 75% (MINI) at 4.8 V, and 85% at 6 V from a Servo Power Module or Servo Hub.';
+const POWER='How hard the motor may push, as a share of full power. Lower it if the servo stalls on a Control Hub: Axon suggests about 66% (MAX) or 75% (MINI) at 4.8 V, and 85% at 6 V from a Servo Hub.';
 const SENSITIVITY='How small a change in the signal the servo reacts to. Higher reacts to smaller changes but can buzz while holding still. Lower is calmer but less exact. Axon calls this the dead-band.';
 const LOST='What the servo does if the signal stops while it still has power, such as when a wire comes loose. Release goes limp, Keep Position holds where it is, and Go Neutral moves to center.';
 const DAMPING='Slows the servo as it arrives so it does not overshoot. Axon tunes this at the factory and advises against changing it. Change it only if the servo overshoots or oscillates.';

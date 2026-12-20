@@ -62,9 +62,13 @@ test('encoders: its own, another motor’s, none',()=>{
 test('drive attribution separates passive roll, ambiguous counts and a non-reversing encoder',()=>{
   const zero=[0,0,0,0],find=d=>CT.encoderFinding(NAMES,2,zero,d);
   assert.deepEqual(find([0,0,30,-80]),{seen:'other',other:'rb'});
-  assert.equal(find([0,0,-69,80]).seen,'ambiguous');
-  // On the floor the powered wheel drags its neighbour: a clear lead is still its own turn (a real robot: 50 vs 29).
-  assert.equal(find([29,0,50,0]).seen,'own');assert.equal(find([45,0,50,0]).seen,'ambiguous');
+  // On the floor the powered wheel carries the robot and the others roll with it, as far on a tight chassis: still its own turn.
+  assert.equal(find([0,0,-69,80]).seen,'own');
+  assert.equal(find([29,0,50,0]).seen,'own');assert.equal(find([45,0,50,0]).seen,'own');
+  // A tight back wheel at 70 %: its own 40 ticks, the front wheels dragged 38 and 36 (the owner's backLeft).
+  assert.equal(find([38,36,40,12]).seen,'own');
+  // A wrong or dead encoder port still shows: its own port hardly moved while the robot rolled.
+  assert.equal(find([45,0,8,50]).seen,'ambiguous');assert.deepEqual(find([5,0,0,60]),{seen:'other',other:'rb'});
   assert.deepEqual(find([0,0,null,80]),{seen:'unknown',other:'rb'});
   const rotation={out:{lf:0,rf:0,lb:-80,rb:30},back:{lf:0,rf:0,lb:65,rb:-24},seconds:.2,returnSeconds:.2};
   assert.ok(CT.rotationVerified('lb',rotation));
@@ -220,7 +224,7 @@ test('an older hub finishes the IMU checkpoint and requests a Debug update befor
 test('a MotionModule bench limit ends the probe before sending a clipped command',async()=>{
   const s=setup({friction:{frontLeft:.8}},{more:{checks:['motor-encoder'],imuKind:'module',pulseMax:.5}});
   const result=await s.run.go();
-  assert.equal(result.stopped,true);assert.match(result.text,/MotionModule bench test.*50 %/);
+  assert.equal(result.stopped,false,'only a person’s Stop is canceled');assert.match(result.text,/MotionModule bench test.*50 %/);
   assert.ok(result.log.every(p=>p.power<=.5));assert.ok(!result.recoverable);
 });
 
@@ -478,7 +482,7 @@ test('the next powered check waits for the robot file, and leaving during its wr
   const running=s.run.go();
   await writing;left=true;release();
   const r=await running;
-  assert.ok(r.stopped,r.text);assert.equal(r.checkResults['imu-still'],'completed');
+  assert.equal(r.ok,false);assert.equal(r.stopped,false,r.text);assert.match(r.text,/hidden or Calibrate was left/);assert.equal(r.checkResults['imu-still'],'completed');
   assert.equal(r.checkResults['motor-encoder'],'not-run');assert.deepEqual(r.log,[]);
 });
 test('changed wheel connections are reviewed after motion measurements and saved only on acceptance',async()=>{
@@ -556,7 +560,8 @@ test('optional drive feedback and a configured silent pod preserve the motor and
 
 test('drive reference uses one bounded hub pulse and rejects interruption before accepting samples',async()=>{
   // late: over Wi-Fi the hub's readings and its answer come in bursts up to a second late; the hub times the pulse itself.
-  for(const scenario of ['complete','late','stale','replayed','disconnected','cancelled','current-cut','old-hub']){
+  // out-of-order: one frame a little older than the last arrives late (skipped, the run goes on); restarted: time jumps far back.
+  for(const scenario of ['complete','late','out-of-order','stale','replayed','restarted','disconnected','cancelled','current-cut','old-hub']){
     const sent=[],encoder=[0,0,0,0];
     let listener=null,pulse=null,linked=true,frameTime=0;
     const values=()=>({...Object.fromEntries(NAMES.map((n,i)=>[`m:${n}:pos`,encoder[i]])),'i:imu:yaw':0,'i:imu:age':0});
@@ -567,6 +572,8 @@ test('drive reference uses one bounded hub pulse and rejects interruption before
         if(scenario==='stale')return;
         if(scenario==='late'&&clock.now()-pulse.at<1.2)return;
         if(scenario==='replayed'){listener?.({t:pulse.frameStamp},values());return;}
+        if(scenario==='out-of-order'&&!pulse.reordered){pulse.reordered=true;listener?.({t:frameTime*1000-60},values());}
+        if(scenario==='restarted'){listener?.({t:5},values());return;}
         if(scenario==='disconnected'){linked=false;return;}
         if(scenario==='cancelled')run.stop();
         if(scenario==='current-cut')listener?.({t:frameTime*1000},{...values(),'m:lf:cut':1});
@@ -587,16 +594,17 @@ test('drive reference uses one bounded hub pulse and rejects interruption before
       names:NAMES,imuName:'imu',imuKind:'hub',pulseMax:scenario==='old-hub'?.85:1,yaw:I.yawReader('hub','imu')});
     const r=await run.sample([1,1,1,1],.5,scenario==='old-hub'?.9:.25);
     if(scenario==='old-hub'){assert.equal(r.ok,false);assert.match(r.text,/current Torque Debug/);assert.ok(sent.every(s=>s==='X'));continue;}
-    assert.equal(r.ok,['complete','late'].includes(scenario),r.text);
+    assert.equal(r.ok,['complete','late','out-of-order'].includes(scenario),scenario+': '+r.text);
     assert.equal(sent.filter(s=>s.startsWith('A\t')).length,1);
     assert.match(sent[0],/^A\t\d+\t500\timu:imu\tlf\t0\.250/);
     assert.ok(sent.slice(1).every(s=>s==='X'));
     assert.equal(listener,null);
     if(r.ok){assert.equal(r.ran,.5);assert.ok(r.e1.every((x,i)=>x>r.e0[i]));assert.ok(r.trace.length>4);}
     else{
-      assert.equal(r.stopped,true);
+      assert.equal(r.stopped,scenario==='cancelled','only a person’s Stop is canceled; a hub or link problem is a failure');
+      if(scenario==='restarted')assert.match(r.text,/restarted/);
       if(scenario==='current-cut')assert.match(r.text,/cut power to lf/);
-      if(scenario==='stale'||scenario==='replayed')assert.match(r.text,/live readings from Torque Debug stopped.*Setup → Debug/);
+      if(scenario==='stale'||scenario==='replayed')assert.match(r.text,/live readings from Torque Debug stopped.*Drive/);
     }
   }
 });
@@ -725,7 +733,15 @@ test('a checkpoint that cannot be saved ends the run before powered checks',asyn
   const s=setup({},{more:{checks:['imu-still','motor-encoder'],onCheckComplete:id=>{recorded.push(id);return false;}}});
   const result=await s.run.go();
   assert.deepEqual(recorded,['imu-still']);
-  assert.equal(result.ok,false);assert.equal(result.stopped,true);
+  assert.equal(result.ok,false);assert.equal(result.stopped,false);
   assert.match(result.text,/could not save this check/);
   assert.equal(result.checkResults['motor-encoder'],'not-run');
+});
+test('tight back wheels that carry the robot on the floor are stiff wheels with their own power floor, never a wiring fault',async()=>{
+  const s=setup({friction:{backLeft:.55,backRight:.55}},{rollFree:true,more:{checks:['imu-still','motor-encoder']}});
+  const r=await s.run.go();
+  assert.equal(r.checkResults['motor-encoder'],'completed',r.text);
+  assert.ok(!(r.faults||[]).length,JSON.stringify(r.faults));
+  const back=['lb','rb'].map(n=>r.motors?.[n]||{}),front=['lf','rf'].map(n=>r.motors?.[n]||{});
+  for(const m of back)assert.ok(m.breakaway>front[0].breakaway&&m.stiff,JSON.stringify(m));
 });

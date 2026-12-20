@@ -492,6 +492,7 @@
     return {reloadStored,begin,found:()=>found.slice(),sensing:()=>JSON.parse(JSON.stringify(sensing)),recheck,ready:()=>onRobot===true,known:()=>onRobot!==null,event,layout,start,run,install,stop,unplugged,wanted,prepare,warm:(ms,hold=0)=>{warmUntil=Date.now()+ms;holdUntil=Date.now()+hold;},send,pulse:pulseWatch,record,running:()=>running&&currentSession(),syncTarget,shown:()=>!!host.offsetParent||!!alsoWanted(),problem,say:text=>status(text,''),
       // Torque's own again (see auto): whatever a test claimed it for ended when its page did.
       portHtml,attach(el){if(!el||roots.includes(el))return;roots.push(el);for(const [type,fn] of ons)el.addEventListener(type,fn);resized?.observe(el);},
+      claim,
       release(){if(!running||!currentSession()||auto)return;auto=true;void api.robotLink('debug-release',{session:session.id}).catch(()=>{});},state:()=>({running:running&&currentSession(),starting:starting||going,installing,auto,ended:lastEnd,...said}),latest:()=>({manifest:currentSession()?manifest:null,frame:currentSession()?frame:null}),values:()=>values(currentSession()?frame:null),onCamera(fn){cameraListeners.add(fn);return ()=>cameraListeners.delete(fn);},onEnd(fn){endListeners.add(fn);return ()=>endListeners.delete(fn);},listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);}};
   }
   root.DeckLiveDebug={create,analogMeaning,i2cState,strayI2c,strayI2cWords,strayAnalog,strayAnalogWords};

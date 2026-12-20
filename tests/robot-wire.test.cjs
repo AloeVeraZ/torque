@@ -6,14 +6,16 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const W=require('../ui/ftc/robot-wire.js'),{SimController,CONFIG_XML}=require('../tools/ftc-sim.cjs');
 const enc=s=>new TextEncoder().encode(s),join=(...a)=>{const out=new Uint8Array(a.reduce((n,x)=>n+x.length,0));let o=0;for(const x of a){out.set(x,o);o+=x.length;}return out;};
 
-function carrier(kind='wifi',{info={deviceName:'1234-RC',revHubNamesAndVersions:[]}}={}){
+// sim: the simulated hub's options. lose(packet, from): true drops a decoded packet on its way ('ds' to the robot, 'rc' back).
+function carrier(kind='wifi',{info={deviceName:'1234-RC',revHubNamesAndVersions:[]},sim:options={},lose=()=>false}={}){
   // One simulated hub for every link, so what a session saves is there for the next.
-  const seen={opened:0,closed:0,http:[]},listeners=new Set(),sim=new SimController({send:bytes=>setImmediate(()=>{for(const fn of [...listeners])fn(bytes);})}).start();
-  return {seen,kind,host:kind==='usb'?'usb':'192.168.43.1',stop:()=>sim.stop(),
+  const R=require('../ui/ftc/robocol.js'),seen={opened:0,closed:0,http:[],links:[]},listeners=new Set(),sim=new SimController({...options,send:bytes=>{if(!lose(R.decode(bytes),'rc'))setImmediate(()=>{for(const fn of [...listeners])fn(bytes);});}}).start();
+  return {seen,sim,kind,host:kind==='usb'?'usb':'192.168.43.1',stop:()=>sim.stop(),
     http:async(method,path)=>{seen.http.push(method+' '+path);return path==='/js/rcInfo.json'?{status:200,text:JSON.stringify(info)}:{status:404,text:''};},
-    robocol:async()=>{seen.opened++;const mine=new Set();let closed=false;
-      return {send:bytes=>{if(!closed)setImmediate(()=>sim.receive(bytes));},onPacket(fn){const f=b=>{if(!closed)fn(b);};listeners.add(f);mine.add(f);return()=>{listeners.delete(f);mine.delete(f);};},
-        async close(){closed=true;seen.closed++;for(const f of mine)listeners.delete(f);}};}};
+    robocol:async()=>{seen.opened++;const mine=new Set(),ends=new Set();let closed=false;
+      const link={send:bytes=>{if(!closed&&!lose(R.decode(bytes),'ds'))setImmediate(()=>sim.receive(bytes));},onPacket(fn){const f=b=>{if(!closed)fn(b);};listeners.add(f);mine.add(f);return()=>{listeners.delete(f);mine.delete(f);};},
+        onClose(fn){ends.add(fn);},end(why){if(closed)return;closed=true;for(const f of mine)listeners.delete(f);for(const fn of ends)fn(why);},
+        async close(){if(!closed)seen.closed++;link.end();}};seen.links.push(link);return link;}};
 }
 
 test('reads, saves and deletes configurations over a carrier, and closes only the link it opened',async t=>{
@@ -54,4 +56,56 @@ test('Robocol frames: 2-byte length, split across reads, and too big refused',()
   const [packets,rest]=W.unframe(join(W.frame(new Uint8Array([7,8,9])),W.frame(new Uint8Array(300).fill(1)),new Uint8Array([0,2,5])));
   assert.deepEqual(packets.map(p=>p.length),[3,300]);assert.deepEqual([...packets[0]],[7,8,9]);assert.deepEqual([...rest],[0,2,5]);
   assert.throws(()=>W.frame(new Uint8Array(65536)),RangeError);
+});
+
+const {RobotConfig:C}={RobotConfig:require('../ui/ftc/robot-config.js')};
+const command=(p,name)=>p.type===4&&!p.acknowledged&&p.name===name;
+
+// Over Wi-Fi a 47 KB save can go missing a few times while the robot's other packets still come. Before, the station gave up
+// after about 2.2 s whatever the wait, and the student read "The robot did not take CMD_SAVE_CONFIGURATION.".
+test('a save the robot takes only after 3 s is still saved',async t=>{
+  let first=0;const c=carrier('wifi',{lose:(p,from)=>from==='ds'&&command(p,'CMD_SAVE_CONFIGURATION')&&Date.now()-(first||=Date.now())<3000});t.after(()=>c.stop());
+  assert.deepEqual(await W.writeConfiguration(c,{name:'spare',xml:CONFIG_XML},{restart:false}),{name:'spare',devices:10,restarted:false});
+  assert.ok(c.sim.configurations.some(x=>x.name==='spare'));
+});
+
+test('a save, activation or delete the robot never answers says so in plain words',async t=>{
+  const c=carrier('wifi',{lose:(p,from)=>from==='ds'&&/^CMD_(SAVE|ACTIVATE|DELETE)_CONFIGURATION$/.test(p.name)&&!p.acknowledged});t.after(()=>c.stop());
+  const plain=e=>!/CMD_|Configure Robot/.test(e.message);
+  await assert.rejects(W.writeConfiguration(c,{name:'spare',xml:CONFIG_XML},{timeout:1500,restart:false}),e=>plain(e)&&/did not answer while saving “spare”\. Your changes are still here\. Check that the robot is on and connected, then try again\./.test(e.message));
+  await assert.rejects(W.activateConfiguration(c,'competition',{timeout:1500}),e=>plain(e)&&/making “competition” active/.test(e.message));
+  await assert.rejects(W.deleteConfiguration(c,'competition',{timeout:1500}),e=>plain(e)&&/deleting “competition”/.test(e.message));
+});
+
+// "Robot v1.2", made on a Driver Hub, is not a name Torque gives, but Save writes over it on the robot that has it.
+test('a configuration the robot already has under a Driver Hub name can be saved over',async t=>{
+  const c=carrier('wifi',{sim:{configurations:[{name:'Robot v1.2',xml:CONFIG_XML}],active:'Robot v1.2'}});t.after(()=>c.stop());
+  assert.deepEqual(await W.writeConfiguration(c,{name:'Robot v1.2',xml:CONFIG_XML,replace:true},{restart:false}),{name:'Robot v1.2',devices:10,restarted:false});
+  await assert.rejects(W.writeConfiguration(c,{name:'Robot v1.3',xml:CONFIG_XML,replace:true},{restart:false}),/letters, digits, spaces/,'only a name the robot has');
+  await assert.rejects(W.writeConfiguration(c,{name:'Robot v1.2',xml:CONFIG_XML},{restart:false}),/letters, digits, spaces/,'and only to replace it');
+  await assert.rejects(W.writeConfiguration(c,{name:'a;b',xml:CONFIG_XML,replace:true},{restart:false}),/letters, digits, spaces/);
+});
+
+// The save is on the robot and read back; only the restart after it went unanswered. That is not a failed save.
+test('a verified save whose restart is not answered is saved, and says it did not restart',async t=>{
+  const c=carrier('wifi',{lose:(p,from)=>from==='ds'&&command(p,'CMD_RESTART_ROBOT')});t.after(()=>c.stop());
+  assert.deepEqual(await W.writeConfiguration(c,{name:'spare',xml:CONFIG_XML},{timeout:1000}),{name:'spare',devices:10,restarted:false});
+  const d=carrier();t.after(()=>d.stop());assert.deepEqual(await W.writeConfiguration(d,{name:'spare',xml:CONFIG_XML}),{name:'spare',devices:10,restarted:true});
+});
+
+// Saving over the active configuration can read back the old file for a moment; the next read has the new one.
+test('a save that first reads back the old file is read again',async t=>{
+  const c=carrier();t.after(()=>c.stop());const sim=c.sim,handle=sim.handle.bind(sim);let reads=0;
+  sim.handle=(name,extra)=>{if(name==='CMD_REQUEST_PARTICULAR_CONFIGURATION'&&++reads===1)return sim.command(name+'_RESP',CONFIG_XML);return handle(name,extra);};
+  const xml=CONFIG_XML.replace(/name="([a-z]\w*)"/i,'name="$1two"');assert.notEqual(xml,CONFIG_XML);
+  assert.deepEqual(await W.writeConfiguration(c,{name:'competition',xml,replace:true},{restart:false}),{name:'competition',devices:10,restarted:false});assert.ok(reads>=2);
+});
+
+// A link that closes (the cable pulled, the relay restarted, the Wi-Fi helper's 409) ends the session at once, with why.
+test('a link that closes mid-session ends it at once with the reason',async t=>{
+  for(const [kind,why,want] of [['usb',undefined,/Control Hub disconnected from the USB cable/],['wifi','The USB cable has this robot. Unplug it to use Wi-Fi.',/The USB cable has this robot\. Unplug/]]){
+    const c=carrier(kind,{lose:(p,from)=>from==='rc'&&p.name==='CMD_SCAN_RESP'});t.after(()=>c.stop());const began=Date.now();
+    setTimeout(()=>c.seen.links[0].end(why),400);
+    await assert.rejects(W.scanDevices(c,{live:[]}),want);assert.ok(Date.now()-began<3000,`at once, not after the 20 s wait (${Date.now()-began} ms)`);
+  }
 });

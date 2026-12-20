@@ -44,7 +44,7 @@ FTC rule R503 allows 8 motors and 8 servos this season. A 4-module coaxial swerv
 
 ## Connect, tune and test
 
-1. Read the Control Hub in **Setup → Hubs**. Confirm any passive servo power modules. A scan cannot see a power injector that has no data connection.
+1. Read the Control Hub in **Setup → Hubs**.
 2. In **Configure**, compare actual names, types and ports against the plan. A planned port does not confirm a wire is plugged in.
 3. Run [chassis tuning](CHASSIS-TUNING.md) in a clear practice area (a swerve has its own steps: see [Swerve chassis tuning](CHASSIS-TUNING.md#swerve-chassis-tuning)). Use **Manual tuning → Mechanisms** for the other outputs. Calibrate against physical references before trusting distances and home positions.
 4. In **Simulate**, place endpoints and review motion in 2D or 3D. The no-CAD model represents the chassis footprint. Simulation cannot verify wiring, traction, real clearances or sensor drift.

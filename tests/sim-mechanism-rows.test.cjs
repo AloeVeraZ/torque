@@ -8,7 +8,7 @@ const project=(m,wiring,kinematics)=>({controller:'ftc',robot:{drivetrain:'mecan
 test('a device row is its type, model and sensor, with no sentences, port or name: those are Setup → Configure’s',()=>{
   const st=W.state(project(mech())),row=st.rows.find(r=>r.key==='intakes.0.motor'),html=W.mechRowHtml(row,st);
   for(const want of ['data-wire-kind','data-wire-model','data-wire-sensor-add'])assert.ok(html.includes(want),want);
-  for(const gone of ['sim-wire-explain','sim-wire-why','<code','data-wire-ratio','data-wire-spm','data-wire-port','data-wire-assign','data-wire-linked','Plugged into','Link it in Calibrate','configuration'])assert.ok(!html.includes(gone),gone);
+  for(const gone of ['sim-wire-explain','sim-wire-why','<code','data-wire-ratio','data-wire-port','data-wire-assign','data-wire-linked','Plugged into','Link it in Calibrate','configuration'])assert.ok(!html.includes(gone),gone);
   assert.match(html,/<option value="">No sensor · \+ Add one…<\/option>/);for(const g of ['Analog','Digital','I2C'])assert.ok(html.includes(`<optgroup label="${g}">`),g);assert.doesNotMatch(html,/tells/i);
 });
 

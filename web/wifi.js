@@ -83,7 +83,8 @@ function open(host){
     const at=`${url}/torque/robocol?s=${station(host)}`,listeners=new Set(),ends=new Set(),stop=new AbortController();
     const free=await claim(host);
     let out=[],closed=false,sending=false,carrying=0;
-    const end=()=>{closed=true;stop.abort();listeners.clear();for(const fn of [...ends])fn();ends.clear();rushes.delete(rush);free();};
+    // why: the helper's last word when the link ended by itself (its 409: the cable or another station has the robot).
+    const end=why=>{closed=true;stop.abort();listeners.clear();for(const fn of [...ends])fn(why);ends.clear();rushes.delete(rush);free();};
     // One POST carries at most POST_MAX bytes of frames (the helper refuses a longer body, TorqueLink MAX_PACKETS); the rest
     // waits for the next. A large command, as a configuration being saved, that the robot is slow to answer is sent again every
     // 200 ms (ui/ftc/robocol.js), and its copies joined into one body were refused together.
@@ -103,7 +104,7 @@ function open(host){
     const flush=async()=>{if(sending||closed)return;sending=true;try{while(out.length&&!closed)await post();}catch{}finally{sending=false;}};
     try{await post();}catch(e){free();throw ['TypeError','TimeoutError'].includes(e.name)?Error(await lost(host)):e;}
     rushes.add(rush);
-    (async()=>{let fails=0;while(!closed){try{await post();fails=0;}catch{if(closed||++fails>=3)break;await sleep(100);}}end();})();
+    (async()=>{let fails=0,why;while(!closed){try{await post();fails=0;}catch(e){why=e?.message;if(closed||++fails>=3)break;await sleep(100);}}if(!closed)end(why);})();
     return {
       send(bytes){if(closed)return;out.push(bytes);if(leaving)rush();else flush();},
       onPacket(fn){listeners.add(fn);return ()=>listeners.delete(fn);},

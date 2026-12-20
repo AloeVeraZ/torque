@@ -57,7 +57,7 @@
     return (moves?live.drive:live.hub)||(moves&&id!=='relative-turn'?live.motion:'')||
       (id==='motor-encoder'&&!live.manifest?.chassisPulseCurrent?'Install the current Torque Debug in Setup → Debug to measure current during each motor pulse.':'')||
       (id==='relative-turn'&&!live.manifest?.relativeTurn?'Install the current Torque Debug from Setup → Debug.':'')||
-      (id==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?(['encoders','gyro'].includes(chassisCal().chassisOf(project,config()).loc)?'Finish Drive encoder speed and balance first. The straight-line check uses the wheel travel it measures.':'Torque needs live position readings from the odometry sensor in Setup → Configure for the straight-line check.'):'');
+      (id==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?'Torque needs live position readings from the odometry sensor in Setup → Configure for the straight-line check.':'');
   }
   function wheelSetup(ch,directions){
     return slots.map((key,i)=>{
@@ -87,14 +87,14 @@
     const mount=mounted(ch,project),up=ch.up||links().setupUp(mount);
     const imu=ch.imu,imuIndex=manifest?.i2c?.findIndex(d=>d.n===imu&&d.k==='imu')??-1;
     const stale=finite(v[`i:${imu}:age`])&&v[`i:${imu}:age`]>300;
-    const hub=offline||(imuIndex<0?'Control Hub IMU not found. Check its name and bus in Setup → Configure.':!finite(v[yawKey(imu,up.axis)])||stale||[0,-1].includes(latest.frame.on?.[imuIndex])?'The Control Hub IMU is not giving fresh readings. Check Setup → Debug for a sensor or wiring fault.':'');
+    const hub=offline||(imuIndex<0?'Control Hub IMU not found. Check its name and bus in Setup → Configure.':!finite(v[yawKey(imu,up.axis)])||stale||[0,-1].includes(latest.frame.on?.[imuIndex])?'The Control Hub IMU is not giving fresh readings. Check its name and bus in Setup → Configure.':'');
     const all=wheelSetup(ch).map(m=>m.name);
     const cut=all.filter(n=>n&&v[`m:${n}:cut`]).map(n=>{
       const port=ch.motorPorts?.[n]||manifest?.motorPorts?.[manifest.motors?.indexOf(n)];
       return port?`${n} (${port})`:n;
     });
     const drive=hub||(new Set(all.filter(Boolean)).size!==4||!all.every(n=>manifest.motors?.includes(n))?'Set up four live mecanum drive motors in Setup → Configure.':
-      cut.length?`The hub’s current limit stopped ${cut.join(', ')}. Check for binding and inspect the readings in Setup → Debug.`:'');
+      cut.length?`The hub’s current limit stopped ${cut.join(', ')}. Switch off drive power and turn each wheel by hand to feel for binding.`:'');
     const motion=drive||(!manifest.chassisPulse?'Install the current Torque Debug from Setup → Debug.':'');
     return {manifest,frame:latest?.frame,v,mount,up,drive,motion,hub};
   }
@@ -102,13 +102,14 @@
     const counts=names.flatMap((n,i)=>finite(sample.e0[i])&&finite(sample.e1[i])?[{name:n,ticks:sample.e1[i]-sample.e0[i]}]:[]);
     const active=counts.filter(c=>Math.abs(c.ticks)>=imuCal().LIMITS.encTicks);
     const drive=active.filter(c=>roles[c.name]!=='pod'&&roles[c.name]!=='none');
+    // The powered motor's own encoder about as far as the most: its turn, the others rolling with the robot (chassis-tune encoderFinding).
     const own=drive.find(x=>x.name===name),other=drive.filter(x=>x.name!==name);
     const missing=names.some(n=>roles[n]!=='pod'&&roles[n]!=='none'&&!counts.some(c=>c.name===n));
     const amps=finite(sample.amps?.[name])?sample.amps[name]:null,current=sample.current?.[name];
     const currentResult=imuCal().motorCurrentOn(sample,name)?'on':current?.result==='off'&&amps!==null?'off':'unknown';
     const status=currentResult==='off'?'no-current':currentResult!=='on'?'current-unverified':
       roles[name]==='pod'?'tracking-pod':roles[name]==='none'?'no-encoder':missing?'encoder-unavailable':
-      other.length?'ambiguous':own?'matched':'no-drive-counts';
+      own&&Math.abs(own.ticks)>=.5*Math.max(...drive.map(x=>Math.abs(x.ticks)))?'matched':other.length?'ambiguous':'no-drive-counts';
     return {name,counts:active,amps,currentResult,status};
   }
   function motorPair(names,roles,m){
@@ -137,7 +138,7 @@
     })};
   }
   function poseError(pose,goal){return {goal,pose,alongError:pose.x-goal,crossError:pose.y,headingError:pose.h,source:'onboard-estimate'};}
-  const lineProblem=pose=>pose.x>Math.abs(pose.y)?'':'The position sensor did not confirm forward travel. Check its direction and wiring in Setup → Debug.';
+  const lineProblem=pose=>pose.x>Math.abs(pose.y)?'':'The position sensor did not confirm forward travel. Check its direction and cable in Setup → Configure.';
   function linePlan(project,goal,reference,general){
     const ch=project.calibration?.chassis;
     const reading=general&&ch?.motion?.source==='wheel-encoder-estimate'&&
@@ -199,8 +200,9 @@
   async function frames(ctx,seconds,receive,finished=()=>false,heading=true){
     let last=clock.now(),stamp=-Infinity,n=0,problem=null;
     const off=ctx.debug.listen((frame,v)=>{
-      if(!finite(frame?.t)||frame.t<stamp){problem='The robot’s live session restarted.';return;}
-      if(frame.t===stamp)return;
+      if(!finite(frame?.t)){problem='Torque Debug sent a reading without a time.';return;}
+      // A frame a little older than the last came late: skip it. Time far back is a new Torque Debug session.
+      if(frame.t<=stamp){if(stamp-frame.t>=1000)problem='Torque Debug restarted on the robot. Run the check again.';return;}
       if(frame.t-stamp>300&&n){problem='Live readings paused. Run the check again.';return;}
       stamp=frame.t;last=clock.now();n++;
       if(heading&&Number(v?.[`i:${ctx.ch.imu}:age`])>300){problem='The IMU stopped giving fresh readings.';return;}
@@ -210,7 +212,7 @@
       const start=clock.now();
       do{
         if(!ctx.current())throw Error('Tuning stopped because the connection or setup changed.');
-        if(problem||clock.now()-last>.3)throw Object.assign(Error(problem||'Live readings stopped. Check the Wi-Fi connection and restart Torque Debug in Setup → Debug.'),{aborted:true});
+        if(problem||clock.now()-last>.3)throw Error(problem||'Live readings from the robot stopped for a moment. Check the robot connection in Drive, then run the check again.');
         if(finished())return true;
         await clock.wait(25);
       }while(clock.now()-start<seconds);
@@ -337,7 +339,7 @@
       const quiet=id==='turn-response'?[]:names.filter((n,i)=>roles[n]==='drive'&&pair.some(m=>!finite(m.ticks[i])||Math.abs(m.ticks[i])<imuCal().LIMITS.encTicks));
       return quiet.length?`The drive encoder on ${quiet.join(', ')} showed too few counts in one or both directions. Check its cable and run Motor response and encoder ports with the wheels on a stand to isolate each wheel separately.`:'';
     }
-    if(pair.some(m=>wheelMoved(m)||turnSeen(m)))return 'Only part of the expected motion was confirmed. Check the wheel directions and encoder cables in Setup → Debug.';
+    if(pair.some(m=>wheelMoved(m)||turnSeen(m)))return 'Only part of the expected motion was confirmed. Check the wheel directions and encoder cables in Setup → Configure.';
     if(id!=='turn-response'&&pair.some(m=>m.ticks.every(x=>!finite(x))))return 'No drive encoder readings were available. Check the encoder assignments in Setup → Configure.';
     return power===1?`No clear ${id==='turn-response'?'heading change':'encoder movement'} was measured even at 100% power. Check the power and encoder cables and turn each wheel by hand with the robot switched off.`:null;
   }
@@ -399,12 +401,12 @@
       ambiguous:'Check which wheel moved and follow the motor and encoder leads to their ports.',
       'tracking-pod':'This port reads a tracking pod. The drive motor’s encoder could not be checked.',
       'no-encoder':'Setup has no drive encoder assigned to this port.',
-      'encoder-unavailable':'Current flowed, but some drive encoders sent no usable readings. Check their connections and live counts in Setup → Debug.',
+      'encoder-unavailable':'Current flowed, but some drive encoders sent no usable readings. Check their cables and ports in Setup → Configure.',
       'no-drive-counts':'Current flowed, but the matching encoder did not count. Check its cable and turn the wheel by hand with power off to check for binding.',
       'no-current':'No current draw was detected during the pulse. Check the motor power plug at the hub and at the motor.',
       'return-unverified':'Run the motor again to measure current and encoder travel during the return pulse.',
       'return-travel':'The encoder did not confirm comparable travel in opposite directions. Check its connection and turn the wheel by hand with power off to check for binding.',
-      'current-unverified':((m.failedReturn?m.return?.current:m.current)?.why||'Torque could not verify current during this pulse.')+' Check live current in Setup → Debug and run this check again.'}[m.status];
+      'current-unverified':((m.failedReturn?m.return?.current:m.current)?.why||'Torque could not verify current during this pulse.')+' Check the robot connection in Drive and run this check again.'}[m.status];
     return `${m.name}${port} at ${Math.round(m.power*100)}% for ${f(m.seconds,2)} s. ${reading} ${counts?counts+'. ':''}${m.failedReturn?'Return pulse. ':''}${finding}`;
   }
   function resultLines(id,r){
@@ -510,14 +512,15 @@
       active.text=(active.progress||'')+text;const status=box.querySelector('[data-hardware-status]');
       if(status)status.textContent=active.text;
     }
-    function stop(){
+    // stop(): the Stop button. stop(reason): the page ended the recording, a failure with that reason.
+    function stop(reason){
       const op=active;if(!op||op.stopped)return;
-      op.stopped=true;
+      op.stopped=true;if(typeof reason==='string')op.reason=reason;
       say('Stopping.');
     }
     // One test on the live robot, its readings saved with how it ended (host.saveResult). stopped(): Stop was pressed;
     // visible(): the page it runs from is still in view. {outcome: completed|missed|failed|aborted, lines, problem}
-    async function execute(id,{project,ch,debug,source,key,live,angle=45,goal=6,stopped,visible,finished=()=>false,stop,say,setStop}){
+    async function execute(id,{project,ch,debug,source,key,live,angle=45,goal=6,stopped,canceled=stopped,visible,finished=()=>false,stop,say,setStop}){
       const moves=powered(id);
       const hardware=auto().dependency(project,'drive'),localizer=id==='odometry-line'?auto().dependency(project,'localizer'):null;
       const sameRobot=()=>host.targetKey()===key&&currentSource()===source&&debug?.running()&&debug.latest()?.manifest===live.manifest;
@@ -543,7 +546,7 @@
         await host.saveResult?.(id,{...meta,...result,lines,outcome,blocksDrive,problem},source);
         return {outcome,lines,blocksDrive,problem,readings:result};
       }catch(e){
-        const problem=e.message||String(e),outcome=e.aborted||stopped()||!sameRobot()||!current()?'aborted':'failed';
+        const problem=e.message||String(e),outcome=canceled()?'aborted':'failed';
         const lines=[outcome==='aborted'?'Tuning stopped. '+problem:problem],blocksDrive=id==='motor-encoder';
         if(host.project()===project&&host.targetKey()===key)try{await host.saveResult?.(id,{...meta,outcome,problem,lines,blocksDrive},source);}
         catch{/* The error is still visible on this row. */}
@@ -565,11 +568,11 @@
         currentSource()===source&&debug?.running()&&debug.latest()?.manifest===live.manifest&&host.project()===project&&auto().dependency(project,'drive')===driveKey;
       const op={id,valid,stopped:false,finished:false,text:'Recording. Turn left, then select Finish the turn.'};
       active=op;notice='';paint();
-      const off=debug.onEnd?.(stop),visibility=()=>{if(box.ownerDocument.hidden)stop();};
+      const off=debug.onEnd?.(()=>stop('Torque Debug ended before the turn was recorded. Wait for live readings, then start again.')),visibility=()=>{if(box.ownerDocument.hidden)stop('Torque was hidden while recording. Keep Calibrate in view and start again.');};
       box.ownerDocument.addEventListener('visibilitychange',visibility);
       try{
-        const r=await execute(id,{project,ch,debug,source,key,live,stopped:()=>op.stopped,visible:valid,finished:()=>op.finished,stop,say});
-        notice=op.stopped?'Recording canceled.':r.outcome==='completed'?'':r.problem;
+        const r=await execute(id,{project,ch,debug,source,key,live,stopped:()=>op.stopped,canceled:()=>op.stopped&&!op.reason,visible:valid,finished:()=>op.finished,stop,say});
+        notice=op.stopped&&!op.reason?'Recording canceled.':r.outcome==='completed'?'':op.reason||r.problem;
       }finally{
         off?.();box.ownerDocument.removeEventListener('visibilitychange',visibility);
         active=null;markup='';if(typeof release==='function')release();paint();
@@ -580,7 +583,9 @@
       const steps=sensors(project,source);
       const devices=steps.filter(s=>s.id.startsWith('device-')),localizer=steps.filter(s=>s.id.startsWith('odo-'));
       const {min,max}=linePlan(project,undefined,reference,reference&&host.verifiedGeneral?.());
-      return {devices,localizer,blocked,tests:source==='control-hub'?guidedIds:[],min,max};
+      // The straight-line check reads an odometry sensor. With drive encoders alone, Drive encoder speed and balance measures that travel.
+      const xy=['odometry','odometry3','fused','optical'].includes(chassisCal().chassisOf(project,config()).loc);
+      return {devices,localizer,blocked,tests:source==='control-hub'?guidedIds.filter(id=>xy||id!=='odometry-line'):[],min,max};
     }
     // The chassis runner owns the lease and Stop. Recheck live capability immediately before each diagnostic.
     async function automatic(id,o){
@@ -588,12 +593,12 @@
       const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),key=host.targetKey();
       const live=liveState(project,ch,debug,source),reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
       const blocked=testBlocked(id,live,project,ch,reference);
-      if(blocked)return {outcome:powered(id)&&/current limit/.test(blocked)?'aborted':'skipped',problem:blocked,lines:[blocked],blocksDrive:id==='motor-encoder'};
+      if(blocked)return {outcome:powered(id)&&/current limit/.test(blocked)?'failed':'skipped',problem:blocked,lines:[blocked],blocksDrive:id==='motor-encoder'};
       // The line test's goal: the middle of what a bounded pulse can plan.
       const {min,max}=linePlan(project,undefined,reference,reference&&host.verifiedGeneral?.());
       // The parent sequence also controls any in-flight sampling engine.
       let engine=null;
-      return execute(id,{project,ch,debug,source,key,live,angle:o.angle??45,goal:o.goal??Math.round((min+max)*5)/10,stopped:o.stopped,visible:o.visible||(()=>true),
+      return execute(id,{project,ch,debug,source,key,live,angle:o.angle??45,goal:o.goal??Math.round((min+max)*5)/10,stopped:o.stopped,canceled:o.canceled||o.stopped,visible:o.visible||(()=>true),
         finished:o.finished,stop:()=>{engine?.();if(powered(id))void debug.send('X');},say:o.say||(()=>{}),setStop:fn=>{engine=fn;o.setStop?.(fn);}});
     }
     box.addEventListener('change',event=>{
@@ -620,7 +625,7 @@
         if(odometry.length)host.openGeneral?.({checks:[],odometry,tests:[]});
       }
     });
-    return {plan,refresh(){if(active&&!active.valid())stop();paint();},stop,busy:()=>!!active,automatic};
+    return {plan,refresh(){if(active&&!active.valid())stop('The robot or the page changed while recording. Start again.');paint();},stop,busy:()=>!!active,automatic};
   }
   return {catalog,automaticIds,guidedIds,create,availability,hubImuName,robotImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,reviewDiagnostic,optionalReadiness};
 });

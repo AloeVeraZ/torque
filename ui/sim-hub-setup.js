@@ -111,9 +111,9 @@
   function apply(project,result){
     const H=g('DeckHardware'),W=g('DeckWiring'),C=g('DeckSimConfig'),MECH=g('DeckMechanisms'),K=g('DeckKinematics'),p=structuredClone(project);
     if(result.localization)p.sensors={...p.sensors,localization:result.localization};
-    // The robot's configuration says which hubs there are; Setup's choice of layout and Servo Power Modules stay.
-    const was=H.wiringOf({wiring:p.robot.wiring}).hubs,count=H.hubIds({hubs:result.hubs}).length-1,lone=result.hubs.expansion&&count===1;
-    let w=H.sanitizeWiring({...H.wiringOf({wiring:p.robot.wiring}),hubs:{...result.hubs,...(was.spm?{spm:was.spm}:{}),layout:lone?'stack':'custom'}});
+    // The robot's configuration says which hubs there are; Setup's choice of layout stays.
+    const count=H.hubIds({hubs:result.hubs}).length-1,lone=result.hubs.expansion&&count===1;
+    let w=H.sanitizeWiring({...H.wiringOf({wiring:p.robot.wiring}),hubs:{...result.hubs,layout:lone?'stack':'custom'}});
     const devices={...(p.robot.devices||{})};
     if(result.dropped?.length){const cur=H.wiringOf({wiring:w}),gone=new Set(result.dropped.map(d=>d.id));w=H.sanitizeWiring({...cur,sensors:cur.sensors.filter(x=>!gone.has(x.id))});}
     for(const a of result.assign){const k=H.parseKey(a.key);if(!k)continue;

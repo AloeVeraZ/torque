@@ -1,5 +1,5 @@
 'use strict';
-// Any number of Expansion Hubs and Servo Hubs, and Servo Power Modules: in Setup, read from a robot's configuration and
+// Any number of Expansion Hubs and Servo Hubs: in Setup, read from a robot's configuration and
 // written back to one; and the Driver Station's USB relay, which leaves nothing on the hub.
 const {test}=require('node:test'),assert=require('node:assert/strict'),{EventEmitter}=require('node:events');
 const D=require('../ui/sim-hardware.js'),W=require('../ui/sim-wiring.js'),HS=require('../ui/sim-hub-setup.js'),RC=require('../ui/ftc/robot-config.js'),C=require('../ui/sim-config.js'),M=require('../ui/sim-mechanisms.js'),T=require('../ui/sim-test-robot.js'),L=require('../src/robot-link.cjs');
@@ -113,17 +113,10 @@ test('Configure Robot can add a hub that is not plugged in yet, and rebuild keep
   assert.equal(RC.newHub(Array.from({length:10},(_,i)=>({address:i+1})),'ServoHub'),null,'addresses 1 to 10 only');
 });
 
-test('a Servo Power Module is Setup’s to know: a servo on a hub port goes through it, a Servo Hub servo never',()=>{
-  let w=W.setSpmCount(null,2);assert.equal(w.hubs.spm,2);w=W.setPort(w,'kin.s','control:1','servo');w=W.setSpm(w,'kin.s',2);assert.equal(w.devices['kin.s'].spm,2);
-  assert.equal(W.setSpmCount(w,1).devices['kin.s'].spm,undefined,'a module taken off lets its servos go');
-  assert.match(D.explain({label:'Claw',role:'kin-servo',name:'claw',kind:'servo',family:'servo',hub:'control',port:1,spm:2},w),/through Servo Power Module 2 \(6 V\)/);
-  const seven=Array.from({length:7},(_,i)=>({key:'kin.s'+i,name:'s'+i,label:'S'+i,family:'servo',role:'kin-servo',kind:'servo',spm:1}));assert.ok(D.conflicts(seven,W.setSpmCount(null,1)).some(p=>/6 ports/.test(p.text)));
-});
-
 test('− and + on the hub counts go through the same wiring change, and − on the last Expansion Hub means none',()=>{
   let click,wiring=W.setHubCount(null,'expansion',1);const host={addEventListener:(type,fn)=>{if(type==='click')click=fn;}},press=(kind,dir)=>click({target:{closest:q=>q==='[data-wire-hub-step]'?{dataset:{wireHubStep:kind,step:String(dir)}}:null}});
   W.bind(host,{project:()=>({robot:{wiring}}),apply:next=>{wiring=next;}});
-  press('expansion',1);press('servoHub',1);press('servoHub',1);press('spm',1);assert.deepEqual(D.hubIds(wiring),['control','expansion','expansion2','servoHub','servoHub2']);assert.equal(wiring.hubs.spm,1);
+  press('expansion',1);press('servoHub',1);press('servoHub',1);assert.deepEqual(D.hubIds(wiring),['control','expansion','expansion2','servoHub','servoHub2']);
   press('expansion',-1);press('expansion',-1);assert.equal(wiring.hubs.expansion,false,'taken away by the team, so not added back');
 });
 
@@ -174,15 +167,13 @@ test('the Control Hub Portal follows what is plugged in: a Servo Hub is found an
   assert.deepEqual(RC.matchHubs(hubs,null).hubs,hubs);
 });
 
-test('Scan counts are read-only, and Servo Power Modules are not counted there',()=>{
+test('Scan counts are read-only',()=>{
   const st={wiring:W.setHubCount(W.setHubCount(null,'expansion',1),'servoHub',1),rows:[]};
   const manualOnly=html=>{
     assert.doesNotMatch(html,/<select|<input|<button/);
-    assert.doesNotMatch(html,/Servo Power Modules/);
   };
   const before=W.scanHtml(st,null);assert.ok(before.includes('press Scan'));manualOnly(before);
   assert.deepEqual([...before.matchAll(/<output>([^<]*)</g)].map(x=>x[1]),['–','–','–','–'],'nothing scanned');
-  st.wiring=W.setSpmCount(st.wiring,2);
   const after=W.scanHtml(st,{expansion:1,servoHub:0,others:[{serial:'UVC:046D:0825',type:'WEBCAM'}]},{conn:{id:'usb:test'},seen:id=>id==='servoHub'?{level:'bad',text:'In the configuration, not found'}:null});
   manualOnly(after);assert.deepEqual([...after.matchAll(/<output>([^<]*)</g)].map(x=>x[1]),['1','1','0','1']);assert.ok(after.includes('Webcam'));assert.ok(after.includes('In the configuration, not found'));
   assert.deepEqual(RC.otherUsb('{"map":[{"key":"(embedded)","value":"LYNX_USB_DEVICE"},{"key":"UVC:046D:0825","value":"WEBCAM"}]}'),[{serial:'UVC:046D:0825',type:'WEBCAM'}]);

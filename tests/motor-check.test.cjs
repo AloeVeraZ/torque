@@ -54,7 +54,9 @@ test('current and encoder together: every combination',()=>{
   const elsewhere=M.decide({...OFF,enc:enc(S,[[0,0,50],[0,0,300]]),self:0,names,portOf});assert.equal(elsewhere.state,'fix');assert.equal(elsewhere.result,'off','result stays the current alone');
   assert.match(elsewhere.text,/^No current on this port, yet the encoder on port 2 \(arm\) moved\. Nothing on this port turned it\./);assert.doesNotMatch(elsewhere.text,/power cables .* swapped/,'no current: a crossed power cable would have drawn current here');
   const unsure=M.decide({idle:[0],during:[.3],enc:enc(S,[[50,0,0],[300,0,0]]),self:0,names});assert.equal(unsure.state,'unknown');assert.match(unsure.text,/^Couldn’t tell: too few current readings/);
-  const coupled=M.decide({...ON,enc:enc(S,[[200,0,190],[400,0,380]]),self:0,names,portOf});assert.equal(coupled.state,'unknown');assert.equal(coupled.encoderAt,null);assert.match(coupled.text,/Several encoders/);
+  const coupled=M.decide({...ON,enc:enc(S,[[200,0,190],[400,0,380]]),self:0,names,portOf});assert.equal(coupled.state,'ok');assert.equal(coupled.encoderAt.own,true);assert.match(coupled.text,/turn together/);
+  // Its own encoder hardly moved while another moved like the motor turned: still a cable to check.
+  const small=M.decide({...ON,enc:enc(S,[[30,0,190],[60,0,380]]),self:0,names,portOf});assert.notEqual(small.state,'ok');
 });
 
 test('an encoder moves only well above its idle jitter; one still moving before the pulse is Couldn’t tell',()=>{

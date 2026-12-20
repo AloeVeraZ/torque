@@ -84,19 +84,18 @@
   // The IMU's two directions are the robot's hubLogo/hubUsb (as before: RevHubOrientationOnRobot); the OTOS's x, y and
   // which way it faces are its odometry offset (robot.odometry.otos x, y, heading). Neither is kept twice.
   const KEYS=['imu','pinpoint','otos'],POD_KEYS=['x','y','par','perp','par_left','par_right'];
-  // ---- the chassis's boards: every hub, power module, IMU board, camera and driver a team places on it ----
+  // ---- the chassis's boards: every hub, IMU board, camera and driver a team places on it ----
   // One row a kind, in the order they are listed under Chassis and offered by + Add to Chassis (group: the dialog's group).
   // Sizes are the makers' (mm, across X, along Y, through Z): REV's drawings and quick-start guides, Limelight's docs,
   // Logitech's C270 page (clip included). The OctoQuad's case and the navX2-Micro are not published, so theirs are only
   // about right (sizeKnown: false).
   // from: where the robot says it has one. 'hub': Setup → Hubs (robot.wiring.hubs, by hub id: expansion, expansion2…,
-  // servoHub…); 'spm': wiring.hubs.spm, a count (spm1…spm4); 'own': its own record here (sensorPlace.boards[<kind><n>]).
+  // servoHub…); 'own': its own record here (sensorPlace.boards[<kind><n>]).
   // faces: it has an IMU, so which way it faces is picked (logo and USB for a hub); every other board is placed by position.
   // photo: its DevicePhotos tag (ui/ftc/device-art.js PHOTOS). max: how many Torque takes (hubs: DeckHardware's limits).
   const BOARDS=[
     {kind:'expansionHub',from:'hub',hub:'expansion',group:'hub',name:'Expansion Hub',part:'REV-31-1153',photo:'#ExpansionHub',faces:true,size:[143,103,29.5],blurb:'Four more motor ports, six servo ports and sensor ports, on the RS485 cable.'},
     {kind:'servoHub',from:'hub',hub:'servoHub',group:'hub',name:'Servo Hub',part:'REV-11-1855',photo:'#ServoHub',size:[85.7,47.6,18.3],blurb:'Six servo ports at 6 V, on the RS485 cable.'},
-    {kind:'spm',from:'spm',group:'power',name:'Servo Power Module',part:'REV-11-1144',photo:'#ServoPowerModule',size:[91.4,38.6,20.6],blurb:'Powers up to six servos at 6 V from a hub’s servo signals.'},
     {kind:'externalImu',from:'own',group:'imu',name:'REV 9-Axis IMU',part:'REV-31-3332',photo:'RevExternalImu',faces:true,size:[41.5,15,16.8],max:4,blurb:'An IMU board on an I2C port.'},
     {kind:'navx',from:'own',group:'imu',name:'navX2-Micro',part:'am-3554a',photo:'#NavX2Micro',faces:true,size:[33,23,4],sizeKnown:false,max:4,blurb:'Kauai Labs’ IMU board on an I2C port.'},
     {kind:'limelight',from:'own',group:'camera',name:'Limelight 3A',part:'LL_3A',photo:'#Limelight3A',size:[72.11,48.11,16.8],max:4,blurb:'A vision camera on a USB port.'},
@@ -105,27 +104,26 @@
     {kind:'blinkin',from:'own',group:'driver',name:'REV Blinkin LED driver',part:'REV-11-1105',photo:'RevBlinkinLedDriver',size:[64,32,13],max:4,blurb:'Drives an LED strip from a servo port.'},
     {kind:'sparkmini',from:'own',group:'driver',name:'REV SPARKmini',part:'REV-31-1230',photo:'RevSPARKMini',size:[60,22,12],max:4,blurb:'Runs one more brushed motor from a servo port.'}];
   // The dialog's groups, in order. Odometry is + Add to Chassis's own flow (the Pinpoint, the OTOS or pods), listed last on the rail.
-  const BOARD_GROUPS=[['hub',''],['power','Servo power'],['odometry','Odometry'],['imu','External IMUs'],['camera','Cameras'],['octoquad','Encoder inputs'],['driver','LED and motor drivers']];
+  const BOARD_GROUPS=[['hub',''],['odometry','Odometry'],['imu','External IMUs'],['camera','Cameras'],['octoquad','Encoder inputs'],['driver','LED and motor drivers']];
   const BOARD_OF=Object.fromEntries(BOARDS.map(b=>[b.kind,b])),OWN=BOARDS.filter(b=>b.from==='own').map(b=>b.kind);
   // What a board is drawn and measured as. A board's position is its middle (no chip offset): when it holds the robot's
   // IMU its card edits the IMU's record (key 'imu') instead, with the chip as KINDS has it.
   const BOARD_SPEC=Object.fromEntries([['controlHub',{name:'Control Hub',size:[143,103,29.5],faces:true}],...BOARDS.map(b=>[b.kind,b])].map(([k,b])=>{const K=KINDS[k];
     return [k,{short:b.name,size:b.size,chip:[0,0,0],faces:!!b.faces,sizeKnown:b.sizeKnown,a:K?.a||{label:'Top faces',word:'top'},b:K?.b||{label:'Its front points',word:'front',hidden:true}}];}));
-  const specOf=p=>p?.board?BOARD_SPEC[p.kind]||BOARD_SPEC.spm:KINDS[p?.kind]||KINDS.controlHub;
+  const specOf=p=>p?.board?BOARD_SPEC[p.kind]||BOARD_SPEC.servoHub:KINDS[p?.kind]||KINDS.controlHub;
   const HW=()=>globalThis.DeckHardware||require('./sim-hardware.js');
-  const OWN_ID=new RegExp(`^(${OWN.join('|')})([1-9])$`),BOARD_ID=new RegExp(`^(control|expansion(?:[2-9]|10)?|servoHub(?:[2-9]|10)?|spm[1-4]|(?:${OWN.join('|')})[1-9])$`);
+  const OWN_ID=new RegExp(`^(${OWN.join('|')})([1-9])$`),BOARD_ID=new RegExp(`^(control|expansion(?:[2-9]|10)?|servoHub(?:[2-9]|10)?|(?:${OWN.join('|')})[1-9])$`);
   const isBoard=key=>BOARD_ID.test(String(key));
-  // A board id's kind: control → controlHub, expansion2 → expansionHub, spm3 → spm, webcam2 → webcam.
-  function boardKind(id){const s=String(id);if(s==='control')return 'controlHub';if(/^expansion/.test(s))return 'expansionHub';if(/^servoHub/.test(s))return 'servoHub';if(/^spm\d$/.test(s))return 'spm';const m=OWN_ID.exec(s);return m?m[1]:null;}
-  // Every board a robot has, in the rail's order: the Control Hub, its Expansion Hubs and Servo Hubs (Setup → Hubs), its
-  // Servo Power Modules, then each board of its own record, kind by kind as BOARDS lists them.
+  // A board id's kind: control → controlHub, expansion2 → expansionHub, webcam2 → webcam.
+  function boardKind(id){const s=String(id);if(s==='control')return 'controlHub';if(/^expansion/.test(s))return 'expansionHub';if(/^servoHub/.test(s))return 'servoHub';const m=OWN_ID.exec(s);return m?m[1]:null;}
+  // Every board a robot has, in the rail's order: the Control Hub, its Expansion Hubs and Servo Hubs (Setup → Hubs), then
+  // each board of its own record, kind by kind as BOARDS lists them.
   function boardIds(robot){const h=robot?.wiring?.hubs||{},D=HW(),own=Object.keys(robot?.sensorPlace?.boards||{}).filter(k=>OWN_ID.test(k));
-    const spm=Math.max(0,Math.min(D.MAX_SPM,Math.round(+h.spm)||0));
-    return ['control',...D.hubsOfKind(h,'expansion'),...D.hubsOfKind(h,'servoHub'),...Array.from({length:spm},(_,i)=>`spm${i+1}`),
+    return ['control',...D.hubsOfKind(h,'expansion'),...D.hubsOfKind(h,'servoHub'),
       ...OWN.flatMap(k=>own.filter(x=>OWN_ID.exec(x)[1]===k).sort((a,b)=>+a.slice(k.length)-+b.slice(k.length)))];}
   // A board's name, as Setup → Hubs names a hub (DeckHardware.hubName: by its address once there are two of a kind),
-  // "Servo Power Module 1", or its kind's name, numbered once there are two.
-  function boardTitle(robot,id){const D=HW(),kind=boardKind(id);if(D.hubKind(id))return D.hubName(id,D.wiringOf(robot||{}));if(kind==='spm')return `Servo Power Module ${id.slice(3)}`;
+  // or its kind's name, numbered once there are two.
+  function boardTitle(robot,id){const D=HW(),kind=boardKind(id);if(D.hubKind(id))return D.hubName(id,D.wiringOf(robot||{}));
     const b=BOARD_OF[kind];if(!b)return id;const same=boardIds(robot).filter(x=>boardKind(x)===kind);return same.length>1?`${b.name} ${same.indexOf(id)+1}`:b.name;}
   // Which board holds the robot's IMU (Setup → Configure's pick, sensorPlace.imu.kind): the Control Hub, the first Expansion
   // Hub, or the first board of that IMU's kind. That board's card edits the IMU's record ('imu'), so there is one copy of its
@@ -149,7 +147,7 @@
   function renameBoards(robot,map){const all=sanitize(robot?.sensorPlace);if(!all.boards)return robot;const was=all.boards,out={};
     for(const [k,v] of Object.entries(was)){if(Object.hasOwn(map,k)){if(map[k])out[map[k]]=v;}else if(!Object.values(map).includes(k))out[k]=v;}
     if(Object.keys(out).length)all.boards=out;else delete all.boards;const r={...robot,sensorPlace:sanitize(all)};if(!Object.keys(r.sensorPlace).length)delete r.sensorPlace;return r;}
-  // A robot without the places of hubs and Servo Power Modules it no longer has (Setup → Hubs' − takes the last one off).
+  // A robot without the places of hubs it no longer has (Setup → Hubs' − takes the last one off).
   function pruneBoards(robot){const have=new Set(boardIds(robot)),gone=Object.keys(robot?.sensorPlace?.boards||{}).filter(k=>!have.has(k)&&!OWN_ID.test(k));
     return gone.length?renameBoards(robot,Object.fromEntries(gone.map(k=>[k,null]))):robot;}
   // A robot with one board of its own taken off, the others of its kind moved down a number so they keep their places.

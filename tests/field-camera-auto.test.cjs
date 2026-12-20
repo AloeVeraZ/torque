@@ -541,11 +541,12 @@ test('the individual hardware tests run after the run’s checks, in order, unde
   try{
     pane.shown(true);
     const r=await pane.start({checks:[],tests:['power','relative-turn','odometry-line']});
-    assert.equal(r.ok,false);assert.deepEqual(calls,['power','relative-turn']);assert.equal(lease,false);
-    assert.deepEqual(r.tests.map(t=>t.outcome),['completed','missed','blocked']);
-    assert.match(r.text,/Relative turns/);assert.match(r.tests[2].problem,/chassis fault/);
+    // A missed turn is advice: the next check still runs. Only a drive fault (blocksDrive) holds the floor checks after it.
+    assert.equal(r.ok,false);assert.deepEqual(calls,['power','relative-turn','odometry-line']);assert.equal(lease,false);
+    assert.deepEqual(r.tests.map(t=>t.outcome),['completed','missed','skipped']);
+    assert.match(r.text,/Relative turns/);
     const rows=[...box.innerHTML.matchAll(/data-phase="([^"]+)" data-state="([^"]+)"/g)].map(m=>[m[1],m[2]]);
-    assert.deepEqual(rows.filter(([id])=>id.startsWith('test:')),[['test:power','done'],['test:relative-turn','incomplete'],['test:odometry-line','blocked']]);
+    assert.deepEqual(rows.filter(([id])=>id.startsWith('test:')),[['test:power','done'],['test:relative-turn','incomplete'],['test:odometry-line','skipped']]);
     calls.length=0;
     A.host({...host,runHardwareTest:async id=>{calls.push(id);return {outcome:'completed',lines:['Checked.']};}});
     const ordered=await pane.start({checks:[],tests:['imu-orientation','relative-turn','power']});
@@ -625,7 +626,7 @@ test('odometry on a different robot with the same setup keeps manual readings av
   }finally{pane.shown(false);A.host(null);}
 });
 
-test('a drivetrain fault keeps its reason while independent checks run, and a telemetry stop ends the queue',async()=>{
+test('a drivetrain fault keeps its reason while independent checks run, and a telemetry stop ends the queue as a failure',async()=>{
   const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
   const real=globalThis.DeckImuDriveCal,imu=require('../ui/imu-drive-cal.js');
   const manifest={chassisPulse:true,motors:NAMES,i2c:[{n:'imu'}]},calls=[];
@@ -649,7 +650,8 @@ test('a drivetrain fault keeps its reason while independent checks run, and a te
     assert.deepEqual(calls,['imu-still']);assert.equal(r.tests.find(t=>t.id==='power').outcome,'blocked');
     assert.equal(r.phaseStates.wheels,'failed');assert.match(box.innerHTML,/blocked/);
     calls.length=0;hardStop=true;
-    const stopped=await pane.start(options);assert.equal(stopped.stopped,true);assert.deepEqual(calls,[]);
+    // Lost readings end the queue as a failure with its reason: only a person's Stop is canceled.
+    const stopped=await pane.start(options);assert.equal(stopped.stopped,false);assert.match(stopped.text,/Live readings stopped/);assert.deepEqual(calls,[]);
   }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=real;}
 });
 
