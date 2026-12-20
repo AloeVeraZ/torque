@@ -3902,7 +3902,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The robot's pages are in Setup's view and its measurements in Calibrate's: changes there save the same way.
   for(const view of [root,setupRoot,calRoot].filter(Boolean))for(const type of ['input','change','click','pointerup','keyup','drop'])view.addEventListener(type,autosave,true);
   // Typed values commit when their box loses focus, so closing or suspending the app commits the box being edited first.
-  const saveNow=()=>{if([root,setupRoot,calRoot].some(v=>v?.contains(document.activeElement)))document.activeElement.blur?.();clearTimeout(autosaveTimer);keepPlace();return save();};
+  // An unreadable project can never save here, so it holds nothing a reload would lose (null): Update and a folder move go ahead.
+  const saveNow=()=>{if([root,setupRoot,calRoot].some(v=>v?.contains(document.activeElement)))document.activeElement.blur?.();clearTimeout(autosaveTimer);keepPlace();return unreadable?null:save();};
   addEventListener('pagehide',saveNow);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveNow();});
   // The website saves now before it moves this session into a robot folder or reloads (web/startup.js, web/offline.js); false means
   // the save was refused (another tab's newer save, full storage) and its note shows, so they stop instead of losing the edit.

@@ -20,5 +20,6 @@ test('in browser storage a save after another tab saved stops instead of writing
   assert.equal(t.calls.length,1);assert.equal(t.robotStore.getItem(),'{"b":2}');
 });
 test('saveNow hands on whether the save happened, so a reload or folder move can stop (web/offline.js, web/startup.js)',()=>{
-  assert.match(src,/const saveNow=\(\)=>\{[^\n]*return save\(\);\};/);
+  // An unreadable project never saves, so it answers null and never holds Update back.
+  assert.match(src,/const saveNow=\(\)=>\{[^\n]*return unreadable\?null:save\(\);\};/);
 });
