@@ -101,6 +101,8 @@
 .cal-phase-list [aria-current="step"] small { color: var(--accent-text); }
 .cal-phase-list li > [data-fca-rerun] { margin-inline-start: auto; }
 .cal-phase-list [data-fca-detail] { min-height: 32px; }
+/* Chassis tuning's odometry part: a rule and room above its heading set it apart from the drive motor and IMU list. */
+.cal-imucal [data-fca-part="odometry"] { margin-block-start: var(--space-6); padding-block-start: var(--space-4); border-block-start: 1px solid var(--line); }
 .fca-detail { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--space-3); container-type: inline-size; overflow-wrap: anywhere; }
 .fca-wheels { container-type: inline-size; overflow-wrap: anywhere; }
 /* Measurement tables end with a reading, while the shared table reserves a narrow column for actions. */

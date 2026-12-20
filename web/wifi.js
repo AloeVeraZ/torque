@@ -8,6 +8,7 @@ const checkHost=host=>{const h=String(host||'').trim();if(!/^[A-Za-z0-9]([A-Za-z
 const base=host=>`http://${checkHost(host)}:8080`;
 // Over the helper each Robocol packet is a 2-byte big-endian length, then the packet (as DeckUsbRelay.java).
 const frame=Wire.frame,unframe=bytes=>Wire.unframe(bytes)[0];
+const POST_MAX=60000,KEEP_MAX=8192;
 const join=parts=>{const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let i=0;for(const p of parts){out.set(p,i);i+=p.length;}return out;};
 // Where this browser has no USB, plugging in only helps in a browser that has it.
 const plugIn=()=>globalThis.TorqueUsb?.supported===false?'Plug the Control Hub in with USB-C once in Torque in Chrome, Edge or Opera on a computer,':'Plug the Control Hub in with USB-C once,';
@@ -83,12 +84,17 @@ function open(host){
     const free=await claim(host);
     let out=[],closed=false,sending=false,carrying=0;
     const end=()=>{closed=true;stop.abort();listeners.clear();for(const fn of [...ends])fn();ends.clear();rushes.delete(rush);free();};
-    const rush=()=>{if(closed||!out.length)return;const body=join(out.map(frame));out=[];fetch(at,{...local,method:'POST',body,keepalive:true}).catch(()=>{});};
+    // One POST carries at most POST_MAX bytes of frames (the helper refuses a longer body, TorqueLink MAX_PACKETS); the rest
+    // waits for the next. A large command, as a configuration being saved, that the robot is slow to answer is sent again every
+    // 200 ms (ui/ftc/robocol.js), and its copies joined into one body were refused together.
+    const take=()=>{let n=0,i=0;while(i<out.length&&(!i||n+out[i].length+2<=POST_MAX))n+=out[i++].length+2;return join(out.splice(0,i).map(frame));};
+    const rush=()=>{while(!closed&&out.length){const body=take();fetch(at,{...local,method:'POST',body,keepalive:body.length<=KEEP_MAX}).catch(()=>{});}};
     const post=async()=>{
-      const body=join(out.map(frame));out=[];
-      // keepalive: a Driver Station STOP written as the tab closes still leaves.
+      const body=take();
+      // keepalive: a Driver Station STOP written as the tab closes still leaves. Only for a small body: Chrome refuses
+      // keepalive bodies over 64 KB in flight together, and a large one would take a STOP's place.
       let r;if(body.length)carrying++;
-      try{r=await fetch(at,{...local,method:'POST',body,keepalive:true,signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});}finally{if(body.length)carrying--;}
+      try{r=await fetch(at,{...local,method:'POST',body,keepalive:body.length<=KEEP_MAX,signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});}finally{if(body.length)carrying--;}
       if(r.status===409)throw Error((await r.text().catch(()=>'')).trim()||'Another Driver Station is using Torque\'s Wi-Fi link on this robot. Disconnect it, then try again.'); // the helper says why: the USB cable has the robot, or another station does
       if(!r.ok)throw Error(r.status===404?missing(host):unreachable(host));
       for(const p of unframe(new Uint8Array(await r.arrayBuffer())))for(const fn of [...listeners])fn(p);

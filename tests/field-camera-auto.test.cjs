@@ -335,7 +335,7 @@ test('General tuning shows the current hardware plan, saved evidence and exclusi
   const click=(selector,dataset)=>handlers.click({target:{closest:s=>s===selector?{dataset}:null}});
   try{
     pane.shown(true);
-    assert.match(box.innerHTML,/Run All<\/button><\/div><div data-fca-phases>/);
+    assert.match(box.innerHTML,/<div data-fca-phases><h3 data-fca-part="drive">Checks for this run<\/h3><div class="button-row"><button type="button" class="primary" data-fca="start">Run All<\/button><\/div><ol class="cal-phase-list">/);
     assert.doesNotMatch(box.innerHTML,/Clear a 4 ft × 4 ft area/);
     assert.match(box.innerHTML,/data-fca-procedure="fused"/);assert.doesNotMatch(box.innerHTML,/data-fca-procedure="general"/);
     assert.match(box.innerHTML,/configured sensor is missing/);assert.match(box.innerHTML,/Front left: leftFront. Drive encoder counted/);
@@ -370,7 +370,7 @@ test('chassis opens its eight checks and the main button always runs the full co
   const all=['checks','wheels','corners','hub','moves','turn','xy','results'];
   assert.deepEqual(phases(),all);
   assert.equal((box.innerHTML.match(/data-fca="start"/g)||[]).length,1);
-  assert.ok(box.innerHTML.indexOf('Run All')<box.innerHTML.indexOf('data-fca-phases'));
+  assert.ok(box.innerHTML.indexOf('Run All')<box.innerHTML.indexOf('cal-phase-list'),'Run All sits above its list');
   assert.equal((box.innerHTML.match(/data-fca-rerun=/g)||[]).length,7);
   saved={options:{checks:['imu-still']},rows:{checks:{state:'done'}}};pane.reloadProgress();
   assert.deepEqual(phases(),all);assert.match(box.innerHTML,/data-phase="checks" data-state="done"/);
@@ -415,6 +415,46 @@ test('the list and Run All follow the sensors in the configuration',async t=>{
   // A MotionModule before its live readings come: its rows stay; the start checks refuse without the IMU.
   ch={names:NAMES,guess:GUESS,imu:'',imuKind:'module'};pane.refresh();
   assert.ok(phases().includes('turn'));
+});
+
+test('with an odometry sensor, Chassis tuning lists it as a part of its own with its own Run, and Run All leaves it out',async t=>{
+  const handlers={},box={innerHTML:'',querySelector:()=>null,addEventListener:(event,fn)=>{handlers[event]=fn;}};
+  const imu=require('../ui/imu-drive-cal.js'),previous=globalThis.DeckImuDriveCal,odometry=globalThis.DeckChassisOdometry;
+  globalThis.DeckChassisOdometry={isStepId:require('../ui/chassis-odometry.js').isStepId};
+  const manifest={motors:NAMES,i2c:[{n:'imu'}],chassisPulse:true};
+  const runs=[],read=[];
+  globalThis.DeckImuDriveCal={...imu,createRun(options){runs.push(options.checks);return {stop(){},go:async()=>({ok:true,general:true,partial:true,checks:options.checks,checkResults:{}})};}};
+  let localizer=[{id:'odo-heading',deviceTitle:'goBILDA Pinpoint'},{id:'odo-travel',deviceTitle:'goBILDA Pinpoint'}];
+  A.host({robotConnected:()=>true,chassis:()=>({names:NAMES,guess:GUESS,imu:'imu'}),checkReadiness:()=>({}),
+    diagnostics:()=>({devices:[{id:'device-webcam:cam'}],localizer,blocked:{},tests:['imu-still','power','odometry-line']}),
+    runOdometry:async({ids})=>{read.push(...ids);return {ok:true,checks:[]};},commitOdometry:()=>true,
+    debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send:()=>true}});
+  const pane=A.create({box,mode:'imu'}),phases=()=>[...box.innerHTML.matchAll(/<li data-phase="([^"]+)"/g)].map(m=>m[1]);
+  const press=async fca=>{const n=runs.length;handlers.click({target:{closest:x=>x==='[data-fca]'?{dataset:{fca}}:null}});
+    for(let i=0;i<500&&(runs.length===n||pane.state().running);i++)await new Promise(r=>setTimeout(r,2));};
+  t.after(()=>{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=previous;globalThis.DeckChassisOdometry=odometry;});
+  pane.shown(true);
+  const html=box.innerHTML,drive=html.indexOf('data-fca-part="drive"'),odo=html.indexOf('data-fca-part="odometry"');
+  assert.ok(drive>=0&&odo>drive,'the drive motors and IMU first, then odometry');
+  assert.deepEqual(phases(),['checks','wheels','corners','hub','moves','turn','xy','test:imu-still','test:power','results','devices','odometry','test:odometry-line']);
+  assert.ok(html.indexOf('data-fca="start"')<odo&&html.indexOf('data-fca="odometry"')>odo,'each part has its own button under its heading');
+  assert.match(html.slice(odo),/Odometry and other sensors<\/h3>/);assert.match(html.slice(odo),/what goBILDA Pinpoint reads/);
+  // Nothing moves until a button is pressed.
+  assert.equal(pane.state().running,false);assert.deepEqual(runs,[]);
+  // Run All: the drive motor and IMU checks only; no sensor is read.
+  await press('start');
+  assert.deepEqual(runs,[imu.CHECKS.map(c=>c.id)]);assert.deepEqual(read,[]);
+  assert.match(box.innerHTML,/data-phase="odometry" data-state="todo"/,'Run All leaves the odometry rows as they were');
+  // Run odometry checks: the moves the odometry row needs, then the other sensors' readings.
+  await press('odometry');
+  assert.deepEqual(runs[1],['imu-still','motor-encoder','wheel-map','directions','sample-moves']);assert.deepEqual(read,['device-webcam:cam']);
+  // Heading only (a Pinpoint used as the IMU): the straight-line check uses the drive encoders, so it stays in part one.
+  localizer=[{id:'odo-heading',deviceTitle:'goBILDA Pinpoint'}];pane.refresh();
+  assert.deepEqual(phases().slice(-4),['test:odometry-line','results','devices','odometry']);
+  // No odometry sensor in the configuration: one list, no odometry part, the other sensors' readings in it.
+  localizer=[];pane.refresh();
+  assert.equal(box.innerHTML.includes('data-fca="odometry"'),false);assert.equal(box.innerHTML.includes('data-fca-part="odometry"'),false);
+  assert.ok(phases().includes('devices'));assert.equal(phases().at(-1),'results');
 });
 
 test('one guided hub turn runs the signed relative check when the tuned profile is available',async t=>{

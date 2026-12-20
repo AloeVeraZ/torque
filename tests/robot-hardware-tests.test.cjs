@@ -146,6 +146,15 @@ test('the Control Hub column keeps the internal IMU when another IMU is selected
   assert.equal(H.hubImuName({i2c:[{k:'imu',n:'onboard'}]},[],'onboard'),'onboard');
 });
 
+test('Calibrate reads the IMU Setup → Configure marks as the robot’s, the hub’s own only when the robot does not list that one',()=>{
+  const hub={n:'onboard',k:'imu',h:173,b:0},added={n:'external',k:'imu',h:173,b:1};
+  const readout=[{name:'onboard',kind:'imu',hub:'control',tag:'ControlHubImuBHI260AP'},{name:'external',kind:'imu',hub:'control',tag:'RevExternalImu'}];
+  assert.equal(H.robotImuName({i2c:[added,hub]},readout,'external'),'external');
+  assert.equal(H.robotImuName({i2c:[added,hub]},readout,'onboard'),'onboard');
+  assert.equal(H.robotImuName({i2c:[hub]},readout,'gone'),'onboard','a name the robot does not list falls back to the hub’s IMU');
+  assert.equal(H.robotImuName(undefined,readout,'external'),'external');
+});
+
 test('every hardware diagnostic has exactly one destination and the stand check comes last',()=>{
   assert.deepEqual(H.automaticIds,['imu-still','power','balance','turn-response','relative-turn','odometry-line']);
   assert.deepEqual([...H.guidedIds,'imu-orientation'].sort(),H.catalog.map(t=>t.id).sort());

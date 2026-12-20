@@ -59,24 +59,23 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await pane.locator('[data-fca=continue]').click();
     await start.waitFor();
     assert.deepEqual(await samples(),Array(10).fill(4),'six power, two balance and two turn pulses, no duplicate relative turns or stand check');
+    // This station's configuration has no odometry sensor: one list, no odometry part, and the straight-line check (drive
+    // encoders here) waits for the wheel travel Run All measures.
+    const second=['devices','odometry'];
     const done=await states();
-    assert.equal(done.results,'failed',await pane.innerText());
-    assert.equal(done.odometry,'failed');
-    assert.match(await pane.innerText(),/Pinpoint.*Configure.*cable/);
-    assert.match(await pane.innerText(),/Other completed checks were kept/);
+    assert.equal(done.results,'done',await pane.innerText());
+    assert.equal(await pane.locator('[data-fca=odometry]').count(),0,'no odometry part without an odometry sensor');
     assert.equal(done['test:odometry-line'],'skipped');
-    assert.match(await pane.locator('[data-phase="test:odometry-line"]').getAttribute('title'),/localizer/i);
-    assert.ok(Object.entries(done).every(([id,state])=>state===(id==='test:odometry-line'?'skipped':['odometry','results'].includes(id)?'failed':'done')));
-
+    assert.ok(Object.entries(done).every(([id,state])=>state===(id==='test:odometry-line'?'skipped':'done')),JSON.stringify(done));
     assert.deepEqual(await page.evaluate(()=>rig.runs),[core]);
     const last=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.runs.at(-1));
-    assert.deepEqual(last.tests.map(t=>t.id),ids);assert.equal(last.outcome,'failed');assert.match(last.phaseIssues.odometry,/Pinpoint/);
+    assert.deepEqual(last.tests.map(t=>t.id),ids);
     await shot('guided-results');
     await page.evaluate(()=>{rig.samples=[];rig.fail='checks';});
     await go();await pane.locator('[data-phase=checks][data-state=failed]').waitFor();await start.waitFor();
     const failed=await states();
     assert.equal(failed.checks,'failed');assert.equal(failed.results,'failed');
-    assert.ok(Object.entries(failed).every(([id,state])=>['checks','results'].includes(id)||state==='blocked'));
+    assert.ok(Object.entries(failed).every(([id,state])=>['checks','results'].includes(id)||second.includes(id)?state!=='blocked':state==='blocked'),JSON.stringify(failed));
     assert.deepEqual(await samples(),[]);
     await page.evaluate(()=>{rig.fail=null;});
     await go();await setup.waitFor();
@@ -110,7 +109,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     assert.equal(hand.id,'imu-orientation');assert.equal(Math.round(hand.turned),90);
     assert.deepEqual(await samples(),Array(8).fill(1));assert.deepEqual(errors,[]);
     await shot('hand-result');
-    console.log('Run All left the stand test to Guided drive, saved one ordered result, identified a missing Pinpoint and kept the working steps, blocked failed prerequisites, stopped on cancel and disconnect, and saved a manual turn.');
+    console.log('Run All left the stand test to Guided drive, saved one ordered result with no odometry part when the configuration has no odometry sensor, blocked failed prerequisites, stopped on cancel and disconnect, and saved a manual turn.');
   }catch(e){console.error(errors,await pane.innerText(),await samples());throw e;}
   finally{await app.close();await fs.rm(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

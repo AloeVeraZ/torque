@@ -51,6 +51,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/configu
     await page.screenshot({path:path.join(out,'drive-motor.png')});
     await page.click(`${cfg} [data-ce-save]`);await until('saved',()=>!document.querySelector('#rs-step-configure [data-ce-save]')?.dataset.draft||document.querySelector('#rs-step-configure [data-ce-save]').dataset.draft==='0');
     assert.equal((await project()).robot.wiring.devices['robot.frontLeft'].hub,'expansion','Save keeps it');
+    assert.match(await note(),/Nothing was sent to a real robot\. To put them on the robot, connect to it, then press Put on the robot in Setup → Hubs, under Available configurations\./,'Save with no robot says how the changes reach the robot');
     {await family(0,'motor');const names=await page.$$eval(`${cfg} .ce-main input.ce-name`,l=>l.map(x=>x.value));assert.ok(!names.includes('front_left'),`the Control Hub no longer has it: ${names}`);}
     // C. Its encoder cable: off takes the motor encoder off in Setup, on puts it back. Calibrate says it as Configure does.
     const hasEnc=()=>project().then(p=>p.robot.wiring.sensors.some(s=>s.for==='robot.frontLeft'&&s.model==='motor-encoder'));
@@ -96,6 +97,29 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/configu
     for(const tile of ['chassis:frontLeft','chassis:pod:perp']){await page.click(`[data-garage="${tile}"]`);await page.waitForTimeout(200);
       assert.equal(await page.locator('#mech-drive-ports select:visible, #mech-drive-ports code:visible, #mech-drive-ports [data-wire-encoder]').count(),0,`${tile}: no port, name or encoder tick`);}
     assert.doesNotMatch(await page.locator('#mech-rail').innerText(),/plugged in/,'no plugged-in counts on the tiles');
+    // J. One robot IMU at a time. A REV 9-Axis IMU on I2C bus 1 marked as the robot's IMU takes the role from the Control Hub's
+    //    own, and Calibrate turns by it; marking the built-in one again gives it back. Two devices named alike on different
+    //    buses are not both it.
+    {await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await flow('configure');
+      const roles=async bus=>{await family(0,'i2c',bus);return page.$$eval(`${cfg} select[data-ce-role]`,l=>l.map(x=>[x.closest('.ce-port').querySelector('input.ce-name')?.value,x.value]));};
+      const builtIn=(await roles(0)).find(([,v])=>v==='imu');assert.ok(builtIn,'the Control Hub’s IMU starts as the robot’s');
+      await family(0,'i2c',1);const n=await page.locator(`${cfg} [data-ce-i2c]`).count();await page.click(`${cfg} [data-ce-add]`);await page.click(`${cfg} [data-ce-i2c="${n}"]`);await page.click('.ce-menu [data-pick="RevExternalImu"]');
+      await page.fill(`#ce-name-i2c-${n}`,'ext_imu');await page.press(`#ce-name-i2c-${n}`,'Tab');await page.selectOption(`#ce-role-${n}`,'imu');
+      await until('the external IMU is the robot’s',()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices?.imu?.name==='ext_imu');
+      assert.deepEqual((await roles(1)).filter(([,v])=>v==='imu').map(([k])=>k),['ext_imu']);
+      assert.deepEqual((await roles(0)).filter(([,v])=>v==='imu'),[],'the built-in IMU lost the role');
+      await page.click('#calibrate-tab');if(await page.locator('#cal-gate-sim').isVisible())await page.click('#cal-gate-sim');
+      assert.equal(await page.evaluate(()=>window.DeckFieldAuto.chassisNow('imu')?.imu),'ext_imu','Calibrate turns by the IMU Configure marks');
+      await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await flow('configure');
+      await family(0,'i2c',0);const port=await page.$$eval(`${cfg} select[data-ce-role]`,(l,name)=>l.find(x=>x.closest('.ce-port').querySelector('input.ce-name')?.value===name)?.dataset.ceRole,builtIn[0]);
+      await page.selectOption(`#ce-role-${port}`,'imu');
+      await until('the built-in IMU is the robot’s again',()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices?.imu?.name!=='ext_imu');
+      assert.deepEqual((await roles(1)).filter(([,v])=>v==='imu'),[],'the external IMU lost the role');
+      // The external one renamed to the built-in one's name: still only the built-in one is the robot's IMU.
+      await family(0,'i2c',1);await page.fill(`#ce-name-i2c-${n}`,builtIn[0]);await page.press(`#ce-name-i2c-${n}`,'Tab');
+      assert.deepEqual((await roles(1)).filter(([,v])=>v==='imu'),[],'a same-named IMU on another bus is not the robot’s');
+      assert.equal((await roles(0)).filter(([,v])=>v==='imu').length,1);
+      await page.click(`${cfg} [data-ce-remove="${n}"]`);await page.click(`${cfg} [data-ce-save]`);await page.waitForTimeout(500);}
     // G. A new robot, end to end.
     const previousId=(await project()).setupId;await page.evaluate(()=>document.querySelector('#sim-setup-new').click());await page.waitForFunction(id=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId!==id,previousId);await page.waitForTimeout(800);
     assert.equal(await page.isDisabled('#sim-setup-step-mechanisms'),false,'Mechanisms opens before the CAD is in');assert.match(await page.getAttribute('#sim-setup-step-robot','title'),/Import your robot’s CAD/,'Robot says what is still to do');
