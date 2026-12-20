@@ -5,7 +5,8 @@ const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real
 //  b. Over Wi-Fi the hub gives only its name, and that is enough: from A, Torque opens B.
 //  c. A picked by hand while the hub stays connected stays picked, and A has the hub from then on.
 //  d. Unsaved changes in Configure: no switch and no dialog; the hub stays B's.
-//  e. Read while on Export, A open: nothing switches there, and B opens once Setup shows.
+//  e. Read while on Export, A open: nothing switches there, nothing of it goes into A, and B opens once Setup shows.
+//  f. A hub B knows only by name, read over USB first without its name (the Robot Controller app not up yet): A claims nothing, and the full read opens B.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/hub-robot-match-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.join(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -26,14 +27,15 @@ const SERIAL='24677c4269e7e709',NAME='1234-RC',KEY='deck-simulation-project-v2';
     await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
     await app.evaluate(({BrowserWindow})=>{for(const w of BrowserWindow.getAllWindows())w.webContents.setBackgroundThrottling(false);});
     // The robot link: a hub on the cable (serial and name), on Wi-Fi (its name only), or nowhere. The USB watch is down, so it is found by asking.
-    await app.evaluate(({ipcMain},{SERIAL,NAME,xml})=>{const g=global;g.__on=null;g.__reads=0;ipcMain.removeHandler('robot-link');ipcMain.handle('robot-link',async(e,action)=>{const ok=value=>({ok:true,value}),on=g.__on;
-      if(action==='detect')return ok(on==='usb'?{usb:{found:true,serial:SERIAL},wifi:{robot:false}}:on==='wifi'?{usb:{found:false,message:'Not plugged in.'},wifi:{robot:true,host:'192.168.43.1',ssid:NAME,reachable:true}}:{usb:{found:false,message:'Not plugged in.'},wifi:{robot:false}});
+    await app.evaluate(({ipcMain},{SERIAL,NAME,xml})=>{const g=global;g.__on=null;g.__reads=0;g.__serial=SERIAL;g.__guess=0;ipcMain.removeHandler('robot-link');ipcMain.handle('robot-link',async(e,action)=>{const ok=value=>({ok:true,value}),on=g.__on;
+      const SERIAL=g.__serial;if(action==='detect')return ok(on==='usb'?{usb:{found:true,serial:SERIAL},wifi:{robot:false}}:on==='wifi'?{usb:{found:false,message:'Not plugged in.'},wifi:{robot:true,host:'192.168.43.1',ssid:NAME,reachable:true}}:{usb:{found:false,message:'Not plugged in.'},wifi:{robot:false}});
       if(action==='usb-status')return ok(on==='usb'?{found:true,serial:SERIAL}:{found:false});if(action==='usb-recover')return ok(null);if(action==='limelight')return ok({status:null});if(action==='hub-rc-up')return ok(true);
       const files={configurations:['robot'],active:{name:'robot'},files:{robot:xml}};
+      if(action==='read-usb'&&on==='usb'&&g.__guess>0&&g.__guess--&&++g.__reads)return ok({source:'usb',serial:SERIAL,...files,active:{name:'robot',guessed:true}});
       if(action==='read-usb'&&on==='usb'&&++g.__reads)return ok({source:'usb',serial:SERIAL,deviceName:NAME,...files});if(action==='read-all'&&on==='wifi')return ok({source:'wifi',host:'192.168.43.1',deviceName:NAME,...files});
       if(action==='check')return ok([{name:'Robot Controller app',ok:true,detail:'FTC SDK 12.0'}]);if(action==='scan')return ok({portals:[{serial:'(embedded)',modules:[{address:173,parent:true}],servoHubs:[]}],others:[]});
       if(action==='debug-current')return ok({current:false});return {ok:false,error:'not in this test: '+action};});},{SERIAL,NAME,xml:XML});
-    const stored=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),KEY),hubsOf=async id=>{const p=await stored();return id===p.setupId?p.hubs||[]:p.setups.find(s=>s.id===id)?.data?.hubs||[];};
+    const stored=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),KEY),dataOf=async id=>{const p=await stored();return id===p.setupId?p:p.setups.find(s=>s.id===id)?.data||{};},hubsOf=async id=>(await dataOf(id)).hubs||[];
     const openId=async()=>(await stored()).setupId,connect=how=>app.evaluate((_,h)=>{global.__on=h;},how);
     await page.evaluate(()=>{window.__said=[];new MutationObserver(()=>{const t=document.querySelector('#toast');if(t&&!t.hidden)window.__said.push(t.textContent);}).observe(document.querySelector('#toast'),{attributes:true,childList:true,characterData:true,subtree:true});});
     const said=()=>page.evaluate(()=>window.__said.splice(0));
@@ -67,10 +69,17 @@ const SERIAL='24677c4269e7e709',NAME='1234-RC',KEY='deck-simulation-project-v2';
     assert.deepEqual((await hubsOf('robot-b')).sort(),['n:'+NAME,'s:'+SERIAL],'the hub stays B’s');assert.deepEqual(await hubsOf('robot-a'),[]);
     // e. Read on Export, off Setup: matched once Setup shows.
     await page.click('[data-ce-cancel]');await unplug();await pick('robot-a');await said();
-    await page.evaluate(()=>window.deck.page('export'));await page.waitForFunction(()=>state.page==='export');const reads=await app.evaluate(()=>global.__reads);
+    await page.evaluate(()=>window.deck.page('export'));await page.waitForFunction(()=>state.page==='export');const reads=await app.evaluate(()=>global.__reads),aHub=(await dataOf('robot-a')).calibration?.hub;
     await connect('usb');await soon('read on Export',async()=>await app.evaluate(()=>global.__reads)>reads);await wait(1500);assert.equal(await openId(),'robot-a','nothing switches on Export');
     await page.evaluate(()=>window.deck.page('setup'));await soon('Torque opens B once Setup shows',async()=>await openId()==='robot-b');
     {const heard=[];await soon('it says so',async()=>(heard.push(...await said()),heard.some(t=>t.startsWith('Switched to “Robot B”'))));}
+    assert.deepEqual((await dataOf('robot-a')).calibration?.hub,aHub,'the read on Export did not go into A');assert.deepEqual(await hubsOf('robot-a'),[]);
+    // f. A hub B knows only by its name (a new serial): the first USB read has no name and a guessed configuration, then the full read comes.
+    await unplug();await pick('robot-a');await said();const SERIAL2='99887766aabbccdd';await app.evaluate((_,s)=>{global.__serial=s;global.__guess=1;},SERIAL2);
+    await connect('usb');await soon('Torque opens B on the full read',async()=>await openId()==='robot-b');await connected();
+    assert.deepEqual(await hubsOf('robot-a'),[],'A claimed nothing from the read without the name');
+    await soon('B has the new serial',async()=>(await hubsOf('robot-b')).includes('s:'+SERIAL2));assert.ok((await hubsOf('robot-b')).includes('n:'+NAME),'and keeps the name');
+    assert.equal(await app.evaluate(()=>global.__guess),0,'the first read had no name');
     assert.deepEqual(errors,[]);console.log('A Control Hub opens its robot: all passed');
   }finally{await app.close().catch(()=>{});fs.rmSync(data,{recursive:true,force:true});}
 })().catch(e=>{console.error(String(e.stack||e).slice(0,2400));process.exit(1);});

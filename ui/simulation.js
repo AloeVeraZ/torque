@@ -2428,7 +2428,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   async function setupConnect(how,found,forId=project.setupId){connectNote('');flowChosen=true;// a robot found now must not move the student on to Hubs
     if(how==='mm'){rememberLink({via:'mm',address:found.address},forId);if(forId===project.setupId&&project.controller==='motionmodule')await mmWatch(found.address).catch(()=>{});return;}
     // The website's first press opens Chrome's USB picker; reading the hub is what Setup does with it next anyway.
-    if(how==='usb'&&api.web)try{await api.robotLink('read-usb',{host:'usb'});}catch(e){return connectNote(e.message);}
+    // The website's words name Drive's Connect USB; here the buttons are Connect over USB and Connect over Wi-Fi.
+    if(how==='usb'&&api.web)try{await api.robotLink('read-usb',{host:'usb'});}catch(e){return connectNote(e.message.replace(/([Pp])ress Connect USB/g,'$1ress Connect over USB').replace(/join its Wi-Fi\./,'join its Wi-Fi and press Connect over Wi-Fi.'));}
     const d=await api.robotLink('detect',how==='wifi'?{look:true}:undefined).catch(e=>({usb:{found:false,message:e.message}}));
     const ok=how==='usb'?!!d?.usb?.found:!!d?.wifi?.robot&&d.wifi.reachable!==false;
     if(ok)rememberLink({via:how},forId);
@@ -2495,31 +2496,35 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Which Setup robot a Control Hub was last used with, by its serial (USB) and its name (USB and Wi-Fi), never its address: every hub is 192.168.43.1.
   // hubMatch: the one decision for a connection ({id, own: this robot may claim the hub}); hubKept: a read kept while Torque opens the robot it belongs to.
   let hubMatch=null,hubKept=null;
+  // A read without the hub's name (USB before the Robot Controller app answers, or Wi-Fi without it) never claims the hub, nor decides a match that found no owner.
+  const hubFull=read=>!!read?.deviceName&&!read.active?.guessed;
   const hubKeys=read=>{const name=typeof read?.deviceName==='string'?read.deviceName.trim():'';return [typeof read?.serial==='string'&&read.serial&&read.serial!=='(embedded)'?'s:'+read.serial:'',name&&name!=='FTC-robot'?'n:'+name:''].filter(k=>k&&k.length<=90);};
   const hubOwner=keys=>!keys.length||keys.some(k=>(project.hubs||[]).includes(k))?null:project.setups.find(s=>s.id!==project.setupId&&keys.some(k=>Array.isArray(s.data?.hubs)&&s.data.hubs.includes(k)))||null;
   // Never switch under unsaved Configure edits (no dialog) or while something is using the robot.
   const hubSwitchHeld=()=>!!(configEditor?.edited?.()||hubRobotBusy()||tunerActive()||calLease||checking?.running||hubTest||autoBusy||chassisCal?.busy?.());
   // One robot per hub: the robot this read went into claims it, and every other robot lets it go.
-  function hubOwn(read){const keys=hubKeys(read);if(!keys.length||!(setupShown||calibrating)||hubMatch?.id!==setupRobot?.id||!hubMatch.own)return;
+  function hubOwn(read){const keys=hubKeys(read);if(!keys.length||!hubFull(read)||!(setupShown||calibrating)||hubMatch?.id!==setupRobot?.id||!hubMatch.own)return;
     const mine=[...keys,...(project.hubs||[]).filter(k=>!keys.includes(k))].slice(0,10);let changed=mine.join()!==(project.hubs||[]).join();project.hubs=mine;
     for(const s of project.setups)if(s.id!==project.setupId&&Array.isArray(s.data?.hubs)&&s.data.hubs.some(k=>keys.includes(k))){s.data.hubs=s.data.hubs.filter(k=>!keys.includes(k));changed=true;}
     if(changed)save();}
   async function hubSwitch(){const h=hubKept;if(!h)return;
     if(h.connId===setupConn?.id&&!setupBusy&&!hubSwitchHeld())await hubOpen(h.to);
-    if(hubKept===h)await setupRead_({check:setupShown});}
+    if(hubKept===h)await setupRead_({check:setupShown,match:true});}
   async function hubOpen(id){await switchSetup(id);if(project.setupId===id)setupNotice(`Switched to “${project.setupName}”, the robot this Control Hub was last used with.`);}
-  // Read off Setup and Calibrate (on Simulate, say), the hub is matched once Setup or Calibrate shows; switchSetup's hubIntoRobot then claims it for the robot opened.
-  async function hubMatchLate(conn){if(!(setupShown||calibrating)||setupRobot?.id!==conn.id||!setupRead||hubMatch?.id===conn.id||setupBusy)return;
-    const owner=hubOwner(hubKeys(setupRead)),go=!!owner&&!hubSwitchHeld();hubMatch={id:conn.id,own:!owner||go};if(!go)return hubOwn(setupRead);
+  // Read off Setup and Calibrate (on Simulate, say), the hub is matched once Setup or Calibrate shows: a kept read opens its robot now; switchSetup's hubIntoRobot claims it for the robot opened.
+  async function hubMatchLate(conn){if(!(setupShown||calibrating)||setupBusy)return;if(hubKept)return hubSwitch();if(setupRobot?.id!==conn.id||!setupRead||hubMatch?.id===conn.id)return;
+    const owner=hubOwner(hubKeys(setupRead)),go=!!owner&&!hubSwitchHeld();if(!owner&&!hubFull(setupRead))return;hubMatch={id:conn.id,own:!owner||go};if(!go)return hubOwn(setupRead);
     await hubOpen(owner.id);if(project.setupId!==owner.id&&hubMatch?.id===conn.id)hubMatch.own=false;}
   // press: a button was pressed for this, which may start the Robot Controller app if it has stopped. Nothing else may.
-  async function setupRead_({check=false,press=false}={}){const asked=setupGen;while(setupBusy)await setupIdle();if(asked!==setupGen||project.controller!=='ftc'||!setupConn)return;setupBusy=true;const conn=setupConn,gen=setupGen;setupRender();
+  // match: Setup's watch reads, which alone decide which robot the hub opens (hubMatchLate follows each of them).
+  async function setupRead_({check=false,press=false,match=false}={}){const asked=setupGen;while(setupBusy)await setupIdle();if(asked!==setupGen||project.controller!=='ftc'||!setupConn)return;setupBusy=true;const conn=setupConn,gen=setupGen;setupRender();
     try{setupPlug('Control Hub found. Reading what is connected…',true);setupNote('');
       // A kept read that did not get its robot opened goes into this one, which then may not claim the hub.
-      const kept=hubKept?.connId===conn.id?hubKept:null;hubKept=null;if(kept&&project.setupId!==kept.to&&hubMatch?.id===conn.id)hubMatch.own=false;
+      const kept=match&&hubKept?.connId===conn.id?hubKept:null;if(match)hubKept=null;if(kept)hubMatch={id:conn.id,own:project.setupId===kept.to};
       const read=kept?.read||(conn.host==='usb'?await api.robotLink('read-usb',press?undefined:{auto:true}):await api.robotLink('read-all',{host:conn.host}));if(gen!==setupGen)return;
-      // A Control Hub last used with another Setup robot opens that robot, before anything of this read goes into the one showing.
-      if(hubMatch?.id!==conn.id&&(setupShown||calibrating)){const owner=hubOwner(hubKeys(read)),go=!!owner&&!hubSwitchHeld();hubMatch={id:conn.id,own:!owner||go};if(go){hubKept={connId:conn.id,read,to:owner.id};return;}}
+      // A Control Hub last used with another Setup robot opens that robot, before anything of this read goes into the one open, on any page: off Setup and Calibrate it waits for them.
+      if(match&&!kept&&hubMatch?.id!==conn.id){const owner=hubOwner(hubKeys(read));if(owner&&!hubSwitchHeld()){hubKept={connId:conn.id,read,to:owner.id};return;}
+        if(owner)hubMatch={id:conn.id,own:false};else if((setupShown||calibrating)&&hubFull(read))hubMatch={id:conn.id,own:true};}
       const name=read.active?.name||read.configurations[0],xml=name?read.files?.[name]:null,config=xml?RobotConfig.parse(xml):{devices:[],hubs:[]},had=setupRobot?.id===conn.id?setupRobot:null;
       setupRead=read;setupRobot={id:conn.id,serial:read.serial||conn.host,configured:config.hubs.map(h=>h.address),...(had?.scanned?{portals:had.portals,scanned:had.scanned,hubsKey:had.hubsKey}:{})};linkSay();
       useHubConfig(window.DeckHubSetup.withScan(config,had?.portals),{name:name||'no configuration',...(read.serial?{serial:read.serial}:{}),guessed:!!read.active?.guessed,background:true},'#rs-matched',document.createElement('ul'));hubOwn(read);
@@ -2635,8 +2640,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!conn){const wasOn=!!setupConn;setSetupConnection(null);if(wasOn)calRender();setupTried=null;hubMatch=null;hubKept=null;setupAutoFor=null;setupAutoTries=0;setupAgain=0;if(setupRobot){setupRobot=null;setupRead=null;setupChecks([]);setupRender();}if(hubUsbForget())hubUsbChanged();
       if(!usb?.plugged&&d.wifi?.robot&&d.wifi.reachable===false)return setupPlug(`This computer is on ${d.wifi.name||(d.wifi.ssid&&d.wifi.ssid!=='FTC-robot'?d.wifi.ssid:'the robot’s Wi-Fi')}. Waiting for the Control Hub to answer, which takes up to a minute after it is switched on.`,true);
       setupPlug(usb?.plugged?(stuck&&Date.now()-hubPlugAt>90000?'Control Hub plugged in, but it is not answering. Check that the robot is switched on, or unplug the hub and plug it back in.':usb.message):usb?.message&&!/Not plugged|^Command failed: .* devices -l/.test(usb.message)?usb.message:HUB_PLUG,!!usb?.plugged);return;}
-    const had=setupConn;setSetupConnection(conn);if(!had){hubUsbChanged();calRender();if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup connected to ${conn.host} over Wi-Fi`}).catch(()=>{});}if(!had&&!flowChosen&&setupShown&&flowStep!=='setup'){flowStep='setup';flowMarks();}if(robotPage()){void hubUsbAsk();void hubLimeAsk();hubScanLook();void hubRcLook();}if((setupShown||calibrating||active||exporting)&&setupRobot?.id!==conn.id&&setupTried!==conn.id){setupTried=conn.id;await setupRead_({check:setupShown});await hubSwitch();}
-    else if((setupShown||calibrating)&&setupRobot?.id===conn.id&&setupAgain>0&&setupAgain<8)await setupRead_();
+    const had=setupConn;setSetupConnection(conn);if(!had){hubUsbChanged();calRender();if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup connected to ${conn.host} over Wi-Fi`}).catch(()=>{});}if(!had&&!flowChosen&&setupShown&&flowStep!=='setup'){flowStep='setup';flowMarks();}if(robotPage()){void hubUsbAsk();void hubLimeAsk();hubScanLook();void hubRcLook();}if((setupShown||calibrating||active||exporting)&&setupRobot?.id!==conn.id&&setupTried!==conn.id){setupTried=conn.id;await setupRead_({check:setupShown,match:true});}
+    else if((setupShown||calibrating)&&setupRobot?.id===conn.id&&setupAgain>0&&setupAgain<8)await setupRead_({match:true});
     await hubMatchLate(conn);
     // Plugged in: it scans by itself, once for each time the hub is connected.
     if(setupShown&&setupRobot?.id===conn.id&&setupAutoFor!==conn.id&&!setupBusy&&!hubRobotBusy()&&(setupAgain===0||setupAgain>=8)){setupAutoFor=conn.id;setupAutoTries++;if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup scans ${conn.host} by itself`}).catch(()=>{});await setupScan({auto:true});}}
