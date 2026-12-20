@@ -555,7 +555,8 @@ test('optional drive feedback and a configured silent pod preserve the motor and
 });
 
 test('drive reference uses one bounded hub pulse and rejects interruption before accepting samples',async()=>{
-  for(const scenario of ['complete','stale','replayed','disconnected','cancelled','current-cut','old-hub']){
+  // late: over Wi-Fi the hub's readings and its answer come in bursts up to a second late; the hub times the pulse itself.
+  for(const scenario of ['complete','late','stale','replayed','disconnected','cancelled','current-cut','old-hub']){
     const sent=[],encoder=[0,0,0,0];
     let listener=null,pulse=null,linked=true,frameTime=0;
     const values=()=>({...Object.fromEntries(NAMES.map((n,i)=>[`m:${n}:pos`,encoder[i]])),'i:imu:yaw':0,'i:imu:age':0});
@@ -564,13 +565,14 @@ test('drive reference uses one bounded hub pulse and rejects interruption before
       if(pulse&&clock.now()-pulse.at<=.1)pulse.frameStamp=frameTime*1000;
       if(pulse&&clock.now()-pulse.at>.1){
         if(scenario==='stale')return;
+        if(scenario==='late'&&clock.now()-pulse.at<1.2)return;
         if(scenario==='replayed'){listener?.({t:pulse.frameStamp},values());return;}
         if(scenario==='disconnected'){linked=false;return;}
         if(scenario==='cancelled')run.stop();
         if(scenario==='current-cut')listener?.({t:frameTime*1000},{...values(),'m:lf:cut':1});
       }
       if(pulse&&!pulse.done){
-        if(clock.now()-pulse.at>=.49)pulse.done=true;
+        if(clock.now()-pulse.at>=(scenario==='late'?1.2:.49))pulse.done=true;
         for(let i=0;i<4;i++)encoder[i]+=2;
         pulse.samples.push([clock.now()-pulse.at,...encoder]);
       }
@@ -585,7 +587,7 @@ test('drive reference uses one bounded hub pulse and rejects interruption before
       names:NAMES,imuName:'imu',imuKind:'hub',pulseMax:scenario==='old-hub'?.85:1,yaw:I.yawReader('hub','imu')});
     const r=await run.sample([1,1,1,1],.5,scenario==='old-hub'?.9:.25);
     if(scenario==='old-hub'){assert.equal(r.ok,false);assert.match(r.text,/current Torque Debug/);assert.ok(sent.every(s=>s==='X'));continue;}
-    assert.equal(r.ok,scenario==='complete',r.text);
+    assert.equal(r.ok,['complete','late'].includes(scenario),r.text);
     assert.equal(sent.filter(s=>s.startsWith('A\t')).length,1);
     assert.match(sent[0],/^A\t\d+\t500\timu:imu\tlf\t0\.250/);
     assert.ok(sent.slice(1).every(s=>s==='X'));

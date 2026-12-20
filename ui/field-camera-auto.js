@@ -902,7 +902,9 @@
           verb=offline?(saved?'Recheck saved readings':'Run in simulation'):['todo','blocked'].includes(x.state)?'Run':'Run again';
         const reason=offline||running?'':unavailable||((x.id==='checks'||x.id==='test:imu-still')?readiness.hub:readiness.motion)||
           (x.id.startsWith('test:')?blocked?.[x.id.slice(5)]:'');
-        if(!why&&!running&&x.id!=='results')why=needsRobot?'Reconnect the robot to measure the checks below that need it.':reason;
+        // Above the list only a reason that stops every check: one check's own reason (the straight-line check waiting for wheel travel) stays on its button.
+        const own=x.id.startsWith('test:')&&!!blocked?.[x.id.slice(5)]&&reason===blocked[x.id.slice(5)];
+        if(!why&&!running&&x.id!=='results'&&!own)why=needsRobot?'Reconnect the robot to measure the checks below that need it.':reason;
         const again=needsRobot?'<small class="hint">Reconnect the robot to measure this check.</small>':!running&&x.id!=='results'?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}"${reason?` disabled title="${esc(reason)}"`:''}>${verb}</button>`:'';
         const open=(!running||x.issue)&&x.state!=='todo'&&!!checkDetail(x.id,x),on=open&&picked===x.id;
         const name=open?`<button type="button" class="text-button" data-fca-detail="${x.id}" aria-pressed="${on}">${esc(x.label)}</button>`:`<span>${esc(x.label)}</span>`;
