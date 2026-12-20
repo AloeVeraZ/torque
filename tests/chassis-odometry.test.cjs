@@ -192,6 +192,9 @@ test('reports bad configured Pinpoint pods separately and never offers travel fo
   assert.deepEqual(O.steps(solo,debug.evidence()).map(s=>s.id),['odo-heading']);
   const configured=project('encoders',{devices:{pinpoint:{name:'pinpoint'}}});
   assert.deepEqual(O.steps(configured,debug.evidence()).map(s=>s.id),['odo-heading']);
+  // The hub's configuration, once read, has no Pinpoint: Calibrate doesn't ask for the one Setup still lists.
+  const gone=project('encoders',{devices:{pinpoint:{name:'pinpoint'}}});gone.calibration={...gone.calibration,hub:{config:{devices:[{name:'imu',kind:'imu'}]}}};
+  assert.ok(!O.steps(gone,debug.evidence()).some(s=>s.id==='odo-heading'||/Pinpoint/.test(s.blocked||'')),'no Pinpoint asked for');
   const unmatched=O.steps(project('encoders'),debug.evidence());
   assert.deepEqual(unmatched.map(s=>s.id),['device-pinpoint:pinpoint']);
   assert.match(unmatched[0].blocked,/does not match Setup/);

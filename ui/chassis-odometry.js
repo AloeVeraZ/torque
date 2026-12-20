@@ -21,7 +21,9 @@
   function setup(project){
     const ch=K().chassisOf(project,C()),rows=W().state(project).rows;
     const name=(role,fallback)=>rows.find(r=>r.role===role)?.name||fallback;
-    const auxPin=['gyro','encoders'].includes(ch.loc)?project.robot?.devices?.pinpoint?.name:null;
+    // A Pinpoint Setup still lists counts only while the hub's configuration, once read, has it too: Calibrate follows Configure.
+    const listed=project.robot?.devices?.pinpoint?.name,read=project.calibration?.hub?.config?.devices;
+    const auxPin=['gyro','encoders'].includes(ch.loc)&&listed&&(!Array.isArray(read)||read.some(d=>d?.name===listed))?listed:null;
     const pin=name('pinpoint',auxPin||ch.pinpoint),solo=ch.pinpointImu||project.robot?.pinpointImu===true||!!auxPin;
     const kind=ch.loc==='fused'||solo?'pinpoint':ch.loc==='optical'?'otos':podLoc(ch.loc)?'imu':null;
     const pods=ch.pods.map(p=>{
