@@ -233,8 +233,16 @@
       inline-size: min(100%, 64dvh, max(9rem, calc(100cqh - 2rem)));
     }
     [data-hardware-run-plan]:has([data-run-found]:not([hidden])) .hardware-preview .hardware-run-still {
-      max-inline-size: max(9rem, 55cqh);
+      max-inline-size: max(9rem, 40cqh);
     }
+    /* The picture and a check's words stay put together; the words scroll under the picture, never behind it, and end at
+       Close. Their scroll has no bar of its own and hands on to the pane once Close shows. */
+    [data-hardware-run-plan]:not([hidden]) {
+      position: sticky; inset-block-start: 0; align-self: start; z-index: 1;
+      display: flex; flex-direction: column; max-block-size: calc(100cqh - 2 * var(--space-3));
+    }
+    [data-hardware-run-plan] .hardware-preview { position: static; flex: none; }
+    .hardware-run-text { flex: 0 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: auto; scrollbar-width: none; }
   }
   .hardware-run-still { position: relative; flex: none; inline-size: min(100%, 64dvh, max(9rem, calc(100cqh - 5rem))); aspect-ratio: 1; }
   #cal-imucal .button-row:has([data-fca="stop"]) { position: sticky; inset-block-start: 0; z-index: 1; background: var(--bg); }
@@ -246,6 +254,8 @@
     .hardware-run-still { inline-size: min(100%, clamp(8rem, 34dvh, 18rem)); }
     #cal-imucal :is(button, [data-phase]) { scroll-margin-block-start: calc(var(--bar-height) + clamp(8rem, 34dvh, 18rem) + var(--h-md) + 3 * var(--space-2)); }
     #cal-imucal .button-row:has([data-fca="stop"]) { position: static; }
+    /* While a check's words show and no run is live, the picture moves with the page so the words never pass behind it. */
+    .hardware-run-layout:has([data-run-found]:not([hidden])):not(:has([data-fca="stop"])) .hardware-preview { position: static; }
     #cal-imucal [data-fca="stop"] { position: fixed; inset: auto var(--page-gutter) var(--space-3) auto; z-index: var(--z-bar); }
     .hardware-run-layout:has([data-fca="stop"]) { padding-block-end: calc(var(--h-lg) + 2 * var(--space-3)); }
   }

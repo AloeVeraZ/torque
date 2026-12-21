@@ -598,7 +598,7 @@
       else{if(ok){kept=at;good[at]=true;}else issue=at;done=true;}}
     return {tries:order.length,kept,issue,order};}
   function turnResultOf(text){let raw=String(text??'').trim();const m=/JSON = "((?:\\.|[^"\\])*)";/.exec(raw);if(m)raw=m[1].replace(/\\(.)/g,'$1');let v;try{v=JSON.parse(raw);}catch{return null;}
-    if(!v||!Array.isArray(v.rounds))return null;const num=x=>Number.isFinite(+x)?+x:NaN,rounds=v.rounds.map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),ok:r.ok===true})).filter(r=>r.power>0);
+    if(!v||!Array.isArray(v.rounds))return null;const num=x=>Number.isFinite(+x)?+x:NaN,rounds=v.rounds.map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),ok:r.ok===true,...(typeof r.try==='string'&&r.try?{try:r.try}:{})})).filter(r=>r.power>0);
     // best: the round of the power the robot kept (its last good one), or, from a Torque Debug that does not say, the most power that was good.
     const mode=v.mode==='aggressive'?'aggressive':'standard',good=rounds.filter(r=>r.ok),said=v.kept===null?null:num(v.kept),
       best=Number.isFinite(said)?good.filter(r=>Math.abs(r.power-said)<.001).at(-1)||null:v.kept===null&&'kept' in v?null:good.length?good.reduce((a,b)=>b.power>a.power?b:a):null;

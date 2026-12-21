@@ -112,7 +112,7 @@ test('a heading that comes late stops the wheels and tries that power again; a p
     const plain=T.turnResultOf(out[0]),late=T.turnResultOf(out[1]);
     assert.ok(plain?.best,'the robot lands a power: '+out[0]);
     assert.ok(late,'a late heading is no end of the tuning: '+out[1]);assert.ok(late.best,'a power is still kept: '+out[1]);
-    assert.ok(late.rounds.some(r=>r.try!==undefined)||/"try":"(again|checked again)"/.test(out[1]),'the power that came late is tried again: '+out[1]);
+    assert.ok(late.rounds.some(r=>['again','checked again'].includes(r.try)),'the power that came late is tried again, and says so: '+out[1]);
     assert.ok(late.rounds.length>plain.rounds.length,'one more try than without the late reading: '+plain.rounds.length+' vs '+late.rounds.length);
     assert.equal(out[2],'none ended','a page gone quiet ends it as ended (the page tunes again after that), not as the heading sensor: '+out[2]);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}

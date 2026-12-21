@@ -534,8 +534,18 @@ test('hub turn tuning stuck on one step for 45 s ends as too long, long before t
   assert.equal(result.problem,'Stopped: turn tuning took too long.');assert.ok(h.time()>60&&h.time()<70,String(h.time()));
 });
 
-// The page's relink (field-camera-auto start): wait() -> true when Torque Debug is back on the same robot, 'gone' after 30 s, false with no drop.
+// The page's relink (field-camera-auto start): wait() -> true when Torque Debug is back on the same robot, 'gone' after 2½ minutes, false with no drop.
 function fakeRelink(answers){const r={arms:[],waits:0,arm(on){r.arms.push(on);},async wait(){return answers[r.waits++]??false;}};return r;}
+
+test('hub turn tuning picks Torque Debug up again after two drops in a row, then finishes',async t=>{
+  // Each of the first two jobs loses its session 5 s in; the page brings a new one up on the same robot each time.
+  let down=0;const relink=fakeRelink([true,true]);
+  const h=hubTuning(t,(job,s,done)=>job.n<=2?(s>=5&&down<job.n&&(down=job.n),{state:'round 1'}):s>=3?{fin:1,result:done}:{state:'round 1'},
+    {relink,up:()=>down<=relink.waits});
+  const result=await h.run.done;
+  assert.ok(result.best,JSON.stringify(result));assert.equal(relink.waits,2);
+  assert.equal(kinds(h.commands).filter(k=>k==='U tune-auto').length,3);
+});
 
 test('hub turn tuning picks Torque Debug up again once after the connection drops, then finishes',async t=>{
   // The session ends at 5 s into the first job (the link stops running); the page brings a new one up on the same robot.
@@ -551,7 +561,7 @@ test('hub turn tuning whose connection drops and does not come back stops with S
   let downAt=null;
   const h=hubTuning(t,(job,s)=>(s>=5&&downAt===null&&(downAt=s),{state:'Power 100 %, round 2'}),{relink:fakeRelink(['gone']),up:()=>downAt===null});
   const result=await h.run.done;
-  assert.equal(result.interrupted,true);assert.match(result.problem,/^The connection to the robot dropped during turn tuning \(Power 100 %, round 2\) and did not come back within 30 seconds\. Check that Setup → Connect shows the robot connected/);
+  assert.equal(result.interrupted,true);assert.match(result.problem,/^The connection to the robot dropped during turn tuning \(Power 100 %, round 2\) and did not come back within two and a half minutes\. Check that Setup → Connect shows the robot connected/);
   assert.deepEqual(kinds(h.commands),['U tune-auto','X']);
 });
 
@@ -566,10 +576,12 @@ test('hub turn tuning the hub let go of by itself (a Wi-Fi stall) runs once more
   const h=hubTuning(t,(job,s,done)=>s<5?{state:'round 1'}:job.n===1?{fin:1,state:'ended'}:{fin:1,result:done});
   const result=await h.run.done;
   assert.ok(result.best,JSON.stringify(result));assert.deepEqual(kinds(h.commands),['U tune-auto','X','U tune-auto','X','U angles-auto','X']);
-  assert.equal(h.ids[1],h.ids[0]+2);assert.ok(h.env.said.some(s=>/Wi-Fi link paused, so Torque is tuning again/.test(s)));
+  assert.equal(h.ids[1],h.ids[0]+2);assert.ok(h.env.said.some(s=>/connection to the robot paused, so Torque is tuning again/.test(s)));
+  // A hub that lets go every time is tuned again 3 times, then the run stops.
   const again=hubTuning(t,(job,s)=>s<5?{state:'round 1'}:{fin:1,state:'ended'});
   const lost=await again.run.done;
-  assert.equal(lost.problem,'Stopped: ended');assert.deepEqual(kinds(again.commands),['U tune-auto','X','U tune-auto','X']);
+  assert.equal(lost.problem,'Stopped: ended');assert.deepEqual(kinds(again.commands),Array(4).fill(['U tune-auto','X']).flat());
+  assert.deepEqual(again.ids.map(x=>x-again.ids[0]),[0,2,4,6],'a new id each time');
 });
 
 test('odometry-only uses one held lease, can be stopped at a prompt, and never writes a baseline',async()=>{
