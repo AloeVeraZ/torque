@@ -1,6 +1,7 @@
 // Torque's Wi-Fi link goes on a Control Hub by itself, over the USB cable (web/usb.js), the first time Setup reads it.
 import Wire from '../ui/ftc/robot-wire.js';
 import linkSource from '../src/onbot/TorqueLink.java';
+import {LINK_VERSION} from './wifi.js';
 
 // WRITES AND BUILDS ON ROBOT, and restarts the Robot Controller app: puts Torque's Wi-Fi link (src/onbot/TorqueLink.java) on a
 // Control Hub on the cable that lacks it, so the same reads and writes work over its Wi-Fi. Once per hub per visit, in the
@@ -8,8 +9,7 @@ import linkSource from '../src/onbot/TorqueLink.java';
 // builds while the team has saved code it hasn't built, nor while a build or an op mode runs, and a build that fails takes the file
 // off again. Answers true (put on and restarted), 'undone' (did not build, taken off again), 'broken' (OnBot Java does not build
 // even without it), 'theirs' (the team has a TorqueLink.java of its own, never written over or taken off) or nothing.
-// The link's version that /torque/ping answers (src/onbot/TorqueLink.java): an older one is replaced.
-const LINK_VERSION=3,STOP_OP_MODE='$Stop$Robot$',SRC='/sdcard/FIRST/java/src',linkTried=new Set();
+const STOP_OP_MODE='$Stop$Robot$',SRC='/sdcard/FIRST/java/src',linkTried=new Set();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Torque's own TorqueLink.java has this line. The links put on before it had none are known by their whole text (src/onbot/TorqueLink.java
 // at 898fda8, 0718a74, 970c9e3 and affa58e): length and FNV-1a of it -> the version each answers.
@@ -21,6 +21,8 @@ const linkVersion=t=>t.includes(MARK)&&/\bclass TorqueLink\b/.test(t)?Number(/\\
 // still() is asked before the file is first saved, before a build and just before the restart: false stops there (a team driving).
 // backup(name, text) keeps an older file of Torque's before it is written over or taken off; if it throws, nothing is written.
 export async function putWifiLink(c,{onWrite,still=()=>true,backup}={}){
+  // The cable only: Wi-Fi has no shell to see the team's unbuilt code or to restart the Robot Controller app (TorqueWifi.outdated).
+  if(!c.shell)return;
   if(linkTried.has(c.serial))return;linkTried.add(c.serial);
   const get=async path=>{const r=await c.http('GET',path,undefined,{timeout:20000});if(r.status!==200)throw Error(`${path}: HTTP ${r.status}`);return r.text;};
   const post=async(path,body)=>{const r=await c.http('POST',path,body,{timeout:20000});if(r.status!==200)throw Error(`${path}: HTTP ${r.status}`);};

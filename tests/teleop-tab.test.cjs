@@ -264,9 +264,9 @@ test('the TeleOp tab is a list with one thing showing at a time: driving, a mech
 
 test('Autonomous sends what Simulate has, under the name the team gives it',async()=>{
   assert.equal(A.cleanName('  Red "left"\n side \\ 2  '),'Red left side 2');assert.equal(A.cleanName('x'.repeat(90)).length,60);assert.equal(A.defaultName({name:'Qualifier'}),'Qualifier (Torque)');assert.equal(A.facts({paths:3,actions:1,seconds:12.34}),'3 paths · 1 action · about 12.3 s');assert.equal(A.facts({paths:1,actions:0,seconds:null}),'1 path');
-  let name='',route={name:'Qualifier',paths:3,actions:2,seconds:14.2,stamp:1,problem:'',report:null},why='',sentNote=null,connected=true,made=0,badNames='';const sent=[];
+  let name='',route={name:'Qualifier',paths:3,actions:2,seconds:14.2,stamp:1,problem:'',report:null},why='',block='',sentNote=null,connected=true,made=0,badNames='';const sent=[];
   const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},filesBox={innerHTML:'',addEventListener(){},querySelector(){return null;}},routePick={innerHTML:'',value:'',parentElement:{hidden:true}},wait=()=>new Promise(r=>setTimeout(r,20));
-  let active='q';const ui=A.create({box,filesBox,routePick,routes:()=>[{id:'q',name:'Qualifier'},{id:'f',name:'Final'}],activeRoute:()=>active,pickRoute:async id=>{active=id;route={...route,name:'Final',stamp:3};},route:()=>route,supported:()=>why,name:{get:()=>name,set:v=>{name=v;}},code:async()=>{made++;return {files:{'a/QualifierAuto.java':'x'},name:'QualifierAuto.java',source:`@Autonomous(name = "${name||'Qualifier (Torque)'}")`,opMode:name||'Qualifier (Torque)'};},
+  let active='q';const ui=A.create({box,filesBox,routePick,routes:()=>[{id:'q',name:'Qualifier'},{id:'f',name:'Final'}],activeRoute:()=>active,pickRoute:async id=>{active=id;route={...route,name:'Final',stamp:3};},route:()=>route,supported:()=>why,sendBlock:()=>block,name:{get:()=>name,set:v=>{name=v;}},code:async()=>{made++;return {files:{'a/QualifierAuto.java':'x'},name:'QualifierAuto.java',source:`@Autonomous(name = "${name||'Qualifier (Torque)'}")`,opMode:name||'Qualifier (Torque)'};},
     send:async out=>{sent.push(out);return 'Built.';},sent:{get:()=>sentNote,set:v=>{sentNote=v;}},connected:()=>connected,busy:()=>'',names:()=>badNames,toRun(){},toPlan(){},toFiles(){},saveFile:async()=>null,copy:async()=>{}});
   ui.refresh();await wait();
   assert.match(box.innerHTML,/<b>Qualifier<\/b><span>3 paths · 2 actions · about 14\.2 s<\/span>/);assert.match(box.innerHTML,/Not run in Run &amp; review yet/);assert.match(box.innerHTML,/Shows on the Driver Station as “Qualifier \(Torque\)”/);assert.match(box.innerHTML,/Not on the robot yet\./);
@@ -279,6 +279,12 @@ test('Autonomous sends what Simulate has, under the name the team gives it',asyn
   // A route that cannot be sent, or a robot Torque writes no autonomous for, says why and sends nothing.
   route={...route,problem:'Add a path first by clicking the field in Path planning.'};ui.refresh();assert.match(box.innerHTML,/Add a path first/);assert.match(box.innerHTML,/data-at="send" disabled/);assert.match(filesBox.innerHTML,/data-at="plan">Open Path planning/);
   route={...route,problem:''};why='Autonomous on a Control Hub is exported for mecanum and tank drivetrains.';ui.refresh();assert.match(box.innerHTML,/exported for mecanum and tank drivetrains/);assert.match(box.innerHTML,/data-at="send" disabled/);assert.equal(sent.length,0);
+  // Renaming needs only the route, so Rename… stays on while no code is written for this robot.
+  assert.match(box.innerHTML,/data-at="rename">Rename…/);assert.match(filesBox.innerHTML,/data-at="save" disabled/);assert.match(filesBox.innerHTML,/data-at="copy" disabled/);
+  // An IMU not tuned yet holds back only Send to robot (f74f6fe), said above it; the code is still saved, copied and renamed.
+  why='';block='Tune the IMU first in Calibrate → Robot → Chassis tuning. The autonomous turns by what it finds.';ui.refresh();await wait();
+  assert.match(box.innerHTML,/<div class="notice warn cal-wait"><p>Tune the IMU first/);assert.match(box.innerHTML,/data-at="send" disabled data-disabled-reason="Tune the IMU first/);
+  assert.match(box.innerHTML,/data-at="rename">Rename…/);assert.match(filesBox.innerHTML,/data-at="save">Save source file…/);assert.match(filesBox.innerHTML,/data-at="copy">Copy code/);block='';
   // Device names the robot's active configuration lacks are said above Send to robot, which stays usable. With no robot, the page says nothing about one:
   // the line at the top of Export does (ui/simulation.js exportLink).
   why='';badNames='A device name this code uses does not match the robot’s active configuration “competition”: lift.';ui.refresh();await wait();assert.match(box.innerHTML,/data-at-names>A device name this code uses does not match/);assert.doesNotMatch(box.innerHTML,/data-at="send" disabled/);

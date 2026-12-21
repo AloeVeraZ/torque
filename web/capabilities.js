@@ -1,9 +1,9 @@
 // Inspect the browser surface only. Never enumerate devices, open a picker or
 // sample a controller just because someone opened Settings.
 const features = {
-  usb: ['Control Hub (WebUSB)', n => n.usb?.requestDevice],
-  hid: ['Axon (WebHID)', n => n.hid?.requestDevice],
-  serial: ['SWYFT (Web Serial)', n => n.serial?.requestPort],
+  usb: ['Control Hub over USB', n => n.usb?.requestDevice],
+  hid: ['Axon programmer', n => n.hid?.requestDevice],
+  serial: ['SWYFT programmer', n => n.serial?.requestPort],
   camera: ['Webcam', n => n.mediaDevices?.getUserMedia],
   gamepad: ['Gamepad', n => n.getGamepads],
   folder: ['Folder picker', (_, w) => w.showDirectoryPicker]
@@ -23,7 +23,7 @@ export function capability(key, env = globalThis) {
   try {
     // Unknown directives can return false even when the API is usable.
     if (key !== 'folder' && policy?.allowsFeature && (!policy.features || policy.features().includes(key)) && !policy.allowsFeature(key))
-      return result('blocked', 'Blocked by site policy. Open Torque directly or ask the site administrator to allow ' + key + ' access.');
+      return result('blocked', 'The page Torque is opened in doesn’t let it use this. Open Torque in its own tab, or ask whoever runs that page to allow it.');
   } catch { /* Policy introspection is optional. */ }
   try {
     if (typeof method(env.navigator, env.window) !== 'function') {

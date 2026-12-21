@@ -4,10 +4,9 @@
   // it is and which sensor tells where a mechanism is. Facts from FIRST's FTC SDK 12.0 and REV's hub documentation
   // (docs/MECHANISM_RESEARCH.md §8). project.robot.wiring keeps only what the team set; Deck plans the rest:
   //   hubs:    {expansion: null | false | {address}, expansion2..: {address}, servoHub: null | {address}, servoHub2..: {address},
-  //            layout?: stack|custom, spm?: how many Servo Power Modules}; a Control Hub is always there. Each may have a label:
+  //            layout?: stack|custom}; a Control Hub is always there. Each may have a label:
   //            the number the team calls it by ("Expansion Hub 2"), found by testing which hub is which.
-  //   devices: {[settingKey]: {model?, hub: control|expansion[n]|servoHub[n], port, spm?: the Servo Power Module its servo
-  //            goes through}} (an I2C device: bus in place of port).
+  //   devices: {[settingKey]: {model?, hub: control|expansion[n]|servoHub[n], port}} (an I2C device: bus in place of port).
   //   sensors: [{id, model, for: settingKey of what it measures (or kin.<joint id>), use: position|home|velocity|piece,
   //             hub, port? (analog 0-3, digital 0-7, encoder 0-3), bus? (I2C), channel? (an OctoQuad's 0-7), name?,
   //             inverted?, zeroVolts?, voltsPerUnit?, countsPerUnit?}]
@@ -26,9 +25,8 @@
     servoHub:{id:'servoHub',name:'Servo Hub',part:'REV-11-1855',address:3,motor:0,encoder:0,servo:6,analog:0,digital:0,i2c:0,servoVolts:6}};
   // A robot's hub ids: control, expansion, expansion2.., servoHub, servoHub2.. The SDK takes RS485 addresses 1-10
   // (LynxConstants.MAX_UNRESERVED_MODULE_ADDRESS), each used once, so 10 hubs at most hang off a Control Hub. R701 lets a
-  // competition robot have one Expansion Hub; more work on the bench, and Setup says so. A REV Servo Power Module
-  // (REV-11-1144) passes a hub's servo signal on at 6 V: the robot's configuration cannot show it, so only Setup knows.
-  const MAX_CHAINED=10,MAX_SPM=4,SPM={name:'Servo Power Module',part:'REV-11-1144',ports:6,servoVolts:6};
+  // competition robot have one Expansion Hub; more work on the bench, and Setup says so.
+  const MAX_CHAINED=10;
   const hubKind=id=>{const m=/^(control|expansion|servoHub)(?:([2-9]|10))?$/.exec(String(id));return m&&!(m[1]==='control'&&m[2])?m[1]:null;};
   const hubSpec=id=>HUBS[hubKind(id)]||null,hubIndex=id=>Number(/\d+$/.exec(String(id))?.[0]||1),hubId=(kind,n)=>n>1?kind+n:kind;
   const hubsOfKind=(hubs,kind)=>Object.keys(hubs||{}).filter(k=>hubKind(k)===kind&&hubs[k]).sort((a,b)=>hubIndex(a)-hubIndex(b));
@@ -159,14 +157,12 @@
       const put=(k,d)=>{if(room<=0)return;room--;let a=address(h[k].address,d);while(taken.has(a))a++;taken.add(a);out.hubs[k]={address:a,...(finite(h[k].label)&&h[k].label>=1&&h[k].label<=MAX_CHAINED?{label:Math.round(h[k].label)}:{})};};
       if(h.expansion===false)out.hubs.expansion=false;for(const k of chain('expansion'))put(k,HUBS.expansion.address);for(const k of chain('servoHub'))put(k,HUBS.servoHub.address);
       if(h.layout==='stack'||h.layout==='custom')out.hubs.layout=h.layout;
-      if(finite(h.spm)&&h.spm>=1)out.hubs.spm=clamp(Math.round(h.spm),1,MAX_SPM);
       const devices=raw.devices&&typeof raw.devices==='object'?raw.devices:{};
       for(const key of Object.keys(devices).slice(0,160)){const v=devices[key],k=parseKey(key);if(!v||typeof v!=='object'||!k||k.sensor)continue;
         const e={};if(typeof v.model==='string'&&Object.hasOwn(MODELS,v.model))e.model=v.model;if(finite(v.ratio)&&v.ratio>0&&v.ratio!==1)e.ratio=clamp(v.ratio,.01,1000);
         if(typeof v.from==='string'&&v.from.trim())e.from=v.from.trim().slice(0,160);
         const family=keyFamily(key,e.model),at=placement(v,family,out.hubs);
         if(at)Object.assign(e,at);
-        if(finite(v.spm)&&v.spm>=1&&v.spm<=(out.hubs.spm||0))e.spm=Math.round(v.spm);
         if(Object.keys(e).length)out.devices[key]=e;}
       const ids=new Set();
       for(const s of (Array.isArray(raw.sensors)?raw.sensors:[]).slice(0,64)){if(out.sensors.length>=32)break;
@@ -178,7 +174,7 @@
         if(finite(s.zeroVolts)&&s.zeroVolts>=0&&s.zeroVolts<=5)e.zeroVolts=+s.zeroVolts.toFixed(4);
         for(const f of ['voltsPerUnit','countsPerUnit'])if(finite(s[f])&&s[f]!==0&&Math.abs(s[f])<1e6)e[f]=+s[f].toPrecision(6);
         out.sensors.push(e);}
-      return hubIds(out).length>1||out.hubs.expansion===false||out.hubs.layout||out.hubs.spm||Object.keys(out.devices).length||out.sensors.length?out:null;
+      return hubIds(out).length>1||out.hubs.expansion===false||out.hubs.layout||Object.keys(out.devices).length||out.sensors.length?out:null;
     }catch{return null;}
   }
   // A robot's wiring with every part present (nothing set: a Control Hub alone, Deck plans every port).
@@ -244,7 +240,7 @@
       const encoder=role==='pod'||role==='flywheel'||(role==='turret'&&kind==='dcmotor'||role==='kin-motor')&&!outside||role==='drive'&&localization==='encoders'||w.sensors.some(s=>s.for===key&&s.model==='motor-encoder');
       const list=k.list?mech?.[k.list]?.[k.index]:null,parts=Array.isArray(list?.parts)?list.parts:[],moved=k.kin?(act?.joint?[act.joint]:[]):jointsOf(role,n.setting);
       const row={key,label:n.label,role,family,kind,device:role==='pod'?'motor':n.device||kind,need:n.need||(n.device==='linear'?'servo':n.device),name:n.name,model,xmlType:role==='pod'?'Motor':xmlTypeOf(model,kind),...(n.setting?{setting:n.setting}:{}),
-        ...(e.hub?{hub:e.hub,...(e.bus!==undefined?{bus:e.bus}:{port:e.port})}:{}),...(e.spm?{spm:e.spm}:{}),wired:!!e.hub,encoder,sensors:[],...(e.from?{from:e.from}:{}),...(moved.length?{joints:moved}:{}),...(parts.length?{parts}:{}),...extra};
+        ...(e.hub?{hub:e.hub,...(e.bus!==undefined?{bus:e.bus}:{port:e.port})}:{}),wired:!!e.hub,encoder,sensors:[],...(e.from?{from:e.from}:{}),...(moved.length?{joints:moved}:{}),...(parts.length?{parts}:{}),...extra};
       if(role==='imu'){
         const kind=robot.sensorPlace?.imu?.kind;
         if(kind==='externalImu'||kind==='navx'||kind==='expansionHub'){
@@ -661,7 +657,6 @@
       else if(total>8)out.push({...problem('amber',all.filter(isGuess).map(r=>r.key),`Your CAD does not show what powers ${all.filter(isGuess).map(r=>lowerLabel(r.label)).join(', ')}. Pick a motor or servo for each.`),check:true});}
     // R701: a Control Hub and at most one Expansion Hub. A bench robot may have more, so it is a warning.
     const exp=hubsOfKind(w.hubs,'expansion').length;if(exp>1)out.push({...problem('amber',[],`${exp} Expansion Hubs work on the bench, but a competition robot may have only one with its Control Hub (R701).`),rule:'R701'});
-    for(let n=1;n<=(w.hubs.spm||0);n++){const on=list.filter(r=>r.spm===n);if(on.length>SPM.ports)out.push(problem('amber',on.map(r=>r.key),`${on.length} servos go through Servo Power Module ${n}, which has ${SPM.ports} ports.`));}
     const seen=new Set(out.map(p=>p.text));for(const p of plan(list,w).problems)if(!seen.has(p.text)){seen.add(p.text);out.push(p);}
     return out;
   }
@@ -678,7 +673,7 @@
   // One sentence on a row: what it is, where it is plugged in, and what its sensors tell ("Axon MAX on Control Hub servo
   // port 2; its feedback wire on analog port 0 tells where shooter 1 hood is."). Pass rows from placed() for planned ports.
   function explain(row,wiring){
-    if(!row)return '';const w=wiring?sanitizeWiring(wiring)||EMPTY():null,md=MODELS[row.model],sm=SENSOR_MODELS[row.model],where=row.hub?portLabel(row,row.family,w)+(row.spm?`, through Servo Power Module ${row.spm} (6 V)`:''):'',at=where?` on ${where}`:': Torque picks its port';
+    if(!row)return '';const w=wiring?sanitizeWiring(wiring)||EMPTY():null,md=MODELS[row.model],sm=SENSOR_MODELS[row.model],where=row.hub?portLabel(row,row.family,w):'',at=where?` on ${where}`:': Torque picks its port';
     if(row.role==='imu'&&row.xmlType)return `${row.label} "${row.name}": ${row.xmlType} on ${row.hub||'an unassigned hub'}, I2C bus ${row.bus??'unassigned'}.`;
     if(row.role==='imu')return `${row.label} "${row.name}": the Control Hub’s own IMU, on I2C bus 0. It tells which way the robot faces.`;
     if(row.role==='sensor'){const what=lower(String(row.label).split(':')[0]),via=row.via?` It is read through "${row.via}", the motor on that port.`:'';
@@ -689,6 +684,6 @@
     const from=row.from?` Your CAD shows it driven by ${row.from}.`:'';
     return `${thing} "${row.name}"${at}${tells.length?'; '+tells.join('; '):''}.${from}${ROLES[row.role]?.explain&&!row.hub&&!tells.length&&!from?' '+ROLES[row.role].explain:''}`;
   }
-  return {HUBS,SPM,MAX_CHAINED,MAX_SPM,hubKind,hubSpec,hubIndex,hubId,hubIds,hubsOfKind,FAMILIES,MODELS,ACTUATORS,MOTORS,SERVOS,CRSERVOS,LINEARS,SENSORS,SENSOR_MODELS,ROLES,USES,DEVICE_KEYS,DRIVE_SLOTS,steerDefault,modelsFor,sensorsFor,xmlTypeOf,familyOfKind,
+  return {HUBS,MAX_CHAINED,hubKind,hubSpec,hubIndex,hubId,hubIds,hubsOfKind,FAMILIES,MODELS,ACTUATORS,MOTORS,SERVOS,CRSERVOS,LINEARS,SENSORS,SENSOR_MODELS,ROLES,USES,DEVICE_KEYS,DRIVE_SLOTS,steerDefault,modelsFor,sensorsFor,xmlTypeOf,familyOfKind,
     fromCadName,assignCad,chainOf,powerOf,feedersByShooter,cadOthers,cadSensors,mechanicalHub,driveTrain,spinPlan,pictureTag,transmissionOf,settingKey,parseKey,sanitizeWiring,wiringOf,reindex,prune,hubName,portLabel,rows,plan,placed,conflicts,wire,needs,explain};
 });

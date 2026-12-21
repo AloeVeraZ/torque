@@ -97,7 +97,7 @@ export function setupPackages(parent) {
   let info, snapshot;
   function compare() {
     const value = info ? reference.value.trim().toLowerCase() : '';
-    match.textContent = !value ? '' : !digestPattern.test(value) ? 'Enter 64 hexadecimal digits.' :
+    match.textContent = !value ? '' : !digestPattern.test(value) ? 'A checksum is 64 characters, using only 0 to 9 and a to f. Paste the whole checksum from where you got the file.' :
       value === info.hash ? 'Checksums match.' : 'Checksums differ. Check the original file.';
     save.disabled = !!value && value !== info.hash;
   }
@@ -149,7 +149,12 @@ export function setupPackages(parent) {
         status.textContent = !action ? '' : action === 'delete' ? 'Removed the browser copy.' :
           action === 'download' ? 'The saved file passed its checksum.' : 'Saved in this browser.';
       });
-    } catch (error) { status.textContent = error.message; }
+    } catch (error) {
+      // A browser error's own text ("Failed to execute …") isn't for a student.
+      status.textContent = error.name === 'Error' ? error.message : error.name === 'QuotaExceededError' ?
+        'There isn’t enough space in this browser for the update file. Free some space, then try again.' :
+        'Torque couldn’t save the update file in this browser. Try again.';
+    }
     finally {
       for (const control of [choose,save,remove,reference]) control.disabled = false;
       compare();

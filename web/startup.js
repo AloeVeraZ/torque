@@ -1,5 +1,5 @@
 import './files.js';
-import {accessHelp,folderHint} from './file-access.js';
+import {accessHelp,folderHint,plainError} from './file-access.js';
 window.TorqueAccessHelp=accessHelp;
 import {nameKey,nameProblem} from './robot-names.js';
 import {startStorage,setupRestart,onlyTab} from './restart.js';
@@ -36,12 +36,13 @@ function message(e){
   if(['SecurityError','NotAllowedError'].includes(e.name))return 'Allow read and write access to your robot folder, or choose another folder.';
   if(e.name==='NotFoundError')return 'The robot folder is missing. Reconnect the drive or choose the folder again.';
   if(e.name==='QuotaExceededError')return 'There is not enough space to save robot data. Free some space and try again.';
-  return e.message||'Torque could not read the robot folder.';
+  return plainError(e,'Torque could not read the robot folder.');
 }
 // The simulator attempts its first save before mount(). Keep a failed write visible
 // across views, even when the simulator's own save status is off screen.
 function projectError(failure){
-  if(current||(!failure&&!projectFailure))return;
+  // Another tab's save stops this one until it reloads, whatever saves after it.
+  if(current||(!failure&&!projectFailure)||projectFailure?.error.name==='TorqueOtherTab')return;
   projectFailure=failure;
   display();
 }
@@ -61,12 +62,15 @@ function display(state=lastState){
   alert.hidden=!state?.error&&!projectFailure;
   if(projectFailure){
     const damaged=projectFailure.original!=null;
-    const why=projectFailure.error.name==='QuotaExceededError'?'Browser storage is full. Free space and try again.':'Torque couldn’t save your changes in this browser. Check site storage and try again.';
+    const why=projectFailure.error.name==='QuotaExceededError'?'Browser storage is full. Free space and try again.':
+      projectFailure.error.name==='TorqueOtherTab'?'Another Torque tab changed the robots saved in this browser, so this tab stopped saving to keep them. Reload this tab to see them.':
+      'Torque couldn’t save your changes in this browser. Check site storage and try again.';
     alert.querySelector('p').textContent=damaged?
       'Torque couldn’t read your saved project. The original is unchanged. Autosave is off. Use Save file… to keep your current robot before closing Torque.':
       why+' Use Save file… to keep a copy of your current robot.';
     $('#web-save-copy').textContent='Save file…';
     $('#web-save-retry').hidden=damaged;
+    $('#web-save-retry').textContent=projectFailure.error.name==='TorqueOtherTab'?'Reload':'Try again';
     $('#web-save-original').hidden=!damaged;
   }
   if(state?.error){
@@ -134,6 +138,8 @@ function downloadCopy(text,name){
   a.href=url;a.download=name;a.hidden=true;document.body.append(a);
   a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
+// A save this page refused (ui/simulation.js saveNow): moving or reloading now would lose the last edit.
+const unsaved=()=>Error('Torque couldn’t save your last change, so it didn’t move your robots. Use Save file… to keep a copy of your robot, then try again.');
 // The start screen's question inside the app, wherever a student would otherwise lose work: the bar's Save to a folder
 // (no folder yet), the three-dot menu's Change robot folder (a folder linked), and a temporary session's warnings
 // (window.TorqueSavePrompt). Without a folder, what the session holds moves into the one chosen before Torque reopens there.
@@ -229,7 +235,7 @@ function setupFolderPrompt(){
       return leave();
     }
     await onlyTab();
-    window.TorqueSaveNow?.();
+    if(window.TorqueSaveNow?.()===false)throw unsaved();
     // A move that stopped part-way may have left its autosave there: the start screen offers to restore it.
     let folder;
     try{folder=await carryToFolder(dir,{seed:temporary?.storage||localStorage,asset:window.TorqueBrowserAsset},carried);}
@@ -247,7 +253,7 @@ function setupFolderPrompt(){
     await onlyTab();
     if(!kept){
       if(browserHoldsRobots(localStorage))return taken(null);
-      window.TorqueSaveNow?.();
+      if(window.TorqueSaveNow?.()===false)throw unsaved();
       await window.TorqueBrowserAsset.keep();
       keepTemporary(temporary.storage,localStorage,true);
       kept=true;
@@ -327,6 +333,7 @@ function mount(){
   $('#web-save-copy').onclick=()=>current?downloadCopy(current.snapshot(true),'Torque recovery.json'):$('#sim-save').click();
   $('#web-save-original').onclick=()=>downloadCopy(projectFailure.original,'Torque original.json');
   $('#web-save-retry').onclick=async()=>{
+    if(projectFailure?.error.name==='TorqueOtherTab'){window.TorqueReloading=true;return location.reload();}
     if(!current)return projectFailure?.retry();
     try{
       if(current.dir.requestPermission)await current.dir.requestPermission(permission);
@@ -334,7 +341,11 @@ function mount(){
     }catch(e){display({...lastState,error:e});}
   };
   window.addEventListener('beforeunload',event=>{
-    if(current?.dirty){event.preventDefault();event.returnValue=true;}
+    // A typed box or Setup's autosave timer still holds the last edit: saving it now marks a linked folder dirty while it writes.
+    // A refused save (another tab's newer save, full storage) asks too, so the student can stay and keep the edit.
+    const saved=window.TorqueSaveNow?.();
+    // A temporary session keeps nothing, unless Torque reloads it after asking (web/offline.js, web/restart.js, the save note's Reload).
+    if(!window.TorqueReloading&&(saved===false||window.TorqueTemporary)||current?.dirty){event.preventDefault();event.returnValue=true;}
   });
   setupFolderPrompt();
   display();

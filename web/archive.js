@@ -182,7 +182,8 @@ export function setupArchive(parent) {
   async function busy(action) {
     controls.forEach(button=>button.disabled=true);
     try { await action(); }
-    catch (error) { status.textContent = error.message; }
+    // A browser error's own text ("Failed to execute …") isn't for a student.
+    catch (error) { status.textContent = error.name === 'Error' ? error.message : 'Torque couldn’t read or save those files. Close other programs using them, then try again.'; }
     finally { controls.forEach(button=>button.disabled=false); }
   }
   for (const id of ['folder','files','open']) get(id).onclick = () => {

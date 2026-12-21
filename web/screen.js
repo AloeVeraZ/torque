@@ -156,7 +156,7 @@ export function setupBrowserUI({app,robot}){
   document.body.insertAdjacentHTML('beforeend',`<dialog id="web-hub" class="web-utility" aria-labelledby="web-hub-title"><h2 id="web-hub-title">USB details</h2><dl></dl><p role="status"></p>
     <section id="web-usb-permission" hidden></section>
     <details id="web-release" hidden><summary>Release the Hub from ADB</summary>
-      <p>On a computer with ADB installed, run <code>adb devices -l</code> in a terminal. Find the Control Hub’s transport ID. With a libusb backend, use <code>adb -t ID detach</code>, replacing ID with that number. Then select Try again.</p>
+      <p>On a computer with ADB installed, run <code>adb devices -l</code> in a terminal. Find the Control Hub’s line and the number after <code>transport_id:</code>. Run <code>adb -t ID detach</code>, replacing ID with that number. Then select Try again.</p>
       <p>To return it to ADB later, use <code>adb -t ID attach</code>. On a managed computer, ask the administrator to check USB permissions.</p>
     </details>
     <form method="dialog" class="button-row"><button type="button" id="web-choose" class="secondary">Choose another Hub</button>

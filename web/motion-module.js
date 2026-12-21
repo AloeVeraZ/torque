@@ -1,6 +1,7 @@
 // The web editor treats hardware.py as data. It never executes Python or
 // sends anything to the MotionModule: find() only asks whether something answers, for Drive → Connect a MotionModule.
 import {parse, edit, renamed, DEPLOY} from '../src/motionmodule-hardware.cjs';
+import {addressSpace} from './address-space.js';
 
 function pick() {
   return new Promise(resolve => {
@@ -35,7 +36,7 @@ function editHardware(original, edits) {
 async function find({address=''}={}) {
   for (const host of address ? [address] : ['motionmodule.local','10.42.0.1']) {
     try {
-      await fetch('http://'+host+'/healthz',{targetAddressSpace:'local',cache:'no-store',mode:'no-cors',signal:AbortSignal.timeout(1500)});
+      await fetch('http://'+host+'/healthz',{targetAddressSpace:addressSpace(host),cache:'no-store',mode:'no-cors',signal:AbortSignal.timeout(1500)});
       return {address:host,name:'MotionModule'};
     } catch {}
   }

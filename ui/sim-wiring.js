@@ -215,11 +215,11 @@
   // buttons, where it is and, with an IMU, which way it faces. A hub with devices on it says where those go when it comes off.
   function boardsHtml(st,opts={}){const P=SP(),D=H(),robot=st.project?.robot||{},w=st.wiring;
     return P.boardIds(robot).filter(id=>id!=='control').map(id=>{const kind=P.boardKind(id),title=P.boardTitle(robot,id),key=P.boardKey(robot,id);
-      const on=D.hubKind(id)?Object.values(w.devices).filter(e=>e.hub===id).length+w.sensors.filter(s=>s.hub===id).length:kind==='spm'?Object.values(w.devices).filter(e=>e.spm===+id.slice(3)).length:0;
+      const on=D.hubKind(id)?Object.values(w.devices).filter(e=>e.hub===id).length+w.sensors.filter(s=>s.hub===id).length:0;
       const said=[key==='imu'?`The robot’s IMU is the one in this ${kind==='expansionHub'?'hub':'board'}, as Setup → Configure says. Deleting it makes the Control Hub’s IMU the robot’s IMU again.`:'',kind==='expansionHub'&&D.hubsOfKind(w.hubs,'expansion').length>1?(st.problems.find(x=>/R701/.test(x.text))?.text||''):'',
-        on?(kind==='spm'?(on===1?'One servo goes through it. Deleting it takes that servo off it, and Setup → Configure is where you pick its power again.':`${on} servos go through it. Deleting it takes them off it, and Setup → Configure is where you pick their power again.`):(on===1?'One device is plugged into it. Deleting it unplugs that device, and Setup → Configure is where it gets a new port.':`${on} devices are plugged into it. Deleting it unplugs them, and Setup → Configure is where they get new ports.`)):''].filter(Boolean);
+        on?(on===1?'One device is plugged into it. Deleting it unplugs that device, and Setup → Configure is where it gets a new port.':`${on} devices are plugged into it. Deleting it unplugs them, and Setup → Configure is where they get new ports.`):''].filter(Boolean);
       return `<div class="sim-chassis-module" data-module="${esc(id)}" data-module-title="${esc(title)}" data-board="${esc(kind)}"><div class="sim-chassis-module-head"><b>${esc(title)}</b></div>${boardHtml(key,st,opts)}${said.map(t=>`<p class="hint" data-board-said>${esc(t)}</p>`).join('')}</div>`;}).join('');}
-  // ---- a hub or a Servo Power Module taken off the chassis --------------------------------------------------------------
+  // ---- a hub taken off the chassis --------------------------------------------------------------------------------------
   // Only that one comes off: its devices and sensors lose their ports (Setup → Configure gives them new ones), and the hubs
   // of its kind after it move down one id with everything plugged into them, so the same hub keeps the same ports and address.
   // The last Expansion Hub leaves expansion false, so a robot never gets one back by itself. Returns {wiring, moved: {old id: new id}}.
@@ -228,11 +228,6 @@
     for(const k of ids.slice(at))delete hubs[k];for(let i=at+1;i<ids.length;i++)hubs[ids[i-1]]=w.hubs[ids[i]];if(kind==='expansion'&&ids.length===1)hubs.expansion=false;
     const move=e=>{if(e.hub===id){const {hub,port,bus,...rest}=e;return rest;}return moved[e.hub]?{...e,hub:moved[e.hub]}:e;};
     return {wiring:D.sanitizeWiring({...w,hubs:{...hubs,layout:'custom'},devices:Object.fromEntries(Object.entries(w.devices).map(([k,e])=>[k,move(e)])),sensors:w.sensors.map(move)}),moved};}
-  // Servo Power Module n off: the servos through it go straight to their hub's port, and those through the later ones keep theirs.
-  function removeSpm(wiring,n){const D=H(),w=D.wiringOf({wiring}),count=w.hubs.spm||0;if(!(n>=1&&n<=count))return {wiring:D.sanitizeWiring(w),moved:{}};
-    const moved={[`spm${n}`]:null};for(let k=n+1;k<=count;k++)moved[`spm${k}`]=`spm${k-1}`;const hubs={...w.hubs};if(count>1)hubs.spm=count-1;else delete hubs.spm;
-    const devices=Object.fromEntries(Object.entries(w.devices).map(([k,e])=>{if(e.spm===n){const {spm,...rest}=e;return [k,rest];}return [k,e.spm>n?{...e,spm:e.spm-1}:e];}));
-    return {wiring:D.sanitizeWiring({...w,hubs,devices}),moved};}
   // ---- Setup → Configure: what each port is used as ---------------------------------------------------------------------
   // Mechanisms says what the robot has and where it sits; Configure says where each part is plugged in and what the robot's
   // configuration calls it. These decide; ui/simulation.js writes the choice, as reading the robot's configuration does.
@@ -361,7 +356,7 @@
       const prev=old.get(row.key);if(!prev||prev.kind===row.kind||row.role==='sensor')continue;
       changed.set(row.key,row);
       const d={...devices[row.key]};
-      if(prev.family!==row.family){delete d.port;delete d.hub;delete d.spm;}
+      if(prev.family!==row.family){delete d.port;delete d.hub;}
       if(d.model&&D.MODELS[d.model]?.kind!==row.kind){delete d.model;delete d.ratio;}
       devices[row.key]=d;
     }
@@ -474,18 +469,15 @@
   function setHubLabel(wiring,id,n){const D=H(),w=D.wiringOf({wiring}),hubs={...w.hubs},label=+n||0,kind=D.hubKind(id),was=hubs[id]?.label;
     for(const other of D.hubsOfKind(hubs,kind))if(other!==id&&label&&hubs[other].label===label){const {label:_,...rest}=hubs[other];hubs[other]=was?{...rest,label:was}:rest;}
     const {label:_,...me}=hubs[id]||{};hubs[id]=label?{...me,label}:me;return D.sanitizeWiring({...w,hubs});}
-  const setSpmCount=(wiring,n)=>{const D=H(),w=D.wiringOf({wiring}),want=Math.max(0,Math.min(D.MAX_SPM,Math.round(+n)||0)),hubs={...w.hubs};if(want)hubs.spm=want;else delete hubs.spm;return D.sanitizeWiring({...w,hubs});};
-  const setSpm=(wiring,key,n)=>setDevice(wiring,key,e=>{e.spm=+n||undefined;});
   // Configure from CAD: each board the CAD shows that the chassis does not have yet, added; none is ever taken off. kinds: the
   // kind of each board found in the CAD, one for each copy (DeckDiscovery.sensorsInCad). Its Expansion Hubs are the boards
   // named so and every hub-shaped one past its one Control Hub (the two look alike, and some CADs name both "Control Hub");
-  // then its Servo Hubs, Servo Power Modules, and each camera, IMU board, OctoQuad and driver, within Torque's limits.
+  // then its Servo Hubs, and each camera, IMU board, OctoQuad and driver, within Torque's limits.
   // Returns {robot (DeckSimConfig.robot not applied), found: [{kind, name, n: how many the CAD has, added}]}.
   function boardsFromCad(robot,kinds){const D=H(),P=SP(),count=k=>(kinds||[]).filter(x=>x===k).length;let r={...robot};const found=[];
     const hubs=[['expansion','Expansion Hub',count('expansionHub')+Math.max(0,count('controlHub')-1)],['servoHub','Servo Hub',count('servoHub')]];
     for(const [hub,name,n] of hubs){if(!n)continue;const have=D.hubsOfKind(D.wiringOf(r).hubs,hub).length;if(n>have)r={...r,wiring:setHubCount(r.wiring,hub,n)};
       found.push({kind:hub,name,n,added:Math.max(0,D.hubsOfKind(D.wiringOf(r).hubs,hub).length-have)});}
-    {const n=count('spm'),have=D.wiringOf(r).hubs.spm||0;if(n){if(n>have)r={...r,wiring:setSpmCount(r.wiring,n)};found.push({kind:'spm',name:'Servo Power Module',n,added:Math.max(0,(D.wiringOf(r).hubs.spm||0)-have)});}}
     for(const b of P.BOARDS.filter(b=>b.from==='own')){const n=count(b.kind);if(!n)continue;let added=0;
       for(let have=P.boardIds(r).filter(id=>P.boardKind(id)===b.kind).length;have<n;have++){const got=P.addBoard(r,b.kind);if(!got.id)break;r=got.robot;added++;}
       found.push({kind:b.kind,name:b.name,n,added});}
@@ -504,7 +496,7 @@
       else if(d.wirePort){const row=st.rows.find(r=>r.key===d.wirePort);
         // A port of its own again gives it a name of its own.
         if(row&&sharedWith(row,st)&&share)share(d.wirePort,null);next=setPort(project().robot.wiring,d.wirePort,el.value,row?.family);}
-      else if(d.wireSpm)next=setSpm(w,d.wireSpm,el.value);
+      else if(d.wireHubLabel)next=setHubLabel(w,d.wireHubLabel,el.value);
       else if(d.wireKind){if(setKind)setKind(d.wireKind,el.value);return;}
       else if(d.wireSensorAdd){if(!el.value)return;next=addSensor(w,st.rows.find(r=>r.key===d.wireSensorAdd)||{key:d.wireSensorAdd},el.value);}
       else if(d.wireSensorUse)next=setSensor(w,d.wireSensorUse,s=>{s.use=el.value;});
@@ -514,8 +506,8 @@
       else if(d.wireChassisEncoder){const [at,name]=el.value.split('|');next=setChassisEncoder(w,st.rows.find(r=>r.key===d.wireChassisEncoder)||{key:d.wireChassisEncoder},at,name);}
       else return;apply(next);});
     host.addEventListener('click',e=>{const w=project().robot.wiring,s=e.target.closest('[data-wire-hub-step]');
-      if(s){const D=H(),hubs=D.wiringOf({wiring:w}).hubs,kind=s.dataset.wireHubStep,dir=+s.dataset.step;apply(kind==='spm'?setSpmCount(w,(hubs.spm||0)+dir):setHubCount(w,kind,D.hubsOfKind(hubs,kind).length+dir));return;}
+      if(s){const D=H(),hubs=D.wiringOf({wiring:w}).hubs,kind=s.dataset.wireHubStep,dir=+s.dataset.step;apply(setHubCount(w,kind,D.hubsOfKind(hubs,kind).length+dir));return;}
       const b=e.target.closest('[data-wire-sensor-remove]');if(b)apply(removeSensor(w,b.dataset.wireSensorRemove));});
     if(focus)host.addEventListener('focusin',e=>{const r=e.target.closest('[data-wire-row]');if(r)focus(r.dataset.wireRow);});}
-  return {competitionHtml,changedActuators,clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,removeSpm,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,boardsFromCad,setSensor,setSensorPort,removeSensor,bind,esc,OUTPUT_ENCODERS,outputEncoderDefault,swerveFeedback,setSwerveFeedback,steerModel};
+  return {competitionHtml,changedActuators,clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,boardsFromCad,setSensor,setSensorPort,removeSensor,bind,esc,OUTPUT_ENCODERS,outputEncoderDefault,swerveFeedback,setSwerveFeedback,steerModel};
 });

@@ -52,6 +52,11 @@ function render(){
   const kindWord=noneOf==='AUTONOMOUS'?'autonomous':'TeleOp';
   $('#opmode-label').textContent=m?m.name:noneOf?`No ${kindWord} on this robot`:'Select Op Mode';$('#opmode-hint').textContent=noneOf?(noneOf==='AUTONOMOUS'?'Send one from Export → Autonomous':'Send one from Export → TeleOp'):'From Auto or TeleOp';$('#opmode-hint').hidden=!!m;$('#opmode-name').classList.toggle('chosen',!!m);$('#opmode-name').classList.toggle('none',!m&&!!noneOf);
   for(const id of ['#auto-list','#teleop-list','#opmode-name'])$(id).disabled=!connected||busy;
+  // Said where a greyed op mode control is pointed at (ui/pointer.js); '' leaves pointer.js its own reason.
+  const unlinked=connected?'':s.connection==='rejected'?'Another Driver Station is connected to this robot. Disconnect it, then try again.'
+    :s.connection==='incompatible'?'This robot runs an FTC SDK older than Torque supports. Update the Robot Controller app, then try again.'
+    :'The robot is not connected. Wait for Robot Connected, then try again.';
+  for(const id of ['#auto-list','#teleop-list','#opmode-name','#main-action'])$(id).dataset.disabledReason=unlinked;
   const go=$('#main-action'),state=s.opModeState,kind=state==='running'?'stop':state==='init'?'start':'init';
   go.className=`go ${kind}${s.pendingAction?' waiting':''}`;$('#main-label').textContent='INIT';go.setAttribute('aria-label',kind.toUpperCase());
   go.disabled=!connected||(kind==='init'&&!m);$('#abort').hidden=state!=='init'||!connected;

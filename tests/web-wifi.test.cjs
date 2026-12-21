@@ -26,6 +26,21 @@ test('ping tells the helper, a robot without it, and nothing apart',async()=>{
   await assert.rejects(W.ping('evil.com/x?'),/Enter the robot address/);
 });
 
+// Chrome blocks a fetch whose named address space doesn't match: this computer is 'loopback', a hub on the network 'local'.
+test('a link older than this website says to plug in once, since only the cable updates it',async()=>{
+  const {LINK_VERSION,TorqueWifi:W}=await import('../web/wifi.js');
+  assert.equal(LINK_VERSION,Number(/\{\\"torque\\":(\d+)\}/.exec(require('node:fs').readFileSync(require.resolve('../src/onbot/TorqueLink.java'),'utf8'))[1]),'the version TorqueLink.java answers');
+  assert.equal(W.outdated(),"Torque's Wi-Fi link on this robot is older than this website. It still works. To update it, plug the Control Hub in with USB-C once, and Torque does the rest.");
+});
+test('a robot on this computer is asked as loopback, one on the network as local',async()=>{
+  const W=await load(),spaces={};
+  globalThis.fetch=async(url,init={})=>{spaces[new URL(url).hostname]=init.targetAddressSpace;return reply(200,'{"torque":1}');};
+  for(const host of ['127.0.0.1','localhost','192.168.43.1','10.0.0.5'])await W.ping(host);
+  assert.deepEqual(spaces,{'127.0.0.1':'loopback','localhost':'loopback','192.168.43.1':'local','10.0.0.5':'local'});
+  await W.open('127.0.0.1').http('GET','/js/rcInfo.json');
+  assert.equal(spaces['127.0.0.1'],'loopback');
+});
+
 test('http goes through /torque/rc as a simple request',async()=>{
   const W=await load(),c=W.open('192.168.43.1');
   assert.equal(c.kind,'wifi');assert.equal(c.id,'wifi:192.168.43.1');
@@ -102,10 +117,13 @@ test('Robocol runs onClose once when its polls give up',async()=>{
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 test('Torque Debug long-polls its bytes, writes at once in order, and closes on 410',async()=>{
-  const W=await load(),c=W.open('192.168.43.1'),bodies=[],ids=new Set();let polls=0,inFlight=0,most=0,writing=0,mostWrites=0,gone=false;const starts=[];
+  const W=await load(),c=W.open('192.168.43.1'),bodies=[],beside=[],ids=new Set();let polls=0,inFlight=0,most=0,writing=0,mostWrites=0,gone=false;const starts=[];
   fake(async(u,init)=>{
     assert.equal(u.pathname,'/torque/debug');assert.equal(init.method,'POST');ids.add(u.searchParams.get('s')+' '+u.searchParams.get('c'));
-    if(init.body.length){writing++;mostWrites=Math.max(mostWrites,writing);bodies.push(new TextDecoder().decode(init.body));await wait(20);writing--;return reply(200,new Uint8Array());}
+    // A poll beside a write carries a heartbeat (version 3): it is still a poll, not a write. This test never writes a lone P,
+    // so a lone P is always that poll, even one landing between two writes.
+    const text=new TextDecoder().decode(init.body);if(text==='P\n'){beside.push(text);return reply(200,new Uint8Array());}
+    if(init.body.length){writing++;mostWrites=Math.max(mostWrites,writing);bodies.push(text);await wait(20);writing--;return reply(200,new Uint8Array());}
     if(gone)return reply(410,'Torque Debug ended.');
     const n=++polls;starts.push(Date.now());inFlight++;most=Math.max(most,inFlight);
     // The first poll carries the manifest; later polls are held open as the helper holds them.
@@ -118,11 +136,11 @@ test('Torque Debug long-polls its bytes, writes at once in order, and closes on 
   link.onData(b=>got.push(new TextDecoder().decode(b)));link.onClose(()=>ended++);
   assert.deepEqual(got,['{"manifest":1}\n'],'bytes that came with the opening answer reach the first listener');
   await wait(10);const at=Date.now();
-  assert.equal(await link.write(new TextEncoder().encode('P\n')),true);
+  assert.equal(await link.write(new TextEncoder().encode('U 1\n')),true);
   link.write(new TextEncoder().encode('A 1\n'));link.write(new TextEncoder().encode('P\n'));
   await wait(5);assert.ok(bodies.length>=1&&Date.now()-at<40,'a write goes out without waiting for the held poll');
   await wait(200);
-  assert.deepEqual(bodies,['P\n','A 1\nP\n'],'one write at a time; what waited goes together, in order');
+  assert.deepEqual(bodies,['U 1\n','A 1\nP\n'],'one write at a time; what waited goes together, in order');
   assert.equal(mostWrites,1);assert.equal(most,1,'one poll at a time');
   assert.ok(starts.slice(1).every((t,i)=>t-starts[i]>=38),'polls start at least 40 ms apart');
   assert.ok(got.includes('{"t":1}\n'));assert.equal(ids.size,1,'every request of one link carries the same station and connection number');
@@ -150,14 +168,16 @@ test('Torque Debug says why it could not open, and gives up after three failures
   // A v2 helper's RC answers the unknown route without CORS: the browser throws, and ping tells it apart.
   fake(u=>{if(u.pathname==='/torque/ping')return reply(200,'{"torque":2}');throw new TypeError('Failed to fetch');});
   await assert.rejects(c.tcp(20886),e=>e.code==='old-link');
-  let n=0;fake(()=>++n===1?reply(200,new Uint8Array()):reply(500));
+  // A failed poll is tried again after 150, 300 and 600 ms (inside the helper's 3 s hold); the fourth failure in a row closes it.
+  let n=0;fake(u=>u.pathname==='/torque/ping'?reply(200,'{"torque":4}'):++n===1?reply(200,new Uint8Array()):reply(500));
   const link=await c.tcp(20886);let ended=0;link.onClose(()=>ended++);
-  await wait(300);assert.equal(ended,1,'three failed requests in a row close it');assert.equal(n,4);
+  await wait(700);assert.equal(ended,0,'a short drop does not end the link');
+  await wait(900);assert.equal(ended,1,'four failed requests in a row close it');assert.equal(n,5);
 });
 
 test('each Torque Debug link is a new, higher connection number',async()=>{
   const W=await load(),c=W.open('192.168.43.1'),seen=[];
-  fake(u=>{seen.push([u.searchParams.get('s'),Number(u.searchParams.get('c'))]);return reply(200,new Uint8Array());});
+  fake(u=>{if(u.pathname==='/torque/ping')return reply(200,'{"torque":4}');seen.push([u.searchParams.get('s'),Number(u.searchParams.get('c'))]);return reply(200,new Uint8Array());});
   const one=await c.tcp(20886);await wait(100);await one.write(Uint8Array.from([80,10]));await wait(30);await one.close();
   const mine=new Set(seen.map(x=>x.join(' ')));assert.equal(mine.size,1,'polls and writes of one link share its number');
   const before=seen.length,two=await W.open('192.168.43.1').tcp(20886);await two.close();
@@ -263,20 +283,24 @@ test('a STOP queued behind a send that is still out after 1 s still leaves when 
 });
 
 test('closing Torque Debug posts its X after a write still going out, and still posts it when that write hangs past 1 s',async t=>{
-  const W=await fresh();let n=0,answer=null;const order=[];
+  const W=await fresh();let n=0,answer=null,pOut=false;const order=[];
   fake((u,init)=>{if(n++===0)return reply(200,new Uint8Array());const text=String.fromCharCode(...(init.body||[]));
     if(!text)return new Promise((_,no)=>init.signal?.addEventListener('abort',()=>no(init.signal.reason)));
+    // A version 3 link's poll carries the heartbeat while a write is out: a P beside the P still out is that poll, not a write.
+    if(text==='P\n'&&pOut)return reply(200,new Uint8Array());
     order.push('start '+text);
-    if(text==='P\n')return new Promise((ok,no)=>{answer=()=>{order.push('end '+text);ok(reply(200,new Uint8Array()));};init.signal?.addEventListener('abort',()=>no(init.signal.reason));});
+    if(text==='P\n'){pOut=true;return new Promise((ok,no)=>{answer=()=>{pOut=false;order.push('end '+text);ok(reply(200,new Uint8Array()));};init.signal?.addEventListener('abort',()=>no(init.signal.reason));});}
     return reply(200,new Uint8Array());});
   const debug=await W.open('192.168.43.1').tcp(20886);t.after(()=>debug.close());await wait(5);
   debug.write(new TextEncoder().encode('P\n'));await wait(1);debug.write(new TextEncoder().encode('X\n'));
   const closing=debug.close();await wait(50);assert.deepEqual(order,['start P\n'],'X waits while P is still going out');
   answer();await closing;assert.deepEqual(order,['start P\n','end P\n','start X\n'],'then X, after it');
-  n=0;order.length=0;const hung=await W.open('192.168.43.1').tcp(20886);t.after(()=>hung.close());await wait(5);
+  n=0;order.length=0;pOut=false;const hung=await W.open('192.168.43.1').tcp(20886);t.after(()=>hung.close());await wait(5);
   hung.write(new TextEncoder().encode('P\n'));await wait(1);hung.write(new TextEncoder().encode('X\n'));
   const began=Date.now();await hung.close();
-  assert.deepEqual(order,['start P\n','start X\n'],'a write that never answers holds X 1 s at most');assert.ok(Date.now()-began<1300);
+  // close() sends X once the 1 s is up, and again after the hung write lets go, so the hub hears X after that write too.
+  assert.equal(order[0],'start P\n');assert.ok(order.length>1&&order.slice(1).every(s=>s==='start X\n'),'a write that never answers holds X 1 s at most, and nothing but X follows it: '+JSON.stringify(order));
+  assert.ok(Date.now()-began<1300);
 });
 
 test('a duplicated tab, which copies the station name, is refused while another tab is connected to that robot',async t=>{
@@ -326,4 +350,104 @@ test('Torque Debug ends the link on the first failed write, and never posts more
   failWrites=true;await link.write(Uint8Array.from([88,10]));await wait(30);
   assert.equal(ended,1,'one failed write closes the link, so the page stops the robot');
   assert.equal(await link.write(Uint8Array.from([80,10])),false);
+});
+
+test('as the page goes, Torque Debug’s X lands after a motor power still out: it goes at once and once more after that write',async t=>{
+  const page={};setGlobal(t,'addEventListener',(n,fn)=>{page[n]=fn;});const W=await fresh();let n=0,answer=null;const order=[];
+  fake((u,init)=>{if(n++===0)return reply(200,new Uint8Array());const text=String.fromCharCode(...(init.body||[]));
+    if(!text)return new Promise((_,no)=>init.signal?.addEventListener('abort',()=>no(init.signal.reason)));
+    order.push(text);
+    if(text.startsWith('M'))return new Promise(ok=>{answer=()=>{order.push('answered');ok(reply(200,new Uint8Array()));};});
+    return reply(200,new Uint8Array());});
+  const debug=await W.open('192.168.43.1').tcp(20886);t.after(()=>{page.pageshow?.();return debug.close();});await wait(5);
+  debug.write(new TextEncoder().encode('M\tlf\t0.500\n'));await wait(1);
+  page.pagehide();debug.write(new TextEncoder().encode('X\n'));
+  assert.deepEqual(order,['M\tlf\t0.500\n','X\n'],'X leaves at once, beside the write still out');
+  answer();await wait(5);
+  assert.deepEqual(order,['M\tlf\t0.500\n','X\n','answered','X\n'],'and once more after it, so X is the last thing the hub hears');
+});
+
+// The hub stops every output when it hears nothing for 300 ms (TorqueDebug.java WATCHDOG_MS). Writes go one at a time, so over a slow
+// Wi-Fi request a heartbeat queued behind it would arrive late; a helper of version 4 takes it in its own request instead.
+async function beatGaps(version){
+  const W=await load(),c=W.open('192.168.43.1'),beats=[],dec=new TextDecoder();
+  fake(async(u,init)=>{
+    if(u.pathname==='/torque/ping')return reply(200,JSON.stringify({torque:version}));
+    const body=dec.decode(init.body||new Uint8Array());
+    if(!body){await wait(200);return reply(200,new Uint8Array());}
+    if(/(^|\n)P\n/.test(body))beats.push(performance.now());
+    await wait(/(^|\n)M /.test(body)?350:30);return reply(200,new Uint8Array());
+  });
+  const link=await c.tcp(20886),enc=s=>new TextEncoder().encode(s);await wait(20);
+  const beat=setInterval(()=>link.write(enc('P\n')),100);
+  await wait(250);link.write(enc('M frontLeft 0.3\n'));await wait(900);clearInterval(beat);
+  await link.close();
+  return Math.max(...beats.slice(1).map((t,i)=>t-beats[i]));
+}
+test('a heartbeat never waits behind a slow write: on version 4 in its own request, on version 3 carried by the poll',async()=>{
+  const v4=await beatGaps(4);assert.ok(v4<300,'largest gap between heartbeats on version 4: '+v4.toFixed(0)+' ms');
+  const v3=await beatGaps(3);assert.ok(v3<300,'largest gap between heartbeats on version 3: '+v3.toFixed(0)+' ms');
+});
+
+test('no heartbeat goes beside a STOP still out, so a stalled STOP lets the hub watchdog stop the robot',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),dec=new TextDecoder(),enc=s=>new TextEncoder().encode(s),sent=[];let release;
+  fake(async(u,init)=>{
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":4}');
+    const body=dec.decode(init.body||new Uint8Array());
+    if(!body){await wait(200);return reply(200,new Uint8Array());}
+    sent.push(body);
+    if(/(^|\n)X\n/.test(body))await new Promise(r=>release=r);else await wait(30);
+    return reply(200,new Uint8Array());
+  });
+  const link=await c.tcp(20886);await wait(20);
+  await link.write(enc('M frontLeft 0.3\nX\n'));await wait(5);
+  for(let i=0;i<5;i++){await link.write(enc('P\n'));await wait(60);}
+  assert.deepEqual(sent,['M frontLeft 0.3\nX\n'],'nothing else while the STOP is stalled');
+  release();await wait(60);
+  assert.equal(sent[1],'P\nP\nP\nP\nP\n','the heartbeats follow it, in the queue');
+  // With an X waiting behind a slow write, no heartbeat goes ahead either.
+  sent.length=0;await link.write(enc('M frontLeft 0.3\n'));await link.write(enc('X\n'));await link.write(enc('P\n'));
+  assert.equal(sent.length,1);release();await wait(80);
+  assert.deepEqual(sent,['M frontLeft 0.3\n','X\nP\n']);release?.();
+  await link.close();
+});
+
+test('a write over 4 KB is cut only at line ends',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),dec=new TextDecoder(),bodies=[];
+  fake(async(u,init)=>{
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":4}');
+    const body=dec.decode(init.body||new Uint8Array());
+    if(!body){await wait(200);return reply(200,new Uint8Array());}
+    bodies.push(body);return reply(200,new Uint8Array());
+  });
+  const link=await c.tcp(20886),lines=Array.from({length:400},(_,i)=>`M motor${i} 0.${i%10}\n`).join('');
+  await link.write(new TextEncoder().encode(lines));await wait(50);
+  assert.ok(bodies.length>1,'more than one part');
+  for(const b of bodies){assert.ok(b.endsWith('\n'),'each part ends on a whole line');assert.ok(new TextEncoder().encode(b).length<=4096);}
+  assert.equal(bodies.join(''),lines,'nothing lost or reordered');
+  await link.close();
+});
+
+test('on a version 3 helper no poll carries a heartbeat while a STOP is out or waiting',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),dec=new TextDecoder(),enc=s=>new TextEncoder().encode(s),sent=[];let release=()=>{};
+  fake(async(u,init)=>{
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":3}');
+    const body=dec.decode(init.body||new Uint8Array());
+    if(!body){await wait(30);return reply(200,new Uint8Array());}
+    sent.push(body);
+    if(/(^|\n)X\n/.test(body)||body.startsWith('M '))await new Promise(r=>{const was=release;release=()=>{was();r();};});else await wait(10);
+    return reply(200,new Uint8Array());
+  });
+  const link=await c.tcp(20886);await wait(20);
+  try{
+    // A slow motor write: the polls carry the heartbeat meanwhile.
+    await link.write(enc('M frontLeft 0.3\n'));await wait(150);
+    assert.ok(sent.filter(b=>b==='P\n').length>=2,'polls carry P beside a slow write: '+JSON.stringify(sent));
+    // A STOP waiting behind it: the polls go quiet.
+    await link.write(enc('X\n'));const before=sent.length;await wait(200);
+    assert.equal(sent.length,before,'no P while a STOP waits');
+    // The motor write answers and the STOP goes out and stalls: still quiet.
+    release();release=()=>{};await wait(30);assert.equal(sent.at(-1),'X\n');const at=sent.length;await wait(200);
+    assert.equal(sent.length,at,'no P while a STOP is out');
+  }finally{release();await link.close();}
 });

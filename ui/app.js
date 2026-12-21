@@ -113,7 +113,9 @@ function renderLibrary(force=false){
   const key=JSON.stringify([state.robots,wifi.ssid,state.robot?.id,!!state.url,$('#library-search').value]);if(key===listKey&&!force)return;listKey=key;
   // Wi-Fi helps find a saved profile. Drive orders only successful connections, regardless of network.
   const query=$('#library-search').value.toLowerCase(),all=state.robots||[],here=r=>!!r.ssid&&r.ssid===wifi.ssid,robots=all.filter(r=>`${r.name} ${r.url} ${r.ssid}`.toLowerCase().includes(query)).sort((a,b)=>here(b)-here(a));
-  const recents=(api.web?all.map(r=>({...r,lastConnectedAt:r.lastOpened})):all).filter(r=>Number.isFinite(r.lastConnectedAt)&&r.lastConnectedAt>0).sort((a,b)=>b.lastConnectedAt-a.lastConnectedAt).slice(0,5);
+  // An FTC robot counts once its Driver Station connected (web/station.js connected()). The website can't see another origin's tab
+  // load, so a robot page it opened counts when opened.
+  const recents=(api.web?all.map(r=>r.kind==='ftc'?r:{...r,lastConnectedAt:r.lastOpened}):all).filter(r=>Number.isFinite(r.lastConnectedAt)&&r.lastConnectedAt>0).sort((a,b)=>b.lastConnectedAt-a.lastConnectedAt).slice(0,5);
   const connect=r=>void task(()=>state.url&&state.robot?.id===r.id?showPage('drive'):openRobot({id:r.id}));
   $('#recent-robots').replaceChildren(...recents.map(r=>{
     const button=el('button','recent-robot'),network=r.ssid||hostOf(r.url),current=state.url&&state.robot?.id===r.id;

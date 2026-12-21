@@ -148,8 +148,9 @@ class DriverStation {
     const keep=[];
     for(const c of this.pending){
       if(c.acknowledged){this.transmit(encodeCommand({...c,seq:c.seq}));continue;}
-      if(c.attempts>10){this.fail(c);continue;}
-      if(!c.sentAt||now-c.sentAt>200){c.attempts++;c.sentAt=now;this.transmit(encodeCommand(c));}
+      // Ten more tries 200 ms apart, or for a configuration command whoever waits on it gives its own window (retryMs).
+      if(c.retryMs?c.attempts&&now-c.firstSent>c.retryMs:c.attempts>10){this.fail(c);continue;}
+      if(!c.sentAt||now-c.sentAt>200){if(!c.attempts++)c.firstSent=now;c.sentAt=now;this.transmit(encodeCommand(c));}
       keep.push(c);
     }
     this.pending=keep;
@@ -164,12 +165,16 @@ class DriverStation {
     this.drop();this.emit('disconnected');
   }
   // With no robot connected there is nobody to ask, and the command is not kept for later: it comes back failed.
-  command(name,extra=''){const c={name,extra,timestamp:this.nextStamp(),seq:this.nextSeq(),acknowledged:false,attempts:0,sentAt:0};if(!this.connected()){this.fail(c);return c;}this.pending.push(c);this.flush();return c;}
+  // retryMs: keep sending it that long (the robot takes a copy once, by name and timestamp). Never for an op mode command: a START
+  // or INIT the robot hears late would move it with nobody pressing anything.
+  command(name,extra='',{retryMs=0}={}){const c={name,extra,timestamp:this.nextStamp(),seq:this.nextSeq(),acknowledged:false,attempts:0,sentAt:0,firstSent:0,retryMs:/_OP_MODE$/.test(name)?0:retryMs};if(!this.connected()){this.fail(c);return c;}this.pending.push(c);this.flush();return c;}
   opModeCommand(action,name,extra){if(this.connected())this.update({pendingAction:action});return this.command(name,extra);}
   initOpMode(name){return this.opModeCommand('init','CMD_INIT_OP_MODE',name);}
   startOpMode(name){return this.opModeCommand('start','CMD_RUN_OP_MODE',name);}
-  stopOpMode(){return this.opModeCommand('stop','CMD_INIT_OP_MODE',STOP_OP_MODE);}
-  restartRobot(){return this.command('CMD_RESTART_ROBOT');}
+  // A START or INIT the robot has not taken yet is not sent again after STOP, or a lost first copy would start the op mode after it.
+  stopOpMode(){const stale=this.pending.filter(c=>!c.acknowledged&&(c.name==='CMD_RUN_OP_MODE'||c.name==='CMD_INIT_OP_MODE'&&c.extra!==STOP_OP_MODE));
+    this.pending=this.pending.filter(c=>!stale.includes(c));for(const c of stale)this.fail(c);return this.opModeCommand('stop','CMD_INIT_OP_MODE',STOP_OP_MODE);}
+  restartRobot(o){return this.command('CMD_RESTART_ROBOT','',o);}
   requestFrame(){return this.command('CMD_REQUEST_FRAME');}
   requestAbout(){return this.command('CMD_REQUEST_ABOUT_INFO');}
   // Emergency path used when the page is closing: send stop immediately, no retry loop available.

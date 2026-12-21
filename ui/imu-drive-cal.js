@@ -87,6 +87,7 @@
     rateCap:200,      // degrees a second: faster than this the robot is spinning away
     awayDeg:150,      // turned this far from the start: stop
     trimDeg:5,trimTries:4, // the heading brought back within this between pulses
+    pulseTries:3, // a chassis pulse cut by Torque Debug's watchdog (a Wi-Fi hiccup) is sent at most this many times in all
     runS:180,         // the whole run (General chassis tuning: each phase, and from each answer a person gives)
     turnTop:.6,       // General chassis tuning's turn tuning on the simulated robot: the turn power it tunes at
     turnTolDeg:2,     // ... and how close a turn has to stop
@@ -227,7 +228,7 @@
     for(const m of list){const h=motors[m.name];if(!h.stiff)continue;const rest=list.filter(x=>x!==m&&finite(x.breakaway)).map(x=>x.breakaway),lo=Math.min(...rest),hi=Math.max(...rest);
       notes.push(`The ${m.label.toLowerCase()} wheel needs ${pct(m.breakaway)} to turn while the others turn at ${lo===hi?pct(lo):`${Math.round(lo*100)} to ${pct(hi)}`}. Check it for rubbing, a tight bevel gear or a bent shaft. Torque drives it harder to make up for it.`);}
     const high=list.filter(m=>m.breakaway>=.7&&!motors[m.name].stiff);
-    if(high.length)notes.push(`High starting power was measured on ${high.map(m=>m.label.toLowerCase()+' ('+pct(m.breakaway)+')').join(', ')}. With drive power off, check for rubbing wheels, tight bearings or gears. Check the battery under load in Setup → Debug.`);
+    if(high.length)notes.push(`High starting power was measured on ${high.map(m=>m.label.toLowerCase()+' ('+pct(m.breakaway)+')').join(', ')}. With drive power off, check for rubbing wheels, tight bearings or gears. Charge the battery or try a fresh one.`);
     return {motors,notes};}
   // The power each motor gets in the measured pulses, from its climb: at least LIMITS.power; a motor that needed the climb
   // gets a step more than the least that moved it, so it turns clearly; never above LIMITS.maxPower.
@@ -276,7 +277,9 @@
   const threshold=still=>Math.max(LIMITS.floorDeg,LIMITS.noiseK*(finite(still?.sd)?still.sd:0));
   // Wheels that clearly turned (two or more encoders past encTicks in at least half the pulses) while no pulse moved the
   // heading past the threshold: the IMU's reading is at fault, not the battery or the floor.
-  const IMU_STILL='The wheels turned in the test pulses, but the IMU’s heading did not change. Turn the robot by hand and watch the IMU’s yaw in Setup → Debug.';
+  // An automatic wheel finder that neither the sensors nor Setup's names could settle.
+  const WHEEL_UNSURE='The sensors could not tell which motor is on each wheel, and the motor names in Setup → Configure do not fit what they measured. Check that each drive motor in Setup → Configure is named for the wheel it turns and that the Control Hub is screwed down flat, then run Which motor is on each wheel again.';
+  const IMU_STILL='The wheels turned in the test pulses, but the IMU’s heading did not change. Check the IMU’s name in Setup → Configure, and that the hub is screwed down flat.';
   const headingStill=(rows,still)=>rows.length>0&&Math.max(...rows.map(r=>Math.abs(r.dYaw)))<threshold(still)&&
     rows.filter(r=>(r.travel||[]).filter(t=>t>=LIMITS.encTicks).length>=2).length>=rows.length/2;
   // A pulse's yaw change, the drift over its time taken out.
@@ -380,7 +383,7 @@
       if(stopped)return {ok:false,text:stopped.why?`Stopped: ${stopped.name||'motor check'}. ${stopped.why}`:'Stopped.'};
       const off=names.filter(n=>r.some(x=>x?.name===n&&x.result==='off'));
       const unknown=names.filter(n=>!r.some(x=>x?.name===n&&['on','off'].includes(x.result)));
-      if(unknown.length&&!off.length)return {ok:false,unknown,text:`Torque could not verify motor current on ${unknown.join(', ')}. Check the live readings in Setup → Debug.`};
+      if(unknown.length&&!off.length)return {ok:false,unknown,text:`Torque could not verify motor current on ${unknown.join(', ')}. Check the robot connection in Drive.`};
       r={ok:!off.length,off};}
     if(r&&r.ok===false){const off=(r.off||[]).map(n=>labels?.[n]?`The ${labels[n].toLowerCase()} motor`:`The motor named ${n}`);
       return {ok:false,off:r.off||[],text:r.text||(off.length?`${off.join(' and ')} ${off.length>1?'draw':'draws'} no current: check ${off.length>1?'their cables and ports':'its cable and port'}.`:'A drive motor draws no current: check its cable and port.')};}
@@ -394,7 +397,7 @@
   // -> {go() -> Promise<result>, stop(), state()}
   // The result carries motors and notes (motorHealth) whenever the climb ran, failed runs too, and drive ({name: power}).
   function createRun(o){const {link,clock}=o,names=o.names.slice(0,4),kind=o.kind||'mecanum',log=[];
-    let armed=false,stopPressed=false,trace=[],yawNow=null,start=null,startT=0,t0=null,phase='',yawFn=o.yaw,turning=null;
+    let armed=false,stopPressed=false,stopReason='',trace=[],yawNow=null,start=null,startT=0,t0=null,phase='',yawFn=o.yaw,turning=null;
     let frameAt=null,lastFrameTime=null,imuAt=null,cutMotor=null,hubPulse=null,pulseId=Math.floor(Math.random()*1e8);
     const now=()=>clock.now(),say=t=>{phase=t;o.say?.(t);};
     const end=text=>Object.assign(Error(text),{end:true});
@@ -414,21 +417,24 @@
       if(!finite(o.pulseMax)||top<=o.pulseMax+1e-9)return;
       const limit=pct(o.pulseMax);
       if(o.imuKind==='module')throw end(`Stopped: the MotionModule bench test allows up to ${limit}. Update MotionModule to a version that can switch programs, then reconnect and run this check again.`);
-      throw end(`Stopped: this Torque Debug supports chassis pulses up to ${limit}. Install the current Torque Debug in Setup → Debug to test above ${limit}, then run this check again.`);
+      throw end(`Stopped: this Torque Debug supports chassis pulses up to ${limit}. Torque puts the current Torque Debug on the robot by itself; run this check again once its readings come.`);
     }
     function sendPowers(pattern,power){if(!armed||stopPressed)return false;const p=powersOf(pattern,power);
       checkPower(Math.max(...p.map(Math.abs)));names.forEach((n,i)=>armed&&!stopPressed&&link.send(`M\t${n}\t${Math.max(-LIMITS.maxPower,Math.min(LIMITS.maxPower,p[i])).toFixed(3)}`));return true;}
     // Everything stops (Torque Debug's X).
     let poweredRun=!o.general;
     function sendStop(){armed=false;if(poweredRun)link.send('X');}
-    function stop(){stopPressed=true;sendStop();turning?.stop?.();}
+    // stop(): a person pressed Stop (canceled). stop(reason): the page ended the run for that reason, a failure the team can rerun.
+    function stop(reason){if(reason&&!stopPressed)stopReason=String(reason);stopPressed=true;sendStop();turning?.stop?.();}
+    const canceled=()=>stopPressed&&!stopReason;
 
     const sensorPrefix=`i:${o.imuName}:`;
     let recentAcceleration=[],launchSamples=null,launchStarted=0,launchDuration=0;
     function frame(f,v){
       if(finite(f?.t)){
         if(f.t===lastFrameTime)return;
-        if(lastFrameTime!==null&&f.t<lastFrameTime)stop();
+        // A frame a little older than the last came late: skip it. Time far back is a new Torque Debug session.
+        if(lastFrameTime!==null&&f.t<lastFrameTime){if(lastFrameTime-f.t<1000)return;stop('Torque Debug restarted on the robot. Run the check again.');}
         lastFrameTime=f.t;
       }
       if(armed)cutMotor=names.find(n=>v?.[`m:${n}:cut`])||cutMotor;
@@ -466,25 +472,26 @@
       if(o.verifiedLeftAxis===axisNow)return sign===-1?null:1;
       return sign;
     }
-    function look(slack=LIMITS.capS){const t=now(),v=link.values?.()||{},fresh=!o.listen||imuAt!==null&&t-imuAt<=slack;
+    // The simulated robot has no link: its readings are always its latest, however slowly a busy page steps it.
+    function look(slack=LIMITS.capS){const t=now(),v=link.values?.()||{},fresh=!o.listen||o.sim||imuAt!==null&&t-imuAt<=slack;
       const y=fresh?yawFn(v,t):null;yawNow=finite(y)?y:null;
       if(yawNow!==null){o.watch?.(v,t);trace.push({t,yaw:y});if(trace.length>400)trace.shift();}return yawNow;}
     // The robot's turn rate over at least the last quarter second (a reading repeated, then a jump, would read fast over less).
     function rate(){const b=trace.at(-1);if(!b)return 0;const a=[...trace].reverse().find(x=>b.t-x.t>=.25);return a?(b.yaw-a.yaw)/(b.t-a.t):0;}
     function cutReason(name){
       const port=o.portOf?.(name);
-      return `Stopped: the hub cut power to ${name}${port?' ('+port+')':''} at its current limit. Check the wheel for binding and inspect its current in Setup → Debug.`;
+      return `Stopped: the hub cut power to ${name}${port?' ('+port+')':''} at its current limit. Switch off drive power and turn the wheel by hand to feel for binding.`;
     }
     // Every stop, the first that fires: -> sentence | null
     function why(pulseStart,seconds,slack=LIMITS.capS){
-      if(stopPressed)return 'Stopped.';
+      if(stopPressed)return stopReason||'Stopped.';
       if(cutMotor)return cutReason(cutMotor);
       if(o.away?.())return 'Stopped: Torque was hidden or Calibrate was left. Keep Calibrate visible and run the check again.';
-      if(!link.running())return 'Stopped: the link to Torque Debug dropped. Reconnect in Drive and check that readings are updating in Setup → Debug before running this check again.';
-      if(frameAt!==null&&now()-frameAt>slack)return 'Stopped: live readings from Torque Debug stopped. Check the robot connection in Drive, then open Setup → Debug. Run this check again when the readings are updating.';
+      if(!link.running())return 'Stopped: the link to Torque Debug dropped. Reconnect in Drive, then run this check again.';
+      if(!o.sim&&frameAt!==null&&now()-frameAt>slack)return 'Stopped: live readings from Torque Debug stopped. Check the robot connection in Drive, then run this check again.';
       if(now()-t0>LIMITS.runS)return 'Stopped: the run took too long.';
-      if(finite(pulseStart)&&now()-pulseStart>seconds+slack)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
-      if(yawNow===null)return 'Stopped: the IMU stopped giving readings. Wait for the heading to update in Setup → Debug, then run this check again.';
+      if(!o.sim&&finite(pulseStart)&&now()-pulseStart>seconds+slack)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
+      if(yawNow===null)return 'Stopped: the IMU stopped giving readings. Check the IMU’s name in Setup → Configure, then run this check again.';
       if(Math.abs(rate())>LIMITS.rateCap)return `Stopped: the robot turned faster than ${LIMITS.rateCap}° a second, far more than a test pulse should. Return it to the starting mark and check the wheel directions.`;
       if(start!==null&&Math.abs(yawNow-start)>LIMITS.awayDeg)return 'Stopped: the robot turned too far from where it started. Return it to the starting mark and check the wheel directions before retrying.';
       return null;}
@@ -504,8 +511,8 @@
     // A climb pulse runs its whole LIMITS.pulseS at any power: it ends as soon as the motor has clearly moved instead.
     // trace: keep every motor's encoder each tick, for X and Y ([{t, pos}] in the result).
     async function pulse(pattern,seconds,power,{climb=false,trace:keep=false}={}){const y0=look();if(y0===null)throw end(why(null,0)||'The IMU gives no reading.');
-      const s0=now(),initial=link.values?.()||{},tr=[],commanded=powersOf(pattern,power);
-      let e0=encOf(initial),e1,stopped=null,moved=null;
+      let s0=now();const first=s0,initial=link.values?.()||{},tr=[],commanded=powersOf(pattern,power);
+      let e0=encOf(initial),e1,stopped=null,moved=null,cutRan=0;
       const top=Math.max(...commanded.map(Math.abs)),amps=names.map(()=>[]),idle=[],current={};
       const single=commanded.filter(p=>p!==0).length===1?commanded.findIndex(p=>p!==0):-1;
       const prefix='m:'+names[single]+':',validAmp=a=>finite(a)&&a>=0;
@@ -524,7 +531,7 @@
       }
       checkPower(top);
       if(o.general)seconds=onTiles(seconds,top);
-      const rest=restingAcceleration(s0);
+      let rest=restingAcceleration(s0);
       launchStarted=s0;launchDuration=seconds;launchSamples=rest.length?[]:null;
       armed=true;
       if(o.boundedPulse){
@@ -533,14 +540,30 @@
           const powerOf=powersOf(pattern,power).map(p=>Math.max(-LIMITS.maxPower,Math.min(LIMITS.maxPower,p)).toFixed(3));
           const target=`${o.imuKind==='pinpoint'?'pin':'imu'}:${o.imuName}`;
           if([target,...names].some(n=>/[\t\r\n]/.test(n)))throw end('Check the motor and heading sensor names in Setup → Configure.');
-          hubPulse=null;
-          const line=['A',++pulseId,Math.round(seconds*1000),target,...names.flatMap((n,i)=>[n,powerOf[i]])].join('\t');
-          if(await link.send(line)===false)throw end('Stopped: Torque Debug did not receive the pulse.');
-          while(!hubPulse?.done){look(LIMITS.replyS);const w=why(s0,seconds,LIMITS.replyS);if(w)throw end(w);
-            if(single<0&&hubPulse)readPowered();
-            await clock.wait(20);}
-          if(hubPulse.problem){
+          for(let tries=1;;tries++){
+            hubPulse=null;
+            const line=['A',++pulseId,Math.round(seconds*1000),target,...names.flatMap((n,i)=>[n,powerOf[i]])].join('\t');
+            if(await link.send(line)===false)throw end('Stopped: Torque Debug did not receive the pulse.');
+            while(!hubPulse?.done){look(LIMITS.replyS);const w=why(s0,seconds,LIMITS.replyS);if(w)throw end(w);
+              if(single<0&&hubPulse)readPowered();
+              await clock.wait(20);}
+            if(!hubPulse.problem)break;
             const cut=names[hubPulse.cutIndex]||cutMotor;
+            // A Wi-Fi hiccup longer than Torque Debug's watchdog cuts a pulse with nothing wrong on the robot: send it again,
+            // up to PULSE_TRIES in all, while the link is up and nothing else says stop. On the tiles the time the cut pulse
+            // already drove comes off this pulse's allowance, so the tries together never drive past the clear area. A motor
+            // cut by its current limit, a Stop or a lost link is never retried.
+            const used=now()-s0,left=o.general?seconds-used:seconds;
+            if(!cut&&hubPulse.problem==='Torque Debug disconnected.'&&tries<LIMITS.pulseTries&&!stopPressed&&link.running?.()&&left>=.02){
+              sendStop();await clock.wait(250);armed=true;
+              look();const w=why(null,0);if(w)throw end(w);
+              // How long the cut pulse drove (the hub's last sample, else the time it took), so the return pulse brings it all back.
+              const last=hubPulse.samples?.at?.(-1)?.[0];cutRan+=finite(last)&&last>=0?Math.min(last,used):used;
+              seconds=left;s0=now();e0=encOf(link.values?.()||{});
+              rest=restingAcceleration(s0);launchStarted=s0;launchDuration=seconds;launchSamples=rest.length?[]:null;
+              log.push({retried:keyOf(pattern),cutTries:tries});
+              continue;
+            }
             throw end(cut?cutReason(cut):`Stopped: ${hubPulse.problem}`);
           }
           if(!Array.isArray(hubPulse.samples)||hubPulse.samples.length<2)throw end('Stopped: no samples came back from the chassis pulse.');
@@ -562,7 +585,7 @@
             moved=movedBy(pattern,y0,e0);
             if(moved==='encoder'||moved==='yaw'&&!pattern.some((x,i)=>x&&encoderRole(names[i])==='drive'))break;
           }
-          if(!sendPowers(pattern,power)){stopped='Stopped.';break;}
+          if(!sendPowers(pattern,power)){stopped=stopReason||'Stopped.';break;}
           const ms=Math.min(tickMs,seconds*1000-k*tickMs);
           if(single>=0&&ms>=40){await clock.wait(20);readPowered();await clock.wait(ms-20);}
           else await clock.wait(ms);
@@ -572,8 +595,8 @@
       }
       const powered=launchSamples||[];launchSamples=null;
       if(stopped)throw end(stopped);
-      const ran=o.boundedPulse?seconds:now()-s0;
-      await settle(settleFor(top));const y1=look(),took=now()-s0;if(y1===null)throw end('The IMU stopped giving readings.');
+      const ran=o.boundedPulse?seconds+cutRan:now()-s0;
+      await settle(settleFor(top));const y1=look(),took=now()-first;if(y1===null)throw end('The IMU stopped giving readings.');
       if(climb)moved=movedBy(pattern,y0,e0,e1)||moved;
       if(single>=0){
         const during=amps[single],checker=globalThis.DeckMotorCheck||(typeof require==='function'&&require('./motor-check.js'));
@@ -596,7 +619,7 @@
     // -> [{name, label, breakaway, amps, ampsRef, by}] (breakaway NaN: it never moved, even at LIMITS.maxPower)
     async function climbAll(){const out=[],turners=[];
       for(let i=0;i<4;i++){const name=names[i],label=SLOTS[i].label,pat=[0,0,0,0];pat[i]=1;const m={name,label,breakaway:NaN,amps:NaN,ampsRef:NaN,by:null};out.push(m);
-        for(const p of climbLevels()){say(`Finding the least power that turns the ${label.toLowerCase()} motor: ${pct(p)}.`);
+        for(const p of climbLevels()){say(`Finding the least power that turns ${o.portOf?.(name)?`${name} (${o.portOf(name)})`:name}: ${pct(p)}.`);
           const r=await pulse(pat,LIMITS.pulseS,p,{climb:true});if(p===LIMITS.climbFrom)m.ampsRef=r.amps[name];
           if(!r.moved)continue;
           m.breakaway=p;m.amps=r.amps[name];m.by=r.moved;m.e0=r.e0;m.e1=r.e1;turners.push({pattern:pat,dYaw:r.dYaw,power:p,ran:r.ran});
@@ -648,7 +671,7 @@
         return {ok:val.ok,text:val.ok?'':`${val.problems.join(' ')} Nothing was changed.`,method,R:d.cw,F:d.forward,signs:Object.fromEntries(names.map((nm,i)=>[nm,d.signs[i]])),
           imuFlipped:flip,front,confidence:val.confidence,level:val.level,reasons:val.reasons,problems:val.problems,still,rows,enc,select:sel,log,drive,...health,
           slidesAssumed:kind==='mecanum'};
-      }catch(e){sendStop();if(e?.end)return {ok:false,stopped:/^Stopped/.test(e.message),text:`${e.message} Nothing was changed.`,log,...(health||{})};throw e;}
+      }catch(e){sendStop();if(e?.end)return {ok:false,stopped:canceled(),text:`${e.message} Nothing was changed.`,log,...(health||{})};throw e;}
       finally{sendStop();}}
 
     // ---------------------------------------------------------------- General chassis tuning
@@ -661,7 +684,7 @@
     // A closed-loop move: each tick fn() gives every motor's power ([4], or null when it is done), sent through sendPowers
     // with every stop checked first, for at most `seconds`. Everything stops after it, whatever happened.
     async function hold(fn,seconds){const s0=now();let stopped=null;armed=true;
-      try{while(now()-s0<seconds){look();stopped=why(s0,seconds);if(stopped)break;const p=fn();if(!p)break;if(!sendPowers([1,1,1,1],p)){stopped='Stopped.';break;}await clock.wait(LIMITS.holdTickMs);}}
+      try{while(now()-s0<seconds){look();stopped=why(s0,seconds);if(stopped)break;const p=fn();if(!p)break;if(!sendPowers([1,1,1,1],p)){stopped=stopReason||'Stopped.';break;}await clock.wait(LIMITS.holdTickMs);}}
       finally{sendStop();}
       if(stopped)throw end(stopped);}
     // The IMU at rest for LIMITS.stillS: its drift and noise (stillOf), read through the yaw reader in use.
@@ -723,8 +746,8 @@
       const evidence=()=>({heading:{axis:axisNow,still:still0},encoders:{...encoderEvidence}});
       const fail=async(text,faults=[],extra={})=>{
         if(probing&&!/^Stopped/.test(text))o.clearReusableCheck?.(probing);
-        await finish(/^Stopped/.test(text)?'stopped':'failed',{text,faults,...extra});
-        return {ok:false,stopped:/^Stopped/.test(text),text:`${text} Chassis settings were kept.`,faults,phases,log,evidence:evidence(),...(health||{}),...(wheelMap?{wheelMap}:{}),...extra};
+        await finish(canceled()?'stopped':'failed',{text,faults,...extra});
+        return {ok:false,stopped:canceled(),text:`${text} Chassis settings were kept.`,faults,phases,log,evidence:evidence(),...(health||{}),...(wheelMap?{wheelMap}:{}),...extra};
       };
       const measuredFault=(text,faults=[],extra={})=>fail(text,faults,{...(activeCheck==='wheel-map'?{retryPhase:'corners'}:activeCheck==='directions'?{retryPhase:'hub'}:{}),...extra,recoverable:true});
       const limited=()=>{enter('results');say('');return {ok:true,general:true,phases,log,evidence:evidence(),...(health||{}),...(wheelMap?{wheelMap,names:names.slice(),roles:Object.fromEntries(SLOTS.map((s,i)=>[s.key,names[i]]))}:{})};};
@@ -732,10 +755,11 @@
       const asked=async(q,choices)=>{const a=choices?await o.choose?.(q,choices):await o.ask?.(q);t0=now();look();const w=why(null,0);if(w)throw end(w);if(a==='stop'||a===undefined)throw end('Stopped.');return a;};
       const watchMove=async kind=>{
         if(!o.beforeObservation)return;
-        if(!await o.beforeObservation(kind))throw end('Stopped.');
+        if(!await o.beforeObservation(kind))throw end(why(null,0)||(canceled()?'Stopped.':'Stopped before the robot moved, because Torque did not get your OK. Run it again when you are ready.'));
         t0=now();look();const problem=why(null,0);if(problem)throw end(problem);
       };
-      const label=i=>SLOTS[i].label,motorFault=(name,fault,check)=>({part:name,kind:'motor',fault,check});
+      // A motor as the screen names it while it moves: its configuration name and port, never a wheel Setup may have wrong.
+      const label=i=>SLOTS[i].label,motor=n=>{const port=o.portOf?.(n);return port?`${n} (${port})`:n;},motorFault=(name,fault,check)=>({part:name,kind:'motor',fault,check});
       const enc={},turners=[],encoderEvidence={};
       // ---- 1. Checks
       const reportStill=checks.includes('imu-still'),measureMotors=checks.includes('motor-encoder'),measureDirections=checks.includes('directions');
@@ -752,12 +776,12 @@
       begin(checks.find(id=>id!=='imu-still'));if(reportStill&&measureMotors)enter('wheels');say('Checking that every drive motor is on.');
       if(o.boundedPulse&&o.pulseCurrentSupported===false){
         o.clearReusableCheck?.('motor-encoder');
-        return fail('Install the current Torque Debug in Setup → Debug, then rerun Motor and encoder response. This version on the hub cannot measure current during each motor pulse.');
+        return fail('The Torque Debug on the robot cannot measure current during each motor pulse. Torque puts the current one on by itself; run Motor and encoder response again once its readings come.');
       }
       const cut=names.find(n=>link.values?.()?.[`m:${n}:cut`]);
       if(cut){
         o.clearReusableCheck?.('motor-encoder');
-        return fail(`Stopped: the hub cut power to ${cut}. Check the wheel for binding and inspect its current in Setup → Debug.`);
+        return fail(`Stopped: the hub cut power to ${cut}. Switch off drive power and turn the wheel by hand to feel for binding.`);
       }
       const stillChecking=()=>!stopPressed&&!o.away?.()&&link.running();
       const on=await (o.motorsOn?o.motorsOn(names,stillChecking):motorsOn(names,Object.fromEntries(names.map((n,i)=>[n,label(i)])),o.host,stillChecking));
@@ -786,7 +810,7 @@
             if(!missing.length)return null;
             const other=f.seen==='unknown'&&f.other?` The encoder for ${f.other} moved.`:'';
             return diagnostic(`${which} could not verify travel because these drive encoder readings were unavailable: ${missing.join(', ')}.${other}`,
-              'Check the encoder connections and watch the live counts in Setup → Debug.');
+              'Check the encoder cables and their ports in Setup → Configure.');
           };
           const read=async power=>{
             const r=await pulse(pat,LIMITS.pulseS,power,{climb:true});
@@ -822,13 +846,13 @@
             if(hasCurrent&&CT.rotationVerified(name,rotation,encoderNames))return {ok:true};
             if(testedPower!==LIMITS.maxPower&&Math.abs(back)<LIMITS.encTicks&&['on','off'].includes(current?.result))return {};
             return {fault:!hasCurrent?diagnostic(`${which} ${current?.result==='off'?'drew no measurable current':'could not verify current'} during the return pulse at ${pct(testedPower)}.`,
-              'Check the motor power connection and watch live current in Setup → Debug.'):
+              'Check the motor power cable at the hub and at the motor.'):
               diagnostic(`${which} counted ${encoderTicks} ticks outward and ${back} on return. Its encoder did not confirm the reverse move.`,
                 'Check its encoder plug and turn the wheel by hand with power off to feel for binding in either direction.')};
           };
           let fault=null;
           for(const [k,p] of LIMITS.ladder.entries()){
-            say(k===0?`Turning the ${wheel.toLowerCase()} motor at ${pct(p)}.`:`Checking the ${wheel.toLowerCase()} motor again at ${pct(p)}.`);
+            say(k===0?`Turning ${motor(name)} at ${pct(p)}.`:`Checking ${motor(name)} again at ${pct(p)}.`);
             const trial=await read(p);
             if(k===0)m.ampsRef=trial.current.amps;
             if((fault=missingReading(trial.rotation.out,trial.f))){
@@ -852,7 +876,7 @@
             }
             remember(trial);
             for(const q of k?climbLevels().filter(q=>q>LIMITS.ladder[k-1]&&q<p):[]){
-              say(`Finding the least power that turns the ${wheel.toLowerCase()} motor: ${pct(q)}.`);
+              say(`Finding the least power that turns ${motor(name)}: ${pct(q)}.`);
               const gentler=await read(q);
               fault=missingReading(gentler.rotation.out,gentler.f)||(gentler.on&&CT.encoderProblem(name,wheel,gentler.f,o.portOf));
               if(fault){if(gentler.by)await returnPulse(gentler);gentler.by=null;remember(gentler);break;}
@@ -875,7 +899,7 @@
               fix='Switch off drive power and reseat its motor power cable at both ends. Check the hub port in Setup → Configure.';
             }else if(m.current.result!=='on'){
               reason=`${which} could not be verified at ${at}. ${m.current.why||'The current reading was inconclusive.'}`;
-              fix='Check that current readings update in Setup → Debug, then rerun Motor and encoder response.';
+              fix='Check the robot connection in Drive, then run Motor and encoder response again.';
             }else{
               reason=`${which} drew ${m.current.amps.toFixed(2)} A at ${at}, but its encoder did not show enough movement.`;
               fix='Switch off drive power and turn the wheel by hand. If it spins freely, reseat the encoder cable in the matching motor port.';
@@ -923,9 +947,22 @@
       };
       // Every observation includes its return pulse, including a replay. Stop is checked before any further motion.
       async function observe(pattern,move,want,power,seconds,turners){
-        // Never issue an observation-only pulse in an automatic hardware run.
-        if(o.automaticOnly)throw Object.assign(end('The sensors could not resolve every direction. Open Manual tuning → Chassis tuning → Guided drive to watch the unresolved moves.'),{needsObserver:true});
         const turning=move==='turnLeft',kind=turning?'turn':'go';
+        // No one watches an automatic run: the sweep's reading of this pattern, else one more pulse each way read by the IMU
+        // (a turn) or the accelerometer (a move). -> {undecided: true} when neither can tell; the caller falls back to Setup.
+        if(o.automaticOnly){
+          const swept=sweptDirection(pattern,kind),source=turning?'imu':'accelerometer';
+          if(swept)return {yes:swept===want,sensed:swept,source};
+          // Nothing could read this pulse (no turn sign from gravity; no hub mount and no anchored heading): skip the move.
+          const readable=turning?!rows||rows.some(r=>r.turnSign)||o.verifiedLeftAxis===axisNow:!!observedHeading||trustMount&&(!rows||rows.some(r=>r.accelDirection));
+          if(!readable)return {undecided:true};
+          say(turning?'Checking the turn with the IMU.':'Checking the movement with the accelerometer.');
+          const out=await pulse(pattern,seconds,power),reverse=neg(pattern),back=await pulse(reverse,out.ran,power);
+          turners.push({pattern,dYaw:out.dYaw,power,ran:out.ran},{pattern:reverse,dYaw:back.dYaw,power,ran:back.ran});
+          await trim(turners);
+          const sensed=turning?confirmedTurn(out,back,still):translation(out,back,observedHeading);
+          return sensed?{yes:sensed===want,sensed,source,out}:{undecided:true};
+        }
         for(;;){
           await watchMove(kind);o.onMove?.(turning?'wheel-turn':'wheel-go');
           say(turning?'Turning the robot a little.':'Moving the robot a little.');
@@ -943,8 +980,15 @@
           return {yes,sensed,source:sensed?(turning?'imu':'accelerometer'):'driver',out};
         }
       }
+      const AUTO_RETRIES=2;let autoRetries=0;
       async function repeatDirections(message){
-        if(!o.retryDirections)return false;
+        // An automatic run checks again by itself, at most AUTO_RETRIES more times, instead of waiting on a button.
+        if(!o.retryDirections){
+          if(!o.automaticOnly||autoRetries>=AUTO_RETRIES)return false;
+          autoRetries++;say(`${message} Torque is checking again (${autoRetries} of ${AUTO_RETRIES}).`);
+          t0=now();look();const problem=why(null,0);if(problem)throw end(problem);
+          return true;
+        }
         const again=await o.retryDirections(message);t0=now();look();
         const problem=why(null,0);if(problem)throw end(problem);
         return again===true;
@@ -972,7 +1016,7 @@
         if(!names.every(n=>encoderEvidence[n]?.role==='drive'&&encoderEvidence[n].status==='observed'))
           return measuredFault('Torque needs all four drive encoders counting to find which motor is on each wheel. Plug each drive motor’s encoder cable in beside its power cable, then run it again.');
         const Pw=drivePowers(climbed.map(m=>m.breakaway)),Tw=pulseFor(Math.max(...Pw)),pairs=[],back=[],answers=[];let k=0;
-        for(let j=1;j<4;j++){for(const s of [1,-1]){const pat=[1,0,0,0];pat[j]=s;say(`Test pulse ${++k} of 6: ${names[0]} and ${names[j]} together.`);
+        for(let j=1;j<4;j++){for(const s of [1,-1]){const pat=[1,0,0,0];pat[j]=s;say(`Test pulse ${++k} of 6: ${motor(names[0])} and ${motor(names[j])} together.`);
             const r=await pulse(pat,Tw,Pw);pairs.push({j,s,dYaw:r.dYaw,travel:travelOf(r)});back.push({pattern:pat,dYaw:r.dYaw,power:Pw,ran:r.ran});
             const b=await pulse(neg(pat),r.ran,Pw);back.push({pattern:neg(pat),dYaw:b.dYaw,power:Pw,ran:b.ran});}
           await trim(back);}
@@ -985,10 +1029,10 @@
         if(found.ok)list=CT.wheelLayouts(found);
         else{
           const sweep=select(rows,still,'full');
-          if(!sweep.ok)return measuredFault('Torque could not identify the wheels from their turns. In Setup → Debug, check each named motor on its own and confirm which wheel and encoder respond. Then run the wheel check again.',[],{rows});
+          if(!sweep.ok)return measuredFault('Torque could not identify the wheels from their turns. Run Which motor is on each wheel with the wheels on the floor, or check each motor’s port in Setup → Configure. Then run the wheel check again.',[],{rows});
           clockwise=sweep.R;list=CT.wheelLayoutsFromTurn(clockwise);
         }
-        const initial=list;
+        const initial=list;let fromSetup=false;
         // Use all unambiguous translations and turns from the sweep before asking anyone to watch.
         function applySweep(){
           const candidates=list,seen=new Set(),observed=[];
@@ -1015,16 +1059,30 @@
           return {sensed:kind==='turn'?confirmedTurn(out,ret,still):translation(out,ret,observedHeading),vector:kind==='go'&&out.accelVector?confirmedVector(out,ret):null};
         };
         async function findLayout(){
-          list=initial;answers.length=0;observedHeading=null;alignedWithSweep=false;trustMount=true;applySweep();
-          const visible=(pattern,kind)=>kind==='go'&&!!confirmedVector(...sweptPair(pattern));
-          while(list.length>1){
-            const a=(!observedHeading&&CT.wheelAsk(list,visible))||CT.wheelAsk(list,(_,kind)=>kind==='go')||CT.wheelAsk(list);
+          list=initial;answers.length=0;observedHeading=null;alignedWithSweep=false;trustMount=true;fromSetup=false;applySweep();
+          // An automatic run measures at most AUTO_MEASURES moves the sensors could not read before it goes by Setup's names.
+          const tried=new Set(),fresh=(pattern,kind)=>!tried.has(kind+keyOf(pattern)),AUTO_MEASURES=3;
+          const visible=(pattern,kind)=>kind==='go'&&!!confirmedVector(...sweptPair(pattern))&&fresh(pattern,kind);
+          while(list.length>1&&tried.size<2*AUTO_MEASURES){
+            const a=(!observedHeading&&CT.wheelAsk(list,visible))||CT.wheelAsk(list,(p,kind)=>kind==='go'&&fresh(p,kind))||CT.wheelAsk(list,fresh);
             if(!a)break;
             const previousHeading=observedHeading,r=await observe(a.pattern,a.move,a.want,Pw,Tw,back);
             if(r.problem)return r.problem;
+            if(r.undecided){tried.add(a.kind+keyOf(a.pattern));tried.add(a.kind+keyOf(neg(a.pattern)));continue;}
             list=r.sensed?CT.wheelNarrow(list,a.pattern,a.kind,r.sensed):list.filter(l=>(CT.wheelWent(l,a.pattern)[a.kind]===a.want)===r.yes);
             answers.push({move:a.move,pattern:a.pattern,answer:r.sensed||(r.yes?a.want:'no'),source:r.source});
             if(list.length>1&&observedHeading!==previousHeading)applySweep();
+          }
+          // The sensors left more than one layout (a symmetric chassis reads the same from either end): Setup → Configure's names.
+          if(list.length>1&&o.automaticOnly){
+            // Gravity alone gives the accelerometer a handedness, whatever way the hub is mounted: seen from above, left is a
+            // quarter turn counter-clockwise from forward. That rules out the mirror images and leaves which way is the front.
+            const handed=list.filter(l=>{const vF=confirmedVector(...sweptPair(CT.wheelPattern(l,'forward'))),vL=confirmedVector(...sweptPair(CT.wheelPattern(l,'left')));
+              return !vF||!vL||anchoredDirection(headingAnchor(vF,'front'),vL)==='left';});
+            if(handed.length)list=handed;
+            const named=CT.wheelByRoles(list,{exact:!found.ok});
+            if(!named)throw Object.assign(end(WHEEL_UNSURE),{needsObserver:true});
+            list=[named];fromSetup=true;
           }
           if(list.length!==1)return CT.WHEEL_FAIL;
           const verification=[];
@@ -1037,9 +1095,10 @@
           for(const {move,kind,want,pattern,sensed,vector} of verification){
             const measured=sensed||observedHeading&&vector&&anchoredDirection(observedHeading,vector);
             if(measured&&measured!==want)return 'The measured movement disagreed with the proposed wheel positions. Check the hub mounting and the wheel connections, then repeat the direction test.';
-            const r=measured?{yes:true,source:kind==='turn'?'imu':'accelerometer'}:await observe(pattern,move,want,Pw,Tw,back);
+            // Automatic and unmeasured: the layout already says it (from the sensors, or from Setup's names when fromSetup).
+            const r=measured?{yes:true,source:kind==='turn'?'imu':'accelerometer'}:o.automaticOnly?{yes:true,source:'setup'}:await observe(pattern,move,want,Pw,Tw,back);
             if(r.problem||!r.yes)return r.problem||CT.WHEEL_WRONG;
-            answers.push({move,pattern,answer:want,check:true,source:r.source});
+            if(r.source!=='setup')answers.push({move,pattern,answer:want,check:true,source:r.source});
             if(kind==='go')directionSources[move]=r.source;
           }
           return null;
@@ -1048,7 +1107,7 @@
           if(!await repeatDirections(problem))return measuredFault(problem,[],{retryPhase:'corners'});
         }
         const lay=list[0],order=SLOTS.map(s=>lay.at.indexOf(s.key)),was=names.slice();
-        wheelMap={wheels:SLOTS.map((s,i)=>({key:s.key,label:s.label,name:was[order[i]],portLabel:o.portOf?.(was[order[i]]),forward:lay.f[order[i]]})),imuFlipped:lay.imu===-1,
+        wheelMap={...(fromSetup?{note:'The sensors could not tell every wheel apart, because the robot’s sideways movement was too small to measure. Torque took the rest, and which end is the front, from the motor names in Setup → Configure. If the robot drives the wrong way round, select The front is the other end.'}:{}),wheels:SLOTS.map((s,i)=>({key:s.key,label:s.label,name:was[order[i]],portLabel:o.portOf?.(was[order[i]]),forward:lay.f[order[i]]})),imuFlipped:lay.imu===-1,
           moved:order.some((m,i)=>m!==i),before:was,answers,pairs,minYaw,...(found.ok?{across:found.still.map(x=>finite(x)?+x.toFixed(2):x)}:{method:'turn-patterns',clockwise})};
         if(rows)rows=rows.map(r=>({...r,pattern:order.map(i=>r.pattern[i]),power:order.map(i=>r.power[i]),travel:order.map(i=>r.travel[i])}));
         names.splice(0,4,...order.map(m=>was[m]));climbed.sort((a,b)=>names.indexOf(a.name)-names.indexOf(b.name));
@@ -1107,13 +1166,16 @@
             let confirmedForward=false;
             for(const reverse of [false,true]){
               const candidate=reverse?flipped(d):d;
-              const r=await directionPair(candidate.forward,'forward','front');
+              let r=await directionPair(candidate.forward,'forward','front');
               if(r.problem)return r.problem;
+              // No sensor read the move: forward is Setup's names' forward, the way round the IMU's turn says (with no
+              // gravity to sign it, Setup's hub facing: the first candidate).
+              if(r.undecided){const t=sweptDirection(candidate.ccw,'turn');if(t==='right'||!t&&reverse)continue;r={yes:true,source:'setup'};}
               if(!r.yes)continue;
               if(sweptDirection(candidate.ccw,'turn')==='right')return 'The gyro measured a right turn with the proposed left-turn settings. Check the drive motor connections, then repeat the direction test.';
               flip=reverse;d=candidate;directionSources.forward=r.source;confirmedForward=true;
               const out=r.out;
-              names.forEach((nm,i)=>{if(encoderEvidence[nm]?.status==='observed'&&finite(out.e0[i])&&finite(out.e1[i]))fwdEnc[nm]=out.e1[i]-out.e0[i];});
+              if(out)names.forEach((nm,i)=>{if(encoderEvidence[nm]?.status==='observed'&&finite(out.e0[i])&&finite(out.e1[i]))fwdEnc[nm]=out.e1[i]-out.e0[i];});
               break;
             }
             if(!confirmedForward)return 'A forward move could not be confirmed. Check that the wheels turn freely, then repeat the direction test.';
@@ -1126,7 +1188,9 @@
             if(measured.length>1)return 'More than one wheel arrangement produced a left slide. Check the hub and all four wheels, then repeat the direction test.';
             for(const {sides,pattern,sensed} of measured.length?measured:candidates){
               slide.tries++;
-              const r=await directionPair(pattern,'left','left');if(r.problem)return r.problem;
+              let r=await directionPair(pattern,'left','left');if(r.problem)return r.problem;
+              // No sensor read the slide: Setup's names, front and back as they are.
+              if(r.undecided){if(sides.length)continue;r={yes:true,source:'setup'};}
               if(!r.yes)continue;
               directionSources.left=r.source;slideFromSweep=!!sensed&&sides.length>0;
               for(const side of sides)swapMotors(side);
@@ -1143,9 +1207,10 @@
         const direction=validate(turns,still,sel);if(!direction.ok)return measuredFault(direction.problems.join(' '));
         const record={names:names.slice(),signs:d.signs.slice(),axis:axisNow,imuFlipped:flip,headingSign:(o.headingSignFor?.(axisNow)||1)*(flip?-1:1),turns,selection:{margin:Math.min(4,sel.margin),pair:sel.pair},lateralCheck:'left',directionSources:{...directionSources},
           translationFrame:{useMount:trustMount,...(observedHeading?{anchor:observedHeading}:{})}};
-        if(swaps.length&&o.confirmWheels){
+        // A run someone watches asks them to confirm a measured front/back swap at the end. An automatic run takes it: the slide,
+        // yaw and sign checks decided it, and the result says what changed (generalLines) with Undo.
+        if(swaps.length&&o.confirmWheels&&!o.automaticOnly){
           o.clearReusableCheck?.('directions');
-          if(o.automaticOnly)throw Object.assign(end('The measured wheel connections differ from Setup. Check them in Manual tuning → Chassis tuning → Guided drive.'),{needsObserver:true});
           pendingWheelReview=record;
           await finish('incomplete');
         }else{
@@ -1226,7 +1291,7 @@
         begin('directions');
         say('The movement checks are finished. Check the wheel connections before saving.');
         if((await asked(`Can you confirm the wheel connections? ${SLOTS.map((slot,i)=>`${slot.label}: ${names[i]}`).join(', ')}.`))!=='yes'){
-          return fail('Torque needs you to confirm the changed wheel connections. Check which motor is on each wheel in Setup → Debug.');
+          return fail('Torque needs you to confirm the changed wheel connections. Run Which motor is on each wheel again and answer what you see.');
         }
         o.saveReusableCheck?.('directions',pendingWheelReview);
         await finish('completed',{directions:pendingWheelReview});
@@ -1256,7 +1321,7 @@
       const off=o.listen?.(frame);
       try{return {...await general(checks,checkResults,reused,progress),...scope};}
       catch(e){if(e?.end){
-        const stopped=/^Stopped/.test(e.message),active=checks.find(id=>checkResults[id]==='running');
+        const stopped=canceled(),active=checks.find(id=>checkResults[id]==='running');
         if(active)checkResults[active]=e.needsObserver?'blocked':stopped?'stopped':'failed';
         return {ok:false,stopped,needsObserver:!!e.needsObserver,text:`${e.message} Chassis settings were kept.`,lastAction:phase,log,...progress,...scope};
       }throw e;}
@@ -1269,7 +1334,7 @@
         if(problem)throw end(problem);
         start=look();startT=now();
         return {ok:true,...await pulse(pattern,seconds,power,{trace:true})};
-      }catch(e){if(e?.end)return {ok:false,stopped:true,text:e.message};throw e;}
+      }catch(e){if(e?.end)return {ok:false,stopped:canceled(),text:e.message};throw e;}
       finally{off?.();sendStop();}}
     return {go:()=>o.general?runGeneral():go(),sample,stop,state:()=>({phase,armed,log,yaw:yawNow,start})};}
 
@@ -1295,7 +1360,7 @@
           const m=o.measure(samples);if(m.turned>=turnDeg)break;if(m.turned>LIMITS.awayDeg){stopped='Stopped: the robot turned too far.';break;}
           if(!sendPowers()){stopped='Stopped.';break;}await clock.wait(LIMITS.tickMs);}}
       finally{sendStop();}
-      if(stopped)return {ok:false,stopped:true,text:stopped};
+      if(stopped)return {ok:false,stopped:stopPressed,text:stopped};
       await clock.wait(700);
       return {ok:true,rec:o.measure(samples)};}
     finally{off?.();sendStop();}}

@@ -241,7 +241,7 @@ browserTest('site policy prevents HID and serial pickers, even with both APIs pr
   const {axon,swyft,document,navigator} = browser(t);
   document.permissionsPolicy = {allowsFeature:() => false};
   navigator.hid.requestDevice = navigator.serial.requestPort = () => assert.fail('Unexpected picker');
-  for (const call of [axon,swyft]) await assert.rejects(call('connect'), /site policy/);
+  for (const call of [axon,swyft]) await assert.rejects(call('connect'), /doesn’t let it use this/);
 });
 
 browserTest('picker cancellation is quiet, while a lost handle or a blocked port explains the next step', async t => {

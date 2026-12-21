@@ -766,8 +766,9 @@
     function runTurn(job){if(tuneRun||runs.size||leftOpen||autoTurn||!live())return;told='';if((job==='check'||job==='test')&&held(turnProfiles(rec()))){if(job==='test'){testSaid=`IMU tuning has something to sort out first. Open ${imuTuning()}.`;return testChanged();}return paint();}if(job==='test'){testSaid='';testAsk=null;}else{imuSaid='';}const t=turnLine(job);if(t.error){if(job==='test'){testSaid=t.error;return testChanged();}imuSaid=t.error;return paint();}
       tuneRun={job,id:tuneN,state:'Starting on the robot…',rows:[],p:0,h:NaN,at:performance.now(),seen:false};send(t.line);follow();if(job==='test')testChanged();
       // Live readings stopping, or the robot never taking it up (a Torque Debug from before IMU turning), ends it here.
-      tuneRun.timer=setInterval(()=>{const run=tuneRun;if(!run){return;}if(!live())return endTurn('The live readings stopped, so the robot stopped turning.');
-        if(!run.seen&&performance.now()-run.at>4000)endTurn('The robot did not start the turn. Stop live readings and start them again, so Torque can put its newest Torque Debug on the robot first.');},500);paint();}
+      // Giving up here stops it on the robot too (X): the hub may still be running a turn this page no longer follows.
+      tuneRun.timer=setInterval(()=>{const run=tuneRun;if(!run){return;}if(!live()){send('X');return endTurn('The live readings stopped, so the robot stopped turning.');}
+        if(!run.seen&&performance.now()-run.at>4000){send('X');endTurn('The robot did not start the turn. Stop live readings and start them again, so Torque can put its newest Torque Debug on the robot first.');}},500);paint();}
     // Run test: live readings start by themselves when they are not running. Which way is left comes from Electronics' left
     // turn; a robot that has none is asked for it first, in the same pop-up, and the tuning starts once it is kept.
     function runTest(){if(tuneRun||runs.size||waitLive||leftOpen||autoTurn)return;const go=()=>headLeft(ch())?tuneOrHold():askLeft(tuneOrHold);if(live())return go();imuSaid='';debug?.start?.();const t0=performance.now();
@@ -810,7 +811,7 @@
     // Torque Debug stopped a turn that drove away from its target: kept as turnedRight, so the step says what may cause it and holds Check it.
     function endTurn(why){if(!tuneRun)return;const test=tuneRun.job==='test';clearInterval(tuneRun.timer);tuneRun=null;if(why&&tuneWait){tuneWait({rounds:[],best:null,problem:why});tuneWait=null;}
       // The step's own advice says it then, so it is not said twice; the turn test says it short and points here.
-      if(/^The robot turned away from where it was asked to go/.test(why||'')){const r=rec(),prof={...turnProfiles(r)};prof.turnedRight={at:new Date().toISOString(),away:true};delete prof.checked;r.turnTune=prof;why=test?'The robot turned away from where it was asked to go, so Torque stopped it. See IMU tuning in Calibrate → Mechanisms.':'';}if(why){if(test)testSaid=why;else imuSaid=why;}save();if(test)testChanged();}
+      if(/^The robot turned away from where it was asked to go/.test(why||'')){const r=rec(),prof={...turnProfiles(r)};prof.turnedRight={at:new Date().toISOString(),away:true};delete prof.checked;r.turnTune=prof;why=test?'The robot turned away from where it was asked to go, so Torque stopped it. In Calibrate → Robot → Chassis tuning, run Drive directions and IMU orientation again.':'';}if(why){if(test)testSaid=why;else imuSaid=why;}save();if(test)testChanged();}
     // A frame's "tt": the run this page started (by its id) going on, or done.
     function turnFrame(x){const run=tuneRun;if(!run||!x||x.id!==run.id)return;run.seen=true;run.state=/^problem: /.test(x.state||'')?x.state.slice(9):x.state==='starting'?'Starting on the robot…':x.state;run.rows=Array.isArray(x.rows)?x.rows:run.rows;run.p=x.p;run.h=x.h;
       if(run.job==='test'){if(!x.fin)return testChanged();if(!x.result)return endTurn(/^problem: /.test(x.state||'')?x.state.slice(9):x.state==='stopped'?'Stopped.':'It stopped before it finished.');

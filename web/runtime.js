@@ -26,9 +26,13 @@ const app={version:TORQUE_VERSION,channel:'testing'};
 const hardware={model:'Web browser',platform:'web',display:{width:screen.width,height:screen.height,scale:devicePixelRatio}};
 const network={native:false,connected:false,ssid:''};
 class BrowserRobots extends RobotAddresses {
-  constructor(){super();const saved=read('robots',null);if(Array.isArray(saved?.robots))this.data=saved;}
+  constructor(){super();this.seen=robotStorage.getItem('torque-web:robots');const saved=read('robots',null);if(Array.isArray(saved?.robots))this.data=saved;}
   save(){
-    try{write('robots',this.data);}
+    // Two tabs on one browser library: never write over robots another tab saved since this one read them. This tab keeps
+    // its change until it reloads, and says so (web/startup.js), so opening a robot still works.
+    if(robotStorage===localStorage&&robotStorage.getItem('torque-web:robots')!==this.seen)
+      return window.TorqueStorageUI?.projectError({error:Object.assign(Error('Another Torque tab changed the robots saved in this browser.'),{name:'TorqueOtherTab'})});
+    try{write('robots',this.data);this.seen=robotStorage.getItem('torque-web:robots');}
     catch(e){
       this.data=read('robots',null)||{version:2,robots:[],lastId:null};
       throw e.name==='QuotaExceededError'?Error('There is no room to save this robot. Free space in this browser or choose a robot folder.'):e;
@@ -165,7 +169,10 @@ const CHOOSE='Press Connect USB and choose the Control Hub.';
 const wifiCarriers=new Map();
 async function carrier(host,serial,press=false){return shared(await rawCarrier(host,serial,press));}
 async function rawCarrier(host,serial,press){
-  if(host!=='usb'){host=robotHost(host);if(!wifiCarriers.has(host))wifiCarriers.set(host,TorqueWifi.open(host));return wifiCarriers.get(host);}
+  if(host!=='usb'){host=robotHost(host);
+    // Said once a visit for each robot: an older Wi-Fi link drives, but only the cable updates it.
+    if(!wifiCarriers.has(host)){wifiCarriers.set(host,TorqueWifi.open(host));void TorqueWifi.ping(host,1500).then(p=>{if(p.helper&&p.version<TorqueWifi.linkVersion)window.toast?.(TorqueWifi.outdated());},()=>{});}
+    return wifiCarriers.get(host);}
   const open=TorqueUsb.current()?.serial;
   if(serial&&open&&serial!==open)throw Error(CHOOSE);
   if(open)return TorqueUsb.open(open);
@@ -327,6 +334,9 @@ async function look(asked=false){
   // without an error, so a robot that is still being asked for (or isn't there) doesn't count as one that answers.
   const s=driven(),drove=s&&s.host!=='usb'&&!drive.state().loading?s:null;if(drove)missingSaid='';
   const usb=await usbStatus();
+  // Its link ended (the robot stopped or left the Wi-Fi) and the station is trying again: it is not there until the link is back, the
+  // way a hub off the cable isn't. Nothing more is asked of the robot for this; the station's own relink is the check.
+  if(drove&&!drive.linked())return {usb,wifi:{ssid:'',robot:true,reachable:false,host:drove.host,name:'',drive:true}};
   if(drove)return {usb,wifi:{ssid:'',robot:true,reachable:true,host:drove.host,name:drove.name||'',drive:true}};
   if(usb.found)return {usb,wifi:null};
   const none=await noHub();let message=none.message;

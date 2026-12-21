@@ -53,7 +53,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     if((await project()).controller!=='ftc'){await page.click('#sim-setup-step-robot');await page.click('#rs-control-card [data-controller="ftc"]');await page.waitForTimeout(300);}
     await page.click('#sim-setup-step-mechanisms');await page.waitForTimeout(800);await page.click('[data-garage="chassis"]');
     const pick=async(sel,v)=>{await page.selectOption(sel,v);await page.waitForTimeout(600);};
-    const items=()=>page.evaluate(()=>[...document.querySelectorAll('#mech-rail [data-garage^="chassis:"]')].map(b=>b.dataset.garage).filter(k=>!/^chassis:(controller|pinpoint|pod:|otos|expansion|servoHub|spm)/.test(k)).map(k=>[k.slice(8),document.querySelector(`#mech-rail [data-garage="${k}"] b`).textContent]));
+    const items=()=>page.evaluate(()=>[...document.querySelectorAll('#mech-rail [data-garage^="chassis:"]')].map(b=>b.dataset.garage).filter(k=>!/^chassis:(controller|pinpoint|pod:|otos|expansion|servoHub)/.test(k)).map(k=>[k.slice(8),document.querySelector(`#mech-rail [data-garage="${k}"] b`).textContent]));
     const findAll=async()=>{await page.click('[data-garage="chassis"]');await page.click('#mech-wheels-find [data-wheels-find]');await page.waitForFunction(()=>/^(Found \d+ wheels?|No drive wheels)/.test(document.querySelector('#mech-wheels-find [data-wheels-said]')?.textContent||''));return page.textContent('#mech-wheels-find [data-wheels-said]');};
     // A. The picker.
     assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Swerve'],'one choice per family; Kiwi swerve is Swerve with 3 modules, a differential swerve is Swerve of that type');

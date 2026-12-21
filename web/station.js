@@ -184,6 +184,8 @@ export function station(env){
 
   return {
     open,close,reload,focus,isOpen:()=>!!cur,
+    // The Driver Station link is up; false while it relinks after the robot stopped answering.
+    linked:()=>!!cur&&!!link,
     current:()=>cur&&{id:cur.c.id,host:cur.host,serial:cur.serial,name:cur.robot.name},
     state:()=>({...st}),
     // As setPage: Setup, Calibrate, Export and Simulate stop what Drive was running (the station stays open); Drive shown again gets focus.

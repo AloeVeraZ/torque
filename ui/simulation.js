@@ -81,7 +81,7 @@ public class MyAuto implements DeckAutonomous {
   const newId=()=>'f'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const layout=(game,name)=>({id:newId(),name,field:game,alliance:'red',width:144,height:144,elements:true,start:null,zones:[],pins:[],clearance:2,style:'sharp',rotate:true,route:null,tested:null});
   function defaults(){const layouts=[layout('biobuzz','BIOBUZZ')];
-    return {version:2,setupId:newId(),setupName:'Setup 1',setups:[],controller:'ftc',imuSource:'hub',ftcSensors:null,motionSensors:null,timing:window.DeckTimed.settings(),orientations:{},hitboxes:false,setupDone:false,robot:{...ROBOT},sensors:{localization:'encoders'},tuning:{maxPathSpeed:.8},practice:{mode:'autonomous',autoSeconds:30,transitionSeconds:8,teleopSeconds:120},program:{kind:'route',name:'',source:EXAMPLE},model:null,view:'2d',mechanisms:window.DeckMechanisms.sanitize({}),kinematics:window.DeckKinematics.sanitize({}),layouts,active:layouts[0].id,export:{packageName:'org.firstinspires.ftc.teamcode',className:'PlannedRoute',keep:false}};}
+    return {version:2,setupId:newId(),setupName:'Setup 1',setups:[],controller:'ftc',imuSource:'hub',ftcSensors:null,motionSensors:null,timing:window.DeckTimed.settings(),orientations:{},hitboxes:false,setupDone:false,robot:{...ROBOT},sensors:{localization:'encoders'},tuning:{maxPathSpeed:.8},practice:{mode:'autonomous',autoSeconds:30,transitionSeconds:8,teleopSeconds:120},program:{kind:'route',name:'',source:EXAMPLE},model:null,view:'2d',mechanisms:window.DeckMechanisms.sanitize({}),kinematics:window.DeckKinematics.sanitize({}),calibration:window.DeckTune.sanitize({}),layouts,active:layouts[0].id,export:{packageName:'org.firstinspires.ftc.teamcode',className:'PlannedRoute',keep:false}};}
   function cleanLayout(raw){
     // Last season's DECODE layouts are no longer offered; their zones and pins stay, on an empty field.
     const l=layout(Object.hasOwn(GAMES,raw?.field)?raw.field:'empty',(String(raw?.name||'Field')+(raw?.field==='decode'?' (was DECODE)':'')).slice(0,40));if(typeof raw?.id==='string'&&/^[\w-]{1,40}$/.test(raw.id))l.id=raw.id;
@@ -274,13 +274,14 @@ public class MyAuto implements DeckAutonomous {
   function keepImuSource(){const sources=imuSources();if(!Object.hasOwn(sources,project.imuSource))project.imuSource=Object.keys(sources)[0];}
   // Everything in a setup (fields with their plans, robot, mechanisms, controller, program and run settings) is saved together.
   // An idle tab writes only what changed in it, so its stale copy never lands over another tab's newer save (the Update reload).
-  let written='';
+  // In browser storage it starts as what this tab read, so a save after another tab's (two tabs on one library) stops instead of writing over it.
+  let written=browserStore?savedProject??'':'';
   function save(){const note=$('#sim-saved');queueMicrotask(kitCadChanged);recordPlan();keepImuSource();recordRobot();if(project.model)project.needsCad=false;
     try{const entry={id:project.setupId,name:project.setupName,data:snapshot()},i=project.setups.findIndex(s=>s.id===entry.id);if(i<0)project.setups.push(entry);else project.setups[i]=entry;
       if(webBuild&&entry.id===starterSlot)entry.data.demoBuild=webBuild;
       if(unreadable)throw Error('Autosave paused. The original project could not be read.');
       // A store can drop a write without throwing (a linked folder while it is being archived), so only what it holds counts as written.
-      const text=JSON.stringify(project);if(text!==written){robotStore.setItem(KEY,text);written=robotStore.getItem(KEY)===text?text:'';}
+      const text=JSON.stringify(project);if(text!==written){if(browserStore&&(robotStore.getItem(KEY)??'')!==written)throw Object.assign(Error('Another Torque tab changed the robots saved in this browser. Reload this tab to see them.'),{name:'TorqueOtherTab'});robotStore.setItem(KEY,text);written=robotStore.getItem(KEY)===text?text:'';}
       if(browserStore)window.TorqueStorageUI.projectError(null);
       if(note)delete note.dataset.folder;
       if(note&&fileSaveNotes.has(project.setupId)){const state=fileSaveNotes.get(project.setupId);note.textContent=state.message;note.classList.toggle('failed',state.failed);}
@@ -391,7 +392,7 @@ public class MyAuto implements DeckAutonomous {
           <span class="sim-mech-label">Gear train</span><div id="mech-gears"></div><button type="button" class="secondary" id="mech-gear-add">+ Add a gear pair</button></div></section>
         <div id="mech-parts"></div>
         
-        <p id="mech-empty" class="hint sim-mech-empty" hidden>${chassisOnly()?'Set up the chassis here, or import CAD in Setup → Robot.':'Add a mechanism or import CAD in Setup → Robot.'}</p>
+        <p id="mech-empty" class="hint sim-mech-empty" hidden>${chassisOnly()?'Set up the chassis here, or press Import CAD… in Setup → Robot.':'Press + Add mechanism under Your robot, or press Import CAD… in Setup → Robot.'}</p>
         <section id="mech-preloads"><h3>Preloads</h3><p class="hint">BIOBUZZ robots hold up to 4 pieces in total and start with up to 4 pollen.</p>
         <div class="start-xy"><div><label for="mech-cap-pollen">Pollen capacity</label><input id="mech-cap-pollen" type="number" min="0" max="4" step="1"></div><div><label for="mech-cap-nectar">Nectar capacity</label><input id="mech-cap-nectar" type="number" min="0" max="4" step="1"></div></div>
         <p id="mech-nectar-note" class="hint"></p>
@@ -1694,7 +1695,7 @@ public class MyAuto implements DeckAutonomous {
   }
   // The robot configuration as a file, for Export → TeleOp → Save to a file: its name once saved, or null when the save was cancelled.
   async function exportConfig(){const r=await api.simFile('export-save',{key:L().id,format:'config',text:exportText('config'),name:exportName('config'),keep:false});return r?.name||null;}
-  function exportName(format){return format==='config'?`${(project.setupName||'Deck').replace(/[^\w -]/g,'')||'Deck'} configuration.xml`:format==='onbot'?exportClass()+'Auto.java':format==='java'?exportClass()+'.java':format==='motionmodule'?'autonomous.py':(L().name.replace(/[^\w -]/g,'')||'route')+(format==='timed'?'.json':'.pp');}
+  function exportName(format){return format==='config'?`${(project.setupName||'Torque').replace(/[^\w -]/g,'')||'Torque'} configuration.xml`:format==='onbot'?exportClass()+'Auto.java':format==='java'?exportClass()+'.java':format==='motionmodule'?'autonomous.py':(L().name.replace(/[^\w -]/g,'')||'route')+(format==='timed'?'.json':'.pp');}
   async function autoExport(){
     if(!native||!project.export.keep||!L().route)return;
     for(const format of ['onbot','java','pp','timed','motionmodule']){try{const r=await api.simFile('export-update',{key:L().id,format,name:exportName(format),text:exportText(format),companion:companion(format),beside:beside(format)});if(r)status('#sim-export-status',`Updated ${r.name}.`);}catch(e){status('#sim-export-status',e.message);}}
@@ -2207,7 +2208,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const cadOffered=d=>d==='swerve'?'coaxSwerve':C.driveOffered(d)?d:null;
   function driveFromCad(){const found=project.model?.drivetrain;if(!found)return '';const key=cadOffered(found),name=C.drives[key||found]?.name||found;
     return !key?`Your CAD’s part names say ${name}, which Torque does not open.`:key===project.robot.drivetrain?`Your CAD’s part names say ${name}.`:`Your CAD’s part names look like ${name}. You chose ${C.drives[project.robot.drivetrain].name}.`;}
-  // A hub or Servo Power Module taken off (Setup → Hubs' −) takes its place on the chassis with it (DeckSensorPlace.pruneBoards).
+  // A hub taken off (Setup → Hubs' −) takes its place on the chassis with it (DeckSensorPlace.pruneBoards).
   function applyWiring(next){const focus=document.activeElement?.id,was=project.robot.wiring?.devices||{};project.robot=C.robot(SP().pruneBoards({...project.robot,wiring:next}),project.controller);
     const now=project.robot.wiring?.devices||{},moved=Object.keys({...was,...now}).filter(k=>(was[k]?.model||'')!==(now[k]?.model||''));if(moved.length)modelSpeeds(moved,was);
     save();robotPanel();mechanismsPanel();reload();if(focus&&document.activeElement?.id!==focus)document.getElementById(focus)?.focus();}
@@ -2268,7 +2269,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     project.robot=C.robot({...project.robot,wiring:W.setModel(project.robot.wiring,key,model)},project.controller);
     project.robot.wiring=W.changedActuators(project.robot.wiring,before,W.state(project).rows);
     save();robotPanel();mechanismsPanel();reload();}
-  // A new robot starts with its Control Hub alone: an Expansion Hub, a Servo Hub or a Servo Power Module is there once the
+  // A new robot starts with its Control Hub alone: an Expansion Hub or a Servo Hub is there once the
   // team adds it (+ Add to Chassis, or Setup → Hubs), so newSetup and the Starter Mecanum demo write expansion:false.
   // Setup → Configure says when the Control Hub's ports run out. A robot saved before that, whose Expansion Hub was never
   // written either way, still gets the one it always had, so its motors stay on the ports they were planned on.
@@ -2499,13 +2500,18 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // A read without the hub's name (USB before the Robot Controller app answers, or Wi-Fi without it) never claims the hub, nor decides a match that found no owner.
   const hubFull=read=>!!read?.deviceName&&!read.active?.guessed;
   const hubKeys=read=>{const name=typeof read?.deviceName==='string'?read.deviceName.trim():'';return [typeof read?.serial==='string'&&read.serial&&read.serial!=='(embedded)'?'s:'+read.serial:'',name&&name!=='FTC-robot'?'n:'+name:''].filter(k=>k&&k.length<=90);};
-  const hubOwner=keys=>!keys.length||keys.some(k=>(project.hubs||[]).includes(k))?null:project.setups.find(s=>s.id!==project.setupId&&s.data?.controller!=='motionmodule'&&keys.some(k=>Array.isArray(s.data?.hubs)&&s.data.hubs.includes(k)))||null;
+  // A team's hubs often share a name, so a serial some robot knows decides alone; the name counts only when no robot knows the serial.
+  const hubSeen=k=>(project.hubs||[]).includes(k)||project.setups.some(s=>Array.isArray(s.data?.hubs)&&s.data.hubs.includes(k));
+  const hubId=keys=>keys[0]?.startsWith('s:')?hubSeen(keys[0])?[keys[0]]:keys.slice(1):keys;
+  const hubOwner=all=>{const keys=hubId(all);return !keys.length||keys.some(k=>(project.hubs||[]).includes(k))?null:project.setups.find(s=>s.id!==project.setupId&&s.data?.controller!=='motionmodule'&&keys.some(k=>Array.isArray(s.data?.hubs)&&s.data.hubs.includes(k)))||null;};
   // Never switch under unsaved Configure edits (no dialog) or while something is using the robot.
   const hubSwitchHeld=()=>!!(configEditor?.edited?.()||hubRobotBusy()||tunerActive()||calLease||checking?.running||hubTest||autoBusy||chassisCal?.busy?.());
   // One robot per hub: the robot this read went into claims it, and every other robot lets it go.
   function hubOwn(read){const keys=hubKeys(read);if(!keys.length||!hubFull(read)||!(setupShown||calibrating)||hubMatch?.id!==setupRobot?.id||!hubMatch.own)return;
     const mine=[...keys,...(project.hubs||[]).filter(k=>!keys.includes(k))].slice(0,10);let changed=mine.join()!==(project.hubs||[]).join();project.hubs=mine;
-    for(const s of project.setups)if(s.id!==project.setupId&&Array.isArray(s.data?.hubs)&&s.data.hubs.some(k=>keys.includes(k))){s.data.hubs=s.data.hubs.filter(k=>!keys.includes(k));changed=true;}
+    // The name goes too, unless that robot has another hub's serial: then the name is that other hub's as well.
+    const ser=keys.find(k=>k.startsWith('s:')),gone=(k,hubs)=>keys.includes(k)&&(k===ser||!ser||!hubs.some(x=>x.startsWith('s:')&&x!==ser));
+    for(const s of project.setups)if(s.id!==project.setupId&&Array.isArray(s.data?.hubs)&&s.data.hubs.some(k=>gone(k,s.data.hubs))){const hubs=s.data.hubs;s.data.hubs=hubs.filter(k=>!gone(k,hubs));changed=true;}
     if(changed)save();}
   async function hubSwitch(){const h=hubKept;if(!h)return;
     if(h.connId===setupConn?.id&&!setupBusy&&!hubSwitchHeld())await hubOpen(h.to);
@@ -2648,8 +2654,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // One press that changes something on the robot, in its turn, then the robot read again. What must not happen unless the robot took it, such as closing a draft, goes at the end of task.
   // Throws what went wrong, in words for the student, and HUB_UNPLUGGED if the hub left meanwhile.
   async function setupDo(task){if(!setupConn)throw Error(HUB_UNPLUGGED);const gen=setupGen;setupPress++;setupRender();while(setupBusy)await setupIdle();setupPress--;if(gen!==setupGen||!setupConn){setupRender();throw Error(HUB_UNPLUGGED);}setupBusy=true;setupRender();
-    try{if(setupChecking)await setupChecking;if(gen!==setupGen)throw Error(HUB_UNPLUGGED);await task();}catch(e){if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();setupRender();throw e;}
-    if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();await setupRead_();if(gen!==setupGen)throw Error(HUB_UNPLUGGED);}
+    try{if(setupChecking)await setupChecking;if(gen!==setupGen)throw Error(HUB_UNPLUGGED);var out=await task();}catch(e){if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();setupRender();throw e;}
+    if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();await setupRead_();if(gen!==setupGen)throw Error(HUB_UNPLUGGED);return out;}
   // The same with what it is doing on the screen, and what went wrong too. Answers whether it happened.
   async function setupAct(doing,task){const gen=setupGen;setupNote(doing);try{await setupDo(()=>{setupNote(doing);return task();});return true;}catch(e){if(gen===setupGen)setupNote(e.message);return false;}}
   // ---- the robot's own configuration, built from its Setup (the names and ports Configure set, the hubs on its wiring), never typed
@@ -2694,8 +2700,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!await setupAct(`Putting “${to}” on the robot. The robot restarts…`,()=>api.robotLink('configure',{host:setupConn.host,name:to,xml,replace:!!same})))return;
     if(setupRead?.active?.name===to)return setupNote(`“${to}” is on the robot now, as its active configuration.`);await setupSwitch(to);}
   // Hubs with no Control Hub: this robot's own hubs, from its wiring (+ and − add or take one away), each said to be simulated.
-  function virtualHubsHtml(st){const W=window.DeckWiring,H=window.DeckHardware,w=st.wiring,esc=W.esc,locked=setupLocked(),room=kind=>kind==='spm'?H.MAX_SPM:H.MAX_CHAINED-(H.hubIds(w).length-1)+H.hubsOfKind(w.hubs,kind).length;
-    const step=(kind,name,dir,off)=>`<button type="button" class="secondary" id="rs-wire-${dir>0?'more':'less'}-${kind}" data-wire-hub-step="${kind}" data-step="${dir}" aria-label="${dir>0?'One more':'One fewer'}: ${name}"${off?` disabled title="${dir>0?'No room for another hub or module.':'There are none to remove.'}"`:''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${dir>0?'plus':'minus'}"/></svg></button>`;
+  function virtualHubsHtml(st){const W=window.DeckWiring,H=window.DeckHardware,w=st.wiring,esc=W.esc,locked=setupLocked(),room=kind=>H.MAX_CHAINED-(H.hubIds(w).length-1)+H.hubsOfKind(w.hubs,kind).length;
+    const step=(kind,name,dir,off)=>`<button type="button" class="secondary" id="rs-wire-${dir>0?'more':'less'}-${kind}" data-wire-hub-step="${kind}" data-step="${dir}" aria-label="${dir>0?'One more':'One fewer'}: ${name}"${off?` disabled title="${dir>0?'No room for another hub.':'There are none to remove.'}"`:''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${dir>0?'plus':'minus'}"/></svg></button>`;
     const card=(name,note,n,kind)=>`<div class="sim-wire-hub sim-wire-card"><b>${name}</b>${note?`<p class="hint">${note}</p>`:''}<div class="sim-wire-stepper${kind&&!locked?' rs-sample-stepper':''}">${kind&&!locked?step(kind,name,-1,n<=0):''}<output>${n}</output>${kind&&!locked?step(kind,name,1,n>=room(kind)):''}</div></div>`;
     const row=(name,sub)=>`<div class="rs-hub rs-hub-row"><div class="rs-hub-head"><b>${esc(name)}</b><span class="rs-pill sample">Simulated</span></div><div class="rs-hub-end"><span class="hint">${esc(sub)}</span></div></div>`;
     const ex=H.hubsOfKind(w.hubs,'expansion').length,sh=H.hubsOfKind(w.hubs,'servoHub').length;
@@ -2778,7 +2784,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Saved on the robot, the configuration's own note is the answer again: what Torque kept for it goes.
   // With the robot out of reach (unplugged, or this computer on another Wi-Fi network) nothing is written: the changes stay in
   // Configure until Save is pressed again with the robot connected.
-  const setupSave=async(name,xml)=>{if(!setupConn)throw Error('Torque is not connected to the robot, so nothing was written. Your changes are kept here. Join the robot’s Wi-Fi or plug in its USB-C cable, then press Save again.');await setupDo(()=>api.robotLink('configure',{host:setupConn.host,name,xml,replace:true}));if(setupRead?.files&&Object.hasOwn(setupRead.files,name))setupRead.files[name]=xml;cablesSaved(name);save();liveDebug?.warm(90000,10000);};
+  const setupSave=async(name,xml)=>{if(!setupConn)throw Error('Torque is not connected to the robot, so nothing was written. Your changes are kept here. Join the robot’s Wi-Fi or plug in its USB-C cable, then press Save again.');// Whatever stopped it, the changes stay in Configure, and the message says so.
+    const out=await setupDo(()=>api.robotLink('configure',{host:setupConn.host,name,xml,replace:true})).catch(e=>{throw /changes are (still|kept) here/i.test(e.message)?e:Error(`${e.message} Your changes are still here. Press Save again once Torque is connected to the robot.`);});if(setupRead?.files&&Object.hasOwn(setupRead.files,name))setupRead.files[name]=xml;cablesSaved(name);save();liveDebug?.warm(90000,10000);return out;};
   // Configure's checks (ui/sim-config-editor.js), all through Torque Debug: a motor at the power beside its Check
   // (ui/motor-check.js: current and encoders), a servo to either end of its PWM range, and live readings of digital, analog and
   // IMU devices. Off with no robot, and while Torque is busy with the robot. Torque Debug starts by itself on Setup only over
@@ -2863,8 +2870,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(abs)w=W.setChassisEncoder(w,abs,at,name);
     else if(row.role==='sensor')w=W.assignSensor(w,row.id,`${at}|${name}`);
     else for(const r of moving){deviceName(r.key,name);w=W.setPort(w,r.key,at,r.family);}
+    // The port it was on before (another port of this configuration) no longer has it, and the student is told which.
+    const place=(h2,p2)=>window.DeckHardware.portLabel(d.family==='i2c'?{hub:h2,bus:p2}:{hub:h2,port:p2},d.family==='i2c'?'i2c':d.family,project.robot.wiring),left=row&&row.wired&&row.hub&&!(row.hub===hub&&portOf(row)===port)?place(row.hub,portOf(row)):'';
     applyWiring(w);configFollow();
-    const label=abs?W.moduleLabel(abs):row.label;return `${label} is “${name}” on ${window.DeckHardware.portLabel(d.family==='i2c'?{hub,bus:port}:{hub,port},d.family==='i2c'?'i2c':d.family,project.robot.wiring)}.`;}
+    const label=abs?W.moduleLabel(abs):row.label;return `${label} is “${name}” on ${place(hub,port)}.${left?` ${left} is no longer the ${label.charAt(0).toLowerCase()+label.slice(1)}.`:''}`;}
   // What reads through a motor port's encoder input: the motor's own encoder (key ''), an odometry pod or an encoder sensor.
   // A pod there is read by the motor's name, so it takes that name; one taken off gets its own name back.
   function encoderOff(w,r,st){const W=window.DeckWiring;if(r.role==='sensor')return W.setSensorPort(w,r.id,'');
@@ -3822,10 +3831,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       rename=false;
     }
     // The copy gets its own field ids, so it never updates the original's kept export file.
-    const data=JSON.parse(JSON.stringify(source.data));delete data.tuningId;for(const l of data.layouts||[]){const old=l.id;l.id=newId();if(data.active===old)data.active=l.id;}if(data.export)data.export.keep=false;
+    const data=JSON.parse(JSON.stringify(source.data));delete data.tuningId;delete data.hubs;for(const l of data.layouts||[]){const old=l.id;l.id=newId();if(data.active===old)data.active=l.id;}if(data.export)data.export.keep=false;
     const entry={id:newId(),name,data};data.setupId=entry.id;data.setupName=name;project.setups.splice(project.setups.indexOf(source)+1,0,entry);
-    // A demo's copy is a robot of your own: everything on it can be changed (its CAD is made when the copy opens).
-    await switchSetup(entry.id);if(project.setupId!==entry.id)return;if(builtin(id)){customRobot();setupSteps();}status('#start-status',`Cloned “${source.name}”. You are editing the copy; the original is unchanged.`);if(rename)renameSetup();return entry.id;
+    // A demo's copy is made a robot of your own before its CAD loads, so a reload in the meantime never leaves it locked as the kit.
+    const opening=switchSetup(entry.id);if(builtin(id)&&project.setupId===entry.id){customRobot();setupSteps();}await opening;if(project.setupId!==entry.id)return;status('#start-status',`Cloned “${source.name}”. You are editing the copy; the original is unchanged.`);if(rename)renameSetup();return entry.id;
   }
   function deleteSetup(id){
     if(project.setups.length<2||builtin(id))return;if(id!==project.setupId){project.setups=project.setups.filter(s=>s.id!==id);save();setupPanel();return;}
@@ -3844,12 +3853,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     await switchLayout(project.active);refreshAll();return true;
   }
   // A temporary session on the website offers a robot folder once its new robot is named (web/startup.js).
-  async function addSetup(){if(await newSetup()&&!window.TorqueWorkspace){await renameSetup();if(window.TorqueTemporary)void window.TorqueSavePrompt?.({once:true});}}
+  async function addSetup(){if(await newSetup()&&!window.TorqueWorkspace){await renameSetup('Name the new robot','Save name');if(window.TorqueTemporary)void window.TorqueSavePrompt?.({once:true});}}
   $('#sim-setup-new').onclick=addSetup;
-  async function renameSetup(){
+  async function renameSetup(title='Rename robot',button='Rename'){
     if(api.web){
       const id=project.setupId;
-      const name=await askSetupName('Rename robot','Rename',project.setupName,id);
+      const name=await askSetupName(title,button,project.setupName,id);
       if(name&&project.setupId===id&&project.setupName!==name){project.setupName=name;save();setupPanel();}
       return;
     }
@@ -3893,9 +3902,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The robot's pages are in Setup's view and its measurements in Calibrate's: changes there save the same way.
   for(const view of [root,setupRoot,calRoot].filter(Boolean))for(const type of ['input','change','click','pointerup','keyup','drop'])view.addEventListener(type,autosave,true);
   // Typed values commit when their box loses focus, so closing or suspending the app commits the box being edited first.
-  const saveNow=()=>{if([root,setupRoot,calRoot].some(v=>v?.contains(document.activeElement)))document.activeElement.blur?.();clearTimeout(autosaveTimer);keepPlace();save();};
+  // An unreadable project can never save here, so it holds nothing a reload would lose (null): Update and a folder move go ahead.
+  const saveNow=()=>{if([root,setupRoot,calRoot].some(v=>v?.contains(document.activeElement)))document.activeElement.blur?.();clearTimeout(autosaveTimer);keepPlace();return unreadable?null:save();};
   addEventListener('pagehide',saveNow);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveNow();});
-  // The website saves now before it moves this session into a robot folder (web/startup.js).
+  // The website saves now before it moves this session into a robot folder or reloads (web/startup.js, web/offline.js); false means
+  // the save was refused (another tab's newer save, full storage) and its note shows, so they stop instead of losing the edit.
   if(api.web)window.TorqueSaveNow=saveNow;
 
   // ------------------------------------------------------------------ views
@@ -4317,7 +4328,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Each fact once: where it is and which part it is are in the boxes and the line under them; this says how it went.
   function boardWords(key,{sure,why='',point=false,clicked=false}){const P=SP(),p=P.of(project.robot)[key],K=P.specOf(p);
     const faced=`its ${K.a.word} facing ${P.cubeName(p.a)}${K.b.hidden?'':` and its ${K.b.word} facing ${P.cubeName(p.b)}`}`;
-    // A board with no IMU (a Servo Hub, a Servo Power Module, a camera) has no facing to pick.
+    // A board with no IMU (a Servo Hub, a camera) has no facing to pick.
     return `${point||clicked?'Placed it where you clicked':'Found it in your CAD'}${sure?`, with ${faced}`:''}.${sure?'':why?` ${why}`:p?.board&&!K.faces?'':' Pick which way it faces below.'}`;}
   // ---- Find … in the CAD, one item at a time ----
   // A board (key: 'imu', 'pinpoint' or 'otos') by its part's name or part number (joints.sensorsFromCad): the Control Hub, or
@@ -4335,7 +4346,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const patch=located?.patch||{...fromBoxAt(f,kind,fc.a,fc.b),from:'cad',part:f.name};if(key==='imu')patch.kind=kind;
     project.robot=C.robot(P.place(project.robot,key,patch),project.controller);
     return sayFor(key,boardWords(key,{sure:!!located?.got.sure,why:located?.got.why||''}));}
-  // A board other than the IMU's (a hub, a Servo Power Module, a camera…) by its part's name: one of its kind, or for an
+  // A board other than the IMU's (a hub, a camera…) by its part's name: one of its kind, or for an
   // Expansion Hub any hub-shaped board, that no other item has (the Control Hub's is the Control Hub's). Kept at its middle.
   // auto: Torque looking by itself, which leaves a board the team typed or clicked.
   function findOtherBoard(key,{auto=false}={}){const P=SP(),now=P.of(project.robot)[key],title=key==='control'?'Control Hub':P.boardTitle(project.robot,key),name=key==='control'?'Control Hub':P.BOARD_OF[now.kind]?.name||title;
@@ -4572,7 +4583,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const KIT_PART={imu:'hub',control:'hub',pinpoint:'pinpoint'};
   function hoverSensor(hit){const key=wheelPlacing.slice(6),b=hit?joints.partBoxAt(hit):null;mechPreview?.hoverMark?.(b?new Set(b.leaves):null);mechPreview?.kitMark?.(hit?.kit?[hit.kit.uuid]:null,'hover');
     const t=(b&&!hit?.kit?takenBy(wheelPlacing,'board',(b.lo[0]+b.hi[0])/2,(b.lo[1]+b.hi[1])/2):null)||(hit?ownerOf(wheelPlacing,b?.leaves||[],hit.kit?.uuid):null);if(t)return status('#mech-model-help',`That is the ${t.title}’s part.`);
-    // A board the kit has no part for (an Expansion Hub, a Servo Power Module…) is placed at the point clicked, as placeSensor does.
+    // A board the kit has no part for (an Expansion Hub, a Servo Hub…) is placed at the point clicked, as placeSensor does.
     const kitOwn=hit?.kit&&!(key==='imu'&&SP().of(project.robot).imu.kind!=='controlHub')&&KIT_PART[key],point=hit&&[hit.x,hit.y].every(Number.isFinite);
     status('#mech-model-help',hit?.kit&&kitOwn?`${wheelLabel(wheelPlacing)}: click to take the kit’s ${hit.kit.name||'part'}.`:b&&!hit?.kit?`${wheelLabel(wheelPlacing)}: click to take “${b.name}”.`:point?`${wheelLabel(wheelPlacing)}: click to place it here.`:`Click the ${wheelLabel(wheelPlacing)} on the model.`);}
   function placeSensor(hit){const key=wheelPlacing.slice(6),P=SP(),now=P.of(project.robot)[key],label=wheelLabel(wheelPlacing),kit=kitPreset();hovered=null;
@@ -4632,18 +4643,17 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const chassisKinds=()=>{const P=SP();return [...P.BOARDS.map(b=>({id:b.kind,group:b.group,name:b.name,blurb:b.blurb,art:b.photo,board:true})),...CHASSIS_KINDS];};
   function chassisKindsHtml(art){const P=SP(),all=chassisKinds();return P.BOARD_GROUPS.map(([g,label])=>{const list=all.filter(k=>k.group===g);if(!list.length)return '';
     return `<section class="sim-add-group"><h4 class="sim-setup-group">${escText(label||'Hubs')}</h4>${list.map(k=>`<button type="button" class="sim-pick-card" data-add-kind="${k.id}">${art(k.art)}<b>${escText(k.name)}</b><small>${escText(k.blurb)}</small></button>`).join('')}</section>`;}).join('');}
-  // A board added from + Add to Chassis: a hub or a Servo Power Module in Setup → Hubs' own record (robot.wiring.hubs),
+  // A board added from + Add to Chassis: a hub in Setup → Hubs' own record (robot.wiring.hubs),
   // any other in its own (DeckSensorPlace.addBoard). Its item opens. Past the limit nothing is added: returns what to say.
   function addChassisBoard(kind){const P=SP(),W=window.DeckWiring,H=window.DeckHardware,b=P.BOARD_OF[kind];if(!b)return '';let r=project.robot;const w=H.wiringOf(r),before=new Set(P.boardIds(r));
     if(b.from==='hub'){if(H.hubIds(w).length-1>=H.MAX_CHAINED)return `A Control Hub takes ${H.MAX_CHAINED} more hubs at most, and this robot has them all.`;r={...r,wiring:W.setHubCount(r.wiring,b.hub,H.hubsOfKind(w.hubs,b.hub).length+1)};}
-    else if(b.from==='spm'){const n=w.hubs.spm||0;if(n>=H.MAX_SPM)return `Torque takes ${H.MAX_SPM} Servo Power Modules at most, and this robot has them all.`;r={...r,wiring:W.setSpmCount(r.wiring,n+1)};}
     else{const got=P.addBoard(r,kind);if(!got.id)return `Torque takes ${b.max} of these at most, and this robot has them all.`;r=got.robot;}
     project.robot=C.robot(P.pruneBoards(r),project.controller);const id=P.boardIds(project.robot).find(x=>!before.has(x));
     if(id){garagePick='chassis:'+id;sayFor(P.boardKey(project.robot,id),'Added to the chassis. Press Click it on the model to place it, or type where it is.');}save();robotPanel();mechanismsPanel();reload();return '';}
-  // A board taken off the chassis (its item's Delete): a hub's or a Servo Power Module's devices lose their port or power and
-  // the ones after it move down with theirs (DeckWiring.removeHub, removeSpm); each keeps its own place (renameBoards).
-  function removeChassisBoard(id,title){const W=window.DeckWiring,P=SP(),H=window.DeckHardware,kind=P.boardKind(id),heldImu=P.boardKey(project.robot,id)==='imu';let r=project.robot,moved=null;
-    if(H.hubKind(id)){const o=W.removeHub(r.wiring,id);moved=o.moved;r={...r,wiring:o.wiring};}else if(kind==='spm'){const o=W.removeSpm(r.wiring,+id.slice(3));moved=o.moved;r={...r,wiring:o.wiring};}
+  // A board taken off the chassis (its item's Delete): a hub's devices lose their port and
+  // the ones after it move down with theirs (DeckWiring.removeHub); each keeps its own place (renameBoards).
+  function removeChassisBoard(id,title){const W=window.DeckWiring,P=SP(),H=window.DeckHardware,heldImu=P.boardKey(project.robot,id)==='imu';let r=project.robot,moved=null;
+    if(H.hubKind(id)){const o=W.removeHub(r.wiring,id);moved=o.moved;r={...r,wiring:o.wiring};}
     r=moved?P.renameBoards(r,moved):P.removeBoard(r,id);
     // The board that held the robot's IMU is gone, so the IMU is the Control Hub's again, where the Control Hub's item has it.
     if(heldImu){const c=P.of(r).control,chip=P.chipOffset({kind:'controlHub',a:c.a,b:c.b});r=P.place(r,'imu',{kind:'controlHub',x:null,y:null,z:null,from:null,part:null,q:null,off:null});
@@ -4933,7 +4943,7 @@ r.sensorPlace=sp;
       drawCard(box,html);}
     {const box=$('#mech-drive-ports'),rows=ftc?st.rows.filter(r=>['drive','steer'].includes(r.role)):C.modulesOf(project.robot.drivetrain).map(({key,name})=>({key,label:name,role:'drive'})),sense=ftc?st.rows.filter(r=>['pod','pinpoint','otos'].includes(r.role)):[],opts=itemOpts();
       // The wheels and modules, then what tells the robot where it is: each a part of the chassis, opened from its own item under Chassis.
-      // The boards (each hub, Servo Power Module and other board but the Control Hub) sit between them.
+      // The boards (each hub and other board but the Control Hub) sit between them.
       const html=W.chassisHtml(rows,st||{project},opts)+(ftc&&rows.length?W.boardsHtml(st,opts)+W.senseHtml(sense,st,opts):'');box.hidden=!html;drawCard(box,html);drivePicker();
       // Chassis itself: under Wheel RPM, the button that finds every wheel, and how Torque names them.
       // Two items on one part, listed once at the top of Chassis.
@@ -5085,8 +5095,8 @@ r.sensorPlace=sp;
   // rails or axle found, and what the CAD's shapes show is set too (a plate swinging down on a servo makes an intake a
   // ramp or a kicker, whatever its name says). The rest of the CAD's moving parts come with them.
   // The position sensor the CAD shows (a goBILDA Pinpoint and its two pods) is set in Robot controller, and every board it
-  // shows that the chassis does not have yet is added (DeckWiring.boardsFromCad): each Expansion Hub, Servo Hub and Servo
-  // Power Module, camera, IMU board, OctoQuad and driver, one for each copy in the CAD, so Lunala's two REV Servo Hubs are
+  // shows that the chassis does not have yet is added (DeckWiring.boardsFromCad): each Expansion Hub, Servo Hub,
+  // camera, IMU board, OctoQuad and driver, one for each copy in the CAD, so Lunala's two REV Servo Hubs are
   // two. None is taken off. Its other sensors (a break beam, an absolute encoder) are listed with the mechanism they sit in,
   // for the team to put on a port. Returns what it found, as short phrases.
   function sensorsFromCad(){
@@ -5349,7 +5359,7 @@ r.sensorPlace=sp;
   function garageItems(){const m=project.mechanisms,items=[],add=(key,title,icon,el,extra={})=>{if(el&&!el.hidden)items.push({key,title,icon,el,...extra});};
     add('chassis','Chassis','chassis',$('#mech-drive'));
     // The chassis's own parts under it, in this order: each wheel or swerve module, the robot controller (always there),
-    // each Expansion Hub, Servo Hub, Servo Power Module and other board (DeckSensorPlace.boardIds), then what tells it where
+    // each Expansion Hub, Servo Hub and other board (DeckSensorPlace.boardIds), then what tells it where
     // it is (odometry, a Pinpoint, an OTOS) last. Boards and odometry are added with + Add to Chassis.
     $('#mech-controller').toggleAttribute('data-unset',!project.controllerSet);const ctlOn=!$('#mech-drive').hidden,addController=()=>{if(!ctlOn||items.some(i=>i.key==='chassis:controller'))return;const picked=project.controllerSet,motion=project.controller==='motionmodule';
       add('chassis:controller',!picked?'Robot controller':motion?'MotionModule':'Control Hub',motion?'board':'hub',$('#mech-controller'),{parent:'chassis',tint:'part',line:()=>!picked?'Pick Control Hub or MotionModule':''});};
@@ -5428,7 +5438,7 @@ r.sensorPlace=sp;
     const fam=top(prev);if(fam==='chassis'&&project.controller==='motionmodule')return '';if(item&&top(item)===fam)return '';if((project.railFolded||[]).includes(fam))return '';
     const open=garagePick===fam||items.some(i=>i.key===garagePick&&i.parent===fam);if(fam!=='chassis'&&!(fam.startsWith('kin:')&&open))return '';
     const name=items.find(i=>i.key===fam)?.title||'it',adding=mechList?.adding?.();
-    return `<button type="button" class="sim-tile sim-tile-sub sim-tile-add" data-garage-add="${escText(fam)}" aria-pressed="${fam==='chassis'?String(garagePick==='chassis'&&chassisAdding):String(adding===fam.slice(4))}"><span class="sim-tile-text"><b>+ Add to ${escText(name)}</b><small>${fam==='chassis'?'Hubs, power modules, odometry, cameras and other boards':'A mechanism that rides on it'}</small></span></button>`;}
+    return `<button type="button" class="sim-tile sim-tile-sub sim-tile-add" data-garage-add="${escText(fam)}" aria-pressed="${fam==='chassis'?String(garagePick==='chassis'&&chassisAdding):String(adding===fam.slice(4))}"><span class="sim-tile-text"><b>+ Add to ${escText(name)}</b><small>${fam==='chassis'?'Hubs, odometry, cameras and other boards':'A mechanism that rides on it'}</small></span></button>`;}
   // How finished each part is, as its tile's colour: done (green) when everything on it is set; warn (yellow) when
   // something is left that the simulation does without (a port not picked yet, a wheel not placed, the robot controller
   // not picked); bad (red) when something must be fixed (a value marked red, two devices on one port). Chassis is the
@@ -6040,9 +6050,9 @@ r.sensorPlace=sp;
   function calSelect(key,section=null){const was=calTop;
     const requested=key==='imucal'?'chassis':key==='calibrate'?calTab:key;
     const next=section||(Object.hasOwn(robotSections,requested)?requested:null);
-    if(was==='imucal'&&next!==robotSection)imuCal?.stop();
+    if(was==='imucal'&&next!==robotSection)imuCal?.stop('Chassis tuning was closed while it ran. Run it again.');
     robotSection=next;
-    if(was==='imucal'&&$('#cal-hardware-tests:not([hidden])'))hardwareTests?.stop();
+    if(was==='imucal'&&$('#cal-hardware-tests:not([hidden])'))hardwareTests?.stop('You left this page while recording. Start again.');
     if(key==='camera')camPicked=camPicked||!camHere();
     if(['camera','calibrate','imucal','fieldcam'].includes(key))calTop=key;
     else{calTop='calibrate';calTab=key==='mechanisms'?'mechanisms':'electronics';}
@@ -6081,6 +6091,7 @@ r.sensorPlace=sp;
   // each run with its own Run button.
   const swervePerStep=()=>{if(!swerveHere())return false;try{const f=window.DeckWiring?.swerveFeedback?.(project);return !!f&&f.family==='swerve'&&!f.modules.some(m=>m.steer?.kind==='servo');}catch{return true;}};
   const manualImuPath=()=>'Calibrate → Robot → Chassis tuning';
+  const imuFirst=()=>`Tune the IMU first in ${manualImuPath()}. The autonomous turns by what it finds.`;
   const RUN_PHASES={checks:'IMU at rest',wheels:'Motor and encoder response',hub:'Drive directions and IMU orientation',moves:'Forward, reverse, and sideways motion',turn:'Turn tuning',xy:'Drive encoder speed and balance',devices:'Installed sensor readings',odometry:'Odometry',results:'Results'};
   const gradeText={testing:'turning now',free:'turned',stiff:'turned',bad:'turned',dead:'movement unconfirmed'};
   let tuneRun={phase:null,wheels:{}};
@@ -6200,7 +6211,7 @@ r.sensorPlace=sp;
     $('[data-hardware-run-plan]').hidden=!chassis;runPaint();
     $('[data-hardware-manual]').hidden=!robot||chassis||measurements||swerve;
     if(!measurements)window.DeckCalibrationProcedures?.close();
-    if(!measurements)hardwareTests?.stop();
+    if(!measurements)hardwareTests?.stop('You left this page while recording. Start again.');
     $('#cal-marked').hidden=!measurements;markedCal?.shown(measurements);
     if(!camera)cameraLine?.hide();
     if(!chassis)imuCal?.shown(false);
@@ -6300,7 +6311,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     ch.pods={...ch.pods,[key]:pod};delete ch.moves;calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));}
   // Setup's copy of the Control Hub IMU's way round (robot.odometry.imu.reversed), which Simulate and every export read.
   function imuReversedSet(on){const o={...project.robot.odometry},im={...o.imu};if(on)im.reversed=true;else delete im.reversed;if(Object.keys(im).length)o.imu=im;else delete o.imu;project.robot=C.robot({...project.robot,odometry:o},project.controller);save();}
-  linksCal=window.DeckLinks&&calRoot?window.DeckLinks.create({box:$('#cal-links'),debug:{running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},latest:()=>liveDebug?.latest()||{},found:()=>liveDebug?.found?.()||[],state:()=>({...(liveDebug?.state?.()||{}),problem:calAutoText})},
+  linksCal=window.DeckLinks&&calRoot?window.DeckLinks.create({box:$('#cal-links'),debug:{running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},latest:()=>liveDebug?.latest()||{},found:()=>liveDebug?.found?.()||[],state:()=>({...(liveDebug?.state?.()||{}),problem:calAutoText})},
     targetKey:calTargetKey,blocked:()=>!!calLease,
     evidence:()=>liveDebug?.running()&&tuningFrameTarget===calTargetKey()&&performance.now()-tuningFrameAt<1500?{...liveDebug.latest(),values:liveDebug.values()}:null,
     encoder:name=>encoderNote(name),setCable:(name,on)=>sampleOn()?'':setCable(name,on),simLinks:()=>simLinks(),
@@ -6452,8 +6463,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     route:()=>{const l=L(),r=l.route;let actions=0;try{actions=r?exporter.actions(r).length:0;}catch{}
       return {name:l.name,paths:l.pins.length,actions,seconds:routeEstimate()?.time??null,stamp:routeStamp(r),problem:!r||r.unclear?.length?noRoute():'',report:lastReport&&project.practice.mode!=='teleop'?{title:lastReport.title,level:lastReport.level}:null};},
     supported:()=>{if(project.controller==='motionmodule')return '';
-      if(chassisCal?.needsImu?.())return `Tune the IMU first in ${manualImuPath()}. The autonomous turns by what it finds.`;
       try{window.DeckSimFtc.hardware(project.robot,project.sensors.localization,swerveNow());return '';}catch(e){return e.message;}},
+    // Only Send waits for IMU tuning (f74f6fe): the code can still be saved, copied, renamed and exported as OnBot Java.
+    sendBlock:()=>chassisCal?.needsImu?.()?imuFirst():'',
     name:{get:()=>L().autoName||'',set:v=>{const l=L();if(v)l.autoName=v;else delete l.autoName;save();}},
     // Make this a Field camera run: Calibrate → Field camera compares this route's run with its plan from Simulate.
     fieldCamera:{get:()=>!!L().fieldCamera,set:v=>{const l=L();if(v)l.fieldCamera=true;else delete l.fieldCamera;save();}},
@@ -6521,7 +6533,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // only the simulated robot's records (sampleCal, as Electronics does), never this setup's own.
   function startUse(){
     if(calLease||debugBusy()||tunerActive()||linksCal?.busy()||chassisCal?.busy?.())return false;
-    const lease=()=>{if(calLease===lease)calLease=null;};calLease=lease;return lease;
+    const lease=()=>{if(calLease===lease)calLease=null;};calLease=lease;
+    // A check holds Torque Debug as a student's: a robot read asked for meanwhile waits instead of ending the session mid-check.
+    liveDebug?.claim?.();return lease;
   }
   if(window.DeckFieldAuto){
     const autoSim=calDemo,autoTarget=()=>autoSim()?sampleProject():project;

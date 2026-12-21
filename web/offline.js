@@ -6,31 +6,55 @@ let refreshing,stale=false,updating=false,controlled=!!navigator.serviceWorker?.
 
 // Save, then reload into the build now in control. A failed save keeps this
 // tab and its Update button so nothing is lost.
-// Tabs share one saved copy and the last save wins. Each tab saves as its page goes away (pagehide in ui/simulation.js), not when
-// reload() is called, so the order isn't ours to pick: a tab with nothing new writes nothing, and that keeps the pressed tab's edit.
-async function reload(pressed=true){
+// Tabs share one saved copy. Each tab saves its last edit here: a tab with nothing new writes nothing, and one that would write
+// over another tab's newer save in browser storage stops instead (ui/simulation.js).
+async function reload(){
   updating=true;render();
   try{
-    document.activeElement?.blur?.();
-    // shortcut: waits out Setup's 300 ms autosave (ui/simulation.js); expose its saveNow if that delay grows.
-    if(pressed)await new Promise(resolve=>setTimeout(resolve,400));
+    // Commits a typed box and Setup's 300 ms autosave (ui/simulation.js), so the flush below takes them. A refused save
+    // keeps this tab and its note about saving, as a failed flush does.
+    if(window.TorqueSaveNow?.()===false)throw Error('Not saved');
     while(window.TorqueWorkspace?.dirty)await window.TorqueWorkspace.flush();
     // Stops Torque Debug and closes Drive's Driver Station, so the robot is stopped before the page goes.
     await window.TorqueLeaving?.();
     await window.TorqueUsb?.release();
-    location.reload();
+    go();
   }catch{
     stale=true;updating=false;render();
   }
 }
-// Every tab reloads itself once the new worker takes control, except a temporary session
-// or a tab using a robot that another tab updated: it keeps its button until its student chooses.
+// Every tab reloads itself once the new worker takes control, except a temporary session, a tab using a robot
+// or one with unsaved changes when another tab updated: it keeps its button until its student chooses.
+// A page loaded without a worker (Ctrl+Shift+R) that asked for the takeover still reloads on it.
 function changed(){
   const update=controlled;
   controlled=true;
-  if(!update)return;
-  if((window.TorqueTemporary||window.TorqueRobotBusy?.())&&!updating){stale=true;render();}
-  else void reload(updating);
+  if(!update&&!updating)return;
+  clearTimeout(takeover);
+  // A tab whose changes aren't saved (its save error shows, web/startup.js) keeps them until its student chooses too.
+  const unsaved=document.querySelector('#web-save-error')?.hidden===false;
+  if((window.TorqueTemporary||window.TorqueRobotBusy?.()||unsaved)&&!updating){stale=true;render();}
+  else void reload();
+}
+// Torque's own reload: the student already chose it, so a temporary session doesn't ask again (web/startup.js).
+function go(){
+  window.TorqueReloading=true;
+  location.reload();
+}
+// A takeover sends no reply when it works. If it never reaches this tab, reload after 60 s as web/refresh.js waits: through
+// reload(), which saves and stops the robot first, and never while a robot is driven or Torque Debug runs.
+let takeover;
+function late(){
+  if(!window.TorqueRobotBusy?.())return void reload();
+  stale=true;updating=false;render();
+  window.toast?.('A new version of Torque is ready. Stop the robot, then select Update in the bar to use it.');
+}
+function ask(worker,failed){
+  updating=true;render();
+  const {port1,port2}=new MessageChannel();
+  takeover=setTimeout(late,60000);
+  port1.onmessage=()=>{clearTimeout(takeover);port1.close();failed();};
+  try{worker.postMessage('torque-update',[port2]);}catch{port1.onmessage();}
 }
 async function update(){
   if(updating)return;
@@ -41,22 +65,16 @@ async function update(){
   }
   const worker=registration?.waiting;
   if(!worker)return void reload();
-  updating=true;render();
-  const {port1,port2}=new MessageChannel();
   // On success controllerchange reloads every tab; a reply means it failed.
-  port1.onmessage=()=>{port1.close();updating=false;render();};
-  try{worker.postMessage('torque-update',[port2]);}catch{port1.onmessage();}
+  ask(worker,()=>{updating=false;render();});
 }
 
 // A reload Torque starts itself (the folder prompt, web/startup.js) takes a waiting build with it, as Update does: its
 // takeover reloads this tab (changed()), and a failed one reloads it here on the old build.
 function reloadInto(){
   const worker=registration?.waiting;
-  if(!worker||updating)return location.reload();
-  updating=true;render();
-  const {port1,port2}=new MessageChannel();
-  port1.onmessage=()=>{port1.close();location.reload();};
-  try{worker.postMessage('torque-update',[port2]);}catch{location.reload();}
+  if(!worker||updating)return go();
+  ask(worker,go);
 }
 
 function watch(){

@@ -290,7 +290,8 @@ test('Demo uses virtual pose to show signed readings and saves separately',async
   const p=project('optical'),listeners=new Set();
   let pose={x:70,y:70,heading:33},time=performance.now();
   const clock={async wait(ms){
-    const n=Math.ceil(ms/20);
+    // The demo stamps its first frame with performance.now(); a busy machine must not leave this clock behind it.
+    time=Math.max(time,performance.now());const n=Math.ceil(ms/20);
     for(let i=0;i<n;i++){time+=20;for(const f of listeners)f({t:time});}
   }};
   const demo={pose:()=>pose,place:p=>pose=p};

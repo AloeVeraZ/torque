@@ -378,12 +378,30 @@ test('chassis opens its eight checks and the main button always runs the full co
   click('[data-fca-rerun]',{fcaRerun:'checks'});await new Promise(r=>setImmediate(r));
   assert.deepEqual(calls,[['imu-still']]);
   blocked='Wait for fresh Torque Debug readings.';pane.refresh();
-  assert.match(box.innerHTML,/data-fca="start" disabled/);
-  assert.equal((box.innerHTML.match(/<div class="notice warn cal-wait"[^>]*><p>Wait for fresh Torque Debug readings\.<\/p><\/div>/g)||[]).length,1,'why Run All and the reruns are off: once, in the full-size block');
-  click('[data-fca]',{fca:'start'});await new Promise(r=>setImmediate(r));
-  assert.equal(calls.length,1,'readiness is checked again at launch');
+  // Only the moving checks are held: Run All still runs what does not move the robot, and says why the rest were skipped.
+  assert.doesNotMatch(box.innerHTML,/data-fca="start" disabled/);
+  assert.equal((box.innerHTML.match(/<div class="notice warn cal-wait"[^>]*><p>Wait for fresh Torque Debug readings\.<\/p><\/div>/g)||[]).length,1,'why the moving reruns are off: once, in the full-size block');
+  click('[data-fca]',{fca:'start'});for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));
+  assert.deepEqual(calls[1],['imu-still'],'the IMU still runs');assert.match(box.innerHTML,/skipped: Wait for fresh Torque Debug readings/);
   blocked='';pane.refresh();click('[data-fca]',{fca:'start'});await new Promise(r=>setImmediate(r));
-  assert.deepEqual(calls[1],imu.CHECKS.map(c=>c.id),'a single-phase rerun does not narrow the next full run');
+  assert.deepEqual(calls[2],imu.CHECKS.map(c=>c.id),'a single-phase rerun does not narrow the next full run');
+});
+
+test('while only moving is held, the IMU-still check still runs and its real result is reported',async t=>{
+  const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
+  const imu=require('../ui/imu-drive-cal.js'),previous=globalThis.DeckImuDriveCal,ran=[];
+  const manifest={motors:NAMES,i2c:[{n:'imu',k:'imu'}],chassisPulse:true};
+  globalThis.DeckImuDriveCal={...imu,createRun:o=>({stop(){},go:async()=>({ok:true,general:true,partial:true,checks:o.checks,checkResults:{'imu-still':'completed'}})})};
+  A.host({robotConnected:()=>true,simulationSelected:()=>false,drivetrain:()=>'mecanum',chassis:()=>({names:NAMES,guess:GUESS,imu:'imu'}),
+    checkReadiness:()=>({motion:'Wait for fresh Torque Debug readings.'}),startUse:()=>()=>{},
+    debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send:line=>assert.equal(line,'X')},
+    runHardwareTest:async id=>{ran.push(id);return {outcome:'completed',lines:['Still.']};}});
+  const pane=A.create({box,mode:'imu'});
+  t.after(()=>{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=previous;});
+  pane.shown(true);
+  const r=await pane.start({checks:['imu-still'],tests:['imu-still'],all:true});
+  assert.deepEqual(ran,['imu-still'],'the check that does not move runs');
+  assert.deepEqual(r.tests.map(x=>[x.id,x.outcome]),[['imu-still','completed']]);assert.notEqual(r.stopped,true);
 });
 
 test('the list and Run All follow the sensors in the configuration',async t=>{
@@ -541,11 +559,12 @@ test('the individual hardware tests run after the run’s checks, in order, unde
   try{
     pane.shown(true);
     const r=await pane.start({checks:[],tests:['power','relative-turn','odometry-line']});
-    assert.equal(r.ok,false);assert.deepEqual(calls,['power','relative-turn']);assert.equal(lease,false);
-    assert.deepEqual(r.tests.map(t=>t.outcome),['completed','missed','blocked']);
-    assert.match(r.text,/Relative turns/);assert.match(r.tests[2].problem,/chassis fault/);
+    // A missed result without blocksDrive is advice: the next check still runs. Only blocksDrive (a drive fault, a cut-short or unsettled move) holds them.
+    assert.equal(r.ok,false);assert.deepEqual(calls,['power','relative-turn','odometry-line']);assert.equal(lease,false);
+    assert.deepEqual(r.tests.map(t=>t.outcome),['completed','missed','skipped']);
+    assert.match(r.text,/Relative turns/);
     const rows=[...box.innerHTML.matchAll(/data-phase="([^"]+)" data-state="([^"]+)"/g)].map(m=>[m[1],m[2]]);
-    assert.deepEqual(rows.filter(([id])=>id.startsWith('test:')),[['test:power','done'],['test:relative-turn','incomplete'],['test:odometry-line','blocked']]);
+    assert.deepEqual(rows.filter(([id])=>id.startsWith('test:')),[['test:power','done'],['test:relative-turn','incomplete'],['test:odometry-line','skipped']]);
     calls.length=0;
     A.host({...host,runHardwareTest:async id=>{calls.push(id);return {outcome:'completed',lines:['Checked.']};}});
     const ordered=await pane.start({checks:[],tests:['imu-orientation','relative-turn','power']});
@@ -564,7 +583,7 @@ test('the individual hardware tests run after the run’s checks, in order, unde
       robot='second';pane.refresh();return {outcome:'aborted',lines:['The first robot disconnected.']};
     }});
     const changed=await pane.start({checks:[],tests:['power']});
-    assert.ok(changed.stopped);assert.equal(pane.state().result,null,'old readings never appear on a different robot');
+    assert.equal(changed.ok,false);assert.equal(changed.stopped,false,'a robot change is not a Stop');assert.equal(pane.state().result,null,'old readings never appear on a different robot');
   }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
 });
 
@@ -625,7 +644,7 @@ test('odometry on a different robot with the same setup keeps manual readings av
   }finally{pane.shown(false);A.host(null);}
 });
 
-test('a drivetrain fault keeps its reason while independent checks run, and a telemetry stop ends the queue',async()=>{
+test('a drivetrain fault keeps its reason while independent checks run, and a telemetry stop ends the queue as a failure',async()=>{
   const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
   const real=globalThis.DeckImuDriveCal,imu=require('../ui/imu-drive-cal.js');
   const manifest={chassisPulse:true,motors:NAMES,i2c:[{n:'imu'}]},calls=[];
@@ -649,7 +668,8 @@ test('a drivetrain fault keeps its reason while independent checks run, and a te
     assert.deepEqual(calls,['imu-still']);assert.equal(r.tests.find(t=>t.id==='power').outcome,'blocked');
     assert.equal(r.phaseStates.wheels,'failed');assert.match(box.innerHTML,/blocked/);
     calls.length=0;hardStop=true;
-    const stopped=await pane.start(options);assert.equal(stopped.stopped,true);assert.deepEqual(calls,[]);
+    // Lost readings end the queue as a failure with its reason: only a person's Stop is canceled.
+    const stopped=await pane.start(options);assert.equal(stopped.stopped,false);assert.match(stopped.text,/Live readings stopped/);assert.deepEqual(calls,[]);
   }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=real;}
 });
 
@@ -684,3 +704,54 @@ test('the pane is drawn again on its first tick after it shows, even when the re
     motion='';draws=0;tick();assert.ok(draws>0,'readings that came up before the first tick are drawn');
   }finally{pane.shown(false);A.host(null);globalThis.setInterval=realSet;}
 });
+
+// A pause the run waits at is counted and stopped, so a prompt that should not appear fails the test instead of hanging it.
+function watchPauses(pane){const seen={count:0},id=setInterval(()=>{if(pane.state().paused){seen.count++;pane.stop();}},5);seen.end=()=>clearInterval(id);return seen;}
+function floorHost(prompts,calls){
+  const dialog=()=>({dataset:{},innerHTML:'',open:false,setAttribute(){},remove(){},
+    showModal(){this.open=true;prompts.push(this.innerHTML);this.returnValue='run';queueMicrotask(()=>{this.open=false;this.onclose();});},
+    close(v){this.open=false;this.returnValue=v;this.onclose?.();}});
+  const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{},ownerDocument:{createElement:dialog,body:{append(){}},addEventListener(){}}};
+  const manifest={motors:NAMES,i2c:[{n:'imu',k:'imu'}],chassisPulse:true,chassisPulseCurrent:true};
+  A.host({robotConnected:()=>true,simulationSelected:()=>false,drivetrain:()=>'mecanum',chassis:()=>({imu:'imu',names:NAMES,guess:GUESS}),
+    debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send:()=>true},
+    diagnostics:()=>({blocked:{},min:12,max:48}),records:{snapshot:()=>({}),write(){}},
+    runHardwareTest:async id=>{calls.push(id);return {outcome:'completed',lines:['Checked.']};}});
+  return box;
+}
+for(const [name,options] of [['Run All',{all:true,checks:[],tests:['power','balance']}],
+  ['a single test Run',{checks:['imu-still','motor-encoder','directions'],tests:['power'],single:true}]]){
+  test(`${name} on a real robot asks about the floor once, before anything moves`,async()=>{
+    const imu=globalThis.DeckImuDriveCal,prompts=[],calls=[];
+    globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>({stop(){},
+      go:async()=>({ok:true,general:true,partial:true,checks:o.checks,checkResults:Object.fromEntries(o.checks.map(c=>[c,'completed']))})})};
+    const box=floorHost(prompts,calls),pane=A.create({box,mode:'imu'}),pauses=watchPauses(pane);
+    try{
+      pane.shown(true);const r=await pane.start(options);
+      assert.equal(pauses.count,0,'no second floor prompt after the first');assert.equal(prompts.length,1);
+      assert.match(prompts[0],/3 ft clear on every side/);assert.match(prompts[0],/stay beside Stop/);
+      assert.deepEqual(calls,options.tests);assert.ok(!r.stopped,r.text);
+    }finally{pauses.end();pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+  });
+}
+
+for(const agrees of [true,false]){
+  test(`measured odometry settings are ${agrees?'applied when every check agrees':'kept when a check disagrees'}, without a question`,async()=>{
+    const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}},applied=[],manifest={};
+    A.host({robotConnected:()=>true,simulationSelected:()=>false,chassis:()=>({names:[],guess:{}}),
+      debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{}},records:{snapshot:()=>({}),write(){}},
+      runOdometry:async()=>({ok:true,source:'control-hub',text:'Odometry checked.',candidate:{text:'Set the pod scale to 1.02.'},
+        checks:[{id:'odo-heading',axis:'heading',observed:agrees?90:70,reference:90,unit:'degrees',agrees}]}),
+      commitOdometry:(r,apply)=>{applied.push(apply);return true;}});
+    const pane=A.create({box,mode:'imu'}),pauses=watchPauses(pane);
+    try{
+      pane.shown(true);const r=await pane.start({checks:[],odometry:['odo-heading']});
+      assert.equal(pauses.count,0,'Torque does not ask whether to apply');assert.ok(r.ok,r.text);
+      assert.deepEqual(applied,[agrees]);
+      const line=r.summary.lines.find(l=>/odometry settings because/.test(l.text));
+      assert.equal(line?.text,agrees?'Torque applied the measured odometry settings because every check agreed.':
+        'Torque kept the current odometry settings because not every check agreed. The readings were saved.');
+      assert.equal(line.changed,agrees);
+    }finally{pauses.end();pane.shown(false);A.host(null);}
+  });
+}

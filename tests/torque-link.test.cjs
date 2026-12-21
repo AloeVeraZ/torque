@@ -113,7 +113,10 @@ public class Check {
     // A late request of connection 1 hears 410, writes nothing and takes nothing from connection 2.
     line(mode2, "{\\"t\\":2}"); Thread.sleep(100);
     say("dlate", dbg(site, "D", 1, "X\\n".getBytes()));
-    say("dkept", dbg(site, "D", 2, "Y\\n".getBytes())); System.out.println("dlategot " + r2.readLine());
+    // A write takes none of Torque Debug's lines (link 4): only the poll does, so they come back in order.
+    say("dkwrite", dbg(site, "D", 2, "Y\\n".getBytes())); System.out.println("dlategot " + r2.readLine());
+    line(mode2, "{\\"t\\":3}"); Thread.sleep(100);
+    say("dkept", dbg(site, "D", 2, none));
     // Opened again with a higher number while the op mode still listens: a fresh socket and a fresh first line.
     say("dre", dbg(site, "D", 3, none));
     Socket mode3 = op.accept(); mode3.setSoTimeout(3000);
@@ -161,7 +164,7 @@ test('the link passes only Torque’s pages and origins, and one station’s Rob
     assert.deepEqual(paths.filter(p=>ok[p]),['/js/rcInfo.json','/hardware','/java/file/get?f=/src/A.java','/java/file/save?f=/src/A.java','/java/build/start','/changeNetworkSettings','/hardware?x=1%0d','/java/file/delete'],'an encoded character in the query is the page’s business, a raw one is refused');
     assert.deepEqual(out.filter(l=>l[0]==='origin'&&l[2]==='true').map(l=>l[1]),origins.slice(0,3));
     const b=s=>Buffer.from(s,'base64');
-    assert.deepEqual(said.ping.slice(0,2),['200','https://aloeveraz.github.io']);assert.equal(b(said.ping[3]).toString(),'{"torque":3}');
+    assert.deepEqual(said.ping.slice(0,2),['200','https://aloeveraz.github.io']);assert.equal(b(said.ping[3]).toString(),'{"torque":4}');
     assert.equal(said.bareping[0],'200','ping answers with no Origin, as the website asks over the USB cable');
     assert.deepEqual([said.bare[0],said.barepoll[0]],['403','403'],'no Origin is an <img>, a navigation or a rebound page: refused');
     assert.deepEqual(said.closed,['true'],'a refusal ends the connection, so its unread body is never read as a request');
@@ -190,7 +193,8 @@ test('the link passes only Torque’s pages and origins, and one station’s Rob
     assert.equal(b(said.dfresh2[3]).toString(),'{"manifest":2}\n','its first bytes are the op mode’s new first line');
     assert.deepEqual([said.dlate[0],b(said.dlate[3]).toString()],['410','Torque Debug ended.'],'an older connection’s request is refused');
     assert.equal(said.dlategot[0],'Y','and wrote nothing: the newer connection’s write is the next line');
-    assert.equal(b(said.dkept[3]).toString(),'{"t":2}\n','the newer connection lost nothing');
+    assert.deepEqual([said.dkwrite[0],said.dkwrite[3]??''],['200',''],'a write answers with none of Torque Debug’s lines');
+    assert.equal(b(said.dkept[3]).toString(),'{"t":2}\n{"t":3}\n','the newer connection lost nothing, and its poll reads the lines in order');
     assert.equal(said.dreold[0],'-1','a higher number closes the old socket');
     assert.equal(b(said.dre2[3]).toString(),'{"manifest":3}\n','and reads a fresh first line');
     assert.deepEqual([said.dended[0],b(said.dended[3]).toString(),said.dended2[0]],['410','Torque Debug ended.','410'],'an ended connection stays ended');

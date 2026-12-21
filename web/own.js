@@ -79,8 +79,9 @@ function onBot(c){const call=(method,route,body)=>c.http(method,route,body,{time
         await delay(poll);}},
     async waitIdle(timeout,poll){const began=Date.now();while(Date.now()-began<timeout){const s=await me.status();if(!s.running)return;await delay(poll);}throw Error('A build on the robot did not finish.');}};
   return me;}
-// Just after a new configuration the robot restarts and its web server may refuse for a moment. 'rc' is the cable's word for refused.
-async function webReady(client){for(let attempt=0;;attempt++){try{return await client.available();}catch(e){if(!['ECONNREFUSED','ECONNRESET','rc'].includes(e.code)||attempt>=8)throw e;await delay(1000);}}}
+// Just after a new configuration the robot restarts and its web server may refuse for a moment. 'rc' is the cable's word for refused,
+// 'lost' Wi-Fi's (web/wifi.js http: nothing answered).
+async function webReady(client){for(let attempt=0;;attempt++){try{return await client.available();}catch(e){if(!['ECONNREFUSED','ECONNRESET','rc','lost'].includes(e.code)||attempt>=8)throw e;await delay(1000);}}}
 
 export function buildErrors(log){
   const out=[];for(const m of String(log).matchAll(/([\w./\\-]+\.java)(?::(\d+)(?::\d+)?:|\((\d+):\d+\):)\s*error:\s*([^\r\n]*)((?:\r?\n[ \t]+[^\r\n]*)*)/gi)){const symbol=/^\s*symbol:\s*(.+?)\s*$/m.exec(m[5]||'')?.[1];out.push({file:base(m[1].replace(/\\/g,'/')),line:Number(m[2]??m[3]),message:`${m[4].trim()}${symbol?`: ${symbol}`:''}`});}

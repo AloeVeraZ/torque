@@ -1,5 +1,6 @@
 import {packageSlot} from './updates.js';
 import {archiveFolder} from './reset-archive.js';
+import {plainError} from './file-access.js';
 
 // Run the reset on a fresh document. The previous page can autosave on pagehide
 // and holds IndexedDB handles until it unloads. No project is opened here.
@@ -28,7 +29,7 @@ async function clearData(){
     try{await root.removeEntry(packageSlot);}
     catch(e){if(e.name!=='NotFoundError')throw e;}
   }
-  await Promise.all(['torque-folders','torque-appearance','torque-files'].map(dropDatabase));
+  await Promise.all(['torque-folders','torque-appearance','torque-files','torque-robot-backups'].map(dropDatabase));
   // GitHub Pages shares an origin with other applications. Keep their data,
   // along with Torque's offline application files (which contain no user data).
   for(const store of [localStorage,sessionStorage]){
@@ -53,13 +54,14 @@ export function startStorage(){
   return gate('shared',async()=>{
     const request=sessionStorage.getItem(requestKey);
     if(request==='confirmed'||request?.startsWith('confirmed:reset/')){
-      sessionStorage.removeItem(requestKey);
+      // The page that asked can still be letting go of its lease. The marker stays until the data is gone, so a
+      // reset that stops here (another tab open) finishes on the next reload instead of leaving the folder half moved.
       if(navigator.locks){
-        await navigator.locks.request(lease,{ifAvailable:true},lock=>{
-          if(!lock)throw Error(closeTabs);
-          return clearData();
+        await navigator.locks.request(lease,{signal:AbortSignal.timeout(5000)},()=>clearData()).catch(e=>{
+          throw e.name==='TimeoutError'?Error(closeTabs):e;
         });
       }else await clearData();
+      sessionStorage.removeItem(requestKey);
       if(request.startsWith('confirmed:reset/')){
         const note=document.createElement('p');
         note.id='web-reset-saved';note.setAttribute('role','status');
@@ -106,6 +108,7 @@ async function reset(workspace){
   }finally{removeEventListener('beforeunload',guard);}
   const finished=new Promise(resolve=>addEventListener('pagehide',()=>resolve(),{once:true}));
   await window.TorqueUsb?.release();
+  window.TorqueReloading=true;
   location.reload();
   return finished;
 }
@@ -168,7 +171,7 @@ export function setupRestart(){
         e.name==='QuotaExceededError'?'There isn’t enough space for the backup. Free some space and try again.':
         e.name==='TypeMismatchError'?'A file or folder is in the way. Check the robot folder for a file named “reset” and try again.':
         e.name==='NotFoundError'?'A robot file is missing. Restore the missing file or reopen the folder and try again.':
-        e.message||'Torque could not restart. Check that your changes are saved and try again.';
+        plainError(e,'Torque could not restart. Check that your changes are saved and try again.');
       for(const b of buttons)b.disabled=false;
     }
   };

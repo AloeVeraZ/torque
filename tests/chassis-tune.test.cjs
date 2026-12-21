@@ -62,9 +62,13 @@ test('encoders: its own, another motor’s, none',()=>{
 test('drive attribution separates passive roll, ambiguous counts and a non-reversing encoder',()=>{
   const zero=[0,0,0,0],find=d=>CT.encoderFinding(NAMES,2,zero,d);
   assert.deepEqual(find([0,0,30,-80]),{seen:'other',other:'rb'});
-  assert.equal(find([0,0,-69,80]).seen,'ambiguous');
-  // On the floor the powered wheel drags its neighbour: a clear lead is still its own turn (a real robot: 50 vs 29).
-  assert.equal(find([29,0,50,0]).seen,'own');assert.equal(find([45,0,50,0]).seen,'ambiguous');
+  // On the floor the powered wheel carries the robot and the others roll with it, as far on a tight chassis: still its own turn.
+  assert.equal(find([0,0,-69,80]).seen,'own');
+  assert.equal(find([29,0,50,0]).seen,'own');assert.equal(find([45,0,50,0]).seen,'own');
+  // A tight back wheel at 70 %: its own 40 ticks, the front wheels dragged 38 and 36 (the owner's backLeft).
+  assert.equal(find([38,36,40,12]).seen,'own');
+  // A wrong or dead encoder port still shows: its own port hardly moved while the robot rolled.
+  assert.equal(find([45,0,8,50]).seen,'ambiguous');assert.deepEqual(find([5,0,0,60]),{seen:'other',other:'rb'});
   assert.deepEqual(find([0,0,null,80]),{seen:'unknown',other:'rb'});
   const rotation={out:{lf:0,rf:0,lb:-80,rb:30},back:{lf:0,rf:0,lb:65,rb:-24},seconds:.2,returnSeconds:.2};
   assert.ok(CT.rotationVerified('lb',rotation));
@@ -111,8 +115,8 @@ test('Motor and encoder response: each motor at 20 %, a stiff one at 50 %, a mot
   const r=await s.run.go();assert.ok(r.ok,r.text);
   assert.deepEqual(grades,['lf testing','lf free','rf testing','rf stiff','lb testing','lb free','rb testing','rb bad']);
   // The step that turned a wheel grades it; the least power that turns it is found in the climb's steps under that step.
-  assert.deepEqual(NAMES.map(n=>r.motors[n].breakaway),[.2,.4,.2,.85]);assert.ok(s.said.includes('Finding the least power that turns the front right motor: 30 %.'),s.said.join('\n'));
-  assert.ok(s.said.includes('Checking the back right motor again at 50 %.')&&s.said.includes('Checking the back right motor again at 80 %.'),s.said.join('\n'));
+  assert.deepEqual(NAMES.map(n=>r.motors[n].breakaway),[.2,.4,.2,.85]);assert.ok(s.said.includes('Finding the least power that turns rf: 30 %.'),s.said.join('\n'));
+  assert.ok(s.said.includes('Checking rb again at 50 %.')&&s.said.includes('Checking rb again at 80 %.'),s.said.join('\n'));
   assert.equal(I.validReusableCheck('motor-encoder',{axis:'Z',motors:r.motors,encoders:r.evidence.encoders},NAMES),true,'the motor record keeps the current and counts from its measured breakaway');
   const g2=[],dead=setup({reverse:[],friction:{backRight:1}},{more:{checks:['motor-encoder'],onWheel:(n,g)=>g2.push(`${n} ${g}`)}}),d=await dead.run.go();
   assert.equal(d.ok,false);assert.match(d.text,/The back right motor \(rb\) drew [\d.]+ A at 100 %, but its encoder did not show enough movement/);assert.equal(g2.at(-1),'rb dead');assert.equal(d.recoverable,true);
@@ -215,12 +219,12 @@ test('an older hub finishes the IMU checkpoint and requests a Debug update befor
     motorsOn:()=>assert.fail('legacy hub powered a motor')}});
   const r=await s.run.go();
   assert.equal(r.checkResults['imu-still'],'completed');assert.equal(r.checkResults['motor-encoder'],'failed');
-  assert.match(r.text,/Install the current Torque Debug/);assert.ok(sent.every(l=>l==='X'));
+  assert.match(r.text,/Torque puts the current one on by itself/);assert.doesNotMatch(r.text,/Setup → Debug/);assert.ok(sent.every(l=>l==='X'));
 });
 test('a MotionModule bench limit ends the probe before sending a clipped command',async()=>{
   const s=setup({friction:{frontLeft:.8}},{more:{checks:['motor-encoder'],imuKind:'module',pulseMax:.5}});
   const result=await s.run.go();
-  assert.equal(result.stopped,true);assert.match(result.text,/MotionModule bench test.*50 %/);
+  assert.equal(result.stopped,false,'only a person’s Stop is canceled');assert.match(result.text,/MotionModule bench test.*50 %/);
   assert.ok(result.log.every(p=>p.power<=.5));assert.ok(!result.recoverable);
 });
 
@@ -294,12 +298,14 @@ function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false,s
       return answer(q,yes?'yes':'no');},...more});
   return {run,robot,phases,asked,truth,said};}
 
-test('automatic-only checks leave unresolved observation pulses for Guided drive',async()=>{
-  const s=setup({},{more:{automaticOnly:true,beforeObservation:()=>assert.fail('asked the observer'),onMove:()=>assert.fail('issued an observation pulse')}});
+test('an automatic run with no accelerometer decides every direction itself: the IMU’s turn, then Setup’s names',async()=>{
+  const moves=[],s=setup({},{more:{automaticOnly:true,beforeObservation:()=>assert.fail('asked the observer'),onMove:id=>moves.push(id)}});
   const result=await s.run.go();
-  assert.equal(result.ok,false);assert.equal(result.needsObserver,true);
-  assert.ok(Object.values(result.checkResults).includes('blocked'));
-  assert.match(result.text,/Manual tuning → Chassis tuning → Guided drive/);assert.deepEqual(s.asked,[]);
+  assert.ok(result.ok,result.text);assert.deepEqual(s.asked,[]);
+  assert.ok(!moves.some(id=>/^wheel-/.test(id)),`no observation pulse: ${moves}`);
+  assert.ok(!Object.values(result.checkResults).includes('blocked'));
+  assert.deepEqual(result.evidence.translation.sources,{forward:'setup',left:'setup'});
+  assert.deepEqual(result.roles,truthRoles(s.truth));assert.deepEqual(result.signs,s.truth.signs);
 });
 
 test('stopping at the observation prompt ends the check before its move',async()=>{
@@ -307,7 +313,8 @@ test('stopping at the observation prompt ends the check before its move',async()
   const s=setup({},{more:{beforeObservation:async()=>{prompted=true;return false;},onMove:()=>assert.fail('movement began without OK')}});
   const result=await s.run.go();
   assert.ok(prompted);
-  assert.match(result.text,/Stopped/);
+  assert.match(result.text,/Stopped before the robot moved, because Torque did not get your OK/,'a plain reason, not a bare Stopped');
+  assert.equal(result.stopped,false,'no person pressed Stop');
   assert.deepEqual(s.asked,[]);
 });
 
@@ -328,6 +335,88 @@ test('a full run finds a left front/back swap, a reversed motor, an upside-down 
 
 // The wheel finder in a whole run: motors on any wheel, any way round, the hub either way up. ALL asks for it as Calibrate does.
 const ALL=I.CHECKS.map(c=>c.id),truthRoles=t=>Object.fromEntries(Object.entries(t.slots).map(([n,k])=>[k,n]));
+// The owner's robot: a 4-wheel mecanum whose back wheels are tight (they turn less for their power, and roll less when the
+// others carry the robot), and whose configuration ("Mecanum test") may not name the wheels right: port 0 frontLeft, 1 backLeft,
+// 2 backRight, 3 frontRight. In the run's order of corners that is frontLeft, frontRight, backLeft, backRight on ports 0, 3, 1, 2.
+const OWNER_PORTS={lf:'Control Hub motor port 0',rf:'Control Hub motor port 3',lb:'Control Hub motor port 1',rb:'Control Hub motor port 2'};
+// back: how much of its share a back wheel gives the robot's motion; turn: of the turn alone (a tight wheel that slips turns
+// the robot even less than it rolls).
+const tightPairs=(truth,back=.5,turn=back)=>[1,2,3].flatMap(j=>[1,-1].map(s=>{const pw=[1,0,0,0];pw[j]=s;
+  const gain=m=>/^back/.test(truth.at[m])?back:1,g=pw.map((p,m)=>p*gain(m)),t=pw.map((p,m)=>p*(/^back/.test(truth.at[m])?turn:1));
+  return {j,s,dYaw:truth.imu*CT.wheelMotion(truth,t).turn*40,travel:CT.wheelRolls(truth,g).map((x,m)=>Math.abs(x)*300*(pw[m]?1:gain(m)))};}));
+test('a tight back pair still gives every motor’s turn and the diagonal partner, for every layout, with no question',()=>{
+  for(const truth of CT.LAYOUTS){
+    const found=CT.wheelPairs(tightPairs(truth));assert.ok(found.ok,`${truth.at} ${truth.f}: ${found.text}`);
+    const list=CT.wheelLayouts(found);assert.equal(list.length,16);assert.ok(list.includes(truth));
+    // The IMU's way up from gravity leaves the eight a symmetric chassis reads the same as.
+    assert.equal(list.filter(l=>l.imu===truth.imu).length,8);
+    // A back wheel that turns the robot a fifth as much as a front one still gives its sign, where comparing the bigger
+    // pulse with the smaller called the pair a tie and fell back to the sixteen pulses.
+    const slips=CT.wheelPairs(tightPairs(truth,.7,.2));assert.ok(slips.ok,`${truth.at}: ${slips.text}`);assert.ok(CT.wheelLayouts(slips).includes(truth));
+  }
+});
+test('Setup’s names settle what the sensors leave open, and a tie between mirror images is never guessed',()=>{
+  const named=l=>l.at.every((c,i)=>c===CT.CORNERS[i]);
+  for(const truth of CT.LAYOUTS.filter(named)){
+    const list=CT.wheelLayouts(CT.wheelPairs(tightPairs(truth))).filter(l=>l.imu===truth.imu);
+    assert.equal(CT.wheelByRoles(list),truth,'the names, when they fit, pick the layout');
+    if(truth.imu===1)assert.equal(CT.wheelByRoles(CT.wheelLayouts(CT.wheelPairs(tightPairs(truth)))),truth,'the IMU’s way up open: Setup’s hub facing');
+  }
+  // Front left and back left swapped reads the same as front right and back right swapped: neither fits the names.
+  const swapped=CT.LAYOUTS.find(l=>l.imu===1&&l.f.every(x=>x===1)&&l.at.join()==='backLeft,frontRight,frontLeft,backRight');
+  assert.equal(CT.wheelByRoles(CT.wheelLayouts(CT.wheelPairs(tightPairs(swapped))).filter(l=>l.imu===1)),null);
+});
+test('The front is the other end turns the result end for end, and back again',()=>{
+  const r={roles:{frontLeft:'lf',frontRight:'rf',backLeft:'lb',backRight:'rb'},names:NAMES.slice(),signs:{lf:1,rf:-1,lb:1,rb:-1},R:[1,1,1,1],F:[1,-1,1,-1],
+    motors:{lf:{label:'Front left'},rf:{label:'Front right'},lb:{label:'Back left'},rb:{label:'Back right'}},
+    wheelMap:{before:NAMES.slice(),wheels:KEYS.map((key,i)=>({key,label:key,name:NAMES[i],portLabel:OWNER_PORTS[NAMES[i]],forward:i%2?-1:1}))},
+    evidence:{wheels:Object.fromEntries(KEYS.map((k,i)=>[k,{name:NAMES[i],driveSign:i%2?-1:1}]))}};
+  const o=CT.otherEnd(r);
+  assert.deepEqual(o.roles,{frontLeft:'rb',frontRight:'lb',backLeft:'rf',backRight:'lf'});assert.deepEqual(o.names,['rb','lb','rf','lf']);
+  assert.deepEqual(o.signs,{lf:-1,rf:1,lb:-1,rb:1});assert.deepEqual(o.F,[1,-1,1,-1].map((_,i)=>-r.F[r.names.indexOf(o.names[i])]));
+  assert.deepEqual(o.R,o.names.map(n=>r.R[r.names.indexOf(n)]),'a turn stays the same turn');
+  assert.deepEqual(o.wheelMap.wheels.map(w=>[w.key,w.name,w.portLabel,w.forward]),[['frontLeft','rb',OWNER_PORTS.rb,1],['frontRight','lb',OWNER_PORTS.lb,-1],['backLeft','rf',OWNER_PORTS.rf,1],['backRight','lf',OWNER_PORTS.lf,-1]]);
+  assert.equal(o.motors.rb.label,'Front left');assert.equal(o.evidence.wheels.frontLeft.name,'rb');assert.equal(o.otherEnd,true);
+  const back=CT.otherEnd(o);for(const k of ['roles','names','signs','R','F'])assert.deepEqual(back[k],r[k]);assert.equal(back.otherEnd,false);
+});
+test('every line that says a motor is moving names the motor powered and its port, when the names are wrong for the wiring',async()=>{
+  const mount={a:'up',b:'backward'};
+  const s=setup({swap:['frontLeft','backLeft'],reverse:['backRight']},{imu:{mount},rollFree:true,sensing:{mount},more:{checks:['motor-encoder','wheel-map'],portOf:n=>OWNER_PORTS[n],automaticOnly:true}});
+  const send=s.robot.send.bind(s.robot),seen=[];let checked=-1,batch=null;
+  s.robot.send=line=>{const m=/^M\t(\S+)\t(\S+)$/.exec(line);
+    if(m&&checked<s.said.length-1&&/^(Turning \S+ \(|Checking \S+ \(|Finding|Test pulse \d of 6:)/.test(s.said.at(-1)||'')){batch??={text:s.said.at(-1),on:[],n:0};batch.n++;if(+m[2]!==0)batch.on.push(m[1]);
+      if(batch.n===4){seen.push(batch);batch=null;checked=s.said.length-1;}}
+    return send(line);};
+  const r=await s.run.go();assert.ok(r.ok,r.text);assert.deepEqual(s.asked,[]);
+  assert.ok(seen.length>=10,`${seen.length} labelled pulses`);
+  for(const {text,on} of seen){assert.ok(on.length>=1,text);for(const n of on)assert.ok(text.includes(`${n} (${OWNER_PORTS[n]})`),`"${text}" powered ${on}`);}
+  assert.deepEqual(r.roles,truthRoles(s.truth));
+});
+test('a wheel finder the sensors and names cannot settle is held for Guided drive, and Motor and encoder response keeps its pass',async()=>{
+  const s=setup({swap:['frontLeft','backLeft'],reverse:[]},{rollFree:true,more:{checks:['motor-encoder','wheel-map'],automaticOnly:true,beforeObservation:()=>assert.fail('asked the observer')}});
+  const r=await s.run.go();
+  assert.equal(r.ok,false);assert.equal(r.stopped,false);assert.equal(r.needsObserver,true);assert.deepEqual(s.asked,[]);
+  assert.match(r.text,/The sensors could not tell which motor is on each wheel/);
+  assert.equal(r.checkResults['motor-encoder'],'completed');assert.equal(r.checkResults['wheel-map'],'blocked');
+});
+test('a wheel finder with no accelerometer takes the front from Setup’s names and says so',async()=>{
+  const s=setup({reverse:['frontRight'],friction:{frontLeft:.1,frontRight:.1,backLeft:.45,backRight:.45}},{rollFree:true,more:{checks:['motor-encoder','wheel-map'],automaticOnly:true,beforeObservation:()=>assert.fail('asked the observer')}});
+  const r=await s.run.go();assert.ok(r.ok,r.text);assert.deepEqual(s.asked,[]);
+  assert.deepEqual(r.roles,truthRoles(s.truth));assert.match(r.wheelMap.note,/took the rest, and which end is the front, from the motor names in Setup → Configure/);
+});
+
+test('an automatic run takes a measured front/back swap itself and says so in the result',async()=>{
+  const mount={a:'up',b:'backward'};
+  const s=setup({swap:['frontLeft','backLeft'],reverse:[]},{imu:{mount},rollFree:true,sensing:{mount},more:{automaticOnly:true,confirmWheels:true,beforeObservation:()=>assert.fail('asked the observer')}});
+  const r=await s.run.go();assert.ok(r.ok,r.text);assert.deepEqual(s.asked,[]);
+  assert.deepEqual(r.swaps,['left']);assert.deepEqual(r.roles,truthRoles(s.truth));assert.equal(r.checkResults.directions,'completed');
+});
+for(const swap of [['frontLeft','backLeft'],['frontRight','backRight'],['frontLeft','frontRight'],['backLeft','backRight'],null])test(`an automatic wheel finder with an accelerometer but no hub mount in Setup finds ${swap?swap.join(' and ')+' swapped':'the wiring as named'} by itself`,async()=>{
+  const mount={a:'up',b:'backward'},moves=[];
+  const s=setup({...(swap?{swap}:{}),reverse:[]},{imu:{mount},rollFree:true,sensing:{mount:null},more:{checks:['motor-encoder','wheel-map'],automaticOnly:true,onMove:id=>moves.push(id),beforeObservation:()=>assert.fail('asked the observer')}});
+  const r=await s.run.go();assert.ok(r.ok,r.text);assert.deepEqual(s.asked,[]);
+  assert.deepEqual(r.roles,truthRoles(s.truth));
+});
 test('moving both motor and encoder leads between ports 2 and 3 passes electrical pairing and changes both measured corners',async()=>{
   const mount={a:'up',b:'backward'};
   const s=setup({swap:['backLeft','backRight'],reverse:[]},{imu:{mount},rollFree:true,sensing:{mount},
@@ -478,7 +567,7 @@ test('the next powered check waits for the robot file, and leaving during its wr
   const running=s.run.go();
   await writing;left=true;release();
   const r=await running;
-  assert.ok(r.stopped,r.text);assert.equal(r.checkResults['imu-still'],'completed');
+  assert.equal(r.ok,false);assert.equal(r.stopped,false,r.text);assert.match(r.text,/hidden or Calibrate was left/);assert.equal(r.checkResults['imu-still'],'completed');
   assert.equal(r.checkResults['motor-encoder'],'not-run');assert.deepEqual(r.log,[]);
 });
 test('changed wheel connections are reviewed after motion measurements and saved only on acceptance',async()=>{
@@ -556,7 +645,8 @@ test('optional drive feedback and a configured silent pod preserve the motor and
 
 test('drive reference uses one bounded hub pulse and rejects interruption before accepting samples',async()=>{
   // late: over Wi-Fi the hub's readings and its answer come in bursts up to a second late; the hub times the pulse itself.
-  for(const scenario of ['complete','late','stale','replayed','disconnected','cancelled','current-cut','old-hub']){
+  // out-of-order: one frame a little older than the last arrives late (skipped, the run goes on); restarted: time jumps far back.
+  for(const scenario of ['complete','late','out-of-order','stale','replayed','restarted','disconnected','cancelled','current-cut','old-hub']){
     const sent=[],encoder=[0,0,0,0];
     let listener=null,pulse=null,linked=true,frameTime=0;
     const values=()=>({...Object.fromEntries(NAMES.map((n,i)=>[`m:${n}:pos`,encoder[i]])),'i:imu:yaw':0,'i:imu:age':0});
@@ -567,6 +657,8 @@ test('drive reference uses one bounded hub pulse and rejects interruption before
         if(scenario==='stale')return;
         if(scenario==='late'&&clock.now()-pulse.at<1.2)return;
         if(scenario==='replayed'){listener?.({t:pulse.frameStamp},values());return;}
+        if(scenario==='out-of-order'&&!pulse.reordered){pulse.reordered=true;listener?.({t:frameTime*1000-60},values());}
+        if(scenario==='restarted'){listener?.({t:5},values());return;}
         if(scenario==='disconnected'){linked=false;return;}
         if(scenario==='cancelled')run.stop();
         if(scenario==='current-cut')listener?.({t:frameTime*1000},{...values(),'m:lf:cut':1});
@@ -587,16 +679,17 @@ test('drive reference uses one bounded hub pulse and rejects interruption before
       names:NAMES,imuName:'imu',imuKind:'hub',pulseMax:scenario==='old-hub'?.85:1,yaw:I.yawReader('hub','imu')});
     const r=await run.sample([1,1,1,1],.5,scenario==='old-hub'?.9:.25);
     if(scenario==='old-hub'){assert.equal(r.ok,false);assert.match(r.text,/current Torque Debug/);assert.ok(sent.every(s=>s==='X'));continue;}
-    assert.equal(r.ok,['complete','late'].includes(scenario),r.text);
+    assert.equal(r.ok,['complete','late','out-of-order'].includes(scenario),scenario+': '+r.text);
     assert.equal(sent.filter(s=>s.startsWith('A\t')).length,1);
     assert.match(sent[0],/^A\t\d+\t500\timu:imu\tlf\t0\.250/);
     assert.ok(sent.slice(1).every(s=>s==='X'));
     assert.equal(listener,null);
     if(r.ok){assert.equal(r.ran,.5);assert.ok(r.e1.every((x,i)=>x>r.e0[i]));assert.ok(r.trace.length>4);}
     else{
-      assert.equal(r.stopped,true);
+      assert.equal(r.stopped,scenario==='cancelled','only a person’s Stop is canceled; a hub or link problem is a failure');
+      if(scenario==='restarted')assert.match(r.text,/restarted/);
       if(scenario==='current-cut')assert.match(r.text,/cut power to lf/);
-      if(scenario==='stale'||scenario==='replayed')assert.match(r.text,/live readings from Torque Debug stopped.*Setup → Debug/);
+      if(scenario==='stale'||scenario==='replayed')assert.match(r.text,/live readings from Torque Debug stopped.*Drive/);
     }
   }
 });
@@ -725,7 +818,32 @@ test('a checkpoint that cannot be saved ends the run before powered checks',asyn
   const s=setup({},{more:{checks:['imu-still','motor-encoder'],onCheckComplete:id=>{recorded.push(id);return false;}}});
   const result=await s.run.go();
   assert.deepEqual(recorded,['imu-still']);
-  assert.equal(result.ok,false);assert.equal(result.stopped,true);
+  assert.equal(result.ok,false);assert.equal(result.stopped,false);
   assert.match(result.text,/could not save this check/);
   assert.equal(result.checkResults['motor-encoder'],'not-run');
+});
+test('tight back wheels that carry the robot on the floor are stiff wheels with their own power floor, never a wiring fault',async()=>{
+  const s=setup({friction:{backLeft:.55,backRight:.55}},{rollFree:true,more:{checks:['imu-still','motor-encoder']}});
+  const r=await s.run.go();
+  assert.equal(r.checkResults['motor-encoder'],'completed',r.text);
+  assert.ok(!(r.faults||[]).length,JSON.stringify(r.faults));
+  const back=['lb','rb'].map(n=>r.motors?.[n]||{}),front=['lf','rf'].map(n=>r.motors?.[n]||{});
+  for(const m of back)assert.ok(m.breakaway>front[0].breakaway&&m.stiff,JSON.stringify(m));
+});
+test('Run All on a healthy robot with a known hub mounting passes every check without asking anyone to watch',async()=>{
+  for(const mount of [{a:'up',b:'forward'},{a:'up',b:'backward'}])
+  // The website's simulated Starter Mecanum: its back right motor wired the other way round (SIM_DEFAULT), the IMU a little off.
+  for(const [rollFree,reverse] of [[true,[]],[false,[]],[true,['backRight']]]){
+    const s=setup({reverse},{imu:{mount,reads:.97,drift:.2,noise:.05},rollFree,sensing:{mount},more:{checks:ALL,automaticOnly:true,beforeObservation:()=>assert.fail('asked the observer')}});
+    const r=await s.run.go();assert.ok(r.ok,`${mount.b} rollFree ${rollFree} reverse ${reverse}: ${r.text}`);assert.deepEqual(s.asked,[]);
+  }
+});
+test('on the simulated robot a page too busy to step it on time never stops a pulse for a link it does not have',async()=>{
+  const s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder']}});
+  const robot=s.robot;
+  // The busy page: one frame comes, then none for the whole pulse, as when the simulator is stepped late.
+  const run=I.createRun({general:true,sim:true,link:{send:l=>robot.send(l),running:()=>true,values:()=>robot.values()},clock:clockOf(dt=>{robot.step(dt);}),
+    listen:fn=>{fn({t:0},robot.values());return ()=>{};},names:NAMES,imuName:'imu',imuKind:'hub',yaw:I.yawReader('hub','imu')});
+  const r=await run.sample([1,1,1,1],.3,.25);
+  assert.ok(r.ok,r.text);
 });

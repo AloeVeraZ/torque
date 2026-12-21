@@ -89,7 +89,9 @@ fs.mkdirSync(results,{recursive:true});
     // A robot never opens in a new tab: with none answering, the message says so and nothing is opened.
     assert.deepEqual(await p.evaluate(()=>[window.openCalls,window.lastRobotTab]),[0,undefined]);await p.evaluate(()=>{window.open=window.fakeOpen;});
     await p.keyboard.press('Escape');await click('#drive-tab');await until('main','Robot page unavailable');await until('main','Torque could not reach the robot at 192.168.43.1');
-    assert.equal(await p.locator('#recent-robots').isHidden(),true);await click('#close-page');await click('#recent-robots button');await shot('drive');
+    // A robot that never connected stays in Settings → Saved robots, as on the desktop, but never in Drive's Recent robots.
+    assert.equal(await p.locator('#recent-robots').isHidden(),true);await click('#close-page');await visible('#recent-empty');
+    assert.equal(await p.locator('#recent-robots button').count(),0);await shot('drive');
     await menu('menu-library');await click('#robot-list .delete');await visible('#library-empty');
     // Opening addresses adds all six to Settings, with only the latest five on Drive.
     await click('#drive-tab');

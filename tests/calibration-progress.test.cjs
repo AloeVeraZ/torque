@@ -72,7 +72,7 @@ test('offline wheel mapping recomputes candidate layouts from measured pulse pai
   wheelMap.wheels[0].forward*=-1;assert.equal(H.recheck('corners',row('done',{wheelMap})).state,'failed');
   delete answers[0].pattern;assert.equal(H.recheck('corners',row('done',{wheelMap})),null);
 });
-test('disconnect during the second check preserves completed evidence and opens a stopped checklist after a file reload',async()=>{
+test('disconnect during the second check preserves completed evidence and opens a failed checklist after a file reload',async()=>{
   const manifest={motors:names,i2c:[{n:'imu'}],chassisPulse:true},box={innerHTML:'',addEventListener(){},querySelector(){return null;}};
   let connected=true,session=1,p={},writes=0,starts=0;
   const host={chassis:()=>({imu:'imu',guess:mapping,names}),targetKey:()=>session,robotConnected:()=>connected,simulationSelected:()=>false,
@@ -83,14 +83,15 @@ test('disconnect during the second check preserves completed evidence and opens 
   try{
     globalThis.DeckImuDriveCal={...I,createRun:o=>({stop(){},async go(){
       starts++;o.phase('checks');o.onCheckComplete('imu-still',{status:'completed',still});o.phase('wheels');
-      assert.equal(H.progress(p).rows.checks.state,'done');assert.equal(H.progress(p).rows.wheels.state,'stopped');
+      assert.equal(H.progress(p).rows.checks.state,'done');assert.equal(H.progress(p).rows.wheels.state,'failed');
       session++;connected=false;pane.refresh();return {ok:false,stopped:true,text:'Disconnected.'};
     }})};
     A.host(host);pane=A.create({box,mode:'imu'});pane.shown(true);
     const result=await pane.start({checks:['imu-still','motor-encoder']});
-    assert.equal(result.stopped,true);assert.equal(writes,4);
+    // A disconnect is a failure with its reason: only a person's Stop shows as canceled.
+    assert.equal(result.stopped,false);assert.equal(writes,4);
     assert.match(box.innerHTML,/data-phase="checks" data-state="done"/);
-    assert.match(box.innerHTML,/data-phase="wheels" data-state="stopped"/);
+    assert.match(box.innerHTML,/data-phase="wheels" data-state="failed"/);
     assert.deepEqual(H.progress(p).rows.checks.run.still,still);
     pane.shown(false);p.calibration=T.sanitize(JSON.parse(JSON.stringify(p.calibration)));
     pane=A.create({box,mode:'imu'});pane.shown(true);connected=true;session++;pane.refresh();
@@ -112,9 +113,9 @@ test('a telemetry stop between checks preserves the check that just finished sav
     A.host({robotConnected:()=>true,chassis:()=>({imu:'imu',guess:mapping,names}),debug:{running:()=>true,latest:()=>({manifest}),listen:()=>()=>{},onEnd:cb=>{ended=cb;return ()=>{};},values:()=>({}),send(){}},
       saveProgress:async rec=>{saved=structuredClone(rec);if(!saved.rows.results&&saved.rows.checks?.state==='done')ended({ended:'lost'});}});
     pane=A.create({box,mode:'imu'});pane.shown(true);
-    const result=await pane.start({checks:['imu-still','motor-encoder']});assert.equal(result.stopped,true);
+    const result=await pane.start({checks:['imu-still','motor-encoder']});assert.equal(result.stopped,false);
     assert.equal(saved.rows.checks.state,'done');assert.deepEqual(saved.rows.checks.run.still,still);
-    assert.equal(saved.rows.wheels.state,'todo');assert.equal(saved.rows.results.state,'stopped');
+    assert.equal(saved.rows.wheels.state,'todo');assert.equal(saved.rows.results.state,'failed');
   }finally{pane?.shown(false);A.host(null);globalThis.DeckImuDriveCal=old;}
 });
 test('optional hardware checks re-evaluate measured inputs; printed or incomplete readings need a connection',()=>{
@@ -167,4 +168,33 @@ test('the offline checklist describes hardware-only readings that need the robot
     assert.match(box.innerHTML,/Reconnect the robot to measure this check/);
     assert.match(box.innerHTML,/data-fca-rerun="test:imu-still"[^>]+>Recheck saved readings/);
   }finally{pane?.shown(false);A.host(null);}
+});
+async function singleRun(go){
+  const manifest={motors:names,i2c:[{n:'imu'}],chassisPulse:true},box={innerHTML:'',addEventListener(){},querySelector(){return null;}};
+  let p={calibration:{tuningProgress:{'control-hub':{options:{checks:['imu-still','motor-encoder','directions','encoder-speed']},
+    rows:{checks:row('done',{still}),wheels:row('done',motorRun),hub:row('done',{})}}}}};
+  const host={chassis:()=>({imu:'imu',guess:mapping,names}),targetKey:()=>1,robotConnected:()=>true,simulationSelected:()=>false,
+    loadProgress:()=>H.progress(p),saveProgress:rec=>{p={calibration:{tuningProgress:{'control-hub':structuredClone(rec)}}};},
+    debug:{running:()=>true,latest:()=>({manifest}),listen:()=>()=>{},values:()=>({}),send(){}},startUse:()=>()=>{}};
+  const old=globalThis.DeckImuDriveCal;let pane;
+  try{
+    globalThis.DeckImuDriveCal={...I,createRun:o=>({stop(){},go:()=>go(o)})};
+    A.host(host);pane=A.create({box,mode:'imu'});pane.shown(true);
+    await pane.start({checks:['encoder-speed'],reused:{'motor-encoder':true,directions:true},withMissing:true,single:true,focus:'xy'});
+    return {rows:H.progress(p).rows,html:box.innerHTML};
+  }finally{pane?.shown(false);A.host(null);globalThis.DeckImuDriveCal=old;}
+}
+test('a single Run measures its own row: a check it only started on the way keeps its saved pass, and nothing is marked blocked',async()=>{
+  // The link goes before Drive directions is measured again, so nothing new is known about it.
+  const {rows,html}=await singleRun(async o=>{o.phase('hub');return {ok:false,text:'Live readings stopped.',checkResults:{directions:'not-run','encoder-speed':'not-run'}};});
+  assert.equal(rows.hub.state,'done','the earlier pass stays');
+  assert.match(html,/data-phase="hub" data-state="done"/);
+  assert.doesNotMatch(html,/data-state="blocked"/,'advice, never a block');
+});
+test('a single Run that measures a failure on a check it reran saves the failure over the old pass',async()=>{
+  // Its saved record no longer fits (the ports changed in Setup → Configure), so Drive directions is measured again and fails.
+  const {rows,html}=await singleRun(async o=>{o.phase('hub');await o.onCheckComplete('directions',{status:'failed',text:'The back right wheel turned the wrong way.'});
+    return {ok:false,text:'The back right wheel turned the wrong way.',checkResults:{directions:'failed','encoder-speed':'not-run'}};});
+  assert.equal(rows.hub.state,'failed','kept after a reload');
+  assert.doesNotMatch(html,/data-phase="hub" data-state="done"/);
 });

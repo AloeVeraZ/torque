@@ -90,7 +90,7 @@ browserTest('local editing preserves wiring, validates names and keeps setup dra
 // Drive → Connect a MotionModule on the website: one no-cors probe per host, the first that answers wins.
 function finder(answers) {
   const asked = [], window = {};
-  const fetch = async (url,o) => { asked.push(url); assert.equal(o.mode,'no-cors'); assert.equal(o.targetAddressSpace,'local'); if (!answers.includes(new URL(url).host)) throw TypeError('Failed to fetch'); return {type:'opaque'}; };
+  const fetch = async (url,o) => { asked.push(url); assert.equal(o.mode,'no-cors'); assert.equal(o.targetAddressSpace,new URL(url).hostname==='127.0.0.1'?'loopback':'local'); if (!answers.includes(new URL(url).host)) throw TypeError('Failed to fetch'); return {type:'opaque'}; };
   script.runInContext(vm.createContext({window,document:{},TextDecoder,TextEncoder,fetch,AbortSignal}));
   return {find:window.TorqueMotionModule.find,asked};
 }
@@ -107,4 +107,7 @@ browserTest('web MotionModule find asks motionmodule.local, then the hotspot, on
   f = finder(['motionmodule.local']);
   assert.equal(await f.find({address:'192.168.1.50'}),null);
   assert.deepEqual(f.asked,['http://192.168.1.50/healthz']);
+  // A MotionModule on this computer is loopback to Chrome's Local Network Access.
+  f = finder(['127.0.0.1:5000']);
+  assert.deepEqual({...await f.find({address:'127.0.0.1:5000'})},{address:'127.0.0.1:5000',name:'MotionModule'});
 });
