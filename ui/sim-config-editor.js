@@ -335,7 +335,7 @@
     // list often keeps the release to itself). A name left as a button goes down is not the end: that press is still on.
     // What waited is drawn after the press's click.
     const release=()=>{held=false;if(later){later=false;setTimeout(render);}};
-    box.addEventListener('pointerdown',()=>{held=true;},true);for(const e of ['pointerup','pointercancel','contextmenu'])document.addEventListener(e,release,true);window.addEventListener('blur',release);
+    box.addEventListener('pointerdown',()=>{held=true;},true);for(const e of ['pointerup','pointercancel','contextmenu'])document.addEventListener(e,release,true);globalThis.window?.addEventListener('blur',release);
     box.addEventListener('change',ev=>{if(!ev.target.matches?.('input.ce-name,[data-ce-usb-name]'))release();},true);
     const ready=()=>{if(!busy)for(const b of box.querySelectorAll('[data-ce-save],[data-ce-cancel]')){b.disabled=false;b.removeAttribute('title');}};
     const drawAfterPress=()=>{if(held){ready();const n=box.querySelector('.ce-note');if(n)n.textContent=note;}render();};

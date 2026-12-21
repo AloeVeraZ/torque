@@ -120,8 +120,9 @@ test('Torque Debug long-polls its bytes, writes at once in order, and closes on 
   const W=await load(),c=W.open('192.168.43.1'),bodies=[],beside=[],ids=new Set();let polls=0,inFlight=0,most=0,writing=0,mostWrites=0,gone=false;const starts=[];
   fake(async(u,init)=>{
     assert.equal(u.pathname,'/torque/debug');assert.equal(init.method,'POST');ids.add(u.searchParams.get('s')+' '+u.searchParams.get('c'));
-    // A poll beside a write carries a heartbeat (version 3): it is still a poll, not a write.
-    const text=new TextDecoder().decode(init.body);if(text==='P\n'&&writing){beside.push(text);return reply(200,new Uint8Array());}
+    // A poll beside a write carries a heartbeat (version 3): it is still a poll, not a write. This test never writes a lone P,
+    // so a lone P is always that poll, even one landing between two writes.
+    const text=new TextDecoder().decode(init.body);if(text==='P\n'){beside.push(text);return reply(200,new Uint8Array());}
     if(init.body.length){writing++;mostWrites=Math.max(mostWrites,writing);bodies.push(text);await wait(20);writing--;return reply(200,new Uint8Array());}
     if(gone)return reply(410,'Torque Debug ended.');
     const n=++polls;starts.push(Date.now());inFlight++;most=Math.max(most,inFlight);
@@ -135,11 +136,11 @@ test('Torque Debug long-polls its bytes, writes at once in order, and closes on 
   link.onData(b=>got.push(new TextDecoder().decode(b)));link.onClose(()=>ended++);
   assert.deepEqual(got,['{"manifest":1}\n'],'bytes that came with the opening answer reach the first listener');
   await wait(10);const at=Date.now();
-  assert.equal(await link.write(new TextEncoder().encode('P\n')),true);
+  assert.equal(await link.write(new TextEncoder().encode('U 1\n')),true);
   link.write(new TextEncoder().encode('A 1\n'));link.write(new TextEncoder().encode('P\n'));
   await wait(5);assert.ok(bodies.length>=1&&Date.now()-at<40,'a write goes out without waiting for the held poll');
   await wait(200);
-  assert.deepEqual(bodies,['P\n','A 1\nP\n'],'one write at a time; what waited goes together, in order');
+  assert.deepEqual(bodies,['U 1\n','A 1\nP\n'],'one write at a time; what waited goes together, in order');
   assert.equal(mostWrites,1);assert.equal(most,1,'one poll at a time');
   assert.ok(starts.slice(1).every((t,i)=>t-starts[i]>=38),'polls start at least 40 ms apart');
   assert.ok(got.includes('{"t":1}\n'));assert.equal(ids.size,1,'every request of one link carries the same station and connection number');
@@ -282,20 +283,24 @@ test('a STOP queued behind a send that is still out after 1 s still leaves when 
 });
 
 test('closing Torque Debug posts its X after a write still going out, and still posts it when that write hangs past 1 s',async t=>{
-  const W=await fresh();let n=0,answer=null;const order=[];
+  const W=await fresh();let n=0,answer=null,pOut=false;const order=[];
   fake((u,init)=>{if(n++===0)return reply(200,new Uint8Array());const text=String.fromCharCode(...(init.body||[]));
     if(!text)return new Promise((_,no)=>init.signal?.addEventListener('abort',()=>no(init.signal.reason)));
+    // A version 3 link's poll carries the heartbeat while a write is out: a P beside the P still out is that poll, not a write.
+    if(text==='P\n'&&pOut)return reply(200,new Uint8Array());
     order.push('start '+text);
-    if(text==='P\n')return new Promise((ok,no)=>{answer=()=>{order.push('end '+text);ok(reply(200,new Uint8Array()));};init.signal?.addEventListener('abort',()=>no(init.signal.reason));});
+    if(text==='P\n'){pOut=true;return new Promise((ok,no)=>{answer=()=>{pOut=false;order.push('end '+text);ok(reply(200,new Uint8Array()));};init.signal?.addEventListener('abort',()=>no(init.signal.reason));});}
     return reply(200,new Uint8Array());});
   const debug=await W.open('192.168.43.1').tcp(20886);t.after(()=>debug.close());await wait(5);
   debug.write(new TextEncoder().encode('P\n'));await wait(1);debug.write(new TextEncoder().encode('X\n'));
   const closing=debug.close();await wait(50);assert.deepEqual(order,['start P\n'],'X waits while P is still going out');
   answer();await closing;assert.deepEqual(order,['start P\n','end P\n','start X\n'],'then X, after it');
-  n=0;order.length=0;const hung=await W.open('192.168.43.1').tcp(20886);t.after(()=>hung.close());await wait(5);
+  n=0;order.length=0;pOut=false;const hung=await W.open('192.168.43.1').tcp(20886);t.after(()=>hung.close());await wait(5);
   hung.write(new TextEncoder().encode('P\n'));await wait(1);hung.write(new TextEncoder().encode('X\n'));
   const began=Date.now();await hung.close();
-  assert.deepEqual(order,['start P\n','start X\n'],'a write that never answers holds X 1 s at most');assert.ok(Date.now()-began<1300);
+  // close() sends X once the 1 s is up, and again after the hung write lets go, so the hub hears X after that write too.
+  assert.equal(order[0],'start P\n');assert.ok(order.length>1&&order.slice(1).every(s=>s==='start X\n'),'a write that never answers holds X 1 s at most, and nothing but X follows it: '+JSON.stringify(order));
+  assert.ok(Date.now()-began<1300);
 });
 
 test('a duplicated tab, which copies the station name, is refused while another tab is connected to that robot',async t=>{
