@@ -73,9 +73,28 @@ test('individual motor checks stop climbing on missing channels and require meas
   }}));
   const run=await H.diagnostic('motor-encoder',ctx);
   assert.deepEqual(run.motors.map(m=>m.status),['no-current','encoder-unavailable','matched','matched']);
-  assert.deepEqual(calls.filter(c=>c.name==='a'||c.name==='b').map(c=>[c.name,c.power,c.sign]),[['a',.2,1],['a',.2,-1],['b',.2,1]]);
+  // A motor that fails is checked once more at the same power (one bad reading is no answer), never at a higher one.
+  assert.deepEqual(calls.filter(c=>c.name==='a'||c.name==='b').map(c=>[c.name,c.power,c.sign]),[['a',.2,1],['a',.2,-1],['a',.2,1],['a',.2,-1],['b',.2,1],['b',.2,1]]);
   const restored=H.reviewDiagnostic('motor-encoder',JSON.parse(JSON.stringify(run)));
   assert.equal(restored.state,'failed');assert.match(restored.issue,/Return pulse.*No current draw/);
+});
+test('a motor that fails once at a power and passes when checked again there keeps the pass; a drive power problem is measured twice before it stands',async t=>{
+  const imu=require('../ui/imu-drive-cal.js'),names=['a','b','c','d'];let n=0;
+  const ctx={debug:{},ch:{imu:'imu'},project:{},up:{axis:'Z',sign:1},roles:{},wheels:names.map(name=>({name,sign:1})),current:()=>true,setStop(){},say(){}};
+  t.mock.method(imu,'createRun',()=>({sample:async(pattern,seconds)=>{
+    const i=pattern.findIndex(Boolean),name=names[i],off=pattern[i]<0;
+    // Motor a's first pulse comes back with its encoder stale (no counts), then it reads right.
+    const stale=i===0&&!off&&n++===0;
+    return {ok:true,e0:[0,0,0,0],e1:pattern.map(v=>stale?0:v*40),amps:{[name]:.4},current:{[name]:proof(.4,'on')},ran:seconds,dYaw:0};
+  }}));
+  const run=await H.diagnostic('motor-encoder',ctx);
+  assert.equal(run.motors[0].status,'matched','the second look at the same power is kept');
+  t.mock.restoreAll();const powers=[];
+  t.mock.method(imu,'createRun',()=>({sample:async(pattern,seconds,power)=>{powers.push(power);
+    // Only part of the motion each time: a problem at 25%, measured again there before it stands.
+    return {ok:true,e0:[0,0,0,0],e1:pattern.map((v,j)=>j===0?v*40:0),amps:{},current:{},ran:seconds,dYaw:0};}}));
+  const drive=await H.diagnostic('turn-response',{...ctx,roles:Object.fromEntries(names.map(x=>[x,'drive']))});
+  assert.equal(powers.filter(p=>p===.25).length,4,'two pulses at 25%, twice: '+powers);assert.match(drive.problem,/measured twice/);
 });
 test('target metrics keep signed peaks and direction-independent overshoot and undershoot',()=>{
   const r=H.turnMetrics({tolerance:1.5,turns:[

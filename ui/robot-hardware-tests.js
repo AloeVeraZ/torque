@@ -278,8 +278,9 @@
       const motors=[];
       for(const [i,name] of names.entries()){
         const pattern=names.map((_,j)=>i===j?1:0);
-        for(const power of imuCal().climbLevels()){
-          ctx.say(`Checking ${name} at ${Math.round(power*100)}%.`);
+        const levels=imuCal().climbLevels();let again=false;
+        for(let k=0;k<levels.length;k++){const power=levels[k];
+          ctx.say(`Checking ${name} at ${Math.round(power*100)}%${again?' again':''}.`);
           const r=await pulse(pattern,power),current=r.current?.[name];
           let m={...association(name,names,roles,r),current,e0:r.e0,e1:r.e1,power,seconds:r.ran,heading:r.dYaw};
           const noCurrentTelemetry=!current?.idle?.length||!(current.during?.length>=2)||m.amps===null||/before Torque turned it on/.test(current.why);
@@ -290,6 +291,8 @@
           }
           if(!['no-current','no-drive-counts','current-unverified'].includes(m.status)||noCurrentTelemetry||missingEncoder||
             m.failedReturn&&m.status!=='no-drive-counts'||power===1){
+            // One bad reading is no answer: a motor that did not match is checked at the same power once more.
+            if(m.status!=='matched'&&!again){again=true;k--;continue;}
             const port=ctx.ch.motorPorts?.[name]||ctx.manifest?.motorPorts?.[ctx.manifest.motors?.indexOf(name)];
             motors.push({...m,...(port?{port}:{})});
             break;
@@ -317,9 +320,10 @@
     }
     const moves=[],direction=id==='turn-response'?left:forward;
     const initial=id==='power'?[.2,.3,.4]:[.25],tried=initial.at(-1);
-    let problem='';
-    for(const power of [...initial,...imuCal().climbLevels().filter(p=>p>tried)]){
-      ctx.say(`Measuring at ${Math.round(power*100)}% power.`);
+    let problem='',again=false;
+    const levels=[...initial,...imuCal().climbLevels().filter(p=>p>tried)];
+    for(let i=0;i<levels.length;i++){const power=levels[i];
+      ctx.say(`Measuring at ${Math.round(power*100)}% power${again?' again':''}.`);
       const pair=[];
       for(const sign of [1,-1]){
         const r=await pulse(direction.map(s=>s*sign),power);
@@ -328,7 +332,10 @@
       moves.push(...pair);
       if(power<tried)continue;
       const verdict=pulseProblem(id,pair,names,roles,power);
-      if(verdict!==null){problem=verdict;break;}
+      // A problem at a power is measured once more there before it stands (one bad reading is no answer).
+      if(verdict&&!again){again=true;moves.splice(moves.length-pair.length,pair.length);i--;continue;}
+      if(verdict!==null){problem=verdict&&again?`${verdict} (at ${Math.round(power*100)}% power, measured twice)`:verdict;break;}
+      again=false;
     }
     return {moves,names,roles,problem};
   }
