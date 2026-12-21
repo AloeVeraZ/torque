@@ -1730,39 +1730,45 @@ final class TorqueDebugTurn implements Runnable {
 /** Turn tuning's walk up its powers (TorqueDebugTurn.tune; ui/sim-chassis-teleop.js turnWalk is the page's copy, and the tests
  *  hold them to each other). A power that lands: the next one up. A power that misses, with one below it that landed: that one is
  *  tried again (and once more if it misses: one bad reading is no answer), then the missed power again; a second miss stops there,
- *  keeping the power below. A power that misses with none below it landed: tried again once, then the next one up; MISSES of those
+ *  keeping the power below. When that power below misses twice itself, the good power under it is kept instead. A power that misses with none below it landed: tried again once, then the next one up; MISSES of those
  *  in a row end it. The top power, landed only on its second try, lands once more to be kept.
  *  next(): the power to try (its index), or -1 when done. landed(ok): how that try went. */
 final class TorqueDebugWalk {
     static final int MISSES = 3;
     final int n;
     /** at: the power being climbed to; kept: the highest that landed (-1: none); issue: where it stopped short (-1: none). */
-    int at, kept = -1, issue = -1, inRow, belowMisses;
+    int at, kept = -1, issue = -1, inRow, belowMisses, doubted = -1;
+    /** Which powers have landed. */
+    final boolean[] good;
     /** 0: a first try at `at`; 1: the power below, tried again; 2: `at` tried again; 3: the top, once more. */
     int phase;
     String why = "";
     boolean done;
-    TorqueDebugWalk(int n) { this.n = n; done = n == 0; }
+    TorqueDebugWalk(int n) { this.n = n; good = new boolean[n]; done = n == 0; }
     int next() { return done ? -1 : phase == 1 ? kept : at; }
     /** What the try about to happen is, after the power's name ("" the first). */
     String label() { return phase == 1 ? " checked again" : phase == 2 ? " again" : phase == 3 ? " once more" : ""; }
     void landed(boolean ok) {
         if (done) return;
         if (phase == 0) { if (ok) up(); else if (kept >= 0) { phase = 1; belowMisses = 0; } else phase = 2; return; }
-        if (phase == 1) { if (ok) phase = 2; else if (++belowMisses >= 2) { issue = at; why = "below"; done = true; } return; }
+        if (phase == 1) {
+            if (ok) phase = 2;
+            else if (++belowMisses >= 2) { issue = at; why = "below"; doubted = kept; good[kept] = false; while (--kept >= 0 && !good[kept]) { } done = true; }
+            return;
+        }
         if (phase == 2) {
             if (ok) { if (at == n - 1) phase = 3; else up(); return; }
             if (kept >= 0) { issue = at; why = "twice"; done = true; return; }
             phase = 0; at++; if (++inRow >= MISSES || at >= n) done = true; return;
         }
-        if (ok) kept = at; else { issue = at; why = "top"; } done = true;
+        if (ok) { kept = at; good[at] = true; } else { issue = at; why = "top"; } done = true;
     }
-    void up() { kept = at; inRow = 0; phase = 0; if (++at >= n) done = true; }
+    void up() { kept = at; good[at] = true; inRow = 0; phase = 0; if (++at >= n) done = true; }
     /** Where it stopped short, for the student ("" when it did not). */
     String words(double[] powers) {
         if (issue < 0) return "";
-        String p = pct(powers[issue]), k = kept >= 0 ? pct(powers[kept]) : "";
-        if (why.equals("below")) return "Turn tuning missed at " + p + ", and " + k + ", which had landed, missed twice when tried again, so Torque stopped there and kept " + k + ".";
+        String p = pct(powers[issue]), k = kept >= 0 ? pct(powers[kept]) : "no power";
+        if (why.equals("below")) return "Turn tuning missed at " + p + ", and " + pct(powers[doubted]) + ", which had landed, missed twice when tried again, so Torque stopped there and kept " + k + ".";
         if (why.equals("top")) return "Turn tuning landed " + p + " only on its second try and missed it once more, so Torque kept " + k + ".";
         return "Turn tuning missed at " + p + " twice, so Torque kept " + k + ".";
     }

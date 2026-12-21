@@ -141,7 +141,8 @@ const T_=true,F_=false,WALKS=[
   ['90% misses twice: it stops there and keeps 85%',.8,[T_,T_,F_,T_,T_],5,1,2],
   ['100% lands only on its second try and misses once more: 95% is kept',.8,[T_,T_,T_,T_,[F_,T_,F_]],8,3,4],
   ['100% lands on its second try and once more: 100% is kept',.8,[T_,T_,T_,T_,[F_,T_,T_]],8,4,-1],
-  ['85%, checked again after 90% missed, misses twice: it stops and keeps 85%',.8,[T_,[T_,F_,F_],F_,T_,T_],5,1,2],
+  ['85%, checked again after 90% missed, misses twice: it stops and keeps 80%, the good power under it',.8,[T_,[T_,F_,F_],F_,T_,T_],5,0,2],
+  ['80%, checked again after 85% missed, misses twice: nothing good is left under it, so none is kept',.8,[[T_,F_,F_],F_,T_,T_,T_],4,-1,1],
   ['nothing lands at first: each power tried twice, three in a row end it',.8,[F_,F_,F_,T_,T_],6,-1,-1],
   ['a bad first try at 80%, tried again, lands: on up to 100%',.8,[[F_,T_],T_,T_,T_,T_],6,4,-1]];
 test('IMU tuning goes up from its Turn power to 100%, steps back and tries a missed power again, and keeps the last good one (the page’s copy)',()=>{
@@ -156,10 +157,15 @@ test('IMU tuning goes up from its Turn power to 100%, steps back and tries a mis
 test('the robot’s own walk: TorqueDebugTurn.ladder and walk, for every case',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{fs.writeFileSync(path.join(dir,'Walk.java'),['public class Walk { public static void main(String[] a) {',
-      ...WALKS.map(([,start,tries])=>`  { double[] l = TorqueDebugTurn.ladder(${start}); java.util.List<Integer> o = new java.util.ArrayList<>(); int[] w = TorqueDebugTurn.walk(new boolean[][]{${tries.map(x=>`{${[].concat(x).join(',')}}`).join(',')}}, o); System.out.println(l.length + " " + l[0] + " " + l[l.length - 1] + " " + w[0] + " " + w[1] + " " + w[2] + " " + o); }`),'} }'].join('\n'));compile(dir,['Walk.java']);
+      ...WALKS.map(([,start,tries])=>`  { double[] l = TorqueDebugTurn.ladder(${start}); java.util.List<Integer> o = new java.util.ArrayList<>(); int[] w = TorqueDebugTurn.walk(new boolean[][]{${tries.map(x=>`{${[].concat(x).join(',')}}`).join(',')}}, o); System.out.println(l.length + " " + l[0] + " " + l[l.length - 1] + " " + w[0] + " " + w[1] + " " + w[2] + " " + o); }`),`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,true,true,true}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,false,true,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,false,false,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,true,true,false,true,true,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(1); for (boolean b : new boolean[]{false,true,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(1))); }`,'} }'].join('\n'));compile(dir,['Walk.java']);
     const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Walk'],{encoding:'utf8',timeout:60000}).trim().split(/\r?\n/);
     WALKS.forEach(([what,start,tries,count,kept,issue],i)=>{const l=T.turnLadder(start),j=x=>x===1?'1.0':String(x),order=T.turnWalk(tries).order;
-      assert.equal(out[i],`${l.length} ${j(l[0])} ${j(l.at(-1))} ${count} ${kept} ${issue} [${order.join(', ')}]`,what);});}
+      assert.equal(out[i],`${l.length} ${j(l[0])} ${j(l.at(-1))} ${count} ${kept} ${issue} [${order.join(', ')}]`,what);});
+    // What the student reads where it stopped short, for each way it can.
+    assert.deepEqual(out.slice(WALKS.length),['','Turn tuning missed at 90% twice, so Torque kept 85%.',
+      'Turn tuning missed at 90%, and 85%, which had landed, missed twice when tried again, so Torque stopped there and kept 80%.',
+      'Turn tuning landed 100% only on its second try and missed it once more, so Torque kept 95%.',
+      'Turn tuning landed 100% only on its second try and missed it once more, so Torque kept no power.']);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('IMU tuning runs in Torque Debug, start to end, on a simulated robot: up from its Turn power until a power misses, a heading that counts backwards, the check and the turn test',t=>{

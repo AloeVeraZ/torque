@@ -581,20 +581,21 @@
   // tuning goes up from the team's Turn power until a power misses), or null}. null when it is not a result.
   // The robot's walk (TorqueDebugTurn.ladder, TorqueDebugWalk), for the page and the tests: the powers a tuning tries from its Turn
   // power up to 100%, 5% at a time. A power that lands: the next one up. One that misses, with one below it that landed: that one is
-  // tried again (once more if it misses), then the missed power again; a second miss stops there and keeps the power below. One that
+  // tried again (once more if it misses), then the missed power again; a second miss stops there and keeps the power below (or,
+  // when that power misses twice itself, the good one under it). One that
   // misses with none below it landed: tried again once, then the next one up; 3 of those in a row end it. The top power, landed only
   // on its second try, lands once more to be kept.
   // turnWalk(tries) -> {tries: how many tries, kept: the index kept (-1: none), issue: where it stopped short (-1: none), order: each
   // try's index}. tries[i]: how each try at power i would go, the last answer repeating (true or false alone: every try the same).
   const turnLadder=start=>{const from=Math.max(.5,Math.min(1,+start||1)),n=Math.round((1-from)/.05)+1;return Array.from({length:n},(_,i)=>Math.min(1,Math.round((from+.05*i)*100)/100));};
   const TURN_MISSES=3;
-  function turnWalk(tries){const n=tries.length,count=new Array(n).fill(0),order=[];let at=0,kept=-1,issue=-1,inRow=0,below=0,phase=0,done=n===0;
-    const land=i=>{const l=[].concat(tries[i]);return !!l[Math.min(count[i]++,l.length-1)];},up=()=>{kept=at;inRow=0;phase=0;if(++at>=n)done=true;};
+  function turnWalk(tries){const n=tries.length,count=new Array(n).fill(0),good=new Array(n).fill(false),order=[];let at=0,kept=-1,issue=-1,inRow=0,below=0,phase=0,done=n===0;
+    const land=i=>{const l=[].concat(tries[i]);return !!l[Math.min(count[i]++,l.length-1)];},up=()=>{kept=at;good[at]=true;inRow=0;phase=0;if(++at>=n)done=true;};
     while(!done&&order.length<100){const i=phase===1?kept:at;order.push(i);const ok=land(i);
       if(phase===0){if(ok)up();else if(kept>=0){phase=1;below=0;}else phase=2;}
-      else if(phase===1){if(ok)phase=2;else if(++below>=2){issue=at;done=true;}}
+      else if(phase===1){if(ok)phase=2;else if(++below>=2){issue=at;good[kept]=false;while(--kept>=0&&!good[kept]);done=true;}}
       else if(phase===2){if(ok){if(at===n-1)phase=3;else up();}else if(kept>=0){issue=at;done=true;}else{phase=0;at++;if(++inRow>=TURN_MISSES||at>=n)done=true;}}
-      else{if(ok)kept=at;else issue=at;done=true;}}
+      else{if(ok){kept=at;good[at]=true;}else issue=at;done=true;}}
     return {tries:order.length,kept,issue,order};}
   function turnResultOf(text){let raw=String(text??'').trim();const m=/JSON = "((?:\\.|[^"\\])*)";/.exec(raw);if(m)raw=m[1].replace(/\\(.)/g,'$1');let v;try{v=JSON.parse(raw);}catch{return null;}
     if(!v||!Array.isArray(v.rounds))return null;const num=x=>Number.isFinite(+x)?+x:NaN,rounds=v.rounds.map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),ok:r.ok===true})).filter(r=>r.power>0);
