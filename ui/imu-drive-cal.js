@@ -84,6 +84,7 @@
     pairRatio:.5,     // its inverse turns it back at least half as much
     repeatRatio:.6,   // repeated turns agree within this (smaller over larger)
     driftFrac:.35,    // a straight move may turn it at most this share of a test turn
+    wrongFrac:.8,     // ... up to this share it is a wheel that drags, where the turns already placed every motor (validate)
     rateCap:200,      // degrees a second: faster than this the robot is spinning away
     awayDeg:150,      // turned this far from the start: stop
     trimDeg:5,trimTries:4, // the heading brought back within this between pulses
@@ -344,12 +345,20 @@
     if(ccw.some(x=>x<thr))problems.push('A repeated counter-clockwise turn did not turn the robot counter-clockwise.');
     const turnRatio=mags.length&&Math.max(...mags)>0?Math.min(...mags)/Math.max(...mags):0;
     if(!problems.length){if(turnRatio<LIMITS.repeatRatio)problems.push('The repeated turns were very different sizes, so a wheel may be slipping.');else reasons.push('The clockwise and counter-clockwise turns repeated, about the same size each way.');}
-    const turn=mags.length?mags.reduce((a,b)=>a+b,0)/mags.length:0,most=Math.max(thr,LIMITS.driftFrac*turn);
-    for(const s of v.straight||[]){if(!finite(s.dYaw))continue;if(Math.abs(s.dYaw)>most)problems.push(`${s.label} turned the robot ${Math.abs(s.dYaw).toFixed(1)}° ${s.dYaw>0?'counter-clockwise':'clockwise'}. A motor may be on another wheel than Setup → Configure says, or a wheel is slipping.`);}
+    const turn=mags.length?mags.reduce((a,b)=>a+b,0)/mags.length:0,most=Math.max(thr,LIMITS.driftFrac*turn),wrong=Math.max(thr,LIMITS.wrongFrac*turn);
     const expected={forward:'front',reverse:'back',left:'left',right:'right'},words={front:'forward',back:'backward',left:'left',right:'right'};
+    let veered=false;
+    for(const s of v.straight||[]){if(!finite(s.dYaw))continue;const deg=Math.abs(s.dYaw);if(deg<=most)continue;veered=true;
+      const said=`${s.label} turned the robot ${deg.toFixed(1)}° ${s.dYaw>0?'counter-clockwise':'clockwise'}`;
+      // The turns already measured which side every motor is on, so a forward or backward move that turns the robot less than a
+      // test turn does is a wheel that drags or slips, as is a slide the accelerometer saw go the right way: stiff is not broken,
+      // and General chassis tuning tunes around it. More, or a slide nothing measured, can be a motor on another wheel.
+      const drags=deg<=wrong&&(s.id==='forward'||s.id==='reverse'||!!s.measuredDirection&&s.measuredDirection===expected[s.id]);
+      if(drags)reasons.push(`${said}, so a wheel drags or slips. Drive wheel balance evens it out.`);
+      else problems.push(`${said}. A motor may be on another wheel than Setup → Configure says, or a wheel is slipping.`);}
     const mismatch=v.straight?.find(s=>expected[s.id]&&words[s.measuredDirection]&&s.measuredDirection!==expected[s.id]);
     if(mismatch)problems.push(`The accelerometer measured ${words[mismatch.measuredDirection]} movement during “${mismatch.label}”. Check the hub mounting and wheel connections, then rerun the direction test.`);
-    if(v.straight?.length&&!problems.some(p=>/turned the robot \d/.test(p)))reasons.push(`${v.straight.map(s=>s.label).join(', ').replace(/, ([^,]*)$/,' and $1')} hardly turned it, as straight moves should.`);
+    if(v.straight?.length&&!veered)reasons.push(`${v.straight.map(s=>s.label).join(', ').replace(/, ([^,]*)$/,' and $1')} hardly turned it, as straight moves should.`);
     const lead=finite(sel?.margin)?Math.min(1,(Math.min(sel.margin,4)-1)/2):.6,pair=finite(sel?.pair)?Math.min(1,sel.pair):.8;
     const confidence=problems.length?0:+Math.max(0,Math.min(1,.35*lead+.25*pair+.4*turnRatio)).toFixed(2);
     return {ok:!problems.length&&confidence>=.5,confidence,level:confidence>=.8?'high':confidence>=.5?'medium':'low',reasons,problems:problems.length||confidence>=.5?problems:['The results were too close to call, so Torque changed nothing.']};}
@@ -482,13 +491,19 @@
       const port=o.portOf?.(name);
       return `Stopped: the hub cut power to ${name}${port?' ('+port+')':''} at its current limit. Switch off drive power and turn the wheel by hand to feel for binding.`;
     }
+    // With no motor powered, over Wi-Fi a reading can come a few tenths of a second late, and saving a check holds the page a
+    // moment: wait for a fresh reading, and a fresh IMU reading, at most LIMITS.replyS, before anything judges or moves.
+    async function freshReadings(){const until=now()+LIMITS.replyS;
+      while(!o.sim&&frameAt!==null&&(now()-frameAt>LIMITS.capS||look()===null)&&now()<until&&!stopPressed&&link.running())await clock.wait(20);}
     // Every stop, the first that fires: -> sentence | null
     function why(pulseStart,seconds,slack=LIMITS.capS){
       if(stopPressed)return stopReason||'Stopped.';
       if(cutMotor)return cutReason(cutMotor);
       if(o.away?.())return 'Stopped: Torque was hidden or Calibrate was left. Keep Calibrate visible and run the check again.';
       if(!link.running())return 'Stopped: the link to Torque Debug dropped. Reconnect in Drive, then run this check again.';
-      if(!o.sim&&frameAt!==null&&now()-frameAt>slack)return 'Stopped: live readings from Torque Debug stopped. Check the robot connection in Drive, then run this check again.';
+      // A gap in readings while a motor is powered stops at once; with none powered only a long one does (the hub's watchdog
+      // keeps the robot stopped whatever the page hears).
+      if(!o.sim&&frameAt!==null&&now()-frameAt>(armed?slack:Math.max(slack,LIMITS.replyS)))return 'Stopped: live readings from Torque Debug stopped. Check the robot connection in Drive, then run this check again.';
       if(now()-t0>LIMITS.runS)return 'Stopped: the run took too long.';
       if(!o.sim&&finite(pulseStart)&&now()-pulseStart>seconds+slack)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
       if(yawNow===null)return 'Stopped: the IMU stopped giving readings. Check the IMU’s name in Setup → Configure, then run this check again.';
@@ -510,7 +525,7 @@
     //    powered}, moved ('yaw'|'encoder'|null, climb pulses)}
     // A climb pulse runs its whole LIMITS.pulseS at any power: it ends as soon as the motor has clearly moved instead.
     // trace: keep every motor's encoder each tick, for X and Y ([{t, pos}] in the result).
-    async function pulse(pattern,seconds,power,{climb=false,trace:keep=false}={}){const y0=look();if(y0===null)throw end(why(null,0)||'The IMU gives no reading.');
+    async function pulse(pattern,seconds,power,{climb=false,trace:keep=false}={}){await freshReadings();const y0=look();if(y0===null)throw end(why(null,0)||'The IMU gives no reading.');
       let s0=now();const first=s0,initial=link.values?.()||{},tr=[],commanded=powersOf(pattern,power);
       let e0=encOf(initial),e1,stopped=null,moved=null,cutRan=0;
       const top=Math.max(...commanded.map(Math.abs)),amps=names.map(()=>[]),idle=[],current={};
@@ -555,8 +570,8 @@
             // cut by its current limit, a Stop or a lost link is never retried.
             const used=now()-s0,left=o.general?seconds-used:seconds;
             if(!cut&&hubPulse.problem==='Torque Debug disconnected.'&&tries<LIMITS.pulseTries&&!stopPressed&&link.running?.()&&left>=.02){
-              sendStop();await clock.wait(250);armed=true;
-              look();const w=why(null,0);if(w)throw end(w);
+              sendStop();await clock.wait(250);await freshReadings();
+              look();const w=why(null,0);if(w)throw end(w);armed=true;
               // How long the cut pulse drove (the hub's last sample, else the time it took), so the return pulse brings it all back.
               const last=hubPulse.samples?.at?.(-1)?.[0];cutRan+=finite(last)&&last>=0?Math.min(last,used):used;
               seconds=left;s0=now();e0=encOf(link.values?.()||{});
@@ -740,7 +755,7 @@
           if(saved===false)throw Error('Free up disk space or choose a writable robot file.');}
         catch(error){throw end(`Stopped: Torque could not save this check. ${error?.message||'Check the robot file and try saving again.'}`);}
         if(status!=='failed'&&status!=='stopped'){
-          t0+=now()-since;look();const problem=why(null,0);if(problem)throw end(problem);
+          t0+=now()-since;await freshReadings();look();const problem=why(null,0);if(problem)throw end(problem);
         }
       };
       const evidence=()=>({heading:{axis:axisNow,still:still0},encoders:{...encoderEvidence}});
@@ -1271,7 +1286,7 @@
         if(o.tuneTurn){say('Tuning the turn in Torque Debug.');const job=o.tuneTurn({names:names.slice(),powers:d.ccw,axis:axisNow,sign:flip?-1:1});turning=job;
           try{turnRes=await job.done;}finally{turning=null;}if(stopPressed||turnRes?.interrupted)throw end(turnRes?.problem||'Stopped.');
           t0=now();start=null;trace=[];if(o.yawFor)yawFn=o.yawFor(axisNow);
-          const until=now()+LIMITS.capS;while(look()===null&&now()<until)await clock.wait(20);
+          await freshReadings();
           start=look();const w=why(null,0);if(w)throw end(w);}
         else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
         await trim(turners2);

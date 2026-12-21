@@ -84,6 +84,21 @@ test('validation: repeated turns, straight moves that hardly turn it, a confiden
   v=I.validate({cw:[-12,-12],ccw:[12,12],straight:[{label:'Drive forward',dYaw:7}]},still,sel);assert.equal(v.ok,false);assert.match(v.problems[0],/Drive forward turned the robot 7\.0° counter-clockwise/);
   v=I.validate({cw:[-12,2],ccw:[12,12],straight:[]},still,sel);assert.equal(v.ok,false);});
 
+test('a straight move that a dragging wheel turns, after the turns placed every motor, is noted and tuned around, not a fault',()=>{
+  const still={rate:0,sd:.05},sel={margin:2,pair:1},turns={cw:[-26,-26],ccw:[27,27]};
+  // The owner's robot on 2026-12-20: Drive forward turned it 10.8° clockwise against 26.5° test turns (a tight back right wheel).
+  let v=I.validate({...turns,straight:[{id:'forward',label:'Drive forward',dYaw:-10.8},{id:'reverse',label:'Drive backward',dYaw:9}]},still,sel);
+  assert.ok(v.ok,v.problems.join(' '));
+  assert.match(v.reasons.join(' '),/Drive forward turned the robot 10\.8° clockwise, so a wheel drags or slips\. Drive wheel balance evens it out\./);
+  assert.doesNotMatch(v.reasons.join(' '),/hardly turned it/);
+  // As much as a test turn is a motor on another wheel.
+  v=I.validate({...turns,straight:[{id:'forward',label:'Drive forward',dYaw:-24}]},still,sel);
+  assert.equal(v.ok,false);assert.match(v.problems[0],/Drive forward turned the robot 24\.0° clockwise\. A motor may be on another wheel/);
+  // A slide nothing measured stays a fault; one the accelerometer saw go its own way is a drag.
+  v=I.validate({...turns,straight:[{id:'left',label:'Slide left',dYaw:-10}]},still,sel);assert.equal(v.ok,false);
+  v=I.validate({...turns,straight:[{id:'left',label:'Slide left',dYaw:-10,measuredDirection:'left'}]},still,sel);assert.ok(v.ok,v.problems.join(' '));
+});
+
 test('the IMU read about another axis: a hub on its side adds up its turn rate',()=>{
   const read=I.yawReader('hub','imu',{axis:'X',sign:-1});read({'i:imu:wx':0},0);read({'i:imu:wx':-10},1);assert.ok(Math.abs(read({'i:imu:wx':-10},2)-20)<1e-9);
   const z=I.yawReader('hub','imu',{axis:'Z',sign:1});z({'i:imu:yaw':170},0);assert.equal(z({'i:imu:yaw':-170},1),20,'the yaw is unwrapped');});
