@@ -117,6 +117,7 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     await page.click('#cal-swerve-config [data-swr-popup=make]');
     await until(()=>!document.querySelector('#cal-swerve-config').open);
     assert.match(await page.textContent('#cal-swerve [data-swr-said]'),/In simulation nothing is written to a robot/);
+    assert.equal(await page.evaluate(()=>document.querySelector('#cal-swerve [data-swr-said]').previousElementSibling?.tagName),'H2','the message is the first thing under the title');
     const res=await page.textContent('#cal-swerve [data-swr-results]');
     assert.match(res,/simulated robot/);assert.match(res,/Steering tuned on the simulated robot on front \(a quarter turn in \d\.\d\d s\)/);assert.match(res,/Front rightPodE/);assert.match(res,/Back right frontPodE/);assert.match(res,/other way round on back left/);
     await shoot('swerve-run-results');

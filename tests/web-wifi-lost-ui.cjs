@@ -54,7 +54,8 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
     await until(async()=>(await connectStep()).state==='done',10000,'Connect step ticked again');
     assert.notEqual(await key(),keyBefore,'with no run, a robot that went away and came back is a new connection, as before');
     // A calibration run holds the robot; it goes away for longer than Setup waits (10 looks, 30 s), then comes back.
-    assert.ok(await page.evaluate(()=>{window.__lease=window.__calHost.startUse();return !!window.__lease;}),'a run can take the robot');
+    // Setup reads and scans the robot that just came back; a run takes it once Setup is idle, as Run All does.
+    await until(()=>page.evaluate(()=>{window.__lease=window.__calHost.startUse();return !!window.__lease;}),30000,'a run taking the robot');
     const held=await key();await hub.close();hub=null;
     await until(async()=>!await hubsSay(),45000,'let go of by Setup after its wait');
     assert.equal(await key(),held,'while it is away, the run is still on the same robot');
