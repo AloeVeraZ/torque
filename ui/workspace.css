@@ -80,6 +80,8 @@
   .flow-num, .sim-tabs button span { display: inline; flex: none; width: auto; height: auto; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--quiet); font: 700 15px/1 var(--font-display); }
   .flow-group > button[data-here] .flow-num, .sim-tabs button[aria-selected=true] span { background: none; color: var(--text); }
   :is(.flow-group, .sim-tabs) > button[data-state=done] :is(.flow-num, span) { color: var(--ok); }
+  /* Setup → Connect is done while a robot is connected: the same tick as a done part on Mechanisms' list. */
+  .setup-flow .flow-group > button[data-state=done]::after { content: ""; flex: none; width: 5px; height: 9px; margin: 0 3px 3px 2px; border: solid var(--ok); border-width: 0 2px 2px 0; rotate: 45deg; }
   .setup-flow .flow-group > button[data-state=attention],
   :is(.flow-group, .sim-tabs) > button[data-state=attention] :is(.flow-num, span) { color: var(--warn); }
   .setup-flow .flow-group > button[data-state=incomplete],

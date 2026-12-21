@@ -392,7 +392,7 @@
       if(stopped)return {ok:false,text:stopped.why?`Stopped: ${stopped.name||'motor check'}. ${stopped.why}`:'Stopped.'};
       const off=names.filter(n=>r.some(x=>x?.name===n&&x.result==='off'));
       const unknown=names.filter(n=>!r.some(x=>x?.name===n&&['on','off'].includes(x.result)));
-      if(unknown.length&&!off.length)return {ok:false,unknown,text:`Torque could not verify motor current on ${unknown.join(', ')}. Check the robot connection in Drive.`};
+      if(unknown.length&&!off.length)return {ok:false,unknown,text:`Torque could not verify motor current on ${unknown.join(', ')}. Check that Setup → Connect shows the robot connected.`};
       r={ok:!off.length,off};}
     if(r&&r.ok===false){const off=(r.off||[]).map(n=>labels?.[n]?`The ${labels[n].toLowerCase()} motor`:`The motor named ${n}`);
       return {ok:false,off:r.off||[],text:r.text||(off.length?`${off.join(' and ')} ${off.length>1?'draw':'draws'} no current: check ${off.length>1?'their cables and ports':'its cable and port'}.`:'A drive motor draws no current: check its cable and port.')};}
@@ -500,10 +500,10 @@
       if(stopPressed)return stopReason||'Stopped.';
       if(cutMotor)return cutReason(cutMotor);
       if(o.away?.())return 'Stopped: Torque was hidden or Calibrate was left. Keep Calibrate visible and run the check again.';
-      if(!link.running())return 'Stopped: the link to Torque Debug dropped. Reconnect in Drive, then run this check again.';
+      if(!link.running())return 'Stopped: the link to Torque Debug dropped. Check that Setup → Connect shows the robot connected, then run this check again.';
       // A gap in readings while a motor is powered stops at once; with none powered only a long one does (the hub's watchdog
       // keeps the robot stopped whatever the page hears).
-      if(!o.sim&&frameAt!==null&&now()-frameAt>(armed?slack:Math.max(slack,LIMITS.replyS)))return 'Stopped: live readings from Torque Debug stopped. Check the robot connection in Drive, then run this check again.';
+      if(!o.sim&&frameAt!==null&&now()-frameAt>(armed?slack:Math.max(slack,LIMITS.replyS)))return 'Stopped: live readings from Torque Debug stopped. Check that Setup → Connect shows the robot connected, then run this check again.';
       if(now()-t0>LIMITS.runS)return 'Stopped: the run took too long.';
       if(!o.sim&&finite(pulseStart)&&now()-pulseStart>seconds+slack)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
       if(yawNow===null)return 'Stopped: the IMU stopped giving readings. Check the IMU’s name in Setup → Configure, then run this check again.';
@@ -914,7 +914,7 @@
               fix='Switch off drive power and reseat its motor power cable at both ends. Check the hub port in Setup → Configure.';
             }else if(m.current.result!=='on'){
               reason=`${which} could not be verified at ${at}. ${m.current.why||'The current reading was inconclusive.'}`;
-              fix='Check the robot connection in Drive, then run Motor and encoder response again.';
+              fix='Check that Setup → Connect shows the robot connected, then run Motor and encoder response again.';
             }else{
               reason=`${which} drew ${m.current.amps.toFixed(2)} A at ${at}, but its encoder did not show enough movement.`;
               fix='Switch off drive power and turn the wheel by hand. If it spins freely, reseat the encoder cable in the matching motor port.';

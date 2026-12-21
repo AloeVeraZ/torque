@@ -48,7 +48,7 @@
   // The right side: every hub in the portal.
   // sim: the hubs are this robot's simulated ones (no Control Hub plugged in), so none is said to be connected.
   function hubsHtml(e,sim){const key=h=>C().hubKey(h.portal,h.address);
-    return `<section class="ce-group"><h3 class="ce-heading">Hubs</h3>${e.hubs.map((h,i)=>{const n=e.devices.filter(d=>sameHub(d,h)).length;return entry(`data-ce-hub="${i}"`,h.name,`${h.name.startsWith(hubKind(h))?'':`${hubKind(h)} · `}Address ${h.address} · ${n?plural(n,'device'):'nothing set up yet'}${e.connected?(e.connected.has(key(h))?(sim?' · simulated':' · connected'):' · not found'):''}`,e.hub===i);}).join('')||'<p class="hint">This configuration has no hubs. Delete it and make a new one, and Torque scans the robot for its hubs.</p>'}</section>`;}
+    return `<section class="ce-group"><h3 class="ce-heading">Hubs</h3>${e.hubs.map((h,i)=>{const n=e.devices.filter(d=>sameHub(d,h)).length;return entry(`data-ce-hub="${i}"`,h.name,`${h.name.startsWith(hubKind(h))?'':`${hubKind(h)} · `}Address ${h.address} · ${n?plural(n,'device'):'nothing set up yet'}${e.connected?(e.connected.has(key(h))?(sim?' · simulated':' · connected'):' · not found'):''}`,e.hub===i);}).join('')||'<p class="notice warn">This configuration has no hubs. Delete it in Setup → Hubs and make a new one, and Torque scans the robot for its hubs.</p>'}</section>`;}
   // These shortcuts open the same port lists as the hub. They never write a configuration.
   function chassisHtml(e,api,busy){
     const chassis=api.chassis?.();if(!chassis)return '';
@@ -140,7 +140,7 @@
       r.add?`<div class="ce-usb"><b>${esc(r.word)} · ${esc(r.serial)}</b><button type="button" class="secondary" id="ce-usb-add-${esc(r.add)}" data-ce-usb-add="${esc(r.add)}" aria-label="Add ${esc(r.word)} ${esc(r.serial)} to this configuration">Add</button><small>${esc(r.state)}</small>${usbFacts(r)}</div>`:
       r.addLime?`<div class="ce-usb"><b>${esc(r.word)} · ${esc(r.serial)}</b><button type="button" class="secondary" id="ce-usb-add-${esc(r.serial)}" data-ce-usb-add-lime="${esc(r.serial)}" aria-label="Add this Limelight to this configuration">Add</button><small>${esc(r.state)}</small></div>`:
       r.lime!==undefined?`<div class="ce-usb"${r.absent?' data-absent':''}><b>${esc(r.name)}</b><span class="ce-usb-end">${r.fix?`<button type="button" class="secondary" data-ce-usb-lime-fix="${r.lime}" aria-label="Update ${esc(r.name)} to the address it has now">Update</button>`:''}<button type="button" class="icon-button" data-ce-usb-lime-remove="${r.lime}" aria-label="Remove ${esc(r.name)}" title="Remove from the configuration">×</button></span><small>${usbLine(r)}</small></div>`:
-      r.warn?`<div class="ce-usb" data-warn><b>${esc(r.word)}</b><small>${[r.serial,r.state].filter(Boolean).map(esc).join(' · ')}</small><p class="cal-debug-warn">${esc(r.warn)}</p>${usbRoute(r)}${usbFacts(r)}</div>`:
+      r.warn?`<div class="ce-usb" data-warn><b>${esc(r.word)}</b><small>${[r.serial,r.state].filter(Boolean).map(esc).join(' · ')}</small><p class="notice warn">${esc(r.warn)}</p>${usbRoute(r)}${usbFacts(r)}</div>`:
       `<div class="ce-usb"${r.absent?' data-absent':''}><b>${esc(r.name||r.word)}</b><small>${usbLine(r)}</small>${usbFacts(r)}</div>`).join('')||`<p class="hint">${esc(usbEmpty(others))}</p>`}</section>`;}
   // The left side, before a family is open: what the hub picked has.
   function familiesHtml(e){const R=C(),h=e.hubs[e.hub];if(!h)return '';const count=(f,bus)=>e.devices.filter(d=>sameHub(d,h)&&d.family===f&&(bus===undefined||d.bus===bus));
@@ -179,7 +179,7 @@
     const on=check.live(d),id=`ce-live-${d.family}-${d.port}${d.bus!==undefined?'-'+d.bus:''}`;
     return `<div class="ce-details" data-ce-key="${key}"><label class="ce-switch" for="${id}">Check<input type="checkbox" id="${id}" data-ce-live="${useKey(d)}"${on?' checked':''}${check.off&&!on?' disabled':''}${check.off?` title="${esc(check.off)}"`:''}></label></div>${on?`<div class="ce-debug" data-ce-key="${key}">${box||`<p class="hint">${esc(check.waiting(d))}</p>`}</div>`:''}`;}
   function useSelect(d,use){if(!use||!use.list.length&&!use.now)return '';const id=`ce-use-${d.family}-${d.port}${d.bus!==undefined?'-'+d.bus:''}`;
-    return `<div class="ce-role"><label for="${id}">Robot uses it as</label><select id="${id}" data-ce-use="${useKey(d)}"><option value=""${use.now?'':' selected'}>Not one of Setup’s devices</option>${use.list.map(r=>`<option value="${esc(r.key)}"${r.key===use.now?' selected':''}>${esc(r.label)}</option>`).join('')}</select></div>${(use.problems||[]).map(t=>`<p class="cal-debug-warn ce-port-note">${esc(t)}</p>`).join('')}`;}
+    return `<div class="ce-role"><label for="${id}">Robot uses it as</label><select id="${id}" data-ce-use="${useKey(d)}"><option value=""${use.now?'':' selected'}>Not one of Setup’s devices</option>${use.list.map(r=>`<option value="${esc(r.key)}"${r.key===use.now?' selected':''}>${esc(r.label)}</option>`).join('')}</select></div>${(use.problems||[]).map(t=>`<p class="notice warn ce-port-note">${esc(t)}</p>`).join('')}`;}
   // The left side, with a family open: its ports.
   // What the robot uses an IMU, a Pinpoint or an OTOS on this bus for (DeckSensorPlace.rolesOf): the robot's IMU, or odometry + IMU.
   // roleOf(device, hub): '' | 'imu' | 'odometry', as Setup has it now. A device needs its name first: the robot finds it by it.
@@ -187,7 +187,7 @@
   function roleSelect(d,h,roleOf,hubs){const SP=globalThis.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null),roles=SP?SP.rolesOf(d.tag):[];if(!roles.length||!roleOf)return '';
     const now=roleOf(d,h,hubs)||'',id=`ce-role-${d.port}`,named=!!String(d.name).trim();
     return `<div class="ce-role"><label for="${id}">Robot uses it as</label><select id="${id}" data-ce-role="${d.port}"${named?'':' disabled title="Give it a name first"'}><option value="">Not for heading or position</option>${roles.map(r=>`<option value="${r}"${r===now?' selected':''}>${esc(ROLE_WORDS[r])}</option>`).join('')}</select></div>`;}
-  function portsHtml(e,{roleOf,portRole,unplaced,check}={}){const R=C(),h=e.hubs[e.hub];if(!h)return '';const f=e.family;if(!f)return familiesHtml(e)+unplacedHtml(unplaced?.(e));
+  function portsHtml(e,{roleOf,portRole,unplaced,check}={}){const R=C(),h=e.hubs[e.hub];if(!h)return '';const f=e.family;if(!f){const u=unplaced?.(e);return looseHtml(u)+familiesHtml(e)+unplacedHtml(u);}
     if(f==='i2c'){const list=e.devices.filter(d=>sameHub(d,h)&&d.family==='i2c'&&d.bus===e.bus).sort((a,b)=>a.port-b.port);
       return `${list.length?wait(check?.off):''}<div class="ce-ports">${list.map((d,i)=>`<div class="ce-port used"><span class="ce-no">Port ${i}</span>${pick(`data-ce-i2c="${d.port}"`,'i2c',d.tag,`${h.name} I2C bus ${e.bus} device ${i}`)}${nameBox(d,`ce-name-i2c-${d.port}`,`I2C bus ${e.bus} device ${i}`)}<button type="button" class="secondary ce-del" data-ce-remove="${d.port}">Delete</button>${roleSelect(d,h,roleOf,e.hubs)||useSelect(d,portRole?.(d,h,e.hubs))}${liveHtml(d,check)}</div>`).join('')||'<p class="hint">No devices on this bus. Press Add for each sensor plugged into it.</p>'}</div><button type="button" class="secondary ce-add" data-ce-add>Add</button>`;}
     return `${f==='digital'?'<p class="hint">A REV Touch Sensor reads on the odd channel of each digital connector (1, 3, 5, 7).</p>':''}${f==='motor'?checkBar(check):e.devices.some(d=>sameHub(d,h)&&d.family===f)?wait(check?.off):''}<div class="ce-ports">${Array.from({length:R.PORT_COUNT[f]},(_,port)=>{const d=e.devices.find(x=>sameHub(x,h)&&x.family===f&&x.port===port);
@@ -195,7 +195,9 @@
       return `<div class="ce-port${d?' used':''}"><span class="ce-no">Port ${port}</span>${pick(`data-ce-type="${port}"`,f,d?.tag,`${h.name} ${SINGULAR[f]} port ${port}`)}${d?nameBox(d,`ce-name-${port}`,`${SINGULAR[f]} port ${port}`):'<span class="ce-empty">No device attached</span>'}${d?useSelect(d,use):''}${d&&f==='motor'?details(d,port,use,check):''}${d&&f==='servo'?servoHtml(d,check):''}${d?liveHtml(d,check):''}</div>`;}).join('')}</div>`;}
   // What Setup has that no port of this configuration is used as yet, under the hub's list of ports. Nothing stops Save.
   // u: {list, problems}, the problems being about ports of this hub that have nothing on them here.
-  const unplacedHtml=u=>`${u?.list?.length?`<p class="hint ce-unplaced" data-ce-unplaced>Not on a port in this configuration yet: ${esc(u.list.join(', '))}. ${u.motorFull?'All motor ports are in use. Check the motors or add an Expansion Hub in Setup → Hubs.':'Choose a port and set Robot uses it as.'}</p>`:''}${(u?.problems||[]).map(t=>`<p class="cal-debug-warn ce-unplaced" data-ce-loose>${esc(t)}</p>`).join('')}`;
+  const unplacedHtml=u=>`${u?.list?.length?`<p class="hint ce-unplaced" data-ce-unplaced>Not on a port in this configuration yet: ${esc(u.list.join(', '))}. ${u.motorFull?'All motor ports are in use. Check the motors or add an Expansion Hub in Setup → Hubs.':'Choose a port and set Robot uses it as.'}</p>`:''}`;
+  // The hub's problems on ports with nothing on them, above its list of ports.
+  const looseHtml=u=>(u?.problems||[]).map(t=>`<p class="notice warn ce-loose" data-ce-loose>${esc(t)}</p>`).join('');
   function trail(e){const h=e.hubs[e.hub],f=e.family;return [e.name,'Control Hub Portal',h?.name,f?(f==='i2c'?`I2C Bus ${e.bus}`:FAMILIES.find(([k])=>k===f)[1]):null].filter(Boolean);}
   // api: save(name, xml), photo(tag) (a product photo's URL, or null), extra(): more under the hubs, names(): the robot's
   // configurations, pick(name): open another one. roleOf(device, hub) / setRole(device, hub, role, hubs): what Setup uses an IMU,
@@ -210,7 +212,7 @@
   // (which robot), send(line), values(), manifest(), listen(fn), onEnd(fn), shown() (Configure is on the screen), end() (the
   // checks are done with Torque Debug)}. A result stays beside its motor while the configuration, hub, port, name and type are
   // the same.
-  function create({box,api}){let edit=null,note='',busy=false,menu=null,held=false,later=false;const photos=new Map(),photo=tag=>{if(!api.photo||!tag||!A().photoOf(tag))return Promise.resolve(null);if(!photos.has(tag))photos.set(tag,Promise.resolve(api.photo(tag)).catch(()=>null).then(u=>{if(!u)photos.delete(tag);return u;}));return photos.get(tag);};
+  function create({box,api}){let edit=null,note='',badNote='',rowNote=null,busy=false,menu=null,held=false,later=false;const photos=new Map(),photo=tag=>{if(!api.photo||!tag||!A().photoOf(tag))return Promise.resolve(null);if(!photos.has(tag))photos.set(tag,Promise.resolve(api.photo(tag)).catch(()=>null).then(u=>{if(!u)photos.delete(tag);return u;}));return photos.get(tag);};
     const dress=root=>{for(const f of root.querySelectorAll('[data-fig]')){void photo(f.dataset.fig).then(url=>{if(!url||!f.isConnected)return;const img=document.createElement('img');img.alt='';img.src=url;f.replaceChildren(img);f.classList.add('photo');});}};
     const checks=new Map();let checking=null,checkRun=false;
     const checkKey=d=>[api.motorCheck?.robot?.()||'',edit?.name,d.module?.portal,d.module?.address,d.port,String(d.name).trim(),d.tag].join('|');
@@ -238,16 +240,16 @@
       try{const out=await api.motorCheck.run([...keys.keys()],{still:()=>!run.stopped,power:n=>(powers.get(powerKey(motorNamed(n)||{}))??20)/100,encoder:n=>encoderOf(motorNamed(n)),portOf:portWords,
           onStart:n=>{checking=keys.get(n);render();},onEach:x=>{checks.set(keys.get(x.name),x);checking=null;render();}});
         const stopped=out.find(x=>x.stopped);if(stopped)note=stopped.why;}
-      catch(e){note=e.message;}finally{checkRun=false;checking=null;if(!session)api.motorCheck.end();render();}}
+      catch(e){note=badNote=e.message;}finally{checkRun=false;checking=null;if(!session)api.motorCheck.end();render();}}
     // A servo's ends take one stretch of Torque Debug: from the first press until no servo pressed is left on the screen,
     // Configure is left or hidden, or Torque Debug ends. Then every servo lets go (X).
-    async function sessionStart(){if(session)return true;try{await api.motorCheck.ready();}catch(e){note=e.message;render();return false;}if(session)return true;
+    async function sessionStart(){if(session)return true;try{await api.motorCheck.ready();}catch(e){note=badNote=e.message;render();return false;}if(session)return true;
       session={moved:false,off:[api.motorCheck.listen(frameIn),api.motorCheck.onEnd(()=>sessionEnd('Torque Debug ended on the robot, so the checks stopped.'))]};return true;}
-    function sessionEnd(why=''){if(!session)return;const s=session;session=null;for(const off of s.off)off();if(s.moved)void api.motorCheck.send('X');servos.clear();if(why)note=why;if(!checkRun)api.motorCheck.end();render();}
+    function sessionEnd(why=''){if(!session)return;const s=session;session=null;for(const off of s.off)off();if(s.moved)void api.motorCheck.send('X');servos.clear();if(why)note=badNote=why;if(!checkRun)api.motorCheck.end();render();}
     function frameIn(){if(!api.motorCheck.shown())sessionEnd();}
     // A ticked Check starts Torque Debug if it is not running yet; its box shows once readings come.
     async function liveSet(d,on){const k=liveKey(d);if(!on){lives.delete(k);render();return;}lives.add(k);render();
-      try{await api.motorCheck.ready();}catch(e){note=e.message;lives.delete(k);}render();}
+      try{await api.motorCheck.ready();}catch(e){note=badNote=e.message;lives.delete(k);}render();}
     // end: 0 the minimum PWM, 1 the maximum.
     async function servoGo(d,end){if(checkRun||spinning||checkView()?.off||!warn())return;const k=liveKey(d),name=String(d.name).trim(),cr=d.tag==='ContinuousRotationServo',us=PWM_ENDS[d.tag][end];spinning=true;servos.set(k,'');render();
       try{
@@ -269,8 +271,9 @@
     function render(){if(held){later=true;return;}
       if(checkRun&&!checkRun.visible())checkRun.stopped=true;const main=box.querySelector('.ce-main'),top=main?.scrollTop||0,sideTop=box.querySelector('.ce-hubs')?.scrollTop||0,active=document.activeElement,focus=active?.id,typing=active?.matches?.('input.ce-name')&&box.contains(active)&&active.value!==active.defaultValue?{id:active.id,value:active.value,from:active.selectionStart,to:active.selectionEnd}:null;
       if(typing)active.value=active.defaultValue;
-      if(!edit){box.innerHTML='<p class="hint ce-none">Connect to the robot, then press Edit next to one of its configurations in Setup → Hubs.</p>';sessionEnd();return;}
-      const crumbs=trail(edit),usb=api.usb?.(),plan=api.auto?autoPlan(edit,usb):null,off=busy||!!api.autoOff?.(),told=api.told?.()||note;box.innerHTML=`<div class="ce-bar">${edit.family?'<button type="button" class="ce-back" data-ce-back aria-label="Back to this hub">‹</button>':''}<h3>${esc(crumbs.at(-1))}</h3><label class="ce-config"><span>Active configuration</span><select data-ce-config${busy?' disabled':''}>${[...new Set([edit.name,...(api.names?.()||[])])].sort((a,b)=>a.localeCompare(b)).map(n=>`<option value="${esc(n)}"${n===edit.name?' selected':''}>${esc(n)}</option>`).join('')}</select></label>${api.pinout?`<button type="button" class="secondary" data-ce-pinout${busy?' disabled':''}>Get pinout</button>`:''}<div class="ce-bar-end">${api.auto?`<button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button>`:''}<button type="button" class="secondary" data-ce-cancel${edit.dirty&&!busy?'':' disabled'}>Cancel</button><button type="button" class="primary" data-ce-save data-draft="${edit.dirty?1:0}"${(edit.dirty||plan?.writes)&&!busy?'':' disabled'}>Save</button></div></div><div class="ce-sub"><p class="ce-trail">${crumbs.map(esc).join('  ›  ')}</p><p class="ce-note" role="status">${esc(told)}</p></div>${ruleNotes(edit).map(t=>`<p class="cal-debug-warn ce-rules" role="note">${esc(t)}</p>`).join('')}<div class="ce-grid"><section class="ce-main">${portsHtml(edit,{roleOf:api.roleOf,portRole:roleOf,unplaced:api.unplaced,check:checkView()})}</section><nav class="ce-hubs" aria-label="Hubs and USB devices">${hubsHtml(edit,!!api.virtual?.())}${usbHtml(edit,usb,{offer:plan?.writes?`<div class="rs-auto" data-auto-offer><span>${esc(offerText(plan))}</span><button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button></div>`:''})}${chassisHtml(edit,api,busy)}${api.extra?.()||''}</nav></div>`;
+      if(!edit){box.innerHTML='<p class="notice ce-none">Connect to the robot in Setup → Connect, then press Edit next to one of its configurations in Setup → Hubs.</p>';sessionEnd();return;}
+      const crumbs=trail(edit),usb=api.usb?.(),plan=api.auto?autoPlan(edit,usb):null,off=busy||!!api.autoOff?.(),told=api.told?.()||note;box.innerHTML=`<div class="ce-bar">${edit.family?'<button type="button" class="ce-back" data-ce-back aria-label="Back to this hub">‹</button>':''}<h3>${esc(crumbs.at(-1))}</h3><label class="ce-config"><span>Active configuration</span><select data-ce-config${busy?' disabled':''}>${[...new Set([edit.name,...(api.names?.()||[])])].sort((a,b)=>a.localeCompare(b)).map(n=>`<option value="${esc(n)}"${n===edit.name?' selected':''}>${esc(n)}</option>`).join('')}</select></label>${api.pinout?`<button type="button" class="secondary" data-ce-pinout${busy?' disabled':''}>Get pinout</button>`:''}<div class="ce-bar-end">${api.auto?`<button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button>`:''}<button type="button" class="secondary" data-ce-cancel${edit.dirty&&!busy?'':' disabled'}>Cancel</button><button type="button" class="primary" data-ce-save data-draft="${edit.dirty?1:0}"${(edit.dirty||plan?.writes)&&!busy?'':' disabled'}>Save</button></div></div><p class="ce-trail">${crumbs.map(esc).join('  ›  ')}</p><p class="ce-note notice${told&&told===badNote?' bad':''}" role="status">${esc(told)}</p>${ruleNotes(edit).map(t=>`<p class="notice warn ce-rules" role="note">${esc(t)}</p>`).join('')}<div class="ce-grid"><section class="ce-main">${portsHtml(edit,{roleOf:api.roleOf,portRole:roleOf,unplaced:api.unplaced,check:checkView()})}</section><nav class="ce-hubs" aria-label="Hubs and USB devices">${hubsHtml(edit,!!api.virtual?.())}${usbHtml(edit,usb,{offer:plan?.writes?`<div class="rs-auto" data-auto-offer><span>${esc(offerText(plan))}</span><button type="button" class="primary" data-ce-auto${off?' disabled':''}>Auto-configure</button></div>`:''})}${chassisHtml(edit,api,busy)}${api.extra?.()||''}</nav></div>`;
+      if(rowNote)box.querySelector(`select[data-ce-use="${CSS.escape(rowNote.key)}"]`)?.closest('.ce-role')?.insertAdjacentHTML('afterend',`<p class="notice bad ce-port-note" role="alert">${esc(rowNote.text)}</p>`);
       const waiting='Wait for the current operation to finish.';
       for(const button of box.querySelectorAll('button:disabled'))if(!button.title)button.title=busy?waiting:
         button.hasAttribute('data-ce-auto')?(api.virtual?.()?'Connect a Control Hub to scan its devices.':waiting):
@@ -297,7 +300,7 @@
     function showTip(tag,x,y){if(!tag)return hideTip();if(tip?.dataset.tag!==tag){hideTip();tip=document.createElement('div');tip.className='ce-tip';tip.dataset.tag=tag;tip.innerHTML=figure(tag,'big');document.body.append(tip);dress(tip);}
       const w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left=(x+18+w>innerWidth-8?x-18-w:x+18)+'px';tip.style.top=Math.max(8,Math.min(y-h/2,innerHeight-h-8))+'px';}
     document.addEventListener('pointermove',ev=>{const t=ev.target?.closest?.('[data-tip-tag]');if(t&&(box.contains(t)||menu?.contains(t)))showTip(t.dataset.tipTag,ev.clientX,ev.clientY);else if(tip)hideTip();});
-    box.addEventListener('click',async ev=>{if(!edit)return;const t=ev.target.closest('button');if(!t)return;const d=t.dataset,h=edit.hubs[edit.hub];
+    box.addEventListener('click',async ev=>{if(!edit)return;const t=ev.target.closest('button');if(!t)return;rowNote=null;const d=t.dataset,h=edit.hubs[edit.hub];
       if(d.ceUsbAdd!==undefined){const c=addWebcam(edit,d.ceUsbAdd);note=c?`“${c.name}” is added here. Press Save to put it on the robot.`:'';render();if(c)document.getElementById(`ce-usb-${edit.webcams.indexOf(c)}`)?.focus();return;}
       if(d.ceUsbRemove!==undefined){removeWebcam(edit,+d.ceUsbRemove);note='';render();return;}
       if(d.ceUsbAddLime!==undefined||d.ceUsbLimeFix!==undefined){const l=api.usb?.()?.devices?.find(x=>x.config==='limelight'),to=l&&{serial:l.scanKey,address:l.limelight?.address},c=!to?null:d.ceUsbLimeFix!==undefined?fixLimelight(edit,+d.ceUsbLimeFix,to):addLimelight(edit,to);note=c?`“${c.name}” is ${d.ceUsbLimeFix!==undefined?'updated':'added'} here. Press Save to put it on the robot.`:'';render();return;}
@@ -316,14 +319,14 @@
       if(d.ceI2c!==undefined){const x=edit.devices.find(v=>sameHub(v,h)&&v.family==='i2c'&&v.bus===edit.bus&&v.port===+d.ceI2c);if(x)openMenu(t,'i2c',x.tag,false,tag=>{x.tag=tag;edit.dirty=true;render();});return;}
       if(d.ceAdd!==undefined){addI2c(edit,h,edit.bus);render();[...box.querySelectorAll('.ce-name')].at(-1)?.focus();return;}
       if(d.ceRemove!==undefined){const x=edit.devices.find(v=>sameHub(v,h)&&v.family==='i2c'&&v.bus===edit.bus&&v.port===+d.ceRemove);if(x)edit.devices.splice(edit.devices.indexOf(x),1);edit.dirty=true;render();return;}
-      if(d.cePinout!==undefined){note='Drawing the pinout…';render();try{await api.pinout({name:edit.name,config:pinoutConfig(edit),unsaved:edit.dirty,back:()=>box.querySelector('[data-ce-pinout]')?.focus()});note='';}catch(e){note=e.message;}render();return;}
+      if(d.cePinout!==undefined){note='Drawing the pinout…';render();try{await api.pinout({name:edit.name,config:pinoutConfig(edit),unsaved:edit.dirty,back:()=>box.querySelector('[data-ce-pinout]')?.focus()});note='';}catch(e){note=badNote=e.message;}render();return;}
       if(d.ceCancel!==undefined){api.cablesDropped?.(edit.name);const {hub,family,bus}=edit;edit={...load(edit.name,edit.xml,edit.portals),dirty:false,hub,family,bus};note='';render();return;}
-      if(d.ceSave!==undefined){let xml;try{if(api.auto)autoApply(edit,api.usb?.());xml=xmlOf(edit);}catch(e){note=e.message;render();return;}busy=true;note=`Saving “${edit.name}”. The robot restarts to use it…`;sessionEnd();api.motorCheck?.end();render();
+      if(d.ceSave!==undefined){let xml;try{if(api.auto)autoApply(edit,api.usb?.());xml=xmlOf(edit);}catch(e){note=badNote=e.message;render();return;}busy=true;note=`Saving “${edit.name}”. The robot restarts to use it…`;sessionEnd();api.motorCheck?.end();render();
         const renamed=edit.devices.filter(x=>x.was!==undefined&&x.was!==x.name&&hubOf(x)).map(x=>({x,key:roleOf(x,hubOf(x),edit.hubs)?.now})).filter(r=>r.key),hubs=edit.hubs,names=edit.devices.map(x=>x.name);
         try{const out=await api.save(edit.name,xml);
           // Saved under its new name, the device is still the one Setup has on that port: Setup takes the new name.
           for(const {x,key} of renamed)api.setPortRole?.(x,hubs.find(h=>sameHub(x,h)),hubs,key,names);
-          const {hub,family,bus,portals}=edit;edit={...load(edit.name,xml,portals),hub,family,bus};note=savedNote(out);}catch(e){note=e.message;}finally{busy=false;render();}}});
+          const {hub,family,bus,portals}=edit;edit={...load(edit.name,xml,portals),hub,family,bus};note=savedNote(out);}catch(e){note=badNote=e.message;}finally{busy=false;render();}}});
     // A name typed and a button pressed straight after: leaving the name takes it as the button goes down, and a redraw then would
     // take the button from under the pointer, so that press did nothing. Typing makes Save and Cancel ready at once, and nothing
     // is drawn again while a pointer is held on the editor: it is drawn once the press is over (render).
@@ -352,14 +355,14 @@
       const add=box.querySelector('[data-ce-add]');if(add)openMenu(add,'i2c',tag,false,t=>{const d=addI2c(edit,h,free,t,t==='HuskyLens'&&!nameTaken(edit,'huskylens')?'huskylens':'');render();document.getElementById(`ce-name-i2c-${d.port}`)?.focus();},true);return true;}
     // One press of Auto-configure, once the student has said about any unsaved edits. withEdits: they go too. Without it the robot gets only what is new, and the edits stay here, still to save.
     // Only hubs and edits take the file written afresh, as Save writes it. Anything less goes in by text.
-    async function autoWrite(withEdits){if(!edit)return {ok:false,error:'Connect to the robot first.'};const usb=api.usb?.(),plan=autoPlan(edit,usb),base=withEdits?edit:load(edit.name,edit.xml,edit.portals),added=autoApply(base,usb);let xml;try{xml=withEdits||plan.hubs.length||plan.imus.some(m=>!m.name)?xmlOf(base):autoText(edit.xml,base,plan);}catch(e){note=e.message;render();return {ok:false,error:e.message};}
-      busy=true;note='';sessionEnd();api.motorCheck?.end();render();let out;try{out=await api.save(edit.name,xml);}catch(e){busy=false;note=e.message;render();return {ok:false,error:e.message};}
+    async function autoWrite(withEdits){if(!edit)return {ok:false,error:'Connect to the robot first.'};const usb=api.usb?.(),plan=autoPlan(edit,usb),base=withEdits?edit:load(edit.name,edit.xml,edit.portals),added=autoApply(base,usb);let xml;try{xml=withEdits||plan.hubs.length||plan.imus.some(m=>!m.name)?xmlOf(base):autoText(edit.xml,base,plan);}catch(e){note=badNote=e.message;render();return {ok:false,error:e.message};}
+      busy=true;note='';sessionEnd();api.motorCheck?.end();render();let out;try{out=await api.save(edit.name,xml);}catch(e){busy=false;note=badNote=e.message;render();return {ok:false,error:e.message};}
       if(withEdits){const {hub,family,bus,portals}=edit;edit={...load(edit.name,xml,portals),hub,family,bus};}else{autoApply(edit,usb);edit.xml=xml;edit.dirty=edited(edit);}
       busy=false;note=savedNote(out);render();return {ok:true,xml,...added};}
-    box.addEventListener('change',ev=>{if(!edit)return;const el=ev.target,d=el.dataset,h=edit.hubs[edit.hub],motor=p=>edit.devices.find(v=>sameHub(v,h)&&v.family==='motor'&&v.port===+p);if(el.matches('input.ce-name'))el.defaultValue=el.value;
+    box.addEventListener('change',ev=>{if(!edit)return;rowNote=null;const el=ev.target,d=el.dataset,h=edit.hubs[edit.hub],motor=p=>edit.devices.find(v=>sameHub(v,h)&&v.family==='motor'&&v.port===+p);if(el.matches('input.ce-name'))el.defaultValue=el.value;
       if(d.ceTracking!==undefined){api.setTracking?.(el.value);note='';render();return;}
       if(d.ceConfig!==undefined){const name=el.value;el.value=edit.name;api.pick?.(name);return;}
-      if(d.ceUsbName!==undefined){note=renameWebcam(edit,+d.ceUsbName,el.value)||'';drawAfterPress();return;}
+      if(d.ceUsbName!==undefined){note=badNote=renameWebcam(edit,+d.ceUsbName,el.value)||'';drawAfterPress();return;}
       if(d.ceGear!==undefined){const x=motor(d.ceGear);if(x){x.gear=el.value||undefined;edit.dirty=true;render();}return;}
       if(d.ceEncoder!==undefined){const x=motor(d.ceEncoder);if(x){x.encoder=el.checked;edit.dirty=true;note=api.setEncoderCable?.(x,h,edit.hubs,el.checked,edit.name)||'';render();}return;}
       if(d.ceEncUse!==undefined){const x=motor(d.ceEncUse);if(x&&api.setEncoderRole){note=api.setEncoderRole(x,h,edit.hubs,el.value)||'';render();}return;}
@@ -370,7 +373,7 @@
         // so the port Torque had put that device on comes out of it; on a robot, a name another device has is the team's to change.
         const item=roleOf(x,h,edit.hubs)?.list.find(r=>r.key===el.value),blank=!String(x.name).trim(),name=String(blank?item?.name||'':x.name).trim(),virt=!!api.virtual?.();
         const twins=name&&el.value?edit.devices.filter(o=>o!==x&&o.family===x.family&&String(o.name).trim().toLowerCase()===name.toLowerCase()):[];
-        if(twins.length&&!virt){note=`Another device here is already named “${name}”. Give this one its own name first.`;render();return;}
+        if(twins.length&&!virt){rowNote={key:d.ceUse,text:`Another device here is already named “${name}”. Give this one its own name first, then pick what the robot uses it as.`};render();return;}
         const before=draftOf(edit);if(el.value){if(blank&&name){x.name=name;edit.dirty=true;}for(const o of twins){edit.devices.splice(edit.devices.indexOf(o),1);edit.dirty=true;}}
         // Setup takes it at once; the configuration needs Save only when this changed it too.
         const said=api.setPortRole(x,h,edit.hubs,el.value,[...edit.devices,...edit.webcams,...(edit.limelights||[]),...(edit.outside||[])].map(o=>o.name))||'',changed=draftOf(edit)!==before;
@@ -386,9 +389,9 @@
     // and not yet saved on the robot) goes into the draft, so Save shows it as a change to save.
     function encoders(map){if(!edit||!map)return false;let changed=false;for(const d of edit.devices){const v=map[String(d.name).trim()];if(d.family!=='motor'||typeof v!=='boolean')continue;
       if(v?d.encoder===false:d.encoder!==false){d.encoder=v;edit.dirty=true;changed=true;}}return changed;}
-    return {render,open(name,xml,portals){edit=load(name,xml,portals);encoders(api.cables?.(name));note='';render();},
+    return {render,open(name,xml,portals){rowNote=null;edit=load(name,xml,portals);encoders(api.cables?.(name));note='';render();},
       // The same configuration read again: its new contents, on the screen the team was on.
       refresh(name,xml,portals){const was=edit?.name===name?edit:null;edit=load(name,xml,portals??was?.portals);encoders(api.cables?.(name));if(was){edit.hub=Math.min(was.hub,Math.max(0,edit.hubs.length-1));edit.family=was.family;edit.bus=was.bus;}render();},
-      encoders(map){if(encoders(map))render();},close(){edit=null;note='';render();},say(text){note=text;render();},showUsb,showI2c,autoWrite,current:()=>edit?.name||null,dirty:()=>!!edit?.dirty,edited:()=>!!edit&&edited(edit),usePortals(p){if(!edit)return;if(p)withPortals(edit,p);else edit.connected=null;},plan:()=>edit?autoPlan(edit,api.usb?.()):null};}
+      encoders(map){if(encoders(map))render();},close(){edit=null;note='';render();},say(text,bad=false){note=text;if(bad)badNote=text;render();},showUsb,showI2c,autoWrite,current:()=>edit?.name||null,dirty:()=>!!edit?.dirty,edited:()=>!!edit&&edited(edit),usePortals(p){if(!edit)return;if(p)withPortals(edit,p);else edit.connected=null;},plan:()=>edit?autoPlan(edit,api.usb?.()):null};}
   return {create,load,setType,addI2c,addWebcam,renameWebcam,removeWebcam,addLimelight,fixLimelight,removeLimelight,usbRows,usbHtml,autoPlan,autoApply,ruleNotes,edited,withPortals,offerText,xmlOf,pinoutConfig,hubsHtml,familiesHtml,portsHtml,menuTypes,trail};
 });

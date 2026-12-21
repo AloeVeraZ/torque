@@ -212,7 +212,7 @@
       const start=clock.now();
       do{
         if(!ctx.current())throw Error('Tuning stopped because the connection or setup changed.');
-        if(problem||clock.now()-last>.3)throw Error(problem||'Live readings from the robot stopped for a moment. Check the robot connection in Drive, then run the check again.');
+        if(problem||clock.now()-last>.3)throw Error(problem||'Live readings from the robot stopped for a moment. Check that Setup → Connect shows the robot connected, then run the check again.');
         if(finished())return true;
         await clock.wait(25);
       }while(clock.now()-start<seconds);
@@ -406,7 +406,7 @@
       'no-current':'No current draw was detected during the pulse. Check the motor power plug at the hub and at the motor.',
       'return-unverified':'Run the motor again to measure current and encoder travel during the return pulse.',
       'return-travel':'The encoder did not confirm comparable travel in opposite directions. Check its connection and turn the wheel by hand with power off to check for binding.',
-      'current-unverified':((m.failedReturn?m.return?.current:m.current)?.why||'Torque could not verify current during this pulse.')+' Check the robot connection in Drive and run this check again.'}[m.status];
+      'current-unverified':((m.failedReturn?m.return?.current:m.current)?.why||'Torque could not verify current during this pulse.')+' Check that Setup → Connect shows the robot connected and run this check again.'}[m.status];
     return `${m.name}${port} at ${Math.round(m.power*100)}% for ${f(m.seconds,2)} s. ${reading} ${counts?counts+'. ':''}${m.failedReturn?'Return pulse. ':''}${finding}`;
   }
   function resultLines(id,r){

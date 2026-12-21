@@ -34,7 +34,7 @@
     if(described)return described;
     if(b.title&&b.title!==b.textContent.trim())return b.title;
     const panel=b.closest('section, [role=tabpanel], dialog');
-    const issue=panel?.querySelector('[role=alert]:not(:empty),.notice.warn,.cal-sense-note.bad,[role=status]:not(:empty)');
+    const issue=panel?.querySelector('[role=alert]:not(:empty):not([hidden]),.notice.bad:not(:empty):not([hidden]),.notice.warn:not(:empty):not([hidden]),.cal-sense-note.bad,[role=status]:not(:empty)');
     if(issue?.innerText?.trim())return issue.innerText.trim();
     return 'Complete the current step to use this control.';
   }

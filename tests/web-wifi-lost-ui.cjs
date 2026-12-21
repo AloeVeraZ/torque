@@ -1,6 +1,7 @@
 'use strict';
 // The website, on a simulated Control Hub over Wi-Fi (tests/fixtures/web-hub.cjs), open in Drive and shown in Setup → Configure:
 // the robot stops, and within a few seconds the bar and Setup → Hubs say it is not connected, as when a hub leaves the cable.
+// Setup's Connect step has a tick while the robot is connected, and loses it when the robot goes.
 // It starts again, and the website connects to it by itself. Before, the bar said Wi-Fi and the hubs said connected until Save failed.
 // Build the site first (npm run package:web). DECK_PLAYWRIGHT=$PWD/.cache/web-tests/node_modules/playwright-core node tests/web-wifi-lost-ui.cjs
 // The browser's requests to 127.0.0.1:8080 are carried to the fixture's port, as tests/web-configure-save-ui.cjs does.
@@ -31,9 +32,12 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
     const until=async(test,ms,what)=>{for(const end=Date.now()+ms;Date.now()<end;await new Promise(r=>setTimeout(r,200)))if(await test())return Date.now();
       throw Error(`${what} within ${ms} ms. Bar: ${await bar()}. Dot live: ${await page.locator('#network-chip .dot.live').count()}. Setup: ${(await page.locator('#setup-view').innerText()).replace(/\n›\n/g,' ').slice(0,3000)}`);};
     await until(async()=>await bar()==='Wi-Fi'&&await hubsSay(),20000,'connected at first');
+    const connectStep=()=>page.evaluate(()=>{const b=document.querySelector('#sim-setup-step-connect');return {state:b.dataset.state||'',tick:getComputedStyle(b,'::after').content,said:document.querySelector('#rs-conn-status').textContent};});
+    {const c=await connectStep();assert.equal(c.state,'done','Connect is done while the robot is connected');assert.notEqual(c.tick,'none','its step shows a tick');assert.match(c.said,/^Connected to the Control Hub .*over Wi-Fi\.$/);}
     // The robot stops.
     const stoppedAt=Date.now();await hub.close();hub=null;asked=0;
     const goneAt=await until(async()=>await bar()!=='Wi-Fi'&&!await hubsSay()&&!await page.locator('#network-chip .dot.live').count(),10000,'shown as not connected');
+    await until(async()=>(await connectStep()).state==='',10000,'Connect step without its tick');assert.equal((await connectStep()).tick,'none');
     // Every request while it was away, to see what the website sends.
     await new Promise(r=>setTimeout(r,6000));const away=(Date.now()-stoppedAt)/1000,perSecond=asked/away;
     console.log(`not connected after ${goneAt-stoppedAt} ms; ${asked} requests in ${away.toFixed(1)} s while away (${perSecond.toFixed(2)}/s)`);
@@ -42,6 +46,7 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
     hub=await startWebHub({port:0});const backAt=Date.now();
     const upAt=await until(async()=>await bar()==='Wi-Fi'&&await hubsSay(),20000,'connected again');
     console.log(`connected again after ${upAt-backAt} ms`);
+    await until(async()=>(await connectStep()).state==='done',10000,'Connect step ticked again');
     assert.deepEqual(errors,[]);
     console.log('web-wifi-lost-ui: passed');
   }finally{await browser?.close();server.close();await hub?.close();}
