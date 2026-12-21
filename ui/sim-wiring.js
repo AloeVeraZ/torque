@@ -110,7 +110,7 @@
   // with: another device of its family with the same configuration name.
   const shareable=(row,st)=>st.rows.filter(r=>r.key!==row.key&&r.family===row.family&&!['sensor','pod','imu'].includes(r.role));
   const sharedWith=(row,st)=>st.rows.find(r=>r.key!==row.key&&r.family===row.family&&r.name===row.name&&!['sensor','pod','imu'].includes(r.role))||null;
-  const problemLines=list=>list.map(x=>`<p class="sim-wire-problem ${x.level}">${esc(x.text)}</p>`).join('');
+  const problemLines=list=>list.map(x=>`<p class="notice ${x.level==='amber'?'warn':'bad'} sim-wire-problem ${x.level}">${esc(x.text)}</p>`).join('');
   // ---- what the Control Hub reported ---------------------------------------------------------------------------------
   // read: the devices of its configuration (DeckHubSetup.readout). Calibrate shows ports only from this, never Deck's plan.
   const readFamily=d=>d.bus!==undefined?'i2c':d.kind==='motor'?'motor':['servo','crservo'].includes(d.kind)?'servo':d.kind==='analog'?'analog':['digital','touch'].includes(d.kind)?'digital':'';
@@ -509,5 +509,5 @@
       if(s){const D=H(),hubs=D.wiringOf({wiring:w}).hubs,kind=s.dataset.wireHubStep,dir=+s.dataset.step;apply(setHubCount(w,kind,D.hubsOfKind(hubs,kind).length+dir));return;}
       const b=e.target.closest('[data-wire-sensor-remove]');if(b)apply(removeSensor(w,b.dataset.wireSensorRemove));});
     if(focus)host.addEventListener('focusin',e=>{const r=e.target.closest('[data-wire-row]');if(r)focus(r.dataset.wireRow);});}
-  return {competitionHtml,changedActuators,clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,boardsFromCad,setSensor,setSensorPort,removeSensor,bind,esc,OUTPUT_ENCODERS,outputEncoderDefault,swerveFeedback,setSwerveFeedback,steerModel};
+  return {competitionHtml,problemLines,changedActuators,clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,boardsFromCad,setSensor,setSensorPort,removeSensor,bind,esc,OUTPUT_ENCODERS,outputEncoderDefault,swerveFeedback,setSwerveFeedback,steerModel};
 });

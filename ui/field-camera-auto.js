@@ -1293,8 +1293,7 @@
         running||clearanceDialog?'Another check is running. Wait for it to finish, or press Stop.':'Open Calibrate → Robot to run this check.';
         if(shown&&!running){problem=text;paint();}return {ok:false,text};}
       const previous=options.single||options.all?Object.fromEntries(phaseRows().map(r=>[r.id,r.derivedBlock?{...r,state:'todo',issue:'',derivedBlock:false}:r])):{};
-      // startRobot: the Setup robot and its connection without the key's counters, so a Wi-Fi gap that drops and brings back the same robot is still it.
-      let startTarget=target();const sameTarget=()=>target()===startTarget,startRobot=H().robotKey?.()??null;
+      const startTarget=target(),sameTarget=()=>target()===startTarget;
       const imuOnly=mode()==='imu',ids=imuOnly&&Array.isArray(options.odometry)?[...new Set(options.odometry)]:[];
       const tests=imuOnly&&Array.isArray(options.tests)?testIds().filter(id=>options.tests.includes(id)):[];
       const checkTarget=imuOnly?H().reusableCheckTarget?.():null;
@@ -1581,8 +1580,8 @@
         if(!drop.lost||drop.used||demo)return false;drop.used=true;const d=H().debug,until=clock.now()+30;
         saying('Turn tuning. The connection to the robot dropped for a moment. Torque is waiting for Torque Debug to start again.');
         while(clock.now()<until&&!stopped&&!away()){
-          const m=d?.running?.()&&d.latest?.()?.manifest,same=startRobot!==null?H().robotKey?.()===startRobot:sameTarget();
-          if(m&&m!==manifest&&same){manifest=m;startTarget=target();return true;}
+          const m=d?.running?.()&&d.latest?.()?.manifest;
+          if(m&&m!==manifest&&sameTarget()){manifest=m;return true;}
           await clock.wait(250);}
         return stopped||away()?false:'gone';}};
       const offEnd=!demo?H().debug?.onEnd?.(event=>{

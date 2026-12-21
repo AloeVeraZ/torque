@@ -669,7 +669,7 @@ let dsOpenPage=null;
 handle('configure-robot',async()=>{
   if(robotView&&bridge instanceof FtcSocket){await setPage('drive');robotView.webContents.send('ftc-open','configure');return {opened:true};}
   const usb=await robotLink.usbStatus().catch(e=>({found:false,message:e.message}));
-  if(!usb.found)throw Error(`Configure Robot needs a robot. Plug the Control Hub in by USB-C, or open your robot on Drive. (${usb.message})`);
+  if(!usb.found)throw Error(`Configure Robot needs a robot. Plug the Control Hub in by USB-C, or connect to it in Setup → Connect. (${usb.message})`);
   dsOpenPage='configure';const opened=await openRobot({url:USB_HOST,name:'Control Hub (USB)',kind:'ftc',controllerCount:active?.controllerCount||1});if(!opened?.opened)dsOpenPage=null;return opened;});
 handle('sim-open-ready',()=>{terminalReady=true;void deliverTerminalSetup();});
 // A simulator robot drag locks the pointer; on release the system cursor is put back on the robot.
@@ -1019,7 +1019,7 @@ async function robotLinkAction(action,data){
     if(competition&&data?.host!=='usb')throw Error(COMPETITION_WIFI);
     const host=data?.host==='usb'?'usb':robotLink.checkHost(data?.host);
     const usb=host==='usb'?await robotLink.usbForward({expectedSerial:data.serial}):null;
-    if(usb&&bridge instanceof UsbFtcSocket&&cableHub?.serial&&cableHub.serial!==usb.serial)throw Error('The Control Hub on USB changed. Reconnect in Drive.');
+    if(usb&&bridge instanceof UsbFtcSocket&&cableHub?.serial&&cableHub.serial!==usb.serial)throw Error('The Control Hub on USB changed. Connect to it again in Setup → Connect.');
     const socket=driveLink(host)||(usb?await new UsbFtcSocket(()=>robotLink.usbLink({...usbOptions,expectedSerial:usb.serial}).then(f=>({port:f.link}))).open():null);
     // The page may have changed while the cable's link came up, and Live debug only runs while Setup, Calibrate or Simulate shows.
     if(!DEBUG_PAGES.has(state.page)||competition&&data?.auto){await socket?.close();throw Error('The session changed before Torque Debug could start.');}
