@@ -486,7 +486,14 @@ async function robotLinkAction(action,data){
     case 'check':{checking++;let serial=null;const talk=()=>over(host,data,c=>{serial=c.serial||null;return Wire.connectionCheck(c);});
       try{
         let steps;try{steps=await talk().catch(async e=>{if(!/not found|offline|closed/i.test(e?.message))throw e;await delay(1200);return talk();});}
-        catch(e){steps=[{name:'Talk to the robot',ok:false,detail:e.message}];}
+        catch(e){let detail=e.message;
+          // The robot holds one Driver Station at a time, and says only that it has one. Over the cable the hub can say who is on its
+          // Wi-Fi (the desktop's usbWifiClients): most often a Driver Hub left on.
+          if(host==='usb'&&/^Another Driver Station is connected/.test(detail)){
+            const on=await over(host,{...data,noStart:true},async c=>(await c.shell('ip neigh show dev wlan0')).split(/\r?\n/)
+              .map(l=>/^(\d+\.\d+\.\d+\.\d+)\s+lladdr\s+\S+\s+(REACHABLE|DELAY|PROBE)\b/.exec(l.trim())?.[1]).filter(Boolean)).catch(()=>[]);
+            if(on.length)detail=`Another Driver Station is connected to this robot: a device on the robot’s own Wi-Fi (${on.join(', ')}), most likely a Driver Hub that is switched on. Turn it off, or close the Driver Station on it, then try again.`;}
+          steps=[{name:'Talk to the robot',ok:false,detail}];}
         return [...(host==='usb'&&serial?[{name:'Control Hub on USB-C',ok:true,detail:serial}]:[]),...steps];
       }finally{checking--;}}
     case 'scan':return over(host,data,async c=>{

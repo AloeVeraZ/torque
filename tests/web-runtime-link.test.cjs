@@ -36,12 +36,12 @@ async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,hel
   const usb={kind:'usb',host:'usb',id:'usb:HUB1',serial:'HUB1',robocol:async()=>{log.push('robocol usb');return fakeLink();},
     async shell(cmd){log.push('sh '+cmd);if(cmd.includes('/proc/net/udp'))return w.udp;if(cmd.startsWith('am start')){w.udp=UP;return '';}
       if(cmd.startsWith('ls'))return files['/sdcard/FIRST/'];const cat=/^cat '([^']+)'/.exec(cmd);if(cat)return cat[1].endsWith('.xml')?XML:'';
-      if(cmd.startsWith('if [ -f'))return w.tuningFile??'missing\n';if(cmd.startsWith('mv -f'))return 'moved\n';return '';},
+      if(cmd.startsWith('ip neigh'))return w.neigh??'';if(cmd.startsWith('if [ -f'))return w.tuningFile??'missing\n';if(cmd.startsWith('mv -f'))return 'moved\n';return '';},
     async http(method,p){log.push('http '+p);return p==='/js/rcInfo.json'?{status:200,text:JSON.stringify({activeConfigName:'Arm',deviceName:'1234-RC'})}:{status:200,text:"allHardwareIdentifiers = ['armAsDcMotor']"};},
     async push(p,bytes){log.push('push '+p.replace(/\.[0-9a-f-]{36}\.tmp$/,'.tmp'));w.pushed=new TextDecoder().decode(bytes);}};
   const wifiOf=host=>({kind:'wifi',host,id:'wifi:'+host,robocol:async()=>{log.push('robocol '+host);if(w.unreachable)throw Error('Torque could not reach the robot at '+host+'.');return fakeLink();},
     http:async()=>({status:404,text:''})});
-  const record=name=>async(c,...args)=>{log.push(`${name} ${c.kind}:${c.host}`);if(w.restarted?.[name]>0){w.restarted[name]--;throw Object.assign(Error('restarted'),{code:'USB_RELAY_RESTARTED'});}return w.answers[name]??{name,args};};
+  const record=name=>async(c,...args)=>{log.push(`${name} ${c.kind}:${c.host}`);if(w.restarted?.[name]>0){w.restarted[name]--;throw Object.assign(Error('restarted'),{code:'USB_RELAY_RESTARTED'});}if(w.fails?.[name])throw Error(w.fails[name]);return w.answers[name]??{name,args};};
   const wire={};for(const n of ['readConfigurations','connectionCheck','scanDevices','writeConfiguration','activateConfiguration','deleteConfiguration','rcHubs'])wire[n]=record(n);
   wire.rcInfo=async c=>JSON.parse((await c.http('GET','/js/rcInfo.json')).text);wire.blocksHardware=js=>/armAsDcMotor/.test(js)?[{name:'arm'}]:[];
   const storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
@@ -109,6 +109,16 @@ linkTest('each Robocol action goes to the carrier its host names',async()=>{
   assert.equal(w.log.filter(l=>l.startsWith('connectionCheck')).length,2,'one more try after the relay restarted');
   w.restarted={connectionCheck:2};
   assert.deepEqual(plain(await w.link('check',{host:'usb'})),[{name:'Control Hub on USB-C',ok:true,detail:'HUB1'},{name:'Talk to the robot',ok:false,detail:'restarted'}]);
+});
+
+linkTest('a robot held by another Driver Station names who is on its Wi-Fi, over the cable only',async()=>{
+  const w=await world(),held='Another Driver Station is connected to this robot.';w.fails={connectionCheck:held};
+  w.neigh='192.168.43.4 lladdr aa:bb:cc:dd:ee:ff REACHABLE\n192.168.43.9 lladdr 11:22:33:44:55:66 STALE\n';
+  const said=plain(await w.link('check',{host:'usb'})).at(-1);
+  assert.match(said.detail,/a device on the robot’s own Wi-Fi \(192\.168\.43\.4\), most likely a Driver Hub that is switched on\. Turn it off/,'only a device it is talking to now');
+  w.neigh='';assert.equal(plain(await w.link('check',{host:'usb'})).at(-1).detail,held,'nobody found: the robot’s own words');
+  w.neigh='192.168.43.4 lladdr aa:bb:cc:dd:ee:ff REACHABLE\n';w.log.length=0;
+  assert.equal(plain(await w.link('check',{host:'10.0.0.5'})).at(-1).detail,held,'over Wi-Fi the hub is not asked');assert.ok(!w.log.some(l=>l.startsWith('sh ip neigh')));
 });
 
 linkTest('scan shows the hubs the robot has open first, then each answer',async()=>{
