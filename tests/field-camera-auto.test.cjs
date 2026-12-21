@@ -498,6 +498,52 @@ test('one guided hub turn runs the signed relative check when the tuned profile 
   assert.equal(sub,null);
 });
 
+// A hub whose automatic turn tuning runs `script(job, seconds since it started)` -> a tt frame ({state} | {fin, result} | null
+// for no frame at all), read on the fake clock's ticks. The 45° check answers at once.
+function hubTuning(t,script){
+  const previous={links:global.DeckLinks,tests:global.DeckRobotHardwareTests};
+  t.after(()=>{global.DeckLinks=previous.links;global.DeckRobotHardwareTests=previous.tests;});
+  global.DeckLinks=require('../ui/sim-links.js');global.DeckRobotHardwareTests=require('../ui/robot-hardware-tests.js');
+  let sub,tick=0,job=null;const commands=[],ids=[];
+  const rounds=[{power:.75,rate:90,coast:4,slowFrom:35,brake:.004,worst:1,seconds:1,ok:true}];
+  const turns=[{target:45,peak:46,final:45,settled:true,seconds:1},{target:-45,peak:-46,final:-45,settled:true,seconds:1}];
+  const done=JSON.stringify({mode:'standard',least:.1,tolerance:2,rounds});
+  const link={running:()=>true,async send(line){commands.push(line);if(!line.startsWith('U\t'))return true;
+    const [,kind,id]=line.split('\t');
+    if(kind==='tune-auto'){ids.push(+id);job={id:+id,from:tick,n:ids.length};}
+    else sub?.({tt:{id:+id,fin:1,result:JSON.stringify({tolerance:2,turns})}});return true;}};
+  const emit=()=>{if(!job)return;const f=script(job,tick-job.from,done);if(!f)return;sub?.({tt:{id:job.id,...f}});if(f.fin)job=null;};
+  const env={link,listen:fn=>{sub=fn;return ()=>{sub=null;};},clock:{now:()=>tick,wait:async ms=>{tick+=ms/1000;emit();}},away:()=>false,said:[],verifyRelative:true};
+  env.say=s=>env.said.push(s);
+  const run=A.tuneOnHub(env,{names:NAMES,powers:[-1,1,-1,1],axis:'Z',sign:1},{imuKind:'hub',imu:'imu',up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'}});
+  return {run,commands,ids,env,time:()=>tick};
+}
+const kinds=commands=>commands.map(x=>x.split('\t').slice(0,2).join(' '));
+
+test('hub turn tuning keeps going past three minutes while it reports progress, and through a 1 s Wi-Fi gap',async t=>{
+  // A robot that lands every power from 75 % to 100 %: 6 powers, 12 turns each, a new state every 10 s, done at 250 s.
+  const h=hubTuning(t,(job,s,done)=>s>=250?{fin:1,result:done}:s>=100&&s<101?null:{state:`round ${Math.floor(s/10)}`});
+  const result=await h.run.done;
+  assert.equal(result.interrupted,undefined,JSON.stringify(result));assert.ok(result.best);
+  assert.deepEqual(kinds(h.commands),['U tune-auto','X','U angles-auto','X']);assert.ok(h.time()>250);
+});
+
+test('hub turn tuning stuck on one step for 45 s ends as too long, long before the 10 minutes',async t=>{
+  const h=hubTuning(t,(job,s)=>({state:s<20?`round ${Math.floor(s/10)}`:'round 2'}));
+  const result=await h.run.done;
+  assert.equal(result.problem,'Stopped: turn tuning took too long.');assert.ok(h.time()>60&&h.time()<70,String(h.time()));
+});
+
+test('hub turn tuning the hub let go of by itself (a Wi-Fi stall) runs once more under a new id, and no more',async t=>{
+  const h=hubTuning(t,(job,s,done)=>s<5?{state:'round 1'}:job.n===1?{fin:1,state:'ended'}:{fin:1,result:done});
+  const result=await h.run.done;
+  assert.ok(result.best,JSON.stringify(result));assert.deepEqual(kinds(h.commands),['U tune-auto','X','U tune-auto','X','U angles-auto','X']);
+  assert.equal(h.ids[1],h.ids[0]+2);assert.ok(h.env.said.some(s=>/Wi-Fi link paused, so Torque is tuning again/.test(s)));
+  const again=hubTuning(t,(job,s)=>s<5?{state:'round 1'}:{fin:1,state:'ended'});
+  const lost=await again.run.done;
+  assert.equal(lost.problem,'Stopped: ended');assert.deepEqual(kinds(again.commands),['U tune-auto','X','U tune-auto','X']);
+});
+
 test('odometry-only uses one held lease, can be stopped at a prompt, and never writes a baseline',async()=>{
   const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
   let lease=false,commit=0,baseWrites=0,waitForAnswer=false;

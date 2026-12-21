@@ -88,26 +88,35 @@
     const args={heading:{kind:ch.imuKind,name:ch.imu},mount,scale,motors:candidate.names.map((name,i)=>({name,power:candidate.powers[i]}))};
     let stopped=false;
     const current=()=>!stopped&&!away()&&link.running(),interrupted=problem=>({interrupted:true,problem:`Stopped: ${problem}`});
-    async function watch(command,jobId,label,timeout){
-      let frame=null,last=clock.now();
-      const off=listen(f=>{last=clock.now();if(f?.tt?.id===jobId)frame=f.tt;}),began=last;
+    // timeout: the most the job may take. stuck: the most one of its steps may (the state it reports stays the same): automatic
+    // tuning climbs every power to 100 %, 12 turns at each, so a robot that lands them all takes minutes and is still going.
+    async function watch(command,jobId,label,timeout,stuck=timeout){
+      let frame=null,last=clock.now(),state=null;
+      const off=listen(f=>{last=clock.now();if(f?.tt?.id===jobId)frame=f.tt;}),began=last;let moved=began;
+      // Over Wi-Fi readings can come a moment late; the hub times its own turns and its watchdog stops them if the page goes.
+      const gap=IMU().LIMITS.replyS;
       try{
         if(!current()||await link.send(command)===false)return interrupted('Torque Debug did not receive the turn.');
         while(current()&&!frame?.fin){
           const now=clock.now();
-          if(now-last>.3||!frame&&now-began>1.2)return interrupted('Torque Debug stopped sending turn readings.');
-          if(now-began>timeout)return interrupted('turn tuning took too long.');
+          if(now-last>gap||!frame&&now-began>gap)return interrupted('Torque Debug stopped sending turn readings.');
+          if(frame?.state!==state){state=frame?.state;moved=now;}
+          if(now-began>timeout||now-moved>stuck)return interrupted('turn tuning took too long.');
           if(frame?.state)say(`${label}. ${frame.state}.`);
           await clock.wait(40);
         }
         if(!current())return interrupted('the turn was cancelled or the connection changed.');
-        return frame?.result?{raw:frame.result}:interrupted((frame?.state||'the turn did not finish.').replace(/^problem: /,''));
+        // 'ended' with no result: the hub let go by itself, having heard nothing from the page for 300 ms (a Wi-Fi stall).
+        return frame?.result?{raw:frame.result}:{...interrupted((frame?.state||'the turn did not finish.').replace(/^problem: /,'')),lost:frame?.state==='ended'};
       }finally{off?.();await link.send('X');}
     }
     const done=(async()=>{
-      const cmd=proto.turnLineOf({...args,job:'tune',id,most:.75});
-      if(cmd.error)return {best:null,problem:cmd.error};
-      const run=await watch(cmd.line.replace(/^U\ttune\t/,'U\ttune-auto\t'),id,'Turn tuning',IMU().LIMITS.runS);
+      const tune=jobId=>{const cmd=proto.turnLineOf({...args,job:'tune',id:jobId,most:.75});
+        return cmd.error?{best:null,problem:cmd.error}:watch(cmd.line.replace(/^U\ttune\t/,'U\ttune-auto\t'),jobId,'Turn tuning',600,45);};
+      let run=await tune(id);
+      if(run.problem&&!run.interrupted)return run;
+      // A Wi-Fi stall ended it on the hub: tune again once, under a new id so nothing of the first job is read. It turns in place.
+      if(run.lost&&current()){say('Turn tuning. The Wi-Fi link paused, so Torque is tuning again.');run=await tune(id+2);}
       if(run.interrupted)return run;
       const result=proto.turnResultOf(run.raw);
       if(!result)return interrupted('the turn did not return usable readings.');
