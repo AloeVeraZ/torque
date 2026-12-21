@@ -174,7 +174,7 @@
   //   renames}) (Promise of {ok, text}), needDebug(on), openManual(), hasManual() (false: the per-step page has no steps for this robot)}
   function create({box,preview,dialog,host}){
     // simStraight: the simulated pods' angles when Set straight was pressed (the person turning them straight, in simulation).
-    let run=null,asking=null,said='',sim=null,simLinkNow=null,popup=null,shown=false,liveTimer=0,simStraight=null;
+    let run=null,asking=null,said='',saidBad=false,sim=null,simLinkNow=null,popup=null,shown=false,liveTimer=0,simStraight=null;
     const P=()=>pairingApi(),C=()=>CF(),proj=()=>host.project(),fb=()=>feedback(host.realProject?.()||proj());
     const rec=()=>{const p=run?.project||proj(),c=p.calibration||(p.calibration={});return c.chassis||(c.chassis={});},podRec=k=>{const r=rec();r.pods??={};return r.pods[k]??={};};
     const kept=()=>rec().swerveRun||null,states=()=>run?.states||kept()?.rows||{};
@@ -187,7 +187,7 @@
     const spanOf=m=>m.encoder?.voltage||3.3;
     const reversed=m=>{const x=rec().pods?.[m.key];if(host.sim()&&typeof x?.simReversed==='boolean')return x.simReversed;return !!(host.realProject?.()||proj()).robot?.devices?.[m.key]?.reversed;};
     const servoRange=m=>m.steer?.range||servoTravel(host.realProject?.()||proj(),m.steer||{});
-    const say=t=>{said=t;const el=box.querySelector('[data-swr-status]');if(el)el.textContent=t;};
+    const say=t=>{said=t;saidBad=false;const el=box.querySelector('[data-swr-status]');if(el)el.textContent=t;};
     // A run ends when Stop is pressed, and on a robot when its readings stop (the hub's watchdog has stopped its outputs).
     // A robot plugged in or unplugged mid-run (simulation and the real robot swap) ends it too, so no answer lands on the other one.
     const stopped=()=>{if(!run||run.stop)return true;const swapped=host.sim()!==run.sim;if(swapped||!host.sim()&&!host.debug()?.running?.()){run.stop=true;run.lost=swapped?'swap':true;send('X');if(asking){const a=asking;asking=null;a.res(null);}return true;}return false;};
@@ -370,9 +370,9 @@
     // ---- running ----
     function keep(){const r=rec();r.swerveRun={at:new Date().toISOString(),sim:host.sim(),rows:JSON.parse(JSON.stringify(run.states))};save();}
     const save=()=>host.save();
-    async function start(only=null){if(run)return;const f=fb();if(!f)return;popup=null;said='';const rows=rowsFor(f),prev=kept()?.rows||{};
+    async function start(only=null){if(run)return;const f=fb();if(!f)return;popup=null;said='';saidBad=false;const rows=rowsFor(f),prev=kept()?.rows||{};
       run={stop:false,only,states:only?{...prev}:{},servo:{},diffMoved:{},session:null,sim:host.sim(),project:proj()};if(!host.sim())host.needDebug?.(true);
-      if(!host.sim()&&!host.debug()?.running?.()){run=null;said='Torque Debug is not running on the robot yet. Wait until Calibrate says it is, then press it again.';return paint();}
+      if(!host.sim()&&!host.debug()?.running?.()){run=null;saidBad=true;said='Torque Debug is not running on the robot yet. Wait until Calibrate says it is, then press it again.';return paint();}
       for(const row of rows)if(!only||row.id===only){if(row.skip)run.states[row.id]={state:'skipped',text:row.skip};else if(!only)delete run.states[row.id];}
       paint();
       try{for(const row of rows){if(run.stop)break;if(only&&row.id!==only)continue;if(row.skip||row.id==='results')continue;
@@ -400,7 +400,7 @@
       const out=await host.putConfig({name,xml,renames,fixes,from:{name:cfg.name,xml:cfg.xml}}).catch(e=>({ok:false,text:e?.message||String(e)}));
       if(!out?.ok){for(const b of btns)b.disabled=false;if(el)el.textContent=out?.text||'It was not written.';return;}
       remapZero(renames);if(Object.keys(rec().steer?.zero||{}).length)host.setSteerZero?.(rec().steer.zero);const r=rec();if(r.pairing){r.pairing.problems=[];for(const m of fb().modules){const p=r.pairing.pairs[m.key];if(p?.encoder&&renames[p.encoder])p.encoder=renames[p.encoder];}}save();
-      dialog.close();popup=null;said=out.text;paint();}
+      dialog.close();popup=null;said=out.text;saidBad=out.ok===false;paint();}
     // The zero kept by the name an encoder had goes with it to its new name.
     function remapZero(renames){const r=rec(),z=r.steer?.zero;if(!z||!Object.keys(renames).length)return;const next={};for(const [n,v] of Object.entries(z))next[Object.hasOwn(renames,n)?renames[n]:n]=v;r.steer.zero=next;}
     // ---- drawing ----
@@ -441,7 +441,7 @@
       const head=`<h2>Chassis tuning</h2>${offline?'<p class="hint" data-swr-sim>No robot is connected, so this runs on the simulated robot. Nothing it measures is saved as the real robot’s.</p>':'<p class="notice" data-swr-stand>Put the robot on a stand so its wheels are off the ground. Torque turns and spins every wheel, so keep hands clear and stay beside Stop.</p>'}`;
       const go=run?`<div class="button-row"><button type="button" class="primary" data-swr="stop">Stop</button></div>`:`<div class="button-row"><button type="button" class="primary" data-swr="start"${host.blocked?.()||notLive()?` disabled title="${esc(host.blocked?.()||notLive())}"`:''}>Run Chassis Tuning</button></div>`;
       const results=!run&&st.results?.state==='done'?`<h3>Results</h3><ul class="fca-results" data-swr-results>${resultLines(f,rec(),st,{sim:offline}).map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:'';
-      const html=`${head}${go}${askHtml(f)}${rowsHtml(f)}${results}${!run&&said?`<p class="notice" role="status" data-swr-said>${esc(said)}</p>`:''}${host.hasManual?.()===false?'':'<p class="hint">Manual tuning → Chassis tuning has these steps one at a time. <button type="button" class="text-button" data-swr="manual">Open it</button></p>'}`;
+      const html=`<h2>Chassis tuning</h2>${!run&&said?`<p class="notice${saidBad?' bad':''}" role="status" data-swr-said>${esc(said)}</p>`:''}${head.replace('<h2>Chassis tuning</h2>','')}${go}${askHtml(f)}${rowsHtml(f)}${results}${host.hasManual?.()===false?'':'<p class="hint">Manual tuning → Chassis tuning has these steps one at a time. <button type="button" class="text-button" data-swr="manual">Open it</button></p>'}`;
       if(box.dataset.html!==html){const focus=document.activeElement?.closest?.('[data-swr],[data-swr-answer],[data-swr-rerun],[data-swr-nudge],[data-swr-mark]'),key=focus?[...focus.attributes].filter(a=>a.name.startsWith('data-swr')).map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join(''):'';box.dataset.html=html;box.innerHTML=html;if(key)box.querySelector(key)?.focus({preventScroll:true});}
       livePaint();}
     // Torque Debug starting or stopping changes which buttons can be pressed: the whole pane is drawn again then.

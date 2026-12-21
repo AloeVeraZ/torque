@@ -725,6 +725,13 @@ test('selected chassis checks leave independent probes and unselected results ou
   assert.equal(speed.evidence.heading.tuned,undefined);assert.equal(speed.turn,undefined);
   assert.deepEqual(d.phases,['checks','wheels','hub','xy','results']);
   assert.equal(d.asked.length,2);
+
+  // Turn tuning that stopped short (the hub's issue) keeps the power it landed, says where, and the run moves on to the next check.
+  const best={power:.95,slowFrom:80,brake:.0015,worst:1,ok:true},issue='Turn tuning missed at 100% twice, so Torque kept 95%.';
+  const short=setup({reverse:[]},{more:{checks:['encoder-speed','turn','directions','motor-encoder','imu-still'],
+    tuneTurn:()=>({done:Promise.resolve({mode:'standard',tolerance:2,rounds:[best],best,issue}),stop(){}})}});
+  const kept=await short.run.go();assert.equal(kept.ok,true,kept.text);
+  assert.equal(kept.checkResults.turn,'incomplete','the check says it stopped short');assert.equal(kept.checkResults['encoder-speed'],'completed','and the run went on');
 });
 
 test('invalid selected dependencies do not acquire or send motor commands',async()=>{

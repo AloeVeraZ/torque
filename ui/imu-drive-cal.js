@@ -634,7 +634,10 @@
     // -> [{name, label, breakaway, amps, ampsRef, by}] (breakaway NaN: it never moved, even at LIMITS.maxPower)
     async function climbAll(){const out=[],turners=[];
       for(let i=0;i<4;i++){const name=names[i],label=SLOTS[i].label,pat=[0,0,0,0];pat[i]=1;const m={name,label,breakaway:NaN,amps:NaN,ampsRef:NaN,by:null};out.push(m);
-        for(const p of climbLevels()){say(`Finding the least power that turns ${o.portOf?.(name)?`${name} (${o.portOf(name)})`:name}: ${pct(p)}.`);
+        // A motor that did not turn at the top power gets it once more before it is called dead: one bad reading is no answer.
+        const levels=climbLevels();
+        for(const [k,p] of [...levels,levels.at(-1)].entries()){const again=k===levels.length;
+          say(`Finding the least power that turns ${o.portOf?.(name)?`${name} (${o.portOf(name)})`:name}: ${pct(p)}${again?', once more':''}.`);
           const r=await pulse(pat,LIMITS.pulseS,p,{climb:true});if(p===LIMITS.climbFrom)m.ampsRef=r.amps[name];
           if(!r.moved)continue;
           m.breakaway=p;m.amps=r.amps[name];m.by=r.moved;m.e0=r.e0;m.e1=r.e1;turners.push({pattern:pat,dYaw:r.dYaw,power:p,ran:r.ran});
@@ -737,8 +740,8 @@
     // fast each goes and how quickly it gets there, from the drive encoders. -> {forward: [{power, speed, accel}], strafe, speeds (each motor in Drive forward at the top power)}
     async function motion(d,comp,least){const powers=[...new Set(LIMITS.xyAbove.map(x=>+Math.min(LIMITS.maxPower,(finite(least)?least:LIMITS.climbFrom)+x).toFixed(2)))],out={forward:[],strafe:[],speeds:null},per=o.inPerTick>0?o.inPerTick:NaN,inch=x=>finite(per)&&finite(x)?+(x*per).toFixed(1):NaN;
       for(const power of powers)for(const [id,label,pat] of [['forward','Drive forward',d.forward],['strafe','Slide right',d.right]]){if(!pat)continue;
-        say(`${label} at ${pct(power)} to measure its speed.`);const sent=compPowers(pat,power,comp),r=await pulse([1,1,1,1],LIMITS.xyS,sent,{trace:true});
-        const m=o.tune.motionOf(r.trace,pat);out[id].push({power,speed:inch(m.speed),accel:inch(m.accel),ticks:finite(m.speed)?Math.round(m.speed):NaN});
+        say(`${label} at ${pct(power)} to measure its speed.`);const sent=compPowers(pat,power,comp);let r=await pulse([1,1,1,1],LIMITS.xyS,sent,{trace:true}),m=o.tune.motionOf(r.trace,pat);
+        if(!finite(m.speed)){await pulse([1,1,1,1],r.ran,sent.map(x=>-x));say(`${label} at ${pct(power)} again: its speed did not come through.`);r=await pulse([1,1,1,1],LIMITS.xyS,sent,{trace:true});m=o.tune.motionOf(r.trace,pat);}out[id].push({power,speed:inch(m.speed),accel:inch(m.accel),ticks:finite(m.speed)?Math.round(m.speed):NaN});
         if(id==='forward'&&power===powers.at(-1))out.speeds=Object.fromEntries(names.map((n,i)=>[n,m.each[i]]));
         await pulse([1,1,1,1],r.ran,sent.map(x=>-x));}
       return out;}
@@ -1259,7 +1262,8 @@
       // ---- 4. Sample moves
       if(checks.includes('sample-moves')){
         begin('sample-moves');enter('moves');
-        const podTravel=Object.fromEntries(names.filter(n=>encoderRole(n)==='pod').map(n=>[n,[]])),samples={};
+        for(let attempt=0;;attempt++){
+        const podTravel=Object.fromEntries(names.filter(n=>encoderRole(n)==='pod').map(n=>[n,[]])),samples={};straight.length=0;
         for(const [id,lbl,pat] of [['forward','Drive forward',d.forward],['reverse','Drive backward',d.reverse],['left','Slide left',d.left],['right','Slide right',d.right]]){if(!pat)continue;const r=await move(id,lbl,pat);
           samples[id]=r;
           straight.push({id,label:lbl,dYaw:r.dYaw*(flip?-1:1)});
@@ -1274,6 +1278,10 @@
           encoderEvidence[name]={role:'pod',status:counted?'observed':travel.length>=4?'no-counts':'unavailable'};
         }
         await trim(turners2);
+        const v=validate({...turns,straight},still,sel);
+        if(v.ok||attempt>0)break;
+        say(`${v.problems.join(' ')} Torque is making the moves once more.`);
+        }
       }
       const val=validate({...turns,straight},still,sel);
       const moveDetail={straight,evidence:{...evidence(),heading:{axis:axisNow,still,turns:{clockwise:turns.cw,counterClockwise:turns.ccw}}}};
@@ -1290,7 +1298,8 @@
           start=look();const w=why(null,0);if(w)throw end(w);}
         else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
         await trim(turners2);
-        await finish(turnRes?.best&&(!turnRes.relative||turnRes.relative.turns.length===2&&turnRes.relative.turns.every(t=>t.settled))?'completed':'incomplete',{turn:turnRes});
+        // A tuning that stopped short of 100 % (issue: where, and what it kept) keeps its power, and the check says so: incomplete.
+        await finish(turnRes?.best&&!turnRes.issue&&(!turnRes.relative||turnRes.relative.turns.length===2&&turnRes.relative.turns.every(t=>t.settled))?'completed':'incomplete',{turn:turnRes});
       }
       // ---- 6. X and Y
       let mot=null;

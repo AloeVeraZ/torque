@@ -77,6 +77,8 @@
       return {...sample,right:-left,forward,up};
     };
   }
+  // How many times turn tuning picks the robot up again after the connection drops, in a run (start's relink).
+  const RELINKS=3;
   function tuneOnHub({link,listen,clock,away,say,verifyRelative,relink},candidate,ch){
     const pin=ch.imuKind==='pinpoint',up=ch.up||{axis:'Z',sign:1};
     // The hub as the turns found it sitting: the axis the robot turned about, pointing up the way a left turn counts positive.
@@ -91,7 +93,7 @@
     // timeout: the most the job may take. stuck: the most one of its steps may (the state it reports stays the same): automatic
     // tuning climbs every power to 100 %, 12 turns at each, so a robot that lands them all takes minutes and is still going.
     async function watch(command,jobId,label,timeout,stuck=timeout){
-      let frame=null,last=clock.now(),state=null;
+      let frame=null,last=clock.now(),state=null,walk={};
       const off=listen(f=>{last=clock.now();if(f?.tt?.id===jobId)frame=f.tt;}),began=last;let moved=began;
       // Over Wi-Fi readings can come a moment late; the hub times its own turns and its watchdog stops them if the page goes.
       const gap=IMU().LIMITS.replyS;
@@ -99,33 +101,43 @@
         if(!current()||await link.send(command)===false)return interrupted('Torque Debug did not receive the turn.');
         while(current()&&!frame?.fin){
           const now=clock.now();
-          if(now-last>gap||!frame&&now-began>gap)return {...interrupted('Torque Debug stopped sending turn readings.'),at:state,quiet:true};
-          if(frame?.state!==state){state=frame?.state;moved=now;}
+          if(now-last>gap||!frame&&now-began>gap)return {...interrupted('Torque Debug stopped sending turn readings.'),at:state,walk,quiet:true};
+          if(frame?.state!==state){state=frame?.state;moved=now;}walk={at:frame?.at,kept:frame?.kept};
           if(now-began>timeout||now-moved>stuck)return interrupted('turn tuning took too long.');
           if(frame?.state)say(`${label}. ${frame.state}.`);
           await clock.wait(40);
         }
-        if(!current())return {...interrupted('the turn was cancelled or the connection changed.'),at:state};
+        if(!current())return {...interrupted('the turn was cancelled or the connection changed.'),at:state,walk};
         // 'ended' with no result: the hub let go by itself, having heard nothing from the page for 300 ms (a Wi-Fi stall).
-        return frame?.result?{raw:frame.result}:{...interrupted((frame?.state||'the turn did not finish.').replace(/^problem: /,'')),lost:frame?.state==='ended'};
+        return frame?.result?{raw:frame.result}:{...interrupted((frame?.state||'the turn did not finish.').replace(/^problem: /,'')),lost:frame?.state==='ended',walk:{at:frame?.at??walk.at,kept:frame?.kept??walk.kept}};
       }finally{off?.();await link.send('X');}
     }
     const done=(async()=>{
-      const tune=jobId=>{const cmd=proto.turnLineOf({...args,job:'tune',id:jobId,most:.75});
-        return cmd.error?{best:null,problem:cmd.error}:watch(cmd.line.replace(/^U\ttune\t/,'U\ttune-auto\t'),jobId,'Turn tuning',600,45);};
-      relink?.arm(true);let run;
+      // keep: only the power `most`, no climb (keep-auto).
+      const tune=(jobId,{most=.75,keep=false}={})=>{const cmd=proto.turnLineOf({...args,job:'tune',id:jobId,most});
+        return cmd.error?{best:null,problem:cmd.error}:watch(cmd.line.replace(/^U\ttune\t/,`U\t${keep?'keep':'tune'}-auto\t`),jobId,'Turn tuning',600,45);};
+      const pct=x=>`${Math.round(x*100)}%`;
+      relink?.arm(true);let run,dropped=null;const drops={};
       try{run=await tune(id);
         if(run.problem&&!run.interrupted)return run;
-        // Tuned again once, under a new id so nothing of the first job is read: a Wi-Fi stall ended it on the hub (lost), or ended
-        // Torque Debug itself and it came back on the same robot (relink). It turns in place.
-        const live=run.interrupted&&!stopped&&!away(),hubEnded=live&&run.lost&&current();
-        const back=live&&!hubEnded&&(run.quiet||!current())?await relink?.wait():false;
-        if(hubEnded||back===true){say('Turn tuning. The Wi-Fi link paused, so Torque is tuning again.');run=await tune(id+2);}
-        else if(back==='gone')return {interrupted:true,problem:`The connection to the robot dropped during turn tuning${run.at?` (${run.at})`:''} and did not come back within 30 seconds. Check that Setup → Connect shows the robot connected, then run the check again.`};}
+        // Tuned again, under a new id each time so nothing of an earlier job is read: a Wi-Fi stall ended it on the hub (lost), or
+        // ended Torque Debug itself and it came back on the same robot (relink). It turns in place.
+        for(let n=1;n<=RELINKS&&run.interrupted&&!stopped&&!away();n++){
+          const hubEnded=run.lost&&current(),back=!hubEnded&&(run.quiet||!current())?await relink?.wait():false;
+          // A drop is a miss at the power it was trying (the hub says which, and the highest that landed): Torque starts again from
+          // the one that landed, checking it again before the dropped one once more. A second drop at that power keeps the one below.
+          if(hubEnded||back===true){const {at,kept}=run.walk||{},twice=finite(at)&&(drops[at]=(drops[at]||0)+1)>=2;
+            if(twice&&finite(kept)){dropped={at,kept};say(`Turn tuning. The connection to the robot dropped twice at ${pct(at)}, so Torque is checking ${pct(kept)} once more and keeping it.`);run=await tune(id+2*n,{most:kept,keep:true});continue;}
+            say(finite(kept)?`Turn tuning. The connection to the robot paused at ${pct(at)}, so Torque is starting again from ${pct(kept)}, the last power that landed.`:'Turn tuning. The connection to the robot paused, so Torque is tuning again.');
+            run=await tune(id+2*n,{most:finite(kept)?kept:.75});continue;}
+          if(back==='gone')return {interrupted:true,problem:`The connection to the robot dropped during turn tuning${run.at?` (${run.at})`:''} and did not come back within two and a half minutes. Check that Setup → Connect shows the robot connected, then run the check again.`};
+          break;}}
       finally{relink?.arm(false);}
       if(run.interrupted)return run;
       const result=proto.turnResultOf(run.raw);
       if(!result)return interrupted('the turn did not return usable readings.');
+      if(dropped)result.issue=result.best?`The connection to the robot dropped twice at ${pct(dropped.at)}, so Torque checked ${pct(dropped.kept)} again and kept it.`:
+        `The connection to the robot dropped twice at ${pct(dropped.at)}, and ${pct(dropped.kept)} did not land when Torque checked it again, so no power was kept.`;
       const parse=globalThis.DeckRobotHardwareTests?.turnMetrics;
       if(!verifyRelative||!parse||!result.best)return result;
       const p=result.best,turn={top:Math.min(p.power,.45),least:result.least,slowFrom:p.slowFrom,brake:p.brake};
@@ -884,7 +896,7 @@
         const now=x.id===phaseNow,seen=x.id==='odometry'?!!result?.odometry?.ok:x.id==='results'&&(lastOptions.odometry?.length||lastOptions.tests?.length)?!!result?.ok:phasesDone.includes(x.id);
         const missingXY=!!result?.evidence&&Object.values(result.evidence.encoders||{}).filter(e=>e.role==='drive'&&e.status==='observed').length<4;
         const skipped=x.id==='xy'&&phasesDone.includes('xy')&&missingXY;
-        const incomplete=x.id==='turn'&&result?.ok&&(!result.turn?.best||result.turn.relative?.turns.some(t=>!t.settled));
+        const incomplete=x.id==='turn'&&result?.ok&&(!result.turn?.best||!!result.turn.issue||result.turn.relative?.turns.some(t=>!t.settled));
         const checkState=result?.checkResults?.[FOR_PHASE[x.id]];
         const reported=HISTORY().states[checkState];
         const state=result?.phaseStates?.[x.id]||(x.test?testStates[x.test]:reported)||(
@@ -896,7 +908,7 @@
           else if(now&&failed)issue=[result.text,...(result.faults||[]).map(f=>f.check)].filter(Boolean).join(' ');
           else if(x.id==='wheels')issue='Torque could not verify every drive encoder. Check that each encoder cable is plugged in beside its motor cable, then run this check again.';
           else if(x.id==='xy')issue='Wheel speed needs four working drive encoders. Check the selected ports in Setup → Configure and run Motor and encoder response again.';
-          else if(x.id==='turn')issue=result?.turn?.problem||'The turns did not settle within the target angle. Check that the wheels turn freely and rerun Turn tuning.';
+          else if(x.id==='turn')issue=result?.turn?.issue||result?.turn?.problem||'The turns did not settle within the target angle. Check that the wheels turn freely and rerun Turn tuning.';
         }
         const hint=issue||(x.id==='wheels'&&state==='done'?result?.notes?.join(' '):'');
         return {id:x.id,label,state,issue,hint,run:result};});
@@ -1043,6 +1055,7 @@
       return `<details data-fca-saved${open?' open':''}><summary>Saved calibration results${source?' · '+esc(source):''}</summary>${saved?`<p class="hint">${esc(saved)}</p>`:''}
         <ul class="fca-results">${lines.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`;
     }
+    let shownSaid='';
     function paint(){if(!shown)return;
       const focus=typeof document==='object'&&box.contains(document.activeElement)?document.activeElement:null;
       const savedOpen=box.querySelector?.('[data-fca-saved]')?.open;
@@ -1058,7 +1071,7 @@
       if(manual){
         const readings=odometryLines(result?.odometry);
         box.innerHTML=running?'<p role="status" data-fca-status>'+esc(said||'Preparing the check…')+'</p><button type="button" class="secondary" data-fca="stop">Stop</button>':
-          (problem||result&&!result.ok?'<p role="alert">'+esc(problem||result.text)+'</p>':'')+
+          (problem||result&&!result.ok?'<p class="notice '+(!problem&&result.stopped?'warn':'bad')+'" role="alert">'+esc(problem||result.text)+'</p>':'')+
           (readings.length?'<h3>Measured results</h3><ul data-fca-results>'+readings.map(r=>'<li>'+esc(r.text)+'</li>').join('')+'</ul>':'')+
           (undoToken!==null?'<button type="button" class="secondary" data-fca="undo">Undo these changes</button>':'');
         keepFocus();return;
@@ -1070,7 +1083,8 @@
       const module=imuOnly&&H().chassis?.(mode())?.imuKind==='module';
       const intro=imuOnly?'':`<p>Torque drives the robot in short moves and watches it with the camera. If a wheel is stiff, Torque raises its power a step at a time until it moves, up to ${Math.round(LIMITS.maxPower*100)} %, so the robot can move suddenly. It finds which motor drives each wheel and which way each one turns, checks the robot drives forward, backward and slides both ways, and checks the IMU’s direction and scale. Torque saves the results with the robot.</p>
         <p>This works only for a mecanum robot. Keep everyone clear of the field, and start with the robot at least ${LIMITS.startWallIn} in from every wall. Stop is on screen the whole time.</p><p class="hint" data-fca-imucal>To tune the chassis using just the IMU, open Calibrate → Robot → Chassis tuning.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot in the middle of the field. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
-      let body='';
+      // The run's ending message and any problem go first, under the page's title, in the shared notice looks.
+      let body='',topSaid='';
       // What Torque found and the saved results go beside the run, where the robot's model is while a check runs (H().runAside),
       // when the host has that panel; a failed run keeps the model on the check that failed.
       const aside=imuOnly&&!!H().runAside,ok=result?.ok&&!undone;
@@ -1090,18 +1104,20 @@
       const setup=paused?.inline?`<div data-fca-setup><p>${esc(paused.text)}</p>${paused.fields||''}</div>`:'';
       if(running)body=`${setup}<p role="status" data-fca-status>${esc(setup?'':paused?'Waiting for your input.':said||'Starting…')}</p>
         <div class="button-row">${setup?'<button type="button" class="primary" data-fca="continue">Continue</button>':''}<button type="button" class="${setup?'secondary':'primary'}" data-fca="stop">Stop</button></div>${imuOnly?phaseList():''}${aside?'':detail}`;
-      else if(ok)body=`${imuOnly?phaseList(why,runs):''}${problem?`<p class="notice warn" data-fca-said>${esc(problem)}</p>`:''}${aside?'':detail||`${wheelMapHtml(result)}${result.general?healthHtml(result.health):''}<h3>What Torque found</h3>${foundList}${foundHint()}`}
+      else if(ok)body=`${imuOnly?phaseList(why,runs):''}${aside?'':detail||`${wheelMapHtml(result)}${result.general?healthHtml(result.health):''}<h3>What Torque found</h3>${foundList}${foundHint()}`}
         <div class="button-row">${undoToken!==null?'<button type="button" class="secondary" data-fca="undo">Undo these changes</button>':''}${imuOnly?'':'<button type="button" class="secondary" data-fca="start">Run it again</button>'}</div>`;
       else{
         const failedMotors=result?.faults?.filter(f=>f.kind==='motor')||[];
         const failureText=failedMotors.length>1&&failedMotors.length===result.faults.length?
           `Motor checks failed for ${failedMotors.map(f=>f.part).join(', ')}. Select Motor and encoder response to see the readings for each port.`:result?.text;
-        body=`${imuOnly&&mec?phaseList(why,runs):''}${result&&!result.ok?`<p class="notice ${result.stopped?'warn':'bad'}" role="alert" data-fca-said>${esc(failureText)}</p>`:''}${aside?'':detail}${undone?'<p class="hint" data-fca-said>The changes were undone.</p>':''}
-          ${problem?`<p class="notice bad">${esc(problem)}</p>`:''}${imuOnly?'':why.map(t=>`<div class="notice warn cal-wait" data-fca-problem><p>${esc(t)}</p></div>`).join('')}
+        topSaid=result&&!result.ok?`<p class="notice ${result.stopped?'warn':'bad'}" role="alert" data-fca-said>${esc(failureText)}</p>`:'';
+        body=`${imuOnly&&mec?phaseList(why,runs):''}${aside?'':detail}${undone?'<p class="hint" data-fca-said>The changes were undone.</p>':''}
+          ${imuOnly?'':why.map(t=>`<div class="notice warn cal-wait" data-fca-problem><p>${esc(t)}</p></div>`).join('')}
           ${result?.retryPhase&&FOR_PHASE[result.retryPhase]? `<button type="button" class="secondary" data-fca-rerun="${esc(result.retryPhase)}">Check directions again</button>`:''}
           ${result&&!result.ok&&!undone?wheelMapHtml(result):''}
           ${result&&!result.ok&&result.faults?.length?`<div class="button-row"><button type="button" class="secondary" data-fca="debug">${result.faults.length>1?'Inspect faulty parts':'Check '+esc(result.faults[0].part)} in Setup → Debug</button></div>`:''}
           ${mec&&!imuOnly?`<div class="button-row"><button type="button" class="primary" data-fca="start"${why.length?` disabled data-disabled-reason="${esc(why[0])}"`:''}>${result&&!result.ok?'Retry':'Start automatic calibration'}</button></div>`:''}`;}
+      if(!running&&problem)topSaid+=`<p class="notice ${ok?'warn':'bad'}" role="alert" data-fca-said>${esc(problem)}</p>`;
       if(!running&&result&&!result.ok&&undoToken!==null)body+='<button type="button" class="secondary" data-fca="undo">Undo these changes</button>';
       if(aside)H().runAside(running?detail||null:detail||(ok?`${wheelMapHtml(result)}${foundList}${foundHint()}${result.general?healthHtml(result.health):''}${savedRun()}`:result&&!undone?null:savedRun(true)||null),!running&&detail?wheelReview(picked):null);
       const plan=imuOnly&&!running?H().diagnostics?.():null,devices=plan?.devices;
@@ -1118,10 +1134,11 @@
       const notices=imuOnly&&!running?why.map(t=>`<div class="notice warn cal-wait" data-fca-problem><p>${esc(t)}</p></div>`).join(''):'';
       const sensorIssue=localFault||(phaseNow&&result?.phaseStates?.odometry==='failed'?result.phaseIssues?.odometry:'');
       const review=imuOnly&&!running&&sensorIssue?`<p class="notice warn" data-localizer-problem>${esc(sensorIssue)}</p>`:'';
-      box.innerHTML=`${imuOnly?'<h2 class="sr-only">Chassis tuning</h2>':'<h2>Automatic calibration</h2>'}${notices}${review}${running||!mec||result?.ok&&!undone?'':intro}${body}${sensors}
-        ${offlineReview?`<p class="notice" role="status" data-fca-rechecked>${esc(offlineReview)}</p>`:''}
+      box.innerHTML=`${imuOnly?'<h2 class="sr-only">Chassis tuning</h2>':'<h2>Automatic calibration</h2>'}${topSaid}${offlineReview?`<p class="notice" role="status" data-fca-rechecked>${esc(offlineReview)}</p>`:''}${notices}${review}${running||!mec||result?.ok&&!undone?'':intro}${body}${sensors}
         ${module?'<p class="hint" data-fca-encoders>MotionModule has no drive encoders or motor current readings.</p>':''}
-        ${imuOnly?'<p class="hint" data-hub-sync role="status"></p>':''}${imuOnly&&!running?`${aside?'':savedRun()}${mec&&!module?specialistSteps():''}`:''}`;keepFocus();}
+        ${imuOnly?'<p class="hint" data-hub-sync role="status"></p>':''}${imuOnly&&!running?`${aside?'':savedRun()}${mec&&!module?specialistSteps():''}`:''}`;keepFocus();
+      // A new message is brought into view once; repaints of the same words leave the scroll alone.
+      const message=box.querySelector?.('[data-fca-said]');if(message&&message.textContent!==shownSaid)message.scrollIntoView?.({block:'nearest'});shownSaid=message?.textContent||'';}
     // The wheel finder's answer (result.wheelMap): each wheel's motor, where it is plugged in and its way round in code, with
     // Print and, on a robot, a configuration that names each motor for its wheel (DeckWheelMap, the host's putWheelNames).
     function wheelPlanOf(r){if(r?.appliedWheelPlan)return r.appliedWheelPlan;const m=r?.wheelMap;if(!m)return null;
@@ -1232,11 +1249,13 @@
         body=table(['Move','Heading change','Accelerometer'],st.map(x=>[esc(x.label),dg(x.dYaw),esc(direction(x.measuredDirection))]))+
           say(`A straight move should not turn the robot.${finite(cap)?` Torque lets each one turn it up to ${cap.toFixed(1)}°, ${pc(L.driftFrac)} of a test turn.`:''} A move that turns more than the others points at a wheel that pulls harder, slips or drags.`);}
       else if(id==='turn'){const t=r.turn;if(!t)return '';const rounds=(t.rounds||[]).filter(x=>finite(x?.power)),tol=finite(t.tolerance)?t.tolerance:L.turnTolDeg;
-        body=(rounds.length?table(['Turn power','Slows from','Stopped within','Took'],rounds.map(x=>[`${pc(x.power)}${t.best&&x.power===t.best.power?' (kept)':''}`,finite(x.slowFrom)?`${Math.round(x.slowFrom)}° before`:'–',dg(x.worst),finite(x.seconds)?`${x.seconds} s`:'–'])):
+        // A power tried more than once is named for each try (again, checked again, once more); the kept one is its last good try.
+        const keptAt=t.best?rounds.findLastIndex(x=>x.ok&&x.power===t.best.power):-1;
+        body=(t.issue?`<p class="notice warn">${esc(t.issue)}</p>`:'')+(rounds.length?table(['Turn power','Slows from','Stopped within','Took'],rounds.map((x,i)=>[`${pc(x.power)}${x.try?` ${esc(x.try)}`:''}${i===keptAt?' (kept)':''}`,finite(x.slowFrom)?`${Math.round(x.slowFrom)}° before`:'–',dg(x.worst),finite(x.seconds)?`${x.seconds} s`:'–'])):
             t.best?table(null,[['Turn power',pc(t.best.power)],['Slows from',`${Math.round(t.best.slowFrom)}° before`],['Stopped within',dg(t.best.worst)]]):'')+
           (t.problem?`<p class="notice warn">${esc(t.problem)}</p>`:'')+
           list(t.relative?globalThis.DeckRobotHardwareTests?.resultLines('relative-turn',t.relative)||[]:[])+
-          say(`Torque turned the robot to an angle again and again, raising the power and starting to slow down earlier, until it stopped within ${tol}° of the angle. The fastest power that still stopped that close is the one it kept.`);}
+          say(`Torque turned the robot to an angle again and again, raising the power and starting to slow down earlier, until it stopped within ${tol}° of the angle. When a power missed, Torque checked the power below it again, then tried the missed one once more. The fastest power that still stopped that close is the one it kept.`);}
       else if(id==='xy'){const mo=r.motion;if(!mo)return '';const inches=mo.unit==='in',val=x=>!x?'–':inches&&finite(x.speed)?`${x.speed} in/s`:finite(x.ticks)?`${x.ticks} ticks/s`:'–';
         const powers=[...new Set([...(mo.forward||[]),...(mo.strafe||[])].map(x=>x.power).filter(finite))].sort((a,b)=>a-b);if(!powers.length)return '';
         const bal=Object.entries(r.comp?.balance||{}).filter(([,v])=>finite(v));
@@ -1249,16 +1268,16 @@
       else return '';
       return body;}
     function checkDetail(id,row=phaseRows().find(x=>x.id===id)){const reviewed=row?.review&&id.startsWith('test:')?HISTORY().recheck(id,row):null,r=reviewed?.run||row?.run||result;if(!r||running&&!row?.issue)return '';
-      const problem=row?.issue?`<p class="notice warn" data-fca-issue>${esc(row.issue)}</p>`:'';
+      const problem=row?.issue?`<p class="notice ${row.state==='failed'?'bad':'warn'}" data-fca-issue>${esc(row.issue)}</p>`:'';
       let measurements='';
       if(!running){
         // A portable file can contain an incomplete reading from a different version.
         try{measurements=phaseMeasurements(id,r,row?.issue);}catch{measurements='<p>These readings are incomplete. Run this check again.</p>';}
       }
-      const body=problem+measurements;if(!body)return '';
+      if(!problem&&!measurements)return '';
       const date=Date.parse(row?.measuredAt),when=Number.isFinite(date)?`<p class="hint">Recorded ${esc(new Date(date).toLocaleString())}</p>`:'';
       const title=IMU().CHECKS.find(c=>c.id===FOR_PHASE[id])?.label||TUNE()?.PHASES?.find(x=>x.id===id)?.label||(id.startsWith('test:')?testTitle(id.slice(5)):id==='odometry'?localizerLabel():id==='devices'?'Installed sensor readings':id);
-      return `<section class="fca-detail" data-fca-detail-view="${esc(id)}"><h3>${esc(title)}</h3>${when}${body}<div class="button-row"><button type="button" class="secondary" data-fca-detail-close>${r.ok?'Back to what Torque found':'Close'}</button></div></section>`;}
+      return `<section class="fca-detail" data-fca-detail-view="${esc(id)}"><h3>${esc(title)}</h3>${problem}${when}${measurements}<div class="button-row"><button type="button" class="secondary" data-fca-detail-close>${r.ok?'Back to what Torque found':'Close'}</button></div></section>`;}
     if(typeof document==='object')document.addEventListener('click',e=>{if(mode()==='imu'&&picked&&e.target.closest('[data-run-found] [data-fca-detail-close]')){const id=picked;picked='';paint();box.querySelector(`[data-fca-detail="${CSS.escape(id)}"]`)?.focus({preventScroll:true});return;}
       const b=e.target.closest('[data-run-found] [data-fca-wheels] [data-fca]');if(b&&mode()==='imu'&&result?.wheelMap)void wheelAct(b.dataset.fca);});
     // The chassis health score, its reasons, and that the robot still drives.
@@ -1571,21 +1590,22 @@
       running={stop(reason){if(!stopped&&!reason)personStop=true;stopped=true;run?.stop(reason);pulseRun?.stop(reason);testStop?.();}};
       let connectionStop='';
       // Turn tuning outlives one lost Torque Debug session (a Wi-Fi gap at full power): the page starts Torque Debug again by itself
-      // (simulation.js debugAutoTick), and relink picks the new session up on the same robot. A second loss stops the run.
-      const drop={armed:false,lost:false,used:false};
-      // wait() -> true: back on the same robot; 'gone': it dropped and did not come back in 30 s; false: it did not drop.
+      // (simulation.js debugAutoTick), and relink picks the new session up on the same robot, up to RELINKS times. It waits BACK_S for
+      // the robot: long enough for a Control Hub that restarted (a brownout at full power) to come back.
+      const BACK_S=150,drop={armed:false,lost:false,uses:0};
+      // wait() -> true: back on the same robot; 'gone': it dropped and did not come back in BACK_S; false: it did not drop.
       const relink={arm(on){drop.armed=on;},async wait(){
         // Readings can stop a moment before the page hears that the session ended.
-        for(const told=clock.now()+5;!drop.lost&&!drop.used&&!demo&&clock.now()<told&&!stopped&&!away();)await clock.wait(100);
-        if(!drop.lost||drop.used||demo)return false;drop.used=true;const d=H().debug,until=clock.now()+30;
-        saying('Turn tuning. The connection to the robot dropped for a moment. Torque is waiting for Torque Debug to start again.');
+        for(const told=clock.now()+5;!drop.lost&&drop.uses<RELINKS&&!demo&&clock.now()<told&&!stopped&&!away();)await clock.wait(100);
+        if(!drop.lost||drop.uses>=RELINKS||demo)return false;drop.uses++;drop.lost=false;const d=H().debug,until=clock.now()+BACK_S;
+        saying('Turn tuning. The connection to the robot dropped. Torque is waiting for it to come back and for Torque Debug to start again. If the Control Hub restarted, this takes about a minute.');
         while(clock.now()<until&&!stopped&&!away()){
           const m=d?.running?.()&&d.latest?.()?.manifest;
           if(m&&m!==manifest&&sameTarget()){manifest=m;return true;}
           await clock.wait(250);}
         return stopped||away()?false:'gone';}};
       const offEnd=!demo?H().debug?.onEnd?.(event=>{
-        if(event?.ended==='lost'&&drop.armed&&!drop.used){drop.lost=true;return;}
+        if(event?.ended==='lost'&&drop.armed&&drop.uses<RELINKS){drop.lost=true;return;}
         connectionStop=event?.ended==='lost'?'The connection to the robot dropped. Check that Setup → Connect shows the robot connected, then run the check again.':
           'Torque Debug ended on the robot. Wait for it to start again, then run the check again.';
         stopNow(connectionStop);

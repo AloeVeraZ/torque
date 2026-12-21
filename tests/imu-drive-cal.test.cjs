@@ -124,7 +124,8 @@ test('the fast way: 8 single-motor pulses, then the same checks',async()=>{
 test('a weak drivetrain and a motor that does nothing are turned down, and the robot is left stopped',async()=>{
   let sim=tank([1,1,1,1],{gain:.02}),r=await runOn(sim,'tank');assert.equal(r.ok,false);assert.match(r.text,/did not turn even at 100 %.*Check their power cables.*Nothing was changed\./);
   sim=tank([1,1,1,1],{weights:[0,1,1,1]});r=await runOn(sim,'tank');assert.equal(r.ok,false);assert.match(r.text,/^The front left motor did not turn even at 100 %\. Check its power cable.*Nothing was changed\./);
-  assert.ok(Number.isNaN(r.motors.lf.breakaway)&&r.motors.rf.breakaway===.2,'the motor data comes back with a failed run');});
+  assert.ok(Number.isNaN(r.motors.lf.breakaway)&&r.motors.rf.breakaway===.2,'the motor data comes back with a failed run');
+  assert.equal(r.log.filter(x=>x.pattern===r.log[0].pattern&&x.power===1).length,2,'a motor that did not turn at 100 % gets 100 % once more before it is called dead');});
 
 test('stops: Stop pressed, the link dropped, a robot spinning far faster than a pulse should',async()=>{
   // Stop in the middle: the last line sent is X, and nothing is kept.

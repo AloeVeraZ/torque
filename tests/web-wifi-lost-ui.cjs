@@ -3,6 +3,8 @@
 // the robot stops, and within a few seconds the bar and Setup → Hubs say it is not connected, as when a hub leaves the cable.
 // Setup's Connect step has a tick while the robot is connected, and loses it when the robot goes.
 // It starts again, and the website connects to it by itself. Before, the bar said Wi-Fi and the hubs said connected until Save failed.
+// Calibrate's robot key (what a run checks it is still on the same robot) changes across that drop; while a calibration run holds
+// the robot, the same robot going away for longer than Setup waits and coming back keeps the key, so the run can pick it up again.
 // Build the site first (npm run package:web). DECK_PLAYWRIGHT=$PWD/.cache/web-tests/node_modules/playwright-core node tests/web-wifi-lost-ui.cjs
 // The browser's requests to 127.0.0.1:8080 are carried to the fixture's port, as tests/web-configure-save-ui.cjs does.
 const {env}=require('./no-robot.cjs');
@@ -20,6 +22,8 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
     await ctx.route('http://127.0.0.1:8080/**',async r=>{const req=r.request();asked++;
       try{if(!hub)throw Error('stopped');const resp=await r.fetch({url:req.url().replace('http://127.0.0.1:8080',hub.url),headers:{...req.headers(),origin:'http://127.0.0.1:8787'},timeout:0}),h=resp.headers();
         if(h['access-control-allow-origin'])h['access-control-allow-origin']=origin;await r.fulfill({response:resp,headers:h});}catch{await r.abort().catch(()=>{});}});
+    // Calibrate's host, as simulation.js hands it to DeckFieldAuto: its robot key, and the lease a run takes.
+    await ctx.addInitScript(()=>{let v;Object.defineProperty(window,'DeckFieldAuto',{configurable:true,get:()=>v,set(x){v=x;const h=x?.host;if(typeof h==='function')x.host=o=>{window.__calHost=o;return h.call(x,o);};}});});
     await ctx.addInitScript(()=>{const f=window.fetch;window.fetch=(u,o)=>{if(o&&/^http:\/\/127\.0\.0\.1:8080\//.test(String(u?.url||u))){o={...o};delete o.targetAddressSpace;}return f(u,o);};});
     const page=await ctx.newPage(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
     await page.goto(url);await page.click('#web-browser-store');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');
@@ -34,6 +38,7 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
     await until(async()=>await bar()==='Wi-Fi'&&await hubsSay(),20000,'connected at first');
     const connectStep=()=>page.evaluate(()=>{const b=document.querySelector('#sim-setup-step-connect');return {state:b.dataset.state||'',tick:getComputedStyle(b,'::after').content,said:document.querySelector('#rs-conn-status').textContent};});
     {const c=await connectStep();assert.equal(c.state,'done','Connect is done while the robot is connected');assert.notEqual(c.tick,'none','its step shows a tick');assert.match(c.said,/^Connected to the Control Hub .*over Wi-Fi\.$/);}
+    const key=()=>page.evaluate(()=>window.__calHost.targetKey());const keyBefore=await key();
     // The robot stops.
     const stoppedAt=Date.now();await hub.close();hub=null;asked=0;
     const goneAt=await until(async()=>await bar()!=='Wi-Fi'&&!await hubsSay()&&!await page.locator('#network-chip .dot.live').count(),10000,'shown as not connected');
@@ -47,6 +52,16 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
     const upAt=await until(async()=>await bar()==='Wi-Fi'&&await hubsSay(),20000,'connected again');
     console.log(`connected again after ${upAt-backAt} ms`);
     await until(async()=>(await connectStep()).state==='done',10000,'Connect step ticked again');
+    assert.notEqual(await key(),keyBefore,'with no run, a robot that went away and came back is a new connection, as before');
+    // A calibration run holds the robot; it goes away for longer than Setup waits (10 looks, 30 s), then comes back.
+    // Setup reads and scans the robot that just came back; a run takes it once Setup is idle, as Run All does.
+    await until(()=>page.evaluate(()=>{window.__lease=window.__calHost.startUse();return !!window.__lease;}),30000,'a run taking the robot');
+    const held=await key();await hub.close();hub=null;
+    await until(async()=>!await hubsSay(),45000,'let go of by Setup after its wait');
+    assert.equal(await key(),held,'while it is away, the run is still on the same robot');
+    hub=await startWebHub({port:0});await until(async()=>await bar()==='Wi-Fi'&&await hubsSay(),30000,'connected again under the run');
+    assert.equal(await key(),held,'the same robot back is the same target, so the run picks it up again');
+    await page.evaluate(()=>window.__lease());
     assert.deepEqual(errors,[]);
     console.log('web-wifi-lost-ui: passed');
   }finally{await browser?.close();server.close();await hub?.close();}
