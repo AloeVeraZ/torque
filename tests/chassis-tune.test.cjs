@@ -691,7 +691,7 @@ test('drive reference uses one bounded hub pulse and rejects interruption before
       assert.equal(r.stopped,scenario==='cancelled','only a person’s Stop is canceled; a hub or link problem is a failure');
       if(scenario==='restarted')assert.match(r.text,/restarted/);
       if(scenario==='current-cut')assert.match(r.text,/cut power to lf/);
-      if(scenario==='stale'||scenario==='replayed')assert.match(r.text,/live readings from Torque Debug stopped.*Drive/);
+      if(scenario==='stale'||scenario==='replayed')assert.match(r.text,/live readings from Torque Debug stopped. Check that Setup → Connect shows the robot connected/);
     }
   }
 });

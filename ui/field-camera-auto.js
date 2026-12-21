@@ -77,7 +77,7 @@
       return {...sample,right:-left,forward,up};
     };
   }
-  function tuneOnHub({link,listen,clock,away,say,verifyRelative},candidate,ch){
+  function tuneOnHub({link,listen,clock,away,say,verifyRelative,relink},candidate,ch){
     const pin=ch.imuKind==='pinpoint',up=ch.up||{axis:'Z',sign:1};
     // The hub as the turns found it sitting: the axis the robot turned about, pointing up the way a left turn counts positive.
     // Setup's facing (and any tilt it keeps) only where it says the same.
@@ -99,13 +99,13 @@
         if(!current()||await link.send(command)===false)return interrupted('Torque Debug did not receive the turn.');
         while(current()&&!frame?.fin){
           const now=clock.now();
-          if(now-last>gap||!frame&&now-began>gap)return interrupted('Torque Debug stopped sending turn readings.');
+          if(now-last>gap||!frame&&now-began>gap)return {...interrupted('Torque Debug stopped sending turn readings.'),at:state,quiet:true};
           if(frame?.state!==state){state=frame?.state;moved=now;}
           if(now-began>timeout||now-moved>stuck)return interrupted('turn tuning took too long.');
           if(frame?.state)say(`${label}. ${frame.state}.`);
           await clock.wait(40);
         }
-        if(!current())return interrupted('the turn was cancelled or the connection changed.');
+        if(!current())return {...interrupted('the turn was cancelled or the connection changed.'),at:state};
         // 'ended' with no result: the hub let go by itself, having heard nothing from the page for 300 ms (a Wi-Fi stall).
         return frame?.result?{raw:frame.result}:{...interrupted((frame?.state||'the turn did not finish.').replace(/^problem: /,'')),lost:frame?.state==='ended'};
       }finally{off?.();await link.send('X');}
@@ -113,10 +113,16 @@
     const done=(async()=>{
       const tune=jobId=>{const cmd=proto.turnLineOf({...args,job:'tune',id:jobId,most:.75});
         return cmd.error?{best:null,problem:cmd.error}:watch(cmd.line.replace(/^U\ttune\t/,'U\ttune-auto\t'),jobId,'Turn tuning',600,45);};
-      let run=await tune(id);
-      if(run.problem&&!run.interrupted)return run;
-      // A Wi-Fi stall ended it on the hub: tune again once, under a new id so nothing of the first job is read. It turns in place.
-      if(run.lost&&current()){say('Turn tuning. The Wi-Fi link paused, so Torque is tuning again.');run=await tune(id+2);}
+      relink?.arm(true);let run;
+      try{run=await tune(id);
+        if(run.problem&&!run.interrupted)return run;
+        // Tuned again once, under a new id so nothing of the first job is read: a Wi-Fi stall ended it on the hub (lost), or ended
+        // Torque Debug itself and it came back on the same robot (relink). It turns in place.
+        const live=run.interrupted&&!stopped&&!away(),hubEnded=live&&run.lost&&current();
+        const back=live&&!hubEnded&&(run.quiet||!current())?await relink?.wait():false;
+        if(hubEnded||back===true){say('Turn tuning. The Wi-Fi link paused, so Torque is tuning again.');run=await tune(id+2);}
+        else if(back==='gone')return {interrupted:true,problem:`The connection to the robot dropped during turn tuning${run.at?` (${run.at})`:''} and did not come back within 30 seconds. Check that Setup → Connect shows the robot connected, then run the check again.`};}
+      finally{relink?.arm(false);}
       if(run.interrupted)return run;
       const result=proto.turnResultOf(run.raw);
       if(!result)return interrupted('the turn did not return usable readings.');
@@ -1287,7 +1293,8 @@
         running||clearanceDialog?'Another check is running. Wait for it to finish, or press Stop.':'Open Calibrate → Robot to run this check.';
         if(shown&&!running){problem=text;paint();}return {ok:false,text};}
       const previous=options.single||options.all?Object.fromEntries(phaseRows().map(r=>[r.id,r.derivedBlock?{...r,state:'todo',issue:'',derivedBlock:false}:r])):{};
-      const startTarget=target(),sameTarget=()=>target()===startTarget;
+      // startRobot: the Setup robot and its connection without the key's counters, so a Wi-Fi gap that drops and brings back the same robot is still it.
+      let startTarget=target();const sameTarget=()=>target()===startTarget,startRobot=H().robotKey?.()??null;
       const imuOnly=mode()==='imu',ids=imuOnly&&Array.isArray(options.odometry)?[...new Set(options.odometry)]:[];
       const tests=imuOnly&&Array.isArray(options.tests)?testIds().filter(id=>options.tests.includes(id)):[];
       const checkTarget=imuOnly?H().reusableCheckTarget?.():null;
@@ -1503,7 +1510,7 @@
           hub:hubSeen,inPerTick:pick.kind==='sim'?H().inPerTick?.():NaN,noEncoders:module,driveEncoders:ch.driveEncoders,phase:id=>{if(id==='results'&&(ids.length||tests.length))return;enterPhase(id);phasesDone.push(id);H().runView?.({phase:id});const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();},
           onWheel:(name,grade,power)=>H().runView?.({wheel:SLOTS[names.indexOf(name)]?.key,grade,power}),
           encoderRoles:ch.encoderRoles,boundedPulse,pulseCurrentSupported:!boundedPulse||manifest?.chassisPulseCurrent===true,pulseMax:boundedPulse||module?manifest?.chassisPulseMax??.85:1,listen,imuKind:ch.imuKind,sim:pick.kind==='sim',confirmWheels:pick.kind==='robot',
-          tuneTurn:boundedPulse?candidate=>tuneOnHub({link,clock,listen,away,say:saying,verifyRelative},candidate,ch):null,
+          tuneTurn:boundedPulse?candidate=>tuneOnHub({link,clock,listen,away,say:saying,verifyRelative,relink},candidate,ch):null,
           away,beforeObservation,retryDirections:automaticOnly?null:retryDirections,say:saying,ask:asking,choose:choosing})
         :createRun({link,field,host:H(),up:ch.up,clock,simulated:pick.kind==='sim',maxPower:module?manifest?.chassisPulseMax??.85:1,lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
         away,beforeObservation,say:saying,pause:pausing,ask:asking});
@@ -1564,8 +1571,23 @@
       // Canceled only by a person's Stop (no reason). The page ending the run gives its reason, and the run fails with it.
       running={stop(reason){if(!stopped&&!reason)personStop=true;stopped=true;run?.stop(reason);pulseRun?.stop(reason);testStop?.();}};
       let connectionStop='';
+      // Turn tuning outlives one lost Torque Debug session (a Wi-Fi gap at full power): the page starts Torque Debug again by itself
+      // (simulation.js debugAutoTick), and relink picks the new session up on the same robot. A second loss stops the run.
+      const drop={armed:false,lost:false,used:false};
+      // wait() -> true: back on the same robot; 'gone': it dropped and did not come back in 30 s; false: it did not drop.
+      const relink={arm(on){drop.armed=on;},async wait(){
+        // Readings can stop a moment before the page hears that the session ended.
+        for(const told=clock.now()+5;!drop.lost&&!drop.used&&!demo&&clock.now()<told&&!stopped&&!away();)await clock.wait(100);
+        if(!drop.lost||drop.used||demo)return false;drop.used=true;const d=H().debug,until=clock.now()+30;
+        saying('Turn tuning. The connection to the robot dropped for a moment. Torque is waiting for Torque Debug to start again.');
+        while(clock.now()<until&&!stopped&&!away()){
+          const m=d?.running?.()&&d.latest?.()?.manifest,same=startRobot!==null?H().robotKey?.()===startRobot:sameTarget();
+          if(m&&m!==manifest&&same){manifest=m;startTarget=target();return true;}
+          await clock.wait(250);}
+        return stopped||away()?false:'gone';}};
       const offEnd=!demo?H().debug?.onEnd?.(event=>{
-        connectionStop=event?.ended==='lost'?'The connection to the robot dropped. Reconnect in Drive, then run the check again.':
+        if(event?.ended==='lost'&&drop.armed&&!drop.used){drop.lost=true;return;}
+        connectionStop=event?.ended==='lost'?'The connection to the robot dropped. Check that Setup → Connect shows the robot connected, then run the check again.':
           'Torque Debug ended on the robot. Wait for it to start again, then run the check again.';
         stopNow(connectionStop);
       }):null;

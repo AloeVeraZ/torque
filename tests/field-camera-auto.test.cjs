@@ -500,7 +500,7 @@ test('one guided hub turn runs the signed relative check when the tuned profile 
 
 // A hub whose automatic turn tuning runs `script(job, seconds since it started)` -> a tt frame ({state} | {fin, result} | null
 // for no frame at all), read on the fake clock's ticks. The 45° check answers at once.
-function hubTuning(t,script){
+function hubTuning(t,script,{relink=null,up=()=>true}={}){
   const previous={links:global.DeckLinks,tests:global.DeckRobotHardwareTests};
   t.after(()=>{global.DeckLinks=previous.links;global.DeckRobotHardwareTests=previous.tests;});
   global.DeckLinks=require('../ui/sim-links.js');global.DeckRobotHardwareTests=require('../ui/robot-hardware-tests.js');
@@ -508,12 +508,12 @@ function hubTuning(t,script){
   const rounds=[{power:.75,rate:90,coast:4,slowFrom:35,brake:.004,worst:1,seconds:1,ok:true}];
   const turns=[{target:45,peak:46,final:45,settled:true,seconds:1},{target:-45,peak:-46,final:-45,settled:true,seconds:1}];
   const done=JSON.stringify({mode:'standard',least:.1,tolerance:2,rounds});
-  const link={running:()=>true,async send(line){commands.push(line);if(!line.startsWith('U\t'))return true;
+  const link={running:()=>up(tick),async send(line){commands.push(line);if(!line.startsWith('U\t'))return true;
     const [,kind,id]=line.split('\t');
     if(kind==='tune-auto'){ids.push(+id);job={id:+id,from:tick,n:ids.length};}
     else sub?.({tt:{id:+id,fin:1,result:JSON.stringify({tolerance:2,turns})}});return true;}};
   const emit=()=>{if(!job)return;const f=script(job,tick-job.from,done);if(!f)return;sub?.({tt:{id:job.id,...f}});if(f.fin)job=null;};
-  const env={link,listen:fn=>{sub=fn;return ()=>{sub=null;};},clock:{now:()=>tick,wait:async ms=>{tick+=ms/1000;emit();}},away:()=>false,said:[],verifyRelative:true};
+  const env={link,listen:fn=>{sub=fn;return ()=>{sub=null;};},clock:{now:()=>tick,wait:async ms=>{tick+=ms/1000;emit();}},away:()=>false,said:[],verifyRelative:true,relink};
   env.say=s=>env.said.push(s);
   const run=A.tuneOnHub(env,{names:NAMES,powers:[-1,1,-1,1],axis:'Z',sign:1},{imuKind:'hub',imu:'imu',up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'}});
   return {run,commands,ids,env,time:()=>tick};
@@ -532,6 +532,34 @@ test('hub turn tuning stuck on one step for 45 s ends as too long, long before t
   const h=hubTuning(t,(job,s)=>({state:s<20?`round ${Math.floor(s/10)}`:'round 2'}));
   const result=await h.run.done;
   assert.equal(result.problem,'Stopped: turn tuning took too long.');assert.ok(h.time()>60&&h.time()<70,String(h.time()));
+});
+
+// The page's relink (field-camera-auto start): wait() -> true when Torque Debug is back on the same robot, 'gone' after 30 s, false with no drop.
+function fakeRelink(answers){const r={arms:[],waits:0,arm(on){r.arms.push(on);},async wait(){return answers[r.waits++]??false;}};return r;}
+
+test('hub turn tuning picks Torque Debug up again once after the connection drops, then finishes',async t=>{
+  // The session ends at 5 s into the first job (the link stops running); the page brings a new one up on the same robot.
+  let downAt=null;const relink=fakeRelink([true]);
+  const h=hubTuning(t,(job,s,done)=>job.n===1?(s>=5&&downAt===null&&(downAt=job.from+s),{state:'round 1'}):s>=3?{fin:1,result:done}:{state:'round 1'},
+    {relink,up:tick=>downAt===null||relink.waits>0});
+  const result=await h.run.done;
+  assert.ok(result.best,JSON.stringify(result));assert.equal(relink.waits,1);assert.deepEqual(relink.arms,[true,false]);
+  assert.deepEqual(kinds(h.commands),['U tune-auto','X','U tune-auto','X','U angles-auto','X']);assert.equal(h.ids[1],h.ids[0]+2);
+});
+
+test('hub turn tuning whose connection drops and does not come back stops with Setup → Connect, and tunes no more',async t=>{
+  let downAt=null;
+  const h=hubTuning(t,(job,s)=>(s>=5&&downAt===null&&(downAt=s),{state:'Power 100 %, round 2'}),{relink:fakeRelink(['gone']),up:()=>downAt===null});
+  const result=await h.run.done;
+  assert.equal(result.interrupted,true);assert.match(result.problem,/^The connection to the robot dropped during turn tuning \(Power 100 %, round 2\) and did not come back within 30 seconds\. Check that Setup → Connect shows the robot connected/);
+  assert.deepEqual(kinds(h.commands),['U tune-auto','X']);
+});
+
+test('hub turn tuning stopped by a person is not tuned again, whatever the link does',async t=>{
+  const relink=fakeRelink([true]);let h=null;
+  h=hubTuning(t,(job,s)=>{if(s>=5)h.run.stop();return {state:'round 1'};},{relink});
+  const result=await h.run.done;
+  assert.equal(result.problem,'Stopped: the turn was cancelled or the connection changed.');assert.ok(h.time()<6,String(h.time()));assert.equal(relink.waits,0);assert.equal(kinds(h.commands).filter(k=>k==='U tune-auto').length,1);
 });
 
 test('hub turn tuning the hub let go of by itself (a Wi-Fi stall) runs once more under a new id, and no more',async t=>{
