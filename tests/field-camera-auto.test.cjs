@@ -510,7 +510,7 @@ function hubTuning(t,script,{relink=null,up=()=>true}={}){
   const done=JSON.stringify({mode:'standard',least:.1,tolerance:2,rounds});
   const link={running:()=>up(tick),async send(line){commands.push(line);if(!line.startsWith('U\t'))return true;
     const [,kind,id]=line.split('\t');
-    if(kind==='tune-auto'){ids.push(+id);job={id:+id,from:tick,n:ids.length};}
+    if(kind==='tune-auto'||kind==='keep-auto'){const f=line.split('\t');ids.push(+id);job={id:+id,from:tick,n:ids.length,keep:kind==='keep-auto',most:f.length%2?+f.at(-1):1};}
     else sub?.({tt:{id:+id,fin:1,result:JSON.stringify({tolerance:2,turns})}});return true;}};
   const emit=()=>{if(!job)return;const f=script(job,tick-job.from,done);if(!f)return;sub?.({tt:{id:job.id,...f}});if(f.fin)job=null;};
   const env={link,listen:fn=>{sub=fn;return ()=>{sub=null;};},clock:{now:()=>tick,wait:async ms=>{tick+=ms/1000;emit();}},away:()=>false,said:[],verifyRelative:true,relink};
@@ -555,6 +555,19 @@ test('hub turn tuning picks Torque Debug up again once after the connection drop
   const result=await h.run.done;
   assert.ok(result.best,JSON.stringify(result));assert.equal(relink.waits,1);assert.deepEqual(relink.arms,[true,false]);
   assert.deepEqual(kinds(h.commands),['U tune-auto','X','U tune-auto','X','U angles-auto','X']);assert.equal(h.ids[1],h.ids[0]+2);
+});
+
+test('a connection that drops at 100 % counts as a miss there: tuning starts again from 95 %, and a second drop at 100 % keeps 95 %, says so, and moves on',async t=>{
+  // Every climb lands 75 % to 95 % and loses the hub at 100 % (it lets go, as when the page goes quiet); checking 95 % alone lands.
+  const at95=JSON.stringify({mode:'standard',least:.1,tolerance:2,kept:.95,issue:'',rounds:[{power:.95,rate:300,coast:20,slowFrom:80,brake:.0015,worst:1,over:1,seconds:1,ok:true}]});
+  const h=hubTuning(t,(job,s)=>job.keep?(s>=2?{fin:1,result:at95}:{state:'95%: round 1 of 3',at:.95,kept:null}):
+    s<5?{state:'95%: round 1 of 3',at:.95,kept:.9}:s<6?{state:'100%: round 1 of 3',at:1,kept:.95}:{fin:1,state:'ended',at:1,kept:.95});
+  const result=await h.run.done;
+  assert.equal(result.interrupted,undefined,JSON.stringify(result));assert.equal(result.best?.power,.95,'95 % is kept');
+  assert.match(result.issue,/^The connection to the robot dropped twice at 100%, so Torque checked 95% again and kept it\.$/);
+  const u=h.commands.filter(c=>c.startsWith('U\t')&&!/angles-auto/.test(c)).map(c=>{const f=c.split('\t');return `${f[1]} ${f.length%2?f.at(-1):'1'}`;});
+  assert.deepEqual(u,['tune-auto 0.75','tune-auto 0.95','keep-auto 0.95'],'from the start, then from 95 % (twice at 100 %), then 95 % alone');
+  assert.ok(h.env.said.some(x=>/paused at 100%, so Torque is starting again from 95%, the last power that landed/.test(x)));
 });
 
 test('hub turn tuning whose connection drops and does not come back stops with Setup → Connect, and tunes no more',async t=>{

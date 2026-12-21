@@ -1298,7 +1298,8 @@
           start=look();const w=why(null,0);if(w)throw end(w);}
         else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
         await trim(turners2);
-        await finish(turnRes?.best&&(!turnRes.relative||turnRes.relative.turns.length===2&&turnRes.relative.turns.every(t=>t.settled))?'completed':'incomplete',{turn:turnRes});
+        // A tuning that stopped short of 100 % (issue: where, and what it kept) keeps its power, and the check says so: incomplete.
+        await finish(turnRes?.best&&!turnRes.issue&&(!turnRes.relative||turnRes.relative.turns.length===2&&turnRes.relative.turns.every(t=>t.settled))?'completed':'incomplete',{turn:turnRes});
       }
       // ---- 6. X and Y
       let mot=null;

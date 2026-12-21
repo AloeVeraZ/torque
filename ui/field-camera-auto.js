@@ -93,7 +93,7 @@
     // timeout: the most the job may take. stuck: the most one of its steps may (the state it reports stays the same): automatic
     // tuning climbs every power to 100 %, 12 turns at each, so a robot that lands them all takes minutes and is still going.
     async function watch(command,jobId,label,timeout,stuck=timeout){
-      let frame=null,last=clock.now(),state=null;
+      let frame=null,last=clock.now(),state=null,walk={};
       const off=listen(f=>{last=clock.now();if(f?.tt?.id===jobId)frame=f.tt;}),began=last;let moved=began;
       // Over Wi-Fi readings can come a moment late; the hub times its own turns and its watchdog stops them if the page goes.
       const gap=IMU().LIMITS.replyS;
@@ -101,34 +101,43 @@
         if(!current()||await link.send(command)===false)return interrupted('Torque Debug did not receive the turn.');
         while(current()&&!frame?.fin){
           const now=clock.now();
-          if(now-last>gap||!frame&&now-began>gap)return {...interrupted('Torque Debug stopped sending turn readings.'),at:state,quiet:true};
-          if(frame?.state!==state){state=frame?.state;moved=now;}
+          if(now-last>gap||!frame&&now-began>gap)return {...interrupted('Torque Debug stopped sending turn readings.'),at:state,walk,quiet:true};
+          if(frame?.state!==state){state=frame?.state;moved=now;}walk={at:frame?.at,kept:frame?.kept};
           if(now-began>timeout||now-moved>stuck)return interrupted('turn tuning took too long.');
           if(frame?.state)say(`${label}. ${frame.state}.`);
           await clock.wait(40);
         }
-        if(!current())return {...interrupted('the turn was cancelled or the connection changed.'),at:state};
+        if(!current())return {...interrupted('the turn was cancelled or the connection changed.'),at:state,walk};
         // 'ended' with no result: the hub let go by itself, having heard nothing from the page for 300 ms (a Wi-Fi stall).
-        return frame?.result?{raw:frame.result}:{...interrupted((frame?.state||'the turn did not finish.').replace(/^problem: /,'')),lost:frame?.state==='ended'};
+        return frame?.result?{raw:frame.result}:{...interrupted((frame?.state||'the turn did not finish.').replace(/^problem: /,'')),lost:frame?.state==='ended',walk:{at:frame?.at??walk.at,kept:frame?.kept??walk.kept}};
       }finally{off?.();await link.send('X');}
     }
     const done=(async()=>{
-      const tune=jobId=>{const cmd=proto.turnLineOf({...args,job:'tune',id:jobId,most:.75});
-        return cmd.error?{best:null,problem:cmd.error}:watch(cmd.line.replace(/^U\ttune\t/,'U\ttune-auto\t'),jobId,'Turn tuning',600,45);};
-      relink?.arm(true);let run;
+      // keep: only the power `most`, no climb (keep-auto).
+      const tune=(jobId,{most=.75,keep=false}={})=>{const cmd=proto.turnLineOf({...args,job:'tune',id:jobId,most});
+        return cmd.error?{best:null,problem:cmd.error}:watch(cmd.line.replace(/^U\ttune\t/,`U\t${keep?'keep':'tune'}-auto\t`),jobId,'Turn tuning',600,45);};
+      const pct=x=>`${Math.round(x*100)}%`;
+      relink?.arm(true);let run,dropped=null;const drops={};
       try{run=await tune(id);
         if(run.problem&&!run.interrupted)return run;
         // Tuned again, under a new id each time so nothing of an earlier job is read: a Wi-Fi stall ended it on the hub (lost), or
         // ended Torque Debug itself and it came back on the same robot (relink). It turns in place.
         for(let n=1;n<=RELINKS&&run.interrupted&&!stopped&&!away();n++){
           const hubEnded=run.lost&&current(),back=!hubEnded&&(run.quiet||!current())?await relink?.wait():false;
-          if(hubEnded||back===true){say('Turn tuning. The connection to the robot paused, so Torque is tuning again.');run=await tune(id+2*n);continue;}
+          // A drop is a miss at the power it was trying (the hub says which, and the highest that landed): Torque starts again from
+          // the one that landed, checking it again before the dropped one once more. A second drop at that power keeps the one below.
+          if(hubEnded||back===true){const {at,kept}=run.walk||{},twice=finite(at)&&(drops[at]=(drops[at]||0)+1)>=2;
+            if(twice&&finite(kept)){dropped={at,kept};say(`Turn tuning. The connection to the robot dropped twice at ${pct(at)}, so Torque is checking ${pct(kept)} once more and keeping it.`);run=await tune(id+2*n,{most:kept,keep:true});continue;}
+            say(finite(kept)?`Turn tuning. The connection to the robot paused at ${pct(at)}, so Torque is starting again from ${pct(kept)}, the last power that landed.`:'Turn tuning. The connection to the robot paused, so Torque is tuning again.');
+            run=await tune(id+2*n,{most:finite(kept)?kept:.75});continue;}
           if(back==='gone')return {interrupted:true,problem:`The connection to the robot dropped during turn tuning${run.at?` (${run.at})`:''} and did not come back within two and a half minutes. Check that Setup → Connect shows the robot connected, then run the check again.`};
           break;}}
       finally{relink?.arm(false);}
       if(run.interrupted)return run;
       const result=proto.turnResultOf(run.raw);
       if(!result)return interrupted('the turn did not return usable readings.');
+      if(dropped)result.issue=result.best?`The connection to the robot dropped twice at ${pct(dropped.at)}, so Torque checked ${pct(dropped.kept)} again and kept it.`:
+        `The connection to the robot dropped twice at ${pct(dropped.at)}, and ${pct(dropped.kept)} did not land when Torque checked it again, so no power was kept.`;
       const parse=globalThis.DeckRobotHardwareTests?.turnMetrics;
       if(!verifyRelative||!parse||!result.best)return result;
       const p=result.best,turn={top:Math.min(p.power,.45),least:result.least,slowFrom:p.slowFrom,brake:p.brake};
@@ -887,7 +896,7 @@
         const now=x.id===phaseNow,seen=x.id==='odometry'?!!result?.odometry?.ok:x.id==='results'&&(lastOptions.odometry?.length||lastOptions.tests?.length)?!!result?.ok:phasesDone.includes(x.id);
         const missingXY=!!result?.evidence&&Object.values(result.evidence.encoders||{}).filter(e=>e.role==='drive'&&e.status==='observed').length<4;
         const skipped=x.id==='xy'&&phasesDone.includes('xy')&&missingXY;
-        const incomplete=x.id==='turn'&&result?.ok&&(!result.turn?.best||result.turn.relative?.turns.some(t=>!t.settled));
+        const incomplete=x.id==='turn'&&result?.ok&&(!result.turn?.best||!!result.turn.issue||result.turn.relative?.turns.some(t=>!t.settled));
         const checkState=result?.checkResults?.[FOR_PHASE[x.id]];
         const reported=HISTORY().states[checkState];
         const state=result?.phaseStates?.[x.id]||(x.test?testStates[x.test]:reported)||(
@@ -899,7 +908,7 @@
           else if(now&&failed)issue=[result.text,...(result.faults||[]).map(f=>f.check)].filter(Boolean).join(' ');
           else if(x.id==='wheels')issue='Torque could not verify every drive encoder. Check that each encoder cable is plugged in beside its motor cable, then run this check again.';
           else if(x.id==='xy')issue='Wheel speed needs four working drive encoders. Check the selected ports in Setup → Configure and run Motor and encoder response again.';
-          else if(x.id==='turn')issue=result?.turn?.problem||'The turns did not settle within the target angle. Check that the wheels turn freely and rerun Turn tuning.';
+          else if(x.id==='turn')issue=result?.turn?.issue||result?.turn?.problem||'The turns did not settle within the target angle. Check that the wheels turn freely and rerun Turn tuning.';
         }
         const hint=issue||(x.id==='wheels'&&state==='done'?result?.notes?.join(' '):'');
         return {id:x.id,label,state,issue,hint,run:result};});

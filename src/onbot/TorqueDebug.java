@@ -531,8 +531,8 @@ public class TorqueDebug extends LinearOpMode {
         // The turn it replaces lets go of its motors now, even when this one is refused below.
         TorqueDebugTurn old = imuTurn; if (old != null) { old.stop(); releaseTurn(old); }
         boolean targetTest = "angles-auto".equals(f[1]);
-        boolean automatic = targetTest || "tune-auto".equals(f[1]);
-        String job = "tune-auto".equals(f[1]) ? "tune" : f[1];
+        boolean keep = "keep-auto".equals(f[1]), automatic = targetTest || keep || "tune-auto".equals(f[1]);
+        String job = keep || "tune-auto".equals(f[1]) ? "tune" : f[1];
         int id = (int) Double.parseDouble(f[2]); double tol = clamp(Double.parseDouble(f[3]), 0.5, 10);
         String source = f[9], mount = f[10]; final double scale = Double.parseDouble(f[11]);
         final boolean pin = source.startsWith("pin:"); final String sensor = source.substring(4);
@@ -548,7 +548,7 @@ public class TorqueDebug extends LinearOpMode {
         // Every turn belongs to the connection that started it: a new one never picks up a turn it did not start.
         robot.owner = owner;
         TorqueDebugTurn t = new TorqueDebugTurn(robot, job, id, tol);
-        t.pinpoint = pin; t.most = clamp(extra, 0.5, 1); t.automatic = automatic;
+        t.pinpoint = pin; t.most = clamp(extra, 0.5, 1); t.automatic = automatic; t.only = keep;
         t.top = clamp(Double.parseDouble(f[4]), 0.1, 1); t.least = clamp(Double.parseDouble(f[5]), 0.02, 0.3); t.slowFrom = clamp(Double.parseDouble(f[6]), 10, 180);
         t.brake = clamp(Double.parseDouble(f[7]), 0, 0.02); t.lag = clamp(Double.parseDouble(f[8]), 0, 0.3); t.scale = scale == 0 || Double.isNaN(scale) ? 1 : scale;
         t.i2cIndex = k; t.motors = new int[drive.size()]; t.powers = new double[drive.size()];
@@ -1602,7 +1602,7 @@ final class TorqueDebugTurn implements Runnable {
     int tried, wrongWay;
 
     void tune() throws InterruptedException {
-        double[] list = ladder(most);
+        double[] list = only ? new double[]{Math.round(most * 100) / 100.0} : ladder(most);
         boolean landedAny;
         pause(300); read(); heading = 0;
 
@@ -1647,7 +1647,7 @@ final class TorqueDebugTurn implements Runnable {
             boolean ok = tryPower(list[i], least, walk.label());
             if (!alive()) return;
             if (ok) kept[i] = new double[]{top, slowFrom, brake};
-            walk.landed(ok);
+            walk.landed(ok); keptNow = walk.kept >= 0 ? list[walk.kept] : Double.NaN;
         }
         landedAny = walk.kept >= 0 && kept[walk.kept] != null;
         issue = walk.words(list);
@@ -1661,7 +1661,7 @@ final class TorqueDebugTurn implements Runnable {
     /** One try at a power: its spin, then REPEATS rounds of four turns. try: "" the first, else what this one is (again, checked again,
      *  once more). Whether it landed: no turn went the wrong way or came late, every turn ended within the tolerance, none went far past. */
     boolean tryPower(double power, double least, String again) throws InterruptedException {
-        String name = String.format(java.util.Locale.US, "%.0f%%%s", power * 100, again);
+        String name = String.format(java.util.Locale.US, "%.0f%%%s", power * 100, again); powerAt = power;
         say(name + ": how fast it turns");
         blip = false;
         // A spin: ramped up, held, then cut; its speed over the last of it.
@@ -1703,6 +1703,11 @@ final class TorqueDebugTurn implements Runnable {
         json.add(String.format(java.util.Locale.US, "{\"power\":%.2f,\"rate\":%.1f,\"coast\":%.1f,\"slowFrom\":%.0f,\"brake\":%.5f,\"worst\":%.2f,\"over\":%.2f,\"seconds\":%.2f,\"ok\":%s,\"try\":%s}", power, speed, coast, slowFrom, brake, worst, over, each, ok, TorqueDebug.str(again.trim())));
         return ok;
     }
+    /** Tuning only `most`, no climb: the page's keep-auto job. */
+    boolean only;
+    /** For the page while it tunes: the power being tried, and the highest that landed so far (NaN: none), in each frame. After the
+     *  connection drops, the page starts again from the one that landed, and keeps it when the connection drops twice above it. */
+    volatile double powerAt = Double.NaN, keptNow = Double.NaN;
     /** The power the walk kept (NaN: none), and where it stopped short, in words ("" when it went all the way). */
     double keptPower = Double.NaN;
     String issue = "";
@@ -1719,7 +1724,8 @@ final class TorqueDebugTurn implements Runnable {
     /** What goes in each frame: the job, where it is, the heading and power now, each power done so far, and the result once there is one. */
     String json() {
         StringBuilder b = new StringBuilder("{\"job\":").append(TorqueDebug.str(job)).append(",\"id\":").append(id).append(",\"state\":").append(TorqueDebug.str(state))
-            .append(",\"h\":").append(TorqueDebug.num(headingNow)).append(",\"p\":").append(TorqueDebug.num(powerNow)).append(",\"fin\":").append(finished ? 1 : 0).append(",\"rows\":[");
+            .append(",\"h\":").append(TorqueDebug.num(headingNow)).append(",\"p\":").append(TorqueDebug.num(powerNow)).append(",\"fin\":").append(finished ? 1 : 0)
+            .append(",\"at\":").append(TorqueDebug.num(powerAt)).append(",\"kept\":").append(TorqueDebug.num(keptNow)).append(",\"rows\":[");
         boolean first = true; for (String r : rows) { if (!first) b.append(','); first = false; b.append(TorqueDebug.str(r)); }
         b.append("],\"result\":").append(result == null ? "null" : TorqueDebug.str(result));
         return b.append('}').toString();
