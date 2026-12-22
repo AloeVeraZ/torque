@@ -79,7 +79,29 @@ test('the chassis: each wheel guessed from the configuration’s names, and its 
   assert.deepEqual(L.simDevices(k),{front:'frontPod',steerFront:'frontPodS',backLeft:'leftPod',steerBackLeft:'leftPodS',backRight:'rightPod',steerBackRight:'rightPodS'},'what Simulate gets');
   const ql=L.chassisLinks(k,q);assert.deepEqual(ql.map(l=>`${l.causes[0].name}>${l.effect.key}`),['frontPod>m:frontPod:pos','frontPodS>a:frontPodE','leftPod>m:leftPod:pos','leftPodS>a:leftPodE','rightPod>m:rightPod:pos','rightPodS>a:rightPodE']);
   const once=L.plan([],ql);assert.equal(L.plan(once,ql).length,6,'planned once');
-  assert.deepEqual(L.wordsIn('front_left-Drive2'),['front','left','drive2']);assert.deepEqual(L.slotsOf('tank2').map(s=>s.key),['left','right']);});
+  assert.deepEqual(L.wordsIn('front_left-Drive2'),['2','front','left']);assert.deepEqual(L.slotsOf('tank2').map(s=>s.key),['left','right']);});
+
+test('only a name that says a wheel, or a number for each wheel, is guessed as one: never a shooter, a lift or a name Torque can’t read',()=>{
+  const wheels=(...names)=>Object.values(L.guessChassis('mecanum',L.devices(names.map((name,port)=>({name,kind:'motor',hub:'control',port})),null)).slots).map(s=>s.motor);
+  const jobs=['shooter','indexer','turret','intake'],none=['','','',''];
+  assert.deepEqual(wheels('frontleft','backleft','frontright','backright'),['frontleft','frontright','backleft','backright'],'not the port order');
+  assert.deepEqual(wheels(...jobs,'FLMotor','BLMotor','FRMotor','BRMotor'),['FLMotor','FRMotor','BLMotor','BRMotor']);
+  assert.deepEqual(wheels(...jobs,'m2','m0','m3','m1'),none,'numbered motors beside any other: the student picks');
+  assert.deepEqual(wheels('4','2','1','3'),['1','2','3','4']);assert.deepEqual(wheels('m2','m0','m3','m1'),['m0','m1','m2','m3']);
+  // A lone letter is a side, and so is a corner run together with its motor. Numbered motors beside any other may be the mechanisms.
+  const nums=['m1','m2','m3','m4'];assert.deepEqual(wheels(...nums,'wheelone','wheeltwo','wheelthree','wheelfour'),none);
+  for(const four of [['flmotor','frmotor','blmotor','brmotor'],['motorfl','motorfr','motorbl','motorbr'],['lfdrive','rfdrive','lbdrive','rbdrive'],['wheelfl','wheelfr','wheelrl','wheelrr'],['FLMTR','FRMTR','BLMTR','BRMTR'],['fl_mtr','fr_mtr','bl_mtr','br_mtr'],['front_l','front_r','back_l','back_r'],['frontL','frontR','rearL','rearR'],['fLeft','fRight','bLeft','bRight'],['leftF','rightF','leftR','rightR'],['f_l','f_r','b_l','b_r']])
+    assert.deepEqual(wheels(...nums,...[...four].reverse()),four);
+  for(const other of [['leftLift','rightLift'],['leftMotor','rightMotor'],['左前','右前','左后','右后'],['frontLeftNeo','frontRightNeo','backLeftNeo','backRightNeo']])assert.deepEqual(wheels(...nums,...other),none);
+  assert.deepEqual(Object.values(L.guessChassis('tank2',L.devices(['motor1','motor2','driveR','driveL'].map((name,port)=>({name,kind:'motor',hub:'control',port})),null)).slots).map(s=>s.motor),['driveL','driveR']);
+  // Every drivetrain's own names, in any order, come back on their own wheels.
+  const H=require('../ui/sim-hardware.js');
+  for(const type of Object.keys(H.DRIVE_SLOTS)){const slots=L.slotsOf(type),on=(kind,names)=>names.reverse().map((name,port)=>({name,kind,hub:'control',port})),steered=slots.filter(s=>s.steer);
+    const got=L.guessChassis(type,L.devices([...on('motor',slots.map(s=>s.key)),...on('crservo',steered.map(s=>s.steerKey)),...on('analog',steered.map(s=>s.key+'Enc'))],null)).slots;
+    for(const s of slots)assert.deepEqual([got[s.key].motor,got[s.key].servo||'',got[s.key].encoder||''],[s.key,s.steer?s.steerKey:'',s.steer?s.key+'Enc':''],type+' '+s.key);}
+  assert.deepEqual(wheels(...jobs),none);assert.deepEqual(wheels(...jobs,'左前','右前','左后','右后'),none);
+  assert.deepEqual(wheels('m0','m1','m2','m3','m4'),none,'which four?');assert.deepEqual(wheels('m1','m2','drive1','drive2'),none);
+  assert.deepEqual(wheels('shooter1','shooter2','intake1','intake2'),none);});
 
 test('a planned link passes on any change and learns which way; Debug’s finds come in once',()=>{
   const d=L.devices(READOUT,null),link={causes:[{name:'leftFront',kind:'motor',dir:1}],effect:{key:'m:leftFront:pos',dir:1},planned:true};

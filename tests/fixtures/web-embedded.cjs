@@ -16,5 +16,7 @@ app.whenReady().then(()=>{
   host=new BrowserWindow({width:1280,height:800,useContentSize:true,show:false,
     webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,backgroundThrottling:false}});
   host.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  // The page asks before a temporary session is left. Electron shows no question and stays, so this says Leave.
+  host.webContents.on('will-prevent-unload',event=>event.preventDefault());
   host.loadURL('about:blank');
 });

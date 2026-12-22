@@ -39,7 +39,8 @@ Keys are read by physical position (`KeyboardEvent.code`), so the cluster stays 
 WASD position on AZERTY, QWERTZ, Dvorak and other layouts. The dialog names the layout
 from Chromium's keyboard map (for example *English (UK) QWERTY*, *German QWERTZ*,
 *French AZERTY*) and shows the keycaps printed at each position. Chords with Ctrl, ⌘ or
-Alt are left for station shortcuts. Held keys are released when the window loses focus.
+Alt are left for station shortcuts. Held keys are released when the window loses focus,
+and on the website when ⌘ is pressed.
 Key presses still reach the robot page too, so text fields keep working.
 
 Controllers report a vendor and product ID. Known models are named from a catalog; an

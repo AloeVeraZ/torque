@@ -25,12 +25,19 @@ test('ping tells the helper, a robot without it, and nothing apart',async()=>{
   assert.deepEqual(await W.ping('192.168.43.1'),{robot:false,helper:false,version:0});
   await assert.rejects(W.ping('evil.com/x?'),/Enter the robot address/);
 });
+test('ping never says the link is missing because the first answer came too late (Allow pressed a moment after Chrome asked)',async()=>{
+  const W=await load(),late=()=>Object.assign(Error('signal timed out'),{name:'TimeoutError'});let n=0;
+  fake(u=>{if(u.pathname!=='/torque/ping')return reply(0);if(n++)return reply(200,'{"torque":4}');throw late();});
+  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:true,version:4},'asked once more');
+  fake(u=>{if(u.pathname!=='/torque/ping')return reply(0);throw late();});
+  assert.deepEqual(await W.ping('192.168.43.1'),{robot:false,helper:false,version:0},'late twice is no answer, not a missing link');
+});
 
 // Chrome blocks a fetch whose named address space doesn't match: this computer is 'loopback', a hub on the network 'local'.
 test('a link older than this website says to plug in once, since only the cable updates it',async()=>{
   const {LINK_VERSION,TorqueWifi:W}=await import('../web/wifi.js');
   assert.equal(LINK_VERSION,Number(/\{\\"torque\\":(\d+)\}/.exec(require('node:fs').readFileSync(require.resolve('../src/onbot/TorqueLink.java'),'utf8'))[1]),'the version TorqueLink.java answers');
-  assert.equal(W.outdated(),"Torque's Wi-Fi link on this robot is older than this website. It still works. To update it, plug the Control Hub in with USB-C once, and Torque does the rest.");
+  assert.equal(W.outdated(),"Torque's Wi-Fi link on this robot is older than this website. It still works. To update it, plug the Control Hub in with USB-C, open Setup, and leave the cable in until Torque says the link is on.");
 });
 test('a robot on this computer is asked as loopback, one on the network as local',async()=>{
   const W=await load(),spaces={};
@@ -85,11 +92,23 @@ test('Robocol long-polls framed packets both ways and stops on close',async()=>{
 test('Robocol says when the helper is missing or taken',async()=>{
   const W=await load(),c=W.open('192.168.43.1');
   fake(()=>reply(404));
-  await assert.rejects(c.robocol(),/Wi-Fi link isn't on this robot yet\. Plug the Control Hub in with USB-C once, and Torque puts the link on it by itself/);
+  await assert.rejects(c.robocol(),/Wi-Fi link isn't on this robot yet\. Plug the Control Hub in with USB-C, open Setup, and leave the cable in until Torque says the link is on\./);
   fake(()=>reply(409));
-  await assert.rejects(c.robocol(),/Another Driver Station/);
+  await assert.rejects(c.robocol(),e=>e.code==='held'&&/Another Driver Station/.test(e.message));
   fake(()=>{throw new TypeError('Failed to fetch');});
-  await assert.rejects(c.robocol(),/could not reach the robot/);
+  await assert.rejects(c.robocol(),e=>e.code==='lost'&&/could not reach the robot/.test(e.message));
+});
+test('a robot at an address a router gave it is not said to have its own Wi-Fi to join, and may have moved',async()=>{
+  const W=await load();fake(()=>{throw new TypeError('Failed to fetch');});
+  const said=await W.open('10.0.0.60').robocol().catch(e=>e.message);
+  assert.match(said,/^Torque could not reach the robot at 10\.0\.0\.60\. .*same Wi-Fi.*allow Torque to find devices.*new address.*Settings → Connect a robot to Wi-Fi/);assert.doesNotMatch(said,/join the robot/i);
+  assert.equal(await W.lost('10.0.0.60'),said);assert.equal(await W.blocked(),'');
+});
+test('Robocol cut off by a robot that went away never passes on the browser’s own error words',async()=>{
+  const W=await load();let n=0;
+  fake(()=>{if(++n===1)return reply(200,new Uint8Array());throw Object.assign(Error('signal timed out'),{name:'TimeoutError'});});
+  const link=await W.open('192.168.43.1').robocol();
+  assert.equal(await new Promise(r=>link.onClose(r)),undefined,'ui/ftc/robot-wire.js then says its own sentence');
 });
 
 test('a blocked fetch says the browser is blocking only when its local network permission is denied',async t=>{
@@ -102,7 +121,7 @@ test('a blocked fetch says the browser is blocking only when its local network p
   await assert.rejects(c.robocol(),/Your browser is blocking Torque/);
   assert.deepEqual(asked,['local-network-access','local-network-access']);
   state='prompt';
-  await assert.rejects(c.robocol(),/Join the robot's Wi-Fi, and allow Torque to find devices on this network if your browser asks/);
+  await assert.rejects(c.robocol(),/join the robot's Wi-Fi, and allow Torque to find devices on this network if your browser asks/);
   globalThis.navigator.permissions.query=async()=>{throw new TypeError('not a permission name');};
   await assert.rejects(c.http('GET','/hardware'),/could not reach the robot at 192\.168\.43\.1/);
 });
@@ -156,7 +175,7 @@ test('Torque Debug says why it could not open, and gives up after three failures
   await assert.rejects(c.tcp(20886),e=>e.code==='refused'&&e.message==='Torque Debug is not running on this robot.');
   fake(()=>reply(409,"Another Torque is reading this robot's Torque Debug. Close it there, then try again."));
   await assert.rejects(c.tcp(20886),/^Error: Another Torque is reading this robot's Torque Debug/);
-  const old=/^Error: Torque's Wi-Fi link on this robot is older than this website\. Plug the Control Hub in with USB-C once, and Torque updates it by itself\.$/;
+  const old=/^Error: Torque's Wi-Fi link on this robot is older than this website\. Plug the Control Hub in with USB-C, open Setup, and leave the cable in until Torque says the link is on\.$/;
   fake(()=>reply(404));
   await assert.rejects(c.tcp(20886),e=>e.code==='old-link'&&old.test(String(e)));
   fake(u=>u.pathname==='/torque/ping'?reply(200,'{"torque":2}'):reply(400,'Too long.'));
@@ -219,7 +238,7 @@ test('a network error is marked lost',async()=>{
 test('a timeout gives the same help as a robot that did not answer, marked as a timeout',async()=>{
   const W=await load(),c=W.open('192.168.43.1'),late=()=>{throw Object.assign(Error('timed out'),{name:'TimeoutError'});};
   fake(late);
-  await assert.rejects(c.http('GET','/hardware'),e=>e.code==='timeout'&&/^Torque could not reach the robot at 192\.168\.43\.1\. Join the robot's Wi-Fi/.test(e.message));
+  await assert.rejects(c.http('GET','/hardware'),e=>e.code==='timeout'&&/^Torque could not reach the robot at 192\.168\.43\.1\. Check that the robot is switched on, join the robot's Wi-Fi/.test(e.message));
   await assert.rejects(c.robocol(),/could not reach the robot at 192\.168\.43\.1/);
   await assert.rejects(c.tcp(20886),/could not reach the robot at 192\.168\.43\.1/);
 });
@@ -336,9 +355,9 @@ test('the station name survives a reload of the tab, and works without sessionSt
 test('without USB in this browser the link advice names a browser that has it',async t=>{
   const W=await load();
   setGlobal(t,'TorqueUsb',{supported:false});
-  assert.equal(W.missing(),"Torque's Wi-Fi link isn't on this robot yet. Plug the Control Hub in with USB-C once in Torque in Chrome, Edge or Opera on a computer, and Torque puts the link on it by itself.");
+  assert.equal(W.missing(),"Torque's Wi-Fi link isn't on this robot yet. Open Torque in Chrome, Edge or Opera on a computer. There, plug the Control Hub in with USB-C, open Setup, and leave the cable in until Torque says the link is on.");
   globalThis.TorqueUsb={supported:true};
-  assert.equal(W.missing(),"Torque's Wi-Fi link isn't on this robot yet. Plug the Control Hub in with USB-C once, and Torque puts the link on it by itself.");
+  assert.equal(W.missing(),"Torque's Wi-Fi link isn't on this robot yet. Plug the Control Hub in with USB-C, open Setup, and leave the cable in until Torque says the link is on.");
 });
 
 test('Torque Debug ends the link on the first failed write, and never posts more than the helper takes',async()=>{

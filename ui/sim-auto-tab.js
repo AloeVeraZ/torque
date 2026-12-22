@@ -12,6 +12,7 @@
   //       send(out) -> Promise<text>, sent: {get() -> text, set(text)}, connected(), busy() -> why not now or '', visible(),
   //       names() -> '' or which device names the connected robot's active configuration lacks (said above Send to robot),
   //       toRun() (opens Simulate → Run & review), saveFile(name, text) -> Promise<path|null>, copy(text),
+  //       taken(name) -> '' or what else on this robot has that name,
   //       fieldCamera: {get() -> bool, set(bool)} (Make this a Field camera run: Calibrate → Field camera compares this route's
   //       run with its plan; it changes nothing that is sent)}
   const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -63,7 +64,7 @@
         ${problem?`<p class="cal-sense-note bad">${esc(problem)}</p>`:names?`<p class="cal-sense-note bad" data-at-names>${esc(names)}</p>`:''}
         <div class="button-row rt-send">${o.web?'<button type="button" class="primary" data-at="files">Save to a file</button>':`<button type="button" class="primary" data-at="send"${disabled(sendReason)}${sending?' aria-busy="true"':''}>${sending?'Sending…':sendLabel()}</button>${sim&&o.toFiles?'<button type="button" class="secondary" data-at="files">Save to a file</button>':''}`}<span class="hint at-named">Shows on ${station()} as “${esc(name)}”. <button type="button" class="text-button" data-at="rename"${disabled(renameWhy)}>Rename…</button></span></div>
         <p class="hint" role="status" data-at-status>${esc(ok?status(route,name):'')}</p></section>
-        <dialog class="at-name" aria-labelledby="at-name-title"><form method="dialog"><h2 id="at-name-title">Name the autonomous</h2><p class="hint">This is the name ${station()} shows in its Autonomous list.</p><div class="cal-field"><label for="at-name-input">Name</label><input id="at-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div><div class="button-row"><button type="submit" value="go" class="primary" data-at-go>${sendLabel()}</button><button type="submit" value="no" class="secondary">Cancel</button></div></form></dialog>`;
+        <dialog class="at-name" aria-labelledby="at-name-title"><form method="dialog"><h2 id="at-name-title">Name the autonomous</h2><p class="hint">This is the name ${station()} shows in its Autonomous list.</p><div class="cal-field"><label for="at-name-input">Name</label><input id="at-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div><div class="button-row"><button type="submit" value="go" class="primary" data-at-go>${sendLabel()}</button><button type="submit" value="no" formnovalidate class="secondary">Cancel</button></div></form></dialog>`;
       // The same page again changes nothing: an open pop-up or the code being read is left alone.
       if(html!==drawn&&!box.querySelector?.('dialog[open]')){drawn=html;box.innerHTML=html;}
       // Save to a file: this autonomous as the code Send to robot puts on the robot, or why there is none yet (the formats under
@@ -76,6 +77,8 @@
       if(files!==filesDrawn){filesDrawn=files;o.filesBox.innerHTML=files;}}
     // The pop-up: the name, then what to do with it (send it, or only keep it).
     function ask(sendAfter){const d=box.querySelector('dialog.at-name');if(!d)return;const target=o.connected(),route=o.route(),original=sourceKey(route,nameOf(o,route)),input=d.querySelector('input'),go=d.querySelector('[data-at-go]');input.value=nameOf(o,route);go.textContent=sendAfter?sendLabel():'Save the name';d.returnValue='';
+      // A name something else on this robot has keeps the pop-up open, with the browser's own message at the box.
+      const taken=()=>input.setCustomValidity?.(o.taken?.(cleanName(input.value)||defaultName(route))||'');input.oninput=()=>input.setCustomValidity?.('');input.oninput();go.onclick=taken;
       d.onclose=()=>{if(d.returnValue!=='go')return render();
         const live=o.route();if(original!==sourceKey(live,nameOf(o,live))||live.problem||sendAfter&&(o.supported()||o.sendBlock?.()||o.busy()||target!==o.connected())){
           said=o.busy()||'The route or robot changed. Review it and try again.';render();return;
@@ -91,7 +94,7 @@
             if(expected!==sourceKey(current,nameOf(o,current))||target!==o.connected())return;
             o.sent.set(JSON.stringify({sig:sig(out.source),target,name:nameOf(o,current),at:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}));said=t||'';
           });})
-          .catch(e=>{said=`It was not sent: ${e?.message||e}`;}).finally(()=>{sending=false;drawn='';render();});};
+          .catch(e=>{said=e?.written?.length?e.message:`It was not sent: ${e?.message||e}`;}).finally(()=>{sending=false;drawn='';render();});};
       if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');input.focus();input.select?.();}
     box.addEventListener('change',e=>{const f=e.target.closest?.('[data-at-fieldcam]');if(f){o.fieldCamera?.set(!!f.checked);drawn='';render();}});
     if(routePick)routePick.onchange=async()=>{if(routePick.value===o.activeRoute())return;picking=true;said='';savedNote='';render();

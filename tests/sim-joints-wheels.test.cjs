@@ -17,8 +17,8 @@ function testSetup(kinematics=T.setup().kinematics){
   const geometry={attributes:{position:{array:res.positions},_part:{array:res.part}},index:{array:res.index},userData:{parts:res.tree}};
   const p=globalThis.DeckJointsPanel.create({host,api:{kinematics:()=>project.kinematics,mechanisms:()=>project.mechanisms,model:()=>({id:ID,geometry}),meta:()=>meta,preview:()=>null,
     commit(next){project.kinematics=K.sanitize(next);},setIntake(n,patch){const m=structuredClone(project.mechanisms);Object.assign(m.intakes[n],patch);project.mechanisms=Mech.sanitize(m);},
-    footprint:()=>null,hitboxes:()=>false,refreshPicker(){}}});
-  return {p,wheels:()=>project.kinematics.joints.filter(j=>j.kind==='drive-wheel'),status:()=>line.textContent};
+    footprint:()=>null,hitboxes:()=>false,refreshPicker(){},draw(box,html){box.innerHTML=html;},robot:()=>project.id}});
+  return {p,project,wheels:()=>project.kinematics.joints.filter(j=>j.kind==='drive-wheel'),status:()=>line.textContent};
 }
 const ids=ui=>ui.wheels().map(j=>j.id);
 test('Configure from CAD keeps one joint for each of the Test setup’s four wheels, however many times it runs, chassis only or not',async()=>{
@@ -26,6 +26,11 @@ test('Configure from CAD keeps one joint for each of the Test setup’s four whe
   try{for(const only of [true,false]){globalThis.DeckMechanismTypes={...TY,CHASSIS_ONLY:only};const ui=testSetup();assert.deepEqual(ids(ui),WHEELS);
     for(const run of [1,2]){assert.ok(await ui.p.discover({fromCad:true}),ui.status());assert.deepEqual(ids(ui),WHEELS,`${only?'chassis only':'mechanisms on'}, run ${run}: the file’s four wheels and no second joint on any`);}}}
   finally{globalThis.DeckMechanismTypes=TY;}
+});
+test('a robot opened while the CAD is looked through is left as it is, also when it has the same CAD',async()=>{
+  const ui=testSetup(),looking=ui.p.discover({fromCad:true});
+  ui.project.id='beta';ui.project.kinematics=K.sanitize({model:ID,joints:[]});
+  assert.equal(await looking,false);assert.deepEqual(ui.project.kinematics.joints,[]);
 });
 test('a setup saved with two joints on each wheel gets one again, and a wheel the file leaves out is still found',async()=>{
   const s=T.setup().kinematics,file=s.joints.filter(j=>j.drive?.signal==='wheel');

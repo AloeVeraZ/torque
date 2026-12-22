@@ -99,7 +99,7 @@
       if(kind==='spin'&&r.rows)for(const x of r.rows){const axis=x.axis==='forward'?'y':'x',at=+(C()?.toFrame?C().toFrame(p().robot,axis,x.at):x.at).toFixed(3);
         if(x.key==='xOffset'||x.key==='yOffset'){o.pinpoint={...o.pinpoint,[x.key]:at};continue;}
         o.pods={...o.pods,[x.key]:{...o.pods?.[x.key],[x.axis==='forward'?'y':'x']:at}};}
-      p().robot.odometry=o;opts.save();results[kind]={...r,used:true};paint();}
+      p().robot.odometry=o;opts.save();r.used=true;paint();}
     // ---- drawing
     const pass=ok=>`<span class="rs-pill ${ok?'ok':'warn'}">${ok?'Good':'Correct it'}</span>`;
     function resultHtml(kind){const r=kind==='still'?saved().drift||results.still:results[kind];if(!r)return '';if(r.problem)return `<p class="cal-sense-note bad">${esc(r.problem)}</p>`;
@@ -169,7 +169,10 @@
       const pick=Object.entries(choices).map(([n,list])=>list[0]?.gravity?`<p class="cal-sense-note bad">${esc(list[0].problem)}</p><div class="button-row"><button type="button" class="secondary" data-sense-mount-gravity="${esc(n)}">Use what gravity measured (${esc(HM().words(list[0].gravity))})</button></div>`:list[0]?.problem?`<p class="cal-sense-note bad">${esc(list[0].problem)}</p>`:`<p class="cal-sense-note bad"><b>${esc(n)}</b>: gravity says the hub’s logo faces ${esc(globalThis.DeckSensorPlace?.cubeName?.(list[0].logo)||list[0].logo)}, which ${setup?`is not Setup’s “${esc(HM().words({logo:setup.hubLogo,usb:setup.hubUsb}))}”`:'Setup does not say'}. Which way does its USB end point?</p><div class="button-row">${list.map(x=>`<button type="button" class="secondary" data-sense-mount-pick="${esc(n)}|${x.logo}|${x.usb}">${esc(HM().words({logo:x.logo,usb:x.usb}))}</button>`).join('')}</div>`).join('');
       const how=mounting?'':'Read from gravity with the robot sitting still, and checked against the mounting in Setup → Mechanisms. Nothing to lift or move.';
       return `<li class="cal-sense-step" data-sense-step="mount"><div><h4>How the hub is mounted</h4><p class="hint">${esc(how)}</p>${mounting?`<p class="cal-live" role="status" data-sense-mount-live>${esc(mountSaid)}</p>`:`${rows?`<ul class="cal-sense-rows">${rows}</ul>`:''}${pick}<div class="button-row"><button type="button" class="secondary" data-sense-mount${live()?'':' disabled'}>${have.length?'Check it again':'Check it'}</button></div>`}</div></li>`;}
-    function paint(){if(!box)return;const h=headingSource(),odo=!!PODS[loc()]||loc()==='fused'||loc()==='optical';
+    // What was measured belongs to the robot it was measured on: with another one open, everything here starts again.
+    let whose=null;
+    function sameRobot(){const now=opts.answersKey?.()??p().setupId;if(now===whose)return;whose=now;test?.off?.();test=null;results={};choices={};mountTried=false;mountStop();driftOff?.();driftOff=null;}
+    function paint(){if(!box)return;sameRobot();const h=headingSource(),odo=!!PODS[loc()]||loc()==='fused'||loc()==='optical';
       // Torque Debug starts by itself; Calibrate's banner says what it is doing.
       const need='';
       const heading=h?`<section class="cal-card"><h2>Heading · ${esc(h.what)}</h2><p class="hint">Every turn and position the robot works out goes through its heading. ${h.kind==='hub'?'Torque checks how the hub is mounted and how much the heading drifts, with the robot sitting still.':h.kind==='pinpoint'?'goBILDA tunes the Pinpoint’s at the factory; this checks it.':'Its angular scalar corrects it.'}</p><ol class="cal-sense-steps">${h.kind==='hub'?mountHtml():''}${stepHtml('still')}</ol><p class="hint">Its turn scale is taken as 1.0: the IMU is calibrated at the factory, and the FTC SDK takes it the same way. Nothing to spin.</p></section>`:'';
@@ -180,7 +183,7 @@
       // The heading is tuned and checked in the chassis's IMU tuning: its section is not shown here. The hub's mounting is still read from gravity (above).
       const html=(odo?need:'')+position;if(box.dataset.html!==html){box.dataset.html=html;box.innerHTML=html;}paintTest();}
     function paintTest(){const s=box?.querySelector('[data-sense-live]');if(!s||!test)return;const secs=(performance.now()-test.at)/1000;s.textContent=test.kind==='still'?`${Math.max(0,30-secs).toFixed(0)} s left · ${f(test.turn.total)}°`:test.kind==='turns'?`Turned ${f(test.turn.total,0)}° · push it flat against the wall and leave it; it finishes by itself`:`Turned ${f(test.turn.total,1)}°`;}
-    box?.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
+    box?.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;sameRobot();
       if(t.hasAttribute('data-sense-mount')){mountStop();mountStart();return paint();}if(t.dataset.senseMountPick){const [n,logo,usb]=t.dataset.senseMountPick.split('|');delete choices[n];keep(n,logo,usb,0,true);opts.save();return paint();}
       if(t.dataset.senseMountGravity){const n=t.dataset.senseMountGravity,g=choices[n]?.[0]?.gravity;delete choices[n];if(g)keepGravity(n,g);opts.save();return paint();}
       if(t.dataset.senseGo){mountStop();begin(t.dataset.senseGo);}else if(t.hasAttribute('data-sense-done'))finish();else if(t.hasAttribute('data-sense-cancel'))cancel();else if(t.dataset.senseUse)use(t.dataset.senseUse);else if(t.hasAttribute('data-sense-start'))void debug?.start?.();});

@@ -26,6 +26,7 @@ function browser(saved) {
   context.setupNetwork({robots:{list:()=>saved},open:async ({id})=>{
     calls.push(['open',id]);
     if (id==='blocked') throw Error('Allow pop-ups for Torque to open this page.');
+    return {drive:{opened:true},silent:{opened:false,error:'Torque could not reach the robot at 10.0.0.5.'}}[id];
   }});
   return {
     calls, clipboard:context.navigator.clipboard,
@@ -70,6 +71,17 @@ test('shared SSIDs preserve the chosen robot and report clipboard and pop-up fai
   assert.deepEqual(calls,[['open','blocked']]);
   select.value='one';select.onchange();
   assert.equal(status.textContent,'');
+});
+
+test('Open robot says where the robot opened, whatever kind it was saved as, and two named after one Wi-Fi show their addresses',async()=>{
+  const {toggle,select,status,launch} = browser([{...robot,id:'drive',name:robot.ssid},{...robot,id:'silent',name:robot.ssid,url:'http://10.0.0.5/'}]);
+  toggle();
+  assert.deepEqual(Array.from(select.options,o=>o.text),['Team <A> · 192.168.43.1','Team <A> · 10.0.0.5']);
+  await launch.onclick();
+  assert.equal(status.textContent,'Opening the Driver Station in Drive.');
+  select.value='silent';select.onchange();
+  await launch.onclick();
+  assert.equal(status.textContent,'Torque could not reach the robot at 10.0.0.5.');
 });
 
 test('a clipboard response for an old selection cannot overwrite the latest status',async()=>{

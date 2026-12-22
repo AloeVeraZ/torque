@@ -33,14 +33,14 @@ function station({opModes=[],running=null,list=true,telemetry=null}={}){let init
   return {ds,until,sent:async()=>{}};}
 
 // A hub: OnBot Java's web server, Torque Debug's port, and a Driver Station session.
-function hub({files={},build={completed:true,running:false,successful:false,startTimestamp:-1},buildOk=true,buildLog='',refusals=0,tcpError=null,ds=station(),shell}={}){
+function hub({files={},build={completed:true,running:false,successful:false,startTimestamp:-1},buildOk=true,buildLog='',refusals=0,tcpError=null,ds=station(),shell,onSave=()=>{}}={}){
   const log=[],written=[],links=[];let builds=0,status={...build};
   const http=async(method,p,body)=>{log.push(method+' '+p.split('?')[0]);const f=decodeURIComponent((p.split('?f=')[1]||'')).replace(/^\/src\//,'');
     if(p==='/java/build/status')return {status:200,text:JSON.stringify(status)};
-    if(p==='/java/build/start'){builds++;status={completed:true,running:false,successful:buildOk,startTimestamp:1000+builds};return {status:200,text:String(1000+builds)};}
-    if(p==='/java/build/log')return {status:200,text:buildLog};
+    if(p==='/java/build/start'){builds++;status={completed:true,running:false,successful:typeof buildOk==='function'?buildOk(files):buildOk,startTimestamp:1000+builds};return {status:200,text:String(1000+builds)};}
+    if(p==='/java/build/log')return {status:200,text:typeof buildLog==='function'?buildLog(files):buildLog};
     if(p.startsWith('/java/file/get'))return f in files?{status:200,text:files[f]}:{status:404,text:'File Not Found!'};
-    if(p.startsWith('/java/file/save')){files[f]=decodeURIComponent(body.slice(5));return {status:200,text:''};}
+    if(p.startsWith('/java/file/save')){onSave(f);files[f]=decodeURIComponent(body.slice(5));return {status:200,text:''};}
     if(p==='/java/file/delete'){for(const x of JSON.parse(decodeURIComponent(body.slice(7))))delete files[x.replace(/^\/src\//,'')];return {status:200,text:''};}
     return {status:404,text:''};};
   // Torque Debug's port: refused a few times, then the manifest and readings in awkward chunks.
@@ -89,8 +89,52 @@ ownTest('send: a failed build says whose file broke it, in the desktop’s words
   const own=await load(),h=hub({buildOk:false,buildLog:'TeamAuto.java(12:5): ERROR: cannot find symbol\n    symbol: variable leftFront\n'});
   const r=await own.send(h,{[DEBUG_JAVA]:own.debugSource()});
   assert.equal(r.built,false);assert.equal(r.errors[0].file,'TeamAuto.java');
-  assert.equal(own.buildProblem(r.errors),'Your file TeamAuto.java has an error on line 12: cannot find symbol: variable leftFront. OnBot Java builds every file together, so nothing new can go on the robot until that file is fixed. Torque did not change it.');
+  assert.equal(own.buildProblem(r.errors),'Your file TeamAuto.java has an error on line 12: cannot find symbol: variable leftFront. OnBot Java builds every file together, so nothing new can go on the robot until that file is fixed, and your op modes may be missing from the Driver Station until then. Torque did not change it.');
+  assert.match(own.buildProblem([{file:'TorqueCalibration.java',line:3,message:'<identifier> expected'}]),/^TorqueCalibration\.java, which Torque wrote on this robot, .*Put it on the robot/);
   assert.equal(own.buildProblem([]),'The robot could not build. Open its OnBot Java page to see why.');
+});
+// What a send remembers of its own files, and a Java builder that refuses any file with 'bad' in it.
+const memory=(all={})=>({all:()=>all,read:()=>all,write:x=>{all=JSON.parse(JSON.stringify(x));}}),still=()=>{const s=station();s.ds.state.uiStateAt=1;return s;};
+const javac={buildOk:files=>!Object.values(files).some(t=>/bad/.test(t)),buildLog:files=>Object.entries(files).filter(([,t])=>/bad/.test(t)).map(([f])=>`${f}(1:1): ERROR: bad\n`).join('')};
+ownTest('send: a file the team changed on the robot is never written over unasked, and nothing else of that send goes either',async()=>{
+  const own=await load(),sent=memory(),h=hub({files:{'A.java':'a0'}}),files={'New.java':'n1','A.java':'a1'};
+  let r=await own.send(h,files,{sent});const {sum}=r.changed[0];assert.equal(r.changed.map(f=>f.file+':'+f.text).join(),'A.java:a0');assert.deepEqual([r.built,r.written.length],[false,0]);
+  assert.deepEqual(h.files,{'A.java':'a0'});assert.ok(!h.log.some(l=>/save|delete|build\/start/.test(l)));
+  r=await own.send(h,files,{sent,replace:{'A.java':sum}});assert.equal(r.built,true);assert.equal(h.files['A.java'],'a1');
+  // Torque's own earlier text is replaced without a question; the student's change to it is not, whatever was allowed before.
+  assert.equal((await own.send(h,{...files,'A.java':'a2'},{sent})).built,true);
+  h.files['A.java']='a2 and the team’s work';const again=await own.send(h,{...files,'A.java':'a3','New.java':'n2'},{sent,replace:{'A.java':sum}});
+  assert.equal(again.changed.length,1);assert.equal(h.files['A.java'],'a2 and the team’s work');assert.equal(h.files['New.java'],'n1');
+  // Torque's own save, cut off by the cable: sending the same text again asks nothing.
+  const cut=hub({files:{'A.java':'class A { in'}});assert.equal((await own.send(cut,{'A.java':'class A { int a; }'},{sent:memory()})).built,true);assert.equal(cut.files['A.java'],'class A { int a; }');
+});
+ownTest('send: Torque’s own file that does not build goes, and what was there comes back and is built again',async()=>{
+  const own=await load(),h=hub({files:{'A.java':'fine','Team.java':'team'},ds:still(),...javac}),r=await own.send(h,{'A.java':'bad','B.java':'new'});
+  assert.equal(r.built,false);assert.deepEqual([...r.written],[]);assert.deepEqual(h.files,{'A.java':'fine','Team.java':'team'});
+  assert.equal(h.log.filter(l=>l==='GET /java/build/start').length,2);assert.match(r.problem,/^Torque’s own program did not build .* Torque put the robot’s code back as it was and built it again\.$/);
+  // The team's file uses something the new file no longer has: the earlier one comes back, and it is not called the team's mistake.
+  const uses={buildOk:f=>f['A.java']==='has X',buildLog:'Team.java(3:1): ERROR: no X\n'},x=hub({files:{'Team.java':'X','A.java':'has X'},ds:still(),...uses}),rx=await own.send(x,{'A.java':'new'});
+  assert.deepEqual([...rx.written],[]);assert.equal(x.files['A.java'],'has X');assert.match(rx.problem,/^Your file Team\.java does not build together with the new A\.java \(line 3: no X\)\. .* as it was and built it again\.$/);
+  // The team's own mistake shows when what was there does not build either.
+  const o=hub({files:{'Team.java':'bad'},ds:still(),...javac}),ro=await own.send(o,{'A.java':'new'});
+  assert.deepEqual([...ro.written],[]);assert.deepEqual(o.files,{'Team.java':'bad'});assert.match(ro.problem,/^Your file Team\.java has an error .* Torque put the rest of the robot’s code back as it was\.$/);
+  // One the build failed on before this send: what was sent stays and the answer says so. So does a build that gives no reason.
+  const t=hub({files:{'Team.java':'bad'},ds:still(),build:{completed:true,running:false,successful:false,startTimestamp:5},...javac}),rt=await own.send(t,{'A.java':'new'});
+  assert.deepEqual([...rt.written],['A.java']);assert.equal(t.files['A.java'],'new');assert.match(rt.problem,/^Your file Team\.java has an error/);assert.equal(t.log.filter(l=>l==='GET /java/build/start').length,1);
+  // A file that already had this text is never taken off, even when the new one beside it makes it fail.
+  const both=hub({files:{'A.java':'a'},ds:still(),buildOk:f=>!f['B.java'],buildLog:'A.java(1:1): ERROR: broken\n'}),rb=await own.send(both,{'A.java':'a','B.java':'b'});
+  assert.deepEqual(both.files,{'A.java':'a'});assert.match(rb.problem,/built it again\.$/);
+  const none=hub({buildOk:false,ds:still()});assert.deepEqual([...(await own.send(none,{'A.java':'new'})).written],['A.java']);assert.equal(none.files['A.java'],'new');
+});
+ownTest('send: never builds again under an op mode, and says what the robot is left with',async()=>{
+  const own=await load(),ds=station({running:'TeamAuto'});ds.ds.state.uiStateAt=1;const h=hub({files:{'A.java':'fine'},ds,...javac}),r=await own.send(h,{'A.java':'bad'});
+  assert.equal(h.files['A.java'],'fine');assert.equal(h.log.filter(l=>l==='GET /java/build/start').length,1);assert.match(r.problem,/could not build it again, so your op modes may be missing/);
+});
+ownTest('send: one that stops partway puts back what it wrote, and an error says what is left',async()=>{
+  const own=await load();let gone=false;const h=hub({files:{'A.java':'a0'},onSave:f=>{if(gone||f==='B.java'){throw Error('cable');}}});
+  await assert.rejects(own.send(h,{'A.java':'a1','B.java':'b1'}),e=>e.message==='cable'&&e.written.length===0);assert.deepEqual(h.files,{'A.java':'a0'});
+  const out=hub({files:{'A.java':'a0'},onSave:f=>{if(gone||f==='B.java'){gone=true;throw Error('cable');}}});
+  await assert.rejects(own.send(out,{'A.java':'a1','B.java':'b1'}),e=>e.written.join()==='A.java'&&e.partly);assert.equal(out.files['A.java'],'a1');
 });
 ownTest('send: stops before writing once the page is left',async()=>{
   const own=await load(),h=hub();
@@ -197,6 +241,13 @@ ownTest('switchOff: Torque’s copy goes back @Disabled under its own day after 
   assert.equal((await own.switchOff(team,'servo')).changed,false);assert.ok(!team.log.includes('POST /java/file/save'));
   const wanted=hub({files:{[SERVO_JAVA]:own.servoTestSource({at:'2026-12-14'})}});
   await assert.rejects(own.switchOff(wanted,'servo',{still:()=>false}),/Torque needs it again\./);assert.ok(!wanted.log.includes('POST /java/file/save'));
+  // Nobody pressed, so the team's code that is saved and not built is not built for them.
+  const unbuilt=hub({files:{...wanted.files},shell:async c=>c.startsWith('ls ')?'/data/OnBot.jar':c.includes('find ')?'/sdcard/FIRST/java/src/TeamAuto.java\n':''});
+  await assert.rejects(own.switchOff(unbuilt,'servo'),/saved code that is not built/);assert.ok(!unbuilt.log.includes('POST /java/file/save'));
+  // A file saved before the hub's clock was set keeps its 1970 date: it is built once a build with the clock set has worked.
+  const old=build=>hub({files:{...wanted.files},build:{completed:true,running:false,...build},shell:async c=>c.startsWith('ls ')?'/data/OnBot.jar':c.includes('find ')?'old\n':''});
+  for(const build of [{successful:false,startTimestamp:-1},{successful:true,startTimestamp:60e3}]){const h=old(build);assert.equal(await own.unbuilt(h),'clock');await assert.rejects(own.switchOff(h,'servo'),/not built/);}
+  const built=old({successful:true,startTimestamp:Date.now()});assert.equal(await own.unbuilt(built),false);assert.equal((await own.switchOff(built,'servo')).changed,true);
 });
 const READY=plan=>['torque.state : ready','torque.plan : '+plan,'torque.step : 0/0','torque.hub : 1500 on','torque.volts : 12.5'];
 ownTest('runServoTest: ready, INIT then START, its telemetry handed on, and stop sends STOP',async()=>{

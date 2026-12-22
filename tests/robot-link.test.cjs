@@ -233,7 +233,7 @@ test('Send to robot scans the hubs and saves a new configuration as the active o
   assert.ok(after.devices.some(d=>d.name==='kicker'&&d.kind==='servo'&&d.hub==='Control Hub'&&d.port===0));
   await assert.rejects(write('Competition Torque',xml),/already has a configuration named “Competition Torque”/);assert.equal(robot2.sim.restarts,1);
   await assert.rejects(write('bad;name',xml),/letters, digits, spaces/);
-  await assert.rejects(write('other',xml.replace('"kicker"','"a;b"')),/cannot take a configuration with a ;/);
+  await assert.rejects(write('other',xml.replace('"kicker"','"a;b"')),/“a;b” has a symbol in its name that cannot be sent to the robot/);
   // A robot with no configuration at all.
   robot2.sim.configurations=[];robot2.sim.active='No Config Set';const none=await read({scan:true});assert.equal(none.active,null);assert.equal(none.portals.length,1);
 });

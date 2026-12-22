@@ -94,6 +94,44 @@ test('A lost link is asked for again until it answers, with the reason shown, an
   await s.close();await tick(2100);assert.equal(asks,2,'closing ends the loop');
 });
 
+test('A lost Wi-Fi robot: no answer says nothing at first, a real reason is said, and after 10 s what to do is too',async t=>{
+  const w=world(),{station}=await load(),s=station(w.env),c=carrier(),notes=[],now=Date.now;let ahead=0,hubs=[];Date.now=()=>now()+ahead;t.after(()=>{Date.now=now;});
+  globalThis.TorqueUsb.devices=async()=>hubs;const lost=Object.assign(Error('Torque could not reach the robot at 10.0.0.5.'),{code:'lost'});let fail=lost;w.next=()=>{throw fail;};
+  await s.open(c,{name:'R',url:'http://10.0.0.5/',kind:'ftc'});w.win.TorqueStation.connect(w.frameWindow).onLinkNote(n=>notes.push(n));
+  c.links[0].end();await tick(300);assert.equal(notes.at(-1),'','the page keeps "Looking for robot at"');
+  fail=Object.assign(Error("Another Driver Station is using Torque's Wi-Fi link on this robot."),{code:'held'});await tick(550);
+  assert.equal(notes.at(-1),"Another Driver Station is using Torque's Wi-Fi link on this robot. Disconnect it there, and Torque connects by itself.");
+  let bare="Torque's Wi-Fi link isn't on this robot yet.",pings=0;w.env.missing=async()=>{pings++;return bare;};
+  fail=lost;await tick(1100);assert.equal(pings,0,'not asked in the first 10 s');
+  ahead=10000;await tick(2100);assert.equal(notes.at(-1),bare,'a robot answers there without the link');
+  bare='';await tick(2100);assert.equal(notes.at(-1),'Looking for robot at 10.0.0.5. Check that the robot is switched on. If its address changed, press Close robot, then connect again.');
+  hubs=[{serial:'HUB1'}];await tick(2100);assert.equal(notes.at(-1),'Looking for robot at 10.0.0.5. To use the USB cable instead, press Close robot, then Connect USB.');
+  await s.close();
+});
+
+test('Over Wi-Fi the header takes the name of the hub that answered, and asks again after each reconnect',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),c=carrier(),names=[];c.info={deviceName:'9999-C-RC'};
+  await s.open(c,{name:'Comp bot',ssid:'1111-A-RC',url:'http://192.168.43.1/',kind:'ftc'});const api=w.win.TorqueStation.connect(w.frameWindow);api.onRobotName(n=>names.push(n));
+  await tick(10);assert.equal(api.info().ssid,'9999-C-RC');
+  const other=carrier();other.info={deviceName:'2222-B-RC'};w.next=()=>other;c.links[0].end();await tick(350);
+  assert.equal(names.at(-1),'2222-B-RC');assert.equal(api.info().ssid,'2222-B-RC');await s.close();
+});
+
+test('A saved robot edited while Drive has it open keeps the edit when it reconnects',async()=>{
+  const w=world(),{station}=await load();let saved={id:'r1',name:'Robto',ssid:'',url:'http://10.0.0.5/',kind:'ftc'};
+  const s=station({...w.env,robots:{list:()=>[saved],find:id=>id===saved.id?saved:undefined,upsert:r=>saved={...r}}});
+  await s.open(carrier(),saved);const api=w.win.TorqueStation.connect(w.frameWindow);
+  saved={...saved,name:'Robot 1',ssid:'1111-A-RC'};api.connected();
+  assert.equal(saved.name,'Robot 1');assert.equal(saved.ssid,'1111-A-RC');assert.equal(s.state().robot.name,'Robot 1');await s.close();
+});
+
+test('With browser storage full a robot still opens and drives, and the problem is said once',async()=>{
+  const w=world(),{station}=await load(),said=[],robot={id:'r1',name:'R',url:'http://10.0.0.5/',kind:'ftc'};w.win.toast=t=>said.push(t);
+  const s=station({...w.env,robots:{list:()=>[],find:()=>robot,upsert(){throw Error('There is no room to save this robot.');}}});
+  assert.deepEqual(await s.open(carrier(),robot),{opened:true,kind:'ftc'});w.win.TorqueStation.connect(w.frameWindow).connected();
+  assert.deepEqual(said,['There is no room to save this robot.']);assert.equal(s.linked(),true);await s.close();
+});
+
 test('Closing stops the op mode first, then lets go of the link and the frame',async()=>{
   const w=world(),{station}=await load(),s=station(w.env),c=carrier();
   await s.open(c,{name:'R',url:'http://10.0.0.5/',kind:'ftc'});w.mounted[0].onload();
@@ -121,6 +159,35 @@ test('Hiding the tab tells the station; the op mode and link carry on',async()=>
   w.doc.hidden=true;w.docEvents.visibilitychange();w.doc.hidden=false;w.docEvents.visibilitychange();
   assert.deepEqual(states,[true,false]);assert.ok(!w.log.includes('shutdown'));assert.equal(c.links[0].closed,0);
   w.events.pagehide();assert.ok(w.log.includes('shutdown'),'the tab going away stops the op mode');
+});
+
+test('Space in the page around the frame is the station\'s STOP while Drive shows an op mode, whatever is open',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env);let busy=true,stops=0;Object.assign(w.frameWindow,{deckBusy:()=>busy,deckStop:()=>stops++});
+  await s.open(carrier(),{name:'R',url:'http://10.0.0.5/',kind:'ftc'});w.mounted[0].onload();
+  const space=(o={})=>{let kept=false;w.docEvents.keydown({code:'Space',repeat:false,target:{closest:()=>null},preventDefault:()=>{kept=true;},...o});return kept;};
+  assert.equal(space(),true);assert.equal(stops,1);
+  busy=false;assert.equal(space({repeat:true}),true,'held on, it presses nothing else');assert.equal(stops,1);
+  assert.equal(space(),false,'nothing runs: Space is itself');assert.equal(stops,1);
+  busy=true;assert.equal(space({target:{closest:()=>({})}}),false,'typing');assert.equal(space({code:'Enter'}),false);
+  s.pageChanged('settings');assert.equal(space(),false,'Drive is not shown');assert.equal(stops,1);
+});
+
+test('What would be lost with the frame is asked of it, and a restart still owed is told to the next one once',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env);assert.deepEqual([s.unsaved(),s.owed(true)],[false,''],'nothing open');
+  Object.assign(w.frameWindow,{deckUnsaved:()=>true,deckRestartOwed:(shown,moved)=>`restart ${shown}${moved?' moved':''}`});
+  await s.open(carrier(),{name:'R',url:'http://10.0.0.5/',kind:'ftc'},{ended:'Stopped.',owed:'Restart owed.'});w.mounted[0].onload();
+  assert.deepEqual([s.unsaved(),s.owed(true),s.owed(false,true)],[true,'restart true','restart false moved']);
+  const api=w.win.TorqueStation.connect(w.frameWindow),first=api.info(),again=api.info();
+  assert.deepEqual([first.ended,first.owed,again.ended,again.owed],['Stopped. Restart owed.',true,undefined,undefined]);
+});
+
+test('Cmd lets go of the keys held in the Driver Station',()=>{
+  let releases=0;const heard={},listen=(t,fn)=>{(heard[t]||=[]).push(fn);};
+  const c=vm.createContext({structuredClone,navigator:{},performance,setTimeout,Event,HTMLElement:class{},document:{readyState:'complete',addEventListener:listen}});c.window=c;c.addEventListener=listen;
+  c.parent={TorqueStation:{connect:()=>({controllerInput:()=>({count:1,slots:[null,null],pads:[null,null],keyboardKeys:['KeyW'],at:Date.now()}),onControllerInput(){},controllerKey(){},controllerRelease:()=>releases++,onPacket(){}})}};
+  vm.runInContext(fs.readFileSync(path.join(root,'web/station-host.js'),'utf8'),c);
+  const key=(type,k,code)=>{for(const fn of heard[type])fn({key:k,code,metaKey:k==='Meta',composedPath:()=>[],preventDefault(){},stopImmediatePropagation(){}});};
+  key('keydown','w','KeyW');assert.equal(releases,0);key('keydown','Meta','MetaLeft');assert.equal(releases,1);key('keyup','Meta','MetaLeft');assert.equal(releases,1);
 });
 
 test('station-host.js builds ftcHost with this page\'s own bytes, and does nothing opened by itself',()=>{

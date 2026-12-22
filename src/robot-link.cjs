@@ -586,17 +586,11 @@ async function usbTuning(action,data,{run,readConfig=readUsb}={}){
   try{return await job;}finally{if(tuningTransfers.get(key)===job)tuningTransfers.delete(key);}
 }
 // Self Inspect for a Driver Hub plugged into this computer: the Driver Station's own InspectionState, read over ADB (read only).
-// Keys as the FTC app's InspectionState JSON (see ui/ftc/inspection.js). The DS app's build month is not readable over ADB,
-// so it comes from its version: 12.0 was built 2026-09, 11.2 in 2026-07, 11.1 in 2025-12 (FIRST's release jars).
-const DS_PACKAGE='com.qualcomm.ftcdriverstation',DS_BUILT={'12.0':'2026-09','11.2':'2026-07','11.1':'2025-12','11.0':'2025-09','10.3':'2025-06','10.2':'2025-02','10.1':'2024-09'};
+// The reads and their keys are ui/ftc/driver-hub-read.js's, shared with the website. A read that fails here counts as empty.
 async function inspectDriverHub({run}={}){
   const all=(await adb(['devices','-l'],{run})).split(/\r?\n/).slice(1).map(l=>l.trim()).filter(Boolean),hub=all.find(l=>/\bmodel:Driver_Hub\b/.test(l)&&/\bdevice\b/.test(l));
   if(!hub)return {found:false};const serial=hub.split(/\s+/)[0],sh=cmd=>adb(['-s',serial,'shell',cmd],{run}).then(s=>s.trim(),()=>'');
-  const [mfr,mdl,os,sdk,dhOs,dhOsNum,am,bt,loc,p2p,wifi,battery,pkg,rc]=await Promise.all(['getprop ro.product.manufacturer','getprop ro.product.model','getprop ro.build.version.release','getprop ro.build.version.sdk','getprop ro.driverhub.os.version','getprop ro.driverhub.os.versionnum','settings get global airplane_mode_on','settings get global bluetooth_on','settings get secure location_mode','settings get global wifi_p2p_device_name','dumpsys wifi','dumpsys battery','dumpsys package '+DS_PACKAGE,'pm list packages com.qualcomm.ftcrobotcontroller'].map(sh));
-  const level=+(/level:\s*(\d+)/.exec(battery)||[])[1],scale=+(/scale:\s*(\d+)/.exec(battery)||[])[1]||100,ver=(/versionName=(\d+)\.(\d+)(?:\.(\d+))?/.exec(pkg)||[]),ssid=(/mWifiInfo SSID: "?([^",]*)"?,[^\n]*Supplicant state: COMPLETED/.exec(wifi)||[])[1]||'';
-  return {found:true,serial,report:{mfr,mdl,os,sdk:+sdk||0,dhOs,dhOsNum:+dhOsNum||0,am:am==='1',bt:bt==='1',loc:loc!==''&&loc!=='0',wfEn:/Wi-Fi is enabled/.test(wifi),wfConn:!!ssid,connectedToName:ssid,
-    bat:Number.isFinite(level)?level/scale:undefined,name:p2p&&p2p!=='null'?p2p:'',dsIn:!!ver[1],rcIn:/package:com\.qualcomm\.ftcrobotcontroller\b/.test(rc),
-    aVmj:ver[1]?+ver[1]:undefined,aVmn:ver[2]?+ver[2]:undefined,aVpt:ver[3]?+ver[3]:0,bldTs:ver[1]?DS_BUILT[`${ver[1]}.${ver[2]}`]||'':''}};
+  return {found:true,serial,report:await require('../ui/ftc/driver-hub-read.js').readDriverHub(sh)};
 }
 async function readUsb({run,expectedSerial,onlyConfig}={}){
   const listed=await usbList(run);

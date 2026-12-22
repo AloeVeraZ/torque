@@ -144,7 +144,8 @@ function check(along){
     for(const [width,height] of [[1024,600],[800,600],[360,480]]){
       await page.setViewportSize({width,height});
       await page.locator('#cal-imucal [data-phase=turn]').evaluate(el=>el.scrollIntoView({block:'center'}));
-      assert.ok(await page.locator('[data-run-still]').evaluate(el=>{
+      // Side by side the picture stays beside the checklist; stacked it moves with the page, so words never pass behind it.
+      if(width>860)assert.ok(await page.locator('[data-run-still]').evaluate(el=>{
         const b=el.getBoundingClientRect(),top=document.querySelector('header').getBoundingClientRect().bottom;
         return b.width>=80&&Math.abs(b.width-b.height)<=1&&b.top>=top-1&&b.bottom<=innerHeight;
       }),'the square preview stays visible while scrolling the checklist at '+width+'×'+height);

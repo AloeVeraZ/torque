@@ -7,7 +7,8 @@ const FILE='Robot.json';
 const isDemo=s=>s.id===STARTER;
 const validName=s=>isDemo(s)&&s.name===STARTER_NAME||!nameProblem(s.name);
 const collision=name=>`“${name}” is already in this folder. Choose a different robot name.`;
-const external=name=>Error(`The copy of “${name}” on disk has changed. Keep that copy safe and reopen it with Open file… before saving again.`);
+// outside: only this robot's own file is held back, and every other robot is still saved (plan, and flush in web/folder.js).
+const external=name=>Object.assign(Error(`The file “${name}/Robot.json” was changed outside Torque. Move it out of the “${name}” folder, then press Try again. To use that copy too, open it with Setup → Open file….`),{outside:true});
 const hashOk=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 
 export function checkFolders(list){
@@ -46,7 +47,7 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
   await refreshNames();
   function problem(name,id){
     const key=nameKey(name),prev=last.get(id);
-    if(names.has(key)&&(!prev||prev.name!==name))return collision(name);
+    if(names.has(key)&&(!prev||nameKey(prev.name)!==key))return collision(name);
     return '';
   }
   async function verifyFile(handle,row,alternate){
@@ -107,6 +108,7 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
   }
   async function plan(doc,verify,recovering=false){
     const setups=doc.project?.setups||[],entries=[],jobs=[],taken=new Set();
+    let held=null;
     const desired=new Map(doc.robotFolders?.map(s=>[s.id,s]));
     const devices={};
     for(const [key,value] of Object.entries(doc.settings)){
@@ -121,7 +123,8 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
       // representation, never claim an existing unowned directory.
       const target=recovering&&desired.get(id);
       if(recovering&&!target)continue;
-      let name=target?target.name:old?.label===label?old.name:label;
+      // A change of capitals alone keeps the folder: Windows and macOS see the same name.
+      let name=target?target.name:old&&(old.label===label||nameKey(old.name)===nameKey(label))?old.name:label;
       if(!target&&(!old||name!==old.name)){
         const invalid=!validName({id,name});
         const base=invalid?'Robot':name;
@@ -141,6 +144,8 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
         const sub=await optional(dir,name,'dir');
         if(sub&&await optional(sub,FILE)){entries.push(old);continue;}
       }
+      // Torque.json was saved with this robot's file held back (below): its row is of an older version, so there is nothing to put back.
+      if(target?.source&&target.source!==source){entries.push(target);continue;}
       if(data.model)robot.modelData=encode(await readModel(dir,data.model.id));
       if(kit)robot.kitCad={id:'strafer',meta:kit.meta,data:encode(await readModel(dir,kit.file))};
       const body=JSON.stringify(robot);
@@ -148,18 +153,28 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
       if(target&&target.hash!==row.hash)throw external(name);
       const prior=old?.name===name?old:target||null;
       // Detect an external edit before staging a recovery record.
-      if(await preflight(row,prior)!==row.hash)jobs.push(()=>mirror(row,body,prior,verify));
+      try{if(await preflight(row,prior)!==row.hash)jobs.push(()=>mirror(row,body,prior,verify));}
+      catch(e){
+        if(!e.outside||recovering||prior!==old)throw e;
+        // Someone else's copy is never written over. Torque.json keeps this robot's changes, and its old row makes the next save look again.
+        held??=e;entries.push(old);continue;
+      }
       entries.push(row);
     }
     checkFolders(entries);
-    const removed=[...last.values()].filter(s=>!taken.has(nameKey(s.name)));
-    for(const row of removed)await preflight(row,row);
-    return {entries,needsWrite:jobs.length>0,
+    const removed=[];
+    for(const row of last.values())if(!taken.has(nameKey(row.name))){
+      // The robot was deleted or renamed here, and its file is someone else's copy by now: it stays where it is.
+      try{await preflight(row,row);removed.push(row);}catch(e){if(!e.outside)throw e;}
+    }
+    return {entries,held,needsWrite:jobs.length>0,
       async writeFiles(){for(const job of jobs)await job();},
       async finish(){
         last=new Map(entries.map(s=>[s.id,s]));written.clear();
         for(const row of removed)await retire(row,verify);
       }};
   }
-  return {refreshNames,problem,plan};
+  // The rows another tab saved, after it wrote the same robots (flush in web/folder.js).
+  const adopt=rows=>{last=new Map(rows.map(s=>[s.id,s]));written.clear();};
+  return {refreshNames,problem,plan,adopt};
 }

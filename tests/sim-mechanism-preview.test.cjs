@@ -13,7 +13,7 @@ function openPicker(){
   const listeners={},calls=[];
   const host={contains:()=>false,querySelectorAll:()=>[],addEventListener(){}};
   const picker={...host,querySelector:()=>null,addEventListener:(name,handler)=>{listeners[name]=handler;}};
-  const api={kinematics:()=>({joints:[],actuators:[],couplings:[]}),cad:()=>false,game:()=>true,
+  const api={kinematics:()=>({joints:[],actuators:[],couplings:[]}),cad:()=>false,game:()=>true,draw(){},
     chassis:id=>calls.push(['chassis',id]),addGame:(kind,id)=>calls.push([kind,id]),
     joints:()=>({add:id=>{calls.push(['joint',id]);}})};
   context.DeckMechanismList.create({host,picker,api}).open();

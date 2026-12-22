@@ -37,7 +37,8 @@ export function setupNetwork({robots, open}) {
       } catch { return false; }
     });
     panel.hidden = !choices.length;
-    select.replaceChildren(...choices.map(r => new Option(r.ssid === r.name ? r.ssid : r.ssid + ' · ' + r.name, r.id)));
+    // Two robots named after the same Wi-Fi are told apart by their addresses.
+    select.replaceChildren(...choices.map(r => new Option(r.ssid + ' · ' + (r.ssid === r.name ? new URL(r.url).host : r.name), r.id)));
     if (choices.some(r => r.id === last)) select.value = last;
     if (!choices.length) {
       status.textContent = 'Add a Wi-Fi name in Settings → Saved robots to see it here.';
@@ -58,9 +59,9 @@ export function setupNetwork({robots, open}) {
         message = 'Wi-Fi name copied.';
       } else {
         const opened = await open({id:robot.id});
-        // An FTC robot opens in Drive's Driver Station, not in a tab.
-        if (robot.kind !== 'ftc') message = 'Robot address opened in a new tab.';
-        else if (opened?.opened === false) message = opened.error || 'Torque could not open the Driver Station. Go to Drive to see why.';
+        // open() answers with nothing for a tab, else with how Drive's Driver Station opened, whatever kind the robot was saved as.
+        if (!opened) message = 'Robot address opened in a new tab.';
+        else if (opened.opened === false) message = opened.error || 'Torque could not open the Driver Station. Go to Drive to see why.';
         else message = 'Opening the Driver Station in Drive.';
       }
     } catch (error) {

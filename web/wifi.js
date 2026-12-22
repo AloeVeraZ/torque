@@ -16,9 +16,14 @@ const pieces=all=>{const got=[];for(let i=0;i<all.length;){let j=Math.min(all.le
 const hasX=bytes=>/(^|\n)X\n/.test(new TextDecoder().decode(bytes));
 const join=parts=>{const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let i=0;for(const p of parts){out.set(p,i);i+=p.length;}return out;};
 // Where this browser has no USB, plugging in only helps in a browser that has it.
-const plugIn=()=>globalThis.TorqueUsb?.supported===false?'Plug the Control Hub in with USB-C once in Torque in Chrome, Edge or Opera on a computer,':'Plug the Control Hub in with USB-C once,';
-const missing=()=>`Torque's Wi-Fi link isn't on this robot yet. ${plugIn()} and Torque puts the link on it by itself.`;
-const unreachable=host=>`Torque could not reach the robot at ${host}. Join the robot's Wi-Fi, and allow Torque to find devices on this network if your browser asks, then try again.`;
+// Setup is what puts the link on (read-usb in web/runtime.js); Drive never does.
+const HUB_IN='the Control Hub in with USB-C, open Setup, and leave the cable in until Torque says the link is on.';
+const plugIn=()=>(globalThis.TorqueUsb?.supported===false?'Open Torque in Chrome, Edge or Opera on a computer. There, plug ':'Plug ')+HUB_IN;
+const missing=()=>`Torque's Wi-Fi link isn't on this robot yet. ${plugIn()}`;
+// The hub's own two addresses are on its own Wi-Fi; any other is one a router gave it, which can change.
+const unreachable=host=>`Torque could not reach the robot at ${host}. Check that the robot is switched on`+(['192.168.43.1','192.168.49.1'].includes(host)
+  ?', join the robot\'s Wi-Fi, and allow Torque to find devices on this network if your browser asks, then try again.'
+  :' and that this computer is on the same Wi-Fi, and allow Torque to find devices on this network if your browser asks. If it still does not answer, the robot may have a new address: plug it in with USB-C and open Settings → Connect a robot to Wi-Fi to see it.');
 // An https page reaches an http robot only where Chrome's Local Network Access exists (Chrome, Edge, Opera, Chrome on Android); elsewhere it
 // is blocked as mixed content and looks like nothing answered. '' when this page can, else why not. Per protocol, which a page never changes.
 const able={};
@@ -30,25 +35,32 @@ const cannot=()=>{const protocol=globalThis.location?.protocol;
     .then(()=>'',()=>apple()?'iPhone and iPad can’t connect to a robot from a website, in any browser. Open Torque in Chrome, Edge or Opera on a computer, or in Chrome on Android.'
       :'This browser can’t reach a robot over Wi-Fi from a website. Open Torque in the latest Chrome, Edge or Opera on a computer, or in Chrome on Android.');};
 // fetch throws the same TypeError when Chrome's Local Network Access blocks the page as when nothing answers; the permission tells them apart.
-const lost=async host=>{
+// blocked: why this browser refuses or can't reach a robot, '' when it can.
+const blocked=async()=>{
   const why=await cannot();if(why)return why;
   try{if((await permission())?.state==='denied')return 'Your browser is blocking Torque from devices on this network. Allow it in the site settings (the icon left of the address), then try again.';}catch{}
-  return unreachable(host);
+  return '';
 };
+const lost=async host=>await blocked()||unreachable(host);
 
 // {robot, helper, version}: helper answers /torque/ping with torque>=1 (TorqueLinkProbe answers torque:0), version is that number; robot
 // alone means the RC's own server answered (an opaque no-cors reply still resolves) but the helper isn't there; neither means nothing answered.
 async function ping(host,ms=700){
-  const url=base(host);
-  try{const r=await fetch(url+'/torque/ping',{...local(host),signal:AbortSignal.timeout(ms)});if(r.ok){const version=Number((await r.json().catch(()=>null))?.torque)||0;return {robot:true,helper:version>=1,version};}}catch{}
-  try{await fetch(url+'/js/rcInfo.json',{...local(host),mode:'no-cors',signal:AbortSignal.timeout(ms)});return {robot:true,helper:false,version:0};}catch{return {robot:false,helper:false,version:0};}
+  const url=base(host),none={robot:false,helper:false,version:0};
+  const ask=async()=>{const r=await fetch(url+'/torque/ping',{...local(host),signal:AbortSignal.timeout(ms)});if(!r.ok)return null;const version=Number((await r.json().catch(()=>null))?.torque)||0;return {robot:true,helper:version>=1,version};};
+  let late=false;
+  try{const said=await ask();if(said)return said;}catch(e){late=e?.name==='TimeoutError';}
+  try{await fetch(url+'/js/rcInfo.json',{...local(host),mode:'no-cors',signal:AbortSignal.timeout(ms)});}catch{return none;}
+  // Too late (Allow pressed a moment after Chrome asked, or slow Wi-Fi) is not "no link": asked once more now that the robot answers.
+  if(late)try{const said=await ask();if(said)return said;}catch(e){if(e?.name==='TimeoutError')return none;}
+  return {robot:true,helper:false,version:0};
 }
-const oldLink=()=>`Torque's Wi-Fi link on this robot is older than this website. ${plugIn()} and Torque updates it by itself.`;
+const oldLink=()=>`Torque's Wi-Fi link on this robot is older than this website. ${plugIn()}`;
 // The link's version that /torque/ping answers (src/onbot/TorqueLink.java): web/wifi-link.js replaces an older one over the cable.
 export const LINK_VERSION=4;
 // A link older than LINK_VERSION still drives, but Torque Debug's heartbeats can wait behind its writes. Over Wi-Fi it can't be updated: the
 // Robot Controller app reads the link only when it starts, and Wi-Fi has no way to restart it (nor to see the team's unbuilt code).
-const outdated=()=>"Torque's Wi-Fi link on this robot is older than this website. It still works. To update it, plug the Control Hub in with USB-C once, and Torque does the rest.";
+const outdated=()=>`Torque's Wi-Fi link on this robot is older than this website. It still works. To update it, plug ${HUB_IN}`;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Until busy() is false (a STOP on its way), 1 s at most, so closing a link never aborts its own STOP.
 const drained=async busy=>{for(const end=Date.now()+1000;busy()&&Date.now()<end;)await sleep(20);};
@@ -106,15 +118,18 @@ function open(host){
       // keepalive bodies over 64 KB in flight together, and a large one would take a STOP's place.
       let r;if(body.length)carrying++;
       try{r=await fetch(at,{...local(host),method:'POST',body,keepalive:body.length<=KEEP_MAX,signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)])});}finally{if(body.length)carrying--;}
-      if(r.status===409)throw Error((await r.text().catch(()=>'')).trim()||'Another Driver Station is using Torque\'s Wi-Fi link on this robot. Disconnect it, then try again.'); // the helper says why: the USB cable has the robot, or another station does
-      if(!r.ok)throw Error(r.status===404?missing(host):unreachable(host));
+      if(r.status===409)throw Object.assign(Error((await r.text().catch(()=>'')).trim()||'Another Driver Station is using Torque\'s Wi-Fi link on this robot.'),{code:'held'}); // the helper says why: the USB cable has the robot, or another station does
+      if(!r.ok)throw r.status===404?Error(missing()):Object.assign(Error(unreachable(host)),{code:'lost'});
       for(const p of unframe(new Uint8Array(await r.arrayBuffer())))for(const fn of [...listeners])fn(p);
     };
     // Packets waiting while a send is out go together in the next one, so at most a poll and a send are open at once.
     const flush=async()=>{if(sending||closed)return;sending=true;try{while(out.length&&!closed)await post();}catch{}finally{sending=false;}};
-    try{await post();}catch(e){free();throw ['TypeError','TimeoutError'].includes(e.name)?Error(await lost(host)):e;}
+    // The browser's own words for a robot that did not answer; it says nothing a student can use.
+    const silent=e=>['TypeError','TimeoutError'].includes(e?.name);
+    // code 'lost': simply no answer, which web/station.js tells from a reason worth showing.
+    try{await post();}catch(e){free();if(!silent(e))throw e;const why=await blocked();throw why?Error(why):Object.assign(Error(unreachable(host)),{code:'lost'});}
     rushes.add(rush);
-    (async()=>{let fails=0,why;while(!closed){try{await post();fails=0;}catch(e){why=e?.message;if(closed||++fails>=3)break;await sleep(100);}}if(!closed)end(why);})();
+    (async()=>{let fails=0,why;while(!closed){try{await post();fails=0;}catch(e){why=silent(e)?undefined:e?.message;if(closed||++fails>=3)break;await sleep(100);}}if(!closed)end(why);})();
     return {
       send(bytes){if(closed)return;out.push(bytes);if(leaving)rush();else flush();},
       onPacket(fn){listeners.add(fn);return ()=>listeners.delete(fn);},
@@ -188,4 +203,4 @@ function open(host){
   return {kind:'wifi',host,id:'wifi:'+host,http,robocol,tcp};
 }
 
-export const TorqueWifi={ping,open,missing,outdated,linkVersion:LINK_VERSION,cannot,permission,otherTab:OTHER_TAB};
+export const TorqueWifi={ping,open,missing,outdated,linkVersion:LINK_VERSION,cannot,permission,blocked,lost,otherTab:OTHER_TAB};

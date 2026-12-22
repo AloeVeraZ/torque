@@ -30,10 +30,9 @@ function hub(serial,{helper=false,version=4,teamFails=false,running=[false],buil
     if(p==='/java/file/delete'){file=null;return {status:200,text:'{"success":"true"}'};}
     return {status:404,text:''};};
   const session=async task=>{const r=running[Math.min(idle++,running.length-1)];if(r==='down')throw Error('The robot did not answer.');
-    // The robot says what runs only once asked (CMD_REQUEST_UI_STATE), as a real Control Hub does.
-    let asked=false;const state={opModeState:'stopped',activeOpMode:'$Stop$Robot$',uiStateAt:0};
-    const ds={state,command(name){if(name!=='CMD_REQUEST_UI_STATE')return;asked=true;Object.assign(state,{opModeState:r?'running':'stopped',activeOpMode:r?'TeamAuto':'$Stop$Robot$',uiStateAt:Date.now()});}};
-    return task({ds,until:async test=>{if(!test(state))throw Error(asked?'no answer':'never asked');}});};
+    // As a real Control Hub: it names its op mode as a station connects, and is never asked.
+    const state={opModeState:r?'running':'stopped',activeOpMode:r?'TeamAuto':'$Stop$Robot$',uiStateAt:Date.now(),telemetry:{lines:[]}};
+    return task({ds:{state},until:async test=>{if(!test(state))throw Error('no answer');}});};
   const shell=async cmd=>{log.push('shell '+cmd.split(' ')[0]+' '+cmd.split(' ')[1]);
     if(cmd.startsWith('ls ')&&cmd.includes('OnBotJava.jar'))return '/sdcard/FIRST/java/build/jars/onBotJavaJar-1/OnBotJava.jar\n';
     // Torque's own file saved since the last build that worked
@@ -79,6 +78,48 @@ linkTest('the team saved code it hasn’t built: nothing is added (it may not bu
   const {putWifiLink}=await load(),h=hub('H',{unbuilt:true});
   assert.notEqual(await putWifiLink(h),true);assert.ok(!h.log.some(l=>/save|build\/start|shell am/.test(l)));
   await putWifiLink(h);assert.equal(h.log.filter(l=>l==='GET /torque/ping').length,2);
+});
+linkTest('why a hub refused the link is kept for the visit, and only while no later read tries again',async()=>{
+  const {putWifiLink,linkRefused}=await load(),how=async h=>{await putWifiLink(h);await putWifiLink(h);return linkRefused(h.serial);};
+  const theirs=hub('R1');await put(theirs,TEAM);
+  assert.equal(await how(theirs),'theirs');assert.equal(await how(hub('R2',{buildOk:[false,true]})),'undone');
+  assert.equal(await how(hub('R3',{teamFails:true})),'team-fails');assert.equal(await how(hub('R4',{unbuilt:true})),undefined);
+  assert.equal(await how(hub('R5')),undefined);assert.equal(linkRefused('never read'),undefined);
+});
+linkTest('once the team’s code builds again the link goes on without a reload, and nothing is written before that',async()=>{
+  const {putWifiLink,linkRefused}=await load(),writes=h=>h.log.filter(l=>/save|delete|build\/start|shell am/.test(l)).length;
+  // The student's own Build press works: the hub's build answers are its last ones from then on.
+  const fixed=h=>h.http('GET','/java/build/start');
+  const fails=hub('F1',{teamFails:true});await putWifiLink(fails);await putWifiLink(fails);assert.equal(writes(fails),0);
+  await fixed(fails);assert.equal(await putWifiLink(fails),true);assert.equal(linkRefused('F1'),undefined);assert.equal(fails.file(),SOURCE);
+  // The link's own build and the one that undoes it failed; the caller has said so, so the next read says nothing more.
+  const broken=hub('F2',{buildOk:[false,false,true]}),said=[],onHeld=t=>said.push(t);
+  assert.equal(await putWifiLink(broken,{onHeld}),'broken');const n=writes(broken);
+  await putWifiLink(broken,{onHeld});assert.deepEqual([writes(broken),said,linkRefused('F2')],[n,[],'team-fails']);
+  await fixed(broken);assert.equal(await putWifiLink(broken),true);
+  // A link that did not build where the team's code does is not tried again.
+  const undone=hub('F3',{buildOk:[false,true]});assert.equal(await putWifiLink(undone),'undone');const m=undone.log.length;
+  await putWifiLink(undone);assert.equal(undone.log.length,m);
+});
+linkTest('why the link has not gone on is said once per hub, and never for a hub that takes it',async()=>{
+  for(const [opts,why] of [[{unbuilt:true},/not built\. Press Build/],[{running:[true]},/an op mode is running\. Stop the op mode/],[{teamFails:true},/does not build\. Fix it/]]){
+    const {putWifiLink}=await load(),h=hub('HELD',opts),said=[],onHeld=t=>said.push(t);
+    assert.equal(await putWifiLink(h,{onHeld}),undefined);await putWifiLink(h,{onHeld});
+    assert.equal(said.length,1);assert.match(said[0],why);}
+  const {putWifiLink}=await load(),said=[];assert.equal(await putWifiLink(hub('OK'),{onHeld:t=>said.push(t)}),true);assert.deepEqual(said,[]);
+});
+linkTest('only a true reason is said: not for a hub whose clock is not set, nor for a student who went to Drive during the build',async()=>{
+  {const {putWifiLink}=await load(),h=hub('CLOCK'),said=[],shell=h.shell;let set=false;h.shell=async c=>!set&&c.includes('date +%Y')?'clock\nclock\n':shell(c);
+    assert.equal(await putWifiLink(h,{onHeld:t=>said.push(t)}),undefined);assert.ok(!h.log.some(l=>/save|build\/start|shell am/.test(l)));
+    set=true;assert.equal(await putWifiLink(h),true);assert.deepEqual(said,[]);}
+  {const {putWifiLink}=await load(),h=hub('DRIVE'),said=[],http=h.http;let drive=false;h.http=async(m,p,b)=>{const r=await http(m,p,b);if(p==='/java/build/start')drive=true;return r;};
+    const opts={still:()=>!drive,onHeld:t=>said.push(t)};assert.equal(await putWifiLink(h,opts),undefined);assert.ok(!h.log.includes('shell am force-stop'));
+    drive=false;assert.equal(await putWifiLink(h,opts),true);assert.equal(h.log.filter(l=>l==='GET /java/build/start').length,1,'only the restart was left');assert.deepEqual(said,[]);}
+});
+linkTest('an older link that still answers: what is held back is its update',async()=>{
+  for(const opts of [{unbuilt:true,linkBuilt:true},{running:[true]},{teamFails:true}]){
+    const {putWifiLink}=await load(),h=hub('OLD',{helper:true,version:3,...opts}),said=[];await put(h,V3);
+    await putWifiLink(h,{onHeld:t=>said.push(t)});assert.equal(said.length,1);assert.match(said[0],/^Torque can’t update its Wi-Fi link on this robot yet, because /);}
 });
 linkTest('OnBot Java already failing with Torque’s file on: it is taken off and built again',async()=>{
   const {putWifiLink}=await load(),h=hub('I',{teamFails:true,onHub:true});
@@ -222,4 +263,22 @@ linkTest('still() false just before the restart: no restart, and a later read on
   const builds=h.log.filter(l=>l==='GET /java/build/start').length;
   assert.equal(await putWifiLink(h),true);assert.equal(h.log.filter(l=>l==='GET /java/build/start').length,builds,'no second build');
   assert.equal(h.log.at(-1),'shell am force-stop');
+});
+
+linkTest('a save of the link that was cut short is written over, and never saved back',async()=>{
+  const CUT=SOURCE.slice(0,600);assert.ok(CUT.includes('// Torque manages this file')&&!/class TorqueLink\b/.test(CUT));
+  const {putWifiLink}=await load(),h=hub('CUT');await put(h,CUT);assert.equal(await putWifiLink(h),true);assert.equal(h.file(),SOURCE);
+  const g=hub('CUT2',{helper:true,version:3,buildOk:[false,true]});await put(g,CUT);
+  assert.equal(await putWifiLink(g),'undone');assert.equal(g.file(),null);
+});
+
+// What a real Control Hub says to a station (SDK 12): its op mode once, as it connects; while none runs, this line; and it can't be asked.
+linkTest('idle: named stopped or the stop op mode’s line is idle; a named op mode, or a running robot that says neither, is not',async()=>{
+  const {idle}=await load(),at=state=>({opModeState:'stopped',activeOpMode:'$Stop$Robot$',uiStateAt:0,telemetry:{lines:[]},robotState:'RUNNING',...state}),
+    ask=state=>idle({session:task=>task({ds:{state},until:async test=>{if(!test(state))throw Error('late');}})});
+  const still={telemetry:{lines:['Status : Robot is stopped']}},run={opModeState:'running',activeOpMode:'TeamAuto',uiStateAt:1};
+  assert.equal(await ask(at(still)),true);assert.equal(await ask(at({uiStateAt:1})),true);
+  assert.equal(await ask(at(run)),false);assert.equal(await ask(at({...still,...run})),false,'the name wins over a line a team op mode also prints');
+  assert.equal(await ask(at({})),false);assert.equal(await ask(at({robotState:'STOPPED'})),true);
+  await assert.rejects(ask(at({robotState:'UNKNOWN'})),/did not say whether an op mode is running/);
 });

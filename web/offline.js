@@ -2,21 +2,26 @@
 const saving='Saving Torque and the Starter Mecanum model for offline use…';
 const failed='Torque couldn’t save all its offline files. Check site storage and reconnect to try again.';
 let registration, starting, status='', saved=false, checking=true;
+const unfinished='A new version of Torque could not finish downloading. Check your connection and the space on this device, then try again.';
 let refreshing,stale=false,updating=false,controlled=!!navigator.serviceWorker?.controller;
+// The download now running, whether the last one was cut off, whether the student pressed the icon during it, and whether a ready one was announced.
+let fetching,missed=false,asked=false,told=false;
+const readyText=()=>'A new version of Torque is ready. '+(window.TorqueRobotBusy?.()?'Stop the robot, then select':'Select')+' Update in the bar to use it.';
 
 // Save, then reload into the build now in control. A failed save keeps this
 // tab and its Update button so nothing is lost.
 // Tabs share one saved copy. Each tab saves its last edit here: a tab with nothing new writes nothing, and one that would write
 // over another tab's newer save in browser storage stops instead (ui/simulation.js).
 async function reload(){
-  updating=true;render();
+  updating=told=true;render();
   try{
     // Commits a typed box and Setup's 300 ms autosave (ui/simulation.js), so the flush below takes them. A refused save
     // keeps this tab and its note about saving, as a failed flush does.
     if(window.TorqueSaveNow?.()===false)throw Error('Not saved');
     while(window.TorqueWorkspace?.dirty)await window.TorqueWorkspace.flush();
     // Stops Torque Debug and closes Drive's Driver Station, so the robot is stopped before the page goes.
-    await window.TorqueLeaving?.();
+    // It refuses while the robot is being written, and says why.
+    try{await window.TorqueLeaving?.();}catch(e){window.toast?.(e.message);throw e;}
     await window.TorqueUsb?.release();
     go();
   }catch{
@@ -31,8 +36,8 @@ function changed(){
   controlled=true;
   if(!update&&!updating)return;
   clearTimeout(takeover);
-  // A tab whose changes aren't saved (its save error shows, web/startup.js) keeps them until its student chooses too.
-  const unsaved=document.querySelector('#web-save-error')?.hidden===false;
+  // A tab whose changes aren't saved (web/startup.js marks its save error, closed or not) keeps them until its student chooses too.
+  const unsaved=!!document.querySelector('#web-save-error[data-unsaved]');
   if((window.TorqueTemporary||window.TorqueRobotBusy?.()||unsaved)&&!updating){stale=true;render();}
   else void reload();
 }
@@ -47,10 +52,10 @@ let takeover;
 function late(){
   if(!window.TorqueRobotBusy?.())return void reload();
   stale=true;updating=false;render();
-  window.toast?.('A new version of Torque is ready. Stop the robot, then select Update in the bar to use it.');
+  window.toast?.(readyText());
 }
 function ask(worker,failed){
-  updating=true;render();
+  updating=told=true;render();
   const {port1,port2}=new MessageChannel();
   takeover=setTimeout(late,60000);
   port1.onmessage=()=>{clearTimeout(takeover);port1.close();failed();};
@@ -58,6 +63,8 @@ function ask(worker,failed){
 }
 async function update(){
   if(updating)return;
+  // The robot is being written (web/runtime.js): said before the new worker takes over, which would reload the other tabs for nothing.
+  const why=window.TorqueWriting?.();if(why)return void window.toast?.(why);
   if(window.TorqueTemporary){
     // A robot folder keeps the session first (web/startup.js); Not now leaves the warning as it was.
     if(window.TorqueSavePrompt&&await window.TorqueSavePrompt()!=='later')return;
@@ -66,7 +73,7 @@ async function update(){
   const worker=registration?.waiting;
   if(!worker)return void reload();
   // On success controllerchange reloads every tab; a reply means it failed.
-  ask(worker,()=>{updating=false;render();});
+  ask(worker,()=>{updating=false;render();window.toast?.(unfinished);});
 }
 
 // A reload Torque starts itself (the folder prompt, web/startup.js) takes a waiting build with it, as Update does: its
@@ -86,7 +93,6 @@ function watch(){
     if(document.visibilityState==='visible')refresh();
   });
   setInterval(refresh,5*60*1000);
-  if(registration.active)refresh();
 }
 
 function render(){
@@ -98,10 +104,13 @@ function render(){
   const button=document.querySelector('#web-update');
   if(!button)return;
   const ready=stale||!checking&&!!registration?.waiting;
-  button.ariaLabel=button.title=ready?'Update':'Up to date';
+  button.ariaLabel=button.title=ready?'Update':saved&&!fetching&&!missed?'Up to date':'Check for updates';
   button.className=ready?'more ready':'more';
   button.disabled=updating;
-  button.onclick=ready?update:()=>void check().then(result=>window.toast?.(result.message));
+  // While the first copy is still being saved, a check waits for it, so the press says that at once.
+  button.onclick=ready?update:()=>checking?(asked=true,void window.toast?.(status)):void check().then(result=>{asked=checking||saved&&!!fetching;window.toast?.(result.message);});
+  // Said once in words too: the icon alone is easy to miss. The start screen has no toast, so web/boot.js calls this again.
+  if(ready&&!told&&window.toast){told=true;window.toast(readyText());}
 }
 function show(message){
   status=message;
@@ -110,7 +119,7 @@ function show(message){
 function report(){
   if(checking)return;
   // A newer build downloading behind a working one changes nothing on screen until it is ready.
-  if(registration.installing&&!registration.active)return show(saving);
+  if(registration?.installing&&!registration.active)return show(saving);
   show(saved?'Ready offline':failed);
 }
 
@@ -149,45 +158,76 @@ function activation(worker){
   });
 }
 
-async function setup(){
-  show(saving);
+async function moved({target}){
+  if(target===fetching&&['installed','redundant'].includes(target.state)){
+    fetching=null;missed=target.state==='redundant';
+    if(missed&&asked)window.toast?.(saved?unfinished:failed);
+    asked=false;
+  }
+  // A slow first download can outlast the wait in install(); check again once it is active.
+  if(target.state==='activated'&&!checking)saved=await verify(target);
+  report();
+}
+function watchUpdate(){
+  const update=registration.installing;
+  if(!update||update===fetching)return;
+  fetching=update;missed=false;
+  if(!registration.active)show(saving);
+  update.addEventListener('statechange',moved);
+  render();
+}
+async function register(){
   try{
-    if(!navigator.serviceWorker)return show('Offline storage is disabled in this browser.');
-    try{
-      registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
-    }catch{
-      // A failed script update can leave the previous version available offline.
-      const previous=await navigator.serviceWorker.getRegistration('./');
-      if(previous?.scope!==new URL('./',location.href).href)return show(failed);
-      registration=previous;
-    }
-    function watchUpdate(){
-      const update=registration.installing;
-      if(!update)return;
-      if(!registration.active)show(saving);
-      // A slow first download can outlast the wait in setup(); check again once it is active.
-      update.addEventListener('statechange',async()=>{if(update.state==='activated'&&!checking)saved=await verify(update);report();});
-    }
-    registration.addEventListener('updatefound',watchUpdate);
-    watch();
-    watchUpdate();
-    const worker=registration.active||registration.installing||registration.waiting;
+    registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
+  }catch{
+    // A failed script update can leave the previous version available offline.
+    const previous=await navigator.serviceWorker.getRegistration('./');
+    if(previous?.scope!==new URL('./',location.href).href)throw Error(failed);
+    registration=previous;
+  }
+  registration.addEventListener('updatefound',watchUpdate);
+  watchUpdate();
+}
+const live=()=>registration?.active||registration?.installing||registration?.waiting;
+// Also runs again after a first download that was cut off: the browser then drops the registration, so only registering again helps.
+async function install(){
+  checking=true;show(saving);
+  try{
+    await register();
+    if(registration.active&&navigator.onLine!==false)void check();
+    const worker=live();
     saved=!!worker&&await activation(worker)&&await verify(worker);
-    checking=false;
-    report();
-  }catch{show(failed);}
+  }catch{saved=false;}
+  checking=false;
+  report();
+  // Only Drive shows the line, so a press that was told "Saving…" is told here too when nothing was saved.
+  if(asked&&!fetching){asked=false;if(!saved)window.toast?.(status);}
+}
+async function setup(){
+  if(!navigator.serviceWorker)return show('Offline storage is disabled in this browser.');
+  watch();
+  await install();
 }
 function start(){
   return starting??=setup();
 }
 async function refresh(){
   await start();
-  if(!registration)return {message:status};
+  if(!navigator.serviceWorker)return {message:status};
+  if(!live()){
+    starting=install();
+    return {message:status};
+  }
+  const before=missed;
+  missed=false;
   try{await registration.update();}
-  catch{return {message:'Reconnect to the internet to check for updates.'};}
+  catch{missed=before;return {message:'Reconnect to the internet to check for updates.'};}
+  watchUpdate();
   if(registration.active)saved=await verify(registration.active);
   report();
-  if(registration.waiting)return {message:'A new version of Torque is ready. Select Update in the bar to use it.'};
+  if(registration.waiting)return {message:readyText()};
+  if(missed)return {message:unfinished};
+  if(saved&&registration.installing)return {message:'A new version of Torque is downloading. The icon turns red when it is ready.'};
   if(!saved||registration.installing)return {message:status};
   return {status:'current',message:'Torque is up to date.'};
 }

@@ -14,7 +14,8 @@
 // connection; then it waits for the next one. Nothing here throws to the page.
 const KINDS=Object.freeze(['debug','servo']);
 class OwnSwitch{
-  constructor({kinds=KINDS,needed=()=>false,busy=()=>false,off,grace=30000,retry=5000,later=60000,tries=3,setTimer=setTimeout,clearTimer=clearTimeout,log=()=>{}}={}){
+  // The timers are wrapped because a browser refuses its own setTimeout when it is called as a method of something else.
+  constructor({kinds=KINDS,needed=()=>false,busy=()=>false,off,grace=30000,retry=5000,later=60000,tries=3,setTimer=(fn,ms)=>setTimeout(fn,ms),clearTimer=timer=>clearTimeout(timer),log=()=>{}}={}){
     Object.assign(this,{kinds,needed,busy,off,grace,retry,later,tries,setTimer,clearTimer,log});
     // kind -> {host, timer}: one waiting switch-off a kind. hosts: where each was last used. failures: 'kind host' -> count.
     this.waiting=new Map();this.hosts=new Map();this.failures=new Map();this.chain=Promise.resolve();this.running=0;}

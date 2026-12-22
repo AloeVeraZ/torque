@@ -7,7 +7,8 @@
 // It writes the records Calibrate → Robot → Manual tuning → Chassis tuning keeps (ui/sim-chassis-cal.js):
 //   calibration.chassis.steer {at, zero:{encoder: volts}, straight:{servo: position}}, pods[module] {sense, servoSense,
 //   left, right, drive, enc, pid}, moves; and beside them pairing {at, pairs:{module:{encoder, moved, sure, g}}, problems}
-//   and swerveRun {at, sim, rows:{id:{state, text}}, lines} (what the last run did, for the list and Results).
+//   and swerveRun {at, sim, rows:{id:{state, text}}, lines} (what the last run did, for the list and Results). Both keep the
+//   drivetrain they were measured on.
 // Rows: pair (find each module's encoder), straight, directions, tune, wheels, together, results; rowsFor says which apply.
 (function(root){
   const req=f=>{try{return typeof require==='function'?require(f):null;}catch{return null;}};
@@ -161,7 +162,12 @@
       else{for(const l of on)link.send(l);await sleep(pl.seconds*1000);}
       for(const l of zero)link.send(l);await sleep(pl.settle*1000);read();off?.();samples.push(smp.result());}
     link.send('X');if(stopped())return null;const result=P.analyze(mods,pulses,samples,{config,spans});return {result,pairs:withSigns(result,pulses,samples,mods),pulses,samples};}
-  const api={diffPowers,backPower,commonOf,diffTicks,handTicks,diffAngle,diffShare,diffVerdict,DIFF_GENTLE,DIFF_MAX,servoTravel,measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
+  // The least power that turns each differential module one way: pulse(still, power) drives the ones not yet turned and answers
+  // those that did. At the most power one still stuck is tried once more (walkPowers). -> the modules that never turned.
+  async function diffStarts(mods,pulse,stopped){const starts=[];for(let u=.04;u<=DIFF_MAX+1e-9;u+=.02)starts.push(+u.toFixed(3));let left=mods.slice();
+    await (root.DeckChassisTeleop||req('./sim-chassis-teleop.js')).walkPowers(starts,async u=>{if(stopped())return;const went=await pulse(left,u);left=left.filter(m=>!went.includes(m));return !left.length||(u===starts.at(-1)?false:null);},{enough:0});
+    return left;}
+  const api={diffStarts,diffPowers,backPower,commonOf,diffTicks,handTicks,diffAngle,diffShare,diffVerdict,DIFF_GENTLE,DIFF_MAX,servoTravel,measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   // ================= the pane =================
@@ -177,8 +183,10 @@
     let run=null,asking=null,said='',saidBad=false,sim=null,simLinkNow=null,popup=null,shown=false,liveTimer=0,simStraight=null;
     const P=()=>pairingApi(),C=()=>CF(),proj=()=>host.project(),fb=()=>feedback(host.realProject?.()||proj());
     const rec=()=>{const p=run?.project||proj(),c=p.calibration||(p.calibration={});return c.chassis||(c.chassis={});},podRec=k=>{const r=rec();r.pods??={};return r.pods[k]??={};};
-    const kept=()=>rec().swerveRun||null,states=()=>run?.states||kept()?.rows||{};
-    const pairs=()=>rec().pairing?.pairs||null;
+    // What a run found counts only for the drivetrain it was found on; an older record that does not say counts.
+    const drivetrain=()=>(host.realProject?.()||proj()).robot?.drivetrain,fits=r=>r&&(!r.drivetrain||r.drivetrain===drivetrain())?r:null;
+    const kept=()=>fits(rec().swerveRun),states=()=>run?.states||kept()?.rows||{};
+    const pairing=()=>fits(rec().pairing),pairs=()=>pairing()?.pairs||null;
     // The link the run drives: the robot's Torque Debug, or the simulated pods when no robot is connected.
     // The simulated robot is wired as Setup says unless a test asks otherwise (__torqueSwerveSim: simPods' options, reversed).
     let simKey='';const link=()=>{if(!host.sim())return host.debug();const f=fb(),o=root.__torqueSwerveSim||{},key=JSON.stringify([f.modules,o]);if(simLinkNow&&key!==simKey&&!run){simLinkNow.end();simLinkNow=null;simStraight=null;}if(!simLinkNow){simKey=key;sim=P().simPods(f.modules,{sense:Object.fromEntries(f.modules.map(m=>[m.key,1])),...o});simLinkNow=simLink(sim,f,{reversed:o.reversed||{}});}return simLinkNow;};
@@ -190,7 +198,10 @@
     const say=t=>{said=t;saidBad=false;const el=box.querySelector('[data-swr-status]');if(el)el.textContent=t;};
     // A run ends when Stop is pressed, and on a robot when its readings stop (the hub's watchdog has stopped its outputs).
     // A robot plugged in or unplugged mid-run (simulation and the real robot swap) ends it too, so no answer lands on the other one.
-    const stopped=()=>{if(!run||run.stop)return true;const swapped=host.sim()!==run.sim;if(swapped||!host.sim()&&!host.debug()?.running?.()){run.stop=true;run.lost=swapped?'swap':true;send('X');if(asking){const a=asking;asking=null;a.res(null);}return true;}return false;};
+    const stopped=()=>{if(!run||run.stop)return true;const swapped=host.sim()!==run.sim;if(swapped||!host.sim()&&!host.debug()?.running?.()){run.stop=true;run.lost=swapped?'swap':true;send('X');if(asking){const a=asking;asking=null;a.res(null);}return true;}
+      // A motor the hub cut ends the step it happened in (start() says which), so its motion is never measured or asked about. M 0 lets the motor run again.
+      if(!run.cut&&(run.cut=host.sim()?'':host.debug().cutSince?.(run.from,motorNames())||'')){send('X');for(const n of motorNames())send(`M\t${n}\t0`);if(asking){const a=asking;asking=null;a.res(null);}}return !!run.cut;};
+    const motorNames=()=>fb().modules.flatMap(m=>[m.drive?.name,m.second?.name,m.steer?.kind==='motor'?m.steer.name:null]).filter(Boolean);
     // Re-sends a power every 100 ms for ms milliseconds (Torque Debug lets a power go after 300 ms), then 0.
     async function pulse(lines,ms,off){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){for(const l of lines)send(l);await sleep(80);}for(const l of off)send(l);}
     // Holds a coaxial module at an angle from straight with Torque Debug's loop (DeckChassisCal.steerLoop), or a position servo there.
@@ -207,7 +218,7 @@
     function answer(v){const a=asking;asking=null;a?.res(v);paint();}
     // ---- the steps ----
     async function stepPair(f){const mods=f.modules.filter(m=>m.encoder),got=await measurePairing(link(),f.modules,P(),{stopped,config:host.config?.()?.xml||null,rawPorts:!host.sim(),say:(i,n,m)=>say(`Turning ${modWords(m)} a little to see which encoder moves (${i} of ${n})…`)});
-      if(!got)return {state:'stopped'};const res=got.result,r=rec();r.pairing={at:new Date().toISOString(),pairs:got.pairs,problems:res.problems||[]};save();
+      if(!got)return {state:'stopped'};const res=got.result,r=rec();r.pairing={at:new Date().toISOString(),drivetrain:run.drivetrain,pairs:got.pairs,problems:res.problems||[]};save();
       const lost=mods.filter(m=>!r.pairing.pairs[m.key]?.encoder),bad=res.problems?.length||0;
       return {state:lost.length===mods.length?'failed':'done',text:lost.length?`No encoder moved with ${lost.map(m=>m.name.toLowerCase()).join(', ')}. The steps that steer ${lost.length>1?'those modules':'that module'} leave it out.`:bad?`Found every module’s encoder. ${bad} configuration problem${bad>1?'s':''} kept for the end.`:'Found every module’s encoder, as the configuration names them.'};}
     async function stepStraight(f){const mods=usableModules(f,pairs()),coax=mods.filter(m=>m.steer&&m.encoder),servos=mods.filter(m=>m.steer?.kind==='servo'),diffBare=mods.filter(m=>m.second&&!m.encoder),diffEnc=mods.filter(m=>m.second&&m.encoder);
@@ -313,8 +324,8 @@
       // The least power that turns each module from rest, each way: short pulses, a little more each time.
       say('Finding the power that starts each module turning…');
       const turned=(m,v0,v1)=>m.encoder?wrapDeg(angleNow(m,v1)-angleNow(m,v0)):diffAngle(commonOf(m,v1),commonOf(m,v0),run.diffTicks[m.key]);
-      for(const way of [1,-1]){let left=mods.slice();for(let u=.04;u<=DIFF_MAX+1e-9&&left.length;u+=.02){if(stopped())return {state:'stopped'};const v0=link().values()||{};await diffPulse(left,way*u,250);await sleep(250);const v1=link().values()||{};
-          const went=left.filter(m=>Math.abs(turned(m,v0,v1))>=1.5);for(const m of went)kS[m.key]=Math.max(kS[m.key]||0,+u.toFixed(3));left=left.filter(m=>!went.includes(m));}
+      for(const way of [1,-1]){const left=await diffStarts(mods,async(still,u)=>{const v0=link().values()||{};await diffPulse(still,way*u,250);await sleep(250);const v1=link().values()||{};
+          const went=still.filter(m=>Math.abs(turned(m,v0,v1))>=1.5);for(const m of went)kS[m.key]=Math.max(kS[m.key]||0,u);return went;},stopped);
         if(stopped())return {state:'stopped'};if(left.length)return fail(`${left.map(m=>m.name).join(', ')} did not turn at ${Math.round(DIFF_MAX*100)}% power. Check that the module turns freely, then run this again.`);}
       // With an encoder: the motors' common count against the encoder's angle, pulses each way.
       const enc=mods.filter(m=>m.encoder);if(enc.length){say('Measuring how far each module’s motors count as it turns…');const seen=Object.fromEntries(enc.map(m=>[m.key,[]]));
@@ -368,24 +379,27 @@
       await diffLoop(mods,zero,g,{ms:2500});send('X');return {state:'done',text:'Forward, backward, left and right all drive together.'};}
     const STEPS={pair:stepPair,straight:stepStraight,directions:stepDirections,tune:stepTune,wheels:stepWheels,together:stepTogether};
     // ---- running ----
-    function keep(){const r=rec();r.swerveRun={at:new Date().toISOString(),sim:host.sim(),rows:JSON.parse(JSON.stringify(run.states))};save();}
+    function keep(){const r=rec();r.swerveRun={at:new Date().toISOString(),sim:host.sim(),drivetrain:run.drivetrain,rows:JSON.parse(JSON.stringify(run.states))};save();}
     const save=()=>host.save();
     async function start(only=null){if(run)return;const f=fb();if(!f)return;popup=null;said='';saidBad=false;const rows=rowsFor(f),prev=kept()?.rows||{};
-      run={stop:false,only,states:only?{...prev}:{},servo:{},diffMoved:{},session:null,sim:host.sim(),project:proj()};if(!host.sim())host.needDebug?.(true);
+      // While a run is on, link() keeps its pods, so pods made for an earlier Setup are changed here.
+      if(host.sim())link();
+      run={stop:false,only,states:only?{...prev}:{},servo:{},diffMoved:{},session:null,sim:host.sim(),project:proj(),drivetrain:drivetrain()};if(!host.sim())host.needDebug?.(true);
       if(!host.sim()&&!host.debug()?.running?.()){run=null;saidBad=true;said='Torque Debug is not running on the robot yet. Wait until Calibrate says it is, then press it again.';return paint();}
       for(const row of rows)if(!only||row.id===only){if(row.skip)run.states[row.id]={state:'skipped',text:row.skip};else if(!only)delete run.states[row.id];}
       paint();
       try{for(const row of rows){if(run.stop)break;if(only&&row.id!==only)continue;if(row.skip||row.id==='results')continue;
           const why=blocked(row.id,run.states,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id),row.needs);if(why){run.states[row.id]={state:'blocked',text:why};if(only)break;continue;}
-          run.now=row.id;run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
+          run.now=row.id;run.from=performance.now();run.cut='';run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
+          stopped();if(run.cut)out={state:'failed',text:run.cut};
           run.states[row.id]=run.stop?{state:'stopped',text:run.lost==='swap'?(run.sim?'A robot was connected during the simulated run, so Torque stopped it. Press Run Chassis Tuning again.':'The robot was disconnected during the run, so Torque stopped.'):run.lost?'The robot stopped sending readings, so Torque stopped.':'Stopped.'}:out;keep();paint();}
         if(!run.stop&&!only)run.states.results={state:'done'};
-      }finally{send('X');const was=run;run=null;asking=null;if(was){if(was.stop)for(const [k,v] of Object.entries(was.states))if(v.state==='now')was.states[k]={state:'stopped',text:'Stopped.'};if(was.lost!=='swap'){const c=was.project.calibration??={};(c.chassis??={}).swerveRun={at:new Date().toISOString(),sim:was.sim,rows:was.states};save();}}
+      }finally{send('X');const was=run;run=null;asking=null;if(was){if(was.stop)for(const [k,v] of Object.entries(was.states))if(v.state==='now')was.states[k]={state:'stopped',text:'Stopped.'};if(was.lost!=='swap'){const c=was.project.calibration??={};(c.chassis??={}).swerveRun={at:new Date().toISOString(),sim:was.sim,drivetrain:was.drivetrain,rows:was.states};save();}}
         said='';paint();if(was&&!was.stop&&!only)endPopup();}}
     function stop(){if(!run)return;run.stop=true;send('X');host.stopTune?.();if(asking){const a=asking;asking=null;a.res(null);}paint();}
     // ---- the end pop-up: Torque found an error with your configuration ----
-    function endPopup(){const f=fb(),probs=configProblems(f,rec().pairing,host.readout?.());if(!probs.length||!dialog)return;
-      const cfg=host.config?.()||null,fixes=cfg?.xml?P().fixes(f.modules,{pairs:rec().pairing?.pairs||{},problems:rec().pairing?.problems||[]},cfg.xml):[],kind=f.family,name=P().configName(kind,new Date(),cfg?.names||[]);
+    function endPopup(){const f=fb(),probs=configProblems(f,pairing(),host.readout?.());if(!probs.length||!dialog)return;
+      const cfg=host.config?.()||null,fixes=cfg?.xml?P().fixes(f.modules,{pairs:pairs()||{},problems:pairing()?.problems||[]},cfg.xml):[],kind=f.family,name=P().configName(kind,new Date(),cfg?.names||[]);
       popup={probs,fixes,name,cfg};showPopup();}
     function showPopup(){if(!popup||!dialog)return;const {probs,fixes,name}=popup,can=fixes.length>0&&!!popup.cfg?.xml;
       dialog.innerHTML=`<form method="dialog"><h2 id="cal-swerve-config-title">Torque found an error with your configuration</h2><ul class="swr-problems">${probs.map(p=>`<li>${esc(p.text)}</li>`).join('')}</ul>
@@ -438,9 +452,9 @@
     let liveWas=null;
     function paint(){if(!box||!shown)return;const f=fb();if(!f){box.innerHTML='';return;}liveWas=notLive();const offline=host.sim(),rows=rowsFor(f),st=states();
       if(run&&run.rolling&&!run.rolled0)run.rolled0=simLinkNow?.rolled?.();if(run&&!run.rolling)run.rolled0=null;
-      const head=`<h2>Chassis tuning</h2>${offline?'<p class="hint" data-swr-sim>No robot is connected, so this runs on the simulated robot. Nothing it measures is saved as the real robot’s.</p>':'<p class="notice" data-swr-stand>Put the robot on a stand so its wheels are off the ground. Torque turns and spins every wheel, so keep hands clear and stay beside Stop.</p>'}`;
+      const head=`<h2>Chassis tuning</h2>${offline?'<p class="hint" data-swr-sim>No robot is connected, so this runs on the simulated robot. Nothing it measures is saved as the real robot’s.</p>':'<p class="notice" data-swr-stand>Put the robot on a stand so its wheels are off the ground. Torque turns and spins every wheel, so keep hands clear and stay beside Stop.</p>'+(host.debug()?.servoNote?.()||'')}`;
       const go=run?`<div class="button-row"><button type="button" class="primary" data-swr="stop">Stop</button></div>`:`<div class="button-row"><button type="button" class="primary" data-swr="start"${host.blocked?.()||notLive()?` disabled title="${esc(host.blocked?.()||notLive())}"`:''}>Run Chassis Tuning</button></div>`;
-      const results=!run&&st.results?.state==='done'?`<h3>Results</h3><ul class="fca-results" data-swr-results>${resultLines(f,rec(),st,{sim:offline}).map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:'';
+      const results=!run&&st.results?.state==='done'?`<h3>Results</h3><ul class="fca-results" data-swr-results>${resultLines(f,{...rec(),pairing:pairing()},st,{sim:offline}).map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:'';
       const html=`<h2>Chassis tuning</h2>${!run&&said?`<p class="notice${saidBad?' bad':''}" role="status" data-swr-said>${esc(said)}</p>`:''}${head.replace('<h2>Chassis tuning</h2>','')}${go}${askHtml(f)}${rowsHtml(f)}${results}${host.hasManual?.()===false?'':'<p class="hint">Manual tuning → Chassis tuning has these steps one at a time. <button type="button" class="text-button" data-swr="manual">Open it</button></p>'}`;
       if(box.dataset.html!==html){const focus=document.activeElement?.closest?.('[data-swr],[data-swr-answer],[data-swr-rerun],[data-swr-nudge],[data-swr-mark]'),key=focus?[...focus.attributes].filter(a=>a.name.startsWith('data-swr')).map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join(''):'';box.dataset.html=html;box.innerHTML=html;if(key)box.querySelector(key)?.focus({preventScroll:true});}
       livePaint();}

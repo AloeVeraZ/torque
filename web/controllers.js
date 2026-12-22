@@ -6,13 +6,14 @@ import {KeybindStore} from '../src/keybinds.cjs';
 import {deadzone} from '../ui/controller-calibration.js';
 
 // robot(): true while Drive shows an open robot. Only then can its Driver Station (station below) get live gamepads.
-export function controllers({read,write,download,practice,robot=()=>false}) {
+// preview(): true while Export → TeleOp → Controls shows, whose picture the keyboard moves too.
+export function controllers({read,write,download,practice,robot=()=>false,preview=()=>false}) {
   const keys=window.DeckKeyboard;
   const canPoll=capability('gamepad').available;
   const zones=Object.assign(Object.create(null),read('zones',{}));
   const hub=new ControllerHub({preferred:read('preferred',[]),persist:p=>write('preferred',p),zoneFor:id=>zones[id]||0});
   const profiles=new KeybindStore({storage:{read:()=>read('profiles',{}),write:data=>write('profiles',data)}}).load();
-  let slot=read('keyboard',0), listening=false, last='', lastPoll=0, lastInput='', input=null, wasRobot=false;
+  let slot=read('keyboard',0), listening=false, last='', lastPoll=0, lastInput='', input=null, wasRobot=false, wasPreview=false;
   const keyboard=new KeyboardInput({used:()=>keys.usedOf(profiles.keys(slot||1))});
   const handlers=new Set(), inputFns=new Set(), captureFns=new Set();
   const typing=()=>document.activeElement?.matches('input,textarea,select,[contenteditable=true]');
@@ -29,11 +30,15 @@ export function controllers({read,write,download,practice,robot=()=>false}) {
   document.addEventListener('close',release,true);
   for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
     if(!slot||listening||event.isComposing)return;
+    // macOS sends no key-up for a key let go while Cmd is down, so Cmd lets go of them all (web/station-host.js does the same in Drive).
+    if(event.key==='Meta'&&type==='keydown'){keyboard.release();return;}
     if(type==='keydown'){
-      const testing=event.target.closest('#controller-dialog[data-source="keyboard"]:not([data-editing])');
-      if(typing()||document.hidden||!document.hasFocus()||(!testing&&(dialog()||slot!==1||!practice()||!driving)))return;
+      const testing=event.target.closest('#controller-dialog[data-source="keyboard"]:not([data-editing])'),showing=!testing&&!dialog()&&preview();
+      if(typing()||document.hidden||!document.hasFocus()||(!testing&&!showing&&(dialog()||slot!==1||!practice()||!driving)))return;
       // A bound Space or Enter must not also click Run. Leave Tab for focus navigation.
       if(event.key==='Tab')return;
+      // Beside Export's picture they still press the button that has focus.
+      if(showing&&(event.key===' '||event.key==='Enter')&&event.target.closest('button,a,summary'))return;
       if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&keyboard.used().has(keys.code(event)))event.preventDefault();
       // A key held while typing or before TeleOp started needs a fresh press.
       if(event.repeat)return;
@@ -69,7 +74,7 @@ export function controllers({read,write,download,practice,robot=()=>false}) {
     if(time-lastPoll<30)return;
     lastPoll=time;
     // A key held while Drive's robot comes or goes needs a fresh press, so it cannot carry into a robot or out of one.
-    const r=!!robot();if(r!==wasRobot){wasRobot=r;keyboard.release();}
+    const r=!!robot(),v=!!preview();if(r!==wasRobot||v!==wasPreview){wasRobot=r;wasPreview=v;keyboard.release();}
     const info=state(), stamp=JSON.stringify(info);
     if(stamp!==last){last=stamp;for(const fn of handlers)fn(info);}
     input=inputOf(info);const routing=JSON.stringify({...input,at:0});
@@ -96,6 +101,8 @@ export function controllers({read,write,download,practice,robot=()=>false}) {
         keyboard.key({type:type==='keydown'?'keyDown':'keyUp',code:String(code||''),key:String(key||''),control:!!ctrl,meta:!!meta,alt:!!alt,isAutoRepeat:!!repeat});
       },
       release:()=>{keyboard.release();},
+      // Drive moving to another connection (web/unplug.js): what is held now does nothing until let go, as blockHeldControllers in src/main.cjs.
+      block(){keyboard.release();for(const p of state().slots)if(p)hub.blocked.add(p.index+':'+p.id);input=inputOf(state());},
       capture
     },
     controllerInfo:async()=>state(),

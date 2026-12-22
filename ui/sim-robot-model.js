@@ -48,7 +48,14 @@
     if(m.part?.length===m.positions.length/3&&m.tree?.nodes)g.setAttribute('_part',new T.BufferAttribute(m.part,1));if(m.tree?.nodes)g.userData.parts=m.tree;
     if(m.normals&&m.normals.some(v=>v!==0))g.setAttribute('normal',new T.BufferAttribute(m.normals,3));else g.computeVertexNormals();return g;
   }
+  // A loader's own error is about its code, not the file, so a student gets what to do instead.
+  const EMBED='Use a GLB or glTF with its textures and buffers embedded.';
   async function parseMesh(format,bytes){
+    three();
+    try{const mesh=await loadMesh(format,bytes);if(mesh)return mesh;}catch(e){if(String(e?.message).includes(EMBED))throw e;}
+    throw Error('Torque could not read that file. It may be damaged or incomplete. Export it again from your CAD as STEP or GLB.');
+  }
+  async function loadMesh(format,bytes){
     const L=three(),buffer=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
     if(format==='stl')return new L.THREE.Mesh(new L.STLLoader().parse(buffer),new L.THREE.MeshStandardMaterial({color:0x9aa4b2}));
     if(format==='obj')return new L.OBJLoader().parse(new TextDecoder().decode(buffer));
@@ -60,7 +67,7 @@
       manager.setURLModifier(url=>{
         if(/^data:(?:application\/(?:octet-stream|gltf-buffer)|image\/(?:png|jpeg|webp|avif|ktx2));base64,/i.test(url)||
           url.startsWith('blob:'+location.origin+'/'))return url;
-        throw Error('Use a GLB or glTF with its textures and buffers embedded.');
+        throw Error(EMBED);
       });
     }
     const loader=new L.GLTFLoader(manager);loader.setMeshoptDecoder(L.MeshoptDecoder);

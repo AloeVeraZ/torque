@@ -2,8 +2,11 @@
 // Storage is provided by the desktop or browser library.
 function normalizeUrl(value){
   if(typeof value!=='string'||!value.trim()||value.length>2048)throw Error('Enter the robot IP address or URL.');
-  const raw=value.trim(),u=new URL(raw.includes('://')?raw:`http://${raw}`);
+  const raw=value.trim(),wrong=()=>Error('Enter the robot address, such as 192.168.43.1.');let u;
+  try{u=new URL(raw.includes('://')?raw:`http://${raw}`);}catch{throw wrong();}
   if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('Use an HTTP or HTTPS address. Enter passwords in the sign-in prompt.');
+  // URL turns 192.168.1 into 192.168.0.1 and reads 043 as octal: an IP address that is not what was typed is a slip.
+  if(/^\d+(\.\d+){3}$/.test(u.hostname)&&raw.replace(/^.*?:\/\//,'').split(/[/\\?#:]/)[0]!==u.hostname)throw wrong();
   return u.href;
 }
 function cleanSsid(value){const s=String(value||'').trim();if(new TextEncoder().encode(s).length>32||/[\r\n\0]/.test(s))throw Error('Wi-Fi names must be at most 32 bytes.');return s;}
@@ -13,8 +16,10 @@ class RobotAddresses {
   find(id){return this.data.robots.find(p=>p.id===id);}
   get(id){const p=this.find(id);if(!p)throw Error('Saved robot was not found.');return p;}
   upsert(input,{opened=false,connected=false,title=''}={}){
-    const url=normalizeUrl(input.url),ssid=cleanSsid(input.ssid),typed=String(input.name||'').trim().slice(0,90);
+    const url=normalizeUrl(input.url),ssid=cleanSsid(input.ssid);
     const old=input.id?this.get(input.id):this.data.robots.find(p=>p.url===url&&p.ssid===ssid);
+    // An address typed again with no name keeps the name the student gave it; only an edit of that robot clears it.
+    const typed=String(input.name||'').trim().slice(0,90)||(!input.id&&old?.autoName===false?old.name:'');
     // A typed name always wins over the website title; echoing back an automatic name keeps it automatic.
     const explicit=!!typed&&!(old?.autoName&&typed===old.name),kind=['web','ftc'].includes(input.kind)?input.kind:input.kind==='auto'?undefined:old?.url===url?old.kind:undefined;
     const controllerCount=input.controllerCount===undefined?old?.controllerCount||1:Number(input.controllerCount);if(![1,2].includes(controllerCount))throw Error('Choose one or two controllers.');

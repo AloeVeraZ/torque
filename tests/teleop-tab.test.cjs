@@ -92,6 +92,20 @@ test('everything Calibrate measured is one class that builds as it is: the chass
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-cal-'));try{fs.writeFileSync(path.join(dir,'TorqueCalibration.java'),code);try{execFileSync(javac,['-nowarn','-proc:none','-d',path.join(dir,'out'),path.join(dir,'TorqueCalibration.java')],{stdio:'pipe'});}catch(e){assert.fail('it does not compile: '+String(e.stderr||e.message).slice(0,500));}}finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+test('any name a student types gives a calibration class that builds, each constant in it once',t=>{
+  const rec=positions=>({transform:{cpr:537.7,ratio:1,unit:'mm',sign:1,offset:0},range:{lo:0,hi:600},...(positions?{positions}:{})});
+  const more=TU.constantLines([['4 bar',rec()],['Lift',rec({min:1,Max:2,'2 min':3})],['Lift',rec()],['升降',rec()],['爪子',rec()],['a\\u000a}\nb',rec()]].map(([name,rec])=>({name,template:'T1',rec})),
+    {lens:{'Cam 1':{'640x480':{fx:1,fy:1,cx:1,cy:1}},'Cam-1':{'640x480':{fx:2,fy:2,cx:2,cy:2}}}});
+  const names=['左前','右前','0','front left'],robot={robot:{drivetrain:'mecanum',devices:Object.fromEntries(['frontLeft','frontRight','backLeft','backRight'].map((k,i)=>[k,{name:names[i]}]))},sensors:{localization:'encoders'}};
+  const code=K.codeOf({ch:K.chassisOf(robot,C),rec:{},config:'a\\u000a\nb',more});
+  const consts=[...code.matchAll(/^    public static final \w+ .*$/gm)].flatMap(([l])=>[...l.split(' // ')[0].matchAll(/(\w+)(?= = )/g)].map(m=>m[1]));
+  assert.equal(new Set(consts).size,consts.length,'no constant twice');assert.ok(consts.every(c=>/^[A-Z]/.test(c)),consts.find(c=>!/^[A-Z]/.test(c)));
+  for(const want of ['M_4_BAR_MIN','LIFT_MIN','LIFT_MAX','LIFT_MIN_2','LIFT_2_COUNTS_PER_UNIT','MECHANISM_MIN','MECHANISM_2_MIN','DEVICE_REVERSED','DEVICE_2_REVERSED','M_0_REVERSED','LENS_CAM_1_640X480_2_FX'])assert.ok(consts.includes(want),want);
+  assert.match(code,/\/\/ 右前:\n    public static final boolean DEVICE_2_REVERSED/,'whose it is');assert.doesNotMatch(code,/\\u/);
+  const javac=path.join(__dirname,'../sim-runtime/java/bin',process.platform==='win32'?'javac.exe':'javac');if(!fs.existsSync(javac))return t.diagnostic('the simulator’s JDK is not built here: not compiled');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-cal-'));try{fs.writeFileSync(path.join(dir,'TorqueCalibration.java'),code);execFileSync(javac,['-encoding','UTF-8','-nowarn','-proc:none','-d',path.join(dir,'out'),path.join(dir,'TorqueCalibration.java')],{stdio:'pipe'});}finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('each mechanism in Setup gets buttons nothing else has, starting as what it is',()=>{
   const m=T.mechMap(MECHS,{},{pad:'gamepad1',map:{spin:'bumpers',lock:'x'},swerve:true});
   // An intake runs while held, and backwards; a flywheel is switched on and off; a lift goes up and down; a servo flips.
@@ -293,6 +307,18 @@ test('Autonomous sends what Simulate has, under the name the team gives it',asyn
   routePick.value='f';await routePick.onchange();await wait();assert.equal(active,'f');assert.equal(routePick.disabled,false);assert.match(box.innerHTML,/<b>Final<\/b>/);
 });
 
+test('the name pop-up refuses a name something else on the robot has, and typing clears that',async()=>{
+  let name='',click;const input={value:'',said:'',setCustomValidity(t){this.said=t;},focus(){},select(){}},go={textContent:''},dialog={querySelector:q=>q==='input'?input:go,showModal(){}};
+  const box={innerHTML:'',addEventListener(k,fn){if(k==='click')click=fn;},querySelector:q=>q==='dialog.at-name'?dialog:null};
+  A.create({box,route:()=>({name:'R copy',paths:1,actions:0,seconds:null,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>name,set:v=>{name=v;}},taken:n=>n==='My auto'?'The route “R” already has this name. Type a different one.':'',
+    code:async()=>null,send:async()=>'',sent:{get:()=>null,set(){}},connected:()=>null,busy:()=>'',toRun(){},saveFile:async()=>null,copy:async()=>{}}).refresh();
+  click({target:{closest:()=>({dataset:{at:'rename'}})}});assert.equal(input.said,'');
+  input.value=' My  auto ';go.onclick();assert.match(input.said,/route “R” already has this name/);input.oninput();assert.equal(input.said,'');
+  input.value='Red side';go.onclick();assert.equal(input.said,'');dialog.returnValue='go';dialog.onclose();assert.equal(name,'Red side');
+  // Cancel is a submit button too: it must close the pop-up whatever is typed.
+  assert.match(box.innerHTML,/value="no" formnovalidate/);
+});
+
 test('why Autonomous’ Send to robot is off is the full-size block above its card, once, and not a hover tip only',async()=>{
   let code=null,busy='',stamp=1;const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},wait=()=>new Promise(r=>setTimeout(r,20)),block=s=>`<div class="notice warn cal-wait"><p>${s}</p></div><section class="cal-card rt-card at-card">`;
   const ui=A.create({box,route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>code,send:async()=>'',sent:{get:()=>null,set(){}},connected:()=>true,busy:()=>busy,toRun(){},saveFile:async()=>null,copy:async()=>{}});
@@ -361,7 +387,7 @@ test('how a robot can follow its route comes from what Calibrate checked, never 
 });
 
 test('checked wheels are enough on MotionModule; a Control Hub with a heading sensor also requires its turn tune',()=>{
-  const ui={document:{},performance,DeckLinks:require('../ui/sim-links.js'),DeckHardware:require('../ui/sim-hardware.js'),DeckChassisTeleop:T};
+  const ui={document:{},performance,DeckLinks:require('../ui/sim-links.js'),DeckHardware:require('../ui/sim-hardware.js'),DeckChassisTeleop:T,DeckTune:TU};
   require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname,'../ui/sim-chassis-cal.js'),'utf8'),ui);
   for(const [kind,module,required] of [['mecanum',false,true],['mecanum',true,false],['kiwiSwerve',false,false]]){
     const project={robot:{drivetrain:kind},calibration:{chassis:{}}},ch=K.chassisOf(project,C),rec=project.calibration.chassis;
@@ -386,6 +412,20 @@ test('the TeleOp goes under the name the team gives it: kept with the choices, c
 });
 
 // On the website an FTC robot sends as on the desktop; only a MotionModule there is save-only (ui/simulation.js webSaveOnly).
+test('a send asks before it replaces a changed file, never asks when sent by itself, and says when new code is left unbuilt',async()=>{
+  const page=fs.readFileSync(path.join(__dirname,'../ui/simulation.js'),'utf8'),code=/const sendSources=[\s\S]*?(?=\n  const askReplace=)/.exec(page)[0];
+  const calls=[];let answers=[],asked=0,yes=false;
+  const send=new Function('setupConn','project','api','askReplace','calTargetKey',code+'\nreturn sendSources;')({host:'usb',serial:'S'},{controller:'ftc'},
+    {robotLink:async(_,d)=>{calls.push(d);const a=answers.shift();if(a instanceof Error)throw a;return a;}},async()=>{asked++;return yes;},()=>'hub');
+  const changed={built:false,written:[],changed:[{file:'team/A.java',sum:'1:a',text:'mine'}]},files={'team/A.java':'new'};
+  answers=[changed];await assert.rejects(send(files,true),e=>/stopped sending by itself\. Press Send to robot/.test(e.message)&&!e.written);assert.equal(asked,0);
+  answers=[changed];await assert.rejects(send(files),/^Error: You kept the A\.java on the robot\.$/);assert.equal(calls.length,2);
+  yes=true;answers=[changed,{built:true}];assert.equal((await send(files)).built,true);assert.deepEqual(calls.at(-1).replace,{'team/A.java':'1:a'});
+  answers=[{built:false,written:['A.java'],problem:'Why.'}];await assert.rejects(send(files),/^Error: The new code is saved on the robot but it is not built, so do not run it yet\. Send again once this is fixed\. Why\.$/);
+  answers=[Object.assign(Error('Unplugged.'),{written:['A.java']})];await assert.rejects(send(files),/saved on the robot but it is not built.*Unplugged\.$/);
+  answers=[Object.assign(Error('Unplugged.'),{written:['A.java'],partly:true})];await assert.rejects(send(files),/may be only partly saved on the robot, and it is not built, .*Unplugged\.$/,'stopped during a save');
+  answers=[{built:false,written:[],problem:'Why.'}];await assert.rejects(send(files),/^Error: Why\.$/,'put back: nothing of it is there');
+});
 test('Export’s tabs follow the save-only flag as it changes, so the website sends to a Control Hub',async()=>{
   let saveOnly=false;const box=()=>({innerHTML:'',addEventListener(){},querySelector(){return null;}});
   const t={box:box(),filesBox:box(),get web(){return saveOnly;},T,chassis:()=>({...KINDS.mecanum,...common}),map:()=>T.mapOf({}),setMap(){},swerve:()=>false,mechs:()=>[],

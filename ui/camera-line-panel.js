@@ -157,11 +157,13 @@
       if(!visible||view==='setup'||checkTool)return;
       const el=name=>box.querySelector('[data-lane-'+name+']'),start=box.querySelector('[data-lane-act="start"]'),score=box.querySelector('[data-lane-act="score"]');
       let why='',plan,example=false;
-      const ref=reference(),pose=camera.linePose();
+      const ref=reference(),pose=camera.linePose(),lost=mode==='live'&&!trial&&camera.cameraProblem?.();
       try{
         checkInputs();
         plan=trial?.plan||lanes(guided()&&!pose?{x:72,y:72,heading:0}:pose);
         example=guided()&&!pose;
+        // Try again is on Setup's camera page, not here.
+        if(lost)throw Error(lost.replace('then press Try again','then press Open setup and Try again'));
         if(!ref)throw Error(camera.setupProgress?.()?.demo?'Setup uses a simulated field. Choose Simulate to try the sequence. To calibrate the robot, use a real camera.':'For a measured run, finish Setup with a field camera and the robot’s roof tag.');
         if(mode==='recording'){
           if(!R().available(field(),host.fieldKey()))throw Error('Record a tracked run in Watch first.');
@@ -186,7 +188,7 @@
       el('ready').textContent=why||(mode==='recording'?'Ready to score the selected time interval.':detail+' at '+Math.round(settings.power*100)+'% power, '+settings.repeats+' round trip'+(settings.repeats===1?'':'s')+' per lane. Torque Debug drives. The camera measures.');
       if(start)start.disabled=!!why||!!trial;
       if(score)score.disabled=!!why||!!trial;
-      const setupButton=box.querySelector('[data-lane-act="setup"]');setupButton.hidden=!!trial||!!ref||camera.setupProgress?.()?.complete===true;
+      const setupButton=box.querySelector('[data-lane-act="setup"]');setupButton.hidden=!!trial||!lost&&(!!ref||camera.setupProgress?.()?.complete===true);
       const stopButton=box.querySelector('[data-lane-act="stop"]');if(stopButton)stopButton.hidden=!trial;
       for(const x of box.querySelectorAll('input,select,button[data-lane-act]:not([data-lane-act="stop"]):not([data-lane-act="start"]):not([data-lane-act="score"])'))x.disabled=!!trial;
       const video=box.querySelector('[data-lane-video]');

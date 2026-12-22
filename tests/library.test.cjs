@@ -10,6 +10,9 @@ test('saved robots default to one controller and remember an explicit second con
 test('IP, hostname, port, path, and query normalize; non-web URLs and credentials are refused',()=>{
   assert.equal(normalizeUrl('192.168.4.1'),'http://192.168.4.1/');assert.equal(normalizeUrl('robot.local:8080/drive?mode=teleop'),'http://robot.local:8080/drive?mode=teleop');
   for(const s of ['file:///etc/passwd','javascript:alert(1)','http://user:secret@robot.local',''])assert.throws(()=>normalizeUrl(s));
+  // A slip says what to type, and is never quietly turned into another address.
+  for(const s of ['999.1.1.1','192.168.1.300','192.168.43.1:99999','192.168.1','http://192.168.1:8080/x','192.168.043.1','1234','hello world'])assert.throws(()=>normalizeUrl(s),{message:'Enter the robot address, such as 192.168.43.1.'},s);
+  for(const s of ['http://192.168.43.1/','http://10.0.0.5:8080/a?b=1#c','http://[::1]:8080/','http://usb.control-hub/','http://bot.local/'])assert.equal(normalizeUrl(s),s,'a saved address still opens');
 });
 test('a robot persists with network association, inferred title, and last-used address',t=>{
   const file=setup(t),lib=new Library(file);const p=lib.upsert({url:'robot.local',ssid:'Robot WiFi'},{opened:true,title:'My robot dashboard'});const copy=new Library(file);assert.equal(copy.get(p.id).name,'My robot dashboard');assert.equal(copy.get(p.id).ssid,'Robot WiFi');assert.equal(copy.data.lastId,p.id);assert.ok(copy.get(p.id).lastOpened>0);
@@ -32,13 +35,14 @@ test('passwords are not saved as robot data',t=>{
   const file=setup(t),lib=new Library(file);lib.upsert({name:'Robot',ssid:'Home',url:'robot.local',password:'do-not-store-this'});assert.ok(!fs.readFileSync(file,'utf8').includes('do-not-store-this'));
 });
 test('version-one custom profiles migrate into generic saved websites',t=>{
-  const file=setup(t);fs.writeFileSync(file,JSON.stringify({addresses:{pushbot:['http://pushbot.local']},custom:[{name:'Custom',ssid:'Home',addresses:['robot.local:8080']}]}));const lib=new Library(file);assert.equal(lib.list().length,2);assert.ok(lib.list().some(r=>r.name==='Custom'));assert.equal(JSON.parse(fs.readFileSync(file)).version,2);
+  const file=setup(t);fs.writeFileSync(file,JSON.stringify({addresses:{pushbot:['http://pushbot.local']},custom:[{name:'Custom',ssid:'Home',addresses:['robot.local:8080']},{name:'Short',addresses:['192.168.1']},{name:'Slip',addresses:['999.1.1.1']}]}));const lib=new Library(file);assert.deepEqual(lib.list().map(r=>r.name),['Custom','PushBot','Short']);assert.equal(lib.list()[2].url,'http://192.168.0.1/');assert.ok(lib.list().some(r=>r.name==='Custom'));assert.equal(JSON.parse(fs.readFileSync(file)).version,2);
 });
 test('a typed name overrides the website title on every reopen; clearing it returns to the title',t=>{
   const lib=new Library(setup(t)),auto=lib.upsert({url:'robot.local',ssid:'Home'},{opened:true,title:'Dashboard v1'});
   assert.equal(lib.upsert({...auto},{opened:true,title:'Dashboard v2'}).name,'Dashboard v2');
   const named=lib.upsert({id:auto.id,url:'robot.local',name:'Big Zippy',ssid:'Home'});assert.equal(named.autoName,false);
-  assert.equal(lib.upsert({...named},{opened:true,title:'Dashboard v3'}).name,'Big Zippy');lib.updateTitle(named.id,'Login');assert.equal(lib.get(named.id).name,'Big Zippy');
+  assert.equal(lib.upsert({...named},{opened:true,title:'Dashboard v3'}).name,'Big Zippy');
+  const again=lib.upsert({url:'robot.local',name:'',ssid:'Home'},{opened:true,title:'Dashboard v3'});assert.deepEqual([again.id,again.name,again.autoName],[named.id,'Big Zippy',false],'its address typed with no name keeps the one it has');lib.updateTitle(named.id,'Login');assert.equal(lib.get(named.id).name,'Big Zippy');
   assert.equal(lib.upsert({id:named.id,url:'robot.local',name:'',ssid:'Home'},{opened:true,title:'Dashboard v4'}).name,'Dashboard v4');
 });
 test('the robot type is remembered for its address and reset when the address changes',t=>{

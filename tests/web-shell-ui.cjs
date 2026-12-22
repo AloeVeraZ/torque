@@ -51,8 +51,16 @@ fs.mkdirSync(results,{recursive:true});
     await click('#other-connection');await click('#robot-url');
     await click('#touch-keyboard [aria-label=a]');await click('#touch-keyboard [aria-label=Done]');
     assert.equal(await p.inputValue('#robot-url'),'a');
-    await p.fill('#robot-url','');await click('#open-robot');await visible('#robot-form-error');
-    await click('#cancel-robot-edit');await menu('menu-keyboard');await click('#menu-settings');
+    await click('#robot-kind-other');await p.fill('#robot-url','');await click('#open-robot');await visible('#robot-form-error');
+    await click('#cancel-robot-edit');
+    // The Virtual keyboard in a number box: a point and a minus sign stay while the number is half typed, and Done tells the page once.
+    await click('#simulate-tab');await click('#sim-tab-run');await p.getByRole('button',{name:'TeleOp',exact:true}).click();await p.getByText('TeleOp period').click();
+    const seconds=p.locator('#sim-teleop-seconds'),press=async(...names)=>{for(const name of names)await p.locator('#touch-keyboard').getByRole('button',{name,exact:true}).click();};
+    await seconds.evaluate(box=>{window.told=[];box.addEventListener('change',()=>window.told.push(box.value));});await seconds.click();
+    await press('Backspace','Backspace','Backspace','Backspace','Symbols','-','ABC','5');assert.equal(await seconds.inputValue(),'-5');
+    await press('Backspace','Backspace','1','2','.','5');assert.equal(await seconds.inputValue(),'12.5');
+    await press('Done');assert.deepEqual(await p.evaluate(()=>window.told),['12.5']);await click('#drive-tab');
+    await menu('menu-keyboard');await click('#menu-settings');
     await settings('appearance');await click('#mode-pick [data-mode=dark]');
     await click('#colours-app [data-id=purple]');await click('#themes-app [data-id=dev]');
     await click('#themes-app [data-id=torque]');await click('#colours-app [data-id=add]');
@@ -98,19 +106,54 @@ fs.mkdirSync(results,{recursive:true});
     for(let i=1;i<=6;i++){
       // A station left open on the last robot hides Drive's connect panel: close it first.
       if(await p.locator('#close-page').isVisible())await click('#close-page');
-      await click('#other-connection');await p.fill('#robot-url','practice'+i+'.invalid');await click('#open-robot');
+      await click('#other-connection');await click('#robot-kind-other');await p.fill('#robot-url','practice'+i+'.invalid');await click('#open-robot');
       await p.locator('#robot-options').waitFor({state:'hidden'});
     }
     assert.deepEqual(await p.locator('#recent-robots strong').allTextContents(),[6,5,4,3,2].map(i=>'practice'+i+'.invalid'));
     assert.equal(await p.locator('#recent-robots small').count(),0);
     await click('#manage-robots');await p.fill('#library-search','practice1');await until('#robot-list','practice1.invalid');
     assert.equal(await p.locator('#robot-list article').count(),1);
-    await p.fill('#library-search','');await click('#drive-tab');
+    await p.fill('#library-search','');
+    // Two robots named after the same Wi-Fi are told apart by their addresses, in Drive and under the Wi-Fi button.
+    for(const at of ['10.0.0.10','10.0.0.11']){
+      await click('#add-saved-robot');await click('#robot-kind-other');await p.fill('#robot-url',at);await p.fill('#web-robot-ssid','LAB');await click('#save-robot');
+      await p.locator('#robot-options').waitFor({state:'hidden'});
+      await p.locator('#robot-list article').filter({hasText:at}).getByRole('button',{name:'Connect'}).click();
+      await p.waitForFunction(at=>[...document.querySelectorAll('#recent-robots small')].some(s=>s.textContent===at),at);
+    }
+    await click('#drive-tab');
+    assert.deepEqual(await p.locator('#recent-robots button').evaluateAll(all=>all.slice(0,2).map(b=>[b.querySelector('strong').textContent,b.querySelector('small')?.textContent])),[['LAB','10.0.0.11'],['LAB','10.0.0.10']]);
+    await click('#network-chip');assert.deepEqual((await p.locator('#web-network-robot option').allTextContents()).sort(),['LAB · 10.0.0.10','LAB · 10.0.0.11']);await p.keyboard.press('Escape');
+    // Cancel and Escape in Connect by address stop the attempt: the form opened again works, keeps what is typed and stays open.
+    await ctx.route(/^http:\/\/10\.0\.0\.(50|99):8080\//,()=>{});// robots that never answer
+    const tryRobot=async at=>{await click('#other-connection');assert.ok(await p.locator('#open-robot').isEnabled(),'the form opens ready');
+      await p.fill('#robot-url',at);await click('#open-robot');await p.waitForFunction(()=>!document.querySelector('#drive-view').hidden);};
+    const noRobot=async()=>{await visible('#other-connection');assert.ok(await p.locator('#drive-view').isHidden(),'Drive shows neither the cancelled robot nor its error');};
+    await tryRobot('10.0.0.99');await click('#cancel-robot-edit');await noRobot();
+    await tryRobot('10.0.0.50');await p.waitForTimeout(3500);// the first attempt has ended, the second still waits
+    assert.ok(await p.locator('#open-robot').isDisabled(),'the first attempt does not free the second one’s button');
+    await p.keyboard.press('Escape');await noRobot();
+    await click('#other-connection');await p.fill('#robot-url','10.0.0.51');await p.waitForTimeout(7000);
+    assert.deepEqual(await p.evaluate(()=>[document.querySelector('#robot-options').open,document.querySelector('#robot-url').value,document.querySelector('#open-robot').disabled,document.querySelector('#robot-form-error').hidden]),[true,'10.0.0.51',false,true]);
+    // Cancelled before Drive even starts loading, a robot still never opens, in a tab or in Drive, and is not saved.
+    await ctx.route(/^http:\/\/10\.0\.0\.52:8080\//,()=>{});await click('#robot-kind-other');await p.fill('#robot-url','10.0.0.52');
+    const tabs=ctx.pages().length;await click('#open-robot');await click('#cancel-robot-edit');await p.waitForTimeout(3000);await noRobot();
+    assert.deepEqual([ctx.pages().length,await p.evaluate(()=>state.robots.some(r=>r.url.includes('10.0.0.52')))],[tabs,false]);
+    // A robot Drive couldn't reach is not open: once its address is corrected, its button tries the new one.
+    await ctx.route(/^http:\/\/10\.0\.0\.(53|54):8080\//,r=>r.abort());
+    await click('#manage-robots');await click('#add-saved-robot');await p.fill('#robot-url','10.0.0.53');await p.fill('#robot-name','Moved bot');await click('#save-robot');
+    const moved=p.locator('#robot-list article').filter({hasText:'Moved bot'}),connect=moved.getByRole('button',{name:'Connect',exact:true});
+    await connect.click();await until('#page-status-message','10.0.0.53');await p.locator('#retry').waitFor();await p.evaluate(()=>showRobotLibrary());
+    await moved.getByRole('button',{name:'Edit'}).click();await p.fill('#robot-url','10.0.0.54');await click('#save-robot');
+    await connect.click();await until('#page-status-message','could not reach the robot at 10.0.0.54');
+    await p.evaluate(()=>showRobotLibrary());await moved.getByRole('button',{name:'Delete'}).click();await click('#drive-tab');await noRobot();
+    await click('#other-connection');
+    // A slip in the address says what to type, never the browser's own words.
+    await p.fill('#robot-url','192.168.1');await click('#open-robot');await until('#robot-form-error','Enter the robot address, such as 192.168.43.1.');
+    await click('#cancel-robot-edit');await noRobot();
     await menu('bug-quick');await p.fill('#bug-title','Test report');await p.fill('#bug-body','Details');
     await p.setInputFiles('#bug-file',path.resolve(__dirname,'../ui/icon.png'));await visible('#bug-images img');
-    const [download]=await Promise.all([p.waitForEvent('download'),click('#bug-send')]);
-    const report=JSON.parse(fs.readFileSync(await download.path(),'utf8'));
-    assert.equal(report.title,'Test report');assert.equal(report.images.length,1);await click('#bug-cancel');
+    await click('#bug-send');await until('#bug-status','open in a new tab');await click('#bug-cancel');
     await click('#more');
     await visible('#menu');
     assert.ok(await p.getByRole('menuitem',{name:/updates/i}).isHidden());

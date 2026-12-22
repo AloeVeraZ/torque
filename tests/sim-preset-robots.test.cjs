@@ -53,8 +53,8 @@ test('a fixed shooter aimed at the other cell faces that cell, not the start cel
   near([c.turn,d.turn],[bearing(pins[0],start)-180,bearing(pins[1],other)+180],.01,'back to the cell');
 });
 
-for(const id of IDS)test(`${id}: its demo route runs headlessly inside the 30 s period, touching no zone and ending at its last pin`,async t=>{
-  const {SimEngine}=require('../src/sim-engine.cjs'),s=PR.apply(id,T.setup(),C),l={...PR.layout(id),id:'demo'},e=new SimEngine({workDir:fs.mkdtempSync(path.join(os.tmpdir(),'deck-preset-')),now:()=>0,emit:()=>{}});
+for(const id of IDS)for(const [key,shipped] of [['demo',PR.layout(id)],...PR.more(id).map(r=>[r.key,r.layout])])test(`${id}: its ${key} route plans clear and runs headlessly inside the 30 s period, touching no zone and ending at its last pin`,async t=>{
+  const {SimEngine}=require('../src/sim-engine.cjs'),s=PR.apply(id,T.setup(),C),l={...shipped,id:'demo'},e=new SimEngine({workDir:fs.mkdtempSync(path.join(os.tmpdir(),'deck-preset-')),now:()=>0,emit:()=>{}});
   try{
     const info=await e.load({mechanisms:s.mechanisms,alliance:l.alliance,field:l.field,width:l.width,height:l.height,elements:true,start:l.start,zones:l.zones,robot:s.robot,controller:s.controller,sensors:s.sensors,timing:{...s.timing,power:1},tuning:s.tuning,kinematics:s.kinematics});
     const route=DS.planRoute({...s,layouts:[l],active:l.id},l,info);assert.ok(route.segments.length>0);assert.equal((await e.run({kind:'route',route})).ok,true);
@@ -62,7 +62,7 @@ for(const id of IDS)test(`${id}: its demo route runs headlessly inside the 30 s 
     assert.ok(e.result,e.lastError||'the route finished');const end=l.pins.at(-1),st=e.mechanismState();
     t.diagnostic(`${e.result.time.toFixed(2)} s${st?`, picked ${st.pickedUp}, shot ${st.shots}, landed ${st.landed}, ${st.tips} tips`:''}`);
     assert.equal(e.result.violations.length,0,'no zone touches');assert.ok(Math.hypot(e.result.truth.x-end.x,e.result.truth.y-end.y)<1.5,'ends within 1.5 in of the last pin (as the app checks)');assert.ok(e.result.time<30,`${e.result.time} s`);
-    // It ends partly in the red loading zone (x below 12.9 in, y 95.9 to 118.6 in): PARK.
-    const f=C.footprint(s.robot);assert.ok(e.result.truth.x-Math.max(f.front,f.half)<12.9&&e.result.truth.y>95.9&&e.result.truth.y<118.6,'parked');
+    // The demo ends partly in the red loading zone (x below 12.9 in, y 95.9 to 118.6 in): PARK.
+    if(key!=='demo')return;const f=C.footprint(s.robot);assert.ok(e.result.truth.x-Math.max(f.front,f.half)<12.9&&e.result.truth.y>95.9&&e.result.truth.y<118.6,'parked');
   }finally{e.dispose();}
 });

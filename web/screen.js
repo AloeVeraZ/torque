@@ -175,7 +175,8 @@ export function setupBrowserUI({app,robot}){
         <a rel="noopener noreferrer" target="_blank" href="https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/controlhub_os/Updating-the-Control-Hub-OS.html">Hub OS</a>,
         <a rel="noopener noreferrer" target="_blank" href="https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/hub_firmware/Updating-Hub-Firmware.html">Hub firmware</a> or
         <a rel="noopener noreferrer" target="_blank" href="https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/rc_app/Updating-the-RC-App.html">Robot Controller app</a>.</p>
-      <p class="hint">Join the Hub’s Wi-Fi and press Connect over Wi-Fi. In the Driver Station’s menu, open Program &amp; Manage and select Manage. The Hub handles the update.</p>
+      <p class="hint">Torque can also install a new Robot Controller app over USB-C: with the robot open in Drive over the cable, open the Driver Station’s menu and press Update Robot Controller.</p>
+      <p class="hint">For the Hub OS and firmware, join the Hub’s Wi-Fi and press Connect over Wi-Fi. In the Driver Station’s menu, open Program &amp; Manage and select Manage. The Hub handles the update.</p>
       <p class="hint">Full Hub backup and recovery require REV’s tools.</p>
     </details>`);
   $('#library-panel .settings-group-body').insertAdjacentHTML('beforeend',`
@@ -226,8 +227,9 @@ export function setupBrowserUI({app,robot}){
   $('#menu-updates').remove();
   if(!document.fullscreenEnabled)$('#menu-fullscreen').parentElement.hidden=true;
   $('#update-dialog > p:last-child').hidden=true;
-  $('#bug-form .hint').textContent='Save a copy with your notes and pictures to share later. Leave out names and passwords.';
-  $('#bug-send').textContent='Save report';
+  $('#bug-form .hint').textContent='This opens an issue on GitHub with your words, Torque’s version, your browser and system, and whether a robot is connected over USB or Wi-Fi. You need a free GitHub account, and anyone can read the issue, so leave out names and passwords. Opening it stops a test or tuning running on the robot.';
+  $('#bug-send').textContent='Open on GitHub';$('#bug-browser').textContent='Save report';
+  $('#bug-form label span').textContent='Up to 3, 3 MB each. Choose, paste or drop them here. They do not go along to GitHub, so drag them into the issue on GitHub too.';
   $('#menu-version').textContent='Torque '+app.version+' · Web';
   const build=document.body.dataset.torqueBuild;
   $('#about-version').textContent='Torque '+app.version+' · Web'+(build?' · Build '+build.slice(0,8):'');

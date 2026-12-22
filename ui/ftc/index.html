@@ -40,6 +40,7 @@
   <section class="right" aria-label="Robot status">
     <div class="status">
       <div class="status-top"><h2 class="status-heading">Robot status</h2><p id="status-line" role="status">Robot is stopped</p></div>
+      <div id="carried-note" class="system notice warn" role="alert" hidden><span id="carried-text"></span><button id="carried-close" class="text-button">Close</button></div>
       <div class="stats" aria-label="Readouts">
         <div id="volts-tile" class="tile volts"><span class="label">Robot battery</span><div class="value"><b id="volts" class="reading">—</b><small id="volts-min"></small></div></div>
         <div class="tile rc-batt"><span class="label">Hub</span><div class="value"><b id="rc-battery" class="reading">—</b></div></div>
@@ -57,6 +58,7 @@
 <section id="assign-hint" class="assign" hidden><b>No gamepad for User 1</b><span>Click User 1 in the bar, then press a button on the gamepad to assign it.</span></section>
 <div id="picker" class="picker" hidden><div class="picker-card" role="dialog" aria-labelledby="picker-title"><div class="picker-head"><h2 id="picker-title">Op Modes</h2><button id="picker-close" class="link text-button">Close</button></div><div id="picker-list" class="picker-list" role="listbox"></div></div></div>
 <dialog id="ds-dialog"><h2 id="dialog-title"></h2><pre id="dialog-text"></pre><div class="dialog-actions"><button id="dialog-cancel" class="cfg-btn secondary" hidden>Cancel</button><button id="dialog-ok" class="ok primary">OK</button></div></dialog>
+<dialog id="rc-dialog" aria-labelledby="rc-title"><h2 id="rc-title"></h2><div id="rc-notice" class="notice" role="alert" hidden></div><div id="rc-file"><p id="rc-text"></p><p><a id="rc-link" target="_blank" rel="noopener noreferrer">Download FtcRobotController-release.apk from FIRST</a></p><input id="rc-input" type="file" accept=".apk" aria-label="The downloaded file" hidden></div><div class="dialog-actions"><button id="rc-cancel" class="cfg-btn secondary">Cancel</button><button id="rc-ok" class="ok primary"></button></div></dialog>
 <div id="progress" class="progress" hidden><span id="progress-text"></span><progress id="progress-bar"></progress></div>
 <section id="ds-page" class="ds-page" hidden aria-labelledby="page-title">
   <div class="page-head"><button id="page-back" class="page-back" aria-label="Back"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-arrow-left"/></svg></button><h2 id="page-title"></h2><div id="page-actions" class="page-actions"></div><button id="page-fullscreen" class="bar-icon page-fullscreen" title="Leave fullscreen" aria-label="Leave fullscreen" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-corners-in"/></svg></button></div>

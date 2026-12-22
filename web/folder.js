@@ -5,7 +5,8 @@ export const FILE='Torque.json';
 export const PROJECT='deck-simulation-project-v2', OLD='deck-simulation-project-v1', LIBRARY='torque-web:robots';
 export const KEYS=[PROJECT,OLD,LIBRARY,'deck-simulation-start-v1','torque-debug-devices','torque-debug-checks',
   'torque-debug-sensing','torque-debug-found','torque-camera','torque-cad-sensors-found'];
-const MAX=32*1024*1024, MAX_CAD=150*1024*1024;
+const DEMO='preset:startermecanum';
+const MAX=32*1024*1024,MAX_CAD=150*1024*1024;
 const MODEL=/^[0-9a-f]{32}\.glb$/;
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const error=()=>Error('Torque.json is incomplete or has an unsupported format. Choose another folder or restore a saved copy.');
@@ -31,13 +32,29 @@ function modelNames(project){
     // The website replaces only the reserved demo on startup. Missing files
     // belonging to an obsolete demo must not lock out a student's library.
     for(const {id,data:p} of [{id:project.setupId,data:project},...project.setups]){
-      if(id==='preset:startermecanum')continue;
+      if(id===DEMO)continue;
       if(!p.model)continue;
       if(typeof p.model.id!=='string'||!MODEL.test(p.model.id))throw error();
       names.add(p.model.id);
     }
   }
   return names;
+}
+// Where a student is in a robot, not what the robot is: the open Setup step, list entry, path and view, and what opening a page marks.
+const LOOKS=Object.fromEntries(['setupStep','setupFocus','setupDone','controllerSet','garageTile','railFolded','view','link','active'].map(k=>[k,undefined]));
+// Opening a page makes empty places for measurements, and an empty one holds none.
+const filled=v=>{
+  if(!record(v))return v;
+  const kept=Object.entries(v).map(([k,x])=>[k,filled(x)]).filter(([,x])=>x!==undefined);
+  return kept.length?Object.fromEntries(kept):undefined;
+};
+// A layout's route is planned from its pins and planned again when it is missing: opening Simulate stores one, and no work is lost with it.
+const bare=p=>p?.setups?.length?p.setups.map(s=>({...s,data:{...s.data,...LOOKS,calibration:filled(s.data.calibration),
+  layouts:s.data.layouts?.map(l=>({...l,route:undefined}))}})):p;
+const essence=text=>{const d=JSON.parse(text);return JSON.stringify(d.torqueFolder?{...d,project:bare(d.project),robotFolders:0}:bare(d));};
+// Whether two saved projects, or two Torque.json files, hold the same robots: a tab that only looked around changed nothing.
+export function sameRobots(a,b){
+  try{return essence(a)===essence(b);}catch{return false;}
 }
 function unpack(text){
   let data;
@@ -211,7 +228,7 @@ async function inspectRecovery(dir){
 }
 
 export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}){
-  let expected,handle,id,kit,values,folders=[],archiving=false;
+  let expected,handle,id,kit,values,folders=[],archiving=false,lostModel=null;
   const checked=new Set();
   await withLock(async()=>{
     handle=await optional(dir,FILE);
@@ -220,6 +237,10 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
       ({id,kit,values,folders}=unpack(expected));
       // Verify only referenced files. Never enumerate an arbitrary directory.
       await validateAssets(dir,values,kit,checked);
+      // The demo's own CAD may be gone (modelNames): ui/simulation.js refreshStarter must know before it keeps a changed demo.
+      const p=JSON.parse(values.get(PROJECT)||'null'),demo=p?.setupId===DEMO?p:p?.setups.find(s=>s.id===DEMO)?.data;
+      // A browser error (a drive that is busy) does not mean the file is gone.
+      if(demo?.model)await readModel(dir,demo.model.id).catch(e=>{if(e.name==='Error')lostModel=demo.model.id;});
       return;
     }
     if(create&&await optional(dir,'Robot.json'))throw Error('This folder contains one robot. Choose its parent folder or use Setup → Open file… to import Robot.json.');
@@ -256,23 +277,37 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
     if(!recovery&&new Blob([text]).size>MAX)throw Error('Torque.json exceeds 32 MiB. Save a separate project file.');
     return text;
   }
-  let changed=0,saved=0,running,failed,prior;
+  let changed=0,saved=0,tried=0,running,failed,prior;
   function report(){onState({name:dir.name,dirty:changed!==saved,error:failed});}
   async function verify(){
     const current=await optional(dir,FILE);
-    if(!current||!await handle.isSameEntry(current)||await textOf(current)!==expected)throw conflict();
+    // A folder on a drive that was unplugged comes back, so a retry can still save. One that changed never matches again.
+    if(!current)throw new DOMException('Torque.json is missing.','NotFoundError');
+    if(!await handle.isSameEntry(current)||await textOf(current)!==expected)
+      throw Object.assign(Error('Another Torque tab or program changed this robot folder, so this tab stopped saving. Use Save file… to keep the robot you are editing, then reload.'),{name:'TorqueFolderChanged'});
   }
   function flush(){
     if(running)return running;
     if(changed===saved)return Promise.resolve();
-    failed=null;report();
+    // A robot's file changed outside Torque stays said while the other robots go on being saved.
+    if(!failed?.outside)failed=null;
+    report();
     running=withLock(async()=>{
       while(changed!==saved){
-        const revision=changed;
+        const revision=tried=changed;
         let next=snapshot();
         const parsed=unpack(next);
         await validateAssets(dir,parsed.values,parsed.kit,checked);
-        await verify();
+        try{await verify();}
+        catch(e){
+          if(e.name!=='TorqueFolderChanged'||prior||!await handle.isSameEntry(await optional(dir,FILE)))throw e;
+          const now=await textOf(handle);
+          // Another tab only looked around (the Setup step it opened): go on from what it wrote.
+          if(sameRobots(now,expected)){folders=unpack(now).folders;expected=now;copies.adopt(folders);next=snapshot();}
+          // This tab only looked around: the other tab's change stays, and there is nothing here to lose.
+          else if(sameRobots(next,expected)){saved=revision;continue;}
+          else throw e;
+        }
         const doc=JSON.parse(next);
         const plan=await copies.plan(doc,verify);
         next=JSON.stringify({...doc,robotFolders:plan.entries},null,2);
@@ -284,17 +319,18 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
           expected=next;prior=null;folders=plan.entries;
           await plan.finish();
         }
-        saved=revision;
+        if(!plan.held)saved=revision;
+        else if(changed===revision)throw plan.held;
       }
-    }).catch(e=>{failed=e;throw e;}).finally(()=>{
+    }).then(()=>{failed=null;},e=>{failed=e;throw e;}).finally(()=>{
       running=null;report();
-      if(!failed&&changed!==saved)void flush().catch(()=>{});
+      if(failed?failed.outside&&changed!==tried:changed!==saved)void flush().catch(()=>{});
     });
     return running;
   }
   function edited(){
     changed++;
-    if(!failed)void flush().catch(()=>{});
+    if(!failed||failed.outside)void flush().catch(()=>{});
     else report();
   }
   let firstProject=true;
@@ -318,7 +354,13 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
     }
   };
   report();
-  return {id,dir,storage,snapshot,flush,get dirty(){return saved!==changed;},
+  return {id,dir,lostModel,storage,snapshot,flush,get dirty(){return saved!==changed;},
+    // Whether this tab holds changes that Save file…, which keeps only the open robot, would leave out.
+    get otherEdits(){
+      const was=JSON.parse(expected),now=JSON.parse(values.get(PROJECT)||'null'),same=new Set((was.project?.setups||[]).map(s=>JSON.stringify(s)));
+      return JSON.stringify(was.robots)!==JSON.stringify(JSON.parse(values.get(LIBRARY)))||
+        (now?.setups||[]).some(s=>s.id!==now.setupId&&!same.has(JSON.stringify(s)));
+    },
     nameProblem:copies.problem,refreshNames:copies.refreshNames,
     async archive(callback){
       await flush();

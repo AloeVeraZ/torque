@@ -164,7 +164,7 @@ Settings is now Torque's own settings, across the window's width and scrolling a
 Station theme (one for every robot, or one per robot), the font, keeping the screen awake, and About. Each group has its
 title and a line on the left and what it sets on the right. Each list ends in **+**: a theme imported there goes into
 that list, a font file added there joins the fonts, and what you added carries **Remove**. Keyboard shortcuts and the licenses open from the menu
-as well; the menu lost Report a bug (the bar has it) and Competition mode (Torque is not used at an event).
+as well; the menu lost Competition mode (Torque is not used at an event).
 
 ### Themes
 

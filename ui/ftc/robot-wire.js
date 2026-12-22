@@ -4,7 +4,7 @@
 // and the website. Every call takes a carrier, the link to one robot:
 //   {kind: 'usb'|'wifi', host: 'usb' or its address (for messages), http(method, path, body, {timeout}) -> {status, text},
 //    robocol() -> {send(bytes), onPacket(fn) -> off, close()}, hooks?: {floor, after, crowded(), restartRelay(), priority}}
-// hooks are USB only: crowded/restartRelay drop a station left on the relay; priority is the desktop's takeover (never on the web).
+// hooks are USB only: crowded/restartRelay drop a station left on the relay; priority is the desktop's takeover (on the web only for a press, web/takeover.js).
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory(require('./robocol.js'),require('./robot-config.js'));else root.RobotWire=factory(root.Robocol,root.DeckRobotConfig);})(typeof globalThis==='object'?globalThis:this,function(Robocol,RobotConfig){
 const utf8=new TextEncoder(),delay=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -47,9 +47,9 @@ async function session(carrier,task,{timeout=8000,socket=null}={}){
     if(crowded)answered.catch(()=>{});
     const s=await gone(crowded?Promise.race([answered,crowded]):answered);
     const refused='Another Driver Station is connected to this robot. Disconnect it, then try again.',priority=hooks?.priority;let s2=s,tookOver=false;
-    // USB comes first (desktop only): the robot is taken from the station on its Wi-Fi, with this one asking all the way through the restart.
+    // USB comes first (by itself on the desktop only): the robot is taken from the station on its Wi-Fi, with this one asking all the way through the restart.
     if(s.connection==='rejected'&&priority?.on&&Date.now()-priority.at>priority.every){priority.at=Date.now();const fast=setInterval(()=>ds.discover(),50);
-      try{await priority.take();s2=await until(x=>['connected','incompatible'].includes(x.connection),priority.wait,refused);tookOver=true;}finally{clearInterval(fast);}}
+      try{await priority.take();s2=await gone(until(x=>['connected','incompatible'].includes(x.connection),priority.wait,refused));tookOver=true;}finally{clearInterval(fast);}}
     if(s2.connection==='rejected')throw Error(refused);
     if(s2.connection==='incompatible')throw Error(`This robot runs an FTC SDK older than this app supports (Robocol ${s2.robot?.robocol}).`);
     // While a session of this app is connected over the cable, a second station on the hub is not a stale one to drop.
@@ -94,21 +94,28 @@ const scanDevices=(carrier,{timeout=8000,socket=null,live=null,onProgress}={})=>
 // WRITES ON ROBOT, and the restart stops any op mode running.
 // replace: a name the robot already has is written over. That name may be one a Driver Hub allows and Torque does not (“Robot v1.2”).
 // A save the robot read back right but did not restart after answers restarted:false: it is saved, and used after the next restart.
-async function writeConfiguration(carrier,{name,xml,replace=false}={},{timeout=8000,socket=null,restart=true}={}){
+// base: the file the changes started from, or null for a new one the robot should not have yet. When the robot's file of that name is another
+// one (changed on a Driver Hub, or a different robot), nothing is written. One that is already as sent is a save whose answer was lost.
+// A list: also the files sent from the same changes before, whose answers were lost, so the robot may have any of them.
+// active: the active configuration the student agreed to replace as the active one. Another one than that, or than name, is never replaced unasked.
+async function writeConfiguration(carrier,{name,xml,replace=false,base,active}={},{timeout=8000,socket=null,restart=true}={}){
   const badName='A configuration name has letters, digits, spaces, - and _ only (up to 40).';
   if(typeof name!=='string'||!name||name.includes(';')||!replace&&!RobotConfig.validName(name))throw Error(badName);
   // A Robocol command carries at most 64 KB.
   if(typeof xml!=='string'||utf8.encode(xml).length+utf8.encode(name).length>60000)throw Error('That is not a robot configuration the robot can take.');
-  const devices=RobotConfig.parse(xml).devices;if(xml.includes(';'))throw Error('The robot cannot take a configuration with a ; in it.');
+  const devices=RobotConfig.parse(xml).devices;xml=RobotConfig.sendable(xml);
   const same=list=>list.length===devices.length&&devices.every(d=>list.some(s=>s.name===d.name&&s.tag===d.tag&&s.port===d.port&&s.bus===d.bus));
   return session(carrier,async link=>{
-    const {ds,ask,until,sent}=link,{files}=await configurations(link,timeout),had=files.some(c=>c.name===name);
+    const {ds,ask,until,sent}=link,{files,active:now}=await configurations(link,timeout),had=files.some(c=>c.name===name);
     if(!RobotConfig.validName(name)&&!files.some(c=>c.name===name))throw Error(badName);
     if(!replace&&files.some(c=>c.name.toLowerCase()===name.toLowerCase()))throw Error(`The robot already has a configuration named “${name}”. Torque never replaces one.`);
     // The robot may have saved it and only its answer was lost, so this does not say the save failed.
     const quiet=`The robot did not answer while saving “${name}”. Your changes are still here. Check that the robot is on and connected, then try again.`;
     // Replacing one the robot has: its file as it was, so a save whose answer was lost is told from one that never arrived.
-    const read=ms=>ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name)),ms),before=had?await read(Math.min(timeout,3000)).catch(()=>null):null;
+    const read=ms=>ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name)),ms),before=had?await read(base===undefined?Math.min(timeout,3000):timeout).catch(()=>null):null;
+    if(base!==undefined){const from=[].concat(base),fresh=from.includes(null);if(had&&before===null)throw Error(quiet);
+      if(had?![xml,...from].some(x=>x!==null&&RobotConfig.sameSetup(before,x)):!fresh)throw Error(`“${name}” on the robot is not the one Torque read. It was changed, or this is a different robot. Nothing was written.`);
+      if(now!==name&&now!==active&&files.some(c=>c.name===now))throw Error(`“${now}” is the robot’s active configuration now, so nothing was written. Press Check again in Setup → Hubs.`);}
     const lost=await sent(ds.command('CMD_SAVE_CONFIGURATION',`${JSON.stringify(configFile(name))};${xml}`,{retryMs:timeout}),timeout,quiet).then(()=>null,e=>e);
     // No answer to the save: the robot may still have it. It counts as saved only when the robot now sends it back as sent, changed from
     // before. Over one it already had, with no copy from before to compare, the old file could pass for it, so that stays unsaved.
@@ -122,10 +129,13 @@ async function writeConfiguration(carrier,{name,xml,replace=false}={},{timeout=8
   },{timeout,socket});
 }
 // Every configuration the robot keeps, read as Configure Robot lists them: {configurations, active, files: {name: xml}}. deviceName: the robot's name, from its web server, when it says.
+// The first 24, and the active one wherever it is listed. That one is asked for twice, and stays in configurations with no file when it cannot be read.
 async function readConfigurations(carrier,{timeout=8000,socket=null}={}){
-  return session(carrier,async link=>{const {ask}=link,{files,active}=await configurations(link,timeout),out={};
-    for(const f of files.slice(0,24)){try{const xml=await ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(f.name)));if(/<Robot\b/.test(xml))out[f.name]=xml;}catch{}}
-    const deviceName=carrier.kind==='usb'?null:await rcDeviceName(carrier);return {source:'wifi',host:carrier.host,configurations:Object.keys(out),active:{name:active},files:out,...(deviceName?{deviceName}:{})};},{timeout,socket});}
+  return session(carrier,async link=>{const {ask}=link,{files,active}=await configurations(link,timeout),out={},listed=files.some(f=>f.name===active);
+    const read=async name=>{try{const xml=await ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name)));if(/<Robot\b/.test(xml))out[name]=xml;}catch{}};
+    for(const name of new Set([...files.slice(0,24).map(f=>f.name),...(listed?[active]:[])]))await read(name);
+    if(listed&&!out[active])await read(active);
+    const deviceName=carrier.kind==='usb'?null:await rcDeviceName(carrier);return {source:'wifi',host:carrier.host,configurations:[...Object.keys(out),...(listed&&!out[active]?[active]:[])],active:{name:active},files:out,...(deviceName?{deviceName}:{})};},{timeout,socket});}
 // Makes a saved configuration the active one, as the Driver Station's Configure Robot does, then restarts the robot so
 // its hardware map is built from it. WRITES ON ROBOT, and the restart stops any op mode running.
 async function activateConfiguration(carrier,name,{timeout=8000,socket=null,restart=true}={}){

@@ -29,7 +29,7 @@ function panel(value,meta,mechanisms){
   const geometry={attributes:{position:{array:value.positions},_part:{array:value.part}},index:{array:value.index},userData:{parts:value.tree}};
   const p=globalThis.DeckJointsPanel.create({host,api:{kinematics:()=>project.kinematics,mechanisms:()=>project.mechanisms,model:()=>({id:ID,geometry}),meta:()=>meta,preview:()=>null,
     commit(next){project.kinematics=K.sanitize(next);},setIntake(n,patch){const m=structuredClone(project.mechanisms);Object.assign(m.intakes[n],patch);project.mechanisms=Mech.sanitize(m);},
-    footprint:()=>null,hitboxes:()=>false,refreshPicker(){}}});
+    footprint:()=>null,hitboxes:()=>false,refreshPicker(){},draw(box,html){box.innerHTML=html;}}});
   return {p,project,host,status:()=>line.textContent,leaves:j=>K.partIndex(value.tree).expand(j.parts)};
 }
 // Each style: its two turrets' assemblies (left, right) as the page names them, its intake's, and what each turret is said

@@ -1,10 +1,11 @@
 import './files.js';
 import {accessHelp,folderHint,plainError} from './file-access.js';
 window.TorqueAccessHelp=accessHelp;
+window.TorquePlainError=plainError;
 import {nameKey,nameProblem} from './robot-names.js';
 import {startStorage,setupRestart,onlyTab} from './restart.js';
 import {strafer} from '../ui/assets/robots/catalog.json';
-import {openFolder,findRecovery} from './folder.js';
+import {openFolder,findRecovery,sameRobots} from './folder.js';
 import {offline} from './offline.js';
 import {holdsRobots,browserHoldsRobots,carryToFolder,keepTemporary} from './save-folder.js';
 
@@ -16,7 +17,8 @@ const permission={mode:'readwrite'};
 const switching='torque-pick-another-folder';
 const supported=typeof window.showDirectoryPicker==='function';
 const title=$('#web-title'),note=$('#web-note');
-let current=null, lastState, db, projectFailure=null, initialProject=null, shownError=null;
+// closed: the words of the save error the student closed. The same error stays closed until a save works or the storage label is pressed.
+let current=null, lastState, db, projectFailure=null, initialProject=null, closed='';
 async function remembered(value){
   db??=new Promise((resolve,reject)=>{
     const request=indexedDB.open('torque-folders',1);
@@ -59,7 +61,7 @@ function display(state=lastState){
     label.setAttribute('aria-label','Temporary session. Changes won’t be saved.');
     $('#web-storage-description').textContent='Reloading or closing this tab will discard your robots. Download a copy with Save file… before leaving.';
   }
-  alert.hidden=!state?.error&&!projectFailure;
+  const failing=!!state?.error||!!projectFailure;
   if(projectFailure){
     const damaged=projectFailure.original!=null;
     const why=projectFailure.error.name==='QuotaExceededError'?'Browser storage is full. Free space and try again.':
@@ -74,13 +76,22 @@ function display(state=lastState){
     $('#web-save-original').hidden=!damaged;
   }
   if(state?.error){
-    alert.querySelector('p').textContent=message(state.error);
+    // Another tab's save stops this one until it reloads: trying again can never work.
+    const stuck=state.error.name==='TorqueFolderChanged',all=stuck&&!!current?.otherEdits;
+    alert.querySelector('p').textContent=state.error.name==='NotFoundError'?'Torque.json or the robot folder is missing. Reconnect the drive or put Torque.json back, then press Try again.':
+      message(state.error)+(all?' Download changes keeps every robot in this tab in one file.':'');
+    $('#web-save-copy').textContent=stuck?'Save file…':'Download changes';
+    $('#web-save-retry').textContent=stuck?'Reload':'Try again';
+    $('#web-save-original').hidden=!all;
+    $('#web-save-original').textContent='Download changes';
     const toast=$('#toast');
     if(toast?.textContent==='Robot address saved on this device.')toast.hidden=true;
   }
-  const error=state?.error||projectFailure?.error;
-  if(error&&shownError!==error.name)accessHelp(error,{folder:!!state?.error,retry:()=>$('#web-save-retry').click()});
-  shownError=error?.name;
+  if(!failing)closed='';
+  alert.hidden=!failing||alert.querySelector('p').textContent===closed;
+  // web/offline.js reads this, as a closed error still means changes that are not saved.
+  alert.toggleAttribute('data-unsaved',failing);
+  // No dialog here: a save can fail by itself while the robot moves, and a dialog would cover Stop.
   const sim=$('#sim-saved');
   if(sim&&state&&sim.dataset.folder!==undefined)sim.textContent=status+' · '+state.name;
 }
@@ -203,7 +214,8 @@ function setupFolderPrompt(){
   async function busy(task){
     for(const b of buttons)b.disabled=true;
     error.hidden=true;
-    try{await task();}
+    // Torque can't reopen while the robot is being written: said before anything is copied or remembered.
+    try{const why=window.TorqueWriting?.();if(why)throw Error(why);await task();}
     catch(e){
       error.textContent=message(e);error.hidden=false;leaving=false;status.hidden=true;
       accessHelp(e,{folder:true});
@@ -314,9 +326,12 @@ function mount(){
     <section id="web-save-error" class="notice" role="alert" hidden>
       <p></p><div class="button-row"><button class="secondary" id="web-save-copy">Download changes</button>
       <button class="secondary" id="web-save-original" hidden>Download original</button>
-      <button class="primary" id="web-save-retry">Try again</button></div>
+      <button class="primary" id="web-save-retry">Try again</button>
+      <button class="text-button" id="web-save-close">Close</button></div>
     </section>`);
-  $('#web-storage-label').onclick=()=>$('#web-folder-info').showModal();
+  $('#web-save-close').onclick=()=>{closed=$('#web-save-error p').textContent;display();};
+  // It brings back a save error that was closed, with its buttons.
+  $('#web-storage-label').onclick=()=>{closed='';display();$('#web-folder-info').showModal();};
   $('#web-folder-done').onclick=()=>$('#web-folder-info').close();
   $('#web-folder-change').onclick=async()=>{
     $('#web-folder-info').close();
@@ -324,15 +339,18 @@ function mount(){
     if(window.TorqueSavePrompt)return void window.TorqueSavePrompt();
     try{
       await current?.flush();
-      sessionStorage.setItem(switching,'1');
+      // First, as it refuses while the robot is being written.
       await window.TorqueLeaving?.();
+      sessionStorage.setItem(switching,'1');
       await window.TorqueUsb?.release();
       location.reload();
     }catch(e){if(!lastState?.error)window.toast?.(message(e));}
   };
-  $('#web-save-copy').onclick=()=>current?downloadCopy(current.snapshot(true),'Torque recovery.json'):$('#sim-save').click();
-  $('#web-save-original').onclick=()=>downloadCopy(projectFailure.original,'Torque original.json');
+  const stuck=()=>lastState?.error?.name==='TorqueFolderChanged',downloadAll=()=>downloadCopy(current.snapshot(true),'Torque recovery.json');
+  $('#web-save-copy').onclick=()=>current&&!stuck()?downloadAll():$('#sim-save').click();
+  $('#web-save-original').onclick=()=>current?downloadAll():downloadCopy(projectFailure.original,'Torque original.json');
   $('#web-save-retry').onclick=async()=>{
+    if(stuck())return location.reload();
     if(projectFailure?.error.name==='TorqueOtherTab'){window.TorqueReloading=true;return location.reload();}
     if(!current)return projectFailure?.retry();
     try{
@@ -481,5 +499,5 @@ async function start(){
   if(!current)lastState=null;
   navigator.storage?.persist?.().catch(()=>{});
 }
-window.TorqueStorageUI={mount,display,projectError};
+window.TorqueStorageUI={mount,display,projectError,sameRobots};
 window.TorqueStart=start;

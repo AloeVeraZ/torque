@@ -4,14 +4,21 @@ const DEBUG_PAGES=new Set(['setup','calibrate','simulation']);
 const ACTIONS=new Set(['debug-current','debug-install','debug-start','debug-send','debug-stop','debug-camera','debug-claim','debug-release']);
 const SESSIONED=new Set(['debug-send','debug-stop','debug-claim','debug-release']);
 // What waits while an install runs: a save or a restart would look like a crash to the guard, and a build is not to be interrupted.
-const DEBUG_HOLDS=new Set(['check-start','read-usb','debug-start','debug-current','debug-install','rc-start','read','read-all','hubs','scan','delete-config','check','activate','configure','send']);
+const DEBUG_HOLDS=new Set(['check-start','read-usb','debug-start','debug-current','debug-install','rc-start','read','read-all','hubs','scan','delete-config','check','activate','configure','send','take-back']);
 const BUSY='Torque Debug is busy with a test in Calibrate. Wait for the test to finish, or open Drive to stop it, then try again.';
 const LEFT='Torque left this page before the robot started.';
 const CRASHED='Last time, the Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque will not put it back by itself. Press Try again to put it on once more.';
+const HOLD='so Torque has not put Torque Debug on this robot yet. Press Build in Program & Manage → OnBot Java first, because a build that fails can take your op modes off the robot. Then come back here. Press Try again to go ahead.';
+const UNBUILT='OnBot Java has saved code that is not built, '+HOLD,UNSURE='Torque can’t tell whether all your code in OnBot Java is built, '+HOLD;
+const WIFI_UNSURE='Over Wi-Fi, Torque can’t tell whether all your code in OnBot Java is built, so it has not put this version of Torque Debug on this robot yet. A build that fails can take your op modes off the robot. If you have code that is not built, press Build in Program & Manage → OnBot Java first. Then come back here and press Try again.';
+// Without "press Try again" in it, the page tries again by itself (DEBUG_WAITS in ui/simulation.js).
+const UNLISTED='The robot does not list Torque Debug yet. If this goes on, use Try again to build it once more.';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
 export function debugActions({own,over,hold,page,emit,progress,read,write,keep,servoRunning,otherWork}){
   let robotDebug=null,debugBusy=null,starting=0,guarding=null;
+  // hub -> why its last build with Torque Debug failed: every build takes the team's op modes off, so only a press builds again.
+  const failed=new Map();
   const hostOf=data=>data?.host==='usb'||data?.host==null?'usb':data.host;
   const debugStop=async(confirm=false)=>{const debug=robotDebug;if(!debug)return true;debug.stop('stopped',confirm);const over=await Promise.race([debug.ended.then(why=>why,()=>null),delay(5000).then(()=>false)]);
     // Given up on: what comes next must not be reached by a late stop of this one's. The page still hears that it ended.
@@ -26,14 +33,20 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
   // Torque Debug onto the robot and built. auto: Calibrate → Camera asked, so nothing goes on unless the robot is free and that page
   // still shows. noStart with it: nobody pressed anything, which never happens on a hub it has crashed.
   const debugInstall=data=>over(hostOf(data),data,async c=>{const usb=c.kind==='usb',nobody=data?.noStart===true,serial=usb?c.serial:null,here=()=>{if(!DEBUG_PAGES.has(page()))throw Error(LEFT);};
+    const hub=serial||c.host;if(!nobody)failed.delete(hub);else if(failed.has(hub))throw Error(failed.get(hub));
+    // Nobody pressed: the team's code that is saved and not built is never built for them. Only the cable can tell, so Wi-Fi waits for the
+    // press; a copy that is on the robot already, only not listed yet (the app just restarted), is waited for instead.
+    if(nobody&&!c.shell)throw Error((await own.debugCurrent(c)).current?UNLISTED:WIFI_UNSURE);
     if(data?.auto){here();if(nobody&&trips()[serial])throw Error(CRASHED);await own.debugIdle(c,{});here();}
+    if(nobody){const left=await own.unbuilt(c);if(left)throw Error(left==='clock'?UNSURE:UNBUILT);here();}
     if(serial&&!nobody)trip(serial,false);
     const watch=usb&&!!c.shell,before=watch&&own.usbCrashes?await own.usbCrashes(c):undefined;
     // WRITES ON ROBOT: Torque Debug's file goes on and OnBot Java builds; Torque's old tool files go.
     // A file it replaces is kept in this browser first (keep, web/runtime.js); one that can't be kept is not written over.
     const built=await own.send(c,{[own.DEBUG_FILE]:own.debugSource()},{retired:own.RETIRED_FILES,still:()=>DEBUG_PAGES.has(page()),backup:(name,text)=>keep(c.serial||c.host,name,text),onProgress:(stage,file)=>progress({stage,file})});
     if(built.built&&watch)debugWatch(c,before,serial,data?.target);
-    return {...built,opMode:own.debugName(),...(built.built?{}:{problem:own.buildProblem(built.errors)})};});
+    if(!built.built)failed.set(hub,`The last build with Torque Debug did not work, so Torque does not build again by itself. ${built.problem} Press Try again to build it once more.`);
+    return {...built,opMode:own.debugName()};});
   // What any other robot work does first, as on the desktop: an install finishes, a session nobody claimed gives way, and one in use refuses.
   // own: the install's own turn, which waits for the install before it, not for itself.
   async function giveWay(action,own=false){
@@ -94,5 +107,7 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
     // Torque Debug drives the robot's outputs: it only runs while Setup, Calibrate or Simulate shows, and any other page stops it.
     // Moving between those, a test's claim on it ends: on the next page it gives way to anything asked of the robot.
     async pageChanged(next,from){if(!DEBUG_PAGES.has(next))await debugStop();else if(robotDebug&&next!==from)robotDebug.auto=true;},
+    // Going on the robot or being built there, not a session that only runs.
+    installing:()=>!!debugBusy,
     active:()=>starting>0||!!robotDebug||!!debugBusy};
 }

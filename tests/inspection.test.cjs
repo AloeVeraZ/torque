@@ -27,6 +27,9 @@ test('a legal Control Hub passes, warnings and all',()=>{
 test('each failing setting is red',()=>{
   const list=I.rows({...REAL,bt:true,pw:true,wfEn:false,chOsNum:5,fw:'[Control Hub] 1.7.2',sdk:22},{now:NOV_2026});
   for(const l of ['Bluetooth','RC Password','Wi-Fi Enabled','Control Hub OS Version','Hub Firmware','Android Version'])assert.equal(mark(list,l),'bad',l);
+  const fix=(report,o)=>I.rows(report,{now:NOV_2026,...o}).find(x=>x.label==='Wi-Fi Enabled').fix;
+  assert.match(fix({...REAL,wfEn:false}),/not hosting its own Wi-Fi.*Settings → Connect a robot to Wi-Fi in Torque’s website\. Rule R711\.C\./);
+  assert.equal(fix({mfr:'motorola',wfEn:false}),'Turn Wi-Fi on. Rule R711.C.','a phone is not a Control Hub');
 });
 test('obsolete follows the season: built before August, from October on',()=>{
   assert.equal(I.obsolete('2026-07-01',new Date(2026,9,1)),true);assert.equal(I.obsolete('2026-09-07',new Date(2026,9,1)),false);

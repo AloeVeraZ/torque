@@ -79,6 +79,18 @@ test('checkpoints preserve packed CAD, serialize changes and detect external edi
   await assert.rejects(check(3),/changed outside/);
   assert.equal(await (await handle.getFile()).text(),text);
 });
+test('Save file… suggests the robot’s own name, and a robot moved to a new setup takes its linked file along', async () => {
+  const {simFile,files} = browser(), text = JSON.stringify({deckSimulation:2});
+  assert.equal((await simFile('project-save',{setupId:'a',name:'Bot 1.5',text})).name,'Bot 1.5.json');
+  assert.equal((await simFile('project-save',{setupId:'b',text})).name,'Torque robot.json');
+  const check = setupId => simFile('project-checkpoint',{setupId,calibration:{},robot:{name:'moved'}});
+  await simFile('project-move',{from:'a',to:'c'});
+  assert.equal(await check('a'),null);
+  assert.equal((await check('c')).name,'Bot 1.5.json');
+  assert.equal(JSON.parse(await (await files.get('Bot 1.5.json').getFile()).text()).robot.name,'moved');
+  await simFile('project-move',{from:'none','to':'d'});
+  assert.equal(await check('d'),null);
+});
 test('opening a project grants checkpoint access only after a one-time token is bound', async () => {
   const {simFile,window} = browser(), setupId = 'new';
   const handle = fileHandle('test.json','{"deckSimulation":1}');
@@ -92,6 +104,18 @@ test('opening a project grants checkpoint access only after a one-time token is 
   const second = await simFile('project-open');
   await simFile('project-bind',{openToken:second.openToken,setupId:'other'});
   assert.equal(await check(),null);
+});
+test('a checkpoint that fails by itself opens no dialog over Stop; a save the student pressed does', async () => {
+  const {simFile,files,window} = browser(), help = [], text = JSON.stringify({deckSimulation:2});
+  window.TorqueAccessHelp = e => help.push(e.name);
+  const {name} = await simFile('project-save',{setupId:'a',text}), gone = async () => { throw Object.assign(Error(),{name:'NotFoundError'}); };
+  Object.assign(files.get(name),{getFile:gone,createWritable:gone});
+  // Calibrate's own notice shows this message, so it is Torque's sentence and not the browser's.
+  window.TorquePlainError = (await import('../web/file-access.js')).plainError;
+  await assert.rejects(simFile('project-checkpoint',{setupId:'a',calibration:{},robot:{}}),{name:'NotFoundError',message:/^A file Torque needs is missing\./});
+  assert.deepEqual(help,[]);
+  await assert.rejects(simFile('project-save',{setupId:'a',text}),{name:'NotFoundError'});
+  assert.deepEqual(help,['NotFoundError']);
 });
 test('cancelling a picker is distinct from a failed write', async () => {
   const {simFile,window} = browser();
@@ -168,8 +192,25 @@ test('a concurrent edit after preflight aborts the pending automatic write', asy
   await assert.rejects(simFile('export-update',{...data,text:'next'}),/Route.pp changed/);
   assert.equal(await (await handle.getFile()).text(),'editing');
 });
+test('an OnBot export asks before it replaces a changed file in the folder, and No writes nothing', async () => {
+  const {window,simFile,files} = browser(), asked = [], read = async name => (await files.get(name).getFile()).text();
+  let answer = false;
+  window.confirm = text => { asked.push(text); return answer; };
+  const data = {key:'route',format:'onbot',name:'Auto.java',text:'one',keep:true,beside:[{name:'Check.java',text:'check'}]};
+  await simFile('export-save',data);
+  await simFile('export-save',{...data,text:'two'}); // as this route left it
+  assert.equal(asked.length,0);
+  files.set('Check.java',fileHandle('Check.java','the team’s work'));
+  assert.equal(await simFile('export-save',{...data,text:'three'}),null);
+  assert.match(asked[0],/^Replace Check\.java in this folder\?/);
+  assert.deepEqual([await read('Auto.java'),await read('Check.java')],['two','the team’s work']);
+  answer = true;
+  await simFile('export-save',{...data,text:'three'});
+  assert.deepEqual([await read('Auto.java'),await read('Check.java')],['three','check']);
+});
 test('kept OnBot exports check every file before replacing the main file', async () => {
-  const {simFile,files} = browser();
+  const {window,simFile,files} = browser();
+  window.confirm = () => true;
   const data = {key:'route',format:'onbot',name:'FirstAuto.java',text:'start',keep:true,
     beside:[{name:'Check.java',text:'check'}]};
   await simFile('export-save',data);
@@ -211,4 +252,9 @@ test('browser glTF assets stay embedded, including nested image and buffer reque
     await assert.rejects(parse(url),/embedded/);
   for (const url of ['data:application/octet-stream;base64,AA==','data:image/png;base64,AA==','blob:https://example.test/a'])
     assert.equal(await parse(url),url);
+  // A damaged file, or a glTF with no scene in it, says what to do and not what the loader stumbled on.
+  for (const parseFile of [() => { throw RangeError('Offset is outside the bounds of the DataView'); },(buffer,path,done) => done({})]) {
+    context.DeckThree.GLTFLoader.prototype.parse = parseFile;
+    await assert.rejects(parse('x'),/^Error: Torque could not read that file\. .*Export it again from your CAD as STEP or GLB\.$/);
+  }
 });

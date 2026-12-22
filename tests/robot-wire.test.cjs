@@ -86,6 +86,54 @@ test('a configuration the robot already has under a Driver Hub name can be saved
   await assert.rejects(W.writeConfiguration(c,{name:'a;b',xml:CONFIG_XML,replace:true},{restart:false}),/letters, digits, spaces/);
 });
 
+// base: the file the changes started from. Before, a Driver Hub's change made meanwhile, or another robot's whole file, was written over.
+test('a save over a file that is not the one it started from writes nothing',async t=>{
+  const theirs=CONFIG_XML.replace('name="intake"','name="intakeRenamed"'),mine=CONFIG_XML.replace('name="shooter"','name="shooterRenamed"');assert.ok(theirs!==CONFIG_XML&&mine!==CONFIG_XML);
+  const c=carrier('wifi',{sim:{configurations:[{name:'robot',xml:theirs}],active:'robot'}});t.after(()=>c.stop());
+  const save=(xml,base,name='robot')=>W.writeConfiguration(c,{name,xml,replace:true,base,active:'robot'},{restart:false}),has=()=>c.sim.configurations.find(x=>x.name==='robot').xml,other=/is not the one Torque read.*Nothing was written\./;
+  await assert.rejects(save(mine,CONFIG_XML),other);await assert.rejects(save(mine,null),other,'nor as a new one');await assert.rejects(save(mine,CONFIG_XML,'elsewhere'),other,'nor on a robot without that file');assert.equal(has(),theirs);
+  assert.equal((await save(mine,theirs.replace('Control Hub Portal','My Portal'))).devices,10,'a hub’s name alone is no difference');assert.equal(has(),mine);
+  assert.equal((await save(mine,CONFIG_XML)).devices,10,'already there: the answer to the first save was lost');
+  assert.equal((await save(CONFIG_XML,null,'new one')).devices,10,'a new one the robot has not got');
+  const cam=s=>C.withWebcams(CONFIG_XML,[{name:'Webcam 1',serial:s}]);c.sim.configurations.find(x=>x.name==='robot').xml=cam('NEW');await assert.rejects(save(cam('OLD').replace('name="shooter"','name="s2"'),cam('OLD')),other,'another camera under the same name');
+});
+
+// The first save landed and its answer was lost; more was changed since. The robot has a file from these changes, so the next save goes through.
+test('a save knows the file an unanswered save before it left on the robot',async t=>{
+  const [A,B,D]=['A','B','D'].map(x=>CONFIG_XML.replace('name="shooter"',`name="shooter${x}"`));
+  const c=carrier('wifi',{sim:{configurations:[{name:'robot',xml:A}],active:'robot'}});t.after(()=>c.stop());
+  const save=(xml,base)=>W.writeConfiguration(c,{name:'robot',xml,replace:true,base},{restart:false}),other=/is not the one Torque read/;
+  await assert.rejects(save(D,[CONFIG_XML,B]),other,'one it never sent is still another file');
+  assert.equal((await save(D,[CONFIG_XML,A,B])).devices,10,'the first landed, the second never arrived');
+  assert.equal((await save(A,[null,D])).devices,10,'and for a new one made from a scan');await assert.rejects(save(B,[null]),other);
+});
+
+// Which configuration is active may have changed since Setup read it, and a save makes its own active.
+test('a save never takes another configuration’s place as the active one unasked',async t=>{
+  const c=carrier('wifi',{sim:{configurations:[{name:'robot',xml:CONFIG_XML},{name:'second',xml:CONFIG_XML}],active:'second'}});t.after(()=>c.stop());
+  const save=o=>W.writeConfiguration(c,{name:'robot',xml:CONFIG_XML,replace:true,...o},{restart:false}),now=/“second” is the robot’s active configuration now, so nothing was written/;
+  await assert.rejects(save({base:CONFIG_XML}),now);await assert.rejects(save({base:CONFIG_XML,active:'robot'}),now);assert.equal(c.sim.active,'second');
+  // Nor does a new one made from a scan, unless the student said so. On a robot with nothing active it goes through.
+  await assert.rejects(save({name:'new',base:null}),now);assert.equal(c.sim.active,'second');assert.equal(c.sim.configurations.length,2);
+  await save({name:'new',base:null,active:'second'});assert.equal(c.sim.active,'new');c.sim.active='second';
+  await save({base:CONFIG_XML,active:'second'});assert.equal(c.sim.active,'robot');
+  c.sim.configurations.splice(0);c.sim.active='No Config Set';await save({name:'first',base:null});assert.equal(c.sim.active,'first');
+});
+
+test('the active configuration is read wherever it is listed, asked for again once, and still listed when it cannot be read',async t=>{
+  const many=Array.from({length:26},(_,i)=>({name:'old'+i,xml:CONFIG_XML})),c=carrier('wifi',{sim:{configurations:[...many,{name:'on',xml:CONFIG_XML}],active:'on'}});t.after(()=>c.stop());
+  let bad=0;const sim=c.sim,handle=sim.handle.bind(sim);sim.handle=(name,extra)=>name==='CMD_REQUEST_PARTICULAR_CONFIGURATION'&&/"on"/.test(extra)&&bad-->0?sim.command(name+'_RESP',''):handle(name,extra);
+  let r=await W.readConfigurations(c);assert.ok(r.files.on);assert.equal(r.configurations.length,25);
+  bad=1;r=await W.readConfigurations(c);assert.ok(r.files.on,'asked again');
+  bad=9;r=await W.readConfigurations(c);assert.equal(r.files.on,undefined);assert.ok(r.configurations.includes('on'));assert.equal(r.active.name,'on');
+});
+
+test('a save over a file the robot does not send back first writes nothing',async t=>{
+  const c=carrier('wifi',{lose:(p,from)=>from==='rc'&&p.name==='CMD_REQUEST_PARTICULAR_CONFIGURATION_RESP'});t.after(()=>c.stop());const was=c.sim.commands.length;
+  await assert.rejects(W.writeConfiguration(c,{name:'competition',xml:CONFIG_XML,replace:true,base:CONFIG_XML},{timeout:1000,restart:false}),/Your changes are still here/);
+  assert.ok(!c.sim.commands.slice(was).some(x=>x.name==='CMD_SAVE_CONFIGURATION'));
+});
+
 // The save is on the robot and read back; only the restart after it went unanswered. That is not a failed save.
 test('a verified save whose restart is not answered is saved, and says it did not restart',async t=>{
   const c=carrier('wifi',{lose:(p,from)=>from==='ds'&&command(p,'CMD_RESTART_ROBOT')});t.after(()=>c.stop());

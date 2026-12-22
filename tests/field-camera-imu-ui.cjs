@@ -143,7 +143,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // 4. The stiff wheel: in the health score, and made up for.
     const health=+await page.textContent(P+'[data-fca-health] .reading');assert.ok(health<85,`health ${health}`);
     assert.match(await page.textContent(P+'[data-fca-health-reasons]'),/The back left wheel needs 8\d % to start turning/);
-    assert.match(said,new RegExp(`Torque gives the back left motor \\d+ % more power to start`));assert.match(said,/Turn tuning: the robot turns at up to 60 %/);
+    assert.match(said,new RegExp(`Torque gives the back left motor \\d+ % more power to start`));assert.match(said,/Turn tuning: the robot turns at up to 60%/);
     const after=await page.evaluate(()=>window.DeckFieldAuto.records()),el=after.electronics,slots=Object.fromEntries(Object.entries(el.chassis.slots).map(([k,v])=>[k,v.motor]));
     assert.equal(slots.frontLeft,guess.backLeft);assert.equal(slots.backLeft,guess.frontLeft);assert.equal(slots.frontRight,guess.frontRight);assert.equal(slots.backRight,guess.backRight);
     for(const n of Object.values(guess))assert.equal(el.dir[n].by,'General chassis tuning');

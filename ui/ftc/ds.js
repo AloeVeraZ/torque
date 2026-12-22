@@ -38,7 +38,7 @@ function render(){
   document.body.dataset.robotState=s.robotState==='EMERGENCY_STOP'?'emergency':connected?s.opModeState:'disconnected';
   $('#link-banner').className='banner '+(connected?'connected':bad?'bad':'searching');
   $('#link-text').textContent=connected?'Robot Connected':s.connection==='rejected'?'Another DS Connected':s.connection==='incompatible'?'Robot Not Supported':'Searching for Robot';
-  $('#network').textContent=(overUsb()?robotNetwork||'USB':info.ssid||robotNetwork||info.host)||'—';$('#network').title=overUsb()?'Connected over the USB cable':'';
+  $('#network').textContent=(overUsb()?robotNetwork||'USB':robotNetwork||info.ssid||info.host)||'—';$('#network').title=overUsb()?'Connected over the USB cable':'';
   $('#ping').textContent=connected&&s.ping!==null?`${s.ping} ms`:'No Heartbeat';
   const sig=$('#signal');sig.classList.toggle('on',connected);sig.classList.toggle('fair',connected&&s.ping>=40&&s.ping<100);sig.classList.toggle('poor',connected&&s.ping>=100);
   const v=s.battery?.volts,tile=$('#volts-tile'),known=Number.isFinite(v);
@@ -53,22 +53,28 @@ function render(){
   $('#opmode-label').textContent=m?m.name:noneOf?`No ${kindWord} on this robot`:'Select Op Mode';$('#opmode-hint').textContent=noneOf?(noneOf==='AUTONOMOUS'?'Send one from Export → Autonomous':'Send one from Export → TeleOp'):'From Auto or TeleOp';$('#opmode-hint').hidden=!!m;$('#opmode-name').classList.toggle('chosen',!!m);$('#opmode-name').classList.toggle('none',!m&&!!noneOf);
   for(const id of ['#auto-list','#teleop-list','#opmode-name'])$(id).disabled=!connected||busy;
   // Said where a greyed op mode control is pointed at (ui/pointer.js); '' leaves pointer.js its own reason.
-  const unlinked=connected?'':s.connection==='rejected'?'Another Driver Station is connected to this robot. Disconnect it, then try again.'
+  // Over the cable the website can take the robot back itself (web/takeover.js).
+  const takeBack=s.connection==='rejected'&&info.platform==='web'&&overUsb()?'Another Driver Station is connected to this robot. Turn off the Driver Hub, or press Take the robot back in Setup → Hubs.':'';
+  const unlinked=connected?'':takeBack?takeBack:s.connection==='rejected'?'Another Driver Station is connected to this robot. Disconnect it, then try again.'
     :s.connection==='incompatible'?'This robot runs an FTC SDK older than Torque supports. Update the Robot Controller app, then try again.'
     :'The robot is not connected. Wait for Robot Connected, then try again.';
   for(const id of ['#auto-list','#teleop-list','#opmode-name','#main-action'])$(id).dataset.disabledReason=unlinked;
   const go=$('#main-action'),state=s.opModeState,kind=state==='running'?'stop':state==='init'?'start':'init';
   go.className=`go ${kind}${s.pendingAction?' waiting':''}`;$('#main-label').textContent='INIT';go.setAttribute('aria-label',kind.toUpperCase());
-  go.disabled=!connected||(kind==='init'&&!m);$('#abort').hidden=state!=='init'||!connected;
+  go.disabled=!connected||(kind==='init'&&!m);
+  // Resting after an op mode ended (mainAction): greyed, but not disabled, since it has to hear the presses that lengthen the rest.
+  const resting=!go.disabled&&kind!=='stop'&&Date.now()<restUntil;go.setAttribute('aria-disabled',String(resting));if(resting)go.dataset.disabledReason=`Wait one second, then press ${kind.toUpperCase()}.`;
+  $('#abort').hidden=state!=='init'||!connected;for(const b of boxStops)b.hidden=!connected||!busy;
   const counting=countdown!==null,timer=$('#timer');timer.className='stopwatch'+(counting?' counting':timerOn?'':' off');
   $('#timer-text').textContent=counting?String(Math.max(0,Math.ceil((timerEnd-Date.now())/1000))):'';
   $('#timer-switch').checked=timerOn;$('#timer-switch').disabled=state==='running';
   $('#config').textContent=s.activeConfig?.name?`${s.activeConfig.name}${s.activeConfig.dirty?' *':''}`:'<No Config Set>';
   const name=s.activeOpMode===STOP?'':s.activeOpMode;
-  const statusText=!connected?(s.connection==='rejected'?'Another Driver Station is connected to this robot':(overUsb()?linkNote||'Waiting for the Control Hub on the USB cable':`Looking for robot at ${info.host||'its address'}`))
-    :s.robotState==='EMERGENCY_STOP'?'EMERGENCY STOP':own&&state!=='stopped'?OWN_WORDS[own]:state==='running'?`Running ${name}`:state==='init'?`Initialized ${name}`:'Robot is stopped';
+  const statusText=!connected?(s.connection==='rejected'?takeBack||'Another Driver Station is connected to this robot':linkNote||(overUsb()?'Waiting for the Control Hub on the USB cable':`Looking for robot at ${info.host||'its address'}`))
+    :s.robotState==='EMERGENCY_STOP'?'EMERGENCY STOP':own&&state!=='stopped'?OWN_WORDS[own]:state==='running'?`Running ${name}`:state==='init'?`Initialized ${name}`:info.carried||'Robot is stopped';
   // Live regions announce changes, not every heartbeat/telemetry packet.
   if($('#status-line').textContent!==statusText)$('#status-line').textContent=statusText;
+  $('#carried-note').hidden=!info.ended;if($('#carried-text').textContent!==(info.ended||''))$('#carried-text').textContent=info.ended||'';
   const sys=$('#system-message'),message=s.systemError||s.systemWarning||'';sys.hidden=!message;if($('#system-text').textContent!==message)$('#system-text').textContent=message;sys.className='system notice '+(s.systemError?'error bad':'warning warn');
   // An out-of-date Robot Controller is fixed from here: one button installs the current app over the cable.
   const act=$('#system-action'),rcOld=/Robot Controller (app )?is obsolete|apps are obsolete|update the Robot Controller/i.test(message)&&!!host.updateRobotController;act.hidden=!rcOld;if(rcOld&&!act.disabled)act.textContent='Update Robot Controller';
@@ -94,13 +100,28 @@ let updating=false;
 async function updateRobotController(){
   if(!host.updateRobotController||updating)return;updating=true;const act=$('#system-action'),bar=$('#progress');act.disabled=true;act.textContent='Updating…';
   const show=text=>{bar.hidden=false;$('#progress-text').textContent=text;const p=/(\d+)%/.exec(text);if(p){$('#progress-bar').max=100;$('#progress-bar').value=Number(p[1]);}else $('#progress-bar').removeAttribute('value');};
-  try{show('Checking the Robot Controller app…');let r=await host.updateRobotController({},show);
-    if(r?.needsReplace){bar.hidden=true;if(!await confirmDialog(`Update to Robot Controller ${r.to}?`,r.message,'Remove and update'))return;show('Starting the update…');r=await host.updateRobotController({replace:true,serial:r.serial},show);}
-    if(r?.upToDate)toast(`The Robot Controller app is up to date (${r.versionName}).`,4000);
-    else if(r?.installed)toast(`Robot Controller ${r.versionName} is installed. The robot reconnects by itself.`,6000);}
-  catch(e){showDialog('Update Robot Controller',e.message);}
+  // It may come back with a question: to remove an app that can't be updated in place, or (the website, web/rc-update.js) for the downloaded file.
+  try{let options={},r;show('Checking the Robot Controller app…');
+    while((r=await host.updateRobotController(options,show))?.needsReplace||r?.needsFile){bar.hidden=true;
+      if(r.needsReplace){if(!await confirmDialog(`Update to Robot Controller ${r.to}?`,r.message,'Remove and update'))return;options={...options,replace:true,serial:r.serial};}
+      else{const file=await rcDialog(r);if(!file)return;options={...options,file,serial:r.serial};}
+      show('Starting the update…');}
+    // note: up to date, but only as far as Torque could check (the website).
+    if(r?.upToDate&&r.note)void rcDialog({note:r.note});
+    else if(r?.upToDate)toast(`The Robot Controller app is up to date (${r.versionName}).`,4000);
+    else if(r?.installed)toast(`Robot Controller ${r.versionName} is installed. ${r.wifi?'The robot may stay on its own Wi-Fi. Press Join now in Settings → Connect a robot to Wi-Fi.':'The robot reconnects by itself.'}`,r.wifi?10000:6000);}
+  catch(e){void rcDialog({problem:e.message});}
   finally{updating=false;bar.hidden=true;act.disabled=false;queueRender();}
 }
+// The update's own dialog. With needsFile it asks for the downloaded app and answers with the file, or null; else it only says the problem.
+function rcDialog({needsFile,to,message,url,note,problem}){const d=$('#rc-dialog'),said=$('#rc-notice'),input=$('#rc-input'),ok=$('#rc-ok');
+  $('#rc-title').textContent=needsFile?`Update to Robot Controller ${to}`:'Update Robot Controller';
+  said.hidden=!(problem||note);said.className='notice '+(problem?'bad':'warn');said.textContent=problem||note||'';
+  $('#rc-file').hidden=!needsFile;$('#rc-cancel').hidden=!needsFile;ok.textContent=needsFile?'Choose the downloaded file':'OK';
+  if(needsFile){$('#rc-text').textContent=message;$('#rc-link').href=url;}
+  // Answered only from the close event: Chrome sends it a frame late, so one left unanswered would cancel the dialog opened next.
+  return new Promise(done=>{let file=null;input.value='';input.onchange=()=>{file=input.files[0]||null;if(file)d.close();};
+    ok.onclick=()=>needsFile?input.click():d.close();$('#rc-cancel').onclick=()=>d.close();d.onclose=()=>done(file);if(!d.open)d.showModal();});}
 function confirmDialog(title,text,ok){const d=$('#ds-dialog'),cancel=$('#dialog-cancel'),okb=$('#dialog-ok');$('#dialog-title').textContent=title;$('#dialog-text').textContent=text;okb.textContent=ok;cancel.hidden=false;
   return new Promise(done=>{const end=v=>{cancel.hidden=true;okb.textContent='OK';okb.onclick=()=>d.close();cancel.onclick=null;d.onclose=null;if(d.open)d.close();done(v);};okb.onclick=()=>end(true);cancel.onclick=()=>end(false);d.onclose=()=>end(false);d.showModal();});}
 function renderBattery(){
@@ -128,7 +149,7 @@ function safeHtml(html){
 function watchTransitions(s){
   if(s.opModeState==='running'&&lastState.opModeState!=='running'&&timerOn&&flavorOf(opMode(s.activeOpMode))==='auto')startCountdown();
   if(s.opModeState!=='running')stopCountdown();
-  if(s.connection!==lastState.connection&&s.connection==='connected')toast(`Connected to ${info.name}`,2000);
+  if(s.connection!==lastState.connection&&s.connection==='connected'&&Date.now()>=stopLost)toast(`Connected to ${info.name}`,2000);
   lastState={opModeState:s.opModeState,connection:s.connection};
 }
 function startCountdown(){stopCountdown();timerEnd=Date.now()+AUTO_SECONDS*1000;countdown=setInterval(()=>{if(Date.now()>=timerEnd){stopCountdown();session.stopOpMode();toast('Autonomous period ended');}queueRender();},200);}
@@ -175,17 +196,43 @@ function openPicker(flavor){
   for(const m of [...list].sort((a,b)=>a.name.localeCompare(b.name))){const g=!m.group||m.group==='$$$$$$$'?'':m.group;if(!groups.has(g))groups.set(g,[]);groups.get(g).push(m);}
   // What Torque sent comes first (its group, "Torque"), so a TeleOp just sent is at the top of a long list; then the ungrouped ones, then each group.
   const rank=g=>g==='Torque'?0:g===''?1:2,names=[...groups.keys()].sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b)),items=[];
-  for(const g of names){if(g)items.push(el('h3','',g));for(const m of groups.get(g)){const b=el('button',selected?.name===m.name?'selected':'');b.setAttribute('role','option');b.append(el('span','',m.name));if(m.source==='BLOCKLY'||m.source==='ONBOTJAVA')b.append(el('small','',m.source==='BLOCKLY'?'Blocks':'OnBot Java'));b.onclick=()=>{selected=m;timerOn=m.flavor==='AUTONOMOUS'&&prefs.autoTimer;closePicker();queueRender();};items.push(b);}}
+  for(const g of names){if(g)items.push(el('h3','',g));for(const m of groups.get(g)){const b=el('button',selected?.name===m.name?'selected':'');b.setAttribute('role','option');b.append(el('span','',m.name));if(m.source==='BLOCKLY'||m.source==='ONBOTJAVA')b.append(el('small','',m.source==='BLOCKLY'?'Blocks':'OnBot Java'));b.onclick=()=>{choose(m);closePicker();queueRender();};items.push(b);}}
   if(!items.length)items.push(el('p','none',`No ${flavor==='AUTONOMOUS'?'autonomous':'TeleOp'} op modes are registered on this robot.`));
   $('#picker-title').textContent=flavor==='AUTONOMOUS'?'Autonomous':'TeleOp';$('#picker-list').replaceChildren(...items);$('#picker').hidden=false;menusChanged();$('#picker-list button')?.focus();
 }
 function closePicker(){$('#picker').hidden=true;menusChanged();}
+// How an op mode gets picked: an autonomous has its 30 s stop on, whoever picked it. Its INIT is never held back.
+function choose(m){selected=m;timerOn=m.flavor==='AUTONOMOUS'&&prefs.autoTimer;restUntil=0;}
+// INIT, START and STOP are one button, so after an op mode ends, INIT and START wait for one full second without a press on it: until
+// then a press is taken as one more STOP, starts nothing and begins that second again. Never a STOP: that is always sent.
+let restUntil=0,restTimer=0,wasOp='stopped';
+// The button hears no presses while the link is down, so a rest that is on then lasts until the robot is back and begins again there.
+function restGo(){restUntil=session.state.connection==='connected'?Date.now()+1000:Infinity;clearTimeout(restTimer);restTimer=setTimeout(queueRender,1010);}
+function noteEnd(s){const now=s.opModeState;if(wasOp==='running'&&now!=='running'||wasOp==='init'&&now==='stopped')restGo();wasOp=now;}
 function mainAction(){
   const s=session.state;
-  if(s.opModeState==='running')stop();else if(s.opModeState==='init'){torqueStopped=false;session.startOpMode(s.activeOpMode);}else if(selected){torqueStopped=false;session.initOpMode(selected.name);}
+  if(s.opModeState==='running')stop();
+  else if(Date.now()<restUntil)restGo();
+  else if(s.opModeState==='init'){torqueStopped=false;session.startOpMode(s.activeOpMode);}else if(selected){torqueStopped=false;session.initOpMode(selected.name);}
   queueRender();
 }
-function stop(){stopCountdown();session.stopOpMode();queueRender();}
+function stop(){stopCountdown();stopLost=0;session.stopOpMode();queueRender();}
+// An op mode in init or running, or a command for one on its way: what Space and STOP end.
+const opActive=()=>!!session&&(session.state.opModeState!=='stopped'||!!session.state.pendingAction||!!session.state.asked);
+// The robot never took a STOP: said, and for as long as it shows, the link's own toasts do not take its place (stopLost), nor does
+// a restart it never took either (stopSaid).
+let stopLost=0,stopSaid=0;
+function stopFailed(){
+  const s=session.state,up=s.connection==='connected';if(up&&s.opModeState==='stopped')return;
+  stopSaid=Date.now()+10000;if(!up)stopLost=stopSaid;
+  toast(up?'The robot did not confirm STOP. Press STOP again. If it is still moving, switch it off.':'The robot did not confirm STOP. It stops by itself about 2 seconds after it loses the connection. If it is still moving, switch it off.',10000);
+}
+// An open box covers the round STOP button, so each box has a STOP of its own. Last in the box, so it never takes the focus first,
+// and at its far left, so nothing moves under a second press.
+const boxStops=['#ds-dialog','#rc-dialog','#page-ask'].map(id=>{const b=el('button','primary danger','STOP');b.type='button';b.hidden=true;b.style.order='-1';b.style.marginRight='auto';b.onclick=stop;$(id+' .dialog-actions').append(b);
+  $(id).addEventListener('click',e=>{const q=$(id).getBoundingClientRect();if(e.target===$(id)&&!(e.clientX>=q.left&&e.clientX<=q.right&&e.clientY>=q.top&&e.clientY<=q.bottom))stopBehind(e);});return b;});
+// A press where the round STOP button shows through behind a box or the practice timer's list is a STOP too.
+function stopBehind(e){const r=$('#main-action').getBoundingClientRect();if(session?.state.opModeState==='running'&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)stop();}
 
 // ---- Gamepads: shared driver-station controller slots ---------------------------------
 const dead=v=>{v=Math.max(-1,Math.min(1,Number(v)||0));return Math.abs(v)<0.05?0:v;};
@@ -346,12 +393,17 @@ addEventListener('resize',()=>{if(looksOpen())placeLooks();});
 // While a menu, a dialog or one of the menu's pages is open, Escape only closes it: Torque is told, so the same key does
 // not also leave fullscreen. Each is watched, so Torque hears however one opens or closes (the robot closes its own dialogs).
 let menusWere=false;
-const stationOpen=()=>looksOpen()||!$('#ds-menu').hidden||!$('#picker').hidden||$('#ds-dialog').open||$('#page-ask').open||!$('#ds-page').hidden;
+const stationOpen=()=>looksOpen()||!$('#ds-menu').hidden||!$('#picker').hidden||$('#ds-dialog').open||$('#rc-dialog').open||$('#page-ask').open||!$('#ds-page').hidden;
 function menusChanged(){const open=stationOpen();if(open!==menusWere){menusWere=open;try{host?.menuOpen?.(open);}catch{}}}
-{const watch=new MutationObserver(menusChanged);for(const id of ['#ds-menu','#looks-menu','#picker','#ds-dialog','#page-ask','#ds-page'])watch.observe($(id),{attributes:true,attributeFilter:['hidden','open']});}
+{const watch=new MutationObserver(menusChanged);for(const id of ['#ds-menu','#looks-menu','#picker','#ds-dialog','#rc-dialog','#page-ask','#ds-page'])watch.observe($(id),{attributes:true,attributeFilter:['hidden','open']});}
 // The Driver Hub's menu: Settings, Restart Robot, Program & Manage, Self Inspect and About. Configure Robot opens from Setup (host.onOpen).
 // A robot that is not connected cannot be asked: the command would be dropped, so it is not said to be restarting.
-function restartRobot(){stopCountdown();if(session.state.connection!=='connected'){toast('The robot is not connected, so it cannot restart yet. Wait for Robot Connected, then choose Restart Robot again.',5000);return;}session.restartRobot();toast('Restarting Robot');}
+function restartRobot(){stopCountdown();if(session.state.connection!=='connected'){toast('The robot is not connected, so it cannot restart yet. Wait for Robot Connected, then choose Restart Robot again.',5000);return;}
+  // Torque ends the op mode here, not the autonomous itself, so no TeleOp is INITed after it. Configure Robot's restart is this one too.
+  torqueStopped=true;info.ended='';const sent=session.restartRobot();window.DeckDsPages.restarted?.(sent);toast('Restarting Robot');}
+// The robot never took the restart its configuration needs: that is said, and kept over the link's own toasts as a lost STOP is.
+function restartFailed(c){const text=window.DeckDsPages.notRestarted?.(c,shown);if(!text)return;if(!shown)host.say?.(text);
+  if(Date.now()<stopSaid)return;if(session.state.connection!=='connected')stopLost=Date.now()+8000;toast(text,8000);}
 $('#menu-settings').onclick=()=>menu(()=>window.DeckDsPages.settings());
 $('#menu-restart').onclick=()=>menu(restartRobot);
 $('#menu-inspect').onclick=()=>menu(()=>window.DeckDsPages.inspect());
@@ -384,22 +436,34 @@ $('#page-fullscreen').onclick=()=>Promise.resolve(host.fullscreen()).catch(e=>to
 $('#camera-image').onclick=()=>session.requestFrame();$('#camera-close').onclick=closeCamera;
 $('#auto-list').onclick=()=>openPicker('AUTONOMOUS');$('#teleop-list').onclick=()=>openPicker('TELEOP');
 $('#opmode-name').onclick=()=>openPicker(selected?.flavor==='AUTONOMOUS'?'AUTONOMOUS':'TELEOP');
-$('#picker-close').onclick=closePicker;$('#picker').onclick=e=>{if(e.target.id==='picker')closePicker();};
+$('#picker-close').onclick=closePicker;$('#picker').onclick=e=>{if(e.target.id==='picker'){stopBehind(e);closePicker();}};
 $('#main-action').onclick=mainAction;$('#abort').onclick=stop;
-$('#timer').onclick=()=>{if(countdown===null){timerOn=!timerOn;queueRender();}};
+// Not while an op mode runs, as the switch beside it: the countdown starts only with the op mode.
+$('#timer').onclick=()=>{if(countdown===null&&session?.state.opModeState!=='running'){timerOn=!timerOn;queueRender();}};
 $('#timer-switch').onchange=()=>{timerOn=$('#timer-switch').checked;queueRender();};
 $('#practice-play').onclick=()=>practice?stopPractice():choosePractice();
 $('#dialog-ok').onclick=()=>$('#ds-dialog').close();
 for(const slot of [1,2])$('#pad-'+slot).onclick=()=>Promise.resolve(host.controllerCapture?.(slot)).catch(e=>toast(e.message));
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(looksOpen()){setLooks(false);return;}if(window.DeckDsPages?.open()&&$('#ds-menu').hidden&&!$('#ds-dialog').open)(window.DeckDsPages.escape||window.DeckDsPages.back)();closePicker();setMenu(false);}
-  // Space stops an initialized or running op mode, like an emergency stop key; not while typing a name.
-  if(e.code==='Space'&&session&&session.state.opModeState!=='stopped'&&!$('#ds-dialog').open&&!e.target.closest?.('input,select,textarea')){e.preventDefault();stop();}
+  // Space stops an initialized or running op mode, like an emergency stop key, whatever box or menu is open; not while typing a name.
+  // It only ever stops: it never presses INIT or START, and one held after its STOP presses nothing else either.
+  if(e.code==='Space'&&!e.target.closest?.('textarea,input:not([type=checkbox],[type=radio],[type=range],[type=file])')){
+    if(!e.repeat)spaceStop=false;
+    if(opActive()){spaceStop=true;e.preventDefault();stop();}else if(spaceStop||e.target.closest?.('#main-action'))e.preventDefault();
+  }
+  // Enter held down (on a box's button that has just closed, or on INIT itself) does not go on to press INIT or START.
+  if(e.key==='Enter'&&e.repeat&&e.target.closest?.('#main-action')&&session?.state.opModeState!=='running')e.preventDefault();
 });
+let spaceStop=false;
+// Firefox presses a button as Space comes up, whatever its key-down was told.
+document.addEventListener('keyup',e=>{if(e.code==='Space'&&e.target.closest?.('#main-action'))e.preventDefault();});
+// Focus given back to this page (Torque's bar was used, or a box closed) does not leave the next Enter on INIT or START.
+addEventListener('focus',()=>{if(document.activeElement===$('#main-action')&&session?.state.opModeState!=='running')$('#main-action').blur();});
 
 async function boot(){
   if(!host){$('#link-text').textContent='Driver Station Unavailable';$('#link-banner').className='banner bad';$('#status-line').textContent='Open this robot from Torque’s Drive page.';return;}
-  try{info={...info,...await host.info()};}catch{}if(overUsb()&&info.ssid)robotNetwork=info.ssid;$('#menu-update-rc').hidden=!host.updateRobotController||!overUsb();
+  try{info={...info,...await host.info()};}catch{}if(overUsb()&&info.ssid)robotNetwork=info.ssid;$('#menu-update-rc').hidden=!host.updateRobotController||!overUsb()&&info.platform!=='web';
   const applyTheme=t=>{if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;else delete document.documentElement.dataset.theme;};
   applyTheme(info.theme);host.onTheme?.(t=>{applyTheme(t);if(looksOpen())renderLooks();});
   // The theme Torque picked for this robot (docs/THEMES.md): colours, and a theme's picture and logo if it has them.
@@ -412,14 +476,20 @@ async function boot(){
   try{const b=await navigator.getBattery?.();if(b){dsBattery=b;for(const e of ['levelchange','chargingchange'])b.addEventListener(e,renderBattery);}}catch{}renderBattery();
   session=new R.DriverStation({send:bytes=>host.send(bytes)});host.onPacket(bytes=>session.receive(bytes));
   host.onRobotName?.(n=>{robotNetwork=String(n||'');$('#ds-name').textContent=dsName();queueRender();});host.onLinkNote?.(n=>{linkNote=String(n||'');queueRender();});
-  host.onActive?.(on=>{inputsOn=on;shown=on;pollGamepads();if(!on)game?.pause();renderGame(session.state.connection==='connected');});
-  session.on('state',queueRender);
-  window.DeckDsPages.init({session,host,toast,prefs,savePrefs,dsName,restart:restartRobot});
+  host.onActive?.(on=>{if(shown&&!on)window.DeckDsPages.left?.();inputsOn=on;shown=on;pollGamepads();if(!on)game?.pause();renderGame(session.state.connection==='connected');});
+  // At once, not with the next drawing: a press can come in before it.
+  session.on('state',noteEnd);session.on('state',queueRender);
+  // Drive went on over Wi-Fi by itself (web/unplug.js): the status line and the notice say so until an op mode is next initialized,
+  // or this connection drops. The notice has its own Close too.
+  let carriedUp=false;
+  session.on('state',s=>{const up=s.connection==='connected';if(s.activeOpMode!==STOP&&!torqueOwn(s.activeOpMode)||carriedUp&&!up)info.carried=info.ended='';carriedUp||=up;});
+  $('#carried-close').onclick=()=>{info.ended='';queueRender();};
+  window.DeckDsPages.init({session,host,toast,prefs,savePrefs,dsName,restart:restartRobot,owed:info.owed});
   // Setup's Configure Robot button opens the same page as this Driver Hub's three-dot menu.
   host.onOpen?.(page=>{if(page==='configure')window.DeckDsPages.configure();});if(info.open==='configure')window.DeckDsPages.configure();
   // The autonomous the simulator's Send to robot just built is selected once the robot lists it, unless one is chosen first.
   let sent=info.select||null;
-  session.on('state',s=>{if(!sent)return;if(selected||s.opModeState!=='stopped'){sent=null;return;}const m=opMode(sent);if(m){selected=m;sent=null;toast(`Torque just sent ${m.name} to the robot, so it is selected.`);queueRender();}});
+  session.on('state',s=>{if(!sent)return;if(selected||s.opModeState!=='stopped'){sent=null;return;}const m=opMode(sent);if(m){choose(m);sent=null;toast(`Torque just sent ${m.name} to the robot, so it is selected.`);queueRender();}});
   session.on('op-mode-ended',m=>{if(torqueStopped)return;const next=m.autoTransition&&opMode(m.autoTransition);if(next&&next.flavor==='TELEOP'){selected=next;timerOn=false;session.initOpMode(next.name);toast(`Initializing ${next.name}`);}});
   session.on('toast',t=>toast(t.message,(t.duration||3)*1000));
   session.on('dialog',d=>{$('#ds-dialog').dataset.id=d.id;showDialog(d.title||'Robot Controller',d.message);});
@@ -430,11 +500,14 @@ async function boot(){
   session.on('speech',s=>{try{const u=new SpeechSynthesisUtterance(s.text);if(s.languageCode)u.lang=s.languageCode+(s.countryCode?'-'+s.countryCode:'');speechSynthesis.speak(u);}catch{}});
   session.on('frame',showFrame);
   session.on('about',a=>{const n=networkName(a);if(n&&n!==robotNetwork){robotNetwork=n;$('#ds-name').textContent=dsName();queueRender();}if(aboutQuiet||!$('#ds-dialog').open||$('#dialog-title').textContent!=='About'){aboutQuiet=false;return;}showDialog('About',`Robot: ${info.name}\nAddress: ${info.host}\nRobot Controller app: ${a.appVersion||'—'}\nSDK library: ${a.libVersion||'—'}\nRobocol: ${a.networkProtocolVersion||session.identity.version}\nBuilt: ${a.buildTime||'—'}\nOperating system: ${a.osVersion||'—'}\nNetwork: ${a.networkConnectionInfo||'—'}`);});
-  session.on('connected',()=>{host.connected?.();aboutQuiet=true;session.requestAbout();});
-  session.on('disconnected',()=>{stopCountdown();toast('Robot connection lost. Searching…');});
+  session.on('connected',()=>{if(restUntil===Infinity)restGo();host.connected?.();aboutQuiet=true;session.requestAbout();});
+  session.on('command-failed',c=>{if(c.name==='CMD_INIT_OP_MODE'&&c.extra===STOP)stopFailed();else restartFailed(c);});
+  session.on('disconnected',()=>{if(Date.now()<restUntil)restGo();stopCountdown();if(Date.now()>=stopLost)toast('Robot connection lost. Searching…');});
+  // Space pressed in Torque's page around this one (web/station.js) is this same STOP.
+  window.deckStop=stop;
   window.deckShutdown=()=>{torqueStopped=true;session.shutdown();return true;};window.addEventListener('pagehide',()=>{torqueStopped=true;session.shutdown();});
   // An op mode in init or running on a connected robot: the app moves this robot to the USB cable only when it is not.
-  window.deckBusy=()=>session.state.connection==='connected'&&(!!session.state.pendingAction||session.state.opModeState!=='stopped');
+  window.deckBusy=()=>session.state.connection==='connected'&&opActive();
   window.addEventListener('blur',pollGamepads);window.addEventListener('focus',pollGamepads);
   session.start();render();setInterval(pollGamepads,20);
 }

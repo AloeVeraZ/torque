@@ -410,7 +410,6 @@
   .dialog-actions button:last-child { margin-left: auto; }
   #bug-dialog { width: min(560px, calc(100% - 32px)); }
   #bug-dialog form > .button-row:has(#bug-send) { justify-content: flex-end; }
-  #bug-dialog form > .button-row #bug-send { order: 2; }
   .bug-images { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; padding: 0; list-style: none; }
   .bug-images:empty { display: none; }
   .bug-images li { position: relative; }

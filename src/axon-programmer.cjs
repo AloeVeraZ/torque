@@ -172,9 +172,9 @@ class AxonService{
       if(present){
         if(s.family==='unknown')this.say(`A servo answered with an ID Torque does not know (${s.firmware}).`,'warn');
         else if(s.viaBoot&&this.carried)this.say(`The ${S.modelByCode(this.carried.code).title} that was on the ${NAME[this.carried.from]} ${this.carried.restored?'earlier':'a moment ago'} is now on the ${NAME[this.prog.kind]}${s.mode==='unknown'?'':`, in ${s.mode==='cr'?'continuous rotation':'servo mode'}`}. Torque read its name (${this.carried.name}) there and takes this to be the same servo: here only its bootloader answers, so its settings still need the ${NAME[this.carried.from]}.`,'good');
-        else if(s.viaBoot&&s.family==='v2')this.say('A MK2 servo is on the V1 programmer. Only its bootloader answers here, so Torque cannot read its model, mode or settings, and the V1 programmer cannot move it to tell. Its mode can be switched here; settings and tests need the V2 programmer.','good');
+        else if(s.viaBoot&&s.family==='v2')this.say('A MK2 servo is on the V1 programmer. Only its bootloader answers here, so Torque cannot read its model, mode or settings, and the V1 programmer cannot move it to tell. Its settings and tests need the V2 programmer.','good');
         else if(s.viaBoot&&this.bootGuess&&this.prog.kind==='v2')this.say(`A V1 servo is on the V2 programmer, in continuous rotation, and it looks like a ${S.modelByCode(this.bootGuess.code).title}: Torque nudged it slightly and it drew ${this.bootGuess.amps.toFixed(2)} A (a MAX+ draws about 0.16 A in that check, a MINI+ about 0.21 A). Its name cannot be read here, so that is a measurement. Its settings need the V1 programmer.`,'good');
-        else if(s.viaBoot)this.say(s.mode==='unknown'?(s.modeHow==='unclear'?'A V1 servo is on the V2 programmer, but Torque could not tell its mode from how it turned. Its settings need the V1 programmer.':'A V1 servo is on the V2 programmer. This programmer cannot read which V1 servo it is or its mode: pick them, or let Torque identify it by moving it slightly. Its settings need the V1 programmer.'):`A V1 servo is on the V2 programmer, in ${s.mode==='cr'?'continuous rotation':'servo mode'}: Torque nudged it slightly to tell. Its settings need the V1 programmer.`,'good');
+        else if(s.viaBoot)this.say(s.mode==='unknown'?(s.modeHow==='unclear'?'A V1 servo is on the V2 programmer, but Torque could not tell its mode from how it turned. Its settings need the V1 programmer.':'A V1 servo is on the V2 programmer. This programmer cannot read which V1 servo it is or its mode. Press Identify and Torque finds its mode by moving it slightly. Its settings need the V1 programmer.'):`A V1 servo is on the V2 programmer, in ${s.mode==='cr'?'continuous rotation':'servo mode'}: Torque nudged it slightly to tell. Its settings need the V1 programmer.`,'good');
         else{this.say(`${s.family.toUpperCase()} servo found on the ${NAME[this.prog.kind]}, running ${s.mode==='cr'?'continuous rotation':'servo'} firmware ${s.firmware}.`,'good');if(s.family==='v1'&&this.prog.kind==='v2'&&!this.saidV1){this.saidV1=true;this.say('The V2 programmer can see this V1 servo.','good');}}
         this.readPending=S.servoEditable(s);this.readAttempts=0;this.block=null;
         if(!S.servoEditable(s)&&s.family==='v1'&&!s.viaBoot)this.say('This V1 variant has no settings layout in Axon\'s V1 app, so its settings cannot be edited.','warn');
@@ -355,7 +355,8 @@ class AxonService{
     if(bad.length)return {ok:false,message:`The servo did not keep the new values (${bad.length} of ${diff.length} bytes differ, first at byte ${bad[0]}).`,confirmed};
     return {ok:true,message:'Written, read back and confirmed.',confirmed};});}
   defaults(){return this.job('defaults','Restoring factory settings...',async p=>{const ok=await p.factoryDefault();this.say(ok?'Factory settings restored.':'The servo refused the factory reset.',ok?'good':'bad');
-    if(ok){await delay(200);const s=await this.liveServo(p);this.servo=s;if(S.servoEditable(s)){this.readAttempts=0;await this.readNow(s);}}return {ok};});}
+    // read: whether the servo gave its settings back. The ones read before the reset are not its settings any more, so they go.
+    let read=false;if(ok){this.block=null;await delay(200);const s=await this.liveServo(p);this.servo=s;if(S.servoEditable(s)){this.readAttempts=0;read=await this.readNow(s);}}return {ok,read};});}
   closeRivals(){this.rivalsAt=0;return this.transport.closeRivals?.();}
 
   // ---- Test: Torque drives the servo through the V2 programmer's pulse, and records the pulse it sent with the voltage and current the
@@ -380,7 +381,7 @@ class AxonService{
           for(const end=Date.now()+plan[i].hold*1000;Date.now()<end;){if(this.testStopAsked){live.message='Stopped. The pulse is off, so the servo is limp.';return this.testEnd(p,live);}const row=await this.testSample(p,live,t0);if(row&&row[2]<TEST_MIN_V){live.message=`The programmer's voltage fell to ${row[2].toFixed(1)} V while the servo moved: the USB port could not keep up, so Torque stopped the test. Try a smaller move, a lower PWM Power, or a powered USB hub.`;return this.testEnd(p,live);}
             if(Date.now()-shown>=100){shown=Date.now();this.busy={...this.busy,percent:Math.round((Date.now()-t0)/1000/plan.reduce((a,x)=>a+x.hold,0)*100)};this.publish();}}}
         live.ok=true;live.message=`The servo ran ${plan.length===2?'its move':`all ${plan.length-1} moves`}; the lowest voltage was ${live.minVolts.toFixed(2)} V.`;return this.testEnd(p,live);}
-      catch(e){live.running=false;if(e instanceof S.DeviceLost){live.message='The programmer reset while the servo moved: it pulled more current than the USB port gives. Torque reconnects by itself. Try a smaller move, a lower PWM Power, or a powered USB hub.';throw new S.DeviceLost(live.message);}throw e;}});
+      catch(e){live.running=false;if(e instanceof S.DeviceLost){live.message='The programmer reset while the servo moved: it pulled more current than the USB port gives. Try a smaller move, a lower PWM Power, or a powered USB hub.';throw new S.DeviceLost(live.message);}throw e;}});
   }
   // Stop asks a running position test to end at its next reading (within a few ms).
   testStop(){if(this.busy?.kind==='test')this.testStopAsked=true;return {ok:true};}
@@ -403,7 +404,7 @@ class AxonService{
           if(now-shown>=100){shown=now;this.publish();}await delay(15);}
         live.message=live.held?'The USB port could not give full speed, so Torque held the speed back. A powered USB hub lets it go faster.':'';}
       finally{await p.pulse(false).catch(()=>{});this.pulseOn=false;live.running=false;live.speed=0;live.us=CR_STOP;this.driveTarget=null;this.publish();}
-      return {ok:true};}).catch(e=>{this.say(e instanceof S.DeviceLost?'The programmer reset while the servo spun: it pulled more current than the USB port gives. Torque reconnects by itself.':e.message,'warn');});
+      return {ok:true};}).catch(e=>{this.say(e instanceof S.DeviceLost?'The programmer reset while the servo spun: it pulled more current than the USB port gives.':e.message,'warn');});
     return {ok:true};
   }
   // A model's factory settings, drawn greyed out until a servo is plugged in. No USB.

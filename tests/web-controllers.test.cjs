@@ -3,7 +3,7 @@ const test=require('node:test'), assert=require('node:assert/strict'), vm=requir
 const available=fs.existsSync(require('node:path').resolve(__dirname,'../.cache/simulation-deps/node_modules/esbuild'));
 const browserTest=(name,fn)=>test(name,{skip:available?false:'Build simulation dependencies first.'},fn);
 
-function browser(featurePolicy,robot){
+function browser(featurePolicy,robot,preview){
   const {SimEngine}=require('../src/sim-engine.cjs');
   const sim=new SimEngine({local:{},now:()=>0});
   sim.practice={phase:'teleop',neutralRequired:true};
@@ -21,7 +21,7 @@ function browser(featurePolicy,robot){
   }).outputFiles[0].text;
   const navigator={getGamepads:()=>[pad]};
   const {controllers}=vm.runInNewContext(code+';api',{window,document,navigator,requestAnimationFrame:fn=>{tick=fn;}});
-  const api=controllers({read:(_,fallback)=>fallback,write(){},practice:()=>!robot,robot});
+  const api=controllers({read:(_,fallback)=>fallback,write(){},practice:()=>!robot&&!preview,robot,preview});
   function poll(){tick(time+=40);}
   function key(code,type='keydown',extra={}){
     let prevented=false;
@@ -68,6 +68,24 @@ browserTest('keyboard controls consume mapped keys only in active TeleOp and the
   dialog(true);assert.equal(key('Space'),true);
   assert.equal((await api.controllerInfo()).readings[0].buttonPressed[0],true);
   dialog(false);assert.equal((await api.controllerInfo()).readings[0].buttonPressed[0],false);
+});
+
+browserTest('Cmd lets go of every held key, since macOS never says a key came up while Cmd is down',async()=>{
+  const {api,sim,drive,key,poll}=browser();await api.controllerSource('keyboard');drive(true);poll();
+  key('KeyW');assert.equal(sim.manualInput.y,1);
+  key('MetaLeft','keydown',{key:'Meta'});assert.equal(Math.abs(sim.manualInput.y),0);
+  key('MetaLeft','keyup',{key:'Meta'});assert.equal(Math.abs(sim.manualInput.y),0);
+  key('KeyW');assert.equal(sim.manualInput.y,1,'a fresh press drives again');
+});
+
+browserTest('Export → TeleOp → Controls hears the keyboard, and lets go of it when it is left',async()=>{
+  let shows=true;const {api,key,dialog,edit,poll}=browser(undefined,undefined,()=>shows),y=async()=>(await api.controllerInfo()).readings[0].axes[1];
+  await api.controllerSource('keyboard');poll();
+  assert.equal(key('KeyW'),true);assert.equal(await y(),-1);
+  shows=false;poll();assert.equal(Math.abs(await y()),0);key('KeyW','keyup');assert.equal(key('KeyW'),false,'not on another page');shows=true;poll();
+  const onButton={closest:s=>s.startsWith('button')};
+  for(const [code,k] of [['Space',' '],['Enter','Enter']])assert.equal(key(code,'keydown',{key:k,target:onButton}),false,'they press the button that has focus');
+  edit(true);assert.equal(key('KeyW'),false);edit(false);
 });
 
 browserTest('blocked gamepad access clears stale practice input and leaves the keyboard available',async()=>{
@@ -136,4 +154,12 @@ browserTest('A key pressed in the Driver Station counts only while the keyboard 
   robot=false;poll();assert.equal(await y(),0,'leaving the robot lets go');
   await api.keybinds('listen',{on:true});robot=true;poll();assert.equal(station.input().keyboardKeys.length,0,'no keys while one is being bound');
   station.key({type:'keydown',code:'KeyW',key:'w'});poll();assert.equal(await y(),0);
+});
+
+browserTest('at a switch of connection (web/unplug.js), what is held does nothing until it has been let go',async()=>{
+  const {api,pad,poll}=browser(undefined,()=>true),station=api.station;
+  poll();pad.axes[1]=-1;poll();assert.equal(station.input().pads[0].axes[1],-1);
+  station.block();assert.equal(station.input().pads[0].axes[1],0,'at once, before the next poll');
+  poll();assert.equal(station.input().pads[0].axes[1],0,'still held');
+  pad.axes[1]=0;poll();pad.axes[1]=-1;poll();assert.equal(station.input().pads[0].axes[1],-1);
 });

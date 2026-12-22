@@ -452,6 +452,15 @@
     const dir = await chooseFolder();
     if (!dir) return null;
     return enqueue(async () => {
+      // A folder picker never asks before a file in it is replaced, as a save does. Files with this text, or as this route left them, go.
+      const before = (await get(key))?.outputs || [], changed = [];
+      for (const [file, contents] of [[name,text], ...extras.map(f => [f.name,f.text])]) {
+        const there = await existing(dir, file);
+        if (!there) continue;
+        const hash = await fingerprint(await (await there.getFile()).arrayBuffer());
+        if (hash !== (await keptOutput(there, contents)).hash && !before.some(o => o.handle.name === file && o.hash === hash)) changed.push(file);
+      }
+      if (changed.length && !window.confirm(`Replace ${changed.join(' and ')} in this folder? If someone on your team changed ${changed.length > 1 ? 'them' : 'it'}, that work is lost.`)) return null;
       const handle = await dir.getFileHandle(name, create), outputs = [];
       await write(handle, text);
       if (keep) outputs.push(await keptOutput(handle,text));
@@ -476,8 +485,15 @@
       case 'project-save': {
         const text = data?.text ?? data;
         if (typeof text !== 'string' || text.length > maxProject) throw Error('Project is too large to save.');
-        return save('deck-simulation.json', text, handle => bind(data.setupId, handle));
+        return save(safeName(data.name,'Torque robot') + '.json', text, handle => bind(data.setupId, handle));
       }
+      // The robot moved to another setup (ui/simulation.js refreshStarter): its linked file goes with it.
+      case 'project-move': return enqueue(async () => {
+        const entry = await get('project:' + data.from);
+        if (!entry) return;
+        await put('project:' + data.to, entry);
+        await remove('project:' + data.from);
+      });
       case 'project-bind': return enqueue(async () => {
         const entry = opened.get(data.openToken);
         opened.delete(data.openToken);
@@ -538,6 +554,8 @@
     async simFile(action,data){
       try{return await simFile(action,data);}
       catch(error){
+        // Calibrate writes checkpoints by itself while the robot moves, and a dialog would cover Stop. Its own notice says what failed.
+        if(action==='project-checkpoint')throw Object.assign(Error(window.TorquePlainError?.(error,error.message)??error.message),{name:error.name});
         window.TorqueAccessHelp?.(error);
         throw error;
       }

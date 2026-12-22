@@ -101,11 +101,11 @@ test('two identical cameras with no serial: the port in the key tells them apart
   const early=E.usbHtml(E.load('robot',XML,null),withRows([],[C270('1-1'),C270('3-1.4')],{}));assert.doesNotMatch(early,/data-ce-usb-add=/);assert.equal((early.match(/class="ce-usb"/g)||[]).length,1);assert.match(early,/waiting for Scan to tell them apart/);
 });
 
-test('a serial number with & or an apostrophe gets no Add, and says why in plain words',()=>{
-  assert.equal(R.canSend('Ucamera001'),true);assert.equal(R.canSend(`${VP}1-1`),true,'the made-up key is fine');for(const bad of ['A&B',"O'Neil",'a;b','a<b','a>b','a"b'])assert.equal(R.canSend(bad),false,bad);
-  const e=E.load('robot',XML,null),scan=[{serial:'A&B',type:'WEBCAM'}],html=E.usbHtml(e,scan);assert.doesNotMatch(html,/data-ce-usb-add=/);assert.match(html,/data-warn/);assert.match(html,/Torque cannot add this camera: its serial number has a symbol, such as &amp; or an apostrophe/);assert.match(html,/A&amp;B/);
+test('a serial number with & or a quotation mark gets no Add, and says why in plain words',()=>{
+  assert.equal(R.canSend('Ucamera001'),true);assert.equal(R.canSend("O'Neil"),true,'an apostrophe goes as it is');assert.equal(R.canSend(`${VP}1-1`),true,'the made-up key is fine');for(const bad of ['A&B','a;b','a<b','a>b','a"b'])assert.equal(R.canSend(bad),false,bad);
+  const e=E.load('robot',XML,null),scan=[{serial:'A&B',type:'WEBCAM'}],html=E.usbHtml(e,scan);assert.doesNotMatch(html,/data-ce-usb-add=/);assert.match(html,/data-warn/);assert.match(html,/Torque cannot add this camera: its serial number has a symbol, such as &amp; or a quotation mark/);assert.match(html,/A&amp;B/);
   assert.equal(E.addWebcam(e,'A&B'),null,'nor can it be added any other way');assert.equal(e.dirty,false);
-  const cam={path:'1-1',vid:'a108',pid:'2240',class:'ef',bcd:'0090',speed:480,serial:"O'Neil",product:'UVC Camera',interfaces:CAM_IFACES},read=E.usbHtml(E.load('robot',XML,null),withRows([],[cam],{}));assert.doesNotMatch(read,/data-ce-usb-add=/,'nor when the read found it first');assert.match(read,/Torque cannot add this camera/);
+  const cam={path:'1-1',vid:'a108',pid:'2240',class:'ef',bcd:'0090',speed:480,serial:'O&Neil',product:'UVC Camera',interfaces:CAM_IFACES},read=E.usbHtml(E.load('robot',XML,null),withRows([],[cam],{}));assert.doesNotMatch(read,/data-ce-usb-add=/,'nor when the read found it first');assert.match(read,/Torque cannot add this camera/);
 });
 
 test('the long key the robot makes up for a camera never shows where a student reads: only under Technical facts',()=>{

@@ -284,7 +284,7 @@ test('the highest turn power IMU tuning kept is what the autonomous turns at, on
 
 test('why a check cannot move the robot is said once per step, in the full-size block above its buttons, and not once it can',()=>{
   const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-  Object.assign(globalThis,{DeckSimConfig:C,DeckHardware:require('../ui/sim-hardware.js'),DeckChassisTeleop:require('../ui/sim-chassis-teleop.js'),DeckLinks:L,DeckSimFtc:require('../ui/sim-ftc.js'),document:globalThis.document||{activeElement:null,getElementById:()=>null}});
+  Object.assign(globalThis,{DeckSimConfig:C,DeckHardware:require('../ui/sim-hardware.js'),DeckChassisTeleop:require('../ui/sim-chassis-teleop.js'),DeckTune:require('../ui/sim-tune.js'),DeckLinks:L,DeckSimFtc:require('../ui/sim-ftc.js'),document:globalThis.document||{activeElement:null,getElementById:()=>null}});
   if(!globalThis.DeckChassisCal?.create)vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../ui/sim-chassis-cal.js'),'utf8'),{filename:'sim-chassis-cal.js'});
   const project={...robot(),calibration:{chassis:{pods:{frontLeft:{drive:true},frontRight:{drive:true},backLeft:{drive:true},backRight:{drive:true}}}},mechanisms:{enabled:false}};
   const devs=L.devices([{name:'leftFront',kind:'motor'},{name:'leftBack',kind:'motor'},{name:'rightFront',kind:'motor'},{name:'rightBack',kind:'motor'},{name:'imu',kind:'imu'}],null);
@@ -296,3 +296,24 @@ test('why a check cannot move the robot is said once per step, in the full-size 
   const above='<li class="notice warn cal-wait"><p>Connect the robot and wait for its live readings first.</p></li><li class="cal-chassis-step"';assert.ok(off.includes(above),'above its step, as an item of the list');assert.doesNotMatch(off,/<div class="notice warn cal-wait">/,'none is left inside a step');
   assert.match(off.slice(off.indexOf(above)+above.length).split('<li class="cal-chassis-step"')[0],/data-move-check[\s\S]*data-chassis="move-go"[^>]* disabled title="Connect the robot/,'the step under it is All wheels together, whose first button keeps its title');
   assert.doesNotMatch(draw(true),/live readings first/,'live: nothing blocks the moves');});
+
+test('leaving the page ends a tune that turns the robot and says so to whoever waits for it, and a Run test still waiting for Torque Debug never starts',async t=>{
+  // The page's own code (create), as the test above loaded it.
+  const at='2026-12-01',base=robot(),dir=Object.fromEntries(Object.values(base.robot.devices).map(d=>[d.name,{reversed:d.reversed,enc:1,at}])),moves=Object.fromEntries(K.togetherMoves(K.chassisOf(base,C)).map(m=>[m.id,true])),wheels=Object.fromEntries(Object.keys(base.robot.devices).map(k=>[k,{drive:true,enc:1}]));
+  const project={...base,calibration:{electronics:{dir},chassis:{moves,pods:wheels}},mechanisms:{enabled:false}},sent=[];let click=null,running=false;
+  const devs=L.devices([...['leftFront','leftBack','rightFront','rightBack'].map(name=>({name,kind:'motor'})),{name:'imu',kind:'imu'}],null);
+  const box={dataset:{},innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(type,fn)=>{if(type==='click')click=fn;}};
+  const page=globalThis.DeckChassisCal.create({box,debug:{running:()=>running,start(){},send(l){sent.push(l);},values:()=>({}),state:()=>({starting:true})},project:()=>project,save(){},C,devices:()=>devs});
+  t.after(()=>page.stopAll());L.keepLeft(project.calibration,{name:'imu',kind:'hub',axis:'Z',sign:1,turned:90,at:'2026-12-01'});
+  click({target:{closest:()=>({dataset:{chassis:'tune-tune'}})}});assert.equal(page.busy(),true,'waiting for Torque Debug counts: it turns the robot by itself');
+  page.stopAll();assert.equal(page.busy(),false);running=true;await new Promise(r=>setTimeout(r,450));assert.deepEqual(sent,['X'],'it never started');assert.match(box.innerHTML,/Run test was stopped before the robot moved\. Press Run test to start it\./);
+  const job=page.tune();assert.match(sent.at(-1),/^U\ttune\t/);assert.equal(page.busy(),true);
+  page.stopAll();assert.equal(sent.at(-1),'X');assert.equal(page.busy(),false);assert.equal((await job.done).problem,'Stopped.');});
+
+test('a pod’s tune cut short by leaving the page says so when the student comes back',async()=>{
+  const project={...structuredClone(require('./fixtures/lunala-kiwi-swerve.json')),calibration:{chassis:{steer:{zero:{frontPodE:1}}}},mechanisms:{enabled:false}},sent=[];
+  const box={dataset:{},innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}},steer=[{key:'robot.steerFront',name:'frontPodE',servo:'frontPodS',volts:3.3}];
+  const devs=L.devices([...['frontPod','leftPod','rightPod'].map(name=>({name,kind:'motor'})),{name:'frontPodS',kind:'crservo'},{name:'frontPodE',kind:'analog'},{name:'imu',kind:'imu'}],null);
+  const page=globalThis.DeckChassisCal.create({box,debug:{running:()=>true,start(){},send(l){sent.push(l);},values:()=>({}),state:()=>({}),listen:()=>()=>{}},project:()=>project,save(){},C,devices:()=>devs,steerEncoders:()=>steer});
+  const css=globalThis.CSS;globalThis.CSS={escape:String};try{const done=page.swerveTune(['front']);assert.equal(page.busy(),true);page.stopAll();assert.equal((await done).front.ok,false);}finally{globalThis.CSS=css;}
+  assert.equal(sent.at(-1),'X');assert.match(box.innerHTML,/role="status">Front: Tuning was stopped before it finished\. Tune it again\.</);});

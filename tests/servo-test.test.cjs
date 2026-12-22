@@ -72,3 +72,14 @@ test('the website’s Servo Test offers Connect USB with no hub in; the desktop 
   click({target:{closest:()=>({dataset:{st:'connect'}})}});assert.equal(n,1);assert.deepEqual(sent,[]);
   hub.connect=null;window.DeckServoTest.shown(true);window.DeckServoTest.shown(false);assert.equal(els['servo-test-go'].hidden,true);assert.doesNotMatch(els['servo-test-banner'].innerHTML,/Connect USB/);
 });
+test('a list of hubs that could not be read never moves the pick to another hub, so a preset moves no other servo',async t=>{
+  const els={},el=id=>els[id]||=({id,dataset:{},style:{setProperty(){}},classList:{},value:'1500',innerHTML:'',textContent:'',setAttribute(){},addEventListener(){}});
+  let click,answer=()=>[{address:173,parent:true},{address:2,parent:false}];const box={querySelector:s=>el(s.slice(1)),querySelectorAll:()=>[],addEventListener(k,f){if(k==='click')click=f;},innerHTML:''},sent=[];
+  global.window=global;global.document={addEventListener(){}};delete require.cache[require.resolve('../ui/servo-test.js')];require('../ui/servo-test.js');
+  window.DeckServoTest.install(box,{robotLink:async(...a)=>{sent.push(a);return a[0]==='servo-test-hubs'?answer():{};}},{hub:()=>({onUsb:true})});
+  t.after(()=>window.DeckServoTest.shown(false));
+  const read=async()=>{window.DeckServoTest.shown(false);window.DeckServoTest.shown(true);await new Promise(r=>setTimeout(r,20));},press=d=>click({target:{closest:()=>({dataset:d})}});
+  await read();press({st:'hub',v:'2'});
+  for(const bad of [()=>{throw Error('starting');},()=>[]]){answer=bad;await read();}
+  press({st:'preset',us:'1500'});await new Promise(r=>setTimeout(r,20));
+  assert.equal(sent.find(a=>a[0]==='servo-test-start')?.[1].hub,2,JSON.stringify(sent));});

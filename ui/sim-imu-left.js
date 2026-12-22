@@ -79,8 +79,13 @@
     // Redrawn buttons take the focus with them: it goes to the safe one (Turn it again on the question, Done after it), never to Keep it.
     const buttons=(html,focus)=>{const x=dlg.querySelector('[data-left-buttons]');if(x){x.innerHTML=html;x.querySelector(`[data-left="${focus}"]`)?.focus();}};
     const close=()=>{if(shut)return;shut=true;off?.();if(dlg.open)dlg.close();dlg.remove();};
-    off=o.listen((f,v)=>{if(shut||pending)return;samples.push({t:Number.isFinite(f?.t)?f.t:performance.now(),v:v||{}});if(samples.length>3000)samples.shift();const r=L().leftTurn(o.kind,o.name,samples),x=dlg.querySelector('[data-left-turned]');if(x)x.textContent=r.turned.toFixed(1);if(r.ok)say('');});
+    let readAt=0;off=o.listen((f,v)=>{const now=performance.now(),gap=readAt&&now-readAt>1000,t=Number.isFinite(f?.t)?f.t:now;readAt=now;if(shut||pending)return;
+      // A sensor that was switched off starts again from another heading, so a turn is never measured across a stop in the readings.
+      if(gap||t<samples.at(-1)?.t){samples.length=0;say('The readings from the robot stopped for a moment, so Torque started measuring again. Turn the robot to its left again.');}
+      samples.push({t,v:v||{}});if(samples.length>3000)samples.shift();const r=L().leftTurn(o.kind,o.name,samples),x=dlg.querySelector('[data-left-turned]');if(x)x.textContent=r.turned.toFixed(1);if(r.ok)say('');});
     const done=()=>{const r=L().leftTurn(o.kind,o.name,samples);
+      // Readings that stopped say nothing about the turn: it is measured again from the start once they are back.
+      if(readAt&&performance.now()-readAt>1000){samples.length=0;const x=dlg.querySelector('[data-left-turned]');if(x)x.textContent='0.0';return say('The readings from the robot stopped. Check that the robot is on and connected. Once the readings are back, turn it to its left again.');}
       if(!samples.length)return say('No reading from the robot yet. Wait a moment, then turn it.');
       if(r.unread)return say(o.kind==='pinpoint'?`Torque Debug gets no reading from ${o.name}. Check that it is in the active configuration and plugged into an I2C port.`:`Torque Debug gets no reading from ${o.name}. Check that it is in the robot’s active configuration.`);
       // Turned about two of the hub's axes almost equally, or a rate and a yaw that disagree: nothing is kept, and the next turn is measured from where it is now.

@@ -75,14 +75,15 @@
     // swinging down on a servo makes a sweeper a ramp or a kicker) is set; so it is on a CAD's first finding. Otherwise
     // that intake's ramp or kicker offers it.
     async function discover({quiet=false,fromCad=false}={}){
-      const m=meta();if(!arrays()||!m?.id){if(!quiet)status('Torque finds moving parts in a STEP file of your robot whose assemblies have names. Import one in Setup → Robot.');return false;}
+      const m=meta(),robot=api.robot?.();if(!arrays()||!m?.id){if(!quiet)status('Torque finds moving parts in a STEP file of your robot whose assemblies have names. Import one in Setup → Robot.');return false;}
       status('Looking for pivots, axles and moving parts in your CAD…');
       // The mechanisms the team added that have no CAD parts yet are looked for by name (Configure from CAD); after a new
       // CAD every one of them is looked for again (its old parts were in the old CAD).
       const only=TY()?.CHASSIS_ONLY,before=kin(),moved=!!before.model&&before.model!==m.id,mine=j=>isMechanism(j)&&j.source==='user';
       const want=only?[]:before.joints.filter(j=>mine(j)&&(moved||!j.parts?.length)).map(j=>({id:j.id,kind:j.kind,name:j.name}));
       const found=await find({rows:rows(),unit:unit(),meta:m,mechanisms:api.mechanisms(),want});
-      if(!found.ok){status('Could not look through the CAD: '+found.error);return false;}if(meta()?.id!==m.id)return false;
+      // Another robot opened meanwhile is left as it is, also when it has the same CAD.
+      if(meta()?.id!==m.id||api.robot?.()!==robot)return false;if(!found.ok){status('Could not look through the CAD: '+found.error);return false;}
       const now=kin(),same=now.model===m.id||!now.model;
       // A chassis refresh must leave existing mechanism settings and their CAD bindings intact.
       const keptRaw=same?now.joints.filter(j=>j.source==='user'||j.source==='metadata'||only&&!TY().isChassis(j)&&j.drive?.signal!=='wheel'):now.joints.filter(mine).map(j=>{const {matched:_m,note:_n,radius:_r,...rest}=j;return {...rest,parts:[],parent:null};});
@@ -361,12 +362,12 @@
     }
     function render(){
       const k=kin(),m=meta(),cadOk=!!arrays()&&!!m?.id,list=k.model===m?.id?k.joints:[];
-      const typing=host.contains(document.activeElement)&&document.activeElement.matches('input:not([type=range]),select');
-      const key=JSON.stringify([k,open,mode,cadOk,api.mechanisms(),!!api.hitboxes?.(),followers]);if(typing||key===lastKey){gizmos();return;}lastKey=key;
+      const key=JSON.stringify([k,open,mode,cadOk,api.mechanisms(),!!api.hitboxes?.(),followers]);if(key===lastKey){gizmos();return;}lastKey=key;
       host.hidden=!cadOk&&!list.length;
-      host.innerHTML=`<div class="sim-joints-head"><h3>Moving parts</h3><div class="sim-joint-buttons"><button type="button" class="secondary" data-j="find">${list.length?'Find again':'Find moving parts'}</button>${list.length?`<button type="button" class="secondary" data-j="demo" aria-pressed="${!!demo}">${demo?'Stop':'Play'}</button><button type="button" class="secondary" data-j="hitboxes" aria-pressed="${!!api.hitboxes?.()}" title="Shows a box around each moving part, moving with it">Hitboxes</button><button type="button" class="secondary" data-j="reset" title="Put every moving part back where your CAD has it">Reset</button>`:''}</div></div>
+      // Drawn in place (simulation.js), so the box, button or list in use stays the same one through every change.
+      api.draw(host,`<div class="sim-joints-head"><h3>Moving parts</h3><div class="sim-joint-buttons"><button type="button" class="secondary" data-j="find">${list.length?'Find again':'Find moving parts'}</button>${list.length?`<button type="button" class="secondary" data-j="demo" aria-pressed="${!!demo}">${demo?'Stop':'Play'}</button><button type="button" class="secondary" data-j="hitboxes" aria-pressed="${!!api.hitboxes?.()}" title="Shows a box around each moving part, moving with it">Hitboxes</button><button type="button" class="secondary" data-j="reset" title="Put every moving part back where your CAD has it">Reset</button>`:''}</div></div>
         <p class="hint sim-joints-status" role="status"></p>
-        ${list.length?`<ol class="sim-joint-list">${list.filter(j=>followers||open===j.id||!follows(j)).map(j=>{const [lv,text]=level(j),on=open===j.id,t=TY()?.of(j),kind=t&&!TY().says(t,j.name)?t.name:'';return `<li class="sim-joint" data-id="${esc(j.id)}"><button type="button" class="sim-joint-row" data-j="toggle" aria-expanded="${on}"><i data-color="${hex(colorOf(j))}"></i><span>${esc(j.name)}${kind?`<em class="sim-joint-kind">${esc(kind)}</em>`:''}</span>${lv==='check'||lv==='stand'?`<small class="sim-joint-badge" data-level="${lv}">${lv==='check'?'Check this':esc(text)}</small>`:''}</button>${on?body(j):''}</li>`;}).join('')}</ol>${list.some(follows)?`<button type="button" class="text-button sim-joint-followers" data-j="followers">${followers?'Hide':'Show'} gears and wheels (${list.filter(follows).length})</button>`:''}`:`<p class="hint">${cadOk?'Find the pivots, axles and moving parts in your CAD, then check each one on the model.':'Import your robot as a STEP assembly in Setup → Robot to find its moving parts.'}</p>`}${list.length?more('extras','Actions, poses and sensors',actionsSection()+posesSection()+sensorsSection()):''}`;
+        ${list.length?`<ol class="sim-joint-list">${list.filter(j=>followers||open===j.id||!follows(j)).map(j=>{const [lv,text]=level(j),on=open===j.id,t=TY()?.of(j),kind=t&&!TY().says(t,j.name)?t.name:'';return `<li class="sim-joint" data-id="${esc(j.id)}"><button type="button" class="sim-joint-row" data-j="toggle" aria-expanded="${on}"><i data-color="${hex(colorOf(j))}"></i><span>${esc(j.name)}${kind?`<em class="sim-joint-kind">${esc(kind)}</em>`:''}</span>${lv==='check'||lv==='stand'?`<small class="sim-joint-badge" data-level="${lv}">${lv==='check'?'Check this':esc(text)}</small>`:''}</button>${on?body(j):''}</li>`;}).join('')}</ol>${list.some(follows)?`<button type="button" class="text-button sim-joint-followers" data-j="followers">${followers?'Hide':'Show'} gears and wheels (${list.filter(follows).length})</button>`:''}`:`<p class="hint">${cadOk?'Find the pivots, axles and moving parts in your CAD, then check each one on the model.':'Import your robot as a STEP assembly in Setup → Robot to find its moving parts.'}</p>`}${list.length?more('extras','Actions, poses and sensors',actionsSection()+posesSection()+sensorsSection()):''}`);
       // Colours go in through the style object (the page allows no inline style attributes).
       for(const dot of host.querySelectorAll("[data-color]"))dot.style.background=dot.dataset.color;
       highlight();gizmos();
@@ -547,8 +548,10 @@
       if(el.dataset.stageF){motorChange(id,a=>editStage(a,el));return;}
       if(el.dataset.link==='from'){const next=structuredClone(kin());next.couplings=next.couplings.filter(c=>c.to!==id);if(el.value)next.couplings.push({kind:'mimic',from:el.value,to:id,ratio:1,offset:0});api.commit(next);return;}
       if(el.matches('[data-loop-other]')){if(mode?.kind==='loop'&&mode.joint===id)mode.other=el.value;return;}
-      if(el.dataset.stateName!==undefined){const old=el.dataset.stateName,name=el.value.trim().slice(0,24);if(!name||name===old)return;change(id,x=>{const v=x.states[old];delete x.states[old];x.states[name]=v;});return;}
-      if(el.dataset.stateValue!==undefined){if(finite(el.valueAsNumber))change(id,x=>{x.states[el.dataset.stateValue]=el.valueAsNumber;});return;}
+      if(el.dataset.stateName!==undefined){const old=el.dataset.stateName,name=el.value.trim().slice(0,24);if(!name||name===old||name in (j.states||{}))return;
+        // The positions keep their order, so the box stays on its own row; a name of digits goes to the top of the list, so its box is left.
+        if(/^\d+$/.test(name))el.blur();change(id,x=>{x.states=Object.fromEntries(Object.entries(x.states||{}).map(([k,v])=>[k===old?name:k,v]));});return;}
+      if(el.dataset.stateValue!==undefined){if(finite(el.valueAsNumber)&&el.dataset.stateValue in (j.states||{}))change(id,x=>{x.states[el.dataset.stateValue]=el.valueAsNumber;});return;}
       if(!f)return;const v=el.type==='number'?el.valueAsNumber:el.value;
       // An empty limit box takes the limit away.
       if((f==='lower'||f==='upper')&&el.value.trim()==='')return change(id,x=>{delete x[f];});

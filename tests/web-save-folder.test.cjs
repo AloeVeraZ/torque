@@ -194,4 +194,5 @@ test('a browser error reaches the student as a plain sentence, never Chrome’s 
   assert.equal(plainError(chrome('AbortError'),'Torque couldn’t save.'),'Torque couldn’t save.');
   assert.equal(plainError(TypeError('x is undefined'),'Torque couldn’t save.'),'Torque couldn’t save.');
   assert.equal(plainError(Error('Torque.json changed outside this tab.'),'x'),'Torque.json changed outside this tab.');
+  assert.equal(plainError(Object.assign(Error('Another tab.'),{name:'TorqueFolderChanged'}),'x'),'Another tab.');
 });

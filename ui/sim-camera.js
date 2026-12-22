@@ -160,7 +160,7 @@
     const shown=()=>!!host.offsetParent;
     const serialOf=now=>now.state==='live'?cameraList().find(c=>c.name===now.value)?.serial:now.serial;
     const rowOf=now=>{const key=serialOf(now);return key?K().rowForKey(rows(),key):null;};
-    const addable=now=>R().canSend(now.serial),NO_ADD='Its serial number has a symbol, such as & or an apostrophe, that the robot will not take in a configuration, so Torque cannot add it.';
+    const addable=now=>R().canSend(now.serial),NO_ADD='Its serial number has a symbol, such as & or a quotation mark, that the robot will not take in a configuration, so Torque cannot add it.';
     const nameOf=o=>o.state==='spare'?K().cameraLabel(o.serial,rows()):o.state==='limelight'?'Limelight':o.state==='sim'?'Simulated webcam':o.value;
     // The camera Torque Debug has open: it says, and one from before it could says nothing and has its first open.
     const openName=()=>cam?.open??cameras()[0],isOpen=now=>real()&&openName()===now.value;

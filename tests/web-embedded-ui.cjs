@@ -25,6 +25,8 @@ fs.mkdirSync(results,{recursive:true});
     p.setDefaultTimeout(15000);
     const errors=[];
     p.on('pageerror',e=>errors.push(e.message));
+    // Leaving a temporary session asks first. Electron can close that question before Playwright answers it.
+    p.on('dialog',d=>d.accept().catch(()=>{}));
     await p.goto(url);
     assert.match(await p.evaluate(()=>navigator.userAgent),/Electron\//);
     assert.equal(await p.evaluate(()=>typeof require),'undefined');

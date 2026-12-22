@@ -113,3 +113,38 @@
   #station-frame {position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
   #station-frame[hidden] {display:none}
 }
+/* Settings → Connect a robot to Wi-Fi (web/hub-wifi-view.js): one pane of rows that scrolls with the page, read at a line's length. */
+@layer features {
+  #hub-wifi .settings-group-body {max-width:38rem}
+  /* A notice scrolled into view stops below the sticky bar, not behind it (Calibrate's field camera notice too). */
+  #hub-wifi-notice,[data-fca-said] {scroll-margin-block-start:calc(var(--bar-height) + var(--space-3))}
+  #hub-wifi p {margin:0;overflow-wrap:anywhere}
+  #hub-wifi .button-row {margin-top:var(--space-3)}
+  #hub-wifi :is(.button-row button,#hub-wifi-back button) {max-width:100%;overflow-wrap:anywhere}
+  #hub-wifi-notice > div {display:grid;justify-items:start;gap:var(--space-3);min-width:0;flex:1}
+  #hub-wifi-notice p {color:inherit}
+  #hub-wifi-said {font-size:var(--text-md)}
+  #hub-wifi-details {width:100%}
+  #hub-wifi-details pre {margin:var(--space-2) 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+  #hub-wifi :is(#hub-wifi-plug,#hub-wifi-back,#hub-wifi-on,#hub-wifi-saved) {display:grid;justify-items:start;gap:var(--space-3)}
+  #hub-wifi :is(#hub-wifi-on,#hub-wifi-saved) {padding-bottom:var(--space-4)}
+  #hub-wifi :is(#hub-wifi-on,#hub-wifi-saved) .button-row {margin:0}
+  #hub-wifi-form p {margin-top:var(--space-3)}
+  .hub-wifi-row {display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);padding-bottom:var(--space-3);border-bottom:1px solid var(--line)}
+  .hub-wifi-row b {color:var(--text)}
+  #hub-wifi-steps {display:grid;gap:var(--space-2);margin:0;padding:0;list-style:none;color:var(--muted)}
+  #hub-wifi-steps [aria-busy] {color:var(--text)}
+  #hub-wifi-steps [aria-busy]::before {corner-shape:round}
+  #hub-wifi-on output {display:block;margin-block:var(--space-2);font-size:var(--display-lg);overflow-wrap:anywhere;user-select:text}
+  #hub-wifi-form label:first-child {margin-top:0}
+  #hub-wifi :is(#hub-wifi-back,#hub-wifi-know) {padding-top:var(--space-4);border-top:1px solid var(--line)}
+  #hub-wifi-know h3 {margin:0}
+  #hub-wifi-know ul {margin:0;padding:0;list-style:none;color:var(--muted)}
+  #hub-wifi-know li {padding-block:var(--space-3);line-height:1.5}
+  #hub-wifi-know li + li {border-top:1px solid var(--line)}
+}
+/* Setup → Hubs: another Driver Station has the robot (web/takeover.js). */
+@layer features {
+  #rs-held > div {display:grid;justify-items:start;gap:var(--space-3);min-width:0;flex:1}
+  #rs-held p {margin:0;color:inherit;overflow-wrap:anywhere}
+}

@@ -24,7 +24,7 @@
   const FTC_KINDS=['servo','crservo','dcmotor','linear'],SERVO_KINDS=[['servo','Set position'],['crservo','Continuous'],['linear','Linear']];
   function create({host,picker,api}){
     // parentOf: the mechanism the next one added rides on (+ Add to this), or null for one on the robot itself.
-    let picking=false,lastKey='',parentOf=null;
+    let picking=false,parentOf=null;
     const kin=()=>api.kinematics(),status=t=>api.status?.(t||'');
     // The mechanisms listed: parts of a mechanism type moved by route actions, a part riding on another under it.
     // Parts that only follow another (a claw's second finger) and the game's own parts (under its intakes and shooters)
@@ -204,10 +204,8 @@
       globalThis.DeckPartPicker?.dress?.(box);
     }
     function render(){
-      const typing=(host.contains(document.activeElement)||picker.contains(document.activeElement))&&document.activeElement.matches('input:not([type=checkbox]),select');
-      const k=kin(),key=JSON.stringify([k.joints,k.actuators,k.couplings,api.cad(),api.game(),TY().CHASSIS_ONLY]);
-      if(!typing&&key!==lastKey){lastKey=key;const open=new Set([...host.querySelectorAll('details[open]')].map(d=>d.closest('[data-mech]')?.dataset.mech));
-        host.innerHTML=listed().map(([j,d])=>card(j,d)).join('');for(const d of host.querySelectorAll('details'))d.open=open.has(d.closest('[data-mech]')?.dataset.mech);}
+      // Drawn in place (simulation.js), so the box, button or list in use stays the same one through every change.
+      api.draw(host,listed().map(([j,d])=>card(j,d)).join(''));
       picker.hidden=!picking;if(picking&&!picker.firstChild){picker.innerHTML=pickerHtml();refilter();}
       api.counted?.(listed().length);api.decorate?.(host);
     }
@@ -293,7 +291,7 @@
       for(const k of Object.keys(j.states||{}))j.states[k]=Math.max(j.lower,Math.min(j.upper,j.states[k]));}
     function editStage(el){
       const id=el.closest('[data-mech]').dataset.mech;
-      el.blur();change(next=>{
+      change(next=>{
         const a=actOf(next,id);if(!a)return false;
         api.joints().editStage(a,el);fitLimits(jointOf(next,id),a);
       });
@@ -333,11 +331,13 @@
       const el=e.target,id=el.closest('[data-mech]')?.dataset.mech;if(!id)return;const v=el.type==='number'?el.valueAsNumber:el.type==='checkbox'?el.checked:el.value;
       if(el.dataset.stageF)return editStage(el);
       const row=el.closest('[data-state]')?.dataset.state;
-      if(el.matches('[data-m-state-name]')){const name=String(v).trim().slice(0,24);if(!name||name===row)return;change(next=>{const j=jointOf(next,id);if(name in j.states)return false;j.states=Object.fromEntries(Object.entries(j.states).map(([k,x])=>[k===row?name:k,x]));});return;}
+      if(el.matches('[data-m-state-name]')){const name=String(v).trim().slice(0,24);if(!name||name===row)return;
+        // A name of digits goes to the top of the list, so its box does not stay in use on another position's row.
+        if(/^\d+$/.test(name))el.blur();change(next=>{const j=jointOf(next,id);if(name in j.states)return false;j.states=Object.fromEntries(Object.entries(j.states).map(([k,x])=>[k===row?name:k,x]));});return;}
       if(el.dataset.mMore!==undefined){const name=String(v).trim();if(!/^[A-Za-z][\w .-]{0,39}$/.test(name)){status('A name in the robot configuration must start with a letter and use only letters, digits, spaces, _ . or -.');return;}change(next=>{const x=actOf(next,id)?.more?.[+el.dataset.mMore];if(!x)return false;x.device=name;});return;}
       if(el.dataset.mMoreRev!==undefined){change(next=>{const x=actOf(next,id)?.more?.[+el.dataset.mMoreRev];if(!x)return false;if(v)x.reversed=true;else delete x.reversed;});return;}
-      if(el.matches('[data-m-state-value]')){if(!finite(v))return;change(next=>{const j=jointOf(next,id);j.states[row]=v;});return;}
-      if(el.matches('[data-m-state-pos]')){if(!finite(v))return;change(next=>{const j=jointOf(next,id),a=actOf(next,id);if(!a)return false;j.states[row]=+A().valueAt(a,Math.max(0,Math.min(1,v))).toFixed(3);});return;}
+      if(el.matches('[data-m-state-value]')){if(!finite(v))return;change(next=>{const j=jointOf(next,id);if(!(row in j.states))return false;j.states[row]=v;});return;}
+      if(el.matches('[data-m-state-pos]')){if(!finite(v))return;change(next=>{const j=jointOf(next,id),a=actOf(next,id);if(!a||!(row in j.states))return false;j.states[row]=+A().valueAt(a,Math.max(0,Math.min(1,v))).toFixed(3);});return;}
       if(el.dataset.mServo){const f=el.dataset.mServo;change(next=>{const j=jointOf(next,id),a=actOf(next,id);if(!a)return false;
         if(f==='pwm'){if(v==='custom')return false;servoChange(next,j,a,{pwm:A().PWM[v]});return;}if(!finite(v))return false;
         servoChange(next,j,a,{[f]:f==='range'?Math.max(1,v):Math.max(0,Math.min(1,v))});});return;}
@@ -347,7 +347,7 @@
       if(f==='kind'){const t=TY().TYPES[v];if(!t)return;change(next=>{const j=jointOf(next,id),r=TY().retype(j,v,{rows:api.rows?.()});for(const k of Object.keys(j))delete j[k];Object.assign(j,r);
         const a=actOf(next,id),spec=TY().motorFor(v);if(!a||a.kind!==spec.kind){next.actuators=next.actuators.filter(x=>x.joint!==id);if(j.drive?.signal==='action'&&t.motor)next.actuators.push({...A().create({id:a?.id||motorId(next,id),joint:id,name:j.name,spec,speed:j.speed??90,travel:A().travelOf(j),states:j.states}),...(a?.device?{device:a.device}:{})});}
         else fitLimits(j,a);});return;}
-      if(f==='actuator'){el.blur();change(next=>{const j=jointOf(next,id),a=actOf(next,id);next.actuators=next.actuators.filter(x=>x.joint!==id);if(v==='none')return;
+      if(f==='actuator'){change(next=>{const j=jointOf(next,id),a=actOf(next,id);next.actuators=next.actuators.filter(x=>x.joint!==id);if(v==='none')return;
         const usual=TY().motorFor(j.kind),kit=j.product?.url&&root.DeckMechCatalog?.ITEMS.find(item=>item.url===j.product.url)?.preset?.motor;
         const spec=kit?.kind===v?{...kit}:usual.kind===v?{...usual}:{kind:v};
         if(v!=='linear'&&(a?.transmission?.length||kit?.transmission))spec.transmission=a?.transmission?.length?a.transmission:kit.transmission;

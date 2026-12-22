@@ -117,6 +117,14 @@ async function check(engine,url){
       await field.fill('Temporary chassis');await field.press('Enter');
       await p.locator('#sim-setup strong').filter({hasText:'Temporary chassis'}).waitFor();
       await p.locator('#sim-saved').filter({hasText:'Temporary session'}).waitFor();
+      // The file is named after the robot, and its note goes once the robot is no longer what the file holds.
+      const [chassis]=await Promise.all([p.waitForEvent('download'),p.click('#sim-save')]);
+      assert.equal(chassis.suggestedFilename(),'Temporary chassis.json');
+      await p.locator('#sim-saved').filter({hasText:'Saved to Temporary chassis.json'}).waitFor();
+      await p.click('#sim-setup-step-robot');await p.waitForTimeout(500);
+      assert.equal(await p.locator('#sim-saved').textContent(),'Saved to Temporary chassis.json','Looking around changes nothing in the file');
+      await p.fill('#sim-length','15');await p.keyboard.press('Tab');
+      await p.locator('#sim-saved').filter({hasText:'Temporary session'}).waitFor();
       assert.deepEqual(await p.evaluate(()=>['deck-simulation-project-v2','torque-web:robots'].map(key=>localStorage.getItem(key))),[null,null]);
       await p.reload();
       await pick.waitFor();
@@ -128,6 +136,47 @@ async function check(engine,url){
       assert.equal(await p.locator('#sim-setup-list').getByText('Temporary chassis',{exact:true}).count(),0);
       await p.context().close();
 
+      // A second tab that only opens leaves the first one, with a robot just made, saving.
+      const tabA=await visit('tabs');await tabA.setViewportSize({width:1280,height:800});
+      await tabA.click('#web-browser-store');await tabA.click('#robot-setup-tab');await tabA.click('#sim-setup-new');
+      await tabA.getByLabel('Setup name',{exact:true}).fill('Season robot');await tabA.keyboard.press('Enter');
+      await tabA.locator('#sim-setup strong').filter({hasText:'Season robot'}).waitFor();
+      await tabA.click('#sim-setup-step-robot');
+      // The first tab's own last save is in once the field has placed the robot.
+      await tabA.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).layouts[0].start);await tabA.waitForTimeout(800);
+      const stored=()=>tabA.evaluate(()=>localStorage.getItem('deck-simulation-project-v2')),alone=await stored();
+      const tabB=await tabA.context().newPage();await tabB.goto(url);
+      await tabB.locator('#web-storage-label').waitFor();await tabB.waitForTimeout(2000);
+      assert.ok(await stored()===alone,'opening a second tab rewrote the robots');
+      await tabA.bringToFront();await tabA.fill('#sim-length','16');await tabA.keyboard.press('Tab');
+      await tabA.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.length===16);
+      assert.ok(await tabA.locator('#web-save-error').isHidden());
+      // Nor does one that only looks around: the Setup step it opened is stored, but it is not a change to a robot.
+      const length=n=>tabA.waitForFunction(n=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.length===n,n);
+      await tabB.reload();await tabB.click('#robot-setup-tab');await tabB.click('#sim-setup-step-mechanisms');
+      await tabB.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupStep==='mechanisms');
+      await tabA.bringToFront();await tabA.fill('#sim-length','15');await tabA.keyboard.press('Tab');await length(15);
+      await tabB.bringToFront();await tabB.click('#sim-setup-step-robot');await tabB.waitForTimeout(500);
+      assert.ok(await tabB.locator('#web-save-error').isHidden());await length(15);
+      // A real change there would write over the first tab's: it is refused, and the error can be closed and brought back.
+      await tabB.fill('#sim-length','12');await tabB.keyboard.press('Tab');
+      await tabB.locator('#web-save-error').filter({hasText:'Another Torque tab changed the robots'}).waitFor();await length(15);
+      await tabB.click('#web-save-close');await tabB.fill('#sim-length','13');await tabB.keyboard.press('Tab');await tabB.waitForTimeout(600);
+      assert.deepEqual(await tabB.locator('#web-save-error').evaluate(e=>[e.hidden,e.hasAttribute('data-unsaved')]),[true,true]);
+      await tabB.click('#drive-tab');await tabB.click('#web-storage-label');await tabB.click('#web-folder-done');
+      assert.ok(await tabB.locator('#web-save-error').isVisible());
+      await tabA.context().close();
+
+      // Simulate plans the demo's route as it opens and stores it: no change to a robot either.
+      const demoA=await visit('tabs-route');await demoA.click('#web-browser-store');await demoA.click('#robot-setup-tab');
+      const saved=(p,f)=>p.waitForFunction(f,null,{timeout:60000}),demoB=await demoA.context().newPage();await demoB.goto(url);await demoB.click('#simulate-tab');
+      await saved(demoB,()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).layouts[0].route);
+      await demoA.bringToFront();await demoA.click('#sim-setup-new');
+      await demoA.getByLabel('Setup name',{exact:true}).fill('Season robot');await demoA.keyboard.press('Enter');
+      await saved(demoA,()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setups.some(s=>s.name==='Season robot'));
+      assert.ok(await demoA.locator('#web-save-error').isHidden());
+      await demoA.context().close();
+
       const full=await visit('full');
       await full.getByRole('button',{name:'Create library',exact:true}).click();
       await full.getByRole('heading',{name:'Browser storage is full'}).waitFor();
@@ -136,9 +185,9 @@ async function check(engine,url){
       await full.setViewportSize({width:1280,height:800});
       await full.locator('#web-storage-label').waitFor();
       await full.locator('#web-save-error').filter({hasText:'Browser storage is full'}).waitFor();
-      const storage=full.getByRole('dialog',{name:/enough storage space/});
-      await storage.getByRole('button',{name:'Try again'}).click();
-      await storage.waitFor({state:'hidden'});
+      // The notice alone says so: a dialog that opens by itself would cover Stop.
+      assert.equal(await full.locator('dialog[open]').count(),0);
+      await full.click('#web-save-retry');await full.locator('#web-save-error').waitFor();
       await shot(full,'autosave-full');
       const [copy]=await Promise.all([full.waitForEvent('download'),full.click('#web-save-copy')]);
       assert.equal(JSON.parse(fs.readFileSync(await copy.path(),'utf8')).deckSimulation,2);

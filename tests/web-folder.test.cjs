@@ -146,14 +146,14 @@ test('another tab or a replacement file cannot be overwritten by a stale session
   first.storage.setItem(CAMERA,'{"gain":1}');
   await first.flush();
   second.storage.setItem(CAMERA,'{"gain":2}');
-  await assert.rejects(second.flush(),/changed outside/);
+  await assert.rejects(second.flush(),{name:'TorqueFolderChanged',message:/^Another Torque tab or program changed this robot folder/});
   assert.ok(second.dirty);
   assert.equal(JSON.parse(second.snapshot()).settings[CAMERA].gain,2);
   assert.equal(dir.entries.get(FILE).contents,first.snapshot());
   const replacement=file(first.snapshot());
   dir.entries.set(FILE,replacement);
   first.storage.removeItem(CAMERA);
-  await assert.rejects(first.flush(),/changed outside/);
+  await assert.rejects(first.flush(),{name:'TorqueFolderChanged'});
   assert.equal(replacement.commits,0);
 });
 
@@ -162,7 +162,7 @@ test('a conflict discovered before close aborts the staged write and preserves e
   const handle=dir.entries.get(FILE);
   handle.duringWrite=()=>{handle.contents='external edit';};
   folder.storage.setItem(CAMERA,'{}');
-  await assert.rejects(folder.flush(),/changed outside/);
+  await assert.rejects(folder.flush(),{name:'TorqueFolderChanged'});
   assert.equal(handle.aborts,1);
   assert.equal(handle.contents,'external edit');
   assert.equal(folder.dirty,true);
@@ -189,8 +189,13 @@ test('missing folder state is never recreated silently and revoked or read-only 
   assert.equal(handle.contents,folder.snapshot());
   dir.entries.delete(FILE);
   folder.storage.removeItem(CAMERA);
-  await assert.rejects(folder.flush(),/changed outside/);
+  await assert.rejects(folder.flush(),{name:'NotFoundError'});
   assert.ok(!dir.entries.has(FILE));
+  // The drive comes back with the same file on it: trying again saves the edit.
+  dir.entries.set(FILE,handle);
+  await folder.flush();
+  assert.equal(folder.dirty,false);
+  assert.equal(JSON.parse(handle.contents).settings[CAMERA],undefined);
 });
 
 test('a missing model in a new setup cannot replace the last readable project',async()=>{
@@ -336,17 +341,104 @@ test('standalone robot file carries CAD, tuning and routes, and rename keeps unr
   dir.entries.get('Torque models').entries.delete(model.id);
   await assert.rejects(team.archive(()=>assert.fail('Incomplete CAD archive')),/CAD file is missing/);
 });
-test('an outside edit stops the checkpoint before a portable copy is overwritten',async()=>{
+const twoRobots=(a,b,look={})=>JSON.stringify({version:2,robot:{},setupId:'a',setups:[
+  {id:'a',name:'Ada',data:{robot:{mass:a},...look}},{id:'b',name:'Bea',data:{robot:{mass:b}}}]});
+const masses=dir=>JSON.parse(dir.entries.get(FILE).contents).project.setups.map(s=>s.data.robot.mass);
+const mirrored=(dir,name)=>JSON.parse(dir.entries.get(name).entries.get('Robot.json').contents).robot.mass;
+test('a robot whose file was changed outside does not stop the others from being saved',async()=>{
+  const dir=directory(),states=[],team=await openFolder(dir,{create:true,onState:s=>states.push(s)});
+  team.storage.setItem(PROJECT,twoRobots(1,1));await team.flush();
+  const copy=dir.entries.get('Ada').entries.get('Robot.json');copy.contents='A teammate’s copy';
+  team.storage.setItem(PROJECT,twoRobots(2,1));await assert.rejects(team.flush(),/“Ada\/Robot\.json” was changed outside/);
+  // The next edit saves by itself, and what is said about Ada never goes away meanwhile.
+  const from=states.length;
+  team.storage.setItem(PROJECT,twoRobots(2,5));await assert.rejects(team.flush(),/“Ada\/Robot\.json”/);
+  assert.ok(states.slice(from).every(s=>s.dirty&&s.error));
+  assert.deepEqual([masses(dir),mirrored(dir,'Bea'),copy.contents],[[2,5],5,'A teammate’s copy']);
+  // Nothing is lost by a reload before the file is moved, and it is still said at the next edit.
+  const next=await openFolder(dir);assert.deepEqual(JSON.parse(next.storage.getItem(PROJECT)).setups.map(s=>s.data.robot.mass),[2,5]);
+  next.storage.setItem(PROJECT,twoRobots(3,5));await assert.rejects(next.flush(),/“Ada\/Robot\.json”/);
+  dir.entries.get('Ada').entries.delete('Robot.json');await next.flush();
+  assert.deepEqual([masses(dir),mirrored(dir,'Ada'),next.dirty],[[3,5],3,false]);
+  // Deleting a robot whose file is someone else's by now leaves that file alone and saves the rest.
+  dir.entries.get('Ada').entries.get('Robot.json').contents='A teammate’s copy';
+  next.storage.setItem(PROJECT,JSON.stringify({version:2,robot:{},setupId:'b',setups:[{id:'b',name:'Bea',data:{robot:{mass:6}}}]}));await next.flush();
+  assert.deepEqual([masses(dir),mirrored(dir,'Bea'),dir.entries.get('Ada').entries.get('Robot.json').contents],[[6],6,'A teammate’s copy']);
+});
+test('a crash while one robot’s file is held back can still be recovered or undone',async()=>{
+  for(const action of ['recover','keep']){
+    const dir=directory(),team=await openFolder(dir,{create:true});
+    team.storage.setItem(PROJECT,twoRobots(1,1));await team.flush();
+    const copy=dir.entries.get('Ada').entries.get('Robot.json');copy.contents='A teammate’s copy';
+    team.storage.setItem(PROJECT,twoRobots(2,1));await assert.rejects(team.flush(),/“Ada\/Robot\.json”/);
+    dir.entries.get(FILE).readOnly=true;
+    team.storage.setItem(PROJECT,twoRobots(2,7));await assert.rejects(team.flush(),{name:'NotAllowedError'});
+    dir.entries.get(FILE).readOnly=false;
+    await (await findRecovery(dir))[action]();
+    const mass=action==='recover'?7:1;
+    assert.deepEqual([masses(dir),mirrored(dir,'Bea'),copy.contents],[[2,mass],mass,'A teammate’s copy']);
+    assert.equal(await findRecovery(dir),null);
+  }
+});
+test('a tab that only looked around stops no other tab, and is not stopped itself',async()=>{
+  const dir=directory(),a=await openFolder(dir,{create:true});
+  a.storage.setItem(PROJECT,twoRobots(1,1));await a.flush();
+  const b=await openFolder(dir);
+  b.storage.setItem(PROJECT,twoRobots(1,1,{setupStep:'mechanisms',controllerSet:true,calibration:{electronics:{}}}));await b.flush();
+  a.storage.setItem(PROJECT,twoRobots(2,1));await a.flush();
+  assert.deepEqual([masses(dir),mirrored(dir,'Ada')],[[2,1],2]);
+  b.storage.setItem(PROJECT,twoRobots(1,1,{setupStep:'robot'}));await b.flush();
+  assert.deepEqual([masses(dir),b.dirty],[[2,1],false]);
+  // Nor is the route Simulate plans as it opens, but a pin is a change.
+  const {sameRobots}=await import('../web/folder.js'),planned=(route,x=1)=>twoRobots(1,1,{layouts:[{id:'f',pins:[{x,y:1}],route}]});
+  assert.equal(sameRobots(planned(null),planned({segments:[]})),true);assert.equal(sameRobots(planned(null),planned(null,2)),false);
+  a.storage.setItem(PROJECT,twoRobots(3,1));await a.flush();
+  // A measurement is no look.
+  b.storage.setItem(PROJECT,twoRobots(1,1,{calibration:{electronics:{imu:1}}}));await assert.rejects(b.flush(),{name:'TorqueFolderChanged'});
+  assert.deepEqual(masses(dir),[3,1]);
+});
+test('an outside edit is said before a portable copy is overwritten',async()=>{
   const dir=directory(),team=await openFolder(dir,{create:true});
   team.storage.setItem(PROJECT,namedRobot());await team.flush();
   const copy=dir.entries.get('Comet').entries.get('Robot.json');
-  const original=dir.entries.get(FILE).contents;
   copy.contents='Another team member’s copy';
   team.storage.setItem(PROJECT,namedRobot('Comet',20));
-  await assert.rejects(team.flush(),/on disk has changed/);
+  await assert.rejects(team.flush(),/“Comet\/Robot\.json” was changed outside Torque\. Move it out of the “Comet” folder, then press Try again/);
   assert.equal(copy.contents,'Another team member’s copy');
-  assert.equal(dir.entries.get(FILE).contents,original);
+  assert.equal(JSON.parse(dir.entries.get(FILE).contents).project.robot.mass,20,'Torque.json keeps the change');
   assert.equal(await findRecovery(dir),null);
+  // What the message says works.
+  dir.entries.get('Comet').entries.delete('Robot.json');
+  await team.flush();
+  assert.equal(JSON.parse(dir.entries.get('Comet').entries.get('Robot.json').contents).robot.mass,20);
+});
+test('a robot can change its capitals, but never take another folder’s name',async()=>{
+  const dir=directory(),team=await openFolder(dir,{create:true});
+  dir.entries.set('Atlas',directory('Atlas'));
+  team.storage.setItem(PROJECT,namedRobot('Bot'));await team.flush();
+  await team.refreshNames();
+  assert.equal(team.nameProblem('BOT','robot-id'),'');
+  assert.match(team.nameProblem('BOT','other-id'),/already in this folder/);
+  assert.match(team.nameProblem('ATLAS','robot-id'),/already in this folder/);
+  team.storage.setItem(PROJECT,namedRobot('BOT',14));await team.flush();
+  assert.ok(!dir.entries.has('BOT'));
+  const copy=JSON.parse(dir.entries.get('Bot').entries.get('Robot.json').contents);
+  assert.equal(copy.setupName,'BOT');assert.equal(copy.robot.mass,14);
+  team.storage.setItem(PROJECT,namedRobot('BOT',15));await team.flush();
+  assert.equal(JSON.parse(dir.entries.get('Bot').entries.get('Robot.json').contents).robot.mass,15);
+  assert.equal((await openFolder(dir)).nameProblem('bot','robot-id'),'');
+});
+test('a stuck tab knows when Save file…, which keeps only the open robot, would leave changes out',async()=>{
+  const dir=directory(),team=await openFolder(dir,{create:true});
+  const both=twoRobots;
+  team.storage.setItem(PROJECT,both(1,1));await team.flush();
+  const other=await openFolder(dir);other.storage.setItem(CAMERA,'{"gain":1}');await other.flush();
+  team.storage.setItem(PROJECT,both(2,1));await assert.rejects(team.flush(),{name:'TorqueFolderChanged'});
+  assert.equal(team.otherEdits,false);
+  team.storage.setItem(PROJECT,both(2,2));
+  assert.equal(team.otherEdits,true);
+  team.storage.setItem(PROJECT,both(2,1));team.storage.setItem(LIBRARY,JSON.stringify(library));
+  assert.equal(team.otherEdits,true);
 });
 test('recovery reconciles a portable file on either side of an interrupted save',async()=>{
   for(const stop of ['primary','portable']){

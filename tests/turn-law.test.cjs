@@ -157,15 +157,18 @@ test('IMU tuning goes up from its Turn power to 100%, steps back and tries a mis
 test('the robot’s own walk: TorqueDebugTurn.ladder and walk, for every case',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{fs.writeFileSync(path.join(dir,'Walk.java'),['public class Walk { public static void main(String[] a) {',
-      ...WALKS.map(([,start,tries])=>`  { double[] l = TorqueDebugTurn.ladder(${start}); java.util.List<Integer> o = new java.util.ArrayList<>(); int[] w = TorqueDebugTurn.walk(new boolean[][]{${tries.map(x=>`{${[].concat(x).join(',')}}`).join(',')}}, o); System.out.println(l.length + " " + l[0] + " " + l[l.length - 1] + " " + w[0] + " " + w[1] + " " + w[2] + " " + o); }`),`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,true,true,true}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,false,true,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,false,false,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,true,true,false,true,true,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(1); for (boolean b : new boolean[]{false,true,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(1))); }`,'} }'].join('\n'));compile(dir,['Walk.java']);
+      ...WALKS.map(([,start,tries])=>`  { double[] l = TorqueDebugTurn.ladder(${start}); java.util.List<Integer> o = new java.util.ArrayList<>(); int[] w = TorqueDebugTurn.walk(new boolean[][]{${tries.map(x=>`{${[].concat(x).join(',')}}`).join(',')}}, o); System.out.println(l.length + " " + l[0] + " " + l[l.length - 1] + " " + w[0] + " " + w[1] + " " + w[2] + " " + o); }`),
+      // Carried on from the power that had landed: missed twice, nothing higher is tried.
+      '  { TorqueDebugWalk w = new TorqueDebugWalk(5); w.landedFirst = true; w.landed(false); w.landed(false); System.out.println("carried " + w.done + " " + w.next() + " " + w.words(TorqueDebugTurn.ladder(0.8))); }',`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,true,true,true}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,false,true,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,false,false,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(5); for (boolean b : new boolean[]{true,true,true,true,false,true,true,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(0.8))); }`,`  { TorqueDebugWalk w = new TorqueDebugWalk(1); for (boolean b : new boolean[]{false,true,false}) w.landed(b); System.out.println(w.words(TorqueDebugTurn.ladder(1))); }`,'} }'].join('\n'));compile(dir,['Walk.java']);
     const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Walk'],{encoding:'utf8',timeout:60000}).trim().split(/\r?\n/);
     WALKS.forEach(([what,start,tries,count,kept,issue],i)=>{const l=T.turnLadder(start),j=x=>x===1?'1.0':String(x),order=T.turnWalk(tries).order;
       assert.equal(out[i],`${l.length} ${j(l[0])} ${j(l.at(-1))} ${count} ${kept} ${issue} [${order.join(', ')}]`,what);});
     // What the student reads where it stopped short, for each way it can.
-    assert.deepEqual(out.slice(WALKS.length),['','Turn tuning missed at 90% twice, so Torque kept 85%.',
+    assert.equal(out[WALKS.length],'carried true -1 Turn tuning missed at 80% twice, so no power was kept.');
+    assert.deepEqual(out.slice(WALKS.length+1),['','Turn tuning missed at 90% twice, so Torque kept 85%.',
       'Turn tuning missed at 90%, and 85%, which had landed, missed twice when tried again, so Torque stopped there and kept 80%.',
       'Turn tuning landed 100% only on its second try and missed it once more, so Torque kept 95%.',
-      'Turn tuning landed 100% only on its second try and missed it once more, so Torque kept no power.']);}
+      'Turn tuning landed 100% only on its second try and missed it once more, so no power was kept.']);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('IMU tuning runs in Torque Debug, start to end, on a simulated robot: up from its Turn power until a power misses, a heading that counts backwards, the check and the turn test',t=>{
@@ -271,7 +274,13 @@ public class Pulse {
     d.motorCut[0] = true;
     d.apply(pulse, d.client);
     require(d.motorCut[0] && d.chassisPulse.done && d.chassisPulse.cutIndex == 0 && d.chassisPulse.problem.contains("current"), "calibration identifies the latched port and preserves its cut");
-    d.motorCut[0] = false;
+    // X lets every motor go: the next pulse runs. A pulse the limit cut still says so after its X; the watchdog's own stop keeps the cut.
+    d.apply("X", d.client); d.apply(pulse, d.client); d.runChassisPulse(now);
+    require(!d.chassisPulse.done && d.motorPower[0] == .25, "a pulse runs after X: " + d.chassisPulse.problem);
+    d.motorCut[2] = true; d.runChassisPulse(now); d.stopOutputs(false);
+    require(d.motorCut[2], "the watchdog's stop keeps the cut");
+    d.apply("X", d.client);
+    require(!d.motorCut[2] && d.chassisPulse.cutIndex == 2 && d.chassisPulse.problem.contains("current limit"), "the cut pulse keeps its reason: " + d.chassisPulse.problem);
     d.apply(pulse.replace("0.25", "bad"), d.client);
     require(d.chassisPulse.done && d.motorPower[0] == 0, "bad commands cannot leave a pending pulse");
     // A stalled motor's jolt: the hub tips 10° about its X axis and back. The pulse goes on.
@@ -398,6 +407,7 @@ public class Hub {
       switch (method.getName()) {
         case "getRobotOrientationAsQuaternion": return new Quaternion(q[0], q[1], q[2], q[3], System.nanoTime());
         case "getRobotYawPitchRollAngles": return new YawPitchRollAngles(AngleUnit.DEGREES, 0, 0, 0, System.nanoTime());
+        case "getRobotAngularVelocity": return new AngularVelocity(AngleUnit.DEGREES, 0, 0, 0, System.nanoTime());
         case "initialize": return true;
         default: return null;
       }
@@ -427,7 +437,18 @@ public class Hub {
     require(allOff() && d.imuTurn.stopped, "a stall cut stops the turn: " + Arrays.toString(d.motorPower));
     waitFinished();
     require(d.imuTurn.state.equals(TorqueDebugTurn.CUT), "it says the current limit stopped it: " + d.imuTurn.state);
-    d.motorCut[2] = false;
+
+    require(!d.motorCut[2], "its page sends no X, so the cut ends with the turn");
+
+    // An automatic one runs right after it. That says so too when it is cut, even after its page's X, and the next one runs.
+    String auto = u.replace("tune", "tune-auto");
+    d.apply(auto, d.client); loopUntilPowered();
+    require(d.motorPower[0] != 0, "an automatic turn runs after a cut hand-started one: " + d.imuTurn.state);
+    d.motorCut[2] = true; d.runTurn(System.currentTimeMillis()); d.apply("X", d.client); waitFinished();
+    require(d.imuTurn.state.equals(TorqueDebugTurn.CUT) && d.imuTurn.result == null, "an automatic turn keeps the reason: " + d.imuTurn.state);
+    d.apply(auto, d.client); loopUntilPowered();
+    require(d.motorPower[0] != 0, "and the next one runs: " + d.imuTurn.state);
+    d.apply("X", d.client); waitFinished();
 
     // An M on one drive motor: the others let go now, and the M stays.
     d.apply(u, d.client); loopUntilPowered();
@@ -446,12 +467,35 @@ public class Hub {
     require(allOff(), "a finished turn lets go at once: " + Arrays.toString(d.motorPower));
     t.stop();
 
+    // A stalled motor at 9.2 A under a power sent again every 100 ms: cut after 0.4 s, still cut while the page keeps sending, free after M 0.
+    d.apply("X", d.client); d.motorAmps = new double[]{0, 9.2, 0, 0};
+    long at = 1000, cutAt = 0;
+    for (int k = 0; k < 20; k++, at += 100) { d.apply("M\\trf\\t0.5", d.client); d.stall(1, at); if (d.motorCut[1] && cutAt == 0) cutAt = at; }
+    require(cutAt > 1400 && cutAt <= 1600 && d.motorCut[1], "a held power does not start the stall count again: " + cutAt + " " + d.motorCut[1]);
+    d.apply("M\\trf\\t0", d.client); require(!d.motorCut[1], "letting go clears the cut");
+    d.apply("M\\trf\\t0.5", d.client); require(!d.motorCut[1] && d.motorPower[1] == 0.5, "and it runs again");
+    d.apply("X", d.client);
+
+    // Two launches of 0.3 s at 9.2 A, with a rest between them too short for a current reading: two short bursts, not one long one.
+    for (int launch = 0; launch < 2; launch++) {
+      d.motorPower[1] = 1; for (int k = 0; k < 4; k++, at += 100) { d.powerMotor(1); d.stall(1, at); }
+      d.motorPower[1] = 0; d.powerMotor(1);
+    }
+    require(!d.motorCut[1], "a launch is not cut for the one before it");
+    d.motorPower[1] = 1; for (int k = 0; k < 6; k++, at += 100) { d.powerMotor(1); d.stall(1, at); }
+    require(d.motorCut[1], "a stall is still cut"); d.apply("X", d.client);
+
     // The servo power port: chosen at INIT with nothing sent, kept on from the first S, and off again with X.
     LynxModule hub = new Expansion();
     Ctl ctl = new Ctl(); ctl.hub = hub;
     d.servos.add((Servo) Proxy.newProxyInstance(Servo.class.getClassLoader(), new Class<?>[]{Servo.class},
       (proxy, method, params) -> method.getName().equals("getController") ? ctl : method.getName().equals("getPortNumber") ? 0 : null));
     d.servoNames.add("arm"); d.servoPos = new double[]{Double.NaN}; d.servoOn = new boolean[1]; d.servoLatched = new boolean[1];
+    d.keepServoPower(); d.apply("S\\tarm\\t0.5", d.client);
+    require(d.railKept.isEmpty() && d.railPort.isEmpty() && d.railOn.isEmpty(), "no analog input: no other port gets a pulse");
+    d.i2cPlace = new int[1][]; System.out.println(d.manifest());
+    d.apply("X", d.client);
+    d.analogs.add(null); // only counted here
     d.keepServoPower();
     require(d.railKept.equals(Arrays.asList(2)) && d.railPort.get(hub) == 5 && d.railOn.isEmpty(), "INIT only picks the port: " + d.railKept + " " + d.railOn);
     d.apply("S\tarm\t0.5", d.client);
@@ -460,12 +504,152 @@ public class Hub {
     require(d.railOn.isEmpty(), "X lets the port go");
     d.apply("E\tarm\t0", d.client);
     require(d.railOn.equals(Arrays.asList(hub)), "letting a servo go keeps its hub's servo power on, so an Axon still reads");
+    d.analogs.clear(); System.out.println(d.manifest()); System.out.flush();
     System.exit(0);
   }
   static final class Expansion extends LynxModule { public int getModuleAddress() { return 2; } public boolean isParent() { return false; } }
   static final class Ctl implements ServoController { LynxModule hub; public void pwmEnable() { } public void pwmDisable() { } }
 }`);
     compile(dir,['Hub.java']);
-    execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Hub'],{stdio:'pipe',timeout:60000});
+    const lines=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Hub'],{encoding:'utf8',timeout:60000}).trim().split(/\r?\n/);
+    assert.deepEqual(lines.map(l=>JSON.parse(l).railPorts),[[],['2:5']],'the first line names the port that gets the pulse, and none without an analog input');
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+// Turn tuning's progress, for a connection that drops: handed over at each try's start and at the end, always at no power.
+test('turn tuning keeps its progress at each try and with the result, only at no power, and a keep that fails never ends it',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    const data=SIM.replace('public double loopMs()','TorqueDebugTurn u; boolean broken; final List<String> kept = new ArrayList<>(); public void keep(String tt) { if (u.powerNow != 0 || p != 0) throw new Error("kept with power on"); kept.add(tt); if (broken) throw new RuntimeException("no disk"); } public double loopMs()')
+      .replace('u.run(); System.out.println','s.u = u; s.broken = f.length > 2 && f[2].equals("broken"); u.run(); for (String k : s.kept) System.out.println("K" + k); System.out.println');
+    fs.writeFileSync(path.join(dir,'Sim.java'),data);compile(dir,['Sim.java']);
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Sim','tune:1::0.8','tune:1:broken:0.8'],{encoding:'utf8',timeout:180000}).trim().split(/\r?\n/);
+    const cut=out.findIndex(l=>!l.startsWith('K'))+1,[plain,broken]=[out.slice(0,cut),out.slice(cut)];
+    const result=plain.at(-1),rounds=JSON.parse(result).rounds,kept=plain.slice(0,-1).map(l=>JSON.parse(l.slice(1)));
+    assert.equal(kept.length,rounds.length+1,'once a try, and once with the result');
+    rounds.forEach((r,i)=>{const good=rounds.slice(0,i).filter(x=>x.ok).map(x=>x.power);
+      assert.deepEqual({at:kept[i].at,kept:kept[i].kept,result:kept[i].result,fin:kept[i].fin},{at:r.power,kept:good.length?Math.max(...good):null,result:null,fin:0},`try ${i}`);
+      assert.equal(kept[i].rows.length,i,`try ${i}: the tries before it`);});
+    assert.deepEqual([kept.at(-1).state,kept.at(-1).result],['done',result]);
+    // Not line for line: the lag is read off the real clock, so a heading can differ in its last digit.
+    const tried=l=>JSON.parse(l).rounds.map(r=>[r.power,r.ok]);
+    assert.equal(broken.length,plain.length);assert.deepEqual(tried(broken.at(-1)),tried(result),'a keep that throws changes nothing');}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+// The hub's side of the file: N names it for the next U, it is written whole, cleared by an empty N, and handed over in the
+// first line of each connection. No port is opened: send() writes into a socket that only keeps the bytes.
+test('Torque Debug keeps turn tuning’s progress in a file for the page that named it, and hands it over in its first line',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    fs.writeFileSync(path.join(dir,'Keep.java'),`import java.io.*;
+import java.lang.reflect.Proxy;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Arrays;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.IMU;
+import org.firstinspires.ftc.robotcore.external.navigation.*;
+
+public class Keep {
+  static void require(boolean ok, String message) { if (!ok) throw new AssertionError(message); }
+  static TorqueDebug d; static File file;
+  /** While set, a turn starting up waits in the IMU's initialize, so it is surely still running. */
+  static volatile boolean hold;
+  static final class Wire extends Socket { final ByteArrayOutputStream out = new ByteArrayOutputStream(); public OutputStream getOutputStream() { return out; }
+    String line() throws Exception { long end = System.currentTimeMillis() + 5000; while (System.currentTimeMillis() < end) { String s = new String(out.toByteArray(), StandardCharsets.UTF_8); if (s.indexOf('\\n') >= 0) return s.substring(0, s.indexOf('\\n')); Thread.sleep(5); } throw new AssertionError("no first line"); } }
+  static String text() throws Exception { return file.exists() ? new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8) : null; }
+  static void keep(String tt) { d.imuTurn.robot.keep(tt); }
+  static void gone() throws Exception { long end = System.currentTimeMillis() + 5000; while (file.exists() && System.currentTimeMillis() < end) Thread.sleep(5); require(!file.exists(), "the file is deleted"); }
+  static void nothing(String why) throws Exception { keep("{}"); require(!file.exists() && d.saved == null, why + ": " + text()); d.apply("X", d.client); }
+  static void first(String name) { System.out.println(name + " " + d.firstLine()); }
+  public static void main(String[] args) throws Exception {
+    file = TorqueDebug.progressFile = new File(args[0], "torque/tuning/turn-progress.json");
+    d = new TorqueDebug();
+    d.client = new Socket(); d.connected = true; d.heard = System.currentTimeMillis();
+    d.motorPower = new double[4]; d.motorAt = new long[4]; d.motorCut = new boolean[4]; d.motorOverSince = new long[4];
+    d.crPower = new double[0]; d.lightOn = new boolean[0];
+    d.i2cNames.add("imu"); d.i2cKinds.add("imu"); d.i2cOn = new int[]{1};
+    // An IMU with no reading: every turn started here is refused by its own thread before it writes or moves anything.
+    d.i2c.add((IMU) Proxy.newProxyInstance(IMU.class.getClassLoader(), new Class<?>[]{IMU.class}, (proxy, method, params) -> {
+      if (method.getName().equals("initialize")) { while (hold) Thread.sleep(5); return Boolean.TRUE; }
+      return method.getName().equals("getRobotOrientationAsQuaternion") ? new Quaternion(0, 0, 0, 0, System.nanoTime()) : null;
+    }));
+    for (String n : Arrays.asList("lf", "rf", "lb", "rb")) {
+      d.motorNames.add(n);
+      d.motors.add((DcMotorEx) Proxy.newProxyInstance(DcMotorEx.class.getClassLoader(), new Class<?>[]{DcMotorEx.class},
+        (proxy, method, params) -> method.getName().equals("getCurrentPosition") ? 0 : null));
+    }
+    d.manifest = "{\\"deck\\":\\"debug\\"}";
+    require(TorqueDebug.loadProgress() == null, "no file yet");
+    first("none");
+    String u = "U\\ttune-auto\\t1\\t2\\t0.5\\t0.1\\t60\\t0.002\\t0.02\\timu:imu\\tL:UP:FORWARD\\t1\\tlf\\t-1\\trf\\t1\\tlb\\t-1\\trb\\t1";
+
+    d.apply(u, d.client); nothing("a U with no N before it");
+    d.apply("N\\trun-A\\t0.95", d.client); d.apply(u.replace("\\trb\\t", "\\tnone\\t"), d.client); d.apply(u, d.client); nothing("a refused U uses up the N");
+    for (String bad : new String[]{"N\\tbad token\\t", "N\\t" + "a".repeat(65) + "\\t", "N\\trun-A\\t1.2", "N\\trun-A\\t0.4", "N\\trun-A\\tNaN", "N\\trun-A\\tx", "N\\trun-A"}) {
+      d.apply("N\\trun-A\\t", d.client); d.apply(bad, d.client); d.apply(u, d.client); nothing("a bad N names nothing: " + bad); }
+    d.apply("N\\trun-A\\t", d.client); d.client = new Socket(); d.apply(u, d.client); nothing("another connection’s N");
+    d.apply("N\\trun-A\\t", d.client); d.apply(u.replace("tune-auto", "angles-auto") + "\\t45", d.client); nothing("the 45° pair writes nothing");
+    d.apply("N\\trun-A\\t", d.client); d.apply(u.replace("tune-auto", "tune"), d.client); nothing("a hand-started tuning writes nothing");
+
+    hold = true; d.apply("N\\trun-A\\t0.95", d.client); d.apply(u.replace("tune-auto", "keep-auto"), d.client);
+    keep("{\\"id\\":1}");
+    require("{\\"v\\":1,\\"key\\":\\"run-A\\",\\"from\\":0.95,\\"tt\\":{\\"id\\":1}}".equals(text()), "written: " + text());
+    d.apply("N\\t", d.client);
+    Thread.sleep(100);
+    require(d.imuTurn.finished == false && file.exists() && d.saved != null, "an empty N is ignored while a turn runs");
+    hold = false;
+    // The lock that hears Torque is not the file's: a write goes through while it is held.
+    Thread write = new Thread(() -> keep("{\\"id\\":2}"));
+    synchronized (d) { write.start(); write.join(5000); require(!write.isAlive(), "a write never waits on Torque Debug’s own lock"); }
+    require(text().contains("\\"id\\":2"), "written over: " + text());
+    require(!new File(file.getPath() + ".tmp").exists(), "no temporary file is left");
+    first("good");
+
+    // Stop, then clear; the stopped turn still ending does not bring the file back.
+    File stray = new File(file.getPath() + ".tmp"); Files.write(stray.toPath(), new byte[1]);
+    d.apply("X", d.client); d.apply("N\\t", d.client); gone(); for (int i = 0; i < 1000 && stray.exists(); i++) Thread.sleep(5);
+    require(!stray.exists(), "a write cut by lost power leaves a .tmp, which goes too");
+    keep("{\\"id\\":3}");
+    require(!file.exists() && d.saved == null && !new File(file.getPath() + ".tmp").exists(), "cleared stays cleared: " + text());
+    d.apply("N\\trun-B\\t", d.client); d.apply(u, d.client); keep("{\\"id\\":4}");
+    require(text().contains("\\"key\\":\\"run-B\\",\\"from\\":null,"), "no power landed yet: " + text());
+
+    // A second connection to the running op mode gets the newest progress.
+    Wire one = new Wire(), two = new Wire();
+    d.client = one; Thread send = new Thread(d::send); send.setDaemon(true); send.start();
+    System.out.println("one " + one.line());
+    keep("{\\"id\\":5}");
+    d.client = two; System.out.println("two " + two.line());
+    d.running = false;
+
+    // A disk that cannot be written: nothing is thrown, and this run still has it to hand over.
+    File plain = new File(args[0], "plain"); Files.write(plain.toPath(), new byte[1]);
+    TorqueDebug.progressFile = new File(plain, "tuning/turn-progress.json");
+    d.saveProgress("run-B", 0.8, "{}");
+    require(d.saved.contains("\\"from\\":0.8") && TorqueDebug.loadProgress() == null, "kept in memory only: " + d.saved);
+
+    TorqueDebug.progressFile = file;
+    Files.write(file.toPath(), new byte[]{'{', '"', 'v', '\\\\', '\\n', 0, (byte) 0xff, '"', '}', '}', '\\r'});
+    d.saved = TorqueDebug.loadProgress(); require(d.saved != null, "a damaged file is handed over as it is"); first("damaged");
+    Files.write(file.toPath(), new byte[TorqueDebug.PROGRESS_MAX + 1]);
+    require(TorqueDebug.loadProgress() == null, "too big to be the progress");
+    Files.write(file.toPath(), new byte[0]);
+    require(TorqueDebug.loadProgress() == null, "an empty file is none");
+    System.exit(0);
+  }
+}`);
+    compile(dir,['Keep.java']);
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Keep',dir],{encoding:'utf8',stdio:'pipe',timeout:120000}).trim().split(/\r?\n/);
+    const line=Object.fromEntries(out.map(l=>[l.slice(0,l.indexOf(' ')),JSON.parse(l.slice(l.indexOf(' ')+1))]));
+    assert.deepEqual(line.none,{deck:'debug'},'no file, no field');
+    assert.equal(typeof line.good.saved,'string','the file as a string, never raw JSON');
+    assert.deepEqual(JSON.parse(line.good.saved),{v:1,key:'run-A',from:.95,tt:{id:2}});
+    assert.equal(JSON.parse(line.one.saved).tt.id,4);assert.equal(JSON.parse(line.two.saved).tt.id,5,'the newest, not the one from INIT');
+    assert.equal(line.damaged.deck,'debug');assert.equal(typeof line.damaged.saved,'string','a damaged file leaves the line whole');
+    // runOpMode reads it before the server can accept: not reachable here without a whole op mode, so the order is held to the source.
+    assert.match(fs.readFileSync(path.join(root,'src/onbot/TorqueDebug.java'),'utf8'),/saved = loadProgress\(\);\s+manifest = manifest\(\);[\s\S]*serve\.start\(\)/);}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

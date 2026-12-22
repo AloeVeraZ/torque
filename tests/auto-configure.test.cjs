@@ -202,7 +202,22 @@ test('a name a Driver Hub allowed does not block anything, and a hub a scan adde
   // A name the student types is still held to the rule. Drive's Configure Robot, which does not ask to keep anything, is as it was.
   const typed=E.load('robot',XML,null);typed.devices[0].name='new.name';typed.dirty=true;assert.throws(()=>E.xmlOf(typed),/“new\.name” cannot be a device name/);assert.throws(()=>R.rebuild(THEIRS,[{name:'arm.motor',tag:'goBILDA5202SeriesMotor',port:0,module:{portal:'(embedded)',address:173}}]),/cannot be a device name/);assert.match(R.rebuild(THEIRS,[]),/<LynxUsbDevice name="Control Hub Portal"/);
   // A name with a symbol the robot cannot be sent says so, and writes nothing.
-  const sym=XML.replace('name="left"','name="o&apos;clock"'),no=[],c=box(),bad=E.create({box:c,api:{save:async(n,x)=>{no.push(x);},usb:()=>list,auto:()=>{}}});bad.open('robot',sym,CABLE);const w=await bad.autoWrite(false);assert.equal(w.ok,false);assert.match(w.error,/cannot be sent to the robot/);assert.equal(no.length,0);
+  const sym=XML.replace('name="left"','name="up &amp; down"'),no=[],c=box(),bad=E.create({box:c,api:{save:async(n,x)=>{no.push(x);},usb:()=>list,auto:()=>{}}});bad.open('robot',sym,CABLE);const w=await bad.autoWrite(false);assert.equal(w.ok,false);assert.match(w.error,/^“up & down” has a symbol in its name that cannot be sent to the robot.*Rename it in Setup → Configure\.$/);assert.equal(no.length,0);
+  // An apostrophe goes as itself, whichever way the save is written, and nothing in the file is lost.
+  const apos=XML.replace('name="left"','name="Driver&apos;s claw"');assert.match(E.xmlOf(E.load('robot',apos,null)),/name="Driver's claw"/);
+  const one=E.create({box:box(),api:{save:async(n,x)=>{no.push(x);},usb:()=>usb([CAM],{},[{serial:'Ucamera001',type:'WEBCAM'}]),auto:()=>{}}});one.open('robot',apos,ALONE);assert.equal((await one.autoWrite(false)).ok,true);assert.match(no[0],/name="Driver's claw"/);assert.ok(!no[0].includes(';'));
+  // In single quotes it would end the value, so it is left alone there and refused.
+  assert.throws(()=>R.sendable(`<Robot><Servo name='a&apos;b' port="0" /></Robot>`),/“a'b” has a symbol/);
+});
+test('Save says what the changes started from: the file opened, or null for one made here that the robot has not got',async()=>{
+  const sent=[],e=E.create({box:box(),api:{save:async(n,x,base)=>{sent.push(base);},usb:()=>null,auto:()=>{}}});
+  e.open('robot',XML,CABLE);await e.autoWrite(false);assert.equal(sent[0],XML);
+  e.open('robot',XML,CABLE,true);await e.autoWrite(false);await e.autoWrite(false);assert.equal(sent[1],null);assert.equal(typeof sent[2],'string','saved once, it is on the robot');
+});
+test('an I2C sensor of a driver Torque does not know stays on its bus, and a sensor named IMU does not stop a save',()=>{
+  const srs=XML.replace('<ControlHubImuBHI260AP name="imu" port="0" bus="0" />','<SRSHub name="srs" port="0" bus="3" />').replace('port="0" />\n            <SRS','port="1" />\n            <SRS'),e=E.load('robot',srs,null);
+  assert.equal(e.devices.find(d=>d.name==='srs').family,'i2c');E.setType(e,e.hubs[0],'motor',0,'goBILDA5202SeriesMotor');assert.equal(e.devices.find(d=>d.name==='srs').tag,'SRSHub');assert.equal(E.addI2c(e,e.hubs[0],3).port,1);
+  const own=XML.replace('<ControlHubImuBHI260AP name="imu" port="0" bus="0" />','<RevExternalImu name="IMU" port="0" bus="1" />'),x=E.load('robot',own,CABLE);E.autoApply(x,null);assert.match(E.xmlOf(x),/<ControlHubImuBHI260AP name="imu2"/);
 });
 test('wiring notes read over the cable come back over Wi-Fi, where the robot sends none, and a save has the last word',()=>{
   const L=require('../src/robot-link.cjs'),kept=new Map(),store={get:(r,n)=>kept.get(`${r}|${n}`)||null,set:(r,n,v)=>kept.set(`${r}|${n}`,v)},withNotes=R.withNotes(XML,{left:{gear:'13.7:1'}});

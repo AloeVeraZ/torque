@@ -5,6 +5,8 @@ import Wire from '../ui/ftc/robot-wire.js';
 import Own from '../ui/ftc/torque-own.js';
 import debugJava from '../src/onbot/TorqueDebug.java';
 import servoJava from '../src/onbot/TorqueServoTest.java';
+import {idle,textSum,unbuilt} from './wifi-link.js';
+export {unbuilt};
 
 const delay=ms=>new Promise(r=>setTimeout(r,ms)),base=file=>String(file).split('/').pop(),lf=s=>String(s).replace(/\r\n/g,'\n');
 
@@ -32,13 +34,15 @@ const buildFailed=build=>!!(build?.completed&&build.successful===false&&build.st
 // lists it, under the day the copy had. Nothing is written when the robot has no copy of Torque's, or has it off and built already.
 // idle: stops whatever of Torque's the robot runs and throws on anything else, so nothing is built under a team's op mode. still:
 // whether to go on. Throws when it could not be done; src/own-switch.cjs tries again later.
-export async function switchOff(c,kind,{idle=async()=>{},still=()=>true}={}){const {file}=OWN[kind],client=onBot(c);
+export async function switchOff(c,kind,{idle:stopped=async()=>{},still=()=>true}={}){const {file}=OWN[kind],client=onBot(c);
   const build=await webReady(client),theirs=await client.read(file);
   if(!ownFile(kind,theirs)||isOff(theirs)&&!buildFailed(build))return {changed:false,built:true};
   if(build?.running)throw Error('A build is running on the robot.');
-  await idle();if(!still())throw Error('Torque needs it again.');
+  await stopped();if(!still())throw Error('Torque needs it again.');
+  // Nobody pressed for this build, so it never builds code the team has saved and not built (the cable only: Wi-Fi can't tell).
+  if(c.shell&&await unbuilt(c))throw Error('OnBot Java has saved code that is not built.');
   const day=/^Torque_(\d{4}-\d\d-\d\d)_/.exec(opModeNameIn(theirs)||'')?.[1],r=await send(c,{[file]:ownSource(kind,{at:day||new Date(),off:true})},{still});
-  if(!r.built)throw Error(`The robot did not build: ${buildProblem(r.errors)}`);
+  if(!r.built)throw Error(`The robot did not build: ${r.problem}`);
   return {changed:true,built:true};}
 
 // ---- Torque Debug
@@ -86,8 +90,13 @@ async function webReady(client){for(let attempt=0;;attempt++){try{return await c
 export function buildErrors(log){
   const out=[];for(const m of String(log).matchAll(/([\w./\\-]+\.java)(?::(\d+)(?::\d+)?:|\((\d+):\d+\):)\s*error:\s*([^\r\n]*)((?:\r?\n[ \t]+[^\r\n]*)*)/gi)){const symbol=/^\s*symbol:\s*(.+?)\s*$/m.exec(m[5]||'')?.[1];out.push({file:base(m[1].replace(/\\/g,'/')),line:Number(m[2]??m[3]),message:`${m[4].trim()}${symbol?`: ${symbol}`:''}`});}
   return out.slice(0,20);}
-export function buildProblem(errors){const list=errors||[],theirs=list.find(e=>e.file!==DEBUG_FILE),own=list[0];
-  if(theirs)return `Your file ${theirs.file} has an error on line ${theirs.line}: ${theirs.message}. OnBot Java builds every file together, so nothing new can go on the robot until that file is fixed. Torque did not change it.`;
+// written: the names of the files Torque has just put there itself. Those and its own tools are never called the team's.
+const TORQUE_FILES=/^Torque(Debug|ServoTest|Link|Wifi|Calibration)\.java$/;
+const teamError=(errors,written)=>errors.find(e=>!TORQUE_FILES.test(e.file)&&!written.includes(e.file));
+export function buildProblem(errors,written=[]){const list=errors||[],theirs=teamError(list,written),own=list[0];
+  if(theirs)return `Your file ${theirs.file} has an error on line ${theirs.line}: ${theirs.message}. OnBot Java builds every file together, so nothing new can go on the robot until that file is fixed, and your op modes may be missing from the Driver Station until then. Torque did not change it.`;
+  // It can be there twice: Autonomous sends it beside the route, and TeleOp's Calibration code sends it by itself.
+  if(own?.file==='TorqueCalibration.java')return `TorqueCalibration.java, which Torque wrote on this robot, has an error on line ${own.line}: ${own.message}. OnBot Java builds every file together, so nothing new can go on the robot until it is replaced. Open Export → TeleOp → Calibration code and press Put it on the robot (OnBot Java). If this still shows, press Send to robot in Export → Autonomous too.`;
   if(own)return `Torque’s own program did not build on this robot (${own.file} line ${own.line}: ${own.message}). This is not your code. Check for a Torque update.`;
   return 'The robot could not build. Open its OnBot Java page to see why.';}
 
@@ -105,28 +114,64 @@ export const debugIdle=(c,{timeout=8000,settle=400}={})=>Wire.session(c,async({d
 
 // WRITES ON ROBOT: uploads files to OnBot Java and builds everything. A team's differing copy goes to backup(name, text) first
 // (the desktop's backupDir); files in keep are written only when the robot has none; remove goes first; retired: old tool files.
-export async function send(c,files,{keep=[],remove=[],retired=[],onProgress=()=>{},still=()=>true,backup=null}={}){
+// sent: {read(), write(all)} keeps the sums of what Torque sent, {file: [sums]}. With it, a file on the robot that is none of those (the
+// team changed it) is written over only when replace[file] is its sum: else nothing at all is written, and changed says which, with
+// each one's text and sum. A send that stops before the build puts back what it wrote; one that does not build does too when the
+// new files may be to blame (undo). written, in the answer and on an error, is what is new on the robot now; problem says it in words.
+// partly, on an error: it stopped before the build, so what is in written may be there only in part, or not at all.
+export async function send(c,files,{keep=[],remove=[],retired=[],onProgress=()=>{},still=()=>true,backup=null,sent=null,replace={}}={}){
   const going=()=>{if(!still())throw Error('Torque left this page before the robot started.');};
   const client=onBot(c),entries=Object.entries(files||{});if(!entries.length)throw Error('Nothing to send.');
-  const backups=[],written=[],kept=[],cleared=[],uncleared=[];
-  await webReady(client);
+  const backups=[],put=[],kept=[],cleared=[],uncleared=[],names=()=>put.map(p=>base(p.file));
+  const was=await webReady(client);
+  const sums=file=>{const list=sent.read()?.[file];return Array.isArray(list)?list:[];};
+  // The start of what is sent is Torque's own save, cut off (as putBack takes it): nothing in it is lost.
+  const mayReplace=(file,theirs,text)=>!sent||theirs===null||keep.includes(file)||lf(text).startsWith(lf(theirs).trimEnd())||[textSum(text),...sums(file),replace?.[file]].includes(textSum(theirs));
+  if(sent){const changed=[];
+    for(const [file,text] of entries){const theirs=await client.read(file);if(!mayReplace(file,theirs,text))changed.push({file,text:theirs,sum:textSum(theirs)});}
+    if(changed.length)return {built:false,written:[],kept,backups,changed};}
   for(const file of remove)if(await client.read(file)!==null)await client.remove(file);
   for(const entry of retired){going();try{const theirs=await client.read(entry.file);if(!retiredOwn(entry,theirs))continue;
       if(backup)backups.push((await backup(base(entry.file),theirs))??base(entry.file));
       await client.remove(entry.file);cleared.push(entry.file);}catch{uncleared.push(entry.file);}}
+  let building=false;try{
   for(const [file,text] of entries){going();
     if(typeof text!=='string'||text.length>4*1024*1024)throw Error(`${file} is not a source file.`);
     onProgress('uploading',base(file));
-    const theirs=await client.read(file);
-    if(file===DEBUG_FILE&&theirs!==null&&!ownFile('debug',theirs))throw Error('Torque Debug shares a filename with an unrecognized team file. Rename that file in OnBot Java before installing the helper.');
+    const theirs=await client.read(file),own=Object.keys(OWN).find(k=>OWN[k].file===file);
+    if(own&&theirs!==null&&!ownFile(own,theirs))throw Error(`${own==='debug'?'Torque Debug':'The Servo Test'} shares a filename with an unrecognized team file. Rename that file in OnBot Java before installing the helper.`);
     if(theirs!==null&&keep.includes(file)){kept.push(base(file));continue;}
+    if(!mayReplace(file,theirs,text))throw Error(`${base(file)} on the robot changed just now, so Torque did not write over it. Send again.`);
     if(theirs!==null&&lf(theirs)!==lf(text)&&backup){
       // The copy kept is the team's only one once the robot's is written over, so a second read must agree.
       if(await client.read(file)!==theirs)throw Error(`The robot gave two different copies of ${base(file)}, so the connection is not steady. Nothing was written over it: try again.`);
       backups.push((await backup(base(file),theirs))??base(file));}
-    going();await client.save(file,text);written.push(base(file));}
-  going();const result=await client.build({onProgress});
-  return {...result,written,kept,backups,fixed:[],...(cleared.length?{cleared}:{}),...(uncleared.length?{uncleared}:{})};}
+    // Both before the save: one whose answer never came may still have reached the robot.
+    going();put.push({file,text,prior:theirs});
+    if(sent)try{sent.write({...sent.read(),[file]:[...sums(file).filter(s=>s!==textSum(text)),textSum(text)].slice(-20)});}catch{}
+    await client.save(file,text);}
+  going();building=true;const result=await client.build({onProgress});
+  if(!result.built)result.problem=await undo(result.errors);
+  return {...result,written:names(),kept,backups,fixed:[],...(cleared.length?{cleared}:{}),...(uncleared.length?{uncleared}:{})};
+  }catch(e){if(!building)await putBack().catch(()=>{});throw Object.assign(e,{written:names(),partly:!building});}
+  // Puts back what this send wrote over and takes off what it added, last first, each only while it still is (all or the start of) what
+  // was sent. A file that already had this text stays.
+  async function putBack(){for(const p of [...put].reverse()){const {prior}=p,on=await client.read(p.file);
+      if(on!==null&&!sameText(on,prior)){if(!lf(p.text).startsWith(lf(on).trimEnd()))continue;if(prior===null)await client.remove(p.file);}
+      if(prior!==null&&!sameText(on,prior))await client.save(p.file,prior);
+      put.splice(put.indexOf(p),1);}}
+  // After a build that failed: what was there goes back and is built again, never under an op mode. Also when the error is in a file
+  // this send did not write, which may use something the new files no longer have, unless the build failed before this send too.
+  // Says why it failed and what the robot is left with.
+  async function undo(errors){const why=buildProblem(errors,names()),theirs=teamError(errors,names()),fresh=put.filter(p=>!sameText(p.prior,p.text)).map(p=>base(p.file));
+    if(!errors.length||errors.some(e=>!names().includes(e.file))&&(buildFailed(was)||!fresh.length))return why;
+    let built=null;try{await putBack();if(!put.length&&await idle(c))built=(await client.build({onProgress})).built;}catch{}
+    if(theirs&&built===false)return `${why} Torque put the rest of the robot’s code back as it was.`;
+    const said=theirs?`Your file ${theirs.file} does not build together with the new ${fresh.join(' and ')} (line ${theirs.line}: ${theirs.message}). Change that line in OnBot Java, then send again.`:why;
+    if(put.length)return `${said} Torque could not put the robot’s code back (${names().join(', ')}), so your op modes may be missing from the Driver Station. Check the connection, then try again.`;
+    if(built)return `${said} Torque put the robot’s code back as it was and built it again.`;
+    return said+(built===false?' Torque put the robot’s code back as it was, but it does not build either, so your op modes may be missing from the Driver Station. Press Build in Program & Manage → OnBot Java to see why.'
+      :' Torque put the robot’s code back as it was but could not build it again, so your op modes may be missing from the Driver Station. Press Build in Program & Manage → OnBot Java.');}}
 
 // Until the op mode has said something: its first line, sent as soon as it accepts, proves the port is its. Refused is retried
 // every 250 ms; a hub gone or a helper too old ends it at once with that error. stopped: once it resolves, gives up with null.

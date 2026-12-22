@@ -49,7 +49,8 @@ test('"remove and update" is agreed for one hub; an install that fails after the
   const {cache,fetch}=setup(),h=hub(DEBUG_11);
   assert.equal((await U.update({serial:'HUB-A',adb:h.adb,controller:h.controller,cache,fetch})).serial,'HUB-A');
   const broken={...h,adb:async args=>args[2]==='install'?'Failure [INSTALL_FAILED_INTERNAL_ERROR]':h.adb(args)};
-  await assert.rejects(U.update({serial:'HUB-A',adb:broken.adb,controller:h.controller,cache,fetch,replace:true}),/already removed, so the hub has no Robot Controller app now: plug it in and press Update again/);
+  await assert.rejects(U.update({serial:'HUB-A',adb:broken.adb,controller:h.controller,cache,fetch,replace:true}),/already removed, so the hub has no Robot Controller app now\. Press Update Robot Controller again with the Control Hub plugged in\./);
+  for(const [text,words] of [["cmd: Can't find service: package",/still starting/],['Failure [INSTALL_PARSE_FAILED_NO_CERTIFICATES: x]',/could not read the Robot Controller app/],['Failure [INSTALL_FAILED_OLDER_SDK]',/system is too old/]])assert.match(require('../src/rc-release.cjs').installProblem(text),words);
   // An install that fails with nothing removed does not say so.
   const kept=hub(RELEASE_11),failing=async args=>args[2]==='install'?'Failure [INSTALL_FAILED_INTERNAL_ERROR]':kept.adb(args);
   await assert.rejects(U.update({serial:'S',adb:failing,controller:kept.controller,cache,fetch}),e=>!/already removed/.test(e.message)&&/did not take/.test(e.message));

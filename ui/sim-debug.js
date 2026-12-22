@@ -114,23 +114,24 @@
     function sensed(change){const next=JSON.stringify(change(JSON.parse(JSON.stringify(sensing))));if(next===JSON.stringify(sensing))return;sensing=JSON.parse(next);try{robotStore.setItem(SENSING,next);}catch{}onSensing();}
     const FOUND='torque-debug-found';let found=(()=>{try{const s=JSON.parse(robotStore.getItem(FOUND)||'[]');return Array.isArray(s)?s.filter(x=>x&&typeof x.name==='string'&&typeof x.key==='string'):[];}catch{return [];}})();
     const foundSet=(name,kind,key,dir)=>{found=[...found.filter(x=>!(x.name===name&&x.key===key)),{name,kind,key,dir}];try{robotStore.setItem(FOUND,JSON.stringify(found));}catch{}};
-    const stopped=()=>!checkRun||checkRun.stop;
+    // A check moves the robot only while its STOP is on screen: leaving Debug, or hiding the page, stops it.
+    const stopped=()=>{if(checkRun&&!checkRun.stop&&(!host.offsetParent||document.hidden))checkStop();return !checkRun||checkRun.stop;};
     const pause=async ms=>{for(const end=performance.now()+ms;performance.now()<end&&!stopped();)await new Promise(r=>setTimeout(r,Math.min(50,ms)));};
-    async function holdOut(cmd,name,power,ms){const line=`${cmd}\t${name}\t${power.toFixed(3)}`;void send(line);const keep=setInterval(()=>void send(line),100);try{await pause(ms);}finally{clearInterval(keep);void send(`${cmd}\t${name}\t0`);}}
+    async function holdOut(cmd,name,power,ms){const line=`${cmd}\t${name}\t${power.toFixed(3)}`;void send(line);const keep=setInterval(()=>{if(!stopped())void send(line);},100);try{await pause(ms);}finally{clearInterval(keep);if(cmd==='M'||!stopped())void send(`${cmd}\t${name}\t0`);}}// a C after X would switch its hub's kept servo power on again
     const checkAsk=(name,question)=>new Promise(done=>{checkRun.answer=done;checkSet(name,'ask',question);});
     // An input's check: follows its readings until it is done, or 30 s pass with nothing done.
     const checkWatch=(name,key,start,step,prompt,finished)=>new Promise(done=>{let s=start;const began=performance.now();
       const finish=ok=>{off();clearInterval(t);if(checkRun?.markName===name){checkRun.markName=null;checkRun.mark=null;}done(ok);},off=listeners.add.call(listeners,fn)&&(()=>listeners.delete(fn)),t=setInterval(()=>{if(stopped())finish(null);else if(performance.now()-began>30000)finish(false);},100);checkRun.markName=name;checkRun.mark=()=>finish(null);checkSet(name,'running',prompt(s));
       function fn(_f,v){const next=step(s,v[key],performance.now());if(next===s)return;const was=prompt(s);s=next;if(prompt(s)!==was)checkSet(name,'running',prompt(s));if(finished(s))finish(true);}});
     async function checkOne({kind,name}){const c=C(),p=settingsOf(kind,name),speed=p.speed/100,v=()=>values();
-      if(kind==='motor'){const key=`m:${name}:pos`,before=v()[key];checkSet(name,'running',`Running forward at ${p.speed}%…`);await holdOut('M',name,speed,1000);if(stopped())return;const went=(v()[key]??0)-(before??0),moved=Math.abs(went),cut=v()[`m:${name}:cut`];await pause(300);checkSet(name,'running',`Running backward at ${p.speed}%…`);await holdOut('M',name,-speed,1000);if(stopped())return;
-        if(cut)return checkSet(name,'fail','It drew too much current, so the hub cut its power. Check that nothing is jammed.');if(moved>=5){sensed(x=>(x.motors[name]=true,x));foundSet(name,'motor',key,Math.sign(went));return checkSet(name,'pass',`It works. Its encoder counted ${Math.round(moved)} ticks.`);}
+      if(kind==='motor'){const key=`m:${name}:pos`,before=v()[key],began=performance.now(),cut=()=>!!cutSince(began,[name])&&(checkSet(name,'fail','It drew too much current, so the hub cut its power. Check that nothing is jammed.'),true);checkSet(name,'running',`Running forward at ${p.speed}%…`);await holdOut('M',name,speed,1000);if(stopped()||cut())return;const went=(v()[key]??0)-(before??0),moved=Math.abs(went);await pause(300);checkSet(name,'running',`Running backward at ${p.speed}%…`);await holdOut('M',name,-speed,1000);if(stopped()||cut())return;
+        if(moved>=5){sensed(x=>(x.motors[name]=true,x));foundSet(name,'motor',key,Math.sign(went));return checkSet(name,'pass',`It works. Its encoder counted ${Math.round(moved)} ticks.`);}
         const has=encoder(name);if(has===false){const a=await checkAsk(name,'Configure says it has no encoder. Did the motor turn?');if(a===null)return;if(a)sensed(x=>(x.motors[name]=false,x));return checkSet(name,a?'pass':'fail',a?'It turns. It has no encoder, as Configure says.':'It did not turn. Check its power cable and its port in Setup → Configure.');}
         const a=await checkAsk(name,`${has?'Configure says its encoder cable is plugged in, but the encoder did not count.':'The encoder did not count.'} Did the motor turn?`);if(a===null)return;if(a)sensed(x=>(x.motors[name]=false,x));return checkSet(name,'fail',a?'It turned, but its encoder did not count. Check that the encoder cable is in this motor’s port and that the motor has an encoder. If it has none, turn off “Encoder cable plugged in” in Setup → Configure.':'It did not turn. Check its power cable and its port in Setup → Configure.');}
       if(kind==='crservo'){const w=watchAnalogs();checkSet(name,'running','Turning one way…');await holdOut('C',name,speed,1000);if(stopped())return;await pause(300);checkSet(name,'running','Turning the other way…');await holdOut('C',name,-speed,1000);await pause(200);const found=w.done(name);if(stopped())return;
         if(found.length)return checkSet(name,'pass',`It works. ${found.join(' and ')} moved with it.`);
         const a=await checkAsk(name,'Did it turn one way, then the other?');if(a===null)return;return checkSet(name,a?'pass':'fail',a?'It works.':'It did not turn. Check its cable and its port in Setup → Configure.');}
-      if(kind==='servo'){const w=watchAnalogs();for(const [i,angle] of [p.a,p.b,p.a,p.b].entries()){if(stopped())break;checkSet(name,'running',`Moving to ${angle}° (${i+1} of 4)…`);void send(`S\t${name}\t${c.position(angle,p.range).toFixed(3)}`);await pause(1000);}void send(`E\t${name}\t0`);const found=w.done(name);if(stopped())return;
+      if(kind==='servo'){const w=watchAnalogs();for(const [i,angle] of [p.a,p.b,p.a,p.b].entries()){if(stopped())break;checkSet(name,'running',`Moving to ${angle}° (${i+1} of 4)…`);void send(`S\t${name}\t${c.position(angle,p.range).toFixed(3)}`);await pause(1000);}if(!stopped())void send(`E\t${name}\t0`);const found=w.done(name);if(stopped())return;
         if(found.length)return checkSet(name,'pass',`It works. ${found.join(' and ')} moved with it.`);
         const a=await checkAsk(name,`Did it move between ${p.a}° and ${p.b}°?`);if(a===null)return;return checkSet(name,a?'pass':'fail',a?'It works.':'It did not move. Check its cable, its power and its port in Setup → Configure.');}
       if(kind==='digital'||kind==='touch'){const key=`d:${name}`,now=v()[key];if(now===undefined)return checkSet(name,'fail','No reading. It is not plugged in, or it is not in the configuration.');const md=rows().find(r=>r.name===name),low=kind==='touch'||H().SENSOR_MODELS[md?.model]?.activeLow;
@@ -139,7 +140,7 @@
         const ok=await checkWatch(name,`a:${name}`,c.analogStart(),(s,x,t)=>{last=c.analogStep(s,x,t);return last;},s=>c.analogPrompt(s)+also(s),s=>s.stage==='done');if(ok===null)return;return checkSet(name,ok?'pass':'fail',ok?c.analogPrompt(last):'Its reading did not change and then hold steady. Check its cable and its port in Setup → Configure.');}
     }
     async function checkList(list){if(checkRun||!running||cableBusy())return;checkRun={stop:false};for(const d of list)if(!checks.has(d.name)||list.length===1||checks.get(d.name).state!=='pass')checks.delete(d.name);checkPaint();
-      try{for(const d of list){if(stopped())break;if(list.length>1&&checks.get(d.name)?.state==='pass')continue;await checkOne(d);if(d.kind==='servo'||d.kind==='crservo')releaseServos();}}finally{checkRun=null;checkPaint();}}
+      try{for(const d of list){if(stopped())break;if(list.length>1&&checks.get(d.name)?.state==='pass')continue;await checkOne(d);if(!stopped()&&(d.kind==='servo'||d.kind==='crservo'))releaseServos();}}finally{checkRun=null;checkPaint();}}
     // ---- the cable check (ui/motor-check.js): one motor at a time, a short pulse at the power the person sets beside Check
     // motors (cablePower: 50 % at first, at most 100 %), reading its current and every motor port's encoder, so a motor that draws
     // nothing or an encoder cable in another motor's port shows. Torque never raises the power by itself: a motor that draws
@@ -174,7 +175,9 @@
       return {done(by){listeners.delete(fn);const moved=Object.keys(most).filter(n=>most[n]>=.15);for(const n of moved){checkSet(n,'pass',`It works. It moved with ${by}, so it is that servo’s encoder.`);foundSet(by,manifest?.crservos?.includes(by)?'crservo':'servo',`a:${n}`,0);}return moved;}};}
     // Every servo off: position servos stop holding, continuous ones stop driving, so whatever they turn moves freely by hand.
     function releaseServos(){for(const n of manifest?.servos||[])void send(`E\t${n}\t0`);for(const n of manifest?.crservos||[])void send(`C\t${n}\t0`);for(const c of all('[data-enable]'))c.checked=false;}
-    function checkStop(){if(!checkRun)return;checkRun.stop=true;checkRun.answer?.(null);for(const [name,c] of checks)if(c.state==='running'||c.state==='ask')checks.set(name,{state:'idle',text:'Stopped'});void send('X');checkPaint();}
+    function checkStop(){if(!checkRun)return;checkRun.stop=true;checkRun.answer?.(null);for(const [name,c] of checks)if(c.state==='running'||c.state==='ask')checks.set(name,{state:'idle',text:'Stopped'});allOff();checkPaint();}
+    // X keeps a servo that is set to hold through a dropped connection, so STOP takes that setting off and sends X once more. L, not E: E switches the kept servo power on.
+    function allOff(){void send('X');/* first and alone: over Wi-Fi what follows waits for the write before it */for(const n of manifest?.servos||[])void send(`L\t${n}\t0`);for(const c of all('[data-latch]'))c.checked=false;void send('X');}
     q('[data-check-all]').onclick=()=>void checkList(devices());
     q('[data-check-markall]').onclick=()=>{for(const d of devices())if(checks.get(d.name)?.state!=='pass'&&answering(d)&&!(checkRun&&checks.get(d.name)?.state==='running'&&checkRun.markName!==d.name))markWorking(d);};
     q('[data-debug-hubs]').addEventListener('click',e=>{const a=e.target.closest('[data-check-answer]');if(a){const done=checkRun?.answer;if(checkRun)checkRun.answer=null;done?.(a.dataset.checkAnswer==='yes');return;}const k=e.target.closest('[data-check-mark]');if(k){const d=devices().find(x=>x.name===k.dataset.checkMark);if(d)markWorking(d);return;}const c=e.target.closest('[data-cable-one],[data-cable-all],[data-cable-stop],[data-cable-retry]');if(c){if(c.dataset.cableStop!==undefined)cableStop();else if(c.dataset.cableRetry!==undefined)void cableList([c.dataset.cableRetry],null,true);else if(c.dataset.cableOne!==undefined)void cableList([c.dataset.cableOne]);else void cableList(c.dataset.cableAll.split('\n').filter(Boolean),c.dataset.cableGroup);return;}const b=e.target.closest('[data-check-one]');if(b){const d=devices().find(x=>x.name===b.dataset.checkOne);if(d)void checkList([d]);}});
@@ -228,6 +231,10 @@
       mmAskPaint(name);});
     host.addEventListener('input',e=>{const el=e.target;if(el.dataset?.mmPower===undefined)return;const v=Math.min(85,Math.max(5,Math.round(+el.value/5)*5));mmPower.set(el.dataset.mmPower,v);const o=host.querySelector(`[data-mm-power-out="${CSS.escape(el.dataset.mmPower)}"]`);if(o)o.textContent=`${v} %`;});
     function rows(){try{return W().state(project()).rows;}catch{return [];}}
+    // The port each hub's servo power is kept on with (TorqueDebug.java keepServoPower): empty as far as the configuration knows,
+    // so every page that moves a servo says it first (servoNote: '' until the robot has said which port).
+    const keptPorts=m=>(m?.railPorts||[]).map(x=>{const [at,port]=String(x).split(':'),on=`servo port ${port} on ${+at===173?'the Control Hub':`Expansion Hub ${at}`}`;return `<p class="cal-debug-warn" data-kept-port>When you move or let go of a servo here, Torque also sends ${esc(on)} a pulse for the middle position, so an Axon’s own encoder keeps reading. The robot’s configuration has nothing on that port. If a servo is plugged in there, unplug it or add it in Setup → Configure first.</p>`;}).join('');
+    const servoNote=()=>keptPorts(currentSession()?manifest:null);
     // One device's box for Setup → Configure, under its port: '' until Torque Debug sends readings, or when the robot's
     // configuration has nothing by that name. tag: its type in the configuration, for the words. Painted and driven as here.
     function portHtml(name,tag){const m=currentSession()&&flowing?manifest:null;if(!m||!name)return '';const {live,tile,onBus}=tiles(m,{read:[{name,tag}],bare:true});
@@ -273,7 +280,7 @@
       const otherI2c=(m.i2c||[]).filter(d=>!used.has(`i2c:${d.n}`));
       if(other.length||otherI2c.length)cards.push(`<section class="cal-hub"><h3>On the robot</h3>${other.length?`<div class="cal-ports">${other.map(([f,n])=>tile(f,n,'')).join('')}</div>`:''}${otherI2c.length?`<div class="cal-port-group"><h4>I2C</h4><div class="cal-buses">${otherI2c.map(d=>`<div class="cal-port cal-bus"><div class="cal-port-head"><span class="cal-port-who"><b>${d.b===undefined?'I2C':`Bus ${d.b}`}</b></span></div>${onBus(d.n,'')}</div>`).join('')}</div></div>`:''}</section>`);
       // Live, but neither the read configuration nor the robot names a device: a sentence, not an empty page.
-      q('[data-debug-hubs]').innerHTML=cards.length?cards.join(''):'<p class="hint">The active robot configuration has no devices. Create one in Setup → Configure, then press Check again in Setup → Hubs.</p>';
+      q('[data-debug-hubs]').innerHTML=cards.length?keptPorts(m)+cards.join(''):'<p class="hint">The active robot configuration has no devices. Create one in Setup → Configure, then press Check again in Setup → Hubs.</p>';
       q('[data-debug-tools]').hidden=true;
       for(const k of plot)host.querySelector(`[data-plot-key="${CSS.escape(k)}"]`)?.classList.add('plotted');
       paint(true);}
@@ -301,7 +308,7 @@
       if(m.controller==='motionmodule')q('[data-debug-stats]').textContent=`Robot clock ${fix(f.t/1000,1)} s`;else q('[data-debug-stats]').textContent=`Loop ${fix(f.loop,1)} ms · battery ${fix(f.v,2)} V · robot clock ${fix(f.t/1000,1)} s${f.q?` · step test on ${f.q.actuator}: target ${fix(f.q.target,1)}, error ${fix(f.q.error,1)}, power ${fix(f.q.out,2)}`:''}`;
       for(const el of all('[data-live]')){const key=el.dataset.live,[kind,name,field]=key.split(':');
         if(kind==='m'){const row=byName.get(name),cpr=D.MODELS[row?.model]?.cpr;
-          if(field==='rpm')el.textContent=cpr&&finite(v[`m:${name}:vel`])?fix(v[`m:${name}:vel`]/cpr*60,0):'—';else if(field==='cut')el.textContent=v[`m:${name}:cut`]?'The hub cut its power because it drew too much current. Move its slider to run it again.':'';
+          if(field==='rpm')el.textContent=cpr&&finite(v[`m:${name}:vel`])?fix(v[`m:${name}:vel`]/cpr*60,0):'—';else if(field==='cut')el.textContent=v[`m:${name}:cut`]?'The hub cut its power because it drew too much current. Let go of its slider, check that nothing jams it, then move the slider again.':'';
           else el.textContent=field==='pos'?(v[key]??'—'):fix(v[key],field==='amps'?2:0);}
         else if(kind==='s'||kind==='c')el.textContent=fix(v[key],3);
         else if(kind==='sp'){const power=field==='M'?v[`m:${name}:power`]:v[`c:${name}`],slider=el.closest('.cal-spin').querySelector('input');if(slider!==held&&finite(power)&&performance.now()-releasedAt>300)slider.value=power;spinFill(slider);el.textContent=`${Math.round(+slider.value*100)}%`;}
@@ -336,7 +343,8 @@
       if(e.camera){for(const fn of cameraListeners)fn(e.camera);return;}
       if(e.manifest){manifest=e.manifest;sensed(x=>{x.read=true;for(const d of e.manifest.i2c||[])x.i2c[d.n]={kind:d.k||'',on:x.i2c[d.n]?.kind===(d.k||'')?x.i2c[d.n].on:undefined};for(const n of Object.keys(x.i2c))if(!(e.manifest.i2c||[]).some(d=>d.n===n))delete x.i2c[n];return x;});frame=null;flowing=true;rebuilt=false;frames=[];edges={};seen={};onRobot=true;for(const [n,c] of checks)if(c.state!=='pass'&&c.state!=='fail')checks.delete(n);cables.clear();cablePairs.clear();status('Live: reading the robot','live');steps();layout();checkPaint();onChange();return;}
       if(e.frame){const prev=values(frame);frame=e.frame;frames.push(frame);const cut=frame.t-(SPAN+2)*1000;while(frames.length&&frames[0].t<cut)frames.shift();
-        const v=values(frame);for(const [k,x] of Object.entries(v)){if(k.startsWith('d:')&&prev[k]!==undefined&&prev[k]!==x)edges[k.slice(2)]=(edges[k.slice(2)]||0)+1;if(k.startsWith('a:')&&finite(x)){const n=k.slice(2),s=seen[n]||[x,x];seen[n]=[Math.min(s[0],x),Math.max(s[1],x)];}}
+        const v=values(frame);for(const n of manifest?.motors||[])if(v[`m:${n}:cut`]&&prev[`m:${n}:cut`]===0)cutAt.set(n,performance.now());
+        for(const [k,x] of Object.entries(v)){if(k.startsWith('d:')&&prev[k]!==undefined&&prev[k]!==x)edges[k.slice(2)]=(edges[k.slice(2)]||0)+1;if(k.startsWith('a:')&&finite(x)){const n=k.slice(2),s=seen[n]||[x,x];seen[n]=[Math.min(s[0],x),Math.max(s[1],x)];}}
         // A motor whose encoder reads a count has one; an I2C device that answered (or did not) says so.
         {const m=manifest,counted=(m?.motors||[]).filter(n=>Math.abs(v[`m:${n}:pos`]||0)>=5&&sensing.motors[n]!==true),told=(m?.i2c||[]).map((d,i)=>[d.n,frame.on?.[i]]).filter(([n,on])=>(on===1||on===0)&&sensing.i2c[n]&&sensing.i2c[n].on!==on);
           if(counted.length||told.length)sensed(x=>{for(const n of counted)x.motors[n]=true;for(const [n,on] of told)x.i2c[n].on=on;return x;});}
@@ -419,7 +427,7 @@
     q('[data-debug-retry]').onclick=()=>{problemText='';buttons();retry();};
     // STOP: everything off, whatever is going on. Space does the same anywhere on this tab, as it stops an op mode on a Driver Station.
     function zeroHolds(){releasedAt=performance.now();for(const s of all('[data-hold]')){s.value=0;spinFill(s);}held=null;}
-    function stopAll(){const told=!!checkRun;dialing=null;checkStop();cableStop();mmSpinStop();zeroHolds();for(const c of all('[data-enable]'))c.checked=false;if(!told)void send('X');}
+    function stopAll(){const told=!!checkRun;dialing=null;checkStop();cableStop();mmSpinStop();zeroHolds();for(const c of all('[data-enable]'))c.checked=false;if(!told)allOff();}
     q('[data-debug-stopall]').onclick=stopAll;
     document.addEventListener('visibilitychange',()=>{if(mmSpin&&document.hidden)stopAll();});
     document.addEventListener('keydown',e=>{if(e.code!=='Space'||e.repeat||!running||!host.offsetParent||e.target?.matches?.('textarea,[contenteditable],input:not([type]),input[type=text]'))return;e.preventDefault();e.stopPropagation();stopAll();},true);
@@ -460,14 +468,18 @@
     on('click',e=>{const r=e.target.closest('[data-reset]');if(r){void send(`R\t${r.dataset.reset}`);return;}
       const l=e.target.closest('[data-light]');if(l){void send(`G\t${l.dataset.light}\t${l.getAttribute('aria-checked')==='true'?0:1}`);return;}
       const p=e.target.closest('[data-plot-key]');if(p){const k=p.dataset.plotKey;if(plot.has(k))plot.delete(k);else if(plot.size<5)plot.add(k);p.classList.toggle('plotted',plot.has(k));chart();if(!plot.size)q('[data-debug-legend]').innerHTML='';}});
+    // When the hub cut each motor's power for drawing too much current. The reading alone is not enough: letting the motor
+    // go (M 0 or X) clears it. cutSince(when, names): what to tell the student if one was cut since then, or ''.
+    const cutAt=new Map();
+    function cutSince(when,names=[]){const n=names.find(x=>cutAt.get(x)>=when);return n===undefined?'':`“${n}” drew too much current, so the hub cut its power. Check that nothing jams what it turns, then try again.`;}
     // Half a second of quiet, the pulse (M, C: power; S: position), then 0.6 s after: every input that moved beyond three
     // times its noise, with when it first did and by how much. {changes:[{key, delta, at, text}], error}
     let pulsing=false;
     async function pulseWatch(kind,name,power,secs=.5){
       if(!running)return {changes:[],error:'Torque Debug is not running yet.'};if(pulsing)return {changes:[],error:'A pulse is already running.'};pulsing=true;
-      try{secs=Math.min(3,Math.max(.1,secs));pulse={frames:[]};const wait=ms=>new Promise(r=>setTimeout(r,ms));await wait(500);const began=frame?.t??0;
+      try{const from=performance.now();secs=Math.min(3,Math.max(.1,secs));pulse={frames:[]};const wait=ms=>new Promise(r=>setTimeout(r,ms));await wait(500);const began=frame?.t??0;
         const cmd=kind==='S'?`S\t${name}\t${Math.min(1,Math.max(0,power))}`:`${kind}\t${name}\t${Math.min(1,Math.max(-1,power))}`;const keep=setInterval(()=>void send(cmd),100);void send(cmd);await wait(secs*1000);clearInterval(keep);if(kind!=='S')void send(`${kind}\t${name}\t0`);await wait(600);
-        const got=pulse.frames;pulse=null;return summary(got,began,`${kind}:${name}`);}
+        const got=pulse.frames,cut=kind==='M'&&cutSince(from,[name]);pulse=null;if(cut)return {changes:[],error:cut};return summary(got,began,`${kind}:${name}`);}
       finally{pulse=null;pulsing=false;}}
     function summary(list,began,self){
       const before=list.filter(f=>f.t<began),during=list.filter(f=>f.t>=began);if(!before.length||!during.length)return {changes:[],error:'Not enough readings came back. Check the connection to the robot.'};
@@ -489,9 +501,9 @@
       checkPaint();onSensing();}
     // Start only (Calibrate's steps): a press while it is already starting or putting Torque Debug on the robot never stops it.
     function begin(){if(running||starting||going||installing)return;return start();}
-    return {reloadStored,begin,found:()=>found.slice(),sensing:()=>JSON.parse(JSON.stringify(sensing)),recheck,ready:()=>onRobot===true,known:()=>onRobot!==null,event,layout,start,run,install,stop,unplugged,wanted,prepare,warm:(ms,hold=0)=>{warmUntil=Date.now()+ms;holdUntil=Date.now()+hold;},send,pulse:pulseWatch,record,running:()=>running&&currentSession(),syncTarget,shown:()=>!!host.offsetParent||!!alsoWanted(),problem,say:text=>status(text,''),
+    return {reloadStored,begin,found:()=>found.slice(),sensing:()=>JSON.parse(JSON.stringify(sensing)),recheck,ready:()=>onRobot===true,known:()=>onRobot!==null,event,layout,start,run,install,stop,stopAll,unplugged,wanted,prepare,cutSince,warm:(ms,hold=0)=>{warmUntil=Date.now()+ms;holdUntil=Date.now()+hold;},send,pulse:pulseWatch,record,running:()=>running&&currentSession(),syncTarget,shown:()=>!!host.offsetParent||!!alsoWanted(),problem,say:text=>status(text,''),
       // Torque's own again (see auto): whatever a test claimed it for ended when its page did.
-      portHtml,attach(el){if(!el||roots.includes(el))return;roots.push(el);for(const [type,fn] of ons)el.addEventListener(type,fn);resized?.observe(el);},
+      portHtml,servoNote,attach(el){if(!el||roots.includes(el))return;roots.push(el);for(const [type,fn] of ons)el.addEventListener(type,fn);resized?.observe(el);},
       claim,
       release(){if(!running||!currentSession()||auto)return;auto=true;void api.robotLink('debug-release',{session:session.id}).catch(()=>{});},state:()=>({running:running&&currentSession(),starting:starting||going,installing,auto,ended:lastEnd,...said}),latest:()=>({manifest:currentSession()?manifest:null,frame:currentSession()?frame:null}),values:()=>values(currentSession()?frame:null),onCamera(fn){cameraListeners.add(fn);return ()=>cameraListeners.delete(fn);},onEnd(fn){endListeners.add(fn);return ()=>endListeners.delete(fn);},listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);}};
   }

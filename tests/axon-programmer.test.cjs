@@ -170,7 +170,9 @@ test('the service finds the programmer, powers the servo, reads it and confirms 
     assert.equal((await s.write({pwm:168})).message,'The servo already has these settings.');
     const frames=link.writeFrames;assert.match((await s.write({minpower:9})).message,/no setting.*Nothing was written/);assert.equal(link.writeFrames,frames,'a refused change writes nothing');
     link.writesIgnored=true;const bad=await s.write({pwm:100});assert.equal(bad.ok,false);assert.match(bad.message,/did not keep/);assert.equal(bad.confirmed[0].took,false);assert.equal(bad.confirmed[0].now,168,'it reports what the servo really holds');link.writesIgnored=false;
-    assert.ok((await s.defaults()).ok);assert.equal(s.state().settings.values.pwm,255);assert.ok(fs.readFileSync(path.join(dir,'usb.log'),'utf8').includes('TX 04 CB'),'every frame is logged');
+    assert.deepEqual(await s.defaults(),{ok:true,read:true});assert.equal(s.state().settings.values.pwm,255);
+    const readBlock=s.prog.readBlock;s.prog.readBlock=async()=>({block:null,error:'No answer.'});assert.deepEqual(await s.defaults(),{ok:true,read:false});assert.equal(s.state().settings,null,'the settings from before the reset are not shown as the servo’s');
+    s.prog.readBlock=readBlock;assert.equal((await s.read()).ok,true);assert.equal(s.state().settings.values.pwm,255,'Read brings them back');assert.ok(fs.readFileSync(path.join(dir,'usb.log'),'utf8').includes('TX 04 CB'),'every frame is logged');
   }finally{await s.dispose();}
 });
 
@@ -257,7 +259,7 @@ test('a V1 servo on the V2 programmer is found through its bootloader: no settin
   const link=new SimLink('v1','cr','SA81BHMW',{modelB:1,bootOnly:true}),{s}=service(link);s.start();
   try{await until(()=>s.state().servo.viaBoot,8000,'the V1 servo through its bootloader');
     // Found, and not moved: something may be attached to it. Its mode and model wait for the student to pick them or ask for Identify.
-    assert.deepEqual([s.state().servo.family,s.state().servo.mode,s.state().servo.modeHow,s.state().servo.model],['v1','unknown',null,null]);assert.ok(!(link.pulses||[]).some(us=>us>0),'Torque does not move a servo by itself');assert.equal(s.state().servo.epoch,1,'the first servo found here');assert.ok(s.state().log.some(l=>/cannot read which V1 servo it is or its mode: pick them, or let Torque identify it by moving it slightly/.test(l.text)));
+    assert.deepEqual([s.state().servo.family,s.state().servo.mode,s.state().servo.modeHow,s.state().servo.model],['v1','unknown',null,null]);assert.ok(!(link.pulses||[]).some(us=>us>0),'Torque does not move a servo by itself');assert.equal(s.state().servo.epoch,1,'the first servo found here');assert.ok(s.state().log.some(l=>/cannot read which V1 servo it is or its mode\. Press Identify and Torque finds its mode by moving it slightly/.test(l.text)));
     await new Promise(r=>setTimeout(r,6500));assert.ok(!(link.pulses||[]).some(us=>us>0),'nor at the next bootloader check');
     const id=await s.identify();assert.deepEqual([id.ok,id.mode,id.model],[true,'cr','max1']);const moved=link.pulses.filter(us=>us>0);assert.ok(Math.max(...moved)<=1615&&Math.min(...moved)>=1385,'Identify never goes further than a nudge past the stop zone: '+[...new Set(moved)].join(' '));const st=s.state();
     assert.deepEqual([st.servo.family,st.servo.mode,st.servo.modeHow,st.servo.editable,st.settings],['v1','cr','measured',false,null],'its mode measured from how it moves, no settings');assert.equal(link.out,0,'the pulse is off again');assert.ok(link.exitFrames>=1,'it was let go again');assert.ok(st.log.some(l=>/settings need the V1 programmer/.test(l.text)));

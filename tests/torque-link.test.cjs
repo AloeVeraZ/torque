@@ -153,7 +153,7 @@ test('the link passes only Torque’s pages and origins, and one station’s Rob
   try{for(const [f,src] of Object.entries(STUBS)){fs.mkdirSync(path.dirname(path.join(dir,f)),{recursive:true});fs.writeFileSync(path.join(dir,f),src);}
     try{execFileSync(bin('javac'),['-nowarn','-proc:none','-sourcepath',[dir,path.join(root,'src/onbot')].join(path.delimiter),'-d',path.join(dir,'out'),path.join(dir,'Check.java'),path.join(root,'src/onbot/TorqueLinkProbe.java')],{stdio:'pipe'});}
     catch(e){assert.fail('the Java does not compile: '+String(e.stderr||e.message).slice(0,1500));}
-    const paths=['/js/rcInfo.json','/hardware','/java/file/get?f=/src/A.java','/java/file/save?f=/src/A.java','/java/build/start','/changeNetworkSettings','/java/file/save/../x','/java/file/getx','//evil/hardware','/hardware#x','/hardware\\x','/hardware\tx','/hardware?x=1%0d','http://x/hardware','/java/upload','/java/file/delete'];
+    const paths=['/js/rcInfo.json','/hardware','/java/file/get?f=/src/A.java','/java/file/save?f=/src/A.java','/java/build/start','/changeNetworkSettings','/java/file/save/../x','/java/file/getx','//evil/hardware','/hardware#x','/hardware\\x','/hardware\tx','/hardware?x=1%0d','http://x/hardware','/java/upload','/java/file/delete','/torque/wifi'];
     const origins=['https://aloeveraz.github.io','http://127.0.0.1:8787','http://localhost:8787','https://aloeveraz.github.io.evil.com','http://localhost:8788','null','https://example.com'];
     // The relay's port in /proc/net/tcp: connected (01) is not the relay listening, so the Wi-Fi station may still drive.
     const tcp=path.join(dir,'tcp');fs.writeFileSync(tcp,'  sl  local_address rem_address   st\n   1: 0100007F:5195 0100007F:A000 01 00000000:00000000 00:00000000 00000000  2000 0 2 1\n');
@@ -162,6 +162,7 @@ test('the link passes only Torque’s pages and origins, and one station’s Rob
     assert.equal(said.routes.join(' '),'[/torque/debug, /torque/ping, /torque/rc, /torque/robocol]');
     const ok=Object.fromEntries(out.filter(l=>l[0]==='path').map(l=>[l[1],l[2]==='true']));
     assert.deepEqual(paths.filter(p=>ok[p]),['/js/rcInfo.json','/hardware','/java/file/get?f=/src/A.java','/java/file/save?f=/src/A.java','/java/build/start','/changeNetworkSettings','/hardware?x=1%0d','/java/file/delete'],'an encoded character in the query is the page’s business, a raw one is refused');
+    assert.equal(ok['/torque/wifi'],false,'the robot’s own Wi-Fi is changed over the USB cable only, never through the link');
     assert.deepEqual(out.filter(l=>l[0]==='origin'&&l[2]==='true').map(l=>l[1]),origins.slice(0,3));
     const b=s=>Buffer.from(s,'base64');
     assert.deepEqual(said.ping.slice(0,2),['200','https://aloeveraz.github.io']);assert.equal(b(said.ping[3]).toString(),'{"torque":4}');

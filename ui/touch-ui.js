@@ -9,7 +9,10 @@ window.DeckTouchUI={create({handheld=()=>false,enabled=()=>true}={}){
   target.setAttribute('inputmode','none');const parent=target.closest('dialog')||document.body;if(host.parentElement!==parent)parent.append(host);host.hidden=false;host.showPopover?.();
   document.body.dataset.touchKeyboard='open';document.documentElement.style.setProperty('--touch-keyboard-height',host.getBoundingClientRect().height+'px');target.focus({preventScroll:true});requestAnimationFrame(()=>target.scrollIntoView({block:'center',behavior:'instant'}));
  }
- function finish(submit=false){const target=field;if(!target)return;target.dispatchEvent(new Event('change',{bubbles:true}));hide();target.blur();if(submit||target.dataset.sliderSubmit!==undefined)target.form?.requestSubmit();}
+ function finish(submit=false){const target=field;if(!target)return;
+  // A number box is edited as typing edits it (press), so leaving it sends the browser's own change event: one, not two.
+  let told=false;if(target.type==='number'){target.addEventListener('change',()=>{told=true;},{once:true});target.blur();}
+  if(!told)target.dispatchEvent(new Event('change',{bubbles:true}));hide();target.blur();if(submit||target.dataset.sliderSubmit!==undefined)target.form?.requestSubmit();}
  function press(action){
   if(!field?.isConnected||!editable(field)){hide();return;}const target=field;target.focus({preventScroll:true});
   if(action.kind==='enter'){finish(true);return;}
@@ -17,6 +20,8 @@ window.DeckTouchUI={create({handheld=()=>false,enabled=()=>true}={}){
   if(action.kind==='left'||action.kind==='right'){const cursor=Math.max(0,Math.min(target.value.length,start+(action.kind==='left'?-1:1)));try{target.setSelectionRange(cursor,cursor);}catch{}return;}
   if(action.kind==='backspace'&&start===end)start=Math.max(0,start-1);
   const text=action.kind==='text'?action.value:'';if(text&&target.maxLength>=0&&target.value.length-(end-start)+text.length>target.maxLength)return;
+  // A number box takes no setRangeText, and setting its value to a half-typed "12." or "-" empties it: the browser types it instead.
+  if(target.type==='number'){document.execCommand(action.kind==='backspace'?'delete':'insertText',false,text);return;}
   try{target.setRangeText(text,start,end,'end');}catch{target.value=target.value.slice(0,start)+text+target.value.slice(end);}
   target.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:action.kind==='backspace'?'deleteContentBackward':'insertText',data:text||null}));
  }

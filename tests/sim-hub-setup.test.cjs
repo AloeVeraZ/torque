@@ -24,6 +24,15 @@ test('the real aloetest configuration sets up the Starter Mecanum chassis alone,
   const q=HS.apply(p,r);assert.deepEqual(q.mechanisms,p.mechanisms);assert.deepEqual(W.state(q).problems.filter(x=>x.level==='red'),[]);
 });
 
+// Before, a preset's Pinpoint stayed on Setup's old bus and went onto the robot there.
+test('the Starter Mecanum’s Pinpoint takes the configuration’s bus and name; one the configuration lacks stays as Setup has it',()=>{
+  const base=testSetup(),p={...base,...PR.apply('startermecanum',base,C,{}),robotPreset:'startermecanum'},pin=q=>{const r=W.state(q).rows.find(x=>x.key==='robot.pinpoint');return [r.name,r.hub,r.bus];};assert.deepEqual(pin(p),['pinpoint','control',1]);
+  const read=(cfg,q=p)=>{const r=HS.plan(q,cfg,{only:'chassis'});return [r,HS.apply(q,r)];};
+  assert.deepEqual(pin(read(hub('<goBILDAPinpoint name="odo" port="0" bus="2" />'))[1]),['odo','control',2]);
+  const [none,same]=read(hub(''));assert.deepEqual(pin(same),['pinpoint','control',1]);assert.ok(!none.missing.some(m=>m.key==='robot.pinpoint'));
+  assert.equal(read(hub('<goBILDAPinpoint name="odo" port="0" bus="2" />'),{...p,sensors:{...p.sensors,localization:'encoders'}})[1].sensors.localization,'encoders','how a preset tracks is the student’s choice');
+});
+
 test('mechanism motors, servos and sensors match by the words they share; a Pinpoint sets the localization; an Expansion Hub turns on',()=>{
   const p=testSetup(),st=W.state(p),mech=st.rows.filter(r=>W.stepOf(r.key)==='mechanisms'&&r.role!=='sensor');assert.ok(mech.length>=3,'the Test setup has mechanisms');
   const shooter=mech.find(r=>r.role==='flywheel'),hood=mech.find(r=>r.role==='hood');
@@ -76,4 +85,13 @@ test('a Kiwi swerve’s absolute encoder is its steering’s: a second copy on t
   // A setup with no encoders yet: each one lands on its steering, never on the drive motor its name is closer to.
   const fresh={...p,robot:robot({sensors:[]})},f=HS.plan(fresh,cfg);
   assert.deepEqual(f.sensors.map(s=>[s.name,s.for]).sort(),[['frontPodE','robot.steerFront'],['leftPodE','robot.steerBackLeft'],['rightPodE','robot.steerBackRight']]);
+});
+
+test('hubs a scan found go into a kept wiring: a planned hub takes the found one’s address with its ports, more are added, none is lost',()=>{
+  const portals=(...ex)=>[{serial:'(embedded)',modules:[{address:173,parent:true},...ex.map(address=>({address,parent:false}))],servoHubs:[]}];
+  const plan=W.setPort(W.setHub(null,'expansion',true,2),'robot.frontLeft','expansion:0','motor'),at=w=>[w.hubs.expansion?.address,w.hubs.expansion2?.address,w.devices['robot.frontLeft']?.hub];
+  assert.deepEqual(at(HS.scanHubs(plan,portals(2))),[2,undefined,'expansion']);
+  assert.deepEqual(at(HS.scanHubs(plan,portals(5))),[5,undefined,'expansion'],'the same hub, at its real address');
+  assert.deepEqual(at(HS.scanHubs(plan,portals(2,5))),[2,5,'expansion'],'a second one is added');
+  assert.deepEqual(at(HS.scanHubs(plan,portals())),[2,undefined,'expansion'],'one that did not answer stays planned');
 });

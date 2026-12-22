@@ -143,6 +143,15 @@ test('simulated camera, poor: no tags read, and the plain warning instead of an 
   assert.match(F.noTagWords(cam.width,cam.height),/tags need to be at least \d+ mm/);
 });
 
+test('a moved camera shows in where the corner tags land; covered ones say nothing',()=>{
+  const st=F.settings({tags:{corners:{ids:[3,1,4,2],turns:[1,3,0,2]},robot:{id:0}}}),lay=F.layoutOf(st,12),was=simCam('middle','good');
+  const seen=(cam,ids)=>lay.corners.filter(c=>ids.includes(c.id)).map(c=>({id:c.id,corners:S.tagCorners(c).map(p=>S.project(cam,p))}));
+  assert.ok(F.cornersOff(was,lay,seen(was,[3,1,4,2]))<.1);assert.ok(F.cornersOff(was,lay,seen(was,[4]))<.1);
+  assert.equal(F.cornersOff(was,lay,[]),null);
+  const moved=S.lookAt({position:[60,48,160],target:[84,78,0],f:was.f,width:was.width,height:was.height,k1:0});
+  for(const ids of [[3,1,4,2],[3,1],[2]])assert.ok(F.cornersOff(was,lay,seen(moved,ids))>3,`tags ${ids}`);
+});
+
 test('the roof mount, measured footprint and four surveyed corners survive project reload',()=>{
   const T=require('../ui/sim-tune.js'),base=F.settings({tags:{corners:{ids:[1,2,3,4],turns:[0,0,0,0]},robot:{id:5}}});
   Object.assign(base.tags.robot,{height:16,sizeMm:80,dx:2.5,dy:-3,yaw:28});

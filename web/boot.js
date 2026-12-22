@@ -34,6 +34,46 @@
     return;
   }
   const list=document.currentScript.dataset.scripts.split(' ');
+  // A new version already downloaded opens now, before any of the app runs, so nothing here can be unsaved. Every open Torque tab
+  // shares this lease (web/restart.js), so holding it alone means no other tab is open; the page being reloaded may take a moment
+  // to let go. Only a real takeover reloads, never a failure or a wait that ran out, so a broken version can't reload for ever.
+  let reloading=false;
+  async function takeWaiting(){
+    const workers=navigator.serviceWorker,had=!!workers?.controller;
+    const waiting=async()=>{
+      const found=await workers.getRegistration('./');
+      return found?.scope===new URL('./',location.href).href&&found.waiting;
+    };
+    let asked=false;
+    // Another tab that updates while this one is still opening would mix two versions here. web/offline.js listens once it runs.
+    workers?.addEventListener('controllerchange',()=>{if((had||asked)&&!window.TorqueOffline){reloading=true;location.reload();}});
+    if(!workers||!navigator.locks||!await waiting())return;
+    await navigator.locks.request('torque-web:storage',{signal:AbortSignal.timeout(1500)},async()=>{
+      const worker=await waiting();
+      if(!worker)return;
+      await new Promise(resolve=>{
+        const {port1,port2}=new MessageChannel();
+        setTimeout(resolve,5000);
+        port1.onmessage=resolve;
+        asked=true;
+        // On success the page reloads above; the lease is held until then.
+        worker.postMessage('torque-update',[port2]);
+      });
+    });
+  }
+  await takeWaiting().catch(()=>{});
+  // This page can live on for a second after asking for the reload.
+  if(reloading)return;
+  // A page that was still loading while another tab updated has the old version's HTML and would run the new version's scripts. It
+  // loads again, once for each version.
+  const build=document.body.dataset.torqueBuild,mixed='torque-web:mixed';
+  if(build&&navigator.serviceWorker?.controller&&sessionStorage.getItem(mixed)!==build){
+    const page=await fetch('./index.html').then(r=>r.ok?r.text():'').catch(()=>'');
+    if(reloading)return;
+    if(page&&!page.includes(build)){
+      try{sessionStorage.setItem(mixed,build);return location.reload();}catch{/* Full storage: open what is here. */}
+    }
+  }
   try{
     await import('./startup.js').catch(()=>{throw Error('Reconnect to the internet and reload Torque to finish opening the app.');});
     await window.TorqueStart();
@@ -70,6 +110,7 @@
     if(failed||!window.deck?.webReady)throw Error('A part of Torque failed to open. Reconnect to the internet and reload Torque.');
     window.deck.webReady();
     welcome.remove();document.body.classList.remove('web-loading');
+    window.TorqueOffline?.render();
   }).catch(error=>{title.textContent='Torque couldn’t start';note.textContent=error.message;})
     .finally(()=>window.removeEventListener('error',onError));
 })();

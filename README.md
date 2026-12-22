@@ -12,7 +12,7 @@
 
 Use **Create robot folder** or **Choose robot folder** to save on your device. Each robot in a linked folder has its own `Robot.json` you can share. On [phones and browsers without folder access](docs/WEB.md#on-a-phone-or-tablet), Torque saves in the browser. **Opt out** starts a temporary session. Use **Setup → Save file…** to keep a copy before reloading or closing the tab.
 
-The **Starter Mecanum demo** follows website updates. Student robots and clones keep their own setups. If you see an older version, [refresh Torque](https://aloeveraz.github.io/torque/refresh.html) with just one Torque tab open. [**⋮ → Restart**](docs/WEB.md#restart-or-change-folders) is a factory reset. It archives linked robot files and deletes Torque’s browser data.
+The **Starter Mecanum demo** follows website updates. A demo you changed is kept as your own robot. Student robots and clones keep their own setups. If you see an older version, [refresh Torque](https://aloeveraz.github.io/torque/refresh.html) with just one Torque tab open. [**⋮ → Restart**](docs/WEB.md#restart-or-change-folders) is a factory reset. It archives linked robot files and deletes Torque’s browser data.
 
 The [Torque web project](https://github.com/AloeVeraZ/torque) publishes the site automatically from `main`. See the [browser guide](docs/WEB.md) for chassis setup, offline simulation, exports and hardware limits.
 

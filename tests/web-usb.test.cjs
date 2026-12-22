@@ -29,14 +29,26 @@ function bundle(){
 
 const UDP='  1: 0100007F:4E34 00000000:0000 07\n  2: 2B00A8C0:5194 00000000:0000 07\n',TCP_RELAY='  0: 0100007F:5195 00000000:0000 0A 0\n';
 async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast=1,userAgent}={}){
-  const log=[],sockets=[],stream=chunks=>new ReadableStream({start(c){for(const x of chunks)c.enqueue(x);if(chunks.close!==false)c.close();}});
+  const log=[],wire=[],sockets=[],stream=chunks=>new ReadableStream({start(c){for(const x of chunks)c.enqueue(x);if(chunks.close!==false)c.close();}});
   let held=false,lockOk=true;const listeners={},page={};
-  class DeviceBusyError extends Error {}
-  const raw={productName:'Control Hub v1.0',vendorId:0x2207,productId:0x0011,async close(){log.push('raw.close');},async reset(){log.push('reset');w.stuck=0;}};
-  const hub={serial:'HUB1',raw,async connect(){log.push('connect');if(w.busy)throw new DeviceBusyError();if(w.connectError)throw w.connectError();return {};}};
+  const raw={productName:'Control Hub v1.0',vendorId:0x2207,productId:0x0011,async close(){w.open++;log.push('raw.close');},async reset(){log.push('reset');w.stuck=0;},
+    // The hub's end of the cable. toHub, fromHub: the packet number each way that the hub is at; this computer starts at 0 at every open,
+    // and a packet with the other number is taken off the cable and dropped. left: what the hub still has to say, and until it has been
+    // read it takes nothing in. A whole hello is answered with one that repeats the size it asked for.
+    configuration:{interfaces:[{interfaceNumber:0,alternate:{interfaceClass:255,interfaceSubclass:66,endpoints:[{direction:'out',endpointNumber:4},{direction:'in',endpointNumber:5}]}}]},
+    async open(){wire.push('open');w.out=w.in=0;},async claimInterface(n){if(w.busy)throw new DOMException('Unable to claim interface.','NetworkError');if(w.claimError)throw w.claimError();wire.push('claim '+n);},
+    // Closing the cable ends what waits on it, as in Chrome.
+    async wait(){const open=w.open;await new Promise(r=>setTimeout(r,1));if(open!==w.open)throw new DOMException('The transfer was cancelled.','AbortError');},
+    async transferOut(n,b){assert.equal(n,4);while(w.stuck||w.left.length)await raw.wait();if(w.wireError)throw w.wireError();
+      const same=w.out===w.toHub;w.out^=1;if(!same)return void wire.push('lost '+b.byteLength);
+      w.toHub^=1;wire.push('out '+b.byteLength);if(!b.byteLength)return;
+      if(b.byteLength===24)w.head=new DataView(b.slice(0));else if(w.head){w.left.push(w.head,new DataView(new ArrayBuffer(0)),new DataView(new ArrayBuffer(118)));w.head=null;}else throw Error('half a hello');},
+    async transferIn(n){assert.equal(n,5);for(;;){while(w.stuck||!w.left.length)await raw.wait();
+      const data=w.left.shift(),same=w.in===w.fromHub;w.fromHub^=1;if(!same)continue;w.in^=1;wire.push('in '+data.byteLength);return {data};}}};
+  const hub={serial:'HUB1',raw,async connect(){log.push('connect');return {};}};
   const phone={serial:'PHONE',raw:{productName:'Pixel 8',vendorId:0x18d1,productId:1},async connect(){log.push('connect phone');}};
   const adb={
-    subprocess:{noneProtocol:{async spawnWaitText(cmd){if(w.shellWait)await w.shellWait;if(w.shellError)throw w.shellError();log.push('sh '+cmd.split(' ')[0]+(cmd.includes('/udp')?' udp':cmd.includes('/tcp')?' tcp':''));return cmd.includes('/udp')?w.udp:cmd.includes('/tcp')?w.tcp:'';},
+    subprocess:{noneProtocol:{async spawnWaitText(cmd){if(w.shellWait)await w.shellWait;if(w.shellError)throw w.shellError();log.push('sh '+cmd.split(' ')[0]+(cmd.includes('/udp')?' udp':cmd.includes('/tcp')?' tcp':''));return cmd.includes('/udp')?w.udp:cmd.includes('/tcp')?w.tcp:w.says?.[cmd.split(' ')[0]]??'';},
       async spawn(cmd){log.push('spawn '+cmd);const out=new TextEncoder().encode(w.relaySays),chunks=[out];if(w.relaySays.includes('ready'))chunks.close=false;
         let end;const exited=new Promise(r=>{end=r;});return {output:stream(chunks),exited,kill(){log.push('kill relay');end();}};}}},
     async sync(){return {async write({filename,file}){const r=file.getReader();let n=0;for(;;){const {done,value}=await r.read();if(done)break;n+=value.length;}log.push(`push ${filename} ${n>0}`);},async dispose(){}};},
@@ -46,7 +58,7 @@ async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast
       const s={address,written,push:b=>push.enqueue(b),end:()=>push.close(),readable,writable:new WritableStream({write(b){written.push(b);}}),async close(){log.push('close '+address);}};sockets.push(s);return s;},
     async close(){log.push('adb.close');if(w.hang)return new Promise(()=>{});}};
   let lost;adb.disconnected=new Promise(r=>{lost=r;});
-  const w={log,sockets,udp,tcp,busy,relaySays,raw,devices,get held(){return held;},otherTab(){lockOk=false;},
+  const w={log,wire,left:[],toHub:0,fromHub:0,open:0,sockets,udp,tcp,busy,relaySays,raw,devices,get held(){return held;},otherTab(){lockOk=false;},
     unplug(){listeners.disconnect?.({device:raw});},plug(){listeners.connect?.({device:raw});},lose(){lost();},
     // The page's own events (beforeunload, pagehide); returns whether the Leave site prompt was asked for.
     leave(name='beforeunload'){let asked=false;page[name]?.({preventDefault(){asked=true;}});return asked;}};
@@ -56,7 +68,7 @@ async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast
       locks:{request(name,opts,cb){assert.equal(name,'torque-usb');assert.equal(opts.ifAvailable,true);
         if(held||!lockOk)return Promise.resolve(cb(null));held=true;return Promise.resolve(cb({name})).finally(()=>{held=false;});}}},
     __tango:{Adb:class {constructor(){return adb;}},AdbDaemonTransport:{authenticate:async()=>{log.push('hello');if(w.helloError)throw w.helloError();if(w.stuck)return new Promise(()=>{});return {close(){}};}},
-      AdbDaemonWebUsbDevice:{DeviceBusyError},AdbWebCredentialStore:class {},
+      AdbWebCredentialStore:class {},
       AdbDaemonWebUsbDeviceManager:{BROWSER:{getDevices:async()=>w.devices??[phone,hub],requestDevice:async o=>{w.asked=o;return hub;}}}}};
   w.usb=vm.runInNewContext(await bundle()+';api',context).TorqueUsb;
   return w;
@@ -69,6 +81,12 @@ usbTest('devices() lists Control Hubs only and never opens one',async()=>{
   assert.deepEqual(w.log,[]);assert.equal(w.held,false);
   assert.equal(await w.usb.choose(),'HUB1');assert.deepEqual(w.log,[]);
   assert.deepEqual(plain(w.asked),{filters:[{vendorId:0x2207,productId:0x0011}]},'the picker lists Control Hubs only');
+});
+
+usbTest('a command the cable is pulled under fails as disconnected, not as finished with no words',async()=>{
+  for(const how of ['unplug','lose']){const w=await world(),hub=await w.usb.open('HUB1');let end;w.shellWait=new Promise(r=>{end=r;});
+    const run=hub.shell('pm install -r -g x');await tick();w[how]();await tick();end();
+    await assert.rejects(run,e=>e.code==='disconnected',how);}
 });
 
 usbTest('http opens one tcp:8080 socket per request and parses the reply',async()=>{
@@ -97,11 +115,21 @@ usbTest('robocol() pushes the relay, waits for ready, deletes it, and callers sh
   assert.ok(w.log.includes('kill relay'),'closing the hub ends the relay');assert.equal(w.held,false);
 });
 
+usbTest('push sends a file in 64 KB pieces and says how much has gone',async()=>{
+  const w=await world(),hub=await w.usb.open('HUB1'),sent=[];await hub.push('/data/local/tmp/app',new Uint8Array(150000),n=>sent.push(n));
+  assert.deepEqual(sent,[65536,131072,150000]);assert.ok(w.log.includes('push /data/local/tmp/app true'));
+});
+
 usbTest('a relay already on the hub is reused, and a stopped Robot Controller is reported without writing',async()=>{
   let w=await world({tcp:TCP_RELAY}),hub=await w.usb.open('HUB1');await hub.robocol();
   assert.ok(!w.log.some(l=>/^(push|spawn|rm)/.test(l)));
   w=await world({udp:'  1: 0100007F:5194 00000000:0000 07\n'});hub=await w.usb.open('HUB1');
   await assert.rejects(hub.robocol(),/Robot Controller app isn't running/);
+  // No app at all (an update cut between the removal and the install), once Android has started.
+  w=await world({udp:''});hub=await w.usb.open('HUB1');w.says={getprop:'1\n'};
+  await assert.rejects(hub.robocol(),e=>e.code==='rc'&&e.message==='This Control Hub has no Robot Controller app. Open Drive, open the Driver Station’s menu and press Update Robot Controller.');
+  w.says={getprop:'1\n',pm:'package:/data/app/base.apk\n'};await assert.rejects(hub.robocol(),/Robot Controller app isn't running/);
+  w.says={};await assert.rejects(hub.robocol(),/Robot Controller app isn't running/);
   assert.ok(!w.log.some(l=>/^(push|spawn)/.test(l)));
 });
 
@@ -189,9 +217,18 @@ usbTest('a let-go asked for while the hub opens happens once it has opened',asyn
   const w=await world();const opened=w.usb.open('HUB1');assert.equal(w.usb.close(),true);const c=await opened;
   await assert.rejects(c.shell('ls'),e=>e.code==='disconnected');
 });
+usbTest('a hub at either packet number, with nothing or with an old answer still to say, is let in at the first try',async()=>{
+  for(const toHub of [0,1])for(const fromHub of [0,1])for(const old of [false,true]){
+    const w=await world(),was=new DataView(new ArrayBuffer(24));was.setUint32(0,0x4e584e43,true);was.setUint32(8,3,true);
+    Object.assign(w,{toHub,fromHub,left:old?[new DataView(new ArrayBuffer(118)),was,new DataView(new ArrayBuffer(118))]:[]});
+    await w.usb.open('HUB1');const at=JSON.stringify({toHub,fromHub,old});
+    assert.deepEqual(w.log.filter(l=>/connect|hello|close|reset/.test(l)),['connect','hello'],at);assert.equal(w.left.length,0,at);
+    assert.deepEqual([w.out,w.in],[w.toHub,w.fromHub],at+': in step for what comes next');
+  }
+});
 usbTest('a hub left waiting on half a packet is reset and let in',async()=>{
   const w=await world({fast:20});w.stuck=1;
-  const c=await w.usb.open('HUB1');assert.deepEqual(w.log.filter(l=>/hello|reset/.test(l)),['hello','reset','hello']);
+  const c=await w.usb.open('HUB1');assert.deepEqual(w.log.filter(l=>/hello|reset/.test(l)),['reset','hello']);
   assert.equal(await c.shell('ls'),'');
 });
 usbTest('a hub that still doesn’t answer after the reset says to plug it in again, without permission steps',async()=>{
@@ -265,13 +302,13 @@ usbTest('leaving asks first only while work runs, and stops new packets on open 
 });
 usbTest('Chrome’s own words never reach a student when the hello fails, and only Torque’s word codes pass',async()=>{
   const w=await world(),transfer=()=>new DOMException("Failed to execute 'transferOut' on 'USBDevice': A transfer error has occurred.",'NetworkError');
-  w.helloError=transfer;
-  await assert.rejects(w.usb.open('HUB1'),e=>e.code==='usb'&&/^Torque couldn't open the Control Hub over USB\./.test(e.message)&&/then try again\.$/.test(e.message));
-  assert.equal(w.held,false);
+  for(const at of ['helloError','wireError']){Object.assign(w,{helloError:null,wireError:null,[at]:transfer});
+    await assert.rejects(w.usb.open('HUB1'),e=>e.code==='usb'&&/^Torque couldn't open the Control Hub over USB\./.test(e.message)&&/then try again\.$/.test(e.message),at);
+    assert.equal(w.held,false);}
 });
 usbTest('Access denied from Chrome when another program holds the hub (Windows) is the busy message, not a permission problem',async()=>{
   for(const name of ['SecurityError','NetworkError']){
-    const w=await world();w.connectError=()=>new DOMException('Access denied.',name);
+    const w=await world();w.claimError=()=>new DOMException('Access denied.',name);
     await assert.rejects(w.usb.open('HUB1'),e=>e.code==='busy'&&/run adb kill-server in a terminal, then try again\.$/.test(e.message),name);
     assert.equal(w.held,false);
   }
@@ -279,8 +316,8 @@ usbTest('Access denied from Chrome when another program holds the hub (Windows) 
 usbTest('on Windows a refused claim also names the missing USB driver, as a busy hub does elsewhere',async()=>{
   const userAgent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
   for(const name of ['SecurityError','NetworkError']){
-    const w=await world({userAgent});w.connectError=()=>new DOMException('Access denied.',name);
-    await assert.rejects(w.usb.open('HUB1'),e=>e.code==='busy'&&/^Windows won’t let Chrome use the Control Hub\./.test(e.message)&&/adb kill-server/.test(e.message)&&/SDK Manager \(Google USB Driver\).*press Connect USB\.$/.test(e.message),name);
+    const w=await world({userAgent});w.claimError=()=>new DOMException('Access denied.',name);
+    await assert.rejects(w.usb.open('HUB1'),e=>e.code==='busy'&&/^Windows won’t let Chrome use the Control Hub\./.test(e.message)&&/adb kill-server/.test(e.message)&&/restart this computer instead.*SDK Manager \(Google USB Driver\).*and try again\.$/.test(e.message),name);
     assert.equal(w.held,false);
   }
   const w=await world({userAgent,busy:true});

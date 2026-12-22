@@ -103,6 +103,14 @@ function harness(opts={}){const c=clock(),offs=[],state={needed:{debug:false,ser
     off:async(host,kind,{still})=>{offs.push(`${kind} ${host}`);if(state.fail>0){state.fail--;throw Error('no');}if(!still())throw Error('needed');return {changed:true};},...opts});
   return {s,c,offs,state};}
 
+test('with no timers passed in, it never calls the browser’s own as its methods, which Chrome refuses',async t=>{
+  const real={setTimeout,clearTimeout},offs=[];t.after(()=>Object.assign(globalThis,real));
+  for(const name of Object.keys(real))globalThis[name]=function(...args){if(this instanceof OwnSwitch)throw TypeError('Illegal invocation');return real[name](...args);};
+  const s=new OwnSwitch({grace:1,off:async(host,kind)=>{offs.push(`${kind} ${host}`);}});
+  s.connected('usb');assert.equal(s.pending('servo'),true);s.use('servo','usb');assert.equal(s.pending('servo'),false);
+  await new Promise(r=>real.setTimeout(r,30));assert.deepEqual(offs,['debug usb']);
+});
+
 test('it goes off after the grace period, and not when used again within it',async()=>{
   const {s,c,offs}=harness();
   s.use('debug','usb');s.release('debug');await c.tick(29000);assert.deepEqual(offs,[],'not yet');

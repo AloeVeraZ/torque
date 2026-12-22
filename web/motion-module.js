@@ -2,6 +2,7 @@
 // sends anything to the MotionModule: find() only asks whether something answers, for Drive → Connect a MotionModule.
 import {parse, edit, renamed, DEPLOY} from '../src/motionmodule-hardware.cjs';
 import {addressSpace} from './address-space.js';
+import {TorqueWifi} from './wifi.js';
 
 function pick() {
   return new Promise(resolve => {
@@ -40,6 +41,9 @@ async function find({address=''}={}) {
       return {address:host,name:'MotionModule'};
     } catch {}
   }
+  // A browser that refuses the local network looks like nothing answered: say that instead of blaming the Wi-Fi.
+  const why = await TorqueWifi.blocked();
+  if (why) throw Error(why);
   return null;
 }
 
