@@ -43,7 +43,7 @@ async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,hel
     http:async()=>({status:404,text:''})});
   const record=name=>async(c,...args)=>{log.push(`${name} ${c.kind}:${c.host}`);if(w.restarted?.[name]>0){w.restarted[name]--;throw Object.assign(Error('restarted'),{code:'USB_RELAY_RESTARTED'});}if(w.fails?.[name])throw Error(w.fails[name]);return w.answers[name]??{name,args};};
   const wire={};for(const n of ['readConfigurations','connectionCheck','scanDevices','writeConfiguration','activateConfiguration','deleteConfiguration','rcHubs'])wire[n]=record(n);
-  wire.rcInfo=async c=>JSON.parse((await c.http('GET','/js/rcInfo.json')).text);wire.blocksHardware=js=>/armAsDcMotor/.test(js)?[{name:'arm'}]:[];
+  wire.rcInfo=async c=>{const r=await c.http('GET','/js/rcInfo.json');return r.status===200?JSON.parse(r.text):null;};wire.blocksHardware=js=>/armAsDcMotor/.test(js)?[{name:'arm'}]:[];
   const storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
   storage.setItem('torque-web:robots',JSON.stringify({version:2,lastId:null,robots:saved}));
   const mount={append:f=>{log.push('frame');w.frames.push(f);}},listeners={};

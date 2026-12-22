@@ -230,6 +230,7 @@ test('a moving check cut short holds the floor checks after it, unless a person 
   assert.equal(cut.outcome,'failed');assert.equal(cut.blocksDrive,true,cut.problem);
   const pressed=await tests.automatic('power',{stopped:()=>true,canceled:()=>true});
   assert.equal(pressed.outcome,'aborted');assert.equal(pressed.blocksDrive,false);
+  assert.equal(pressed.problem,'Stopped.');assert.deepEqual(pressed.lines,['Stopped.'],'a person’s Stop never blames the connection or setup');
 });
 test('IMU noise and drift passes on a real Control Hub standing still',()=>{
   const I=require('../ui/imu-drive-cal.js'),{frames}=require('./fixtures/real-still-imu.json'),read=I.yawReader('hub','imu',{axis:'Z',sign:1}),kept=[];

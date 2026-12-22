@@ -107,7 +107,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     assert.equal(await p.evaluate(()=>navigator.clipboard.readText()),'Network test');
     await shot('saved-network');
     await click('#web-network-open');await p.waitForFunction(()=>/could not reach the robot/.test(document.querySelector('#wifi-scan-message').textContent));
-    assert.equal(await p.evaluate(()=>document.querySelector('#wifi-scan-message').textContent),"Torque could not reach the robot at 192.168.43.1. Join the robot's Wi-Fi, and allow Torque to find devices on this network if your browser asks, then try again.");
+    assert.equal(await p.evaluate(()=>document.querySelector('#wifi-scan-message').textContent),"Torque could not reach the robot at 192.168.43.1. Check that the robot is switched on, join the robot's Wi-Fi, and allow Torque to find devices on this network if your browser asks, then try again.");
     assert.equal(await p.evaluate(()=>window.lastRobotTab),undefined);
     await click('#network-chip');await click('#robot-setup-tab');
     await p.locator('#setup-view').waitFor();await p.waitForFunction(async()=>!!JSON.parse(await teamText()).project);
@@ -126,6 +126,15 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     assert.equal(await p.evaluate(()=>!!window.deck),false);
     await p.evaluate(()=>{delete sessionStorage.denied;});await click('#web-folder-resume');await drive();
     await click('#manage-robots');await done();
+    // Torque.json goes missing while Torque is open: a save that fails by itself opens no dialog over the page (its Stop), and Try again saves once it is back.
+    const gone=await p.evaluate(async()=>{const raw=await teamText();await (await teamDir()).removeEntry('Torque.json');window.deck.robotStorage.setItem('torque-debug-checks','{"made-up":1}');return raw;});
+    await p.locator('#web-save-error p').filter({hasText:'Torque.json or the robot folder is missing. Reconnect the drive or put Torque.json back, then press Try again.'}).waitFor();
+    assert.equal(await p.locator('dialog[open]').count(),0);
+    await shot('folder-missing');
+    await p.evaluate(async raw=>{await (await teamDir()).getFileHandle('Torque.json',{create:true});await saveOutside(raw);},gone);
+    await click('#web-save-retry');await done();
+    assert.ok(await p.locator('#web-save-error').isHidden());
+    assert.deepEqual(JSON.parse(await p.evaluate(()=>teamText())).settings['torque-debug-checks'],{'made-up':1});
     const external=await p.evaluate(async()=>{const doc=JSON.parse(await teamText());doc.robots.robots[0].name='Outside change';const raw=JSON.stringify(doc);await saveOutside(raw);return raw;});
     await add('Another robot');
     await p.locator('#web-save-error').waitFor();
@@ -133,7 +142,10 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await p.waitForFunction(()=>!document.querySelector('#robot-options').open);
     assert.equal(await p.locator('#toast').isVisible(),false);
     await shot('folder-conflict');
-    const recovery=p.waitForEvent('download');await click('#web-save-copy');
+    // Trying again can never work, so the tab offers Save file…, everything it changed (a saved robot is not in Save file…) and Reload.
+    assert.match(await p.locator('#web-save-error p').innerText(),/^Another Torque tab or program changed this robot folder.*Download changes keeps every robot in this tab in one file\.$/);
+    assert.deepEqual(await p.locator('#web-save-error button:visible').allTextContents(),['Save file…','Download changes','Reload']);
+    const recovery=p.waitForEvent('download');await click('#web-save-original');
     assert.equal(JSON.parse(fs.readFileSync(await (await recovery).path(),'utf8')).robots.robots.length,2);
     await p.evaluate(()=>saveOutside('bad data'));
     p.on('dialog',dialog=>dialog.accept());

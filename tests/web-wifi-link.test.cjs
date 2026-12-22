@@ -79,6 +79,26 @@ linkTest('the team saved code it hasn’t built: nothing is added (it may not bu
   assert.notEqual(await putWifiLink(h),true);assert.ok(!h.log.some(l=>/save|build\/start|shell am/.test(l)));
   await putWifiLink(h);assert.equal(h.log.filter(l=>l==='GET /torque/ping').length,2);
 });
+linkTest('why the link has not gone on is said once per hub, and never for a hub that takes it',async()=>{
+  for(const [opts,why] of [[{unbuilt:true},/not built\. Press Build/],[{running:[true]},/an op mode is running\. Stop the op mode/],[{teamFails:true},/does not build\. Fix it/]]){
+    const {putWifiLink}=await load(),h=hub('HELD',opts),said=[],onHeld=t=>said.push(t);
+    assert.equal(await putWifiLink(h,{onHeld}),undefined);await putWifiLink(h,{onHeld});
+    assert.equal(said.length,1);assert.match(said[0],why);}
+  const {putWifiLink}=await load(),said=[];assert.equal(await putWifiLink(hub('OK'),{onHeld:t=>said.push(t)}),true);assert.deepEqual(said,[]);
+});
+linkTest('only a true reason is said: not for a hub whose clock is not set, nor for a student who went to Drive during the build',async()=>{
+  {const {putWifiLink}=await load(),h=hub('CLOCK'),said=[],shell=h.shell;let set=false;h.shell=async c=>!set&&c.includes('date +%Y')?'clock\nclock\n':shell(c);
+    assert.equal(await putWifiLink(h,{onHeld:t=>said.push(t)}),undefined);assert.ok(!h.log.some(l=>/save|build\/start|shell am/.test(l)));
+    set=true;assert.equal(await putWifiLink(h),true);assert.deepEqual(said,[]);}
+  {const {putWifiLink}=await load(),h=hub('DRIVE'),said=[],http=h.http;let drive=false;h.http=async(m,p,b)=>{const r=await http(m,p,b);if(p==='/java/build/start')drive=true;return r;};
+    const opts={still:()=>!drive,onHeld:t=>said.push(t)};assert.equal(await putWifiLink(h,opts),undefined);assert.ok(!h.log.includes('shell am force-stop'));
+    drive=false;assert.equal(await putWifiLink(h,opts),true);assert.equal(h.log.filter(l=>l==='GET /java/build/start').length,1,'only the restart was left');assert.deepEqual(said,[]);}
+});
+linkTest('an older link that still answers: what is held back is its update',async()=>{
+  for(const opts of [{unbuilt:true,linkBuilt:true},{running:[true]},{teamFails:true}]){
+    const {putWifiLink}=await load(),h=hub('OLD',{helper:true,version:3,...opts}),said=[];await put(h,V3);
+    await putWifiLink(h,{onHeld:t=>said.push(t)});assert.equal(said.length,1);assert.match(said[0],/^Torque can’t update its Wi-Fi link on this robot yet, because /);}
+});
 linkTest('OnBot Java already failing with Torque’s file on: it is taken off and built again',async()=>{
   const {putWifiLink}=await load(),h=hub('I',{teamFails:true,onHub:true});
   assert.equal(await putWifiLink(h),'undone');assert.equal(h.file(),null);assert.ok(!h.log.some(l=>/save|shell am/.test(l)));

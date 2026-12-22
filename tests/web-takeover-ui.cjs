@@ -62,6 +62,10 @@ function hub(){
       await page.setViewportSize({width:1280,height:800});};
     const says=(page,t)=>page.waitForFunction(t=>{const e=document.querySelector('#rs-held');return e?.getClientRects().length&&e.textContent.includes(t);},t,{timeout:180000});
 
+    // Drive over the cable names the way out too.
+    const drive=await open(true);await drive.click('#open-usb');await drive.locator('#web-hub').getByRole('button',{name:'Done'}).click();
+    await drive.waitForFunction(()=>document.querySelector('#station-frame')?.contentDocument?.querySelector('#status-line')?.textContent==='Another Driver Station is connected to this robot. Turn off the Driver Hub, or press Take the robot back in Setup → Hubs.',undefined,{timeout:60000});
+    await drive.context().close();
     // Over the cable, another Driver Station holding the robot.
     const page=await open(true),button=page.locator('#rs-held button');
     await page.click('#robot-setup-tab');await page.click('#setup-view [data-flow=setup]');

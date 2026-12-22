@@ -89,7 +89,8 @@ test('disconnect during the second check preserves completed evidence and opens 
     A.host(host);pane=A.create({box,mode:'imu'});pane.shown(true);
     const result=await pane.start({checks:['imu-still','motor-encoder']});
     // A disconnect is a failure with its reason: only a person's Stop shows as canceled.
-    assert.equal(result.stopped,false);assert.equal(writes,4);
+    // The start saves twice: on this computer first, then with the rows to clear on the hub.
+    assert.equal(result.stopped,false);assert.equal(writes,5);
     assert.match(box.innerHTML,/data-phase="checks" data-state="done"/);
     assert.match(box.innerHTML,/data-phase="wheels" data-state="failed"/);
     assert.deepEqual(H.progress(p).rows.checks.run.still,still);

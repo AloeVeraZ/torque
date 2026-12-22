@@ -211,6 +211,89 @@ test('failed checks report missing files, retry recovers and update failure pres
   assert.match((await offline.check()).message,/Select Update in the bar/);
 });
 
+test('a first copy that was cut off, or whose worker never arrived, is saved again on reconnecting',async()=>{
+  for(const cut of ['file','worker']){
+    const {offline,notes,registration,worker,navigator,window,count}=browser(),register=navigator.serviceWorker.register;
+    const button=notes['#web-update']={},toasts=[];window.toast=text=>toasts.push(text);
+    navigator.serviceWorker.getRegistration=async()=>undefined;
+    if(cut==='worker')navigator.serviceWorker.register=async()=>{throw Error('Offline');};
+    else{registration.active=null;registration.installing=worker;worker.state='installing';}
+    const start=offline.start();
+    await new Promise(resolve=>setImmediate(resolve));
+    if(cut==='file'){
+      // The browser drops a registration whose first install failed.
+      registration.installing=null;worker.state='redundant';worker.dispatchEvent(new Event('statechange'));
+    }
+    await start;
+    assert.match(notes['#web-cache-note'].textContent,/couldn’t save/);
+    // Nobody pressed the icon, so nothing pops up. A press that fails again says so in words, once, after "Saving…".
+    assert.deepEqual(toasts,[]);
+    const settle=()=>new Promise(resolve=>setTimeout(resolve,20));
+    registration.active=null;
+    navigator.serviceWorker.register=async()=>{
+      await settle();
+      if(cut==='worker')throw Error('Offline');
+      registration.installing=worker;worker.state='installing';return registration;
+    };
+    button.onclick();await settle();await settle();
+    if(cut==='file'){registration.installing=null;worker.state='redundant';worker.dispatchEvent(new Event('statechange'));await settle();}
+    assert.equal(toasts.length,2,cut);assert.match(toasts[0],/^Saving Torque/);assert.match(toasts[1],/couldn’t save/);
+    navigator.serviceWorker.register=()=>{worker.state='activated';registration.active=worker;return register();};
+    window.dispatchEvent(new Event('online'));
+    await new Promise(resolve=>setTimeout(resolve,30));
+    assert.equal(notes['#web-cache-note'].textContent,'Ready offline',cut);
+    assert.equal(count(),cut==='file'?2:1);
+    await button.onclick();await new Promise(resolve=>setTimeout(resolve,20));
+    assert.equal(toasts.at(-1),'Torque is up to date.');
+  }
+});
+
+test('a press during a download says so, one that is cut off is never called up to date, and a ready build is announced once in words',async()=>{
+  const {offline,notes,registration,window}=browser();
+  const button=notes['#web-update']={},toasts=[],settle=()=>new Promise(resolve=>setTimeout(resolve,20));
+  await offline.start();await offline.check();
+  const download=()=>{
+    const next=Object.assign(new EventTarget(),{state:'installing'});
+    next.become=state=>{next.state=state;registration.installing=null;registration.waiting=state==='installed'?next:null;next.dispatchEvent(new Event('statechange'));};
+    registration.installing=next;registration.dispatchEvent(new Event('updatefound'));
+    return next;
+  };
+  window.toast=text=>toasts.push(text);
+  registration.update=async()=>{if(!registration.installing)download();};
+  button.onclick();await settle();
+  assert.match(toasts.pop(),/is downloading\. The icon turns red/);assert.equal(button.title,'Check for updates');
+  registration.installing.become('redundant');await settle();
+  assert.match(toasts.pop(),/could not finish downloading/);assert.equal(button.title,'Check for updates');
+  // The five-minute check failing the same way says nothing by itself.
+  await offline.check();registration.installing.become('redundant');await settle();
+  assert.deepEqual(toasts,[]);
+  // One that fails before the press is answered.
+  registration.update=async()=>download().become('redundant');
+  button.onclick();await settle();
+  assert.match(toasts.pop(),/could not finish downloading/);assert.deepEqual(toasts,[]);
+  // Found before the app has a toast: said once it does, and only once.
+  delete window.toast;
+  registration.update=async()=>{};download().become('installed');await offline.check();
+  assert.equal(button.title,'Update');
+  window.toast=text=>toasts.push(text);
+  offline.render();offline.render();await offline.check();
+  assert.deepEqual(toasts,['A new version of Torque is ready. Select Update in the bar to use it.']);
+  // A takeover that fails says so and gives the button back.
+  registration.waiting.postMessage=(type,[port])=>port.postMessage('failed');
+  button.onclick();await settle();
+  assert.match(toasts.at(-1),/could not finish downloading/);assert.equal(button.disabled,false);
+});
+
+test('an update refused while the robot is written shows why and keeps the Update button',async()=>{
+  const {offline,notes,navigator,window,location}=browser();
+  const button=notes['#web-update']={},toasts=[],settle=()=>new Promise(resolve=>setTimeout(resolve,20));
+  await offline.start();
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+  window.toast=text=>toasts.push(text);window.TorqueLeaving=async()=>{throw Error('Still working on the robot.');};
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
+  assert.deepEqual(toasts,['Still working on the robot.']);assert.equal(location.reloads,0);assert.equal(button.title,'Update');
+});
+
 test('online, visible, restored and periodic checks share one update request at a time',async()=>{
   const {offline,registration,document,window,intervals}=browser();
   let updates=0;

@@ -48,7 +48,7 @@ desktops, stacked on narrow windows like the phone app.
 | Practice Timer | 2:30 match clock with ▶: start at Autonomous (3 s lead-in), the Auto → TeleOp transition (8 s), TeleOp (2:00), or Endgame (last 30 s). Beeps mark each change. It runs independently of op modes |
 | Config tile | The robot's active configuration, or `<No Config Set>` |
 | ▼ Select Op Mode ▼ | Left ▼ lists Autonomous op modes, right ▼ lists TeleOp, grouped like the FTC Driver Station |
-| INIT → START → STOP | The white circle walks through the op mode lifecycle; the small ■ button aborts INIT |
+| INIT → START → STOP | The white circle walks through the op mode lifecycle; the small ■ button aborts INIT. For a second after an op mode ends, and for as long as presses keep coming, the circle ignores them, so pressing STOP again starts nothing |
 | Stopwatch and switch | Autonomous 30 s timer: on by default for Autonomous, stops the op mode after 30 s |
 | DS battery | This device's battery, when it has one |
 | Robot battery | Voltage now and the lowest seen (green; yellow below 12 V; red below 11 V); a phone Robot Controller's battery is also shown |
@@ -65,11 +65,15 @@ desktops, stacked on narrow windows like the phone app.
   neutral until buttons are released and sticks centered.
   Inputs are sent only while the Driver Station is visible and
   focused. Opening Settings, a dialog, or another window sends the gamepads back to rest.
+  They work again once the dialog or menu closes.
 - **Auto-transition:** when an Autonomous op mode with `autoTransition` stops, its TeleOp is
   selected and initialized automatically.
 - **Program & Manage** opens the Robot Controller's own web page (port 8080) above the Driver
   Station; **← Driver Station** in the toolbar returns. The robot connection stays up.
-- **Space** stops an initialized or running op mode.
+- **Space** stops an initialized or running op mode, also while a menu or a message box is open. It never
+  presses INIT or START. A message box over the station has a STOP button of its own while an op mode is on.
+  When the keyboard is your controller, Space is button A there, so it does not stop the robot: click STOP
+  with the mouse. If you take Space off every control in **Change keybinds**, it stops the robot again.
 - Rumble, robot toasts, dialogs, crash stack traces, progress, text-to-speech, and camera
   frames from the robot are shown or played.
 

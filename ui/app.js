@@ -142,7 +142,10 @@ function renderLibrary(force=false){
   $('#library-search').hidden=all.length<6&&!query;
 }
 const robotFullscreen=window.DeckRobotFullscreen.create(api),touchscreen=window.DeckTouchUI.create({handheld:()=>hardware.builtInController,enabled:()=>$('#touch-keyboard-auto').checked});window.DeckNumberSliders.attach(document.body);
-document.addEventListener('click',event=>{if(event.pointerType==='touch'&&state.page==='drive')setTimeout(()=>void api.robotFocus?.().catch(()=>{}),0);});
+// Drive's gamepads, keyboard and Space reach the robot only while its view has the focus. It gets it back once a click in Torque's own
+// page is done or what covered it has closed, unless something is still open or someone is typing. A button pressed by key keeps its focus.
+function driveFocus(){setTimeout(()=>{if(state.page==='drive'&&!document.querySelector('dialog[open]')&&$('#menu').hidden&&$('#wifi-popover').hidden&&!document.activeElement?.matches('input,textarea,select,[contenteditable=true]'))void api.robotFocus?.().catch(()=>{});},0);}
+document.addEventListener('click',event=>{if(event.pointerType)driveFocus();});document.addEventListener('close',driveFocus,true);
 const simulation=window.DeckSimulation.create($('#simulation-view'),{calibrate:$('#calibrate-view'),setup:$('#setup-view'),export:$('#export-view')});
 if($('#rs-conn-hub-title'))showHubPhoto($('#rs-conn-hub-title .hub-picture'));
 const robotDiscovery=window.DeckRobotDiscovery.create({api,found:robot=>{$('#robot-url').value=robot.url;showRobotNetwork();setKind(robot.kind==='ftc');$('#robot-url').focus();}});
@@ -193,7 +196,7 @@ $('#menu').addEventListener('focusout',event=>{if(event.relatedTarget&&event.rel
 // Keyboard shortcuts and the credits: from the menu and from Settings, each in a dialog of its own.
 function openInfo(sel){setMenu(false);$(sel).showModal();syncOverlay();}
 for(const d of document.querySelectorAll('.info-dialog')){d.querySelector('[data-close]').onclick=()=>{d.close();syncOverlay();};d.addEventListener('close',()=>syncOverlay());}
-document.addEventListener('keydown',e=>{if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;if(!$('#menu').hidden){setMenu(false);$('#more').focus({preventScroll:true});}if(!$('#wifi-popover').hidden){closeWifiPicker();$('#network-chip').focus();}});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;if(!$('#menu').hidden){setMenu(false);$('#more').focus({preventScroll:true});driveFocus();}if(!$('#wifi-popover').hidden){closeWifiPicker();$('#network-chip').focus();driveFocus();}});
 $('#other-connection').onclick=()=>showRobotForm(false);
 $('#add-saved-robot').onclick=()=>showRobotForm(true);
 $('#open-wifi').onclick=()=>void task(()=>openRobot({url:'192.168.43.1',kind:'ftc'}));

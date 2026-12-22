@@ -107,7 +107,8 @@ for (const family of ['v1','v2']) browserTest('Axon ' + family + ' reads, confir
   assert.equal(last.servo.family, family);
   assert.equal(sim.writeFrames, 0);
   window.confirm = () => false;
-  await assert.rejects(axon('write', {changes:{pwm:170}}), /Cancelled/);
+  // By its name the page knows a choice from a problem.
+  await assert.rejects(axon('write', {changes:{pwm:170}}), {name:'AbortError', message:/Cancelled/});
   await assert.rejects(axon('defaults'), /Cancelled/);
   await assert.rejects(axon('test'), /Cancelled/);
   assert.equal(sim.writeFrames, 0);
@@ -181,9 +182,11 @@ browserTest('a failed Axon handshake releases HID and never reopens it automatic
   const {axon, connected} = browser(t, {hid});
   await axon('connect');
   await until(() => hid.opened === false);
-  assert.equal((await axon('state')).programmer.ready, false);
+  const {programmer} = await axon('state');
+  assert.deepEqual([programmer.ready, programmer.handshakeFailed, programmer.error], [false, true, null]);
   assert.equal(connected('axon'), false);
   await axon('stop');
+  assert.equal((await axon('state')).programmer.handshakeFailed, false);
   assert.equal(opens, 1);
 });
 
@@ -202,8 +205,15 @@ browserTest('HID unplug stops motion and a fresh selection waits for the previou
   await until(() => sim.out > 1500);
   navigator.hid.dispatchEvent(Object.assign(new Event('disconnect'), {device:hid}));
   await until(() => !connected('axon'));
-  assert.match((await axon('state')).programmer.error, /Connect programmer/);
+  assert.match((await axon('state')).programmer.error, /while the servo moved.*more current.*Connect programmer.*powered USB hub/);
   assert.equal(opens, 1);
+  await axon('connect');
+  await until(async () => (await axon('state')).settings);
+  // Lost at rest, after a test that ended: the cable, not the servo's current.
+  navigator.hid.dispatchEvent(Object.assign(new Event('disconnect'), {device:hid}));
+  await until(() => !connected('axon'));
+  assert.match((await axon('state')).programmer.error, /^The USB connection ended/);
+  opens = 1;
   await axon('connect');
   await until(async () => (await axon('state')).settings);
   assert.equal(opens, 2);

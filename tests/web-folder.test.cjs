@@ -146,14 +146,14 @@ test('another tab or a replacement file cannot be overwritten by a stale session
   first.storage.setItem(CAMERA,'{"gain":1}');
   await first.flush();
   second.storage.setItem(CAMERA,'{"gain":2}');
-  await assert.rejects(second.flush(),/changed outside/);
+  await assert.rejects(second.flush(),{name:'TorqueFolderChanged',message:/^Another Torque tab or program changed this robot folder/});
   assert.ok(second.dirty);
   assert.equal(JSON.parse(second.snapshot()).settings[CAMERA].gain,2);
   assert.equal(dir.entries.get(FILE).contents,first.snapshot());
   const replacement=file(first.snapshot());
   dir.entries.set(FILE,replacement);
   first.storage.removeItem(CAMERA);
-  await assert.rejects(first.flush(),/changed outside/);
+  await assert.rejects(first.flush(),{name:'TorqueFolderChanged'});
   assert.equal(replacement.commits,0);
 });
 
@@ -162,7 +162,7 @@ test('a conflict discovered before close aborts the staged write and preserves e
   const handle=dir.entries.get(FILE);
   handle.duringWrite=()=>{handle.contents='external edit';};
   folder.storage.setItem(CAMERA,'{}');
-  await assert.rejects(folder.flush(),/changed outside/);
+  await assert.rejects(folder.flush(),{name:'TorqueFolderChanged'});
   assert.equal(handle.aborts,1);
   assert.equal(handle.contents,'external edit');
   assert.equal(folder.dirty,true);
@@ -189,8 +189,13 @@ test('missing folder state is never recreated silently and revoked or read-only 
   assert.equal(handle.contents,folder.snapshot());
   dir.entries.delete(FILE);
   folder.storage.removeItem(CAMERA);
-  await assert.rejects(folder.flush(),/changed outside/);
+  await assert.rejects(folder.flush(),{name:'NotFoundError'});
   assert.ok(!dir.entries.has(FILE));
+  // The drive comes back with the same file on it: trying again saves the edit.
+  dir.entries.set(FILE,handle);
+  await folder.flush();
+  assert.equal(folder.dirty,false);
+  assert.equal(JSON.parse(handle.contents).settings[CAMERA],undefined);
 });
 
 test('a missing model in a new setup cannot replace the last readable project',async()=>{
@@ -343,10 +348,43 @@ test('an outside edit stops the checkpoint before a portable copy is overwritten
   const original=dir.entries.get(FILE).contents;
   copy.contents='Another team member’s copy';
   team.storage.setItem(PROJECT,namedRobot('Comet',20));
-  await assert.rejects(team.flush(),/on disk has changed/);
+  await assert.rejects(team.flush(),/“Comet\/Robot\.json” was changed outside Torque\. Move it out of the “Comet” folder, then press Try again/);
   assert.equal(copy.contents,'Another team member’s copy');
   assert.equal(dir.entries.get(FILE).contents,original);
   assert.equal(await findRecovery(dir),null);
+  // What the message says works.
+  dir.entries.get('Comet').entries.delete('Robot.json');
+  await team.flush();
+  assert.equal(JSON.parse(dir.entries.get('Comet').entries.get('Robot.json').contents).robot.mass,20);
+});
+test('a robot can change its capitals, but never take another folder’s name',async()=>{
+  const dir=directory(),team=await openFolder(dir,{create:true});
+  dir.entries.set('Atlas',directory('Atlas'));
+  team.storage.setItem(PROJECT,namedRobot('Bot'));await team.flush();
+  await team.refreshNames();
+  assert.equal(team.nameProblem('BOT','robot-id'),'');
+  assert.match(team.nameProblem('BOT','other-id'),/already in this folder/);
+  assert.match(team.nameProblem('ATLAS','robot-id'),/already in this folder/);
+  team.storage.setItem(PROJECT,namedRobot('BOT',14));await team.flush();
+  assert.ok(!dir.entries.has('BOT'));
+  const copy=JSON.parse(dir.entries.get('Bot').entries.get('Robot.json').contents);
+  assert.equal(copy.setupName,'BOT');assert.equal(copy.robot.mass,14);
+  team.storage.setItem(PROJECT,namedRobot('BOT',15));await team.flush();
+  assert.equal(JSON.parse(dir.entries.get('Bot').entries.get('Robot.json').contents).robot.mass,15);
+  assert.equal((await openFolder(dir)).nameProblem('bot','robot-id'),'');
+});
+test('a stuck tab knows when Save file…, which keeps only the open robot, would leave changes out',async()=>{
+  const dir=directory(),team=await openFolder(dir,{create:true});
+  const both=(a,b)=>JSON.stringify({version:2,robot:{},setupId:'a',setups:[
+    {id:'a',name:'Ada',data:{robot:{mass:a}}},{id:'b',name:'Bea',data:{robot:{mass:b}}}]});
+  team.storage.setItem(PROJECT,both(1,1));await team.flush();
+  dir.entries.get(FILE).contents+=' ';
+  team.storage.setItem(PROJECT,both(2,1));await assert.rejects(team.flush(),{name:'TorqueFolderChanged'});
+  assert.equal(team.otherEdits,false);
+  team.storage.setItem(PROJECT,both(2,2));
+  assert.equal(team.otherEdits,true);
+  team.storage.setItem(PROJECT,both(2,1));team.storage.setItem(LIBRARY,JSON.stringify(library));
+  assert.equal(team.otherEdits,true);
 });
 test('recovery reconciles a portable file on either side of an interrupted save',async()=>{
   for(const stop of ['primary','portable']){

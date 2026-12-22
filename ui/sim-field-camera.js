@@ -55,6 +55,11 @@
   const SIM_ORDER=[2,0,3,1],SIM_TURNS=[1,3,0,2];
   const PI_RES={'3840x2160':{width:3840,height:2160,fps:10},'1920x1080':{width:1920,height:1080,fps:15},'1280x720':{width:1280,height:720,fps:30}};
   const MOVING_IN_S=2,TURNING_DEG_S=5,STILL_S=2,FIND_MS=2000,MAX_FPS=15;
+  // A camera with no new picture this long has stopped; a corner tag read this far (in) from its place means the camera moved.
+  const FROZEN_MS=3000,MOVED_IN=3;
+  const CAM_GONE='That camera is not plugged in. Plug it in or pick another, then press Try again.',CAM_ACCESS='Check camera access for this site, then press Try again.',
+    CAM_FROZEN='The camera stopped sending pictures. Unplug it, plug it back in, then press Try again.';
+  const NOTES={size:'The picture is a different size from when Torque found the field. Press Find the field again.',moved:'The corner tags are not where Torque found them. The camera may have moved. Press Find the field again.'};
   const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),num=(v,d)=>finite(Number(v))&&v!==''&&v!==null?Number(v):d;
   const wrap=a=>((a%360)+540)%360-180;
   const r1=v=>(Math.round(v*10)/10).toFixed(1),r0=v=>String(Math.round(v));
@@ -145,6 +150,11 @@
   // After Find the field: the tags that will show too small anywhere, the robot's at its farthest from the camera.
   function sizesAfterFind(cam,lay){const need=S().minPx(cam.width,cam.height),s=S().tagSizes(cam,lay),out=s.corners.filter(c=>c.px<need).map(c=>({id:c.id,px:c.px}));
     if(s.robot<need)out.push({id:lay.robot.id,px:s.robot,robot:true});return out.sort((a,b)=>a.px-b.px);}
+  // How far the worst corner tag read lands from where Find the field put it, in inches; null when no corner tag is read.
+  function cornersOff(cam,lay,dets){const reads=cam.mirrored?S().mirror([dets],cam.width)[0]:dets,out=[];
+    for(const c of lay.corners){const q=reads.find(d=>d.id===c.id)?.corners;if(q?.length!==4)continue;const f=q.map(p=>S().onPlane(cam,p,c.z)),mid=i=>f.reduce((s,p)=>s+p[i],0)/4;
+      out.push(f.some(p=>!p)?Infinity:Math.hypot(mid(0)-c.x,mid(1)-c.y));}
+    return out.length?Math.max(...out):null;}
   // Which tag sits on which corner, as the drivers see it, and which is on the robot.
   const numberWords=ids=>`Tag ${ids[0]} is at red’s left, ${ids[1]} at red’s right, ${ids[2]} at blue’s left and ${ids[3]} at blue’s right.`;
   const robotWords=id=>id===null||id===undefined?'Torque has not found the robot’s tag yet.':`Tag ${id} is on the robot.`;
@@ -246,7 +256,9 @@
   function create(o){
     const box=o.box;let target=o.store.key?.(),st=settings(o.store.get()),view='camera',shown=false;
     let worker=null,busy=false,seq=0,ignoreThrough=0,sent=0,timer=0,lastDets=[],lastAt=0,size={w:0,h:0},fpsTimes=[],note='',firstAt=0,readAt=0;
-    let stream=null,video=null,videoAt=-1,devices=[],camErr='',camStarting=false,piState={on:false,busy:false,said:'',error:'',width:0,height:0},piOff=null;
+    // videoAt: the frame count last read; frameAt: when the camera last gave a new picture; offSince: when the corners stopped lining up
+    // with the saved camera, kept over a new picture or a replugged cable until they line up or Find the field saves a new one.
+    let stream=null,video=null,videoAt=-1,frameAt=0,offSince=0,devices=[],camErr='',camStarting=false,piState={on:false,busy:false,said:'',error:'',width:0,height:0},piOff=null;
     let finding=null,found=null,asking=null,simClock=0,simLast=0,track={pose:null,seenAt:0,trail:[]},rec=recorder(),compare=null,recSaid='',makeSaid='',piSaid='';
     let referenceRun=null,referenceSaid='',referenceFrames={key:'',samples:[]};
     const reference=()=>globalThis.DeckFieldCalibrationReference;
@@ -259,6 +271,7 @@
     // Automatic calibration (DeckFieldAuto): who listens for poses, its own element in the pane, and what it returned.
     let lineMode=false,linePose=null,guideDone=null;
     let mediaEpoch=0,mediaCapture=null,watchTake=null,watchOffer=null,watchOptIn=false,videoSaid='',videoSaving=false;
+    const autoNote=document.createElement('div');autoNote.className='fc-auto';autoNote.hidden=true;
     const poseFns=new Set();let autoBox=null,autoInst=null,autoShown=false;
     // A mirrored camera: frames with no tags try the picture turned back, and whichever reads tags is kept.
     let flipTry=false,blank=0;const flips=new Map();
@@ -272,7 +285,10 @@
     const fieldReady=()=>!!cameraNow()&&known()&&st.setup.fieldOk===true;
     const robotReady=()=>rid()!==null&&st.setup.robotSet===true;
     const cameraConnected=()=>st.cameraChoiceMade===true&&(st.source.kind==='sim'||(st.source.kind==='pi'?piState.on:!!stream&&!camErr));
-    const posed=()=>track.pose?{...track.pose,t:track.seenAt,seen:time()-track.seenAt<.6}:null;
+    const cameraBroken=()=>st.source.kind==='local'?camErr:st.source.kind==='pi'?piState.error:'';
+    // Why the camera cannot place the robot, in a sentence, or ''.
+    const cameraProblem=()=>!st.cameraChoiceMade?'':cameraBroken()||(st.source.kind==='pi'&&!piState.on&&!piState.busy?'The Raspberry Pi camera is not connected. Connect it in Camera setup.':NOTES[note]||'');
+    const posed=()=>track.pose&&!note?{...track.pose,t:track.seenAt,seen:time()-track.seenAt<.6}:null;
     const time=()=>performance.now()/1000;
 
     // Both pictures stay mounted as the student moves through setup.
@@ -396,8 +412,12 @@
     const flipNow=()=>st.source.mirrored!==flipTry;
     function post(bmp,at){const flip=flipNow();if(flip)bmp=unmirror(bmp);flips.set(seq+1,flip);worker.postMessage({seq:++seq,kind:'bitmap',bitmap:bmp,ids:ids(),at},[bmp]);}
     async function localFrame(now){
-      if(!video||!stream||video.readyState<2||video.currentTime===videoAt||!ensureWorker())return;
-      videoAt=video.currentTime;busy=true;sent=now;const at=time(),from=stream;
+      if(!video||!stream)return;
+      // A live stream's clock runs on when its camera hangs, so only a newly counted frame is a new picture.
+      const frames=video.getVideoPlaybackQuality().totalVideoFrames;
+      if(video.readyState<2||frames===videoAt){if(rec.miss(time())==='stopped')recorded();if(!camErr&&now-frameAt>FROZEN_MS){camErr=CAM_FROZEN;render();}return;}
+      frameAt=now;if(camErr){camErr='';render();}if(!ensureWorker())return;
+      videoAt=frames;busy=true;sent=now;const at=time(),from=stream;
       try{const bmp=await createImageBitmap(video);if(!active()||stream!==from){bmp.close();busy=false;return;}post(bmp,at);}catch{busy=false;}}
     // Whether this frame was read turned back, and what that says about the camera.
     function mirrorCheck(r){const flip=flips.get(r.seq);flips.delete(r.seq);if(flips.size>50)flips.clear();if(st.source.kind==='sim'||flip===undefined)return;
@@ -412,7 +432,14 @@
       if(finding){finding.frames.push(r.dets);finding.size={width:r.width,height:r.height};if(performance.now()>=finding.until&&finding.frames.length>=5)finishFind();}
       linePose=null;
       const cam=cameraNow();if(!cam||asking)return;
-      if(cam.width!==r.width||cam.height!==r.height){if(note!=='size'){note='size';renderSoon();}return;}if(note){note='';renderSoon();}
+      if(cam.width!==r.width||cam.height!==r.height){if(note!=='size'){note='size';renderSoon();}return;}if(note==='size'){note='';renderSoon();}
+      // A camera hung differently since Find the field: its corner tags land in the wrong place, and so would the robot. No pose is
+      // taken from the first such picture until the corners line up again; covered corners (null) say nothing either way.
+      if(st.source.kind!=='sim'){const off=cornersOff(cam,lay(),r.dets);
+        // One corner can line up in a camera turned about it, so it takes two to show the camera is back.
+        if(off>MOVED_IN)offSince||=at;else if(off!==null&&(!offSince||lay().corners.filter(c=>r.dets.some(d=>d.id===c.id)).length>1))offSince=0;
+        const moved=!!offSince&&at-offSince>=1;if(moved!==(note==='moved')){note=moved?'moved':'';referenceSaid='';renderSoon();}
+        if(offSince){if(rec.miss(at)==='stopped')recorded();return;}}
       if(rid()===null&&adopt(r.dets,cam))renderSoon();
       const L=lay(),d=rid()===null?null:r.dets.find(x=>x.id===L.robot.id);
       if(!d){if(rec.miss(at)==='stopped')recorded();return;}
@@ -448,23 +475,27 @@
         const ok=await o.native?.cameraAccess?.().catch(()=>'granted');if(ok&&ok!=='granted')throw Object.assign(Error(''),{name:'NotAllowedError'});
         const id=st.source.deviceId,s=await navigator.mediaDevices.getUserMedia({audio:false,video:{...(id?{deviceId:{exact:id}}:{}),width:{ideal:3840},height:{ideal:2160}}});
         if(st!==from||!active()||st.source.kind!=='local'){s.getTracks().forEach(t=>t.stop());return;}
-        stream=s;video.srcObject=s;video.hidden=false;canvas.hidden=true;$('[data-fc-nopic]').hidden=true;await video.play().catch(()=>{});
+        stream=s;frameAt=performance.now();s.getVideoTracks()[0]?.addEventListener('ended',()=>cameraEnded(s));video.srcObject=s;video.hidden=false;canvas.hidden=true;$('[data-fc-nopic]').hidden=true;await video.play().catch(()=>{});
         if(st!==from)return;
         const track_=s.getVideoTracks()[0],set=track_?.getSettings?.()||{};if(set.deviceId&&set.deviceId!==st.source.deviceId){st.source.deviceId=set.deviceId;st.source.label=track_.label||'';save();}
         await listDevices();kick();}
       catch(e){if(st!==from)return;
         const denied=e?.name==='NotAllowedError'||e?.name==='SecurityError';
         const blocked=o.native?.cameraPermissionHelp&&(denied||e?.name==='NotSupportedError');
-        camErr=blocked?'Check camera access for this site, then press Try again.'
+        camErr=blocked?CAM_ACCESS
         :denied?'Torque is not allowed to use the camera. On a Mac, turn on Torque in System Settings → Privacy & Security → Camera, then press Try again.'
-        :e?.name==='NotFoundError'||e?.name==='OverconstrainedError'?(st.source.deviceId?'That camera is not plugged in. Plug it in or pick another, then press Try again.':'Torque cannot find a camera on this computer. Plug one in, then press Try again.')
+        :e?.name==='NotFoundError'||e?.name==='OverconstrainedError'?(st.source.deviceId?CAM_GONE:'Torque cannot find a camera on this computer. Plug one in, then press Try again.')
         :e?.name==='NotReadableError'?'Another app is using this camera. Close it, then press Try again.':e?.name==='NotSupportedError'?'This window cannot use cameras.':`The camera did not start: ${e?.message||e}`;
         await listDevices();
         if(blocked&&st===from&&active()&&st.source.kind==='local')o.native.cameraPermissionHelp(()=>{
           if(st===from&&active()&&st.source.kind==='local'&&camErr)void startLocal();
         });}
       finally{camStarting=false;if(from!==st&&active()&&st.source.kind==='local')void startLocal();render();}}
+    // The webcam went away while it ran (its cable came out): say so, and let go of it so Try again can start it.
+    function cameraEnded(s){if(stream!==s)return;if(rec.manual)stopWatch(false);else if(rec.stop())recorded();
+      stopLocal();resetPicture();camErr=CAM_GONE;drawField();render();void listDevices().then(render);}
     function stopLocal(){if(stream){cancelCameraVideo();stream.getTracks().forEach(t=>t.stop());stream=null;}if(video){video.pause?.();video.srcObject=null;video.hidden=true;}}
+    function retryLocal(){camErr='';stopLocal();void startLocal();render();}
     async function listDevices(){try{devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput').map((d,i)=>({id:d.deviceId,label:d.label||`Camera ${i+1}`}));}catch{devices=[];}}
 
     // ---- a Raspberry Pi
@@ -480,7 +511,7 @@
     async function piResolution(key){const r=PI_RES[key],n=o.native;if(!r||!n?.piSettings||!st.source.pi)return;piSaid='';piState={...piState,busy:true};render();
       const from=st;try{await n.piSettings(st.source.pi,r);if(st!==from)return;piStop();resetPicture();await piConnect();}catch(e){if(st!==from)return;piState={...piState,busy:false};piSaid=`The Pi did not change: ${e?.message||e}`;render();}}
     async function piFrame(f){if(!f)return;const age=finite(f.receivedAt)?Date.now()-f.receivedAt:0,at=time()-Math.max(0,age)/1000;
-      if(!f.ended&&(age<0||age>400)){linePose=null;void o.native?.piAck?.();return;}if(f.ended){if(rec.manual)stopWatch(false);cancelCameraVideo();piState={on:false,busy:false,said:'',error:f.error||'The Pi stopped sending pictures.'};return render();}
+      if(!f.ended&&(age<0||age>400)){linePose=null;void o.native?.piAck?.();return;}if(f.ended){if(rec.manual)stopWatch(false);cancelCameraVideo();finding=null;piState={on:false,busy:false,said:'',error:f.error||'The Pi stopped sending pictures.'};return render();}
       if(!active()||st.source.kind!=='pi'){void o.native?.piAck?.();return;}
       const from=st;try{let bmp=await createImageBitmap(new Blob([f.bytes],{type:'image/jpeg'}));if(from!==st||!active()||st.source.kind!=='pi'){bmp.close();return;}if(flipNow())bmp=unmirror(bmp);
         if(canvas.width!==bmp.width||canvas.height!==bmp.height){canvas.width=bmp.width;canvas.height=bmp.height;}ctx.drawImage(bmp,0,0);canvas.hidden=false;$('[data-fc-nopic]').hidden=true;
@@ -491,7 +522,13 @@
     // ---- Find the field
     // ask: the team said a corner is wrong (No, fix it) and there are no frames from this session to ask with, so this find
     // goes straight to asking for red's left.
-    function startFind(ask=false){if(finding)return;delete st.demoReference;finding={until:performance.now()+FIND_MS,frames:[],size:null,ask};found=null;asking=null;render();drawField();kick();}
+    function startFind(ask=false){if(finding)return;
+      // With no camera running no picture will come: its page says why, with Try again.
+      if(!cameraConnected()&&!camStarting&&!piState.busy){setView('camera');drawField();return render();}
+      delete st.demoReference;const f=finding={until:performance.now()+FIND_MS,frames:[],size:null,ask};found=null;asking=null;render();drawField();kick();
+      const check=()=>{if(finding!==f)return;if(time()-lastAt<3)return void setTimeout(check,1000);
+        finding=null;found={ok:false,problems:['No picture came from the camera, so Torque could not look for the tags. Check that the camera is running, then press Find the field.']};render();};
+      setTimeout(check,FIND_MS+3000);}
     // Which tag is on which corner, kept; Field setup is to be checked again whenever that changes.
     function setCorners(c){const was=st.tags.corners;if(JSON.stringify([was.ids,was.turns])!==JSON.stringify([c.ids,c.turns]))st.setup.fieldOk=false;st.tags.corners={...(was.survey?{survey:was.survey}:{}),...c};}
     // Every role is found again whenever five or more tags are in view, or none is known yet; with fewer in view, the roles
@@ -524,7 +561,9 @@
       if(c.ok&&c.camera){const cam=c.camera,q=quality(cam,L,c.fieldErrIn);
         if(c.corners)setCorners({ids:c.corners.ids,turns:c.corners.turns,how:st.tags.corners.how||null});
         st.camera={cam:{width:cam.width,height:cam.height,f:cam.f,cx:cam.cx,cy:cam.cy,k1:cam.k1,k2:cam.k2,R:cam.R,t:cam.t,mirrored:!!cam.mirrored},source:sourceKey(st),at:new Date().toISOString(),fieldErrIn:c.fieldErrIn,rmsPx:c.rmsPx,within:q.within};
-        found.quality=q.text;found.small=sizesAfterFind(cam,lay());found.need=S().minPx(cam.width,cam.height);save();track={pose:null,seenAt:0,trail:[]};}
+        found.quality=q.text;found.small=sizesAfterFind(cam,lay());found.need=S().minPx(cam.width,cam.height);
+        // As settings() reads it back: a change on the next visit would drop the checked field mark.
+        st.setup.printed??=true;save();track={pose:null,seenAt:0,trail:[]};note='';offSince=0;}
       else if(c.tooSmall){found.small=c.tooSmall.tags.map(t=>({...t,robot:t.id===rid()}));found.need=c.tooSmall.needPx;}
       else if(!frames.some(d=>d.length))found.none=true;
       if(!c.ok&&!known())found.missing=missingWords(new Set(frames.flat().map(d=>d.id)));
@@ -607,7 +646,9 @@
       if(!st.cameraChoiceMade)return `${pageHeading('Camera setup')}<p>Choose the camera that can see your practice field, or open the simulated camera to try the setup.</p><div class="button-row fc-source-choices" role="group" aria-label="Camera source">${Object.entries({local:'This computer',pi:'Raspberry Pi',sim:'Simulated camera'}).map(([k,v])=>`<button type="button" class="secondary" data-fc-src="${k}" aria-pressed="false">${v}</button>`).join('')}</div>`;
       if(k==='sim')body=extra('sim','Simulated camera settings',`${field('fc-place','Where it hangs',seg('fc-place',{middle:'Above the middle',side:'Off to one side'},st.source.placement,'Where the camera hangs'))}
         ${field('fc-quality','Picture quality',seg('fc-quality',Object.fromEntries(Object.entries(QUALITY).map(([q,v])=>[q,v.name.split(' ')[0]])),st.source.quality,'How good the simulated camera is'))}`);
-      else if(k==='local'){const opts=devices.length?devices.map(d=>`<option value="${esc(d.id)}"${d.id===st.source.deviceId?' selected':''}>${esc(d.label)}</option>`).join(''):`<option value="">${esc(st.source.label||'Looking for cameras…')}</option>`;
+      else if(k==='local'){// The saved camera stays listed while it is unplugged, so picking the only other one is still a change.
+        const away=st.source.deviceId&&!devices.some(d=>d.id===st.source.deviceId)?`<option value="${esc(st.source.deviceId)}" selected>${esc(st.source.label||'Saved camera')}</option>`:'';
+        const opts=devices.length?away+devices.map(d=>`<option value="${esc(d.id)}"${d.id===st.source.deviceId?' selected':''}>${esc(d.label)}</option>`).join(''):`<option value="">${esc(st.source.label||'Looking for cameras…')}</option>`;
         body=`${field('fc-device','Camera',`<select id="fc-device" data-fc-device${devices.length?'':' disabled'}>${opts}</select>`)}${camErr?`<p class="notice bad">${esc(camErr)}</p><div class="button-row"><button type="button" class="primary" data-fc="retry">Try again</button></div>`:''}`;}
       else{const cur=piState.width?`${piState.width}x${piState.height}`:'',can=!!o.native?.piSettings&&piState.on;
         body=`<form class="fc-pi" data-fc-piform>${field('fc-pi','Pi address',`<input id="fc-pi" type="text" data-fc-pi value="${esc(st.source.pi)}" placeholder="raspberrypi.local" maxlength="120" autocomplete="off" spellcheck="false">`)}<div class="button-row"><button type="submit" class="${piState.on?'secondary':'primary'}"${piState.busy?' disabled':''}>${piState.busy?'Connecting…':piState.on?'Connect again':'Connect'}</button>${piState.on?'<button type="button" class="text-button" data-fc="pi-stop">Disconnect</button>':''}</div></form>
@@ -714,7 +755,9 @@
     // The element DeckFieldAuto draws in, made and handed over once, and put back in the pane each time the entry opens.
     function showAuto(){if(!autoBox){autoBox=document.createElement('div');autoBox.className='fc-auto';autoBox.dataset.fcAuto='';
         try{autoInst=globalThis.DeckFieldAuto.create({box:autoBox,field:api,mode:'camera'})||null;}catch(e){autoBox.innerHTML=`<p class="notice bad">Automatic calibration did not start: ${esc(e?.message||e)}</p>`;}}
-      if(autoBox.parentNode!==pane||pane.childNodes.length!==1){pane.replaceChildren(autoBox);}
+      // Beside its element, never in it: Stop there stays the same button when the camera's notice comes or goes.
+      const notice=problemNotice();if(autoNote.dataset.html!==notice){autoNote.innerHTML=autoNote.dataset.html=notice;autoNote.hidden=!notice;}
+      if(autoBox.parentNode!==pane||pane.childNodes.length!==2){pane.replaceChildren(autoNote,autoBox);}
       if(!autoShown){autoShown=true;try{autoInst?.shown?.(true);}catch{}}else try{autoInst?.refresh?.();}catch{}}
     function hideAuto(){if(autoShown){autoShown=false;try{autoInst?.shown?.(false);}catch{}}}
     function referencePane(inSetup=false){
@@ -763,7 +806,6 @@
         :`Run “${esc(plan.name||'the route')}” in Simulate → Run &amp; review first, so Torque has its plan to compare with.`;
       const list=compare?(compare.findings.length?`<ul class="fc-findings">${compare.findings.map(x=>`<li>${esc(x.text)}</li>`).join('')}</ul>`:compare.problems.length?compare.problems.map(p=>`<p class="notice warn">${esc(p)}</p>`).join(''):'<p class="hint">The robot drove the route as Simulate planned it.</p>'):'';
       return `${pageHeading('Watch')}<dl class="fc-readings">${r('x','X','in')}${r('y','Y','in')}${r('heading','Heading','°')}${r('speed','Speed','in/s')}${reference()?.registered(st,referenceKey())?r('elapsed','Recording time','s'):''}</dl>
-        ${note==='size'?'<p class="notice warn">The picture is a different size from when Torque found the field. Press Find the field again.</p>':''}
         ${o.saveCameraVideo&&st.source.kind!=='sim'?'<label class="check-row"><input type="checkbox" data-fc-video-optin'+(watchOptIn?' checked':'')+'>Include video from this camera</label>':''}
         <div class="button-row"><button type="button" class="secondary" data-fc="record">${rec.on?'Stop':'Start recording'}</button></div><p class="hint" role="status" data-fc-rec>${esc(recSaid)}</p>
         ${watchOffer?'<div class="button-row"><button type="button" class="secondary" data-fc="video-save"'+(videoSaving?' disabled':'')+'>Save camera video</button></div>':''}
@@ -773,6 +815,11 @@
         ${referencePane()}
         <h3 class="cal-group-title">Compared with the plan</h3><p class="hint">${what}</p>${plan.samples?'':'<div class="button-row"><button type="button" class="secondary" data-fc-go="run">Open Run &amp; review</button></div>'}
         ${list}${compare?'<p class="hint fc-legend"><i class="fc-key-plan"></i> Planned <i class="fc-key-run"></i> Driven</p>':''}`;}
+    // What is wrong with the camera, on every page but its own, with the button that puts it right.
+    function problemNotice(){const text=cameraProblem();if(!text)return '';
+      const fix=text===NOTES[note]?(view==='field'?'':'<button type="button" class="secondary" data-fc-go="field">Open Field and tag</button>')
+        :st.source.kind==='local'?'<button type="button" class="secondary" data-fc="retry">Try again</button>':'<button type="button" class="secondary" data-fc-go="camera">Open Camera setup</button>';
+      return `<p class="notice bad" role="status" data-fc-problem>${esc(text)}</p>${fix&&`<div class="button-row">${fix}</div>`}`;}
     let renderQueued=false,paneHtml='';const renderSoon=()=>{if(renderQueued)return;renderQueued=true;queueMicrotask(()=>{renderQueued=false;render();});};
     function render(){if(!shown)return;
       const changed=rail.dataset.page!==view;
@@ -786,7 +833,7 @@
       const content=view==='camera'?cameraPane():view==='setup'?setupPane():view==='field'?fieldPane():view==='robot'?robotPane():
         view==='reference'?setupReferencePane():view==='complete'?setupCompletePane():view==='auto'?autoPane():watchPane();
       const tagTools=view==='field'?'<div class="button-row"><button type="button" class="text-button" data-fc-view="setup">Tag printing and sizes</button></div>':'';
-      const html=content===null?null:content+tagTools+(guideDone?editSetup():'');
+      const html=content===null?null:(view==='camera'?'':problemNotice())+content+tagTools+(guideDone?editSetup():'');
       if(html===null){paneHtml='';showAuto();}
       else{hideAuto();
         // Typing is not interrupted: while a box in the pane has focus it is left as it is, and drawn again once focus leaves it.
@@ -814,7 +861,7 @@
         setView(t.dataset.fcEdit);drawField();return render();
       }
       if(t.dataset.fcFallback||t.dataset.fcView||t.dataset.fcGo){const v=t.dataset.fcFallback||t.dataset.fcView||t.dataset.fcGo;if(v==='run')return void o.toRun?.();const was=view;setView(v);if(was==='field'||v==='field'||was==='robot'||v==='robot')drawField();return render();}
-      if(t.dataset.fcSrc){if(st.cameraChoiceMade&&t.dataset.fcSrc===st.source.kind)return;switchSource(t.dataset.fcSrc);return;}
+      if(t.dataset.fcSrc){if(st.cameraChoiceMade&&t.dataset.fcSrc===st.source.kind){if(t.dataset.fcSrc==='local'&&camErr)retryLocal();return;}switchSource(t.dataset.fcSrc);return;}
       if(t.dataset.fcPlace){if(t.dataset.fcPlace===st.source.placement)return;st.source.placement=t.dataset.fcPlace;save();resetPicture();drawField();return render();}
       if(t.dataset.fcQuality){if(t.dataset.fcQuality===st.source.quality)return;st.source.quality=t.dataset.fcQuality;save();resetPicture();drawField();return render();}
       if(t.dataset.fcFit){if(t.dataset.fcFit===st.tags.fit)return;st.tags.fit=t.dataset.fcFit;return tagsChanged();}
@@ -835,13 +882,14 @@
       if(a==='field-yes'){if(!cameraNow()||!known())return;st.setup.fieldOk=true;save();advanceGuide();drawField();return render();}
       // No, fix it: the team presses red's left, on the frames of the last find, or on a new find's after a restart.
       if(a==='field-no'){if(!known())return;st.setup.fieldOk=false;save();
-        if(!lastFind)return startFind(true);
+        // Frames from before the camera moved would save its old place again, so those are not used.
+        if(!lastFind||offSince)return startFind(true);
         asking={frames:lastFind.frames,img:lastFind.img,corners:{ids:[...st.tags.corners.ids],turns:[...st.tags.corners.turns],known:false},why:'fix'};found={...found,asking:true};drawField();return render();}
       if(a==='robot-done'){if(rid()===null)return;st.setup.robotSet=true;save();advanceGuide();return render();}
       if(a==='unlock'){unlocked=true;return render();}
       if(a==='lock'){unlocked=false;st.tags.sizeMm=64;st.tags.fit='walls';st.tags.robot.yaw=0;return tagsChanged();}
       if(a==='make')return makeFiles(st.setup.kind==='one'?'one-colour':'two-colour');
-      if(a==='retry'){camErr='';stopLocal();void startLocal();return render();}
+      if(a==='retry')return retryLocal();
       if(a==='pi-stop'){piStop();piState={on:false,busy:false,said:'',error:''};resetPicture();return render();}
       if(a==='reference-check'||a==='reference-measure')return fieldReferenceAction(a);
       if(a==='record'){if(rec.on)stopWatch(true);else startWatch();return;}
@@ -881,7 +929,7 @@
     const active=()=>shown&&!(typeof document!=='undefined'&&document.hidden);
     function stopSources(){if(rec.manual)stopWatch(false);cancelCameraVideo();stopLocal();piStop();}
     function kick(){if(active()&&st.cameraChoiceMade&&!timer)timer=setTimeout(loop,0);}
-    function sync(){if(!active()){if(timer){clearTimeout(timer);timer=0;}ignoreThrough=seq;videoAt=-1;stopSources();referenceRun=null;simLast=0;if(finding){finding=null;}if(rec.on&&rec.stop())recorded();busy=false;return;}
+    function sync(){if(!active()){if(timer){clearTimeout(timer);timer=0;}ignoreThrough=seq;videoAt=-1;stopSources();if(camErr!==CAM_ACCESS)camErr='';referenceRun=null;simLast=0;if(finding){finding=null;}if(rec.on&&rec.stop())recorded();busy=false;return;}
       if(st.source.kind==='local'&&!(o.native?.cameraPermissionHelp&&camErr))void startLocal();if(!o.native?.manualPi&&st.source.kind==='pi'&&st.source.pi&&!piState.on&&!piState.busy&&!piState.error)void piConnect();kick();}
     if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{if(!shown)return;sync();render();});
     function lineFrame(){const cam=cameraNow();
@@ -919,7 +967,9 @@
     function setupProgress(){
       const demo=st.source.kind==='sim'&&st.cameraChoiceMade===true;
       const referenceChecked=demo?st.demoReference===demoKey()||st.demoReference==='saved-demo':reference()?.registered(st,referenceKey());
-      const todo=!st.cameraChoiceMade||!cameraNow()&&!cameraConnected()?['camera',1,'Choose a camera']
+      const todo=st.cameraChoiceMade&&cameraBroken()?['camera',1,'Check the camera']
+        :!st.cameraChoiceMade||!cameraNow()&&!cameraConnected()?['camera',1,'Choose a camera']
+        :note?['field',2,'Find the field again']
         :!fieldReady()?['field',2,'Check the field corners']
         :!robotReady()?['robot',3,'Check the roof tag']
         :!referenceChecked?['reference',4,demo?'Use the demo reference':'Check a measured field mark']:null;
@@ -953,12 +1003,12 @@
     function shownFn(on){on=!!on;if(on===shown)return;shown=on;if(!on)hideAuto();if(on){loadTagPic();laid='';st=settings(o.store.get());if(st.recording&&!compare){const run=unpack(st.recording.samples);if(run.length)compareNow(run);}piState={on:false,busy:false,said:'',error:''};drawField();render();}sync();}
     function syncTarget(){const next=o.store.key?.();if(next===target)return;
       hideAuto();stopSources();target=next;st=settings(o.store.get());rec=recorder();finding=lastFind=compare=null;
-      recSaid=makeSaid=piSaid=camErr='';simClock=simLast=0;laid='';resetPicture();
+      recSaid=makeSaid=piSaid=camErr='';simClock=simLast=offSince=0;laid='';resetPicture();
       if(shown){drawField();render();sync();}}
     return {shown:shownFn,syncTarget,setLineMode,lineFrame,linePose:()=>active()&&lineMode&&linePose&&time()-linePose.t<.35?linePose:null,
-      setupProgress,guideSetup,endGuide(){guideDone=null;},
+      cameraProblem,setupProgress,guideSetup,endGuide(){guideDone=null;},
       lineVideo:{available:()=>videoAvailable('line'),begin:()=>beginCameraVideo('line')},
       setupView(v){setView(v);drawField();render();},dimensions:dims,refresh(){if(!shown)return;drawField();render();},field:api,state:()=>({st,view,found,asking,track,compare,recording:rec.on})};}
 
-  return {create,tuningNav,settings,robotSize,layoutOf,simLayout,simShapes,tagPx,smallTags,sizeWords,noTagWords,sizesAfterFind,numberWords,robotWords,rolesWords,fit,quality,cameraWords,decimate,pack,unpack,simPose,recorder,sourceKey,SIM,QUALITY,SIM_ORDER,SIM_TURNS};
+  return {create,tuningNav,settings,robotSize,layoutOf,simLayout,simShapes,tagPx,smallTags,sizeWords,noTagWords,sizesAfterFind,cornersOff,numberWords,robotWords,rolesWords,fit,quality,cameraWords,decimate,pack,unpack,simPose,recorder,sourceKey,SIM,QUALITY,SIM_ORDER,SIM_TURNS};
 });

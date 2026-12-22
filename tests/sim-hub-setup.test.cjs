@@ -77,3 +77,12 @@ test('a Kiwi swerve’s absolute encoder is its steering’s: a second copy on t
   const fresh={...p,robot:robot({sensors:[]})},f=HS.plan(fresh,cfg);
   assert.deepEqual(f.sensors.map(s=>[s.name,s.for]).sort(),[['frontPodE','robot.steerFront'],['leftPodE','robot.steerBackLeft'],['rightPodE','robot.steerBackRight']]);
 });
+
+test('hubs a scan found go into a kept wiring: a planned hub takes the found one’s address with its ports, more are added, none is lost',()=>{
+  const portals=(...ex)=>[{serial:'(embedded)',modules:[{address:173,parent:true},...ex.map(address=>({address,parent:false}))],servoHubs:[]}];
+  const plan=W.setPort(W.setHub(null,'expansion',true,2),'robot.frontLeft','expansion:0','motor'),at=w=>[w.hubs.expansion?.address,w.hubs.expansion2?.address,w.devices['robot.frontLeft']?.hub];
+  assert.deepEqual(at(HS.scanHubs(plan,portals(2))),[2,undefined,'expansion']);
+  assert.deepEqual(at(HS.scanHubs(plan,portals(5))),[5,undefined,'expansion'],'the same hub, at its real address');
+  assert.deepEqual(at(HS.scanHubs(plan,portals(2,5))),[2,5,'expansion'],'a second one is added');
+  assert.deepEqual(at(HS.scanHubs(plan,portals())),[2,undefined,'expansion'],'one that did not answer stays planned');
+});

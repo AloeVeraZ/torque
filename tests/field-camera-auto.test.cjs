@@ -716,8 +716,9 @@ test('turn tuning with saved directions rides out a drop while the robot’s tar
   assert.equal(state.sent.includes('N\t'),true);assert.equal('dropped' in state.rows.rows.turn,false);
 });
 test('a request that failed over Wi-Fi is a drop like any other, so turn tuning carries on by itself',async()=>{
-  const {r,state}=await cutTurn('robot',{cut:{error:'Failed to fetch'}});
-  assert.ok(r.ok,r.text);assert.deepEqual(tunings(state.sent),['tune-auto 0.75','tune-auto 0.85']);
+  for(const error of ['Failed to fetch','The Wi-Fi link to the robot at 192.168.43.1 closed. Check that this computer is still on the robot’s Wi-Fi, then try again.']){
+    const {r,state}=await cutTurn('robot',{cut:{error}});
+    assert.ok(r.ok,r.text);assert.deepEqual(tunings(state.sent),['tune-auto 0.75','tune-auto 0.85']);}
 });
 test('a robot that comes back as another target is not turned again',async()=>{
   const {r,state}=await cutTurn('another');
@@ -767,8 +768,8 @@ test('a tuning carried on and cut before its first try still starts from the pow
 
 const CK=['imu-still','motor-encoder','wheel-map','directions','sample-moves','turn','encoder-speed'];
 // A Run All on the simulated robot, cut at the named row. body gets the pane, and a way to press Continue and wait it out.
-async function cutAll(at,body,{end={ended:'lost'},down=true,start={all:true,checks:CK},more={}}={}){
-  const imu=globalThis.DeckImuDriveCal,made=[],{state,box}=droppingHost({robotConnected:()=>state?.connected!==false,...more});let cut=at;
+async function cutAll(at,body,{end={ended:'lost'},down=true,start={all:true,checks:CK},more={},made:host}={}){
+  const imu=globalThis.DeckImuDriveCal,made=[],{state,box}=droppingHost({robotConnected:()=>state?.connected!==false,...more});let cut=at;host?.(state);
   globalThis.DeckImuDriveCal=onSimRobot(state,made,id=>{if(id===cut){cut=null;if(down===true)state.connected=false;state.end(end);
     // The link is heard to be gone a moment after Torque Debug is heard to end.
     if(down==='after')setTimeout(()=>{state.connected=false;},300);}});
@@ -901,6 +902,98 @@ test('a Run All that ran only what needs no movement offers no Continue over an 
   try{pane.shown(true);state.press('start');for(let i=0;i<500&&!made.length;i++)await new Promise(r=>setTimeout(r,10));await done(pane);
     assert.equal(state.rows.rows.checks.dropped,'one');state.connected=true;pane.refresh();assert.equal(h.box.innerHTML.includes('data-fca-dropped'),false);
   }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+});
+
+// Run All while only moving is held (a motor at its current limit), as the page's own Run All starts it.
+const heldAll={all:true,held:true,checks:['imu-still']};
+const settled=()=>{const s={kept:null,at:{setup:1}};s.more={savedChassis:()=>s.kept,records:{snapshot:()=>structuredClone(s.at),write:()=>{s.kept={byGeneral:{source:'control-hub'}};},restore:()=>{s.kept=null;s.restored=true;}}};return s;};
+const rowStates=h=>Object.fromEntries(Object.entries(h.state.rows.rows).map(([id,r])=>[id,r.state]));
+test('Run All while moving is held keeps every earlier result, and never passes Results by itself',async()=>{
+  const s=settled();
+  await cutAll('never',async h=>{
+    const was=rowStates(h);assert.equal(was.results,'done',h.state.rows.rows.results.issue);assert.equal(was.turn,'done');
+    await h.pane().start(heldAll);assert.deepEqual(rowStates(h),was);
+    assert.match(h.box.innerHTML,/<li data-phase="turn" data-state="done"/);h.reload();assert.match(h.box.innerHTML,/<li data-phase="results" data-state="done"/);
+  },{more:s.more});
+  await cutAll('never',async h=>{
+    assert.deepEqual(rowStates(h),{checks:'done',results:'todo'},'a robot never tuned');
+    h.reload();assert.match(h.box.innerHTML,/<li data-phase="results" data-state="todo"/);assert.doesNotMatch(h.box.innerHTML,/interrupted/);
+  },{start:heldAll,more:settled().more});
+});
+test('checks run one at a time leave Results not done until the settings are saved, and nothing says interrupted after a reload',async()=>{
+  await cutAll('never',async h=>{
+    assert.equal(h.state.rows.rows.results.state,'todo');h.reload();assert.doesNotMatch(h.box.innerHTML,/interrupted/);
+    for(const c of CK.slice(1)){await h.pane().start(single(c));await done(h.pane());}
+    const said=/<li data-phase="results" data-state="todo"[^>]*>.*?<small>The checks passed, but the settings are not saved yet\. Press Run All to save them\.<\/small>/;
+    assert.match(h.box.innerHTML,said);h.reload();assert.match(h.box.innerHTML,said);
+  },{start:single('imu-still'),more:settled().more});
+  await cutAll('never',async h=>{await h.pane().start(single('encoder-speed'));await done(h.pane());assert.equal(h.state.rows.rows.results.state,'done','one check again after a whole Run All');},{more:settled().more});
+});
+test('Results passes only on the last whole tuning’s settings, not on those of an earlier one',async()=>{
+  const s=settled(),old={byGeneral:{source:'control-hub',at:'old'}};s.kept=old;
+  const state=h=>h.state.rows.rows.results.state,run=async(h,check)=>{await h.pane().start(single(check));await done(h.pane());};
+  // Cut by a person's Stop in turn tuning, then the rest one at a time.
+  let host;const imu=globalThis.DeckImuDriveCal,{state:st,box}=droppingHost(s.more);let cut=true;
+  globalThis.DeckImuDriveCal=onSimRobot(st,[],id=>{if(id==='turn'&&cut){cut=false;st.press('stop');}});
+  let pane=A.create({box,mode:'imu'});host={state:st,pane:()=>pane};
+  const unsaved=/<li data-phase="results" data-state="todo"[^>]*>.*?<small>The checks passed, but the settings are not saved yet\./;
+  try{
+    pane.shown(true);await pane.start({all:true,checks:CK});await done(pane);
+    pane.shown(false);pane=A.create({box,mode:'imu'});pane.shown(true);
+    for(const c of ['turn','encoder-speed'])await run(host,c);
+    assert.equal(s.kept,old);assert.match(box.innerHTML,unsaved);
+    pane.shown(false);pane=A.create({box,mode:'imu'});pane.shown(true);assert.match(box.innerHTML,unsaved,'after a reload too');
+    await pane.start({all:true,checks:CK});await done(pane);assert.equal(state(host),'done');
+    await run(host,'imu-still');assert.equal(state(host),'done','one check again after its settings were saved');
+    // Undo puts the earlier tuning's settings back.
+    await pane.start({all:true,checks:CK});await done(pane);s.more.records.restore=()=>{s.kept=old;};st.press('undo');assert.equal(s.kept,old);
+    await run(host,'imu-still');assert.match(box.innerHTML,unsaved);
+  }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+});
+test('a held Run All whose own check fails takes Results back, and a pass brings it back',async()=>{
+  await cutAll('never',async h=>{
+    const real=globalThis.DeckImuDriveCal,results=()=>h.state.rows.rows.results.state;
+    for(const again of [heldAll,single('imu-still')]){
+      globalThis.DeckImuDriveCal={...real,createRun:o=>({stop(){},go:async()=>{o.phase('checks');await o.onCheckComplete('imu-still',{status:'failed',text:'The IMU drifts.'});
+        return {ok:false,general:true,partial:true,checks:o.checks,checkResults:{'imu-still':'failed'},text:'The IMU drifts.'};}})};
+      await h.pane().start(heldAll);await done(h.pane());assert.equal(h.state.rows.rows.checks.state,'failed');assert.equal(results(),'failed');
+      for(const reload of [false,true]){if(reload)h.reload();assert.match(h.box.innerHTML,/<li data-phase="results" data-state="failed" title="Review IMU at rest\."/);}
+      globalThis.DeckImuDriveCal=real;await h.pane().start(again);await done(h.pane());assert.equal(results(),'done');
+    }
+  },{more:settled().more});
+});
+test('Undo still works after The front is the other end, and still refuses over a Setup edit',async()=>{
+  for(const edit of [false,true]){const s=settled(),write=s.more.records.write;s.more.records.write=()=>{write();s.at.turned=(s.at.turned||0)+1;};
+    await cutAll('never',async h=>{if(edit)s.at.setup=2;h.state.press('wheel-other-end');assert.equal(s.at.turned,2,'saved over the first');
+      h.state.press('undo');assert.equal(s.restored,edit?undefined:true);},{more:s.more});}
+});
+test('Undo takes Results back, and is refused once Setup changed after the tuning',async()=>{
+  const s=settled();
+  await cutAll('never',async h=>{h.state.press('undo');assert.equal(s.restored,true);
+    assert.equal(h.state.rows.rows.results.state,'todo');assert.equal(h.state.rows.rows.turn.state,'done');
+    assert.match(h.box.innerHTML,/The changes were undone\./);assert.match(h.box.innerHTML,/<small>The tuning was undone, so its settings are not saved\. Press Run All to save them\.<\/small>/);
+  },{more:s.more});
+  // Cut in the floor checks, after the settings were written: Continue Run All would never write them again.
+  const f=settled();let h=null;
+  await cutAll('never',async x=>{h=x;h.state.connected=true;h.pane().refresh();
+    assert.equal(h.state.writes.length,0);assert.ok(f.kept);assert.ok(h.box.innerHTML.includes('data-fca-dropped'));
+    h.state.press('undo');
+    for(const again of [false,true]){if(again)h.reload();assert.equal(h.box.innerHTML.includes('data-fca-dropped'),false);
+      assert.match(h.box.innerHTML,/<li data-phase="results" data-state="todo"[^>]*>.*?<small>The tuning was undone/);}
+  },{start:{all:true,checks:CK,tests:['power']},more:{...f.more,checkReadiness:()=>({}),diagnostics:()=>({blocked:{},devices:[],localizer:[],tests:['power']}),
+    runHardwareTest:async()=>{f.cut();return {outcome:'aborted',lines:['Lost.']};}},made:s=>{f.cut=()=>{s.connected=false;s.end({ended:'lost'});};}});
+  const e=settled();
+  await cutAll('never',async h=>{e.at.setup=2;h.state.press('undo');assert.equal(e.restored,undefined);assert.equal(h.state.rows.rows.results.state,'done');
+    assert.match(h.box.innerHTML,/Setup or calibration changed after this tuning, so Torque cannot undo it without losing those changes\./);assert.doesNotMatch(h.box.innerHTML,/data-fca="undo"/);
+  },{more:e.more});
+});
+test('a tab that cannot save says Torque’s own reason: before the run when it knows, else at the check',async()=>{
+  const why='Another Torque tab changed the robots saved in this browser. Reload this tab to see them.';let n=0,freed=0;const synced=[];
+  await cutAll('never',async h=>{assert.equal(h.pane().state().result,null,'no run');assert.deepEqual(h.state.sent,[]);assert.equal(freed,1);assert.ok(h.box.innerHTML.includes(why));
+    assert.deepEqual(synced,[],'the copy on the hub keeps its rows');},
+    {more:{startUse:()=>()=>{freed++;},saveProgress:async(_record,_target,ids=[])=>{synced.push(...ids);return false;},saveProblem:()=>why}});
+  await cutAll('never',async h=>{const text=h.pane().state().result.text;assert.ok(text.includes(why),text);assert.doesNotMatch(text,/disk space/);},
+    {more:{saveProgress:async()=>false,saveProblem:()=>n++?why:''}});
 });
 
 const kinds=commands=>commands.map(x=>x.split('\t').slice(0,2).join(' '));

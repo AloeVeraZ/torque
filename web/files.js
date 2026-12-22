@@ -476,8 +476,15 @@
       case 'project-save': {
         const text = data?.text ?? data;
         if (typeof text !== 'string' || text.length > maxProject) throw Error('Project is too large to save.');
-        return save('deck-simulation.json', text, handle => bind(data.setupId, handle));
+        return save(safeName(data.name,'Torque robot') + '.json', text, handle => bind(data.setupId, handle));
       }
+      // The robot moved to another setup (ui/simulation.js refreshStarter): its linked file goes with it.
+      case 'project-move': return enqueue(async () => {
+        const entry = await get('project:' + data.from);
+        if (!entry) return;
+        await put('project:' + data.to, entry);
+        await remove('project:' + data.from);
+      });
       case 'project-bind': return enqueue(async () => {
         const entry = opened.get(data.openToken);
         opened.delete(data.openToken);
@@ -538,7 +545,8 @@
     async simFile(action,data){
       try{return await simFile(action,data);}
       catch(error){
-        window.TorqueAccessHelp?.(error);
+        // Calibrate writes checkpoints by itself while the robot moves, and a dialog would cover Stop. Its own notice says what failed.
+        if(action!=='project-checkpoint')window.TorqueAccessHelp?.(error);
         throw error;
       }
     },

@@ -16,7 +16,7 @@ const permission={mode:'readwrite'};
 const switching='torque-pick-another-folder';
 const supported=typeof window.showDirectoryPicker==='function';
 const title=$('#web-title'),note=$('#web-note');
-let current=null, lastState, db, projectFailure=null, initialProject=null, shownError=null;
+let current=null, lastState, db, projectFailure=null, initialProject=null;
 async function remembered(value){
   db??=new Promise((resolve,reject)=>{
     const request=indexedDB.open('torque-folders',1);
@@ -74,13 +74,18 @@ function display(state=lastState){
     $('#web-save-original').hidden=!damaged;
   }
   if(state?.error){
-    alert.querySelector('p').textContent=message(state.error);
+    // Another tab's save stops this one until it reloads: trying again can never work.
+    const stuck=state.error.name==='TorqueFolderChanged',all=stuck&&!!current?.otherEdits;
+    alert.querySelector('p').textContent=state.error.name==='NotFoundError'?'Torque.json or the robot folder is missing. Reconnect the drive or put Torque.json back, then press Try again.':
+      message(state.error)+(all?' Download changes keeps every robot in this tab in one file.':'');
+    $('#web-save-copy').textContent=stuck?'Save file…':'Download changes';
+    $('#web-save-retry').textContent=stuck?'Reload':'Try again';
+    $('#web-save-original').hidden=!all;
+    $('#web-save-original').textContent='Download changes';
     const toast=$('#toast');
     if(toast?.textContent==='Robot address saved on this device.')toast.hidden=true;
   }
-  const error=state?.error||projectFailure?.error;
-  if(error&&shownError!==error.name)accessHelp(error,{folder:!!state?.error,retry:()=>$('#web-save-retry').click()});
-  shownError=error?.name;
+  // No dialog here: a save can fail by itself while the robot moves, and a dialog would cover Stop.
   const sim=$('#sim-saved');
   if(sim&&state&&sim.dataset.folder!==undefined)sim.textContent=status+' · '+state.name;
 }
@@ -330,9 +335,11 @@ function mount(){
       location.reload();
     }catch(e){if(!lastState?.error)window.toast?.(message(e));}
   };
-  $('#web-save-copy').onclick=()=>current?downloadCopy(current.snapshot(true),'Torque recovery.json'):$('#sim-save').click();
-  $('#web-save-original').onclick=()=>downloadCopy(projectFailure.original,'Torque original.json');
+  const stuck=()=>lastState?.error?.name==='TorqueFolderChanged',downloadAll=()=>downloadCopy(current.snapshot(true),'Torque recovery.json');
+  $('#web-save-copy').onclick=()=>current&&!stuck()?downloadAll():$('#sim-save').click();
+  $('#web-save-original').onclick=()=>current?downloadAll():downloadCopy(projectFailure.original,'Torque original.json');
   $('#web-save-retry').onclick=async()=>{
+    if(stuck())return location.reload();
     if(projectFailure?.error.name==='TorqueOtherTab'){window.TorqueReloading=true;return location.reload();}
     if(!current)return projectFailure?.retry();
     try{

@@ -114,7 +114,7 @@ webTest('USB blocked for the site, and a browser without USB',async()=>{
   assert.match((await (await world({usb:false})).hub.read(none)).noUsb,/Google Chrome or Microsoft Edge/);
 });
 test('Drive\'s Driver Station passes both presses on, and the words it waits with',async()=>{
-  const source=fs.readFileSync(path.join(__dirname,'../web/station.js'),'utf8').replace("import Wire from '../ui/ftc/robot-wire.js';",'const Wire={};');
+  const source=fs.readFileSync(path.join(__dirname,'../web/station.js'),'utf8').replace("import Wire from '../ui/ftc/robot-wire.js';",'const Wire={rcInfo:async()=>null};');
   const frameWindow={},doc={addEventListener(){},createElement:()=>({setAttribute(){},addEventListener(){},contentWindow:frameWindow})};globalThis.document=doc;globalThis.window={addEventListener(){}};
   const {station}=await import('data:text/javascript,'+encodeURIComponent(source)),asked=[],driverHub={read:async n=>{asked.push('read');n('wait');return {found:false};},choose:async()=>{asked.push('choose');return {found:true};}};
   const s=station({driverHub,render(){},mount:()=>({append(){}})});await s.open({kind:'wifi',host:'10.0.0.5',id:'w',robocol:async()=>({onPacket(){},onClose(){},async close(){}})},{name:'R',url:'http://10.0.0.5/'});

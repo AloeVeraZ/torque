@@ -50,13 +50,19 @@ function programmer(isAxon) {
   }
   function disconnect(lost = false) {
     generation++;
-    halt();
     const old = service;
+    // Read before halt() and before the old service clears them: lost while it moved the servo, or before it ever answered.
+    const moving = lost && motionApproved && ['test','drive','identify'].includes(old.busy?.kind);
+    const silent = lost && isAxon && old !== idle && !old.programmer.ready;
+    halt();
     service = idle;
     // Request another device from the click handler, but finish releasing this
     // handle before opening the next one (which may be the very same device).
     if (old !== idle) closing = old.dispose().finally(() => old.transport.link.close());
-    idle.programmer.error = lost ? 'The USB connection ended. Check the cable and press Connect programmer to try again.' : null;
+    idle.programmer.handshakeFailed = silent;
+    idle.programmer.error = !lost || silent ? null : moving ?
+      'The programmer disconnected while the servo moved. The servo may have pulled more current than the USB port gives. Press Connect programmer, then try a smaller move or a powered USB hub.' :
+      'The USB connection ended. Check the cable and press Connect programmer to try again.';
     publish(idle.state());
     return closing;
   }
@@ -104,7 +110,8 @@ function programmer(isAxon) {
   function confirm(message) {
     if (document.hidden || connecting || service === idle || !service.prog) throw Error('Connect the programmer first.');
     if (service.busy) throw Error('Wait for the programmer to finish first.');
-    if (!window.confirm(message)) throw Error('Cancelled. No changes were sent.');
+    // The programmer pages show an AbortError as a choice, not as a problem.
+    if (!window.confirm(message)) throw Object.assign(Error('Cancelled. No changes were sent.'), {name:'AbortError'});
   }
   async function transfer(operation){
     try{return await operation();}

@@ -39,7 +39,7 @@
   const fields={
     checks:['still','axis'], wheels:['motors','roles','comp','notes','axis','encoderRoles'], corners:['wheelMap','names','roles','appliedWheelPlan'],
     hub:['hub','axis','directions','roles','signs','summary'], moves:['straight'], turn:['turn','turnProgress'], xy:['motion','comp','motors'],
-    devices:['odometry'],odometry:['odometry'],results:['health']
+    devices:['odometry'],odometry:['odometry'],results:['health','unsaved']
   };
   // A row carries its own measured inputs. Never store the project's undo token, a live link, or a motor command here.
   function readings(id,run={}){

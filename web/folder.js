@@ -5,7 +5,8 @@ export const FILE='Torque.json';
 export const PROJECT='deck-simulation-project-v2', OLD='deck-simulation-project-v1', LIBRARY='torque-web:robots';
 export const KEYS=[PROJECT,OLD,LIBRARY,'deck-simulation-start-v1','torque-debug-devices','torque-debug-checks',
   'torque-debug-sensing','torque-debug-found','torque-camera','torque-cad-sensors-found'];
-const MAX=32*1024*1024, MAX_CAD=150*1024*1024;
+const DEMO='preset:startermecanum';
+const MAX=32*1024*1024,MAX_CAD=150*1024*1024;
 const MODEL=/^[0-9a-f]{32}\.glb$/;
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const error=()=>Error('Torque.json is incomplete or has an unsupported format. Choose another folder or restore a saved copy.');
@@ -31,7 +32,7 @@ function modelNames(project){
     // The website replaces only the reserved demo on startup. Missing files
     // belonging to an obsolete demo must not lock out a student's library.
     for(const {id,data:p} of [{id:project.setupId,data:project},...project.setups]){
-      if(id==='preset:startermecanum')continue;
+      if(id===DEMO)continue;
       if(!p.model)continue;
       if(typeof p.model.id!=='string'||!MODEL.test(p.model.id))throw error();
       names.add(p.model.id);
@@ -211,7 +212,7 @@ async function inspectRecovery(dir){
 }
 
 export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}){
-  let expected,handle,id,kit,values,folders=[],archiving=false;
+  let expected,handle,id,kit,values,folders=[],archiving=false,lostModel=null;
   const checked=new Set();
   await withLock(async()=>{
     handle=await optional(dir,FILE);
@@ -220,6 +221,10 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
       ({id,kit,values,folders}=unpack(expected));
       // Verify only referenced files. Never enumerate an arbitrary directory.
       await validateAssets(dir,values,kit,checked);
+      // The demo's own CAD may be gone (modelNames): ui/simulation.js refreshStarter must know before it keeps a changed demo.
+      const p=JSON.parse(values.get(PROJECT)||'null'),demo=p?.setupId===DEMO?p:p?.setups.find(s=>s.id===DEMO)?.data;
+      // A browser error (a drive that is busy) does not mean the file is gone.
+      if(demo?.model)await readModel(dir,demo.model.id).catch(e=>{if(e.name==='Error')lostModel=demo.model.id;});
       return;
     }
     if(create&&await optional(dir,'Robot.json'))throw Error('This folder contains one robot. Choose its parent folder or use Setup → Open file… to import Robot.json.');
@@ -260,7 +265,10 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
   function report(){onState({name:dir.name,dirty:changed!==saved,error:failed});}
   async function verify(){
     const current=await optional(dir,FILE);
-    if(!current||!await handle.isSameEntry(current)||await textOf(current)!==expected)throw conflict();
+    // A folder on a drive that was unplugged comes back, so a retry can still save. One that changed never matches again.
+    if(!current)throw new DOMException('Torque.json is missing.','NotFoundError');
+    if(!await handle.isSameEntry(current)||await textOf(current)!==expected)
+      throw Object.assign(Error('Another Torque tab or program changed this robot folder, so this tab stopped saving. Use Save file… to keep the robot you are editing, then reload.'),{name:'TorqueFolderChanged'});
   }
   function flush(){
     if(running)return running;
@@ -318,7 +326,13 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
     }
   };
   report();
-  return {id,dir,storage,snapshot,flush,get dirty(){return saved!==changed;},
+  return {id,dir,lostModel,storage,snapshot,flush,get dirty(){return saved!==changed;},
+    // Whether this tab holds changes that Save file…, which keeps only the open robot, would leave out.
+    get otherEdits(){
+      const was=JSON.parse(expected),now=JSON.parse(values.get(PROJECT)||'null'),same=new Set((was.project?.setups||[]).map(s=>JSON.stringify(s)));
+      return JSON.stringify(was.robots)!==JSON.stringify(JSON.parse(values.get(LIBRARY)))||
+        (now?.setups||[]).some(s=>s.id!==now.setupId&&!same.has(JSON.stringify(s)));
+    },
     nameProblem:copies.problem,refreshNames:copies.refreshNames,
     async archive(callback){
       await flush();

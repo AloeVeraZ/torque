@@ -24,7 +24,7 @@
 // so the Driver Station's User 1 and User 2 are the ones Settings → Controllers picked. Keep the two alike. Only on the website:
 // (a) a swallowed controller key also goes to api.controllerKey, as the page around the frame never sees keys pressed in it, and blur
 // and visibilitychange let go of every key; (b) a config over 500 ms old means that page stopped polling, so there are no gamepads;
-// (c) if anything here throws, navigator.getGamepads stays the browser's own and Drive works as before.
+// (c) if anything here throws, navigator.getGamepads stays the browser's own and Drive works as before; (d) Cmd lets go of every key.
 function pads(api,own){
   const rest={count:1,slots:[null,null],pads:[null,null],paused:true,keyboardKeys:[]};
   const fresh=()=>{try{const next=own(api.controllerInput());if(next&&typeof next==='object')config=next;}catch{}return config;};
@@ -54,6 +54,8 @@ function pads(api,own){
     window.__deckControllerInput=Object.freeze({state:fresh,onState:fn=>{listeners.add(fn);return()=>listeners.delete(fn);}});
     for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
       const code=event.code||(/^[a-z]$/i.test(event.key||'')?'Key'+event.key.toUpperCase():/^[0-9]$/.test(event.key||'')?'Digit'+event.key:({' ':'Space',Shift:'ShiftLeft','`':'Backquote'}[event.key]||event.key));
+      // macOS sends no key-up for a key let go while Cmd is down, so Cmd lets go of them all: a held W would drive on.
+      if(event.key==='Meta'&&type==='keydown'){release();return;}
       if(!done||!config.keyboardKeys?.includes(code))return;
       const pass=()=>{try{api.controllerKey({type,code,key:event.key,ctrl:event.ctrlKey,meta:event.metaKey,alt:event.altKey,repeat:event.repeat});}catch{}};
       // A key coming up can only let go, so it is passed on even where it is not swallowed.

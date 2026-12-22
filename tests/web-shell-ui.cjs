@@ -52,7 +52,15 @@ fs.mkdirSync(results,{recursive:true});
     await click('#touch-keyboard [aria-label=a]');await click('#touch-keyboard [aria-label=Done]');
     assert.equal(await p.inputValue('#robot-url'),'a');
     await click('#robot-kind-other');await p.fill('#robot-url','');await click('#open-robot');await visible('#robot-form-error');
-    await click('#cancel-robot-edit');await menu('menu-keyboard');await click('#menu-settings');
+    await click('#cancel-robot-edit');
+    // The Virtual keyboard in a number box: a point and a minus sign stay while the number is half typed, and Done tells the page once.
+    await click('#simulate-tab');await click('#sim-tab-run');await p.getByRole('button',{name:'TeleOp',exact:true}).click();await p.getByText('TeleOp period').click();
+    const seconds=p.locator('#sim-teleop-seconds'),press=async(...names)=>{for(const name of names)await p.locator('#touch-keyboard').getByRole('button',{name,exact:true}).click();};
+    await seconds.evaluate(box=>{window.told=[];box.addEventListener('change',()=>window.told.push(box.value));});await seconds.click();
+    await press('Backspace','Backspace','Backspace','Backspace','Symbols','-','ABC','5');assert.equal(await seconds.inputValue(),'-5');
+    await press('Backspace','Backspace','1','2','.','5');assert.equal(await seconds.inputValue(),'12.5');
+    await press('Done');assert.deepEqual(await p.evaluate(()=>window.told),['12.5']);await click('#drive-tab');
+    await menu('menu-keyboard');await click('#menu-settings');
     await settings('appearance');await click('#mode-pick [data-mode=dark]');
     await click('#colours-app [data-id=purple]');await click('#themes-app [data-id=dev]');
     await click('#themes-app [data-id=torque]');await click('#colours-app [data-id=add]');

@@ -7,7 +7,7 @@ const FILE='Robot.json';
 const isDemo=s=>s.id===STARTER;
 const validName=s=>isDemo(s)&&s.name===STARTER_NAME||!nameProblem(s.name);
 const collision=name=>`“${name}” is already in this folder. Choose a different robot name.`;
-const external=name=>Error(`The copy of “${name}” on disk has changed. Keep that copy safe and reopen it with Open file… before saving again.`);
+const external=name=>Error(`The file “${name}/Robot.json” was changed outside Torque. Move it out of the “${name}” folder, then press Try again. To use that copy too, open it with Setup → Open file….`);
 const hashOk=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 
 export function checkFolders(list){
@@ -46,7 +46,7 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
   await refreshNames();
   function problem(name,id){
     const key=nameKey(name),prev=last.get(id);
-    if(names.has(key)&&(!prev||prev.name!==name))return collision(name);
+    if(names.has(key)&&(!prev||nameKey(prev.name)!==key))return collision(name);
     return '';
   }
   async function verifyFile(handle,row,alternate){
@@ -121,7 +121,8 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
       // representation, never claim an existing unowned directory.
       const target=recovering&&desired.get(id);
       if(recovering&&!target)continue;
-      let name=target?target.name:old?.label===label?old.name:label;
+      // A change of capitals alone keeps the folder: Windows and macOS see the same name.
+      let name=target?target.name:old&&(old.label===label||nameKey(old.name)===nameKey(label))?old.name:label;
       if(!target&&(!old||name!==old.name)){
         const invalid=!validName({id,name});
         const base=invalid?'Robot':name;

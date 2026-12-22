@@ -44,8 +44,16 @@ fs.mkdirSync(results,{recursive:true});
     await p.setInputFiles('#bug-file',['a','b','c','d'].map(n=>file(n+'.png')));await until('up to 3 pictures');await p.locator('#bug-images img').nth(2).waitFor();
     assert.equal(await count(),3);assert.equal(await p.locator('#bug-add').isDisabled(),true);
     await p.locator('#bug-images button').first().click();assert.equal(await p.locator('#bug-status').textContent(),'','“Remove one to add another” goes once one is removed');
-    await again();await p.setInputFiles('#bug-file',[file('big.png',Buffer.alloc(3*1024*1024+1)),file('small.png')]);await p.locator('#bug-images img').waitFor();
-    assert.equal(await count(),1);assert.match(await says(),/big\.png is over 3 MB\. Choose a smaller picture\./);await again();
+    // Backing out of the picture picker closes only the picker, and Cancel and Escape keep what was typed for the next time.
+    const draft=()=>p.evaluate(()=>[document.querySelector('#bug-title').value,document.querySelector('#bug-body').value]),empty=async()=>{while(await count())await p.locator('#bug-images button').first().click();};
+    await p.fill('#bug-title','Half');await p.fill('#bug-body','A long story');
+    await p.evaluate(()=>document.querySelector('#bug-file').dispatchEvent(new Event('cancel',{bubbles:true})));
+    assert.equal(await p.locator('#bug-dialog').evaluate(d=>d.open),true);
+    await again();assert.deepEqual([...await draft(),await count()],['Half','A long story',2],'after Cancel');
+    await p.keyboard.press('Escape');await p.locator('#bug-dialog').waitFor({state:'hidden'});await click('#more');await click('#bug-quick');
+    assert.deepEqual([...await draft(),await count()],['Half','A long story',2],'after Escape');
+    await empty();await p.setInputFiles('#bug-file',[file('big.png',Buffer.alloc(3*1024*1024+1)),file('small.png')]);await p.locator('#bug-images img').waitFor();
+    assert.equal(await count(),1);assert.match(await says(),/big\.png is over 3 MB\. Choose a smaller picture\./);await empty();
     // Tab goes along the buttons as they are drawn.
     await p.locator('#bug-browser').focus();await p.keyboard.press('Tab');await p.keyboard.press('Tab');assert.equal(await p.evaluate(()=>document.activeElement.id),'bug-send');
     await p.fill('#bug-title','Stops & starts');await p.fill('#bug-body','100% of the time #1');
@@ -62,13 +70,18 @@ fs.mkdirSync(results,{recursive:true});
 
     const long='A long story. '.repeat(700).trim();
     await p.fill('#bug-body',long);await click('#bug-send');await until('too long to fit');await look('cut','notice warn');
+    // Its end is only here, so it stays until it is saved.
+    await again();assert.equal((await draft())[1],long);
     assert.equal((await saved()).body,long);
 
-    await p.evaluate(()=>{window.blocked=true;});await click('#bug-send');await until('blocked the new tab');await look('blocked','notice bad');
+    // Changed since it was saved, and the new tab blocked: nothing was sent, so it stays.
+    await p.fill('#bug-body',long+' More.');await p.evaluate(()=>{window.blocked=true;});await click('#bug-send');await until('blocked the new tab');await look('blocked','notice bad');
+    await again();assert.deepEqual([...await draft(),await count()],['Stops & starts',long+' More.',1]);
     const report=await saved();assert.equal(report.title,'Stops & starts');assert.equal(report.images.length,1);assert.match(report.about,/^Torque /);
-    // Closed and opened again, the dialog starts clean.
-    await click('#bug-cancel');await click('#more');await click('#bug-quick');
-    assert.equal(await shown(),true);assert.equal(await says(),'');assert.equal(await count(),0);
+    // Saved, then closed and opened again, the dialog starts clean. So it does once the report is open on GitHub.
+    await again();assert.equal(await shown(),true);assert.equal(await says(),'');assert.deepEqual([...await draft(),await count()],['','',0]);
+    await p.fill('#bug-title','Short');await p.fill('#bug-body','One line');await p.evaluate(()=>{window.blocked=false;});await click('#bug-send');await until('open in a new tab');
+    await again();assert.deepEqual(await draft(),['','']);
     assert.deepEqual(errors,[]);console.log('Web bug report passed');
   }catch(e){
     await p?.screenshot({path:path.join(results,'failure.png')}).catch(()=>{});

@@ -57,7 +57,7 @@ window.DeckSwyft=(()=>{
     if(!api)return {tone:'warn',main:'Programming SWYFT servos needs the installed app',sub:'This is a preview of SWYFT\'s defaults.'};
     if(!snap)return {tone:'wait',main:'Starting...',sub:''};
     if(snap.busy)return {tone:'busy',main:snap.busy.text,sub:snap.busy.kind==='write'?'Keep the servo and programmer plugged in.':''};
-    if(error)return {tone:'bad',main:error,sub:''};
+    if(error)return {tone:'bad',main:error,sub:api.web&&!p.ready?'Press Connect programmer to connect again.':'',ready:n>0};
     if(api.web&&!snap.supported)return {tone:'warn',main:'Web Serial is unavailable',sub:'Use Chrome with device access enabled.'};
     if(api.web&&p.error)return {tone:'bad',main:'Check the USB connection',sub:p.error};
     if(api.web&&!p.ready&&!p.handshakeFailed)return {tone:'wait',main:'Plug in the programmer and press Connect programmer',sub:'Choose the SWYFT serial port in the browser. Close any other app using the programmer.'};
@@ -165,7 +165,8 @@ window.DeckSwyft=(()=>{
     root.querySelector('.swyft-tab').toggleAttribute('data-idle',idle);for(const el of root.querySelectorAll('.swyft-picks,.axon-main'))el.inert=idle;}
 
   // ---- what the student does
-  const run=async fn=>{error='';try{await fn();}catch(e){error=e.message;}render();};
+  // Cancel in the browser's own question is a choice, not a problem to show.
+  const run=async fn=>{error='';try{await fn();}catch(e){if(e.name!=='AbortError')error=e.message;}render();};
   // One setting changed: only its value, its dot, the banner and the Apply button move. A value back to what the servo holds is no change.
   function setValue(key,v){
     if(!live())return;if(v===liveValue(key))delete pending[key];else pending[key]=v;
@@ -241,7 +242,8 @@ window.DeckSwyft=(()=>{
   return {
     install(box,deck){if(!box)return;root=box;api=deck&&typeof deck.swyft==='function'?deck:null;if(deck?.web)level='advanced';box.innerHTML=PAGE;if(deck?.web)deck.programmerButton(box,'swyft');box.addEventListener('click',onClick);box.addEventListener('input',onInput);box.addEventListener('pointerover',onPoint);box.addEventListener('focusin',onPoint);box.addEventListener('toggle',syncTrace,true);
       $('swyft-ask').addEventListener('cancel',()=>{ask=null;});
-      if(api)api.onSwyft(s=>{snap=s;if(shown)render();});
+      // On the website a programmer is connected again by a press, so what went wrong before it is over. The desktop app connects again by itself, and keeps the reason on screen.
+      if(api)api.onSwyft(s=>{if(api.web&&s.programmer.ready&&!snap?.programmer?.ready)error='';snap=s;if(shown)render();});
       render();},
     // Whether the tab is on screen. The port is open only while it shows.
     shown(on){if(!root||on===shown)return;shown=on;if(on)start();else stop();syncTrace();},

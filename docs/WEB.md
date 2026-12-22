@@ -14,9 +14,9 @@ depend on browser capabilities, drivers and school policy.
 
 **Opt out** starts a temporary session. Changes disappear when you reload or close the tab. To keep a robot, choose **Setup → Save file…** before leaving.
 
-The website checks for new builds at startup, when the browser reconnects or comes back into view and every five minutes while open. Nothing changes while you work: the chip icon in the bar beside Light or dark is green and named **Up to date** (press it to check now), and once a new build is downloaded it turns red with a dot and is named **Update**. Press it to reload Torque on the new build. Every open Torque tab saves and reloads itself. In an **Opt out** session Torque asks first, because reloading discards the session; a tab in such a session that another tab updated keeps its **Update** button until you press it. If you close every Torque tab instead, the next launch starts on the downloaded build. If you still see an old version, close the other Torque tabs and open [Refresh Torque](https://aloeveraz.github.io/torque/refresh.html) in the remaining tab while online. This updates the app without resetting your data.
+The website checks for new builds at startup, when the browser reconnects or comes back into view and every five minutes while open. Nothing changes while you work: the chip icon in the bar beside Light or dark is green and named **Up to date** (press it to check now), and once a new build is downloaded it turns red with a dot, is named **Update** and Torque says once that a new version is ready. Press it to reload Torque on the new build. Every open Torque tab saves and reloads itself. In an **Opt out** session Torque asks first, because reloading discards the session; a tab in such a session that another tab updated keeps its **Update** button until you press it. With no other Torque tab open, reloading the page or opening Torque again also starts on the downloaded build. If you still see an old version, close the other Torque tabs and open [Refresh Torque](https://aloeveraz.github.io/torque/refresh.html) in the remaining tab while online. This updates the app without resetting your data.
 
-On each launch Torque checks the list of cached files and requests missing ones with SHA-256 integrity checks. If offline setup fails, reconnect to the site and reopen Torque. The old service worker stays active if a download fails.
+On each launch Torque checks the list of cached files and requests missing ones with SHA-256 integrity checks. If offline setup fails, reconnect to the internet with Torque open and it tries again. The old service worker stays active if a download fails.
 
 ### On a phone or tablet
 
@@ -36,11 +36,11 @@ To start fresh, first download any browser-only robots you want to keep with **S
 
 ## Robot folders
 
-- **Share one robot** — Each robot has a folder named after it, such as `Practice robot/Robot.json`. Send that folder or its `Robot.json`. The recipient can use **Setup → Open file…** to import the robot with its routes, settings and available CAD. Keep private models within your team. Use a unique name for each new robot. If a folder with that name already exists, choose another name.
+- **Share one robot** — Each robot has a folder named after it, such as `Practice robot/Robot.json`. Send that folder or its `Robot.json`. The recipient can use **Setup → Open file…** to import the robot with its routes, settings and available CAD. When a teammate sends a changed copy back, open it with **Setup → Open file…** too. Don't put it in the robot's folder: Torque never writes over a `Robot.json` it didn't save, so it would stop saving until you move that file out and press **Try again**. Keep private models within your team. Use a unique name for each new robot. If a folder with that name already exists, choose another name.
 - **Torque.json** holds the saved robot list, Wi-Fi names, projects, routes, configurations, calibration and related settings. **Torque models** holds imported CAD by content hash. Keep **Torque autosave.json** with the JSON and models directory when copying the folder. App code runs from the site or its offline cache. Torque never runs code from this folder.
 - With folder storage, the browser remembers the chosen directory handle. Changes to the library and project are written to disk. The browser still keeps its own appearance, controller preferences, update package and file grants. A previously used browser library is left intact. Uncheck **Copy this browser’s robots into a new folder** to start empty. Existing folders take precedence over that option.
 - On Drive, select the folder name for its location and **Change robot folder**. The same control is under **Settings → Saved robots → Robot folder**. Allow an in-progress save to finish before closing the tab. **Setup → Save file** makes a separate project file.
-- A missing or invalid previously selected folder stops startup before the editor opens. Restore the missing files or select a different folder. If another editor or tab changes Torque.json, Torque stops saving. Use **Download changes** to preserve the pending JSON. To inspect it, save the downloaded file as `Torque.json` in a separate folder with a copy of **Torque models** if present, then open that folder. Keep the original until you have checked both copies.
+- A missing or invalid previously selected folder stops startup before the editor opens. Restore the missing files or select a different folder. If the drive is unplugged or Torque.json is moved away while Torque is open, reconnect the drive or put the file back, then press **Try again**. If another Torque tab or program changes Torque.json, Torque stops saving in this tab. Use **Save file…** to keep the robot you are editing, press **Reload**, then open that file with **Setup → Open file…**. When this tab differs from the folder in more than that robot, **Download changes** keeps every robot in the tab in one file. To inspect it, save the downloaded file as `Torque.json` in a separate folder with a copy of **Torque models** if present, then open that folder. Keep the original until you have checked both copies.
 - Clearing site data can remove browser-only robots, saved permissions and the offline cache. It leaves the chosen folder on disk. Reconnect to the site and choose that folder again. A cloud-synced folder may be copied by the computer's own sync service. Use a local folder to keep data on this device.
 
 ## After a crash
@@ -74,7 +74,7 @@ to that. Assign each mechanism's motors and servos to hubs and ports in
 
 ## Starter Mecanum CAD
 
-The built-in **Starter Mecanum demo** refreshes with each website build, including its setup, calibration and simulation examples. Routes you added to the demo stay with it. Student robots, imports and clones keep their own settings and routes. Clone the demo before customizing its chassis.
+The built-in **Starter Mecanum demo** refreshes with each website build, including its setup, calibration and simulation examples. Routes you added to the demo stay with it. If you changed or calibrated the demo itself, the next build keeps it as your own robot, **Starter Mecanum (yours)**, with its measurements, calibration, routes and Control Hub, and puts a new demo beside it. With 20 robots there is no room for both, so the demo then stays as you left it. Student robots, imports and clones keep their own settings and routes.
 
 Open **Setup → Robot** and select **Starter Mecanum demo**. For an editable copy,
 right-click the robot name, choose **Clone**, and press Enter. In **Mechanisms → Chassis**,
@@ -111,11 +111,12 @@ never starts one again by itself. It counts as the same robot only when its Wi-F
 what it said over the cable. If that Wi-Fi is lost later and the cable is back in, Drive goes back to the
 cable.
 
-**The Wi-Fi link goes on by itself.** The first time a Hub is connected over USB, Torque puts its Wi-Fi
+**The Wi-Fi link goes on by itself.** The first time Setup reads a Hub over USB, Torque puts its Wi-Fi
 link (`TorqueLink.java`) on it through OnBot Java, builds it and restarts the Robot Controller app, then
 says so. It waits while an op mode is running or a build is going, never adds it while the team's own
 code fails to build or it has saved code it hasn't built yet, and takes it off again if the build fails,
-so the team's op modes stay.
+so the team's op modes stay. When an op mode, unbuilt code or code that doesn't build holds it back,
+Torque says so once and what to do.
 
 The link answers only Torque's own pages: `https://aloeveraz.github.io` (every GitHub Pages site of that
 account shares this origin) and the local copy at `http://127.0.0.1:8787` or `http://localhost:8787`.

@@ -14,12 +14,14 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
 (async()=>{
   if(!fs.existsSync(path.join(__dirname,'../sim-runtime/java/bin')))throw Error('The simulator’s JDK (sim-runtime/java) is not built here.');
   let hub=await startWebHub({port:0});const server=serve(process.env.TORQUE_WEB_DIR||undefined,0);await new Promise(r=>server.once('listening',r));
-  const url='http://127.0.0.1:'+server.address().port+'/torque/',origin=new URL(url).origin;let browser,asked=0;
+  const url='http://127.0.0.1:'+server.address().port+'/torque/',origin=new URL(url).origin;let browser,asked=0,held=false;
   try{
     browser=await chromium.launch({channel:'chrome',env:env(),headless:true,args:['--enable-unsafe-swiftshader','--disable-features=LocalNetworkAccessChecks']});
     const ctx=await browser.newContext({viewport:{width:1280,height:800}});await isolate(ctx,url);
     // hub is null while the robot is stopped: nothing answers, as a robot switched off.
     await ctx.route('http://127.0.0.1:8080/**',async r=>{const req=r.request();asked++;
+      // Another computer has the robot: the helper's own answer (src/onbot/TorqueLink.java).
+      if(held&&/torque\/robocol/.test(req.url()))return r.fulfill({status:409,headers:{'access-control-allow-origin':origin},body:"Another Driver Station is using Torque's Wi-Fi link on this robot."});
       try{if(!hub)throw Error('stopped');const resp=await r.fetch({url:req.url().replace('http://127.0.0.1:8080',hub.url),headers:{...req.headers(),origin:'http://127.0.0.1:8787'},timeout:0}),h=resp.headers();
         if(h['access-control-allow-origin'])h['access-control-allow-origin']=origin;await r.fulfill({response:resp,headers:h});}catch{await r.abort().catch(()=>{});}});
     // Calibrate's host, as simulation.js hands it to DeckFieldAuto: its robot key, and the lease a run takes.
@@ -37,6 +39,8 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
     const until=async(test,ms,what)=>{for(const end=Date.now()+ms;Date.now()<end;await new Promise(r=>setTimeout(r,200)))if(await test())return Date.now();
       throw Error(`${what} within ${ms} ms. Bar: ${await bar()}. Dot live: ${await page.locator('#network-chip .dot.live').count()}. Setup: ${(await page.locator('#setup-view').innerText()).replace(/\n›\n/g,' ').slice(0,3000)}`);};
     await until(async()=>await bar()==='Wi-Fi'&&await hubsSay(),20000,'connected at first');
+    const station=q=>page.evaluate(q=>document.querySelector('#station-frame').contentDocument.querySelector(q).textContent,q);
+    await until(async()=>await station('#network')==='9999-C-RC',10000,'Drive names the hub that answered');
     const connectStep=()=>page.evaluate(()=>{const b=document.querySelector('#sim-setup-step-connect');return {state:b.dataset.state||'',tick:getComputedStyle(b,'::after').content,said:document.querySelector('#rs-conn-status').textContent};});
     {const c=await connectStep();assert.equal(c.state,'done','Connect is done while the robot is connected');assert.notEqual(c.tick,'none','its step shows a tick');assert.match(c.said,/^Connected to the Control Hub .*over Wi-Fi\.$/);}
     const key=()=>page.evaluate(()=>window.__calHost.targetKey());const keyBefore=await key();
@@ -44,6 +48,10 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
     const stoppedAt=Date.now();await hub.close();hub=null;asked=0;
     const goneAt=await until(async()=>await bar()!=='Wi-Fi'&&!await hubsSay()&&!await page.locator('#network-chip .dot.live').count(),10000,'shown as not connected');
     await until(async()=>(await connectStep()).state==='',10000,'Connect step without its tick');assert.equal((await connectStep()).tick,'none');
+    // Setup and Export say the robot stopped answering, never which Wi-Fi this computer is on.
+    {const lost='The robot at 127.0.0.1 stopped answering. Check that it is switched on and that this computer is on the same Wi-Fi. Torque connects again by itself.',text=q=>page.locator(q).textContent();
+      await until(async()=>(await text('#rs-plug span'))===lost&&(await text('#export-link p'))===lost,10000,'what to check');
+      await page.click('#sim-setup-step-connect');await page.click('#rs-conn-wifi');await until(async()=>(await text('#rs-conn-note'))===lost+' If its address changed, press Close robot in Drive, then connect again.',10000,'the way out');await page.click('#setup-view [data-flow=configure]');}
     // Every request while it was away, to see what the website sends.
     await new Promise(r=>setTimeout(r,6000));const away=(Date.now()-stoppedAt)/1000,perSecond=asked/away;
     console.log(`not connected after ${goneAt-stoppedAt} ms; ${asked} requests in ${away.toFixed(1)} s while away (${perSecond.toFixed(2)}/s)`);
@@ -57,12 +65,16 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
     // A calibration run holds the robot; it goes away for longer than Setup waits (10 looks, 30 s), then comes back.
     // Setup reads and scans the robot that just came back; a run takes it once Setup is idle, as Run All does.
     await until(()=>page.evaluate(()=>{window.__lease=window.__calHost.startUse();return !!window.__lease;}),30000,'a run taking the robot');
-    const held=await key();await hub.close();hub=null;
+    const heldKey=await key();await hub.close();hub=null;
     await until(async()=>!await hubsSay(),45000,'let go of by Setup after its wait');
-    assert.equal(await key(),held,'while it is away, the run is still on the same robot');
+    assert.equal(await station('#status-line'),'Looking for robot at 127.0.0.1. Check that the robot is switched on. If its address changed, press Close robot, then connect again.');
+    assert.equal(await key(),heldKey,'while it is away, the run is still on the same robot');
     hub=await startWebHub({port:0});await until(async()=>await bar()==='Wi-Fi'&&await hubsSay(),30000,'connected again under the run');
-    assert.equal(await key(),held,'the same robot back is the same target, so the run picks it up again');
+    assert.equal(await key(),heldKey,'the same robot back is the same target, so the run picks it up again');
     await page.evaluate(()=>window.__lease());
+    // Another computer takes the robot: Drive says so and what to do, and connects once it is let go.
+    held=true;await until(async()=>await station('#status-line')==="Another Driver Station is using Torque's Wi-Fi link on this robot. Disconnect it there, and Torque connects by itself.",20000,'why it can’t reconnect');
+    held=false;await until(async()=>await station('#link-text')==='Robot Connected',20000,'connected once it is let go');
     assert.deepEqual(errors,[]);
     console.log('web-wifi-lost-ui: passed');
   }finally{await browser?.close();server.close();await hub?.close();}

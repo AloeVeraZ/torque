@@ -360,7 +360,7 @@
     // Another robot plugged in (what is kept names devices this one does not have) is a new configuration whatever it is called: it is guessed again, and Setup takes its names.
     let autoQueued=false;
     function autoChassis(d){const c=chassis(),mark=`${opts.config?.()||''}|${c.type}`,same=x=>el().chassisAuto===mark&&!staleChassis(el().chassis,x);if(autoQueued||same(d)||!Object.values(c.slots).some(x=>x?.motor))return;const wanted=chassisLinks(c,d,encoderOf);if(!wanted.length)return;
-      autoQueued=true;setTimeout(()=>{autoQueued=false;const now=devs();if(same(now))return;const use=chassis();opts.setChassis?.({devices:simDevices(use)});edit(()=>{el().chassisAuto=mark;el().chassis=use;cal().links=plan(hereLinks(links(),now),chassisLinks(use,now,encoderOf));});},0);}
+      autoQueued=true;setTimeout(()=>{autoQueued=false;const now=devs();if(same(now))return;const use=chassis();if(opts.setChassis?.({devices:simDevices(use),auto:true})===false)return;/* Setup keeps a plan: nothing guessed is stored */edit(()=>{el().chassisAuto=mark;el().chassis=use;cal().links=plan(hereLinks(links(),now),chassisLinks(use,now,encoderOf));});},0);}
     // The configuration's devices as rows: each actuator, and each sensor with its readings.
     function rows(d,pr){const r=read(),by=turnsBy(),list=r.length?r:[...d.actuators.map(a=>({name:a.name,kind:a.kind})),...[...new Set(d.sensors.filter(s=>s.kind!=='motor').map(s=>s.name))].map(n=>({name:n,kind:d.sensors.find(s=>s.name===n).kind}))];
       return list.filter(x=>ACT.has(x.kind)||d.sensors.some(s=>s.name===x.name)).map(x=>{const act=pr.acts.find(a=>a.name===x.name),sens=pr.sens.filter(s=>s.name===x.name&&!(x.kind==='motor'&&s.key===`m:${x.name}:pos`));

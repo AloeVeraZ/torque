@@ -44,8 +44,18 @@ function ask2({title,text='',input=null,ok='OK',check=()=>''}){
 
 // ---- Configure Robot ----------------------------------------------------------------------------------------------------
 let files=[],changed=false,edit=null,working=false;
-async function configure(){changed=false;edit=null;open('Configure Robot',leaveConfigure);void Promise.resolve(ctx.host.devicePhotos?.()).catch(()=>{});await loadList();}
-function leaveConfigure(){close();if(changed&&connected()){ctx.session.restartRobot();ctx.toast('Restarting Robot');}changed=false;}
+// changed: the robot still has to restart to load its configuration. It stays so, however Configure Robot is left, until a restart
+// is sent (restarted below), and a restart is only ever sent by a press. restart: the one sent for it, which the robot may still not take.
+let restart=null;
+function restarted(c){if(changed||ctx.session.pending.includes(restart))restart=c;changed=false;}
+// The robot never took it (the link dropped as it was sent), so it is still owed. What to say about it, or '' for any other command.
+function notRestarted(c,shown){if(!c||c!==restart)return '';restart=null;changed=true;
+  return needsRestart(`${shown?'Choose':'Open Drive, then choose'} Restart Robot in the three-dot menu${connected()?'':' once it is connected'}.`);}
+const needsRestart=then=>{const name=ctx.session.state.activeConfig?.name;return `The robot still needs a restart${files.some(f=>f.name===name)?` to use “${name}”`:''}. ${then}`;};
+async function configure(){edit=null;open('Configure Robot',leaveConfigure);void Promise.resolve(ctx.host.devicePhotos?.()).catch(()=>{});await loadList();}
+function leaveConfigure(){close();if(!changed)return;if(connected())ctx.restart();else ctx.toast(needsRestart('Choose Restart Robot in the three-dot menu once it is connected.'),8000);}
+// Drive was left with Configure Robot open: this page cannot be seen now, so Torque's own page says it. The page stays, with any edit in it.
+function left(){if(changed&&(edit||onBack===leaveConfigure))ctx.host.say?.(needsRestart('Open Drive, then press Back in Configure Robot to restart it.'));}
 // Runs one robot action with the page's buttons held, showing what it is doing and any error.
 async function run(doing,task){if(working)return;working=true;status(doing);for(const b of document.querySelectorAll('#ds-page button:not(#page-back)'))b.disabled=true;
   try{await task();status('');}catch(e){status(e.message,'error');}finally{working=false;for(const b of document.querySelectorAll('#ds-page button'))b.disabled=false;refreshButtons();}}
@@ -423,7 +433,7 @@ async function readReport(kind,quiet=false,choose=false){
     {label:'Allowed at events',value:'No',mark:'bad',fix:'At inspection and in matches, the Driver Station must be an Android device running the FTC Driver Station app, such as a REV Driver Hub (rule R901).'+(H.chooseDriverHub?'':' To inspect your Driver Hub here, plug it into this computer with a USB cable.')}],
     {first,note:hub?.error?`Could not look for a Driver Hub: ${hub.error}`:H.chooseDriverHub?'':'No Driver Hub is plugged into this computer.'});
 }
-window.DeckDsPages={init(c){ctx=c;ctx.session.on('state',()=>{if(!$('#ds-page').hidden&&!edit&&!working)refreshButtons();});},configure:()=>void configure(),settings,inspect,
+window.DeckDsPages={init(c){ctx=c;ctx.session.on('state',()=>{if(!$('#ds-page').hidden&&!edit&&!working)refreshButtons();});},configure:()=>void configure(),settings,inspect,left,restarted,notRestarted,
   open:()=>!$('#ds-page').hidden,back:()=>{if(closeMenu()||$('#page-ask').open)return;$('#page-back').click();},
   // Escape: out of what is open, keeping what was done. In Configure Robot it goes up a level with the changes kept, and at the
   // top of a changed configuration it saves it (as Save does, names checked first) instead of asking to discard. A name being

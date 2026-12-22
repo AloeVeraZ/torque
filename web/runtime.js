@@ -509,7 +509,7 @@ async function robotLinkAction(action,data){
       // WRITES AND BUILDS ON ROBOT, and restarts the Robot Controller app: Torque's Wi-Fi link (web/wifi-link.js), never beside Torque Debug
       // or a send. It stops before it starts the build or the restart once Drive shows (still), so it never restarts under a Driver Station.
       if(c.serial!==servoHub){servoHub=c.serial;servo.connected();}
-      if(!linking&&!debug.active()&&!debugAsked&&!sending&&!servo.active()){const job=hold(()=>putWifiLink(c,{onWrite:()=>window.toast?.(PUTTING),still:()=>page!=='drive',backup:(n,t)=>keepCopy(c.serial,n,t)}))
+      if(!linking&&!debug.active()&&!debugAsked&&!sending&&!servo.active()){const job=hold(()=>putWifiLink(c,{onWrite:()=>window.toast?.(PUTTING),onHeld:text=>window.toast?.(text),still:()=>page!=='drive',backup:(n,t)=>keepCopy(c.serial,n,t)}))
         .then(put=>{const said=LINK_SAID[put];if(said)window.toast?.(said);},()=>{})
         .finally(()=>{if(linking===job){linking=null;void hubState().then(usbFn,()=>{});}});
         linking=job;void hubState().then(usbFn,()=>{});}
@@ -559,7 +559,7 @@ function navigate(next){
 }
 // Settings → Controllers' User 1 and User 2 for Drive's Driver Station (pads: can MOVE THE ROBOT), live only while Drive shows an open
 // robot. robot() is first called from the controllers' poll, after drive exists.
-const {station:pads,...controllerApi}=controllers({read,write,download,practice:()=>page==='simulation',robot:()=>page==='drive'&&drive.isOpen()});
+const {station:pads,...controllerApi}=controllers({read,write,download,practice:()=>page==='simulation',robot:()=>page==='drive'&&drive.isOpen(),preview:()=>page==='export'&&!!document.querySelector('#export-teleop')?.getClientRects().length});
 // Drive's Update Robot Controller, on the hub Drive has open over the cable: WRITES, REMOVES AND INSTALLS ON ROBOT (web/rc-update.js).
 // Meanwhile carrier() and the other robot work are refused, as while code is sent, so Drive, Setup and Calibrate keep off the robot.
 let updating=false;
@@ -573,12 +573,12 @@ async function updateRobotController({file,replace,serial},progress){
   updating=true;sending++;robotWork++;
   try{const r=await hold(async()=>{await servo.idle();while(linking)await linking;
       return updateApp(shared(await rawCarrier('usb',s.serial)),{file,replace:replace===true,serial,progress,up:rcUp,start:rcStart});});
-    // Closed meanwhile, so is the page that would have said how it ended, or asked for more.
-    if(!drive.isOpen())window.toast?.(r.installed?`Robot Controller ${r.versionName} is installed.${r.wifi?' The robot may stay on its own Wi-Fi. Press Join now in Settings → Connect a robot to Wi-Fi.':''}`
+    // Closed meanwhile, so is the page that would have said how it ended, or asked for more. On another page only the end is said: Drive still asks for more itself.
+    if(!drive.isOpen()||page!=='drive'&&(r.installed||r.upToDate))window.toast?.(r.installed?`Robot Controller ${r.versionName} is installed.${r.wifi?' The robot may stay on its own Wi-Fi. Press Join now in Settings → Connect a robot to Wi-Fi.':''}`
       :r.upToDate?`The Robot Controller app is up to date (${r.versionName}).`:'The Robot Controller app was not updated. Open the robot in Drive and press Update Robot Controller again.',8000);
     return r;}
-  // The robot was closed in Drive meanwhile: its page can't say what went wrong any more.
-  catch(e){if(!drive.isOpen())window.toast?.(e.message);throw e;}
+  // The robot was closed in Drive meanwhile, or another page shows: Drive's page can't say what went wrong.
+  catch(e){if(!drive.isOpen()||page!=='drive')window.toast?.(e.message);throw e;}
   finally{updating=false;sending--;robotWork--;}
 }
 // Drive's FTC Driver Station: the desktop's own page in a frame over #robot-mount (web/station.js).
@@ -588,6 +588,8 @@ const drive=station({driverHub,render,pads,updateRobotController,carrier,robots,
   openCable:async()=>show(await rawCarrier('usb',undefined,true),{pressed:true}),
   // The first of the hub's own Wi-Fi addresses where a robot answers, else null.
   reach:async()=>{const found=await Promise.all(HUB_HOSTS.map(h=>TorqueWifi.ping(h,1500).then(p=>p?.robot?h:null,()=>null)));return found.find(Boolean)??null;},
+  // What to say when a robot answers there without Torque's Wi-Fi link, else ''.
+  missing:async host=>{const p=await TorqueWifi.ping(host);return p.robot&&!p.helper?TorqueWifi.missing():'';},
   // The op mode Export just sent to this robot, once and within the hour, as ftc-info's select.
   selected:host=>{const s=sentOpMode;if(!s||s.host!==host||Date.now()-s.at>=3600e3)return null;sentOpMode=null;return s.name;}});
 // The cable pulled while Drive is on it: Drive goes on over the same robot's Wi-Fi when it answers there (web/unplug.js), on whatever page shows.

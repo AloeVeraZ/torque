@@ -559,10 +559,11 @@
         await host.saveResult?.(id,{...meta,...result,lines,outcome,blocksDrive,problem},source);
         return {outcome,lines,blocksDrive,problem,readings:result};
       }catch(e){
-        const problem=e.message||String(e),outcome=canceled()?'aborted':'failed';
+        // A person's Stop also ends the readings, so what was thrown then blames the connection for it.
+        const outcome=canceled()?'aborted':'failed',problem=outcome==='aborted'?'Stopped.':e.message||String(e);
         // A check that moves the robot and was cut short (a safety guard, the link, power) holds every moving check after it;
         // only Stop pressed by a person does not, as the run ends there anyway.
-        const lines=[outcome==='aborted'?'Tuning stopped. '+problem:problem],blocksDrive=moves&&outcome!=='aborted';
+        const lines=[problem],blocksDrive=moves&&outcome!=='aborted';
         if(host.project()===project&&host.targetKey()===key)try{await host.saveResult?.(id,{...meta,outcome,problem,lines,blocksDrive},source);}
         catch{/* The error is still visible on this row. */}
         return {outcome,problem,lines,blocksDrive};

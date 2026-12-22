@@ -867,7 +867,7 @@
   // needDebug(on), when given, is this pane's own (else the host's).
   function create({box,field={},mode:fixed='camera',needDebug:ownDebug=null,manual=false}){
     let inputDialog=null,clearanceDialog=null;
-    let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh},phaseNow='',phasesDone=[],lastOptions={},listOptions={},kept={},testStates={},wheelSaid='',picked='';
+    let shown=false,running=null,paused=null,said='',result=null,undoToken=null,afterRun='',undone=false,problem='',pane={refresh},phaseNow='',phasesDone=[],lastOptions={},listOptions={},kept={},testStates={},wheelSaid='',picked='';
     const H=()=>manual?{...host,loadProgress:null,saveProgress:null,runView:null,runFocus:null,runAside:null,diagnostics:null}:host||{};
     const nowS=()=>performance.now()/1000;
     const drivetrain=()=>H().drivetrain?.()||'mecanum';
@@ -939,7 +939,8 @@
       const two=secondIds();
       const fits=fullPlan().checks,P=[...base.slice(0,-1).filter(x=>!FOR_PHASE[x.id]||fits.includes(FOR_PHASE[x.id])),...(passive?[{id:'devices',label:'Installed sensor readings'}]:[]),
         ...(marked?[{id:'odometry',label:localizerLabel()}]:[]),...tests,...base.slice(-1)];
-      const inRun=x=>!single?!(lastOptions.all&&two.has(x.id)):!!(running||result)&&(FOR_PHASE[x.id]?!!lastOptions.checks?.includes(FOR_PHASE[x.id]):x.test?!!lastOptions.tests?.includes(x.test):
+      // A held Run All tries only what does not move the robot; the other rows keep what they had.
+      const inRun=x=>!single&&!lastOptions.held?!(lastOptions.all&&two.has(x.id)):!!(running||result)&&(FOR_PHASE[x.id]?!!lastOptions.checks?.includes(FOR_PHASE[x.id]):x.test?!!lastOptions.tests?.includes(x.test):
         (lastOptions.odometry||[]).some(id=>passiveSensor(id)?x.id==='devices':x.id==='odometry'));
       const rows=P.map(x=>{
         const label=IMU().CHECKS.find(c=>c.id===FOR_PHASE[x.id])?.label||x.label;
@@ -985,7 +986,7 @@
         // Advice, never a block: the row stays runnable and says what it leans on.
         if(prerequisite){row.derivedBlock=true;row.issue=`${prerequisite.label} did not pass, so this check may not finish. You can still run it.`;}
       }
-      if(result&&!running&&!single&&lastOptions.all){
+      if(result&&!running&&!single&&lastOptions.all&&!lastOptions.held){
         const first=rows.find(r=>!two.has(r.id)&&['failed','incomplete','stopped','blocked'].includes(r.state));
         for(const row of rows){
           if(two.has(row.id))continue;
@@ -999,7 +1000,16 @@
           }
         }
       }
-      const end=rows.find(r=>r.id==='results');if(single&&end&&!result?.phaseStates?.results)end.state=!running&&result?.ok&&rows.every(r=>r===end||two.has(r.id)||['done','skipped','incomplete'].includes(r.state))?'done':'todo';
+      const end=rows.find(r=>r.id==='results');if((single||lastOptions.held)&&end&&!result?.phaseStates?.results){
+        const passed=!running&&result?.ok&&rows.every(r=>r===end||two.has(r.id)||['done','skipped','incomplete'].includes(r.state));
+        // Checks run one at a time never write the chassis settings; only a whole Run All does. Settings of an earlier tuning do not count.
+        const settled=accepted()&&!checkpoint?.rows.results?.run?.unsaved;
+        end.state=passed&&settled?'done':'todo';
+        end.issue=end.hint=passed&&!settled&&!standingMark()?'The checks passed, but the settings are not saved yet. Press Run All to save them.':'';
+        // A held Run All that failed names the first of its own checks to look at.
+        if(lastOptions.held&&!running&&result&&!result.ok&&!result.stopped){
+          const tried=P.filter(inRun).map(x=>x.id),first=rows.find(r=>tried.includes(r.id)&&['failed','incomplete','blocked'].includes(r.state));
+          end.state='failed';end.issue=end.hint=first?'Review '+first.label+'.':result.text;}}
       for(const row of rows){
         row.second=two.has(row.id);
         const cut=!running&&!saving&&checkpoint?.rows[row.id];
@@ -1018,7 +1028,7 @@
       // (said: the reasons above Run All); each button keeps its own title.
       let why='';
       const item=(x,i)=>{
-        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=keptNothing(x)?'failed':plain,offline=!!choice().refuse&&!!H().simulateCheck,
+        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=keptNothing(x)?'failed':x.id==='results'&&x.state==='todo'&&x.issue||plain,offline=!!choice().refuse&&!!H().simulateCheck,
           saved=offline&&HISTORY().recheck(x.id,x),needsRobot=x.id!=='results'&&offline&&!saved&&(x.id.startsWith('test:')||H().canSimulateCheck?.()===false),
           verb=offline?(saved?'Recheck saved readings':'Run in simulation'):['todo','blocked'].includes(x.state)?'Run':'Run again';
         const reason=offline||running?'':unavailable||(['checks','devices','test:imu-still','test:imu-orientation'].includes(x.id)?readiness.hub:readiness.motion)||
@@ -1029,7 +1039,7 @@
         const again=needsRobot?'<small class="hint">Reconnect the robot to measure this check.</small>':!running&&x.id!=='results'?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}"${reason?` disabled title="${esc(reason)}"`:''}>${verb}</button>`:'';
         const open=(!running||x.issue)&&x.state!=='todo'&&!!checkDetail(x.id,x),on=open&&picked===x.id;
         const name=open?`<button type="button" class="text-button" data-fca-detail="${x.id}" aria-pressed="${on}">${esc(x.label)}</button>`:`<span>${esc(x.label)}</span>`;
-        return `<li data-phase="${x.id}" data-state="${x.state}"${x.issue||x.hint?` title="${esc(x.issue||x.hint)}"`:''}${x.state==='now'?' aria-current="step"':''}${on?' data-picked':''}><span class="fca-mark" aria-hidden="true">${mark}</span><div class="fca-phase-name">${name}<small>${word}${x.review?.at?' · Rechecked offline '+esc(new Date(x.review.at).toLocaleDateString()):''}</small></div>${again}</li>`;};
+        return `<li data-phase="${x.id}" data-state="${x.state}"${x.issue||x.hint?` title="${esc(x.issue||x.hint)}"`:''}${x.state==='now'?' aria-current="step"':''}${on?' data-picked':''}><span class="fca-mark" aria-hidden="true">${mark}</span><div class="fca-phase-name">${name}<small>${esc(word)}${x.review?.at?' · Rechecked offline '+esc(new Date(x.review.at).toLocaleDateString()):''}</small></div>${again}</li>`;};
       const first=rows.filter(r=>!r.second),second=rows.filter(r=>r.second),items=first.map(item).join(''),more=second.map(item).join('');
       const sensor=H().diagnostics?.()?.localizer?.[0]?.deviceTitle||'the odometry sensor';
       const part2=second.length?`<h3 data-fca-part="odometry">${second.some(r=>r.id==='devices')?'Odometry and other sensors':'Odometry'}</h3>
@@ -1134,10 +1144,12 @@
       const faults=plan.faults.map(t=>`<p class="notice warn">${esc(t)}</p>`).join('');
       return `${faults}${steps.length?`<section aria-label="Further calibration"><h3>Next steps for this setup</h3>${steps.map(s=>`<div class="fca-procedure"><button type="button" class="secondary" data-fca-procedure="${esc(s.id)}">${esc(s.title)}</button>${s.detail?`<p class="hint">${esc(s.detail)}</p>`:''}</div>`).join('')}</section>`:''}`;
     }
+    const savedSource=()=>H().simulationSelected?.()===true?'simulation':H().chassis?.(mode())?.imuKind==='module'?'motionmodule':'control-hub';
+    // The chassis settings a whole Run All saved for the robot shown now.
+    const accepted=()=>{const rec=H().savedChassis?.()?.byGeneral;return !rec?.source||rec.source===savedSource()?rec:null;};
     function savedRun(open=false){
-      const ch=H().savedChassis?.(),sim=H().simulationSelected?.()===true,module=H().chassis?.(mode())?.imuKind==='module';
-      const targetSource=sim?'simulation':module?'motionmodule':'control-hub';
-      const rec=!ch?.byGeneral?.source||ch.byGeneral.source===targetSource?ch?.byGeneral:null;
+      const ch=H().savedChassis?.(),targetSource=savedSource(),sim=targetSource==='simulation',module=H().chassis?.(mode())?.imuKind==='module';
+      const rec=accepted();
       const drive=sim?ch?.simDriveReference:module?null:ch?.driveReference,foresight=sim||module?null:ch?.foresight?.current;
       const ends=(Array.isArray(ch?.endpoints)?ch.endpoints:[]).filter(e=>e?.source===targetSource);
       if(!rec?.at&&!drive&&!foresight&&!ends.length)return '';
@@ -1298,9 +1310,12 @@
       if(a==='wheel-other-end'&&!running&&result?.ok&&result.roles){
         try{
           const flipped=TUNE().otherEnd(result,globalThis.DeckSimConfig?.hubMounting?.(H().project?.()?.robot||{}));flipped.summary=summary(flipped,result.was||{roles:result.roles,reversed:{}});
+          const same=undoToken!==null&&JSON.stringify(H().records?.snapshot?.())===afterRun;
           H().records?.write?.({...flipped,wheels:flipped.summary.wheels,imuName:result.imuName,imuKind:result.imuKind});
           // The write renames the wheels on this same robot: keep showing it, and drop the saved directions a single Run would reuse.
           shownTarget=target();H().clearReusableCheck?.('directions',result.sim?'simulation':'control-hub',H().reusableCheckTarget?.());
+          // Undo covers this write too, unless Setup had already changed.
+          if(same)afterRun=JSON.stringify(H().records?.snapshot?.());
           result=flipped;wheelSaid=result.otherEnd?'Torque turned the result end for end: the front is now the other end.':'Torque turned the result back to the front it measured.';
         }catch(e){wheelSaid=`Torque could not save the other end (${e?.message||e}). The result was kept as it was.`;}
         return paint();
@@ -1636,7 +1651,7 @@
       function enterPhase(id){
         phaseNow=id;entered.add(id);
         if(keepsPass(id,'now'))return;
-        if(sameTarget()&&checkpoint){const tuned=resume&&checkpoint.rows[id]?.run?.turnProgress;const was=checkpoint.rows[id]?.dropped;delete checkpoint.rows[id];if(tuned||was)checkpoint.rows[id]={run:tuned?{turnProgress:tuned}:{},...(was?{dropped:was}:{})};}
+        if(sameTarget()&&checkpoint){const tuned=resume&&checkpoint.rows[id]?.run?.turnProgress;const was=checkpoint.rows[id]?.dropped,unsaved=checkpoint.rows[id]?.run?.unsaved;delete checkpoint.rows[id];if(tuned||was||unsaved)checkpoint.rows[id]={run:{...(tuned?{turnProgress:tuned}:{}),...(unsaved?{unsaved}:{})},...(was?{dropped:was}:{})};}
         // Marked from the start, so a page that closes mid-check still knows.
         saveRow(id,'failed',{},INTERRUPTED+' Reconnect and run it again.',demo?null:options.all&&!options.held?'all':'one');
       }
@@ -1649,7 +1664,9 @@
             const id=phaseOf(check);if(!id)return;
             const saved=saveRow(id,HISTORY().states[sample.status]||'incomplete',sample,[sample.issue||sample.text,...(sample.faults||[]).map(f=>f.check)].filter(Boolean).join(' '));
             // Turn tuning's result is saved on this computer, so the robot's progress file is no longer needed (an empty N).
-            return check==='turn'&&keepsTurn?Promise.resolve(saved).then(ok=>{if(ok!==false)void link.send('N\t');return ok;}):saved;
+            // A save that failed for a reason Torque knows ends the run with that reason, not with a full disk.
+            return Promise.resolve(saved).then(ok=>{if(ok!==false&&check==='turn'&&keepsTurn)void link.send('N\t');
+              const why=ok===false&&H().saveProblem?.();if(why)throw Error(why);return ok;});
           },
           ...(carry?{carry}:{}),
           portOf:name=>ch.motorPorts?.[name]||'',
@@ -1706,7 +1723,7 @@
       const standing=(!options.all||options.held)&&standingMark();
       const markOf=(id,mark)=>standing?(id===standing?'all':'again'):mark;
       kept=previous;restored=false;
-      problem='';result=null;undoToken=null;undone=false;wheelSaid='';picked='';browseId='';if(imuOnly)H().runFocus?.(null);phaseNow='';phasesDone=[];globalThis.DeckDebugPrompt?.close?.();
+      problem='';result=null;undoToken=null;afterRun='';undone=false;wheelSaid='';picked='';browseId='';if(imuOnly)H().runFocus?.(null);phaseNow='';phasesDone=[];globalThis.DeckDebugPrompt?.close?.();
       lastOptions=runOptions;
       // What is left of a cut run is not what the list shows from here on.
       if(!options.single&&!options.continued)listOptions=lastOptions;
@@ -1716,13 +1733,19 @@
       if(options.single)for(const k of ['tests','odometry'])if(runOptions[k]?.length)listOptions={...listOptions,[k]:[...new Set([...(listOptions[k]||[]),...runOptions[k]])]};
       if(!options.single)testStates={};for(const t of tests)delete testStates[t];
       if(imuOnly&&!manual&&H().saveProgress){
-        checkpoint={options:listOptions,rows:{...checkpoint?.rows}};
+        const was=checkpoint;checkpoint={options:listOptions,rows:{...checkpoint?.rows}};
         const reset=Object.keys(FOR_PHASE).filter(id=>!options.single&&selected.checks.includes(FOR_PHASE[id]));
         reset.push('results',...tests.map(id=>'test:'+id));
         if(ids.some(passiveSensor))reset.push('devices');
         if(autoOdo)reset.push('odometry');
         checkpoint.at=new Date().toISOString();
-        for(const id of reset)checkpoint.rows[id]={state:'todo',updatedAt:checkpoint.at,run:id==='turn'&&resume?{turnProgress:resume}:{},...(standing?{dropped:markOf(id)}:{})};
+        // unsaved: a whole Run All started and has not written its settings yet, or they were undone. Any other run leaves it as it was.
+        const owed=options.all&&!options.held&&!options.continued||!!checkpoint.rows.results?.run?.unsaved;
+        for(const id of reset)checkpoint.rows[id]={state:'todo',updatedAt:checkpoint.at,run:id==='turn'&&resume?{turnProgress:resume}:id==='results'&&owed?{unsaved:true}:{},...(standing?{dropped:markOf(id)}:{})};
+        // The host saves before it first waits, so a tab that cannot save says why here, before the robot moves, with its rows as they were.
+        // Saved here first, with no row ids: the copy on the hub is cleared only once this computer's is.
+        void H().saveProgress(checkpoint,startTarget);const unsaved=H().saveProblem?.();
+        if(unsaved){clearInterval(simTimer);release?.();if(was)void H().saveProgress(was,startTarget);lastOptions={};loadProgress();return refuse(unsaved);}
         void H().saveProgress(checkpoint,startTarget,reset);
       }
       const progress=keepsTurn&&checkpoint?{base:[H().project?.()?.tuningId||H().project?.()?.setupId,H().hardware?.()],resume,saved:()=>manifest?.saved,
@@ -1746,7 +1769,7 @@
         // What each start of Torque Debug ran into (debugRefusal). One other-station answer can be Torque's own dropped link,
         // which the robot still holds for a few seconds; the next try, seconds later, tells.
         let seen=stale,stations=0;waiting=true;
-        saying('Turn tuning. The connection to the robot dropped. Torque is waiting for it to come back and for Torque Debug to start again. If the Control Hub restarted, this takes about a minute. Over Wi-Fi, check that this computer has not joined another Wi-Fi.');
+        saying('Turn tuning. The connection to the robot dropped. The robot will start turning again by itself when it comes back. Keep it on the floor and stay clear, or press Stop before you touch it. Torque is waiting for it to come back and for Torque Debug to start again. If the Control Hub restarted, this takes about a minute. Over Wi-Fi, check that this computer has not joined another Wi-Fi.');
         while(clock.now()<until&&!stopped&&!away()){
           const no=H().debugRefusal?.();
           if(no&&no!==seen){seen=no;
@@ -1761,8 +1784,8 @@
       const offEnd=!demo?H().debug?.onEnd?.(event=>{
         // A start that failed while waiting is wait()'s to judge, and Torque Debug is tried again.
         if(waiting&&event?.error)return;
-        // Over Wi-Fi a robot that has gone is often heard as a request that failed.
-        const lost=event?.ended==='lost'||/Failed to fetch|NetworkError|Load failed|ECONN|ETIMEDOUT|EHOSTUNREACH|EPIPE|hang up|timed? ?out/i.test(event?.error||'');
+        // Over Wi-Fi a robot that has gone is often heard as a request that failed, in the browser's words or Torque's (ui/ftc/robot-wire.js, web/wifi.js).
+        const lost=event?.ended==='lost'||/The Wi-Fi link to the robot|could not reach the robot|Failed to fetch|NetworkError|Load failed|ECONN|ETIMEDOUT|EHOSTUNREACH|EPIPE|hang up|timed? ?out/i.test(event?.error||'');
         if(lost){linkLost=true;if(drop.armed&&drop.uses<RELINKS){drop.lost=true;return;}}else endedHere=true;
         connectionStop=lost?'The connection to the robot dropped. Check that Setup → Connect shows the robot connected, then run the check again.':
           'Torque Debug ended on the robot. Wait for it to start again, then run the check again.';
@@ -1921,6 +1944,7 @@
               if(!out.partial){
                 if(imuOnly&&!current())throw Error('the robot or setup changed');
                 H().records?.write?.({...out,wheels:out.summary.wheels,imuName:ch.imu,imuKind:ch.imuKind});wrote=true;
+                delete checkpoint?.rows.results?.run?.unsaved;
                 // This synchronous write can update the wheel assignments on the same project and link.
                 driveKey=H().hardware?.();expectedTarget=H().reusableCheckTarget?.();
               }
@@ -1987,7 +2011,7 @@
             if(reason)phaseIssues[phase]=reason;
             out.tests.push({id,outcome:r.outcome,lines:r.lines,...(r.blocksDrive?{blocksDrive:true}:{}),...(r.readings?{readings:r.readings}:{}),...(reason?{problem:reason}:{})});
             if(await saveRow(phase,state,{tests:out.tests},reason)===false){
-              connectionStop='Torque could not save this reading. Check disk space and the robot file.';stopNow(connectionStop);break;
+              connectionStop='Torque could not save this reading. '+(H().saveProblem?.()||'Check disk space and the robot file.');stopNow(connectionStop);break;
             }
             if(!already&&!options.all)out.summary?.lines.push(...r.lines.map(line=>({text:testTitle(id)+' · '+line})));
             // Only a drive fault holds the floor checks after it; any other result is advice and the next check runs.
@@ -2052,6 +2076,8 @@
         if(!demo&&(H().robotConnected?.()===false||!endedHere&&(gone||quiet)))linkLost=true;
         // A person's Stop leaves nothing to carry on: the robot's progress file goes too (an empty N).
         if(personStop&&keepsTurn)void Promise.resolve(link.send('N\t')).catch(()=>{});
+        // What Undo would put back over, as this run left it.
+        if(undoToken!==null)afterRun=JSON.stringify(H().records?.snapshot?.());
         closeInput();release?.();running=null;paused=null;clearInterval(simTimer);if(imuOnly)H().runView?.({end:true,ok:!!result?.ok});
         if(imuOnly&&!manual&&sameTarget()&&result&&checkpoint&&H().saveProgress){
           checkpoint.at=new Date().toISOString();
@@ -2060,7 +2086,8 @@
             const measured=entered.has(row.id)||row.id==='results'||result.phaseStates?.[row.id]||
               (row.id.startsWith('test:')&&result.tests?.some(t=>'test:'+t.id===row.id));
             // Run All keeps the odometry part's rows as they were, and a continued one the rows it did not make again.
-            if(carried(row.id)||row.state==='todo'||(!options.all||row.second)&&(row.derivedBlock||!measured)||keepsPass(row.id,row.state))continue;
+            // Results is written even when not run yet: the run started with it marked interrupted, and this run ended.
+            if(carried(row.id)||row.state==='todo'&&row.id!=='results'||(!options.all||options.held||row.second)&&(row.derivedBlock||!measured)||keepsPass(row.id,row.state))continue;
             saved.push(row.id);
             const readings=HISTORY().readings(row.id,result);
             const recorded=checkpoint.rows[row.id]?.run||{};
@@ -2125,12 +2152,25 @@
         const plan=sectionPlan(false),held=H().checkReadiness?.();
         // The moving checks cannot run now, but the IMU can: Run All runs every check it can and says why the rest were skipped.
         if(held?.motion&&!held.hub)return void start({checks:plan.checks.filter(c=>c==='imu-still'),tests:plan.tests.filter(t=>t==='imu-still'),odometry:plan.odometry.filter(passiveSensor),all:true,held:true})
-          .then(()=>{if(!running){problem=`Run All ran the checks that do not move the robot. The others were skipped: ${held.motion}`;paint();}});
+          .then(r=>{if(!running&&r===result){problem=`Run All ran the checks that do not move the robot. The others were skipped: ${held.motion}`;paint();}});
         return void start({...plan,all:true});
       }
       if(a==='odometry'&&mode()==='imu'&&secondIds().size)return void start({...sectionPlan(true),single:true});
       if(a==='wheel-names'||a==='wheel-print'||a==='wheel-other-end')return void wheelAct(a);
-      if(a==='undo'&&undoToken!==null){H().records?.restore?.(undoToken);undoToken=null;undone=true;result=null;picked='';paint();}});
+      if(a==='undo'&&undoToken!==null){
+        // Undo puts whole records back, so anything Setup or Calibrate changed since would go too.
+        if(JSON.stringify(H().records?.snapshot?.())!==afterRun){undoToken=null;problem='Setup or calibration changed after this tuning, so Torque cannot undo it without losing those changes.';paint();
+          // The run's own notice comes first, so this one is brought into view.
+          [...box.querySelectorAll?.('[data-fca-said]')||[]].at(-1)?.scrollIntoView({block:'nearest'});return;}
+        H().records?.restore?.(undoToken);undoToken=null;undone=true;
+        // An odometry run undone leaves the chassis settings saved, so only a whole tuning takes Results back. One cut in its floor
+        // checks is not carried on either: that would run what is left and never write the settings again.
+        if(!result?.partial&&checkpoint){checkpoint.at=new Date().toISOString();
+          const cut=Object.keys(checkpoint.rows).filter(id=>checkpoint.rows[id].dropped);
+          for(const id of cut){delete checkpoint.rows[id].dropped;checkpoint.rows[id].updatedAt=checkpoint.at;}
+          checkpoint.rows.results={state:'todo',updatedAt:checkpoint.at,run:{unsaved:true},issue:'The tuning was undone, so its settings are not saved. Press Run All to save them.'};
+          void H().saveProgress?.(checkpoint,shownTarget,[...cut,'results']);loadProgress();}
+        result=null;picked='';paint();}});
     const away=()=>{if(document.visibilityState==='hidden')stopNow('Torque was hidden while chassis tuning ran. Keep Calibrate in view and run it again.');};
     if(typeof document==='object')document.addEventListener('visibilitychange',away);
     function refresh(){syncTarget();if(!running)paint();}

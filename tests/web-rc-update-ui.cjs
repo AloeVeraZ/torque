@@ -25,7 +25,7 @@ function fakeHub(){
     if(cmd.startsWith('pm path'))return h.version?'package:/data/app/base.apk\n':'';
     if(cmd.startsWith('getprop'))return '1\n';if(cmd.startsWith('stat'))return '3000017\n';
     if(cmd.startsWith('pm uninstall')){h.version='';h.flags='';return 'Success\n';}
-    if(cmd.startsWith('pm install')){h.version='13.0';if(h.pullInstall){h.pullInstall=false;setTimeout(h.pull,200);return null;}return 'Success\n';}
+    if(cmd.startsWith('pm install')){h.version='13.0';h.away?.();if(h.pullInstall){h.pullInstall=false;setTimeout(h.pull,200);return null;}return 'Success\n';}
     if(cmd.startsWith('am force-stop')&&cmd.includes('am start')&&h.version==='13.0')h.up=true;
     return '';};
   // The sync service: SEND path, DATA…, DONE, each a name and a length.
@@ -145,7 +145,10 @@ function fakeHub(){
     await ds().locator('body').getByText('This Control Hub has no Robot Controller app. Open Drive, open the Driver Station’s menu and press Update Robot Controller.').waitFor({timeout:180000});await shot('no-app');
     await press();await dialog().waitFor();assert.match(await ds().locator('#rc-text').innerText(),/The Control Hub has no Robot Controller app\./);
     await ds().locator('body').evaluate(()=>{window.said=[];const el=document.getElementById('ds-toast');new MutationObserver(()=>window.said.push(el.textContent)).observe(el,{childList:true,characterData:true,subtree:true});});
+    // Setup is opened while it installs: the end is said there too, not only in Drive's hidden page.
+    await p.evaluate(()=>{__hub.away=()=>void window.deck.page('setup');window.told=[];const el=document.querySelector('#toast');new MutationObserver(()=>window.told.push(el.textContent)).observe(el,{childList:true,characterData:true,subtree:true});});
     await choose(APK);await (await station()).waitForFunction(()=>window.said.some(t=>t.startsWith('Robot Controller 13.0 is installed.')));
+    await p.waitForFunction(()=>window.told.some(t=>t.startsWith('Robot Controller 13.0 is installed.')));
     await bare.close();
 
     // Over Wi-Fi: the words say to plug it in.

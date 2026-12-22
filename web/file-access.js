@@ -14,7 +14,7 @@ const plain={
 };
 plain.InvalidModificationError=plain.NoModificationAllowedError;
 export function plainError(e,fallback){
-  return plain[e?.name]||(e?.name==='Error'&&e.message)||fallback;
+  return plain[e?.name]||(['Error','TorqueFolderChanged'].includes(e?.name)&&e.message)||fallback;
 }
 // Keep the user's next click inside the permission request. Never retry an
 // export or an external file write automatically after a permission change.
