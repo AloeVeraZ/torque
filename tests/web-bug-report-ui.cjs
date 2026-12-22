@@ -63,7 +63,7 @@ fs.mkdirSync(results,{recursive:true});
     assert.ok(await p.evaluate(()=>document.querySelector('#bug-dialog').scrollTop>0));
     await click('#bug-send');await until('Drag or paste your picture into the issue');await look('opened','notice');
     const [[address,target,pressed]]=await p.evaluate(()=>window.opened),u=new URL(address);
-    assert.equal(u.origin+u.pathname,'https://github.com/AloeVeraZ/Torque-RobotController/issues/new');assert.equal(target,'_blank');assert.equal(pressed,true);
+    assert.equal(u.origin+u.pathname,'https://github.com/AloeVeraZ/torque/issues/new');assert.equal(target,'_blank');assert.equal(pressed,true);
     assert.equal(u.searchParams.get('title'),'Stops & starts');
     assert.match(u.searchParams.get('body'),/^100% of the time #1\n\n---\nTorque [\d.]+ \(testing\) on the website, build [\w+\/=]{8}\nBrowser: .+\nRobot: none open in Drive or over USB$/);
     assert.equal(await shown(),true);assert.match(await says(),/If GitHub does not load, press Save report/);

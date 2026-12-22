@@ -15,7 +15,7 @@ pre-releases (`testing-v2.4.36`) and main releases, so whatever was pushed last 
 The app can return to an older Main version.
 
 **Releases for some devices only.** A testing release can be built for only some platforms
-(see Publishing below; releases currently build all three). A release reaches a device only
+(see the release targets in `package.json`). A release reaches a device only
 when it has that device's full download. If the newest release in the channel has none, the
 check offers the newest earlier release that does, if it is still newer than the installed
 version, and otherwise says, for example, *Testing 2.4.23 has no download for Steam Deck / Linux
@@ -125,28 +125,18 @@ Apple Silicon updates are ad-hoc signed locally, like the initial installation.
 
 Every release from V2 (2.4.28) on keeps to [Compatibility from V2 on](COMPATIBILITY.md): V2 must update to it, and going back to V2 must keep saved robots and settings. tests/compat-v2.test.cjs checks it.
 
-The remote is `https://github.com/AloeVeraZ/Torque-RobotController.git`.
-The repository used to be `AloeVeraZ/SteamDeck-RobotController`. Installs from before the rename only accept
-download URLs with the old name, so the channel manifests keep it and GitHub redirects them. Never create a new
-repository with the old name: that would end the redirects and strand those installs.
-Main and Testing are published branches; Main publishes stable releases (v2.4.22 and later). New work
-continues on Testing until promotion is requested. Initial install commands always
-read `main/install.sh` or `main/install.ps1` and resolve the newest stable release,
-so users can reuse the same command for future versions. No separate download
-website or laptop server is involved. After installation, users can choose Testing
-from **⋮ → Updates**, accept its warning, and return to Main whenever needed.
+The browser and desktop apps share `https://github.com/AloeVeraZ/torque.git`. The original installers check the former controller repository. Once a newer build is available, install it once from [Torque Releases](https://github.com/AloeVeraZ/torque/releases) to switch update sources.
 
-Publishing is a push. **A push to `testing` or `main` publishes that commit when `package.json`'s version has no
-release on that branch yet** (`.github/workflows/release.yml`):
+The website deploys on pushes to `main`. Desktop publishing uses [Publish app update](https://github.com/AloeVeraZ/torque/actions/workflows/release.yml).
 
-1. Raise `version` in `package.json` (a push that does not raise it builds nothing and says so).
-2. Push to `testing`: it tests, builds all three systems for the testing channel and publishes the pre-release
-   `testing-v<version>`, replacing earlier testing pre-releases. Testing installs offer it in the app.
-3. Push (or fast-forward) to `main`: it publishes `v<version>` for the main channel as the release, and removes every
-   release with a lower version, testing ones included. Every install, Main and Testing, offers it in the app.
+1. Raise `version` in `package.json` and check the target platforms for your branch.
+2. Push to `testing` to publish a `testing-v<version>` pre-release or promote to `main` to publish a stable `v<version>`. A push with the same version skips desktop publishing.
+3. To retry a missing release, run the workflow manually on the intended branch. It skips tags already released.
+
+The installation scripts read the latest stable release and check its SHA-256 files.
 
 Each build gets its branch's update channel (`tools/package.py --channel`), whatever `package.json` says.
-`tools/release-targets.cjs` checks every system built and keeps one file per system. Nothing is deleted before the new
+`tools/release-targets.cjs` checks every system built and keeps one installer per system. The workflow adds checksums for stable installers. Nothing is deleted before the new
 release is published, and never a release with a higher version.
 
 GitHub branch changes alone are not installable releases. The updater never runs

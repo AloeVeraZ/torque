@@ -38,7 +38,11 @@ test('this version is one V2 understands and counts as newer',()=>{
   for(const v of FUTURE)assert.ok(Old.compare(v,'2.4.28')>0&&Now.compare(v,'2.4.28')>0,v);assert.ok(Old.compare('2.10.0','2.9.0')>0,'numbers compare as numbers');
 });
 
-test('a push to main or testing publishes, testing as a pre-release, and only the step after publishing removes older releases',()=>{
+test('a version change on main or testing publishes, testing as a pre-release, and only the step after publishing removes older releases',()=>{
+  assert.match(workflow,/paths: \[package\.json\]/);
+  assert.ok(workflow.includes('if [[ "$old" != "$new" ]]'));
+  assert.ok(workflow.includes("if: needs.version.outputs.publish == 'true'"));
+  assert.ok(workflow.includes('sha256sum "$file" > "$file.sha256"'));
   assert.match(workflow,/push:\n {4}branches: \[main, testing\]/,'pushes to main and testing publish');
   assert.match(workflow,/if gh release view "\$tag" >\/dev\/null 2>&1; then echo "publish=false"/,'a version is published once per branch');
   assert.match(workflow,/if \[\[ "\$BRANCH" == testing \]\]; then args\+=\(--prerelease\); fi/,'testing releases are pre-releases, main ones are not');

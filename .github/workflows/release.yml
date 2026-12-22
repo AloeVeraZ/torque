@@ -1,10 +1,10 @@
 name: Publish app update
 on:
   workflow_dispatch:
-  # A push to main or testing publishes that commit when package.json's version has no release on that branch yet:
-  # main as v<version>, testing as the pre-release testing-v<version>. Installed copies find it in the app (src/updater.cjs).
   push:
     branches: [main, testing]
+    paths: [package.json]
+
 permissions:
   contents: read
 # One publish per tag or branch; a duplicate trigger cancels the earlier run.
@@ -12,9 +12,30 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  version:
+    # The website shares package.json. Only a version change should publish a desktop build.
+    if: github.repository == 'AloeVeraZ/torque' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testing') && !github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.compare.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: compare
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            old=$(git show "$BEFORE:package.json" | jq -er .version)
+            new=$(jq -er .version package.json)
+            if [[ "$old" != "$new" ]]; then echo "publish=true" >> "$GITHUB_OUTPUT"; fi
+          fi
   validate:
-    # Publishing the website must never create a desktop tag or release.
-    if: github.repository != 'AloeVeraZ/torque'
+    needs: version
+    if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -130,6 +151,10 @@ jobs:
           # gh puts --notes before the generated notes; the in-app changelog shows both.
           if [[ -n "$notes" ]]; then args+=(--notes "$notes"); fi
           if [[ "$BRANCH" == testing ]]; then args+=(--prerelease); fi
+          # The main bootstrap scripts download a sidecar checksum by installer name.
+          if [[ "$BRANCH" == main ]]; then
+            (cd dist && for file in *; do sha256sum "$file" > "$file.sha256"; done)
+          fi
           gh release create "$TAG" dist/* --target "$GITHUB_SHA" --generate-notes "${args[@]}"
       # The Releases page keeps one release per channel at most: a testing build replaces earlier testing builds, and a
       # main release replaces every release with a lower version (main and testing). Installed copies only ever need

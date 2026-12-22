@@ -52,13 +52,13 @@ async function launch(label){
   try{const result=JSON.parse(await until(()=>fs.existsSync(smoke)&&fs.readFileSync(smoke,'utf8'),'app start: '+label,90000));await until(()=>child.exitCode!==null||child.signalCode!==null,label+' app exit',30000).catch(()=>{});return result;}finally{child.kill();}
 }
 function release(version,assets){
-  const list=assets.map(name=>{const f=file(name),bytes=fs.readFileSync(f);return {name,state:'uploaded',size:bytes.length,digest:'sha256:'+createHash('sha256').update(bytes).digest('hex'),browser_download_url:`https://github.com/AloeVeraZ/Torque-RobotController/releases/download/testing-v${version}/${name}`};});
+  const list=assets.map(name=>{const f=file(name),bytes=fs.readFileSync(f);return {name,state:'uploaded',size:bytes.length,digest:'sha256:'+createHash('sha256').update(bytes).digest('hex'),browser_download_url:`https://github.com/AloeVeraZ/torque/releases/download/testing-v${version}/${name}`};});
   return [{tag_name:'testing-v'+version,prerelease:true,draft:false,assets:list}];
 }
 async function update(label,{version,base,assets,expect}){
   const {Updater,prepareInstall,launchInstall}=require(at(install.app+'/src/updater.cjs'));
   const releases=release(versionB,assets),served=[];
-  const updater=new Updater({directory:path.join(home,'updates-'+label),version,repo:'AloeVeraZ/Torque-RobotController',channel:'testing',base,fetcher:async url=>{served.push(url);if(url.includes('api.github.com'))return new Response(JSON.stringify(releases));return new Response(fs.readFileSync(file(decodeURIComponent(url.split('/').pop()))));}});
+  const updater=new Updater({directory:path.join(home,'updates-'+label),version,repo:'AloeVeraZ/torque',channel:'testing',base,fetcher:async url=>{served.push(url);if(url.includes('api.github.com'))return new Response(JSON.stringify(releases));return new Response(fs.readFileSync(file(decodeURIComponent(url.split('/').pop()))));}});
   const check=await updater.check();assert.equal(check.status,'available');assert.equal(check.asset.kind,expect,label+' picked '+check.asset.kind);
   // The helper waits for "the app" to exit; a short-lived stand-in plays that part here.
   const standIn=spawn(process.execPath,['-e','setTimeout(()=>{},1500)']);const restartSmoke=path.join(home,`restart-${label}.json`);process.env.DECK_SMOKE_FILE=restartSmoke;Object.assign(process.env,{DECK_HEADLESS:'1',DECK_DATA_DIR:data});
