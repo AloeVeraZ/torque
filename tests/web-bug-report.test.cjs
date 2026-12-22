@@ -11,10 +11,10 @@ async function load(open=()=>({})){
 }
 const chrome={userAgentData:{platform:'macOS',brands:[{brand:'Not;A=Brand',version:'8'},{brand:'Chromium',version:'147'},{brand:'Google Chrome',version:'147'}]}};
 
-test('the address opens a new issue on the desktop’s repository, and odd characters come through',async()=>{
+test('the address opens a new issue on the shared Torque repository, and odd characters come through',async()=>{
   const {issueUrl}=await load(),body='50% & more #1 + a?b=c\n“quotes” 🤖 <b>';
   const {url,cut}=issueUrl({title:' A & B #2 ',body},'ABOUT'),u=new URL(url);
-  assert.equal(u.origin+u.pathname,'https://github.com/AloeVeraZ/Torque-RobotController/issues/new');
+  assert.equal(u.origin+u.pathname,'https://github.com/AloeVeraZ/torque/issues/new');
   assert.equal(u.searchParams.get('title'),'A & B #2');assert.equal(u.searchParams.get('body'),body+'\n\n---\nABOUT');assert.equal(cut,false);
   assert.deepEqual([...u.searchParams.keys()],['title','body']);
 });

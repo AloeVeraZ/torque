@@ -661,7 +661,7 @@ handle('fonts',async(action,data)=>{
   if(action==='remove'){const id=fontId(data);for(const k of FONT_KINDS)fs.rmSync(path.join(fontDir(),id+'.'+k),{force:true});fs.rmSync(path.join(fontDir(),id+'.json'),{force:true});return true;}
   throw Error('Unknown font action.');});
 // "How to make a theme": its section of the guide on GitHub, for the branch this install follows.
-handle('theme-guide',which=>shell.openExternal(`https://github.com/AloeVeraZ/Torque-RobotController/blob/${meta.updateChannel==='testing'?'testing':'main'}/docs/THEMES.md#making-a-theme`).then(()=>true));
+handle('theme-guide',which=>shell.openExternal(`https://github.com/AloeVeraZ/torque/blob/${meta.updateChannel==='testing'?'testing':'main'}/docs/THEMES.md#making-a-theme`).then(()=>true));
 // Setup's Configure Robot button: the Driver Station's own page (its three-dot menu's Configure Robot), on the robot that is
 // open or the Control Hub on the cable. Without a robot it says how to get one.
 let dsOpenPage=null;

@@ -1,11 +1,9 @@
 name: Check and package desktop apps
-# Branch pushes only: a release tag is checked by its own publish run, and checking it here
-# as well queues a second full matrix ahead of that release's builds.
+# Run the desktop matrix on demand or for pull requests. Web pushes have their own checks.
 on:
-  push:
-    branches: ['**']
   pull_request:
   workflow_dispatch:
+
 permissions:
   contents: read
 # A newer push to the same branch supersedes the older check.
@@ -14,8 +12,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    # The standalone Pages project builds and checks the browser app in web.yml.
-    if: github.repository != 'AloeVeraZ/torque'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     # No check here needs USB. With Android's real adb, its server outlives the app and holds the test's output open.

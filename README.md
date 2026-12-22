@@ -2,6 +2,8 @@
 
 **Drive, set up, simulate and tune your robot, all in one app.** Made for FTC teams, and it works with any robot that has its own website.
 
+[Open in browser](https://aloeveraz.github.io/torque/) · [Download the desktop app](https://github.com/AloeVeraZ/torque/releases/latest) · [Download Torque Local](https://aloeveraz.github.io/torque/Torque-Local.zip)
+
 ![The Starter Mecanum, the robot Torque opens on, driving its demo autonomous in the simulator, at twice the speed](docs/media/robot-run.gif)
 
 [Watch the whole run](docs/media/robot-run-full.mp4), saved from Torque's own video editor.
@@ -14,7 +16,7 @@ Use **Create robot folder** or **Choose robot folder** to save on your device. E
 
 The **Starter Mecanum demo** follows website updates. A demo you changed is kept as your own robot. Student robots and clones keep their own setups. If you see an older version, [refresh Torque](https://aloeveraz.github.io/torque/refresh.html) with just one Torque tab open. [**⋮ → Restart**](docs/WEB.md#restart-or-change-folders) is a factory reset. It archives linked robot files and deletes Torque’s browser data.
 
-The [Torque web project](https://github.com/AloeVeraZ/torque) publishes the site automatically from `main`. See the [browser guide](docs/WEB.md) for chassis setup, offline simulation, exports and hardware limits.
+This repository publishes the site automatically from `main`. See the [browser guide](docs/WEB.md) for chassis setup, offline simulation, exports and hardware limits.
 
 ## Optional local download
 
@@ -30,21 +32,17 @@ For supervised practice, the computer beside the robot can [host an invited driv
 
 ## Install the desktop app
 
-The [desktop project](https://github.com/AloeVeraZ/Torque-RobotController) publishes its installers separately. The feature walkthroughs below describe the desktop app.
+Open the [latest stable release](https://github.com/AloeVeraZ/torque/releases/latest) and choose the installer for your computer.
 
-**Windows:** open PowerShell, paste this and press Enter.
+| Platform | File ending | How to install |
+| --- | --- | --- |
+| Windows x64 | `-Windows-Setup.exe` | Run the installer. |
+| Apple Silicon Mac | `-macOS-arm64.zip` | Extract the ZIP and open Torque.app. |
+| Steam Deck or Linux x64 | `-SteamDeck.run` | In Desktop Mode, run `bash` followed by the downloaded file name. |
 
-```powershell
-irm https://raw.githubusercontent.com/AloeVeraZ/Torque-RobotController/main/install.ps1 | iex
-```
+The `.sha256` files let you check the downloads. The [installation guide](docs/QUICKSTART.md) includes one-line commands. Find experimental builds on the [Releases page](https://github.com/AloeVeraZ/torque/releases).
 
-That's it. Torque installs, adds a desktop icon and opens. You don't need an administrator account.
-
-Prefer a normal download? Get it from the [releases page](https://github.com/AloeVeraZ/Torque-RobotController/releases/latest).
-
-**Steam Deck and Linux:** download `DeckDriverStation-SteamDeck.run` from the [releases page](https://github.com/AloeVeraZ/Torque-RobotController/releases/latest) and run it.
-
-**Apple Silicon Mac:** download `DeckDriverStation-macOS-arm64.zip` from the same page and open it.
+**Upgrading from the old repository?** The original 2.4.35 and 2.4.44 builds still check the old address. Download a newer build from this repository when available to switch to the new update source.
 
 ## What it does
 
@@ -81,7 +79,9 @@ Build your robot, draw a route and watch it run in full physics. No robot, no ex
 
 1. **Set up your robot.** Choose its size, drivetrain, motors, sensors and mechanisms such as intakes, shooters and turrets. You can also import your own CAD.
 
-   ![The Starter Mecanum's chassis next to its 3D model: the wheels picked here are the wheels drawn](docs/media/robot-setup.jpg)
+   [Open in browser](https://aloeveraz.github.io/torque/) · [Download the desktop app](https://github.com/AloeVeraZ/torque/releases/latest) · [Download Torque Local](https://aloeveraz.github.io/torque/Torque-Local.zip)
+
+![The Starter Mecanum's chassis next to its 3D model: the wheels picked here are the wheels drawn](docs/media/robot-setup.jpg)
 
 2. **Plan a route.** Click to add stops or draw the path. Torque keeps the whole robot clear of obstacles.
 

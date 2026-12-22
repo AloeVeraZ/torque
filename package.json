@@ -4,7 +4,7 @@
   "version": "2.4.44",
   "repository": {
     "type": "git",
-    "url": "https://github.com/AloeVeraZ/Torque-RobotController.git"
+    "url": "https://github.com/AloeVeraZ/torque.git"
   },
   "updateChannel": "main",
   "testingReleaseTargets": ["macos-arm64"],
