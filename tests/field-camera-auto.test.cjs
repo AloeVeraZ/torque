@@ -126,14 +126,14 @@ test('only mecanum, and only once Field and Robot setup are done, the robot seen
   assert.match(A.startProblems({...ok,pose:null}).join(' '),/cannot see/);assert.match(A.startProblems({...ok,pose:{...ok.pose,y:20}}).join(' '),/24 in/);});
 
 // ---- whole runs on the simulated robot, with a camera that sees it 15 times a second, 80 ms late, and a fake clock
-function bench({host=null,reverse=[],swap=null,friction=null,imuReads=1,imuSign=1,start={x:72,y:72,heading:30},onTick=null,away=()=>false,pause=null,ask=null,asked=[],running=()=>true,onSend=null,drop=()=>false,say=null}={}){
+function bench({host=null,reverse=[],swap=null,friction=null,imuReads=1,imuSign=1,start={x:72,y:72,heading:30},onTick=null,away=()=>false,pause=null,ask=null,asked=[],running=()=>true,onSend=null,drop=()=>false,say=null,listen=null}={}){
   const truth=A.simTruth(GUESS,{},{reverse,swap,friction}),robot=A.createSimRobot({start,wheels:W,truth,imu:{sign:imuSign,reads:imuReads},friction:truth.friction});
   let t=0,lastSeen=null,nextFrame=0;const sent=[],history=[];
   const field={pose:()=>lastSeen};
   const clock={now:()=>t,wait:async ms=>{const end=t+ms/1000;while(t<end-1e-9){const dt=Math.min(.01,end-t);robot.step(dt);t+=dt;history.push({t,...robot.pose()});
     if(t>=nextFrame){nextFrame=t+1/15;const late=history.find(h=>h.t>=t-.08)||history[0];lastSeen={x:late.x,y:late.y,heading:late.heading,t,seen:true};}onTick?.(t,run);}}};
   const link={running:()=>running(),send:l=>{sent.push(l);const r=drop(l,run)?true:robot.send(l);onSend?.(l,run);return r;},values:()=>robot.values()};
-  const run=A.createRun({host,say,link,field,clock,wheels:W,names:NAMES,guess:GUESS,imu:'imu',away,pause:pause||(async()=>'stop'),ask:async q=>{asked.push(q);return ask?ask(q):'yes';},listen:null});
+  const run=A.createRun({host,say,link,field,clock,wheels:W,names:NAMES,guess:GUESS,imu:'imu',away,pause:pause||(async()=>'stop'),ask:async q=>{asked.push(q);return ask?ask(q):'yes';},listen});
   return {run,robot,sent,clock,asked,prime:async()=>{await clock.wait(200);}};}
 
 test('returning the simulated robot to its starting pose clears motor power and wheel motion',()=>{
@@ -1346,6 +1346,11 @@ test('the camera run: a motor the hub cut as a burst ended ends the run, and tha
   let cut=false;const b=bench({onSend:l=>{if(l==='X'&&b.sent.at(-2)?.startsWith('M\t'))cut=true;}}),values=b.robot.values;
   b.robot.values=()=>({...values(),...(cut?{[`m:${NAMES[0]}:cut`]:1}:{})});await b.prime();const out=await b.run.go();
   assert.equal(out.ok,false);assert.match(out.text,/the current limit cut power to/);assert.deepEqual(b.run.state().log.map(x=>x.step),['stop']);
+});
+test('the camera run: a cut heard in one frame after the burst’s X, which clears it on the hub, still ends the run',async()=>{
+  const heard=new Set();let late=false;const b=bench({listen:fn=>{heard.add(fn);return ()=>heard.delete(fn);},onSend:l=>{if(l==='X'&&b.sent.at(-2)?.startsWith('M\t'))late=true;},
+    onTick:()=>{if(late){late=false;for(const fn of heard)fn({},{[`m:${NAMES[0]}:cut`]:1});}}});await b.prime();const out=await b.run.go();
+  assert.equal(out.ok,false);assert.match(out.text,/the current limit cut power to/);assert.deepEqual(b.run.state().log.map(x=>x.step),['stop']);assert.equal(heard.size,0,'it stops listening');
 });
 test('the camera run: an IMU turn that reads wrong is made again once, never a third time; one a stall ended is not driven again',async()=>{
   const turns=said=>said.filter(t=>/^Turning left to check the IMU/.test(t)).length,right=said=>said.some(t=>/^Turning right to check the IMU\.$/.test(t));

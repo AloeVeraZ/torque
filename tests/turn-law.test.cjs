@@ -274,7 +274,13 @@ public class Pulse {
     d.motorCut[0] = true;
     d.apply(pulse, d.client);
     require(d.motorCut[0] && d.chassisPulse.done && d.chassisPulse.cutIndex == 0 && d.chassisPulse.problem.contains("current"), "calibration identifies the latched port and preserves its cut");
-    d.motorCut[0] = false;
+    // X lets every motor go: the next pulse runs. A pulse the limit cut still says so after its X; the watchdog's own stop keeps the cut.
+    d.apply("X", d.client); d.apply(pulse, d.client); d.runChassisPulse(now);
+    require(!d.chassisPulse.done && d.motorPower[0] == .25, "a pulse runs after X: " + d.chassisPulse.problem);
+    d.motorCut[2] = true; d.runChassisPulse(now); d.stopOutputs(false);
+    require(d.motorCut[2], "the watchdog's stop keeps the cut");
+    d.apply("X", d.client);
+    require(!d.motorCut[2] && d.chassisPulse.cutIndex == 2 && d.chassisPulse.problem.contains("current limit"), "the cut pulse keeps its reason: " + d.chassisPulse.problem);
     d.apply(pulse.replace("0.25", "bad"), d.client);
     require(d.chassisPulse.done && d.motorPower[0] == 0, "bad commands cannot leave a pending pulse");
     // A stalled motor's jolt: the hub tips 10° about its X axis and back. The pulse goes on.
@@ -401,6 +407,7 @@ public class Hub {
       switch (method.getName()) {
         case "getRobotOrientationAsQuaternion": return new Quaternion(q[0], q[1], q[2], q[3], System.nanoTime());
         case "getRobotYawPitchRollAngles": return new YawPitchRollAngles(AngleUnit.DEGREES, 0, 0, 0, System.nanoTime());
+        case "getRobotAngularVelocity": return new AngularVelocity(AngleUnit.DEGREES, 0, 0, 0, System.nanoTime());
         case "initialize": return true;
         default: return null;
       }
@@ -430,7 +437,18 @@ public class Hub {
     require(allOff() && d.imuTurn.stopped, "a stall cut stops the turn: " + Arrays.toString(d.motorPower));
     waitFinished();
     require(d.imuTurn.state.equals(TorqueDebugTurn.CUT), "it says the current limit stopped it: " + d.imuTurn.state);
-    d.motorCut[2] = false;
+
+    require(!d.motorCut[2], "its page sends no X, so the cut ends with the turn");
+
+    // An automatic one runs right after it. That says so too when it is cut, even after its page's X, and the next one runs.
+    String auto = u.replace("tune", "tune-auto");
+    d.apply(auto, d.client); loopUntilPowered();
+    require(d.motorPower[0] != 0, "an automatic turn runs after a cut hand-started one: " + d.imuTurn.state);
+    d.motorCut[2] = true; d.runTurn(System.currentTimeMillis()); d.apply("X", d.client); waitFinished();
+    require(d.imuTurn.state.equals(TorqueDebugTurn.CUT) && d.imuTurn.result == null, "an automatic turn keeps the reason: " + d.imuTurn.state);
+    d.apply(auto, d.client); loopUntilPowered();
+    require(d.motorPower[0] != 0, "and the next one runs: " + d.imuTurn.state);
+    d.apply("X", d.client); waitFinished();
 
     // An M on one drive motor: the others let go now, and the M stays.
     d.apply(u, d.client); loopUntilPowered();
@@ -457,6 +475,15 @@ public class Hub {
     d.apply("M\\trf\\t0", d.client); require(!d.motorCut[1], "letting go clears the cut");
     d.apply("M\\trf\\t0.5", d.client); require(!d.motorCut[1] && d.motorPower[1] == 0.5, "and it runs again");
     d.apply("X", d.client);
+
+    // Two launches of 0.3 s at 9.2 A, with a rest between them too short for a current reading: two short bursts, not one long one.
+    for (int launch = 0; launch < 2; launch++) {
+      d.motorPower[1] = 1; for (int k = 0; k < 4; k++, at += 100) { d.powerMotor(1); d.stall(1, at); }
+      d.motorPower[1] = 0; d.powerMotor(1);
+    }
+    require(!d.motorCut[1], "a launch is not cut for the one before it");
+    d.motorPower[1] = 1; for (int k = 0; k < 6; k++, at += 100) { d.powerMotor(1); d.stall(1, at); }
+    require(d.motorCut[1], "a stall is still cut"); d.apply("X", d.client);
 
     // The servo power port: chosen at INIT with nothing sent, kept on from the first S, and off again with X.
     LynxModule hub = new Expansion();

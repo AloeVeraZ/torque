@@ -76,15 +76,22 @@ let dismissed=false,opening=false,driveTried=false;
 // askedOne: it was asked for as one robot, not only by an address, which several saved robots can share.
 // presses: how often a robot was asked for at all, or an attempt cancelled. An attempt that finds it changed opens nothing.
 let askedHost='',askedOne=false,presses=0;
-async function openFtc(r){
+// named: this saved robot was asked for, so another one that answers at an address every hub shares is said, never opened as it.
+async function openFtc(r,named=false){
   const host=hostOf(r.url),press=presses;opening=true;
   try{
     if(page!=='drive')await navigate('drive');
     const c=await carrier(host);if(press!==presses)return {opened:false};
     // The robot open now closes first, so a cancel meanwhile still counts.
-    return await hold(async()=>{if(drive.current())await drive.close();if(press!==presses)return {opened:false};return drive.open(c,r,{ready:async()=>{const p=await TorqueWifi.ping(host,1500);if(p.robot&&!p.helper)throw Error(TorqueWifi.missing(host));}});});
+    return await hold(async()=>{if(drive.current())await drive.close();if(press!==presses)return {opened:false};return drive.open(c,r,{ready:async()=>{const p=await TorqueWifi.ping(host,1500);if(p.robot&&!p.helper)throw Error(TorqueWifi.missing(host));
+      if(!named||!p.helper||!r.ssid||!HUB_HOSTS.includes(host))return;
+      const info=await hubInfo(c),names=namesOf(info);
+      if(names.length&&!names.includes(r.ssid))throw Error(`Another robot, ${names[0]}, answers at ${host}. Join ${r.ssid} in this computer’s Wi-Fi settings, then press Try again. To drive ${names[0]} instead, press Connection settings, then Connect over Wi-Fi.`);
+      return info;}});});
   }finally{opening=false;}
 }
+// Who the hub says it is, null when it can't be read, and its Wi-Fi's name first.
+const hubInfo=c=>Promise.resolve(Wire.rcInfo(c,{timeout:1500})).catch(()=>null),namesOf=info=>[info?.networkName,info?.deviceName].filter(n=>n&&typeof n==='string');
 // Every Control Hub is 192.168.43.1 on its own Wi-Fi, and a Robot Controller phone 192.168.49.1.
 const HUB_HOSTS=['192.168.43.1','192.168.49.1'];
 const ftcRobots=()=>robots.list().filter(r=>r.kind==='ftc'&&hostOf(r.url)&&hostOf(r.url)!=='usb.control-hub');
@@ -98,8 +105,7 @@ const pingAll=named=>Promise.all([...named].map(async([host,name])=>({host,name,
 async function savedAt(host,network,typed){
   const at=ftcRobots().filter(r=>hostOf(r.url)===host);
   if(!HUB_HOSTS.includes(host)||!at.some(r=>r.ssid))return at[0]||null;
-  const info=network?{networkName:network}:await Promise.resolve(Wire.rcInfo(TorqueWifi.open(host),{timeout:1500})).catch(()=>null);
-  const names=[info?.networkName,info?.deviceName].filter(n=>n&&typeof n==='string');if(!names.length)return typed?at.find(r=>r.name===typed)||null:at[0];
+  const names=namesOf(network?{networkName:network}:await hubInfo(TorqueWifi.open(host)));if(!names.length)return typed?at.find(r=>r.name===typed)||null:at[0];
   const own=at.find(r=>names.includes(r.ssid)),bare=at.filter(r=>!r.ssid);
   return own||(bare.length===1?bare[0]:{url:host,kind:'ftc',ssid:names[0]});
 }
@@ -109,6 +115,9 @@ const taken=input=>{if(input.id||input.kind==='web'||!nameOf(input))return null;
   return robots.list().find(r=>r.url===url&&r.ssid===ssid&&r.autoName===false&&r.name!==nameOf(input))||null;};
 const TAKEN=r=>Error(HUB_HOSTS.includes(hostOf(r.url))?`${r.name} is already saved at this address. To keep both robots, add this one in Settings → Saved robots with its Wi-Fi name.`
   :`${r.name} is already saved at this address. Leave the name empty to open it, or change its name in Settings → Saved robots.`);
+// Connect by address with a saved robot's name typed, its own or its Wi-Fi's: that robot, when only one there has it.
+const namedAt=input=>{const name=nameOf(input),at=name?ftcRobots().filter(r=>hostOf(r.url)===hostOf(input.url)):[],own=at.filter(r=>r.name===name),all=own.length?own:at.filter(r=>r.ssid===name);
+  return all.length===1?all[0]:null;};
 // Connect by address: the robot Torque already saved there, with the name typed now, else a new one.
 async function known(input){
   const there=taken(input);if(there)throw TAKEN(there);
@@ -134,13 +143,14 @@ async function open(input){
   if(url.hostname==='usb.control-hub'){dismissed=false;return inspectUSB();}
   // A pasted page's address is that page, though the form starts on FTC Control Hub.
   if(!input.id&&r.kind==='ftc'&&(url.pathname!=='/'||url.search))r={...r,kind:'auto'};
+  const one=input.id?r:r.kind==='ftc'||r.kind!=='web'&&!url.port&&url.pathname==='/'&&!url.search?namedAt(r):null;if(one)r=one;
   // A Control Hub has no page at its bare address, so one saved as another robot opens in Drive too once Torque's link answers there.
   // An address with its own port is a page, such as a dashboard on the robot.
   const inDrive=r.kind==='ftc'||r.kind!=='web'&&!url.port&&url.pathname==='/'&&(await TorqueWifi.ping(url.hostname,1500)).helper;
   if(press!==presses)return {opened:false};
   if(inDrive){
-    if(!input.id){opening=true;try{r=await known(r);}finally{opening=false;}if(press!==presses)return {opened:false};}
-    dismissed=false;askedHost=url.hostname;askedOne=!!(input.id||nameOf(input));return openFtc(r);
+    if(!one){opening=true;try{r=await known(r);}finally{opening=false;}if(press!==presses)return {opened:false};}
+    dismissed=false;askedHost=url.hostname;askedOne=!!(input.id||nameOf(input));return openFtc(r,!!one);
   }
   const there=taken(r);if(there)throw TAKEN(there);
   openTab(url.href);
@@ -165,7 +175,7 @@ async function show(raw,{pressed=false,instead=false}={}){
     // STARTS THE ROBOT CONTROLLER APP on the hub when it isn't running, in the background, as usbLink in src/robot-link.cjs.
     const starting=hold(()=>rcStart(c));starting.catch(()=>{});
     // Held while it opens, so a let-go between the old station's close and this one's open never drops the hub.
-    return await hold(()=>drive.open(c,saved||{name:'Control Hub (USB)',url:'http://usb.control-hub/',kind:'ftc'},{starting,...(instead?{owed:drive.owed(true)}:{})}));
+    return await hold(()=>drive.open(c,saved||{name:'Control Hub (USB)',url:'http://usb.control-hub/',kind:'ftc'},{starting,...(instead?{owed:drive.owed(true,true)}:{})}));
   }finally{opening=false;}
 }
 // Drive shown with nothing open: the hub this page has open goes into its Driver Station, else screen.js connects one by itself.
@@ -642,7 +652,7 @@ let updating=false;
 const UPDATING='The Robot Controller update is still running. Leave the USB cable plugged in until Torque says it is done.';
 const stillUpdating=()=>{if(updating)window.toast?.(UPDATING,8000);};
 // Why Torque can't reload now, '' when it can. It only asks: nothing stops or closes.
-window.TorqueWriting=()=>updating?UPDATING:changingWifi||sending>0?'Torque is still working on the robot. Wait until it finishes, then try again.':'';
+window.TorqueWriting=()=>updating?UPDATING:changingWifi||sending>0||linking||debug.installing()?'Torque is still working on the robot. Wait until it finishes, then try again.':'';
 // Said as a robot is closed that still has to restart for its new configuration, before its Driver Station goes.
 const stillOwed=()=>{const said=drive.owed(false);if(said)window.toast?.(said,8000);};
 async function updateRobotController({file,replace,serial},progress){

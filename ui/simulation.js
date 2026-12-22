@@ -2442,8 +2442,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The Control Hub plugged in now, into the robot open now: opening another robot takes the hub's names, hubs and ports
   // as plugging it in does, so nothing shown is what the hub was when this robot was last open (or another robot's hub).
   // A robot that has another Control Hub keeps what it has and is asked about (hubAsk). chosen: a press already said to take this one.
-  function hubIntoRobot(chosen=false){const held=hubKept?.read||setupRobot&&setupRead;if(setupConn)hubMatch={...hubMatch,pick:project.setupId};
-    if(!chosen&&held&&project.controller==='ftc'&&hubForeign(held)){if(hubKept?.asks!==project.setupId)hubHold(hubKept?.connId||setupRobot.id,held);/* already asking when this robot was slow to open: that question stays */setupRobot=null;setupRead=null;setupScanning=null;setupAutoFor=null;setupAgain=0;setupRender();calRender();return;}
+  // hubAside: that robot's hub put aside. Called as soon as the robot is the open one, so a read or scan that ends while it loads never goes into it.
+  function hubAside(){const held=hubKept?.read||setupRobot&&setupRead;if(setupConn)hubMatch={...hubMatch,pick:project.setupId};if(!held||project.controller!=='ftc'||!hubForeign(held))return false;
+    if(hubKept?.asks!==project.setupId)hubHold(hubKept?.connId||setupRobot.id,held);/* already asking when this robot was slow to open: that question stays */setupRobot=null;setupRead=null;setupScanning=null;setupAutoFor=null;setupAgain=0;setupRender();calRender();return true;}
+  function hubIntoRobot(chosen=false){if(chosen){if(setupConn)hubMatch={...hubMatch,pick:project.setupId};}else if(hubAside())return;
     if(hubKept)hubKept.to=project.setupId;if(!setupRobot||!setupRead||project.controller!=='ftc')return;const name=setupRead.active?.name||setupRead.configurations?.[0],xml=name?setupRead.files?.[name]:null;let config;try{config=xml?RobotConfig.parse(xml):{devices:[],hubs:[]};}catch{return;}
     useHubConfig(window.DeckHubSetup.withScan(config,setupRobot.portals),{name:name||'no configuration',...(setupRead.serial?{serial:setupRead.serial}:{}),guessed:!!setupRead.active?.guessed,background:true,none:!xml},'#rs-matched',document.createElement('ul'));
     // Picked by hand with the hub connected: the last robot used with a hub is the one it opens next time.
@@ -3894,7 +3896,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       const next=sanitize(data);await unpackCad(raw,next);unpackDevices(raw);
       clearRun();save();const bank=project.setups,active=next.active;for(const l of next.layouts){const old=l.id;l.id=newId();if(old===active)next.active=l.id;}next.export.keep=false;next.setupId=newId();next.setupName=name;next.setups=bank;
       if(linkFile){await api.simFile('project-bind',{setupId:next.setupId,openToken:file.openToken});fileSaveNote(next.setupId,'Opened '+file.name,false,file.name);}
-      project=next;model=null;save();refreshAll();await switchLayout(project.active);await placeModel();hubIntoRobot();status('#start-status',`Opened ${file.name}.`);
+      project=next;model=null;save();refreshAll();hubAside();await switchLayout(project.active);await placeModel();hubIntoRobot();status('#start-status',`Opened ${file.name}.`);
   }
   // Saved setups. Each one holds its fields (with their planned routes), robot, mechanisms, controller,
   // program and run settings. The picker lists what every setup holds; the bar beside it creates, renames
@@ -3968,7 +3970,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     garagePick=project.garageTile||null;garageKeys=null;wheelPlacing=null;wheelsSaid="";mechPlacing=null;cardFocus=null;save();setupPanel();
     // Picked from Path planning or Run & review: a setup left half done opens in Setup where it was left.
     const half=!project.setupDone,away=was.where==='simulate';
-    if(was.where==='setup'){if(SETUP_ORDER.includes(was.flow))showSetupStep(was.step);else{flowStep=was.flow;flowMarks();setupRender();debugOpened();}}else if(was.where==='calibrate'||was.where==='export'){calRender();}else if(away&&!half)selectTab(was.tab);else openSetupAt();await switchLayout(project.active);refreshAll();hubIntoRobot();
+    if(was.where==='setup'){if(SETUP_ORDER.includes(was.flow))showSetupStep(was.step);else{flowStep=was.flow;flowMarks();setupRender();debugOpened();}}else if(was.where==='calibrate'||was.where==='export'){calRender();}else if(away&&!half)selectTab(was.tab);else openSetupAt();hubAside();await switchLayout(project.active);refreshAll();hubIntoRobot();
     // One that is not finished (a value Setup marks red, no CAD yet, more motors than the game allows) opens in Setup at that step.
     const step=away?unfinishedStep():null;if(step&&(!half||step!==setupStep)){project.setupDone=false;project.setupStep=step;project.setupFocus='';openSetupAt();refreshAll();}
     {const note=$('#sim-setup-resume');note.hidden=!(away&&(half||step));note.textContent=note.hidden?'':`“${project.setupName}” isn’t finished, so it opened here. Finish ${SETUP_NAMES[project.setupStep]||'its setup'}, then go on to Path planning.`;}
@@ -4026,7 +4028,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   }
   function deleteSetup(id){
     if(project.setups.length<2||builtin(id))return;if(id!==project.setupId){project.setups=project.setups.filter(s=>s.id!==id);save();setupPanel();return;}
-    clearRun();const bank=project.setups.filter(s=>s.id!==id);project=sanitize(compatibleSetup(bank));model=null;save();setupPanel();openSetupAt();void switchLayout(project.active).then(()=>{refreshAll();hubIntoRobot();resumePlace();});
+    clearRun();const bank=project.setups.filter(s=>s.id!==id);project=sanitize(compatibleSetup(bank));model=null;save();setupPanel();openSetupAt();hubAside();void switchLayout(project.active).then(()=>{refreshAll();hubIntoRobot();resumePlace();});
   }
   async function newSetup(){
     if(!keepVirtualDraft())return false;

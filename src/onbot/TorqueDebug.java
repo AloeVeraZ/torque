@@ -201,7 +201,12 @@ public class TorqueDebug extends LinearOpMode {
         if (tt == null) return;
         // alive() already gives a hand-started turn its 2.5 s grace, so this ends only what its own thread would end a step later.
         for (int i : tt.motors) if (motorCut[i] || !tt.alive()) { tt.stop(); if (motorCut[i]) tt.state = TorqueDebugTurn.CUT; }
-        if (tt.stopped) { releaseTurn(tt); return; }
+        if (tt.stopped) {
+            releaseTurn(tt);
+            // A hand-started turn's page reads the cut from its state and sends no X after it, so its motors' cut ends here.
+            if (!tt.automatic) for (int m : tt.motors) { motorCut[m] = false; motorOverSince[m] = 0; }
+            return;
+        }
         poweredTurn = tt;
         boolean fresh = connected && System.currentTimeMillis() - heard <= WATCHDOG_MS;
         for (int j = 0; j < tt.motors.length; j++) { int i = tt.motors[j]; motorPower[i] = fresh ? clamp(tt.powers[j] * tt.powerNow, -1, 1) : 0; motorAt[i] = now; }
@@ -334,7 +339,7 @@ public class TorqueDebug extends LinearOpMode {
                 for (int i = 0; i < crservos.size(); i++) if (now - crAt[i] > WATCHDOG_MS && loopOn(true, i) == null && burstOn(i) == null) crPower[i] = 0;
                 runLoop(); runBursts(); runChassisPulse(now); runTurn(now);
                 TorqueDebugTurn tt = turnRunning();
-                for (int i = 0; i < motors.size(); i++) motors.get(i).setPower(motorCut[i] ? 0 : motorPower[i]);
+                for (int i = 0; i < motors.size(); i++) powerMotor(i);
                 for (int i = 0; i < crservos.size(); i++) {
                     CRServo c = crservos.get(i);
                     boolean driven = crPower[i] != 0 || loopOn(true, i) != null || burstOn(i) != null;
@@ -397,7 +402,7 @@ public class TorqueDebug extends LinearOpMode {
     //                             by top..lag, Calibrate → Autonomous); heading imu:<name> or pin:<name>; mount L:<logo>:<usb> or
     //                             Q:w:x:y:z (how the hub sits, for the IMU); scale the heading's factor; then each drive motor
     //                             and its power for a turn to the left. Its state goes out in each frame as "tt".
-    //   X                         stop: every output off, loops ended, servos limp unless latched
+    //   X                         stop: every output off, loops ended, stall cuts cleared, servos limp unless latched
     //   A id milliseconds (imu|pin):name (motor power)...
     //                             four-motor calibration pulse, timed and sampled here, result in "cp"
     //   V auto | V ms gain        the camera's exposure: automatic, or manual with a gain
@@ -440,7 +445,8 @@ public class TorqueDebug extends LinearOpMode {
                     break;
                 }
                 case "T": if (loop != null) { loop.target = Double.parseDouble(f[1]); loop.integral = 0; loop.from = Double.NaN; loop.wait = 0; loop.fire = 0; loop.rest = false; } break;
-                case "X": stopOutputs(false); dropRails(); break;
+                // X lets every motor go, so a stall cut ends here too. The watchdog's stop keeps it: Torque has not heard of the cut yet.
+                case "X": stopOutputs(false); Arrays.fill(motorCut, false); Arrays.fill(motorOverSince, 0); dropRails(); break;
                 case "V": case "D": case "K": case "W": cameraCommands.add(f); break;
                 default: break;
             }
@@ -762,6 +768,12 @@ public class TorqueDebug extends LinearOpMode {
         // A crawling wheel stops almost where it is when the power goes; from a sixth of top speed up it runs on for the whole lead.
         l.runDir = D; l.runT += dt; l.cmdV = D * (full ? l.vmax : l.vm); l.cmdLead = lead * Math.max(.3, Math.min(1, l.vm / (l.vmax * .17)));
         return g * D * u;
+    }
+
+    /** Once a loop: a motor's power. One let go starts its stall count again now, not when its current is next read: a rest between two launches can be shorter than that. */
+    void powerMotor(int m) {
+        if (Math.abs(motorPower[m]) <= 0.05) motorOverSince[m] = 0;
+        motors.get(m).setPower(motorCut[m] ? 0 : motorPower[m]);
     }
 
     void stall(int m, long now) {
@@ -1596,7 +1608,7 @@ final class TorqueDebugTurn implements Runnable {
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         // Thrown only with words for the student (a dead IMU at setUp, or an automatic turn's stop): said as they are, for every job.
         // A turn stopped with its own problem (a stall cut) keeps saying that, not the stop it then ran into.
-        catch (IllegalStateException e) { result = null; if (GONE.equals(e.getMessage())) state = stopped ? "stopped" : "ended"; else if (!(stopped && state.startsWith("problem:"))) state = "problem: " + e.getMessage(); }
+        catch (IllegalStateException e) { result = null; if (!(stopped && state.startsWith("problem:"))) state = !GONE.equals(e.getMessage()) ? "problem: " + e.getMessage() : stopped ? "stopped" : "ended"; }
         catch (RuntimeException e) {
             if (automatic) { result = null; if (!(stopped && state.startsWith("problem:"))) state = "problem: " + e.getMessage(); }
             else if (result == null) finish(false, 0, "It stopped: " + e.getClass().getSimpleName());

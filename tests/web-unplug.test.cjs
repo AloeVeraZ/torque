@@ -12,7 +12,7 @@ function world({robots={'192.168.43.1':INFO},own=[],all=[],hubs=[],busy=false,pa
   w.end=120000;
   const context={Date:{now:()=>w.now},setTimeout:(f,ms)=>{w.now+=ms;setImmediate(()=>{if(w.now-1000>w.end)w.at=null;w.step?.();f();});}};vm.runInNewContext(source,context);
   const drive={current:()=>w.at,linked:()=>w.linked,busy:()=>busy,waiting:t=>{if(t!==w.said.at(-1))w.said.push(t);},
-    unsaved:()=>!!w.unsaved,owed:shown=>w.owed?`${shown?'':'Open Drive. '}Restart owed.`:'',close:async()=>{w.closed=(w.closed||0)+1;w.at=null;}};
+    unsaved:()=>!!w.unsaved,owed:(shown,moved)=>w.owed?`${shown?'':'Open Drive. '}Restart ${moved?'perhaps ':''}owed.`:'',close:async()=>{w.closed=(w.closed||0)+1;w.at=null;}};
   w.out=context.unplug({drive,devices:async()=>w.hubs,saved:()=>({own,all}),page:()=>w.page,toast:t=>w.toasts.push(t),missing:h=>'No link at '+h+'.',plug:'Plug it in.',
     ping:async h=>{w.log.push('ping '+h+' '+(w.now-1000));return {robot:!!w.robots[h],helper:!!w.robots[h]&&w.robots[h].helper!==false};},rcInfo:async h=>w.robots[h]?.silent?null:w.robots[h]||null,
     carrier:async h=>({robocol:async()=>{w.log.push('robocol '+h+' '+(w.now-1000));if(w.refuse&&w.refuse.times-->0)throw Error(w.refuse.why);w.links++;w.joined?.();return {close:async()=>{w.links--;}};}}),
@@ -74,11 +74,11 @@ test('A hub that never said who it is: its station is closed after 3 s, so Drive
 test('Changes nobody saved hold the switch, both ways, until they are given up; a restart still owed goes along',async()=>{
   const on='Your configuration changes are not saved. Plug the cable back in to save them, or press Cancel in Configure Robot to carry on over Wi-Fi.';
   let w=world();w.unsaved=w.owed=true;w.step=()=>{if(w.now-1000>=30000)w.unsaved=false;};await w.out.left();
-  assert.deepEqual(w.toasts,[on],'once');assert.ok(w.now-1000>=30000);assert.equal(w.opened.length,1);assert.equal(w.opened[0].owed,'Restart owed.');
+  assert.deepEqual(w.toasts,[on],'once');assert.ok(w.now-1000>=30000);assert.equal(w.opened.length,1);assert.equal(w.opened[0].owed,'Restart perhaps owed.');
   w=world();w.unsaved=true;w.step=()=>{if(w.now-1000>=30000)w.hubs=[{serial:'HUB1'}];};await w.out.left();assert.deepEqual([w.opened,joins(w)],[[],[]],'the cable came back: nothing was lost');
   // Begun as the Wi-Fi link came up: that link is let go, and it goes on waiting.
   w=world();w.joined=()=>{w.unsaved=w.links<2&&w.log.filter(l=>l.startsWith('robocol')).length===1;};w.end=20000;await w.out.left();assert.deepEqual([w.opened,w.links,w.toasts],[[],0,[on]]);
-  w=world({page:'setup'});w.owed=true;await w.out.left();assert.equal(w.toasts.at(-1),'Connected over Wi-Fi. Open Drive. Restart owed.');
+  w=world({page:'setup'});w.owed=true;await w.out.left();assert.equal(w.toasts.at(-1),'Connected over Wi-Fi. Open Drive. Restart perhaps owed.');
   w.hubs=[{serial:'HUB1'}];w.unsaved=true;w.toasts=[];await w.out.lost(3000);await w.out.lost(9000);
   assert.deepEqual([w.backs,w.toasts],[[],['Your configuration changes are not saved. Connect this computer to the robot’s Wi-Fi again to save them, or open Drive and press Cancel in Configure Robot to carry on over the cable.']]);
   w.unsaved=false;await w.out.lost(12000);assert.deepEqual(w.backs,['HUB1']);
@@ -126,6 +126,7 @@ test('A cable that can’t take over yet is tried again, and why is said once a 
   const w=world();await w.out.left();w.hubs=[{serial:'HUB1'}];
   w.fail={times:2,why:'The hub is not up yet.'};await w.out.lost(9000);await w.out.lost(11000);assert.deepEqual(w.toasts,['The hub is not up yet.']);
   w.fail={times:1,why:'The hub is not up yet.'};await w.out.lost(250);await w.out.lost(9000);assert.equal(w.toasts.length,2,'a later loss says it again');
+  w.fail={times:1,why:'The hub is not up yet.'};await w.out.lost(5000);assert.equal(w.toasts.length,3,'also one first heard of after 3 s');
   w.fail={times:1};await w.out.lost(9000);await w.out.lost(9000);await w.out.lost(9000);
-  assert.equal(w.backs.length,5,'a try that opened nothing is made again, and none after the switch');assert.equal(w.at.host,'usb');
+  assert.equal(w.backs.length,6,'a try that opened nothing is made again, and none after the switch');assert.equal(w.at.host,'usb');
 });

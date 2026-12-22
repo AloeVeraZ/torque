@@ -73,6 +73,15 @@ async function cutPulse(replies,{stopAfter=null,running=()=>true}={}){
   return {r:await run.sample([1,0,0,0],.2,.4),sent};
 }
 const WATCHDOG={problem:'Torque Debug disconnected.',samples:[[0,1,2,3,4],[.01,9,2,3,4]]};
+test('a cut heard only in a frame after the pulse’s X names the motor; one there before the run does not end it',async()=>{
+  for(const early of [false,true]){
+    let time=0,listener,driven=false,late=false;const values=Object.fromEntries(names.flatMap(n=>[['m:'+n+':pos',800],['m:'+n+':cut',0]])),cut='m:'+names[0]+':cut';
+    const link={values:()=>values,running:()=>true,send(line){if(line.startsWith('M\t'))driven=true;else if(line==='X'&&driven)late=!early;return true;}};
+    const clock={now:()=>time,wait:async ms=>{time+=ms/1000;listener({t:time},{...values,[cut]:late||early&&!driven?1:0});late=false;}};
+    const run=I.createRun({names,link,clock,sim:true,yaw:()=>0,imuName:'imu',listen(fn){listener=fn;return ()=>{};}}),r=await run.sample([1,0,0,0],.2,.4);
+    assert.equal(r.ok,early,r.text);if(!early)assert.match(r.text,new RegExp(names[0]+'.*current limit'));
+  }
+});
 test('a pulse cut once by Torque Debug’s watchdog with the link up is sent again and completes',async()=>{
   const {r,sent}=await cutPulse([WATCHDOG,{}]);
   assert.equal(r.ok,true,r.text);assert.equal(sent.length,2);

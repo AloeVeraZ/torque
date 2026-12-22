@@ -466,8 +466,8 @@
     on('click',e=>{const r=e.target.closest('[data-reset]');if(r){void send(`R\t${r.dataset.reset}`);return;}
       const l=e.target.closest('[data-light]');if(l){void send(`G\t${l.dataset.light}\t${l.getAttribute('aria-checked')==='true'?0:1}`);return;}
       const p=e.target.closest('[data-plot-key]');if(p){const k=p.dataset.plotKey;if(plot.has(k))plot.delete(k);else if(plot.size<5)plot.add(k);p.classList.toggle('plotted',plot.has(k));chart();if(!plot.size)q('[data-debug-legend]').innerHTML='';}});
-    // When the hub cut each motor's power for drawing too much current. The reading alone is not enough: it stays on after X
-    // until the motor is let go, and M 0 clears it. cutSince(when, names): what to tell the student if one was cut since then, or ''.
+    // When the hub cut each motor's power for drawing too much current. The reading alone is not enough: letting the motor
+    // go (M 0 or X) clears it. cutSince(when, names): what to tell the student if one was cut since then, or ''.
     const cutAt=new Map();
     function cutSince(when,names=[]){const n=names.find(x=>cutAt.get(x)>=when);return n===undefined?'':`“${n}” drew too much current, so the hub cut its power. Check that nothing jams what it turns, then try again.`;}
     // Half a second of quiet, the pulse (M, C: power; S: position), then 0.6 s after: every input that moved beyond three

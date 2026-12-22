@@ -669,6 +669,23 @@ linkTest('a robot asked for by name does not open as another that answers at the
     assert.equal(savedOf(w).length,saved.length);await w.deck.close();
   }
 });
+linkTest('a saved robot asked for while another answers at the address they share is not opened, says so, and Connect over Wi-Fi opens the other one',async()=>{
+  const at='http://192.168.43.1/',A={...ftc('Robot A',at),ssid:'111-A-RC',autoName:false},B={...ftc('Robot B',at),ssid:'222-B-RC',autoName:false},bare={...ftc('Robot C',at),ssid:'',autoName:false};
+  const why='Another robot, 222-B-RC, answers at 192.168.43.1. Join 111-A-RC in this computer’s Wi-Fi settings, then press Try again. To drive 222-B-RC instead, press Connection settings, then Connect over Wi-Fi.';
+  for(const [saved,ask,opens,then] of [[[A,B],{id:'Robot A'},'','Robot B'],[[A],{id:'Robot A'},'','222-B-RC'],[[A,B],{url:'192.168.43.1',name:'Robot A',kind:'ftc'},'','Robot B'],
+    // The Wi-Fi name typed is that robot too, also with a named robot without one at the address, and as another kind of robot.
+    [[A,bare],{url:'192.168.43.1',name:'111-A-RC',kind:'ftc'},'','Robot C'],[[A,bare],{url:'192.168.43.1',name:'111-A-RC',kind:'auto'},'','Robot C'],
+    [[A,B],{id:'Robot B'},'Robot B'],[[A,bare],{id:'Robot C'},'Robot C']]){
+    const w=await world({hubs:[],saved,ping:answers('192.168.43.1')});let asked=0,name='222-B-RC';w.context.__wire.rcInfo=async()=>{asked++;return name&&{networkName:name};};
+    await w.deck.open(ask);await settle();let st=await stateOf(w);assert.deepEqual([st.title,st.error,w.frames.length],[opens||'Robot A',opens?'':why,opens?1:0],JSON.stringify(ask));assert.equal(asked,1,'the hub is asked once');
+    if(!opens){await w.deck.open({any:true});st=await stateOf(w);assert.deepEqual([st.title,st.error],[then,'']);
+      name=null;await w.deck.open({id:'Robot A'});st=await stateOf(w);assert.deepEqual([st.title,st.error],['Robot A',''],'a hub that does not say opens as before');}
+    await w.deck.close();
+  }
+  // On a home network a hub keeps the name of its own Wi-Fi, so it says nothing about which robot was asked for.
+  const w=await world({hubs:[],saved:[{...A,url:'http://10.0.0.5/',ssid:'Home'}],ping:answers('10.0.0.5')});w.context.__wire.rcInfo=async()=>({networkName:'222-B-RC'});
+  await w.deck.open({id:'Robot A'});assert.equal((await stateOf(w)).error,'');await w.deck.close();
+});
 linkTest('a typed name never renames a saved robot when the hub does not say which robot it is',async()=>{
   const A={...ftc('111-A-RC','http://192.168.43.1/'),ssid:'111-A-RC',autoName:true},names=w=>savedOf(w).map(r=>[r.name,r.ssid]).sort(),both=[['111-A-RC','111-A-RC'],['Robot B','']];
   for(const hosts of [[],['192.168.43.1']]){
@@ -741,6 +758,12 @@ linkTest('Torque refuses to reload while the robot is being written, and stops n
   await assert.rejects(w.context.TorqueLeaving(),busy);sent({});await sending;
   let done;const change=w.context.__hubWifi.alone(()=>new Promise(r=>{done=r;}),'HUB1');while(!done)await new Promise(r=>setTimeout(r,5));
   await assert.rejects(w.context.TorqueLeaving(),busy);done();await change;await w.context.TorqueLeaving();
+  // Torque's Wi-Fi link going on, then Torque Debug being installed. A session that only runs holds nothing up, and Close robot never waits.
+  let put;w.context.__put=()=>new Promise(r=>{put=r;});await w.robot.show(w.usb,{pressed:true});await w.deck.page('setup');await w.link('read-usb');
+  await assert.rejects(w.context.TorqueLeaving(),busy);await w.deck.close();assert.equal((await stateOf(w)).url,'');put(false);await settle();assert.equal(w.context.TorqueWriting(),'');
+  let built;w.context.__own.send=()=>new Promise(r=>{built=r;});const install=w.link('debug-install',{host:'usb'});await settle();
+  await assert.rejects(w.context.TorqueLeaving(),busy);built({built:true});await install;assert.equal(w.context.TorqueWriting(),'');
+  await w.link('debug-start',{host:'usb',session:'s'});assert.equal(w.context.TorqueWriting(),'');await w.context.TorqueLeaving();assert.equal(w.debugEvents.at(-1).ended,'stopped');
 });
 linkTest('Close robot says when the robot still has to restart for its configuration',async()=>{
   const said='The robot still needs a restart. Open Drive, then choose Restart Robot in the three-dot menu.';

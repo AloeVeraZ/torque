@@ -355,8 +355,10 @@
     const live=()=>!!debug?.running?.()&&!opts.blocked?.();
     // What Torque Debug is doing, or what went wrong, is said once for every tab, in Calibrate's banner (simulation.js debugBanner).
     const undo=[],redo=[],snap=()=>JSON.stringify({links:links(),electronics:el()});
-    // They belong to the robot they were made on, and the simulated robot's answers are its own: with another one open they are gone.
-    let whose=null;const sameRobot=()=>{const now=opts.answersKey?.();if(now===whose)return;whose=now;undo.length=redo.length=0;seen=null;};
+    // They belong to the robot they were made on: with another one open they are gone. The simulated robot's answers ('<robot>:sim')
+    // are its own, and it stands in while the connection is down, so the lists of the one not showing are kept aside for its return.
+    let whose=null,aside=null;const sameRobot=()=>{const now=opts.answersKey?.();if(now===whose)return;const robot=k=>String(k).replace(/:sim$/,''),was={key:whose,undo:undo.slice(),redo:redo.slice()},back=aside?.key===now?aside:null;
+      aside=robot(now)===robot(whose)?was:null;whose=now;undo.splice(0,undo.length,...back?.undo||[]);redo.splice(0,redo.length,...back?.redo||[]);seen=null;};
     const edit=fn=>{sameRobot();const was=snap();fn();if(snap()!==was){undo.push(was);if(undo.length>100)undo.shift();redo.length=0;}opts.save();paint();};
     // Undoing or redoing a change of wheels tells Simulate too, as the change itself did.
     const restore=(from,to)=>{sameRobot();if(!from.length)return false;to.push(snap());const was=JSON.stringify(el().chassis??null),cables=el().cables,v=JSON.parse(from.pop());cal().links=v.links;cal().electronics={...v.electronics};if(cables)cal().electronics.cables=cables;else delete cal().electronics.cables;seen=null;

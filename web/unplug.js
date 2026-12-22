@@ -20,8 +20,8 @@ export function unplug({drive,devices,saved,ping,rcInfo,missing,plug,carrier,ope
   // Who the hub on the cable is: its network's name and password together, as wifiOf in src/robot-link.cjs. Only in memory, never said.
   // air: the same of the robot Drive is on over Wi-Fi, by its station. carried: the station Drive is on over Wi-Fi since a pull, and that hub's serial.
   // searching: a lost Wi-Fi robot is being looked for at its other addresses, one try at a time.
-  // said: the last toast of this loss, so a try made again does not say it again.
-  let known=null,air=null,turn=0,carried=null,searching=false,said='';
+  // said: the last toast of this loss, so a try made again does not say it again. gone: how long that loss had lasted, in ms.
+  let known=null,air=null,turn=0,carried=null,searching=false,said='',gone=0;
   const keyOf=info=>{const ssid=text(info?.networkName)||text(info?.deviceName),pass=text(info?.passphrase);return ssid&&pass?JSON.stringify([ssid,pass]):null;};
   const there=async serial=>(await devices().catch(()=>[])).some(h=>h.serial===serial);
   // The first of these addresses where that same robot answers; else why not, as far as this hub's own addresses (near) tell:
@@ -44,7 +44,7 @@ export function unplug({drive,devices,saved,ping,rcInfo,missing,plug,carrier,ope
     try{
       // Drive's station joins this same link (web/link.js), so it can't fail to open once this one is up.
       if(!await still()||drive.linked()||drive.unsaved())return {};
-      const owed=drive.owed(true),later=drive.owed(false);
+      const owed=drive.owed(true,true),later=drive.owed(false,true);
       try{
         if((await open(c,{host,name:hub.name,network:hub.network,carried:ON,ended,owed}))?.opened){carried=serial?{id:drive.current()?.id,serial}:null;say([ON,ended,later].filter(Boolean).join(' '));}
       }catch(e){toast(e.message);}// the old station is closed by then, so the status line can't say it (storage full)
@@ -92,7 +92,7 @@ export function unplug({drive,devices,saved,ping,rcInfo,missing,plug,carrier,ope
     // once the robot has stopped its op mode (QUIET). Any other is looked for at the robot's other addresses once it has been gone a while.
     async lost(ms){
       const at=drive.current(),to=carried?.id===at?.id?carried:null,same=()=>drive.current()?.id===at?.id&&!drive.linked();
-      if(ms<QUIET)said='';// a new loss
+      if(ms<QUIET||ms<gone)said='';gone=ms;// a new loss: its time starts again
       const once=text=>{if(said!==text)toast(said=text);};
       if(!at||ms<QUIET||searching||!same())return;
       searching=true;// one try at a time

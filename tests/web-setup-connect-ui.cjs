@@ -39,7 +39,7 @@ const PINPOINT='            <goBILDAPinpoint name="odo" port="0" bus="2" />\n',B
     try{await isolate(ctx,url);await ctx.exposeFunction('hubDo',(w,...a)=>h[w](...a));
       await ctx.addInitScript(()=>{if(window!==top)return;let module,open=null;const fns=new Set(),links=new Set(),emit=why=>{for(const fn of fns)fn({why});};
         window.__plugged=false;window.__serial='HUBONE';window.__fail=null;window.plug=on=>{window.__plugged=on;if(!on){open=null;emit('dropped');emit('unplugged');}else emit('plugged');};window.hubSays=b=>{for(const fn of links)fn(Uint8Array.from(b));};
-        const carrier=()=>({kind:'usb',host:'usb',id:'usb:'+window.__serial,serial:window.__serial,hooks:{},http:(m,p)=>window.hubDo('http',m,p),shell:c=>window.hubDo('shell',c),push:()=>window.hubDo('push'),
+        const carrier=()=>({kind:'usb',host:'usb',id:'usb:'+window.__serial,serial:window.__serial,hooks:{},http:async(m,p)=>{while(window.__until&&!window.__until())await new Promise(r=>setTimeout(r,2));return window.hubDo('http',m,p);},shell:c=>window.hubDo('shell',c),push:()=>window.hubDo('push'),
           robocol:async()=>{const mine=new Set();return {send:b=>void window.hubDo('hears',[...b]),onPacket(fn){links.add(fn);mine.add(fn);return()=>links.delete(fn);},onClose(){},async close(){for(const fn of mine)links.delete(fn);}};}});
         const fake={supported:true,devices:async()=>window.__plugged?[{serial:window.__serial,name:'Control Hub v1.0'}]:[],choose:async()=>null,current:()=>open,
           open:async()=>{if(!window.__plugged)throw Object.assign(Error('Plug in the Control Hub with USB-C and press Connect USB, or join its Wi-Fi.'),{code:'disconnected'});if(window.__fail)throw Object.assign(Error(window.__fail),{code:'busy'});if(!open){open=carrier();emit('opened');}return open;},
@@ -119,8 +119,10 @@ const PINPOINT='            <goBILDAPinpoint name="odo" port="0" bus="2" />\n',B
       await pick('Season bot');await ask.waitFor();await kept('picked from the list');await ask.getByText('Not now').click();await t.wait(6000);await kept('Not now');assert.equal(await ask.isVisible(),false,'asked once');
       await page.click('#rs-read');await ask.waitFor();await kept('asked again');assert.equal((await t.state()).open,'Season bot');
       await ask.getByRole('button',{name:'Open “Practice bot”'}).click();await t.soon('Practice bot opens',async()=>(await t.state()).open==='Practice bot');await t.connected();await kept('back on Practice bot');
+      // A read of the hub on its way as the file opens ends while that robot is still loading: it must not go into it.
+      await page.evaluate(()=>{window.__until=()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>/simulation-project/.test(k)))).setupName==='Backup bot';});await page.click('#rs-read:not([disabled])');
       const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#sim-open').first().evaluate(b=>b.click())]);await chooser.setFiles({name:'Backup bot.json',mimeType:'application/json',buffer:Buffer.from(file)});
-      await ask.waitFor();await kept('a file opened');assert.equal(await saved('Backup bot'),season,'the file keeps its own names');await ask.getByText('Not now').click();
+      await ask.waitFor();await page.evaluate(()=>{window.__until=null;});await kept('a file opened');assert.equal(await saved('Backup bot'),season,'the file keeps its own names');await ask.getByText('Not now').click();
       // A hub no robot knows, Not now, then the other robot from the list; then that robot takes it.
       await t.plug(false);await pick('Practice bot');t.h.sim.configurations=other(['m1','m2','m3','m4']);await t.plug(true,'HUBTHREE','3333-RC');await ask.waitFor();await ask.getByText('Not now').click();
       await pick('Season bot');await ask.waitFor();await kept('an unknown hub');await ask.locator('[value=this]').click();await t.connected();await t.soon('Season bot takes it',async()=>/^s:HUBTHREE,n:3333-RC,s:HUBONE.*\|m1\|fused$/.test(await saved('Season bot')));assert.equal(await saved('Practice bot'),practice);});

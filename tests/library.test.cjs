@@ -41,7 +41,8 @@ test('a typed name overrides the website title on every reopen; clearing it retu
   const lib=new Library(setup(t)),auto=lib.upsert({url:'robot.local',ssid:'Home'},{opened:true,title:'Dashboard v1'});
   assert.equal(lib.upsert({...auto},{opened:true,title:'Dashboard v2'}).name,'Dashboard v2');
   const named=lib.upsert({id:auto.id,url:'robot.local',name:'Big Zippy',ssid:'Home'});assert.equal(named.autoName,false);
-  assert.equal(lib.upsert({...named},{opened:true,title:'Dashboard v3'}).name,'Big Zippy');lib.updateTitle(named.id,'Login');assert.equal(lib.get(named.id).name,'Big Zippy');
+  assert.equal(lib.upsert({...named},{opened:true,title:'Dashboard v3'}).name,'Big Zippy');
+  const again=lib.upsert({url:'robot.local',name:'',ssid:'Home'},{opened:true,title:'Dashboard v3'});assert.deepEqual([again.id,again.name,again.autoName],[named.id,'Big Zippy',false],'its address typed with no name keeps the one it has');lib.updateTitle(named.id,'Login');assert.equal(lib.get(named.id).name,'Big Zippy');
   assert.equal(lib.upsert({id:named.id,url:'robot.local',name:'',ssid:'Home'},{opened:true,title:'Dashboard v4'}).name,'Dashboard v4');
 });
 test('the robot type is remembered for its address and reset when the address changes',t=>{

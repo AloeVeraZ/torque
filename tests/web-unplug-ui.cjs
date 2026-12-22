@@ -109,7 +109,7 @@ const cable=()=>{
         await ds.locator('#page-back').click();assert.ok(await save.isDisabled());cableIn=true;await page.evaluate(()=>window.__plug());await station();
         await ds.locator('#page-actions button:enabled').filter({hasText:/^Save$/}).click();await ds.locator('.cfg-row').first().waitFor();
         // Saved, and the restart still owed as the cable comes out: the new Driver Station says so, over Wi-Fi and back on the cable.
-        const owed=()=>note.filter({hasText:/The robot still needs a restart( to use “.+”)?\. Choose Restart Robot in the three-dot menu\./}).waitFor();
+        const owed=()=>note.filter({hasText:/The robot needs a restart( to use “.+”)?\. If you have not switched it off and on since, choose Restart Robot in the three-dot menu\./}).waitFor();
         await pull();await onUrl('http://192.168.43.1/');await station();await owed();await shot('owed');
         cableIn=true;await page.evaluate(()=>window.__plug());wifi=false;await onUrl('http://usb.control-hub/');await station();await owed();wifi=true;await page.waitForTimeout(1500);
         // Given up with Cancel: Drive carries on.

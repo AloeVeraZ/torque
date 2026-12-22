@@ -411,7 +411,7 @@
   // The result carries motors and notes (motorHealth) whenever the climb ran, failed runs too, and drive ({name: power}).
   function createRun(o){const {link,clock}=o,names=o.names.slice(0,4),kind=o.kind||'mecanum',log=[];
     let armed=false,stopPressed=false,stopReason='',trace=[],yawNow=null,start=null,startT=0,t0=null,phase='',yawFn=o.yaw,turning=null;
-    let frameAt=null,lastFrameTime=null,imuAt=null,cutMotor=null,hubPulse=null,pulseId=Math.floor(Math.random()*1e8);
+    let frameAt=null,lastFrameTime=null,imuAt=null,cutMotor=null,uncut=false,hubPulse=null,pulseId=Math.floor(Math.random()*1e8);
     const now=()=>clock.now(),say=t=>{phase=t;o.say?.(t);};
     const end=text=>Object.assign(Error(text),{end:true});
     // General chassis tuning stays on a 2 × 2 block of tiles: a pulse at most `top` power runs no longer than it takes the
@@ -450,7 +450,8 @@
         if(lastFrameTime!==null&&f.t<lastFrameTime){if(lastFrameTime-f.t<1000)return;stop('Torque Debug restarted on the robot. Run the check again.');}
         lastFrameTime=f.t;
       }
-      if(armed)cutMotor=names.find(n=>v?.[`m:${n}:cut`])||cutMotor;
+      // A cut as a pulse ended can be heard only after its X, for a frame or two. One that was there from the start is not this run's.
+      const cut=names.find(n=>v?.[`m:${n}:cut`]);if(armed||uncut)cutMotor=cut||cutMotor;uncut=!cut;
       frameAt=now();const age=v?.[sensorPrefix+'age'];
       imuAt=finite(age)?frameAt-age/1000:frameAt;
       if(f?.cp?.id===pulseId)hubPulse=f.cp;

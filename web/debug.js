@@ -102,5 +102,7 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
     // Torque Debug drives the robot's outputs: it only runs while Setup, Calibrate or Simulate shows, and any other page stops it.
     // Moving between those, a test's claim on it ends: on the next page it gives way to anything asked of the robot.
     async pageChanged(next,from){if(!DEBUG_PAGES.has(next))await debugStop();else if(robotDebug&&next!==from)robotDebug.auto=true;},
+    // Going on the robot or being built there, not a session that only runs.
+    installing:()=>!!debugBusy,
     active:()=>starting>0||!!robotDebug||!!debugBusy};
 }

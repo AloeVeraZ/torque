@@ -53,7 +53,7 @@ function restarted(c){if(changed||ctx.session.pending.includes(restart))restart=
 // The robot never took it (the link dropped as it was sent), so it is still owed. What to say about it, or '' for any other command.
 function notRestarted(c,shown){if(!c||c!==restart)return '';restart=null;changed=true;
   return needsRestart(`${shown?'Choose':'Open Drive, then choose'} Restart Robot in the three-dot menu${connected()?'':' once it is connected'}.`);}
-const needsRestart=then=>{const name=ctx.session.state.activeConfig?.name;return `The robot still needs a restart${files.some(f=>f.name===name)?` to use “${name}”`:''}. ${then}`;};
+const needsRestart=(then,still='still ')=>{const name=ctx.session.state.activeConfig?.name;return `The robot ${still}needs a restart${files.some(f=>f.name===name)?` to use “${name}”`:''}. ${then}`;};
 async function configure(){edit=null;open('Configure Robot',leaveConfigure);void Promise.resolve(ctx.host.devicePhotos?.()).catch(()=>{});await loadList();}
 function leaveConfigure(){close();if(!changed)return;if(connected())ctx.restart();else ctx.toast(needsRestart('Choose Restart Robot in the three-dot menu once it is connected.'),8000);}
 // Drive was left with Configure Robot open: this page cannot be seen now, so Torque's own page says it. The page stays, with any edit in it.
@@ -438,7 +438,9 @@ async function readReport(kind,quiet=false,choose=false){
 // For the page around this one (web/station.js), which may put another Driver Station in this one's place (web/unplug.js): whether that would
 // lose changes nobody saved, and what to say about a restart still owed, which the new one is told of as owed.
 window.deckUnsaved=()=>!!edit?.dirty;
-window.deckRestartOwed=shown=>changed?needsRestart(`${shown?'Choose':'Open Drive, then choose'} Restart Robot in the three-dot menu.`):'';
+// moved: the robot was reached another way after a while away, in which it may have been switched off and on.
+window.deckRestartOwed=(shown,moved)=>!changed?'':moved?needsRestart(`If you have not switched it off and on since, ${shown?'choose':'open Drive, then choose'} Restart Robot in the three-dot menu.`,'')
+  :needsRestart(`${shown?'Choose':'Open Drive, then choose'} Restart Robot in the three-dot menu.`);
 window.DeckDsPages={init(c){ctx=c;changed=!!c.owed;ctx.session.on('state',()=>{if(!$('#ds-page').hidden&&!working)refreshButtons();});},configure:()=>void configure(),settings,inspect,left,restarted,notRestarted,
   open:()=>!$('#ds-page').hidden,back:()=>{if(closeMenu()||$('#page-ask').open)return;$('#page-back').click();},
   // Escape: out of what is open, keeping what was done. In Configure Robot it goes up a level with the changes kept, and at the

@@ -16,8 +16,10 @@ class RobotAddresses {
   find(id){return this.data.robots.find(p=>p.id===id);}
   get(id){const p=this.find(id);if(!p)throw Error('Saved robot was not found.');return p;}
   upsert(input,{opened=false,connected=false,title=''}={}){
-    const url=normalizeUrl(input.url),ssid=cleanSsid(input.ssid),typed=String(input.name||'').trim().slice(0,90);
+    const url=normalizeUrl(input.url),ssid=cleanSsid(input.ssid);
     const old=input.id?this.get(input.id):this.data.robots.find(p=>p.url===url&&p.ssid===ssid);
+    // An address typed again with no name keeps the name the student gave it; only an edit of that robot clears it.
+    const typed=String(input.name||'').trim().slice(0,90)||(!input.id&&old?.autoName===false?old.name:'');
     // A typed name always wins over the website title; echoing back an automatic name keeps it automatic.
     const explicit=!!typed&&!(old?.autoName&&typed===old.name),kind=['web','ftc'].includes(input.kind)?input.kind:input.kind==='auto'?undefined:old?.url===url?old.kind:undefined;
     const controllerCount=input.controllerCount===undefined?old?.controllerCount||1:Number(input.controllerCount);if(![1,2].includes(controllerCount))throw Error('Choose one or two controllers.');

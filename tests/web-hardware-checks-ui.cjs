@@ -14,11 +14,11 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const hub=await startWebHub({port:0}),server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);
   await new Promise(resolve=>server.once('listening',resolve));
   const url='http://127.0.0.1:'+server.address().port+'/torque/',origin=new URL(url).origin;
-  let browser,page;
+  let browser,page,block=false;
   try{
     browser=await chromium.launch({channel:'chrome',env:env(),headless:true,args:['--enable-unsafe-swiftshader','--disable-features=LocalNetworkAccessChecks']});
     const ctx=await browser.newContext({viewport:{width:1280,height:800}});await isolate(ctx,url);
-    await ctx.route('http://127.0.0.1:8080/**',async r=>{const req=r.request();try{const resp=await r.fetch({url:req.url().replace('http://127.0.0.1:8080',hub.url),headers:{...req.headers(),origin:'http://127.0.0.1:8787'},timeout:0}),h=resp.headers();
+    await ctx.route('http://127.0.0.1:8080/**',async r=>{const req=r.request();if(block)return r.abort().catch(()=>{});try{const resp=await r.fetch({url:req.url().replace('http://127.0.0.1:8080',hub.url),headers:{...req.headers(),origin:'http://127.0.0.1:8787'},timeout:0}),h=resp.headers();
       if(h['access-control-allow-origin'])h['access-control-allow-origin']=origin;await r.fulfill({response:resp,headers:h});}catch{await r.abort().catch(()=>{});}});
     await ctx.addInitScript(()=>{const f=window.fetch;window.fetch=(u,o)=>{if(o&&/^http:\/\/127\.0\.0\.1:8080\//.test(String(u?.url||u))){o={...o};delete o.targetAddressSpace;}return f(u,o);};
       const wrap=(name,change)=>{let v;Object.defineProperty(window,name,{configurable:true,get:()=>v,set(x){const create=x.create;v={...x,create:o=>change(o,create)};}});};
@@ -113,6 +113,11 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     await page.evaluate(()=>window.sensorHost.project().setupId).then(id=>page.evaluate(x=>window.robotA=x,id));
     const skipped=()=>page.evaluate(()=>window.sensorHost.project().calibration.electronics?.skipped||[]);
     await page.evaluate(()=>simulation.flow('electronics'));await page.click('[data-elec-pick="front_left"]');await page.click('[data-elec-skip=on]');await wait(300);assert.deepEqual(await skipped(),['front_left']);
+    // The connection drops while Setup is open, so the simulated robot stands in, and comes back: Undo and Redo still work on this robot.
+    await page.click('#robot-setup-tab');block=true;await page.waitForFunction(()=>/:sim$/.test(window.sensorHost.answersKey()),null,{timeout:120000});await wait(1000);block=false;
+    await page.waitForFunction(()=>window.sensorHost.answersKey()===window.robotA,null,{timeout:120000});await page.click('#calibrate-tab');await page.evaluate(()=>simulation.flow('electronics'));await wait(800);
+    await page.keyboard.press('ControlOrMeta+z');await wait(300);assert.deepEqual(await skipped(),[],'Undo works after the connection came back');
+    await page.keyboard.press('ControlOrMeta+Shift+z');await wait(300);assert.deepEqual(await skipped(),['front_left'],'and Redo');
     await page.evaluate(()=>document.querySelector('#sim-setup-new').click());await page.getByRole('button',{name:'Save name'}).click();
     await page.waitForFunction(()=>window.sensorHost.project().setupId!==window.robotA);await wait(1500);
     await page.evaluate(()=>simulation.flow('electronics'));await wait(800);for(let i=0;i<4;i++){await page.keyboard.press('ControlOrMeta+z');await wait(150);}

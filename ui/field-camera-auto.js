@@ -410,7 +410,9 @@
     // Only two fresh poses close together say how it moves: anything older (the pause after a burst) counts as still.
     function velocity(){const a=trail.at(-2),b=trail.at(-1);if(!a||!b||b.t<=a.t||b.t-a.t>.3||now()-b.t>.3)return {vx:0,vy:0};return {vx:(b.x-a.x)/(b.t-a.t),vy:(b.y-a.y)/(b.t-a.t)};}
     function look(){const p=pose();if(p&&(!trail.length||p.t>trail.at(-1).t)){trail.push({t:p.t,x:p.x,y:p.y,heading:p.heading});if(trail.length>60)trail.shift();}latest=p;return p;}
-    function cutNow(){const v=link.values?.()||{},cut=names.find(n=>v[`m:${n}:cut`]);
+    // The first motor the hub cut in this run. X clears the cut on the hub, so one heard in a single frame is kept here (go listens).
+    let cut='';const heardCut=v=>{cut||=names.find(n=>v?.[`m:${n}:cut`])||'';};
+    function cutNow(){heardCut(link.values?.());
       return cut?{why:'current',text:`Stopped: the current limit cut power to ${cut}. Switch off the robot and check that its wheel and gears turn freely.`}:null;}
     function check(start,seconds,stallCheck,wallFrom){const cut=cutNow();if(cut)return cut;
       const p=look();return stopReason({stopPressed,away:!!o.away?.(),linkUp:!!link.running(),pose:p,now:now(),home,velocity:velocity(),start,seconds,trail,poweredFor:now()-start,stallCheck,size,wallFrom,lostS:o.lostS});}
@@ -541,11 +543,11 @@
       return IMU().stillOf(samples);}
     async function go(){let health=null;
       if(!look())return {ok:false,text:'The camera cannot see the robot’s tag.'};
+      const off=o.listen?.((f,v)=>heardCut(v));
       try{
         // Every drive motor draws current first. Its pulses can nudge the robot, so home is where it is once it is still again.
         say('Checking that every drive motor is on.');
-        const cut=names.find(n=>link.values?.()?.[`m:${n}:cut`]);
-        if(cut)throw Object.assign(Error(`Stopped: the current limit cut power to ${cut}. Switch off the robot and check that its wheel and gears turn freely.`),{end:true});
+        const cutFirst=cutNow();if(cutFirst)throw Object.assign(Error(cutFirst.text),{end:true});
         const on=await IMU().motorsOn(names,Object.fromEntries(SLOTS.map(s=>[o.guess?.[s.key],s.label]).filter(([n])=>n)),o.host,()=>!stopPressed&&!o.away?.()&&link.running());
         if(!on.ok&&!on.off?.length)return {ok:false,stopped:true,text:`${on.text} Nothing was changed.`,log};
         if(stopPressed)throw Object.assign(Error('Stopped.'),{end:true});
@@ -571,7 +573,7 @@
         await goHome();say('');
         return {ok:true,assign:{roles:{...assign.roles},signs:{...assign.signs}},moves:t.results,enc:s.enc,imu,imuCheck,imuKind:o.imuKind||'hub',imuTurn:leftTurn||null,imuProblem:o.imu&&!imu?.ok?[turns.missed,turns.find(x=>x&&!x.result.ok)?.result.problem||'The two turns did not agree about the IMU, so Torque left it as it was.'].filter(Boolean).join(' '):'',log,...health};
       }catch(e){sendStop();if(e?.end)return {ok:false,stopped:true,text:`${e.message} Nothing was changed.`,log,...(health||{})};throw e;}
-      finally{sendStop();}}
+      finally{off?.();sendStop();}}
     const same=(a,b)=>!!a&&!!b&&SLOTS.every(s=>a.roles[s.key]===b.roles[s.key])&&Object.keys(a.signs).every(k=>a.signs[k]===b.signs[k]);
     return {go,stop,state:()=>({phase,home,assign,armed,log})};}
 

@@ -74,8 +74,8 @@ export function station(env){
   // The hub that answered: its name as its Robot Controller gives it, read once the link is up (its web server can start a little after).
   async function readHub(mine,l){
     for(let i=0;i<5&&cur===mine&&link===l&&!mine.hub;i++){if(i)await delay(2000);
-      const info=await Wire.rcInfo(mine.c),text=v=>typeof v==='string'?v:'',name=text(info?.deviceName)||text(info?.networkName);
-      if(cur===mine)env.learn?.(mine.c,info);
+      const info=mine.info||await Wire.rcInfo(mine.c),text=v=>typeof v==='string'?v:'',name=text(info?.deviceName)||text(info?.networkName);
+      mine.info=null;if(cur===mine)env.learn?.(mine.c,info);
       if(cur!==mine||link!==l||!name)continue;mine.hub=name;
       if(mine.name!==name){mine.name=name;emit('robotName',name);}
     }
@@ -166,7 +166,7 @@ export function station(env){
   let spaceStop=false;
   const busy=()=>{try{return !!frame?.contentWindow?.deckBusy?.();}catch{return false;}};
   // Changes in Configure Robot that nobody saved, and what to say about a restart the robot still needs ('' for none): both end with the frame.
-  const unsaved=()=>{try{return !!frame?.contentWindow?.deckUnsaved?.();}catch{return false;}},owed=shown=>{try{return frame?.contentWindow?.deckRestartOwed?.(shown)||'';}catch{return '';}};
+  const unsaved=()=>{try{return !!frame?.contentWindow?.deckUnsaved?.();}catch{return false;}},owed=(shown,moved)=>{try{return frame?.contentWindow?.deckRestartOwed?.(shown,moved)||'';}catch{return '';}};
   doc.addEventListener('keydown',e=>{
     if(e.code!=='Space'||e.target?.closest?.('textarea,[contenteditable=true],input:not([type=checkbox],[type=radio],[type=range],[type=file])'))return;
     if(!e.repeat)spaceStop=false;
@@ -179,7 +179,8 @@ export function station(env){
     f.addEventListener('load',()=>{if(frame!==f)return;set({loading:false});focus();});
     frame=f;f.src='ftc/index.html';env.mount().append(f);
   }
-  // ready: what has to be so before the link is joined (the runtime asks the robot first); its error shows as the link's would.
+  // ready: what has to be so before the link is joined (the runtime asks the robot first); its error shows as the link's would, and what
+  // the hub said of itself, if it was asked, is not asked again.
   // starting: pending while Torque starts the Robot Controller app, when a link that fails says so instead of its error.
   // carried, ended: what the status line says first and the notice under it, when Drive went on over Wi-Fi by itself (web/unplug.js),
   // and network: the robot's network name as its hub said it over the cable, for the header. owed: what the station before this one said
@@ -189,7 +190,7 @@ export function station(env){
     const saved=keep({...robot,kind:'ftc'},{opened:true});
     const mine={c,robot:saved,host:c.kind==='usb'?'usb':c.host,serial:c.serial,name:'',hub:null,carried,ended,network,owed};cur=mine;
     set({url:saved.url||robot.url,title:saved.name||c.host,kind:'ftc',loading:true,error:'',robot:saved});
-    if(ready)try{await ready();}catch(e){if(cur===mine)set({loading:false,error:e.message});return {opened:false,error:e.message};}
+    if(ready)try{mine.info=await ready();}catch(e){if(cur===mine)set({loading:false,error:e.message});return {opened:false,error:e.message};}
     if(cur!==mine)return {opened:false};
     // Over Wi-Fi the robot has to answer first. Over the cable the Driver Station shows at once and the link comes up behind it.
     if(c.kind!=='usb'){let l;
