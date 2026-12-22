@@ -14,7 +14,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
   const go=async()=>{
     await start.click();
     assert.match(await page.innerText('dialog[data-fca-clearance]'),/3 ft clear on every side/);assert.deepEqual(await samples(),[]);
+    // Run All stays on screen for a moment after OK: the run has begun once it asks for its checks.
+    const runs=await page.evaluate(()=>rig.runs.length);
     await page.click('dialog[data-fca-clearance] [value=run]');
+    await page.waitForFunction(n=>rig.runs.length>n,runs);
   };
   try{
     page.setDefaultTimeout(18000);

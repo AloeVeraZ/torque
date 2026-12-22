@@ -7336,7 +7336,6 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   driveHeld.innerHTML='<h2>Drive opens when the calibration ends.</h2><button type="button" class="primary danger">STOP</button>';
   driveHeld.querySelector('button').onclick=()=>stopRobot();document.querySelector('#drive-view')?.append(driveHeld);
   function runTick(){const now=performance.now(),run=runsGoing(),going=run||checksGoing(),real=!!window.deckRun();
-    api.holdAwake?.(real);
     if(going)runShown=now;const show=going||runShown>0&&now-runShown<600;
     if(runBanner.hidden===show){runBanner.hidden=!show;document.documentElement.toggleAttribute('data-robot-run',show);}
     if(going){const asks=imuCal?.state().paused||markedCal?.state().paused;
@@ -7344,7 +7343,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       if(what.textContent!==text)what.textContent=text;setHidden(runBanner.querySelector('[data-run-open]'),!run||!calLeaving);}
     // Nothing else drives the robot meanwhile.
     for(const el of document.querySelectorAll('#drive-view>:not(#drive-held),#connect-view,#cal-debug'))if(el.inert!==real)el.inert=real;
-    setHidden(driveHeld,!real);
+    setHidden(driveHeld,!real);api.holdAwake?.(real);
     if(run)runOn=now;else if(runOn&&now-runOn>600){runOn=0;if(calLeaving){calLeaving=false;calibrateOn(false);}
       if(document.hidden&&liveDebug?.running())void liveDebug.stop();dispatchEvent(new Event('deck-run-end'));}}
   function calHubHash(){const st=window.DeckWiring.state(project);return TU.hash(st.rows.map(r=>[r.name,r.family,r.hub??'',r.port??r.bus??'',r.model??'']).sort());}

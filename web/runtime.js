@@ -226,16 +226,20 @@ async function keepAwake(enabled){
 // While a calibration runs on the robot (ui/simulation.js runTick, over and over): a screen wake lock ends when the tab is hidden, but a
 // browser does not let the computer fall asleep while a page has a live WebRTC connection. This one goes from the page to itself and
 // carries nothing. A closed lid still sleeps, and a browser without it sleeps as before: the run then ends (ui/field-camera-auto.js SLEPT).
-let awakePair=null;
+let awakePair=null,awakeNext=0;
 function holdAwake(on){
-  if(awakePair&&(!on||awakePair[0].connectionState==='failed')){for(const c of awakePair)c.close();awakePair=null;}
-  if(!on||awakePair||!window.RTCPeerConnection)return;
-  const [a,b]=awakePair=[new RTCPeerConnection(),new RTCPeerConnection()];
+  const drop=()=>{for(const c of awakePair||[])c.close();awakePair=null;};
+  if(!on||awakePair?.[0].connectionState==='failed')drop();
+  if(!on){awakeNext=0;return;}
+  if(awakePair||!window.RTCPeerConnection||performance.now()<awakeNext)return;
+  // One that could not be made is tried again in 15 s; the run goes on without it.
+  awakeNext=performance.now()+15000;const pair=awakePair=[];
+  try{pair.push(new RTCPeerConnection());pair.push(new RTCPeerConnection());}catch{drop();return;}
+  const [a,b]=pair;
   const described=async c=>{await c.setLocalDescription();
     while(c.iceGatheringState!=='complete')await new Promise(r=>c.addEventListener('icegatheringstatechange',r,{once:true}));
     return c.localDescription;};
-  a.createDataChannel('awake');
-  void (async()=>{await b.setRemoteDescription(await described(a));await a.setRemoteDescription(await described(b));})().catch(()=>{});
+  void (async()=>{a.createDataChannel('awake');await b.setRemoteDescription(await described(a));await a.setRemoteDescription(await described(b));})().catch(()=>{if(awakePair===pair)drop();});
 }
 document.addEventListener('visibilitychange',()=>{if(awake)void keepAwake(true).catch(()=>{});});
 window.TorqueModel={...geometry,convertStep:file=>new Promise((resolve,reject)=>{
