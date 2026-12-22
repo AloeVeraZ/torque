@@ -71,6 +71,12 @@ usbTest('devices() lists Control Hubs only and never opens one',async()=>{
   assert.deepEqual(plain(w.asked),{filters:[{vendorId:0x2207,productId:0x0011}]},'the picker lists Control Hubs only');
 });
 
+usbTest('a command the cable is pulled under fails as disconnected, not as finished with no words',async()=>{
+  for(const how of ['unplug','lose']){const w=await world(),hub=await w.usb.open('HUB1');let end;w.shellWait=new Promise(r=>{end=r;});
+    const run=hub.shell('pm install -r -g x');await tick();w[how]();await tick();end();
+    await assert.rejects(run,e=>e.code==='disconnected',how);}
+});
+
 usbTest('http opens one tcp:8080 socket per request and parses the reply',async()=>{
   const w=await world(),hub=await w.usb.open('HUB1');
   assert.equal(hub.kind,'usb');assert.equal(hub.id,'usb:HUB1');assert.equal(w.held,true);

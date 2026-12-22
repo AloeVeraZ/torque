@@ -96,6 +96,8 @@ export function controllers({read,write,download,practice,robot=()=>false}) {
         keyboard.key({type:type==='keydown'?'keyDown':'keyUp',code:String(code||''),key:String(key||''),control:!!ctrl,meta:!!meta,alt:!!alt,isAutoRepeat:!!repeat});
       },
       release:()=>{keyboard.release();},
+      // Drive moving to another connection (web/unplug.js): what is held now does nothing until let go, as blockHeldControllers in src/main.cjs.
+      block(){keyboard.release();for(const p of state().slots)if(p)hub.blocked.add(p.index+':'+p.id);input=inputOf(state());},
       capture
     },
     controllerInfo:async()=>state(),

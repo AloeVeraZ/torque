@@ -247,9 +247,10 @@
       const gains=chassisCal().turnOf(measured?{turnTune:{standard:previous.turnProfile}}:{});
       const expected=links().setupUp(mount);
       if(up.axis!==expected.axis)throw Error('The measured rotation axis disagrees with the hub mounting in Setup → Mechanisms.');
-      // The two turns, made once more when they do not both settle: one bad look is no answer.
+      // The two turns, made once more when both came back and did not both settle: one bad look is no answer. With one turn the robot
+      // was not at rest, so another job would turn it further from where it began.
       let metrics;
-      await teleop().walkPowers([Math.min(.45,gains.top)],async(top,again)=>{
+      const walk=await teleop().walkPowers([Math.min(.45,gains.top)],async(top,again)=>{
         const n=Math.floor(Math.random()*1e8),command=teleop().turnLineOf({job:'check',id:n,tolerance:gains.done,turn:{...gains,top},
           heading:{kind:'hub',name:ch.imu},mount:{logo:mount.hubLogo,usb:mount.hubUsb},scale:up.sign*expected.sign,
           motors:wheels.map((w,i)=>({name:w.name,power:left[i]}))});
@@ -266,9 +267,11 @@
           await capture;
         }catch(e){ctx.stop();await capture.catch(()=>{});throw e;}
         if(!reply?.result)throw Object.assign(Error((reply?.state||'Torque Debug did not finish the turn.').replace(/^problem: /,'')),{aborted:true});
-        metrics=turnMetrics(JSON.parse(reply.result));return metrics.turns.length===2&&metrics.turns.every(t=>t.settled);
+        metrics=turnMetrics(JSON.parse(reply.result));return metrics.turns.length<2?undefined:metrics.turns.every(t=>t.settled);
       });
-      return {...metrics,profile:measured?'measured':'default',
+      const title=catalog.find(t=>t.id===id).title,problem=metrics.turns.length<2?`${title} made one turn that did not come to rest, so Torque did not turn the robot back.`:
+        walk.issue>=0?`${walk.words(title)} Both target turns must settle.`:'';
+      return {...metrics,...(problem?{problem}:{}),profile:measured?'measured':'default',
         settings:{angle,top:Math.min(.45,gains.top),tolerance:gains.done,least:gains.least,slowFrom:gains.slowFrom,brake:gains.brake}};
     }
     async function pulse(pattern,power,seconds=imuCal().pulseFor(power)){
@@ -323,8 +326,8 @@
     }
     const direction=id==='turn-response'?left:forward,initial=id==='power'?[.2,.3,.4]:[.25],tried=initial.at(-1);
     const levels=[...initial,...imuCal().climbLevels().filter(p=>p>tried)],pairs=new Map(),verdicts=new Map();
-    const walk=await teleop().walkPowers(levels,async(power,again)=>{
-      ctx.say(`Measuring at ${Math.round(power*100)}% power${again}.`);
+    const walk=await teleop().walkPowers(levels,async(power,again,back)=>{
+      ctx.say(back(catalog.find(t=>t.id===id).title)||`Measuring at ${Math.round(power*100)}% power${again}.`);
       const pair=[];
       for(const sign of [1,-1]){
         const r=await pulse(direction.map(s=>s*sign),power);
@@ -549,8 +552,9 @@
         const bad=result.motors?.filter(m=>m.status!=='matched')||[];
         const missed=result.agrees===false||result.problem||bad.length||id==='relative-turn'&&(result.turns.length!==2||result.turns.some(t=>!t.settled));
         const outcome=bad.some(motorFault)?'failed':missed?'missed':'completed';
-        // A turn that did not settle holds the floor checks after it, as the one Turn tuning already sent does.
-        const blocksDrive=bad.length>0||!!result.problem&&['balance','power','turn-response'].includes(id)||id==='relative-turn'&&outcome!=='completed';
+        // A turn that did not settle holds the floor checks after it, as the one Turn tuning already sent does. A reading missed twice
+        // does not: the next check is the same short moves out and back, and this one's row still says where it stopped.
+        const blocksDrive=bad.length>0||id==='relative-turn'&&outcome!=='completed';
         const problem=result.problem||bad.map(motorLine).join(' ')||(result.agrees===false?lines.at(-1):'');
         await host.saveResult?.(id,{...meta,...result,lines,outcome,blocksDrive,problem},source);
         return {outcome,lines,blocksDrive,problem,readings:result};

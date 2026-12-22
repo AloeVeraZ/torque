@@ -2,7 +2,8 @@
 // Calibrate → Robot → Chassis tuning on the website with the simulated robot: a check's view keeps the robot's picture still while
 // its words scroll beneath it (never behind it) and end at Close, with no scroll bar of its own, then the same wheel moves the pane;
 // a stopped run says so first, at the top of the pane, in the shared notice look. At every window size and scroll position no line
-// of a check's words lies under the picture, on a mecanum and on each kind of swerve. Usage: node tests/web-check-view-ui.cjs [site]
+// of the checklist, the wheel readings or a check's words lies under the picture, idle or during a run, on a mecanum and on each
+// kind of swerve; a row's button and a wheel reading never break a word apart, and Stop stays in reach. Usage: node tests/web-check-view-ui.cjs [site]
 const {env}=require('./no-robot.cjs');
 const {isolate}=require('./fixtures/web-browser.cjs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
@@ -12,36 +13,67 @@ const results=path.resolve(__dirname,'../test-results/web-check-view');
 fs.mkdirSync(results,{recursive:true});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const C=require('../ui/sim-config.js'),lunala=require('./fixtures/lunala-kiwi-swerve.json');
-// In the page: the picture, the check's words, and the lines of words that show (cut to what their scrollers leave in view) under it.
+// In the page: the picture, the check's words, and the lines of words that show (cut to what their scrollers leave in view) under it;
+// and as cut, each row button on two lines and each word of the list or the wheel readings broken apart.
 const covered=({picture,words})=>{
   const pic=document.querySelector(picture),p=pic.getBoundingClientRect(),under=[];let lines=0,first=null;
-  const walk=document.createTreeWalker(document.querySelector(words),NodeFilter.SHOW_TEXT);
-  for(let n;n=walk.nextNode();){
+  const tops=range=>new Set([...range.getClientRects()].map(r=>Math.round(r.top))).size,range=document.createRange(),cut=[];
+  for(const b of document.querySelectorAll('.cal-phase-list li > button'))if(b.checkVisibility()){range.selectNodeContents(b);if(tops(range)>1)cut.push(b.textContent);
+    const name=b.parentElement.querySelector('.fca-phase-name'),at=b.getBoundingClientRect();range.selectNodeContents(name);// and its words stay clear of it
+    if([...range.getClientRects()].some(r=>r.right>at.left+1&&r.left<at.right&&r.bottom>at.top&&r.top<at.bottom))cut.push(name.textContent+' under its button');}
+  // A stacked table's headings are clipped away, so only a shown heading counts.
+  const clipped=cell=>cell.closest('thead')&&getComputedStyle(cell.closest('thead')).position==='absolute';
+  for(const cell of document.querySelectorAll('.cal-phase-list .fca-phase-name, .fca-measurements :is(th,td)'))if(cell.checkVisibility()&&!clipped(cell)){
+    const texts=document.createTreeWalker(cell,NodeFilter.SHOW_TEXT);
+    for(let n;n=texts.nextNode();)for(const word of n.data.matchAll(/[^\s\-\/·]+/g)){range.setStart(n,word.index);range.setEnd(n,word.index+word[0].length);if(tops(range)>1)cut.push(word[0]);}}
+  for(const root of document.querySelectorAll(words))for(let walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),n;n=walk.nextNode();){
     if(!n.data.trim()||!n.parentElement.checkVisibility({visibilityProperty:true}))continue;
     let top=0,bottom=innerHeight,floats=false;
     for(let e=n.parentElement;e;e=e.parentElement){const css=getComputedStyle(e);if(css.position==='fixed')floats=true;
       if(css.overflowY!=='visible'){const c=e.getBoundingClientRect();top=Math.max(top,c.top);bottom=Math.min(bottom,c.bottom);}}
     if(floats)continue;// a Stop that floats over the page
-    const range=document.createRange();range.selectNodeContents(n);
+    range.selectNodeContents(n);
     for(const line of range.getClientRects()){lines++;first??=line.toJSON();const a=Math.max(line.top,top),b=Math.min(line.bottom,bottom);
       if(b-a>1&&Math.min(b,p.bottom)-Math.max(a,p.top)>1&&Math.min(line.right,p.right)-Math.max(line.left,p.left)>1)under.push(n.data.trim());}
   }
-  return {pic:p.toJSON(),lines,first,under,wide:document.documentElement.scrollWidth-innerWidth};};
+  return {pic:p.toJSON(),lines,first,under,cut,wide:document.documentElement.scrollWidth-innerWidth};};
+// Every width at every height, and a phone.
+const SIZES=[...[360,480,640,768,1024,1280].flatMap(width=>[540,720,800].map(height=>[width,height])),[390,844]];
+// The stacked windows where a picture that stayed put would reach the words, and one side by side for Stop.
+const SMALL=[[360,540],[360,720],[390,844],[768,720],[1024,540]],STOPS=[...SMALL,[1280,800]];
+const scrolled=(page,part)=>page.evaluate(part=>{for(const e of [document.scrollingElement,document.querySelector('#cal-panel-imucal')])e.scrollTop=part*(e.scrollHeight-e.clientHeight);},part);
+const reach=(page,stop)=>page.locator(stop).evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
+// The mecanum checklist and wheel readings at every scroll position; during a run Stop is in reach too.
+async function list(page,state,[width,height],live){
+  await page.setViewportSize({width,height});await wait(200);
+  for(const part of [0,.15,.3,.5,.75,.9,1]){
+    await scrolled(page,part);await wait(60);const size=`mecanum ${state} at ${width}×${height}, scrolled ${part}`;
+    if(width<=860||height<560){const now=await page.evaluate(covered,{picture:'.hardware-preview',words:'#cal-imucal, [data-run-text]'});
+      assert.deepEqual(now.under,[],size+': no words under the picture');assert.deepEqual(now.cut,[],size+': no button or word breaks apart');assert.ok(now.wide<=0,size+': nothing scrolls sideways');}
+    if(live)assert.ok(await reach(page,'#cal-imucal [data-fca="stop"]'),size+': Stop is in reach');
+    if([0,.5].includes(part)&&width===390)await page.screenshot({path:path.join(results,`mecanum-list-${state}-${part}.png`),animations:'disabled'});
+  }
+}
 async function clear(page,name,at){
-  for(const width of [360,480,640,768,1024,1280])for(const height of [540,720,800]){
+  for(const [width,height] of SIZES){
     await page.setViewportSize({width,height});await wait(200);
-    const stacked=width<=860||height<560,size=`${name} at ${width}×${height}`;let still=null;
-    for(const part of [0,.15,.3,.5,.75,1]){
-      const moved=await page.evaluate(part=>{let most=0;for(const e of [document.scrollingElement,document.querySelector('#cal-panel-imucal'),document.querySelector('[data-run-text]')]){
-        const room=e.scrollHeight-e.clientHeight;if(e!==document.scrollingElement&&!/auto|scroll/.test(getComputedStyle(e).overflowY))continue;e.scrollTop=part*room;most=Math.max(most,e.scrollTop);}return most;},part);
-      await wait(60);const now=await page.evaluate(covered,at);
-      assert.ok(now.pic.width>50&&now.lines>3,size+': the picture and the words show');
-      assert.deepEqual(now.under,[],`${size}, scrolled ${part}: no words under the picture`);
-      assert.ok(now.wide<=0,size+': nothing scrolls sideways');
-      if(part===0&&stacked)assert.ok(now.first.top>=now.pic.bottom-1,size+': the words start below the picture');
-      if(part===1&&stacked)assert.ok(moved>0,size+': the page scrolled');
-      if(!stacked&&at.words==='[data-run-text]'){still??=now.pic.top;assert.equal(Math.round(now.pic.top),Math.round(still),size+': the picture stays put');}
-      if(part===.5&&height===720&&[480,1280].includes(width))await page.screenshot({path:path.join(results,`${name.replace(/\W+/g,'-')}-${width}.png`),animations:'disabled'});
+    const stacked=width<=860||height<560,size=`${name} at ${width}×${height}`;
+    // Side by side, a check's words scroll alone first and the picture stays put; then the pane takes the whole view along.
+    for(const alone of !stacked&&at.words==='[data-run-text]'?[true,false]:[false]){let still=null;
+      for(const part of [0,.15,.3,.5,.75,1]){
+        const moved=await page.evaluate(([part,alone])=>{let most=0;for(const e of [document.scrollingElement,document.querySelector('#cal-panel-imucal'),document.querySelector('[data-run-text]')]){
+          if(e!==document.scrollingElement&&!/auto|scroll/.test(getComputedStyle(e).overflowY))continue;
+          e.scrollTop=alone&&!e.matches('[data-run-text]')?0:part*(e.scrollHeight-e.clientHeight);most=Math.max(most,e.scrollTop);}return most;},[part,alone]);
+        await wait(60);const now=await page.evaluate(covered,at);
+        assert.ok(now.pic.width>50&&now.lines>3,size+': the picture and the words show');
+        assert.deepEqual(now.under,[],`${size}, scrolled ${part}: no words under the picture`);
+        assert.deepEqual(now.cut,[],`${size}: no button or word breaks apart`);
+        assert.ok(now.wide<=0,size+': nothing scrolls sideways');
+        if(part===0&&stacked)assert.ok(now.first.top>=now.pic.bottom-1,size+': the words start below the picture');
+        if(part===1&&(stacked||alone))assert.ok(moved>0,size+': it scrolled');
+        if(alone){still??=now.pic.top;assert.equal(Math.round(now.pic.top),Math.round(still),size+': the picture stays put');}
+        else if([0,.5].includes(part)&&(width===390||width===1280&&height===800))await page.screenshot({path:path.join(results,`${name.replace(/\W+/g,'-')}-${width}x${height}-${part}.png`),animations:'disabled'});
+      }
     }
   }
   await page.setViewportSize({width:1280,height:800});await wait(200);
@@ -102,19 +134,34 @@ async function clear(page,name,at){
     assert.ok(back.title.top>=back.text.top-1&&back.title.bottom<=back.text.bottom,'the check title shows again');
     const mecanum={picture:'.hardware-preview',words:'[data-run-text]'};
     await clear(page,'mecanum',mecanum);
-    // A stopped run says so at the top of the pane, first, in view.
+    // No check open: the checklist and the wheel readings, idle and then during a wheel check.
     await page.click('[data-run-found] [data-fca-detail-close]');
-    await page.click('#cal-imucal [data-fca="start"]');await page.locator('#cal-imucal [data-fca="stop"]').waitFor();await wait(1500);
-    // A check's words can be opened while a run is live too: the picture then moves with the page as well.
-    await page.setViewportSize({width:480,height:720});await wait(200);
-    assert.equal(await page.evaluate(()=>{const found=document.querySelector('[data-run-found]'),was=found.hidden;found.hidden=false;const at=getComputedStyle(document.querySelector('.hardware-preview')).position;found.hidden=was;return at;}),'static','the words of a live run do not pass behind the picture');
+    for(const size of SMALL)await list(page,'idle',size);
+    for(const size of STOPS){
+      await page.setViewportSize({width:1280,height:800});await scrolled(page,0);
+      await page.click('#cal-imucal [data-fca-rerun=wheels]');await page.locator('#cal-imucal [data-fca="stop"]').waitFor();await page.locator('[data-run-wheels]').waitFor();
+      await list(page,'during a run',size,true);
+      assert.ok(await page.locator('[data-run-wheels]').isVisible()&&await page.locator('#cal-imucal [data-fca="stop"]').count(),'the wheel check was still live');
+      await page.click('#cal-imucal [data-fca="stop"]');await page.locator('#cal-imucal [data-fca="stop"]').waitFor({state:'detached'});
+    }
     await page.setViewportSize({width:1280,height:800});await wait(200);
+    // A stopped run says so at the top of the pane, first, in view.
+    await page.click('#cal-imucal [data-fca="start"]');await page.locator('#cal-imucal [data-fca="stop"]').waitFor();await wait(1500);
     await page.click('#cal-imucal [data-fca="stop"]');
     const said=page.locator('#cal-imucal [data-fca-said]');await said.waitFor();
     assert.equal(await page.locator('#cal-imucal [data-fca-said]').count(),1,'the message shows once');
     assert.ok(await said.evaluate(e=>e.classList.contains('notice')&&e.previousElementSibling?.matches('h2')),'the message is first under the title');
     assert.ok(await said.evaluate(e=>{const r=e.getBoundingClientRect(),p=document.querySelector('#cal-panel-imucal').getBoundingClientRect();return r.top>=p.top-1&&r.bottom<=p.bottom+1;}),'the message is in view');
     await page.screenshot({path:path.join(results,'stopped.png'),animations:'disabled'});
+    // A check that did not finish can be opened while another runs: its words do not pass behind the picture either.
+    await page.setViewportSize({width:360,height:540});await wait(200);// the least room, where these words reach the picture's place
+    await page.click('#cal-imucal [data-fca-rerun=wheels]');await page.locator('#cal-imucal [data-fca="stop"]').waitFor();
+    await page.locator('#cal-imucal [data-fca-detail]').last().click();await page.locator('[data-run-found] [data-fca-issue]').waitFor();
+    for(const part of [.6,.7,.8,.9,1]){await page.evaluate(part=>scrollTo(0,part*(document.documentElement.scrollHeight-innerHeight)),part);await wait(60);
+      assert.deepEqual((await page.evaluate(covered,mecanum)).under,[],`a live run, scrolled ${part}: no words under the picture`);}
+    assert.equal(await page.locator('#cal-imucal [data-fca="stop"]').count(),1,'the run was still live');
+    await page.click('#cal-imucal [data-fca="stop"]');await page.locator('#cal-imucal [data-fca="stop"]').waitFor({state:'detached'});
+    await page.setViewportSize({width:1280,height:800});
     // Each kind of swerve: the run before it starts, and while it asks for the wheels to be set by hand.
     const swerve={picture:'.swr-preview',words:'#cal-swerve'};
     for(const [name,robot] of [['kiwi swerve',lunala.robot],...['coaxSwerve','diffSwerve'].map(drivetrain=>[drivetrain,C.robot({drivetrain,hubs:{expansion:true}},'ftc')])]){
@@ -131,16 +178,16 @@ async function clear(page,name,at){
       await clear(page,name,swerve);
       await page.click('#cal-swerve [data-swr=start]');await page.locator('#cal-swerve [data-swr-ask]').waitFor({timeout:60000});
       await clear(page,name+' asking',swerve);
-      // Stop stays in reach under the app's bar however far the page is scrolled.
-      for(const size of [{width:480,height:720},{width:1024,height:540}]){
-        await page.setViewportSize(size);await wait(200);await page.evaluate(()=>scrollTo(0,document.querySelector('#cal-swerve [data-swr-ask]').getBoundingClientRect().bottom+scrollY-200));await wait(200);
-        assert.ok(await page.locator('#cal-swerve [data-swr=stop]').evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),`${name} at ${size.width}×${size.height}: Stop is in reach`);
+      // Stop stays in reach wherever the page is scrolled, its top included.
+      for(const [width,height] of STOPS){
+        await page.setViewportSize({width,height});await wait(200);
+        for(const part of [0,.15,.3,.5,.75,.9,1]){await scrolled(page,part);await wait(60);assert.ok(await reach(page,'#cal-swerve [data-swr=stop]'),`${name} at ${width}×${height}, scrolled ${part}: Stop is in reach`);}
       }
       await page.click('#cal-swerve [data-swr=stop]');await page.locator('#cal-swerve [data-swr=start]').waitFor();
       await page.setViewportSize({width:1280,height:800});
     }
     assert.deepEqual(errors,[]);
-    console.log('PASS: a check view keeps the picture still, its words end at Close and hand the scroll on, and never lie under the picture at any size; a stopped run says so first.');
+    console.log('PASS: a check view keeps the picture still, its words end at Close and hand the scroll on; no words lie under the picture and no button or word breaks apart at any size; Stop stays in reach; a stopped run says so first.');
   }catch(error){
     await page?.screenshot({path:path.join(results,'failure.png')}).catch(()=>{});
     throw error;

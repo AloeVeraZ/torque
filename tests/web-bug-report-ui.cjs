@@ -1,5 +1,5 @@
 'use strict';
-// Report a bug on the website: the press opens the right GitHub address, and a blocked tab or a cut description offers the download.
+// Report a bug on the website: the press opens the right GitHub address, and Save report is there for when GitHub is no help.
 const {env}=require('./no-robot.cjs');
 const {isolate}=require('./fixtures/web-browser.cjs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
@@ -20,33 +20,54 @@ fs.mkdirSync(results,{recursive:true});
     const errors=[];p.on('pageerror',e=>errors.push(e.message));
     const click=s=>p.locator(s).click(),until=t=>p.waitForFunction(t=>document.querySelector('#bug-status').textContent.includes(t),t);
     // The notice is the first thing under the title, in view, and nothing runs sideways.
+    const shots=async name=>{for(const [width,height] of [[1280,800],[390,844],[768,540]]){await p.setViewportSize({width,height});
+      assert.ok(await p.evaluate(()=>{const d=document.querySelector('#bug-dialog');return d.scrollWidth<=d.clientWidth;}),name+' runs sideways at '+width);
+      if(width!==768)await p.screenshot({path:path.join(results,`${name}-${width}.png`),animations:'disabled'});}};
     const look=async(name,kind)=>{
-      assert.deepEqual(await p.evaluate(()=>{const s=document.querySelector('#bug-status'),r=s.getBoundingClientRect(),d=document.querySelector('#bug-dialog');
-        return [s.className,s.previousElementSibling.id,r.top>=0&&r.bottom<=innerHeight,d.scrollWidth<=d.clientWidth];}),[kind,'bug-dialog-title',true,true],name);
-      await p.screenshot({path:path.join(results,name+'.png'),animations:'disabled'});};
+      assert.deepEqual(await p.evaluate(()=>{const s=document.querySelector('#bug-status'),r=s.getBoundingClientRect();
+        return [s.className,s.previousElementSibling.id,r.top>=0&&r.bottom<=innerHeight];}),[kind,'bug-dialog-title',true],name);
+      await shots(name);};
     const saved=async()=>{const [d]=await Promise.all([p.waitForEvent('download'),click('#bug-browser')]);await until('downloaded');return JSON.parse(fs.readFileSync(await d.path(),'utf8'));};
     await p.goto(url);await click('#web-browser-store');await p.locator('#open-wifi').waitFor();
     await p.evaluate(()=>{window.opened=[];window.blocked=false;window.open=(...a)=>{window.opened.push([...a,navigator.userActivation.isActive]);return window.blocked?null:{};};});
     await click('#more');await click('#bug-quick');
-    await p.screenshot({path:path.join(results,'empty.png'),animations:'disabled'});
+    assert.match(await p.textContent('#bug-form label span'),/drag them into the issue on GitHub/);
+    assert.match(await p.textContent('#bug-form .hint'),/stops a test or tuning running on the robot/);
+    const says=()=>p.textContent('#bug-status'),shown=()=>p.locator('#bug-browser').isVisible();
+    await shots('empty');
+    // Save report is there from the start, and a report with no words downloads nothing.
+    assert.equal(await shown(),true);let downloads=0;p.on('download',()=>downloads++);
+    await click('#bug-browser');await until('Give the report a short title.');assert.equal(downloads,0);
+    // Four at once: three are kept and shown. One over 3 MB: said, and still said after the small one beside it is taken.
+    const png=fs.readFileSync(path.resolve(__dirname,'../ui/icon.png')),file=(name,buffer=png)=>({name,mimeType:'image/png',buffer});
+    const count=()=>p.locator('#bug-images img').count(),again=async()=>{await click('#bug-cancel');await click('#more');await click('#bug-quick');};
+    await p.setInputFiles('#bug-file',['a','b','c','d'].map(n=>file(n+'.png')));await until('up to 3 pictures');await p.locator('#bug-images img').nth(2).waitFor();
+    assert.equal(await count(),3);assert.equal(await p.locator('#bug-add').isDisabled(),true);
+    await again();await p.setInputFiles('#bug-file',[file('big.png',Buffer.alloc(3*1024*1024+1)),file('small.png')]);await p.locator('#bug-images img').waitFor();
+    assert.equal(await count(),1);assert.match(await says(),/big\.png is over 3 MB\. Choose a smaller picture\./);await again();
+    // Tab goes along the buttons as they are drawn.
+    await p.locator('#bug-browser').focus();await p.keyboard.press('Tab');await p.keyboard.press('Tab');assert.equal(await p.evaluate(()=>document.activeElement.id),'bug-send');
     await p.fill('#bug-title','Stops & starts');await p.fill('#bug-body','100% of the time #1');
+    // Adding a picture leaves the dialog where the person was.
+    await p.evaluate(()=>{document.querySelector('#bug-dialog').scrollTop=1e4;});
     await p.setInputFiles('#bug-file',path.resolve(__dirname,'../ui/icon.png'));await p.locator('#bug-images img').waitFor();
-    await click('#bug-send');await until('Drag your picture into the issue');await look('opened','notice');
+    assert.ok(await p.evaluate(()=>document.querySelector('#bug-dialog').scrollTop>0));
+    await click('#bug-send');await until('Drag or paste your picture into the issue');await look('opened','notice');
     const [[address,target,pressed]]=await p.evaluate(()=>window.opened),u=new URL(address);
     assert.equal(u.origin+u.pathname,'https://github.com/AloeVeraZ/Torque-RobotController/issues/new');assert.equal(target,'_blank');assert.equal(pressed,true);
     assert.equal(u.searchParams.get('title'),'Stops & starts');
-    assert.match(u.searchParams.get('body'),/^100% of the time #1\n\n---\nTorque [\d.]+ \(testing\) on the website\nBrowser: .+\nRobot: none open in Drive or over USB$/);
-    assert.equal(await p.locator('#bug-browser').isVisible(),false);
+    assert.match(u.searchParams.get('body'),/^100% of the time #1\n\n---\nTorque [\d.]+ \(testing\) on the website, build [\w+\/=]{8}\nBrowser: .+\nRobot: none open in Drive or over USB$/);
+    assert.equal(await shown(),true);assert.match(await says(),/If GitHub does not load, press Save report/);
 
     const long='A long story. '.repeat(700).trim();
-    await p.fill('#bug-body',long);await click('#bug-send');await until('too long to fit');await look('cut','notice');
+    await p.fill('#bug-body',long);await click('#bug-send');await until('too long to fit');await look('cut','notice warn');
     assert.equal((await saved()).body,long);
 
     await p.evaluate(()=>{window.blocked=true;});await click('#bug-send');await until('blocked the new tab');await look('blocked','notice bad');
     const report=await saved();assert.equal(report.title,'Stops & starts');assert.equal(report.images.length,1);assert.match(report.about,/^Torque /);
     // Closed and opened again, the dialog starts clean.
     await click('#bug-cancel');await click('#more');await click('#bug-quick');
-    assert.equal(await p.locator('#bug-browser').isVisible(),false);assert.equal(await p.textContent('#bug-status'),'');
+    assert.equal(await shown(),true);assert.equal(await says(),'');assert.equal(await count(),0);
     assert.deepEqual(errors,[]);console.log('Web bug report passed');
   }catch(e){
     await p?.screenshot({path:path.join(results,'failure.png')}).catch(()=>{});

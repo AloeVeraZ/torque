@@ -10,9 +10,9 @@ import {capability,iosRobot} from './capabilities.js';
 const ALLOW='Look at the Driver Hub’s screen. It asks whether to allow USB debugging: tick Always allow from this computer, then tap Allow. Torque waits here for a minute.';
 const REFUSED='The Driver Hub hasn’t allowed this computer. Unplug its USB cable, plug it back in and press Refresh. When the Driver Hub’s screen asks about USB debugging, tap Allow.';
 const NO_USB='This browser can’t use USB devices. To read a Driver Hub, open Torque in Google Chrome or Microsoft Edge on a computer.';
-const BLOCKED='The browser didn’t let Torque use USB. Check the USB permission for this site, then press Choose Driver Hub.';
-const BUSY='Another program is using the Driver Hub over USB. Quit desktop Torque, REV Hardware Client and Android Studio, run adb kill-server in a terminal, then press Refresh.';
-const BUSY_WINDOWS=BUSY+' If that doesn’t help, install Google’s USB driver from Android Studio’s SDK Manager, unplug the Driver Hub and plug it back in.';
+const BLOCKED='The browser didn’t let Torque use USB. Press the icon at the left of the address bar, allow USB devices for this site, then press Choose Driver Hub.';
+const BUSY='Another program is using the Driver Hub over USB. Quit desktop Torque, REV Hardware Client and Android Studio, then press Refresh. If that doesn’t help, restart this computer.';
+const BUSY_WINDOWS=BUSY+' Windows may also need Google’s USB driver: install it from Android Studio’s SDK Manager, unplug the Driver Hub and plug it back in.';
 const OTHER_TAB='Another Torque tab is reading the Driver Hub. Wait for it to finish, then press Refresh.';
 const SILENT='The Driver Hub didn’t answer over USB. Unplug its USB cable, plug it back in, then press Refresh.';
 const notOne=name=>`${name?`“${name}”`:'That USB device'} isn’t a REV Driver Hub. Plug the Driver Hub into this computer, press Choose Driver Hub and pick it from the list.`;
@@ -36,11 +36,14 @@ async function connect(device,note){
   catch(e){auth.then(t=>t.close(),()=>{});throw asked?Error(REFUSED):e;}
   finally{clearTimeout(silent);}
 }
+// A cable pulled part way ends a command's stream as if it had finished (Tango closes it cleanly), so each command says when it is done.
+const DONE='torque-ok';
+const shell=adb=>async cmd=>{const out=(await adb.subprocess.noneProtocol.spawnWaitText(cmd+'; echo '+DONE)).trimEnd();if(!out.endsWith(DONE))throw Error(SILENT);return out.slice(0,-DONE.length);};
 async function read(device,note){
   let adb;
   try{
     adb=await connect(device,note);note('');
-    const report=await within(R.readDriverHub(cmd=>adb.subprocess.noneProtocol.spawnWaitText(cmd)),20000,SILENT);
+    const report=await within(R.readDriverHub(shell(adb)),20000,SILENT);
     if(!/Driver Hub/i.test(report.mdl)&&!report.dhOs)return {found:false,problem:notOne(report.mdl)};
     return {found:true,serial:device.serial,report};
   }catch(e){
@@ -57,11 +60,12 @@ async function start(device,note){
 }
 const usable=()=>{const usb=capability('usb');return usb.available&&manager?'':usb.status==='missing'||usb.available?iosRobot()||NO_USB:usb.message;};
 export const driverHub={
-  // {found, serial, report}, {found:false} when this site has been given no Driver Hub, or {found:false, problem} with what to do.
-  async read(note){const problem=usable();if(problem)return {found:false,problem};
+  // {found, serial, report}, {found:false} when this site has been given no Driver Hub, {found:false, problem} with what to do, or
+  // {found:false, noUsb} with why this browser can read none.
+  async read(note){const noUsb=usable();if(noUsb)return {found:false,noUsb};
     const device=(await manager.getDevices()).find(d=>isDriverHub(d.raw));return device||reading?start(device,note):{found:false};},
   // The browser's own list of USB devices; it needs a press. Nothing picked reads the Driver Hub already allowed, if there is one.
-  async choose(note){const problem=usable();if(problem)return {found:false,problem};
+  async choose(note){const noUsb=usable();if(noUsb)return {found:false,noUsb};
     let device;try{device=await manager.requestDevice({exclusionFilters:[CONTROL_HUB]});}catch{return {found:false,problem:BLOCKED};}
     if(!device)return driverHub.read(note);
     return isDriverHub(device.raw)?start(device,note):{found:false,problem:notOne(device.raw.productName)};}

@@ -6,6 +6,8 @@ import android.net.wifi.WifiConfiguration;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 
+import org.firstinspires.ftc.robotcore.internal.network.NetworkConnectionHandler;
+
 import java.net.InetAddress;
 import java.util.AbstractCollection;
 import java.util.ArrayList;
@@ -14,6 +16,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * A Control Hub's one Wi-Fi radio, as Android 7.1.2 runs it, and the driving link the FTC SDK 12.0 opens on it. The rules were read in
@@ -34,15 +37,27 @@ import java.util.Set;
  *   G. A handshake that fails (a wrong password, or a weak signal: weakHandshakes) falls to DISCONNECTED and stays there. Only another
  *      enableNetwork(id, true) starts the walk again. Android never says that the password was wrong.
  *   H. getNetworkId() is the network's number from ASSOCIATING to COMPLETED, else -1. getSSID() is the name in double quotes while
- *      COMPLETED, else "<unknown ssid>". For three looks after a joined network is replaced, Android still shows it as COMPLETED.
+ *      COMPLETED, else "<unknown ssid>". For three looks after a joined network is replaced or left (disconnect), Android still shows
+ *      it as COMPLETED. A new network takes the highest number in use plus one, so it can get the number of one just removed.
  *   I. A network that is not in range, or is stored with a kind of key that does not fit, stays SCANNING.
  *   J. A joined network that goes away drops the connection. When it is in range again Android finds it at its next scan, 20 seconds or
  *      more later, or at once when reconnect() is called.
  *   K. A key renewal (renewKey) shows COMPLETED, GROUP_HANDSHAKE, COMPLETED, and the address stays.
  *   L. getScanResults() has every access point in range, several of one name too, or nothing while location is off.
  *   M. addresses: 192.168.43.1 from a moment after the hotspot is on until it goes off, and the Wi-Fi address while the hub has one.
- *   O. The driving link binds the address it is given if the hub has it, and otherwise the hub's own loopback (counted in loopbacks).
+ *   N. shutdown() leaves the SDK sure of its Driver Station. Two seconds after a Driver Station's address is gone while the link is
+ *      open, the SDK drops it by itself and stops a running op mode.
+ *   O. The driving link binds the address it is given if the hub has it, and otherwise the hub's own loopback. When the hotspot comes
+ *      on the SDK opens a closed link by itself, before the address is there. loopbacks counts the loopback links the helper opened
+ *      itself: one the SDK opened by itself has to be opened again, which the check of the link at the end of a scenario sees.
+ * A hotspot can also never go off (stuckOn), or come long after it was asked for (hotspotAfter); the Wi-Fi's old address can stay on the
+ * interfaces for a while after the hub left it (linger). cutOff counts the driving links the helper closed while a Driver Station was
+ * connected and could still reach them.
  * The supplicant takes one step each time it is asked, not by the clock, so a busy computer never skips a state.
+ * What a scenario can slow or break: ownAfter (the hotspot's address comes that long after the hotspot), interfaceAfter (the Wi-Fi's
+ * address reaches the interfaces that long after they are first asked), slowOff (client Wi-Fi takes that long to go off), shown (the
+ * looks in H), noSaveOnWifi (Android cannot write its networks down while on a Wi-Fi), silentAfterRefusal (the access points go quiet
+ * after a failed handshake). after is told of each thing done to the radio and the link, on the thread that did it.
  */
 public class World {
     public static class Net {
@@ -53,12 +68,12 @@ public class World {
     }
 
     static final long DELAY = 30, SCAN = 20000;
-    static final int SHOWN = 3;
     static final String OWN = "192.168.43.1", LOOPBACK = "127.0.0.1";
     // wanted: what Android remembers of client Wi-Fi. comesBack: the hotspot was asked for while client Wi-Fi was on.
     static boolean hotspot = true, wanted, comesBack, joinsByItself, reconnected, failed, joinedOnce, lost, renewing;
-    static int wifi = WifiManager.WIFI_STATE_DISABLED, selected = -1, nextId = 1, ip, ipIn, stillShown;
-    static long stoppedAt = -1, wifiAt, hotspotAt = -1, ownAddressAt, scanAt;
+    static int wifi = WifiManager.WIFI_STATE_DISABLED, selected = -1, ip, ipIn, stillShown;
+    static long stoppedAt = -1, wifiAt, hotspotAt = -1, ownAddressAt, scanAt, silentAt = -1, ipAt = -1, offAt = -1;
+    static boolean reporting;
     static SupplicantState state = SupplicantState.DISCONNECTED;
     static WifiInfo previous;
     static final List<Net> range = new ArrayList<>();
@@ -67,7 +82,23 @@ public class World {
     static final List<String> calls = new ArrayList<>();
 
     // What a scenario sets.
-    public static volatile boolean hotspotNever, holdWifi, noAddress, noStore, noSave, locationOff;
+    public static volatile boolean hotspotNever, holdWifi, noAddress, noStore, noSave, noSaveOnWifi, silentAfterRefusal, locationOff;
+    public static volatile int shown = 3;
+    public static volatile long ownAfter = 2 * DELAY, interfaceAfter, slowOff;
+    public static volatile Consumer<String> after;
+    // controlHub: what Device.isRevControlHub() says.
+    public static volatile boolean controlHub = true, stuckOn;
+    public static volatile long hotspotAfter = DELAY, linger;
+    public static volatile int cutOff;
+    // Something else turned the hotspot on. left: the Wi-Fi address the hub just had, still on an interface until leftUntil.
+    static boolean byOther;
+    static InetAddress left;
+    static long leftUntil;
+    // The hub was switched off (see switchOff). closedOnWifi: driving links closed while client Wi-Fi was not off.
+    public static volatile boolean off;
+    public static volatile int closedOnWifi;
+    // How many calls there were when a running op mode was stopped.
+    public static volatile int callsAtStop;
     public static volatile SupplicantState hotspotWhen;
     public static volatile int lastOctet = 50, weakHandshakes;
     public static volatile String opMode = "$Stop$Robot$";
@@ -94,13 +125,19 @@ public class World {
         tick();
         List<InetAddress> all = new ArrayList<>();
         all.add(address(LOOPBACK));
-        if (hotspot && now() >= ownAddressAt) all.add(address(OWN));
-        if (ip != 0) all.add(address((ip & 255) + "." + (ip >> 8 & 255) + "." + (ip >> 16 & 255) + "." + (ip >> 24 & 255)));
+        // Never there yet while the SDK is told of the hotspot, however long this thread was held up (unless it comes with it).
+        if (hotspot && (ownAfter == 0 || !reporting && now() >= ownAddressAt)) all.add(address(OWN));
+        if (ip == 0) ipAt = -1; else if (ipAt < 0) ipAt = now();
+        if (ip != 0 && now() - ipAt >= interfaceAfter) all.add(wifiAddress());
+        if (now() < leftUntil && !all.contains(left)) all.add(left);
         return all;
     }
 
+    static InetAddress wifiAddress() { return address((ip & 255) + "." + (ip >> 8 & 255) + "." + (ip >> 16 & 255) + "." + (ip >> 24 & 255)); }
+
     static void tick() {
         if (hotspotAt >= 0 && now() >= hotspotAt) hotspotOn();
+        if (offAt >= 0 && now() >= offAt) clientOff();
         if (stoppedAt >= 0 && now() >= stoppedAt) { stoppedAt = -1; wifi = WifiManager.WIFI_STATE_ENABLING; wifiAt = now() + DELAY; }
         if (wifi == WifiManager.WIFI_STATE_ENABLING && now() >= wifiAt && !holdWifi) {
             wifi = WifiManager.WIFI_STATE_ENABLED;
@@ -111,24 +148,55 @@ public class World {
 
     static void unlink() { state = SupplicantState.DISCONNECTED; ip = 0; failed = joinedOnce = lost = renewing = false; }
 
-    static void clientOff() { wifi = WifiManager.WIFI_STATE_DISABLED; stoppedAt = -1; selected = -1; reconnected = joinsByItself = false; previous = null; stillShown = 0; unlink(); }
+    static void clientOff() { wifi = WifiManager.WIFI_STATE_DISABLED; stoppedAt = offAt = -1; selected = -1; reconnected = joinsByItself = false; previous = null; stillShown = 0; unlink(); }
 
     static void clientOn() {
         wanted = true;
+        byOther = false;
+        offAt = -1;
         if (wifi == WifiManager.WIFI_STATE_DISABLED && stoppedAt < 0) stoppedAt = now() + (hotspot ? DELAY : 0);
         hotspot = false;
         hotspotAt = -1;
     }
 
-    static void hotspotOn() { hotspotAt = -1; if (!hotspot) ownAddressAt = now() + 2 * DELAY; hotspot = true; clientOff(); }
+    static void hotspotOn() {
+        boolean came = !hotspot;
+        hotspotAt = -1;
+        if (came) ownAddressAt = now() + ownAfter;
+        hotspot = true;
+        clientOff();
+        // The SDK's own connection reports its hotspot, and the SDK opens a closed driving link by itself.
+        if (came) {
+            reporting = true;
+            NetworkConnectionHandler.getInstance().handleConnectionInfoAvailable();
+            reporting = false;
+        }
+    }
 
     // Android puts what it remembers of client Wi-Fi aside for as long as the hotspot is on.
     static void remember() { if (wanted) comesBack = true; wanted = false; }
 
     // ---- What a scenario does to the world.
 
+    static void did(String call) {
+        calls.add(call);
+        Consumer<String> a = after;
+        if (a != null) a.accept(call);
+    }
+    /** The hub is switched off under the thread that calls this: it does nothing more, ever. Waiting here lets go of the world. */
+    public static synchronized void switchOff() {
+        after = null;
+        off = true;
+        Thread.currentThread().setName("switched off");
+        while (true) try { World.class.wait(); } catch (InterruptedException e) { /* still off */ }
+    }
+    /** The hub was switched off while its client Wi-Fi was on: restartHub() starts it that way. */
+    public static synchronized void leftOn() { wanted = true; }
+
     /** Something other than the SDK turns the hotspot on: the hub's button, or its Wi-Fi settings. */
-    public static synchronized void turnOnHotspot() { tick(); remember(); hotspotOn(); }
+    public static synchronized void turnOnHotspot() { tick(); remember(); byOther = true; hotspotOn(); }
+    /** The hub has only just begun to start: no hotspot yet. */
+    public static synchronized void noHotspotYet() { hotspot = false; }
     /** The hotspot stops without anyone asking for client Wi-Fi. */
     public static synchronized void stopHotspot() {
         tick();
@@ -158,19 +226,21 @@ public class World {
     public static synchronized List<String> calls() { return new ArrayList<>(calls); }
     public static synchronized List<String> stored() { return names(stored); }
     public static synchronized List<String> persisted() { return names(persisted); }
-    /** As an earlier start of the hub left it: stored by Torque, or by something else. */
+    /** As an earlier start of the hub left it: stored by Torque, or by something else. key null: stored without a password. */
     public static synchronized void keep(String name, String key) {
         WifiConfiguration c = new WifiConfiguration();
         c.SSID = "\"" + name + "\"";
-        c.preSharedKey = "\"" + key + "\"";
-        c.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK);
-        c.networkId = nextId++;
+        c.preSharedKey = key == null ? null : "\"" + key + "\"";
+        c.allowedKeyManagement.set(key == null ? WifiConfiguration.KeyMgmt.NONE : WifiConfiguration.KeyMgmt.WPA_PSK);
+        c.networkId = freeId();
         stored.add(c);
         persisted.add(copy(c, c.preSharedKey));
     }
-    public static synchronized void keepOther(String name, String key) { keep(name, key); others.add(nextId - 1); }
+    public static synchronized void keepOther(String name, String key) { keep(name, key); others.add(stored.get(stored.size() - 1).networkId); }
 
-    public static synchronized void forgetAll() { stored.clear(); persisted.clear(); }
+    public static synchronized void forgetAll() { stored.clear(); persisted.clear(); others.clear(); }
+
+    static int freeId() { int id = 0; for (WifiConfiguration c : stored) id = Math.max(id, c.networkId + 1); return id; }
 
     static List<String> names(List<WifiConfiguration> from) { List<String> all = new ArrayList<>(); for (WifiConfiguration c : from) all.add(c.SSID); return all; }
 
@@ -180,22 +250,29 @@ public class World {
 
     public static synchronized void askHotspot() {
         tick();
-        calls.add("hotspot");
+        did("hotspot");
         if (wanted) askedWhileOn++;
         if (hotspot || hotspotNever) return;
         remember();
-        if (hotspotAt < 0) hotspotAt = now() + DELAY;
+        if (hotspotAt < 0) hotspotAt = now() + hotspotAfter;
     }
 
     // ---- The SDK's driving link and Driver Station (NetworkConnectionHandler)
 
-    public static synchronized void closeLink() { tick(); calls.add(hotspot ? "shutdown on the hotspot" : "shutdown"); link = null; }
+    public static synchronized void closeLink() {
+        tick();
+        if (peer && !(hotspot && byOther) && link != null && !link.equals(LOOPBACK) && addressesNow().contains(address(link))
+                && Thread.currentThread().getName().startsWith("Torque Wi-Fi")) cutOff++;
+        link = null;
+        if (!hotspot && wifi != WifiManager.WIFI_STATE_DISABLED) closedOnWifi++;
+        did(hotspot ? "shutdown on the hotspot" : "shutdown");
+    }
 
     public static synchronized void openLink(InetAddress at) {
         boolean has = at != null && addressesNow().contains(at);
         link = has ? at.getHostAddress() : LOOPBACK;
-        if (link.equals(LOOPBACK)) loopbacks++;
-        calls.add("link " + link);
+        if (link.equals(LOOPBACK) && !reporting) loopbacks++;
+        did("link " + link);
     }
 
     /** A Driver Station tries to connect. The SDK takes one at a time, and it has to reach the address the link is bound to. */
@@ -204,16 +281,30 @@ public class World {
         return peer = true;
     }
 
-    public static synchronized void stopOpMode() { if (!"$Stop$Robot$".equals(opMode)) { stops++; opMode = "$Stop$Robot$"; } }
+    /** The SDK's peer flag. Its own timeout drops a Driver Station that has been silent for two seconds, and runs only while the link is open. */
+    public static synchronized boolean peer() {
+        if (!peer || link == null || addressesNow().contains(address(link))) silentAt = -1;
+        else if (silentAt < 0) silentAt = now();
+        else if (now() - silentAt >= 2000) { peer = false; stopOpMode(); }
+        return peer;
+    }
+
+    public static synchronized void stopOpMode() { if (!"$Stop$Robot$".equals(opMode)) { callsAtStop = calls.size(); stops++; opMode = "$Stop$Robot$"; } }
 
     // ---- WifiManager
 
     public static synchronized boolean setWifi(boolean on) {
         tick();
-        calls.add(on ? "wifi on" : "wifi off");
+        did(on ? "wifi on" : "wifi off");
         comesBack = false;
-        if (!on) { wanted = false; if (!hotspot) clientOff(); return true; }
+        if (!on) {
+            wanted = false;
+            if (!hotspot && slowOff > 0 && wifi != WifiManager.WIFI_STATE_DISABLED) { wifi = WifiManager.WIFI_STATE_DISABLING; offAt = now() + slowOff; }
+            else if (!hotspot) clientOff();
+            return true;
+        }
         if (wentOn == 0) wentOn = now();
+        if (stuckOn && hotspot) return true;
         if (hotspot) drops++;
         clientOn();
         return true;
@@ -242,18 +333,20 @@ public class World {
     }
 
     public static synchronized int addNetwork(WifiConfiguration c) {
+        did("add");
         if (!on() || noStore || c.SSID == null || !c.SSID.matches("(?s)\".*\"")) return -1;
         for (WifiConfiguration o : stored) if (o.SSID.equals(c.SSID) && others.contains(o.networkId)) return -1;
         WifiConfiguration n = copy(c, c.preSharedKey);
         stored.removeIf(o -> o.SSID.equals(c.SSID));
-        n.networkId = nextId++;
+        n.networkId = freeId();
         stored.add(n);
         return n.networkId;
     }
 
     // The network the hub is on is replaced: Android goes on showing it for a few looks.
     static void leave() {
-        if (state == SupplicantState.COMPLETED) { previous = new WifiInfo(config(selected).SSID, state, ip, selected); stillShown = SHOWN; }
+        if (state == SupplicantState.COMPLETED) { previous = new WifiInfo(config(selected).SSID, state, ip, selected); stillShown = shown; }
+        if (ip != 0 && linger > 0) { left = wifiAddress(); leftUntil = now() + linger; }
         unlink();
     }
 
@@ -265,7 +358,7 @@ public class World {
     }
 
     public static synchronized boolean enableNetwork(int id, boolean only) {
-        calls.add("enable");
+        did("enable");
         if (!on() || config(id) == null) return false;
         if (!only) return true;
         if (selected != id) leave(); else unlink();
@@ -273,10 +366,17 @@ public class World {
         return true;
     }
 
+    // Off the network, and not back on any until reconnect().
+    public static synchronized boolean disconnect() {
+        if (on()) { leave(); reconnected = false; }
+        return true;
+    }
+
     public static synchronized boolean saveConfiguration() {
-        if (!on() || noSave) return false;
+        if (!on() || noSave || noSaveOnWifi && state == SupplicantState.COMPLETED) return false;
         persisted.clear();
         for (WifiConfiguration c : stored) persisted.add(copy(c, c.preSharedKey));
+        did(state == SupplicantState.COMPLETED ? "save on the Wi-Fi" : "save");
         return true;
     }
 
@@ -318,7 +418,8 @@ public class World {
                     state = SupplicantState.DISCONNECTED;
                     failed = true;
                     refusals++;
-                    calls.add("refused");
+                    if (silentAfterRefusal) range.removeIf(a -> a.name.equals(n.name));
+                    did("refused");
                 }
                 break;
             default: state = SupplicantState.COMPLETED;

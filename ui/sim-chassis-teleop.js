@@ -594,29 +594,30 @@
     return {tries:order.length,kept:w.kept,issue:w.kept<0&&w.why==='twice'?-1:w.issue,order};}
   // The rule every run follows that tries powers one after another (the hub's TorqueDebugWalk is the same steps and words): a power
   // that misses, with one below it that landed: that one is checked again, then the missed power again. A second miss stops there and
-  // keeps the good one. The good one missing twice when it is checked again: the good one under it is kept, or none. The top power,
-  // landed only on its second try, lands once more to be kept.
+  // keeps the good one. The good one missing twice when it is checked again: the good one under it is kept, or none. 100%, landed
+  // only on its second try, lands once more to be kept (only 100%, never the top of a walk that ends lower).
   // powers: rising. enough: the index from which one landing ends the walk (0: a search for the least power that does it). misses: how
   // many powers in a row, with none below them landed, may miss twice before the walk ends.
   // landed(true | false | null): null, too little power to tell, is no miss, and the next power up is tried.
-  // -> {next() (the index to try), label(), landed(), words(name) ('' when it did not stop short), done, kept, issue, why, good}
+  // -> {next() (the index to try), label(), back(name) (why a power is checked again, '' otherwise), landed(), words(name) ('' when
+  // it did not stop short), done, kept, issue, why, good}
   function powerWalk(powers,{enough=powers.length-1,misses=1}={}){const n=powers.length,pc=p=>`${Math.round(p*100)}%`;let inRow=0,below=0,phase=0,doubted=-1;
     const w={kept:-1,issue:-1,why:'',done:n===0,good:new Array(n).fill(false),at:0,next:()=>w.done?-1:phase===1?w.kept:w.at,label:()=>['',' checked again',' again',' once more'][phase],
+      back:name=>phase===1?`${name} missed at ${pc(powers[w.at])}. Checking ${pc(powers[w.kept])} again first.`:'',
       landed(ok){if(w.done)return;const {at}=w,up=()=>{w.kept=at;w.good[at]=true;inRow=0;phase=0;if(at>=enough||++w.at>=n)w.done=true;},stop=why=>{w.issue=at;w.why=why;w.done=true;};
         if(ok===null&&(phase===0||phase===2)){phase=0;if(++w.at>=n)w.done=true;}
         else if(phase===0){if(ok)up();else{phase=w.kept>=0?1:2;below=0;}}
         else if(phase===1){if(ok)phase=2;else if(++below>=2){doubted=w.kept;w.good[doubted]=false;while(--w.kept>=0&&!w.good[w.kept]);stop('below');}}
-        // One power by itself, under 100%, is no climb: landing on its second try is enough.
-        else if(phase===2){if(ok){if(at===n-1&&(n>1||powers[at]>=1))phase=3;else up();}else if(w.kept>=0||++inRow>=misses||at+1>=n)stop('twice');else{phase=0;w.at++;}}
+        else if(phase===2){if(ok){if(powers[at]>=1)phase=3;else up();}else if(w.kept>=0||++inRow>=misses||at+1>=n)stop('twice');else{phase=0;w.at++;}}
         else if(ok)up();else stop('top');},
-      words(name){if(w.issue<0)return '';const p=pc(powers[w.issue]),k=w.kept>=0?pc(powers[w.kept]):'no power';
-        return w.why==='below'?`${name} missed at ${p}, and ${pc(powers[doubted])}, which had landed, missed twice when tried again, so Torque stopped there and kept ${k}.`:
-          w.why==='top'?`${name} landed ${p} only on its second try and missed it once more, so Torque kept ${k}.`:n===1?`${name} missed at ${p} twice.`:`${name} missed at ${p} twice, so Torque kept ${k}.`;}};
+      words(name){if(w.issue<0)return '';const p=pc(powers[w.issue]),k=w.kept>=0?pc(powers[w.kept]):null,so=k?`Torque kept ${k}`:'no power was kept';
+        return w.why==='below'?`${name} missed at ${p}, and ${pc(powers[doubted])}, which had landed, missed twice when tried again, so Torque stopped there and ${k?`kept ${k}`:so}.`:
+          w.why==='top'?`${name} landed ${p} only on its second try and missed it once more, so ${so}.`:n===1?`${name} missed at ${p} twice.`:`${name} missed at ${p} twice, so ${so}.`;}};
     return w;}
   // Walks the powers with attempt(power, label) -> true (it landed) | false (it missed) | null (too little power to tell) | undefined
   // (the run was stopped: nothing more is tried). A retry is the same move under the same limits: attempt does both.
   async function walkPowers(powers,attempt,options){const w=powerWalk(powers,options);
-    while(!w.done){const ok=await attempt(powers[w.next()],w.label());if(ok===undefined)break;w.landed(ok);}
+    while(!w.done){const ok=await attempt(powers[w.next()],w.label(),w.back);if(ok===undefined)break;w.landed(ok);}
     return w;}
   function turnResultOf(text){let raw=String(text??'').trim();const m=/JSON = "((?:\\.|[^"\\])*)";/.exec(raw);if(m)raw=m[1].replace(/\\(.)/g,'$1');let v;try{v=JSON.parse(raw);}catch{return null;}
     if(!v||!Array.isArray(v.rounds))return null;const num=x=>Number.isFinite(+x)?+x:NaN,rounds=v.rounds.map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),ok:r.ok===true,...(typeof r.try==='string'&&r.try?{try:r.try}:{})})).filter(r=>r.power>0);

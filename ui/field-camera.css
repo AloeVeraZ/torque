@@ -99,11 +99,18 @@
 .fca-phase-name { display: grid; justify-items: start; min-width: 0; color: var(--text); }
 .fca-phase-name small { color: var(--muted); font-size: var(--text-sm); }
 .cal-phase-list [aria-current="step"] small { color: var(--accent-text); }
-.cal-phase-list li > [data-fca-rerun] { margin-inline-start: auto; }
+/* A row's button stays whole on one line at every width; the row's words wrap instead. */
+.cal-phase-list li > button { flex: none; margin-inline-start: auto; white-space: nowrap; }
 .cal-phase-list [data-fca-detail] { min-height: 32px; }
 /* Chassis tuning's odometry part: a rule and room above its heading set it apart from the drive motor and IMU list. */
 .cal-imucal [data-fca-part="odometry"] { margin-block-start: var(--space-6); padding-block-start: var(--space-4); border-block-start: 1px solid var(--line); }
+/* A run the connection cut: its words, then the two ways on, at every width. */
+.cal-imucal [data-fca-dropped] { flex-direction: column; align-items: stretch; }
+.cal-imucal [data-fca-dropped] p { margin: 0; }
 .fca-detail { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--space-3); container-type: inline-size; overflow-wrap: anywhere; }
+/* Its tables keep words whole, and a row press on a narrow window scrolls the heading clear of the app's bar. */
+.fca-detail :is(th, td) { overflow-wrap: normal; }
+.fca-detail h3 { scroll-margin-block-start: calc(var(--bar-height) + var(--space-3)); }
 .fca-wheels { container-type: inline-size; overflow-wrap: anywhere; }
 /* Measurement tables end with a reading, while the shared table reserves a narrow column for actions. */
 .fca-detail .reading { white-space: nowrap; }
@@ -115,6 +122,14 @@
   .fca-measurements tbody th { display: block; padding: var(--space-2) 0; color: var(--text); font-size: var(--text-base); }
   .fca-measurements td[data-label] { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--space-2); width: auto; padding-inline: 0; }
   .fca-measurements td::before { content: attr(data-label) / ""; color: var(--muted); }
+}
+/* A wheel check's own readings have up to seven columns: narrower than this, a column splits a motor's name. */
+@container (max-width: 58rem) {
+  .fca-detail > .fca-measurements, .fca-detail > .fca-measurements :is(tbody, tr) { display: block; }
+  .fca-detail > .fca-measurements thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .fca-detail > .fca-measurements tbody th { display: block; padding: var(--space-2) 0; color: var(--text); font-size: var(--text-base); }
+  .fca-detail > .fca-measurements td[data-label] { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--space-2); width: auto; padding-inline: 0; }
+  .fca-detail > .fca-measurements td::before { content: attr(data-label) / ""; color: var(--muted); }
 }
 .fca-detail > :is(h3, h4, p, ul, table) { margin: 0; }
 .cal-phase-list .fca-mark { flex: none; inline-size: 1.5em; text-align: center; font-style: normal; font-weight: 600; }
@@ -250,12 +265,11 @@
     #cal-panel-imucal { overflow: visible; }
     .hardware-run-layout:has([data-hardware-run-plan]:not([hidden])) { display: flex; flex-direction: column; }
     [data-hardware-run-plan]:not([hidden]) { display: contents; }
-    .hardware-preview { order: -1; inset-block-start: var(--bar-height); }
+    /* The page scrolls here, so the picture moves with it and the words never pass behind it. */
+    .hardware-preview { order: -1; position: static; }
     .hardware-run-still { inline-size: min(100%, clamp(8rem, 34dvh, 18rem)); }
-    #cal-imucal :is(button, [data-phase]) { scroll-margin-block-start: calc(var(--bar-height) + clamp(8rem, 34dvh, 18rem) + var(--h-md) + 3 * var(--space-2)); }
+    #cal-imucal :is(button, [data-phase]) { scroll-margin-block-start: var(--bar-height); }
     #cal-imucal .button-row:has([data-fca="stop"]) { position: static; }
-    /* While a check's words show, during a run too, the picture moves with the page so the words never pass behind it. */
-    .hardware-run-layout:has([data-run-found]:not([hidden])) .hardware-preview { position: static; }
     #cal-imucal [data-fca="stop"] { position: fixed; inset: auto var(--page-gutter) var(--space-3) auto; z-index: var(--z-bar); }
     .hardware-run-layout:has([data-fca="stop"]) { padding-block-end: calc(var(--h-lg) + 2 * var(--space-3)); }
   }
@@ -279,7 +293,6 @@
   #cal-swerve [data-swr-ask] { margin-block: var(--space-3); padding: var(--space-3); border: 1px solid var(--accent); border-radius: var(--r-box); }
   #cal-swerve [data-swr-ask] > p { margin-block: 0 var(--space-2); }
   #cal-swerve .button-row:has([data-swr="stop"]) { position: sticky; inset-block-start: 0; z-index: 1; background: var(--bg); }
-  .cal-phase-list li > [data-swr-rerun] { margin-inline-start: auto; }
   .swr-nudges { display: grid; gap: var(--space-2); margin: 0 0 var(--space-3); padding: 0; list-style: none; }
   .swr-nudges .button-row { justify-content: flex-start; flex-wrap: wrap; }
   .swr-mark { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-2); padding: 0; border: 0; }
@@ -290,9 +303,12 @@
   .cal-swerve-config .swr-problems { margin: 0 0 var(--space-3); padding-inline-start: 1.2em; display: grid; gap: var(--space-1); }
   @media (max-width: 860px), (max-height: 559px) {
     .hardware-run-layout:has(#cal-swerve:not([hidden])) { display: flex; flex-direction: column; }
-    /* The page scrolls here, so the picture moves with it and the words never pass behind it; Stop stays under the app's bar. */
+    /* The page scrolls here, so the picture moves with it and the words never pass behind it. */
     .swr-preview { order: -1; position: static; }
-    #cal-swerve .button-row:has([data-swr="stop"]) { inset-block-start: var(--bar-height); }
+    /* Stop floats at the bottom right, as a mecanum's does: in reach from the top of the page to its end. */
+    #cal-swerve .button-row:has([data-swr="stop"]) { position: static; }
+    #cal-swerve [data-swr="stop"] { position: fixed; inset: auto var(--page-gutter) var(--space-3) auto; z-index: var(--z-bar); }
+    .hardware-run-layout:has([data-swr="stop"]) { padding-block-end: calc(var(--h-lg) + 2 * var(--space-3)); }
     .swr-preview svg { inline-size: min(100%, clamp(8rem, 30dvh, 16rem)); }
   }
   .wheel-cad-host { position: absolute; inset: 1.3rem 0 0; pointer-events: none; }

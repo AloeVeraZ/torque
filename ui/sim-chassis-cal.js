@@ -395,7 +395,14 @@
     if(more?.mechs)out.push('','    // ---- Mechanisms: units are each mechanism\'s own (degrees or mm); gains are power per unit. ----',more.mechs);
     if(more?.lens)out.push('','    // ---- Cameras ----',more.lens);
     out.push('}');return out.join('\n');}
-  const api={chassisOf,togetherMoves,turnOf,imuDone,turnProfiles,turnGains,TURN_DEFAULT,quarterTurn,hubHeading,pinHeading,imuTuned,imuFactor,liveFactor,headLeft,leftFor,leftSync,canSwap,missing,measures,tracker,spotError,driveKeys,wheelSlots,rolls,rollOf,codeOf,podsOf,steerTarget,steerAngle,steerLoop,steerStep,steerState,steerGains,plantOf,gainsOf,stepStats,steady,oscillates,nextTry,bestTry,costOf,searchStart,searchStep,tolOf,TOLS,TOL_DEG,PASS_IN,PUSH_IN,DRIVE_KEYS};
+  // The power that starts a pod one way: short bursts, 1.5% more each time, until one turns the wheel (burst(power) -> {t: how far
+  // it went} or null, no answer). The last one gets a second try before the pod is called stuck (walkPowers).
+  // -> {u, dir} ({u: 0, dir: 0} stuck), or null when stopped or unanswered.
+  const STARTS=Array.from({length:32},(_,i)=>+(.03+.015*i).toFixed(3));
+  async function startSearch(burst,moveV,alive){let b=null;
+    const w=await (globalThis.DeckChassisTeleop||require('./sim-chassis-teleop.js')).walkPowers(STARTS,async u=>{if(!alive())return;b=await burst(u);if(!b)return;return Math.abs(b.t)>moveV||(u===STARTS.at(-1)?false:null);},{enough:0});
+    return !b||!alive()?null:w.kept<0?{u:0,dir:0}:{u:STARTS[w.kept],dir:Math.sign(b.t)};}
+  const api={startSearch,STARTS,chassisOf,togetherMoves,turnOf,imuDone,turnProfiles,turnGains,TURN_DEFAULT,quarterTurn,hubHeading,pinHeading,imuTuned,imuFactor,liveFactor,headLeft,leftFor,leftSync,canSwap,missing,measures,tracker,spotError,driveKeys,wheelSlots,rolls,rollOf,codeOf,podsOf,steerTarget,steerAngle,steerLoop,steerStep,steerState,steerGains,plantOf,gainsOf,stepStats,steady,oscillates,nextTry,bestTry,costOf,searchStart,searchStep,tolOf,TOLS,TOL_DEG,PASS_IN,PUSH_IN,DRIVE_KEYS};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -632,10 +639,7 @@
       const burst=async(power,secs)=>{const id=++burstId;let got=null;T.tap=(_v,fr)=>{const b=fr?.bu?.find?.(x=>x.n===id&&x.a===st.servo);if(b?.done)got=b;};
         send(['B',st.servo,'ana:'+st.name,power.toFixed(3),secs,moveV.toFixed(5),span,id].join('\t'));for(const t0=performance.now();alive()&&!got&&performance.now()-t0<secs*1000+1800;await sleep(20))noReadings();T.tap=null;return got;};
       const noBurst='The robot did not answer a test burst. Put Torque Debug on the robot again in Setup → Debug, then tune it again.';
-      // The power that starts it, each way: short bursts, 1.5% more each time, until one turns the wheel.
-      // The last one gets a second try before the pod is called stuck, and one more if only that landed (walkPowers).
-      const STARTS=Array.from({length:32},(_,i)=>+(.03+.015*i).toFixed(3)),startOf=async sign=>{let b=null;const w=await (globalThis.DeckChassisTeleop||require('./sim-chassis-teleop.js')).walkPowers(STARTS,async u=>{if(!alive())return;b=await burst(sign*u,.15);if(!b)return;return Math.abs(b.t)>moveV||(u===STARTS.at(-1)?false:null);},{enough:0});
-        return !b||!alive()?null:w.kept<0?{u:0,dir:0}:{u:STARTS[w.kept],dir:Math.sign(b.t)};};
+      const startOf=sign=>startSearch(u=>burst(sign*u,.15),moveV,alive);
       say('Finding the power that starts it turning…');const sP=await startOf(1);if(!alive())return;if(!sP)return fail(noBurst);const sN=await startOf(-1);if(!alive())return;if(!sN)return fail(noBurst);
       if(!sP.u&&!sN.u)return fail(`${st.servo} did not move ${st.name} at half power. Check their cables, or run Calibrate → Robot → Chassis tuning to find which encoder moves with this module.`);
       const g=sP.u?sP.dir:-sN.dir;

@@ -37,14 +37,14 @@ export function station(env){
 
   // ---- the link: one shared Driver Station link (web/link.js), whose packets can MOVE THE ROBOT
   function attach(mine,l){
-    link=l;l.onPacket(bytes=>{if(link===l)emit('packet',bytes);});
-    l.onClose?.(()=>{if(link!==l)return;link=null;if(cur===mine)void relink(mine);});
+    link=l;env.render();l.onPacket(bytes=>{if(link===l)emit('packet',bytes);});
+    l.onClose?.(()=>{if(link!==l)return;link=null;env.render();if(cur===mine)void relink(mine);});
     note('');if(mine.c.kind==='usb'&&!mine.hub)void readCableHub(mine,l);
   }
   // The link ended while the station is open (cable out, Wi-Fi lost): try again, sooner at first, until it is back or the robot is closed.
   // The page stays and keeps searching meanwhile, so nothing has to be pressed when the robot comes back. As usbRelink.
   async function relink(mine,first=250,given=null){
-    if(mine.relinking)return;mine.relinking=true;
+    if(mine.relinking)return;mine.relinking=true;const began=Date.now();
     try{
       for(let wait=first;cur===mine&&!link;wait=Math.min(Math.max(wait*2,250),2000)){
         if(wait)await delay(wait);if(cur!==mine||link)return;
@@ -52,7 +52,7 @@ export function station(env){
           const c=given||await env.carrier(mine.host,mine.serial);given=null;const l=await c.robocol();
           if(cur!==mine){await l.close();return;}
           mine.c=c;attach(mine,l);return;
-        }catch(e){if(cur===mine)note(mine.waiting||(mine.starting?said.starting:e.message));}
+        }catch(e){if(cur===mine){note(mine.waiting||(mine.starting?said.starting:e.message));if(mine.host!=='usb')env.lost?.(Date.now()-began);}}
       }
     }finally{mine.relinking=false;if(cur===mine&&!link)void relink(mine);}
   }
@@ -69,9 +69,9 @@ export function station(env){
   // ---- what the frame's ftcHost calls (src/ftc-preload.cjs, answered as src/main.cjs answers it)
   const open1=()=>{if(!cur)throw Error('No FTC robot is open.');};
   const api={
-    info(){open1();const open=openPage,select=env.selected?.(host()),carried=cur.carried;openPage=null;cur.carried='';wasHidden=hidden();
-      return {name:cur.robot.name||cur.c.host,host:host(),address:cur.c.host,ssid:usb()?cur.name||'':cur.robot.ssid||'',controllerCount:2,
-        ...env.hardware,steamDeck:false,...(select?{select}:{}),...(open?{open}:{}),...(carried?{carried}:{}),theme:appTheme,look,fullscreen:doc.fullscreenElement===frame,hidden:wasHidden};},
+    info(){open1();const open=openPage,select=env.selected?.(host()),{carried,ended}=cur;openPage=null;cur.carried=cur.ended='';wasHidden=hidden();
+      return {name:cur.robot.name||cur.c.host,host:host(),address:cur.c.host,ssid:usb()?cur.name||'':cur.robot.ssid||cur.network,controllerCount:2,
+        ...env.hardware,steamDeck:false,...(select?{select}:{}),...(open?{open}:{}),...(carried?{carried}:{}),...(ended?{ended}:{}),theme:appTheme,look,fullscreen:doc.fullscreenElement===frame,hidden:wasHidden};},
     // can MOVE THE ROBOT: every Driver Station packet the page makes, gamepads and op mode commands included.
     send(bytes){if(link&&bytes&&typeof bytes.length==='number')link.send(new Uint8Array(bytes));},
     connected(){if(!cur||!env.robots?.find?.(cur.robot.id))return;cur.robot=env.robots.upsert(cur.robot,{connected:true});set({robot:cur.robot});},
@@ -152,11 +152,12 @@ export function station(env){
   }
   // ready: what has to be so before the link is joined (the runtime asks the robot first); its error shows as the link's would.
   // starting: pending while Torque starts the Robot Controller app, when a link that fails says so instead of its error.
-  // carried: what the status line says first, when Drive went on over Wi-Fi by itself (web/unplug.js).
-  async function open(c,robot,{ready,starting,carried=''}={}){
+  // carried, ended: what the status line says first and the notice under it, when Drive went on over Wi-Fi by itself (web/unplug.js),
+  // and network: the robot's network name as its hub said it over the cable, for the header.
+  async function open(c,robot,{ready,starting,carried='',ended='',network=''}={}){
     if(cur||frame)await close();
     const saved=env.robots?.upsert?.({...robot,kind:'ftc'},{opened:true})||{...robot,kind:'ftc'};
-    const mine={c,robot:saved,host:c.kind==='usb'?'usb':c.host,serial:c.serial,name:'',hub:null,carried};cur=mine;
+    const mine={c,robot:saved,host:c.kind==='usb'?'usb':c.host,serial:c.serial,name:'',hub:null,carried,ended,network};cur=mine;
     set({url:saved.url||robot.url,title:saved.name||c.host,kind:'ftc',loading:true,error:'',robot:saved});
     if(ready)try{await ready();}catch(e){if(cur===mine)set({loading:false,error:e.message});return {opened:false,error:e.message};}
     if(cur!==mine)return {opened:false};

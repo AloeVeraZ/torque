@@ -7,7 +7,7 @@ import {shared as join} from './link.js';
 import {restartApp} from './wifi-link.js';
 
 const HELD=/Another Driver Station is (connected|using)/;
-const FIRST_AGAIN='Torque restarted the Robot Controller app, but the other Driver Station got the robot first again. Turn off the Driver Hub, or close the Driver Station on it, then press Check again.';
+const FIRST_AGAIN='Torque restarted the Robot Controller app, but the other Driver Station got the robot first again. Turn off the Driver Hub, or close the Driver Station on it.';
 const APP_DOWN='Torque stopped the Robot Controller app to take the robot back, and the app has not started again. Turn the robot off and on, wait a minute, then press Check again.';
 
 // ---- keeping the robot once it was taken. A Robot Controller gives itself to whoever asks next after about two seconds of silence,
@@ -16,21 +16,24 @@ const APP_DOWN='Torque stopped the Robot Controller app to take the robot back, 
 // else is on the cable, never takes the robot itself, and ends with the hub's connection (letRobotGo).
 let armed=null,users=0,mine=null,rising=false;
 export function letRobotGo(){armed=null;rest();}
-function rest(){const m=mine;mine=null;if(m){clearTimeout(m.late);m.ds.stop();void m.link.close();}}
+function rest(){const m=mine;mine=null;if(m){clearTimeout(m.late);clearInterval(m.fast);m.ds.stop();void m.link.close();}}
 async function keep(){
   if(!armed||users||mine||rising)return;rising=true;
   try{
     const link=await armed.robocol();
     if(!armed||users)await link.close();
     else{
-      const ds=new Robocol.DriverStation({send:bytes=>link.send(bytes)}),m=mine={link,ds,late:null};
+      const ds=new Robocol.DriverStation({send:bytes=>link.send(bytes)}),m=mine={link,ds,late:null,fast:null};
       link.onPacket(bytes=>ds.receive(bytes));link.onClose(()=>{if(mine===m)letRobotGo();});
-      // A station that has just connected hears about op modes only once it asks.
-      ds.on('connected',()=>ds.command('CMD_REQUEST_UI_STATE'));
+      // An op mode whose own station has gone must stop, as it does when nobody is connected, and this station's company would keep it running. So it
+      // lets the robot go unless the robot says within 800 ms of connecting that none runs: a station just connected hears only once it asks.
+      ds.on('connected',()=>{const asked=Date.now();ds.command('CMD_REQUEST_UI_STATE');clearTimeout(m.late);
+        m.late=setTimeout(()=>{if(mine===m&&!(ds.state.uiStateAt>=asked&&ds.state.opModeState==='stopped'))letRobotGo();},800);});
       ds.on('state',s=>{if(mine!==m)return;
-        if(s.connection==='rejected')return letRobotGo();
-        // An op mode whose own station has gone must stop, as it does when nobody is connected: this never keeps one running.
-        if(s.opModeState!=='stopped')m.late??=setTimeout(()=>{m.late=null;if(mine===m&&ds.state.opModeState!=='stopped')letRobotGo();},1500);});
+        if(s.connection!=='connected')clearTimeout(m.late);
+        if(s.connection==='rejected'||s.opModeState!=='stopped')letRobotGo();});
+      // Not connected, it asks as fast as a takeover does: after the app restarts (Torque's Wi-Fi link going on) it must be the one heard first.
+      m.fast=setInterval(()=>{if(!ds.connected())ds.discover();},50);
       ds.start();
     }
   }catch{armed=null;}finally{rising=false;}
@@ -71,7 +74,7 @@ export function robotHeld({box,conn,take}){
     const usb=conn()?.host==='usb';el.hidden=!shown();button.hidden=!usb;button.disabled=busy;window.DeckMotion?.busy(button,busy);
     el.className='notice'+(busy?'':' bad');
     const now=busy?'Taking the robot back. The Robot Controller app is restarting, which can take a minute.':text,
-      then=busy?'':usb?'When you press Take the robot back, the op mode running on the robot stops, even if someone is driving it now. The Robot Controller app restarts, and the other Driver Station is disconnected.'
+      then=busy?'':usb?'When you press Take the robot back, the op mode running on the robot stops, even if someone is driving it now. The Robot Controller app restarts, and the other Driver Station is disconnected. To hand the robot back afterwards, unplug the USB-C cable. If you have already turned the other one off, press Check again.'
         :'To take the robot back from here, plug the Control Hub into this computer with a USB-C cable.';
     // Written only when it changes: a screen reader says the block again each time.
     if(why.textContent!==now)why.textContent=now;if(what.textContent!==then)what.textContent=then;what.hidden=!then;

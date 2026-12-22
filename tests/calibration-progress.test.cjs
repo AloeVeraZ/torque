@@ -198,3 +198,12 @@ test('a single Run that measures a failure on a check it reran saves the failure
   assert.equal(rows.hub.state,'failed','kept after a reload');
   assert.doesNotMatch(html,/data-phase="hub" data-state="done"/);
 });
+test('a dropped run’s mark and the turn tuning’s progress travel with the robot file; any other mark is removed',()=>{
+  const turnProgress={v:1,key:'abc-12',from:.95,tt:{id:7,state:'100%: round 1 of 3',at:1,kept:.95,rows:['95% landed']}};
+  const raw={'control-hub':{rows:{turn:{state:'failed',dropped:'all',run:{turnProgress}},xy:{state:'failed',dropped:'one',run:{}},moves:{state:'done',dropped:'yes',run:{}}}}};
+  for(const saved of [H.sanitizeProgress(raw),T.sanitize(JSON.parse(JSON.stringify({tuningProgress:raw}))).tuningProgress]){
+    const rows=saved['control-hub'].rows;
+    assert.deepEqual(rows.turn.run.turnProgress,turnProgress);assert.equal(rows.turn.dropped,'all');assert.equal(rows.xy.dropped,'one');
+    assert.equal('dropped' in rows.moves,false);
+  }
+});

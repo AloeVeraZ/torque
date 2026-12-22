@@ -16,17 +16,23 @@ export function issueUrl(report,about){
   return {url:url(all.slice(0,low).join('')+CUT),cut:true};
 }
 // link: 'usb', 'wifi' or nothing. Only these fixed words go in, never the robot's name, address or serial number.
-export function aboutText({version,channel,link},nav=navigator){
+export function aboutText({version,channel,build,link},nav=navigator){
   const data=nav.userAgentData,brand=data?.brands?.find(b=>!/brand|^chromium$/i.test(b.brand));
-  return `Torque ${version} (${channel}) on the website\nBrowser: ${brand?`${brand.brand} ${brand.version} on ${data.platform}`:nav.userAgent}\nRobot: ${
+  return `Torque ${version} (${channel}) on the website${build?`, build ${build}`:''}\nBrowser: ${brand?`${brand.brand} ${brand.version} on ${data.platform}`:nav.userAgent}\nRobot: ${
     link==='usb'?'connected over USB':link==='wifi'?'connected over Wi-Fi':'none open in Drive or over USB'}`;
 }
 // Runs inside the press with nothing awaited before the tab, or the browser blocks it.
 export function openReport(report,about){
   const {url,cut}=issueUrl(report,about),tab=window.open(url,'_blank'),pictures=report.images?.length||0;
-  if(!tab)return {opened:false,copy:true,message:'The browser blocked the new tab, so nothing was sent. Allow pop-ups for Torque and press Open on GitHub again, or press Save report to download a copy.'};
+  if(!tab)return {opened:false,copy:true,message:'The browser blocked the new tab, so nothing was sent. Allow pop-ups for Torque with the icon at the right of the address bar, then press Open on GitHub again, or press Save report to keep a copy.'};
   tab.opener=null;
-  return {opened:true,copy:cut,message:['Your report is open in a new tab. It is sent once you submit the issue on GitHub.',
-    pictures&&`Drag your ${pictures===1?'picture':`${pictures} pictures`} into the issue there first.`,
-    cut&&'The description was too long to fit, so its end is missing there. Paste the rest in, or press Save report to download all of it.'].filter(Boolean).join(' ')};
+  return {opened:true,copy:cut,message:['Your report is open in a new tab. It is sent once you create the issue on GitHub.',
+    pictures&&`Drag or paste your ${pictures===1?'picture':`${pictures} pictures`} into the issue there before you create it.`,
+    cut?'The description was too long to fit, so its end is missing there. Copy the rest from here into the issue. Save report keeps the whole report.':'If GitHub does not load, press Save report to keep a copy.'].filter(Boolean).join(' ')};
+}
+// Save report: the whole report, pictures and all, for when GitHub is no help. Its words are checked as the issue's are.
+export function savedCopy(report,about){
+  clean({title:report?.title,body:report?.body});
+  return {name:'Torque report.json',text:JSON.stringify({...report,about},null,2),
+    message:'Torque report.json was downloaded with the whole report in it. If you cannot use GitHub, send that file to whoever helps your team.'};
 }

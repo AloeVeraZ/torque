@@ -170,3 +170,13 @@ test('choosing the differential gains: settled is kept; bouncing, slow and stall
   const s=R.diffVerdict([ok,slow],g);assert.equal(s.verdict,'slow');assert.ok(s.next.kP>g.kP);
   const t=R.diffVerdict([stall,ok],g);assert.equal(t.verdict,'stall');assert.ok(t.next.kS>g.kS&&t.next.kS<=.25);
   assert.equal(R.diffVerdict([],g).verdict,'stall');});
+test('the search for the power that starts a pod: turned only on the second try at the most power, never, and Stop during a try',async()=>{
+  const K=require('../ui/sim-chassis-cal.js'),top=K.STARTS.at(-1);
+  const pod=async(turns,alive=()=>true)=>{const tried=[];const got=await K.startSearch(async u=>{tried.push(u);return {t:turns(u,tried)?1:0};},.5,()=>alive(tried));return {got,tried};};
+  const late=await pod((u,tried)=>u===top&&tried.filter(x=>x===top).length===2);assert.deepEqual(late.got,{u:top,dir:1});assert.deepEqual(late.tried.slice(-2),[top,top]);assert.equal(late.tried.length,K.STARTS.length+1,'under 100% there is no once more');
+  const never=await pod(()=>false);assert.deepEqual(never.got,{u:0,dir:0});assert.equal(never.tried.filter(x=>x===top).length,2);
+  const stop=await pod(()=>false,tried=>tried.length<3);assert.equal(stop.got,null);assert.equal(stop.tried.length,3,'nothing after Stop');
+  const mods=[{key:'a'},{key:'b'}],run=async(turns,stopped=()=>false)=>{const tried=[];const left=await R.diffStarts(mods,async(still,u)=>{tried.push([u,still.map(m=>m.key).join('')]);return still.filter(m=>turns(m.key,u,tried));},()=>stopped(tried));return {left:left.map(m=>m.key),tried};};
+  const second=await run((k,u,tried)=>u===R.DIFF_MAX&&tried.filter(x=>x[0]===u).length===2);assert.deepEqual(second.left,[]);assert.deepEqual(second.tried.slice(-2),[[R.DIFF_MAX,'ab'],[R.DIFF_MAX,'ab']]);
+  const stuck=await run(k=>k==='a');assert.deepEqual(stuck.left,['b']);assert.deepEqual(stuck.tried.slice(-2),[[R.DIFF_MAX,'b'],[R.DIFF_MAX,'b']]);
+  const halted=await run(()=>false,tried=>tried.length>=2);assert.equal(halted.tried.length,2,'nothing after Stop');});

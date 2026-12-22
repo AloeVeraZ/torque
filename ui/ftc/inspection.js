@@ -48,7 +48,8 @@
       add('Robot Controller',r.rcIn?'Installed':'Not installed',r.rcIn?'bad':'ok');
       add('Driver Station',r.dsIn?version(r):'Not installed',!r.dsIn?'bad':obsolete(r.bldTs,now)?'warn':'ok');
     }
-    for(const row of out)if(row.mark==='bad'||row.mark==='warn')row.fix=fixFor(row,kind);
+    // A Control Hub put on another Wi-Fi (the website's Settings) reports its Wi-Fi as off: what to do is go back, not turn it on.
+    for(const row of out)if(row.mark==='bad'||row.mark==='warn')row.fix=ch&&row.label==='Wi-Fi Enabled'?'The robot is not hosting its own Wi-Fi. If you connected it to another Wi-Fi, go back in Settings → Connect a robot to Wi-Fi in Torque’s website. Rule R711.C.':fixFor(row,kind);
     return out;
   }
   // What to change for each mark that is not green, with the rule behind it (2026-27 Competition Manual, TU09).
@@ -68,7 +69,10 @@
     'Remembered Wi-Fi networks':'On the Driver Hub, open the Android Wi-Fi settings and forget every saved network and Wi-Fi Direct group except your robot’s. Rule R711.D.',
     'Matches DS version':'Allowed, but put the same version on both: update the older one (12.0 is this season’s).',
   };
-  const fixFor=(row,kind)=>row.label==='Robot Controller'?(kind==='rc'?(row.value==='Not installed'?'The Robot Controller app is missing.':'Allowed, but update the Robot Controller app to this season’s version (12.0).'):'Uninstall the Robot Controller app from the Driver Station.')
+  // A value that says nothing was read or joined needs other words than a wrong one.
+  const UNSEEN={'Robot Controller Name':['Not connected','Turn the robot on and connect the Driver Hub to its Wi-Fi, then press Refresh.'],
+    'Remembered Wi-Fi networks':['Could not be read','Torque could not check this. On the Driver Hub, open the Android Wi-Fi settings and make sure only your robot’s network is saved. Rule R711.D.']};
+  const fixFor=(row,kind)=>UNSEEN[row.label]?.[0]===row.value?UNSEEN[row.label][1]:row.label==='Robot Controller'?(kind==='rc'?(row.value==='Not installed'?'The Robot Controller app is missing.':'Allowed, but update the Robot Controller app to this season’s version (12.0).'):'Uninstall the Robot Controller app from the Driver Station.')
     :row.label==='Driver Station'?(kind==='rc'?'Uninstall the Driver Station app from the Robot Controller.':row.value==='Not installed'?'The Driver Station app is missing. Install it with the REV Hardware Client. Rule R901.':'Allowed, but update the Driver Station app to this season’s version (12.0).'):FIX[row.label]||'';
   // Whether a report passes inspection: no red marks (orange is allowed).
   const passes=list=>!list.some(x=>x.mark==='bad');

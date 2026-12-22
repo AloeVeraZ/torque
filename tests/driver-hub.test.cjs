@@ -31,6 +31,16 @@ test('any remembered network but the robot\'s fails, by name, with the rule',asy
 test('a list that was not there is said, never passed; a report without the reading has no row',async()=>{
   const r=row(await rows({wifi:'Wi-Fi is enabled\n'}),'Remembered Wi-Fi networks');assert.equal(r.value,'Could not be read');assert.equal(r.mark,'warn');
   assert.equal(row(I.rows({name:'24038-DS'},{kind:'ds'}),'Remembered Wi-Fi networks'),undefined);
+  assert.match(r.fix,/could not check this.*only your robot’s network is saved.*R711\.D/);
+});
+test('a network line Torque cannot read is never an empty list, even with the word ephemeral in it',()=>{
+  const list=body=>R.rememberedNetworks(`Configured networks Begin ----\n${body}Configured networks End ----\n`);
+  assert.equal(list('ID: 0 SSID: "24038-RC"\nID: 1 SSID: "School Guest"\n'),null);assert.equal(list('netId=1 ssid=Guest\n trusted ephemeral\n'),null);
+  assert.equal(list(net(0,'24038-RC')+'ID: 1 SSID: "Guest"\n'),null);
+  assert.deepEqual(list(''),[]);assert.deepEqual(list(net(0,'Passing by',{flags:' ephemeral\n'})),[]);
+});
+test('a Driver Hub on no Wi-Fi is told to join the robot, not to rename it',async()=>{
+  const r=row(await rows({wifi:'Wi-Fi is disabled\n'}),'Robot Controller Name');assert.equal(r.value,'Not connected');assert.match(r.fix,/^Turn the robot on and connect/);assert.doesNotMatch(r.fix,/Rename/);
 });
 test('no Driver Station app fails inspection and says to install it',async()=>{
   const r=row(await rows({pkg:'Unable to find package: com.qualcomm.ftcdriverstation'}),'Driver Station');
@@ -50,7 +60,7 @@ let code;const bundle=()=>code??=require(path.join(deps,'esbuild')).build({entry
   plugins:[{name:'fake-tango',setup(b){b.onResolve({filter:/^@yume-chan\//},a=>({path:a.path,namespace:'tango'}));
     b.onLoad({filter:/.*/,namespace:'tango'},a=>({contents:a.path.endsWith('credential-web')?'module.exports=__tango.Store':'module.exports=__tango',loader:'js'}));}}]}).then(r=>r.outputFiles[0].text);
 // tap: null when the Driver Hub knows this computer, else the promise of its answer on the screen. fast shortens the timeouts.
-async function world({devices,granted=true,picks,tap=null,silent=false,busy=null,over={},shellError=null,locked=false,fast=1,usb=true}={}){
+async function world({devices,granted=true,picks,tap=null,silent=false,busy=null,over={},shellError=null,cut=null,locked=false,fast=1,usb=true}={}){
   const log=[];class DeviceBusyError extends Error {}
   const device=(name,vendorId,productId,serial)=>({serial,raw:{productName:name,vendorId,productId,async close(){log.push('raw.close '+serial);}},async connect(){log.push('connect '+serial);if(busy)throw busy==='busy'?new DeviceBusyError():new DOMException('Access denied.',busy);return {};}});
   const dh=device('Driver Hub',0x2207,0x17,'DH1'),ch=device('Control Hub v1.0',0x2207,0x11,'CH1'),phone=device('Pixel 8',0x18d1,1,'PHONE');
@@ -61,7 +71,9 @@ async function world({devices,granted=true,picks,tap=null,silent=false,busy=null
     if(tap){for await(const packet of authenticators[1]({},async()=>({})))assert.equal(packet,'key');await tap;}return {close(){}};};
   const context={console,DOMException,TextEncoder,setTimeout:(f,ms)=>setTimeout(f,ms/fast),clearTimeout,
     navigator:{userAgent:'Chrome',...(usb?{usb:{requestDevice(){}}}:{}),locks:{request:async(name,o,fn)=>{assert.equal(name,'torque-driver-hub','never the Control Hub\'s lock');return fn(locked?null:{name});}}},
-    __tango:{Adb:class {subprocess={noneProtocol:{spawnWaitText:async cmd=>{if(shellError)throw shellError;return shell(over)(cmd);}}};async close(){log.push('adb.close');}},
+    __tango:{Adb:class {subprocess={noneProtocol:{spawnWaitText:async sent=>{if(shellError)throw shellError;assert.ok(sent.endsWith('; echo torque-ok'),sent);const cmd=sent.slice(0,-'; echo torque-ok'.length);
+      // cut: what had arrived of a command when the cable came out; Tango ends its stream as if it were whole.
+      return cut&&key(cmd) in cut?cut[key(cmd)]:await shell(over)(cmd)+'torque-ok\n';}}};async close(){log.push('adb.close');}},
       AdbSignatureAuthenticator:'signature',AdbPublicKeyAuthenticator:async function*(){yield 'key';},AdbDaemonTransport:{authenticate:auth},Store:class {},
       AdbDaemonWebUsbDevice:{DeviceBusyError},AdbDaemonWebUsbDeviceManager:{BROWSER:usb?manager:undefined}}};
   w.hub=vm.runInNewContext(await bundle()+';api',context).driverHub;return w;}
@@ -83,7 +95,7 @@ webTest('not authorised yet: it says to tap Allow, waits, and a second press joi
 });
 webTest('never allowed, never answering, busy, another tab, a cable pulled: each says what to do and lets go',async()=>{
   for(const [options,words] of [[{tap:new Promise(()=>{}),fast:2000},/hasn’t allowed this computer/],[{silent:true,fast:200},/didn’t answer over USB/],[{busy:'busy'},/Another program is using/],[{busy:'SecurityError'},/Another program is using/],
-    [{shellError:Error('Socket open failed')},/^The Driver Hub didn’t answer over USB/],[{locked:true},/Another Torque tab/]]){
+    [{shellError:Error('Socket open failed')},/^The Driver Hub didn’t answer over USB/],[{cut:{rc:''}},/^The Driver Hub didn’t answer over USB/],[{cut:{pkg:'    versionCode=62\n',wifi:'Wi-Fi is enabled.\n'}},/^The Driver Hub didn’t answer over USB/],[{locked:true},/Another Torque tab/]]){
     const w=await world(options),got=await w.hub.read(none);assert.equal(got.found,false);assert.match(got.problem,words);if(!options.locked)assert.ok(w.log.includes('raw.close DH1'),String(words));}
 });
 webTest('a device that is not a Driver Hub gets a plain sentence: a phone is never opened, a look-alike is let go',async()=>{
@@ -91,8 +103,8 @@ webTest('a device that is not a Driver Hub gets a plain sentence: a phone is nev
   w=await world({over:{mdl:'rk3326',dhOs:''}});got=await w.hub.read(none);assert.match(got.problem,/^“rk3326” isn’t a REV Driver Hub/);assert.ok(w.log.includes('raw.close DH1'));
 });
 webTest('USB blocked for the site, and a browser without USB',async()=>{
-  assert.match((await (await world({picks:'blocked'})).hub.choose(none)).problem,/Check the USB permission/);
-  assert.match((await (await world({usb:false})).hub.read(none)).problem,/Google Chrome or Microsoft Edge/);
+  assert.match((await (await world({picks:'blocked'})).hub.choose(none)).problem,/allow USB devices for this site/);
+  assert.match((await (await world({usb:false})).hub.read(none)).noUsb,/Google Chrome or Microsoft Edge/);
 });
 test('Drive\'s Driver Station passes both presses on, and the words it waits with',async()=>{
   const source=fs.readFileSync(path.join(__dirname,'../web/station.js'),'utf8').replace("import Wire from '../ui/ftc/robot-wire.js';",'const Wire={};');

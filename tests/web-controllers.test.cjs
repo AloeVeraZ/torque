@@ -137,3 +137,11 @@ browserTest('A key pressed in the Driver Station counts only while the keyboard 
   await api.keybinds('listen',{on:true});robot=true;poll();assert.equal(station.input().keyboardKeys.length,0,'no keys while one is being bound');
   station.key({type:'keydown',code:'KeyW',key:'w'});poll();assert.equal(await y(),0);
 });
+
+browserTest('at a switch of connection (web/unplug.js), what is held does nothing until it has been let go',async()=>{
+  const {api,pad,poll}=browser(undefined,()=>true),station=api.station;
+  poll();pad.axes[1]=-1;poll();assert.equal(station.input().pads[0].axes[1],-1);
+  station.block();assert.equal(station.input().pads[0].axes[1],0,'at once, before the next poll');
+  poll();assert.equal(station.input().pads[0].axes[1],0,'still held');
+  pad.axes[1]=0;poll();pad.axes[1]=-1;poll();assert.equal(station.input().pads[0].axes[1],-1);
+});

@@ -223,3 +223,10 @@ linkTest('still() false just before the restart: no restart, and a later read on
   assert.equal(await putWifiLink(h),true);assert.equal(h.log.filter(l=>l==='GET /java/build/start').length,builds,'no second build');
   assert.equal(h.log.at(-1),'shell am force-stop');
 });
+
+linkTest('a save of the link that was cut short is written over, and never saved back',async()=>{
+  const CUT=SOURCE.slice(0,600);assert.ok(CUT.includes('// Torque manages this file')&&!/class TorqueLink\b/.test(CUT));
+  const {putWifiLink}=await load(),h=hub('CUT');await put(h,CUT);assert.equal(await putWifiLink(h),true);assert.equal(h.file(),SOURCE);
+  const g=hub('CUT2',{helper:true,version:3,buildOk:[false,true]});await put(g,CUT);
+  assert.equal(await putWifiLink(g),'undone');assert.equal(g.file(),null);
+});

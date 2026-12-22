@@ -239,13 +239,15 @@ test('IMU noise and drift passes on a real Control Hub standing still',()=>{
 });
 // The drive checks: which pulses move the robot is scripted by power, one answer per pair of pulses, the last repeating.
 async function drivePulses(t,id,script){const imu=require('../ui/imu-drive-cal.js'),names=['a','b','c','d'],order=[];let n=0,ok=true;t.mock.restoreAll();
+  const said=[];
   t.mock.method(imu,'createRun',()=>({sample:async(pattern,seconds,power)=>{
     if(n++%2===0){order.push(power);const l=script[power]||[true];ok=l.length>1?l.shift():l[0];}
     return {ok:true,e0:[0,0,0,0],e1:pattern.map((v,j)=>ok===true||ok===false&&j===0?v*power*100:0),amps:{},current:{},ran:seconds,dYaw:id==='turn-response'&&ok===true?Math.sign(-pattern[0])*20:0};}}));
-  const r=await H.diagnostic(id,{debug:{},ch:{imu:'imu'},project:{},up:{axis:'Z',sign:1},roles:Object.fromEntries(names.map(x=>[x,'drive'])),wheels:names.map(name=>({name,sign:1})),current:()=>true,setStop(){},say(){}});
-  return {r,order,powers:r.moves.map(m=>m.power)};}
+  const r=await H.diagnostic(id,{debug:{},ch:{imu:'imu'},project:{},up:{axis:'Z',sign:1},roles:Object.fromEntries(names.map(x=>[x,'drive'])),wheels:names.map(name=>({name,sign:1})),current:()=>true,setStop(){},say:x=>said.push(x)});
+  return {r,order,said,powers:r.moves.map(m=>m.power)};}
 test('Drive power response: a missed power goes back to the last good one and then again; missed twice it names the power, with every pair kept once',async t=>{
   const once=await drivePulses(t,'power',{.4:[false,true]});assert.equal(once.r.problem,'',once.r.problem);assert.deepEqual(once.order,[.2,.3,.4,.3,.4]);assert.deepEqual(once.powers,[.2,.2,.3,.3,.4,.4]);
+  assert.ok(once.said.includes('Drive power response missed at 40%. Checking 30% again first.'),once.said.join('\n'));
   const twice=await drivePulses(t,'power',{.4:[false]});assert.deepEqual(twice.order,[.2,.3,.4,.3,.4]);assert.match(twice.r.problem,/\(at 40% power, measured twice\)$/);
   const below=await drivePulses(t,'power',{.3:[true,false,false],.4:[false]});assert.deepEqual(below.order,[.2,.3,.4,.3,.3]);assert.match(below.r.problem,/Drive power response missed at 40%, and 30%, which had landed, missed twice.*kept 20%/);
   const top=await drivePulses(t,'power',{.2:[null],.3:[null],.4:[null],.5:[null],.6:[null],.7:[null],.75:[null],.8:[null],.85:[null],.9:[null],.95:[null],1:[false,true]});
@@ -257,5 +259,24 @@ test('Relative turns that do not settle are made once more under a new id, and n
       setTimeout(()=>{for(const fn of [...listeners])fn({t:25,tt:{id,fin:1,result:JSON.stringify({tolerance:2,turns:[45,-45].map(x=>({target:x,peak:x,final:ok?x:x/2,settled:ok,seconds:1}))})}},{});},2);return true;}};
     const r=await H.diagnostic('relative-turn',{debug,ch:{imu:'imu',mount:{hubLogo:'up',hubUsb:'forward'}},project:{controller:'ftc',robot:C.robot({},'ftc'),calibration:{chassis:{}}},up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'},
       wheels:['lf','rf','lb','rb'].map(name=>({name,sign:1})),current:()=>true,sameRobot:()=>true,stop(){},say(){}},{angle:45});
-    assert.equal(ids.length,Math.min(settles,2));assert.equal(new Set(ids).size,ids.length);assert.equal(r.turns.every(x=>x.settled),settles<=2);}
+    assert.equal(ids.length,Math.min(settles,2));assert.equal(new Set(ids).size,ids.length);assert.equal(r.turns.every(x=>x.settled),settles<=2);
+    if(settles<=2)assert.equal(r.problem,undefined);else assert.match(r.problem,/^Relative turns to a target missed at 25% twice\. Both target turns must settle\.$/);}
+});
+test('Relative turns that made one turn only are not made again: the robot was not at rest',async()=>{
+  const listeners=new Set(),ids=[];
+  const debug={listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);},values:()=>({}),send(line){const id=Number(line.split('\t')[2]);ids.push(id);
+    setTimeout(()=>{for(const fn of [...listeners])fn({t:25,tt:{id,fin:1,result:JSON.stringify({tolerance:2,turns:[{target:45,peak:45,final:20,settled:false,seconds:1}]})}},{});},2);return true;}};
+  const r=await H.diagnostic('relative-turn',{debug,ch:{imu:'imu',mount:{hubLogo:'up',hubUsb:'forward'}},project:{controller:'ftc',robot:C.robot({},'ftc'),calibration:{chassis:{}}},up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'},
+    wheels:['lf','rf','lb','rb'].map(name=>({name,sign:1})),current:()=>true,sameRobot:()=>true,stop(){},say(){}},{angle:45});
+  assert.equal(ids.length,1);assert.equal(r.problem,'Relative turns to a target made one turn that did not come to rest, so Torque did not turn the robot back.');
+});
+test('a floor check whose reading was missed twice is reported and holds no later check',async t=>{
+  await drivePulses(t,'power',{.4:[false]});  // the scripted pulses stay in place for the run below
+  const roles={a:'drive',b:'drive',c:'drive',d:'drive'};
+  const manifest={i2c:[{n:'imu',k:'imu'}],motors:['a','b','c','d'],chassisPulse:true,chassisPulseCurrent:true};
+  const debug={running:()=>true,latest:()=>({manifest,frame:{t:0,on:[1]}}),values:()=>({'i:imu:yaw':0,'i:imu:age':0}),listen:()=>()=>{},send:async()=>true,onEnd:()=>()=>{}};
+  const host={project:()=>({robot:{}}),chassis:()=>({imu:'imu',encoderRoles:roles,mount:{hubLogo:'up',hubUsb:'forward'},guess:{frontLeft:'a',frontRight:'b',backLeft:'c',backRight:'d'}}),
+    debug:()=>debug,source:()=>'control-hub',targetKey:()=>'k',saveResult:async()=>{}};
+  const r=await H.create({box:{ownerDocument:{hidden:false,addEventListener(){},removeEventListener(){}},addEventListener(){}},host}).automatic('power',{stopped:()=>false});
+  assert.equal(r.outcome,'missed',r.problem);assert.equal(r.blocksDrive,false);assert.match(r.problem,/measured twice\)$/);
 });

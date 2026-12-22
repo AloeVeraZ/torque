@@ -40,6 +40,7 @@
   <section class="right" aria-label="Robot status">
     <div class="status">
       <div class="status-top"><h2 class="status-heading">Robot status</h2><p id="status-line" role="status">Robot is stopped</p></div>
+      <div id="carried-note" class="system notice warn" role="alert" hidden><span id="carried-text"></span><button id="carried-close" class="text-button">Close</button></div>
       <div class="stats" aria-label="Readouts">
         <div id="volts-tile" class="tile volts"><span class="label">Robot battery</span><div class="value"><b id="volts" class="reading">—</b><small id="volts-min"></small></div></div>
         <div class="tile rc-batt"><span class="label">Hub</span><div class="value"><b id="rc-battery" class="reading">—</b></div></div>

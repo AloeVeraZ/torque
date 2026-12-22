@@ -21,9 +21,12 @@ function hub(){
     async shell(cmd){
       if(cmd.startsWith('am '))h.log.push(cmd);
       if(cmd.startsWith('am force-stop')){down=true;h.sim.peer=false;setTimeout(()=>{down=false;h.sim.reject=h.again==='first';},1500);return '';}
-      if(cmd.startsWith('ls -1t /sdcard/FIRST'))return 'competition.xml\n';if(cmd.startsWith("cat '/sdcard/FIRST/competition"))return CONFIG_XML;
+      // A second configuration, so that there is one to make active while the robot is held.
+      if(cmd.startsWith('ls -1t /sdcard/FIRST'))return 'competition.xml\nauto.xml\n';if(/^cat '\/sdcard\/FIRST\/(competition|auto)\./.test(cmd))return CONFIG_XML;
       if(cmd.startsWith('cat /proc/net/udp'))return '  2: 2B00A8C0:5194 00000000:0000 07\n';if(cmd.startsWith('getprop sys.boot'))return '1\n';
       if(cmd.startsWith('ip neigh show dev wlan0'))return '192.168.43.4 lladdr aa:bb:cc:dd:ee:ff REACHABLE\n';return '';}};
+  // A real Robot Controller says what runs when asked; the simulator alone doesn't, and Torque keeps only a robot that says nothing does.
+  const handle=h.sim.handle.bind(h.sim);h.sim.handle=(name,extra)=>name==='CMD_REQUEST_UI_STATE'?h.sim.command('CMD_NOTIFY_INIT_OP_MODE',h.sim.opMode):handle(name,extra);
   return h;
 }
 (async()=>{
@@ -64,12 +67,20 @@ function hub(){
     // Over the cable, another Driver Station holding the robot.
     const page=await open(true),button=page.locator('#rs-held button');
     await page.click('#robot-setup-tab');await page.click('#setup-view [data-flow=setup]');
-    await says(page,'most likely a Driver Hub');assert.match(await page.textContent('#rs-held'),/The op mode running on the robot stops, even if someone is driving it now/);
+    await says(page,'most likely a Driver Hub');assert.match(await page.textContent('#rs-held'),/When you press Take the robot back, the op mode running on the robot stops, even if someone is driving it now/);
     assert.equal(await button.textContent(),'Take the robot back');
     assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#rs-alerts > *')].find(e=>e.getClientRects().length)?.id),'rs-held','the first thing at the top of Hubs');
     // The scan by itself fails for the same reason; it is said in the one place, and nothing is restarted.
     await page.waitForTimeout(8000);assert.equal((await page.locator('#setup-view').innerText()).match(/Another Driver Station/g).length,1,'said once');
     assert.deepEqual(h.log,[],'nothing is sent before the press');await shot(page,'held');
+    assert.match(await page.textContent('#rs-held'),/To hand the robot back afterwards, unplug the USB-C cable\. If you have already turned the other one off, press Check again\./);
+    // Something else that needs the robot is refused: said in the block, and no line stays saying that the robot restarts.
+    await page.evaluate(()=>{const line=document.querySelector('#rs-status');new MutationObserver(()=>{if(/The robot restarts/.test(line.textContent))window.__made=true;}).observe(line,{childList:true,characterData:true,subtree:true});});
+    await page.locator('#setup-view').getByRole('button',{name:'Activate',disabled:false}).click();await page.click('#rs-active-yes');
+    await page.waitForFunction(()=>window.__made&&!document.querySelector('#rs-status').textContent,undefined,{timeout:180000});
+    assert.deepEqual(h.log,[]);assert.equal(await page.locator('#rs-held').isVisible(),true);
+    const expansion=()=>page.evaluate(()=>/Expansion HubsFound on the RS485 cable\.(\d+)/.exec(document.querySelector('#rs-hubs').textContent)?.[1]);
+    assert.notEqual(await expansion(),'1','no scan has answered yet');
 
     // The other station is first again: said in the block, with the button still there. Once pressed is not pressed for ever.
     await button.click();await says(page,'Taking the robot back.');assert.equal(await button.isDisabled(),true);await shot(page,'taking');
@@ -77,8 +88,12 @@ function hub(){
     assert.equal(h.log.length,1);await page.waitForTimeout(6000);assert.equal(h.log.length,1,'never again by itself');await shot(page,'failed');
 
     // It works: one restart, the block goes and Setup reads and scans the robot.
-    h.again='waits';await button.click();await page.locator('#rs-held').waitFor({state:'hidden',timeout:180000});assert.equal(h.log.length,2);
-    await page.waitForFunction(()=>/configurations? read in/.test(document.querySelector('#rs-checks').textContent)&&/Address 173/.test(document.querySelector('#rs-hubs').textContent),undefined,{timeout:120000});
+    h.again='waits';const since=h.sim.commands.length;await button.click();await page.locator('#rs-held').waitFor({state:'hidden',timeout:180000});assert.equal(h.log.length,2);
+    await page.waitForFunction(()=>/configurations? read in/.test(document.querySelector('#rs-checks').textContent)&&document.querySelector('#rs-plug').textContent.includes('Control Hub TESTHUB connected over USB-C.')&&
+      /Expansion HubsFound on the RS485 cable\.1/.test(document.querySelector('#rs-hubs').textContent),undefined,{timeout:180000})
+      .catch(async e=>{throw Error(`${e.message}\nSetup did not read the robot again: ${JSON.stringify(await page.evaluate(()=>['#rs-checks','#rs-hubs','#rs-plug','#rs-fail','#rs-status'].map(q=>q+': '+document.querySelector(q)?.textContent.slice(0,300))))}\n${h.log}`);});
+    const asked=h.sim.commands.slice(since).map(c=>c.name);
+    assert.ok(asked.includes('CMD_DISCOVER_LYNX_MODULES'),'scanned after the press');assert.ok(asked.includes('CMD_REQUEST_UI_STATE'),'the kept station asked what runs');
     await page.waitForTimeout(4000);assert.equal(await page.locator('#rs-held').isVisible(),false);assert.equal(h.log.length,2);
 
     // Over Wi-Fi nothing can restart the app, so the block says to plug the cable in, with no button.

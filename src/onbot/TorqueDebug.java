@@ -48,6 +48,9 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
 import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -233,6 +236,20 @@ public class TorqueDebug extends LinearOpMode {
     volatile Socket client;
     final Object wake = new Object();
 
+    // ---- turn tuning's progress, kept in a file so it outlives the op mode (the N command)
+    /** Not final: the tests point it at a folder of their own. */
+    static File progressFile = new File("/sdcard/FIRST/settings/torque/tuning/turn-progress.json");
+    static final int PROGRESS_MAX = 64 * 1024;
+    /** The file's text, or null. */
+    volatile String saved;
+    /** progressKey: the token the file is being written under, "" once cleared. nextKey, nextFrom, nextOwner: the last N, for the next U. */
+    volatile String progressKey = "";
+    String nextKey = "";
+    double nextFrom = Double.NaN;
+    Socket nextOwner;
+    /** Its own lock, never held over a sync: the one on this is what hears Torque, and a slow flash must not trip the watchdog. */
+    final Object progressLock = new Object();
+
     @Override
     public void runOpMode() throws InterruptedException {
         hubs = hardwareMap.getAll(LynxModule.class);
@@ -278,6 +295,7 @@ public class TorqueDebug extends LinearOpMode {
         for (int i = 0; i < motors.size(); i++) { motorAmps[i] = Double.NaN; motors.get(i).setPower(0); }
         for (int i = 0; i < servos.size(); i++) { servoPos[i] = Double.NaN; if (servos.get(i) instanceof PwmControl) ((PwmControl) servos.get(i)).setPwmDisable(); }
         keepServoPower();
+        saved = loadProgress();
         manifest = manifest();
 
         // The port first: a camera can take a while to open, and Torque is waiting on the port.
@@ -386,6 +404,8 @@ public class TorqueDebug extends LinearOpMode {
     //   D decimation              how far the AprilTag processor reads against how fast
     //   K fx fy cx cy | K off     the lens numbers AprilTag uses, or the SDK's own: the camera opens again to take them
     //   W name                    open this webcam instead: only one is ever open
+    //   N token from | N          names the next U's progress: an automatic turn tuning is then kept in turn-progress.json for a
+    //                             connection that drops (from: the last power that landed, or empty). N with nothing after deletes it.
     void apply(String line, Socket owner) {
         String[] f = line.split("\t", -1);
         if (f.length == 0 || f[0].isEmpty()) return;
@@ -404,6 +424,15 @@ public class TorqueDebug extends LinearOpMode {
                 case "G": { int i = lightNames.indexOf(f[1]); if (i >= 0) lightOn[i] = "1".equals(f[2]); break; }
                 case "Q": startLoop(f); break;
                 case "U": startTurn(f, owner); break;
+                case "N": {
+                    nextKey = "";
+                    if (f.length == 2 && f[1].isEmpty()) { if (turnRunning() == null) clearProgress(); }
+                    else if (f.length == 3 && f[1].matches("[0-9A-Za-z-]{1,64}")) {
+                        double from = f[2].isEmpty() ? Double.NaN : Double.parseDouble(f[2]);
+                        if (f[2].isEmpty() || from >= 0.5 && from <= 1) { nextKey = f[1]; nextFrom = from; nextOwner = owner; }
+                    }
+                    break;
+                }
                 case "T": if (loop != null) { loop.target = Double.parseDouble(f[1]); loop.integral = 0; loop.from = Double.NaN; loop.wait = 0; loop.fire = 0; loop.rest = false; } break;
                 case "X": stopOutputs(false); dropRails(); break;
                 case "V": case "D": case "K": case "W": cameraCommands.add(f); break;
@@ -528,6 +557,8 @@ public class TorqueDebug extends LinearOpMode {
 
     /** The U command: an IMU turning, on its own thread. One that cannot start says why in its state. */
     void startTurn(String[] f, Socket owner) {
+        // The N before this U, used up here so a refused U does not leave it for the next one.
+        String key = owner == nextOwner ? nextKey : ""; nextKey = "";
         // The turn it replaces lets go of its motors now, even when this one is refused below.
         TorqueDebugTurn old = imuTurn; if (old != null) { old.stop(); releaseTurn(old); }
         boolean targetTest = "angles-auto".equals(f[1]);
@@ -571,6 +602,7 @@ public class TorqueDebug extends LinearOpMode {
                 t.state = "problem: A drive motor is busy or stopped by the current limit."; t.finished = true; return;
             }
             robot.automatic = true; robot.sensorIndex = k;
+            if (!key.isEmpty() && "tune".equals(job)) { progressKey = key; robot.progressKey = key; robot.progressFrom = nextFrom; t.landedFirst = Math.abs(nextFrom - t.most) < 1e-6; }
         }
         t.after = old == null ? null : old.thread;
         Thread run = new Thread(t, "Torque IMU turning"); run.setDaemon(true); t.thread = run; run.start();
@@ -1225,6 +1257,37 @@ public class TorqueDebug extends LinearOpMode {
         return b.append("]}").toString();
     }
 
+    /** Writes turn tuning's progress whole (turn thread, at zero power). A full or missing disk is let be: the tuning goes on. */
+    void saveProgress(String key, double from, String tt) {
+        String text = "{\"v\":1,\"key\":\"" + key + "\",\"from\":" + num(from) + ",\"tt\":" + tt + "}";
+        // Cleared while this turn was still ending: it stays cleared.
+        synchronized (progressLock) { if (!key.equals(progressKey)) return; saved = text; }
+        File next = new File(progressFile.getPath() + ".tmp");
+        try {
+            progressFile.getParentFile().mkdirs();
+            try (FileOutputStream out = new FileOutputStream(next)) { out.write(text.getBytes(StandardCharsets.UTF_8)); out.getFD().sync(); }
+            // Windows, where the tests run too, does not rename over a file. On the hub the rename does, and a failed one leaves the last good file.
+            synchronized (progressLock) { if (key.equals(progressKey) && !next.renameTo(progressFile) && File.separatorChar == '\\' && progressFile.delete()) next.renameTo(progressFile); }
+        } catch (IOException | RuntimeException ignored) { }
+        next.delete();
+    }
+    /** The file a run before this one left, or null. */
+    static String loadProgress() {
+        try (FileInputStream in = new FileInputStream(progressFile)) {
+            byte[] b = new byte[PROGRESS_MAX + 1];
+            int n = 0, r; while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r;
+            return n == 0 || n > PROGRESS_MAX ? null : new String(b, 0, n, StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException e) { return null; }
+    }
+    /** Torque has the result: the file goes, on a thread of its own so the op mode's loop never waits for flash. */
+    void clearProgress() {
+        synchronized (progressLock) { progressKey = ""; saved = null; }
+        // The .tmp too: a Control Hub that lost power during a write leaves one.
+        new Thread(() -> { synchronized (progressLock) { if (progressKey.isEmpty()) { progressFile.delete(); new File(progressFile.getPath() + ".tmp").delete(); } } }, "Torque Debug clear").start();
+    }
+    /** The first line of each connection: the devices, and the progress file as a string, so a damaged one cannot break the line. */
+    String firstLine() { String s = saved; return s == null ? manifest : manifest.substring(0, manifest.length() - 1) + ",\"saved\":" + str(s) + "}"; }
+
     void addI2c(HardwareDevice d, String kind) { for (HardwareDevice x : i2c) if (x == d) return; i2c.add(d); i2cNames.add(nameOf(d)); i2cKinds.add(kind); }
     String nameOf(HardwareDevice d) { Iterator<String> names = hardwareMap.getNamesOf(d).iterator(); return names.hasNext() ? names.next() : d.getDeviceName(); }
     static void list(StringBuilder b, String key, List<String> names) { b.append(",\"").append(key).append("\":["); for (int i = 0; i < names.size(); i++) { if (i > 0) b.append(','); b.append(str(names.get(i))); } b.append(']'); }
@@ -1267,7 +1330,7 @@ public class TorqueDebug extends LinearOpMode {
                 Socket s; synchronized (this) { s = client; }
                 if (s == null) { synchronized (wake) { wake.wait(200); } continue; }
                 OutputStream out = s.getOutputStream();
-                if (s != sentTo) { out.write((manifest + "\n").getBytes(StandardCharsets.UTF_8)); out.flush(); sentTo = s; }
+                if (s != sentTo) { out.write((firstLine() + "\n").getBytes(StandardCharsets.UTF_8)); out.flush(); sentTo = s; }
                 String f = latest.getAndSet(null);
                 if (f == null) { synchronized (wake) { wake.wait(100); } continue; }
                 out.write((f + "\n").getBytes(StandardCharsets.UTF_8)); out.flush();
@@ -1640,10 +1703,12 @@ final class TorqueDebugTurn implements Runnable {
         // Up from the team's power to 100% (TorqueDebugWalk): a power that misses is tried again once, after the power below it lands
         // again; a second miss stops there and keeps the power below. A top power that landed only on its second try lands once more.
         TorqueDebugWalk walk = new TorqueDebugWalk(list.length);
+        walk.landedFirst = landedFirst;
         double[][] kept = new double[list.length][];
         for (int i; (i = walk.next()) >= 0; ) {
             if (automatic && list[i] > TorqueDebug.CHASSIS_MAX) break;
             if (!alive()) return;
+            missedAbove = walk.phase == 1 ? " after " + TorqueDebugWalk.pct(list[walk.at]) + " missed" : "";
             boolean ok = tryPower(list[i], least, walk.label());
             if (!alive()) return;
             if (ok) kept[i] = new double[]{top, slowFrom, brake};
@@ -1661,8 +1726,9 @@ final class TorqueDebugTurn implements Runnable {
     /** One try at a power: its spin, then REPEATS rounds of four turns. try: "" the first, else what this one is (again, checked again,
      *  once more). Whether it landed: no turn went the wrong way or came late, every turn ended within the tolerance, none went far past. */
     boolean tryPower(double power, double least, String again) throws InterruptedException {
-        String name = String.format(java.util.Locale.US, "%.0f%%%s", power * 100, again); powerAt = power;
+        String name = String.format(java.util.Locale.US, "%.0f%%%s%s", power * 100, again, missedAbove); powerAt = power;
         say(name + ": how fast it turns");
+        keep();
         blip = false;
         // A spin: ramped up, held, then cut; its speed over the last of it.
         double before = read(), start = before, from = robot.seconds(), spin = 0, sentNow = 0, lastT = from, t0 = from;
@@ -1703,6 +1769,10 @@ final class TorqueDebugTurn implements Runnable {
         json.add(String.format(java.util.Locale.US, "{\"power\":%.2f,\"rate\":%.1f,\"coast\":%.1f,\"slowFrom\":%.0f,\"brake\":%.5f,\"worst\":%.2f,\"over\":%.2f,\"seconds\":%.2f,\"ok\":%s,\"try\":%s}", power, speed, coast, slowFrom, brake, worst, over, each, ok, TorqueDebug.str(again.trim())));
         return ok;
     }
+    /** While a power is checked again: which one missed above it, so the live line says why. */
+    String missedAbove = "";
+    /** It starts at the power the page's N line named as landed (TorqueDebugWalk.landedFirst). */
+    boolean landedFirst;
     /** Tuning only `most`, no climb: the page's keep-auto job. */
     boolean only;
     /** For the page while it tunes: the power being tried, and the highest that landed so far (NaN: none), in each frame. After the
@@ -1719,7 +1789,10 @@ final class TorqueDebugTurn implements Runnable {
             + ",\"problem\":" + TorqueDebug.str(problem) + ",\"kept\":" + (Double.isFinite(keptPower) ? String.format(java.util.Locale.US, "%.2f", keptPower) : "null")
             + ",\"issue\":" + TorqueDebug.str(issue) + ",\"rounds\":[" + String.join(",", json) + "]}";
         state = "done";
+        keep();
     }
+    /** Hands the progress over to be kept, at each try's start and the end, the wheels at no power. It never ends a tuning. */
+    void keep() { try { robot.keep(json()); } catch (RuntimeException ignored) { } }
 
     /** What goes in each frame: the job, where it is, the heading and power now, each power done so far, and the result once there is one. */
     String json() {
@@ -1750,6 +1823,8 @@ final class TorqueDebugWalk {
     int phase;
     String why = "";
     boolean done;
+    /** The first power had landed before the connection dropped: missing it twice ends the walk, it never climbs past it. */
+    boolean landedFirst;
     TorqueDebugWalk(int n) { this.n = n; good = new boolean[n]; done = n == 0; }
     int next() { return done ? -1 : phase == 1 ? kept : at; }
     /** What the try about to happen is, after the power's name ("" the first). */
@@ -1763,8 +1838,9 @@ final class TorqueDebugWalk {
             return;
         }
         if (phase == 2) {
+            // The turn ladder always ends at 100%, the one power that lands once more.
             if (ok) { if (at == n - 1) phase = 3; else up(); return; }
-            if (kept >= 0) { issue = at; why = "twice"; done = true; return; }
+            if (kept >= 0 || landedFirst && at == 0) { issue = at; why = "twice"; done = true; return; }
             phase = 0; at++; if (++inRow >= MISSES || at >= n) done = true; return;
         }
         if (ok) { kept = at; good[at] = true; } else { issue = at; why = "top"; } done = true;
@@ -1773,17 +1849,19 @@ final class TorqueDebugWalk {
     /** Where it stopped short, for the student ("" when it did not). */
     String words(double[] powers) {
         if (issue < 0) return "";
-        String p = pct(powers[issue]), k = kept >= 0 ? pct(powers[kept]) : "no power";
-        if (why.equals("below")) return "Turn tuning missed at " + p + ", and " + pct(powers[doubted]) + ", which had landed, missed twice when tried again, so Torque stopped there and kept " + k + ".";
-        if (why.equals("top")) return "Turn tuning landed " + p + " only on its second try and missed it once more, so Torque kept " + k + ".";
-        return "Turn tuning missed at " + p + " twice, so Torque kept " + k + ".";
+        String p = pct(powers[issue]), k = kept >= 0 ? pct(powers[kept]) : null, so = k != null ? "Torque kept " + k : "no power was kept";
+        if (why.equals("below")) return "Turn tuning missed at " + p + ", and " + pct(powers[doubted]) + ", which had landed, missed twice when tried again, so Torque stopped there and " + (k != null ? "kept " + k : so) + ".";
+        if (why.equals("top")) return "Turn tuning landed " + p + " only on its second try and missed it once more, so " + so + ".";
+        return "Turn tuning missed at " + p + " twice, so " + so + ".";
     }
     static String pct(double p) { return String.format(java.util.Locale.US, "%.0f%%", p * 100); }
 }
 
 interface TorqueDebugTurnRobot { double heading(); void power(double turn); boolean alive(); void pause(long ms) throws InterruptedException; double seconds(); double loopMs(); void setUp(); void tearDown();
     /** How far the drive wheels have turned since setUp, in encoder ticks on average; NaN when it cannot tell. */
-    default double travel() { return Double.NaN; } }
+    default double travel() { return Double.NaN; }
+    /** The job's progress (json()), to keep for a connection that drops. */
+    default void keep(String tt) { } }
 
 /** The real robot for an IMU turning: its heading sensor, read here; the op mode's loop puts the turn power on the drive motors. */
 final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
@@ -1793,6 +1871,9 @@ final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
     boolean automatic;
     Socket owner;
     int sensorIndex;
+    /** From the N before the U: the file's token ("": nothing is written) and the last power that had landed. */
+    String progressKey = "";
+    double progressFrom = Double.NaN;
     TorqueDebugTurnHub(TorqueDebug debug, HardwareDevice device, boolean pin, List<Integer> drive, String[] mount) { this.debug = debug; this.device = device; this.pin = pin; this.drive = drive; this.mount = mount; before = new DcMotor.ZeroPowerBehavior[drive.size()]; from = new int[drive.size()]; }
     public double heading() {
         if (automatic && (!alive() || debug.i2cOn[sensorIndex] == 0)) return Double.NaN;
@@ -1808,6 +1889,7 @@ final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
         return y.getYaw(AngleUnit.DEGREES);
     }
     public void power(double turn) { }
+    public void keep(String tt) { if (!progressKey.isEmpty()) debug.saveProgress(progressKey, progressFrom, tt); }
     public boolean alive() { return debug.running && debug.connected && owner == debug.client && System.currentTimeMillis() - debug.heard < (automatic ? TorqueDebug.WATCHDOG_MS : 2500) && !debug.isStopRequested(); }
     public void pause(long ms) throws InterruptedException { Thread.sleep(ms); }
     public double seconds() { return System.nanoTime() / 1e9; }

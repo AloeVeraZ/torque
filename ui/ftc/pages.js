@@ -386,7 +386,7 @@ function report(kind){
   void readReport(kind);if(kind==='rc')inspectTimer=setInterval(()=>{if($('#ds-page').hidden||!$('#inspect-report'))return stopInspect();void readReport(kind,true);},5000);
 }
 const MARK={ok:['Passes','good','Passes'],warn:['Allowed','tag warn','Allowed'],bad:['Fails','tag bad','Fails inspection']};
-function paint(rows,{note=''}={}){
+function paint(rows,{note='',first=''}={}){
   const box=$('#inspect-report');if(!box)return;const bad=rows.filter(r=>r.mark==='bad').length,warn=rows.filter(r=>r.mark==='warn').length;
   const top=el('div','inspect-verdict notice '+(bad?'bad':warn?'warn':'good'));top.append(el('strong','',bad?`${bad} ${bad===1?'thing fails':'things fail'} inspection`:warn?'Passes inspection, with warnings':'Passes inspection'),el('span','',bad?'Fix every red mark. Inspectors fail a report that has any.':warn?'Orange marks are allowed, but worth fixing.':''));
   const t=el('dl','inspect-rows');
@@ -397,7 +397,7 @@ function paint(rows,{note=''}={}){
     t.append(el('dt','',r.label),dd);
     if(r.fix)t.append(el('dd','inspect-fix '+(r.mark==='bad'?'bad':'warn'),r.fix));
   }
-  box.replaceChildren(top,t,...(note?[el('p','inspect-note',note)]:[]));
+  box.replaceChildren(...(first?[el('p','inspect-verdict notice warn',first)]:[]),top,t,...(note?[el('p','inspect-note',note)]:[]));
 }
 async function readReport(kind,quiet=false,choose=false){
   if(kind==='rc'){
@@ -413,11 +413,13 @@ async function readReport(kind,quiet=false,choose=false){
   if($('#inspect-report')!==box)return;
   if(hub?.problem){say(hub.problem,'inspect-verdict notice bad');return;}
   if(hub?.found){const r=hub.report;paint(I.rows(r,{kind:'ds'}),{note:`Read from the Driver Hub plugged into this computer (${hub.serial}). Nothing on it was changed.`});return;}
-  // No Driver Hub on USB: Torque is the Driver Station here, and it is not one an event allows.
-  const name=ctx.dsName();
+  // No Driver Hub on USB: Torque is the Driver Station here, and it is not one an event allows. The website says first that no Driver Hub
+  // was read, or why this browser can read none (and then offers no Choose Driver Hub).
+  const name=ctx.dsName(),first=!H.chooseDriverHub?'':hub?.noUsb||'Torque has not read a Driver Hub. Turn it on, plug it into this computer with a USB data cable and press Choose Driver Hub.';
+  if(hub?.noUsb)$('#page-actions').children[1]?.remove();
   paint([{label:'Driver Station',value:'Torque on this computer'},{label:'Driver Station Name',value:name,mark:I.DS_NAME.test(name)?'ok':'bad',fix:I.DS_NAME.test(name)?undefined:'Torque takes its name from the robot. Name the robot with your team number and -RC, and Torque becomes ####-DS.'},
-    {label:'Allowed at events',value:'No',mark:'bad',fix:'At inspection and in matches, the Driver Station must be an Android device running the FTC Driver Station app, such as a REV Driver Hub (rule R901). To inspect your Driver Hub here, plug it into this computer with a USB cable'+(H.chooseDriverHub?' and press Choose Driver Hub.':'.')}],
-    {note:hub?.error?`Could not look for a Driver Hub: ${hub.error}`:H.chooseDriverHub?'':'No Driver Hub is plugged into this computer.'});
+    {label:'Allowed at events',value:'No',mark:'bad',fix:'At inspection and in matches, the Driver Station must be an Android device running the FTC Driver Station app, such as a REV Driver Hub (rule R901).'+(H.chooseDriverHub?'':' To inspect your Driver Hub here, plug it into this computer with a USB cable.')}],
+    {first,note:hub?.error?`Could not look for a Driver Hub: ${hub.error}`:H.chooseDriverHub?'':'No Driver Hub is plugged into this computer.'});
 }
 window.DeckDsPages={init(c){ctx=c;ctx.session.on('state',()=>{if(!$('#ds-page').hidden&&!edit&&!working)refreshButtons();});},configure:()=>void configure(),settings,inspect,
   open:()=>!$('#ds-page').hidden,back:()=>{if(closeMenu()||$('#page-ask').open)return;$('#page-back').click();},

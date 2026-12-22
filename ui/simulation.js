@@ -2500,7 +2500,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The website's block for a robot another Driver Station has, with Take the robot back (web/takeover.js); the desktop takes it by itself.
   const setupHeld=api?.robotHeld?.({box:$('#rs-alerts'),conn:()=>setupConn,take:async()=>{await setupDo(()=>api.robotLink('take-back',{host:'usb',serial:setupRead?.serial}));
     hubScanFails=0;hubScanWhy='';setupAutoFor=null;setupAutoTries=0;void setupRead_({check:true,press:true}).then(()=>setupWatch());}});
-  const setupFail=(text,read=false)=>{if(setupHeld?.say(text))text='';const p=$('#rs-fail');p.textContent=text;p.hidden=!text;failRead=!!text&&read;if(text)$('#rs-status').textContent='';};
+  const setupFail=(text,read=false)=>{if(setupHeld?.say(text)){text='';$('#rs-status').textContent='';}const p=$('#rs-fail');p.textContent=text;p.hidden=!text;failRead=!!text&&read;if(text)$('#rs-status').textContent='';};
   const setupNote=text=>{status('#rs-status',text);if(text)setupFail('');};
   // Over USB-C if a Control Hub is plugged in, else over the robot's Wi-Fi. Reading a configuration asks no hub anything; only Scan does.
   function setupChecks(steps){if(setupHeld)steps=setupHeld.steps(steps);const list=$('#rs-checks');list.replaceChildren(...steps.map(s=>{const li=document.createElement('li');li.className=s.ok?'ok':'bad';li.append(Object.assign(document.createElement('b'),{textContent:s.name}),Object.assign(document.createElement('span'),{textContent:s.detail||''}));return li;}));list.hidden=!steps.length;}

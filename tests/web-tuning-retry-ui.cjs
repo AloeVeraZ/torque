@@ -1,0 +1,78 @@
+'use strict';
+// Calibrate → Robot → Chassis tuning → Run All on the website with the simulated robot, when a check misses twice: the run goes
+// on to the checks after it, and the missed check's row says where it stopped. The misses are put into the readings the run
+// takes. First run: the heading veers on every Drive forward, so turn tuning still runs but nothing of it is saved. Second run:
+// the speed of Drive forward at 45% never comes through.
+// Usage: node tests/web-tuning-retry-ui.cjs [site]
+const {env}=require('./no-robot.cjs');
+const {isolate}=require('./fixtures/web-browser.cjs');
+const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
+const {serve}=require('../tools/web.cjs');
+const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
+const results=path.resolve(__dirname,'../test-results/web-tuning-retry');
+fs.mkdirSync(results,{recursive:true});
+(async()=>{
+  const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);
+  await new Promise(resolve=>server.once('listening',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/torque/';
+  let browser,page;
+  try{
+    browser=await chromium.launch({channel:'chrome',env:env(),headless:true,args:['--enable-unsafe-swiftshader']});
+    const ctx=await browser.newContext({viewport:{width:1280,height:800}});
+    await isolate(ctx,url);
+    page=await ctx.newPage();page.setDefaultTimeout(60000);
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(url);await page.click('#web-browser-store');await page.click('#robot-setup-tab');
+    await page.click('#calibrate-tab');await page.click('#cal-gate-sim');await page.click('#cal-robot-chassis');
+    await page.locator('#cal-imucal [data-fca="start"]').waitFor();
+    await page.evaluate(()=>{const I=window.DeckImuDriveCal,make=I.createRun;window.saidAll=[];window.miss='moves';
+      window.DeckImuDriveCal={...I,createRun:o=>{let moving=false,veer=false,skew=0,line='';
+        return make({...o,phase:id=>{moving=id==='moves';veer=false;o.phase(id);},onMove:id=>{veer=moving&&id==='forward';o.onMove?.(id);},
+          say:t=>{line=t;window.saidAll.push(t);o.say(t);},yaw:(v,t)=>{const y=o.yaw(v,t);if(window.miss==='moves'&&veer&&/^Drive forward\.$/.test(line))skew+=4;return y===null?y:y+skew;},
+          tune:{...o.tune,motionOf:(...a)=>window.miss==='speed'&&/^Drive forward at 45% /.test(line)?{speed:NaN,accel:NaN,each:[]}:o.tune.motionOf(...a)}});}};});
+    const row=id=>page.locator(`#cal-imucal [data-phase="${id}"]`);
+    const state=async id=>row(id).getAttribute('data-state');
+    const runAll=async()=>{await page.evaluate(()=>{window.saidAll=[];});await page.click('#cal-imucal [data-fca="start"]');await page.locator('#cal-imucal [data-fca="stop"]').waitFor();
+      await page.locator('#cal-imucal [data-fca="stop"]').waitFor({state:'detached',timeout:480000});return page.evaluate(()=>window.saidAll);};
+    const said=()=>page.locator('#cal-imucal [data-fca-said]').innerText();
+    // Each row named, pressed at both sizes: its notice, the reason in the shared block, nothing sideways.
+    const look=async rows=>{for(const [width,height] of [[1280,800],[390,844]]){
+      await page.setViewportSize({width,height});
+      for(const [id,words] of rows){
+        await row(id).locator('[data-fca-detail]').click();
+        const issue=page.locator('[data-run-found] [data-fca-issue]');await issue.waitFor();
+        assert.match(await issue.innerText(),words);
+        assert.ok(await issue.evaluate(e=>e.classList.contains('notice')),'the reason is the shared notice block');
+        // On a narrow window the press brings the detail's heading into view by itself.
+        if(width<600){const box=await page.locator('[data-fca-detail-view] h3').first().boundingBox();assert.ok(box&&box.y>=0&&box.y<height,`${id}: its heading is on screen, at ${box?.y}`);}
+        await issue.scrollIntoViewIfNeeded();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${id} at ${width}: nothing scrolls sideways`);
+        await page.screenshot({path:path.join(results,`${id}-${width}x${height}.png`),animations:'disabled'});
+        await page.click('[data-run-found] [data-fca-detail-close]');
+      }
+    }await page.setViewportSize({width:1280,height:800});};
+
+    let all=await runAll();
+    assert.ok(all.includes('A move turned the robot, so Torque makes the four moves once more.'),'the moves were made a second time\n'+all.join('\n')+await page.locator('#cal-imucal').innerText());
+    assert.equal(await state('moves'),'failed',await row('moves').getAttribute('title'));
+    assert.equal(await state('turn'),'incomplete',await row('turn').getAttribute('title'));
+    assert.match(await row('turn').innerText(),/needs another try/);
+    assert.equal(await state('xy'),'skipped',await row('xy').getAttribute('title'));
+    assert.match(await said(),/^Forward, reverse, and sideways motion missed at \d+% twice\..* Torque went on with the turn check, but it saves none of these settings until the sample moves pass\. Fix that, then press Run All again\.$/s);
+    await look([['moves',/Forward, reverse, and sideways motion missed at \d+% twice\./],['turn',/landed\. Nothing is saved until the sample moves pass and Run All is pressed again\./],['xy',/Torque did not run this check, because the sample moves did not go the way they were told\./]]);
+
+    await page.evaluate(()=>{window.miss='speed';});all=await runAll();
+    assert.ok(all.includes('Drive forward missed at 45%. Checking 30% again first.'),all.join('\n'));
+    assert.equal(await state('moves'),'done',await row('moves').getAttribute('title'));
+    assert.equal(await state('turn'),'done',await row('turn').getAttribute('title'));
+    assert.equal(await state('xy'),'incomplete',await row('xy').getAttribute('title'));
+    assert.match(await row('xy').innerText(),/needs another try/);
+    assert.match(await said(),/Drive forward missed at 45% twice, so Torque kept 30%\./);
+    await look([['xy',/^Drive forward missed at 45% twice, so Torque kept 30%\. Check the drive encoder cables, then run this check again\.$/]]);
+    assert.deepEqual(errors,[]);
+    console.log('PASS: a check that misses twice names where it stopped, and the checks after it run.');
+  }catch(error){
+    await page?.screenshot({path:path.join(results,'failure.png')}).catch(()=>{});
+    throw error;
+  }finally{await browser?.close();server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

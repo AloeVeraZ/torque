@@ -23,7 +23,7 @@ function fakeHub(){
     if(cmd.includes('/proc/net/udp'))return h.up?'  2: 2B00A8C0:5194 00000000:0000 07\n':'';
     if(cmd.startsWith('dumpsys package'))return h.version?`    versionCode=60 minSdk=24\n    versionName=${h.version}\n    pkgFlags=[ HAS_CODE ${h.flags}]\n`:'Unable to find package\n';
     if(cmd.startsWith('pm uninstall')){h.version='';h.flags='';return 'Success\n';}
-    if(cmd.startsWith('pm install')){h.version='13.0';return 'Success\n';}
+    if(cmd.startsWith('pm install')){h.version='13.0';if(h.pullInstall){h.pullInstall=false;setTimeout(h.pull,200);return null;}return 'Success\n';}
     if(cmd.startsWith('am force-stop')&&cmd.includes('am start')&&h.version==='13.0')h.up=true;
     return '';};
   // The sync service: SEND path, DATA…, DONE, each a name and a length.
@@ -39,7 +39,7 @@ function fakeHub(){
     if(cmd===A.OPEN){const name=said(data).replace(/\0$/,''),s={id:next++,to:a,name};
       if(name.startsWith('tcp:8080'))return send(A.CLSE,0,a);
       open.set(s.id,s);send(A.OKAY,s.id,a);
-      if(name.startsWith('shell:')){const relay=name.includes('app_process'),out=relay?'ready\n':shell(name.slice(6));if(out)send(A.WRTE,s.id,a,text(out));if(!relay)send(A.CLSE,s.id,a);}
+      if(name.startsWith('exec:')){const relay=name.includes('app_process'),out=relay?'ready\n':shell(name.slice(5));if(out===null)return; /* still running */ if(out)send(A.WRTE,s.id,a,text(out));if(!relay)send(A.CLSE,s.id,a);}
       return;}
     const s=open.get(b);if(!s)return;
     if(cmd===A.WRTE){send(A.OKAY,s.id,a);if(s.name.startsWith('sync:'))sync(s,data);if(h.pullAt&&h.bytes>=h.pullAt)h.pull();}
@@ -49,7 +49,8 @@ function fakeHub(){
   const lost=()=>new DOMException('The device was disconnected.','NetworkError');
   const raw={vendorId:0x2207,productId:0x0011,productName:'Control Hub v1.0',manufacturerName:'REV Robotics',serialNumber:'FAKEHUB',opened:false,configuration,configurations:[configuration],
     async open(){raw.opened=true;},async close(){raw.opened=false;iface.claimed=false;queue=[];head=null;for(const w of waiting.splice(0))w.no(lost());},async reset(){},async selectConfiguration(){},async claimInterface(){iface.claimed=true;},async selectAlternateInterface(){},
-    transferIn(){if(!h.connected)return Promise.reject(lost());const b=queue.shift();return b?Promise.resolve({status:'ok',data:new DataView(b.buffer)}):new Promise((ok,no)=>waiting.push({ok,no}));},
+    // Each packet comes in a task of its own, as over USB: a CLSE read in the same turn as its OKAY is lost before the library has the socket.
+    async transferIn(){if(!h.connected)throw lost();await new Promise(r=>setTimeout(r));const b=queue.shift();return b?{status:'ok',data:new DataView(b.buffer)}:new Promise((ok,no)=>waiting.push({ok,no}));},
     async transferOut(_,data){if(!h.connected)throw lost();const b=new Uint8Array(data.buffer??data,data.byteOffset??0,data.byteLength).slice();if(!b.length)return;
       if(!head){const v=new DataView(b.buffer);head={cmd:v.getUint32(0,true),a:v.getUint32(4,true),b:v.getUint32(8,true),n:v.getUint32(12,true)};if(head.n)return;}
       const {cmd,a,b:to,n}=head;head=null;await new Promise(r=>setTimeout(r));packet(cmd,a,to,n?b:new Uint8Array(0));}};
@@ -61,16 +62,18 @@ function fakeHub(){
 
 (async()=>{
   const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);await new Promise(r=>server.once('listening',r));
-  const url='http://127.0.0.1:'+server.address().port+'/torque/',origin=new URL(url).origin;let browser,p,wifi;const errors=[];
+  const url='http://127.0.0.1:'+server.address().port+'/torque/',origin=new URL(url).origin;let browser,p,wifi,station;const errors=[];
   try{
     browser=await chromium.launch({...(process.env.TORQUE_CHROMIUM?{executablePath:process.env.TORQUE_CHROMIUM}:{channel:'chrome'}),env:env(),headless:true,args:['--enable-unsafe-swiftshader','--disable-features=LocalNetworkAccessChecks']});
     const start=async(size={width:1280,height:800})=>{const ctx=await browser.newContext({viewport:size});await isolate(ctx,url);
       await ctx.route('https://api.github.com/**',r=>r.fulfill({headers:{'access-control-allow-origin':'*'},contentType:'application/json',body:JSON.stringify({tag_name:'v13.0',assets:[{name:'FtcRobotController-release.apk',size:APK.length,digest:'sha256:'+SUM,browser_download_url:LINK}]})}));
       const page=await ctx.newPage();page.setDefaultTimeout(90000);page.on('pageerror',e=>errors.push(e.message));p=page;return ctx;};
-    const ds=()=>p.frameLocator('#station-frame'),shot=name=>p.screenshot({path:path.join(results,name+'.png'),animations:'disabled'});
+    const ds=()=>p.frameLocator('#station-frame');station=async()=>(await p.$('#station-frame'))?.contentFrame();const shot=name=>p.screenshot({path:path.join(results,name+'.png'),animations:'disabled'});
     const press=async()=>{await ds().locator('#ds-more').click();await ds().locator('#menu-update-rc').click();};
     const dialog=()=>ds().locator('#rc-dialog'),notice=()=>ds().locator('#rc-notice'),log=()=>p.evaluate(()=>__hub.log.filter(l=>/^(pm|push|rm|am force)/.test(l)));
     const noOverflow=async()=>assert.ok(await ds().locator('#rc-dialog').evaluate(d=>d.scrollWidth<=d.clientWidth&&document.documentElement.scrollWidth<=innerWidth),'the dialog fits');
+    // The dialog on a laptop's screen and on a phone's, then back to the size it had.
+    const sizes=async name=>{const was=p.viewportSize();for(const [width,height] of [[1280,800],[390,844]]){await p.setViewportSize({width,height});await noOverflow();await shot(name+'-'+width);}await p.setViewportSize(was);};
     const choose=async bytes=>{const [picker]=await Promise.all([p.waitForEvent('filechooser'),ds().locator('#rc-ok').click()]);await picker.setFiles({name:'FtcRobotController-release.apk',mimeType:'application/vnd.android.package-archive',buffer:bytes});};
 
     // Over the cable, on a small window: asked for the file, a wrong one refused, the right one installed.
@@ -80,11 +83,19 @@ function fakeHub(){
     assert.equal(await ds().locator('#rc-title').innerText(),'Update to Robot Controller 13.0');assert.equal(await notice().isHidden(),true);
     assert.match(await ds().locator('#rc-text').innerText(),/The Control Hub has Robot Controller 12\.0\. Download the new one \(3 MB\), then choose the downloaded file\./);
     const link=ds().getByRole('link',{name:'Download FtcRobotController-release.apk from FIRST'});assert.equal(await link.getAttribute('href'),LINK);
-    await noOverflow();await shot('file');assert.deepEqual(await log(),[]);
-    await choose(Buffer.from('something else'));await notice().waitFor();
-    assert.match(await notice().innerText(),/not FIRST’s .*nothing was sent to the robot/);assert.match(await notice().getAttribute('class'),/\bbad\b/);await noOverflow();await shot('wrong-file');assert.deepEqual(await log(),[]);
-    await choose(APK);await ds().locator('#progress-text').getByText(/Copying to the Control Hub \d+%/).waitFor();
-    await ds().locator('#ds-toast').getByText('Robot Controller 13.0 is installed. The robot reconnects by itself.').waitFor();
+    await noOverflow();await shot('file');await sizes('file');assert.deepEqual(await log(),[]);
+    // Chrome tells a dialog it closed with its next frame, which on a busy computer can be after the dialog has opened again. Made so here:
+    // the first close arrives two seconds late, and must not cancel what is asked next.
+    await dialog().evaluate(d=>d.addEventListener('close',e=>{e.stopImmediatePropagation();setTimeout(()=>{d.dispatchEvent(new Event('close'));window.lateClose=true;},2000);},{once:true,capture:true}));
+    await choose(Buffer.from('something else'));await notice().waitFor();await (await station()).waitForFunction(()=>window.lateClose);
+    assert.match(await notice().innerText(),/not FIRST’s .*nothing was sent to the robot/);assert.match(await notice().getAttribute('class'),/\bbad\b/);await noOverflow();await sizes('wrong-file');assert.deepEqual(await log(),[]);
+    // The copy can be over before a look for its words, and the toast gone again on a busy computer: every line of both is kept.
+    await ds().locator('body').evaluate(()=>{window.said=[];for(const id of ['progress-text','ds-toast']){const el=document.getElementById(id);new MutationObserver(()=>window.said.push(el.textContent)).observe(el,{childList:true,characterData:true,subtree:true});}});
+    await choose(APK);
+    await (await station()).waitForFunction(()=>window.said.includes('Robot Controller 13.0 is installed. The robot reconnects by itself.'));
+    assert.ok((await ds().locator('body').evaluate(()=>window.said)).includes('Copying to the Control Hub 100%'),'the bar followed the copy');
+    // Drive's own Driver Station finds the app that was just started, and stops saying it isn't running.
+    await ds().locator('body').getByText(/Robot Controller app isn’t running|Robot Controller app isn't running/).waitFor({state:'hidden'});await shot('installed');
     const REMOTE='/data/local/tmp/torque-robot-controller.apk',did=await log();
     assert.deepEqual(did.slice(0,5),[`rm -f ${REMOTE}`,'push '+REMOTE,'am force-stop com.qualcomm.ftcrobotcontroller','pm install -r -g '+REMOTE,`rm -f ${REMOTE}`]);assert.match(did[5],/^am force-stop .*; am start /);
     assert.ok(await p.evaluate(()=>__hub.bytes)>=APK.length,'the whole file went over the cable');
@@ -96,12 +107,25 @@ function fakeHub(){
     await press();await ds().locator('#dialog-text').getByText(/removes that app first, and with it any team code built in Android Studio/).waitFor();await shot('remove');
     await ds().locator('#dialog-cancel').click();assert.equal(await dialog().isVisible(),false);assert.deepEqual(await log(),[]);
     await press();await ds().getByRole('button',{name:'Remove and update'}).click();await dialog().waitFor();
-    assert.match(await ds().locator('#rc-text').innerText(),/removes the old app/);await p.evaluate(()=>{__hub.pullAt=1e6;});
+    assert.match(await ds().locator('#rc-text').innerText(),/Then it removes the old app, installs the new one over the USB cable/);await p.evaluate(()=>{__hub.pullAt=1e6;});
     await choose(APK);await notice().getByText(/ended before the whole file was copied, so its Robot Controller app was not changed/).waitFor();
     assert.equal(await ds().locator('#rc-file').isHidden(),true);await noOverflow();await shot('pulled');
     assert.ok(!(await log()).some(l=>/^(pm|am)/.test(l)),'the app was neither closed nor removed');
     await ds().locator('#rc-ok').click();await dialog().waitFor({state:'hidden'});
     await old.close();
+
+    // A cable pulled while it installs ends the command with no words: said as the cable, never as the hub's refusal. The hub finished
+    // all the same, so the next press finds the new app, removes the copy and starts it.
+    const cut=await start();await p.addInitScript(fakeHub);
+    await p.goto(url);await p.click('#web-browser-store');await p.waitForSelector('#station-frame:not([hidden])');
+    await press();await dialog().waitFor();await p.evaluate(()=>{__hub.pullInstall=true;});await choose(APK);
+    await notice().getByText(/ended while the app was being installed, so the update may not have finished/).waitFor();await shot('pulled-install');
+    await ds().locator('#rc-ok').click();await dialog().waitFor({state:'hidden'});
+    await p.evaluate(()=>{__hub.log.length=0;__hub.plug();});
+    await ds().locator('body').evaluate(()=>{window.said=[];const el=document.getElementById('ds-toast');new MutationObserver(()=>window.said.push(el.textContent)).observe(el,{childList:true,characterData:true,subtree:true});});
+    await press();await (await station()).waitForFunction(()=>window.said.includes('The Robot Controller app is up to date (13.0).'));
+    const after=await log();assert.equal(after[0],'rm -f /data/local/tmp/torque-robot-controller.apk');assert.ok(after.some(l=>/am start /.test(l)),'the app that was left closed runs again');
+    await cut.close();
 
     // Over Wi-Fi: the words say to plug it in.
     if(fs.existsSync(path.join(__dirname,'../sim-runtime/java/bin'))){
@@ -111,9 +135,10 @@ function fakeHub(){
       await ctx.addInitScript(()=>{const f=window.fetch;window.fetch=(u,o)=>{if(o&&/^http:\/\/127\.0\.0\.1:8080\//.test(String(u?.url||u))){o={...o};delete o.targetAddressSpace;}return f(u,o);};});
       await p.goto(url);await p.click('#web-browser-store');await p.click('#other-connection');await p.fill('#robot-url','127.0.0.1');
       await p.evaluate(()=>{document.querySelector('#robot-ftc').checked=true;});await p.click('#open-robot');await p.waitForSelector('#station-frame:not([hidden])');
-      await press();await notice().waitFor();assert.equal(await notice().innerText(),'Plug the Control Hub in with USB-C to update it.');await noOverflow();await shot('wifi');
+      await press();await notice().waitFor();assert.equal(await notice().innerText(),'Plug the Control Hub in with USB-C to update it.');await noOverflow();await sizes('wifi');
     }else console.log('Skipped the Wi-Fi part: the simulator’s JDK (sim-runtime/java) is not built here.');
     assert.deepEqual(errors,[]);console.log('web-rc-update-ui: passed');
-  }catch(e){await p?.screenshot({path:path.join(results,'failure.png')}).catch(()=>{});console.error(errors,await p?.evaluate(()=>window.__hub?.log.slice(-30)).catch(()=>null));throw e;}
+  }catch(e){await p?.screenshot({path:path.join(results,'failure.png')}).catch(()=>{});console.error(errors,await p?.evaluate(()=>window.__hub?.log.filter(l=>!l.startsWith('cat '))).catch(()=>null),
+    await (await station?.())?.evaluate(()=>({bar:window.said,toast:document.querySelector('#ds-toast')?.textContent,dialog:[...document.querySelectorAll('dialog[open]')].map(d=>d.innerText)})).catch(()=>null));throw e;}
   finally{await browser?.close();server.close();await wifi?.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

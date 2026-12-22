@@ -4,7 +4,7 @@ const DEBUG_PAGES=new Set(['setup','calibrate','simulation']);
 const ACTIONS=new Set(['debug-current','debug-install','debug-start','debug-send','debug-stop','debug-camera','debug-claim','debug-release']);
 const SESSIONED=new Set(['debug-send','debug-stop','debug-claim','debug-release']);
 // What waits while an install runs: a save or a restart would look like a crash to the guard, and a build is not to be interrupted.
-const DEBUG_HOLDS=new Set(['check-start','read-usb','debug-start','debug-current','debug-install','rc-start','read','read-all','hubs','scan','delete-config','check','activate','configure','send']);
+const DEBUG_HOLDS=new Set(['check-start','read-usb','debug-start','debug-current','debug-install','rc-start','read','read-all','hubs','scan','delete-config','check','activate','configure','send','take-back']);
 const BUSY='Torque Debug is busy with a test in Calibrate. Wait for the test to finish, or open Drive to stop it, then try again.';
 const LEFT='Torque left this page before the robot started.';
 const CRASHED='Last time, the Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque will not put it back by itself. Press Try again to put it on once more.';

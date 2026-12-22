@@ -122,8 +122,8 @@ test('the fast way: 8 single-motor pulses, then the same checks',async()=>{
   assert.equal(r.rows.length,8);});
 
 test('a weak drivetrain and a motor that does nothing are turned down, and the robot is left stopped',async()=>{
-  let sim=tank([1,1,1,1],{gain:.02}),r=await runOn(sim,'tank');assert.equal(r.ok,false);assert.match(r.text,/did not turn even at 100 %.*Check their power cables.*Nothing was changed\./);
-  sim=tank([1,1,1,1],{weights:[0,1,1,1]});r=await runOn(sim,'tank');assert.equal(r.ok,false);assert.match(r.text,/^The front left motor did not turn even at 100 %\. Check its power cable.*Nothing was changed\./);
+  let sim=tank([1,1,1,1],{gain:.02}),r=await runOn(sim,'tank');assert.equal(r.ok,false);assert.match(r.text,/did not turn even at 100%.*Check their power cables.*Nothing was changed\./);
+  sim=tank([1,1,1,1],{weights:[0,1,1,1]});r=await runOn(sim,'tank');assert.equal(r.ok,false);assert.match(r.text,/^The front left motor did not turn even at 100%\. Check its power cable.*Nothing was changed\./);
   assert.ok(Number.isNaN(r.motors.lf.breakaway)&&r.motors.rf.breakaway===.2,'the motor data comes back with a failed run');
   assert.equal(r.log.filter(x=>x.pattern===r.log[0].pattern&&x.power===1).length,2,'a motor that did not turn at 100 % gets 100 % once more before it is called dead');});
 
@@ -140,7 +140,7 @@ test('stops: Stop pressed, the link dropped, a robot spinning far faster than a 
 test('the motor current check runs first: a quiet 5 % current check does not skip the motor response measurement',async()=>{
   const sim=mecanum([1,1,1,1]),sent=[];const link={...sim.link,send:l=>{sent.push(l);}};
   const r=await I.createRun({link,clock:sim.clock,names:NAMES,yaw:I.yawReader('hub','imu'),kind:'mecanum',host:{motorsOn:async()=>({ok:false,off:['rb']})}}).go();
-  assert.equal(r.ok,false);assert.match(r.text,/did not turn even at 100 %/);assert.equal(Math.max(...powersSent(sent)),1);
+  assert.equal(r.ok,false);assert.match(r.text,/did not turn even at 100%/);assert.equal(Math.max(...powersSent(sent)),1);
   assert.deepEqual(await I.motorsOn(['a'],{},{}),{ok:true,skipped:true},'with no check given (the simulated robot) it is skipped');
   // ui/motor-check.js's answer: one row a motor.
   const labels={rb:'Back right',lf:'Front left'},check=rows=>I.motorsOn(['lf','rb'],labels,{motorsOn:async()=>rows});
@@ -175,7 +175,7 @@ test('a stiff chassis: every wiring is still found, the stiff wheel is reported,
     for(const n of ['lf','rf','rb']){assert.equal(r.motors[n].breakaway,.4);assert.equal(r.motors[n].stiff,false);}
     assert.equal(r.motors.lb.stiff,true);assert.ok(r.motors.lb.vsOthers.breakaway>=1.8);
     for(const n of NAMES){const m=r.motors[n];assert.equal(m.refPower,.2);assert.ok(m.ampsAtRef>0&&m.ampsAtBreakaway>0,`${n} currents`);}
-    assert.equal(r.notes.length,1);assert.match(r.notes[0],/^The back left wheel needs 8\d % to turn while the others turn at 40 %\. Check it for rubbing, a tight bevel gear or a bent shaft\./);
+    assert.equal(r.notes.length,1);assert.match(r.notes[0],/^The back left wheel needs 8\d% to turn while the others turn at 40%\. Check it for rubbing, a tight bevel gear or a bent shaft\./);
     // The 16 patterns ran at one power for each motor: the stiff one driven harder.
     assert.equal(r.rows.length,16);assert.ok(I.samePower(r.rows));assert.deepEqual(r.drive,{lf:.5,rf:.5,lb:.85,rb:.5});
     assert.ok(r.log.filter(x=>'moved' in x).every(x=>NAMES.length&&x.power<=.85),'the climb never past its limit');}});
@@ -184,13 +184,13 @@ test('the motor data on a sound chassis: every motor moves at the first step and
   const sim=mecanum([1,1,1,1],{seed:4}),r=await runOn(sim,'mecanum');assert.ok(r.ok,r.text);
   for(const n of NAMES){assert.equal(r.motors[n].breakaway,.2);assert.equal(r.motors[n].stiff,false);}assert.deepEqual(r.notes,[]);assert.deepEqual(r.drive,{lf:.25,rf:.25,lb:.25,rb:.25});
   const {sent,run}=stiffRun([1,1,1,1],{},{friction:{...STIFF,rb:1}}),x=await run.go();assert.equal(x.ok,false);
-  assert.match(x.text,/^The back right motor did not turn even at 100 %\. Check its power cable, and that nothing jams the wheel\. Nothing was changed\.$/);
+  assert.match(x.text,/^The back right motor did not turn even at 100%\. Check its power cable, and that nothing jams the wheel\. Nothing was changed\.$/);
   assert.ok(Number.isNaN(x.motors.rb.breakaway));assert.equal(x.motors.lb.stiff,true);assert.ok(Math.max(...powersSent(sent))===1);assert.equal(sent.at(-1),'X');});
 
 test('motorHealth and drivePowers: stiff is two steps above the others, the stiff motor driven a step past its least power, never above the limit',()=>{
   const h=I.motorHealth([{name:'a',label:'Front left',breakaway:.3,amps:.5,ampsRef:.4,by:'yaw'},{name:'b',label:'Front right',breakaway:.3,amps:.5,ampsRef:.4},{name:'c',label:'Back left',breakaway:.7,amps:2,ampsRef:.9},{name:'d',label:'Back right',breakaway:.4,amps:.6,ampsRef:.4}]);
   assert.deepEqual(Object.values(h.motors).map(m=>m.stiff),[false,false,true,false]);assert.equal(h.motors.c.vsOthers.breakaway,2.33);assert.equal(h.motors.c.vsOthers.ampsAtRef,2.25);
-  assert.deepEqual(h.notes,['The back left wheel needs 70 % to turn while the others turn at 30 to 40 %. Check it for rubbing, a tight bevel gear or a bent shaft. Torque drives it harder to make up for it.']);
+  assert.deepEqual(h.notes,['The back left wheel needs 70% to turn while the others turn at 30 to 40%. Check it for rubbing, a tight bevel gear or a bent shaft. Torque drives it harder to make up for it.']);
   assert.deepEqual(I.drivePowers([.2,.3,.8,.85]),[.25,.4,.85,.9]);assert.deepEqual(I.climbLevels(),[.2,.3,.4,.5,.6,.7,.75,.8,.85,.9,.95,1]);});
 
 test('the pattern choice compares like with like: rows at different powers are refused, and a weak motor narrows the lead it needs',()=>{

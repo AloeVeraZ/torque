@@ -76,7 +76,7 @@ async function connect(serial){
     h.adb=new Adb(transport);}
   catch(e){release();auth?.then(t=>t.close(),()=>{});try{await within(device?.raw.close(),1000,'');}catch{}throw typeof e?.code==='string'?e:e?.message===STUCK?fail('unanswered',STUCK):fail('usb',OPEN_FAILED);}
   // The ADB link ending without a USB disconnect (or while this was still opening) drops the hub too, so the next press starts clean.
-  h.adb.disconnected.then(()=>{h.gone=true;if(hub===h)drop(h);},()=>{});
+  const ended=()=>{h.gone=true;if(hub===h)drop(h);};h.adb.disconnected.then(ended,ended);
   const adb=()=>{if(hub!==h)throw fail('disconnected',GONE);return h.adb;};
   // A failed call on the hub: a WebUSB error, or any error once the hub has gone, means the link dropped. Chrome's own words never
   // reach a student. The ADB link ending shows a moment after the failed call returns, so a plain error waits for it.
@@ -89,7 +89,8 @@ async function connect(serial){
   // h.work counts only calls that send data now (not idle open links), for the Leave site prompt.
   const using=async fn=>{h.busy++;h.work++;try{return await fn();}catch(e){await lost(e);}finally{h.work--;idle();}};
   const idle=()=>{if(!--h.busy&&h.closing)drop(h);};
-  const shell=cmd=>using(()=>adb().subprocess.noneProtocol.spawnWaitText(cmd));
+  // A cable pulled while a command runs ends its stream as if it had finished: what came back is then not its answer.
+  const shell=cmd=>using(async()=>{const said=await adb().subprocess.noneProtocol.spawnWaitText(cmd);if(hub!==h||h.gone)throw Error();return said;});
   // WRITES ON ROBOT: puts bytes in a file on the hub, a sync packet (64 KB) at a time and never copied whole. onSent hears how many have gone.
   const push=(path,bytes,onSent)=>using(async()=>{const sync=await adb().sync();let at=0;
     try{await sync.write({filename:path,permission:0o644,file:new ReadableStream({pull(c){if(at>=bytes.length)return c.close();

@@ -5,8 +5,9 @@ your other robots keep opening their own website.
 
 ## Setting up an FTC robot once
 
-FTC robots make their own Wi-Fi network (named like `1234-RC`) and always sit at a fixed
-address on it: a Control Hub is `192.168.43.1`, and a Robot Controller phone using Wi-Fi
+FTC robots make their own Wi-Fi network (named like `1234-RC`) and sit at a fixed
+address on it (a robot connected to another Wi-Fi with **Settings → Connect a robot to Wi-Fi** gets that
+network’s address instead): a Control Hub is `192.168.43.1`, and a Robot Controller phone using Wi-Fi
 Direct is `192.168.49.1`.
 
 1. Join the robot's Wi-Fi with the Wi-Fi button in the bar, then go to **Drive** (**Add a robot**).
@@ -52,7 +53,7 @@ desktops, stacked on narrow windows like the phone app.
 | DS battery | This device's battery, when it has one |
 | Robot battery | Voltage now and the lowest seen (green; yellow below 12 V; red below 11 V); a phone Robot Controller's battery is also shown |
 | Status | `Robot is stopped` / `Initialized …` / `Running …`, robot errors and warnings, then the op mode's telemetry (classic, monospace, and HTML formats) |
-| ••• menu | Restart Robot, Program & Manage, Camera Stream, Gamepad assignment, About |
+| ••• menu | Settings, Restart Robot, Program & Manage, Self Inspect, Camera Stream, Gamepad assignment, Update Robot Controller (over the USB cable), About |
 
 - **Gamepads (Testing 2.4.5):** Controller 1 (`gamepad1`) defaults to recognized built-in
   handheld controls, or the OS's first standard gamepad. This also works on ordinary
@@ -79,7 +80,9 @@ desktops, stacked on narrow windows like the phone app.
 - Settings hides the Driver Station without disconnecting, so a running op mode keeps running
   with gamepads at rest. Use STOP first if the robot should not move.
 - If another Driver Station is already connected, the robot refuses this one and the screen
-  says so; nothing is sent to the robot.
+  says so; nothing is sent to the robot. On the website with the USB cable in, **Setup → Hubs** offers
+  **Take the robot back**. Only when you press it, Torque restarts the Robot Controller app, which stops
+  the running op mode and disconnects the other Driver Station.
 
 ## Compatibility and limits
 
@@ -91,7 +94,7 @@ desktops, stacked on narrow windows like the phone app.
   the REV Driver Hub software and is not certified for FIRST competitions; event rules may
   require an official Driver Station.
 - Not implemented: editing a robot configuration device by device, Wi-Fi channel/password
-  changes, firmware updates, Self Inspect, match logging, and gamepad LED effects. Setup → Hubs →
+  changes, firmware updates, match logging, and gamepad LED effects. Setup → Hubs →
   **Put on the robot** saves the configuration Setup wires on the robot and makes it active.
 
 ## Sending an autonomous from the simulator

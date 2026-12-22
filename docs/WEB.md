@@ -55,10 +55,10 @@ Torque remembers the last screen separately for each folder. A crashed session c
 | --- | --- |
 | Drive | Save robot addresses, reopen recent pages, connect a Control Hub over USB and open the robot console. The five recent entries track pages opened. Chrome prevents Torque from reading another site's connection status. |
 | Setup | Edit chassis geometry, wiring and configurations. Import models including STEP, load or save FTC XML, and edit a local MotionModule `hardware.py` file. With a Control Hub connected, read, write and activate its configurations. See [Starter Mecanum CAD](#starter-mecanum-cad) for the demo's model. |
-| Calibrate | Practice with the simulated robot and inspect controller input. Live tuning on a real robot needs the Torque app on a computer. |
+| Calibrate | Practice with the simulated robot, inspect controller input and, with a Control Hub connected over USB or Wi-Fi, tune the real robot. |
 | Simulate | Plan and run routes, practice with a keyboard or gamepad, review results and edit run videos. The worker runs DSIM, Rapier and Torque's built-in route follower. Run & review → Code shows the exported autonomous with the running line highlighted. This build has no runtime for arbitrary Java or Python. |
-| Export | Save paths, robot configurations, code and logs locally. Use the robot's own tools to deploy files. |
-| Settings | Manage robots, controller preferences, colours, themes and fonts. Bug reports open a filled-in GitHub issue. |
+| Export | Save paths, robot configurations, code and logs locally, and send an autonomous or TeleOp to a Control Hub over USB or Wi-Fi. |
+| Settings | Manage robots, put a Control Hub on a Wi-Fi, controller preferences, colours, themes and fonts. Bug reports open a filled-in GitHub issue. |
 
 ## Chassis setup
 
@@ -104,6 +104,13 @@ bar), and you choose the Control Hub. [Chrome WebUSB](https://developer.chrome.c
 remembers that once per site. From then on Torque connects by itself on every page whenever the Hub is
 plugged in, and keeps it until you unplug it or close the tab. One Torque tab can hold the Hub at a time.
 
+**Pulling the cable.** With the robot open in Drive over USB, Torque looks for that same robot over
+Wi-Fi and carries on there, at once when this computer is already on its network and otherwise as soon as
+it joins. It takes a few seconds on purpose: the robot stops its op mode when the cable goes, and Torque
+never starts one again by itself. It counts as the same robot only when its Wi-Fi name and password match
+what it said over the cable. If that Wi-Fi is lost later and the cable is back in, Drive goes back to the
+cable.
+
 **The Wi-Fi link goes on by itself.** The first time a Hub is connected over USB, Torque puts its Wi-Fi
 link (`TorqueLink.java`) on it through OnBot Java, builds it and restarts the Robot Controller app, then
 says so. It waits while an op mode is running or a build is going, never adds it while the team's own
@@ -125,6 +132,12 @@ changes things on the robot:
   the relay is running. The relay stops when the Hub is unplugged or the tab closes. Torque's
   Driver Station link runs through it, and a Driver Station on the robot's Wi-Fi has to wait
   while the cable has the robot.
+- If another Driver Station has the robot (most often a Driver Hub left switched on), Setup →
+  Hubs offers **Take the robot back**. Only when you press it, Torque restarts the Robot
+  Controller app, which stops the op mode running on the robot, even if someone is driving it.
+  Torque then stays connected between its own tasks until it lets go of the Hub, so unplug the
+  USB-C cable to hand the robot back. It also lets go by itself if an op mode is running, or the
+  robot does not say that none is.
 - Torque keeps the robot's tuning checks in `/sdcard/FIRST/settings/torque/tuning` on the Hub.
 - The browser makes an ADB key and keeps it in this site's storage, so the Hub knows it next
   time. Clearing site data removes the key. A Hub may ask to trust the browser the first time.
@@ -133,6 +146,11 @@ If another program holds the cable (desktop Torque, REV Hardware Client, Android
 ADB server), Torque says so. Quit those programs or run `adb kill-server`, then press
 **Connect USB** again. **Release the Hub from ADB** explains how to release one device from a
 computer running libusb ADB. See [the USB troubleshooting notes](WEB-PORT-ISSUES.md#when-the-hub-is-busy).
+
+**Updating the Robot Controller app.** With the robot open in Drive over the USB cable, open the Driver
+Station's menu → **Update Robot Controller**. A website cannot fetch FIRST's release file itself, so press
+**Download FtcRobotController-release.apk from FIRST**, then **Choose the downloaded file**. Torque checks its
+checksum before anything goes to the robot, installs it, and restarts the app. Over Wi-Fi it asks for the cable.
 
 **Inspecting a Driver Hub.** With a robot open in Drive, plug the Driver Hub into the computer, open the
 Driver Station's menu → **Self Inspect** → **Inspect Driver Station** and press **Choose Driver Hub**. The first
@@ -146,7 +164,7 @@ device access rules. See [Chrome's platform notes](https://developer.chrome.com/
 network picker for nearby SSIDs. The [Network Information API](https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/type)
 reports connection types. **Drive → Program & Manage** opens the
 [REV Robot Controller Console](https://docs.revrobotics.com/duo-control/menu/control-hub-gs/connect-to-the-control-hub-robot-control-console)
-at `http://192.168.43.1:8080/` in a separate tab. Other robot websites open in their own tabs too.
+in a separate tab (`http://192.168.43.1:8080/` on the robot’s own Wi-Fi). Other robot websites open in their own tabs too.
 
 Setup and Calibrate use a robot over Wi-Fi through Torque's Wi-Fi link in its Robot Controller
 app, which goes on by itself the first time the Hub is connected over USB (see above). Join the
@@ -156,9 +174,27 @@ the first time; allow it, or change it later in the site settings.
 [Local Network Access](https://developer.chrome.com/blog/local-network-access) and the target's
 cross-origin permissions can also restrict camera or other requests from an HTTPS site.
 
-**Still desktop only.** Live tuning, Debug, Servo Test, sending code to the robot, Program &
-Manage over USB and the devices plugged into the Hub's own USB ports need the Torque app on a
-computer. Live FTC driving needs a Driver Station. For supervised TeleOp practice only, the [optional local driver host](REMOTE-ACCESS.md) can run the UDP link outside the browser. The hosted editor has no such access.
+**What the cable and Wi-Fi can do.** Live tuning, **Setup → Debug** and sending code to the robot work
+over either. **Setup → Servo Test** and reading the devices on the Hub’s own USB ports need the USB-C
+cable. **Program & Manage** opens over the robot’s Wi-Fi. **Drive** has Torque’s FTC Driver Station. With a
+MotionModule, save the code and upload it from the MotionModule’s own web controls. For supervised
+TeleOp practice by an invited driver, see the [optional local driver host](REMOTE-ACCESS.md).
+
+## Putting a robot on your Wi-Fi
+
+**Settings → Connect a robot to Wi-Fi** puts a Control Hub on a Wi-Fi you already have, so this computer keeps its internet while
+you work on the robot. It is for practice away from events only: at an event the robot's own Wi-Fi is the only one allowed (rule R704). Plug the Hub
+in with USB-C, type the Wi-Fi's name and password, and Torque shows the robot's address. Anyone on that Wi-Fi can drive the robot,
+change its code and read the robot's own Wi-Fi password, so use one that only your team uses. A REV Driver Hub cannot connect while
+the robot is there.
+
+The first time, Torque puts a helper (`TorqueWifi.java`) in OnBot Java, builds it and restarts the Robot Controller app. From then
+on the robot starts on its own Wi-Fi, waits for a Driver Station, and joins your Wi-Fi only when nobody is using it. If anything
+goes wrong, it goes back to its own Wi-Fi. The Hub keeps the Wi-Fi's password in Android's saved networks and a note of its name
+in `/sdcard/FIRST/settings/torque/wifi.properties`. Torque itself does not keep the password. Connecting to another Wi-Fi makes the robot forget the old one first, even if the new one does not work.
+
+**To go back**, plug the cable in and press **Go back to the robot's own Wi-Fi** in the same section. It takes the Wi-Fi out of the
+Hub, removes the note and takes the helper off, and says so if any of that could not be done. Do this before you leave for an event, then switch the robot off and on and check that your Driver Station connects to it.
 
 ## Updates, backup and recovery
 
@@ -170,8 +206,9 @@ Drive includes links under **Hub updates and backups**. FIRST documents the Hub 
 Manage workflow for [Control Hub OS](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/controlhub_os/Updating-the-Control-Hub-OS.html),
 [Hub firmware](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/hub_firmware/Updating-Hub-Firmware.html)
 and the [Robot Controller app](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/rc_app/Updating-the-RC-App.html).
-Download the correct package while online. Any update runs in the Hub's console and can
-restart it. Torque never starts an update on the Hub.
+Download the correct package while online. Hub OS and firmware updates run in the Hub’s console and
+can restart it, and Torque never starts those. The Robot Controller app can also be updated from
+**Drive**: see **Updating the Robot Controller app** above.
 
 The [REV backup and restore workflow](https://docs.revrobotics.com/rev-hardware-client/duo/control-hub/restore)
 includes files from the Hub such as robot code and configuration. A Torque project or
@@ -186,7 +223,7 @@ The Axon and SWYFT screens use [WebHID](https://developer.chrome.com/docs/capabi
 and [Web Serial](https://developer.chrome.com/docs/capabilities/serial) respectively.
 Connection requires an explicit selection. These paths have been exercised with simulated
 devices only. A browser can suspend or close a tab, so a software stop cannot be guaranteed.
-Axon firmware changes and recovery are unavailable. The Hub-based Servo Test cannot move hardware.
+Axon firmware changes and recovery are unavailable. **Setup → Servo Test** moves a servo from the Control Hub over the USB-C cable.
 Field camera tools support a local webcam with permission, a manually entered local Pi
 address with CORS, and downloads for printable tags and the Pi camera software.
 

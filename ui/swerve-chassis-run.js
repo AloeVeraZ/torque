@@ -161,7 +161,12 @@
       else{for(const l of on)link.send(l);await sleep(pl.seconds*1000);}
       for(const l of zero)link.send(l);await sleep(pl.settle*1000);read();off?.();samples.push(smp.result());}
     link.send('X');if(stopped())return null;const result=P.analyze(mods,pulses,samples,{config,spans});return {result,pairs:withSigns(result,pulses,samples,mods),pulses,samples};}
-  const api={diffPowers,backPower,commonOf,diffTicks,handTicks,diffAngle,diffShare,diffVerdict,DIFF_GENTLE,DIFF_MAX,servoTravel,measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
+  // The least power that turns each differential module one way: pulse(still, power) drives the ones not yet turned and answers
+  // those that did. At the most power one still stuck is tried once more (walkPowers). -> the modules that never turned.
+  async function diffStarts(mods,pulse,stopped){const starts=[];for(let u=.04;u<=DIFF_MAX+1e-9;u+=.02)starts.push(+u.toFixed(3));let left=mods.slice();
+    await (root.DeckChassisTeleop||req('./sim-chassis-teleop.js')).walkPowers(starts,async u=>{if(stopped())return;const went=await pulse(left,u);left=left.filter(m=>!went.includes(m));return !left.length||(u===starts.at(-1)?false:null);},{enough:0});
+    return left;}
+  const api={diffStarts,diffPowers,backPower,commonOf,diffTicks,handTicks,diffAngle,diffShare,diffVerdict,DIFF_GENTLE,DIFF_MAX,servoTravel,measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   // ================= the pane =================
@@ -313,10 +318,8 @@
       // The least power that turns each module from rest, each way: short pulses, a little more each time.
       say('Finding the power that starts each module turning…');
       const turned=(m,v0,v1)=>m.encoder?wrapDeg(angleNow(m,v1)-angleNow(m,v0)):diffAngle(commonOf(m,v1),commonOf(m,v0),run.diffTicks[m.key]);
-      // At the most power, a module that did not turn is tried again, and one that turned only then once more (walkPowers).
-      const starts=[];for(let u=.04;u<=DIFF_MAX+1e-9;u+=.02)starts.push(+u.toFixed(3));
-      for(const way of [1,-1]){let left=mods.slice(),late=[];await (root.DeckChassisTeleop||req('./sim-chassis-teleop.js')).walkPowers(starts,async(u,again)=>{if(stopped())return;if(again===' once more')left=late;const v0=link().values()||{};await diffPulse(left,way*u,250);await sleep(250);const v1=link().values()||{};
-          late=left.filter(m=>Math.abs(turned(m,v0,v1))>=1.5);for(const m of late)kS[m.key]=Math.max(kS[m.key]||0,u);left=left.filter(m=>!late.includes(m));return !left.length||(u===starts.at(-1)?false:null);},{enough:0});
+      for(const way of [1,-1]){const left=await diffStarts(mods,async(still,u)=>{const v0=link().values()||{};await diffPulse(still,way*u,250);await sleep(250);const v1=link().values()||{};
+          const went=still.filter(m=>Math.abs(turned(m,v0,v1))>=1.5);for(const m of went)kS[m.key]=Math.max(kS[m.key]||0,u);return went;},stopped);
         if(stopped())return {state:'stopped'};if(left.length)return fail(`${left.map(m=>m.name).join(', ')} did not turn at ${Math.round(DIFF_MAX*100)}% power. Check that the module turns freely, then run this again.`);}
       // With an encoder: the motors' common count against the encoder's angle, pulses each way.
       const enc=mods.filter(m=>m.encoder);if(enc.length){say('Measuring how far each module’s motors count as it turns…');const seen=Object.fromEntries(enc.map(m=>[m.key,[]]));

@@ -32,6 +32,7 @@ test('it names the version, browser and connection, and nothing about which robo
   assert.equal(about('usb'),'Torque 9.9 (testing) on the website\nBrowser: Google Chrome 147 on macOS\nRobot: connected over USB');
   assert.match(about('wifi'),/Robot: connected over Wi-Fi$/);assert.match(about(''),/Robot: none open/);
   assert.doesNotMatch(about('wifi'),/192\.168|SERIAL|Team/);
+  assert.match(aboutText({version:'9.9',channel:'testing',build:'1a2b3c4d'},chrome),/^Torque 9\.9 \(testing\) on the website, build 1a2b3c4d\n/);
   assert.match(aboutText({version:'1',channel:'testing'},{userAgent:'Firefox/140.0'}),/Browser: Firefox\/140\.0\n/);
 });
 test('a blocked tab offers the download, an opened one says what is left to do, and an empty report opens nothing',async()=>{
@@ -39,7 +40,14 @@ test('a blocked tab offers the download, an opened one says what is left to do, 
   assert.equal(blocked.opened,false);assert.equal(blocked.copy,true);assert.match(blocked.message,/Save report/);
   const tab={opener:1},calls=[],{openReport}=await load((...a)=>{calls.push(a);return tab;});
   const opened=openReport({title:'t',body:'b',images:[{},{}]},'A');
-  assert.equal(opened.opened,true);assert.equal(opened.copy,false);assert.equal(tab.opener,null);assert.match(opened.message,/Drag your 2 pictures/);
+  assert.equal(opened.opened,true);assert.equal(opened.copy,false);assert.equal(tab.opener,null);assert.match(opened.message,/Drag or paste your 2 pictures into the issue there/);
   assert.equal(openReport({title:'t',body:'b'.repeat(9999)},'A').copy,true);
   assert.throws(()=>openReport({title:'t',body:'  '},'A'),/Say what happened/);assert.equal(calls.length,2);
+});
+test('Save report keeps everything, checks the words first, and nothing said sends a student to a button that is not there',async()=>{
+  const {savedCopy,openReport}=await load();
+  const kept=savedCopy({title:'t',body:'b',images:[{name:'a.png',data:'AAAA'}]},'ABOUT');
+  assert.equal(kept.name,'Torque report.json');assert.deepEqual(JSON.parse(kept.text),{title:'t',body:'b',images:[{name:'a.png',data:'AAAA'}],about:'ABOUT'});assert.match(kept.message,/downloaded/);
+  assert.throws(()=>savedCopy({title:' ',body:'b'},'A'),/short title/);assert.throws(()=>savedCopy({title:'t',body:''},'A'),/Say what happened/);
+  assert.match(openReport({title:'t',body:'b'},'A').message,/If GitHub does not load, press Save report/);
 });

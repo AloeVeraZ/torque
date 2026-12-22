@@ -26,7 +26,7 @@ const STUBS={
     public boolean setWifiEnabled(boolean on) { return fake.World.setWifi(on); } public int getWifiState() { return fake.World.wifiState(); }
     public java.util.List<WifiConfiguration> getConfiguredNetworks() { return fake.World.configured(); } public int addNetwork(WifiConfiguration c) { return fake.World.addNetwork(c); }
     public boolean removeNetwork(int id) { return fake.World.removeNetwork(id); } public boolean enableNetwork(int id, boolean only) { return fake.World.enableNetwork(id, only); }
-    public boolean reconnect() { return fake.World.reconnect(); } public boolean saveConfiguration() { return fake.World.saveConfiguration(); } public boolean startScan() { return true; }
+    public boolean reconnect() { return fake.World.reconnect(); } public boolean disconnect() { return fake.World.disconnect(); } public boolean saveConfiguration() { return fake.World.saveConfiguration(); } public boolean startScan() { return true; }
     public java.util.List<ScanResult> getScanResults() { return fake.World.scan(); } public WifiInfo getConnectionInfo() { return fake.World.info(); } }`,
   // The wait at a robot restart is FtcRobotControllerService$RobotSetupRunnable.waitForNetworkConnection, a second between its looks.
   'com/qualcomm/ftccommon/FtcRobotControllerService':`import com.qualcomm.robotcore.wifi.NetworkConnection; public class FtcRobotControllerService { private NetworkConnection networkConnection;
@@ -36,6 +36,7 @@ const STUBS={
   [OP+'OpModeManagerImpl']:`public class OpModeManagerImpl { static final OpModeManagerImpl it = new OpModeManagerImpl(); public static OpModeManagerImpl getOpModeManagerOfActivity(android.app.Activity a) { return it; }
     public com.qualcomm.robotcore.robot.RobotState getRobotState() { return fake.World.robot; } public String getActiveOpModeName() { return fake.World.opMode; } }`,
   'com/qualcomm/robotcore/robot/RobotState':'public enum RobotState { UNKNOWN, NOT_STARTED, INIT, RUNNING, STOPPED, EMERGENCY_STOP }',
+  'com/qualcomm/robotcore/util/Device':'public class Device { public static boolean isRevControlHub() { return fake.World.controlHub; } }',
   'com/qualcomm/robotcore/util/RobotLog':'public class RobotLog { public static void ii(String tag, String s) { fake.World.log.add(s); } public static void ee(String tag, Throwable t, String s) { fake.World.log.add(s + " " + t); } }',
   // The real one also has getWebServer, getRegistered and registerObserver, which the helper never calls.
   'com/qualcomm/robotcore/util/WebHandlerManager':'public interface WebHandlerManager { void register(String path, org.firstinspires.ftc.robotcore.internal.webserver.WebHandler h); }',
@@ -57,11 +58,11 @@ const STUBS={
   [NET+'InvalidNetworkSettingException']:'public class InvalidNetworkSettingException extends Exception { public InvalidNetworkSettingException(String s) { super(s); } }',
   // As the real one: the driving link opens only after a shutdown, and only while the connection says it is connected. shutdown() leaves
   // the peer flag as it is, and only the private updatePeerStatus clears it, which stops a running op mode. The two driverStation methods
-  // are the harness's: a Driver Station that connects, and the SDK's timeout when one goes away, which runs only while the link is open.
+  // are the harness's: a Driver Station that connects, and one that says goodbye. One whose address is gone is dropped by World.peer().
   [NET+'NetworkConnectionHandler']:`import com.qualcomm.robotcore.wifi.NetworkConnection; public class NetworkConnectionHandler { static final NetworkConnectionHandler it = new NetworkConnectionHandler();
     protected NetworkConnection networkConnection = fake.World.own; protected volatile boolean setupNeeded;
     public static NetworkConnectionHandler getInstance() { return it; } public NetworkConnection getNetworkConnection() { return networkConnection; }
-    public boolean isPeerConnected() { return fake.World.peer; } public boolean isShutDown() { return setupNeeded; } public void shutdown() { fake.World.closeLink(); setupNeeded = true; }
+    public boolean isPeerConnected() { return fake.World.peer(); } public boolean isShutDown() { return setupNeeded; } public void shutdown() { fake.World.closeLink(); setupNeeded = true; }
     public CallbackResult handleConnectionInfoAvailable() { if (networkConnection.isConnected() && setupNeeded) { setupNeeded = false; fake.World.openLink(networkConnection.getConnectionOwnerAddress()); } return CallbackResult.HANDLED; }
     private void updatePeerStatus(boolean connected, boolean other) { fake.World.peer = connected; if (!connected) fake.World.stopOpMode(); }
     public boolean driverStationConnects() { return fake.World.driverStation(); } public void driverStationLeaves() { if (!setupNeeded) updatePeerStatus(false, false); } }`,
@@ -98,12 +99,44 @@ const SCENARIOS={
   'change':'from one Wi-Fi to another','change-fails':'from one Wi-Fi to another that fails: neither is kept',
   'restart-mid-move':'a robot restart during a move waits, and asks for no hotspot','page':'the page: who may ask, what it refuses, how it decodes',
   'second-activity':'a second activity: the same helper and thread, and its service is the one swapped','second-service-on-wifi':'a new service while on the Wi-Fi asks for the hotspot: the helper steps aside',
-  'save-fails':'the state file cannot be written','save-fails-stays':'the state file cannot be written: the hotspot never goes off','rubbish-file':'a state file with rubbish in it is an empty one',
+  'save-fails':'the state file cannot be written once the move has begun','save-fails-stays':'the state file cannot be written at a start: the hotspot never goes off','rubbish-file':'a state file with rubbish in it is an empty one',
+  'peer-cleared':'a Driver Station connected as a join begins: the SDK is told it is gone, and another connects on the Wi-Fi',
+  'op-mode-between':'an op mode starts between the page’s request and the move, join or forget: nothing moves',
+  'no-open-twin':'a stronger open network of the same name never decides: the one with a password is joined','open-only':'only an open network of that name: never joined',
+  'non-ascii-password':'a password with other characters, or too short: refused before anything moves','long-password':'longer than a password can be is refused; 63 characters and 64 hex digits are joined',
+  'taken':'another app’s network of that name: never joined, even with the password that works',
+  'kept-old-name':'an earlier Wi-Fi Android will not give up: another is still joined','save-before-move':'the state file cannot be written when a join is asked: the hotspot never drops',
+  'store-not-persisted':'Android cannot write a new network down: nothing left behind',
+  'save-before-first-join':'the same on a robot with no saved Wi-Fi','stored-without-password':'a network of that name stored without a password is not joined','refusals-at-starts':'a password changed at the router: two starts, then no more until asked again',
+  'absent-at-starts':'a Wi-Fi that is not there is tried at every start','gaveup-cleared':'a new join clears why the robot stayed, even when it fails',
+  'previous-network-shown':'Android still shows the network before: the new one is waited for','same-name-wrong-password':'the same Wi-Fi again with a wrong password: the old connection is not taken for success',
+  'key-renewal':'a key renewal moves nothing','watch-under-op-mode':'the Wi-Fi goes away under an op mode: nothing moves until the SDK has stopped it',
+  'watch-op-mode-alone':'an op mode with no Driver Station does not hold the robot on a Wi-Fi that is gone','no-hotspot-guard':'neither network for ten ticks: taken back to the hotspot, and again',
+  'hotspot-stops-nothing-saved':'nothing saved, and the hotspot stops by itself: brought back','hotspot-restart-brief':'a hotspot that is gone for a few seconds is left alone',
+  'wifi-on-at-start':'a hub switched off on the Wi-Fi: client Wi-Fi goes off first, then the start runs as usual','address-late':'the hotspot’s address comes late: the link is not opened on the loopback',
+  'sdk-opened-link':'a link the SDK opened by itself is closed and opened again','address-on-interface':'the robot is on the Wi-Fi only once an interface has the address',
+  'second-load':'the class loaded anew: no second worker, and the page is still answered','stand-in-transparent':'standing in while neither moving nor joined, it answers as the SDK’s own connection',
+  'unknown-app':'an app that cannot be told its Driver Station is gone: nothing moves',
+  'unknown-app-saved':'the same with a saved Wi-Fi, asked to join another or the saved one: the file stays as it was','unknown-app-start':'the same at a start with a saved Wi-Fi',
+  'phone':'not a Control Hub: no thread, no page, Android’s Wi-Fi never touched','start-nothing-saved-wifi-mode':'nothing saved and Android in Wi-Fi mode: the start turns it off',
+  'slow-hotspot':'a hotspot that is slow to come up at a start is not asked for again',
+  'hotspot-stays-on':'a hotspot that never goes off: the Driver Station on it is left alone','hotspot-stays-on-forget':'the same during forget',
+  'move-off-wifi':'a move that begins on a Wi-Fi closes the link only once the old address is gone',
+  'guard-refused-request':'a refused request that ends the guard’s wait leaves why the robot stayed as it was',
+  'hotspot-by-something-else-error':'an error while stepping aside still ends with the link open on the hotspot',
+  'start-request-refused':'a request that ends a start’s wait and is refused leaves no start behind','queued-request':'a request made while a move runs is refused, and taken the moment it ends',
+  'guard-takes-a-request':'the guard bringing the hotspot back lets a request in, and it runs next','handshake':'one lost handshake and then silence',
+  'init-wait':'join and forget wait out a robot restart','dead-loop-op-mode':'an op mode named after the event loop died does not count',
+  'home-waits-for-wifi-off':'the way home closes the link only once client Wi-Fi is off','forget-kept':'forget with a network Android will not give up says so','forget-save':'forget when the file cannot be written at the end',
+  'cut-join-written':'switched off during a first join, the Wi-Fi written down','cut-join-off':'switched off during a first join, just off the hotspot',
+  'cut-join-app-looking':'the app stops during a first join, about to look',
+  'cut-join-stored':'switched off during a first join, the network stored','cut-join-saved':'switched off during a first join, after Android wrote the network down','cut-join-link':'switched off during a first join, as the driving link opened',
+  'cut-start-written':'switched off during a start, the try written down','cut-start-off':'switched off during a start, just off the hotspot','cut-start-joining':'switched off during a start, while joining',
+  'cut-start-saved':'switched off during a start, joined','cut-start-link':'switched off during a start, as the driving link opened',
   'stand-ins':'the radio and the SDK stand-ins themselves keep the rules in World.java'
 };
 // Scenarios that show a bug the helper still has, and which one. They run, and are listed as to do instead of failing.
-const KNOWN={
-};
+const KNOWN={};
 
 test('the Wi-Fi helper is marked as Torque’s and has no package',()=>{
   const text=fs.readFileSync(source,'utf8');
@@ -111,7 +144,7 @@ test('the Wi-Fi helper is marked as Torque’s and has no package',()=>{
   assert.doesNotMatch(text,/^\s*package\s/m);
 });
 
-test('the Wi-Fi helper on a stand-in Control Hub',{timeout:120000},async t=>{
+test('the Wi-Fi helper on a stand-in Control Hub',{timeout:420000},async t=>{
   if(!fs.existsSync(bin('javac')))return t.skip('the simulator’s JDK is not built here');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-wifi-')),out=path.join(dir,'out');
   try{
@@ -121,14 +154,18 @@ test('the Wi-Fi helper on a stand-in Control Hub',{timeout:120000},async t=>{
     try{execFileSync(bin('javac'),['-nowarn','-encoding','UTF-8','-proc:none','-sourcepath',[path.join(dir,'src'),fixtures].join(path.delimiter),'-d',out,path.join(fixtures,'Check.java'),helper],{stdio:'pipe'});}
     catch(e){assert.fail('the Java does not compile: '+String(e.stderr||e.message).slice(0,2500));}
     assert.deepEqual(fs.readdirSync(out).filter(f=>f.startsWith('TorqueWifi')),['TorqueWifi.class'],'one class: Sinister crashes the Robot Controller on a nested or anonymous one');
+    // An older Robot Controller app, with no updatePeerStatus(boolean, boolean): that one class compiled aside, for one scenario.
+    const handler=NET+'NetworkConnectionHandler',old=path.join(dir,'old',handler+'.java');fs.mkdirSync(path.dirname(old),{recursive:true});
+    fs.writeFileSync(old,`package ${path.posix.dirname(handler).replaceAll('/','.')}; ${STUBS[handler].replace('updatePeerStatus(boolean connected, boolean other)','updatePeerStatus(boolean connected)').replace('updatePeerStatus(false, false)','updatePeerStatus(false)')}`);
+    execFileSync(bin('javac'),['-nowarn','-encoding','UTF-8','-proc:none','-classpath',out,'-d',out+'-old',old],{stdio:'pipe'});
     // A scenario that never ends fails alone: the others have said their line by then.
     let failed='';
-    const said=await new Promise(resolve=>execFile(bin('java'),['-cp',out,'Check',out,path.join(dir,'hub'),...Object.keys(SCENARIOS)],{encoding:'utf8',timeout:100000},(e,stdout,stderr)=>{failed=e?`${e.message}\n${stderr}`:'';resolve(stdout);}));
+    const said=await new Promise(resolve=>execFile(bin('java'),['-cp',out,'Check',out,path.join(dir,'hub'),...Object.keys(SCENARIOS)],{encoding:'utf8',timeout:300000},(e,stdout,stderr)=>{failed=e?`${e.message}\n${stderr}`:'';resolve(stdout);}));
     const lines=Object.fromEntries(said.trim().split(/\r?\n/).map(l=>l.split('\t')).map(([name,...rest])=>[name,rest]));
     for(const [name,title] of Object.entries(SCENARIOS))await t.test(`${name}: ${title}`,{todo:KNOWN[name]},()=>{
       assert.equal(lines[name]?.[0]??`no answer ${failed}`,'ok');
       const status=JSON.parse(lines[name][1]);
-      assert.deepEqual(Object.keys(status),['version','state','step','problem','gaveUp','name','trying','address','hotspot','ready','peer','opMode','seen','log']);
+      assert.deepEqual(Object.keys(status),['version','state','step','problem','gaveUp','name','trying','kept','address','hotspot','ready','peer','opMode','seen','log']);
       if(name==='page'){assert.equal(status.name,'Café "Home"+1 网');assert.deepEqual(status.seen,['Café "Home"+1 网']);}
     });
   }finally{fs.rmSync(dir,{recursive:true,force:true});}

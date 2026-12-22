@@ -38,7 +38,7 @@
   const sources=['control-hub','motionmodule','simulation'];
   const fields={
     checks:['still','axis'], wheels:['motors','roles','comp','notes','axis','encoderRoles'], corners:['wheelMap','names','roles','appliedWheelPlan'],
-    hub:['hub','axis','directions','roles','signs','summary'], moves:['straight'], turn:['turn'], xy:['motion','comp','motors'],
+    hub:['hub','axis','directions','roles','signs','summary'], moves:['straight'], turn:['turn','turnProgress'], xy:['motion','comp','motors'],
     devices:['odometry'],odometry:['odometry'],results:['health']
   };
   // A row carries its own measured inputs. Never store the project's undo token, a live link, or a motor command here.
@@ -58,7 +58,8 @@
     for(const [id,row] of Object.entries(raw.rows).slice(0,80)){
       if(!Object.hasOwn(fields,id)&&!/^test:[a-z][a-z0-9-]{0,63}$/.test(id))continue;
       if(!row||row.state!=='todo'&&!Object.values(states).includes(row.state))continue;
-      rows[id]={state:row.state,...(typeof row.hubKey==='string'&&row.hubKey.length<=400?{hubKey:row.hubKey}:{}),...(date(row.updatedAt)?{updatedAt:row.updatedAt}:{}),run:readings(id,row.run||{}),...(date(row.measuredAt)?{measuredAt:row.measuredAt}:{}),
+      // dropped: the connection cut this row, in Run All ('all') or one check by itself ('one'), so the page can carry on from it.
+      rows[id]={state:row.state,...(['all','one'].includes(row.dropped)?{dropped:row.dropped}:{}),...(typeof row.hubKey==='string'&&row.hubKey.length<=400?{hubKey:row.hubKey}:{}),...(date(row.updatedAt)?{updatedAt:row.updatedAt}:{}),run:readings(id,row.run||{}),...(date(row.measuredAt)?{measuredAt:row.measuredAt}:{}),
         ...(date(row.review?.at)&&Object.values(states).includes(row.review.state)?{review:{at:row.review.at,state:row.review.state}}:{}),...(typeof row.issue==='string'&&row.issue?{issue:row.issue.slice(0,3000)}:{}),
         ...(typeof row.hint==='string'&&row.hint?{hint:row.hint.slice(0,1200)}:{})};
     }

@@ -12,6 +12,7 @@ import com.qualcomm.ftccommon.FtcRobotControllerService;
 import com.qualcomm.robotcore.eventloop.opmode.OpModeManager;
 import com.qualcomm.robotcore.eventloop.opmode.OpModeManagerImpl;
 import com.qualcomm.robotcore.robot.RobotState;
+import com.qualcomm.robotcore.util.Device;
 import com.qualcomm.robotcore.util.RobotLog;
 import com.qualcomm.robotcore.util.WebHandlerManager;
 import com.qualcomm.robotcore.wifi.NetworkConnection;
@@ -54,11 +55,13 @@ import fi.iki.elonen.NanoHTTPD;
  *
  * What it does on the robot:
  *   - Joins the Wi-Fi a person typed into Torque over the USB cable. If anything goes wrong on the way, the network is taken out of
- *     Android again and the robot goes back to its own hotspot, as it was.
+ *     Android again and the robot goes back to its own hotspot. A Wi-Fi it joined before is forgotten first, even when the new one
+ *     then does not work. (A robot switched off half way can hold the new one until it is asked to join or to go back again.)
  *   - After that, each time the robot starts, the app asks for the robot's own hotspot as always. A Driver Station gets a while to
  *     find it, and while one is connected or an op mode runs the robot stays there. Otherwise it tries that Wi-Fi once. When the
  *     Wi-Fi isn't there, or is gone for half a minute, the robot goes back to its own hotspot until its next start.
- *   - It never starts a move while an op mode runs, and it moves nothing on the robot.
+ *   - It never leaves the hotspot while an op mode runs, nor a Wi-Fi that is gone while a Driver Station still runs one, and it
+ *     moves nothing on the robot.
  *   - A robot that ends up with neither network is taken back to its hotspot, for as long as that takes (see watch).
  *
  * The Wi-Fi's name is kept in FILE. The password goes to Android's own saved networks and nowhere else: never a file, a log or a reply.
@@ -99,8 +102,8 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
     // name: the Wi-Fi the robot joins by itself. trying: one Android may still hold that isn't the robot's (a first try that has not
     // ended, or one on its way out). gaveUp: why the robot stays on its own hotspot until someone asks again.
     private volatile String name, trying, gaveUp = "";
-    // kept: a Wi-Fi the hub holds from another install of the Robot Controller app. Android lets only its maker change it or take it
-    // out, so it is used as it is, or left where it is (see reach). Told to the page once; nothing is ever written down about it.
+    // kept: an older Wi-Fi that Android would not take out, because something else saved it (Android lets only the app that made a
+    // network change it). It stays where it is and is never joined. Told to the page once; nothing is ever written down about it.
     private volatile String kept;
     private volatile String step = "", problem = "";
     private volatile List<String> seen = new ArrayList<>();
@@ -119,6 +122,8 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
 
     @WebHandlerRegistrar
     public static void attachWebServer(Context context, WebHandlerManager manager) {
+        // On a phone, where a team's code can carry this file, it does nothing: only a Control Hub hosts its own hotspot.
+        if (!Device.isRevControlHub()) return;
         synchronized (TorqueWifi.class) {
             if (instance == null) {
                 // After an OnBot Java build this class is loaded anew while the helper of the build before is still at work in this
@@ -250,21 +255,29 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
     // The app asks for the robot's own hotspot at every start, as always: the hub's system restarts an app that is slow to start. Then
     // a Driver Station gets a while to find the robot, and only when nobody is using it is the saved Wi-Fi tried, once.
     private void atStart() {
-        // A hub switched off while it was on the Wi-Fi remembers "Wi-Fi on" and would begin every start there. Off, and remembered as
-        // off: a hotspot that is on stays on.
-        if (name != null || trying != null) wifiManager.setWifiEnabled(false);
-        if (name == null) {
-            if (trying != null) problem = "leftover";
+        // A hub switched off while it was on a Wi-Fi, or on its way to its first one, starts in Wi-Fi mode. Off here: a hotspot that is
+        // on stays on. (Android can still begin its next start that way, when it was asked for the hotspot from Wi-Fi mode. The way
+        // home ends that: there the Wi-Fi goes off first.)
+        wifiManager.setWifiEnabled(false);
+        if (name != null && gaveUp.isEmpty() && unfinished >= 2) { gaveUp = "unfinished"; save(); }
+        if (name == null || !gaveUp.isEmpty()) {
+            problem = name != null ? gaveUp : trying != null ? "leftover" : "";
+            // From here on watch() looks after this robot's hotspot, whatever was moved before this start. Not before the hotspot has
+            // had its time: asked for again while it is coming up, it could begin anew.
+            until(startMs, () -> hotspot() || asked());
+            touched = true;
             return;
         }
-        if (gaveUp.isEmpty() && unfinished >= 2) { gaveUp = "unfinished"; save(); }
-        if (!gaveUp.isEmpty()) { problem = gaveUp; return; }
+        touched = true;
         step("start");
         until(startMs, () -> robotUp() || asked());
         until(graceMs, () -> asked() || inUse());
-        if (asked()) return;
+        // The request decides now, and this start's own try is over: one that is then refused must not go on looking like a start.
+        if (asked()) { step("own"); return; }
         if (inUse()) { problem = "in-use"; step("own"); return; }
         join(name, null, true);
+        // Refused before anything moved: this start's try is over as well.
+        if ("start".equals(step)) step("own");
     }
 
     // Joins this Wi-Fi and stays on it, or goes back to the robot's own hotspot and says why (problem). password null: Android has it.
@@ -280,11 +293,15 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         // What a Wi-Fi password may be (8 to 63 plain characters, or 64 hex digits), looked at before anything moves. A Wi-Fi without
         // a password is never joined, and Android's Wi-Fi is never handed one it would refuse: it writes a refused one into the hub's log.
         if (password != null && !password.matches("[0-9A-Fa-f]{64}|[ -~]{8,63}")) { end(password.isEmpty() ? "needs-password" : "bad-password"); return; }
+        // First of all, so a robot whose app keeps its network connection somewhere else is left exactly as it is.
+        if (!standIn()) { end("app"); return; }
         String[] was = {name, trying, gaveUp};
         gaveUp = "";
         if (keep) unfinished++;
         // A new Wi-Fi: the one before it stops being the robot's now, whatever happens next.
         else if (name != null) { trying = name; name = null; }
+        // With none before it the new one is written, so that storage which takes no note is found out here too.
+        else if (trying == null) trying = wanted;
         // Written down before anything moves, so a try that never ends is counted at the next start and a Wi-Fi on its way out is
         // never tried again. A robot that cannot write it down stays where it is.
         if (!save()) {
@@ -292,13 +309,17 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
             trying = was[1];
             gaveUp = was[2];
             if (keep) unfinished--;
+            if (!joined) stepAside();
             end("save");
             return;
         }
+        // The new one is not in Android yet, and the file says so too: a robot switched off during the look has nothing left over. (If
+        // that cannot be written down now, the next start calls it left over, and the way back clears it.)
+        if (!keep && was[0] == null) { trying = was[1]; save(); }
         touched = true;
         String why;
         try {
-            why = !standIn() ? "app" : reach(wanted, password);
+            why = reach(wanted, password);
             if (why == null && !keep) {
                 name = wanted;
                 trying = null;
@@ -338,26 +359,34 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
 
     // Off the hotspot and onto this Wi-Fi: null once the robot has an address there, else what stopped it.
     private String reach(String wanted, String password) {
+        boolean unasked = "start".equals(step);
         step("leave");
         net = -1;
+        // Nobody asked for a start's own try: a Driver Station that came since the last look at it keeps the robot.
+        if (unasked && inUse()) return "in-use";
         // On a Control Hub (Android 7.1) turning Wi-Fi on turns the hotspot off.
         if (!wifiManager.setWifiEnabled(true)) return "switch";
         boolean off = until(switchMs, () -> wifiManager.getWifiState() == WifiManager.WIFI_STATE_ENABLED && !hotspot());
-        // The driving link is bound to the hotspot's address. It closes once the hotspot is off, when no Driver Station is sending any
-        // more, and opens again on whichever network comes next.
+        // A hotspot that never went off still carries whoever is on it: their driving link is left alone.
+        if (!off && hotspot()) return "switch";
+        // Off the Wi-Fi the robot may still be on, and seen to be off it. A new network can get the number of the one that is taken out,
+        // and Android goes on showing the old connection for a moment.
+        if (joined || password != null) {
+            final InetAddress old = address;
+            wifiManager.disconnect();
+            until(5000, () -> { WifiInfo i = wifiManager.getConnectionInfo(); return !has(old) && (i == null || i.getSupplicantState() != SupplicantState.COMPLETED); });
+        }
+        // The driving link is bound to the address the robot had. It closes only now that nothing reaches the robot there: a packet on
+        // its way in while the SDK closes it can end the app. It opens again on whichever network comes next.
         close();
         // A robot that was on a Wi-Fi counts as off it only now, with the link closed: a way home that starts before this still
         // knows that the link has to open again (see home).
         joined = false;
         address = null;
-        if (!off) return hotspot() ? "hotspot" : "switch";
+        if (!off) return "switch";
         if (password != null) {
-            // Off the Wi-Fi the robot may still be on, and seen to be off it: a new network can get the number of the one that is
-            // taken out, and Android goes on showing the old connection for a moment.
-            wifiManager.disconnect();
-            until(5000, () -> { WifiInfo i = wifiManager.getConnectionInfo(); return i == null || i.getSupplicantState() != SupplicantState.COMPLETED; });
             // One Wi-Fi at a time: what Torque saved before leaves Android first. One that Android still lists and will not give up
-            // is another install's (see kept): it stays where it is, and must not keep the robot off every other Wi-Fi.
+            // is something else's (see kept): it stays where it is, and must not keep the robot off every other Wi-Fi.
             if (!drop(trying)) {
                 if (saved(trying) < 0) return hotspot() ? "hotspot" : "kept";
                 if (!trying.equals(wanted)) kept = trying;
@@ -375,34 +404,28 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         // another of the same name for the robot to join at a start. A Control Hub is never put on one.
         if (!"password".equals(asks)) return asks;
         step("join");
-        int id;
-        boolean theirs = false;
-        if (password == null) id = saved(wanted);
-        else if (drop(wanted)) {
+        if (password != null) {
+            // "taken": Android holds a Wi-Fi of this name that it will not give up (see kept), so the password typed now cannot be put
+            // in. It is not joined as it is: whoever saved it could have an access point of that name, and the robot would be theirs.
+            if (!drop(wanted)) return hotspot() ? "hotspot" : wifiManager.getConfiguredNetworks() == null ? "switch" : saved(wanted) >= 0 ? "taken" : "store";
             // Written down before Android gets it, so a network Torque put there is never left behind unknown.
             trying = wanted;
             if (!save()) return "save";
-            id = store(wanted, password);
-        } else {
-            // Android holds a Wi-Fi of this name and will not give it up (see kept), so the password typed now cannot be put in.
-            // It is joined with the password saved then. "taken": that one no longer works, and nothing can change it.
-            id = saved(wanted);
-            theirs = id >= 0;
         }
+        int id = password == null ? saved(wanted) : store(wanted, password);
         if (id < 0) return hotspot() ? "hotspot" : wifiManager.getConfiguredNetworks() == null ? "switch" : password == null ? "forgotten" : "store";
         net = id;
         wifiManager.enableNetwork(id, true);
         wifiManager.reconnect();
         String why = associate(wanted, id);
-        if (why != null) return theirs && !"hotspot".equals(why) ? "taken" : why;
+        if (why != null) return why;
         step("address");
         // Its address, and on the hub's own interface too: the driving link opens on it the moment the robot counts as joined.
         if (!until(addressMs, () -> has(addressOn(wanted)))) return hotspot() ? "hotspot" : "no-address";
         address = addressOn(wanted);
         if (address == null) return "no-address";
-        if (theirs) kept = wanted;
         // Android keeps a new network through a restart of the hub only once it is asked to.
-        else if (!wifiManager.saveConfiguration() && password != null) return "store";
+        if (!wifiManager.saveConfiguration() && password != null) return "store";
         return null;
     }
 
@@ -503,7 +526,8 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         note(back ? "own hotspot on" : "own hotspot did not come back");
         // A hotspot that didn't come back does after the robot is switched off and on, so the next start leaves it alone. Until then
         // watch() goes on asking for it.
-        if (!back) gaveUp = "stuck";
+        // (Not when a request ended the wait: nothing failed then.)
+        if (!back && !(guarding && asked())) gaveUp = "stuck";
         unfinished = 0;
         save();
         if (back && shut) open(5000);
@@ -525,14 +549,17 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         if (trying == null) trying = both[0];
         gaveUp = "";
         save();
-        boolean gone = true;
+        boolean gone = true, app = true;
         try {
             if (trying != null) {
-                // Android gives up a saved network only while its Wi-Fi is on.
-                if (!joined && standIn() && wifiManager.setWifiEnabled(true)) {
+                // Android gives up a saved network only while its Wi-Fi is on. An app that keeps its network connection somewhere else
+                // is left as it is, and the network stays in Android: "app".
+                app = joined || standIn();
+                if (!joined && app && wifiManager.setWifiEnabled(true)) {
                     step("leave");
-                    until(switchMs, () -> wifiManager.getWifiState() == WifiManager.WIFI_STATE_ENABLED);
-                    close();
+                    until(switchMs, () -> wifiManager.getWifiState() == WifiManager.WIFI_STATE_ENABLED && !hotspot());
+                    // As in reach: a hotspot that never went off keeps its driving link.
+                    if (!hotspot()) close();
                 }
                 // One that Android will not give up stays written down, and the page says so.
                 String left = null;
@@ -546,7 +573,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
             gone = false;
         }
         boolean back = home();
-        end(!back ? "stuck" : !gone ? "kept" : save() ? "" : "save");
+        end(!back ? "stuck" : !gone ? app ? "kept" : "app" : save() ? "" : "save");
     }
 
     // Between jobs, about once a second.
@@ -585,12 +612,12 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         // On the Wi-Fi: something else can turn the robot's own hotspot on (the robot's Wi-Fi settings, or the hub's button).
         if (hotspot()) {
             note("own hotspot turned on by something else");
-            joined = false;
-            address = null;
-            net = -1;
             // Remembered as off: it leaves the hotspot alone.
             wifiManager.setWifiEnabled(false);
             stepAside();
+            joined = false;
+            address = null;
+            net = -1;
             open(5000);
             problem = "hotspot";
             step("own");
@@ -623,7 +650,6 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
     }
 
     private int store(String wanted, String password) {
-        if (!drop(wanted)) return -1;
         android.net.wifi.WifiConfiguration c = new android.net.wifi.WifiConfiguration();
         c.SSID = quoted(wanted);
         c.allowedKeyManagement.set(android.net.wifi.WifiConfiguration.KeyMgmt.WPA_PSK);

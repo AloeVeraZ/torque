@@ -69,6 +69,7 @@ function render(){
     :s.robotState==='EMERGENCY_STOP'?'EMERGENCY STOP':own&&state!=='stopped'?OWN_WORDS[own]:state==='running'?`Running ${name}`:state==='init'?`Initialized ${name}`:info.carried||'Robot is stopped';
   // Live regions announce changes, not every heartbeat/telemetry packet.
   if($('#status-line').textContent!==statusText)$('#status-line').textContent=statusText;
+  $('#carried-note').hidden=!info.ended;if($('#carried-text').textContent!==(info.ended||''))$('#carried-text').textContent=info.ended||'';
   const sys=$('#system-message'),message=s.systemError||s.systemWarning||'';sys.hidden=!message;if($('#system-text').textContent!==message)$('#system-text').textContent=message;sys.className='system notice '+(s.systemError?'error bad':'warning warn');
   // An out-of-date Robot Controller is fixed from here: one button installs the current app over the cable.
   const act=$('#system-action'),rcOld=/Robot Controller (app )?is obsolete|apps are obsolete|update the Robot Controller/i.test(message)&&!!host.updateRobotController;act.hidden=!rcOld;if(rcOld&&!act.disabled)act.textContent='Update Robot Controller';
@@ -111,8 +112,9 @@ function rcDialog({needsFile,to,message,url,note,problem}){const d=$('#rc-dialog
   said.hidden=!(problem||note);said.className='notice '+(problem?'bad':'warn');said.textContent=problem||note||'';
   $('#rc-file').hidden=!needsFile;$('#rc-cancel').hidden=!needsFile;ok.textContent=needsFile?'Choose the downloaded file':'OK';
   if(needsFile){$('#rc-text').textContent=message;$('#rc-link').href=url;}
-  return new Promise(done=>{input.value='';input.onchange=()=>{const f=input.files[0];if(f){d.onclose=null;d.close();done(f);}};
-    ok.onclick=()=>needsFile?input.click():d.close();$('#rc-cancel').onclick=()=>d.close();d.onclose=()=>done(null);if(!d.open)d.showModal();});}
+  // Answered only from the close event: Chrome sends it a frame late, so one left unanswered would cancel the dialog opened next.
+  return new Promise(done=>{let file=null;input.value='';input.onchange=()=>{file=input.files[0]||null;if(file)d.close();};
+    ok.onclick=()=>needsFile?input.click():d.close();$('#rc-cancel').onclick=()=>d.close();d.onclose=()=>done(file);if(!d.open)d.showModal();});}
 function confirmDialog(title,text,ok){const d=$('#ds-dialog'),cancel=$('#dialog-cancel'),okb=$('#dialog-ok');$('#dialog-title').textContent=title;$('#dialog-text').textContent=text;okb.textContent=ok;cancel.hidden=false;
   return new Promise(done=>{const end=v=>{cancel.hidden=true;okb.textContent='OK';okb.onclick=()=>d.close();cancel.onclick=null;d.onclose=null;if(d.open)d.close();done(v);};okb.onclick=()=>end(true);cancel.onclick=()=>end(false);d.onclose=()=>end(false);d.showModal();});}
 function renderBattery(){
@@ -426,8 +428,11 @@ async function boot(){
   host.onRobotName?.(n=>{robotNetwork=String(n||'');$('#ds-name').textContent=dsName();queueRender();});host.onLinkNote?.(n=>{linkNote=String(n||'');queueRender();});
   host.onActive?.(on=>{inputsOn=on;shown=on;pollGamepads();if(!on)game?.pause();renderGame(session.state.connection==='connected');});
   session.on('state',queueRender);
-  // Drive went on over Wi-Fi by itself (web/unplug.js): said until an op mode is next initialized.
-  session.on('state',s=>{if(s.activeOpMode!==STOP)info.carried='';});
+  // Drive went on over Wi-Fi by itself (web/unplug.js): the status line and the notice say so until an op mode is next initialized,
+  // or this connection drops. The notice has its own Close too.
+  let carriedUp=false;
+  session.on('state',s=>{const up=s.connection==='connected';if(s.activeOpMode!==STOP&&!torqueOwn(s.activeOpMode)||carriedUp&&!up)info.carried=info.ended='';carriedUp||=up;});
+  $('#carried-close').onclick=()=>{info.ended='';queueRender();};
   window.DeckDsPages.init({session,host,toast,prefs,savePrefs,dsName,restart:restartRobot});
   // Setup's Configure Robot button opens the same page as this Driver Hub's three-dot menu.
   host.onOpen?.(page=>{if(page==='configure')window.DeckDsPages.configure();});if(info.open==='configure')window.DeckDsPages.configure();
