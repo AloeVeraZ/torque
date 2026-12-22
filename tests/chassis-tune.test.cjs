@@ -649,12 +649,14 @@ test('drive reference uses one bounded hub pulse and rejects interruption before
   // out-of-order: one frame a little older than the last arrives late (skipped, the run goes on); restarted: time jumps far back.
   // stale-older-imu: every reading stops, the IMU's a little older than its frame, as on a robot: the link is named, not the IMU.
   // paused: with nothing moving, readings stop for 0.8 s just before the pulse (Wi-Fi, or a check being saved): it waits for them.
-  for(const scenario of ['complete','late','out-of-order','paused','stale','stale-older-imu','replayed','restarted','disconnected','cancelled','current-cut','old-hub']){
+  // paused-after: the same 0.8 s just after it, while the robot settles.
+  for(const scenario of ['complete','late','out-of-order','paused','stale','stale-older-imu','paused-after','replayed','restarted','disconnected','cancelled','current-cut','old-hub']){
     const sent=[],encoder=[0,0,0,0];
     let listener=null,pulse=null,linked=true,frameTime=0;
     const values=()=>({...Object.fromEntries(NAMES.map((n,i)=>[`m:${n}:pos`,encoder[i]])),'i:imu:yaw':0,'i:imu:age':scenario==='stale-older-imu'?100:0});
     const clock=clockOf(dt=>{
       frameTime+=dt;
+      if(scenario==='paused-after'&&pulse?.done&&clock.now()-(pulse.doneAt??=clock.now())>.05&&clock.now()-pulse.doneAt<.85)return;
       if(scenario==='paused'&&!pulse&&Math.abs(clock.now()-I.LIMITS.stillS)<.4)return;
       if(pulse&&clock.now()-pulse.at<=.1)pulse.frameStamp=frameTime*1000;
       if(pulse&&clock.now()-pulse.at>.1){
@@ -683,7 +685,7 @@ test('drive reference uses one bounded hub pulse and rejects interruption before
       names:NAMES,imuName:'imu',imuKind:'hub',pulseMax:scenario==='old-hub'?.85:1,yaw:I.yawReader('hub','imu')});
     const r=await run.sample([1,1,1,1],.5,scenario==='old-hub'?.9:.25);
     if(scenario==='old-hub'){assert.equal(r.ok,false);assert.match(r.text,/current Torque Debug/);assert.ok(sent.every(s=>s==='X'));continue;}
-    assert.equal(r.ok,['complete','late','out-of-order','paused'].includes(scenario),scenario+': '+r.text);
+    assert.equal(r.ok,['complete','late','out-of-order','paused','paused-after'].includes(scenario),scenario+': '+r.text);
     assert.equal(sent.filter(s=>s.startsWith('A\t')).length,1);
     assert.match(sent[0],/^A\t\d+\t500\timu:imu\tlf\t0\.250/);
     assert.ok(sent.slice(1).every(s=>s==='X'));

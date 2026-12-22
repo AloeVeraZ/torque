@@ -507,8 +507,9 @@
       const port=o.portOf?.(name);
       return `Stopped: the hub cut power to ${name}${port?' ('+port+')':''} at its current limit. Switch off drive power and turn the wheel by hand to feel for binding.`;
     }
-    // With no motor powered, over Wi-Fi a reading can come a few tenths of a second late, and saving a check holds the page a
-    // moment: wait for a fresh reading, and a fresh IMU reading, at most LIMITS.replyS, before anything judges or moves.
+    // With no motor powered (before a pulse, while the robot settles after one, after an answer), over Wi-Fi a reading can
+    // come a few tenths of a second late, and saving a check holds the page a moment: wait for a
+    // fresh reading, and a fresh IMU reading, at most LIMITS.replyS, before anything judges or moves.
     async function freshReadings(){const until=now()+LIMITS.replyS;
       while(!o.sim&&frameAt!==null&&(now()-frameAt>LIMITS.capS||look()===null)&&now()<until&&!stopPressed&&link.running())await clock.wait(20);}
     const QUIET='Stopped: live readings from Torque Debug stopped. Check that Setup → Connect shows the robot connected, then run this check again.';
@@ -642,7 +643,7 @@
       r.hasAccelMount=rest.length>0&&rest.every(s=>finite(s.forward)&&finite(s.right)&&finite(s.up));
       r.turnSign=absoluteTurnSign(rest);
       log.push({pattern:keyOf(pattern),power:Array.isArray(power)?power.map(x=>+x.toFixed(2)):power,dYaw:+r.dYaw.toFixed(2),...(climb?{moved}:{})});return r;}
-    async function settle(s=LIMITS.settleS){const until=now()+s;do{look();const w=why(null,0);if(w)throw end(w);if(now()>=until)break;await clock.wait(50);}while(true);}
+    async function settle(s=LIMITS.settleS){const until=now()+s;do{await freshReadings();look();const w=why(null,0);if(w)throw end(w);if(now()>=until)break;await clock.wait(50);}while(true);}
     let still=null;
     // Back to the start heading: short pulses of whichever measured pattern turns the other way, at the power it was measured
     // at, sized by how much it turned. turners: [{pattern, dYaw, power, ran}] seen so far.
@@ -810,11 +811,11 @@
       const measuredFault=(text,faults=[],extra={})=>fail(text,faults,{...(activeCheck==='wheel-map'?{retryPhase:'corners'}:activeCheck==='directions'?{retryPhase:'hub'}:{}),...extra,recoverable:true});
       const limited=()=>{enter('results');say('');return {ok:true,general:true,phases,log,evidence:evidence(),...(health||{}),...(wheelMap?{wheelMap,names:names.slice(),roles:Object.fromEntries(SLOTS.map((s,i)=>[s.key,names[i]]))}:{})};};
       // A question for the person, from the run's buttons: what they saw. Stop, or leaving the page, ends the run.
-      const asked=async(q,choices)=>{const a=choices?await o.choose?.(q,choices):await o.ask?.(q);t0=now();look();const w=why(null,0);if(w)throw end(w);if(a==='stop'||a===undefined)throw end('Stopped.');return a;};
+      const asked=async(q,choices)=>{const a=choices?await o.choose?.(q,choices):await o.ask?.(q);t0=now();await freshReadings();look();const w=why(null,0);if(w)throw end(w);if(a==='stop'||a===undefined)throw end('Stopped.');return a;};
       const watchMove=async kind=>{
         if(!o.beforeObservation)return;
         if(!await o.beforeObservation(kind))throw end(why(null,0)||(canceled()?'Stopped.':'Stopped before the robot moved, because Torque did not get your OK. Run it again when you are ready.'));
-        t0=now();look();const problem=why(null,0);if(problem)throw end(problem);
+        t0=now();await freshReadings();look();const problem=why(null,0);if(problem)throw end(problem);
       };
       // A motor as the screen names it while it moves: its configuration name and port, never a wheel Setup may have wrong.
       const label=i=>SLOTS[i].label,motor=n=>{const port=o.portOf?.(n);return port?`${n} (${port})`:n;},motorFault=(name,fault,check)=>({part:name,kind:'motor',fault,check});
@@ -1045,10 +1046,10 @@
         if(!o.retryDirections){
           if(!o.automaticOnly||autoRetries>=AUTO_RETRIES)return false;
           autoRetries++;say(`${message} Torque is checking again (${autoRetries} of ${AUTO_RETRIES}).`);
-          t0=now();look();const problem=why(null,0);if(problem)throw end(problem);
+          t0=now();await freshReadings();look();const problem=why(null,0);if(problem)throw end(problem);
           return true;
         }
-        const again=await o.retryDirections(message);t0=now();look();
+        const again=await o.retryDirections(message);t0=now();await freshReadings();look();
         const problem=why(null,0);if(problem)throw end(problem);
         return again===true;
       }
@@ -1357,7 +1358,7 @@
         else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
         await trim(turners2);
         // After sample moves that failed, what landed is only a reading: nothing of it is saved, so no words say it was kept.
-        if(movesIssue&&turnRes){turnMissed=turnRes.issue?.replace(/,? so (?:Torque stopped there and |Torque tried lower powers and |Torque )?(?:kept \d+%|no power was kept|checked \d+% again and kept it)\.$/,'.')||'';
+        if(movesIssue&&turnRes){turnMissed=turnRes.issue?.replace(/,? so (?:Torque stopped there and |Torque tried lower powers and |Torque )?(?:kept \d+%|no power was kept|checked \d+% again and kept it)\.(?=$| \d+% had landed)/,'.')||'';
           turnRes={...turnRes,unsaved:true,issue:[turnMissed,turnRes.best?`${pct(turnRes.best.power)} landed.`:'No power landed.','Nothing is saved until the sample moves pass and Run All is pressed again.'].filter(Boolean).join(' ')};}
         // A tuning that stopped short of 100% (issue: where, and what it kept) keeps its power, and the check says so: incomplete.
         await finish(!movesIssue&&turnRes?.best&&!turnRes.issue&&(!turnRes.relative||turnRes.relative.turns.length===2&&turnRes.relative.turns.every(t=>t.settled))?'completed':'incomplete',{turn:turnRes,...(movesIssue?{issue:turnRes?.issue}:{})});
