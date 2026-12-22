@@ -11,13 +11,13 @@ const debugTest=(name,fn)=>test(name,{skip:fs.existsSync(path.join(deps,'esbuild
 const tick=()=>new Promise(r=>setTimeout(r,0));
 
 // A fake robot behind web/own.js, and web/runtime.js's over/hold/page/storage, recording what the module does.
-async function setup({kind='usb',page='calibrate',built=true,gate=null,servoRunning}={}){
+async function setup({kind='usb',page='calibrate',built=true,unbuilt=false,gate=null,servoRunning}={}){
   const {debugActions}=new Function(await bundle()+';return dbg;')();
   const log=[],events=[],stages=[],store={},sessions=[],kept=[];let holds=0,guard=null;
   const c={kind,host:kind==='usb'?'usb':'192.168.43.1',serial:kind==='usb'?'HUB1':undefined,...(kind==='usb'?{shell:async()=>''}:{})};
   const own={DEBUG_FILE:'TorqueDebug.java',RETIRED_FILES:['old'],debugName:()=>'Torque_2026-12-18_Debug',debugSource:()=>'source',buildProblem:e=>'problem: '+e,
-    debugCurrent:async()=>({current:true,opMode:'Torque_2026-12-18_Debug'}),debugIdle:async()=>{log.push('idle');return true;},usbCrashes:async()=>['before'],
-    send:async(_c,files,options)=>{log.push(['send',Object.keys(files),options]);options.onProgress('building','TorqueDebug.java');options.backup('Team.java','old text');if(gate)await gate;return built?{built:true}:{built:false,errors:['x']};},
+    debugCurrent:async()=>({current:true,opMode:'Torque_2026-12-18_Debug'}),debugIdle:async()=>{log.push('idle');return true;},unbuilt:async()=>unbuilt,usbCrashes:async()=>['before'],
+    send:async(_c,files,options)=>{log.push(['send',Object.keys(files),options]);options.onProgress('building','TorqueDebug.java');options.backup('Team.java','old text');if(gate)await gate;return built?{built:true}:{built:false,errors:['x'],problem:'problem: x'};},
     debugGuard:(_c,options)=>{log.push(['guard',options.before]);return new Promise((ok,fail)=>{guard={ok,fail,options};});},
     runDebug(_c,options){let end;const s={options,lines:[],ended:new Promise((ok,fail)=>{end={ok,fail};}),send:line=>{s.lines.push(line);return true;},camera:on=>on,stop:why=>{s.stopped=why;end.ok(why);},abandon(){},end};sessions.push(s);return s;}};
   const hold=async task=>{holds++;try{return await task();}finally{holds--;}};
@@ -146,4 +146,13 @@ debugTest('while the Servo Test runs, an install and a start are refused with th
   await assert.rejects(m.run('debug-install',{host:'usb'}),words);await assert.rejects(m.run('debug-start',{session:'a'}),words);
   assert.deepEqual(t.log,[]);assert.equal(t.sessions.length,0);assert.ok(!m.active());
   running=false;assert.equal(await m.run('debug-start',{session:'a'}),true);assert.equal(t.sessions.length,1);
+});
+debugTest('with nobody pressing, the team’s saved and unbuilt code is not built, and a build that failed is not tried again',async()=>{
+  for(const [unbuilt,why] of [[true,/^Error: OnBot Java has saved code that is not built, .*Press Try again/],['clock',/^Error: Torque can’t tell .*Press Try again/]]){
+    const {m,log}=await setup({unbuilt});await assert.rejects(m.run('debug-install',{auto:true,noStart:true}),why);assert.ok(!log.some(l=>l[0]==='send'));
+    assert.equal((await m.run('debug-install',{auto:true})).built,true,'a press goes ahead');}
+  const {m,log}=await setup({built:false}),sends=()=>log.filter(l=>l[0]==='send').length;
+  assert.equal((await m.run('debug-install',{auto:true,noStart:true})).problem,'problem: x');
+  await assert.rejects(m.run('debug-install',{auto:true,noStart:true}),/problem: x Press Try again/);assert.equal(sends(),1);
+  await m.run('debug-install',{auto:true});assert.equal(sends(),2);
 });

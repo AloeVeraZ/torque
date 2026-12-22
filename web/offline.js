@@ -63,6 +63,8 @@ function ask(worker,failed){
 }
 async function update(){
   if(updating)return;
+  // The robot is being written (web/runtime.js): said before the new worker takes over, which would reload the other tabs for nothing.
+  const why=window.TorqueWriting?.();if(why)return void window.toast?.(why);
   if(window.TorqueTemporary){
     // A robot folder keeps the session first (web/startup.js); Not now leaves the warning as it was.
     if(window.TorqueSavePrompt&&await window.TorqueSavePrompt()!=='later')return;

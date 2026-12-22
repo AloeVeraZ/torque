@@ -8,10 +8,14 @@ const DEBUG_HOLDS=new Set(['check-start','read-usb','debug-start','debug-current
 const BUSY='Torque Debug is busy with a test in Calibrate. Wait for the test to finish, or open Drive to stop it, then try again.';
 const LEFT='Torque left this page before the robot started.';
 const CRASHED='Last time, the Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque will not put it back by itself. Press Try again to put it on once more.';
+const HOLD='so Torque has not put Torque Debug on this robot yet. Press Build in Program & Manage → OnBot Java first, because a build that fails can take your op modes off the robot. Then come back here. Press Try again to go ahead.';
+const UNBUILT='OnBot Java has saved code that is not built, '+HOLD,UNSURE='Torque can’t tell whether all your code in OnBot Java is built, '+HOLD;
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
 export function debugActions({own,over,hold,page,emit,progress,read,write,keep,servoRunning,otherWork}){
   let robotDebug=null,debugBusy=null,starting=0,guarding=null;
+  // hub -> why its last build with Torque Debug failed: every build takes the team's op modes off, so only a press builds again.
+  const failed=new Map();
   const hostOf=data=>data?.host==='usb'||data?.host==null?'usb':data.host;
   const debugStop=async(confirm=false)=>{const debug=robotDebug;if(!debug)return true;debug.stop('stopped',confirm);const over=await Promise.race([debug.ended.then(why=>why,()=>null),delay(5000).then(()=>false)]);
     // Given up on: what comes next must not be reached by a late stop of this one's. The page still hears that it ended.
@@ -26,14 +30,18 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
   // Torque Debug onto the robot and built. auto: Calibrate → Camera asked, so nothing goes on unless the robot is free and that page
   // still shows. noStart with it: nobody pressed anything, which never happens on a hub it has crashed.
   const debugInstall=data=>over(hostOf(data),data,async c=>{const usb=c.kind==='usb',nobody=data?.noStart===true,serial=usb?c.serial:null,here=()=>{if(!DEBUG_PAGES.has(page()))throw Error(LEFT);};
+    const hub=serial||c.host;if(!nobody)failed.delete(hub);else if(failed.has(hub))throw Error(failed.get(hub));
     if(data?.auto){here();if(nobody&&trips()[serial])throw Error(CRASHED);await own.debugIdle(c,{});here();}
+    // Nobody pressed: the team's code that is saved and not built is never built for them (only the cable can tell).
+    if(nobody&&c.shell){const left=await own.unbuilt(c);if(left)throw Error(left==='clock'?UNSURE:UNBUILT);here();}
     if(serial&&!nobody)trip(serial,false);
     const watch=usb&&!!c.shell,before=watch&&own.usbCrashes?await own.usbCrashes(c):undefined;
     // WRITES ON ROBOT: Torque Debug's file goes on and OnBot Java builds; Torque's old tool files go.
     // A file it replaces is kept in this browser first (keep, web/runtime.js); one that can't be kept is not written over.
     const built=await own.send(c,{[own.DEBUG_FILE]:own.debugSource()},{retired:own.RETIRED_FILES,still:()=>DEBUG_PAGES.has(page()),backup:(name,text)=>keep(c.serial||c.host,name,text),onProgress:(stage,file)=>progress({stage,file})});
     if(built.built&&watch)debugWatch(c,before,serial,data?.target);
-    return {...built,opMode:own.debugName(),...(built.built?{}:{problem:own.buildProblem(built.errors)})};});
+    if(!built.built)failed.set(hub,`The last build with Torque Debug did not work, so Torque does not build again by itself. ${built.problem} Press Try again to build it once more.`);
+    return {...built,opMode:own.debugName()};});
   // What any other robot work does first, as on the desktop: an install finishes, a session nobody claimed gives way, and one in use refuses.
   // own: the install's own turn, which waits for the install before it, not for itself.
   async function giveWay(action,own=false){

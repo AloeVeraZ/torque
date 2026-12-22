@@ -47,6 +47,8 @@ let files=[],changed=false,edit=null,working=false;
 // changed: the robot still has to restart to load its configuration. It stays so, however Configure Robot is left, until a restart
 // is sent (restarted below), and a restart is only ever sent by a press. restart: the one sent for it, which the robot may still not take.
 let restart=null;
+// The robot's configurations or its active one changed here, so Setup reads the robot again (no file: nothing for Setup to take from it).
+const told=()=>ctx.host.useConfiguration?.({name:'',xml:''});
 function restarted(c){if(changed||ctx.session.pending.includes(restart))restart=c;changed=false;}
 // The robot never took it (the link dropped as it was sent), so it is still owed. What to say about it, or '' for any other command.
 function notRestarted(c,shown){if(!c||c!==restart)return '';restart=null;changed=true;
@@ -59,7 +61,7 @@ function left(){if(changed&&(edit||onBack===leaveConfigure))ctx.host.say?.(needs
 // Runs one robot action with the page's buttons held, showing what it is doing and any error.
 async function run(doing,task){if(working)return;working=true;status(doing);for(const b of document.querySelectorAll('#ds-page button:not(#page-back)'))b.disabled=true;
   try{await task();status('');}catch(e){status(e.message,'error');}finally{working=false;for(const b of document.querySelectorAll('#ds-page button'))b.disabled=false;refreshButtons();}}
-function refreshButtons(){if(edit)return;for(const b of document.querySelectorAll('#page-body [data-needs-robot], #page-actions [data-needs-robot]'))b.disabled=!connected();
+function refreshButtons(){for(const b of document.querySelectorAll('#page-body [data-needs-robot], #page-actions [data-needs-robot]'))b.disabled=!connected();
   for(const b of document.querySelectorAll('#page-body [data-active]'))b.disabled=b.disabled||b.dataset.active==='1';}
 async function readList(){const list=JSON.parse(await ask('CMD_REQUEST_CONFIGURATIONS'));files=(Array.isArray(list)?list:[]).filter(c=>c&&typeof c.name==='string'&&c.name).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));}
 async function loadList(){edit=null;renderList();
@@ -91,13 +93,13 @@ async function newConfiguration(){
     const portals=await scanPortals();
     if(!portals.length)throw Error('The scan found no hubs. Check the hubs are powered and connected, then try again.');
     const imus=[];for(const p of portals){const parent=p.modules.find(m=>m.parent),tag=parent&&C.IMU_TAGS[parent.imu];if(tag&&p.serial==='(embedded)')imus.push({name:'imu',tag,device:'imu',port:0,bus:0,module:{portal:p.serial,address:parent.address,name:'Control Hub'}});}
-    status(`Saving “${name}”…`);await save(name,C.newConfiguration(portals,imus));await readList();changed=true;
+    status(`Saving “${name}”…`);await save(name,C.newConfiguration(portals,imus));changed=true;told();await readList();
     ctx.toast(`“${name}” is saved with ${portals.reduce((n,p)=>n+p.modules.length,0)} hub${portals.reduce((n,p)=>n+p.modules.length,0)===1?'':'s'}. Press Edit to set its ports.`,4500);});
   renderList();
 }
 // Writes xml under name (the robot makes it active), then reads it back to be sure the robot has it.
 async function save(name,xml){
-  if(xml.includes(';'))throw Error('A name in this configuration has ; & < > " or \' in it, which the robot cannot save. Take it out and save again.');if(new TextEncoder().encode(xml).length>60000)throw Error('This configuration is too large to send.');
+  xml=C.sendable(xml);if(new TextEncoder().encode(xml).length>60000)throw Error('This configuration is too large to send.');
   const want=C.parse(xml).devices,unsaved=`The robot did not save “${name}”. Check the Robot Controller app, then try again.`;
   // The robot must have taken the save itself: when the configuration being edited is the active one, its name alone says nothing,
   // and reading back the old file (which matches in names and ports) would call a save that never arrived "Saved".
@@ -108,13 +110,13 @@ async function save(name,xml){
   throw Error(`The robot saved “${name}” differently from what was sent. Open it again to check.`);
 }
 async function activate(f){await run(`Activating “${f.name}”…`,async()=>{await taken(ctx.session.command('CMD_ACTIVATE_CONFIGURATION',JSON.stringify(f),{retryMs:10000}),10000,`The robot did not make “${f.name}” active.`);
-  await until(s=>s.activeConfig?.name===f.name,10000,`The robot did not make “${f.name}” active.`);changed=true;ctx.toast(`“${f.name}” is active. The robot restarts when you leave Configure Robot.`,4000);});renderList();}
+  await until(s=>s.activeConfig?.name===f.name,10000,`The robot did not make “${f.name}” active.`);changed=true;told();ctx.toast(`“${f.name}” is active. The robot restarts when you leave Configure Robot.`,4000);});renderList();}
 async function remove(f){
   const active=ctx.session.state.activeConfig?.name===f.name;
   if(!await ask2({title:`Delete “${f.name}”?`,text:`This deletes the configuration from the robot, and you cannot undo it.${active?' It is the active configuration, so the robot has none until you activate another.':''}`,ok:'Delete'}))return;
   await run(`Deleting “${f.name}”…`,async()=>{await taken(ctx.session.command('CMD_DELETE_CONFIGURATION',JSON.stringify(f),{retryMs:10000}),10000,`The robot did not delete “${f.name}”.`);
     for(let i=0;i<10;i++){await delay(250);await readList();if(!files.some(x=>x.name===f.name))break;}
-    if(files.some(x=>x.name===f.name))throw Error(`The robot did not delete “${f.name}”.`);if(active)changed=true;ctx.toast(`Deleted “${f.name}”.`);});renderList();}
+    if(files.some(x=>x.name===f.name))throw Error(`The robot did not delete “${f.name}”.`);if(active)changed=true;told();ctx.toast(`Deleted “${f.name}”.`);});renderList();}
 
 // ---- Edit: the Driver Hub's drill-down. The configuration lists its USB devices (a Control Hub's own board is the
 // Control Hub Portal; an Expansion Hub on USB is its own portal); a portal lists its hubs (an Expansion Hub on the
@@ -148,7 +150,7 @@ async function openEditor(f){
   const {devices,hubs}=C.parse(xml),lynx=hubs.filter(h=>Number.isFinite(h.address)&&(h.tag==='LynxModule'||h.tag==='ServoHub'));
   // connected: the hubs found plugged in, null when the robot could not be asked.
   const onHubs=devices.filter(d=>d.module),match=C.matchHubs(lynx,scan,onHubs);
-  edit={file:f,xml,hubs:match.hubs,portals:[...new Set(match.hubs.map(h=>h.portal))],view:[],dirty:match.added.length+match.fixed.length>0,connected:scan?match.connected:null,devices:onHubs.map(d=>({...d,...(notes[d.name]||{}),family:familyOf(d.tag)})),other:devices.filter(d=>!d.module)};
+  edit={file:f,xml,hubs:match.hubs,portals:[...new Set(match.hubs.map(h=>h.portal))],view:[],dirty:match.added.length+match.fixed.length>0,connected:scan?match.connected:null,devices:onHubs.map(d=>({...d,...(notes[d.name]||{}),family:d.bus!==undefined?'i2c':familyOf(d.tag)})),other:devices.filter(d=>!d.module)};
   const said=[...(match.added.length?[`Found ${match.added.join(', ')} plugged in and added it.`]:[]),...(match.fixed.length?[`Corrected ${match.fixed.join(', ')} to what the robot reports.`]:[]),...match.wrong.map(w=>`The robot says ${w.name} is a ${w.is}. Move its devices to another hub, then open this configuration again and Torque corrects it.`)];
   if(said.length)ctx.toast(`${said.join(' ')}${edit.dirty?' Press Save to keep this.':''}`,6000);
   $('#page-back').onclick=()=>editBack();renderEditor();
@@ -270,7 +272,7 @@ async function saveEdit(){
     xml=C.withNotes(C.rebuild(e.xml,[...e.devices.filter(d=>d.family!=='i2c'),...out].map(({name,tag,port,bus,module})=>({name,tag,port,...(bus!==undefined?{bus}:{}),module})),e.hubs),notesFrom(e.devices));
   }catch(err){status(err.message,'error');return;}
   let ok=false;await run(`Saving “${e.file.name}”…`,async()=>{await save(e.file.name,xml);await keepNotes(e.file.name,notesFrom(e.devices));ok=true;});
-  if(ok){ctx.host.useConfiguration?.({name:e.file.name,xml});changed=true;e.dirty=false;ctx.toast(`Saved “${e.file.name}” as the active configuration. The robot restarts when you leave Configure Robot.`,4500);edit=null;$('#page-back').onclick=()=>{if(onBack)onBack();else close();};await loadList();}
+  if(ok){ctx.host.useConfiguration?.({name:e.file.name,xml});told();changed=true;e.dirty=false;ctx.toast(`Saved “${e.file.name}” as the active configuration. The robot restarts when you leave Configure Robot.`,4500);edit=null;$('#page-back').onclick=()=>{if(onBack)onBack();else close();};await loadList();}
 }
 
 // ---- Pinout: a configuration as a wiring diagram (pinout.js), with the product photos of what is in it, to read here
@@ -281,7 +283,7 @@ async function robotName(){try{const r=JSON.parse(await ask('CMD_REQUEST_INSPECT
   try{const i=await ctx.host.info?.();if(i?.name)return String(i.name);}catch{}const n=ctx.dsName();return /-DS$/.test(n)?n.replace(/-DS$/,'-RC'):'';}
 async function pinoutOf(f){
   let xml='',notes={};await run(`Reading “${f.name}”…`,async()=>{xml=await ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(f));C.parse(xml);notes=await notesFor(f.name,xml);});if(!xml)return;
-  const {devices,hubs}=C.parse(xml);await showPinout(f.name,{hubs,devices:devices.filter(d=>d.module).map(d=>({...d,family:familyOf(d.tag)})),other:devices.filter(d=>!d.module),notes});}
+  const {devices,hubs}=C.parse(xml);await showPinout(f.name,{hubs,devices:devices.filter(d=>d.module).map(d=>({...d,family:d.bus!==undefined?'i2c':familyOf(d.tag)})),other:devices.filter(d=>!d.module),notes});}
 let pin=null,pinBusy=false;
 async function showPinout(name,config,{unsaved=false}={}){
   if(pinBusy)return;pinBusy=true;
@@ -433,7 +435,11 @@ async function readReport(kind,quiet=false,choose=false){
     {label:'Allowed at events',value:'No',mark:'bad',fix:'At inspection and in matches, the Driver Station must be an Android device running the FTC Driver Station app, such as a REV Driver Hub (rule R901).'+(H.chooseDriverHub?'':' To inspect your Driver Hub here, plug it into this computer with a USB cable.')}],
     {first,note:hub?.error?`Could not look for a Driver Hub: ${hub.error}`:H.chooseDriverHub?'':'No Driver Hub is plugged into this computer.'});
 }
-window.DeckDsPages={init(c){ctx=c;ctx.session.on('state',()=>{if(!$('#ds-page').hidden&&!edit&&!working)refreshButtons();});},configure:()=>void configure(),settings,inspect,left,restarted,notRestarted,
+// For the page around this one (web/station.js), which may put another Driver Station in this one's place (web/unplug.js): whether that would
+// lose changes nobody saved, and what to say about a restart still owed, which the new one is told of as owed.
+window.deckUnsaved=()=>!!edit?.dirty;
+window.deckRestartOwed=shown=>changed?needsRestart(`${shown?'Choose':'Open Drive, then choose'} Restart Robot in the three-dot menu.`):'';
+window.DeckDsPages={init(c){ctx=c;changed=!!c.owed;ctx.session.on('state',()=>{if(!$('#ds-page').hidden&&!working)refreshButtons();});},configure:()=>void configure(),settings,inspect,left,restarted,notRestarted,
   open:()=>!$('#ds-page').hidden,back:()=>{if(closeMenu()||$('#page-ask').open)return;$('#page-back').click();},
   // Escape: out of what is open, keeping what was done. In Configure Robot it goes up a level with the changes kept, and at the
   // top of a changed configuration it saves it (as Save does, names checked first) instead of asking to discard. A name being

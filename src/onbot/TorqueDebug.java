@@ -95,7 +95,7 @@ import java.util.regex.Pattern;
 public class TorqueDebug extends LinearOpMode {
     public static final int PORT = 20886;
     static final long WATCHDOG_MS = 300, FRAME_MS = 20;
-    /** A motor drawing more than this for STALL_MS is cut until it is commanded again (a 312 RPM goBILDA stalls at 9.2 A). */
+    /** A motor drawing more than this for STALL_MS is cut until it is let go (power 0) and commanded again (a 312 RPM goBILDA stalls at 9.2 A). */
     static final double STALL_AMPS = 7.0;
     static final long STALL_MS = 400;
     /** How the SDK describes where an I2C device is: "...; module 173; bus 1; addr7=0x29". */
@@ -414,7 +414,13 @@ public class TorqueDebug extends LinearOpMode {
             switch (f[0]) {
                 case "P": break;
                 case "A": startChassisPulse(f, owner); break;
-                case "M": { int i = motorNames.indexOf(f[1]); if (i >= 0) { TorqueDebugTurn t = turnRunning(); if (t != null) for (int j : t.motors) if (j == i) { t.stop(); releaseTurn(t); } endLoop(false, i); motorPower[i] = clamp(Double.parseDouble(f[2]), -1, 1); motorAt[i] = System.currentTimeMillis(); motorCut[i] = false; motorOverSince[i] = 0; } break; }
+                case "M": { int i = motorNames.indexOf(f[1]); if (i >= 0) {
+                    boolean letGo = motorPower[i] == 0;
+                    TorqueDebugTurn t = turnRunning(); if (t != null) for (int j : t.motors) if (j == i) { t.stop(); releaseTurn(t); }
+                    endLoop(false, i); motorPower[i] = clamp(Double.parseDouble(f[2]), -1, 1); motorAt[i] = System.currentTimeMillis();
+                    // Torque sends a held power again every 100 ms or so: only a motor let go (M 0, X, the watchdog) starts the stall count again, or runs again after a cut.
+                    if (letGo || motorPower[i] == 0) { motorCut[i] = false; motorOverSince[i] = 0; }
+                } break; }
                 case "B": startBurst(f); break;
                 case "C": { int i = crNames.indexOf(f[1]); if (i >= 0) { keepRail(crservos.get(i)); endLoop(true, i); endBurst(i); crPower[i] = clamp(Double.parseDouble(f[2]), -1, 1); crAt[i] = System.currentTimeMillis(); crTold[i] = true; } break; }
                 case "S": { int i = servoNames.indexOf(f[1]); if (i >= 0) { keepRail(servos.get(i)); servoPos[i] = clamp(Double.parseDouble(f[2]), 0, 1); servoOn[i] = true; } break; }
@@ -1178,6 +1184,8 @@ public class TorqueDebug extends LinearOpMode {
     final Map<LynxModule, Integer> railPort = new HashMap<>();
     final List<LynxModule> railOn = new ArrayList<>();
     void keepServoPower() {
+        // Only an analog encoder needs it. "Empty" is only what the configuration says: a servo plugged in there would jump to its middle.
+        if (analogs.isEmpty()) return;
         Map<LynxModule, boolean[]> used = new HashMap<>();
         List<HardwareDevice> all = new ArrayList<>(servos); all.addAll(crservos);
         for (HardwareDevice d : all) {
@@ -1245,6 +1253,10 @@ public class TorqueDebug extends LinearOpMode {
         }
         list(b, "motorPorts", motorPorts);
         b.append(",\"railKept\":").append(railKept.size()).append(",\"servoHubs\":").append(servoHubs());
+        // Which port gets that pulse, so Setup → Debug can say it before a servo is moved.
+        List<String> railPorts = new ArrayList<>();
+        for (Map.Entry<LynxModule, Integer> e : railPort.entrySet()) railPorts.add(e.getKey().getModuleAddress() + ":" + e.getValue());
+        list(b, "railPorts", railPorts);
         list(b, "motors", motorNames); list(b, "servos", servoNames); list(b, "crservos", crNames); list(b, "digital", digitalNames); list(b, "touch", touchNames); list(b, "cameras", webcamNames);
         b.append(",\"lights\":[");
         for (int i = 0; i < lights.size(); i++) { if (i > 0) b.append(','); b.append("{\"n\":").append(str(lightNames.get(i))).append(",\"k\":").append(str(lights.get(i) instanceof LED ? "led" : lights.get(i) instanceof RevBlinkinLedDriver ? "blinkin" : "stick")).append('}'); }

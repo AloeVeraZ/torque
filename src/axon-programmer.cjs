@@ -355,7 +355,8 @@ class AxonService{
     if(bad.length)return {ok:false,message:`The servo did not keep the new values (${bad.length} of ${diff.length} bytes differ, first at byte ${bad[0]}).`,confirmed};
     return {ok:true,message:'Written, read back and confirmed.',confirmed};});}
   defaults(){return this.job('defaults','Restoring factory settings...',async p=>{const ok=await p.factoryDefault();this.say(ok?'Factory settings restored.':'The servo refused the factory reset.',ok?'good':'bad');
-    if(ok){await delay(200);const s=await this.liveServo(p);this.servo=s;if(S.servoEditable(s)){this.readAttempts=0;await this.readNow(s);}}return {ok};});}
+    // read: whether the servo gave its settings back. The ones read before the reset are not its settings any more, so they go.
+    let read=false;if(ok){this.block=null;await delay(200);const s=await this.liveServo(p);this.servo=s;if(S.servoEditable(s)){this.readAttempts=0;read=await this.readNow(s);}}return {ok,read};});}
   closeRivals(){this.rivalsAt=0;return this.transport.closeRivals?.();}
 
   // ---- Test: Torque drives the servo through the V2 programmer's pulse, and records the pulse it sent with the voltage and current the

@@ -65,7 +65,7 @@ function hub(){
 
 (async()=>{
   const server=serve(process.argv[2]||process.env.TORQUE_WEB_DIR||undefined,0);await new Promise(r=>server.once('listening',r));
-  const url='http://127.0.0.1:'+server.address().port+'/torque/',h=hub(),heard=[],air=new SimController({send:b=>heard.push(b)}).start();let browser,page,noLink=false;
+  const url='http://127.0.0.1:'+server.address().port+'/torque/',h=hub(),heard=[],air=new SimController({send:b=>heard.push(b)}).start();let browser,page,noLink=false,near=false;
   try{
     browser=await chromium.launch({channel:'chrome',env:env(),headless:true,args:['--enable-unsafe-swiftshader','--disable-features=LocalNetworkAccessChecks']});
     const ctx=await browser.newContext({viewport:{width:1280,height:800}});await isolate(ctx,url);
@@ -77,6 +77,7 @@ function hub(){
       for(let i=0;i+2<=body.length;){const n=body.readUInt16BE(i);air.receive(Uint8Array.from(body.subarray(i+2,i+2+n)));i+=2+n;}
       await new Promise(ok=>setTimeout(ok,100));
       await r.fulfill({status:200,headers,body:Buffer.concat(heard.splice(0).map(b=>Buffer.from([b.length>>8,b.length&255,...b])))}).catch(()=>{});});
+    await ctx.route(`http://${AT}:8080/**`,r=>near?r.fulfill({status:200,headers:{'access-control-allow-origin':'*'},body:'{"torque":4}'}):r.abort());
     await ctx.exposeFunction('hubDo',(what,...a)=>h[what](...a));
     await ctx.exposeFunction('hubHears',bytes=>h.sim.receive(Uint8Array.from(bytes)));
     await ctx.addInitScript(()=>{
@@ -178,6 +179,9 @@ function hub(){
     await page.waitForFunction(()=>document.activeElement?.id==='hub-wifi-password');
 
     await tried(failed('not-found',['Lab 2','A very long Wi-Fi name, 32 bytes']),'The robot sees: Lab 2, A very long Wi-Fi name, 32 bytes.','not-found');
+    // An iPhone's hotspot has a curly apostrophe, which nobody types: the robot's own spelling goes in the field.
+    h.moves.push(failed('not-found',['Lab 2','Sam’s iPhone']));await page.fill('#hub-wifi-name',"Sam's iPhone");await page.fill('#hub-wifi-password',PASS);await page.press('#hub-wifi-password','Enter');
+    await says('The robot sees Sam’s iPhone, spelled a little differently from what you typed. Torque put that name in the field.');assert.equal(await page.inputValue('#hub-wifi-name'),'Sam’s iPhone');await shot('near-name');
     await tried(failed('open'),'has no password. The robot is not put on such a Wi-Fi','open');
     await tried(failed('taken'),'that something other than this Robot Controller app saved, and Android will not let Torque change it, so your password could not be put in.');
     await tried([...failed('no-join').slice(0,3),{...OWN,problem:'no-join',kept:'Old lab'}],'The Control Hub still holds Old lab, which something other than this Robot Controller app saved.','kept-failed');
@@ -197,6 +201,15 @@ function hub(){
     await until('on','Your Driver Hub cannot connect while the robot is on');await until('on','The address can change when the router restarts.');await until('ready','The robot is getting ready.');
     await says(`This computer can’t reach the robot at ${AT}.`);await hidden('#hub-wifi-form');await shot('on');
     h.set({ready:true});await hidden('#hub-wifi-ready');
+    // With the cable out and a look at another tab, the address, its buttons and the words stay, with the way to a second hub under them. Chrome's list closed leaves them too.
+    await page.evaluate(()=>{window.cable(false);document.dispatchEvent(new Event('visibilitychange'));});await until('plug','Plug a Control Hub in with USB-C to change its Wi-Fi.');
+    await click('#hub-wifi-choose');await page.waitForFunction(()=>window.chosen===2);await page.waitForTimeout(500);
+    for(const s of ['#hub-wifi-drive','#hub-wifi-copy','#hub-wifi-choose'])await sees(s);await until('on',AT);await says(`This computer can’t reach the robot at ${AT}.`);await shot('on-unplugged');
+    assert.ok(await page.evaluate(()=>document.querySelector('#hub-wifi-on').getBoundingClientRect().bottom<=document.querySelector('#hub-wifi-plug').getBoundingClientRect().top));
+    // Blocked in Chrome, that is what is said; once the robot answers the words go by themselves.
+    await page.evaluate(()=>{const ask=navigator.permissions.query.bind(navigator.permissions);navigator.permissions.query=async d=>/local-network/.test(d.name)?{state:window.lan||'granted'}:ask(d);window.lan='denied';});
+    await says('Your browser is blocking Torque from devices on this network.');await page.evaluate(()=>{window.lan='granted';});await says(`This computer can’t reach the robot at ${AT}.`);
+    near=true;await until('reach','This computer reaches the robot over Wi-Fi.');await hidden('#hub-wifi-notice');near=false;
     let kept=await robots();assert.deepEqual(kept.map(r=>[r.name,r.url,r.ssid,r.kind]),[[NAME,`http://${AT}:8080/`,NAME,'ftc']]);
     await click('#hub-wifi-copy');assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),AT);
 
@@ -216,6 +229,9 @@ function hub(){
     await click('#hub-wifi-other');await until('other','Cancel');await click('#hub-wifi-other');await hidden('#hub-wifi-form');await click('#hub-wifi-other');
     h.moves.push([{state:'on',step:'on',name:NAME,address:'10.0.0.10',hotspot:false,problem:'save'}]);await join();
     await says(`The robot is still on ${NAME}.`);assert.ok(!(await page.textContent('#hub-wifi-said')).includes('own Wi-Fi'));await shot('still-on');
+    // The cable out and back from another tab: whether this computer reaches the robot is asked again, and why the join failed stays.
+    await page.evaluate(()=>{window.cable(false);document.querySelector('#hub-wifi-reach').textContent='';document.dispatchEvent(new Event('visibilitychange'));});await until('reach','Checking that');
+    await page.waitForFunction(()=>!document.querySelector('#hub-wifi-reach').textContent.startsWith('Checking'));await page.waitForTimeout(500);await says(`The robot is still on ${NAME}.`);await page.evaluate(()=>localStorage.setItem('test-hub','in'));
 
     // A reload comes back to this section, with what to do before an event, and what another Wi-Fi would replace.
     h.set({kept:null});await page.reload();await page.click('#web-continue-work');await page.locator('[data-settings-section=robot-wifi][aria-pressed=true]').waitFor();
@@ -229,7 +245,7 @@ function hub(){
     await read({problem:'hotspot'});await says(`Something turned the robot’s own Wi-Fi on, so the robot is on it again. Press Join now to put it on ${NAME}.`);
     await read({problem:'lost'});await says('was gone for half a minute');await shot('saved-own');
     // A cable another tab holds stops the press, and nothing is closed.
-    await page.evaluate(()=>{window.tabHeld=true;const l=window.TorqueLeaving;window.TorqueLeaving=()=>{window.closed=true;return l();};});
+    await page.evaluate(()=>{window.tabHeld=true;const l=window.TorqueLeaving;window.TorqueLeaving=(...a)=>{window.closed=true;return l(...a);};});
     const posts=h.posts.length;await click('#hub-wifi-again');await says('Another Torque tab has the Control Hub.');
     assert.equal(h.posts.length,posts);assert.equal(await page.evaluate(()=>!!window.closed),false,'nothing is closed');await page.evaluate(()=>{window.tabHeld=false;});
     // The app restarting on the way: said, then followed while the robot tries by itself.
@@ -268,6 +284,9 @@ function hub(){
     await there(NAME);assert.deepEqual(await claims(),{OTHERHUB:mine.id});assert.equal((await robots()).length,1);
     await there('Other lab');const two=await robots(),made=(await claims()).TESTHUB;
     assert.equal(two.length,2);assert.ok(made&&made!==mine.id);assert.equal(two.find(r=>r.id===mine.id).ssid,NAME);
+    // The hub's address saved before Torque knew what is there (no kind) is that robot, not a second one.
+    await page.evaluate(async()=>{for(const r of JSON.parse(localStorage.getItem('torque-web:robots')).robots)await window.deck.remove(r.id);localStorage.setItem('torque-web:hub-wifi-robots','{}');await window.deck.save({url:'10.0.0.10',name:'',kind:'auto'});});
+    const [plain]=await robots();assert.notEqual(plain.kind,'ftc');await there(NAME);assert.deepEqual((await robots()).map(r=>[r.id,r.url,r.kind]),[[plain.id,'http://10.0.0.10:8080/','ftc']]);
 
     // One read that fails does not end the wait for a robot to be ready. One that never is ready is said.
     const getting=async()=>{await page.click('[data-settings-section=robots]');h.set({ready:false});await page.click('[data-settings-section=robot-wifi]');await until('ready','The robot is getting ready.');await until('reach','This computer reaches the robot');};

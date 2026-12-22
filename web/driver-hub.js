@@ -32,7 +32,7 @@ async function connect(device,note){
   // Tango offers its public key only when the Driver Hub knows none of this browser's keys: that is when the Driver Hub asks on its screen.
   const askOnScreen=async function*(store,next){for await(const packet of AdbPublicKeyAuthenticator(store,next)){asked=true;clearTimeout(silent);note(ALLOW);yield packet;}};
   const auth=AdbDaemonTransport.authenticate({serial:device.serial,connection,credentialStore:new AdbWebCredentialStore('Torque'),authenticators:[AdbSignatureAuthenticator,askOnScreen]});
-  const quiet=new Promise((_,no)=>{silent=setTimeout(()=>no(Error(SILENT)),5000);});
+  const quiet=new Promise((_,no)=>{silent=setTimeout(()=>no(Object.assign(Error(SILENT),{outOfStep:true})),5000);});
   try{return new Adb(await within(Promise.race([auth,quiet]),65000,REFUSED));}
   catch(e){auth.then(t=>t.close(),()=>{});throw asked?Error(REFUSED):e;}
   finally{clearTimeout(silent);}
@@ -43,8 +43,18 @@ const shell=adb=>async cmd=>{const out=(await adb.subprocess.noneProtocol.spawnW
 async function read(device,note){
   let adb;
   try{
+    try{adb=await connect(device,note);}
+    // A cable not in step (the note in web/usb.js) drops the first packet, and the Driver Hub seems dead: a USB reset clears it, and it is tried
+    // once more. Chrome can't reset a USB device on Windows: that throws, and the student is asked to replug.
+    catch(e){if(!e?.outOfStep)throw e;
+      await within(device.raw.reset(),5000,SILENT);await within(device.raw.close(),1000,'').catch(()=>{});
+      // The reset may bring it back as a new device: found again, and that one is let go below.
+      let back;for(let i=0;i<20&&!(back=(await manager.getDevices()).find(d=>d.serial===device.serial&&isDriverHub(d.raw)));i++)await new Promise(r=>setTimeout(r,250));
+      if(!back)throw e;device=back;
+      // Nobody else had it a moment ago: a claim refused now is the reset's doing.
+      adb=await connect(device,note).catch(e=>{throw e?.message===REFUSED?e:Error(SILENT);});}
     // Words still up about tapping Allow are done with.
-    adb=await connect(device,note);note(said?'Reading the Driver Hub…':'');
+    note(said?'Reading the Driver Hub…':'');
     const report=await within(R.readDriverHub(shell(adb)),20000,SILENT);
     if(!/Driver Hub/i.test(report.mdl)&&!report.dhOs)return {found:false,problem:notOne(report.mdl)};
     return {found:true,serial:device.serial,report};

@@ -190,8 +190,25 @@ test('a concurrent edit after preflight aborts the pending automatic write', asy
   await assert.rejects(simFile('export-update',{...data,text:'next'}),/Route.pp changed/);
   assert.equal(await (await handle.getFile()).text(),'editing');
 });
+test('an OnBot export asks before it replaces a changed file in the folder, and No writes nothing', async () => {
+  const {window,simFile,files} = browser(), asked = [], read = async name => (await files.get(name).getFile()).text();
+  let answer = false;
+  window.confirm = text => { asked.push(text); return answer; };
+  const data = {key:'route',format:'onbot',name:'Auto.java',text:'one',keep:true,beside:[{name:'Check.java',text:'check'}]};
+  await simFile('export-save',data);
+  await simFile('export-save',{...data,text:'two'}); // as this route left it
+  assert.equal(asked.length,0);
+  files.set('Check.java',fileHandle('Check.java','the team’s work'));
+  assert.equal(await simFile('export-save',{...data,text:'three'}),null);
+  assert.match(asked[0],/^Replace Check\.java in this folder\?/);
+  assert.deepEqual([await read('Auto.java'),await read('Check.java')],['two','the team’s work']);
+  answer = true;
+  await simFile('export-save',{...data,text:'three'});
+  assert.deepEqual([await read('Auto.java'),await read('Check.java')],['three','check']);
+});
 test('kept OnBot exports check every file before replacing the main file', async () => {
-  const {simFile,files} = browser();
+  const {window,simFile,files} = browser();
+  window.confirm = () => true;
   const data = {key:'route',format:'onbot',name:'FirstAuto.java',text:'start',keep:true,
     beside:[{name:'Check.java',text:'check'}]};
   await simFile('export-save',data);

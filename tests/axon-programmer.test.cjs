@@ -170,7 +170,9 @@ test('the service finds the programmer, powers the servo, reads it and confirms 
     assert.equal((await s.write({pwm:168})).message,'The servo already has these settings.');
     const frames=link.writeFrames;assert.match((await s.write({minpower:9})).message,/no setting.*Nothing was written/);assert.equal(link.writeFrames,frames,'a refused change writes nothing');
     link.writesIgnored=true;const bad=await s.write({pwm:100});assert.equal(bad.ok,false);assert.match(bad.message,/did not keep/);assert.equal(bad.confirmed[0].took,false);assert.equal(bad.confirmed[0].now,168,'it reports what the servo really holds');link.writesIgnored=false;
-    assert.ok((await s.defaults()).ok);assert.equal(s.state().settings.values.pwm,255);assert.ok(fs.readFileSync(path.join(dir,'usb.log'),'utf8').includes('TX 04 CB'),'every frame is logged');
+    assert.deepEqual(await s.defaults(),{ok:true,read:true});assert.equal(s.state().settings.values.pwm,255);
+    const readBlock=s.prog.readBlock;s.prog.readBlock=async()=>({block:null,error:'No answer.'});assert.deepEqual(await s.defaults(),{ok:true,read:false});assert.equal(s.state().settings,null,'the settings from before the reset are not shown as the servo’s');
+    s.prog.readBlock=readBlock;assert.equal((await s.read()).ok,true);assert.equal(s.state().settings.values.pwm,255,'Read brings them back');assert.ok(fs.readFileSync(path.join(dir,'usb.log'),'utf8').includes('TX 04 CB'),'every frame is logged');
   }finally{await s.dispose();}
 });
 

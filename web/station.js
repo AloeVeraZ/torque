@@ -37,7 +37,7 @@ export function station(env){
 
   // ---- the link: one shared Driver Station link (web/link.js), whose packets can MOVE THE ROBOT
   function attach(mine,l){
-    link=l;env.render();l.onPacket(bytes=>{if(link===l)emit('packet',bytes);});
+    link=l;mine.waiting='';env.render();l.onPacket(bytes=>{if(link===l)emit('packet',bytes);});
     l.onClose?.(()=>{if(link!==l)return;link=null;env.render();if(cur===mine)void relink(mine);});
     // Every hub on its own Wi-Fi is 192.168.43.1, so whoever answers there is asked for its name again each time.
     note('');if(mine.c.kind!=='usb')mine.hub=null;if(!mine.hub)void readHub(mine,l);
@@ -84,9 +84,9 @@ export function station(env){
   // ---- what the frame's ftcHost calls (src/ftc-preload.cjs, answered as src/main.cjs answers it)
   const open1=()=>{if(!cur)throw Error('No FTC robot is open.');};
   const api={
-    info(){open1();const open=openPage,select=env.selected?.(host()),{carried,ended}=cur;openPage=null;cur.carried=cur.ended='';wasHidden=hidden();
+    info(){open1();const open=openPage,select=env.selected?.(host()),{carried,owed}=cur,ended=[cur.ended,owed].filter(Boolean).join(' ');openPage=null;cur.carried=cur.ended=cur.owed='';wasHidden=hidden();
       return {name:cur.robot.name||cur.c.host,host:host(),address:cur.c.host,ssid:cur.name||(usb()?'':cur.robot.ssid||cur.network),controllerCount:2,
-        ...env.hardware,steamDeck:false,...(select?{select}:{}),...(open?{open}:{}),...(carried?{carried}:{}),...(ended?{ended}:{}),theme:appTheme,look,fullscreen:doc.fullscreenElement===frame,hidden:wasHidden};},
+        ...env.hardware,steamDeck:false,...(select?{select}:{}),...(open?{open}:{}),...(carried?{carried}:{}),...(ended?{ended}:{}),...(owed?{owed:true}:{}),theme:appTheme,look,fullscreen:doc.fullscreenElement===frame,hidden:wasHidden};},
     // can MOVE THE ROBOT: every Driver Station packet the page makes, gamepads and op mode commands included.
     send(bytes){if(link&&bytes&&typeof bytes.length==='number')link.send(new Uint8Array(bytes));},
     // The saved robot as it is now, so an edit made in Settings while Drive is open stays.
@@ -165,6 +165,8 @@ export function station(env){
   // while Drive shows a robot with an op mode on, whatever menu or dialog is open. Not while typing. Held on, it presses nothing after its STOP.
   let spaceStop=false;
   const busy=()=>{try{return !!frame?.contentWindow?.deckBusy?.();}catch{return false;}};
+  // Changes in Configure Robot that nobody saved, and what to say about a restart the robot still needs ('' for none): both end with the frame.
+  const unsaved=()=>{try{return !!frame?.contentWindow?.deckUnsaved?.();}catch{return false;}},owed=shown=>{try{return frame?.contentWindow?.deckRestartOwed?.(shown)||'';}catch{return '';}};
   doc.addEventListener('keydown',e=>{
     if(e.code!=='Space'||e.target?.closest?.('textarea,[contenteditable=true],input:not([type=checkbox],[type=radio],[type=range],[type=file])'))return;
     if(!e.repeat)spaceStop=false;
@@ -180,11 +182,12 @@ export function station(env){
   // ready: what has to be so before the link is joined (the runtime asks the robot first); its error shows as the link's would.
   // starting: pending while Torque starts the Robot Controller app, when a link that fails says so instead of its error.
   // carried, ended: what the status line says first and the notice under it, when Drive went on over Wi-Fi by itself (web/unplug.js),
-  // and network: the robot's network name as its hub said it over the cable, for the header.
-  async function open(c,robot,{ready,starting,carried='',ended='',network=''}={}){
+  // and network: the robot's network name as its hub said it over the cable, for the header. owed: what the station before this one said
+  // about a restart the robot still needs.
+  async function open(c,robot,{ready,starting,carried='',ended='',network='',owed=''}={}){
     if(cur||frame)await close();
     const saved=keep({...robot,kind:'ftc'},{opened:true});
-    const mine={c,robot:saved,host:c.kind==='usb'?'usb':c.host,serial:c.serial,name:'',hub:null,carried,ended,network};cur=mine;
+    const mine={c,robot:saved,host:c.kind==='usb'?'usb':c.host,serial:c.serial,name:'',hub:null,carried,ended,network,owed};cur=mine;
     set({url:saved.url||robot.url,title:saved.name||c.host,kind:'ftc',loading:true,error:'',robot:saved});
     if(ready)try{await ready();}catch(e){if(cur===mine)set({loading:false,error:e.message});return {opened:false,error:e.message};}
     if(cur!==mine)return {opened:false};
@@ -220,8 +223,8 @@ export function station(env){
     // The Driver Station link is up; false while it relinks after the robot stopped answering.
     linked:()=>!!cur&&!!link,
     // An op mode is in INIT or running, or on its way there.
-    busy,
-    // What the status line says instead of the cable's own reason while its robot is looked for over Wi-Fi ('' ends that).
+    busy,unsaved,owed,
+    // What the status line says instead of the link's own reason while its robot is looked for over Wi-Fi ('' ends that, as the link does).
     waiting(text){if(!cur)return;cur.waiting=text;if(text)note(text);},
     current:()=>cur&&{id:cur.c.id,host:cur.host,serial:cur.serial,name:cur.robot.name},
     state:()=>({...st}),

@@ -88,7 +88,8 @@ function fakeHub(){
     const link=ds().getByRole('link',{name:'Download FtcRobotController-release.apk from FIRST'});assert.equal(await link.getAttribute('href'),LINK);
     await noOverflow();await shot('file');await sizes('file');assert.deepEqual(await log(),[]);
     // The progress card, up for minutes during an install, covers no button on a laptop's screen or a phone's.
-    await ds().locator('#rc-cancel').click();
+    // Cancel ends the update a frame or more later, which hides the card: waited for, or it would hide the one shown by hand here.
+    await ds().locator('#rc-cancel').click();await (await station()).waitForFunction(()=>!document.getElementById('system-action').disabled);
     for(const [width,height] of [[1280,800],[390,844]]){await p.setViewportSize({width,height});
       const under=await ds().locator('body').evaluate(()=>{const bar=document.getElementById('progress');bar.hidden=false;document.getElementById('progress-text').textContent='Installing Robot Controller 13.0…';
         const a=bar.getBoundingClientRect();return [...document.querySelectorAll('button')].filter(b=>{const r=b.getBoundingClientRect();return r.width&&b.checkVisibility()&&r.left<a.right&&r.right>a.left&&r.top<a.bottom&&r.bottom>a.top;}).map(b=>b.id||b.textContent);});

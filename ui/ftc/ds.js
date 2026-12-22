@@ -395,7 +395,7 @@ function menusChanged(){const open=stationOpen();if(open!==menusWere){menusWere=
 // A robot that is not connected cannot be asked: the command would be dropped, so it is not said to be restarting.
 function restartRobot(){stopCountdown();if(session.state.connection!=='connected'){toast('The robot is not connected, so it cannot restart yet. Wait for Robot Connected, then choose Restart Robot again.',5000);return;}
   // Torque ends the op mode here, not the autonomous itself, so no TeleOp is INITed after it. Configure Robot's restart is this one too.
-  torqueStopped=true;const sent=session.restartRobot();window.DeckDsPages.restarted?.(sent);toast('Restarting Robot');}
+  torqueStopped=true;info.ended='';const sent=session.restartRobot();window.DeckDsPages.restarted?.(sent);toast('Restarting Robot');}
 // The robot never took the restart its configuration needs: that is said, and kept over the link's own toasts as a lost STOP is.
 function restartFailed(c){const text=window.DeckDsPages.notRestarted?.(c,shown);if(!text)return;if(!shown)host.say?.(text);
   if(Date.now()<stopSaid)return;if(session.state.connection!=='connected')stopLost=Date.now()+8000;toast(text,8000);}
@@ -479,7 +479,7 @@ async function boot(){
   let carriedUp=false;
   session.on('state',s=>{const up=s.connection==='connected';if(s.activeOpMode!==STOP&&!torqueOwn(s.activeOpMode)||carriedUp&&!up)info.carried=info.ended='';carriedUp||=up;});
   $('#carried-close').onclick=()=>{info.ended='';queueRender();};
-  window.DeckDsPages.init({session,host,toast,prefs,savePrefs,dsName,restart:restartRobot});
+  window.DeckDsPages.init({session,host,toast,prefs,savePrefs,dsName,restart:restartRobot,owed:info.owed});
   // Setup's Configure Robot button opens the same page as this Driver Hub's three-dot menu.
   host.onOpen?.(page=>{if(page==='configure')window.DeckDsPages.configure();});if(info.open==='configure')window.DeckDsPages.configure();
   // The autonomous the simulator's Send to robot just built is selected once the robot lists it, unless one is chosen first.

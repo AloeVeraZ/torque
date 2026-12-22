@@ -29,6 +29,10 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
     await ctx.addInitScript(()=>{const f=window.fetch;window.fetch=(u,o)=>{if(o&&/^http:\/\/127\.0\.0\.1:8080\//.test(String(u?.url||u))){o={...o};delete o.targetAddressSpace;}return f(u,o);};});
     const page=await ctx.newPage(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
     await page.goto(url);await page.click('#web-browser-store');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');
+    // An address with its own port is a page on the robot: a new tab, though Torque's link answers at that address.
+    await page.evaluate(()=>{window.open=u=>{window.tabAt=u;return {location:{replace(){}}};};});await page.fill('#robot-url','127.0.0.1:8001');await page.click('#robot-kind-other');
+    await page.click('#open-robot');await page.waitForFunction(()=>window.tabAt==='http://127.0.0.1:8001/');assert.equal(await page.locator('#station-frame').count(),0);
+    if(!await page.locator('#robot-options').isVisible())await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');
     // Saved as another robot by mistake: Torque's link answers there, so it still opens in Drive and never in a new tab.
     await page.click('#robot-kind-other');await page.click('#open-robot');
     await page.waitForSelector('#robot-options',{state:'hidden',timeout:60000});await page.click('#robot-setup-tab');await page.waitForSelector('#setup-view [data-cfg=edit]');

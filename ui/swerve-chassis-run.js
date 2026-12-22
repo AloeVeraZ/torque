@@ -198,7 +198,10 @@
     const say=t=>{said=t;saidBad=false;const el=box.querySelector('[data-swr-status]');if(el)el.textContent=t;};
     // A run ends when Stop is pressed, and on a robot when its readings stop (the hub's watchdog has stopped its outputs).
     // A robot plugged in or unplugged mid-run (simulation and the real robot swap) ends it too, so no answer lands on the other one.
-    const stopped=()=>{if(!run||run.stop)return true;const swapped=host.sim()!==run.sim;if(swapped||!host.sim()&&!host.debug()?.running?.()){run.stop=true;run.lost=swapped?'swap':true;send('X');if(asking){const a=asking;asking=null;a.res(null);}return true;}return false;};
+    const stopped=()=>{if(!run||run.stop)return true;const swapped=host.sim()!==run.sim;if(swapped||!host.sim()&&!host.debug()?.running?.()){run.stop=true;run.lost=swapped?'swap':true;send('X');if(asking){const a=asking;asking=null;a.res(null);}return true;}
+      // A motor the hub cut ends the step it happened in (start() says which), so its motion is never measured or asked about. M 0 lets the motor run again.
+      if(!run.cut&&(run.cut=host.sim()?'':host.debug().cutSince?.(run.from,motorNames())||'')){send('X');for(const n of motorNames())send(`M\t${n}\t0`);if(asking){const a=asking;asking=null;a.res(null);}}return !!run.cut;};
+    const motorNames=()=>fb().modules.flatMap(m=>[m.drive?.name,m.second?.name,m.steer?.kind==='motor'?m.steer.name:null]).filter(Boolean);
     // Re-sends a power every 100 ms for ms milliseconds (Torque Debug lets a power go after 300 ms), then 0.
     async function pulse(lines,ms,off){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){for(const l of lines)send(l);await sleep(80);}for(const l of off)send(l);}
     // Holds a coaxial module at an angle from straight with Torque Debug's loop (DeckChassisCal.steerLoop), or a position servo there.
@@ -387,7 +390,8 @@
       paint();
       try{for(const row of rows){if(run.stop)break;if(only&&row.id!==only)continue;if(row.skip||row.id==='results')continue;
           const why=blocked(row.id,run.states,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id),row.needs);if(why){run.states[row.id]={state:'blocked',text:why};if(only)break;continue;}
-          run.now=row.id;run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
+          run.now=row.id;run.from=performance.now();run.cut='';run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
+          stopped();if(run.cut)out={state:'failed',text:run.cut};
           run.states[row.id]=run.stop?{state:'stopped',text:run.lost==='swap'?(run.sim?'A robot was connected during the simulated run, so Torque stopped it. Press Run Chassis Tuning again.':'The robot was disconnected during the run, so Torque stopped.'):run.lost?'The robot stopped sending readings, so Torque stopped.':'Stopped.'}:out;keep();paint();}
         if(!run.stop&&!only)run.states.results={state:'done'};
       }finally{send('X');const was=run;run=null;asking=null;if(was){if(was.stop)for(const [k,v] of Object.entries(was.states))if(v.state==='now')was.states[k]={state:'stopped',text:'Stopped.'};if(was.lost!=='swap'){const c=was.project.calibration??={};(c.chassis??={}).swerveRun={at:new Date().toISOString(),sim:was.sim,drivetrain:was.drivetrain,rows:was.states};save();}}

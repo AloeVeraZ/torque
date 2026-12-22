@@ -1421,7 +1421,7 @@
   // are kept; measure(samples) (DeckLinks.leftTurn for this sensor) says which axis turned and which way, exactly as the
   // turn by hand would. It stops once measure says turnDeg, or at capS.
   // o: {link: {send, running}, listen(fn) -> off, clock, powers: {name: power} (a left turn, before scaling), power,
-  //     measure(samples) -> {ok, turned, ...}, away(), motorsOn(names) optional, host, labels}
+  //     measure(samples) -> {ok, turned, ...}, away(), cut() optional (what to say once the hub cut a motor, else ''), motorsOn(names) optional, host, labels}
   // samples are {t (ms), v} as leftTurn reads them. -> Promise<{ok, rec?: measure's answer, text?}>
   async function leftTurnRun(o){const {link,clock}=o,names=Object.keys(o.powers),samples=[],P=Math.min(LIMITS.leftTurnMax,o.power||LIMITS.power),turnDeg=o.turnDeg||45,capS=o.capS||2;
     let armed=false,stopPressed=false;
@@ -1435,11 +1435,11 @@
       if(!samples.length)return {ok:false,text:'Torque Debug sends no readings, so Torque cannot watch the turn.'};
       const s0=clock.now();armed=true;let stopped=null;
       try{while(clock.now()-s0<capS){if(stopPressed){stopped='Stopped.';break;}if(o.away?.()){stopped='Stopped: Torque was hidden or Calibrate was left. Keep Calibrate visible and run the check again.';break;}if(!link.running()){stopped='Stopped: the link to Torque Debug dropped.';break;}
-          const m=o.measure(samples);if(m.turned>=turnDeg)break;if(m.turned>LIMITS.awayDeg){stopped='Stopped: the robot turned too far.';break;}
+          if(stopped=o.cut?.()||null)break;const m=o.measure(samples);if(m.turned>=turnDeg)break;if(m.turned>LIMITS.awayDeg){stopped='Stopped: the robot turned too far.';break;}
           if(!sendPowers()){stopped='Stopped.';break;}await clock.wait(LIMITS.tickMs);}}
       finally{sendStop();}
+      if(!stopped){await clock.wait(700);stopped=o.cut?.()||null;}
       if(stopped)return {ok:false,stopped:stopPressed,text:stopped};
-      await clock.wait(700);
       return {ok:true,rec:o.measure(samples)};}
     finally{off?.();sendStop();}}
 

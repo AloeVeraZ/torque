@@ -172,6 +172,15 @@ test('Space in the page around the frame is the station\'s STOP while Drive show
   s.pageChanged('settings');assert.equal(space(),false,'Drive is not shown');assert.equal(stops,1);
 });
 
+test('What would be lost with the frame is asked of it, and a restart still owed is told to the next one once',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env);assert.deepEqual([s.unsaved(),s.owed(true)],[false,''],'nothing open');
+  Object.assign(w.frameWindow,{deckUnsaved:()=>true,deckRestartOwed:shown=>`restart ${shown}`});
+  await s.open(carrier(),{name:'R',url:'http://10.0.0.5/',kind:'ftc'},{ended:'Stopped.',owed:'Restart owed.'});w.mounted[0].onload();
+  assert.deepEqual([s.unsaved(),s.owed(true),s.owed(false)],[true,'restart true','restart false']);
+  const api=w.win.TorqueStation.connect(w.frameWindow),first=api.info(),again=api.info();
+  assert.deepEqual([first.ended,first.owed,again.ended,again.owed],['Stopped. Restart owed.',true,undefined,undefined]);
+});
+
 test('Cmd lets go of the keys held in the Driver Station',()=>{
   let releases=0;const heard={},listen=(t,fn)=>{(heard[t]||=[]).push(fn);};
   const c=vm.createContext({structuredClone,navigator:{},performance,setTimeout,Event,HTMLElement:class{},document:{readyState:'complete',addEventListener:listen}});c.window=c;c.addEventListener=listen;

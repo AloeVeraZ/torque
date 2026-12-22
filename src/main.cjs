@@ -1046,7 +1046,7 @@ async function robotLinkAction(action,data){
       return [...usb,{name:'Talk to the robot',ok:false,detail}];}}
   if(action==='read-all')return readThrough(await overLink(o=>robotLink.readConfigurations(data?.host,o)));
   if(action==='activate')return overLink(o=>robotLink.activateConfiguration(data?.host,data?.name,o));
-  if(action==='configure'){const saved=await overLink(o=>robotLink.writeConfiguration(data?.host,{name:data?.name,xml:data?.xml,replace:data?.replace===true},o));if(notesRobot)notesStore.set(notesRobot,data?.name,robotLink.notesOf(data?.xml));return saved;}
+  if(action==='configure'){const saved=await overLink(o=>robotLink.writeConfiguration(data?.host,{name:data?.name,xml:data?.xml,replace:data?.replace===true,...(data?.base!==undefined?{base:data.base}:{}),...(data?.active!==undefined?{active:data.active}:{})},o));if(notesRobot)notesStore.set(notesRobot,data?.name,robotLink.notesOf(data?.xml));return saved;}
   if(action==='send'){
     await ownSwitch.idle();
     if(sending||servoTest||robotCheck||robotDebug)throw Error('The robot is busy. Wait for the current operation to finish.');

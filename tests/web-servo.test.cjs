@@ -25,7 +25,7 @@ async function setup({page='setup',current=true,built=true,slowPlans=false}={}){
   const own={SERVO_TEST_FILE:'TorqueServoTest.java',servoTestName:()=>'Torque_2026-12-19_ServoTest',servoTestSource:()=>'servo source',buildProblem:e=>'problem: '+e,
     servoPlanText:p=>{if(p.port>5)throw Error('The servo port must be 0 to 5.');},
     servoTestCurrent:async()=>{log.push('current');return current;},
-    send:async(_c,files,o)=>{log.push(['send',Object.keys(files)]);await o.backup('TorqueServoTest.java','old');return built?{built:true}:{built:false,errors:['x']};},
+    send:async(_c,files,o)=>{log.push(['send',Object.keys(files)]);await o.backup('TorqueServoTest.java','old');return built?{built:true}:{built:false,errors:['x'],problem:'problem: x'};},
     servoPlan:(_c,plan)=>{writing++;most=Math.max(most,writing);let done;const p=new Promise(r=>{done=()=>{writing--;r();};});plans.push({...plan,done});if(!slowPlans)done();return p;},
     runServoTest(_c,options){let end;const t={options,ended:new Promise((ok,fail)=>{end={ok,fail};}),stop:why=>{t.stopped=why??'stopped';end.ok(t.stopped);},end};tests.push(t);return t;},
     debugIdle:async()=>{log.push('debugIdle');return true;},

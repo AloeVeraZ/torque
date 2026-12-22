@@ -21,6 +21,11 @@ export function checkForm(name,password){
   if(/^(?:[0-9A-Fa-f]{64}|[ -~]{8,63})$/.test(password))return '';
   return password.length<8||password.length>63?'password-length':'bad-password';
 }
+// The one Wi-Fi the robot saw that is name but for its quote marks (an iPhone's hotspot has a curly one), its capitals or the spaces around it.
+export function nearName(name,seen){
+  const plain=n=>n.replace(/[‘’]/g,"'").replace(/[“”]/g,'"').trim().toLowerCase(),like=(seen||[]).filter(n=>plain(n)===plain(name));
+  return like.length===1&&like[0]!==name?like[0]:'';
+}
 
 // WRITES ON ROBOT: one temporary file, removed again. Whether the cable carries both ways and the robot is free, before anything changes.
 export async function cableTest(c){

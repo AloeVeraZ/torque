@@ -19,7 +19,7 @@
   //       send(t,target) -> Promise, connected() -> connection key or null, busy() -> why it cannot be sent now or '', visible(),
   //       onInput(fn) (the app's controller state as it changes), inputNow() -> Promise<state>, openController(),
   //       saveFile(name, text) -> Promise<path|null>, copy(text), values() -> {java, json, jsonName} or null,
-  //       sendValues(java,target) -> Promise<text>, toSetup()}
+  //       sendValues(java,target) -> Promise<text>, toSetup(), taken(name) -> '' or which route has that name}
   const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const sig=t=>{let h=5381;for(let i=0;i<t.length;i++)h=(h*33^t.charCodeAt(i))>>>0;return h.toString(36)+':'+t.length;};
   const KIND={motor:'Motor',crservo:'Continuous servo',servo:'Servo'},BADGE={motor:'MOT',crservo:'CRS',servo:'SRV'};
@@ -141,7 +141,7 @@
         <div class="button-row rt-send">${o.web?filesButton:`<button type="button" class="primary" data-rt="send"${disabled(sendReason(b))}${sending?' aria-busy="true"':''}>${sending?'Sending…':'Send to robot'}</button><label class="rt-auto"><input type="checkbox" data-rt-auto${disabled(connectionReason())}${automatic()?' checked':''}> Send changes automatically until disconnected</label>`}</div>
         <p class="hint at-named">Shows in Drive as “${esc(b.tele.opMode||b.state.name||T.FULL_OP_MODE)}”. <button type="button" class="text-button" data-rt="rename"${disabled(fileReason(b))}>Rename…</button></p>
         <p class="hint" role="status" data-rt-status>${esc(status(b))}</p></section>
-        <dialog class="at-name" aria-labelledby="rt-name-title"><form method="dialog"><h2 id="rt-name-title">Name the TeleOp</h2><p class="hint">This is the name Drive shows in its TeleOp list.</p><div class="cal-field"><label for="rt-name-input">Name</label><input id="rt-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div><div class="button-row"><button type="submit" value="go" class="primary" data-rt-go>Send to robot</button><button type="submit" value="no" class="secondary">Cancel</button></div></form></dialog>`;
+        <dialog class="at-name" aria-labelledby="rt-name-title"><form method="dialog"><h2 id="rt-name-title">Name the TeleOp</h2><p class="hint">This is the name Drive shows in its TeleOp list.</p><div class="cal-field"><label for="rt-name-input">Name</label><input id="rt-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div><div class="button-row"><button type="submit" value="go" class="primary" data-rt-go>Send to robot</button><button type="submit" value="no" formnovalidate class="secondary">Cancel</button></div></form></dialog>`;
       else{const values=o.values?.()||null;pane=`${values&&!o.web&&!valuesSending?wait(sending?'Wait for the current upload to finish.':robotWhy()):''}<section class="cal-card rt-card"><h2>Calibration code</h2><p class="hint">TorqueCalibration is one Java class with everything Calibrate measured on this robot: the chassis, the mechanisms and the cameras. Use it in your team’s own code. ${o.web?'It builds in OnBot Java.':'It builds in OnBot Java as it is, so you can put it on the robot from here.'} To save it as Java or as JSON, open Save to a file.</p>${o.competition?.()||''}
         ${values?`<div class="button-row">${o.web?filesButton:`<button type="button" class="primary" data-rt="values-send"${disabled(busy())}${valuesSending?' aria-busy="true"':''}>${valuesSending?'Sending…':'Put it on the robot (OnBot Java)'}</button>`}</div><p class="hint" role="status" data-rt-values>${esc(valuesNote)}</p><details class="usb-facts" open><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-rt-values-code>${esc(values.java)}</pre></details>`:'<p class="hint">Nothing is measured yet. Measure the robot in Calibrate → Mechanisms and Calibrate → Camera first.</p>'}</section>`;}
       const html=`<div class="cal-elec2 rt2"><aside class="sim-garage cal-elec-list" aria-label="TeleOp controls and code">${rail}</aside><div class="rt-pane">${pane}</div></div>`;
@@ -168,17 +168,21 @@
     // is not what is written now. It waits a moment, so a run of changes goes as one.
     const canAuto=b=>automatic()&&o.visible()&&!box.querySelector?.('dialog[open]')&&!sendReason(b)&&!b.clashes.length&&lastSent().sig!==sig(b.tele.source);
     function auto(b){clearTimeout(timer);if(!canAuto(b))return;
-      timer=setTimeout(()=>{const now=build(o);if(canAuto(now)&&now.tele.source===b.tele.source)void send(now,autoTarget);},1500);}
+      timer=setTimeout(()=>{const now=build(o);if(canAuto(now)&&now.tele.source===b.tele.source)void send(now,autoTarget,true);},1500);}
     // Send to robot asks for the name first, in a pop-up, as Autonomous does; Rename only keeps it. Sent by itself, it goes under the name it has.
     function ask(sendAfter){const d=box.querySelector('dialog.at-name');if(!d)return;clearTimeout(timer);const target=o.connected(),b=build(o),input=d.querySelector('input'),go=d.querySelector('[data-rt-go]');input.value=b.state.name||T.FULL_OP_MODE;go.textContent=sendAfter?'Send to robot':'Save the name';d.returnValue='';
+      // A name one of the routes has keeps the pop-up open, with the browser's own message at the box.
+      const taken=()=>input.setCustomValidity?.(o.taken?.(cleanName(input.value)||T.FULL_OP_MODE)||'');input.oninput=()=>input.setCustomValidity?.('');input.oninput();go.onclick=taken;
       d.onclose=()=>{if(d.returnValue!=='go')return render();
         const now=build(o);
         if(target!==o.connected()||now.tele.source!==b.tele.source||sendAfter&&sendReason(now)){
           autoTarget=null;said='The robot or TeleOp changed or is busy. Review it and try again.';return render();}
         const next=cleanName(input.value);keep(st=>{if(next&&next!==T.FULL_OP_MODE)st.name=next;else delete st.name;});said='';drawn='';if(!sendAfter)return render();void send(build(o),target);};
       if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');input.focus();input.select?.();}
-    function send(b,target){if(!target||target!==o.connected()||sendReason(b))return Promise.resolve();sending=true;said='';render();const t=b.tele;
-      return Promise.resolve().then(()=>o.send(t,target)).then(()=>{if(target!==o.connected())return;o.sent.set(JSON.stringify({target,sig:sig(t.source),at:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}));said='';},e=>{autoTarget=null;said=`It was not sent: ${e?.message||e}`;}).finally(()=>{sending=false;render();});}
+    // An error with written left the new code on the robot, and says so itself. by: true when it is sent by itself.
+    const notSent=e=>e?.written?.length?e.message:`It was not sent: ${e?.message||e}`;
+    function send(b,target,by=false){if(!target||target!==o.connected()||sendReason(b))return Promise.resolve();sending=true;said='';render();const t=b.tele;
+      return Promise.resolve().then(()=>o.send(t,target,by)).then(()=>{if(target!==o.connected())return;o.sent.set(JSON.stringify({target,sig:sig(t.source),at:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}));said='';},e=>{autoTarget=null;said=notSent(e);}).finally(()=>{sending=false;render();});}
     // ---- picking: from a list, or by using the control -------------------------------------------------------------------
     // A job on the stick that drives moves the driving to the other stick.
     function pickMap(k,v){const m=o.map();if(k==='turn'&&(v==='left'||v==='right')&&m.drive===v)o.setMap('drive',v==='left'?'right':'left');if(k==='drive'&&m.turn===v)o.setMap('turn',v==='left'?'right':'left');o.setMap(k,v);}
@@ -247,7 +251,7 @@
       if(a==='copy'&&b.tele.source)return void Promise.resolve(o.copy(b.tele.source)).then(()=>note('Copied.'),()=>note('It could not be copied. Open See the code and copy it from there.'));
       if(a==='config')return void Promise.resolve().then(()=>o.config?.save()).then(f=>cnote(f?`Saved ${f}.`:''),x=>cnote(`It was not saved: ${x?.message||x}`));
       const v=o.values?.();if(!v)return;
-      if(a==='values-send'){if(busy())return;const target=o.connected();valuesSending=true;valuesNote='';drawn='';render();return void Promise.resolve().then(()=>o.sendValues(v.java,target)).then(t=>{valuesNote=t||'On the robot.';},x=>{valuesNote=`It was not sent: ${x?.message||x}`;}).finally(()=>{valuesSending=false;drawn='';render();});}
+      if(a==='values-send'){if(busy())return;const target=o.connected();valuesSending=true;valuesNote='';drawn='';render();return void Promise.resolve().then(()=>o.sendValues(v.java,target)).then(t=>{valuesNote=t||'On the robot.';},x=>{valuesNote=notSent(x);}).finally(()=>{valuesSending=false;drawn='';render();});}
       if(a==='values-java')return void Promise.resolve(o.saveFile('TorqueCalibration.java',v.java)).then(saved(vnote),failed(vnote));
       if(a==='values-json')return void Promise.resolve(o.saveFile(v.jsonName||'torque-calibration.json',v.json)).then(saved(vnote),failed(vnote));
       if(a==='values-copy')return void Promise.resolve(o.copy(v.java)).then(()=>vnote('Copied.'),()=>vnote('It could not be copied.'));};

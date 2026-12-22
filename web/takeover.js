@@ -62,8 +62,9 @@ export async function takeBack(c,rcUp){
   }
 }
 
-// Setup → Hubs' block for a robot another Driver Station has, first under the title. conn(): Setup's connection; take(): the press.
-export function robotHeld({box,conn,take}){
+// Setup → Hubs' block for a robot another Driver Station has, first under the title. conn(): Setup's connection; take(): the press; driving(): Drive has a robot
+// open, which over Wi-Fi keeps Setup off the cable even with a hub on it.
+export function robotHeld({box,conn,take,driving}){
   const el=document.createElement('div'),inner=document.createElement('div'),why=document.createElement('p'),what=document.createElement('p'),button=document.createElement('button');
   Object.assign(el,{id:'rs-held',className:'notice bad',hidden:true});el.setAttribute('role','alert');
   Object.assign(button,{type:'button',className:'secondary',textContent:'Take the robot back'});
@@ -75,7 +76,7 @@ export function robotHeld({box,conn,take}){
     el.className='notice'+(busy?'':' bad');
     const now=busy?'Taking the robot back. The Robot Controller app is restarting, which can take a minute.':text,
       then=busy?'':usb?'When you press Take the robot back, the op mode running on the robot stops, even if someone is driving it now. The Robot Controller app restarts, and the other Driver Station is disconnected. To hand the robot back afterwards, unplug the USB-C cable. If you have already turned the other one off, press Check again.'
-        :'To take the robot back from here, plug the Control Hub into this computer with a USB-C cable.';
+        :`To take the robot back from here, ${driving()?'press Close robot in Drive, then ':''}connect the Control Hub to this computer with a USB-C cable.`;
     // Written only when it changes: a screen reader says the block again each time.
     if(why.textContent!==now)why.textContent=now;if(what.textContent!==then)what.textContent=then;what.hidden=!then;
   }

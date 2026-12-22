@@ -284,7 +284,7 @@ test('the highest turn power IMU tuning kept is what the autonomous turns at, on
 
 test('why a check cannot move the robot is said once per step, in the full-size block above its buttons, and not once it can',()=>{
   const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-  Object.assign(globalThis,{DeckSimConfig:C,DeckHardware:require('../ui/sim-hardware.js'),DeckChassisTeleop:require('../ui/sim-chassis-teleop.js'),DeckLinks:L,DeckSimFtc:require('../ui/sim-ftc.js'),document:globalThis.document||{activeElement:null,getElementById:()=>null}});
+  Object.assign(globalThis,{DeckSimConfig:C,DeckHardware:require('../ui/sim-hardware.js'),DeckChassisTeleop:require('../ui/sim-chassis-teleop.js'),DeckTune:require('../ui/sim-tune.js'),DeckLinks:L,DeckSimFtc:require('../ui/sim-ftc.js'),document:globalThis.document||{activeElement:null,getElementById:()=>null}});
   if(!globalThis.DeckChassisCal?.create)vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../ui/sim-chassis-cal.js'),'utf8'),{filename:'sim-chassis-cal.js'});
   const project={...robot(),calibration:{chassis:{pods:{frontLeft:{drive:true},frontRight:{drive:true},backLeft:{drive:true},backRight:{drive:true}}}},mechanisms:{enabled:false}};
   const devs=L.devices([{name:'leftFront',kind:'motor'},{name:'leftBack',kind:'motor'},{name:'rightFront',kind:'motor'},{name:'rightBack',kind:'motor'},{name:'imu',kind:'imu'}],null);

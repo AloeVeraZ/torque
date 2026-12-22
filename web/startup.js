@@ -208,7 +208,8 @@ function setupFolderPrompt(){
   async function busy(task){
     for(const b of buttons)b.disabled=true;
     error.hidden=true;
-    try{await task();}
+    // Torque can't reopen while the robot is being written: said before anything is copied or remembered.
+    try{const why=window.TorqueWriting?.();if(why)throw Error(why);await task();}
     catch(e){
       error.textContent=message(e);error.hidden=false;leaving=false;status.hidden=true;
       accessHelp(e,{folder:true});
@@ -329,8 +330,9 @@ function mount(){
     if(window.TorqueSavePrompt)return void window.TorqueSavePrompt();
     try{
       await current?.flush();
-      sessionStorage.setItem(switching,'1');
+      // First, as it refuses while the robot is being written.
       await window.TorqueLeaving?.();
+      sessionStorage.setItem(switching,'1');
       await window.TorqueUsb?.release();
       location.reload();
     }catch(e){if(!lastState?.error)window.toast?.(message(e));}

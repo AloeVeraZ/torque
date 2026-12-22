@@ -79,7 +79,7 @@ function hub({file=null,running=file!==null,moves=[],status={},opMode=false,stat
     if(cmd==='ls /sdcard/FIRST/java/src/TorqueWifi.java 2>/dev/null')return file===null?'':'/sdcard/FIRST/java/src/TorqueWifi.java\n';
     if(cmd.startsWith('grep -E '))return (note||'').split('\n').filter(l=>/^(name|trying)=/.test(l)).join('\n');
     if(cmd.startsWith('ls '))return '/sdcard/FIRST/java/build/jars/onBotJavaJar-1/OnBotJava.jar\n';
-    if(cmd.includes('find ')&&cmd.includes('-name TorqueLink.java \\(')&&!cmd.includes('! -name'))return linkFile!==null&&!linkBuilt?'/sdcard/FIRST/java/src/TorqueLink.java\n':'';
+    if(cmd.includes('find ')&&cmd.includes('-name TorqueLink.java -mtime')&&!cmd.includes('! -name'))return linkFile!==null&&!linkBuilt?'/sdcard/FIRST/java/src/TorqueLink.java\n':'';
     if(cmd.includes('find ')){assert.ok(!cmd.includes('! -name')||cmd.includes('! -name TorqueLink.java ! -name TorqueWifi.java'),'neither Torque file is the team’s');
       return cmd.includes('! -name')?unbuilt?'/sdcard/FIRST/java/src/TeamAuto.java\n':'':file!==null&&!built?'/sdcard/FIRST/java/src/TorqueWifi.java\n':'';}
     // The rescue's one command rewrites the note; a later test runs that shell for real.
@@ -98,13 +98,15 @@ const ON=[{step:'leave',hotspot:false,ready:false},{step:'look'},{step:'look'},{
 const failed=problem=>[{step:'leave',hotspot:false},{step:'join'},{step:'back'},{state:'own',step:'own',problem,hotspot:problem!=='stuck'}];
 const SAVED={state:'on',step:'on',name:NAME,hotspot:false},FORGOT=[{step:'back'},{state:'own',step:'own',name:null,trying:null,hotspot:true}];
 
-wifiTest('the form',({checkForm,HUB_WIFI_VERSION})=>{
+wifiTest('the form',({checkForm,nearName,HUB_WIFI_VERSION})=>{
   assert.equal(HUB_WIFI_VERSION,VERSION);
   for(const [name,password,want] of [['','12345678','name-empty'],['a'.repeat(32),'12345678',''],['a'.repeat(33),'','name-long'],['é'.repeat(17),'','name-long'],['Lab','','needs-password'],
     ['Lab','1234567','password-length'],['Lab','é','password-length'],['Lab','a'.repeat(8),''],['Lab',' ~+&=%~ ',''],['Lab','a'.repeat(63),''],['Lab','a'.repeat(64),''],['Lab','F'.repeat(64),''],
     ['Lab','z'.repeat(64),'password-length'],['Lab','a'.repeat(65),'password-length'],['Lab','abcdefgé','bad-password'],['Lab','12345678\t','bad-password'],['Lab','pass🙂word','bad-password']])
     assert.equal(checkForm(name,password),want,`${name} ${password}`);
   assert.ok(SOURCE.includes('password.matches("[0-9A-Fa-f]{64}|[ -~]{8,63}")'),'the helper still has the rule checkForm follows');
+  for(const [name,seen,want] of [["Sam's iPhone",['Lab','Sam’s iPhone'],'Sam’s iPhone'],['lab ',['Lab'],'Lab'],['Lab',['LAB','lab'],''],['Lab',['Lab'],''],['Lab',['Lab 2'],''],['Lab',undefined,'']])
+    assert.equal(nearName(name,seen),want,`${name} among ${seen}`);
 });
 wifiTest('the cable test sends, reads back and cleans up, and says what is wrong',async({cableTest})=>{
   const h=hub();assert.deepEqual(plain(await cableTest(h)),{ok:true});assert.deepEqual(h.files,{});

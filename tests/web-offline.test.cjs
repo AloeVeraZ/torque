@@ -293,6 +293,13 @@ test('an update refused while the robot is written shows why and keeps the Updat
   navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));await settle();
   assert.deepEqual(toasts,['Still working on the robot.']);assert.equal(location.reloads,0);assert.equal(button.title,'Update');
 });
+test('Update pressed while the robot is written never asks the new version to take over',async()=>{
+  const {offline,registration,notes,window,location}=browser(),button=notes['#web-update']={},toasts=[],settle=()=>new Promise(resolve=>setTimeout(resolve,20));
+  await offline.start();let asked=0,left=0;registration.waiting={postMessage(){asked++;}};await offline.check();
+  window.toast=text=>toasts.push(text);window.TorqueWriting=()=>'Still writing.';window.TorqueLeaving=async()=>{left++;};
+  button.onclick();await settle();
+  assert.deepEqual([toasts.at(-1),asked,left,location.reloads,button.title,button.disabled],['Still writing.',0,0,0,'Update',false]);
+});
 
 test('online, visible, restored and periodic checks share one update request at a time',async()=>{
   const {offline,registration,document,window,intervals}=browser();

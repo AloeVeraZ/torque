@@ -98,12 +98,12 @@ function hub(){
     assert.ok(asked.includes('CMD_DISCOVER_LYNX_MODULES'),'scanned after the press');
     await page.waitForTimeout(4000);assert.equal(await page.locator('#rs-held').isVisible(),false);assert.equal(h.log.length,2);
 
-    // Over Wi-Fi nothing can restart the app, so the block says to plug the cable in, with no button.
+    // Over Wi-Fi nothing can restart the app, so the block says to close the robot in Drive and connect the cable, with no button.
     wifi=await startWebHub({port:0});
     const air=await open(false);await air.click('#other-connection');await air.fill('#robot-url','127.0.0.1');/* the form starts on FTC Control Hub */await air.click('#open-robot');
     await air.waitForSelector('#robot-options',{state:'hidden',timeout:180000});await air.click('#robot-setup-tab');await air.click('#setup-view [data-flow=setup]');
     await air.waitForFunction(()=>/configurations? read in/.test(document.querySelector('#rs-checks').textContent),undefined,{timeout:180000});assert.equal(await air.locator('#rs-held').isVisible(),false,'not while the robot is this one’s');
-    wifi.robot.sim.reject=true;await air.click('#rs-read');await says(air,'plug the Control Hub into this computer with a USB-C cable');assert.equal(await air.locator('#rs-held button').isVisible(),false);await shot(air,'wifi');
+    wifi.robot.sim.reject=true;await air.click('#rs-read');await says(air,'press Close robot in Drive, then connect the Control Hub to this computer with a USB-C cable.');assert.equal(await air.locator('#rs-held button').isVisible(),false);await shot(air,'wifi');
     assert.deepEqual(errors,[]);console.log('web-takeover-ui: passed');
   }finally{h.sim.stop();await browser?.close();server.close();await wifi?.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

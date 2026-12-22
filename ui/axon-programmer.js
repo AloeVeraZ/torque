@@ -111,6 +111,7 @@ window.DeckAxon=(()=>{
       if(again())return {tone:'warn',main:`This is already in ${MODE[wanted()]}`,sub:`Press Switch mode only to write ${MODE[wanted()]} firmware again: it resets its settings to Axon's factory values. To leave it as it is, press Discard.`,ready:true,flash:true};
       return {tone:'warn',main:`Ready to switch to ${MODE[wanted()]}`,sub:'This writes Axon\'s official firmware, which takes about a minute. Do not unplug anything.',ready:true,flash:true};}
     if(!s.editable)return {tone:'warn',main:api.web?'This servo\'s settings cannot be edited':'This servo can be switched, but its settings cannot be edited',sub:'Axon\'s V1 app has no settings layout for this variant either.'};
+    if(!settings()&&result?.unread)return {tone:'warn',main:'The settings could not be read back',sub:'Torque sent the factory reset and the servo accepted it, but its settings could not be read afterwards, so none are shown. Press Read. If that does not work, unplug the servo, plug it back in and press Read again.'};
     if(!settings())return {tone:'busy',main:'Reading the servo...',sub:'If this does not clear, press Read. The details are under What happened.'};
     if(result&&!result.ok)return {tone:'bad',main:'It did not take',sub:result.message,ready:n>0};
     if(n)return {tone:'good',main:`Ready to write ${n} ${n===1?'change':'changes'} to the servo`,sub:'Torque reads it back after writing, and shows what the servo reports.',ready:true};
@@ -349,7 +350,7 @@ window.DeckAxon=(()=>{
     apply:async()=>{if(switching())return startSwitch();const changes={...pending};if(!Object.keys(changes).length)return;result=await axon('write',{changes});if(result.ok){pending={};formEpoch++;}},
     discard:()=>{pending={};target=null;rewrite=false;ask=null;result=null;formEpoch++;},
     defaults:()=>{ask={title:'Restore factory settings',text:'This resets every setting on this servo to Axon\'s factory values.',buttons:[['Restore factory settings','defaults-go'],['Cancel','cancel-ask']]};},
-    'defaults-go':async()=>{closeAsk();render();const r=await axon('defaults');pending={};formEpoch++;result={ok:r.ok,changed:r.ok,message:r.ok?'Factory settings restored and read back.':'The servo refused the factory reset.'};},
+    'defaults-go':async()=>{closeAsk();render();const r=await axon('defaults');pending={};formEpoch++;result={ok:r.ok,changed:r.ok,unread:r.ok&&!r.read,message:r.ok?'Factory settings restored and read back.':'The servo refused the factory reset.'};},
     'open-file':async()=>{const r=await axon('open-settings');if(!r)return;const st=settings();pending={};for(const f of st.schema.fields.filter(visible))if(r.values[f.key]!==undefined&&r.values[f.key]!==st.values[f.key])pending[f.key]=r.values[f.key];result=null;formEpoch++;},
     'save-file':()=>axon('save-settings',{changes:pending}),
     'cancel-ask':()=>closeAsk(),

@@ -3,7 +3,8 @@
 // tests/fixtures/web-hub.cjs): an op mode runs, the cable is pulled, and Drive carries on over the same robot's Wi-Fi at 192.168.43.1.
 // The robot has stopped the op mode, a notice says so, and nothing starts it again; the cable takes over again once that Wi-Fi is lost.
 // Then with nothing on the Wi-Fi: Drive says it is looking, then how to connect, and connects when the Wi-Fi comes. Then on Setup, where
-// the "disconnected" dialog closes by itself.
+// the "disconnected" dialog closes by itself. Then with changes in Configure Robot that nobody saved, and with a restart still owed; with the robot
+// gone back to its own Wi-Fi; and unplugged before the hub said who it is.
 // node tests/web-unplug-ui.cjs <site folder>   SHOTS=<folder> keeps screenshots at 1280x800 and 390x844.
 const {env}=require('./no-robot.cjs');
 const path=require('node:path'),assert=require('node:assert/strict'),fs=require('node:fs');
@@ -37,14 +38,17 @@ const cable=()=>{
   const url='http://127.0.0.1:'+server.address().port+'/torque/',origin=new URL(url).origin;let browser;
   try{
     browser=await chromium.launch({channel:'chrome',env:env(),headless:true,args:['--enable-unsafe-swiftshader','--disable-features=LocalNetworkAccessChecks']});
-    for(const pass of ['wifi','later','setup']){
+    for(const pass of ['wifi','later','setup','edit','moved','starting']){
       const ctx=await browser.newContext({viewport:{width:1280,height:800}});await isolate(ctx,url);
       // What the hub can be reached by. first: what the robot was doing as the first Wi-Fi Driver Station packet left after a pull.
-      let cableIn=true,wifi=true,first=null;
+      let cableIn=true,wifi=pass!=='starting',first=null,named=pass!=='starting';
       await ctx.route(HUB+'/**',async r=>{const req=r.request(),overCable=/[?&](s=cable|cable=1)/.test(req.url());
         // A STOP from the new station can't pass for the robot's own.
         if(!cableIn&&!overCable&&/torque\/robocol/.test(req.url()))first??=hub.robot.sim.opState;
-        try{if(overCable?!cableIn:!wifi)throw Error('not there');const resp=await r.fetch({url:req.url().replace(HUB,hub.url),headers:{...req.headers(),origin:'http://127.0.0.1:8787'},timeout:0}),h=resp.headers();
+        try{if(overCable&&!named&&/rcInfo/.test(req.url()))throw Error('starting');if(overCable?!cableIn:!wifi)throw Error('not there');const resp=await r.fetch({url:req.url().replace(HUB,hub.url),headers:{...req.headers(),origin:'http://127.0.0.1:8787'},timeout:0}),h=resp.headers();
+          if(h['access-control-allow-origin'])h['access-control-allow-origin']=origin;await r.fulfill({response:resp,headers:h});}catch{await r.abort().catch(()=>{});}});
+      let home=false;if(pass==='moved')await ctx.route('http://10.0.0.10:8080/**',async r=>{const req=r.request();
+        try{if(!home)throw Error('gone');const resp=await r.fetch({url:req.url().replace('http://10.0.0.10:8080',hub.url),headers:{...req.headers(),origin:'http://127.0.0.1:8787'},timeout:0}),h=resp.headers();
           if(h['access-control-allow-origin'])h['access-control-allow-origin']=origin;await r.fulfill({response:resp,headers:h});}catch{await r.abort().catch(()=>{});}});
       await ctx.addInitScript(()=>{const f=window.fetch;window.fetch=(u,o)=>{if(o){o={...o};delete o.targetAddressSpace;}return f(u,o);};});await ctx.addInitScript(cable);
       const page=await ctx.newPage(),errors=[];page.setDefaultTimeout(90000);page.on('pageerror',e=>errors.push(e.message));
@@ -60,7 +64,7 @@ const cable=()=>{
       const onUrl=address=>page.waitForFunction(a=>document.querySelector('#current-url').textContent===a,address);
       const robotState=s=>page.waitForFunction(s=>document.querySelector('#station-frame')?.contentDocument?.body.dataset.robotState===s,s);
       const pull=()=>{cableIn=false;return page.evaluate(()=>window.__pull());};
-      await station();await page.waitForTimeout(1500);// the hub has said who it is over the cable
+      await station();await page.waitForTimeout(1500);// the hub has said who it is over the cable, but in 'starting'
       const network=await ds.locator('#network').textContent(),dsName=await ds.locator('#ds-name').textContent();
       const started=[],set=hub.robot.sim.setOpMode;
       const watch=()=>{hub.robot.sim.setOpMode=function(name,s,...a){if(s!=='stopped')started.push(name);return set.call(this,name,s,...a);};};
@@ -94,6 +98,30 @@ const cable=()=>{
         wifi=true;await says('Connected over Wi-Fi.',60000);await station();await onUrl('http://192.168.43.1/');assert.ok(!await note.isVisible(),'no op mode was on, so no notice');
         // A later drop: the carried words are not said again.
         wifi=false;await says('Looking for robot');wifi=true;await station();await says('Robot is stopped');
+      }else if(pass==='edit'){
+        const motor=ds.locator('.cfg-device-name').first(),save=ds.getByRole('button',{name:'Save',exact:true}),toast=t=>page.locator('#toast').filter({hasText:t}).waitFor();
+        const editor=async()=>{await page.evaluate(()=>window.deck.configureRobot());await ds.getByRole('button',{name:'Edit',exact:true}).first().click();
+          for(const n of [/^Control Hub Portal/,/^Control Hub/,/^Motors/])await ds.locator('.cfg-entry').filter({hasText:n}).first().click();await motor.fill('intakeNew');};
+        const unplugged=async()=>{await pull();await toast('Your configuration changes are not saved. Plug the cable back in to save them, or press Cancel in Configure Robot to carry on over Wi-Fi.');};
+        await editor();await unplugged();if(process.env.SHOTS)await page.screenshot({path:path.join(process.env.SHOTS,'unsaved.png')});await page.waitForTimeout(6000);
+        await onUrl('http://usb.control-hub/');assert.equal(await motor.inputValue(),'intakeNew','the changes are still there');
+        // A level up with the cable out, then plugged back in: Save works again.
+        await ds.locator('#page-back').click();assert.ok(await save.isDisabled());cableIn=true;await page.evaluate(()=>window.__plug());await station();
+        await ds.locator('#page-actions button:enabled').filter({hasText:/^Save$/}).click();await ds.locator('.cfg-row').first().waitFor();
+        // Saved, and the restart still owed as the cable comes out: the new Driver Station says so, over Wi-Fi and back on the cable.
+        const owed=()=>note.filter({hasText:/The robot still needs a restart( to use “.+”)?\. Choose Restart Robot in the three-dot menu\./}).waitFor();
+        await pull();await onUrl('http://192.168.43.1/');await station();await owed();await shot('owed');
+        cableIn=true;await page.evaluate(()=>window.__plug());wifi=false;await onUrl('http://usb.control-hub/');await station();await owed();wifi=true;await page.waitForTimeout(1500);
+        // Given up with Cancel: Drive carries on.
+        await editor();await unplugged();await ds.getByRole('button',{name:'Cancel',exact:true}).click();await ds.getByRole('button',{name:'Discard',exact:true}).click();
+        await onUrl('http://192.168.43.1/');await station();await says('Connected over Wi-Fi.');
+      }else if(pass==='moved'){
+        // Drive on the home Wi-Fi; the robot goes back to its own, and so does this computer.
+        cableIn=false;wifi=false;await page.evaluate(()=>{window.__pull();return window.deck.close();});home=true;
+        await page.evaluate(()=>window.deck.open({url:'http://10.0.0.10',kind:'ftc',name:'Home'}));await station();await page.waitForTimeout(1500);
+        home=false;await says('Looking for robot');wifi=true;await onUrl('http://192.168.43.1/');await station();
+      }else if(pass==='starting'){
+        await pull();await page.waitForTimeout(4000);wifi=true;await onUrl('http://192.168.43.1/');await station();
       }else{
         await page.evaluate(()=>window.deck.page('setup'));await page.waitForTimeout(5000);
         await page.evaluate(()=>{const d=document.querySelector('#hub-dropped');new MutationObserver(()=>{if(d.open)window.__asked=true;}).observe(d,{attributes:true});});

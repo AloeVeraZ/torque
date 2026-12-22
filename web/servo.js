@@ -53,7 +53,7 @@ export function servoActions({own,over,hold,page,emit,giveWay,settle,busy,workin
           if(!await own.servoTestCurrent(c)){say('building');
             // WRITES AND BUILDS ON ROBOT: only the Servo Test's file; a copy it replaces is kept in this browser first.
             const built=await own.send(c,{[own.SERVO_TEST_FILE]:own.servoTestSource()},{backup:(name,text)=>keep(c.serial||c.host,name,text)});
-            if(!built.built)throw Error(own.buildProblem(built.errors));}
+            if(!built.built)throw Error(built.problem);}
           if(live)servoLive={c,port:data.port??0,hub:data.hub??0,enable:data.enable!==false,us:Math.round(Number(data.us)||0),seq:0,writing:false,again:false,timer:null};
           say('plan');
           // WRITES ON ROBOT: the first plan. A pulse asked for meanwhile waits for it, and goes with the first keep-alive.

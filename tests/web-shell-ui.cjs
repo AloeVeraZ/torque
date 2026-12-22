@@ -113,7 +113,36 @@ fs.mkdirSync(results,{recursive:true});
     assert.equal(await p.locator('#recent-robots small').count(),0);
     await click('#manage-robots');await p.fill('#library-search','practice1');await until('#robot-list','practice1.invalid');
     assert.equal(await p.locator('#robot-list article').count(),1);
-    await p.fill('#library-search','');await click('#drive-tab');
+    await p.fill('#library-search','');
+    // Two robots named after the same Wi-Fi are told apart by their addresses, in Drive and under the Wi-Fi button.
+    for(const at of ['10.0.0.10','10.0.0.11']){
+      await click('#add-saved-robot');await click('#robot-kind-other');await p.fill('#robot-url',at);await p.fill('#web-robot-ssid','LAB');await click('#save-robot');
+      await p.locator('#robot-options').waitFor({state:'hidden'});
+      await p.locator('#robot-list article').filter({hasText:at}).getByRole('button',{name:'Connect'}).click();
+      await p.waitForFunction(at=>[...document.querySelectorAll('#recent-robots small')].some(s=>s.textContent===at),at);
+    }
+    await click('#drive-tab');
+    assert.deepEqual(await p.locator('#recent-robots button').evaluateAll(all=>all.slice(0,2).map(b=>[b.querySelector('strong').textContent,b.querySelector('small')?.textContent])),[['LAB','10.0.0.11'],['LAB','10.0.0.10']]);
+    await click('#network-chip');assert.deepEqual((await p.locator('#web-network-robot option').allTextContents()).sort(),['LAB · 10.0.0.10','LAB · 10.0.0.11']);await p.keyboard.press('Escape');
+    // Cancel and Escape in Connect by address stop the attempt: the form opened again works, keeps what is typed and stays open.
+    await ctx.route(/^http:\/\/10\.0\.0\.(50|99):8080\//,()=>{});// robots that never answer
+    const tryRobot=async at=>{await click('#other-connection');assert.ok(await p.locator('#open-robot').isEnabled(),'the form opens ready');
+      await p.fill('#robot-url',at);await click('#open-robot');await p.waitForFunction(()=>!document.querySelector('#drive-view').hidden);};
+    const noRobot=async()=>{await visible('#other-connection');assert.ok(await p.locator('#drive-view').isHidden(),'Drive shows neither the cancelled robot nor its error');};
+    await tryRobot('10.0.0.99');await click('#cancel-robot-edit');await noRobot();
+    await tryRobot('10.0.0.50');await p.waitForTimeout(3500);// the first attempt has ended, the second still waits
+    assert.ok(await p.locator('#open-robot').isDisabled(),'the first attempt does not free the second one’s button');
+    await p.keyboard.press('Escape');await noRobot();
+    await click('#other-connection');await p.fill('#robot-url','10.0.0.51');await p.waitForTimeout(7000);
+    assert.deepEqual(await p.evaluate(()=>[document.querySelector('#robot-options').open,document.querySelector('#robot-url').value,document.querySelector('#open-robot').disabled,document.querySelector('#robot-form-error').hidden]),[true,'10.0.0.51',false,true]);
+    // Cancelled before Drive even starts loading, a robot still never opens, in a tab or in Drive, and is not saved.
+    await ctx.route(/^http:\/\/10\.0\.0\.52:8080\//,()=>{});await click('#robot-kind-other');await p.fill('#robot-url','10.0.0.52');
+    const tabs=ctx.pages().length;await click('#open-robot');await click('#cancel-robot-edit');await p.waitForTimeout(3000);await noRobot();
+    assert.deepEqual([ctx.pages().length,await p.evaluate(()=>state.robots.some(r=>r.url.includes('10.0.0.52')))],[tabs,false]);
+    await click('#other-connection');
+    // A slip in the address says what to type, never the browser's own words.
+    await p.fill('#robot-url','192.168.1');await click('#open-robot');await until('#robot-form-error','Enter the robot address, such as 192.168.43.1.');
+    await click('#cancel-robot-edit');await noRobot();
     await menu('bug-quick');await p.fill('#bug-title','Test report');await p.fill('#bug-body','Details');
     await p.setInputFiles('#bug-file',path.resolve(__dirname,'../ui/icon.png'));await visible('#bug-images img');
     await click('#bug-send');await until('#bug-status','open in a new tab');await click('#bug-cancel');

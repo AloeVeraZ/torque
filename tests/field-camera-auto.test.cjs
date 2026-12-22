@@ -1342,6 +1342,11 @@ test('the camera run: a motor at 100 % that does not move is tried again, and on
     const out=await b.run.go(),tries=b.run.state().log.filter(e=>e.step==='single'&&e.name===last&&e.power===1).length;
     assert.equal(tries,ok?3:2,out.text);if(ok)assert.equal(out.motors[last].breakaway,1);else{assert.equal(out.ok,false);assert.match(out.text,/even at 100 %/);}}
 });
+test('the camera run: a motor the hub cut as a burst ended ends the run, and that burst’s motion is no sample',async()=>{
+  let cut=false;const b=bench({onSend:l=>{if(l==='X'&&b.sent.at(-2)?.startsWith('M\t'))cut=true;}}),values=b.robot.values;
+  b.robot.values=()=>({...values(),...(cut?{[`m:${NAMES[0]}:cut`]:1}:{})});await b.prime();const out=await b.run.go();
+  assert.equal(out.ok,false);assert.match(out.text,/the current limit cut power to/);assert.deepEqual(b.run.state().log.map(x=>x.step),['stop']);
+});
 test('the camera run: an IMU turn that reads wrong is made again once, never a third time; one a stall ended is not driven again',async()=>{
   const turns=said=>said.filter(t=>/^Turning left to check the IMU/.test(t)).length,right=said=>said.some(t=>/^Turning right to check the IMU\.$/.test(t));
   for(const lose of [k=>k===1,()=>true]){const said=[],b=bench({say:t=>said.push(t)}),values=b.robot.values;

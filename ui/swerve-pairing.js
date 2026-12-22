@@ -170,7 +170,7 @@
       return {name:f.name,tag:'AnalogInput',device:'analog',port:f.port,module:{portal:h.portal,address:h.address,name:h.name}};}));}
     const after=R.parse(out).devices,names=new Set();for(const d of after){const k=d.name.toLowerCase();if(names.has(k))throw Error(`Two devices would be named ${d.name}.`);names.add(k);}
     for(const d of after)if(d.kind==='analog'&&d.module){const same=after.filter(x=>x.kind==='analog'&&x.module&&x.module.address===d.module.address&&x.module.portal===d.module.portal&&x.port===d.port);if(same.length>1)throw Error(`Two analog inputs would be on analog port ${d.port}.`);}
-    if(out.includes(';'))throw Error('A name in this configuration has ; & < > " or \' in it, which cannot be sent to the robot. Rename it in Configure Robot first.');return out;}
+    return R.sendable(out);}
 
   // ---- the corrected configuration's name ---------------------------------------------------------------------------
   // '<robot type> Chassis MM-DD-YY' on the local date ("Swerve Chassis 12-12-26"): the name is the robot's file name, so

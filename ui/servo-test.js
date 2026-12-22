@@ -21,7 +21,7 @@ window.DeckServoTest=(()=>{
   const hubIn=()=>!!ctx?.hub?.()?.onUsb||live();
   // hub 0 is the Control Hub on the cable; a number is an Expansion Hub's address.
   const hubLabel=h=>h.parent?'Control Hub':`Expansion Hub ${h.address}`;
-  const target=()=>hubs.find(h=>h.address===hub)||{parent:true,address:CONTROL_HUB};
+  const target=()=>hubs.find(h=>h.address===hub)||{parent:!hub,address:hub||CONTROL_HUB};
   const targetName=()=>hub?hubLabel(target()):'Control Hub';
   const setHtml=(id,html)=>{const box=$(id);if(!box||box.dataset.html===html)return;box.dataset.html=html;box.innerHTML=html;};
   const setFill=r=>r.style.setProperty('--fill',`${(+r.value-+r.min)/Math.max(1,+r.max-+r.min)*100}%`);
@@ -34,9 +34,11 @@ window.DeckServoTest=(()=>{
   // ---- the hubs on the robot: asked of the robot while the page shows and nothing is sending.
   async function readHubs(){
     if(!api||!ctx?.hub?.()?.onUsb||live()||Date.now()-hubsAt<HUBS_EVERY)return;hubsAt=Date.now();
-    try{const list=await api.robotLink('servo-test-hubs',{host:'usb'});hubs=Array.isArray(list)?list:[];}catch{hubs=[];}
-    // A hub picked that is no longer there: back to the Control Hub.
-    if(hub&&!hubs.some(h=>h.address===hub&&!h.parent))hub=0;render();
+    // A read that failed or came back empty (the Robot Controller app starting) says nothing about the hubs. The picked hub is never
+    // changed here: the next preset would move a servo on another hub. The robot itself refuses a hub it does not have.
+    let list;try{list=await api.robotLink('servo-test-hubs',{host:'usb'});}catch{}
+    if(!Array.isArray(list)||!list.length)return;
+    hubs=list;render();
   }
 
   // ---- drawing: the parts around the slider are redrawn; the slider and presets are only updated, never rebuilt under a finger.

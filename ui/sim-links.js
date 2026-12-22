@@ -222,21 +222,32 @@
     for(const [key,label] of list){if(/^steer/.test(key)){const last=out[out.length-1];if(last)last.steerKey=key;continue;}
       out.push({key,label:String(label).replace(/ drive motor$/,'').replace(/,? motor (\d)$/,' $1'),words:keyWords(key)});}
     return out.map(x=>({...x,steer:!!x.steerKey}));}
-  // The words of a configuration name: "frontLeftDrive" and "front_left_drive" both give front, left, drive; "rear" reads "back".
-  const ABBR={fl:['front','left'],fr:['front','right'],bl:['back','left'],br:['back','right'],lf:['front','left'],rf:['front','right'],lb:['back','left'],rb:['back','right']};
-  const wordsIn=name=>String(name).replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/[_\-.]+/g,' ').toLowerCase().split(/\s+/).filter(Boolean).flatMap(w=>ABBR[w]||[w==='rear'?'back':w]);
+  // The words a drive motor's name may have (as DeckRobotConfig.tokens gives them), and those of a module's steering servo and encoder.
+  // A name with any other word ("leftLift", "shooter") says it does another job, and a wrong wheel is worse than an empty one.
+  const wordsIn=name=>(globalThis.DeckRobotConfig||require('./ftc/robot-config.js')).tokens(name);
+  const WHEEL=/^(front|back|left|right|\d+|[abflr]|pod|module|mod|swerve|mecanum|omni|tank|dt|drivetrain|train|chassis)$/,STEER=/^(s|steer|steering|turn|turning|swivel|rot|rotate|rotation|azimuth|angle|axon|e|enc|encoder|abs|absolute|analog|pos|position|pot)$/;
   // How well a name fits a wheel: how many of the wheel's words it has, less what it has of another side (0: not this wheel).
   const OPP={left:'right',right:'left',front:'back',back:'front'};
-  const fit=(name,slot)=>{const w=wordsIn(name),hits=slot.words.filter(x=>w.includes(x)).length,clash=slot.words.some(x=>OPP[x]&&w.includes(OPP[x])&&!slot.words.includes(OPP[x]));return hits&&!clash?hits:0;};
+  // A lone letter is a side too: "front_l", "fLeft", "driveR". An r beside a left or right is the rear, and a b beside a front is a
+  // second motor ("frontLeftB").
+  const sidesIn=name=>{const w=wordsIn(name),has=(...x)=>x.some(y=>w.includes(y));
+    return [...w,...(has('l')?['left']:[]),...(has('r')?[has('left','right','l')?'back':'right']:[]),...(has('f')?['front']:[]),...(has('b')&&!has('front','f')?['back']:[])];};
+  const fit=(name,slot,steer)=>{const w=sidesIn(name);if(/[^\x00-\x7f]/.test(name)||!w.every(x=>WHEEL.test(x)||steer&&STEER.test(x)))return 0;const hits=slot.words.filter(x=>w.includes(x)).length,clash=slot.words.some(x=>OPP[x]&&w.includes(OPP[x])&&!slot.words.includes(OPP[x]));return hits&&!clash?hits+(/B$/.test(slot.key)&&w.includes('b')?.5:0):0;};
   // Which device is each wheel, from the configuration's names: a drive motor, and for swerve its steering servo and the
-  // analog encoder on it. The best fits are taken first, so "leftFront" goes to Front left, not Back left.
+  // analog encoder on it. The best fits are taken first, so "leftFront" goes to Front left, not Back left. A name that fits two
+  // corners as well ("leftMotor" with four wheels) is neither: which one is the student's to say.
   function guessChassis(type,devs){const slots=slotsOf(type),out=Object.fromEntries(slots.map(x=>[x.key,{motor:''}]));
-    const assign=(field,list,prefer=()=>0)=>{const pairs=[];for(const sl of slots){if(field!=='motor'&&!sl.steer)continue;for(const d of list){const f=fit(d.name,sl);if(f)pairs.push([f+prefer(d)*.5,sl,d]);}}
+    const assign=(field,list,prefer=()=>0)=>{const pairs=[];for(const d of list){const fits=slots.filter(sl=>field==='motor'||sl.steer).map(sl=>[fit(d.name,sl,field!=='motor'),sl]).filter(([f])=>f),best=Math.max(...fits.map(([f])=>f));
+        if(new Set(fits.filter(([f])=>f===best).map(([,sl])=>sl.words.join())).size===1)for(const [f,sl] of fits)pairs.push([f+prefer(d)*.5,sl,d]);}
       pairs.sort((x,y)=>y[0]-x[0]);const used=new Set(),done=new Set();for(const [,sl,d] of pairs){if(used.has(d.name)||done.has(sl.key))continue;used.add(d.name);done.add(sl.key);out[sl.key][field]=d.name;}
       if(field!=='motor')for(const sl of slots)if(sl.steer&&!out[sl.key][field])out[sl.key][field]='';};
     assign('motor',devs.actuators.filter(a=>a.kind==='motor'));
-    // No name says which wheel it is (motors called 1, 2, 3, 4): a guess all the same, in their numbers' order or else the configuration's, for the check at the end to prove or correct.
-    if(!slots.some(sl=>out[sl.key].motor)){const ms=devs.actuators.filter(a=>a.kind==='motor'),num=a=>/^\D*(\d+)\D*$/.exec(a.name)?.[1],order=ms.length&&ms.every(num)?[...ms].sort((a,b)=>num(a)-num(b)):ms;slots.forEach((sl,i)=>{if(order[i])out[sl.key].motor=order[i].name;});}
+    // No name says which wheel it is, but the drive motors are numbered (1 to 4, m0 to m3): a guess in that order, for the check at the
+    // end to prove or correct. Only when there is one number for each wheel, and no other motor whose name has a side or
+    // can't be read: that one may be the drive motor, and the numbered ones a shooter. Otherwise it is left for the student to pick.
+    if(!slots.some(sl=>out[sl.key].motor)){const num=a=>/^(?:m|motor|drive|wheel|dt|[ _.-])*(\d+)$/i.exec(a.name)?.[1],all=devs.actuators.filter(a=>a.kind==='motor'),ms=all.filter(num).sort((a,b)=>num(a)-num(b)),
+        maybe=a=>!num(a)&&(/[^\x00-\x7f]/.test(a.name)||sidesIn(a.name).some(w=>/front|back|rear|left|right/.test(w)));
+      if(ms.length===slots.length&&!all.some(maybe)&&new Set(ms.map(a=>+num(a))).size===ms.length)slots.forEach((sl,i)=>{out[sl.key].motor=ms[i].name;});}
     assign('servo',devs.actuators.filter(a=>a.kind!=='motor'),d=>/s(ervo)?$|steer|turn/i.test(d.name)?1:0);
     assign('encoder',devs.sensors.filter(x=>x.kind==='analog'),d=>/e(nc(oder)?)?$|abs|pos/i.test(d.name)?1:0);
     return {type,slots:out};}
@@ -344,9 +355,11 @@
     const live=()=>!!debug?.running?.()&&!opts.blocked?.();
     // What Torque Debug is doing, or what went wrong, is said once for every tab, in Calibrate's banner (simulation.js debugBanner).
     const undo=[],redo=[],snap=()=>JSON.stringify({links:links(),electronics:el()});
-    const edit=fn=>{const was=snap();fn();if(snap()!==was){undo.push(was);if(undo.length>100)undo.shift();redo.length=0;}opts.save();paint();};
+    // They belong to the robot they were made on, and the simulated robot's answers are its own: with another one open they are gone.
+    let whose=null;const sameRobot=()=>{const now=opts.answersKey?.();if(now===whose)return;whose=now;undo.length=redo.length=0;seen=null;};
+    const edit=fn=>{sameRobot();const was=snap();fn();if(snap()!==was){undo.push(was);if(undo.length>100)undo.shift();redo.length=0;}opts.save();paint();};
     // Undoing or redoing a change of wheels tells Simulate too, as the change itself did.
-    const restore=(from,to)=>{if(!from.length)return false;to.push(snap());const was=JSON.stringify(el().chassis??null),cables=el().cables,v=JSON.parse(from.pop());cal().links=v.links;cal().electronics={...v.electronics};if(cables)cal().electronics.cables=cables;else delete cal().electronics.cables;seen=null;
+    const restore=(from,to)=>{sameRobot();if(!from.length)return false;to.push(snap());const was=JSON.stringify(el().chassis??null),cables=el().cables,v=JSON.parse(from.pop());cal().links=v.links;cal().electronics={...v.electronics};if(cables)cal().electronics.cables=cables;else delete cal().electronics.cables;seen=null;
       if(JSON.stringify(el().chassis??null)!==was)opts.setChassis?.({devices:simDevices(chassis(),{clear:true})});opts.save();paint();return true;};
     const set=(name,kind)=>settingsOf(kind,el().settings?.[name]);
     const setSet=(name,kind,change)=>{el().settings={...el().settings,[name]:{...set(name,kind),...change}};opts.save();};
@@ -568,7 +581,7 @@
       const unresolved=remaining.length>0&&all.every(x=>x.done)?'<h3>Links to verify</h3><ol class="cal-link-list">'+remaining.map(l=>linkHtml(l,d)).join('')+'</ol>':'';
       return '<section><div class="hardware-mode"><h2>Electronics checks</h2><div class="hardware-actions"><button type="button" class="secondary" data-elec-auto-stop>End electronics checks</button></div></div><p role="status">'+checked+' checked · '+skipped+' skipped · '+(all.length-checked-skipped)+' remaining</p>'+readings+unresolved+'</section>';
     }
-    function paint(){if(!box)return;if(pressing){pending=true;return;}const d=devs(),list=links(),e=el();
+    function paint(){if(!box)return;sameRobot();if(pressing){pending=true;return;}const d=devs(),list=links(),e=el();
       let html;
       if(runTarget!==null&&(!live()||runTarget!==opts.targetKey?.())){runTarget=null;autoMotors=false;stopWatch?.();stopPulse?.();}
       if(!automaticMode||runTarget!==null)autoZero(d);
@@ -641,7 +654,8 @@
       const halt=()=>{if(stopped)return;stopped=true;clearInterval(timer);
         if(same()){for(const c of spun)void send(powerLine(c,0));for(const c of servos){enabled.delete(c.name);void send(`E\t${c.name}\t0`);}}};
       const valid=()=>!stopped&&device===picked&&same()&&live()&&!!box.offsetParent&&!document.hidden;
-      const ensure=()=>{if(!valid()){halt();throw Error('The electronics check stopped.');}};
+      const began=performance.now(),cut=()=>debug.cutSince?.(began,spun.map(c=>c.name))||'';
+      const ensure=()=>{const why=cut();if(why||!valid()){halt();throw Error(why||'The electronics check stopped.');}};// a motor the hub cut is no answer about its sensor
       stopPulse=halt;
       try{ensure();for(const c of servos){const s=set(c.name,'servo');void send(`S\t${c.name}\t${(c.dir>0?Math.min(s.from,s.to):Math.max(s.from,s.to)).toFixed(3)}`);enabled.add(c.name);}
         const wake=spun.filter(c=>c.kind==='crservo');if(wake.length){for(const c of wake)void send(powerLine(c,set(c.name,c.kind).speed/100*c.dir));await wait(120);ensure();for(const c of wake)void send(powerLine(c,0));}
@@ -649,7 +663,7 @@
         ensure();rec=recorder();const before=await rest(rec);ensure();
         const lines=spun.map(c=>powerLine(c,set(c.name,c.kind).speed/100*c.dir));
         for(const c of servos){const s=set(c.name,'servo');void send(`S\t${c.name}\t${(c.dir>0?Math.max(s.from,s.to):Math.min(s.from,s.to)).toFixed(3)}`);}
-        const hold=()=>{if(!valid()){halt();return;}for(const line of lines)void send(line);};
+        const hold=()=>{if(cut()||!valid()){halt();return;}for(const line of lines)void send(line);};
         hold();timer=setInterval(hold,100);
         await wait(1000*Math.max(...moving.map(c=>set(c.name,c.kind).secs),.2));clearInterval(timer);ensure();
         for(const c of spun)void send(powerLine(c,0));await wait(500);ensure();const during=rec.take();

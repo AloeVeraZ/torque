@@ -452,6 +452,15 @@
     const dir = await chooseFolder();
     if (!dir) return null;
     return enqueue(async () => {
+      // A folder picker never asks before a file in it is replaced, as a save does. Files with this text, or as this route left them, go.
+      const before = (await get(key))?.outputs || [], changed = [];
+      for (const [file, contents] of [[name,text], ...extras.map(f => [f.name,f.text])]) {
+        const there = await existing(dir, file);
+        if (!there) continue;
+        const hash = await fingerprint(await (await there.getFile()).arrayBuffer());
+        if (hash !== (await keptOutput(there, contents)).hash && !before.some(o => o.handle.name === file && o.hash === hash)) changed.push(file);
+      }
+      if (changed.length && !window.confirm(`Replace ${changed.join(' and ')} in this folder? If someone on your team changed ${changed.length > 1 ? 'them' : 'it'}, that work is lost.`)) return null;
       const handle = await dir.getFileHandle(name, create), outputs = [];
       await write(handle, text);
       if (keep) outputs.push(await keptOutput(handle,text));

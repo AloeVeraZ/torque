@@ -59,8 +59,9 @@
   const SAME={rear:'back',flywheel:'shooter',launcher:'shooter',outtake:'shooter',collector:'intake',roller:'intake',feeder:'indexer',transfer:'indexer',pusher:'indexer',kicker:'indexer',gate:'indexer',turntable:'turret',odo:'pinpoint',otos:'otos',imu:'imu'};
   const FILLER=new Set(['motor','drive','wheel','servo','m','the','dc','cr','ex','device']);
   function tokens(name){
-    // Words run together all in one case ("frontleft", "backrightmotor") come apart at the direction words teams use.
-    const words=String(name||'').replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase().replace(/(front|back|rear|left|right|top|bottom|upper|lower)(?=[a-z])/g,'$1 ').split(/[^a-z0-9]+|(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])/).filter(Boolean);
+    // Words run together all in one case ("frontleft", "backrightmotor") come apart at the direction words teams use, and
+    // capitals before a word ("FLMotor") are a word of their own.
+    const words=String(name||'').replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g,(_,a,b,c,d)=>(a||c)+' '+(b||d)).toLowerCase().replace(/(front|back|rear|left|right|top|bottom|upper|lower)(?=[a-z])/g,'$1 ').split(/[^a-z0-9]+|(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])/).filter(Boolean);
     return [...new Set(words.flatMap(w=>ABBREVIATIONS[w]||[SAME[w]||w]).filter(w=>!FILLER.has(w)))].sort();
   }
   const likeness=(a,b)=>{if(a===b)return 3;if(a.toLowerCase()===b.toLowerCase())return 2;const x=tokens(a),y=tokens(b);return x.length&&x.length===y.length&&x.every((w,i)=>w===y[i])?1:0;};
@@ -129,7 +130,8 @@
   // Tags on a servo port (FTC SDK 12.0 @ServoType); analog and digital tags (ANALOG, DIGITAL) take those ports.
   const SERVO_PORT=new Set([...SERVOS,...CRSERVOS,'RevBlinkinLedDriver']);
   const DRIVE=new Set(['frontLeft','frontRight','backLeft','backRight','left','right']);
-  const escape=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'})[c]);
+  // Every value is written in double quotes, where an apostrophe stands as it is; &apos; has a ; and could not be sent (sendable).
+  const escape=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
   const moduleKey=m=>`${m.portal??''}#${m.address}`;
   // The port family of a device Deck adds (device: motor, crservo, servo, imu, pinpoint, otos, analog, touch, digital,
   // color, distance, octoquad). A sensor read on a motor port's encoder input is a motor there.
@@ -234,7 +236,13 @@
   const deviceXml=a=>`<${a.tag} name="${escape(a.name)}" port="${a.port}"${a.bus!==undefined?` bus="${a.bus}"`:''} />`;
   // The robot takes a configuration as CMD_SAVE_CONFIGURATION "<file>;<xml>" and splits it at every ";", so a
   // configuration with one anywhere (in a name, or in &amp; and the like) cannot be sent.
-  function sendable(xml){if(xml.includes(';'))throw Error('A name in this configuration has ; & < > " or \' in it, which cannot be sent to the robot. Rename it in Configure Robot first.');return xml;}
+  // A symbol a file spells out (&apos;) goes as itself where XML allows that: in a value in double quotes.
+  function sendable(xml){const out=xml.replace(/=\s*"[^"]*"/g,v=>v.replace(/&(?:apos|#\d+|#x[0-9a-f]+);/gi,m=>{const c=decode(m);return c<' '||/[&<>";]/.test(c)?m:c;}));if(!out.includes(';'))return out;
+    const e=[...elements(out)].find(e=>!e.close&&out.slice(e.start,e.end).includes(';')),name=e?.attrs.name;
+    throw Error(!name?'This configuration has a ; in it, which cannot be sent to the robot.':canSend(name)?`“${name}” has a symbol in its serial number that cannot be sent to the robot. Remove it in Setup → Configure.`:
+      `“${name}” has a symbol in its name that cannot be sent to the robot: ; & < > or ". Rename it in ${CONTAINERS.has(e.tag)?'Configure Robot on a Driver Hub':'Setup → Configure'}.`);}
+  // Whether two configurations have the same hubs, and the same devices on the same ports, cameras by their serial numbers. The names of hubs are left out: only what is plugged in where counts.
+  function sameSetup(a,b){const of=xml=>{const {devices,hubs}=parse(xml);return JSON.stringify([devices.map(d=>JSON.stringify([d.name,d.tag,d.port,d.bus,d.serial,d.module?.portal,d.module?.address,!!d.module?.servoHub])).sort(),limelightsOf(xml).map(l=>l.ipAddress).sort(),hubs.map(h=>JSON.stringify([h.portal,h.address,h.tag])).sort()]);};return of(a)===of(b);}
   // For a value nobody can rename: a camera's serial number.
   const canSend=v=>!escape(v).includes(';');
   // The robot's own configuration with the planned devices added inside their hubs. Everything else is kept as it was.
@@ -340,7 +348,7 @@
   // The configuration without one hub and the devices on it. address and tag say which hub; portal when there are several.
   function removeHub(xml,{address,tag,portal}){const {devices,hubs}=parse(xml),same=h=>h.address===address&&(!tag||h.tag===tag)&&(!portal||h.portal===portal),gone=hubs.filter(same);if(!gone.length)return {xml,devices:[]};
     const on=d=>d.module&&gone.some(h=>d.module.portal===h.portal&&d.module.address===h.address&&!!d.module.servoHub===(h.tag==='ServoHub')),keep=devices.filter(d=>d.module&&!on(d));
-    const out=rebuild(xml,keep.map(({name,tag,port,bus,module})=>({name,tag,port,...(bus!==undefined?{bus}:{}),module})),hubs.filter(h=>!same(h)));
+    const out=rebuild(xml,keep.map(({name,tag,port,bus,module})=>({name,tag,port,...(bus!==undefined?{bus}:{}),module})),hubs.filter(h=>!same(h)),{keep:true});
     return {xml:withNotes(out,Object.fromEntries(Object.entries(notesOf(xml)).filter(([name])=>keep.some(d=>d.name===name)))),devices:devices.filter(on)};}
   // Hubs the Robot Controller already has open (/js/rcInfo.json revHubNamesAndVersions) answered it, so they are there.
   // Its product number also corrects the scan: a scan can fail to read one (FTC SDK 12.0 logs "Failed to determine the REV
@@ -447,7 +455,7 @@
     const names=new Set();for(const d of devices||[]){if(names.has(d.name.toLowerCase()))throw Error(`Two devices are named “${d.name}”.`);names.add(d.name.toLowerCase());}
     const out=newConfiguration(portals,(devices||[]).map(d=>({...d,device:d.bus!==undefined?'i2c':familyOfTag(d.tag)})));
     const outside=[...elements(xml)].filter(e=>!e.close&&e.attrs.name&&!CONTAINERS.has(e.tag)&&!within(e,HUBS)).map(e=>'    '+xml.slice(e.start,xml.indexOf('>',e.start)+1).replace(/\s*>$/,'').replace(/\/$/,'').trim()+' />');
-    return outside.length?out.replace(/(<Robot[^>]*>)/,'$1\n'+outside.join('\n')):out;}
+    return outside.length?sendable(out.replace(/(<Robot[^>]*>)/,m=>m+'\n'+outside.join('\n'))):out;}
   // ---- Deck's wiring notes: what a configuration cannot say (a motor's gearbox, whether its encoder cable is plugged in),
   // kept in the configuration as one XML comment the SDK skips: <!-- Deck wiring: {"frontLeft":{"gear":"13.7:1","encoder":false}} -->.
   // A "-" is written \u002d so the comment never holds "--"; a Driver Hub that saves the configuration drops it.
@@ -480,5 +488,5 @@
     if(!Object.keys(keep).length)return clean;const json=JSON.stringify(keep).replace(/-/g,'\\u002d').replace(/[<>&;]/g,c=>'\\u00'+c.charCodeAt(0).toString(16));
     return clean.replace(/(<Robot\b[^>]*>)[ \t]*\r?\n?/,(m,tag)=>`${tag}\n    <!-- Deck wiring: ${json} -->\n`);}
   return {copyName,notesOf,cleanNotes,withNotes,EDIT_TYPES,DEVICE_TYPES,PORT_COUNT,familyOfTag,rebuild,javaFor,javaOf,variableOf,parse,kindOf,check,explain,fits,tokens,KINDS,PORTS,MOTOR_TYPES,IMU_TAGS,missingDevices,planPorts,portChoices,movePort,withType,portLabel,portFamily,portKeyOf:keyOf,portsTaken,tagFor,hubFor,
-    addDevices,newHub,matchHubs,hubKey,discover,withLiveHubs,openHubs,removeHub,canSend,webcamsOf,withWebcams,limelightsOf,withLimelights,withUsbAdded,newConfiguration,configurationFor,modulesOf,modulesFromScan,configurationName,validName,lynxSerials,otherUsb,usbLabel,lynxModules,withImus,unknownImus,hubImuFixes,withHubImus,withMotorNames,deviceXml};
+    sendable,sameSetup,addDevices,newHub,matchHubs,hubKey,discover,withLiveHubs,openHubs,removeHub,canSend,webcamsOf,withWebcams,limelightsOf,withLimelights,withUsbAdded,newConfiguration,configurationFor,modulesOf,modulesFromScan,configurationName,validName,lynxSerials,otherUsb,usbLabel,lynxModules,withImus,unknownImus,hubImuFixes,withHubImus,withMotorNames,deviceXml};
 });

@@ -18,7 +18,7 @@
   function reason(b){
     const d=b.dataset;
     if(d.disabledReason)return d.disabledReason;
-    if(b.hasAttribute('data-view-only'))return 'Make a copy of this example to edit it.';
+    if(b.hasAttribute('data-view-only'))return 'Connect the robot by USB-C or Wi-Fi to use this.';
     if(b.matches('[aria-busy=true]'))return 'Wait for this operation to finish.';
     if(d.assignSide)return 'Select a face on the CAD model first.';
     if(d.zoom)return d.zoom==='in'?'The field is at maximum zoom.':'The whole field already fits.';

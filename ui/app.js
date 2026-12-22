@@ -7,15 +7,17 @@ async function task(fn){try{return await fn();}catch(e){toast(e.message);}}
 function setBusy(b){for(const id of ['open-wifi','open-usb','open-mm','open-robot'])$('#'+id).disabled=b;}
 function formRobot(){const ftc=$('#robot-ftc').checked;return {id:$('#robot-id').value||undefined,url:$('#robot-url').value.trim()||(ftc?'192.168.43.1':''),name:$('#robot-name').value,kind:ftc?'ftc':'auto',
   ...(api.web&&$('#robot-options').dataset.action==='save'?{ssid:$('#web-robot-ssid').value}:{})};}
+// openRun: a newer attempt, or Cancel in Connect by address, takes over, so the older one no longer frees the buttons or joins a Wi-Fi.
+let openRun=0;
 async function openRobot(robot){
-  setBusy(true);driveClosed=false;
+  const run=++openRun,live=()=>run===openRun;setBusy(true);driveClosed=false;
   try{
-    const result=await api.open(robot);if(!result?.needsWifi)return;
-    const ssid=result.needsWifi.ssid,info=await joinWifi(ssid);
+    const result=await api.open(robot);if(!result?.needsWifi||!live())return;
+    const ssid=result.needsWifi.ssid,info=await joinWifi(ssid);if(!live())return;
     if(info.needsSystem){await requestSystemWifi(ssid,robot);return;}
     const resumed=await api.open(robot);
     if(resumed?.needsWifi)throw Error(`The device hasn’t confirmed a connection to ${ssid}. Check the Wi-Fi menu and try again.`);
-  }finally{setBusy(false);}
+  }finally{if(live())setBusy(false);}
 }
 function setMenu(open){$('#menu').hidden=!open;$('#more').setAttribute('aria-expanded',String(open));if(open)$('#menu-keyboard').focus({preventScroll:true});syncOverlay();}
 function showPage(page){if(page===state.page)window.scrollTo({top:0,behavior:'instant'});void task(()=>api.page(page));setMenu(false);closeWifiPicker();}
@@ -81,8 +83,10 @@ function network(info){
   }else if(pendingWifi)showSystemWifiMessage();
   renderLibrary();}
 function setKind(ftc){$('#robot-ftc').checked=ftc;for(const b of document.querySelectorAll('[data-robot-kind]'))b.setAttribute('aria-pressed',String((b.dataset.robotKind==='ftc')===ftc));$('#robot-url').placeholder=ftc?'192.168.43.1':'192.168.4.1';$('#robot-discovery').hidden=ftc||!!api.web;}
+// formRun: each open and close of the form starts over, so an attempt still going from before it no longer touches it.
+let formRun=0;
 function showRobotForm(save,robot){
-  const dialog=$('#robot-options');dialog.dataset.action=save?'save':'connect';
+  const dialog=$('#robot-options');dialog.dataset.action=save?'save':'connect';formRun++;$('#open-robot').disabled=$('#save-robot').disabled=false;
   $('#robot-id').value=robot?.id||'';$('#robot-url').value=robot?.url||'';$('#robot-name').value=robot?.autoName?'':robot?.name||'';
   if(api.web){$('#web-network-field').hidden=!save;$('#web-robot-ssid').value=robot?.ssid||'';}
   $('#add-title').textContent=save?(robot?'Edit saved robot':'Add a robot'):'Connect by address';
@@ -118,8 +122,9 @@ function renderLibrary(force=false){
   const recents=(api.web?all.map(r=>r.kind==='ftc'?r:{...r,lastConnectedAt:r.lastOpened}):all).filter(r=>Number.isFinite(r.lastConnectedAt)&&r.lastConnectedAt>0).sort((a,b)=>b.lastConnectedAt-a.lastConnectedAt).slice(0,5);
   const connect=r=>void task(()=>state.url&&state.robot?.id===r.id?showPage('drive'):openRobot({id:r.id}));
   $('#recent-robots').replaceChildren(...recents.map(r=>{
-    const button=el('button','recent-robot'),network=r.ssid||hostOf(r.url),current=state.url&&state.robot?.id===r.id;
-    const detail=network&&network!==r.name?network:'';
+    const button=el('button','recent-robot'),current=state.url&&state.robot?.id===r.id;
+    // Two robots named after the same Wi-Fi are told apart by their addresses.
+    const detail=[r.ssid,hostOf(r.url)].find(text=>text&&text!==r.name)||'';
     button.type='button';button.title=r.name+' · '+r.url;button.setAttribute('aria-label',(current?'Back to ':'Connect to ')+r.name+(detail?' · '+detail:''));
     button.append(el('strong','',r.name));
     if(detail)button.append(el('small','',detail));
@@ -199,22 +204,29 @@ for(const d of document.querySelectorAll('.info-dialog')){d.querySelector('[data
 document.addEventListener('keydown',e=>{if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;if(!$('#menu').hidden){setMenu(false);$('#more').focus({preventScroll:true});driveFocus();}if(!$('#wifi-popover').hidden){closeWifiPicker();$('#network-chip').focus();driveFocus();}});
 $('#other-connection').onclick=()=>showRobotForm(false);
 $('#add-saved-robot').onclick=()=>showRobotForm(true);
-$('#open-wifi').onclick=()=>void task(()=>openRobot({url:'192.168.43.1',kind:'ftc'}));
+// any: the website asks every saved robot and a hub's own address, and opens the one that answers (web/runtime.js openWifi).
+$('#open-wifi').onclick=()=>void task(()=>openRobot(api.web?{any:true}:{url:'192.168.43.1',kind:'ftc'}));
 $('#open-usb').onclick=()=>void task(()=>openRobot({url:'usb.control-hub',name:'Control Hub (USB)',kind:'ftc'}));
 $('#robot-form').onsubmit=async e=>{
   e.preventDefault();const dialog=$('#robot-options'),robot=formRobot(),save=dialog.dataset.action==='save',submit=save?$('#save-robot'):$('#open-robot');
   if(submit.disabled)return;
   if(!robot.url){$('#robot-form-error').textContent='Enter the robot’s IP address or URL.';$('#robot-form-error').hidden=false;$('#robot-url').focus();return;}
-  submit.disabled=true;$('#robot-form-error').hidden=true;
+  submit.disabled=true;$('#robot-form-error').hidden=true;const run=++formRun,live=()=>run===formRun;
   try{
     if(save){const result=await api.save(robot);
       // A temporary session on the website offers a robot folder once (web/startup.js); Not now gives the old word.
       if(!result?.unsaved){if(window.TorqueTemporary)void window.TorqueSavePrompt({once:true}).then(answer=>{if(answer==='later')toast('Robot address added for this session only.');});else toast('Robot address saved on this device.');}}else await openRobot(robot);
-    dialog.close();
-  }catch(error){$('#robot-form-error').textContent=error.message;$('#robot-form-error').hidden=false;}
-  finally{submit.disabled=false;}
+    if(live())dialog.close();
+  }catch(error){if(live()){$('#robot-form-error').textContent=error.message;$('#robot-form-error').hidden=false;}else if(save)toast(error.message);}
+  finally{if(live())submit.disabled=false;}
 };
-$('#cancel-robot-edit').onclick=()=>$('#robot-options').close();
+// Cancel or Escape while the form connects stops that attempt. A robot that was already open stays: only one still loading is closed.
+function cancelConnect(){
+  if($('#robot-options').dataset.action==='save'||!$('#open-robot').disabled)return;
+  openRun++;setBusy(false);api.cancelOpen?.();if(state.loading)void task(()=>api.close());
+}
+$('#cancel-robot-edit').onclick=()=>{cancelConnect();$('#robot-options').close();};
+$('#robot-options').addEventListener('cancel',cancelConnect);
 // Drive → Connect a MotionModule. Automatic looks where MotionModule's README puts it: motionmodule.local, then its own hotspot
 // (network MotionModule, website 10.42.0.1), which the desktop joins itself; the website can't join Wi-Fi. Manual asks one address.
 function mmMode(manual){for(const b of document.querySelectorAll('[data-mm-mode]'))b.setAttribute('aria-pressed',String((b.dataset.mmMode==='manual')===manual));$('#mm-auto').hidden=manual;$('#mm-manual').hidden=!manual;$('#mm-error').hidden=true;if(manual)$('#mm-address').focus();}
@@ -252,9 +264,9 @@ $('#mm-form').onsubmit=async e=>{
   }catch(error){if(live())mmSay(error.message);}
   finally{if(live()){submit.disabled=false;$('#mm-status').hidden=true;}}
 };
-$('#robot-options').addEventListener('close',()=>{robotDiscovery.reset();syncOverlay();});
+$('#robot-options').addEventListener('close',()=>{formRun++;robotDiscovery.reset();syncOverlay();});
 $('#library-search').oninput=()=>renderLibrary();// Only this Close tells Setup → Connect the robot is gone: leaving Drive, loading and errors don't (the remembered link stays either way).
-$('#close-page').onclick=()=>void task(async()=>{await api.close();driveClosed=true;simulation.unlinked();});$('#manager-close').onclick=()=>void task(()=>api.managerClose());api.onNotice?.(toast);$('#reload').onclick=()=>void task(()=>api.reload());$('#back').onclick=()=>void task(()=>api.back());$('#retry').onclick=()=>void task(()=>openRobot(state.robot?.id?{id:state.robot.id}:{...state.robot,url:state.url}));$('#error-settings').onclick=()=>showPage('connect');
+$('#close-page').onclick=()=>void task(async()=>{await api.close();driveClosed=true;simulation.unlinked();});$('#manager-close').onclick=()=>void task(()=>api.managerClose());api.onNotice?.(toast);$('#reload').onclick=()=>void task(()=>api.reload());$('#back').onclick=()=>void task(()=>api.back());$('#retry').onclick=()=>void task(()=>openRobot(state.any?{any:true}:state.robot?.id?{id:state.robot.id}:{...state.robot,url:state.url}));$('#error-settings').onclick=()=>showPage('connect');
 // Opening the picker reads the device's network list. Refresh asks the device for a fresh scan.
 let wifiRescanTimer=null;const wifiRows=new Map();
 function closeWifiPicker(){clearTimeout(wifiRescanTimer);if($('#wifi-popover').hidden)return;$('#wifi-popover').hidden=true;$('#network-chip').setAttribute('aria-expanded','false');selectedNetwork=null;$('#wifi-connect-panel').hidden=true;syncOverlay();}

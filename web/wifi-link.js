@@ -16,7 +16,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Torque's own TorqueLink.java has this line. The links put on before it had none are known by their whole text (src/onbot/TorqueLink.java
 // at 898fda8, 0718a74, 970c9e3 and affa58e): length and FNV-1a of it -> the version each answers.
 export const MARK='// Torque manages this file',OLD_LINKS={'15662:e8c7916e':1,'16496:2486d40':2,'16657:6a82ed31':2,'24261:d6b32679':3};
-const textSum=t=>{t=String(t).replace(/\r\n/g,'\n').trimEnd();let h=0x811c9dc5;for(let i=0;i<t.length;i++)h=Math.imul(h^t.charCodeAt(i),16777619);return t.length+':'+(h>>>0).toString(16);};
+export const textSum=t=>{t=String(t).replace(/\r\n/g,'\n').trimEnd();let h=0x811c9dc5;for(let i=0;i<t.length;i++)h=Math.imul(h^t.charCodeAt(i),16777619);return t.length+':'+(h>>>0).toString(16);};
 // The link version a TorqueLink.java on the hub is, or 0 for one that isn't Torque's (the team's own). The mark without the class is a
 // save that was cut short: newer than any that answers, so it is only written over or taken off, never put back.
 const linkVersion=t=>!t.includes(MARK)?OLD_LINKS[textSum(t)]||0:/\bclass TorqueLink\b/.test(t)?Number(/\\"torque\\":(\d+)/.exec(t)?.[1])||1:Infinity;
@@ -86,17 +86,24 @@ function fileTools(c,file,still=()=>true){
     const b=await build();return b===true?'undone':b===false?'broken':started?'rebuild':undefined;};
   // Code saved after the last build that worked (the newest OnBotJava.jar) is not built yet, and may not build. A Control Hub's clock
   // starts at 1970 until a Driver Station sets it, so a clock before 2020 or behind the jar, or a file over 2000 days old, can't be told.
+  // Except once the Robot Controller app has built with the clock set: the clock only moves on while the app runs, so a file that old
+  // was saved before that build and is in it.
   // null without a jar, 'clock' when the clock can't be trusted, else whether there is such a file.
   const newer=async names=>{const jar=(await c.shell('ls -1td /sdcard/FIRST/java/build/jars/*/OnBotJava.jar 2>/dev/null | head -n 1')).trim().replace(/'/g,'');
     if(!jar)return null;
     const out=(await c.shell(`j='${jar}'; [ "$(date +%Y)" -lt 2020 ] && echo clock; [ "$(date +%s)" -lt "$(stat -c %Y "$j")" ] && echo clock; `+
-      `find ${SRC} -name '*.java' ${names} \\( -newer "$j" -o -mtime +2000 \\) 2>/dev/null | head -n 1`)).trim();
+      `[ -n "$(find ${SRC} -name '*.java' ${names} -mtime +2000 2>/dev/null | head -n 1)" ] && echo old; `+
+      `find ${SRC} -name '*.java' ${names} -newer "$j" 2>/dev/null | head -n 1`)).trim();
+    if(out==='old'){const s=await status();return s.successful&&s.startTimestamp>Date.now()-2000*864e5?false:'clock';}
     return out.startsWith('clock')?'clock':!!out;};
-  const unbuilt=()=>newer(OWN_FILES.map(f=>'! -name '+f).join(' '));
+  // Torque Debug and the Servo Test (web/own.js) aren't the team's code either: a copy left saved and not built would hold everything back.
+  const unbuilt=()=>newer([...OWN_FILES,'TorqueDebug.java','TorqueServoTest.java'].map(f=>'! -name '+f).join(' '));
   // Torque's file is in the last build that worked: only the restart is left.
   const ours=async()=>await newer('-name '+file)===false;
   return {status,read,remove,build,undo,save,unbuilt,ours,started:()=>started,removed:()=>removed};
 }
+// Whether the team has saved code it hasn't built, over the cable: true, 'clock' when the hub's clock can't tell, else false or null.
+export const unbuilt=c=>fileTools(c,'').unbuilt();
 // What undo answered, as putFile answers it.
 const undone=did=>({did,why:{undone:'build',broken:'team-fails',rebuild:'rebuild'}[did]||'busy',again:did==='rebuild'});
 // WRITES AND BUILDS ON ROBOT, and restarts the Robot Controller app: puts one Java file of Torque's on the hub, as told at the top.

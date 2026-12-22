@@ -159,6 +159,12 @@ test('the automatic left turn: the robot turns itself left and the IMU’s way r
     const r=await I.leftTurnRun({link:sim.link,clock:frames,listen:fn=>{listeners.add(fn);return ()=>listeners.delete(fn);},powers,measure:s=>L.leftTurn('hub','imu',s)});
     assert.ok(r.ok,r.text);assert.equal(r.rec.ok,true);assert.equal(r.rec.axis,'Z');assert.equal(r.rec.sign,sign,`the IMU counts a left turn ${sign>0?'up':'down'}`);
     assert.ok(r.rec.turned>=40&&r.rec.turned<90,`turned ${r.rec.turned}`);}});
+test('the automatic left turn ends with the reason when the hub cut a motor, in the turn or as it coasts, and measures nothing',async()=>{
+  for(const after of [.6,'coast']){const sim=mecanum([1,1,1,1],{drift:0}),sent=[],listeners=new Set();let stopAt=null;
+    const frames={now:sim.clock.now,wait:async ms=>{await sim.clock.wait(ms);for(const fn of listeners)fn({t:sim.clock.now()*1000},sim.link.values());}};
+    const link={...sim.link,send:l=>{sent.push(l);if(l==='X')stopAt=sim.clock.now();sim.link.send(l);}},cut=()=>(after==='coast'?stopAt!==null:sim.clock.now()>after)?'“lf” drew too much current':'';
+    const r=await I.leftTurnRun({link,clock:frames,listen:fn=>{listeners.add(fn);return ()=>listeners.delete(fn);},powers:Object.fromEntries(NAMES.map((n,i)=>[n,[-1,1,-1,1][i]])),cut,measure:s=>L.leftTurn('hub','imu',s)});
+    assert.equal(r.ok,false);assert.match(r.text,/“lf” drew too much current/);assert.equal(r.rec,undefined);assert.ok(!sent.slice(sent.indexOf('X')).some(l=>l.startsWith('M\t')),'nothing drives after X');}});
 
 // ---- a stiff chassis: each motor has its own breakaway power, the back left far above the rest
 const STIFF={lf:.3,rf:.3,lb:.75,rb:.3};

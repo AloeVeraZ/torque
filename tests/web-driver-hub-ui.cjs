@@ -16,15 +16,16 @@ function fakeHubs(answers){
   const text=s=>new TextEncoder().encode(s),A={CNXN:0x4e584e43,AUTH:0x48545541,OPEN:0x4e45504f,OKAY:0x59414b4f,CLSE:0x45534c43,WRTE:0x45545257};
   const dh=window.__dh={asked:[],ran:[],picks:'dh',opened:false,waiting:false,allow:null};
   const adb=({vendorId,productId,productName,serialNumber,secure})=>{
-    let queue=[],waiting=[],head=null,next=1;const open=new Map();
+    let queue=[],waiting=[],head=null,next=1,opens=0;const open=new Map();
     const give=b=>{const w=waiting.shift();if(w)w.ok({status:'ok',data:new DataView(b.buffer)});else queue.push(b);};
     const send=(cmd,a,b,data=new Uint8Array(0))=>{const p=new DataView(new ArrayBuffer(24));[cmd,a,b,data.length,data.reduce((x,y)=>x+y,0),~cmd].forEach((v,i)=>p.setUint32(i*4,v>>>0,true));give(new Uint8Array(p.buffer));if(data.length)give(data.slice());};
     // A Control Hub answers with the size it was asked for when that is less than its own: web/usb.js knows its answer by it.
     const hello=(most=262144)=>send(A.CNXN,0x01000000,Math.min(most,262144),text('device::ro.product.name=hub;'));
     const packet=(cmd,a,b,data)=>{
+      if(secure&&dh.deaf)return;// out of step: opened again without a reset, it hears nothing (web/usb.js inStep)
       if(cmd===A.CNXN){open.clear();return secure?send(A.AUTH,1,0,new Uint8Array(20).fill(7)):hello(b);}
       // 2 is a signature it does not know; 3 is the public key, which puts the question on its screen.
-      if(cmd===A.AUTH){if(a===3){dh.waiting=true;dh.allow=()=>hello();}else send(A.AUTH,1,0,new Uint8Array(20).fill(7));return;}
+      if(cmd===A.AUTH){if(a===3){dh.waiting=true;dh.allow=()=>{dh.known=true;hello();};}else if(dh.known)hello();else send(A.AUTH,1,0,new Uint8Array(20).fill(7));return;}
       if(cmd===A.OPEN){const name=new TextDecoder().decode(data).replace(/\0$/,''),id=next++;
         if(!/^(exec|shell):/.test(name))return send(A.CLSE,0,a);
         open.set(id,a);send(A.OKAY,id,a);const ran=name.replace(/^\w+:/,'');if(secure)dh.ran.push(ran);const out=secure?answers[ran]||'':'';
@@ -35,8 +36,8 @@ function fakeHubs(answers){
     const iface={interfaceNumber:0,claimed:false,alternate,alternates:[alternate]},configuration={configurationValue:1,interfaces:[iface]};
     const lost=()=>new DOMException('The device was disconnected.','NetworkError');
     const raw={vendorId,productId,productName,manufacturerName:'REV Robotics',serialNumber,opened:false,configuration,configurations:[configuration],
-      async open(){raw.opened=true;if(secure)dh.opened=true;},async close(){raw.opened=false;iface.claimed=false;if(secure)dh.opened=false;queue=[];head=null;for(const w of waiting.splice(0))w.no(lost());},
-      async reset(){},async selectConfiguration(){},async claimInterface(){iface.claimed=true;},async selectAlternateInterface(){},
+      async open(){raw.opened=true;if(secure){dh.opened=true;dh.deaf=opens++>0;}},async close(){raw.opened=false;iface.claimed=false;if(secure)dh.opened=false;queue=[];head=null;for(const w of waiting.splice(0))w.no(lost());},
+      async reset(){if(dh.stuck)throw lost();opens=0;dh.resets=(dh.resets||0)+1;},async selectConfiguration(){},async claimInterface(){iface.claimed=true;},async selectAlternateInterface(){},
       transferIn(){const b=queue.shift();return b?Promise.resolve({status:'ok',data:new DataView(b.buffer)}):new Promise((ok,no)=>waiting.push({ok,no}));},
       async transferOut(_,data){const b=new Uint8Array(data.buffer??data,data.byteOffset??0,data.byteLength).slice();if(!b.length)return;
         if(!head){const v=new DataView(b.buffer);head={cmd:v.getUint32(0,true),a:v.getUint32(4,true),b:v.getUint32(8,true),n:v.getUint32(12,true)};if(head.n)return;}
@@ -76,6 +77,9 @@ function fakeHubs(answers){
       await has('1 thing fails inspection');await has(/School Guest/);await has(/R711\.D/);await has('1.2.0');await has('91%');await has('12.0.0');await has('Nothing on it was changed.');await shot('rows');
       // Every command it ran is one of the shared reads, and it let go of the Driver Hub.
       assert.deepEqual((await p.evaluate(()=>__dh.ran)).sort(),Object.keys(ANSWERS).sort());await p.waitForFunction(()=>!__dh.opened);
+      // Read again with the cable still in: out of step now, a USB reset and a second try read it. Where the browser can't reset, it says to replug.
+      const again=ds.getByRole('button',{name:'Refresh'});await again.click();await p.waitForFunction(()=>__dh.resets===1);await has('1 thing fails inspection');await p.waitForFunction(()=>!__dh.opened);
+      await p.evaluate(()=>{__dh.stuck=true;});await again.click();await has('The Driver Hub didn’t answer over USB. Unplug its USB cable, plug it back in, then press Refresh.');await p.waitForFunction(()=>!__dh.opened);await p.evaluate(()=>{__dh.stuck=false;});
       // A problem is the first and only thing under the title.
       await p.evaluate(()=>{__dh.picks='phone';});await choose.click();await report.locator('.notice.bad').getByText('“Pixel 8” isn’t a REV Driver Hub.').waitFor();
       assert.equal(await report.locator(':scope > *').count(),1);await titled();await shot('problem');

@@ -410,8 +410,9 @@
     // Only two fresh poses close together say how it moves: anything older (the pause after a burst) counts as still.
     function velocity(){const a=trail.at(-2),b=trail.at(-1);if(!a||!b||b.t<=a.t||b.t-a.t>.3||now()-b.t>.3)return {vx:0,vy:0};return {vx:(b.x-a.x)/(b.t-a.t),vy:(b.y-a.y)/(b.t-a.t)};}
     function look(){const p=pose();if(p&&(!trail.length||p.t>trail.at(-1).t)){trail.push({t:p.t,x:p.x,y:p.y,heading:p.heading});if(trail.length>60)trail.shift();}latest=p;return p;}
-    function check(start,seconds,stallCheck,wallFrom){const v=link.values?.()||{},cut=names.find(n=>v[`m:${n}:cut`]);
-      if(cut)return {why:'current',text:`Stopped: the current limit cut power to ${cut}. Switch off the robot and check that its wheel and gears turn freely.`};
+    function cutNow(){const v=link.values?.()||{},cut=names.find(n=>v[`m:${n}:cut`]);
+      return cut?{why:'current',text:`Stopped: the current limit cut power to ${cut}. Switch off the robot and check that its wheel and gears turn freely.`}:null;}
+    function check(start,seconds,stallCheck,wallFrom){const cut=cutNow();if(cut)return cut;
       const p=look();return stopReason({stopPressed,away:!!o.away?.(),linkUp:!!link.running(),pose:p,now:now(),home,velocity:velocity(),start,seconds,trail,poweredFor:now()-start,stallCheck,size,wallFrom,lostS:o.lostS});}
 
     // One burst: the powers sent every tick for `seconds`, every stop check asked before each send, then everything off
@@ -434,7 +435,8 @@
           await clock.wait(LIMITS.tickMs);}
       }finally{sendStop();}
       const ran=now()-start;
-      const to=await settled(now(),top>=.5),enc1=link.values?.()||{},enc={};
+      // A cut that came with the burst's last reading: its motion is no sample either.
+      const to=await settled(now(),top>=.5);stopped||=cutNow();const enc1=link.values?.()||{},enc={};
       for(const n of names){const k=`m:${n}:pos`;if(finite(enc0[k])&&finite(enc1[k]))enc[n]=enc1[k]-enc0[k];}
       const mid=l=>{const x=[...l].sort((a,b)=>a-b);return x[x.length>>1];};
       return {delta:to?relative(from,to):null,ran,stopped,enc,amps:Object.fromEntries(Object.entries(amps).map(([n,l])=>[n,mid(l)]))};}

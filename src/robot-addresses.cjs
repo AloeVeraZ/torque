@@ -2,8 +2,11 @@
 // Storage is provided by the desktop or browser library.
 function normalizeUrl(value){
   if(typeof value!=='string'||!value.trim()||value.length>2048)throw Error('Enter the robot IP address or URL.');
-  const raw=value.trim(),u=new URL(raw.includes('://')?raw:`http://${raw}`);
+  const raw=value.trim(),wrong=()=>Error('Enter the robot address, such as 192.168.43.1.');let u;
+  try{u=new URL(raw.includes('://')?raw:`http://${raw}`);}catch{throw wrong();}
   if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('Use an HTTP or HTTPS address. Enter passwords in the sign-in prompt.');
+  // URL turns 192.168.1 into 192.168.0.1 and reads 043 as octal: an IP address that is not what was typed is a slip.
+  if(/^\d+(\.\d+){3}$/.test(u.hostname)&&raw.replace(/^.*?:\/\//,'').split(/[/\\?#:]/)[0]!==u.hostname)throw wrong();
   return u.href;
 }
 function cleanSsid(value){const s=String(value||'').trim();if(new TextEncoder().encode(s).length>32||/[\r\n\0]/.test(s))throw Error('Wi-Fi names must be at most 32 bytes.');return s;}

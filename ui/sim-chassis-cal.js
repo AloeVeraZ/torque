@@ -361,7 +361,7 @@
     return {ticksPerIn:+ticksPerIn.toFixed(3),inches,rows,expected:+ch.nominalTicksPerIn.toFixed(3),errorPct:+((ticksPerIn/ch.nominalTicksPerIn-1)*100).toFixed(2),ok:!rows.some(r=>r.weak||r.backwards)};}
   // What was measured, as a Java class for the team's own robot code. steer: [{name, servo, volts}] (each steering module's
   // absolute encoder); links: Electronics' checked links (which way each encoder counts); rec: calibration.chassis.
-  const constant=name=>String(name).replace(/([a-z0-9])([A-Z])/g,'$1_$2').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_+|_+$/g,'').toUpperCase()||'DEVICE';
+  const constantOf=name=>String(name).replace(/([a-z0-9])([A-Z])/g,'$1_$2').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_+|_+$/g,'').toUpperCase()||'DEVICE';
   // more: {mechs, lens}: the mechanisms' and the camera's lines (DeckTune.constantLines), so the one class holds everything
   // Calibrate measured. The class has no package and nothing but plain Java in it: it builds in OnBot Java as it is.
   // servos: a swerve's position servos that steer without an encoder, [{key (the module's drive key), servo (its configured
@@ -370,16 +370,19 @@
   function codeOf({ch,rec={},links=[],steer=[],servos=[],config='',date='',more=null}){
     const link=(cause,key)=>{const l=links.find(x=>x.result?.state==='pass'&&x.effect?.key===key&&x.causes?.some(c=>c.name===cause));return l?(l.effect.dir<0?-1:1):null;};
     const line=(type,name,value,note)=>`    public static final ${type} ${name} = ${value};${note?' // '+note:''}`,scale=imuFactor(ch),pods=rec.pods||{},out=[];
-    out.push(`// Measured on the real robot by Torque (Calibrate)${date?', '+date:''}.${config?` Configuration: "${config}".`:''}`,'// Everything Calibrate measured, as one class: put it in OnBot Java (or TeamCode) and read these numbers from your own code,','// as TorqueCalibration.NAME. It has no package, so it builds in OnBot Java as it is.','public final class TorqueCalibration {','    private TorqueCalibration() {}','',
+    // Each device's constants start with its name as Java can have it; whose they are is said where that is not the name itself.
+    const TU=globalThis.DeckTune||require('./sim-tune.js'),taken=new Set(),names=new Map(),constant=name=>{if(!names.has(name))names.set(name,TU.javaPrefix(constantOf(name),taken));return names.get(name);};
+    const whose=name=>constant(name)===constantOf(name)&&!/[^\x20-\x7e]/.test(name)?[]:[`    // ${TU.javaSay(name)}:`];
+    out.push(`// Measured on the real robot by Torque (Calibrate)${date?', '+date:''}.${config?` Configuration: "${TU.javaSay(config)}".`:''}`,'// Everything Calibrate measured, as one class: put it in OnBot Java (or TeamCode) and read these numbers from your own code,','// as TorqueCalibration.NAME. It has no package, so it builds in OnBot Java as it is.','public final class TorqueCalibration {','    private TorqueCalibration() {}','',
       '    // Heading. Multiply the IMU\'s yaw by this before you use it.',line('double','IMU_HEADING_SCALE',(+scale.toFixed(6)).toString()+(Number.isInteger(scale)?'.0':''),scale===1?'not corrected: Heading, Spin it off a wall measures it':'measured by turning it'));
     // A Pinpoint alone is the IMU the robot turns by (the Control Hub's is used while it does not answer).
     if(ch.pinpointImu)out.push('    // The goBILDA Pinpoint has no pods: it is the IMU the robot turns by. Multiply its heading by this before you use it.',line('double','PINPOINT_HEADING_SCALE',ch.pinpointSign<0?'-1.0':'1.0',ch.pinpointSign<0?'IMU tuning found it counts a turn to the left as a turn to the right':''));
     if(ch.motors.length){out.push('','    // Drive motors. REVERSED: set that motor\'s direction to REVERSE so positive power rolls its wheel forward.','    // ENCODER_SIGN: +1 when its encoder counts up as the wheel rolls forward, -1 when it counts down.');
-      for(const m of ch.motors){const x=pods[m.key]||{},g=x.drive?(x.enc||1):link(m.name,`m:${m.name}:pos`);out.push(line('boolean',constant(m.name)+'_REVERSED',String(!!m.reversed),x.drive?'':'not checked yet'),line('int',constant(m.name)+'_ENCODER_SIGN',g??1,g===null?'not checked yet':''));}
+      for(const m of ch.motors){const x=pods[m.key]||{},g=x.drive?(x.enc||1):link(m.name,`m:${m.name}:pos`);out.push(...whose(m.name),line('boolean',constant(m.name)+'_REVERSED',String(!!m.reversed),x.drive?'':'not checked yet'),line('int',constant(m.name)+'_ENCODER_SIGN',g??1,g===null?'not checked yet':''));}
       if(measures(ch)==='position'&&ch.loc==='encoders')out.push('    // Inches travelled = ticks / DRIVE_TICKS_PER_INCH.',line('double','DRIVE_TICKS_PER_INCH',(rec.roll?.ticksPerIn||+ch.nominalTicksPerIn.toFixed(3)).toString(),rec.roll?.ticksPerIn?`measured by pushing ${rec.roll.inches||PUSH_IN} in`:'from the motor and wheel size: not measured yet'));}
     if(steer.length){out.push('','    // Swerve steering. ZERO_VOLTS: what each absolute encoder reads with its wheel pointing straight ahead.','    // ENCODER_SIGN: +1 when the reading rises as the wheel turns left (counterclockwise from above), -1 when it falls.','    // SERVO_SIGN: +1 when positive servo power turns the wheel left, -1 when it turns it right.','    // Wheel angle in degrees, left positive = ENCODER_SIGN * (volts - ZERO_VOLTS) / STEER_VOLTS_PER_TURN * 360',line('double','STEER_VOLTS_PER_TURN',(steer[0].volts||3.3).toString()));
       for(const q of podsOf(ch,steer)){const m=q.steer;if(!m)continue;const z=rec.steer?.zero?.[m.name],x=pods[q.key]||{},checked=!!x.left&&!!x.right,sense=x.sense||1,g=link(m.servo,`a:${m.name}`);
-        out.push(line('double',constant(m.name)+'_ZERO_VOLTS',Number.isFinite(z)?z.toFixed(4):'0.0',Number.isFinite(z)?'':'not set: Point the wheels straight sets it'),line('int',constant(m.name)+'_ENCODER_SIGN',sense,checked?'':'not checked yet'),line('int',constant(m.servo)+'_SERVO_SIGN',(x.pid?.g??g??1)*sense,checked&&(x.pid||g!==null)?'':'not checked yet'));
+        out.push(...whose(m.name),...whose(m.servo),line('double',constant(m.name)+'_ZERO_VOLTS',Number.isFinite(z)?z.toFixed(4):'0.0',Number.isFinite(z)?'':'not set: Point the wheels straight sets it'),line('int',constant(m.name)+'_ENCODER_SIGN',sense,checked?'':'not checked yet'),line('int',constant(m.servo)+'_SERVO_SIGN',(x.pid?.g??g??1)*sense,checked&&(x.pid||g!==null)?'':'not checked yet'));
         // Tuned on this pod, measured on the robot: how hard it comes in, how long a command takes to show, the creep power and its speed, each way (P: positive power, N: negative).
         // A tune measured on the simulated robot (pid.sim) is not this pod's: its gains are left out, as for a pod not tuned yet.
         if(tuned(x)&&!x.pid.sim&&x.pid.leadP>0&&x.pid.rP>0){const per=(m.volts||3.3)/360,S=constant(m.servo),k=x.pid;out.push(line('double',S+'_GAIN',k.kP,'degrees a second wanted per degree left'),line('double',S+'_LEAD_P_SECONDS',k.leadP,'a command takes this long to show'),line('double',S+'_LEAD_N_SECONDS',k.leadN),
@@ -388,13 +391,13 @@
           line('double',S+'_ZONE_DEGREES',+(k.zone/per).toFixed(2),'pushes inside this'),line('double',S+'_EASE_DEGREES',+((k.ease||0)/per).toFixed(2),'at the creep by this far out'),line('double',S+'_STILL_DEGREES_A_SECOND',+(k.still/per).toFixed(1),'slower than this is stopped'),line('double',S+'_PUSH_WAIT_SECONDS',k.lag||.14,'a push takes this long to show'));}}}
     if(servos.length){const num=v=>(+v).toString()+(Number.isInteger(+v)?'.0':'');out.push('','    // Swerve steering by position servos. STRAIGHT: the servo position (0 to 1) with the wheel pointing straight ahead.','    // SERVO_SENSE: +1 when a larger position turns the wheel left (counterclockwise from above), -1 when it turns it right.','    // TRAVEL_DEGREES: how far the servo turns from position 0 to 1 with the pulses the hub sends (from its model).','    // Wheel angle in degrees, left positive = SERVO_SENSE * (position - STRAIGHT) * TRAVEL_DEGREES');
       for(const q of servos){const st=rec.steer?.straight?.[q.servo],x=pods[q.key]||{},S=constant(q.servo),sense=x.servoSense===-1?-1:1,checked=x.servoSense===1||x.servoSense===-1;
-        out.push(line('double',S+'_STRAIGHT',Number.isFinite(st)?(+st).toFixed(4):'0.5',Number.isFinite(st)?'':'not set: Point the wheels straight sets it'),line('int',S+'_SERVO_SENSE',sense,checked?'':'not checked yet'),...(Number.isFinite(q.range)?[line('double',S+'_TRAVEL_DEGREES',num(+q.range.toFixed(1)))]:[]));}}
+        out.push(...whose(q.servo),line('double',S+'_STRAIGHT',Number.isFinite(st)?(+st).toFixed(4):'0.5',Number.isFinite(st)?'':'not set: Point the wheels straight sets it'),line('int',S+'_SERVO_SENSE',sense,checked?'':'not checked yet'),...(Number.isFinite(q.range)?[line('double',S+'_TRAVEL_DEGREES',num(+q.range.toFixed(1)))]:[]));}}
     if(steer.length)out.push('',`    public static final double STEER_TOLERANCE_DEGREES = ${bandOf(rec)};`,'',
       '    // The steering loop as tuned here. Make one Steer for each pod with SERVO_SIGN, its numbers from above in that order and','    // STEER_TOLERANCE_DEGREES * 0.6, then every loop (with the hubs\' bulk reads on, about 70 times a second):','    //   double angle = ENCODER_SIGN * (encoder.getVoltage() - ZERO_VOLTS) / STEER_VOLTS_PER_TURN * 360.0;','    //   double error = Steer.wrap(targetDegrees - angle);','    //   servo.setPower(steer.step(error, angle, secondsSinceTheLastStep));','    // Call steer.retarget() when the target jumps. The TeleOp Torque sends (Drive it) runs exactly this.',
       ...((globalThis.DeckChassisTeleop||(typeof require==='function'?require('./sim-chassis-teleop.js'):null))?.steerClass?.()||[]).map(l=>l.replace('    static final class Steer','    public static final class Steer')));
     if(more?.mechs)out.push('','    // ---- Mechanisms: units are each mechanism\'s own (degrees or mm); gains are power per unit. ----',more.mechs);
     if(more?.lens)out.push('','    // ---- Cameras ----',more.lens);
-    out.push('}');return out.join('\n');}
+    out.push('}');return TU.distinct(out.join('\n'));}
   // The power that starts a pod one way: short bursts, 1.5% more each time, until one turns the wheel (burst(power) -> {t: how far
   // it went} or null, no answer). The last one gets a second try before the pod is called stuck (walkPowers).
   // -> {u, dir} ({u: 0, dir: 0} stuck), or null when stopped or unanswered.
@@ -725,19 +728,21 @@
     // Stopping one pod stops only its servo and motor; with no pod, everything (the TeleOp send, leaving the page).
     const stop=key=>{if(key){const r=runs.get(key);if(!r)return;clearInterval(r.timer);runs.delete(key);taps.delete(key);freeFloor(key);if(r.kind==='move')return void send('X');const c=ch(),q=podsOf(c,steerOf(c)).find(x=>x.key===key);if(q?.steer)still(q.steer);if(q)send(`M\t${q.motor.name}\t0`);return;}
       for(const r of runs.values())clearInterval(r.timer);runs.clear();taps.clear();floor.length=0;send('X');if(tuneRun){clearInterval(tuneRun.timer);tuneRun=null;}};
+    // A motor the hub cut ends the run it was in, and it says which: nobody is asked what a cut wheel did. One wheel alone leaves the other pods be; a move of the chassis stops whole. M 0 lets the motor run again.
+    function cutOff(key,mine,names){const why=debug?.cutSince?.(mine.from,names);if(!why)return false;clearInterval(mine.timer);if(mine.kind==='move')send('X');for(const n of names)send(`M\t${n}\t0`);runs.delete(key);told=why;paint();return true;}
     // Each pod's checks run on their own: several pods can be tuned, turned or spun at once.
     function go(q,kind){told='';if(runs.has(q.key))return;if(kind==='tune'||kind==='deep')return q.steer?.motor?undefined:void tune(q,kind==='deep');
       if(kind!=='drive'){const h=hold(q,kind==='left'?90:-90);if(!h)return;runs.set(q.key,{pod:q.key,kind,phase:'moving',hits:0,at:performance.now(),...h});follow();return paint();}
       // The wheel, straight, at a third of its power for about a second; the power is sent again before the robot's watchdog lets go.
-      hold(q,0);const m=q.motor,dir=m.reversed?-1:1,key=`m:${m.name}:pos`,from=debug.values()[key];let n=0;const mine={pod:q.key,kind,phase:'moving'};runs.set(q.key,mine);
-      mine.timer=setInterval(()=>{if(runs.get(q.key)!==mine){clearInterval(mine.timer);return;}if(++n<=8)return void send(`M\t${m.name}\t${(.3*dir).toFixed(2)}`);
+      hold(q,0);const m=q.motor,dir=m.reversed?-1:1,key=`m:${m.name}:pos`,from=debug.values()[key];let n=0;const mine={pod:q.key,kind,phase:'moving',from:performance.now()};runs.set(q.key,mine);
+      mine.timer=setInterval(()=>{if(runs.get(q.key)!==mine){clearInterval(mine.timer);return;}if(cutOff(q.key,mine,[m.name]))return;if(++n<=8)return void send(`M\t${m.name}\t${(.3*dir).toFixed(2)}`);
         clearInterval(mine.timer);send(`M\t${m.name}\t0`);runs.set(q.key,{...mine,phase:'ask',ticks:(debug.values()[key]-from)*dir});paint();},120);paint();}
     // One move of the whole chassis: a swerve's pods turn to the way it goes first; then every wheel at a third of its power
     // for about a second (sent again before the robot's watchdog lets go), and the student says what they saw.
-    function goMove(id){told='';if(runs.size)return;const c=ch(),mv=togetherMoves(c).find(x=>x.id===id);if(!mv)return;const key='move:'+id,pods=podsOf(c,steerOf(c)),wait=c.swerve?10:0,mine={kind:'move',phase:'moving',move:id};let n=0;
+    function goMove(id){told='';if(runs.size)return;const c=ch(),mv=togetherMoves(c).find(x=>x.id===id);if(!mv)return;const key='move:'+id,pods=podsOf(c,steerOf(c)),wait=c.swerve?10:0,mine={kind:'move',phase:'moving',move:id,from:performance.now()};let n=0;
       if(c.swerve)for(const q of pods)hold(q,mv.deg);runs.set(key,mine);
       const all=v=>{for(const w of mv.wheels){const m=c.motors.find(x=>x.key===w.key);send(`M\t${m.name}\t${(v*w.power*(m.reversed?-1:1)).toFixed(2)}`);}};
-      mine.timer=setInterval(()=>{if(runs.get(key)!==mine){clearInterval(mine.timer);return;}if(++n<=wait)return;if(n<=wait+9)return all(.3);
+      mine.timer=setInterval(()=>{if(runs.get(key)!==mine){clearInterval(mine.timer);return;}if(cutOff(key,mine,c.motors.map(m=>m.name)))return;if(++n<=wait)return;if(n<=wait+9)return all(.3);
         clearInterval(mine.timer);all(0);if(c.swerve)for(const q of pods)hold(q,0);runs.set(key,{...mine,phase:'ask'});paint();},120);paint();}
     function answerMove(yes,id){const r=rec();runs.delete('move:'+id);r.moves={...r.moves};if(yes)r.moves[id]=true;else{delete r.moves[id];told=ch().swerve?'One wheel did something else, so spin that module’s wheel again in its step above and say which way it rolled. Then drive them all together again.':'One wheel did something else, so check that motor again in Electronics: move it and say which way its wheel rolled. Then drive them all together again.';}save();}
     // What the robot wrote, into this robot's calibration: the turn power to use and what goes with it, the tolerance, and which way the heading counts.
@@ -795,8 +800,10 @@
     function autoLeft(then){const c=ch(),L=globalThis.DeckLinks,I=globalThis.DeckImuDriveCal,T=globalThis.DeckChassisTeleop,pin=pinHeading(c),name=pin?c.pinpoint:c.imu;
       const kind=c.type==='mecanum'?'mecanum':['tank','tank2'].includes(c.type)?'tank':c.type,p0=T.wheelPowers(c.motors,{forward:0,left:0,turn:1},kind),powers={},labels={};
       c.motors.forEach((m,i)=>{powers[m.name]=p0[i]*(m.reversed?-1:1);labels[m.name]=podName(m.key);});
-      imuSaid='';autoTurn={ctl:null};paint();
-      I.leftTurnRun({link:{send,running:live},listen:fn=>debug.listen(fn),clock:{now:()=>performance.now()/1000,wait:ms=>new Promise(r=>setTimeout(r,ms))},powers,labels,host:opts,
+      imuSaid='';autoTurn={ctl:null};paint();const from=performance.now(),names=Object.keys(powers);
+      // M 0 after a cut lets the motors run again.
+      const cut=()=>{const why=debug.cutSince?.(from,names)||'';if(why)for(const n of names)send(`M\t${n}\t0`);return why;};
+      I.leftTurnRun({cut,link:{send,running:live},listen:fn=>debug.listen(fn),clock:{now:()=>performance.now()/1000,wait:ms=>new Promise(r=>setTimeout(r,ms))},powers,labels,host:opts,
         measure:x=>L.leftTurn(pin?'pinpoint':'hub',name,x),away:()=>document.visibilityState==='hidden'||!box?.offsetParent,control:k=>{if(autoTurn)autoTurn.ctl=k;}})
         .then(r=>{autoTurn=null;if(!r.ok){imuSaid=r.text;return paint();}const x=r.rec;
           if(!x?.ok){imuSaid='Torque could not tell from the IMU which way the robot turned, so turn it to its left by hand.';return handLeft(then);}
@@ -834,9 +841,9 @@
       r.turnTune=prof;save();testChanged();}
     // A short drive of the whole chassis, to see the heading follow: about a second at a quarter of its power, sent again before the robot's watchdog lets go.
     function nudge(kind){if(tuneRun||runs.size||!live())return;const c=ch(),T=globalThis.DeckChassisTeleop,k=c.type==='mecanum'?'mecanum':['tank','tank2'].includes(c.type)?'tank':c.type;
-      const cmd={forward:{forward:1},back:{forward:-1},left:{turn:1},right:{turn:-1}}[kind];if(!cmd)return;const pw=T.wheelPowers(c.motors,{forward:0,left:0,turn:0,...cmd},k),key='nudge',mine={kind:'move',phase:'moving'};let n=0;
+      const cmd={forward:{forward:1},back:{forward:-1},left:{turn:1},right:{turn:-1}}[kind];if(!cmd)return;const pw=T.wheelPowers(c.motors,{forward:0,left:0,turn:0,...cmd},k),key='nudge',mine={kind:'move',phase:'moving',from:performance.now()};let n=0;
       const all=v=>c.motors.forEach((m,i)=>send(`M\t${m.name}\t${(v*pw[i]*(m.reversed?-1:1)).toFixed(2)}`));runs.set(key,mine);
-      mine.timer=setInterval(()=>{if(runs.get(key)!==mine){clearInterval(mine.timer);return;}if(++n<=8)return all(.25);clearInterval(mine.timer);all(0);runs.delete(key);paint();},120);paint();}
+      mine.timer=setInterval(()=>{if(runs.get(key)!==mine){clearInterval(mine.timer);return;}if(cutOff(key,mine,c.motors.map(m=>m.name)))return;if(++n<=8)return all(.25);clearInterval(mine.timer);all(0);runs.delete(key);paint();},120);paint();}
     // The heading now: a turning's own (it reads the sensor itself), else the live reading, the way round the code takes it.
     function headingText(v=debug?.values?.()||{}){if(tuneRun&&Number.isFinite(tuneRun.h))return f(tuneRun.h,1);const c=ch();
       if(pinHeading(c)){const h=v[`i:${c.pinpoint}:h`];return f(Number.isFinite(h)?h*c.pinSign:NaN,1);}
@@ -857,7 +864,7 @@
       if(a==='yes'||a==='no')return answer(a==='yes',b.dataset.pod);if(a==='stop'){stop(b.dataset.pod);return paint();}
       if(a==='move-go')return goMove(b.dataset.move);if(a==='move-yes'||a==='move-no')return answerMove(a==='move-yes',b.dataset.move);if(a==='move-stop'){stop('move:'+b.dataset.move);return paint();}
       if(a==='send'){const c=ch(),t=teleop(c,steerOf(c));if(t.error||sending)return;stop();sending=true;sent='';paint();
-        return void Promise.resolve(opts.sendTeleop?.(t)).then(text=>{sent=text||'Sent.';},e=>{sent=`It was not sent: ${e?.message||e}`;}).finally(()=>{sending=false;paint();});}
+        return void Promise.resolve(opts.sendTeleop?.(t)).then(text=>{sent=text||'Sent.';},e=>{sent=e?.written?.length?e.message:`It was not sent: ${e?.message||e}`;}).finally(()=>{sending=false;paint();});}
       if(a==='to-sim')return opts.toSimulate?.();if(a==='to-elec')return opts.toElectronics?.();if(a==='live')return void debug?.start?.();
       if(a==='zero'){spotSaid='';track=tracker(ch());if(!track.zero(debug.values()))return void(b.textContent='No readings yet. Try again');pose={x:0,y:0,h:0};trail=[{x:0,y:0}];delete r.placed;follow();return save();}
       if(a==='clear'){trail=pose&&Number.isFinite(pose.x)?[{x:pose.x,y:pose.y}]:[];return paint();}
@@ -873,7 +880,7 @@
       if(a==='roll-start'){rollFrom={...debug.values()};follow();return paint();}
       if(a==='roll-cancel'){rollFrom=null;return paint();}
       if(a==='roll-done'){const c=chassisOf({...p(),calibration:{}},opts.C,{cpr:opts.cpr?.()||537.7});r.roll={...rollOf(c,rollFrom,debug.values()),at:new Date().toISOString()};rollFrom=null;return save();}
-      if(a==='send-code'){const t=box.querySelector('[data-chassis-code]')?.textContent||'';if(!t||codeSending)return;codeSending=true;codeSaid='';paint();return void Promise.resolve(opts.sendCode(t)).then(x=>{codeSaid=x||'On the robot.';},e=>{codeSaid=`It was not sent: ${e?.message||e}`;}).finally(()=>{codeSending=false;paint();});}
+      if(a==='send-code'){const t=box.querySelector('[data-chassis-code]')?.textContent||'';if(!t||codeSending)return;codeSending=true;codeSaid='';paint();return void Promise.resolve(opts.sendCode(t)).then(x=>{codeSaid=x||'On the robot.';},e=>{codeSaid=e?.written?.length?e.message:`It was not sent: ${e?.message||e}`;}).finally(()=>{codeSending=false;paint();});}
       if(a==='save-code'){const t=box.querySelector('[data-chassis-code]')?.textContent||'',note=box.querySelector('[data-chassis-saved]');return void Promise.resolve(opts.saveFile('TorqueCalibration.java',t)).then(f=>{if(note)note.textContent=f?`Saved to ${f}`:'';},e=>{if(note)note.textContent=`It was not saved: ${e?.message||e}`;});}
       if(a==='copy'){const t=box.querySelector('[data-chassis-code]')?.textContent||'';return void navigator.clipboard?.writeText(t).then(()=>{b.textContent='Copied';},()=>{b.textContent='Select it and copy';});}});
     const checked=()=>{const r=rec();return !!(r.steer||r.roll?.ok||Object.values(r.pods||{}).some(x=>x.drive||x.pid));};

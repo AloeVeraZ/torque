@@ -449,12 +449,26 @@ public class Hub {
     require(allOff(), "a finished turn lets go at once: " + Arrays.toString(d.motorPower));
     t.stop();
 
+    // A stalled motor at 9.2 A under a power sent again every 100 ms: cut after 0.4 s, still cut while the page keeps sending, free after M 0.
+    d.apply("X", d.client); d.motorAmps = new double[]{0, 9.2, 0, 0};
+    long at = 1000, cutAt = 0;
+    for (int k = 0; k < 20; k++, at += 100) { d.apply("M\\trf\\t0.5", d.client); d.stall(1, at); if (d.motorCut[1] && cutAt == 0) cutAt = at; }
+    require(cutAt > 1400 && cutAt <= 1600 && d.motorCut[1], "a held power does not start the stall count again: " + cutAt + " " + d.motorCut[1]);
+    d.apply("M\\trf\\t0", d.client); require(!d.motorCut[1], "letting go clears the cut");
+    d.apply("M\\trf\\t0.5", d.client); require(!d.motorCut[1] && d.motorPower[1] == 0.5, "and it runs again");
+    d.apply("X", d.client);
+
     // The servo power port: chosen at INIT with nothing sent, kept on from the first S, and off again with X.
     LynxModule hub = new Expansion();
     Ctl ctl = new Ctl(); ctl.hub = hub;
     d.servos.add((Servo) Proxy.newProxyInstance(Servo.class.getClassLoader(), new Class<?>[]{Servo.class},
       (proxy, method, params) -> method.getName().equals("getController") ? ctl : method.getName().equals("getPortNumber") ? 0 : null));
     d.servoNames.add("arm"); d.servoPos = new double[]{Double.NaN}; d.servoOn = new boolean[1]; d.servoLatched = new boolean[1];
+    d.keepServoPower(); d.apply("S\\tarm\\t0.5", d.client);
+    require(d.railKept.isEmpty() && d.railPort.isEmpty() && d.railOn.isEmpty(), "no analog input: no other port gets a pulse");
+    d.i2cPlace = new int[1][]; System.out.println(d.manifest());
+    d.apply("X", d.client);
+    d.analogs.add(null); // only counted here
     d.keepServoPower();
     require(d.railKept.equals(Arrays.asList(2)) && d.railPort.get(hub) == 5 && d.railOn.isEmpty(), "INIT only picks the port: " + d.railKept + " " + d.railOn);
     d.apply("S\tarm\t0.5", d.client);
@@ -463,13 +477,15 @@ public class Hub {
     require(d.railOn.isEmpty(), "X lets the port go");
     d.apply("E\tarm\t0", d.client);
     require(d.railOn.equals(Arrays.asList(hub)), "letting a servo go keeps its hub's servo power on, so an Axon still reads");
+    d.analogs.clear(); System.out.println(d.manifest()); System.out.flush();
     System.exit(0);
   }
   static final class Expansion extends LynxModule { public int getModuleAddress() { return 2; } public boolean isParent() { return false; } }
   static final class Ctl implements ServoController { LynxModule hub; public void pwmEnable() { } public void pwmDisable() { } }
 }`);
     compile(dir,['Hub.java']);
-    execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Hub'],{stdio:'pipe',timeout:60000});
+    const lines=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Hub'],{encoding:'utf8',timeout:60000}).trim().split(/\r?\n/);
+    assert.deepEqual(lines.map(l=>JSON.parse(l).railPorts),[[],['2:5']],'the first line names the port that gets the pulse, and none without an analog input');
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 

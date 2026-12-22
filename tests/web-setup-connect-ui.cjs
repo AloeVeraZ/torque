@@ -7,7 +7,8 @@
 //  3. a second, unknown hub changes nothing in the open robot until the student says whose it is;
 //  4. a hub another program holds is not called connected, and a note to plug it in goes once it is read;
 //  5. an app update holding the hub is a wait, and Setup reads the hub by itself afterwards;
-//  6. Export's Send to robot is not left waiting after a read made while Export shows.
+//  6. Export's Send to robot is not left waiting after a read made while Export shows;
+//  7. until the robot says which configuration is active, none is called active and Save writes nothing.
 // Build the site first (npm run package:web). DECK_PLAYWRIGHT=$PWD/.cache/web-tests/node_modules/playwright-core node tests/web-setup-connect-ui.cjs [site folder]
 const {env}=require('./no-robot.cjs');
 const path=require('node:path'),assert=require('node:assert/strict');
@@ -64,7 +65,9 @@ const PINPOINT='            <goBILDAPinpoint name="odo" port="0" bus="2" />\n',B
     for(const [i,n] of ['driveNW','driveNE','driveSW','driveSE'].entries()){await page.locator('.ce-main input[id^=ce-name-]').nth(i).fill(n);await page.keyboard.press('Tab');}await page.click('[data-ce-save]');await t.soon('saved',async()=>(await t.state()).fr==='driveNE');
     await page.click('[data-ce-back]');await page.locator('#rs-step-configure [data-ce-hub]',{hasText:/Expansion/}).first().click();await page.locator('.ce-main button',{hasText:/Motors/}).first().click();
     await page.click('.ce-main [data-ce-type="0"]');await page.click('.ce-menu [data-pick="goBILDA5202SeriesMotor"]');await page.locator('.ce-main input[id^=ce-name-]').first().fill('armMotor');await page.keyboard.press('Tab');
-    await page.selectOption('.ce-main select[data-ce-use^="motor|0|"]','robot.frontLeft');await page.click('[data-ce-save]:not([disabled])');await t.soon('the plan',async()=>(await t.state()).fl==='armMotor expansion:0');await t.setup('setup');};
+    await page.selectOption('.ce-main select[data-ce-use^="motor|0|"]','robot.frontLeft');await page.click('[data-ce-save]:not([disabled])');await t.soon('the plan',async()=>(await t.state()).fl==='armMotor expansion:0');
+    // The motor left on the old port is no part of Setup any more: Save says so, and Cancel goes on without it.
+    await t.soon('what was not kept',async()=>/driveNW is not a part of this robot/.test(await t.text('.ce-note')));await page.click('[data-ce-cancel]');await t.setup('setup');};
   const OLD=[{name:'competition',xml:xml(['frontLeft','frontRight','backLeft','backRight'])}];
   try{
     await part('1. a plan and an older configuration',OLD,async t=>{await plan(t);await t.plug(true);await t.connected();await t.wait(6000);
@@ -108,10 +111,10 @@ const PINPOINT='            <goBILDAPinpoint name="odo" port="0" bus="2" />\n',B
     await part('3. a robot with another hub, opened by hand',[{name:'competition',xml:xml(['fl','fr','bl','br'])}],async t=>{const {page}=t,ask=page.locator('#hub-other');
       const saved=name=>page.evaluate(n=>{const p=JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>/simulation-project/.test(k)))),d=p.setupName===n?p:p.setups.find(s=>s.name===n).data;return [(d.hubs||[]).join(),d.robot.devices?.frontLeft?.name,d.sensors.localization].join('|');},name);
       const pick=async name=>{await page.click('#sim-setup');await page.locator('#sim-setup-list [data-setup-id]',{hasText:name}).first().click();await t.soon(name+' is open',async()=>(await t.state()).open===name);},other=n=>[{name:'competition',xml:xml(n,PINPOINT)}];
-      const season='s:HUBONE,n:9999-C-RC|fl|encoders',practice='s:HUBTWO,n:1111-RC|aa|fused';
+      const season='s:HUBONE,n:9999-C-RC|fl|encoders',practice='s:HUBTWO,n:1111-RC|drive1|fused';
       await t.setup('setup');await t.make('Season bot');await t.setup('setup');await t.plug(true);await t.connected();await t.soon('its hub',async()=>await saved('Season bot')===season);
       const file=await page.evaluate(()=>JSON.stringify({deckSimulation:2,...JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>/simulation-project/.test(k)))),setups:[]}));
-      await t.plug(false);await t.make('Practice bot');await t.setup('setup');t.h.sim.configurations=other(['aa','bb','cc','dd']);await t.plug(true,'HUBTWO','1111-RC');await t.connected();await t.soon('its hub',async()=>await saved('Practice bot')===practice);
+      await t.plug(false);await t.make('Practice bot');await t.setup('setup');t.h.sim.configurations=other(['drive1','drive2','drive3','drive4']);await t.plug(true,'HUBTWO','1111-RC');await t.connected();await t.soon('its hub',async()=>await saved('Practice bot')===practice);
       const kept=async when=>{assert.equal(await saved('Season bot'),season,when);assert.equal(await saved('Practice bot'),practice,when);};
       await pick('Season bot');await ask.waitFor();await kept('picked from the list');await ask.getByText('Not now').click();await t.wait(6000);await kept('Not now');assert.equal(await ask.isVisible(),false,'asked once');
       await page.click('#rs-read');await ask.waitFor();await kept('asked again');assert.equal((await t.state()).open,'Season bot');
@@ -119,14 +122,22 @@ const PINPOINT='            <goBILDAPinpoint name="odo" port="0" bus="2" />\n',B
       const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#sim-open').first().evaluate(b=>b.click())]);await chooser.setFiles({name:'Backup bot.json',mimeType:'application/json',buffer:Buffer.from(file)});
       await ask.waitFor();await kept('a file opened');assert.equal(await saved('Backup bot'),season,'the file keeps its own names');await ask.getByText('Not now').click();
       // A hub no robot knows, Not now, then the other robot from the list; then that robot takes it.
-      await t.plug(false);await pick('Practice bot');t.h.sim.configurations=other(['x1','x2','x3','x4']);await t.plug(true,'HUBTHREE','3333-RC');await ask.waitFor();await ask.getByText('Not now').click();
-      await pick('Season bot');await ask.waitFor();await kept('an unknown hub');await ask.locator('[value=this]').click();await t.connected();await t.soon('Season bot takes it',async()=>/^s:HUBTHREE,n:3333-RC,s:HUBONE.*\|x1\|fused$/.test(await saved('Season bot')));assert.equal(await saved('Practice bot'),practice);});
+      await t.plug(false);await pick('Practice bot');t.h.sim.configurations=other(['m1','m2','m3','m4']);await t.plug(true,'HUBTHREE','3333-RC');await ask.waitFor();await ask.getByText('Not now').click();
+      await pick('Season bot');await ask.waitFor();await kept('an unknown hub');await ask.locator('[value=this]').click();await t.connected();await t.soon('Season bot takes it',async()=>/^s:HUBTHREE,n:3333-RC,s:HUBONE.*\|m1\|fused$/.test(await saved('Season bot')));assert.equal(await saved('Practice bot'),practice);});
     await part('4. a hub another program holds, and the note',TWO,async t=>{const {page}=t,says=()=>t.text('#rs-conn-status'),note=()=>t.text('#rs-conn-note'),done=()=>page.locator('#sim-setup-step-connect').getAttribute('data-state');
       await t.setup('connect');await page.click('#rs-conn-usb');await t.soon('the note',async()=>/^Plug in the Control Hub/.test(await note()));await page.evaluate(()=>{for(const d of document.querySelectorAll('dialog[open]'))d.close();});
       await page.evaluate(()=>{window.__fail='Another program has the Control Hub\'s USB connection. Close it, then try again.';});await t.plug(true);await t.soon('not connected',async()=>await says()==='The Control Hub is plugged in, but Torque can’t open it.');assert.notEqual(await done(),'done');assert.match(await note(),/^Another program has/,'the reason, not the note before it');
       await t.plug(false);await t.soon('the reason goes with the hub',async()=>await note()===''&&/^Not connected/.test(await says()));await t.plug(true);await t.soon('held again',async()=>/^Another program has/.test(await note()));
       await page.evaluate(()=>{for(const d of document.querySelectorAll('dialog[open]'))d.close();window.__fail=null;});await page.click('#rs-conn-usb');
       await t.soon('connected',async()=>await says()==='Connected to the Control Hub “9999-C-RC” over USB.');assert.equal(await done(),'done');assert.equal(await note(),'','no note is left');});
+    // The hub answers before its Robot Controller app does: the newest file is only a guess, never marked, saved over or made active unasked.
+    await part('7. the active configuration is not known yet',[{name:'newest',xml:xml(['0','1','2','3'])},...OLD],async t=>{const {page}=t,row=n=>page.locator('.rs-config',{hasText:n});t.h.said='no such file';await t.setup('setup');await t.plug(true);await t.connected();
+      const saves=()=>t.h.sim.commands.filter(c=>c.name==='CMD_SAVE_CONFIGURATION').length;await t.soon('it says so',async()=>/has not said which configuration is active yet/.test(await t.text('#rs-configs')));assert.equal(await page.locator('#rs-configs .rs-pill.ok').count(),0);assert.equal(await row('newest').locator('[data-cfg=activate]').isDisabled(),false);
+      await t.setup('configure');assert.equal(await t.text('.ce-config span'),'Configuration');await page.locator('.ce-main button',{hasText:/Motors/}).first().click();await page.locator('.ce-main input[id^=ce-name-]').first().fill('arm');await page.keyboard.press('Tab');
+      await page.click('[data-ce-save]');await t.soon('refused',async()=>/has not said which configuration is active yet, so nothing was written/.test(await t.text('.ce-note')));assert.equal(saves(),0);
+      // The robot has said by now that it is the other one: the draft goes only if the student says so (here: no).
+      t.h.said='competition';await t.setup('setup');await page.click('#rs-read');await t.soon('marked',async()=>/Active/.test(await row('competition').textContent())&&await row('competition').locator('.rs-pill.ok').count()===1);await t.setup('configure');
+      page.removeAllListeners('dialog');let asked='';page.on('dialog',d=>{asked=d.message();void d.dismiss();});await page.click('[data-ce-save]');await t.soon('asked',async()=>/Nothing was written/.test(await t.text('.ce-note')));assert.match(asked,/“competition” is the robot’s active configuration now/);assert.equal(saves(),0);});
     await part('5. busy is a wait',TWO,async t=>{await t.setup('setup');await t.page.evaluate(b=>{window.__fail=b;},BUSY);await t.plug(true);await t.soon('it waits',async()=>await t.text('#rs-plug')===BUSY);assert.equal(await t.page.locator('#rs-fail').isVisible(),false);
       await t.page.evaluate(()=>{window.__fail=null;});await t.connected();});
     await part('6. Export after a read',TWO,async t=>{await t.setup('connect');await t.make('Team bot');await t.page.evaluate(()=>window.deck.page('export'));await t.page.click('[data-export-tab=teleop]');
