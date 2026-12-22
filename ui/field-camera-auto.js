@@ -80,7 +80,8 @@
   // How many times turn tuning picks the robot up again after the connection drops, in a run (start's relink).
   const RELINKS=3;
   // A computer that slept wakes with the run as it was, however long ago that was, and the page's own clock may not have counted the
-  // sleep. The robot stopped by itself at once; it moves again only once someone there presses Continue.
+  // sleep. The robot stopped by itself at once; after a gap longer than this it moves again only once
+  // someone there presses Continue. A shorter one is ridden out like a drop, since a page a busy computer held up looks the same.
   const SLEPT_MS=20000,SLEPT='The computer went to sleep or Torque was paused, so Torque stopped the run. Clear the space around the robot before you go on.';
   // A row's words until its check saves something: a page closed mid-check leaves them.
   const INTERRUPTED='This check was interrupted before Torque saved a result.';
