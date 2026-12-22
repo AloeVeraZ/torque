@@ -88,9 +88,10 @@ const beats=[],HIDDEN=Number(process.env.HIDDEN_SECONDS)||20,wait=ms=>new Promis
     await start();await going('again');await banner.getByRole('button',{name:'Cancel'}).click();await ended('Cancel');
     assert.match(await pane.innerText(),/[Cc]ancell?ed|[Ss]topped/);await shot('canceled');
     // Drive waits for the run, then goes live by itself.
-    await start();await page.click('#drive-tab');await going('Drive');assert.ok(await page.evaluate(()=>document.querySelector('#drive-view').inert&&document.querySelector('#connect-view').inert));
-    await page.keyboard.press('Space');await ended('Drive');
-    await page.waitForFunction(()=>!document.querySelector('#drive-view').inert&&!window.__calHost.debug.running(),null,{timeout:15000});
+    await start();await page.click('#drive-tab');await going('Drive');assert.ok(await page.evaluate(()=>document.querySelector('#connect-view').inert));
+    // The STOP on Drive is a real one while the run goes on.
+    await page.getByRole('button',{name:'STOP',exact:true}).click();await ended('STOP on Drive');
+    await page.waitForFunction(()=>document.querySelector('#drive-held').hidden&&!document.querySelector('#drive-view>[inert]')&&!window.__calHost.debug.running(),null,{timeout:15000});
     assert.deepEqual(errors,[]);
     console.log('PASS: a chassis tuning goes on in a hidden tab and on every page, and Space cancels it from each.');
   }catch(error){

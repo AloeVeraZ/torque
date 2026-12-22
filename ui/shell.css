@@ -6,6 +6,12 @@
   /* While the robot is being calibrated: what is going on and the key that cancels it, under the bar on every page. */
   #run-banner { position: sticky; top: var(--bar-base); z-index: var(--z-bar); display: flex; align-items: center; justify-content: center; gap: var(--space-3); box-sizing: border-box; height: var(--run-height); padding: 0 var(--page-gutter); border-bottom: 1px solid var(--warn-line); background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--surface); color: var(--warn); }
   #run-banner[hidden] { display: none; }
+  /* Drive while a calibration runs: when it opens, and a STOP that works, in place of the Driver Station. */
+  #drive-view:has(> #drive-held:not([hidden])) { position: relative; }
+  #drive-view:has(> #drive-held:not([hidden])) > :not(#drive-held) { visibility: hidden; }
+  #drive-held { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--space-4); padding: var(--page-gutter); text-align: center; }
+  #drive-held[hidden] { display: none; }
+  #drive-held button { min-width: 240px; min-height: 96px; font-size: var(--text-xl); }
   #run-banner p { margin: 0; color: inherit; font-size: var(--text-xl); line-height: 1.25; }
   #run-banner kbd { color: var(--text); font-size: inherit; }
   #run-banner button { flex: none; }

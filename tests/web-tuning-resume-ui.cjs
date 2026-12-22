@@ -12,6 +12,8 @@ const {serve}=require('../tools/web.cjs'),{startWebHub}=require('./fixtures/web-
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
 const results=path.resolve(__dirname,'../test-results/web-tuning-resume');
 fs.mkdirSync(results,{recursive:true});
+// Playwright makes every tab think it shows. Here a tab behind another is a hidden one, as in anybody's browser.
+const stringify=JSON.stringify;JSON.stringify=(v,...a)=>stringify(v?.method==='Emulation.setFocusEmulationEnabled'?{...v,params:{enabled:false}}:v,...a);
 (async()=>{
   if(!fs.existsSync(path.join(__dirname,'../sim-runtime/java/bin')))throw Error('The simulator’s JDK (sim-runtime/java) is not built here.');
   let hub=await startWebHub({port:0});
@@ -20,7 +22,7 @@ fs.mkdirSync(results,{recursive:true});
   const url='http://127.0.0.1:'+server.address().port+'/torque/',origin=new URL(url).origin;
   let browser,page;
   try{
-    browser=await chromium.launch({channel:'chrome',env:env(),headless:true,args:['--enable-unsafe-swiftshader','--disable-features=LocalNetworkAccessChecks']});
+    browser=await chromium.launch({channel:'chrome',env:env(),headless:true,ignoreDefaultArgs:['--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],args:['--enable-unsafe-swiftshader','--disable-features=LocalNetworkAccessChecks']});
     const ctx=await browser.newContext({viewport:{width:1280,height:800}});
     await isolate(ctx,url);
     // hub is null while the robot is gone: nothing answers, as a robot switched off.
@@ -85,7 +87,12 @@ fs.mkdirSync(results,{recursive:true});
     await pane.locator('[data-fca="carry"]').click();await dialog.waitFor();
     await dialog.getByRole('button',{name:'Space is clear · start'}).click();
     await page.waitForFunction(()=>window.made.length===2,null,{timeout:120000});
-    await pane.locator('[data-fca="stop"]').waitFor({state:'detached',timeout:240000});
+    // Every step after it is made behind Settings, in a tab behind another one, and ends as it does in view.
+    await page.click('#more');await page.click('#menu-settings');const video=await ctx.newPage();await video.goto('about:blank');await video.bringToFront();
+    await page.waitForFunction(()=>document.hidden&&window.deckRun(),null,{timeout:20000,polling:200});
+    await page.waitForFunction(()=>!window.deckRun(),null,{timeout:240000,polling:200});assert.ok(await page.evaluate(()=>document.hidden),'the run ended in the hidden tab');
+    await page.bringToFront();await video.close();await page.click('#calibrate-tab');await page.click('#cal-robot-chassis');
+    await pane.locator('[data-fca="stop"]').waitFor({state:'detached',timeout:10000});
     const second=await page.evaluate(()=>({checks:window.made[1].checks,carried:Object.keys(window.made[1].carry.results)}));
     assert.deepEqual(second.checks,['motor-encoder','encoder-speed']);
     for(const id of ['imu-still','directions','sample-moves','turn'])assert.ok(second.carried.includes(id),id+' is carried');

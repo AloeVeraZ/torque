@@ -7331,6 +7331,10 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   document.querySelector('body>header')?.after(runBanner);
   runBanner.querySelector('[data-run-cancel]').onclick=()=>stopRobot();
   runBanner.querySelector('[data-run-open]').onclick=()=>void api.page?.('calibrate');
+  // On Drive a STOP of Torque's own stands where the Driver Station's is: that one is not live before the run ends.
+  const driveHeld=document.createElement('div');driveHeld.id='drive-held';driveHeld.hidden=true;
+  driveHeld.innerHTML='<h2>Drive opens when the calibration ends.</h2><button type="button" class="primary danger">STOP</button>';
+  driveHeld.querySelector('button').onclick=()=>stopRobot();document.querySelector('#drive-view')?.append(driveHeld);
   function runTick(){const now=performance.now(),run=runsGoing(),going=run||checksGoing(),real=!!window.deckRun();
     if(going)runShown=now;const show=going||runShown>0&&now-runShown<600;
     if(runBanner.hidden===show){runBanner.hidden=!show;document.documentElement.toggleAttribute('data-robot-run',show);}
@@ -7338,7 +7342,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       const text=!run?'A robot check is running.':asks?'Calibration is waiting for your answer.':real?'Calibration is running on the robot.':'Calibration is running on the simulated robot.',what=runBanner.querySelector('[data-run-what]');
       if(what.textContent!==text)what.textContent=text;setHidden(runBanner.querySelector('[data-run-open]'),!run||!calLeaving);}
     // Nothing else drives the robot meanwhile.
-    for(const el of document.querySelectorAll('#drive-view,#connect-view,#cal-debug'))if(el.inert!==real)el.inert=real;
+    for(const el of document.querySelectorAll('#drive-view>:not(#drive-held),#connect-view,#cal-debug'))if(el.inert!==real)el.inert=real;
+    setHidden(driveHeld,!real);
     if(run)runOn=now;else if(runOn&&now-runOn>600){runOn=0;if(calLeaving){calLeaving=false;calibrateOn(false);}
       if(document.hidden&&liveDebug?.running())void liveDebug.stop();dispatchEvent(new Event('deck-run-end'));}}
   function calHubHash(){const st=window.DeckWiring.state(project);return TU.hash(st.rows.map(r=>[r.name,r.family,r.hub??'',r.port??r.bus??'',r.model??'']).sort());}
