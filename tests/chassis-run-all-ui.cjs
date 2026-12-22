@@ -10,8 +10,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
   const states=()=>pane.locator('li[data-phase]').evaluateAll(rows=>Object.fromEntries(rows.map(r=>[r.dataset.phase,r.dataset.state])));
   const samples=()=>page.evaluate(()=>window.rig.samples);
   const shot=async name=>{if(process.env.DECK_SHOTS){await fs.mkdir(process.env.DECK_SHOTS,{recursive:true});await page.screenshot({path:path.join(process.env.DECK_SHOTS,name+'.png')});}};
+  // The floor is asked about once, before anything moves (b5e1481); the driving checks then follow without another question.
   const go=async()=>{
     await start.click();
+    assert.match(await page.innerText('dialog[data-fca-clearance]'),/3 ft clear on every side/);assert.deepEqual(await samples(),[]);
     await page.click('dialog[data-fca-clearance] [value=run]');
   };
   try{
@@ -42,6 +44,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
           return {ok:true,general:true,partial:true,checks:o.checks,checkResults,turn:{best:{},relative:{turns,tolerance:2,profile:'measured'}}};
         },
         async sample(pattern,seconds,power){
+          if(rig.hold){rig.held=true;while(rig.hold)await new Promise(r=>setTimeout(r,20));return {ok:false,text:'Stopped.'};}
           rig.samples.push(pattern.filter(Boolean).length);
           const amps={},current={};
           for(const n of o.names){amps[n]=.4;current[n]={result:'on',amps:.4,why:'',idle:[0,0],during:[.4,.4],idleAmps:0,samples:2};}
@@ -54,10 +57,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     assert.deepEqual(await page.evaluate(()=>rig.runs),[]);
     assert.deepEqual(Object.keys(await states()).filter(k=>k.startsWith('test:')),ids.map(k=>'test:'+k));
     await go();
-    await setup.waitFor();assert.match(await setup.innerText(),/3 ft/);assert.deepEqual(await samples(),[]);
-    await shot('floor-confirmation');
-    await pane.locator('[data-fca=continue]').click();
-    await start.waitFor();
+    await start.waitFor();assert.equal(await setup.count(),0);
     assert.deepEqual(await samples(),Array(10).fill(4),'six power, two balance and two turn pulses, no duplicate relative turns or stand check');
     // This station's configuration has no odometry sensor: one list, no odometry part, and the straight-line check (drive
     // encoders here) waits for the wheel travel Run All measures.
@@ -75,17 +75,19 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await go();await pane.locator('[data-phase=checks][data-state=failed]').waitFor();await start.waitFor();
     const failed=await states();
     assert.equal(failed.checks,'failed');assert.equal(failed.results,'incomplete');
-    assert.ok(Object.entries(failed).every(([id,state])=>['checks','results'].includes(id)||second.includes(id)?state!=='blocked':state==='blocked'),JSON.stringify(failed));
+    assert.ok(Object.entries(failed).every(([id,state])=>['checks','results'].includes(id)||second.includes(id)?state!=='blocked':state==='todo'),'a failed check never locks the ones after it: '+JSON.stringify(failed));
     assert.deepEqual(await samples(),[]);
+    // Canceled, then unplugged, at the first driving pulse.
+    const held=async()=>{await page.evaluate(()=>{rig.samples=[];rig.hold=true;rig.held=false;});await go();await page.waitForFunction(()=>rig.held);},release=()=>page.evaluate(()=>{rig.hold=false;rig.samples=[];});
     await page.evaluate(()=>{rig.fail=null;});
-    await go();await setup.waitFor();
+    await held();
     const neutral=await app.evaluate(()=>global.__neutral);
-    await pane.locator('[data-fca=stop]').click();await start.waitFor();
+    await pane.locator('[data-fca=stop]').click();await release();await start.waitFor();
     assert.equal((await states()).results,'stopped');assert.deepEqual(await samples(),[]);
     assert.ok(await app.evaluate(()=>global.__neutral)>neutral);
-    await go();await setup.waitFor();
-    await app.evaluate(()=>{global.__online=false;});
-    await setup.waitFor({state:'detached'});
+    await held();
+    // The robot goes, and Torque Debug's link with it.
+    await app.evaluate(({BrowserWindow})=>{global.__online=false;for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',{ended:'lost'});});await release();
     await page.locator('#cal-gate-sim').waitFor({state:'visible'});
     await app.evaluate(()=>{global.__online=true;});await start.waitFor();
     assert.deepEqual(await samples(),[]);assert.equal(await page.evaluate(()=>rig.runs.length),4);
@@ -109,7 +111,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     assert.equal(hand.id,'imu-orientation');assert.equal(Math.round(hand.turned),90);
     assert.deepEqual(await samples(),Array(8).fill(1));assert.deepEqual(errors,[]);
     await shot('hand-result');
-    console.log('Run All left the stand test to Guided drive, saved one ordered result with no odometry part when the configuration has no odometry sensor, blocked failed prerequisites, stopped on cancel and disconnect, and saved a manual turn.');
+    console.log('Run All left the stand test to Guided drive, saved one ordered result with no odometry part when the configuration has no odometry sensor, held nothing back after a failed check, stopped on cancel and disconnect, and saved a manual turn.');
   }catch(e){console.error(errors,await pane.innerText(),await samples());throw e;}
   finally{await app.close();await fs.rm(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -511,6 +511,7 @@
     // moment: wait for a fresh reading, and a fresh IMU reading, at most LIMITS.replyS, before anything judges or moves.
     async function freshReadings(){const until=now()+LIMITS.replyS;
       while(!o.sim&&frameAt!==null&&(now()-frameAt>LIMITS.capS||look()===null)&&now()<until&&!stopPressed&&link.running())await clock.wait(20);}
+    const QUIET='Stopped: live readings from Torque Debug stopped. Check that Setup → Connect shows the robot connected, then run this check again.';
     // Every stop, the first that fires: -> sentence | null
     function why(pulseStart,seconds,slack=LIMITS.capS){
       if(stopPressed)return stopReason||'Stopped.';
@@ -519,9 +520,11 @@
       if(!link.running())return 'Stopped: the link to Torque Debug dropped. Check that Setup → Connect shows the robot connected, then run this check again.';
       // A gap in readings while a motor is powered stops at once; with none powered only a long one does (the hub's watchdog
       // keeps the robot stopped whatever the page hears).
-      if(!o.sim&&frameAt!==null&&now()-frameAt>(armed?slack:Math.max(slack,LIMITS.replyS)))return 'Stopped: live readings from Torque Debug stopped. Check that Setup → Connect shows the robot connected, then run this check again.';
+      if(!o.sim&&frameAt!==null&&now()-frameAt>(armed?slack:Math.max(slack,LIMITS.replyS)))return QUIET;
       if(now()-t0>LIMITS.runS)return 'Stopped: the run took too long.';
       if(!o.sim&&finite(pulseStart)&&now()-pulseStart>seconds+slack)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
+      // An IMU reading is a little older than the frame it came in, so when every reading stops under power it runs out first.
+      if(armed&&yawNow===null&&!o.sim&&frameAt!==null&&now()-frameAt>slack/2)return QUIET;
       if(yawNow===null)return 'Stopped: the IMU stopped giving readings. Check the IMU’s name in Setup → Configure, then run this check again.';
       if(Math.abs(rate())>LIMITS.rateCap)return SPUN;
       if(start!==null&&Math.abs(yawNow-start)>LIMITS.awayDeg)return 'Stopped: the robot turned too far from where it started. Return it to the starting mark and check the wheel directions before retrying.';
@@ -1033,7 +1036,7 @@
           const yes=answer==='yes',sensed=turning?confirmedTurn(out,back,still):translation(out,back,observedHeading);
           if(sensed&&yes!==(sensed===want))return {problem:'The sensor reading and your answer did not agree. You can watch the direction test again.'};
           if(yes&&!turning&&!observedHeading&&out.accelVector&&(!trustMount||!out.hasAccelMount))learnHeading(pattern,out,back,want);
-          return {yes,sensed,source:sensed?(turning?'imu':'accelerometer'):'driver',out};
+          return {yes,sensed,source:sensed?(turning?'imu':'accelerometer'):o.observer||'driver',out};
         }
       }
       const AUTO_RETRIES=2;let autoRetries=0;
@@ -1291,7 +1294,7 @@
         if(!wheelMap)for(const move of ['forward',directionRecord.lateralCheck==='left'?'left':'right']){
           const source=directionRecord.directionSources?.[move];
           // A continued run keeps 'setup' too, so it says what a whole run would have said.
-          if(['accelerometer','driver'].includes(source)||o.carry&&source==='setup')directionSources[move]=source;
+          if(['accelerometer','driver','simulator'].includes(source)||o.carry&&source==='setup')directionSources[move]=source;
         }
         if(!wheelMap){
           // Older measurements do not record whether the driver corrected the configured horizontal mounting.

@@ -645,16 +645,17 @@
   // General chassis tuning's own lines, after which motor is on which wheel and which way each one turns.
   const SIDE_WORDS={left:'left',right:'right'};
   function translationFinding(translation){
-    const sources=translation?.sources;
+    // On the simulated robot the simulator answers what a student would have watched for (simAnswer).
+    const sources=translation?.sources,who=Object.values(sources||{}).includes('simulator')?'The simulator':'You';
     const lateral=sources?.left||(translation?.left==='confirmed'&&!sources?.right)?'left':'right';
     if(sources?.forward==='setup'||sources?.[lateral]==='setup'){
-      const one=(source,what)=>source==='accelerometer'?`The accelerometer measured ${what}.`:source==='setup'?`${what[0].toUpperCase()+what.slice(1)} came from the motor names in Setup → Configure, because the sensors could not measure it.`:`You confirmed ${what}.`;
+      const one=(source,what)=>source==='accelerometer'?`The accelerometer measured ${what}.`:source==='setup'?`${what[0].toUpperCase()+what.slice(1)} came from the motor names in Setup → Configure, because the sensors could not measure it.`:`${who} confirmed ${what}.`;
       return `${one(sources.forward,'forward')} ${one(sources[lateral],`the ${lateral} slide`)}`;
     }
     if(sources?.forward==='accelerometer'&&sources[lateral]==='accelerometer')return 'The accelerometer measured forward, backward, left and right.';
-    if(sources?.forward==='accelerometer')return `The accelerometer measured forward and backward. You confirmed the ${lateral} slide.`;
-    if(sources?.[lateral]==='accelerometer')return 'You confirmed forward. The accelerometer measured the left and right slides.';
-    return `You confirmed forward and ${lateral} by watching the robot.`;
+    if(sources?.forward==='accelerometer')return `The accelerometer measured forward and backward. ${who} confirmed the ${lateral} slide.`;
+    if(sources?.[lateral]==='accelerometer')return `${who} confirmed forward. The accelerometer measured the left and right slides.`;
+    return `${who} confirmed forward and ${lateral} by watching the robot.`;
   }
   function generalLines(run,what){const out=[],pc=p=>`${Math.round(p*100)} %`,lbl=n=>(run.motors?.[n]?.label||n).toLowerCase();
     const sw=run.swaps||[];if(sw.length){
@@ -1711,7 +1712,7 @@
       const automaticOnly=imuOnly&&!manual&&!guided()&&!demo;
       const autoOdo=!manual&&ids.some(id=>!passiveSensor(id))&&runBase;
       const tracker=autoOdo&&!demo&&installed&&targetProject?installed.automatic(targetProject,H().debug,H().verifiedDriveReference?.()):null;
-      const run=!runBase?null:imuOnly?IMU().createRun({general:true,checks:selected.checks,reused,automaticOnly,observeMotion:tracker?.observe,
+      const run=!runBase?null:imuOnly?IMU().createRun({general:true,checks:selected.checks,reused,automaticOnly,...(demo?{observer:'simulator'}:{}),observeMotion:tracker?.observe,
           onCheckComplete:(check,sample)=>{
             const id=phaseOf(check);if(!id)return;
             const saved=saveRow(id,HISTORY().states[sample.status]||'incomplete',sample,[sample.issue||sample.text,...(sample.faults||[]).map(f=>f.check)].filter(Boolean).join(' '));
