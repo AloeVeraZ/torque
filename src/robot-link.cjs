@@ -566,7 +566,7 @@ async function usbTuning(action,data,{run,readConfig=readUsb}={}){
       throw Error('The active configuration changed. Refresh the Control Hub configuration before syncing.');
     const sh=cmd=>adb(['-s',serial,'shell',cmd],{run});
     if(action==='tuning-read'){
-      const body=await sh(`if [ -f ${file} ]; then head -c ${TUNING_LIMIT+1} ${file}; else echo missing; fi`);
+      const body=await sh(`if [ -f ${file} ]; then dd if=${file} bs=4096 count=${TUNING_LIMIT/4096+1} 2>/dev/null; else echo missing; fi`);
       if(body.trim()==='missing')return {record:null};
       if(Buffer.byteLength(body)>TUNING_LIMIT)throw Error('The tuning file on the Control Hub is too large.');
       const saved=JSON.parse(body);

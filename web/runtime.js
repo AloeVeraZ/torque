@@ -386,7 +386,7 @@ async function tuning(action,data){
     const active=await readUsb(c,config.slice(0,config.lastIndexOf('-'))),name=active.active?.name,xml=active.files?.[name];
     if(active.active?.guessed||!xml||name+'-'+window.DeckTune.hash(xml)!==config)throw Error('The active configuration changed. Refresh the Control Hub configuration before syncing.');
     if(action==='tuning-read'){
-      const body=await c.shell(`if [ -f ${file} ]; then head -c ${TUNING_LIMIT+1} ${file}; else echo missing; fi`);
+      const body=await c.shell(`if [ -f ${file} ]; then dd if=${file} bs=4096 count=${TUNING_LIMIT/4096+1} 2>/dev/null; else echo missing; fi`);
       if(body.trim()==='missing')return {record:null};
       if(size(body)>TUNING_LIMIT)throw Error('The tuning file on the Control Hub is too large.');
       const saved=JSON.parse(body);
