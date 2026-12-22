@@ -90,9 +90,10 @@ async function connect(serial){
   const using=async fn=>{h.busy++;h.work++;try{return await fn();}catch(e){await lost(e);}finally{h.work--;idle();}};
   const idle=()=>{if(!--h.busy&&h.closing)drop(h);};
   const shell=cmd=>using(()=>adb().subprocess.noneProtocol.spawnWaitText(cmd));
-  // WRITES ON ROBOT: puts bytes in a file on the hub.
-  const push=(path,bytes)=>using(async()=>{const sync=await adb().sync();
-    try{await sync.write({filename:path,permission:0o644,file:new ReadableStream({start(c){c.enqueue(bytes);c.close();}})});}finally{await sync.dispose();}});
+  // WRITES ON ROBOT: puts bytes in a file on the hub, a sync packet (64 KB) at a time and never copied whole. onSent hears how many have gone.
+  const push=(path,bytes,onSent)=>using(async()=>{const sync=await adb().sync();let at=0;
+    try{await sync.write({filename:path,permission:0o644,file:new ReadableStream({pull(c){if(at>=bytes.length)return c.close();
+      const from=at;at=Math.min(at+65536,bytes.length);c.enqueue(bytes.subarray(from,at));onSent?.(at);}},{highWaterMark:0})});}finally{await sync.dispose();}});
   // The Robot Controller's web server. One socket per request: it and the ADB forward hang up on kept-alive connections.
   const http=(method,path,body,{timeout=10000}={})=>using(async()=>{
     const socket=await adb().createSocket('tcp:8080').catch(()=>{throw fail('rc','Nothing answered on the robot\'s port 8080. Check the Robot Controller app is running.');});

@@ -9,109 +9,148 @@ import {LINK_VERSION} from './wifi.js';
 // builds while the team has saved code it hasn't built, nor while a build or an op mode runs, and a build that fails takes the file
 // off again. Answers true (put on and restarted), 'undone' (did not build, taken off again), 'broken' (OnBot Java does not build
 // even without it), 'theirs' (the team has a TorqueLink.java of its own, never written over or taken off) or nothing.
+// Torque's two files on a hub: neither is the team's code.
+const OWN_FILES=['TorqueLink.java','TorqueWifi.java'];
 const STOP_OP_MODE='$Stop$Robot$',SRC='/sdcard/FIRST/java/src',linkTried=new Set();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Torque's own TorqueLink.java has this line. The links put on before it had none are known by their whole text (src/onbot/TorqueLink.java
 // at 898fda8, 0718a74, 970c9e3 and affa58e): length and FNV-1a of it -> the version each answers.
-const MARK='// Torque manages this file',OLD_LINKS={'15662:e8c7916e':1,'16496:2486d40':2,'16657:6a82ed31':2,'24261:d6b32679':3};
+export const MARK='// Torque manages this file',OLD_LINKS={'15662:e8c7916e':1,'16496:2486d40':2,'16657:6a82ed31':2,'24261:d6b32679':3};
 const textSum=t=>{t=String(t).replace(/\r\n/g,'\n').trimEnd();let h=0x811c9dc5;for(let i=0;i<t.length;i++)h=Math.imul(h^t.charCodeAt(i),16777619);return t.length+':'+(h>>>0).toString(16);};
 // The link version a TorqueLink.java on the hub is, or 0 for one that isn't Torque's (the team's own).
 const linkVersion=t=>t.includes(MARK)&&/\bclass TorqueLink\b/.test(t)?Number(/\\"torque\\":(\d+)/.exec(t)?.[1])||1:OLD_LINKS[textSum(t)]||0;
 // onWrite is told once, just before the helper's file is first saved on the robot, so the page can say what is about to happen.
 // still() is asked before the file is first saved, before a build and just before the restart: false stops there (a team driving).
 // backup(name, text) keeps an older file of Torque's before it is written over or taken off; if it throws, nothing is written.
-export async function putWifiLink(c,{onWrite,still=()=>true,backup}={}){
+export async function putWifiLink(c,{onWrite,still,backup}={}){
   // The cable only: Wi-Fi has no shell to see the team's unbuilt code or to restart the Robot Controller app (TorqueWifi.outdated).
   if(!c.shell)return;
   if(linkTried.has(c.serial))return;linkTried.add(c.serial);
+  let running=0;try{running=Number(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque)||0;}catch{}
+  if(running>=LINK_VERSION)return;
+  const {did,again}=await putFile(c,{file:'TorqueLink.java',source:linkSource,versionOf:linkVersion,running,onWrite,still,backup});
+  if(again)linkTried.delete(c.serial);
+  return did;
+}
+export const restartApp=c=>c.shell('am force-stop com.qualcomm.ftcrobotcontroller; am start -n com.qualcomm.ftcrobotcontroller/org.firstinspires.ftc.robotcontroller.internal.PermissionValidatorWrapper');
+// What an error on the way means: the cable went, another Driver Station has the robot, or the robot did not answer.
+export const whyNot=e=>e?.code==='disconnected'?'cable':/^Another Driver Station is connected/.test(e?.message)?'in-use':'no-answer';
+// Whether no op mode runs; it throws when the robot does not say. A Driver Station that has just connected hears nothing about op
+// modes until it asks (seen on a Control Hub, SDK 12).
+export const idle=c=>Wire.session(c,async({ds,until})=>{const asked=Date.now();ds.command('CMD_REQUEST_UI_STATE','');
+  await until(s=>s.uiStateAt>=asked,4000,'The robot did not say whether an op mode is running.');
+  await sleep(500); // its RUN notice can follow the INIT one
+  return ds.state.opModeState==='stopped'&&ds.state.activeOpMode===STOP_OP_MODE;});
+// What Torque does with one Java file of its own (OWN_FILES) in a hub's OnBot Java, for putFile and takeOff below.
+function fileTools(c,file,still=()=>true){
+  let started=false;
   const get=async path=>{const r=await c.http('GET',path,undefined,{timeout:20000});if(r.status!==200)throw Error(`${path}: HTTP ${r.status}`);return r.text;};
   const post=async(path,body)=>{const r=await c.http('POST',path,body,{timeout:20000});if(r.status!==200)throw Error(`${path}: HTTP ${r.status}`);};
   const form=text=>encodeURIComponent(text).replace(/[!'()*]/g,ch=>'%'+ch.charCodeAt(0).toString(16)); // as formEncode in src/robot-link.cjs
   const status=async()=>JSON.parse(await get('/java/build/status'));
-  const remove=()=>post('/java/file/delete','delete='+form(JSON.stringify(['/src/TorqueLink.java'])));
+  const remove=()=>post('/java/file/delete','delete='+form(JSON.stringify(['/src/'+file])));
+  const read=()=>c.http('GET','/java/file/get?f=/src/'+file,undefined,{timeout:20000});
   // As build in src/robot-link.cjs: true or false once built, null while still building after 3 minutes (never taken off under it).
   const build=async()=>{let began=NaN;
     for(let i=0;i<2;i++){const r=await c.http('GET','/java/build/start',undefined,{timeout:20000});
       if(r.status===200){started=true;began=Number(r.text.trim());break;}
       for(let w=0;w<180&&(await status()).running;w++)await sleep(1000); // another build first
-      if(!still()||!await idle().catch(()=>false))return null;} // and someone may have started an op mode meanwhile
+      if(!still()||!await idle(c).catch(()=>false))return null;} // and someone may have started an op mode meanwhile
     // Not started, or no start time to tell its status from the last one: leave it as if still building.
     if(!Number.isFinite(began))return null;
     for(let i=0;i<180;i++){await sleep(1000);const s=await status();if(s.completed&&!s.running&&(!Number.isFinite(began)||s.startTimestamp>=began))return !!s.successful;}
     return null;};
-  // Puts back the file that was there (an older link that worked) or takes Torque's off, and builds the team's code again:
+  // Puts back the file that was there (an older one that worked) or takes Torque's off, and builds the team's code again:
   // 'undone', 'broken' if that fails too, 'rebuild' if it didn't run after one that did (the team's op modes may be off), else nothing.
-  const save=text=>post('/java/file/save?f=/src/TorqueLink.java','data='+form(text));
+  const save=text=>post('/java/file/save?f=/src/'+file,'data='+form(text));
   const undo=async(prior)=>{await (prior?save(prior):remove());
     // Never a build under an op mode someone started meanwhile: the file is back already, so pressing Build later is safe.
-    if(!still()||!await idle().catch(()=>false))return started?'rebuild':undefined;
+    if(!still()||!await idle(c).catch(()=>false))return started?'rebuild':undefined;
     const b=await build();return b===true?'undone':b===false?'broken':started?'rebuild':undefined;};
-  // A Driver Station that has just connected hears nothing about op modes until it asks (seen on a Control Hub, SDK 12).
-  const idle=()=>Wire.session(c,async({ds,until})=>{const asked=Date.now();ds.command('CMD_REQUEST_UI_STATE','');
-    await until(s=>s.uiStateAt>=asked,4000,'The robot did not say whether an op mode is running.');
-    await sleep(500); // its RUN notice can follow the INIT one
-    return ds.state.opModeState==='stopped'&&ds.state.activeOpMode===STOP_OP_MODE;});
   // Code saved after the last build that worked (the newest OnBotJava.jar) is not built yet, and may not build. A Control Hub's clock
   // starts at 1970 until a Driver Station sets it, so a clock before 2020 or behind the jar, or a file over 2000 days old, can't be told.
   const newer=async names=>{const jar=(await c.shell('ls -1td /sdcard/FIRST/java/build/jars/*/OnBotJava.jar 2>/dev/null | head -n 1')).trim().replace(/'/g,'');
     if(!jar)return null;
     return !!(await c.shell(`j='${jar}'; [ "$(date +%Y)" -lt 2020 ] && echo clock; [ "$(date +%s)" -lt "$(stat -c %Y "$j")" ] && echo clock; `+
       `find ${SRC} -name '*.java' ${names} \\( -newer "$j" -o -mtime +2000 \\) 2>/dev/null | head -n 1`)).trim();};
-  const unbuilt=async()=>!!await newer('! -name TorqueLink.java');
+  const unbuilt=async()=>!!await newer(OWN_FILES.map(f=>'! -name '+f).join(' '));
   // Torque's file is in the last build that worked: only the restart is left.
-  const ours=async()=>await newer('-name TorqueLink.java')===false;
-  let wrote=false,built,prior=null,started=false;
+  const ours=async()=>await newer('-name '+file)===false;
+  return {status,read,remove,build,undo,save,unbuilt,ours,started:()=>started};
+}
+// What undo answered, as putFile answers it.
+const undone=did=>({did,why:{undone:'build',broken:'team-fails',rebuild:'rebuild'}[did]||'busy',again:did==='rebuild'});
+// WRITES AND BUILDS ON ROBOT, and restarts the Robot Controller app: puts one Java file of Torque's on the hub, as told at the top.
+// versionOf(text) is the version a file on the hub is, 0 for one that isn't Torque's; running is the version that answers now, 0 for none.
+// Answers {did, why, again}: did is what putWifiLink answers; why it stopped when did isn't true ('op-mode', 'busy' with a build or by
+// still, 'unbuilt', 'team-fails', 'theirs', 'build' undone, 'rebuild', or whyNot's); again when a later try may go through.
+export async function putFile(c,{file,source,versionOf,running,onWrite,onBuild,onRestart,still=()=>true,backup}){
+  const t=fileTools(c,file,still);let wrote=false,built,prior=null;
   try{
-    let version=0;try{version=Number(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque)||0;}catch{}
-    if(version>=LINK_VERSION)return;
-    const before=await status(),on=await c.http('GET','/java/file/get?f=/src/TorqueLink.java',undefined,{timeout:20000}).catch(()=>null);
+    const before=await t.status(),on=await t.read().catch(()=>null);
     // What is there can't be told: never write over it. A later read tries again.
-    if(on?.status!==200&&on?.status!==404)return void linkTried.delete(c.serial);
-    const there=on.status===200?on.text:null,mine=there===null?0:linkVersion(there),onHub=mine>0;
-    const keep=async()=>{if(onHub&&there!==linkSource)await backup?.('TorqueLink.java',there);};
-    // The team's own TorqueLink.java: never written over or taken off. Said once a visit.
-    if(there!==null&&!onHub)return 'theirs';
+    if(on?.status!==200&&on?.status!==404)return {why:'no-answer',again:true};
+    const there=on.status===200?on.text:null,mine=there===null?0:versionOf(there),onHub=mine>0;
+    const keep=async()=>{if(onHub&&there!==source)await backup?.(file,there);};
+    // The team's own file of that name: never written over or taken off. Said once a visit.
+    if(there!==null&&!onHub)return {did:'theirs',why:'theirs'};
     // startTimestamp -1 is no build since the app started, not a failed one (buildFailed in src/robot-link.cjs).
     if(before.successful===false&&before.startTimestamp!==-1){
       // OnBot Java fails to build already: taking our file off can only help, and the team's own code is theirs to fix. Not the link
       // that answers (it built, so it isn't what fails), but a newer copy saved over it whose build failed or never finished is taken
       // off. Never under a build or an op mode.
-      if(!onHub||mine<=version)return;
-      if(before.running||!still()||!await idle())return void linkTried.delete(c.serial);
-      await keep();wrote=true;const r=await undo();if(r==='rebuild')linkTried.delete(c.serial);return r;
+      if(!onHub||mine<=running)return {why:'team-fails'};
+      if(before.running||!still())return {why:'busy',again:true};
+      if(!await idle(c))return {why:'op-mode',again:true};
+      await keep();wrote=true;return undone(await t.undo());
     }
     // Busy now, or the team's saved code isn't built yet: a later read tries again.
-    if(!before.completed||before.running||await unbuilt()||!await idle())return void linkTried.delete(c.serial);
+    if(!before.completed||before.running)return {why:'busy',again:true};
+    if(await t.unbuilt())return {why:'unbuilt',again:true};
+    if(!await idle(c))return {why:'op-mode',again:true};
     // A link answers but its file couldn't be read back: never write over what can't be put back. A later read tries again.
-    if(version>=1&&!onHub)return void linkTried.delete(c.serial);
-    const same=there===linkSource;
-    if(same&&await ours())built=true;
+    if(running>=1&&!onHub)return {why:'no-answer',again:true};
+    const same=there===source;
+    if(same&&await t.ours())built=true;
     else{
-      if(!still())return void linkTried.delete(c.serial);
+      if(!still())return {why:'busy',again:true};
       // Only the link that answers is put back if this goes wrong: a copy that never built (this one saved over an older link and never
       // built, say) is taken off, so the team's next build can't fail on it.
-      prior=onHub&&!same&&mine<=version?there:null;
+      prior=onHub&&!same&&mine<=running?there:null;
       if(!same)await keep();
-      wrote=true;if(!same){onWrite?.();await save(linkSource);}
+      wrote=true;if(!same){onWrite?.();await t.save(source);}
       // Built even when the file was already there: a copy saved but never built is why the link did not answer.
-      built=still()?await build():null;
+      onBuild?.();built=still()?await t.build():null;
     }
     // Still building after 3 minutes, or no start time to follow it by: if it fails the op modes are off, so say to build.
-    if(built===null){linkTried.delete(c.serial);if(started)return 'rebuild';
+    if(built===null){if(t.started())return undone('rebuild');
       // No build ran: put back what was there, so no copy that a build never read is left for a later read to trust.
-      if(prior)await save(prior);else if(!same)await remove();return;}
-    if(!built){const r=await undo(prior);if(r==='rebuild')linkTried.delete(c.serial);return r;}
+      if(prior)await t.save(prior);else if(!same)await t.remove();return {why:'busy',again:true};}
+    if(!built)return undone(await t.undo(prior));
     // Someone may have started an op mode during the build: restart later instead.
-    if(!await idle()||!still())return void linkTried.delete(c.serial);
-    await c.shell('am force-stop com.qualcomm.ftcrobotcontroller; am start -n com.qualcomm.ftcrobotcontroller/org.firstinspires.ftc.robotcontroller.internal.PermissionValidatorWrapper');
-    return true;
+    if(!await idle(c)||!still())return {why:'op-mode',again:true};
+    onRestart?.();await restartApp(c);
+    return {did:true};
   }catch(e){
-    console.warn('Torque could not put its Wi-Fi link on the robot:',e.message);
-    // Nothing written yet (the Robot Controller app still starting, say), or built and only the restart is left: a later read tries
+    console.warn(`Torque could not put ${file==='TorqueLink.java'?'its Wi-Fi link':file} on the robot:`,e.message);
+    const why=whyNot(e);
+    // Nothing written yet (the Robot Controller app still starting, say), or built and only the restart is left: a later try goes
     // again. Written and not built: put the team's code back as it was, if the hub is still there.
-    if(!wrote||built===true)linkTried.delete(c.serial);
-    // Once a build ran the team's op modes may be off, so say to build; before that they're untouched and a later read undoes it.
-    else try{const r=await undo(prior);if(r&&r!=='rebuild')return r;if(r)return linkTried.delete(c.serial),r;}catch{if(started)return linkTried.delete(c.serial),'rebuild';}
-    linkTried.delete(c.serial);
+    if(!wrote||built===true)return {why,again:true};
+    // Once a build ran the team's op modes may be off, so say to build; before that they're untouched and a later try undoes it.
+    try{const r=await t.undo(prior);if(r)return undone(r);}catch{if(t.started())return undone('rebuild');}
+    return {why,again:true};
   }
+}
+// WRITES AND BUILDS ON ROBOT: takes one Java file of Torque's off the hub and builds the team's code without it. Never throws. Answers ''
+// (off, or none of Torque's there), 'left' (still there: an op mode runs, or the team has code it hasn't built), 'broken' or 'rebuild'.
+export async function takeOff(c,{file,versionOf}){
+  const t=fileTools(c,file);
+  try{
+    const on=await t.read();if(on.status===404||on.status===200&&!versionOf(on.text))return '';
+    if(on.status!==200)return 'left';
+    const before=await t.status(),failing=before.successful===false&&before.startTimestamp!==-1;
+    if(before.running||!failing&&await t.unbuilt()||!await idle(c))return 'left';
+    const r=await t.undo();return r==='undone'?'':r||'left';
+  }catch{return t.started()?'rebuild':'left';}
 }

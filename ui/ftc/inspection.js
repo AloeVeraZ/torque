@@ -35,6 +35,9 @@
     if(kind==='rc')add('Robot Controller Name',r.name||'Unknown',RC_NAME.test(r.name||'')?'ok':'bad');
     else{add('Driver Station Name',r.name||'Unknown',DS_NAME.test(r.name||'')?'ok':'bad');
       if(r.connectedToName!==undefined)add('Robot Controller Name',r.connectedToName||'Not connected',r.connectedToName&&RC_NAME.test(r.connectedToName)&&teamOf(r.connectedToName)===teamOf(r.name)?'ok':'bad');}
+    // Rule R711.D: a Driver Station keeps no Wi-Fi network but the robot's. Only a Driver Hub read over USB lists them (ui/ftc/driver-hub-read.js): null when it did not.
+    if(kind==='ds'&&r.networks!==undefined){const robot=n=>RC_NAME.test(n.replace(/^DIRECT-\w\w-/,'')),mine=r.connectedToName&&(robot(r.connectedToName)||/^FTC-/.test(r.connectedToName))?r.connectedToName:(r.networks||[]).find(n=>robot(n)&&teamOf(n.replace(/^DIRECT-\w\w-/,''))===teamOf(r.name));
+      add('Remembered Wi-Fi networks',r.networks?r.networks.join('\n')||'None':'Could not be read',!r.networks?'warn':r.networks.some(n=>n!==mine)?'bad':'ok');}
     out.push({label:'Apps Installed',value:'',head:true});
     if(kind==='rc'){
       const old=r.rcIn&&obsolete(r.bldTs,now),behind=r.rcIn&&(r.aVmj||0)<viewer.major;
@@ -43,7 +46,7 @@
       add('Driver Station',r.dsIn?'Installed':'Not installed',r.dsIn?'bad':'ok');
     }else{
       add('Robot Controller',r.rcIn?'Installed':'Not installed',r.rcIn?'bad':'ok');
-      add('Driver Station',r.dsIn?version(r):'Not installed',!r.dsIn||obsolete(r.bldTs,now)?'warn':'ok');
+      add('Driver Station',r.dsIn?version(r):'Not installed',!r.dsIn?'bad':obsolete(r.bldTs,now)?'warn':'ok');
     }
     for(const row of out)if(row.mark==='bad'||row.mark==='warn')row.fix=fixFor(row,kind);
     return out;
@@ -62,10 +65,11 @@
     'Android Version':'This device’s Android is too old for FTC (Android 6 or newer).',
     'Airplane Mode':'Turn Airplane Mode on, then Wi-Fi back on. Rule R711.B.',
     'Location services':'Turn location services on.',
+    'Remembered Wi-Fi networks':'On the Driver Hub, open the Android Wi-Fi settings and forget every saved network and Wi-Fi Direct group except your robot’s. Rule R711.D.',
     'Matches DS version':'Allowed, but put the same version on both: update the older one (12.0 is this season’s).',
   };
   const fixFor=(row,kind)=>row.label==='Robot Controller'?(kind==='rc'?(row.value==='Not installed'?'The Robot Controller app is missing.':'Allowed, but update the Robot Controller app to this season’s version (12.0).'):'Uninstall the Robot Controller app from the Driver Station.')
-    :row.label==='Driver Station'?(kind==='rc'?'Uninstall the Driver Station app from the Robot Controller.':'Allowed, but update the Driver Station app to this season’s version (12.0).'):FIX[row.label]||'';
+    :row.label==='Driver Station'?(kind==='rc'?'Uninstall the Driver Station app from the Robot Controller.':row.value==='Not installed'?'The Driver Station app is missing. Install it with the REV Hardware Client. Rule R901.':'Allowed, but update the Driver Station app to this season’s version (12.0).'):FIX[row.label]||'';
   // Whether a report passes inspection: no red marks (orange is allowed).
   const passes=list=>!list.some(x=>x.mark==='bad');
   const api={rows,passes,obsolete,RC_NAME,DS_NAME};

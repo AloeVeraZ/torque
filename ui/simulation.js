@@ -2497,10 +2497,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const setupPlug=(text,on)=>{if(!on&&failRead)setupFail('');text=String(text).replace(/([Pp])ress Connect USB( again)?/g,'$1ress Connect over USB in Setup → Connect');const p=$('#rs-plug'),span=p.querySelector('span'),dot=p.querySelector('i'),cls=`dot${on?' live':''}`;if(span.textContent!==text)span.textContent=text;if(dot.className!==cls)dot.className=cls;};
   // A problem goes in the notice at the top of Setup → Hubs (#rs-fail); what Hubs says next takes it away.
   // read: a failed read of the robot, which the next good read takes away (a background read says nothing else).
-  const setupFail=(text,read=false)=>{const p=$('#rs-fail');p.textContent=text;p.hidden=!text;failRead=!!text&&read;if(text)$('#rs-status').textContent='';};
+  // The website's block for a robot another Driver Station has, with Take the robot back (web/takeover.js); the desktop takes it by itself.
+  const setupHeld=api?.robotHeld?.({box:$('#rs-alerts'),conn:()=>setupConn,take:async()=>{await setupDo(()=>api.robotLink('take-back',{host:'usb',serial:setupRead?.serial}));
+    hubScanFails=0;hubScanWhy='';setupAutoFor=null;setupAutoTries=0;void setupRead_({check:true,press:true}).then(()=>setupWatch());}});
+  const setupFail=(text,read=false)=>{if(setupHeld?.say(text))text='';const p=$('#rs-fail');p.textContent=text;p.hidden=!text;failRead=!!text&&read;if(text)$('#rs-status').textContent='';};
   const setupNote=text=>{status('#rs-status',text);if(text)setupFail('');};
   // Over USB-C if a Control Hub is plugged in, else over the robot's Wi-Fi. Reading a configuration asks no hub anything; only Scan does.
-  function setupChecks(steps){const list=$('#rs-checks');list.replaceChildren(...steps.map(s=>{const li=document.createElement('li');li.className=s.ok?'ok':'bad';li.append(Object.assign(document.createElement('b'),{textContent:s.name}),Object.assign(document.createElement('span'),{textContent:s.detail||''}));return li;}));list.hidden=!steps.length;}
+  function setupChecks(steps){if(setupHeld)steps=setupHeld.steps(steps);const list=$('#rs-checks');list.replaceChildren(...steps.map(s=>{const li=document.createElement('li');li.className=s.ok?'ok':'bad';li.append(Object.assign(document.createElement('b'),{textContent:s.name}),Object.assign(document.createElement('span'),{textContent:s.detail||''}));return li;}));list.hidden=!steps.length;}
   // What is running holds setupBusy, and whoever wants a turn waits for it rather than being dropped. setupPress: presses waiting, which the buttons show as busy. A scan nobody pressed for says
   // nothing, so on its own it leaves the buttons as they were: pressing one waits for it. Waiters check again as they wake (the while around setupIdle), since only one of them gets the turn.
   let setupPress=0;const setupWaiters=[],setupIdle=()=>new Promise(r=>setupWaiters.push(r)),setupFree=()=>{setupBusy=false;for(const r of setupWaiters.splice(0))r();},setupLooksBusy=()=>(setupBusy&&!setupScanning?.silent)||setupPress>0;
@@ -2545,7 +2548,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       setupRead=read;setupRobot={id:conn.id,serial:read.serial||conn.host,configured:config.hubs.map(h=>h.address),...(had?.scanned?{portals:had.portals,scanned:had.scanned,hubsKey:had.hubsKey}:{})};linkSay();
       useHubConfig(window.DeckHubSetup.withScan(config,had?.portals),{name:name||'no configuration',...(read.serial?{serial:read.serial}:{}),guessed:!!read.active?.guessed,background:true},'#rs-matched',document.createElement('ul'));hubOwn(read);
       if(!name)setupNote('The robot has no configuration yet. Press New configuration to make one from what Scan finds.');
-      setupPlug(`Control Hub ${setupRobot.serial} connected over ${conn.host==='usb'?'USB-C':'Wi-Fi'}.`,true);wifiMiss=0;if(failRead)setupFail('');
+      setupPlug(`Control Hub ${setupRobot.serial} connected over ${conn.host==='usb'?'USB-C':'Wi-Fi'}.`,true);wifiMiss=0;if(conn.host!=='usb')setupHeld?.clear();if(failRead)setupFail('');
       // Android is up before the Robot Controller app: its answer on which configuration is active comes a little later.
       setupAgain=read.active?.guessed?setupAgain+1:0;
       // Export's line names the robot, and Export → Autonomous checks its device names, from this read.
@@ -2580,12 +2583,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     try{if(setupChecking)await setupChecking;if(gen!==setupGen)return;if(!silent){setupFail('');setupPlug('Scanning for hubs and devices…',true);}const found=await api.robotLink('scan',{host:setupConn.host,...(pressed?{}:{noStart:true})});if(gen!==setupGen)return;
       // The student left for Drive or Simulate while it ran: its answer goes nowhere, and the scan comes again on coming back.
       if(!hubUsbTabs()){unanswered();if(auto&&!silent)setupAutoFor=null;return;}
-      setupScanned(found,false);calSave();
+      setupHeld?.clear();setupScanned(found,false);calSave();
       hubFound={portals:found.portals,others:found.others||[],began};hubCovers=covers;hubScanFails=0;hubUsbClassify();hubUsbChanged();
       if(setupRobot)setupPlug(`Control Hub ${setupRobot.serial} connected over ${setupConn.host==='usb'?'USB-C':'Wi-Fi'}.`,true);if(failRead)setupFail('');return true;}
-    catch(e){if(gen!==setupGen)return;unanswered();
+    catch(e){if(gen!==setupGen)return;unanswered();const other=setupHeld?.say(e.message);if(other&&setupRobot&&!silent)setupPlug(`Control Hub ${setupRobot.serial} connected over ${setupConn.host==='usb'?'USB-C':'Wi-Fi'}.`,true);
       if(silent){hubScanFails++;if(/app on this Control Hub is not answering/.test(e.message)){hubRcUp=false;hubScanWhy='';}else{hubRcUp=true;hubScanWhy=/^(Another Driver Station|Close the robot in Drive|The guided check)/.test(e.message)?e.message:'';}if(hubScanStuck())hubUsbChanged();}
-      else if(auto&&setupAutoTries<12){setupAutoFor=null;setupPlug('Waiting for the Robot Controller app to answer…',true);}else setupFail(`The scan did not finish. ${e.message}`,true);}
+      else if(auto&&setupAutoTries<12){setupAutoFor=null;if(!other)setupPlug('Waiting for the Robot Controller app to answer…',true);}else setupFail(`The scan did not finish. ${e.message}`,true);}
     finally{if(gen===setupGen){setupScanning=null;setupFree();setupRender();hubScanLook();}}}
   // A hub Scan did not find: out of the active configuration on the robot, with the devices set up on it, and out of Setup.
   async function setupRemoveHub(id){if(!setupRobot||!setupRead)return;const hub=window.DeckHardware.wiringOf(project.robot).hubs[id],label=window.DeckHardware.hubName(id,{hubs:window.DeckHardware.wiringOf(project.robot).hubs}),name=setupRead.active?.name||setupRead.configurations[0],xml=name?setupRead.files?.[name]:null;if(!hub)return;
@@ -3174,7 +3177,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // running on this tab so it knows when a Control Hub is plugged in.
   const servoTestShown=()=>window.DeckServoTest?.shown(setupShown&&flowStep==='servotest');
   window.DeckServoTest?.install($('#rs-step-servotest'),native?api:null,{hub:()=>({cant:browserCant()||(api.web&&hubLive?.usb===false?'The Servo Test goes over the USB cable, and this browser can’t use USB. Open Torque in Chrome, Edge or Opera on a computer, or in Chrome on Android.':null),onUsb:hubOnUsb||!!hubLive?.hub,name:hubLive?.hub?.name||hubLive?.hub?.serial&&`Control Hub ${hubLive.hub.serial}`||null,connect:api.web?()=>{document.querySelector('#open-usb')?.click();}:null})});
-  function setupRender(){if(!setupRoot||setupRoot.hidden)return;hubDefaults();flowMarks();const W=window.DeckWiring,HS=window.DeckHubSetup,st=W.state(project),ftc=project.controller==='ftc',busy=setupLooksBusy(),stuck=setupConn?.host==='usb'&&hubScanStuck();
+  function setupRender(){if(!setupRoot||setupRoot.hidden)return;hubDefaults();flowMarks();const W=window.DeckWiring,HS=window.DeckHubSetup,st=W.state(project),ftc=project.controller==='ftc',busy=setupLooksBusy(),stuck=setupConn?.host==='usb'&&!setupHeld?.shown()&&hubScanStuck();setupHeld?.draw();
     $('#rs-scan-stuck').hidden=!stuck;$('#rs-scan-stuck').textContent=stuck||'';$('#rs-read').disabled=!ftc||busy;$('#rs-scan').disabled=!ftc||busy||!setupRobot;window.DeckMotion?.busy($('#rs-scan'),ftc&&!!setupScanning&&!setupScanning.silent);window.DeckMotion?.busy($('#rs-read'),ftc&&busy&&!setupScanning);$('#rs-read').title=busy?'Wait for the current robot operation to finish.':'';$('#rs-scan').title=setupRobot?$('#rs-read').title:'Connect to the robot first.';$('#rs-robot-card').hidden=!ftc;$('#rs-configs-card').hidden=!ftc;setupConfigs();
     setupEditor();setupFollowActive();configEditor.render();
     if(!ftc){calHtml($('#rs-hubs'),'<p class="hint">This setup is for a robot without a Control Hub, so there are no hubs or ports to set here.</p>');calHtml($('#rs-problems'),'');$('#rs-test').hidden=true;if(['setup','configure'].includes(flowStep))void mmSetup?.refresh();return;}

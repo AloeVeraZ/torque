@@ -66,7 +66,7 @@ function render(){
   $('#config').textContent=s.activeConfig?.name?`${s.activeConfig.name}${s.activeConfig.dirty?' *':''}`:'<No Config Set>';
   const name=s.activeOpMode===STOP?'':s.activeOpMode;
   const statusText=!connected?(s.connection==='rejected'?'Another Driver Station is connected to this robot':(overUsb()?linkNote||'Waiting for the Control Hub on the USB cable':`Looking for robot at ${info.host||'its address'}`))
-    :s.robotState==='EMERGENCY_STOP'?'EMERGENCY STOP':own&&state!=='stopped'?OWN_WORDS[own]:state==='running'?`Running ${name}`:state==='init'?`Initialized ${name}`:'Robot is stopped';
+    :s.robotState==='EMERGENCY_STOP'?'EMERGENCY STOP':own&&state!=='stopped'?OWN_WORDS[own]:state==='running'?`Running ${name}`:state==='init'?`Initialized ${name}`:info.carried||'Robot is stopped';
   // Live regions announce changes, not every heartbeat/telemetry packet.
   if($('#status-line').textContent!==statusText)$('#status-line').textContent=statusText;
   const sys=$('#system-message'),message=s.systemError||s.systemWarning||'';sys.hidden=!message;if($('#system-text').textContent!==message)$('#system-text').textContent=message;sys.className='system notice '+(s.systemError?'error bad':'warning warn');
@@ -94,13 +94,25 @@ let updating=false;
 async function updateRobotController(){
   if(!host.updateRobotController||updating)return;updating=true;const act=$('#system-action'),bar=$('#progress');act.disabled=true;act.textContent='Updating…';
   const show=text=>{bar.hidden=false;$('#progress-text').textContent=text;const p=/(\d+)%/.exec(text);if(p){$('#progress-bar').max=100;$('#progress-bar').value=Number(p[1]);}else $('#progress-bar').removeAttribute('value');};
-  try{show('Checking the Robot Controller app…');let r=await host.updateRobotController({},show);
-    if(r?.needsReplace){bar.hidden=true;if(!await confirmDialog(`Update to Robot Controller ${r.to}?`,r.message,'Remove and update'))return;show('Starting the update…');r=await host.updateRobotController({replace:true,serial:r.serial},show);}
+  // It may come back with a question: to remove an app that can't be updated in place, or (the website, web/rc-update.js) for the downloaded file.
+  try{let options={},r;show('Checking the Robot Controller app…');
+    while((r=await host.updateRobotController(options,show))?.needsReplace||r?.needsFile){bar.hidden=true;
+      if(r.needsReplace){if(!await confirmDialog(`Update to Robot Controller ${r.to}?`,r.message,'Remove and update'))return;options={...options,replace:true,serial:r.serial};}
+      else{const file=await rcDialog(r);if(!file)return;options={...options,file,serial:r.serial};}
+      show('Starting the update…');}
     if(r?.upToDate)toast(`The Robot Controller app is up to date (${r.versionName}).`,4000);
     else if(r?.installed)toast(`Robot Controller ${r.versionName} is installed. The robot reconnects by itself.`,6000);}
-  catch(e){showDialog('Update Robot Controller',e.message);}
+  catch(e){void rcDialog({problem:e.message});}
   finally{updating=false;bar.hidden=true;act.disabled=false;queueRender();}
 }
+// The update's own dialog. With needsFile it asks for the downloaded app and answers with the file, or null; else it only says the problem.
+function rcDialog({needsFile,to,message,url,note,problem}){const d=$('#rc-dialog'),said=$('#rc-notice'),input=$('#rc-input'),ok=$('#rc-ok');
+  $('#rc-title').textContent=needsFile?`Update to Robot Controller ${to}`:'Update Robot Controller';
+  said.hidden=!(problem||note);said.className='notice '+(problem?'bad':'warn');said.textContent=problem||note||'';
+  $('#rc-file').hidden=!needsFile;$('#rc-cancel').hidden=!needsFile;ok.textContent=needsFile?'Choose the downloaded file':'OK';
+  if(needsFile){$('#rc-text').textContent=message;$('#rc-link').href=url;}
+  return new Promise(done=>{input.value='';input.onchange=()=>{const f=input.files[0];if(f){d.onclose=null;d.close();done(f);}};
+    ok.onclick=()=>needsFile?input.click():d.close();$('#rc-cancel').onclick=()=>d.close();d.onclose=()=>done(null);if(!d.open)d.showModal();});}
 function confirmDialog(title,text,ok){const d=$('#ds-dialog'),cancel=$('#dialog-cancel'),okb=$('#dialog-ok');$('#dialog-title').textContent=title;$('#dialog-text').textContent=text;okb.textContent=ok;cancel.hidden=false;
   return new Promise(done=>{const end=v=>{cancel.hidden=true;okb.textContent='OK';okb.onclick=()=>d.close();cancel.onclick=null;d.onclose=null;if(d.open)d.close();done(v);};okb.onclick=()=>end(true);cancel.onclick=()=>end(false);d.onclose=()=>end(false);d.showModal();});}
 function renderBattery(){
@@ -346,9 +358,9 @@ addEventListener('resize',()=>{if(looksOpen())placeLooks();});
 // While a menu, a dialog or one of the menu's pages is open, Escape only closes it: Torque is told, so the same key does
 // not also leave fullscreen. Each is watched, so Torque hears however one opens or closes (the robot closes its own dialogs).
 let menusWere=false;
-const stationOpen=()=>looksOpen()||!$('#ds-menu').hidden||!$('#picker').hidden||$('#ds-dialog').open||$('#page-ask').open||!$('#ds-page').hidden;
+const stationOpen=()=>looksOpen()||!$('#ds-menu').hidden||!$('#picker').hidden||$('#ds-dialog').open||$('#rc-dialog').open||$('#page-ask').open||!$('#ds-page').hidden;
 function menusChanged(){const open=stationOpen();if(open!==menusWere){menusWere=open;try{host?.menuOpen?.(open);}catch{}}}
-{const watch=new MutationObserver(menusChanged);for(const id of ['#ds-menu','#looks-menu','#picker','#ds-dialog','#page-ask','#ds-page'])watch.observe($(id),{attributes:true,attributeFilter:['hidden','open']});}
+{const watch=new MutationObserver(menusChanged);for(const id of ['#ds-menu','#looks-menu','#picker','#ds-dialog','#rc-dialog','#page-ask','#ds-page'])watch.observe($(id),{attributes:true,attributeFilter:['hidden','open']});}
 // The Driver Hub's menu: Settings, Restart Robot, Program & Manage, Self Inspect and About. Configure Robot opens from Setup (host.onOpen).
 // A robot that is not connected cannot be asked: the command would be dropped, so it is not said to be restarting.
 function restartRobot(){stopCountdown();if(session.state.connection!=='connected'){toast('The robot is not connected, so it cannot restart yet. Wait for Robot Connected, then choose Restart Robot again.',5000);return;}session.restartRobot();toast('Restarting Robot');}
@@ -394,12 +406,12 @@ for(const slot of [1,2])$('#pad-'+slot).onclick=()=>Promise.resolve(host.control
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(looksOpen()){setLooks(false);return;}if(window.DeckDsPages?.open()&&$('#ds-menu').hidden&&!$('#ds-dialog').open)(window.DeckDsPages.escape||window.DeckDsPages.back)();closePicker();setMenu(false);}
   // Space stops an initialized or running op mode, like an emergency stop key; not while typing a name.
-  if(e.code==='Space'&&session&&session.state.opModeState!=='stopped'&&!$('#ds-dialog').open&&!e.target.closest?.('input,select,textarea')){e.preventDefault();stop();}
+  if(e.code==='Space'&&session&&session.state.opModeState!=='stopped'&&!$('#ds-dialog').open&&!$('#rc-dialog').open&&!e.target.closest?.('input,select,textarea')){e.preventDefault();stop();}
 });
 
 async function boot(){
   if(!host){$('#link-text').textContent='Driver Station Unavailable';$('#link-banner').className='banner bad';$('#status-line').textContent='Open this robot from Torque’s Drive page.';return;}
-  try{info={...info,...await host.info()};}catch{}if(overUsb()&&info.ssid)robotNetwork=info.ssid;$('#menu-update-rc').hidden=!host.updateRobotController||!overUsb();
+  try{info={...info,...await host.info()};}catch{}if(overUsb()&&info.ssid)robotNetwork=info.ssid;$('#menu-update-rc').hidden=!host.updateRobotController||!overUsb()&&info.platform!=='web';
   const applyTheme=t=>{if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;else delete document.documentElement.dataset.theme;};
   applyTheme(info.theme);host.onTheme?.(t=>{applyTheme(t);if(looksOpen())renderLooks();});
   // The theme Torque picked for this robot (docs/THEMES.md): colours, and a theme's picture and logo if it has them.
@@ -414,6 +426,8 @@ async function boot(){
   host.onRobotName?.(n=>{robotNetwork=String(n||'');$('#ds-name').textContent=dsName();queueRender();});host.onLinkNote?.(n=>{linkNote=String(n||'');queueRender();});
   host.onActive?.(on=>{inputsOn=on;shown=on;pollGamepads();if(!on)game?.pause();renderGame(session.state.connection==='connected');});
   session.on('state',queueRender);
+  // Drive went on over Wi-Fi by itself (web/unplug.js): said until an op mode is next initialized.
+  session.on('state',s=>{if(s.activeOpMode!==STOP)info.carried='';});
   window.DeckDsPages.init({session,host,toast,prefs,savePrefs,dsName,restart:restartRobot});
   // Setup's Configure Robot button opens the same page as this Driver Hub's three-dot menu.
   host.onOpen?.(page=>{if(page==='configure')window.DeckDsPages.configure();});if(info.open==='configure')window.DeckDsPages.configure();

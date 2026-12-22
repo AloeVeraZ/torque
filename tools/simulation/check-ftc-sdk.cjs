@@ -1,6 +1,6 @@
 'use strict';
 // Developer check: the virtual Control Hub's FTC SDK stand-ins and the Control Hub exports against the
-// REAL FTC SDK and Pedro Pathing. Downloads RobotCore, Hardware and Vision 12.0.0 and Pedro Pathing core and revhub
+// REAL FTC SDK and Pedro Pathing. Downloads RobotCore, Hardware, Vision and RobotServer 12.0.0 and Pedro Pathing core and revhub
 // 3.0.2 (what the Pedro Quickstart pins) from Maven Central into a temporary folder, verifies their
 // published SHA-1, then:
 //   1. compiles single-file OnBot Java and multi-file Control Hub exports for every supported localizer, a turning route, a route with
@@ -38,11 +38,14 @@ const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirector
 async function main(){
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'deck-ftc-sdk-'));
   try{
-    const jars=[];
-    for(const name of ARTIFACTS){
+    const jars=[],onbot=[];
+    for(const name of [...ARTIFACTS,'RobotServer']){
       const base=`https://repo1.maven.org/maven2/org/firstinspires/ftc/${name}/${VERSION}/${name}-${VERSION}.aar`,aar=await get(base),expected=(await get(base+'.sha1')).toString().trim().slice(0,40);
       const actual=crypto.createHash('sha1').update(aar).digest('hex');if(actual!==expected)throw Error(`${name} SHA-1 ${actual} does not match Maven Central's ${expected}.`);
-      const dir=path.join(temp,name);fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'lib.aar'),aar);execFileSync(tool('jar'),['xf','lib.aar','classes.jar'],{cwd:dir});jars.push(path.join(dir,'classes.jar'));
+      const dir=path.join(temp,name);fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'lib.aar'),aar);
+      // RobotServer holds the two jars OnBot Java compiles against on the hub; only Torque's web pages on the robot need them.
+      const inside=name==='RobotServer'?['android.jar','onbotjava-classes.jar'].map(j=>'assets/java/'+j):['classes.jar'];
+      execFileSync(tool('jar'),['xf','lib.aar',...inside],{cwd:dir});(name==='RobotServer'?onbot:jars).push(...inside.map(j=>path.join(dir,j)));
       console.log(`Downloaded ${name} ${VERSION} (${(aar.length/1048576).toFixed(1)} MB), SHA-1 verified.`);
     }
     const pedroJars=[];
@@ -68,6 +71,8 @@ async function main(){
     const write=(dir,files)=>Object.entries(files).map(([rel,text])=>{const f=path.join(dir,rel);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,text);return f;});
     const noWarnings=(name,output)=>{const warnings=output.split('\n').filter(l=>/warning:/.test(l));if(warnings.length)throw Error(`${name} compiles with warnings:\n${warnings.join('\n')}`);};
     noWarnings('Torque Debug',javac([path.join(root,'src/onbot/TorqueDebug.java')],path.join(temp,'debug-classes'),jars));
+    // TorqueLink reads its query with getParms(), which the SDK's web server marks deprecated and still has.
+    for(const name of ['TorqueWifi','TorqueLink'])noWarnings(name,javac([path.join(root,'src/onbot',name+'.java')],path.join(temp,name+'-classes'),onbot).replace(/^.*\[deprecation\] getParms\(\).*$/gm,''));
     // The Pedro export beside the Quickstart's Constants.java, against the SDK and Pedro 3.
     const pedro=(name,out)=>{const dir=path.join(temp,'pedro',name.replace(/\W/g,'-')),files=write(dir,{...out.files,'org/firstinspires/ftc/teamcode/pedro/Constants.java':QUICKSTART_CONSTANTS});
       noWarnings(`Pedro export (${name})`,javac(files,dir+'-classes',[...jars,...pedroJars]));console.log(`Pedro Pathing ${PEDRO} export (${name}): ${files.length-1} files compile against the real SDK and Pedro, no warnings.`);};

@@ -14,7 +14,7 @@ function index(scripts){
   for(const src of sources)if(!fs.existsSync(path.join(out,src)))throw Error('Missing web asset '+src);
   const body=html.indexOf('<body');
   const content=html.slice(html.indexOf('>',body)+1,html.indexOf('</body>'));
-  return html.slice(0,body).replace("connect-src 'self'","connect-src 'self' http:").replace("frame-src http://127.0.0.1:*","frame-src 'self'").replace('</head>',
+  return html.slice(0,body).replace("connect-src 'self'","connect-src 'self' http: https://api.github.com").replace("frame-src http://127.0.0.1:*","frame-src 'self'").replace('</head>',
     '<meta name="referrer" content="no-referrer"><link rel="stylesheet" href="web.css"><link rel="stylesheet" href="mobile-setup.css"><link rel="stylesheet" href="restart.css"></head>')+
     '<body class="driver-station">'+read(path.join(web,'welcome.html'))+
     '<template id="application">'+content+'</template>'+

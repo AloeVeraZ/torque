@@ -254,8 +254,8 @@
     .hardware-run-still { inline-size: min(100%, clamp(8rem, 34dvh, 18rem)); }
     #cal-imucal :is(button, [data-phase]) { scroll-margin-block-start: calc(var(--bar-height) + clamp(8rem, 34dvh, 18rem) + var(--h-md) + 3 * var(--space-2)); }
     #cal-imucal .button-row:has([data-fca="stop"]) { position: static; }
-    /* While a check's words show and no run is live, the picture moves with the page so the words never pass behind it. */
-    .hardware-run-layout:has([data-run-found]:not([hidden])):not(:has([data-fca="stop"])) .hardware-preview { position: static; }
+    /* While a check's words show, during a run too, the picture moves with the page so the words never pass behind it. */
+    .hardware-run-layout:has([data-run-found]:not([hidden])) .hardware-preview { position: static; }
     #cal-imucal [data-fca="stop"] { position: fixed; inset: auto var(--page-gutter) var(--space-3) auto; z-index: var(--z-bar); }
     .hardware-run-layout:has([data-fca="stop"]) { padding-block-end: calc(var(--h-lg) + 2 * var(--space-3)); }
   }
@@ -290,7 +290,9 @@
   .cal-swerve-config .swr-problems { margin: 0 0 var(--space-3); padding-inline-start: 1.2em; display: grid; gap: var(--space-1); }
   @media (max-width: 860px), (max-height: 559px) {
     .hardware-run-layout:has(#cal-swerve:not([hidden])) { display: flex; flex-direction: column; }
-    .swr-preview { order: -1; inset-block-start: var(--bar-height); z-index: 1; }
+    /* The page scrolls here, so the picture moves with it and the words never pass behind it; Stop stays under the app's bar. */
+    .swr-preview { order: -1; position: static; }
+    #cal-swerve .button-row:has([data-swr="stop"]) { inset-block-start: var(--bar-height); }
     .swr-preview svg { inline-size: min(100%, clamp(8rem, 30dvh, 16rem)); }
   }
   .wheel-cad-host { position: absolute; inset: 1.3rem 0 0; pointer-events: none; }

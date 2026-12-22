@@ -97,6 +97,11 @@ usbTest('robocol() pushes the relay, waits for ready, deletes it, and callers sh
   assert.ok(w.log.includes('kill relay'),'closing the hub ends the relay');assert.equal(w.held,false);
 });
 
+usbTest('push sends a file in 64 KB pieces and says how much has gone',async()=>{
+  const w=await world(),hub=await w.usb.open('HUB1'),sent=[];await hub.push('/data/local/tmp/app',new Uint8Array(150000),n=>sent.push(n));
+  assert.deepEqual(sent,[65536,131072,150000]);assert.ok(w.log.includes('push /data/local/tmp/app true'));
+});
+
 usbTest('a relay already on the hub is reused, and a stopped Robot Controller is reported without writing',async()=>{
   let w=await world({tcp:TCP_RELAY}),hub=await w.usb.open('HUB1');await hub.robocol();
   assert.ok(!w.log.some(l=>/^(push|spawn|rm)/.test(l)));

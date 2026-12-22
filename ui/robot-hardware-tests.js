@@ -242,27 +242,33 @@
     const forward=wheels.map(w=>w.sign),left=forward.map((s,i)=>s*[-1,1,-1,1][i]);
     if(id==='relative-turn'){
       if(!finite(angle)||angle<20||angle>90)throw Error('Enter an angle from 20° to 90°.');
-      const n=Math.floor(Math.random()*1e8),previous=ctx.general;
+      const previous=ctx.general;
       const measured=previous?.source==='control-hub'&&previous.hardware===auto().dependency(project,'drive')&&previous.evidence?.heading?.name===ch.imu&&previous.turnProfile;
       const gains=chassisCal().turnOf(measured?{turnTune:{standard:previous.turnProfile}}:{});
       const expected=links().setupUp(mount);
       if(up.axis!==expected.axis)throw Error('The measured rotation axis disagrees with the hub mounting in Setup → Mechanisms.');
-      const command=teleop().turnLineOf({job:'check',id:n,tolerance:gains.done,turn:{...gains,top:Math.min(.45,gains.top)},
-        heading:{kind:'hub',name:ch.imu},mount:{logo:mount.hubLogo,usb:mount.hubUsb},scale:up.sign*expected.sign,
-        motors:wheels.map((w,i)=>({name:w.name,power:left[i]}))});
-      if(command.error)throw Error(command.error);
-      let reply=null;
-      const capture=frames(ctx,16,(f)=>{
-        if(f.tt?.id!==n)return;
-        if(f.tt.fin)reply=f.tt;
-        else if(f.tt.state)ctx.say(f.tt.state);
-      },()=>!!reply,false);
-      try{
-        if(!ctx.current()||await link.send(command.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle)===false)throw Error('Torque Debug did not start the turn.');
-        await capture;
-      }catch(e){ctx.stop();await capture.catch(()=>{});throw e;}
-      if(!reply?.result)throw Object.assign(Error((reply?.state||'Torque Debug did not finish the turn.').replace(/^problem: /,'')),{aborted:true});
-      return {...turnMetrics(JSON.parse(reply.result)),profile:measured?'measured':'default',
+      // The two turns, made once more when they do not both settle: one bad look is no answer.
+      let metrics;
+      await teleop().walkPowers([Math.min(.45,gains.top)],async(top,again)=>{
+        const n=Math.floor(Math.random()*1e8),command=teleop().turnLineOf({job:'check',id:n,tolerance:gains.done,turn:{...gains,top},
+          heading:{kind:'hub',name:ch.imu},mount:{logo:mount.hubLogo,usb:mount.hubUsb},scale:up.sign*expected.sign,
+          motors:wheels.map((w,i)=>({name:w.name,power:left[i]}))});
+        if(command.error)throw Error(command.error);
+        if(again)ctx.say(`Turning ${angle}° each way${again}.`);
+        let reply=null;
+        const capture=frames(ctx,16,(f)=>{
+          if(f.tt?.id!==n)return;
+          if(f.tt.fin)reply=f.tt;
+          else if(f.tt.state)ctx.say(f.tt.state);
+        },()=>!!reply,false);
+        try{
+          if(!ctx.current()||await link.send(command.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle)===false)throw Error('Torque Debug did not start the turn.');
+          await capture;
+        }catch(e){ctx.stop();await capture.catch(()=>{});throw e;}
+        if(!reply?.result)throw Object.assign(Error((reply?.state||'Torque Debug did not finish the turn.').replace(/^problem: /,'')),{aborted:true});
+        metrics=turnMetrics(JSON.parse(reply.result));return metrics.turns.length===2&&metrics.turns.every(t=>t.settled);
+      });
+      return {...metrics,profile:measured?'measured':'default',
         settings:{angle,top:Math.min(.45,gains.top),tolerance:gains.done,least:gains.least,slowFrom:gains.slowFrom,brake:gains.brake}};
     }
     async function pulse(pattern,power,seconds=imuCal().pulseFor(power)){
@@ -278,26 +284,23 @@
       const motors=[];
       for(const [i,name] of names.entries()){
         const pattern=names.map((_,j)=>i===j?1:0);
-        const levels=imuCal().climbLevels();let again=false;
-        for(let k=0;k<levels.length;k++){const power=levels[k];
-          ctx.say(`Checking ${name} at ${Math.round(power*100)}%${again?' again':''}.`);
+        let m;
+        // The least power that turns it. A motor that did not match is checked once more at the same power (one bad reading is no answer).
+        await teleop().walkPowers(imuCal().climbLevels(),async(power,again)=>{
+          ctx.say(`Checking ${name} at ${Math.round(power*100)}%${again}.`);
           const r=await pulse(pattern,power),current=r.current?.[name];
-          let m={...association(name,names,roles,r),current,e0:r.e0,e1:r.e1,power,seconds:r.ran,heading:r.dYaw};
+          m={...association(name,names,roles,r),current,e0:r.e0,e1:r.e1,power,seconds:r.ran,heading:r.dYaw};
           const noCurrentTelemetry=!current?.idle?.length||!(current.during?.length>=2)||m.amps===null||/before Torque turned it on/.test(current.why);
           const missingEncoder=names.some((n,j)=>roles[n]!=='pod'&&roles[n]!=='none'&&(!finite(r.e0[j])||!finite(r.e1[j])));
           if(m.status==='matched'){
             const back=await pulse(pattern.map(v=>-v),power,r.ran);
             m=motorPair(names,roles,{...m,return:{e0:back.e0,e1:back.e1,current:back.current?.[name],seconds:back.ran}});
           }
-          if(!['no-current','no-drive-counts','current-unverified'].includes(m.status)||noCurrentTelemetry||missingEncoder||
-            m.failedReturn&&m.status!=='no-drive-counts'||power===1){
-            // One bad reading is no answer: a motor that did not match is checked at the same power once more.
-            if(m.status!=='matched'&&!again){again=true;k--;continue;}
-            const port=ctx.ch.motorPorts?.[name]||ctx.manifest?.motorPorts?.[ctx.manifest.motors?.indexOf(name)];
-            motors.push({...m,...(port?{port}:{})});
-            break;
-          }
-        }
+          return m.status==='matched'?true:!['no-current','no-drive-counts','current-unverified'].includes(m.status)||noCurrentTelemetry||missingEncoder||
+            m.failedReturn&&m.status!=='no-drive-counts'||power===1?false:null;
+        },{enough:0});
+        const port=ctx.ch.motorPorts?.[name]||ctx.manifest?.motorPorts?.[ctx.manifest.motors?.indexOf(name)];
+        motors.push({...m,...(port?{port}:{})});
       }
       return {motors,names,roles};
     }
@@ -318,25 +321,23 @@
       if(lost||!ready||!pose||![pose.x,pose.y,pose.h].every(finite))throw Error('The odometry readings were incomplete.');
       return {...poseError(pose,goal),problem:lineProblem(pose),localizer:sensor.name,control:{power:plan.power,seconds:plan.seconds,source:plan.source}};
     }
-    const moves=[],direction=id==='turn-response'?left:forward;
-    const initial=id==='power'?[.2,.3,.4]:[.25],tried=initial.at(-1);
-    let problem='',again=false;
-    const levels=[...initial,...imuCal().climbLevels().filter(p=>p>tried)];
-    for(let i=0;i<levels.length;i++){const power=levels[i];
-      ctx.say(`Measuring at ${Math.round(power*100)}% power${again?' again':''}.`);
+    const direction=id==='turn-response'?left:forward,initial=id==='power'?[.2,.3,.4]:[.25],tried=initial.at(-1);
+    const levels=[...initial,...imuCal().climbLevels().filter(p=>p>tried)],pairs=new Map(),verdicts=new Map();
+    const walk=await teleop().walkPowers(levels,async(power,again)=>{
+      ctx.say(`Measuring at ${Math.round(power*100)}% power${again}.`);
       const pair=[];
       for(const sign of [1,-1]){
         const r=await pulse(direction.map(s=>s*sign),power);
         pair.push({...pulseReport(power,r,wheels,roles,forward),direction:sign});
       }
-      moves.push(...pair);
-      if(power<tried)continue;
-      const verdict=pulseProblem(id,pair,names,roles,power);
-      // A problem at a power is measured once more there before it stands (one bad reading is no answer).
-      if(verdict&&!again){again=true;moves.splice(moves.length-pair.length,pair.length);i--;continue;}
-      if(verdict!==null){problem=verdict&&again?`${verdict} (at ${Math.round(power*100)}% power, measured twice)`:verdict;break;}
-      again=false;
-    }
+      const verdict=pulseProblem(id,pair,names,roles,power),landed=[...verdicts.values()].includes('');
+      pairs.set(power,pair);verdicts.set(power,verdict);
+      // Too little power to move it says nothing yet, and the powers before `tried` are only recorded. After one that landed, it is a miss.
+      return verdict===''?true:power<tried||verdict===null&&!landed?null:false;
+    },{enough:levels.indexOf(tried)});
+    const measured=[...pairs.keys()].sort((a,b)=>a-b),last=measured.at(-1),moves=measured.flatMap(p=>pairs.get(p));
+    const verdict=walk.issue<0?'':verdicts.get(last)||'No clear movement was measured.',at=Math.round(last*100);
+    const problem=verdict&&(walk.why==='twice'?`${verdict} (at ${at}% power, measured twice)`:`${verdict} ${walk.words(catalog.find(t=>t.id===id).title)}`);
     return {moves,names,roles,problem};
   }
   function pulseProblem(id,pair,names,roles,power){

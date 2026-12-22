@@ -126,14 +126,14 @@ test('only mecanum, and only once Field and Robot setup are done, the robot seen
   assert.match(A.startProblems({...ok,pose:null}).join(' '),/cannot see/);assert.match(A.startProblems({...ok,pose:{...ok.pose,y:20}}).join(' '),/24 in/);});
 
 // ---- whole runs on the simulated robot, with a camera that sees it 15 times a second, 80 ms late, and a fake clock
-function bench({host=null,reverse=[],swap=null,friction=null,imuReads=1,imuSign=1,start={x:72,y:72,heading:30},onTick=null,away=()=>false,pause=null,ask=null,asked=[],running=()=>true,onSend=null}={}){
+function bench({host=null,reverse=[],swap=null,friction=null,imuReads=1,imuSign=1,start={x:72,y:72,heading:30},onTick=null,away=()=>false,pause=null,ask=null,asked=[],running=()=>true,onSend=null,drop=()=>false,say=null}={}){
   const truth=A.simTruth(GUESS,{},{reverse,swap,friction}),robot=A.createSimRobot({start,wheels:W,truth,imu:{sign:imuSign,reads:imuReads},friction:truth.friction});
   let t=0,lastSeen=null,nextFrame=0;const sent=[],history=[];
   const field={pose:()=>lastSeen};
   const clock={now:()=>t,wait:async ms=>{const end=t+ms/1000;while(t<end-1e-9){const dt=Math.min(.01,end-t);robot.step(dt);t+=dt;history.push({t,...robot.pose()});
     if(t>=nextFrame){nextFrame=t+1/15;const late=history.find(h=>h.t>=t-.08)||history[0];lastSeen={x:late.x,y:late.y,heading:late.heading,t,seen:true};}onTick?.(t,run);}}};
-  const link={running:()=>running(),send:l=>{sent.push(l);const r=robot.send(l);onSend?.(l,run);return r;},values:()=>robot.values()};
-  const run=A.createRun({host,link,field,clock,wheels:W,names:NAMES,guess:GUESS,imu:'imu',away,pause:pause||(async()=>'stop'),ask:async q=>{asked.push(q);return ask?ask(q):'yes';},listen:null});
+  const link={running:()=>running(),send:l=>{sent.push(l);const r=drop(l,run)?true:robot.send(l);onSend?.(l,run);return r;},values:()=>robot.values()};
+  const run=A.createRun({host,say,link,field,clock,wheels:W,names:NAMES,guess:GUESS,imu:'imu',away,pause:pause||(async()=>'stop'),ask:async q=>{asked.push(q);return ask?ask(q):'yes';},listen:null});
   return {run,robot,sent,clock,asked,prime:async()=>{await clock.wait(200);}};}
 
 test('returning the simulated robot to its starting pose clears motor power and wheel motion',()=>{
@@ -500,7 +500,7 @@ test('one guided hub turn runs the signed relative check when the tuned profile 
 
 // A hub whose automatic turn tuning runs `script(job, seconds since it started)` -> a tt frame ({state} | {fin, result} | null
 // for no frame at all), read on the fake clock's ticks. The 45° check answers at once.
-function hubTuning(t,script,{relink=null,up=()=>true}={}){
+function hubTuning(t,script,{relink=null,up=()=>true,check=null}={}){
   const previous={links:global.DeckLinks,tests:global.DeckRobotHardwareTests};
   t.after(()=>{global.DeckLinks=previous.links;global.DeckRobotHardwareTests=previous.tests;});
   global.DeckLinks=require('../ui/sim-links.js');global.DeckRobotHardwareTests=require('../ui/robot-hardware-tests.js');
@@ -511,7 +511,7 @@ function hubTuning(t,script,{relink=null,up=()=>true}={}){
   const link={running:()=>up(tick),async send(line){commands.push(line);if(!line.startsWith('U\t'))return true;
     const [,kind,id]=line.split('\t');
     if(kind==='tune-auto'||kind==='keep-auto'){const f=line.split('\t');ids.push(+id);job={id:+id,from:tick,n:ids.length,keep:kind==='keep-auto',most:f.length%2?+f.at(-1):1};}
-    else sub?.({tt:{id:+id,fin:1,result:JSON.stringify({tolerance:2,turns})}});return true;}};
+    else sub?.({tt:{id:+id,fin:1,result:JSON.stringify({tolerance:2,turns:check?check(+id):turns})}});return true;}};
   const emit=()=>{if(!job)return;const f=script(job,tick-job.from,done);if(!f)return;sub?.({tt:{id:job.id,...f}});if(f.fin)job=null;};
   const env={link,listen:fn=>{sub=fn;return ()=>{sub=null;};},clock:{now:()=>tick,wait:async ms=>{tick+=ms/1000;emit();}},away:()=>false,said:[],verifyRelative:true,relink};
   env.say=s=>env.said.push(s);
@@ -854,3 +854,48 @@ for(const agrees of [true,false]){
     }finally{pauses.end();pane.shown(false);A.host(null);}
   });
 }
+
+// ---- the retry rule (DeckChassisTeleop.powerWalk) in the camera run, the 45° check and Run All
+// Drops the power of burst n when lose(n) says so, for the lines that match: a burst ends with X.
+function losing(match,lose){let on=false,n=0;const seen=()=>n;return {seen,drop:(l,run)=>{if(l==='X'){on=false;return false;}if(!l.startsWith('M\t')||!match(l,run))return false;if(!on){on=true;n++;}return lose(n);}};}
+test('the camera run: a motor at 100 % that does not move is tried again, and once more when only that landed',async()=>{
+  const last=NAMES.at(-1),top=(l,run)=>{const f=l.split('\t');return f[1]===last&&Number(f[2])===1&&!run.state().log.some(x=>x.step==='move'||x.step==='together');};
+  for(const [lose,ok] of [[n=>n===1,true],[n=>n<=2,false]]){const x=losing(top,lose),said=[],b=bench({friction:{backRight:.89},drop:x.drop,say:t=>said.push(t)});await b.prime();
+    const out=await b.run.go(),tries=b.run.state().log.filter(e=>e.step==='single'&&e.name===last&&e.power===1).length;
+    assert.equal(tries,ok?3:2,out.text);if(ok)assert.equal(out.motors[last].breakaway,1);else{assert.equal(out.ok,false);assert.match(out.text,/even at 100 %/);}}
+});
+test('the camera run: an IMU turn that reads wrong is made again once, never a third time',async()=>{
+  for(const [lose,n] of [[k=>k===1,2],[()=>true,2]]){let turning=false;const said=[],x=losing(()=>/^Turning left to check the IMU/.test(said.at(-1)||''),lose),
+      b=bench({drop:x.drop,say:t=>said.push(t)});await b.prime();const out=await b.run.go();
+    assert.equal(said.filter(t=>/^Turning left to check the IMU/.test(t)).length,n,said.join('\n'));assert.ok(said.some(t=>/^Turning right to check the IMU\.$/.test(t)),'the other turn still runs');
+    if(n===2&&lose(2)===false)assert.ok(out.ok&&out.imu.ok,out.text);else assert.ok(!out.imu?.ok);}
+});
+test('the camera run: moves that go wrong once are made again, twice end with the move and the power',async()=>{
+  for(const bad of [1,9]){const said=[];let round=0,on=false;
+    const b=bench({say:t=>said.push(t),drop:(l)=>{if(l==='X'){on=false;return false;}if(!l.startsWith('M\t'))return false;const go=/^Drive forward/.test(said.at(-1)||'');if(go&&!on){on=true;round++;}return go&&round<=bad;}});
+    await b.prime();const out=await b.run.go();
+    if(bad===1){assert.ok(out.ok,out.text+said.join('\n'));assert.ok(said.some(t=>/went the wrong way\. Making the moves again\./.test(t)),said.join('\n'));}
+    else{assert.equal(out.ok,false);assert.match(out.text,/still went the wrong way at 25% after 2 tries/);}}
+});
+test('the 45° check that does not settle is run once more under a new id, and not a third time',async t=>{
+  for(const settles of [2,9]){const ids=[],h=hubTuning(t,(job,s,done)=>s>=1?{fin:1,result:done}:{state:'round 1'},{check:id=>{ids.push(id);const ok=ids.length>=settles;return [45,-45].map(x=>({target:x,peak:x,final:ok?x:x/2,settled:ok,seconds:1}));}});
+    const r=await h.run.done;assert.ok(r.best);assert.equal(ids.length,2);assert.equal(new Set([...h.ids,...ids]).size,3);assert.equal(r.relative.turns.every(x=>x.settled),settles===2);}
+});
+async function runAll(result){const imu=globalThis.DeckImuDriveCal,prompts=[],calls=[],writes=[];
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>({stop(){},go:async()=>{o.phase('xy');return {general:true,partial:true,checks:o.checks,...result};}})};
+  const box=floorHost(prompts,calls),pane=A.create({box,mode:'imu'}),pauses=watchPauses(pane);
+  try{pane.shown(true);const r=await pane.start({all:true,checks:['imu-still','motor-encoder','directions','sample-moves','turn','encoder-speed'],tests:['imu-still','power']});return {r,calls,html:box.innerHTML};}
+  finally{pauses.end();pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}}
+const passed={'imu-still':'completed','motor-encoder':'completed',directions:'completed','sample-moves':'completed',turn:'completed','encoder-speed':'completed'};
+test('Run All keeps the sample moves’ reason at their own row, runs the tests that do not drive, and holds the floor tests',async()=>{
+  const issue='Forward, reverse, and sideways motion missed at 25% twice.';
+  const {r,calls}=await runAll({ok:false,recoverable:true,text:issue,checkIssues:{'sample-moves':issue},checkResults:{...passed,'sample-moves':'failed'}});
+  assert.equal(r.ok,false);assert.equal(r.phaseIssues.moves,issue);assert.equal(r.phaseStates.moves,'failed');assert.equal(r.phaseIssues.xy,undefined);assert.equal(r.phaseIssues.turn,undefined);
+  assert.deepEqual(calls,['imu-still']);assert.equal(r.tests.find(x=>x.id==='power').outcome,'blocked');
+});
+test('Run All goes on to the floor tests after a turn tuning that stopped short but kept a power; one that kept none, or whose turns did not settle, holds them',async()=>{
+  const best={power:.95,slowFrom:80,brake:.0015,worst:1,ok:true},go=turn=>runAll({ok:true,checkResults:{...passed,turn:'incomplete'},turn});
+  assert.deepEqual((await go({best,issue:'Turn tuning missed at 100% twice, so Torque kept 95%.'})).calls,['imu-still','power']);
+  assert.deepEqual((await go({best:null,issue:'none'})).calls,['imu-still']);
+  assert.deepEqual((await go({best,relative:{turns:[{settled:true},{settled:false}]}})).calls,['imu-still']);
+});

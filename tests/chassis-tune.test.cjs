@@ -120,7 +120,7 @@ test('Motor and encoder response: each motor at 20 %, a stiff one at 50 %, a mot
   assert.equal(I.validReusableCheck('motor-encoder',{axis:'Z',motors:r.motors,encoders:r.evidence.encoders},NAMES),true,'the motor record keeps the current and counts from its measured breakaway');
   const g2=[],dead=setup({reverse:[],friction:{backRight:1}},{more:{checks:['motor-encoder'],onWheel:(n,g)=>g2.push(`${n} ${g}`)}}),d=await dead.run.go();
   assert.equal(d.ok,false);assert.match(d.text,/The back right motor \(rb\) drew [\d.]+ A at 100 %, but its encoder did not show enough movement/);assert.equal(g2.at(-1),'rb dead');assert.equal(d.recoverable,true);
-  assert.deepEqual(d.log.filter(p=>p.pattern==='000+'&&'moved' in p).map(p=>p.power),I.LIMITS.ladder);
+  assert.deepEqual(d.log.filter(p=>p.pattern==='000+'&&'moved' in p).map(p=>p.power),[...I.LIMITS.ladder,1],'100 % once more before it is called dead');
   const stiff=setup({reverse:[],friction:{frontLeft:.89}},{more:{checks:['motor-encoder'],
     motorsOn:async()=>({ok:false,off:['lf']})}});
   const recovered=await stiff.run.go();assert.ok(recovered.ok,recovered.text);
@@ -175,7 +175,7 @@ for(const [disconnected,name] of NAMES.entries())test(`a physical wheel-map reru
     link,clock,listen:fn=>{listen=fn;return ()=>{listen=null;};},encoderRoles:Object.fromEntries(NAMES.map(n=>[n,'drive']))}});
   const r=await s.run.go();
   assert.equal(r.ok,false);assert.equal(r.checkResults['motor-encoder'],'failed');assert.equal(r.checkResults['wheel-map'],'not-run');
-  assert.deepEqual(pulses.filter(p=>p.slot===disconnected).map(p=>p.power),I.LIMITS.ladder);
+  assert.deepEqual(pulses.filter(p=>p.slot===disconnected).map(p=>p.power),[...I.LIMITS.ladder,1]);
   assert.deepEqual(r.faults.map(f=>f.part),[name]);assert.equal(r.motors[name].currentResult,'off');assert.equal(r.motors[name].encoderTicks,45);
   assert.ok(NAMES.filter(n=>n!==name).every(n=>r.evidence.encoders[n].status==='observed'));
 });
@@ -855,4 +855,84 @@ test('on the simulated robot a page too busy to step it on time never stops a pu
     listen:fn=>{fn({t:0},robot.values());return ()=>{};},names:NAMES,imuName:'imu',imuKind:'hub',yaw:I.yawReader('hub','imu')});
   const r=await run.sample([1,1,1,1],.3,.25);
   assert.ok(r.ok,r.text);
+});
+
+// ---- the retry rule (DeckChassisTeleop.powerWalk) in every run of this page that tries powers or makes a move again
+test('the shared walk: a search ends at its first landing, too little power is no miss, and a power by itself is made twice at most',async()=>{
+  const go=async(powers,script,options)=>{const order=[],left=Object.fromEntries(Object.entries(script).map(([p,l])=>[p,[...l]]));
+    const w=await T.walkPowers(powers,async(p,label)=>{order.push(p+label);const l=left[p];return l.length>1?l.shift():l[0];},options);return {order,kept:w.kept,issue:w.issue,words:w.words('Drive forward')};};
+  assert.deepEqual(await go([.2,.3,1],{.2:[null],.3:[true],1:[true]},{enough:0}),{order:['0.2','0.3'],kept:1,issue:-1,words:''});
+  assert.deepEqual((await go([.2,.5,1],{.2:[null],.5:[null],1:[false,true,true]},{enough:0})).order,['0.2','0.5','1','1 again','1 once more'],'the top, landed on its second try, once more');
+  assert.equal((await go([.2,1],{.2:[null],1:[false,true,false]},{enough:0})).kept,-1);
+  assert.deepEqual(await go([.35],{.35:[false,true]}),{order:['0.35','0.35 again'],kept:0,issue:-1,words:''});
+  assert.equal((await go([.35],{.35:[false]})).words,'Drive forward missed at 35% twice.');
+  assert.deepEqual(await go([.3,.4,.5],{.3:[true],.4:[true,false,false],.5:[false]}),{order:['0.3','0.4','0.5','0.4 checked again','0.4 checked again'],kept:0,issue:2,
+    words:'Drive forward missed at 50%, and 40%, which had landed, missed twice when tried again, so Torque stopped there and kept 30%.'});
+  assert.deepEqual((await go([.3,.4],{.3:[undefined]})).order,['0.3'],'a stopped run tries nothing more');});
+
+// X and Y at 30 % and 45 %: whether each try's speed comes through is scripted, by the words on the screen.
+async function speeds(script){const tries=[];let s=null;
+  s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder','directions','encoder-speed'],tune:{...CT,motionOf:(...a)=>{const line=s.said.findLast(x=>/to measure its speed/.test(x)),[,move,at]=line.match(/^(.*) at (\d+) %/),key=`${move} ${at}`;tries.push(key);
+    const l=script[key]||[true];return (l.length>1?l.shift():l[0])?CT.motionOf(...a):{speed:NaN,accel:NaN,each:[]};}}}});
+  const r=await s.run.go();return {r,said:s.said,forward:tries.filter(x=>/forward/.test(x)).map(x=>+x.slice(-2)),slide:tries.filter(x=>/Slide/.test(x)).map(x=>+x.slice(-2))};}
+test('X and Y speed: a missed speed goes back to the last good power, then again; the top lands once more; a second miss names the move and the slide still runs',async()=>{
+  const once=await speeds({'Drive forward 45':[false,true]});assert.ok(once.r.ok,once.r.text);
+  assert.deepEqual(once.forward,[30,45,30,45,45]);assert.deepEqual(once.slide,[30,45]);assert.equal(once.r.checkResults['encoder-speed'],'completed');assert.equal(once.r.motion.issue,undefined);
+  const twice=await speeds({'Drive forward 45':[false]});assert.ok(twice.r.ok,twice.r.text);
+  assert.deepEqual(twice.forward,[30,45,30,45]);assert.deepEqual(twice.slide,[30,45],'the next move still runs');
+  assert.equal(twice.r.checkResults['encoder-speed'],'incomplete');assert.match(twice.r.motion.issue,/^Drive forward missed at 45% twice, so Torque kept 30%\. /);
+  assert.deepEqual(twice.r.motion.forward.map(x=>x.power),[.3]);assert.deepEqual(twice.r.motion.strafe.map(x=>x.power),[.3,.45]);
+  const below=await speeds({'Drive forward 30':[true,false,false],'Drive forward 45':[false]});
+  assert.deepEqual(below.forward,[30,45,30,30]);assert.deepEqual(below.r.motion.forward,[]);assert.match(below.r.motion.issue,/missed at 45%, and 30%, which had landed, missed twice.*kept no power/);assert.deepEqual(below.slide,[30,45]);
+  const top=await speeds({'Drive forward 45':[false,true,false]});assert.deepEqual(top.r.motion.forward.map(x=>x.power),[.3]);assert.match(top.r.motion.issue,/landed 45% only on its second try and missed it once more, so Torque kept 30%/);
+});
+
+// The four moves with the accelerometer reading the slides backwards for the first `bad` rounds.
+async function fourMoves(bad){const mount={a:'up',b:'backward'},faults={reverse:[]},reused={},cleared=[],rows={};
+  const base=setup(faults,{imu:{mount},sensing:{mount:null},more:{saveReusableCheck:(id,record)=>{reused[id]=record;}}});assert.ok((await base.run.go()).ok);
+  let sliding=false,round=0;const read=A.accelerationReader('imu',null);
+  const s=setup(faults,{imu:{mount},sensing:{mount:null},more:{checks:['sample-moves','turn','encoder-speed'],reused,clearReusableCheck:id=>cleared.push(id),onCheckComplete:(id,x)=>{rows[id]=x;},
+    onMove:id=>{if(id==='forward')round++;sliding=id==='left'||id==='right';},acceleration:(v,axis)=>{const x=read(v,axis);return round<=bad&&sliding&&x?.raw?{...x,raw:[-x.raw[0],-x.raw[1],x.raw[2]]}:x;}}});
+  return {r:await s.run.go(),rounds:round,cleared,rows,phases:s.phases};}
+test('the four moves: one bad round is made again; two name where they stopped, turn tuning and speed still run, and no direction is kept',async()=>{
+  const once=await fourMoves(1);assert.ok(once.r.ok,once.r.text);assert.equal(once.rounds,2);assert.equal(once.r.checkResults['sample-moves'],'completed');assert.deepEqual(once.cleared,[]);
+  const twice=await fourMoves(9);assert.equal(twice.rounds,2,'never a third round');
+  assert.equal(twice.r.ok,false,'nothing of this run is written');assert.equal(twice.r.recoverable,true);assert.equal(twice.r.retryPhase,'hub');assert.deepEqual(twice.cleared,['directions']);
+  assert.match(twice.r.text,/^Forward, reverse, and sideways motion missed at \d+% twice\. The accelerometer measured/);
+  assert.deepEqual(['sample-moves','turn','encoder-speed'].map(id=>twice.r.checkResults[id]),['failed','completed','completed']);
+  assert.ok(twice.r.turn.best&&twice.r.motion.forward.length);assert.equal(twice.r.evidence.translation,undefined,'nothing says the moves were confirmed');
+  assert.match(twice.rows['sample-moves'].text,/missed at \d+% twice/);assert.deepEqual(twice.phases,['moves','turn','xy']);
+});
+test('a run stopped after the four moves missed keeps both reasons apart',async()=>{
+  const mount={a:'up',b:'backward'};let sliding=false,moved=false;const read=A.accelerationReader('imu',null);
+  const s=setup({reverse:[]},{imu:{mount},sensing:{mount:null},more:{checks:['imu-still','motor-encoder','directions','sample-moves','turn'],onMove:id=>{sliding=moved&&(id==='left'||id==='right');},
+    phase:id=>{moved=id==='moves';},acceleration:(v,axis)=>{const x=read(v,axis);return sliding&&x?.raw?{...x,raw:[-x.raw[0],-x.raw[1],x.raw[2]]}:x;},
+    tuneTurn:()=>({done:Promise.resolve({interrupted:true,problem:'Stopped: the connection dropped.'}),stop(){}})}});
+  const r=await s.run.go();assert.match(r.text,/^Stopped: the connection dropped/);assert.equal(r.checkResults.turn,'failed');assert.match(r.checkIssues['sample-moves'],/missed at \d+% twice/);
+});
+
+test('the turns that check the directions: one bad pair is made again, two end the drive checks with the power',async()=>{
+  for(const bad of [1,9]){let s=null,rounds=0,off=false;const plain=I.yawReader('hub','imu',{axis:'Z',sign:1});let skew=0,last=null;
+    // A bad round: the IMU misses nearly all of the turns while they are checked.
+    s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder','directions'],yaw:(v,t)=>{const y=plain(v,t),line=s?.said.at(-1)||'';
+      if(/^Turning clockwise to check/.test(line)&&!off){off=true;rounds+=.5;}else if(!/^Turning clockwise to check/.test(line))off=false;
+      const quiet=/^Turning (counter-)?clockwise to check/.test(line)&&Math.ceil(rounds)<=bad;if(last!==null&&quiet)skew+=y-last;last=y;return y-skew;}}});
+    const r=await s.run.go(),again=s.said.some(x=>x==='Turning clockwise to check again.');assert.ok(again);
+    if(bad===1)assert.ok(r.ok,r.text);else{assert.equal(r.ok,false);assert.match(r.text,/^The turns that check the directions missed at 25% twice\. /);assert.equal(r.recoverable,true);assert.equal(r.checkResults.directions,'failed');}}
+});
+
+test('Motor and encoder response: one bad reading at a power is read again; two stop that motor there, bring it back each time, and the other motors run',async()=>{
+  const go=async(drop,faults={reverse:[]})=>{const s=setup(faults,{more:{checks:['motor-encoder'],encoderRoles:{lf:'drive'}}}),values=s.robot.values,out=[];let was=0,n=0;
+    s.robot.values=()=>{const v=values(),p=v['m:lf:power']||0;if(p>0&&was<=0){n++;out.push(p);}if(p<0&&was>=0)out.push(p);was=p;if(p>0&&drop(p,n))v['m:lf:pos']=null;return v;};
+    return {r:await s.run.go(),out};};
+  const once=await go((p,n)=>n===1);assert.ok(once.r.ok,once.r.text);assert.equal(once.r.motors.lf.breakaway,.2);assert.deepEqual(once.out,[.2,-.2,.2,-.2]);
+  const twice=await go(()=>true);assert.equal(twice.r.ok,false);assert.deepEqual(twice.out,[.2,-.2,.2,-.2],'never a higher power for a missing reading');assert.deepEqual(twice.r.faults.map(f=>f.part),['lf']);assert.ok(['rf','lb','rb'].every(n=>twice.r.motors[n].breakaway===.2));
+  // It turns at 50 %; on the way down, 40 % gives a bad reading: once is read again, twice keeps 50 % and says so.
+  const stiff={reverse:[],friction:{frontLeft:.3}},down=await go((p,n)=>p===.4&&n===4,stiff);assert.ok(down.r.ok,down.r.text);assert.equal(down.r.motors.lf.breakaway,.4,down.out.join());
+  const kept=await go(p=>p===.4,stiff);assert.ok(kept.r.ok,kept.r.text);assert.equal(kept.r.motors.lf.breakaway,.5);assert.ok(kept.r.notes.some(n=>/front left motor \(lf\) missed at 40% twice\. Torque kept 50 %/.test(n)),kept.r.notes.join('\n'));
+});
+test('Motor and encoder response: a motor that lands 100 % only on its second try runs once more to be sure',async()=>{
+  for(const third of [true,false]){const s=setup({reverse:[],friction:{frontLeft:.89}},{more:{checks:['motor-encoder']}}),values=s.robot.values;let n=0,was=0,held=0;
+    s.robot.values=()=>{const v=values(),p=v['m:lf:power']||0;if(p===1&&was!==1)n++;was=p;const bad=n===1||n===3&&!third;if(bad)v['m:lf:pos']=held;else held=v['m:lf:pos'];return v;};
+    const r=await s.run.go();assert.equal(n,3,'100 % three times');assert.equal(r.ok,third,r.text);assert.equal(r.motors.lf.breakaway,third?1:NaN);}
 });

@@ -11,12 +11,17 @@ import {TorqueWifi} from './wifi.js';
 import Wire from '../ui/ftc/robot-wire.js';
 import RobotConfig from '../ui/ftc/robot-config.js';
 import {putWifiLink} from './wifi-link.js';
-import {shared} from './link.js';
+import {shared,takeBack,letRobotGo,robotHeld} from './takeover.js';
 import {station} from './station.js';
 import {debugActions} from './debug.js';
 import {servoActions} from './servo.js';
 import {hubUsbActions} from './hub-usb.js';
+import {driverHub} from './driver-hub.js';
 import * as own from './own.js';
+import {unplug} from './unplug.js';
+import {update as updateApp} from './rc-update.js';
+import {openReport,aboutText} from './bug-report.js';
+import {setupHubWifi} from './hub-wifi-view.js';
 
 const resume=createResume(window.TorqueWorkspace?.id);
 const robotStorage=window.TorqueWorkspace?.storage||window.TorqueTemporary?.storage||localStorage;
@@ -87,6 +92,7 @@ async function open(input){
 async function show(raw,{pressed=false}={}){
   // A station showing an error (the robot didn't answer over Wi-Fi) has no robot: the cable takes its place, as in an empty Drive.
   const c=shared(raw),cur=driven();
+  if(changingWifi){if(pressed)throw Error(BUSY_ROBOT);return;}
   // Already open on this hub, its own relink brings it back; another robot open stays unless the student asked for this one.
   if(cur?.id===c.id){if(pressed){dismissed=false;if(page!=='drive')navigate('drive');}return;}
   if(cur&&!pressed)return;
@@ -167,7 +173,7 @@ const CHOOSE='Press Connect USB and choose the Control Hub.';
 // Each robot is one carrier object for the page's life, and its Robocol joins the one shared Driver Station link (web/link.js): a
 // second Wi-Fi carrier for the same host would start a second poll loop on the helper's queue.
 const wifiCarriers=new Map();
-async function carrier(host,serial,press=false){return shared(await rawCarrier(host,serial,press));}
+async function carrier(host,serial,press=false){if(changingWifi||updating)throw Error(BUSY_ROBOT);return shared(await rawCarrier(host,serial,press));}
 async function rawCarrier(host,serial,press){
   if(host!=='usb'){host=robotHost(host);
     // Said once a visit for each robot: an older Wi-Fi link drives, but only the cable updates it.
@@ -183,6 +189,20 @@ async function rawCarrier(host,serial,press){
   // press that needs the robot opens it there and then; background work (relinks, timers) never does: press comes from robotLink.
   if(TorqueUsb.supported&&press){const picked=await TorqueUsb.choose().catch(()=>null);if(picked){if(serial&&picked!==serial)throw Error(CHOOSE);return TorqueUsb.open(picked);}}
   throw Error(!TorqueUsb.supported?NO_USB:hubs.length?CHOOSE:read('hub-seen',false)?PLUG:FIRST);
+}
+// Settings → Connect a robot to Wi-Fi (web/hub-wifi-view.js): the hub on the cable for a short read, once Torque's Wi-Fi link is on it.
+const cable=(task,serial,press=false)=>hold(async()=>{while(linking)await linking;return task(shared(await rawCarrier('usb',serial,press)));});
+// CHANGES THE ROBOT'S WI-FI, so it is alone on the robot: Drive's Driver Station, Torque Debug and the Servo Test end first, reads and
+// writes on their way finish, and carrier() and show() refuse everything else until it is over.
+let changingWifi=false;
+async function alone(task,serial){
+  if(changingWifi||sending||checking)throw Error(BUSY_ROBOT);
+  changingWifi=true;
+  try{
+    while(linking)await linking;await window.TorqueLeaving();
+    for(const end=Date.now()+30000;holds>0;){if(Date.now()>end)throw Error(BUSY_ROBOT);await delay(100);}
+    return await hold(async()=>task(shared(await rawCarrier('usb',serial))));
+  }finally{changingWifi=false;}
 }
 // The Robot Controller app listens for Driver Stations on UDP 20884 (:5194) at the hub's own address, as src/robot-link.cjs.
 const rcUp=async c=>/^\s*\d+:\s+(?![0-9A-F]*0100007F:)[0-9A-F]+:5194 /im.test(await c.shell('cat /proc/net/udp /proc/net/udp6 2>/dev/null'));
@@ -299,7 +319,7 @@ async function tuning(action,data){
 let holds=0,wanted=true;
 // A Servo Test switch-off waiting for its grace period needs the hub still open.
 const usbBusy=()=>holds>0||drive.current()?.host==='usb'||usbPending()||servo.pending();
-function letGo(){if(!wanted&&!usbBusy())TorqueUsb.close();}
+function letGo(){if(!wanted&&!usbBusy()){letRobotGo();TorqueUsb.close();}}
 async function hold(task){holds++;try{return await task();}finally{if(!--holds)letGo();}}
 const LINK_SAID={true:'Torque put its Wi-Fi link on this robot, so it connects over the robot’s Wi-Fi too. The Robot Controller app restarted.',
   undone:'Torque couldn’t put its Wi-Fi link in this robot’s OnBot Java, so it put the robot’s code back as it was. Your op modes are as they were.',
@@ -414,11 +434,11 @@ const servo=servoActions({own,over,hold,page:()=>page,emit:servoFans.emit,giveWa
 let servoHub=null;
 // What waits for Torque Debug first, as the desktop's gate before other robot work: an install finishes, a session nobody claimed gives
 // way. send gives way too, in sendCode.
-const GIVE_WAY=new Set(['rc-start','read-usb','read-all','check','scan','configure','activate','delete-config','usb-recover']);
+const GIVE_WAY=new Set(['take-back','rc-start','read-usb','read-all','check','scan','configure','activate','delete-config','usb-recover']);
 // These restart the Robot Controller app or build, so they wait for Torque's Wi-Fi link to finish going on, as Torque Debug does.
-const LINK_WAITS=new Set(['configure','activate','delete-config']);
+const LINK_WAITS=new Set(['take-back','configure','activate','delete-config']);
 // What a person presses for: only these may open Chrome's USB picker, and not when the page says nobody pressed (noStart, auto).
-const PRESSED=new Set(['read-usb','read-all','check','scan','configure','activate','delete-config','rc-start','send','debug-install','servo-test-start']);
+const PRESSED=new Set(['take-back','read-usb','read-all','check','scan','configure','activate','delete-config','rc-start','send','debug-install','servo-test-start']);
 const BUSY_ROBOT='The robot is busy. Wait for the current operation to finish.';
 // WRITES AND BUILDS ON ROBOT: the team's code goes into OnBot Java, which builds everything, as the desktop's send (src/main.cjs).
 async function sendCode(host,data){
@@ -468,7 +488,12 @@ async function robotLinkAction(action,data){
     // Nothing runs on the robot from the website for these to claim, stop or log.
     case 'net-log':case 'competition':return;
     // Lets go of the hub, unless work or Drive's station is on it; the next action opens it again.
-    case 'usb-recover':return {did:!usbBusy()&&TorqueUsb.close()?'closed':null};
+    case 'usb-recover':if(!usbBusy())letRobotGo();return {did:!usbBusy()&&TorqueUsb.close()?'closed':null};
+    // STOPS THE OP MODE ON THE ROBOT and restarts the Robot Controller app: Setup's Take the robot back (web/takeover.js), only on its press.
+    case 'take-back':
+      if(host!=='usb'||!data.pressed)throw Error('Plug the Control Hub into this computer with a USB-C cable, then press Take the robot back.');
+      if(sending||checking||servo.active())throw Error(BUSY_ROBOT);
+      await over(host,data,c=>takeBack(c,rcUp));return true;
     case 'hub-rc-up':return hold(async()=>rcUp(await carrier('usb',data?.serial)));
     // STARTS THE ROBOT CONTROLLER APP when it isn't running.
     case 'rc-start':if(host==='usb')await hold(async()=>rcStart(await carrier('usb',data?.serial,data.pressed)));return true;
@@ -527,19 +552,43 @@ function navigate(next){
 // Settings → Controllers' User 1 and User 2 for Drive's Driver Station (pads: can MOVE THE ROBOT), live only while Drive shows an open
 // robot. robot() is first called from the controllers' poll, after drive exists.
 const {station:pads,...controllerApi}=controllers({read,write,download,practice:()=>page==='simulation',robot:()=>page==='drive'&&drive.isOpen()});
+// Drive's Update Robot Controller, on the hub Drive has open over the cable: WRITES, REMOVES AND INSTALLS ON ROBOT (web/rc-update.js).
+// Meanwhile carrier() and the other robot work are refused, as while code is sent, so Drive, Setup and Calibrate keep off the robot.
+let updating=false;
+async function updateRobotController({file,replace,serial},progress){
+  const s=driven();
+  if(s?.host!=='usb')throw Error((await TorqueUsb.devices().catch(()=>[])).length?'Drive is connected to this robot over Wi-Fi, and the update goes over the USB cable. Press Close robot, then Connect USB, then press Update Robot Controller again.':'Plug the Control Hub in with USB-C to update it.');
+  if(updating||changingWifi||robotWork||sending||checking||servo.active()||debug.active())throw Error(BUSY_ROBOT);
+  updating=true;sending++;robotWork++;
+  try{return await hold(async()=>{await servo.idle();while(linking)await linking;
+    return updateApp(shared(await rawCarrier('usb',s.serial)),{file,replace:replace===true,serial,progress,up:rcUp,start:rcStart});});}
+  // The robot was closed in Drive meanwhile: its page can't say what went wrong any more.
+  catch(e){if(!drive.isOpen())window.toast?.(e.message);throw e;}
+  finally{updating=false;sending--;robotWork--;}
+}
 // Drive's FTC Driver Station: the desktop's own page in a frame over #robot-mount (web/station.js).
-const drive=station({render,pads,carrier,robots,hardware,navigate,openTab,download,notes,mount:()=>document.querySelector('#robot-mount'),
-  dismissed:()=>{dismissed=true;letGo();},
+const drive=station({driverHub,render,pads,updateRobotController,carrier,robots,hardware,navigate,openTab,download,notes,mount:()=>document.querySelector('#robot-mount'),
+  dismissed:()=>{dismissed=true;letGo();},learn:(c,info)=>cableOut.learn(c,info),
   // Setup's Configure Robot with nothing open: a press, so the hub on the cable opens as Done does (Chrome's picker if need be).
   openCable:async()=>show(await rawCarrier('usb',undefined,true),{pressed:true}),
   // The first of the hub's own Wi-Fi addresses where a robot answers, else null.
   reach:async()=>{const found=await Promise.all(HUB_HOSTS.map(h=>TorqueWifi.ping(h,1500).then(p=>p?.robot?h:null,()=>null)));return found.find(Boolean)??null;},
   // The op mode Export just sent to this robot, once and within the hour, as ftc-info's select.
   selected:host=>{const s=sentOpMode;if(!s||s.host!==host||Date.now()-s.at>=3600e3)return null;sentOpMode=null;return s.name;}});
+// The cable pulled while Drive is on it: Drive goes on over the same robot's Wi-Fi when it answers there (web/unplug.js), on whatever page shows.
+const cableOut=unplug({drive,devices:TorqueUsb.devices,carrier,page:()=>page,toast:text=>window.toast?.(text),
+  ping:host=>TorqueWifi.ping(host,1000),rcInfo:host=>Wire.rcInfo(TorqueWifi.open(host),{timeout:1500}),
+  // Settings → Connect a robot to Wi-Fi keeps which saved robot each hub is, by its serial (web/hub-wifi-view.js).
+  saved:serial=>{const ftc=robots.list().filter(r=>r.kind==='ftc'&&hostOf(r.url)&&hostOf(r.url)!=='usb.control-hub'),id=read('hub-wifi-robots',{})[serial];
+    return {own:ftc.filter(r=>r.id===id).map(r=>hostOf(r.url)),all:ftc.map(r=>hostOf(r.url))};},
+  open:async(c,{host,name},carried)=>{opening=true;
+    try{return await hold(()=>drive.open(c,robots.list().find(r=>r.kind==='ftc'&&hostOf(r.url)===host)||{url:host,kind:'ftc',name},{carried}));}finally{opening=false;}}});
 // A hub leaving ends a Torque Debug session over the cable at once, and the Servo Test (cable only); one over Wi-Fi carries on.
 TorqueUsb.onChange?.(({why})=>{
   if(why==='unplugged'||why==='dropped'){debug.end('lost',{usbOnly:true});servo.unplugged();servoHub=null;}
   if(why==='plugged')dismissed=false;
+  // A cable pulled during an update: Drive stays, to say so and wait for the cable (web/rc-update.js).
+  if(why==='unplugged'&&!updating)void cableOut.left();
   if(why==='plugged'||why==='unplugged')void hubState(why==='plugged'?'+':'-').then(s=>usbFn?.(s),()=>{});
 });
 window.addEventListener('pagehide',()=>{debug.end('stopped');servo.end('stopped');});
@@ -547,9 +596,10 @@ window.addEventListener('pagehide',()=>{debug.end('stopped');servo.end('stopped'
 TorqueUsb.onLeave?.(()=>{debug.end('stopped');servo.end('stopped');});
 // Before Torque reloads (web/screen.js): Torque Debug and the Servo Test end and Drive's Driver Station closes, so the robot gets its STOP. Settles within
 // 3 s even when the robot doesn't answer.
-window.TorqueLeaving=async()=>{await Promise.race([Promise.allSettled([debug.stop(),servo.stop(),drive.close()]),delay(3000)]);};
+window.TorqueLeaving=async()=>{letRobotGo();await Promise.race([Promise.allSettled([debug.stop(),servo.stop(),drive.close()]),delay(3000)]);};
 // A Driver Station is open, Torque Debug or the Servo Test runs, or a robot read or write is on its way.
 window.TorqueRobotBusy=()=>drive.isOpen()||debug.active()||servo.active()||holds>0||sending>0;
+const bugAbout=()=>{const s=driven();return aboutText({...app,link:s?(s.host==='usb'?'usb':'wifi'):TorqueUsb.current()?'usb':''});};
 window.deck={
   askSetupName,setupNameKey:nameKey,
   setupNameProblem:(name,id)=>nameProblem(name)||window.TorqueWorkspace?.nameProblem(name,id)||'',
@@ -575,18 +625,20 @@ window.deck={
   close:async()=>{dismissed=true;await drive.close();letGo();},
   reload:async()=>drive.reload(),back:async()=>{},robotFocus:async()=>drive.focus(),
   stationLook:look=>drive.look(look),onStationTheme:fn=>drive.onStationTheme(fn),setTheme:theme=>drive.theme(theme),
-  configureRobot:()=>drive.configureRobot(),onRobotConfig:fn=>drive.onRobotConfig(fn),
+  robotHeld,configureRobot:()=>drive.configureRobot(),onRobotConfig:fn=>drive.onRobotConfig(fn),
   bounds:ignore,overlay:ignore,touchKeyboard:ignore,keepAwake,
   network:async()=>network,scan:async()=>[],fullscreen:()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(),
   themes:(action,data)=>appearance('themes',action,data),fonts:(action,data)=>appearance('fonts',action,data),
   themeGuide:async()=>openTab(new URL('THEMES.txt',location.href).href),
   savePinout:async({name,data,kind})=>download(name+'.'+kind,kind==='png'?Uint8Array.from(atob(data),x=>x.charCodeAt(0)):data),
-  bugReport:async report=>{download('Torque report.json',JSON.stringify(report,null,2));return {saved:true};},
+  bugReport:async report=>openReport(report,bugAbout()),
+  bugReportBrowser:async report=>{download('Torque report.json',JSON.stringify({...report,about:bugAbout()},null,2));return {message:'The report was downloaded.'};},
   updateInfo:async()=>app,updateState:async()=>app,updateCheck:offline.check,
   programmerButton:(box,kind)=>programmerButton(box,kind,text=>notice?.(text)),
   onProjectOpen:fn=>{openProject=fn;},
   webReady:()=>{
     setupBrowserUI({app,robot:{show,auto:()=>!driven()}});setupNetwork({robots,open});
+    setupHubWifi({usb:TorqueUsb,wifi:TorqueWifi,cable,alone,overWifi:()=>{const s=driven();return !!s&&s.host!=='usb';},robots,open,read,write,render,keep:keepCopy,resume});
     const file=window.TorqueStorageUI.mount();
     resume.mount(navigate);
     if(file){navigate('setup');void openProject(file);}

@@ -1,11 +1,12 @@
 // Report a bug (the bug icon beside ⋮, or in its menu): a title, what happened and up to 3 pictures (chosen, pasted or dropped). The main process sends it
-// (src/bug-report.cjs); when it cannot, the same report can open on GitHub's new issue page.
+// (src/bug-report.cjs); when it cannot, the same report can open on GitHub's new issue page. The website
+// opens that page straight away (web/bug-report.js).
 (function(){
   'use strict';
   const MAX_IMAGES=3,MAX_BYTES=3*1024*1024,$=s=>document.querySelector(s),api=window.deck;
   const dialog=$('#bug-dialog');if(!dialog)return;
   let images=[];
-  const say=(text,error=false)=>{const s=$('#bug-status');s.textContent=text;s.classList.toggle('error',error);};
+  const say=(text,error=false)=>{const s=$('#bug-status');s.textContent=text;s.className=text?error?'notice bad':'notice':'';dialog.scrollTop=0;};
   const report=()=>({title:$('#bug-title').value,body:$('#bug-body').value,images:images.map(({name,data})=>({name,data}))});
   function renderImages(){
     const list=$('#bug-images');list.replaceChildren(...images.map((image,i)=>{const li=document.createElement('li'),pic=document.createElement('img'),remove=document.createElement('button');
@@ -28,9 +29,9 @@
   dialog.addEventListener('paste',e=>{const files=[...e.clipboardData.files];if(files.length){e.preventDefault();void addFiles(files);}});
   dialog.addEventListener('dragover',e=>e.preventDefault());dialog.addEventListener('drop',e=>{e.preventDefault();void addFiles([...e.dataTransfer.files]);});
   $('#bug-form').onsubmit=e=>{e.preventDefault();void(async()=>{const send=$('#bug-send');send.disabled=true;window.DeckMotion?.busy(send,true);say('Sending…');
-    try{const result=await api.bugReport(report());if(result.saved){say('Report saved on this computer.');return;}if(result.sent){reset();say(`Sent. Thank you! It is report ${result.number}.`);$('#bug-send').hidden=true;$('#bug-cancel').textContent='Close';return;}
+    try{const result=await api.bugReport(report());if(result.message){say(result.message,!result.opened);$('#bug-browser').hidden=!result.copy;$('#bug-cancel').textContent='Close';return;}if(result.sent){reset();say(`Sent. Thank you! It is report ${result.number}.`);$('#bug-send').hidden=true;$('#bug-cancel').textContent='Close';return;}
       say(`${result.reason} You can send it on GitHub instead (this needs a free GitHub account, and the report is public there).`,true);$('#bug-browser').hidden=false;}
     catch(error){say(error.message,true);}finally{send.disabled=false;window.DeckMotion?.busy(send,false);}})();};
-  $('#bug-browser').onclick=()=>void(async()=>{try{await api.bugReportBrowser(report());say('Opened on GitHub. Press Submit there to send it.');}catch(error){say(error.message,true);}})();
+  $('#bug-browser').onclick=()=>void(async()=>{try{const r=await api.bugReportBrowser(report());say(r?.message||'Opened on GitHub. Press Submit there to send it.');}catch(error){say(error.message,true);}})();
   renderImages();
 })();

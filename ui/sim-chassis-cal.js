@@ -633,7 +633,9 @@
         send(['B',st.servo,'ana:'+st.name,power.toFixed(3),secs,moveV.toFixed(5),span,id].join('\t'));for(const t0=performance.now();alive()&&!got&&performance.now()-t0<secs*1000+1800;await sleep(20))noReadings();T.tap=null;return got;};
       const noBurst='The robot did not answer a test burst. Put Torque Debug on the robot again in Setup → Debug, then tune it again.';
       // The power that starts it, each way: short bursts, 1.5% more each time, until one turns the wheel.
-      const startOf=async sign=>{for(let u=.03;u<=.5&&alive();u+=.015){const b=await burst(sign*u,.15);if(!b)return null;if(Math.abs(b.t)>moveV)return {u:+u.toFixed(3),dir:Math.sign(b.t)};}return {u:0,dir:0};};
+      // The last one gets a second try before the pod is called stuck, and one more if only that landed (walkPowers).
+      const STARTS=Array.from({length:32},(_,i)=>+(.03+.015*i).toFixed(3)),startOf=async sign=>{let b=null;const w=await (globalThis.DeckChassisTeleop||require('./sim-chassis-teleop.js')).walkPowers(STARTS,async u=>{if(!alive())return;b=await burst(sign*u,.15);if(!b)return;return Math.abs(b.t)>moveV||(u===STARTS.at(-1)?false:null);},{enough:0});
+        return !b||!alive()?null:w.kept<0?{u:0,dir:0}:{u:STARTS[w.kept],dir:Math.sign(b.t)};};
       say('Finding the power that starts it turning…');const sP=await startOf(1);if(!alive())return;if(!sP)return fail(noBurst);const sN=await startOf(-1);if(!alive())return;if(!sN)return fail(noBurst);
       if(!sP.u&&!sN.u)return fail(`${st.servo} did not move ${st.name} at half power. Check their cables, or run Calibrate → Robot → Chassis tuning to find which encoder moves with this module.`);
       const g=sP.u?sP.dir:-sN.dir;

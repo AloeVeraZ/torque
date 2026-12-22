@@ -381,7 +381,7 @@ function inspect(){
 function stopInspect(){clearInterval(inspectTimer);inspectTimer=null;}
 function report(kind){
   stopInspect();open(kind==='rc'?'Robot Controller Inspection Report':'Driver Station Inspection Report',()=>{stopInspect();inspect();});
-  actions(button('Refresh','cfg-btn secondary',()=>void readReport(kind)));
+  actions(button('Refresh','cfg-btn secondary',()=>void readReport(kind)),...(kind==='ds'&&ctx.host.chooseDriverHub?[button('Choose Driver Hub','cfg-btn secondary',()=>void readReport(kind,false,true))]:[]));
   const box=el('div','inspect-report');box.id='inspect-report';box.append(el('p','cfg-none','Reading…'));$('#page-body').replaceChildren(box);
   void readReport(kind);if(kind==='rc')inspectTimer=setInterval(()=>{if($('#ds-page').hidden||!$('#inspect-report'))return stopInspect();void readReport(kind,true);},5000);
 }
@@ -399,20 +399,25 @@ function paint(rows,{note=''}={}){
   }
   box.replaceChildren(top,t,...(note?[el('p','inspect-note',note)]:[]));
 }
-async function readReport(kind,quiet=false){
+async function readReport(kind,quiet=false,choose=false){
   if(kind==='rc'){
     if(!connected()){paint([{label:'Robot',value:'Not connected',mark:'bad',fix:'Connect to the robot first: plug in the USB cable, or join its Wi-Fi.'}]);return;}
     try{const r=JSON.parse(await ask('CMD_REQUEST_INSPECTION_REPORT','',6000));paint(I.rows(r,{kind:'rc',viewer:DS_VERSION}),{note:`This report compares the robot with Torque, which talks to it as Driver Station ${DS_VERSION.major}.${DS_VERSION.minor}. Your Driver Hub’s own report compares it with the Driver Hub’s app.`});}
     catch(e){if(!quiet)paint([{label:'Report',value:e.message,mark:'bad'}]);}
     return;
   }
-  let hub=null;try{hub=await ctx.host.inspectDriverHub?.();}catch{}
+  // On the website the Driver Hub is picked from the browser's list by a press, and may ask on its own screen first: the page says so while it waits.
+  const box=$('#inspect-report'),H=ctx.host,say=(text,cls)=>{if(!box||$('#inspect-report')!==box)return;const p=el('p',cls,text);p.setAttribute('role','status');box.replaceChildren(p);},off=H.onDriverHubNote?.(text=>say(text,'inspect-verdict notice warn'));
+  say('Reading…','cfg-none');
+  let hub=null;try{hub=await(choose?H.chooseDriverHub():H.inspectDriverHub?.());}catch{}finally{off?.();}
+  if($('#inspect-report')!==box)return;
+  if(hub?.problem){say(hub.problem,'inspect-verdict notice bad');return;}
   if(hub?.found){const r=hub.report;paint(I.rows(r,{kind:'ds'}),{note:`Read from the Driver Hub plugged into this computer (${hub.serial}). Nothing on it was changed.`});return;}
   // No Driver Hub on USB: Torque is the Driver Station here, and it is not one an event allows.
   const name=ctx.dsName();
   paint([{label:'Driver Station',value:'Torque on this computer'},{label:'Driver Station Name',value:name,mark:I.DS_NAME.test(name)?'ok':'bad',fix:I.DS_NAME.test(name)?undefined:'Torque takes its name from the robot. Name the robot with your team number and -RC, and Torque becomes ####-DS.'},
-    {label:'Allowed at events',value:'No',mark:'bad',fix:'At inspection and in matches, the Driver Station must be an Android device running the FTC Driver Station app, such as a REV Driver Hub (rule R901). To inspect your Driver Hub here, plug it into this computer with a USB cable.'}],
-    {note:hub?.error?`Could not look for a Driver Hub: ${hub.error}`:'No Driver Hub is plugged into this computer.'});
+    {label:'Allowed at events',value:'No',mark:'bad',fix:'At inspection and in matches, the Driver Station must be an Android device running the FTC Driver Station app, such as a REV Driver Hub (rule R901). To inspect your Driver Hub here, plug it into this computer with a USB cable'+(H.chooseDriverHub?' and press Choose Driver Hub.':'.')}],
+    {note:hub?.error?`Could not look for a Driver Hub: ${hub.error}`:H.chooseDriverHub?'':'No Driver Hub is plugged into this computer.'});
 }
 window.DeckDsPages={init(c){ctx=c;ctx.session.on('state',()=>{if(!$('#ds-page').hidden&&!edit&&!working)refreshButtons();});},configure:()=>void configure(),settings,inspect,
   open:()=>!$('#ds-page').hidden,back:()=>{if(closeMenu()||$('#page-ask').open)return;$('#page-back').click();},

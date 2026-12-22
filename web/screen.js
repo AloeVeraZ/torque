@@ -226,8 +226,8 @@ export function setupBrowserUI({app,robot}){
   $('#menu-updates').remove();
   if(!document.fullscreenEnabled)$('#menu-fullscreen').parentElement.hidden=true;
   $('#update-dialog > p:last-child').hidden=true;
-  $('#bug-form .hint').textContent='Save a copy with your notes and pictures to share later. Leave out names and passwords.';
-  $('#bug-send').textContent='Save report';
+  $('#bug-form .hint').textContent='This opens an issue on GitHub with your words, Torque’s version, your browser and system, and whether a robot is connected over USB or Wi-Fi. You need a free GitHub account, and anyone can read the issue, so leave out names and passwords.';
+  $('#bug-send').textContent='Open on GitHub';$('#bug-browser').textContent='Save report';
   $('#menu-version').textContent='Torque '+app.version+' · Web';
   const build=document.body.dataset.torqueBuild;
   $('#about-version').textContent='Torque '+app.version+' · Web'+(build?' · Build '+build.slice(0,8):'');

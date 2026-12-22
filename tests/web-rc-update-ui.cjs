@@ -1,0 +1,119 @@
+'use strict';
+// Drive → the Driver Station's menu → Update Robot Controller on the built website, with a fake Control Hub behind navigator.usb (ADB over
+// WebUSB, answered in the page): the file is asked for, a wrong one is refused, the right one is copied and installed, an Android Studio
+// build is removed only after its own press, a cable pulled half way says so, and over Wi-Fi it says to plug the hub in.
+// Nothing here reaches a robot or GitHub.   node tests/web-rc-update-ui.cjs [site folder]
+const {env}=require('./no-robot.cjs');
+const {isolate}=require('./fixtures/web-browser.cjs');
+const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
+const {serve}=require('../tools/web.cjs'),{startWebHub}=require('./fixtures/web-hub.cjs');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
+const results=path.resolve(__dirname,'../test-results/web-rc-update');fs.mkdirSync(results,{recursive:true});
+const APK=Buffer.alloc(3e6+17,7),SUM=createHash('sha256').update(APK).digest('hex'),LINK='https://github.com/FIRST-Tech-Challenge/FtcRobotController/releases/download/v13.0/FtcRobotController-release.apk';
+
+// Runs in the page: a Control Hub's ADB over WebUSB. What it is asked goes to __hub.log; its Robot Controller app listens only once one is installed.
+function fakeHub(){
+  if(window.top!==window)return;
+  const h=window.__hub={log:[],bytes:0,up:false,flags:'',version:'12.0',pullAt:0,connected:true};
+  const text=s=>new TextEncoder().encode(s),said=b=>new TextDecoder().decode(b),A={CNXN:0x4e584e43,OPEN:0x4e45504f,OKAY:0x59414b4f,CLSE:0x45534c43,WRTE:0x45545257};
+  let queue=[],waiting=[],head=null,next=1;const open=new Map();
+  const give=b=>{const w=waiting.shift();if(w)w.ok({status:'ok',data:new DataView(b.buffer)});else queue.push(b);};
+  const send=(cmd,a,b,data=new Uint8Array(0))=>{const p=new DataView(new ArrayBuffer(24));[cmd,a,b,data.length,data.reduce((x,y)=>x+y,0),~cmd].forEach((v,i)=>p.setUint32(i*4,v>>>0,true));give(new Uint8Array(p.buffer));if(data.length)give(data.slice());};
+  const shell=cmd=>{h.log.push(cmd);
+    if(cmd.includes('/proc/net/udp'))return h.up?'  2: 2B00A8C0:5194 00000000:0000 07\n':'';
+    if(cmd.startsWith('dumpsys package'))return h.version?`    versionCode=60 minSdk=24\n    versionName=${h.version}\n    pkgFlags=[ HAS_CODE ${h.flags}]\n`:'Unable to find package\n';
+    if(cmd.startsWith('pm uninstall')){h.version='';h.flags='';return 'Success\n';}
+    if(cmd.startsWith('pm install')){h.version='13.0';return 'Success\n';}
+    if(cmd.startsWith('am force-stop')&&cmd.includes('am start')&&h.version==='13.0')h.up=true;
+    return '';};
+  // The sync service: SEND path, DATA…, DONE, each a name and a length.
+  const sync=(s,data)=>{s.rest=new Uint8Array([...(s.rest||[]),...(s.skip?[]:data)]);
+    if(s.skip){const n=Math.min(s.skip,data.length);h.bytes+=n;s.skip-=n;s.rest=data.slice(n);}
+    while(!s.skip&&s.rest.length>=8){const id=said(s.rest.slice(0,4)),n=new DataView(s.rest.buffer,s.rest.byteOffset).getUint32(4,true);
+      if(id==='SEND'){if(s.rest.length<8+n)return;h.log.push('push '+said(s.rest.slice(8,8+n)).split(',')[0]);s.rest=s.rest.slice(8+n);}
+      else if(id==='DATA'){const got=Math.min(n,s.rest.length-8);h.bytes+=got;s.skip=n-got;s.rest=s.rest.slice(8+got);}
+      else if(id==='DONE'){s.rest=s.rest.slice(8);send(A.WRTE,s.id,s.to,new Uint8Array([...text('OKAY'),0,0,0,0]));}
+      else{s.rest=s.rest.slice(8);send(A.CLSE,s.id,s.to);}}};
+  const packet=(cmd,a,b,data)=>{
+    if(cmd===A.CNXN){open.clear();send(A.CNXN,0x01000000,262144,text('device::ro.product.name=hub;'));return;}
+    if(cmd===A.OPEN){const name=said(data).replace(/\0$/,''),s={id:next++,to:a,name};
+      if(name.startsWith('tcp:8080'))return send(A.CLSE,0,a);
+      open.set(s.id,s);send(A.OKAY,s.id,a);
+      if(name.startsWith('shell:')){const relay=name.includes('app_process'),out=relay?'ready\n':shell(name.slice(6));if(out)send(A.WRTE,s.id,a,text(out));if(!relay)send(A.CLSE,s.id,a);}
+      return;}
+    const s=open.get(b);if(!s)return;
+    if(cmd===A.WRTE){send(A.OKAY,s.id,a);if(s.name.startsWith('sync:'))sync(s,data);if(h.pullAt&&h.bytes>=h.pullAt)h.pull();}
+    if(cmd===A.CLSE){open.delete(b);send(A.CLSE,s.id,a);}};
+  const alternate={alternateSetting:0,interfaceClass:255,interfaceSubclass:66,interfaceProtocol:1,endpoints:[{endpointNumber:1,direction:'in',type:'bulk',packetSize:512},{endpointNumber:2,direction:'out',type:'bulk',packetSize:512}]};
+  const iface={interfaceNumber:0,claimed:false,alternate,alternates:[alternate]},configuration={configurationValue:1,interfaces:[iface]};
+  const lost=()=>new DOMException('The device was disconnected.','NetworkError');
+  const raw={vendorId:0x2207,productId:0x0011,productName:'Control Hub v1.0',manufacturerName:'REV Robotics',serialNumber:'FAKEHUB',opened:false,configuration,configurations:[configuration],
+    async open(){raw.opened=true;},async close(){raw.opened=false;iface.claimed=false;queue=[];head=null;for(const w of waiting.splice(0))w.no(lost());},async reset(){},async selectConfiguration(){},async claimInterface(){iface.claimed=true;},async selectAlternateInterface(){},
+    transferIn(){if(!h.connected)return Promise.reject(lost());const b=queue.shift();return b?Promise.resolve({status:'ok',data:new DataView(b.buffer)}):new Promise((ok,no)=>waiting.push({ok,no}));},
+    async transferOut(_,data){if(!h.connected)throw lost();const b=new Uint8Array(data.buffer??data,data.byteOffset??0,data.byteLength).slice();if(!b.length)return;
+      if(!head){const v=new DataView(b.buffer);head={cmd:v.getUint32(0,true),a:v.getUint32(4,true),b:v.getUint32(8,true),n:v.getUint32(12,true)};if(head.n)return;}
+      const {cmd,a,b:to,n}=head;head=null;await new Promise(r=>setTimeout(r));packet(cmd,a,to,n?b:new Uint8Array(0));}};
+  const tell=type=>navigator.usb.dispatchEvent(Object.assign(new Event(type),{device:raw}));
+  h.pull=()=>{h.connected=false;h.pullAt=0;for(const w of waiting.splice(0))w.no(lost());tell('disconnect');};
+  h.plug=()=>{h.connected=true;raw.opened=false;iface.claimed=false;queue=[];head=null;tell('connect');};
+  navigator.usb.getDevices=async()=>h.connected?[raw]:[];
+}
+
+(async()=>{
+  const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);await new Promise(r=>server.once('listening',r));
+  const url='http://127.0.0.1:'+server.address().port+'/torque/',origin=new URL(url).origin;let browser,p,wifi;const errors=[];
+  try{
+    browser=await chromium.launch({...(process.env.TORQUE_CHROMIUM?{executablePath:process.env.TORQUE_CHROMIUM}:{channel:'chrome'}),env:env(),headless:true,args:['--enable-unsafe-swiftshader','--disable-features=LocalNetworkAccessChecks']});
+    const start=async(size={width:1280,height:800})=>{const ctx=await browser.newContext({viewport:size});await isolate(ctx,url);
+      await ctx.route('https://api.github.com/**',r=>r.fulfill({headers:{'access-control-allow-origin':'*'},contentType:'application/json',body:JSON.stringify({tag_name:'v13.0',assets:[{name:'FtcRobotController-release.apk',size:APK.length,digest:'sha256:'+SUM,browser_download_url:LINK}]})}));
+      const page=await ctx.newPage();page.setDefaultTimeout(90000);page.on('pageerror',e=>errors.push(e.message));p=page;return ctx;};
+    const ds=()=>p.frameLocator('#station-frame'),shot=name=>p.screenshot({path:path.join(results,name+'.png'),animations:'disabled'});
+    const press=async()=>{await ds().locator('#ds-more').click();await ds().locator('#menu-update-rc').click();};
+    const dialog=()=>ds().locator('#rc-dialog'),notice=()=>ds().locator('#rc-notice'),log=()=>p.evaluate(()=>__hub.log.filter(l=>/^(pm|push|rm|am force)/.test(l)));
+    const noOverflow=async()=>assert.ok(await ds().locator('#rc-dialog').evaluate(d=>d.scrollWidth<=d.clientWidth&&document.documentElement.scrollWidth<=innerWidth),'the dialog fits');
+    const choose=async bytes=>{const [picker]=await Promise.all([p.waitForEvent('filechooser'),ds().locator('#rc-ok').click()]);await picker.setFiles({name:'FtcRobotController-release.apk',mimeType:'application/vnd.android.package-archive',buffer:bytes});};
+
+    // Over the cable, on a small window: asked for the file, a wrong one refused, the right one installed.
+    const usb=await start({width:768,height:540});await p.addInitScript(fakeHub);
+    await p.goto(url);await p.click('#web-browser-store');await p.waitForSelector('#station-frame:not([hidden])');
+    await press();await dialog().waitFor();
+    assert.equal(await ds().locator('#rc-title').innerText(),'Update to Robot Controller 13.0');assert.equal(await notice().isHidden(),true);
+    assert.match(await ds().locator('#rc-text').innerText(),/The Control Hub has Robot Controller 12\.0\. Download the new one \(3 MB\), then choose the downloaded file\./);
+    const link=ds().getByRole('link',{name:'Download FtcRobotController-release.apk from FIRST'});assert.equal(await link.getAttribute('href'),LINK);
+    await noOverflow();await shot('file');assert.deepEqual(await log(),[]);
+    await choose(Buffer.from('something else'));await notice().waitFor();
+    assert.match(await notice().innerText(),/not FIRST’s .*nothing was sent to the robot/);assert.match(await notice().getAttribute('class'),/\bbad\b/);await noOverflow();await shot('wrong-file');assert.deepEqual(await log(),[]);
+    await choose(APK);await ds().locator('#progress-text').getByText(/Copying to the Control Hub \d+%/).waitFor();
+    await ds().locator('#ds-toast').getByText('Robot Controller 13.0 is installed. The robot reconnects by itself.').waitFor();
+    const REMOTE='/data/local/tmp/torque-robot-controller.apk',did=await log();
+    assert.deepEqual(did.slice(0,5),[`rm -f ${REMOTE}`,'push '+REMOTE,'am force-stop com.qualcomm.ftcrobotcontroller','pm install -r -g '+REMOTE,`rm -f ${REMOTE}`]);assert.match(did[5],/^am force-stop .*; am start /);
+    assert.ok(await p.evaluate(()=>__hub.bytes)>=APK.length,'the whole file went over the cable');
+    await usb.close();
+
+    // An Android Studio build: its own press first, and Cancel changes nothing. Then a cable pulled during the copy.
+    const old=await start();await p.addInitScript(fakeHub);await p.addInitScript(()=>{if(window.__hub)__hub.flags='DEBUGGABLE ';});
+    await p.goto(url);await p.click('#web-browser-store');await p.waitForSelector('#station-frame:not([hidden])');
+    await press();await ds().locator('#dialog-text').getByText(/removes that app first, and with it any team code built in Android Studio/).waitFor();await shot('remove');
+    await ds().locator('#dialog-cancel').click();assert.equal(await dialog().isVisible(),false);assert.deepEqual(await log(),[]);
+    await press();await ds().getByRole('button',{name:'Remove and update'}).click();await dialog().waitFor();
+    assert.match(await ds().locator('#rc-text').innerText(),/removes the old app/);await p.evaluate(()=>{__hub.pullAt=1e6;});
+    await choose(APK);await notice().getByText(/ended before the whole file was copied, so its Robot Controller app was not changed/).waitFor();
+    assert.equal(await ds().locator('#rc-file').isHidden(),true);await noOverflow();await shot('pulled');
+    assert.ok(!(await log()).some(l=>/^(pm|am)/.test(l)),'the app was neither closed nor removed');
+    await ds().locator('#rc-ok').click();await dialog().waitFor({state:'hidden'});
+    await old.close();
+
+    // Over Wi-Fi: the words say to plug it in.
+    if(fs.existsSync(path.join(__dirname,'../sim-runtime/java/bin'))){
+      wifi=await startWebHub({port:0});const ctx=await start();
+      await ctx.route('http://127.0.0.1:8080/**',async r=>{const req=r.request();try{const resp=await r.fetch({url:req.url().replace('http://127.0.0.1:8080',wifi.url),headers:{...req.headers(),origin:'http://127.0.0.1:8787'},timeout:0}),h=resp.headers();
+        if(h['access-control-allow-origin'])h['access-control-allow-origin']=origin;await r.fulfill({response:resp,headers:h});}catch{await r.abort().catch(()=>{});}});
+      await ctx.addInitScript(()=>{const f=window.fetch;window.fetch=(u,o)=>{if(o&&/^http:\/\/127\.0\.0\.1:8080\//.test(String(u?.url||u))){o={...o};delete o.targetAddressSpace;}return f(u,o);};});
+      await p.goto(url);await p.click('#web-browser-store');await p.click('#other-connection');await p.fill('#robot-url','127.0.0.1');
+      await p.evaluate(()=>{document.querySelector('#robot-ftc').checked=true;});await p.click('#open-robot');await p.waitForSelector('#station-frame:not([hidden])');
+      await press();await notice().waitFor();assert.equal(await notice().innerText(),'Plug the Control Hub in with USB-C to update it.');await noOverflow();await shot('wifi');
+    }else console.log('Skipped the Wi-Fi part: the simulator’s JDK (sim-runtime/java) is not built here.');
+    assert.deepEqual(errors,[]);console.log('web-rc-update-ui: passed');
+  }catch(e){await p?.screenshot({path:path.join(results,'failure.png')}).catch(()=>{});console.error(errors,await p?.evaluate(()=>window.__hub?.log.slice(-30)).catch(()=>null));throw e;}
+  finally{await browser?.close();server.close();await wifi?.close();}
+})().catch(e=>{console.error(e);process.exit(1);});

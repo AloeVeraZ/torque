@@ -58,7 +58,7 @@ Torque remembers the last screen separately for each folder. A crashed session c
 | Calibrate | Practice with the simulated robot and inspect controller input. Live tuning on a real robot needs the Torque app on a computer. |
 | Simulate | Plan and run routes, practice with a keyboard or gamepad, review results and edit run videos. The worker runs DSIM, Rapier and Torque's built-in route follower. Run & review → Code shows the exported autonomous with the running line highlighted. This build has no runtime for arbitrary Java or Python. |
 | Export | Save paths, robot configurations, code and logs locally. Use the robot's own tools to deploy files. |
-| Settings | Manage robots, controller preferences, colours, themes and fonts. Bug reports download as local files. |
+| Settings | Manage robots, controller preferences, colours, themes and fonts. Bug reports open a filled-in GitHub issue. |
 
 ## Chassis setup
 
@@ -133,6 +133,11 @@ If another program holds the cable (desktop Torque, REV Hardware Client, Android
 ADB server), Torque says so. Quit those programs or run `adb kill-server`, then press
 **Connect USB** again. **Release the Hub from ADB** explains how to release one device from a
 computer running libusb ADB. See [the USB troubleshooting notes](WEB-PORT-ISSUES.md#when-the-hub-is-busy).
+
+**Inspecting a Driver Hub.** With a robot open in Drive, plug the Driver Hub into the computer, open the
+Driver Station's menu → **Self Inspect** → **Inspect Driver Station** and press **Choose Driver Hub**. The first
+time, the Driver Hub's screen asks about USB debugging: tick **Always allow from this computer**, then tap
+**Allow**. Torque only reads it.
 
 Windows may need WinUSB and Linux may need
 device access rules. See [Chrome's platform notes](https://developer.chrome.com/docs/capabilities/build-for-webusb).

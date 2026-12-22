@@ -141,11 +141,15 @@
       const parse=globalThis.DeckRobotHardwareTests?.turnMetrics;
       if(!verifyRelative||!parse||!result.best)return result;
       const p=result.best,turn={top:Math.min(p.power,.45),least:result.least,slowFrom:p.slowFrom,brake:p.brake};
-      const check=proto.turnLineOf({...args,job:'check',id:id+1,tolerance:result.tolerance,turn});
-      if(check.error)return interrupted(check.error);
-      const verify=await watch(check.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t45',id+1,'Checking a 45° turn each way',16);
-      if(verify.interrupted)return verify;
-      try{return {...result,relative:{...parse(JSON.parse(verify.raw)),profile:'measured'}};}
+      // Its two turns, made once more (a new id) when they do not both settle.
+      let verify,relative;
+      try{await proto.walkPowers([turn.top],async(_,again)=>{const jobId=id+(again?3:1),check=proto.turnLineOf({...args,job:'check',id:jobId,tolerance:result.tolerance,turn});
+          if(check.error){verify=interrupted(check.error);return;}
+          verify=await watch(check.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t45',jobId,`Checking a 45° turn each way${again}`,16);
+          if(verify.interrupted)return;
+          relative=parse(JSON.parse(verify.raw));return relative.turns.length===2&&relative.turns.every(t=>t.settled);});
+        if(verify.interrupted)return verify;
+        return {...result,relative:{...relative,profile:'measured'}};}
       catch{return interrupted('the relative turn did not return usable readings.');}
     })();
     return {done,stop(){stopped=true;link.send('X');}};
@@ -440,22 +444,24 @@
       const until=(raw,from)=>p=>p&&from&&(distance(from,p)>=LIMITS.clearIn||Math.abs(wrap(p.heading-from.heading))>=LIMITS.clearDeg)?null:raw;
       const one=raw=>{const from=look();return burst(raw,burstFor(Math.abs(Object.values(raw)[0])),{step:until(raw,from)});};
       for(const name of names){const label=SLOTS.find(s=>o.guess?.[s.key]===name)?.label,m={name,label:label||name,breakaway:NaN,amps:NaN,ampsRef:NaN,by:null};climbed.push(m);
-        for(const p of IMU().climbLevels().filter(x=>x<=(o.maxPower??LIMITS.maxPower))){say(`Moving the motor named ${name} by itself, at ${Math.round(p*100)} %.`);await ready();const raw={[name]:p};
+        const levels=IMU().climbLevels().filter(x=>x<=(o.maxPower??LIMITS.maxPower)),walk=await TELEOP().walkPowers(levels,async(p,again)=>{
+          say(`Moving the motor named ${name} by itself, at ${Math.round(p*100)} %${again&&','+again}.`);await ready();const raw={[name]:p};
           // A stop (a wall, the tag lost) is undone or the team puts the robot back, and the burst is tried once more.
           let r=await one(raw);
           if(r.stopped){await handle(r.stopped,raw,r.ran);r=await one(raw);if(r.stopped)await handle(r.stopped,raw,r.ran);}
           if(p===LIMITS.climbFrom)m.ampsRef=r.amps?.[name];
           log.push({step:'single',name,power:p,delta:r.delta,enc:r.enc[name]});
-          if(!(r.delta&&moved(r.delta)))continue;
+          if(!(r.delta&&moved(r.delta)))return p===levels.at(-1)?false:null;
           m.breakaway=p;m.amps=r.amps?.[name];m.by='camera';if(p>LIMITS.climbFrom+1e-9)floors[name]=p;
           obs.push({raw,delta:r.delta,single:name});if(finite(r.enc[name]))enc[name]=r.enc[name];
           // Back: the same burst on negative power, at the power that moved it (the motors are not known yet).
           if(!r.stopped){const back={[name]:-p},b=await burst(back,r.ran||LIMITS.burstS);if(b.stopped)await handle(b.stopped,back,b.ran);else if(b.delta&&moved(b.delta))obs.push({raw:back,delta:b.delta,single:name});}
-          break;}
+          return true;},{enough:0});
+        if(walk.kept<0)Object.assign(m,{breakaway:NaN,by:null});
         if(!finite(m.breakaway))quiet.push(name);}
       return {obs,quiet,enc,climbed};}
     // turned: turnedTag's answer. Then after the first Drive forward the team is asked whether the robot drove toward its front.
-    async function together(obs,turned){const results={};let tries=0,asked=false;
+    async function together(obs,turned){const results={},redone=new Set();let tries=0,asked=false;
       for(;;){tries++;let wrong=null;
         for(const m of MOVES.filter(x=>x.id!=='turn')){await ready();
           if(m.id==='forward'&&turned!==null&&!asked&&o.beforeObservation&&!await o.beforeObservation('go'))throw Object.assign(Error('Stopped.'),{end:true});
@@ -468,19 +474,22 @@
           await goHome();if(!ok){wrong=m;break;}}
         if(!wrong)return {ok:true,results,tries};
         const next=fitAssignment(wheels,names,obs,o.guess);
-        if(tries>=LIMITS.attempts||same(next,assign))return {ok:false,results,tries,wrong};
+        // The motors are where Torque took them to be: one bad look is no answer, so the moves are made once more before that stands.
+        const again=same(next,assign);if(tries>=LIMITS.attempts||again&&redone.has(wrong.id))return {ok:false,results,tries,wrong};
+        if(again){redone.add(wrong.id);say(`${wrong.label} went the wrong way. Making the moves again.`);continue;}
         assign={roles:next.roles,signs:next.signs};say('That move went the wrong way. Trying the motors another way.');}}
     // still: the IMU at rest (imuStill); its drift over each turn is taken out, which matters on a stiff chassis that turns slowly.
     async function imuTurns(still){const turns=[];
-      for(const [id,dir] of [['left',1],['right',-1]]){say(dir>0?'Turning left to check the IMU.':'Turning right to check the IMU.');await ready();
+      for(const [id,dir] of [['left',1],['right',-1]]){let turn=null;await TELEOP().walkPowers([LIMITS.testPower],async(_,again)=>{turn=null;say(`${dir>0?'Turning left':'Turning right'} to check the IMU${again}.`);await ready();
         const raw=liftOf(floors,rawPowers(assign,{turn:dir},LIMITS.testPower),LIMITS.testPower),yaw=[],read=IMU().yawReader(o.imuKind||'hub',o.imu,{axis:o.up?.axis||'Z',sign:1}),samples=[],from=look();
         const off=o.listen?.((f,v)=>{yaw.push(read(v,now()));samples.push({t:f?.t,v});});yaw.push(read(link.values?.(),now()));const tYaw=now();
         // Turning until the camera sees LIMITS.turnDeg (the power stops there; the coast after it is measured too).
         const r=await burst(raw,LIMITS.turnS,{stallCheck:true,step:p=>p&&from&&Math.abs(wrap(p.heading-from.heading))>=LIMITS.turnDeg?null:raw});yaw.push(read(link.values?.(),now()));off?.();
-        if(r.stopped){await handle(r.stopped,raw,r.ran);turns.push(null);continue;}
+        if(r.stopped){await handle(r.stopped,raw,r.ran);return false;}
         const to=look(),cam=from&&to?wrap(to.heading-from.heading):NaN,y=unwrapped(yaw)-(finite(still?.rate)?still.rate*(now()-tYaw):0);
-        turns.push({id,cam,yaw:y,samples,result:imuResult(cam,y)});log.push({step:'imu',id,cam,yaw:y});
-        await goHome();}
+        turn={id,cam,yaw:y,samples,result:imuResult(cam,y)};log.push({step:'imu',id,cam,yaw:y});
+        await goHome();return turn.result.ok;});
+        turns.push(turn);}
       return turns;}
 
     // The IMU at rest before anything moves (DeckImuDriveCal.stillOf): its drift and noise, which the two IMU turns are judged by.
@@ -507,7 +516,7 @@
         const fit=fitAssignment(wheels,names,s.obs,o.guess);assign={roles:fit.roles,signs:fit.signs};
         say('Driving back to where it started.');await goHome();
         const t=await together(s.obs,turnedTag(wheels,names,s.obs,o.guess,fit));
-        if(!t.ok)return {ok:false,text:`${t.wrong.label} still went the wrong way after ${t.tries} tries, so Torque stopped. Check each wheel in Calibrate → Robot → Electronics. Nothing was changed.`,log,...health};
+        if(!t.ok)return {ok:false,text:`${t.wrong.label} still went the wrong way at ${Math.round(LIMITS.testPower*100)}% after ${t.tries} tries, so Torque stopped. Check each wheel in Calibrate → Robot → Electronics. Nothing was changed.`,log,...health};
         const turns=o.imu?await imuTurns(still):[];
         const imu=o.imu?imuAgree(turns[0]?.result,turns[1]?.result):null;
         const leftTurn=turns.find(x=>x?.id==='left');
@@ -907,7 +916,7 @@
           if(test)issue=test.problem||test.lines?.at(-1)||'';
           else if(now&&failed)issue=[result.text,...(result.faults||[]).map(f=>f.check)].filter(Boolean).join(' ');
           else if(x.id==='wheels')issue='Torque could not verify every drive encoder. Check that each encoder cable is plugged in beside its motor cable, then run this check again.';
-          else if(x.id==='xy')issue='Wheel speed needs four working drive encoders. Check the selected ports in Setup → Configure and run Motor and encoder response again.';
+          else if(x.id==='xy')issue=result?.motion?.issue||'Wheel speed needs four working drive encoders. Check the selected ports in Setup → Configure and run Motor and encoder response again.';
           else if(x.id==='turn')issue=result?.turn?.issue||result?.turn?.problem||'The turns did not settle within the target angle. Check that the wheels turn freely and rerun Turn tuning.';
         }
         const hint=issue||(x.id==='wheels'&&state==='done'?result?.notes?.join(' '):'');
@@ -1642,8 +1651,10 @@
           const state=HISTORY().states[out?.checkResults?.[FOR_PHASE[phaseNow]]]||testStates[phaseNow.slice(5)];
           return ['done','skipped','incomplete'].includes(state)?'results':phaseNow||'results';
         };
-        if(!out.ok&&phaseNow){
-          const failure=Object.keys(FOR_PHASE).find(id=>['failed','stopped'].includes(out.checkResults?.[FOR_PHASE[id]]))||interruptedPhase();
+        // A check the run went on after keeps its own words, whatever a later one says.
+        for(const [check,issue] of Object.entries(out.checkIssues||{})){const id=Object.keys(FOR_PHASE).find(id=>FOR_PHASE[id]===check);phaseIssues[id]=issue;phaseStates[id]='failed';}
+        const failure=!out.ok&&phaseNow&&(Object.keys(FOR_PHASE).find(id=>!phaseIssues[id]&&['failed','stopped'].includes(out.checkResults?.[FOR_PHASE[id]]))||(out.checkIssues&&out.recoverable?'':interruptedPhase()));
+        if(failure){
           const fixes=new Set((out.faults||[]).map(f=>f.check).filter(f=>f&&!out.text?.includes(f)));
           phaseIssues[failure]=[out.lastAction,out.text,...fixes].filter(Boolean).join(' ');
           phaseStates[failure]=out.needsObserver?'blocked':out.stopped?'stopped':'failed';
@@ -1764,7 +1775,8 @@
         // Continue under the original lease. Floor tests share one clearance confirmation.
         if((out.ok||independentOnly&&!phaseIssues.odometry)&&!out.stopped&&tests.length&&current()){
           out.tests=[];
-          let blockDrive=independentOnly||out.checkResults?.turn==='incomplete',floorReady=false,inputs={};
+          // A tuning that stopped short but kept a power that lands is no fault: the floor checks go on with it.
+          let blockDrive=independentOnly||out.checkResults?.turn==='incomplete'&&!(out.turn?.best&&(out.turn.relative?.turns||[]).every(t=>t.settled)),floorReady=false,inputs={};
           for(const id of tests){
             if(!current())break;
             const phase='test:'+id,stand=id==='motor-encoder',moves=id!=='imu-still';

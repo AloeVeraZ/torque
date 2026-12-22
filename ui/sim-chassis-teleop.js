@@ -589,14 +589,35 @@
   // try's index}. tries[i]: how each try at power i would go, the last answer repeating (true or false alone: every try the same).
   const turnLadder=start=>{const from=Math.max(.5,Math.min(1,+start||1)),n=Math.round((1-from)/.05)+1;return Array.from({length:n},(_,i)=>Math.min(1,Math.round((from+.05*i)*100)/100));};
   const TURN_MISSES=3;
-  function turnWalk(tries){const n=tries.length,count=new Array(n).fill(0),good=new Array(n).fill(false),order=[];let at=0,kept=-1,issue=-1,inRow=0,below=0,phase=0,done=n===0;
-    const land=i=>{const l=[].concat(tries[i]);return !!l[Math.min(count[i]++,l.length-1)];},up=()=>{kept=at;good[at]=true;inRow=0;phase=0;if(++at>=n)done=true;};
-    while(!done&&order.length<100){const i=phase===1?kept:at;order.push(i);const ok=land(i);
-      if(phase===0){if(ok)up();else if(kept>=0){phase=1;below=0;}else phase=2;}
-      else if(phase===1){if(ok)phase=2;else if(++below>=2){issue=at;good[kept]=false;while(--kept>=0&&!good[kept]);done=true;}}
-      else if(phase===2){if(ok){if(at===n-1)phase=3;else up();}else if(kept>=0){issue=at;done=true;}else{phase=0;at++;if(++inRow>=TURN_MISSES||at>=n)done=true;}}
-      else{if(ok){kept=at;good[at]=true;}else issue=at;done=true;}}
-    return {tries:order.length,kept,issue,order};}
+  function turnWalk(tries){const n=tries.length,count=new Array(n).fill(0),order=[],w=powerWalk(turnLadder(1-.05*(n-1)),{misses:TURN_MISSES});
+    while(!w.done){const i=w.next(),l=[].concat(tries[i]);order.push(i);w.landed(!!l[Math.min(count[i]++,l.length-1)]);}
+    return {tries:order.length,kept:w.kept,issue:w.kept<0&&w.why==='twice'?-1:w.issue,order};}
+  // The rule every run follows that tries powers one after another (the hub's TorqueDebugWalk is the same steps and words): a power
+  // that misses, with one below it that landed: that one is checked again, then the missed power again. A second miss stops there and
+  // keeps the good one. The good one missing twice when it is checked again: the good one under it is kept, or none. The top power,
+  // landed only on its second try, lands once more to be kept.
+  // powers: rising. enough: the index from which one landing ends the walk (0: a search for the least power that does it). misses: how
+  // many powers in a row, with none below them landed, may miss twice before the walk ends.
+  // landed(true | false | null): null, too little power to tell, is no miss, and the next power up is tried.
+  // -> {next() (the index to try), label(), landed(), words(name) ('' when it did not stop short), done, kept, issue, why, good}
+  function powerWalk(powers,{enough=powers.length-1,misses=1}={}){const n=powers.length,pc=p=>`${Math.round(p*100)}%`;let inRow=0,below=0,phase=0,doubted=-1;
+    const w={kept:-1,issue:-1,why:'',done:n===0,good:new Array(n).fill(false),at:0,next:()=>w.done?-1:phase===1?w.kept:w.at,label:()=>['',' checked again',' again',' once more'][phase],
+      landed(ok){if(w.done)return;const {at}=w,up=()=>{w.kept=at;w.good[at]=true;inRow=0;phase=0;if(at>=enough||++w.at>=n)w.done=true;},stop=why=>{w.issue=at;w.why=why;w.done=true;};
+        if(ok===null&&(phase===0||phase===2)){phase=0;if(++w.at>=n)w.done=true;}
+        else if(phase===0){if(ok)up();else{phase=w.kept>=0?1:2;below=0;}}
+        else if(phase===1){if(ok)phase=2;else if(++below>=2){doubted=w.kept;w.good[doubted]=false;while(--w.kept>=0&&!w.good[w.kept]);stop('below');}}
+        // One power by itself, under 100%, is no climb: landing on its second try is enough.
+        else if(phase===2){if(ok){if(at===n-1&&(n>1||powers[at]>=1))phase=3;else up();}else if(w.kept>=0||++inRow>=misses||at+1>=n)stop('twice');else{phase=0;w.at++;}}
+        else if(ok)up();else stop('top');},
+      words(name){if(w.issue<0)return '';const p=pc(powers[w.issue]),k=w.kept>=0?pc(powers[w.kept]):'no power';
+        return w.why==='below'?`${name} missed at ${p}, and ${pc(powers[doubted])}, which had landed, missed twice when tried again, so Torque stopped there and kept ${k}.`:
+          w.why==='top'?`${name} landed ${p} only on its second try and missed it once more, so Torque kept ${k}.`:n===1?`${name} missed at ${p} twice.`:`${name} missed at ${p} twice, so Torque kept ${k}.`;}};
+    return w;}
+  // Walks the powers with attempt(power, label) -> true (it landed) | false (it missed) | null (too little power to tell) | undefined
+  // (the run was stopped: nothing more is tried). A retry is the same move under the same limits: attempt does both.
+  async function walkPowers(powers,attempt,options){const w=powerWalk(powers,options);
+    while(!w.done){const ok=await attempt(powers[w.next()],w.label());if(ok===undefined)break;w.landed(ok);}
+    return w;}
   function turnResultOf(text){let raw=String(text??'').trim();const m=/JSON = "((?:\\.|[^"\\])*)";/.exec(raw);if(m)raw=m[1].replace(/\\(.)/g,'$1');let v;try{v=JSON.parse(raw);}catch{return null;}
     if(!v||!Array.isArray(v.rounds))return null;const num=x=>Number.isFinite(+x)?+x:NaN,rounds=v.rounds.map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),ok:r.ok===true,...(typeof r.try==='string'&&r.try?{try:r.try}:{})})).filter(r=>r.power>0);
     // best: the round of the power the robot kept (its last good one), or, from a Torque Debug that does not say, the most power that was good.
@@ -659,6 +680,6 @@
     if(/^diffSwerve/.test(o.kind||''))return {error:DIFF_SWERVE};
     if(/swerve/i.test(o.kind||''))return {error:SWERVE_UNSTEERED};
     return {error:'Torque writes this TeleOp for swerve, mecanum, X-drive, kiwi and tank chassis.'};}
-  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnWalk,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,swerveMissing,servoAim,isPositional,positionSteer,isDiff,diffPods,diffMissing,diffAngle,diffSteerPower,diffPowers,DIFF_SWERVE,SWERVE_UNSTEERED,wheelPowers,compOf,compensate,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
+  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnWalk,powerWalk,walkPowers,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,swerveMissing,servoAim,isPositional,positionSteer,isDiff,diffPods,diffMissing,diffAngle,diffSteerPower,diffPowers,DIFF_SWERVE,SWERVE_UNSTEERED,wheelPowers,compOf,compensate,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckChassisTeleop=api;
 })(typeof globalThis==='object'?globalThis:this);

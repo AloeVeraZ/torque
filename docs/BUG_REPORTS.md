@@ -15,6 +15,7 @@ It reads GitHub's public release API and lists the downloads of each release's i
 The bug icon beside **⋮**, or **⋮ → Report a bug**, takes a title, a description and up to 3 pictures (3 MB each), and adds the app version and operating system. Nothing else is sent.
 
 - **Without the relay** (the default, `bugReportUrl` empty in `package.json`), the app offers **Send on GitHub instead**. That opens a filled-in issue on the public repository and a folder with the pictures to drag in. The person needs a free GitHub account.
+- **On the website**, **Open on GitHub** opens a filled-in issue in a new tab, with Torque's version, the browser and system, and whether a robot is connected over USB or Wi-Fi. Pictures are dragged in there. If the browser blocks the tab, or the description is too long for the address, **Save report** downloads the whole report.
 - **With the relay**, reports go straight to issues in a private repository with no account needed.
 
 ### Turning on the relay

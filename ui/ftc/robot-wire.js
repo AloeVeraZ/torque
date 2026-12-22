@@ -4,7 +4,7 @@
 // and the website. Every call takes a carrier, the link to one robot:
 //   {kind: 'usb'|'wifi', host: 'usb' or its address (for messages), http(method, path, body, {timeout}) -> {status, text},
 //    robocol() -> {send(bytes), onPacket(fn) -> off, close()}, hooks?: {floor, after, crowded(), restartRelay(), priority}}
-// hooks are USB only: crowded/restartRelay drop a station left on the relay; priority is the desktop's takeover (never on the web).
+// hooks are USB only: crowded/restartRelay drop a station left on the relay; priority is the desktop's takeover (on the web only for a press, web/takeover.js).
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory(require('./robocol.js'),require('./robot-config.js'));else root.RobotWire=factory(root.Robocol,root.DeckRobotConfig);})(typeof globalThis==='object'?globalThis:this,function(Robocol,RobotConfig){
 const utf8=new TextEncoder(),delay=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -47,9 +47,9 @@ async function session(carrier,task,{timeout=8000,socket=null}={}){
     if(crowded)answered.catch(()=>{});
     const s=await gone(crowded?Promise.race([answered,crowded]):answered);
     const refused='Another Driver Station is connected to this robot. Disconnect it, then try again.',priority=hooks?.priority;let s2=s,tookOver=false;
-    // USB comes first (desktop only): the robot is taken from the station on its Wi-Fi, with this one asking all the way through the restart.
+    // USB comes first (by itself on the desktop only): the robot is taken from the station on its Wi-Fi, with this one asking all the way through the restart.
     if(s.connection==='rejected'&&priority?.on&&Date.now()-priority.at>priority.every){priority.at=Date.now();const fast=setInterval(()=>ds.discover(),50);
-      try{await priority.take();s2=await until(x=>['connected','incompatible'].includes(x.connection),priority.wait,refused);tookOver=true;}finally{clearInterval(fast);}}
+      try{await priority.take();s2=await gone(until(x=>['connected','incompatible'].includes(x.connection),priority.wait,refused));tookOver=true;}finally{clearInterval(fast);}}
     if(s2.connection==='rejected')throw Error(refused);
     if(s2.connection==='incompatible')throw Error(`This robot runs an FTC SDK older than this app supports (Robocol ${s2.robot?.robocol}).`);
     // While a session of this app is connected over the cable, a second station on the hub is not a stale one to drop.

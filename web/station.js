@@ -9,7 +9,6 @@ const said={
   manage:'Program & Manage opens over the robot’s Wi-Fi. Join the robot’s Wi-Fi, then open Program & Manage again.',
   starting:'Starting the Robot Controller app on the robot…',
   capture:'In the browser, User 1 is the first gamepad this computer found and User 2 the second. To swap them, unplug both, then plug them back in in that order.',
-  inspect:'Reading a Driver Hub needs the Torque app on a computer.',
   fullscreen:'The browser blocked full screen. Try the full screen option in your browser menu.'
 };
 
@@ -53,7 +52,7 @@ export function station(env){
           const c=given||await env.carrier(mine.host,mine.serial);given=null;const l=await c.robocol();
           if(cur!==mine){await l.close();return;}
           mine.c=c;attach(mine,l);return;
-        }catch(e){if(cur===mine)note(mine.starting?said.starting:e.message);}
+        }catch(e){if(cur===mine)note(mine.waiting||(mine.starting?said.starting:e.message));}
       }
     }finally{mine.relinking=false;if(cur===mine&&!link)void relink(mine);}
   }
@@ -61,6 +60,7 @@ export function station(env){
   async function readCableHub(mine,l){
     for(let i=0;i<5&&cur===mine&&link===l&&!mine.hub;i++){if(i)await delay(2000);
       const info=await Wire.rcInfo(mine.c),text=v=>typeof v==='string'?v:'',name=text(info?.deviceName)||text(info?.networkName);
+      if(cur===mine)env.learn?.(mine.c,info);
       if(cur!==mine||!name)continue;mine.hub=name;
       if(!mine.name){mine.name=name;emit('robotName',name);}
     }
@@ -69,9 +69,9 @@ export function station(env){
   // ---- what the frame's ftcHost calls (src/ftc-preload.cjs, answered as src/main.cjs answers it)
   const open1=()=>{if(!cur)throw Error('No FTC robot is open.');};
   const api={
-    info(){open1();const open=openPage,select=env.selected?.(host());openPage=null;wasHidden=hidden();
+    info(){open1();const open=openPage,select=env.selected?.(host()),carried=cur.carried;openPage=null;cur.carried='';wasHidden=hidden();
       return {name:cur.robot.name||cur.c.host,host:host(),address:cur.c.host,ssid:usb()?cur.name||'':cur.robot.ssid||'',controllerCount:2,
-        ...env.hardware,steamDeck:false,...(select?{select}:{}),...(open?{open}:{}),theme:appTheme,look,fullscreen:doc.fullscreenElement===frame,hidden:wasHidden};},
+        ...env.hardware,steamDeck:false,...(select?{select}:{}),...(open?{open}:{}),...(carried?{carried}:{}),theme:appTheme,look,fullscreen:doc.fullscreenElement===frame,hidden:wasHidden};},
     // can MOVE THE ROBOT: every Driver Station packet the page makes, gamepads and op mode commands included.
     send(bytes){if(link&&bytes&&typeof bytes.length==='number')link.send(new Uint8Array(bytes));},
     connected(){if(!cur||!env.robots?.find?.(cur.robot.id))return;cur.robot=env.robots.upsert(cur.robot,{connected:true});set({robot:cur.robot});},
@@ -123,18 +123,22 @@ export function station(env){
       // Robots saved on its old network move to the new one.
       if(old&&old!==name&&env.robots)for(const saved of env.robots.list().filter(x=>x.ssid===old)){const moved=env.robots.upsert({...saved,ssid:name});env.robots.updateTitle?.(moved.id,name);
         if(cur?.robot.id===moved.id){cur.robot=moved;set({robot:moved,title:moved.name});}}
-      if(cur===mine&&usb()){mine.name=name;mine.hub=name;emit('robotName',name);}
+      if(cur===mine&&usb()){env.learn?.(mine.c,{deviceName:name,networkName:name,passphrase:password||before.passphrase});mine.name=name;mine.hub=name;emit('robotName',name);}
       env.render();return {name,renamed:old!==name,newPassword:!!password};},
     useConfiguration(c){if(cur&&typeof c?.xml==='string'&&c.xml.length<200000&&typeof c.name==='string')for(const fn of configFns)fn({name:c.name,xml:c.xml});},
     // env.pads (web/controllers.js's station): Settings → Controllers picks User 1 and User 2. Without it the browser's own order stands.
     async controllerCapture(n){open1();if(env.pads)return env.pads.capture(n);throw Error(said.capture);},
-    async inspectDriverHub(){return {found:false,error:said.inspect};}
+    // Self Inspect's Driver Hub on this computer's cable (web/driver-hub.js), read only. choose opens the browser's list, so it runs in the press.
+    async inspectDriverHub(){return env.driverHub.read(text=>emit('driverHubNote',text));},
+    async chooseDriverHub(){return env.driverHub.choose(text=>emit('driverHubNote',text));},onDriverHubNote:on('driverHubNote')
   };
   // can MOVE THE ROBOT: the gamepads the frame's Driver Station sends, read at once by web/station-host.js (src/controller-preload.cjs on the desktop).
   if(env.pads){
     env.pads.onInput(config=>emit('controllerInput',config));
     Object.assign(api,{controllerInput:()=>env.pads.input(),onControllerInput:on('controllerInput'),controllerKey:event=>env.pads.key(event),controllerRelease:()=>env.pads.release()});
   }
+  // WRITES, REMOVES AND INSTALLS ON ROBOT: Update Robot Controller (web/rc-update.js, through the runtime). A frame that has gone hears no progress.
+  if(env.updateRobotController)api.updateRobotController=async(options,progress)=>{open1();return env.updateRobotController(options||{},text=>{try{progress?.(text);}catch{}});};
   // The frame's page asks for this once it loads (web/station-host.js). A new page drops the old page's listeners.
   win.TorqueStation={connect(w){if(!frame||w!==frame.contentWindow)return null;listeners=new Map();return api;}};
   doc.addEventListener('fullscreenchange',()=>{if(frame)emit('fullscreen',doc.fullscreenElement===frame);});
@@ -148,10 +152,11 @@ export function station(env){
   }
   // ready: what has to be so before the link is joined (the runtime asks the robot first); its error shows as the link's would.
   // starting: pending while Torque starts the Robot Controller app, when a link that fails says so instead of its error.
-  async function open(c,robot,{ready,starting}={}){
+  // carried: what the status line says first, when Drive went on over Wi-Fi by itself (web/unplug.js).
+  async function open(c,robot,{ready,starting,carried=''}={}){
     if(cur||frame)await close();
     const saved=env.robots?.upsert?.({...robot,kind:'ftc'},{opened:true})||{...robot,kind:'ftc'};
-    const mine={c,robot:saved,host:c.kind==='usb'?'usb':c.host,serial:c.serial,name:'',hub:null};cur=mine;
+    const mine={c,robot:saved,host:c.kind==='usb'?'usb':c.host,serial:c.serial,name:'',hub:null,carried};cur=mine;
     set({url:saved.url||robot.url,title:saved.name||c.host,kind:'ftc',loading:true,error:'',robot:saved});
     if(ready)try{await ready();}catch(e){if(cur===mine)set({loading:false,error:e.message});return {opened:false,error:e.message};}
     if(cur!==mine)return {opened:false};
@@ -186,6 +191,10 @@ export function station(env){
     open,close,reload,focus,isOpen:()=>!!cur,
     // The Driver Station link is up; false while it relinks after the robot stopped answering.
     linked:()=>!!cur&&!!link,
+    // An op mode is in INIT or running, or on its way there.
+    busy(){try{return !!frame?.contentWindow?.deckBusy?.();}catch{return false;}},
+    // What the status line says instead of the cable's own reason while its robot is looked for over Wi-Fi ('' ends that).
+    waiting(text){if(!cur)return;cur.waiting=text;if(text)note(text);},
     current:()=>cur&&{id:cur.c.id,host:cur.host,serial:cur.serial,name:cur.robot.name},
     state:()=>({...st}),
     // As setPage: Setup, Calibrate, Export and Simulate stop what Drive was running (the station stays open); Drive shown again gets focus.
