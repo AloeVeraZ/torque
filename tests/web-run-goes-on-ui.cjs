@@ -73,6 +73,8 @@ const beats=[],HIDDEN=Number(process.env.HIDDEN_SECONDS)||20,wait=ms=>new Promis
     const at=[from,...beats,performance.now()],gap=Math.max(...at.slice(1).map((t,i)=>t-at[i]));
     console.log(`hidden ${HIDDEN} s: ${beats.length} heartbeats, longest gap ${Math.round(gap)} ms; late ones (second: ms) ${at.slice(1).map((t,i)=>[Math.round((t-from)/1000),Math.round(t-at[i])]).filter(x=>x[1]>=250).slice(0,20).map(x=>x.join(': ')).join(', ')||'none'}; a timer the browser slows took ${Math.round(natural)} ms instead of 50`);
     assert.ok(natural>200,'the browser really slows this tab');assert.ok(gap<300,'no heartbeat as late as 300 ms: '+gap);
+    // Every 100 ms, as in a tab that shows. A slower one that still passes 300 ms would fail on a busier computer.
+    assert.ok(beats.length>HIDDEN*8.5,'ten heartbeats a second: '+beats.length/HIDDEN);
     await going('hidden');await page.bringToFront();await video.close();await going('shown again');
     // Every other page.
     for(const [name,open] of [['Setup',()=>page.click('#robot-setup-tab')],['Simulate',()=>page.click('#simulate-tab')],['Export',()=>page.click('#export-tab')],['Drive',()=>page.click('#drive-tab')],['Settings',async()=>{await page.click('#more');await page.click('#menu-settings');}]]){

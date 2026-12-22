@@ -3,13 +3,16 @@
 // a heartbeat. While a calibration runs on the robot (deckRun, ui/simulation.js) and the tab is hidden, this file, run again as a
 // worker, ticks every 20 ms and the page's own timers go off on time from that. In a tab that shows, the browser's timers do it all.
 if(typeof document==='undefined'){
-  let tick=null;
-  onmessage=e=>{clearInterval(tick);tick=e.data?setInterval(()=>postMessage(0),20):null;};
+  // shortcut: it keeps one processor core busy while it ticks, only for a calibration in a hidden tab. macOS puts a hidden browser's
+  // timers together, a worker's too, so a 20 ms one came every 100 ms and heartbeats 200 to 300 ms apart. Messages are not put off.
+  const turn=new MessageChannel();let on=false,turning=false,next=0;
+  turn.port1.onmessage=()=>{if(!on){turning=false;return;}const now=performance.now();if(now>=next){next=now+20;postMessage(0);}turn.port2.postMessage(0);};
+  onmessage=e=>{on=e.data;if(on&&!turning){turning=true;turn.port2.postMessage(0);}};
 }else(()=>{
   const native={setTimeout,setInterval,clearTimeout,clearInterval},pending=new Map();
   let worker=null,ticking=false,quiet=0;
   function fire(id,t,args){
-    if(t.every===null)pending.delete(id);else t.due=performance.now()+t.every;
+    if(t.every===null)pending.delete(id);else t.due=Math.max(performance.now(),t.due+t.every);
     t.fn(...args);
   }
   const make=(start,repeats)=>(fn,ms,...args)=>{
