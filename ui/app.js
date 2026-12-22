@@ -87,7 +87,7 @@ function showRobotForm(save,robot){
   if(api.web){$('#web-network-field').hidden=!save;$('#web-robot-ssid').value=robot?.ssid||'';}
   $('#add-title').textContent=save?(robot?'Edit saved robot':'Add a robot'):'Connect by address';
   $('#open-robot').hidden=save;$('#save-robot').hidden=!save;$('#save-robot').textContent=robot?'Save changes':'Save robot';
-  $('#robot-form-error').hidden=true;setKind(robot?robot.kind==='ftc':save);
+  $('#robot-form-error').hidden=true;setKind(robot?robot.kind==='ftc':save||!!api.web);
   showRobotNetwork();dialog.showModal();syncOverlay();$('#robot-url').focus();
 }
 const hostOf=url=>{try{const u=new URL(url.includes('://')?url:'http://'+url);return u.hostname==='usb.control-hub'?'USB-C':u.host;}catch{return url;}};

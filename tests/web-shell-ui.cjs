@@ -51,7 +51,7 @@ fs.mkdirSync(results,{recursive:true});
     await click('#other-connection');await click('#robot-url');
     await click('#touch-keyboard [aria-label=a]');await click('#touch-keyboard [aria-label=Done]');
     assert.equal(await p.inputValue('#robot-url'),'a');
-    await p.fill('#robot-url','');await click('#open-robot');await visible('#robot-form-error');
+    await click('#robot-kind-other');await p.fill('#robot-url','');await click('#open-robot');await visible('#robot-form-error');
     await click('#cancel-robot-edit');await menu('menu-keyboard');await click('#menu-settings');
     await settings('appearance');await click('#mode-pick [data-mode=dark]');
     await click('#colours-app [data-id=purple]');await click('#themes-app [data-id=dev]');
@@ -98,7 +98,7 @@ fs.mkdirSync(results,{recursive:true});
     for(let i=1;i<=6;i++){
       // A station left open on the last robot hides Drive's connect panel: close it first.
       if(await p.locator('#close-page').isVisible())await click('#close-page');
-      await click('#other-connection');await p.fill('#robot-url','practice'+i+'.invalid');await click('#open-robot');
+      await click('#other-connection');await click('#robot-kind-other');await p.fill('#robot-url','practice'+i+'.invalid');await click('#open-robot');
       await p.locator('#robot-options').waitFor({state:'hidden'});
     }
     assert.deepEqual(await p.locator('#recent-robots strong').allTextContents(),[6,5,4,3,2].map(i=>'practice'+i+'.invalid'));

@@ -27,7 +27,8 @@ const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-brow
     await ctx.addInitScript(()=>{const f=window.fetch;window.fetch=(u,o)=>{if(o&&/^http:\/\/127\.0\.0\.1:8080\//.test(String(u?.url||u))){o={...o};delete o.targetAddressSpace;}return f(u,o);};});
     const page=await ctx.newPage(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
     await page.goto(url);await page.click('#web-browser-store');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');
-    await page.evaluate(()=>{document.querySelector('#robot-ftc').checked=true;});await page.click('#open-robot');
+    // Saved as another robot by mistake: Torque's link answers there, so it still opens in Drive and never in a new tab.
+    await page.click('#robot-kind-other');await page.click('#open-robot');
     await page.waitForSelector('#robot-options',{state:'hidden',timeout:60000});await page.click('#robot-setup-tab');await page.waitForSelector('#setup-view [data-cfg=edit]');
     await page.click('#setup-view [data-flow=configure]');await page.waitForSelector('[data-ce-save]');
     const bar=()=>page.evaluate(()=>document.querySelector('#network-chip span')?.textContent??`(no bar: ${location.href} ${document.querySelector('#network-chip')?.outerHTML.slice(0,300)})`);

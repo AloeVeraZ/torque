@@ -82,7 +82,8 @@ async function open(input){
   const r=input.id?robots.get(input.id):input;
   const url=new URL(normalizeUrl(r.url));
   if(url.hostname==='usb.control-hub'){dismissed=false;return inspectUSB();}
-  if(r.kind==='ftc'){dismissed=false;return openFtc(r);}
+  // A Control Hub has no page at its bare address, so one saved as another robot opens in Drive too once Torque's link answers there.
+  if(r.kind==='ftc'||r.kind!=='web'&&url.pathname==='/'&&(await TorqueWifi.ping(url.hostname,1500)).helper){dismissed=false;return openFtc(r);}
   openTab(url.href);
   // The browser can confirm a tab was opened, but cannot read the other origin's connection state.
   robots.upsert(r,{opened:true});render();
