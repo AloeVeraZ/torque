@@ -371,6 +371,22 @@ test('Torque Debug ends the link on the first failed write, and never posts more
   assert.equal(await link.write(Uint8Array.from([80,10])),false);
 });
 
+test('a lost heartbeat does not end Torque Debug’s link, as while the robot tunes its turns; four in a row with no answer at all do, and a lost STOP does at once',async()=>{
+  const W=await load(),c=W.open('192.168.43.1'),enc=s=>new TextEncoder().encode(s),sent=[];let lose=0,silent=false,lostStop=false;
+  fake(async(u,init)=>{if(u.pathname==='/torque/ping')return reply(200,'{"torque":5}');
+    const body=new TextDecoder().decode(init.body||new Uint8Array());
+    if(silent)throw new TypeError('Failed to fetch');
+    if(!body){await wait(20);return reply(200,new Uint8Array());}
+    sent.push(body);if(lose>0){lose--;throw new TypeError('Failed to fetch');}if(lostStop&&/X/.test(body))throw new TypeError('Failed to fetch');return reply(200,new Uint8Array());});
+  const link=await c.tcp(20886);let ended=0;link.onClose(()=>ended++);
+  for(let i=0;i<3;i++){lose=1;await link.write(enc('P\n'));await wait(60);}
+  assert.equal(ended,0,'one lost at a time');const n=sent.length;await link.write(enc('P\n'));await wait(10);assert.equal(sent.length,n+1,'and the next one still goes');
+  // A STOP that is lost ends it, so no heartbeat keeps the motors on after it.
+  lostStop=true;await link.write(enc('X\n'));await wait(10);assert.equal(ended,1);assert.equal(await link.write(enc('P\n')),false);lostStop=false;
+  const gone=await c.tcp(20886);let over=0;gone.onClose(()=>over++);silent=true;
+  for(let i=0;i<4;i++){await gone.write(enc('P\n'));await wait(5);}
+  assert.equal(over,1,'nothing answers: the link ends');
+});
 test('as the page goes, Torque Debug’s X lands after a motor power still out: it goes at once and once more after that write',async t=>{
   const page={};setGlobal(t,'addEventListener',(n,fn)=>{page[n]=fn;});const W=await fresh();let n=0,answer=null;const order=[];
   fake((u,init)=>{if(n++===0)return reply(200,new Uint8Array());const text=String.fromCharCode(...(init.body||[]));

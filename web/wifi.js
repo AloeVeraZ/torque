@@ -177,17 +177,19 @@ function open(host){
     // A version 3 helper writes a poll's body to Torque Debug and answers at once with what is waiting, so while a write is out the poll
     // carries the heartbeat: the hub hears one about every 40 ms however slow that write is. Never while a STOP is out or waiting, so a
     // stalled STOP lets the hub go quiet and its watchdog stop the robot.
-    const BEAT=Uint8Array.from([80,10]),beside=()=>!fast&&sending&&!stopping&&!out.some(hasX)?BEAT:undefined;
+    const BEATS=/^(P\n)+$/,BEAT=Uint8Array.from([80,10]),beside=()=>!fast&&sending&&!stopping&&!out.some(hasX)?BEAT:undefined;
     // One poll at a time, each at least 40 ms after the last began. A failure is tried again after 150, 300 and 600 ms, well inside
     // the 3 s the helper holds a silent link; a fourth in a row, or 410, closes the link.
     (async()=>{while(!closed){await sleep(Math.max(0,40-(Date.now()-began)));if(closed)break;began=Date.now();try{await post(beside());fails=0;}catch{if(closed||++fails>=4)break;await sleep(150<<(fails-1));}}end();})();
     // Writes don't wait for the poll: one out at a time, and bytes written meanwhile go together in the next, in order, in parts the
     // helper takes (MAX_DEBUG_BODY). A write that fails ends the link, as over USB: a lost stop is never left unsent while beats go on.
+    // Heartbeats alone carry no command, so one that is lost counts as a poll that failed, and the next one goes. While the robot tunes
+    // its turns by itself nothing else is written, and one lost request ended the whole tuning's link.
     // stopping: a STOP (X) is out or still to go, so no heartbeat goes beside it: should it stall, the hub hears nothing and its watchdog stops the robot.
     let stopping=false;
     const flush=async()=>{if(sending)return;sending=true;
       try{while(out.length&&!closed){const all=join(out);out=[];let left=all.length;for(const piece of pieces(all)){if(closed)break;stopping=hasX(all.subarray(all.length-left));left-=piece.length;
-        try{writing=post(piece);await writing;fails=0;}catch{end();}}}}finally{sending=false;writing=null;stopping=false;}};
+        try{writing=post(piece);await writing;fails=0;}catch{if(closed||!BEATS.test(new TextDecoder().decode(piece))||++fails>=4)end();}}}}finally{sending=false;writing=null;stopping=false;}};
     return {
       async write(bytes){if(closed)return false;
         // A heartbeat alone (P) waits behind nothing: behind a slow write the hub would hear nothing for 300 ms and stop the robot.
