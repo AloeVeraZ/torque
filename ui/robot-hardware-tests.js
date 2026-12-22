@@ -94,7 +94,7 @@
       return port?`${n} (${port})`:n;
     });
     // Named in Setup but not on this Control Hub: another robot (the demo, say) is the one open.
-    const missing=all.filter(n=>n&&!manifest.motors?.includes(n));
+    const missing=all.filter(n=>n&&!manifest?.motors?.includes(n));
     const drive=hub||(new Set(all.filter(Boolean)).size!==4?'Set up four live mecanum drive motors in Setup → Configure.':
       missing.length?`This Control Hub has no motor named ${missing.join(', ')}. In Setup, open the robot this Control Hub is on, or add a new one.`:
       cut.length?`The hub’s current limit stopped ${cut.join(', ')}. Switch off drive power and turn each wheel by hand to feel for binding.`:'');

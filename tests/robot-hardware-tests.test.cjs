@@ -281,3 +281,13 @@ test('a floor check whose reading was missed twice is reported and holds no late
   const r=await H.create({box:{ownerDocument:{hidden:false,addEventListener(){},removeEventListener(){}},addEventListener(){}},host}).automatic('power',{stopped:()=>false});
   assert.equal(r.outcome,'missed',r.problem);assert.equal(r.blocksDrive,false);assert.match(r.problem,/measured twice\)$/);
 });
+test('motors named in Setup that this Control Hub does not have are named, and nothing connected is no error',()=>{
+  global.DeckLinks=require('../ui/sim-links.js');global.DeckSimConfig=C;
+  try{
+    const slots=['frontLeft','frontRight','backLeft','backRight'],ch={imu:'imu',guess:Object.fromEntries(slots.map(k=>[k,k]))};
+    assert.match(H.availability({},ch,null,'none').motion,/^Connect the Control Hub/);
+    const debug=motors=>({running:()=>true,latest:()=>({frame:{on:[1]},manifest:{motors,i2c:[{n:'imu',k:'imu'}],chassisPulse:true}}),values:()=>new Proxy({},{get:(_,k)=>/yaw|:[XYZxyz]$|quat|:[hpr]$/.test(k)?0:undefined})});
+    const say=motors=>H.availability({},ch,debug(motors),'control-hub').motion;
+    assert.match(say(['a','b','c','d']),/^This Control Hub has no motor named frontLeft, frontRight, backLeft, backRight\. In Setup, open/);assert.equal(say(slots),'');
+  }finally{delete global.DeckLinks;delete global.DeckSimConfig;}
+});

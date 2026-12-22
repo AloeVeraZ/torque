@@ -42,10 +42,10 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELE
     // STOP pressed again and again, by mouse and by Space, and Space held down.
     await pick('#teleop-list',TELEOP);
     await run();await mouse(5,250);await stopped('STOP clicked five times');await rested();
-    // Slowly too: each press begins the button's one-second rest again, and it is greyed for that long, with the mouse still on it.
+    // Slowly too: each press begins the button's two-second rest again, and it is greyed for that long, with the mouse still on it.
     const greyed=()=>main.evaluate(b=>[b.getAttribute('aria-disabled'),b.disabled,getComputedStyle(b).backgroundColor==='rgba(0, 0, 0, 0)'].join());
     for(const gap of [600,1400]){await run();await mouse(4,gap);assert.equal(await greyed(),'true,false,true');await stopped(`STOP clicked every ${gap} ms`);await wait(1600);assert.equal(await greyed(),'false,false,false');await rested();}
-    // Another op mode picked in that second can be INITed at once.
+    // Another op mode picked in that time can be INITed at once.
     await run();await mouse(1,0);await state('stopped');await pick('#teleop-list',TELEOP);await mouse(1,0);await state('init');await page.keyboard.press('Space');await rested();
     await run();for(let i=0;i<4;i++){await page.keyboard.press('Space');await wait(400);}await stopped('Space pressed four times');await rested();
     await run();await page.keyboard.down('Space');for(let i=0;i<40;i++){await wait(40);await page.keyboard.down('Space');}await page.keyboard.up('Space');await stopped('Space held');await rested();
@@ -88,6 +88,9 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELE
     // On a small window the box covers most of the round STOP, and its own can be pressed.
     await page.setViewportSize({width:1024,height:600});await run();await about();if(process.env.SHOTS)await page.screenshot({path:path.join(process.env.SHOTS,'stop-in-box-1024.png')});
     await inBox.click();await stopped('STOP in the box at 1024x600');await ds.locator('#dialog-ok').click();await page.setViewportSize({width:1280,height:800});await rested();
+    // A full page has one in its bar, only while something runs.
+    const onPage=ds.locator('.page-stop');for(const [width,height] of [[1280,800],[1024,600]]){await page.setViewportSize({width,height});await run();await ds.locator('#ds-more').click();await ds.locator('#menu-settings').click();await ds.locator('#ds-page').waitFor();
+      if(process.env.SHOTS)await page.screenshot({path:path.join(process.env.SHOTS,`stop-on-page-${width}.png`)});await onPage.click();await stopped('STOP on a full page');assert.equal(await onPage.isVisible(),false);await ds.locator('#page-back').click();await rested();}await page.setViewportSize({width:1280,height:800});
     // The practice timer's list lies over the station too.
     await run();await ds.locator('#practice-play').click();await ds.locator('#picker').waitFor();await mouse(3,250);await stopped('the round STOP behind the practice list');await rested();
     await run();sim.command('CMD_SHOW_DIALOG',JSON.stringify({title:'Robot',message:'Hello',uuidString:'1'}));await ds.locator('#ds-dialog[open]').waitFor();
