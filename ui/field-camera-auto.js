@@ -81,7 +81,7 @@
   const RELINKS=3;
   // A computer that slept wakes with the run as it was, however long ago that was, and the page's own clock may not have counted the
   // sleep. The robot stopped by itself at once; it moves again only once someone there presses Continue.
-  const SLEPT_MS=20000,SLEPT='The computer went to sleep, so Torque stopped the run. Clear the space around the robot before you go on.';
+  const SLEPT_MS=20000,SLEPT='The computer went to sleep or Torque was paused, so Torque stopped the run. Clear the space around the robot before you go on.';
   // A row's words until its check saves something: a page closed mid-check leaves them.
   const INTERRUPTED='This check was interrupted before Torque saved a result.';
   // progress (a real robot's run): {base: what tells this setup apart, resume: the turnProgress a cut tuning left in its row,
@@ -130,11 +130,12 @@
     const done=(async()=>{
       // keep: only the power `most`, no climb (keep-auto). from: the last power known to have landed, which the N line before
       // each tuning gives the hub's file, so a tuning cut again before it lands anything does not lose it.
-      // down: {at, why, had}: the lower power this job tries alone (below), and what missed before it. Its mark is saved first as well.
+      // down: {at, why, had, drops, rounds}: the lower power this job tries alone (below), why, how often the connection dropped at it,
+      // and the rounds before it. Its mark is saved first as well.
       const tune=async(jobId,{most=.75,keep=false,from=null,down=null,label='Turn tuning'}={})=>{const cmd=proto.turnLineOf({...args,job:'tune',id:jobId,most});
         if(cmd.error)return {best:null,problem:cmd.error};
         // keep: the power that dropped twice. Its mark is saved before the job starts, so however soon it is cut, carrying on never climbs.
-        job={id:jobId,keep:!down&&keep,from:level(from),down};
+        job={id:jobId,keep:!down&&keep,from:level(from),down};finished='';
         if(progress){if(down)progress.keep({v:1,key,from:null,tt:{id:jobId},down});if(job.keep&&job.from)progress.keep({v:1,key,from:job.from,tt:{id:jobId},keep});
           if(current())await link.send(`N\t${key}\t${job.from??''}`);}
         return watch(cmd.line.replace(/^U\ttune\t/,`U\t${keep||down?'keep':'tune'}-auto\t`),jobId,label,600,45,progress&&(({result,...tt})=>progress.keep({v:1,key,from:job.from,tt,...(job.keep?{keep:job.keep}:{}),...(down?{down}:{})})));};
@@ -149,18 +150,25 @@
       // No power landed: the ones below are tried one at a time, down to 50%, and the first that lands is kept. A fast turn can miss on
       // a floor or a battery that a slower one is fine on. Turns that went the wrong way, or a heading that never changed (no rounds),
       // are not a matter of power. -> the lower power's run, or null when there is nothing lower to try.
-      const tried=[];let result=null;
+      const tried=[...(wasDown?.rounds||[])];let result=null;
+      const tryLower=(jobId,down,before)=>tune(jobId,{most:down.at,down:{...down,rounds:tried.map(({power,worst,ok})=>({power,worst,ok}))},label:`Turn tuning. ${pct(before)} missed, so Torque is trying ${pct(down.at)}`});
+      const below=power=>level(Math.round((power-.05)*100)/100);
+      // The connection dropped at a lower power: that power once more, and a second drop there is a miss, as in the climb.
+      const droppedLower=async(jobId,down)=>{const drops=(down.drops||0)+1,at=below(down.at);
+        if(drops<2){say(`Turn tuning. The connection to the robot dropped while Torque was trying ${pct(down.at)}, so Torque is trying it once more.`);
+          return tune(jobId,{most:down.at,down:{...down,drops}});}
+        if(at)return tryLower(jobId,{...down,at,drops:0},down.at);
+        job={id:jobId,down};return {raw:JSON.stringify({kept:null,problem:'The connection to the robot dropped twice there, so no power was kept.',rounds:[]})};};
       const lower=async jobId=>{result=proto.turnResultOf(run.raw);if(!result)return null;tried.push(...result.rounds);
         if(result.best||!result.rounds.length||/wrong way/.test(result.problem))return null;
-        const at=level(Math.round((Math.min(...result.rounds.map(r=>r.power))-.05)*100)/100);if(!at)return null;
-        const down=job.down?{...job.down,at}:{at,why:dropped?`The connection to the robot dropped twice at ${pct(dropped.at)}, and ${pct(dropped.kept)} did not land when Torque checked it again`:
-          result.issue.replace(/, so .*$/,'')||`Turn tuning missed at ${pct(at+.05)}`,...(!dropped&&job.from?{had:job.from}:{})};
-        return tune(jobId,{most:at,down,label:`Turn tuning. ${pct(at+.05)} missed, so Torque is trying ${pct(at)}`});};
+        const before=Math.min(...result.rounds.map(r=>r.power)),at=below(before);if(!at)return null;
+        const down=job.down?{...job.down,at,drops:0}:{at,why:dropped?`The connection to the robot dropped twice at ${pct(dropped.at)}, and ${pct(dropped.kept)} did not land when Torque checked it again`:
+          result.issue.replace(/, so .*$/,'')||`Turn tuning missed at ${pct(before)}`,...(!dropped&&job.from?{had:job.from}:{})};
+        return tryLower(jobId,down,before);};
       try{
         // The hub's file can still hold the miss from before the lower power the row names: that one is tried, not passed over.
         if(typeof was.result==='string'&&!(wasDown&&was.id!==resume.tt?.id)){job={down:wasDown};run=use(was.result);}
-        else if(wasDown){say(`Turn tuning. The connection to the robot dropped while Torque was trying ${pct(wasDown.at)}, so Torque is trying it once more.`);
-          run=await tune(id,{most:wasDown.at,down:wasDown});}
+        else if(wasDown)run=await droppedLower(id,wasDown);
         else if(dropped){say(`Turn tuning. The connection to the robot dropped while Torque was checking ${pct(keptPower)} again, so Torque is checking it once more.`);
           run=await tune(id,{most:keptPower,from:keptPower,keep:keptAt});}
         else if(landed){if(level(was.at)&&was.at!==landed)drops[was.at]=1;
@@ -179,8 +187,7 @@
             // Back on a new connection, the hub's own file knows more than the last frame heard.
             const file=back===true&&progress&&onHub();
             if(file&&file.tt.id===job.id){if(typeof file.tt.result==='string'){run=use(file.tt.result);continue;}({at,kept}=file.tt);}
-            if(job.down){say(`Turn tuning. The connection to the robot dropped while Torque was trying ${pct(job.down.at)}, so Torque is trying it once more.`);
-              run=await tune(id+2*n,{most:job.down.at,down:job.down});continue;}
+            if(job.down){run=await droppedLower(id+2*n,job.down);continue;}
             // Cut while the one power to keep was being checked: that check again, never the climb.
             if(job.keep&&job.from){say(`Turn tuning. The connection to the robot dropped while Torque was checking ${pct(job.from)} again, so Torque is checking it once more.`);
               run=await tune(id+2*n,{most:job.from,keep:job.keep,from:job.from});continue;}
@@ -195,13 +202,14 @@
       finally{relink?.arm(false);}
       if(run.interrupted)return run;
       if(!result)return interrupted('the turn did not return usable readings.');
-      result.rounds=tried;
-      if(job.down){const {why,had}=job.down;result.issue=(result.best?`${why}, so Torque tried lower powers and kept ${pct(result.best.power)}.`:`${why}. No lower power landed either, down to ${pct(job.down.at)}, so no power was kept.`)+
-        (had?` ${pct(had)} had landed before the connection dropped.`:'');}
+      if(job.down){const {why,had}=job.down,other=!result.best&&(!result.rounds.length||/wrong way/.test(result.problem))&&result.problem;
+        result.issue=(other?`${why}, so Torque tried ${pct(job.down.at)}.`:result.best?`${why}, so Torque tried lower powers and kept ${pct(result.best.power)}.`:`${why}. No lower power landed either, down to ${pct(job.down.at)}, so no power was kept.`)+
+        (had?` ${pct(had)} had landed before the connection dropped.`:'')+(other?' '+other:'');}
       else if(dropped)result.issue=result.best?`The connection to the robot dropped twice at ${pct(dropped.at)}, so Torque checked ${pct(dropped.kept)} again and kept it.`:
         `The connection to the robot dropped twice at ${pct(dropped.at)}, and ${pct(dropped.kept)} did not land when Torque checked it again, so no power was kept.`;
       // Carried on after a drop from a power that had landed, and then missed there: both are said.
       if(!result.best&&!dropped&&!job.down&&job.from&&result.issue)result.issue+=` ${pct(job.from)} had landed before the connection dropped.`;
+      result.rounds=tried;
       const parse=globalThis.DeckRobotHardwareTests?.turnMetrics;
       if(!verifyRelative||!parse||!result.best)return result;
       const p=result.best,turn={top:Math.min(p.power,.45),least:result.least,slowFrom:p.slowFrom,brake:p.brake};
@@ -998,7 +1006,7 @@
           else if(x.id==='xy')issue=!result?.motion?.issue?'Wheel speed needs four working drive encoders. Check the selected ports in Setup → Configure and run Motor and encoder response again.':
             result.motion.issue+(state==='incomplete'?' Check the drive encoder cables and that no wheel slips or rubs, then run this check again.':'');
           else if(x.id==='turn'){const t=result?.turn,missed=t?.issue||!t?.problem&&t?.relative?.problem;
-            issue=t?.unsaved?t.issue:missed?`${missed} ${TURN_ADVICE}`:t?.problem||'The turns did not settle within the target angle. Check that the wheels turn freely and rerun Turn tuning.';}
+            issue=t?.unsaved||t?.problem&&t.issue?.endsWith(t.problem)?t.issue:missed?`${missed} ${TURN_ADVICE}`:t?.problem||'The turns did not settle within the target angle. Check that the wheels turn freely and rerun Turn tuning.';}
         }
         const hint=issue||(x.id==='wheels'&&state==='done'?result?.notes?.join(' '):'');
         return {id:x.id,label,state,issue,hint,run:result};});
@@ -1395,12 +1403,12 @@
         body=wheelMapHtml(r,r!==result).replace(/<h3>[^<]*<\/h3>/,'')+
           (explanation?say(explanation):'')+
           (m.answers?.length?`<h4>Direction checks</h4>`+list(m.answers.map(a=>{
-            if(a.answer==='no')return `You answered No when Torque asked about ${a.move==='turnLeft'?'a left turn':a.move==='forward'?'a forward move':'a '+a.move+' slide'}.`;
+            if(a.answer==='no')return `${a.source==='simulator'?'The simulator':'You'} answered No when Torque asked about ${a.move==='turnLeft'?'a left turn':a.move==='forward'?'a forward move':'a '+a.move+' slide'}.`;
             if(a.source==='imu')return `The IMU measured a turn to the ${a.answer}.`;
             if(a.source==='accelerometer')return `The accelerometer measured movement ${words[a.answer]}.`;
-            const turn=a.move==='turnLeft';
-            if(a.answer==='none')return turn?'You saw little or no turn.':'You saw little or no movement.';
-            return `You saw the robot ${turn?'turn':'move'} ${words[a.answer]||a.answer}.`;
+            const turn=a.move==='turnLeft',who=a.source==='simulator'?'The simulator':'You';
+            if(a.answer==='none')return `${who} saw little or no ${turn?'turn':'movement'}.`;
+            return `${who} saw the robot ${turn?'turn':'move'} ${words[a.answer]||a.answer}.`;
           })):'')+
           `<h4>Motor pulses</h4>`+table(['Motors together','Same direction','Opposite directions',...(across?['Other wheels rolled']:[])],[1,2,3].map(j=>{
             const two=(m.pairs||[]).filter(p=>p.j===j),a=two.find(p=>p.s===1),b=two.find(p=>p.s===-1);

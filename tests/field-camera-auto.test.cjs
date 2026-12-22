@@ -580,6 +580,27 @@ test('turns that went the wrong way, or a heading that never changed, are not tr
     assert.equal(h.ids.length,1);assert.equal(result.problem,problem);}
 });
 
+test('a wrong-way turn or a heading that never changed at a lower power is what the row says, not that no lower power landed',async t=>{
+  for(const [problem,rounds] of [['At every power, a turn went the wrong way, so Torque kept none of them.',[{power:.7,worst:90,ok:false}]],['The wheels turned but the heading did not move at all, so Torque stopped before trying more power.',[]]]){
+    const h=hubTuning(t,job=>({fin:1,result:job.n===1?missedAt(.75):JSON.stringify({mode:'standard',least:0,tolerance:2,kept:null,problem,issue:'',rounds})})),result=await h.run.done;
+    assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.7']);
+    assert.equal(result.issue,'Turn tuning missed at 75% twice, so Torque tried 70%. '+problem);assert.equal(result.best,null);}
+});
+
+test('a lower power that drops twice counts as missed, so the next one down is tried, and 50% is the last',async t=>{
+  // 70% cuts the connection every time (a battery that sags, say) and 65% lands.
+  let gone=0;const relink=fakeRelink([true,true,true]),cuts=at=>(job,s)=>{if(job.n===1)return {fin:1,result:missedAt(.75)};if(job.most>at-.001){if(s>=5)gone=relink.waits+1;return {state:'round 1',at:job.most,kept:null};}return landsFrom(at)(job);};
+  const h=hubTuning(t,cuts(.7),{relink,up:()=>gone<=relink.waits,progress:{}}),live=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.7','keep-auto 0.7','keep-auto 0.65']);assert.equal(live.best?.power,.65);
+  // The same with the page closed each time: Continue goes on down, never round in a circle.
+  const row=(at,drops)=>({v:1,key:h.kept[0].key,from:null,tt:{id:7},down:{at,why:'Turn tuning missed at 75% twice',drops}});
+  let again=hubTuning(t,landsFrom(.65),{progress:{resume:row(.7,1)}}),result=await again.run.done;
+  assert.deepEqual(tunings(again.commands),['keep-auto 0.65']);assert.equal(result.best?.power,.65);
+  again=hubTuning(t,landsFrom(.65),{progress:{resume:row(.5,1)}});result=await again.run.done;
+  assert.deepEqual(tunings(again.commands),[],'nothing turns below 50%');assert.equal(result.best,null);
+  assert.equal(result.issue,'Turn tuning missed at 75% twice, so Torque tried 50%. The connection to the robot dropped twice there, so no power was kept.');
+});
+
 test('a drop while a lower power is tried tries that one again, also after the page was closed, and never climbs',async t=>{
   // Live: the link goes while 70% is tried and comes back.
   let n=0;const relink=fakeRelink([true]);
@@ -594,7 +615,8 @@ test('a drop while a lower power is tried tries that one again, also after the p
       [k=>hubFile(k,{id:first.ids[1],at:.7,kept:null,result:missedAt(.7)}),['keep-auto 0.65']]]){
       const again=hubTuning(t,landsFrom(.65),{progress:{resume:row,...(file?{file}:{})}}),result=await again.run.done;
       assert.deepEqual(tunings(again.commands),want,'frames '+frames);assert.equal(result.best?.power,.65);
-      assert.equal(result.issue,'Turn tuning missed at 75% twice, so Torque tried lower powers and kept 65%.');}}
+      assert.equal(result.issue,'Turn tuning missed at 75% twice, so Torque tried lower powers and kept 65%.');
+      assert.equal(require('../ui/chassis-tune.js').missWords({id:'turn',run:{turn:result}}),'failed at 75%: stopped 37.6° off, kept 65%','what missed before the page closed is still told');}}
 });
 
 test('a result waiting in the hub’s file is used as it is: no tuning turn, and the 45° check still runs',async t=>{
@@ -816,10 +838,13 @@ test('an op mode or another Driver Station found while turn tuning waits for the
 test('a computer that slept while the robot was away does not start it turning again when it wakes: someone presses Continue',async t=>{
   // The page's clock (performance.now) stands still in a sleep on a Mac, so only the date shows it. The robot is back at once.
   const now=Date.now;t.after(()=>{Date.now=now;});
-  const {r,state}=await cutTurn('robot',{onCut:()=>{Date.now=()=>now()+3600e3;}});
-  assert.equal(r.ok,false);assert.match(r.text,/^The computer went to sleep, so Torque stopped the run\./);
+  const {r,state}=await cutTurn('robot',{onCut:()=>{Date.now=()=>now()+3600e3;}});Date.now=now;
+  assert.equal(r.ok,false);assert.match(r.text,/^The computer went to sleep or Torque was paused, so Torque stopped the run\./);
   assert.deepEqual(tunings(state.sent),['tune-auto 0.75'],'no turn after the sleep');
   assert.ok(state.rows.rows.turn.run.turnProgress,'the progress stays for Continue');assert.ok(state.rows.rows.turn.dropped);
+  // A page held up for a few seconds (a busy computer) is ridden out like any drop.
+  const held=await cutTurn('robot',{onCut:()=>{Date.now=()=>now()+8e3;}});Date.now=now;
+  assert.equal(tunings(held.state.sent).length,2,'carried on by itself');assert.doesNotMatch(held.r.text||'',/went to sleep/);
 });
 test('a build running on the robot is no one else’s op mode: the tuning waits and carries on',async()=>{
   const held=[],{r,state}=await cutTurn('robot',{refusals:['A build is running on the robot.'],held});
