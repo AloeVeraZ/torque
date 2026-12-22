@@ -891,6 +891,19 @@ test('X and Y speed: a missed speed goes back to the last good power, then again
   assert.equal(low.r.motion.issue,'Drive forward missed at 30% twice, so Torque kept 45%.');assert.equal(low.r.checkResults['encoder-speed'],'incomplete');
 });
 
+// The heading reads 80° off while Drive forward at 30 % runs, on the first `bad` tries: for a moment, or (spin) for good.
+async function jumps(bad,spin=false){let tries=0,on=false,skew=0,since=0,s=null;
+  const wrap=read=>(v,t)=>{const y=read(v,t),line=s?.said.at(-1)||'',driving=/^Drive forward at 30% to measure/.test(line)&&['lf','rf','lb','rb'].some(n=>v['m:'+n+':power']);
+    if(driving&&!on){on=true;since=t;tries++;}else if(!driving&&!/^Drive forward at 30%/.test(line))on=false;
+    if(on&&tries<=bad&&t-since>.1)skew=80;if(!spin&&(!driving||t-since>.3))skew=0;return y===null?null:y+skew;};
+  s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder','directions','encoder-speed'],yaw:wrap(I.yawReader('hub','imu',{axis:'Z',sign:1})),yawFor:()=>wrap(I.yawReader('hub','imu',{axis:'Z',sign:1}))}});
+  return {r:await s.run.go(),said:s.said};}
+test('X and Y speed: a stop for turning too fast is tried again when the robot did not really turn, and a real spin ends the run',async()=>{
+  const once=await jumps(1);assert.ok(once.r.ok,once.r.text);assert.equal(once.r.log.filter(x=>x.falseSpin!==undefined).length,1,'it did stop');
+  assert.equal(once.r.checkResults['encoder-speed'],'completed');assert.deepEqual(once.r.motion.forward.map(x=>x.power),[.3,.45]);
+  const real=await jumps(9,true);assert.equal(real.r.ok,false);assert.match(real.r.text,/turned faster than 200° a second/);assert.equal(real.r.checkResults['encoder-speed'],'failed');
+  assert.ok(real.r.motors.lf&&Array.isArray(real.r.notes),'what the wheels showed stays with a run that ends early');});
+
 // The four moves with the accelerometer reading the slides backwards for the first `bad` rounds. sent: the signs of every
 // motor, tick by tick, from the moment the sample moves' row is saved.
 async function fourMoves(bad){const mount={a:'up',b:'backward'},faults={reverse:[]},reused={},cleared=[],rows={},sent=[],tick={};let done=false;

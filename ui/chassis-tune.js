@@ -98,7 +98,10 @@
   // The IMU's orientation as a unit quaternion [w, x, y, z] from Torque Debug's yaw, pitch and roll: the SDK's intrinsic Z, X, Y
   // angles of one fused reading (YawPitchRollAngles), so turned back into that rotation nothing is lost. | null
   const qmul=([aw,ax,ay,az],[bw,bx,by,bz])=>[aw*bw-ax*bx-ay*by-az*bz,aw*bx+ax*bw+ay*bz-az*by,aw*by-ax*bz+ay*bw+az*bx,aw*bz+ax*by-ay*bx+az*bw];
-  function quatIn(v,name){const a=['yaw','pitch','roll'].map(k=>v?.[`i:${name}:${k}`]);if(!a.every(finite))return null;
+  // noOrientation: an IMU with none to give (never started, or just set up again as a turn tuning ends) reads as yaw 180, pitch 0,
+  // roll 0 with no time. Taken as a heading, that is a spin of up to 180° in one reading.
+  const noOrientation=(v,name)=>Math.abs(v?.[`i:${name}:yaw`])===180&&v[`i:${name}:pitch`]===0&&v[`i:${name}:roll`]===0&&!finite(v[`i:${name}:attitudeTime`]);
+  function quatIn(v,name){const a=['yaw','pitch','roll'].map(k=>v?.[`i:${name}:${k}`]);if(!a.every(finite)||noOrientation(v,name))return null;
     const [z,x,y]=a.map(d=>d*Math.PI/360);return qmul(qmul([Math.cos(z),0,0,Math.sin(z)],[Math.cos(x),Math.sin(x),0,0]),[Math.cos(y),0,Math.sin(y),0]);}
   // The turn from fused orientation a to b about each of the hub's own axes, in degrees [x, y, z], right-handed (a left turn
   // about an axis pointing up is positive). The fusion reads the gyro far faster than Torque Debug sends, so a motor's
@@ -297,6 +300,6 @@
     return b?{top:b.power,least:res.least,slowFrom:b.slowFrom,brake:b.brake,done:tol,rate:b.rate,coast:b.coast,worst:b.worst,seconds:b.seconds,repeats:res.repeats,rounds:res.rounds,at,by}
       :{done:tol,rounds:res?.rounds||[],repeats:res?.repeats,none:true,problem:res?.problem||'',at,by};}
 
-  return {PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
+  return {PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
     CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,wheelLayoutsFromTurn,WHEEL_MOVES,wheelAsk,wheelNarrow,wheelByRoles,otherEnd,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });

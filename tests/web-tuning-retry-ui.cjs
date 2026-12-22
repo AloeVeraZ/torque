@@ -68,7 +68,7 @@ fs.mkdirSync(results,{recursive:true});
     assert.equal(await state('xy'),'incomplete',await row('xy').getAttribute('title'));
     assert.match(await row('xy').innerText(),/needs another try/);
     assert.match(await said(),/Drive forward missed at 45% twice, so Torque kept 30%\./);
-    await look([['xy',/^Drive forward missed at 45% twice, so Torque kept 30%\. Check the drive encoder cables, then run this check again\.$/]]);
+    await look([['xy',/^Drive forward missed at 45% twice, so Torque kept 30%\. Check the drive encoder cables and that no wheel slips or rubs, then run this check again\.$/]]);
     assert.deepEqual(errors,[]);
     console.log('PASS: a check that misses twice names where it stopped, and the checks after it run.');
   }catch(error){

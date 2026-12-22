@@ -86,6 +86,7 @@
     driftFrac:.35,    // a straight move may turn it at most this share of a test turn
     wrongFrac:.8,     // ... up to this share it is a wheel that drags, where the turns already placed every motor (validate)
     rateCap:200,      // degrees a second: faster than this the robot is spinning away
+    rateS:.25,        // ... over at least this long
     awayDeg:150,      // turned this far from the start: stop
     trimDeg:5,trimTries:4, // the heading brought back within this between pulses
     pulseTries:3, // a chassis pulse cut by Torque Debug's watchdog (a Wi-Fi hiccup) is sent at most this many times in all
@@ -95,6 +96,7 @@
     xyAbove:[.1,.25], // General chassis tuning's X and Y moves, at these powers over the least that turns the freest motor
     xyS:.5,           // ... each this long, or less to stay on the tiles (spaceIn), then the same move back
     holdTickMs:50,    // a closed-loop move (hold) sends new powers this often
+    dragAmps:1.25,    // a wheel that needs more power to start also draws this many times the others' current: it drags
     capS:.3,          // a pulse runs at most its time plus this
     replyS:2,         // a pulse the hub times itself may answer this late over Wi-Fi: the hub stops the motor on time either way
     spaceIn:48,       // General chassis tuning fits on a 2 × 2 block of field tiles (24 in each), the robot started in its middle
@@ -228,6 +230,9 @@
       motors[m.name]={label:m.label,setupWheel:m.setupWheel,breakaway:m.breakaway,ampsAtBreakaway:finite(m.breakaway)&&finite(m.amps)?+m.amps.toFixed(3):NaN,refPower:LIMITS.climbFrom,ampsAtRef:finite(m.ampsRef)?+m.ampsRef.toFixed(3):NaN,movedBy:m.by||null,
         ...(m.current?{current:m.current,currentResult:m.current.result,testedPower:m.testedPower,encoderTicks:m.encoderTicks,rotation:m.rotation,...(m.port?{port:m.port}:{})}:{}),
         vsOthers:{breakaway:finite(m.breakaway)&&bo>0?+(m.breakaway/bo).toFixed(2):NaN,ampsAtRef:finite(m.ampsRef)&&ao>0?+(m.ampsRef/ao).toFixed(2):NaN},stiff};}
+    // One climb step more than the others can be chance, so a wheel that drags needs the extra current to show it too.
+    for(const m of list){const h=motors[m.name],{breakaway:b,ampsAtRef:a}=h.vsOthers;if(h.stiff||!(b>=1.5&&a>=LIMITS.dragAmps))continue;
+      notes.push(`The ${m.label.toLowerCase()} wheel drags: it needs ${b.toFixed(1)} times the power of the others to start turning, and its motor draws ${a.toFixed(1)} times their current. With drive power off, turn it by hand next to another wheel, then check its bearings, axle, gears and screws for rubbing. Torque still tunes the robot and gives this motor more power, but the robot drives its best only once the wheel turns freely.`);}
     for(const m of list){const h=motors[m.name];if(!h.stiff)continue;const rest=list.filter(x=>x!==m&&finite(x.breakaway)).map(x=>x.breakaway),lo=Math.min(...rest),hi=Math.max(...rest);
       notes.push(`The ${m.label.toLowerCase()} wheel needs ${pct(m.breakaway)} to turn while the others turn at ${lo===hi?pct(lo):`${Math.round(lo*100)} to ${pct(hi)}`}. Check it for rubbing, a tight bevel gear or a bent shaft. Torque drives it harder to make up for it.`);}
     const high=list.filter(m=>m.breakaway>=.7&&!motors[m.name].stiff);
@@ -373,10 +378,13 @@
   // left turn, else Setup's facing). Integrate fused orientation around the hub's own axis: Euler yaw is world-relative
   // and carries the opposite sign from body Z on an upside-down hub. kind 'pinpoint': its heading h.
   // -> read(values, tSeconds) -> yaw | null
-  function yawReader(kind,name,up={axis:'Z',sign:1}){const sign=up?.sign===-1?-1:1;let total=0,last=null,lastT=null,lastQ=null;
+  function yawReader(kind,name,up={axis:'Z',sign:1}){const sign=up?.sign===-1?-1:1;let total=0,last=null,lastT=null,lastQ=null,lostAt=null;
     const rateKey=up?.axis==='X'?'wx':up?.axis==='Y'?'wy':null,key=kind==='pinpoint'?'h':'yaw',CT=globalThis.DeckChassisTune||(typeof require==='function'?require('./chassis-tune.js'):null);
     return (values,t)=>{const v=values||{};
       if(kind!=='pinpoint'){
+        // No orientation in this reading: the last heading stands for LIMITS.capS, then there is none, so a dead IMU still stops a run.
+        if(CT?.noOrientation(v,name)){lostAt??=t;return lastQ&&t-lostAt<=LIMITS.capS?total:null;}
+        lostAt=null;
         const q=CT?.quatIn(v,name);
         if(q){if(lastQ)total+=sign*CT.turnBetween(lastQ,q)[rateKey==='wx'?0:rateKey==='wy'?1:2];lastQ=q;last=null;lastT=null;return total;}
         lastQ=null;
@@ -490,9 +498,11 @@
     // The simulated robot has no link: its readings are always its latest, however slowly a busy page steps it.
     function look(slack=LIMITS.capS){const t=now(),v=link.values?.()||{},fresh=!o.listen||o.sim||imuAt!==null&&t-imuAt<=slack;
       const y=fresh?yawFn(v,t):null;yawNow=finite(y)?y:null;
-      if(yawNow!==null){o.watch?.(v,t);trace.push({t,yaw:y});if(trace.length>400)trace.shift();}return yawNow;}
+      if(yawNow!==null){o.watch?.(v,t);trace.push({t,at:v[sensorPrefix+'attitudeTime'],yaw:y});if(trace.length>400)trace.shift();}return yawNow;}
     // The robot's turn rate over at least the last quarter second (a reading repeated, then a jump, would read fast over less).
-    function rate(){const b=trace.at(-1);if(!b)return 0;const a=[...trace].reverse().find(x=>b.t-x.t>=.25);return a?(b.yaw-a.yaw)/(b.t-a.t):0;}
+    // By the robot's own clock when it gives one: after a Wi-Fi stall, half a second of turning arrives at once.
+    function rate(){const b=trace.at(-1);if(!b)return 0;const ago=x=>finite(b.at)&&finite(x.at)?b.at-x.at:b.t-x.t,a=trace.findLast(x=>ago(x)>=LIMITS.rateS);return a?(b.yaw-a.yaw)/ago(a):0;}
+    const SPUN=`Stopped: the robot turned faster than ${LIMITS.rateCap}° a second, far more than a test pulse should. Return it to the starting mark and check the wheel directions.`;
     function cutReason(name){
       const port=o.portOf?.(name);
       return `Stopped: the hub cut power to ${name}${port?' ('+port+')':''} at its current limit. Switch off drive power and turn the wheel by hand to feel for binding.`;
@@ -513,7 +523,7 @@
       if(now()-t0>LIMITS.runS)return 'Stopped: the run took too long.';
       if(!o.sim&&finite(pulseStart)&&now()-pulseStart>seconds+slack)return 'Stopped: a pulse ran past its time. Check that Torque Debug readings update steadily before trying again.';
       if(yawNow===null)return 'Stopped: the IMU stopped giving readings. Check the IMU’s name in Setup → Configure, then run this check again.';
-      if(Math.abs(rate())>LIMITS.rateCap)return `Stopped: the robot turned faster than ${LIMITS.rateCap}° a second, far more than a test pulse should. Return it to the starting mark and check the wheel directions.`;
+      if(Math.abs(rate())>LIMITS.rateCap)return SPUN;
       if(start!==null&&Math.abs(yawNow-start)>LIMITS.awayDeg)return 'Stopped: the robot turned too far from where it started. Return it to the starting mark and check the wheel directions before retrying.';
       return null;}
     const encoderRole=n=>o.noEncoders?'none':o.encoderRoles?.[n]||'unknown';
@@ -747,11 +757,20 @@
     // (walkPowers). -> {forward: [{power, speed, accel}] (the powers that landed), strafe, speeds (each motor in Drive forward at the
     // highest power kept), issue (where a move missed a power, '' when neither did; the advice is added by whoever shows it)}
     // A lower power that misses twice does not end the walk: the higher one is still measured (misses), and the miss is named.
+    // A stop for turning too fast is a miss when the settled heading shows the robot did not turn that far (a real spin that fast
+    // has turned rateCap × rateS by the time it is seen): the robot comes back by the time it drove. Every other stop ends the run.
+    async function straightPulse(sent,seconds,keep){const from=look(),at=now();
+      try{return await pulse([1,1,1,1],seconds,sent,keep?{trace:true}:{});}
+      catch(e){if(e.message!==SPUN||from===null)throw e;const ran=Math.min(seconds,now()-at);
+        // The motors are off. The reading that stopped it can still be the latest one, so the heading starts again after it.
+        await clock.wait(LIMITS.rateS*1000);trace=[];await settle(LIMITS.settleS*2);const y=look(),turned=Math.abs(y-from);if(y===null||turned>=LIMITS.rateCap*LIMITS.rateS)throw e;
+        log.push({falseSpin:+turned.toFixed(1),ran:+ran.toFixed(2)});return {ran,falseSpin:true};}}
     async function motion(d,comp,least){const powers=[...new Set(LIMITS.xyAbove.map(x=>+Math.min(LIMITS.maxPower,(finite(least)?least:LIMITS.climbFrom)+x).toFixed(2)))],out={forward:[],strafe:[],speeds:null,issue:''},per=o.inPerTick>0?o.inPerTick:NaN,inch=x=>finite(per)&&finite(x)?+(x*per).toFixed(1):NaN;
       for(const [id,label,pat] of [['forward','Drive forward',d.forward],['strafe','Slide right',d.right]]){if(!pat)continue;const rows=[],each=[];
         const walk=await walkPowers(powers,async(power,again,back)=>{const i=powers.indexOf(power);
-          say(back(label)||`${label} at ${pct(power)} to measure its speed${again&&','+again}.`);const sent=compPowers(pat,power,comp),r=await pulse([1,1,1,1],LIMITS.xyS,sent,{trace:true}),m=o.tune.motionOf(r.trace,pat);
-          await pulse([1,1,1,1],r.ran,sent.map(x=>-x));if(!finite(m.speed))return false;
+          say(back(label)||`${label} at ${pct(power)} to measure its speed${again&&','+again}.`);const sent=compPowers(pat,power,comp),r=await straightPulse(sent,LIMITS.xyS,true),m=o.tune.motionOf(r.trace,pat),undo=sent.map(x=>-x);
+          if(r.ran>=.02){const b=await straightPulse(undo,r.ran);if(b.falseSpin&&r.ran-b.ran>=.02)await pulse([1,1,1,1],r.ran-b.ran,undo);}
+          if(!finite(m.speed))return false;
           rows[i]={power,speed:inch(m.speed),accel:inch(m.accel),ticks:Math.round(m.speed)};each[i]=m.each;return true;},{misses:powers.length});
         out[id]=rows.filter((_,i)=>walk.good[i]);
         if(id==='forward'&&walk.kept>=0)out.speeds=Object.fromEntries(names.map((n,i)=>[n,each[walk.kept][i]]));
@@ -948,7 +967,7 @@
           progress.motors=motorHealth(climbed).motors;progress.evidence=evidence();
           await trim(turners);
         }
-        await useAxis();health=motorHealth(climbed);health.notes.push(...ladderNotes);
+        await useAxis();health=motorHealth(climbed);health.notes.push(...ladderNotes);Object.assign(progress,health);
         if(motorFaults.length)return measuredFault(motorFaults.map(bad=>bad.text).join(' ')+ENDS,motorFaults.map(bad=>bad.fault));
         const record={axis:axisNow,motors:health.motors,encoders:structuredClone(encoderEvidence)};
         const verified=validReusableCheck('motor-encoder',record,names,o.encoderRoles);
@@ -962,7 +981,7 @@
       }else{
         Object.assign(encoderEvidence,structuredClone(motorRecord.encoders));
         climbed=names.map((name,i)=>{const m=motorRecord.motors[name];return {name,label:label(i),setupWheel:m.setupWheel,port:m.port,breakaway:m.breakaway,amps:m.ampsAtBreakaway,ampsRef:m.ampsAtRef,by:m.movedBy,current:m.current,encoderTicks:m.encoderTicks,rotation:m.rotation,testedPower:m.testedPower};});
-        health=motorHealth(climbed);
+        health=motorHealth(climbed);Object.assign(progress,health);
       }
       const measuredNames=names.slice(),patternRows=new Map(),directionSources={};
       const questions={forward:'Did the robot move forward?',left:'Did the robot slide left?',turnLeft:'Did the robot turn left?'};
@@ -1284,7 +1303,7 @@
       }
       hub=o.hub?.({axis:axisNow,flipped:flip})||{text:''};
       turners2=[{pattern:d.cw,dYaw:turns.cw[0]*(flip?-1:1),power:P,ran:T},{pattern:d.ccw,dYaw:turns.ccw[0]*(flip?-1:1),power:P,ran:T}];
-      climbed.forEach(m=>{m.label=SLOTS[names.indexOf(m.name)].label;});health=motorHealth(climbed);health.notes.push(...ladderNotes);
+      climbed.forEach(m=>{m.label=SLOTS[names.indexOf(m.name)].label;});health=motorHealth(climbed);health.notes.push(...ladderNotes);Object.assign(progress,health);
       // ---- 4. Sample moves
       // Moves that miss twice name where they stopped, and turn tuning still runs after them (X and Y does not). Nothing this run
       // found is kept then. A continued run whose sample moves failed before the drop is held by that the same way.
@@ -1349,7 +1368,7 @@
         if(not)say(not);else if(driveCount<4)say(o.noEncoders?'This robot has no drive encoders, so Torque cannot measure its X and Y speed.':'Torque needs all four drive encoders for the X and Y encoder estimates.');
         mot=not||driveCount<4?{forward:[],strafe:[],speeds:null,...(not?{issue:not}:{})}:await motion(d,comp,Math.min(...climbed.map(m=>m.breakaway)));
         comp=CT.compensation(health.motors,mot.speeds);if(!not)await trim(turners2);
-        await finish(not||driveCount<4?'unavailable':mot.issue?'incomplete':'completed',{motion:mot,...(mot.issue?{issue:not||`${mot.issue} Check the drive encoder cables, then run this check again.`}:{})});
+        await finish(not||driveCount<4?'unavailable':mot.issue?'incomplete':'completed',{motion:mot,...(mot.issue?{issue:not||`${mot.issue} Check the drive encoder cables and that no wheel slips or rubs, then run this check again.`}:{})});
       }
       // The moves contradicted the measured directions: turn tuning keeps its own readings, and the directions are not kept.
       if(movesIssue){say('');const tuned=checks.includes('turn');return {ok:false,stopped:canceled(),faults:[],

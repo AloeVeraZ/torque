@@ -970,7 +970,7 @@
           else if(now&&failed&&!(result.checkIssues&&result.recoverable))issue=[result.text,...(result.faults||[]).map(f=>f.check)].filter(Boolean).join(' ');
           else if(x.id==='wheels')issue='Torque could not verify every drive encoder. Check that each encoder cable is plugged in beside its motor cable, then run this check again.';
           else if(x.id==='xy')issue=!result?.motion?.issue?'Wheel speed needs four working drive encoders. Check the selected ports in Setup → Configure and run Motor and encoder response again.':
-            result.motion.issue+(state==='incomplete'?' Check the drive encoder cables, then run this check again.':'');
+            result.motion.issue+(state==='incomplete'?' Check the drive encoder cables and that no wheel slips or rubs, then run this check again.':'');
           else if(x.id==='turn'){const t=result?.turn,missed=t?.issue||!t?.problem&&t?.relative?.problem;
             issue=t?.unsaved?t.issue:missed?`${missed} ${TURN_ADVICE}`:t?.problem||'The turns did not settle within the target angle. Check that the wheels turn freely and rerun Turn tuning.';}
         }

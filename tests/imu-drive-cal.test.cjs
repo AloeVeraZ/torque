@@ -201,10 +201,20 @@ test('the motor data on a sound chassis: every motor moves at the first step and
   assert.match(x.text,/^The back right motor did not turn even at 100%\. Check its power cable, and that nothing jams the wheel\. Nothing was changed\.$/);
   assert.ok(Number.isNaN(x.motors.rb.breakaway));assert.equal(x.motors.lb.stiff,true);assert.ok(Math.max(...powersSent(sent))===1);assert.equal(sent.at(-1),'X');});
 
+test('an IMU reading with no orientation in it keeps the last heading for a moment, then there is no heading',()=>{
+  const read=I.yawReader('hub','imu'),v=(yaw,time)=>({'i:imu:yaw':yaw,'i:imu:pitch':0,'i:imu:roll':0,...(time===undefined?{}:{'i:imu:attitudeTime':time})});
+  assert.equal(read(v(30,1),0),0);assert.equal(read(v(-180),.02),0,'not a spin of 150°');assert.ok(Math.abs(read(v(31,1.04),.04)-1)<1e-9);
+  assert.ok(Math.abs(read(v(-180),.06)-1)<1e-9);assert.equal(read(v(-180),.06+I.LIMITS.capS+.01),null,'a dead IMU still stops the run');
+  assert.equal(I.yawReader('hub','imu')(v(180,1),0),0,'a real heading of 180° has its time');});
+
 test('motorHealth and drivePowers: stiff is two steps above the others, the stiff motor driven a step past its least power, never above the limit',()=>{
   const h=I.motorHealth([{name:'a',label:'Front left',breakaway:.3,amps:.5,ampsRef:.4,by:'yaw'},{name:'b',label:'Front right',breakaway:.3,amps:.5,ampsRef:.4},{name:'c',label:'Back left',breakaway:.7,amps:2,ampsRef:.9},{name:'d',label:'Back right',breakaway:.4,amps:.6,ampsRef:.4}]);
   assert.deepEqual(Object.values(h.motors).map(m=>m.stiff),[false,false,true,false]);assert.equal(h.motors.c.vsOthers.breakaway,2.33);assert.equal(h.motors.c.vsOthers.ampsAtRef,2.25);
   assert.deepEqual(h.notes,['The back left wheel needs 70% to turn while the others turn at 30 to 40%. Check it for rubbing, a tight bevel gear or a bent shaft. Torque drives it harder to make up for it.']);
+  // A wheel that drags (measured on a real robot, 2026-12-22): one step more power and 1.4 times the current. Either alone is not enough.
+  const four=(b,a)=>I.motorHealth(['Front left','Front right','Back left','Back right'].map((label,i)=>({name:label,label,breakaway:i===3?b:.2,amps:1,ampsRef:i===3?a:1.01})));
+  assert.match(four(.3,1.458).notes.join(),/^The back right wheel drags: it needs 1\.5 times the power of the others to start turning, and its motor draws 1\.4 times their current\..*Torque still tunes the robot/);
+  assert.deepEqual([four(.3,1.1).notes,four(.2,1.458).notes],[[],[]]);
   assert.deepEqual(I.drivePowers([.2,.3,.8,.85]),[.25,.4,.85,.9]);assert.deepEqual(I.climbLevels(),[.2,.3,.4,.5,.6,.7,.75,.8,.85,.9,.95,1]);});
 
 test('the pattern choice compares like with like: rows at different powers are refused, and a weak motor narrows the lead it needs',()=>{

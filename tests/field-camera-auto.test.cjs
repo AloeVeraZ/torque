@@ -1422,7 +1422,7 @@ test('the run’s notice names every check that stopped short, and a row that ke
   const count=(html,word)=>html.split(`>${word}</small>`).length-1;
   assert.equal(count(some.html,'needs another try'),2);assert.equal(count(some.html,'failed'),1);
   // A check's own notice says what happened once, and what to look at once, at the end.
-  for(const [shown,text] of [[some.detail[0],turn+' Check that the wheels turn freely and the floor does not let them slip, then run this check again.'],[some.detail[1],speed+' Check the drive encoder cables, then run this check again.']]){
+  for(const [shown,text] of [[some.detail[0],turn+' Check that the wheels turn freely and the floor does not let them slip, then run this check again.'],[some.detail[1],speed+' Check the drive encoder cables and that no wheel slips or rubs, then run this check again.']]){
     const view=shown.slice(shown.indexOf('data-fca-detail-view'));assert.ok(view.includes(text),view);assert.equal(view.split(text.split('.')[0]).length-1,1,'said once: '+text);}
   const none=await runAll({ok:true,checkResults:results,turn:{best:null,issue:'Turn tuning missed at 50% twice, and no power was kept.'},motion:{issue:speed,forward:[],strafe:[]}});
   assert.equal(none.r.text,'Turn tuning missed at 50% twice, and no power was kept. '+speed,'a floor check held back did not stop short, so it is not listed');
