@@ -223,6 +223,20 @@ async function keepAwake(enabled){
   lock=await navigator.wakeLock.request('screen');
   if(!awake)await lock.release();
 }
+// While a calibration runs on the robot (ui/simulation.js runTick, over and over): a screen wake lock ends when the tab is hidden, but a
+// browser does not let the computer fall asleep while a page has a live WebRTC connection. This one goes from the page to itself and
+// carries nothing. A closed lid still sleeps, and a browser without it sleeps as before: the run then ends (ui/field-camera-auto.js SLEPT).
+let awakePair=null;
+function holdAwake(on){
+  if(awakePair&&(!on||awakePair[0].connectionState==='failed')){for(const c of awakePair)c.close();awakePair=null;}
+  if(!on||awakePair||!window.RTCPeerConnection)return;
+  const [a,b]=awakePair=[new RTCPeerConnection(),new RTCPeerConnection()];
+  const described=async c=>{await c.setLocalDescription();
+    while(c.iceGatheringState!=='complete')await new Promise(r=>c.addEventListener('icegatheringstatechange',r,{once:true}));
+    return c.localDescription;};
+  a.createDataChannel('awake');
+  void (async()=>{await b.setRemoteDescription(await described(a));await a.setRemoteDescription(await described(b));})().catch(()=>{});
+}
 document.addEventListener('visibilitychange',()=>{if(awake)void keepAwake(true).catch(()=>{});});
 window.TorqueModel={...geometry,convertStep:file=>new Promise((resolve,reject)=>{
   const worker=new Worker('cad-worker.js');
@@ -762,7 +776,7 @@ window.deck={
   reload:async()=>drive.reload(),back:async()=>{},robotFocus:async()=>drive.focus(),
   stationLook:look=>drive.look(look),onStationTheme:fn=>drive.onStationTheme(fn),setTheme:theme=>drive.theme(theme),
   robotHeld:o=>robotHeld({...o,driving:drive.isOpen}),configureRobot:()=>drive.configureRobot(),onRobotConfig:fn=>drive.onRobotConfig(fn),
-  bounds:ignore,overlay:ignore,touchKeyboard:ignore,keepAwake,
+  bounds:ignore,overlay:ignore,touchKeyboard:ignore,keepAwake,holdAwake,
   network:async()=>network,scan:async()=>[],fullscreen:()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(),
   themes:(action,data)=>appearance('themes',action,data),fonts:(action,data)=>appearance('fonts',action,data),
   themeGuide:async()=>openTab(new URL('THEMES.txt',location.href).href),

@@ -738,7 +738,7 @@ test('a turn result that could not be saved keeps the robot’s file',async()=>{
 });
 
 // A turn tuning run by itself, with directions reused (so the run checks it is still on the same robot), cut mid-turn.
-async function cutTurn(back,{refusals=[],held=[],more={},cut={ended:'lost'}}={}){
+async function cutTurn(back,{refusals=[],held=[],more={},cut={ended:'lost'},onCut}={}){
   const previous={links:globalThis.DeckLinks},imu=globalThis.DeckImuDriveCal,real=require('../ui/imu-drive-cal.js');globalThis.DeckLinks=require('../ui/sim-links.js');
   let refusal=null;const {state,box}=droppingHost({debugRefusal:()=>refusal,debugHold:t=>held.push(t),...more});let job=null,n=0;
   state.records={directions:{axis:'Z',headingSign:1,imuFlipped:false,names:NAMES,signs:[1,-1,1,-1]}};
@@ -750,7 +750,7 @@ async function cutTurn(back,{refusals=[],held=[],more={},cut={ended:'lost'}}={})
   state.debug.send=line=>{send(line);if(/^U\ttune-auto\t/.test(line))job={id:+line.split('\t')[2],n:++n,ticks:0};return true;};
   const hub=setInterval(()=>{
     if(!job||!state.connected)return;job.ticks++;
-    if(job.n===1&&job.ticks===3){state.connected=false;state.target=null;state.end(cut);
+    if(job.n===1&&job.ticks===3){state.connected=false;state.target=null;state.end(cut);onCut?.();
       setTimeout(()=>{const key=state.sent.find(l=>l.startsWith('N\t')).split('\t')[1];
         state.manifest={...state.manifest,saved:hubFile(key,{id:job.id,at:.9,kept:.85})};state.connected=true;state.target=back;},400+400*refusals.length);
       // What each start of Torque Debug ran into while the robot was away: a new object each time, as the page's host gives it.
@@ -812,6 +812,14 @@ test('an op mode or another Driver Station found while turn tuning waits for the
     assert.deepEqual(tunings(state.sent),['tune-auto 0.75']);assert.ok(state.rows.rows.turn.run.turnProgress,'the progress stays saved');
     assert.equal(Object.values(state.rows.rows).some(x=>x.dropped),false);
   }
+});
+test('a computer that slept while the robot was away does not start it turning again when it wakes: someone presses Continue',async t=>{
+  // The page's clock (performance.now) stands still in a sleep on a Mac, so only the date shows it. The robot is back at once.
+  const now=Date.now;t.after(()=>{Date.now=now;});
+  const {r,state}=await cutTurn('robot',{onCut:()=>{Date.now=()=>now()+3600e3;}});
+  assert.equal(r.ok,false);assert.match(r.text,/^The computer went to sleep, so Torque stopped the run\./);
+  assert.deepEqual(tunings(state.sent),['tune-auto 0.75'],'no turn after the sleep');
+  assert.ok(state.rows.rows.turn.run.turnProgress,'the progress stays for Continue');assert.ok(state.rows.rows.turn.dropped);
 });
 test('a build running on the robot is no one else’s op mode: the tuning waits and carries on',async()=>{
   const held=[],{r,state}=await cutTurn('robot',{refusals:['A build is running on the robot.'],held});

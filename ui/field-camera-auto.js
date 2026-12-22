@@ -79,6 +79,9 @@
   }
   // How many times turn tuning picks the robot up again after the connection drops, in a run (start's relink).
   const RELINKS=3;
+  // A computer that slept wakes with the run as it was, however long ago that was, and the page's own clock may not have counted the
+  // sleep. The robot stopped by itself at once; it moves again only once someone there presses Continue.
+  const SLEPT_MS=20000,SLEPT='The computer went to sleep, so Torque stopped the run. Clear the space around the robot before you go on.';
   // A row's words until its check saves something: a page closed mid-check leaves them.
   const INTERRUPTED='This check was interrupted before Torque saved a result.';
   // progress (a real robot's run): {base: what tells this setup apart, resume: the turnProgress a cut tuning left in its row,
@@ -1663,7 +1666,10 @@
       let linkLost=false,endedHere=false,heardAt=null;const drop={armed:false,lost:false,uses:0};
       const needsSavedTarget=!!checkTarget&&(Object.keys(reused).length>0||ids.length>0);
       let driveKey=ch.hardware,expectedTarget=checkTarget;
-      const clock={now:nowS,wait:clockWait},away=()=>stopped||!shown||!sameTarget()||!imuOnly&&!!H().away?.()||
+      // Looked at by the 150 ms watch below and before every move, so only a sleep leaves a gap this long.
+      let connectionStop='',awakeAt=Date.now();
+      const slept=()=>{const t=Date.now();if(!demo&&t-awakeAt>SLEPT_MS){connectionStop=SLEPT;linkLost=true;}awakeAt=t;return connectionStop===SLEPT;};
+      const clock={now:nowS,wait:clockWait},away=()=>stopped||slept()||!shown||!sameTarget()||!imuOnly&&!!H().away?.()||
         // While turn tuning rides out a drop, Torque Debug is down and the robot's target is not known, which is not another target.
         imuOnly&&driveKey!==H().hardware?.()||needsSavedTarget&&(t=>t!==expectedTarget&&!(t===null&&drop.armed))(H().reusableCheckTarget?.()??null);
       const current=()=>!away()&&link.running();
@@ -1800,7 +1806,6 @@
       const source=demo?'simulation':'control-hub';
       // Canceled only by a person's Stop (no reason). The page ending the run gives its reason, and the run fails with it.
       running={stop(reason){if(!stopped&&!reason)personStop=true;stopped=true;run?.stop(reason);pulseRun?.stop(reason);testStop?.();}};
-      let connectionStop='';
       // Someone else on the robot, found while waiting for it (relink): the run ends for good.
       let waiting=false,taken=false;const stale=H().debugRefusal?.();
       // Turn tuning outlives one lost Torque Debug session (a Wi-Fi gap at full power): the page starts Torque Debug again by itself
@@ -1839,6 +1844,7 @@
       }):null;
       const offHeard=demo?null:listen?.(()=>{heardAt=clock.now();});
       const watchPrompt=setInterval(()=>{
+        if(slept()&&!stopped)stopNow(SLEPT);
         if(!paused)return;
         if(paused.inline)connectionStop=H().checkReadiness?.()?.motion||connectionStop;
         if(connectionStop||!current())stopNow(connectionStop||'The robot or the page changed while Torque waited. Run the check again.');

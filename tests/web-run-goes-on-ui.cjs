@@ -24,6 +24,8 @@ const beats=[],HIDDEN=Number(process.env.HIDDEN_SECONDS)||20,wait=ms=>new Promis
   try{
     browser=await chromium.launch({channel:'chrome',env:env(),headless:true,ignoreDefaultArgs:['--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],args:['--enable-unsafe-swiftshader','--disable-features=LocalNetworkAccessChecks']});
     const ctx=await browser.newContext({viewport:{width:1280,height:800}});
+    // isolate takes WebRTC away; the page's connection to itself reaches nothing outside, so this check has the real one.
+    await ctx.addInitScript(()=>{window.realRTC=window.RTCPeerConnection;});
     await isolate(ctx,url);
     // hub is null while the robot is gone: nothing answers, as a robot switched off.
     await ctx.route('http://127.0.0.1:8080/**',async r=>{const req=r.request();
@@ -36,6 +38,9 @@ const beats=[],HIDDEN=Number(process.env.HIDDEN_SECONDS)||20,wait=ms=>new Promis
       if(typeof h==='function')x.host=o=>{const d=o?.debug;
         if(d){const latest=d.latest;d.latest=()=>{const r=latest();if(r.manifest)r.manifest.chassisPulse=r.manifest.chassisPulseCurrent=true;return r;};window.__calHost=o;}
         return h.call(x,o);};}});});
+    // The connection that keeps the computer awake during a run (web/runtime.js holdAwake).
+    await ctx.addInitScript(()=>{window.awakeCalls=[];Object.defineProperty(window,'RTCPeerConnection',{configurable:true,value:class extends window.realRTC{constructor(...a){super(...a);window.awakeCalls.push(this);}}});});
+    const awake=()=>page.evaluate(()=>window.awakeCalls.filter(c=>c.connectionState==='connected').length);
     page=await ctx.newPage();page.setDefaultTimeout(60000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(url);await page.click('#web-browser-store');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');
@@ -61,7 +66,9 @@ const beats=[],HIDDEN=Number(process.env.HIDDEN_SECONDS)||20,wait=ms=>new Promis
     const fits=async what=>{assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),what+': nothing scrolls sideways');
       assert.ok(await banner.evaluate(e=>{const b=e.getBoundingClientRect(),bar=document.querySelector('header').getBoundingClientRect();return Math.abs(b.top-bar.bottom)<1&&[...e.querySelectorAll('p,button:not([hidden])')].every(x=>{const r=x.getBoundingClientRect();return r.left>=b.left&&r.right<=b.right+1&&r.top>=b.top&&r.bottom<=b.bottom&&x.scrollWidth<=x.clientWidth+1;});}),what+': the words and buttons fit under the bar');};
     const shot=n=>page.screenshot({path:path.join(results,n+'.png'),animations:'disabled'});
+    assert.equal(await page.evaluate(()=>window.awakeCalls.length),0,'nothing keeps the computer awake before a run');
     await start();await going('Calibrate');
+    await page.waitForFunction(()=>window.awakeCalls.filter(c=>c.connectionState==='connected').length===2,null,{timeout:10000});
     assert.match(await banner.innerText(),/Calibration is running on the robot\. Press\s+spacebar\s+to cancel\./);
     for(const [width,height] of [[1280,800],[390,844]]){await page.setViewportSize({width,height});await wait(300);await fits('at '+width);await shot('calibrate-'+width);}
     await page.setViewportSize({width:1280,height:800});
@@ -78,7 +85,7 @@ const beats=[],HIDDEN=Number(process.env.HIDDEN_SECONDS)||20,wait=ms=>new Promis
     const late=at.slice(1).filter((t,i)=>t-at[i]>=300).length;assert.ok(late<=1+beats.length*.01&&gap<1500,`${late} heartbeats came after 300 ms, the longest after ${Math.round(gap)} ms`);
     // Every 100 ms, as in a tab that shows.
     assert.ok(beats.length>HIDDEN*8.5,'ten heartbeats a second: '+beats.length/HIDDEN);
-    await going('hidden');await page.bringToFront();await video.close();await going('shown again');
+    await going('hidden');assert.equal(await awake(),2,'and the computer is kept awake behind another tab');await page.bringToFront();await video.close();await going('shown again');
     // Every other page.
     for(const [name,open] of [['Setup',()=>page.click('#robot-setup-tab')],['Simulate',()=>page.click('#simulate-tab')],['Export',()=>page.click('#export-tab')],['Drive',()=>page.click('#drive-tab')],['Settings',async()=>{await page.click('#more');await page.click('#menu-settings');}]]){
       await open();await wait(700);await going(name);await fits(name);await shot(name.toLowerCase());
@@ -88,7 +95,7 @@ const beats=[],HIDDEN=Number(process.env.HIDDEN_SECONDS)||20,wait=ms=>new Promis
     // Space in a text field is the stop, and types again once nothing runs.
     const field=page.locator('#settings-view input:is([type=text],:not([type])):visible').first();
     if(await field.count()){await field.focus();await page.keyboard.press('Space');}else await page.keyboard.press('Space');
-    await ended('Settings');
+    await ended('Settings');assert.equal(await awake(),0,'the computer may sleep again');
     await page.waitForFunction(()=>!window.__calHost.debug.running(),null,{timeout:15000});
     await start();await going('again');await banner.getByRole('button',{name:'Cancel'}).click();await ended('Cancel');
     assert.match(await pane.innerText(),/[Cc]ancell?ed|[Ss]topped/);await shot('canceled');

@@ -7336,6 +7336,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   driveHeld.innerHTML='<h2>Drive opens when the calibration ends.</h2><button type="button" class="primary danger">STOP</button>';
   driveHeld.querySelector('button').onclick=()=>stopRobot();document.querySelector('#drive-view')?.append(driveHeld);
   function runTick(){const now=performance.now(),run=runsGoing(),going=run||checksGoing(),real=!!window.deckRun();
+    api.holdAwake?.(real);
     if(going)runShown=now;const show=going||runShown>0&&now-runShown<600;
     if(runBanner.hidden===show){runBanner.hidden=!show;document.documentElement.toggleAttribute('data-robot-run',show);}
     if(going){const asks=imuCal?.state().paused||markedCal?.state().paused;
