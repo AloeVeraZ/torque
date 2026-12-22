@@ -98,7 +98,7 @@ const SCENARIOS={
   'no-address':'joined, but no address comes','hotspot-mid-join':'something turns the hotspot on during a join','store':'Android refuses to store the network',
   'lost':'the Wi-Fi goes away for long: back on the hotspot until the next start','lost-briefly':'the Wi-Fi goes away briefly: the robot stays, asks Android to look again, and the driving link is left alone',
   'new-address':'a new address on the Wi-Fi: the driving link moves there','hotspot-by-something-else':'something else turns the hotspot on: the helper steps aside',
-  'start':'a start with a saved Wi-Fi: nothing moves until the robot is up and the grace time is over','start-driver-station':'a start with a Driver Station connected: the robot stays',
+  'start':'a start with a saved Wi-Fi: nothing moves until the robot is up, then the saved Wi-Fi is tried at once','start-driver-station':'a start with a Driver Station connected: the robot stays',
   'start-op-mode':'a start with an op mode running: the robot stays','start-unfinished':'two unfinished tries: no third','start-leftover':'only a leftover first try in the file: nothing moves',
   'start-forgotten':'a start when Android no longer has the network','stuck':'the hotspot does not come back after a first try: it is asked for until it does',
   'stuck-saved':'the same with a saved Wi-Fi: the next start leaves it alone','again':'do=again after a start that found the robot in use',
@@ -178,7 +178,7 @@ test('the Wi-Fi helper is marked as Torque’s and has no package',()=>{
   assert.ok(text.startsWith('// Torque manages this file'));
   assert.doesNotMatch(text,/^\s*package\s/m);
   // What no scenario sees, as they set their own times and folder and have no power cut with a disk's cache: the shipped values.
-  for(const kept of ['File("/sdcard/FIRST/settings/torque/wifi.properties")','startMs = 90000, graceMs = 15000, stopMs = 6000, switchMs = 15000, lookMs = 12000, joinMs = 35000, addressMs = 15000, backMs = 25000','againMs = 5000, lostMs = 30000, pauseMs = 250','out.getFD().sync();'])assert.ok(text.includes(kept),kept);
+  for(const kept of ['File("/sdcard/FIRST/settings/torque/wifi.properties")','startMs = 90000, stopMs = 6000, switchMs = 15000, lookMs = 12000, joinMs = 35000, addressMs = 15000, backMs = 25000','againMs = 5000, lostMs = 30000, pauseMs = 250','out.getFD().sync();'])assert.ok(text.includes(kept),kept);
 });
 
 test('the Wi-Fi helper on a stand-in Control Hub',{timeout:420000},async t=>{

@@ -18,7 +18,7 @@ const old=v=>fs.readFileSync(path.join(__dirname,`fixtures/torque-link-v${v}.jav
 const V1=old(1),V2=old(2),V3=old(3);
 const TEAM='package org.firstinspires.ftc.teamcode;\npublic class TorqueLink extends LinearOpMode { /* the team’s own */ }\n';
 // A hub's web server and shell as OnBot Java and the Robot Controller app answer them.
-function hub(serial,{helper=false,version=4,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0,startRefused=0,linkBuilt=false}={}){
+function hub(serial,{helper=false,version=5,teamFails=false,running=[false],buildOk=[true],onHub=false,unbuilt=false,startFails=0,startRefused=0,linkBuilt=false}={}){
   const log=[];let builds=0,idle=0,file=onHub?SOURCE:null,built=linkBuilt;
   const status=()=>({completed:true,running:false,successful:teamFails?false:true,startTimestamp:builds?100+builds:teamFails?5:-1});
   const http=async(method,p,body)=>{log.push(method+' '+p.split('?')[0]);
@@ -58,9 +58,9 @@ linkTest('a hub whose link answers is left alone',async()=>{
   const {putWifiLink}=await load(),h=hub('B',{helper:true});
   await putWifiLink(h);assert.deepEqual([...h.log],['GET /torque/ping']);
 });
-linkTest('a version 3 link is replaced by version 4 over the cable, its file kept first',async()=>{
+linkTest('an older link is replaced by this version over the cable, its file kept first',async()=>{
   // The version 3 file on the hub: this one as it was before writes stopped taking Torque Debug's lines.
-  const {putWifiLink}=await load(),h=hub('B3',{helper:true,version:3}),v3=SOURCE.replace('{\\"torque\\":4}','{\\"torque\\":3}'),kept=[];
+  const {putWifiLink}=await load(),h=hub('B3',{helper:true,version:3}),v3=SOURCE.replace('{\\"torque\\":5}','{\\"torque\\":3}'),kept=[];
   assert.notEqual(v3,SOURCE);await put(h,v3);
   assert.equal(await putWifiLink(h,{backup:(n,t)=>kept.push([n,t])}),true);assert.equal(h.file(),SOURCE);
   assert.deepEqual(kept,[['TorqueLink.java',v3]]);assert.equal(h.log.at(-1),'shell am force-stop');

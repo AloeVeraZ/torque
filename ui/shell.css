@@ -2,7 +2,17 @@
 @layer system {
   /* ---- The bar ----------------------------------------------------------------------------------------------------
      The name, the four places, then what the station is connected to. The place you are in has the accent under it. */
-  body.driver-station > header { position: sticky; top: 0; z-index: var(--z-bar); display: flex; align-items: center; gap: 20px; height: var(--bar-height); padding: 0 max(12px, calc((100vw - var(--page-max)) / 2 + 12px)) 0 max(var(--page-gutter), calc((100vw - var(--page-max)) / 2 + var(--page-gutter))); background: var(--bg); border-bottom: 1px solid var(--line); }
+  body.driver-station > header { position: sticky; top: 0; z-index: var(--z-bar); display: flex; align-items: center; gap: 20px; height: var(--bar-base); padding: 0 max(12px, calc((100vw - var(--page-max)) / 2 + 12px)) 0 max(var(--page-gutter), calc((100vw - var(--page-max)) / 2 + var(--page-gutter))); background: var(--bg); border-bottom: 1px solid var(--line); }
+  /* While the robot is being calibrated: what is going on and the key that cancels it, under the bar on every page. */
+  #run-banner { position: sticky; top: var(--bar-base); z-index: var(--z-bar); display: flex; align-items: center; justify-content: center; gap: var(--space-3); box-sizing: border-box; height: var(--run-height); padding: 0 var(--page-gutter); border-bottom: 1px solid var(--warn-line); background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--surface); color: var(--warn); }
+  #run-banner[hidden] { display: none; }
+  #run-banner p { margin: 0; color: inherit; font-size: var(--text-xl); line-height: 1.25; }
+  #run-banner kbd { color: var(--text); font-size: inherit; }
+  #run-banner button { flex: none; }
+  @media (max-width: 810px) {
+    #run-banner { gap: var(--space-2); padding-inline: 12px; }
+    #run-banner p { flex: 1 1 0; min-width: 0; font-size: var(--text-md); }
+  }
   .brand { flex-shrink: 0; display: flex; align-items: center; gap: 8px; min-height: var(--h-lg); color: var(--text); font: 700 22px/1 var(--font-display); letter-spacing: .01em; text-decoration: none; }
   /* An app theme's logo (docs/THEMES.md) sits before the name, 24 px tall. */
   /* The DEV theme (ui/themes.js) types its name at a prompt: a cursor that blinks after it. Reduced motion holds it on. */
@@ -651,5 +661,7 @@
 
 /* The bar's height, which every page sizes itself by (ui/tokens.css), with a second row for the places where one row has
    no room for them (above). Outside the layers, as the token is, so it wins over it. */
-@media (max-width: 810px) { :root { --bar-rows: 2; --bar-height: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }
-@media (max-width: 860px) { :root:is([data-font-wide], [data-font=dyslexic]) { --bar-rows: 2; --bar-height: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }
+:root[data-robot-run] { --run-height: 60px; }
+@media (max-width: 810px) { :root[data-robot-run] { --run-height: 92px; } }
+@media (max-width: 810px) { :root { --bar-rows: 2; --bar-base: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }
+@media (max-width: 860px) { :root:is([data-font-wide], [data-font=dyslexic]) { --bar-rows: 2; --bar-base: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }

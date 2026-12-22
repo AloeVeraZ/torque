@@ -190,8 +190,8 @@ change its code and read the robot's own Wi-Fi password, so use one that only yo
 the robot is there.
 
 The first time, Torque puts a helper (`TorqueWifi.java`) in OnBot Java, builds it and restarts the Robot Controller app. From then
-on the robot starts on its own Wi-Fi, waits for a Driver Station, and joins your Wi-Fi only when nobody is using it. If anything
-goes wrong, it goes back to its own Wi-Fi. The Hub keeps the Wi-Fi's password in Android's saved networks and a note of its name
+on the robot looks for your Wi-Fi as soon as its Robot Controller app starts, and joins it. If it does not find it, or anything goes
+wrong, it uses its own Wi-Fi. The Hub's own system turns that one on first, so it can show for a short while after power-on. The Hub keeps the Wi-Fi's password in Android's saved networks and a note of its name
 in `/sdcard/FIRST/settings/torque/wifi.properties`. Torque itself does not keep the password. Connecting to another Wi-Fi makes the robot forget the old one first, even if the new one does not work.
 
 **To go back**, plug the cable in and press **Go back to the robot's own Wi-Fi** in the same section. It takes the Wi-Fi out of the

@@ -1621,7 +1621,7 @@
       let linkLost=false,endedHere=false,heardAt=null;const drop={armed:false,lost:false,uses:0};
       const needsSavedTarget=!!checkTarget&&(Object.keys(reused).length>0||ids.length>0);
       let driveKey=ch.hardware,expectedTarget=checkTarget;
-      const clock={now:nowS,wait:clockWait},away=()=>stopped||!shown||!sameTarget()||!!H().away?.()||
+      const clock={now:nowS,wait:clockWait},away=()=>stopped||!shown||!sameTarget()||!imuOnly&&!!H().away?.()||
         // While turn tuning rides out a drop, Torque Debug is down and the robot's target is not known, which is not another target.
         imuOnly&&driveKey!==H().hardware?.()||needsSavedTarget&&(t=>t!==expectedTarget&&!(t===null&&drop.armed))(H().reusableCheckTarget?.()??null);
       const current=()=>!away()&&link.running();
@@ -1782,7 +1782,7 @@
             if(words){taken=true;connectionStop=words;H().debugHold?.(words);stopNow(words);return false;}}
           const m=d?.running?.()&&d.latest?.()?.manifest;
           // And the robot's own target again, once Setup has read it.
-          if(m&&m!==manifest&&sameTarget()&&(!needsSavedTarget||H().reusableCheckTarget?.()===expectedTarget)){manifest=m;linkLost=false;waiting=false;return true;}
+          if(m&&m!==manifest&&sameTarget()&&(!needsSavedTarget||H().reusableCheckTarget?.()===expectedTarget)){manifest=m;linkLost=false;waiting=false;d.claim?.();return true;}
           await clock.wait(250);}
         return stopped||away()?false:'gone';}};
       const offEnd=!demo?H().debug?.onEnd?.(event=>{
@@ -2082,7 +2082,7 @@
         if(personStop&&keepsTurn)void Promise.resolve(link.send('N\t')).catch(()=>{});
         // What Undo would put back over, as this run left it.
         if(undoToken!==null)afterRun=JSON.stringify(H().records?.snapshot?.());
-        closeInput();release?.();running=null;paused=null;clearInterval(simTimer);if(imuOnly)H().runView?.({end:true,ok:!!result?.ok});
+        closeInput();release?.();running=null;paused=null;clearInterval(simTimer);if(leaving)setTimeout(()=>{if(leaving)shownFn(false);},0);if(imuOnly)H().runView?.({end:true,ok:!!result?.ok});
         if(imuOnly&&!manual&&sameTarget()&&result&&checkpoint&&H().saveProgress){
           checkpoint.at=new Date().toISOString();
           const saved=[];
@@ -2175,10 +2175,11 @@
           checkpoint.rows.results={state:'todo',updatedAt:checkpoint.at,run:{unsaved:true},issue:'The tuning was undone, so its settings are not saved. Press Run All to save them.'};
           void H().saveProgress?.(checkpoint,shownTarget,[...cut,'results']);loadProgress();}
         result=null;picked='';paint();}});
-    const away=()=>{if(document.visibilityState==='hidden')stopNow('Torque was hidden while chassis tuning ran. Keep Calibrate in view and run it again.');};
+    // The camera's calibration needs the camera in view. One by the IMU goes on in a hidden tab (ui/steady-timers.js).
+    const away=()=>{if(document.visibilityState==='hidden'&&mode()!=='imu')stopNow('Torque was hidden while calibration ran. Keep Calibrate in view and run it again.');};
     if(typeof document==='object')document.addEventListener('visibilitychange',away);
     function refresh(){syncTarget();if(!running)paint();}
-    pane={refresh};panes.add(pane);
+    pane={refresh,stop:stopNow};panes.add(pane);
     // The simulated robot waits in the middle of the field, facing the way the camera saw it, while the pane shows; the
     // simulated camera draws it there (ui/simulation.js fieldPlan reads simPose). Its mistakes are made once
     // (setSimFaults makes them again), against what Calibrate keeps when it is first made.
@@ -2194,7 +2195,9 @@
       const imu=mode()==='imu',ready=imu&&H().checkReadiness?.(),plan=imu?H().tuningPlan?.():null;
       const sensors=imu&&!manual&&H().diagnostics?.();
       const k=JSON.stringify([target(),checks(),choice(),ready?.hub,ready?.motion,plan,sensors?.localizer,sensors?.devices?.map(d=>[d.id,d.blocked]),!!H().tunerActive?.()]);if(k!==watched){watched=k;paint();}};
-    function shownFn(on){syncTarget();shown=!!on;clearInterval(watch);watch=0;offPose?.();offPose=null;if(!shown){stopNow('Chassis tuning was closed while it ran. Run it again.');needDebug(false);if(!running&&sim?.owner===pane)sim.robot=null;return;}
+    // Another page while a run by the IMU goes on: the pane leaves when the run has ended.
+    let leaving=false;
+    function shownFn(on){leaving=!on&&!!running&&mode()==='imu';if(leaving)return;syncTarget();shown=!!on;clearInterval(watch);watch=0;offPose?.();offPose=null;if(!shown){stopNow('Chassis tuning was closed while it ran. Run it again.');needDebug(false);if(!running&&sim?.owner===pane)sim.robot=null;return;}
       watch=setInterval(rewatch,500);watched='';gaps=[];lastRead=null;
       offPose=field.onPose?.(p=>{if(!finite(p?.t))return;if(lastRead!==null&&p.t>lastRead){gaps.push(p.t-lastRead);if(gaps.length>20)gaps.shift();}lastRead=p.t;})||null;
       const k=choice().kind;if(k==='robot')needDebug(true);if(k==='sim')ensureSim();paint();}
@@ -2204,7 +2207,7 @@
   // What Calibrate keeps now, as Undo would keep it (for tests: the records Electronics reads).
   const records=()=>host?.records?.snapshot?.()||null;
   const chassisNow=mode=>host?.chassis?.(mode)||null;
-  return {create,host:useHost,simPose,simFaults:setSimFaults,records,chassisNow,
+  return {create,host:useHost,stop:()=>{for(const p of panes)p.stop();},simPose,simFaults:setSimFaults,records,chassisNow,
     // the parts, for tests
     LIMITS,SLOTS,MOVES,wheelsOf,twistOf,slotPowers,rawPowers,predict,fitAssignment,moveMatches,relative,imuResult,imuAgree,unwrapped,
     clampPower,tagLost,wallDistance,nearWall,tooFar,overTime,stalled,stopReason,linkChoice,startProblems,createRun,tuneOnHub,summary,createSimRobot,simTruth,

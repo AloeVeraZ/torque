@@ -235,7 +235,7 @@ export function setupHubWifi(env){
     find('saved').hidden=!ready||!saved;
     // A robot that gave up joins at no start, so that is not said of it.
     const [joins,event,buttons]=find('saved').children;joins.hidden=!!status?.gaveUp;
-    joins.textContent=`This robot joins ${saved} each time it starts. It hosts its own Wi-Fi first and waits 15 seconds for a Driver Station, and it stays on its own Wi-Fi when one connects or when ${saved} is not there.`;
+    joins.textContent=`This robot joins ${saved} each time it starts. Its own Wi-Fi shows for a moment while it starts. It goes back to its own Wi-Fi when ${saved} is not there.`;
     event.querySelector('span').textContent=saved;buttons.hidden=!saved;
     find('again').hidden=on||typing;find('other').textContent=typing?'Cancel':'Use another Wi-Fi';
     find('form').hidden=!form;find('forgets').hidden=!saved;

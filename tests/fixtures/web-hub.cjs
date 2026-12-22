@@ -41,7 +41,7 @@ public class WebHub {
   static com.qualcomm.robotcore.util.WebHandlerManager manager = new com.qualcomm.robotcore.util.WebHandlerManager();
   public static void main(String[] a) throws Exception {
     TorqueLink.controller = new InetSocketAddress(InetAddress.getByName("127.0.0.1"), Integer.parseInt(a[2]));
-    TorqueLink.localPort = 0; TorqueLink.debugPort = Integer.parseInt(a[3]); TorqueLink.relayTables = new String[0];
+    TorqueLink.localPort = 0; TorqueLink.debugPort = Integer.parseInt(a[3]); TorqueLink.relayPort = 0;
     Proxy pages = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(InetAddress.getByName("127.0.0.1"), Integer.parseInt(a[4])));
     ProxySelector.setDefault(new ProxySelector() {
       public List<Proxy> select(URI u) { return Collections.singletonList("127.0.0.1".equals(u.getHost()) && u.getPort() == 8080 ? pages : Proxy.NO_PROXY); }

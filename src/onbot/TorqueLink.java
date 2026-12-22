@@ -7,14 +7,13 @@ import com.qualcomm.robotcore.util.WebHandlerManager;
 import org.firstinspires.ftc.ftccommon.external.WebHandlerRegistrar;
 import org.firstinspires.ftc.robotcore.internal.webserver.WebHandler;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
-import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.BindException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
@@ -55,8 +54,7 @@ import fi.iki.elonen.NanoHTTPD;
  * of this directly; the link only lets Torque's own pages do it from a browser.
  *
  * Torque puts this file on with OnBot Java and builds it; the RC app reads @WebHandlerRegistrar when it starts, so it needs a
- * restart. Do not put it on before TorqueLinkProbe.java has answered on a real hub: OnBot Java builds every file together,
- * so one that does not build takes the team's op modes off the robot too. The two both answer /torque/ping, so only one is on at a time.
+ * restart. OnBot Java builds every file together, so one that does not build takes the team's op modes off the robot too.
  *
  * No package, nested or anonymous class: Sinister crashes the Robot Controller on an OnBot Java class in a package
  * (see TorqueDebug.java).
@@ -70,8 +68,8 @@ public class TorqueLink implements WebHandler {
     // The tests point these at a stand-in Robot Controller on this computer's loopback.
     static int dropMs = 3000, localPort = ROBOCOL_PORT;
     static InetSocketAddress controller;
-    // Where a listening USB relay (src/usb-relay/DeckUsbRelay.java, TCP 20885 = :5195) shows; the tests point it at a file.
-    static String[] relayTables = {"/proc/net/tcp", "/proc/net/tcp6"};
+    // Where the USB relay (src/usb-relay/DeckUsbRelay.java) listens; the tests use a port of their own.
+    static int relayPort = 20885;
     // Torque Debug's port (TorqueDebug.PORT), never one a request names. A command is at most 400 characters; a few ride together.
     static final int DEBUG_PORT = 20886, MAX_DEBUG_BODY = 4096, MAX_DEBUG_QUEUE = 512 << 10;
     static int debugPort = DEBUG_PORT;
@@ -140,7 +138,8 @@ public class TorqueLink implements WebHandler {
         NanoHTTPD.Method method = session.getMethod();
         // The version, so the website replaces an older link (web/wifi-link.js LINK_VERSION). 2: Origin required, two bodies at once. 3: /torque/debug.
         // 4: a /torque/debug write answers empty and only the poll reads, so Torque Debug's lines reach the page in order and a heartbeat may go beside a write.
-        if ("/torque/ping".equals(uri)) return text(NanoHTTPD.Response.Status.OK, "{\"torque\":4}");
+        // 5: the USB relay is looked for without reading every connection, so a long tuning keeps its Driver Station link.
+        if ("/torque/ping".equals(uri)) return text(NanoHTTPD.Response.Status.OK, "{\"torque\":5}");
         if (method != NanoHTTPD.Method.GET && method != NanoHTTPD.Method.POST) return text(NanoHTTPD.Response.Status.METHOD_NOT_ALLOWED, "Use GET or POST.");
         String length = session.getHeaders().get("content-length");
         int size;
@@ -365,19 +364,22 @@ public class TorqueLink implements WebHandler {
         debugLock.notifyAll();
     }
 
-    /** True while DeckUsbRelay listens on 127.0.0.1:20885: a laptop is (or can start) driving over the cable. */
+    /**
+     * True while DeckUsbRelay listens on 127.0.0.1:20885: a laptop is (or can start) driving over the cable. Asked before every
+     * packet, so it is one call to the system: a listening port cannot be bound again. (Until version 5 this read /proc/net/tcp,
+     * which keeps every connection of the last minute. On a Control Hub that took over a second once tuning ran, 2026-12-22, and
+     * the Driver Station's link was lost.)
+     */
     static boolean usbRelayUp() {
-        for (String table : relayTables) {
-            try (BufferedReader r = new BufferedReader(new FileReader(table))) {
-                for (String line; (line = r.readLine()) != null; ) {
-                    String[] f = line.trim().split("\\s+");
-                    if (f.length > 3 && f[1].endsWith(":5195") && "0A".equalsIgnoreCase(f[3])) return true;
-                }
-            } catch (IOException ignored) {
-                // shortcut: an unreadable table counts as no relay (a newer Android may hide /proc/net from apps); then only the relay's own check would stop two stations.
-            }
+        try (Socket probe = new Socket()) {
+            probe.setReuseAddress(true);
+            probe.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), relayPort));
+            return false;
+        } catch (BindException e) {
+            return true;
+        } catch (IOException e) {
+            return false;
         }
-        return false;
     }
 
     private static void receive(DatagramSocket u) {

@@ -538,7 +538,7 @@
       const moves=powered(id);
       const hardware=auto().dependency(project,'drive'),localizer=id==='odometry-line'?auto().dependency(project,'localizer'):null;
       const sameRobot=()=>host.targetKey()===key&&currentSource()===source&&debug?.running()&&debug.latest()?.manifest===live.manifest;
-      const current=()=>!stopped()&&sameRobot()&&visible()&&!box.ownerDocument.hidden&&
+      const current=()=>!stopped()&&sameRobot()&&visible()&&
         auto().dependency(host.project(),'drive')===hardware&&(!localizer||auto().dependency(host.project(),'localizer')===localizer);
       const meta={hardware,session:key,controller:'Torque Debug',coordinateSource:id==='odometry-line'?'onboard estimate':'Control Hub readings',
         units:{distance:'in',heading:'deg',time:'s',current:'A',wheelPosition:'ticks'},

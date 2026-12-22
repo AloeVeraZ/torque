@@ -59,9 +59,10 @@ import fi.iki.elonen.NanoHTTPD;
  *   - Joins the Wi-Fi a person typed into Torque over the USB cable. If anything goes wrong on the way, the network is taken out of
  *     Android again and the robot goes back to its own hotspot. A Wi-Fi it joined before is forgotten first, even when the new one
  *     then does not work. (A robot switched off half way can hold the new one until it is asked to join or to go back again.)
- *   - After that, each time the robot starts, the app asks for the robot's own hotspot as always. A Driver Station gets a while to
- *     find it, and while one is connected or an op mode runs the robot stays there. Otherwise it tries that Wi-Fi once. When the
- *     Wi-Fi isn't there, or is gone for half a minute, the robot goes back to its own hotspot until its next start.
+ *   - After that, each time the robot starts, it tries that Wi-Fi first, once, as soon as the app has the robot running. The hub's
+ *     system turns the robot's own hotspot on before this app starts, so that shows for a moment. A Driver Station that is connected
+ *     by then, or an op mode that runs, keeps the robot there. When the Wi-Fi isn't there, or is gone for half a minute, the robot
+ *     goes back to its own hotspot until its next start.
  *   - It never leaves the hotspot while an op mode runs, nor a Wi-Fi that is gone while a Driver Station still runs one, and it
  *     moves nothing on the robot.
  *   - A robot that ends up with neither network is taken back to its hotspot, for as long as that takes (see watch).
@@ -81,11 +82,11 @@ import fi.iki.elonen.NanoHTTPD;
  */
 @SuppressWarnings("deprecation")
 public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.UncaughtExceptionHandler {
-    static final int VERSION = 2;
+    static final int VERSION = 3;
     static final String TAG = "TorqueWifi", THREAD = "Torque Wi-Fi";
     // The tests point these elsewhere, or make them short.
     static File file = new File("/sdcard/FIRST/settings/torque/wifi.properties");
-    static int startMs = 90000, graceMs = 15000, stopMs = 6000, switchMs = 15000, lookMs = 12000, joinMs = 35000, addressMs = 15000, backMs = 25000,
+    static int startMs = 90000, stopMs = 6000, switchMs = 15000, lookMs = 12000, joinMs = 35000, addressMs = 15000, backMs = 25000,
             againMs = 5000, lostMs = 30000, pauseMs = 250;
     // One for the app's whole life: the SDK calls attachWebServer again each time its activity binds its service.
     private static TorqueWifi instance;
@@ -254,8 +255,8 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         }
     }
 
-    // The app asks for the robot's own hotspot at every start, as always: the hub's system restarts an app that is slow to start. Then
-    // a Driver Station gets a while to find the robot, and only when nobody is using it is the saved Wi-Fi tried, once.
+    // The app asks for the robot's own hotspot at every start, as always: the hub's system restarts an app that is slow to start. The
+    // saved Wi-Fi is tried the moment the robot runs, once, unless somebody is using the robot already.
     private void atStart() {
         // A hub switched off while it was on a Wi-Fi, or on its way to its first one, starts in Wi-Fi mode. Off here: a hotspot that is
         // on stays on. (Android can still begin its next start that way, when it was asked for the hotspot from Wi-Fi mode. The way
@@ -273,7 +274,6 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         touched = true;
         step("start");
         until(startMs, () -> robotUp() || asked());
-        until(graceMs, () -> asked() || inUse());
         // The request decides now, and this start's own try is over: one that is then refused must not go on looking like a start.
         if (asked()) { step("own"); return; }
         if (inUse()) { problem = "in-use"; step("own"); return; }

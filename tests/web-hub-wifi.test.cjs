@@ -35,7 +35,7 @@ function hub({file=null,running=file!==null,moves=[],status={},opMode=false,stat
     if(!app)throw down('Nothing answered on the robot\'s port 8080.');
     if(p==='/js/rcInfo.json')return {status:200,text:'{"networkName":"robot"}'};
     // Torque's Wi-Fi link (src/onbot/TorqueLink.java): most hubs have it already. It answers once it is built and the app restarted.
-    if(p==='/torque/ping')return link?{status:200,text:'{"torque":4}'}:{status:500,text:'Mime type unknown'};
+    if(p==='/torque/ping')return link?{status:200,text:'{"torque":5}'}:{status:500,text:'Mime type unknown'};
     if(p.includes('TorqueLink')){
       if(p.startsWith('/java/file/get'))return linkFile===null?{status:404,text:''}:{status:200,text:linkFile};
       if(p.startsWith('/java/file/save')){linkFile=decodeURIComponent(body.slice(5));linkBuilt=false;return {status:200,text:'{}'};}}

@@ -5,7 +5,7 @@ const ACTIONS=new Set(['debug-current','debug-install','debug-start','debug-send
 const SESSIONED=new Set(['debug-send','debug-stop','debug-claim','debug-release']);
 // What waits while an install runs: a save or a restart would look like a crash to the guard, and a build is not to be interrupted.
 const DEBUG_HOLDS=new Set(['check-start','read-usb','debug-start','debug-current','debug-install','rc-start','read','read-all','hubs','scan','delete-config','check','activate','configure','send','take-back']);
-const BUSY='Torque Debug is busy with a test in Calibrate. Wait for the test to finish, or open Drive to stop it, then try again.';
+const BUSY='Torque Debug is busy with a test in Calibrate. Wait for the test to finish, or press the spacebar to cancel it, then try again.';
 const LEFT='Torque left this page before the robot started.';
 const CRASHED='Last time, the Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque will not put it back by itself. Press Try again to put it on once more.';
 const HOLD='so Torque has not put Torque Debug on this robot yet. Press Build in Program & Manage → OnBot Java first, because a build that fails can take your op modes off the robot. Then come back here. Press Try again to go ahead.';
@@ -15,7 +15,7 @@ const WIFI_UNSURE='Over Wi-Fi, Torque can’t tell whether all your code in OnBo
 const UNLISTED='The robot does not list Torque Debug yet. If this goes on, use Try again to build it once more.';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
-export function debugActions({own,over,hold,page,emit,progress,read,write,keep,servoRunning,otherWork}){
+export function debugActions({own,over,hold,kept=()=>false,page,emit,progress,read,write,keep,servoRunning,otherWork}){
   let robotDebug=null,debugBusy=null,starting=0,guarding=null;
   // hub -> why its last build with Torque Debug failed: every build takes the team's op modes off, so only a press builds again. Kept in this browser, as a crash is.
   const failures=()=>{const all=read('debug-failed',{});return all&&typeof all==='object'?all:{};};
@@ -52,7 +52,7 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
   // own: the install's own turn, which waits for the install before it, not for itself.
   async function giveWay(action,own=false){
     if(!own&&debugBusy&&DEBUG_HOLDS.has(action))await debugBusy.catch(()=>{});
-    if(robotDebug?.auto||robotDebug&&(action==='configure'||action==='activate'))await debugStop();
+    if(robotDebug?.auto||robotDebug&&!kept()&&(action==='configure'||action==='activate'))await debugStop();
     if(robotDebug)throw Error(BUSY);}
   // The robot runs one op mode at a time: Torque Debug waits while the Servo Test runs (web/servo.js).
   const servoFree=()=>{if(servoRunning?.())throw Error('The Servo Test is using the robot. Torque Debug starts again once it stops.');};
@@ -96,8 +96,9 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
     if(action==='debug-start')return start(data);
     throw Error('Unknown Torque Debug action.');}
   // A hidden tab's timers slow to about one a second, so the 100 ms heartbeat would come late and an output would pulse on and off
-  // with nobody watching: the session ends, and the page starts it again by itself when it shows.
-  globalThis.document?.addEventListener?.('visibilitychange',()=>{if(globalThis.document.hidden)end('stopped');});
+  // with nobody watching: the session ends, and the page starts it again by itself when it shows. A calibration that is running keeps
+  // its session, hidden or on another page (kept): ui/steady-timers.js keeps its heartbeat on time.
+  globalThis.document?.addEventListener?.('visibilitychange',()=>{if(globalThis.document.hidden&&!kept())end('stopped');});
   // end: lost, the link has gone, so the page hears it now rather than when it times out; stopped, the tab is closing or hidden,
   // whose STOP goes out at once (halt), before web/usb.js hushes the cable as the page goes.
   // usbOnly: the hub on the cable left, so only a session over the cable ends; one over Wi-Fi carries on.
@@ -107,7 +108,7 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
     stop:()=>debugStop(),
     // Torque Debug drives the robot's outputs: it only runs while Setup, Calibrate or Simulate shows, and any other page stops it.
     // Moving between those, a test's claim on it ends: on the next page it gives way to anything asked of the robot.
-    async pageChanged(next,from){if(!DEBUG_PAGES.has(next))await debugStop();else if(robotDebug&&next!==from)robotDebug.auto=true;},
+    async pageChanged(next,from){if(kept())return;if(!DEBUG_PAGES.has(next))await debugStop();else if(robotDebug&&next!==from)robotDebug.auto=true;},
     // Going on the robot or being built there, not a session that only runs.
     installing:()=>!!debugBusy,
     active:()=>starting>0||!!robotDebug||!!debugBusy};

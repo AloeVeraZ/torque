@@ -11,7 +11,7 @@ const debugTest=(name,fn)=>test(name,{skip:fs.existsSync(path.join(deps,'esbuild
 const tick=()=>new Promise(r=>setTimeout(r,0));
 
 // A fake robot behind web/own.js, and web/runtime.js's over/hold/page/storage, recording what the module does.
-async function setup({store={},kind='usb',page='calibrate',built=true,unbuilt=false,current=true,gate=null,servoRunning}={}){
+async function setup({store={},kind='usb',page='calibrate',built=true,unbuilt=false,current=true,gate=null,servoRunning,running=()=>false}={}){
   const {debugActions}=new Function(await bundle()+';return dbg;')();
   const log=[],events=[],stages=[],sessions=[],kept=[];let holds=0,guard=null;
   const c={kind,host:kind==='usb'?'usb':'192.168.43.1',serial:kind==='usb'?'HUB1':undefined,...(kind==='usb'?{shell:async()=>''}:{})};
@@ -22,7 +22,7 @@ async function setup({store={},kind='usb',page='calibrate',built=true,unbuilt=fa
     runDebug(_c,options){let end;const s={options,lines:[],ended:new Promise((ok,fail)=>{end={ok,fail};}),send:line=>{s.lines.push(line);return true;},camera:on=>on,stop:why=>{s.stopped=why;end.ok(why);},abandon(){},end};sessions.push(s);return s;}};
   const hold=async task=>{holds++;try{return await task();}finally{holds--;}};
   const state={page};
-  const m=debugActions({own,hold,servoRunning,page:()=>state.page,emit:e=>events.push(e),progress:p=>stages.push(p),
+  const m=debugActions({own,hold,servoRunning,kept:()=>running(),page:()=>state.page,emit:e=>events.push(e),progress:p=>stages.push(p),
     read:(k,f)=>k in store?JSON.parse(store[k]):f,write:(k,v)=>{store[k]=JSON.stringify(v);},keep:async(robot,name,text)=>{kept.push({robot,name,text});return name;},
     over:(host,data,task)=>{log.push(['over',host,data?.noStart===true]);return hold(()=>task(c));}});
   return {m,log,events,stages,store,sessions,kept,state,holds:()=>holds,guard:()=>guard};
@@ -45,7 +45,7 @@ debugTest('current, start, manifest and frames with the session id, a line sent,
 debugTest('a second start while one runs is refused, and one nobody claimed gives way',async()=>{
   const {m,sessions}=await setup();
   await m.run('debug-start',{session:'a'});
-  await assert.rejects(m.run('debug-start',{session:'b'}),/^Error: Torque Debug is busy with a test in Calibrate\. Wait for the test to finish, or open Drive to stop it, then try again\.$/);
+  await assert.rejects(m.run('debug-start',{session:'b'}),/^Error: Torque Debug is busy with a test in Calibrate\. Wait for the test to finish, or press the spacebar to cancel it, then try again\.$/);
   await m.run('debug-release',{session:'a'});
   assert.equal(await m.run('debug-start',{session:'b'}),true);assert.equal(sessions[0].stopped,'stopped');assert.equal(sessions.length,2);
 });
@@ -139,6 +139,15 @@ debugTest('a hidden tab ends the session, since its heartbeat would come late',a
     const t=await setup(),{m}=t;await m.run('debug-start',{session:'a'});
     listeners.visibilitychange();assert.equal(t.sessions[0].stopped,undefined,'shown: carries on');
     globalThis.document.hidden=true;listeners.visibilitychange();assert.equal(t.sessions[0].stopped,'stopped');
+  }finally{delete globalThis.document;}
+});
+debugTest('a calibration that is running keeps its session in a hidden tab and on every page, and nothing takes the robot from it',async()=>{
+  const listeners={};globalThis.document={hidden:true,addEventListener:(type,fn)=>{listeners[type]=fn;}};
+  try{
+    let running=true;const t=await setup({running:()=>running}),{m}=t;await m.run('debug-start',{session:'a'});
+    listeners.visibilitychange();for(const next of ['setup','settings','drive'])await m.pageChanged(next,'calibrate');
+    await assert.rejects(m.giveWay('activate'),/press the spacebar to cancel it/);assert.equal(t.sessions[0].stopped,undefined);
+    running=false;await m.pageChanged('drive','drive');assert.ok(t.sessions[0].stopped,'over: Drive ends it');
   }finally{delete globalThis.document;}
 });
 debugTest('while the Servo Test runs, an install and a start are refused with the desktop’s words and nothing reaches the robot',async()=>{

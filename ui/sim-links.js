@@ -738,7 +738,7 @@
         if(a.kind==='servo'&&k==='from'&&enabled.has(a.name))void send(`S\t${a.name}\t${v.toFixed(3)}`);return paint();}
       if(t.hasAttribute('data-elec-enable')&&a){if(t.checked){enabled.add(a.name);void send(`S\t${a.name}\t${set(a.name,'servo').from.toFixed(3)}`);}else{enabled.delete(a.name);void send(`E\t${a.name}\t0`);}return paint();}});
     box?.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const li=b.closest('[data-link]'),l=li&&byId(li.dataset.link),d=devs();
-      if(b.hasAttribute('data-elec-auto-stop')){runTarget=null;autoMotors=false;nextMotor='';stopPulse?.();stopWatch?.();return paint();}
+      if(b.hasAttribute('data-elec-auto-stop'))return stopAll();
       if(b.hasAttribute('data-elec-auto-start')){
         if(!automaticMode||!live()||busy||checking)return;
         watched.clear();runTarget=opts.targetKey?.();guideNext();return;
@@ -772,7 +772,8 @@
       if(b.hasAttribute('data-link-check'))void check(l);});
     // Each device's check, for Calibrate → Mechanisms → Control Hub: done, and what it was seen to do.
     const status=()=>{const d=devs();return rows(d,progress(links(),d,el(),encoderOf,mountNow())).map(x=>({name:x.name,kind:x.kind,done:!!x.done,what:x.what||''}));};
-    return {refresh:paint,automatic,busy:()=>!!busy||!!checking,status,check:id=>{const l=byId(id);return l?check(l):Promise.resolve();}};}
+    function stopAll(){runTarget=null;autoMotors=false;nextMotor='';stopPulse?.();stopWatch?.();paint();}
+    return {refresh:paint,automatic,stop:stopAll,busy:()=>!!busy||!!checking,status,check:id=>{const l=byId(id);return l?check(l):Promise.resolve();}};}
   // The left turn's pop-up lives with the rest of the left turn (ui/sim-imu-left.js); IMU tuning opens it from here as before.
   root.DeckLinks={...api,create,settingsOf,leftDialog:o=>root.DeckImuLeft.leftDialog(o)};
 })(typeof globalThis==='object'?globalThis:this);

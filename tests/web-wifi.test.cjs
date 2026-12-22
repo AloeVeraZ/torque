@@ -27,8 +27,8 @@ test('ping tells the helper, a robot without it, and nothing apart',async()=>{
 });
 test('ping never says the link is missing because the first answer came too late (Allow pressed a moment after Chrome asked)',async()=>{
   const W=await load(),late=()=>Object.assign(Error('signal timed out'),{name:'TimeoutError'});let n=0;
-  fake(u=>{if(u.pathname!=='/torque/ping')return reply(0);if(n++)return reply(200,'{"torque":4}');throw late();});
-  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:true,version:4},'asked once more');
+  fake(u=>{if(u.pathname!=='/torque/ping')return reply(0);if(n++)return reply(200,'{"torque":5}');throw late();});
+  assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:true,version:5},'asked once more');
   fake(u=>{if(u.pathname!=='/torque/ping')return reply(0);throw late();});
   assert.deepEqual(await W.ping('192.168.43.1'),{robot:false,helper:false,version:0},'late twice is no answer, not a missing link');
 });
@@ -37,7 +37,7 @@ test('ping never says the link is missing because the first answer came too late
 test('a link older than this website says to plug in once, since only the cable updates it',async()=>{
   const {LINK_VERSION,TorqueWifi:W}=await import('../web/wifi.js');
   assert.equal(LINK_VERSION,Number(/\{\\"torque\\":(\d+)\}/.exec(require('node:fs').readFileSync(require.resolve('../src/onbot/TorqueLink.java'),'utf8'))[1]),'the version TorqueLink.java answers');
-  assert.equal(W.outdated(),"Torque's Wi-Fi link on this robot is older than this website. It still works. To update it, plug the Control Hub in with USB-C, open Setup, and leave the cable in until Torque says the link is on.");
+  assert.equal(W.outdated(),"Torque's Wi-Fi link on this robot is older than this website, and it can lose the robot during a long tuning. To update it, plug the Control Hub in with USB-C, open Setup, and leave the cable in until Torque says the link is on.");
 });
 test('a robot on this computer is asked as loopback, one on the network as local',async()=>{
   const W=await load(),spaces={};
@@ -188,7 +188,7 @@ test('Torque Debug says why it could not open, and gives up after three failures
   fake(u=>{if(u.pathname==='/torque/ping')return reply(200,'{"torque":2}');throw new TypeError('Failed to fetch');});
   await assert.rejects(c.tcp(20886),e=>e.code==='old-link');
   // A failed poll is tried again after 150, 300 and 600 ms (inside the helper's 3 s hold); the fourth failure in a row closes it.
-  let n=0;fake(u=>u.pathname==='/torque/ping'?reply(200,'{"torque":4}'):++n===1?reply(200,new Uint8Array()):reply(500));
+  let n=0;fake(u=>u.pathname==='/torque/ping'?reply(200,'{"torque":5}'):++n===1?reply(200,new Uint8Array()):reply(500));
   const link=await c.tcp(20886);let ended=0;link.onClose(()=>ended++);
   await wait(700);assert.equal(ended,0,'a short drop does not end the link');
   await wait(900);assert.equal(ended,1,'four failed requests in a row close it');assert.equal(n,5);
@@ -196,7 +196,7 @@ test('Torque Debug says why it could not open, and gives up after three failures
 
 test('each Torque Debug link is a new, higher connection number',async()=>{
   const W=await load(),c=W.open('192.168.43.1'),seen=[];
-  fake(u=>{if(u.pathname==='/torque/ping')return reply(200,'{"torque":4}');seen.push([u.searchParams.get('s'),Number(u.searchParams.get('c'))]);return reply(200,new Uint8Array());});
+  fake(u=>{if(u.pathname==='/torque/ping')return reply(200,'{"torque":5}');seen.push([u.searchParams.get('s'),Number(u.searchParams.get('c'))]);return reply(200,new Uint8Array());});
   const one=await c.tcp(20886);await wait(100);await one.write(Uint8Array.from([80,10]));await wait(30);await one.close();
   const mine=new Set(seen.map(x=>x.join(' ')));assert.equal(mine.size,1,'polls and writes of one link share its number');
   const before=seen.length,two=await W.open('192.168.43.1').tcp(20886);await two.close();
@@ -411,7 +411,7 @@ test('a heartbeat never waits behind a slow write: on version 4 in its own reque
 test('no heartbeat goes beside a STOP still out, so a stalled STOP lets the hub watchdog stop the robot',async()=>{
   const W=await load(),c=W.open('192.168.43.1'),dec=new TextDecoder(),enc=s=>new TextEncoder().encode(s),sent=[];let release;
   fake(async(u,init)=>{
-    if(u.pathname==='/torque/ping')return reply(200,'{"torque":4}');
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":5}');
     const body=dec.decode(init.body||new Uint8Array());
     if(!body){await wait(200);return reply(200,new Uint8Array());}
     sent.push(body);
@@ -434,7 +434,7 @@ test('no heartbeat goes beside a STOP still out, so a stalled STOP lets the hub 
 test('a write over 4 KB is cut only at line ends',async()=>{
   const W=await load(),c=W.open('192.168.43.1'),dec=new TextDecoder(),bodies=[];
   fake(async(u,init)=>{
-    if(u.pathname==='/torque/ping')return reply(200,'{"torque":4}');
+    if(u.pathname==='/torque/ping')return reply(200,'{"torque":5}');
     const body=dec.decode(init.body||new Uint8Array());
     if(!body){await wait(200);return reply(200,new Uint8Array());}
     bodies.push(body);return reply(200,new Uint8Array());

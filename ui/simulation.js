@@ -2756,7 +2756,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Each look: one at a time, and a change that came while asking asks again. Wi-Fi has nothing to push, so a timer keeps this going;
   // with the USB watch up, none of it runs ADB. Where the watch is down, a hub that stops answering gets one chance to come back.
   let hubAsking=false,hubAskAgain=false,hubNudged;
-  async function setupWatch(){const watched=()=>robotPage()||!!api.web;if(api.web&&document.hidden)return;
+  async function setupWatch(){const watched=()=>robotPage()||!!api.web;if(api.web&&document.hidden&&!window.deckRun?.())return;
     // Connect USB on Drive opens the hub; off the pages that use it, the website lets go again so other apps can have it.
     if(api.web&&!robotPage())void api.robotLink('usb-watch',{on:false}).catch(()=>{});if(!watched()||setupBusy||!native||!api.robotLink)return;if(project.controller==='motionmodule')return mmWatch();if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
     if(hubAskAgain){hubAskAgain=false;return setupWatch();}if(!watched()||setupBusy||project.controller!=='ftc')return;
@@ -2789,7 +2789,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     try{if(setupChecking)await setupChecking;if(gen!==setupGen)throw Error(HUB_UNPLUGGED);var out=await task();}catch(e){if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();setupRender();throw e;}
     if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();await setupRead_();if(gen!==setupGen)throw Error(HUB_UNPLUGGED);return out;}
   // The same with what it is doing on the screen, and what went wrong too. Answers whether it happened.
-  async function setupAct(doing,task){const gen=setupGen;setupFail('');setupNote(doing);try{await setupDo(()=>{setupNote(doing);return task();});return true;}catch(e){if(gen===setupGen)setupFail(e.message);return false;}}
+  async function setupAct(doing,task){const gen=setupGen;if(window.deckRun?.()){setupFail(RUN_FIRST);return false;}setupFail('');setupNote(doing);try{await setupDo(()=>{setupNote(doing);return task();});return true;}catch(e){if(gen===setupGen)setupFail(e.message);return false;}}
   // ---- the robot's own configuration, built from its Setup (the names and ports Configure set, the hubs on its wiring), never typed
   // twice. With no Control Hub it is the virtual robot's: Configure edits it and its changes go back into Setup, Debug and
   // Calibrate show it. With a hub plugged in it goes straight onto the robot; Save as file takes it out either way.
@@ -2968,8 +2968,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const motorChecker=window.DeckMotorCheck?.create({debug:{running:()=>!!liveDebug?.running(),send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},latest:()=>liveDebug?.latest()||{},onEnd:fn=>liveDebug?liveDebug.onEnd(fn):()=>{}}});
   const configureShown=()=>setupShown&&flowStep==='configure'&&!!$('#rs-step-configure')?.offsetParent&&document.visibilityState!=='hidden';
   let checkStarted=null;// whether Torque Debug was already running when Configure's checks began (null: no check since end())
+  const RUN_FIRST='Calibration is running on the robot. Press the spacebar to cancel it first.';
   const motorCheckApi=motorChecker&&{stop:()=>motorChecker.stop(),robot:()=>setupRead?.serial||setupConn?.host||'',
-    off:()=>editorVirtual&&setupConn?'This is Setup’s own configuration. Checks work on the robot’s active configuration: press Edit next to it in Setup → Hubs.':!setupConn||sampleOn()||!liveDebug?browserCant()||'Connect to the robot first: plug the Control Hub in by USB-C, or join its Wi-Fi, with the robot on.':debugBusy()?'Torque is busy with the robot. Check once it has finished.':'',
+    off:()=>editorVirtual&&setupConn?'This is Setup’s own configuration. Checks work on the robot’s active configuration: press Edit next to it in Setup → Hubs.':!setupConn||sampleOn()||!liveDebug?browserCant()||'Connect to the robot first: plug the Control Hub in by USB-C, or join its Wi-Fi, with the robot on.':window.deckRun?.()?RUN_FIRST:debugBusy()?'Torque is busy with the robot. Check once it has finished.':'',
     async ready(still=()=>true){const ready=()=>liveDebug.running()&&!!liveDebug.latest().manifest&&!!liveDebug.latest().frame;if(checkStarted===null)checkStarted=liveDebug.running()||!!liveDebug.state().starting;if(ready())return;
       configEditor?.say('Starting Torque Debug on the robot, so Torque can check the devices…');/* This press starts it once, after a start by itself that is still under way, and the 45 s are counted after a build. */let on=liveDebug.begin(),end=Date.now()+45000;while(!ready()&&Date.now()<end&&configureShown()&&still()){await new Promise(r=>setTimeout(r,200));on||=liveDebug.begin();if(liveDebug.state().installing)end=Date.now()+45000;}configEditor?.say('');
       if(!still())throw Error('The check was stopped.');if(!ready())throw Error(configureShown()?'Torque Debug did not start on the robot, so nothing was checked. Open Setup → Debug to see why.':'The check stopped: Configure was left.');},
@@ -3237,9 +3238,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Setup's tools run no Torque Debug, all but Debug, which is nothing but Torque Debug's readings: it is a page of its own
   // ('debug') that, like Calibrate, starts Torque Debug over the robot's Wi-Fi as well as over the cable.
   const debugShown=()=>setupShown&&flowStep==='debug';
-  const debugPage=()=>setupShown?(flowStep==='debug'?'debug':SETUP_TOOLS.includes(flowStep)?'':'setup'):calibrating?(calTop==='fieldcam'&&!fieldAutoDebug&&!laneDebug||calTop==='imucal'&&!imuCalDebug&&!swerveDebug&&robotSection!=='measurements'?'':'calibrate'):active?'simulate':'';
+  const debugPage=()=>window.deckRun?.()?'calibrate':setupShown?(flowStep==='debug'?'debug':SETUP_TOOLS.includes(flowStep)?'':'setup'):calibrating?(calTop==='fieldcam'&&!fieldAutoDebug&&!laneDebug||calTop==='imucal'&&!imuCalDebug&&!swerveDebug&&robotSection!=='measurements'?'':'calibrate'):active?'simulate':'';
   const debugBusy=()=>!!robotSending||!!checking?.running||!!hubTest||setupBusy||autoBusy||!!setupScanning;
-  const debugAway=()=>document.visibilityState==='hidden';
+  const debugAway=()=>document.visibilityState==='hidden'&&!window.deckRun?.();
   const debugWanted=()=>{const page=debugPage();return !tunerActive()&&!!liveDebug&&!!page&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto&&(page==='calibrate'||page==='debug'||calHost()==='usb'||configureShown()&&!!$('#rs-step-configure [data-ce-back]'));};
   const DEBUG_WAITS=/Competition mode is on|Press Try again|is running on the robot\. Stop it first|could not build|did not build/i,DEBUG_DOWN=/Robot Controller app on this Control Hub is not answering/;
   const sentence=t=>{const x=String(t||'').trim();return !x||/[.!?…]$/.test(x)?x:x+'.';};
@@ -3284,7 +3285,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     {const here=debugShown()?$('#rs-debug-gate'):$('#cal-gate');if(here&&b.previousElementSibling!==here)here.after(b);}
     const s=liveDebug.state(),live=liveDebug.running()&&!!liveDebug.latest().manifest;
     const want=(calibrating&&calTop!=='fieldcam'||debugShown())&&!!setupConn&&!sampleOn()&&!!pipeline().config&&project.controller==='ftc';
-    const failed=!!(debugAuto.hold||calAutoText),doing=!!(s.installing||s.starting||liveDebug.running()||debugAuto.going),busy=want&&!live&&!!(s.installing||s.starting||debugAuto.going);
+    const failed=!!(debugAuto.hold||calAutoText),doing=!!(s.installing||s.starting||liveDebug.running()||debugAuto.going),busy=want&&!live&&!!(s.installing||s.starting||debugAuto.going)||!!calLease&&!mechRun&&!chassisCal?.busy?.()&&!!window.deckRun?.();
     let text='',kind='warn';
     if(want&&!live){if(hubLive?.linking)text='Torque is putting its Wi-Fi link on this robot first. Torque Debug starts when that is done, in about a minute.';
       else if(failed&&!doing){text=sentence(calAutoText||debugAuto.hold);kind='bad';}
@@ -3367,7 +3368,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     calHtml($('#rs-problems'),window.DeckWiring.problemLines(st.problems.filter(x=>!x.keys.length)));
     const test=setupRobot?setupTestHtml():'';$('#rs-test').hidden=!test;calHtml($('#rs-test-body'),test);}
   async function hubTestAct(act){const HS=window.DeckHubSetup,set=next=>{hubTest=next;setupRender();};
-    if(act==='begin')return set({stage:'confirm'});
+    if(act==='begin')return window.deckRun?.()?setupFail(RUN_FIRST):set({stage:'confirm'});
     if(act==='cancel'){if(hubTest?.stage!=='confirm')await liveDebug?.stop().catch(()=>{});return set(null);}
     if(act==='go'){if(!liveDebug)return;set({stage:'starting',text:'Putting the test on the robot and building it…'});await detectLink();
       if(!await liveDebug.install()){if(hubTest)setupFail('The robot could not build the test program. Check OnBot Java for errors in its code.');return set(null);}
@@ -6288,10 +6289,6 @@ r.sensorPlace=sp;
   function calSelect(key,section=null){const was=calTop;
     const requested=key==='imucal'?'chassis':key==='calibrate'?calTab:key;
     const next=section||(Object.hasOwn(robotSections,requested)?requested:null);
-    if(next!=='mechanisms')mechStop();
-    if(was==='imucal'&&next!==robotSection)imuCal?.stop('Chassis tuning was closed while it ran. Run it again.');
-    // Not on the page already showing: this is called again for it.
-    if(next!==robotSection)chassisStop();
     robotSection=next;
     if(was==='imucal'&&$('#cal-hardware-tests:not([hidden])'))hardwareTests?.stop('You left this page while recording. Start again.');
     if(key==='camera')camPicked=camPicked||!camHere();
@@ -6643,7 +6640,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const n=steps.filter(li=>li.dataset.state==='pass').length,counted=steps.filter(li=>!['info','optional'].includes(li.dataset.state)).length;
     calHtml(rail,`<div class="cal-elec-listhead"><b>Chassis</b><span class="rs-pill ${n===counted?'ok':''}">${n} of ${counted} done</span></div><div class="sim-garage-rail">${steps.map(li=>{const st=li.dataset.state,done=st==='pass';
       return `<button type="button" class="sim-tile cal-elec-tile${done?' done':''}${st==='locked'?' locked':''}" data-swerve-pick="${calEsc(li.dataset.chassisStep)}" aria-pressed="${li===cur}"><span class="cal-elec-badge" aria-hidden="true">${calEsc(({code:'{ }',drive:'▶'})[li.dataset.chassisStep]||String(steps.indexOf(li)+1))}</span><span class="sim-tile-text"><b>${done?'<i class="cal-elec-tick" aria-label="done">✓</i> ':''}${calEsc(title(li))}</b>${sub(st)?`<small>${calEsc(sub(st))}</small>`:''}</span></button>`;}).join('')}</div>`);}
-  $('#cal-swerve-rail')?.addEventListener('click',e=>{const b=e.target.closest('[data-swerve-pick]');if(!b)return;if(b.dataset.swervePick!==swervePick)chassisStop();swervePick=b.dataset.swervePick;swerveRail();$('#cal-swerve-pane').scrollTop=0;});
+  $('#cal-swerve-rail')?.addEventListener('click',e=>{const b=e.target.closest('[data-swerve-pick]');if(!b)return;swervePick=b.dataset.swervePick;swerveRail();$('#cal-swerve-pane').scrollTop=0;});
   if($('#cal-swerve-pane'))new MutationObserver(list=>{if(list.every(m=>m.target.closest?.('[data-chassis-volts],[data-chassis-now],[data-chassis-fieldmap]')))return;if(!$('#cal-swerve-manual').hidden)swerveRail();}).observe($('#cal-swerve-pane'),{childList:true,subtree:true});
   // The active configuration on the robot, as Setup read it.
   const activeConfigNow=()=>{const name=setupRead?.active?.name,xml=name&&setupRead?.files?.[name];return xml?{name,xml}:null;};
@@ -6677,7 +6674,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // Export → TeleOp (ui/sim-teleop-tab.js): the controller live, the chassis on its sticks, each mechanism Setup has on
   // buttons, the file sent to the robot by itself, and the one class of everything Calibrate measured. Its choices are kept
   // with the calibration; what was last sent is remembered apart, by setup.
-  const exportBusy=()=>calLease?'A calibration test is running.':robotSending?'Torque is sending something else to the robot.':checking?.running||hubTest||setupBusy||autoBusy?'Torque is busy with the robot.':chassisCal?.busy?.()?'A check or a tune is running in Mechanisms.':'';
+  const exportBusy=()=>calLease||swerveRun?.running()?'A calibration test is running.':robotSending?'Torque is sending something else to the robot.':checking?.running||hubTest||setupBusy||autoBusy?'Torque is busy with the robot.':chassisCal?.busy?.()?'A check or a tune is running in Mechanisms.':'';
   const competition=()=>window.DeckWiring.competitionHtml(project,hubUsb());
   const teleopTarget=()=>project.controller==='ftc'&&setupConn&&!setupConn.mm?calTargetKey():null;
   async function putTeleopJava(file,source,target,auto){
@@ -6794,7 +6791,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // simulated robot, and writes what it found where Electronics and Mechanisms keep a person's answers: with no robot,
   // only the simulated robot's records (sampleCal, as Electronics does), never this setup's own.
   function startUse(){
-    if(calLease||debugBusy()||tunerActive()||linksCal?.busy()||chassisCal?.busy?.())return false;
+    if(calLease||debugBusy()||tunerActive()||linksCal?.busy()||chassisCal?.busy?.()||swerveRun?.running())return false;
     const lease=()=>{if(calLease===lease)calLease=null;};calLease=lease;
     // A check holds Torque Debug as a student's: a robot read asked for meanwhile waits instead of ending the session mid-check.
     liveDebug?.claim?.();return lease;
@@ -7251,11 +7248,11 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const current=parts.find(part=>part.key===mechPick&&!part.done)||parts.find(part=>!part.done)||parts[0];
     if(current)mechGo(current.key);
   }
-  function mechGo(key){const moved=key!==mechPick;if(moved){mechStop();chassisStop();}mechPick=key;mechWasDone=null;mechRail();const sec=key.startsWith('mech:')&&[...$$('#cal-gates .cal-mech')].find(x=>'mech:'+x.dataset.calMechRow===key);
+  function mechGo(key){const moved=key!==mechPick;mechPick=key;mechWasDone=null;mechRail();const sec=key.startsWith('mech:')&&[...$$('#cal-gates .cal-mech')].find(x=>'mech:'+x.dataset.calMechRow===key);
     if(sec&&!sec.querySelector('.cal-chip[aria-pressed=true]'))sec.querySelector('.cal-chip:not([disabled]):not([data-state=pass])')?.click();
     // The pane scrolls on its own on a wide window: another part opens at its top.
     if(moved&&$('#cal-mech-pane'))$('#cal-mech-pane').scrollTop=0;}
-  $('#cal-mech-rail')?.addEventListener('click',e=>{if(e.target.closest('#cal-mech-all')){const was=mechPick;mechExpanded=!mechExpanded;mechRail();if(mechPick!==was)chassisStop();return;}const b=e.target.closest('[data-mech-pick]');if(b){mechGo(b.dataset.mechPick);$('#cal-mech-pane').scrollIntoView({block:'nearest'});}});
+  $('#cal-mech-rail')?.addEventListener('click',e=>{if(e.target.closest('#cal-mech-all')){mechExpanded=!mechExpanded;mechRail();return;}const b=e.target.closest('[data-mech-pick]');if(b){mechGo(b.dataset.mechPick);$('#cal-mech-pane').scrollIntoView({block:'nearest'});}});
   // The chassis and the sensor checks redraw themselves; the list follows at once (a microtask, before the screen is drawn),
   // so a part redrawn in an animation frame never shows beside the open one. The rail is beside the pane, not in it.
   if($('#cal-mech-pane'))new MutationObserver(list=>{if(list.every(m=>m.target.closest?.('[data-chassis-fieldmap],[data-chassis-now],[data-chassis-volts],[data-chassis-rolled],[data-turn-heading]')))return;mechRail();}).observe($('#cal-mech-pane'),{childList:true,subtree:true});
@@ -7292,7 +7289,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   liveDebug?.onEnd(()=>{tuningFrameTarget=null;});
   // Torque Debug starting by itself (debugAutoTick): looked at every second on any page, and told whatever ends it on the robot
   // before Camera is, so a hold is in place before Camera's own link looks again.
-  if(liveDebug){setInterval(()=>void debugAutoTick(),1000);setInterval(debugBanner,250);liveDebug.onEnd(debugEnded);$('#cal-debug-banner [data-banner-retry]')?.addEventListener('click',()=>debugRetry());}
+  if(liveDebug){setInterval(()=>void debugAutoTick(),1000);setInterval(()=>{debugBanner();runTick();},250);liveDebug.onEnd(debugEnded);$('#cal-debug-banner [data-banner-retry]')?.addEventListener('click',()=>debugRetry());}
   // ---- Mechanisms: a gate stepper per mechanism (docs/CALIBRATION.md, ui/sim-tune.js). Nothing shows until the Control
   // Hub's devices are read (G0); then each mechanism Setup knows, with the devices it runs on, walks its template's gates:
   // identify, bind and direction, units, zero, range, feedforward, feedback, sensor thresholds, commit. Gates that drive
@@ -7308,10 +7305,42 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // The chassis page's own runs (Run test, a pod's tune, a check) move the robot by themselves too: they end with what shows their
   // Stop. A swerve's automatic run going on is stopped whole, not only the tune it is in.
   function chassisStop(){if(!chassisCal?.busy?.())return false;if(swerveRun?.running())swerveRun.stop();else chassisCal.stopAll();return true;}
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){mechStop();chassisStop();}});
-  // Space on a question's Yes or No button answers it, as a keyboard does on any button.
-  document.addEventListener('keydown',e=>{if(e.code!=='Space'||e.repeat||e.target?.matches?.('textarea,[contenteditable],input:not([type]),input[type=text]'))return;
-    if(mechRun)mechStop();else if(!calibrating||e.target?.closest?.('[data-chassis$=yes],[data-chassis$=no]')||!chassisStop())return;e.preventDefault();e.stopPropagation();},true);
+  // ---- What runs on the robot, and its one stop ----
+  // A calibration goes on behind another tab, another program or another of Torque's pages until it ends, Space or Cancel is
+  // pressed, or the tab closes. deckRun: one is going on the real robot; web/debug.js and web/runtime.js keep its session and
+  // ui/steady-timers.js its heartbeat. runReal is settled as it starts, so a lost connection does not make it a simulated one.
+  let runReal=null,calLeaving=false,runShown=0,runOn=0,stopHeld=false;
+  const runsGoing=()=>{const on=!!(imuCal?.state().running||markedCal?.state().running||swerveRun?.running()||chassisCal?.busy?.()||mechRun);
+    if(!on)runReal=null;else runReal??=!!calConnection();return on;};
+  window.deckRun=()=>runsGoing()&&runReal;
+  // Shorter checks in Setup and Calibrate that a person watches: Space stops them too, and leaving their page still does.
+  const checksGoing=()=>!!(calLease||motorChecker?.busy()||hubTest?.running||linksCal?.busy()||hardwareTests?.busy());
+  function stopRobot(){if(!runsGoing()&&!checksGoing())return false;
+    // Each on its own: one that throws must not keep the rest, or the robot's own stop at the end, from being sent.
+    for(const stop of [()=>window.DeckFieldAuto?.stop(),()=>swerveRun?.stop(),()=>mechStop(),()=>chassisStop(),
+      ()=>{const motors=document.querySelector('[data-ce-motors-stop]');if(motors)motors.click();else motorChecker?.stop();},
+      ()=>linksCal?.busy()&&linksCal.stop(),()=>hardwareTests?.busy()&&hardwareTests.stop(),()=>hubTest?.running&&void hubTestAct('cancel'),
+      ()=>cameraLine?.stop?.(),()=>window.DeckCalibrationProcedures?.close(),()=>liveDebug?.running()&&liveDebug.stopAll()])
+      try{stop();}catch(e){console.error(e);}
+    return true;}
+  // STOPS THE ROBOT: Space wins over whatever has the focus, a text field or a question's button included, and presses nothing after.
+  addEventListener('keydown',e=>{if(e.code!=='Space'&&e.key!==' ')return;if(e.repeat?!stopHeld:!stopRobot())return;stopHeld=true;e.preventDefault();e.stopPropagation();},true);
+  addEventListener('keyup',e=>{if(!stopHeld||e.code!=='Space'&&e.key!==' ')return;stopHeld=false;e.preventDefault();e.stopPropagation();},true);
+  const runBanner=document.createElement('div');runBanner.id='run-banner';runBanner.hidden=true;
+  runBanner.innerHTML='<p role="status"><span data-run-what></span> <strong>Press <kbd>spacebar</kbd> to cancel.</strong></p><button type="button" class="secondary" data-run-open>Open Calibrate</button><button type="button" class="primary" data-run-cancel>Cancel</button>';
+  document.querySelector('body>header')?.after(runBanner);
+  runBanner.querySelector('[data-run-cancel]').onclick=()=>stopRobot();
+  runBanner.querySelector('[data-run-open]').onclick=()=>void api.page?.('calibrate');
+  function runTick(){const now=performance.now(),run=runsGoing(),going=run||checksGoing(),real=!!window.deckRun();
+    if(going)runShown=now;const show=going||runShown>0&&now-runShown<600;
+    if(runBanner.hidden===show){runBanner.hidden=!show;document.documentElement.toggleAttribute('data-robot-run',show);}
+    if(going){const asks=imuCal?.state().paused||markedCal?.state().paused;
+      const text=!run?'A robot check is running.':asks?'Calibration is waiting for your answer.':real?'Calibration is running on the robot.':'Calibration is running on the simulated robot.',what=runBanner.querySelector('[data-run-what]');
+      if(what.textContent!==text)what.textContent=text;setHidden(runBanner.querySelector('[data-run-open]'),!run||!calLeaving);}
+    // Nothing else drives the robot meanwhile.
+    for(const el of document.querySelectorAll('#drive-view,#connect-view,#cal-debug'))if(el.inert!==real)el.inert=real;
+    if(run)runOn=now;else if(runOn&&now-runOn>600){runOn=0;if(calLeaving){calLeaving=false;calibrateOn(false);}
+      if(document.hidden&&liveDebug?.running())void liveDebug.stop();dispatchEvent(new Event('deck-run-end'));}}
   function calHubHash(){const st=window.DeckWiring.state(project);return TU.hash(st.rows.map(r=>[r.name,r.family,r.hub??'',r.port??r.bus??'',r.model??'']).sort());}
   function calHubRead(info){const {readout,config,scan,guessed}=project.calibration.hub||{};project.calibration.hub={guessed,...(readout?{readout}:{}),...(config?{config}:{}),...(scan?{scan}:{}),...info,at:new Date().toISOString(),hash:calHubHash()};calSave();}
   const calRec=id=>(project.calibration.mechs[id]??={gates:{}});
@@ -7528,7 +7557,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const hist=[],off=liveDebug.listen((f,v)=>{hist.push({t:f.t/1000,u:TU.toUnits(v[key],rec.transform||{})});if(hist.length>40)hist.shift();});
     const speed=()=>{const h=hist.filter(x=>finite(x.u));if(h.length<3)return 0;const a=h[h.length-4]||h[0],b=h.at(-1);return (b.u-a.u)/Math.max(1e-3,b.t-a.t);};
     const target=calTargetKey(),out=p=>{if(p)mechLive();
-      if(p&&(!calibrating||robotSection!=='mechanisms'||!liveDebug.running()||target!==calTargetKey()||performance.now()-tuningFrameAt>500||!finite(liveDebug.values()[key])))throw Error('The sensor or connection changed. Check the robot before running again.');
+      if(p&&(!liveDebug.running()||target!==calTargetKey()||performance.now()-tuningFrameAt>500||!finite(liveDebug.values()[key])))throw Error('The sensor or connection changed. Check the robot before running again.');
       return liveDebug.send(`${cmd}\t${m.row.name}\t${(p*sign).toFixed(3)}`);};
     const inRange=()=>{const u=calUnitsNow(m,rec);return finite(u)&&u>r?.lo&&u<r?.hi;};
     try{
@@ -7546,7 +7575,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const rec=calRec(m.id),p=calPid(m,rec),t=rec.transform||{},key=calKey(m,rec),vel=m.template==='T3',per=Math.abs(TU.toUnits(1,{...t,offset:0})-TU.toUnits(0,{...t,offset:0}))||1,g=(t.sign===-1?-1:1)*(rec.motorSign===-1?-1:1);
     const sensor=key.startsWith('a:')?`ana:${key.slice(2)}`:`enc:${key.split(':')[1]}`,state=calTemp[m.id]??={};state.step={text:'Moving to the start…'};calRender();
     const station=calTargetKey(),send=target=>{mechLive();
-      if(station!==calTargetKey()||!calibrating||robotSection!=='mechanisms'||!liveDebug.running()||performance.now()-tuningFrameAt>500||!finite(liveDebug.values()[key]))throw Error('The connection or sensor reading changed.');
+      if(station!==calTargetKey()||!liveDebug.running()||performance.now()-tuningFrameAt>500||!finite(liveDebug.values()[key]))throw Error('The connection or sensor reading changed.');
       if(!finite(target)||!vel&&!(target>=rec.range?.lo&&target<=rec.range?.hi))throw Error('Choose a target inside the measured range.');
       return liveDebug.send(['Q',m.row.name,sensor,vel?'vel':'pos',TU.toRaw(target,t).toFixed(3),p.kP*per*g,p.kI*per*g,p.kD*per*g,(p.kF||0)*per*g,(p.kS||0)*g,(p.kG||0)*(rec.motorSign===-1?-1:1),(p.tolerance/per).toFixed(3),m.feedback?.wrap?(360/per).toFixed(3):0].join('\t'));};
     try{if(!vel){send(p.from);await calWait(1500);}const got=liveDebug.record(3000);send(p.target);const [frames]=await Promise.all([got,calWait(3000)]);mechOff(m);
@@ -7567,7 +7596,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   }
   // Panel actions.
   $('#cal-gates')?.addEventListener('click',e=>{
-    const chip=e.target.closest('[data-cal-gate]:not([data-cal-act])');if(chip){mechStop();/* its Stop would go with the panel */const id=chip.dataset.calMech;calOpen[id]=calOpen[id]===chip.dataset.calGate?null:chip.dataset.calGate;calGates();return;}
+    const chip=e.target.closest('[data-cal-gate]:not([data-cal-act])');if(chip){const id=chip.dataset.calMech;calOpen[id]=calOpen[id]===chip.dataset.calGate?null:chip.dataset.calGate;calGates();return;}
     const b=e.target.closest('[data-cal-act]');if(!b)return;const act=b.dataset.calAct,m=calMechList().find(x=>x.id===b.dataset.calMech),rec=m&&calRec(m.id),state=m&&(calTemp[m.id]??={});
     if(act==='mech-stop'){mechStop();return;}
     if(act==='to-configure'){toConfigure();return;}
@@ -7600,7 +7629,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     if(act==='g7-arrive'){void runMechanismCheck(async()=>{state.step=null;calRender();const key=calKey(m,rec),tol=calPid(m,rec).tolerance,res=[],target=calTargetKey();
       const bounds=m.actuator&&window.DeckActuators.servo(m.actuator),lo=Math.max(.3,bounds?.min??0),hi=Math.min(.7,bounds?.max??1);
       if(!(hi>lo))throw Error('The servo’s configured limits do not allow the arrival check.');
-      const send=pos=>{mechLive();if(target!==calTargetKey()||!calibrating||robotSection!=='mechanisms'||!liveDebug.running()||performance.now()-tuningFrameAt>500||!finite(liveDebug.values()[key]))throw Error('The connection or sensor reading changed.');
+      const send=pos=>{mechLive();if(target!==calTargetKey()||!liveDebug.running()||performance.now()-tuningFrameAt>500||!finite(liveDebug.values()[key]))throw Error('The connection or sensor reading changed.');
         return liveDebug.send(`S\t${m.row.name}\t${pos}`);};
       for(const pos of [lo,hi]){send(pos);await calWait(1200);const a=calUnitsNow(m,rec);send(pos);await calWait(300);res.push([pos,a,calUnitsNow(m,rec)]);}
       const ok=res.every(([,a,b])=>finite(a)&&Math.abs(a-b)<=tol)&&Math.abs(res[0][1]-res[1][1])>tol;state.step={ok,text:res.map(([p,a])=>`At ${p}: ${calFix(a)} ${calUnit(m,rec)}`).join(' · ')+(ok?' · steady':' · still moving or no reading')+(key?'':' · no feedback bound')};calGates();},m);return;}
@@ -7646,6 +7675,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     }
   });
   gateLive=true;calMigrate();
+  function calibrateOn(value){const was=calibrating;calibrating=!!value&&!!calRoot;calAutoShown();if(calibrating)barTo(calRoot);if(calibrating&&!was)void calibrateShow();if(was&&!calibrating)calTold('');hubWatch();clearInterval(gateTimer);gateTimer=calibrating?setInterval(calGate,1000):null;calGate();}
   return {connect:setupConnect,link:()=>project.link||null,linked:rememberLink,unlinked:()=>{linkSeen=null;connectPaint();},setupId:()=>project.setupId,
     // A robot Setup reaches over Wi-Fi, or a check or Torque Debug running on one: switching this computer's Wi-Fi would cut it. A USB cable doesn't care.
     robotBusy:()=>setupConn?setupConn.host!=='usb':!!(calLease||liveDebug?.running?.()),pageOf:step=>Object.hasOwn(EXPORT_FLOWS,step)?'export':Object.hasOwn(CAL_FLOWS,step)?'calibrate':'setup',
@@ -7656,7 +7686,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       if(L().pins.length&&!L().route&&!planError)schedulePlan();
       if(!autoExportPicked){const matched=setupConn&&!!setupConn.mm===(project.controller==='motionmodule');if(!matched)exportSubSelect('auto','files');autoExportPicked=true;}
       void detectLink();exportSelect(exportTab);}hubWatch();},
-    calibrate(value){const was=calibrating;if(was&&!value){mechStop();chassisStop();}calibrating=!!value&&!!calRoot;calAutoShown();if(calibrating)barTo(calRoot);if(calibrating&&!was)void calibrateShow();if(was&&!calibrating)calTold('');hubWatch();clearInterval(gateTimer);gateTimer=calibrating?setInterval(calGate,1000):null;calGate();},
+    // Left while a calibration runs: Calibrate stays on behind the other page until that ends (runTick).
+    calibrate(value){calLeaving=calibrating&&!value&&runsGoing();if(!calLeaving)calibrateOn(value);},
     activate(value){
     if(value)reliableNote();
     if(value){if(setupBar&&setupHome)setupHome.before(setupBar);}

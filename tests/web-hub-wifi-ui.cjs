@@ -33,7 +33,7 @@ function hub(){
         else if(walk.length){now={...now,...walk.shift()};if(now.state==='own'&&!now.name&&!now.trying&&!h.full)h.note=false;}
         return {status:200,text:JSON.stringify(now)};}
       // Torque's Wi-Fi link is on this hub already, unless a test takes it off.
-      if(p==='/torque/ping')return h.linked?{status:200,text:'{"torque":4}'}:{status:500,text:''};
+      if(p==='/torque/ping')return h.linked?{status:200,text:'{"torque":5}'}:{status:500,text:''};
       if(p==='/java/build/status'){await h.hold;return {status:200,text:JSON.stringify({completed:true,running:false,startTimestamp:built||-1,successful:!h.failed})};}
       if(p==='/java/build/start'){const pull=h.pull;h.pull=null;await pull?.();h.failed=h.breaks;return {status:200,text:String(++built)};}
       if(p.includes('TorqueLink')&&p.startsWith('/java/file/get'))return h.linkFile===null?{status:404,text:''}:{status:200,text:h.linkFile};
@@ -72,12 +72,12 @@ function hub(){
     // This computer reaches the robot at its second address only, where Drive has a Driver Station link to a second made-up app.
     await ctx.route('http://10.0.0.10:8080/**',async r=>{
       const headers={'access-control-allow-origin':'*','content-type':'application/json'};
-      if(!r.request().url().includes('/torque/robocol'))return r.fulfill({status:200,headers,body:noLink?'{"torque":0}':'{"torque":4}'});
+      if(!r.request().url().includes('/torque/robocol'))return r.fulfill({status:200,headers,body:noLink?'{"torque":0}':'{"torque":5}'});
       const body=r.request().postDataBuffer()||Buffer.alloc(0);
       for(let i=0;i+2<=body.length;){const n=body.readUInt16BE(i);air.receive(Uint8Array.from(body.subarray(i+2,i+2+n)));i+=2+n;}
       await new Promise(ok=>setTimeout(ok,100));
       await r.fulfill({status:200,headers,body:Buffer.concat(heard.splice(0).map(b=>Buffer.from([b.length>>8,b.length&255,...b])))}).catch(()=>{});});
-    await ctx.route(`http://${AT}:8080/**`,r=>near?r.fulfill({status:200,headers:{'access-control-allow-origin':'*'},body:'{"torque":4}'}):r.abort());
+    await ctx.route(`http://${AT}:8080/**`,r=>near?r.fulfill({status:200,headers:{'access-control-allow-origin':'*'},body:'{"torque":5}'}):r.abort());
     await ctx.exposeFunction('hubDo',(what,...a)=>h[what](...a));
     await ctx.exposeFunction('hubHears',bytes=>h.sim.receive(Uint8Array.from(bytes)));
     await ctx.addInitScript(()=>{

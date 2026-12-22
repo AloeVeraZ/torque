@@ -180,7 +180,7 @@
   //   renames}) (Promise of {ok, text}), needDebug(on), openManual(), hasManual() (false: the per-step page has no steps for this robot)}
   function create({box,preview,dialog,host}){
     // simStraight: the simulated pods' angles when Set straight was pressed (the person turning them straight, in simulation).
-    let run=null,asking=null,said='',saidBad=false,sim=null,simLinkNow=null,popup=null,shown=false,liveTimer=0,simStraight=null;
+    let leaving=false,run=null,asking=null,said='',saidBad=false,sim=null,simLinkNow=null,popup=null,shown=false,liveTimer=0,simStraight=null;
     const P=()=>pairingApi(),C=()=>CF(),proj=()=>host.project(),fb=()=>feedback(host.realProject?.()||proj());
     const rec=()=>{const p=run?.project||proj(),c=p.calibration||(p.calibration={});return c.chassis||(c.chassis={});},podRec=k=>{const r=rec();r.pods??={};return r.pods[k]??={};};
     // What a run found counts only for the drivetrain it was found on; an older record that does not say counts.
@@ -395,7 +395,7 @@
           run.states[row.id]=run.stop?{state:'stopped',text:run.lost==='swap'?(run.sim?'A robot was connected during the simulated run, so Torque stopped it. Press Run Chassis Tuning again.':'The robot was disconnected during the run, so Torque stopped.'):run.lost?'The robot stopped sending readings, so Torque stopped.':'Stopped.'}:out;keep();paint();}
         if(!run.stop&&!only)run.states.results={state:'done'};
       }finally{send('X');const was=run;run=null;asking=null;if(was){if(was.stop)for(const [k,v] of Object.entries(was.states))if(v.state==='now')was.states[k]={state:'stopped',text:'Stopped.'};if(was.lost!=='swap'){const c=was.project.calibration??={};(c.chassis??={}).swerveRun={at:new Date().toISOString(),sim:was.sim,drivetrain:was.drivetrain,rows:was.states};save();}}
-        said='';paint();if(was&&!was.stop&&!only)endPopup();}}
+        said='';paint();if(leaving)shownSet(false);else if(was&&!was.stop&&!only)endPopup();}}
     function stop(){if(!run)return;run.stop=true;send('X');host.stopTune?.();if(asking){const a=asking;asking=null;a.res(null);}paint();}
     // ---- the end pop-up: Torque found an error with your configuration ----
     function endPopup(){const f=fb(),probs=configProblems(f,pairing(),host.readout?.());if(!probs.length||!dialog)return;
@@ -476,7 +476,7 @@
     preview?.addEventListener('keydown',e=>{const g=e.target.closest('[data-swr-pick]');if(g&&(e.key===' '||e.key==='Enter')){e.preventDefault();toggleMark(g.dataset.swrPick);}});
     dialog?.addEventListener('click',e=>{const b=e.target.closest('[data-swr-popup]');if(!b||b.disabled)return;if(b.dataset.swrPopup==='make')return void allow();popup=null;dialog.close();});
     // The live readings redraw the preview and the volts a few times a second while the pane shows.
-    function shownSet(on){on=!!on;if(on===shown)return;shown=on;clearInterval(liveTimer);if(on){liveTimer=setInterval(livePaint,120);paint();}else{stop();if(dialog?.open&&!popup)dialog.close();host.needDebug?.(false);}}
+    function shownSet(on){on=!!on;leaving=!on&&!!run;/* a run goes on behind another page, and the pane leaves after it */if(leaving||on===shown)return;shown=on;clearInterval(liveTimer);if(on){liveTimer=setInterval(livePaint,120);paint();}else{stop();if(dialog?.open&&!popup)dialog.close();host.needDebug?.(false);}}
     // respond: the answer to the question on screen, as its buttons give it (true / false, or the modules marked), for tests.
     return {paint,shown:shownSet,start,stop,running:()=>!!run,respond:v=>{if(asking)answer(v);},state:()=>({running:!!run,asking:asking?{id:asking.id,kind:asking.kind}:null,states:states(),popup:popup?{name:popup.name,problems:popup.probs.map(p=>p.text)}:null}),
       // The simulated robot starts afresh (another robot, or the robot connected again).

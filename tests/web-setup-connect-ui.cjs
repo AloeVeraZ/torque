@@ -32,7 +32,7 @@ const PINPOINT='            <goBILDAPinpoint name="odo" port="0" bus="2" />\n',B
   const part=async(label,configurations,fn)=>{
     let toPage=()=>{};const sim=new SimController({send:b=>toPage([...b]),configurations,active:configurations[0]?.name||'No Config Set'}).start();
     const h={sim,name:'9999-C-RC',said:null,hears(b){sim.receive(Uint8Array.from(b));},push(){},
-      http(m,p){if(p==='/js/rcInfo.json')return {status:200,text:JSON.stringify({networkName:h.name,deviceName:h.name,isREVControlHub:true,activeConfigName:h.said||sim.active})};if(p==='/torque/ping')return {status:200,text:'{"torque":4}'};return {status:404,text:''};},
+      http(m,p){if(p==='/js/rcInfo.json')return {status:200,text:JSON.stringify({networkName:h.name,deviceName:h.name,isREVControlHub:true,activeConfigName:h.said||sim.active})};if(p==='/torque/ping')return {status:200,text:'{"torque":5}'};return {status:404,text:''};},
       shell(c){if(c.startsWith('ls -1t /sdcard/FIRST'))return sim.configurations.map(x=>x.name+'.xml\n').join('');const m=/^cat '\/sdcard\/FIRST\/(.+)\.xml'/.exec(c);if(m)return sim.configurations.find(x=>x.name===m[1])?.xml||'';
         if(c.startsWith('cat /proc/net/udp'))return '  2: 2B00A8C0:5194 00000000:0000 07\n';return c.startsWith('getprop sys.boot')?'1\n':'';}};
     const ctx=await browser.newContext({viewport:{width:1280,height:800}}),errors=[];

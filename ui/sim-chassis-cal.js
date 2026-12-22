@@ -808,7 +808,7 @@
       // M 0 after a cut lets the motors run again.
       const cut=()=>{const why=debug.cutSince?.(from,names)||'';if(why)for(const n of names)send(`M\t${n}\t0`);return why;};
       I.leftTurnRun({cut,link:{send,running:live},listen:fn=>debug.listen(fn),clock:{now:()=>performance.now()/1000,wait:ms=>new Promise(r=>setTimeout(r,ms))},powers,labels,host:opts,
-        measure:x=>L.leftTurn(pin?'pinpoint':'hub',name,x),away:()=>document.visibilityState==='hidden'||!box?.offsetParent,control:k=>{if(autoTurn)autoTurn.ctl=k;}})
+        measure:x=>L.leftTurn(pin?'pinpoint':'hub',name,x),away:()=>false,control:k=>{if(autoTurn)autoTurn.ctl=k;}})
         .then(r=>{autoTurn=null;if(!r.ok){imuSaid=r.text;return paint();}const x=r.rec;
           if(!x?.ok){imuSaid='Torque could not tell from the IMU which way the robot turned, so turn it to its left by hand.';return handLeft(then);}
           const d=(p().calibration?.hub?.readout||[]).find(y=>y?.name===name),where=pin?'':L.hubWords(d);

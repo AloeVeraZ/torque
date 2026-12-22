@@ -175,7 +175,10 @@
   --press-scale: 1;
   --press-opacity: 1;
   --disabled-opacity: .45;
-  --bar-height: 52px;
+  /* The bar, and under it the line that says how to cancel while the robot is being calibrated (#run-banner). */
+  --bar-base: 52px;
+  --run-height: 0px;
+  --bar-height: calc(var(--bar-base) + var(--run-height));
   --page-gutter: 24px;
   /* Pages use the whole window; only past a 2560 px window does the page stop growing, so a line never runs a whole
      4K screen wide. */

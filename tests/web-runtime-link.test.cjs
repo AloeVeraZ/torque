@@ -262,7 +262,7 @@ linkTest('a robot whose Wi-Fi link is older than this website says to plug in on
   const w=await world({hubs:[],ping:()=>({robot:true,helper:true,version:3})});
   await w.link('read-all',{host:'10.0.0.5'});await w.link('read-all',{host:'10.0.0.5'});await new Promise(r=>setTimeout(r,0));
   assert.deepEqual(plain(w.toasts),['older link']);assert.ok(w.log.includes('readConfigurations wifi:10.0.0.5'),'it still reads');
-  w.ping=()=>({robot:true,helper:true,version:4});await w.link('read-all',{host:'10.0.0.6'});await new Promise(r=>setTimeout(r,0));
+  w.ping=()=>({robot:true,helper:true,version:5});await w.link('read-all',{host:'10.0.0.6'});await new Promise(r=>setTimeout(r,0));
   assert.deepEqual(plain(w.toasts),['older link'],'a current link says nothing');
 });
 linkTest('Drive’s robot is the one Setup and Calibrate use: reaching a robot another way says to close it in Drive',async()=>{

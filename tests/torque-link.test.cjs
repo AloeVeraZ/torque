@@ -59,7 +59,10 @@ public class Check {
     say("network", ask("POST", "/torque/rc", site, "path", "/changeNetworkSettings", "name=x&channelName=auto".getBytes()));
     hear.join(2000); pages.close(); System.out.println("pages " + heard[0].replace(' ', '|'));
     DatagramSocket rc = new DatagramSocket(0, InetAddress.getByName("127.0.0.1")); rc.setSoTimeout(2000);
-    TorqueLink.controller = (InetSocketAddress) rc.getLocalSocketAddress(); TorqueLink.localPort = 0; TorqueLink.dropMs = 400; TorqueLink.relayTables = new String[]{a[2]};
+    TorqueLink.controller = (InetSocketAddress) rc.getLocalSocketAddress(); TorqueLink.localPort = 0; TorqueLink.dropMs = 400; 
+    // A connection that outlives the relay on its port (as adb's do) is not the relay listening, so the Wi-Fi station may still drive.
+    ServerSocket relay = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")); TorqueLink.relayPort = relay.getLocalPort();
+    Socket cable = new Socket(relay.getInetAddress(), relay.getLocalPort()), left = relay.accept(); relay.close();
     say("foreign", ask("POST", "/torque/robocol", "https://example.com", "s", "evil", frame("go")));
     say("nameless", ask("POST", "/torque/robocol", site, null, null, new byte[0]));
     say("send", ask("POST", "/torque/robocol", site, "s", "A", frame("hi")));
@@ -70,7 +73,7 @@ public class Check {
     say("other", ask("POST", "/torque/robocol", site, "s", "B", new byte[0]));
     Thread.sleep(900);
     say("after", ask("POST", "/torque/robocol", site, "s", "B", new byte[0]));
-    java.nio.file.Files.write(java.nio.file.Paths.get(a[2]), "   0: 0100007F:5195 00000000:0000 0A 00000000:00000000 00:00000000 00000000  2000 0 1 1\\n".getBytes(), java.nio.file.StandardOpenOption.APPEND);
+    relay = new ServerSocket(TorqueLink.relayPort, 1, InetAddress.getByName("127.0.0.1"));
     say("usb", ask("POST", "/torque/robocol", site, "s", "B", new byte[0]));
     debug(site);
     rc.close(); System.exit(0);
@@ -143,6 +146,7 @@ test('the link has no package, nested or anonymous class, and says what it does 
     assert.doesNotMatch(code,/new\s+\w+(?:<[^>]*>)?\([^)]*\)\s*\{/,file+': nor an anonymous one');
     assert.match(text,/@WebHandlerRegistrar\s+public static void attachWebServer\(Context context, WebHandlerManager manager\)/);}
   const link=fs.readFileSync(path.join(root,'src/onbot/TorqueLink.java'),'utf8');
+  assert.doesNotMatch(strip(link),/\/proc\//,'a list of every connection takes over a second to read on a Control Hub once tuning runs, and the robot is lost');
   assert.match(link,/THIS CAN MOVE THE ROBOT/);assert.match(link,/WRITES ON THE ROBOT/);
 });
 
@@ -154,9 +158,7 @@ test('the link passes only Torque’s pages and origins, and one station’s Rob
     catch(e){assert.fail('the Java does not compile: '+String(e.stderr||e.message).slice(0,1500));}
     const paths=['/js/rcInfo.json','/hardware','/java/file/get?f=/src/A.java','/java/file/save?f=/src/A.java','/java/build/start','/changeNetworkSettings','/java/file/save/../x','/java/file/getx','//evil/hardware','/hardware#x','/hardware\\x','/hardware\tx','/hardware?x=1%0d','http://x/hardware','/java/upload','/java/file/delete','/torque/wifi'];
     const origins=['https://aloeveraz.github.io','http://127.0.0.1:8787','http://localhost:8787','https://aloeveraz.github.io.evil.com','http://localhost:8788','null','https://example.com'];
-    // The relay's port in /proc/net/tcp: connected (01) is not the relay listening, so the Wi-Fi station may still drive.
-    const tcp=path.join(dir,'tcp');fs.writeFileSync(tcp,'  sl  local_address rem_address   st\n   1: 0100007F:5195 0100007F:A000 01 00000000:00000000 00:00000000 00000000  2000 0 2 1\n');
-    const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Check',paths.join(','),origins.join(','),tcp],{encoding:'utf8',timeout:20000}).trim().split(/\r?\n/).map(l=>l.split(' '));
+    const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Check',paths.join(','),origins.join(',')],{encoding:'utf8',timeout:20000}).trim().split(/\r?\n/).map(l=>l.split(' '));
     const said=Object.fromEntries(out.filter(l=>!['path','origin'].includes(l[0])).map(l=>[l[0],l.slice(1)]));
     assert.equal(said.routes.join(' '),'[/torque/debug, /torque/ping, /torque/rc, /torque/robocol]');
     const ok=Object.fromEntries(out.filter(l=>l[0]==='path').map(l=>[l[1],l[2]==='true']));
@@ -164,7 +166,7 @@ test('the link passes only Torque’s pages and origins, and one station’s Rob
     assert.equal(ok['/torque/wifi'],false,'the robot’s own Wi-Fi is changed over the USB cable only, never through the link');
     assert.deepEqual(out.filter(l=>l[0]==='origin'&&l[2]==='true').map(l=>l[1]),origins.slice(0,3));
     const b=s=>Buffer.from(s,'base64');
-    assert.deepEqual(said.ping.slice(0,2),['200','https://aloeveraz.github.io']);assert.equal(b(said.ping[3]).toString(),'{"torque":4}');
+    assert.deepEqual(said.ping.slice(0,2),['200','https://aloeveraz.github.io']);assert.equal(b(said.ping[3]).toString(),'{"torque":5}');
     assert.equal(said.bareping[0],'200','ping answers with no Origin, as the website asks over the USB cable');
     assert.deepEqual([said.bare[0],said.barepoll[0]],['403','403'],'no Origin is an <img>, a navigation or a rebound page: refused');
     assert.deepEqual(said.closed,['true'],'a refusal ends the connection, so its unread body is never read as a request');

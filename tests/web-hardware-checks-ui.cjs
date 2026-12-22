@@ -103,28 +103,31 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
       await wait(1500);assert.deepEqual(moves(await sent()),[],start+': nothing moves after it ended');if(words)assert.ok((await said()).includes(words),`${start} says “${words}”: ${await said()}`);};
     await run('g6-run',.8,b=>b.click(),'Stopped.');await shot('ramp-stopped');
     await run('g6-run',.8,()=>page.keyboard.press('Space'),'Stopped.');
-    await run('g6-run',.8,()=>page.click('#cal-robot-chassis'));await page.click('#cal-robot-mechanisms');await act('g6-run').waitFor();
+    // Another part or page, or a hidden window, leaves it running, and Space there still ends it.
+    const goesOn=(what,leave)=>async()=>{await leave();await wait(400);const after=await sent();assert.ok(!after.includes('X')&&await page.evaluate(()=>window.deckRun()),what+': it goes on: '+after);
+      assert.match(await page.locator('#run-banner').innerText(),/Calibration is running on the robot\. Press\s+spacebar\s+to cancel\./,what);await page.keyboard.press('Space');};
+    const hide=()=>page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));delete document.hidden;});
+    await run('g6-run',.8,goesOn('Chassis tuning',()=>page.click('#cal-robot-chassis')));await page.click('#cal-robot-mechanisms');await act('g6-run').waitFor();
     await run('g6-run',.8,async()=>{await page.evaluate(()=>window.cutMotor='shooter');await wait(200);},'“shooter” drew too much current, so the hub cut its power.');await page.evaluate(()=>window.cutMotor='');
     const kept=()=>page.evaluate(()=>{const m=Object.values(window.sensorHost.project().calibration.mechs).find(x=>x.gates?.G4);return {ff:!!m.ff,pid:!!m.pid};});
     assert.deepEqual(await kept(),{ff:false,pid:false},'a ramp that was stopped or cut saves nothing');
     await page.evaluate(()=>{for(const m of Object.values(window.sensorHost.project().calibration.mechs))if(m.gates?.G4)m.ff={kS:.05,kG:0,kV:0};window.sensorHost.save();});await pass('G6');await act('g7-run').waitFor();
     await run('g7-run',.6,b=>b.click(),'Stopped.');await run('g7-run',2.2,()=>page.keyboard.press('Space'),'Stopped.');await shot('step-stopped');
     await run('g7-run',2.2,async()=>{await page.evaluate(()=>window.cutMotor='shooter');await wait(200);},'“shooter” drew too much current, so the hub cut its power.');await page.evaluate(()=>window.cutMotor='');
-    await run('g7-run',2.2,async()=>{await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));});await wait(100);await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});},'Stopped.');
-    await run('g7-run',2.2,()=>page.click('#drive-tab'));
+    await run('g7-run',1.6,goesOn('a hidden window',hide),'Stopped.');
+    await run('g7-run',1.6,goesOn('Drive',()=>page.click('#drive-tab')));
     await page.click('#calibrate-tab');await page.click('#cal-robot-mechanisms');await page.waitForFunction(()=>window.live.running(),null,{timeout:120000});await act('g7-run').waitFor();
     assert.equal(await page.locator('#cal-gates [data-cal-act="g7-pass"]').count(),0,'a stopped step has nothing to use');
 
-    // IMU tuning's Run test turns the robot by itself: another part, another page, Space and a hidden window each stop it with X.
+    // IMU tuning's Run test turns the robot by itself: another part, another page and a hidden window leave it turning, and Space there stops it with X.
     // The checks before it are answered here, and put back after.
     await page.evaluate(()=>{const h=window.sensorHost,p=h.project(),c=p.calibration,at=new Date().toISOString();window.calWas=structuredClone(c);const e=c.electronics??={};e.dir={};for(const n of ['front_left','front_right','back_left','back_right'])e.dir[n]={reversed:/left/.test(n),enc:1,at};
       const ch=window.DeckChassisCal.chassisOf(p,window.DeckSimConfig,{cpr:537.7});c.chassis={...c.chassis,moves:Object.fromEntries(window.DeckChassisCal.togetherMoves(ch).map(m=>[m.id,true])),pods:Object.fromEntries(['frontLeft','frontRight','backLeft','backRight'].map(k=>[k,{drive:true,enc:1}]))};
       window.DeckLinks.keepLeft(c,{name:'pinpoint',kind:'pinpoint',axis:'h',sign:1,turned:88,at});h.save();});
-    const hide=()=>page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));delete document.hidden;});
-    for(const [what,leave] of [['another part',()=>page.click('[data-mech-pick]:not([data-mech-pick^="chassis"])')],['Show mechanisms only',()=>page.click('#cal-mech-all')],['Automatic tuning',()=>page.click('#cal-robot-chassis')],['Onboard camera',()=>page.click('#cal-robot-camera')],['Setup',()=>page.click('#robot-setup-tab')],['Space',()=>page.keyboard.press('Space')],['a hidden window',hide]]){
+    for(const [what,leave] of [['another part',()=>page.click('[data-mech-pick]:not([data-mech-pick^="chassis"])')],['Show mechanisms only',()=>page.click('#cal-mech-all')],['Automatic tuning',()=>page.click('#cal-robot-chassis')],['Onboard camera',()=>page.click('#cal-robot-camera')],['Setup',()=>page.click('#robot-setup-tab')],['a hidden window',hide]]){
       await page.click('#calibrate-tab');await page.click('#cal-robot-mechanisms');await wait(300);if(await page.locator('#cal-mech-all[aria-expanded="false"]').isVisible())await page.click('#cal-mech-all');
       await page.click('[data-mech-pick="chassis-2"]');await page.locator('[data-chassis=tune-tune]:enabled').click();await wait(400);assert.ok((await sent()).some(l=>l.startsWith('U\ttune\t')),what+': the turn starts');
-      await leave();await wait(400);assert.ok((await sent()).includes('X'),what+' stops the turn');
+      await leave();await wait(400);assert.ok(!(await sent()).includes('X'),what+' leaves it turning');await page.keyboard.press('Space');await wait(300);assert.ok((await sent()).includes('X'),what+': Space stops the turn');
       await page.click('#calibrate-tab');await page.click('#cal-robot-mechanisms');await wait(300);assert.equal(await page.locator('[data-chassis=tune-stop]').count(),0,what+': it does not go on');}
     await shot('turn-stopped');await page.evaluate(()=>{const h=window.sensorHost;h.project().calibration=window.calWas;h.save();});
 

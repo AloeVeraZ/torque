@@ -94,7 +94,6 @@ public class Check {
         // Long, so a busy computer never runs one out; a scenario shortens the one it waits for.
         TorqueWifi.addresses = World.addresses;
         TorqueWifi.startMs = TorqueWifi.switchMs = TorqueWifi.lookMs = TorqueWifi.joinMs = TorqueWifi.addressMs = TorqueWifi.backMs = TorqueWifi.lostMs = 30000;
-        TorqueWifi.graceMs = 50;
         TorqueWifi.againMs = 200;
         TorqueWifi.pauseMs = 25;
         stopMs(30000);
@@ -420,26 +419,25 @@ public class Check {
                 break;
             case "start": {
                 savedHome();
-                TorqueWifi.graceMs = 400;
                 World.robot = RobotState.INIT;
                 attach();
                 sleep(700);
                 own("");
                 is("it waits for the robot", "start", field("step"));
                 is("nothing moved", "[wifi off]", World.calls());
-                long up = World.now();
+                // Nothing else is waited for: the saved Wi-Fi is the first thing the running robot tries.
                 World.robot = RobotState.RUNNING;
                 until("it joins", () -> field("state").equals("on"));
                 on(HOME, "192.168.1.50");
-                is("not before the grace time: " + (World.wentOn - up) + " ms", true, World.wentOn - up >= 400);
                 break;
             }
             case "start-driver-station":
                 savedHome();
-                TorqueWifi.graceMs = 30000;
+                World.robot = RobotState.INIT;
                 attach();
                 sleep(200);
                 is("a Driver Station connects", true, handler.driverStationConnects());
+                World.robot = RobotState.RUNNING;
                 until("it stays", () -> field("problem").equals("in-use"));
                 still("in-use", "[wifi off]");
                 is("the file's name", HOME, file("name"));
@@ -448,7 +446,6 @@ public class Check {
                 break;
             case "start-op-mode":
                 savedHome();
-                TorqueWifi.graceMs = 30000;
                 World.opMode = "Drive";
                 attach();
                 until("it stays", () -> field("problem").equals("in-use"));
@@ -498,7 +495,6 @@ public class Check {
                 break;
             case "again":
                 savedHome();
-                TorqueWifi.graceMs = 30000;
                 is("a Driver Station connects", true, handler.driverStationConnects());
                 attach();
                 until("it stays", () -> field("problem").equals("in-use"));
@@ -1095,10 +1091,11 @@ public class Check {
                 break;
             case "start-request-refused":
                 savedHome();
-                TorqueWifi.graceMs = 30000;
+                World.robot = RobotState.INIT;
                 attach();
                 until("the start waits", () -> field("step").equals("start"));
                 ask("do=join&name=Home&password=abc");
+                World.robot = RobotState.RUNNING;
                 settle();
                 still("bad-password", "[wifi off]");
                 is("step", "own", field("step"));
@@ -1261,12 +1258,9 @@ public class Check {
             case "cut-start-link": cutStart("link 192.168.1.50"); break;
             case "start-ds-late": {
                 savedHome();
-                TorqueWifi.graceMs = 1500;
-                attach();
-                until("the start waits", () -> field("step").equals("start"));
-                sleep(200);
                 // A robot restart holds the move up after the start's own last look at the Driver Station.
-                World.robot = RobotState.INIT;
+                World.restartOnceLooked = true;
+                attach();
                 until("the move has begun", () -> field("state").equals("moving"));
                 is("a Driver Station connects", true, handler.driverStationConnects());
                 World.robot = RobotState.RUNNING;

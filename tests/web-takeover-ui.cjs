@@ -15,7 +15,7 @@ function hub(){
     async http(method,p){
       if(p==='/js/rcInfo.json')return {status:200,text:JSON.stringify({networkName:'9999-C-RC',deviceName:'9999-C-RC',isREVControlHub:true,activeConfigName:'competition',
         revHubNamesAndVersions:[{moduleAddress:173,name:'Control Hub',parentSerial:'(embedded)'}]})};
-      if(p==='/torque/ping')return {status:200,text:'{"torque":4}'};
+      if(p==='/torque/ping')return {status:200,text:'{"torque":5}'};
       return {status:404,text:''};},
     async push(){},
     async shell(cmd){

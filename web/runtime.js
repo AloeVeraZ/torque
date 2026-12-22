@@ -79,6 +79,7 @@ let dismissed=false,opening=false,driveTried=false;
 let askedHost='',askedOne=false,presses=0,plugged=false;
 // named: this saved robot was asked for, so another one that answers at an address every hub shares is said, never opened as it.
 async function openFtc(r,named=false){
+  if(kept())throw Error(KEPT);
   const host=hostOf(r.url),press=presses,wired=drive.current()?.host==='usb'||!!TorqueUsb.current();opening=true;
   try{
     if(page!=='drive')await navigate('drive');
@@ -278,6 +279,7 @@ let changingWifi=false;
 async function alone(task,serial){
   // A Servo Test switch-off already on its way writes and builds on the robot: it ends first.
   await servo.idle();
+  if(kept())throw Error(KEPT);
   if(changingWifi||sending||checking)throw Error(BUSY_ROBOT);
   changingWifi=true;
   try{
@@ -477,7 +479,7 @@ let misses=0;
 // nothing open, not closed by the student, no hub on the cable or its dialog pending, and no dialog of the page open.
 // While Drive shows that the robot the student asked for couldn't be reached, only that robot.
 async function autoDrive(live){
-  const free=()=>page==='drive'&&!document.hidden&&!driven()&&!opening&&!dismissed&&!usbPending()&&!document.querySelector('dialog[open]');
+  const free=()=>page==='drive'&&!kept()&&!document.hidden&&!driven()&&!opening&&!dismissed&&!usbPending()&&!document.querySelector('dialog[open]');
   if(!free())return;
   // Another tab of this browser drives it: said once, not asked again every few seconds.
   const said=drive.state().error;if(said&&said===TorqueWifi.otherTab)return;
@@ -524,7 +526,9 @@ async function keepCopy(robot,name,text){
   }catch{throw Error(`Torque couldn’t keep a copy of your ${name} in this browser, so it didn’t write over it on the robot. Free some space in this browser, then send again.`);}
 }
 // Torque Debug: the desktop's debug-* actions over the website's carrier. Its install and the Wi-Fi link's never run together.
-const debug=debugActions({own,over,hold,page:()=>page,emit:debugFans.emit,progress:linkFans.emit,read,write,keep:keepCopy,servoRunning:()=>servo.active(),otherWork:()=>sending>0||robotWork>0});
+// A calibration that moves the robot goes on whatever page shows, until it ends or is canceled (ui/simulation.js deckRun).
+const kept=()=>!!window.deckRun?.(),KEPT='Calibration is running on the robot. Press the spacebar to cancel it first.';
+const debug=debugActions({own,over,hold,kept,page:()=>kept()?'calibrate':page,emit:debugFans.emit,progress:linkFans.emit,read,write,keep:keepCopy,servoRunning:()=>servo.active(),otherWork:()=>sending>0||robotWork>0});
 // Setup → Servo Test over the cable: MOVES A SERVO, and WRITES AND BUILDS ON ROBOT (web/servo.js). Its switch-off uses only the hub already
 // open, through the one shared Driver Station link, and waits while Torque Debug, the Wi-Fi link or other robot work (robotWork) goes on.
 let robotWork=0;
@@ -642,13 +646,17 @@ async function robotLinkAction(action,data){
   throw Error(UNSUPPORTED[action]||'The website can’t do that with a robot yet. The Torque app on a computer can.');
 }
 const ignore=async()=>{};
+let driveHeld=false;
+window.addEventListener('deck-run-end',()=>{if(page==='drive'&&driveHeld)void navigate('drive');});
 // Drive goes live only once Torque Debug's STOP has gone (5 s at most, debugStop), so that STOP can't stop an op mode the student
 // INITs in Drive, as the desktop's setPage. The promise is for page(); other callers need not wait.
 function navigate(next){
   const from=page;
   if(from==='simulation'&&next!==from)window.TorquePhysics.practiceInput(null);
   page=next;const stopped=Promise.allSettled([debug.pageChanged(next,from),servo.pageChanged(next,from)]).then(()=>{});
-  if(next==='drive')void stopped.then(()=>{if(page!==next)return;drive.pageChanged(next);if(from!=='drive')driveArrive();});else{drive.pageChanged(next);driveTried=false;}
+  // Drive waits for a calibration that is running: it goes live when that ends (deck-run-end).
+  if(next==='drive'&&kept())driveHeld=true;
+  else if(next==='drive')void stopped.then(()=>{if(page!==next)return;drive.pageChanged(next);if(from!=='drive'||driveHeld)driveArrive();driveHeld=false;});else{drive.pageChanged(next);driveTried=driveHeld=false;}
   render();resume.navigate(next);
   return stopped;
 }
