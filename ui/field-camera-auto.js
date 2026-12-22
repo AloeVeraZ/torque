@@ -45,7 +45,7 @@
 
   const finite=Number.isFinite,rad=d=>d*Math.PI/180,deg=r=>r*180/Math.PI;
   const wrap=d=>((d+180)%360+360)%360-180;
-  const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // The IMU method (ui/imu-drive-cal.js), loaded before this file in the app.
   const IMU=()=>globalThis.DeckImuDriveCal||(typeof require==='function'?require('./imu-drive-cal.js'):null);
   // General chassis tuning's decisions (ui/chassis-tune.js), the TeleOp's drive law (compensation, the turn law) and IMU tuning's numbers.

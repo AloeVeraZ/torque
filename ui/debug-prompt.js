@@ -7,7 +7,7 @@
   // closes with Close or Esc. Nothing here moves anything.
   //
   // ui/simulation.js gives the way to Debug once: host({open(fault) -> Promise}), where open shows Setup → Debug.
-  const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const KIND={motor:'motor',servo:'servo',sensor:'sensor'};
   let host=null,open=null;
   // What the pop-up says. fault: {part (its name in the robot's configuration), kind ('motor'|'servo'|'sensor'), fault (what is

@@ -11,7 +11,7 @@ test('ping tells the helper, a robot without it, and nothing apart',async()=>{
   const W=await load();
   fake(u=>{assert.equal(u.host,'192.168.43.1:8080');return reply(200,'{"torque":1}');});
   assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:true,version:1});
-  // TorqueLinkProbe answers the same route with torque:0: the robot is there, the link is not.
+  // Something else answers the same route with torque:0: the robot is there, the link is not.
   fake(()=>reply(200,'{"torque":0}'));
   assert.deepEqual(await W.ping('192.168.43.1'),{robot:true,helper:false,version:0});
   fake(()=>reply(200,'{"torque":3}'));

@@ -17,8 +17,9 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
 export function debugActions({own,over,hold,page,emit,progress,read,write,keep,servoRunning,otherWork}){
   let robotDebug=null,debugBusy=null,starting=0,guarding=null;
-  // hub -> why its last build with Torque Debug failed: every build takes the team's op modes off, so only a press builds again.
-  const failed=new Map();
+  // hub -> why its last build with Torque Debug failed: every build takes the team's op modes off, so only a press builds again. Kept in this browser, as a crash is.
+  const failures=()=>{const all=read('debug-failed',{});return all&&typeof all==='object'?all:{};};
+  const failed=(hub,why)=>{const all=failures();if((all[hub]||'')===why)return;if(why)all[hub]=why;else delete all[hub];try{write('debug-failed',all);}catch{}};
   const hostOf=data=>data?.host==='usb'||data?.host==null?'usb':data.host;
   const debugStop=async(confirm=false)=>{const debug=robotDebug;if(!debug)return true;debug.stop('stopped',confirm);const over=await Promise.race([debug.ended.then(why=>why,()=>null),delay(5000).then(()=>false)]);
     // Given up on: what comes next must not be reached by a late stop of this one's. The page still hears that it ended.
@@ -33,7 +34,7 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
   // Torque Debug onto the robot and built. auto: Calibrate → Camera asked, so nothing goes on unless the robot is free and that page
   // still shows. noStart with it: nobody pressed anything, which never happens on a hub it has crashed.
   const debugInstall=data=>over(hostOf(data),data,async c=>{const usb=c.kind==='usb',nobody=data?.noStart===true,serial=usb?c.serial:null,here=()=>{if(!DEBUG_PAGES.has(page()))throw Error(LEFT);};
-    const hub=serial||c.host;if(!nobody)failed.delete(hub);else if(failed.has(hub))throw Error(failed.get(hub));
+    const hub=serial||c.host;if(!nobody)failed(hub,'');else if(failures()[hub])throw Error(failures()[hub]);
     // Nobody pressed: the team's code that is saved and not built is never built for them. Only the cable can tell, so Wi-Fi waits for the
     // press; a copy that is on the robot already, only not listed yet (the app just restarted), is waited for instead.
     if(nobody&&!c.shell)throw Error((await own.debugCurrent(c)).current?UNLISTED:WIFI_UNSURE);
@@ -45,7 +46,7 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
     // A file it replaces is kept in this browser first (keep, web/runtime.js); one that can't be kept is not written over.
     const built=await own.send(c,{[own.DEBUG_FILE]:own.debugSource()},{retired:own.RETIRED_FILES,still:()=>DEBUG_PAGES.has(page()),backup:(name,text)=>keep(c.serial||c.host,name,text),onProgress:(stage,file)=>progress({stage,file})});
     if(built.built&&watch)debugWatch(c,before,serial,data?.target);
-    if(!built.built)failed.set(hub,`The last build with Torque Debug did not work, so Torque does not build again by itself. ${built.problem} Press Try again to build it once more.`);
+    if(!built.built)failed(hub,`The last build with Torque Debug did not work, so Torque does not build again by itself. ${built.problem} Press Try again to build it once more.`);
     return {...built,opMode:own.debugName()};});
   // What any other robot work does first, as on the desktop: an install finishes, a session nobody claimed gives way, and one in use refuses.
   // own: the install's own turn, which waits for the install before it, not for itself.

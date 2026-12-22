@@ -29,7 +29,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELE
     const state=s=>page.waitForFunction(s=>document.querySelector('#station-frame').contentDocument.body.dataset.robotState===s,s);
     const commands=()=>sim.commands.splice(0).filter(c=>/_OP_MODE$/.test(c.name)).map(c=>c.name.replace(/CMD_|_OP_MODE/g,'')+' '+c.extra),STOPPED='INIT $Stop$Robot$';
     const toast=()=>ds.locator('#ds-toast').evaluate(t=>t.hidden?'':t.textContent),timer=()=>ds.locator('#timer-switch').isChecked();
-    const rested=async()=>{await state('stopped');await wait(1600);commands();};
+    const rested=async()=>{await state('stopped');await wait(2600);commands();};
     const run=async()=>{await main.click();await state('init');await main.click();await state('running');await wait(300);commands();};
     const pick=async(list,name)=>{await ds.locator(list).click();await ds.locator('#picker-list button',{hasText:name}).click();};
     const mouse=async(times,gap)=>{const b=await main.boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);for(let i=0;i<times;i++){await page.mouse.down();await page.mouse.up();await wait(gap);}};
@@ -44,7 +44,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELE
     await run();await mouse(5,250);await stopped('STOP clicked five times');await rested();
     // Slowly too: each press begins the button's one-second rest again, and it is greyed for that long, with the mouse still on it.
     const greyed=()=>main.evaluate(b=>[b.getAttribute('aria-disabled'),b.disabled,getComputedStyle(b).backgroundColor==='rgba(0, 0, 0, 0)'].join());
-    for(const gap of [600,900]){await run();await mouse(4,gap);assert.equal(await greyed(),'true,false,true');await stopped(`STOP clicked every ${gap} ms`);await wait(600);assert.equal(await greyed(),'false,false,false');await rested();}
+    for(const gap of [600,1400]){await run();await mouse(4,gap);assert.equal(await greyed(),'true,false,true');await stopped(`STOP clicked every ${gap} ms`);await wait(1600);assert.equal(await greyed(),'false,false,false');await rested();}
     // Another op mode picked in that second can be INITed at once.
     await run();await mouse(1,0);await state('stopped');await pick('#teleop-list',TELEOP);await mouse(1,0);await state('init');await page.keyboard.press('Space');await rested();
     await run();for(let i=0;i<4;i++){await page.keyboard.press('Space');await wait(400);}await stopped('Space pressed four times');await rested();

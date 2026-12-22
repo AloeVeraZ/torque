@@ -11,9 +11,9 @@ const debugTest=(name,fn)=>test(name,{skip:fs.existsSync(path.join(deps,'esbuild
 const tick=()=>new Promise(r=>setTimeout(r,0));
 
 // A fake robot behind web/own.js, and web/runtime.js's over/hold/page/storage, recording what the module does.
-async function setup({kind='usb',page='calibrate',built=true,unbuilt=false,current=true,gate=null,servoRunning}={}){
+async function setup({store={},kind='usb',page='calibrate',built=true,unbuilt=false,current=true,gate=null,servoRunning}={}){
   const {debugActions}=new Function(await bundle()+';return dbg;')();
-  const log=[],events=[],stages=[],store={},sessions=[],kept=[];let holds=0,guard=null;
+  const log=[],events=[],stages=[],sessions=[],kept=[];let holds=0,guard=null;
   const c={kind,host:kind==='usb'?'usb':'192.168.43.1',serial:kind==='usb'?'HUB1':undefined,...(kind==='usb'?{shell:async()=>''}:{})};
   const own={DEBUG_FILE:'TorqueDebug.java',RETIRED_FILES:['old'],debugName:()=>'Torque_2026-12-18_Debug',debugSource:()=>'source',buildProblem:e=>'problem: '+e,
     debugCurrent:async()=>({current,opMode:'Torque_2026-12-18_Debug'}),debugIdle:async()=>{log.push('idle');return true;},unbuilt:async()=>unbuilt,usbCrashes:async()=>['before'],
@@ -151,9 +151,10 @@ debugTest('with nobody pressing, the team’s saved and unbuilt code is not buil
   for(const [unbuilt,why] of [[true,/^Error: OnBot Java has saved code that is not built, .*Press Try again/],['clock',/^Error: Torque can’t tell .*Press Try again/]]){
     const {m,log}=await setup({unbuilt});await assert.rejects(m.run('debug-install',{auto:true,noStart:true}),why);assert.ok(!log.some(l=>l[0]==='send'));
     assert.equal((await m.run('debug-install',{auto:true})).built,true,'a press goes ahead');}
-  const {m,log}=await setup({built:false}),sends=()=>log.filter(l=>l[0]==='send').length;
+  const {m,log,store}=await setup({built:false}),sends=()=>log.filter(l=>l[0]==='send').length;
   assert.equal((await m.run('debug-install',{auto:true,noStart:true})).problem,'problem: x');
   await assert.rejects(m.run('debug-install',{auto:true,noStart:true}),/problem: x Press Try again/);assert.equal(sends(),1);
+  const again=await setup({store});await assert.rejects(again.m.run('debug-install',{auto:true,noStart:true}),/problem: x Press Try again/,'nor after a reload');assert.ok(!again.log.some(l=>l[0]==='send'));
   await m.run('debug-install',{auto:true});assert.equal(sends(),2);
 });
 debugTest('over Wi-Fi nobody’s press never builds, a press does, and a copy that is on the robot already starts by itself',async()=>{

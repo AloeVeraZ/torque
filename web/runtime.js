@@ -331,7 +331,7 @@ async function readUsb(c,onlyConfig){
   // The newest twenty, and the active one however old it is.
   const out={},info=await Wire.rcInfo(c),kept=files.slice(0,20),on=files.indexOf(info?.activeConfigName+'.xml');if(on>=20)kept.push(files[on]);
   // A cable pulled part way is said, never answered with the files read so far.
-  for(const f of kept){const xml=await c.shell(`cat '/sdcard/FIRST/${f.replace(/'/g,'')}'`).catch(e=>{if(e?.code==='disconnected')throw e;return '';});if(/<Robot\b/.test(xml))out[f.replace(/\.xml$/i,'')]=xml;}
+  for(const f of kept){const xml=await c.shell(`cat '/sdcard/FIRST/${f.replace(/'/g,"'\\''")}'`).catch(e=>{if(e?.code==='disconnected')throw e;return '';});if(/<Robot\b/.test(xml))out[f.replace(/\.xml$/i,'')]=xml;}
   const names=Object.keys(out);if(!names.length)return none;
   const active=typeof info?.activeConfigName==='string'&&out[info.activeConfigName]?info.activeConfigName:null;
   const deviceName=typeof info?.deviceName==='string'&&info.deviceName?info.deviceName:null;

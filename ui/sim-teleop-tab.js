@@ -20,7 +20,7 @@
   //       onInput(fn) (the app's controller state as it changes), inputNow() -> Promise<state>, openController(),
   //       saveFile(name, text) -> Promise<path|null>, copy(text), values() -> {java, json, jsonName} or null,
   //       sendValues(java,target) -> Promise<text>, toSetup(), taken(name) -> '' or which route has that name}
-  const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const sig=t=>{let h=5381;for(let i=0;i<t.length;i++)h=(h*33^t.charCodeAt(i))>>>0;return h.toString(36)+':'+t.length;};
   const KIND={motor:'Motor',crservo:'Continuous servo',servo:'Servo'},BADGE={motor:'MOT',crservo:'CRS',servo:'SRV'};
   // The standard gamepad's buttons, by their FTC names, in the Gamepad API's order.

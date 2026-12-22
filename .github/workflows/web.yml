@@ -31,7 +31,8 @@ jobs:
           npm run package:web
       - name: Check browser code and public files
         run: |
-          node --test --test-concurrency=2 tests/web-*.test.cjs tests/test-isolation.test.cjs
+          node --test --test-concurrency=2 tests/web-*.test.cjs tests/test-isolation.test.cjs \
+            tests/{chassis,imu,motor,robot-hardware,swerve,turn}-*.test.cjs
           node tools/publish-web.cjs
       # GitHub Pages supplies /torque/ from the repository name.
       - uses: actions/upload-pages-artifact@v5

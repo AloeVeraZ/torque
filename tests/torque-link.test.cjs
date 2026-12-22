@@ -136,22 +136,21 @@ public class Check {
 }`};
 
 const strip=s=>s.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g,'');
-test('the link and its probe have no package, nested or anonymous class, and say what they do on the robot',()=>{
-  for(const file of ['TorqueLink.java','TorqueLinkProbe.java']){const text=fs.readFileSync(path.join(root,'src/onbot',file),'utf8'),code=strip(text);
+test('the link has no package, nested or anonymous class, and says what it does on the robot',()=>{
+  for(const file of ['TorqueLink.java']){const text=fs.readFileSync(path.join(root,'src/onbot',file),'utf8'),code=strip(text);
     assert.doesNotMatch(code,/^package /m,file+': Sinister crashes the Robot Controller on an OnBot Java class in a package');
     assert.deepEqual([...code.matchAll(/^[ \t]+(?:(?:public|private|protected|static|final|abstract)\s+)*(?:class|interface|enum)\s+\w+/gm)],[],file+': nor a nested class');
     assert.doesNotMatch(code,/new\s+\w+(?:<[^>]*>)?\([^)]*\)\s*\{/,file+': nor an anonymous one');
     assert.match(text,/@WebHandlerRegistrar\s+public static void attachWebServer\(Context context, WebHandlerManager manager\)/);}
   const link=fs.readFileSync(path.join(root,'src/onbot/TorqueLink.java'),'utf8');
   assert.match(link,/THIS CAN MOVE THE ROBOT/);assert.match(link,/WRITES ON THE ROBOT/);
-  assert.match(fs.readFileSync(path.join(root,'src/onbot/TorqueLinkProbe.java'),'utf8'),/WRITES AND BUILDS ON THE ROBOT/);
 });
 
 test('the link passes only Torque’s pages and origins, and one station’s Robocol, dropped when it stops polling',t=>{
   if(!fs.existsSync(bin('javac')))return t.skip('the simulator’s JDK is not built here');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-link-'));
   try{for(const [f,src] of Object.entries(STUBS)){fs.mkdirSync(path.dirname(path.join(dir,f)),{recursive:true});fs.writeFileSync(path.join(dir,f),src);}
-    try{execFileSync(bin('javac'),['-nowarn','-proc:none','-sourcepath',[dir,path.join(root,'src/onbot')].join(path.delimiter),'-d',path.join(dir,'out'),path.join(dir,'Check.java'),path.join(root,'src/onbot/TorqueLinkProbe.java')],{stdio:'pipe'});}
+    try{execFileSync(bin('javac'),['-nowarn','-proc:none','-sourcepath',[dir,path.join(root,'src/onbot')].join(path.delimiter),'-d',path.join(dir,'out'),path.join(dir,'Check.java')],{stdio:'pipe'});}
     catch(e){assert.fail('the Java does not compile: '+String(e.stderr||e.message).slice(0,1500));}
     const paths=['/js/rcInfo.json','/hardware','/java/file/get?f=/src/A.java','/java/file/save?f=/src/A.java','/java/build/start','/changeNetworkSettings','/java/file/save/../x','/java/file/getx','//evil/hardware','/hardware#x','/hardware\\x','/hardware\tx','/hardware?x=1%0d','http://x/hardware','/java/upload','/java/file/delete','/torque/wifi'];
     const origins=['https://aloeveraz.github.io','http://127.0.0.1:8787','http://localhost:8787','https://aloeveraz.github.io.evil.com','http://localhost:8788','null','https://example.com'];

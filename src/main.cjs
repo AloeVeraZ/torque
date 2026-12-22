@@ -87,12 +87,11 @@ function setZoom(step){const contents=(managerView||robotView)?.webContents;if(!
   if(key){if(next===1)delete zooms[key];else zooms[key]=next;try{fs.writeFileSync(zoomFile,JSON.stringify(zooms),{mode:0o600});}catch{}}contents.setZoomFactor(next);emit('state',snapshot());return next;}
 function trusted(e){const shell=shellContents();if(!shell||e.sender!==shell||e.senderFrame!==shell.mainFrame)throw Error('Only app settings can perform this action.');}
 function handle(channel,fn){ipcMain.handle(channel,async(e,...args)=>{try{trusted(e);return {ok:true,value:await fn(...args)};}catch(e){return {ok:false,error:e.message,code:e.code};}});}
-// ⋮ → Report a bug (src/bug-report.cjs). Without the relay it opens on GitHub, with its pictures in a folder to drag from.
+// ⋮ → Report a bug (src/bug-report.cjs). It opens on GitHub, with its pictures in a folder to drag from.
 const bugAbout=()=>BugReport.about({version:meta.version,channel:meta.updateChannel,platform:process.platform,arch:process.arch,release:require('node:os').release()});
-handle('bug-report',report=>BugReport.send(report,{url:process.env.DECK_BUG_REPORT_URL??meta.bugReportUrl,about:bugAbout()}));
-handle('bug-report-browser',async report=>{const r=BugReport.clean(report);
+handle('bug-report',async report=>{const r=BugReport.clean(report);
   if(r.images.length){const dir=fs.mkdtempSync(path.join(app.getPath('temp'),'torque-bug-report-'));r.images.forEach((image,i)=>fs.writeFileSync(path.join(dir,`picture-${i+1}.${image.type}`),image.bytes));void shell.openPath(dir);}
-  await shell.openExternal(BugReport.issueUrl(report,{repo:meta.repository.url,about:bugAbout()}));return true;});
+  await shell.openExternal(BugReport.issueUrl(report,{repo:meta.repository.url,about:bugAbout()}));return {opened:true,message:'Opened on GitHub. Press Submit there to send it.'};});
 function hardware(){const d=screen.getDisplayMatching(win.getBounds());return {...device,platform:process.platform,launchedThroughSteam:[process.env.SteamGameId,process.env.SteamAppId].some(id=>/^[1-9]\d*$/.test(id||'')),display:{width:d.size.width,height:d.size.height,scale:d.scaleFactor}};}
 function controllerState(){const value=controllerHub?.state()||{count:1,slots:[null,null],capture:null,blocked:[]};return {...value,source1:keyboardSource===1?'keyboard':'controller',keyboardSlot:keyboardSource,keybinds:keybinds.state(),keybindListening,deadzones:value.slots.map(p=>p?calibrations[p.id]||0:0),paused:suspended||state.recovering||state.page!=='drive'||!!overlay||!!auth||!!managerView||!!robotKeyboard?.visible||keyboardSource&&shellKeyboardEditing};}
 function blockHeldControllers(){for(const pad of controllerHub?.state().slots||[])if(pad){recoveryControllers.add(pad.id);controllerHub.blocked.add(`${pad.index}:${pad.id}`);}}

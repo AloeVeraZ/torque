@@ -43,7 +43,7 @@ const blocked=async()=>{
 };
 const lost=async host=>await blocked()||unreachable(host);
 
-// {robot, helper, version}: helper answers /torque/ping with torque>=1 (TorqueLinkProbe answers torque:0), version is that number; robot
+// {robot, helper, version}: helper answers /torque/ping with torque>=1, version is that number; robot
 // alone means the RC's own server answered (an opaque no-cors reply still resolves) but the helper isn't there; neither means nothing answered.
 async function ping(host,ms=700){
   const url=base(host),none={robot:false,helper:false,version:0};

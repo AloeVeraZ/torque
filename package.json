@@ -10,7 +10,6 @@
   "testingReleaseTargets": ["macos-arm64"],
   "mainReleaseTargets": ["steamdeck", "windows", "macos-arm64"],
   "releaseName": "V2",
-  "bugReportUrl": "",
   "private": true,
   "license": "MIT",
   "description": "A free driver station and robot toolkit for FIRST Tech Challenge teams: drive a robot, set up and check its hardware, simulate autonomous routes and program Axon and SWYFT servos",

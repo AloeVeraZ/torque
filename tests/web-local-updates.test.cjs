@@ -55,7 +55,7 @@ test('failure before or during staging keeps active files intact and removes par
     ()=>{throw Error('Offline');},
     name=>name==='sw.js'?new Response('partial',{status:206}):null,
     name=>name==='index.html'?new Response('wrong hash'):null,
-    name=>name==='sw.js'?new Response('x',{headers:{'content-length':String(25*1024*1024)}}):null,
+    name=>name==='sw.js'?new Response('x',{headers:{'content-length':String(49*1024*1024)}}):null,
     ()=>new Response('x'.repeat(256*1024+1)),
     ()=>new Response(null,{status:302,headers:{location:'https://example.invalid/'}}),
     ()=>({status:200,redirected:true}),
@@ -133,4 +133,16 @@ test('one-command launch persists opt-in and opting out keeps the installed brow
   await check(['--no-updates'],published,'later');
   await check([],published,'later');
   assert.equal(published.requests.length,0);
+});
+
+test('every file name and size of a built site is one the local copy takes',{skip:fs.existsSync(path.join(__dirname,'../dist/web/torque',manifestName))?false:'Run npm run package:web first.'},async t=>{
+  const site=path.join(__dirname,'../dist/web/torque'),dir=temp(t);
+  const root=await update(dir,{fetchImpl:async url=>new Response(fs.readFileSync(path.join(site,url.slice(base.length))))});
+  assert.equal(current(dir),root);
+});
+
+test('releases before the previous one are deleted',async t=>{
+  const dir=temp(t),roots=[],hour=new Date(Date.now()-3600000);
+  for(const v of ['one','two','three']){roots.push(await update(dir,release(v).serve()));fs.utimesSync(path.dirname(roots.at(-1)),hour,hour);}
+  assert.deepEqual(roots.map(r=>fs.existsSync(r)),[false,true,true]);assert.equal(current(dir),roots[2]);
 });
