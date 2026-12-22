@@ -53,6 +53,16 @@ import java.util.function.Consumer;
  * A hotspot can also never go off (stuckOn), or come long after it was asked for (hotspotAfter); the Wi-Fi's old address can stay on the
  * interfaces for a while after the hub left it (linger). cutOff counts the driving links the helper closed while a Driver Station was
  * connected and could still reach them.
+ * holdAt: the walk goes no further than this state.
+ *   P. The hub's own hotspot service (REV's WifiApService, read in its code and log on a Control Hub, 2026-12-22; service, on unless a
+ *      scenario turns it off). It keeps whether the hotspot is wanted: yes after the hub's start. Wanted and gone in any other way (client
+ *      Wi-Fi turned on), it turns client Wi-Fi off and the hotspot on again (within a second there, at once here, sooner than client Wi-Fi
+ *      comes on). The broadcast FTC_AP_STOP, which arrives a little after it is sent, makes a hotspot that is on no longer wanted and takes
+ *      it off; with the hotspot off it is ignored. An ask through the SDK's own connection with the hotspot off makes it wanted and turns
+ *      client Wi-Fi off first. oldSystem: the broadcast means nothing to it. A scenario's stopHotspot() is no longer wanted.
+ *      Stopping takes a while (about 0.55 s there): the hotspot is off at once for isWifiApEnabled() (state 10) and only later stopped
+ *      (11; 12 starting, 13 on), which the sticky broadcast WIFI_AP_STATE_CHANGED says (noApNotice: it never does). A setWifiEnabled(true)
+ *      in between answers true and is dropped.
  * The supplicant takes one step each time it is asked, not by the clock, so a busy computer never skips a state.
  * What a scenario can slow or break: ownAfter (the hotspot's address comes that long after the hotspot), interfaceAfter (the Wi-Fi's
  * address reaches the interfaces that long after they are first asked), slowOff (client Wi-Fi takes that long to go off), shown (the
@@ -86,6 +96,9 @@ public class World {
     public static volatile int shown = 3;
     public static volatile long ownAfter = 2 * DELAY, interfaceAfter, slowOff;
     public static volatile Consumer<String> after;
+    public static volatile boolean service = true, oldSystem, wifiRefuses, noApNotice, apWanted = true;
+    static final long AP_BACK = 20, AP_DELIVER = 50, AP_STOP = 400;
+    static long goneAt = -1, deliverAt = -1, apOffAt = -1;
     // controlHub: what Device.isRevControlHub() says.
     public static volatile boolean controlHub = true, stuckOn;
     public static volatile long hotspotAfter = DELAY, linger;
@@ -99,7 +112,7 @@ public class World {
     public static volatile int closedOnWifi;
     // How many calls there were when a running op mode was stopped.
     public static volatile int callsAtStop;
-    public static volatile SupplicantState hotspotWhen;
+    public static volatile SupplicantState hotspotWhen, holdAt;
     public static volatile int lastOctet = 50, weakHandshakes;
     public static volatile String opMode = "$Stop$Robot$";
     public static volatile com.qualcomm.robotcore.robot.RobotState robot = com.qualcomm.robotcore.robot.RobotState.RUNNING;
@@ -135,7 +148,32 @@ public class World {
 
     static InetAddress wifiAddress() { return address((ip & 255) + "." + (ip >> 8 & 255) + "." + (ip >> 16 & 255) + "." + (ip >> 24 & 255)); }
 
+    // The hub's hotspot service (P).
+    static void system() {
+        if (!service) return;
+        if (deliverAt >= 0 && now() >= deliverAt) {
+            deliverAt = -1;
+            if (hotspot && !oldSystem && !stuckOn) { apWanted = hotspot = false; hotspotAt = -1; apOffAt = now() + AP_STOP; }
+        }
+        if (apOffAt >= 0 && now() >= apOffAt) apOffAt = -1;
+        if (apWanted && !hotspot && hotspotAt < 0 && goneAt >= 0 && now() >= goneAt + AP_BACK && !hotspotNever) {
+            goneAt = -1;
+            wanted = false;
+            hotspotOn();
+        }
+    }
+
+    public static synchronized void broadcast(String action) {
+        tick();
+        boolean stop = "org.firstinspires.ftc.intent.action.FTC_AP_STOP".equals(action);
+        did(stop ? "stop hotspot" : "broadcast " + action);
+        if (stop) deliverAt = now() + AP_DELIVER;
+    }
+
+    public static synchronized int apState() { tick(); return apOffAt >= 0 ? 10 : hotspot ? 13 : hotspotAt >= 0 ? 12 : 11; }
+
     static void tick() {
+        system();
         if (hotspotAt >= 0 && now() >= hotspotAt) hotspotOn();
         if (offAt >= 0 && now() >= offAt) clientOff();
         if (stoppedAt >= 0 && now() >= stoppedAt) { stoppedAt = -1; wifi = WifiManager.WIFI_STATE_ENABLING; wifiAt = now() + DELAY; }
@@ -157,11 +195,12 @@ public class World {
         if (wifi == WifiManager.WIFI_STATE_DISABLED && stoppedAt < 0) stoppedAt = now() + (hotspot ? DELAY : 0);
         hotspot = false;
         hotspotAt = -1;
+        goneAt = now();
     }
 
     static void hotspotOn() {
         boolean came = !hotspot;
-        hotspotAt = -1;
+        hotspotAt = apOffAt = -1;
         if (came) ownAddressAt = now() + ownAfter;
         hotspot = true;
         clientOff();
@@ -194,22 +233,27 @@ public class World {
     public static synchronized void leftOn() { wanted = true; }
 
     /** Something other than the SDK turns the hotspot on: the hub's button, or its Wi-Fi settings. */
-    public static synchronized void turnOnHotspot() { tick(); remember(); byOther = true; hotspotOn(); }
+    public static synchronized void turnOnHotspot() { tick(); remember(); byOther = true; apWanted = true; hotspotOn(); }
     /** The hub has only just begun to start: no hotspot yet. */
-    public static synchronized void noHotspotYet() { hotspot = false; }
+    public static synchronized void noHotspotYet() { hotspot = false; apWanted = false; }
+    /** The system is no longer asked to keep the hotspot: whatever takes it off next, it stays off until it is asked for. */
+    public static synchronized void stopAp() { apWanted = false; }
     /** The hotspot stops without anyone asking for client Wi-Fi. */
     public static synchronized void stopHotspot() {
         tick();
         if (!hotspot) return;
         if (comesBack) { comesBack = false; clientOn(); joinsByItself = true; }
         hotspot = false;
+        apWanted = false;
     }
     /** The hub is switched off and on, as far as Android goes: what was not saved is lost. The app's part of a start is the scenario's. */
     public static synchronized void restartHub() {
         boolean on = wanted;
         clientOff();
         hotspot = comesBack = false;
-        hotspotAt = -1;
+        hotspotAt = deliverAt = apOffAt = -1;
+        apWanted = true;
+        goneAt = now();
         stored.clear();
         for (WifiConfiguration c : persisted) stored.add(copy(c, c.preSharedKey));
         if (on) { clientOn(); joinsByItself = true; }
@@ -253,6 +297,10 @@ public class World {
         did("hotspot");
         if (wanted) askedWhileOn++;
         if (hotspot || hotspotNever) return;
+        if (service) {
+            apWanted = true;
+            if (wanted || wifi != WifiManager.WIFI_STATE_DISABLED || stoppedAt >= 0) { wanted = false; clientOff(); }
+        }
         remember();
         if (hotspotAt < 0) hotspotAt = now() + hotspotAfter;
     }
@@ -303,6 +351,8 @@ public class World {
             else if (!hotspot) clientOff();
             return true;
         }
+        if (wifiRefuses) return false;
+        if (apOffAt >= 0) return true;
         if (wentOn == 0) wentOn = now();
         if (stuckOn && hotspot) return true;
         if (hotspot) drops++;
@@ -440,7 +490,7 @@ public class World {
                 }
             } else if (n == null) { state = SupplicantState.SCANNING; ip = 0; }
             else if (renewing) renewing = false;
-            else if (state != SupplicantState.COMPLETED) step(c, n);
+            else if (state != SupplicantState.COMPLETED && state != holdAt) step(c, n);
             if (state == SupplicantState.COMPLETED && !noAddress && (ipIn == 0 || --ipIn == 0)) ip = 192 | 168 << 8 | 1 << 16 | lastOctet << 24;
             if (state == hotspotWhen) { hotspotWhen = null; turnOnHotspot(); }
         }

@@ -4,7 +4,7 @@
 import Wire from '../ui/ftc/robot-wire.js';
 import Robocol from '../ui/ftc/robocol.js';
 import {shared as join} from './link.js';
-import {restartApp} from './wifi-link.js';
+import {restartApp,STILL} from './wifi-link.js';
 
 const HELD=/Another Driver Station is (connected|using)/;
 const FIRST_AGAIN='Torque restarted the Robot Controller app, but the other Driver Station got the robot first again. Turn off the Driver Hub, or close the Driver Station on it.';
@@ -26,9 +26,9 @@ async function keep(){
       const ds=new Robocol.DriverStation({send:bytes=>link.send(bytes)}),m=mine={link,ds,late:null,fast:null};
       link.onPacket(bytes=>ds.receive(bytes));link.onClose(()=>{if(mine===m)letRobotGo();});
       // An op mode whose own station has gone must stop, as it does when nobody is connected, and this station's company would keep it running. So it
-      // lets the robot go unless the robot says within 800 ms of connecting that none runs: a station just connected hears only once it asks.
-      ds.on('connected',()=>{const asked=Date.now();ds.command('CMD_REQUEST_UI_STATE');clearTimeout(m.late);
-        m.late=setTimeout(()=>{if(mine===m&&!(ds.state.uiStateAt>=asked&&ds.state.opModeState==='stopped'))letRobotGo();},800);});
+      // lets the robot go unless the robot says within 800 ms of connecting that none runs (as idle in web/wifi-link.js hears it).
+      ds.on('connected',()=>{const began=Date.now();clearTimeout(m.late);
+        m.late=setTimeout(()=>{const s=ds.state;if(mine===m&&!(s.opModeState==='stopped'&&(s.uiStateAt>=began||s.telemetry.updated>=began&&s.telemetry.lines.includes(STILL))))letRobotGo();},800);});
       ds.on('state',s=>{if(mine!==m)return;
         if(s.connection!=='connected')clearTimeout(m.late);
         if(s.connection==='rejected'||s.opModeState!=='stopped')letRobotGo();});

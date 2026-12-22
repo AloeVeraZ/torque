@@ -92,11 +92,18 @@ webTest('not authorised yet: it says to tap Allow, waits, and a second press joi
   assert.equal(a.length,1);assert.match(a[0],/tick Always allow from this computer, then tap Allow/);
   const second=w.hub.read(t=>b.push(t));await tick();assert.deepEqual(b,a);
   allow();assert.equal((await first).found,true);assert.equal((await second).found,true);assert.equal(w.log.filter(l=>l==='hello').length,1);
+  assert.equal(a.at(-1),'Reading the Driver Hub…','the words about tapping Allow go once it is tapped');
 });
 webTest('never allowed, never answering, busy, another tab, a cable pulled: each says what to do and lets go',async()=>{
   for(const [options,words] of [[{tap:new Promise(()=>{}),fast:2000},/hasn’t allowed this computer/],[{silent:true,fast:200},/didn’t answer over USB/],[{busy:'busy'},/Another program is using/],[{busy:'SecurityError'},/Another program is using/],
     [{shellError:Error('Socket open failed')},/^The Driver Hub didn’t answer over USB/],[{cut:{rc:''}},/^The Driver Hub didn’t answer over USB/],[{cut:{pkg:'    versionCode=62\n',wifi:'Wi-Fi is enabled.\n'}},/^The Driver Hub didn’t answer over USB/],[{locked:true},/Another Torque tab/]]){
     const w=await world(options),got=await w.hub.read(none);assert.equal(got.found,false);assert.match(got.problem,words);if(!options.locked)assert.ok(w.log.includes('raw.close DH1'),String(words));}
+});
+webTest('a claim that never answers ends, and a second Driver Hub does not join the first one’s read',async()=>{
+  let w=await world({fast:200});w.dh.connect=()=>new Promise(()=>{});assert.match((await w.hub.read(none)).problem,/didn’t answer over USB/);assert.ok(w.log.includes('raw.close DH1'));
+  let allow;w=await world({tap:new Promise(r=>{allow=r;}),picks:d=>d.device('Driver Hub',0x2207,0x17,'DH2')});const first=w.hub.read(none);await tick();
+  assert.deepEqual(plain(await w.hub.choose(none)),{found:false,problem:'Torque is still reading another Driver Hub. Wait for it to finish, then press Refresh.'});
+  allow();assert.equal((await first).serial,'DH1');
 });
 webTest('a device that is not a Driver Hub gets a plain sentence: a phone is never opened, a look-alike is let go',async()=>{
   let w=await world({granted:false,picks:d=>d.phone}),got=await w.hub.choose(none);assert.match(got.problem,/^“Pixel 8” isn’t a REV Driver Hub\. /);assert.deepEqual(w.log,[]);

@@ -270,13 +270,15 @@ export function setupHubWifi(env){
   }
   // Its driving link can open a moment after it has joined: read again until it says it is ready.
   async function untilReady(){
-    for(let i=0;i<30&&status?.state==='on'&&status.ready===false&&shown&&found;i++){
+    // reach() has just taken a new number: a later look, press or arrival ends this wait.
+    const mine=reaching;
+    for(let i=0;i<30&&mine===reaching&&status?.state==='on'&&status.ready===false&&shown&&found;i++){
       await sleep(2000);if(busy)return;
       const s=await env.cable(readWifi,serial).then(r=>r.status,()=>null);
       // One read that failed is no reason to stop asking.
       if(busy)return;if(s){status=s;paint();}
     }
-    if(!busy&&shown&&found&&status?.state==='on'&&status.ready===false)warn('The robot is still not ready. Switch it off and on, then open this page again.');
+    if(mine===reaching&&!busy&&shown&&found&&status?.state==='on'&&status.ready===false)warn('The robot is still not ready. Switch it off and on, then open this page again.');
   }
   const arrived=()=>{if(status?.state==='on'&&status.address){keep();void reach();void untilReady();}};
   // After an app start (also one on the way) the robot tries its saved Wi-Fi by itself, a while later: followed, one loop at a time.
@@ -300,7 +302,7 @@ export function setupHubWifi(env){
     if(busy){again=true;return;}
     // A tab in the background never takes the hub.
     if(document.hidden)return;
-    busy=true;again=false;reaching++;status=null;tested=null;typing=false;file=silent=dead=false;owed='';
+    busy=true;again=false;reaching++;status=null;tested=null;typing=false;file=silent=dead=false;if(!unseen)owed='';
     // Words nobody has seen stay for this visit, unless this look has its own.
     const held=unseen,clear=()=>{if(!held)say('');};unseen=false;
     try{

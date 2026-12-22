@@ -1,7 +1,7 @@
 // The Control Hub over this browser's USB cable (WebUSB through Tango), as the carrier ui/ftc/robot-wire.js drives.
 // devices() never opens a hub. open() runs from Connect USB, and from Setup's own reads once a hub this site may use is plugged in. One tab holds the hub at a time (the torque-usb Web Lock).
 import {Adb,AdbDaemonTransport} from '@yume-chan/adb';
-import {AdbDaemonWebUsbDevice,AdbDaemonWebUsbDeviceManager} from '@yume-chan/adb-daemon-webusb';
+import {AdbDaemonWebUsbDeviceManager} from '@yume-chan/adb-daemon-webusb';
 import AdbWebCredentialStore from '@yume-chan/adb-credential-web';
 import Wire from '../ui/ftc/robot-wire.js';
 import relayDex from '../src/usb-relay/classes.dex';
@@ -11,11 +11,10 @@ const RELAY_REMOTE='/data/local/tmp/deck-usb-relay.dex',RELAY_PORT=20885; // as 
 const fail=(code,message)=>Object.assign(Error(message),{code});
 const BUSY='Another program has the Control Hub\'s USB connection. Quit desktop Torque, REV Hardware Client and Android Studio, run adb kill-server in a terminal, then try again.';
 // Windows refuses the claim the same way when the hub's ADB interface has no WinUSB driver (Google's USB Driver is one), so there it says both.
-const BUSY_WINDOWS='Windows won’t let Chrome use the Control Hub. Quit desktop Torque, REV Hardware Client and Android Studio, and run adb kill-server in a terminal. If that doesn’t help, the Control Hub needs Google’s USB driver: install it from Android Studio’s SDK Manager (Google USB Driver), then unplug the hub, plug it back in, and press Connect USB.';
+const BUSY_WINDOWS='Windows won’t let Chrome use the Control Hub. Quit desktop Torque, REV Hardware Client and Android Studio, and run adb kill-server in a terminal. If the terminal does not know adb, restart this computer instead. If that doesn’t help, the Control Hub may need Google’s USB driver: install it from Android Studio’s SDK Manager (Google USB Driver), then unplug the hub, plug it back in, and try again.';
 const windows=()=>/Windows/.test(globalThis.navigator?.userAgentData?.platform||globalThis.navigator?.userAgent||'');
 const OTHER_TAB='Another Torque tab has the Control Hub. Close that tab, then try again.';
-const STUCK='The Control Hub didn\'t answer over USB, even after Torque reset its USB connection. Unplug the USB-C cable from the Control Hub, plug it back in, then try again.';
-const NO_RESET='The Control Hub didn\'t answer over USB. Unplug the USB-C cable from the Control Hub, plug it back in, then try again.';
+const STUCK='The Control Hub didn\'t answer over USB. Unplug the USB-C cable from the Control Hub, plug it back in, then try again. If it still doesn\'t answer, turn the robot off and on again.';
 const OPEN_FAILED='Torque couldn\'t open the Control Hub over USB. Unplug the USB-C cable from the Control Hub, plug it back in, then try again.';
 const GONE='The Control Hub disconnected. Plug it back in with USB-C, then try again.';
 const LOST='The Control Hub\'s USB link dropped. Torque connects again by itself. If it doesn\'t, unplug the USB-C cable from the Control Hub and plug it back in.';
@@ -47,6 +46,27 @@ function open(serial){if(hub?.serial===serial){hub.closing=leaving;return Promis
   // A let-go asked for while it opens is a flag, so a later open of the same hub cancels it.
   const o={serial};o.ready=connect(serial).then(c=>{if(o.closing)close();return c;}).finally(()=>{if(opening===o)opening=null;});opening=o;return o.ready;}
 
+// Before the ADB hello, both ends of the cable are brought in step (worked out on a Control Hub with Chrome on a Mac, 2026-12-22).
+// USB numbers its packets 0 and 1 in turn. macOS starts over at every open, while the hub counts on and does not start over for
+// clearHalt either, so at every other open or so the first packet each way was dropped as a repeat, and the hub seemed dead.
+// To the hub: an empty packet goes first. Dropped or not, both ends agree after it, and the hub's ADB ignores an empty packet.
+// From the hub: a hello is said again until its whole answer comes. Each has a mark of its own (the size it asks for, which the answer
+// repeats), so what the hub still had to say to an earlier page is read away and never taken for the answer. It is read all the
+// while: a hub waiting to be heard takes nothing in.
+// It runs before device.connect(), which begins to read by itself; no read of this is left waiting then.
+const adbOf=raw=>raw.configuration.interfaces.find(i=>i.alternate.interfaceClass===255&&i.alternate.interfaceSubclass===66);
+async function inStep(raw,ms){
+  const at=way=>adbOf(raw).alternate.endpoints.find(e=>e.direction===way).endpointNumber;
+  const CNXN=0x4e584e43,body=new TextEncoder().encode('host::\0'),end=Date.now()+ms,write=bytes=>raw.transferOut(at('out'),bytes);
+  let mark=4095,mine=false;
+  const answer=(async()=>{for(;;){const {data}=await raw.transferIn(at('in'),16384);if(mine&&data.byteLength)return;
+    mine||=data.byteLength===24&&data.getUint32(0,true)===CNXN&&data.getUint32(8,true)===mark;}})();answer.catch(()=>{});
+  await write(new Uint8Array(0));
+  while(!mine){if(Date.now()>end)throw Error(STUCK);
+    const head=new DataView(new ArrayBuffer(24));[CNXN,0x01000000,++mark,body.length,body.reduce((a,b)=>a+b,0),~CNXN>>>0].forEach((v,i)=>head.setUint32(i*4,v,true));
+    await write(head.buffer);await write(body);await Promise.race([answer,new Promise(ok=>setTimeout(ok,200))]);}
+  await answer;
+}
 async function connect(serial){
   // A drop still closing the USB device would close it under this new connection: wait for it.
   if(hub)drop(hub);await dropped;
@@ -58,21 +78,24 @@ async function connect(serial){
   const h={serial,device,release,relay:null,starting:null,busy:0,work:0,closing:false};
   const credentialStore=new AdbWebCredentialStore('Torque');
   // Claims the hub and says hello. A Control Hub lets anyone in (ro.adb.secure=0) and answers within a second when its link is clear.
-  const hello=async ms=>{let connection;try{connection=await device.connect();}catch(e){// On Windows, Chrome answers Access denied (SecurityError) when adb, desktop Torque or REV Hardware Client holds the hub.
-    throw e instanceof AdbDaemonWebUsbDevice.DeviceBusyError||['SecurityError','NetworkError'].includes(e?.name)?fail('busy',windows()?BUSY_WINDOWS:BUSY):e?.name==='NotFoundError'?fail('disconnected',GONE):e;}
+  const hello=async ms=>{const {raw}=device;
+    try{await raw.open();if(!raw.configuration)await raw.selectConfiguration(raw.configurations[0].configurationValue);await raw.claimInterface(adbOf(raw).interfaceNumber);}
+    // On Windows, Chrome answers Access denied (SecurityError) when adb, desktop Torque or REV Hardware Client holds the hub.
+    catch(e){throw ['SecurityError','NetworkError'].includes(e?.name)?fail('busy',windows()?BUSY_WINDOWS:BUSY):e?.name==='NotFoundError'?fail('disconnected',GONE):e;}
+    await within(inStep(raw,ms),ms,STUCK);const connection=await device.connect();
     auth=AdbDaemonTransport.authenticate({serial,connection,credentialStore});return within(auth,ms,STUCK);};
   try{let transport;
     try{transport=await hello(4000);}
     catch(e){if(e.message!==STUCK)throw e;
       // A session cut off mid-write (a closed tab, a page letting go, a dropped cable) leaves the hub waiting on the rest of a packet,
       // and it swallows every hello after that until a USB reset (proven on a Control Hub, 2026-12-18). Reset it and say hello again.
-      auth.then(t=>t.close(),()=>{});auth=null;
+      auth?.then(t=>t.close(),()=>{});auth=null;
       // Chrome can't reset a USB device on Windows (usb_device_handle_win.cc), so there reset() rejects and only a replug clears the hub.
       let reset=true;try{await within(device.raw.reset(),5000,'');}catch{reset=false;}try{await within(device.raw.close(),1000,'');}catch{}
       // The reset may bring the hub back as a new device: find it again.
       for(let i=0;i<20&&!(device=await find());i++)await new Promise(r=>setTimeout(r,250));
       if(!device)throw fail('disconnected',GONE);
-      h.device=device;transport=await hello(reset?15000:4000).catch(e=>{throw e.message===STUCK&&!reset?fail('unanswered',NO_RESET):e;});}
+      h.device=device;transport=await hello(reset?15000:4000);}
     h.adb=new Adb(transport);}
   catch(e){release();auth?.then(t=>t.close(),()=>{});try{await within(device?.raw.close(),1000,'');}catch{}throw typeof e?.code==='string'?e:e?.message===STUCK?fail('unanswered',STUCK):fail('usb',OPEN_FAILED);}
   // The ADB link ending without a USB disconnect (or while this was still opening) drops the hub too, so the next press starts clean.
@@ -106,10 +129,12 @@ async function connect(serial){
   // WRITES ON ROBOT: copies the relay to a temporary file, runs it, and deletes the file once it says ready. A relay already
   // listening on the hub is used as it is. Callers share one start: a second relay could not bind the port.
   const relay=()=>h.starting??=startRelay().catch(e=>{h.starting=null;throw e;});
+  // None at all: an update cut between removing the app and installing the new one. A hub still starting can't list its apps.
+  const noApp=async()=>!(await shell('pm path com.qualcomm.ftcrobotcontroller')).trim()&&(await shell('getprop sys.boot_completed')).trim()==='1';
   async function startRelay(){
     // The Robot Controller app listens for Driver Stations on UDP 20884 (:5194) at the hub's own address.
     if(!/^\s*\d+:\s+(?![0-9A-F]*0100007F:)[0-9A-F]+:5194 /im.test(await shell('cat /proc/net/udp /proc/net/udp6 2>/dev/null')))
-      throw fail('rc','The Robot Controller app isn\'t running on the Control Hub. Restart the robot, wait for it to start, then try again.');
+      throw fail('rc',await noApp()?'This Control Hub has no Robot Controller app. Open Drive, open the Driver Station’s menu and press Update Robot Controller.':'The Robot Controller app isn\'t running on the Control Hub. Restart the robot, wait for it to start, then try again.');
     if(/:5195 [0-9A-F:]+ 0A /i.test(await shell('cat /proc/net/tcp /proc/net/tcp6 2>/dev/null')))return;
     await push(RELAY_REMOTE,relayDex);
     try{const p=await adb().subprocess.noneProtocol.spawn(`CLASSPATH=${RELAY_REMOTE} app_process /system/bin DeckUsbRelay`);

@@ -101,8 +101,10 @@ async function updateRobotController(){
       if(r.needsReplace){if(!await confirmDialog(`Update to Robot Controller ${r.to}?`,r.message,'Remove and update'))return;options={...options,replace:true,serial:r.serial};}
       else{const file=await rcDialog(r);if(!file)return;options={...options,file,serial:r.serial};}
       show('Starting the update…');}
-    if(r?.upToDate)toast(`The Robot Controller app is up to date (${r.versionName}).`,4000);
-    else if(r?.installed)toast(`Robot Controller ${r.versionName} is installed. The robot reconnects by itself.`,6000);}
+    // note: up to date, but only as far as Torque could check (the website).
+    if(r?.upToDate&&r.note)void rcDialog({note:r.note});
+    else if(r?.upToDate)toast(`The Robot Controller app is up to date (${r.versionName}).`,4000);
+    else if(r?.installed)toast(`Robot Controller ${r.versionName} is installed. ${r.wifi?'The robot may stay on its own Wi-Fi. Press Join now in Settings → Connect a robot to Wi-Fi.':'The robot reconnects by itself.'}`,r.wifi?10000:6000);}
   catch(e){void rcDialog({problem:e.message});}
   finally{updating=false;bar.hidden=true;act.disabled=false;queueRender();}
 }

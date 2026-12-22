@@ -25,7 +25,9 @@ fs.mkdirSync(results,{recursive:true});
     await isolate(ctx,url);
     // hub is null while the robot is gone: nothing answers, as a robot switched off.
     await ctx.route('http://127.0.0.1:8080/**',async r=>{const req=r.request();
-      try{if(!hub)throw Error('gone');const resp=await r.fetch({url:req.url().replace('http://127.0.0.1:8080',hub.url),headers:{...req.headers(),origin:'http://127.0.0.1:8787'},timeout:0}),h=resp.headers();
+      // An answer still on its way from a robot that has since gone is lost with it, as a switched-off robot's is.
+      const mine=hub;try{if(!mine)throw Error('gone');const resp=await r.fetch({url:req.url().replace('http://127.0.0.1:8080',mine.url),headers:{...req.headers(),origin:'http://127.0.0.1:8787'},timeout:0}),h=resp.headers();
+        if(hub!==mine)throw Error('gone');
         if(h['access-control-allow-origin'])h['access-control-allow-origin']=origin;await r.fulfill({response:resp,headers:h});}catch{await r.abort().catch(()=>{});}});
     await ctx.addInitScript(()=>{const f=window.fetch;window.fetch=(u,o)=>{if(o&&/^http:\/\/127\.0\.0\.1:8080\//.test(String(u?.url||u))){o={...o};delete o.targetAddressSpace;}return f(u,o);};});
     await ctx.addInitScript(()=>{let v;Object.defineProperty(window,'DeckFieldAuto',{configurable:true,get:()=>v,set(x){v=x;const h=x?.host;
@@ -62,18 +64,19 @@ fs.mkdirSync(results,{recursive:true});
     await page.screenshot({path:path.join(results,'dialog-1280x800.png'),animations:'disabled'});
     await dialog.getByRole('button',{name:'Space is clear · start'}).click();
     for(const end=Date.now()+240000;hub;){assert.ok(Date.now()<end,'the run reached Drive encoder speed: '+await pane.innerText());await new Promise(r=>setTimeout(r,250));}
-    // The robot comes back.
+    // The robot comes back, once the page has heard that it went, so the cut is a clean one.
+    await page.waitForFunction(()=>!window.__calHost.debug.running(),null,{timeout:120000});
     hub=await startWebHub({port:0});
     const notice=pane.locator('[data-fca-dropped]');await notice.waitFor({timeout:120000});
     await pane.locator('[data-fca="carry"]:enabled').waitFor({timeout:120000});
     await ready();
-    assert.equal(await notice.locator('p').innerText(),'Run All stopped at Drive encoder speed and balance because the connection to the robot dropped. Press Continue Run All to carry on from there. Torque checks the motors again first.');
+    assert.equal(await notice.locator('p').innerText(),'Run All stopped at Drive encoder speed and balance because the connection to the robot dropped. Press Continue Run All to carry on from there. The robot will move again, starting with a motor check.');
     assert.deepEqual(await notice.locator('button').allInnerTexts(),['Continue Run All','Start Run All over']);
     assert.equal(await pane.locator('[data-fca="start"]').count(),1,'no second Run All button');
     // First under the title, in the shared notice and buttons.
     assert.ok(await notice.evaluate(e=>e.classList.contains('notice')&&e.classList.contains('warn')&&e.previousElementSibling?.tagName==='H2'));
     for(const [width,height] of [[1280,800],[390,844]]){
-      await page.setViewportSize({width,height});await notice.scrollIntoViewIfNeeded();await new Promise(r=>setTimeout(r,300));
+      await page.setViewportSize({width,height});await notice.evaluate(e=>e.scrollIntoView({block:'nearest'}));await new Promise(r=>setTimeout(r,300));
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`at ${width}: nothing scrolls sideways`);
       assert.ok(await notice.evaluate(e=>{const box=e.getBoundingClientRect();return [...e.querySelectorAll('p,button')].every(x=>{const r=x.getBoundingClientRect();return r.left>=box.left&&r.right<=box.right+1&&x.scrollWidth<=x.clientWidth+1;});}),`at ${width}: the words and buttons fit the notice`);
       await page.screenshot({path:path.join(results,`notice-${width}x${height}.png`),animations:'disabled'});
@@ -86,11 +89,12 @@ fs.mkdirSync(results,{recursive:true});
     const second=await page.evaluate(()=>({checks:window.made[1].checks,carried:Object.keys(window.made[1].carry.results)}));
     assert.deepEqual(second.checks,['motor-encoder','encoder-speed']);
     for(const id of ['imu-still','directions','sample-moves','turn'])assert.ok(second.carried.includes(id),id+' is carried');
-    // Every row passed or kept, and the settings applied: only a whole run offers to undo them.
+    // Every chassis row passed or kept, and the settings applied: only a whole run offers to undo them. The floor tests after them
+    // are not judged: the simulated hub answers no drive pulses, and the stand-in run above has no readings to give them. Odometry is its own press.
     await pane.locator('[data-fca="undo"]').waitFor();
     assert.equal(await notice.count(),0);
     const states=await pane.locator('[data-phase]').evaluateAll(rows=>rows.map(r=>[r.dataset.phase,r.dataset.state]));
-    for(const [id,state] of states)assert.ok(['done','skipped','incomplete'].includes(state),`${id} is ${state}: ${await pane.innerText()}`);
+    for(const [id,state] of states)if(id!=='results'&&id!=='odometry'&&!id.startsWith('test:'))assert.ok(['done','skipped','incomplete'].includes(state),`${id} is ${state}: ${await pane.innerText()}`);
     await page.screenshot({path:path.join(results,'applied-1280x800.png'),animations:'disabled'});
     assert.deepEqual(errors,[]);
     console.log('PASS: a Run All cut by a lost connection is carried on with Continue Run All, and its settings are applied.');

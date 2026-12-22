@@ -108,7 +108,8 @@ class SimController {
   telemetry(){
     if(!this.peer)return;
     this.send(R.encodeTelemetry({tag:R.Tags.BATTERY,robotState:this.robotState,strings:[[R.Tags.BATTERY,this.battery]]}));
-    if(this.opState==='stopped')return;
+    // The SDK's own stop op mode sends this line all the while.
+    if(this.opState==='stopped'){this.send(R.encodeTelemetry({robotState:this.robotState,strings:[['\0ƀ','Status : Robot is stopped']]}));return;}
     if(this.check){this.send(R.encodeTelemetry({robotState:this.robotState,strings:this.check.lines().map((line,i)=>['\0'+String.fromCharCode(0x180+i),line])}));return;}
     const g=this.gamepads[1];
     this.send(R.encodeTelemetry({robotState:this.robotState,strings:[['\0ƀ',`Op mode : ${this.opMode}`],['\0Ɓ',`State : ${this.opState}`],['\0Ƃ',`Gamepad 1 left_stick_y : ${(g?.left_stick_y??0).toFixed(2)}`],['\0ƃ',`Gamepad 1 a : ${!!g?.a}`]]}));
@@ -119,7 +120,7 @@ class SimController {
     if(this.restarting)return;let p;try{p=R.decode(bytes);}catch{return;}this.lastPacket=Date.now();
     if(p.type===R.Msg.PEER_DISCOVERY){
       const accepted=!this.reject&&p.version===this.version;this.send(R.encodePeerDiscovery({seq:this.next(),version:this.version,peerType:this.reject?R.PeerType.REJECTED:R.PeerType.PEER,month:9,year:2025,major:11,minor:0}));
-      if(accepted&&!this.peer){this.peer=true;if(this.opMode!==R.STOP_OP_MODE)this.command(this.opState==='running'?'CMD_NOTIFY_RUN_OP_MODE':'CMD_NOTIFY_INIT_OP_MODE',this.opMode);}return;
+      if(accepted&&!this.peer){this.peer=true;this.command(this.opState==='running'?'CMD_NOTIFY_RUN_OP_MODE':'CMD_NOTIFY_INIT_OP_MODE',this.opMode);}return;
     }
     if(!this.peer)return;
     if(p.type===R.Msg.HEARTBEAT){this.heartbeats++;this.send(R.encodeHeartbeat({...p,seq:p.seq,robotState:this.robotState,t1:Date.now(),t2:Date.now()}));}

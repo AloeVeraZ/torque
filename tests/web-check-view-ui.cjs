@@ -43,6 +43,21 @@ const SIZES=[...[360,480,640,768,1024,1280].flatMap(width=>[540,720,800].map(hei
 const SMALL=[[360,540],[360,720],[390,844],[768,720],[1024,540]],STOPS=[...SMALL,[1280,800]];
 const scrolled=(page,part)=>page.evaluate(part=>{for(const e of [document.scrollingElement,document.querySelector('#cal-panel-imucal')])e.scrollTop=part*(e.scrollHeight-e.clientHeight);},part);
 const reach=(page,stop)=>page.locator(stop).evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
+// A school Chromebook's window and a small laptop's: the words keep at least 220px (and 40%) of the pane, the picture stays whole.
+async function room(page,state,at){
+  for(const [width,height] of [[1366,630],[1024,640]]){
+    await page.setViewportSize({width,height});await scrolled(page,0);await wait(400);const size=`${state} at ${width}×${height}`;
+    const got=await page.evaluate(({picture,words})=>{const pane=document.querySelector('#cal-panel-imucal').getBoundingClientRect(),text=document.querySelector(words);text.scrollTop=0;
+      const w=text.getBoundingClientRect(),art=document.querySelector(picture+' :is([data-run-still],svg)').getBoundingClientRect(),end=Math.min(pane.bottom,innerHeight);
+      return {words:Math.min(w.bottom,end)-Math.max(w.top,pane.top),pane:end-pane.top,whole:art.top>=pane.top&&art.bottom<=end+1,ratio:art.width/art.height};},at);
+    assert.ok(got.words>=220&&got.words>=.4*got.pane,`${size}: the words get ${Math.round(got.words)}px of the pane's ${Math.round(got.pane)}px`);
+    assert.ok(got.whole,size+': the picture is not cropped');
+    if(at.picture==='.hardware-preview')assert.ok(Math.abs(got.ratio-1)<.01,size+': the picture keeps its shape');
+    const now=await page.evaluate(covered,at);assert.deepEqual([now.under,now.cut],[[],[]],size+': no words under the picture and none broken apart');assert.ok(now.wide<=0,size+': nothing scrolls sideways');
+    await page.screenshot({path:path.join(results,`room-${state.replace(/\W+/g,'-')}-${width}x${height}.png`),animations:'disabled'});
+  }
+  await page.setViewportSize({width:1280,height:800});await wait(200);
+}
 // The mecanum checklist and wheel readings at every scroll position; during a run Stop is in reach too.
 async function list(page,state,[width,height],live){
   await page.setViewportSize({width,height});await wait(200);
@@ -133,6 +148,7 @@ async function clear(page,name,at){
     assert.equal(back.inner,0,'scrolling up brings the words back to their first line');
     assert.ok(back.title.top>=back.text.top-1&&back.title.bottom<=back.text.bottom,'the check title shows again');
     const mecanum={picture:'.hardware-preview',words:'[data-run-text]'};
+    await room(page,'mecanum',mecanum);
     await clear(page,'mecanum',mecanum);
     // No check open: the checklist and the wheel readings, idle and then during a wheel check.
     await page.click('[data-run-found] [data-fca-detail-close]');
@@ -177,6 +193,7 @@ async function clear(page,name,at){
       await page.click('#cal-robot-chassis');await page.locator('#cal-swerve [data-swr=start]').waitFor();
       await clear(page,name,swerve);
       await page.click('#cal-swerve [data-swr=start]');await page.locator('#cal-swerve [data-swr-ask]').waitFor({timeout:60000});
+      await room(page,name+' asking',swerve);
       await clear(page,name+' asking',swerve);
       // Stop stays in reach wherever the page is scrolled, its top included.
       for(const [width,height] of STOPS){

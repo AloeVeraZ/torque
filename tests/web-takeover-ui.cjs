@@ -25,8 +25,6 @@ function hub(){
       if(cmd.startsWith('ls -1t /sdcard/FIRST'))return 'competition.xml\nauto.xml\n';if(/^cat '\/sdcard\/FIRST\/(competition|auto)\./.test(cmd))return CONFIG_XML;
       if(cmd.startsWith('cat /proc/net/udp'))return '  2: 2B00A8C0:5194 00000000:0000 07\n';if(cmd.startsWith('getprop sys.boot'))return '1\n';
       if(cmd.startsWith('ip neigh show dev wlan0'))return '192.168.43.4 lladdr aa:bb:cc:dd:ee:ff REACHABLE\n';return '';}};
-  // A real Robot Controller says what runs when asked; the simulator alone doesn't, and Torque keeps only a robot that says nothing does.
-  const handle=h.sim.handle.bind(h.sim);h.sim.handle=(name,extra)=>name==='CMD_REQUEST_UI_STATE'?h.sim.command('CMD_NOTIFY_INIT_OP_MODE',h.sim.opMode):handle(name,extra);
   return h;
 }
 (async()=>{
@@ -93,7 +91,7 @@ function hub(){
       /Expansion HubsFound on the RS485 cable\.1/.test(document.querySelector('#rs-hubs').textContent),undefined,{timeout:180000})
       .catch(async e=>{throw Error(`${e.message}\nSetup did not read the robot again: ${JSON.stringify(await page.evaluate(()=>['#rs-checks','#rs-hubs','#rs-plug','#rs-fail','#rs-status'].map(q=>q+': '+document.querySelector(q)?.textContent.slice(0,300))))}\n${h.log}`);});
     const asked=h.sim.commands.slice(since).map(c=>c.name);
-    assert.ok(asked.includes('CMD_DISCOVER_LYNX_MODULES'),'scanned after the press');assert.ok(asked.includes('CMD_REQUEST_UI_STATE'),'the kept station asked what runs');
+    assert.ok(asked.includes('CMD_DISCOVER_LYNX_MODULES'),'scanned after the press');
     await page.waitForTimeout(4000);assert.equal(await page.locator('#rs-held').isVisible(),false);assert.equal(h.log.length,2);
 
     // Over Wi-Fi nothing can restart the app, so the block says to plug the cable in, with no button.

@@ -175,7 +175,8 @@ export function setupBrowserUI({app,robot}){
         <a rel="noopener noreferrer" target="_blank" href="https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/controlhub_os/Updating-the-Control-Hub-OS.html">Hub OS</a>,
         <a rel="noopener noreferrer" target="_blank" href="https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/hub_firmware/Updating-Hub-Firmware.html">Hub firmware</a> or
         <a rel="noopener noreferrer" target="_blank" href="https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/rc_app/Updating-the-RC-App.html">Robot Controller app</a>.</p>
-      <p class="hint">Join the Hub’s Wi-Fi and press Connect over Wi-Fi. In the Driver Station’s menu, open Program &amp; Manage and select Manage. The Hub handles the update.</p>
+      <p class="hint">Torque can also install a new Robot Controller app over USB-C: with the robot open in Drive over the cable, open the Driver Station’s menu and press Update Robot Controller.</p>
+      <p class="hint">For the Hub OS and firmware, join the Hub’s Wi-Fi and press Connect over Wi-Fi. In the Driver Station’s menu, open Program &amp; Manage and select Manage. The Hub handles the update.</p>
       <p class="hint">Full Hub backup and recovery require REV’s tools.</p>
     </details>`);
   $('#library-panel .settings-group-body').insertAdjacentHTML('beforeend',`

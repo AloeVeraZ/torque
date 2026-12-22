@@ -15,12 +15,11 @@ async function load(){
 }
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),REFUSED=/Another Driver Station is connected/;
 // left: what the Driver Hub does as the app comes back ('waits', 'first': it is quicker than Torque, 'asks': every 250 ms, the first 125 ms after).
-// starts: whether the app does. down: how long it takes. mute: the robot never says what runs (the simulator alone doesn't; a real one does).
+// starts: whether the app does. down: how long it takes. mute: the robot never says what runs.
 function robot(t,{held=true,left='waits',starts=true,takes=300,mute=false}={}){
   const log=[],fns=new Set(),ends=new Set();let links=0,down=false,due=false,last=Date.now();
   const sim=new SimController({reject:held,send:b=>setImmediate(()=>{for(const fn of [...fns])fn(b);})}).start();
-  const handle=sim.handle.bind(sim);
-  if(!mute)sim.handle=(name,extra)=>name==='CMD_REQUEST_UI_STATE'?sim.command(sim.opState==='running'?'CMD_NOTIFY_RUN_OP_MODE':'CMD_NOTIFY_INIT_OP_MODE',sim.opMode):handle(name,extra);
+  if(mute){const command=sim.command.bind(sim);sim.telemetry=()=>{};sim.command=(name,extra)=>{if(!/_OP_MODE$/.test(name))command(name,extra);};}
   const hubAsks=()=>{if(!sim.peer)sim.reject=true;},up=()=>{down=false;last=Date.now();sim.reject=left==='first';
     if(left==='asks')r.asking=setTimeout(()=>{hubAsks();r.asking=setInterval(hubAsks,250);},125);};
   t.after(()=>clearInterval(r.asking));
@@ -30,10 +29,10 @@ function robot(t,{held=true,left='waits',starts=true,takes=300,mute=false}={}){
     async shell(cmd){log.push(cmd);if(r.refuse)throw Error('The Control Hub disconnected.');
       if(cmd.startsWith('am force-stop')){down=true;sim.setOpMode('$Stop$Robot$','stopped',true);sim.peer=false;if(starts)setTimeout(()=>{if(left==='asks')due=true;else up();},takes);}return '';},
     async robocol(){links++;const mine=new Set(),closed=new Set();let open=true;
-      const end=()=>{if(!open)return;open=false;for(const fn of mine)fns.delete(fn);for(const fn of closed)fn();};ends.add(end);
+      const end=()=>{if(!open)return;open=false;ends.delete(end);for(const fn of mine)fns.delete(fn);for(const fn of closed)fn();};ends.add(end);
       // 'asks' comes up as Torque has just asked, so that whoever asks sooner after it wins, never chance.
       return {send(b){if(!open)return;if(down){if(due&&b[0]===3){due=false;up();}return;}last=Date.now();sim.receive(b);},onPacket(fn){mine.add(fn);fns.add(fn);return()=>fns.delete(fn);},onClose(fn){closed.add(fn);},async close(){end();}};}};
-  const r={c,sim,log,hub,get links(){return links;},get open(){return fns.size;},cut(){for(const end of [...ends])end();},up:async()=>!down};
+  const r={c,sim,log,hub,get links(){return links;},get open(){return ends.size;},cut(){for(const end of [...ends])end();},up:async()=>!down};
   return r;
 }
 const am=r=>r.log.filter(l=>l.startsWith('am ')),station=async ds=>ds.ds.state.connection;

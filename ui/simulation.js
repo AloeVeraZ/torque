@@ -3054,7 +3054,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // for Send to robot. What is measured is kept with the robot in Torque either way.
   const calHost=()=>setupConn?.host||'usb';
   let calAutoText='';
-  const debugAuto={page:'',going:false,fails:0,retryAt:0,hold:'',pressed:false,woke:false,upAt:0};
+  const debugAuto={page:'',going:false,fails:0,retryAt:0,hold:'',why:null,pressed:false,woke:false,upAt:0};
   // Field camera needs Torque Debug only while its Automatic calibration shows with a real robot (fieldAutoDebug), and IMU
   // calibration only while it shows with a real robot (imuCalDebug), each set by its pane (ui/field-camera-auto.js needDebug).
   let fieldAutoDebug=false,imuCalDebug=false,swerveDebug=false;
@@ -3071,7 +3071,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const DEBUG_WAITS=/Competition mode is on|Press Try again|is running on the robot\. Stop it first|could not build|did not build/i,DEBUG_DOWN=/Robot Controller app on this Control Hub is not answering/;
   const sentence=t=>{const x=String(t||'').trim();return !x||/[.!?…]$/.test(x)?x:x+'.';};
   function debugSay(text){calAutoText=text;liveDebug?.problem?.(text);linksCal?.refresh();}
-  function debugFailed(why,hold){why=sentence(why);
+  function debugFailed(why,hold){why=sentence(why);debugAuto.why={text:why};
     // A Robot Controller app that stays down after the one wake of this visit: left alone until Try again.
     if(!hold&&DEBUG_DOWN.test(why)&&debugAuto.woke){hold=true;why='The Robot Controller app on the Control Hub is not running. It may be updating, or stopped on purpose. Start it on the robot, or press Try again and Torque starts it.';debugAuto.fails++;debugAuto.hold=why;debugSay(why);return;}
     debugAuto.fails++;debugAuto.retryAt=Date.now()+Math.min(60000,5000*2**(debugAuto.fails-1));if(hold)debugAuto.hold=why;
@@ -3094,7 +3094,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const host=calHost(),usb=host==='usb',pressed=debugAuto.pressed,wake=usb&&(pressed||!debugAuto.woke);debugAuto.pressed=false;if(wake)debugAuto.woke=true;debugAuto.going=true;let r;
     try{r=await liveDebug.run({host,noStart:!pressed,wake,mayBuild:true,still:()=>debugWanted()&&debugPage()===page&&!debugAway()}).catch(e=>({error:e.message}));}finally{debugAuto.going=false;}
     liveCamera?.ran?.(r,{usb});
-    if(r?.started){debugAuto.upAt=Date.now();debugAuto.retryAt=0;debugSay('');return;}
+    if(r?.started){debugAuto.why=null;debugAuto.upAt=Date.now();debugAuto.retryAt=0;debugSay('');return;}
     if(r?.problem)return debugFailed(r.problem,true);
     if(r?.error)return debugFailed(r.error,DEBUG_WAITS.test(r.error));
     // Left: the page changed, the hub went, the window was hidden, or something else started it first. The next tick looks again.
@@ -6202,7 +6202,7 @@ r.sensorPlace=sp;
       const key=li.dataset.wheel,wheel=grades[key];
       const mark=motorPicture.querySelector(`[data-location="${key}"]`);mark.dataset.grade=wheel?.grade||'';
       if(wheel)li.dataset.grade=wheel.grade;else delete li.dataset.grade;
-      const reading=Number.isFinite(wheel?.power)?`${wheel.grade==='testing'?'testing':'turned'} at ${Math.round(wheel.power*100)} %`:gradeText[wheel?.grade]||'not checked yet';
+      const reading=Number.isFinite(wheel?.power)?`${wheel.grade==='testing'?'testing':'turned'} at ${Math.round(wheel.power*100)}\u00a0%`:gradeText[wheel?.grade]||'not checked yet';
       const text=RUN_WHEELS[key]+' · '+(wheel?.text||reading);if(li.textContent!==text)li.textContent=text;
     }
     paintWheelCAD(true,grades,phase);
@@ -6807,6 +6807,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       wheels:()=>C.moduleLayout(project.robot),
       robotHalf:()=>Math.max(6,Math.min(project.robot.length||18,project.robot.width||18)/2),
       robotConnected:()=>!!calConnection(),simulationSelected:autoSim,targetKey:calTargetKey,
+      // Turn tuning waiting out a drop: what the last start of Torque Debug ran into, and the hold once someone else has the robot.
+      debugRefusal:()=>debugAuto.why,debugHold:text=>{debugAuto.hold=text;debugSay(text);},
       camera:()=>fieldCam?.state?.()?.st?.source?.kind||'',
       debug:{running:()=>!!liveDebug?.running(),send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},latest:()=>liveDebug?.latest()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},onEnd:fn=>liveDebug?.onEnd(fn)||(()=>{})},
       hardware:()=>window.DeckAutoCalibration?.dependency(autoTarget(),'drive'),

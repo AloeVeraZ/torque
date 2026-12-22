@@ -25,9 +25,10 @@ const isDriverHub=d=>/\bDriver Hub\b/i.test(d.productName||'')||d.vendorId===0x2
 const within=(promise,ms,message)=>{let t;return Promise.race([promise,new Promise((_,no)=>{t=setTimeout(()=>no(Error(message)),ms);})]).finally(()=>clearTimeout(t));};
 
 async function connect(device,note){
-  let connection,asked=false,silent;
-  try{connection=await device.connect();}
-  catch(e){throw e instanceof AdbDaemonWebUsbDevice.DeviceBusyError||['SecurityError','NetworkError'].includes(e?.name)?Error(windows()?BUSY_WINDOWS:BUSY):e;}
+  let connection,asked=false,silent;const pending=device.connect();
+  try{connection=await within(pending,10000,SILENT);}
+  // A claim that comes after the wait is let go, or this page would keep the Driver Hub.
+  catch(e){pending.then(()=>device.raw.close(),()=>{}).catch(()=>{});throw e instanceof AdbDaemonWebUsbDevice.DeviceBusyError||['SecurityError','NetworkError'].includes(e?.name)?Error(windows()?BUSY_WINDOWS:BUSY):e;}
   // Tango offers its public key only when the Driver Hub knows none of this browser's keys: that is when the Driver Hub asks on its screen.
   const askOnScreen=async function*(store,next){for await(const packet of AdbPublicKeyAuthenticator(store,next)){asked=true;clearTimeout(silent);note(ALLOW);yield packet;}};
   const auth=AdbDaemonTransport.authenticate({serial:device.serial,connection,credentialStore:new AdbWebCredentialStore('Torque'),authenticators:[AdbSignatureAuthenticator,askOnScreen]});
@@ -42,7 +43,8 @@ const shell=adb=>async cmd=>{const out=(await adb.subprocess.noneProtocol.spawnW
 async function read(device,note){
   let adb;
   try{
-    adb=await connect(device,note);note('');
+    // Words still up about tapping Allow are done with.
+    adb=await connect(device,note);note(said?'Reading the Driver Hub…':'');
     const report=await within(R.readDriverHub(shell(adb)),20000,SILENT);
     if(!/Driver Hub/i.test(report.mdl)&&!report.dhOs)return {found:false,problem:notOne(report.mdl)};
     return {found:true,serial:device.serial,report};
@@ -52,8 +54,9 @@ async function read(device,note){
   }finally{for(const end of [()=>adb?.close(),()=>device.raw.close()])try{await within(Promise.resolve().then(end),1000,'');}catch{}}
 }
 // One read at a time: Refresh while the Driver Hub waits for its tap joins that read, and is told again what it waits for.
-let reading=null,said='';const notes=new Set(),tell=text=>{said=text;if(text)for(const fn of notes)fn(text);};
+let reading=null,of='',said='';const notes=new Set(),tell=text=>{said=text;if(text)for(const fn of notes)fn(text);};
 async function start(device,note){
+  if(!reading)of=device.serial;else if(device&&device.serial!==of)return {found:false,problem:'Torque is still reading another Driver Hub. Wait for it to finish, then press Refresh.'};
   notes.add(note);if(reading&&said)note(said);
   try{return await(reading??=navigator.locks.request('torque-driver-hub',{ifAvailable:true},lock=>lock?read(device,tell):{found:false,problem:OTHER_TAB}).finally(()=>{reading=null;said='';}));}
   finally{notes.delete(note);}

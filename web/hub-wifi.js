@@ -129,9 +129,11 @@ export const joinWifi=(c,name,password,{onStep,backup}={})=>settle(async at=>{
   // Torque's Wi-Fi link first (web/wifi-link.js), so Drive reaches the address this ends with: put on afterwards it restarts the app,
   // which can leave the robot on its own Wi-Fi. Not under a move. A link that could not go on is no stop: the helper says what is wrong.
   if(status?.state!=='moving'){
-    const link=await putWifiLink(c,{backup,onWrite:()=>{at.linked=true;at.phase='link';onStep?.('link');}});
+    // A file already there but never built is built without being written.
+    const work=()=>{if(at.phase)return;at.linked=true;at.phase='link';onStep?.('link');};
+    const link=await putWifiLink(c,{backup,onWrite:work,onBuild:work});
     if(link==='rebuild'||link==='broken')at.link=link;
-    if(link===true)at.linked=true;
+    if(link===true||at.link)at.linked=true;
     // It never says the cable went, so that is asked.
     if(at.linked){await c.shell('true');delete at.phase;}
     // The app has restarted: its web server answers first, and the driving link the helper's put asks about a moment later.
@@ -139,8 +141,10 @@ export const joinWifi=(c,name,password,{onStep,backup}={})=>settle(async at=>{
       if(await appUp(c)&&await idle(c).then(()=>true,e=>{const why=whyNot(e);if(why==='cable')throw e;return why==='in-use';}))break;
       await sleep(1000);}
   }
-  // A helper taken off the hub still answers until the app restarts: without its file it would be gone at the next start.
-  const gone=!status||(await c.http('GET','/java/file/get?f=/src/'+FILE,undefined,{timeout:20000})).status===404;
+  // A helper taken off the hub still answers until the app restarts: without its file, or with one cut short, it would be gone at the
+  // next start.
+  const onHub=status&&await c.http('GET','/java/file/get?f=/src/'+FILE,undefined,{timeout:20000});
+  const gone=!status||onHub.status===404||onHub.status===200&&wifiVersion(onHub.text)===Infinity;
   if(gone||helper==='outdated'){
     onStep?.('helper');
     const put=await putFile(c,{file:FILE,source:wifiSource,versionOf:wifiVersion,running:gone?0:status.version,backup,

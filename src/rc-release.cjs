@@ -25,6 +25,9 @@ const fallback=()=>({tag:FALLBACK,url:`https://github.com/FIRST-Tech-Challenge/F
 function installProblem(text){const t=String(text);
   if(/INSUFFICIENT_STORAGE/.test(t))return 'The Control Hub is out of storage. Delete old files from it, then try again.';
   if(/UPDATE_INCOMPATIBLE|VERSION_DOWNGRADE/.test(t))return 'replace';
+  if(/Package Manager|Can't find service/.test(t))return 'The Control Hub is still starting. Wait a minute, then try again.';
+  if(/INVALID_APK|PARSE_FAILED|NO_CERTIFICATES/.test(t))return 'The Control Hub could not read the Robot Controller app. Try again.';
+  if(/OLDER_SDK/.test(t))return 'This Control Hub’s system is too old for this Robot Controller app. Update the Control Hub OS, then try again.';
   return `The Control Hub did not take the Robot Controller app: ${t.trim().split(/\r?\n/).pop()||'no reason given'}.`;}
 // An app that Android cannot update in place, and the question that puts to the team; null when it can.
 function mustReplace(now,tag){if(!now||!(now.debug||KNOWN[tag]&&now.versionCode>KNOWN[tag].versionCode))return null;const target=versionOf(tag);
@@ -34,7 +37,7 @@ function mustReplace(now,tag){if(!now||!(now.debug||KNOWN[tag]&&now.versionCode>
 async function putApp({now,tag,replace,install,uninstall,progress}){
   const target=versionOf(tag),ok=t=>/\bSuccess\b/.test(String(t));
   // Once the old app is off the hub, a failure says so: the hub has no Robot Controller until Update is pressed again.
-  let removed=false;const gone=text=>removed?`${text} The old app was already removed, so the hub has no Robot Controller app now: plug it in and press Update again.`:text;
+  let removed=false;const gone=text=>removed?`${text} The old app was already removed, so the hub has no Robot Controller app now.${/try again|Controller again/.test(text)?'':' Press Update Robot Controller again with the Control Hub plugged in.'}`:text;
   const remove=async()=>{progress('Removing the old app…');removed=await uninstall().then(ok,()=>false)||removed;};
   const put=()=>install().catch(e=>{throw Error(gone(e.message));});
   if(replace&&mustReplace(now,tag))await remove();

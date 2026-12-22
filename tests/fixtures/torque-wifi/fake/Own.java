@@ -21,7 +21,7 @@ public class Own extends NetworkConnection {
     @Override public String getDeviceName() { return ""; }
     @Override public String getFailureReason() { return ""; }
     @Override public String getInfo() { return ""; }
-    @Override public String getPassphrase() { return ""; }
+    @Override public String getPassphrase() { return "made-up-hotspot"; }
     @Override public void cancelPotentialConnections() { }
     @Override public void connect(String a) { }
     @Override public void connect(String a, String b) { }

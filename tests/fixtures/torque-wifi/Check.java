@@ -97,6 +97,7 @@ public class Check {
         TorqueWifi.graceMs = 50;
         TorqueWifi.againMs = 200;
         TorqueWifi.pauseMs = 25;
+        stopMs(30000);
         String status = "";
         try {
             scenario(name);
@@ -104,6 +105,11 @@ public class Check {
             epilogue(dir);
         } catch (Throwable t) { wrong.add(String.valueOf(t)); }
         return (wrong.isEmpty() ? "ok" : String.join(" | ", wrong).replaceAll("[^ -~]", "?")) + "\t" + status;
+    }
+
+    // By name: an earlier helper, which these scenarios also run, has no such time.
+    static void stopMs(int ms) {
+        try { set(TorqueWifi.class, null, "stopMs", ms); } catch (NoSuchFieldException e) { /* none */ } catch (Exception e) { throw new IllegalStateException(e); }
     }
 
     // What holds at the end of every scenario, whatever happened in it.
@@ -298,7 +304,7 @@ public class Check {
             case "first-join":
                 joinHome();
                 // Closed while the hotspot is still on, it would cut off a Driver Station that is sending.
-                is("the driving link closed once the hotspot was off", "[wifi off, wifi on, shutdown]", World.calls().subList(0, 3));
+                is("the driving link closed once the hotspot was off", "[wifi off, stop hotspot, wifi on, shutdown]", World.calls().subList(0, 4));
                 is("Android's networks", "[\"Home\"]", World.stored());
                 break;
             case "wrong-password":
@@ -318,6 +324,11 @@ public class Check {
                 join(HOME, KEY);
                 clean("not-found");
                 is("seen, strongest first", "[\"Near\",\"Far\"]", field("seen"));
+                is("its password was never handed to Android", 0, count("add"));
+                // The names that look saw are not held against the next one, which sees none.
+                World.locationOff = true;
+                TorqueWifi.lookMs = 100;
+                joinHome();
                 break;
             case "location-off":
                 TorqueWifi.lookMs = 100;
@@ -504,6 +515,7 @@ public class Check {
                 settle();
                 clean("");
                 is("Wi-Fi came on once, to remove the network", 1, count("wifi on"));
+                is("why the robot stayed is forgotten too", "", field("gaveUp"));
                 break;
             case "forget-nothing":
                 attach();
@@ -672,6 +684,11 @@ public class Check {
                 on("Shop", "192.168.1.50");
                 is("kept", HOME, field("kept"));
                 is("Android's networks", "[\"Home\", \"Shop\"]", World.stored());
+                // Told once.
+                ask("do=again");
+                settle();
+                on("Shop", "192.168.1.50");
+                is("kept at the next move", "null", field("kept"));
                 break;
             case "save-before-move":
                 savedHome();
@@ -817,6 +834,7 @@ public class Check {
                 World.hotspotNever = true;
                 int asked = count("hotspot"), off = count("wifi off");
                 // Client Wi-Fi comes on and the hotspot goes: nothing but the guard brings it back.
+                World.stopAp();
                 World.manager.setWifiEnabled(true);
                 long gone = World.now();
                 until("it is taken home", () -> count("hotspot") > asked);
@@ -858,7 +876,7 @@ public class Check {
                 until("it joins", () -> field("state").equals("on"));
                 on(HOME, "192.168.1.50");
                 List<String> calls = World.calls();
-                is("client Wi-Fi goes off before the hotspot is asked for", true, calls.indexOf("wifi off") < calls.indexOf("hotspot"));
+                is("client Wi-Fi goes off before any ask for the hotspot (the system may need none)", true, !calls.contains("hotspot") || calls.indexOf("wifi off") < calls.indexOf("hotspot"));
                 break;
             }
             case "address-late": {
@@ -898,8 +916,10 @@ public class Check {
                 is("the older helper answers the page", true, routes.get("/torque/wifi") == first);
                 is("registered twice", 2, registered.size());
                 is("one helper thread", 1, threads());
-                // The new activity's service is the one the older helper stands in.
-                joinHome();
+                // The new activity's service is the one the older helper stands in. No attach() here: it would hand the activity over itself.
+                range(HOME, KEY, PSK);
+                join(HOME, KEY);
+                on(HOME, "192.168.1.50");
                 break;
             }
             case "stand-in-transparent": {
@@ -917,6 +937,15 @@ public class Check {
                 is("the SDK's own status without it", World.own.getConnectStatus(), helper().getConnectStatus());
                 helper().createConnection();
                 until("the hotspot is back", () -> World.addresses.contains(address(OWN)));
+                // What the app sets while the helper stands in reaches the SDK's own connection.
+                NetworkConnection.NetworkConnectionCallback heard = event -> null;
+                helper().setCallback(heard);
+                is("the callback", true, World.own.getCallback() == heard);
+                is("the hotspot's password, as the app shows it", "made-up-hotspot", helper().getPassphrase());
+                int before = count("hotspot");
+                helper().setNetworkSettings("name", "made-up-pass-3", org.firstinspires.ftc.robotcore.internal.network.ApChannel.UNKNOWN);
+                is("new settings reach it", before + 1, count("hotspot"));
+                until("the hotspot is there", () -> World.addresses.contains(address(OWN)));
                 call(helper(), "stepAside");
                 places(World.own);
                 break;
@@ -972,7 +1001,7 @@ public class Check {
                 until("on the hotspot", () -> handlerUp() && World.hotspot());
                 sleep(1300);
                 own("");
-                is("client Wi-Fi goes off before the hotspot is asked for", true, World.calls().indexOf("wifi off") < World.calls().indexOf("hotspot"));
+                is("client Wi-Fi goes off before any ask for the hotspot (the system may need none)", true, World.calls().contains("wifi off") && (!World.calls().contains("hotspot") || World.calls().indexOf("wifi off") < World.calls().indexOf("hotspot")));
                 // By the start itself, not by watch() taking the robot home after ten seconds without a hotspot.
                 is("watch() was not needed", false, World.log.toString().contains("no hotspot"));
                 break;
@@ -1037,6 +1066,7 @@ public class Check {
                 until("the start is over", () -> field("problem").equals("unfinished"));
                 World.hotspotNever = true;
                 int asked = count("hotspot");
+                World.stopAp();
                 World.manager.setWifiEnabled(true);
                 until("the guard is asking for the hotspot", () -> count("hotspot") > asked);
                 // Refused before it moves anything, so what the guard left behind shows.
@@ -1112,12 +1142,14 @@ public class Check {
                 range("Shop", "made-up-pass-2", PSK);
                 World.hotspotNever = true;
                 int asked = count("hotspot");
+                World.stopAp();
                 World.manager.setWifiEnabled(true);
                 until("the guard is asking for the hotspot", () -> count("hotspot") > asked);
                 is("state", "moving", field("state"));
                 long from = World.now();
                 secrets.add("made-up-pass-2");
                 ask("do=join&name=Shop&password=made-up-pass-2");
+                is("the answer does not carry the old reason", true, new String(last.data, StandardCharsets.UTF_8).contains("\"problem\":\"\""));
                 is("only one waits", 409, post("do=forget"));
                 settle();
                 is("the guard's wait ended at once", true, World.now() - from < 10000);
@@ -1216,9 +1248,9 @@ public class Check {
                 is("the hotspot never went off", 0, World.drops);
                 break;
             case "cut-join-written": cutJoin("add", false, true); break;
-            case "cut-join-off": cutJoin("shutdown", false, true); break;
+            case "cut-join-off": cutJoin("shutdown", null, true); break;
             // The app stops, the hub does not: Android is still in Wi-Fi mode, about to look for the network.
-            case "cut-join-app-looking": cutJoin("shutdown", false, false); break;
+            case "cut-join-app-looking": cutJoin("shutdown", null, false); break;
             case "cut-join-stored": cutJoin("enable", false, true); break;
             case "cut-join-saved": cutJoin("save on the Wi-Fi", false, true); break;
             case "cut-join-link": cutJoin("link 192.168.1.50", true, true); break;
@@ -1227,6 +1259,308 @@ public class Check {
             case "cut-start-joining": cutStart("enable"); break;
             case "cut-start-saved": cutStart("save on the Wi-Fi"); break;
             case "cut-start-link": cutStart("link 192.168.1.50"); break;
+            case "start-ds-late": {
+                savedHome();
+                TorqueWifi.graceMs = 1500;
+                attach();
+                until("the start waits", () -> field("step").equals("start"));
+                sleep(200);
+                // A robot restart holds the move up after the start's own last look at the Driver Station.
+                World.robot = RobotState.INIT;
+                until("the move has begun", () -> field("state").equals("moving"));
+                is("a Driver Station connects", true, handler.driverStationConnects());
+                World.robot = RobotState.RUNNING;
+                settle();
+                still("in-use", "[wifi off, wifi off]");
+                is("it is still connected", "true", field("peer"));
+                is("name", HOME, field("name"));
+                is("the file's unfinished", "0", file("unfinished"));
+                handler.driverStationLeaves();
+                break;
+            }
+            case "unknown-app-forget":
+                savedHome();
+                attach();
+                until("the start is over", () -> field("problem").equals("app"));
+                ask("do=forget");
+                settle();
+                own("app");
+                is("name", "null", field("name"));
+                is("trying", HOME, field("trying"));
+                is("the file's trying", HOME, file("trying"));
+                is("Android's networks", "[\"Home\"]", World.stored());
+                is("Wi-Fi never came on", 0, count("wifi on"));
+                is("the hotspot never went off", 0, World.drops);
+                break;
+            case "no-join": held(SupplicantState.ASSOCIATED, "no-join"); break;
+            case "handshake-unfinished": held(SupplicantState.FOUR_WAY_HANDSHAKE, "handshake"); break;
+            case "error-mid-join":
+                throwOnce("enable");
+                fails(KEY, PSK, KEY, "error");
+                break;
+            case "save-name-fails":
+                // The robot is on the Wi-Fi, and its name cannot be written down.
+                World.after = call -> { if (call.equals("save on the Wi-Fi")) new File(TorqueWifi.file + ".tmp/in-the-way").mkdirs(); };
+                tried(KEY, PSK, KEY);
+                own("save");
+                is("name", "null", field("name"));
+                is("trying", "null", field("trying"));
+                is("Android's networks", "[]", World.stored());
+                break;
+            case "cut-forget": {
+                savedHome();
+                before("name", HOME, "gaveUp", "unfinished");
+                attach();
+                until("the start is over", () -> field("problem").equals("unfinished"));
+                cutAt("wifi on");
+                ask("do=forget");
+                cut();
+                boot();
+                until("it says so", () -> field("problem").equals("leftover") && handlerUp());
+                sleep(1300);
+                own("leftover");
+                is("name", "null", field("name"));
+                is("it was not joined", 0, count("enable"));
+                ask("do=forget");
+                settle();
+                clean("");
+                break;
+            }
+            case "hotspot-ask-lost": {
+                TorqueWifi.backMs = 3000;
+                World.hotspotNever = true;
+                int[] asks = {0};
+                // Set as the second ask is made, which is then heard.
+                World.after = call -> { if (call.equals("hotspot") && ++asks[0] == 2) World.hotspotNever = false; };
+                fails(KEY, PSK, "made-up-wrong", "password");
+                is("gaveUp", "", field("gaveUp"));
+                break;
+            }
+            case "address-late-on-wifi":
+                // Something else turns the hotspot on, and its address takes longer than the helper waits.
+                joinHome();
+                World.ownAfter = 6500;
+                World.turnOnHotspot();
+                until("the link moves to the hotspot", () -> OWN.equals(World.link));
+                own("hotspot");
+                break;
+            case "error-at-start":
+                throwOnce("wifi off");
+                attach();
+                until("it says so", () -> field("problem").equals("error"));
+                World.stopHotspot();
+                until("it is brought back", () -> World.addresses.contains(address(OWN)) && field("state").equals("own"));
+                own("error");
+                break;
+            case "way-home-order": {
+                range(HOME, KEY, PSK);
+                attach();
+                until("the start is over", () -> count("wifi off") == 1);
+                sleep(300);
+                List<Boolean> back = new ArrayList<>();
+                // A robot restart asks whatever stands in the handler for the hotspot: not the SDK's own while client Wi-Fi is still on.
+                World.after = call -> { if (call.equals("wifi off")) back.add(handler.getNetworkConnection() == World.own); };
+                join(HOME, "made-up-wrong");
+                clean("password");
+                is("the SDK's own connection was back before Wi-Fi was off", "[false]", back);
+                break;
+            }
+            case "hotspot-during-look":
+                TorqueWifi.lookMs = 3000;
+                range("Other", KEY, PSK);
+                attach();
+                secrets.add(KEY);
+                ask("do=join&name=Home&password=" + KEY);
+                until("it has looked", () -> field("seen").contains("Other"));
+                World.turnOnHotspot();
+                settle();
+                clean("hotspot");
+                break;
+            case "refused-twice-any-kind":
+                // Refused once already, and now the router asks for WPA3.
+                TorqueWifi.lookMs = 200;
+                World.keep(HOME, KEY);
+                secrets.add(KEY);
+                before("name", HOME, "refused", "1");
+                range(HOME, KEY, "[RSN-SAE-CCMP][ESS]");
+                attach();
+                until("it gives up", () -> field("gaveUp").equals("security") && field("state").equals("own"));
+                own("security");
+                break;
+            case "refused-then-absent":
+                TorqueWifi.lookMs = 200;
+                World.keep(HOME, KEY);
+                secrets.add(KEY);
+                before("name", HOME, "refused", "1");
+                range("Other", KEY, PSK);
+                attach();
+                until("not there", () -> field("problem").equals("not-found") && field("state").equals("own"));
+                own("not-found");
+                is("not two refusals in a row any more", "0", file("refused"));
+                break;
+            case "refused-then-joined":
+                savedHome();
+                before("name", HOME, "refused", "1");
+                attach();
+                until("it joins", () -> field("state").equals("on"));
+                on(HOME, "192.168.1.50");
+                is("the count starts over", "0", file("refused"));
+                break;
+            case "same-name-new-number":
+                // Another app's network has a higher number, so the Wi-Fi typed again gets a new one, while Android still shows the old.
+                joinHome();
+                World.keepOther("Lab", KEY);
+                theirs = "[\"Lab\"]";
+                World.shown = 300;
+                TorqueWifi.addressMs = 1000;
+                join(HOME, "made-up-wrong");
+                own("password");
+                is("Android's networks", "[\"Lab\"]", World.stored());
+                is("name", "null", field("name"));
+                is("trying", "null", field("trying"));
+                break;
+            case "asks-while-on":
+                // The app asking for its connection while the robot is on a Wi-Fi does not bring the hotspot back.
+                joinHome();
+                helper().createConnection();
+                helper().onWaitForConnection();
+                is("the hotspot was not asked for", 0, count("hotspot"));
+                sleep(1300);
+                on(HOME, "192.168.1.50");
+                break;
+            case "new-address-late": {
+                joinHome();
+                TorqueWifi.addresses = new ArrayList<>();
+                World.lastOctet = 177;
+                until("the link waits", () -> get().contains("the driving link waits for an address"));
+                TorqueWifi.addresses = World.addresses;
+                until("the link opens at the new address", () -> "192.168.1.177".equals(World.link));
+                on(HOME, "192.168.1.177");
+                break;
+            }
+            case "start-op-mode-late":
+                // An op mode that starts after the move's own look for one, with no Driver Station: as the try is written down.
+                savedHome();
+                TorqueWifi.file = new File(TorqueWifi.file.getPath()) { @Override public File getParentFile() { World.opMode = "Drive"; return super.getParentFile(); } };
+                attach();
+                until("it stays", () -> field("problem").equals("in-use"));
+                still("in-use", "[wifi off, wifi off]");
+                break;
+            case "rename-fails":
+                // A folder where the file goes: the second file is written, and cannot take its name.
+                new File(TorqueWifi.file, "in-the-way").mkdirs();
+                range(HOME, KEY, PSK);
+                attach();
+                join(HOME, KEY);
+                own("save");
+                is("Wi-Fi never came on", 0, count("wifi on"));
+                break;
+            case "bad-number":
+                savedHome();
+                before("name", HOME, "unfinished", "lots", "refused", "many");
+                attach();
+                until("it joins", () -> field("state").equals("on"));
+                on(HOME, "192.168.1.50");
+                break;
+            case "service-holds-other":
+                range(HOME, KEY, PSK);
+                attach();
+                sleep(300);
+                set(FtcRobotControllerService.class, activity.controllerService, "networkConnection", null);
+                join(HOME, KEY);
+                is("problem", "app", field("problem"));
+                is("Wi-Fi never came on", 0, count("wifi on"));
+                set(FtcRobotControllerService.class, activity.controllerService, "networkConnection", World.own);
+                clean("app");
+                break;
+            case "leave-by-message":
+                TorqueWifi.switchMs = 1000;
+                List<Integer> stopped = new ArrayList<>();
+                World.after = call -> { if (call.equals("wifi on")) stopped.add(World.apState()); };
+                joinHome();
+                is("Wi-Fi was asked for once the hotspot had stopped for good", "[11]", stopped);
+                sleep(1500);
+                is("asked to stop once", 1, count("stop hotspot"));
+                on(HOME, "192.168.1.50");
+                is("the hub's system leaves it off", false, World.apWanted);
+                break;
+            case "leave-ignored":
+                World.oldSystem = true;
+                stopMs(300);
+                TorqueWifi.switchMs = 500;
+                range(HOME, KEY, PSK);
+                attach();
+                is("a Driver Station connects", true, handler.driverStationConnects());
+                join(HOME, KEY);
+                clean("switch");
+                is("asked to stop once", 1, count("stop hotspot"));
+                is("Android was handed nothing", 0, count("add"));
+                is("the driving link was never closed", 0, count("shutdown on the hotspot") + count("shutdown"));
+                is("it is still connected", "true", field("peer"));
+                handler.driverStationLeaves();
+                break;
+            case "leave-wifi-refused":
+                World.wifiRefuses = true;
+                fails(KEY, PSK, KEY, "switch");
+                is("asked to stop once", 1, count("stop hotspot"));
+                is("the hotspot was asked for again", true, count("hotspot") > 0);
+                is("and is wanted", true, World.apWanted);
+                break;
+            case "forget-leaves-by-message":
+                TorqueWifi.switchMs = 1000;
+                savedHome();
+                before("name", HOME, "gaveUp", "unfinished");
+                attach();
+                until("the start is over", () -> field("problem").equals("unfinished"));
+                ask("do=forget");
+                settle();
+                clean("");
+                is("asked to stop once", 1, count("stop hotspot"));
+                is("and then Wi-Fi came on", 1, count("wifi on"));
+                break;
+            case "home-wants-hotspot":
+                joinHome();
+                is("not wanted on the Wi-Fi", false, World.apWanted);
+                ask("do=forget");
+                settle();
+                clean("");
+                is("asked for on the way home", true, count("hotspot") > 0);
+                is("and is wanted again", true, World.apWanted);
+                break;
+            case "taken-saved-name":
+                // The saved Wi-Fi's name is now another app's network, and it is typed again: said once, as taken.
+                range(HOME, KEY, PSK);
+                World.keepOther(HOME, KEY);
+                theirs = "[\"Home\"]";
+                before("name", HOME, "gaveUp", "unfinished");
+                attach();
+                until("the start is over", () -> field("problem").equals("unfinished"));
+                join(HOME, KEY);
+                own("taken");
+                is("kept", "null", field("kept"));
+                break;
+            case "forget-error":
+                savedHome();
+                before("name", HOME, "gaveUp", "unfinished");
+                attach();
+                until("the start is over", () -> field("problem").equals("unfinished"));
+                // Android throws as it is asked to write down that the network is gone.
+                throwOnce("save");
+                ask("do=forget");
+                settle();
+                own("kept");
+                is("trying", HOME, field("trying"));
+                is("the file's trying", HOME, file("trying"));
+                break;
+            case "leave-no-notice": {
+                World.noApNotice = true;
+                stopMs(1500);
+                long[] at = {0, 0};
+                World.after = call -> { if (call.equals("stop hotspot")) at[0] = World.now(); if (call.equals("wifi on")) at[1] = World.now(); };
+                joinHome();
+                is("Wi-Fi only after the whole wait: " + (at[1] - at[0]) + " ms", true, at[1] - at[0] >= 1500);
+                break;
+            }
             case "stand-ins": standIns(); break;
             default: throw new IllegalArgumentException(name);
         }
@@ -1236,6 +1570,18 @@ public class Check {
 
     // As fails(), for a scenario that looks at the robot before the helper's link is where it belongs.
     static void tried(String key, String flags, String typed) { range(HOME, key, flags); attach(); join(HOME, typed); }
+
+    // The supplicant gets this far and no further.
+    static void held(SupplicantState at, String problem) { TorqueWifi.joinMs = 500; World.holdAt = at; fails(KEY, PSK, KEY, problem); }
+
+    // Android throws the first time the helper does this (one of World's calls).
+    static void throwOnce(String at) {
+        World.after = call -> {
+            if (!call.equals(at) || !Thread.currentThread().getName().startsWith(THREAD)) return;
+            World.after = null;
+            throw new IllegalStateException("made up");
+        };
+    }
 
     // Refused before anything moves, on a robot that has a Wi-Fi saved: it, the file and the hotspot stay as they were.
     static void refusedPasswords(String... typed) {
@@ -1302,8 +1648,9 @@ public class Check {
 
     static void cut() { until("the hub is switched off", () -> World.off); }
 
-    // Switched off during a first join. joins: the next start finds the Wi-Fi saved. Otherwise it is left over, and forget takes it out.
-    static void cutJoin(String at, boolean joins, boolean hub) throws Exception {
+    // Switched off during a first join. joins true: the next start finds the Wi-Fi saved. false: it is left over, and forget takes it
+    // out. null: nothing had reached Android, so the next start has nothing left over.
+    static void cutJoin(String at, Boolean joins, boolean hub) throws Exception {
         range(HOME, KEY, PSK);
         attach();
         secrets.add(KEY);
@@ -1311,7 +1658,15 @@ public class Check {
         ask("do=join&name=Home&password=" + KEY);
         cut();
         int tried = count("enable");
+        if (joins == null) is("no file at the cut", false, TorqueWifi.file.exists());
         boot(hub);
+        if (joins == null) {
+            until("on the hotspot", () -> handlerUp() && World.hotspot() && field("state").equals("own"));
+            sleep(1300);
+            clean("");
+            is("it was not tried", tried, count("enable"));
+            return;
+        }
         if (joins) {
             until("it joins", () -> field("state").equals("on"));
             on(HOME, "192.168.1.50");
@@ -1415,6 +1770,8 @@ public class Check {
         waiting.start();
         until("the restart waits", () -> World.waits >= 3);
         is("not connected while it moves", false, activity.controllerService.getNetworkConnection().isConnected());
+        is("nor by its status", NetworkConnection.ConnectStatus.NOT_CONNECTED, activity.controllerService.getNetworkConnection().getConnectStatus());
+        activity.controllerService.getNetworkConnection().createConnection();
         is("the restart asked for no hotspot", 0, count("hotspot"));
         is("the hotspot", false, World.hotspot());
         is("a sign of life during the move", true, World.alive > 0);
@@ -1497,6 +1854,8 @@ public class Check {
 
     static void standIns() throws Exception {
         WifiManager m = World.manager;
+        // The radio alone first (A to O), then the hub's hotspot service (P).
+        World.service = false;
         InetAddress own = InetAddress.getByName(OWN), there = InetAddress.getByName("192.168.1.50");
         String un = "<unknown ssid>", none = "DISCONNECTED -1 " + un + " false", scanning = "SCANNING -1 " + un + " false";
         range(HOME, KEY, PSK);
@@ -1625,6 +1984,34 @@ public class Check {
         handler.shutdown();
         handler.handleConnectionInfoAvailable();
         asksWhileOn = 1;
+        // P: gone in any other way, it is back, with client Wi-Fi off.
+        World.service = World.apWanted = true;
+        m.setWifiEnabled(true);
+        is("off at once", false, World.hotspot());
+        until("the system brings it back", () -> World.hotspot() && m.getWifiState() == WifiManager.WIFI_STATE_DISABLED);
+        // Told to stop, a little later it is off and stays off, and Wi-Fi is left alone.
+        World.broadcast("org.firstinspires.ftc.intent.action.FTC_AP_STOP");
+        is("not at once", true, World.hotspot());
+        until("it stops", () -> !World.hotspot());
+        is("still stopping", 10, World.apState());
+        is("an enable meanwhile says yes", true, m.setWifiEnabled(true));
+        until("it has stopped", () -> World.apState() == 11);
+        sleep(200);
+        is("and was dropped", WifiManager.WIFI_STATE_DISABLED, m.getWifiState());
+        is("Wi-Fi off", true, m.setWifiEnabled(false));
+        is("Wi-Fi on", true, m.setWifiEnabled(true));
+        wifi(WifiManager.WIFI_STATE_ENABLED);
+        sleep(200);
+        is("left alone", false, World.hotspot());
+        // With the hotspot off the message is ignored: an ask still makes it wanted, and turns Wi-Fi off.
+        World.broadcast("org.firstinspires.ftc.intent.action.FTC_AP_STOP");
+        sleep(200);
+        World.own.createConnection();
+        until("asked for, it is back", () -> World.addresses.contains(own) && m.getWifiState() == WifiManager.WIFI_STATE_DISABLED);
+        asksWhileOn = 2;
+        is("and stays", true, World.apWanted);
+        handler.shutdown();
+        handler.handleConnectionInfoAvailable();
         attach();
     }
 }

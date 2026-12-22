@@ -9,7 +9,7 @@ let code;
 function bundle(){
   // Every import of runtime.js but robot-addresses and sim-geometry is a stand-in read from the test's globals.
   const stubs={'./resume.js':'export const createResume=()=>({navigate(){},mount(){}});','./robot-names.js':'export const askSetupName=0,nameKey=0,nameProblem=0;',
-    './network.js':'export const setupNetwork=()=>{};','./controllers.js':'export const controllers=o=>{globalThis.__controllers=o;return {station:{input:()=>({}),onInput:()=>()=>{},key(){},release(){},capture(){},block(){globalThis.__log.push("block");}},controllerInfo:1};};',
+    './network.js':'export const setupNetwork=()=>{};','./hub-wifi-view.js':'export const setupHubWifi=o=>{globalThis.__hubWifi=o;};','./controllers.js':'export const controllers=o=>{globalThis.__controllers=o;return {station:{input:()=>({}),onInput:()=>()=>{},key(){},release(){},capture(){},block(){globalThis.__log.push("block");}},controllerInfo:1};};',
     './screen.js':'export const setupBrowserUI=o=>{globalThis.__ui=o;},inspectUSB=()=>{globalThis.__log.push("inspect");return null;},offline={},programmerButton=()=>{},'+
       'connectUSB=()=>{globalThis.__log.push("connectUSB");},usbPending=()=>!!globalThis.__pending;',
     './own.js':['debugCurrent','debugIdle','send','runDebug','debugGuard','usbCrashes','debugName','debugSource','buildProblem',
@@ -31,7 +31,7 @@ const UP='  2: 2B00A8C0:5194 00000000:0000 07\n',XML='<Robot type="FirstInspires
 const fakeLink=()=>({send(){},onPacket:()=>()=>{},onClose(){},async close(){}});
 // Every world stops following the hub's USB ports after its test, so no read timer outlives it.
 const worlds=[];test.afterEach(async()=>{for(const w of worlds.splice(0))await w.link('usb-watch',{on:false}).catch(()=>{});});
-async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,helper:false}),udp=UP}={}){
+async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,helper:false}),udp=UP,grace}={}){
   const log=[],store=new Map(),files={'/sdcard/FIRST/':'Arm.xml\nOld.xml\nnotes.txt\n'};
   const usb={kind:'usb',host:'usb',id:'usb:HUB1',serial:'HUB1',robocol:async()=>{log.push('robocol usb');return fakeLink();},
     async shell(cmd){log.push('sh '+cmd);if(cmd.includes('/proc/net/udp'))return w.udp;if(cmd.startsWith('am start')){w.udp=UP;return '';}
@@ -50,7 +50,8 @@ async function world({hubs=[{serial:'HUB1'}],saved=[],ping=()=>({robot:false,hel
   const document={hidden:false,fullscreenElement:null,baseURI:'https://torque.test/',addEventListener(){},
     querySelector:q=>q==='#robot-mount'?mount:q==='dialog[open]'?(w.dialogOpen?{}:null):null,
     createElement:()=>({setAttribute(){},addEventListener(t,fn){this['on'+t]=fn;},remove(){},contentWindow:{}})};
-  const context={console,setTimeout,clearTimeout,queueMicrotask,TextEncoder,TextDecoder,URL,crypto:globalThis.crypto,localStorage:storage,screen:{},devicePixelRatio:1,
+  // grace: the Servo Test's 30 s before its switch-off, shortened.
+  const context={console,setTimeout:grace===undefined?setTimeout:(f,ms)=>setTimeout(f,ms===30000?grace:ms),clearTimeout,queueMicrotask,TextEncoder,TextDecoder,URL,crypto:globalThis.crypto,localStorage:storage,screen:{},devicePixelRatio:1,
     document,TorquePhysics:{practiceInput(){}},addEventListener:(t,fn)=>{listeners[t]=fn;},__log:log,
     toast:text=>w.toasts.push(text),open:(url,target)=>{log.push(`tab ${url} ${target}`);const tab={opener:'me'};w.tabs.push(tab);return tab;},
     TorqueStorageUI:null,__own:{servoTestName:()=>'Torque_Servo',servoTestSource:()=>'servo',servoTestCurrent:async()=>true,servoPlanText:()=>'',
@@ -624,7 +625,29 @@ linkTest('Update Robot Controller takes the hub Drive has on the cable, and ever
   assert.equal(w.context.TorqueRobotBusy(),true,'Torque does not reload itself under it');
   end({upToDate:true});await job;await w.link('check',{host:'usb'});
 });
+linkTest('Close robot during an update says it is still running, and then how it ended; a hub gone before the file asks for the cable',async()=>{
+  const ui=w=>w.context.TorqueStation.connect(w.frames.at(-1).contentWindow),still='The Robot Controller update is still running. Leave the USB cable plugged in until Torque says it is done.';
+  for(const [close,answer,end] of [[w=>w.deck.close(),{installed:true,versionName:'13.0'},'Robot Controller 13.0 is installed.'],[w=>ui(w).closeRobot(),{needsFile:true},'The Robot Controller app was not updated. Open the robot in Drive and press Update Robot Controller again.']]){
+    const w=await world();await w.robot.show(w.usb,{pressed:true});let done;w.context.__update=()=>new Promise(r=>{done=r;});
+    const job=ui(w).updateRobotController({},()=>{});while(!done)await new Promise(r=>setTimeout(r,5));
+    await close(w);assert.equal(w.toasts.at(-1),still);done(answer);await job;assert.equal(w.toasts.at(-1),end);}
+  const w=await world();await w.robot.show(w.usb,{pressed:true});w.hubs=[];w.context.__update=async()=>{throw Error('reached the hub');};
+  await assert.rejects(ui(w).updateRobotController({serial:'HUB1',file:{}},()=>{}),{message:'Plug the Control Hub in with USB-C, then press Update Robot Controller again.'});
+});
 
+linkTest('Drive opened while a Wi-Fi change has the robot alone opens it once that is over',async()=>{
+  const w=await world();w.current='HUB1';let end;const job=w.context.__hubWifi.alone(()=>new Promise(r=>{end=r;}),'HUB1');
+  while(!end)await new Promise(r=>setTimeout(r,5));await w.deck.page('drive');await settle();assert.equal(w.frames.length,0,'the robot is its own for now');
+  end();await job;await settle();assert.equal(w.frames.length,1);
+});
+linkTest('a Wi-Fi change waits for a Servo Test switch-off on its way, and no switch-off starts beside it',async()=>{
+  const w=await world({grace:0});w.current='HUB1';const offs=[];let off;w.context.__own.switchOff=()=>{offs.push(1);return new Promise(r=>{off=r;});};
+  await w.link('read-usb');while(!off)await new Promise(r=>setTimeout(r,5));
+  let ran=false;const job=w.context.__hubWifi.alone(async()=>{ran=true;},'HUB1');await settle();assert.equal(ran,false,'the switch-off writes and builds: it ends first');
+  off({changed:false});await job;assert.equal(ran,true);
+  let end;const next=w.context.__hubWifi.alone(()=>new Promise(r=>{end=r;}),'HUB1');while(!end)await new Promise(r=>setTimeout(r,5));
+  const before=offs.length;await w.link('read-usb').catch(()=>{});w.usbChange({why:'plugged'});await new Promise(r=>setTimeout(r,30));assert.equal(offs.length,before);end();await next;
+});
 linkTest('a bug report says how a robot is connected, and never which robot',async()=>{
   const w=await world();Object.assign(w.context,{URLSearchParams,navigator:{userAgent:'Test'}});
   const robot=async()=>{w.tabs.length=0;w.log.length=0;await w.deck.bugReport({title:'t',body:'b'});

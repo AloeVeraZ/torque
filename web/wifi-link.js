@@ -23,13 +23,13 @@ const linkVersion=t=>!t.includes(MARK)?OLD_LINKS[textSum(t)]||0:/\bclass TorqueL
 // onWrite is told once, just before the helper's file is first saved on the robot, so the page can say what is about to happen.
 // still() is asked before the file is first saved, before a build and just before the restart: false stops there (a team driving).
 // backup(name, text) keeps an older file of Torque's before it is written over or taken off; if it throws, nothing is written.
-export async function putWifiLink(c,{onWrite,still,backup}={}){
+export async function putWifiLink(c,{onWrite,onBuild,still,backup}={}){
   // The cable only: Wi-Fi has no shell to see the team's unbuilt code or to restart the Robot Controller app (TorqueWifi.outdated).
   if(!c.shell)return;
   if(linkTried.has(c.serial))return;linkTried.add(c.serial);
   let running=0;try{running=Number(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque)||0;}catch{}
   if(running>=LINK_VERSION)return;
-  const {did,again}=await putFile(c,{file:'TorqueLink.java',source:linkSource,versionOf:linkVersion,running,onWrite,still,backup});
+  const {did,again}=await putFile(c,{file:'TorqueLink.java',source:linkSource,versionOf:linkVersion,running,onWrite,onBuild,still,backup});
   if(again)linkTried.delete(c.serial);
   return did;
 }
@@ -38,12 +38,17 @@ export const STOP_APP='am force-stop com.qualcomm.ftcrobotcontroller',
 export const restartApp=c=>c.shell(STOP_APP+'; '+START_APP);
 // What an error on the way means: the cable went, another Driver Station has the robot, or the robot did not answer.
 export const whyNot=e=>e?.code==='disconnected'?'cable':/^Another Driver Station is connected/.test(e?.message)?'in-use':'no-answer';
-// Whether no op mode runs; it throws when the robot does not say. A Driver Station that has just connected hears nothing about op
-// modes until it asks (seen on a Control Hub, SDK 12).
-export const idle=c=>Wire.session(c,async({ds,until})=>{const asked=Date.now();ds.command('CMD_REQUEST_UI_STATE','');
-  await until(s=>s.uiStateAt>=asked,4000,'The robot did not say whether an op mode is running.');
+// Whether no op mode runs; it throws when the robot does not say. It can't be asked (web/link.js): it names its op mode as a station
+// connects, and while none runs it sends this line four times a second (the SDK's own stop op mode, seen on a Control Hub, SDK 12).
+export const STILL='Status : Robot is stopped';
+export const idle=c=>Wire.session(c,async({ds,until})=>{const still=s=>s.telemetry.lines.includes(STILL);
+  if(!await until(s=>s.uiStateAt||still(s),4000,'').then(()=>true,()=>false)){
+    // A robot that is running and says neither has an op mode of its own on. One whose event loop has ended runs none.
+    if(ds.state.robotState==='RUNNING')return false;
+    if(['STOPPED','EMERGENCY_STOP'].includes(ds.state.robotState))return true;
+    throw Error('The robot did not say whether an op mode is running.');}
   await sleep(500); // its RUN notice can follow the INIT one
-  return ds.state.opModeState==='stopped'&&ds.state.activeOpMode===STOP_OP_MODE;});
+  return ds.state.uiStateAt?ds.state.opModeState==='stopped'&&ds.state.activeOpMode===STOP_OP_MODE:still(ds.state);});
 // What Torque does with one Java file of its own (OWN_FILES) in a hub's OnBot Java, for putFile and takeOff below.
 function fileTools(c,file,still=()=>true){
   let started=false,removed=false;

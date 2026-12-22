@@ -43,6 +43,7 @@ fs.mkdirSync(results,{recursive:true});
     const count=()=>p.locator('#bug-images img').count(),again=async()=>{await click('#bug-cancel');await click('#more');await click('#bug-quick');};
     await p.setInputFiles('#bug-file',['a','b','c','d'].map(n=>file(n+'.png')));await until('up to 3 pictures');await p.locator('#bug-images img').nth(2).waitFor();
     assert.equal(await count(),3);assert.equal(await p.locator('#bug-add').isDisabled(),true);
+    await p.locator('#bug-images button').first().click();assert.equal(await p.locator('#bug-status').textContent(),'','“Remove one to add another” goes once one is removed');
     await again();await p.setInputFiles('#bug-file',[file('big.png',Buffer.alloc(3*1024*1024+1)),file('small.png')]);await p.locator('#bug-images img').waitFor();
     assert.equal(await count(),1);assert.match(await says(),/big\.png is over 3 MB\. Choose a smaller picture\./);await again();
     // Tab goes along the buttons as they are drawn.

@@ -30,10 +30,9 @@ function hub(serial,{helper=false,version=4,teamFails=false,running=[false],buil
     if(p==='/java/file/delete'){file=null;return {status:200,text:'{"success":"true"}'};}
     return {status:404,text:''};};
   const session=async task=>{const r=running[Math.min(idle++,running.length-1)];if(r==='down')throw Error('The robot did not answer.');
-    // The robot says what runs only once asked (CMD_REQUEST_UI_STATE), as a real Control Hub does.
-    let asked=false;const state={opModeState:'stopped',activeOpMode:'$Stop$Robot$',uiStateAt:0};
-    const ds={state,command(name){if(name!=='CMD_REQUEST_UI_STATE')return;asked=true;Object.assign(state,{opModeState:r?'running':'stopped',activeOpMode:r?'TeamAuto':'$Stop$Robot$',uiStateAt:Date.now()});}};
-    return task({ds,until:async test=>{if(!test(state))throw Error(asked?'no answer':'never asked');}});};
+    // As a real Control Hub: it names its op mode as a station connects, and is never asked.
+    const state={opModeState:r?'running':'stopped',activeOpMode:r?'TeamAuto':'$Stop$Robot$',uiStateAt:Date.now(),telemetry:{lines:[]}};
+    return task({ds:{state},until:async test=>{if(!test(state))throw Error('no answer');}});};
   const shell=async cmd=>{log.push('shell '+cmd.split(' ')[0]+' '+cmd.split(' ')[1]);
     if(cmd.startsWith('ls ')&&cmd.includes('OnBotJava.jar'))return '/sdcard/FIRST/java/build/jars/onBotJavaJar-1/OnBotJava.jar\n';
     // Torque's own file saved since the last build that worked
@@ -229,4 +228,15 @@ linkTest('a save of the link that was cut short is written over, and never saved
   const {putWifiLink}=await load(),h=hub('CUT');await put(h,CUT);assert.equal(await putWifiLink(h),true);assert.equal(h.file(),SOURCE);
   const g=hub('CUT2',{helper:true,version:3,buildOk:[false,true]});await put(g,CUT);
   assert.equal(await putWifiLink(g),'undone');assert.equal(g.file(),null);
+});
+
+// What a real Control Hub says to a station (SDK 12): its op mode once, as it connects; while none runs, this line; and it can't be asked.
+linkTest('idle: named stopped or the stop op mode’s line is idle; a named op mode, or a running robot that says neither, is not',async()=>{
+  const {idle}=await load(),at=state=>({opModeState:'stopped',activeOpMode:'$Stop$Robot$',uiStateAt:0,telemetry:{lines:[]},robotState:'RUNNING',...state}),
+    ask=state=>idle({session:task=>task({ds:{state},until:async test=>{if(!test(state))throw Error('late');}})});
+  const still={telemetry:{lines:['Status : Robot is stopped']}},run={opModeState:'running',activeOpMode:'TeamAuto',uiStateAt:1};
+  assert.equal(await ask(at(still)),true);assert.equal(await ask(at({uiStateAt:1})),true);
+  assert.equal(await ask(at(run)),false);assert.equal(await ask(at({...still,...run})),false,'the name wins over a line a team op mode also prints');
+  assert.equal(await ask(at({})),false);assert.equal(await ask(at({robotState:'STOPPED'})),true);
+  await assert.rejects(ask(at({robotState:'UNKNOWN'})),/did not say whether an op mode is running/);
 });

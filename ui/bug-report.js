@@ -12,7 +12,7 @@
   function renderImages(){
     const list=$('#bug-images');list.replaceChildren(...images.map((image,i)=>{const li=document.createElement('li'),pic=document.createElement('img'),remove=document.createElement('button');
       pic.src=image.url;pic.alt=image.name;remove.type='button';remove.className='icon-button';remove.textContent='×';remove.title='Remove';remove.setAttribute('aria-label',`Remove ${image.name}`);
-      remove.onclick=()=>{URL.revokeObjectURL(image.url);images.splice(i,1);renderImages();};li.append(pic,remove);return li;}));
+      remove.onclick=()=>{URL.revokeObjectURL(image.url);images.splice(i,1);say('');renderImages();};li.append(pic,remove);return li;}));
     $('#bug-add').disabled=images.length>=MAX_IMAGES;}
   const base64=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]||'');r.onerror=()=>reject(r.error);r.readAsDataURL(file);});
   async function addFiles(files){

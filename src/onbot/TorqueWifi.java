@@ -3,6 +3,8 @@
 // building after an update of the Robot Controller app and names this file, delete it: the robot then only hosts its own Wi-Fi.
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.net.wifi.ScanResult;
 import android.net.wifi.SupplicantState;
 import android.net.wifi.WifiInfo;
@@ -79,11 +81,11 @@ import fi.iki.elonen.NanoHTTPD;
  */
 @SuppressWarnings("deprecation")
 public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.UncaughtExceptionHandler {
-    static final int VERSION = 1;
+    static final int VERSION = 2;
     static final String TAG = "TorqueWifi", THREAD = "Torque Wi-Fi";
     // The tests point these elsewhere, or make them short.
     static File file = new File("/sdcard/FIRST/settings/torque/wifi.properties");
-    static int startMs = 90000, graceMs = 15000, switchMs = 15000, lookMs = 12000, joinMs = 35000, addressMs = 15000, backMs = 25000,
+    static int startMs = 90000, graceMs = 15000, stopMs = 6000, switchMs = 15000, lookMs = 12000, joinMs = 35000, addressMs = 15000, backMs = 25000,
             againMs = 5000, lostMs = 30000, pauseMs = 250;
     // One for the app's whole life: the SDK calls attachWebServer again each time its activity binds its service.
     private static TorqueWifi instance;
@@ -357,6 +359,23 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         end(back ? why : "stuck");
     }
 
+    // Off the robot's own hotspot, with Android's Wi-Fi on instead. A Control Hub's system looks after its hotspot: one that goes off in
+    // any other way is on again within a second (seen on a Control Hub, 2026-12-22). Asked like this it takes the hotspot off itself and
+    // leaves it off, until the SDK's connection asks for it again (see home). An older system that does not know this message leaves the
+    // hotspot on: turning Wi-Fi on takes it off then, and if the hub brings it back, the robot stays on it.
+    private boolean leave() {
+        if (hotspot()) {
+            app.sendBroadcast(new Intent("org.firstinspires.ftc.intent.action.FTC_AP_STOP"));
+        }
+        // Asked for before the hotspot has stopped for good, Wi-Fi never comes on: Android 7 drops the request and says nothing
+        // (seen on a Control Hub, 2026-12-22). Its own notice says when it has stopped (11, WIFI_AP_STATE_DISABLED).
+        until(stopMs, () -> {
+            Intent state = app.registerReceiver(null, new IntentFilter("android.net.wifi.WIFI_AP_STATE_CHANGED"));
+            return !hotspot() && state != null && state.getIntExtra("wifi_state", 0) == 11;
+        });
+        return wifiManager.setWifiEnabled(true) && until(switchMs, () -> wifiManager.getWifiState() == WifiManager.WIFI_STATE_ENABLED && !hotspot());
+    }
+
     // Off the hotspot and onto this Wi-Fi: null once the robot has an address there, else what stopped it.
     private String reach(String wanted, String password) {
         boolean unasked = "start".equals(step);
@@ -364,9 +383,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         net = -1;
         // Nobody asked for a start's own try: a Driver Station that came since the last look at it keeps the robot.
         if (unasked && inUse()) return "in-use";
-        // On a Control Hub (Android 7.1) turning Wi-Fi on turns the hotspot off.
-        if (!wifiManager.setWifiEnabled(true)) return "switch";
-        boolean off = until(switchMs, () -> wifiManager.getWifiState() == WifiManager.WIFI_STATE_ENABLED && !hotspot());
+        boolean off = leave();
         // A hotspot that never went off still carries whoever is on it: their driving link is left alone.
         if (!off && hotspot()) return "switch";
         // Off the Wi-Fi the robot may still be on, and seen to be off it. A new network can get the number of the one that is taken out,
@@ -555,9 +572,9 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
                 // Android gives up a saved network only while its Wi-Fi is on. An app that keeps its network connection somewhere else
                 // is left as it is, and the network stays in Android: "app".
                 app = joined || standIn();
-                if (!joined && app && wifiManager.setWifiEnabled(true)) {
+                if (!joined && app) {
                     step("leave");
-                    until(switchMs, () -> wifiManager.getWifiState() == WifiManager.WIFI_STATE_ENABLED && !hotspot());
+                    leave();
                     // As in reach: a hotspot that never went off keeps its driving link.
                     if (!hotspot()) close();
                 }

@@ -55,7 +55,8 @@ fs.mkdirSync(results,{recursive:true});
     const {replies}=require('./fixtures/adb-replies.cjs'),hello=replies(),versions=replies(),bye=replies();
     hello.reply('CNXN',0x01000000,4096,'device::\0');versions.reply('OKAY',7,1);
     versions.reply('WRTE',7,1,'Control Hub\n1.1.6\n7.1.2\nversionName=12.0\n');bye.reply('CLSE',7,1);
-    await page.evaluate(([packets,...later])=>{
+    await page.evaluate(([hello,...later])=>{
+      const packets=[];
       const alternate={alternateSetting:0,interfaceClass:255,interfaceSubclass:66,interfaceProtocol:1,
         endpoints:['in','out'].map((direction,i)=>({type:'bulk',direction,endpointNumber:i+3,packetSize:64}))};
       const configuration={configurationValue:1,interfaces:[{interfaceNumber:2,claimed:false,alternate,alternates:[alternate]}]};
@@ -65,7 +66,10 @@ fs.mkdirSync(results,{recursive:true});
         async claimInterface(){if(this.busy)throw new DOMException('Busy','NetworkError');},
         async releaseInterface(){},
         async transferOut(n,data){
-          if(data.byteLength>=4&&/OPEN|OKAY/.test(String.fromCharCode(...new Uint8Array(data.buffer,data.byteOffset,4)))){packets.push(...later.shift()||[]);this.wake?.();}
+          const sent=new Uint8Array(data.buffer||data,data.byteOffset||0,data.byteLength),said=String.fromCharCode(...sent.subarray(0,4));
+          // Each hello is answered with the size it asked for, which web/usb.js knows its own answer by.
+          if(said==='CNXN'){const [head,...rest]=hello;packets.push([...head.slice(0,8),...sent.subarray(8,12),...head.slice(12)],...rest);this.wake?.();}
+          if(/OPEN|OKAY/.test(said)){packets.push(...later.shift()||[]);this.wake?.();}
           return {status:'ok',bytesWritten:data.byteLength};},
         // Each packet takes a moment, as on a cable. After its script the hub stays quiet.
         transferIn(){return packets.length?new Promise(r=>setTimeout(()=>r({status:'ok',data:new DataView(Uint8Array.from(packets.shift()).buffer)}),1)):new Promise(r=>{this.wake=()=>{this.wake=null;r(this.transferIn());};});}};
@@ -118,7 +122,7 @@ fs.mkdirSync(results,{recursive:true});
     const raw=fs.readFileSync(await (await file).path(),'utf8');assert.equal(JSON.parse(raw).deckSimulation,2);
     await click('#setup-view .setup-flow [data-flow=setup]');
     // With no hub on the cable, Setup says where to connect one.
-    await click('#rs-read');await page.getByText(/Plug in the Control Hub with USB-C(,| and press Connect USB,) or join its Wi-Fi/).filter({visible:true}).first().waitFor();
+    await click('#rs-read');await page.getByText(/Plug in the Control Hub with USB-C(,| and press Connect .*,) or join its Wi-Fi/).filter({visible:true}).first().waitFor();
     const xml=page.waitForEvent('download');await click('[data-cfg="virtual-file"]');
     assert.match(fs.readFileSync(await (await xml).path(),'utf8'),/<Robot\b/);await shot('hubs');
     await click('[data-cfg="virtual-edit"]');await page.locator('#rs-step-configure').waitFor();

@@ -400,14 +400,16 @@ function paint(rows,{note='',first=''}={}){
   box.replaceChildren(...(first?[el('p','inspect-verdict notice warn',first)]:[]),top,t,...(note?[el('p','inspect-note',note)]:[]));
 }
 async function readReport(kind,quiet=false,choose=false){
+  // The page it was asked for: an answer that comes after another report was opened paints nothing.
+  const box=$('#inspect-report');
   if(kind==='rc'){
     if(!connected()){paint([{label:'Robot',value:'Not connected',mark:'bad',fix:'Connect to the robot first: plug in the USB cable, or join its Wi-Fi.'}]);return;}
-    try{const r=JSON.parse(await ask('CMD_REQUEST_INSPECTION_REPORT','',6000));paint(I.rows(r,{kind:'rc',viewer:DS_VERSION}),{note:`This report compares the robot with Torque, which talks to it as Driver Station ${DS_VERSION.major}.${DS_VERSION.minor}. Your Driver Hub’s own report compares it with the Driver Hub’s app.`});}
-    catch(e){if(!quiet)paint([{label:'Report',value:e.message,mark:'bad'}]);}
+    try{const r=JSON.parse(await ask('CMD_REQUEST_INSPECTION_REPORT','',6000));if($('#inspect-report')!==box)return;paint(I.rows(r,{kind:'rc',viewer:DS_VERSION}),{note:`This report compares the robot with Torque, which talks to it as Driver Station ${DS_VERSION.major}.${DS_VERSION.minor}. Your Driver Hub’s own report compares it with the Driver Hub’s app.`});}
+    catch(e){if(!quiet&&$('#inspect-report')===box)paint([{label:'Report',value:e.message,mark:'bad'}]);}
     return;
   }
   // On the website the Driver Hub is picked from the browser's list by a press, and may ask on its own screen first: the page says so while it waits.
-  const box=$('#inspect-report'),H=ctx.host,say=(text,cls)=>{if(!box||$('#inspect-report')!==box)return;const p=el('p',cls,text);p.setAttribute('role','status');box.replaceChildren(p);},off=H.onDriverHubNote?.(text=>say(text,'inspect-verdict notice warn'));
+  const H=ctx.host,say=(text,cls)=>{if(!box||$('#inspect-report')!==box)return;const p=el('p',cls,text);p.setAttribute('role','status');box.replaceChildren(p);},off=H.onDriverHubNote?.(text=>say(text,/^Reading/.test(text)?'cfg-none':'inspect-verdict notice warn'));
   say('Reading…','cfg-none');
   let hub=null;try{hub=await(choose?H.chooseDriverHub():H.inspectDriverHub?.());}catch{}finally{off?.();}
   if($('#inspect-report')!==box)return;

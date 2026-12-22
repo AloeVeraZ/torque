@@ -19,11 +19,12 @@ function fakeHubs(answers){
     let queue=[],waiting=[],head=null,next=1;const open=new Map();
     const give=b=>{const w=waiting.shift();if(w)w.ok({status:'ok',data:new DataView(b.buffer)});else queue.push(b);};
     const send=(cmd,a,b,data=new Uint8Array(0))=>{const p=new DataView(new ArrayBuffer(24));[cmd,a,b,data.length,data.reduce((x,y)=>x+y,0),~cmd].forEach((v,i)=>p.setUint32(i*4,v>>>0,true));give(new Uint8Array(p.buffer));if(data.length)give(data.slice());};
-    const hello=()=>send(A.CNXN,0x01000000,262144,text('device::ro.product.name=hub;'));
+    // A Control Hub answers with the size it was asked for when that is less than its own: web/usb.js knows its answer by it.
+    const hello=(most=262144)=>send(A.CNXN,0x01000000,Math.min(most,262144),text('device::ro.product.name=hub;'));
     const packet=(cmd,a,b,data)=>{
-      if(cmd===A.CNXN){open.clear();return secure?send(A.AUTH,1,0,new Uint8Array(20).fill(7)):hello();}
+      if(cmd===A.CNXN){open.clear();return secure?send(A.AUTH,1,0,new Uint8Array(20).fill(7)):hello(b);}
       // 2 is a signature it does not know; 3 is the public key, which puts the question on its screen.
-      if(cmd===A.AUTH){if(a===3){dh.waiting=true;dh.allow=hello;}else send(A.AUTH,1,0,new Uint8Array(20).fill(7));return;}
+      if(cmd===A.AUTH){if(a===3){dh.waiting=true;dh.allow=()=>hello();}else send(A.AUTH,1,0,new Uint8Array(20).fill(7));return;}
       if(cmd===A.OPEN){const name=new TextDecoder().decode(data).replace(/\0$/,''),id=next++;
         if(!/^(exec|shell):/.test(name))return send(A.CLSE,0,a);
         open.set(id,a);send(A.OKAY,id,a);const ran=name.replace(/^\w+:/,'');if(secure)dh.ran.push(ran);const out=secure?answers[ran]||'':'';

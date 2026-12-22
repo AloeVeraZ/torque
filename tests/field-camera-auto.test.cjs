@@ -638,7 +638,7 @@ test('Run All cut in Drive encoder speed: the notice comes first, Continue Run A
     state.connected=true;pane.refresh();
     const notice=box.innerHTML.indexOf('data-fca-dropped');
     assert.ok(notice>=0&&notice<box.innerHTML.indexOf('data-fca-phases'),'first under the title');
-    assert.match(box.innerHTML,/<div class="notice warn" role="alert" data-fca-said data-fca-dropped><p>Run All stopped at Drive encoder speed and balance because the connection to the robot dropped\. Press Continue Run All to carry on from there\. Torque checks the motors again first\.<\/p>/);
+    assert.match(box.innerHTML,/<div class="notice warn" role="alert" data-fca-said data-fca-dropped><p>Run All stopped at Drive encoder speed and balance because the connection to the robot dropped\. Press Continue Run All to carry on from there\. The robot will move again, starting with a motor check\.<\/p>/);
     assert.match(box.innerHTML,/data-fca="carry">Continue Run All</);assert.match(box.innerHTML,/data-fca="start">Start Run All over</);
     assert.equal(box.innerHTML.match(/data-fca="start"/g).length,1,'no second Run All button');
     const was=structuredClone(state.rows.rows);
@@ -652,6 +652,7 @@ test('Run All cut in Drive encoder speed: the notice comes first, Continue Run A
     assert.ok(made[1].carry.still&&made[1].carry.straight&&made[1].carry.turn&&made[1].carry.wheelMap);
     assert.equal(out.partial,false);assert.equal(state.writes.length,1,'the settings are written once');
     assert.match(state.asked,/4 ft|3 ft/);assert.doesNotMatch(state.asked,/turn tuning’s progress/,'turn tuning is done, so nothing is said about its file');
+    assert.equal(state.rows.rows.results.state,'done',state.rows.rows.results.issue);
     for(const id of ['checks','corners','hub','moves','turn'])assert.deepEqual(state.rows.rows[id],was[id],id+' keeps what it saved');
     assert.equal(Object.values(state.rows.rows).some(r=>r.dropped),false);assert.equal(box.innerHTML.includes('data-fca-dropped'),false);
   }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
@@ -681,9 +682,9 @@ test('a turn result that could not be saved keeps the robot’s file',async()=>{
 });
 
 // A turn tuning run by itself, with directions reused (so the run checks it is still on the same robot), cut mid-turn.
-async function cutTurn(back){
+async function cutTurn(back,{refusals=[],held=[],more={},cut={ended:'lost'}}={}){
   const previous={links:globalThis.DeckLinks},imu=globalThis.DeckImuDriveCal,real=require('../ui/imu-drive-cal.js');globalThis.DeckLinks=require('../ui/sim-links.js');
-  const {state,box}=droppingHost();let job=null,n=0;
+  let refusal=null;const {state,box}=droppingHost({debugRefusal:()=>refusal,debugHold:t=>held.push(t),...more});let job=null,n=0;
   state.records={directions:{axis:'Z',headingSign:1,imuFlipped:false,names:NAMES,signs:[1,-1,1,-1]}};
   globalThis.DeckImuDriveCal={...real,validReusableCheck:id=>id==='directions',createRun:o=>({stop(){},go:async()=>{o.phase('turn');
     const r=await o.tuneTurn({names:NAMES,powers:[-1,1,-1,1],axis:'Z',sign:1}).done;
@@ -693,16 +694,18 @@ async function cutTurn(back){
   state.debug.send=line=>{send(line);if(/^U\ttune-auto\t/.test(line))job={id:+line.split('\t')[2],n:++n,ticks:0};return true;};
   const hub=setInterval(()=>{
     if(!job||!state.connected)return;job.ticks++;
-    if(job.n===1&&job.ticks===3){state.connected=false;state.target=null;state.end({ended:'lost'});
+    if(job.n===1&&job.ticks===3){state.connected=false;state.target=null;state.end(cut);
       setTimeout(()=>{const key=state.sent.find(l=>l.startsWith('N\t')).split('\t')[1];
-        state.manifest={...state.manifest,saved:hubFile(key,{id:job.id,at:.9,kept:.85})};state.connected=true;state.target=back;},400);return;}
+        state.manifest={...state.manifest,saved:hubFile(key,{id:job.id,at:.9,kept:.85})};state.connected=true;state.target=back;},400+400*refusals.length);
+      // What each start of Torque Debug ran into while the robot was away: a new object each time, as the page's host gives it.
+      refusals.forEach((text,i)=>setTimeout(()=>{refusal={text};state.end?.({error:text});},200+300*i));return;}
     const fin=job.n===2&&job.ticks>3,tt={id:job.id,state:fin?'done':'80%: round 1',at:.8,kept:.75,...(fin?{fin:1,result:landedAt(.9)}:{})};
     for(const f of state.listeners)f({tt},{});
   },40);
   const pane=A.create({box,mode:'imu'});
   try{pane.shown(true);
     const running=pane.start({checks:['turn'],reused:{directions:true},withMissing:true,single:true});
-    if(back!=='robot')setTimeout(()=>pane.stop(),1500);
+    if(back!=='robot'&&!refusals.length)setTimeout(()=>pane.stop(),1500);
     return {r:await running,state};
   }finally{clearInterval(hub);pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;globalThis.DeckLinks=previous.links;}
 }
@@ -712,10 +715,194 @@ test('turn tuning with saved directions rides out a drop while the robot’s tar
   assert.equal(state.rows.rows.turn.state,'done');assert.equal('turnProgress' in state.rows.rows.turn.run,false,'a finished tuning has nothing to carry on');
   assert.equal(state.sent.includes('N\t'),true);assert.equal('dropped' in state.rows.rows.turn,false);
 });
+test('a request that failed over Wi-Fi is a drop like any other, so turn tuning carries on by itself',async()=>{
+  const {r,state}=await cutTurn('robot',{cut:{error:'Failed to fetch'}});
+  assert.ok(r.ok,r.text);assert.deepEqual(tunings(state.sent),['tune-auto 0.75','tune-auto 0.85']);
+});
 test('a robot that comes back as another target is not turned again',async()=>{
   const {r,state}=await cutTurn('another');
   assert.equal(r.ok,false);assert.deepEqual(tunings(state.sent),['tune-auto 0.75']);
 });
+// ---- the close round
+const OP_REFUSED='Torque Debug did not start: “Red Auto” is running on the robot. Stop it first. Press Try again once that is sorted.';
+const DS_REFUSED='Another Driver Station is connected to this robot. Disconnect it, then try again.';
+test('an op mode or another Driver Station found while turn tuning waits for the robot ends the run for good',async()=>{
+  for(const [refusals,words] of [[[OP_REFUSED],'Someone started an op mode on the robot while Torque was waiting for it, so the run stopped. Press Run again when the robot is free.'],
+      [[DS_REFUSED,DS_REFUSED],'Another Driver Station connected to the robot while Torque was waiting for it, so the run stopped. Disconnect it, then press Run again.']]){
+    const held=[],{r,state}=await cutTurn('robot',{refusals,held});
+    assert.equal(r.ok,false);assert.equal(r.text,words);assert.deepEqual(held,[words],'Torque Debug does not start by itself again');
+    assert.deepEqual(tunings(state.sent),['tune-auto 0.75']);assert.ok(state.rows.rows.turn.run.turnProgress,'the progress stays saved');
+    assert.equal(Object.values(state.rows.rows).some(x=>x.dropped),false);
+  }
+});
+test('a build running on the robot is no one else’s op mode: the tuning waits and carries on',async()=>{
+  const held=[],{r,state}=await cutTurn('robot',{refusals:['A build is running on the robot.'],held});
+  assert.ok(r.ok,r.text);assert.deepEqual(held,[]);assert.deepEqual(tunings(state.sent),['tune-auto 0.75','tune-auto 0.85']);
+});
+test('one other-station answer just after a drop can be Torque’s own dead link, so the tuning carries on',async()=>{
+  const held=[],{r,state}=await cutTurn('robot',{refusals:[DS_REFUSED],held});
+  assert.ok(r.ok,r.text);assert.deepEqual(held,[]);assert.deepEqual(tunings(state.sent),['tune-auto 0.75','tune-auto 0.85']);
+});
+
+test('a keep-auto cut and carried on is keep-auto at the same power, never the climb',async t=>{
+  // 100% drops twice, so 95% alone is checked; that is cut and the robot does not come back. Before its first frame, too.
+  for(const frames of [true,false]){
+    let n=0;const relink=fakeRelink([true,true,'gone']);
+    const h=hubTuning(t,(job,s)=>{if(job.n<4&&s>=5&&n<job.n)n=job.n;return job.n<3?{state:'100%',at:1,kept:.95}:frames?{state:'95%',at:.95,kept:null}:null;},{relink,up:()=>n<=relink.waits,progress:{}});
+    await h.run.done;const row=h.kept.at(-1);
+    const sanitized=require('../ui/calibration-history.js').readings('turn',{turnProgress:row}).turnProgress;
+    const again=hubTuning(t,(job,s,done)=>job.keep?{fin:1,result:landedAt(.95)}:{fin:1,result:done},{progress:{resume:sanitized,file:k=>hubFile(k,{id:row.tt.id,at:.95,kept:null})}});
+    const result=await again.run.done;
+    assert.deepEqual(tunings(again.commands),['keep-auto 0.95'],'frames '+frames);assert.match(result.issue,/dropped twice at 100%, so Torque checked 95% again and kept it/);
+  }
+});
+test('a tuning carried on and cut before its first try still starts from the power that had landed',async t=>{
+  const first=hubTuning(t,(job,s,done)=>({fin:1,result:done}),{progress:{}});await first.run.done;
+  const resume={v:1,key:first.keyOf(),from:.85,tt:{id:3,at:1,kept:.95}};
+  let down=false;const relink=fakeRelink([true]);
+  const h=hubTuning(t,(job,s,done)=>{if(job.n===1){if(s>=5)down=true;return {state:'Checking turn direction at 30%',at:null,kept:null};}return {fin:1,result:done};},{relink,up:()=>!down||relink.waits>0,progress:{resume}});
+  await h.run.done;assert.deepEqual(tunings(h.commands),['tune-auto 0.95','tune-auto 0.95']);
+  assert.ok(h.env.said.includes('Turn tuning. The connection to the robot paused, so Torque is starting again from 95%, the last power that landed.'),h.env.said.join('\n'));
+});
+
+const CK=['imu-still','motor-encoder','wheel-map','directions','sample-moves','turn','encoder-speed'];
+// A Run All on the simulated robot, cut at the named row. body gets the pane, and a way to press Continue and wait it out.
+async function cutAll(at,body,{end={ended:'lost'},down=true,start={all:true,checks:CK},more={}}={}){
+  const imu=globalThis.DeckImuDriveCal,made=[],{state,box}=droppingHost({robotConnected:()=>state?.connected!==false,...more});let cut=at;
+  globalThis.DeckImuDriveCal=onSimRobot(state,made,id=>{if(id===cut){cut=null;if(down===true)state.connected=false;state.end(end);
+    // The link is heard to be gone a moment after Torque Debug is heard to end.
+    if(down==='after')setTimeout(()=>{state.connected=false;},300);}});
+  let pane=A.create({box,mode:'imu'});
+  const h={state,box,made,pane:()=>pane,reload(){pane.shown(false);state.connected=true;pane=A.create({box,mode:'imu'});pane.shown(true);},
+    async carry(){state.connected=true;pane.refresh();const n=made.length;state.press('carry');for(let i=0;i<500&&made.length===n;i++)await new Promise(r=>setTimeout(r,10));await done(pane);}};
+  try{pane.shown(true);await pane.start(start);await body(h);}finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+}
+const single=check=>({checks:[check],reused:{'motor-encoder':true,directions:true},withMissing:true,focus:check,single:true});
+const marks=state=>Object.entries(state.rows.rows).filter(([,r])=>r.dropped).map(([k,r])=>k+':'+r.dropped);
+
+test('a single run never touches a Run All’s mark: Continue stays, Results is not done, and what was run alone is measured again',async()=>{
+  await cutAll('xy',async h=>{
+    for(const check of ['imu-still','encoder-speed']){
+      h.state.connected=true;h.pane().refresh();await h.pane().start(single(check));await done(h.pane());
+      assert.ok(h.box.innerHTML.includes('data-fca-dropped'),check);assert.equal(h.state.rows.rows.xy.dropped,'all');
+      assert.notEqual(h.state.rows.rows.results.state,'done');assert.doesNotMatch(h.box.innerHTML,/<li data-phase="results" data-state="done"/);
+    }
+    assert.equal(h.state.writes.length,0);
+    h.reload();assert.ok(h.box.innerHTML.includes('data-fca-dropped'),'after a reload too');
+    await h.carry();const last=h.made.at(-1);
+    assert.ok(last.checks.includes('imu-still')&&last.checks.includes('encoder-speed'),String(last.checks));
+    assert.equal('imu-still' in last.carry.results,false,'what was run alone is not carried');
+    assert.equal(h.state.writes.length,1);assert.deepEqual(marks(h.state),[]);
+  });
+});
+test('the row a Run All was cut at says to press Continue Run All',async()=>{
+  await cutAll('xy',async h=>{h.state.connected=true;h.pane().refresh();
+    assert.match(h.box.innerHTML,/<li data-phase="xy" data-state="failed" title="[^"]*Press Continue Run All\."/);
+    assert.match(h.box.innerHTML,/The robot will move again, starting with a motor check\./);
+  });
+});
+test('a drop that arrives as Torque Debug ended, with the link gone too, keeps Continue Run All, in either order',async()=>{
+  for(const down of [true,'after'])await cutAll('xy',async h=>{
+    assert.equal(h.state.rows.rows.xy.dropped,'all',String(down));h.pane().refresh();assert.ok(h.box.innerHTML.includes('data-fca-dropped'));
+    assert.match(h.box.innerHTML,/Connect the robot again, then press Continue Run All\./);
+  },{end:{ended:'ended'},down});
+  await cutAll('xy',async h=>{assert.deepEqual(marks(h.state),[],'an op mode ended on a connected robot is no drop');},{end:{ended:'ended'},down:false});
+  // Over Wi-Fi a robot that has gone is first heard as a failed request, while Setup still counts it as connected.
+  await cutAll('xy',async h=>{assert.equal(h.state.rows.rows.xy.dropped,'all');assert.match(h.pane().state().result.text,/^The connection to the robot dropped\./);},{end:{error:'Failed to fetch'},down:false});
+});
+test('after a reload a single check that dropped still says so',async()=>{
+  await cutAll('hub',async h=>{h.reload();
+    assert.match(h.box.innerHTML,/<p class="notice warn" role="alert" data-fca-said>Drive directions and IMU orientation stopped because the connection to the robot dropped\. Press Run again beside it to run it again\.<\/p>/);
+  },{start:single('directions')});
+});
+test('a page closed in the middle of a check says it was interrupted',async()=>{
+  await cutAll('xy',async h=>{
+    const row=h.state.rows.rows.xy;row.issue='This check was interrupted before Torque saved a result. Reconnect and run it again.';h.reload();
+    assert.match(h.box.innerHTML,/Run All stopped at Drive encoder speed and balance because it was interrupted\./);
+  });
+});
+
+test('a check run alone that fails while a Run All waits says its own words, at the top and at its row',async()=>{
+  await cutAll('xy',async h=>{h.state.connected=true;h.pane().refresh();
+    globalThis.DeckImuDriveCal={...globalThis.DeckImuDriveCal,createRun:o=>({stop(){},go:async()=>{o.phase('xy');return {ok:false,general:true,partial:true,checks:o.checks,checkResults:{'encoder-speed':'failed'},text:'A wheel did not turn.'};}})};
+    await h.pane().start(single('encoder-speed'));await done(h.pane());
+    assert.match(h.box.innerHTML,/<p class="notice bad" role="alert" data-fca-said>A wheel did not turn\.<\/p>/);
+    assert.match(h.box.innerHTML,/<li data-phase="xy" data-state="failed" title="A wheel did not turn\. Press Continue Run All\."/);
+  });
+});
+test('a single check whose page was closed says it was interrupted',async()=>{
+  await cutAll('hub',async h=>{h.state.rows.rows.hub.issue='This check was interrupted before Torque saved a result. Reconnect and run it again.';h.reload();
+    assert.match(h.box.innerHTML,/stopped because it was interrupted\. Press Run again beside it/);
+  },{start:single('directions')});
+});
+test('a turn tuning that kept no power leaves nothing to carry on: the next press starts at the lowest power',async()=>{
+  const previous=globalThis.DeckLinks,imu=globalThis.DeckImuDriveCal;globalThis.DeckLinks=require('../ui/sim-links.js');
+  const {state,box}=droppingHost();state.records={directions:{axis:'Z',headingSign:1,imuFlipped:false,names:NAMES,signs:[1,-1,1,-1]}};
+  state.rows={at:new Date().toISOString(),options:{},rows:{turn:{state:'failed',run:{turnProgress:{v:1,key:'old-1',from:.95,tt:{id:1,at:.95,kept:null}}}}}};
+  const send=state.debug.send;let job=null;state.debug.send=line=>{send(line);if(/^U\ttune-auto\t/.test(line))job=+line.split('\t')[2];return true;};
+  const none=JSON.stringify({mode:'standard',least:.1,tolerance:2,kept:null,issue:'none',rounds:[{power:.75,ok:false,worst:9,over:9,seconds:1,rate:1,coast:1,slowFrom:80,brake:.001}]});
+  const hub=setInterval(()=>{if(job!==null)for(const f of state.listeners)f({tt:{id:job,fin:1,result:none}},{});},20);
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),validReusableCheck:id=>id==='directions',createRun:o=>({stop(){},go:async()=>{o.phase('turn');
+    const r=await o.tuneTurn({names:NAMES,powers:[-1,1,-1,1],axis:'Z',sign:1}).done;await o.onCheckComplete('turn',{status:'incomplete',turn:r});
+    return {ok:true,general:true,partial:true,checks:o.checks,checkResults:{turn:'incomplete'},turn:r};}})};
+  const pane=A.create({box,mode:'imu'});
+  try{pane.shown(true);await pane.start(single('turn'));await done(pane);
+    assert.equal('turnProgress' in state.rows.rows.turn.run,false,JSON.stringify(state.rows.rows.turn));
+    state.sent.length=0;job=null;await pane.start(single('turn'));await done(pane);
+    assert.equal(tunings(state.sent)[0],'tune-auto 0.75');
+  }finally{clearInterval(hub);pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;globalThis.DeckLinks=previous;}
+});
+test('after a check run alone, a Run All cut in the floor checks still continues without writing the settings again',async()=>{
+  const imu=globalThis.DeckImuDriveCal,made=[];let drop=true,state;
+  const h=droppingHost({robotConnected:()=>state?.connected!==false,checkReadiness:()=>({}),diagnostics:()=>({blocked:{},devices:[],localizer:[],tests:['imu-still','power']}),
+    runHardwareTest:async id=>{if(id==='power'&&drop){drop=false;state.connected=false;state.end({ended:'lost'});return {outcome:'aborted',lines:['Lost.']};}return {outcome:'completed',lines:['ok']};}});state=h.state;
+  state.records={directions:{axis:'Z',headingSign:1,imuFlipped:false,names:NAMES,signs:[1,-1,1,-1]}};
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),validReusableCheck:id=>id==='directions',createRun:o=>{made.push(o);return {stop(){},go:async()=>{const res={};
+    for(const c of o.checks){res[c]='completed';await o.onCheckComplete(c,{status:'completed'});}
+    return {ok:true,general:true,partial:true,checks:o.checks,checkResults:res};}};}};
+  const pane=A.create({box:h.box,mode:'imu'});
+  try{pane.shown(true);await pane.start({all:true,checks:CK,tests:['imu-still','power']});
+    state.connected=true;pane.refresh();await pane.start(single('encoder-speed'));await done(pane);
+    const n=made.length;state.press('carry');for(let i=0;i<500&&made.length===n;i++)await new Promise(r=>setTimeout(r,10));await done(pane);
+    const last=made.at(-1);assert.equal('carry' in last,false);assert.ok(last.checks.includes('encoder-speed')&&!last.checks.includes('turn')&&!last.checks.includes('wheel-map'),String(last.checks));
+    assert.equal(state.writes.length,0);assert.deepEqual(marks(state),[]);
+  }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+});
+
+// Run All with the floor tests, its chassis checks a stub that reports what is given.
+async function heldAfterContinue({turn,miss,cutAt}){
+  const imu=globalThis.DeckImuDriveCal,made=[],calls=[];let drop=true,state;
+  const h=droppingHost({robotConnected:()=>state?.connected!==false,checkReadiness:()=>({}),diagnostics:()=>({blocked:{},devices:[],localizer:[],tests:['imu-still','power','balance','turn-response']}),
+    runHardwareTest:async id=>{calls.push(id);if(id===cutAt&&drop){drop=false;state.connected=false;state.end({ended:'lost'});return {outcome:'aborted',lines:['Lost.']};}
+      return id===miss?{outcome:'missed',problem:'A motor did not answer.',lines:['x'],blocksDrive:true}:{outcome:'completed',lines:['ok']};}});state=h.state;
+  state.records={directions:{axis:'Z',headingSign:1,imuFlipped:false,names:NAMES,signs:[1,-1,1,-1]}};
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),validReusableCheck:id=>id==='directions',createRun:o=>{made.push(o);return {stop(){},go:async()=>{const res={};
+    for(const c of o.checks){o.phase({'imu-still':'checks','motor-encoder':'wheels','wheel-map':'corners',directions:'hub','sample-moves':'moves',turn:'turn','encoder-speed':'xy'}[c]);res[c]=c==='turn'&&turn?'incomplete':'completed';await o.onCheckComplete(c,{status:res[c],...(c==='turn'&&turn?{turn}:{})});}
+    if(!o.checks.includes('turn'))res.turn=o.carry?.results?.turn||'skipped';
+    return {ok:true,general:true,partial:true,checks:o.checks,checkResults:res,...(o.checks.includes('turn')&&turn?{turn}:{})};}};}};
+  const pane=A.create({box:h.box,mode:'imu'});
+  try{pane.shown(true);await pane.start({all:true,checks:CK,tests:['imu-still','power','balance','turn-response']});
+    calls.length=0;state.connected=true;pane.refresh();const n=made.length;state.press('carry');for(let i=0;i<500&&made.length===n;i++)await new Promise(r=>setTimeout(r,10));await done(pane);
+    return {calls,rows:state.rows.rows};
+  }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+}
+test('Continue Run All holds the moving tests the cut run held',async()=>{
+  const unsettled={best:{power:.9,slowFrom:35,brake:.004},relative:{turns:[{settled:false},{settled:false}]}};
+  const turn=await heldAfterContinue({turn:unsettled,cutAt:'imu-still'});
+  assert.deepEqual(turn.calls,['imu-still']);assert.equal(turn.rows['test:power'].state,'blocked');
+  const miss=await heldAfterContinue({miss:'power',cutAt:'balance'});
+  assert.deepEqual(miss.calls,[],String(miss.calls));assert.equal(miss.rows['test:balance'].state,'blocked');
+});
+test('a Run All that ran only what needs no movement offers no Continue over an older run',async()=>{
+  const imu=globalThis.DeckImuDriveCal,made=[];let state;
+  const h=droppingHost({robotConnected:()=>state?.connected!==false,checkReadiness:()=>({motion:'Set up four live mecanum drive motors in Setup → Configure.',hub:''}),diagnostics:()=>({blocked:{},devices:[],localizer:[],tests:[]})});state=h.state;
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>{made.push(o);return {stop(){},go:async()=>{o.phase('checks');state.connected=false;state.end({ended:'lost'});return {ok:false,general:true,partial:true,checks:o.checks,checkResults:{'imu-still':'failed'},text:'lost'};}};}};
+  const pane=A.create({box:h.box,mode:'imu'});
+  try{pane.shown(true);state.press('start');for(let i=0;i<500&&!made.length;i++)await new Promise(r=>setTimeout(r,10));await done(pane);
+    assert.equal(state.rows.rows.checks.dropped,'one');state.connected=true;pane.refresh();assert.equal(h.box.innerHTML.includes('data-fca-dropped'),false);
+  }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+});
+
 const kinds=commands=>commands.map(x=>x.split('\t').slice(0,2).join(' '));
 
 test('hub turn tuning keeps going past three minutes while it reports progress, and through a 1 s Wi-Fi gap',async t=>{

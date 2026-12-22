@@ -66,6 +66,8 @@ test('the Pedro handoff requires the FTC controller to acknowledge STOP', async 
   const early = start();
   early.stop('stopped', true);
   await assert.rejects(early.ended, /before the robot could confirm/);
+  // What the robot told a station that left at once is not heard by the next one as an answer to its own STOP.
+  sim.pending = [];
 
   const stopping = start();
   assert.ok(await until(() => sim.opState === 'running'));

@@ -258,6 +258,12 @@
     }
     [data-hardware-run-plan] .hardware-preview { position: static; flex: none; }
     .hardware-run-text { flex: 0 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: auto; scrollbar-width: none; }
+    /* A short pane (a school Chromebook's) leaves no room for words under the picture: they go beside it. */
+    @container (max-height: 26rem) {
+      [data-hardware-run-plan]:has(.hardware-run-text > :not([hidden])) { flex-direction: row; gap: var(--space-3); }
+      [data-hardware-run-plan]:has(.hardware-run-text > :not([hidden])) .hardware-preview { inline-size: 9rem; align-self: flex-start; }
+      .hardware-run-text { flex: 1; min-inline-size: 0; }
+    }
   }
   .hardware-run-still { position: relative; flex: none; inline-size: min(100%, 64dvh, max(9rem, calc(100cqh - 5rem))); aspect-ratio: 1; }
   #cal-imucal .button-row:has([data-fca="stop"]) { position: sticky; inset-block-start: 0; z-index: 1; background: var(--bg); }
@@ -277,6 +283,8 @@
   .hardware-run-layout:has(#cal-swerve:not([hidden])) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-4); align-items: start; padding: var(--space-3); background: var(--bg); }
   .swr-preview { position: sticky; inset-block-start: 0; padding-block: var(--space-2); background: var(--bg); }
   .swr-preview svg { display: block; inline-size: min(100%, 22rem, 60dvh); margin-inline: auto; }
+  /* In that short pane the modules' picture fits whole too. */
+  @container (max-height: 26rem) { .swr-preview svg { inline-size: min(100%, 100cqh - 3rem); } }
   .swr-frame { fill: none; stroke: var(--line-strong); stroke-width: 2; }
   .swr-front { fill: none; stroke: var(--muted); stroke-width: 2; }
   .swr-mod-ring { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; }

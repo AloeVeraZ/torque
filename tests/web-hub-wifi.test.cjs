@@ -13,6 +13,7 @@ function bundle(){
     globalName:'wifi',platform:'browser',target:'es2022',loader:{'.java':'text'},plugins:[wire]}).then(r=>r.outputFiles[0].text);
 }
 const SOURCE=fs.readFileSync(path.join(__dirname,'../src/onbot/TorqueWifi.java'),'utf8');
+const VERSION=Number(/static final int VERSION = (\d+)/.exec(SOURCE)[1]);
 const OLD=SOURCE.replace(/static final int VERSION = \d+/,'static final int VERSION = 0');
 const NAME='Pit & Lab + 50% = é网',PASS='made up+&=% 1',said=[];
 const STATE='/sdcard/FIRST/settings/torque/wifi.properties';
@@ -25,7 +26,7 @@ function hub({file=null,running=file!==null,moves=[],status={},opMode=false,stat
   lose=null,post=null,address=true,wrong='',note=null,full=false,idles=[],opFrom=0,listening=true,boot=0,
   link=true,linkFile=null,cutBuild=0,serial='H'}={}){
   const log=[],posts=[],calls=[],files={};let builds=0,walk=[],built=file!==null,linkBuilt=false,sessions=0;
-  let now={version:1,state:'own',step:'own',problem:'',gaveUp:'',name:null,trying:null,address:null,hotspot:true,ready:true,peer:false,opMode:false,seen:[],log:['start'],...status};
+  let now={version:VERSION,state:'own',step:'own',problem:'',gaveUp:'',name:null,trying:null,address:null,hotspot:true,ready:true,peer:false,opMode:false,seen:[],log:['start'],...status};
   const h={serial,log,posts,calls,files,file:()=>file,linkFile:()=>linkFile,linked:()=>link,note:()=>note,sessions:()=>sessions,cut:false,set:s=>{now={...now,...s};},down:n=>{boot=n;}};
   const cable=()=>{if(h.cut)throw gone();};
   const down=text=>Object.assign(Error(text),{code:'rc'});
@@ -62,8 +63,9 @@ function hub({file=null,running=file!==null,moves=[],status={},opMode=false,stat
   h.session=async task=>{cable();sessions++;const thrown=idles.shift();if(!app)throw down('The Robot Controller app isn\'t running on the Control Hub.');
     if(thrown)throw thrown;
     if(station)throw Error('Another Driver Station is connected to this robot. Disconnect it, then try again.');
-    const state={opModeState:'stopped',activeOpMode:'$Stop$Robot$',uiStateAt:0},runs=opMode||opFrom>0&&sessions>=opFrom;
-    return task({ds:{state,command(){Object.assign(state,{opModeState:runs?'running':'stopped',activeOpMode:runs?'TeamAuto':'$Stop$Robot$',uiStateAt:Date.now()});}},
+    // As a real Control Hub: it names its op mode as a station connects, and is never asked.
+    const runs=opMode||opFrom>0&&sessions>=opFrom,state={opModeState:runs?'running':'stopped',activeOpMode:runs?'TeamAuto':'$Stop$Robot$',uiStateAt:Date.now(),telemetry:{lines:[]}};
+    return task({ds:{state},
       until:async t=>{if(!t(state))throw Error('no answer');}});};
   h.push=async(p,bytes)=>{cable();calls.push({p,body:Buffer.from(bytes).toString()});files[p]=Buffer.from(bytes).toString();};
   const listed=()=>note===null?'':STATE+'\n';
@@ -97,7 +99,7 @@ const failed=problem=>[{step:'leave',hotspot:false},{step:'join'},{step:'back'},
 const SAVED={state:'on',step:'on',name:NAME,hotspot:false},FORGOT=[{step:'back'},{state:'own',step:'own',name:null,trying:null,hotspot:true}];
 
 wifiTest('the form',({checkForm,HUB_WIFI_VERSION})=>{
-  assert.equal(HUB_WIFI_VERSION,Number(/static final int VERSION = (\d+)/.exec(SOURCE)[1]));
+  assert.equal(HUB_WIFI_VERSION,VERSION);
   for(const [name,password,want] of [['','12345678','name-empty'],['a'.repeat(32),'12345678',''],['a'.repeat(33),'','name-long'],['é'.repeat(17),'','name-long'],['Lab','','needs-password'],
     ['Lab','1234567','password-length'],['Lab','é','password-length'],['Lab','a'.repeat(8),''],['Lab',' ~+&=%~ ',''],['Lab','a'.repeat(63),''],['Lab','a'.repeat(64),''],['Lab','F'.repeat(64),''],
     ['Lab','z'.repeat(64),'password-length'],['Lab','a'.repeat(65),'password-length'],['Lab','abcdefgé','bad-password'],['Lab','12345678\t','bad-password'],['Lab','pass🙂word','bad-password']])
@@ -381,6 +383,8 @@ wifiTest('a save that was cut short is still Torque’s: written over or removed
   const CUT=SOURCE.slice(0,4000);assert.ok(!/class TorqueWifi\b/.test(CUT));
   const h=hub({file:CUT,running:false,moves:[ON]});assert.equal((await joinWifi(h,NAME,PASS)).ok,true);assert.equal(h.file(),SOURCE);
   const g=hub({file:CUT,running:false});assert.equal((await forgetWifi(g)).ok,true);assert.equal(g.file(),null);
+  // Also beside a helper that still answers after its file was taken off and saved again only in part.
+  const on=hub({file:CUT,running:true,moves:[ON]});assert.equal((await joinWifi(on,NAME,PASS)).ok,true);assert.equal(on.file(),SOURCE);
   // Beside an older helper that answers, a build that fails takes the cut copy off rather than saving it back.
   const old=hub({file:CUT,status:{version:.5},buildOk:[false,true]});assert.equal((await joinWifi(old,NAME,PASS)).problem,'build');assert.equal(old.file(),null);
 });
@@ -397,21 +401,24 @@ wifiTest('a robot without the Wi-Fi link gets it first, and the join is asked af
   const at=find=>h.log.map((l,i)=>find(l)?i:-1).filter(i=>i>=0),restarts=at(l=>l.startsWith('shell am force-stop'));
   assert.equal(restarts.length,2);assert.equal(at(l=>l==='GET /java/build/start').length,2);
   assert.ok(at(l=>l==='POST /java/file/save')[0]<restarts[0]&&restarts[1]<at(l=>l==='POST /torque/wifi')[0]);
-  const has=hub({moves:[ON]});assert.equal((await joinWifi(has,NAME,PASS)).ok,true);assert.ok(!has.log.some(l=>/build\/start|TorqueLink/.test(l)));assert.equal(has.linkFile(),null);
+  const has=hub({moves:[ON]});assert.equal((await joinWifi(has,NAME,PASS)).ok,true);assert.ok(!has.calls.some(c=>/TorqueLink/.test(c.p)));assert.equal(has.log.filter(l=>l==='GET /java/build/start').length,1,'the helper’s own build only');
 });
 wifiTest('a link that stops half way is said, whatever the helper then does',async({joinWifi})=>{
   // An op mode starts while the link is built: it is on the robot, so "nothing was changed" would not be so.
   const used=hub({link:false,opFrom:2}),u=await joinWifi(used,NAME,PASS);
   assert.deepEqual([u.problem,u.linked,u.added,used.linkFile()===LINK,used.posts.length],['op-mode',true,undefined,true,0]);
   // The cable goes while it is built: said as that work, with the build that may be missing.
-  const cut=hub({link:false,cutBuild:1}),c=await joinWifi(cut,NAME,PASS);
+  const cut=hub({link:false,cutBuild:1,moves:[ON]}),c=await joinWifi(cut,NAME,PASS);
   assert.deepEqual([c.problem,c.phase,c.link,cut.posts.length],['cable','link','rebuild',0]);
   // Plugged in again the same press finishes it.
   cut.cut=false;assert.equal((await joinWifi(cut,NAME,PASS)).ok,true);assert.ok(cut.linked());
   // The link does not build: taken off, and the join goes on.
-  const no=hub({link:false,buildOk:[false,true,true],moves:[ON]}),n=await joinWifi(no,NAME,PASS);
+  const no=hub({serial:'NOBUILD',link:false,buildOk:[false,true,true],moves:[ON]}),n=await joinWifi(no,NAME,PASS);
   assert.deepEqual([n.ok,n.link,no.linkFile()],[true,undefined,null]);
+  // The link's file was there and never built, and an op mode starts while it is built: said as the link, though nothing was saved.
+  const there=hub({serial:'THERE',link:false,linkFile:LINK,opFrom:2}),t=await joinWifi(there,NAME,PASS);
+  assert.deepEqual([t.problem,t.linked],['op-mode',true]);
   // Neither does the team's code without it: a helper already there joins, and the answer still says so.
-  const broken=hub({link:false,file:SOURCE,buildOk:[false],moves:[ON]}),b=await joinWifi(broken,NAME,PASS);
+  const broken=hub({serial:'BROKEN',link:false,file:SOURCE,buildOk:[false],moves:[ON]}),b=await joinWifi(broken,NAME,PASS);
   assert.deepEqual([b.ok,b.link],[true,'broken']);
 });

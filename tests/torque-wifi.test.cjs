@@ -11,10 +11,17 @@ const source=process.env.TORQUE_WIFI_SOURCE||path.join(root,'src/onbot/TorqueWif
 const NET='org/firstinspires/ftc/robotcore/internal/network/',WIFI='android/net/wifi/',OP='com/qualcomm/robotcore/eventloop/opmode/';
 // Path: the class's text after its package line.
 const STUBS={
+  'android/content/Intent':`public class Intent { private final String action; public Intent(String action) { this.action = action; } public String getAction() { return action; }
+    private String extra; private int value; public Intent with(String name, int v) { extra = name; value = v; return this; } public int getIntExtra(String name, int or) { return name.equals(extra) ? value : or; } }`,
+  'android/content/IntentFilter':'public class IntentFilter { private final String action; public IntentFilter(String action) { this.action = action; } public String getAction() { return action; } }',
+  'android/content/BroadcastReceiver':'public abstract class BroadcastReceiver {}',
   'android/app/Activity':`public class Activity extends android.content.Context {
+    public void sendBroadcast(android.content.Intent i) { fake.World.broadcast(i.getAction()); }
+    public android.content.Intent registerReceiver(android.content.BroadcastReceiver none, android.content.IntentFilter f) {
+      return fake.World.noApNotice || !"android.net.wifi.WIFI_AP_STATE_CHANGED".equals(f.getAction()) ? null : new android.content.Intent(f.getAction()).with("wifi_state", fake.World.apState()); }
     public android.content.Context getApplicationContext() { return this; }
     public Object getSystemService(String name) { return "wifi".equals(name) ? fake.World.manager : null; } }`,
-  'android/content/Context':'public abstract class Context { public abstract Context getApplicationContext(); public abstract Object getSystemService(String name); }',
+  'android/content/Context':'public abstract class Context { public abstract Context getApplicationContext(); public abstract Object getSystemService(String name); public abstract void sendBroadcast(Intent intent); }',
   [WIFI+'ScanResult']:'public final class ScanResult { public String SSID, BSSID, capabilities; public int level, frequency; }',
   [WIFI+'SupplicantState']:'public enum SupplicantState { DISCONNECTED, INTERFACE_DISABLED, INACTIVE, SCANNING, AUTHENTICATING, ASSOCIATING, ASSOCIATED, FOUR_WAY_HANDSHAKE, GROUP_HANDSHAKE, COMPLETED, DORMANT, UNINITIALIZED, INVALID }',
   [WIFI+'WifiConfiguration']:'public class WifiConfiguration { public static class KeyMgmt { public static final int NONE = 0, WPA_PSK = 1; } public String SSID, preSharedKey; public int networkId = -1; public java.util.BitSet allowedKeyManagement = new java.util.BitSet(); }',
@@ -128,20 +135,50 @@ const SCENARIOS={
   'guard-takes-a-request':'the guard bringing the hotspot back lets a request in, and it runs next','handshake':'one lost handshake and then silence',
   'init-wait':'join and forget wait out a robot restart','dead-loop-op-mode':'an op mode named after the event loop died does not count',
   'home-waits-for-wifi-off':'the way home closes the link only once client Wi-Fi is off','forget-kept':'forget with a network Android will not give up says so','forget-save':'forget when the file cannot be written at the end',
-  'cut-join-written':'switched off during a first join, the Wi-Fi written down','cut-join-off':'switched off during a first join, just off the hotspot',
-  'cut-join-app-looking':'the app stops during a first join, about to look',
+  'cut-join-written':'switched off during a first join, the Wi-Fi written down','cut-join-off':'switched off during a first join, just off the hotspot: nothing left over',
+  'cut-join-app-looking':'the app stops during a first join, about to look: nothing left over',
   'cut-join-stored':'switched off during a first join, the network stored','cut-join-saved':'switched off during a first join, after Android wrote the network down','cut-join-link':'switched off during a first join, as the driving link opened',
   'cut-start-written':'switched off during a start, the try written down','cut-start-off':'switched off during a start, just off the hotspot','cut-start-joining':'switched off during a start, while joining',
   'cut-start-saved':'switched off during a start, joined','cut-start-link':'switched off during a start, as the driving link opened',
+  'start-ds-late':'a Driver Station that connects after the start looked at it keeps the robot',
+  'unknown-app-forget':'forget in an app whose network connection the helper cannot find says so and stays on the hotspot',
+  'no-join':'the handshake is never reached: said as no join','handshake-unfinished':'a handshake still going when the time is up',
+  'error-mid-join':'Android throws during a first join: the network and its password are taken out again',
+  'save-name-fails':'joined, but the name cannot be written down: back on the hotspot, nothing kept',
+  'cut-forget':'switched off during forget: the Wi-Fi is not joined again',
+  'hotspot-ask-lost':'the hotspot is asked for again when the first ask is lost',
+  'address-late-on-wifi':'the hotspot turned on by something else, its address late: the driving link still moves there',
+  'error-at-start':'an error at a start with nothing saved: the hotspot is still looked after',
+  'way-home-order':'the SDK’s own connection goes back only once client Wi-Fi is off',
+  'hotspot-during-look':'the hotspot turned on while the Wi-Fi is looked for: that is the reason said',
+  'refused-twice-any-kind':'a second refusal of another kind than the password also stops the tries',
+  'refused-then-absent':'a Wi-Fi that is not there ends a run of refusals','refused-then-joined':'joining ends a run of refusals',
+  'same-name-new-number':'the same Wi-Fi with a wrong password, stored under a new number: the old connection is still not taken for success',
+  'asks-while-on':'the app asking for its connection on a Wi-Fi does not bring the hotspot back',
+  'new-address-late':'a new address on the Wi-Fi that shows late: the driving link still opens there',
+  'start-op-mode-late':'an op mode that starts after the move looked for one keeps the robot',
+  'rename-fails':'the state file cannot take its name: nothing moves','bad-number':'a damaged number in the state file does not stop the helper',
+  'service-holds-other':'an app whose service holds another connection: nothing moves',
+  'leave-by-message':'a join asks the hub’s system to stop the hotspot, and it is still off well after',
+  'leave-ignored':'a hub system that does not know the message: the join says so, and the robot keeps its hotspot and driving link',
+  'leave-wifi-refused':'the hotspot stops and then Wi-Fi will not come on: home again',
+  'forget-leaves-by-message':'forget from the hotspot leaves it by the message too','home-wants-hotspot':'the way home asks for the hotspot, and the hub’s system wants it on again',
+  'taken-saved-name':'the saved name, now another app’s network, typed again: taken, and not also told as an older Wi-Fi',
+  'forget-error':'an error during forget: it does not say the Wi-Fi is gone',
+  'leave-no-notice':'a hub that never says the hotspot has stopped: the whole wait, then the join',
   'stand-ins':'the radio and the SDK stand-ins themselves keep the rules in World.java'
 };
 // Scenarios that show a bug the helper still has, and which one. They run, and are listed as to do instead of failing.
 const KNOWN={};
+// TORQUE_WIFI_ONLY=name,name runs those scenarios alone.
+const RUN=process.env.TORQUE_WIFI_ONLY?.split(',')||Object.keys(SCENARIOS);
 
 test('the Wi-Fi helper is marked as Torque’s and has no package',()=>{
   const text=fs.readFileSync(source,'utf8');
   assert.ok(text.startsWith('// Torque manages this file'));
   assert.doesNotMatch(text,/^\s*package\s/m);
+  // What no scenario sees, as they set their own times and folder and have no power cut with a disk's cache: the shipped values.
+  for(const kept of ['File("/sdcard/FIRST/settings/torque/wifi.properties")','startMs = 90000, graceMs = 15000, stopMs = 6000, switchMs = 15000, lookMs = 12000, joinMs = 35000, addressMs = 15000, backMs = 25000','againMs = 5000, lostMs = 30000, pauseMs = 250','out.getFD().sync();'])assert.ok(text.includes(kept),kept);
 });
 
 test('the Wi-Fi helper on a stand-in Control Hub',{timeout:420000},async t=>{
@@ -160,9 +197,9 @@ test('the Wi-Fi helper on a stand-in Control Hub',{timeout:420000},async t=>{
     execFileSync(bin('javac'),['-nowarn','-encoding','UTF-8','-proc:none','-classpath',out,'-d',out+'-old',old],{stdio:'pipe'});
     // A scenario that never ends fails alone: the others have said their line by then.
     let failed='';
-    const said=await new Promise(resolve=>execFile(bin('java'),['-cp',out,'Check',out,path.join(dir,'hub'),...Object.keys(SCENARIOS)],{encoding:'utf8',timeout:300000},(e,stdout,stderr)=>{failed=e?`${e.message}\n${stderr}`:'';resolve(stdout);}));
+    const said=await new Promise(resolve=>execFile(bin('java'),['-cp',out,'Check',out,path.join(dir,'hub'),...RUN],{encoding:'utf8',timeout:300000},(e,stdout,stderr)=>{failed=e?`${e.message}\n${stderr}`:'';resolve(stdout);}));
     const lines=Object.fromEntries(said.trim().split(/\r?\n/).map(l=>l.split('\t')).map(([name,...rest])=>[name,rest]));
-    for(const [name,title] of Object.entries(SCENARIOS))await t.test(`${name}: ${title}`,{todo:KNOWN[name]},()=>{
+    for(const [name,title] of RUN.map(n=>[n,SCENARIOS[n]]))await t.test(`${name}: ${title}`,{todo:KNOWN[name]},()=>{
       assert.equal(lines[name]?.[0]??`no answer ${failed}`,'ok');
       const status=JSON.parse(lines[name][1]);
       assert.deepEqual(Object.keys(status),['version','state','step','problem','gaveUp','name','trying','kept','address','hotspot','ready','peer','opMode','seen','log']);
