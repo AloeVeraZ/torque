@@ -36,8 +36,8 @@ function changed(){
   controlled=true;
   if(!update&&!updating)return;
   clearTimeout(takeover);
-  // A tab whose changes aren't saved (its save error shows, web/startup.js) keeps them until its student chooses too.
-  const unsaved=document.querySelector('#web-save-error')?.hidden===false;
+  // A tab whose changes aren't saved (web/startup.js marks its save error, closed or not) keeps them until its student chooses too.
+  const unsaved=!!document.querySelector('#web-save-error[data-unsaved]');
   if((window.TorqueTemporary||window.TorqueRobotBusy?.()||unsaved)&&!updating){stale=true;render();}
   else void reload();
 }

@@ -2,7 +2,7 @@
 // A robot is changed only on a press; opening the section tests the cable and reads. Wi-Fi names and the robot's own words reach the page
 // as text, never as markup, and the password goes from its field into joinWifi and nowhere else.
 import {checkForm,nearName,cableTest,readWifi,leftOnHub,starting,follow,joinWifi,againWifi,forgetWifi} from './hub-wifi.js';
-import {idle,whyNot} from './wifi-link.js';
+import {idle,whyNot,linkRefused} from './wifi-link.js';
 
 const SECTION='robot-wifi',ROBOTS='hub-wifi-robots';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -129,6 +129,13 @@ const BACK={
 const LINK={
   rebuild:'Torque’s Wi-Fi link did not finish building. If your op modes are missing, open OnBot Java and press Build.',
   broken:'OnBot Java on this robot does not build, even without Torque’s Wi-Fi link. Your op modes may be missing. Open OnBot Java and press Build to see the error.'
+};
+// Why the link did not go on this visit (linkRefused). Setup tries again once OnBot Java builds, the others only after a reload.
+const DOES_NOT_BUILD='The code in OnBot Java on this robot does not build. Fix it and press Build in OnBot Java, then open Setup and plug the cable in again.';
+const REFUSED={
+  theirs:'This robot’s OnBot Java has a file of yours called TorqueLink.java, so Torque didn’t add its Wi-Fi link. Rename that file and the class inside it in OnBot Java, then reload Torque and open Setup with the cable in.',
+  undone:'Torque couldn’t put its Wi-Fi link in this robot’s OnBot Java, so it put the robot’s code back as it was. Your op modes are as they were. Drive the robot with the cable in. To try the link again, reload Torque and open Setup with the cable in.',
+  broken:DOES_NOT_BUILD,'team-fails':DOES_NOT_BUILD
 };
 
 // env, from web/runtime.js: usb and wifi (its carriers' modules), cable(task,serial,press) runs a short task on the hub on the cable,
@@ -277,7 +284,8 @@ export function setupHubWifi(env){
     }
     line.textContent='This computer reaches the robot over Wi-Fi.';
     // Drive needs Torque's other file on the robot, which Setup puts there over the cable (web/wifi-link.js).
-    if(!p.helper){if(may())tell('Torque’s Wi-Fi link isn’t on this robot yet, so Drive can’t connect over Wi-Fi. Keep the cable in and open Setup once, and Torque puts it on. The Robot Controller app restarts then, so the robot may stay on its own Wi-Fi. Come back here and press Join now.');}
+    const refused=REFUSED[linkRefused(serial)];
+    if(!p.helper){if(may())tell(refused?`Drive can’t connect to this robot over Wi-Fi yet. ${refused}`:'Torque’s Wi-Fi link isn’t on this robot yet, so Drive can’t connect over Wi-Fi. Keep the cable in and open Setup once, and Torque puts it on. The Robot Controller app restarts then, so the robot may stay on its own Wi-Fi. Come back here and press Join now.');}
     else if(own())say(owed?'bad':'',owed);
   }
   // Its driving link can open a moment after it has joined: read again until it says it is ready.

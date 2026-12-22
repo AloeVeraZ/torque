@@ -63,7 +63,10 @@ fs.mkdirSync(results,{recursive:true});
       await page.keyboard.press('Control+Shift+z');await until('redo',async()=>(await route()).alliance==='blue');await page.keyboard.press('Control+z');await until('undo again',async()=>(await route()).alliance==='red');await planned();
       // A clone has a Driver Station name of its own, and the pop-up refuses the first route's.
       await click('#export-tab');await click('#export-auto-tab-send');await click('[data-at=rename]');await page.fill('#at-name-input','My auto');await click('[data-at-go]');await until('named',async()=>(await route()).autoName==='My auto');
-      await click('#simulate-tab');await click('#sim-active-path>button');await click('[data-path-act=clone]');await page.getByLabel('Route name',{exact:true}).press('Enter');await until('no clone',async()=>(await route()).name==='Left side copy');assert.equal((await route()).autoName,undefined);await planned();
+      // Renaming the route keeps the file that name is in, or the robot would list "My auto" twice.
+      await click('#simulate-tab');const cls=(await route()).className,rename=async to=>{await click('#sim-active-path>button');await click('[data-path-act=rename]');await page.getByLabel('Route name',{exact:true}).fill(to);await page.keyboard.press('Enter');await until('not renamed',async()=>(await route()).name===to);};
+      await rename('Left start');assert.equal((await route()).className,cls);await rename('Left side');
+      await click('#sim-active-path>button');await click('[data-path-act=clone]');await page.getByLabel('Route name',{exact:true}).press('Enter');await until('no clone',async()=>(await route()).name==='Left side copy');assert.equal((await route()).autoName,undefined);await planned();
       await click('#export-tab');await click('[data-at=rename]');await page.fill('#at-name-input','My auto');await click('[data-at-go]');assert.match(await page.locator('#at-name-input').evaluate(i=>i.validationMessage),/“Left side” already has this name/);
       await page.locator('dialog.at-name[open] button[value=no]').click();await page.locator('dialog.at-name').waitFor({state:'hidden'});assert.equal((await route()).autoName,undefined);
       await click('#export-tab-teleop');await click('[data-rt-view=send]');await click('[data-rt=rename]');await page.fill('#rt-name-input','My auto');await click('[data-rt-go]');
@@ -78,6 +81,10 @@ fs.mkdirSync(results,{recursive:true});
       const [a,b]=[await at(60,100),await at(75,115)];await page.mouse.move(...a);await page.mouse.down();await page.mouse.move(...b,{steps:4});await page.mouse.up();await until('no obstacle',async()=>(await route()).zones.length===1);
       await click('#sim-tab-field');answer=false;await page.selectOption('#sim-field','biobuzz');assert.match(asked,/obstacle you drew on this route will be removed/);assert.equal(await page.inputValue('#sim-field'),'empty');assert.equal((await route()).zones.length,1);
       answer=true;await page.selectOption('#sim-field','biobuzz');await until('biobuzz',async()=>(await route()).field==='biobuzz');assert.equal((await route()).name,'Left side copy');
+      // So does a size the student set, with no obstacle drawn.
+      await page.selectOption('#sim-field','empty');await until('empty again',async()=>(await route()).field==='empty');await page.fill('#sim-field-height','180');await page.locator('#sim-field-height').press('Tab');await until('no size',async()=>(await route()).height===180);
+      answer=false;await page.selectOption('#sim-field','biobuzz');assert.match(asked,/BIOBUZZ\? It has a size of its own, so the size you set \(144 × 180 in\) will be removed\.$/);assert.equal((await route()).height,180);
+      answer=true;await page.selectOption('#sim-field','biobuzz');await until('biobuzz again',async()=>(await route()).field==='biobuzz');
       // TeleOp with no controller says what to press, and the message goes once there is one.
       await click('#sim-tab-run');await click('[data-practice=teleop]');await click('#sim-run');await says('#sim-run-status',/^Nothing is set up as Controller 1/);await says('#sim-practice-phase',/Press Set up input at the top/);
       await shot('teleop-no-controller');await page.evaluate(()=>window.deck.controllerSource('keyboard',1));await says('#sim-run-status',/^TeleOp practice started/);await click('#sim-stop');await page.evaluate(()=>window.deck.controllerSource('controller',1));

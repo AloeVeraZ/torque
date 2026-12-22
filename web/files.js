@@ -555,7 +555,8 @@
       try{return await simFile(action,data);}
       catch(error){
         // Calibrate writes checkpoints by itself while the robot moves, and a dialog would cover Stop. Its own notice says what failed.
-        if(action!=='project-checkpoint')window.TorqueAccessHelp?.(error);
+        if(action==='project-checkpoint')throw Object.assign(Error(window.TorquePlainError?.(error,error.message)??error.message),{name:error.name});
+        window.TorqueAccessHelp?.(error);
         throw error;
       }
     },

@@ -40,6 +40,22 @@ function modelNames(project){
   }
   return names;
 }
+// Where a student is in a robot, not what the robot is: the open Setup step, list entry, path and view, and what opening a page marks.
+const LOOKS=Object.fromEntries(['setupStep','setupFocus','setupDone','controllerSet','garageTile','railFolded','view','link','active'].map(k=>[k,undefined]));
+// Opening a page makes empty places for measurements, and an empty one holds none.
+const filled=v=>{
+  if(!record(v))return v;
+  const kept=Object.entries(v).map(([k,x])=>[k,filled(x)]).filter(([,x])=>x!==undefined);
+  return kept.length?Object.fromEntries(kept):undefined;
+};
+// A layout's route is planned from its pins and planned again when it is missing: opening Simulate stores one, and no work is lost with it.
+const bare=p=>p?.setups?.length?p.setups.map(s=>({...s,data:{...s.data,...LOOKS,calibration:filled(s.data.calibration),
+  layouts:s.data.layouts?.map(l=>({...l,route:undefined}))}})):p;
+const essence=text=>{const d=JSON.parse(text);return JSON.stringify(d.torqueFolder?{...d,project:bare(d.project),robotFolders:0}:bare(d));};
+// Whether two saved projects, or two Torque.json files, hold the same robots: a tab that only looked around changed nothing.
+export function sameRobots(a,b){
+  try{return essence(a)===essence(b);}catch{return false;}
+}
 function unpack(text){
   let data;
   try{data=JSON.parse(text);}catch{throw error();}
@@ -261,7 +277,7 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
     if(!recovery&&new Blob([text]).size>MAX)throw Error('Torque.json exceeds 32 MiB. Save a separate project file.');
     return text;
   }
-  let changed=0,saved=0,running,failed,prior;
+  let changed=0,saved=0,tried=0,running,failed,prior;
   function report(){onState({name:dir.name,dirty:changed!==saved,error:failed});}
   async function verify(){
     const current=await optional(dir,FILE);
@@ -273,14 +289,25 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
   function flush(){
     if(running)return running;
     if(changed===saved)return Promise.resolve();
-    failed=null;report();
+    // A robot's file changed outside Torque stays said while the other robots go on being saved.
+    if(!failed?.outside)failed=null;
+    report();
     running=withLock(async()=>{
       while(changed!==saved){
-        const revision=changed;
+        const revision=tried=changed;
         let next=snapshot();
         const parsed=unpack(next);
         await validateAssets(dir,parsed.values,parsed.kit,checked);
-        await verify();
+        try{await verify();}
+        catch(e){
+          if(e.name!=='TorqueFolderChanged'||prior||!await handle.isSameEntry(await optional(dir,FILE)))throw e;
+          const now=await textOf(handle);
+          // Another tab only looked around (the Setup step it opened): go on from what it wrote.
+          if(sameRobots(now,expected)){folders=unpack(now).folders;expected=now;copies.adopt(folders);next=snapshot();}
+          // This tab only looked around: the other tab's change stays, and there is nothing here to lose.
+          else if(sameRobots(next,expected)){saved=revision;continue;}
+          else throw e;
+        }
         const doc=JSON.parse(next);
         const plan=await copies.plan(doc,verify);
         next=JSON.stringify({...doc,robotFolders:plan.entries},null,2);
@@ -292,17 +319,18 @@ export async function openFolder(dir,{create=false,seed,asset,onState=()=>{}}={}
           expected=next;prior=null;folders=plan.entries;
           await plan.finish();
         }
-        saved=revision;
+        if(!plan.held)saved=revision;
+        else if(changed===revision)throw plan.held;
       }
-    }).catch(e=>{failed=e;throw e;}).finally(()=>{
+    }).then(()=>{failed=null;},e=>{failed=e;throw e;}).finally(()=>{
       running=null;report();
-      if(!failed&&changed!==saved)void flush().catch(()=>{});
+      if(failed?failed.outside&&changed!==tried:changed!==saved)void flush().catch(()=>{});
     });
     return running;
   }
   function edited(){
     changed++;
-    if(!failed)void flush().catch(()=>{});
+    if(!failed||failed.outside)void flush().catch(()=>{});
     else report();
   }
   let firstProject=true;

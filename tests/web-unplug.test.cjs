@@ -122,6 +122,13 @@ test('The carried station that lost its Wi-Fi gives way to its own cable, once t
   w.hubs=[{serial:'HUB1'}];const at=w.at;w.at={id:'wifi:10.0.0.5'};await w.out.lost(9000);assert.deepEqual(w.backs,[],'another robot was opened');
   w.at=at;await Promise.all([w.out.lost(3000),w.out.lost(3000)]);await w.out.lost(9000);assert.deepEqual(w.backs,['HUB1'],'once');
 });
+test('Another robot at the address every Control Hub shares never gives way to the cable of the one carried there before',async()=>{
+  const AT={kind:'wifi',id:'wifi:192.168.43.1'},B={...INFO,networkName:'5678-RC',passphrase:'password2'};
+  for(const [what,then,backs] of [['the same robot, heard again',w=>w.out.learn(AT,INFO),['HUB1']],['one that did not say who it is',w=>w.out.learn(AT,null),['HUB1']],
+    ['another one answers the same station',w=>w.out.learn(AT,B),[]],['closed, and another opened before it said its name',w=>w.out.forget(),[]]]){
+    const w=world();await w.out.left();assert.equal(w.at.id,AT.id);then(w);w.robots={};w.hubs=[{serial:'HUB1'}];await w.out.lost(3100);assert.deepEqual(w.backs,backs,what);
+  }
+});
 test('A cable that can’t take over yet is tried again, and why is said once a loss',async()=>{
   const w=world();await w.out.left();w.hubs=[{serial:'HUB1'}];
   w.fail={times:2,why:'The hub is not up yet.'};await w.out.lost(9000);await w.out.lost(11000);assert.deepEqual(w.toasts,['The hub is not up yet.']);

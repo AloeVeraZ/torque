@@ -125,7 +125,8 @@ export async function send(c,files,{keep=[],remove=[],retired=[],onProgress=()=>
   const backups=[],put=[],kept=[],cleared=[],uncleared=[],names=()=>put.map(p=>base(p.file));
   const was=await webReady(client);
   const sums=file=>{const list=sent.read()?.[file];return Array.isArray(list)?list:[];};
-  const mayReplace=(file,theirs,text)=>!sent||theirs===null||keep.includes(file)||[textSum(text),...sums(file),replace?.[file]].includes(textSum(theirs));
+  // The start of what is sent is Torque's own save, cut off (as putBack takes it): nothing in it is lost.
+  const mayReplace=(file,theirs,text)=>!sent||theirs===null||keep.includes(file)||lf(text).startsWith(lf(theirs).trimEnd())||[textSum(text),...sums(file),replace?.[file]].includes(textSum(theirs));
   if(sent){const changed=[];
     for(const [file,text] of entries){const theirs=await client.read(file);if(!mayReplace(file,theirs,text))changed.push({file,text:theirs,sum:textSum(theirs)});}
     if(changed.length)return {built:false,written:[],kept,backups,changed};}

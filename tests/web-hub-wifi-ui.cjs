@@ -331,7 +331,23 @@ function hub(){
     // A link whose build leaves OnBot Java broken is still said when the robot has joined, with what else is said.
     Object.assign(h,{file:HELPER,running:true,mute:false,note:false,linked:false,linkFile:null,breaks:true});h.set({...OWN,problem:''});
     await page.reload();await page.click('#web-continue-work');await sees('#hub-wifi-form');noLink=true;h.moves.push(on('10.0.0.10'));await join();
-    await says('open Setup once');await says('OnBot Java on this robot does not build, even without Torque’s Wi-Fi link. Your op modes may be missing.');assert.ok(await red());
+    // Setup would not try the link again this visit, so it is not said to.
+    const setupOnce=()=>page.evaluate(()=>document.querySelector('#hub-wifi-said').textContent.includes('open Setup once'));
+    await says('Fix it and press Build in OnBot Java, then open Setup and plug the cable in again.');await says('OnBot Java on this robot does not build, even without Torque’s Wi-Fi link. Your op modes may be missing.');assert.ok(await red());assert.equal(await setupOnce(),false);
+
+    // The same for a TorqueLink.java that is the team's own: it stays as it is, and the page says what to rename.
+    Object.assign(h,{linkFile:'public class TorqueLink {}',breaks:false,failed:false});h.set({...OWN,problem:''});
+    await page.reload();await page.click('#web-continue-work');await sees('#hub-wifi-form');h.moves.push(on('10.0.0.10'));await join();
+    await says('has a file of yours called TorqueLink.java');assert.equal(await setupOnce(),false);assert.equal(h.linkFile,'public class TorqueLink {}');
+    // Opened again, when the link is no longer tried, it still says the same.
+    await page.click('[data-settings-section=robots]');await page.click('[data-settings-section=robot-wifi]');await until('reach','This computer reaches the robot');
+    await says('has a file of yours called TorqueLink.java');assert.equal(await setupOnce(),false);
+
+    // Code that does not build stops the join. Fixed and built, the same press puts the link on too, without a reload.
+    Object.assign(h,{file:null,running:false,linkFile:null,failed:true});h.set({...OWN,problem:''});
+    await page.reload();await page.click('#web-continue-work');await sees('#hub-wifi-form');await join();await says('doesn’t build');assert.equal(h.linkFile,null);
+    h.failed=noLink=false;h.moves.push(on('10.0.0.10'));await join();await until('reach','This computer reaches the robot');
+    assert.ok(h.linkFile);await hidden('#hub-wifi-notice');
 
     // The password went into the join requests and nowhere else.
     assert.ok(h.posts.filter(b=>b.startsWith('do=join&')).length>=6&&h.posts.every(b=>b.startsWith('do=join&')===b.includes(PASS))&&!h.shells.join('\n').includes(PASS));

@@ -446,8 +446,9 @@
     function frame(f,v){
       if(finite(f?.t)){
         if(f.t===lastFrameTime)return;
-        // A frame a little older than the last came late: skip it. Time far back is a new Torque Debug session.
-        if(lastFrameTime!==null&&f.t<lastFrameTime){if(lastFrameTime-f.t<1000)return;stop('Torque Debug restarted on the robot. Run the check again.');}
+        // A frame a little older than the last came late: skip it. Time far back is a new Torque Debug session: turn tuning
+        // carries on by itself after a drop (tuneOnHub), every other check stops.
+        if(lastFrameTime!==null&&f.t<lastFrameTime){if(lastFrameTime-f.t<1000)return;if(!turning)stop('Torque Debug restarted on the robot. Run the check again.');}
         lastFrameTime=f.t;
       }
       // A cut as a pulse ended can be heard only after its X, for a frame or two. One that was there from the start is not this run's.
@@ -1430,16 +1431,18 @@
     const sendPowers=()=>{if(!armed||stopPressed)return false;for(const n of names)link.send(`M\t${n}\t${Math.max(-LIMITS.leftTurnMax,Math.min(LIMITS.leftTurnMax,o.powers[n]*P)).toFixed(3)}`);return true;};
     const sendStop=()=>{armed=false;link.send('X');};
     const ctl={stop(){stopPressed=true;sendStop();}};o.control?.(ctl);
-    const on=await (o.motorsOn?o.motorsOn(names):motorsOn(names,o.labels,o.host));if(!on.ok)return {ok:false,text:on.text};
+    // Asked in every wait here, not only while it turns: what comes after this run moves the robot too.
+    const left=()=>stopPressed?'Stopped.':o.away?.()?'Stopped: Torque was hidden or Calibrate was left. Keep Calibrate visible and run the check again.':null,still=()=>!left();
+    const on=await (o.motorsOn?o.motorsOn(names,still):motorsOn(names,o.labels,o.host,still)),gone=left();if(gone||!on.ok)return {ok:false,stopped:stopPressed,text:gone||on.text};
     const off=o.listen((f,v)=>samples.push({t:finite(f?.t)?f.t:clock.now()*1000,v:v||{}}));
     try{await clock.wait(400);// still first, so the turn is measured from rest
       if(!samples.length)return {ok:false,text:'Torque Debug sends no readings, so Torque cannot watch the turn.'};
       const s0=clock.now();armed=true;let stopped=null;
-      try{while(clock.now()-s0<capS){if(stopPressed){stopped='Stopped.';break;}if(o.away?.()){stopped='Stopped: Torque was hidden or Calibrate was left. Keep Calibrate visible and run the check again.';break;}if(!link.running()){stopped='Stopped: the link to Torque Debug dropped.';break;}
+      try{while(clock.now()-s0<capS){if(stopped=left())break;if(!link.running()){stopped='Stopped: the link to Torque Debug dropped.';break;}
           if(stopped=o.cut?.()||null)break;const m=o.measure(samples);if(m.turned>=turnDeg)break;if(m.turned>LIMITS.awayDeg){stopped='Stopped: the robot turned too far.';break;}
           if(!sendPowers()){stopped='Stopped.';break;}await clock.wait(LIMITS.tickMs);}}
       finally{sendStop();}
-      if(!stopped){await clock.wait(700);stopped=o.cut?.()||null;}
+      if(!stopped){await clock.wait(700);stopped=o.cut?.()||left();}
       if(stopped)return {ok:false,stopped:stopPressed,text:stopped};
       return {ok:true,rec:o.measure(samples)};}
     finally{off?.();sendStop();}}

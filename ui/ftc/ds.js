@@ -61,7 +61,10 @@ function render(){
   for(const id of ['#auto-list','#teleop-list','#opmode-name','#main-action'])$(id).dataset.disabledReason=unlinked;
   const go=$('#main-action'),state=s.opModeState,kind=state==='running'?'stop':state==='init'?'start':'init';
   go.className=`go ${kind}${s.pendingAction?' waiting':''}`;$('#main-label').textContent='INIT';go.setAttribute('aria-label',kind.toUpperCase());
-  go.disabled=!connected||(kind==='init'&&!m);$('#abort').hidden=state!=='init'||!connected;for(const b of boxStops)b.hidden=!connected||!busy;
+  go.disabled=!connected||(kind==='init'&&!m);
+  // Resting after an op mode ended (mainAction): greyed, but not disabled, since it has to hear the presses that lengthen the rest.
+  const resting=!go.disabled&&kind!=='stop'&&Date.now()<restUntil;go.setAttribute('aria-disabled',String(resting));if(resting)go.dataset.disabledReason=`Wait one second, then press ${kind.toUpperCase()}.`;
+  $('#abort').hidden=state!=='init'||!connected;for(const b of boxStops)b.hidden=!connected||!busy;
   const counting=countdown!==null,timer=$('#timer');timer.className='stopwatch'+(counting?' counting':timerOn?'':' off');
   $('#timer-text').textContent=counting?String(Math.max(0,Math.ceil((timerEnd-Date.now())/1000))):'';
   $('#timer-switch').checked=timerOn;$('#timer-switch').disabled=state==='running';
@@ -198,22 +201,24 @@ function openPicker(flavor){
   $('#picker-title').textContent=flavor==='AUTONOMOUS'?'Autonomous':'TeleOp';$('#picker-list').replaceChildren(...items);$('#picker').hidden=false;menusChanged();$('#picker-list button')?.focus();
 }
 function closePicker(){$('#picker').hidden=true;menusChanged();}
-// How an op mode gets picked: an autonomous has its 30 s stop on, whoever picked it.
-function choose(m){selected=m;timerOn=m.flavor==='AUTONOMOUS'&&prefs.autoTimer;}
-// INIT, START and STOP are one button, so for a second after an op mode ends, and half a second after each press ignored for that,
-// a press is taken as one more STOP and starts nothing. Never a STOP: that is always sent.
-let restUntil=0,wasOp='stopped';
-function noteEnd(s){const now=s.opModeState;if(wasOp==='running'&&now!=='running'||wasOp==='init'&&now==='stopped')restUntil=Date.now()+1000;wasOp=now;}
+// How an op mode gets picked: an autonomous has its 30 s stop on, whoever picked it. Its INIT is never held back.
+function choose(m){selected=m;timerOn=m.flavor==='AUTONOMOUS'&&prefs.autoTimer;restUntil=0;}
+// INIT, START and STOP are one button, so after an op mode ends, INIT and START wait for one full second without a press on it: until
+// then a press is taken as one more STOP, starts nothing and begins that second again. Never a STOP: that is always sent.
+let restUntil=0,restTimer=0,wasOp='stopped';
+// The button hears no presses while the link is down, so a rest that is on then lasts until the robot is back and begins again there.
+function restGo(){restUntil=session.state.connection==='connected'?Date.now()+1000:Infinity;clearTimeout(restTimer);restTimer=setTimeout(queueRender,1010);}
+function noteEnd(s){const now=s.opModeState;if(wasOp==='running'&&now!=='running'||wasOp==='init'&&now==='stopped')restGo();wasOp=now;}
 function mainAction(){
   const s=session.state;
   if(s.opModeState==='running')stop();
-  else if(Date.now()<restUntil)restUntil=Math.max(restUntil,Date.now()+500);
+  else if(Date.now()<restUntil)restGo();
   else if(s.opModeState==='init'){torqueStopped=false;session.startOpMode(s.activeOpMode);}else if(selected){torqueStopped=false;session.initOpMode(selected.name);}
   queueRender();
 }
 function stop(){stopCountdown();stopLost=0;session.stopOpMode();queueRender();}
 // An op mode in init or running, or a command for one on its way: what Space and STOP end.
-const opActive=()=>!!session&&(session.state.opModeState!=='stopped'||!!session.state.pendingAction);
+const opActive=()=>!!session&&(session.state.opModeState!=='stopped'||!!session.state.pendingAction||!!session.state.asked);
 // The robot never took a STOP: said, and for as long as it shows, the link's own toasts do not take its place (stopLost), nor does
 // a restart it never took either (stopSaid).
 let stopLost=0,stopSaid=0;
@@ -495,14 +500,14 @@ async function boot(){
   session.on('speech',s=>{try{const u=new SpeechSynthesisUtterance(s.text);if(s.languageCode)u.lang=s.languageCode+(s.countryCode?'-'+s.countryCode:'');speechSynthesis.speak(u);}catch{}});
   session.on('frame',showFrame);
   session.on('about',a=>{const n=networkName(a);if(n&&n!==robotNetwork){robotNetwork=n;$('#ds-name').textContent=dsName();queueRender();}if(aboutQuiet||!$('#ds-dialog').open||$('#dialog-title').textContent!=='About'){aboutQuiet=false;return;}showDialog('About',`Robot: ${info.name}\nAddress: ${info.host}\nRobot Controller app: ${a.appVersion||'—'}\nSDK library: ${a.libVersion||'—'}\nRobocol: ${a.networkProtocolVersion||session.identity.version}\nBuilt: ${a.buildTime||'—'}\nOperating system: ${a.osVersion||'—'}\nNetwork: ${a.networkConnectionInfo||'—'}`);});
-  session.on('connected',()=>{host.connected?.();aboutQuiet=true;session.requestAbout();});
+  session.on('connected',()=>{if(restUntil===Infinity)restGo();host.connected?.();aboutQuiet=true;session.requestAbout();});
   session.on('command-failed',c=>{if(c.name==='CMD_INIT_OP_MODE'&&c.extra===STOP)stopFailed();else restartFailed(c);});
-  session.on('disconnected',()=>{stopCountdown();if(Date.now()>=stopLost)toast('Robot connection lost. Searching…');});
+  session.on('disconnected',()=>{if(Date.now()<restUntil)restGo();stopCountdown();if(Date.now()>=stopLost)toast('Robot connection lost. Searching…');});
   // Space pressed in Torque's page around this one (web/station.js) is this same STOP.
   window.deckStop=stop;
   window.deckShutdown=()=>{torqueStopped=true;session.shutdown();return true;};window.addEventListener('pagehide',()=>{torqueStopped=true;session.shutdown();});
   // An op mode in init or running on a connected robot: the app moves this robot to the USB cable only when it is not.
-  window.deckBusy=()=>session.state.connection==='connected'&&(!!session.state.pendingAction||session.state.opModeState!=='stopped');
+  window.deckBusy=()=>session.state.connection==='connected'&&opActive();
   window.addEventListener('blur',pollGamepads);window.addEventListener('focus',pollGamepads);
   session.start();render();setInterval(pollGamepads,20);
 }

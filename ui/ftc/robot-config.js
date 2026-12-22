@@ -57,11 +57,13 @@
   // Name words, so leftFront, left_front_drive, frontLeftMotor and LF all read as front + left.
   const ABBREVIATIONS={lf:['left','front'],fl:['front','left'],rf:['right','front'],fr:['front','right'],lb:['left','back'],bl:['back','left'],rb:['right','back'],br:['back','right'],lr:['left','back'],rl:['back','left'],rr:['right','back']};
   const SAME={rear:'back',flywheel:'shooter',launcher:'shooter',outtake:'shooter',collector:'intake',roller:'intake',feeder:'indexer',transfer:'indexer',pusher:'indexer',kicker:'indexer',gate:'indexer',turntable:'turret',odo:'pinpoint',otos:'otos',imu:'imu'};
-  const FILLER=new Set(['motor','drive','wheel','servo','m','the','dc','cr','ex','device']);
+  const FILLER=new Set(['motor','mtr','drive','wheel','servo','m','the','dc','cr','ex','device']);
+  // A corner run together with its motor, all in one case: "flmotor", "motorfl", "BRDRIVE". Only as a whole word.
+  const JOINED=/(?<![a-z])(?:([fb][lr]|[lr][fb]|[lr]r|rl)(?:motor|mtr|drive|wheel)+|(?:motor|mtr|drive|wheel)+([fb][lr]|[lr][fb]|[lr]r|rl))(?![a-z])/gi;
   function tokens(name){
     // Words run together all in one case ("frontleft", "backrightmotor") come apart at the direction words teams use, and
     // capitals before a word ("FLMotor") are a word of their own.
-    const words=String(name||'').replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g,(_,a,b,c,d)=>(a||c)+' '+(b||d)).toLowerCase().replace(/(front|back|rear|left|right|top|bottom|upper|lower)(?=[a-z])/g,'$1 ').split(/[^a-z0-9]+|(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])/).filter(Boolean);
+    const words=String(name||'').replace(JOINED,(_,a,b)=>` ${a||b} `).replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g,(_,a,b,c,d)=>(a||c)+' '+(b||d)).toLowerCase().replace(/(front|back|rear|left|right|top|bottom|upper|lower)(?=[a-z])/g,'$1 ').split(/[^a-z0-9]+|(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])/).filter(Boolean);
     return [...new Set(words.flatMap(w=>ABBREVIATIONS[w]||[SAME[w]||w]).filter(w=>!FILLER.has(w)))].sort();
   }
   const likeness=(a,b)=>{if(a===b)return 3;if(a.toLowerCase()===b.toLowerCase())return 2;const x=tokens(a),y=tokens(b);return x.length&&x.length===y.length&&x.every((w,i)=>w===y[i])?1:0;};

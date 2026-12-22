@@ -231,6 +231,10 @@
       mmAskPaint(name);});
     host.addEventListener('input',e=>{const el=e.target;if(el.dataset?.mmPower===undefined)return;const v=Math.min(85,Math.max(5,Math.round(+el.value/5)*5));mmPower.set(el.dataset.mmPower,v);const o=host.querySelector(`[data-mm-power-out="${CSS.escape(el.dataset.mmPower)}"]`);if(o)o.textContent=`${v} %`;});
     function rows(){try{return W().state(project()).rows;}catch{return [];}}
+    // The port each hub's servo power is kept on with (TorqueDebug.java keepServoPower): empty as far as the configuration knows,
+    // so every page that moves a servo says it first (servoNote: '' until the robot has said which port).
+    const keptPorts=m=>(m?.railPorts||[]).map(x=>{const [at,port]=String(x).split(':'),on=`servo port ${port} on ${+at===173?'the Control Hub':`Expansion Hub ${at}`}`;return `<p class="cal-debug-warn" data-kept-port>When you move or let go of a servo here, Torque also sends ${esc(on)} a pulse for the middle position, so an Axon’s own encoder keeps reading. The robot’s configuration has nothing on that port. If a servo is plugged in there, unplug it or add it in Setup → Configure first.</p>`;}).join('');
+    const servoNote=()=>keptPorts(currentSession()?manifest:null);
     // One device's box for Setup → Configure, under its port: '' until Torque Debug sends readings, or when the robot's
     // configuration has nothing by that name. tag: its type in the configuration, for the words. Painted and driven as here.
     function portHtml(name,tag){const m=currentSession()&&flowing?manifest:null;if(!m||!name)return '';const {live,tile,onBus}=tiles(m,{read:[{name,tag}],bare:true});
@@ -276,9 +280,7 @@
       const otherI2c=(m.i2c||[]).filter(d=>!used.has(`i2c:${d.n}`));
       if(other.length||otherI2c.length)cards.push(`<section class="cal-hub"><h3>On the robot</h3>${other.length?`<div class="cal-ports">${other.map(([f,n])=>tile(f,n,'')).join('')}</div>`:''}${otherI2c.length?`<div class="cal-port-group"><h4>I2C</h4><div class="cal-buses">${otherI2c.map(d=>`<div class="cal-port cal-bus"><div class="cal-port-head"><span class="cal-port-who"><b>${d.b===undefined?'I2C':`Bus ${d.b}`}</b></span></div>${onBus(d.n,'')}</div>`).join('')}</div></div>`:''}</section>`);
       // Live, but neither the read configuration nor the robot names a device: a sentence, not an empty page.
-      // The port each hub's servo power is kept on with (TorqueDebug.java keepServoPower): empty as far as the configuration knows, so it is said before a servo is moved.
-      const kept=(m.railPorts||[]).map(x=>{const [at,port]=String(x).split(':'),on=`servo port ${port} on ${+at===173?'the Control Hub':`Expansion Hub ${at}`}`;return `<p class="cal-debug-warn" data-kept-port>When you move or let go of a servo here, Torque also sends ${esc(on)} a pulse for the middle position, so an Axon’s own encoder keeps reading. The robot’s configuration has nothing on that port. If a servo is plugged in there, unplug it or add it in Setup → Configure first.</p>`;}).join('');
-      q('[data-debug-hubs]').innerHTML=cards.length?kept+cards.join(''):'<p class="hint">The active robot configuration has no devices. Create one in Setup → Configure, then press Check again in Setup → Hubs.</p>';
+      q('[data-debug-hubs]').innerHTML=cards.length?keptPorts(m)+cards.join(''):'<p class="hint">The active robot configuration has no devices. Create one in Setup → Configure, then press Check again in Setup → Hubs.</p>';
       q('[data-debug-tools]').hidden=true;
       for(const k of plot)host.querySelector(`[data-plot-key="${CSS.escape(k)}"]`)?.classList.add('plotted');
       paint(true);}
@@ -501,7 +503,7 @@
     function begin(){if(running||starting||going||installing)return;return start();}
     return {reloadStored,begin,found:()=>found.slice(),sensing:()=>JSON.parse(JSON.stringify(sensing)),recheck,ready:()=>onRobot===true,known:()=>onRobot!==null,event,layout,start,run,install,stop,stopAll,unplugged,wanted,prepare,cutSince,warm:(ms,hold=0)=>{warmUntil=Date.now()+ms;holdUntil=Date.now()+hold;},send,pulse:pulseWatch,record,running:()=>running&&currentSession(),syncTarget,shown:()=>!!host.offsetParent||!!alsoWanted(),problem,say:text=>status(text,''),
       // Torque's own again (see auto): whatever a test claimed it for ended when its page did.
-      portHtml,attach(el){if(!el||roots.includes(el))return;roots.push(el);for(const [type,fn] of ons)el.addEventListener(type,fn);resized?.observe(el);},
+      portHtml,servoNote,attach(el){if(!el||roots.includes(el))return;roots.push(el);for(const [type,fn] of ons)el.addEventListener(type,fn);resized?.observe(el);},
       claim,
       release(){if(!running||!currentSession()||auto)return;auto=true;void api.robotLink('debug-release',{session:session.id}).catch(()=>{});},state:()=>({running:running&&currentSession(),starting:starting||going,installing,auto,ended:lastEnd,...said}),latest:()=>({manifest:currentSession()?manifest:null,frame:currentSession()?frame:null}),values:()=>values(currentSession()?frame:null),onCamera(fn){cameraListeners.add(fn);return ()=>cameraListeners.delete(fn);},onEnd(fn){endListeners.add(fn);return ()=>endListeners.delete(fn);},listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);}};
   }

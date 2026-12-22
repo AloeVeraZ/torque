@@ -144,7 +144,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await shot('folder-conflict');
     // Trying again can never work, so the tab offers Save file…, everything it changed (a saved robot is not in Save file…) and Reload.
     assert.match(await p.locator('#web-save-error p').innerText(),/^Another Torque tab or program changed this robot folder.*Download changes keeps every robot in this tab in one file\.$/);
-    assert.deepEqual(await p.locator('#web-save-error button:visible').allTextContents(),['Save file…','Download changes','Reload']);
+    assert.deepEqual(await p.locator('#web-save-error button:visible').allTextContents(),['Save file…','Download changes','Reload','Close']);
     const recovery=p.waitForEvent('download');await click('#web-save-original');
     assert.equal(JSON.parse(fs.readFileSync(await (await recovery).path(),'utf8')).robots.robots.length,2);
     await p.evaluate(()=>saveOutside('bad data'));

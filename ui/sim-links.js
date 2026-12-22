@@ -243,11 +243,10 @@
       if(field!=='motor')for(const sl of slots)if(sl.steer&&!out[sl.key][field])out[sl.key][field]='';};
     assign('motor',devs.actuators.filter(a=>a.kind==='motor'));
     // No name says which wheel it is, but the drive motors are numbered (1 to 4, m0 to m3): a guess in that order, for the check at the
-    // end to prove or correct. Only when there is one number for each wheel, and no other motor whose name has a side or
-    // can't be read: that one may be the drive motor, and the numbered ones a shooter. Otherwise it is left for the student to pick.
-    if(!slots.some(sl=>out[sl.key].motor)){const num=a=>/^(?:m|motor|drive|wheel|dt|[ _.-])*(\d+)$/i.exec(a.name)?.[1],all=devs.actuators.filter(a=>a.kind==='motor'),ms=all.filter(num).sort((a,b)=>num(a)-num(b)),
-        maybe=a=>!num(a)&&(/[^\x00-\x7f]/.test(a.name)||sidesIn(a.name).some(w=>/front|back|rear|left|right/.test(w)));
-      if(ms.length===slots.length&&!all.some(maybe)&&new Set(ms.map(a=>+num(a))).size===ms.length)slots.forEach((sl,i)=>{out[sl.key].motor=ms[i].name;});}
+    // end to prove or correct. Only when there is one number for each wheel and the robot has no other motor: any other may be
+    // the drive motor, and the numbered ones a shooter. Otherwise it is left for the student to pick.
+    if(!slots.some(sl=>out[sl.key].motor)){const num=a=>/^(?:m|motor|drive|wheel|dt|[ _.-])*(\d+)$/i.exec(a.name)?.[1],all=devs.actuators.filter(a=>a.kind==='motor'),ms=all.filter(num).sort((a,b)=>num(a)-num(b));
+      if(ms.length===slots.length&&all.length===ms.length&&new Set(ms.map(a=>+num(a))).size===ms.length)slots.forEach((sl,i)=>{out[sl.key].motor=ms[i].name;});}
     assign('servo',devs.actuators.filter(a=>a.kind!=='motor'),d=>/s(ervo)?$|steer|turn/i.test(d.name)?1:0);
     assign('encoder',devs.sensors.filter(x=>x.kind==='analog'),d=>/e(nc(oder)?)?$|abs|pos/i.test(d.name)?1:0);
     return {type,slots:out};}
@@ -452,7 +451,10 @@
     const photoFits=()=>{const k=slotsOf(chassis().type).map(s=>s.key).sort();return k.length===4&&k.every((x,i)=>x===PHOTO_WHEELS[i]);};
     // The picked device: its controls, what followed its last move, and its links.
     // What leftHtml found the configuration lacks: deviceHtml says it above the part's box.
-    let leftBy='';
+    let leftBy='',portSaid=false;
+    // The extra servo port (debug.servoNote), once a page: above the first thing on it that moves a servo, a link's Check too.
+    const portNote=()=>{if(portSaid)return '';const note=debug?.servoNote?.()||'';portSaid=!!note;return note;};
+    const linkList=(list,d)=>`${list.some(l=>l.causes.some(c=>c.kind==='servo'||c.kind==='crservo'))?portNote():''}<ol class="cal-link-list">${list.map(l=>linkHtml(l,d)).join('')}</ol>`;
     function deviceHtml(d,pr){const a=d.actuators.find(x=>x.name===picked),sensorsHere=d.sensors.filter(s=>s.name===picked&&!(a?.kind==='motor'&&s.key===`m:${picked}:pos`)),dev=read().find(x=>x.name===picked)||{name:picked,kind:a?.kind||sensorsHere[0]?.kind},act=a&&pr.acts.find(x=>x.name===a.name);
       const lock=lockText(),row=rows(d,pr).find(x=>x.name===picked),done=row?.done,wheel=a?.kind==='motor'?wheelOf(a.name):null;
       const skipped=(el().skipped||[]).includes(picked),where=IMUS.has(dev.kind)&&dev.bus!==undefined?`I2C ${dev.bus}`:dev.port!==undefined||dev.bus!==undefined?place(dev):'';
@@ -462,10 +464,10 @@
       if(a&&a.kind!=='servo'){const s=set(a.name,a.kind);
         controls=`${wheel?.steer?'<p class="hint">Point the wheel straight ahead by hand first.</p>':''}
           <div class="cal-elec-controls cal-elec-move">${a.kind==='motor'?'':`<label>Direction<select data-elec-set="dir">${opt(1,'Positive',s.dir>0)}${opt(-1,'Negative',s.dir<0)}</select></label>`}<label>Speed<select data-elec-set="speed">${SPEEDS.map(v=>opt(v,`${v}%`,v===s.speed)).join('')}</select></label><label>Burst<select data-elec-set="secs">${BURSTS.map(v=>opt(v,`${v} s`,v===s.secs)).join('')}</select></label>
-          <button type="button" class="primary" data-elec-go${lock||busy||checking?' disabled':''}>${busy==='move'?'Moving…':'Move it'}</button></div>${s.speed>70?'<p class="cal-debug-warn">Above 70%, make sure nothing can hit a hard stop.</p>':''}`;}
+          <button type="button" class="primary" data-elec-go${lock||busy||checking?' disabled':''}>${busy==='move'?'Moving…':'Move it'}</button></div>${s.speed>70?'<p class="cal-debug-warn">Above 70%, make sure nothing can hit a hard stop.</p>':''}${a.kind==='motor'?'':portNote()}`;}
       else if(a){const s=set(a.name,'servo'),on=enabled.has(a.name);
         controls=`<div class="cal-elec-controls cal-elec-move"><label class="check cal-elec-enable"><input type="checkbox" data-elec-enable${lock?' disabled':''}${on?' checked':''}> Enabled</label><label>From<select data-elec-set="from">${POSITIONS.map(v=>opt(v,v.toFixed(2),v===s.from)).join('')}</select></label><label>To<select data-elec-set="to">${POSITIONS.map(v=>opt(v,v.toFixed(2),v===s.to)).join('')}</select></label><label>Hold<select data-elec-set="secs">${BURSTS.map(v=>opt(v,`${v} s`,v===s.secs)).join('')}</select></label>
-          <button type="button" class="primary" data-elec-go${lock||!on||busy||checking||s.from===s.to?' disabled':''}>${busy==='move'?'Moving…':'Move it'}</button></div>${on?'':'<p class="hint">Tick Enabled first. The servo goes to From and holds there.</p>'}`;}
+          <button type="button" class="primary" data-elec-go${lock||!on||busy||checking||s.from===s.to?' disabled':''}>${busy==='move'?'Moving…':'Move it'}</button></div>${on?'':'<p class="hint">Tick Enabled first. The servo goes to From and holds there.</p>'}${portNote()}`;}
       else if(byHand(dev.kind))controls=handHtml(dev,lock);
       else controls=`<p class="hint">Press Watch for a game piece, then put one in by hand.</p><div class="cal-elec-controls cal-elec-move"><button type="button" class="primary" data-elec-piece${lock||busy||checking?' disabled':''}>Watch for a game piece</button></div>`;
       const watching=busy==='watch'?`<div class="cal-elec-controls"><p class="hint" role="status" data-elec-ready="${ready?1:0}">${ready?'Torque is watching every sensor. Put the game piece in now. You have 30 s.':'Keep everything still while Torque reads every sensor…'}</p><button type="button" class="secondary" data-elec-stop>Stop watching</button></div>`:'';
@@ -477,7 +479,7 @@
       // Next: the first other part still to do, named, while no question here waits for an answer.
       const all=rows(d,pr),asking=a?.kind==='motor'&&!!seen&&seen.cause.name===a.name&&!seen.error,next=asking?null:all.find(x=>!x.done&&x.name!==picked);
       // Why it can't run yet is the full-size block above the part's box, never inside it (one level of boxes).
-      return `${lock?`<div class="notice warn cal-wait"><p>${esc(lock)}</p></div>`:''}${leftBy?`<div class="notice warn cal-wait" data-elec-left-by><p>${esc(leftBy)}</p></div>`:''}<section class="cal-elec-device" data-elec-device="${esc(picked)}">${head}${body}${mine.length?`<h4 class="cal-group-title">Its links</h4><ol class="cal-link-list">${mine.map(l=>linkHtml(l,d)).join('')}</ol>`:''}
+      return `${lock?`<div class="notice warn cal-wait"><p>${esc(lock)}</p></div>`:''}${leftBy?`<div class="notice warn cal-wait" data-elec-left-by><p>${esc(leftBy)}</p></div>`:''}<section class="cal-elec-device" data-elec-device="${esc(picked)}">${head}${body}${mine.length?`<h4 class="cal-group-title">Its links</h4>${linkList(mine,d)}`:''}
         ${next?`<div class="button-row"><button type="button" class="secondary" data-elec-next="${esc(next.name)}">Check ${esc(titleOf(next.name))}</button></div>`:''}</section>`;}
     // An IMU, Pinpoint or OTOS: move it by hand while Torque watches, then every reading before and after.
     // What a device is moved by hand as: its kind, but a Pinpoint alone (by the robot's sensing in Setup) as the IMU it is (BY_HAND.pinpointImu).
@@ -580,11 +582,11 @@
       }
       const skipped=all.filter(x=>x.skipped).length,checked=all.filter(x=>x.done&&!x.skipped).length;
       const remaining=links().filter(l=>l.planned||l.result?.state!=='pass');
-      const unresolved=remaining.length>0&&all.every(x=>x.done)?'<h3>Links to verify</h3><ol class="cal-link-list">'+remaining.map(l=>linkHtml(l,d)).join('')+'</ol>':'';
+      const unresolved=remaining.length>0&&all.every(x=>x.done)?'<h3>Links to verify</h3>'+linkList(remaining,d):'';
       return '<section><div class="hardware-mode"><h2>Electronics checks</h2><div class="hardware-actions"><button type="button" class="secondary" data-elec-auto-stop>End electronics checks</button></div></div><p role="status">'+checked+' checked · '+skipped+' skipped · '+(all.length-checked-skipped)+' remaining</p>'+readings+unresolved+'</section>';
     }
     function paint(){if(!box)return;sameRobot();if(pressing){pending=true;return;}const d=devs(),list=links(),e=el();
-      let html;
+      let html;portSaid=false;
       if(runTarget!==null&&(!live()||runTarget!==opts.targetKey?.())){runTarget=null;autoMotors=false;stopWatch?.();stopPulse?.();}
       if(!automaticMode||runTarget!==null)autoZero(d);
       const pr=progress(list,d,e,encoderOf,mountNow());

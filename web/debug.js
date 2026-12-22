@@ -10,6 +10,9 @@ const LEFT='Torque left this page before the robot started.';
 const CRASHED='Last time, the Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque will not put it back by itself. Press Try again to put it on once more.';
 const HOLD='so Torque has not put Torque Debug on this robot yet. Press Build in Program & Manage → OnBot Java first, because a build that fails can take your op modes off the robot. Then come back here. Press Try again to go ahead.';
 const UNBUILT='OnBot Java has saved code that is not built, '+HOLD,UNSURE='Torque can’t tell whether all your code in OnBot Java is built, '+HOLD;
+const WIFI_UNSURE='Over Wi-Fi, Torque can’t tell whether all your code in OnBot Java is built, so it has not put this version of Torque Debug on this robot yet. A build that fails can take your op modes off the robot. If you have code that is not built, press Build in Program & Manage → OnBot Java first. Then come back here and press Try again.';
+// Without "press Try again" in it, the page tries again by itself (DEBUG_WAITS in ui/simulation.js).
+const UNLISTED='The robot does not list Torque Debug yet. If this goes on, use Try again to build it once more.';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
 export function debugActions({own,over,hold,page,emit,progress,read,write,keep,servoRunning,otherWork}){
@@ -31,9 +34,11 @@ export function debugActions({own,over,hold,page,emit,progress,read,write,keep,s
   // still shows. noStart with it: nobody pressed anything, which never happens on a hub it has crashed.
   const debugInstall=data=>over(hostOf(data),data,async c=>{const usb=c.kind==='usb',nobody=data?.noStart===true,serial=usb?c.serial:null,here=()=>{if(!DEBUG_PAGES.has(page()))throw Error(LEFT);};
     const hub=serial||c.host;if(!nobody)failed.delete(hub);else if(failed.has(hub))throw Error(failed.get(hub));
+    // Nobody pressed: the team's code that is saved and not built is never built for them. Only the cable can tell, so Wi-Fi waits for the
+    // press; a copy that is on the robot already, only not listed yet (the app just restarted), is waited for instead.
+    if(nobody&&!c.shell)throw Error((await own.debugCurrent(c)).current?UNLISTED:WIFI_UNSURE);
     if(data?.auto){here();if(nobody&&trips()[serial])throw Error(CRASHED);await own.debugIdle(c,{});here();}
-    // Nobody pressed: the team's code that is saved and not built is never built for them (only the cable can tell).
-    if(nobody&&c.shell){const left=await own.unbuilt(c);if(left)throw Error(left==='clock'?UNSURE:UNBUILT);here();}
+    if(nobody){const left=await own.unbuilt(c);if(left)throw Error(left==='clock'?UNSURE:UNBUILT);here();}
     if(serial&&!nobody)trip(serial,false);
     const watch=usb&&!!c.shell,before=watch&&own.usbCrashes?await own.usbCrashes(c):undefined;
     // WRITES ON ROBOT: Torque Debug's file goes on and OnBot Java builds; Torque's old tool files go.

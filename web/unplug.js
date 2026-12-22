@@ -18,7 +18,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),text=v=>typeof v==='string'?v:'
 // open(carrier,{host,name,network,carried,ended,owed}) opens Drive's station on it without changing the page; back(serial) puts it on the cable.
 export function unplug({drive,devices,saved,ping,rcInfo,missing,plug,carrier,open,back,page,toast}){
   // Who the hub on the cable is: its network's name and password together, as wifiOf in src/robot-link.cjs. Only in memory, never said.
-  // air: the same of the robot Drive is on over Wi-Fi, by its station. carried: the station Drive is on over Wi-Fi since a pull, and that hub's serial.
+  // air: the same of the robot Drive is on over Wi-Fi, by its station. carried: the station Drive is on over Wi-Fi since a pull, and that hub's serial and key.
   // searching: a lost Wi-Fi robot is being looked for at its other addresses, one try at a time.
   // said: the last toast of this loss, so a try made again does not say it again. gone: how long that loss had lasted, in ms.
   let known=null,air=null,turn=0,carried=null,searching=false,said='',gone=0;
@@ -46,14 +46,17 @@ export function unplug({drive,devices,saved,ping,rcInfo,missing,plug,carrier,ope
       if(!await still()||drive.linked()||drive.unsaved())return {};
       const owed=drive.owed(true,true),later=drive.owed(false,true);
       try{
-        if((await open(c,{host,name:hub.name,network:hub.network,carried:ON,ended,owed}))?.opened){carried=serial?{id:drive.current()?.id,serial}:null;say([ON,ended,later].filter(Boolean).join(' '));}
+        if((await open(c,{host,name:hub.name,network:hub.network,carried:ON,ended,owed}))?.opened){carried=serial?{id:drive.current()?.id,serial,key:hub.key}:null;say([ON,ended,later].filter(Boolean).join(' '));}
       }catch(e){toast(e.message);}// the old station is closed by then, so the status line can't say it (storage full)
       return {done:true};
     }finally{await link.close().catch(()=>{});}
   };
   return {
     learn(c,info){const key=keyOf(info),who=key&&{key,name:text(info.deviceName)||text(info.networkName),network:text(info.networkName)||text(info.deviceName)};
-      if(c?.kind!=='usb')air=who&&{...who,id:c?.id};else if(who)known={...who,serial:c.serial};},
+      if(c?.kind==='usb'){if(who)known={...who,serial:c.serial};return;}
+      air=who&&{...who,id:c?.id};if(key&&carried&&carried.id===c?.id&&carried.key!==key)carried=null;},// another hub answers there now
+    // Drive opens a robot over Wi-Fi by a press or by itself, not from a pull: every Control Hub has the same id there, so nothing kept of the last one holds.
+    forget(){carried=air=null;},
     // Called as the browser says a Control Hub left: which one, it doesn't say.
     async left(){
       const at=drive.current(),hub=known;if(at?.host!=='usb')return;

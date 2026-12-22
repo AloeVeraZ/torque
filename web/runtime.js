@@ -75,20 +75,29 @@ let dismissed=false,opening=false,driveTried=false;
 // couldn't be reached, no other robot opens by itself. Connect over Wi-Fi names none, so whichever answers may open.
 // askedOne: it was asked for as one robot, not only by an address, which several saved robots can share.
 // presses: how often a robot was asked for at all, or an attempt cancelled. An attempt that finds it changed opens nothing.
-let askedHost='',askedOne=false,presses=0;
+// plugged: a hub was plugged in since that press.
+let askedHost='',askedOne=false,presses=0,plugged=false;
 // named: this saved robot was asked for, so another one that answers at an address every hub shares is said, never opened as it.
 async function openFtc(r,named=false){
-  const host=hostOf(r.url),press=presses;opening=true;
+  const host=hostOf(r.url),press=presses,wired=drive.current()?.host==='usb'||!!TorqueUsb.current();opening=true;
   try{
     if(page!=='drive')await navigate('drive');
     const c=await carrier(host);if(press!==presses)return {opened:false};
-    // The robot open now closes first, so a cancel meanwhile still counts.
-    return await hold(async()=>{if(drive.current())await drive.close();if(press!==presses)return {opened:false};return drive.open(c,r,{ready:async()=>{const p=await TorqueWifi.ping(host,1500);if(p.robot&&!p.helper)throw Error(TorqueWifi.missing(host));
+    // The robot open now closes first, so a cancel meanwhile still counts, and before the hold, which would keep Torque's own cable open.
+    if(drive.current())await drive.close();if(press!==presses)return {opened:false};
+    cableOut.forget();letGo();
+    // The robot refuses Wi-Fi while the cable's relay on it is still ending: asked again for 5 s, as web/unplug.js does.
+    const robocol=async()=>{for(const end=Date.now()+5000;;)try{return await c.robocol();}catch(e){
+      if(!wired||e.code!=='held'||!/USB cable/.test(e.message)||Date.now()>end)throw e;
+      await delay(500);if(press!==presses||drive.current()?.id!==c.id)throw e;}};
+    return await hold(()=>drive.open({...c,robocol},r,{ready:async()=>{const p=await TorqueWifi.ping(host,1500);if(p.robot&&!p.helper)throw Error(TorqueWifi.missing(host));
       if(!named||!p.helper||!r.ssid||!HUB_HOSTS.includes(host))return;
       const info=await hubInfo(c),names=namesOf(info);
       if(names.length&&!names.includes(r.ssid))throw Error(`Another robot, ${names[0]}, answers at ${host}. Join ${r.ssid} in this computer’s Wi-Fi settings, then press Try again. To drive ${names[0]} instead, press Connection settings, then Connect over Wi-Fi.`);
-      return info;}});});
-  }finally{opening=false;}
+      return info;}}));
+  }finally{opening=false;
+    // A hub plugged in meanwhile was left alone for this robot, which didn't answer: Drive takes the cable now, as on arriving there.
+    if(plugged&&press===presses&&page==='drive'&&drive.state().error){plugged=driveTried=false;driveArrive();}}
 }
 // Who the hub says it is, null when it can't be read, and its Wi-Fi's name first.
 const hubInfo=c=>Promise.resolve(Wire.rcInfo(c,{timeout:1500})).catch(()=>null),namesOf=info=>[info?.networkName,info?.deviceName].filter(n=>n&&typeof n==='string');
@@ -137,7 +146,7 @@ async function openWifi(){
 // Cancel in Connect by address: the attempt stops wherever it is, a robot already open stays, and none opens by itself, as after Close robot.
 function cancelOpen(){presses++;if(!drive.current())dismissed=true;}
 async function open(input){
-  const press=++presses;if(input.any)return openWifi();
+  const press=++presses;plugged=false;if(input.any)return openWifi();
   let r=input.id?robots.get(input.id):input;
   const url=new URL(normalizeUrl(r.url));
   if(url.hostname==='usb.control-hub'){dismissed=false;return inspectUSB();}
@@ -701,7 +710,7 @@ const cableOut=unplug({drive,devices:TorqueUsb.devices,carrier,page:()=>page,toa
 // A hub leaving ends a Torque Debug session over the cable at once, and the Servo Test (cable only); one over Wi-Fi carries on.
 TorqueUsb.onChange?.(({why})=>{
   if(why==='unplugged'||why==='dropped'){debug.end('lost',{usbOnly:true});servo.unplugged();servoHub=null;}
-  if(why==='plugged')dismissed=false;
+  if(why==='plugged'){dismissed=false;plugged=true;}
   // A cable pulled during an update: Drive stays, to say so and wait for the cable (web/rc-update.js).
   if(why==='unplugged'&&!updating)void cableOut.left();
   if(why==='plugged'||why==='unplugged')void hubState(why==='plugged'?'+':'-').then(s=>usbFn?.(s),()=>{});

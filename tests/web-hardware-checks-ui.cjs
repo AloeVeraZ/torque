@@ -13,6 +13,8 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
   const hub=await startWebHub({port:0}),server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);
   await new Promise(resolve=>server.once('listening',resolve));
+  // The servo the frames below report is in the robot's configuration too.
+  {const c=hub.robot.sim.configurations.find(x=>x.name===hub.robot.sim.active);c.xml=c.xml.replace('<ControlHubImu','<Servo name="claw" port="0" /><ControlHubImu');}
   const url='http://127.0.0.1:'+server.address().port+'/torque/',origin=new URL(url).origin;
   let browser,page,block=false;
   try{
@@ -75,6 +77,18 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     await page.locator(`#cal-debug [data-check-one="${motor}"]`).click();await wait(400);await page.evaluate(n=>window.cutMotor=n,motor);
     await page.locator(`#cal-debug [data-check-row="${motor}"] [data-check-text]`).filter({hasText:'It drew too much current, so the hub cut its power. Check that nothing is jammed.'}).waitFor();await page.evaluate(()=>window.cutMotor='');
 
+    // The other pages that move a servo name that port too, before it moves; a motor's does not.
+    const keptPort=()=>page.locator('[data-kept-port]').filter({visible:true}).allInnerTexts();
+    await page.click('[data-flow=configure]');for(const name of ['Control Hub','Servos'])await page.locator('#rs-step-configure button').filter({hasText:name}).filter({visible:true}).first().click();
+    await page.locator('[data-ce-servo="0|0"]').waitFor();const inConfigure=await keptPort();assert.equal(inConfigure.length,1,'Configure says it once');assert.match(inConfigure[0],/servo port 5 on the Control Hub a pulse/);await shot('configure-servo');
+    await page.click('#calibrate-tab');await page.evaluate(()=>simulation.flow('electronics'));await page.click('[data-elec-pick="claw"]');await page.locator('[data-elec-enable]').waitFor();assert.deepEqual(await keptPort(),inConfigure,'the same words beside Enabled');
+    await page.click('[data-elec-pick="front_left"]');await wait(300);assert.deepEqual(await keptPort(),[]);
+    // A sensor's page can move a servo too: a link's Check runs whatever moves that sensor.
+    await page.evaluate(()=>{const c=window.sensorHost.project().calibration;window.linksWas=c.links;c.links=[...(c.links||[]),{id:'kept-port',causes:[{name:'claw',kind:'servo',dir:1}],effect:{key:'i:pinpoint:h',dir:1},planned:true}];});
+    await page.click('[data-elec-pick="pinpoint"]');await page.locator('[data-link="kept-port"] [data-link-check]').waitFor();assert.deepEqual(await keptPort(),inConfigure,'above the link’s Check');
+    await page.click('[data-elec-pick="claw"]');await page.locator('[data-link="kept-port"]').waitFor();assert.deepEqual(await keptPort(),inConfigure,'once, though the servo and its link both move it');
+    await page.evaluate(()=>{window.sensorHost.project().calibration.links=window.linksWas;});
+
     // Calibrate → Mechanisms: the ramp and the step each show Stop, and Stop, Space and leaving end them; a cut motor is named.
     await page.evaluate(()=>window.deck.page('calibrate'));await page.click('#calibrate-tab');await page.click('#cal-robot-mechanisms');await wait(800);
     const act=a=>page.locator(`#cal-gates [data-cal-act="${a}"]:enabled`).first(),pass=g=>page.click(`#cal-gates [data-cal-act="pass"][data-cal-gate="${g}"]:enabled`),chip=g=>page.locator(`#cal-gates .cal-chip[data-cal-gate="${g}"]`),said=()=>page.locator('#cal-gates').innerText();
@@ -100,6 +114,19 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     await run('g7-run',2.2,()=>page.click('#drive-tab'));
     await page.click('#calibrate-tab');await page.click('#cal-robot-mechanisms');await page.waitForFunction(()=>window.live.running(),null,{timeout:120000});await act('g7-run').waitFor();
     assert.equal(await page.locator('#cal-gates [data-cal-act="g7-pass"]').count(),0,'a stopped step has nothing to use');
+
+    // IMU tuning's Run test turns the robot by itself: another part, another page, Space and a hidden window each stop it with X.
+    // The checks before it are answered here, and put back after.
+    await page.evaluate(()=>{const h=window.sensorHost,p=h.project(),c=p.calibration,at=new Date().toISOString();window.calWas=structuredClone(c);const e=c.electronics??={};e.dir={};for(const n of ['front_left','front_right','back_left','back_right'])e.dir[n]={reversed:/left/.test(n),enc:1,at};
+      const ch=window.DeckChassisCal.chassisOf(p,window.DeckSimConfig,{cpr:537.7});c.chassis={...c.chassis,moves:Object.fromEntries(window.DeckChassisCal.togetherMoves(ch).map(m=>[m.id,true])),pods:Object.fromEntries(['frontLeft','frontRight','backLeft','backRight'].map(k=>[k,{drive:true,enc:1}]))};
+      window.DeckLinks.keepLeft(c,{name:'pinpoint',kind:'pinpoint',axis:'h',sign:1,turned:88,at});h.save();});
+    const hide=()=>page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));delete document.hidden;});
+    for(const [what,leave] of [['another part',()=>page.click('[data-mech-pick]:not([data-mech-pick^="chassis"])')],['Show mechanisms only',()=>page.click('#cal-mech-all')],['Automatic tuning',()=>page.click('#cal-robot-chassis')],['Onboard camera',()=>page.click('#cal-robot-camera')],['Setup',()=>page.click('#robot-setup-tab')],['Space',()=>page.keyboard.press('Space')],['a hidden window',hide]]){
+      await page.click('#calibrate-tab');await page.click('#cal-robot-mechanisms');await wait(300);if(await page.locator('#cal-mech-all[aria-expanded="false"]').isVisible())await page.click('#cal-mech-all');
+      await page.click('[data-mech-pick="chassis-2"]');await page.locator('[data-chassis=tune-tune]:enabled').click();await wait(400);assert.ok((await sent()).some(l=>l.startsWith('U\ttune\t')),what+': the turn starts');
+      await leave();await wait(400);assert.ok((await sent()).includes('X'),what+' stops the turn');
+      await page.click('#calibrate-tab');await page.click('#cal-robot-mechanisms');await wait(300);assert.equal(await page.locator('[data-chassis=tune-stop]').count(),0,what+': it does not go on');}
+    await shot('turn-stopped');await page.evaluate(()=>{const h=window.sensorHost;h.project().calibration=window.calWas;h.save();});
 
     // A pod's check: once used it says so and the page still draws; a measurement not used yet, and Undo, stay with the robot they were made on.
     await page.evaluate(()=>{const h=window.sensorHost;window.ticks=0;h.project().sensors.localization='odometry';const values=new Proxy({},{get:(_,k)=>String(k).endsWith(':pos')?window.ticks:0});h.debug.values=()=>values;h.debug.running=()=>true;h.save();});

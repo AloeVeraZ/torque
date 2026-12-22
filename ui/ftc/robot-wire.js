@@ -115,7 +115,7 @@ async function writeConfiguration(carrier,{name,xml,replace=false,base,active}={
     const read=ms=>ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name)),ms),before=had?await read(base===undefined?Math.min(timeout,3000):timeout).catch(()=>null):null;
     if(base!==undefined){const from=[].concat(base),fresh=from.includes(null);if(had&&before===null)throw Error(quiet);
       if(had?![xml,...from].some(x=>x!==null&&RobotConfig.sameSetup(before,x)):!fresh)throw Error(`“${name}” on the robot is not the one Torque read. It was changed, or this is a different robot. Nothing was written.`);
-      if(!fresh&&now!==name&&now!==active&&files.some(c=>c.name===now))throw Error(`“${now}” is the robot’s active configuration now, so nothing was written. Press Check again in Setup → Hubs.`);}
+      if(now!==name&&now!==active&&files.some(c=>c.name===now))throw Error(`“${now}” is the robot’s active configuration now, so nothing was written. Press Check again in Setup → Hubs.`);}
     const lost=await sent(ds.command('CMD_SAVE_CONFIGURATION',`${JSON.stringify(configFile(name))};${xml}`,{retryMs:timeout}),timeout,quiet).then(()=>null,e=>e);
     // No answer to the save: the robot may still have it. It counts as saved only when the robot now sends it back as sent, changed from
     // before. Over one it already had, with no copy from before to compare, the old file could pass for it, so that stays unsaved.

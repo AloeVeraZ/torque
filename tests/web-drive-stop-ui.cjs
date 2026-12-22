@@ -6,7 +6,7 @@
 const {env}=require('./no-robot.cjs');
 const path=require('node:path'),assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require(process.env.DECK_PLAYWRIGHT||'playwright-core');
-const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-browser.cjs'),{startWebHub}=require('./fixtures/web-hub.cjs');
+const {serve}=require('../tools/web.cjs'),{isolate}=require('./fixtures/web-browser.cjs'),{startWebHub}=require('./fixtures/web-hub.cjs'),R=require('../ui/ftc/robocol.js');
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELEOP='Field Centric TeleOp';
 (async()=>{
   if(!fs.existsSync(path.join(__dirname,'../sim-runtime/java/bin')))throw Error('The simulator’s JDK (sim-runtime/java) is not built here.');
@@ -42,12 +42,36 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELE
     // STOP pressed again and again, by mouse and by Space, and Space held down.
     await pick('#teleop-list',TELEOP);
     await run();await mouse(5,250);await stopped('STOP clicked five times');await rested();
+    // Slowly too: each press begins the button's one-second rest again, and it is greyed for that long, with the mouse still on it.
+    const greyed=()=>main.evaluate(b=>[b.getAttribute('aria-disabled'),b.disabled,getComputedStyle(b).backgroundColor==='rgba(0, 0, 0, 0)'].join());
+    for(const gap of [600,900]){await run();await mouse(4,gap);assert.equal(await greyed(),'true,false,true');await stopped(`STOP clicked every ${gap} ms`);await wait(600);assert.equal(await greyed(),'false,false,false');await rested();}
+    // Another op mode picked in that second can be INITed at once.
+    await run();await mouse(1,0);await state('stopped');await pick('#teleop-list',TELEOP);await mouse(1,0);await state('init');await page.keyboard.press('Space');await rested();
     await run();for(let i=0;i<4;i++){await page.keyboard.press('Space');await wait(400);}await stopped('Space pressed four times');await rested();
     await run();await page.keyboard.down('Space');for(let i=0;i<40;i++){await wait(40);await page.keyboard.down('Space');}await page.keyboard.up('Space');await stopped('Space held');await rested();
     await main.focus();await page.keyboard.press('Space');await wait(300);assert.deepEqual(commands(),[],'Space on INIT does nothing');
     // An autonomous whose TeleOp is INITed after it: that one is never started, and Space ends it.
     await pick('#auto-list','Blue Auto');await run();await mouse(3,250);await wait(500);let c=commands();assert.ok(!c.some(x=>x.startsWith('RUN')),`nothing is started (${c})`);assert.notEqual(sim.opState,'running');
     await page.keyboard.press('Space');await stopped('Space ends the TeleOp’s INIT');await rested();
+    await pick('#auto-list','Blue Auto');await run();await mouse(4,600);c=commands();assert.ok(!c.some(x=>x.startsWith('RUN')),`nothing is started by slower presses (${c})`);assert.equal(sim.opState,'init');
+    if(process.env.SHOTS)await page.screenshot({path:path.join(process.env.SHOTS,'start-resting.png')});await page.keyboard.press('Space');await rested();
+    // A robot that takes 150 ms over each command. Setup clicked, or Space pressed, before it says the TeleOp (or the INIT just pressed) is on: it is stopped.
+    const act=sim.handle;sim.handle=function(...a){if(/_OP_MODE$/.test(a[0]))setTimeout(()=>act.apply(this,a),150);else act.apply(this,a);};
+    const gone=async what=>{await wait(1500);assert.equal(sim.opState,'stopped',what);assert.equal(commands().at(-1),STOPPED,what);};
+    const setup=()=>page.click('#robot-setup-tab'),drive=async()=>{await page.click('#drive-tab');await rested();};
+    for(const gap of [100,200]){await pick('#auto-list','Blue Auto');await run();await mouse(1,gap);await setup();await gone(`Setup ${gap} ms after STOP`);await drive();}
+    await pick('#auto-list','Blue Auto');await run();await mouse(1,0);await ds.locator('#ds-toast',{hasText:'Initializing '+TELEOP}).waitFor();await page.keyboard.press('Space');await gone('Space as the TeleOp’s INIT is on its way');await rested();
+    await pick('#auto-list','Red Auto');await mouse(1,0);await setup();await gone('Setup right after INIT');await drive();
+    // START's first copy lost, then Setup: the robot hears STOP and no START after it.
+    const hear=sim.receive;let lost=0;await main.click();await state('init');await wait(300);commands();
+    sim.receive=function(b){const p=R.decode(b);if(p.type===R.Msg.COMMAND&&p.name==='CMD_RUN_OP_MODE'&&!lost++)return;return hear.call(this,b);};
+    await mouse(1,0);await setup();await gone('Setup after a lost START');assert.ok(lost>0);sim.receive=hear;sim.handle=act;await drive();
+    // One command at a time, 150 ms each: the second of two STOPs is answered after the robot took the TeleOp's INIT, before it reports it.
+    let free=0;sim.handle=function(...a){if(!/_OP_MODE$/.test(a[0]))return act.apply(this,a);free=Math.max(Date.now(),free)+150;setTimeout(()=>act.apply(this,a),free-Date.now());};
+    for(const [how,leave,back] of [['Setup',setup,drive],['Space',()=>page.keyboard.press('Space'),rested]]){await pick('#auto-list','Blue Auto');await run();await mouse(1,60);await mouse(1,280);await leave();await gone(how+' after STOP twice');await back();}
+    sim.handle=act;
+    // The link lost while STOP is clicked on and on: the clicks after it is back start nothing.
+    await pick('#teleop-list',TELEOP);await run();up=false;await mouse(6,600);up=true;await mouse(6,600);await ds.locator('#link-banner.connected').waitFor();c=commands();assert.ok(c.every(x=>x===STOPPED),`STOP clicked through a lost link (${c})`);await rested();
     // Restart Robot ends the autonomous with nothing INITed.
     await pick('#auto-list','Blue Auto');await run();await ds.locator('#ds-more').click();await ds.locator('#menu-restart').click();await wait(1500);assert.ok(!commands().some(x=>x.includes(TELEOP)),'Restart Robot INITs nothing');
     await ds.locator('#link-banner.connected').waitFor();await rested();
@@ -76,6 +100,9 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELE
     await run();await push(-1);await drives('the stick');
     for(const [what,act] of [['the theme button',()=>page.click('#theme-cycle')],['the menu, then Escape',async()=>{await page.click('#more');await wait(300);assert.equal(stick(),0,'at rest under the menu');await page.keyboard.press('Escape');}],
       ['the Wi-Fi list, then Escape',async()=>{await page.click('#network-chip');await wait(300);await page.keyboard.press('Escape');}],['an empty part of the bar',()=>page.mouse.click(640,8)],
+      // A press inside the Driver Station closes them too, as one anywhere else does.
+      ...[['#more','#menu'],['#network-chip','#wifi-popover']].map(([button,box])=>[`${box}, then a press in the Driver Station`,async()=>{await page.click(button);await wait(300);assert.equal(stick(),0,`at rest under ${box}`);
+        assert.equal(await page.evaluate(()=>document.elementFromPoint(8,790).id),'station-frame');await page.mouse.click(8,790);await page.locator(box).waitFor({state:'hidden'});}]),
       ['the controller 1 dialog, then Done',async()=>{await page.click('#controller-1');await wait(300);await page.click('#controller-done');}]]){await act();await wait(300);await drives(what);}
     await page.click('#more');await page.keyboard.press('Space');await stopped('Space under Torque’s menu');await page.keyboard.press('Escape');await rested();
     await run();await page.click('#controller-1');await wait(300);await page.keyboard.press('Space');await stopped('Space under Torque’s dialog');

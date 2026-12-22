@@ -86,11 +86,11 @@ test('only a name that says a wheel, or a number for each wheel, is guessed as o
   const jobs=['shooter','indexer','turret','intake'],none=['','','',''];
   assert.deepEqual(wheels('frontleft','backleft','frontright','backright'),['frontleft','frontright','backleft','backright'],'not the port order');
   assert.deepEqual(wheels(...jobs,'FLMotor','BLMotor','FRMotor','BRMotor'),['FLMotor','FRMotor','BLMotor','BRMotor']);
-  assert.deepEqual(wheels(...jobs,'m2','m0','m3','m1'),['m0','m1','m2','m3'],'numbered drive motors, beside others');
-  assert.deepEqual(wheels('4','2','1','3'),['1','2','3','4']);
-  // A lone letter is a side, and numbered motors beside a name with a side, or one Torque can't read, may be the mechanisms.
-  const nums=['m1','m2','m3','m4'];
-  for(const four of [['front_l','front_r','back_l','back_r'],['frontL','frontR','rearL','rearR'],['fLeft','fRight','bLeft','bRight'],['leftF','rightF','leftR','rightR'],['f_l','f_r','b_l','b_r']])
+  assert.deepEqual(wheels(...jobs,'m2','m0','m3','m1'),none,'numbered motors beside any other: the student picks');
+  assert.deepEqual(wheels('4','2','1','3'),['1','2','3','4']);assert.deepEqual(wheels('m2','m0','m3','m1'),['m0','m1','m2','m3']);
+  // A lone letter is a side, and so is a corner run together with its motor. Numbered motors beside any other may be the mechanisms.
+  const nums=['m1','m2','m3','m4'];assert.deepEqual(wheels(...nums,'wheelone','wheeltwo','wheelthree','wheelfour'),none);
+  for(const four of [['flmotor','frmotor','blmotor','brmotor'],['motorfl','motorfr','motorbl','motorbr'],['lfdrive','rfdrive','lbdrive','rbdrive'],['wheelfl','wheelfr','wheelrl','wheelrr'],['FLMTR','FRMTR','BLMTR','BRMTR'],['fl_mtr','fr_mtr','bl_mtr','br_mtr'],['front_l','front_r','back_l','back_r'],['frontL','frontR','rearL','rearR'],['fLeft','fRight','bLeft','bRight'],['leftF','rightF','leftR','rightR'],['f_l','f_r','b_l','b_r']])
     assert.deepEqual(wheels(...nums,...[...four].reverse()),four);
   for(const other of [['leftLift','rightLift'],['leftMotor','rightMotor'],['左前','右前','左后','右后'],['frontLeftNeo','frontRightNeo','backLeftNeo','backRightNeo']])assert.deepEqual(wheels(...nums,...other),none);
   assert.deepEqual(Object.values(L.guessChassis('tank2',L.devices(['motor1','motor2','driveR','driveL'].map((name,port)=>({name,kind:'motor',hub:'control',port})),null)).slots).map(s=>s.motor),['driveL','driveR']);

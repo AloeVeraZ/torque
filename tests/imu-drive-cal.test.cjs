@@ -165,6 +165,14 @@ test('the automatic left turn ends with the reason when the hub cut a motor, in 
     const link={...sim.link,send:l=>{sent.push(l);if(l==='X')stopAt=sim.clock.now();sim.link.send(l);}},cut=()=>(after==='coast'?stopAt!==null:sim.clock.now()>after)?'“lf” drew too much current':'';
     const r=await I.leftTurnRun({link,clock:frames,listen:fn=>{listeners.add(fn);return ()=>listeners.delete(fn);},powers:Object.fromEntries(NAMES.map((n,i)=>[n,[-1,1,-1,1][i]])),cut,measure:s=>L.leftTurn('hub','imu',s)});
     assert.equal(r.ok,false);assert.match(r.text,/“lf” drew too much current/);assert.equal(r.rec,undefined);assert.ok(!sent.slice(sent.indexOf('X')).some(l=>l.startsWith('M\t')),'nothing drives after X');}});
+test('the automatic left turn stopped, or its page left, while the motors are checked or while it coasts is a stopped turn: nothing may follow it',async()=>{
+  for(const at of ['check','coast'])for(const how of ['stop','away']){const sim=mecanum([1,1,1,1],{drift:0}),sent=[],listeners=new Set();let ctl=null,gone=false,pulses=0;
+    const leave=()=>{if(how==='stop')ctl.stop();else gone=true;};
+    const frames={now:sim.clock.now,wait:async ms=>{await sim.clock.wait(ms);if(at==='coast'&&ms===700)leave();for(const fn of listeners)fn({t:sim.clock.now()*1000},sim.link.values());}};
+    const link={...sim.link,send:l=>{sent.push(l);sim.link.send(l);}},motorsOn=async(names,still)=>{for(const n of names){if(!still())return names.map(name=>({name,stopped:true,why:'The check stopped before this motor.'}));pulses++;if(at==='check')leave();}return names.map(name=>({name,result:'on'}));};
+    const r=await I.leftTurnRun({link,clock:frames,listen:fn=>{listeners.add(fn);return ()=>listeners.delete(fn);},powers:Object.fromEntries(NAMES.map((n,i)=>[n,[-1,1,-1,1][i]])),host:{motorsOn},control:c=>{ctl=c;},away:()=>gone,measure:s=>L.leftTurn('hub','imu',s)});
+    assert.equal(r.ok,false,`${at}, ${how}`);assert.match(r.text,how==='stop'?/^Stopped\.$/:/^Stopped: Torque was hidden or Calibrate was left/);
+    assert.equal(pulses,at==='check'?1:4,'no other motor is pulsed');assert.equal(sent.some(l=>l.startsWith('M\t')),at==='coast');}});
 
 // ---- a stiff chassis: each motor has its own breakaway power, the back left far above the rest
 const STIFF={lf:.3,rf:.3,lb:.75,rb:.3};

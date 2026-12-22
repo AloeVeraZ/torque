@@ -615,7 +615,7 @@ function droppingHost(more={}){
 const done=async pane=>{for(let i=0;i<2000&&pane.state().running;i++)await new Promise(r=>setTimeout(r,10));assert.equal(pane.state().running,false);};
 
 // The real General chassis tuning, run on the simulated robot's own clock and link behind the pane's real-robot path.
-function onSimRobot(state,made,at){
+function onSimRobot(state,made,at,more=()=>({})){
   const real=require('../ui/imu-drive-cal.js'),CT=require('../ui/chassis-tune.js');
   return {...real,createRun:o=>{made.push(o);
     const robot=A.createSimRobot({start:{x:500,y:500,heading:90},wheels:A.wheelsOf(),truth:A.simTruth(GUESS,{},{}),imu:{sign:1,reads:.97,drift:.2,noise:.05},size:1000,half:1,friction:{}});
@@ -623,7 +623,7 @@ function onSimRobot(state,made,at){
     const watch=CT.axisWatch('imu');
     return real.createRun({...o,sim:true,boundedPulse:false,tuneTurn:null,acceleration:null,listen:null,beforeObservation:null,clock,
       link:{send:l=>state.connected&&robot.send(l),running:()=>state.connected,values:()=>robot.values()},watch:(v,s)=>watch.feed(v,s),axisSums:watch.sums,
-      inPerTick:.0237,phase:id=>{o.phase(id);at?.(id);}});}};
+      inPerTick:.0237,phase:id=>{o.phase(id);at?.(id);},...more(o)});}};
 }
 
 test('Run All cut in Drive encoder speed: the notice comes first, Continue Run All makes only what is left, and the settings are applied once',async()=>{
@@ -719,6 +719,27 @@ test('a request that failed over Wi-Fi is a drop like any other, so turn tuning 
   for(const error of ['Failed to fetch','The Wi-Fi link to the robot at 192.168.43.1 closed. Check that this computer is still on the robot’s Wi-Fi, then try again.']){
     const {r,state}=await cutTurn('robot',{cut:{error}});
     assert.ok(r.ok,r.text);assert.deepEqual(tunings(state.sent),['tune-auto 0.75','tune-auto 0.85']);}
+});
+test('turn tuning carries on when Torque Debug restarted on the robot, whose clock then starts at 0 again; a check before it stops',async()=>{
+  // The real run hears the hub's frames all along, with their time t. at: the row the restart comes in.
+  const restarted=async at=>{
+    const links=globalThis.DeckLinks,imu=globalThis.DeckImuDriveCal,{state,box}=droppingHost();globalThis.DeckLinks=require('../ui/sim-links.js');
+    let job=null,n=0,t=60000;const send=state.debug.send,hear=f=>{for(const fn of [...state.listeners])fn(f,{});};
+    state.debug.send=line=>{send(line);if(/^U\ttune-auto\t/.test(line))job={id:+line.split('\t')[2],n:++n,ticks:0};return true;};
+    // With the page's own readings and turn tuning.
+    globalThis.DeckImuDriveCal=onSimRobot(state,[],id=>{if(id===at&&at!=='turn'){hear({t});t=0;hear({t});}},o=>({listen:o.listen,tuneTurn:o.tuneTurn}));
+    const hub=setInterval(()=>{if(!state.connected)return;t+=40;const f={t};
+      if(job){job.ticks++;
+        if(job.n===1&&job.ticks===3){state.connected=false;state.end({ended:'lost'});setTimeout(()=>{state.manifest={...state.manifest};t=0;state.connected=true;},400);return;}
+        const fin=job.n===2&&job.ticks>3;f.tt={id:job.id,state:fin?'done':'80%: round 1',at:.8,kept:.75,...(fin?{fin:1,result:landedAt(.9)}:{})};}
+      hear(f);},40);
+    const pane=A.create({box,mode:'imu'});
+    try{pane.shown(true);return {r:await pane.start({all:true,checks:['imu-still','motor-encoder','wheel-map','directions','sample-moves','turn']}),state};
+    }finally{clearInterval(hub);pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;globalThis.DeckLinks=links;}};
+  const {r,state}=await restarted('turn');
+  assert.ok(r.ok,r.text);assert.equal(tunings(state.sent).length,2,'sent again once the robot is back');assert.equal(state.rows.rows.turn.state,'done');
+  const early=await restarted('moves');
+  assert.equal(early.r.ok,false);assert.match(early.r.text,/Torque Debug restarted on the robot\. Run the check again\./);assert.deepEqual(tunings(early.state.sent),[]);
 });
 test('a robot that comes back as another target is not turned again',async()=>{
   const {r,state}=await cutTurn('another');

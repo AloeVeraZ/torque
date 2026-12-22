@@ -90,7 +90,7 @@ test('a configuration the robot already has under a Driver Hub name can be saved
 test('a save over a file that is not the one it started from writes nothing',async t=>{
   const theirs=CONFIG_XML.replace('name="intake"','name="intakeRenamed"'),mine=CONFIG_XML.replace('name="shooter"','name="shooterRenamed"');assert.ok(theirs!==CONFIG_XML&&mine!==CONFIG_XML);
   const c=carrier('wifi',{sim:{configurations:[{name:'robot',xml:theirs}],active:'robot'}});t.after(()=>c.stop());
-  const save=(xml,base,name='robot')=>W.writeConfiguration(c,{name,xml,replace:true,base},{restart:false}),has=()=>c.sim.configurations.find(x=>x.name==='robot').xml,other=/is not the one Torque read.*Nothing was written\./;
+  const save=(xml,base,name='robot')=>W.writeConfiguration(c,{name,xml,replace:true,base,active:'robot'},{restart:false}),has=()=>c.sim.configurations.find(x=>x.name==='robot').xml,other=/is not the one Torque read.*Nothing was written\./;
   await assert.rejects(save(mine,CONFIG_XML),other);await assert.rejects(save(mine,null),other,'nor as a new one');await assert.rejects(save(mine,CONFIG_XML,'elsewhere'),other,'nor on a robot without that file');assert.equal(has(),theirs);
   assert.equal((await save(mine,theirs.replace('Control Hub Portal','My Portal'))).devices,10,'a hub’s name alone is no difference');assert.equal(has(),mine);
   assert.equal((await save(mine,CONFIG_XML)).devices,10,'already there: the answer to the first save was lost');
@@ -113,7 +113,11 @@ test('a save never takes another configuration’s place as the active one unask
   const c=carrier('wifi',{sim:{configurations:[{name:'robot',xml:CONFIG_XML},{name:'second',xml:CONFIG_XML}],active:'second'}});t.after(()=>c.stop());
   const save=o=>W.writeConfiguration(c,{name:'robot',xml:CONFIG_XML,replace:true,...o},{restart:false}),now=/“second” is the robot’s active configuration now, so nothing was written/;
   await assert.rejects(save({base:CONFIG_XML}),now);await assert.rejects(save({base:CONFIG_XML,active:'robot'}),now);assert.equal(c.sim.active,'second');
+  // Nor does a new one made from a scan, unless the student said so. On a robot with nothing active it goes through.
+  await assert.rejects(save({name:'new',base:null}),now);assert.equal(c.sim.active,'second');assert.equal(c.sim.configurations.length,2);
+  await save({name:'new',base:null,active:'second'});assert.equal(c.sim.active,'new');c.sim.active='second';
   await save({base:CONFIG_XML,active:'second'});assert.equal(c.sim.active,'robot');
+  c.sim.configurations.splice(0);c.sim.active='No Config Set';await save({name:'first',base:null});assert.equal(c.sim.active,'first');
 });
 
 test('the active configuration is read wherever it is listed, asked for again once, and still listed when it cannot be read',async t=>{

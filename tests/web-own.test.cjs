@@ -105,6 +105,8 @@ ownTest('send: a file the team changed on the robot is never written over unaske
   assert.equal((await own.send(h,{...files,'A.java':'a2'},{sent})).built,true);
   h.files['A.java']='a2 and the team’s work';const again=await own.send(h,{...files,'A.java':'a3','New.java':'n2'},{sent,replace:{'A.java':sum}});
   assert.equal(again.changed.length,1);assert.equal(h.files['A.java'],'a2 and the team’s work');assert.equal(h.files['New.java'],'n1');
+  // Torque's own save, cut off by the cable: sending the same text again asks nothing.
+  const cut=hub({files:{'A.java':'class A { in'}});assert.equal((await own.send(cut,{'A.java':'class A { int a; }'},{sent:memory()})).built,true);assert.equal(cut.files['A.java'],'class A { int a; }');
 });
 ownTest('send: Torque’s own file that does not build goes, and what was there comes back and is built again',async()=>{
   const own=await load(),h=hub({files:{'A.java':'fine','Team.java':'team'},ds:still(),...javac}),r=await own.send(h,{'A.java':'bad','B.java':'new'});

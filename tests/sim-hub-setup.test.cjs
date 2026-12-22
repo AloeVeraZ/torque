@@ -24,6 +24,15 @@ test('the real aloetest configuration sets up the Starter Mecanum chassis alone,
   const q=HS.apply(p,r);assert.deepEqual(q.mechanisms,p.mechanisms);assert.deepEqual(W.state(q).problems.filter(x=>x.level==='red'),[]);
 });
 
+// Before, a preset's Pinpoint stayed on Setup's old bus and went onto the robot there.
+test('the Starter Mecanum’s Pinpoint takes the configuration’s bus and name; one the configuration lacks stays as Setup has it',()=>{
+  const base=testSetup(),p={...base,...PR.apply('startermecanum',base,C,{}),robotPreset:'startermecanum'},pin=q=>{const r=W.state(q).rows.find(x=>x.key==='robot.pinpoint');return [r.name,r.hub,r.bus];};assert.deepEqual(pin(p),['pinpoint','control',1]);
+  const read=(cfg,q=p)=>{const r=HS.plan(q,cfg,{only:'chassis'});return [r,HS.apply(q,r)];};
+  assert.deepEqual(pin(read(hub('<goBILDAPinpoint name="odo" port="0" bus="2" />'))[1]),['odo','control',2]);
+  const [none,same]=read(hub(''));assert.deepEqual(pin(same),['pinpoint','control',1]);assert.ok(!none.missing.some(m=>m.key==='robot.pinpoint'));
+  assert.equal(read(hub('<goBILDAPinpoint name="odo" port="0" bus="2" />'),{...p,sensors:{...p.sensors,localization:'encoders'}})[1].sensors.localization,'encoders','how a preset tracks is the student’s choice');
+});
+
 test('mechanism motors, servos and sensors match by the words they share; a Pinpoint sets the localization; an Expansion Hub turns on',()=>{
   const p=testSetup(),st=W.state(p),mech=st.rows.filter(r=>W.stepOf(r.key)==='mechanisms'&&r.role!=='sensor');assert.ok(mech.length>=3,'the Test setup has mechanisms');
   const shooter=mech.find(r=>r.role==='flywheel'),hood=mech.find(r=>r.role==='hood');

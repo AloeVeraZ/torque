@@ -71,14 +71,14 @@
       return {name:d.name,kind:d.kind,tag:d.tag,...(at||{hubName:d.hub||'',...(d.bus!==undefined?{bus:d.bus}:{}),...(Number.isInteger(d.port)?{port:d.port}:{})})};});}
   const LOCALIZATION={pinpoint:'fused',otos:'optical'};
   // project: Setup's project; config: {devices, hubs} (RobotConfig.parse of the active configuration).
-  // only: 'chassis' matches the drivetrain and the IMU alone (a preset robot, whose mechanisms are its own).
+  // only: 'chassis' matches the drivetrain, the IMU and an adjustable kit's position sensor alone (a preset robot, whose mechanisms are its own).
   function plan(project,config,{only}={}){
     const W=g('DeckWiring'),devices=(config?.devices||[]).filter(d=>d.module||d.kind==='imu'),hubs=hubsOf(config||{}),chassis=only==='chassis',out={localization:null,assign:[],sensors:[],missing:[],dropped:[],unused:[],notes:[],hubs:{}};
     // The position sensor first: it decides which rows Setup has.
     let p=project;const loc=['pinpoint','otos'].map(k=>devices.some(d=>d.kind===k)?LOCALIZATION[k]:null).find(Boolean);
     out.sensing={localization:loc||project.sensors?.localization||null,hubImu:devices.some(d=>d.kind==='imu')};
     if(!chassis&&loc&&project.controller==='ftc'&&project.sensors?.localization!==loc){out.localization=loc;p={...project,sensors:{...project.sensors,localization:loc}};}
-    const rows=W.state(p).rows.filter(r=>r.role!=='pod'&&(!chassis||W.stepOf(r.key)==='robot'&&!['pinpoint','otos'].includes(r.role)));
+    const rows=W.state(p).rows.filter(r=>r.role!=='pod'&&(!chassis||W.stepOf(r.key)==='robot'&&(!['pinpoint','otos'].includes(r.role)||g('DeckMechanisms').PRESETS[project.robotPreset]?.adjustable&&devices.some(d=>d.kind===r.role))));/* an adjustable kit's own position sensor, where the configuration has it */
     out.hubs.expansion=false;for(const [id,h] of hubs.ids)if(id!=='control')out.hubs[id]={address:h.address};
     // Every fitting pair, best first; each row and each device is used once.
     const hintOf=row=>{const k=g('DeckHardware').parseKey(row.key),part=k?.list?p.mechanisms?.[k.list]?.[k.index]:null;

@@ -155,15 +155,15 @@
   .go::before { content: ""; position: absolute; inset: -10px; border: 1.5px solid var(--line-strong); border-radius: 50%; pointer-events: none; }
   .go b { font-weight: inherit; }
   .go i { display: none; background: currentColor; }
-  .go:hover:not(:where([data-touch] *)):not(:disabled) { background: var(--ink-hover); }
-  .go:active:not(:disabled) { background: var(--ink-active); }
+  .go:hover:not(:where([data-touch] *)):not(:disabled, [aria-disabled=true]) { background: var(--ink-hover); }
+  .go:active:not(:disabled, [aria-disabled=true]) { background: var(--ink-active); }
   .go.start { background: var(--go); color: var(--on-go); }
   .go.stop { background: var(--stop); color: var(--on-stop); }
   .go.start::before { border-color: var(--go); }
   .go.stop::before { border-color: var(--stop); }
-  .go:is(.start, .stop):hover:not(:where([data-touch] *)):not(:disabled) { filter: brightness(1.07); }
-  .go:is(.start, .stop):active:not(:disabled) { filter: brightness(.93); }
-  .go.start:is(:hover:not(:where([data-touch] *)), :active):not(:disabled) { background: var(--go); }
+  .go:is(.start, .stop):hover:not(:where([data-touch] *)):not(:disabled, [aria-disabled=true]) { filter: brightness(1.07); }
+  .go:is(.start, .stop):active:not(:disabled, [aria-disabled=true]) { filter: brightness(.93); }
+  .go.start:is(:hover:not(:where([data-touch] *)), :active):not(:disabled, [aria-disabled=true]) { background: var(--go); }
   .go.stop:is(:hover:not(:where([data-touch] *)), :active):not(:disabled) { background: var(--stop); }
   /* The label element always says INIT (ds.js); START and STOP are drawn here, each under its own shape. */
   .go:is(.start, .stop) b { display: none; }
@@ -172,9 +172,9 @@
   .go.start i { display: block; width: .74em; height: .84em; margin-left: .16em; clip-path: polygon(0 0, 100% 50%, 0 100%); }
   .go.stop i { display: block; width: .74em; height: .74em; border-radius: var(--r-mark); }
   .go.waiting { opacity: .7; }
-  /* Nothing to start: an empty ring. Not dimmed, so it still reads from across a pit. */
-  .go:disabled, .go:is(.start, .stop):disabled { opacity: 1; border-color: var(--line-strong); background: none; color: var(--quiet); }
-  .go:disabled::before { border-color: var(--line); }
+  /* Nothing to start, or resting after a STOP (aria-disabled): an empty ring. Not dimmed, so it still reads from across a pit. */
+  .go:is(:disabled, [aria-disabled=true]), .go:is(.start, .stop):is(:disabled, [aria-disabled=true]) { opacity: 1; border-color: var(--line-strong); background: none; color: var(--quiet); }
+  .go:is(:disabled, [aria-disabled=true])::before { border-color: var(--line); }
   .go:focus-visible { outline-offset: 3px; }
   /* Stop an op mode that is initialized but not started. Beside the button, so START stays where INIT was. */
   .abort { position: absolute; top: calc(var(--top) + var(--size) / 2); left: calc(var(--left) + var(--size) + 28px); translate: 0 -50%; display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 14px; border-color: var(--bad-line); background: var(--bad-bg); color: var(--bad); font-weight: 600; white-space: nowrap; }

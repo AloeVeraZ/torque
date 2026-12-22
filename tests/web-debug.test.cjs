@@ -11,12 +11,12 @@ const debugTest=(name,fn)=>test(name,{skip:fs.existsSync(path.join(deps,'esbuild
 const tick=()=>new Promise(r=>setTimeout(r,0));
 
 // A fake robot behind web/own.js, and web/runtime.js's over/hold/page/storage, recording what the module does.
-async function setup({kind='usb',page='calibrate',built=true,unbuilt=false,gate=null,servoRunning}={}){
+async function setup({kind='usb',page='calibrate',built=true,unbuilt=false,current=true,gate=null,servoRunning}={}){
   const {debugActions}=new Function(await bundle()+';return dbg;')();
   const log=[],events=[],stages=[],store={},sessions=[],kept=[];let holds=0,guard=null;
   const c={kind,host:kind==='usb'?'usb':'192.168.43.1',serial:kind==='usb'?'HUB1':undefined,...(kind==='usb'?{shell:async()=>''}:{})};
   const own={DEBUG_FILE:'TorqueDebug.java',RETIRED_FILES:['old'],debugName:()=>'Torque_2026-12-18_Debug',debugSource:()=>'source',buildProblem:e=>'problem: '+e,
-    debugCurrent:async()=>({current:true,opMode:'Torque_2026-12-18_Debug'}),debugIdle:async()=>{log.push('idle');return true;},unbuilt:async()=>unbuilt,usbCrashes:async()=>['before'],
+    debugCurrent:async()=>({current,opMode:'Torque_2026-12-18_Debug'}),debugIdle:async()=>{log.push('idle');return true;},unbuilt:async()=>unbuilt,usbCrashes:async()=>['before'],
     send:async(_c,files,options)=>{log.push(['send',Object.keys(files),options]);options.onProgress('building','TorqueDebug.java');options.backup('Team.java','old text');if(gate)await gate;return built?{built:true}:{built:false,errors:['x'],problem:'problem: x'};},
     debugGuard:(_c,options)=>{log.push(['guard',options.before]);return new Promise((ok,fail)=>{guard={ok,fail,options};});},
     runDebug(_c,options){let end;const s={options,lines:[],ended:new Promise((ok,fail)=>{end={ok,fail};}),send:line=>{s.lines.push(line);return true;},camera:on=>on,stop:why=>{s.stopped=why;end.ok(why);},abandon(){},end};sessions.push(s);return s;}};
@@ -155,4 +155,32 @@ debugTest('with nobody pressing, the team’s saved and unbuilt code is not buil
   assert.equal((await m.run('debug-install',{auto:true,noStart:true})).problem,'problem: x');
   await assert.rejects(m.run('debug-install',{auto:true,noStart:true}),/problem: x Press Try again/);assert.equal(sends(),1);
   await m.run('debug-install',{auto:true});assert.equal(sends(),2);
+});
+debugTest('over Wi-Fi nobody’s press never builds, a press does, and a copy that is on the robot already starts by itself',async()=>{
+  const host='192.168.43.1',t=await setup({kind:'wifi',current:false}),{m,log}=t,sends=()=>log.filter(l=>l[0]==='send').length;
+  await assert.rejects(m.run('debug-install',{host,auto:true,noStart:true}),/^Error: Over Wi-Fi, Torque can’t tell .* press Try again\.$/);assert.equal(sends(),0);assert.ok(!log.includes('idle'),'nothing on the robot is stopped for it');
+  assert.equal((await m.run('debug-install',{host,auto:true})).built,true);assert.equal(sends(),1);
+  assert.equal(await m.run('debug-start',{host,session:'s',auto:true,noStart:true}),true);assert.equal(t.sessions.length,1);
+  // On the robot and only not listed yet: no words that make the page wait for a press.
+  const late=await setup({kind:'wifi'});await assert.rejects(late.m.run('debug-install',{host,auto:true,noStart:true}),e=>/does not list Torque Debug yet/.test(e.message)&&!/press Try again/i.test(e.message));
+  assert.ok(!late.log.some(l=>l[0]==='send'));
+});
+// The page's side (ui/simulation.js debugAutoTick), with a pretend Torque Debug.
+test('a wait for Try again ends once Torque Debug runs, whoever started it, and the Wi-Fi one ends with that connection',async()=>{
+  const page=fs.readFileSync(path.join(__dirname,'../ui/simulation.js'),'utf8'),wifi=/WIFI_UNSURE='([^']+)'/.exec(fs.readFileSync(path.join(__dirname,'../web/debug.js'),'utf8'))[1];
+  const cut=(from,to)=>{const a=page.indexOf(from),b=page.indexOf(to,a);assert.ok(a>=0&&b>a,from);return page.slice(a,b);};
+  const make=()=>{const w={conn:{id:'wifi:a',host:'a'},running:false,runs:0,answer:{error:wifi}};
+    const live={running:()=>w.running,state:()=>({}),run:async()=>{w.runs++;if(w.answer.started)w.running=true;return w.answer;}};
+    Object.assign(w,new Function('liveDebug','w','document',`let setupShown=false,calibrating=true,active=false,linksCal=null,liveCamera=null;const debugPage=()=>'calibrate',debugAway=()=>false,debugWanted=()=>!!w.conn,debugBusy=()=>false;
+      ${cut("const calHost=",'// Field camera needs')}${cut('const DEBUG_WAITS=',"// Torque Debug's one banner")}${cut('function debugEnded(','function calGate(')}
+      return {tick:debugAutoTick,ended:debugEnded,auto:debugAuto,text:()=>calAutoText};`.replaceAll('setupConn','w.conn'))(live,w,{}));return w;};
+  const w=make();await w.tick();assert.equal(w.runs,1);assert.match(w.auto.hold,/^Over Wi-Fi/);await w.tick();assert.equal(w.runs,1,'it waits');
+  // The same robot gone and back: still waiting. Run test starts it: a drop after that is tried again by itself.
+  w.conn=null;await w.tick();w.conn={id:'wifi:a',host:'a'};await w.tick();assert.ok(w.auto.hold);assert.equal(w.runs,1);
+  w.running=true;await w.tick();assert.equal(w.auto.hold,'');assert.equal(w.text(),'');
+  w.running=false;w.answer={started:true};w.ended({ended:'lost'});w.auto.retryAt=0;await w.tick();assert.equal(w.running,true);assert.equal(w.runs,2);
+  // Someone else's op mode took over: that wait stays, on another connection too.
+  w.running=false;w.ended({ended:'ended'});w.conn={id:'usb:S',host:'usb'};await w.tick();assert.equal(w.auto.hold,'ended');assert.equal(w.runs,2);
+  // The cable goes in while the Wi-Fi one waits.
+  const c=make();await c.tick();c.answer={started:true};c.conn={id:'usb:S',host:'usb'};await c.tick();assert.equal(c.running,true);assert.equal(c.text(),'');
 });

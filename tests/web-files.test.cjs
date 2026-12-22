@@ -110,7 +110,9 @@ test('a checkpoint that fails by itself opens no dialog over Stop; a save the st
   window.TorqueAccessHelp = e => help.push(e.name);
   const {name} = await simFile('project-save',{setupId:'a',text}), gone = async () => { throw Object.assign(Error(),{name:'NotFoundError'}); };
   Object.assign(files.get(name),{getFile:gone,createWritable:gone});
-  await assert.rejects(simFile('project-checkpoint',{setupId:'a',calibration:{},robot:{}}),{name:'NotFoundError'});
+  // Calibrate's own notice shows this message, so it is Torque's sentence and not the browser's.
+  window.TorquePlainError = (await import('../web/file-access.js')).plainError;
+  await assert.rejects(simFile('project-checkpoint',{setupId:'a',calibration:{},robot:{}}),{name:'NotFoundError',message:/^A file Torque needs is missing\./});
   assert.deepEqual(help,[]);
   await assert.rejects(simFile('project-save',{setupId:'a',text}),{name:'NotFoundError'});
   assert.deepEqual(help,['NotFoundError']);

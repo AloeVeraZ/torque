@@ -20,6 +20,13 @@ test('Configure offers the right role for each I2C device',()=>{
   assert.doesNotMatch(E.portsHtml(e),/data-ce-role/,'without Setup to ask, nothing is offered');
 });
 
+test('Configure says once, above the servo ports, what else gets a pulse when a servo moves, and only where there is a servo',()=>{
+  const module={portal:'p',address:173},hub={name:'Control Hub',portal:'p',address:173,tag:'LynxModule',parent:true},e=devices=>({hubs:[hub],devices,hub:0,family:'servo'});
+  const check={off:'',note:'<p data-kept-port></p>',said:()=>'',key:()=>'k',box:()=>'',live:()=>false},servos=[0,1].map(port=>({name:'claw'+port,tag:'Servo',port,family:'servo',module}));
+  const html=E.portsHtml(e(servos),{check});assert.equal(html.match(/data-kept-port/g).length,1);assert.ok(html.indexOf('data-kept-port')<html.indexOf('Minimum PWM'));
+  assert.doesNotMatch(E.portsHtml(e([]),{check}),/data-kept-port/);
+});
+
 test('the IMU keeps its place and turns it through the hub mounting; the OTOS through its odometry',()=>{
   let r=C.robot(P.place(base(),'imu',{kind:'expansionHub',x:2,y:-3.5,z:4,from:'cad',part:'Expansion Hub',a:'left',b:'up'}),'ftc');
   assert.deepEqual([r.hubLogo,r.hubUsb],['left','up'],'the IMU’s two directions are RevHubOrientationOnRobot’s');

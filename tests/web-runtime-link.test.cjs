@@ -397,6 +397,9 @@ linkTest('the cable pulled while Drive is on it: Drive goes on over the same rob
   down=false;w.current='HUB1';await settle();pull();await until('Bot');
   down=true;wifiEnds();await new Promise(r=>setTimeout(r,4000));assert.equal((await stateOf(w)).title,'Bot','no cable yet');
   w.hubs=[{serial:'HUB1'}];w.usbChange({why:'plugged'});await until('Control Hub (USB)');
+  // Closed after a pull and opened again by a press: it could be another robot at that address, so its cable never takes over.
+  down=false;w.current='HUB1';await settle();pull();await until('Bot');await w.deck.close();await w.deck.open({id:'Bot'});await settle();
+  w.hubs=[{serial:'HUB1'}];down=true;wifiEnds();await new Promise(r=>setTimeout(r,5500));assert.equal((await stateOf(w)).title,'Bot');
   await w.deck.close();
 });
 
@@ -646,6 +649,29 @@ linkTest('Connect over Wi-Fi opens the saved robot that answers, and pressed too
   w.ping=answers('10.0.0.5');await looks(w);st=await stateOf(w);assert.deepEqual([st.title,st.error],['Home','']);await w.deck.close();
   w=deaf(await world({hubs:[],ping:answers()}));await press(w);assert.equal((await stateOf(w)).error,'Torque could not reach the robot at 192.168.43.1.','with no robot saved');
   w=await world({hubs:[],saved:[home],ping:host=>({robot:host==='192.168.43.1',helper:false})});await press(w);assert.equal((await stateOf(w)).error,'missing helper at 192.168.43.1');
+});
+linkTest('a hub plugged in while a Wi-Fi robot is being asked for opens once that robot didn’t answer; one already in stays out of a press',async()=>{
+  const asked=w=>w.log.filter(l=>l==='connectUSB').length;
+  // Plugged in as the addresses are asked, or as the link is: hold is what waits meanwhile.
+  for(const [what,when,open] of [['ping','ping'],['link','link'],['screen.js opened it meanwhile','ping',true],['cancelled','link']]){
+    const w=await world({hubs:[],ping:()=>({})});let go;const hold=new Promise(r=>{go=r;});if(when==='ping')w.ping=()=>hold.then(()=>({}));
+    const wifi=w.context.__wifi.open;w.context.__wifi.open=host=>({...wifi(host),robocol:async()=>{await hold;throw Error('Torque could not reach the robot at '+host+'.');}});
+    const press=w.deck.open({any:true});await settle();w.hubs=[{serial:'HUB1'}];if(open)w.current='HUB1';w.usbChange({why:'plugged'});assert.equal(asked(w),0);
+    if(what==='cancelled'){w.deck.cancelOpen();await w.deck.close();}go();await press;await settle();
+    assert.deepEqual([asked(w),w.frames.length,(await stateOf(w)).title],what==='cancelled'?[0,0,'']:open?[0,1,'Control Hub (USB)']:[1,0,'192.168.43.1'],what);await w.deck.close();
+  }
+  const w=deaf(await world({ping:answers()}));w.usbChange({why:'plugged'});await w.deck.open({any:true});await settle();
+  assert.equal(asked(w),0);assert.match((await stateOf(w)).error,/could not reach/);
+});
+linkTest('from the cable to Wi-Fi in one press: Torque lets go of its own cable first, then asks while the hub’s relay is still ending',async()=>{
+  const USB='The robot is in use over its USB cable.',OTHER='Another Driver Station is using Torque\'s Wi-Fi link on this robot.';
+  for(const [why,error,tries] of [[USB,'',3],[OTHER,OTHER,1]]){
+    const w=await world({saved:[ftc('Bot','http://10.0.0.5/')],ping:answers('10.0.0.5')});w.current='HUB1';let left=2;const seen=[];
+    w.context.__usb.close=()=>{w.current=null;return true;};
+    const wifi=w.context.__wifi.open;w.context.__wifi.open=host=>({...wifi(host),robocol:async()=>{seen.push(w.current);if(left-->0)throw Object.assign(Error(why),{code:'held'});return fakeLink();}});
+    await w.robot.show(w.usb,{pressed:true});await settle();await w.link('usb-watch',{on:false});assert.equal(w.current,'HUB1');
+    await w.deck.open({any:true});const st=await stateOf(w);assert.deepEqual([st.title,st.error,seen],['Bot',error,Array(tries).fill(null)]);await w.deck.close();
+  }
 });
 linkTest('at the address every Control Hub shares, the hub’s own Wi-Fi name says which saved robot it is',async()=>{
   const at='http://192.168.43.1/',A={...ftc('Robot A',at),ssid:'111-A-RC',autoName:false,lastOpened:9},B={...ftc('Robot B',at),ssid:'222-B-RC',autoName:false},C={...ftc('Robot C',at),ssid:'',autoName:false};

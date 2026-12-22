@@ -139,6 +139,14 @@ fs.mkdirSync(results,{recursive:true});
     await ctx.route(/^http:\/\/10\.0\.0\.52:8080\//,()=>{});await click('#robot-kind-other');await p.fill('#robot-url','10.0.0.52');
     const tabs=ctx.pages().length;await click('#open-robot');await click('#cancel-robot-edit');await p.waitForTimeout(3000);await noRobot();
     assert.deepEqual([ctx.pages().length,await p.evaluate(()=>state.robots.some(r=>r.url.includes('10.0.0.52')))],[tabs,false]);
+    // A robot Drive couldn't reach is not open: once its address is corrected, its button tries the new one.
+    await ctx.route(/^http:\/\/10\.0\.0\.(53|54):8080\//,r=>r.abort());
+    await click('#manage-robots');await click('#add-saved-robot');await p.fill('#robot-url','10.0.0.53');await p.fill('#robot-name','Moved bot');await click('#save-robot');
+    const moved=p.locator('#robot-list article').filter({hasText:'Moved bot'}),connect=moved.getByRole('button',{name:'Connect',exact:true});
+    await connect.click();await until('#page-status-message','10.0.0.53');await p.locator('#retry').waitFor();await p.evaluate(()=>showRobotLibrary());
+    await moved.getByRole('button',{name:'Edit'}).click();await p.fill('#robot-url','10.0.0.54');await click('#save-robot');
+    await connect.click();await until('#page-status-message','could not reach the robot at 10.0.0.54');
+    await p.evaluate(()=>showRobotLibrary());await moved.getByRole('button',{name:'Delete'}).click();await click('#drive-tab');await noRobot();
     await click('#other-connection');
     // A slip in the address says what to type, never the browser's own words.
     await p.fill('#robot-url','192.168.1');await click('#open-robot');await until('#robot-form-error','Enter the robot address, such as 192.168.43.1.');

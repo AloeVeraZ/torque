@@ -114,15 +114,16 @@ function showHubPhoto(mark){
 }
 showHubPhoto($('.hub-picture'));
 function renderLibrary(force=false){
-  const key=JSON.stringify([state.robots,wifi.ssid,state.robot?.id,!!state.url,$('#library-search').value]);if(key===listKey&&!force)return;listKey=key;
+  const key=JSON.stringify([state.robots,wifi.ssid,state.robot?.id,!!state.url&&!state.error,$('#library-search').value]);if(key===listKey&&!force)return;listKey=key;
   // Wi-Fi helps find a saved profile. Drive orders only successful connections, regardless of network.
   const query=$('#library-search').value.toLowerCase(),all=state.robots||[],here=r=>!!r.ssid&&r.ssid===wifi.ssid,robots=all.filter(r=>`${r.name} ${r.url} ${r.ssid}`.toLowerCase().includes(query)).sort((a,b)=>here(b)-here(a));
   // An FTC robot counts once its Driver Station connected (web/station.js connected()). The website can't see another origin's tab
   // load, so a robot page it opened counts when opened.
   const recents=(api.web?all.map(r=>r.kind==='ftc'?r:{...r,lastConnectedAt:r.lastOpened}):all).filter(r=>Number.isFinite(r.lastConnectedAt)&&r.lastConnectedAt>0).sort((a,b)=>b.lastConnectedAt-a.lastConnectedAt).slice(0,5);
-  const connect=r=>void task(()=>state.url&&state.robot?.id===r.id?showPage('drive'):openRobot({id:r.id}));
+  // One Drive couldn't reach is not open: its button tries again, at the address it has now.
+  const isOpen=r=>!!state.url&&!state.error&&state.robot?.id===r.id,connect=r=>void task(()=>isOpen(r)?showPage('drive'):openRobot({id:r.id}));
   $('#recent-robots').replaceChildren(...recents.map(r=>{
-    const button=el('button','recent-robot'),current=state.url&&state.robot?.id===r.id;
+    const button=el('button','recent-robot'),current=isOpen(r);
     // Two robots named after the same Wi-Fi are told apart by their addresses.
     const detail=[r.ssid,hostOf(r.url)].find(text=>text&&text!==r.name)||'';
     button.type='button';button.title=r.name+' · '+r.url;button.setAttribute('aria-label',(current?'Back to ':'Connect to ')+r.name+(detail?' · '+detail:''));
@@ -133,12 +134,12 @@ function renderLibrary(force=false){
   $('#recent-empty').hidden=recents.length>0;
   // A row arrives once: drawn again (a save, a new Wi-Fi), it stays where it is instead of rising in a second time.
   const shown=renderLibrary.shown||new Set();renderLibrary.shown=new Set(robots.map(r=>r.id));
-  $('#robot-list').replaceChildren(...robots.map((r,i)=>{const row=el('article','saved-row'+(here(r)?' here':'')+(state.robot?.id===r.id&&state.url?' open':'')+(shown.has(r.id)?' stays':'')),kind=el('span',r.kind==='ftc'?'robot-kind-mark hub-picture':'robot-kind-mark'),name=el('div','saved-name'),meta=el('small','',[hostOf(r.url),here(r)?'on this Wi-Fi':r.ssid?`on ${r.ssid}`:'any Wi-Fi',api.web&&r.lastOpened?`opened ${since(r.lastOpened)}`:r.lastConnectedAt?`connected ${since(r.lastConnectedAt)}`:''].filter(Boolean).join(' · '));
+  $('#robot-list').replaceChildren(...robots.map((r,i)=>{const row=el('article','saved-row'+(here(r)?' here':'')+(isOpen(r)?' open':'')+(shown.has(r.id)?' stays':'')),kind=el('span',r.kind==='ftc'?'robot-kind-mark hub-picture':'robot-kind-mark'),name=el('div','saved-name'),meta=el('small','',[hostOf(r.url),here(r)?'on this Wi-Fi':r.ssid?`on ${r.ssid}`:'any Wi-Fi',api.web&&r.lastOpened?`opened ${since(r.lastOpened)}`:r.lastConnectedAt?`connected ${since(r.lastConnectedAt)}`:''].filter(Boolean).join(' · '));
     row.style.setProperty('--i',String(Math.min(i,8)));kind.setAttribute('aria-hidden','true');
     kind.innerHTML=`<svg class="ui-icon" viewBox="0 0 24 24"><use href="#glyph-${r.kind==='ftc'?'cpu':'globe'}"/></svg>`;
     if(r.kind==='ftc')showHubPhoto(kind);
     name.append(el('strong','',r.name),meta);name.querySelector('strong').title=r.name;meta.title=r.url;
-    const actions=el('div','saved-actions'),open=el('button','secondary',state.robot?.id===r.id&&state.url?'Back to it':'Connect'),change=el('button','edit text-button quiet','Edit'),remove=el('button','delete text-button quiet removes','Delete');
+    const actions=el('div','saved-actions'),open=el('button','secondary',isOpen(r)?'Back to it':'Connect'),change=el('button','edit text-button quiet','Edit'),remove=el('button','delete text-button quiet removes','Delete');
     open.onclick=()=>connect(r);change.onclick=()=>showRobotForm(true,r);remove.onclick=()=>void task(()=>api.remove(r.id));actions.append(open,change,remove);row.append(kind,name,actions);return row;}));
   $('#library-empty').hidden=robots.length>0;
   $('#library-empty-art').toggleAttribute('hidden',all.length>0);
@@ -315,6 +316,8 @@ function openWifiPicker(){setMenu(false);$('#wifi-popover').hidden=false;$('#net
 api.onWifiScan?.(showNearby);
 $('#refresh-wifi').onclick=()=>void scan();$('#wifi-location').onclick=()=>void task(()=>api.locationSettings());$('#system-wifi').onclick=()=>void task(()=>api.systemWifi());
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.wifi-anchor'))closeWifiPicker();});
+// A press inside the website's Driver Station never reaches this page, only takes its focus: it closes the menu and the list too, so the gamepads drive again.
+window.addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement?.id==='station-frame'){setMenu(false);closeWifiPicker();}},0));
 async function openSystemWifi(){try{await api.systemWifi();}catch(error){$('#wifi-error').textContent=error.message;}}
 function showSystemWifiMessage(){
   const {ssid,robot}=pendingWifi;

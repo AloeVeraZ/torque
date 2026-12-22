@@ -48,7 +48,7 @@ desktops, stacked on narrow windows like the phone app.
 | Practice Timer | 2:30 match clock with ▶: start at Autonomous (3 s lead-in), the Auto → TeleOp transition (8 s), TeleOp (2:00), or Endgame (last 30 s). Beeps mark each change. It runs independently of op modes |
 | Config tile | The robot's active configuration, or `<No Config Set>` |
 | ▼ Select Op Mode ▼ | Left ▼ lists Autonomous op modes, right ▼ lists TeleOp, grouped like the FTC Driver Station |
-| INIT → START → STOP | The white circle walks through the op mode lifecycle; the small ■ button aborts INIT. For a second after an op mode ends, and for as long as presses keep coming, the circle ignores them, so pressing STOP again starts nothing |
+| INIT → START → STOP | The white circle walks through the op mode lifecycle; the small ■ button aborts INIT. After an op mode ends, the circle is greyed until one full second passes without a press on it, so pressing STOP again starts nothing. Picking an op mode ends that wait |
 | Stopwatch and switch | Autonomous 30 s timer: on by default for Autonomous, stops the op mode after 30 s |
 | DS battery | This device's battery, when it has one |
 | Robot battery | Voltage now and the lowest seen (green; yellow below 12 V; red below 11 V); a phone Robot Controller's battery is also shown |

@@ -1,10 +1,11 @@
 import './files.js';
 import {accessHelp,folderHint,plainError} from './file-access.js';
 window.TorqueAccessHelp=accessHelp;
+window.TorquePlainError=plainError;
 import {nameKey,nameProblem} from './robot-names.js';
 import {startStorage,setupRestart,onlyTab} from './restart.js';
 import {strafer} from '../ui/assets/robots/catalog.json';
-import {openFolder,findRecovery} from './folder.js';
+import {openFolder,findRecovery,sameRobots} from './folder.js';
 import {offline} from './offline.js';
 import {holdsRobots,browserHoldsRobots,carryToFolder,keepTemporary} from './save-folder.js';
 
@@ -16,7 +17,8 @@ const permission={mode:'readwrite'};
 const switching='torque-pick-another-folder';
 const supported=typeof window.showDirectoryPicker==='function';
 const title=$('#web-title'),note=$('#web-note');
-let current=null, lastState, db, projectFailure=null, initialProject=null;
+// closed: the words of the save error the student closed. The same error stays closed until a save works or the storage label is pressed.
+let current=null, lastState, db, projectFailure=null, initialProject=null, closed='';
 async function remembered(value){
   db??=new Promise((resolve,reject)=>{
     const request=indexedDB.open('torque-folders',1);
@@ -59,7 +61,7 @@ function display(state=lastState){
     label.setAttribute('aria-label','Temporary session. Changes won’t be saved.');
     $('#web-storage-description').textContent='Reloading or closing this tab will discard your robots. Download a copy with Save file… before leaving.';
   }
-  alert.hidden=!state?.error&&!projectFailure;
+  const failing=!!state?.error||!!projectFailure;
   if(projectFailure){
     const damaged=projectFailure.original!=null;
     const why=projectFailure.error.name==='QuotaExceededError'?'Browser storage is full. Free space and try again.':
@@ -85,6 +87,10 @@ function display(state=lastState){
     const toast=$('#toast');
     if(toast?.textContent==='Robot address saved on this device.')toast.hidden=true;
   }
+  if(!failing)closed='';
+  alert.hidden=!failing||alert.querySelector('p').textContent===closed;
+  // web/offline.js reads this, as a closed error still means changes that are not saved.
+  alert.toggleAttribute('data-unsaved',failing);
   // No dialog here: a save can fail by itself while the robot moves, and a dialog would cover Stop.
   const sim=$('#sim-saved');
   if(sim&&state&&sim.dataset.folder!==undefined)sim.textContent=status+' · '+state.name;
@@ -320,9 +326,12 @@ function mount(){
     <section id="web-save-error" class="notice" role="alert" hidden>
       <p></p><div class="button-row"><button class="secondary" id="web-save-copy">Download changes</button>
       <button class="secondary" id="web-save-original" hidden>Download original</button>
-      <button class="primary" id="web-save-retry">Try again</button></div>
+      <button class="primary" id="web-save-retry">Try again</button>
+      <button class="text-button" id="web-save-close">Close</button></div>
     </section>`);
-  $('#web-storage-label').onclick=()=>$('#web-folder-info').showModal();
+  $('#web-save-close').onclick=()=>{closed=$('#web-save-error p').textContent;display();};
+  // It brings back a save error that was closed, with its buttons.
+  $('#web-storage-label').onclick=()=>{closed='';display();$('#web-folder-info').showModal();};
   $('#web-folder-done').onclick=()=>$('#web-folder-info').close();
   $('#web-folder-change').onclick=async()=>{
     $('#web-folder-info').close();
@@ -490,5 +499,5 @@ async function start(){
   if(!current)lastState=null;
   navigator.storage?.persist?.().catch(()=>{});
 }
-window.TorqueStorageUI={mount,display,projectError};
+window.TorqueStorageUI={mount,display,projectError,sameRobots};
 window.TorqueStart=start;

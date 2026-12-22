@@ -79,6 +79,28 @@ linkTest('the team saved code it hasn’t built: nothing is added (it may not bu
   assert.notEqual(await putWifiLink(h),true);assert.ok(!h.log.some(l=>/save|build\/start|shell am/.test(l)));
   await putWifiLink(h);assert.equal(h.log.filter(l=>l==='GET /torque/ping').length,2);
 });
+linkTest('why a hub refused the link is kept for the visit, and only while no later read tries again',async()=>{
+  const {putWifiLink,linkRefused}=await load(),how=async h=>{await putWifiLink(h);await putWifiLink(h);return linkRefused(h.serial);};
+  const theirs=hub('R1');await put(theirs,TEAM);
+  assert.equal(await how(theirs),'theirs');assert.equal(await how(hub('R2',{buildOk:[false,true]})),'undone');
+  assert.equal(await how(hub('R3',{teamFails:true})),'team-fails');assert.equal(await how(hub('R4',{unbuilt:true})),undefined);
+  assert.equal(await how(hub('R5')),undefined);assert.equal(linkRefused('never read'),undefined);
+});
+linkTest('once the team’s code builds again the link goes on without a reload, and nothing is written before that',async()=>{
+  const {putWifiLink,linkRefused}=await load(),writes=h=>h.log.filter(l=>/save|delete|build\/start|shell am/.test(l)).length;
+  // The student's own Build press works: the hub's build answers are its last ones from then on.
+  const fixed=h=>h.http('GET','/java/build/start');
+  const fails=hub('F1',{teamFails:true});await putWifiLink(fails);await putWifiLink(fails);assert.equal(writes(fails),0);
+  await fixed(fails);assert.equal(await putWifiLink(fails),true);assert.equal(linkRefused('F1'),undefined);assert.equal(fails.file(),SOURCE);
+  // The link's own build and the one that undoes it failed; the caller has said so, so the next read says nothing more.
+  const broken=hub('F2',{buildOk:[false,false,true]}),said=[],onHeld=t=>said.push(t);
+  assert.equal(await putWifiLink(broken,{onHeld}),'broken');const n=writes(broken);
+  await putWifiLink(broken,{onHeld});assert.deepEqual([writes(broken),said,linkRefused('F2')],[n,[],'team-fails']);
+  await fixed(broken);assert.equal(await putWifiLink(broken),true);
+  // A link that did not build where the team's code does is not tried again.
+  const undone=hub('F3',{buildOk:[false,true]});assert.equal(await putWifiLink(undone),'undone');const m=undone.log.length;
+  await putWifiLink(undone);assert.equal(undone.log.length,m);
+});
 linkTest('why the link has not gone on is said once per hub, and never for a hub that takes it',async()=>{
   for(const [opts,why] of [[{unbuilt:true},/not built\. Press Build/],[{running:[true]},/an op mode is running\. Stop the op mode/],[{teamFails:true},/does not build\. Fix it/]]){
     const {putWifiLink}=await load(),h=hub('HELD',opts),said=[],onHeld=t=>said.push(t);

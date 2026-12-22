@@ -5,13 +5,17 @@ import {LINK_VERSION} from './wifi.js';
 
 // WRITES AND BUILDS ON ROBOT, and restarts the Robot Controller app: puts Torque's Wi-Fi link (src/onbot/TorqueLink.java) on a
 // Control Hub on the cable that lacks it, so the same reads and writes work over its Wi-Fi. Once per hub per visit, in the
-// background. OnBot Java builds every file together and a build that fails takes the team's op modes off the robot, so it never
+// background; again when it stopped because OnBot Java did not build, which the team can fix meanwhile. OnBot Java builds every file together and a build that fails takes the team's op modes off the robot, so it never
 // builds while the team has saved code it hasn't built, nor while a build or an op mode runs, and a build that fails takes the file
 // off again. Answers true (put on and restarted), 'undone' (did not build, taken off again), 'broken' (OnBot Java does not build
 // even without it), 'theirs' (the team has a TorqueLink.java of its own, never written over or taken off) or nothing.
 // Torque's two files on a hub: neither is the team's code.
 const OWN_FILES=['TorqueLink.java','TorqueWifi.java'];
-const STOP_OP_MODE='$Stop$Robot$',SRC='/sdcard/FIRST/java/src',linkTried=new Set();
+// linkTried: each hub's serial -> how its last try this visit ended.
+const STOP_OP_MODE='$Stop$Robot$',SRC='/sdcard/FIRST/java/src',linkTried=new Map();
+// Why the link stays off this hub: 'theirs' or 'undone' until Torque is reloaded, 'broken' or 'team-fails' until OnBot Java builds, else
+// undefined.
+export const linkRefused=serial=>{const how=linkTried.get(serial);return how===true?undefined:how;};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Torque's own TorqueLink.java has this line. The links put on before it had none are known by their whole text (src/onbot/TorqueLink.java
 // at 898fda8, 0718a74, 970c9e3 and affa58e): length and FNV-1a of it -> the version each answers.
@@ -27,19 +31,20 @@ const linkVersion=t=>!t.includes(MARK)?OLD_LINKS[textSum(t)]||0:/\bclass TorqueL
 // read again and again in Setup.
 const HELD={unbuilt:'because OnBot Java has saved code that is not built. Press Build in Program & Manage → OnBot Java, then open Setup and plug the cable in again.',
   'op-mode':'because an op mode is running. Stop the op mode, then open Setup and plug the cable in again.',
-  'team-fails':'because the code in OnBot Java does not build. Fix it and press Build in Program & Manage → OnBot Java, then reload Torque and open Setup with the cable in.'};
+  'team-fails':'because the code in OnBot Java does not build. Fix it and press Build in Program & Manage → OnBot Java, then open Setup and plug the cable in again.'};
 const heldSaid=new Set();
 export async function putWifiLink(c,{onWrite,onBuild,still,backup,onHeld}={}){
   // The cable only: Wi-Fi has no shell to see the team's unbuilt code or to restart the Robot Controller app (TorqueWifi.outdated).
   if(!c.shell)return;
-  if(linkTried.has(c.serial))return;linkTried.add(c.serial);
+  // While OnBot Java still doesn't build, putFile stops at its status and writes nothing.
+  if(linkTried.has(c.serial)&&!['team-fails','broken'].includes(linkTried.get(c.serial)))return;linkTried.set(c.serial);
   let running=0;try{running=Number(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque)||0;}catch{}
   if(running>=LINK_VERSION)return;
   const {did,again,why,clock}=await putFile(c,{file:'TorqueLink.java',source:linkSource,versionOf:linkVersion,running,onWrite,onBuild,still,backup});
-  if(again)linkTried.delete(c.serial);
-  // An older link that answers still works, so only its update is held back.
-  const key=c.serial+' '+why;if(!did&&!clock&&HELD[why]&&onHeld&&!heldSaid.has(key)){heldSaid.add(key);
-    onHeld((running?'Torque can’t update its Wi-Fi link on this robot yet, ':'Torque’s Wi-Fi link is not on this robot yet, ')+HELD[why]);}
+  if(again)linkTried.delete(c.serial);else linkTried.set(c.serial,did||why);
+  // An older link that answers still works, so only its update is held back. 'broken' is said by the caller, so the next try is silent.
+  const key=c.serial+' '+why;if(!clock&&HELD[why]&&onHeld&&!heldSaid.has(key)){heldSaid.add(key);
+    if(!did)onHeld((running?'Torque can’t update its Wi-Fi link on this robot yet, ':'Torque’s Wi-Fi link is not on this robot yet, ')+HELD[why]);}
   return did;
 }
 export const STOP_APP='am force-stop com.qualcomm.ftcrobotcontroller',
