@@ -39,9 +39,10 @@
       <p>Seen from above with the front at the top. Direction in code is what <code>setDirection</code> needs so that positive power drives that wheel forward.</p>
       <p>Torque found these by moving the robot. They hold while each mecanum wheel’s rollers point toward the middle of the robot seen from above.</p></article>`;}
   // Prints the sheet: it alone shows on paper (ui/field-camera.css, @media print).
-  function print(p,opts){const doc=globalThis.document;if(!doc?.body||typeof globalThis.print!=='function')return false;
+  const print=(p,opts)=>printHtml(sheetHtml(p,opts));
+  function printHtml(html){const doc=globalThis.document;if(!doc?.body||typeof globalThis.print!=='function')return false;
     let box=doc.getElementById('wheel-sheet-print');if(!box){box=doc.createElement('div');box.id='wheel-sheet-print';doc.body.append(box);}
-    box.innerHTML=sheetHtml(p,opts);globalThis.print();return true;}
+    box.innerHTML=html;globalThis.print();return true;}
 
-  return {cornerOf,namesFor,plan,sheetHtml,print};
+  return {cornerOf,namesFor,plan,sheetHtml,print,printHtml};
 });

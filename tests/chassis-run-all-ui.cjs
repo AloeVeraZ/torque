@@ -74,7 +74,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await page.evaluate(()=>{rig.samples=[];rig.fail='checks';});
     await go();await pane.locator('[data-phase=checks][data-state=failed]').waitFor();await start.waitFor();
     const failed=await states();
-    assert.equal(failed.checks,'failed');assert.equal(failed.results,'failed');
+    assert.equal(failed.checks,'failed');assert.equal(failed.results,'incomplete');
     assert.ok(Object.entries(failed).every(([id,state])=>['checks','results'].includes(id)||second.includes(id)?state!=='blocked':state==='blocked'),JSON.stringify(failed));
     assert.deepEqual(await samples(),[]);
     await page.evaluate(()=>{rig.fail=null;});

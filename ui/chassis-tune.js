@@ -300,6 +300,54 @@
     return b?{top:b.power,least:res.least,slowFrom:b.slowFrom,brake:b.brake,done:tol,rate:b.rate,coast:b.coast,worst:b.worst,seconds:b.seconds,repeats:res.repeats,rounds:res.rounds,at,by}
       :{done:tol,rounds:res?.rounds||[],repeats:res?.repeats,none:true,problem:res?.problem||'',at,by};}
 
-  return {PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
+  // ---------------------------------------------------------------- 8. the words of a missed row, and the report
+  // rows: the pane's list, each {id, label, state, issue, run (what that check measured), measuredAt}. A saved reading that was
+  // never taken comes back as null, so numbers are read with finite and never turned into one.
+  const cornerName=k=>({frontLeft:'Front left',frontRight:'Front right',backLeft:'Back left',backRight:'Back right'})[k];
+  const at=p=>`${Math.round(p*100)}%`,deg=v=>`${Math.abs(v).toFixed(1)}°`,tight=t=>String(t).replace(/(\d)\s%/g,'$1%'),sentence=s=>String(s||'').split(/(?<=[.!?]) /)[0];
+  // A check that missed, for its row: where it missed and why, and what was kept.
+  function missWords({id,run={},issue=''}){
+    const t=id==='turn'?run.turn:null,mo=id==='xy'?run.motion:null,why=t?.issue||mo?.issue||String(issue||''),m=/\b(missed|dropped twice) at (\d+)%/.exec(why);
+    const kept=t?(t.best&&!t.unsaved?`, kept ${at(t.best.power)}`:', kept nothing'):mo?(/ kept (\d+)%/.exec(why)?`, kept ${/ kept (\d+)%/.exec(why)[1]}%`:', kept nothing'):'';
+    if(t?.unsaved&&!m)return 'not saved, because the moves before it missed';
+    if(t&&!m&&t.best&&!t.unsaved)return `failed at the 45° check${kept}`;
+    if(!m){const first=sentence(issue||why).replace(/\.$/,'');return /^Not saved/.test(first)?lower(first):first?`failed: ${lower(first)}`:'failed';}
+    if(m[1]!=='missed')return `stopped at ${m[2]}%: the connection dropped twice${kept}`;
+    if(t){const miss=(t.rounds||[]).filter(r=>!r.ok&&at(r.power)===m[2]+'%').at(-1);
+      return `failed at ${m[2]}%: ${finite(miss?.worst)?`stopped ${deg(miss.worst)} off`:'the turns did not settle'}${kept}`;}
+    if(mo)return `failed at ${m[2]}%: ${lower(why.slice(0,m.index).trim())} missed twice${kept}`;
+    const next=String(issue).slice(sentence(issue).length).trim();
+    return `failed at ${m[2]}%${next?`: ${lower(sentence(next).replace(/\.$/,''))}`:''}`;}
+  // The robot in one line, for the Results row: its rating and the first thing that pulled it down. '' when the run gave none.
+  const healthWords=h=>!finite(h?.score)?'':`${h.score} out of 100, ${h.grade}${h.reasons?.length?`. ${tight(sentence(h.reasons[0])).replace(/\.$/,'')}`:''}`;
+  // The page a team keeps: what each row measured, by wheel, and what to look at first. A check that measured nothing is named, never guessed.
+  function reportHtml(rows,{robot='',date='',sim=false,plan=null,saved=''}={}){
+    const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]),run=id=>rows.find(r=>r.id===id)?.run||{};
+    const table=(head,body)=>`<table><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    const none='not measured',p=t=>`<p>${esc(t)}</p>`,health=run('results').health,motors=run('wheels').motors||run('xy').motors||{},comp=run('xy').comp||run('wheels').comp,out=[];
+    const wheels=CORNERS.map(k=>{const w=plan?.rows?.find(x=>x.key===k),name=w?.name||run('hub').roles?.[k]||run('wheels').roles?.[k];return name?{name,label:cornerName(k),m:motors[name]||{},w,sum:run('hub').summary?.wheels?.find(x=>x.key===k)}:null;}).filter(Boolean);
+    out.push(`<h1>${esc(robot||'Robot')} chassis tuning</h1>`,p([date,sim?'simulated robot':'',finite(health?.score)?`rated ${health.score} out of 100 (${health.grade})`:'not rated, because the run stopped early'].filter(Boolean).join(', ')));
+    if(health?.reasons?.length)out.push('<h2>Look at these first</h2>',`<ol>${health.reasons.map(t=>`<li>${esc(tight(t))}</li>`).join('')}</ol>`);
+    else if(finite(health?.score))out.push(p('Nothing on this chassis stood out. All four wheels started and pulled about the same.'));
+    if(wheels.length)out.push('<h2>Wheels</h2>',table(['Wheel','Motor','Plugged into','Direction','Starts at','Extra to start','Share of power'],wheels.map(({name,label,m,w,sum})=>[label,name,
+      w&&w.port!=null?`${w.hub||'Hub'} port ${w.port}`:m.port||'–',w?.direction||(sum?sum.reversed?'REVERSE':'FORWARD':none),finite(m.breakaway)?at(m.breakaway):none,
+      finite(comp?.kS?.[name])?at(comp.kS[name]):none,finite(comp?.balance?.[name])?at(comp.balance[name]):none])),
+      p('Starts at is the lowest power that turned the wheel. Extra to start is added so a stiff wheel starts with the others. Share of power slows the faster wheels to match the slowest one.'));
+    const straight=(run('moves').straight||[]).filter(s=>finite(s.dYaw));
+    if(straight.length)out.push('<h2>Driving straight</h2>',table(['Move','Turned on the way'],straight.map(s=>[s.label,Math.abs(s.dYaw)<.05?'0.0°':`${deg(s.dYaw)} ${s.dYaw>0?'left':'right'}`])));
+    const mo=run('xy').motion,inches=mo?.unit==='in',speed=x=>!x?none:inches&&finite(x.speed)?`${x.speed} in/s`:finite(x.ticks)?`${x.ticks} ticks/s`:none;
+    const powers=[...new Set([...(mo?.forward||[]),...(mo?.strafe||[])].map(x=>x.power).filter(finite))].sort((a,b)=>a-b);
+    if(powers.length)out.push('<h2>Speed</h2>',table(['Power','Forward','Sideways'],powers.map(u=>[at(u),speed(mo.forward?.find(x=>x.power===u)),speed(mo.strafe?.find(x=>x.power===u))])));
+    const t=run('turn').turn,rounds=(t?.rounds||[]).filter(r=>finite(r?.power));
+    if(t)out.push('<h2>Turning</h2>',p(t.best&&!t.unsaved?`Turn at up to ${at(t.best.power)} power and start slowing ${finite(t.best.slowFrom)?`${Math.round(t.best.slowFrom)}°`:'well'} before the angle.${finite(t.best.worst)?` At that power it stopped within ${deg(t.best.worst)}.`:''}`:'No turn power was kept, so there is no turn setting from this run.'),
+      ...(rounds.length?[table(['Turn power','Furthest off when it stopped','Result'],rounds.map(r=>[at(r.power),finite(r.worst)?deg(r.worst):none,r.ok?'landed':'missed']))]:[]));
+    const still=run('checks').still||run('checks').evidence?.heading?.still;
+    if(finite(still?.rate))out.push('<h2>IMU</h2>',p(`Sitting still, the heading drifts ${Math.abs(still.rate).toFixed(2)}° a second. That is about ${Math.round(Math.abs(still.rate)*150)}° over a 2 minute 30 second match.`));
+    const missed=rows.filter(r=>r.id!=='results'&&['failed','incomplete','stopped','blocked'].includes(r.state));
+    if(missed.length)out.push('<h2>Run these again</h2>',`<ul>${missed.map(r=>`<li>${esc(`${r.label}: ${r.state==='stopped'?'canceled':r.state==='blocked'?'did not run':missWords(r)}.`)}</li>`).join('')}</ul>`);
+    if(saved)out.push('<h2>In your code</h2>',p(saved));
+    return `<article class="wheel-sheet tuning-sheet">${out.join('')}</article>`;}
+
+  return {missWords,healthWords,reportHtml,PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
     CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,wheelLayoutsFromTurn,WHEEL_MOVES,wheelAsk,wheelNarrow,wheelByRoles,otherEnd,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });

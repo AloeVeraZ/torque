@@ -175,6 +175,8 @@
       if(!result)return interrupted('the turn did not return usable readings.');
       if(dropped)result.issue=result.best?`The connection to the robot dropped twice at ${pct(dropped.at)}, so Torque checked ${pct(dropped.kept)} again and kept it.`:
         `The connection to the robot dropped twice at ${pct(dropped.at)}, and ${pct(dropped.kept)} did not land when Torque checked it again, so no power was kept.`;
+      // Carried on after a drop from a power that had landed, and then missed there: both are said.
+      if(!result.best&&!dropped&&job.from&&result.issue)result.issue+=` ${pct(job.from)} had landed before the connection dropped.`;
       const parse=globalThis.DeckRobotHardwareTests?.turnMetrics;
       if(!verifyRelative||!parse||!result.best)return result;
       const p=result.best,turn={top:Math.min(p.power,.45),least:result.least,slowFrom:p.slowFrom,brake:p.brake};
@@ -929,8 +931,6 @@
       const steps=H().diagnostics?.()?.localizer;
       return steps?.length?steps[0].deviceTitle+(steps.length>1?' · heading and travel':' · heading'):'Odometry';
     }
-    // A check that stopped short and kept no power failed; one that kept something needs another try.
-    const keptNothing=x=>x.state==='incomplete'&&(x.id==='turn'&&!!x.run?.turn&&!x.run.turn.best||x.id==='xy'&&!!x.run?.motion&&!x.run.motion.forward?.length&&!x.run.motion.strafe?.length);
     // A check's notice says what happened once, and what to look at on the robot once, at the end.
     const TURN_ADVICE='Check that the wheels turn freely and the floor does not let them slip, then run this check again.';
     // saving: the rows as they are stored, without the words a waiting Run All adds on screen.
@@ -995,7 +995,7 @@
         for(const row of rows){
           if(two.has(row.id))continue;
           if(row.id==='results'){
-            row.state=result.stopped?'stopped':!result.ok||first?'failed':'done';
+            row.state=result.stopped?'stopped':!result.ok||first?'incomplete':'done';
             row.issue=result.stopped?'The run was canceled. Completed readings were kept.':first?'Review '+first.label+'.':!result.ok?result.text:'';
           }else if(row.state==='todo'||row.state==='now'){
             row.state=result.stopped?'stopped':'todo';
@@ -1013,7 +1013,7 @@
         // A held Run All that failed names the first of its own checks to look at.
         if(lastOptions.held&&!running&&result&&!result.ok&&!result.stopped){
           const tried=P.filter(inRun).map(x=>x.id),first=rows.find(r=>tried.includes(r.id)&&['failed','incomplete','blocked'].includes(r.state));
-          end.state='failed';end.issue=end.hint=first?'Review '+first.label+'.':result.text;}}
+          end.state='incomplete';end.issue=end.hint=first?'Review '+first.label+'.':result.text;}}
       for(const row of rows){
         row.second=two.has(row.id);
         const cut=!running&&!saving&&checkpoint?.rows[row.id];
@@ -1024,7 +1024,11 @@
           const said=cut.issue?.startsWith(INTERRUPTED)?INTERRUPTED:!cut.issue||/^(The connection to the robot dropped|Torque Debug ended|Stopped: the link)/.test(cut.issue)?'The connection to the robot dropped during this check.':cut.issue;
           row.issue=row.hint=`${said} Press Continue Run All.`;}
       }
+      // Results describes the robot; an older file's may still say it failed.
+      if(end?.state==='failed')end.state='incomplete';
       return rows;}
+    // Results' words: canceled, not saved or not run as they are, else the robot's rating, else what kept it from one.
+    const resultWords=(x,plain)=>x.state==='todo'?x.issue||plain:x.state!=='incomplete'&&x.state!=='done'?plain:TUNE().healthWords(x.run?.health)||(x.state==='done'?plain:'no rating yet, because a check stopped early');
     // runs: each part's own button ({all, odometry}), drawn under its heading while nothing runs.
     function phaseList(said=[],runs={}){const rows=phaseRows(),readiness=H().checkReadiness?.()||{},unavailable=checks()[0]||choice().refuse;
       const blocked=!running&&H().diagnostics?.()?.blocked;
@@ -1032,7 +1036,7 @@
       // (said: the reasons above Run All); each button keeps its own title.
       let why='';
       const item=(x,i)=>{
-        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=keptNothing(x)?'failed':x.id==='results'&&x.state==='todo'&&x.issue||plain,offline=!!choice().refuse&&!!H().simulateCheck,
+        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):['failed','incomplete'].includes(x.state)?TUNE().missWords(x):plain,offline=!!choice().refuse&&!!H().simulateCheck,
           saved=offline&&HISTORY().recheck(x.id,x),needsRobot=x.id!=='results'&&offline&&!saved&&(x.id.startsWith('test:')||H().canSimulateCheck?.()===false),
           verb=offline?(saved?'Recheck saved readings':'Run in simulation'):['todo','blocked'].includes(x.state)?'Run':'Run again';
         const reason=offline||running?'':unavailable||(['checks','devices','test:imu-still','test:imu-orientation'].includes(x.id)?readiness.hub:readiness.motion)||
@@ -1253,7 +1257,7 @@
       topSaid=dropped+topSaid;
       if(!running&&problem)topSaid+=`<p class="notice ${ok?'warn':'bad'}" role="alert" data-fca-said>${esc(problem)}</p>`;
       if(!running&&result&&!result.ok&&undoToken!==null)body+='<button type="button" class="secondary" data-fca="undo">Undo these changes</button>';
-      if(aside)H().runAside(running?detail||null:detail||(ok?`${wheelMapHtml(result)}${foundList}${foundHint()}${result.general?healthHtml(result.health):''}${savedRun()}`:result&&!undone?null:savedRun(true)||null),!running&&detail?wheelReview(picked):null);
+      if(aside)H().runAside(running?detail||null:detail||(ok?`${wheelMapHtml(result)}${foundList}${foundHint()}${result.general?healthHtml(result.health)+reportButtons():''}${savedRun()}`:!undone&&rated()?checkDetail('results').replace(CLOSE,'')+savedRun():result&&!undone?null:savedRun(true)||null),!running&&detail?wheelReview(picked):null);
       const plan=imuOnly&&!running?H().diagnostics?.():null,devices=plan?.devices;
       const localFault=pick.kind==='robot'&&plan?.localizer?.find(s=>s.blocked)?.blocked;
       const deviceRun=(restored||lastOptions.single&&!lastOptions.odometry?.some(passiveSensor)?kept.devices?.run:result)?.odometry;
@@ -1412,14 +1416,30 @@
         // A portable file can contain an incomplete reading from a different version.
         try{measurements=phaseMeasurements(id,r,row?.issue);}catch{measurements='<p>These readings are incomplete. Run this check again.</p>';}
       }
+      if(id==='results'&&!running)measurements+=reportButtons();
       if(!problem&&!measurements)return '';
       const date=Date.parse(row?.measuredAt),when=Number.isFinite(date)?`<p class="hint">Recorded ${esc(new Date(date).toLocaleString())}</p>`:'';
       const title=IMU().CHECKS.find(c=>c.id===FOR_PHASE[id])?.label||TUNE()?.PHASES?.find(x=>x.id===id)?.label||(id.startsWith('test:')?testTitle(id.slice(5)):id==='odometry'?localizerLabel():id==='devices'?'Installed sensor readings':id);
       return `<section class="fca-detail" data-fca-detail-view="${esc(id)}"><h3>${esc(title)}</h3>${problem}${when}${measurements}<div class="button-row"><button type="button" class="secondary" data-fca-detail-close>${r.ok?'Back to what Torque found':'Close'}</button></div></section>`;}
+    // Results stands beside the run by itself once there is a rating, with nothing to close it to.
+    const CLOSE=/<div class="button-row"><button type="button" class="secondary" data-fca-detail-close>[^<]*<\/button><\/div>/,rated=()=>finite(phaseRows().find(x=>x.id==='results')?.run?.health?.score);
     if(typeof document==='object')document.addEventListener('click',e=>{if(mode()==='imu'&&picked&&e.target.closest('[data-run-found] [data-fca-detail-close]')){const id=picked;picked='';paint();box.querySelector(`[data-fca-detail="${CSS.escape(id)}"]`)?.focus({preventScroll:true});return;}
+      const rep=e.target.closest('[data-run-found] [data-fca-report] [data-fca]');if(rep&&shown&&!manual&&mode()==='imu')return void reportAct(rep.dataset.fca);
       const b=e.target.closest('[data-run-found] [data-fca-wheels] [data-fca]');if(b&&mode()==='imu'&&result?.wheelMap)void wheelAct(b.dataset.fca);});
     // The chassis health score, its reasons, and that the robot still drives.
     const healthHtml=h=>!h?'':`<h3>Chassis health</h3><p class="fca-health" data-fca-health data-grade="${esc(h.grade)}"><b class="reading">${h.score}</b> out of 100, ${esc(h.grade)}.</p>${h.reasons.length?`<ul class="fca-results" data-fca-health-reasons>${h.reasons.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}<p class="hint">${esc(h.still)}</p>`;
+
+    // The report to keep and the values for the team's code. Only a real robot has values: the simulated one's never go in that file.
+    const reportButtons=()=>{const rec=accepted(),sim=savedSource()==='simulation',day=finite(Date.parse(rec?.at))?new Date(rec.at).toLocaleDateString():'';
+      return `<div class="button-row" data-fca-report><button type="button" class="secondary" data-fca="report">Print the report</button>${rec&&!sim&&H().saveValues?'<button type="button" class="secondary" data-fca="values">Save the values for your code</button>':''}</div>
+        <p class="hint">The report is one page about this robot. To keep it as a file, choose Save as PDF in the print window.${sim?'':rec?` The values are the ones Torque saved${day?' on '+esc(day):''}, in TorqueCalibration.java.`:' There are no values for your code until Run All saves its settings.'}</p>${reportSaid?`<p class="hint" role="status" data-fca-report-said>${esc(reportSaid)}</p>`:''}`;};
+    let reportSaid='';
+    async function reportAct(a){const rec=accepted(),rows=phaseRows(),sim=savedSource()==='simulation';reportSaid='';
+      if(a==='values'){try{const name=await H().saveValues?.();reportSaid=name?`${name} is saved. Put it in OnBot Java or TeamCode, then read its numbers from your op modes.`:'';}catch(e){reportSaid=`The values were not saved: ${e?.message||e}`;}return paint();}
+      const end=rows.find(r=>r.id==='results'),when=Date.parse(end?.measuredAt||checkpoint?.at||''),day=ms=>new Date(ms).toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'});
+      const map=rows.find(r=>r.id==='corners')?.run;
+      globalThis.DeckWheelMap?.printHtml(TUNE().reportHtml(rows,{robot:H().robotName?.()||'',date:day(finite(when)?when:Date.now()),sim,plan:map?.wheelMap?wheelPlanOf(map):null,
+        saved:sim?'':rec?`Torque saved this robot’s settings${finite(Date.parse(rec.at))?` on ${day(Date.parse(rec.at))}`:''}. The TeleOp in Export already uses them. For your own code, press Save the values for your code beside this report and read them from TorqueCalibration.java.`:'Torque has not saved settings for this robot yet. Run All saves them once its driving checks pass.'}));}
 
     // floorTests: driving checks follow without another prompt, so this one asks for their 3 ft on every side.
     function confirmFloorSpace(checkId,floorTests,keepsTurn){
@@ -2161,6 +2181,7 @@
       }
       if(a==='odometry'&&mode()==='imu'&&secondIds().size)return void start({...sectionPlan(true),single:true});
       if(a==='wheel-names'||a==='wheel-print'||a==='wheel-other-end')return void wheelAct(a);
+      if(a==='report'||a==='values')return void reportAct(a);
       if(a==='undo'&&undoToken!==null){
         // Undo puts whole records back, so anything Setup or Calibrate changed since would go too.
         if(JSON.stringify(H().records?.snapshot?.())!==afterRun){undoToken=null;problem='Setup or calibration changed after this tuning, so Torque cannot undo it without losing those changes.';paint();

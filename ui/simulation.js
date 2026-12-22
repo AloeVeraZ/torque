@@ -7027,7 +7027,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       for(const r of p.rows)wheelChecked(r.key,{reversed:r.direction==='REVERSE'});save();autoSaved(false);void writeCheckpointFile(project);
       return {ok:true,renamed:true,plan:{...p,configuration:to},text:`“${to}” is on the robot as its active configuration, with each drive motor named for its wheel. Setup → Configure shows it.`};}
     window.DeckFieldAuto.host({startUse,saveResult,loadProgress,saveProgress,saveProblem:()=>saveProblem,runView,runAside,runFocus,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
-      wheelPlan,putWheelNames,robotName:()=>autoTarget()?.setupName||'',
+      wheelPlan,putWheelNames,saveValues:()=>{const code=chassisCal?.code();if(!code)throw Error('Torque has no measured values for this robot yet.');return api.simFile('code-save',{name:'TorqueCalibration.java',text:code});},robotName:()=>autoTarget()?.setupName||'',
       canSimulateCheck:()=>project.controller==='ftc',
       simulateCheck:options=>{
         if(calConnection()||project.controller!=='ftc'||calLease)return;

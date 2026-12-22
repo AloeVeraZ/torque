@@ -541,6 +541,13 @@ test('turn tuning picks a cut job up from the hub’s own file, not only from th
   assert.deepEqual(h.kept[1].tt,{id:h.ids[0],state:'80%: round 1',at:.8,kept:.75},'and as the powers change, without a result');
 });
 
+test('a drop at 80% starts again from 75%, which had landed; when it then misses, the result says both',async t=>{
+  const cut=cutOnce({state:'80%: round 3',at:.8,kept:.75}),none=JSON.stringify({mode:'standard',least:.1,tolerance:2,kept:null,issue:'Turn tuning missed at 75% twice, so no power was kept.',rounds:[{power:.75,worst:15.7,ok:false},{power:.75,worst:37.6,ok:false}]});
+  const h=hubTuning(t,(job,s,done)=>job.n===1?cut.script(job,s,done):{fin:1,result:none},{relink:cut.relink,up:cut.up,progress:{}}),result=await h.run.done;
+  assert.deepEqual(froms(h.commands),['','0.75']);assert.equal(result.best,null);
+  assert.equal(result.issue,'Turn tuning missed at 75% twice, so no power was kept. 75% had landed before the connection dropped.');
+});
+
 test('a result waiting in the hub’s file is used as it is: no tuning turn, and the 45° check still runs',async t=>{
   const cut=cutOnce({state:'90%: round 3',at:.9,kept:.85});
   const h=hubTuning(t,cut.script,{relink:cut.relink,up:cut.up,progress:{file:(key,ids)=>cut.relink.waits?hubFile(key,{id:ids[0],state:'done',at:.9,kept:.9,result:landedAt(.9)}):undefined}});
@@ -977,8 +984,8 @@ test('a held Run All whose own check fails takes Results back, and a pass brings
     for(const again of [heldAll,single('imu-still')]){
       globalThis.DeckImuDriveCal={...real,createRun:o=>({stop(){},go:async()=>{o.phase('checks');await o.onCheckComplete('imu-still',{status:'failed',text:'The IMU drifts.'});
         return {ok:false,general:true,partial:true,checks:o.checks,checkResults:{'imu-still':'failed'},text:'The IMU drifts.'};}})};
-      await h.pane().start(heldAll);await done(h.pane());assert.equal(h.state.rows.rows.checks.state,'failed');assert.equal(results(),'failed');
-      for(const reload of [false,true]){if(reload)h.reload();assert.match(h.box.innerHTML,/<li data-phase="results" data-state="failed" title="Review IMU at rest\."/);}
+      await h.pane().start(heldAll);await done(h.pane());assert.equal(h.state.rows.rows.checks.state,'failed');assert.equal(results(),'incomplete');
+      for(const reload of [false,true]){if(reload)h.reload();assert.match(h.box.innerHTML,/<li data-phase="results" data-state="incomplete" title="Review IMU at rest\."/);}
       globalThis.DeckImuDriveCal=real;await h.pane().start(again);await done(h.pane());assert.equal(results(),'done');
     }
   },{more:settled().more});
@@ -1414,19 +1421,23 @@ test('Run All keeps the sample moves’ reason at their own row, runs the tests 
   assert.equal(r.phaseStates.hub,'incomplete','directions are not saved, so their row is not done');assert.match(r.phaseIssues.hub,/^Not saved, because the sample moves/);
   assert.equal(r.tests.find(x=>x.id==='power').problem,'The sample moves did not go the way they were told, so Torque does not drive this check. Fix those first, then run it again.');
 });
-test('the run’s notice names every check that stopped short, and a row that kept nothing reads failed',async()=>{
+test('the run’s notice names every check that stopped short, and each row says where it missed and what was kept',async()=>{
   const turn='Turn tuning missed at 100% twice, so Torque kept 95%.',speed='Drive forward missed at 45% twice, so Torque kept 30%.',results={...passed,turn:'incomplete','encoder-speed':'incomplete'};
   const some=await runAll({ok:true,checkResults:results,turn:{best:{power:.95,slowFrom:80,brake:.0015,worst:1,ok:true},issue:turn,relative:{turns:[{settled:true},{settled:true}]}},motion:{issue:speed,forward:[{power:.3}],strafe:[]}},['turn','xy']);
   assert.equal(some.r.ok,false);assert.equal(some.r.text,turn+' '+speed);
-  // Words under the rows: both stopped short and kept something, so only the Results row says failed.
-  const count=(html,word)=>html.split(`>${word}</small>`).length-1;
-  assert.equal(count(some.html,'needs another try'),2);assert.equal(count(some.html,'failed'),1);
+  // Words under the rows: where it missed and what was kept, and Results never says failed.
+  const word=(html,id)=>new RegExp(`data-phase="${id}".*?<small>([^<]*)</small>`).exec(html)?.[1];
+  assert.equal(word(some.html,'turn'),'failed at 100%: the turns did not settle, kept 95%');assert.equal(word(some.html,'xy'),'failed at 45%: drive forward missed twice, kept 30%');
+  assert.equal(word(some.html,'results'),'no rating yet, because a check stopped early');
   // A check's own notice says what happened once, and what to look at once, at the end.
   for(const [shown,text] of [[some.detail[0],turn+' Check that the wheels turn freely and the floor does not let them slip, then run this check again.'],[some.detail[1],speed+' Check the drive encoder cables and that no wheel slips or rubs, then run this check again.']]){
     const view=shown.slice(shown.indexOf('data-fca-detail-view'));assert.ok(view.includes(text),view);assert.equal(view.split(text.split('.')[0]).length-1,1,'said once: '+text);}
   const none=await runAll({ok:true,checkResults:results,turn:{best:null,issue:'Turn tuning missed at 50% twice, and no power was kept.'},motion:{issue:speed,forward:[],strafe:[]}});
   assert.equal(none.r.text,'Turn tuning missed at 50% twice, and no power was kept. '+speed,'a floor check held back did not stop short, so it is not listed');
-  assert.equal(count(none.html,'needs another try'),0);assert.equal(count(none.html,'failed'),3,'the turn row, the speed row and Results');
+  assert.equal(word(none.html,'turn'),'failed at 50%: the turns did not settle, kept nothing');
+  assert.doesNotMatch(some.html+none.html,/<small>failed<\/small>/);
+  const rated=await runAll({ok:true,checkResults:results,health:{score:44,grade:'poor',reasons:['The back right wheel needs 40 % to start turning, 2.0 times what the others need. Something there rubs.']},turn:{best:null,issue:'Turn tuning missed at 50% twice, and no power was kept.'},motion:{issue:speed,forward:[],strafe:[]}});
+  assert.equal(word(rated.html,'results'),'44 out of 100, poor. The back right wheel needs 40% to start turning, 2.0 times what the others need');
 });
 test('Run All goes on to the floor tests after a turn tuning that stopped short but kept a power; one that kept none, or whose turns did not settle, holds them',async()=>{
   const best={power:.95,slowFrom:80,brake:.0015,worst:1,ok:true},go=turn=>runAll({ok:true,checkResults:{...passed,turn:'incomplete'},turn});

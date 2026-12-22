@@ -51,7 +51,9 @@ const stringify=JSON.stringify;JSON.stringify=(v,...a)=>stringify(v?.method==='E
         const clock={now:()=>t,wait:async ms=>{const end=t+ms/1000;while(t<end-1e-9){const dt=Math.min(.01,end-t);robot.step(dt);t+=dt;}
           if(++steps%25===0)await new Promise(r=>setTimeout(r,0));
           // Gone: nothing more happens until the page has heard that the link dropped.
-          while(cut&&o.link.running())await new Promise(r=>setTimeout(r,100));}};
+          while(cut&&o.link.running())await new Promise(r=>setTimeout(r,100));
+          // The carried-on run waits here until the tab is hidden, however fast this computer is.
+          while(window.made.length===2&&!window.goOn&&o.link.running())await new Promise(r=>setTimeout(r,100));}};
         return I.createRun({...o,sim:true,boundedPulse:false,tuneTurn:null,acceleration:null,listen:null,beforeObservation:null,clock,
           link:{send:l=>o.link.running()&&robot.send(l),running:()=>o.link.running(),values:()=>robot.values()},
           yaw:I.yawReader('hub',o.imuName,{axis:'Z',sign:1}),yawFor:axis=>I.yawReader('hub',o.imuName,{axis,sign:1}),watch:(v,s)=>watch.feed(v,s),axisSums:watch.sums,inPerTick:.0237,
@@ -89,7 +91,7 @@ const stringify=JSON.stringify;JSON.stringify=(v,...a)=>stringify(v?.method==='E
     await page.waitForFunction(()=>window.made.length===2,null,{timeout:120000});
     // Every step after it is made behind Settings, in a tab behind another one, and ends as it does in view.
     await page.click('#more');await page.click('#menu-settings');const video=await ctx.newPage();await video.goto('about:blank');await video.bringToFront();
-    await page.waitForFunction(()=>document.hidden&&window.deckRun(),null,{timeout:20000,polling:200});
+    await page.waitForFunction(()=>document.hidden&&window.deckRun()&&(window.goOn=true),null,{timeout:20000,polling:200});
     await page.waitForFunction(()=>!window.deckRun(),null,{timeout:240000,polling:200});assert.ok(await page.evaluate(()=>document.hidden),'the run ended in the hidden tab');
     await page.bringToFront();await video.close();await page.click('#calibrate-tab');await page.click('#cal-robot-chassis');
     await pane.locator('[data-fca="stop"]').waitFor({state:'detached',timeout:10000});
@@ -103,6 +105,15 @@ const stringify=JSON.stringify;JSON.stringify=(v,...a)=>stringify(v?.method==='E
     const states=await pane.locator('[data-phase]').evaluateAll(rows=>rows.map(r=>[r.dataset.phase,r.dataset.state]));
     for(const [id,state] of states)if(id!=='results'&&id!=='odometry'&&!id.startsWith('test:'))assert.ok(['done','skipped','incomplete'].includes(state),`${id} is ${state}: ${await pane.innerText()}`);
     await page.screenshot({path:path.join(results,'applied-1280x800.png'),animations:'disabled'});
+    // The report and the values stand beside the run: one page to print, and the file with what this run saved.
+    const aside=page.locator('[data-run-found]');await page.evaluate(()=>{window.printed=0;window.print=()=>{window.printed++;};delete window.showSaveFilePicker;});
+    await aside.locator('[data-fca="report"]').click();assert.equal(await page.evaluate(()=>window.printed),1);
+    const paper=await page.locator('#wheel-sheet-print').textContent();assert.match(paper,/rated \d+ out of 100/);assert.doesNotMatch(paper,/simulated robot|NaN|undefined/);
+    const [file]=await Promise.all([page.waitForEvent('download'),aside.locator('[data-fca="values"]').click()]);assert.equal(file.suggestedFilename(),'TorqueCalibration.java');
+    const java=fs.readFileSync(await file.path(),'utf8');for(const k of [/FRONT_LEFT_START_POWER = /,/BACK_RIGHT_BALANCE = /])assert.match(java,k);
+    // This robot turns by its Pinpoint in code, and the run tuned the hub IMU, so no turn numbers are passed off as its own.
+    assert.equal(await page.evaluate(()=>window.made[1].headingForExport??window.DeckFieldAuto.chassisNow("imu").headingForExport),"pinpoint");assert.doesNotMatch(java,/TURN_/);
+    await aside.locator('[data-fca-report-said]').waitFor();await page.screenshot({path:path.join(results,'values-1280x800.png'),animations:'disabled'});
     assert.deepEqual(errors,[]);
     console.log('PASS: a Run All cut by a lost connection is carried on with Continue Run All, and its settings are applied.');
   }catch(error){

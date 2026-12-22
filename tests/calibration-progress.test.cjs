@@ -116,7 +116,7 @@ test('a telemetry stop between checks preserves the check that just finished sav
     pane=A.create({box,mode:'imu'});pane.shown(true);
     const result=await pane.start({checks:['imu-still','motor-encoder']});assert.equal(result.stopped,false);
     assert.equal(saved.rows.checks.state,'done');assert.deepEqual(saved.rows.checks.run.still,still);
-    assert.equal(saved.rows.wheels.state,'todo');assert.equal(saved.rows.results.state,'failed');
+    assert.equal(saved.rows.wheels.state,'todo');assert.equal(saved.rows.results.state,'incomplete');
   }finally{pane?.shown(false);A.host(null);globalThis.DeckImuDriveCal=old;}
 });
 test('optional hardware checks re-evaluate measured inputs; printed or incomplete readings need a connection',()=>{
