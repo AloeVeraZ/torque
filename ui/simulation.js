@@ -908,7 +908,7 @@ public class MyAuto implements DeckAutonomous {
   // own editor instead. stepFrom: the step Next step is running on from, live, until the next one starts.
   const code={route:null,name:'',info:null,steps:[],items:[],first:null,count:-1,at:[],shown:-1};let stepFrom=null;
   const frameAt=F=>{if(!F.length||!frame)return -1;if(runData.live())return F.length-1;let a=0,b=F.length-1;while(a<b){const m=(a+b+1)>>1;if(F[m].time<=frame.time+1e-9)a=m;else b=m-1;}return a;};
-  const esc=t=>t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  const esc=t=>t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function codeView(){
     const list=$('#sim-code-lines');if(!list)return;const own=project.program.kind==='source',route=own?null:L().route;list.hidden=own;
     if(own)$('#sim-code-error').hidden=true;
@@ -2463,6 +2463,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(gen!==setupGen)return status(out,HUB_UNPLUGGED);
       const name=read.active?.name||read.configurations[0];if(!name||!read.files?.[name])return status(out,'The Control Hub has no configuration yet. Make one in Setup → Configure (name each motor, servo and sensor), then press this again.');
       let config;try{config=RobotConfig.parse(read.files[name]);}catch(e){return status(out,e.message);}
+      // Another robot's Control Hub: asked about before any of it goes in, as Setup does (hubSwitch reads it in once chosen).
+      if(setupConn&&hubOther(setupConn,read)){hubHold(setupConn.id,read);status(out,'This Control Hub was last used with another robot.');await hubSwitch();
+        return status(out,hubKept?'This Control Hub was last used with another robot, so nothing was changed. Press this again to choose which robot it is for.':`This Control Hub is now read into “${project.setupName}”.`);}
       setupRead=read;delete project.planUnsent;useHubConfig(config,{name,...(read.serial?{serial:read.serial}:{}),source:usb?'usb':'wifi',guessed:!!read.active?.guessed},out,list);}
     finally{for(const b of buttons)b.disabled=false;}}
   // ---- the Setup view ------------------------------------------------------------------------------------------------

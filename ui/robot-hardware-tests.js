@@ -93,7 +93,10 @@
       const port=ch.motorPorts?.[n]||manifest?.motorPorts?.[manifest.motors?.indexOf(n)];
       return port?`${n} (${port})`:n;
     });
-    const drive=hub||(new Set(all.filter(Boolean)).size!==4||!all.every(n=>manifest.motors?.includes(n))?'Set up four live mecanum drive motors in Setup → Configure.':
+    // Named in Setup but not on this Control Hub: another robot (the demo, say) is the one open.
+    const missing=all.filter(n=>n&&!manifest?.motors?.includes(n));
+    const drive=hub||(new Set(all.filter(Boolean)).size!==4?'Set up four live mecanum drive motors in Setup → Configure.':
+      missing.length?`This Control Hub has no motor named ${missing.join(', ')}. In Setup, open the robot this Control Hub is on, or add a new one.`:
       cut.length?`The hub’s current limit stopped ${cut.join(', ')}. Switch off drive power and turn each wheel by hand to feel for binding.`:'');
     const motion=drive||(!manifest.chassisPulse?'Torque is putting the current Torque Debug on the robot. This check can run once its readings come.':'');
     return {manifest,frame:latest?.frame,v,mount,up,drive,motion,hub};

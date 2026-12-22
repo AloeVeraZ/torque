@@ -63,7 +63,7 @@ function render(){
   go.className=`go ${kind}${s.pendingAction?' waiting':''}`;$('#main-label').textContent='INIT';go.setAttribute('aria-label',kind.toUpperCase());
   go.disabled=!connected||(kind==='init'&&!m);
   // Resting after an op mode ended (mainAction): greyed, but not disabled, since it has to hear the presses that lengthen the rest.
-  const resting=!go.disabled&&kind!=='stop'&&Date.now()<restUntil;go.setAttribute('aria-disabled',String(resting));if(resting)go.dataset.disabledReason=`Wait one second, then press ${kind.toUpperCase()}.`;
+  const resting=!go.disabled&&kind!=='stop'&&Date.now()<restUntil;go.setAttribute('aria-disabled',String(resting));if(resting)go.dataset.disabledReason=`Wait two seconds, then press ${kind.toUpperCase()}.`;
   $('#abort').hidden=state!=='init'||!connected;for(const b of boxStops)b.hidden=!connected||!busy;
   const counting=countdown!==null,timer=$('#timer');timer.className='stopwatch'+(counting?' counting':timerOn?'':' off');
   $('#timer-text').textContent=counting?String(Math.max(0,Math.ceil((timerEnd-Date.now())/1000))):'';
@@ -203,11 +203,11 @@ function openPicker(flavor){
 function closePicker(){$('#picker').hidden=true;menusChanged();}
 // How an op mode gets picked: an autonomous has its 30 s stop on, whoever picked it. Its INIT is never held back.
 function choose(m){selected=m;timerOn=m.flavor==='AUTONOMOUS'&&prefs.autoTimer;restUntil=0;}
-// INIT, START and STOP are one button, so after an op mode ends, INIT and START wait for one full second without a press on it: until
-// then a press is taken as one more STOP, starts nothing and begins that second again. Never a STOP: that is always sent.
+// INIT, START and STOP are one button, so after an op mode ends, INIT and START wait for two full seconds without a press on it: until
+// then a press is taken as one more STOP, starts nothing and begins those seconds again. Never a STOP: that is always sent.
 let restUntil=0,restTimer=0,wasOp='stopped';
 // The button hears no presses while the link is down, so a rest that is on then lasts until the robot is back and begins again there.
-function restGo(){restUntil=session.state.connection==='connected'?Date.now()+1000:Infinity;clearTimeout(restTimer);restTimer=setTimeout(queueRender,1010);}
+function restGo(){restUntil=session.state.connection==='connected'?Date.now()+2000:Infinity;clearTimeout(restTimer);restTimer=setTimeout(queueRender,2010);}
 function noteEnd(s){const now=s.opModeState;if(wasOp==='running'&&now!=='running'||wasOp==='init'&&now==='stopped')restGo();wasOp=now;}
 function mainAction(){
   const s=session.state;
@@ -231,6 +231,8 @@ function stopFailed(){
 // and at its far left, so nothing moves under a second press.
 const boxStops=['#ds-dialog','#rc-dialog','#page-ask'].map(id=>{const b=el('button','primary danger','STOP');b.type='button';b.hidden=true;b.style.order='-1';b.style.marginRight='auto';b.onclick=stop;$(id+' .dialog-actions').append(b);
   $(id).addEventListener('click',e=>{const q=$(id).getBoundingClientRect();if(e.target===$(id)&&!(e.clientX>=q.left&&e.clientX<=q.right&&e.clientY>=q.top&&e.clientY<=q.bottom))stopBehind(e);});return b;});
+// A full page covers the round STOP too, so its bar has one as well.
+{const b=el('button','primary danger page-stop','STOP');b.type='button';b.hidden=true;b.onclick=stop;$('#page-actions').after(b);boxStops.push(b);}
 // A press where the round STOP button shows through behind a box or the practice timer's list is a STOP too.
 function stopBehind(e){const r=$('#main-action').getBoundingClientRect();if(session?.state.opModeState==='running'&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)stop();}
 

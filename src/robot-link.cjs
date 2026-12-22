@@ -566,7 +566,7 @@ async function usbTuning(action,data,{run,readConfig=readUsb}={}){
       throw Error('The active configuration changed. Refresh the Control Hub configuration before syncing.');
     const sh=cmd=>adb(['-s',serial,'shell',cmd],{run});
     if(action==='tuning-read'){
-      const body=await sh(`if [ -f ${file} ]; then head -c ${TUNING_LIMIT+1} ${file}; else echo missing; fi`);
+      const body=await sh(`if [ -f ${file} ]; then dd if=${file} bs=4096 count=${TUNING_LIMIT/4096+1} 2>/dev/null; else echo missing; fi`);
       if(body.trim()==='missing')return {record:null};
       if(Buffer.byteLength(body)>TUNING_LIMIT)throw Error('The tuning file on the Control Hub is too large.');
       const saved=JSON.parse(body);
@@ -604,7 +604,7 @@ async function readUsb({run,expectedSerial,onlyConfig}={}){
   const files=listing.split(/\r?\n/).map(s=>s.trim()).filter(s=>/\.xml$/i.test(s)&&!/^\./.test(s)&&
     (onlyConfig===undefined||s.replace(/\.xml$/i,'')===onlyConfig));
   if(!files.length)return {source:'usb',serial,configurations:[],active:null,devices:[],hubs:[],files:{}};
-  const out={};for(const f of files.slice(0,20)){try{const xml=await sh(`cat '/sdcard/FIRST/${f.replace(/'/g,'')}'`);if(/<Robot\b/.test(xml))out[f.replace(/\.xml$/i,'')]=xml;}catch{}}
+  const out={};for(const f of files.slice(0,20)){try{const xml=await sh(`cat '/sdcard/FIRST/${f.replace(/'/g,"'\\''")}'`);if(/<Robot\b/.test(xml))out[f.replace(/\.xml$/i,'')]=xml;}catch{}}
   const names=Object.keys(out);if(!names.length)return {source:'usb',serial,configurations:[],active:null,devices:[],hubs:[],files:{}};
   // The active configuration and Blocks' list, from the robot's web server over the cable; the newest file otherwise.
   let active=null,blocks=[],deviceName=null,port;

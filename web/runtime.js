@@ -331,7 +331,7 @@ async function readUsb(c,onlyConfig){
   // The newest twenty, and the active one however old it is.
   const out={},info=await Wire.rcInfo(c),kept=files.slice(0,20),on=files.indexOf(info?.activeConfigName+'.xml');if(on>=20)kept.push(files[on]);
   // A cable pulled part way is said, never answered with the files read so far.
-  for(const f of kept){const xml=await c.shell(`cat '/sdcard/FIRST/${f.replace(/'/g,'')}'`).catch(e=>{if(e?.code==='disconnected')throw e;return '';});if(/<Robot\b/.test(xml))out[f.replace(/\.xml$/i,'')]=xml;}
+  for(const f of kept){const xml=await c.shell(`cat '/sdcard/FIRST/${f.replace(/'/g,"'\\''")}'`).catch(e=>{if(e?.code==='disconnected')throw e;return '';});if(/<Robot\b/.test(xml))out[f.replace(/\.xml$/i,'')]=xml;}
   const names=Object.keys(out);if(!names.length)return none;
   const active=typeof info?.activeConfigName==='string'&&out[info.activeConfigName]?info.activeConfigName:null;
   const deviceName=typeof info?.deviceName==='string'&&info.deviceName?info.deviceName:null;
@@ -386,7 +386,7 @@ async function tuning(action,data){
     const active=await readUsb(c,config.slice(0,config.lastIndexOf('-'))),name=active.active?.name,xml=active.files?.[name];
     if(active.active?.guessed||!xml||name+'-'+window.DeckTune.hash(xml)!==config)throw Error('The active configuration changed. Refresh the Control Hub configuration before syncing.');
     if(action==='tuning-read'){
-      const body=await c.shell(`if [ -f ${file} ]; then head -c ${TUNING_LIMIT+1} ${file}; else echo missing; fi`);
+      const body=await c.shell(`if [ -f ${file} ]; then dd if=${file} bs=4096 count=${TUNING_LIMIT/4096+1} 2>/dev/null; else echo missing; fi`);
       if(body.trim()==='missing')return {record:null};
       if(size(body)>TUNING_LIMIT)throw Error('The tuning file on the Control Hub is too large.');
       const saved=JSON.parse(body);

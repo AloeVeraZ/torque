@@ -162,11 +162,17 @@ linkTest('scan shows the hubs the robot has open first, then each answer',async(
   assert.ok(w.log.includes('scanDevices wifi:10.0.0.5'));
 });
 
+test('the tuning file is read with a command a Control Hub has: its head takes no -c',()=>{
+  for(const f of ['../web/runtime.js','../src/robot-link.cjs'])assert.match(fs.readFileSync(path.join(__dirname,f),'utf8'),/if \[ -f \$\{file\} \]; then dd if=\$\{file\} bs=4096 count=/,f);
+});
+
 linkTest('read-usb reads the files with their notes, the active one from the robot’s web server',async()=>{
   const w=await world(),r=await w.link('read-usb');
   assert.deepEqual(plain([r.source,r.serial,r.configurations,r.active.name,r.active.guessed,r.deviceName]),['usb','HUB1',['Arm','Old'],'Arm',null,'1234-RC']);
   assert.deepEqual(plain(r.blocks),[{name:'arm'}]);
   assert.ok(w.log.includes("sh cat '/sdcard/FIRST/Arm.xml'"));assert.ok(!w.log.some(l=>l.includes('notes.txt')));
+  // An apostrophe in the name reaches the robot's shell as one.
+  const odd=await world({first:"Rob's Bot.xml\n"});await odd.link('read-usb');assert.ok(odd.log.includes(`sh cat '/sdcard/FIRST/Rob'\\''s Bot.xml'`));
 });
 
 linkTest('the active configuration is read however many newer files there are, and a save says what it started from',async()=>{

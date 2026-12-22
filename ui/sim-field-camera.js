@@ -41,7 +41,7 @@
   //       samples: [{t, x, y, heading}]|null}, fieldArt() -> {url, pad}|null, toRun() (Simulate → Run & review),
   //       toAuto() (Export → Autonomous)}
   //   → {shown(on), refresh(), field (the object above), state()}
-  const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const finite=Number.isFinite,S=()=>globalThis.DeckFieldSolve,TG=()=>globalThis.DeckFieldTags,TR=()=>globalThis.DeckFieldTrack;
   const FIELD=144,W=1280,H=720,ID_MAX=586,MM=1/25.4,CORNERS=['Bottom-left','Bottom-right','Top-right','Top-left'];
   // Where each corner is to the drivers: red's alliance is along the bottom, blue's along the top.

@@ -7,7 +7,7 @@
   // inside: Mechanisms' list shows or hides it. The heading is written in place, so a button is never swapped under the pointer.
   //   o: {box, test() -> null (no turn test for this robot) or {error, pinpoint, live, busy, running: {state, rows, h}|null,
   //       ask: {rows}|null, said, last: {rows}|null, checked}, run(), stop(), answer(yes), connected()}
-  const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const deg=v=>Number.isFinite(v)?(Math.abs(v)<.05?0:v).toFixed(1).replace('-','−'):'—';
   function html(t,sim){const src=t.pinpoint?'the Pinpoint':'the Control Hub’s IMU',run=t.running,list=rows=>rows?.length?`<ul class="cal-sense-rows">${rows.map(y=>`<li>${esc(y)}</li>`).join('')}</ul>`:'';
     const body=t.error?`<p class="cal-sense-note bad">${esc(t.error)}</p>`

@@ -209,13 +209,13 @@ test('pressing STOP again, or holding Space, never INITs or STARTs; STOP itself 
     says({activeOpMode:'Drive',opModeState:'init'});click();assert.deepEqual(sent,['START Drive'],'going from INIT to running is no end');
     says({opModeState:'running'});click();click();assert.deepEqual(sent.splice(0),['START Drive','STOP','STOP'],'each STOP is sent');
     says({activeOpMode:'$Stop$Robot$',opModeState:'stopped'});
-    // Presses 0.4 s, then 0.9 s apart: each begins the second again, and the button is greyed, not disabled, so that it hears them.
-    for(let i=0;i<10;i++){at+=i<5?400:900;click();}assert.deepEqual(sent,[]);
+    // Presses 0.4 s, then 1.9 s apart: each begins the two seconds again, and the button is greyed, not disabled, so that it hears them.
+    for(let i=0;i<10;i++){at+=i<5?400:1900;click();}assert.deepEqual(sent,[]);
     const go=el('#main-action'),greyed={};go.setAttribute=(k,v)=>{greyed[k]=v;};says({});await wait(20);
-    assert.deepEqual([greyed['aria-disabled'],go.disabled,go.dataset.disabledReason],['true',false,'Wait one second, then press INIT.']);
-    at+=1000;says({});await wait(20);assert.deepEqual([greyed['aria-disabled'],go.dataset.disabledReason],['false','']);
+    assert.deepEqual([greyed['aria-disabled'],go.disabled,go.dataset.disabledReason],['true',false,'Wait two seconds, then press INIT.']);
+    at+=2000;says({});await wait(20);assert.deepEqual([greyed['aria-disabled'],go.dataset.disabledReason],['false','']);
     // The autonomous's TeleOp was INITed meanwhile: START is held back too, and Space stops it.
-    says({activeOpMode:'Drive',opModeState:'running'});says({activeOpMode:'Drive',opModeState:'init'});for(let i=0;i<4;i++){at+=900;click();}assert.deepEqual(sent,[]);
+    says({activeOpMode:'Drive',opModeState:'running'});says({activeOpMode:'Drive',opModeState:'init'});for(let i=0;i<4;i++){at+=1900;click();}assert.deepEqual(sent,[]);
     assert.equal(press(' ',{on:'#main-action'}),true);assert.deepEqual(sent.splice(0),['STOP']);
     says({activeOpMode:'$Stop$Robot$',opModeState:'stopped'});
     // Space held on, or pressed on the round button: kept from it, whenever.
@@ -231,7 +231,7 @@ test('pressing STOP again, or holding Space, never INITs or STARTs; STOP itself 
     const link=up=>{says(up?{connection:'connected'}:{connection:'searching',activeOpMode:'$Stop$Robot$',opModeState:'stopped'});session.emit(up?'connected':'disconnected');};
     // One press comes as the link drops, before the button is drawn disabled.
     says({activeOpMode:'Drive',opModeState:'running'});link(false);click();at+=5000;link(true);for(let i=0;i<4;i++){at+=600;click();}assert.deepEqual(sent,[]);
-    at+=1000;click();assert.deepEqual(sent.splice(0),['INIT Drive']);
+    at+=2000;click();assert.deepEqual(sent.splice(0),['INIT Drive']);
     link(false);at+=5000;link(true);click();assert.deepEqual(sent,['INIT Drive'],'nothing was on, nothing waits');
   }finally{Date.now=now;}
 });

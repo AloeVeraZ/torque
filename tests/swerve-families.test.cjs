@@ -93,7 +93,7 @@ test('the simulator points 2 and 3 modules where the robot moves them, the short
   for(const m of swerveModules(tri,-10,0,0,[0,0,0])){near(m.angle,0,m.key);near(m.speed,-10,m.key);}
   assert.deepEqual(swerveModules(two,0,0,0,[.5,-.25]).map(m=>[m.angle,m.speed]),[[.5,0],[-.25,0]]);});
 
-test('the simulator runs every new key and reports one angle per module',async()=>{
+test('the simulator runs every new key and reports one angle per module',{skip:!fs.existsSync(path.join(__dirname,'../sim-runtime/dsim-host.cjs'))&&'run node tools/simulation/build.cjs first'},async()=>{
   const {SimEngine}=require('../src/sim-engine.cjs');
   for(const [d,n] of [['swerve2',2],['coaxSwerve2',2],['swerve3',3],['diffSwerve3',3],['kiwiSwerve',3],['coaxSwerve',4]]){const e=new SimEngine({workDir:fs.mkdtempSync(path.join(os.tmpdir(),'deck-swerve-')),now:()=>0});
     try{const info=await e.load({field:'empty',start:{x:40,y:40,heading:0},robot:{drivetrain:d,length:18,width:18},sensors:{localization:'ideal'},zones:[]});assert.equal(info.robot.drivetrain,d);

@@ -1,6 +1,5 @@
-// Report a bug (in the ⋮ menu): a title, what happened and up to 3 pictures (chosen, pasted or dropped). The main process sends it
-// (src/bug-report.cjs); when it cannot, the same report can open on GitHub's new issue page. The website
-// opens that page straight away (web/bug-report.js), with Save report there from the start.
+// Report a bug (in the ⋮ menu): a title, what happened and up to 3 pictures (chosen, pasted or dropped). It opens on
+// GitHub's new issue page (src/bug-report.cjs, web/bug-report.js); the website can also save it as a file.
 (function(){
   'use strict';
   const MAX_IMAGES=3,MAX_BYTES=3*1024*1024,$=s=>document.querySelector(s),api=window.deck;
@@ -33,11 +32,10 @@
   $('#bug-add').onclick=()=>$('#bug-file').click();$('#bug-file').onchange=e=>{void addFiles([...e.target.files]);e.target.value='';};
   dialog.addEventListener('paste',e=>{const files=[...e.clipboardData.files];if(files.length){e.preventDefault();void addFiles(files);}});
   dialog.addEventListener('dragover',e=>e.preventDefault());dialog.addEventListener('drop',e=>{e.preventDefault();void addFiles([...e.dataTransfer.files]);});
-  $('#bug-form').onsubmit=e=>{e.preventDefault();void(async()=>{const send=$('#bug-send');send.disabled=true;window.DeckMotion?.busy(send,true);say('Sending…');
-    try{const result=await api.bugReport(report());if(result.message){say(result.message,!result.opened||(result.copy&&'warn'));$('#bug-cancel').textContent='Close';done=!!result.opened&&!result.copy;return;}if(result.sent){reset();say(`Sent. Thank you! It is report ${result.number}.`);$('#bug-send').hidden=true;$('#bug-cancel').textContent='Close';return;}
-      say(`${result.reason} You can send it on GitHub instead (this needs a free GitHub account, and the report is public there).`,true);$('#bug-browser').hidden=false;}
+  $('#bug-form').onsubmit=e=>{e.preventDefault();void(async()=>{const send=$('#bug-send');send.disabled=true;window.DeckMotion?.busy(send,true);say('Opening GitHub…');
+    try{const result=await api.bugReport(report());say(result.message,!result.opened||(result.copy&&'warn'));$('#bug-cancel').textContent='Close';done=!!result.opened&&!result.copy;}
     catch(error){say(error.message,true);}finally{send.disabled=false;window.DeckMotion?.busy(send,false);}})();};
-  // The website saves the whole report. The desktop opens GitHub, where a long description is cut and its end is only here.
-  $('#bug-browser').onclick=()=>void(async()=>{try{const r=await api.bugReportBrowser(report());say(r?.message||'Opened on GitHub. Press Submit there to send it.');done=!!api.web;}catch(error){say(error.message,true);}})();
+  // The website's Save report.
+  $('#bug-browser').onclick=()=>void(async()=>{try{const r=await api.bugReportBrowser(report());say(r.message);done=true;}catch(error){say(error.message,true);}})();
   renderImages();
 })();

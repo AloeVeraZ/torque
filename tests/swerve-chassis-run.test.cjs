@@ -2,7 +2,7 @@
 // The swerve Chassis tuning run's pure parts (ui/swerve-chassis-run.js): which rows a swerve gets, what blocks a row, the
 // stand-in pairing against the simulated pods (crossed encoders found and fixed), the simulated link's watchdog, the end
 // pop-up's problems and name, and the Results lines.
-const test=require('node:test'),assert=require('node:assert/strict');
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
 const C=require('../ui/sim-config.js'),H=require('../ui/sim-hardware.js');Object.assign(globalThis,{DeckSimConfig:C,DeckHardware:H});
 globalThis.DeckWiring=require('../ui/sim-wiring.js');globalThis.DeckChassisCal=require('../ui/sim-chassis-cal.js');
 const P=require('../ui/swerve-pairing.js'),R=require('../ui/swerve-chassis-run.js'),fx=require('./fixtures/lunala-kiwi-swerve.json');
@@ -180,3 +180,10 @@ test('the search for the power that starts a pod: turned only on the second try 
   const second=await run((k,u,tried)=>u===R.DIFF_MAX&&tried.filter(x=>x[0]===u).length===2);assert.deepEqual(second.left,[]);assert.deepEqual(second.tried.slice(-2),[[R.DIFF_MAX,'ab'],[R.DIFF_MAX,'ab']]);
   const stuck=await run(k=>k==='a');assert.deepEqual(stuck.left,['b']);assert.deepEqual(stuck.tried.slice(-2),[[R.DIFF_MAX,'b'],[R.DIFF_MAX,'b']]);
   const halted=await run(()=>false,tried=>tried.length>=2);assert.equal(halted.tried.length,2,'nothing after Stop');});
+
+test('opened on the simulated robot, the page asks for Torque Debug once the real one connects, and lets go when it closes',()=>{
+  const box={dataset:{},innerHTML:'',addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]},asked=[];let sim=true;
+  // As a page loads it, without module.
+  const page={DeckSimConfig:C,DeckHardware:H,DeckWiring,DeckChassisCal,DeckSwervePairing:P};new Function('globalThis','module','document','setInterval','clearInterval',fs.readFileSync(require.resolve('../ui/swerve-chassis-run.js'),'utf8'))(page,undefined,{activeElement:null},()=>0,()=>{});
+  const run=page.DeckSwerveRun.create({box,host:{project:lunala,sim:()=>sim,debug:()=>null,needDebug:on=>asked.push(on)}});
+  run.shown(true);assert.equal(asked.at(-1),false);sim=false;run.paint();assert.equal(asked.at(-1),true);run.shown(false);assert.equal(asked.at(-1),false);});

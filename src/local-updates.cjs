@@ -4,7 +4,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const origin='https://aloeveraz.github.io/torque/';
 const manifestName='local-manifest.json';
-const MiB=1024*1024, maxManifest=256*1024, maxFile=24*MiB, maxSite=96*MiB;
+const MiB=1024*1024, maxManifest=256*1024, maxFile=48*MiB, maxSite=96*MiB;
 const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
 const isHash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 function check(ok,message='The Torque update manifest is invalid.'){
@@ -16,8 +16,8 @@ function safeAsset(name){
   if(name.length>200||parts.length>10||parts.some(part=>
     !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(part)||part.endsWith('.')||
     /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part)))return false;
-  return name==='index.html'||name==='LICENSE'||/^vendor\/licenses\/[A-Z0-9-]+-(LICENSE|NOTICE)$/.test(name)||
-    name.toLowerCase()!==manifestName&&/\.(?:js|css|json|svg|png|jpg|webp|webm|avif|woff2|txt|md|wasm|glb\.gz)$/.test(name);
+  return name==='LICENSE'||/^vendor\/licenses\/[A-Z0-9-]+-(LICENSE|NOTICE)$/.test(name)||
+    name.toLowerCase()!==manifestName&&/\.(?:html|js|css|json|svg|png|jpg|webp|webm|avif|woff2|txt|md|wasm|glb|glb\.gz)$/.test(name);
 }
 
 function parseManifest(buffer){
@@ -148,6 +148,10 @@ async function update(directory,{fetchImpl=globalThis.fetch}={}){
     fs.writeFileSync(pointer,JSON.stringify({active:id,previous:old?.id??null}),{flag:'wx',mode:0o600});
     fs.renameSync(pointer,path.join(directory,'current.json'));
     stage=null;
+    // Releases before the previous one are never used again. A new one may be another
+    // start's download, and one that can't be deleted now goes at the next update.
+    for(const name of fs.readdirSync(directory))if(/^release-[a-zA-Z0-9]{6}$/.test(name)&&name!==id&&name!==old?.id)
+      try{const dir=path.join(directory,name);if(Date.now()-fs.lstatSync(dir).mtimeMs>600000)fs.rmSync(dir,{recursive:true,force:true});}catch{}
     return root;
   }finally{
     controller.abort();clearTimeout(timer);
