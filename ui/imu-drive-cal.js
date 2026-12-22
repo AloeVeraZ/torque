@@ -1354,7 +1354,7 @@
         else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
         await trim(turners2);
         // After sample moves that failed, what landed is only a reading: nothing of it is saved, so no words say it was kept.
-        if(movesIssue&&turnRes){turnMissed=turnRes.issue?.replace(/,? so (?:Torque stopped there and |Torque )?(?:kept \d+%|no power was kept|checked \d+% again and kept it)\.$/,'.')||'';
+        if(movesIssue&&turnRes){turnMissed=turnRes.issue?.replace(/,? so (?:Torque stopped there and |Torque tried lower powers and |Torque )?(?:kept \d+%|no power was kept|checked \d+% again and kept it)\.$/,'.')||'';
           turnRes={...turnRes,unsaved:true,issue:[turnMissed,turnRes.best?`${pct(turnRes.best.power)} landed.`:'No power landed.','Nothing is saved until the sample moves pass and Run All is pressed again.'].filter(Boolean).join(' ')};}
         // A tuning that stopped short of 100% (issue: where, and what it kept) keeps its power, and the check says so: incomplete.
         await finish(!movesIssue&&turnRes?.best&&!turnRes.issue&&(!turnRes.relative||turnRes.relative.turns.length===2&&turnRes.relative.turns.every(t=>t.settled))?'completed':'incomplete',{turn:turnRes,...(movesIssue?{issue:turnRes?.issue}:{})});

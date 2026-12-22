@@ -541,11 +541,60 @@ test('turn tuning picks a cut job up from the hub’s own file, not only from th
   assert.deepEqual(h.kept[1].tt,{id:h.ids[0],state:'80%: round 1',at:.8,kept:.75},'and as the powers change, without a result');
 });
 
-test('a drop at 80% starts again from 75%, which had landed; when it then misses, the result says both',async t=>{
-  const cut=cutOnce({state:'80%: round 3',at:.8,kept:.75}),none=JSON.stringify({mode:'standard',least:.1,tolerance:2,kept:null,issue:'Turn tuning missed at 75% twice, so no power was kept.',rounds:[{power:.75,worst:15.7,ok:false},{power:.75,worst:37.6,ok:false}]});
-  const h=hubTuning(t,(job,s,done)=>job.n===1?cut.script(job,s,done):{fin:1,result:none},{relink:cut.relink,up:cut.up,progress:{}}),result=await h.run.done;
-  assert.deepEqual(froms(h.commands),['','0.75']);assert.equal(result.best,null);
-  assert.equal(result.issue,'Turn tuning missed at 75% twice, so no power was kept. 75% had landed before the connection dropped.');
+// A job's result when none of its powers landed.
+const missedAt=(...powers)=>JSON.stringify({mode:'standard',least:.1,tolerance:2,kept:null,problem:'Pick a lower turn power, or allow a few more degrees.',issue:powers.length>1?'':`Turn tuning missed at ${powers[0]*100}% twice, so no power was kept.`,rounds:powers.flatMap(power=>[{power,worst:15.7,ok:false},{power,worst:37.6,ok:false}])});
+// Every power from `lands` down lands; one above it misses.
+const landsFrom=lands=>job=>({fin:1,result:job.most<=lands+.001?landedAt(job.most):missedAt(job.most)});
+
+test('a drop at 80% starts again from 75%, which had landed; when it then misses, lower powers are tried one at a time and the first that lands is kept',async t=>{
+  const cut=cutOnce({state:'80%: round 3',at:.8,kept:.75}),rest=landsFrom(.6);
+  const h=hubTuning(t,(job,s,done)=>job.n===1?cut.script(job,s,done):rest(job),{relink:cut.relink,up:cut.up,progress:{}}),result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','tune-auto 0.75','keep-auto 0.7','keep-auto 0.65','keep-auto 0.6']);
+  assert.deepEqual(froms(h.commands),['','0.75','','',''],'no lower power is named as one that landed');
+  assert.equal(new Set(h.ids).size,5,'each under its own id');
+  assert.equal(result.best?.power,.6);assert.deepEqual(result.rounds.map(r=>r.power),[.75,.75,.7,.7,.65,.65,.6]);
+  assert.equal(result.issue,'Turn tuning missed at 75% twice, so Torque tried lower powers and kept 60%. 75% had landed before the connection dropped.');
+  assert.equal(require('../ui/chassis-tune.js').missWords({id:'turn',run:{turn:result}}),'failed at 75%: stopped 37.6° off, kept 60%');
+  assert.deepEqual(result.relative.turns.map(x=>x.peak),[46,-46],'the 45° check runs with it');
+});
+
+test('a power that landed below the one checked again is found again, not lost with the connection',async t=>{
+  // 75, 80 and 85% land, 90% drops, and then 85% misses twice: 80% is checked, never kept on its old word.
+  const cut=cutOnce({state:'90%: round 1',at:.9,kept:.85}),rest=landsFrom(.8);
+  const h=hubTuning(t,(job,s,done)=>job.n===1?cut.script(job,s,done):rest(job),{relink:cut.relink,up:cut.up}),result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','tune-auto 0.85','keep-auto 0.8']);assert.equal(result.best?.power,.8);
+});
+
+test('with no drop, a tuning that lands nothing tries lower powers too, and says so when none of them lands',async t=>{
+  let h=hubTuning(t,job=>job.n===1?{fin:1,result:missedAt(.75,.8,.85)}:landsFrom(.65)(job)),result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.7','keep-auto 0.65']);
+  assert.equal(result.issue,'Turn tuning missed at 75%, so Torque tried lower powers and kept 65%.');
+  h=hubTuning(t,landsFrom(0));result=await h.run.done;
+  assert.deepEqual(tunings(h.commands).at(-1),'keep-auto 0.5');assert.equal(h.ids.length,6);assert.equal(result.best,null);
+  assert.equal(result.issue,'Turn tuning missed at 75% twice. No lower power landed either, down to 50%, so no power was kept.');
+});
+
+test('turns that went the wrong way, or a heading that never changed, are not tried at lower powers',async t=>{
+  for(const [problem,rounds] of [['At every power, a turn went the wrong way, so Torque kept none of them.',[{power:.75,worst:90,ok:false}]],['The wheels turned but the heading did not move at all, so Torque stopped before trying more power.',[]]]){
+    const h=hubTuning(t,()=>({fin:1,result:JSON.stringify({mode:'standard',least:0,tolerance:2,kept:null,problem,issue:'',rounds})})),result=await h.run.done;
+    assert.equal(h.ids.length,1);assert.equal(result.problem,problem);}
+});
+
+test('a drop while a lower power is tried tries that one again, also after the page was closed, and never climbs',async t=>{
+  // Live: the link goes while 70% is tried and comes back.
+  let n=0;const relink=fakeRelink([true]);
+  const h=hubTuning(t,(job,s)=>{if(job.n===2){if(s>=5)n=1;return {state:'70%: round 1',at:.7,kept:null};}return landsFrom(.65)(job);},{relink,up:()=>n<=relink.waits,progress:{}}),live=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.7','keep-auto 0.7','keep-auto 0.65']);assert.equal(live.best?.power,.65);
+  // Closed: the row, as Torque saves it, carries on there. The hub's file may still hold the miss before it.
+  for(const frames of [true,false]){let down=false;
+    const first=hubTuning(t,(job,s)=>job.n===1?{fin:1,result:missedAt(.75)}:(s>=5&&(down=true),frames?{state:'70%: round 1',at:.7,kept:null}:null),{relink:fakeRelink(['gone']),up:()=>!down,progress:{}});
+    assert.equal((await first.run.done).interrupted,true);
+    const row=require('../ui/calibration-history.js').readings('turn',{turnProgress:first.kept.at(-1)}).turnProgress;
+    for(const [file,want] of [[undefined,['keep-auto 0.7','keep-auto 0.65']],[k=>hubFile(k,{id:first.ids[0],at:.75,kept:null,result:missedAt(.75)}),['keep-auto 0.7','keep-auto 0.65']],
+      [k=>hubFile(k,{id:first.ids[1],at:.7,kept:null,result:missedAt(.7)}),['keep-auto 0.65']]]){
+      const again=hubTuning(t,landsFrom(.65),{progress:{resume:row,...(file?{file}:{})}}),result=await again.run.done;
+      assert.deepEqual(tunings(again.commands),want,'frames '+frames);assert.equal(result.best?.power,.65);
+      assert.equal(result.issue,'Turn tuning missed at 75% twice, so Torque tried lower powers and kept 65%.');}}
 });
 
 test('a result waiting in the hub’s file is used as it is: no tuning turn, and the 45° check still runs',async t=>{
