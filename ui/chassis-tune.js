@@ -98,9 +98,9 @@
   // The IMU's orientation as a unit quaternion [w, x, y, z] from Torque Debug's yaw, pitch and roll: the SDK's intrinsic Z, X, Y
   // angles of one fused reading (YawPitchRollAngles), so turned back into that rotation nothing is lost. | null
   const qmul=([aw,ax,ay,az],[bw,bx,by,bz])=>[aw*bw-ax*bx-ay*by-az*bz,aw*bx+ax*bw+ay*bz-az*by,aw*by-ax*bz+ay*bw+az*bx,aw*bz+ax*by-ay*bx+az*bw];
-  // noOrientation: an IMU with none to give (never started, or just set up again as a turn tuning ends) reads as yaw 180, pitch 0,
-  // roll 0 with no time. Taken as a heading, that is a spin of up to 180° in one reading.
-  const noOrientation=(v,name)=>Math.abs(v?.[`i:${name}:yaw`])===180&&v[`i:${name}:pitch`]===0&&v[`i:${name}:roll`]===0&&!finite(v[`i:${name}:attitudeTime`]);
+  // noOrientation: an IMU with none to give reads as yaw 0 (just set up again, as a turn tuning ends: several readings
+  // in a row on a real hub, 2026-12-22) or 180 (never started), pitch 0 and roll 0, with no time. Taken as a heading, that is a spin of up to 180°.
+  const noOrientation=(v,name)=>[0,180].includes(Math.abs(v?.[`i:${name}:yaw`]))&&v[`i:${name}:pitch`]===0&&v[`i:${name}:roll`]===0&&!finite(v[`i:${name}:attitudeTime`]);
   function quatIn(v,name){const a=['yaw','pitch','roll'].map(k=>v?.[`i:${name}:${k}`]);if(!a.every(finite)||noOrientation(v,name))return null;
     const [z,x,y]=a.map(d=>d*Math.PI/360);return qmul(qmul([Math.cos(z),0,0,Math.sin(z)],[Math.cos(x),Math.sin(x),0,0]),[Math.cos(y),0,Math.sin(y),0]);}
   // The turn from fused orientation a to b about each of the hub's own axes, in degrees [x, y, z], right-handed (a left turn

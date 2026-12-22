@@ -101,7 +101,7 @@ test('a turn from the IMU’s fused orientation, about each of the hub’s own a
   // A hub stood on its side (turned 90° about its Y), then the robot turns 20° left: the turn is about the hub's own X.
   const side=about(90,1),turned=mul(about(20,2),side),d=CT.turnBetween(side,turned);assert.ok(Math.abs(Math.abs(d[0])-20)<1e-9&&Math.abs(d[1])<1e-9&&Math.abs(d[2])<1e-9,`${d}`);
   // From yaw, pitch and roll, the SDK's intrinsic Z, X, Y angles: the hub on its side (roll 90°) after a 20° left turn.
-  const ypr=(yaw,pitch,roll)=>({'i:imu:yaw':yaw,'i:imu:pitch':pitch,'i:imu:roll':roll});
+  const ypr=(yaw,pitch,roll)=>({'i:imu:yaw':yaw,'i:imu:pitch':pitch,'i:imu:roll':roll,'i:imu:attitudeTime':1});
   assert.deepEqual(CT.quatIn(ypr(0,0,0),'imu'),[1,0,0,0]);assert.equal(CT.quatIn({'i:imu:yaw':0},'imu'),null);
   CT.quatIn(ypr(20,0,90),'imu').forEach((c,i)=>assert.ok(Math.abs(c-turned[i])<1e-9,`${CT.quatIn(ypr(20,0,90),'imu')} vs ${turned}`));
   {const p=CT.quatIn(ypr(10,30,-40),'imu'),e=mul(mul(about(10,2),about(30,0)),about(-40,1));p.forEach((c,i)=>assert.ok(Math.abs(c-e[i])<1e-9));}

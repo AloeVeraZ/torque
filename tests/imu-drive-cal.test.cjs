@@ -205,7 +205,11 @@ test('an IMU reading with no orientation in it keeps the last heading for a mome
   const read=I.yawReader('hub','imu'),v=(yaw,time)=>({'i:imu:yaw':yaw,'i:imu:pitch':0,'i:imu:roll':0,...(time===undefined?{}:{'i:imu:attitudeTime':time})});
   assert.equal(read(v(30,1),0),0);assert.equal(read(v(-180),.02),0,'not a spin of 150°');assert.ok(Math.abs(read(v(31,1.04),.04)-1)<1e-9);
   assert.ok(Math.abs(read(v(-180),.06)-1)<1e-9);assert.equal(read(v(-180),.06+I.LIMITS.capS+.01),null,'a dead IMU still stops the run');
-  assert.equal(I.yawReader('hub','imu')(v(180,1),0),0,'a real heading of 180° has its time');});
+  assert.equal(I.yawReader('hub','imu')(v(180,1),0),0,'a real heading of 180° has its time');
+  // What a real Control Hub sent as its turn tuning ended (2026-12-22): 99.995°, 0° with no time for 140 ms, then 101.061°. The
+  // run starts to read in the middle of it, so there is no heading until the first real one, and nothing ever jumps.
+  const real=I.yawReader('hub','imu');assert.deepEqual([0,.04,.08,.12].map(t=>real(v(0),t)),[null,null,null,null]);
+  assert.deepEqual([real(v(101.061,4199.6),.14),real(v(0),.16),real(v(101.061,4199.64),.18)].map(y=>Math.round(y*1000)),[0,0,0]);});
 
 test('motorHealth and drivePowers: stiff is two steps above the others, the stiff motor driven a step past its least power, never above the limit',()=>{
   const h=I.motorHealth([{name:'a',label:'Front left',breakaway:.3,amps:.5,ampsRef:.4,by:'yaw'},{name:'b',label:'Front right',breakaway:.3,amps:.5,ampsRef:.4},{name:'c',label:'Back left',breakaway:.7,amps:2,ampsRef:.9},{name:'d',label:'Back right',breakaway:.4,amps:.6,ampsRef:.4}]);
