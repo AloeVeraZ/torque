@@ -333,7 +333,7 @@ public class World {
     // The robot restarts right after the helper's own thread has looked for a Driver Station, once.
     public static volatile boolean restartOnceLooked;
     public static synchronized boolean peer() {
-        if (restartOnceLooked && "Torque Wi-Fi".equals(Thread.currentThread().getName())) { restartOnceLooked = false; robot = com.qualcomm.robotcore.robot.RobotState.INIT; }
+        if (restartOnceLooked && Thread.currentThread().getName().startsWith("Torque Wi-Fi")) { restartOnceLooked = false; robot = com.qualcomm.robotcore.robot.RobotState.INIT; }
         if (!peer || link == null || addressesNow().contains(address(link))) silentAt = -1;
         else if (silentAt < 0) silentAt = now();
         else if (now() - silentAt >= 2000) { peer = false; stopOpMode(); }

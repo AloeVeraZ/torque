@@ -104,6 +104,8 @@ const stringify=JSON.stringify;JSON.stringify=(v,...a)=>stringify(v?.method==='E
     assert.equal(await notice.count(),0);
     const states=await pane.locator('[data-phase]').evaluateAll(rows=>rows.map(r=>[r.dataset.phase,r.dataset.state]));
     for(const [id,state] of states)if(id!=='results'&&id!=='odometry'&&!id.startsWith('test:'))assert.ok(['done','skipped','incomplete'].includes(state),`${id} is ${state}: ${await pane.innerText()}`);
+    await page.locator('#run-banner').waitFor({state:'hidden',timeout:3000});
+    assert.doesNotMatch(await page.evaluate(()=>document.querySelector('#cal-debug-banner')?.innerText||''),/another op mode/);
     await page.screenshot({path:path.join(results,'applied-1280x800.png'),animations:'disabled'});
     // The report and the values stand beside the run: one page to print, and the file with what this run saved.
     const aside=page.locator('[data-run-found]');await page.evaluate(()=>{window.printed=0;window.print=()=>{window.printed++;};delete window.showSaveFilePicker;});

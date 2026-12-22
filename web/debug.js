@@ -111,5 +111,6 @@ export function debugActions({own,over,hold,kept=()=>false,page,emit,progress,re
     async pageChanged(next,from){if(kept())return;if(!DEBUG_PAGES.has(next))await debugStop();else if(robotDebug&&next!==from)robotDebug.auto=true;},
     // Going on the robot or being built there, not a session that only runs.
     installing:()=>!!debugBusy,
+    running:()=>!!robotDebug,
     active:()=>starting>0||!!robotDebug||!!debugBusy};
 }

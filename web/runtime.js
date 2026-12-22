@@ -656,7 +656,7 @@ function navigate(next){
   page=next;const stopped=Promise.allSettled([debug.pageChanged(next,from),servo.pageChanged(next,from)]).then(()=>{});
   // Drive waits for a calibration that is running: it goes live when that ends (deck-run-end).
   if(next==='drive'&&kept())driveHeld=true;
-  else if(next==='drive')void stopped.then(()=>{if(page!==next)return;drive.pageChanged(next);if(from!=='drive'||driveHeld)driveArrive();driveHeld=false;});else{drive.pageChanged(next);driveTried=driveHeld=false;}
+  else if(next==='drive')void stopped.then(()=>{if(page!==next)return;drive.pageChanged(next);if(from!=='drive'||driveHeld)driveArrive();driveHeld=false;});else{drive.pageChanged(next,debug.running());driveTried=driveHeld=false;}
   render();resume.navigate(next);
   return stopped;
 }

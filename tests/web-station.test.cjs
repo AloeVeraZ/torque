@@ -69,6 +69,7 @@ test('The frame\'s ftcHost: the desktop\'s answers, in the desktop\'s shape',asy
   w.mounted[0].onload();const looks=[],themes=[];api.onLook(l=>looks.push(l));api.onTheme(t=>themes.push(t));s.look({theme:{id:'dev'}});s.theme('dark');s.theme('nope');
   assert.deepEqual(looks,[{theme:{id:'dev'}}]);assert.deepEqual(themes,['dark']);
   const active=[];api.onActive(a=>active.push(a));await tick(0);s.pageChanged('settings');s.pageChanged('drive');assert.deepEqual(active.slice(-3),[true,false,true]);
+  s.pageChanged('calibrate',true);assert.ok(!w.log.includes('shutdown'),'Torque Debug is not Drive’s to stop');s.pageChanged('settings');
   s.pageChanged('setup');assert.ok(w.log.includes('shutdown'),'Setup stops what Drive was running');
 });
 

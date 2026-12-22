@@ -230,7 +230,8 @@ export function station(env){
     current:()=>cur&&{id:cur.c.id,host:cur.host,serial:cur.serial,name:cur.robot.name},
     state:()=>({...st}),
     // As setPage: Setup, Calibrate, Export and Simulate stop what Drive was running (the station stays open); Drive shown again gets focus.
-    pageChanged(next){const from=page;page=next;if(cur&&OFFLINE.has(next)&&!OFFLINE.has(from))shutdown();
+    // Not Torque Debug (tools, web/debug.js), which those pages run themselves: back from Settings, a STOP would end the calibration.
+    pageChanged(next,tools=false){const from=page;page=next;if(cur&&!tools&&OFFLINE.has(next)&&!OFFLINE.has(from))shutdown();
       if(next!=='drive'&&frame&&doc.fullscreenElement===frame)doc.exitFullscreen?.().catch(()=>{});tell();if(next==='drive')focus();},
     look(l){look=l&&typeof l==='object'?l:null;emit('look',look);},
     theme(t){if(!['system','light','dark'].includes(t))return;appTheme=t;emit('theme',t);},

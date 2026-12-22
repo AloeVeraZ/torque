@@ -83,6 +83,8 @@ const beats=[],HIDDEN=Number(process.env.HIDDEN_SECONDS)||20,wait=ms=>new Promis
     for(const [name,open] of [['Setup',()=>page.click('#robot-setup-tab')],['Simulate',()=>page.click('#simulate-tab')],['Export',()=>page.click('#export-tab')],['Drive',()=>page.click('#drive-tab')],['Settings',async()=>{await page.click('#more');await page.click('#menu-settings');}]]){
       await open();await wait(700);await going(name);await fits(name);await shot(name.toLowerCase());
       assert.ok(await banner.getByRole('button',{name:'Open Calibrate'}).isVisible(),name);}
+    // Back from Settings with a robot open in Drive: Drive's own STOP is not for the calibration.
+    await page.click('#robot-setup-tab');await wait(700);await going('Setup after Settings');await page.click('#more');await page.click('#menu-settings');await going('Settings again');
     // Space in a text field is the stop, and types again once nothing runs.
     const field=page.locator('#settings-view input:is([type=text],:not([type])):visible').first();
     if(await field.count()){await field.focus();await page.keyboard.press('Space');}else await page.keyboard.press('Space');
