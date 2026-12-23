@@ -2268,8 +2268,9 @@
         sim.robot=createSimRobot({start:{x:half,y:half,heading:finite(seen?.heading)?seen.heading:90},wheels:wheelsOf(H().wheels?.()),truth:sim.truth,rollFree:true,imu:{sign:simFaults.imuSign,reads:simFaults.imuReads,drift:simFaults.imuDrift,noise:simFaults.imuNoise,mount:ch.accelMount},friction:sim.truth.friction,imuName:ch.imu||'imu',half:H().robotHalf?.()||9,size:field.fieldSize||144});}
       return true;}
     // Torque Debug is asked for while the pane shows with a real robot, so its live readings are up by the time Start is pressed.
-    // While it waits, the pane is drawn again when what stops Start changes (the robot seen, Torque Debug up).
-    let watch=0,watched='';const rewatch=()=>{syncTarget();if(running)return;
+    // While it waits, the pane is drawn again when what stops Start changes (the robot seen, Torque Debug up),
+    // and once after a run: as it stops, the readings can be stale for a moment.
+    let watch=0,watched='';const rewatch=()=>{syncTarget();if(running){watched='';return;}
       const imu=mode()==='imu',ready=imu&&H().checkReadiness?.(),plan=imu?H().tuningPlan?.():null;
       const sensors=imu&&!manual&&H().diagnostics?.();
       const k=JSON.stringify([target(),checks(),choice(),ready?.hub,ready?.motion,plan,sensors?.localizer,sensors?.devices?.map(d=>[d.id,d.blocked]),!!H().tunerActive?.()]);if(k!==watched){watched=k;paint();}};

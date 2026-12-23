@@ -1297,6 +1297,19 @@ test('passive device readings precede floor marks and are committed together',as
   }finally{pane.shown(false);A.host(null);globalThis.DeckChassisOdometry=old;}
 });
 
+test('a warning drawn as a run ends goes once the readings are fresh again, though nothing else changed since before the run',async()=>{
+  const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}},wait=ms=>new Promise(r=>setTimeout(r,ms)),imu=globalThis.DeckImuDriveCal;
+  let stale='';
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>({go:async()=>{await wait(700);stale='The IMU is not giving fresh readings.';return {ok:true,general:true,partial:true,checks:o.checks,checkResults:{}};},stop(){}})};
+  A.host({robotConnected:()=>true,simulationSelected:()=>false,drivetrain:()=>'mecanum',chassis:()=>({imu:'imu',names:NAMES,guess:GUESS}),checkReadiness:()=>({hub:stale,motion:stale}),
+    debug:{running:()=>true,latest:()=>({manifest:{motors:NAMES,i2c:[{n:'imu',k:'imu'}],chassisPulse:true}}),values:()=>({}),listen:()=>()=>{},send(){}},startUse:()=>()=>{},records:{snapshot:()=>({}),write(){}}});
+  const pane=A.create({box,mode:'imu'});
+  try{
+    pane.shown(true);await wait(600);assert.doesNotMatch(box.innerHTML,/not giving fresh/);
+    await pane.start({checks:['imu-still']});assert.match(box.innerHTML,/not giving fresh/);
+    stale='';await wait(600);assert.doesNotMatch(box.innerHTML,/not giving fresh/);
+  }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+});
 test('the individual hardware tests run after the run’s checks, in order, under its lease; each one’s ending marks its own row',async()=>{
   const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
   let lease=false;const calls=[],outcomes={power:'completed','relative-turn':'missed','odometry-line':'skipped'};
