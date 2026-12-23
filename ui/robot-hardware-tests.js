@@ -247,7 +247,9 @@
       if(!finite(angle)||angle<20||angle>90)throw Error('Enter an angle from 20° to 90°.');
       const previous=ctx.general;
       const measured=previous?.source==='control-hub'&&previous.hardware===auto().dependency(project,'drive')&&previous.evidence?.heading?.name===ch.imu&&previous.turnProfile;
-      const gains=chassisCal().turnOf(measured?{turnTune:{standard:previous.turnProfile}}:{});
+      // Before Run All saves its settings, the finished Turn tuning on its row: a stiff robot cannot end a turn on the default ones.
+      const profile=measured||ctx.turnTuned;
+      const gains=chassisCal().turnOf(profile?{turnTune:{standard:profile}}:{});
       const expected=links().setupUp(mount);
       if(up.axis!==expected.axis)throw Error('The measured rotation axis disagrees with the hub mounting in Setup → Mechanisms.');
       // The two turns, made once more when both came back and did not both settle: one bad look is no answer. With one turn the robot
@@ -274,7 +276,7 @@
       });
       const title=catalog.find(t=>t.id===id).title,problem=metrics.turns.length<2?`${title} made one turn that did not come to rest, so Torque did not turn the robot back.`:
         walk.issue>=0?`${walk.words(title)} Both target turns must settle.`:'';
-      return {...metrics,...(problem?{problem}:{}),profile:measured?'measured':'default',
+      return {...metrics,...(problem?{problem}:{}),profile:profile?'measured':'default',
         settings:{angle,top:Math.min(.45,gains.top),tolerance:gains.done,least:gains.least,slowFrom:gains.slowFrom,brake:gains.brake}};
     }
     async function pulse(pattern,power,seconds=imuCal().pulseFor(power)){
@@ -547,7 +549,7 @@
       try{
         const reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
         const general=id==='relative-turn'||reference?host.verifiedGeneral?.():null;
-        const result=await diagnostic(id,{...live,debug,ch,project,reference,general,wheels:wheelSetup(ch,host.reusableChecks?.().directions),roles:ch.encoderRoles||auto().encoderRoles(project),current,sameRobot,
+        const result=await diagnostic(id,{...live,debug,ch,project,reference,general,turnTuned:host.turnTuned?.(),wheels:wheelSetup(ch,host.reusableChecks?.().directions),roles:ch.encoderRoles||auto().encoderRoles(project),current,sameRobot,
           finished,stop,say,setStop},{angle,goal});
         if(!current())throw Error('Tuning stopped before the readings could be kept.');
         if(id==='imu-still')result.problem=reviewDiagnostic(id,result)?.issue||'';

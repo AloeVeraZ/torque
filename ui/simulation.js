@@ -7102,6 +7102,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       if(robotSection!=='measurements'||calLease)return;
       calSelect('imucal','guided');imuBox.focus();
     },reusableChecks,resumeTorque,blocked:()=>!!calLease||!!linksCal?.busy(),savedResults:()=>project.calibration?.runs||[],chassis:()=>window.DeckFieldAuto.chassisNow('imu'),
+      turnTuned:()=>{const turn=loadProgress()?.rows.turn?.run?.turn;return turn?.best&&!turn.unsaved?window.DeckChassisTune.turnProfile(turn):null;},
       evidence:liveTuningEvidence,isVisible:()=>calibrating&&calTop==='imucal'&&hardwareHere()&&robotSection==='measurements'&&!document.hidden,
       view:()=>robotSection==='measurements'?'manual':null,openGeneral:async selection=>{
         if(robotSection!=='measurements'||calLease)return;
