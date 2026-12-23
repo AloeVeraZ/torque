@@ -521,7 +521,7 @@ test('ambiguous pair turns recover in the same run, including when only the whee
 });
 test('the automatic pulse sweep finishes before the first observation, and a verified IMU checks the last turn',async()=>{
   const s=setup({reverse:[]},{rollFree:true,more:{checks:ALL,verifiedLeftAxis:'Z',
-    beforeObservation:async()=>{assert.ok(s.said.includes('Test pulse 16 of 16.'));return true;}}});
+    beforeObservation:async()=>{assert.ok(s.said.includes('Test pulse 8 of 8.'));return true;}}});
   const r=await s.run.go();
   assert.ok(r.ok,r.text);
   assert.ok(s.asked.length>=2);
@@ -529,6 +529,18 @@ test('the automatic pulse sweep finishes before the first observation, and a ver
   const {pattern,...finalTurn}=r.wheelMap.answers.at(-1);
   assert.equal(pattern.length,4);
   assert.deepEqual(finalTurn,{move:'turnLeft',answer:'left',check:true,source:'imu'});
+});
+test('8 patterns find the directions once the pair pulses said which way each motor turns it; all 16 run when they could not, and on a second try',async()=>{
+  const sweeps=s=>s.said.filter(x=>/pulse 1 of (8|16)\.$/.test(x)).map(x=>+x.match(/of (\d+)/)[1]);
+  for(const [n,faults] of [[8,{}],[8,{reverse:['frontRight','backLeft'],swap:['frontLeft','backRight']}],[16,{reverse:['backRight'],friction:{frontLeft:.3,frontRight:.3,backLeft:.75,backRight:.3}}]]){
+    const s=setup(faults,{rollFree:true,more:{checks:ALL}}),r=await s.run.go();
+    assert.ok(r.ok,r.text);assert.deepEqual(sweeps(s),[n]);assert.deepEqual(r.roles,truthRoles(s.truth));assert.deepEqual(r.signs,s.truth.signs);
+    // Fewer pulses never make it surer, and a later run can still use what they measured.
+    assert.ok(r.select.margin>=I.LIMITS.lead&&(n===16||r.select.margin<=2),String(r.select.margin));}
+  // Someone knocks the robot 20° clockwise during the first move that should not turn it.
+  let bump=0,reads=0;const read=I.yawReader('hub','imu',{axis:'Z',sign:1}),s=setup({},{rollFree:true,more:{checks:ALL,yaw:(...a)=>{if(reads&&!--reads)bump=-20;return read(...a)+bump;}}});
+  const push=s.said.push.bind(s.said);s.said.push=t=>{if(t==='Test pulse 1 of 8.')reads=8;return push(t);};
+  const r=await s.run.go();assert.ok(r.ok,r.text);assert.deepEqual(sweeps(s),[8,16]);assert.deepEqual(r.signs,s.truth.signs);
 });
 test('replaying a move and correcting an answer keep the initial motor and sensor readings',async()=>{
   const faults={reverse:['backLeft'],swap:['frontLeft','frontRight']};
@@ -547,7 +559,7 @@ test('replaying a move and correcting an answer keep the initial motor and senso
   assert.deepEqual(r.roles,truthRoles(s.truth));
   assert.equal(s.asked[0],s.asked[1]);
   assert.equal(s.said.filter(x=>x.includes('pulse 1 of 6')).length,1);
-  assert.equal(s.said.filter(x=>x.includes('pulse 1 of 16')).length,1);
+  assert.equal(s.said.filter(x=>x.includes('pulse 1 of 8')).length,1);
   for(const id of ['imu-still','motor-encoder','wheel-map','directions']){
     const matches=checkpoints.filter(c=>c[0]===id);
     assert.equal(matches.length,1,id);assert.equal(matches[0][1].status,'completed');

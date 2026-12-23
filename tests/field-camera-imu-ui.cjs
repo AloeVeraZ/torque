@@ -112,7 +112,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       api.createRun=o=>{
         api.createRun=create;
         let sweepCount=0;const words=t=>student?t.replace('slide left','slide\u00a0left'):t;
-        return create({...o,ask:t=>o.ask(words(t)),choose:(t,c)=>o.choose(words(t),c),say:line=>{if(/pulse 16 of 16/i.test(line))sweepCount++;o.say(line);},
+        return create({...o,ask:t=>o.ask(words(t)),choose:(t,c)=>o.choose(words(t),c),say:line=>{if(/pulse (8|16) of \1\./i.test(line))sweepCount++;o.say(line);},
           beforeObservation:kind=>{window.__sweepsBeforeReplay=sweepCount;return o.beforeObservation(kind);},
           acceleration:(...args)=>{
           const sample=o.acceleration(...args);

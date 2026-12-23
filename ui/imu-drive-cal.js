@@ -12,7 +12,8 @@
   //      pattern straight after its inverse (the brief's 8 pairs), so most of what one drives the other undoes. Every pattern
   //      runs at the same power for each motor (drivePowers: its least power, at least LIMITS.power), so the patterns compare
   //      fairly; select refuses rows measured at different powers. Each pulse's signed yaw change is kept. (Or the faster way:
-  //      the 8 single-motor pulses.)
+  //      the 8 single-motor pulses.) After the wheel finder's pair pulses, which say which way each motor turns the robot, the 8
+  //      patterns that turn it on the spot or move it straight are enough; when they do not settle it, the second try runs all 16.
   //   4. Select: R, the pattern that turns the robot clockwise (seen from above: negative yaw) the most. Its inverse has to
   //      turn it counter-clockwise about as much, it has to lead the next pattern clearly, and a straight-line fit of yaw on
   //      the four powers has to agree motor by motor. Anything weak or unclear is turned down with a sentence.
@@ -332,7 +333,8 @@
     if(weak.length)return {ok:false,k,text:`${weak.map(s=>`The ${s.label.toLowerCase()} motor`).join(' and ')} hardly ${weak.length>1?'add':'adds'} to the turn. ${weak.length>1?'They':'It'} may be unplugged, or ${weak.length>1?'their wheels':'its wheel'} off the floor.`};
     const R=best.pattern.slice();
     if(R.some((x,i)=>x!==(k[i]>0?-1:1)))return {ok:false,k,text:'The strongest clockwise pattern and the fit over all the pulses disagree about a motor, so Torque cannot trust either.'};
-    return {ok:true,R,k,margin,pair:invMean/-best.mean,thr};}
+    // Without the patterns that turn it half as much, it is never surer than their lead of 2 would make it.
+    return {ok:true,R,k,margin:by.size<PATTERNS.length?Math.min(2,margin):margin,pair:invMean/-best.mean,thr};}
 
   // ---------------------------------------------------------------- derive
   // R: the clockwise pattern. kind: 'mecanum' or 'tank'.
@@ -1053,11 +1055,11 @@
         const problem=why(null,0);if(problem)throw end(problem);
         return again===true;
       }
-      const measureYawPatterns=async(power,seconds,comparingWheels=false)=>{
+      const measureYawPatterns=async(power,seconds,{comparing=false,pairs=PAIRS}={})=>{
         const rows=[];let n=0;
-        for(const pair of PAIRS){
+        for(const pair of pairs){
           for(const pattern of pair){
-            n++;say(comparingWheels?`Comparing wheel directions, pulse ${n} of 16.`:`Test pulse ${n} of 16.`);
+            n++;say(`${comparing?'Comparing wheel directions, pulse':'Test pulse'} ${n} of ${pairs.length*2}.`);
             const r=await pulse(pattern,seconds,power);
             const row={pattern,dYaw:r.dYaw,power,ran:r.ran,travel:travelOf(r),accelDirection:r.accelDirection,accelVector:r.accelVector,turnSign:r.turnSign};
             rows.push(row);patternRows.set(keyOf(pattern),row);
@@ -1087,11 +1089,14 @@
         if(!found)return measuredFault(IMU_STILL,[{part:o.imuName||'imu',kind:'sensor',fault:'Its heading did not change while the wheels turned.',check:'Turn the robot by hand and watch its yaw.'}]);
         if(!found.ok&&!found.ambiguous)return measuredFault(`${six.words('The test pulses that find the wheels')} ${found.text}${ENDS}`);
         // These pulses only need the motor names. Take them before asking the driver to watch.
-        if(measureDirections||found.ambiguous||o.acceleration)rows=await measureYawPatterns(Pw,Tw,found.ambiguous);
+        // The pairs said which way each motor turns the robot (found.rel). With an even number of motors the other way round, a pattern
+        // turns it on the spot or moves it straight; the rest turn it half as much and only say again what the pairs did.
+        const pure=found.ok?PAIRS.filter(([p])=>p.reduce((t,x,i)=>t*x*(found.rel[i]||1),1)===1):PAIRS;
+        if(measureDirections||found.ambiguous||o.acceleration)rows=await measureYawPatterns(Pw,Tw,{comparing:found.ambiguous,pairs:pure});
         let list,clockwise;
         if(found.ok)list=CT.wheelLayouts(found);
         else{
-          let sweep;const swept=await walkPowers([Math.max(...Pw)],async(_,again)=>{if(again)rows=await measureYawPatterns(Pw,Tw,true);sweep=select(rows,still,'full');return sweep.ok;});
+          let sweep;const swept=await walkPowers([Math.max(...Pw)],async(_,again)=>{if(again)rows=await measureYawPatterns(Pw,Tw,{comparing:true});sweep=select(rows,still,'full');return sweep.ok;});
           if(!sweep.ok)return measuredFault(swept.words('The test pulses that compare the wheels')+' Torque could not identify the wheels from their turns. Run Which motor is on each wheel with the wheels on the floor, or check each motor’s port in Setup → Configure. Then run the wheel check again.'+ENDS,[],{rows});
           clockwise=sweep.R;list=CT.wheelLayoutsFromTurn(clockwise);
         }
