@@ -13,7 +13,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
   // The floor is asked about once, before anything moves (b5e1481); the driving checks then follow without another question.
   const go=async()=>{
     await start.click();
-    assert.match(await page.innerText('dialog[data-fca-clearance]'),/3 ft clear on every side/);assert.deepEqual(await samples(),[]);
+    assert.match(await page.innerText('dialog[data-fca-clearance]'),/1.5 ft clear on every side/);assert.deepEqual(await samples(),[]);
     // Run All stays on screen for a moment after OK: the run has begun once it asks for its checks.
     const runs=await page.evaluate(()=>rig.runs.length);
     await page.click('dialog[data-fca-clearance] [value=run]');

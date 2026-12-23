@@ -163,6 +163,7 @@
   // A continuous servo ignores its power for about 0.7 s after its signal starts (measured on a real swerve), so each is woken
   // with AWAKE, a power too small to turn it, and kept on it between pulses.
   const AWAKE=.01,WAKE_MS=1100;
+  const ROLL_IN=8;
   async function measurePairing(link,modules,P,o={}){const quick=await pairOnce(link,modules,P,{...o,rawPorts:false});
     // A module nothing moved with is tried once more, slower, with the hub's own ports read too (about once a second).
     if(!quick||!o.rawPorts&&!o.retry||modules.every(m=>!m.encoder||quick.pairs[m.key]?.encoder))return quick;return pairOnce(link,modules,P,o);}
@@ -225,6 +226,10 @@
     const motorNames=()=>fb().modules.flatMap(m=>[m.drive?.name,m.second?.name,m.steer?.kind==='motor'?m.steer.name:null]).filter(Boolean);
     // Re-sends a power every 100 ms for ms milliseconds (Torque Debug lets a power go after 300 ms), then 0.
     async function pulse(lines,ms,off){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){for(const l of lines)send(l);await sleep(80);}for(const l of off)send(l);}
+    // How long a roll at `power` lasts: at most ms, and no longer than it takes the robot, flat out at Setup's wheel speed, to go
+    // ROLL_IN inches, so the tuning fits in a small room.
+    const rollMs=(power,ms)=>{const r=(host.realProject?.()||proj()).robot||{},full=(r.driveRpm||312)*Math.PI*(r.wheelDiameterMm||104)/25.4/60;return Math.round(Math.min(ms,Math.max(250,ROLL_IN/(full*power)*1000)));};
+    const undo=lines=>lines.map(l=>{const f=l.split('\t');f[2]=(-f[2]).toFixed(2);return f.join('\t');});
     // Holds a coaxial module at an angle from straight with Torque Debug's loop (DeckChassisCal.steerLoop), or a position servo there.
     function hold(m,deg){const x=rec().pods?.[m.key]||{};
       if(m.steer?.kind==='servo'){const s=rec().steer?.straight?.[m.steer.name]??.5,pos=Math.max(0,Math.min(1,s+(x.servoSense||1)*deg/servoRange(m)));send(`S\t${m.steer.name}\t${pos.toFixed(4)}`);return true;}
@@ -258,11 +263,13 @@
     async function stepLook(f){const {on,off}=readyOf(f);if(off.length)return {state:'failed',text:leftOut(off)};
       for(let round=0;round<3;round++){say('Pointing every wheel to the front left…');for(const m of on)hold(m,45);await settle(on,45);if(stopped())return {state:'stopped'};
         const miss=on.filter(m=>!(Math.abs(wrapDeg(angleNow(m,link().values()||{})-45))<8));if(miss.length){send('X');return {state:'failed',text:`${cap(namesOf(miss))} did not reach 45°. Run Tune the steering, then this again.`};}
-        const v0=link().values()||{};say('Rolling every wheel slowly…');run.rolling=true;await pulse(on.map(m=>`M\t${m.drive.name}\t${(.25*(reversed(m)?-1:1)).toFixed(2)}`),1200,on.map(m=>`M\t${m.drive.name}\t0`));run.rolling=false;const v1=link().values()||{};send('X');if(stopped())return {state:'stopped'};
+        const v0=link().values()||{};say('Rolling every wheel slowly…');const roll=on.map(m=>`M\t${m.drive.name}\t${(.25*(reversed(m)?-1:1)).toFixed(2)}`),off=on.map(m=>`M\t${m.drive.name}\t0`),ms=rollMs(.25,1200);run.rolling=true;await pulse(roll,ms,off);run.rolling=false;const v1=link().values()||{};send('X');if(stopped())return {state:'stopped'};
         const ticks=Object.fromEntries(on.map(m=>[m.key,(v1[`m:${m.drive.name}:pos`]-v0[`m:${m.drive.name}:pos`])*(reversed(m)?-1:1)])),keys=on.map(m=>m.key);
         const all=await ask({id:'look',kind:'yesno',q:'Did every wheel point to the front left and roll that way?',yes:'Yes, every one',no:'No'});if(all===null)return {state:'stopped'};
         let turned=[],back=[];if(!all){turned=await ask({id:'directions',kind:'mark',modules:keys,q:'Did every wheel point to the front left?',yes:'Yes, every one',no:'No, some pointed to the front right',pick:'Mark the wheels that pointed to the front right'});if(turned===null)return {state:'stopped'};
           back=await ask({id:'wheels',kind:'mark',modules:keys,q:'Did every wheel roll forward, the way it pointed?',yes:'Yes, every one',no:'No, some rolled backward',pick:'Mark the wheels that rolled backward'});if(back===null)return {state:'stopped'};}
+        // Back over the same floor, by the same powers the other way, before anything is corrected.
+        say('Rolling back to where it was…');for(const m of on)hold(m,45);await settle(on,45,1500);run.rolling=true;await pulse(undo(roll),ms,off);run.rolling=false;send('X');if(stopped())return {state:'stopped'};
         for(const m of on){const x=podRec(m.key);x.sense=(turned.includes(m.key)?-1:1)*(x.sense||1);keepWheel(m,back.includes(m.key),ticks[m.key]);if(all){x.left=true;x.right=true;}else{delete x.left;delete x.right;}}
         save();if(all)return {state:'done',text:round?'Corrected, and every wheel turns and rolls the right way now.':'Every wheel turns and rolls the right way.'};
         if(!turned.length&&!back.length)return {state:'failed',text:'Nothing was marked, so nothing was corrected. Run this again and watch the wheels.'};}
@@ -271,7 +278,7 @@
     async function stepTogetherMeasured(f){const {on,off}=readyOf(f);if(off.length)return {state:'failed',text:leftOut(off)};const moves=K().togetherMoves(K().chassisOf(host.realProject?.()||proj(),C())),r=rec();r.moves={};
       for(const mv of moves){const deg=mv.deg||0;say(`${mv.label}: pointing the wheels…`);for(const m of on)hold(m,deg);await settle(on,deg);if(stopped())return {state:'stopped'};
         const v0=link().values()||{},miss=on.filter(m=>!(Math.abs(wrapDeg(angleNow(m,v0)-deg))<8));if(miss.length){send('X');return {state:'failed',text:`${mv.label}: ${namesOf(miss)} did not reach ${deg}°. Run Tune the steering, then this again.`};}
-        const way=m=>mv.wheels.find(w=>w.key===m.key)?.power??1;say(`${mv.label}…`);run.rolling=true;await pulse(on.map(m=>`M\t${m.drive.name}\t${(.3*(reversed(m)?-1:1)*way(m)).toFixed(2)}`),700,on.map(m=>`M\t${m.drive.name}\t0`));run.rolling=false;if(stopped())return {state:'stopped'};
+        const way=m=>mv.wheels.find(w=>w.key===m.key)?.power??1;say(`${mv.label}…`);run.rolling=true;await pulse(on.map(m=>`M\t${m.drive.name}\t${(.3*(reversed(m)?-1:1)*way(m)).toFixed(2)}`),rollMs(.3,700),on.map(m=>`M\t${m.drive.name}\t0`));run.rolling=false;if(stopped())return {state:'stopped'};
         const v1=link().values()||{},flat=on.filter(m=>!((v1[`m:${m.drive.name}:pos`]-v0[`m:${m.drive.name}:pos`])*(reversed(m)?-1:1)*Math.sign(way(m))*(podRec(m.key).enc||1)>5));
         if(flat.length){send('X');return {state:'failed',text:`${mv.label}: the motor of ${namesOf(flat)} counted no turn that way. Check its motor and encoder cables, then run this again.`};}
         r.moves[mv.id]=true;save();}
@@ -405,9 +412,10 @@
     async function stepWheels(f){if(measured(f))return stepLook(f);const mods=f.modules;for(const m of mods)if(m.steer)hold(m,0);await settle(mods.filter(m=>m.steer),0,1500);
       const v0=link().values()||{};say('Spinning every wheel slowly forward…');
       const line=(m,p)=>m.second?[`M\t${m.drive.name}\t${(p*(rec().pods?.[m.key]?.diffDrive||1)).toFixed(2)}`,`M\t${m.second.name}\t${(-p*(rec().pods?.[m.key]?.diffDrive||1)).toFixed(2)}`]:[`M\t${m.drive.name}\t${(p*(reversed(m)?-1:1)).toFixed(2)}`];
-      run.rolling=true;await pulse(mods.flatMap(m=>line(m,.25)),1000,mods.flatMap(m=>line(m,0)));run.rolling=false;send('X');if(stopped())return {state:'stopped'};
+      const ms=rollMs(.25,1000),roll=mods.flatMap(m=>line(m,.25)),off=mods.flatMap(m=>line(m,0));run.rolling=true;await pulse(roll,ms,off);run.rolling=false;send('X');if(stopped())return {state:'stopped'};
       const v1=link().values()||{},ticks=Object.fromEntries(mods.map(m=>[m.key,(v1[`m:${m.drive.name}:pos`]-v0[`m:${m.drive.name}:pos`])*(m.second?1:reversed(m)?-1:1)]));
       const a=await ask({id:'wheels',kind:'mark',modules:mods.map(m=>m.key),q:'Did every wheel roll forward?',yes:'Yes, every one',no:'No, some rolled backward',pick:'Mark the wheels that rolled backward'});if(a===null){send('X');return {state:'stopped'};}
+      say('Rolling back to where it was…');for(const m of mods)if(m.steer)hold(m,0);await settle(mods.filter(m=>m.steer),0,1500);run.rolling=true;await pulse(undo(roll),ms,off);run.rolling=false;send('X');if(stopped())return {state:'stopped'};
       const back=new Set(a);for(const m of mods){const x=podRec(m.key),t=ticks[m.key];
         if(m.second){if(back.has(m.key))x.diffDrive=-(x.diffDrive||1);else x.diffDrive=x.diffDrive||1;x.drive=true;continue;}
         keepWheel(m,back.has(m.key),t);}
@@ -415,7 +423,7 @@
     async function stepTogether(f){if(measured(f))return stepTogetherMeasured(f);const diffs=usableModules(f,pairs()).filter(m=>m.second);if(diffs.length)return stepTogetherDiff(diffs);const mods=usableModules(f,pairs()),ch=K().chassisOf(host.realProject?.()||proj(),C()),moves=K().togetherMoves(ch),r=rec();r.moves={};
       for(const mv of moves){if(stopped())return {state:'stopped'};say(`${mv.label}: pointing the wheels…`);for(const m of mods)hold(m,mv.deg||0);await settle(mods,mv.deg||0,2000);
         const pw=mods.map(m=>`M\t${m.drive.name}\t${(.3*(reversed(m)?-1:1)*(mv.wheels.find(w=>w.key===m.key)?.power??1)).toFixed(2)}`);say(`${mv.label}…`);
-        run.rolling=true;await pulse(pw,1000,mods.map(m=>`M\t${m.drive.name}\t0`));run.rolling=false;send('X');if(stopped())return {state:'stopped'};
+        run.rolling=true;await pulse(pw,rollMs(.3,1000),mods.map(m=>`M\t${m.drive.name}\t0`));run.rolling=false;send('X');if(stopped())return {state:'stopped'};
         const a=await ask({id:'together',kind:'yesno',q:`${mv.label}: did every wheel do this? Every wheel ${mv.wheels[0]?.does||'rolls'}.`,yes:'Yes, all of them',no:'No, one did not'});
         if(a===null){send('X');return {state:'stopped'};}if(!a){for(const m of mods)hold(m,0);await settle(mods,0,1500);send('X');save();return {state:'failed',text:`${mv.label}: one wheel did something else. Run Wheel directions again, then this.`};}
         r.moves[mv.id]=true;save();}
@@ -429,7 +437,7 @@
       for(const mv of moves){if(stopped())return {state:'stopped'};say(`${mv.label}: pointing the wheels…`);const targets=Object.fromEntries(mods.map(m=>[m.key,mv.deg||0]));
         const at=await diffLoop(mods,targets,g,{ms:3000});if(stopped()){send('X');return {state:'stopped'};}
         if(!at.settled){send('X');return {state:'failed',text:`${mv.label}: the modules did not reach ${mv.deg||0}° within 3 seconds. Run Tune the steering, then this again.`};}
-        say(`${mv.label}…`);run.rolling=true;await diffLoop(mods,targets,g,{ms:1000,untilSettled:false,drive:Object.fromEntries(mods.map(m=>[m.key,.3*(mv.wheels.find(w=>w.key===m.key)?.power??1)]))});run.rolling=false;send('X');if(stopped())return {state:'stopped'};
+        say(`${mv.label}…`);run.rolling=true;await diffLoop(mods,targets,g,{ms:rollMs(.3,1000),untilSettled:false,drive:Object.fromEntries(mods.map(m=>[m.key,.3*(mv.wheels.find(w=>w.key===m.key)?.power??1)]))});run.rolling=false;send('X');if(stopped())return {state:'stopped'};
         const a=await ask({id:'together',kind:'yesno',q:`${mv.label}: did every wheel do this? Every wheel ${mv.wheels[0]?.does||'rolls'}.`,yes:'Yes, all of them',no:'No, one did not'});
         if(a===null){send('X');return {state:'stopped'};}if(!a){await diffLoop(mods,zero,g,{ms:2000});send('X');save();return {state:'failed',text:`${mv.label}: one wheel did something else. Run Wheel directions again, then this.`};}
         r.moves[mv.id]=true;save();}

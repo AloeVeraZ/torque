@@ -293,6 +293,10 @@
   // ---------------------------------------------------------------- 5. X and Y
   // trace: [{t seconds, pos: [ticks, one a motor]}] while a move was powered; signs: each motor's direction in it. -> {speed
   // (ticks a second, the mean of the motors' last half), accel (ticks a second², from rest to 63 % of that speed), each: [ticks a second]}
+  // Whether a straight move ran into something: the wheels, at one steady power, turned clearly slower at the end than in the middle.
+  function ranInto(trace){const T=(trace||[]).filter(x=>finite(x?.t)&&Array.isArray(x.pos)&&x.pos.every(finite)),n=T.length;if(n<7)return false;
+    const over=(a,b)=>T[b].pos.reduce((s,p,i)=>s+Math.abs(p-T[a].pos[i]),0)/(T[b].t-T[a].t||1),third=Math.floor((n-1)/3);
+    return over(n-1-third,n-1)<.5*over(third,n-1-third);}
   function motionOf(trace,signs){const T=(trace||[]).filter(x=>finite(x?.t)&&Array.isArray(x.pos));if(T.length<4)return {speed:NaN,accel:NaN,each:[]};
     const n=T[0].pos.length,t0=T[0].t,t1=T.at(-1).t,mid=T.find(x=>x.t>=t0+(t1-t0)/2)||T[Math.floor(T.length/2)],each=[];
     for(let i=0;i<n;i++){const a=mid.pos[i],b=T.at(-1).pos[i];each.push(finite(a)&&finite(b)&&T.at(-1).t>mid.t?(b-a)/(T.at(-1).t-mid.t)*(signs?.[i]<0?-1:1):NaN);}
@@ -324,6 +328,8 @@
     const low=re=>Math.min(...[...String(mo.issue||'').matchAll(re)].map(m=>m[1]/100)),kept=low(/ kept (\d+)%/g),next=low(/ missed at (\d+)%/g);
     return next<1&&next>kept?{kept,next}:null;}
   const higherWords=h=>`passed at ${at(h.kept)}, could be higher`;
+  // A turn is judged by where the robot ends up facing, so it can land while one wheel stands still: the row names that wheel.
+  const slowWords=t=>t?.best?.slow?.length?`passed at ${at(t.best.power)}, but ${t.best.slow.join(' and ')} hardly turned`:'';
   // Motor and encoder response passes a wheel that needed far more power than the others (DeckImuDriveCal's motorHealth): its row names it at once.
   const stiffWords=run=>{const m=Object.entries(run?.motors||{}).filter(([,m])=>m.stiff);
     return m.length?`passed, but ${m.map(([name,m])=>`${name}${m.port?` (${m.port})`:''} needs ${at(m.breakaway)}`).join(' and ')} to turn`:'';};
@@ -341,7 +347,7 @@
     if(m[1]==='dropped twice')return `stopped at ${power}%: the connection dropped twice${kept}`;
     if(t&&/drew too much current/.test(why))return `failed at ${power}%: ${/“([^”]+)” drew too much current/.exec(why)?.[1]||'a drive motor'} drew too much current${kept}`;
     if(t){const miss=(t.rounds||[]).filter(r=>!r.ok&&at(r.power)===power+'%').at(-1);
-      return `failed at ${power}%: ${finite(miss?.worst)?`stopped ${deg(miss.worst)} off`:'the turns did not settle'}${kept}`;}
+      return `failed at ${power}%: ${miss?.bumped?'something bumped the robot':finite(miss?.worst)?`stopped ${deg(miss.worst)} off`:'the turns did not settle'}${kept}`;}
     if(mo)return `failed at ${power}%: ${lower(why.slice(0,m.index).trim())} ${m[1]?'missed twice':'landed only on its second try'}${kept}`;
     const next=String(issue).slice(sentence(issue).length).trim();
     return `failed at ${power}%${next?`: ${lower(sentence(next).replace(/\.$/,''))}`:''}`;}
@@ -377,6 +383,6 @@
     if(saved)out.push('<h2>In your code</h2>',p(saved));
     return `<article class="wheel-sheet tuning-sheet">${out.join('')}</article>`;}
 
-  return {higher,higherWords,stiffWords,missWords,healthWords,reportHtml,PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
+  return {higher,higherWords,stiffWords,slowWords,ranInto,missWords,healthWords,reportHtml,PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
     CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,wheelLayoutsFromTurn,WHEEL_MOVES,wheelAsk,wheelNarrow,wheelByRoles,otherEnd,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });

@@ -1552,8 +1552,33 @@ final class TorqueDebugTurn implements Runnable {
         readMs = reads++ == 0 ? ms : 0.95 * readMs + 0.05 * ms;
         if (reads == 1) lastRaw = raw;
         heading += wrap(raw - lastRaw) * sign * scale; lastRaw = raw; headingNow = heading;
+        jolts(heading, robot.seconds());
         return heading;
     }
+    /** A wall, a field part or a kick changes how fast the robot turns far quicker than its own wheels do: by this many degrees a second
+     *  from one stretch of JOLT_S to the next. A real robot's own turns stayed under 70, cut from 80% power with a wheel locked. */
+    static final double JOLT = 150, JOLT_S = 0.05;
+    /** How often one try may make its spin or a round of turns again after a bump, without it counting as a miss. */
+    static final int BUMPS = 2;
+    double joltAt = Double.NaN, joltFrom, joltRate = Double.NaN;
+    /** jolt: the largest such change since it was set to 0; ownJolt: the largest this robot makes itself, cut from the power being tuned (0: not tuning). */
+    double jolt, ownJolt;
+    /** The largest sudden loss of turning speed since it was set to 0: wheels being given more power never cause one. */
+    double fall;
+    /** The largest sudden gain of turning speed while the wheels had no power (coasting): only something outside the robot does that. */
+    double pushed;
+    boolean coasting;
+    void jolts(double h, double t) {
+        // The first reading, or one after a gap: nothing to compare with yet.
+        if (powerNow != 0) coasting = false;
+        if (!(t - joltAt < 0.25)) { joltAt = t; joltFrom = h; joltRate = Double.NaN; coasting = powerNow == 0; return; }
+        if (t - joltAt < JOLT_S) return;
+        double r = (h - joltFrom) / (t - joltAt);
+        if (Double.isFinite(joltRate)) { jolt = Math.max(jolt, Math.abs(r - joltRate)); fall = Math.max(fall, Math.abs(joltRate) - Math.abs(r));
+            if (coasting) pushed = Math.max(pushed, Math.abs(r) - Math.abs(joltRate)); }
+        joltAt = t; joltFrom = h; joltRate = r; coasting = powerNow == 0;
+    }
+    boolean bumped() { return ownJolt > 0 && (jolt > Math.max(JOLT, 1.2 * ownJolt) || pushed > JOLT / 2); }
     /** A heading that did not come while the page is still there: a late IMU reading, or the I2C bus slow while a stalled robot (one
      *  against a wall) draws current. The wheels stop and it waits up to a second for the sensor; the power being tuned counts as a
      *  miss (blip), to be tried again. A page gone quiet ends the job (GONE); a sensor silent for over a second, the tuning. */
@@ -1621,7 +1646,8 @@ final class TorqueDebugTurn implements Runnable {
             // Power on starts the count again, so a robot held still under power never counts as at rest.
             if (powerNow == 0) stillNow(h, t0 + t); else countStill(h, t0 + t);
             peak[0] = Math.max(peak[0], (h - start) * dir);
-            if (automatic && Math.abs(h - start) > 150) throw new IllegalStateException("The robot turned too far.");
+            // Spun that far by a bump: the turn ends as a miss, which tryPower makes again. By its own wheels: everything stops.
+            if (automatic && Math.abs(h - start) > 150) { if (bumped()) break; throw new IllegalStateException("The robot turned too far."); }
             if (t > 1.5 && Math.abs(target - start) >= 20 && Math.abs(h - start) < 5) { blind = true; break; }
             if (Math.abs(target - h) <= 0.5 * err0) near = true;
             if (dir != 0 && !near && (h - start) * -dir > 20) { if (++wrong >= 2) { runaway = true; break; } } else wrong = 0;
@@ -1806,16 +1832,24 @@ final class TorqueDebugTurn implements Runnable {
         say(name + ": how fast it turns");
         keep();
         blip = false;
-        // A spin: ramped up, held, then cut; its speed over the last of it.
-        double before = read(), start = before, from = robot.seconds(), spin = 0, sentNow = 0, lastT = from, t0 = from;
-        while (alive() && robot.seconds() - t0 < 0.6) {
-            double t = robot.seconds(); sentNow = Math.min(power, sentNow + (t - lastT) / RAMP); lastT = t; power(sentNow); pause(10);
-            double now = read(); t = robot.seconds();
-            if (automatic && Math.abs(now - start) > 150) throw new IllegalStateException("The robot turned too far.");
-            if (t - from >= 0.05) { spin = (now - before) / (t - from); before = now; from = t; }
+        // A spin: ramped up, held, then cut; its speed over the last of it. Bumped while it was powered, it is made again.
+        double spin, cutAt; int bumps = 0;
+        while (true) {
+            ownJolt = 0; fall = 0; spin = 0;
+            double before = read(), start = before, from = robot.seconds(), sentNow = 0, lastT = from, t0 = from; boolean far = false;
+            while (alive() && robot.seconds() - t0 < 0.6 && !far) {
+                double t = robot.seconds(); sentNow = Math.min(power, sentNow + (t - lastT) / RAMP); lastT = t; power(sentNow); pause(10);
+                double now = read(); t = robot.seconds();
+                far = automatic && Math.abs(now - start) > 150;
+                if (t - from >= 0.05) { spin = (now - before) / (t - from); before = now; from = t; }
+            }
+            boolean hit = fall > JOLT && ++bumps <= BUMPS;
+            cutAt = read();
+            jolt = 0; rest(); ownJolt = Math.max(1, jolt);
+            if (far && !hit) throw new IllegalStateException("The robot turned too far.");
+            if (!hit || !alive() || blip) break;
+            say(name + ": something bumped the robot, so Torque measures how fast it turns again");
         }
-        double cutAt = read();
-        rest();
         double coast = Math.abs(read() - cutAt), speed = Math.abs(spin);
         if (!(speed >= 20) || blip) { rows.add(name + (blip ? " no: a heading reading came late" : " too slow to measure")); return false; }
         // Where it starts to slow: what it rolls on once cut, a quarter more, and a tenth of a second's turning for the readings to catch
@@ -1824,27 +1858,44 @@ final class TorqueDebugTurn implements Runnable {
         slowFrom = Math.min(150, Math.max(30, 1.25 * coast + 0.1 * speed));
         brake = 0.45 * power / speed;
         double worst = 0, over = 0, seconds = 0, past = Math.max(3 * tolerance, 6);
-        int turns = 0; boolean wentWrong = false, missed = false; tried++;
+        int turns = 0; boolean wentWrong = false, missed = false, again4 = false; tried++; bumps = 0;
+        double[] rolled = robot.rolls(), sums = rolled == null ? null : new double[rolled.length];
         for (int round = 1; round <= rounds && alive() && !wentWrong && !missed && !blip; round++) {
-            say(rounds == 1 ? name + ": a quick check of 4 turns" : String.format(java.util.Locale.US, "%s: round %d of %d", name, round, rounds));
-            double base = read();
+            say(again4 ? name + ": something bumped the robot, so Torque makes these turns again"
+                : rounds == 1 ? name + ": a quick check of 4 turns" : String.format(java.util.Locale.US, "%s: round %d of %d", name, round, rounds));
+            double base = read(), worst0 = worst, over0 = over, seconds0 = seconds; int turns0 = turns; again4 = false;
             for (double offset : new double[]{90, 0, -90, 0}) {
                 if (!alive() || blip) break;
+                jolt = 0; pushed = 0; rolled = robot.rolls();
                 double[] r = turnTo(base + offset);
+                double[] now = robot.rolls();
+                for (int j = 0; sums != null && now != null && rolled != null && j < sums.length; j++) sums[j] += Math.abs(now[j] - rolled[j]);
                 // Inside the tuning the heading's sign is already known, so a turn the wrong way is that power failing, not the end.
                 if (runaway) { runaway = false; wentWrong = true; break; }
                 worst = Math.max(worst, r[0]); over = Math.max(over, r[1]); seconds += r[2]; turns++;
                 if (missed = !(worst <= tolerance && over <= past)) break;
             }
+            // A turn that missed because something hit the robot says nothing about the power: the four turns are made again.
+            if ((wentWrong || missed) && !blip && bumped() && bumps < BUMPS && alive()) {
+                bumps++; again4 = true; wentWrong = missed = false; worst = worst0; over = over0; seconds = seconds0; turns = turns0; round--; rest();
+            }
         }
+        boolean hitAgain = (wentWrong || missed) && bumped();
         if (!alive()) return false;
         if (wentWrong) wrongWay++;
         boolean ok = !wentWrong && !blip && !missed && turns == 4 * rounds;
         double each = turns > 0 ? seconds / turns : 0;
         rows.add(wentWrong ? name + " no: a turn went the wrong way" : blip ? name + " no: a heading reading came late"
-            : String.format(java.util.Locale.US, "%s %s: %.1f° off, %.1f° past, %.2f s a turn", name, ok ? "good" : "no", worst, over, each));
-        json.add(String.format(java.util.Locale.US, "{\"power\":%.2f,\"rate\":%.1f,\"coast\":%.1f,\"slowFrom\":%.0f,\"brake\":%.5f,\"worst\":%.2f,\"over\":%.2f,\"seconds\":%.2f,\"turns\":%d,\"ok\":%s,\"try\":%s}", power, speed, coast, slowFrom, brake, worst, over, each, turns, ok, TorqueDebug.str(again.trim())));
+            : String.format(java.util.Locale.US, "%s %s: %.1f° off, %.1f° past, %.2f s a turn", name, ok ? "good" : "no", worst, over, each) + (hitAgain ? ", something bumped the robot" : ""));
+        json.add(String.format(java.util.Locale.US, "{\"power\":%.2f,\"rate\":%.1f,\"coast\":%.1f,\"slowFrom\":%.0f,\"brake\":%.5f,\"worst\":%.2f,\"over\":%.2f,\"seconds\":%.2f,\"turns\":%d,\"ok\":%s,\"try\":%s%s%s}", power, speed, coast, slowFrom, brake, worst, over, each, turns, ok, TorqueDebug.str(again.trim()), hitAgain ? ",\"bumped\":true" : "", rolledJson(sums)));
         return ok;
+    }
+    /** How far each wheel rolled in a try's turns, by its motor's name, in encoder ticks: the page names one that hardly turned while the others did the turning. */
+    String rolledJson(double[] sums) {
+        String[] names = robot.wheelNames(); if (sums == null || names == null) return "";
+        StringBuilder b = new StringBuilder(",\"wheels\":{");
+        for (int j = 0; j < sums.length; j++) b.append(j > 0 ? "," : "").append(TorqueDebug.str(names[j])).append(':').append(Math.round(sums[j]));
+        return b.append('}').toString();
     }
     /** While a power is checked again: which one missed above it, so the live line says why. */
     String missedAbove = "";
@@ -1952,6 +2003,9 @@ final class TorqueDebugWalk {
 interface TorqueDebugTurnRobot { double heading(); void power(double turn); boolean alive(); void pause(long ms) throws InterruptedException; double seconds(); double loopMs(); void setUp(); void tearDown();
     /** How far the drive wheels have turned since setUp, in encoder ticks on average; NaN when it cannot tell. */
     default double travel() { return Double.NaN; }
+    /** Each drive wheel's encoder now, and its motor's name; null when it cannot tell. */
+    default double[] rolls() { return null; }
+    default String[] wheelNames() { return null; }
     /** The job's progress (json()), to keep for a connection that drops. */
     default void keep(String tt) { } }
 
@@ -2001,6 +2055,8 @@ final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
     double[] orientation() { try { return TorqueDebug.unitQ(((IMU) device).getRobotOrientationAsQuaternion()); } catch (RuntimeException e) { return null; } }
     /** How far the drive wheels have turned since setUp, in encoder ticks on average. */
     public double travel() { double s = 0; for (int j = 0; j < drive.size(); j++) s += Math.abs(debug.motors.get(drive.get(j)).getCurrentPosition() - from[j]); return drive.isEmpty() ? Double.NaN : s / drive.size(); }
+    public double[] rolls() { double[] out = new double[drive.size()]; for (int j = 0; j < out.length; j++) out[j] = debug.motors.get(drive.get(j)).getCurrentPosition(); return out; }
+    public String[] wheelNames() { String[] out = new String[drive.size()]; for (int j = 0; j < out.length; j++) out[j] = debug.motorNames.get(drive.get(j)); return out; }
     public void tearDown() {
         for (int j = 0; j < drive.size(); j++) if (before[j] != null) debug.motors.get(drive.get(j)).setZeroPowerBehavior(before[j]);
         if (!pin) TorqueDebug.mountImu((IMU) device, new String[]{"L", "UP", "FORWARD"});

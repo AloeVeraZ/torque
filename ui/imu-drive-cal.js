@@ -95,13 +95,15 @@
     turnTop:.6,       // General chassis tuning's turn tuning on the simulated robot: the turn power it tunes at
     turnTolDeg:2,     // ... and how close a turn has to stop
     xyAbove:[.1,.25], // General chassis tuning's X and Y moves, at these powers over the least that turns the freest motor
-    xyS:.5,           // ... each this long, or less to stay on the tiles (spaceIn), then the same move back
+    xyS:.5,           // ... each this long, or less (spaceIn), begun behind the middle so it runs through it
+    jolt:150,         // degrees a second: a turn rate that changes by this much within joltS was a wall or a kick, not the wheels
+    joltS:.05,        // (a real robot's own moves stayed under 70)
     holdTickMs:50,    // a closed-loop move (hold) sends new powers this often
     dragAmps:1.25,    // a wheel that needs more power to start also draws this many times the others' current: it drags
     capS:.3,          // a pulse runs at most its time plus this
     replyS:2,         // a pulse the hub times itself may answer this late over Wi-Fi: the hub stops the motor on time either way
-    spaceIn:48,       // General chassis tuning fits on a 2 × 2 block of field tiles (24 in each), the robot started in its middle
-    spaceMarginIn:3   // ... and no single move may carry the robot nearer than this to the block's edge
+    spaceIn:48,       // no single move is longer than from the middle of a block this wide
+    spaceMarginIn:3   // ... to this far short of its edge, with the robot's own size taken off
   };
 
   // ---------------------------------------------------------------- patterns
@@ -426,9 +428,9 @@
     let frameAt=null,lastFrameTime=null,imuAt=null,cutMotor=null,uncut=false,hubPulse=null,pulseId=Math.floor(Math.random()*1e8);
     const now=()=>clock.now(),say=t=>{phase=t;o.say?.(t);};
     const end=text=>Object.assign(Error(text),{end:true});
-    // General chassis tuning stays on a 2 × 2 block of tiles: a pulse at most `top` power runs no longer than it takes the
-    // robot, flat out at Setup's motor speed and wheel size (o.robot; slower under its own weight), to cover the room from
-    // the block's middle to LIMITS.spaceMarginIn short of its edge. Each move is undone by the same move the other way.
+    // A pulse at most `top` power runs no longer than it takes the robot, flat out at Setup's motor speed and wheel size
+    // (o.robot; slower under its own weight), to cover reachIn. Each move is undone by one the other way, and the long ones
+    // run through the middle (motion).
     const R=o.robot||{},fullInPerS=(R.driveRpm||312)*Math.PI*(R.wheelDiameterMm||104)/25.4/60,
       reachIn=Math.max(4,(LIMITS.spaceIn-Math.max(R.length||18,R.width||18))/2-LIMITS.spaceMarginIn),
       onTiles=(seconds,top)=>top>0?Math.min(seconds,Math.max(.02,reachIn/(fullInPerS*top))):seconds;
@@ -506,6 +508,11 @@
     // The robot's turn rate over at least the last quarter second (a reading repeated, then a jump, would read fast over less).
     // By the robot's own clock when it gives one: after a Wi-Fi stall, half a second of turning arrives at once.
     function rate(){const b=trace.at(-1);if(!b)return 0;const ago=x=>finite(b.at)&&finite(x.at)?b.at-x.at:b.t-x.t,a=trace.findLast(x=>ago(x)>=LIMITS.rateS);return a?(b.yaw-a.yaw)/ago(a):0;}
+    // The most the turn rate changed from one stretch of LIMITS.joltS to the next since `t` (and the moment before it, to compare
+    // with), by the robot's own clock only: over Wi-Fi the readings arrive in bursts.
+    function joltSince(t){let a=null,last=NaN,most=0;
+      for(const b of trace){if(b.t<t-.2||!finite(b.at))continue;const dt=a?b.at-a.at:NaN;if(!(dt>=0&&dt<=.25)){a=b;last=NaN;continue;}if(dt<LIMITS.joltS-.001)continue;
+        const r=(b.yaw-a.yaw)/dt;if(finite(last))most=Math.max(most,Math.abs(r-last)*LIMITS.joltS/dt);last=r;a=b;}return most;}
     const SPUN=`Stopped: the robot turned faster than ${LIMITS.rateCap}° a second, far more than a test pulse should. Return it to the starting mark and check the wheel directions.`;
     function cutReason(name){
       const port=o.portOf?.(name);
@@ -549,7 +556,14 @@
     //    powered}, moved ('yaw'|'encoder'|null, climb pulses)}
     // A climb pulse runs its whole LIMITS.pulseS at any power: it ends as soon as the motor has clearly moved instead.
     // trace: keep every motor's encoder each tick, for X and Y ([{t, pos}] in the result).
-    async function pulse(pattern,seconds,power,{climb=false,trace:keep=false}={}){await freshReadings();const y0=look();if(y0===null)throw end(why(null,0)||'The IMU gives no reading.');
+    async function pulse(...args){for(let tries=1;;tries++){const at=now();
+      // Kicked so hard that it spins faster than a test pulse ever should: the motors are off, and once it stands still the
+      // same pulse runs again. A robot its own wheels spin up gets there gradually, and that still ends the run.
+      try{return await pulseOnce(...args);}catch(e){const kick=joltSince(at);if(e.message!==SPUN||tries>2||!(kick>LIMITS.jolt))throw e;
+        log.push({kicked:Math.round(kick)});await calm();}}}
+    // After a stop for turning too fast: the reading that stopped it can still be the latest one, so the heading starts again after it.
+    async function calm(){await clock.wait(LIMITS.rateS*1000);trace=[];await settle(LIMITS.settleS*2);}
+    async function pulseOnce(pattern,seconds,power,{climb=false,trace:keep=false}={}){await freshReadings();const y0=look();if(y0===null)throw end(why(null,0)||'The IMU gives no reading.');
       let s0=now();const first=s0,initial=link.values?.()||{},tr=[],commanded=powersOf(pattern,power);
       let e0=encOf(initial),e1,stopped=null,moved=null,cutRan=0;
       const top=Math.max(...commanded.map(Math.abs)),amps=names.map(()=>[]),idle=[],current={};
@@ -642,7 +656,7 @@
         const measured=idle.length?checker.current({idle,during}):{result:'unknown',amps:median(during),why:'No idle current reading came back for this motor. Check the Torque Debug version and rerun the test.'};
         current[names[single]]={...measured,idle,during,idleAmps:median(idle),samples:during.length};
       }
-      const r={dYaw:corrected(y1-y0,took,o.still||still),seconds:took,ran,moved,e0,e1,...(keep?{trace:tr}:{}),current,amps:Object.fromEntries(names.map((n,i)=>[n,median(amps[i])]))};
+      const r={jolt:joltSince(first),dYaw:corrected(y1-y0,took,o.still||still),seconds:took,ran,moved,e0,e1,...(keep?{trace:tr}:{}),current,amps:Object.fromEntries(names.map((n,i)=>[n,median(amps[i])]))};
       r.accelDirection=launchDirection(rest,powered,ran,r.dYaw);r.accelVector=launchVector(rest,powered,ran,r.dYaw);
       r.hasAccelMount=rest.length>0&&rest.every(s=>finite(s.forward)&&finite(s.right)&&finite(s.up));
       r.turnSign=absoluteTurnSign(rest);
@@ -661,7 +675,10 @@
         // A motor that did not turn at the top power gets it once more before it is called dead: one bad reading is no answer.
         const walk=await walkPowers(climbLevels(),async(p,again)=>{
           say(`Finding the least power that turns ${o.portOf?.(name)?`${name} (${o.portOf(name)})`:name}: ${pct(p)}${again&&','+again}.`);
-          const r=await pulse(pat,LIMITS.pulseS,p,{climb:true});if(p===LIMITS.climbFrom)m.ampsRef=r.amps[name];
+          let r=await pulse(pat,LIMITS.pulseS,p,{climb:true});
+          // A bump can turn the robot, or this wheel, as the motor should have: the same power once more.
+          if(r.jolt>LIMITS.jolt){log.push({bumped:Math.round(r.jolt)});r=await pulse(pat,LIMITS.pulseS,p,{climb:true});}
+          if(p===LIMITS.climbFrom)m.ampsRef=r.amps[name];
           if(!r.moved)return p===LIMITS.maxPower?false:null;
           m.breakaway=p;m.amps=r.amps[name];m.by=r.moved;m.e0=r.e0;m.e1=r.e1;turners.push({pattern:pat,dYaw:r.dYaw,power:p,ran:r.ran});
           const b=await pulse(neg(pat),r.ran,p);turners.push({pattern:neg(pat),dYaw:b.dYaw,power:p,ran:b.ran});return true;},{enough:0});
@@ -771,21 +788,31 @@
     async function straightPulse(sent,seconds,keep){const from=look(),at=now();
       try{return await pulse([1,1,1,1],seconds,sent,keep?{trace:true}:{});}
       catch(e){if(e.message!==SPUN||from===null)throw e;const ran=Math.min(seconds,now()-at);
-        // The motors are off. The reading that stopped it can still be the latest one, so the heading starts again after it.
-        await clock.wait(LIMITS.rateS*1000);trace=[];await settle(LIMITS.settleS*2);const y=look(),turned=Math.abs(y-from);if(y===null||turned>=LIMITS.rateCap*LIMITS.rateS)throw e;
+        await calm();const y=look(),turned=Math.abs(y-from);if(y===null||turned>=LIMITS.rateCap*LIMITS.rateS)throw e;
         log.push({falseSpin:+turned.toFixed(1),ran:+ran.toFixed(2)});return {ran,falseSpin:true};}}
+    // Each measured move begins half its length behind the middle, so it runs through it and needs half the room, and every way
+    // back is sized by what the wheels counted, so no leftover adds up. A move that something stopped or bumped is a miss.
     async function motion(d,comp,least){const powers=[...new Set(LIMITS.xyAbove.map(x=>+Math.min(LIMITS.maxPower,(finite(least)?least:LIMITS.climbFrom)+x).toFixed(2)))],out={forward:[],strafe:[],speeds:null,issue:''},per=o.inPerTick>0?o.inPerTick:NaN,inch=x=>finite(per)&&finite(x)?+(x*per).toFixed(1):NaN;
+      const counts=()=>encOf(link.values?.()||{}),home=counts();
       for(const [id,label,pat] of [['forward','Drive forward',d.forward],['strafe','Slide right',d.right]]){if(!pat)continue;const rows=[],each=[];
-        const walk=await walkPowers(powers,async(power,again,back)=>{const i=powers.indexOf(power);
-          say(back(label)||`${label} at ${pct(power)} to measure its speed${again&&','+again}.`);const sent=compPowers(pat,power,comp),r=await straightPulse(sent,LIMITS.xyS,true),m=o.tune.motionOf(r.trace,pat),undo=sent.map(x=>-x);
-          if(r.ran>=.02){const b=await straightPulse(undo,r.ran);if(b.falseSpin&&r.ran-b.ran>=.02)await pulse([1,1,1,1],r.ran-b.ran,undo);}
-          if(!finite(m.speed))return false;
+        // way: which way each wheel counts in this move; pace: ticks for each second at full power, both from the last measured one.
+        let way=null,pace=NaN,hit=false;const along=c=>way.reduce((sum,w,i)=>sum+(c[i]-home[i])*w,0)/way.length;
+        const goTo=async(target,power,near)=>{for(let i=0;i<2&&pace>0;i++){const left=target-along(counts());if(!(Math.abs(left)>near))return;
+          await straightPulse(compPowers(pat,power,comp).map(x=>x*Math.sign(left)),Math.min(LIMITS.xyS,Math.max(.06,Math.abs(left)/(pace*power))));}};
+        const walk=await walkPowers(powers,async(power,again,back)=>{const i=powers.indexOf(power),long=()=>pace*power*onTiles(LIMITS.xyS,power);
+          say(back(label)||`${label} at ${pct(power)} to measure its speed${again&&','+again}.`);const sent=compPowers(pat,power,comp);
+          if(way)await goTo(-long()/2,power,long()*.15);else await straightPulse(sent.map(x=>-x),onTiles(LIMITS.xyS,power)/2);
+          const c0=counts(),r=await straightPulse(sent,LIMITS.xyS,true),gone=counts().map((c,j)=>c-c0[j]),m=o.tune.motionOf(r.trace,pat);
+          if(gone.every(finite)&&r.ran>=.02){const mean=gone.reduce((sum,x)=>sum+Math.abs(x),0)/gone.length;if(mean>=LIMITS.encTicks){way=gone.map(Math.sign);pace=mean/(power*r.ran);}}
+          hit=r.jolt>LIMITS.jolt||!!o.tune.ranInto?.(r.trace);if(hit)log.push({bumped:Math.round(r.jolt),move:id,power});
+          if(!finite(m.speed)||hit)return false;
           rows[i]={power,speed:inch(m.speed),accel:inch(m.accel),ticks:Math.round(m.speed)};each[i]=m.each;return true;},{misses:powers.length});
+        await goTo(0,powers[0],pace*powers[0]*LIMITS.xyS*.1);
         out[id]=rows.filter((_,i)=>walk.good[i]);
         if(id==='forward'&&walk.kept>=0)out.speeds=Object.fromEntries(names.map((n,i)=>[n,each[walk.kept][i]]));
         const under=powers.findIndex((_,i)=>i<walk.kept&&!walk.good[i]);
         const missed=walk.issue>=0?walk.words(label):under>=0?`${label} missed at ${pct(powers[under])} twice, so Torque kept ${pct(powers[walk.kept])}.`:'';
-        if(missed)out.issue=[out.issue,missed].filter(Boolean).join(' ');}
+        if(missed)out.issue=[out.issue,missed,hit?'The robot ran into something or was bumped, so give it more room.':''].filter(Boolean).join(' ');}
       return out;}
 
     const motionOut=mot=>({forward:mot.forward,strafe:mot.strafe,unit:finite(o.inPerTick)&&o.inPerTick>0?'in':'ticks',source:o.sim?'simulation':'wheel-encoder-estimate',...(mot.issue?{issue:mot.issue}:{})});

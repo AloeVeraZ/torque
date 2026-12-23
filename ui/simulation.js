@@ -3995,7 +3995,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     garagePick=project.garageTile||null;garageKeys=null;wheelPlacing=null;wheelsSaid="";mechPlacing=null;cardFocus=null;save();setupPanel();
     // Picked from Path planning or Run & review: a setup left half done opens in Setup where it was left.
     const half=!project.setupDone,away=was.where==='simulate';
-    if(was.where==='setup'){if(SETUP_ORDER.includes(was.flow))showSetupStep(was.step);else{flowStep=was.flow;flowMarks();setupRender();debugOpened();}}else if(was.where==='calibrate'||was.where==='export'){calRender();}else if(away&&!half)selectTab(was.tab);else openSetupAt();hubAside();await switchLayout(project.active);refreshAll();hubIntoRobot();
+    if(was.where==='setup'){if(SETUP_ORDER.includes(was.flow))showSetupStep(was.step);else{flowStep=was.flow;flowMarks();setupRender();debugOpened();}}else if(was.where==='calibrate'||was.where==='export'){calRender();
+      // Calibrate's panel is the drivetrain's: another robot's stays on screen until it is picked again.
+      if(calibrating){calGate();calAutoShown();}}else if(away&&!half)selectTab(was.tab);else openSetupAt();hubAside();await switchLayout(project.active);refreshAll();hubIntoRobot();
     // One that is not finished (a value Setup marks red, no CAD yet, more motors than the game allows) opens in Setup at that step.
     const step=away?unfinishedStep():null;if(step&&(!half||step!==setupStep)){project.setupDone=false;project.setupStep=step;project.setupFocus='';openSetupAt();refreshAll();}
     {const note=$('#sim-setup-resume');note.hidden=!(away&&(half||step));note.textContent=note.hidden?'':`“${project.setupName}” isn’t finished, so it opened here. Finish ${SETUP_NAMES[project.setupStep]||'its setup'}, then go on to Path planning.`;}

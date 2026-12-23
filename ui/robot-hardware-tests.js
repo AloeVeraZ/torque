@@ -10,7 +10,7 @@
   const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const f=(x,d=1)=>finite(x)?x.toFixed(d):'unavailable';
   const linePower=.25;
-  const floor='Put the robot on the floor with about 3 ft clear on each side. Keep everyone clear and stay beside Stop.';
+  const floor='Put the robot on the floor with at least 1.5 ft clear on every side. Keep everyone clear and stay beside Stop.';
   const catalog=[
     {id:'imu-still',title:'IMU noise and drift',detail:'Leave the robot still while Torque records three seconds of heading.'},
     {id:'power',title:'Drive power response',detail:floor+' Torque measures short forward and backward pulses. If the drive encoders show no movement, it increases power in steps.'},
@@ -330,6 +330,8 @@
         ready=true;pose=reading;
       });
       try{await pulse(forward,plan.power,plan.seconds);}finally{off();}
+      // Back to where it started, so the next check has the same room.
+      await pulse(forward.map(v=>-v),plan.power,plan.seconds);
       if(lost||!ready||!pose||![pose.x,pose.y,pose.h].every(finite))throw Error('The odometry readings were incomplete.');
       return {...poseError(pose,goal),problem:lineProblem(pose),localizer:sensor.name,control:{power:plan.power,seconds:plan.seconds,source:plan.source}};
     }

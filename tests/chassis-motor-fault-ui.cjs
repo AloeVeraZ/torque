@@ -10,7 +10,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await app.evaluate(()=>{global.__faults={0:'unplugged',3:'stalled'};global.__online=true;});
     const start=page.locator('#cal-imucal [data-fca=start]:enabled'),clearance=page.locator('dialog[data-fca-clearance][open]');
     assert.equal(await start.locator('xpath=../following-sibling::*[1][ancestor::*[@data-fca-phases]]').getAttribute('class'),'cal-phase-list');
-    await start.click();await clearance.waitFor();assert.match(await clearance.innerText(),/3 ft clear on every side/);
+    await start.click();await clearance.waitFor();assert.match(await clearance.innerText(),/1.5 ft clear on every side/);
     assert.deepEqual(await app.evaluate(()=>global.__pulses),[]);
     await clearance.getByRole('button',{name:'Cancel'}).click();
     await page.locator('[data-fca-rerun=checks]').click();

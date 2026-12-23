@@ -626,8 +626,12 @@
   async function walkPowers(powers,attempt,options){const w=powerWalk(powers,options);
     while(!w.done){const ok=await attempt(powers[w.next()],w.label(),w.back);if(ok===undefined)break;w.landed(ok);}
     return w;}
+  // The motors whose wheel rolled less than a third as far as the middle one of all did ({name: ticks}): the others turned the
+  // robot around it. None when no encoder counted.
+  function slowWheels(wheels){const all=Object.entries(wheels||{}).filter(([,t])=>Number.isFinite(t)),sorted=all.map(([,t])=>t).sort((a,b)=>a-b),middle=sorted[Math.floor(sorted.length/2)];
+    return all.length>2&&middle>=100?all.filter(([,t])=>t<middle/3).map(([n])=>n):[];}
   function turnResultOf(text){let raw=String(text??'').trim();const m=/JSON = "((?:\\.|[^"\\])*)";/.exec(raw);if(m)raw=m[1].replace(/\\(.)/g,'$1');let v;try{v=JSON.parse(raw);}catch{return null;}
-    if(!v||!Array.isArray(v.rounds))return null;const num=x=>Number.isFinite(+x)?+x:NaN,rounds=v.rounds.map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),...(r.turns>0?{turns:+r.turns}:{}),ok:r.ok===true,...(typeof r.try==='string'&&r.try?{try:r.try}:{})})).filter(r=>r.power>0);
+    if(!v||!Array.isArray(v.rounds))return null;const num=x=>Number.isFinite(+x)?+x:NaN,rounds=v.rounds.map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),...(r.turns>0?{turns:+r.turns}:{}),ok:r.ok===true,...(typeof r.try==='string'&&r.try?{try:r.try}:{}),...(r.bumped===true?{bumped:true}:{}),...(slowWheels(r.wheels).length?{slow:slowWheels(r.wheels)}:{})})).filter(r=>r.power>0);
     // best: the round of the power the robot kept (its last good one), or, from a Torque Debug that does not say, the most power that was good.
     const mode=v.mode==='aggressive'?'aggressive':'standard',good=rounds.filter(r=>r.ok),said=v.kept===null?null:num(v.kept),
       best=Number.isFinite(said)?good.filter(r=>Math.abs(r.power-said)<.001).at(-1)||null:v.kept===null&&'kept' in v?null:good.length?good.reduce((a,b)=>b.power>a.power?b:a):null;

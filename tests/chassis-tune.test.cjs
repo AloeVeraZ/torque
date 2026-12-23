@@ -920,18 +920,39 @@ test('X and Y speed: a missed speed goes back to the last good power, then again
   assert.equal(low.r.motion.issue,'Drive forward missed at 30% twice, so Torque kept 45%.');assert.equal(low.r.checkResults['encoder-speed'],'incomplete');
 });
 
-// The heading reads 80° off while Drive forward at 30 % runs, on the first `bad` tries: for a moment, or (spin) for good.
-async function jumps(bad,spin=false){let tries=0,on=false,skew=0,since=0,s=null;
+// The heading reads 80° off for a moment while Drive forward at 30 % runs, on the first `bad` tries; or (spin) the wheels spin the robot faster and faster.
+async function jumps(bad,spin=false){let tries=0,on=false,skew=0,since=0,rate=0,seen=0,s=null;
   const wrap=read=>(v,t)=>{const y=read(v,t),line=s?.said.at(-1)||'',driving=/^Drive forward at 30% to measure/.test(line)&&['lf','rf','lb','rb'].some(n=>v['m:'+n+':power']);
-    if(driving&&!on){on=true;since=t;tries++;}else if(!driving&&!/^Drive forward at 30%/.test(line))on=false;
-    if(on&&tries<=bad&&t-since>.1)skew=80;if(!spin&&(!driving||t-since>.3))skew=0;return y===null?null:y+skew;};
+    if(driving&&!on){on=true;since=seen=t;tries++;}else if(!driving&&!/^Drive forward at 30%/.test(line))on=false;
+    if(on&&tries<=bad){if(!spin&&t-since>.1)skew=80;if(spin){rate=driving?Math.min(400,rate+1200*(t-seen)):Math.max(0,rate-1200*(t-seen));skew+=rate*(t-seen);}seen=t;}if(!spin&&(!driving||t-since>.3))skew=0;return y===null?null:y+skew;};
   s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder','directions','encoder-speed'],yaw:wrap(I.yawReader('hub','imu',{axis:'Z',sign:1})),yawFor:()=>wrap(I.yawReader('hub','imu',{axis:'Z',sign:1}))}});
   return {r:await s.run.go(),said:s.said};}
 test('X and Y speed: a stop for turning too fast is tried again when the robot did not really turn, and a real spin ends the run',async()=>{
-  const once=await jumps(1);assert.ok(once.r.ok,once.r.text);assert.equal(once.r.log.filter(x=>x.falseSpin!==undefined).length,1,'it did stop');
+  const once=await jumps(1);assert.ok(once.r.ok,once.r.text);assert.equal(once.r.log.filter(x=>x.falseSpin!==undefined||x.kicked).length,1,'it did stop');
   assert.equal(once.r.checkResults['encoder-speed'],'completed');assert.deepEqual(once.r.motion.forward.map(x=>x.power),[.3,.45]);
   const real=await jumps(9,true);assert.equal(real.r.ok,false);assert.match(real.r.text,/turned faster than 200° a second/);assert.equal(real.r.checkResults['encoder-speed'],'failed');
   assert.ok(real.r.motors.lf&&Array.isArray(real.r.notes),'what the wheels showed stays with a run that ends early');});
+
+// The speed moves by where the robot's middle is, in inches from where that check began.
+async function speedPath(kick=0,by=20){let on=false,home=null,far=0,last=null,kicked=0,s=null,skew=0,was=false;const read=I.yawReader('hub','imu',{axis:'Z',sign:1});
+  // The robot's own clock on each heading, and a kick: the heading jumps `by` degrees as each of the first `kick` moves at 45% sets off.
+  const yaw=(v,t)=>{v['i:imu:attitudeTime']=t;const y=read(v,t);if(y===null)return y;const go=/^Drive forward at 45%/.test(s?.said.at(-1)||'')&&NAMES.every(n=>v['m:'+n+':power']>0);
+    if(go&&!was&&kicked<kick){kicked++;skew+=by*(kicked%2?1:-1);}was=go;return y+skew;};
+  s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder','directions','sample-moves','encoder-speed'],onCheckComplete:id=>{if(id==='sample-moves'){on=true;home=s.robot.pose();}if(id==='encoder-speed')on=false;},...(kick?{yaw,yawFor:()=>yaw}:{})}});
+  const step=s.robot.step.bind(s.robot);s.robot.step=dt=>{step(dt);if(on){last=s.robot.pose();far=Math.max(far,Math.hypot(last.x-home.x,last.y-home.y));}};
+  const r=await s.run.go();return {r,far,left:Math.hypot(last.x-home.x,last.y-home.y),said:s.said};}
+test('the speed moves run through the middle: never far from where they began, and back there at the end',async()=>{
+  const {r,far,left}=await speedPath();assert.ok(r.ok,r.text);assert.equal(r.checkResults['encoder-speed'],'completed');assert.equal(r.motion.issue,undefined);
+  assert.ok(far<8,`went ${far.toFixed(1)} in from where it began`);assert.ok(left<1.5,`ended ${left.toFixed(1)} in away`);});
+test('a kick during a speed move is a miss made again, not a speed; kicked every time, it says why',async()=>{
+  const once=await speedPath(1);assert.ok(once.r.ok,once.r.text);assert.equal(once.r.log.filter(x=>x.bumped&&x.move).length,1);assert.equal(once.r.motion.issue,undefined);assert.deepEqual(once.r.motion.forward.map(x=>x.power),[.3,.45]);
+  const hard=await speedPath(1,70);assert.ok(hard.r.ok,hard.r.text);assert.equal(hard.r.log.filter(x=>x.kicked).length,1,'faster than 200° a second: stopped, then made again');assert.equal(hard.r.motion.issue,undefined);
+  const always=await speedPath(9);assert.ok(always.r.ok,always.r.text);assert.match(always.r.motion.issue,/missed at 45% twice.*ran into something or was bumped/);});
+test('a move that something stopped is told from one that only speeds up, slips a little or has a stuck wheel',()=>{
+  const trace=speeds=>{const pos=[0,0,0,0];return [{t:0,pos:[...pos]},...speeds.map((v,i)=>{v=[].concat(v);for(let j=0;j<4;j++)pos[j]+=(v[j]??v[0])*20;return {t:(i+1)*.02,pos:[...pos]};})];};
+  const up=[.2,.4,.6,.8,.9,1,1,1,1,1,1,1];
+  assert.equal(CT.ranInto(trace(up)),false);assert.equal(CT.ranInto(trace(up.map((v,i)=>i>8?v*.75:v))),false,'a little slip');
+  assert.equal(CT.ranInto(trace(up.map((v,i)=>[v,v,v,i>5?0:v]))),false,'one wheel locks');assert.equal(CT.ranInto(trace(up.map((v,i)=>i>7?.1:v))),true,'a wall');assert.equal(CT.ranInto([]),false);});
 
 // The four moves with the accelerometer reading the slides backwards for the first `bad` rounds. sent: the signs of every
 // motor, tick by tick, from the moment the sample moves' row is saved.

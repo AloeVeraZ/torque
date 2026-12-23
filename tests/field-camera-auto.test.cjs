@@ -336,7 +336,7 @@ test('General tuning shows the current hardware plan, saved evidence and exclusi
   try{
     pane.shown(true);
     assert.match(box.innerHTML,/<div data-fca-phases><h3 data-fca-part="drive">Checks for this run<\/h3><div class="button-row"><button type="button" class="primary" data-fca="start">Run All<\/button><\/div><ol class="cal-phase-list">/);
-    assert.doesNotMatch(box.innerHTML,/Clear a 4 ft × 4 ft area/);
+    assert.doesNotMatch(box.innerHTML,/clear on every side/);
     assert.match(box.innerHTML,/data-fca-procedure="fused"/);assert.doesNotMatch(box.innerHTML,/data-fca-procedure="general"/);
     assert.match(box.innerHTML,/configured sensor is missing/);assert.match(box.innerHTML,/Front left: leftFront. Drive encoder counted/);
     assert.match(box.innerHTML,/You confirmed forward and right/);
@@ -855,7 +855,7 @@ test('Run All cut in Drive encoder speed: the notice comes first, Continue Run A
     assert.deepEqual(made[1].carry.results,{'imu-still':'completed','wheel-map':'completed',directions:'completed','sample-moves':'completed'});
     assert.ok(made[1].carry.still&&made[1].carry.straight&&made[1].carry.wheelMap);
     assert.equal(out.partial,false);assert.equal(state.writes.length,1,'the settings are written once');
-    assert.match(state.asked,/4 ft|3 ft/);assert.match(state.asked,/turn tuning’s progress/,'turn tuning is still to come');
+    assert.match(state.asked,/1\.5 ft/);assert.match(state.asked,/turn tuning’s progress/,'turn tuning is still to come');
     assert.equal(state.rows.rows.results.state,'done',state.rows.rows.results.issue);
     for(const id of ['checks','corners','hub','moves'])assert.deepEqual(state.rows.rows[id],was[id],id+' keeps what it saved');
     assert.equal(Object.values(state.rows.rows).some(r=>r.dropped),false);assert.equal(box.innerHTML.includes('data-fca-dropped'),false);
@@ -1588,7 +1588,7 @@ for(const [name,options] of [['Run All',{all:true,checks:[],tests:['power','bala
     try{
       pane.shown(true);const r=await pane.start(options);
       assert.equal(pauses.count,0,'no second floor prompt after the first');assert.equal(prompts.length,1);
-      assert.match(prompts[0],/3 ft clear on every side/);assert.match(prompts[0],/stay beside Stop/);
+      assert.match(prompts[0],/1.5 ft clear on every side/);assert.match(prompts[0],/stay beside Stop/);
       assert.deepEqual(calls,options.tests);assert.ok(!r.stopped,r.text);
     }finally{pauses.end();pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
   });

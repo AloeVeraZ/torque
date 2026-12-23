@@ -1134,7 +1134,7 @@
       // (said: the reasons above Run All); each button keeps its own title.
       let why='';
       const item=(x,i)=>{
-        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):['failed','incomplete'].includes(x.state)?TUNE().missWords(x):x.state==='done'&&TUNE().higher(x)?TUNE().higherWords(TUNE().higher(x)):x.state==='done'&&x.id==='wheels'&&TUNE().stiffWords(x.run)||plain,offline=!!choice().refuse&&!!H().simulateCheck,
+        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):['failed','incomplete'].includes(x.state)?TUNE().missWords(x):x.state==='done'&&x.id==='turn'&&TUNE().slowWords(x.run?.turn)?TUNE().slowWords(x.run.turn):x.state==='done'&&TUNE().higher(x)?TUNE().higherWords(TUNE().higher(x)):x.state==='done'&&x.id==='wheels'&&TUNE().stiffWords(x.run)||plain,offline=!!choice().refuse&&!!H().simulateCheck,
           saved=offline&&HISTORY().recheck(x.id,x),needsRobot=x.id!=='results'&&offline&&!saved&&(x.id.startsWith('test:')||H().canSimulateCheck?.()===false),
           verb=offline?(saved?'Recheck saved readings':'Run in simulation'):['todo','blocked'].includes(x.state)?'Run':'Run again';
         const reason=offline||running?'':unavailable||(['checks','devices','test:imu-still','test:imu-orientation'].includes(x.id)?readiness.hub:readiness.motion)||
@@ -1570,7 +1570,7 @@
       const title=checkId==='observer'?'Verify wheel directions':IMU().CHECKS.find(c=>c.id===checkId)?.label||'Run All';
       const dialog=box.ownerDocument.createElement('dialog');
       dialog.dataset.fcaClearance='';dialog.setAttribute('aria-labelledby','fca-clearance-title');
-      dialog.innerHTML=`<h2 id="fca-clearance-title">${esc(title)}</h2><p>${floorTests?'Center the robot on the floor with 3 ft clear on every side. It stays there for the driving checks that follow.':'Clear a 4 ft × 4 ft area (2 × 2 field tiles). Place the robot in the center.'}</p>
+      dialog.innerHTML=`<h2 id="fca-clearance-title">${esc(title)}</h2><p>${floorTests?'Put the robot on the floor with at least 1.5 ft clear on every side. It turns on the spot and drives a few inches each way.':'Put the robot on the floor with at least 1.5 ft clear on every side. It turns on the spot and drives a few inches each way.'}</p>
         <p>${esc(movements[checkId]||'The robot will turn, drive, and slide during tuning.')} Motor power can reach 100%. Keep everyone clear and stay beside Stop.</p>
         ${turns?`<p>${step?'':'Torque keeps the turn tuning’s progress in a file on the robot and removes it once the result is saved. '}If the connection drops during turn tuning, the robot starts turning again by itself when it comes back, so stay clear until the run ends.</p>`:''}
         <form method="dialog" class="button-row"><button class="secondary" value="cancel" autofocus>Cancel</button><button class="primary" value="run">Space is clear · start</button></form>`;
@@ -2145,7 +2145,7 @@
                 // The floor prompt at the start already placed the robot and nothing has asked to move it since.
                 const answer=!stand&&floorCleared&&!fields?{}:await setupPause(stand?'Place the robot on a stable stand with all four wheels off the floor. Keep clear. Each motor will turn in both directions.':
                   floorCleared?'Enter the values for the driving checks, then press Continue. Keep everyone clear and stay beside Stop.':
-                  'Center the robot on the floor with 3 ft clear on every side. Keep everyone clear and stay beside Stop during the driving checks.',fields);
+                  'Put the robot on the floor with at least 1.5 ft clear on every side. Keep everyone clear and stay beside Stop during the driving checks.',fields);
                 if(!answer||answer==='stop'||!current()){stopNow(current()?undefined:'The robot or the page changed before the check started. Run it again.');break;}
                 inputs=answer;floorReady=true;
               }

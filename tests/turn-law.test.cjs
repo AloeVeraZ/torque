@@ -109,6 +109,36 @@ test('a turn that drives away from its target is stopped, not spun for 5 s: a ch
     assert.match(out[2],/"check":true/,'the right way round, the check runs as before: '+out[2]);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+// A kick (the robot spun by something outside, at the times given) and wheels that count, one of them hardly turning.
+const KICKED=SIM.replace('int reads; boolean glitch, flip;','int reads; boolean glitch, flip; double[] kicks = {}; int kicked; boolean lame; double[] roll = new double[4];')
+  .replace('th += w * h;','th += w * h; for (int j = 0; j < 4; j++) roll[j] += w * h * (lame && j == 3 ? 0.05 : 1); if (kicked < kicks.length && t > kicks[kicked]) { kicked++; w += 420; }')
+  .replace('  public void setUp()','  public double[] rolls() { return roll.clone(); } public String[] wheelNames() { return new String[]{"lf", "rf", "lb", "rb"}; }\n  public void setUp()')
+  .replace('u.run(); System.out.println','u.automatic = true; if (f.length > 4) { String[] k = f[4].split(","); s.kicks = new double[k.length]; for (int j = 0; j < k.length; j++) s.kicks[j] = Double.parseDouble(k[j]); } s.lame = f[2].equals("lame"); u.run(); System.out.println');
+test('a kick in the middle of turn tuning is no miss: the turns are made again, and a wheel that hardly turns is named',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{fs.writeFileSync(path.join(dir,'Sim.java'),KICKED);compile(dir,['Sim.java']);
+    const run=(...jobs)=>execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Sim',...jobs],{encoding:'utf8',timeout:240000}).trim().split(/\r?\n/);
+    // Each run is kicked 8 times, at other moments. Without making the turns again, about half of these runs keep nothing.
+    const kicks=i=>{let t=5+i*.37;return [...Array(8)].map((_,n)=>{const x=t;t+=1.3+((i*7+n*13)%10)*.31;return x.toFixed(2);}).join(',');};
+    const [plain,...hit]=run('tune:1::0.8',...[...Array(40)].map((_,i)=>'tune:1::0.8:'+kicks(i))),want=T.turnResultOf(plain);
+    assert.equal(want.best?.power,1,plain);assert.equal(want.best.slow,undefined,'every wheel turned');
+    const same=hit.map(T.turnResultOf).filter(r=>r?.best?.power===1).length;assert.ok(same>=34,`kicked 8 times, ${same} of 40 runs keep the same power`);
+    const lame=T.turnResultOf(run('tune:1:lame:0.8')[0]);assert.deepEqual(lame.best.slow,['rb']);
+    const CT=require('../ui/chassis-tune.js');assert.equal(CT.slowWords(lame),`passed at ${Math.round(lame.best.power*100)}%, but rb hardly turned`);assert.equal(CT.slowWords(want),'');}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+// Floors: grip is the most the wheels can change how fast the robot turns (degrees a second, each second) before they slip.
+const FLOOR=SIM.replace('int reads; boolean glitch, flip;','int reads; boolean glitch, flip; double grip = 1e9;')
+  .replace('if (stuck) w = 0; else if','double w0 = w; if (stuck) w = 0; else if').replace('th += w * h;','w = Math.max(w0 - grip * h, Math.min(w0 + grip * h, w)); th += w * h;')
+  .replace('u.run(); System.out.println','u.automatic = true; if (f.length > 4) s.grip = Double.parseDouble(f[4]); if (f.length > 5) s.ps = Double.parseDouble(f[5]); u.run(); System.out.println');
+test('turn tuning keeps a power on any floor, from waxed wood to rubber mats, without being told which',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{fs.writeFileSync(path.join(dir,'Sim.java'),FLOOR);compile(dir,['Sim.java']);
+    const grips=[500,800,1300,2500,6000],jobs=grips.flatMap(g=>[`tune:1::0.75:${g}:0.12`,`tune:1::0.75:${g}:0.3`]);
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Sim',...jobs],{encoding:'utf8',timeout:240000}).trim().split(/\r?\n/).map(T.turnResultOf);
+    out.forEach((r,i)=>{assert.ok(r?.best,`${jobs[i]}: ${r?.problem}`);assert.ok(r.best.worst<=2,jobs[i]);assert.ok(!r.rounds.some(x=>x.bumped),`${jobs[i]}: nothing bumped it`);});}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 // The hub's automatic tuning (tune-auto): a heading that comes late for 0.3 s (the IMU slow while a robot against a wall draws
 // current) and a page that goes quiet. LATE: s.late is when the heading stops coming; QUIET: when the page stops being heard.
 const LATE=SIM.replace('public double heading() { ','public double heading() { if (late > 0 && t > late && t < late + 0.3) { adv(0.008); return Double.NaN; } ')
