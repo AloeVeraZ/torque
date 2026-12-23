@@ -121,13 +121,13 @@
     return {top:pick('top',.15,1),least:pick('least',.03,.25),slowFrom:pick('slowFrom',20,150),brake:pick('brake',0,.01),done:pick('done',.5,10),lag:pick('lag',.005,.2),readMs:Number.isFinite(t.readMs)?t.readMs:NaN,measured:!!t.at,which:t.at?(t===p.aggressive?'aggressive':'standard'):''};}
   // What was measured into those numbers. least: the least power that turned it each way; rate: degrees a second it reached at
   // `top` power; coast: degrees it rolled on after the power was cut at that speed.
-  //   least: a fifth over the harder way. slowFrom: where it has to start slowing to stop in time: what it rolls on, twice over
-  //   and a half, and a quarter second's turning for the readings' and the link's delay. brake: enough to take nearly half the
+  //   least: a fifth over the harder way. slowFrom: where it has to start slowing to stop in time: what it rolls on, a quarter
+  //   more, and a tenth of a second's turning for the readings' and the link's delay (as the hub's own tuning, TorqueDebugTurn). brake: enough to take nearly half the
   //   top power off at full speed.
   function turnGains(m){const top=Number.isFinite(m?.top)?m.top:TURN_DEFAULT.top,rate=Math.abs(m?.rate),coast=Math.abs(m?.coast),ls=(m?.least||[]).filter(Number.isFinite);
     if(!ls.length||ls.length<(m?.least||[]).length)return {problem:'It did not turn the way it was asked at up to 30% power. Check All wheels together and the quarter turn first, and that it is on the floor with room to turn.'};
     if(!(rate>20))return {problem:`It only reached ${Number.isFinite(rate)?rate.toFixed(0):'0'}° a second at ${Math.round(top*100)}% power: too slow to measure. Is it on the floor, and are the wheels free?`};
-    return {top,least:+Math.min(.2,Math.max(.04,1.2*Math.max(...ls))).toFixed(3),slowFrom:Math.round(Math.min(110,Math.max(30,2.5*coast+.25*rate))),brake:+(.45*top/rate).toFixed(4),done:TURN_DEFAULT.done,rate:+rate.toFixed(1),coast:+coast.toFixed(1)};}
+    return {top,least:+Math.min(.2,Math.max(.04,1.2*Math.max(...ls))).toFixed(3),slowFrom:Math.round(Math.min(110,Math.max(30,1.25*coast+.1*rate))),brake:+(.45*top/rate).toFixed(4),done:TURN_DEFAULT.done,rate:+rate.toFixed(1),coast:+coast.toFixed(1)};}
   // What it can say about where it is: x, y and heading, or heading only.
   const measures=ch=>ch.swerve&&ch.loc==='encoders'?'heading':['fused','optical','odometry','odometry3','encoders'].includes(ch.loc)?'position':ch.loc==='gyro'?'heading':'nothing';
   // ---- where it is, from Torque Debug's readings (v: {key: value}) ----

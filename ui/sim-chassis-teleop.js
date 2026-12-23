@@ -535,7 +535,8 @@
   // taken from one loop to the next jumps between nothing and double: the brake and the look-ahead then flip the power back and
   // forth, and the robot jitters. Here the speed is taken over at least WINDOW seconds. The least power that turns the robot is
   // only given from rest, and built up from half of it, so a robot near its angle eases off its stop instead of being kicked past
-  // it and back. Once it is inside `done` and still, it is there: the power stays off until it is pushed out by twice that.
+  // it and back. A robot still stuck there (a dragging wheel, a floor that grips) gets more, up to three times that power, and it
+  // drops back the moment the robot turns: a real robot sat 15° short for 2 s at one and a half times, all four wheels stopped. Once it is inside `done` and still, it is there: the power stays off until it is pushed out by twice that.
   // k: {top, least, slowFrom (degrees), brake (power for each degree a second), done (degrees), lag (seconds)}.
   // s: turnState(), one for each turn. h: degrees, left positive; t: seconds. Returns the turn power, -top to top.
   const TURN_LAW={ramp:.25,still:10,window:.05};
@@ -549,7 +550,7 @@
     let want=0;
     if(!s.there&&Math.abs(ahead)>.5*k.done){let mag=k.top*Math.min(1,Math.abs(ahead)/k.slowFrom);
       if(Math.sign(ahead)!==s.way){s.way=Math.sign(ahead);s.push=0;}
-      s.push=slow?Math.min(1.5*k.least,Math.max(s.push,.5*k.least)+dt*2*k.least):Math.max(.5*k.least,s.push-dt*3*k.least);mag=Math.max(mag,s.push);
+      s.push=slow?Math.min(3*k.least,Math.max(s.push,.5*k.least)+dt*2*k.least):Math.max(.5*k.least,Math.min(s.push,k.least)-dt*3*k.least);mag=Math.max(mag,s.push);
       want=Math.max(-k.top,Math.min(k.top,Math.sign(ahead)*mag-k.brake*r));}
     else s.push=0;
     const sent=s.sent,step=dt/TURN_LAW.ramp;

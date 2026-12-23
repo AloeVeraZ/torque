@@ -28,6 +28,16 @@ test('the turn law lands inside its tolerance and stays there: no swinging back 
     assert.ok(Math.abs(r.off)<=k.done,`${name}, ${target}°: ended ${r.off.toFixed(2)}° off`);assert.ok(r.flips<=1,`${name}, ${target}°: turned back and forth ${r.flips} times once there`);assert.ok(r.quiet,`${name}, ${target}°: still driving its motors once there`);}
 });
 
+// A real mecanum (2026-12-22), one wheel dragging: the least power that turned it was measured as 0.132, and at 0.198 it once stood 14.6°
+// short with every wheel stopped until the 5 s a turn may take were over. That was turn tuning's miss at 75% and at 85%.
+test('a robot the floor grips harder than the least power measured still gets there inside the 5 s a turn may take, and is never given more than three times it',()=>{
+  const k={top:.85,least:.132,slowFrom:60,brake:.0014,done:2,lag:.03};
+  for(const target of [14.6,-14.6])for(const seed of [1,2,3,4]){const r=turn(target,k,{vmax:343,p0:.09,ps:.22,brakeTau:.11,readMs:.0137,seed},5);
+    assert.ok(Math.abs(r.off)<=2*k.done,`${target}° left, floor ${seed}: ended ${r.off.toFixed(2)}° off`);}
+  const s=T.turnState();let most=0;for(let i=0;i<400;i++)most=Math.max(most,Math.abs(T.turnStep(s,10,0,i*.02,k)));
+  assert.ok(most>.35&&most<=3*k.least+1e-9,'held still, it gets up to three times the least power: '+most.toFixed(3));
+});
+
 test('a heading that repeats (the IMU had nothing new) does not make the power jump about',()=>{
   const k={top:.6,least:.13,slowFrom:45,brake:.0011,done:1.5,lag:.02},s=T.turnState(),out=[];let h=0;
   // Turning at 120°/s, read every 10 ms, but the reading only moves every third read.

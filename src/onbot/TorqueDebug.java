@@ -1504,7 +1504,7 @@ final class TorqueDebugTurn implements Runnable {
         if (!there && Math.abs(ahead) > 0.5 * done) {
             double mag = top * Math.min(1, Math.abs(ahead) / slowFrom);
             if (Math.signum(ahead) != way) { way = Math.signum(ahead); push = 0; }
-            push = slow ? Math.min(1.5 * least, Math.max(push, 0.5 * least) + dt * 2 * least) : Math.max(0.5 * least, push - dt * 3 * least); mag = Math.max(mag, push);
+            push = slow ? Math.min(3 * least, Math.max(push, 0.5 * least) + dt * 2 * least) : Math.max(0.5 * least, Math.min(push, least) - dt * 3 * least); mag = Math.max(mag, push);
             want = Math.max(-top, Math.min(top, Math.signum(ahead) * mag - brake * r));
         } else push = 0;
         double step = dt / RAMP;
@@ -1766,9 +1766,10 @@ final class TorqueDebugTurn implements Runnable {
         rest();
         double coast = Math.abs(read() - cutAt), speed = Math.abs(spin);
         if (speed < 20 || blip) { rows.add(name + (blip ? " no: a heading reading came late" : " too slow to measure")); return false; }
-        // Where it starts to slow: what it rolls on once cut, with room to spare, and a little turning for the readings to catch up.
+        // Where it starts to slow: what it rolls on once cut, a quarter more, and a tenth of a second's turning for the readings to catch
+        // up. Sooner, and a 90° turn creeps most of the way at a power that hardly moves it: 4 to 5 s a turn on a real robot.
         top = power; this.least = least;
-        slowFrom = Math.min(150, Math.max(30, 2.5 * coast + 0.25 * speed));
+        slowFrom = Math.min(150, Math.max(30, 1.25 * coast + 0.1 * speed));
         brake = 0.45 * power / speed;
         double worst = 0, over = 0, seconds = 0;
         int turns = 0; boolean wentWrong = false; tried++;

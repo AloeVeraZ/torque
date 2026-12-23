@@ -138,7 +138,7 @@ class Follower{
     else if(Math.abs(error)<=done&&still)this.holdThere=true;
     if(this.holdThere||Math.abs(ahead)<=done/2){this.push=0;return 0;}
     if(Math.sign(ahead)!==this.way){this.way=Math.sign(ahead);this.push=0;}
-    this.push=still?Math.min(1.5*least,Math.max(this.push,.5*least)+dt*2*least):Math.max(.5*least,this.push-dt*3*least);
+    this.push=still?Math.min(3*least,Math.max(this.push,.5*least)+dt*2*least):Math.max(.5*least,Math.min(this.push,least)-dt*3*least);
     return clamp(this.way*Math.max(this.push,top*Math.min(1,Math.abs(ahead)/slow))-brake*rate,-top,top);
   }
   drive(time,power){
