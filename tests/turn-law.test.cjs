@@ -424,6 +424,22 @@ test('a frozen heading stops IMU tuning by 50% power, and stops the check at its
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+// Before the first pulse the robot has to stand still, but an IMU too noisy to ever count as at rest is still tuned; a heading that is not a number never lands.
+test('IMU tuning does not start on a robot that is still turning, still tunes one with a noisy IMU, and keeps no power by a heading that is not a number',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    const line='double v = sample * sign * (flip && t > 2 ? -1 : 1);';assert.ok(SIM.includes(line));
+    const data=SIM.replace(line,line+' if (kind.equals("pushed")) v -= 60 * t; if (kind.equals("noisy")) v += rnd() - .5; if (kind.equals("nan") && t > 6) { adv(0.008); return Double.NaN; }')
+      .replace('boolean glitch, flip;','boolean glitch, flip; String kind = ""; double firstOn = -1;').replace('public void power(double turn) {','public void power(double turn) { if (turn != 0 && firstOn < 0) firstOn = t;')
+      .replace('u.run(); System.out.println(','s.kind = f[2]; u.run(); System.out.println(s.firstOn + " " + ');
+    fs.writeFileSync(path.join(dir,'Sim.java'),data.replace('s.firstOn + " " + u.result == null ? "none " + u.state : u.result','s.firstOn + " " + (u.result == null ? "none " + u.state : u.result)'));compile(dir,['Sim.java']);
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Sim','tune:1:pushed:0.9','tune:1:noisy:0.9','tune:1:nan:0.9'],{encoding:'utf8',timeout:120000}).trim().split(/\r?\n/);
+    assert.match(out[0],/^-1\.0 .*"problem":"The robot was still turning before the tuning\./,'no power at all: '+out[0]);
+    const noisy=/^([\d.]+) (.*)$/.exec(out[1]);assert.ok(+noisy[1]>2.3,'it never counted as at rest: '+out[1]);assert.ok(T.turnResultOf(noisy[2]).best,out[1]);
+    assert.match(out[2],/"kept":null/,out[2]);assert.doesNotMatch(out[2],/"ok":true/,out[2]);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 // IMU turning on the hub, as the op mode's loop runs it (runTurn): a dead IMU never turns the robot, and a turn started by hand
 // stops at once for a new connection, a stall cut, an M on one of its motors, or a U that replaces it.
 test('Torque Debug: a dead IMU is refused, and a hand-started turn lets go of its motors when it ends any way, and the servo power port waits for a servo command',t=>{
@@ -529,6 +545,12 @@ public class Hub {
     d.apply(u, d.client); loopUntilPowered();
     d.apply(u.replace("\\trb\\t", "\\tnone\\t"), d.client);
     require(allOff() && d.imuTurn.finished, "a refused U stops the old turn's power: " + Arrays.toString(d.motorPower));
+
+    // A start or a balance that is not a number is refused, for a hand-started turn too.
+    for (String w : new String[]{"1:NaN:1", "1:0.1:NaN"}) {
+      d.apply(u.replace("\\trb\\t1", "\\trb\\t" + w), d.client);
+      require(allOff() && d.imuTurn.finished && d.imuTurn.thread == null && d.imuTurn.state.contains("is not a number"), w + ": " + d.imuTurn.state);
+    }
 
     // A turn that ends by itself lets go on the next loop, not 300 ms later.
     d.apply(u, d.client); loopUntilPowered();

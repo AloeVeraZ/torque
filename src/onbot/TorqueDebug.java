@@ -608,9 +608,9 @@ public class TorqueDebug extends LinearOpMode {
         if (boosted) { t.starts = Arrays.copyOf(starts, drive.size()); t.balances = Arrays.copyOf(balances, drive.size()); }
         imuTurn = t;
         if (device == null || !missing.isEmpty() || drive.isEmpty()) { t.state = "problem: " + (device == null ? "No " + (pin ? "Pinpoint" : "IMU") + " called " + sensor + " in this configuration." : drive.isEmpty() ? "No drive motors were given." : "No motor called " + missing + " in this configuration."); t.finished = true; return; }
+        if (Double.isNaN(Arrays.stream(starts).sum() + Arrays.stream(balances).sum())) { t.state = "problem: A wheel’s start or balance is not a number."; t.finished = true; return; }
         if (automatic) {
             if (drive.size() != 4 || new java.util.HashSet<>(drive).size() != 4 || powers.stream().anyMatch(p -> !Double.isFinite(p)) ||
-                    Double.isNaN(Arrays.stream(starts).sum() + Arrays.stream(balances).sum()) ||
                     !Double.isFinite(tol) || !Double.isFinite(t.top) || !Double.isFinite(t.least) || !Double.isFinite(t.slowFrom) ||
                     !Double.isFinite(t.brake) || !Double.isFinite(t.lag) || !Double.isFinite(scale)) {
                 t.state = "problem: Automatic turning needs four distinct drive motors and finite powers."; t.finished = true; return;
@@ -1732,7 +1732,16 @@ final class TorqueDebugTurn implements Runnable {
         double[] list = only ? new double[]{Math.round(most * 100) / 100.0} : ladder(most);
         boolean landedAny;
         // At rest first: after a stop at full power the robot may still be turning, which the first pulses would take for their own.
-        pause(300); rest(); read(); heading = 0;
+        pause(300);
+        if (!rest(null, false)) {
+            if (!alive()) return;
+            // A noisy IMU never counts as at rest either, so only a heading that still moves on (over 10° a second for half a second) stops it here.
+            double from = read(), t1 = robot.seconds(); pause(500);
+            boolean moving = Math.abs(read() - from) > STILL * (robot.seconds() - t1);
+            if (!alive()) return;
+            if (moving) { finish(false, 0, "The robot was still turning before the tuning. Let it stand still, then run it again."); return; }
+        }
+        read(); heading = 0;
 
         // Which way the heading counts: a turn to the left has to count up.
         say("Which way the heading counts");
@@ -1808,7 +1817,7 @@ final class TorqueDebugTurn implements Runnable {
         double cutAt = read();
         rest();
         double coast = Math.abs(read() - cutAt), speed = Math.abs(spin);
-        if (speed < 20 || blip) { rows.add(name + (blip ? " no: a heading reading came late" : " too slow to measure")); return false; }
+        if (!(speed >= 20) || blip) { rows.add(name + (blip ? " no: a heading reading came late" : " too slow to measure")); return false; }
         // Where it starts to slow: what it rolls on once cut, a quarter more, and a tenth of a second's turning for the readings to catch
         // up. Sooner, and a 90° turn creeps most of the way at a power that hardly moves it: 4 to 5 s a turn on a real robot.
         top = power; this.least = least;
@@ -1825,7 +1834,7 @@ final class TorqueDebugTurn implements Runnable {
                 // Inside the tuning the heading's sign is already known, so a turn the wrong way is that power failing, not the end.
                 if (runaway) { runaway = false; wentWrong = true; break; }
                 worst = Math.max(worst, r[0]); over = Math.max(over, r[1]); seconds += r[2]; turns++;
-                if (missed = worst > tolerance || over > past) break;
+                if (missed = !(worst <= tolerance && over <= past)) break;
             }
         }
         if (!alive()) return false;

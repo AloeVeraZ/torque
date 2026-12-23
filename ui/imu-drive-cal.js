@@ -29,7 +29,7 @@
   //
   // General chassis tuning (Calibrate → General chassis tuning, createRun with general: true) runs this method as its middle
   // and adds the phases ui/chassis-tune.js lists: the checks, front and back from a slide, the hub's facing, sample moves,
-  // turn tuning, X and Y, and the health score and compensation. Its moves are all pulse and hold below.
+  // X and Y, turn tuning, and the health score and compensation. Its moves are all pulse and hold below.
   //
   // General chassis tuning sends a bounded A pulse and uses the hub's encoder samples. The existing simulated robot and
   // MotionModule use the M/X path, and IMU tuning runs the hub's existing U turn routine.
@@ -333,8 +333,10 @@
     if(weak.length)return {ok:false,k,text:`${weak.map(s=>`The ${s.label.toLowerCase()} motor`).join(' and ')} hardly ${weak.length>1?'add':'adds'} to the turn. ${weak.length>1?'They':'It'} may be unplugged, or ${weak.length>1?'their wheels':'its wheel'} off the floor.`};
     const R=best.pattern.slice();
     if(R.some((x,i)=>x!==(k[i]>0?-1:1)))return {ok:false,k,text:'The strongest clockwise pattern and the fit over all the pulses disagree about a motor, so Torque cannot trust either.'};
-    // Without the patterns that turn it half as much, it is never surer than their lead of 2 would make it.
-    return {ok:true,R,k,margin:by.size<PATTERNS.length?Math.min(2,margin):margin,pair:invMean/-best.mean,thr};}
+    // Without the patterns that turn it half as much, the lead they would have had by the fit stands in, so a weak motor makes it no surer
+    // than all 16 would. Never under LIMITS.lead: the pattern was accepted, and a saved record under it is not used again.
+    const lead=1+(expected-1)/Math.max(.25,Math.min(1,expected-1));
+    return {ok:true,R,k,margin:by.size<PATTERNS.length?Math.max(LIMITS.lead,Math.min(lead,margin)):margin,pair:invMean/-best.mean,thr};}
 
   // ---------------------------------------------------------------- derive
   // R: the clockwise pattern. kind: 'mecanum' or 'tank'.
@@ -1370,6 +1372,11 @@
       }
       // ---- 6. Turn tuning
       let turnRes=kept('turn','turn'),turnMissed='';
+      // A carried turn is saved only beside the compensation it was tuned with. The same as now, give or take: that pair is kept. A wheel
+      // freed or jammed since: the turn is tuned again, as a check of this run.
+      if(turnRes&&!movesIssue){const was=turnRes.comp,had={kS:Object.fromEntries(names.map(n=>[n,was?.kS?.[n]??0])),balance:Object.fromEntries(names.map(n=>[n,was?.balance?.[n]??1]))};
+        if(names.some(n=>['kS','balance'].some(k=>Math.abs(comp[k][n]-had[k][n])>.05+1e-9))){checks.push('turn');say('The wheels changed since the turn was tuned, so Torque tunes it again.');}
+        else{comp=had;turnRes={...turnRes,comp};}}
       if(checks.includes('turn')){
         begin('turn');enter('turn');
         if(o.tuneTurn){say('Tuning the turn in Torque Debug.');const job=o.tuneTurn({names:names.slice(),powers:d.ccw,axis:axisNow,sign:flip?-1:1,comp});turning=job;

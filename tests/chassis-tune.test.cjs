@@ -275,7 +275,11 @@ test('compensation: what each wheel needs is finer than its 10 % step, from how 
   assert.deepEqual(kS,{lf:0,rf:.02,lb:.03,rb:.08});
   // The same back right wheel turned at 20 % in another run, only less far than the others: it still gets more.
   const lucky=CT.compensation({...real,rb:m(.2,12,-15,'rb')}).kS;assert.ok(lucky.rb>.08&&lucky.rb<.1&&lucky.lf===0,JSON.stringify(lucky));
-  // Not turned back, or an encoder that says more than the motor can do: its step, as before.
+  // One wheel a tick past what the motor can do (hardly any weight on it): every wheel goes by its step, or the freest would get .18.
+  const near=n=>CT.compensation({lf:m(.2,n,-n,'lf'),rf:m(.2,110,-110,'rf'),lb:m(.2,105,-105,'lb'),rb:m(.2,100,-100,'rb')}).kS;
+  assert.deepEqual(near(123),{lf:0,rf:.02,lb:.03,rb:.04});assert.deepEqual(near(124),{lf:0,rf:0,lb:0,rb:0});
+  assert.deepEqual(CT.compensation({...real,lf:m(.2,130,-130,'lf'),rb:m(.5,63,-63,'rb')}).kS,{lf:0,rf:0,lb:0,rb:.3},'a stiff wheel still gets its steps');
+  // An encoder that says more than the motor can do: its step, as before.
   assert.deepEqual(CT.compensation({a:{breakaway:.2},b:{breakaway:.4,rotation:{out:{b:900},back:{},seconds:.3}}}).kS,{a:0,b:.2});});
 
 test('X and Y from the encoders',()=>{
@@ -1020,15 +1024,17 @@ const tunes=turn=>()=>({done:Promise.resolve(turn),stop(){}});
 // A whole Run All on a wrongly wired robot, then the run that finishes it, which makes only `again` and X and Y.
 // (mount: the hub has an accelerometer, so the sensors can find wheels the names have wrong; without it Setup's names decide.)
 const MOUNT={a:'up',b:'backward'},WRONG={reverse:['frontRight'],swap:['frontLeft','backLeft']};
-async function continued(again,{checks=ALL,faults={reverse:['frontRight']},mount,turn=TUNED,more={},carry:alter=c=>c}={}){
+async function continued(again,{checks=ALL,faults={reverse:['frontRight']},mount,turn=TUNED,more={},carry:alter=c=>c,ready=()=>{}}={}){
   const done={},records={},robot=extra=>setup(faults,{rollFree:true,...(mount?{imu:{mount},sensing:{mount}}:{}),more:{automaticOnly:true,confirmWheels:true,...extra}});
   const whole=await robot({checks,tuneTurn:tunes(turn),saveReusableCheck:(id,record)=>{records[id]=record;},
     onCheckComplete:(id,sample)=>{if(!again.includes(id)&&id!=='encoder-speed')done[id]=structuredClone(sample);}}).run.go();
   assert.ok(whole.ok,whole.text);
   const carry=alter(carryOf(done));
   const s=robot({checks:['motor-encoder',...again,'encoder-speed'],reused:JSON.parse(JSON.stringify(records)),carry,
-    tuneTurn:()=>assert.fail('the carried turn tuning is not run again'),...(again.includes('sample-moves')?{}:{onMove:()=>assert.fail('a carried move is not driven again')}),...more});
+    tuneTurn:()=>assert.fail('the carried turn tuning is not run again'),...(again.includes('sample-moves')?{}:{onMove:()=>assert.fail('a carried move is not driven again')}),...more});ready(s.run);
   return {whole,r:await s.run.go(),s,carry};}
+// What is saved beside a turn is what that turn was tuned with.
+const sameTurn=r=>{assert.ok(r.ok,r.text);assert.equal(r.partial,false);assert.equal(r.checkResults.turn,'completed');assert.equal(r.evidence.heading.tuned,true);assert.deepEqual(r.comp,r.turn.comp);};
 // Everything of a result that reaches the robot's settings.
 const settings=r=>({roles:r.roles,signs:r.signs,names:r.names,R:r.R,F:r.F,axis:r.axis,imuFlipped:r.imuFlipped,hub:r.hub,turn:r.turn,straight:r.straight,wheelMap:r.wheelMap,still:r.still,
   confidence:r.confidence,level:r.level,problems:r.problems,evidence:r.evidence,kS:r.comp.kS,breakaway:NAMES.map(n=>r.motors[n].breakaway)});
@@ -1043,6 +1049,30 @@ test('a continued run whose earlier checks are carried applies every setting a w
   assert.ok(x.r.wheelMap.moved&&x.r.turn.best&&x.r.straight.length===4&&x.r.still);assert.equal(x.r.evidence.heading.tuned,true);
   assert.deepEqual(['imu-still','wheel-map','directions','sample-moves','turn','motor-encoder'].map(id=>x.r.checkResults[id]),Array(6).fill('completed'));
   assert.equal(x.s.phases.join(),'wheels,xy,results');
+});
+test('8 patterns with a weak motor are no surer than all 16, and what they measured can be used again',()=>{
+  const still={rate:0,sd:.05},margins=w=>{const k=[-10,10,-10,10*w],rows=I.PATTERNS.map(pattern=>({pattern,dYaw:pattern.reduce((t,x,i)=>t+x*k[i],0)}));
+    return [rows,rows.filter(r=>r.pattern.reduce((t,x)=>t*x,1)===1)].map(list=>I.select(list,still));};
+  for(const w of [1,.5,.3,.2]){const [all,pure]=margins(w);assert.ok(all.ok&&pure.ok);assert.deepEqual(pure.R,all.R);assert.ok(Math.abs(pure.margin-all.margin)<1e-9,`${w}: ${pure.margin} ${all.margin}`);}
+  // Weaker still: the 8 are accepted as before, by the least lead a saved record may have.
+  const pure=margins(.16)[1];assert.ok(pure.ok,pure.text);assert.equal(pure.margin,I.LIMITS.lead);
+});
+test('a continued run keeps the carried turn with the compensation it was tuned with, and tunes it again when the wheels changed',async()=>{
+  const faults={reverse:['frontRight'],friction:{frontLeft:.1,frontRight:.1,backLeft:.1,backRight:.45}},go=(alter,tune)=>{const seen=[];
+    return continued([],{faults,carry:alter,more:{tuneTurn:c=>{seen.push(c.comp);return (tune||tunes({...TUNED,best:{...TUNED.best,power:.8}}))();}}}).then(x=>({...x,seen}));};
+  // A little scatter: the pair that landed is what is saved, not this run's numbers.
+  const same=await go(c=>{c.turn.comp.kS.rb=+(c.turn.comp.kS.rb+.03).toFixed(2);return c;});sameTurn(same.r);
+  assert.equal(same.seen.length,0);assert.equal(same.r.comp.kS.rb,same.carry.turn.comp.kS.rb);assert.equal(same.r.turn.best.power,.95);assert.ok(!same.s.phases.includes('turn'));assert.ok(!same.r.checks.includes('turn'));
+  // Freed or jammed since, slowed more since, or tuned before a turn kept its compensation.
+  for(const alter of [c=>{c.turn.comp.kS.lb=.4;return c;},c=>{c.turn.comp.balance.lf=.8;return c;},c=>{delete c.turn.comp;return c;}]){const x=await go(alter);sameTurn(x.r);
+    assert.equal(x.seen.length,1);assert.deepEqual(x.seen[0],x.r.comp);assert.equal(x.r.turn.best.power,.8);assert.ok(x.r.comp.kS.rb>.2&&x.r.comp.kS.lb<.05,JSON.stringify(x.r.comp));
+    assert.ok(x.s.said.includes('The wheels changed since the turn was tuned, so Torque tunes it again.'));assert.equal(x.s.phases.join(),'wheels,xy,turn,results');assert.ok(x.r.checks.includes('turn'));}
+  // No power landed this time: the row and the settings say so, whatever the carried turn had.
+  const none=await go(c=>{delete c.turn.comp;return c;},tunes({mode:'standard',tolerance:2,rounds:[],best:null,problem:'x'}));
+  assert.ok(none.r.ok);assert.equal(none.r.checkResults.turn,'incomplete');assert.equal(none.r.evidence.heading.tuned,false);
+  // Stop while it is tuned again ends it there.
+  let run=null,cut=0;const {r}=await continued([],{faults,ready:x=>{run=x;},carry:c=>{delete c.turn.comp;return c;},more:{tuneTurn:()=>{let done;const job={done:new Promise(r=>{done=r;}),stop(){cut++;done({interrupted:true,problem:'Stopped.'});}};setImmediate(()=>run.stop());return job;}}});
+  assert.equal(cut,1);assert.equal(r.ok,false);assert.equal(r.stopped,true);assert.equal(r.checkResults.turn,'stopped');
 });
 test('a continued run keeps a swap the directions verified, and says Setup’s names decided where they did',async()=>{
   const swap=await continued([],{checks:ALL.filter(id=>id!=='wheel-map'),faults:WRONG,mount:MOUNT});sameAsWhole(swap);

@@ -35,7 +35,7 @@
   // IMU only (Calibrate → General chassis tuning, its own page, made with mode 'imu'): General chassis tuning
   // (ui/chassis-tune.js, run by DeckImuDriveCal.createRun with general: true) instead, through the same Torque Debug link: the
   // checks, which wheel is which (the IMU method of ui/imu-drive-cal.js, with a question about the front and one about a slide),
-  // the hub's facing, sample moves, turn tuning, X and Y, then the chassis health score and the compensation. Its only sends
+  // the hub's facing, sample moves, X and Y, turn tuning, then the chassis health score and the compensation. Its only sends
   // are DeckImuDriveCal's (and, on a real robot, IMU tuning's own U job through the host's tuneTurn). With the camera, the IMU's
   // still reading and the two IMU turns are checked by the same rules.
   // A run that stops on a part with something seriously wrong with it (faults) opens the Debug pop-up (ui/debug-prompt.js).
@@ -98,8 +98,8 @@
     const scale=own?1:sign*(setup?.sign||1);
     const args={heading:{kind:ch.imuKind,name:ch.imu},mount,scale,motors:candidate.names.map((name,i)=>({name,power:candidate.powers[i]})),comp:candidate.comp};
     // The tuning's name on the hub and in the row: this setup and what the turns found, then this run, so another setup's file or
-    // an older run's is never read. job: the tuning the hub is on. level: a power as the hub takes one, else none.
-    const hash=progress&&(globalThis.DeckTune||require('./sim-tune.js')).hash([progress.base,args.heading,args.mount,args.scale,args.motors]);
+    // an older run's is never read, nor a turn tuned before every wheel got its extra power (comp). job: the tuning the hub is on. level: a power as the hub takes one, else none.
+    const hash=progress&&(globalThis.DeckTune||require('./sim-tune.js')).hash([progress.base,args.heading,args.mount,args.scale,args.motors,...(args.comp?['comp']:[])]);
     const resume=progress?.resume?.v===1&&String(progress.resume.key).startsWith(hash+'-')?progress.resume:null;
     const key=progress&&(resume?resume.key:hash+'-'+Math.random().toString(36).slice(2,10));
     const onHub=()=>{try{const f=JSON.parse(progress.saved());return f?.v===1&&f.key===key&&f.tt?f:null;}catch{return null;}};
@@ -172,7 +172,8 @@
         if(at)return tryLower(jobId,{...down,at,drops:drops[at]||0},down.at);
         job={id:jobId,down};return {raw:JSON.stringify({kept:null,problem:'The connection to the robot dropped twice there, so no power was kept.',rounds:[]})};};
       // droppedAt: the second drop at a job that began at `most`, for droppedLower. had: `most` had landed before.
-      const droppedAt=(at,most,had)=>({at:most,drops:1,why:`The connection to the robot dropped twice at ${pct(at)}`,...(had?{had}:{})});
+      // A motor the current limit had stopped above it (dropped.why) stays named.
+      const droppedAt=(at,most,had)=>({at:most,drops:1,why:`${dropped?.why?dropped.why+', and the':'The'} connection to the robot dropped twice at ${pct(at)}`,...(had?{had}:{})});
       // The power a closed run was cut at counts as one more drop there. -> how many in all
       for(const [p,n] of Object.entries(resume?.drops||{}))if(level(+p)&&n>0)drops[+p]=n;
       const drop=at=>drops[at]=(drops[at]||0)+1,cutAgain=()=>level(was.at)?drop(was.at):0;
@@ -205,10 +206,11 @@
           if(!run.interrupted){const next=await lower(id+2*n);if(!next)break;run=next;continue;}
           // The robot's current limit stopped a motor at this power: a miss there, and it is not tried again. The last power that landed is
           // checked again and kept. A second stop, or one with nothing landed below it, ends the run.
-          const {at:over,kept:good}=run.walk||{},cutAt=`Turn tuning missed at ${pct(step?.power??over)} because the drive motor “${run.cut}” drew too much current`;
+          // Stopped while a power that had landed was checked again (at === kept): the one under it, which has to land its own full check.
+          const {at:over,kept}=run.walk||{},good=finite(kept)&&kept===over&&!job.keep&&over>(job.most??.75)+.001?below(over):kept,cutAt=`Turn tuning missed at ${pct(step?.power??over)} because the drive motor “${run.cut}” drew too much current`;
           if(run.cut&&step)return keepWas(cutAt);
           if(run.cut&&!dropped&&!job.down&&finite(good)&&good<over&&current()){
-            dropped={at:over,kept:good,why:cutAt};say(`${cutAt}, so Torque is checking ${pct(good)} again and keeping it.`);
+            dropped={at:over,kept:good,why:cutAt};say(`${cutAt}, so Torque is checking ${pct(good)} again and keeps it if it lands.`);
             run=await tune(id+2*n,{most:good,from:good,keep:over});continue;}
           if(++links>RELINKS||stopped||away())break;
           const hubEnded=run.lost&&current(),back=!hubEnded&&(run.quiet||!current())?await relink?.wait():false;
@@ -232,7 +234,7 @@
             if(!twice&&!finite(kept)&&job.from&&(at===job.from||!finite(at)))kept=job.from;
             // at === kept: a power that had landed was being checked again.
             if(twice&&at===kept){run=await droppedLower(id+2*n,droppedAt(at,at,at));continue;}
-            if(twice&&finite(kept)){dropped={at,kept};say(`Turn tuning. The connection to the robot dropped twice at ${pct(at)}, so Torque is checking ${pct(kept)} once more and keeping it.`);run=await tune(id+2*n,{most:kept,keep:at,from:kept});continue;}
+            if(twice&&finite(kept)){dropped={at,kept};say(`Turn tuning. The connection to the robot dropped twice at ${pct(at)}, so Torque is checking ${pct(kept)} once more and keeps it if it lands.`);run=await tune(id+2*n,{most:kept,keep:at,from:kept});continue;}
             // Twice with nothing landed in this job: a miss there, so the powers below the one it began at are tried.
             if(twice&&!finite(kept)){run=await droppedLower(id+2*n,droppedAt(at,job.most,job.from));continue;}
             say(finite(kept)?`Turn tuning. The connection to the robot paused${finite(at)?` at ${pct(at)}`:''}, so Torque is starting again from ${pct(kept)}, the last power that landed.`:'Turn tuning. The connection to the robot paused, so Torque is tuning again.');
@@ -851,7 +853,9 @@
   function keepTurn(project,turn,hardware){const ch=project.calibration?.chassis,saved=ch?.byGeneral;
     if(!saved?.turnProfile||saved.source!=='control-hub'||saved.hardware!==hardware)return false;
     // A turn tuned another way since (by hand, or with the Pinpoint) stays the one the code turns by.
-    const own=ch.turnTune?.standard?.at===saved.turnProfile.at;saved.turnProfile=TUNE().turnProfile(turn);if(own)setTurn(ch,saved.turnProfile);return true;}
+    const own=ch.turnTune?.standard?.at===saved.turnProfile.at;saved.turnProfile=TUNE().turnProfile(turn);
+    // With what every wheel got on top as it was tuned, since the code turns by both.
+    if(own){setTurn(ch,saved.turnProfile);if(turn.comp)ch.comp={...ch.comp,...turn.comp,at:saved.turnProfile.at};}return true;}
   // The drive motors renamed on the robot by the wheel finder's configuration (DeckWheelMap.plan: rows, each wheel's motor now and
   // the name it gets; renames {name: newName}): Electronics' wheel picks and ways round come from the finder itself, and what
   // was measured on a motor by its name (its climb, its compensation, its encoder) follows that motor to its new name.
@@ -1486,7 +1490,7 @@
         body=(w.length?table(['Wheel','Motor','In code'],SLOTS.map(s=>w.find(x=>x.key===s.key)).filter(Boolean).map(x=>[esc(SLOTS.find(s=>s.key===x.key).label),esc(x.name),x.reversed?'REVERSE':'FORWARD'])):'')+
           (t?table(['Test turn','First','Second'],[['Clockwise',...[0,1].map(i=>dg(t.clockwise?.[i]))],['Counter-clockwise',...[0,1].map(i=>dg(t.counterClockwise?.[i]))]]):'')+
           (r.hub?.text?say(r.hub.text):'')+
-          say('Torque compared wheel patterns in 16 short pulses and measured how far each pulse turned the robot. The pattern that turns it hardest clockwise gives every motor’s way round. Then it turned the robot clockwise and counter-clockwise twice each: the IMU should see the turns about the same size each way, and repeat them closely.');}
+          say('Torque compared wheel patterns in short pulses and measured how far each pulse turned the robot. The pattern that turns it hardest clockwise gives every motor’s way round. Then it turned the robot clockwise and counter-clockwise twice each: the IMU should see the turns about the same size each way, and repeat them closely.');}
       else if(id==='moves'){const st=r.straight||[];if(!st.length)return '';const t=r.evidence?.heading?.turns,all=t?[...(t.clockwise||[]),...(t.counterClockwise||[])].map(Math.abs).filter(finite):[],cap=all.length?L.driftFrac*all.reduce((a,b)=>a+b,0)/all.length:NaN;
         const direction=key=>({front:'Forward',back:'Backward',left:'Left',right:'Right'})[key]||'Unclear';
         body=table(['Move','Heading change','Accelerometer'],st.map(x=>[esc(x.label),dg(x.dYaw),esc(direction(x.measuredDirection))]))+

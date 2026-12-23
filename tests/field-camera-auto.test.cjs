@@ -502,7 +502,7 @@ test('one guided hub turn runs the signed relative check when the tuned profile 
 // A hub whose automatic turn tuning runs `script(job, seconds since it started)` -> a tt frame ({state} | {fin, result} | null
 // for no frame at all), read on the fake clock's ticks. The 45° check answers at once.
 // progress: {base, resume, file(key, ids) -> the hub's file as Torque Debug sends it}: what a real robot's run gives turn tuning.
-function hubTuning(t,script,{relink=null,up=()=>true,check=null,progress=null,step=null}={}){
+function hubTuning(t,script,{relink=null,up=()=>true,check=null,progress=null,step=null,comp}={}){
   const previous={links:global.DeckLinks,tests:global.DeckRobotHardwareTests};
   t.after(()=>{global.DeckLinks=previous.links;global.DeckRobotHardwareTests=previous.tests;});
   global.DeckLinks=require('../ui/sim-links.js');global.DeckRobotHardwareTests=require('../ui/robot-hardware-tests.js');
@@ -519,7 +519,7 @@ function hubTuning(t,script,{relink=null,up=()=>true,check=null,progress=null,st
   env.say=s=>env.said.push(s);
   const kept=[],keyOf=()=>commands.find(c=>c.startsWith('N\t'))?.split('\t')[1]??progress.resume?.key;
   if(progress)env.progress={base:progress.base??['robot','hw'],resume:progress.resume??null,saved:()=>progress.file?.(keyOf(),ids),keep:j=>kept.push(structuredClone(j))};
-  const run=A.tuneOnHub(env,{names:NAMES,powers:[-1,1,-1,1],axis:'Z',sign:1},{imuKind:'hub',imu:'imu',up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'}});
+  const run=A.tuneOnHub(env,{names:NAMES,powers:[-1,1,-1,1],axis:'Z',sign:1,comp},{imuKind:'hub',imu:'imu',up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'}});
   return {run,commands,ids,env,time:()=>tick,kept,keyOf};
 }
 // What each tuning was given: its N line's last landed power, and its job and start power.
@@ -591,14 +591,34 @@ test('a motor that trips the robot’s current limit at one power: the last one 
   h=hubTuning(t,job=>job.n===1?cut(1,.95):landsFrom(.9)(job));result=await h.run.done;
   assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.95','keep-auto 0.9']);
   assert.equal(result.issue,why+', and 95% did not land when Torque checked it again, so Torque tried lower powers and kept 90%.');
+  // The connection drops twice during that check, live or with the page closed in between: the motor stays named.
+  const twice=why+', and the connection to the robot dropped twice at 95%, so Torque tried lower powers and kept 90%. 95% had landed before the connection dropped.';
+  h=hubTuning(t,job=>job.n===1?cut(1,.95):job.n<=3?{fin:1,state:'ended',at:.95,kept:null}:landsFrom(.9)(job),{progress:{}});result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.95','keep-auto 0.95','keep-auto 0.9']);assert.equal(result.issue,twice);
+  h=hubTuning(t,landsFrom(.9),{progress:{resume:{...saved,drops:{'0.95':1}}}});result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['keep-auto 0.9']);assert.equal(result.issue,twice);
+  // Stopped while 85% was checked again: the power under it is checked, and a second stop there ends the run.
+  h=hubTuning(t,job=>job.n===1?cut(.85,.85):landsFrom(1)(job));result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.8']);assert.equal(result.issue,'Turn tuning missed at 85% because the drive motor “rb” drew too much current, so Torque checked 80% again and kept it.');
+  assert.ok(h.env.said.some(s=>s.endsWith('so Torque is checking 80% again and keeps it if it lands.')));
+  h=hubTuning(t,job=>job.n===1?cut(.85,.85):cut(.8,.8));result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.8']);assert.match(result.problem,/^Stopped: The drive motor “rb” drew too much current/);
   // Nothing landed under it, or a second trip: the run ends.
-  for(const [script,want] of [[()=>cut(.75,null),['tune-auto 0.75']],[job=>job.n===1?cut(1,.95):cut(.95,null),['tune-auto 0.75','keep-auto 0.95']]]){
+  for(const [script,want] of [[()=>cut(.75,null),['tune-auto 0.75']],[job=>job.n===1?cut(1,.95):cut(.95,null),['tune-auto 0.75','keep-auto 0.95']],[()=>cut(.75,.75),['tune-auto 0.75']]]){
     h=hubTuning(t,script);result=await h.run.done;assert.deepEqual(tunings(h.commands),want);
     assert.equal(result.interrupted,true);assert.match(result.problem,/^Stopped: The drive motor “rb” drew too much current, so Torque stopped the turn\. Check that the wheels turn freely/);}
   // Try 100% by itself: the power kept before it stands.
   const was={best:{power:.95,slowFrom:80,brake:.0015,worst:1,ok:true},rounds:[]};
   h=hubTuning(t,()=>cut(1,null),{step:{power:1,was}});result=await h.run.done;
   assert.deepEqual(tunings(h.commands),['keep-auto 1']);assert.equal(result.best.power,.95);assert.equal(result.issue,why+', so Torque kept 95%.');
+});
+
+test('a result left on the robot by a tuning without the wheels’ extra power is not taken for one with it',async t=>{
+  const comp={kS:{[NAMES[0]]:.2},balance:{}};
+  for(const [was,now,want] of [[undefined,comp,['tune-auto 0.75']],[comp,comp,[]],[comp,{kS:{[NAMES[0]]:.18},balance:{}},[]]]){
+    const first=hubTuning(t,landsFrom(1),{progress:{},comp:was});await first.run.done;const key=first.kept[0].key;
+    const h=hubTuning(t,landsFrom(1),{comp:now,progress:{resume:{v:1,key,from:.9,tt:{id:7}},file:k=>hubFile(k,{id:7,result:landedAt(.95)})}});await h.run.done;
+    assert.deepEqual(tunings(h.commands),want);}
 });
 
 test('turns that went the wrong way, or a heading that never changed, are not tried at lower powers',async t=>{
@@ -1673,6 +1693,10 @@ test('a higher turn power takes the place of the one Run All saved, for the same
   const turn={...was75,best:{...was75.best,power:.8}},p=make();
   assert.equal(A.keepTurn(p,turn,'hw'),true);assert.equal(p.calibration.chassis.turnTune.standard.top,.8);assert.equal(p.calibration.chassis.byGeneral.turnProfile.top,.8);assert.equal(p.calibration.chassis.turnTune.checked,undefined);
   const own=make();own.calibration.chassis.turnTune.standard={top:.6,at:'b'};assert.equal(A.keepTurn(own,turn,'hw'),true);assert.equal(own.calibration.chassis.turnTune.standard.top,.6,'one tuned another way stays');assert.equal(own.calibration.chassis.byGeneral.turnProfile.top,.8);
+  // The code turns with what every wheel got on top, so that is saved with the turn; not with one tuned another way.
+  const comp={kS:{rb:.07},balance:{rb:.9}},old={kS:{rb:.2},balance:{rb:1},at:'a',by:'General chassis tuning'};
+  for(const mine of [true,false]){const q=make(),ch=q.calibration.chassis;ch.comp={...old};if(!mine)ch.turnTune.standard.at='b';A.keepTurn(q,{...turn,comp},'hw');
+    assert.deepEqual(ch.comp,mine?{...old,...comp,at:ch.byGeneral.turnProfile.at}:old);}
   for(const change of [x=>{x.hardware='other';},x=>{x.source='simulation';},x=>{delete x.turnProfile;}]){const q=make();change(q.calibration.chassis.byGeneral);const before=structuredClone(q);assert.equal(A.keepTurn(q,turn,'hw'),false);assert.deepEqual(q,before);}
 });
 test('a higher try that gets no answer leaves Turn tuning passed as it was; one that lands is kept and saved',async()=>{

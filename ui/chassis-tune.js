@@ -272,16 +272,17 @@
   // How much power a motor needs just to turn its wheel: the power it was tested at, less the share its own speed took in that pulse
   // and the one back. The least power alone comes in steps of 10%, so the same wheel read 20% in one run and 40% in the next.
   // FULL: an FTC drive motor's encoder at full power, whatever its gearbox (6,000 RPM, 28 ticks a turn). STARTS: a pulse's time before it is up to speed.
-  // shortcut: a motor with another encoder keeps its step when this makes no sense, and reads near it otherwise.
+  // A wheel that rolled further than FULL allows (hardly any weight on it, a full battery, another encoder) reads 0 or less. Then every
+  // wheel keeps its tested step (compensation): one step among the finer numbers would give the freest wheel the biggest boost.
   const FULL=2800,STARTS=.08;
   function needOf(name,m){const p=m.breakaway,r=m.rotation,pulses=[[r?.out?.[name],r?.seconds],[r?.back?.[name],r?.returnSeconds]].filter(([d,t])=>finite(d)&&t>STARTS);
     if(!finite(p)||!pulses.length)return p;
-    const need=p-pulses.reduce((s,[d,t])=>s+Math.abs(d)/(t-STARTS)/FULL,0)/pulses.length;return need>0?need:p;}
+    return p-pulses.reduce((s,[d,t])=>s+Math.abs(d)/(t-STARTS)/FULL,0)/pulses.length;}
   // motors: motorHealth's motors; speeds: {name: encoder ticks a second, every motor at one power in Drive forward} (optional).
   // kS: how much more power each motor needs to start than the freest one (needOf over the freest one's), so a
   // stiff wheel starts with the rest. balance: each wheel's power times this (1 or less), so the faster wheels slow to the
   // slowest one's speed and the robot drives straight. -> {kS: {name}, balance: {name}}
-  function compensation(motors={},speeds=null){const names=Object.keys(motors),need=Object.fromEntries(names.map(n=>[n,needOf(n,motors[n])])),b=Object.values(need).filter(finite),least=b.length?Math.min(...b):NaN,kS={},balance={};
+  function compensation(motors={},speeds=null){const names=Object.keys(motors),fine=names.map(n=>needOf(n,motors[n])),step=fine.some(x=>x<=0),need=Object.fromEntries(names.map((n,i)=>[n,step?motors[n].breakaway:fine[i]])),b=Object.values(need).filter(finite),least=b.length?Math.min(...b):NaN,kS={},balance={};
     for(const n of names){const x=need[n];kS[n]=finite(x)&&finite(least)?+(x-least).toFixed(2):0;balance[n]=1;}
     const v=names.map(n=>Math.abs(speeds?.[n])).filter(x=>finite(x)&&x>0);
     if(speeds&&v.length===names.length&&names.length){const lo=Math.min(...v),hi=Math.max(...v);if((hi-lo)/hi>LIMITS.balanceSpread)for(const n of names)balance[n]=+Math.max(LIMITS.balanceLeast,lo/Math.abs(speeds[n])).toFixed(3);}
