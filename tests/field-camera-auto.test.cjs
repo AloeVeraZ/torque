@@ -582,7 +582,7 @@ test('a motor that trips the robot’s current limit at one power: the last one 
   assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.95'],'100% is not tried again');assert.equal(result.best?.power,.95);
   assert.ok(h.commands.indexOf('X')<h.commands.findIndex(c=>/^U\tkeep-auto/.test(c)),'the stop is cleared first');
   assert.equal(result.issue,why+', so Torque checked 95% again and kept it.');
-  const row={id:'turn',run:{turn:result}};assert.deepEqual(CT.higher(row),{kept:.95,next:1});assert.equal(CT.missWords(row),'failed at 100%: a drive motor drew too much current, kept 95%');
+  const row={id:'turn',run:{turn:result}};assert.deepEqual(CT.higher(row),{kept:.95,next:1});assert.equal(CT.missWords(row),'failed at 100%: rb drew too much current, kept 95%');
   // The page closed during that check: Continue makes it again and still says why.
   const saved=require('../ui/calibration-history.js').readings('turn',{turnProgress:{...h.kept.at(-1),tt:{id:h.ids[1],at:.95,kept:null}}}).turnProgress;
   h=hubTuning(t,landsFrom(1),{progress:{resume:saved}});result=await h.run.done;
@@ -597,16 +597,27 @@ test('a motor that trips the robot’s current limit at one power: the last one 
   assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.95','keep-auto 0.95','keep-auto 0.9']);assert.equal(result.issue,twice);
   h=hubTuning(t,landsFrom(.9),{progress:{resume:{...saved,drops:{'0.95':1}}}});result=await h.run.done;
   assert.deepEqual(tunings(h.commands),['keep-auto 0.9']);assert.equal(result.issue,twice);
-  // Stopped while 85% was checked again: the power under it is checked, and a second stop there ends the run.
+  // Stopped while 85% was checked again: the power under it is checked.
   h=hubTuning(t,job=>job.n===1?cut(.85,.85):landsFrom(1)(job));result=await h.run.done;
   assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.8']);assert.equal(result.issue,'Turn tuning missed at 85% because the drive motor “rb” drew too much current, so Torque checked 80% again and kept it.');
   assert.ok(h.env.said.some(s=>s.endsWith('so Torque is checking 80% again and keeps it if it lands.')));
-  h=hubTuning(t,job=>job.n===1?cut(.85,.85):cut(.8,.8));result=await h.run.done;
-  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.8']);assert.match(result.problem,/^Stopped: The drive motor “rb” drew too much current/);
-  // Nothing landed under it, or a second trip: the run ends.
-  for(const [script,want] of [[()=>cut(.75,null),['tune-auto 0.75']],[job=>job.n===1?cut(1,.95):cut(.95,null),['tune-auto 0.75','keep-auto 0.95']],[()=>cut(.75,.75),['tune-auto 0.75']]]){
-    h=hubTuning(t,script);result=await h.run.done;assert.deepEqual(tunings(h.commands),want);
-    assert.equal(result.interrupted,true);assert.match(result.problem,/^Stopped: The drive motor “rb” drew too much current, so Torque stopped the turn\. Check that the wheels turn freely/);}
+  // A second stop, or nothing landed under it, is a miss like any other: the lower powers are tried, and the run is never given up.
+  for(const [script,tried,kept,issue] of [
+    [job=>job.n===1?cut(1,.95):job.n===2?cut(.95,null):landsFrom(.85)(job),['keep-auto 0.95','keep-auto 0.9','keep-auto 0.85'],.85,why+', and “rb” drew too much current again when Torque checked 95%, so Torque tried lower powers and kept 85%.'],
+    [job=>job.n===1?cut(.75,null):landsFrom(.65)(job),['keep-auto 0.7','keep-auto 0.65'],.65,'Turn tuning missed at 75% because the drive motor “rb” drew too much current, so Torque tried lower powers and kept 65%.'],
+    // Stopped at a lower power too: the next one down.
+    [job=>job.n===1?cut(.75,.75):job.most>.61?cut(job.most,null):landsFrom(.6)(job),['keep-auto 0.7','keep-auto 0.65','keep-auto 0.6'],.6,'Turn tuning missed at 75% because the drive motor “rb” drew too much current, so Torque tried lower powers and kept 60%.']]){
+    h=hubTuning(t,script);result=await h.run.done;assert.deepEqual(tunings(h.commands),['tune-auto 0.75',...tried]);
+    assert.equal(result.interrupted,undefined);assert.equal(result.best?.power,kept);assert.equal(result.issue,issue);}
+  // Stopped at every power down to 50%: none is kept, and the checks after this one still run (not interrupted).
+  h=hubTuning(t,job=>cut(job.most,null));result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.7','keep-auto 0.65','keep-auto 0.6','keep-auto 0.55','keep-auto 0.5']);
+  assert.equal(result.interrupted,undefined);assert.equal(result.best,null);
+  assert.equal(result.issue,'Turn tuning missed at 75% because the drive motor “rb” drew too much current, so Torque tried 50%. The drive motor “rb” drew too much current there too, so no power was kept.');
+  assert.equal(CT.missWords({id:'turn',run:{turn:result}}),'failed at 75%: rb drew too much current, kept nothing');
+  // Stop during it is still a stop.
+  h=hubTuning(t,job=>{if(job.n===2)h.run.stop();return cut(job.most,null);});result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.7']);assert.equal(result.interrupted,true);
   // Try 100% by itself: the power kept before it stands.
   const was={best:{power:.95,slowFrom:80,brake:.0015,worst:1,ok:true},rounds:[]};
   h=hubTuning(t,()=>cut(1,null),{step:{power:1,was}});result=await h.run.done;

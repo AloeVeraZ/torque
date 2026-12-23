@@ -339,7 +339,7 @@
     if(t&&!m&&t.best&&!t.unsaved&&!t.issue)return `failed at the 45° check${kept}`;
     if(!m){const first=sentence(issue||why).replace(/\.$/,'');return /^Not saved/.test(first)?lower(first):first?`failed: ${lower(first)}`:'failed';}
     if(m[1]==='dropped twice')return `stopped at ${power}%: the connection dropped twice${kept}`;
-    if(t&&/drew too much current/.test(why))return `failed at ${power}%: a drive motor drew too much current${kept}`;
+    if(t&&/drew too much current/.test(why))return `failed at ${power}%: ${/“([^”]+)” drew too much current/.exec(why)?.[1]||'a drive motor'} drew too much current${kept}`;
     if(t){const miss=(t.rounds||[]).filter(r=>!r.ok&&at(r.power)===power+'%').at(-1);
       return `failed at ${power}%: ${finite(miss?.worst)?`stopped ${deg(miss.worst)} off`:'the turns did not settle'}${kept}`;}
     if(mo)return `failed at ${power}%: ${lower(why.slice(0,m.index).trim())} ${m[1]?'missed twice':'landed only on its second try'}${kept}`;

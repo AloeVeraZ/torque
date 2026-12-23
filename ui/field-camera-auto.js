@@ -171,6 +171,10 @@
           return tune(jobId,{most:down.at,down:{...down,drops:count}});}
         if(at)return tryLower(jobId,{...down,at,drops:drops[at]||0},down.at);
         job={id:jobId,down};return {raw:JSON.stringify({kept:null,problem:'The connection to the robot dropped twice there, so no power was kept.',rounds:[]})};};
+      // The current limit stopped `motor` with no lower power that landed to go back to: the next one down, where it draws less.
+      const cutLower=async(jobId,motor,at,why)=>{const before=job.down?.at??level(at)??job.most??.75,next=below(before),too=`“${motor}” drew too much current`;
+        if(next)return tryLower(jobId,job.down?{...job.down,at:next,drops:drops[next]||0}:{at:next,drops:drops[next]||0,why:dropped?`${gaveUp()}, and ${too} again when Torque checked ${pct(before)}`:why},before);
+        job={id:jobId,down:job.down||{at:before,why}};return {raw:JSON.stringify({kept:null,problem:`The drive motor ${too} there too, so no power was kept.`,rounds:[]})};};
       // droppedAt: the second drop at a job that began at `most`, for droppedLower. had: `most` had landed before.
       // A motor the current limit had stopped above it (dropped.why) stays named.
       const droppedAt=(at,most,had)=>({at:most,drops:1,why:`${dropped?.why?dropped.why+', and the':'The'} connection to the robot dropped twice at ${pct(at)}`,...(had?{had}:{})});
@@ -205,13 +209,14 @@
           if(step&&!run.interrupted){result=proto.turnResultOf(run.raw);break;}
           if(!run.interrupted){const next=await lower(id+2*n);if(!next)break;run=next;continue;}
           // The robot's current limit stopped a motor at this power: a miss there, and it is not tried again. The last power that landed is
-          // checked again and kept. A second stop, or one with nothing landed below it, ends the run.
+          // checked again and kept. A second stop, or one with nothing landed below it: the lower powers, as after any miss (cutLower).
           // Stopped while a power that had landed was checked again (at === kept): the one under it, which has to land its own full check.
           const {at:over,kept}=run.walk||{},good=finite(kept)&&kept===over&&!job.keep&&over>(job.most??.75)+.001?below(over):kept,cutAt=`Turn tuning missed at ${pct(step?.power??over)} because the drive motor “${run.cut}” drew too much current`;
           if(run.cut&&step)return keepWas(cutAt);
           if(run.cut&&!dropped&&!job.down&&finite(good)&&good<over&&current()){
             dropped={at:over,kept:good,why:cutAt};say(`${cutAt}, so Torque is checking ${pct(good)} again and keeps it if it lands.`);
             run=await tune(id+2*n,{most:good,from:good,keep:over});continue;}
+          if(run.cut&&current()){run=await cutLower(id+2*n,run.cut,over,cutAt);continue;}
           if(++links>RELINKS||stopped||away())break;
           const hubEnded=run.lost&&current(),back=!hubEnded&&(run.quiet||!current())?await relink?.wait():false;
           // A drop is a miss at the power it was trying (the hub says which, and the highest that landed): Torque starts again from
