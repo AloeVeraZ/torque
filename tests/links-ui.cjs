@@ -161,6 +161,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // On a 1024×600 screen, Move it, what the encoder did and the question are all in view after a move, with nothing scrolled.
     await page.setViewportSize({width:1024,height:600});
     await page.selectOption('[data-elec-set=speed]','60');await page.selectOption('[data-elec-set=secs]','0.3');await moveIt();
+    // The banner that says Space stops the robot goes a moment after the move, and the question is read then.
+    await page.waitForSelector('#run-banner',{state:'hidden'});
     {const off=await page.evaluate(()=>['[data-elec-go]','[data-elec-enc-said]','[data-elec-dir-ask]'].filter(sel=>{const r=document.querySelector(sel).getBoundingClientRect();return !(r.top>=0&&r.bottom<=innerHeight&&r.right<=innerWidth);}));
       await page.screenshot({path:path.join(root,'test-results/links-motor-1024x600.png')}).catch(()=>{});
       assert.deepEqual(off,[],'in view at 1024×600');await oneBox('[data-elec-device="leftFront"]','A motor after a move at 1024×600',{narrow:false});

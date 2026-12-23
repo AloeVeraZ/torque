@@ -139,7 +139,7 @@
         job={id:jobId,keep:!down&&keep,from:level(from),down,most};finished='';
         // lost: how often the connection dropped at each power, so Continue goes on counting.
         const lost=()=>Object.keys(drops).length?{drops:{...drops}}:{};
-        if(progress){if(down)progress.keep({v:1,key,from:null,tt:{id:jobId},down});if(job.keep&&job.from)progress.keep({v:1,key,from:job.from,tt:{id:jobId},keep});
+        if(progress){if(down)progress.keep({v:1,key,from:null,tt:{id:jobId},down});if(job.keep&&job.from)progress.keep({v:1,key,from:job.from,tt:{id:jobId},keep,...lost()});
           if(current())await link.send(`N\t${key}\t${job.from??''}`);}
         return watch(cmd.line.replace(/^U\ttune\t/,`U\t${keep||down?'keep':'tune'}-auto\t`),jobId,label,600,45,progress&&(({result,...tt})=>progress.keep({v:1,key,from:job.from,tt,...(job.keep?{keep:job.keep}:{}),...(down?{down}:{}),...lost()})));};
       const pct=x=>`${Math.round(x*100)}%`,FINISHED='Turn tuning had finished on the robot before the connection dropped, so Torque used that result.';
@@ -159,30 +159,31 @@
       const tryLower=(jobId,down,before)=>tune(jobId,{most:down.at,down:{...down,rounds:tried.map(({power,worst,ok})=>({power,worst,ok}))},label:`Turn tuning. ${pct(before)} missed, so Torque is trying ${pct(down.at)}`});
       const below=power=>level(Math.round((power-.05)*100)/100);
       // The connection dropped at a lower power: that power once more, and a second drop there is a miss, as in the climb.
-      const droppedLower=async(jobId,down)=>{const drops=(down.drops||0)+1,at=below(down.at);
-        if(drops<2){say(`Turn tuning. The connection to the robot dropped while Torque was trying ${pct(down.at)}, so Torque is trying it once more.`);
-          return tune(jobId,{most:down.at,down:{...down,drops}});}
-        if(at)return tryLower(jobId,{...down,at,drops:0},down.at);
+      const droppedLower=async(jobId,down)=>{const count=(down.drops||0)+1,at=below(down.at);
+        if(count<2){say(`Turn tuning. The connection to the robot dropped while Torque was trying ${pct(down.at)}, so Torque is trying it once more.`);
+          return tune(jobId,{most:down.at,down:{...down,drops:count}});}
+        if(at)return tryLower(jobId,{...down,at,drops:drops[at]||0},down.at);
         job={id:jobId,down};return {raw:JSON.stringify({kept:null,problem:'The connection to the robot dropped twice there, so no power was kept.',rounds:[]})};};
       // droppedAt: the second drop at a job that began at `most`, for droppedLower. had: `most` had landed before.
       const droppedAt=(at,most,had)=>({at:most,drops:1,why:`The connection to the robot dropped twice at ${pct(at)}`,...(had?{had}:{})});
       // The power a closed run was cut at counts as one more drop there. -> how many in all
       for(const [p,n] of Object.entries(resume?.drops||{}))if(level(+p)&&n>0)drops[+p]=n;
-      const cutAgain=(counts=true)=>counts&&level(was.at)?drops[was.at]=(drops[was.at]||0)+1:0;
+      const drop=at=>drops[at]=(drops[at]||0)+1,cutAgain=()=>level(was.at)?drop(was.at):0;
       const lower=async jobId=>{result=proto.turnResultOf(run.raw);if(!result)return null;tried.push(...result.rounds);
         if(result.best||notPower(result))return null;
         // Below where the job began: a power that gave no round missed too.
         const before=Math.min(job.most??.75,...result.rounds.map(r=>r.power)),at=below(before);if(!at)return null;
-        const down=job.down?{...job.down,at,drops:0}:{at,why:dropped?`The connection to the robot dropped twice at ${pct(dropped.at)}, and ${pct(dropped.kept)} did not land when Torque checked it again`:
+        const down=job.down?{...job.down,at,drops:drops[at]||0}:{at,drops:drops[at]||0,why:dropped?`The connection to the robot dropped twice at ${pct(dropped.at)}, and ${pct(dropped.kept)} did not land when Torque checked it again`:
           result.issue.replace(/, so .*$/,'')||`Turn tuning missed at ${pct(before)}`,...(!dropped&&job.from?{had:job.from}:{})};
         return tryLower(jobId,down,before);};
       try{
         // The hub's file can still hold the miss from before the lower power the row names: that one is tried, not passed over.
         if(typeof was.result==='string'&&!(wasDown&&was.id!==resume.tt?.id)){job={down:wasDown,most:wasDown?.at??(dropped?keptPower:landed)};run=use(was.result);}
         else if(wasDown)run=await droppedLower(id,wasDown);
+        else if(dropped&&was.at===keptPower&&cutAgain()>=2)run=await droppedLower(id,droppedAt(keptPower,keptPower,keptPower));
         else if(dropped){say(`Turn tuning. The connection to the robot dropped while Torque was checking ${pct(keptPower)} again, so Torque is checking it once more.`);
           run=await tune(id,{most:keptPower,from:keptPower,keep:keptAt});}
-        else if(landed){const n=cutAgain(!level(was.kept)||was.at!==landed);
+        else if(landed){const n=cutAgain();
           if(n>=2&&was.at===landed)run=await droppedLower(id,droppedAt(landed,landed,landed));
           else if(n>=2){dropped={at:was.at,kept:landed};run=await tune(id,{most:landed,from:landed,keep:was.at});}
           else run=await tune(id,{most:landed,from:landed,label:`Turn tuning. Carrying on from ${pct(landed)}, the last power that landed before the connection dropped`});}
@@ -202,12 +203,15 @@
             const file=back===true&&progress&&onHub();
             if(file&&file.tt.id===job.id){if(typeof file.tt.result==='string'){run=use(file.tt.result);continue;}({at,kept}=file.tt);}
             if(job.down){run=await droppedLower(id+2*n,job.down);continue;}
-            // Cut while the one power to keep was being checked: that check again, never the climb.
+            // Cut while the one power to keep was being checked: that check again, never the climb. A second drop there is a miss.
+            if(job.keep&&job.from&&drop(job.from)>=2){run=await droppedLower(id+2*n,droppedAt(job.from,job.from,job.from));continue;}
             if(job.keep&&job.from){say(`Turn tuning. The connection to the robot dropped while Torque was checking ${pct(job.from)} again, so Torque is checking it once more.`);
               run=await tune(id+2*n,{most:job.from,keep:job.keep,from:job.from});continue;}
-            const twice=finite(at)&&(drops[at]=(drops[at]||0)+1)>=2;
+            const twice=finite(at)&&drop(at)>=2;
             // Cut while the last power that landed was being checked again (none landed yet in this job): from that one, not 75%.
             if(!twice&&!finite(kept)&&job.from&&(at===job.from||!finite(at)))kept=job.from;
+            // at === kept: a power that had landed was being checked again.
+            if(twice&&at===kept){run=await droppedLower(id+2*n,droppedAt(at,at,at));continue;}
             if(twice&&finite(kept)){dropped={at,kept};say(`Turn tuning. The connection to the robot dropped twice at ${pct(at)}, so Torque is checking ${pct(kept)} once more and keeping it.`);run=await tune(id+2*n,{most:kept,keep:at,from:kept});continue;}
             // Twice with nothing landed in this job: a miss there, so the powers below the one it began at are tried.
             if(twice&&!finite(kept)){run=await droppedLower(id+2*n,droppedAt(at,job.most,job.from));continue;}

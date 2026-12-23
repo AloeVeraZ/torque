@@ -4,7 +4,7 @@
      The name, the four places, then what the station is connected to. The place you are in has the accent under it. */
   body.driver-station > header { position: sticky; top: 0; z-index: var(--z-bar); display: flex; align-items: center; gap: 20px; height: var(--bar-base); padding: 0 max(12px, calc((100vw - var(--page-max)) / 2 + 12px)) 0 max(var(--page-gutter), calc((100vw - var(--page-max)) / 2 + var(--page-gutter))); background: var(--bg); border-bottom: 1px solid var(--line); }
   /* While the robot is being calibrated: what is going on and the key that cancels it, under the bar on every page. */
-  #run-banner { position: sticky; top: var(--bar-base); z-index: var(--z-bar); display: flex; align-items: center; justify-content: center; gap: var(--space-3); box-sizing: border-box; height: var(--run-height); padding: 0 var(--page-gutter); border-bottom: 1px solid var(--warn-line); background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--surface); color: var(--warn); }
+  #run-banner { position: sticky; top: var(--bar-base); z-index: var(--z-bar); display: flex; align-items: center; justify-content: center; gap: var(--space-3); box-sizing: border-box; height: var(--run-height); padding: 0 var(--page-gutter); border-bottom: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn); }
   #run-banner[hidden] { display: none; }
   /* Drive while a calibration runs: when it opens, and a STOP that works, in place of the Driver Station. */
   :is(#drive-view, #connect-view):has(> #drive-held:not([hidden])) { position: relative; }

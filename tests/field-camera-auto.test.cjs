@@ -648,6 +648,25 @@ test('drops are counted across Continue: a power that cuts the connection each t
   assert.equal((await live.run.done).best.power,.85);assert.deepEqual(tunings(live.commands),['tune-auto 0.9','tune-auto 0.9','keep-auto 0.85']);
 });
 
+test('a power that landed and then drops twice as it is checked again gives way to the one below, live and across Continue',async t=>{
+  const read=j=>require('../ui/calibration-history.js').readings('turn',{turnProgress:j}).turnProgress;
+  const probe=hubTuning(t,()=>null,{progress:{}});await Promise.resolve();const key=probe.kept[0].key;probe.run.stop?.();
+  const chain=async(row,at)=>{const all=[];for(let i=0;i<5;i++){let down=false;
+    const h=hubTuning(t,(job,s)=>{if(job.most>=.849){if(s>=5)down=true;return {state:'round 1',at:.85,...at};}return landsFrom(.8)(job);},{relink:fakeRelink(['gone']),up:()=>!down,progress:{resume:row}});
+    const result=await h.run.done;all.push(...tunings(h.commands));if(result.best)return {all,result};row=read(h.kept.at(-1));}return {all};};
+  // 90% dropped twice, so 85% alone is checked, and drops.
+  const kept=await chain({v:1,key,from:.85,keep:.9,tt:{id:7}},{kept:null});
+  assert.deepEqual(kept.all,['keep-auto 0.85','keep-auto 0.85','keep-auto 0.8']);assert.equal(kept.result.best.power,.8);
+  // 90% missed, and the drop came as the hub checked 85% again.
+  const again=await chain({v:1,key,from:null,tt:{id:7,at:.85,kept:.85}},{kept:.85});
+  assert.deepEqual(again.all,['tune-auto 0.85','keep-auto 0.8']);assert.equal(again.result.best.power,.8);
+  // The same with the robot coming back by itself, and nothing heard from the check alone before it is cut.
+  for(const [row,frame,want] of [[{v:1,key,from:.85,keep:.9,tt:{id:7}},null,['keep-auto 0.85','keep-auto 0.85','keep-auto 0.8']],[{v:1,key,from:.85,tt:{id:7}},{state:'round 1',at:.85,kept:.85},['tune-auto 0.85','tune-auto 0.85','keep-auto 0.8']]]){
+    let gone=0;const relink=fakeRelink([true,true,true]);
+    const live=hubTuning(t,(job,s)=>{if(job.most>=.849){if(s>=5)gone=relink.waits+1;return frame;}return landsFrom(.8)(job);},{relink,up:()=>gone<=relink.waits,progress:{resume:row}});
+    assert.equal((await live.run.done).best?.power,.8);assert.deepEqual(tunings(live.commands),want);}
+});
+
 test('lower powers start below the one the job began at, whichever of its powers gave rounds',async t=>{
   // 75 and 80% came late, so only 85% has rounds.
   let h=hubTuning(t,job=>job.n===1?{fin:1,result:missedAt(.85)}:landsFrom(.7)(job));await h.run.done;
