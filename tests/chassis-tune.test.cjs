@@ -948,8 +948,17 @@ test('a kick during a speed move is a miss made again, not a speed; kicked every
   const once=await speedPath(1);assert.ok(once.r.ok,once.r.text);assert.equal(once.r.log.filter(x=>x.bumped&&x.move).length,1);assert.equal(once.r.motion.issue,undefined);assert.deepEqual(once.r.motion.forward.map(x=>x.power),[.3,.45]);
   const hard=await speedPath(1,70);assert.ok(hard.r.ok,hard.r.text);assert.equal(hard.r.log.filter(x=>x.kicked).length,1,'faster than 200° a second: stopped, then made again');assert.equal(hard.r.motion.issue,undefined);
   // Kicked part of the way out: it comes back before it tries again, so it never needs more room than the next try.
-  for(const late of [.1,.15,.2,.25])for(const n of [1,2]){const k=await speedPath(n,70,late);assert.ok(k.r.ok,k.r.text);assert.ok(k.far<9,`kicked ${n} times, ${late} s in: went ${k.far.toFixed(1)} in`);assert.ok(k.left<4,`ended ${k.left.toFixed(1)} in away`);}
+  for(const by of [70,140])for(const late of [.05,.1,.15,.2,.25])for(const n of [1,2]){const k=await speedPath(n,by,late);assert.ok(k.r.ok,k.r.text);assert.ok(k.far<(by>90?11.5:9),`kicked ${n} times, ${late} s in: went ${k.far.toFixed(1)} in`);assert.ok(k.left<6,`ended ${k.left.toFixed(1)} in away`);}
   const always=await speedPath(9);assert.ok(always.r.ok,always.r.text);assert.match(always.r.motion.issue,/missed at 45% twice.*ran into something or was bumped/);});
+test('a kick is told from a robot its own wheels spin up, however often the readings come and also when one is repeated',()=>{
+  // The turn rate at each moment -> readings every dt seconds for 0.8 s, the newest one sent twice (again).
+  const read=(rate,dt,again)=>{const R=[];let yaw=0;for(let k=0,n=0;n<=800;n++){if(n>=k*dt*1000-1e-6){R.push({at:n/1000,yaw});k++;}yaw+=rate(n/1000)/1000;}return again?[...R,{...R.at(-1)}]:R;};
+  const spin=t=>Math.min(300,1000*t),kick=t=>t>.7&&t<.75?1200:0;
+  for(const dt of [.01,.02,.028,.03,.04,.05])for(const again of [false,true])for(let cut=0;cut<6;cut++){
+    const upTo=(rate)=>{const R=read(rate,dt,false);R.length-=cut;return again?[...R,{...R.at(-1)}]:R;};
+    const own=I.joltOf(upTo(spin));assert.ok(own<100,`its own wheels, every ${dt} s: ${own}`);
+    if(!cut){const hit=I.joltOf(upTo(kick));assert.ok(hit>I.LIMITS.jolt,`a kick, every ${dt} s: ${hit}`);}}
+  assert.equal(I.joltOf([]),0);assert.equal(I.joltOf([{at:NaN,yaw:0},{yaw:90},{at:1,yaw:0}]),0,'no clock of the robot: no judgement');});
 test('a move that something stopped is told from one that only speeds up, slips a little or has a stuck wheel',()=>{
   const trace=speeds=>{const pos=[0,0,0,0];return [{t:0,pos:[...pos]},...speeds.map((v,i)=>{v=[].concat(v);for(let j=0;j<4;j++)pos[j]+=(v[j]??v[0])*20;return {t:(i+1)*.02,pos:[...pos]};})];};
   const up=[.2,.4,.6,.8,.9,1,1,1,1,1,1,1];

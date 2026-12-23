@@ -120,6 +120,14 @@
   function stillOf(samples){const s=(samples||[]).filter(x=>finite(x?.t)&&finite(x?.yaw));if(s.length<3)return {rate:0,sd:Infinity,n:s.length};
     const mt=s.reduce((a,x)=>a+x.t,0)/s.length,my=s.reduce((a,x)=>a+x.yaw,0)/s.length;let sxx=0,sxy=0;for(const x of s){sxx+=(x.t-mt)**2;sxy+=(x.t-mt)*(x.yaw-my);}
     const rate=sxx>0?sxy/sxx:0,sd=Math.sqrt(s.reduce((a,x)=>a+(x.yaw-my-rate*(x.t-mt))**2,0)/Math.max(1,s.length-2));return {rate,sd,n:s.length};}
+  // readings [{at seconds by the robot's own clock, yaw degrees}] -> the most the turn rate changed (degrees a second) from one
+  // stretch of LIMITS.joltS to the next. Only the robot's clock will do: over Wi-Fi the readings arrive in bursts. The newest
+  // reading counts at once, against where the last rate would have taken it, because a stop is judged as it comes in.
+  function joltOf(readings){const R=readings.filter(x=>finite(x.at)&&finite(x.yaw)),S=LIMITS.joltS;let a=null,last=NaN,most=0;
+    for(const b of R){const dt=a?b.at-a.at:NaN;if(!(dt>=0&&dt<=.25)){a=b;last=NaN;continue;}
+      if(dt<S-.001){if(b===R.at(-1)&&finite(last))most=Math.max(most,Math.abs(b.yaw-a.yaw-last*dt)/S);continue;}
+      const r=(b.yaw-a.yaw)/dt;if(finite(last))most=Math.max(most,Math.abs(r-last)*S/dt);last=r;a=b;}
+    return most;}
   // How long a measured pulse at most power `top` runs: LIMITS.pulseS, shorter above half power, never under 0.15 s.
   const pulseFor=top=>top>.5?Math.max(.15,LIMITS.pulseS*.5/top):LIMITS.pulseS;
   // How long to stay still after it: longer after half power or more.
@@ -508,12 +516,8 @@
     // The robot's turn rate over at least the last quarter second (a reading repeated, then a jump, would read fast over less).
     // By the robot's own clock when it gives one: after a Wi-Fi stall, half a second of turning arrives at once.
     function rate(){const b=trace.at(-1);if(!b)return 0;const ago=x=>finite(b.at)&&finite(x.at)?b.at-x.at:b.t-x.t,a=trace.findLast(x=>ago(x)>=LIMITS.rateS);return a?(b.yaw-a.yaw)/ago(a):0;}
-    // The most the turn rate changed from one stretch of LIMITS.joltS to the next since `t` (and the moment before it, to compare
-    // with), by the robot's own clock only: over Wi-Fi the readings arrive in bursts.
-    function joltSince(t){let a=null,last=NaN,most=0;
-      for(const b of trace){if(b.t<t-.2||!finite(b.at))continue;const dt=a?b.at-a.at:NaN;if(!(dt>=0&&dt<=.25)){a=b;last=NaN;continue;}if(dt<LIMITS.joltS-.001&&b!==trace.at(-1))continue;
-        // The newest reading counts at once, as if it had taken a whole stretch: a stop is judged as it comes in.
-        const took=Math.max(dt,LIMITS.joltS),r=(b.yaw-a.yaw)/took;if(finite(last))most=Math.max(most,Math.abs(r-last)*LIMITS.joltS/took);last=r;a=b;}return most;}
+    // The jolt since `t` and the moment before it, to compare with.
+    const joltSince=t=>joltOf(trace.filter(x=>x.t>=t-.2));
     const SPUN=`Stopped: the robot turned faster than ${LIMITS.rateCap}° a second, far more than a test pulse should. Return it to the starting mark and check the wheel directions.`;
     function cutReason(name){
       const port=o.portOf?.(name);
@@ -800,7 +804,8 @@
         // way: which way each wheel counts in this move; pace: ticks for each second at full power, both from the last measured one.
         let way=null,pace=NaN,hit=false;const along=c=>way.reduce((sum,w,i)=>sum+(c[i]-home[i])*w,0)/way.length;
         const goTo=async(target,power,near)=>{for(let i=0;i<2&&pace>0;i++){const left=target-along(counts());if(!(Math.abs(left)>near))return;
-          await straightPulse(compPowers(pat,power,comp).map(x=>x*Math.sign(left)),Math.min(LIMITS.xyS,Math.max(.06,Math.abs(left)/(pace*power))));}};
+          const g=await straightPulse(compPowers(pat,power,comp).map(x=>x*Math.sign(left)),Math.min(LIMITS.xyS,Math.max(.06,Math.abs(left)/(pace*power))));
+          if(g.jolt>LIMITS.jolt)await trim(turners);}};
         const walk=await walkPowers(powers,async(power,again,back)=>{const i=powers.indexOf(power),long=()=>pace*power*onTiles(LIMITS.xyS,power);
           say(back(label)||`${label} at ${pct(power)} to measure its speed${again&&','+again}.`);const sent=compPowers(pat,power,comp);
           if(way)await goTo(-long()/2,power,long()*.15);else await straightPulse(sent.map(x=>-x),onTiles(LIMITS.xyS,power)/2);
@@ -1524,5 +1529,5 @@
       return {ok:true,rec:o.measure(samples)};}
     finally{off?.();sendStop();}}
 
-  return {LIMITS,SLOTS,CHECKS,normalizeChecks,applicableChecks,validReusableCheck,verifiedCurrent,motorCurrentOn,PAIRS,PATTERNS,SINGLES,keyOf,climbLevels,pulseFor,settleFor,motorHealth,drivePowers,samePower,stillOf,threshold,corrected,fitK,select,derive,flipped,validate,yawReader,launchDirection,launchVector,confirmedVector,headingAnchor,anchoredDirection,confirmedTranslation,confirmedTurn,motorsOn,createRun,leftTurnRun};
+  return {LIMITS,SLOTS,CHECKS,normalizeChecks,applicableChecks,validReusableCheck,verifiedCurrent,motorCurrentOn,PAIRS,PATTERNS,SINGLES,keyOf,climbLevels,pulseFor,settleFor,motorHealth,drivePowers,samePower,stillOf,joltOf,threshold,corrected,fitK,select,derive,flipped,validate,yawReader,launchDirection,launchVector,confirmedVector,headingAnchor,anchoredDirection,confirmedTranslation,confirmedTurn,motorsOn,createRun,leftTurnRun};
 });
