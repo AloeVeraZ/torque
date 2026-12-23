@@ -269,7 +269,9 @@
         let turned=[],back=[];if(!all){turned=await ask({id:'directions',kind:'mark',modules:keys,q:'Did every wheel point to the front left?',yes:'Yes, every one',no:'No, some pointed to the front right',pick:'Mark the wheels that pointed to the front right'});if(turned===null)return {state:'stopped'};
           back=await ask({id:'wheels',kind:'mark',modules:keys,q:'Did every wheel roll forward, the way it pointed?',yes:'Yes, every one',no:'No, some rolled backward',pick:'Mark the wheels that rolled backward'});if(back===null)return {state:'stopped'};}
         // Back over the same floor, by the same powers the other way, before anything is corrected.
-        say('Rolling back to where it was…');for(const m of on)hold(m,45);await settle(on,45,1500);run.rolling=true;await pulse(undo(roll),ms,off);run.rolling=false;send('X');if(stopped())return {state:'stopped'};
+        say('Rolling back to where it was…');for(const m of on)hold(m,45);
+        // A continuous servo let go during the question holds nothing until it is awake again.
+        if(on.some(m=>m.steer?.kind==='crservo'))await sleep(WAKE_MS);await settle(on,45,1500);run.rolling=true;await pulse(undo(roll),ms,off);run.rolling=false;send('X');if(stopped())return {state:'stopped'};
         for(const m of on){const x=podRec(m.key);x.sense=(turned.includes(m.key)?-1:1)*(x.sense||1);keepWheel(m,back.includes(m.key),ticks[m.key]);if(all){x.left=true;x.right=true;}else{delete x.left;delete x.right;}}
         save();if(all)return {state:'done',text:round?'Corrected, and every wheel turns and rolls the right way now.':'Every wheel turns and rolls the right way.'};
         if(!turned.length&&!back.length)return {state:'failed',text:'Nothing was marked, so nothing was corrected. Run this again and watch the wheels.'};}

@@ -934,10 +934,10 @@ test('X and Y speed: a stop for turning too fast is tried again when the robot d
   assert.ok(real.r.motors.lf&&Array.isArray(real.r.notes),'what the wheels showed stays with a run that ends early');});
 
 // The speed moves by where the robot's middle is, in inches from where that check began.
-async function speedPath(kick=0,by=20){let on=false,home=null,far=0,last=null,kicked=0,s=null,skew=0,was=false;const read=I.yawReader('hub','imu',{axis:'Z',sign:1});
-  // The robot's own clock on each heading, and a kick: the heading jumps `by` degrees as each of the first `kick` moves at 45% sets off.
+async function speedPath(kick=0,by=20,late=0){let on=false,since=0,home=null,far=0,last=null,kicked=0,s=null,was=false;const read=I.yawReader('hub','imu',{axis:'Z',sign:1});
+  // The robot's own clock on each heading, and a kick: the robot is turned by `by` degrees at once, `late` seconds into each of the first `kick` moves at 45%.
   const yaw=(v,t)=>{v['i:imu:attitudeTime']=t;const y=read(v,t);if(y===null)return y;const go=/^Drive forward at 45%/.test(s?.said.at(-1)||'')&&NAMES.every(n=>v['m:'+n+':power']>0);
-    if(go&&!was&&kicked<kick){kicked++;skew+=by*(kicked%2?1:-1);}was=go;return y+skew;};
+    if(go&&!was)since=t;if(go&&since!==null&&t-since>=late&&kicked<kick){since=null;kicked++;const p=s.robot.pose();s.robot.place({...p,heading:p.heading+by*(kicked%2?1:-1)});}was=go;return y;};
   s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder','directions','sample-moves','encoder-speed'],onCheckComplete:id=>{if(id==='sample-moves'){on=true;home=s.robot.pose();}if(id==='encoder-speed')on=false;},...(kick?{yaw,yawFor:()=>yaw}:{})}});
   const step=s.robot.step.bind(s.robot);s.robot.step=dt=>{step(dt);if(on){last=s.robot.pose();far=Math.max(far,Math.hypot(last.x-home.x,last.y-home.y));}};
   const r=await s.run.go();return {r,far,left:Math.hypot(last.x-home.x,last.y-home.y),said:s.said};}
@@ -947,6 +947,8 @@ test('the speed moves run through the middle: never far from where they began, a
 test('a kick during a speed move is a miss made again, not a speed; kicked every time, it says why',async()=>{
   const once=await speedPath(1);assert.ok(once.r.ok,once.r.text);assert.equal(once.r.log.filter(x=>x.bumped&&x.move).length,1);assert.equal(once.r.motion.issue,undefined);assert.deepEqual(once.r.motion.forward.map(x=>x.power),[.3,.45]);
   const hard=await speedPath(1,70);assert.ok(hard.r.ok,hard.r.text);assert.equal(hard.r.log.filter(x=>x.kicked).length,1,'faster than 200° a second: stopped, then made again');assert.equal(hard.r.motion.issue,undefined);
+  // Kicked part of the way out: it comes back before it tries again, so it never needs more room than the next try.
+  for(const late of [.1,.15,.2,.25])for(const n of [1,2]){const k=await speedPath(n,70,late);assert.ok(k.r.ok,k.r.text);assert.ok(k.far<9,`kicked ${n} times, ${late} s in: went ${k.far.toFixed(1)} in`);assert.ok(k.left<4,`ended ${k.left.toFixed(1)} in away`);}
   const always=await speedPath(9);assert.ok(always.r.ok,always.r.text);assert.match(always.r.motion.issue,/missed at 45% twice.*ran into something or was bumped/);});
 test('a move that something stopped is told from one that only speeds up, slips a little or has a stuck wheel',()=>{
   const trace=speeds=>{const pos=[0,0,0,0];return [{t:0,pos:[...pos]},...speeds.map((v,i)=>{v=[].concat(v);for(let j=0;j<4;j++)pos[j]+=(v[j]??v[0])*20;return {t:(i+1)*.02,pos:[...pos]};})];};

@@ -329,11 +329,11 @@
         const reading=sensor.step(v,frame.t/1000,frame);if(!reading){if(ready)lost=true;return;}
         ready=true;pose=reading;
       });
-      try{await pulse(forward,plan.power,plan.seconds);}finally{off();}
-      // Back to where it started, so the next check has the same room.
-      await pulse(forward.map(v=>-v),plan.power,plan.seconds);
+      let there;try{there=await pulse(forward,plan.power,plan.seconds);}finally{off();}
       if(lost||!ready||!pose||![pose.x,pose.y,pose.h].every(finite))throw Error('The odometry readings were incomplete.');
-      return {...poseError(pose,goal),problem:lineProblem(pose),localizer:sensor.name,control:{power:plan.power,seconds:plan.seconds,source:plan.source}};
+      // Back to where it started, so the next check has the same room. The line is measured already, so only a Stop or a lost robot ends it here.
+      let back='';try{await pulse(forward.map(v=>-v),plan.power,there.ran);}catch(e){if(e.aborted)throw e;back=`The line was measured, but Torque could not drive back to where it began. ${e.message}`;}
+      return {...poseError(pose,goal),problem:lineProblem(pose)||back,localizer:sensor.name,control:{power:plan.power,seconds:plan.seconds,source:plan.source}};
     }
     const direction=id==='turn-response'?left:forward,initial=id==='power'?[.2,.3,.4]:[.25],tried=initial.at(-1);
     const levels=[...initial,...imuCal().climbLevels().filter(p=>p>tried)],pairs=new Map(),verdicts=new Map();

@@ -511,8 +511,9 @@
     // The most the turn rate changed from one stretch of LIMITS.joltS to the next since `t` (and the moment before it, to compare
     // with), by the robot's own clock only: over Wi-Fi the readings arrive in bursts.
     function joltSince(t){let a=null,last=NaN,most=0;
-      for(const b of trace){if(b.t<t-.2||!finite(b.at))continue;const dt=a?b.at-a.at:NaN;if(!(dt>=0&&dt<=.25)){a=b;last=NaN;continue;}if(dt<LIMITS.joltS-.001)continue;
-        const r=(b.yaw-a.yaw)/dt;if(finite(last))most=Math.max(most,Math.abs(r-last)*LIMITS.joltS/dt);last=r;a=b;}return most;}
+      for(const b of trace){if(b.t<t-.2||!finite(b.at))continue;const dt=a?b.at-a.at:NaN;if(!(dt>=0&&dt<=.25)){a=b;last=NaN;continue;}if(dt<LIMITS.joltS-.001&&b!==trace.at(-1))continue;
+        // The newest reading counts at once, as if it had taken a whole stretch: a stop is judged as it comes in.
+        const took=Math.max(dt,LIMITS.joltS),r=(b.yaw-a.yaw)/took;if(finite(last))most=Math.max(most,Math.abs(r-last)*LIMITS.joltS/took);last=r;a=b;}return most;}
     const SPUN=`Stopped: the robot turned faster than ${LIMITS.rateCap}° a second, far more than a test pulse should. Return it to the starting mark and check the wheel directions.`;
     function cutReason(name){
       const port=o.portOf?.(name);
@@ -558,7 +559,7 @@
     // trace: keep every motor's encoder each tick, for X and Y ([{t, pos}] in the result).
     async function pulse(...args){for(let tries=1;;tries++){const at=now();
       // Kicked so hard that it spins faster than a test pulse ever should: the motors are off, and once it stands still the
-      // same pulse runs again. A robot its own wheels spin up gets there gradually, and that still ends the run.
+      // same pulse runs again. For the short pulses only: a straight move is brought back first (straightPulse, motion). A robot its own wheels spin up gets there gradually, and that still ends the run.
       try{return await pulseOnce(...args);}catch(e){const kick=joltSince(at);if(e.message!==SPUN||tries>2||!(kick>LIMITS.jolt))throw e;
         log.push({kicked:Math.round(kick)});await calm();}}}
     // After a stop for turning too fast: the reading that stopped it can still be the latest one, so the heading starts again after it.
@@ -786,13 +787,14 @@
     // A stop for turning too fast is a miss when the settled heading shows the robot did not turn that far (a real spin that fast
     // has turned rateCap × rateS by the time it is seen): the robot comes back by the time it drove. Every other stop ends the run.
     async function straightPulse(sent,seconds,keep){const from=look(),at=now();
-      try{return await pulse([1,1,1,1],seconds,sent,keep?{trace:true}:{});}
-      catch(e){if(e.message!==SPUN||from===null)throw e;const ran=Math.min(seconds,now()-at);
-        await calm();const y=look(),turned=Math.abs(y-from);if(y===null||turned>=LIMITS.rateCap*LIMITS.rateS)throw e;
+      try{return await pulseOnce([1,1,1,1],seconds,sent,keep?{trace:true}:{});}
+      catch(e){if(e.message!==SPUN||from===null)throw e;const ran=Math.min(seconds,now()-at),kick=joltSince(at);
+        await calm();if(kick>LIMITS.jolt){log.push({kicked:Math.round(kick)});return {ran,jolt:kick,falseSpin:true};}
+        const y=look(),turned=Math.abs(y-from);if(y===null||turned>=LIMITS.rateCap*LIMITS.rateS)throw e;
         log.push({falseSpin:+turned.toFixed(1),ran:+ran.toFixed(2)});return {ran,falseSpin:true};}}
     // Each measured move begins half its length behind the middle, so it runs through it and needs half the room, and every way
     // back is sized by what the wheels counted, so no leftover adds up. A move that something stopped or bumped is a miss.
-    async function motion(d,comp,least){const powers=[...new Set(LIMITS.xyAbove.map(x=>+Math.min(LIMITS.maxPower,(finite(least)?least:LIMITS.climbFrom)+x).toFixed(2)))],out={forward:[],strafe:[],speeds:null,issue:''},per=o.inPerTick>0?o.inPerTick:NaN,inch=x=>finite(per)&&finite(x)?+(x*per).toFixed(1):NaN;
+    async function motion(d,comp,least,turners){const powers=[...new Set(LIMITS.xyAbove.map(x=>+Math.min(LIMITS.maxPower,(finite(least)?least:LIMITS.climbFrom)+x).toFixed(2)))],out={forward:[],strafe:[],speeds:null,issue:''},per=o.inPerTick>0?o.inPerTick:NaN,inch=x=>finite(per)&&finite(x)?+(x*per).toFixed(1):NaN;
       const counts=()=>encOf(link.values?.()||{}),home=counts();
       for(const [id,label,pat] of [['forward','Drive forward',d.forward],['strafe','Slide right',d.right]]){if(!pat)continue;const rows=[],each=[];
         // way: which way each wheel counts in this move; pace: ticks for each second at full power, both from the last measured one.
@@ -805,6 +807,8 @@
           const c0=counts(),r=await straightPulse(sent,LIMITS.xyS,true),gone=counts().map((c,j)=>c-c0[j]),m=o.tune.motionOf(r.trace,pat);
           if(gone.every(finite)&&r.ran>=.02){const mean=gone.reduce((sum,x)=>sum+Math.abs(x),0)/gone.length;if(mean>=LIMITS.encTicks){way=gone.map(Math.sign);pace=mean/(power*r.ran);}}
           hit=r.jolt>LIMITS.jolt||!!o.tune.ranInto?.(r.trace);if(hit)log.push({bumped:Math.round(r.jolt),move:id,power});
+          // Turned by it, the robot is turned back first, so the way back runs along the way it came.
+          if(hit)await trim(turners);
           if(!finite(m.speed)||hit)return false;
           rows[i]={power,speed:inch(m.speed),accel:inch(m.accel),ticks:Math.round(m.speed)};each[i]=m.each;return true;},{misses:powers.length});
         await goTo(0,powers[0],pace*powers[0]*LIMITS.xyS*.1);
@@ -1392,7 +1396,7 @@
         // The sample moves have just shown forward and sideways going the wrong way, and the speed runs drive those same two.
         const not=movesIssue&&'Torque did not run this check, because the sample moves did not go the way they were told. Fix those first, then run it again.';
         if(not)say(not);else if(driveCount<4)say(o.noEncoders?'This robot has no drive encoders, so Torque cannot measure its X and Y speed.':'Torque needs all four drive encoders for the X and Y encoder estimates.');
-        mot=not||driveCount<4?{forward:[],strafe:[],speeds:null,...(not?{issue:not}:{})}:await motion(d,comp,Math.min(...climbed.map(m=>m.breakaway)));
+        mot=not||driveCount<4?{forward:[],strafe:[],speeds:null,...(not?{issue:not}:{})}:await motion(d,comp,Math.min(...climbed.map(m=>m.breakaway)),turners2);
         comp=CT.compensation(health.motors,mot.speeds);if(!not)await trim(turners2);
         const short=mot.issue&&!CT.higher({id:'xy',run:{motion:mot}});
         await finish(not||driveCount<4?'unavailable':short?'incomplete':'completed',{motion:mot,...(short?{issue:not||`${mot.issue} Check the drive encoder cables and that no wheel slips or rubs, then run this check again.`}:{})});
