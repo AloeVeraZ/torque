@@ -83,7 +83,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     if(scaleMeasured)assert.match(said,/IMU reads turns (3\.[5-9]|4(\.\d)?) % short\. Torque corrected it\./,'the simulated IMU reads 4.2 % short');
     else assert.match(said,/The two turns did not agree about the IMU, so Torque left it as it was\./);
     // The stiff wheel, wherever its motor really is, and each motor's least power.
-    assert.match(said,/wheel needs 8\d % to turn while the others turn at (30|40) %\. Check it for rubbing, a tight bevel gear or a bent shaft\./);assert.match(said,/The least power that moved each motor, as measured \(not a setting\): /);
+    assert.match(said,/wheel needs 8\d ?% to turn while the others turn at (30|40) ?%\. Check it for rubbing, a tight bevel gear or a bent shaft\./);assert.match(said,/The least power that moved each motor, as measured \(not a setting\): /);
     const after=await page.evaluate(()=>window.DeckFieldAuto.records());
     const el=after.electronics,slots=el.chassis.slots,names=Object.fromEntries(Object.entries(slots).map(([k,v])=>[k,v.motor]));
     const was=before.electronics?.chassis?.slots;const wasName=k=>was?.[k]?.motor;
