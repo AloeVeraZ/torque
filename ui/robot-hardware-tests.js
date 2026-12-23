@@ -247,8 +247,10 @@
       if(!finite(angle)||angle<20||angle>90)throw Error('Enter an angle from 20° to 90°.');
       const previous=ctx.general;
       const measured=previous?.source==='control-hub'&&previous.hardware===auto().dependency(project,'drive')&&previous.evidence?.heading?.name===ch.imu&&previous.turnProfile;
-      // Before Run All saves its settings, the finished Turn tuning on its row: a stiff robot cannot end a turn on the default ones.
-      const profile=measured||ctx.turnTuned;
+      // Before Run All saves its settings, the finished Turn tuning on its row, if it was made with this same setup: a stiff robot
+      // cannot end a turn on the default ones.
+      const row=ctx.turnRow,tuned=row?.best&&!row.unsaved&&row.hardware===auto().dependency(project,'drive')&&tune().turnProfile(row);
+      const profile=measured||tuned;
       const gains=chassisCal().turnOf(profile?{turnTune:{standard:profile}}:{});
       const expected=links().setupUp(mount);
       if(up.axis!==expected.axis)throw Error('The measured rotation axis disagrees with the hub mounting in Setup → Mechanisms.');
@@ -549,7 +551,7 @@
       try{
         const reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
         const general=id==='relative-turn'||reference?host.verifiedGeneral?.():null;
-        const result=await diagnostic(id,{...live,debug,ch,project,reference,general,turnTuned:host.turnTuned?.(),wheels:wheelSetup(ch,host.reusableChecks?.().directions),roles:ch.encoderRoles||auto().encoderRoles(project),current,sameRobot,
+        const result=await diagnostic(id,{...live,debug,ch,project,reference,general,turnRow:host.turnRow?.(),wheels:wheelSetup(ch,host.reusableChecks?.().directions),roles:ch.encoderRoles||auto().encoderRoles(project),current,sameRobot,
           finished,stop,say,setStop},{angle,goal});
         if(!current())throw Error('Tuning stopped before the readings could be kept.');
         if(id==='imu-still')result.problem=reviewDiagnostic(id,result)?.issue||'';

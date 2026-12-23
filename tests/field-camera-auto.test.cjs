@@ -859,6 +859,7 @@ test('turn tuning with saved directions rides out a drop while the robot’s tar
   const {r,state}=await cutTurn('robot');
   assert.ok(r.ok,r.text);assert.deepEqual(tunings(state.sent),['tune-auto 0.75','tune-auto 0.85']);
   assert.equal(state.rows.rows.turn.state,'done');assert.equal('turnProgress' in state.rows.rows.turn.run,false,'a finished tuning has nothing to carry on');
+  assert.equal(state.rows.rows.turn.run.turn.hardware,'hw','the row says which setup it was made with');
   assert.equal(state.sent.includes('N\t'),true);assert.equal('dropped' in state.rows.rows.turn,false);
 });
 test('a request that failed over Wi-Fi is a drop like any other, so turn tuning carries on by itself',async()=>{

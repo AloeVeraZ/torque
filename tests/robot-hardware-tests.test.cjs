@@ -264,14 +264,16 @@ test('Relative turns that do not settle are made once more under a new id, and n
     if(settles<=2)assert.equal(r.problem,undefined);else assert.match(r.problem,/^Relative turns to a target missed at 25% twice\. Both target turns must settle\.$/);}
 });
 // A real mecanum (2026-12-22): Turn tuning had landed, and this check run alone turned by the default numbers and stood 2.6° and 4.3° short.
-test('Relative turns run alone go by the Turn tuning its row already holds, and by the default numbers only with none',async()=>{
-  for(const turnTuned of [null,require('../ui/chassis-tune.js').turnProfile({best:{power:1,slowFrom:85,brake:.00138},least:.144,tolerance:2})]){const listeners=new Set(),sent=[];
+test('Relative turns run alone go by the Turn tuning on its row, and by the default numbers with none, one of another setup or one not kept',async()=>{
+  const project={controller:'ftc',robot:C.robot({},'ftc'),calibration:{chassis:{}}},hardware=require('../ui/auto-calibration.js').dependency(project,'drive');
+  const row={best:{power:1,slowFrom:85,brake:.00138},least:.144,tolerance:2,hardware};
+  for(const [turnRow,own] of [[row,true],[undefined,false],[{...row,hardware:'other wheels'},false],[{...row,hardware:undefined},false],[{...row,unsaved:true},false]]){const listeners=new Set(),sent=[];
     const debug={listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);},values:()=>({}),send(line){sent.push(line.split('\t'));const id=+sent.at(-1)[2];
       setTimeout(()=>{for(const fn of [...listeners])fn({t:25,tt:{id,fin:1,result:JSON.stringify({tolerance:2,turns:[45,-45].map(x=>({target:x,peak:x,final:x,settled:true,seconds:1}))})}},{});},2);return true;}};
-    const r=await H.diagnostic('relative-turn',{debug,turnTuned,ch:{imu:'imu',mount:{hubLogo:'up',hubUsb:'forward'}},project:{controller:'ftc',robot:C.robot({},'ftc'),calibration:{chassis:{}}},up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'},
+    const r=await H.diagnostic('relative-turn',{debug,turnRow,ch:{imu:'imu',mount:{hubLogo:'up',hubUsb:'forward'}},project,up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'},
       wheels:['lf','rf','lb','rb'].map(name=>({name,sign:1})),current:()=>true,sameRobot:()=>true,stop(){},say(){}},{angle:45});
     // power, least power, where it slows: never over 45% here, whatever the tuning kept.
-    assert.deepEqual(sent[0].slice(4,7),turnTuned?['0.45','0.144','85']:['0.25','0.07','60']);assert.equal(r.profile,turnTuned?'measured':'default');}
+    assert.deepEqual(sent[0].slice(4,7),own?['0.45','0.144','85']:['0.25','0.07','60']);assert.equal(r.profile,own?'measured':'default');}
 });
 test('Relative turns that made one turn only are not made again: the robot was not at rest',async()=>{
   const listeners=new Set(),ids=[];

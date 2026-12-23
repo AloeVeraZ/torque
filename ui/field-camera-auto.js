@@ -1717,10 +1717,12 @@
       // A single Run measures its own row. A check it reran on the way never turns a saved pass into anything else.
       // A single Run keeps another check's saved pass over a skip, a Stop or a hold, never over a real failure it measured.
       const keepsPass=(id,state)=>!!options.focus&&id!==options.focus&&checkpoint?.rows[id]?.state==='done'&&['now','todo','skipped','stopped','blocked'].includes(state);
+      // A tuned turn says which setup it was made with: Relative turns goes by it only while that is the same.
+      const readingsOf=(id,run)=>{const r=HISTORY().readings(id,run);if(r.turn)r.turn.hardware=H().hardware?.();return r;};
       function saveRow(id,state,run={},issue='',mark=null){
         if(!imuOnly||!sameTarget()||!checkpoint||!H().saveProgress||keepsPass(id,state))return;
         const wheelPlan=id==='corners'&&run.wheelMap?H().wheelPlan?.(run.wheelMap):null;
-        const readings=HISTORY().readings(id,wheelPlan?{...run,appliedWheelPlan:wheelPlan}:run);
+        const readings=readingsOf(id,wheelPlan?{...run,appliedWheelPlan:wheelPlan}:run);
         mark=markOf(id,mark);
         checkpoint.at=new Date().toISOString();
         checkpoint.rows[id]={state,updatedAt:checkpoint.at,run:{...checkpoint.rows[id]?.run,...readings},...(issue?{issue}:{}),...(mark?{dropped:mark}:{}),
@@ -2170,7 +2172,7 @@
             // Results is written even when not run yet: the run started with it marked interrupted, and this run ended.
             if(carried(row.id)||row.state==='todo'&&row.id!=='results'||(!options.all||options.held||row.second)&&(row.derivedBlock||!measured)||keepsPass(row.id,row.state))continue;
             saved.push(row.id);
-            const readings=HISTORY().readings(row.id,result);
+            const readings=readingsOf(row.id,result);
             const recorded=checkpoint.rows[row.id]?.run||{};
             // Use the encoder roles and observations from the motor check itself. Later pod trials can change those readings.
             if(row.id==='wheels'&&recorded.evidence?.encoders)readings.evidence={...readings.evidence,encoders:recorded.evidence.encoders};

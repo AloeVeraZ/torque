@@ -974,7 +974,7 @@ public class BiobuzzRedAuto extends LinearOpMode {
         if(mode==Mode.HOLDING){double ahead=angle(desiredHeading-(p.heading+v.heading*config.turnLag)),left=Math.abs(ahead),off=Math.abs(headingError);boolean slow=Math.abs(v.heading)<Math.toRadians(10);
             if(holdThere){if(off>2*config.turnDone)holdThere=false;}else if(off<=config.turnDone&&slow)holdThere=true;
             if(holdThere||left<=config.turnDone*.5){turn=0;holdPush=0;}
-            else{if(Math.signum(ahead)!=holdWay){holdWay=Math.signum(ahead);holdPush=0;}holdPush=slow?Math.min(1.5*config.turnLeast,Math.max(holdPush,.5*config.turnLeast)+dt*2*config.turnLeast):Math.max(.5*config.turnLeast,holdPush-dt*3*config.turnLeast);
+            else{if(Math.signum(ahead)!=holdWay){holdWay=Math.signum(ahead);holdPush=0;}holdPush=slow?Math.min(3*config.turnLeast,Math.max(holdPush,.5*config.turnLeast)+dt*2*config.turnLeast):Math.max(.5*config.turnLeast,Math.min(holdPush,config.turnLeast)-dt*3*config.turnLeast);
                 turn=clamp(Math.copySign(Math.max(holdPush,config.turnTop*Math.min(1,left/Math.max(1e-6,config.turnSlow))),ahead)-config.turnBrake*v.heading,-config.turnTop,config.turnTop);}}
         // Overcome the motor deadband at a nearly stationary heading error. Without this,
         // a light/fast drivetrain can stop just outside the turn-settling tolerance.
