@@ -501,7 +501,7 @@ test('one guided hub turn runs the signed relative check when the tuned profile 
 // A hub whose automatic turn tuning runs `script(job, seconds since it started)` -> a tt frame ({state} | {fin, result} | null
 // for no frame at all), read on the fake clock's ticks. The 45° check answers at once.
 // progress: {base, resume, file(key, ids) -> the hub's file as Torque Debug sends it}: what a real robot's run gives turn tuning.
-function hubTuning(t,script,{relink=null,up=()=>true,check=null,progress=null}={}){
+function hubTuning(t,script,{relink=null,up=()=>true,check=null,progress=null,step=null}={}){
   const previous={links:global.DeckLinks,tests:global.DeckRobotHardwareTests};
   t.after(()=>{global.DeckLinks=previous.links;global.DeckRobotHardwareTests=previous.tests;});
   global.DeckLinks=require('../ui/sim-links.js');global.DeckRobotHardwareTests=require('../ui/robot-hardware-tests.js');
@@ -514,7 +514,7 @@ function hubTuning(t,script,{relink=null,up=()=>true,check=null,progress=null}={
     if(kind==='tune-auto'||kind==='keep-auto'){const f=line.split('\t');ids.push(+id);job={id:+id,from:tick,n:ids.length,keep:kind==='keep-auto',most:f.length%2?+f.at(-1):1};}
     else sub?.({tt:{id:+id,fin:1,result:JSON.stringify({tolerance:2,turns:check?check(+id):turns})}});return true;}};
   const emit=()=>{if(!job)return;const f=script(job,tick-job.from,done);if(!f)return;sub?.({tt:{id:job.id,...f}});if(f.fin)job=null;};
-  const env={link,listen:fn=>{sub=fn;return ()=>{sub=null;};},clock:{now:()=>tick,wait:async ms=>{tick+=ms/1000;emit();}},away:()=>false,said:[],verifyRelative:true,relink};
+  const env={link,listen:fn=>{sub=fn;return ()=>{sub=null;};},clock:{now:()=>tick,wait:async ms=>{tick+=ms/1000;emit();}},away:()=>false,said:[],verifyRelative:true,relink,step};
   env.say=s=>env.said.push(s);
   const kept=[],keyOf=()=>commands.find(c=>c.startsWith('N\t'))?.split('\t')[1]??progress.resume?.key;
   if(progress)env.progress={base:progress.base??['robot','hw'],resume:progress.resume??null,saved:()=>progress.file?.(keyOf(),ids),keep:j=>kept.push(structuredClone(j))};
@@ -1597,18 +1597,18 @@ test('Run All keeps the sample moves’ reason at their own row, runs the tests 
   assert.equal(r.phaseStates.hub,'incomplete','directions are not saved, so their row is not done');assert.match(r.phaseIssues.hub,/^Not saved, because the sample moves/);
   assert.equal(r.tests.find(x=>x.id==='power').problem,'The sample moves did not go the way they were told, so Torque does not drive this check. Fix those first, then run it again.');
 });
-test('the run’s notice names every check that stopped short, and each row says where it missed and what was kept',async()=>{
+test('a check that kept a lower power passed there and could be higher; the run’s notice names only the ones that kept nothing',async()=>{
   const turn='Turn tuning missed at 100% twice, so Torque kept 95%.',speed='Drive forward missed at 45% twice, so Torque kept 30%.',results={...passed,turn:'incomplete','encoder-speed':'incomplete'};
-  const some=await runAll({ok:true,checkResults:results,turn:{best:{power:.95,slowFrom:80,brake:.0015,worst:1,ok:true},issue:turn,relative:{turns:[{settled:true},{settled:true}]}},motion:{issue:speed,forward:[{power:.3}],strafe:[]}},['turn','xy']);
-  assert.equal(some.r.ok,false);assert.equal(some.r.text,turn+' '+speed);
+  const some=await runAll({ok:true,checkResults:passed,turn:{best:{power:.95,slowFrom:80,brake:.0015,worst:1,ok:true},issue:turn,relative:{turns:[{settled:true},{settled:true}]}},motion:{issue:speed,forward:[{power:.3}],strafe:[{power:.3}]}},['turn','xy']);
+  assert.equal(some.r.ok,true,some.r.text);assert.deepEqual(some.r.calls??some.calls,['imu-still','power'],'and the run goes on');
   // Words under the rows: where it missed and what was kept, and Results never says failed.
   const word=(html,id)=>new RegExp(`data-phase="${id}".*?<small>([^<]*)</small>`).exec(html)?.[1];
-  assert.equal(word(some.html,'turn'),'failed at 100%: the turns did not settle, kept 95%');assert.equal(word(some.html,'xy'),'failed at 45%: drive forward missed twice, kept 30%');
-  assert.equal(word(some.html,'results'),'no rating yet, because a check stopped early');
+  assert.equal(word(some.html,'turn'),'passed at 95%, could be higher');assert.equal(word(some.html,'xy'),'passed at 30%, could be higher');
   // A check's own notice says what happened once, and what to look at once, at the end.
-  for(const [shown,text] of [[some.detail[0],turn+' Check that the wheels turn freely and the floor does not let them slip, then run this check again.'],[some.detail[1],speed+' Check the drive encoder cables and that no wheel slips or rubs, then run this check again.']]){
+  for(const [shown,text,next] of [[some.detail[0],turn,'100%'],[some.detail[1],speed,'45%']]){assert.match(shown,new RegExp(`data-fca-higher="[a-z]+"[^>]*>Try ${next}<`));
     const view=shown.slice(shown.indexOf('data-fca-detail-view'));assert.ok(view.includes(text),view);assert.equal(view.split(text.split('.')[0]).length-1,1,'said once: '+text);}
   const none=await runAll({ok:true,checkResults:results,turn:{best:null,issue:'Turn tuning missed at 50% twice, and no power was kept.'},motion:{issue:speed,forward:[],strafe:[]}});
+  assert.equal(none.r.ok,false);assert.equal(word(none.html,'results'),'no rating yet, because a check stopped early');
   assert.equal(none.r.text,'Turn tuning missed at 50% twice, and no power was kept. '+speed,'a floor check held back did not stop short, so it is not listed');
   assert.equal(word(none.html,'turn'),'failed at 50%: the turns did not settle, kept nothing');
   assert.doesNotMatch(some.html+none.html,/<small>failed<\/small>/);
@@ -1622,6 +1622,45 @@ test('Run All goes on to the floor tests after a turn tuning that stopped short 
   assert.deepEqual((await go({best,issue})).calls,['imu-still'],'no 45° readings, so nothing shows the turns settle');
   assert.deepEqual((await go({best:null,issue:'none'})).calls,['imu-still']);
   assert.deepEqual((await go({best,relative:{turns:[{settled:true},{settled:false}]}})).calls,['imu-still']);
+});
+// One power more than the one turn tuning kept.
+const was75={best:{power:.75,slowFrom:70,brake:.002,worst:1.2,ok:true},least:.1,tolerance:2,repeats:3,rounds:[{power:.75,worst:1.2,ok:true}],issue:'Turn tuning missed at 80% twice, so Torque kept 75%.',relative:{turns:[{settled:true},{settled:true}]}};
+test('trying one power more turns only at that power: it is kept when it lands, and nothing is lost when it misses, drops twice or its 45° turns do not settle',async t=>{
+  const go=(script,o={})=>hubTuning(t,script,{...o,step:{power:.8,was:was75}});
+  const up=go(landsFrom(1)),landed=await up.run.done;
+  assert.deepEqual(tunings(up.commands),['keep-auto 0.8']);assert.equal(up.commands.some(c=>c.startsWith('N\t')),false,'it leaves the robot’s progress file alone');
+  assert.equal(landed.best.power,.8);assert.equal(landed.issue,'');assert.deepEqual(landed.rounds.map(r=>r.power),[.75,.8]);assert.equal(landed.relative.turns.length,2);
+  const miss=go(landsFrom(.75)),missed=await miss.run.done;
+  assert.deepEqual(tunings(miss.commands),['keep-auto 0.8'],'no lower power is turned');assert.equal(miss.commands.some(c=>/angles-auto/.test(c)),false);
+  assert.deepEqual(missed.best,was75.best);assert.equal(missed.issue,'Turn tuning missed at 80% twice, so Torque kept 75%.');assert.deepEqual(missed.rounds.map(r=>r.power),[.75,.8,.8]);assert.deepEqual(missed.relative,was75.relative);
+  const drops=go(()=>({fin:1,state:'ended'})),dropped=await drops.run.done;
+  assert.deepEqual(tunings(drops.commands),['keep-auto 0.8','keep-auto 0.8']);assert.deepEqual(dropped.best,was75.best);assert.equal(dropped.issue,'The connection to the robot dropped twice at 80%, so Torque kept 75%.');
+  const loose=await go(landsFrom(1),{check:()=>[{target:45,peak:60,final:58,settled:false,seconds:1},{target:-45,peak:-60,final:-58,settled:false,seconds:1}]}).run.done;
+  assert.deepEqual(loose.best,was75.best);assert.equal(loose.issue,'80% landed, but the 45° turns after it did not settle, so Torque kept 75%.');
+  const wrong=await go(()=>({fin:1,result:JSON.stringify({mode:'standard',least:.1,tolerance:2,kept:null,problem:'A turn went the wrong way.',issue:'',rounds:[]})})).run.done;
+  assert.deepEqual(wrong.best,was75.best);assert.equal(wrong.issue,'A turn went the wrong way, so Torque kept 75%.');
+});
+test('a higher turn power takes the place of the one Run All saved, for the same setup only',()=>{
+  const make=()=>({calibration:{chassis:{turnTune:{standard:{top:.75,at:'a'},checked:true},byGeneral:{source:'control-hub',hardware:'hw',turnProfile:{top:.75,at:'a'}}}}});
+  const turn={...was75,best:{...was75.best,power:.8}},p=make();
+  assert.equal(A.keepTurn(p,turn,'hw'),true);assert.equal(p.calibration.chassis.turnTune.standard.top,.8);assert.equal(p.calibration.chassis.byGeneral.turnProfile.top,.8);assert.equal(p.calibration.chassis.turnTune.checked,undefined);
+  const own=make();own.calibration.chassis.turnTune.standard={top:.6,at:'b'};assert.equal(A.keepTurn(own,turn,'hw'),true);assert.equal(own.calibration.chassis.turnTune.standard.top,.6,'one tuned another way stays');assert.equal(own.calibration.chassis.byGeneral.turnProfile.top,.8);
+  for(const change of [x=>{x.hardware='other';},x=>{x.source='simulation';},x=>{delete x.turnProfile;}]){const q=make();change(q.calibration.chassis.byGeneral);const before=structuredClone(q);assert.equal(A.keepTurn(q,turn,'hw'),false);assert.deepEqual(q,before);}
+});
+test('a higher try that gets no answer leaves Turn tuning passed as it was; one that lands is kept and saved',async()=>{
+  const imu=globalThis.DeckImuDriveCal;
+  try{for(const [name,turn,saves] of [['cut',null,0],['landed',{...was75,best:{...was75.best,power:.8},issue:''},1],['missed',was75,0]]){
+    const saved=[],{state,box}=droppingHost({keepTurn:x=>saved.push(x)});
+    const row={state:'done',updatedAt:'2026-12-22T00:00:00.000Z',run:{turn:{...was75,hardware:'hw'}}};state.rows={options:{},at:row.updatedAt,rows:{turn:row}};
+    globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>({stop(){},go:async()=>{o.phase('turn');
+      if(!turn)return {ok:false,text:'Stopped: the link dropped.',checks:o.checks};
+      await o.onCheckComplete('turn',{status:'completed',turn});return {ok:true,general:true,partial:true,checks:o.checks,checkResults:{turn:'completed'},turn,lines:[]};}})};
+    const pane=A.create({box,mode:'imu'});
+    try{pane.shown(true);const r=await pane.start({checks:['turn'],reused:{'motor-encoder':true,directions:true},withMissing:true,focus:'turn',single:true,step:.8});await done(pane);
+      assert.equal(saved.length,saves,name+' '+r.text);assert.equal(state.rows.rows.turn.state,'done',name);assert.equal(state.rows.rows.turn.run.turn.best.power,name==='landed'?.8:.75,name);
+      assert.match(box.innerHTML,new RegExp(`data-phase="turn" data-state="done".*?<small>passed at ${name==='landed'?80:75}%, could be higher<`),name);
+    }finally{pane.shown(false);A.host(null);}
+  }}finally{globalThis.DeckImuDriveCal=imu;}
 });
 test('Continue Run All makes turn tuning again when its result was not saved',async()=>{
   const imu=globalThis.DeckImuDriveCal;

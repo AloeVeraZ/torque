@@ -1360,8 +1360,9 @@
         // After sample moves that failed, what landed is only a reading: nothing of it is saved, so no words say it was kept.
         if(movesIssue&&turnRes){turnMissed=turnRes.issue?.replace(/,? so (?:Torque stopped there and |Torque tried lower powers and |Torque )?(?:kept \d+%|no power was kept|checked \d+% again and kept it)\.(?=$| \d+% had landed)/,'.')||'';
           turnRes={...turnRes,unsaved:true,issue:[turnMissed,turnRes.best?`${pct(turnRes.best.power)} landed.`:'No power landed.','Nothing is saved until the sample moves pass and Run All is pressed again.'].filter(Boolean).join(' ')};}
-        // A tuning that stopped short of 100% (issue: where, and what it kept) keeps its power, and the check says so: incomplete.
-        await finish(!movesIssue&&turnRes?.best&&!turnRes.issue&&(!turnRes.relative||turnRes.relative.turns.length===2&&turnRes.relative.turns.every(t=>t.settled))?'completed':'incomplete',{turn:turnRes,...(movesIssue?{issue:turnRes?.issue}:{})});
+        // A tuning that stopped short of 100% (issue: where, and what it kept) passed at the power it kept, once its 45° turns settled there.
+        const spun=turnRes?.relative?.turns,settled=spun?.length===2&&spun.every(t=>t.settled);
+        await finish(!movesIssue&&turnRes?.best&&(turnRes.issue?settled&&CT.higher({id:'turn',run:{turn:turnRes}}):!turnRes.relative||settled)?'completed':'incomplete',{turn:turnRes,...(movesIssue?{issue:turnRes?.issue}:{})});
       }
       // ---- 6. X and Y
       let mot=null;
@@ -1372,7 +1373,8 @@
         if(not)say(not);else if(driveCount<4)say(o.noEncoders?'This robot has no drive encoders, so Torque cannot measure its X and Y speed.':'Torque needs all four drive encoders for the X and Y encoder estimates.');
         mot=not||driveCount<4?{forward:[],strafe:[],speeds:null,...(not?{issue:not}:{})}:await motion(d,comp,Math.min(...climbed.map(m=>m.breakaway)));
         comp=CT.compensation(health.motors,mot.speeds);if(!not)await trim(turners2);
-        await finish(not||driveCount<4?'unavailable':mot.issue?'incomplete':'completed',{motion:mot,...(mot.issue?{issue:not||`${mot.issue} Check the drive encoder cables and that no wheel slips or rubs, then run this check again.`}:{})});
+        const short=mot.issue&&!CT.higher({id:'xy',run:{motion:mot}});
+        await finish(not||driveCount<4?'unavailable':short?'incomplete':'completed',{motion:mot,...(short?{issue:not||`${mot.issue} Check the drive encoder cables and that no wheel slips or rubs, then run this check again.`}:{})});
       }
       // The moves contradicted the measured directions: turn tuning keeps its own readings, and the directions are not kept.
       if(movesIssue){say('');const tuned=checks.includes('turn');return {ok:false,stopped:canceled(),faults:[],

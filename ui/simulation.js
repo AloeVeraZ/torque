@@ -540,7 +540,7 @@ public class MyAuto implements DeckAutonomous {
   if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><div class="notice warn cal-wait"><p></p></div><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Connect robot</button><button id="cal-gate-sim" class="secondary" type="button" hidden>Use simulated robot</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-robot-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
-    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div class="hardware-run-layout"><section class="cal-card cal-imucal cal-swerve" id="cal-swerve" aria-label="Chassis tuning" hidden></section><section class="swr-preview" data-swerve-preview aria-label="The modules from above" hidden></section><section class="cal-card cal-imucal" id="cal-imucal" aria-label="Chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-label="Chassis preview" hidden><div class="hardware-preview"><div class="hardware-mode"><h2 id="hardware-run-title">Wheel preview</h2><button type="button" class="secondary" data-run-expand aria-haspopup="dialog" hidden>Expand preview</button></div><div class="hardware-run-still" data-run-still hidden>${wheelDiagram}<span class="wheel-front-label" hidden>Front</span><div class="wheel-cad-host" aria-label="Robot CAD from above"></div></div></div><div class="hardware-run-text" data-run-text><ul class="hardware-run-wheels" data-run-wheels hidden>${['frontLeft','frontRight','backLeft','backRight'].map(key=>`<li data-wheel="${key}"></li>`).join('')}</ul><div class="hardware-run-found" data-run-found hidden></div></div><dialog class="hardware-run-expanded" aria-labelledby="expanded-motor-title"><div class="hardware-mode"><h2 id="expanded-motor-title">Motor and encoder response</h2><div class="button-row"><button type="button" class="secondary" data-run-collapse>Close preview</button><button type="button" class="primary" data-run-stop>Stop</button></div></div></dialog></section></div><div class="cal-card" data-chassis-reference hidden><section id="cal-hardware-tests" hidden></section><section id="cal-marked" hidden></section></div><section class="cal-card" data-hardware-settings hidden><h2>Settings used in simulation and autonomous</h2><div id="cal-auto-values"></div></section><p class="hint" data-hub-tuning-status role="status" hidden></p><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section><div id="cal-swerve-manual" class="cal-elec2 cal-mech2" hidden><aside class="sim-garage cal-elec-list" id="cal-swerve-rail" aria-label="Chassis steps, in order"></aside><div class="cal-mech-pane" id="cal-swerve-pane"></div></div><dialog id="cal-swerve-config" class="cal-swerve-config" aria-labelledby="cal-swerve-config-title"></dialog></div>
+    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div class="hardware-run-layout"><section class="cal-card cal-imucal cal-swerve" id="cal-swerve" aria-label="Chassis tuning" hidden></section><section class="swr-preview" data-swerve-preview aria-label="The modules from above" hidden></section><section class="cal-card cal-imucal" id="cal-imucal" aria-label="Chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-label="Chassis preview" hidden><div class="hardware-preview"><div class="hardware-mode"><h2 id="hardware-run-title">Wheel preview</h2><button type="button" class="secondary" data-run-expand aria-haspopup="dialog" hidden>Expand preview</button></div><div class="hardware-run-still" data-run-still hidden>${wheelDiagram}<span class="wheel-front-label" hidden>Front</span><div class="wheel-cad-host" aria-label="Robot CAD from above"></div></div></div><div class="hardware-run-text" data-run-text><ul class="hardware-run-wheels" data-run-wheels hidden>${['frontLeft','frontRight','backLeft','backRight'].map(key=>`<li data-wheel="${key}"></li>`).join('')}</ul><div class="hardware-run-found" data-run-found hidden></div></div><dialog class="hardware-run-expanded" aria-labelledby="expanded-motor-title"><div class="hardware-mode"><h2 id="expanded-motor-title">Motor and encoder response</h2><div class="button-row"><button type="button" class="secondary" data-run-collapse>Close preview</button><button type="button" class="primary" data-run-stop>Stop</button></div></div></dialog></section></div><div class="cal-card" data-chassis-reference hidden><section id="cal-hardware-tests" hidden></section><section id="cal-marked" hidden></section></div><p class="hint" data-hub-tuning-status role="status" hidden></p><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section><div id="cal-swerve-manual" class="cal-elec2 cal-mech2" hidden><aside class="sim-garage cal-elec-list" id="cal-swerve-rail" aria-label="Chassis steps, in order"></aside><div class="cal-mech-pane" id="cal-swerve-pane"></div></div><dialog id="cal-swerve-config" class="cal-swerve-config" aria-labelledby="cal-swerve-config-title"></dialog></div>
     <div id="cal-panel-fieldcam" role="tabpanel" data-cal-top-panel="fieldcam" aria-labelledby="cal-tab-fieldcam" hidden>${fieldNav}<div id="cal-field-content"><div id="cal-line-panel" class="cal-card"></div><div id="cal-fieldcam" class="fc-host"></div></div></div>
     <div id="cal-panel-calibrate" data-cal-top-panel="calibrate" hidden>
     <div id="cal-panel-electronics" role="tabpanel" aria-labelledby="cal-tab-imucal" data-cal-panel="electronics"><div id="cal-electronics"><div id="cal-links"></div></div></div>
@@ -3319,7 +3319,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     fieldCam?.syncTarget();
     if(calibrating&&calTop==='imucal'){
       syncHubTuning?.();
-      if(robotSection==='measurements'||!$('[data-hardware-settings]').hidden)refreshTests?.();
+      if(robotSection==='measurements'||!$('#cal-imucal').hidden&&hardwareHere())refreshTests?.();
     }
     const p=pipeline(),sample=sampleOn();sampleSync();for(const b of $$('.flow-steps [data-flow]')){if(b.id.startsWith('sim-setup-step-'))continue;const f=b.dataset.flow,locked=!sample&&(f==='configure'?!p.robot:['debug','electronics','tune','camera'].includes(f)?!p.config:false);if(b.hasAttribute('data-locked')!==locked)b.toggleAttribute('data-locked',locked);const why=locked?'Finish the step before this one first':'';if(b.title!==why)b.title=why;}
     if(!calRoot)return;
@@ -6419,7 +6419,9 @@ r.sensorPlace=sp;
     $('#expanded-motor-title').textContent=phase==='wheels'?'Motor and encoder response':title;
     if(expandRun.hidden&&runDialog.open)runDialog.close();
     if(panel.hidden){paintWheelCAD(false,{});return;}
-    motorPicture.hidden=false;
+    // Results is words from top to bottom: the picture belongs to the checks.
+    const words=!live&&!!panel.querySelector('[data-run-found] [data-fca-detail-view=results]');
+    motorPicture.hidden=words;$('.hardware-preview').hidden=words;
     panel.querySelector('[data-run-found]').hidden=!found;
     for(const li of wheelReadings.children){
       const key=li.dataset.wheel,wheel=grades[key];
@@ -6428,7 +6430,7 @@ r.sensorPlace=sp;
       const reading=Number.isFinite(wheel?.power)?`${wheel.grade==='testing'?'testing':'turned'} at ${Math.round(wheel.power*100)}\u00a0%`:gradeText[wheel?.grade]||'not checked yet';
       const text=RUN_WHEELS[key]+' · '+(wheel?.text||reading);if(li.textContent!==text)li.textContent=text;
     }
-    paintWheelCAD(true,grades,phase);
+    paintWheelCAD(!words,grades,phase);
   }
   $('[data-hardware-run-plan]').runView=runView;
   function calAutoShown(){
@@ -6443,7 +6445,6 @@ r.sensorPlace=sp;
     const perStep=swervePerStep(),swerveAuto=robot&&swerve&&(robotSection==='chassis'||robotSection==='measurements'&&!perStep),swerveManual=robot&&swerve&&robotSection==='measurements'&&perStep;placeChassis();
     $('#cal-swerve').hidden=!swerveAuto;$('[data-swerve-preview]').hidden=!swerveAuto;$('#cal-swerve-manual').hidden=!swerveManual;swerveRun?.shown(swerveAuto);if(swerveManual)swerveRail();
     $('[data-chassis-reference]').hidden=!measurements;
-    $('[data-hardware-settings]').hidden=!chassis||!has;
     for(const b of nav.querySelectorAll('[data-robot-section]'))b.setAttribute('aria-pressed',String(b.dataset.robotSection===(robotSection==='guided'?'measurements':robotSection)));
     $('#cal-hardware-tests').hidden=!measurements;$('#cal-imucal').hidden=!chassis;
     $('[data-hardware-run-plan]').hidden=!chassis;runPaint();
@@ -7089,7 +7090,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
           imu:heading&&window.DeckChassisOdometry.inConfiguration(p,heading,hub?'imu':'pinpoint')?heading:'',imuKind:pin?'pinpoint':'hub',
           driveEncoders:sim?undefined:names.some(n=>encoderNote(n)===false||encoderRoles[n]==='pod')?false:undefined,up,verifiedLeftAxis:up.from==='left'&&left.turned>0?up.axis:undefined,mount,accelMount,encoderRoles,hardware,headingForExport:K.hubHeading(ch)?'hub':K.pinHeading(ch)?'pinpoint':'other'};},
       inPerTick:()=>{const t=window.DeckChassisCal.chassisOf(autoTarget(),C).driveTicksPerIn;return t>0?1/t:NaN;},
-      records:autoRecords,
+      records:autoRecords,usedSettings:()=>usedSettings(),
+      keepTurn:turn=>{if(!window.DeckFieldAuto.keepTurn(project,turn,window.DeckAutoCalibration?.dependency(project,'drive')))return;autoSaved(false);void writeCheckpointFile(project);},
       away:()=>document.visibilityState==='hidden'||!(calibrating&&(calTop==='fieldcam'||calTop==='imucal'))});
     // Calibrate → General chassis tuning: the same pane, IMU only (ui/chassis-tune.js and ui/imu-drive-cal.js through DeckFieldAuto), on a page of its own with no camera.
     const imuBox=$('#cal-imucal');if(imuBox)imuCal=window.DeckFieldAuto.create({box:imuBox,field:{fieldSize:144},mode:'imu',managedRun:()=>hardwareHere(),needDebug:on=>{if(imuCalDebug===!!on)return;imuCalDebug=!!on;void debugAutoTick();}});
@@ -7113,7 +7115,10 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     // Recheck the four motors before moving them together, including after a cable change.
     findWheelsNow=()=>{if(calLease||!hardwareHere())return;
       toCalibrate('imucal');openChassisRun({checks:['imu-still','motor-encoder','wheel-map'],odometry:[],tests:[]});};
-    refreshTests=()=>{hardwareTests?.refresh();const summary=window.DeckSimFtc.usedCalibration?.(project)||[];
+    let settingsShown='';
+    refreshTests=()=>{hardwareTests?.refresh();const html=usedSettings();if(html!==settingsShown){settingsShown=html;imuCal?.refresh();}};
+    // The settings simulation and autonomous go by, as Results shows them at its end.
+    function usedSettings(){if(!hardwareHere())return '';const summary=window.DeckSimFtc.usedCalibration?.(project)||[];
       const A=window.DeckAutoCalibration,P=window.DeckPedroCalibration,tuning=P.measured(project.calibration?.chassis,A.dependency(project,'foresight'));
       const external='Pedro Quickstart starter',nativeTarget='OnBot Java and FTC TeamCode';
       if(tuning)for(const [label,units,keys] of P.stages)for(const [i,key] of keys.entries()){
@@ -7131,7 +7136,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       }
       const table=list=>'<table><thead><tr><th>Parameter</th><th>Measured value</th><th>Target</th></tr></thead><tbody>'+list.map(r=>`<tr><th scope="row">${calEsc(r.parameter)}</th><td>${calEsc(r.value)} ${calEsc(r.unit||'')}</td><td>${calEsc(r.target==='native'?nativeTarget:r.target==='simulation'?'Simulate · all paths':r.target)}</td></tr>`).join('')+'</tbody></table>';
       const rows=summary.length?table(summary):'<p>Using the defaults from Setup. Accepted measurements will appear here.</p>';
-      calHtml($('#cal-auto-values'),rows+'<h3>Which controller uses these values?</h3><p>Send to robot builds OnBot Java. Pedro settings go to the Quickstart export. Select the exported starter in your team’s Constants.java to use them.</p>');};
+      return '<section data-hardware-settings><h3>Settings used in simulation and autonomous</h3>'+rows+'<h4>Which controller uses these values?</h4><p>Send to robot builds OnBot Java. Pedro settings go to the Quickstart export. Select the exported starter in your team’s Constants.java to use them.</p></section>';}
     cameraLine=window.DeckCameraLinePanel?.create({box:$('#cal-line-panel'),nav:$('#cal-line-nav'),setup:$('#cal-fieldcam'),camera:fieldCam,
       host:{...hardwareHost,saveCameraVideo,store:()=>project.calibration??={},save,fieldKey:()=>fieldReferenceKey(fieldCam?.state().st,autoTarget()),
         isVisible:()=>calibrating&&calTop==='fieldcam'&&hardwareHere()&&!document.hidden,

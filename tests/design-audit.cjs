@@ -91,7 +91,7 @@ function probe(){
         await look('Chassis Testing stopped',page);
       }],
       ['Calibrate → Manual tuning → Chassis tuning',()=>openCalibrationSection(page,'measurements')],
-      ['Calibrate → Automatic tuning → Settings',async()=>{await openCalibrationSection(page,'chassis');await page.locator('[data-hardware-settings]').scrollIntoViewIfNeeded();}],
+      ['Calibrate → Automatic tuning → Settings',async()=>{await openCalibrationSection(page,'chassis');await click('#cal-imucal [data-fca-detail=results]');await page.locator('[data-hardware-settings]').scrollIntoViewIfNeeded();}],
       ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await openCalibrationSection(page,'electronics');}],['Calibrate → Mechanisms',()=>openCalibrationSection(page,'mechanisms')],['Calibrate → Camera',()=>openCalibrationSection(page,'camera')],
       // The first visit waits for Simulate to load its field and robot.
       ['Simulate → Field',async()=>{await go('simulation');if(!loaded){await page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});loaded=true;}await simTab('field');}],['Simulate → Path planning',()=>simTab('plan')],['Simulate → Run & review',()=>simTab('run')],

@@ -65,10 +65,14 @@ fs.mkdirSync(results,{recursive:true});
     assert.ok(all.includes('Drive forward missed at 45%. Checking 30% again first.'),all.join('\n'));
     assert.equal(await state('moves'),'done',await row('moves').getAttribute('title'));
     assert.equal(await state('turn'),'done',await row('turn').getAttribute('title'));
-    assert.equal(await state('xy'),'incomplete',await row('xy').getAttribute('title'));
-    assert.match(await row('xy').innerText(),/failed at 45%: drive forward missed twice, kept 30%/);
-    assert.match(await said(),/Drive forward missed at 45% twice, so Torque kept 30%\./);
-    await look([['xy',/^Drive forward missed at 45% twice, so Torque kept 30%\. Check the drive encoder cables and that no wheel slips or rubs, then run this check again\.$/]]);
+    assert.equal(await state('xy'),'done',await row('xy').getAttribute('title'));
+    assert.match(await row('xy').innerText(),/passed at 30%, could be higher/);
+    // The check says what it kept and offers the next power (pressed at the end).
+    const higher=page.locator('[data-run-found] [data-fca-higher="xy"]');
+    await row('xy').locator('[data-fca-detail]').click();await higher.waitFor();
+    assert.match(await page.locator('[data-run-found]').innerText(),/Drive forward missed at 45% twice, so Torque kept 30%\.[\s\S]*measured at 30% power\. It could go higher\./);
+    assert.equal(await higher.innerText(),'Try 45%');await page.screenshot({path:path.join(results,'xy-higher-1280x800.png'),animations:'disabled'});
+    await page.click('[data-run-found] [data-fca-detail-close]');
     // Results rates the robot and offers the report beside the list, with nothing pressed, and again once the page is loaded anew.
     await page.evaluate(()=>{window.print=()=>{window.printed=(window.printed||0)+1;};});
     const report=async when=>{
@@ -78,12 +82,17 @@ fs.mkdirSync(results,{recursive:true});
       await page.evaluate(()=>{window.printed=0;window.print=()=>{window.printed++;};document.querySelector('#wheel-sheet-print')?.remove();});
       await aside.locator('[data-fca="report"]').click();assert.equal(await page.evaluate(()=>window.printed),1,when);
       const paper=await page.locator('#wheel-sheet-print').textContent();
-      for(const words of ['simulated robot','Wheels','Back right','Driving straight','Speed','Turning','failed at 45%: drive forward missed twice, kept 30%'])assert.ok(paper.includes(words),`${when}: ${words}\n${paper}`);
+      for(const words of ['simulated robot','Wheels','Back right','Driving straight','Speed','Turning','passed at 30%, could be higher'])assert.ok(paper.includes(words),`${when}: ${words}\n${paper}`);
       assert.doesNotMatch(paper,/NaN|undefined|null/);};
     await report('after the run');await page.screenshot({path:path.join(results,'results-1280x800.png'),animations:'disabled'});
     const pdf=await page.pdf({path:path.join(results,'report.pdf'),format:'Letter'});assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,1,'the report is one page');
     await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'nothing scrolls sideways on a phone');
     await page.screenshot({path:path.join(results,'results-390x844.png'),animations:'disabled'});await page.setViewportSize({width:1280,height:800});
+    // Try 45% runs that check again; with nothing in its way it lands, and there is nothing higher to offer.
+    await page.evaluate(()=>{window.miss='';});await row('xy').locator('[data-fca-detail]').click();await higher.click();
+    await page.locator('#cal-imucal [data-fca=stop]').waitFor();await page.locator('#cal-imucal [data-fca=stop]').waitFor({state:'detached',timeout:180000});
+    assert.match(await row('xy').innerText(),/\bpassed\b(?! at)/);assert.equal(await state('turn'),'done');assert.equal(await higher.count(),0);
+    assert.match(await row('results').innerText(),/\d+ out of 100/,'the rating saved with the settings stays');
     assert.deepEqual(errors,[]);
     console.log('PASS: a check that misses twice names where it stopped, and the checks after it run.');
   }catch(error){

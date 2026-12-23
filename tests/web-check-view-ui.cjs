@@ -172,7 +172,7 @@ async function clear(page,name,at){
     // A check that did not finish can be opened while another runs: its words do not pass behind the picture either.
     await page.setViewportSize({width:360,height:540});await wait(200);// the least room, where these words reach the picture's place
     await page.click('#cal-imucal [data-fca-rerun=wheels]');await page.locator('#cal-imucal [data-fca="stop"]').waitFor();
-    await page.locator('#cal-imucal [data-fca-detail]').last().click();await page.locator('[data-run-found] [data-fca-issue]').waitFor();
+    await page.locator('#cal-imucal [data-fca-detail]:not([data-fca-detail=results])').last().click();await page.locator('[data-run-found] [data-fca-issue]').waitFor();
     for(const part of [.6,.7,.8,.9,1]){await page.evaluate(part=>scrollTo(0,part*(document.documentElement.scrollHeight-innerHeight)),part);await wait(60);
       assert.deepEqual((await page.evaluate(covered,mecanum)).under,[],`a live run, scrolled ${part}: no words under the picture`);}
     assert.equal(await page.locator('#cal-imucal [data-fca="stop"]').count(),1,'the run was still live');

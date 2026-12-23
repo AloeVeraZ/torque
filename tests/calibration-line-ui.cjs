@@ -29,9 +29,9 @@ const noGL=process.env.DECK_TEST_NO_WEBGL==='1';
     const phaseRows=chassisPane.locator('[data-fca-phases] li[data-phase]'),rowRun=id=>chassisPane.locator(`[data-fca-rerun="${id}"]`);
     const phases=()=>phaseRows.evaluateAll(xs=>xs.map(x=>x.dataset.phase));
     const states=()=>phaseRows.evaluateAll(xs=>Object.fromEntries(xs.map(x=>[x.dataset.phase,x.dataset.state])));
-    const ROWS=['checks','wheels','corners','hub','moves','turn','xy','odometry','results'];
+    const ROWS=['checks','wheels','corners','hub','moves','turn','xy','results','odometry'];
     const LABELS=['IMU at rest','Motor and encoder response','Which motor is on each wheel','Drive directions and IMU orientation',
-      'Forward, reverse, and sideways motion','Turn tuning','Drive encoder speed and balance','goBILDA Pinpoint · heading and travel','Results'];
+      'Forward, reverse, and sideways motion','Turn tuning','Drive encoder speed and balance','Results','goBILDA Pinpoint · heading and travel'];
     const saved=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration||{});
     // Waits for the run started after `before` saved runs to finish, and gives what it saved.
     const finished=async before=>{
@@ -53,7 +53,7 @@ const noGL=process.env.DECK_TEST_NO_WEBGL==='1';
     assert.match(await chassisPane.locator('[data-fca-problem]').first().textContent(),/Connect/,'and says why');
     // Offline, each check can still be practised on the simulated robot; Results has no Run of its own.
     assert.deepEqual(await chassisPane.locator('[data-fca-rerun]').evaluateAll(xs=>xs.map(x=>[x.dataset.fcaRerun,x.textContent,x.disabled])),
-      ROWS.slice(0,-1).map(id=>[id,'Run in simulation',false]));
+      ROWS.filter(id=>id!=='results').map(id=>[id,'Run in simulation',false]));
     assert.deepEqual(await p.locator('[data-robot-section]').evaluateAll(xs=>xs.map(x=>[x.dataset.robotSection,x.textContent])),[['chassis','Chassis tuning'],['measurements','Chassis tuning'],['mechanisms','Mechanisms'],['camera','Onboard camera']],'Automatic tuning: Chassis tuning; Manual tuning: Chassis tuning, Mechanisms, Onboard camera; no Electronics');
     const heading=chassisPane.locator('[data-phase=odometry]');
     assert.match(await heading.innerText(),/Pinpoint/);
@@ -64,7 +64,9 @@ const noGL=process.env.DECK_TEST_NO_WEBGL==='1';
     assert.equal(await p.locator('[data-hardware-all],[data-hardware-select],[data-robot-section=advanced],[data-robot-section=individual]').count(),0);
     assert.ok(await p.locator('[data-hardware-sensors-run]').isDisabled());
     if(process.env.DECK_SHOTS)await p.screenshot({path:path.join(process.env.DECK_SHOTS,'manual.png')});
-    await p.click('[data-robot-section=chassis]');assert.equal(await p.locator('[data-hardware-settings] summary').count(),0);
+    await p.click('[data-robot-section=chassis]');
+    // Results opens before any run too: it says which settings simulation and autonomous go by, and nothing stands below the two columns.
+    await p.locator('#cal-imucal [data-fca-detail=results]').click();
 
     await p.getByRole('heading',{name:'Which controller uses these values?',exact:true}).waitFor();
     assert.ok(await p.locator('#cal-hardware-tests').isHidden());

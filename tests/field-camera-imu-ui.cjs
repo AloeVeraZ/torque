@@ -160,7 +160,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(!!after.chassis.moves.right,rec.evidence.translation.sources.left==='accelerometer');
     const left=(el.left||[]).find(x=>x.by==='General chassis tuning');assert.ok(left,'the IMU’s left turn is kept');assert.equal(left.sign,-1);assert.equal(left.axis,'Z');
     if(shots)await page.screenshot({path:path.join(shots,'general-chassis-tuning-results.png'),fullPage:true});
-    // Each finished check, selected, shows what it measured in place of What Torque found; Back, or the same check again, goes back.
+    // Each finished check, selected, shows what it measured in place of Results; Back to Results, or the same check again, goes back.
     const F=P+'[data-run-found] ',look=async id=>{await page.click(P+`[data-fca-detail=${id}]`);const v=F+`[data-fca-detail-view=${id}]`;await page.waitForSelector(v);
       assert.equal(await page.getAttribute(P+`[data-fca-detail=${id}]`,'aria-pressed'),'true');assert.equal(await page.locator(F+'[data-fca-results]').count(),0,'in place of What Torque found');
       return page.textContent(v);};
@@ -173,11 +173,14 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.setViewportSize({width:1280,height:800});
     assert.match(await look('hub'),/Clockwise.*Counter-clockwise/);assert.match(await look('moves'),/Drive forward/);
     assert.match(await look('turn'),/\(kept\)/);assert.match(await look('xy'),/in\/s/);
-    assert.match(await look('results'),new RegExp(`${health} out of 100`));
-    await page.click(F+'[data-fca-detail-close]');await page.waitForSelector(F+'[data-fca-results]');
+    assert.equal(await page.textContent(F+'[data-fca-detail-close]'),'Back to Results');
+    await page.click(F+'[data-fca-detail-close]');await page.waitForSelector(F+'[data-fca-detail-view=results]');
+    // Results, top to bottom: the rating, the report, what the run found, the settings. It has no picture and nothing to close.
+    assert.match(await page.textContent(F),new RegExp(`${health} out of 100[\\s\\S]*Print the report[\\s\\S]*What this run found[\\s\\S]*Settings used in simulation and autonomous`));
+    assert.equal(await page.locator(F+'[data-fca-detail-close]').count(),0);assert.equal(await page.locator('.hardware-preview').isVisible(),false);
     assert.equal(await page.locator(P+'[data-fca-detail][aria-pressed=true]').count(),0);
-    assert.equal(await page.evaluate(()=>document.activeElement.dataset.fcaDetail),'results','closing a reading returns keyboard focus to its check');
-    await look('checks');await page.click(P+'[data-fca-detail=checks]');await page.waitForSelector(F+'[data-fca-results]');
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.fcaDetail),'xy','closing a reading returns keyboard focus to its check');
+    await look('checks');await page.click(P+'[data-fca-detail=checks]');await page.waitForSelector(F+'[data-fca-detail-view=results]');
     // Undo puts everything back.
     await page.click(P+'[data-fca=undo]');await page.waitForSelector(P+'[data-fca-said]');
     const undone=await page.evaluate(()=>window.DeckFieldAuto.records());assert.deepEqual(undone.electronics,before.electronics,'Undo puts Electronics back');assert.deepEqual(undone.chassis,before.chassis,'and Mechanisms');
@@ -228,11 +231,13 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const finder=await run(),foundWheels=await pane();
     assert.equal(await page.locator(P+'[data-fca-results]').count(),1,'it finished: '+foundWheels);
     assert.deepEqual(finder.answers,[]);
+    // The wheels are in their own check, not on Results.
+    assert.equal(await page.locator(F+'[data-fca-wheels]').count(),0);await look('corners');
     const card=await page.$$eval(F+'[data-fca-wheels] tbody tr',r=>r.map(x=>[...x.children].map(c=>c.textContent)));
     assert.deepEqual(card.map(r=>r.slice(0,2)),[['Front left',guess.backRight],['Front right',guess.frontRight],['Back left',guess.backLeft],['Back right',guess.frontLeft]],JSON.stringify(card));
     assert.equal(await page.locator(F+'[data-fca=wheel-print]').count(),1);assert.equal(await page.locator(F+'[data-fca=wheel-names]').count(),0,'no configuration on the simulated robot');
     assert.deepEqual(await page.$$eval(P+'[data-fca-detail]',b=>b.map(x=>x.dataset.fcaDetail)),phasesExpected.filter(id=>id!=='odometry'),'the odometry part has not run');
-    const pulses=await look('corners');assert.match(pulses,/compared 16 motor patterns/);assert.doesNotMatch(pulses,/\(across\)/);
+    const pulses=await page.textContent(F+'[data-fca-detail-view=corners]');assert.match(pulses,/compared 16 motor patterns/);assert.doesNotMatch(pulses,/\(across\)/);
     assert.equal(await page.locator('[data-run-still].reviewing [data-grade=stiff]').count(),2,'two measured corners differ from Setup');
     assert.equal(await page.locator('[data-run-still].reviewing [data-grade=free]').count(),2);
     assert.match(pulses,/Setup expected/);assert.match(pulses,/Direction checks/);assert.match(pulses,/The IMU measured a turn to the left/);

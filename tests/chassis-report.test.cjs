@@ -31,6 +31,18 @@ test('a missed row says where, why and what was kept',()=>{
   assert.equal(w('checks',{},'The IMU drifts 2.5° a second. Keep it still.'),'failed: the IMU drifts 2.5° a second');
   assert.equal(w('hub',{},'Not saved, because the sample moves missed. Fix those.'),'not saved, because the sample moves missed');
 });
+test('a check that kept a power below the most there is passed there, and says what to try next',()=>{
+  const h=(id,run)=>CT.higher({id,run});
+  assert.deepEqual(h('turn',{turn:kept}),{kept:.8,next:.85});assert.equal(CT.higherWords(h('turn',{turn:kept})),'passed at 80%, could be higher');
+  assert.deepEqual(h('turn',{turn:{best:{power:.95},issue:'x'}}),{kept:.95,next:1});
+  assert.equal(h('turn',{turn:{best:{power:1},repeats:3}}),null,'100% is the most there is');
+  assert.equal(h('turn',{turn:missed}),null);assert.equal(h('turn',{turn:{...kept,unsaved:true}}),null);
+  assert.equal(h('turn',{turn:{best:{power:.75},repeats:1}}),null,'the simulated robot tunes at one power');
+  const mo=(issue,forward=[{power:.3}],strafe=[{power:.3},{power:.45}])=>h('xy',{motion:{issue,forward,strafe}});
+  assert.deepEqual(mo('Drive forward missed at 45% twice, so Torque kept 30%.'),{kept:.3,next:.45});
+  assert.equal(mo('Drive forward missed at 30% twice, so Torque kept 45%.',[{power:.45}]),null,'the lower speed is the one that missed');
+  assert.equal(mo('Drive forward missed at 45% twice, so no power was kept.',[]),null);assert.equal(mo(undefined),null);
+});
 test('the report describes the robot after a full pass, a miss that kept a power and one that kept none, before and after a reload',()=>{
   for(const back of [x=>x,reload]){
     const none=CT.reportHtml(back(rows(missed)),{robot:'Test <bot>',date:'22 December 2026'});

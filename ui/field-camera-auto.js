@@ -87,7 +87,8 @@
   const INTERRUPTED='This check was interrupted before Torque saved a result.';
   // progress (a real robot's run): {base: what tells this setup apart, resume: the turnProgress a cut tuning left in its row,
   // saved(): the hub's progress file as Torque Debug sent it on connecting, keep(j): save it with the row}.
-  function tuneOnHub({link,listen,clock,away,say,verifyRelative,relink,progress},candidate,ch){
+  // step: {power, was}: only that power is tried, for a tuning that passed below it (was). A miss keeps `was` as it is.
+  function tuneOnHub({link,listen,clock,away,say,verifyRelative,relink,progress,step},candidate,ch){
     const pin=ch.imuKind==='pinpoint',up=ch.up||{axis:'Z',sign:1};
     // The hub as the turns found it sitting: the axis the robot turned about, pointing up the way a left turn counts positive.
     // Setup's facing (and any tilt it keeps) only where it says the same.
@@ -156,6 +157,8 @@
       // slow to measure: a miss. -> the lower power's run, or null when there is nothing lower to try.
       const powerMiss=r=>/^(Pick a lower turn power|Allow a few more degrees)/.test(r.problem),notPower=r=>!r.rounds.length&&!powerMiss(r)||/wrong way/.test(r.problem);
       const tried=[...(wasDown?.rounds||[])];let result=null;
+      // One power more that did not work out: what the tuning kept before it stands.
+      const keepWas=why=>({...step.was,rounds:tried.length?tried:step.was.rounds,issue:`${why.replace(/\.$/,'')}, so Torque kept ${pct(step.was.best.power)}.`});
       const tryLower=(jobId,down,before)=>tune(jobId,{most:down.at,down:{...down,rounds:tried.map(({power,worst,ok})=>({power,worst,ok}))},label:`Turn tuning. ${pct(before)} missed, so Torque is trying ${pct(down.at)}`});
       const below=power=>level(Math.round((power-.05)*100)/100);
       // The connection dropped at a lower power: that power once more, and a second drop there is a miss, as in the climb.
@@ -178,7 +181,8 @@
         return tryLower(jobId,down,before);};
       try{
         // The hub's file can still hold the miss from before the lower power the row names: that one is tried, not passed over.
-        if(typeof was.result==='string'&&!(wasDown&&was.id!==resume.tt?.id)){job={down:wasDown,most:wasDown?.at??(dropped?keptPower:landed)};run=use(was.result);}
+        if(step)run=await tune(id,{most:step.power,keep:true,label:`Turn tuning. Trying ${pct(step.power)}`});
+        else if(typeof was.result==='string'&&!(wasDown&&was.id!==resume.tt?.id)){job={down:wasDown,most:wasDown?.at??(dropped?keptPower:landed)};run=use(was.result);}
         else if(wasDown)run=await droppedLower(id,wasDown);
         else if(dropped&&was.at===keptPower&&cutAgain()>=2)run=await droppedLower(id,droppedAt(keptPower,keptPower,keptPower));
         else if(dropped){say(`Turn tuning. The connection to the robot dropped while Torque was checking ${pct(keptPower)} again, so Torque is checking it once more.`);
@@ -192,12 +196,17 @@
         // Tuned again, under a new id each time so nothing of an earlier job is read: a Wi-Fi stall ended it on the hub (lost), or
         // ended Torque Debug itself and it came back on the same robot (relink). It turns in place.
         for(let n=1,links=0;;n++){
-          if(run.problem&&!run.interrupted)return run;
+          if(run.problem&&!run.interrupted)return step?keepWas(run.problem):run;
+          if(step&&!run.interrupted){result=proto.turnResultOf(run.raw);break;}
           if(!run.interrupted){const next=await lower(id+2*n);if(!next)break;run=next;continue;}
           if(++links>RELINKS||stopped||away())break;
           const hubEnded=run.lost&&current(),back=!hubEnded&&(run.quiet||!current())?await relink?.wait():false;
           // A drop is a miss at the power it was trying (the hub says which, and the highest that landed): Torque starts again from
           // the one that landed, checking it again before the dropped one once more. A second drop at that power keeps the one below.
+          if(step&&(hubEnded||back===true)){
+            if(drop(step.power)<2){say(`Turn tuning. The connection to the robot dropped, so Torque is trying ${pct(step.power)} once more.`);run=await tune(id+2*n,{most:step.power,keep:true});}
+            else run={raw:JSON.stringify({kept:null,issue:`The connection to the robot dropped twice at ${pct(step.power)}, so no power was kept.`,rounds:[]})};
+            continue;}
           if(hubEnded||back===true){let {at,kept}=run.walk||{};
             // Back on a new connection, the hub's own file knows more than the last frame heard.
             const file=back===true&&progress&&onHub();
@@ -222,6 +231,8 @@
       finally{relink?.arm(false);}
       if(run.interrupted)return run;
       if(!result)return interrupted('the turn did not return usable readings.');
+      if(step){tried.push(...step.was.rounds,...result.rounds);
+        if(!result.best)return keepWas(result.issue.replace(/,? (?:so|and) .*$/,'')||(notPower(result)&&result.problem)||`Turn tuning missed at ${pct(step.power)} twice`);}
       if(job.down){const {why,had}=job.down,other=!result.best&&notPower(result)&&result.problem;
         result.issue=(other?`${why}, so Torque tried ${pct(job.down.at)}.`:result.best?`${why}, so Torque tried lower powers and kept ${pct(result.best.power)}.`:`${why}. No lower power landed either, down to ${pct(job.down.at)}, so no power was kept.`)+
         (had?` ${pct(had)} had landed before the connection dropped.`:'')+(other?' '+other:'');}
@@ -244,6 +255,7 @@
         if(verify.interrupted)return verify;
         const short=relative.turns.length<2?'The 45° check of Turn tuning made one turn that did not come to rest, so Torque did not turn the robot back.':
           walk.issue>=0?`${walk.words('The 45° check of Turn tuning')} The turns did not settle.`:'';
+        if(step&&short)return keepWas(`${pct(step.power)} landed, but the 45° turns after it did not settle`);
         return {...result,relative:{...relative,profile:'measured',...(short?{problem:short}:{})}};}
       catch{return interrupted('the relative turn did not return usable readings.');}
     })();
@@ -805,7 +817,7 @@
     // simulated robot, the turn tuning (a real robot's is kept by IMU tuning itself, as it ran).
     const turnProfile=r.general&&r.turn?.best?TUNE().turnProfile(r.turn,{at,by}):null;
     if(r.general){if(r.comp)ch.comp={...r.comp,at,by};if(r.motion?.forward?.length||r.motion?.strafe?.length)ch.motion={...r.motion,at,by};if(r.health)ch.health={score:r.health.score,grade:r.health.grade,reasons:r.health.reasons,at,by};
-      if(turnProfile&&(!r.headingForExport||r.imuKind===r.headingForExport)){ch.turnTune={...(ch.turnTune||{}),standard:turnProfile,v2:true};for(const k of ['use','aggressive','checked','lastCheck','lastTest','testChecked','leftChanged','turnedRight','backwards'])delete ch.turnTune[k];}}
+      if(turnProfile&&(!r.headingForExport||r.imuKind===r.headingForExport))setTurn(ch,turnProfile);}
     // General chassis tuning found the Control Hub sitting otherwise than Setup had it (TUNE().hubCheck): Setup → Mechanisms
     // takes the facing the turns found, and the CAD's tilt, which no longer fits, goes.
     const facing=r.general&&r.imuKind!=='pinpoint'&&r.imuKind!=='module'?r.hub?.facing:null;
@@ -822,6 +834,12 @@
         const left=K.leftSync(project,C);if(left&&left.reversed!==undefined)use.setImuReversed(left.reversed);}}
     if(r.general){const source=sim?'simulation':r.imuKind==='module'?'motionmodule':'control-hub';
       ch.byGeneral={at,source,...(r.odometry?.ok&&r.odometry.tracking?{tracking:r.odometry.tracking}:{}),hardware:use.hardware?.(project)??r.hardware,evidence:{...r.evidence,heading:{...r.evidence?.heading,name:r.imuName,kind:r.imuKind}},...(turnProfile?{turnProfile}:{})};}}
+  function setTurn(ch,profile){ch.turnTune={...(ch.turnTune||{}),standard:profile,v2:true};for(const k of ['use','aggressive','checked','lastCheck','lastTest','testChecked','leftChanged','turnedRight','backwards'])delete ch.turnTune[k];}
+  // A higher turn power landed after Run All saved its settings for this same setup: it takes the saved one's place. -> whether it did
+  function keepTurn(project,turn,hardware){const ch=project.calibration?.chassis,saved=ch?.byGeneral;
+    if(!saved?.turnProfile||saved.source!=='control-hub'||saved.hardware!==hardware)return false;
+    // A turn tuned another way since (by hand, or with the Pinpoint) stays the one the code turns by.
+    const own=ch.turnTune?.standard?.at===saved.turnProfile.at;saved.turnProfile=TUNE().turnProfile(turn);if(own)setTurn(ch,saved.turnProfile);return true;}
   // The drive motors renamed on the robot by the wheel finder's configuration (DeckWheelMap.plan: rows, each wheel's motor now and
   // the name it gets; renames {name: newName}): Electronics' wheel picks and ways round come from the finder itself, and what
   // was measured on a motor by its name (its climb, its compensation, its encoder) follows that motor to its new name.
@@ -1005,13 +1023,15 @@
         if(carried(x.id))return {id:x.id,label,state:'todo',...checkpoint?.rows[x.id]};
         if(restored||!inRun(x))return {id:x.id,label,state:'todo',...kept[x.id]};
         // A single Run shows its own row's result; a check it reran on the way keeps its saved pass.
+        // Trying one power more that gave no answer leaves its row as it was too.
+        if(lastOptions.step&&x.id===lastOptions.focus&&!running&&!result?.turn&&checkpoint?.rows[x.id])return {id:x.id,label,...checkpoint.rows[x.id]};
         if(lastOptions.focus&&x.id!==lastOptions.focus&&x.id!=='results'&&checkpoint?.rows[x.id]?.state==='done'&&!(running&&x.id===phaseNow))return {id:x.id,label,...checkpoint.rows[x.id]};
         if(running&&checkpoint?.rows[x.id]&&(phasesDone.includes(x.id)||x.test&&testStates[x.test])&&x.id!==phaseNow)
           return {id:x.id,label,...checkpoint.rows[x.id]};
         const now=x.id===phaseNow,seen=x.id==='odometry'?!!result?.odometry?.ok:x.id==='results'&&(lastOptions.odometry?.length||lastOptions.tests?.length)?!!result?.ok:phasesDone.includes(x.id);
         const missingXY=!!result?.evidence&&Object.values(result.evidence.encoders||{}).filter(e=>e.role==='drive'&&e.status==='observed').length<4;
         const skipped=x.id==='xy'&&phasesDone.includes('xy')&&missingXY;
-        const incomplete=x.id==='turn'&&result?.ok&&(!result.turn?.best||!!result.turn.issue||result.turn.relative?.turns.some(t=>!t.settled));
+        const incomplete=x.id==='turn'&&result?.ok&&(!result.turn?.best||!!result.turn.issue&&!TUNE().higher({id:'turn',run:result})||result.turn.relative?.turns.some(t=>!t.settled));
         const checkState=result?.checkResults?.[FOR_PHASE[x.id]];
         const reported=HISTORY().states[checkState];
         const state=result?.phaseStates?.[x.id]||(x.test?testStates[x.test]:reported)||(
@@ -1081,8 +1101,10 @@
       // Results describes the robot; an older file's may still say it failed.
       if(end?.state==='failed')end.state='incomplete';
       return rows;}
+    // The robot's rating: this run's, else the one saved with its settings (a check run by itself rates nothing).
+    const ratingOf=row=>row?.run?.health||(row?.state==='done'&&accepted()?H().savedChassis?.()?.health:null)||null;
     // Results' words: canceled, not saved or not run as they are, else the robot's rating, else what kept it from one.
-    const resultWords=(x,plain)=>x.state==='todo'?x.issue||plain:x.state!=='incomplete'&&x.state!=='done'?plain:TUNE().healthWords(x.run?.health)||(x.state==='done'?plain:'no rating yet, because a check stopped early');
+    const resultWords=(x,plain)=>x.state==='todo'?x.issue||plain:x.state!=='incomplete'&&x.state!=='done'?plain:TUNE().healthWords(ratingOf(x))||(x.state==='done'?plain:'no rating yet, because a check stopped early');
     // runs: each part's own button ({all, odometry}), drawn under its heading while nothing runs.
     function phaseList(said=[],runs={}){const rows=phaseRows(),readiness=H().checkReadiness?.()||{},unavailable=checks()[0]||choice().refuse;
       const blocked=!running&&H().diagnostics?.()?.blocked;
@@ -1090,7 +1112,7 @@
       // (said: the reasons above Run All); each button keeps its own title.
       let why='';
       const item=(x,i)=>{
-        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):['failed','incomplete'].includes(x.state)?TUNE().missWords(x):plain,offline=!!choice().refuse&&!!H().simulateCheck,
+        const [mark,plain]=MARK[x.state]||[String(i+1),x.state==='now'?'running':'not run yet'],word=x.id==='results'?resultWords(x,plain):['failed','incomplete'].includes(x.state)?TUNE().missWords(x):x.state==='done'&&TUNE().higher(x)?TUNE().higherWords(TUNE().higher(x)):plain,offline=!!choice().refuse&&!!H().simulateCheck,
           saved=offline&&HISTORY().recheck(x.id,x),needsRobot=x.id!=='results'&&offline&&!saved&&(x.id.startsWith('test:')||H().canSimulateCheck?.()===false),
           verb=offline?(saved?'Recheck saved readings':'Run in simulation'):['todo','blocked'].includes(x.state)?'Run':'Run again';
         const reason=offline||running?'':unavailable||(['checks','devices','test:imu-still','test:imu-orientation'].includes(x.id)?readiness.hub:readiness.motion)||
@@ -1099,7 +1121,7 @@
         const own=x.id.startsWith('test:')&&!!blocked?.[x.id.slice(5)]&&reason===blocked[x.id.slice(5)];
         if(!why&&!running&&x.id!=='results'&&!own)why=needsRobot?'Reconnect the robot to measure the checks below that need it.':reason;
         const again=needsRobot?'<small class="hint">Reconnect the robot to measure this check.</small>':!running&&x.id!=='results'?`<button type="button" class="secondary" data-fca-rerun="${x.id}" aria-label="${verb}: ${esc(x.label)}"${reason?` disabled title="${esc(reason)}"`:''}>${verb}</button>`:'';
-        const open=(!running||x.issue)&&x.state!=='todo'&&!!checkDetail(x.id,x),on=open&&picked===x.id;
+        const open=(!running||x.issue&&x.id!=='results')&&(x.state!=='todo'||x.id==='results')&&!!checkDetail(x.id,x),on=open&&picked===x.id;
         const name=open?`<button type="button" class="text-button" data-fca-detail="${x.id}" aria-pressed="${on}">${esc(x.label)}</button>`:`<span>${esc(x.label)}</span>`;
         return `<li data-phase="${x.id}" data-state="${x.state}"${x.issue||x.hint?` title="${esc(x.issue||x.hint)}"`:''}${x.state==='now'?' aria-current="step"':''}${on?' data-picked':''}><span class="fca-mark" aria-hidden="true">${mark}</span><div class="fca-phase-name">${name}<small>${esc(word)}${x.review?.at?' · Rechecked offline '+esc(new Date(x.review.at).toLocaleDateString()):''}</small></div>${again}</li>`;};
       const first=rows.filter(r=>!r.second),second=rows.filter(r=>r.second),items=first.map(item).join(''),more=second.map(item).join('');
@@ -1131,6 +1153,15 @@
       }
       void start({...options,single:true});
     }
+    // What a check that passed below the most power offers next: turn tuning tries that one power; the speed check runs again.
+    function tryHigher(id){const row=phaseRows().find(r=>r.id===id),h=row&&TUNE().higher(row);if(!h||running||whyNot())return;
+      if(id!=='turn')return rerun(id);
+      void start({checks:['turn'],reused:{'motor-encoder':true,directions:true},withMissing:true,focus:id,single:true,step:h.next});}
+    const whyNot=()=>choice().refuse||(H().simulationSelected?.()?'':H().checkReadiness?.()?.motion)||checks()[0]||'';
+    function higherHtml(row){const h=row?.state==='done'&&TUNE().higher(row);if(!h)return '';
+      const pc=p=>`${Math.round(p*100)}%`,turn=row.id==='turn',moved=turn&&row.run.turn.hardware!==H().hardware?.(),why=whyNot();
+      return `<p>${turn?`The robot turns at up to ${pc(h.kept)} power now. It could be higher.`:`Torque uses the speeds it measured at ${pc(h.kept)} power. It could go higher.`} ${moved?'Setup changed since, so press Run again beside this check first.':
+        `Check that the wheels turn freely and the space is clear, then try ${pc(h.next)}. ${turn?`If it misses, Torque keeps ${pc(h.kept)}.`:'This runs the whole check again. Once it passes, press Run All to save the new speeds.'}`}</p>${moved?'':`<div class="button-row"><button type="button" class="primary" data-fca-higher="${esc(row.id)}"${why?` disabled title="${esc(why)}"`:''}>Try ${pc(h.next)}</button></div>`}`;}
     // A run the connection cut marks its row (dropped). Run All can carry on from there.
     const phaseOf=check=>Object.keys(FOR_PHASE).find(id=>FOR_PHASE[id]===check);
     // A turn tuned after sample moves that failed (unsaved) is made again: the directions it was measured with were not trusted.
@@ -1286,13 +1317,14 @@
       const odoRun=imuOnly&&!running&&mec?`<div class="button-row"><button type="button" class="primary" data-fca="odometry"${why.length?` disabled data-disabled-reason="${esc(why[0])}"`:''}>Run odometry checks</button></div>`:'';
       const dropped=!running&&imuOnly&&mec?droppedNotice(why):'';
       const runs={all:dropped?'':fullRun,odometry:odoRun};
-      const foundList=ok?`<ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul>`:'';
-      function foundHint(){return `<p class="hint">${result.partial?'Selected check readings are saved separately from accepted chassis settings.':result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.general?'Chassis tuning saved these settings with the robot.':result.mode==='imu'?'Torque saved these readings with the robot.':'Torque saved the field camera readings with the robot.'}</p>`;}
-      const detail=picked?checkDetail(picked):'';
+      const found=ok?foundHtml():'';
+      let detail=picked?checkDetail(picked):'';
+      // Results is where the others go back to, so it has nothing to close.
+      if(detail&&aside&&!running&&rated())detail=picked==='results'?detail.replace(CLOSE,''):detail.replace('Back to what Torque found','Back to Results');
       const setup=paused?.inline?`<div data-fca-setup><p>${esc(paused.text)}</p>${paused.fields||''}</div>`:'';
       if(running)body=`${setup}<p role="status" data-fca-status>${esc(setup?'':paused?'Waiting for your input.':said||'Starting…')}</p>
         <div class="button-row">${setup?'<button type="button" class="primary" data-fca="continue">Continue</button>':''}<button type="button" class="${setup?'secondary':'primary'}" data-fca="stop">Stop</button></div>${imuOnly?phaseList():''}${aside?'':detail}`;
-      else if(ok)body=`${imuOnly?phaseList(why,runs):''}${aside?'':detail||`${wheelMapHtml(result)}${result.general?healthHtml(result.health):''}<h3>What Torque found</h3>${foundList}${foundHint()}`}
+      else if(ok)body=`${imuOnly?phaseList(why,runs):''}${aside?'':detail||`${wheelMapHtml(result)}${result.general?healthHtml(result.health):''}<h3>What Torque found</h3>${found}`}
         <div class="button-row">${undoToken!==null?'<button type="button" class="secondary" data-fca="undo">Undo these changes</button>':''}${imuOnly?'':'<button type="button" class="secondary" data-fca="start">Run it again</button>'}</div>`;
       else{
         const failedMotors=result?.faults?.filter(f=>f.kind==='motor')||[];
@@ -1311,7 +1343,7 @@
       topSaid=dropped+topSaid;
       if(!running&&problem)topSaid+=`<p class="notice ${ok?'warn':'bad'}" role="alert" data-fca-said>${esc(problem)}</p>`;
       if(!running&&result&&!result.ok&&undoToken!==null)body+='<button type="button" class="secondary" data-fca="undo">Undo these changes</button>';
-      if(aside)H().runAside(running?detail||null:detail||(ok?`${wheelMapHtml(result)}${foundList}${foundHint()}${result.general?healthHtml(result.health)+reportButtons():''}${savedRun()}`:!undone&&rated()?checkDetail('results').replace(CLOSE,'')+savedRun():result&&!undone?null:savedRun(true)||null),!running&&detail?wheelReview(picked):null);
+      if(aside)H().runAside(running?detail||null:detail||(ok&&!(result.general&&result.health)?`${wheelMapHtml(result)}${found}${savedRun()}`:!undone&&rated()?checkDetail('results').replace(CLOSE,''):result&&!undone?null:savedRun(true)||null),!running&&detail?wheelReview(picked):null);
       const plan=imuOnly&&!running?H().diagnostics?.():null,devices=plan?.devices;
       const localFault=pick.kind==='robot'&&plan?.localizer?.find(s=>s.blocked)?.blocked;
       const deviceRun=(restored||lastOptions.single&&!lastOptions.odometry?.some(passiveSensor)?kept.devices?.run:result)?.odometry;
@@ -1393,7 +1425,7 @@
         paint();}}
     // A finished check's own readings (result), shown when its row in the check list is selected: '' when that check left
     // none. Each says what was measured and what the numbers mean, so a person can see why Torque decided what it did.
-    function phaseMeasurements(id,r,issue){const L=IMU().LIMITS,pc=p=>`${Math.round(p*100)}%`,dg=v=>finite(+v)?`${(Math.abs(v)<.05?0:+v).toFixed(1)}°`:'–';
+    function phaseMeasurements(id,r,row){const issue=row?.issue;const L=IMU().LIMITS,pc=p=>`${Math.round(p*100)}%`,dg=v=>finite(+v)?`${(Math.abs(v)<.05?0:+v).toFixed(1)}°`:'–';
       const say=t=>`<p>${esc(t)}</p>`,list=a=>a.length?`<ul class="fca-results">${a.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:'';
       const table=(head,rows)=>`<table class="cal-table${head?.length>4?' fca-measurements':''}">${head?`<thead><tr>${head.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead>`:''}<tbody>${rows.map(([a,...b])=>`<tr><th scope="row">${a}</th>${b.map((c,i)=>`<td${head?.length>4?` data-label="${esc(head[i+1])}"`:''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
       const wheels=()=>r.roles?SLOTS.map(s=>[s.label,r.roles[s.key]]):Object.entries(r.motors||{}).map(([n,m])=>[m.label||n,n]);
@@ -1447,7 +1479,7 @@
         // A power tried more than once is named for each try (again, checked again, once more); the kept one is its last good try.
         // unsaved: the sample moves failed, so what landed is a reading and nothing says it was kept.
         const keptAt=t.best&&!t.unsaved?rounds.findLastIndex(x=>x.ok&&x.power===t.best.power):-1;
-        body=(t.issue&&!issue?.includes(t.issue)?`<p class="notice warn">${esc(t.issue)}</p>`:'')+(rounds.length?table(['Turn power','Slows from','Stopped within','Took'],rounds.map((x,i)=>[`${pc(x.power)}${x.try?` ${esc(x.try)}`:''}${i===keptAt?' (kept)':''}`,finite(x.slowFrom)?`${Math.round(x.slowFrom)}°\u00a0before`:'–',dg(x.worst),finite(x.seconds)?`${x.seconds}\u00a0s`:'–'])):
+        body=(t.issue&&!issue?.includes(t.issue)?`<p class="notice warn">${esc(t.issue)}</p>`:'')+higherHtml(row)+(rounds.length?table(['Turn power','Slows from','Stopped within','Took'],rounds.map((x,i)=>[`${pc(x.power)}${x.try?` ${esc(x.try)}`:''}${i===keptAt?' (kept)':''}`,finite(x.slowFrom)?`${Math.round(x.slowFrom)}°\u00a0before`:'–',dg(x.worst),finite(x.seconds)?`${x.seconds}\u00a0s`:'–'])):
             t.best?table(null,[['Turn power',pc(t.best.power)],['Slows from',`${Math.round(t.best.slowFrom)}°\u00a0before`],['Stopped within',dg(t.best.worst)]]):'')+
           (t.problem&&!issue?.includes(t.problem)?`<p class="notice warn">${esc(t.problem)}</p>`:'')+
           list(t.relative?globalThis.DeckRobotHardwareTests?.resultLines('relative-turn',t.relative)||[]:[])+
@@ -1455,31 +1487,36 @@
       else if(id==='xy'){const mo=r.motion;if(!mo)return '';const inches=mo.unit==='in',val=x=>!x?'–':inches&&finite(x.speed)?`${x.speed}\u00a0in/s`:finite(x.ticks)?`${x.ticks}\u00a0ticks/s`:'–';
         const powers=[...new Set([...(mo.forward||[]),...(mo.strafe||[])].map(x=>x.power).filter(finite))].sort((a,b)=>a-b);if(!powers.length)return '';
         const bal=Object.entries(r.comp?.balance||{}).filter(([,v])=>finite(v));
-        body=table(['Power','Forward','Sideways'],powers.map(p=>[pc(p),val(mo.forward?.find(x=>x.power===p)),val(mo.strafe?.find(x=>x.power===p))]))+
+        body=(mo.issue&&!issue?.includes(mo.issue)?`<p class="notice warn">${esc(mo.issue)}</p>`:'')+higherHtml(row)+table(['Power','Forward','Sideways'],powers.map(p=>[pc(p),val(mo.forward?.find(x=>x.power===p)),val(mo.strafe?.find(x=>x.power===p))]))+
           (bal.length?`<h4>Matching the wheels</h4>`+table(['Motor','Power it gets'],bal.map(([n,v])=>[esc(`${r.motors?.[n]?.label||n} (${n})`),pc(v)]))+say('Torque slows the faster motors so all four wheels turn at the same speed and the robot drives straight.'):'')+
           say(`Torque drove short moves forward and sideways at two powers, each just above the least that turns the freest motor, and counted the drive encoders. ${inches?'Inches use the Wheel diameter in Setup → Mechanisms → Chassis.':'With no wheel size these stay in encoder ticks.'}`);}
       else if(id==='odometry'||id==='devices'){const checks=r.odometry?.checks?.filter(c=>!!c.kind===(id==='devices'));if(!checks?.length)return '';const a=odometryLines({...r.odometry,checks});if(!a.length)return '';body=list(a.map(x=>x.text));}
-      else if(id==='results'){if(!r.health?.score&&r.health?.score!==0)return '';body=healthHtml(r.health).replace('<h3>Chassis health</h3>','');}
+      else if(id==='results')body=healthHtml(ratingOf(row)).replace('<h3>Chassis health</h3>','');
       else if(id.startsWith('test:')){const t=(r.tests||[]).find(x=>x.id===id.slice(5));if(!t?.lines?.length&&!t?.problem)return '';body=(t.problem&&t.problem!==issue?`<p class="notice warn">${esc(t.problem)}</p>`:'')+list((t.lines||[]).filter(line=>line!==issue));}
       else return '';
       return body;}
-    function checkDetail(id,row=phaseRows().find(x=>x.id===id)){const reviewed=row?.review&&id.startsWith('test:')?HISTORY().recheck(id,row):null,r=reviewed?.run||row?.run||result;if(!r||running&&!row?.issue)return '';
+    function checkDetail(id,row=phaseRows().find(x=>x.id===id)){const reviewed=row?.review&&id.startsWith('test:')?HISTORY().recheck(id,row):null,r=reviewed?.run||row?.run||result||(id==='results'?{}:null);if(!r||running&&!row?.issue)return '';
       const problem=row?.issue?`<p class="notice ${row.state==='failed'?'bad':'warn'}" data-fca-issue>${esc(row.issue)}</p>`:'';
       let measurements='';
       if(!running){
         // A portable file can contain an incomplete reading from a different version.
-        try{measurements=phaseMeasurements(id,r,row?.issue);}catch{measurements='<p>These readings are incomplete. Run this check again.</p>';}
+        try{measurements=phaseMeasurements(id,r,row);}catch{measurements='<p>These readings are incomplete. Run this check again.</p>';}
       }
-      if(id==='results'&&!running)measurements+=reportButtons();
+      // Results is the whole of it, in this order: the rating and why, what to keep, then the settings Torque uses.
+      if(id==='results'&&!running){const ok=result?.ok&&!undone&&result.general;
+        measurements+=(ratingOf(row)?reportButtons():'')+(ok?`<details data-fca-found><summary>What this run found</summary>${foundHtml()}</details>`:'')+savedRun()+(H().usedSettings?.()||'');}
       if(!problem&&!measurements)return '';
       const date=Date.parse(row?.measuredAt),when=Number.isFinite(date)?`<p class="hint">Recorded ${esc(new Date(date).toLocaleString())}</p>`:'';
       const title=IMU().CHECKS.find(c=>c.id===FOR_PHASE[id])?.label||TUNE()?.PHASES?.find(x=>x.id===id)?.label||(id.startsWith('test:')?testTitle(id.slice(5)):id==='odometry'?localizerLabel():id==='devices'?'Installed sensor readings':id);
       return `<section class="fca-detail" data-fca-detail-view="${esc(id)}"><h3>${esc(title)}</h3>${problem}${when}${measurements}<div class="button-row"><button type="button" class="secondary" data-fca-detail-close>${r.ok?'Back to what Torque found':'Close'}</button></div></section>`;}
     // Results stands beside the run by itself once there is a rating, with nothing to close it to.
-    const CLOSE=/<div class="button-row"><button type="button" class="secondary" data-fca-detail-close>[^<]*<\/button><\/div>/,rated=()=>finite(phaseRows().find(x=>x.id==='results')?.run?.health?.score);
+    const CLOSE=/<div class="button-row"><button type="button" class="secondary" data-fca-detail-close>[^<]*<\/button><\/div>/,rated=()=>finite(ratingOf(phaseRows().find(x=>x.id==='results'))?.score);
     if(typeof document==='object')document.addEventListener('click',e=>{if(mode()==='imu'&&picked&&e.target.closest('[data-run-found] [data-fca-detail-close]')){const id=picked;picked='';paint();box.querySelector(`[data-fca-detail="${CSS.escape(id)}"]`)?.focus({preventScroll:true});return;}
       const rep=e.target.closest('[data-run-found] [data-fca-report] [data-fca]');if(rep&&shown&&!manual&&mode()==='imu')return void reportAct(rep.dataset.fca);
+      const up=e.target.closest('[data-fca-higher]');if(up&&shown&&!manual&&mode()==='imu'&&!running)return void tryHigher(up.dataset.fcaHigher);
       const b=e.target.closest('[data-run-found] [data-fca-wheels] [data-fca]');if(b&&mode()==='imu'&&result?.wheelMap)void wheelAct(b.dataset.fca);});
+    // What the last run found, line by line, and where it was saved.
+    const foundHtml=()=>`<ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul><p class="hint">${result.partial?'Selected check readings are saved separately from accepted chassis settings.':result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.general?'Chassis tuning saved these settings with the robot.':result.mode==='imu'?'Torque saved these readings with the robot.':'Torque saved the field camera readings with the robot.'}</p>`;
     // The chassis health score, its reasons, and that the robot still drives.
     const healthHtml=h=>!h?'':`<h3>Chassis health</h3><p class="fca-health" data-fca-health data-grade="${esc(h.grade)}"><b class="reading">${h.score}</b> out of 100, ${esc(h.grade)}.</p>${h.reasons.length?`<ul class="fca-results" data-fca-health-reasons>${h.reasons.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}<p class="hint">${esc(h.still)}</p>`;
 
@@ -1549,7 +1586,7 @@
       // Continue Run All: what the checks before the drop measured (createRun's o.carry), and a cut turn tuning's progress, which a
       // turn tuning run by itself picks up too. A fresh Run All starts over.
       const carry=options.carry?carryOf(selected.checks):null,resume=(options.continued||options.single)&&checkpoint?.rows.turn?.run?.turnProgress||null;
-      const runOptions=imuOnly?{...(options.continued?{continued:true}:{}),...(options.all?{all:true}:{}),...(options.held?{held:true}:{}),...(Array.isArray(options.checks)?{checks:selected.checks}:{}),...(Array.isArray(options.odometry)?{odometry:ids}:{}),...(tests.length?{tests}:{}),...(options.single?{single:true}:{}),...(options.focus?{focus:options.focus}:{})}:{};
+      const runOptions=imuOnly?{...(options.continued?{continued:true}:{}),...(options.all?{all:true}:{}),...(options.held?{held:true}:{}),...(Array.isArray(options.checks)?{checks:selected.checks}:{}),...(Array.isArray(options.odometry)?{odometry:ids}:{}),...(tests.length?{tests}:{}),...(options.single?{single:true}:{}),...(options.focus?{focus:options.focus}:{}),...(options.step?{step:options.step}:{})}:{};
       const refuse=text=>{problem=text;paint();return {ok:false,text,checks:selected.checks};};
       const optionalId=globalThis.DeckChassisOdometry?.isStepId||((id)=>['odo-heading','odo-travel'].includes(id));
       if(imuOnly&&options.odometry!==undefined&&(!Array.isArray(options.odometry)||ids.some(id=>!optionalId(id))))
@@ -1716,7 +1753,8 @@
       const entered=new Set();
       // A single Run measures its own row. A check it reran on the way never turns a saved pass into anything else.
       // A single Run keeps another check's saved pass over a skip, a Stop or a hold, never over a real failure it measured.
-      const keepsPass=(id,state)=>!!options.focus&&id!==options.focus&&checkpoint?.rows[id]?.state==='done'&&['now','todo','skipped','stopped','blocked'].includes(state);
+      // Trying one power more keeps its own row too, until the try has an answer.
+      const keepsPass=(id,state)=>!!options.focus&&(id!==options.focus||!!options.step)&&checkpoint?.rows[id]?.state==='done'&&(['now','todo','skipped','stopped','blocked'].includes(state)||id===options.focus&&state==='failed');
       // A tuned turn says which setup it was made with: Relative turns goes by it only while that is the same.
       const readingsOf=(id,run)=>{const r=HISTORY().readings(id,run);if(r.turn)r.turn.hardware=driveKey;return r;};
       function saveRow(id,state,run={},issue='',mark=null){
@@ -1763,7 +1801,7 @@
           hub:hubSeen,inPerTick:pick.kind==='sim'?H().inPerTick?.():NaN,noEncoders:module,driveEncoders:ch.driveEncoders,phase:id=>{if(id==='results'&&(ids.length||tests.length))return;enterPhase(id);phasesDone.push(id);H().runView?.({phase:id});const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();},
           onWheel:(name,grade,power)=>H().runView?.({wheel:SLOTS[names.indexOf(name)]?.key,grade,power}),
           encoderRoles:ch.encoderRoles,boundedPulse,pulseCurrentSupported:!boundedPulse||manifest?.chassisPulseCurrent===true,pulseMax:boundedPulse||module?manifest?.chassisPulseMax??.85:1,listen,imuKind:ch.imuKind,sim:pick.kind==='sim',confirmWheels:pick.kind==='robot',
-          tuneTurn:boundedPulse?candidate=>tuneOnHub({link,clock,listen,away,say:saying,verifyRelative,relink,progress},candidate,ch):null,
+          tuneTurn:boundedPulse?candidate=>tuneOnHub({link,clock,listen,away,say:saying,verifyRelative,relink,progress:step?null:progress,step},candidate,ch):null,
           away,beforeObservation,retryDirections:automaticOnly?null:retryDirections,say:saying,ask:asking,choose:choosing})
         :createRun({link,field,host:H(),up:ch.up,clock,simulated:pick.kind==='sim',maxPower:module?manifest?.chassisPulseMax??.85:1,lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
         away,beforeObservation,say:saying,pause:pausing,ask:asking});
@@ -1834,7 +1872,7 @@
       const progress=keepsTurn&&checkpoint?{base:[H().project?.()?.tuningId||H().project?.()?.setupId,H().hardware?.()],resume,saved:()=>manifest?.saved,
         // Saved with the row as the tuning goes, with no row ids, so nothing is synced to the hub while the robot turns.
         keep:j=>{const row=checkpoint?.rows.turn;if(!row||!sameTarget())return;row.run={...row.run,turnProgress:j};void Promise.resolve(H().saveProgress(checkpoint,startTarget)).catch(()=>{});}}:null;
-      const source=demo?'simulation':'control-hub';
+      const source=demo?'simulation':'control-hub',step=options.step?{power:options.step,was:checkpoint.rows.turn.run.turn}:null;
       // Canceled only by a person's Stop (no reason). The page ending the run gives its reason, and the run fails with it.
       running={stop(reason){if(!stopped){if(reason)stopWhy=reason;else personStop=true;}stopped=true;run?.stop(reason);pulseRun?.stop(reason);testStop?.();}};
       // Someone else on the robot, found while waiting for it (relink): the run ends for good.
@@ -2037,6 +2075,9 @@
             }
           }
         }
+        // The power that landed replaces the one Run All saved, and Turn tuning stays open to go on from.
+        if(step&&out.ok&&out.turn?.best?.power===step.power)H().keepTurn?.(out.turn);
+        if(step)picked='turn';
         // Continue under the original lease. Floor tests share one clearance confirmation.
         if((out.ok||independentOnly&&!phaseIssues.odometry)&&!out.stopped&&tests.length&&current()){
           out.tests=[];
@@ -2292,5 +2333,5 @@
     // the parts, for tests
     LIMITS,SLOTS,MOVES,wheelsOf,twistOf,slotPowers,rawPowers,predict,fitAssignment,moveMatches,relative,imuResult,imuAgree,unwrapped,
     clampPower,tagLost,wallDistance,nearWall,tooFar,overTime,stalled,stopReason,linkChoice,startProblems,createRun,tuneOnHub,summary,createSimRobot,simTruth,
-    rotateDelta,turnedTag,keepFound,renameFound,recordsOf,recordsBack,odometryPulsePlan,accelerationReader};
+    rotateDelta,turnedTag,keepFound,keepTurn,renameFound,recordsOf,recordsBack,odometryPulsePlan,accelerationReader};
 });

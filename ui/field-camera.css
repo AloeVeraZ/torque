@@ -382,7 +382,7 @@
   #cal-line-panel .cal-lane-preview { text-align: center; margin: 0; }
   #cal-line-panel .cal-lane-preview svg { width: min(100%, 14rem); height: auto; color: var(--muted); }
   #cal-line-panel figcaption { font-size: var(--text-sm); color: var(--muted); }
-  #cal-line-panel > details, #cal-auto-values > details { margin-block-start: var(--space-3); padding-block: var(--space-2); border-block-start: 1px solid var(--line); }
+  #cal-line-panel > details { margin-block-start: var(--space-3); padding-block: var(--space-2); border-block-start: 1px solid var(--line); }
   #cal-line-panel [data-lane-history] { margin-block-start: var(--space-2); }
   @media (max-width: 600px) { #cal-line-panel .lane-overview { grid-template-columns: 1fr; } }
 
@@ -392,8 +392,7 @@
   .cal-lane-preview line { stroke: var(--accent); stroke-width: 1.5; }
   .cal-lane-preview circle { fill: var(--accent); }
   #cal-line-panel .lane-photo { width: min(100%, 48rem); height: auto; cursor: crosshair; }
-  #cal-auto-values th, #cal-auto-values td { text-align: start; padding: .4rem; overflow-wrap: anywhere; }
-  #cal-auto-values { margin-block: .8rem; }
+  [data-hardware-settings] :is(th, td) { text-align: start; padding: .4rem; overflow-wrap: anywhere; }
 }
 
 /* Chassis tuning's wheel sheet (ui/wheel-map.js print): on paper it alone shows, black on white whatever the theme. */

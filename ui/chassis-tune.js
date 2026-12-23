@@ -297,7 +297,7 @@
   // res: DeckChassisTeleop.turnResultOf's shape ({mode, least, tolerance, repeats, rounds, best, problem}) -> the standard
   // profile as Calibrate → Mechanisms → IMU tuning keeps it (ui/sim-chassis-cal.js takeTurnResult), with by.
   function turnProfile(res,{at=new Date().toISOString(),by='General chassis tuning'}={}){const b=res?.best,tol=finite(res?.tolerance)?res.tolerance:2;
-    return b?{top:b.power,least:res.least,slowFrom:b.slowFrom,brake:b.brake,done:tol,rate:b.rate,coast:b.coast,worst:b.worst,seconds:b.seconds,repeats:res.repeats,rounds:res.rounds,at,by}
+    return b?{top:b.power,least:res.least,slowFrom:b.slowFrom,brake:b.brake,done:tol,...(finite(res.readMs)?{lag:+((res.readMs+5)/1000).toFixed(4),readMs:res.readMs}:{}),rate:b.rate,coast:b.coast,worst:b.worst,seconds:b.seconds,repeats:res.repeats,rounds:res.rounds,at,by}
       :{done:tol,rounds:res?.rounds||[],repeats:res?.repeats,none:true,problem:res?.problem||'',at,by};}
 
   // ---------------------------------------------------------------- 8. the words of a missed row, and the report
@@ -306,6 +306,15 @@
   const cornerName=k=>({frontLeft:'Front left',frontRight:'Front right',backLeft:'Back left',backRight:'Back right'})[k];
   const at=p=>`${Math.round(p*100)}%`,deg=v=>`${Math.abs(v).toFixed(1)}°`,tight=t=>String(t).replace(/(\d)\s%/g,'$1%'),sentence=s=>String(s||'').split(/(?<=[.!?]) /)[0];
   // A check that missed, for its row: where it missed and why, and what was kept.
+  // A check that kept a power below the most there is: it passed, at `kept`, and `next` is what to try for more. null: nothing higher
+  // to try, or nothing kept. The simulated robot tunes at one power only (repeats 1), so it has no next one.
+  function higher({id,run}){
+    const t=id==='turn'&&run?.turn,mo=id==='xy'&&run?.motion;
+    if(t){const p=t.best?.power;return finite(p)&&p<.995&&!t.unsaved&&(t.issue||t.repeats>1)?{kept:p,next:Math.min(1,Math.round((p+.05)*100)/100)}:null;}
+    if(!mo?.forward?.length||!mo.strafe?.length)return null;
+    const low=re=>Math.min(...[...String(mo.issue||'').matchAll(re)].map(m=>m[1]/100)),kept=low(/ kept (\d+)%/g),next=low(/ missed at (\d+)%/g);
+    return next<1&&next>kept?{kept,next}:null;}
+  const higherWords=h=>`passed at ${at(h.kept)}, could be higher`;
   function missWords({id,run={},issue=''}){
     const t=id==='turn'?run.turn:null,mo=id==='xy'?run.motion:null,why=t?.issue||mo?.issue||String(issue||''),m=/\b(missed|dropped twice) at (\d+)%|\blanded (\d+)% only on its second try/.exec(why),power=m?.[2]||m?.[3];
     // Two moves can each have missed: what was kept is in the sentence of the one named.
@@ -349,9 +358,11 @@
     if(finite(still?.rate))out.push('<h2>IMU</h2>',p(`Sitting still, the heading drifts ${Math.abs(still.rate).toFixed(2)}° a second. That is about ${Math.round(Math.abs(still.rate)*150)}° over a 2 minute 30 second match.`));
     const missed=rows.filter(r=>r.id!=='results'&&['failed','incomplete','stopped','blocked'].includes(r.state));
     if(missed.length)out.push('<h2>Run these again</h2>',`<ul>${missed.map(r=>`<li>${esc(`${r.label}: ${r.state==='stopped'?'canceled':r.state==='blocked'?'did not run':missWords(r)}.`)}</li>`).join('')}</ul>`);
+    const more=rows.filter(r=>r.state==='done'&&higher(r));
+    if(more.length)out.push('<h2>Could go higher</h2>',`<ul>${more.map(r=>`<li>${esc(`${r.label}: ${higherWords(higher(r))}.`)}</li>`).join('')}</ul>`);
     if(saved)out.push('<h2>In your code</h2>',p(saved));
     return `<article class="wheel-sheet tuning-sheet">${out.join('')}</article>`;}
 
-  return {missWords,healthWords,reportHtml,PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
+  return {higher,higherWords,missWords,healthWords,reportHtml,PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
     CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,wheelLayoutsFromTurn,WHEEL_MOVES,wheelAsk,wheelNarrow,wheelByRoles,otherEnd,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });

@@ -884,10 +884,10 @@ test('X and Y speed: a missed speed goes back to the last good power, then again
   assert.deepEqual(once.forward,[30,45,30,45],'under 100% there is no once more');assert.deepEqual(once.slide,[30,45]);assert.equal(once.r.checkResults['encoder-speed'],'completed');assert.equal(once.r.motion.issue,undefined);
   const twice=await speeds({'Drive forward 45':[false]});assert.ok(twice.r.ok,twice.r.text);
   assert.deepEqual(twice.forward,[30,45,30,45]);assert.deepEqual(twice.slide,[30,45],'the next move still runs');
-  assert.equal(twice.r.checkResults['encoder-speed'],'incomplete');assert.match(twice.r.motion.issue,/^Drive forward missed at 45% twice, so Torque kept 30%\.$/);
+  assert.equal(twice.r.checkResults['encoder-speed'],'completed','it passed at 30%');assert.deepEqual(CT.higher({id:'xy',run:{motion:twice.r.motion}}),{kept:.3,next:.45});assert.match(twice.r.motion.issue,/^Drive forward missed at 45% twice, so Torque kept 30%\.$/);
   assert.deepEqual(twice.r.motion.forward.map(x=>x.power),[.3]);assert.deepEqual(twice.r.motion.strafe.map(x=>x.power),[.3,.45]);
   const below=await speeds({'Drive forward 30':[true,false,false],'Drive forward 45':[false]});
-  assert.deepEqual(below.forward,[30,45,30,30]);assert.deepEqual(below.r.motion.forward,[]);assert.match(below.r.motion.issue,/missed at 45%, and 30%, which had landed, missed twice.*no power was kept/);assert.deepEqual(below.slide,[30,45]);
+  assert.deepEqual(below.forward,[30,45,30,30]);assert.deepEqual(below.r.motion.forward,[]);assert.equal(below.r.checkResults['encoder-speed'],'incomplete','forward kept nothing');assert.match(below.r.motion.issue,/missed at 45%, and 30%, which had landed, missed twice.*no power was kept/);assert.deepEqual(below.slide,[30,45]);
   assert.ok(once.said.includes('Drive forward missed at 45%. Checking 30% again first.'),once.said.join('\n'));
   // The lower speed missing twice does not hide the higher one: it is measured, kept, and the lower miss is named.
   const low=await speeds({'Drive forward 30':[false]});assert.deepEqual(low.forward,[30,30,45]);assert.deepEqual(low.r.motion.forward.map(x=>x.power),[.45]);
