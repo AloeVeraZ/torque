@@ -323,6 +323,9 @@
     const low=re=>Math.min(...[...String(mo.issue||'').matchAll(re)].map(m=>m[1]/100)),kept=low(/ kept (\d+)%/g),next=low(/ missed at (\d+)%/g);
     return next<1&&next>kept?{kept,next}:null;}
   const higherWords=h=>`passed at ${at(h.kept)}, could be higher`;
+  // Motor and encoder response passes a wheel that needed far more power than the others (DeckImuDriveCal's motorHealth): its row names it at once.
+  const stiffWords=run=>{const m=Object.entries(run?.motors||{}).filter(([,m])=>m.stiff);
+    return m.length?`passed, but ${m.map(([name,m])=>`${name}${m.port?` (${m.port})`:''} needs ${at(m.breakaway)}`).join(' and ')} to turn`:'';};
   // A check that missed, for its row: where it missed and why, and what was kept.
   function missWords({id,run={},issue=''}){
     const t=id==='turn'?run.turn:null,mo=id==='xy'?run.motion:null,why=t?.issue||mo?.issue||String(issue||''),m=/\b(missed|dropped twice) at (\d+)%|\blanded (\d+)% only on its second try/.exec(why),power=m?.[2]||m?.[3];
@@ -373,6 +376,6 @@
     if(saved)out.push('<h2>In your code</h2>',p(saved));
     return `<article class="wheel-sheet tuning-sheet">${out.join('')}</article>`;}
 
-  return {higher,higherWords,missWords,healthWords,reportHtml,PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
+  return {higher,higherWords,stiffWords,missWords,healthWords,reportHtml,PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
     CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,wheelLayoutsFromTurn,WHEEL_MOVES,wheelAsk,wheelNarrow,wheelByRoles,otherEnd,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });

@@ -141,7 +141,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // 3. The hub: Torque goes by the turns and sets Setup's facing to match, so nothing is turned round.
     assert.match(said,/logo facing Top.*robot’s turns say its logo faces Bottom\. Torque goes by the turns and sets the hub in Setup → Mechanisms to its logo facing Bottom and its USB ports facing /);
     assert.doesNotMatch(said,/Torque turned it round/);
-    // 4. The stiff wheel: in the health score, and made up for.
+    // 4. The stiff wheel: on its check's row, in the health score, and made up for.
+    assert.match(await page.textContent(P+'[data-phase=wheels] small'),new RegExp(`^passed, but ${guess.frontLeft}.* needs 8\\d% to turn$`));
     const health=+await page.textContent(P+'[data-fca-health] .reading');assert.ok(health<85,`health ${health}`);
     assert.match(await page.textContent(P+'[data-fca-health-reasons]'),/The back left wheel needs 8\d % to start turning/);
     assert.match(said,new RegExp(`Torque gives the back left motor \\d+ % more power to start`));assert.match(said,/Turn tuning: the robot turns at up to 60%/);

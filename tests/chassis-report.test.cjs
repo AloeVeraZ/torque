@@ -31,6 +31,11 @@ test('a missed row says where, why and what was kept',()=>{
   assert.equal(w('checks',{},'The IMU drifts 2.5° a second. Keep it still.'),'failed: the IMU drifts 2.5° a second');
   assert.equal(w('hub',{},'Not saved, because the sample moves missed. Fix those.'),'not saved, because the sample moves missed');
 });
+test('Motor and encoder response names a wheel that needs far more power than the others, by its motor and port',()=>{
+  const {motorHealth}=require('../ui/imu-drive-cal.js'),run=back=>motorHealth([['frontLeft',.2],['frontRight',.2],['backLeft',back],['backRight',.3]].map(([name,breakaway],port)=>({name,label:name,breakaway,current:{result:'on'},port:'Control Hub port '+port})));
+  assert.equal(CT.stiffWords(run(1)),'passed, but backLeft (Control Hub port 2) needs 100% to turn');
+  assert.equal(CT.stiffWords(run(.3)),'','one step more is no stuck wheel');assert.equal(CT.stiffWords(undefined),'');
+});
 test('a check that kept a power below the most there is passed there, and says what to try next',()=>{
   const h=(id,run)=>CT.higher({id,run});
   assert.deepEqual(h('turn',{turn:kept}),{kept:.8,next:.85});assert.equal(CT.higherWords(h('turn',{turn:kept})),'passed at 80%, could be higher');
