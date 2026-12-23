@@ -28,8 +28,9 @@ const assert=require('node:assert/strict'),path=require('node:path'),C=require('
       for(const end=Date.now()+240000;await page.locator('#cal-swerve [data-swr=stop]').count();await new Promise(r=>setTimeout(r,200))){
         assert.ok(Date.now()<end,'the run ends: '+JSON.stringify(await rows()));
         const yes=page.locator('#cal-swerve [data-swr-answer=yes]');if(await yes.count())await yes.click({timeout:2000}).catch(()=>{});}};
-    const all=state=>Object.fromEntries(['pair','straight','directions','tune','wheels','together','results'].map(id=>[id,state]));
-    await open();await run();assert.deepEqual(await rows(),all('done'));
+    // Continuous servos with encoders are asked for one look, so their run has no row for the steering directions.
+    const all=(state,...left)=>Object.fromEntries(['pair','straight','directions','tune','wheels','together','results'].filter(id=>!left.includes(id)).map(id=>[id,state]));
+    await open();await run();assert.deepEqual(await rows(),all('done','directions'));
     await page.click('#robot-setup-tab');await page.locator('#sim-drivetrain').evaluate(s=>{s.value='diffSwerve';s.dispatchEvent(new Event('change',{bubbles:true}));});
     await open();assert.deepEqual(await rows(),all('todo'),'nothing stays passed from the old chassis');
     await run();assert.deepEqual(await rows(),all('done'),'the run uses the robot Setup has now');
