@@ -816,6 +816,18 @@ test('a person’s Stop leaves no Continue Run All and clears the robot’s file
   }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
 });
 
+test('a Setup change after Turn tuning finished never passes its result off as made with the new setup',async()=>{
+  let setup='hw';
+  const imu=globalThis.DeckImuDriveCal,{state,box}=droppingHost({hardware:()=>setup}),turn={best:{power:.9}};
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>({stop(){},go:async()=>{o.phase('turn');
+    await o.onCheckComplete('turn',{status:'completed',turn});setup='edited';
+    return {ok:true,general:true,partial:true,checks:o.checks,checkResults:{turn:'completed'},text:'',turn};}})};
+  const pane=A.create({box,mode:'imu'});
+  try{pane.shown(true);await pane.start({all:true,checks:['imu-still','motor-encoder','directions','turn']});
+    assert.equal(state.rows.rows.turn.run.turn.hardware,'hw');
+  }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+});
+
 test('a turn result that could not be saved keeps the robot’s file',async()=>{
   const imu=globalThis.DeckImuDriveCal,{state,box}=droppingHost({saveProgress:async record=>!record.rows.turn?.run?.turn});
   globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>({stop(){},go:async()=>{o.phase('turn');

@@ -1718,7 +1718,7 @@
       // A single Run keeps another check's saved pass over a skip, a Stop or a hold, never over a real failure it measured.
       const keepsPass=(id,state)=>!!options.focus&&id!==options.focus&&checkpoint?.rows[id]?.state==='done'&&['now','todo','skipped','stopped','blocked'].includes(state);
       // A tuned turn says which setup it was made with: Relative turns goes by it only while that is the same.
-      const readingsOf=(id,run)=>{const r=HISTORY().readings(id,run);if(r.turn)r.turn.hardware=H().hardware?.();return r;};
+      const readingsOf=(id,run)=>{const r=HISTORY().readings(id,run);if(r.turn)r.turn.hardware=driveKey;return r;};
       function saveRow(id,state,run={},issue='',mark=null){
         if(!imuOnly||!sameTarget()||!checkpoint||!H().saveProgress||keepsPass(id,state))return;
         const wheelPlan=id==='corners'&&run.wheelMap?H().wheelPlan?.(run.wheelMap):null;
