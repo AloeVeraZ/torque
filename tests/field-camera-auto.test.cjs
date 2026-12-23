@@ -1612,7 +1612,7 @@ test('a check that kept a lower power passed there and could be higher; the runâ
   assert.equal(none.r.text,'Turn tuning missed at 50% twice, and no power was kept. '+speed,'a floor check held back did not stop short, so it is not listed');
   assert.equal(word(none.html,'turn'),'failed at 50%: the turns did not settle, kept nothing');
   assert.doesNotMatch(some.html+none.html,/<small>failed<\/small>/);
-  const rated=await runAll({ok:true,checkResults:results,health:{score:44,grade:'poor',reasons:['The back right wheel needs 40 % to start turning, 2.0 times what the others need. Something there rubs.']},turn:{best:null,issue:'Turn tuning missed at 50% twice, and no power was kept.'},motion:{issue:speed,forward:[],strafe:[]}});
+  const rated=await runAll({ok:true,partial:false,roles:GUESS,signs:{},log:[],slides:0,confidence:1,level:'high',reasons:[],problems:[],checkResults:results,health:{score:44,grade:'poor',reasons:['The back right wheel needs 40 % to start turning, 2.0 times what the others need. Something there rubs.']},turn:{best:null,issue:'Turn tuning missed at 50% twice, and no power was kept.'},motion:{issue:speed,forward:[],strafe:[]}});
   assert.equal(word(rated.html,'results'),'44 out of 100, poor. The back right wheel needs 40% to start turning, 2.0 times what the others need');
 });
 test('Run All goes on to the floor tests after a turn tuning that stopped short but kept a power; one that kept none, or whose turns did not settle, holds them',async()=>{
@@ -1749,6 +1749,9 @@ test('Continue Run All after a drop in the floor checks keeps the rating saved w
     delete h.state.rows.rows.results.run?.health;h.reload();
     h.state.press('carry');for(let i=0;i<500&&!h.pane().state().running;i++)await new Promise(r=>setTimeout(r,10));await done(h.pane());
     for(const again of [false,true]){if(again)h.reload();assert.match(h.box.innerHTML,/data-phase="results" data-state="done".*?<small>70 out of 100, fair</);}
+    // One that makes every check again has seen the whole robot: its own rating counts.
+    await h.pane().start({all:true,continued:true,checks:CK});await done(h.pane());
+    assert.match(h.box.innerHTML,/data-phase="results" data-state="done".*?<small>100 out of 100, good</);
   },{start:{all:true,checks:CK,tests:['power']},more:{...f.more,checkReadiness:()=>({}),diagnostics:()=>({blocked:{},devices:[],localizer:[],tests:['power']}),
     runHardwareTest:async()=>{if(!cut)return {outcome:'completed',lines:[]};cut=false;f.cut();return {outcome:'aborted',lines:['Lost.']};}},made:s=>{f.cut=()=>{s.connected=false;s.end({ended:'lost'});};}});
 });
