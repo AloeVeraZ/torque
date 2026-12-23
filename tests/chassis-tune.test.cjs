@@ -934,9 +934,9 @@ test('X and Y speed: a stop for turning too fast is tried again when the robot d
   assert.ok(real.r.motors.lf&&Array.isArray(real.r.notes),'what the wheels showed stays with a run that ends early');});
 
 // The speed moves by where the robot's middle is, in inches from where that check began.
-async function speedPath(kick=0,by=20,late=0){let on=false,since=0,home=null,far=0,last=null,kicked=0,s=null,was=false;const read=I.yawReader('hub','imu',{axis:'Z',sign:1});
-  // The robot's own clock on each heading, and a kick: the robot is turned by `by` degrees at once, `late` seconds into each of the first `kick` moves at 45%.
-  const yaw=(v,t)=>{v['i:imu:attitudeTime']=t;const y=read(v,t);if(y===null)return y;const go=/^Drive forward at 45%/.test(s?.said.at(-1)||'')&&NAMES.every(n=>v['m:'+n+':power']>0);
+async function speedPath(kick=0,by=20,late=0,on45=true,dir=1){let on=false,since=0,home=null,far=0,last=null,kicked=0,s=null,was=false;const read=I.yawReader('hub','imu',{axis:'Z',sign:1});
+  // The robot's own clock on each heading, and a kick: the robot is turned by `by` degrees at once, `late` seconds into each of the first `kick` moves forward (dir 1) or back (-1) at 45%, or at 30%.
+  const yaw=(v,t)=>{v['i:imu:attitudeTime']=t;const y=read(v,t);if(y===null)return y;const go=(on45?/^Drive forward at 45%/:/^Drive forward at 30%/).test(s?.said.at(-1)||'')&&NAMES.every(n=>v['m:'+n+':power']*dir>0);
     if(go&&!was)since=t;if(go&&since!==null&&t-since>=late&&kicked<kick){since=null;kicked++;const p=s.robot.pose();s.robot.place({...p,heading:p.heading+by*(kicked%2?1:-1)});}was=go;return y;};
   s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder','directions','sample-moves','encoder-speed'],onCheckComplete:id=>{if(id==='sample-moves'){on=true;home=s.robot.pose();}if(id==='encoder-speed')on=false;},...(kick?{yaw,yawFor:()=>yaw}:{})}});
   const step=s.robot.step.bind(s.robot);s.robot.step=dt=>{step(dt);if(on){last=s.robot.pose();far=Math.max(far,Math.hypot(last.x-home.x,last.y-home.y));}};
@@ -949,6 +949,8 @@ test('a kick during a speed move is a miss made again, not a speed; kicked every
   const hard=await speedPath(1,70);assert.ok(hard.r.ok,hard.r.text);assert.equal(hard.r.log.filter(x=>x.kicked).length,1,'faster than 200° a second: stopped, then made again');assert.equal(hard.r.motion.issue,undefined);
   // Kicked part of the way out: it comes back before it tries again, so it never needs more room than the next try.
   for(const by of [70,140])for(const late of [.05,.1,.15,.2,.25])for(const n of [1,2]){const k=await speedPath(n,by,late);assert.ok(k.r.ok,k.r.text);assert.ok(k.far<(by>90?11.5:9),`kicked ${n} times, ${late} s in: went ${k.far.toFixed(1)} in`);assert.ok(k.left<6,`ended ${k.left.toFixed(1)} in away`);}
+  // Kicked on a way back, which measures nothing: the very first one (30%), and the one after a measured move (45%).
+  for(const on45 of [false,true]){const k=await speedPath(1,70,.15,on45,-1);assert.ok(k.r.ok,k.r.text);assert.ok(k.r.log.some(x=>x.kicked),'it was kicked');assert.ok(k.far<7.5,`kicked on the way back at ${on45?45:30}%: went ${k.far.toFixed(1)} in`);}
   const always=await speedPath(9);assert.ok(always.r.ok,always.r.text);assert.match(always.r.motion.issue,/missed at 45% twice.*ran into something or was bumped/);});
 test('a kick is told from a robot its own wheels spin up, however often the readings come and also when one is repeated',()=>{
   // The turn rate at each moment -> readings every dt seconds for 0.8 s, the newest one sent twice (again).

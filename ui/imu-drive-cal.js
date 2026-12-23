@@ -803,12 +803,13 @@
       for(const [id,label,pat] of [['forward','Drive forward',d.forward],['strafe','Slide right',d.right]]){if(!pat)continue;const rows=[],each=[];
         // way: which way each wheel counts in this move; pace: ticks for each second at full power, both from the last measured one.
         let way=null,pace=NaN,hit=false;const along=c=>way.reduce((sum,w,i)=>sum+(c[i]-home[i])*w,0)/way.length;
+        // A move that is not measured; turned by a kick, the robot is turned back.
+        const drive=async(sent,seconds)=>{const g=await straightPulse(sent,seconds);if(g.jolt>LIMITS.jolt)await trim(turners);};
         const goTo=async(target,power,near)=>{for(let i=0;i<2&&pace>0;i++){const left=target-along(counts());if(!(Math.abs(left)>near))return;
-          const g=await straightPulse(compPowers(pat,power,comp).map(x=>x*Math.sign(left)),Math.min(LIMITS.xyS,Math.max(.06,Math.abs(left)/(pace*power))));
-          if(g.jolt>LIMITS.jolt)await trim(turners);}};
+          await drive(compPowers(pat,power,comp).map(x=>x*Math.sign(left)),Math.min(LIMITS.xyS,Math.max(.06,Math.abs(left)/(pace*power))));}};
         const walk=await walkPowers(powers,async(power,again,back)=>{const i=powers.indexOf(power),long=()=>pace*power*onTiles(LIMITS.xyS,power);
           say(back(label)||`${label} at ${pct(power)} to measure its speed${again&&','+again}.`);const sent=compPowers(pat,power,comp);
-          if(way)await goTo(-long()/2,power,long()*.15);else await straightPulse(sent.map(x=>-x),onTiles(LIMITS.xyS,power)/2);
+          if(way)await goTo(-long()/2,power,long()*.15);else await drive(sent.map(x=>-x),onTiles(LIMITS.xyS,power)/2);
           const c0=counts(),r=await straightPulse(sent,LIMITS.xyS,true),gone=counts().map((c,j)=>c-c0[j]),m=o.tune.motionOf(r.trace,pat);
           if(gone.every(finite)&&r.ran>=.02){const mean=gone.reduce((sum,x)=>sum+Math.abs(x),0)/gone.length;if(mean>=LIMITS.encTicks){way=gone.map(Math.sign);pace=mean/(power*r.ran);}}
           hit=r.jolt>LIMITS.jolt||!!o.tune.ranInto?.(r.trace);if(hit)log.push({bumped:Math.round(r.jolt),move:id,power});
