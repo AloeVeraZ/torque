@@ -1457,11 +1457,13 @@
     // Asked in every wait here, not only while it turns: what comes after this run moves the robot too.
     const left=()=>stopPressed?'Stopped.':o.away?.()?'Stopped: Torque was hidden or Calibrate was left. Keep Calibrate visible and run the check again.':null,still=()=>!left();
     const on=await (o.motorsOn?o.motorsOn(names,still):motorsOn(names,o.labels,o.host,still)),gone=left();if(gone||!on.ok)return {ok:false,stopped:stopPressed,text:gone||on.text};
-    const off=o.listen((f,v)=>samples.push({t:finite(f?.t)?f.t:clock.now()*1000,v:v||{}}));
+    let heard=null;const off=o.listen((f,v)=>{heard=clock.now();samples.push({t:finite(f?.t)?f.t:clock.now()*1000,v:v||{}});});
     try{await clock.wait(400);// still first, so the turn is measured from rest
       if(!samples.length)return {ok:false,text:'Torque Debug sends no readings, so Torque cannot watch the turn.'};
       const s0=clock.now();armed=true;let stopped=null;
       try{while(clock.now()-s0<capS){if(stopped=left())break;if(!link.running()){stopped='Stopped: the link to Torque Debug dropped.';break;}
+          // Nothing watches the turn without readings.
+          if(clock.now()-heard>LIMITS.capS){stopped='Stopped: live readings from Torque Debug stopped. Check that Setup → Connect shows the robot connected, then run this check again.';break;}
           if(stopped=o.cut?.()||null)break;const m=o.measure(samples);if(m.turned>=turnDeg)break;if(m.turned>LIMITS.awayDeg){stopped='Stopped: the robot turned too far.';break;}
           if(!sendPowers()){stopped='Stopped.';break;}await clock.wait(LIMITS.tickMs);}}
       finally{sendStop();}

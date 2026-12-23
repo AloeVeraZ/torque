@@ -708,10 +708,11 @@
       catch(e){edit(()=>{el().moved={...el().moved,[dev.name]:{ok:false,at:new Date().toISOString(),rows:[],text:`The watch stopped: ${e.message}`}};});}
       finally{busy=null;paint();}}
     // The left turn: the pop-up measures it from the live readings, and it is kept when it is a turn.
+    let leftPop=null;
     function leftMove(){const d=devs(),dev=read().find(x=>x.name===picked)||{name:picked,kind:d.sensors.find(s=>s.name===picked)?.kind};if(!live()||busy||!['imu','pinpoint'].includes(dev.kind))return;
       const kind=dev.kind==='imu'?'hub':'pinpoint';busy='left';seen=null;paint();
-      globalThis.DeckImuLeft.leftDialog({listen:fn=>debug.listen(fn),kind,name:dev.name,where:kind==='hub'?hubWords(dev):'',mount:kind==='hub'?mountNow():null,alone:handKind(dev)==='pinpointImu',
-        flips:rec=>leftFlips(cal(),rec,mountNow()),done:(rec,{flipped}={})=>{busy=null;edit(()=>{keepLeft(cal(),rec);if(flipped)leftChanged(cal());});},cancel:()=>{busy=null;paint();}});}
+      leftPop=globalThis.DeckImuLeft.leftDialog({listen:fn=>debug.listen(fn),kind,name:dev.name,where:kind==='hub'?hubWords(dev):'',mount:kind==='hub'?mountNow():null,alone:handKind(dev)==='pinpointImu',
+        flips:rec=>leftFlips(cal(),rec,mountNow()),done:(rec,{flipped}={})=>{busy=leftPop=null;edit(()=>{keepLeft(cal(),rec);if(flipped)leftChanged(cal());});},cancel:()=>{busy=leftPop=null;paint();}});}
     async function check(l){const d=devs(),target=opts.targetKey?.(),automaticRun=runTarget;if(!live()||checking||busy||missing(l,d).length)return;checking=l.id;paint();let r;
       const causes=l.planned?l.causes.map(c=>{const a=d.actuators.find(x=>x.name===c.name);return a?causeOf(a):c;}):l.causes;
       try{const piece=l.causes.some(c=>c.kind==='piece');const got=piece?await watch((b,du)=>{const s=d.sensors.find(x=>x.key===l.effect.key);return s&&!!change(s,b,du);}):await pulse(causes);if(!got.stopped)r=judge(l,d,got.before,got.during);}
@@ -772,7 +773,7 @@
       if(b.hasAttribute('data-link-check'))void check(l);});
     // Each device's check, for Calibrate → Mechanisms → Control Hub: done, and what it was seen to do.
     const status=()=>{const d=devs();return rows(d,progress(links(),d,el(),encoderOf,mountNow())).map(x=>({name:x.name,kind:x.kind,done:!!x.done,what:x.what||''}));};
-    function stopAll(){runTarget=null;autoMotors=false;nextMotor='';stopPulse?.();stopWatch?.();paint();}
+    function stopAll(){runTarget=null;autoMotors=false;nextMotor='';stopPulse?.();stopWatch?.();if(leftPop){leftPop.close();busy=leftPop=null;}paint();}
     return {refresh:paint,automatic,stop:stopAll,busy:()=>!!busy||!!checking,status,check:id=>{const l=byId(id);return l?check(l):Promise.resolve();}};}
   // The left turn's pop-up lives with the rest of the left turn (ui/sim-imu-left.js); IMU tuning opens it from here as before.
   root.DeckLinks={...api,create,settingsOf,leftDialog:o=>root.DeckImuLeft.leftDialog(o)};

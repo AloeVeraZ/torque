@@ -7324,7 +7324,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       try{stop();}catch(e){console.error(e);}
     return true;}
   // STOPS THE ROBOT: Space wins over whatever has the focus, a text field or a question's button included, and presses nothing after.
-  addEventListener('keydown',e=>{if(e.code!=='Space'&&e.key!==' ')return;if(e.repeat?!stopHeld:!stopRobot())return;stopHeld=true;e.preventDefault();e.stopPropagation();},true);
+  addEventListener('keydown',e=>{if(e.code!=='Space'&&e.key!==' ')return;if(!e.repeat)stopHeld=false;/* its key-up can go to another window */if(e.repeat?!stopHeld:!stopRobot())return;stopHeld=true;e.preventDefault();e.stopPropagation();},true);
   addEventListener('keyup',e=>{if(!stopHeld||e.code!=='Space'&&e.key!==' ')return;stopHeld=false;e.preventDefault();e.stopPropagation();},true);
   const runBanner=document.createElement('div');runBanner.id='run-banner';runBanner.hidden=true;
   runBanner.innerHTML='<p role="status"><span data-run-what></span> <strong>Press <kbd>spacebar</kbd> to cancel.</strong></p><button type="button" class="secondary" data-run-open>Open Calibrate</button><button type="button" class="primary" data-run-cancel>Cancel</button>';
@@ -7341,8 +7341,10 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     if(going){const asks=imuCal?.state().paused||markedCal?.state().paused;
       const text=!run?'A robot check is running.':asks?'Calibration is waiting for your answer.':real?'Calibration is running on the robot.':'Calibration is running on the simulated robot.',what=runBanner.querySelector('[data-run-what]');
       if(what.textContent!==text)what.textContent=text;setHidden(runBanner.querySelector('[data-run-open]'),!run||!calLeaving);}
+    // Drive with no robot open is the connect page.
+    const view=document.querySelector(document.querySelector('#connect-view')?.hidden===false?'#connect-view':'#drive-view');if(view&&driveHeld.parentElement!==view)view.append(driveHeld);
     // Nothing else drives the robot meanwhile.
-    for(const el of document.querySelectorAll('#drive-view>:not(#drive-held),#connect-view,#cal-debug'))if(el.inert!==real)el.inert=real;
+    for(const el of document.querySelectorAll(':is(#drive-view,#connect-view)>:not(#drive-held),#cal-debug'))if(el.inert!==real)el.inert=real;
     setHidden(driveHeld,!real);api.holdAwake?.(real);
     if(run)runOn=now;else if(runOn&&now-runOn>600){runOn=0;if(calLeaving){calLeaving=false;calibrateOn(false);}
       if(document.hidden&&liveDebug?.running())void liveDebug.stop();dispatchEvent(new Event('deck-run-end'));}}
@@ -7692,7 +7694,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       if(!autoExportPicked){const matched=setupConn&&!!setupConn.mm===(project.controller==='motionmodule');if(!matched)exportSubSelect('auto','files');autoExportPicked=true;}
       void detectLink();exportSelect(exportTab);}hubWatch();},
     // Left while a calibration runs: Calibrate stays on behind the other page until that ends (runTick).
-    calibrate(value){calLeaving=calibrating&&!value&&runsGoing();if(!calLeaving)calibrateOn(value);},
+    // The desktop app ends Torque Debug on another page (setPage in src/main.cjs), so a run on the robot stops here first, and says so.
+    calibrate(value){if(calibrating&&!value&&!api.web&&window.deckRun()){window.DeckFieldAuto?.stop('Chassis tuning was closed while it ran. Run it again.');swerveRun?.stop();}
+      calLeaving=calibrating&&!value&&runsGoing();if(!calLeaving)calibrateOn(value);},
     activate(value){
     if(value)reliableNote();
     if(value){if(setupBar&&setupHome)setupHome.before(setupBar);}

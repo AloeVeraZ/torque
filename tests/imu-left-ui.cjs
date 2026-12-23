@@ -167,6 +167,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
       assert.equal((await page.textContent(`${pane} [data-elec-left]`)).trim(),'Turn it left again');
       // Cancel and Esc keep nothing new and close it.
       await page.click(`${pane} [data-elec-left]`);await page.waitForSelector(`${dlg}[open]`);await page.keyboard.press('Escape');await soon('Esc closes it',async()=>await page.locator(dlg).count()===0);
+      // Space cancels it as the banner says, with the focus on Done too.
+      await page.click(`${pane} [data-elec-left]`);await page.waitForSelector(`${dlg}[open]`);await page.waitForSelector('#run-banner:not([hidden])');await page.focus(`${dlg} [data-left=done]`);await page.keyboard.press('Space');await soon('Space closes it',async()=>await page.locator(dlg).count()===0);await page.waitForSelector('#run-banner',{state:'hidden'});
     }
     await page.emulateMedia({reducedMotion:'no-preference'});
     // A small window (1024×600): the pop-up still fits without scrolling. Reduced motion turned on while it is open pauses the

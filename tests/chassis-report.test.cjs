@@ -24,6 +24,8 @@ test('a missed row says where, why and what was kept',()=>{
   assert.equal(w('turn',{turn:{...kept,issue:'The connection to the robot dropped twice at 85%, so Torque checked 80% again and kept it.'}}),'stopped at 85%: the connection dropped twice, kept 80%');
   assert.equal(w('turn',{turn:{best:{power:.8},relative:{problem:'The 45° check of Turn tuning missed at 45% twice.'}}}),'failed at the 45° check, kept 80%');
   assert.equal(w('turn',{turn:{...kept,unsaved:true,issue:'100% landed. Nothing is saved until the sample moves pass and Run All is pressed again.'}}),'not saved, because the moves before it missed');
+  assert.equal(w('turn',{turn:{best:{power:.95},rounds:[{power:1,worst:4.2,ok:false},{power:1,worst:1,ok:true},{power:1,worst:3.4,ok:false}],issue:'Turn tuning landed 100% only on its second try and missed it once more, so Torque kept 95%.'}}),'failed at 100%: stopped 3.4° off, kept 95%','not the 45° check');
+  assert.equal(w('xy',{motion:{issue:'Drive forward missed at 45% twice, so no power was kept. Slide right missed at 45% twice, so Torque kept 30%.'}}),'failed at 45%: drive forward missed twice, kept nothing','not what the other move kept');
   assert.equal(w('moves',{},'Forward, reverse, and sideways motion missed at 25% twice. The robot turned 15.2° while it drove forward. Check it.'),'failed at 25%: the robot turned 15.2° while it drove forward');
   assert.equal(w('checks',{},'The IMU drifts 2.5° a second. Keep it still.'),'failed: the IMU drifts 2.5° a second');
   assert.equal(w('hub',{},'Not saved, because the sample moves missed. Fix those.'),'not saved, because the sample moves missed');

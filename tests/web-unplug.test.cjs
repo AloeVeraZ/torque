@@ -6,14 +6,14 @@ const source=fs.readFileSync(path.join(__dirname,'../web/unplug.js'),'utf8').rep
 const LOOKING='The cable was unplugged. Looking for the robot over Wi-Fi.';
 const INFO={deviceName:'1234-RC',networkName:'1234-RC',passphrase:'password1'};
 
-function world({robots={'192.168.43.1':INFO},own=[],all=[],hubs=[],busy=false,page='drive'}={}){
+function world({robots={'192.168.43.1':INFO},own=[],all=[],hubs=[],busy=false,page='drive',calibrating=false}={}){
   const w={now:1000,log:[],said:[],toasts:[],opened:[],backs:[],robots,hubs,page,refuse:null,linked:false,links:0,at:{id:'usb:HUB1',host:'usb',serial:'HUB1'}};
   // step: what happens as time passes. end: an unbounded search is closed there, as by Close robot.
   w.end=120000;
   const context={Date:{now:()=>w.now},setTimeout:(f,ms)=>{w.now+=ms;setImmediate(()=>{if(w.now-1000>w.end)w.at=null;w.step?.();f();});}};vm.runInNewContext(source,context);
   const drive={current:()=>w.at,linked:()=>w.linked,busy:()=>busy,waiting:t=>{if(t!==w.said.at(-1))w.said.push(t);},
     unsaved:()=>!!w.unsaved,owed:(shown,moved)=>w.owed?`${shown?'':'Open Drive. '}Restart ${moved?'perhaps ':''}owed.`:'',close:async()=>{w.closed=(w.closed||0)+1;w.at=null;}};
-  w.out=context.unplug({drive,devices:async()=>w.hubs,saved:()=>({own,all}),page:()=>w.page,toast:t=>w.toasts.push(t),missing:h=>'No link at '+h+'.',plug:'Plug it in.',
+  w.out=context.unplug({drive,devices:async()=>w.hubs,saved:()=>({own,all}),page:()=>w.page,calibrating:()=>calibrating,toast:t=>w.toasts.push(t),missing:h=>'No link at '+h+'.',plug:'Plug it in.',
     ping:async h=>{w.log.push('ping '+h+' '+(w.now-1000));return {robot:!!w.robots[h],helper:!!w.robots[h]&&w.robots[h].helper!==false};},rcInfo:async h=>w.robots[h]?.silent?null:w.robots[h]||null,
     carrier:async h=>({robocol:async()=>{w.log.push('robocol '+h+' '+(w.now-1000));if(w.refuse&&w.refuse.times-->0)throw Error(w.refuse.why);w.links++;w.joined?.();return {close:async()=>{w.links--;}};}}),
     open:async(c,to)=>{if(w.full)throw Error('There is no room to save this robot.');w.opened.push({...to});w.at={id:'wifi:'+to.host,host:to.host};return {opened:true};},
@@ -31,6 +31,7 @@ test('The same robot answering over Wi-Fi is opened there, 3 s after the cable a
 });
 test('With an op mode on, it says the robot stopped it; off Drive a toast says each thing and the page stays',async()=>{
   const own=world({busy:true,page:'calibrate'});await own.out.left();assert.equal(own.opened[0].ended,'','Torque’s own op mode there is not one to INIT again');
+  const cal=world({busy:true,calibrating:true});await cal.out.left();assert.equal(cal.opened[0].ended,'','nor is a calibration’s, going on behind Drive');
   const w=world({busy:true,page:'connect'});await w.out.left();
   const ended='The robot stopped its op mode when the cable was unplugged. To run it again, choose it and press INIT.';
   assert.equal(w.opened[0].ended,ended);assert.deepEqual(w.toasts,[LOOKING,'Connected over Wi-Fi. '+ended]);

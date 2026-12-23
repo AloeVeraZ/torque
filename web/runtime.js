@@ -174,6 +174,8 @@ async function show(raw,{pressed=false,instead=false}={}){
   // A station showing an error (the robot didn't answer over Wi-Fi) has no robot: the cable takes its place, as in an empty Drive.
   const c=shared(raw),cur=driven();
   if(changingWifi||updating){if(pressed)throw Error(BUSY_ROBOT);return;}
+  // Another station would stop the calibration's op mode (kept).
+  if(kept()){if(pressed)throw Error(KEPT);return;}
   // Already open on this hub, its own relink brings it back; another robot open stays unless the student asked for this one.
   if(cur?.id===c.id){if(pressed){dismissed=false;if(page!=='drive')navigate('drive');}return;}
   if(cur&&!pressed&&(!instead||drive.linked()||drive.unsaved()))return;// its Wi-Fi came back, or changes in Configure Robot began, while the hub was opening
@@ -674,7 +676,7 @@ function navigate(next){
   page=next;const stopped=Promise.allSettled([debug.pageChanged(next,from),servo.pageChanged(next,from)]).then(()=>{});
   // Drive waits for a calibration that is running: it goes live when that ends (deck-run-end).
   if(next==='drive'&&kept())driveHeld=true;
-  else if(next==='drive')void stopped.then(()=>{if(page!==next)return;drive.pageChanged(next);if(from!=='drive'||driveHeld)driveArrive();driveHeld=false;});else{drive.pageChanged(next,debug.running());driveTried=driveHeld=false;}
+  else if(next==='drive')void stopped.then(()=>{if(page!==next)return;drive.pageChanged(next);if(from!=='drive'||driveHeld)driveArrive();driveHeld=false;});else{drive.pageChanged(next,kept()||debug.running());driveTried=driveHeld=false;}
   render();resume.navigate(next);
   return stopped;
 }
@@ -719,7 +721,7 @@ const drive=station({driverHub,render,pads,updateRobotController,carrier,robots,
   // The op mode Export just sent to this robot, once and within the hour, as ftc-info's select.
   selected:host=>{const s=sentOpMode;if(!s||s.host!==host||Date.now()-s.at>=3600e3)return null;sentOpMode=null;return s.name;}});
 // The cable pulled while Drive is on it: Drive goes on over the same robot's Wi-Fi when it answers there (web/unplug.js), on whatever page shows.
-const cableOut=unplug({drive,devices:TorqueUsb.devices,carrier,page:()=>page,toast:text=>window.toast?.(text),missing:TorqueWifi.missing,plug:PLUG,
+const cableOut=unplug({drive,devices:TorqueUsb.devices,carrier,page:()=>page,calibrating:()=>kept(),toast:text=>window.toast?.(text),missing:TorqueWifi.missing,plug:PLUG,
   ping:host=>TorqueWifi.ping(host,1000),rcInfo:host=>Wire.rcInfo(TorqueWifi.open(host),{timeout:1500}),
   // Settings → Connect a robot to Wi-Fi keeps which saved robot each hub is, by its serial (web/hub-wifi-view.js).
   saved:serial=>{const ftc=robots.list().filter(r=>r.kind==='ftc'&&hostOf(r.url)&&hostOf(r.url)!=='usb.control-hub'),id=read('hub-wifi-robots',{})[serial];

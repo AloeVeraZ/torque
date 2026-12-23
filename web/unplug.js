@@ -16,7 +16,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),text=v=>typeof v==='string'?v:'
 // drive: web/station.js. saved(serial): {own, all}, the addresses saved for that hub and for every FTC robot. ping and rcInfo only ask an
 // address; missing(host) says a robot there has no Torque Wi-Fi link; plug is what the cable's wait says; carrier(host) is the runtime's;
 // open(carrier,{host,name,network,carried,ended,owed}) opens Drive's station on it without changing the page; back(serial) puts it on the cable.
-export function unplug({drive,devices,saved,ping,rcInfo,missing,plug,carrier,open,back,page,toast}){
+export function unplug({drive,devices,saved,ping,rcInfo,missing,plug,carrier,open,back,page,calibrating=()=>false,toast}){
   // Who the hub on the cable is: its network's name and password together, as wifiOf in src/robot-link.cjs. Only in memory, never said.
   // air: the same of the robot Drive is on over Wi-Fi, by its station. carried: the station Drive is on over Wi-Fi since a pull, and that hub's serial and key.
   // searching: a lost Wi-Fi robot is being looked for at its other addresses, one try at a time.
@@ -61,7 +61,8 @@ export function unplug({drive,devices,saved,ping,rcInfo,missing,plug,carrier,ope
     async left(){
       const at=drive.current(),hub=known;if(at?.host!=='usb')return;
       // Going to these pages already stopped Drive's op mode (station pageChanged): one on there is Torque's own, not one to INIT again.
-      const me=++turn,since=Date.now(),ran=!['setup','calibrate','export','simulation'].includes(page())&&drive.busy();let told=false,kept=false;
+      // Nor is a calibration's, which goes on behind every page.
+      const me=++turn,since=Date.now(),ran=!calibrating()&&!['setup','calibrate','export','simulation'].includes(page())&&drive.busy();let told=false,kept=false;
       // Still the same Driver Station waiting for its cable: not closed, not another robot, and this hub isn't back.
       const waiting=async()=>!await there(at.serial)&&me===turn&&drive.current()?.id===at.id;
       // Changes nobody saved hold everything here until they are saved over the cable or given up.

@@ -79,9 +79,7 @@ Build your robot, draw a route and watch it run in full physics. No robot, no ex
 
 1. **Set up your robot.** Choose its size, drivetrain, motors, sensors and mechanisms such as intakes, shooters and turrets. You can also import your own CAD.
 
-   [Open in browser](https://aloeveraz.github.io/torque/) · [Download the desktop app](https://github.com/AloeVeraZ/torque/releases/latest) · [Download Torque Local](https://aloeveraz.github.io/torque/Torque-Local.zip)
-
-![The Starter Mecanum's chassis next to its 3D model: the wheels picked here are the wheels drawn](docs/media/robot-setup.jpg)
+   ![The Starter Mecanum's chassis next to its 3D model: the wheels picked here are the wheels drawn](docs/media/robot-setup.jpg)
 
 2. **Plan a route.** Click to add stops or draw the path. Torque keeps the whole robot clear of obstacles.
 

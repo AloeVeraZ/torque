@@ -91,6 +91,12 @@ linkTest('detect lists a hub on the cable without opening it, else a saved robot
   assert.deepEqual(w.log.filter(l=>l.startsWith('ping')).sort(),['ping 192.168.43.1','ping 192.168.49.1'],'once a hub was here, where a Control Hub or a Robot Controller phone puts itself');
 });
 
+linkTest('A hub plugged in while a calibration runs opens no station, and a press says to cancel it first',async()=>{
+  const w=await world();w.context.deckRun=()=>true;
+  await w.robot.show(w.usb,{pressed:false});await assert.rejects(w.robot.show(w.usb,{pressed:true}),/Calibration is running on the robot\. Press the spacebar to cancel it first\./);
+  assert.equal(w.frames.length,0);w.context.deckRun=()=>false;await w.robot.show(w.usb,{pressed:true});assert.equal(w.frames.length,1,'and it opens once the run has ended');
+});
+
 linkTest('each Robocol action goes to the carrier its host names',async()=>{
   const w=await world();w.answers.connectionCheck=[];
   for(const [action,fn] of [['read-all','readConfigurations'],['check','connectionCheck'],['activate','activateConfiguration'],['delete-config','deleteConfiguration'],['configure','writeConfiguration']]){

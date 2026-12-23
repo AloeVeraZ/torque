@@ -100,10 +100,14 @@ const beats=[],HIDDEN=Number(process.env.HIDDEN_SECONDS)||20,wait=ms=>new Promis
     await start();await going('again');await banner.getByRole('button',{name:'Cancel'}).click();await ended('Cancel');
     assert.match(await pane.innerText(),/[Cc]ancell?ed|[Ss]topped/);await shot('canceled');
     // Drive waits for the run, then goes live by itself.
-    await start();await page.click('#drive-tab');await going('Drive');assert.ok(await page.evaluate(()=>document.querySelector('#connect-view').inert));
+    const driveInert=()=>page.evaluate(()=>[...document.querySelectorAll('#drive-view>:not(#drive-held),#connect-view>:not(#drive-held)')].every(e=>e.inert));
+    await start();await page.click('#drive-tab');await going('Drive');assert.ok(await driveInert());
+    // With no robot open there, Drive is the connect page: the same words and the same STOP stand on it.
+    await page.evaluate(()=>{document.querySelector('#connect-view').hidden=false;document.querySelector('#drive-view').hidden=true;});
+    await page.locator('#connect-view>#drive-held').getByRole('button',{name:'STOP',exact:true}).waitFor();assert.ok(await driveInert());await shot('drive-no-robot');
     // The STOP on Drive is a real one while the run goes on.
     await page.getByRole('button',{name:'STOP',exact:true}).click();await ended('STOP on Drive');
-    await page.waitForFunction(()=>document.querySelector('#drive-held').hidden&&!document.querySelector('#drive-view>[inert]')&&!window.__calHost.debug.running(),null,{timeout:15000});
+    await page.waitForFunction(()=>document.querySelector('#drive-held').hidden&&!document.querySelector('#drive-view>[inert],#connect-view>[inert]')&&!window.__calHost.debug.running(),null,{timeout:15000});
     assert.deepEqual(errors,[]);
     console.log('PASS: a chassis tuning goes on in a hidden tab and on every page, and Space cancels it from each.');
   }catch(error){

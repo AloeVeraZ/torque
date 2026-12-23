@@ -165,6 +165,13 @@ test('the automatic left turn ends with the reason when the hub cut a motor, in 
     const link={...sim.link,send:l=>{sent.push(l);if(l==='X')stopAt=sim.clock.now();sim.link.send(l);}},cut=()=>(after==='coast'?stopAt!==null:sim.clock.now()>after)?'“lf” drew too much current':'';
     const r=await I.leftTurnRun({link,clock:frames,listen:fn=>{listeners.add(fn);return ()=>listeners.delete(fn);},powers:Object.fromEntries(NAMES.map((n,i)=>[n,[-1,1,-1,1][i]])),cut,measure:s=>L.leftTurn('hub','imu',s)});
     assert.equal(r.ok,false);assert.match(r.text,/“lf” drew too much current/);assert.equal(r.rec,undefined);assert.ok(!sent.slice(sent.indexOf('X')).some(l=>l.startsWith('M\t')),'nothing drives after X');}});
+test('the automatic left turn stops when the readings stop, though the link still says it runs',async()=>{
+  const sim=mecanum([1,1,1,1],{drift:0}),sent=[],listeners=new Set();
+  const frames={now:sim.clock.now,wait:async ms=>{await sim.clock.wait(ms);if(sim.clock.now()<.5)for(const fn of listeners)fn({t:sim.clock.now()*1000},sim.link.values());}};
+  const link={...sim.link,send:l=>{sent.push([sim.clock.now(),l]);sim.link.send(l);}};
+  const r=await I.leftTurnRun({link,clock:frames,listen:fn=>{listeners.add(fn);return ()=>listeners.delete(fn);},powers:Object.fromEntries(NAMES.map((n,i)=>[n,[-1,1,-1,1][i]])),measure:s=>L.leftTurn('hub','imu',s)});
+  assert.equal(r.ok,false);assert.match(r.text,/live readings from Torque Debug stopped/);
+  const drove=sent.filter(([,l])=>l.startsWith('M\t'));assert.ok(drove.length&&drove.at(-1)[0]<.9,'last power at '+drove.at(-1)?.[0]);assert.equal(sent.at(-1)[1],'X');});
 test('the automatic left turn stopped, or its page left, while the motors are checked or while it coasts is a stopped turn: nothing may follow it',async()=>{
   for(const at of ['check','coast'])for(const how of ['stop','away']){const sim=mecanum([1,1,1,1],{drift:0}),sent=[],listeners=new Set();let ctl=null,gone=false,pulses=0;
     const leave=()=>{if(how==='stop')ctl.stop();else gone=true;};

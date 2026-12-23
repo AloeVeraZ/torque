@@ -307,17 +307,19 @@
   const at=p=>`${Math.round(p*100)}%`,deg=v=>`${Math.abs(v).toFixed(1)}°`,tight=t=>String(t).replace(/(\d)\s%/g,'$1%'),sentence=s=>String(s||'').split(/(?<=[.!?]) /)[0];
   // A check that missed, for its row: where it missed and why, and what was kept.
   function missWords({id,run={},issue=''}){
-    const t=id==='turn'?run.turn:null,mo=id==='xy'?run.motion:null,why=t?.issue||mo?.issue||String(issue||''),m=/\b(missed|dropped twice) at (\d+)%/.exec(why);
-    const kept=t?(t.best&&!t.unsaved?`, kept ${at(t.best.power)}`:', kept nothing'):mo?(/ kept (\d+)%/.exec(why)?`, kept ${/ kept (\d+)%/.exec(why)[1]}%`:', kept nothing'):'';
+    const t=id==='turn'?run.turn:null,mo=id==='xy'?run.motion:null,why=t?.issue||mo?.issue||String(issue||''),m=/\b(missed|dropped twice) at (\d+)%|\blanded (\d+)% only on its second try/.exec(why),power=m?.[2]||m?.[3];
+    // Two moves can each have missed: what was kept is in the sentence of the one named.
+    const said=m?why.split(/(?<=[.!?]) /).find(s=>s.includes(m[0])):why,keptAt=/ kept (\d+)%/.exec(said)?.[1];
+    const kept=t?(t.best&&!t.unsaved?`, kept ${at(t.best.power)}`:', kept nothing'):mo?(keptAt?`, kept ${keptAt}%`:', kept nothing'):'';
     if(t?.unsaved&&!m)return 'not saved, because the moves before it missed';
-    if(t&&!m&&t.best&&!t.unsaved)return `failed at the 45° check${kept}`;
+    if(t&&!m&&t.best&&!t.unsaved&&!t.issue)return `failed at the 45° check${kept}`;
     if(!m){const first=sentence(issue||why).replace(/\.$/,'');return /^Not saved/.test(first)?lower(first):first?`failed: ${lower(first)}`:'failed';}
-    if(m[1]!=='missed')return `stopped at ${m[2]}%: the connection dropped twice${kept}`;
-    if(t){const miss=(t.rounds||[]).filter(r=>!r.ok&&at(r.power)===m[2]+'%').at(-1);
-      return `failed at ${m[2]}%: ${finite(miss?.worst)?`stopped ${deg(miss.worst)} off`:'the turns did not settle'}${kept}`;}
-    if(mo)return `failed at ${m[2]}%: ${lower(why.slice(0,m.index).trim())} missed twice${kept}`;
+    if(m[1]==='dropped twice')return `stopped at ${power}%: the connection dropped twice${kept}`;
+    if(t){const miss=(t.rounds||[]).filter(r=>!r.ok&&at(r.power)===power+'%').at(-1);
+      return `failed at ${power}%: ${finite(miss?.worst)?`stopped ${deg(miss.worst)} off`:'the turns did not settle'}${kept}`;}
+    if(mo)return `failed at ${power}%: ${lower(why.slice(0,m.index).trim())} ${m[1]?'missed twice':'landed only on its second try'}${kept}`;
     const next=String(issue).slice(sentence(issue).length).trim();
-    return `failed at ${m[2]}%${next?`: ${lower(sentence(next).replace(/\.$/,''))}`:''}`;}
+    return `failed at ${power}%${next?`: ${lower(sentence(next).replace(/\.$/,''))}`:''}`;}
   // The robot in one line, for the Results row: its rating and the first thing that pulled it down. '' when the run gave none.
   const healthWords=h=>!finite(h?.score)?'':`${h.score} out of 100, ${h.grade}${h.reasons?.length?`. ${tight(sentence(h.reasons[0])).replace(/\.$/,'')}`:''}`;
   // The page a team keeps: what each row measured, by wheel, and what to look at first. A check that measured nothing is named, never guessed.
