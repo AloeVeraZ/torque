@@ -746,7 +746,7 @@ function droppingHost(more={}){
   const dialog=()=>({dataset:{},innerHTML:'',open:false,setAttribute(){},remove(){},querySelector:()=>null,
     showModal(){this.open=true;state.asked=this.innerHTML;this.returnValue='run';queueMicrotask(()=>{this.open=false;this.onclose();});},close(v){this.open=false;this.returnValue=v;this.onclose?.();}});
   let click=null;
-  const box={innerHTML:'',querySelector:()=>null,addEventListener:(type,fn)=>{if(type==='click')click=fn;},ownerDocument:{createElement:dialog,body:{append(){}},addEventListener(){}}};
+  const box={innerHTML:'',querySelector:()=>null,addEventListener:(type,fn)=>{if(type==='click')click=state.click=fn;},ownerDocument:{createElement:dialog,body:{append(){}},addEventListener(){}}};
   state.press=name=>click({target:{closest:s=>s==='[data-fca]'?{dataset:{fca:name}}:null}});
   state.debug={running:()=>state.connected,latest:()=>({manifest:state.manifest}),values:()=>({}),listen:fn=>{state.listeners.add(fn);return ()=>state.listeners.delete(fn);},
     send:line=>{state.sent.push(line);return true;},onEnd:fn=>{state.end=fn;return ()=>{state.end=null;};}};
@@ -1705,10 +1705,40 @@ test('Try 80% from its button to the robot: it asks for clear space, sends the h
       await done(pane);
       assert.match(state.asked,/Space|space|clear/,name+': it asked first');assert.ok(made[0].checks.includes('turn'),String(made[0].checks));
       assert.deepEqual(tunings(state.sent),['keep-auto 0.8'],name);
+      assert.equal(state.rows.rows.turn.dropped,undefined,name+': a cut try leaves the row as it was');assert.doesNotMatch(state.asked,/progress in a file/,'a try keeps no file on the robot');
       assert.equal(state.rows.rows.turn.state,'done',name+' '+state.rows.rows.turn.issue);assert.equal(state.rows.rows.turn.run.turn.best.power,name==='lands'?.8:.75,name);
       assert.equal(saved.length,name==='lands'?1:0,name);
     }finally{pane.shown(false);A.host(null);}
   }
+});
+test('one check by itself never rates the robot: the rating Run All saved stays on the page and in the report, and the page says what the check found',async()=>{
+  const was={imu:globalThis.DeckImuDriveCal,map:globalThis.DeckWheelMap},rating=(score,grade)=>({score,grade,reasons:[],still:''}),printed=[],asides=[];
+  const turn=power=>({...was75,best:{...was75.best,power}});let next=null,accepted=null;
+  globalThis.DeckWheelMap={...was.map,printHtml:h=>printed.push(h)};
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>({stop(){},go:async()=>{o.phase('turn');await o.onCheckComplete('turn',{status:'completed',turn:next});
+    return {ok:true,general:true,partial:true,checks:o.checks,checkResults:{turn:'completed'},turn:next,health:rating(100,'good'),lines:[]};}})};
+  const {state,box}=droppingHost({runAside:h=>asides.push(h),savedChassis:()=>accepted});let pane=A.create({box,mode:'imu'});
+  const open=id=>{box.contains=()=>false;return click=>click({target:{closest:s=>s==='[data-fca-detail]'?{dataset:{fcaDetail:id}}:null}});};
+  const single={checks:['turn'],reused:{'motor-encoder':true,directions:true},withMissing:true,focus:'turn',single:true};
+  try{pane.shown(true);
+    // Nothing saved yet: the found list shows, and no rating.
+    next=turn(.85);await pane.start(single);await done(pane);
+    assert.match(asides.at(-1),/data-fca-results/);assert.doesNotMatch(box.innerHTML+asides.at(-1),/out of 100/);assert.equal(state.rows.rows.results?.run?.health,undefined);
+    // Run All saved 75% and a rating of 70; the check by itself lands 85%.
+    accepted={byGeneral:{at:'2026-12-22T00:00:00.000Z',source:'control-hub',hardware:'hw',turnProfile:{top:.75}},health:rating(70,'fair')};
+    await pane.start(single);await done(pane);
+    for(const when of ['now','after a reload']){
+      if(when!=='now'){pane.shown(false);pane=A.create({box,mode:'imu'});pane.shown(true);}
+      assert.match(box.innerHTML,/data-phase="results".*?<small>70 out of 100, fair</,when);
+      assert.match(asides.at(-1),when==='now'?/data-fca-results/:/70<\/b> out of 100/,when);
+      open('turn')(state.click);
+      assert.match(asides.at(-1),/passed at up to 85% power[\s\S]*>Try 90%</,when+': the next power is offered');assert.doesNotMatch(asides.at(-1),/Setup changed/,when);
+      assert.match(asides.at(-1),/do not use 85% yet\. Press Run All to save it\./,when);
+      open('turn')(state.click);
+    }
+    state.press('report');assert.match(printed.at(-1),/rated 70 out of 100/);
+    accepted.byGeneral.turnProfile.top=.85;pane.refresh();open('turn')(state.click);assert.doesNotMatch(asides.at(-1),/do not use/);
+  }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=was.imu;globalThis.DeckWheelMap=was.map;}
 });
 test('Continue Run All makes turn tuning again when its result was not saved',async()=>{
   const imu=globalThis.DeckImuDriveCal;

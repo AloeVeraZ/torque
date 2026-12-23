@@ -1102,9 +1102,10 @@
       if(end?.state==='failed')end.state='incomplete';
       return rows;}
     // The robot's rating: this run's, else the one saved with its settings (a check run by itself rates nothing).
-    const ratingOf=row=>row?.run?.health||(row?.state==='done'&&accepted()?H().savedChassis?.()?.health:null)||null;
+    // unsaved: a newer Run All has not written its settings, or they were undone, so the saved rating is not this one's.
+    const ratingOf=row=>row?.run?.health||(accepted()&&!checkpoint?.rows.results?.run?.unsaved?H().savedChassis?.()?.health:null)||null;
     // Results' words: canceled, not saved or not run as they are, else the robot's rating, else what kept it from one.
-    const resultWords=(x,plain)=>x.state==='todo'?x.issue||plain:x.state!=='incomplete'&&x.state!=='done'?plain:TUNE().healthWords(ratingOf(x))||(x.state==='done'?plain:'no rating yet, because a check stopped early');
+    const resultWords=(x,plain)=>x.state==='todo'&&x.issue?x.issue:!['todo','incomplete','done'].includes(x.state)?plain:TUNE().healthWords(ratingOf(x))||(x.state==='incomplete'?'no rating yet, because a check stopped early':plain);
     // runs: each part's own button ({all, odometry}), drawn under its heading while nothing runs.
     function phaseList(said=[],runs={}){const rows=phaseRows(),readiness=H().checkReadiness?.()||{},unavailable=checks()[0]||choice().refuse;
       const blocked=!running&&H().diagnostics?.()?.blocked;
@@ -1158,9 +1159,12 @@
       if(id!=='turn')return rerun(id);
       void start({checks:['turn'],reused:{'motor-encoder':true,directions:true},withMissing:true,focus:id,single:true,step:h.next});}
     const whyNot=()=>choice().refuse||(H().simulationSelected?.()?'':H().checkReadiness?.()?.motion)||checks()[0]||'';
+    // A turn check run by itself saves only its row, so its power can differ from the one the settings use.
+    const turnUnsaved=row=>{const top=row?.state==='done'&&savedSource()==='control-hub'&&row.run.turn.best?.power;
+      return finite(top)&&accepted()?.turnProfile?.top!==top?`<p>Simulation and autonomous do not use ${Math.round(top*100)}% yet. Press Run All to save it.</p>`:'';};
     function higherHtml(row){const h=row?.state==='done'&&TUNE().higher(row);if(!h)return '';
       const pc=p=>`${Math.round(p*100)}%`,turn=row.id==='turn',moved=turn&&row.run.turn.hardware!==H().hardware?.(),why=whyNot();
-      return `<p>${turn?`The robot turns at up to ${pc(h.kept)} power now. It could be higher.`:row.id==='xy'?`Torque uses the speeds it measured at ${pc(h.kept)} power. It could go higher.`:`The robot moved as it should at ${pc(h.kept)} power. It could go higher.`} ${moved?'Setup changed since, so press Run again beside this check first.':
+      return `<p>${turn?`Turn tuning passed at up to ${pc(h.kept)} power. It could be higher.`:row.id==='xy'?`Torque measured the speeds at ${pc(h.kept)} power. It could go higher.`:`The robot moved as it should at ${pc(h.kept)} power. It could go higher.`} ${moved?'Setup changed since, so press Run again beside this check first.':
         `Check that the wheels turn freely and the space is clear, then try ${pc(h.next)}. ${turn?`Torque checks the motors first. If ${pc(h.next)} misses, it keeps ${pc(h.kept)}.`:`This runs the whole check again.${row.id==='xy'?' Once it passes, press Run All to save the new speeds.':''}`}`}</p>${moved?'':`<div class="button-row"><button type="button" class="primary" data-fca-higher="${esc(row.id)}"${why?` disabled title="${esc(why)}"`:''}>Try ${pc(h.next)}</button></div>`}`;}
     // A run the connection cut marks its row (dropped). Run All can carry on from there.
     const phaseOf=check=>Object.keys(FOR_PHASE).find(id=>FOR_PHASE[id]===check);
@@ -1479,7 +1483,7 @@
         // A power tried more than once is named for each try (again, checked again, once more); the kept one is its last good try.
         // unsaved: the sample moves failed, so what landed is a reading and nothing says it was kept.
         const keptAt=t.best&&!t.unsaved?rounds.findLastIndex(x=>x.ok&&x.power===t.best.power):-1;
-        body=(t.issue&&!issue?.includes(t.issue)?`<p class="notice warn">${esc(t.issue)}</p>`:'')+higherHtml(row)+(rounds.length?table(['Turn power','Slows from','Stopped within','Took'],rounds.map((x,i)=>[`${pc(x.power)}${x.try?` ${esc(x.try)}`:''}${i===keptAt?' (kept)':''}`,finite(x.slowFrom)?`${Math.round(x.slowFrom)}°\u00a0before`:'–',dg(x.worst),finite(x.seconds)?`${x.seconds}\u00a0s`:'–'])):
+        body=(t.issue&&!issue?.includes(t.issue)?`<p class="notice warn">${esc(t.issue)}</p>`:'')+turnUnsaved(row)+higherHtml(row)+(rounds.length?table(['Turn power','Slows from','Stopped within','Took'],rounds.map((x,i)=>[`${pc(x.power)}${x.try?` ${esc(x.try)}`:''}${i===keptAt?' (kept)':''}`,finite(x.slowFrom)?`${Math.round(x.slowFrom)}°\u00a0before`:'–',dg(x.worst),finite(x.seconds)?`${x.seconds}\u00a0s`:'–'])):
             t.best?table(null,[['Turn power',pc(t.best.power)],['Slows from',`${Math.round(t.best.slowFrom)}°\u00a0before`],['Stopped within',dg(t.best.worst)]]):'')+
           (t.problem&&!issue?.includes(t.problem)?`<p class="notice warn">${esc(t.problem)}</p>`:'')+
           list(t.relative?globalThis.DeckRobotHardwareTests?.resultLines('relative-turn',t.relative)||[]:[])+
@@ -1518,14 +1522,14 @@
     // What the last run found, line by line, and where it was saved.
     const foundHtml=()=>`<ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul><p class="hint">${result.partial?'Selected check readings are saved separately from accepted chassis settings.':result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.general?'Chassis tuning saved these settings with the robot.':result.mode==='imu'?'Torque saved these readings with the robot.':'Torque saved the field camera readings with the robot.'}</p>`;
     // The chassis health score, its reasons, and that the robot still drives.
-    const healthHtml=h=>!h?'':`<h3>Chassis health</h3><p class="fca-health" data-fca-health data-grade="${esc(h.grade)}"><b class="reading">${h.score}</b> out of 100, ${esc(h.grade)}.</p>${h.reasons.length?`<ul class="fca-results" data-fca-health-reasons>${h.reasons.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}<p class="hint">${esc(h.still)}</p>`;
+    const healthHtml=h=>!h?'':`<h3>Chassis health</h3><p class="fca-health" data-fca-health data-grade="${esc(h.grade)}"><b class="reading">${h.score}</b> out of 100, ${esc(h.grade)}.</p>${h.reasons.length?`<ul class="fca-results" data-fca-health-reasons>${h.reasons.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}${h.still?`<p class="hint">${esc(h.still)}</p>`:''}`;
 
     // The report to keep and the values for the team's code. Only a real robot has values: the simulated one's never go in that file.
     const reportButtons=()=>{const rec=accepted(),sim=savedSource()==='simulation',day=finite(Date.parse(rec?.at))?new Date(rec.at).toLocaleDateString():'';
       return `<div class="button-row" data-fca-report><button type="button" class="secondary" data-fca="report">Print the report</button>${rec&&!sim&&H().saveValues?'<button type="button" class="secondary" data-fca="values">Save the values for your code</button>':''}</div>
         <p class="hint">The report is one page about this robot. To keep it as a file, choose Save as PDF in the print window.${sim?'':rec?` The values are the ones Torque saved${day?' on '+esc(day):''}, in TorqueCalibration.java.`:' There are no values for your code until Run All saves its settings.'}</p>${reportSaid?`<p class="hint" role="status" data-fca-report-said>${esc(reportSaid)}</p>`:''}`;};
     let reportSaid='';
-    async function reportAct(a){const rec=accepted(),rows=phaseRows(),sim=savedSource()==='simulation';reportSaid='';
+    async function reportAct(a){const rec=accepted(),rows=phaseRows().map(r=>r.id==='results'?{...r,run:{...r.run,health:ratingOf(r)}}:r),sim=savedSource()==='simulation';reportSaid='';
       if(a==='values'){try{const name=await H().saveValues?.();reportSaid=name?`${name} is saved. Put it in OnBot Java or TeamCode, then read its numbers from your op modes.`:'';}catch(e){reportSaid=`The values were not saved: ${e?.message||e}`;}return paint();}
       const end=rows.find(r=>r.id==='results'),when=Date.parse(end?.measuredAt||checkpoint?.at||''),day=ms=>new Date(ms).toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'});
       const map=rows.find(r=>r.id==='corners')?.run;
@@ -1533,7 +1537,7 @@
         saved:sim?'':rec?`Torque saved this robot’s settings${finite(Date.parse(rec.at))?` on ${day(Date.parse(rec.at))}`:''}. The TeleOp in Export already uses them. For your own code, press Save the values for your code beside this report and read them from TorqueCalibration.java.`:'Torque has not saved settings for this robot yet. Run All saves them once its driving checks pass.'}));}
 
     // floorTests: driving checks follow without another prompt, so this one asks for their 3 ft on every side.
-    function confirmFloorSpace(checkId,floorTests,keepsTurn){
+    function confirmFloorSpace(checkId,floorTests,turns,step){
       const movements={
         'motor-encoder':'Each motor runs in both directions. The chassis can move as the wheels turn.',
         'wheel-map':'The robot turns and slides to identify which motor drives each wheel.',
@@ -1547,7 +1551,7 @@
       dialog.dataset.fcaClearance='';dialog.setAttribute('aria-labelledby','fca-clearance-title');
       dialog.innerHTML=`<h2 id="fca-clearance-title">${esc(title)}</h2><p>${floorTests?'Center the robot on the floor with 3 ft clear on every side. It stays there for the driving checks that follow.':'Clear a 4 ft × 4 ft area (2 × 2 field tiles). Place the robot in the center.'}</p>
         <p>${esc(movements[checkId]||'The robot will turn, drive, and slide during tuning.')} Motor power can reach 100%. Keep everyone clear and stay beside Stop.</p>
-        ${keepsTurn?'<p>Torque keeps the turn tuning’s progress in a file on the robot and removes it once the result is saved. If the connection drops during turn tuning, the robot starts turning again by itself when it comes back, so stay clear until the run ends.</p>':''}
+        ${turns?`<p>${step?'':'Torque keeps the turn tuning’s progress in a file on the robot and removes it once the result is saved. '}If the connection drops during turn tuning, the robot starts turning again by itself when it comes back, so stay clear until the run ends.</p>`:''}
         <form method="dialog" class="button-row"><button class="secondary" value="cancel" autofocus>Cancel</button><button class="primary" value="run">Space is clear · start</button></form>`;
       clearanceDialog=dialog;box.ownerDocument.body.append(dialog);
       return new Promise(resolve=>{
@@ -1626,7 +1630,7 @@
         listen=fn=>d.listen?.(fn)||(()=>{});}
       if(imuOnly&&powered&&pick.kind==='robot'&&box.ownerDocument){
         const only=options.continued?null:guided()?'observer':options.checks?.length===1?options.checks[0]:tests.length&&!options.all?'directions':null;
-        if(!await confirmFloorSpace(only,tests.some(id=>!['imu-still','motor-encoder'].includes(id)),keepsTurn&&selected.checks.includes('turn')))return {ok:false,stopped:true,text:'Canceled before tuning started.'};
+        if(!await confirmFloorSpace(only,tests.some(id=>!['imu-still','motor-encoder'].includes(id)),keepsTurn&&selected.checks.includes('turn'),options.step))return {ok:false,stopped:true,text:'Canceled before tuning started.'};
         floorCleared=true;
         if(!shown||!sameTarget()||!link.running()||choice().kind!=='robot'||H().tunerActive?.()||H().checkReadiness?.()?.motion)
           return refuse('The robot connection or setup changed. Check it and start again.');
@@ -1950,6 +1954,8 @@
         const phaseIssues={},phaseStates={};
         const deviceProblems=[];
         out=run?await run.go():{ok:true,general:true,partial:true,checks:[],checkResults:{}};
+        // One check by itself, or a Run All that could not drive, has not seen enough of the robot to rate it.
+        if(options.single||options.held)delete out.health;
         closeInput();
         // A check the run went on after keeps its own words, whatever a later one says.
         for(const [check,issue] of Object.entries(out.checkIssues||{})){const id=Object.keys(FOR_PHASE).find(id=>FOR_PHASE[id]===check);phaseIssues[id]=issue;phaseStates[id]='failed';}
@@ -2182,6 +2188,8 @@
           summary:out.text||(out.partial?'Selected checks completed.':'Chassis tuning completed.'),hardware:ch.hardware,controller:'Torque Debug',
           checks:out.checks,checkResults:out.checkResults,phaseIssues:out.phaseIssues,phaseStates:out.phaseStates,evidence:out.evidence,motors:out.motors,turn:out.turn,motion:out.motion,odometry:out.odometry,
           ...(out.tests?{tests:out.tests}:{}),session:startTarget},source);
+        // The turn says which setup it was made with, as its saved copy does (readingsOf).
+        if(out.turn&&sameTarget())out.turn={...out.turn,hardware:driveKey};
         closeInput();result=out;
         if(!out.ok&&!out.stopped&&out.faults?.length)promptDebug(out.faults);
         return out;
@@ -2205,8 +2213,9 @@
         closeInput();release?.();running=null;paused=null;clearInterval(simTimer);if(leaving)setTimeout(()=>{if(leaving)shownFn(false);},0);if(imuOnly)H().runView?.({end:true,ok:!!result?.ok});
         if(imuOnly&&!manual&&sameTarget()&&result&&checkpoint&&H().saveProgress){
           checkpoint.at=new Date().toISOString();
-          const saved=[];
+          const saved=[],unanswered=!!options.step&&!result.turn;
           for(const row of phaseRows(true)){
+            if(unanswered&&row.id==='turn')continue;
             const measured=entered.has(row.id)||row.id==='results'||result.phaseStates?.[row.id]||
               (row.id.startsWith('test:')&&result.tests?.some(t=>'test:'+t.id===row.id));
             // Run All keeps the odometry part's rows as they were, and a continued one the rows it did not make again.
@@ -2223,7 +2232,7 @@
           }
           // Only the row the drop cut keeps a mark, and only a cut turn tuning its progress.
           // A run that found someone else on the robot (taken) is not one to continue; its turn tuning's progress stays.
-          const cut=linkLost&&!taken&&!personStop&&!demo&&!result.ok?cutRow():null,marked=[],turn=checkpoint.rows.turn;
+          const cut=linkLost&&!taken&&!personStop&&!demo&&!result.ok&&!(unanswered&&cutRow()==='turn')?cutRow():null,marked=[],turn=checkpoint.rows.turn;
           if(turn?.run?.turnProgress&&(personStop||selected.checks.includes('turn')&&!cut&&!taken)){delete turn.run.turnProgress;marked.push('turn');}
           if(!standing)for(const [id,row] of Object.entries(checkpoint.rows))if(row.dropped&&id!==cut){delete row.dropped;row.updatedAt=checkpoint.at;marked.push(id);}
           if(cut){const row=checkpoint.rows[cut]??={state:'todo',run:{}};row.dropped=markOf(cut,options.all&&!options.held?'all':'one');row.updatedAt=checkpoint.at;marked.push(cut);}

@@ -305,7 +305,6 @@
   // never taken comes back as null, so numbers are read with finite and never turned into one.
   const cornerName=k=>({frontLeft:'Front left',frontRight:'Front right',backLeft:'Back left',backRight:'Back right'})[k];
   const at=p=>`${Math.round(p*100)}%`,deg=v=>`${Math.abs(v).toFixed(1)}°`,tight=t=>String(t).replace(/(\d)\s%/g,'$1%'),sentence=s=>String(s||'').split(/(?<=[.!?]) /)[0];
-  // A check that missed, for its row: where it missed and why, and what was kept.
   // A check that kept a power below the most there is: it passed, at `kept`, and `next` is what to try for more. null: nothing higher
   // to try, or nothing kept. The simulated robot tunes at one power only (repeats 1), so it has no next one.
   function higher({id,run}){
@@ -316,6 +315,7 @@
     const low=re=>Math.min(...[...String(mo.issue||'').matchAll(re)].map(m=>m[1]/100)),kept=low(/ kept (\d+)%/g),next=low(/ missed at (\d+)%/g);
     return next<1&&next>kept?{kept,next}:null;}
   const higherWords=h=>`passed at ${at(h.kept)}, could be higher`;
+  // A check that missed, for its row: where it missed and why, and what was kept.
   function missWords({id,run={},issue=''}){
     const t=id==='turn'?run.turn:null,mo=id==='xy'?run.motion:null,why=t?.issue||mo?.issue||String(issue||''),m=/\b(missed|dropped twice) at (\d+)%|\blanded (\d+)% only on its second try/.exec(why),power=m?.[2]||m?.[3];
     // Two moves can each have missed: what was kept is in the sentence of the one named.

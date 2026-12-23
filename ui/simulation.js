@@ -6410,7 +6410,9 @@ r.sensorPlace=sp;
       phase==='corners'?'Which motor is on each wheel':RUN_PHASES[phase]||tuneRun.label||'Wheel preview');
     const heading=$('#hardware-run-title');
     heading.hidden=!live||!phase;heading.textContent=heading.hidden?'':title;
-    wheelReadings.hidden=!wheelView;
+    // Results is words from top to bottom: the picture and the wheel readings belong to the checks.
+    const words=!live&&!!panel.querySelector('[data-run-found] [data-fca-detail-view=results]');
+    wheelReadings.hidden=!wheelView||words;
     const grades=wheelView?(review?review.wheels||{}:tuneRun.wheels):{};
     motorPicture.dataset.phase=phase||'';motorPicture.classList.toggle('reviewing',!!review);
     const liveMotorCheck=phase==='wheels'&&live;
@@ -6419,8 +6421,6 @@ r.sensorPlace=sp;
     $('#expanded-motor-title').textContent=phase==='wheels'?'Motor and encoder response':title;
     if(expandRun.hidden&&runDialog.open)runDialog.close();
     if(panel.hidden){paintWheelCAD(false,{});return;}
-    // Results is words from top to bottom: the picture belongs to the checks.
-    const words=!live&&!!panel.querySelector('[data-run-found] [data-fca-detail-view=results]');
     motorPicture.hidden=words;$('.hardware-preview').hidden=words;
     panel.querySelector('[data-run-found]').hidden=!found;
     for(const li of wheelReadings.children){
