@@ -8,6 +8,7 @@ const Old=require(path.join(V2,'updater.cjs')),{Library:OldLibrary}=require(path
 const Now=require('../src/updater.cjs'),{Library}=require('../src/library.cjs'),RT=require('../tools/release-targets.cjs');
 const meta=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
 const workflow=fs.readFileSync(path.join(root,'.github/workflows/release.yml'),'utf8').replace(/\r\n/g,'\n');
+// V2 installs ask the archived repository, so this keeps its name.
 const BASE='e80727de2994',OTHER_BASE='0123456789ab',REPO='AloeVeraZ/Torque-RobotController';
 const SYSTEMS=[['linux','x64','SteamDeck.tar.gz'],['win32','x64','Windows.zip'],['darwin','arm64','macOS-arm64.zip']];
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'torque-compat-'));
