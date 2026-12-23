@@ -203,3 +203,17 @@ test('which way a servo moves its encoder comes from the pulse that moved it, no
 test('straight is read from settled wheels, and never from an encoder with no power',()=>{const encs=[{name:'a',voltage:3.3},{name:'b',voltage:3.3},{name:'c',voltage:3.3},{name:'d',voltage:3.3}];
   const frames=[0,1,2,3].map(i=>({'a:a':i%2?.004:3.298,'a:b':.0005,'a:c':1+i*.1,'a:d':1.5}));const got=R.straightZeros(encs,frames);
   assert.ok(Math.abs(got.zero.a-.001)<.001,'across 0 V');assert.deepEqual(got.dead,['b']);assert.deepEqual(got.moving,['c']);assert.equal(got.zero.d,1.5);assert.ok(!('b' in got.zero)&&!('c' in got.zero));});
+
+test('a whole run on a robot whose readings come late never says a motor that turned did not',async()=>{
+  // The robot is the simulated pods behind Torque Debug's lines, on a clock of its own; the page gets every reading `lag` ms late.
+  const go=async lag=>{let T=0,real;const past=[],project=lunala();
+    const later=(fn,ms=0)=>{for(let k=0;k<Math.max(1,Math.round(ms/20));k++){T+=20;if(real){real.step(.02);past.push([T,real.values()]);if(past.length>100)past.shift();}}setImmediate(fn);};
+    const page={DeckSimConfig:C,DeckHardware:H,DeckWiring,DeckChassisCal,DeckSwervePairing:P};
+    new Function('globalThis','module','document','setInterval','clearInterval','setTimeout','performance',fs.readFileSync(require.resolve('../ui/swerve-chassis-run.js'),'utf8'))(page,undefined,{activeElement:null},()=>0,()=>{},later,{now:()=>T});
+    const f=R.feedback(project);real=R.simLink(P.simPods(f.modules,{sense:SENSE,wake:.7}),f,{auto:false});
+    const values=()=>past.findLast(([t])=>t<=T-lag)?.[1]||real.values(),link={...real,values,latest:()=>({values:values()}),listen:fn=>real.listen(x=>fn(x,values()))};
+    const box={dataset:{},innerHTML:'',addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]};
+    const run=page.DeckSwerveRun.create({box,host:{project:()=>project,sim:()=>false,debug:()=>link,save(){},setWheel(){},tune:async keys=>Object.fromEntries(keys.map(k=>[k,{ok:true,text:''}]))}});
+    let done=false;run.start().then(()=>{done=true;});while(!done){await new Promise(setImmediate);if(run.state().asking)run.respond('yes');}
+    return run.state().states;};
+  for(const lag of [0,300,500])for(const [id,x] of Object.entries(await go(lag)))assert.equal(x.state,'done',`${lag} ms late, ${id}: ${x.text}`);});
