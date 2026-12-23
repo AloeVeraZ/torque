@@ -48,7 +48,7 @@ const robots=new BrowserRobots();
 let page='drive',onState,notice,awake=false,lock,openProject;
 // any: no robot was asked for by name, so Try again looks for any robot again (ui/app.js). A robot on the cable never shows Try again.
 const snapshot=()=>({page,network,loading:false,url:'',title:'',error:'',robot:null,any:!askedHost,...drive.state(),linked:drive.linked(),robots:robots.list()});
-function render(){onState?.(snapshot());}
+function render(){keepTabRobot();onState?.(snapshot());}
 // A page in a new tab, at its own address from the start: the tab never shows about:blank, and Torque never writes into it.
 function openTab(address){
   const url=normalizeUrl(address);
@@ -77,6 +77,25 @@ let dismissed=false,opening=false,driveTried=false;
 // presses: how often a robot was asked for at all, or an attempt cancelled. An attempt that finds it changed opens nothing.
 // plugged: a hub was plugged in since that press.
 let askedHost='',askedOne=false,presses=0,plugged=false;
+// The Wi-Fi robot this tab has open, kept over its reload (sessionStorage is each tab's own), so a hub on the cable, maybe another robot,
+// never takes its place by itself. comingBack: that robot, from the page load until a robot is open or the student closes it.
+const TAB_ROBOT='torque-web:tab-robot';
+let comingBack=null;
+try{const r=JSON.parse(sessionStorage.getItem(TAB_ROBOT));if(r&&hostOf(r.url)&&hostOf(r.url)!=='usb.control-hub')comingBack=r;}catch{}
+function forgetTabRobot(){comingBack=null;try{sessionStorage.removeItem(TAB_ROBOT);}catch{}}
+// On every state change, so each way a robot opens counts. One that is still asked for or didn't answer changes nothing.
+function keepTabRobot(){
+  const s=driven();if(!s)return;if(s.host==='usb')return forgetTabRobot();
+  const r=drive.state().robot;if(!drive.linked()||!r)return;comingBack=null;
+  try{sessionStorage.setItem(TAB_ROBOT,JSON.stringify({id:r.id,url:r.url,ssid:r.ssid,name:r.autoName===false?r.name:''}));}catch{}
+}
+// The page has loaded again: that robot opens as if asked for by name. One this browser no longer has saved is asked for at its address.
+function openTabRobot(){
+  if(!comingBack)return;
+  const {id,...bare}=comingBack,r=robots.find(id)||bare;
+  dismissed=false;askedHost=hostOf(r.url);askedOne=true;
+  void openFtc(r,true).catch(e=>{forgetTabRobot();window.toast?.(e.message);});
+}
 // named: this saved robot was asked for, so another one that answers at an address every hub shares is said, never opened as it.
 async function openFtc(r,named=false){
   if(kept())throw Error(KEPT);
@@ -179,7 +198,7 @@ async function show(raw,{pressed=false,instead=false}={}){
   // Already open on this hub, its own relink brings it back; another robot open stays unless the student asked for this one.
   if(cur?.id===c.id){if(pressed){dismissed=false;if(page!=='drive')navigate('drive');}return;}
   if(cur&&!pressed&&(!instead||drive.linked()||drive.unsaved()))return;// its Wi-Fi came back, or changes in Configure Robot began, while the hub was opening
-  if(!pressed&&(instead?opening:page!=='drive'||dismissed||opening))return letGo();
+  if(!pressed&&(instead?opening:page!=='drive'||dismissed||opening||comingBack))return letGo();
   opening=true;
   try{
     if(pressed){dismissed=false;if(page!=='drive')await navigate('drive');}
@@ -192,7 +211,7 @@ async function show(raw,{pressed=false,instead=false}={}){
 }
 // Drive shown with nothing open: the hub this page has open goes into its Driver Station, else screen.js connects one by itself.
 function driveArrive(){
-  if(driveTried||driven()||opening||dismissed)return;driveTried=true;
+  if(driveTried||driven()||opening||dismissed||comingBack)return;driveTried=true;
   const c=TorqueUsb.current();
   if(c)void show(c).catch(e=>window.toast?.(e.message));else void connectUSB();
 }
@@ -329,7 +348,10 @@ const driven=()=>{const s=drive.current();return s&&!drive.state().error?s:null;
 // Over Wi-Fi it has the robot only while its link is up or it is still loading: one that lost its robot leaves the cable free. Should that
 // Wi-Fi come back meanwhile, the robot's helper refuses its station for as long as the cable's relay runs (src/onbot/TorqueLink.java).
 const wifiHeld=s=>!!s&&s.host!=='usb'&&(drive.linked()||!!drive.state().loading);
-function driveLink(host){const s=driven();if(!s||s.host!=='usb'&&!wifiHeld(s))return;
+function driveLink(host){
+  // Nor do Setup and Calibrate write to or MOVE the robot on the cable in its place (comingBack).
+  if(comingBack&&host==='usb')throw Error('This tab was connected to a robot over Wi-Fi. Press Try again in Drive to connect to it again, or press Connect USB to use the robot on the cable.');
+  const s=driven();if(!s||s.host!=='usb'&&!wifiHeld(s))return;
   if(s.host==='usb'&&host!=='usb')throw Error('Close the robot in Drive to use its Wi-Fi here: Drive is connected to the robot over the USB cable, and Setup and Calibrate use that connection.');
   if(s.host!=='usb'&&host==='usb')throw Error('Close the robot in Drive to use the USB cable here: Drive is connected to the robot over Wi-Fi, and Setup and Calibrate use that connection. Or unplug the cable to keep working over Wi-Fi.');
   if(s.host!=='usb'&&host!==s.host)throw Error(`Close the robot in Drive to reach ${host}: Drive is connected to ${s.name||s.host}, and Setup and Calibrate use that connection.`);}
@@ -625,6 +647,8 @@ async function robotLinkAction(action,data){
     // STARTS THE ROBOT CONTROLLER APP when it isn't running.
     case 'rc-start':if(host==='usb')await hold(async()=>rcStart(await carrier('usb',data?.serial,data.pressed)));return true;
     case 'read-usb':{let c;const r=await hold(async()=>{c=await carrier('usb',data?.serial,data.pressed);return readThrough(await readUsb(c));});
+      // Setup → Connect's Connect over USB, the one press that names the cable here: the cable's robot was chosen, as with Drive's Connect USB.
+      if(comingBack&&data.pressed&&data.host==='usb')forgetTabRobot();
       // WRITES AND BUILDS ON ROBOT, and restarts the Robot Controller app: Torque's Wi-Fi link (web/wifi-link.js), never beside Torque Debug
       // or a send. It stops before it starts the build or the restart once Drive shows (still), so it never restarts under a Driver Station.
       if(c.serial!==servoHub){servoHub=c.serial;servo.connected();}
@@ -711,7 +735,7 @@ async function updateRobotController({file,replace,serial},progress){
 }
 // Drive's FTC Driver Station: the desktop's own page in a frame over #robot-mount (web/station.js).
 const drive=station({driverHub,render,pads,updateRobotController,carrier,robots,hardware,navigate,openTab,download,notes,mount:()=>document.querySelector('#robot-mount'),
-  dismissed:()=>{dismissed=true;stillOwed();stillUpdating();letGo();},learn:(c,info)=>cableOut.learn(c,info),lost:ms=>void cableOut.lost(ms),
+  dismissed:()=>{dismissed=true;forgetTabRobot();stillOwed();stillUpdating();letGo();},learn:(c,info)=>cableOut.learn(c,info),lost:ms=>void cableOut.lost(ms),
   // Setup's Configure Robot with nothing open: a press, so the hub on the cable opens as Done does (Chrome's picker if need be).
   openCable:async()=>show(await rawCarrier('usb',undefined,true),{pressed:true}),
   // The first of the hub's own Wi-Fi addresses where a robot answers, else null.
@@ -774,11 +798,11 @@ window.deck={
     try{await window.TorqueWorkspace?.flush();}catch{return {unsaved:true};}
   },
   // Drive showing that this robot couldn't be reached has nothing left to try again.
-  remove:async id=>{robots.remove(id);const {error,robot}=drive.state();if(error&&robot?.id===id)await drive.close();render();await window.TorqueWorkspace?.flush();},
+  remove:async id=>{robots.remove(id);const {error,robot}=drive.state();if(error&&robot?.id===id){forgetTabRobot();await drive.close();}render();await window.TorqueWorkspace?.flush();},
   devicePhoto:async tag=>{const file=window.DeckDeviceArt.PHOTOS[tag]?.[2]?.file;return file?"assets/mechanisms/"+file:null;},
   open,cancelOpen,openExternal:async address=>openTab(address),
   // Close robot: the student closed it, so nothing reopens it by itself until a press connects or the hub is plugged in again.
-  close:async()=>{dismissed=true;stillOwed();await drive.close();stillUpdating();letGo();},
+  close:async()=>{dismissed=true;forgetTabRobot();stillOwed();await drive.close();stillUpdating();letGo();},
   reload:async()=>drive.reload(),back:async()=>{},robotFocus:async()=>drive.focus(),
   stationLook:look=>drive.look(look),onStationTheme:fn=>drive.onStationTheme(fn),setTheme:theme=>drive.theme(theme),
   robotHeld:o=>robotHeld({...o,driving:drive.isOpen}),configureRobot:()=>drive.configureRobot(),onRobotConfig:fn=>drive.onRobotConfig(fn),
@@ -793,10 +817,10 @@ window.deck={
   programmerButton:(box,kind)=>programmerButton(box,kind,text=>notice?.(text)),
   onProjectOpen:fn=>{openProject=fn;},
   webReady:()=>{
-    setupBrowserUI({app,robot:{show,auto:()=>!driven()}});setupNetwork({robots,open});
+    setupBrowserUI({app,robot:{show,auto:()=>!driven()&&!comingBack}});setupNetwork({robots,open});
     setupHubWifi({usb:TorqueUsb,wifi:TorqueWifi,cable,alone,overWifi:()=>wifiHeld(driven()),robots,open,read,write,render,keep:keepCopy,resume});
     const file=window.TorqueStorageUI.mount();
-    resume.mount(navigate);
+    resume.mount(navigate);openTabRobot();
     if(file){navigate('setup');void openProject(file);}
   }
 };
