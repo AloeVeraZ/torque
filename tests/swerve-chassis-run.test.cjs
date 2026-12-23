@@ -15,7 +15,8 @@ test('Lunala: three coaxial modules, each with its servo and encoder',()=>{const
   assert.equal(R.feedback({robot:{drivetrain:'mecanum'}}),null);});
 
 test('rows: every swerve key gets its rows in order; a step that cannot apply says why',()=>{
-  assert.deepEqual(R.rowsFor(R.feedback(lunala())).map(r=>r.id),['pair','straight','directions','tune','wheels','together','results']);
+  // Continuous servos with encoders: the wheels are pointed straight once, first, and Torque measures the rest.
+  assert.deepEqual(R.rowsFor(R.feedback(lunala())).map(r=>r.id),['straight','pair','tune','wheels','together','results']);
   assert.ok(R.rowsFor(R.feedback(lunala())).every(r=>!r.skip));
   const d=R.rowsFor(R.feedback(diff(false)));assert.deepEqual(d.map(r=>r.id),['straight','directions','tune','wheels','together','results']);
   assert.ok(!d.find(r=>r.id==='tune').skip&&!d.find(r=>r.id==='together').skip,'a differential swerve tunes its steering and drives its wheels together');
@@ -187,3 +188,18 @@ test('opened on the simulated robot, the page asks for Torque Debug once the rea
   const page={DeckSimConfig:C,DeckHardware:H,DeckWiring,DeckChassisCal,DeckSwervePairing:P};new Function('globalThis','module','document','setInterval','clearInterval',fs.readFileSync(require.resolve('../ui/swerve-chassis-run.js'),'utf8'))(page,undefined,{activeElement:null},()=>0,()=>{});
   const run=page.DeckSwerveRun.create({box,host:{project:lunala,sim:()=>sim,debug:()=>null,needDebug:on=>asked.push(on)}});
   run.shown(true);assert.equal(asked.at(-1),false);sim=false;run.paint();assert.equal(asked.at(-1),true);run.shown(false);assert.equal(asked.at(-1),false);});
+
+test('pairing wakes servos that sleep for 0.7 s after their signal starts, as the real ones do',async()=>{const cross=[['front','backLeft']];
+  const {got}=await pairSim({wake:.7,cross,sense:{front:-1,backLeft:-1,backRight:-1}});
+  assert.deepEqual(Object.fromEntries(Object.entries(got.pairs).map(([k,v])=>[k,[v.encoder,v.g]])),{front:['leftPodE',-1],backLeft:['frontPodE',-1],backRight:['rightPodE',-1]});
+  // The simulation really sleeps: the same pulses with no waking miss the encoders.
+  const f=R.feedback(lunala()),pods=P.simPods(f.modules,{wake:.7}),pulses=P.plan(f.modules).filter(p=>p.phase==='out'),asleep=P.analyze(f.modules,pulses,P.runPlan(pods,pulses));
+  assert.ok(Object.values(asleep.pairs).every(p=>!p.encoder));});
+
+test('which way a servo moves its encoder comes from the pulse that moved it, not from a slept-through one’s noise',()=>{const f=R.feedback(lunala()),front=[f.modules[0]],pulses=P.plan(front),k='a:frontPodE';
+  const got=R.withSigns({pairs:{front:{encoder:'frontPodE',moved:90,sure:true}}},pulses,[{before:{[k]:1},after:{[k]:1.004},reach:{[k]:.004}},{before:{[k]:1},after:{[k]:1.8},reach:{[k]:.8}}],front);
+  assert.equal(got.front.g,-1);});
+
+test('straight is read from settled wheels, and never from an encoder with no power',()=>{const encs=[{name:'a',voltage:3.3},{name:'b',voltage:3.3},{name:'c',voltage:3.3},{name:'d',voltage:3.3}];
+  const frames=[0,1,2,3].map(i=>({'a:a':i%2?.004:3.298,'a:b':.0005,'a:c':1+i*.1,'a:d':1.5}));const got=R.straightZeros(encs,frames);
+  assert.ok(Math.abs(got.zero.a-.001)<.001,'across 0 V');assert.deepEqual(got.dead,['b']);assert.deepEqual(got.moving,['c']);assert.equal(got.zero.d,1.5);assert.ok(!('b' in got.zero)&&!('c' in got.zero));});

@@ -9,6 +9,7 @@
 //   left, right, drive, enc, pid}, moves; and beside them pairing {at, pairs:{module:{encoder, moved, sure, g}}, problems}
 //   and swerveRun {at, sim, rows:{id:{state, text}}, lines} (what the last run did, for the list and Results). Both keep the
 //   drivetrain they were measured on.
+// A swerve of continuous servos with encoders (measured) runs straight, pair, tune, wheels (one look), together, results. The others:
 // Rows: pair (find each module's encoder), straight, directions, tune, wheels, together, results; rowsFor says which apply.
 (function(root){
   const req=f=>{try{return typeof require==='function'?require(f):null;}catch{return null;}};
@@ -35,8 +36,13 @@
   const modWords=m=>`the ${String(m.name||m.key).toLowerCase()} module`,cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
   // ---- the rows of a run, in order, each with why it is skipped when it is ----
   const LABELS={pair:'Find each module’s encoder',straight:'Point the wheels straight',directions:'Steering directions',tune:'Tune the steering',wheels:'Wheel directions',together:'Wheels together',results:'Results'};
+  // Every module a continuous servo with an encoder: the person points the wheels straight once, Torque measures the rest, and
+  // one look at the end (every wheel to the front left, rolling that way) settles which way each turns and rolls.
+  const measured=fb=>fb?.family==='swerve'&&fb.modules.length>0&&fb.modules.every(m=>m.steer?.kind==='crservo'&&m.encoder);
+  const MEASURED_NEEDS={straight:[],pair:[],tune:['straight','pair'],wheels:['straight','pair'],together:['straight','pair','wheels'],results:[]};
   function rowsFor(fb){if(!fb)return [];const m=fb.modules,diff=fb.family==='diffSwerve',enc=m.some(x=>x.encoder),pos=!diff&&m.some(x=>x.steer?.kind==='servo'),motor=!diff&&m.some(x=>x.steer?.kind==='dcmotor');
     const tuneSkip=diff?'':pos?'Position servos hold their own angle, so there is no steering loop to tune.':motor?'Torque’s steering tuner is built for continuous servos, so it can’t tune a steering motor yet.':!enc?'The steering loop closes on an encoder on each module, and this robot has none.':'';
+    if(measured(fb))return ['straight','pair','tune','wheels','together','results'].map(id=>({id,label:LABELS[id],needs:MEASURED_NEEDS[id],...(['pair','tune','together'].includes(id)?{auto:true}:{})}));
     const out=[];if(enc)out.push({id:'pair',auto:true});out.push({id:'straight'},{id:'directions'},{id:'tune',auto:true,...(tuneSkip?{skip:tuneSkip}:{})},{id:'wheels'},{id:'together'},{id:'results'});
     // A differential module without an encoder knows how far it has turned only from its tune (ticksPerDeg): Wheels together waits for it.
     const bareDiff=diff&&m.some(x=>!x.encoder);
@@ -124,8 +130,10 @@
   // A module's steering angle (degrees, left +) from its encoder, zero and sense.
   const angleOf=(volts,zero,span,sense=1)=>K().steerAngle(volts,zero,span,sense);
   // What a pairing run measured, with which way positive power moved each module's encoder (g): +1 rising.
-  function withSigns(result,pulses,samples,modules){const out={};for(const [k,v] of Object.entries(result?.pairs||{})){const i=pulses.findIndex(p=>p.module===k),s=samples[i],m=modules.find(x=>x.key===k),span=modules.find(x=>x.encoder?.name===v.encoder)?.encoder?.voltage||m?.encoder?.voltage||3.3;let g=null;
-      const key=v.encoder&&(/^ap:/.test(v.encoder)?v.encoder:'a:'+v.encoder),r=s?.reach?.[key];if(key&&s&&(Number.isFinite(r)||Number.isFinite(s.after?.[key])&&Number.isFinite(s.before?.[key]))){const d=Number.isFinite(r)?r:wrap(s.after[key]-s.before[key],span),pw=pulses[i].actuators[0]?.value||1;if(Math.abs(d)>1e-3)g=Math.sign(d)*Math.sign(pw);}
+  function withSigns(result,pulses,samples,modules){const out={};for(const [k,v] of Object.entries(result?.pairs||{})){const m=modules.find(x=>x.key===k),span=modules.find(x=>x.encoder?.name===v.encoder)?.encoder?.voltage||m?.encoder?.voltage||3.3;let g=null,most=pairingApi().MOVE_DEG/360*span;
+      // From the pulse that moved it the most: a servo can sleep through its first one, whose reading is then only noise.
+      const key=v.encoder&&(/^ap:/.test(v.encoder)?v.encoder:'a:'+v.encoder);if(key)pulses.forEach((p,i)=>{const s=samples[i];if(p.module!==k||!s)return;const r=s.reach?.[key],d=Number.isFinite(r)?r:wrap(s.after?.[key]-s.before?.[key],span);
+        if(Math.abs(d)>=most){most=Math.abs(d);g=Math.sign(d)*Math.sign(p.actuators[0]?.value||1);}});
       out[k]={encoder:v.encoder??null,moved:v.moved,sure:!!v.sure,...(g?{g}:{})};}return out;}
   // The configuration problems the end pop-up lists, in plain sentences: what pairing found, and every name Setup gives the
   // chassis that the robot's configuration does not have.
@@ -140,7 +148,7 @@
     if(states.pair?.state==='done'||rec?.pairing){const found=fb.modules.filter(m=>pr[m.key]?.encoder);if(found.length)lines.push(`Each module’s encoder: ${found.map(m=>`${m.name} ${pr[m.key].encoder}`).join(', ')}.`);const lost=fb.modules.filter(m=>m.encoder&&pr[m.key]&&!pr[m.key].encoder);if(lost.length)lines.push(`No encoder moved with ${lost.map(m=>m.name.toLowerCase()).join(', ')}.`);}
     const z=rec?.steer?.zero||{},st=rec?.steer?.straight||{};if(Object.keys(z).length||Object.keys(st).length)lines.push(`Straight ahead is set for ${fb.modules.filter(m=>Number.isFinite(z[pr[m.key]?.encoder||m.encoder?.name])||Number.isFinite(st[m.steer?.name])).length} of ${fb.modules.length} modules.`);
     if(states.straight?.session)lines.push('The straight reference is kept only until the robot is turned off: point the wheels straight each time it is turned on.');
-    const flipped=fb.modules.filter(m=>(pods[m.key]?.sense??pods[m.key]?.servoSense??1)<0||pods[m.key]?.diffSteer<0);if(states.directions?.state==='done')lines.push(flipped.length?`Steering was the other way round on ${flipped.map(m=>m.name.toLowerCase()).join(', ')}, and Torque corrected it.`:'Every module turns left when it is told to.');
+    const flipped=fb.modules.filter(m=>(pods[m.key]?.sense??pods[m.key]?.servoSense??1)<0||pods[m.key]?.diffSteer<0);if((measured(fb)?states.wheels:states.directions)?.state==='done')lines.push(flipped.length?`Steering was the other way round on ${flipped.map(m=>m.name.toLowerCase()).join(', ')}, and Torque corrected it.`:'Every module turns left when it is told to.');
     const tuned=fb.modules.filter(m=>pods[m.key]?.pid?.v&&!m.second),simTuned=tuned.some(m=>pods[m.key].pid.sim);if(tuned.length)lines.push(`Steering tuned${simTuned?' on the simulated robot':''} on ${tuned.map(m=>`${m.name.toLowerCase()} (a quarter turn in ${Number.isFinite(pods[m.key].pid.settle)?(+pods[m.key].pid.settle).toFixed(2):'—'} s)`).join(', ')}.`);
     const diffTuned=fb.modules.filter(m=>m.second&&pods[m.key]?.diffTune);if(diffTuned.length)lines.push(`Steering tuned${diffTuned.some(m=>pods[m.key].diffTune.sim)?' on the simulated robot':''} on ${diffTuned.map(m=>`${m.name.toLowerCase()} (${(+pods[m.key].diffTune.ticksPerDeg).toFixed(1)} motor counts a degree${m.encoder?'':', measured by a full turn by hand'})`).join(', ')}.`);
     const rev=fb.modules.filter(m=>pods[m.key]?.flippedDrive);if(states.wheels?.state==='done')lines.push(rev.length?`The drive motor was reversed on ${rev.map(m=>m.name.toLowerCase()).join(', ')}, so every wheel rolls forward now.`:'Every wheel rolls forward on forward power.');
@@ -152,22 +160,35 @@
   const pause=ms=>new Promise(r=>setTimeout(r,ms));
   // The hub's own analog port readings (frames' b[].a, about once a second) as ap:<hub address>:<port>, beside a:<name>.
   const withPorts=(v,latest)=>{const out={...(v||{})};for(const h of latest?.frame?.b||latest?.b||[])(h.a||[]).forEach((x,i)=>{const k=`ap:${h.h}:${i}`;if(Number.isFinite(x)&&!(k in out))out[k]=x;});return out;};
-  async function measurePairing(link,modules,P,{stopped=()=>false,say=()=>{},sleep=pause,config=null,rawPorts=false}={}){const mods=modules.filter(m=>m.encoder),pulses=P.plan(mods,{rawPorts}),samples=[],spans={};
+  // A continuous servo ignores its power for about 0.7 s after its signal starts (measured on a real swerve), so each is woken
+  // with AWAKE, a power too small to turn it, and kept on it between pulses.
+  const AWAKE=.01,WAKE_MS=1100;
+  async function measurePairing(link,modules,P,o={}){const quick=await pairOnce(link,modules,P,{...o,rawPorts:false});
+    // A module nothing moved with is tried once more, slower, with the hub's own ports read too (about once a second).
+    if(!quick||!o.rawPorts&&!o.retry||modules.every(m=>!m.encoder||quick.pairs[m.key]?.encoder))return quick;return pairOnce(link,modules,P,o);}
+  async function pairOnce(link,modules,P,{stopped=()=>false,say=()=>{},sleep=pause,config=null,rawPorts=false}={}){const mods=modules.filter(m=>m.encoder),pulses=P.plan(mods,{rawPorts}),samples=[],spans={},servos=mods.filter(m=>m.steer?.kind==='crservo').map(m=>m.steer.name);
+    const rest=async(ms,skip=[])=>{for(let left=ms;left>0&&!stopped();left-=80){for(const n of servos)if(!skip.includes(n))link.send(`C\t${n}\t${AWAKE}`);await sleep(Math.min(80,left));}};
     for(const m of mods)spans['a:'+m.encoder.name]=m.encoder.voltage||3.3;const outs=pulses.filter(p=>p.phase!=='back').length;let n=0;
+    if(servos.length)await rest(WAKE_MS);
     for(const pl of pulses){if(stopped())return null;if(pl.phase!=='back')say(++n,outs,modules.find(x=>x.key===pl.module)||{key:pl.module});
       const smp=P.sampler(spans),read=()=>smp.add(withPorts(link.values(),link.latest?.()));read();const off=link.listen?.(()=>read());
-      const cmd=a=>a.kind==='servo'?'S':a.kind==='crservo'?'C':'M',on=pl.actuators.map(a=>`${cmd(a)}\t${a.name}\t${a.value}`),zero=pl.actuators.filter(a=>a.kind!=='servo').map(a=>`${cmd(a)}\t${a.name}\t0`);
+      const cmd=a=>a.kind==='servo'?'S':a.kind==='crservo'?'C':'M',on=pl.actuators.map(a=>`${cmd(a)}\t${a.name}\t${a.value}`),zero=pl.actuators.filter(a=>a.kind==='dcmotor').map(a=>`M\t${a.name}\t0`),mine=pl.actuators.map(a=>a.name);
       // Sent again a little inside resendMs, so a late timer never lets Torque Debug's 300 ms watchdog come near.
-      if(pl.resendMs>0){const every=Math.max(20,pl.resendMs*.8);for(let k=0;k<Math.ceil(pl.seconds*1000/every)&&!stopped();k++){for(const l of on)link.send(l);await sleep(every);}}
+      if(pl.resendMs>0){const every=Math.max(20,pl.resendMs*.8);for(let k=0;k<Math.ceil(pl.seconds*1000/every)&&!stopped();k++){for(const l of on)link.send(l);for(const s of servos)if(!mine.includes(s))link.send(`C\t${s}\t${AWAKE}`);await sleep(every);}}
       else{for(const l of on)link.send(l);await sleep(pl.seconds*1000);}
-      for(const l of zero)link.send(l);await sleep(pl.settle*1000);read();off?.();samples.push(smp.result());}
+      for(const l of zero)link.send(l);if(servos.length)await rest(pl.settle*1000);else await sleep(pl.settle*1000);read();off?.();samples.push(smp.result());}
     link.send('X');if(stopped())return null;const result=P.analyze(mods,pulses,samples,{config,spans});return {result,pairs:withSigns(result,pulses,samples,mods),pulses,samples};}
   // The least power that turns each differential module one way: pulse(still, power) drives the ones not yet turned and answers
   // those that did. At the most power one still stuck is tried once more (walkPowers). -> the modules that never turned.
   async function diffStarts(mods,pulse,stopped){const starts=[];for(let u=.04;u<=DIFF_MAX+1e-9;u+=.02)starts.push(+u.toFixed(3));let left=mods.slice();
     await (root.DeckChassisTeleop||req('./sim-chassis-teleop.js')).walkPowers(starts,async u=>{if(stopped())return;const went=await pulse(left,u);left=left.filter(m=>!went.includes(m));return !left.length||(u===starts.at(-1)?false:null);},{enough:0});
     return left;}
-  const api={diffStarts,diffPowers,backPower,commonOf,diffTicks,handTicks,diffAngle,diffShare,diffVerdict,DIFF_GENTLE,DIFF_MAX,servoTravel,measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
+  // The straight reading of each encoder from half a second of readings: {zero: {name: volts}, dead: [name], moving: [name]}. A
+  // port with no signal reads 0 to 0.001 V, which is never taken as straight.
+  function straightZeros(encoders,frames){const zero={},dead=[],moving=[];for(const e of encoders){const span=e.voltage||3.3,xs=frames.map(f=>f?.['a:'+e.name]).filter(Number.isFinite);
+      if(!xs.length||Math.max(...xs)<.003){dead.push(e.name);continue;}const d=xs.map(x=>wrap(x-xs[0],span));if((Math.max(...d)-Math.min(...d))/span*360>4){moving.push(e.name);continue;}
+      const v=xs[0]+d.reduce((t,x)=>t+x,0)/d.length;zero[e.name]=+(((v%span)+span)%span).toFixed(4);}return {zero,dead,moving};}
+  const api={measured,straightZeros,diffStarts,diffPowers,backPower,commonOf,diffTicks,handTicks,diffAngle,diffShare,diffVerdict,DIFF_GENTLE,DIFF_MAX,servoTravel,measurePairing,feedback,isSwerve,rowsFor,blocked,usableModules,NEEDS,LABELS,configProblems,resultLines,withSigns,simLink,pairingApi,DATE,angleOf};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   // ================= the pane =================
@@ -189,7 +210,7 @@
     const pairing=()=>fits(rec().pairing),pairs=()=>pairing()?.pairs||null;
     // The link the run drives: the robot's Torque Debug, or the simulated pods when no robot is connected.
     // The simulated robot is wired as Setup says unless a test asks otherwise (__torqueSwerveSim: simPods' options, reversed).
-    let simKey='';const link=()=>{if(!host.sim())return host.debug();const f=fb(),o=root.__torqueSwerveSim||{},key=JSON.stringify([f.modules,o]);if(simLinkNow&&key!==simKey&&!run){simLinkNow.end();simLinkNow=null;simStraight=null;}if(!simLinkNow){simKey=key;sim=P().simPods(f.modules,{sense:Object.fromEntries(f.modules.map(m=>[m.key,1])),...o});simLinkNow=simLink(sim,f,{reversed:o.reversed||{}});}return simLinkNow;};
+    let simKey='';const link=()=>{if(!host.sim())return host.debug();const f=fb(),o=root.__torqueSwerveSim||{},key=JSON.stringify([f.modules,o]);if(simLinkNow&&key!==simKey&&!run){simLinkNow.end();simLinkNow=null;simStraight=null;}if(!simLinkNow){simKey=key;sim=P().simPods(f.modules,{sense:Object.fromEntries(f.modules.map(m=>[m.key,1])),wake:.7,...o});simLinkNow=simLink(sim,f,{reversed:o.reversed||{}});}return simLinkNow;};
     const send=line=>link()?.send?.(line);
     const encName=m=>pairs()?.[m.key]?.encoder||m.encoder?.name||null;
     const spanOf=m=>m.encoder?.voltage||3.3;
@@ -221,7 +242,41 @@
       if(!got)return {state:'stopped'};const res=got.result,r=rec();r.pairing={at:new Date().toISOString(),drivetrain:run.drivetrain,pairs:got.pairs,problems:res.problems||[]};save();
       const lost=mods.filter(m=>!r.pairing.pairs[m.key]?.encoder),bad=res.problems?.length||0;
       return {state:lost.length===mods.length?'failed':'done',text:lost.length?`No encoder moved with ${lost.map(m=>m.name.toLowerCase()).join(', ')}. The steps that steer ${lost.length>1?'those modules':'that module'} leave it out.`:bad?`Found every module’s encoder. ${bad} configuration problem${bad>1?'s':''} kept for the end.`:'Found every module’s encoder, as the configuration names them.'};}
-    async function stepStraight(f){const mods=usableModules(f,pairs()),coax=mods.filter(m=>m.steer&&m.encoder),servos=mods.filter(m=>m.steer?.kind==='servo'),diffBare=mods.filter(m=>m.second&&!m.encoder),diffEnc=mods.filter(m=>m.second&&m.encoder);
+    const namesOf=ms=>ms.map(m=>m.name.toLowerCase()).join(', '),wakeAll=mods=>{for(const m of mods)if(m.steer?.kind==='crservo')send(`C\t${m.steer.name}\t0`);};
+    async function stepStraightMeasured(f){const encs=f.modules.map(m=>m.encoder);// X lets the encoders' power go; a zero power brings it back and turns nothing
+      send('X');wakeAll(f.modules);const a=await ask({id:'straight',kind:'straight',servos:[],once:true});if(a===null)return {state:'stopped'};
+      wakeAll(f.modules);say('Reading where straight is…');await sleep(300);const frames=[];for(let i=0;i<12&&!stopped();i++){frames.push({...(link().values()||{})});await sleep(40);}if(stopped())return {state:'stopped'};
+      const got=straightZeros(encs,frames);if(got.moving.length)return {state:'failed',text:`${got.moving.join(', ')} was still moving. Let go of the wheels, then run this again.`};
+      if(!Object.keys(got.zero).length)return {state:'failed',text:'No encoder sends a reading. Check that the robot’s battery is on and the encoder cables are in, then run this again.'};
+      if(host.sim())simStraight=simLinkNow?.angles?.()||null;const r=rec(),old=r.steer?.zero||{},zero={...old,...got.zero};for(const n of got.dead)delete zero[n];r.steer={...r.steer,at:new Date().toISOString(),zero};
+      for(const m of f.modules){const x=podRec(m.key);delete x.left;delete x.right;}r.moves={};if(!host.sim())host.setSteerZero?.(zero);save();
+      return {state:'done',text:got.dead.length?`Straight ahead is set, but ${got.dead.join(', ')} sends no reading. Check its cable.`:`Straight ahead is set for ${encs.length} modules.`};}
+    // The modules a measured step can hold at an angle, and the ones it has to leave out.
+    const readyOf=f=>{const z=rec().steer?.zero||{},on=usableModules(f,pairs()).filter(m=>Number.isFinite(z[encName(m)]));return {on,off:f.modules.filter(m=>!on.includes(m))};};
+    const leftOut=off=>`Torque cannot steer ${namesOf(off)}: its encoder was not found. Check its cable, then run Chassis Tuning again.`;
+    // One look: every module 45° to the left, rolling forward. A wheel that points or rolls the other way is marked, corrected and shown again.
+    async function stepLook(f){const {on,off}=readyOf(f);if(off.length)return {state:'failed',text:leftOut(off)};
+      for(let round=0;round<3;round++){say('Pointing every wheel to the front left…');for(const m of on)hold(m,45);await settle(on,45);if(stopped())return {state:'stopped'};
+        const miss=on.filter(m=>!(Math.abs(wrapDeg(angleNow(m,link().values()||{})-45))<8));if(miss.length){send('X');return {state:'failed',text:`${cap(namesOf(miss))} did not reach 45°. Run Tune the steering, then this again.`};}
+        const v0=link().values()||{};say('Rolling every wheel slowly…');run.rolling=true;await pulse(on.map(m=>`M\t${m.drive.name}\t${(.25*(reversed(m)?-1:1)).toFixed(2)}`),1200,on.map(m=>`M\t${m.drive.name}\t0`));run.rolling=false;const v1=link().values()||{};send('X');if(stopped())return {state:'stopped'};
+        const ticks=Object.fromEntries(on.map(m=>[m.key,(v1[`m:${m.drive.name}:pos`]-v0[`m:${m.drive.name}:pos`])*(reversed(m)?-1:1)])),keys=on.map(m=>m.key);
+        const all=await ask({id:'look',kind:'yesno',q:'Did every wheel point to the front left and roll that way?',yes:'Yes, every one',no:'No'});if(all===null)return {state:'stopped'};
+        let turned=[],back=[];if(!all){turned=await ask({id:'directions',kind:'mark',modules:keys,q:'Did every wheel point to the front left?',yes:'Yes, every one',no:'No, some pointed to the front right',pick:'Mark the wheels that pointed to the front right'});if(turned===null)return {state:'stopped'};
+          back=await ask({id:'wheels',kind:'mark',modules:keys,q:'Did every wheel roll forward, the way it pointed?',yes:'Yes, every one',no:'No, some rolled backward',pick:'Mark the wheels that rolled backward'});if(back===null)return {state:'stopped'};}
+        for(const m of on){const x=podRec(m.key);x.sense=(turned.includes(m.key)?-1:1)*(x.sense||1);keepWheel(m,back.includes(m.key),ticks[m.key]);if(all){x.left=true;x.right=true;}else{delete x.left;delete x.right;}}
+        save();if(all)return {state:'done',text:round?'Corrected, and every wheel turns and rolls the right way now.':'Every wheel turns and rolls the right way.'};
+        if(!turned.length&&!back.length)return {state:'failed',text:'Nothing was marked, so nothing was corrected. Run this again and watch the wheels.'};}
+      return {state:'failed',text:'Some wheels were still wrong after two corrections. Check that each encoder turns with its wheel, then run this again.'};}
+    // Forward, backward, left and right, each checked by the encoders and the motors' counts, with nothing to answer.
+    async function stepTogetherMeasured(f){const {on,off}=readyOf(f);if(off.length)return {state:'failed',text:leftOut(off)};const moves=K().togetherMoves(K().chassisOf(host.realProject?.()||proj(),C())),r=rec();r.moves={};
+      for(const mv of moves){const deg=mv.deg||0;say(`${mv.label}: pointing the wheels…`);for(const m of on)hold(m,deg);await settle(on,deg);if(stopped())return {state:'stopped'};
+        const v0=link().values()||{},miss=on.filter(m=>!(Math.abs(wrapDeg(angleNow(m,v0)-deg))<8));if(miss.length){send('X');return {state:'failed',text:`${mv.label}: ${namesOf(miss)} did not reach ${deg}°. Run Tune the steering, then this again.`};}
+        const way=m=>mv.wheels.find(w=>w.key===m.key)?.power??1;say(`${mv.label}…`);run.rolling=true;await pulse(on.map(m=>`M\t${m.drive.name}\t${(.3*(reversed(m)?-1:1)*way(m)).toFixed(2)}`),700,on.map(m=>`M\t${m.drive.name}\t0`));run.rolling=false;if(stopped())return {state:'stopped'};
+        const v1=link().values()||{},flat=on.filter(m=>!((v1[`m:${m.drive.name}:pos`]-v0[`m:${m.drive.name}:pos`])*(reversed(m)?-1:1)*Math.sign(way(m))*(podRec(m.key).enc||1)>5));
+        if(flat.length){send('X');return {state:'failed',text:`${mv.label}: the motor of ${namesOf(flat)} counted no turn that way. Check its motor and encoder cables, then run this again.`};}
+        r.moves[mv.id]=true;save();}
+      for(const m of on)hold(m,0);await settle(on,0,1500);send('X');return {state:'done',text:'Forward, backward, left and right all drive together.'};}
+    async function stepStraight(f){if(measured(f))return stepStraightMeasured(f);const mods=usableModules(f,pairs()),coax=mods.filter(m=>m.steer&&m.encoder),servos=mods.filter(m=>m.steer?.kind==='servo'),diffBare=mods.filter(m=>m.second&&!m.encoder),diffEnc=mods.filter(m=>m.second&&m.encoder);
       for(const m of servos){const s=rec().steer?.straight?.[m.steer.name]??.5;run.servo[m.key]=s;send(`S\t${m.steer.name}\t${s.toFixed(4)}`);}
       send('X');for(const m of servos)send(`S\t${m.steer.name}\t${run.servo[m.key].toFixed(4)}`);
       const a=await ask({id:'straight',kind:'straight',servos:servos.map(m=>m.key)});if(a===null)return {state:'stopped'};
@@ -267,7 +322,7 @@
       const mods=usable.filter(m=>m.steer?.kind==='crservo'&&m.encoder);if(!mods.length)return {state:'skipped',text:'No module has a continuous servo and an encoder to tune.'};
       if(host.sim()){say('Tuning every simulated module’s steering…');const out=await simTuneCoax(mods);send('X');if(stopped())return {state:'stopped'};const bad=mods.filter(m=>!out[m.key]?.ok);
         return bad.length?{state:'failed',text:bad.map(m=>`${m.name}: ${out[m.key]?.text||'it did not finish.'}`).join(' ')}:{state:'done',text:`Tuned ${mods.length} simulated module${mods.length>1?'s':''}.`};}
-      say('Tuning every module’s steering. This takes about two minutes, one module measuring at a time…');
+      say('Tuning every module’s steering, one at a time. You do not need to do anything…');
       const names=Object.fromEntries(mods.map(m=>[m.key,encName(m)])),out=await host.tune(mods.map(m=>m.key),names);if(stopped())return {state:'stopped'};
       const bad=mods.filter(m=>!out?.[m.key]?.ok);return bad.length?{state:'failed',text:bad.map(m=>`${m.name}: ${out?.[m.key]?.text||'it did not finish.'}`).join(' ')}:{state:'done',text:`Tuned ${mods.length} module${mods.length>1?'s':''}.`};}
     // ---- Tune the steering on the simulated robot (coaxial): a short tune of its own on the simulated pods, not the robot's
@@ -344,18 +399,20 @@
       for(const m of mods){const x=podRec(m.key),k=g[m.key];x.diffTune={at,sim:host.sim(),ticksPerDeg:ticks[m.key].ticksPerDeg,tickSign:ticks[m.key].tickSign,kP:k.kP,kS:k.kS,maxPower:k.maxPower,tolDeg:k.tolDeg};}save();
       await diffLoop(mods,Object.fromEntries(mods.map(m=>[m.key,0])),g,{ms:2500});send('X');
       return {state:'done',text:`Tuned ${mods.length} ${host.sim()?'simulated ':''}module${mods.length>1?'s':''}.`};}
-    async function stepWheels(f){const mods=f.modules;for(const m of mods)if(m.steer)hold(m,0);await settle(mods.filter(m=>m.steer),0,1500);
+    // What a spin said of one wheel: reversed in Setup when it rolled backward, and which way its motor counts.
+    function keepWheel(m,back,t){const x=podRec(m.key),enc=Number.isFinite(t)&&Math.abs(t)>2?(t<0?-1:1):undefined,rev=back?!reversed(m):reversed(m);if(back)x.flippedDrive=!x.flippedDrive;if(!x.flippedDrive)delete x.flippedDrive;
+      if(host.sim()){x.simReversed=rev;x.drive=true;if(enc)x.enc=enc;}else host.setWheel(m.key,{reversed:rev,...(enc?{enc}:{})});}
+    async function stepWheels(f){if(measured(f))return stepLook(f);const mods=f.modules;for(const m of mods)if(m.steer)hold(m,0);await settle(mods.filter(m=>m.steer),0,1500);
       const v0=link().values()||{};say('Spinning every wheel slowly forward…');
       const line=(m,p)=>m.second?[`M\t${m.drive.name}\t${(p*(rec().pods?.[m.key]?.diffDrive||1)).toFixed(2)}`,`M\t${m.second.name}\t${(-p*(rec().pods?.[m.key]?.diffDrive||1)).toFixed(2)}`]:[`M\t${m.drive.name}\t${(p*(reversed(m)?-1:1)).toFixed(2)}`];
       run.rolling=true;await pulse(mods.flatMap(m=>line(m,.25)),1000,mods.flatMap(m=>line(m,0)));run.rolling=false;send('X');if(stopped())return {state:'stopped'};
       const v1=link().values()||{},ticks=Object.fromEntries(mods.map(m=>[m.key,(v1[`m:${m.drive.name}:pos`]-v0[`m:${m.drive.name}:pos`])*(m.second?1:reversed(m)?-1:1)]));
       const a=await ask({id:'wheels',kind:'mark',modules:mods.map(m=>m.key),q:'Did every wheel roll forward?',yes:'Yes, every one',no:'No, some rolled backward',pick:'Mark the wheels that rolled backward'});if(a===null){send('X');return {state:'stopped'};}
-      const back=new Set(a);for(const m of mods){const x=podRec(m.key),t=ticks[m.key],enc=Number.isFinite(t)&&Math.abs(t)>2?(t<0?-1:1):undefined;
+      const back=new Set(a);for(const m of mods){const x=podRec(m.key),t=ticks[m.key];
         if(m.second){if(back.has(m.key))x.diffDrive=-(x.diffDrive||1);else x.diffDrive=x.diffDrive||1;x.drive=true;continue;}
-        const rev=back.has(m.key)?!reversed(m):reversed(m);if(back.has(m.key))x.flippedDrive=true;else delete x.flippedDrive;
-        if(host.sim()){x.simReversed=rev;x.drive=true;if(enc)x.enc=enc;}else host.setWheel(m.key,{reversed:rev,...(enc?{enc}:{})});}
+        keepWheel(m,back.has(m.key),t);}
       save();send('X');return {state:'done',text:back.size?`Reversed ${[...back].map(k=>mods.find(m=>m.key===k).name.toLowerCase()).join(', ')}, so every wheel rolls forward now.`:'Every wheel rolls forward on forward power.'};}
-    async function stepTogether(f){const diffs=usableModules(f,pairs()).filter(m=>m.second);if(diffs.length)return stepTogetherDiff(diffs);const mods=usableModules(f,pairs()),ch=K().chassisOf(host.realProject?.()||proj(),C()),moves=K().togetherMoves(ch),r=rec();r.moves={};
+    async function stepTogether(f){if(measured(f))return stepTogetherMeasured(f);const diffs=usableModules(f,pairs()).filter(m=>m.second);if(diffs.length)return stepTogetherDiff(diffs);const mods=usableModules(f,pairs()),ch=K().chassisOf(host.realProject?.()||proj(),C()),moves=K().togetherMoves(ch),r=rec();r.moves={};
       for(const mv of moves){if(stopped())return {state:'stopped'};say(`${mv.label}: pointing the wheels…`);for(const m of mods)hold(m,mv.deg||0);await settle(mods,mv.deg||0,2000);
         const pw=mods.map(m=>`M\t${m.drive.name}\t${(.3*(reversed(m)?-1:1)*(mv.wheels.find(w=>w.key===m.key)?.power??1)).toFixed(2)}`);say(`${mv.label}…`);
         run.rolling=true;await pulse(pw,1000,mods.map(m=>`M\t${m.drive.name}\t0`));run.rolling=false;send('X');if(stopped())return {state:'stopped'};
@@ -389,7 +446,7 @@
       for(const row of rows)if(!only||row.id===only){if(row.skip)run.states[row.id]={state:'skipped',text:row.skip};else if(!only)delete run.states[row.id];}
       paint();
       try{for(const row of rows){if(run.stop)break;if(only&&row.id!==only)continue;if(row.skip||row.id==='results')continue;
-          const why=blocked(row.id,run.states,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id),row.needs);if(why){run.states[row.id]={state:'blocked',text:why};if(only)break;continue;}
+          const why=blocked(row.id,run.states,row.id==='pair'||row.id==='straight'&&measured(f)?null:usableModules(f,pairs()),rows.map(r=>r.id),row.needs);if(why){run.states[row.id]={state:'blocked',text:why};if(only)break;continue;}
           run.now=row.id;run.from=performance.now();run.cut='';run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
           stopped();if(run.cut)out={state:'failed',text:run.cut};
           run.states[row.id]=run.stop?{state:'stopped',text:run.lost==='swap'?(run.sim?'A robot was connected during the simulated run, so Torque stopped it. Press Run Chassis Tuning again.':'The robot was disconnected during the run, so Torque stopped.'):run.lost?'The robot stopped sending readings, so Torque stopped.':'Stopped.'}:out;keep();paint();}
@@ -423,14 +480,14 @@
     const notLive=()=>!host.sim()&&!host.debug()?.running?.()?'Wait until Calibrate says Torque Debug is running on the robot.':'';
     function rowsHtml(f){const rows=rowsFor(f),st=states(),busy=!!run,offline=host.sim();
       return `<div data-swr-phases><h3>Checks for this run</h3><ol class="cal-phase-list">${rows.map((row,i)=>{const x=st[row.id],[mark,word]=stateWord(x,i);
-        const why=busy?'A run is going on. Stop it first.':notLive()||blocked(row.id,st,row.id==='pair'?null:usableModules(f,pairs()),rows.map(r=>r.id),row.needs);
+        const why=busy?'A run is going on. Stop it first.':notLive()||blocked(row.id,st,row.id==='pair'||row.id==='straight'&&measured(f)?null:usableModules(f,pairs()),rows.map(r=>r.id),row.needs);
         const verb=offline?'Run in simulation':!x||['blocked','skipped'].includes(x.state)?'Run':'Run again';
         const again=row.id==='results'||row.skip?'':busy&&run.now===row.id?'':`<button type="button" class="secondary" data-swr-rerun="${row.id}" aria-label="${esc(verb)}: ${esc(row.label)}"${why?` disabled title="${esc(why)}"`:''}>${esc(verb)}</button>`;
         return `<li data-phase="${row.id}" data-state="${x?.state||'todo'}"${x?.state==='now'?' aria-current="step"':''}><span class="fca-mark" aria-hidden="true">${esc(mark)}</span><div class="fca-phase-name"><span>${esc(row.label)}</span><small>${esc(x?.state==='now'?'running':row.skip&&!x?row.skip:word)}</small></div>${again}</li>`;}).join('')}</ol></div>`;}
     // The question or instruction of the step running now.
     function askHtml(f){if(!asking)return run?`<p role="status" data-swr-status>${esc(said||'Starting…')}</p>`:'';const a=asking,mods=f.modules;
       if(a.kind==='straight'){const servos=mods.filter(m=>a.servos.includes(m.key)),coax=mods.filter(m=>!a.servos.includes(m.key)&&m.encoder),bare=mods.filter(m=>m.second&&!m.encoder);
-        return `<div data-swr-ask="straight"><p>${servos.length?'Torque moved each steering servo to its middle. Press Left and Right until every wheel points straight ahead, bevel gears all on the same side, then press Set straight.':'Turn every wheel by hand until it points straight ahead, bevel gears all on the same side, then press Set straight.'}</p>
+        return `<div data-swr-ask="straight"><p>${servos.length?'Torque moved each steering servo to its middle. Press Left and Right until every wheel points straight ahead, bevel gears all on the same side, then press Set straight.':'Turn every wheel by hand until it points straight ahead, bevel gears all on the same side, then press Set straight.'}${a.once?' Torque does the rest, and asks you to look at the wheels once near the end.':''}</p>
           ${coax.length?`<ul class="cal-sense-rows">${coax.map(m=>`<li><b>${esc(m.name)}</b> <code>${esc(encName(m))}</code>: <span class="reading" data-swr-volts="${esc(encName(m))}"></span> V</li>`).join('')}</ul>`:''}
           ${servos.length?`<ul class="swr-nudges">${servos.map(m=>`<li><b>${esc(m.name)}</b><div class="button-row"><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="-5" aria-label="${esc(m.name)}: turn right 5°">Right 5°</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="-1" aria-label="${esc(m.name)}: turn right 1°">Right 1°</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="1" aria-label="${esc(m.name)}: turn left 1°">Left 1°</button><button type="button" class="secondary" data-swr-nudge="${m.key}" data-by="5" aria-label="${esc(m.name)}: turn left 5°">Left 5°</button></div></li>`).join('')}</ul>`:''}
           ${bare.length?'<p class="hint">Without an encoder on the module, Torque keeps the drive motors’ counts as straight until the robot is turned off.</p>':''}

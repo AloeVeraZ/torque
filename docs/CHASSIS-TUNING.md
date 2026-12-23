@@ -48,6 +48,8 @@ The active localizer has its own row. Its readings are excluded from the passive
 
 On a swerve robot (any swerve drivetrain, FTC Control Hub), Automatic tuning → Chassis tuning is its own run (`ui/swerve-chassis-run.js`). Run Chassis Tuning goes through these rows in order and stops only where a person must act. Each row also has its own Run. Stop sends `X` at once. Every `C` and `M` power is sent again every 100 ms while it lasts, because Torque Debug drops a power after 300 ms.
 
+A swerve whose modules all have a continuous steering servo and an encoder has a shorter run, with two things to do. First the student points every wheel straight ahead by hand and presses Set straight. Torque then finds each module’s encoder and tunes the steering by itself, turns every wheel 45° to the left and rolls it slowly forward, and asks once whether every wheel pointed to the front left and rolled that way. A wheel that did not is marked, corrected and shown again. Wheels together then checks the four moves from the encoders and the motors’ counts, with nothing to answer. The servos are woken before they are measured: a continuous servo ignores its power for about 0.7 s after its signal starts. The table below is the run of every other swerve.
+
 | Row | Applies to | What happens | Record |
 | --- | --- | --- | --- |
 | Find each module’s encoder | Modules with an output-shaft encoder | Torque turns each module a little, one at a time, and pairs each encoder with the module that moved it (`DeckSwervePairing`). Problems are kept for the end. A module whose encoder is not found is left out of the steps that steer it. | `calibration.chassis.pairing` |

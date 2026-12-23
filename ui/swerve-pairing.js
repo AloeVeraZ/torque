@@ -198,6 +198,7 @@
   // opts: seed, noise (volts), deadband, top (deg/s at full power), lag (s), motorTop, start ({key: deg}),
   // cross ([[keyA, keyB]]: their encoders read each other's pod), unplug ([key]), ports ({key: port | {hub, port}}: its
   // encoder is on that port instead, unconfigured), still ([key]: its steering does nothing), sense ({key: ±1}), hubs
+  // wake (s: a continuous servo ignores its power this long after its signal starts; X ends the signal, as on the robot),
   // (the configuration's hubs, for expansion addresses), offset ({key: 0..1}: where in its turn its encoder reads 0 V).
   function rng(seed){let a=(seed>>>0)||1;return ()=>{a=a+0x6D2B79F5>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296;};}
   function simPods(modules,opts={}){
@@ -210,10 +211,10 @@
       encoders.push({pod:pods.find(p=>p.m.key===reads.get(m.key)),address:hubAddress(hub,opts.hubs),port,span:encSpan(e),offset:(()=>{const r=rand();return opts.offset?.[m.key]??r;})(),sense:opts.sense?.[m.key]??-1});}
     const configured=modules.filter(m=>m.encoder?.name).map(m=>({name:m.encoder.name,address:hubAddress(m.encoder.hub,opts.hubs),port:m.encoder.port}));
     const addresses=[...new Set([CONTROL,...configured.map(c=>c.address),...encoders.map(e=>e.address)])].filter(finite);
-    let t=0,heard=-Infinity;const powers=new Map(),positions=new Map();
+    let t=0,heard=-Infinity;const powers=new Map(),positions=new Map(),signal=new Map();
     const actuator=name=>{for(const p of pods){const m=p.m;if(m.steer?.name===name)return {p,kind:kindOf(m.steer)};if(m.second&&(m.drive?.name===name||m.second.name===name))return {p,kind:'diff'};if(m.drive?.name===name)return {p,kind:'drive'};}return null;};
-    function command(name,value){heard=t;if(name==='X'){powers.clear();return;}const a=actuator(name);if(!a||!finite(+value))return;
-      if(a.kind==='servo'){positions.set(name,clamp(+value,0,1));return;}powers.set(name,{value:clamp(+value,-1,1),at:t});}
+    function command(name,value){heard=t;if(name==='X'){powers.clear();signal.clear();return;}const a=actuator(name);if(!a||!finite(+value))return;
+      if(a.kind==='servo'){positions.set(name,clamp(+value,0,1));return;}if(!signal.has(name))signal.set(name,t);powers.set(name,{value:clamp(+value,-1,1),at:t});}
     // A Torque Debug command line: M, C, S or X.
     function send(line){const f=String(line).split('\t');if(f[0]==='X')return command('X');if(f[0]==='M'||f[0]==='C'||f[0]==='S')command(f[1],f[2]);else heard=t;}
     const power=name=>{const x=powers.get(name);return x&&t-x.at<=WATCHDOG&&t-heard<=WATCHDOG?x.value:0;};
@@ -221,7 +222,7 @@
     function step(seconds){for(let left=seconds;left>1e-9;){const dt=Math.min(.002,left);left-=dt;t+=dt;
       for(const p of pods){const m=p.m;if((opts.still||[]).includes(m.key)){p.w=0;continue;}let want=0;
         if(m.second)want=speed((power(m.drive?.name)+power(m.second.name))/2,mdb,mtop);
-        else if(m.steer){const k=kindOf(m.steer);if(k==='crservo')want=speed(power(m.steer.name),db,top);else if(k==='dcmotor')want=speed(power(m.steer.name),mdb,mtop);
+        else if(m.steer){const k=kindOf(m.steer);if(k==='crservo')want=t-(signal.get(m.steer.name)??t)<(opts.wake??0)?0:speed(power(m.steer.name),db,top);else if(k==='dcmotor')want=speed(power(m.steer.name),mdb,mtop);
           else if(positions.has(m.steer.name)){p.base??=p.angle;const goal=p.base+(positions.get(m.steer.name)-.5)*steerRange(m.steer);want=clamp((goal-p.angle)*25,-(opts.servoSpeed??500),opts.servoSpeed??500);}}
         p.w+=(want-p.w)*Math.min(1,dt/lag);p.angle+=p.w*dt;}}}
     const volts=e=>{const x=e.span*(((e.sense*e.pod.angle/360+e.offset)%1+1)%1)+gauss()*noise;return +(((x%e.span)+e.span)%e.span).toFixed(4);};
