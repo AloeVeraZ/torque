@@ -312,6 +312,8 @@
     const said=m?why.split(/(?<=[.!?]) /).find(s=>s.includes(m[0])):why,keptAt=/ kept (\d+)%/.exec(said)?.[1];
     const kept=t?(t.best&&!t.unsaved?`, kept ${at(t.best.power)}`:', kept nothing'):mo?(keptAt?`, kept ${keptAt}%`:', kept nothing'):'';
     if(t?.unsaved&&!m)return 'not saved, because the moves before it missed';
+    // Turns that went the wrong way, or a heading that never changed: not how far off a power was.
+    if(t&&!t.best&&/wrong way|heading did not/.test(t.problem))return `failed: ${lower(sentence(t.problem)).replace(/\.$/,'')}`;
     if(t&&!m&&t.best&&!t.unsaved&&!t.issue)return `failed at the 45° check${kept}`;
     if(!m){const first=sentence(issue||why).replace(/\.$/,'');return /^Not saved/.test(first)?lower(first):first?`failed: ${lower(first)}`:'failed';}
     if(m[1]==='dropped twice')return `stopped at ${power}%: the connection dropped twice${kept}`;

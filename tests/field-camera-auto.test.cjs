@@ -630,6 +630,35 @@ test('a first power that drops twice with nothing landed counts as missed: lower
   assert.equal((await again.run.done).best?.power,.65);assert.deepEqual(tunings(again.commands),['tune-auto 0.75','keep-auto 0.7','keep-auto 0.65']);
 });
 
+test('drops are counted across Continue: a power that cuts the connection each time is left after two, whatever it began at',async t=>{
+  const read=j=>require('../ui/calibration-history.js').readings('turn',{turnProgress:j}).turnProgress;
+  // The robot never comes back, so each run ends at its first drop and Continue is pressed.
+  const chain=async(cutsAt,resume,times)=>{const all=[];let row=resume;
+    for(let i=0;i<times;i++){let down=false;const h=hubTuning(t,(job,s)=>{if(job.most>=cutsAt-.001){if(s>=5)down=true;return {state:'round 1',at:job.most,kept:null};}return landsFrom(cutsAt)(job);},{relink:fakeRelink(['gone']),up:()=>!down,progress:{...(row?{resume:row}:{})}});
+      const result=await h.run.done;all.push(...tunings(h.commands).map(x=>+x.split(' ')[1]));if(result.best)return {all,result};row=read(h.kept.at(-1));}
+    return {all};};
+  const first=await chain(.75,null,4);assert.deepEqual(first.all,[.75,.75,.7]);assert.equal(first.result.best.power,.7);
+  // Carried on from 90%, which had landed: never back up from 75%.
+  const key=hubTuning(t,()=>null,{progress:{}});await Promise.resolve();const base=key.kept[0].key;key.run.stop?.();
+  const high=await chain(.9,{v:1,key:base,from:.9,tt:{id:7}},4);assert.deepEqual(high.all,[.9,.9,.85]);
+  assert.equal(high.result.issue,'The connection to the robot dropped twice at 90%, so Torque tried lower powers and kept 85%. 90% had landed before the connection dropped.');
+  // The same with the robot coming back by itself.
+  let gone=0;const relink=fakeRelink([true,true,true]);
+  const live=hubTuning(t,(job,s)=>{if(job.most>.89){if(s>=5)gone=relink.waits+1;return {state:'round 1',at:job.most,kept:null};}return landsFrom(.85)(job);},{relink,up:()=>gone<=relink.waits,progress:{resume:{v:1,key:base,from:.9,tt:{id:7}}}});
+  assert.equal((await live.run.done).best.power,.85);assert.deepEqual(tunings(live.commands),['tune-auto 0.9','tune-auto 0.9','keep-auto 0.85']);
+});
+
+test('lower powers start below the one the job began at, whichever of its powers gave rounds',async t=>{
+  // 75 and 80% came late, so only 85% has rounds.
+  let h=hubTuning(t,job=>job.n===1?{fin:1,result:missedAt(.85)}:landsFrom(.7)(job));await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.7']);
+  // A miss at 90% saved on the hub while the page was closed goes on at 85%, not 70%.
+  const late=JSON.stringify({mode:'standard',least:.1,tolerance:2,kept:null,problem:'Pick a lower turn power, or allow a few more degrees.',issue:'',rounds:[]});
+  const probe=hubTuning(t,()=>null,{progress:{}});await Promise.resolve();const key=probe.kept[0].key;probe.run.stop?.();
+  h=hubTuning(t,landsFrom(.85),{progress:{resume:{v:1,key,from:.9,tt:{id:7}},file:k=>JSON.stringify({v:1,key:k,from:.9,tt:{id:7,result:late}})}});
+  assert.equal((await h.run.done).best?.power,.85);assert.deepEqual(tunings(h.commands),['keep-auto 0.85']);
+});
+
 test('a lower power whose readings came late is a miss there, not a dead heading: the next one down is tried',async t=>{
   const late=JSON.stringify({mode:'standard',least:.1,tolerance:2,kept:null,problem:'Pick a lower turn power, or allow a few more degrees.',issue:'Turn tuning missed at 70% twice.',rounds:[]});
   let h=hubTuning(t,job=>job.n===1?{fin:1,result:missedAt(.75)}:job.n===2?{fin:1,result:late}:landsFrom(.65)(job)),result=await h.run.done;

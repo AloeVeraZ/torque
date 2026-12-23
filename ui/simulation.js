@@ -7694,8 +7694,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       if(!autoExportPicked){const matched=setupConn&&!!setupConn.mm===(project.controller==='motionmodule');if(!matched)exportSubSelect('auto','files');autoExportPicked=true;}
       void detectLink();exportSelect(exportTab);}hubWatch();},
     // Left while a calibration runs: Calibrate stays on behind the other page until that ends (runTick).
-    // The desktop app ends Torque Debug on another page (setPage in src/main.cjs), so a run on the robot stops here first, and says so.
-    calibrate(value){if(calibrating&&!value&&!api.web&&window.deckRun()){window.DeckFieldAuto?.stop('Chassis tuning was closed while it ran. Run it again.');swerveRun?.stop();}
+    // The desktop app ends Torque Debug on every page but Setup, Calibrate and Simulate (DEBUG_PAGES in src/main.cjs), so on the others a
+    // run on the robot stops here first, and says so.
+    calibrate(value){if(!value&&!api.web&&document.querySelector('#setup-view').hidden&&document.querySelector('#simulation-view').hidden&&window.deckRun()){window.DeckFieldAuto?.stop('Chassis tuning was closed while it ran. Run it again.');swerveRun?.stop();mechStop();chassisStop();}
       calLeaving=calibrating&&!value&&runsGoing();if(!calLeaving)calibrateOn(value);},
     activate(value){
     if(value)reliableNote();

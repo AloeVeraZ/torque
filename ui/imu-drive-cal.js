@@ -1460,6 +1460,8 @@
     let heard=null;const off=o.listen((f,v)=>{heard=clock.now();samples.push({t:finite(f?.t)?f.t:clock.now()*1000,v:v||{}});});
     try{await clock.wait(400);// still first, so the turn is measured from rest
       if(!samples.length)return {ok:false,text:'Torque Debug sends no readings, so Torque cannot watch the turn.'};
+      // Over Wi-Fi a reading can come late: with nothing powered, a fresh one is waited for.
+      for(const until=clock.now()+LIMITS.replyS;clock.now()-heard>LIMITS.capS&&clock.now()<until&&!left()&&link.running();)await clock.wait(20);
       const s0=clock.now();armed=true;let stopped=null;
       try{while(clock.now()-s0<capS){if(stopped=left())break;if(!link.running()){stopped='Stopped: the link to Torque Debug dropped.';break;}
           // Nothing watches the turn without readings.

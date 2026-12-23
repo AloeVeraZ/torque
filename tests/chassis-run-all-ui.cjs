@@ -30,7 +30,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await page.evaluate(()=>{
       const rig=window.rig={runs:[],samples:[]};
       DeckImuDriveCal.createRun=o=>({
-        stop(){},
+        stop(){rig.stops++;},
         async go(){
           rig.runs.push(o.checks);
           if(!o.automaticOnly)throw Error('An automatic run must never ask a student to judge motion.');
@@ -81,19 +81,26 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     assert.ok(Object.entries(failed).every(([id,state])=>['checks','results'].includes(id)||second.includes(id)?state!=='blocked':state==='todo'),'a failed check never locks the ones after it: '+JSON.stringify(failed));
     assert.deepEqual(await samples(),[]);
     // Canceled, then unplugged, at the first driving pulse.
-    const held=async()=>{await page.evaluate(()=>{rig.samples=[];rig.hold=true;rig.held=false;});await go();await page.waitForFunction(()=>rig.held);},release=()=>page.evaluate(()=>{rig.hold=false;rig.samples=[];});
+    const held=async()=>{await page.evaluate(()=>{rig.samples=[];rig.hold=true;rig.held=false;rig.stops=0;});await go();await page.waitForFunction(()=>rig.held);},release=()=>page.evaluate(()=>{rig.hold=false;rig.samples=[];});
     await page.evaluate(()=>{rig.fail=null;});
     await held();
     const neutral=await app.evaluate(()=>global.__neutral);
     await pane.locator('[data-fca=stop]').click();await release();await start.waitFor();
     assert.equal((await states()).results,'stopped');assert.deepEqual(await samples(),[]);
     assert.ok(await app.evaluate(()=>global.__neutral)>neutral);
+    // Setup keeps Torque Debug, so the run goes on behind it; Settings ends Torque Debug, so the run stops there and says so.
+    await held();
+    await page.click('#robot-setup-tab');await page.locator('#setup-view').waitFor();await page.waitForTimeout(600);
+    assert.equal(await page.evaluate(()=>!!window.deckRun()),true,'Setup does not stop it');
+    await page.click('#more');await page.click('#menu-settings');await page.waitForFunction(()=>rig.stops);await release();
+    await page.waitForFunction(()=>!window.deckRun());await page.click('#calibrate-tab');await start.waitFor();
+    assert.match(await pane.innerText(),/Chassis tuning was closed while it ran\. Run it again\./);assert.deepEqual(await samples(),[]);
     await held();
     // The robot goes, and Torque Debug's link with it.
     await app.evaluate(({BrowserWindow})=>{global.__online=false;for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',{ended:'lost'});});await release();
     await page.locator('#cal-gate-sim').waitFor({state:'visible'});
     await app.evaluate(()=>{global.__online=true;});await start.waitFor();
-    assert.deepEqual(await samples(),[]);assert.equal(await page.evaluate(()=>rig.runs.length),4);
+    assert.deepEqual(await samples(),[]);assert.equal(await page.evaluate(()=>rig.runs.length),5);
     await page.click('[data-robot-section=measurements]');await page.click('[data-hardware-guided]');
     await page.click('[data-fca-rerun="test:motor-encoder"]');
     await setup.waitFor();assert.match(await setup.innerText(),/stand/);
