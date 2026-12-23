@@ -1740,6 +1740,18 @@ test('one check by itself never rates the robot: the rating Run All saved stays 
     accepted.byGeneral.turnProfile.top=.85;pane.refresh();open('turn')(state.click);assert.doesNotMatch(asides.at(-1),/do not use/);
   }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=was.imu;globalThis.DeckWheelMap=was.map;}
 });
+test('Continue Run All after a drop in the floor checks keeps the rating saved with the settings',async()=>{
+  const f=settled(),rating={score:70,grade:'fair',reasons:[],still:''};let cut=true;
+  await cutAll('never',async h=>{
+    assert.ok(h.box.innerHTML.includes('data-fca-dropped'));f.kept.health=rating;h.state.connected=true;h.pane().refresh();
+    // The rest of the run sees no sample moves and no turns, so it would rate the robot too high.
+    const imu=globalThis.DeckImuDriveCal;globalThis.DeckImuDriveCal={...imu,createRun:o=>{const run=imu.createRun(o);return {...run,go:async()=>({...await run.go(),health:{...rating,score:100,grade:'good'}})};}};
+    delete h.state.rows.rows.results.run?.health;h.reload();
+    h.state.press('carry');for(let i=0;i<500&&!h.pane().state().running;i++)await new Promise(r=>setTimeout(r,10));await done(h.pane());
+    for(const again of [false,true]){if(again)h.reload();assert.match(h.box.innerHTML,/data-phase="results" data-state="done".*?<small>70 out of 100, fair</);}
+  },{start:{all:true,checks:CK,tests:['power']},more:{...f.more,checkReadiness:()=>({}),diagnostics:()=>({blocked:{},devices:[],localizer:[],tests:['power']}),
+    runHardwareTest:async()=>{if(!cut)return {outcome:'completed',lines:[]};cut=false;f.cut();return {outcome:'aborted',lines:['Lost.']};}},made:s=>{f.cut=()=>{s.connected=false;s.end({ended:'lost'});};}});
+});
 test('Continue Run All makes turn tuning again when its result was not saved',async()=>{
   const imu=globalThis.DeckImuDriveCal;
   try{for(const unsaved of [false,true]){

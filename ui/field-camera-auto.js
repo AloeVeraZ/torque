@@ -1954,8 +1954,9 @@
         const phaseIssues={},phaseStates={};
         const deviceProblems=[];
         out=run?await run.go():{ok:true,general:true,partial:true,checks:[],checkResults:{}};
-        // One check by itself, or a Run All that could not drive, has not seen enough of the robot to rate it.
-        if(options.single||options.held)delete out.health;
+        // One check by itself, a Run All that could not drive, or one continued after its settings were saved has not seen enough of
+        // the robot to rate it.
+        if(options.single||options.held||options.continued&&!carry)delete out.health;
         closeInput();
         // A check the run went on after keeps its own words, whatever a later one says.
         for(const [check,issue] of Object.entries(out.checkIssues||{})){const id=Object.keys(FOR_PHASE).find(id=>FOR_PHASE[id]===check);phaseIssues[id]=issue;phaseStates[id]='failed';}

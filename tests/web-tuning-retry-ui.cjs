@@ -70,7 +70,7 @@ fs.mkdirSync(results,{recursive:true});
     // The check says what it kept and offers the next power (pressed at the end).
     const higher=page.locator('[data-run-found] [data-fca-higher="xy"]');
     await row('xy').locator('[data-fca-detail]').click();await higher.waitFor();
-    assert.match(await page.locator('[data-run-found]').innerText(),/Drive forward missed at 45% twice, so Torque kept 30%\.[\s\S]*measured at 30% power\. It could go higher\./);
+    assert.match(await page.locator('[data-run-found]').innerText(),/Drive forward missed at 45% twice, so Torque kept 30%\.[\s\S]*measured the speeds at 30% power\. It could go higher\./);
     assert.equal(await higher.innerText(),'Try 45%');await page.screenshot({path:path.join(results,'xy-higher-1280x800.png'),animations:'disabled'});
     await page.click('[data-run-found] [data-fca-detail-close]');
     // Results rates the robot and offers the report beside the list, with nothing pressed, and again once the page is loaded anew.
