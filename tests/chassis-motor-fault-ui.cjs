@@ -9,8 +9,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
   try{
     await app.evaluate(()=>{global.__faults={0:'unplugged',3:'stalled'};global.__online=true;});
     const start=page.locator('#cal-imucal [data-fca=start]:enabled'),clearance=page.locator('dialog[data-fca-clearance][open]');
-    assert.equal(await start.locator('xpath=../following-sibling::*[1]').getAttribute('data-fca-phases'),'');
-    await start.click();await clearance.waitFor();assert.match(await clearance.innerText(),/4 ft × 4 ft.*2 × 2 field tiles/);
+    assert.equal(await start.locator('xpath=../following-sibling::*[1][ancestor::*[@data-fca-phases]]').getAttribute('class'),'cal-phase-list');
+    await start.click();await clearance.waitFor();assert.match(await clearance.innerText(),/3 ft clear on every side/);
     assert.deepEqual(await app.evaluate(()=>global.__pulses),[]);
     await clearance.getByRole('button',{name:'Cancel'}).click();
     await page.locator('[data-fca-rerun=checks]').click();
@@ -43,7 +43,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=req
     await expand.click();
     await row('wheels','failed').waitFor({timeout:100000});
     await full.waitFor({state:'hidden'});
-    await row('corners','blocked').waitFor();
+    // The checks after it are not run, and stay open to run: a missed check advises, it never locks the next one.
+    await row('corners','todo').waitFor();
+    assert.equal(await row('corners').getAttribute('title'),'Motor and encoder response did not pass, so this check may not finish. You can still run it.');
     const why=await row('wheels').getAttribute('title');
     assert.match(why,/front_left[^.]*port 0[^.]*current/i);
     assert.match(why,/back_right[^.]*port 3[^.]*drew/i);

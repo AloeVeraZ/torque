@@ -17,7 +17,7 @@ async function station(data,file,usbFixture){
       dialog.showOpenDialog=async()=>({canceled:false,filePaths:[global.__chassisFile]});
       dialog.showSaveDialog=async()=>{global.__saved++;return {canceled:false,filePath:global.__chassisFile};};
       const motors=['front_left','front_right','back_left','back_right'];
-      const xml='<Robot type="FirstInspires-FTC"><LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173"><LynxModule name="Control Hub" port="173">'+motors.map((n,i)=>'<goBILDA5202SeriesMotor name="'+n+'" port="'+i+'" />').join('')+'<ControlHubImuBHI260AP name="imu" port="0" bus="0" /></LynxModule></LynxUsbDevice></Robot>';
+      const xml=()=>'<Robot type="FirstInspires-FTC"><LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173"><LynxModule name="Control Hub" port="173">'+motors.map((n,i)=>'<goBILDA5202SeriesMotor name="'+n+'" port="'+i+'" />').join('')+'<ControlHubImuBHI260AP name="imu" port="0" bus="0" />'+(global.__pinpoint?'<goBILDAPinpoint name="pinpoint" port="0" bus="1" />':'')+'</LynxModule></LynxUsbDevice></Robot>';
       const emit=data=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',data);};
       let timer,clock=0,pulse=null;
       const positions=motors.map(()=>0),powers=motors.map(()=>0);
@@ -57,7 +57,7 @@ async function station(data,file,usbFixture){
           if(action==='tuning-write')global.__record=data.record;
           return ok({record:global.__record});
         }
-        if(action==='read-all'||action==='read-usb')return ok({serial:global.__usbSerial,active:{name:'robot'},configurations:['robot'],files:{robot:xml}});
+        if(action==='read-all'||action==='read-usb')return ok({serial:global.__usbSerial,active:{name:'robot'},configurations:['robot'],files:{robot:xml()}});
         if(action==='debug-current')return ok({current:true,opMode:'TorqueDebug-fixture'});
         if(action==='debug-start'){
           clearInterval(timer);
@@ -77,11 +77,12 @@ async function station(data,file,usbFixture){
     return {app,page,errors};
   }catch(e){await app.close();throw e;}
 }
-async function savedRow(file,id,state){
+async function savedRow(file,id,state,dropped){
   const end=Date.now()+20000;
   while(Date.now()<end){
     const text=await fs.readFile(file,'utf8').catch(()=>null);
-    if(text&&JSON.parse(text).calibration?.tuningProgress?.['control-hub']?.rows[id]?.state===state)return;
+    const row=text&&JSON.parse(text).calibration?.tuningProgress?.['control-hub']?.rows[id];
+    if(row?.state===state&&row.dropped===dropped)return;
     await wait(100);
   }
   throw Error('The robot file did not receive the '+id+' checkpoint ('+state+').');
@@ -110,10 +111,15 @@ if(require.main===module)(async()=>{
     await a.page.locator('#cal-imucal [data-fca=start]:enabled').click();
     await a.page.getByRole('button',{name:'Space is clear · start'}).click();
     await a.page.waitForSelector('#cal-imucal [data-phase=wheels][data-state=now]');
-    await a.app.evaluate(()=>{global.__online=false;});
+    // The robot goes, and Torque Debug's link with it.
+    await a.app.evaluate(({BrowserWindow})=>{global.__online=false;for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',{ended:'lost'});});
     await savedRow(student,'checks','done');
-    await savedRow(student,'wheels','stopped');
+    // A drop is a failure, not a person's cancel, and its mark is what Continue Run All goes by.
+    await savedRow(student,'wheels','failed','all');
     await a.page.locator('#cal-gate-sim').waitFor({state:'visible'});
+    const cut=a.page.locator('#cal-imucal [data-fca-dropped]');
+    assert.match(await cut.innerText(),/^Run All stopped at Motor and encoder response because the connection to the robot dropped\. Connect the robot again, then press Continue Run All\./);
+    assert.match(await a.page.locator('#cal-imucal [data-phase=wheels]').innerText(),/failed: the connection to the robot dropped during this check/);
     assert.equal(await a.app.evaluate(()=>global.__saved),1,'checkpoints update the already chosen file');
     await savedChecks(a.page).waitFor();
     await a.page.locator('#cal-imucal [data-fca-detail=checks]').click();
@@ -126,7 +132,7 @@ if(require.main===module)(async()=>{
     assert.equal(await savedChecks(b.page).isVisible(),false);
     await b.page.click('#sim-open');await b.page.locator('#sim-setup strong').filter({hasText:'Robot copied to B'}).waitFor();
     await savedChecks(b.page).waitFor();
-    await b.page.locator('#cal-imucal [data-phase=wheels][data-state=stopped]').waitFor();
+    await b.page.locator('#cal-imucal [data-phase=wheels][data-state=failed]').waitFor();
     await b.page.locator('[data-fca-rerun=checks]').click();
     assert.match(await b.page.locator('[data-fca-rechecked]').innerText(),/passed using saved readings/i);
     if(process.env.DECK_SHOTS){await fs.mkdir(process.env.DECK_SHOTS,{recursive:true});await b.page.screenshot({path:path.join(process.env.DECK_SHOTS,'copied-file-offline.png')});}
