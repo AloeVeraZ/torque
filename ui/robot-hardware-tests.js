@@ -348,7 +348,8 @@
     const measured=[...pairs.keys()].sort((a,b)=>a-b),last=measured.at(-1),moves=measured.flatMap(p=>pairs.get(p));
     const verdict=walk.issue<0?'':verdicts.get(last)||'No clear movement was measured.',at=Math.round(last*100);
     const problem=verdict&&(walk.why==='twice'?`${verdict} (at ${at}% power, measured twice)`:`${verdict} ${walk.words(catalog.find(t=>t.id===id).title)}`);
-    return {moves,names,roles,problem};
+    // Drive power response goes on past a power that landed: one that missed above it is what to try next, not a failed check.
+    return {moves,names,roles,problem,...(walk.issue>=0&&walk.kept>=0?{higher:{kept:levels[walk.kept],next:levels[walk.issue]}}:{})};
   }
   function pulseProblem(id,pair,names,roles,power){
     const wheelMoved=m=>m.ticks.some(x=>finite(x)&&Math.abs(x)>=imuCal().LIMITS.encTicks);
@@ -408,7 +409,7 @@
       if(issue===null)return null;
       result={...raw,problem:issue};
     }else return null;
-    return {state:failed?'failed':issue?'incomplete':'done',issue,lines:resultLines(id,result)};
+    return {state:failed?'failed':issue&&!raw.higher?'incomplete':'done',issue,lines:resultLines(id,result)};
   }
   const motorFault=m=>['no-current','no-drive-counts','ambiguous','return-travel'].includes(m.status);
   function motorLine(m){
@@ -558,7 +559,7 @@
         const lines=resultLines(id,result);
         const bad=result.motors?.filter(m=>m.status!=='matched')||[];
         const missed=result.agrees===false||result.problem||bad.length||id==='relative-turn'&&(result.turns.length!==2||result.turns.some(t=>!t.settled));
-        const outcome=bad.some(motorFault)?'failed':missed?'missed':'completed';
+        const outcome=bad.some(motorFault)?'failed':missed&&!result.higher?'missed':'completed';
         // A turn that did not settle holds the floor checks after it, as the one Turn tuning already sent does. A reading missed twice
         // does not: the next check is the same short moves out and back, and this one's row still says where it stopped.
         const blocksDrive=bad.length>0||id==='relative-turn'&&outcome!=='completed';

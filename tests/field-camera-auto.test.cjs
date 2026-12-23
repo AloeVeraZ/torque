@@ -1662,6 +1662,54 @@ test('a higher try that gets no answer leaves Turn tuning passed as it was; one 
     }finally{pane.shown(false);A.host(null);}
   }}finally{globalThis.DeckImuDriveCal=imu;}
 });
+test('Drive power response that kept a lower power is passed there, does not end Run All as failed, and offers the next power',async()=>{
+  const imu=globalThis.DeckImuDriveCal,prompts=[],calls=[],issue='Only part of the expected motion was confirmed. (at 40% power, measured twice)';
+  globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>({stop(){},go:async()=>({ok:true,general:true,partial:true,checks:o.checks,checkResults:passed})})};
+  const box=floorHost(prompts,calls);let more={outcome:'completed',problem:issue,lines:['20% forward.',issue],readings:{higher:{kept:.3,next:.4}}};
+  const manifest={motors:NAMES,i2c:[{n:'imu',k:'imu'}],chassisPulse:true,chassisPulseCurrent:true};
+  const h={robotConnected:()=>true,simulationSelected:()=>false,drivetrain:()=>'mecanum',chassis:()=>({imu:'imu',names:NAMES,guess:GUESS}),
+    debug:{running:()=>true,latest:()=>({manifest}),values:()=>({}),listen:()=>()=>{},send:()=>true},
+    diagnostics:()=>({blocked:{},min:12,max:48}),records:{snapshot:()=>({}),write(){}},runHardwareTest:async()=>more};
+  A.host(h);const pane=A.create({box,mode:'imu'}),pauses=watchPauses(pane);
+  try{pane.shown(true);
+    const press=()=>{box.click({target:{closest:s=>s==='[data-fca-detail]'?{dataset:{fcaDetail:'test:power'}}:null}});return box.innerHTML;};
+    const r=await pane.start({all:true,checks:['imu-still','motor-encoder','directions'],tests:['power']});assert.equal(r.ok,true,r.text);
+    assert.match(box.innerHTML,/data-phase="test:power" data-state="done".*?<small>passed at 30%, could be higher</);
+    const view=press();assert.match(view,/data-fca-higher="test:power"[^>]*>Try 40%</);assert.equal(view.slice(view.indexOf('data-fca-detail-view')).split(issue).length-1,1,'said once');
+    more={outcome:'missed',problem:issue,lines:[issue],readings:{}};
+    const bad=await pane.start({all:true,checks:['imu-still','motor-encoder','directions'],tests:['power']});assert.equal(bad.ok,false,'nothing kept is still a miss');
+    assert.match(box.innerHTML,/data-phase="test:power" data-state="incomplete"/);
+  }finally{pauses.end();pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
+});
+test('Try 80% from its button to the robot: it asks for clear space, sends the hub that one power, and saves it only when it lands',async t=>{
+  const was={imu:globalThis.DeckImuDriveCal,links:globalThis.DeckLinks,tests:globalThis.DeckRobotHardwareTests,document:globalThis.document};
+  globalThis.DeckLinks=require('../ui/sim-links.js');globalThis.DeckRobotHardwareTests=require('../ui/robot-hardware-tests.js');
+  t.after(()=>{globalThis.DeckImuDriveCal=was.imu;globalThis.DeckLinks=was.links;globalThis.DeckRobotHardwareTests=was.tests;if(was.document===undefined)delete globalThis.document;else globalThis.document=was.document;});
+  const turns=JSON.stringify({tolerance:2,turns:[{target:45,peak:46,final:45,settled:true,seconds:1},{target:-45,peak:-46,final:-45,settled:true,seconds:1}]});
+  for(const [name,answer] of [['lands',()=>landedAt(.8)],['misses',()=>missedAt(.8)],['cut',null]]){
+    const saved=[],made=[],clicks=[],{state,box}=droppingHost({keepTurn:x=>saved.push(x)});box.contains=()=>false;
+    globalThis.document={visibilityState:'visible',addEventListener:(type,fn)=>{if(type==='click')clicks.push(fn);},removeEventListener(){}};
+    state.rows={options:{},at:'2026-12-22T00:00:00.000Z',rows:{turn:{state:'done',updatedAt:'2026-12-22T00:00:00.000Z',run:{turn:{...was75,hardware:'hw'}}}}};
+    // The hub's own answers to the turn commands; everything else is the simulated robot under the real run.
+    const send=state.debug.send;state.debug.send=line=>{const [u,kind,id]=line.split('\t');
+      if(u==='U')setTimeout(()=>{if(kind!=='angles-auto'&&!answer){state.connected=false;state.end?.({ended:'lost'});return;}
+        for(const fn of [...state.listeners])fn({t:1,on:[1],tt:{id:+id,fin:1,result:kind==='angles-auto'?turns:answer()}},{});},5);
+      return send(line);};
+    globalThis.DeckImuDriveCal=onSimRobot(state,made,null,o=>({tuneTurn:o.tuneTurn}));
+    const pane=A.create({box,mode:'imu'});
+    try{pane.shown(true);assert.match(box.innerHTML,/passed at 75%, could be higher/);
+      for(const fn of clicks)fn({target:{closest:s=>s==='[data-fca-higher]'?{dataset:{fcaHigher:'turn'}}:null}});
+      for(let i=0;i<200&&!pane.state().running;i++)await new Promise(r=>setTimeout(r,10));
+      if(!answer)for(let i=0;i<300&&state.connected;i++)await new Promise(r=>setTimeout(r,10));
+      if(!answer)pane.stop();
+      await done(pane);
+      assert.match(state.asked,/Space|space|clear/,name+': it asked first');assert.ok(made[0].checks.includes('turn'),String(made[0].checks));
+      assert.deepEqual(tunings(state.sent),['keep-auto 0.8'],name);
+      assert.equal(state.rows.rows.turn.state,'done',name+' '+state.rows.rows.turn.issue);assert.equal(state.rows.rows.turn.run.turn.best.power,name==='lands'?.8:.75,name);
+      assert.equal(saved.length,name==='lands'?1:0,name);
+    }finally{pane.shown(false);A.host(null);}
+  }
+});
 test('Continue Run All makes turn tuning again when its result was not saved',async()=>{
   const imu=globalThis.DeckImuDriveCal;
   try{for(const unsaved of [false,true]){

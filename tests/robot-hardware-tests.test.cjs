@@ -249,8 +249,10 @@ async function drivePulses(t,id,script){const imu=require('../ui/imu-drive-cal.j
 test('Drive power response: a missed power goes back to the last good one and then again; missed twice it names the power, with every pair kept once',async t=>{
   const once=await drivePulses(t,'power',{.4:[false,true]});assert.equal(once.r.problem,'',once.r.problem);assert.deepEqual(once.order,[.2,.3,.4,.3,.4]);assert.deepEqual(once.powers,[.2,.2,.3,.3,.4,.4]);
   assert.ok(once.said.includes('Drive power response missed at 40%. Checking 30% again first.'),once.said.join('\n'));
-  const twice=await drivePulses(t,'power',{.4:[false]});assert.deepEqual(twice.order,[.2,.3,.4,.3,.4]);assert.match(twice.r.problem,/\(at 40% power, measured twice\)$/);
-  const below=await drivePulses(t,'power',{.3:[true,false,false],.4:[false]});assert.deepEqual(below.order,[.2,.3,.4,.3,.3]);assert.match(below.r.problem,/Drive power response missed at 40%, and 30%, which had landed, missed twice.*kept 20%/);
+  const twice=await drivePulses(t,'power',{.4:[false]});assert.deepEqual(twice.order,[.2,.3,.4,.3,.4]);assert.match(twice.r.problem,/\(at 40% power, measured twice\)$/);assert.deepEqual(twice.r.higher,{kept:.3,next:.4},'it passed at 30%');assert.equal(once.r.higher,undefined);
+  const below=await drivePulses(t,'power',{.3:[true,false,false],.4:[false]});assert.deepEqual(below.order,[.2,.3,.4,.3,.3]);assert.match(below.r.problem,/Drive power response missed at 40%, and 30%, which had landed, missed twice.*kept 20%/);assert.deepEqual(below.r.higher,{kept:.2,next:.4});
+  const none=await drivePulses(t,'power',{.2:[null],.3:[null],.4:[false]});assert.ok(none.r.problem);assert.equal(none.r.higher,undefined,'nothing landed, so it did not pass');
+  for(const id of ['balance','turn-response']){const r=await drivePulses(t,id,{.25:[false]});assert.ok(r.r.problem);assert.equal(r.r.higher,undefined,id+' stops at the first power that lands');}
   const top=await drivePulses(t,'power',{.2:[null],.3:[null],.4:[null],.5:[null],.6:[null],.7:[null],.75:[null],.8:[null],.85:[null],.9:[null],.95:[null],1:[false,true]});
   assert.equal(top.r.problem,'',top.r.problem);assert.deepEqual(top.order.slice(-3),[1,1,1],'100% landed on its second try, so once more');
 });
@@ -284,14 +286,16 @@ test('Relative turns that made one turn only are not made again: the robot was n
   assert.equal(ids.length,1);assert.equal(r.problem,'Relative turns to a target made one turn that did not come to rest, so Torque did not turn the robot back.');
 });
 test('a floor check whose reading was missed twice is reported and holds no later check',async t=>{
-  await drivePulses(t,'power',{.4:[false]});  // the scripted pulses stay in place for the run below
+  await drivePulses(t,'power',{.2:[null],.3:[null],.4:[false]});  // the scripted pulses stay in place for the run below
   const roles={a:'drive',b:'drive',c:'drive',d:'drive'};
   const manifest={i2c:[{n:'imu',k:'imu'}],motors:['a','b','c','d'],chassisPulse:true,chassisPulseCurrent:true};
   const debug={running:()=>true,latest:()=>({manifest,frame:{t:0,on:[1]}}),values:()=>({'i:imu:yaw':0,'i:imu:age':0}),listen:()=>()=>{},send:async()=>true,onEnd:()=>()=>{}};
   const host={project:()=>({robot:{}}),chassis:()=>({imu:'imu',encoderRoles:roles,mount:{hubLogo:'up',hubUsb:'forward'},guess:{frontLeft:'a',frontRight:'b',backLeft:'c',backRight:'d'}}),
     debug:()=>debug,source:()=>'control-hub',targetKey:()=>'k',saveResult:async()=>{}};
-  const r=await H.create({box:{ownerDocument:{hidden:false,addEventListener(){},removeEventListener(){}},addEventListener(){}},host}).automatic('power',{stopped:()=>false});
-  assert.equal(r.outcome,'missed',r.problem);assert.equal(r.blocksDrive,false);assert.match(r.problem,/measured twice\)$/);
+  const go=()=>H.create({box:{ownerDocument:{hidden:false,addEventListener(){},removeEventListener(){}},addEventListener(){}},host}).automatic('power',{stopped:()=>false});
+  const r=await go();assert.equal(r.outcome,'missed',r.problem);assert.equal(r.blocksDrive,false);assert.match(r.problem,/measured twice\)$/);
+  await drivePulses(t,'power',{.4:[false]});const low=await go();
+  assert.equal(low.outcome,'completed','it passed at 30%');assert.equal(low.blocksDrive,false);assert.match(low.problem,/at 40% power, measured twice\)$/,'and still says what 40% did');
 });
 test('motors named in Setup that this Control Hub does not have are named, and nothing connected is no error',()=>{
   global.DeckLinks=require('../ui/sim-links.js');global.DeckSimConfig=C;

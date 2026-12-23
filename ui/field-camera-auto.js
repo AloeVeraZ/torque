@@ -1160,8 +1160,8 @@
     const whyNot=()=>choice().refuse||(H().simulationSelected?.()?'':H().checkReadiness?.()?.motion)||checks()[0]||'';
     function higherHtml(row){const h=row?.state==='done'&&TUNE().higher(row);if(!h)return '';
       const pc=p=>`${Math.round(p*100)}%`,turn=row.id==='turn',moved=turn&&row.run.turn.hardware!==H().hardware?.(),why=whyNot();
-      return `<p>${turn?`The robot turns at up to ${pc(h.kept)} power now. It could be higher.`:`Torque uses the speeds it measured at ${pc(h.kept)} power. It could go higher.`} ${moved?'Setup changed since, so press Run again beside this check first.':
-        `Check that the wheels turn freely and the space is clear, then try ${pc(h.next)}. ${turn?`If it misses, Torque keeps ${pc(h.kept)}.`:'This runs the whole check again. Once it passes, press Run All to save the new speeds.'}`}</p>${moved?'':`<div class="button-row"><button type="button" class="primary" data-fca-higher="${esc(row.id)}"${why?` disabled title="${esc(why)}"`:''}>Try ${pc(h.next)}</button></div>`}`;}
+      return `<p>${turn?`The robot turns at up to ${pc(h.kept)} power now. It could be higher.`:row.id==='xy'?`Torque uses the speeds it measured at ${pc(h.kept)} power. It could go higher.`:`The robot moved as it should at ${pc(h.kept)} power. It could go higher.`} ${moved?'Setup changed since, so press Run again beside this check first.':
+        `Check that the wheels turn freely and the space is clear, then try ${pc(h.next)}. ${turn?`Torque checks the motors first. If ${pc(h.next)} misses, it keeps ${pc(h.kept)}.`:`This runs the whole check again.${row.id==='xy'?' Once it passes, press Run All to save the new speeds.':''}`}`}</p>${moved?'':`<div class="button-row"><button type="button" class="primary" data-fca-higher="${esc(row.id)}"${why?` disabled title="${esc(why)}"`:''}>Try ${pc(h.next)}</button></div>`}`;}
     // A run the connection cut marks its row (dropped). Run All can carry on from there.
     const phaseOf=check=>Object.keys(FOR_PHASE).find(id=>FOR_PHASE[id]===check);
     // A turn tuned after sample moves that failed (unsaved) is made again: the directions it was measured with were not trusted.
@@ -1492,7 +1492,7 @@
           say(`Torque drove short moves forward and sideways at two powers, each just above the least that turns the freest motor, and counted the drive encoders. ${inches?'Inches use the Wheel diameter in Setup → Mechanisms → Chassis.':'With no wheel size these stay in encoder ticks.'}`);}
       else if(id==='odometry'||id==='devices'){const checks=r.odometry?.checks?.filter(c=>!!c.kind===(id==='devices'));if(!checks?.length)return '';const a=odometryLines({...r.odometry,checks});if(!a.length)return '';body=list(a.map(x=>x.text));}
       else if(id==='results')body=healthHtml(ratingOf(row)).replace('<h3>Chassis health</h3>','');
-      else if(id.startsWith('test:')){const t=(r.tests||[]).find(x=>x.id===id.slice(5));if(!t?.lines?.length&&!t?.problem)return '';body=(t.problem&&t.problem!==issue?`<p class="notice warn">${esc(t.problem)}</p>`:'')+list((t.lines||[]).filter(line=>line!==issue));}
+      else if(id.startsWith('test:')){const t=(r.tests||[]).find(x=>x.id===id.slice(5));if(!t?.lines?.length&&!t?.problem)return '';body=(t.problem&&t.problem!==issue?`<p class="notice warn">${esc(t.problem)}</p>`:'')+higherHtml(row)+list((t.lines||[]).filter(line=>line!==issue&&line!==t.problem));}
       else return '';
       return body;}
     function checkDetail(id,row=phaseRows().find(x=>x.id===id)){const reviewed=row?.review&&id.startsWith('test:')?HISTORY().recheck(id,row):null,r=reviewed?.run||row?.run||result||(id==='results'?{}:null);if(!r||running&&!row?.issue)return '';
@@ -2133,7 +2133,7 @@
             testStates[id]=state;
             const reason=state==='done'?'':r.problem||r.lines.at(-1)||'Repeat this check.';
             if(reason)phaseIssues[phase]=reason;
-            out.tests.push({id,outcome:r.outcome,lines:r.lines,...(r.blocksDrive?{blocksDrive:true}:{}),...(r.readings?{readings:r.readings}:{}),...(reason?{problem:reason}:{})});
+            out.tests.push({id,outcome:r.outcome,lines:r.lines,...(r.blocksDrive?{blocksDrive:true}:{}),...(r.readings?{readings:r.readings}:{}),...(reason||r.problem?{problem:reason||r.problem}:{})});
             if(await saveRow(phase,state,{tests:out.tests},reason)===false){
               connectionStop='Torque could not save this reading. '+(H().saveProblem?.()||'Check disk space and the robot file.');stopNow(connectionStop);break;
             }

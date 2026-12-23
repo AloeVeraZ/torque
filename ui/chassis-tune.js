@@ -309,6 +309,7 @@
   // A check that kept a power below the most there is: it passed, at `kept`, and `next` is what to try for more. null: nothing higher
   // to try, or nothing kept. The simulated robot tunes at one power only (repeats 1), so it has no next one.
   function higher({id,run}){
+    if(id.startsWith('test:')){const h=run?.tests?.find(t=>t.id===id.slice(5))?.readings?.higher;return h?.kept>0&&h.next>h.kept?h:null;}
     const t=id==='turn'&&run?.turn,mo=id==='xy'&&run?.motion;
     if(t){const p=t.best?.power;return finite(p)&&p<.995&&!t.unsaved&&(t.issue||t.repeats>1)?{kept:p,next:Math.min(1,Math.round((p+.05)*100)/100)}:null;}
     if(!mo?.forward?.length||!mo.strafe?.length)return null;
