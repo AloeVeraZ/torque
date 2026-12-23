@@ -36,7 +36,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.getAttribute('[data-cal-top=imucal]','data-here'),'');
     assert.equal((await page.textContent('[data-cal-top=imucal]')).trim(),'Robot');
     const start=page.locator('#cal-imucal [data-fca=start]');
-    const phasesExpected=['checks','wheels','corners','hub','moves','turn','xy','results','odometry'];
+    const phasesExpected=['checks','wheels','corners','hub','moves','xy','turn','results','odometry'];
     assert.ok(await start.isVisible());
     assert.deepEqual(await page.locator('#cal-imucal [data-phase]').evaluateAll(rows=>rows.map(x=>x.dataset.phase)),phasesExpected);
     assert.equal(await page.locator('#cal-imucal [data-fca-rerun]').count(),8);
@@ -277,7 +277,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const rerunWheels=async friction=>{await page.evaluate(f=>window.DeckFieldAuto.simFaults({reverse:[],swap:null,imuReads:1,imuSign:1,imuDrift:.1,imuNoise:.02,friction:f}),friction);
       await page.click(P+'[data-fca-rerun=wheels]');await page.waitForSelector(P+'[data-fca=stop]');await page.waitForSelector(P+'[data-fca=stop]',{state:'detached',timeout:180000});
       return page.$$eval(P+'[data-fca-phases] li',l=>l.map(x=>[x.dataset.phase,x.dataset.state]));};
-    let again=await rerunWheels({backRight:.3});assert.deepEqual(again,[['checks','done'],['wheels','done'],['corners','todo'],['hub','todo'],['moves','todo'],['turn','todo'],['xy','todo'],['results','todo'],['odometry','todo']],JSON.stringify(again)+' '+await pane());
+    let again=await rerunWheels({backRight:.3});assert.deepEqual(again,[['checks','done'],['wheels','done'],['corners','todo'],['hub','todo'],['moves','todo'],['xy','todo'],['turn','todo'],['results','todo'],['odometry','todo']],JSON.stringify(again)+' '+await pane());
     if(shots)await page.locator('#cal-imucal').screenshot({path:path.join(shots,'rerun-passed.png')});
     // Drop simulated frames during the motor check, while its link still claims to be connected.
     await page.evaluate(()=>{

@@ -567,15 +567,17 @@
   // numbers the code turns by; test: the IMU turn test in Calibrate → Mechanisms.
   // The U line. o: {job: 'tune' | 'check' | 'test' (the turn test: TURN_TEST.angles) | 'watch' (the heading only, while it is turned by hand), id, tolerance, turn (turnOf's numbers, for check and test), heading: {kind: 'hub' | 'pinpoint',
   // name}, mount: {logo, usb} or {quaternion: {w, x, y, z}}, scale (the yaw's factor: its scale, -1 when it counts backwards), motors:
-  // [{name, power}] (each drive motor's power for a turn to the left, its direction in it)}. Returns the line, or {error}.
+  // [{name, power}] (each drive motor's power for a turn to the left, its direction in it), comp: General chassis tuning's compensation,
+  // which the exported code turns with, so the turn is tuned with it too (each motor's power:kS:balance)}. Returns the line, or {error}.
   function turnLineOf(o){if(!o||!Array.isArray(o.motors)||!o.motors.length)return {error:'IMU tuning works only on a chassis whose wheels do not steer: mecanum, X-drive, tank or kiwi.'};
     const job=['check','test','watch'].includes(o.job)?o.job:'tune',tol=Math.min(10,Math.max(.5,Number.isFinite(+o.tolerance)?+o.tolerance:2)),k={top:.25,least:.07,slowFrom:60,brake:.002,lag:.02,...(o.turn||{})};
     const fx=(v,d=4)=>String(+(+v||0).toFixed(d)),m=o.mount?.quaternion?`Q:${['w','x','y','z'].map(a=>fx(o.mount.quaternion[a],6)).join(':')}`:`L:${FACE[o.mount?.logo]||'UP'}:${FACE[o.mount?.usb]||'FORWARD'}`;
     const src=o.heading?.kind==='pinpoint'?`pin:${o.heading.name||'pinpoint'}`:`imu:${o.heading?.name||'imu'}`;
     if(o.motors.some(x=>/[\t\n]/.test(x.name||'')))return {error:'A drive motor’s name has a tab in it.'};
+    const c=compOf(o.comp,o.motors);
     // most: the turn power a tuning starts at and goes up from (50% to 100%), after the motors as an odd last field; none means 100%.
     const most=job==='tune'&&Number.isFinite(+o.most)&&+o.most<1?Math.min(1,Math.max(.5,+o.most)):null;
-    return {line:['U',job,String(Math.round(+o.id||0)),fx(tol,2),fx(k.top,3),fx(k.least,3),fx(k.slowFrom,1),fx(k.brake,5),fx(k.lag,4),src,m,fx(o.scale??1,6),...o.motors.flatMap(x=>[x.name,fx(x.power,3)]),...(most?[fx(most,2)]:[])].join('\t'),job,tolerance:tol};}
+    return {line:['U',job,String(Math.round(+o.id||0)),fx(tol,2),fx(k.top,3),fx(k.least,3),fx(k.slowFrom,1),fx(k.brake,5),fx(k.lag,4),src,m,fx(o.scale??1,6),...o.motors.flatMap((x,i)=>[x.name,fx(x.power,3)+(c?`:${fx(c.kS[i],3)}:${fx(c.balance[i],3)}`:'')]),...(most?[fx(most,2)]:[])].join('\t'),job,tolerance:tol};}
   // What the robot found (the torque.result line), as Torque uses it: {mode, backwards, least, tolerance, repeats, problem, rounds:
   // [{power, rate, coast, slowFrom, brake, worst, over, seconds, turns (how many it made), ok}], best: the round to turn by (the most
   // power that was good: a tuning goes up from the team's Turn power until a power misses), or null}. null when it is not a result.

@@ -428,6 +428,10 @@ test('a frozen heading stops IMU tuning by 50% power, and stops the check at its
 // stops at once for a new connection, a stall cut, an M on one of its motors, or a U that replaces it.
 test('Torque Debug: a dead IMU is refused, and a hand-started turn lets go of its motors when it ends any way, and the servo power port waits for a servo command',t=>{
   const dir=javaDir(t);if(!dir)return;
+  // Each wheel's own start and balance, as the exported code drives it (compensate): the page's line, and each wheel's power at some turn powers.
+  const motors=[['lf',-1],['rf',1],['lb',-1],['rb',1]].map(([name,power])=>({name,power})),comp={kS:{lf:0,rf:.015,lb:.025,rb:.08},balance:{lf:.9}};
+  const boosted=T.turnLineOf({job:'tune',heading:{kind:'hub',name:'imu'},mount:{logo:'UP',usb:'FORWARD'},motors,comp}).line.replace('U\ttune','U\ttune-auto');
+  const gets=[.3,.01,.05,.75,1,-1,0].map(p=>[p,...T.compensate(motors.map(m=>m.power*p),T.compOf(comp,motors))]);
   try{
     fs.writeFileSync(path.join(dir,'Hub.java'),`import java.lang.reflect.Proxy;
 import java.net.Socket;
@@ -494,7 +498,7 @@ public class Hub {
     d.motorCut[2] = true; d.runTurn(System.currentTimeMillis());
     require(allOff() && d.imuTurn.stopped, "a stall cut stops the turn: " + Arrays.toString(d.motorPower));
     waitFinished();
-    require(d.imuTurn.state.equals(TorqueDebugTurn.CUT), "it says the current limit stopped it: " + d.imuTurn.state);
+    require(d.imuTurn.state.startsWith("problem: The drive motor “" + d.motorNames.get(2) + "” drew too much current, so Torque stopped the turn."), "it says which motor the current limit stopped: " + d.imuTurn.state);
 
     require(!d.motorCut[2], "its page sends no X, so the cut ends with the turn");
 
@@ -503,9 +507,16 @@ public class Hub {
     d.apply(auto, d.client); loopUntilPowered();
     require(d.motorPower[0] != 0, "an automatic turn runs after a cut hand-started one: " + d.imuTurn.state);
     d.motorCut[2] = true; d.runTurn(System.currentTimeMillis()); d.apply("X", d.client); waitFinished();
-    require(d.imuTurn.state.equals(TorqueDebugTurn.CUT) && d.imuTurn.result == null, "an automatic turn keeps the reason: " + d.imuTurn.state);
+    require(d.imuTurn.state.contains("“" + d.motorNames.get(2) + "” drew too much current") && d.imuTurn.result == null, "an automatic turn keeps the reason: " + d.imuTurn.state);
     d.apply(auto, d.client); loopUntilPowered();
     require(d.motorPower[0] != 0, "and the next one runs: " + d.imuTurn.state);
+    d.apply("X", d.client); waitFinished();
+
+    // Every wheel gets what it needs to turn on top of its share, on the motors too.
+    d.apply(${JSON.stringify(boosted)}, d.client); loopUntilPowered();
+    double[][] gets = {${gets.map(r=>`{${r.join(', ')}}`).join(', ')}};
+    for (double[] want : gets) for (int j = 0; j < 4; j++) require(Math.abs(d.imuTurn.wheels(want[0])[j] - want[j + 1]) < 1e-9, want[0] + ": " + Arrays.toString(d.imuTurn.wheels(want[0])));
+    for (int j = 0; j < 4; j++) require(Math.abs(d.motorPower[j] - gets[0][j + 1]) < 1e-9, "the motors at 30%: " + Arrays.toString(d.motorPower));
     d.apply("X", d.client); waitFinished();
 
     // An M on one drive motor: the others let go now, and the M stays.

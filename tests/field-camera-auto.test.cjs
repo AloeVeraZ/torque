@@ -367,7 +367,7 @@ test('chassis opens its eight checks and the main button always runs the full co
   const pane=A.create({box,mode:'imu'}),phases=()=>[...box.innerHTML.matchAll(/<li data-phase="([^"]+)"/g)].map(m=>m[1]);
   t.after(()=>{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=previous;});
   pane.shown(true);
-  const all=['checks','wheels','corners','hub','moves','turn','xy','results'];
+  const all=['checks','wheels','corners','hub','moves','xy','turn','results'];
   assert.deepEqual(phases(),all);
   assert.equal((box.innerHTML.match(/data-fca="start"/g)||[]).length,1);
   assert.ok(box.innerHTML.indexOf('Run All')<box.innerHTML.indexOf('cal-phase-list'),'Run All sits above its list');
@@ -426,7 +426,7 @@ test('the list and Run All follow the sensors in the configuration',async t=>{
   assert.equal(calls[0].driveEncoders,false);
   // Encoders and the hub IMU: every check.
   ch={names:NAMES,guess:GUESS,imu:'imu'};pane.refresh();
-  assert.deepEqual(phases(),['checks','wheels','corners','hub','moves','turn','xy','results']);
+  assert.deepEqual(phases(),['checks','wheels','corners','hub','moves','xy','turn','results']);
   // No IMU in the configuration: none of the chassis checks is listed.
   ch={names:NAMES,guess:GUESS,imu:''};pane.refresh();
   assert.deepEqual(phases(),['results']);
@@ -454,7 +454,7 @@ test('with an odometry sensor, Chassis tuning lists it as a part of its own with
   pane.shown(true);
   const html=box.innerHTML,drive=html.indexOf('data-fca-part="drive"'),odo=html.indexOf('data-fca-part="odometry"');
   assert.ok(drive>=0&&odo>drive,'the drive motors and IMU first, then odometry');
-  assert.deepEqual(phases(),['checks','wheels','corners','hub','moves','turn','xy','test:imu-still','test:power','results','devices','odometry','test:odometry-line']);
+  assert.deepEqual(phases(),['checks','wheels','corners','hub','moves','xy','turn','test:imu-still','test:power','results','devices','odometry','test:odometry-line']);
   assert.ok(html.indexOf('data-fca="start"')<odo&&html.indexOf('data-fca="odometry"')>odo,'each part has its own button under its heading');
   assert.match(html.slice(odo),/Odometry and other sensors<\/h3>/);assert.match(html.slice(odo),/what goBILDA Pinpoint reads/);
   // Nothing moves until a button is pressed.
@@ -491,9 +491,10 @@ test('one guided hub turn runs the signed relative check when the tuned profile 
     sub?.({tt:{id:+id,fin:1,result:JSON.stringify(result)}});return true;
   }};
   const env={link,listen:fn=>{sub=fn;return ()=>{sub=null;};},clock:{now:()=>tick,wait:async ms=>{tick+=ms/1000;}},away:()=>false,say:()=>{},verifyRelative:true};
-  const run=A.tuneOnHub(env,{names:NAMES,powers:[-1,1,-1,1],axis:'Z',sign:1},{imuKind:'hub',imu:'imu',up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'}});
+  const run=A.tuneOnHub(env,{names:NAMES,powers:[-1,1,-1,1],axis:'Z',sign:1,comp:{kS:{leftFront:0,rightBack:.08},balance:{leftFront:.9}}},{imuKind:'hub',imu:'imu',up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'}});
   const result=await run.done;
   assert.deepEqual(commands.map(x=>x.split('\t').slice(0,2).join(' ')),['U tune-auto','X','U angles-auto','X']);
+  for(const c of commands.filter(x=>x.startsWith('U')))assert.deepEqual(c.split('\t').slice(12,20),['leftFront','-1:0:0.9','rightFront','1:0:1','leftBack','-1:0:1','rightBack','1:0.08:1'],'each wheel’s own extra goes with every turn');
   assert.ok(result.best);assert.deepEqual(result.relative.turns.map(x=>x.peak),[46,-46]);
   assert.equal(sub,null);
 });
@@ -572,6 +573,32 @@ test('with no drop, a tuning that lands nothing tries lower powers too, and says
   h=hubTuning(t,landsFrom(0));result=await h.run.done;
   assert.deepEqual(tunings(h.commands).at(-1),'keep-auto 0.5');assert.equal(h.ids.length,6);assert.equal(result.best,null);
   assert.equal(result.issue,'Turn tuning missed at 75% twice. No lower power landed either, down to 50%, so no power was kept.');
+});
+
+test('a motor that trips the robot’s current limit at one power: the last one that landed is checked again and kept, and the motor is named',async t=>{
+  const cut=(at,kept,name='rb')=>({fin:1,at,kept,state:`problem: The drive motor “${name}” drew too much current, so Torque stopped the turn. Check that the wheels turn freely and nothing is caught in them, then run it again.`});
+  const CT=require('../ui/chassis-tune.js'),why='Turn tuning missed at 100% because the drive motor “rb” drew too much current';
+  let h=hubTuning(t,job=>job.n===1?cut(1,.95):landsFrom(1)(job),{progress:{}}),result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.95'],'100% is not tried again');assert.equal(result.best?.power,.95);
+  assert.ok(h.commands.indexOf('X')<h.commands.findIndex(c=>/^U\tkeep-auto/.test(c)),'the stop is cleared first');
+  assert.equal(result.issue,why+', so Torque checked 95% again and kept it.');
+  const row={id:'turn',run:{turn:result}};assert.deepEqual(CT.higher(row),{kept:.95,next:1});assert.equal(CT.missWords(row),'failed at 100%: a drive motor drew too much current, kept 95%');
+  // The page closed during that check: Continue makes it again and still says why.
+  const saved=require('../ui/calibration-history.js').readings('turn',{turnProgress:{...h.kept.at(-1),tt:{id:h.ids[1],at:.95,kept:null}}}).turnProgress;
+  h=hubTuning(t,landsFrom(1),{progress:{resume:saved}});result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['keep-auto 0.95']);assert.equal(result.issue,why+', so Torque checked 95% again and kept it.');
+  // 95% misses twice then: lower powers, as after any miss.
+  h=hubTuning(t,job=>job.n===1?cut(1,.95):landsFrom(.9)(job));result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['tune-auto 0.75','keep-auto 0.95','keep-auto 0.9']);
+  assert.equal(result.issue,why+', and 95% did not land when Torque checked it again, so Torque tried lower powers and kept 90%.');
+  // Nothing landed under it, or a second trip: the run ends.
+  for(const [script,want] of [[()=>cut(.75,null),['tune-auto 0.75']],[job=>job.n===1?cut(1,.95):cut(.95,null),['tune-auto 0.75','keep-auto 0.95']]]){
+    h=hubTuning(t,script);result=await h.run.done;assert.deepEqual(tunings(h.commands),want);
+    assert.equal(result.interrupted,true);assert.match(result.problem,/^Stopped: The drive motor “rb” drew too much current, so Torque stopped the turn\. Check that the wheels turn freely/);}
+  // Try 100% by itself: the power kept before it stands.
+  const was={best:{power:.95,slowFrom:80,brake:.0015,worst:1,ok:true},rounds:[]};
+  h=hubTuning(t,()=>cut(1,null),{step:{power:1,was}});result=await h.run.done;
+  assert.deepEqual(tunings(h.commands),['keep-auto 1']);assert.equal(result.best.power,.95);assert.equal(result.issue,why+', so Torque kept 95%.');
 });
 
 test('turns that went the wrong way, or a heading that never changed, are not tried at lower powers',async t=>{
@@ -780,7 +807,7 @@ test('Run All cut in Drive encoder speed: the notice comes first, Continue Run A
     pane.shown(true);const first=await pane.start({all:true,checks:['imu-still','motor-encoder','wheel-map','directions','sample-moves','turn','encoder-speed']});
     assert.equal(first.ok,false,first.text);assert.equal(state.writes.length,0);
     assert.equal(state.rows.rows.xy.dropped,'all');
-    for(const id of ['checks','wheels','corners','hub','moves','turn']){assert.equal(state.rows.rows[id].state,'done',id+' '+state.rows.rows[id].issue);assert.equal('dropped' in state.rows.rows[id],false);}
+    for(const id of ['checks','wheels','corners','hub','moves']){assert.equal(state.rows.rows[id].state,'done',id+' '+state.rows.rows[id].issue);assert.equal('dropped' in state.rows.rows[id],false);}
     state.connected=true;pane.refresh();
     const notice=box.innerHTML.indexOf('data-fca-dropped');
     assert.ok(notice>=0&&notice<box.innerHTML.indexOf('data-fca-phases'),'first under the title');
@@ -793,23 +820,24 @@ test('Run All cut in Drive encoder speed: the notice comes first, Continue Run A
     for(let i=0;i<500&&made.length<2;i++)await new Promise(r=>setTimeout(r,10));
     await done(pane);
     const out=pane.state().result;
-    assert.ok(out.ok,out.text);assert.deepEqual(made[1].checks,['motor-encoder','encoder-speed']);
-    assert.deepEqual(made[1].carry.results,{'imu-still':'completed','wheel-map':'completed',directions:'completed','sample-moves':'completed',turn:'completed'});
-    assert.ok(made[1].carry.still&&made[1].carry.straight&&made[1].carry.turn&&made[1].carry.wheelMap);
+    assert.ok(out.ok,out.text);assert.deepEqual(made[1].checks,['motor-encoder','encoder-speed','turn']);
+    assert.deepEqual(made[1].carry.results,{'imu-still':'completed','wheel-map':'completed',directions:'completed','sample-moves':'completed'});
+    assert.ok(made[1].carry.still&&made[1].carry.straight&&made[1].carry.wheelMap);
     assert.equal(out.partial,false);assert.equal(state.writes.length,1,'the settings are written once');
-    assert.match(state.asked,/4 ft|3 ft/);assert.doesNotMatch(state.asked,/turn tuning’s progress/,'turn tuning is done, so nothing is said about its file');
+    assert.match(state.asked,/4 ft|3 ft/);assert.match(state.asked,/turn tuning’s progress/,'turn tuning is still to come');
     assert.equal(state.rows.rows.results.state,'done',state.rows.rows.results.issue);
-    for(const id of ['checks','corners','hub','moves','turn'])assert.deepEqual(state.rows.rows[id],was[id],id+' keeps what it saved');
+    for(const id of ['checks','corners','hub','moves'])assert.deepEqual(state.rows.rows[id],was[id],id+' keeps what it saved');
     assert.equal(Object.values(state.rows.rows).some(r=>r.dropped),false);assert.equal(box.innerHTML.includes('data-fca-dropped'),false);
   }finally{pane.shown(false);A.host(null);globalThis.DeckImuDriveCal=imu;}
 });
 
 test('a person’s Stop leaves no Continue Run All and clears the robot’s file; a saved turn result clears it too',async()=>{
-  const imu=globalThis.DeckImuDriveCal,made=[],{state,box}=droppingHost();let pane=null;
-  globalThis.DeckImuDriveCal=onSimRobot(state,made,id=>{if(id==='xy')pane.stop();});
+  let pane=null;const imu=globalThis.DeckImuDriveCal,made=[],{state,box}=droppingHost({checkReadiness:()=>({}),diagnostics:()=>({blocked:{},devices:[],localizer:[],tests:['imu-still']}),
+    runHardwareTest:async()=>{pane.stop();return {outcome:'aborted',lines:['Stopped.']};}});
+  globalThis.DeckImuDriveCal=onSimRobot(state,made);
   pane=A.create({box,mode:'imu'});
   try{
-    pane.shown(true);const r=await pane.start({all:true,checks:['imu-still','motor-encoder','directions','sample-moves','turn','encoder-speed']});
+    pane.shown(true);const r=await pane.start({all:true,checks:['imu-still','motor-encoder','directions','sample-moves','turn','encoder-speed'],tests:['imu-still']});
     assert.equal(r.stopped,true,r.text);assert.match(state.asked,/turn tuning’s progress in a file on the robot and removes it once the result is saved/);
     assert.equal(state.sent.filter(l=>l==='N\t').length,2,'once the turn row was saved, and at the Stop');
     assert.equal(box.innerHTML.includes('data-fca-dropped'),false);assert.equal(Object.values(state.rows.rows).some(x=>x.dropped),false);
@@ -1609,7 +1637,7 @@ test('a check that kept a lower power passed there and could be higher; the run�
     const view=shown.slice(shown.indexOf('data-fca-detail-view'));assert.ok(view.includes(text),view);assert.equal(view.split(text.split('.')[0]).length-1,1,'said once: '+text);}
   const none=await runAll({ok:true,checkResults:results,turn:{best:null,issue:'Turn tuning missed at 50% twice, and no power was kept.'},motion:{issue:speed,forward:[],strafe:[]}});
   assert.equal(none.r.ok,false);assert.equal(word(none.html,'results'),'no rating yet, because a check stopped early');
-  assert.equal(none.r.text,'Turn tuning missed at 50% twice, and no power was kept. '+speed,'a floor check held back did not stop short, so it is not listed');
+  assert.equal(none.r.text,speed+' Turn tuning missed at 50% twice, and no power was kept.','a floor check held back did not stop short, so it is not listed');
   assert.equal(word(none.html,'turn'),'failed at 50%: the turns did not settle, kept nothing');
   assert.doesNotMatch(some.html+none.html,/<small>failed<\/small>/);
   const rated=await runAll({ok:true,partial:false,roles:GUESS,signs:{},log:[],slides:0,confidence:1,level:'high',reasons:[],problems:[],checkResults:results,health:{score:44,grade:'poor',reasons:['The back right wheel needs 40 % to start turning, 2.0 times what the others need. Something there rubs.']},turn:{best:null,issue:'Turn tuning missed at 50% twice, and no power was kept.'},motion:{issue:speed,forward:[],strafe:[]}});
@@ -1758,16 +1786,17 @@ test('Continue Run All after a drop in the floor checks keeps the rating saved w
 test('Continue Run All makes turn tuning again when its result was not saved',async()=>{
   const imu=globalThis.DeckImuDriveCal;
   try{for(const unsaved of [false,true]){
-    const made=[],{state,box}=droppingHost();let cut=true;
-    globalThis.DeckImuDriveCal=onSimRobot(state,made,id=>{if(id==='xy'&&cut){cut=false;state.connected=false;state.end({ended:'lost'});}});
+    let cut=true;const made=[],{state,box}=droppingHost({checkReadiness:()=>({}),diagnostics:()=>({blocked:{},devices:[],localizer:[],tests:['imu-still']}),
+      runHardwareTest:async()=>{if(!cut)return {outcome:'completed',lines:[]};cut=false;state.connected=false;state.end({ended:'lost'});return {outcome:'aborted',lines:['Lost.']};}});
+    globalThis.DeckImuDriveCal=onSimRobot(state,made);
     let pane=A.create({box,mode:'imu'});
     try{
-      pane.shown(true);await pane.start({all:true,checks:['imu-still','motor-encoder','wheel-map','directions','sample-moves','turn','encoder-speed']});
+      pane.shown(true);await pane.start({all:true,checks:CK,tests:['imu-still']});
       if(unsaved)state.rows.rows.turn.run.turn.unsaved=true;
       // A page loaded anew reads the saved rows.
       pane.shown(false);state.connected=true;pane=A.create({box,mode:'imu'});pane.shown(true);state.press('carry');
-      for(let i=0;i<500&&made.length<2;i++)await new Promise(r=>setTimeout(r,10));
-      await done(pane);assert.equal(made[1].checks.includes('turn'),unsaved,String(made[1].checks));
+      for(let i=0;i<500&&!pane.state().running&&state.rows.rows['test:imu-still'].dropped;i++)await new Promise(r=>setTimeout(r,10));
+      await done(pane);assert.equal(!!made[1]?.checks.includes('turn'),unsaved,String(made[1]?.checks));
     }finally{pane.shown(false);A.host(null);}
   }}finally{globalThis.DeckImuDriveCal=imu;}
 });

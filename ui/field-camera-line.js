@@ -383,7 +383,7 @@
       const id=Math.floor(Math.random()*1e8),job=T.turnLineOf({job:'check',id,tolerance:profile.done,
         turn:{...profile,top:Math.min(.45,profile.top)},heading:{kind:'hub',name:imu},
         mount:mount.quaternion?{quaternion:mount.quaternion}:{logo:mount.hubLogo,usb:mount.hubUsb},scale:expected.sign*up.sign,
-        motors:wheels.map((w,i)=>({name:w.name,power:w.driveSign*(i%2?1:-1)}))});
+        motors:wheels.map((w,i)=>({name:w.name,power:w.driveSign*(i%2?1:-1)})),comp:project.calibration.chassis.comp});
       const line=job.line?.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle;
       const begun=clock.now(),readYaw=I.yawReader('hub',imu,up),trace=[],segments=[[],[]];
       let origin,last,frameT=-Infinity,frameAt=-Infinity,phase=-1,reply,imuReady=false,stopped='',armed=false,ended=false,stopSent;

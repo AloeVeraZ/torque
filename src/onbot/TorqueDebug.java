@@ -200,7 +200,7 @@ public class TorqueDebug extends LinearOpMode {
         if (poweredTurn != null && poweredTurn != tt) { releaseTurn(poweredTurn); poweredTurn = null; }
         if (tt == null) return;
         // alive() already gives a hand-started turn its 2.5 s grace, so this ends only what its own thread would end a step later.
-        for (int i : tt.motors) if (motorCut[i] || !tt.alive()) { tt.stop(); if (motorCut[i]) tt.state = TorqueDebugTurn.CUT; }
+        for (int i : tt.motors) if (motorCut[i] || !tt.alive()) { tt.stop(); if (motorCut[i]) tt.state = TorqueDebugTurn.CUT.replace("A drive motor", "The drive motor “" + motorNames.get(i) + "”"); }
         if (tt.stopped) {
             releaseTurn(tt);
             // A hand-started turn's page reads the cut from its state and sends no X after it, so its motors' cut ends here.
@@ -209,7 +209,8 @@ public class TorqueDebug extends LinearOpMode {
         }
         poweredTurn = tt;
         boolean fresh = connected && System.currentTimeMillis() - heard <= WATCHDOG_MS;
-        for (int j = 0; j < tt.motors.length; j++) { int i = tt.motors[j]; motorPower[i] = fresh ? clamp(tt.powers[j] * tt.powerNow, -1, 1) : 0; motorAt[i] = now; }
+        double[] out = tt.wheels(tt.powerNow);
+        for (int j = 0; j < tt.motors.length; j++) { int i = tt.motors[j]; motorPower[i] = fresh ? out[j] : 0; motorAt[i] = now; }
     }
     volatile double loopMsNow = 20;
 
@@ -585,7 +586,15 @@ public class TorqueDebug extends LinearOpMode {
         // The extra field is the test angle in degrees or the starting power for a tuning.
         int end = f.length; double extra = 1;
         if ((f.length - 12) % 2 == 1) { extra = Double.parseDouble(f[f.length - 1]); end--; }
-        for (int i = 12; i + 1 < end; i += 2) { int m = motorNames.indexOf(f[i]); if (m < 0) missing = f[i]; else { drive.add(m); powers.add(clamp(Double.parseDouble(f[i + 1]), -1, 1)); } }
+        // A motor's power, or power:start:balance when Calibrate measured what that wheel needs (TorqueDebugTurn.wheels).
+        final double[] starts = new double[f.length], balances = new double[f.length]; boolean boosted = false;
+        for (int i = 12; i + 1 < end; i += 2) {
+            int m = motorNames.indexOf(f[i]); String[] w = f[i + 1].split(":");
+            if (m < 0) { missing = f[i]; continue; }
+            if (w.length == 3) boosted = true;
+            starts[drive.size()] = w.length == 3 ? clamp(Double.parseDouble(w[1]), 0, 0.6) : 0; balances[drive.size()] = w.length == 3 ? clamp(Double.parseDouble(w[2]), 0.5, 1) : 1;
+            drive.add(m); powers.add(clamp(Double.parseDouble(w[0]), -1, 1));
+        }
         final String[] mnt = mount.split(":");
         TorqueDebugTurnHub robot = new TorqueDebugTurnHub(this, device, pin, drive, mnt);
         // Every turn belongs to the connection that started it: a new one never picks up a turn it did not start.
@@ -596,10 +605,12 @@ public class TorqueDebug extends LinearOpMode {
         t.brake = clamp(Double.parseDouble(f[7]), 0, 0.02); t.lag = clamp(Double.parseDouble(f[8]), 0, 0.3); t.scale = scale == 0 || Double.isNaN(scale) ? 1 : scale;
         t.i2cIndex = k; t.motors = new int[drive.size()]; t.powers = new double[drive.size()];
         for (int j = 0; j < drive.size(); j++) { t.motors[j] = drive.get(j); t.powers[j] = powers.get(j); }
+        if (boosted) { t.starts = Arrays.copyOf(starts, drive.size()); t.balances = Arrays.copyOf(balances, drive.size()); }
         imuTurn = t;
         if (device == null || !missing.isEmpty() || drive.isEmpty()) { t.state = "problem: " + (device == null ? "No " + (pin ? "Pinpoint" : "IMU") + " called " + sensor + " in this configuration." : drive.isEmpty() ? "No drive motors were given." : "No motor called " + missing + " in this configuration."); t.finished = true; return; }
         if (automatic) {
             if (drive.size() != 4 || new java.util.HashSet<>(drive).size() != 4 || powers.stream().anyMatch(p -> !Double.isFinite(p)) ||
+                    Double.isNaN(Arrays.stream(starts).sum() + Arrays.stream(balances).sum()) ||
                     !Double.isFinite(tol) || !Double.isFinite(t.top) || !Double.isFinite(t.least) || !Double.isFinite(t.slowFrom) ||
                     !Double.isFinite(t.brake) || !Double.isFinite(t.lag) || !Double.isFinite(scale)) {
                 t.state = "problem: Automatic turning needs four distinct drive motors and finite powers."; t.finished = true; return;
@@ -1455,6 +1466,20 @@ final class TorqueDebugTurn implements Runnable {
     /** Each drive motor (its place in TorqueDebug's motors) and its power for a turn to the left. */
     int[] motors = new int[0];
     double[] powers = new double[0];
+    /** What each motor adds to its power to start turning, and the share of it that keeps the wheels even, as Calibrate measured them; null: neither. */
+    double[] starts, balances;
+    /** Each motor's power at the turn power p, as the exported code sends it (DeckChassisTeleop.compensate): times its balance, plus its
+     *  start, under 0.02 left at 0, then all scaled together so none is over full power. So no wheel stands still while the others turn the robot. */
+    double[] wheels(double p) {
+        double[] out = new double[powers.length]; double most = 1;
+        for (int j = 0; j < out.length; j++) {
+            double u = powers[j] * p; out[j] = Math.max(-1, Math.min(1, u));
+            if (starts == null) continue;
+            out[j] = Math.abs(u) < 0.02 ? 0 : Math.signum(u) * (Math.abs(u) * balances[j] + starts[j]); most = Math.max(most, Math.abs(out[j]));
+        }
+        for (int j = 0; j < out.length; j++) out[j] /= most;
+        return out;
+    }
     /** Which I2C device the heading comes from, so the op mode's own round of reads leaves it alone. */
     int i2cIndex = -1;
     volatile boolean stopped, finished;
@@ -1706,7 +1731,8 @@ final class TorqueDebugTurn implements Runnable {
     void tune() throws InterruptedException {
         double[] list = only ? new double[]{Math.round(most * 100) / 100.0} : ladder(most);
         boolean landedAny;
-        pause(300); read(); heading = 0;
+        // At rest first: after a stop at full power the robot may still be turning, which the first pulses would take for their own.
+        pause(300); rest(); read(); heading = 0;
 
         // Which way the heading counts: a turn to the left has to count up.
         say("Which way the heading counts");

@@ -252,6 +252,8 @@
       const row=ctx.turnRow,tuned=row?.best&&!row.unsaved&&row.hardware===auto().dependency(project,'drive')&&tune().turnProfile(row);
       const profile=measured||tuned;
       const gains=chassisCal().turnOf(profile?{turnTune:{standard:profile}}:{});
+      // What every wheel gets on top, as that turn was tuned with and the exported code turns by.
+      const comp=measured?project.calibration?.chassis?.comp:tuned?row.comp:null;
       const expected=links().setupUp(mount);
       if(up.axis!==expected.axis)throw Error('The measured rotation axis disagrees with the hub mounting in Setup → Mechanisms.');
       // The two turns, made once more when both came back and did not both settle: one bad look is no answer. With one turn the robot
@@ -260,7 +262,7 @@
       const walk=await teleop().walkPowers([Math.min(.45,gains.top)],async(top,again)=>{
         const n=Math.floor(Math.random()*1e8),command=teleop().turnLineOf({job:'check',id:n,tolerance:gains.done,turn:{...gains,top},
           heading:{kind:'hub',name:ch.imu},mount:{logo:mount.hubLogo,usb:mount.hubUsb},scale:up.sign*expected.sign,
-          motors:wheels.map((w,i)=>({name:w.name,power:left[i]}))});
+          motors:wheels.map((w,i)=>({name:w.name,power:left[i]})),comp});
         if(command.error)throw Error(command.error);
         if(again)ctx.say(`Turning ${angle}° each way${again}.`);
         let reply=null;

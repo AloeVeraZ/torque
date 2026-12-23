@@ -96,8 +96,8 @@ const stringify=JSON.stringify;JSON.stringify=(v,...a)=>stringify(v?.method==='E
     await page.bringToFront();await video.close();await page.click('#calibrate-tab');await page.click('#cal-robot-chassis');
     await pane.locator('[data-fca="stop"]').waitFor({state:'detached',timeout:10000});
     const second=await page.evaluate(()=>({checks:window.made[1].checks,carried:Object.keys(window.made[1].carry.results)}));
-    assert.deepEqual(second.checks,['motor-encoder','encoder-speed']);
-    for(const id of ['imu-still','directions','sample-moves','turn'])assert.ok(second.carried.includes(id),id+' is carried');
+    assert.deepEqual(second.checks,['motor-encoder','encoder-speed','turn']);
+    for(const id of ['imu-still','directions','sample-moves'])assert.ok(second.carried.includes(id),id+' is carried');
     // Every chassis row passed or kept, and the settings applied: only a whole run offers to undo them. The floor tests after them
     // are not judged: the simulated hub answers no drive pulses, and the stand-in run above has no readings to give them. Odometry is its own press.
     await pane.locator('[data-fca="undo"]').waitFor();

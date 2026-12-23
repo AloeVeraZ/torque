@@ -8,7 +8,7 @@ const K=require('../ui/sim-chassis-cal.js');
 const KEYS=['frontLeft','frontRight','backLeft','backRight'],NAMES=['lf','rf','lb','rb'],GUESS=Object.fromEntries(KEYS.map((k,i)=>[k,NAMES[i]]));
 
 test('the phases, in order',()=>{
-  assert.deepEqual(CT.PHASES.map(p=>p.id),['checks','wheels','corners','hub','moves','turn','xy','results']);
+  assert.deepEqual(CT.PHASES.map(p=>p.id),['checks','wheels','corners','hub','moves','xy','turn','results']);
   assert.ok(CT.inOrder(['checks','wheels','hub']));assert.ok(CT.inOrder(['checks','wheels','corners','hub']));assert.ok(!CT.inOrder(['checks','hub']));assert.ok(!CT.inOrder(['wheels']));});
 
 // The wheel finder on the model it is built on: every wheel turned by the robot's motion (DeckChassisTune.wheelRolls), the
@@ -267,6 +267,16 @@ test('compensation: kS over the freest motor, balance slows the faster wheels, a
   const with_=T.teleopOf({...o,comp:c}).source,without=T.teleopOf(o).source;
   assert.match(with_,/static final double\[\] DRIVE_KS = \{0\.1, 0\.0, 0\.5, 0\.0\};/);assert.match(with_,/DRIVE_BALANCE = \{0\.8, 0\.889, 1\.0, 0\.8\}/);assert.match(with_,/Math\.signum\(p\) \* \(Math\.abs\(p\) \* DRIVE_BALANCE\[i\] \+ DRIVE_KS\[i\]\)/);
   assert.doesNotMatch(without,/DRIVE_KS/);});
+
+test('compensation: what each wheel needs is finer than its 10 % step, from how far it rolled at that power',()=>{
+  // The real robot on 2026-12-23: three wheels turned at 20 %, the back right one at 30 %, and 30 % turned it well.
+  const m=(breakaway,out,back,name)=>({breakaway,rotation:{out:{[name]:out},back:{[name]:back},seconds:.3,returnSeconds:.3}});
+  const real={lf:m(.2,66,-72,'lf'),rf:m(.2,56,-63,'rf'),lb:m(.2,53,-54,'lb'),rb:m(.3,63,-100,'rb')},kS=CT.compensation(real).kS;
+  assert.deepEqual(kS,{lf:0,rf:.02,lb:.03,rb:.08});
+  // The same back right wheel turned at 20 % in another run, only less far than the others: it still gets more.
+  const lucky=CT.compensation({...real,rb:m(.2,12,-15,'rb')}).kS;assert.ok(lucky.rb>.08&&lucky.rb<.1&&lucky.lf===0,JSON.stringify(lucky));
+  // Not turned back, or an encoder that says more than the motor can do: its step, as before.
+  assert.deepEqual(CT.compensation({a:{breakaway:.2},b:{breakaway:.4,rotation:{out:{b:900},back:{},seconds:.3}}}).kS,{a:0,b:.2});});
 
 test('X and Y from the encoders',()=>{
   const tr=[];for(let k=0;k<=14;k++){const t=k*.05,v=1000*Math.min(1,t/.2);tr.push({t,pos:[0,1,2,3].map(i=>(i===1?-1:1)*(t<=.2?500*t*t/.2:100+1000*(t-.2)))});void v;}
@@ -943,7 +953,16 @@ test('the four moves: one bad round is made again; two name where they stopped, 
   assert.equal(twice.said.some(x=>/to measure its speed/.test(x)),false);assert.deepEqual([twice.r.motion.forward,twice.r.motion.strafe],[[],[]],'no speed of this run');
   assert.equal(twice.r.motion.issue,'Torque did not run this check, because the sample moves did not go the way they were told. Fix those first, then run it again.');
   assert.equal(twice.rows['encoder-speed'].status,'unavailable');assert.equal(twice.rows['encoder-speed'].issue,twice.r.motion.issue,'its row says why');
-  assert.match(twice.rows['sample-moves'].text,/missed at \d+% twice/);assert.deepEqual(twice.phases,['moves','turn','xy']);
+  assert.match(twice.rows['sample-moves'].text,/missed at \d+% twice/);assert.deepEqual(twice.phases,['moves','xy','turn']);
+});
+test('Turn tuning comes last and turns with all that was measured before it: each wheel’s own start, and the balance from the speeds',async()=>{
+  const best={power:.95,rate:300,slowFrom:80,brake:.0015,worst:1,ok:true},go=async more=>{const seen=[],s=setup({reverse:[],friction:{frontLeft:.1,frontRight:.1,backLeft:.1,backRight:.45}},{more:{
+      tuneTurn:c=>{seen.push(structuredClone(c));return {done:Promise.resolve({mode:'standard',tolerance:2,rounds:[best],best}),stop(){}};},...more}}),r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(seen.length,1);return {r,s,comp:seen[0].comp};};
+  const all=await go({});assert.deepEqual(all.s.phases.slice(-3),['xy','turn','results']);
+  assert.deepEqual(all.comp,all.r.comp,'the turn is tuned with what the settings keep');assert.deepEqual(all.r.turn.comp,all.r.comp);
+  assert.ok(all.comp.kS.rb>.1&&all.comp.kS.lf<.03,JSON.stringify(all.comp));
+  // By itself: the balance saved with the settings.
+  const alone=await go({checks:['imu-still','motor-encoder','directions','turn'],balance:{lf:.8,other:.7}});assert.deepEqual(alone.comp.balance,{lf:.8,rf:1,lb:1,rb:1});
 });
 test('a run stopped after the four moves missed keeps both reasons apart',async()=>{
   const mount={a:'up',b:'backward'};let sliding=false,moved=false;const read=A.accelerationReader('imu',null);

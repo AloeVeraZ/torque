@@ -44,8 +44,8 @@
     {id:'wheel-map',label:'Which motor is on each wheel',requires:['motor-encoder'],optIn:true},
     {id:'directions',label:'Drive directions and IMU orientation',requires:['motor-encoder']},
     {id:'sample-moves',label:'Forward, reverse, and sideways motion',requires:['directions']},
-    {id:'turn',label:'Turn tuning',requires:['directions']},
-    {id:'encoder-speed',label:'Drive encoder speed and balance',requires:['directions']}
+    {id:'encoder-speed',label:'Drive encoder speed and balance',requires:['directions']},
+    {id:'turn',label:'Turn tuning',requires:['directions']}
   ];
   function normalizeChecks(requested=CHECKS.filter(c=>!c.optIn).map(c=>c.id),{allowEmpty=false,reused={}}={}){
     if(!Array.isArray(requested)||requested.some(id=>!CHECKS.some(c=>c.id===id)))return {checks:[],problem:'A selected chassis check is unavailable.'};
@@ -720,7 +720,8 @@
     // Promise<answer | 'stop'>, o.yawFor(axis) -> a yaw reader on that hub axis, o.axisSums() -> {X, Y, Z} (DeckChassisTune.axisWatch,
     // fed by o.watch), o.hub({axis, flipped}) -> {text} (Hub placement, in words), o.tuneTurn() -> Promise<turnResultOf's shape>
     // (a real robot: IMU tuning's U job; none: the simulated robot, tuned here by turnTwin), o.inPerTick (inches a drive encoder
-    // tick, for X and Y), o.imuName, o.carry (a continued Run All: {results: {check: status}, still, straight, turn, wheelMap}).
+    // tick, for X and Y), o.imuName, o.carry (a continued Run All: {results: {check: status}, still, straight, turn, wheelMap}),
+    // o.balance (the saved settings' {motor name: share of its power}, for a turn tuned without X and Y).
     // A closed-loop move: each tick fn() gives every motor's power ([4], or null when it is done), sent through sendPowers
     // with every stop checked first, for at most `seconds`. Everything stops after it, whatever happened.
     async function hold(fn,seconds){const s0=now();let stopped=null;armed=true;
@@ -1351,26 +1352,12 @@
         movesIssue=`${movesWalk.words(CHECKS.find(c=>c.id==='sample-moves').label)} ${val.problems.join(' ')}`;progress.checkIssues={'sample-moves':movesIssue};
         await finish('failed',{text:movesIssue,...moveDetail},true);
       }else if(movesWalk)await finish('completed',moveDetail);
-      // ---- 5. Turn tuning
-      let comp=CT.compensation(health.motors),turnRes=kept('turn','turn'),turnMissed='';
-      if(checks.includes('turn')){
-        begin('turn');enter('turn');
-        if(o.tuneTurn){say('Tuning the turn in Torque Debug.');const job=o.tuneTurn({names:names.slice(),powers:d.ccw,axis:axisNow,sign:flip?-1:1});turning=job;
-          try{turnRes=await job.done;}finally{turning=null;}if(stopPressed||turnRes?.interrupted)throw end(turnRes?.problem||'Stopped.');
-          t0=now();start=null;trace=[];if(o.yawFor)yawFn=o.yawFor(axisNow);
-          await freshReadings();
-          start=look();const w=why(null,0);if(w)throw end(w);}
-        else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
-        await trim(turners2);
-        // After sample moves that failed, what landed is only a reading: nothing of it is saved, so no words say it was kept.
-        if(movesIssue&&turnRes){turnMissed=turnRes.issue?.replace(/,? so (?:Torque stopped there and |Torque tried lower powers and |Torque )?(?:kept \d+%|no power was kept|checked \d+% again and kept it)\.(?=$| \d+% had landed)/,'.')||'';
-          turnRes={...turnRes,unsaved:true,issue:[turnMissed,turnRes.best?`${pct(turnRes.best.power)} landed.`:'No power landed.','Nothing is saved until the sample moves pass and Run All is pressed again.'].filter(Boolean).join(' ')};}
-        // A tuning that stopped short of 100% (issue: where, and what it kept) passed at the power it kept, once its 45° turns settled there.
-        const spun=turnRes?.relative?.turns,settled=spun?.length===2&&spun.every(t=>t.settled);
-        await finish(!movesIssue&&turnRes?.best&&(turnRes.issue?settled&&CT.higher({id:'turn',run:{turn:turnRes}}):!turnRes.relative||settled)?'completed':'incomplete',{turn:turnRes,...(movesIssue?{issue:turnRes?.issue}:{})});
-      }
-      // ---- 6. X and Y
-      let mot=null;
+      // ---- 5. X and Y
+      // Before the turn: the balance it finds is part of what every wheel gets (comp), and the exported code turns with it, so the turn is
+      // tuned with it too.
+      let mot=null,comp=CT.compensation(health.motors);
+      // A turn tuned by itself: the balance saved with the settings, by which the exported code turns.
+      if(o.balance&&!checks.includes('encoder-speed'))for(const n of names)comp.balance[n]=o.balance[n]??1;
       if(checks.includes('encoder-speed')){
         begin('encoder-speed');enter('xy');const driveCount=Object.values(encoderEvidence).filter(e=>e.role==='drive'&&e.status==='observed').length;
         // The sample moves have just shown forward and sideways going the wrong way, and the speed runs drive those same two.
@@ -1380,6 +1367,24 @@
         comp=CT.compensation(health.motors,mot.speeds);if(!not)await trim(turners2);
         const short=mot.issue&&!CT.higher({id:'xy',run:{motion:mot}});
         await finish(not||driveCount<4?'unavailable':short?'incomplete':'completed',{motion:mot,...(short?{issue:not||`${mot.issue} Check the drive encoder cables and that no wheel slips or rubs, then run this check again.`}:{})});
+      }
+      // ---- 6. Turn tuning
+      let turnRes=kept('turn','turn'),turnMissed='';
+      if(checks.includes('turn')){
+        begin('turn');enter('turn');
+        if(o.tuneTurn){say('Tuning the turn in Torque Debug.');const job=o.tuneTurn({names:names.slice(),powers:d.ccw,axis:axisNow,sign:flip?-1:1,comp});turning=job;
+          try{turnRes=await job.done;}finally{turning=null;}if(stopPressed||turnRes?.interrupted)throw end(turnRes?.problem||'Stopped.');
+          t0=now();start=null;trace=[];if(o.yawFor)yawFn=o.yawFor(axisNow);
+          await freshReadings();
+          start=look();const w=why(null,0);if(w)throw end(w);}
+        else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
+        await trim(turners2);if(turnRes)turnRes={...turnRes,comp};
+        // After sample moves that failed, what landed is only a reading: nothing of it is saved, so no words say it was kept.
+        if(movesIssue&&turnRes){turnMissed=turnRes.issue?.replace(/,? so (?:Torque stopped there and |Torque tried lower powers and |Torque )?(?:kept \d+%|no power was kept|checked \d+% again and kept it)\.(?=$| \d+% had landed)/,'.')||'';
+          turnRes={...turnRes,unsaved:true,issue:[turnMissed,turnRes.best?`${pct(turnRes.best.power)} landed.`:'No power landed.','Nothing is saved until the sample moves pass and Run All is pressed again.'].filter(Boolean).join(' ')};}
+        // A tuning that stopped short of 100% (issue: where, and what it kept) passed at the power it kept, once its 45° turns settled there.
+        const spun=turnRes?.relative?.turns,settled=spun?.length===2&&spun.every(t=>t.settled);
+        await finish(!movesIssue&&turnRes?.best&&(turnRes.issue?settled&&CT.higher({id:'turn',run:{turn:turnRes}}):!turnRes.relative||settled)?'completed':'incomplete',{turn:turnRes,...(movesIssue?{issue:turnRes?.issue}:{})});
       }
       // The moves contradicted the measured directions: turn tuning keeps its own readings, and the directions are not kept.
       if(movesIssue){say('');const tuned=checks.includes('turn');return {ok:false,stopped:canceled(),faults:[],

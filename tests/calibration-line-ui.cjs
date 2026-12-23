@@ -29,9 +29,9 @@ const noGL=process.env.DECK_TEST_NO_WEBGL==='1';
     const phaseRows=chassisPane.locator('[data-fca-phases] li[data-phase]'),rowRun=id=>chassisPane.locator(`[data-fca-rerun="${id}"]`);
     const phases=()=>phaseRows.evaluateAll(xs=>xs.map(x=>x.dataset.phase));
     const states=()=>phaseRows.evaluateAll(xs=>Object.fromEntries(xs.map(x=>[x.dataset.phase,x.dataset.state])));
-    const ROWS=['checks','wheels','corners','hub','moves','turn','xy','results','odometry'];
+    const ROWS=['checks','wheels','corners','hub','moves','xy','turn','results','odometry'];
     const LABELS=['IMU at rest','Motor and encoder response','Which motor is on each wheel','Drive directions and IMU orientation',
-      'Forward, reverse, and sideways motion','Turn tuning','Drive encoder speed and balance','Results','goBILDA Pinpoint · heading and travel'];
+      'Forward, reverse, and sideways motion','Drive encoder speed and balance','Turn tuning','Results','goBILDA Pinpoint · heading and travel'];
     const saved=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration||{});
     // Waits for the run started after `before` saved runs to finish, and gives what it saved.
     const finished=async before=>{

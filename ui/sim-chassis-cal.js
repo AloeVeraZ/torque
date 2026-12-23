@@ -778,7 +778,7 @@
       const pin=pinHeading(c);
       const by=job==='check'||job==='test';
       return T.turnLineOf({job,id:++tuneN,most:job==='tune'?(TURN_POWERS.includes(rec().turnMost)?rec().turnMost:1):undefined,tolerance:by?tn.done:want,turn:by?tn:undefined,heading:pin?{kind:'pinpoint',name:c.pinpoint}:{kind:'hub',name:c.imu},mount,scale:pin?c.pinSign:imuFactor(c),
-        motors:c.motors.map((m,i)=>({name:m.name,power:turn[i]*(m.reversed?-1:1)}))});}
+        motors:c.motors.map((m,i)=>({name:m.name,power:turn[i]*(m.reversed?-1:1)})),comp:r.comp});}
     // The turn test (Calibrate → Mechanisms → IMU turn test) runs here too, as the test job: what it shows is told to that page (opts.onTurnTest).
     const testChanged=()=>{try{opts.onTurnTest?.();}catch{}};
     // While the robot turns right when asked to turn left (turnedRight), nothing turns it by the numbers: each turn would drive away from its target.
