@@ -2215,12 +2215,17 @@
         if(imuOnly&&sameTarget()&&!module)H().saveResult?.('general',{outcome:personStop?'stopped':'failed',summary:result.text,checks:selected.checks,session:startTarget},source);
         return result;
       }finally{
-        clearInterval(watchPrompt);offEnd?.();offHeard?.();
+        clearInterval(watchPrompt);offEnd?.();
         // Readings that stopped count as a drop, even before the link says so; a Torque Debug ended on the robot does not, unless
         // the robot turns out to be gone too, which can be heard a moment later.
-        const quiet=heardAt!==null&&clock.now()-heardAt>IMU().LIMITS.replyS,gone=!link.running();
+        const silent=()=>heardAt===null?0:clock.now()-heardAt,replyS=IMU().LIMITS.replyS;let quiet=silent()>replyS,gone=!link.running();
         if(ownedMotion)try{await link.send('X');}catch{/* The hub watchdog handles a lost link. */}
         if(!demo&&endedHere&&!personStop)for(const until=clock.now()+2;H().robotConnected?.()===true&&clock.now()<until;)await clock.wait(100);
+        // A check can give up on readings that stopped well before that (ui/motor-check.js, after 0.3 s): the next reading, the loss or
+        // that same silence tells which it was. A robot that still sends is never waited for.
+        if(imuOnly&&!manual&&!demo&&!endedHere&&!linkLost&&!taken&&!quiet&&!gone&&!result?.ok&&silent()>.3){const at=heardAt;
+          while(heardAt===at&&!quiet&&!gone&&!personStop&&sameTarget()&&H().robotConnected?.()!==false){await clock.wait(50);quiet=silent()>replyS;gone=!link.running();}}
+        offHeard?.();
         if(!demo&&(H().robotConnected?.()===false||!endedHere&&(gone||quiet)))linkLost=true;
         // A person's Stop leaves nothing to carry on: the robot's progress file goes too (an empty N).
         if(personStop&&keepsTurn)void Promise.resolve(link.send('N\t')).catch(()=>{});

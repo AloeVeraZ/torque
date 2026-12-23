@@ -1050,6 +1050,25 @@ test('a drop that arrives as Torque Debug ended, with the link gone too, keeps C
   // Over Wi-Fi a robot that has gone is first heard as a failed request, while Setup still counts it as connected.
   await cutAll('xy',async h=>{assert.equal(h.state.rows.rows.xy.dropped,'all');assert.match(h.pane().state().result.text,/^The connection to the robot dropped\./);},{end:{error:'Failed to fetch'},down:false});
 });
+test('a check that gives up when the readings stop, before the link is heard to be gone, is a drop; with readings still coming it fails at once',async()=>{
+  const imu=globalThis.DeckImuDriveCal;
+  try{for(const [name,dropped] of [['lost',true],['silent',true],['back',false],['sending',false],['stop',false]]){
+    const {state,box}=droppingHost({robotConnected:()=>state?.connected!==false}),send=()=>{for(const fn of [...state.listeners])fn({});};let feed=0,ended=0,sent=0;
+    globalThis.DeckImuDriveCal={...require('../ui/imu-drive-cal.js'),createRun:o=>({stop(){},go:async()=>{o.phase('wheels');send();feed=setInterval(send,20);await new Promise(r=>setTimeout(r,60));
+      if(name!=='sending'){clearInterval(feed);await new Promise(r=>setTimeout(r,400));}
+      ended=Date.now();setTimeout(()=>{sent=state.sent.length;},50);
+      if(name==='lost')setTimeout(()=>{state.connected=false;},300);if(name==='back')setTimeout(send,300);if(name==='stop')setTimeout(()=>pane.stop(),300);if(name==='silent')setTimeout(()=>pane.shown(false),100);
+      return {ok:false,general:true,partial:true,checks:o.checks,checkResults:{'motor-encoder':'failed'},text:'Stopped: front_left.'};}})};
+    const pane=A.create({box,mode:'imu'});
+    try{pane.shown(true);await pane.start({all:true,checks:CK});const took=Date.now()-ended;clearInterval(feed);
+      assert.deepEqual(marks(state),dropped?['wheels:all']:[],name);assert.equal(state.rows.rows.wheels.state,'failed',name);
+      // silent: another page is opened meanwhile, which changes nothing.
+      await new Promise(r=>setTimeout(r,10));pane.shown(true);pane.refresh();assert.equal(box.innerHTML.includes('data-fca-dropped'),dropped,name);
+      assert.ok(name==='sending'?took<250:took<(name==='silent'?2300:1000),`${name} took ${took} ms`);
+      if(name!=='sending'&&name!=='stop')assert.equal(state.sent.length,sent,name+': nothing is sent while it waits');
+    }finally{clearInterval(feed);pane.shown(false);A.host(null);}
+  }}finally{globalThis.DeckImuDriveCal=imu;}
+});
 test('after a reload a single check that dropped still says so',async()=>{
   await cutAll('hub',async h=>{h.reload();
     assert.match(h.box.innerHTML,/<p class="notice warn" role="alert" data-fca-said>Drive directions and IMU orientation stopped because the connection to the robot dropped\. Press Run again beside it to run it again\.<\/p>/);
