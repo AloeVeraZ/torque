@@ -107,7 +107,8 @@
     let stopped=false;
     const current=()=>!stopped&&!away()&&link.running(),interrupted=problem=>({interrupted:true,problem:`Stopped: ${problem}`});
     // timeout: the most the job may take. stuck: the most one of its steps may (the state it reports stays the same): automatic
-    // tuning climbs every power to 100 %, 12 turns at each, so a robot that lands them all takes minutes and is still going.
+    // tuning climbs every power to 100 %, and checks one again with up to 20 turns, so a robot that misses here and there takes minutes
+    // and is still going.
     async function watch(command,jobId,label,timeout,stuck=timeout,seen=null){
       let frame=null,last=clock.now(),state=null,walk={};
       const off=listen(f=>{last=clock.now();if(f?.tt?.id===jobId)frame=f.tt;}),began=last;let moved=began;
@@ -1487,7 +1488,7 @@
             t.best?table(null,[['Turn power',pc(t.best.power)],['Slows from',`${Math.round(t.best.slowFrom)}°\u00a0before`],['Stopped within',dg(t.best.worst)]]):'')+
           (t.problem&&!issue?.includes(t.problem)?`<p class="notice warn">${esc(t.problem)}</p>`:'')+
           list(t.relative?globalThis.DeckRobotHardwareTests?.resultLines('relative-turn',t.relative)||[]:[])+
-          say(`Torque turned the robot to an angle again and again, raising the power and starting to slow down earlier, until it stopped within ${tol}° of the angle.${t.best&&!t.unsaved?' When a power missed, Torque checked the power below it again, then tried the missed one once more. The fastest power that still stopped that close is the one it kept.':''}`);}
+          say(`Torque turned the robot to an angle again and again, raising the power and starting to slow down earlier, until it stopped within ${tol}° of the angle.${rounds.some(x=>x.turns)?' On the way up, each power made 4 turns. The one Torque keeps has to land at least 12 in a row.':''}${t.best&&!t.unsaved?' When a power missed, Torque checked the power below it again, then tried the missed one once more. The fastest power that still stopped that close is the one it kept.':''}`);}
       else if(id==='xy'){const mo=r.motion;if(!mo)return '';const inches=mo.unit==='in',val=x=>!x?'–':inches&&finite(x.speed)?`${x.speed}\u00a0in/s`:finite(x.ticks)?`${x.ticks}\u00a0ticks/s`:'–';
         const powers=[...new Set([...(mo.forward||[]),...(mo.strafe||[])].map(x=>x.power).filter(finite))].sort((a,b)=>a-b);if(!powers.length)return '';
         const bal=Object.entries(r.comp?.balance||{}).filter(([,v])=>finite(v));

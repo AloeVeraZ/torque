@@ -151,7 +151,8 @@ const T_=true,F_=false,WALKS=[
   ['90% misses twice: it stops there and keeps 85%',.8,[T_,T_,F_,T_,T_],5,1,2],
   ['100% lands only on its second try and misses once more: 95% is kept',.8,[T_,T_,T_,T_,[F_,T_,F_]],8,3,4],
   ['100% lands on its second try and once more: 100% is kept',.8,[T_,T_,T_,T_,[F_,T_,T_]],8,4,-1],
-  ['85%, checked again after 90% missed, misses twice: it stops and keeps 80%, the good power under it',.8,[T_,[T_,F_,F_],F_,T_,T_],5,0,2],
+  ['85%, checked again after 90% missed, misses twice: it stops and keeps 80%, the good power under it, once that lands checked again too',.8,[T_,[T_,F_,F_],F_,T_,T_],6,0,2],
+  ['90% and then 85%, checked again after 95% missed, each miss twice: 80% is checked again and kept',.8,[T_,[T_,F_,F_],[T_,F_,F_],F_,T_],9,0,3],
   ['80%, checked again after 85% missed, misses twice: nothing good is left under it, so none is kept',.8,[[T_,F_,F_],F_,T_,T_,T_],4,-1,1],
   ['nothing lands at first: each power tried twice, three in a row end it',.8,[F_,F_,F_,T_,T_],6,-1,-1],
   ['a bad first try at 80%, tried again, lands: on up to 100%',.8,[[F_,T_],T_,T_,T_,T_],6,4,-1]];
@@ -160,6 +161,9 @@ test('IMU tuning goes up from its Turn power to 100%, steps back and tries a mis
   for(const [what,start,tries,count,kept,issue] of WALKS){assert.equal(tries.length,T.turnLadder(start).length,what+': a case for each power');const w=T.turnWalk(tries);assert.deepEqual({tries:w.tries,kept:w.kept,issue:w.issue},{tries:count,kept,issue},what);}
   assert.deepEqual(T.turnWalk(WALKS[3][2]).order,[0,1,2,1,2,3,4],'90% missed: 85% again, then 90% again');
   assert.deepEqual(T.turnWalk(WALKS[5][2]).order,[0,1,2,3,4,3,4,4],'100% missed: 95% again, 100% again, then 100% once more');
+  // A quick check (one round of four turns) at each power on the way up, never what a power is kept by.
+  assert.deepEqual(T.turnWalk(WALKS[2][2]).rounds,[1,1,1,1,3],'every power lands: 12 turns at 100%');
+  assert.deepEqual(T.turnWalk(WALKS[3][2]).rounds,[1,1,1,5,3,1,3],'85% checked again: 20 turns; 90% tried again: 12');
   assert.equal(T.turnLadder(.8)[3],.95);assert.equal(T.turnLadder(.5)[5],.75);
   // An old U line has no starting power (100%); a new one carries it as an odd last field, after the drive motors.
   const motors=[{name:'a',power:1},{name:'b',power:-1}],line=o=>T.turnLineOf({job:'tune',heading:{kind:'hub',name:'imu'},motors,...o}).line.split('\t');
@@ -181,6 +185,47 @@ test('the robot’s own walk: TorqueDebugTurn.ladder and walk, for every case',t
       'Turn tuning landed 100% only on its second try and missed it once more, so no power was kept.']);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('however a climb goes, the power it keeps has landed a full check, and the robot and the page’s copy make the same tries, the same rounds and say the same',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  // Every way a climb of four powers can go: 1, the try landed; 0, it missed.
+  const ladder=T.turnLadder(.85),page=[],ways=[''];
+  while(ways.length){const way=ways.pop(),w=T.powerWalk(ladder,{misses:3,quick:true}),tries=ladder.map(()=>[]);
+    for(const b of way){tries[w.next()].push(b==='1');w.landed(b==='1');}
+    if(!w.done){ways.push(way+'1',way+'0');continue;}
+    const r=T.turnWalk(tries),last=r.order.flatMap((i,k)=>i===r.kept&&way[k]==='1'?[r.rounds[k]]:[]).at(-1);
+    if(r.kept>=0)assert.ok(last>=3,`${way}: kept on ${last} round`);
+    page.push([way,r.order.join(''),r.rounds.join(''),r.kept,r.issue<0?'':w.words('Turn tuning')].join('|'));}
+  assert.ok(page.length>300,page.length+' ways');
+  try{fs.writeFileSync(path.join(dir,'Ways.java'),['public class Ways {',
+      '  static void go(String way) { TorqueDebugWalk w = new TorqueDebugWalk(4); StringBuilder o = new StringBuilder(), r = new StringBuilder();',
+      '    for (char c : way.toCharArray()) { o.append(w.next()); r.append(w.rounds()); w.landed(c == \'1\'); }',
+      '    if (!w.done) { go(way + "1"); go(way + "0"); } else System.out.println(way + "|" + o + "|" + r + "|" + w.kept + "|" + w.words(TorqueDebugTurn.ladder(0.85))); }',
+      '  static String alone(boolean landedFirst) { TorqueDebugWalk w = new TorqueDebugWalk(1); w.landedFirst = landedFirst; int first = w.rounds(); w.landed(false); return first + " " + w.rounds(); }',
+      // One power alone: 3 rounds, or 5 when it had landed before the connection dropped (on the way up, so perhaps only a quick check).
+      '  public static void main(String[] a) { go(""); System.out.println(alone(false) + ", " + alone(true)); } }'].join('\n'));compile(dir,['Ways.java']);
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Ways'],{encoding:'utf8',timeout:60000}).trim().split(/\r?\n/);
+    assert.equal(out.pop(),'3 3, 5 3');assert.deepEqual(out.sort(),page.sort());}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('a turn is done once the robot has really stopped: the hold and the wait after it are one wait, and a robot held still under power never counts as at rest',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM);
+    fs.writeFileSync(path.join(dir,'Rest.java'),['public class Rest { static class Timed extends Sim { double lastOn; Timed() { super(1); } public void power(double turn) { if (turn != 0) lastOn = t; super.power(turn); } }',
+      '  public static void main(String[] a) throws Exception {',
+      '    for (double brake : new double[]{0.03, 0.06, 0.12, 0.25}) { Timed s = new Timed(); s.brakeTau = brake; TorqueDebugTurn u = new TorqueDebugTurn(s, "check", 1, 2); u.top = 0.8; u.least = 0.18; u.slowFrom = 90; u.brake = 0.0014; u.read();',
+      '      for (double target : new double[]{90, 0, -90, 0}) { double[] r = u.turnTo(target); double wait = s.t - s.lastOn, h = s.th; s.adv(1); System.out.println(brake + " " + r[0] + " " + wait + " " + Math.abs(s.th - h) + " " + r[8]); } }',
+      '    Timed s = new Timed(); s.ps = 2; TorqueDebugTurn u = new TorqueDebugTurn(s, "check", 1, 2); u.top = 0.8; u.least = 0.18; u.read(); u.turnTo(90); System.out.println("held " + u.blind + " " + (s.t - s.lastOn)); } }'].join('\n'));
+    compile(dir,['Rest.java']);
+    const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Rest'],{encoding:'utf8',timeout:60000}).trim().split(/\r?\n/),held=out.pop().split(' ');
+    assert.equal(out.length,16);
+    for(const line of out){const [brake,off,wait,rolled,quiet]=line.split(' ').map(Number);
+      assert.ok(off<=2,`it lands: ${line}`);assert.equal(quiet,1,line);
+      // Counted twice, this simulated robot's wait would be .59 s and what it takes to brake.
+      assert.ok(wait>=.25&&wait<.5+brake,`still for a quarter second, and not waited for twice: ${line}`);
+      assert.ok(rolled<.25,`it was really at rest, within what the IMU can show: ${line}`);}
+    assert.equal(held[1],'true');assert.ok(+held[2]>=.24,'held still under power, the count starts once the power is off: '+held[2]);}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 test('IMU tuning runs in Torque Debug, start to end, on a simulated robot: up from its Turn power until a power misses, a heading that counts backwards, the check and the turn test',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM);compile(dir,['Sim.java']);
@@ -192,6 +237,9 @@ test('IMU tuning runs in Torque Debug, start to end, on a simulated robot: up fr
     const ladder=T.turnLadder(.8),each=ladder.map(p=>std.rounds.filter(x=>Math.abs(x.power-p)<.001).map(x=>x.ok)),walk=T.turnWalk(each.map(x=>x.length?x:[false]));
     assert.deepEqual(tried,walk.order.map(i=>ladder[i]),'it walks the powers as the page’s copy does: '+JSON.stringify(std.rounds));
     assert.equal(std.best.power,ladder[walk.kept],'the power the walk keeps is kept');
+    // Each try's turns: all of its rounds when it landed, fewer when one missed. The try a power is kept by is never a quick check.
+    std.rounds.forEach((r,i)=>assert.ok(r.ok?r.turns===4*walk.rounds[i]:r.turns>=1&&r.turns<=4*walk.rounds[i],JSON.stringify(r)));
+    for(const res of [std,back])assert.ok(res.best.turns>=12,'kept on a full check: '+JSON.stringify(res.best));
     const full=T.turnResultOf(out[4]);assert.ok(full,out[4]);assert.deepEqual(full.rounds.map(x=>x.power),[1],'from 100%, only 100% is tried');
     assert.equal(back.backwards,true,'a heading that counts a left turn as a right one is found');
     assert.equal(check.check,true);assert.equal(check.turns.length,4);assert.ok(check.turns.every(x=>x.off<=2),JSON.stringify(check.turns));

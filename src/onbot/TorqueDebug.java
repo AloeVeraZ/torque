@@ -1412,7 +1412,7 @@ final class ChassisPulse {
  * (the watchdog), STOP is pressed, or a motor is driven by hand.
  *
  * Every turn uses the turn law (step; ui/sim-chassis-teleop.js turnStep is the reference, step for step).
- * Jobs: watch (the heading only, while the robot is turned by hand), tune (50% to 100% turn power, every power tried; the quickest that lands is kept), check: four
+ * Jobs: watch (the heading only, while the robot is turned by hand), tune (from the team's Turn power up to 100%, as TorqueDebugWalk walks it; the power it keeps has landed every turn of a full check), check: four
  * quarter turns with the numbers given, and test: the turn test of Calibrate → Autonomous, a turn to each of TEST_ANGLES with the numbers given.
  * The result is one JSON line, as turnResultOf reads it.
  */
@@ -1420,8 +1420,10 @@ final class TorqueDebugTurn implements Runnable {
     /** What it turns: the robot as TorqueDebug gives it (a test gives a simulated one). heading(): degrees, left positive, as the sensor counts it (wrapping at ±180 is fine). */
 
     static final double RAMP = 0.25, STILL = 10, WINDOW = 0.05;
-    /** The turn powers it tries, in order: full power first, then 5% less after each power whose turns miss, down to 50%. The first that lands is kept. */
-    static final int REPEATS = 3;
+    /** The rounds of four turns (left, back, right, back) in one try at a power; every turn has to land (TorqueDebugWalk.rounds says which).
+     *  QUICK: the first try at a power with more power still to try. No power is ever kept on it. REPEATS: 100%, a missed power tried again,
+     *  and a power tried alone. PROOF: a power that landed on the way up, checked again before it is kept: with its first round, 24 turns. */
+    static final int QUICK = 1, REPEATS = 3, PROOF = 5;
     /** The turn test's angles, in order: degrees from where it stood, left positive (ui/sim-chassis-teleop.js TURN_TEST.angles). */
     static final double[] TEST_ANGLES = {90, 0, -90, 0, 180, 0};
 
@@ -1546,20 +1548,30 @@ final class TorqueDebugTurn implements Runnable {
 
     void say(String now) { if (!stopped) state = now; }
 
+    /** Stretches in a row, each 0.04 s or longer, that the heading turned slower than 4° a second with no power: REST of them is at rest. */
+    static final int REST = 6;
+    int still;
+    double stillFrom, stillAt;
+    void countStill(double h, double t) { still = 0; stillFrom = h; stillAt = t; }
+    void stillNow(double h, double t) {
+        if (t - stillAt >= 0.04) { still = Math.abs((h - stillFrom) / (t - stillAt)) < 4 ? still + 1 : 0; stillFrom = h; stillAt = t; }
+    }
+
     /** Waits until it has stopped turning (or two seconds). */
-    void rest() throws InterruptedException { rest(null); }
-    boolean rest(java.util.function.DoubleConsumer observe) throws InterruptedException {
+    void rest() throws InterruptedException { rest(null, false); }
+    /** counted: a turn's hold has been counting since it cut the power (turnTo), so this carries on from there. */
+    boolean rest(java.util.function.DoubleConsumer observe, boolean counted) throws InterruptedException {
         power(0);
-        double t0 = robot.seconds(), before = read(), from = t0;
-        if (observe != null) observe.accept(before);
-        int still = 0;
-        while (alive() && robot.seconds() - t0 < 2 && still < 6) {
-            pause(20);
-            double now = read(), t = robot.seconds();
-            if (observe != null) observe.accept(now);
-            if (t - from >= 0.04) { still = Math.abs((now - before) / (t - from)) < 4 ? still + 1 : 0; before = now; from = t; }
+        double t0 = robot.seconds(), h = read();
+        if (observe != null) observe.accept(h);
+        if (!counted) countStill(h, t0);
+        while (alive() && robot.seconds() - t0 < 2 && still < REST) {
+            pause(10);
+            h = read();
+            if (observe != null) observe.accept(h);
+            stillNow(h, robot.seconds());
         }
-        return still >= 6;
+        return still >= REST;
     }
 
     /** One turn to an angle by the law, from rest. Returns {how far off it ended, how far past it went, seconds to get there}.
@@ -1578,8 +1590,11 @@ final class TorqueDebugTurn implements Runnable {
         double dir = Math.signum(target - start), far = 0, arrive = -1, thereAt = -1, t = 0;
         double err0 = Math.abs(target - start); boolean near = false, held = false; int wrong = 0;
         double[] peak = {0};
+        countStill(start, t0);
         while (alive() && t < 5) {
             double h = read(); t = robot.seconds() - t0;
+            // Power on starts the count again, so a robot held still under power never counts as at rest.
+            if (powerNow == 0) stillNow(h, t0 + t); else countStill(h, t0 + t);
             peak[0] = Math.max(peak[0], (h - start) * dir);
             if (automatic && Math.abs(h - start) > 150) throw new IllegalStateException("The robot turned too far.");
             if (t > 1.5 && Math.abs(target - start) >= 20 && Math.abs(h - start) < 5) { blind = true; break; }
@@ -1593,7 +1608,7 @@ final class TorqueDebugTurn implements Runnable {
         }
         power(0);
         double seconds = arrive < 0 ? t : arrive;
-        boolean quiet = rest(testAngle == 0 ? null : h -> peak[0] = Math.max(peak[0], (h - start) * dir));
+        boolean quiet = rest(testAngle == 0 ? null : h -> peak[0] = Math.max(peak[0], (h - start) * dir), held);
         double finish = read(), error = Math.abs(target - finish);
         peak[0] = Math.max(peak[0], (finish - start) * dir);
         return new double[]{error, far, seconds, target - start, peak[0] * dir, finish - start, held && quiet && error <= tolerance ? 1 : 0,
@@ -1617,7 +1632,7 @@ final class TorqueDebugTurn implements Runnable {
     }
 
     void relativeTurns() throws InterruptedException {
-        if (!rest(null)) { state = "problem: The robot was still turning before the test."; return; }
+        if (!rest(null, false)) { state = "problem: The robot was still turning before the test."; return; }
         StringBuilder turns = new StringBuilder();
         for (double offset : new double[]{testAngle, -testAngle}) {
             if (!alive()) return;
@@ -1724,8 +1739,9 @@ final class TorqueDebugTurn implements Runnable {
         }
         rest();
 
-        // Up from the team's power to 100% (TorqueDebugWalk): a power that misses is tried again once, after the power below it lands
-        // again; a second miss stops there and keeps the power below. A top power that landed only on its second try lands once more.
+        // Up from the team's power to 100% (TorqueDebugWalk), a quick check at each: a power that misses is tried again once, after the
+        // power below it lands a full check; a second miss stops there and keeps the power below. A top power that landed only on its
+        // second try lands once more.
         TorqueDebugWalk walk = new TorqueDebugWalk(list.length);
         walk.landedFirst = landedFirst;
         double[][] kept = new double[list.length][];
@@ -1733,7 +1749,7 @@ final class TorqueDebugTurn implements Runnable {
             if (automatic && list[i] > TorqueDebug.CHASSIS_MAX) break;
             if (!alive()) return;
             missedAbove = walk.phase == 1 ? " after " + TorqueDebugWalk.pct(list[walk.at]) + " missed" : "";
-            boolean ok = tryPower(list[i], least, walk.label());
+            boolean ok = tryPower(list[i], least, walk.label(), walk.rounds());
             if (!alive()) return;
             if (ok) kept[i] = new double[]{top, slowFrom, brake};
             walk.landed(ok); keptNow = walk.kept >= 0 ? list[walk.kept] : Double.NaN;
@@ -1747,9 +1763,10 @@ final class TorqueDebugTurn implements Runnable {
         finish(backwards, least, most > 0.5 + 1e-9 ? "Pick a lower turn power, or allow a few more degrees." : "Allow a few more degrees, then run it again.");
     }
 
-    /** One try at a power: its spin, then REPEATS rounds of four turns. try: "" the first, else what this one is (again, checked again,
-     *  once more). Whether it landed: no turn went the wrong way or came late, every turn ended within the tolerance, none went far past. */
-    boolean tryPower(double power, double least, String again) throws InterruptedException {
+    /** One try at a power: its spin, then its rounds of four turns. again: "" the first, else what this one is (again, checked again,
+     *  once more). Whether it landed: no turn went the wrong way or came late, every turn ended within the tolerance, none went far past.
+     *  Every turn has to, so the first that does not ends the try. */
+    boolean tryPower(double power, double least, String again, int rounds) throws InterruptedException {
         String name = String.format(java.util.Locale.US, "%.0f%%%s%s", power * 100, again, missedAbove); powerAt = power;
         say(name + ": how fast it turns");
         keep();
@@ -1771,10 +1788,10 @@ final class TorqueDebugTurn implements Runnable {
         top = power; this.least = least;
         slowFrom = Math.min(150, Math.max(30, 1.25 * coast + 0.1 * speed));
         brake = 0.45 * power / speed;
-        double worst = 0, over = 0, seconds = 0;
-        int turns = 0; boolean wentWrong = false; tried++;
-        for (int round = 1; round <= REPEATS && alive() && !wentWrong && !blip; round++) {
-            say(String.format(java.util.Locale.US, "%s: round %d of %d", name, round, REPEATS));
+        double worst = 0, over = 0, seconds = 0, past = Math.max(3 * tolerance, 6);
+        int turns = 0; boolean wentWrong = false, missed = false; tried++;
+        for (int round = 1; round <= rounds && alive() && !wentWrong && !missed && !blip; round++) {
+            say(rounds == 1 ? name + ": a quick check of 4 turns" : String.format(java.util.Locale.US, "%s: round %d of %d", name, round, rounds));
             double base = read();
             for (double offset : new double[]{90, 0, -90, 0}) {
                 if (!alive() || blip) break;
@@ -1782,16 +1799,16 @@ final class TorqueDebugTurn implements Runnable {
                 // Inside the tuning the heading's sign is already known, so a turn the wrong way is that power failing, not the end.
                 if (runaway) { runaway = false; wentWrong = true; break; }
                 worst = Math.max(worst, r[0]); over = Math.max(over, r[1]); seconds += r[2]; turns++;
+                if (missed = worst > tolerance || over > past) break;
             }
-            if (over > 45) break;
         }
         if (!alive()) return false;
         if (wentWrong) wrongWay++;
-        boolean ok = !wentWrong && !blip && turns == 4 * REPEATS && worst <= tolerance && over <= Math.max(3 * tolerance, 6);
+        boolean ok = !wentWrong && !blip && !missed && turns == 4 * rounds;
         double each = turns > 0 ? seconds / turns : 0;
         rows.add(wentWrong ? name + " no: a turn went the wrong way" : blip ? name + " no: a heading reading came late"
             : String.format(java.util.Locale.US, "%s %s: %.1f° off, %.1f° past, %.2f s a turn", name, ok ? "good" : "no", worst, over, each));
-        json.add(String.format(java.util.Locale.US, "{\"power\":%.2f,\"rate\":%.1f,\"coast\":%.1f,\"slowFrom\":%.0f,\"brake\":%.5f,\"worst\":%.2f,\"over\":%.2f,\"seconds\":%.2f,\"ok\":%s,\"try\":%s}", power, speed, coast, slowFrom, brake, worst, over, each, ok, TorqueDebug.str(again.trim())));
+        json.add(String.format(java.util.Locale.US, "{\"power\":%.2f,\"rate\":%.1f,\"coast\":%.1f,\"slowFrom\":%.0f,\"brake\":%.5f,\"worst\":%.2f,\"over\":%.2f,\"seconds\":%.2f,\"turns\":%d,\"ok\":%s,\"try\":%s}", power, speed, coast, slowFrom, brake, worst, over, each, turns, ok, TorqueDebug.str(again.trim())));
         return ok;
     }
     /** While a power is checked again: which one missed above it, so the live line says why. */
@@ -1834,14 +1851,19 @@ final class TorqueDebugTurn implements Runnable {
 /** Turn tuning's walk up its powers (TorqueDebugTurn.tune; ui/sim-chassis-teleop.js turnWalk is the page's copy, and the tests
  *  hold them to each other). A power that lands: the next one up. A power that misses, with one below it that landed: that one is
  *  tried again (and once more if it misses: one bad reading is no answer), then the missed power again; a second miss stops there,
- *  keeping the power below. When that power below misses twice itself, the good power under it is kept instead. A power that misses with none below it landed: tried again once, then the next one up; MISSES of those
+ *  keeping the power below. When that power below misses twice itself, the good power under it is checked the same way, and so on down,
+ *  and the first that lands is kept. A power that misses with none below it landed: tried again once, then the next one up; MISSES of those
  *  in a row end it. The top power, landed only on its second try, lands once more to be kept.
+ *  A first try with more power to come is only a quick check (rounds()), so no power is kept until it has landed a full one.
  *  next(): the power to try (its index), or -1 when done. landed(ok): how that try went. */
 final class TorqueDebugWalk {
     static final int MISSES = 3;
     final int n;
     /** at: the power being climbed to; kept: the highest that landed (-1: none); issue: where it stopped short (-1: none). */
-    int at, kept = -1, issue = -1, inRow, belowMisses, doubted = -1;
+    int at, kept = -1, issue = -1, inRow, belowMisses;
+    /** The highest and the lowest power that landed on the way up and then missed twice when checked again (-1: none). From the first
+     *  such power on, the walk only goes down. */
+    int doubted = -1, doubtedTo = -1;
     /** Which powers have landed. */
     final boolean[] good;
     /** 0: a first try at `at`; 1: the power below, tried again; 2: `at` tried again; 3: the top, once more. */
@@ -1854,12 +1876,22 @@ final class TorqueDebugWalk {
     int next() { return done ? -1 : phase == 1 ? kept : at; }
     /** What the try about to happen is, after the power's name ("" the first). */
     String label() { return phase == 1 ? " checked again" : phase == 2 ? " again" : phase == 3 ? " once more" : ""; }
+    /** How many rounds of four turns it makes. */
+    int rounds() {
+        if (phase == 1 || phase == 0 && landedFirst && n == 1) return TorqueDebugTurn.PROOF;
+        return phase == 0 && at < n - 1 ? TorqueDebugTurn.QUICK : TorqueDebugTurn.REPEATS;
+    }
     void landed(boolean ok) {
         if (done) return;
         if (phase == 0) { if (ok) up(); else if (kept >= 0) { phase = 1; belowMisses = 0; } else phase = 2; return; }
         if (phase == 1) {
-            if (ok) phase = 2;
-            else if (++belowMisses >= 2) { issue = at; why = "below"; doubted = kept; good[kept] = false; while (--kept >= 0 && !good[kept]) { } done = true; }
+            if (ok) { if (doubted < 0) phase = 2; else done = true; }
+            else if (++belowMisses >= 2) {
+                issue = at; why = "below"; if (doubted < 0) doubted = kept;
+                doubtedTo = kept; good[kept] = false; belowMisses = 0;
+                while (--kept >= 0 && !good[kept]) { }
+                done = kept < 0;
+            }
             return;
         }
         if (phase == 2) {
@@ -1875,7 +1907,7 @@ final class TorqueDebugWalk {
     String words(double[] powers) {
         if (issue < 0) return "";
         String p = pct(powers[issue]), k = kept >= 0 ? pct(powers[kept]) : null, so = k != null ? "Torque kept " + k : "no power was kept";
-        if (why.equals("below")) return "Turn tuning missed at " + p + ", and " + pct(powers[doubted]) + ", which had landed, missed twice when tried again, so Torque stopped there and " + (k != null ? "kept " + k : so) + ".";
+        if (why.equals("below")) return "Turn tuning missed at " + p + ", and " + pct(powers[doubted]) + (doubtedTo < doubted ? " down to " + pct(powers[doubtedTo]) + ", which had landed, each" : ", which had landed,") + " missed twice when tried again, so Torque stopped there and " + (k != null ? "kept " + k : so) + ".";
         if (why.equals("top")) return "Turn tuning landed " + p + " only on its second try and missed it once more, so " + so + ".";
         return "Turn tuning missed at " + p + " twice, so " + so + ".";
     }

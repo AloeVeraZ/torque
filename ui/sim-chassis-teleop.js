@@ -561,11 +561,10 @@
   // sends one U line and the robot does the rest where the turn loop really runs, and says how it goes in each frame's "tt". Nothing
   // is written to the robot. Each tuning first checks which way the heading counts (it turns left a little) and the least power that
   // turns the robot. Then, at each turn power: a spin to see how fast it turns and how far it rolls on once the power is cut (which
-  // sets where it starts to slow and how hard it brakes at that power), then four quarter turns (left, back, right, back) three times
-  // over. A power is good only if every one of those turns ends inside the tolerance without swinging far past. One tuning starts at
-  // full power and drops 5% after each power that misses, down to 50%; the first that lands is kept. None landing even at 50% means
-  // Setup has the Control Hub placed or turned differently from the robot, or the hub is loose. check: four quarter turns with the numbers the code turns by; test: the IMU turn test in Calibrate → Mechanisms.
-  const TURN_TUNE={powers:[1,.95,.9,.85,.8,.75,.7,.65,.6,.55,.5],repeats:3};
+  // sets where it starts to slow and how hard it brakes at that power), then rounds of four quarter turns (left, back, right, back):
+  // one round on the way up, 3 or 5 for the power it is about to keep (turnWalk). A power is good only if every one of those turns
+  // ends inside the tolerance without swinging far past, so the first that does not ends the try. check: four quarter turns with the
+  // numbers the code turns by; test: the IMU turn test in Calibrate → Mechanisms.
   // The U line. o: {job: 'tune' | 'check' | 'test' (the turn test: TURN_TEST.angles) | 'watch' (the heading only, while it is turned by hand), id, tolerance, turn (turnOf's numbers, for check and test), heading: {kind: 'hub' | 'pinpoint',
   // name}, mount: {logo, usb} or {quaternion: {w, x, y, z}}, scale (the yaw's factor: its scale, -1 when it counts backwards), motors:
   // [{name, power}] (each drive motor's power for a turn to the left, its direction in it)}. Returns the line, or {error}.
@@ -578,41 +577,46 @@
     const most=job==='tune'&&Number.isFinite(+o.most)&&+o.most<1?Math.min(1,Math.max(.5,+o.most)):null;
     return {line:['U',job,String(Math.round(+o.id||0)),fx(tol,2),fx(k.top,3),fx(k.least,3),fx(k.slowFrom,1),fx(k.brake,5),fx(k.lag,4),src,m,fx(o.scale??1,6),...o.motors.flatMap(x=>[x.name,fx(x.power,3)]),...(most?[fx(most,2)]:[])].join('\t'),job,tolerance:tol};}
   // What the robot found (the torque.result line), as Torque uses it: {mode, backwards, least, tolerance, repeats, problem, rounds:
-  // [{power, rate, coast, slowFrom, brake, worst, over, seconds, ok}], best: the round to turn by (the most power that was good: a
-  // tuning goes up from the team's Turn power until a power misses), or null}. null when it is not a result.
+  // [{power, rate, coast, slowFrom, brake, worst, over, seconds, turns (how many it made), ok}], best: the round to turn by (the most
+  // power that was good: a tuning goes up from the team's Turn power until a power misses), or null}. null when it is not a result.
   // The robot's walk (TorqueDebugTurn.ladder, TorqueDebugWalk), for the page and the tests: the powers a tuning tries from its Turn
   // power up to 100%, 5% at a time. A power that lands: the next one up. One that misses, with one below it that landed: that one is
   // tried again (once more if it misses), then the missed power again; a second miss stops there and keeps the power below (or,
-  // when that power misses twice itself, the good one under it). One that
+  // when that power misses twice itself, the first good one under it that lands when it is checked the same way). One that
   // misses with none below it landed: tried again once, then the next one up; 3 of those in a row end it. The top power, landed only
   // on its second try, lands once more to be kept.
+  // A first try with more power to come makes one round of four turns, a quick check that never keeps a power by itself; a power
+  // checked again makes 5 (24 turns with its first), and every other try, 3.
   // turnWalk(tries) -> {tries: how many tries, kept: the index kept (-1: none), issue: where it stopped short (-1: none), order: each
-  // try's index}. tries[i]: how each try at power i would go, the last answer repeating (true or false alone: every try the same).
+  // try's index, rounds: each try's rounds}. tries[i]: how each try at power i would go, the last answer repeating (true or false
+  // alone: every try the same).
   const turnLadder=start=>{const from=Math.max(.5,Math.min(1,+start||1)),n=Math.round((1-from)/.05)+1;return Array.from({length:n},(_,i)=>Math.min(1,Math.round((from+.05*i)*100)/100));};
   const TURN_MISSES=3;
-  function turnWalk(tries){const n=tries.length,count=new Array(n).fill(0),order=[],w=powerWalk(turnLadder(1-.05*(n-1)),{misses:TURN_MISSES});
-    while(!w.done){const i=w.next(),l=[].concat(tries[i]);order.push(i);w.landed(!!l[Math.min(count[i]++,l.length-1)]);}
-    return {tries:order.length,kept:w.kept,issue:w.kept<0&&w.why==='twice'?-1:w.issue,order};}
+  function turnWalk(tries){const n=tries.length,count=new Array(n).fill(0),order=[],rounds=[],w=powerWalk(turnLadder(1-.05*(n-1)),{misses:TURN_MISSES,quick:true});
+    while(!w.done){const i=w.next(),l=[].concat(tries[i]),again=w.label();order.push(i);rounds.push(again===' checked again'?5:again||i===n-1?3:1);w.landed(!!l[Math.min(count[i]++,l.length-1)]);}
+    return {tries:order.length,kept:w.kept,issue:w.kept<0&&w.why==='twice'?-1:w.issue,order,rounds};}
   // The rule every run follows that tries powers one after another (the hub's TorqueDebugWalk is the same steps and words): a power
   // that misses, with one below it that landed: that one is checked again, then the missed power again. A second miss stops there and
   // keeps the good one. The good one missing twice when it is checked again: the good one under it is kept, or none. 100%, landed
   // only on its second try, lands once more to be kept (only 100%, never the top of a walk that ends lower).
   // powers: rising. enough: the index from which one landing ends the walk (0: a search for the least power that does it). misses: how
-  // many powers in a row, with none below them landed, may miss twice before the walk ends.
+  // many powers in a row, with none below them landed, may miss twice before the walk ends. quick: a first landing was only a quick
+  // check (turn tuning), so the good power under one that missed twice is checked again as well before it is kept.
   // landed(true | false | null): null, too little power to tell, is no miss, and the next power up is tried.
   // -> {next() (the index to try), label(), back(name) (why a power is checked again, '' otherwise), landed(), words(name) ('' when
   // it did not stop short), done, kept, issue, why, good}
-  function powerWalk(powers,{enough=powers.length-1,misses=1}={}){const n=powers.length,pc=p=>`${Math.round(p*100)}%`;let inRow=0,below=0,phase=0,doubted=-1;
+  function powerWalk(powers,{enough=powers.length-1,misses=1,quick=false}={}){const n=powers.length,pc=p=>`${Math.round(p*100)}%`;let inRow=0,below=0,phase=0,doubted=-1,doubtedTo=-1;
     const w={kept:-1,issue:-1,why:'',done:n===0,good:new Array(n).fill(false),at:0,next:()=>w.done?-1:phase===1?w.kept:w.at,label:()=>['',' checked again',' again',' once more'][phase],
       back:name=>phase===1?`${name} missed at ${pc(powers[w.at])}. Checking ${pc(powers[w.kept])} again first.`:'',
       landed(ok){if(w.done)return;const {at}=w,up=()=>{w.kept=at;w.good[at]=true;inRow=0;phase=0;if(at>=enough||++w.at>=n)w.done=true;},stop=why=>{w.issue=at;w.why=why;w.done=true;};
         if(ok===null&&(phase===0||phase===2)){phase=0;if(++w.at>=n)w.done=true;}
         else if(phase===0){if(ok)up();else{phase=w.kept>=0?1:2;below=0;}}
-        else if(phase===1){if(ok)phase=2;else if(++below>=2){doubted=w.kept;w.good[doubted]=false;while(--w.kept>=0&&!w.good[w.kept]);stop('below');}}
+        else if(phase===1){if(ok){if(doubted<0)phase=2;else w.done=true;}
+          else if(++below>=2){if(doubted<0)doubted=w.kept;doubtedTo=w.kept;w.good[w.kept]=false;below=0;while(--w.kept>=0&&!w.good[w.kept]);stop('below');w.done=!quick||w.kept<0;}}
         else if(phase===2){if(ok){if(powers[at]>=1)phase=3;else up();}else if(w.kept>=0||++inRow>=misses||at+1>=n)stop('twice');else{phase=0;w.at++;}}
         else if(ok)up();else stop('top');},
       words(name){if(w.issue<0)return '';const p=pc(powers[w.issue]),k=w.kept>=0?pc(powers[w.kept]):null,so=k?`Torque kept ${k}`:'no power was kept';
-        return w.why==='below'?`${name} missed at ${p}, and ${pc(powers[doubted])}, which had landed, missed twice when tried again, so Torque stopped there and ${k?`kept ${k}`:so}.`:
+        return w.why==='below'?`${name} missed at ${p}, and ${pc(powers[doubted])}${doubtedTo<doubted?` down to ${pc(powers[doubtedTo])}, which had landed, each`:', which had landed,'} missed twice when tried again, so Torque stopped there and ${k?`kept ${k}`:so}.`:
           w.why==='top'?`${name} landed ${p} only on its second try and missed it once more, so ${so}.`:n===1?`${name} missed at ${p} twice.`:`${name} missed at ${p} twice, so ${so}.`;}};
     return w;}
   // Walks the powers with attempt(power, label) -> true (it landed) | false (it missed) | null (too little power to tell) | undefined
@@ -621,7 +625,7 @@
     while(!w.done){const ok=await attempt(powers[w.next()],w.label(),w.back);if(ok===undefined)break;w.landed(ok);}
     return w;}
   function turnResultOf(text){let raw=String(text??'').trim();const m=/JSON = "((?:\\.|[^"\\])*)";/.exec(raw);if(m)raw=m[1].replace(/\\(.)/g,'$1');let v;try{v=JSON.parse(raw);}catch{return null;}
-    if(!v||!Array.isArray(v.rounds))return null;const num=x=>Number.isFinite(+x)?+x:NaN,rounds=v.rounds.map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),ok:r.ok===true,...(typeof r.try==='string'&&r.try?{try:r.try}:{})})).filter(r=>r.power>0);
+    if(!v||!Array.isArray(v.rounds))return null;const num=x=>Number.isFinite(+x)?+x:NaN,rounds=v.rounds.map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),...(r.turns>0?{turns:+r.turns}:{}),ok:r.ok===true,...(typeof r.try==='string'&&r.try?{try:r.try}:{})})).filter(r=>r.power>0);
     // best: the round of the power the robot kept (its last good one), or, from a Torque Debug that does not say, the most power that was good.
     const mode=v.mode==='aggressive'?'aggressive':'standard',good=rounds.filter(r=>r.ok),said=v.kept===null?null:num(v.kept),
       best=Number.isFinite(said)?good.filter(r=>Math.abs(r.power-said)<.001).at(-1)||null:v.kept===null&&'kept' in v?null:good.length?good.reduce((a,b)=>b.power>a.power?b:a):null;
@@ -682,6 +686,6 @@
     if(/^diffSwerve/.test(o.kind||''))return {error:DIFF_SWERVE};
     if(/swerve/i.test(o.kind||''))return {error:SWERVE_UNSTEERED};
     return {error:'Torque writes this TeleOp for swerve, mecanum, X-drive, kiwi and tank chassis.'};}
-  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnWalk,powerWalk,walkPowers,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,swerveMissing,servoAim,isPositional,positionSteer,isDiff,diffPods,diffMissing,diffAngle,diffSteerPower,diffPowers,DIFF_SWERVE,SWERVE_UNSTEERED,wheelPowers,compOf,compensate,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
+  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnWalk,powerWalk,walkPowers,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,swerveMissing,servoAim,isPositional,positionSteer,isDiff,diffPods,diffMissing,diffAngle,diffSteerPower,diffPowers,DIFF_SWERVE,SWERVE_UNSTEERED,wheelPowers,compOf,compensate,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckChassisTeleop=api;
 })(typeof globalThis==='object'?globalThis:this);
