@@ -1568,6 +1568,8 @@ final class TorqueDebugTurn implements Runnable {
     /** The largest sudden gain of turning speed while the wheels had no power (coasting): only something outside the robot does that. */
     double pushed;
     boolean coasting;
+    /** The robot sat at its angle, slow, and was then moved off it with no power: a shove, however slow it was. */
+    boolean shoved;
     void jolts(double h, double t) {
         // The first reading, or one after a gap: nothing to compare with yet.
         if (powerNow != 0) coasting = false;
@@ -1578,7 +1580,7 @@ final class TorqueDebugTurn implements Runnable {
             if (coasting) pushed = Math.max(pushed, Math.abs(r) - Math.abs(joltRate)); }
         joltAt = t; joltFrom = h; joltRate = r; coasting = powerNow == 0;
     }
-    boolean bumped() { return ownJolt > 0 && (jolt > Math.max(JOLT, 1.2 * ownJolt) || pushed > JOLT / 2); }
+    boolean bumped() { return ownJolt > 0 && (jolt > Math.max(JOLT, 1.2 * ownJolt) || pushed > JOLT / 2 || shoved); }
     /** A heading that did not come while the page is still there: a late IMU reading, or the I2C bus slow while a stalled robot (one
      *  against a wall) draws current. The wheels stop and it waits up to a second for the sensor; the power being tuned counts as a
      *  miss (blip), to be tried again. A page gone quiet ends the job (GONE); a sensor silent for over a second, the tuning. */
@@ -1661,6 +1663,8 @@ final class TorqueDebugTurn implements Runnable {
         double seconds = arrive < 0 ? t : arrive;
         boolean quiet = rest(testAngle == 0 ? null : h -> peak[0] = Math.max(peak[0], (h - start) * dir), held);
         double finish = read(), error = Math.abs(target - finish);
+        // It was held within 2 * done of the target for 0.25 s, turning slower than STILL: its own roll from there is a degree or two.
+        if (held && error > 3 * done) shoved = true;
         peak[0] = Math.max(peak[0], (finish - start) * dir);
         return new double[]{error, far, seconds, target - start, peak[0] * dir, finish - start, held && quiet && error <= tolerance ? 1 : 0,
                 robot.seconds() - t0, quiet ? 1 : 0};
@@ -1843,9 +1847,10 @@ final class TorqueDebugTurn implements Runnable {
                 far = automatic && Math.abs(now - start) > 150;
                 if (t - from >= 0.05) { spin = (now - before) / (t - from); before = now; from = t; }
             }
-            boolean hit = fall > JOLT && ++bumps <= BUMPS;
             cutAt = read();
-            jolt = 0; rest(); ownJolt = Math.max(1, jolt);
+            jolt = 0; pushed = 0; rest(); ownJolt = Math.max(1, jolt);
+            // Pushed while it coasts as well: its roll is what the turns slow down by, and ownJolt is what a bump is told from.
+            boolean hit = (fall > JOLT || pushed > JOLT / 2) && ++bumps <= BUMPS;
             if (far && !hit) throw new IllegalStateException("The robot turned too far.");
             if (!hit || !alive() || blip) break;
             say(name + ": something bumped the robot, so Torque measures how fast it turns again");
@@ -1866,7 +1871,7 @@ final class TorqueDebugTurn implements Runnable {
             double base = read(), worst0 = worst, over0 = over, seconds0 = seconds; int turns0 = turns; again4 = false;
             for (double offset : new double[]{90, 0, -90, 0}) {
                 if (!alive() || blip) break;
-                jolt = 0; pushed = 0; rolled = robot.rolls();
+                jolt = 0; pushed = 0; shoved = false; rolled = robot.rolls();
                 double[] r = turnTo(base + offset);
                 double[] now = robot.rolls();
                 for (int j = 0; sums != null && now != null && rolled != null && j < sums.length; j++) sums[j] += Math.abs(now[j] - rolled[j]);

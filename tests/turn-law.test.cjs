@@ -127,6 +127,20 @@ test('a kick in the middle of turn tuning is no miss: the turns are made again, 
     const CT=require('../ui/chassis-tune.js');assert.equal(CT.slowWords(lame),`passed at ${Math.round(lame.best.power*100)}%, but rb hardly turned`);assert.equal(CT.slowWords(want),'');}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+// A slow shove (a foot against the robot, 0.4 s up to 100° a second and back) is never as sudden as a kick. On a real robot
+// (2026-12-23) shoves right after a turn had ended were taken for the power's own misses, and it kept 60% where 100% had landed.
+const SHOVED=KICKED.replace('w += 420; }','at0 = t; } if (t - at0 < 0.4) th += 100 * Math.pow(Math.sin(Math.PI * (t - at0) / 0.4), 2) * h;')
+  .replace('int kicked;','int kicked; double at0 = -9;');
+test('a slow shove after a turn has ended is no miss of the power either',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{fs.writeFileSync(path.join(dir,'Sim.java'),SHOVED);compile(dir,['Sim.java']);
+    const shoves=i=>{let t=5+i*.37;return [...Array(8)].map((_,n)=>{const x=t;t+=1.9+((i*7+n*13)%10)*.31;return x.toFixed(2);}).join(',');};
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Sim',...[...Array(40)].map((_,i)=>'tune:1::0.8:'+shoves(i))],{encoding:'utf8',timeout:240000}).trim().split(/\r?\n/).map(T.turnResultOf);
+    // Turns that ended far off without going past: the robot was moved after its motors were cut.
+    const blamed=out.flatMap(r=>r?.rounds||[]).filter(x=>!x.ok&&x.worst>6&&x.over<1&&!x.bumped).length,same=out.filter(r=>r?.best?.power===1).length;
+    assert.ok(blamed===0&&same>=34,`${blamed} tries blamed on the power, ${same} of 40 runs keep the same power`);}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 // Floors: grip is the most the wheels can change how fast the robot turns (degrees a second, each second) before they slip.
 const FLOOR=SIM.replace('int reads; boolean glitch, flip;','int reads; boolean glitch, flip; double grip = 1e9;')
   .replace('if (stuck) w = 0; else if','double w0 = w; if (stuck) w = 0; else if').replace('th += w * h;','w = Math.max(w0 - grip * h, Math.min(w0 + grip * h, w)); th += w * h;')
