@@ -47,7 +47,7 @@ const shots=path.resolve(__dirname,'../.cache/calibration-code');fs.mkdirSync(sh
     for(const [w,h] of [[1280,800],[820,1180],[390,844]]){await page.setViewportSize({width:w,height:h});await page.waitForTimeout(300);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),w+' wide: nothing spills sideways');assert.ok(await code.isVisible());await shot('picked-'+w);}
     // The switch stays above what it switches, in a short window too.
     await page.setViewportSize({width:1280,height:700});const top=async s=>(await page.locator(s).boundingBox()).y,bottom=async()=>{const b=await page.locator('[data-run-view]').boundingBox();return b.y+b.height;};
-    assert.ok(await top('[data-run-code]')>=await bottom()-1);await shot('code-short');await view('graphic').click();await page.waitForTimeout(300);assert.ok(await top('.hardware-preview')>=await bottom()-1);assert.ok(await top('[data-run-text]')>=await bottom()-1);await shot('graphic-short');
+    assert.ok(await top('[data-run-code]')>=await bottom()-1);await shot('code-short');await view('graphic').click();await page.waitForTimeout(300);assert.ok(await top('.hardware-preview')>=await bottom()-1);assert.ok(await top('[data-run-text]')>=await bottom()-1);assert.ok((await page.locator('[data-run-view]').boundingBox()).width<250,'the switch keeps its size');await shot('graphic-short');
     await page.setViewportSize({width:390,height:844});await page.waitForTimeout(300);assert.ok(!await code.isVisible());assert.ok(await page.locator('.hardware-preview').isVisible());await shot('graphic-390');
     assert.deepEqual(errors,[]);console.log('Calibrate code view passed.');
   }catch(e){if(page)await shot('failed').catch(()=>{});throw e;}

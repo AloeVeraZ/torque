@@ -261,7 +261,7 @@
     /* A short pane (a school Chromebook's) leaves no room for words under the picture: they go beside it. */
     @container (max-height: 26rem) {
       [data-hardware-run-plan]:not([hidden]):has(.hardware-run-text:not([hidden]) > :not([hidden])) { display: grid; grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr); column-gap: var(--space-3); }
-      .hardware-run-view { grid-column: 1 / -1; }
+      .hardware-run-view { grid-column: 1 / -1; justify-self: start; }
       .hardware-run-text { grid-column: 2; }
       [data-hardware-run-plan]:has(.hardware-run-text > :not([hidden])) .hardware-preview { inline-size: 9rem; align-self: flex-start; }
       .hardware-run-text { flex: 1; min-inline-size: 0; }
