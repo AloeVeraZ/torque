@@ -1847,10 +1847,9 @@ final class TorqueDebugTurn implements Runnable {
                 far = automatic && Math.abs(now - start) > 150;
                 if (t - from >= 0.05) { spin = (now - before) / (t - from); before = now; from = t; }
             }
+            boolean hit = fall > JOLT && ++bumps <= BUMPS;
             cutAt = read();
-            jolt = 0; pushed = 0; rest(); ownJolt = Math.max(1, jolt);
-            // Pushed while it coasts as well: its roll is what the turns slow down by, and ownJolt is what a bump is told from.
-            boolean hit = (fall > JOLT || pushed > JOLT / 2) && ++bumps <= BUMPS;
+            jolt = 0; rest(); ownJolt = Math.max(1, jolt);
             if (far && !hit) throw new IllegalStateException("The robot turned too far.");
             if (!hit || !alive() || blip) break;
             say(name + ": something bumped the robot, so Torque measures how fast it turns again");

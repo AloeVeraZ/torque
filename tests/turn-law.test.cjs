@@ -145,6 +145,16 @@ test('a slow shove after a turn has ended is no miss of the power either',t=>{
 const FLOOR=SIM.replace('int reads; boolean glitch, flip;','int reads; boolean glitch, flip; double grip = 1e9;')
   .replace('if (stuck) w = 0; else if','double w0 = w; if (stuck) w = 0; else if').replace('th += w * h;','w = Math.max(w0 - grip * h, Math.min(w0 + grip * h, w)); th += w * h;')
   .replace('u.run(); System.out.println','u.automatic = true; if (f.length > 4) s.grip = Double.parseDouble(f[4]); if (f.length > 5) s.ps = Double.parseDouble(f[5]); u.run(); System.out.println');
+// Its own braking after the spin is no bump: on a real robot (2026-12-23) a check made after the coast named three in one run.
+test('a robot nobody touches is never said to be bumped while its speed is measured',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM.replace('public void pause(long ms) {','TorqueDebugTurn job; boolean said; public void pause(long ms) { if (job.state.contains("bumped")) said = true;')
+      .replace('u.run(); System.out.println','s.job = u; u.automatic = true; s.vmax = 330; s.brakeTau = 0.11; s.seed = Long.parseLong(f[4]); u.run(); System.out.println(s.said); if (false) System.out.println'));
+    compile(dir,['Sim.java']);
+    const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim',...[...Array(20)].map((_,i)=>'tune:1::0.75:'+(i*31+7))],{encoding:'utf8',timeout:240000}).trim().split(/\r?\n/);
+    assert.equal(out.length,20);assert.equal(out.filter(x=>x!=='false').length,0,out.join(' '));}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 test('turn tuning keeps a power on any floor, from waxed wood to rubber mats, without being told which',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{fs.writeFileSync(path.join(dir,'Sim.java'),FLOOR);compile(dir,['Sim.java']);
