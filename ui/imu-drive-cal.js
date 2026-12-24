@@ -1489,7 +1489,9 @@
       try{
         if(!(o.boundedPulse||o.sim)||!o.listen||names.length!==4||!Array.isArray(pattern)||pattern.length!==4||!pattern.every(p=>[-1,0,1].includes(p))||
           !finite(seconds)||seconds<.02||seconds>.5||!finite(power)||power<=0||power>LIMITS.maxPower)throw end('The chassis pulse settings are invalid.');
-        still=await readStill();const problem=o.tune?.imuProblem?.(still)||(!finite(still.sd)||still.sd>LIMITS.noisyDeg||Math.abs(still.rate)>2?'Keep the robot still until it has a steady heading reading.':'');
+        // It may still rock from the move before this one, so a heading that is not steady yet is read again before the check fails.
+        let problem='';
+        for(let tries=0;tries<3;tries++){still=await readStill();problem=o.tune?.imuProblem?.(still)||(!finite(still.sd)||still.sd>LIMITS.noisyDeg||Math.abs(still.rate)>2?'Keep the robot still until it has a steady heading reading.':'');if(!problem)break;}
         if(problem)throw end(problem);
         start=look();startT=now();
         return {ok:true,...await pulse(pattern,seconds,power,{trace:true})};

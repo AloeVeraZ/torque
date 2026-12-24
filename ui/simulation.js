@@ -6453,7 +6453,9 @@ r.sensorPlace=sp;
     motorPicture.hidden=words;$('.hardware-preview').hidden=words||codeShown;
     panel.querySelector('[data-run-found]').hidden=!found;
     for(const b of panel.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String((b.dataset.view==='code')===codeShown));
-    $('[data-run-code]').hidden=!codeShown;$('[data-run-text]').hidden=codeShown;if(codeShown){codePaint();return;}
+    // Results runs nothing: its numbers show whichever is picked, with nothing to switch.
+    const code=codeShown&&!words;$('[data-run-view]').hidden=words;
+    $('[data-run-code]').hidden=!code;$('[data-run-text]').hidden=code;if(code){codePaint();return;}
     for(const li of wheelReadings.children){
       const key=li.dataset.wheel,wheel=grades[key];
       const mark=motorPicture.querySelector(`[data-location="${key}"]`);mark.dataset.grade=wheel?.grade||'';

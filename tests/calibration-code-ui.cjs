@@ -42,6 +42,12 @@ const shots=path.resolve(__dirname,'../.cache/calibration-code');fs.mkdirSync(sh
     assert.ok(seen.wheels.size>=8,'each motor by itself: '+[...seen.wheels].join(' | '));assert.ok(seen.turn.size>=2,'the turn’s lines move on');
     assert.deepEqual([...hidden],[],'the marked line stays in view');
     await page.locator('#cal-imucal [data-fca=start], #cal-imucal [data-fca=carry]').first().waitFor();await shot('after');
+    // Results lists every turn power with its values, one of them the ideal one, and what each motor needs.
+    await page.locator('#cal-imucal [data-fca-detail=results]').click();const found=page.locator('[data-run-found]');
+    assert.equal(await found.getByRole('cell',{name:'Ideal',exact:true}).count(),1);assert.equal(await found.locator('table').filter({hasText:'Extra to start'}).locator('tbody tr').count(),4);
+    for(const [w,h] of [[1280,800],[390,844]]){await page.setViewportSize({width:w,height:h});await page.waitForTimeout(300);await found.getByText('Turn powers',{exact:true}).scrollIntoViewIfNeeded();
+      assert.ok(await found.evaluate(e=>e.scrollWidth<=e.clientWidth+1),w+': Results fits');await shot('results-'+w);}
+    await page.setViewportSize({width:1280,height:800});
     // A check picked from the list shows its own code.
     const pick=page.locator('#cal-imucal [data-fca-detail=wheels]');await pick.click();assert.match(await code.innerText(),/Motor and encoder response/);assert.match(await code.innerText(),/one motor at a time/);
     for(const [w,h] of [[1280,800],[820,1180],[390,844]]){await page.setViewportSize({width:w,height:h});await page.waitForTimeout(300);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),w+' wide: nothing spills sideways');assert.ok(await code.isVisible());await shot('picked-'+w);}

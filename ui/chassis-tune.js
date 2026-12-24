@@ -353,6 +353,12 @@
     return `failed at ${power}%${next?`: ${lower(sentence(next).replace(/\.$/,''))}`:''}`;}
   // The robot in one line, for the Results row: its rating and the first thing that pulled it down. '' when the run gave none.
   const healthWords=h=>!finite(h?.score)?'':`${h.score} out of 100, ${h.grade}${h.reasons?.length?`. ${tight(sentence(h.reasons[0])).replace(/\.$/,'')}`:''}`;
+  // Every turn power a run tried, lowest first, each by its last try: that one decided whether it works. ideal: the one Torque kept.
+  const turnPowers=t=>[...new Map((t?.rounds||[]).filter(r=>finite(r?.power)).map(r=>[at(r.power),r])).values()].sort((a,b)=>a.power-b.power)
+    .map(r=>({...r,ideal:!!t.best&&!t.unsaved&&at(r.power)===at(t.best.power)}));
+  const TURN_HEAD=['Turn power','Works','Slows from','Braking','Speed','Off by'];
+  const turnRow=(r,none)=>[at(r.power),r.ideal?'Ideal':r.ok?'Yes':'No',finite(r.slowFrom)?`${Math.round(r.slowFrom)}°`:none,finite(r.brake)?String(r.brake):none,
+    finite(r.rate)?`${Math.round(Math.abs(r.rate))}°/s`:none,finite(r.worst)?deg(r.worst):none];
   // The page a team keeps: what each row measured, by wheel, and what to look at first. A check that measured nothing is named, never guessed.
   function reportHtml(rows,{robot='',date='',sim=false,plan=null,saved=''}={}){
     const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]),run=id=>rows.find(r=>r.id===id)?.run||{};
@@ -371,9 +377,9 @@
     const mo=run('xy').motion,inches=mo?.unit==='in',speed=x=>!x?none:inches&&finite(x.speed)?`${x.speed} in/s`:finite(x.ticks)?`${x.ticks} ticks/s`:none;
     const powers=[...new Set([...(mo?.forward||[]),...(mo?.strafe||[])].map(x=>x.power).filter(finite))].sort((a,b)=>a-b);
     if(powers.length)out.push('<h2>Speed</h2>',table(['Power','Forward','Sideways'],powers.map(u=>[at(u),speed(mo.forward?.find(x=>x.power===u)),speed(mo.strafe?.find(x=>x.power===u))])));
-    const t=run('turn').turn,rounds=(t?.rounds||[]).filter(r=>finite(r?.power));
+    const t=run('turn').turn,rounds=turnPowers(t);
     if(t)out.push('<h2>Turning</h2>',p(t.best&&!t.unsaved?`Turn at up to ${at(t.best.power)} power and start slowing ${finite(t.best.slowFrom)?`${Math.round(t.best.slowFrom)}°`:'well'} before the angle.${finite(t.best.worst)?` At that power it stopped within ${deg(t.best.worst)}.`:''}`:'No turn power was kept, so there is no turn setting from this run.'),
-      ...(rounds.length?[table(['Turn power','Furthest off when it stopped','Result'],rounds.map(r=>[at(r.power),finite(r.worst)?deg(r.worst):none,r.ok?'landed':'missed']))]:[]));
+      ...(rounds.length?[table(TURN_HEAD,rounds.map(r=>turnRow(r,none)))]:[]));
     const still=run('checks').still||run('checks').evidence?.heading?.still;
     if(finite(still?.rate))out.push('<h2>IMU</h2>',p(`Sitting still, the heading drifts ${Math.abs(still.rate).toFixed(2)}° a second. That is about ${Math.round(Math.abs(still.rate)*150)}° over a 2 minute 30 second match.`));
     const missed=rows.filter(r=>r.id!=='results'&&['failed','incomplete','stopped','blocked'].includes(r.state));
@@ -383,6 +389,6 @@
     if(saved)out.push('<h2>In your code</h2>',p(saved));
     return `<article class="wheel-sheet tuning-sheet">${out.join('')}</article>`;}
 
-  return {higher,higherWords,stiffWords,slowWords,ranInto,missWords,healthWords,reportHtml,PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
+  return {turnPowers,TURN_HEAD,turnRow,higher,higherWords,stiffWords,slowWords,ranInto,missWords,healthWords,reportHtml,PHASES,LIMITS,inOrder,encoderFinding,rotationVerified,encoderProblem,imuProblem,axisWatch,noOrientation,quatIn,turnBetween,wheelGrade,pickAxis,facingFor,hubCheck,swapSide,slideNext,SLIDE_FAIL,
     CORNERS,LAYOUTS,wheelMotion,wheelRolls,wheelPattern,wheelWent,wheelPairs,wheelLayouts,wheelLayoutsFromTurn,WHEEL_MOVES,wheelAsk,wheelNarrow,wheelByRoles,otherEnd,WHEEL_CHECK,WHEEL_WRONG,WHEEL_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });

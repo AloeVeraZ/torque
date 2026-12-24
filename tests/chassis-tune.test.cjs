@@ -886,6 +886,17 @@ test('on the simulated robot a page too busy to step it on time never stops a pu
   const r=await run.sample([1,1,1,1],.3,.25);
   assert.ok(r.ok,r.text);
 });
+test('a pulse waits for a robot still rocking from the move before it, and one that never settles gets no power',async()=>{
+  // On the real robot (2026-12-23) Drive power response failed twice at 40% this way with nobody touching it.
+  for(const [settles,sent] of [[1.5,true],[1e9,false]]){
+    const s=setup({reverse:[]},{more:{checks:['imu-still','motor-encoder']}}),robot=s.robot;let t=0,powered=false;
+    const sway=()=>t<settles?6*Math.sin(t*5):0,values=()=>{const v=robot.values();return {...v,'i:imu:yaw':v['i:imu:yaw']+sway()};};
+    const run=I.createRun({general:true,sim:true,link:{send:l=>{if(/^M\t/.test(l)&&+l.split('\t')[2])powered=true;return robot.send(l);},running:()=>true,values},clock:clockOf(dt=>{t+=dt;robot.step(dt);}),
+      listen:fn=>{fn({t:0},values());return ()=>{};},names:NAMES,imuName:'imu',imuKind:'hub',yaw:I.yawReader('hub','imu')});
+    const r=await run.sample([1,1,1,1],.3,.25);
+    assert.equal(r.ok,sent,r.text);assert.equal(powered,sent);if(!sent)assert.match(r.text,/steady heading/);
+  }
+});
 
 // ---- the retry rule (DeckChassisTeleop.powerWalk) in every run of this page that tries powers or makes a move again
 test('the shared walk: a search ends at its first landing, too little power is no miss, and a power by itself is made twice at most',async()=>{

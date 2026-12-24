@@ -1452,7 +1452,7 @@
     // none. Each says what was measured and what the numbers mean, so a person can see why Torque decided what it did.
     function phaseMeasurements(id,r,row){const issue=row?.issue;const L=IMU().LIMITS,pc=p=>`${Math.round(p*100)}%`,dg=v=>finite(+v)?`${(Math.abs(v)<.05?0:+v).toFixed(1)}°`:'–';
       const say=t=>`<p>${esc(t)}</p>`,list=a=>a.length?`<ul class="fca-results">${a.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:'';
-      const table=(head,rows)=>`<table class="cal-table${head?.length>4?' fca-measurements':''}">${head?`<thead><tr>${head.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead>`:''}<tbody>${rows.map(([a,...b])=>`<tr><th scope="row">${a}</th>${b.map((c,i)=>`<td${head?.length>4?` data-label="${esc(head[i+1])}"`:''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      const table=(head,rows,stack=head?.length>4)=>`<table class="cal-table${stack?' fca-measurements':''}">${head?`<thead><tr>${head.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead>`:''}<tbody>${rows.map(([a,...b])=>`<tr><th scope="row">${a}</th>${b.map((c,i)=>`<td${stack?` data-label="${esc(head[i+1])}"`:''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
       const wheels=()=>r.roles?SLOTS.map(s=>[s.label,r.roles[s.key]]):Object.entries(r.motors||{}).map(([n,m])=>[m.label||n,n]);
       let body='';
       if(id==='checks'){const st=r.still||r.evidence?.heading?.still;if(!finite(st?.sd)||!finite(st?.rate))return '';const axis=r.axis||r.evidence?.heading?.axis;
@@ -1516,7 +1516,13 @@
           (bal.length?`<h4>Matching the wheels</h4>`+table(['Motor','Power it gets'],bal.map(([n,v])=>[esc(`${r.motors?.[n]?.label||n} (${n})`),pc(v)]))+say('Torque slows the faster motors so all four wheels turn at the same speed and the robot drives straight.'):'')+
           say(`Torque drove short moves forward and sideways at two powers, each just above the least that turns the freest motor, and counted the drive encoders. ${inches?'Inches use the Wheel diameter in Setup → Mechanisms → Chassis.':'With no wheel size these stay in encoder ticks.'}`);}
       else if(id==='odometry'||id==='devices'){const checks=r.odometry?.checks?.filter(c=>!!c.kind===(id==='devices'));if(!checks?.length)return '';const a=odometryLines({...r.odometry,checks});if(!a.length)return '';body=list(a.map(x=>x.text));}
-      else if(id==='results')body=healthHtml(ratingOf(row)).replace('<h3>Chassis health</h3>','');
+      else if(id==='results'){body=healthHtml(ratingOf(row)).replace('<h3>Chassis health</h3>','');
+        // Which turn powers work on this robot, the ideal one, the values that go with each, and what each motor needs to start.
+        const of=x=>phaseRows().find(y=>y.id===x)?.run||{},t=of('turn').turn,T=TUNE(),powers=T.turnPowers(t),motors=Object.entries(of('wheels').motors||{}),comp=of('xy').comp||of('wheels').comp;
+        if(powers.length)body+='<h4>Turn powers</h4>'+table(T.TURN_HEAD,powers.map(x=>T.turnRow(x,'–').map(esc)),false)+
+          say(`${powers.some(x=>x.ideal)?`The ideal one is the fastest turn that stopped where it should every time.${powers.filter(x=>x.ok).length>1?' The others that work are fine to use too, each with the values in its row.':''} Slows from is how far before the angle the robot starts to slow down. Off by is the furthest it stopped from the angle.`:'No turn power was kept from this run.'}${finite(t.least)?` The least power that turns the whole robot is ${pc(t.least)}.`:''}`);
+        if(powers.length&&motors.length)body+='<h4>What each motor needs</h4>'+table(['Motor','Starts at','Extra to start','Share of power'],motors.map(([n,m])=>[esc(`${m.label||n} (${n})`),finite(m.breakaway)?`${pc(m.breakaway)}${m.breakaway<=L.climbFrom+1e-9?' or less':''}`:'–',finite(comp?.kS?.[n])?pc(comp.kS[n]):'–',finite(comp?.balance?.[n])?pc(comp.balance[n]):'–']))+
+          say('Every motor needs its own power to start turning. Torque gives a stiff motor a little extra and slows the faster ones to match, so all four wheels turn together at any turn power.');}
       else if(id.startsWith('test:')){const t=(r.tests||[]).find(x=>x.id===id.slice(5));if(!t?.lines?.length&&!t?.problem)return '';body=(t.problem&&t.problem!==issue?`<p class="notice warn">${esc(t.problem)}</p>`:'')+higherHtml(row)+list((t.lines||[]).filter(line=>line!==issue&&line!==t.problem));}
       else return '';
       return body;}

@@ -76,3 +76,12 @@ test('the values file has Chassis tuning’s numbers with their day, leaves out 
     try{fs.writeFileSync(path.join(dir,'TorqueCalibration.java'),src);execFileSync(javac,['-nowarn','-proc:none','-d',path.join(dir,'out'),path.join(dir,'TorqueCalibration.java')],{stdio:'pipe'});}
     catch(e){assert.fail('it does not compile:\n'+String(e.stderr||e.message).slice(0,1500));}finally{fs.rmSync(dir,{recursive:true,force:true});}}
 });
+
+test('every turn power is listed once, by its last try, with the ideal one marked',()=>{
+  const rounds=[{power:.75,ok:true,worst:1.2,slowFrom:80,brake:.0012,rate:290},{power:.8,ok:true,worst:1},{power:.85,ok:false,worst:3},{power:.8,ok:false,worst:9,try:'checked again'}];
+  const list=CT.turnPowers({rounds,best:rounds[0]});
+  assert.deepEqual(list.map(r=>[r.power,r.ok,r.ideal]),[[.75,true,true],[.8,false,false],[.85,false,false]]);
+  assert.deepEqual(CT.turnRow(list[0],'–'),['75%','Ideal','80°','0.0012','290°/s','1.2°']);
+  assert.ok(!CT.turnPowers({rounds,best:rounds[0],unsaved:true}).some(r=>r.ideal),'a power that was not kept is not the ideal one');
+  assert.deepEqual(CT.turnPowers(undefined),[]);
+});
