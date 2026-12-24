@@ -1649,6 +1649,9 @@
         const sameLink=()=>sameTarget()&&(!imuOnly||d.latest?.()?.manifest===manifest);
         link={running:()=>sameLink()&&!!d.running(),send:l=>sameLink()?d.send(l):Promise.resolve(false),values:()=>sameLink()?d.values?.()||{}:{}};
         listen=fn=>d.listen?.(fn)||(()=>{});}
+      // The Code view is told after the robot is, and a fault in it never reaches the run: a Stop always goes out.
+      const show=e=>{try{if(imuOnly&&!manual)H().runCode?.(e);}catch(x){console.error(x);}};
+      {const send=link.send;link.send=line=>{const sent=send(line);show({send:line});return sent;};}
       if(imuOnly&&powered&&pick.kind==='robot'&&box.ownerDocument){
         const only=options.continued?null:guided()?'observer':options.checks?.length===1?options.checks[0]:tests.length&&!options.all?'directions':null;
         if(!await confirmFloorSpace(only,tests.some(id=>!['imu-still','motor-encoder'].includes(id)),keepsTurn&&selected.checks.includes('turn'),options.step))return {ok:false,stopped:true,text:'Canceled before tuning started.'};
@@ -1735,7 +1738,7 @@
         return yes===null?null:yes?'yes':'no';},
       asking=async text=>simAnswer(text)??showInput({text,observation:observation(false),choices:[['yes','Yes'],['no','No']]});
       const saying=t=>{
-        said=t;const s=box.querySelector('[data-fca-status]');if(s)s.textContent=t;else paint();
+        said=t;show({say:t});const s=box.querySelector('[data-fca-status]');if(s)s.textContent=t;else paint();
         const status=inputDialog?.querySelector('[data-input-status]');if(status)status.textContent=t||'Finishing checks…';
       };
       const choosing=async(text,choices)=>(choices.some(c=>c[0]==='yes')?simAnswer(text):null)??showInput({text,observation:observation(true,/\bturn\b/i.test(text)?'turn':'go'),choices});

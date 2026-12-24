@@ -245,7 +245,7 @@
   @media (min-width: 861px) and (min-height: 560px) {
     #cal-panel-imucal { container-type: size; }
     .hardware-preview:not(:has(.hardware-mode > :not([hidden]))) .hardware-run-still {
-      inline-size: min(100%, 64dvh, max(9rem, calc(100cqh - 2rem)));
+      inline-size: min(100%, 64dvh, max(9rem, calc(100cqh - 6rem)));
     }
     [data-hardware-run-plan]:has([data-run-found]:not([hidden])) .hardware-preview .hardware-run-still {
       max-inline-size: max(9rem, 40cqh);
@@ -260,12 +260,20 @@
     .hardware-run-text { flex: 0 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: auto; scrollbar-width: none; }
     /* A short pane (a school Chromebook's) leaves no room for words under the picture: they go beside it. */
     @container (max-height: 26rem) {
-      [data-hardware-run-plan]:has(.hardware-run-text > :not([hidden])) { flex-direction: row; gap: var(--space-3); }
+      [data-hardware-run-plan]:not([hidden]):has(.hardware-run-text:not([hidden]) > :not([hidden])) { display: grid; grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr); column-gap: var(--space-3); }
+      .hardware-run-view { grid-column: 1 / -1; }
+      .hardware-run-text { grid-column: 2; }
       [data-hardware-run-plan]:has(.hardware-run-text > :not([hidden])) .hardware-preview { inline-size: 9rem; align-self: flex-start; }
       .hardware-run-text { flex: 1; min-inline-size: 0; }
     }
   }
-  .hardware-run-still { position: relative; flex: none; inline-size: min(100%, 64dvh, max(9rem, calc(100cqh - 5rem))); aspect-ratio: 1; }
+  .hardware-run-view { flex: none; align-self: flex-start; margin-block-end: var(--space-2); }
+  .hardware-run-code { display: flex; flex-direction: column; flex: 0 1 auto; min-block-size: 0; min-inline-size: 0; }
+  .hardware-run-code[hidden], .hardware-run-text[hidden] { display: none; }
+  .hardware-run-code h2 { margin-block: 0 var(--space-1); }
+  .hardware-run-code .hint { margin-block: 0 var(--space-2); }
+  .hardware-run-code .sim-code-lines { margin: 0; }
+  .hardware-run-still { position: relative; flex: none; inline-size: min(100%, 64dvh, max(9rem, calc(100cqh - 9rem))); aspect-ratio: 1; }
   #cal-imucal .button-row:has([data-fca="stop"]) { position: sticky; inset-block-start: 0; z-index: 1; background: var(--bg); }
   @media (max-width: 860px), (max-height: 559px) {
     #cal-panel-imucal { overflow: visible; }
@@ -273,6 +281,8 @@
     [data-hardware-run-plan]:not([hidden]) { display: contents; }
     /* The page scrolls here, so the picture moves with it and the words never pass behind it. */
     .hardware-preview { order: -1; position: static; }
+    .hardware-run-view, .hardware-run-code { order: -1; margin-block-end: 0; }
+    .hardware-run-code .sim-code-lines { max-block-size: 40dvh; }
     .hardware-run-still { inline-size: min(100%, clamp(8rem, 34dvh, 18rem)); }
     #cal-imucal :is(button, [data-phase]) { scroll-margin-block-start: var(--bar-height); }
     #cal-imucal .button-row:has([data-fca="stop"]) { position: static; }
