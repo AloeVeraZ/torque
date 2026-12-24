@@ -31,7 +31,7 @@
       if(s.phase!=='turn')return s;
       const at=/turn each way/.test(t)?'relative':/direction at|way the heading counts/.test(t)?'way':/least power/.test(t)?'least':/makes these turns again/.test(t)?'turns':
         /how fast it turns/.test(t)?'spin':/quick check|round \d+ of|by the tuned numbers/.test(t)?'turns':s.at;
-      const probe=p&&at==='way'?p:s.probe,power=p&&(at==='spin'||at==='turns')?p:s.power;
+      const probe=p&&at==='way'?p:s.probe,next=/(?:trying|carrying on from) (\d+)%/i.exec(t),power=p&&(at==='spin'||at==='turns')?p:next?+next[1]/100:s.power;
       return at===s.at&&probe===s.probe&&power===s.power?s:{...s,at,probe,power};
     }
     const f=String(e.send||'').split('\t');
@@ -87,7 +87,7 @@
       add('        sleep(10);',at==='turns');add('    }');add('    turn(0);');add('}');add();
       }
       add('// The turn autonomous uses, 45° each way');add('turnBy(45);',at==='relative');add('turnBy(-45);',at==='relative');add();
-      add('void turn(double p) {');
+      add('// If any of the four comes out over 1, all of them are divided by the largest.');add('void turn(double p) {');
       motors.forEach((m,i)=>{const t=turn?.[m.name],{k,kS}=Number.isFinite(t?.k)?t:{k:way(m)*[-1,1,-1,1][i],kS:0};
         add(`    ${VARS[i]}.setPower(${Math.abs(k)===1?(k<0?'-p':'p'):`${num(k)} * p`}${kS?` ${k<0?'-':'+'} ${num(kS)} * Math.signum(p)`:''});`);});
       add('}');

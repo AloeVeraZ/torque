@@ -45,6 +45,7 @@ test('a retry shows the power it is at, not the one that missed',()=>{
   assert.ok(at('Turn tuning. 80% checked again after 85% missed: how fast it turns.').includes('double power = 0.80;'));
   assert.equal(at('Turn tuning. Carrying on from 80%, the last power that landed before the connection dropped. Checking turn direction at 30%.')[0],'turn(0.30);');
   assert.ok(at('Spinning the robot to the left at 60% to see how fast it turns.').includes('double power = 0.60;'));
+  assert.match(text('turn',A,run({phase:'turn'},{say:'Turn tuning. 85% missed, so Torque is trying 80%. Checking turn direction at 30%.'})),/double power = 0\.80;/);
   const s=run({phase:'turn'},{say:'Turn tuning. 80%: how fast it turns.'});assert.equal(C.feed(s,{say:'Turn tuning. 80%: how fast it turns.'}),s,'the same words change nothing');
 });
 test('motors mounted the other way round get a minus to go forward',()=>{
