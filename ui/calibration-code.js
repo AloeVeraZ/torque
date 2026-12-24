@@ -11,13 +11,15 @@
     xy:['Drive each way at two powers and count the encoders for the robot’s speed.',[.3,.3,.3,.3]],
     odometry:['Move the robot and compare the odometry sensor with the move.',[.3,.3,.3,.3]]
   };
+  // Checks that give no motor power, and the ones made of turns to an angle.
+  const STILL=['checks','devices','test:imu-still'],TURNS=['turn','test:relative-turn'];
   const num=v=>(Object.is(v,-0)?0:v).toFixed(2),str=t=>JSON.stringify(String(t??''));
   const fresh=()=>({phase:'',label:'',at:'',powers:null,ms:150,turn:null,power:.75,probe:.3});
 
   // What one thing Torque sent or said means for the code. Returns the new state, or the same one when nothing changed.
   function feed(s,e){
     if(e.start)return fresh();
-    if(e.phase)return e.phase===s.phase?s:{...s,phase:e.phase,label:e.label||'',at:e.phase==='checks'||e.phase==='devices'?'read':'',powers:null};
+    if(e.phase)return e.phase===s.phase?s:{...s,phase:e.phase,label:e.label||'',at:STILL.includes(e.phase)?'read':'',powers:null};
     if(e.end)return {...s,at:''};
     if(e.done)return s.at==='power'?{...s,at:'stop'}:s.at==='stop'?{...s,at:'read'}:s;
     if(e.say!==undefined){
@@ -29,8 +31,8 @@
       return {...s,at,...(p&&at==='way'?{probe:p}:p&&(at==='spin'||at==='turns')?{power:p}:{})};
     }
     const f=String(e.send||'').split('\t');
-    if(f[0]==='U'){const turn={};for(let i=12;i+1<f.length;i+=2)turn[f[i]]=Number(f[i+1].split(':')[0]);return {...s,turn};}
-    if(s.phase==='turn')return s;
+    if(f[0]==='U'){const turn={};for(let i=12;i+1<f.length;i+=2)turn[f[i]]=Number(f[i+1].split(':')[0]);return {...s,turn,...(f[1]==='angles-auto'?{at:'relative'}:{})};}
+    if(TURNS.includes(s.phase))return s;
     if(f[0]==='A'&&f.length===12){const powers={};for(let i=4;i<12;i+=2)powers[f[i]]=Number(f[i+1]);return {...s,powers,ms:Number(f[2]),at:'power'};}
     if(f[0]==='M'){
       const p=Number(f[2]);if(s.at==='power'&&s.powers?.[f[1]]===p)return s;
@@ -49,7 +51,7 @@
     const at=s?.phase===phase?s.at:'',out=[],add=(text='',on=false)=>out.push({text,on:!!on});
     const heading=robot.pinpoint?'imu.getHeading(AngleUnit.DEGREES)':'imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES)';
     const read=(text,on)=>{if(robot.pinpoint)add('imu.update();',on);add(text,on);};
-    const still=phase==='checks'||phase==='devices'||phase==='test:imu-still';
+    const still=STILL.includes(phase);
     const cls=robot.pinpoint?'GoBildaPinpointDriver':'IMU';
     add(`${cls} imu = hardwareMap.get(${cls}.class, ${str(robot.imu)});`);
     if(!still)motors.forEach((m,i)=>add(`DcMotorEx ${VARS[i]} = hardwareMap.get(DcMotorEx.class, ${str(m.name)});${m.port?` // ${m.port}`:''}`));
@@ -62,8 +64,9 @@
       add(`    readings.add(${heading});`,at==='read');add('    sleep(50);',at==='read');add('}');
       return out;
     }
-    if(phase==='turn'){
+    if(TURNS.includes(phase)){
       const turn=s?.turn,sign=[-1,1,-1,1],power=num(s?.power??.75);
+      if(phase==='turn'){
       add('// Which way the heading counts');
       add(`turn(${num(s?.probe??.3)});`,at==='way');add('while (Math.abs(heading()) < 10) sleep(10);',at==='way');add('turn(0);');add();
       add('// The least power that turns it');add('double least = 0.04;');
@@ -76,6 +79,7 @@
       add('        double left = target - heading();',at==='turns');
       add('        turn(power * Range.clip(left / slowFrom, -1, 1) - brake * turnRate());',at==='turns');
       add('        sleep(10);',at==='turns');add('    }');add('    turn(0);');add('}');add();
+      }
       add('// The turn autonomous uses, 45° each way');add('turnBy(45);',at==='relative');add('turnBy(-45);',at==='relative');add();
       add('void turn(double p) {');
       motors.forEach((m,i)=>{const k=turn&&Number.isFinite(turn[m.name])?turn[m.name]:sign[i];add(`    ${VARS[i]}.setPower(${Math.abs(k)===1?(k<0?'-p':'p'):`${num(k)} * p`});`);});

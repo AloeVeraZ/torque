@@ -225,7 +225,7 @@
   }
   async function diagnostic(id,ctx,{angle=45,goal=6}={}){
     const {debug,ch,project,up,mount,wheels,roles}=ctx,names=wheels.map(m=>m.name),yaw=()=>imuCal().yawReader('hub',ch.imu,up),read=yaw();
-    const sameRobot=ctx.sameRobot||ctx.current,link={running:sameRobot,values:()=>sameRobot()?debug.values():{},send:line=>sameRobot()?debug.send(line):false};
+    const sameRobot=ctx.sameRobot||ctx.current,link={running:sameRobot,values:()=>sameRobot()?debug.values():{},send:line=>{if(!sameRobot())return false;const sent=debug.send(line);ctx.sent?.(line);return sent;}};
     if(id==='imu-still'||id==='imu-orientation'){
       const kept=[],manual=id==='imu-orientation';
       const confirmed=await frames(ctx,manual?20:3,(frame,v)=>{
@@ -543,7 +543,7 @@
     }
     // One test on the live robot, its readings saved with how it ended (host.saveResult). stopped(): Stop was pressed;
     // visible(): the page it runs from is still in view. {outcome: completed|missed|failed|aborted, lines, problem}
-    async function execute(id,{project,ch,debug,source,key,live,angle=45,goal=6,stopped,canceled=stopped,visible,finished=()=>false,stop,say,setStop}){
+    async function execute(id,{project,ch,debug,source,key,live,angle=45,goal=6,stopped,canceled=stopped,visible,finished=()=>false,stop,say,setStop,sent}){
       const moves=powered(id);
       const hardware=auto().dependency(project,'drive'),localizer=id==='odometry-line'?auto().dependency(project,'localizer'):null;
       const sameRobot=()=>host.targetKey()===key&&currentSource()===source&&debug?.running()&&debug.latest()?.manifest===live.manifest;
@@ -557,7 +557,7 @@
         const reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
         const general=id==='relative-turn'||reference?host.verifiedGeneral?.():null;
         const result=await diagnostic(id,{...live,debug,ch,project,reference,general,turnRow:host.turnRow?.(),wheels:wheelSetup(ch,host.reusableChecks?.().directions),roles:ch.encoderRoles||auto().encoderRoles(project),current,sameRobot,
-          finished,stop,say,setStop},{angle,goal});
+          finished,stop,say,setStop,sent},{angle,goal});
         if(!current())throw Error('Tuning stopped before the readings could be kept.');
         if(id==='imu-still')result.problem=reviewDiagnostic(id,result)?.issue||'';
         const lines=resultLines(id,result);
@@ -627,7 +627,7 @@
       // The parent sequence also controls any in-flight sampling engine.
       let engine=null;
       return execute(id,{project,ch,debug,source,key,live,angle:o.angle??45,goal:o.goal??Math.round((min+max)*5)/10,stopped:o.stopped,canceled:o.canceled||o.stopped,visible:o.visible||(()=>true),
-        finished:o.finished,stop:()=>{engine?.();if(powered(id))void debug.send('X');},say:o.say||(()=>{}),setStop:fn=>{engine=fn;o.setStop?.(fn);}});
+        finished:o.finished,stop:()=>{engine?.();if(powered(id))void debug.send('X');},say:o.say||(()=>{}),sent:o.sent,setStop:fn=>{engine=fn;o.setStop?.(fn);}});
     }
     box.addEventListener('change',event=>{
       const el=event.target;

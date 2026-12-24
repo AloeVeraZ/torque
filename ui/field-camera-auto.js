@@ -2154,7 +2154,7 @@
               }
               if(!current())break;
               ownedMotion=ownedMotion||moves;
-              r=await H().runHardwareTest(id,{...inputs,say:saying,stopped:()=>stopped,canceled:()=>personStop,visible:current,
+              r=await H().runHardwareTest(id,{...inputs,say:saying,sent:line=>show({send:line}),stopped:()=>stopped,canceled:()=>personStop,visible:current,
                 setStop:fn=>{testStop=fn;}})||{outcome:'skipped',lines:['Connect a Control Hub to run this check.']};
               testStop=null;
             }

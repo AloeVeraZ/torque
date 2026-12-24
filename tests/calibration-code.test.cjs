@@ -23,6 +23,11 @@ test('a pulse marks the motors it powers with the powers sent, then the stop, th
   s=run({phase:'moves'},...['lf','rf','lb','rb'].map(n=>({send:`M\t${n}\t0.300`})));assert.equal(on('moves',s).length,5);
   assert.equal(C.feed(s,{send:'M\tlf\t0.300'}),s,'the same power again changes nothing');assert.equal(C.feed(s,{send:'X'}).at,'stop');
 });
+test('the checks after the tuning are marked too: they send through ui/robot-hardware-tests.js',()=>{
+  assert.equal(on('test:imu-still',run({phase:'test:imu-still'})).length,3);
+  assert.ok(on('test:power',run({phase:'test:power'},{send:'A\t1\t200\timu:imu\tlf\t0.4\trf\t0.4\tlb\t0.4\trb\t0.4'})).includes('backRight.setPower(0.40);'));
+  assert.deepEqual(on('test:relative-turn',run({phase:'test:relative-turn'},{send:'U\tangles-auto\t1\t2\t0.45\t0.2\t60\t0\t0\timu:imu\t-\t1\tlf\t-1\trf\t1\tlb\t-1\trb\t1\t45'})),['turnBy(45);','turnBy(-45);']);
+});
 test('turn tuning follows what the robot says it is doing, with the power it is at and the way each motor turns',()=>{
   const U='U\ttune-auto\t1\t2\t0.6\t0.2\t60\t0\t0\timu:imu\t-\t1\tlf\t-1\trf\t1:0.1:1\tlb\t-0.9\trb\t1';
   const at=say=>run({phase:'turn'},{send:U},{say});
