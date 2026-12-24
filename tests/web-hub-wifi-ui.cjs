@@ -49,7 +49,7 @@ function hub(){
       if(cmd.startsWith('getprop ro.product.model'))return 'Control Hub\n1.1.6\n7.1.2\nversionName=12.0\n';
       if(cmd.startsWith('cat /proc/net/udp'))return '  2: 2B00A8C0:5194 00000000:0000 07\n';
       if(cmd.startsWith('cat '))return files[cmd.slice(4)]??'';
-      if(cmd.startsWith('am force-stop')){h.running=h.file!==null;h.linked||=h.linkFile!==null&&!h.failed;}
+      if(cmd.startsWith('am force-stop')){h.running=h.file!==null;now.version=Number(/static final int VERSION = (\d+)/.exec(h.file)?.[1])||now.version;h.linked||=h.linkFile!==null&&!h.failed;}
       const java=h.file===null?'':SRC+'\n',note=h.note?STATE+'\n':'';
       if(cmd===`ls ${SRC} ${STATE} 2>/dev/null`)return java+note;
       if(cmd===`ls ${STATE} 2>/dev/null`)return note;
@@ -255,6 +255,11 @@ function hub(){
     await read({problem:'lost'});await says('was gone for half a minute');
     h.moves.push(on('10.0.0.10'));await click('#hub-wifi-again');await until('reach','This computer reaches the robot');assert.equal(h.posts.at(-1),'do=again');
     await read({step:'start'});await until('cable','Passed.');h.set({state:'on',step:'on',hotspot:false,address:'10.0.0.10'});await until('on','10.0.0.10');
+
+    // An older helper on a robot that is on its Wi-Fi: replaced on a press, with no password asked for.
+    await hidden('#hub-wifi-again');const now=h.file;h.file=HELPER.replace(/VERSION = \d+/,'VERSION = 3');
+    await read({state:'on',step:'on',hotspot:false,address:'10.0.0.10',version:3});await sees('#hub-wifi-again');assert.equal(await page.innerText('#hub-wifi-again'),'Update Wi-Fi helper');await shot('saved-old-helper');
+    h.moves.push(on('10.0.0.10'));await click('#hub-wifi-again');await until('reach','This computer reaches the robot');assert.equal(h.posts.at(-1),'do=again');assert.equal(h.file,now);await hidden('#hub-wifi-again');
 
     // The way back. An app the helper does not know, a network Android keeps, then done.
     const claims=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('torque-web:hub-wifi-robots')||'{}'));

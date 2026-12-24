@@ -112,7 +112,7 @@ const SCENARIOS={
   'look-again-by-hand':'a hotspot a person turned on stays on','look-again-gave-up':'no look after the Wi-Fi refused the robot twice',
   'look-again-switched-off':'switched off during a look: not counted as an unfinished start',
   'same-address':'the router gives another address at a later join: the robot takes its old one back','same-address-restart':'the same at the next start, with the router asked first',
-  'same-address-taken':'another device has the old address: the robot keeps the new one','same-address-other-network':'the old address is not of this network: the new one is kept',
+  'same-address-taken':'another device has the old address: the robot keeps the new one','same-address-unheard':'the router does not answer, so nobody can tell whether the old address is free: the new one is kept','same-address-other-network':'the old address is not of this network: the new one is kept',
   'same-address-fails':'the old address does not work: back to the router’s, and not tried again','same-address-rubbish':'a damaged address in the state file is left out',
   'new-address':'a new address on the Wi-Fi: the driving link moves there','hotspot-by-something-else':'something else turns the hotspot on: the helper steps aside',
   'start':'a start with a saved Wi-Fi: nothing moves until the robot is up, then the saved Wi-Fi is tried at once','start-driver-station':'a start with a Driver Station connected: the robot stays',

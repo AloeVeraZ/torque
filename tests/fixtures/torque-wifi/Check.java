@@ -459,6 +459,14 @@ public class Check {
                 is("nothing was fixed", 0, count("fixed 192.168.1.50"));
                 is("the file's address", "192.168.1.60", file("address"));
                 break;
+            case "same-address-unheard":
+                joinHome();
+                World.lastOctet = 60;
+                ask("do=again");
+                settle();
+                on(HOME, "192.168.1.60");
+                is("nothing was fixed", 0, count("fixed 192.168.1.50"));
+                break;
             case "same-address-other-network":
                 savedHome();
                 before("name", HOME, "address", "10.0.0.7");

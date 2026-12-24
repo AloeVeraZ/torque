@@ -95,7 +95,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
     // The tests point these elsewhere, or make them short.
     static File file = new File("/sdcard/FIRST/settings/torque/wifi.properties");
     static int startMs = 90000, stopMs = 6000, switchMs = 15000, lookMs = 12000, joinMs = 35000, addressMs = 15000, backMs = 25000,
-            againMs = 5000, lostMs = 30000, pauseMs = 250, soonMs = 60000, laterMs = 600000, goneMs = 10000, askMs = 3000;
+            againMs = 5000, lostMs = 30000, pauseMs = 250, soonMs = 60000, laterMs = 600000, goneMs = 10000, askMs = 5000;
     // The devices this hub has heard on its networks, as its system lists them.
     static File arp = new File("/proc/net/arp");
     // One for the app's whole life: the SDK calls attachWebServer again each time its activity binds its service.
@@ -490,6 +490,8 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         try { at = InetAddress.getByName(old); } catch (UnknownHostException e) { return null; }
         int rest = -1 >>> bits, host = number(at) & rest;
         if (((number(at) ^ number(address)) & ~rest) != 0 || host == 0 || host == rest || at.equals(router)) { note("its address before is not of this network"); return null; }
+        // The router first: only a robot that hears it could hear another device at that address.
+        if (!answers(router.getHostAddress())) { note("the router does not answer"); return null; }
         if (answers(old)) { note("another device has its address"); return null; }
         note("takes its address back");
         if (fix(id, at, bits, d) && again(wanted, id) == null && at.equals(address) && answers(router.getHostAddress())) return null;
@@ -776,10 +778,10 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         } catch (IOException | NumberFormatException e) { return null; }
     }
 
-    // Whether a device has this address on the robot's Wi-Fi. A list that can't be read says yes.
+    // Whether a device has this address on the robot's Wi-Fi. A list that can't be read says yes. Asked all the while: just after a join
+    // the hub cannot send yet (seen on a Control Hub, 2026-12-24).
     private boolean answers(String at) {
-        poke(at);
-        return until(askMs, () -> { List<String> all = heard(at); return all == null || all.contains(at); });
+        return until(askMs, () -> { poke(at); List<String> all = heard(at); return all == null || all.contains(at); });
     }
 
     // One byte to a port nobody listens on (9, discard), so the system has to find out who has this address.
