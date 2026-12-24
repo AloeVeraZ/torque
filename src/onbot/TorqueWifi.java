@@ -36,6 +36,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.URLDecoder;
@@ -47,6 +49,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Scanner;
 import java.util.function.BooleanSupplier;
 
 import fi.iki.elonen.NanoHTTPD;
@@ -62,7 +65,8 @@ import fi.iki.elonen.NanoHTTPD;
  *   - After that, each time the robot starts, it tries that Wi-Fi first, once, as soon as the app has the robot running. The hub's
  *     system turns the robot's own hotspot on before this app starts, so that shows for a moment. A Driver Station that is connected
  *     by then, or an op mode that runs, keeps the robot there. When the Wi-Fi isn't there, or is gone for half a minute, the robot
- *     goes back to its own hotspot until its next start.
+ *     goes back to its own hotspot.
+ *   - From there it looks for the saved Wi-Fi again by itself, while nobody is on the hotspot (see lookAgain).
  *   - It never leaves the hotspot while an op mode runs, nor a Wi-Fi that is gone while a Driver Station still runs one, and it
  *     moves nothing on the robot.
  *   - A robot that ends up with neither network is taken back to its hotspot, for as long as that takes (see watch).
@@ -82,12 +86,14 @@ import fi.iki.elonen.NanoHTTPD;
  */
 @SuppressWarnings("deprecation")
 public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.UncaughtExceptionHandler {
-    static final int VERSION = 3;
+    static final int VERSION = 4;
     static final String TAG = "TorqueWifi", THREAD = "Torque Wi-Fi";
     // The tests point these elsewhere, or make them short.
     static File file = new File("/sdcard/FIRST/settings/torque/wifi.properties");
     static int startMs = 90000, stopMs = 6000, switchMs = 15000, lookMs = 12000, joinMs = 35000, addressMs = 15000, backMs = 25000,
-            againMs = 5000, lostMs = 30000, pauseMs = 250;
+            againMs = 5000, lostMs = 30000, pauseMs = 250, soonMs = 60000, laterMs = 600000, goneMs = 10000;
+    // The devices this hub has heard on its networks, as its system lists them.
+    static File arp = new File("/proc/net/arp");
     // One for the app's whole life: the SDK calls attachWebServer again each time its activity binds its service.
     private static TorqueWifi instance;
 
@@ -120,6 +126,11 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
     // The move under way is watch() bringing back a hotspot that stays away.
     private volatile boolean guarding;
     private long lostAt;
+    // When the last move ended, or a Driver Station was last on the hotspot, and how long after that the saved Wi-Fi is looked for again.
+    private long ended = began;
+    private int gap = soonMs;
+    // The move under way is such a look, which nobody asked for.
+    private boolean looking;
     // What the page asked for: what, name, password.
     private String[] asked;
 
@@ -251,6 +262,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         synchronized (lock) {
             if (asked != null) return;
             problem = why;
+            ended = now();
             moving = false;
         }
     }
@@ -299,7 +311,8 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         if (!standIn()) { end("app"); return; }
         String[] was = {name, trying, gaveUp};
         gaveUp = "";
-        if (keep) unfinished++;
+        // Only a start's tries count: a robot is switched off in the middle of a later look often enough.
+        if (keep) unfinished += looking ? 0 : 1;
         // A new Wi-Fi: the one before it stops being the robot's now, whatever happens next.
         else if (name != null) { trying = name; name = null; }
         // With none before it the new one is written, so that storage which takes no note is found out here too.
@@ -310,7 +323,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
             name = was[0];
             trying = was[1];
             gaveUp = was[2];
-            if (keep) unfinished--;
+            if (keep && !looking) unfinished--;
             if (!joined) stepAside();
             end("save");
             return;
@@ -342,6 +355,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
             open(5000);
             // The try counts as ended only now: an app that stops while its driving link opens is not tried at every start for ever.
             unfinished = refusals = 0;
+            gap = soonMs;
             save();
             step("on");
             end("");
@@ -378,10 +392,10 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
 
     // Off the hotspot and onto this Wi-Fi: null once the robot has an address there, else what stopped it.
     private String reach(String wanted, String password) {
-        boolean unasked = "start".equals(step);
+        boolean unasked = looking || "start".equals(step);
         step("leave");
         net = -1;
-        // Nobody asked for a start's own try: a Driver Station that came since the last look at it keeps the robot.
+        // Nobody asked for a start's own try, or for a later look: a Driver Station that came since the last look at it keeps the robot.
         if (unasked && inUse()) return "in-use";
         boolean off = leave();
         // A hotspot that never went off still carries whoever is on it: their driving link is left alone.
@@ -604,6 +618,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
                 // Its address came later than the hotspot did.
                 if (shut) open(0);
                 if ("stuck".equals(problem)) end("");
+                lookAgain();
                 return;
             }
             // Neither on a Wi-Fi nor on its hotspot. A way back can fail half way, and once Torque has moved the Wi-Fi, Android goes
@@ -652,6 +667,47 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         // The driving link is bound to the address the robot had, so it opens again on a new one. An address that has not changed is
         // left alone: a moment without Wi-Fi never cuts a Driver Station off.
         if (!at.equals(address)) { note("new address"); address = at; open(5000); }
+    }
+
+    // The saved Wi-Fi may be back (its router restarted, or the robot was carried home): it is looked for a minute after the robot went
+    // to its hotspot, then after twice as long each time, up to ten minutes. A look takes the hotspot away for some twenty seconds, so
+    // there is none while anyone is on it, none for ten minutes after a Driver Station was, and none once a person turned the hotspot on.
+    private void lookAgain() {
+        if (!robotUp()) return;
+        if (inUse()) { ended = now(); gap = laterMs; }
+        if (name == null || !gaveUp.isEmpty() || "hotspot".equals(problem) || now() - ended < gap) return;
+        if (someone()) { if (!asked()) ended = now(); return; }
+        gap = Math.min(gap * 2, laterMs);
+        looking = true;
+        try { join(name, null, true); } finally { looking = false; }
+    }
+
+    // Whether any device is on the robot's own hotspot. The system goes on listing one that has left until something is sent to it: then
+    // it is asked for, and off the list some eight seconds later. A list that can't be read counts as someone.
+    private boolean someone() {
+        List<String> there = heard("192.168.43.");
+        if (there != null) for (String at : there) poke(at);
+        until(there == null || there.isEmpty() ? 0 : goneMs, () -> { List<String> still = heard("192.168.43."); return still != null && still.isEmpty() || asked() || inUse(); });
+        there = heard("192.168.43.");
+        return there == null || !there.isEmpty() || asked() || inUse();
+    }
+
+    // The addresses that start like this at which a device answered (flag 2), or null when the system does not say.
+    private static List<String> heard(String start) {
+        List<String> all = new ArrayList<>();
+        try (Scanner in = new Scanner(arp, "UTF-8")) {
+            while (in.hasNextLine()) {
+                String[] c = in.nextLine().trim().split("\\s+");
+                if (c.length > 3 && c[0].startsWith(start) && c[2].startsWith("0x") && (Integer.parseInt(c[2].substring(2), 16) & 2) != 0) all.add(c[0]);
+            }
+            return all;
+        } catch (IOException | NumberFormatException e) { return null; }
+    }
+
+    // One byte to a port nobody listens on (9, discard), so the system has to find out who has this address.
+    private static void poke(String at) {
+        if (addresses != null) return;
+        try (DatagramSocket s = new DatagramSocket()) { s.send(new DatagramPacket(new byte[1], 1, InetAddress.getByName(at), 9)); } catch (IOException e) { /* the list says */ }
     }
 
     // ---- Android's saved networks

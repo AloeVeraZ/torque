@@ -96,6 +96,7 @@ public class Check {
         TorqueWifi.startMs = TorqueWifi.switchMs = TorqueWifi.lookMs = TorqueWifi.joinMs = TorqueWifi.addressMs = TorqueWifi.backMs = TorqueWifi.lostMs = 30000;
         TorqueWifi.againMs = 200;
         TorqueWifi.pauseMs = 25;
+        hear(dir);
         stopMs(30000);
         String status = "";
         try {
@@ -105,6 +106,41 @@ public class Check {
         } catch (Throwable t) { wrong.add(String.valueOf(t)); }
         return (wrong.isEmpty() ? "ok" : String.join(" | ", wrong).replaceAll("[^ -~]", "?")) + "\t" + status;
     }
+
+    // The hub's list of the devices it has heard, with the flag each has there (0x2: it answered).
+    static File heard;
+
+    static void hear(File dir, String... lines) {
+        dir.mkdirs();
+        heard = new File(dir, "arp");
+        hear(lines);
+        try { set(TorqueWifi.class, null, "arp", heard); } catch (NoSuchFieldException e) { /* an earlier helper */ } catch (Exception e) { throw new IllegalStateException(e); }
+    }
+
+    // Replaced whole, as the helper may be reading it.
+    static void hear(String... lines) {
+        StringBuilder b = new StringBuilder("IP address       HW type     Flags       HW address            Mask     Device\n");
+        for (String l : lines) b.append(l.replace(" ", "     0x1         ")).append("         02:00:00:00:00:01     *        wlan0\n");
+        try {
+            File next = new File(heard + ".new");
+            Files.write(next.toPath(), b.toString().getBytes(StandardCharsets.UTF_8));
+            Files.move(next.toPath(), heard.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+    }
+
+    // The Wi-Fi goes away and the robot is on its own hotspot, where it looks again after soon ms. Its looks are short.
+    static void fallBack(int soon) {
+        TorqueWifi.soonMs = soon;
+        joinHome();
+        TorqueWifi.lostMs = 300;
+        TorqueWifi.lookMs = 200;
+        range("Other", KEY, PSK);
+        World.gone(HOME);
+        until("back on the hotspot", () -> field("problem").equals("lost") && field("state").equals("own"));
+    }
+
+    // Nothing moves for this long.
+    static void quiet(String what, int ms) { int before = World.calls().size(); sleep(ms); is(what, before, World.calls().size()); }
 
     // By name: an earlier helper, which these scenarios also run, has no such time.
     static void stopMs(int ms) {
@@ -386,6 +422,99 @@ public class Check {
                 int before = World.calls().size();
                 sleep(1300);
                 is("it stays there until the next start", before, World.calls().size());
+                break;
+            }
+            case "look-again":
+                fallBack(1500);
+                until("it looks and does not find it", () -> field("problem").equals("not-found"));
+                own("not-found");
+                is("a look is no unfinished start", "0", file("unfinished"));
+                is("the file's gaveUp", "", file("gaveUp"));
+                range(HOME, KEY, PSK);
+                until("it looks again and joins", () -> field("state").equals("on"));
+                on(HOME, "192.168.1.50");
+                break;
+            case "look-again-slower":
+                TorqueWifi.laterMs = 100000;
+                fallBack(1000);
+                until("the first look", () -> field("problem").equals("not-found"));
+                quiet("the second look comes after twice as long", 1500);
+                until("the second look", () -> World.calls().lastIndexOf("stop hotspot") > World.calls().indexOf("stop hotspot") && count("stop hotspot") == 3);
+                settle();
+                own("not-found");
+                break;
+            case "look-again-someone-there":
+                fallBack(1200);
+                TorqueWifi.goneMs = 300;
+                hear("192.168.43.20 0x2", "192.168.43.21 0x0");
+                range(HOME, KEY, PSK);
+                quiet("nothing moves while a laptop is on the hotspot", 3500);
+                own("lost");
+                hear("192.168.43.20 0x0", "192.168.1.9 0x2");
+                until("it joins once the laptop has left", () -> field("state").equals("on"));
+                on(HOME, "192.168.1.50");
+                break;
+            case "look-again-unreadable":
+                fallBack(500);
+                heard.delete();
+                range(HOME, KEY, PSK);
+                quiet("nothing moves when nobody can say who is on the hotspot", 2500);
+                own("lost");
+                break;
+            case "look-again-driver-station": {
+                TorqueWifi.laterMs = 2500;
+                fallBack(1500);
+                range(HOME, KEY, PSK);
+                is("a Driver Station connects", true, handler.driverStationConnects());
+                quiet("nothing moves under a Driver Station", 3500);
+                handler.driverStationLeaves();
+                quiet("nor soon after it left", 1500);
+                until("it joins later", () -> field("state").equals("on"));
+                on(HOME, "192.168.1.50");
+                break;
+            }
+            case "look-again-ds-late": {
+                fallBack(500);
+                range(HOME, KEY, PSK);
+                // A Driver Station that connects after the look's own last look at it.
+                World.restartOnceLooked = true;
+                until("the move has begun", () -> field("state").equals("moving"));
+                is("a Driver Station connects", true, handler.driverStationConnects());
+                World.robot = RobotState.RUNNING;
+                settle();
+                own("in-use");
+                is("it is still connected", "true", field("peer"));
+                handler.driverStationLeaves();
+                break;
+            }
+            case "look-again-by-hand": {
+                TorqueWifi.soonMs = 300;
+                joinHome();
+                World.turnOnHotspot();
+                until("the helper steps aside", () -> field("problem").equals("hotspot"));
+                quiet("a hotspot a person turned on stays", 2500);
+                own("hotspot");
+                break;
+            }
+            case "look-again-gave-up": {
+                TorqueWifi.soonMs = 300;
+                savedHome();
+                before("name", HOME, "gaveUp", "password", "unfinished", "0");
+                attach();
+                quiet("a robot that gave up does not look", 2500);
+                own("password");
+                break;
+            }
+            case "look-again-switched-off": {
+                fallBack(500);
+                range(HOME, KEY, PSK);
+                World.after = c -> { if (c.equals("enable")) World.switchOff(); };
+                cut();
+                is("a robot switched off during a look has no unfinished start", "0", file("unfinished"));
+                World.after = null;
+                boot();
+                until("the next start joins", () -> field("state").equals("on"));
+                on(HOME, "192.168.1.50");
                 break;
             }
             case "lost-briefly": {
