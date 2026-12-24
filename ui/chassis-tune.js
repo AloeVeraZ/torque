@@ -358,7 +358,7 @@
     .map(r=>({...r,ideal:!!t.best&&!t.unsaved&&at(r.power)===at(t.best.power)}));
   const TURN_HEAD=['Turn power','Works','Slows from','Braking','Speed','Off by'];
   const turnRow=(r,none)=>[at(r.power),r.ideal?'Ideal':r.ok?'Yes':'No',finite(r.slowFrom)?`${Math.round(r.slowFrom)}°`:none,finite(r.brake)?String(r.brake):none,
-    finite(r.rate)?`${Math.round(Math.abs(r.rate))}°/s`:none,finite(r.worst)?deg(r.worst):none];
+    finite(r.rate)?`${Math.round(Math.abs(r.rate))}°/s`:none,finite(r.worst)&&(r.ok||r.worst>0)?deg(r.worst):none];
   // The page a team keeps: what each row measured, by wheel, and what to look at first. A check that measured nothing is named, never guessed.
   function reportHtml(rows,{robot='',date='',sim=false,plan=null,saved=''}={}){
     const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]),run=id=>rows.find(r=>r.id===id)?.run||{};

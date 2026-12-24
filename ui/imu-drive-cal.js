@@ -769,7 +769,7 @@
     // then a quarter turn to the left and back by them. least: the least power that turns the freest motor (the climb's);
     // compensation adds what each stiffer one needs on top. -> turnResultOf's shape.
     async function turnTwin(d,comp,sign,least){const T=o.teleop,tol=LIMITS.turnTolDeg,top=Math.max(LIMITS.turnTop,drivePowers([least])[0]),h=()=>sign*(yawNow??0),left=u=>compPowers(d.ccw,u,comp);
-      say('Spinning the robot to the left to see how fast it turns.');const h0=(look(),h());
+      say(`Spinning the robot to the left at ${Math.round(top*100)}% to see how fast it turns.`);const h0=(look(),h());
       await hold(()=>h()-h0<80?left(top):null,1.5);const r=sign*rate(),hc=h();
       const until=now()+1.5;while(now()<until){look();if(Math.abs(rate())<5)break;const w=why(null,0);if(w)throw end(w);await clock.wait(50);}
       const g=o.turnGains({top,rate:r,coast:h()-hc,least:[least,least]});

@@ -36,5 +36,21 @@ test('turn tuning follows what the robot says it is doing, with the power it is 
   for(const say of ['85%: a quick check of 4 turns','85%: round 2 of 3','85%: something bumped the robot, so Torque makes these turns again'])assert.match(on('turn',at(`Turn tuning. ${say}.`))[0],/^for \(double target/);
   assert.deepEqual(on('turn',at('Checking a 45° turn each way. Turning left.')),['turnBy(45);','turnBy(-45);']);
   assert.match(on('turn',at('Turning back by the tuned numbers.'))[0],/^for/);assert.match(on('turn',at('Spinning the robot to the left to see how fast it turns.'))[0],/^double power/);
-  assert.match(text('turn',A,at('x')),/frontLeft\.setPower\(-p\);\n    frontRight\.setPower\(p\);\n    backLeft\.setPower\(-0\.90 \* p\);/);
+  // On the robot each motor gets its share of the power and its own bit extra to start.
+  assert.match(text('turn',A,at('x')),/frontLeft\.setPower\(-p\);\n    frontRight\.setPower\(p \+ 0\.10 \* Math\.signum\(p\)\);\n    backLeft\.setPower\(-0\.90 \* p\);/);
+});
+test('a retry shows the power it is at, not the one that missed',()=>{
+  const at=say=>on('turn',run({phase:'turn'},{say}));
+  assert.ok(at('Turn tuning. 85% missed, so Torque is trying 80%. 80%: how fast it turns.').includes('double power = 0.80;'));
+  assert.ok(at('Turn tuning. 80% checked again after 85% missed: how fast it turns.').includes('double power = 0.80;'));
+  assert.equal(at('Turn tuning. Carrying on from 80%, the last power that landed before the connection dropped. Checking turn direction at 30%.')[0],'turn(0.30);');
+  assert.ok(at('Spinning the robot to the left at 60% to see how fast it turns.').includes('double power = 0.60;'));
+  const s=run({phase:'turn'},{say:'Turn tuning. 80%: how fast it turns.'});assert.equal(C.feed(s,{say:'Turn tuning. 80%: how fast it turns.'}),s,'the same words change nothing');
+});
+test('motors mounted the other way round get a minus to go forward',()=>{
+  const r=robotOf(['lf','rf','lb','rb']);r.motors[0].reversed=r.motors[2].reversed=true;
+  assert.match(text('moves',r),/frontLeft\.setPower\(-0\.30\);\nfrontRight\.setPower\(0\.30\);\nbackLeft\.setPower\(-0\.30\);\nbackRight\.setPower\(0\.30\);/);
+  assert.match(text('turn',r),/frontLeft\.setPower\(p\);\n    frontRight\.setPower\(p\);\n    backLeft\.setPower\(p\);\n    backRight\.setPower\(p\);/);
+  assert.match(text('moves',r),/minus is forward/);
+  assert.match(text('moves',r,run({phase:'moves'},{send:'M\tlf\t0.3'})),/frontLeft\.setPower\(0\.30\);/,'a power that was sent shows as sent');
 });

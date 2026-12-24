@@ -6394,19 +6394,20 @@ r.sensorPlace=sp;
   }
   // Graphic or Code beside the checks. Code is the check's own Java for this robot (ui/calibration-code.js), with the lines the
   // robot is at marked from the commands Torque sends it.
-  let codeShown=false,codeState=null,codeTimer=0,codeHtml='';
+  let codeShown=false,codeState=null,codeTimer=0,codeFrame=0,codeHtml='';
   function runCode(e){
     const next=window.DeckCalibrationCode.feed(codeState||window.DeckCalibrationCode.fresh(),e);if(next===codeState)return;
     codeState=next;clearTimeout(codeTimer);
     // The hub ends a pulse by itself after its time, and the readings follow.
     if(next.at==='power'&&e.send?.startsWith('A\t'))codeTimer=setTimeout(()=>runCode({done:true}),next.ms);
     else if(next.at==='stop')codeTimer=setTimeout(()=>runCode({done:true}),250);
-    if(codeShown)codePaint();
+    // Painted with the next frame, so it never holds up the next motor's command.
+    if(codeShown&&!codeFrame)codeFrame=requestAnimationFrame(()=>{codeFrame=0;runPaint();});
   }
   function codePaint(){
     const pane=$('[data-run-code]'),live=imuCal?.state().running,phase=(live?null:(reviewWheels||browsedCheck)?.id)||tuneRun.phase||'checks';
     const ch=window.DeckFieldAuto.chassisNow('imu')||{},own=phase.startsWith('test:');
-    const robot={imu:ch.imu||'imu',pinpoint:ch.imuKind==='pinpoint',motors:Object.keys(RUN_WHEELS).map(k=>({name:ch.guess?.[k]||'',port:ch.motorPorts?.[ch.guess?.[k]]||''}))};
+    const robot={imu:ch.imu||'imu',pinpoint:ch.imuKind==='pinpoint',motors:Object.keys(RUN_WHEELS).map(k=>({name:ch.guess?.[k]||'',port:ch.motorPorts?.[ch.guess?.[k]]||'',reversed:!!ch.reversed?.[ch.guess?.[k]]}))};
     const lines=window.DeckCalibrationCode.lines(phase,robot,live?codeState:null),list=pane.querySelector('ol');
     pane.querySelector('[data-run-code-title]').textContent=RUN_PHASES[phase]||(own&&(reviewWheels||browsedCheck)?.title)||tuneRun.label||'This check';
     pane.querySelector('[data-run-code-note]').textContent=phase==='results'?'Results does not run anything on the robot. Select a check to see its code.':
@@ -6450,12 +6451,14 @@ r.sensorPlace=sp;
     $('#expanded-motor-title').textContent=phase==='wheels'?'Motor and encoder response':title;
     if(expandRun.hidden&&runDialog.open)runDialog.close();
     if(panel.hidden){paintWheelCAD(false,{});return;}
-    motorPicture.hidden=words;$('.hardware-preview').hidden=words||codeShown;
+    // Code is the FTC robot's Java: a MotionModule robot has only the picture.
+    const ftc=project.controller==='ftc';
+    motorPicture.hidden=words;$('.hardware-preview').hidden=words||codeShown&&ftc;
     panel.querySelector('[data-run-found]').hidden=!found;
     for(const b of panel.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String((b.dataset.view==='code')===codeShown));
     // Results runs nothing: its numbers show whichever is picked, with nothing to switch.
-    const code=codeShown&&!words;$('[data-run-view]').hidden=words;
-    $('[data-run-code]').hidden=!code;$('[data-run-text]').hidden=code;if(code){codePaint();return;}
+    const code=codeShown&&!words&&ftc;$('[data-run-view]').hidden=words||!ftc;
+    $('[data-run-code]').hidden=!code;$('[data-run-text]').hidden=code;if(code){try{codePaint();}catch(e){console.error(e);}return;}
     for(const li of wheelReadings.children){
       const key=li.dataset.wheel,wheel=grades[key];
       const mark=motorPicture.querySelector(`[data-location="${key}"]`);mark.dataset.grade=wheel?.grade||'';

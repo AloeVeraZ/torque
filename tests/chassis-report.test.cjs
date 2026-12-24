@@ -84,4 +84,5 @@ test('every turn power is listed once, by its last try, with the ideal one marke
   assert.deepEqual(CT.turnRow(list[0],'–'),['75%','Ideal','80°','0.0012','290°/s','1.2°']);
   assert.ok(!CT.turnPowers({rounds,best:rounds[0],unsaved:true}).some(r=>r.ideal),'a power that was not kept is not the ideal one');
   assert.deepEqual(CT.turnPowers(undefined),[]);
+  assert.equal(CT.turnRow({power:.8,ok:false,worst:0},'–').at(-1),'–','a turn that went the wrong way was never 0° off');
 });
