@@ -6332,7 +6332,7 @@ r.sensorPlace=sp;
   const swervePerStep=()=>{if(!swerveHere())return false;try{const f=window.DeckWiring?.swerveFeedback?.(project);return !!f&&f.family==='swerve'&&!f.modules.some(m=>m.steer?.kind==='servo');}catch{return true;}};
   const manualImuPath=()=>'Calibrate → Robot → Chassis tuning';
   const imuFirst=()=>`Tune the IMU first in ${manualImuPath()}. The autonomous turns by what it finds.`;
-  const RUN_PHASES={checks:'IMU at rest',wheels:'Motor and encoder response',hub:'Drive directions and IMU orientation',moves:'Forward, reverse, and sideways motion',turn:'Turn tuning',xy:'Drive encoder speed and balance',devices:'Installed sensor readings',odometry:'Odometry',results:'Results'};
+  const RUN_PHASES={checks:'IMU at rest',wheels:'Motor and encoder response',corners:'Which motor is on each wheel',hub:'Drive directions and IMU orientation',moves:'Forward, reverse, and sideways motion',turn:'Turn tuning',xy:'Drive encoder speed and balance',devices:'Installed sensor readings',odometry:'Odometry',results:'Results'};
   const gradeText={testing:'turning now',free:'turned',stiff:'turned',bad:'turned',dead:'movement unconfirmed'};
   let tuneRun={phase:null,wheels:{}};
   // Told while the panel is hidden too: the state is kept and shown when it opens.
@@ -6436,7 +6436,7 @@ r.sensorPlace=sp;
     const live=imuCal?.state().running,review=live?null:reviewWheels||browsedCheck;
     const phase=review?.id||tuneRun.phase,found=!!runFound,wheelView=['wheels','corners','xy'].includes(phase);
     const title=review?.title||(review?.id==='corners'?'Measured wheel positions':review?.id==='wheels'?'Wheel positions in Setup':
-      phase==='corners'?'Which motor is on each wheel':RUN_PHASES[phase]||tuneRun.label||'Wheel preview');
+      RUN_PHASES[phase]||tuneRun.label||'Wheel preview');
     const heading=$('#hardware-run-title');
     heading.hidden=!live||!phase;heading.textContent=heading.hidden?'':title;
     // Results is words from top to bottom: the picture and the wheel readings belong to the checks.

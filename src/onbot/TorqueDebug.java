@@ -1570,6 +1570,25 @@ final class TorqueDebugTurn implements Runnable {
     boolean coasting;
     /** The robot sat at its angle, slow, and was then moved off it with no power: a shove, however slow it was. */
     boolean shoved;
+    /** Pushed on during a turn: it turned EASE faster than the slowest it had been while the power that turns it was going down, which
+     *  its own wheels never do once they have begun to slow it. easeAt: when that power began to go down; easeTop: the most it was;
+     *  easeHigh and easeLow: the fastest since, and the slowest after that. */
+    static final double EASE = 50, EASE_S = 0.15;
+    double easeAt = Double.NaN, easeTop, easeHigh, easeLow;
+    void eased(double r, double t) {
+        double drive = powerNow * Math.signum(r);
+        if (powerNow == 0 && Math.abs(r) < STILL || drive > easeTop) { easeTop = drive; easeAt = Double.NaN; return; }
+        if (drive > easeTop - 0.05) return;
+        if (Double.isNaN(easeAt)) { easeAt = t; easeHigh = 0; easeLow = Double.POSITIVE_INFINITY; }
+        if (t - easeAt < EASE_S) return;
+        double fast = Math.abs(r);
+        if (fast > easeLow + EASE) shoved = true;
+        // A robot slow to speed up still gains on the falling power at first: only from where it has slowed does a gain count.
+        if (easeLow == Double.POSITIVE_INFINITY && fast > easeHigh - EASE / 2) easeHigh = Math.max(easeHigh, fast);
+        else easeLow = Math.min(easeLow, fast);
+        // From here on the power is compared with what it is now, so one that goes up again starts over.
+        easeTop = Math.min(easeTop, drive + 0.05);
+    }
     void jolts(double h, double t) {
         // The first reading, or one after a gap: nothing to compare with yet.
         if (powerNow != 0) coasting = false;
@@ -1578,6 +1597,7 @@ final class TorqueDebugTurn implements Runnable {
         double r = (h - joltFrom) / (t - joltAt);
         if (Double.isFinite(joltRate)) { jolt = Math.max(jolt, Math.abs(r - joltRate)); fall = Math.max(fall, Math.abs(joltRate) - Math.abs(r));
             if (coasting) pushed = Math.max(pushed, Math.abs(r) - Math.abs(joltRate)); }
+        eased(r, t);
         joltAt = t; joltFrom = h; joltRate = r; coasting = powerNow == 0;
     }
     boolean bumped() { return ownJolt > 0 && (jolt > Math.max(JOLT, 1.2 * ownJolt) || pushed > JOLT / 2 || shoved); }
@@ -1870,7 +1890,7 @@ final class TorqueDebugTurn implements Runnable {
             double base = read(), worst0 = worst, over0 = over, seconds0 = seconds; int turns0 = turns; again4 = false;
             for (double offset : new double[]{90, 0, -90, 0}) {
                 if (!alive() || blip) break;
-                jolt = 0; pushed = 0; shoved = false; rolled = robot.rolls();
+                jolt = 0; pushed = 0; shoved = false; easeAt = Double.NaN; easeTop = 0; rolled = robot.rolls();
                 double[] r = turnTo(base + offset);
                 double[] now = robot.rolls();
                 for (int j = 0; sums != null && now != null && rolled != null && j < sums.length; j++) sums[j] += Math.abs(now[j] - rolled[j]);

@@ -145,6 +145,25 @@ test('a slow shove after a turn has ended is no miss of the power either',t=>{
 const FLOOR=SIM.replace('int reads; boolean glitch, flip;','int reads; boolean glitch, flip; double grip = 1e9;')
   .replace('if (stuck) w = 0; else if','double w0 = w; if (stuck) w = 0; else if').replace('th += w * h;','w = Math.max(w0 - grip * h, Math.min(w0 + grip * h, w)); th += w * h;')
   .replace('u.run(); System.out.println','u.automatic = true; if (f.length > 4) s.grip = Double.parseDouble(f[4]); if (f.length > 5) s.ps = Double.parseDouble(f[5]); u.run(); System.out.println');
+// Pushed on in the middle of a turn, either way: the turn goes far past, comes back and lands. On the real robot (2026-12-23, stood on
+// and kicked) nine of thirteen tries went 7 to 30° past and still ended within 3°, and the power was blamed for it.
+test('a push in the middle of a turn is told from a power that goes too far by itself',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{fs.writeFileSync(path.join(dir,'Sim.java'),KICKED.replace('int kicked;','int kicked; double at0 = -9, dir = 1;')
+      .replace('w += 420; }','at0 = t; dir = rnd() < 0.5 ? -1 : 1; } if (t - at0 < 0.4) th += dir * 150 * Math.pow(Math.sin(Math.PI * (t - at0) / 0.4), 2) * h;')
+      .replace('u.automatic = true;','u.automatic = true; s.vmax = Double.parseDouble(f[5]); s.brakeTau = Double.parseDouble(f[6]); s.tauUp = Double.parseDouble(f[7]); s.seed = Long.parseLong(f[8]);'));
+    compile(dir,['Sim.java']);
+    const at=i=>{let x=5+i*.37;return [...Array(12)].map((_,n)=>{const y=x;x+=2.6+((i*7+n*13)%10)*.31;return y.toFixed(2);}).join(',');};
+    const run=jobs=>execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Sim',...jobs],{encoding:'utf8',timeout:240000}).trim().split(/\r?\n/).map(T.turnResultOf);
+    const pushed=run([...Array(40)].map((_,i)=>`tune:1::0.75:${at(i)}:330:0.11:0.14:${i*31+7}`)),same=pushed.filter(r=>r?.best?.power===1).length;
+    const blamed=pushed.flatMap(r=>r?.rounds||[]).filter(x=>!x.ok&&!x.bumped).length;
+    // Before a push was told from the turn itself: 19 runs of 40, and 129 tries blamed.
+    assert.ok(same>=34&&blamed<60,`pushed 12 times, ${same} of 40 runs keep the same power, ${blamed} tries blamed on it`);
+    // A robot that rolls on far too long misses by itself, with nothing touching it: still the power's own miss.
+    const rolls=run([...Array(6)].map((_,i)=>`tune:1::0.75:9999:600:0.5:0.25:${i*31+7}`));
+    assert.ok(rolls.every(r=>!r?.best&&r.rounds.every(x=>!x.ok&&!x.bumped)),'a power that goes too far by itself is still turned down');}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 // Its own braking after the spin is no bump: on a real robot (2026-12-23) a check made after the coast named three in one run.
 test('a robot nobody touches is never said to be bumped while its speed is measured',t=>{
   const dir=javaDir(t);if(!dir)return;
