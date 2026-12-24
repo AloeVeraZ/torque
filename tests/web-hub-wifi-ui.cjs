@@ -198,7 +198,7 @@ function hub(){
 
     // It joins: the address, one saved robot, and a word that this computer can't reach it.
     h.moves.push(on(AT,{ready:false}));await join();await until('on',`The robot is on ${NAME}.`);await until('on',AT);
-    await until('on','Your Driver Hub cannot connect while the robot is on');await until('on','The address can change when the router restarts.');await until('ready','The robot is getting ready.');
+    await until('on','Your Driver Hub cannot connect while the robot is on');await until('on','The robot keeps this address unless another device takes it.');await until('ready','The robot is getting ready.');
     await says(`This computer can’t reach the robot at ${AT}.`);await hidden('#hub-wifi-form');await shot('on');
     h.set({ready:true});await hidden('#hub-wifi-ready');
     // With the cable out and a look at another tab, the address, its buttons and the words stay, with the way to a second hub under them. Chrome's list closed leaves them too.
@@ -240,7 +240,7 @@ function hub(){
 
     // At a later start its Wi-Fi was gone: why, and the way to try again. Then one that turned it away twice, which asks for the password.
     const read=async status=>{await page.click('[data-settings-section=robots]');h.set({...OWN,name:NAME,problem:'',gaveUp:'',...status});await page.click('[data-settings-section=robot-wifi]');};
-    await read({problem:'password',gaveUp:'password'});await says('turned the robot away at two starts in a row');await sees('#hub-wifi-form');assert.equal(await page.inputValue('#hub-wifi-name'),NAME);await shot('gave-up');
+    await read({problem:'password',gaveUp:'password'});await says('turned the robot away twice in a row');await sees('#hub-wifi-form');assert.equal(await page.inputValue('#hub-wifi-name'),NAME);await shot('gave-up');
     // Its own Wi-Fi turned on by something else, read later: not said to have been while joining.
     await read({problem:'hotspot'});await says(`Something turned the robot’s own Wi-Fi on, so the robot is on it again. Press Join now to put it on ${NAME}.`);
     await read({problem:'lost'});await says('was gone for half a minute');await shot('saved-own');

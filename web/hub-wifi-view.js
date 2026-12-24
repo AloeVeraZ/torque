@@ -1,7 +1,7 @@
 // Settings → Connect a robot to Wi-Fi: the screen over web/hub-wifi.js. The website only, so its markup goes in here, not in ui/index.html.
 // A robot is changed only on a press; opening the section tests the cable and reads. Wi-Fi names and the robot's own words reach the page
 // as text, never as markup, and the password goes from its field into joinWifi and nowhere else.
-import {checkForm,nearName,cableTest,readWifi,leftOnHub,starting,follow,joinWifi,againWifi,forgetWifi} from './hub-wifi.js';
+import {HUB_WIFI_VERSION,checkForm,nearName,cableTest,readWifi,leftOnHub,starting,follow,joinWifi,againWifi,forgetWifi} from './hub-wifi.js';
 import {idle,whyNot,linkRefused} from './wifi-link.js';
 
 const SECTION='robot-wifi',ROBOTS='hub-wifi-robots';
@@ -61,7 +61,7 @@ const PROBLEM={
   taken:n=>`This Control Hub already holds a Wi-Fi called ${n} that something other than this Robot Controller app saved, and Android will not let Torque change it, so your password could not be put in. Use a Wi-Fi with another name.`,
   kept:()=>'The Control Hub would not let go of the Wi-Fi it had before, so the robot stayed on its own Wi-Fi. Switch the robot off and on, then try again.',
   forgotten:n=>`The Control Hub no longer has ${n}’s password. Type it again and press Connect the robot.`,
-  lost:n=>`${n} was gone for half a minute, so the robot went back to its own Wi-Fi. It tries ${n} again at its next start, or press Join now.`,
+  lost:n=>`${n} was gone for half a minute, so the robot went back to its own Wi-Fi. It looks for ${n} again by itself, or press Join now.`,
   error:()=>'Something went wrong on the robot, and it went back to its own Wi-Fi. Try again. If it happens again, send a bug report from the three-dot menu.',
   stuck:()=>'The robot’s own Wi-Fi has not come back yet. The robot keeps trying. Wait a minute. If it stays off, switch the robot off and on.',
   unfinished:n=>`The robot was switched off twice while it was joining ${n}, so it now stays on its own Wi-Fi. Press Join now to try again.`,
@@ -88,7 +88,7 @@ const MOVES=new Set(['leave','look','join','address','back','on']);
 const problem=(code,n,s,begun,phase)=>PROBLEM[code]?.(n,s,begun,phase)||`The robot could not change its Wi-Fi (${code}).`;
 const logOf=(code,s)=>!PROBLEM[code]||DETAILED.has(code)?s?.log||[]:[];
 // gaveUp: the robot stays on its own Wi-Fi at each start until someone asks again. These say it otherwise than the move that failed.
-const refused=n=>`${n} turned the robot away at two starts in a row, so the robot now stays on its own Wi-Fi. Type the password again and press Connect the robot.`;
+const refused=n=>`${n} turned the robot away twice in a row, so the robot now stays on its own Wi-Fi. Type the password again and press Connect the robot.`;
 const GAVE_UP={password:refused,security:refused,'sign-in':refused,open:refused,
   stuck:n=>`The robot’s own Wi-Fi was slow to come back once, so the robot now stays on it at each start. Press Join now to put it on ${n} again.`};
 // What a status says by itself, with nothing asked: {code, text} for a robot that is on its own Wi-Fi with a reason to tell. followed: a
@@ -157,7 +157,7 @@ export function setupHubWifi(env){
         <ol id="hub-wifi-steps" aria-live="polite" hidden></ol>
         <div id="hub-wifi-on" hidden>
           <p></p><output class="reading"></output><p></p>
-          <p>The address can change when the router restarts. Plug the cable in and open this page to see the new one.</p>
+          <p>The robot keeps this address unless another device takes it. To be sure of it, reserve it for the robot in your router’s settings.</p>
           <p id="hub-wifi-ready" role="status">The robot is getting ready.</p><p id="hub-wifi-kept" class="notice warn"></p><p id="hub-wifi-reach" role="status"></p>
           <div class="button-row"><button type="button" id="hub-wifi-drive" class="primary">Drive</button><button type="button" id="hub-wifi-copy" class="secondary">Copy address</button></div>
         </div>
@@ -235,9 +235,10 @@ export function setupHubWifi(env){
     find('saved').hidden=!ready||!saved;
     // A robot that gave up joins at no start, so that is not said of it.
     const [joins,event,buttons]=find('saved').children;joins.hidden=!!status?.gaveUp;
-    joins.textContent=`This robot joins ${saved} each time it starts. Its own Wi-Fi shows for a moment while it starts. It goes back to its own Wi-Fi when ${saved} is not there.`;
+    joins.textContent=`This robot joins ${saved} each time it starts. Its own Wi-Fi shows for a moment while it starts. It goes back to its own Wi-Fi when ${saved} is not there, and looks for ${saved} again every few minutes while nobody is connected to it.`;
     event.querySelector('span').textContent=saved;buttons.hidden=!saved;
-    find('again').hidden=on||typing;find('other').textContent=typing?'Cancel':'Use another Wi-Fi';
+    const old=status?.version<HUB_WIFI_VERSION;
+    find('again').hidden=on&&!old||typing;find('again').textContent=on?'Update Wi-Fi helper':'Join now';find('other').textContent=typing?'Cancel':'Use another Wi-Fi';
     find('form').hidden=!form;find('forgets').hidden=!saved;
     find('forgets').textContent=`Connecting to another Wi-Fi makes the robot forget ${saved} first, even if the new one does not work.`;
     // Offered where there may be something to undo, and never on a hub that had none of it. An app that stopped answering gets it too.
@@ -432,7 +433,7 @@ export function setupHubWifi(env){
       // After a failure the password is typed again: the keyboard is put back there.
       .then(()=>{if(!find('form').hidden&&!find('notice').hidden)password.focus({preventScroll:true});});
   };
-  find('again').onclick=()=>void change(status.name,(c,onStep)=>againWifi(c,{onStep}),arrived);
+  find('again').onclick=()=>void change(status.name,(c,onStep)=>againWifi(c,{onStep,backup:(file,text)=>env.keep(c.serial,file,text)}),arrived);
   find('other').onclick=()=>{typing=!typing;paint();if(typing)name.focus();};
   find('back').firstElementChild.onclick=()=>{
     const was=status?.name||status?.trying||'that Wi-Fi';

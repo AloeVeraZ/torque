@@ -24,7 +24,15 @@ const STUBS={
   'android/content/Context':'public abstract class Context { public abstract Context getApplicationContext(); public abstract Object getSystemService(String name); public abstract void sendBroadcast(Intent intent); }',
   [WIFI+'ScanResult']:'public final class ScanResult { public String SSID, BSSID, capabilities; public int level, frequency; }',
   [WIFI+'SupplicantState']:'public enum SupplicantState { DISCONNECTED, INTERFACE_DISABLED, INACTIVE, SCANNING, AUTHENTICATING, ASSOCIATING, ASSOCIATED, FOUR_WAY_HANDSHAKE, GROUP_HANDSHAKE, COMPLETED, DORMANT, UNINITIALIZED, INVALID }',
-  [WIFI+'WifiConfiguration']:'public class WifiConfiguration { public static class KeyMgmt { public static final int NONE = 0, WPA_PSK = 1; } public String SSID, preSharedKey; public int networkId = -1; public java.util.BitSet allowedKeyManagement = new java.util.BitSet(); }',
+  [WIFI+'WifiConfiguration']:`public class WifiConfiguration { public static class KeyMgmt { public static final int NONE = 0, WPA_PSK = 1; } public String SSID, preSharedKey; public int networkId = -1; public java.util.BitSet allowedKeyManagement = new java.util.BitSet();
+    // Hidden from apps on Android 7, as the three classes below are.
+    public android.net.StaticIpConfiguration fixed; private android.net.IpConfiguration.IpAssignment how = android.net.IpConfiguration.IpAssignment.DHCP;
+    public android.net.IpConfiguration.IpAssignment getIpAssignment() { return how; } public void setIpAssignment(android.net.IpConfiguration.IpAssignment h) { how = h; }
+    public void setStaticIpConfiguration(android.net.StaticIpConfiguration s) { fixed = s; } }`,
+  'android/net/IpConfiguration':'public class IpConfiguration { public enum IpAssignment { STATIC, DHCP, UNASSIGNED } }',
+  'android/net/StaticIpConfiguration':'public class StaticIpConfiguration { public LinkAddress ipAddress; public java.net.InetAddress gateway; public final java.util.ArrayList<java.net.InetAddress> dnsServers = new java.util.ArrayList<>(); }',
+  'android/net/LinkAddress':'public class LinkAddress { final java.net.InetAddress a; public final int bits; public LinkAddress(java.net.InetAddress a, int bits) { this.a = a; this.bits = bits; } public java.net.InetAddress getAddress() { return a; } }',
+  'android/net/DhcpInfo':'public class DhcpInfo { public int ipAddress, gateway, netmask, dns1, dns2; }',
   [WIFI+'WifiInfo']:`public class WifiInfo { final String ssid; final SupplicantState state; final int ip, id; public WifiInfo(String ssid, SupplicantState state, int ip, int id) { this.ssid = ssid; this.state = state; this.ip = ip; this.id = id; }
     public String getSSID() { return ssid; } public SupplicantState getSupplicantState() { return state; } public int getIpAddress() { return ip; } public int getNetworkId() { return id; } }`,
   [WIFI+'WifiManager']:`public class WifiManager {
@@ -34,6 +42,7 @@ const STUBS={
     public java.util.List<WifiConfiguration> getConfiguredNetworks() { return fake.World.configured(); } public int addNetwork(WifiConfiguration c) { return fake.World.addNetwork(c); }
     public boolean removeNetwork(int id) { return fake.World.removeNetwork(id); } public boolean enableNetwork(int id, boolean only) { return fake.World.enableNetwork(id, only); }
     public boolean reconnect() { return fake.World.reconnect(); } public boolean disconnect() { return fake.World.disconnect(); } public boolean saveConfiguration() { return fake.World.saveConfiguration(); } public boolean startScan() { return true; }
+    public int updateNetwork(WifiConfiguration c) { return fake.World.updateNetwork(c); } public android.net.DhcpInfo getDhcpInfo() { return fake.World.dhcp(); }
     public java.util.List<ScanResult> getScanResults() { return fake.World.scan(); } public WifiInfo getConnectionInfo() { return fake.World.info(); } }`,
   // The wait at a robot restart is FtcRobotControllerService$RobotSetupRunnable.waitForNetworkConnection, a second between its looks.
   'com/qualcomm/ftccommon/FtcRobotControllerService':`import com.qualcomm.robotcore.wifi.NetworkConnection; public class FtcRobotControllerService { private NetworkConnection networkConnection;
@@ -102,6 +111,9 @@ const SCENARIOS={
   'look-again-driver-station':'no look under a Driver Station, nor soon after','look-again-ds-late':'a Driver Station that connects as a look begins keeps the robot',
   'look-again-by-hand':'a hotspot a person turned on stays on','look-again-gave-up':'no look after the Wi-Fi refused the robot twice',
   'look-again-switched-off':'switched off during a look: not counted as an unfinished start',
+  'same-address':'the router gives another address at a later join: the robot takes its old one back','same-address-restart':'the same at the next start, with the router asked first',
+  'same-address-taken':'another device has the old address: the robot keeps the new one','same-address-other-network':'the old address is not of this network: the new one is kept',
+  'same-address-fails':'the old address does not work: back to the router’s, and not tried again','same-address-rubbish':'a damaged address in the state file is left out',
   'new-address':'a new address on the Wi-Fi: the driving link moves there','hotspot-by-something-else':'something else turns the hotspot on: the helper steps aside',
   'start':'a start with a saved Wi-Fi: nothing moves until the robot is up, then the saved Wi-Fi is tried at once','start-driver-station':'a start with a Driver Station connected: the robot stays',
   'start-op-mode':'a start with an op mode running: the robot stays','start-unfinished':'two unfinished tries: no third','start-leftover':'only a leftover first try in the file: nothing moves',

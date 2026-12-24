@@ -127,6 +127,20 @@ const settle=work=>{const at={begun:false},told=r=>({...r,...!r.ok&&at.added&&{a
 const landed=({problem,status,other,last},name)=>problem?{...no(problem,status),last}:status.state==='on'&&status.name===name&&!status.problem?{ok:true,status}
   :no(other?'moving':status.problem==='leftover'?'restarted':status.problem||(status.state==='on'?'moving':'error'),status);
 
+// WRITES AND BUILDS ON ROBOT and restarts the Robot Controller app: Torque's Wi-Fi helper, as new as this page. Nothing once it
+// answers, else why not. running: the version that answers now, 0 for none.
+async function putHelper(c,at,status,running,{onStep,backup}){
+  onStep?.('helper');
+  const put=await putFile(c,{file:FILE,source:wifiSource,versionOf:wifiVersion,running,backup,
+    onBuild:()=>onStep?.('build'),onRestart:()=>onStep?.('restart')});
+  at.added=put.did===true||!!put.built;
+  // That build had the whole of the team's code, and it worked.
+  if(at.added)delete at.link;
+  if(put.did!==true)return no(put.why,status);
+  const up=await watch(c,90,90,s=>s.version>=HUB_WIFI_VERSION);
+  if(!up.done)return {...no('no-answer'),last:up.status};
+}
+
 // WRITES AND BUILDS ON ROBOT, restarts the Robot Controller app and changes the robot's Wi-Fi.
 export const joinWifi=(c,name,password,{onStep,backup}={})=>settle(async at=>{
   const bad=checkForm(name,password);if(bad)return no(bad);
@@ -150,24 +164,16 @@ export const joinWifi=(c,name,password,{onStep,backup}={})=>settle(async at=>{
   // next start.
   const onHub=status&&await c.http('GET','/java/file/get?f=/src/'+FILE,undefined,{timeout:20000});
   const gone=!status||onHub.status===404||onHub.status===200&&wifiVersion(onHub.text)===Infinity;
-  if(gone||helper==='outdated'){
-    onStep?.('helper');
-    const put=await putFile(c,{file:FILE,source:wifiSource,versionOf:wifiVersion,running:gone?0:status.version,backup,
-      onBuild:()=>onStep?.('build'),onRestart:()=>onStep?.('restart')});
-    at.added=put.did===true||!!put.built;
-    // That build had the whole of the team's code, and it worked.
-    if(at.added)delete at.link;
-    if(put.did!==true)return no(put.why,status);
-    const up=await watch(c,90,90,s=>s.version>=HUB_WIFI_VERSION);
-    if(!up.done)return {...no('no-answer'),last:up.status};
-  }
+  if(gone||helper==='outdated'){const bad=await putHelper(c,at,status,gone?0:status.version,{onStep,backup});if(bad)return bad;}
   return landed(await move(c,`do=join&name=${encodeURIComponent(name)}&password=${encodeURIComponent(password)}`,onStep,at),name);
 });
 
-// CHANGES THE ROBOT'S WI-FI: tries the Wi-Fi it has saved once more.
-export const againWifi=(c,{onStep}={})=>settle(async at=>{
-  const {status}=await readWifi(c);
+// CHANGES THE ROBOT'S WI-FI: tries the Wi-Fi it has saved once more. WRITES AND BUILDS ON ROBOT when its helper is an older one: the
+// robot keeps its Wi-Fi and the password through that.
+export const againWifi=(c,{onStep,backup}={})=>settle(async at=>{
+  const {helper,status}=await readWifi(c);
   if(!status?.name)return no(status?'not-saved':'no-answer',status);
+  if(helper==='outdated'){const bad=await putHelper(c,at,status,status.version,{onStep,backup});if(bad)return bad;}
   return landed(await move(c,'do=again',onStep,at),status.name);
 });
 

@@ -194,6 +194,13 @@ on the robot looks for your Wi-Fi as soon as its Robot Controller app starts, an
 wrong, it uses its own Wi-Fi. The Hub's own system turns that one on first, so it can show for a short while after power-on. The Hub keeps the Wi-Fi's password in Android's saved networks and a note of its name
 in `/sdcard/FIRST/settings/torque/wifi.properties`. Torque itself does not keep the password. Connecting to another Wi-Fi makes the robot forget the old one first, even if the new one does not work.
 
+When the robot is on its own Wi-Fi because yours was not there, it looks for yours again by itself: after a minute, then after twice
+as long each time, up to ten minutes. Its own Wi-Fi is off for about twenty seconds then, so it does not look while any device is on
+it, nor for ten minutes after a Driver Station was. The robot also keeps its address: when the router gives it another one, it takes
+the old one back if no other device has it. Only the router can promise an address, so reserve it there if it must never change.
+
+A robot with an older helper shows **Update Wi-Fi helper** in the same section. It needs the cable, not the password.
+
 **To go back**, plug the cable in and press **Go back to the robot's own Wi-Fi** in the same section. It takes the Wi-Fi out of the
 Hub, removes the note and takes the helper off, and says so if any of that could not be done. Do this before you leave for an event, then switch the robot off and on and check that your Driver Station connects to it.
 

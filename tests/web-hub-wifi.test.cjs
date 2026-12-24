@@ -185,6 +185,11 @@ wifiTest('409: an op mode is said, and a move already running is followed but ne
     h.http=async(m,...a)=>{const r=await http(m,...a);if(m==='POST')h.set(end);return r;};
     const r=await joinWifi(h,NAME,PASS);assert.equal(r.problem,want);assert.equal(r.ok,!want);assert.equal(h.posts.length,1);}
 });
+wifiTest('trying the saved Wi-Fi again puts a newer helper on first, and needs no password',async({againWifi})=>{
+  const old=SOURCE.replace(/VERSION = \d+/,'VERSION = 1'),kept=[],h=hub({file:old,status:{name:NAME,version:1},moves:[ON]});
+  const r=await againWifi(h,{backup:(file,text)=>kept.push(text)});
+  assert.equal(r.ok,true);assert.deepEqual(h.posts,['do=again']);assert.equal(h.file(),SOURCE);assert.deepEqual(kept,[old]);
+});
 wifiTest('trying the saved Wi-Fi again asks once and installs nothing',async({againWifi})=>{
   const h=hub({file:SOURCE,status:{name:NAME},moves:[ON]});assert.equal((await againWifi(h)).ok,true);assert.deepEqual(h.posts,['do=again']);assert.ok(!wrote(h));
   assert.equal((await againWifi(hub({file:SOURCE,status:{name:NAME},moves:[failed('not-found')]}))).problem,'not-found');

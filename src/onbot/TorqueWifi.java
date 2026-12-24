@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.net.DhcpInfo;
 import android.net.wifi.ScanResult;
 import android.net.wifi.SupplicantState;
 import android.net.wifi.WifiInfo;
@@ -39,6 +40,7 @@ import java.lang.reflect.Method;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
+import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.net.URLDecoder;
 import java.net.UnknownHostException;
@@ -66,7 +68,9 @@ import fi.iki.elonen.NanoHTTPD;
  *     system turns the robot's own hotspot on before this app starts, so that shows for a moment. A Driver Station that is connected
  *     by then, or an op mode that runs, keeps the robot there. When the Wi-Fi isn't there, or is gone for half a minute, the robot
  *     goes back to its own hotspot.
- *   - From there it looks for the saved Wi-Fi again by itself, while nobody is on the hotspot (see lookAgain).
+ *   - It keeps the address it first got there: when the router gives it another one later, it takes the old one back if that is free
+ *     (see hold). Only the router can promise an address, by reserving it.
+ *   - From its hotspot it looks for the saved Wi-Fi again by itself, while nobody is on the hotspot (see lookAgain).
  *   - It never leaves the hotspot while an op mode runs, nor a Wi-Fi that is gone while a Driver Station still runs one, and it
  *     moves nothing on the robot.
  *   - A robot that ends up with neither network is taken back to its hotspot, for as long as that takes (see watch).
@@ -91,7 +95,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
     // The tests point these elsewhere, or make them short.
     static File file = new File("/sdcard/FIRST/settings/torque/wifi.properties");
     static int startMs = 90000, stopMs = 6000, switchMs = 15000, lookMs = 12000, joinMs = 35000, addressMs = 15000, backMs = 25000,
-            againMs = 5000, lostMs = 30000, pauseMs = 250, soonMs = 60000, laterMs = 600000, goneMs = 10000;
+            againMs = 5000, lostMs = 30000, pauseMs = 250, soonMs = 60000, laterMs = 600000, goneMs = 10000, askMs = 3000;
     // The devices this hub has heard on its networks, as its system lists them.
     static File arp = new File("/proc/net/arp");
     // One for the app's whole life: the SDK calls attachWebServer again each time its activity binds its service.
@@ -119,6 +123,8 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
     // Tries at a start that never ended (the robot was switched off, or the app stopped, on the way), and the starts in a row at which
     // the saved Wi-Fi refused the robot.
     private int unfinished, refusals;
+    // The address the robot keeps on the Wi-Fi called name.
+    private String steady;
     // net: Android's number for the network the robot is joining or is on. away: seconds in a row with neither network.
     private int net = -1, away, ticks;
     // shut: the driving link is closed and waits for an address. touched: Torque has moved this robot's Wi-Fi since the app started.
@@ -174,6 +180,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         name = p.getProperty("name");
         trying = p.getProperty("trying");
         gaveUp = p.getProperty("gaveUp", "");
+        steady = p.getProperty("address");
         unfinished = number(p, "unfinished");
         refusals = number(p, "refused");
         Method m = null;
@@ -207,6 +214,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         }
         Properties p = new Properties();
         if (name != null) p.setProperty("name", name);
+        if (name != null && steady != null) p.setProperty("address", steady);
         if (trying != null) p.setProperty("trying", trying);
         p.setProperty("gaveUp", gaveUp);
         p.setProperty("unfinished", String.valueOf(unfinished));
@@ -356,6 +364,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
             // The try counts as ended only now: an app that stops while its driving link opens is not tried at every start for ever.
             unfinished = refusals = 0;
             gap = soonMs;
+            steady = address.getHostAddress();
             save();
             step("on");
             end("");
@@ -445,7 +454,19 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         }
         int id = password == null ? saved(wanted) : store(wanted, password);
         if (id < 0) return hotspot() ? "hotspot" : wifiManager.getConfiguredNetworks() == null ? "switch" : password == null ? "forgotten" : "store";
+        // The router is always asked first, so it knows the robot and nothing here outlives a change of router.
+        if (password == null && !fix(id, null, 0, null)) note("Android kept the fixed address");
         net = id;
+        String why = arrive(wanted, id);
+        if (why == null && password == null) why = hold(wanted, id);
+        if (why != null) return why;
+        // Android keeps a new network through a restart of the hub only once it is asked to.
+        if (!wifiManager.saveConfiguration() && password != null) return "store";
+        return null;
+    }
+
+    // Onto this network, up to an address there: null, or what stopped it.
+    private String arrive(String wanted, int id) {
         wifiManager.enableNetwork(id, true);
         wifiManager.reconnect();
         String why = associate(wanted, id);
@@ -454,10 +475,61 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         // Its address, and on the hub's own interface too: the driving link opens on it the moment the robot counts as joined.
         if (!until(addressMs, () -> has(addressOn(wanted)))) return hotspot() ? "hotspot" : "no-address";
         address = addressOn(wanted);
-        if (address == null) return "no-address";
-        // Android keeps a new network through a restart of the hub only once it is asked to.
-        if (!wifiManager.saveConfiguration() && password != null) return "store";
-        return null;
+        return address == null ? "no-address" : null;
+    }
+
+    // The router gave the robot another address than it had here: it takes the old one back, if that belongs to this network and nobody
+    // answers at it, and the router can be reached from it. Otherwise it keeps the new one. null, or why the robot is on neither.
+    private String hold(String wanted, int id) {
+        String now = address.getHostAddress(), old = steady;
+        DhcpInfo d = wifiManager.getDhcpInfo();
+        int bits = bits(address);
+        // Numbers only: anything else in the file would be looked up as a name.
+        if (old == null || old.equals(now) || !old.matches("\\d{1,3}(\\.\\d{1,3}){3}") || d == null || d.gateway == 0 || bits < 8 || bits > 30) return null;
+        InetAddress at, router = address(d.gateway);
+        try { at = InetAddress.getByName(old); } catch (UnknownHostException e) { return null; }
+        int rest = -1 >>> bits, host = number(at) & rest;
+        if (((number(at) ^ number(address)) & ~rest) != 0 || host == 0 || host == rest || at.equals(router)) { note("its address before is not of this network"); return null; }
+        if (answers(old)) { note("another device has its address"); return null; }
+        note("takes its address back");
+        if (fix(id, at, bits, d) && again(wanted, id) == null && at.equals(address) && answers(router.getHostAddress())) return null;
+        note("its address before does not work here");
+        // Not tried again at the next join.
+        steady = now;
+        fix(id, null, 0, null);
+        return again(wanted, id);
+    }
+
+    // Off this network and on it again, as Android takes a changed address only then.
+    private String again(String wanted, int id) {
+        final InetAddress old = address;
+        wifiManager.disconnect();
+        until(5000, () -> { WifiInfo i = wifiManager.getConnectionInfo(); return !has(old) && (i == null || i.getSupplicantState() != SupplicantState.COMPLETED); });
+        return arrive(wanted, id);
+    }
+
+    // Gives Android's saved network this fixed address, or (null) one from the router. Android 7 can do it; what does it is hidden from
+    // apps. The network's password stays: Android shows it as "*", and leaves it alone when it gets that back.
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private boolean fix(int id, InetAddress at, int bits, DhcpInfo d) {
+        try {
+            List<android.net.wifi.WifiConfiguration> all = wifiManager.getConfiguredNetworks();
+            if (all != null) for (android.net.wifi.WifiConfiguration c : all) if (c.networkId == id) {
+                if (at == null && !"STATIC".equals(String.valueOf(c.getClass().getMethod("getIpAssignment").invoke(c)))) return true;
+                Class kind = Class.forName("android.net.IpConfiguration$IpAssignment"), fixed = Class.forName("android.net.StaticIpConfiguration");
+                Object s = null;
+                if (at != null) {
+                    s = fixed.getConstructor().newInstance();
+                    fixed.getField("ipAddress").set(s, Class.forName("android.net.LinkAddress").getConstructor(InetAddress.class, int.class).newInstance(at, bits));
+                    fixed.getField("gateway").set(s, address(d.gateway));
+                    for (int dns : new int[]{d.dns1, d.dns2}) if (dns != 0) ((List) fixed.getField("dnsServers").get(s)).add(address(dns));
+                }
+                c.getClass().getMethod("setStaticIpConfiguration", fixed).invoke(c, s);
+                c.getClass().getMethod("setIpAssignment", kind).invoke(c, Enum.valueOf(kind, at == null ? "DHCP" : "STATIC"));
+                return wifiManager.updateNetwork(c) == id;
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) { note("error " + e); }
+        return false;
     }
 
     // The strongest access point with this name, from up to lookMs of scans. seen: the names around, strongest first.
@@ -704,6 +776,12 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         } catch (IOException | NumberFormatException e) { return null; }
     }
 
+    // Whether a device has this address on the robot's Wi-Fi. A list that can't be read says yes.
+    private boolean answers(String at) {
+        poke(at);
+        return until(askMs, () -> { List<String> all = heard(at); return all == null || all.contains(at); });
+    }
+
     // One byte to a port nobody listens on (9, discard), so the system has to find out who has this address.
     private static void poke(String at) {
         if (addresses != null) return;
@@ -749,9 +827,22 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
     private InetAddress addressOn(String wanted) {
         WifiInfo i = wifiManager.getConnectionInfo();
         if (i == null || wanted == null || i.getSupplicantState() != SupplicantState.COMPLETED || i.getNetworkId() != net || !quoted(wanted).equals(i.getSSID())) return null;
-        int a = i.getIpAddress();
-        if (a == 0) return null;
-        try { return InetAddress.getByAddress(new byte[]{(byte) a, (byte) (a >> 8), (byte) (a >> 16), (byte) (a >> 24)}); } catch (UnknownHostException e) { return null; }
+        return i.getIpAddress() == 0 ? null : address(i.getIpAddress());
+    }
+
+    // Android writes an address as a number with its first part lowest.
+    private static InetAddress address(int a) {
+        try { return InetAddress.getByAddress(new byte[]{(byte) a, (byte) (a >> 8), (byte) (a >> 16), (byte) (a >> 24)}); } catch (UnknownHostException e) { throw new IllegalStateException(e); }
+    }
+
+    // An address as a number with its first part highest, and how many of its bits name the network (Android 7 does not tell its apps
+    // through DhcpInfo; the interface does).
+    private static int number(InetAddress a) { int n = 0; for (byte b : a.getAddress()) n = n << 8 | b & 255; return n; }
+
+    private static int bits(InetAddress a) {
+        if (addresses != null) return 24;
+        try { for (InterfaceAddress i : NetworkInterface.getByInetAddress(a).getInterfaceAddresses()) if (a.equals(i.getAddress())) return i.getNetworkPrefixLength(); } catch (IOException | RuntimeException e) { /* not told */ }
+        return 0;
     }
 
     private static boolean hotspot() { return WifiUtil.isWifiApEnabled(); }

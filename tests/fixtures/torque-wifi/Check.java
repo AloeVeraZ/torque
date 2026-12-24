@@ -96,6 +96,7 @@ public class Check {
         TorqueWifi.startMs = TorqueWifi.switchMs = TorqueWifi.lookMs = TorqueWifi.joinMs = TorqueWifi.addressMs = TorqueWifi.backMs = TorqueWifi.lostMs = 30000;
         TorqueWifi.againMs = 200;
         TorqueWifi.pauseMs = 25;
+        try { set(TorqueWifi.class, null, "askMs", 200); } catch (NoSuchFieldException e) { /* an earlier helper */ } catch (Exception e) { throw new IllegalStateException(e); }
         hear(dir);
         stopMs(30000);
         String status = "";
@@ -424,6 +425,70 @@ public class Check {
                 is("it stays there until the next start", before, World.calls().size());
                 break;
             }
+            case "same-address":
+                hear("192.168.1.1 0x2", "192.168.1.60 0x2", "192.168.1.5 0x2");
+                joinHome();
+                is("the file's address", "192.168.1.50", file("address"));
+                World.lastOctet = 60;
+                ask("do=again");
+                settle();
+                on(HOME, "192.168.1.50");
+                is("the file's address after", "192.168.1.50", file("address"));
+                is("the address was fixed once", 1, count("fixed 192.168.1.50"));
+                break;
+            case "same-address-restart": {
+                hear("192.168.1.1 0x2");
+                joinHome();
+                World.lastOctet = 60;
+                for (int i = 0; i < 2; i++) { boot(); until("it joins", () -> field("state").equals("on")); on(HOME, "192.168.1.50"); }
+                is("the router was asked again after a fixed address", 1, count("from the router"));
+                World.lastOctet = 50;
+                boot();
+                until("it joins", () -> field("state").equals("on"));
+                on(HOME, "192.168.1.50");
+                is("nothing to fix when the router gives the same", 2, count("fixed 192.168.1.50"));
+                break;
+            }
+            case "same-address-taken":
+                hear("192.168.1.1 0x2", "192.168.1.50 0x2");
+                joinHome();
+                World.lastOctet = 60;
+                ask("do=again");
+                settle();
+                on(HOME, "192.168.1.60");
+                is("nothing was fixed", 0, count("fixed 192.168.1.50"));
+                is("the file's address", "192.168.1.60", file("address"));
+                break;
+            case "same-address-other-network":
+                savedHome();
+                before("name", HOME, "address", "10.0.0.7");
+                attach();
+                until("it joins", () -> field("state").equals("on"));
+                on(HOME, "192.168.1.50");
+                is("the file's address", "192.168.1.50", file("address"));
+                break;
+            case "same-address-fails":
+                TorqueWifi.addressMs = 400;
+                hear("192.168.1.1 0x2");
+                World.fixedNever = true;
+                joinHome();
+                World.lastOctet = 60;
+                ask("do=again");
+                settle();
+                on(HOME, "192.168.1.60");
+                is("the address was tried once", 1, count("fixed 192.168.1.50"));
+                ask("do=again");
+                settle();
+                on(HOME, "192.168.1.60");
+                is("and not again", 1, count("fixed 192.168.1.50"));
+                break;
+            case "same-address-rubbish":
+                savedHome();
+                before("name", HOME, "address", "example.com");
+                attach();
+                until("it joins", () -> field("state").equals("on"));
+                on(HOME, "192.168.1.50");
+                break;
             case "look-again":
                 fallBack(1500);
                 until("it looks and does not find it", () -> field("problem").equals("not-found"));

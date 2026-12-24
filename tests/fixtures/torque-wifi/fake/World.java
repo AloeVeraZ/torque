@@ -63,6 +63,8 @@ import java.util.function.Consumer;
  *      Stopping takes a while (about 0.55 s there): the hotspot is off at once for isWifiApEnabled() (state 10) and only later stopped
  *      (11; 12 starting, 13 on), which the sticky broadcast WIFI_AP_STATE_CHANGED says (noApNotice: it never does). A setWifiEnabled(true)
  *      in between answers true and is dropped.
+ *   Q. A network can be given a fixed address (updateNetwork, which leaves a password shown as "*" alone). The hub takes it when it next
+ *      joins. fixedNever: it then never gets an address.
  * The supplicant takes one step each time it is asked, not by the clock, so a busy computer never skips a state.
  * What a scenario can slow or break: ownAfter (the hotspot's address comes that long after the hotspot), interfaceAfter (the Wi-Fi's
  * address reaches the interfaces that long after they are first asked), slowOff (client Wi-Fi takes that long to go off), shown (the
@@ -77,6 +79,7 @@ public class World {
         public Net(String name, String key, String flags, int level) { this.name = name; this.key = key; this.flags = flags; this.level = level; }
     }
 
+    public static volatile boolean fixedNever;
     static final long DELAY = 30, SCAN = 20000;
     static final String OWN = "192.168.43.1", LOOPBACK = "127.0.0.1";
     // wanted: what Android remembers of client Wi-Fi. comesBack: the hotspot was asked for while client Wi-Fi was on.
@@ -375,8 +378,24 @@ public class World {
         n.networkId = c.networkId;
         n.preSharedKey = key;
         n.allowedKeyManagement.or(c.allowedKeyManagement);
+        n.setIpAssignment(c.getIpAssignment());
+        n.setStaticIpConfiguration(c.fixed);
         return n;
     }
+
+    public static synchronized int updateNetwork(WifiConfiguration c) {
+        WifiConfiguration mine = config(c.networkId);
+        if (!on() || mine == null || others.contains(c.networkId)) return -1;
+        did(c.fixed == null ? "from the router" : "fixed " + c.fixed.ipAddress.getAddress().getHostAddress());
+        if (!"*".equals(c.preSharedKey)) mine.preSharedKey = c.preSharedKey;
+        mine.setIpAssignment(c.getIpAssignment());
+        mine.setStaticIpConfiguration(c.fixed);
+        return c.networkId;
+    }
+
+    static int number(String a) { byte[] b = address(a).getAddress(); return b[0] & 255 | (b[1] & 255) << 8 | (b[2] & 255) << 16 | (b[3] & 255) << 24; }
+
+    public static synchronized android.net.DhcpInfo dhcp() { android.net.DhcpInfo d = new android.net.DhcpInfo(); d.ipAddress = ip; d.gateway = d.dns1 = number("192.168.1.1"); return d; }
 
     public static synchronized List<WifiConfiguration> configured() {
         if (!on()) return null;
@@ -494,7 +513,7 @@ public class World {
             } else if (n == null) { state = SupplicantState.SCANNING; ip = 0; }
             else if (renewing) renewing = false;
             else if (state != SupplicantState.COMPLETED && state != holdAt) step(c, n);
-            if (state == SupplicantState.COMPLETED && !noAddress && (ipIn == 0 || --ipIn == 0)) ip = 192 | 168 << 8 | 1 << 16 | lastOctet << 24;
+            if (state == SupplicantState.COMPLETED && !noAddress && !(fixedNever && c.fixed != null) && (ipIn == 0 || --ipIn == 0)) ip = c.fixed != null ? number(c.fixed.ipAddress.getAddress().getHostAddress()) : 192 | 168 << 8 | 1 << 16 | lastOctet << 24;
             if (state == hotspotWhen) { hotspotWhen = null; turnOnHotspot(); }
         }
         boolean known = state.ordinal() >= SupplicantState.ASSOCIATING.ordinal() && state.ordinal() <= SupplicantState.COMPLETED.ordinal();
