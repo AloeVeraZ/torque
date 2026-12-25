@@ -1,4 +1,4 @@
-/* Local DSIM/CAD field view with the app's own controls. Field frame: inches, bottom-left
+/* The field in 3D with the app's own controls. Field frame: inches, bottom-left
    origin, +X right, +Y up (z up). Empty and DECODE fields use planar physics even in 3D. */
 window.DeckSim3D={create(host,options){
   'use strict';

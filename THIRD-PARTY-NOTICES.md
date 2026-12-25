@@ -14,7 +14,7 @@ and `app/licenses/`, and Electron's runtime notices are in `runtime/LICENSE` and
 
 | Component | Author | License | Used for |
 | --- | --- | --- | --- |
-| [DSIM](https://github.com/genius0412/dsim) (DECODE 2D Simulator), commit `0df84143` | Dohun Kim ([@genius0412](https://github.com/genius0412)) | PolyForm Noncommercial 1.0.0 (source-available, **noncommercial use only**) | Field physics, field drawings and the BIOBUZZ field model |
+| [DSIM](https://github.com/genius0412/dsim) (DECODE 2D Simulator), commit `0df84143` | Dohun Kim ([@genius0412](https://github.com/genius0412)) | PolyForm Noncommercial 1.0.0 (source-available, **noncommercial use only**) | Field physics |
 | [Pedro Pathing](https://github.com/Pedro-Pathing/PedroPathing) 3.0.2, commit `cf4be314` | Pedro Pathing team | BSD 3-Clause | Historical drivetrain adapter math; no follower library is shipped or used |
 | [Rapier](https://rapier.rs) 2D 0.19.3 and 3D deterministic 0.20.0 | Dimforge | Apache License 2.0 | Rigid-body physics inside DSIM |
 | [three.js](https://threejs.org) 0.186.0 | three.js authors | MIT | 3D field view |
@@ -79,16 +79,13 @@ The MotionModule picture on Drive is a cropped render from the project’s [cad/
 
 ## What is not included
 
-The official DECODE field CAD and the NYC FIRST A301 Swechanum chassis model are not shipped.
-Desktop releases also leave out the BIOBUZZ field mesh; without it the simulator draws the field
-from DSIM's own code-built layout and the real physics outlines. You can still import your own STEP
+The NYC FIRST A301 Swechanum chassis model is not shipped. You can still import your own STEP
 robot model, which stays on your computer.
 
-The Torque website ships the BIOBUZZ field and scoring-element meshes (`vendor/models/biobuzz/`), at
-the owner's decision. They are DSIM's meshes, derived from FIRST's official BIOBUZZ field STEP
-(v26-27.2, 2026-09-15); source, hashes and terms are in `ui/assets/fields/NOTICES.md`
-(`vendor/licenses/FIELD-CAD-NOTICES.md` on the website). The field design and CAD are FIRST's work;
-Torque asserts no licence or redistribution permission for them.
+No field CAD, mesh or drawing from anybody else is included, in any release. The BIOBUZZ and DECODE
+fields and their game pieces, in 2D and 3D, are Torque's own: drawn in code from the dimensions in
+FIRST's Competition Manuals and field guides (`ui/assets/fields/NOTICES.md`,
+`vendor/licenses/FIELD-CAD-NOTICES.md` on the website). The field designs are FIRST's work.
 
 One CAD model is shipped, at the owner's decision: the Starter Mecanum, a simplified visual model
 prepared from goBILDA's Strafer chassis kit CAD (with goBILDA's 96 mm and 140 mm mecanum wheels,

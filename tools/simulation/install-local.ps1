@@ -47,7 +47,7 @@ The offline simulator bundles third-party code and assets. Licenses and notices:
   sim-runtime/driver/   Deck controller and Gson notice (Apache-2.0)
   sim-runtime/java/legal/  Eclipse Temurin OpenJDK 21 notices (GPLv2 with Classpath Exception)
   ui/assets/robots/NOTICES.md  goBILDA Strafer and NYC FIRST A301 Swechanum CAD sources and local preparation
-  ui/assets/fields/NOTICES.md  DSIM BIOBUZZ and official FIRST DECODE field CAD; local noncommercial use
+  ui/assets/fields/NOTICES.md  Torque's own field drawings, and their sources
 '@
 
 # Verify the copy byte for byte against the tested checkout.
