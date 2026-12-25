@@ -9,6 +9,8 @@ class KeybindStore{
   constructor({file=null,storage=null}={}){this.file=file;this.storage=storage;this.profiles=new Map();this.active={1:K.DEFAULT_NAME,2:K.DEFAULT_NAME};}
   load(){
     if(!this.file&&!this.storage)return this;let data;try{data=this.storage?this.storage.read():JSON.parse(require('node:fs').readFileSync(this.file,'utf8'));}catch{return this;}
+    // A second load is a true reread: a profile deleted since the first one goes.
+    if(!data)return this;this.profiles.clear();this.active={1:K.DEFAULT_NAME,2:K.DEFAULT_NAME};
     for(const [name,keys] of Object.entries(data?.profiles||{}).slice(0,MAX_PROFILES)){
       try{const checked=K.readFile(JSON.stringify(K.fileOf(name,keys)));this.profiles.set(checked.name,checked.keys);}catch{}
     }

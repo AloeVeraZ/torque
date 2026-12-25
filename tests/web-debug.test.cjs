@@ -141,6 +141,14 @@ debugTest('a hidden tab ends the session, since its heartbeat would come late',a
     globalThis.document.hidden=true;listeners.visibilitychange();assert.equal(t.sessions[0].stopped,'stopped');
   }finally{delete globalThis.document;}
 });
+debugTest('a tab hidden while Torque Debug is still connecting does not start it',async()=>{
+  const listeners={};globalThis.document={hidden:false,addEventListener:(type,fn)=>{listeners[type]=fn;}};
+  try{
+    const t=await setup(),{m}=t;const starting=m.run('debug-start',{session:'a'});
+    globalThis.document.hidden=true;listeners.visibilitychange();
+    await assert.rejects(starting,/Torque left this page before the robot started\./);assert.equal(t.sessions.length,0);assert.ok(!m.active());
+  }finally{delete globalThis.document;}
+});
 debugTest('a calibration that is running keeps its session in a hidden tab and on every page, and nothing takes the robot from it',async()=>{
   const listeners={};globalThis.document={hidden:true,addEventListener:(type,fn)=>{listeners[type]=fn;}};
   try{

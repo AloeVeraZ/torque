@@ -304,7 +304,7 @@ function renderPinout(unsaved){
   actions(button('Save PNG','ok primary',()=>void savePinout('png')),button('Save SVG','cfg-btn secondary',()=>void savePinout('svg')));
   const notes=[];if(unsaved)notes.push(el('p','pin-note notice','This shows your changes before they are saved to the robot.'));
   for(const w of s.warnings)notes.push(el('p','pin-note notice bad',w));
-  if(p.missing.length&&ctx.host.devicePhoto){const n=p.missing.filter(t=>A.photoOf(t)).length;if(n)notes.push(el('p','pin-note notice',`${n} product photo${n===1?' is':'s are'} not on this computer yet, so ${n===1?'its':'their'} drawing${n===1?' is':'s are'} shown. Torque downloads them the next time this computer is online.`));}
+  if(p.missing.length&&ctx.host.devicePhotos){const n=p.missing.filter(t=>A.photoOf(t)).length;if(n)notes.push(el('p','pin-note notice',`${n} product photo${n===1?' is':'s are'} not on this computer yet, so ${n===1?'its':'their'} drawing${n===1?' is':'s are'} shown. Torque downloads them the next time this computer is online.`));}
   const img=el('img','pin-sheet');img.src=p.url;img.alt=`Wiring diagram of ${p.name}: ${s.rows.length} connections`;
   const view=el('div','pin-view');view.tabIndex=0;view.setAttribute('aria-label','Wiring diagram. Scroll to move around.');view.append(img);
   const label=el('span','pin-zoom-label');

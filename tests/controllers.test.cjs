@@ -47,3 +47,8 @@ test('disconnect releases the user; built-in reconnect on a different index retu
 test('a different controller reusing a gamepad index cannot inherit a manual assignment',()=>{
  const a=new Assignments();a.assign(1,pad('Xbox A',0));const change=a.sync([pad('Xbox B',0)],{});assert.deepEqual(change.disconnected,[1]);assert.equal(change.automatic.id,'Xbox B');assert.equal(a.identities[1],'Xbox B');
 });
+test('a second controller switched on while one drives never takes Controller 1 from it on an ordinary computer',()=>{
+ const a=new Assignments(),desktop=identifyHardware({platform:'darwin'}),first=pad('Xbox A',0),second=pad('Xbox B',1);
+ a.sync([second],desktop);assert.equal(a.users[1],1);
+ assert.equal(a.sync([first,second],desktop).automatic,null);assert.equal(a.users[1],1);
+});

@@ -62,3 +62,17 @@ test('a silent guest times out with no additional requests',async t=>{
   await new Promise(resolve=>setTimeout(resolve,80));
   assert.equal(stops(),1);assert.equal(sim.opState,'stopped');
 });
+
+// The guest's page (web/remote/drive.js) with a fake page and host: what it sends for a pad.
+test('the drive page takes a pad with no Guide button, and still sends 17 buttons',async()=>{
+  const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path'),elements={},sent=[];let tickets=0;
+  const element=id=>elements[id]??={textContent:'',disabled:false,hidden:false};
+  const pad={index:0,id:'16 button pad',connected:true,mapping:'standard',axes:[0,0,0,0],buttons:Array.from({length:16},()=>({value:0}))};
+  const context={AbortController,AbortSignal,setTimeout,clearTimeout,performance,location:{assign(){}},
+    document:{hidden:false,hasFocus:()=>true,getElementById:element,addEventListener(){}},window:{addEventListener(){}},navigator:{getGamepads:()=>[pad]},
+    fetch:async(_,o)=>{const body=JSON.parse(o.body);sent.push(body);return {status:200,json:async()=>({ticket:'t'+ ++tickets,connected:true,ready:true,phase:'stopped',mode:'TeleOp',telemetry:[]})};}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/remote/drive.js'),'utf8'),context);
+  element('drive-connect').onclick();await new Promise(r=>setTimeout(r,120));
+  const input=sent.find(b=>b.pads),status=element('drive-status').textContent;element('drive-stop').onclick();
+  assert.equal(status,'Confirm the area is clear before pressing INIT.');assert.equal(input.pads[0].buttons.length,17);assert.equal(input.pads[0].buttons[16],0);
+});

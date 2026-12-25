@@ -184,7 +184,7 @@ test('What would be lost with the frame is asked of it, and a restart still owed
 
 test('Cmd lets go of the keys held in the Driver Station',()=>{
   let releases=0;const heard={},listen=(t,fn)=>{(heard[t]||=[]).push(fn);};
-  const c=vm.createContext({structuredClone,navigator:{},performance,setTimeout,Event,HTMLElement:class{},document:{readyState:'complete',addEventListener:listen}});c.window=c;c.addEventListener=listen;
+  const c=vm.createContext({structuredClone,navigator:{},performance,setTimeout,Event,HTMLElement:class{},document:{getElementById:()=>null,readyState:'complete',addEventListener:listen}});c.window=c;c.addEventListener=listen;
   c.parent={TorqueStation:{connect:()=>({controllerInput:()=>({count:1,slots:[null,null],pads:[null,null],keyboardKeys:['KeyW'],at:Date.now()}),onControllerInput(){},controllerKey(){},controllerRelease:()=>releases++,onPacket(){}})}};
   vm.runInContext(fs.readFileSync(path.join(root,'web/station-host.js'),'utf8'),c);
   const key=(type,k,code)=>{for(const fn of heard[type])fn({key:k,code,metaKey:k==='Meta',composedPath:()=>[],preventDefault(){},stopImmediatePropagation(){}});};
@@ -319,12 +319,12 @@ test('With Settings → Controllers (env.pads), Drive\'s gamepad buttons assign 
 });
 
 // web/station-host.js's gamepads in a fake frame: can MOVE THE ROBOT, so a doubt is no gamepads.
-function padFrame(api){
+function padFrame(api,byId=()=>null){
   const code=fs.readFileSync(path.join(root,'web/station-host.js'),'utf8'),on={},docOn={};
   const ctx=vm.createContext({setTimeout,performance:{now:()=>0}});ctx.window=ctx;
   vm.runInContext('globalThis.structuredClone=v=>JSON.parse(JSON.stringify(v));class HTMLElement{matches(){return false;}}class HTMLInputElement extends HTMLElement{}globalThis.HTMLElement=HTMLElement;globalThis.HTMLInputElement=HTMLInputElement;globalThis.Event=class{constructor(t){this.type=t;}}',ctx);
   const browserPads=()=>['browser pad'];
-  Object.assign(ctx,{parent:{TorqueStation:{connect:()=>api}},navigator:{getGamepads:browserPads},document:{readyState:'complete',addEventListener:(t,fn)=>{docOn[t]=fn;}},
+  Object.assign(ctx,{parent:{TorqueStation:{connect:()=>api}},navigator:{getGamepads:browserPads},document:{getElementById:byId,readyState:'complete',addEventListener:(t,fn)=>{docOn[t]=fn;}},
     addEventListener:(t,fn)=>{(on[t]||(on[t]=[])).push(fn);},dispatchEvent(){}});
   vm.runInContext(code,ctx);
   const key=(type,code,target={})=>{let prevented=false;for(const fn of on[type]||[])fn({code,key:'',ctrlKey:false,metaKey:false,altKey:false,isComposing:false,repeat:false,composedPath:()=>[target],preventDefault(){prevented=true;},stopImmediatePropagation(){}});return prevented;};
@@ -353,4 +353,41 @@ test('station-host.js leaves the browser\'s gamepads alone without controllerInp
   const keys=[],late=padFrame({controllerInput:()=>({at:Date.now(),keyboardKeys:['KeyW']}),onControllerInput:()=>{throw Error('late');},controllerKey:e=>keys.push(e)});
   assert.equal(late.ctx.navigator.getGamepads,late.browserPads,'a throw after getGamepads was replaced puts the browser\'s back');assert.equal(late.ctx.__deckControllerInput,undefined);
   assert.equal(late.key('keydown','KeyW'),false);assert.equal(keys.length,0,'and its key listeners do nothing');
+});
+
+// The game Drive shows with no robot on the line (ui/ftc/ds.js #waiting-game) hears the keys the keyboard controller otherwise takes.
+test('station-host.js leaves the keys to the waiting game while it shows, and still passes on a key coming up',()=>{
+  const keys=[],box={hidden:false};
+  const f=padFrame({controllerInput:()=>({count:1,slots:[null,null],pads:[null,null],keyboardKeys:['Space','KeyW'],at:Date.now()}),onControllerInput(){},controllerKey:e=>keys.push([e.type,e.code]),controllerRelease(){}},
+    id=>id==='waiting-game'?box:null);
+  assert.equal(f.key('keydown','Space'),false,'the game gets it');assert.deepEqual(keys,[]);
+  assert.equal(f.key('keyup','Space'),false);assert.deepEqual(keys,[['keyup','Space']]);
+  box.hidden=true;assert.equal(f.key('keydown','Space'),true,'the robot is back: the key is the controller\'s again');assert.deepEqual(keys.at(-1),['keydown','Space']);
+});
+
+test('Closing a full screen station stops the op mode at once, not after the browser has left full screen',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),c=carrier();
+  await s.open(c,{name:'R',url:'http://10.0.0.5/',kind:'ftc'});w.mounted[0].onload();w.doc.fullscreenElement=w.mounted[0];
+  let left;w.doc.exitFullscreen=()=>new Promise(r=>{left=r;});
+  const closing=s.close();assert.ok(w.log.includes('shutdown'),'in the same turn');
+  await tick(150);assert.equal(c.links[0].closed,1,'the link does not wait for the screen');left();await closing;
+});
+
+test('Two connections asked for while the old station closes leave one station, the one asked for last',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env),x=carrier(),u=carrier(),b=carrier();
+  const open=(c,name)=>s.open(c,{name,url:'http://10.0.0.5/',kind:'ftc'});
+  await open(x,'X');x.links[0].close=async()=>{await tick(300);};
+  const first=open(u,'U');await tick(150);const second=open(b,'B');
+  assert.deepEqual([await first,await second],[{opened:false},{opened:true,kind:'ftc'}]);
+  assert.equal(w.mounted.filter(f=>!f.gone).length,1);assert.equal(s.state().title,'B');assert.equal(u.links.length,0);
+  await s.close();assert.equal(w.mounted.filter(f=>!f.gone).length,0);
+});
+
+test('Renaming the robot with browser storage full still says the robot took the name, and why the list could not keep it',async()=>{
+  const w=world(),{station}=await load(),said=[],saved={id:'r1',name:'R',ssid:'1111-A-RC',url:'http://10.0.0.5/',kind:'ftc'};w.win.toast=t=>said.push(t);
+  const s=station({...w.env,robots:{list:()=>[saved],find:()=>saved,upsert:r=>{if(r.ssid!=='1111-A-RC')throw Error('There is no room to save this robot.');return saved;}}});
+  const c=carrier();c.info={deviceName:'1111-A-RC',isREVControlHub:true};
+  await s.open(c,saved);const api=w.win.TorqueStation.connect(w.frameWindow),names=[];api.onRobotName(n=>names.push(n));
+  assert.deepEqual(await api.rcNetwork({name:'2222-B-RC'}),{name:'2222-B-RC',renamed:true,newPassword:false});
+  assert.deepEqual(said,['There is no room to save this robot.']);assert.equal(names.at(-1),'2222-B-RC');await s.close();
 });

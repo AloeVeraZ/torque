@@ -4,12 +4,13 @@ const signatures={steamdeck:/steam\s*deck|28de[\s\S]*1205/i,ally:/rog\s*(?:xbox\
 // USB vendor IDs of controller makers (Valve is omitted: 28de is also Steam's virtual pad).
 const vendors={'045e':['Microsoft Xbox','xbox'],'054c':['Sony PlayStation','playstation'],'057e':['Nintendo','nintendo'],'046d':['Logitech'],'2dc8':['8BitDo'],'0f0d':['HORI'],'0e6f':['PDP'],'24c6':['PowerA'],'20d6':['PowerA'],'1532':['Razer'],'0738':['Mad Catz'],'1038':['SteelSeries'],'3537':['GameSir'],'05ac':['Apple'],'0b05':['ASUS'],'17ef':['Lenovo'],'146b':['Nacon'],'3285':['Nacon'],'10f5':['Turtle Beach'],'2e24':['Hyperkin'],'044f':['Thrustmaster'],'06a3':['Saitek'],'2c22':['Qanba'],'11c0':['Betop'],'2563':['ShanWan'],'0079':['DragonRise'],'1949':['Amazon Luna'],'18d1':['Google Stadia'],'2f24':['GameSir'],'1bad':['Harmonix'],'12bd':['Gembird'],'0583':['Padix'],'1a34':['ACRUX'],'2833':['Meta'],'0955':['NVIDIA SHIELD'],'0c12':['Zeroplus'],'1689':['Razer'],'15e4':['Numark'],'3767':['Fanatec']};
 function connected(pads){return Array.from(pads||[]).filter(p=>p?.connected).sort((a,b)=>a.index-b.index);}
-function defaultPad(pads,hardware){
+function builtinPad(pads,hardware){
   const all=connected(pads).filter(p=>p.mapping==='standard'),signature=signatures[hardware.controllerFamily||(hardware.steamDeck?'steamdeck':'')];
   // Steam Input and handheld drivers can expose the internal controls as an
   // ordinary Xbox controller. In that case use the OS's first standard gamepad.
-  return (signature&&all.find(p=>signature.test(p.id)))||all.find(p=>/built[ -]?in|integrated|internal|handheld/i.test(p.id))||all.find(p=>p.mapping==='standard')||null;
+  return (signature&&all.find(p=>signature.test(p.id)))||all.find(p=>/built[ -]?in|integrated|internal|handheld/i.test(p.id))||null;
 }
+function defaultPad(pads,hardware){return builtinPad(pads,hardware)||connected(pads).find(p=>p.mapping==='standard')||null;}
 function orderedPads(pads,hardware){const all=connected(pads),builtin=defaultPad(all,hardware);return builtin?[builtin,...all.filter(p=>p.index!==builtin.index)]:all;}
 // A Gamepad ID is a driver description, not proof of the physical model. Keep
 // it intact for routing; this presentation layer uses conservative model names.
@@ -58,7 +59,8 @@ class Assignments{
   sync(pads,hardware){
     const all=connected(pads),disconnected=[];
     for(const user of [1,2])if(this.users[user]!==null&&!all.some(p=>p.index===this.users[user]&&p.id===this.identities[user])){this.users[user]=null;this.identities[user]=null;disconnected.push(user);}
-    const candidate=this.users[1]===null||this.automaticUser1?defaultPad(all.filter(p=>p.index!==this.users[2]),hardware):null;
+    // Only built-in controls that show up late take over from the pad already driving: another one switched on never does.
+    const free=all.filter(p=>p.index!==this.users[2]),candidate=this.users[1]===null?defaultPad(free,hardware):this.automaticUser1?builtinPad(free,hardware):null;
     // Manual assignments win, including moving the internal controller to User 2.
     const automatic=candidate&&candidate.index!==this.users[1]?candidate:null;
     if(automatic)this.assign(1,automatic,{automatic:true});

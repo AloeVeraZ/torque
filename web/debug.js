@@ -61,6 +61,8 @@ export function debugActions({own,over,hold,kept=()=>false,page,emit,progress,re
     try{return await over(hostOf(data),data,async c=>{
       // The page may have changed while the link came up, and Torque Debug only runs while Setup, Calibrate or Simulate shows.
       if(!DEBUG_PAGES.has(page()))throw Error('The session changed before Torque Debug could start.');
+      // Hidden while the link came up, when there was no session to end yet (the listener below).
+      if(globalThis.document?.hidden&&!kept())throw Error(LEFT);
       // Another start got there while this one waited: one link only, so every stop reaches it.
       if(robotDebug)throw Error(BUSY);
       const session=data?.session??null,report=event=>emit({...event,session});

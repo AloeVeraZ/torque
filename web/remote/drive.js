@@ -44,8 +44,9 @@
       text('pad'+(i+1),p?p.id||'Connected':'Not connected');
       if(!p)return null;
       const axes=Array.from(p.axes).slice(0,4);
-      const buttons=Array.from(p.buttons).slice(0,17).map(b=>b.value);
-      if(axes.length!==4||buttons.length!==17||
+      // The host takes 17: a pad with no Guide button reports 16.
+      const buttons=Array.from({length:17},(_,i)=>p.buttons[i]?p.buttons[i].value:0);
+      if(axes.length!==4||
          axes.some(n=>!Number.isFinite(n)||Math.abs(n)>1)||
          buttons.some(n=>!Number.isFinite(n)||n<0||n>1))throw Error('Invalid gamepad input. Session ended.');
       return {axes,buttons};

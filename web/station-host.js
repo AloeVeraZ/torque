@@ -24,7 +24,8 @@
 // so the Driver Station's User 1 and User 2 are the ones Settings → Controllers picked. Keep the two alike. Only on the website:
 // (a) a swallowed controller key also goes to api.controllerKey, as the page around the frame never sees keys pressed in it, and blur
 // and visibilitychange let go of every key; (b) a config over 500 ms old means that page stopped polling, so there are no gamepads;
-// (c) if anything here throws, navigator.getGamepads stays the browser's own and Drive works as before; (d) Cmd lets go of every key.
+// (c) if anything here throws, navigator.getGamepads stays the browser's own and Drive works as before; (d) Cmd lets go of every key;
+// (e) while the waiting game shows, no key is swallowed.
 function pads(api,own){
   const rest={count:1,slots:[null,null],pads:[null,null],paused:true,keyboardKeys:[]};
   const fresh=()=>{try{const next=own(api.controllerInput());if(next&&typeof next==='object')config=next;}catch{}return config;};
@@ -60,6 +61,8 @@ function pads(api,own){
       const pass=()=>{try{api.controllerKey({type,code,key:event.key,ctrl:event.ctrlKey,meta:event.metaKey,alt:event.altKey,repeat:event.repeat});}catch{}};
       // A key coming up can only let go, so it is passed on even where it is not swallowed.
       if(type==='keyup')pass();
+      // With no robot on the line the waiting game is up (ui/ftc/ds.js), and the keys are the page's: Space plays.
+      if(document.getElementById('waiting-game')?.hidden===false)return;
       if(event.ctrlKey||event.metaKey||event.altKey||event.isComposing)return;
       if(event.composedPath().some(editable))return;
       event.preventDefault();event.stopImmediatePropagation();if(type==='keydown')pass();

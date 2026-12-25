@@ -151,8 +151,9 @@ function create(container,options){
     cv.width=buf.width=scan.width=cw;cv.height=buf.height=scan.height=ch;cv.style.height=h+'px';
     LO=Math.max(2,Math.round(cw/320));lo.width=Math.ceil(cw/LO);lo.height=Math.ceil(ch/LO);
     // Whole device pixels per sprite pixel keep the art crisp; the world is about 80 units tall.
-    P=Math.max(1,Math.floor(ch/80));WW=cw/P;WH=ch/P;GY=Math.floor(WH-Math.max(7,WH*0.1));RX=Math.round(clamp(WW*0.08,10,40));
-    if(onGround)rb=GY;
+    const oldGY=GY;P=Math.max(1,Math.floor(ch/80));WW=cw/P;WH=ch/P;GY=Math.floor(WH-Math.max(7,WH*0.1));RX=Math.round(clamp(WW*0.08,10,40));
+    // What stands on the floor, or hangs a height above it, moves with the floor.
+    rb=onGround?GY:rb+GY-oldGY;obs.forEach(o=>{o.y+=GY-oldGY;for(let k=0;k<3;k++)o.oy[k]+=GY-oldGY;});
     debris.forEach(p=>{p.x=rnd(0,WW);p.y=rnd(2,6)|0;p.w=Math.random()<0.3?2:1;});
     smoke.forEach(p=>{p.x=rnd(0,WW);p.y=rnd(0,GY);p.s=rnd(10,20);p.vy=rnd(4,9);});
     wires.forEach(c=>{c.x=rnd(0,WW);c.len=rnd(8,Math.max(10,GY*0.35));});
@@ -268,7 +269,7 @@ function create(container,options){
   }
   function gameOver(){
     phase='over';overT=0;shake=6;sfx.crash();burst(16,RX+9,rb-8,70,100,false,0,SPARK);
-    const s=Math.floor(score);if(s>best){best=s;save(BEST_KEY,best);}
+    const s=Math.floor(score);best=Math.max(best,Math.floor(+load(BEST_KEY)||0));if(s>best){best=s;save(BEST_KEY,best);}scoreShown=-1;
   }
   function catchVirus(o){
     o.on=false;hadVirus=true;sfx.virus();sfx.whoosh();burst(16,o.x+4,o.y+4,60,80,false,0,GOO);addScore(25);
@@ -767,11 +768,17 @@ function create(container,options){
 
   // ---- Input -------------------------------------------------------------------------------------
   const visible=()=>shown&&!destroyed&&root.isConnected&&cv.offsetParent!==null&&cssW>0;
+  const took=new Set();
   function onKey(e){
-    if(!visible()||e.ctrlKey||e.metaKey||e.altKey)return;
-    const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName||'')))return;
-    if(document.querySelector('dialog[open]'))return;
-    const down=e.type==='keydown',fly=phase==='play'&&!paused&&flying();let used=true;
+    const down=e.type==='keydown';
+    // macOS sends no key-up for a key let go while Cmd is down.
+    if(down&&e.key==='Meta')clearHeld();
+    // A key let go is always heard, or it would stay held. A key pressed for a menu or a focused button is not the game's, except Space
+    // where the Driver Station has already taken it from its own INIT button (ui/ftc/ds.js).
+    if(!visible()||down&&(e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented&&e.code!=='Space'))return;
+    const t=e.target;if(down&&t&&(t.isContentEditable||/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName||'')||!e.defaultPrevented&&(phase!=='play'||paused)&&t.closest?.('button,a,summary')?.matches(':focus-visible')))return;
+    if(down&&document.querySelector('dialog[open]'))return;
+    const fly=phase==='play'&&!paused&&flying();let used=true;
     switch(e.code){
       case 'Space':held.jump=down;if(down&&!e.repeat)action();break;
       case 'ArrowUp':case 'KeyW':held.jump=held.up=down;if(down&&!e.repeat)action();break;
@@ -782,7 +789,8 @@ function create(container,options){
       case 'KeyP':if(down&&!e.repeat&&phase==='play'){if(paused)unpause();else pauseGame();}break;
       default:used=false;
     }
-    if(used)e.preventDefault();
+    if(!used)return;
+    if(down){took.add(e.code);e.preventDefault();}else if(took.delete(e.code))e.preventDefault();
   }
   function action(){
     unlockAudio();
@@ -791,7 +799,7 @@ function create(container,options){
     else if(phase==='play')jumpPress();
   }
   function onPointerDown(e){
-    if(e.button!==undefined&&e.button!==0)return;e.preventDefault();
+    if(e.button!==undefined&&e.button!==0)return;e.preventDefault();document.activeElement?.blur(); // a button used before does not keep Space
     try{cv.setPointerCapture(e.pointerId);}catch{}
     pointerAim(e);held.ptr=true;
     if(phase==='play'&&!paused&&flying()){unlockAudio();return;}

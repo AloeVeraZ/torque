@@ -3,7 +3,7 @@ const test=require('node:test'), assert=require('node:assert/strict'), vm=requir
 const available=fs.existsSync(require('node:path').resolve(__dirname,'../.cache/simulation-deps/node_modules/esbuild'));
 const browserTest=(name,fn)=>test(name,{skip:available?false:'Build simulation dependencies first.'},fn);
 
-function browser(featurePolicy,robot,preview){
+function browser(featurePolicy,robot,preview,storage){
   const {SimEngine}=require('../src/sim-engine.cjs');
   const sim=new SimEngine({local:{},now:()=>0});
   sim.practice={phase:'teleop',neutralRequired:true};
@@ -21,14 +21,14 @@ function browser(featurePolicy,robot,preview){
   }).outputFiles[0].text;
   const navigator={getGamepads:()=>[pad]};
   const {controllers}=vm.runInNewContext(code+';api',{window,document,navigator,requestAnimationFrame:fn=>{tick=fn;}});
-  const api=controllers({read:(_,fallback)=>fallback,write(){},practice:()=>!robot&&!preview,robot,preview});
+  const api=controllers({read:(_,fallback)=>fallback,write(){},...storage,practice:()=>!robot&&!preview,robot,preview});
   function poll(){tick(time+=40);}
   function key(code,type='keydown',extra={}){
     let prevented=false;
     events[type]({target:{closest:()=>modal},code,key:code,repeat:false,preventDefault:()=>{prevented=true;},...extra});
     poll();return prevented;
   }
-  return {sim,pad,api,poll,key,navigator,document,drive:playing=>notify({type:'frame',playing,practice:sim.practice}),
+  return {sim,pad,api,poll,key,navigator,document,window,drive:playing=>notify({type:'frame',playing,practice:sim.practice}),
     focus(v){focus=v;if(!v)events.blur();poll();},
     dialog(v){modal=v;if(v)events.focusin();else events.close();poll();},
     edit(v){editing=v;events.focusin();poll();}};
@@ -162,4 +162,38 @@ browserTest('at a switch of connection (web/unplug.js), what is held does nothin
   station.block();assert.equal(station.input().pads[0].axes[1],0,'at once, before the next poll');
   poll();assert.equal(station.input().pads[0].axes[1],0,'still held');
   pad.axes[1]=0;poll();pad.axes[1]=-1;poll();assert.equal(station.input().pads[0].axes[1],-1);
+});
+
+// One browser storage for two Torque tabs, as web/runtime.js reads and writes it.
+const storage=(data={})=>({data,read:(k,fallback)=>k in data?JSON.parse(data[k]):fallback,write:(k,v)=>{data[k]=JSON.stringify(v);}});
+const saved=store=>Object.keys(JSON.parse(store.data.profiles).profiles).sort();
+
+browserTest('a choice made in one tab keeps the profiles and stick calibrations saved in another',async()=>{
+  const store=storage(),a=browser(undefined,undefined,undefined,store),b=browser(undefined,undefined,undefined,store);
+  await a.api.keybinds('save-as',{slot:1,name:'Driver Ana'});
+  await b.api.controllerSource('keyboard',2);assert.equal(JSON.parse(store.data.keyboard),2);
+  await b.api.keybinds('save-as',{slot:2,name:'Driver Sam'});
+  assert.deepEqual(saved(store),['Driver Ana','Driver Sam']);
+  b.pad.id='Other';b.poll();a.poll();
+  await a.api.controllerCalibration(1,.1);await b.api.controllerCalibration(1,.2);
+  assert.deepEqual(Object.keys(JSON.parse(store.data.zones)).sort(),['Other','Test controller']);
+});
+
+browserTest('a profile another tab deleted leaves this tab on Default, so Delete cannot take that tab\'s profile',async()=>{
+  const store=storage(),a=browser(undefined,undefined,undefined,store);
+  await a.api.keybinds('save-as',{slot:1,name:'X'});
+  const b=browser(undefined,undefined,undefined,store);
+  await a.api.keybinds('delete',{slot:1});await a.api.keybinds('save-as',{slot:1,name:'Driver Ana'});
+  await assert.rejects(b.api.keybinds('delete',{slot:1}),/Default cannot be deleted/);
+  assert.deepEqual(saved(store),['Driver Ana']);
+});
+
+browserTest('with browser storage full a controller choice is still carried out, and the problem is said once',async()=>{
+  const b=browser(undefined,()=>true,undefined,{write(){throw Error('exceeded the quota');}}),{api,pad,poll,window}=b,said=[];window.toast=t=>said.push(t);
+  await api.controllerSource('keyboard',1);assert.equal((await api.controllerInfo()).keyboardSlot,1);
+  await api.controllerSource('controller',1);let info=await api.controllerInfo();assert.equal(info.slots[0]?.id,'Test controller');
+  pad.axes[1]=-1;poll();await api.controllerAutomatic();poll();assert.equal((await api.controllerInfo()).blocked.length,1);
+  await api.keybinds('listen',{on:true});await api.keybinds('set',{slot:1,id:'b4',code:'KeyZ'});
+  info=await api.controllerInfo();assert.equal(info.keybindListening,false);assert.equal(info.keybinds.active[1],'My keybinds');
+  assert.equal(said.length,1);assert.match(said[0],/no room to save/);
 });

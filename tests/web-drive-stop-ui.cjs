@@ -120,6 +120,15 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELE
     await page.keyboard.down('Meta');await page.keyboard.up('Meta');await wait(400);assert.equal(stick(),0,'Cmd lets go of W');await page.keyboard.up('w');
     await page.keyboard.down('w');await drives('W again');await page.keyboard.up('w');await mouse(1,0);await stopped('STOP');await rested();
 
+    // With the robot gone the waiting game shows, and Space plays it although the keyboard is Controller 1.
+    up=false;await state('disconnected');await ds.locator('#waiting-game canvas').waitFor();
+    const game=()=>ds.locator('#waiting-game canvas').evaluate(c=>c.toDataURL()),idle=await game();await wait(400);assert.equal(await game(),idle,'the game waits');
+    await page.keyboard.press('Space');await wait(400);assert.notEqual(await game(),idle,'Space starts the game');up=true;await state('stopped');await rested();
+
+    // The website ships every photo it has, so its pinout never says one is still to be downloaded.
+    await page.evaluate(()=>window.deck.configureRobot());await ds.getByRole('button',{name:'Get pinout'}).first().click();await ds.locator('.pin-sheet').waitFor();
+    assert.deepEqual((await ds.locator('.pin-note').allTextContents()).filter(t=>/download/i.test(t)),[]);await ds.locator('#page-back').click();await ds.locator('#page-back').click().catch(()=>{});await rested();
+
     // A configuration made active: the restart it needs is kept until it is sent, however Configure Robot was left.
     sim.configurations.push({name:'practice bot',xml:sim.configurations[0].xml});const restarts=sim.restarts;
     await page.evaluate(()=>window.deck.configureRobot());await ds.locator('.cfg-row',{hasText:'practice bot'}).getByText('Activate').click();await ds.locator('.cfg-row.active',{hasText:'practice bot'}).waitFor();

@@ -16,7 +16,7 @@ export function station(env){
   // The page's own document: #robot-mount comes later, once the app's screens are put on the page.
   const doc=globalThis.document,win=globalThis.window;
   let cur=null,link=null,frame=null,st={},page='drive',appTheme='system',look=null,openPage=null,listeners=new Map();
-  const themeFns=new Set(),configFns=new Set();
+  const themeFns=new Set(),configFns=new Set();let opens=0;
   const usb=()=>cur?.c.kind==='usb',host=()=>usb()?'usb':cur.c.host;
   const emit=(name,value)=>{for(const fn of listeners.get(name)||[])try{fn(value);}catch{}};
   const on=name=>fn=>{if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);return()=>listeners.get(name)?.delete(fn);};
@@ -110,8 +110,6 @@ export function station(env){
     async programAndManage(){open1();const h=usb()?await env.reach?.().catch(()=>null):cur.c.host;if(!h||typeof h!=='string')throw Error(said.manage);
       env.openTab(`http://${h.includes(':')?`[${h}]`:h}:8080/`);return true;},
     async devicePhoto(tag){const file=globalThis.DeckDeviceArt?.PHOTOS?.[String(tag||'')]?.[2]?.file;return file?new URL('assets/mechanisms/'+file,doc.baseURI).href:null;},
-    // The website ships every photo, so there is nothing to fetch.
-    async devicePhotos(){return 0;},
     async saveFile({name,data,kind}={}){open1();if(!['png','svg'].includes(kind)||typeof data!=='string')throw Error('Choose PNG or SVG.');
       const safe=String(name||'pinout').replace(/[\\/:*?"<>|]+/g,' ').trim().slice(0,80)||'pinout';
       return env.download(`${safe}.${kind}`,kind==='png'?Uint8Array.from(atob(data),x=>x.charCodeAt(0)):data);},
@@ -139,7 +137,9 @@ export function station(env){
         if(now&&old!==name&&(now.networkName||now.deviceName)===old)throw Error('The robot still has its old Wi-Fi name, so it did not take the new settings. Try again.');r={status:200,text:''};}
       if(r.status!==200)throw Error(`The robot did not take the new Wi-Fi settings${r.text?`: ${r.text}`:'.'}`);
       // Robots saved on its old network move to the new one.
-      if(old&&old!==name&&env.robots)for(const saved of env.robots.list().filter(x=>x.ssid===old)){const moved=env.robots.upsert({...saved,ssid:name});env.robots.updateTitle?.(moved.id,name);
+      if(old&&old!==name&&env.robots)for(const saved of env.robots.list().filter(x=>x.ssid===old)){let moved;
+        // The robot has the new name already: a list that cannot be written is said, not thrown as a change that failed.
+        try{moved=env.robots.upsert({...saved,ssid:name});env.robots.updateTitle?.(moved.id,name);}catch(e){win.toast?.(e.message);break;}
         if(cur?.robot.id===moved.id){cur.robot=moved;set({robot:moved,title:moved.name});}}
       if(cur===mine){env.learn?.(mine.c,{deviceName:name,networkName:name,passphrase:password||before.passphrase});mine.name=name;mine.hub=name;emit('robotName',name);}
       env.render();return {name,renamed:old!==name,newPassword:!!password};},
@@ -186,7 +186,8 @@ export function station(env){
   // and network: the robot's network name as its hub said it over the cable, for the header. owed: what the station before this one said
   // about a restart the robot still needs.
   async function open(c,robot,{ready,starting,carried='',ended='',network='',owed=''}={}){
-    if(cur||frame)await close();
+    // The last one asked for is the one that opens: two that waited on the same close would leave the first's station behind the second's.
+    const turn=++opens;while(turn===opens&&(cur||frame))await close();if(turn!==opens)return {opened:false};
     const saved=keep({...robot,kind:'ftc'},{opened:true});
     const mine={c,robot:saved,host:c.kind==='usb'?'usb':c.host,serial:c.serial,name:'',hub:null,carried,ended,network,owed};cur=mine;
     set({url:saved.url||robot.url,title:saved.name||c.host,kind:'ftc',loading:true,error:'',robot:saved});
@@ -204,7 +205,8 @@ export function station(env){
   // What it closes is taken at the start: a newer station opened while this one closes keeps its frame, link and state.
   async function close(){
     const f=frame,mine=cur,l=link,ls=listeners;cur=null;
-    if(f&&doc.fullscreenElement===f)await doc.exitFullscreen().catch(()=>{});
+    // Not waited for: the browser takes most of a second to leave full screen, and the STOP below must not.
+    if(f&&doc.fullscreenElement===f)doc.exitFullscreen().catch(()=>{});
     // An op mode the station started stops before its link closes; the robot also stops on its own once the station is gone.
     if(f&&l){shutdown(f);await delay(80);}
     if(link===l)link=null;if(frame===f){frame=null;wasHidden=null;}if(listeners===ls)listeners=new Map();

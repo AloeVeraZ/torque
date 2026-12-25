@@ -11,8 +11,14 @@ export function controllers({read,write,download,practice,robot=()=>false,previe
   const keys=window.DeckKeyboard;
   const canPoll=capability('gamepad').available;
   const zones=Object.assign(Object.create(null),read('zones',{}));
-  const hub=new ControllerHub({preferred:read('preferred',[]),persist:p=>write('preferred',p),zoneFor:id=>zones[id]||0});
-  const profiles=new KeybindStore({storage:{read:()=>read('profiles',{}),write:data=>write('profiles',data)}}).load();
+  // Browser storage full or blocked: the choice still works until Torque closes, and that is said once.
+  let unkept=false;
+  const save=(key,value)=>{try{write(key,value);}catch{if(!unkept){unkept=true;window.toast?.('This browser has no room to save your controller settings. They work until you close Torque.');}}};
+  const hub=new ControllerHub({preferred:read('preferred',[]),persist:p=>save('preferred',p),zoneFor:id=>zones[id]||0});
+  const profiles=new KeybindStore({storage:{read:()=>read('profiles',null),write:data=>save('profiles',data)}}).load();
+  // Another Torque tab may have saved profiles since this one read them: taken in before this tab writes, its own choice kept, or Default
+  // where that profile is gone. After a failed write what is stored is the old choice, so it is not read again.
+  function reread(){if(unkept)return;const chosen={...profiles.active};profiles.load();for(const n of [1,2])profiles.active[n]=profiles.profiles.has(chosen[n])?chosen[n]:keys.DEFAULT_NAME;}
   let slot=read('keyboard',0), listening=false, last='', lastPoll=0, lastInput='', input=null, wasRobot=false, wasPreview=false;
   const keyboard=new KeyboardInput({used:()=>keys.usedOf(profiles.keys(slot||1))});
   const handlers=new Set(), inputFns=new Set(), captureFns=new Set();
@@ -113,17 +119,18 @@ export function controllers({read,write,download,practice,robot=()=>false,previe
     controllerCancel:async()=>{hub.cancel();return state();},
     controllerCalibration:async(n,zone)=>{
       const pad=state().slots[n-1];if(!pad||pad.mapping!=='standard')throw Error('Connect a mapped controller first.');
-      zones[pad.id]=deadzone(zone);write('zones',zones);hub.blocked.add(pad.index+':'+pad.id);return state();
+      Object.assign(zones,unkept?{}:read('zones',{}));zones[pad.id]=deadzone(zone);save('zones',zones);hub.blocked.add(pad.index+':'+pad.id);return state();
     },
     controllerSource:async(source,n=1)=>{
-      const was=slot;
+      const was=slot;reread();
       slot=source==='keyboard'?n:slot===n?0:slot;
       if(slot&&was&&slot!==was)profiles.use(slot,profiles.active[was]);
-      write('keyboard',slot);keyboard.reset();state();if(was===1&&slot!==1)hub.promote();return state();
+      save('keyboard',slot);keyboard.reset();state();if(was===1&&slot!==1)hub.promote();return state();
     },
     keybinds:async(action,data)=>{
       const {slot:n,name,id,code}=data;
       let result;
+      if(action!=='listen')reread();
       switch(action){
         case 'listen':listening=data.on;keyboard.reset();return state();
         case 'use':result=profiles.use(n,name);break;
@@ -140,7 +147,7 @@ export function controllers({read,write,download,practice,robot=()=>false,previe
           try{
             const [handle]=await showOpenFilePicker(),file=await handle.getFile();
             if(file.size>65536)throw Error('Choose a Torque keybinds file under 64 KB.');
-            result=profiles.imported(n,await file.text());
+            const text=await file.text();reread();result=profiles.imported(n,text);
           }catch(e){if(e.name==='AbortError')return null;throw e;}
           break;
         }
