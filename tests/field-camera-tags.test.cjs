@@ -229,16 +229,23 @@ test('no false readings against the full table: clutter, walls, arms and tag-lik
 });
 
 test('timing: the field at 1280×720 (tags printed 1.5× larger, so 14 px), 1920×1080 and 3840×2160 with decimate auto',()=>{
-  const median=fn=>{fn();const t=[];for(let i=0;i<5;i++){const s=process.hrtime.bigint();fn();t.push(Number(process.hrtime.bigint()-s)/1e6);}t.sort((a,b)=>a-b);return t[2];};
-  const out=[];
+  // Best of 10, the two taken in turns: a busy computer only adds time, and slows both about alike.
+  const ms=fn=>{const s=process.hrtime.bigint();fn();return Number(process.hrtime.bigint()-s)/1e6;};
+  const out=[];let drawn;// the 1080p frame stays as the 4K detect's yardstick
   for(const [width,height] of [[1280,720],[1920,1080],[3840,2160]]){
     const frame={width,height,project:wholeField(width,height),tags:fieldTags(width===1280?TAG64*1.5:TAG64),shapes:fieldShapes(),background:'field',noise:2,blur:.6,gradient:.12,seed:5};
     const img=tags.synth(frame);let found;
-    const ts=width<3000?median(()=>tags.synth(frame)):NaN,td=median(()=>{found=tags.detect(img,width,height,{decimate:'auto'});});
-    out.push(`${width}×${height} ${Number.isNaN(ts)?"":`synth ${ts.toFixed(1)} ms, `}detect ${td.toFixed(1)} ms, ${found.length} tags`);
+    if(width<3000)drawn=frame;
+    const read=()=>{found=tags.detect(img,width,height,{decimate:'auto'});};read();
+    let ts=Infinity,td=Infinity;for(let i=0;i<10;i++){ts=Math.min(ts,ms(()=>tags.synth(drawn)));td=Math.min(td,ms(read));}
+    out.push(`${width}×${height} ${width<3000?`synth ${ts.toFixed(1)} ms, `:""}detect ${td.toFixed(1)} ms${width===3840?` (${(td/ts).toFixed(2)} of drawing 1080p)`:""}, ${found.length} tags`);
     assert.deepEqual(found.map(t=>t.id).sort(),[0,1,2,3,4],`${width}×${height}`);
-    if(width===1280)assert.ok(ts<150,`synth ${ts} ms`);// 50 ms or less on the development Mac; slack for slower test machines
-    if(width===3840)assert.ok(td<360,`detect ${td} ms`);
+    if(width===1280)assert.ok(ts<500,`synth ${ts} ms`);// 25 ms idle on the development Mac, over 150 on a busy one: only for runaways
+    if(width===3840){
+      assert.ok(td<360,`detect ${td} ms`);
+      // 0.4–0.55 of drawing the 1080p frame, idle or busy; a detector twice as slow reads 0.8 or more
+      assert.ok(td<.7*ts,`detect ${td} ms against ${ts} ms to draw 1080p`);
+    }
   }
   console.log(`# timing, decimate auto: ${out.join('; ')}`);
 });
