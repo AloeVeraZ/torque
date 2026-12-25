@@ -151,32 +151,34 @@ function halo(r,steps){
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(position,3));g.setAttribute('color',new THREE.Float32BufferAttribute(color,4));return g;
 }
 export function buildGround(){
-  const group=new THREE.Group(),add=(geometry,mat,{cast=false,receive=true,order=0}={})=>{const m=new THREE.Mesh(geometry,mat);m.castShadow=cast;m.receiveShadow=receive;m.renderOrder=order;group.add(m);return m;};
-  add(floor(),material({color:seen(tiles.color),vertexColors:true,map:seams(),bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.96,envMapIntensity:.4}));
+  const group=new THREE.Group(),outside=new THREE.Group(),add=(parent,geometry,mat,order=0)=>{const m=new THREE.Mesh(geometry,mat);m.receiveShadow=true;m.renderOrder=order;parent.add(m);};
+  add(group,floor(),material({color:seen(tiles.color),vertexColors:true,map:seams(),bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.96,envMapIntensity:.4}));
 
   // Tape: cloth lying on the foam. The offset keeps it on top of the floor from any distance.
-  const cloth=material({vertexColors:true,bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.9,envMapIntensity:.4,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}),strips=batch();
-  const lay=(r,z,color)=>strips.add(cloth,dye(box(r.x0+.008,r.y0+.008,z,r.x1-.008,r.y1-.008,z+.02),color));
+  const cloth=material({vertexColors:true,bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.9,envMapIntensity:.4,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}),strips=batch(),areas=batch();
+  const lay=(to,r,z,color)=>to.add(cloth,dye(box(r.x0+.008,r.y0+.008,z,r.x1-.008,r.y1-.008,z+.02),color));
   for(const a of ['red','blue']){
     const color=seen(tape.color[a],.42),g=zones.garden[a].rect,middle=(g.y0+g.y1)/2;
-    for(const r of [...zones.loading[a].strips,{...g,y1:middle},{...g,y0:middle}])lay(r,0,color);for(const r of zones.area[a].strips)lay(r,base,color);
+    for(const r of [...zones.loading[a].strips,{...g,y1:middle},{...g,y0:middle}])lay(strips,r,0,color);for(const r of zones.area[a].strips)lay(areas,r,base,color);
   }
-  strips.into(group,{cast:false});onField(group.children.at(-1).geometry);
+  for(const [to,parent] of [[strips,group],[areas,outside]]){to.into(parent,{cast:false});onField(parent.children.at(-1).geometry);}
 
-  const solid=batch(),clear=batch(),black=material({vertexColors:true,roughness:.42,metalness:.25}),metal=material({vertexColors:true,roughness:.38,metalness:.55,envMapIntensity:.8}),card=material({color:elementTray.color,roughness:.95,envMapIntensity:.4});
+  const solid=batch(),clear=batch(),trays=batch(),black=material({vertexColors:true,roughness:.42,metalness:.25}),metal=material({vertexColors:true,roughness:.38,metalness:.55,envMapIntensity:.8}),card=material({color:elementTray.color,roughness:.95,envMapIntensity:.4});
   buildWall(solid,black,metal,clear);
   // Dark under the foam: what shows down the notches by the wall, and the field's underside.
   solid.add(black,dye(box(OUT.x0+.2,OUT.y0+.2,base+.01,OUT.x1-.2,OUT.y1-.2,base+.04),'#141414'));
   for(const a of ['red','blue']){const {x0,y0,x1,y1}=elementTray.rect[a],h=elementTray.height,t=.07;
-    solid.add(card,box(x0,y0,base,x1,y1,base+.1));
+    trays.add(card,box(x0,y0,base,x1,y1,base+.1));
     // Each side is folded over: two layers, the inner one a little lower.
-    for(const [d,z] of [[0,h],[t,h-.12]])for(const r of [[x0+d,y0+d,x1-d,y0+d+t],[x0+d,y1-d-t,x1-d,y1-d],[x0+d,y0+d,x0+d+t,y1-d],[x1-d-t,y0+d,x1-d,y1-d]])solid.add(card,box(r[0],r[1],base,r[2],r[3],base+z));}
-  solid.into(group);clear.into(group,{cast:false,receive:false});
+    for(const [d,z] of [[0,h],[t,h-.12]])for(const r of [[x0+d,y0+d,x1-d,y0+d+t],[x0+d,y1-d-t,x1-d,y1-d],[x0+d,y0+d,x0+d+t,y1-d],[x1-d-t,y0+d,x1-d,y1-d]])trays.add(card,box(r[0],r[1],base,r[2],r[3],base+z));}
+  solid.into(group);trays.into(outside);clear.into(group,{cast:false,receive:false});
 
   // No venue floor: only the shadows on it, so the page's own background shows.
-  const catcher=new THREE.PlaneGeometry(SIZE*2.2,SIZE*2.2);catcher.translate(C,C,base-.03);add(catcher,new THREE.ShadowMaterial({opacity:.2,depthWrite:false}),{order:-2});
+  const catcher=new THREE.PlaneGeometry(SIZE*2.2,SIZE*2.2);catcher.translate(C,C,base-.03);add(outside,catcher,new THREE.ShadowMaterial({opacity:.2,depthWrite:false}),-2);
   const soft=batch(),dark=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false});
   soft.add(dark,halo(OUT,[[-.4,.5],[0,.42],[.8,.24],[2,.12],[4.5,.045],[9,0]]),mm(0,0,base-.02));for(const a of ['red','blue'])soft.add(dark,halo(elementTray.rect[a],[[-.3,.35],[0,.35],[.6,.16],[1.6,.05],[3.5,0]]),mm(0,0,base-.02));
-  soft.into(group,{cast:false,receive:false});group.children.at(-1).renderOrder=-1;
+  soft.into(outside,{cast:false,receive:false});outside.children.at(-1).renderOrder=-1;
+  // What lies outside the walls is on layer 1: ui/sim-3d.js draws it in perspective, and leaves it out straight down, where the axis labels are.
+  for(const m of outside.children)m.layers.set(1);group.add(outside);
   return {group};
 }

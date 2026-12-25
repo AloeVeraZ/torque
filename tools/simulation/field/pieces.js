@@ -65,7 +65,8 @@ function shade(){
 export function buildPieces(){
   const group=new THREE.Group(),plasticMaterial=plastic(),white=new THREE.Color(1,1,1);
   const instanced=(geometry,mat)=>{const m=new THREE.InstancedMesh(geometry,mat,CAPACITY);m.count=0;m.frustumCulled=false;m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.setColorAt(0,white);m.receiveShadow=false;group.add(m);return m;};
-  const pollen=instanced(shell('pollen'),plasticMaterial),nectar=instanced(shell('nectar'),plasticMaterial);pollen.name='pollen';nectar.name='nectar';pollen.receiveShadow=nectar.receiveShadow=true;
+  const pollen=instanced(shell('pollen'),plasticMaterial),nectar=instanced(shell('nectar'),plasticMaterial),waiting=instanced(nectar.geometry,plasticMaterial);waiting.name='waiting';waiting.castShadow=true;waiting.layers.set(1);// outside the walls, as in ground.js
+  pollen.name='pollen';nectar.name='nectar';pollen.receiveShadow=nectar.receiveShadow=waiting.receiveShadow=true;
   // A plain ball inside each one casts its shadow, for a fifth of the triangles, and keeps the sun out of the hollow.
   const caster=instanced(new THREE.IcosahedronGeometry(1,2),new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false}));caster.name='caster';caster.castShadow=true;
   const shadow=instanced(shade(),new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false,transparent:true,depthWrite:false,blending:THREE.CustomBlending,
@@ -103,7 +104,7 @@ export function buildPieces(){
     spot.set(pivot[0]+(slot%ROW-1)*pieces.nectar.diameter,pivot[1]+y*c-z*s,pivot[2]+y*s+z*c);at.lerp(spot,share);
   }
   function update(world){
-    pollen.count=nectar.count=caster.count=shadow.count=stock.red=stock.blue=0;const balls=world?.balls||[],hives=world?.biobuzz?.hives;
+    pollen.count=nectar.count=waiting.count=caster.count=shadow.count=stock.red=stock.blue=0;const balls=world?.balls||[],hives=world?.biobuzz?.hives;
     const falling=Number.isFinite(hives?.red?.angle),share=!hives?0:falling?1-THREE.MathUtils.clamp((world.tick-SETTLED)/(HANDED-SETTLED),0,1):1;
     if(share&&(!falling||world.tick<5||!rest.size))stack(balls); // once they bump into each other their places no longer tell the side
     for(let i=0;i<balls.length&&caster.count<CAPACITY;i++){
@@ -112,13 +113,12 @@ export function buildPieces(){
       const r=b.r||(mesh===pollen?pieces.pollen:pieces.nectar).diameter/2;let floor=0;
       if(kind==='stock'){                                 // all five are given one place: they wait in the tray outside the wall
         const place=staging.nectar.area[b.state.alliance]?.[stock[b.state.alliance]++];if(!place)continue;
-        at.set(place[0],place[1],place[2]);floor=at.z-r;s.x=NaN;
-      }else{
-        at.set(b.pos.x+SIZE/2,b.pos.y+SIZE/2,b.z+r);if(share&&kind==='element')settle(world,b,r,share);if(at.x<0||at.y<0||at.x>SIZE||at.y>SIZE)floor=wall.base;
-        const dx=at.x-s.x,dy=at.y-s.y,d=Math.hypot(dx,dy);  // NaN when it has no last place, and then nothing turns
-        if(d>0&&d<JUMP)s.turn.premultiply(step.setFromAxisAngle(axis.set(-dy/d,dx/d,0),d/r)).normalize();
-        s.x=at.x;s.y=at.y;
+        at.set(place[0],place[1],place[2]);s.x=NaN;put(waiting,s.turn,1,colors[b.color]||white);continue;
       }
+      at.set(b.pos.x+SIZE/2,b.pos.y+SIZE/2,b.z+r);if(share&&kind==='element')settle(world,b,r,share);if(at.x<0||at.y<0||at.x>SIZE||at.y>SIZE)floor=wall.base;
+      const dx=at.x-s.x,dy=at.y-s.y,d=Math.hypot(dx,dy);  // NaN when it has no last place, and then nothing turns
+      if(d>0&&d<JUMP)s.turn.premultiply(step.setFromAxisAngle(axis.set(-dy/d,dx/d,0),d/r)).normalize();
+      s.x=at.x;s.y=at.y;
       put(mesh,s.turn,1,colors[b.color]||white);put(caster,still,r*.94,white);
       const near=1-Math.max(0,at.z-r-floor)/FADE;
       if(near>0){at.z=floor+tape.z+.02;put(shadow,still,r*(1.25-.25*near),dark.setScalar(.6*near*near));}

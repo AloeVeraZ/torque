@@ -16,14 +16,14 @@ const near=(a,b,tolerance=1e-4)=>assert.ok(Math.abs(a-b)<tolerance,`${a} is not 
 test('each kind of piece is drawn where it is, and held and scored ones are not drawn',{skip},()=>{
  const pieces=load().buildPieces(),stock=[1,2,3].map(id=>ball(id,'stock',-68,35,0,'red',{alliance:'red'}));
  pieces.update({balls:[ball(10,'ground',5,-6),ball(11,'held'),ball(12,'scored'),ball(13,'element',1,2,48),ball(14,'flight',3,4,20),ball(15,'something new',7,8),...stock]});
- assert.equal(mesh(pieces,'pollen').count,4);assert.equal(mesh(pieces,'nectar').count,3);assert.equal(mesh(pieces,'shadow').count,5,'the two on the floor and the three in the tray');
+ assert.equal(mesh(pieces,'pollen').count,4);assert.equal(mesh(pieces,'nectar').count,0);assert.equal(mesh(pieces,'waiting').count,3,'outside the walls, on the layer the straight-down view leaves out');assert.equal(mesh(pieces,'waiting').layers.mask,2);assert.equal(mesh(pieces,'shadow').count,2,'the two on the floor');
  const {p}=read(pieces,'pollen');near(p.x,77);near(p.y,66);near(p.z,1.4);near(read(pieces,'pollen',3).p.x,79);
- FIELD.staging.nectar.area.red.slice(0,3).forEach((spot,i)=>{const {p}=read(pieces,'nectar',i);near(p.x,spot[0]);near(p.y,spot[1]);near(p.z,spot[2]);});
+ FIELD.staging.nectar.area.red.slice(0,3).forEach((spot,i)=>{const {p}=read(pieces,'waiting',i);near(p.x,spot[0]);near(p.y,spot[1]);near(p.z,spot[2]);});
  pieces.update({balls:[]});pieces.update(undefined);assert.equal(mesh(pieces,'pollen').count,0);
 });
 test('a full match fits, and so does every saved kind of colour',{skip},()=>{
  const pieces=load().buildPieces(),balls=[];for(let i=0;i<56;i++)balls.push(ball(i,'ground',i,0,0,i<40?'yellow':i<48?'red':'blue'));
- pieces.update({balls});assert.equal(mesh(pieces,'pollen').count,40);assert.equal(mesh(pieces,'nectar').count,16);
+ pieces.update({balls});assert.equal(mesh(pieces,'pollen').count,40);assert.equal(mesh(pieces,'nectar').count+mesh(pieces,'waiting').count,16);
  assert.ok(pieces.group.children.every(m=>!m.frustumCulled));
 });
 test('a ball rolls by the distance it went, about the axis across its way, and the same frame again changes nothing',{skip},()=>{
@@ -44,8 +44,8 @@ test('balls do not all show the same side',{skip},()=>{
 });
 // Where every piece is drawn, by id, in the order update() draws them.
 function drawn(pieces,world){
- pieces.update(world);const n={pollen:0,nectar:0},out=new Map();
- for(const b of world.balls)if(!['held','scored'].includes(b.state.kind)){const name=b.color==='yellow'?'pollen':'nectar';out.set(b.id,read(pieces,name,n[name]++).p);}
+ pieces.update(world);const n={pollen:0,nectar:0,waiting:0},out=new Map();
+ for(const b of world.balls)if(!['held','scored'].includes(b.state.kind)){const name=b.state.kind==='stock'?'waiting':b.color==='yellow'?'pollen':'nectar';out.set(b.id,read(pieces,name,n[name]++).p);}
  return out;
 }
 async function run(kind,ticks){
