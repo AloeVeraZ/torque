@@ -38,7 +38,9 @@ export async function putWifiLink(c,{onWrite,onBuild,still,backup,onHeld}={}){
   if(!c.shell)return;
   // While OnBot Java still doesn't build, putFile stops at its status and writes nothing.
   if(linkTried.has(c.serial)&&!['team-fails','broken'].includes(linkTried.get(c.serial)))return;linkTried.set(c.serial);
-  let running=0;try{running=Number(JSON.parse((await c.http('GET','/torque/ping',undefined,{timeout:3000})).text).torque)||0;}catch{}
+  // No answer at all is not "no link": a working one could be taken off. The next read asks again.
+  let running=0,said;try{said=await c.http('GET','/torque/ping',undefined,{timeout:3000});}catch{linkTried.delete(c.serial);return;}
+  try{running=Number(JSON.parse(said.text).torque)||0;}catch{}
   if(running>=LINK_VERSION)return;
   const {did,again,why,clock}=await putFile(c,{file:'TorqueLink.java',source:linkSource,versionOf:linkVersion,running,onWrite,onBuild,still,backup});
   if(again)linkTried.delete(c.serial);else linkTried.set(c.serial,did||why);
@@ -72,15 +74,16 @@ function fileTools(c,file,still=()=>true){
   const status=async()=>JSON.parse(await get('/java/build/status'));
   const remove=async()=>{await post('/java/file/delete','delete='+form(JSON.stringify(['/src/'+file])));removed=true;};
   const read=()=>c.http('GET','/java/file/get?f=/src/'+file,undefined,{timeout:20000});
-  // As build in src/robot-link.cjs: true or false once built, null while still building after 3 minutes (never taken off under it).
-  const build=async()=>{let began=NaN;
+  // As build in src/robot-link.cjs: true or false once built, null while still building after 3 minutes or when its
+  // status can't be read 6 times in a row (never taken off under it).
+  const build=async()=>{let began=NaN,missed=0;
     for(let i=0;i<2;i++){const r=await c.http('GET','/java/build/start',undefined,{timeout:20000});
       if(r.status===200){started=true;began=Number(r.text.trim());break;}
       for(let w=0;w<180&&(await status()).running;w++)await sleep(1000); // another build first
       if(!still()||!await idle(c).catch(()=>false))return null;} // and someone may have started an op mode meanwhile
     // Not started, or no start time to tell its status from the last one: leave it as if still building.
     if(!Number.isFinite(began))return null;
-    for(let i=0;i<180;i++){await sleep(1000);const s=await status();if(s.completed&&!s.running&&(!Number.isFinite(began)||s.startTimestamp>=began))return !!s.successful;}
+    for(let i=0;i<180;i++){await sleep(1000);const s=await status().catch(()=>null);if(!s){if(++missed>5)return null;continue;}missed=0;if(s.completed&&!s.running&&(!Number.isFinite(began)||s.startTimestamp>=began))return !!s.successful;}
     return null;};
   // Puts back the file that was there (an older one that worked) or takes Torque's off, and builds the team's code again:
   // 'undone', 'broken' if that fails too, 'rebuild' if it didn't run after one that did (the team's op modes may be off), else nothing.

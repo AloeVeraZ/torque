@@ -44,7 +44,7 @@ function open(serial){if(hub?.serial===serial){hub.closing=leaving;return Promis
   // A new open would be cut off mid-hello by the reload: refuse it until the page has reloaded (or the reload didn't happen).
   if(leaving)return Promise.reject(fail('leaving','Torque is reloading the page.'));
   // A let-go asked for while it opens is a flag, so a later open of the same hub cancels it.
-  const o={serial};o.ready=connect(serial).then(c=>{if(o.closing)close();return c;}).finally(()=>{if(opening===o)opening=null;});opening=o;return o.ready;}
+  const o={serial};o.ready=connect(serial,opening?.ready).then(c=>{if(o.closing)close();return c;}).finally(()=>{if(opening===o)opening=null;});opening=o;return o.ready;}
 
 // Before the ADB hello, both ends of the cable are brought in step (worked out on a Control Hub with Chrome on a Mac, 2026-12-22).
 // USB numbers its packets 0 and 1 in turn. macOS starts over at every open, while the hub counts on and does not start over for
@@ -67,7 +67,9 @@ async function inStep(raw,ms){
     await write(head.buffer);await write(body);await Promise.race([answer,new Promise(ok=>setTimeout(ok,200))]);}
   await answer;
 }
-async function connect(serial){
+async function connect(serial,before){
+  // Another hub still opening holds the lock: it opens or fails first, then is let go of like any other.
+  if(before)await before.catch(()=>{});
   // A drop still closing the USB device would close it under this new connection: wait for it.
   if(hub)drop(hub);await dropped;
   const find=async()=>manager&&(await manager.getDevices()).find(d=>d.serial===serial&&isControlHub(d.raw));
@@ -75,7 +77,7 @@ async function connect(serial){
   if(!device)throw fail('missing','Torque can\'t see that Control Hub. Plug it in with USB-C, then try again.');
   let release,auth;
   if(!await new Promise(ok=>navigator.locks.request('torque-usb',{ifAvailable:true},lock=>{ok(!!lock);return lock&&new Promise(r=>{release=r;});})))throw fail('tab',OTHER_TAB);
-  const h={serial,device,release,relay:null,starting:null,busy:0,work:0,closing:false};
+  const h={serial,device,release,relay:null,starting:null,busy:0,work:0,closing:false,cuts:new Set()};
   const credentialStore=new AdbWebCredentialStore('Torque');
   // Claims the hub and says hello. A Control Hub lets anyone in (ro.adb.secure=0) and answers within a second when its link is clear.
   const hello=async ms=>{const {raw}=device;
@@ -108,9 +110,11 @@ async function connect(serial){
     if(!usb&&hub===h&&!h.gone)await new Promise(r=>setTimeout(r,50));
     if(usb||hub!==h||h.gone){drop(h);const there=await manager.getDevices().then(l=>l.some(d=>d.raw===h.device.raw),()=>true);
       throw fail('disconnected',there?LOST:GONE);}throw e;};
+  // Tango never answers a socket asked for as the link ends: what waits on one fails when drop() lets go of the hub.
+  const live=p=>{let cut;return Promise.race([p,new Promise((_,no)=>{cut=()=>no(Error());h.cuts.add(cut);})]).finally(()=>h.cuts.delete(cut));};
   // Work running on the hub: close() waits for it to end, so a write or a Driver Station session is never cut off.
   // h.work counts only calls that send data now (not idle open links), for the Leave site prompt.
-  const using=async fn=>{h.busy++;h.work++;try{return await fn();}catch(e){await lost(e);}finally{h.work--;idle();}};
+  const using=async fn=>{h.busy++;h.work++;try{return await live(fn());}catch(e){await lost(e);}finally{h.work--;idle();}};
   const idle=()=>{if(!--h.busy&&h.closing)drop(h);};
   // A cable pulled while a command runs ends its stream as if it had finished: what came back is then not its answer.
   const shell=cmd=>using(async()=>{const said=await adb().subprocess.noneProtocol.spawnWaitText(cmd);if(hub!==h||h.gone)throw Error();return said;});
@@ -128,7 +132,7 @@ async function connect(serial){
     finally{try{await socket.close();}catch{}}});
   // WRITES ON ROBOT: copies the relay to a temporary file, runs it, and deletes the file once it says ready. A relay already
   // listening on the hub is used as it is. Callers share one start: a second relay could not bind the port.
-  const relay=()=>h.starting??=startRelay().catch(e=>{h.starting=null;throw e;});
+  const relay=()=>h.starting??=live(startRelay()).catch(e=>{h.starting=null;throw e;});
   // None at all: an update cut between removing the app and installing the new one. A hub still starting can't list its apps.
   const noApp=async()=>!(await shell('pm path com.qualcomm.ftcrobotcontroller')).trim()&&(await shell('getprop sys.boot_completed')).trim()==='1';
   async function startRelay(){
@@ -181,7 +185,7 @@ async function connect(serial){
 }
 // Ends the relay (closing its shell closes its stdin, which stops it) and lets go of the hub and the tab's lock. The lock goes
 // first and each close gets a second, so a hub that is already gone can't keep the lock.
-function drop(h){if(hub===h){hub=null;emit('dropped');}return h.dropping??=(dropped=(async()=>{h.release();
+function drop(h){if(hub===h){hub=null;emit('dropped');}return h.dropping??=(dropped=(async()=>{for(const cut of h.cuts)cut();h.release();
   for(const end of [()=>h.relay?.kill(),()=>h.adb?.close(),()=>h.device.raw.close()])try{await within(Promise.resolve().then(end),1000,'');}catch{}})());}
 // Setup, Calibrate and Export are all closed: let go of the hub so desktop Torque, REV Hardware Client and adb can use it.
 // Work still running on it (a configuration write, a Driver Station session) finishes first; the hub closes when it ends.

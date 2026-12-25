@@ -147,6 +147,12 @@ test('unplugged, it waits for the robot; plugged in again, what was left on goes
   offs.length=0;state.needed.debug=true;s.connected('usb');await c.tick(30000);assert.deepEqual(offs,['servo usb']);
 });
 
+test('one left on by an earlier visit goes off when the page that needs it is left, and a robot in use is not mixed up with one just reached',async()=>{
+  const {s,c,offs,state}=harness();
+  state.needed.debug=state.needed.servo=true;s.use('debug','192.168.43.1');s.connected('usb');await c.tick(60000);assert.deepEqual(offs,[],'the page still shows');
+  state.needed.debug=state.needed.servo=false;s.release('servo');s.release('debug');await c.tick(30000);await c.tick(5000);assert.deepEqual(offs,['servo usb','debug 192.168.43.1']);
+});
+
 test('a switch-off that fails is tried again a few times, then on the next connection',async()=>{
   const {s,c,offs,state}=harness();
   state.fail=5;s.release('debug','usb');await c.tick(30000);assert.equal(offs.length,1);

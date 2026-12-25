@@ -49,11 +49,11 @@ async function world({udp=UDP,tcp='',busy=false,relaySays='ready\n',devices,fast
   const phone={serial:'PHONE',raw:{productName:'Pixel 8',vendorId:0x18d1,productId:1},async connect(){log.push('connect phone');}};
   const adb={
     subprocess:{noneProtocol:{async spawnWaitText(cmd){if(w.shellWait)await w.shellWait;if(w.shellError)throw w.shellError();log.push('sh '+cmd.split(' ')[0]+(cmd.includes('/udp')?' udp':cmd.includes('/tcp')?' tcp':''));return cmd.includes('/udp')?w.udp:cmd.includes('/tcp')?w.tcp:w.says?.[cmd.split(' ')[0]]??'';},
-      async spawn(cmd){log.push('spawn '+cmd);const out=new TextEncoder().encode(w.relaySays),chunks=[out];if(w.relaySays.includes('ready'))chunks.close=false;
+      async spawn(cmd){log.push('spawn '+cmd);if(w.deaf==='spawn')return new Promise(()=>{});const out=new TextEncoder().encode(w.relaySays),chunks=[out];if(w.relaySays.includes('ready'))chunks.close=false;
         let end;const exited=new Promise(r=>{end=r;});return {output:stream(chunks),exited,kill(){log.push('kill relay');end();}};}}},
     async sync(){return {async write({filename,file}){const r=file.getReader();let n=0;for(;;){const {done,value}=await r.read();if(done)break;n+=value.length;}log.push(`push ${filename} ${n>0}`);},async dispose(){}};},
     async rm(p){log.push('rm '+p);},
-    async createSocket(address){log.push('socket '+address);if(w.refused?.includes(address))throw Error('Socket open failed');if(w.slowSocket&&address==='tcp:20885')await new Promise(r=>setTimeout(r,w.slowSocket));const written=[];let push;
+    async createSocket(address){log.push('socket '+address);if(w.deaf===address)return new Promise(()=>{});if(w.refused?.includes(address))throw Error('Socket open failed');if(w.slowSocket&&address==='tcp:20885')await new Promise(r=>setTimeout(r,w.slowSocket));const written=[];let push;
       const readable=address==='tcp:8080'?stream([new TextEncoder().encode('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}')]):new ReadableStream({start(c){push=c;}});
       const s={address,written,push:b=>push.enqueue(b),end:()=>push.close(),readable,writable:new WritableStream({write(b){written.push(b);}}),async close(){log.push('close '+address);}};sockets.push(s);return s;},
     async close(){log.push('adb.close');if(w.hang)return new Promise(()=>{});}};
@@ -85,8 +85,22 @@ usbTest('devices() lists Control Hubs only and never opens one',async()=>{
 
 usbTest('a command the cable is pulled under fails as disconnected, not as finished with no words',async()=>{
   for(const how of ['unplug','lose']){const w=await world(),hub=await w.usb.open('HUB1');let end;w.shellWait=new Promise(r=>{end=r;});
-    const run=hub.shell('pm install -r -g x');await tick();w[how]();await tick();end();
-    await assert.rejects(run,e=>e.code==='disconnected',how);}
+    const run=assert.rejects(hub.shell('pm install -r -g x'),e=>e.code==='disconnected',how);await tick();w[how]();await tick();end();
+    await run;}
+});
+usbTest('a socket the hub never answers as the cable is pulled ends what waits on it, and the hub opens again',async()=>{
+  // Tango leaves createSocket() waiting for ever when the link ends under it.
+  for(const [deaf,ask] of [['shell',h=>h.shell('ls')],['shell',h=>h.robocol()],['spawn',h=>h.robocol()],['tcp:8080',h=>h.http('GET','/js/rcInfo.json')]])for(const how of ['unplug','lose']){
+    const w=await world(),hub=await w.usb.open('HUB1');if(deaf==='shell')w.shellWait=new Promise(()=>{});else w.deaf=deaf;
+    const run=ask(hub).then(()=>'answered',e=>e.code);await tick();w[how]();
+    assert.equal(await Promise.race([run,new Promise(r=>setTimeout(r,1000,'still waiting'))]),'disconnected',deaf+' '+how);
+    if(how==='unplug'){w.shellWait=w.deaf=null;assert.equal(await (await w.usb.open('HUB1')).shell('ls'),'');}}
+});
+usbTest('a second Control Hub opened while the first still opens waits for it, whether or not the first opens',async()=>{
+  for(const fails of [false,true]){const w=await world(),hub=(serial,raw)=>({serial,raw:{...w.raw,...raw},async connect(){w.log.push('connect '+serial);return {};}});
+    w.devices=[hub('HUB1',fails?{async open(){throw new DOMException('Access denied.','NetworkError');}}:{}),hub('HUB2')];
+    const first=w.usb.open('HUB1').then(c=>c.serial,e=>e.code),second=w.usb.open('HUB2');
+    assert.equal(await first,fails?'busy':'HUB1');assert.equal((await second).serial,'HUB2');assert.equal(w.usb.current().serial,'HUB2');}
 });
 
 usbTest('http opens one tcp:8080 socket per request and parses the reply',async()=>{

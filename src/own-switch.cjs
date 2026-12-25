@@ -6,7 +6,7 @@
 //   use(kind, host)     a page is using it there now: nothing switches it off.
 //   release(kind)       the work is done, has failed or stopped, or the page was left: off after the grace period.
 //   connected(host)     the robot is reached again (plugged back in, opened in Drive): whatever was left on goes off, unless
-//                       it is needed by then. A switch-off that failed is tried again here.
+//                       it is needed by then, and then once that is released. A switch-off that failed is tried again here.
 //   unplugged(host)     the robot has gone: a switch-off waiting for it waits for the next connection instead.
 //   idle()              resolves once no switch-off is running, for anything that writes to the robot to wait on.
 // Never while it is needed (needed(kind), asked before and during the switch-off), never while anything else sends or builds
@@ -22,7 +22,9 @@ class OwnSwitch{
   use(kind,host){this.cancel(kind);if(host)this.hosts.set(kind,host);}
   release(kind,host=this.hosts.get(kind),ms=this.grace){if(!host)return;this.cancel(kind);this.hosts.set(kind,host);
     const timer=this.setTimer(()=>{if(this.waiting.get(kind)?.timer===timer)this.waiting.delete(kind);this.fire(kind,host);},ms);timer?.unref?.();this.waiting.set(kind,{host,timer});}
-  connected(host){for(const kind of this.kinds){this.failures.delete(`${kind} ${host}`);if(!this.waiting.has(kind)&&!this.needed(kind))this.release(kind,host);}}
+  connected(host){for(const kind of this.kinds){this.failures.delete(`${kind} ${host}`);
+    // Needed now: its release has to know the robot, unless it is in use on another.
+    if(this.needed(kind)){if(!this.hosts.has(kind))this.hosts.set(kind,host);}else if(!this.waiting.has(kind))this.release(kind,host);}}
   unplugged(host){for(const [kind,w] of [...this.waiting])if(w.host===host)this.cancel(kind);}
   cancel(kind){const w=this.waiting.get(kind);if(w){this.clearTimer(w.timer);this.waiting.delete(kind);}}
   pending(kind){return this.waiting.has(kind);}

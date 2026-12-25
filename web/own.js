@@ -65,6 +65,8 @@ export const debugSource=({at=new Date(),off=false}={})=>ownSource('debug',{at,o
 // ---- OnBot Java through the carrier's web server (the robot's port 8080)
 const formEncode=s=>encodeURIComponent(s).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16));
 const sourcePath=file=>{if(!/^[A-Za-z_][\w]*(\/[A-Za-z_][\w]*)*\.java$/.test(file))throw Error(`${file} is not a Java source path.`);return '/src/'+file;};
+// A question lost on the way is asked again, up to 5 times in a row: the robot builds on without it.
+const asked=async(fn,poll)=>{for(let missed=0;;){try{return await fn();}catch(e){if(e.code==='disconnected'||++missed>5)throw e;}await delay(poll);}};
 function onBot(c){const call=(method,route,body)=>c.http(method,route,body,{timeout:15000});
   const me={host:c.host,
     async available(){const r=await call('GET','/java/build/status');if(r.status!==200)throw Error(`The robot at ${c.host} has no OnBot Java (HTTP ${r.status}). Use a Control Hub, or a Robot Controller phone with its programming mode on.`);return JSON.parse(r.text);},
@@ -72,16 +74,18 @@ function onBot(c){const call=(method,route,body)=>c.http(method,route,body,{time
     async save(file,text){const r=await call('POST','/java/file/save?f='+sourcePath(file),'data='+formEncode(text));if(r.status!==200)throw Error(`The robot refused to save ${base(file)} (HTTP ${r.status}${r.text?`: ${r.text.slice(0,120)}`:''}).`);},
     async remove(file){const r=await call('POST','/java/file/delete','delete='+formEncode(JSON.stringify([decodeURIComponent(sourcePath(file))])));if(r.status!==200)throw Error(`The robot did not delete ${base(file)} (HTTP ${r.status}).`);},
     async status(){const r=await call('GET','/java/build/status');if(r.status!==200)throw Error(`The robot's build status could not be read (HTTP ${r.status}).`);return JSON.parse(r.text);},
-    // WRITES ON ROBOT: builds everything in OnBot Java and waits for it.
+    // WRITES ON ROBOT: builds everything in OnBot Java and waits for it. notStarted, on its error: the robot is idle and has built nothing since.
     async build({timeout=240000,poll=500,onProgress=()=>{}}={}){
-      const began=Date.now();let launched=NaN;
-      for(let attempt=0;attempt<2;attempt++){const r=await call('GET','/java/build/start');if(r.status===200){launched=Number(r.text.trim());break;}await me.waitIdle(timeout,poll);}
+      const began=Date.now(),before=(await asked(me.status,poll)).startTimestamp;let launched=null;
+      // A start refused or not answered may have begun a build all the same: the start time in the status tells, a moment later (-1: none since the app started).
+      for(let attempt=0;attempt<2;attempt++){const r=await call('GET','/java/build/start').catch(e=>{if(e.code==='disconnected')throw e;});if(r?.status===200){launched=parseInt(r.text,10);break;}await delay(poll);await me.waitIdle(timeout,poll);}
       onProgress('building');
       for(;;){if(Date.now()-began>timeout)throw Error('The robot did not finish building within 4 minutes.');
-        const s=await me.status();
-        if(s.completed&&!s.running&&(!Number.isFinite(launched)||s.startTimestamp>=launched)){const log=(await call('GET','/java/build/log')).text||'';return {built:!!s.successful,seconds:+((Date.now()-began)/1000).toFixed(1),log,errors:buildErrors(log)};}
+        const s=await asked(me.status,poll),ours=Number.isFinite(launched)?s.startTimestamp>=launched:![before,-1].includes(s.startTimestamp);
+        if(launched===null&&!ours&&!s.running)throw Object.assign(Error('The robot did not start building. Try again.'),{notStarted:true});
+        if(ours&&s.completed&&!s.running){const log=await asked(async()=>{const r=await call('GET','/java/build/log');if(r.status!==200)throw Error(`HTTP ${r.status}`);return r.text;},poll).catch(()=>'');return {built:!!s.successful,seconds:+((Date.now()-began)/1000).toFixed(1),log,errors:buildErrors(log)};}
         await delay(poll);}},
-    async waitIdle(timeout,poll){const began=Date.now();while(Date.now()-began<timeout){const s=await me.status();if(!s.running)return;await delay(poll);}throw Error('A build on the robot did not finish.');}};
+    async waitIdle(timeout,poll){const began=Date.now();while(Date.now()-began<timeout){const s=await asked(me.status,poll);if(!s.running)return;await delay(poll);}throw Error('A build on the robot did not finish.');}};
   return me;}
 // Just after a new configuration the robot restarts and its web server may refuse for a moment. 'rc' is the cable's word for refused,
 // 'lost' Wi-Fi's (web/wifi.js http: nothing answered).
@@ -153,7 +157,7 @@ export async function send(c,files,{keep=[],remove=[],retired=[],onProgress=()=>
   going();building=true;const result=await client.build({onProgress});
   if(!result.built)result.problem=await undo(result.errors);
   return {...result,written:names(),kept,backups,fixed:[],...(cleared.length?{cleared}:{}),...(uncleared.length?{uncleared}:{})};
-  }catch(e){if(!building)await putBack().catch(()=>{});throw Object.assign(e,{written:names(),partly:!building});}
+  }catch(e){building&&=!e.notStarted;if(!building)await putBack().catch(()=>{});throw Object.assign(e,{written:names(),partly:!building});}
   // Puts back what this send wrote over and takes off what it added, last first, each only while it still is (all or the start of) what
   // was sent. A file that already had this text stays.
   async function putBack(){for(const p of [...put].reverse()){const {prior}=p,on=await client.read(p.file);

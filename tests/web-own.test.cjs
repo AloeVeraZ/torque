@@ -136,6 +136,39 @@ ownTest('send: one that stops partway puts back what it wrote, and an error says
   const out=hub({files:{'A.java':'a0'},onSave:f=>{if(gone||f==='B.java'){gone=true;throw Error('cable');}}});
   await assert.rejects(own.send(out,{'A.java':'a1','B.java':'b1'}),e=>e.written.join()==='A.java'&&e.partly);assert.equal(out.files['A.java'],'a1');
 });
+// The robot's answer to one route, changed: fn gets the hub's own answer to ask for.
+const answers=(h,route,fn)=>{const http=h.http;h.http=(m,p,b)=>p===route?fn(()=>http(m,p,b)):http(m,p,b);return h;},lost=code=>{throw Object.assign(Error('lost'),{code});};
+const BUILT={completed:true,running:false,successful:true,startTimestamp:900};
+ownTest('send: a build the robot did not start is never taken for its last one, and what was written goes back',async()=>{
+  const own=await load();
+  for(const no of [()=>({status:500,text:'The Robot Controller did not answer Torque\'s link. Try again.'}),()=>lost('timeout')]){
+    const h=answers(hub({files:{'A.java':'a0'},build:BUILT}),'/java/build/start',async()=>no());
+    await assert.rejects(own.send(h,{'A.java':'a1','B.java':'b1'}),e=>e.message==='The robot did not start building. Try again.'&&!e.written.length);assert.deepEqual(h.files,{'A.java':'a0'});
+    // The robot did start and only its answer was lost: that build is the one that counts.
+    for(const [text,built] of [['a1',true],['bad',false]]){const s=answers(hub({files:{'A.java':'a0'},build:BUILT,ds:still(),...javac}),'/java/build/start',async ask=>{await ask();return no();});
+      assert.equal((await own.send(s,{'A.java':text})).built,built);assert.equal(s.files['A.java'],built?'a1':'a0');}}
+  // The Robot Controller app started again under it: it says -1, no build at all, not a new one. A build that shows a moment late counts.
+  let gone=false;const again=hub({files:{'A.java':'a0'},build:BUILT});answers(again,'/java/build/start',async()=>{gone=true;return lost('lost');});
+  answers(again,'/java/build/status',async ask=>gone?{status:200,text:'{"completed":true,"running":false,"successful":false,"startTimestamp":-1}'}:ask());
+  await assert.rejects(own.send(again,{'A.java':'a1'}),e=>/did not start building/.test(e.message)&&!e.written.length);assert.equal(again.files['A.java'],'a0');
+  let first=true;const late=answers(hub({files:{'A.java':'a0'},build:BUILT}),'/java/build/start',async ask=>{if(first){first=false;setTimeout(ask,700);}return {status:500,text:''};});
+  assert.equal((await own.send(late,{'A.java':'a1'})).built,true);assert.equal(late.files['A.java'],'a1');
+  // Started, with no start time in the answer: the last build's result is not this one's.
+  const h=hub({files:{},build:BUILT,...javac}),run=answers(h,'/java/build/start',async ask=>{setTimeout(ask,700);return {status:200,text:''};});
+  assert.equal((await own.send(run,{'A.java':'bad'})).built,false);
+});
+ownTest('send: a request lost while the robot builds is asked again, so a build that fails is still undone',async()=>{
+  const own=await load();
+  for(const route of ['/java/build/status','/java/build/log'])for(const no of [()=>lost('lost'),()=>lost(),()=>({status:500,text:'no answer'})]){
+    let n=1;const h=hub({files:{'A.java':'fine'},ds:still(),...javac});answers(h,route,async ask=>h.log.includes('GET /java/build/start')&&n-->0?no():ask());
+    const r=await own.send(h,{'A.java':'bad'});assert.equal(r.built,false);assert.equal(h.files['A.java'],'fine',route);assert.match(r.problem,/built it again\.$/);}
+});
+ownTest('send: a build that can no longer be followed changes nothing more on the robot; one that worked needs no log',async()=>{
+  const own=await load(),h=hub({files:{'A.java':'a0'}});answers(h,'/java/build/status',async ask=>h.log.includes('GET /java/build/start')?lost('lost'):ask());
+  await assert.rejects(own.send(h,{'A.java':'a1'}),e=>e.code==='lost'&&e.written.join()==='A.java'&&!e.partly);
+  assert.equal(h.files['A.java'],'a1');assert.equal(h.log.filter(l=>/save|delete/.test(l)).length,1);
+  const good=answers(hub(),'/java/build/log',async()=>lost('lost'));assert.equal((await own.send(good,{'A.java':'a1'})).built,true);
+});
 ownTest('send: stops before writing once the page is left',async()=>{
   const own=await load(),h=hub();
   await assert.rejects(own.send(h,{[DEBUG_JAVA]:own.debugSource()},{still:()=>false}),/Torque left this page before the robot started\./);

@@ -178,6 +178,18 @@ linkTest('a copy that never built is taken off, not put back, when its build fai
   const {putWifiLink}=await load(),h=hub('Q',{onHub:true,buildOk:[false,true]});
   assert.equal(await putWifiLink(h),'undone');assert.equal(h.file(),null);
 });
+linkTest('a link that does not answer in time is not taken for none: nothing is taken off or written, and the next read asks again',async()=>{
+  for(const [serial,opts,text] of [['PA',{helper:true,teamFails:true},SOURCE],['PB',{helper:true,version:3,linkBuilt:true,buildOk:[false,true]},V3]]){
+    const {putWifiLink}=await load(),h=hub(serial,opts);await put(h,text);h.log.length=0;let slow=true;const http=h.http;
+    h.http=async(m,p,b,o)=>{if(slow&&p==='/torque/ping')throw Error('The robot’s web server stopped answering.');return http(m,p,b,o);};
+    assert.equal(await putWifiLink(h),undefined,serial);assert.equal(h.file(),text);assert.ok(!h.log.some(l=>/save|delete|build\/start|shell am/.test(l)));
+    slow=false;await putWifiLink(h);assert.ok(h.log.includes('GET /torque/ping'));assert.equal(h.file(),text);}
+});
+linkTest('a build status lost on the way does not take off a link that built; one never read again leaves the file and says to build',async()=>{
+  for(const [serial,lost,did] of [['BA',1,true],['BB',1e9,'rebuild']]){const {putWifiLink}=await load(),h=hub(serial),http=h.http;let n=lost;
+    h.http=async(m,p,b,o)=>{if(p==='/java/build/status'&&h.log.includes('GET /java/build/start')&&n-->0)throw Error('The robot’s web server stopped answering.');return http(m,p,b,o);};
+    assert.equal(await putWifiLink(h),did,serial);assert.equal(h.file(),SOURCE);assert.ok(!h.log.includes('POST /java/file/delete'));}
+});
 linkTest('the cable dropping before any build: no Build message, and a later read undoes it',async()=>{
   const {putWifiLink}=await load(),h=hub('R');let drop=true;const http=h.http;
   h.http=async(m,p,b,o)=>{if(drop&&(p==='/java/build/start'||p==='/java/file/delete'))throw Error('The Control Hub disconnected.');return http(m,p,b,o);};
