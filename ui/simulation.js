@@ -6694,7 +6694,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // No robot to run on: the run drives the simulated pods, and keeps what it finds in the simulated robot's own calibration.
   const swerveSim=()=>!calConnection();
   swerveRun=window.DeckSwerveRun&&calRoot?window.DeckSwerveRun.create({box:$('#cal-swerve'),preview:$('[data-swerve-preview]'),dialog:$('#cal-swerve-config'),host:{
-    project:()=>swerveSim()?sampleProject():project,realProject:()=>project,sim:swerveSim,
+    project:()=>swerveSim()?sampleProject():project,realProject:()=>project,sim:swerveSim,target:()=>swerveSim()?project.setupId:calTargetKey(),
     debug:()=>({servoNote:()=>liveDebug?.servoNote()||'',send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},running:()=>!!liveDebug?.running(),latest:()=>liveDebug?.latest()||{},cutSince:(t,names)=>liveDebug?.cutSince(t,names)||''}),
     readout:()=>swerveSim()?(sampleRobot()?.readout||[]):configReadout(),
     config:()=>{if(swerveSim()){const v=virtualConfig();return v?{name:v.name,xml:v.xml,names:[v.name]}:null;}const c=activeConfigNow();return c?{...c,names:setupRead?.configurations||[]}:null;},
@@ -7380,7 +7380,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   function runTick(){const now=performance.now(),run=runsGoing(),going=run||checksGoing(),real=!!window.deckRun();
     if(going)runShown=now;const show=going||runShown>0&&now-runShown<600;
     if(runBanner.hidden===show){runBanner.hidden=!show;document.documentElement.toggleAttribute('data-robot-run',show);}
-    if(going){const asks=imuCal?.state().paused||markedCal?.state().paused;
+    if(going){const asks=imuCal?.state().paused||markedCal?.state().paused||swerveRun?.state().asking;
       const text=!run?'A robot check is running.':asks?'Calibration is waiting for your answer.':real?'Calibration is running on the robot.':'Calibration is running on the simulated robot.',what=runBanner.querySelector('[data-run-what]');
       if(what.textContent!==text)what.textContent=text;setHidden(runBanner.querySelector('[data-run-open]'),!run||!calLeaving);}
     // Drive with no robot open is the connect page.

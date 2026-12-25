@@ -88,6 +88,7 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     await until(()=>!!document.querySelector('#cal-swerve [data-swr-ask=straight]'));
     assert.match(await page.textContent('#cal-swerve [data-swr-ask=straight]'),/bevel gears all on the same side.*Torque does the rest/s);
     await shoot('swerve-run-straight');
+    await until(()=>document.querySelector('[data-run-what]').textContent==='Calibration is waiting for your answer.',null,5000);
     await page.click('#cal-swerve [data-swr-answer=yes]');
     // Pairing (the simulated servos sleep 0.7 s, as real ones do) and tuning run by themselves up to the one look.
     const look=()=>until(()=>!!document.querySelector('#cal-swerve [data-swr-ask=look]'),null,90000);await look();

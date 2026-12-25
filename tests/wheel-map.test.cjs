@@ -54,3 +54,7 @@ test('the sheet names each wheel’s motor, its port and its way round, as on th
   assert.match(now,/<td>Front left<\/td><td>rb<\/td><td>Control Hub, motor port 3<\/td><td>FORWARD<\/td>/);assert.match(now,/<td>Front right<\/td><td>rf<\/td><td>Control Hub, motor port 1<\/td><td>REVERSE<\/td>/);
   assert.match(after,/<td>Front left<\/td><td>lf<\/td><td>Control Hub, motor port 3<\/td>/);assert.match(now,/Lunala Red · configuration robot · 8 December 2026/);
   assert.match(W.sheetHtml(p,{robot:'<b>'}),/&lt;b&gt;/,'words are escaped');});
+
+test('a long motor name is fitted into its box on the sheet, and a short one is left as it is',()=>{
+  const m={...map,wheels:map.wheels.map((w,i)=>i?w:{...w,name:'left_front_drive_motor'})},html=W.sheetHtml(W.plan(m,null));
+  assert.match(html,/<text x="85" y="80" class="n" textLength="140" lengthAdjust="spacingAndGlyphs">left_front_drive_motor</);assert.match(html,/<text x="315" y="80" class="n">rf</);});

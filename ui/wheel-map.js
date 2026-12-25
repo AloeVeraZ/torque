@@ -29,7 +29,7 @@
   // the new ones (the configuration with them is on the robot), else the names on the robot now.
   function sheetHtml(p,{robot='',configuration='',date='',renamed=false}={}){const name=r=>renamed?r.to:r.name,by=Object.fromEntries(p.rows.map(r=>[r.key,r]));
     const where=r=>r.port===null?'Not in the configuration':`${r.hub||'Hub'}, motor port ${r.port}`;
-    const box=(k,x,y)=>{const r=by[k];return `<g><rect x="${x}" y="${y}" width="150" height="70" rx="6"/><text x="${x+75}" y="${y+30}" class="n">${esc(name(r))}</text><text x="${x+75}" y="${y+52}">${esc(r.port===null?r.direction:`port ${r.port} · ${r.direction}`)}</text></g>`;};
+    const box=(k,x,y)=>{const r=by[k];return `<g><rect x="${x}" y="${y}" width="150" height="70" rx="6"/><text x="${x+75}" y="${y+30}" class="n"${name(r).length>13?' textLength="140" lengthAdjust="spacingAndGlyphs"':''}>${esc(name(r))}</text><text x="${x+75}" y="${y+52}">${esc(r.port===null?r.direction:`port ${r.port} · ${r.direction}`)}</text></g>`;};
     return `<article class="wheel-sheet"><h1>Which motor is on each wheel</h1>
       <p>${[robot,configuration&&`configuration ${configuration}`,date].filter(Boolean).map(esc).join(' · ')}</p>
       <svg viewBox="0 0 400 330" role="img" aria-label="The chassis seen from above, front at the top"><text x="200" y="20" class="f">Front</text>

@@ -232,6 +232,9 @@
   // the new front next time. r: the run's result (roles, names, signs, R, F, motors, wheelMap, evidence.wheels, assign, hub);
   // mount: Setup's hub facing {hubLogo, hubUsb}, used when the run kept it. -> a new result
   const END_FOR_END={forward:'backward',backward:'forward',left:'right',right:'left',up:'up',down:'down'};
+  const OTHER_WAY={front:'back',back:'front',left:'right',right:'left'},OTHER_ID={forward:'reverse',reverse:'forward',left:'right',right:'left'},OTHER_MOVE={'Drive forward':'Drive backward','Drive backward':'Drive forward','Slide left':'Slide right','Slide right':'Slide left'};
+  // A finding's sentence with its move or its wheel named from the other end; which way the robot turned stays.
+  const otherWords=t=>t.replace(/^(?:Drive|Slide) \w+(?= turned the robot )/,m=>OTHER_MOVE[m]||m).replace(/^The (front|back) (left|right)(?= (?:wheel|motor) )/,(m,a,b)=>`The ${OTHER_WAY[a]} ${OTHER_WAY[b]}`);
   function otherEnd(r,mount){const roles=Object.fromEntries(CORNERS.map(k=>[k,r.roles[DIAGONAL[k]]])),names=CORNERS.map(k=>roles[k]),at=n=>r.names.indexOf(n);
     const signs=Object.fromEntries(Object.entries(r.signs||{}).map(([n,s])=>[n,-s])),label=k=>({frontLeft:'Front left',frontRight:'Front right',backLeft:'Back left',backRight:'Back right'})[k];
     const out={...r,roles,names,signs,R:r.R&&names.map(n=>r.R[at(n)]),F:r.F&&names.map(n=>-r.F[at(n)]),otherEnd:!r.otherEnd};
@@ -239,6 +242,8 @@
     if(r.motors)out.motors=Object.fromEntries(Object.entries(r.motors).map(([n,m])=>{const k=CORNERS.find(c=>roles[c]===n);return [n,k?{...m,label:label(k)}:m];}));
     if(r.wheelMap)out.wheelMap={...r.wheelMap,wheels:r.wheelMap.wheels.map(w=>{const was=r.wheelMap.wheels.find(x=>x.key===DIAGONAL[w.key]);return {...w,name:was.name,portLabel:was.portLabel,forward:-was.forward};}),
       moved:names.some((n,i)=>n!==r.wheelMap.before?.[i])};
+    if(r.straight)out.straight=r.straight.map(s=>({...s,id:OTHER_ID[s.id]||s.id,label:OTHER_MOVE[s.label]||s.label,...(s.measuredDirection?{measuredDirection:OTHER_WAY[s.measuredDirection]||s.measuredDirection}:{})}));
+    if(r.health?.reasons)out.health={...r.health,reasons:r.health.reasons.map(otherWords)};if(r.reasons)out.reasons=r.reasons.map(otherWords);
     const f=r.hub?.facing||mount;if(f?.hubLogo&&f.hubUsb)out.hub={...r.hub,facing:{hubLogo:END_FOR_END[f.hubLogo]||f.hubLogo,hubUsb:END_FOR_END[f.hubUsb]||f.hubUsb}};
     const ew=r.evidence?.wheels;if(ew)out.evidence={...r.evidence,wheels:Object.fromEntries(CORNERS.map(k=>[k,{...ew[DIAGONAL[k]],driveSign:-ew[DIAGONAL[k]].driveSign}]))};
     return out;}

@@ -394,6 +394,13 @@ test('The front is the other end turns the result end for end, and back again',(
   assert.equal(o.motors.rb.label,'Front left');assert.equal(o.evidence.wheels.frontLeft.name,'rb');assert.equal(o.otherEnd,true);
   const back=CT.otherEnd(o);for(const k of ['roles','names','signs','R','F'])assert.deepEqual(back[k],r[k]);assert.equal(back.otherEnd,false);
 });
+test('The front is the other end renames the moves and the wheels its findings name',()=>{
+  const straight=[{id:'forward',label:'Drive forward',dYaw:6,measuredDirection:'front'},{id:'reverse',label:'Drive backward',dYaw:0},{id:'left',label:'Slide left',dYaw:1,measuredDirection:'left'},{id:'right',label:'Slide right',dYaw:-5}];
+  const health=CT.healthScore({motors:{lf:{label:'Front left',stiff:true,breakaway:.4}},straight}),r={roles:{frontLeft:'lf',frontRight:'rf',backLeft:'lb',backRight:'rb'},names:NAMES.slice(),signs:{},straight,health,reasons:['Drive forward turned the robot 6.0° counter-clockwise, so a wheel drags or slips.']};
+  const o=CT.otherEnd(r);assert.deepEqual(o.straight.map(s=>[s.id,s.label,s.dYaw,s.measuredDirection]),[['reverse','Drive backward',6,'back'],['forward','Drive forward',0,undefined],['right','Slide right',1,'right'],['left','Slide left',-5,undefined]]);
+  assert.match(o.health.reasons[0],/^The back right wheel needs 40/);assert.deepEqual(o.health.reasons.slice(1),['Drive backward turned the robot 6.0° to the left.','Slide left turned the robot 5.0° to the right.']);assert.match(o.reasons[0],/^Drive backward turned the robot 6\.0° counter/);
+  const back=CT.otherEnd(o);for(const k of ['straight','health','reasons'])assert.deepEqual(back[k],r[k]);
+});
 test('every line that says a motor is moving names the motor powered and its port, when the names are wrong for the wiring',async()=>{
   const mount={a:'up',b:'backward'};
   const s=setup({swap:['frontLeft','backLeft'],reverse:['backRight']},{imu:{mount},rollFree:true,sensing:{mount},more:{checks:['motor-encoder','wheel-map'],portOf:n=>OWNER_PORTS[n],automaticOnly:true}});

@@ -239,3 +239,84 @@ test('Stop, the robot’s connection and leaving for another robot each end a si
     const answer=()=>{if(r.run.state().asking)r.run.respond(true);return done;};await r.page.until(()=>answer()||r.page.now()>=at);assert.equal(done,false);
     const t=r.page.now();end(r);await r.page.until(()=>done,t+8000);assert.equal(r.run.state().running,false,name);assert.ok(Object.values(r.run.state().states).every(x=>x.state!=='now'),name);}
 });
+
+// A run on a robot: the simulated pods behind Torque Debug's lines, on the page's own clock. h is what the page has: the open project, the
+// simulated robot's calibration, whether no robot is connected (sim), whether Torque Debug answers (on), which robot it is (target) and a cut motor.
+const TU=require('../ui/sim-tune.js'),copy=x=>JSON.parse(JSON.stringify(x)),yes=a=>a.kind==='mark'?[]:true;
+const hostRun=(project,{pods={},tune=async keys=>Object.fromEntries(keys.map(k=>[k,{ok:true,text:''}])),sim=false}={})=>{const page=slowPage(),f=R.feedback(project),sent=[],asked=[],shows=[],h={project,sample:{},sim,on:true,target:'A',cut:'',tuneStops:0};
+  const robot=R.simLink(P.simPods(f.modules,{sense:Object.fromEntries(f.modules.map(m=>[m.key,1])),wake:.7,...pods}),f,{auto:false});page.setInterval(()=>robot.step(.02),20);
+  const el=()=>({dataset:{},innerHTML:'',addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]}),box=el(),dialog={...el(),open:false,showModal(){this.open=true;},close(){this.open=false;}},preview={...el(),set innerHTML(x){shows.push(x);},get innerHTML(){return shows.at(-1)||'';}};
+  const debug={...robot,send:l=>{sent.push(l);return robot.send(l);},running:()=>h.on,cutSince:(t,names)=>names.includes(h.cut)?`“${h.cut}” drew too much current.`:''};
+  const globals={DeckSimConfig:C,DeckHardware:H,DeckWiring,DeckChassisCal,DeckSwervePairing:P,DeckChassisTeleop:require('../ui/sim-chassis-teleop.js')};page.load('swerve-chassis-run.js',globals,{activeElement:null});
+  const save=()=>{if(!h.sim)h.project.calibration=TU.sanitize(h.project.calibration);};
+  const run=globals.DeckSwerveRun.create({box,preview,dialog,host:{project:()=>h.sim?{...h.project,calibration:h.sample}:h.project,realProject:()=>h.project,sim:()=>h.sim,target:()=>h.target,debug:()=>debug,save,tune,stopTune(){h.tuneStops++;},config:()=>({name:'Lunala',xml:LUNALA_XML,names:['Lunala']}),
+    // As wheelChecked in ui/simulation.js: a new record for the wheel, and the moves to check again.
+    setWheel(key,{reversed,enc}){const p=h.project;p.robot.devices={...p.robot.devices,[key]:{...p.robot.devices?.[key],reversed}};const ch=p.calibration.chassis;ch.pods={...ch.pods,[key]:{...ch.pods?.[key],drive:true,...(enc?{enc}:{})}};delete ch.moves;save();}}});
+  run.shown(true);let done=true;
+  const me={page,run,h,sent,asked,shows,box,dialog,robot,chassis:()=>(h.sim?h.sample:h.project.calibration).chassis,start(only){done=false;run.start(only).then(()=>{done=true;});},
+    // Answers the questions until the run ends, or until one with this id.
+    async to(id,answer=yes){await page.until(()=>{const a=run.state().asking;if(a?.id===id&&id)return true;if(a){asked.push(a.id);run.respond(answer(a));}return done;},page.now()+900000);return run.state().states;},
+    async go(only,answer){me.start(only);return me.to('',answer);},ends:(ms=1000)=>page.until(()=>done,page.now()+ms),pass:async ms=>{const t=page.now()+ms;await page.until(()=>page.now()>=t,t+100);}};
+  return me;};
+const moving=lines=>lines.filter(l=>/^Q\t/.test(l)||/^[MC]\t/.test(l)&&+l.split('\t')[2]!==0);
+const allDone=(states,name='')=>{for(const [id,x] of Object.entries(states))assert.ok(['done','skipped'].includes(x.state),`${name} ${id}: ${x.state} ${x.text}`);};
+const servoLunala=()=>{const p=lunala();p.robot.wiring.sensors=[];for(const k of ['steerFront','steerBackLeft','steerBackRight'])p.robot.wiring.devices['robot.'+k].model='axon-max';return p;};
+
+test('a robot lost while a question waits ends the run, and nothing moves after it comes back',async()=>{const r=hostRun(lunala());r.start();await r.to('look');
+  r.h.on=false;await r.ends();assert.equal(r.run.state().running,false);assert.equal(r.run.state().asking,null);assert.match(r.run.state().states.wheels.text,/stopped sending readings/);assert.ok(r.h.tuneStops>0);
+  const n=r.sent.length;r.h.on=true;r.run.respond(true);await r.pass(5000);assert.deepEqual(moving(r.sent.slice(n)),[]);});
+
+test('another robot opened during a run ends it and gets nothing of it',async()=>{const r=hostRun(lunala()),a=r.h.project,b={...lunala(),setupId:'b'},was=copy(b.robot.devices);r.start();await r.to('look');
+  r.h.project=b;r.h.target='B';const n=r.sent.length;r.run.respond(false);await r.ends();assert.equal(r.run.state().running,false);assert.deepEqual(moving(r.sent.slice(n)),[]);
+  assert.deepEqual(b.robot.devices,was);assert.deepEqual(b.calibration.chassis?.pods??{},{});assert.equal(b.calibration.chassis?.swerveRun,undefined);assert.equal(a.calibration.chassis.swerveRun.rows.straight.state,'done');
+  assert.match(r.box.innerHTML,/The robot changed or reconnected during the run, so Torque stopped it\./);});
+
+test('the same robot connected anew, or unplugged, ends the run and keeps what it had measured',async()=>{for(const end of [h=>{h.target='A again';},h=>{h.sim=true;h.on=false;h.target='none';}]){const r=hostRun(lunala());r.h.project.setupId='lunala';r.start();await r.to('look');
+  end(r.h);r.run.respond(true);await r.ends();const rows=r.h.project.calibration.chassis.swerveRun.rows;assert.equal(rows.pair.state,'done');assert.equal(rows.wheels.state,'stopped');assert.equal(r.h.project.calibration.chassis.swerveRun.sim,false);assert.equal(r.h.sample.chassis?.swerveRun,undefined);assert.match(r.box.innerHTML,/data-swr-said/);}});
+
+test('a robot that is no swerve opened during a simulated run ends it, whatever it waits for',async()=>{for(const id of ['straight','look']){const r=hostRun(lunala(),{sim:true});r.start();await r.to(id);
+  r.h.project={setupId:'b',controller:'ftc',robot:C.robot({drivetrain:'mecanum'},'ftc'),calibration:{}};r.h.sample={};r.h.target='B';await r.ends();assert.equal(r.run.state().running,false,id);assert.equal(r.h.sample.chassis?.swerveRun,undefined);}});
+
+test('Setup changed during a run on a robot keeps the rest of what the run measures',async()=>{const r=hostRun(lunala());r.start();await r.to('look');r.h.project=copy(r.h.project);allDone(await r.to());
+  const ch=r.chassis();for(const id of ['straight','pair','tune','wheels','together'])assert.equal(ch.swerveRun.rows[id]?.state,'done',id);assert.ok(ch.moves.right);});
+
+test('every move checked together is kept, on each kind of swerve',{timeout:60000},async()=>{for(const [name,p] of [['measured',lunala()],['position servos',servoLunala()],['differential',diffSwerve(true)]]){const r=hostRun(p);allDone(await r.go(),name);
+  assert.deepEqual(r.chassis().moves,{forward:true,back:true,left:true,right:true},name);}});
+
+test('the look at the wheels sets a module’s checked turns on the record that is kept, and takes them back when it was wrong',async()=>{const r=hostRun(lunala());r.start();await r.to('look');
+  Object.assign(r.chassis().pods.front??={},{left:true,right:true});r.run.respond(false);await r.to('directions');r.run.respond(['front']);await r.to('look');
+  const was=r.chassis().pods.front;assert.equal(was.sense,-1);assert.deepEqual([was.left,was.right],[undefined,undefined]);
+  r.run.respond(false);await r.to('directions');r.run.respond(['front']);await r.to('look');allDone(await r.to());const now=r.chassis().pods;for(const k of ['front','backLeft','backRight'])assert.deepEqual([now[k].left,now[k].right],[true,true],k);});
+
+test('a steering motor the hub cut fails the step it happened in, and is let run again',async()=>{const p=lunala();for(const k of ['steerFront','steerBackLeft','steerBackRight'])p.robot.wiring.devices['robot.'+k].model='gobilda-5201';
+  assert.equal(R.feedback(p).modules[0].steer.kind,'dcmotor');const r=hostRun(p);r.start();await r.to('directions');r.h.cut='frontPodS';await r.pass(300);const n=r.sent.length;r.h.cut='';const st=await r.to();
+  assert.equal(st.directions.state,'failed');assert.match(st.directions.text,/“frontPodS” drew too much current/);assert.ok(r.sent.slice(0,n).includes('M\tfrontPodS\t0'));});
+
+test('a differential module too slow for its quarter turn still teaches which way its encoder counts, and turns back',async()=>{const p=diffSwerve(true),keys=R.feedback(p).modules.map(m=>m.key),r=hostRun(p,{pods:{sense:Object.fromEntries(keys.map(k=>[k,-1])),motorTop:300}});
+  r.start();await r.to('straight');const at=r.robot.angles();r.run.respond(true);await r.to('wheels');const back=r.robot.angles();allDone(await r.to());
+  for(const k of keys){assert.equal(r.chassis().pods[k].sense,-1,k);assert.ok(Math.abs(back[k]-at[k])<15,`${k} is back at straight: ${(back[k]-at[k]).toFixed(1)}°`);}});
+
+test('a tune made while the servo turned the other way is dropped when its encoder is found again',async()=>{const p=lunala();p.calibration={chassis:{pods:{front:{pid:{g:-1}},backLeft:{pid:{g:1}}}}};
+  const r=hostRun(p,{tune:async keys=>Object.fromEntries(keys.map(k=>[k,{ok:false,text:'It did not settle.'}]))}),st=await r.go();assert.equal(st.wheels.state,'done',st.wheels.text);assert.equal(r.chassis().pods.front.pid,undefined);assert.deepEqual(r.chassis().pods.backLeft.pid,{g:1});
+  r.chassis().pods.front.pid={g:-1};r.chassis().swerveRun.rows.tune={state:'done'};const again=await r.go('pair');assert.equal(again.pair.state,'done');assert.equal(again.tune,undefined,'not tuned any more');});
+
+test('Run again on a step of a differential swerve without encoders asks for straight first, and passes',{timeout:60000},async()=>{const r=hostRun(diffSwerve(false),{sim:true});allDone(await r.go());
+  for(const id of ['directions','together']){r.asked.length=0;allDone(await r.go(id),id);assert.equal(r.asked[0],'straight');}
+  r.asked.length=0;await r.go('wheels');assert.ok(!r.asked.includes('straight'));});
+
+test('a problem with the configuration is told after Find each module’s encoder alone, and on coming back to the page',async()=>{const cross={pods:{cross:[['front','backRight']]}};
+  const one=hostRun(lunala(),cross);await one.go('pair');assert.match(one.run.state().popup?.problems[0]||'',/front and back right modules are swapped/);assert.ok(one.dialog.open);
+  const away=hostRun(lunala(),cross);away.start();await away.to('look');away.run.shown(false);await away.to();assert.equal(away.dialog.open,false,'not over another page');away.run.shown(true);assert.ok(away.run.state().popup&&away.dialog.open);
+  const other=hostRun(lunala(),cross);other.start();await other.to('look');other.run.shown(false);await other.to();other.h.target='B';other.run.shown(true);assert.equal(other.run.state().popup,null,'not on another robot');});
+
+test('the configuration pop-up offers only what Torque can change',async()=>{const front={front:{hub:'expansion',port:1}};
+  const none=hostRun(lunala(),{pods:{ports:front}});await none.go('pair');const said=none.run.state().popup.problems.join(' ');assert.match(said,/plugged into analog port 1 on the Expansion Hub 2/);assert.doesNotMatch(said,/Torque can/);assert.match(none.dialog.innerHTML,/Torque cannot fix these by itself/);
+  const some=hostRun(lunala(),{pods:{cross:[['backLeft','backRight']]}});await some.go('pair');assert.match(some.run.state().popup.problems[0],/are swapped.*Torque can rename.*run this again\.$/,'the whole sentence, though a saved one is cut');assert.match(some.dialog.innerHTML,/Do you allow it to make its own/);});
+
+test('Results call a differential module’s steering corrected only when it was',()=>{const f=R.feedback(diff(true)),said=pods=>R.resultLines(f,{pods},{directions:{state:'done'}}).join(' ');
+  assert.match(said({frontLeft:{sense:-1,diffSteer:1}}),/Every module turns left when it is told to/);assert.match(said({frontLeft:{sense:1,diffSteer:-1}}),/other way round on front left/);});
+
+test('the arrows on the simulated robot show the way each wheel rolls now, a motor Setup reverses too',async()=>{const p=lunala();assert.equal(p.robot.devices.backRight.reversed,true);const r=hostRun(p,{sim:true});allDone(await r.go());
+  const ways=[];for(const svg of r.shows){const a=[...svg.matchAll(/d="M0 (-?)26[^"]*" class="swr-roll"/g)].map(m=>m[1]?'forward':'back');if(a.length===3&&ways.at(-1)!==a.join())ways.push(a.join());}
+  const all=x=>[x,x,x].join();assert.deepEqual(ways,[all('forward'),all('back'),all('forward'),all('back'),all('forward')],'the look, back again, then forward, backward and to each side');
+  assert.equal(r.chassis().pods.backRight.enc,1,'a reversed motor still counts up with its own power');});
