@@ -67,7 +67,7 @@ const grain=cached(()=>tiled(painted(256,256,(ctx,w)=>{
   const random=seeded(7),raw=Float32Array.from({length:w*w},random),image=ctx.createImageData(w,w),at=(x,y)=>raw[((y+w)%w)*w+(x+w)%w];
   for(let y=0;y<w;y++)for(let x=0;x<w;x++){const v=255*(.4*at(x,y)+.15*(at(x-1,y)+at(x+1,y)+at(x,y-1)+at(x,y+1)));image.data.set([v,v,v,255],(y*w+x)*4);}
   ctx.putImageData(image,0,0);
-},{color:false}),6));
+},{color:false}),10));
 // How much of the hall's light reaches each place on the foam: less beside the wall, the hive's feet and the flowers.
 const occlusion=cached(()=>{
   const n=512,data=new Uint8Array(n*n*4).fill(255),light=new Float32Array(n*n).fill(1),f=hive.frame,k=SIZE/n;
@@ -130,15 +130,15 @@ function buildWall(solid,black,metal,clear){
     // Clear sheets, a little inside the middle of the rails. Their sawn ends catch the light.
     const y=IN.y0-SHEET,z0=base+wall.rail.height*.9,z1=top-wall.rail.height*.9,meet=OUT.x0+RAIL-SHEET+.06;
     [[meet,sections[0][1]],sections[1],[sections[2][0],SIZE-meet]].forEach(([a,b])=>{
-      clear.add(clearSheet(),dye(box(a+.05,y-sheet.thickness/2,z0,b-.05,y+sheet.thickness/2,z1),seen(sheet.color,.2),sheet.opacity*.6),turn);
+      clear.add(clearSheet(),dye(box(a+.05,y-sheet.thickness/2,z0,b-.05,y+sheet.thickness/2,z1),seen(sheet.color,.28),sheet.opacity*.17),turn);
       for(const s of [a,b-.05])clear.add(clearSheet(),dye(box(s,y-sheet.thickness/2,z0,s+.05,y+sheet.thickness/2,z1),seen('#ffffff',.13),.8),turn);
     });
   }
 }
-// Clear plastic is seen by what it reflects, so the sheet is least clear where it reflects most: at a glancing angle.
+// Clear plastic: nearly nothing face on, and at a glancing angle a soft reflection of the grey floor and the hall.
 const clearSheet=cached(()=>{
   const m=material({vertexColors:true,transparent:true,depthWrite:false,roughness:.12,envMapIntensity:.9});
-  m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>','diffuseColor.a=min(.7,diffuseColor.a+.35*totalSpecular.g);\n#include <opaque_fragment>');};
+  m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>','diffuseColor.a=min(.8,diffuseColor.a+.45*pow(1.-abs(dot(normal,normalize(vViewPosition))),3.));\n#include <opaque_fragment>');};
   return m;
 });
 
@@ -152,10 +152,10 @@ function halo(r,steps){
 }
 export function buildGround(){
   const group=new THREE.Group(),add=(geometry,mat,{cast=false,receive=true,order=0}={})=>{const m=new THREE.Mesh(geometry,mat);m.castShadow=cast;m.receiveShadow=receive;m.renderOrder=order;group.add(m);return m;};
-  add(floor(),material({color:seen(tiles.color),vertexColors:true,map:seams(),bumpMap:grain(),bumpScale:3,aoMap:occlusion(),roughness:.96,envMapIntensity:.4}));
+  add(floor(),material({color:seen(tiles.color),vertexColors:true,map:seams(),bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.96,envMapIntensity:.4}));
 
   // Tape: cloth lying on the foam. The offset keeps it on top of the floor from any distance.
-  const cloth=material({vertexColors:true,bumpMap:grain(),bumpScale:3,aoMap:occlusion(),roughness:.9,envMapIntensity:.4,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}),strips=batch();
+  const cloth=material({vertexColors:true,bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.9,envMapIntensity:.4,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}),strips=batch();
   const lay=(r,z,color)=>strips.add(cloth,dye(box(r.x0+.008,r.y0+.008,z,r.x1-.008,r.y1-.008,z+.02),color));
   for(const a of ['red','blue']){
     const color=seen(tape.color[a],.42),g=zones.garden[a].rect,middle=(g.y0+g.y1)/2;
