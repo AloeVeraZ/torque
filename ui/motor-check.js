@@ -117,28 +117,28 @@
       const now=debug.latest()?.frame;if(!now?.m?.[i])return decideWhy('No readings are coming from the robot yet.');
       if(now.m[i].length<6)return decideWhy('The robot’s Torque Debug is older than this Torque. Press Put Torque Debug on again in Setup → Debug.');
       if(now.m[i][4])return decideWhy('The hub cut power to this motor. Check for a jam in Setup → Debug before retrying.');
-      if(now.tt||now.m.some(r=>finite(r?.[2])&&Math.abs(r[2])>.01))return decideWhy('Another motor is running on the robot. Stop it, then check again.');
-      let seenAt=Date.now(),cut=false,last=now.m[i][5],powered=false,skipped=false;const idle=[],during=[],still=[],moving=[];
-      const off=debug.listen(f=>{const r=f?.m?.[i];if(!r)return;seenAt=Date.now();cut||=!!r[4];if(finite(r[2])&&Math.abs(r[2])>.01)powered=true;const pos=f.m.map(x=>x?.[0]);
-        if(!powered)still.push({at:Date.now(),pos});else moving.push(pos);
+      if(now.tt&&!now.tt.fin||now.m.some(r=>finite(r?.[2])&&Math.abs(r[2])>.01))return decideWhy('Another motor is running on the robot. Stop it, then check again.');
+      let seenAt=performance.now(),cut=false,last=now.m[i][5],powered=false,skipped=false;const idle=[],during=[],still=[],moving=[];
+      const off=debug.listen(f=>{const r=f?.m?.[i];if(!r)return;seenAt=performance.now();cut||=!!r[4];if(finite(r[2])&&Math.abs(r[2])>.01)powered=true;const pos=f.m.map(x=>x?.[0]);
+        if(!powered)still.push({at:performance.now(),pos});else moving.push(pos);
         if(!(r[5]>last))return;last=r[5];if(!powered)idle.push(r[3]);else if(!skipped)skipped=true;else during.push(r[3]);});
-      const recent=()=>{const t=Date.now()-SETTLE_MS;return still.filter(x=>x.at>=t).map(x=>x.pos);};
+      const recent=()=>{const t=performance.now()-SETTLE_MS;return still.filter(x=>x.at>=t).map(x=>x.pos);};
       const settled=()=>{const w=recent();return w.length>=3&&encoderMoves({idle:w,during:[w[0],w[0]]}).every(x=>x.known||!finite(x.noise));};
       let keep=0,idleEnc=[];
       try{
-        const t0=Date.now();while(!(idle.length>=2&&(presence||Date.now()-t0>=SETTLE_MS&&settled()))&&Date.now()-t0<IDLE_MS){if(!live())return null;await wait(20);}
+        const t0=performance.now();while(!(idle.length>=2&&(presence||performance.now()-t0>=SETTLE_MS&&settled()))&&performance.now()-t0<IDLE_MS){if(!live())return null;await wait(20);}
         if(!idle.length)return decideWhy('No current readings came back from the robot.');
         if(!presence&&!settled())return {...decideWhy('An encoder was still moving before Torque turned it on. Keep the robot still, then check again.'),encoder:'unknown'};
         if(!live())return null;idleEnc=recent();
-        const line=`M\t${name}\t${power.toFixed(3)}`;if(!await debug.send(line))return null;keep=setInterval(()=>{if(live()&&!cut&&Date.now()-seenAt<300)void debug.send(line);},RESEND_MS);
+        const line=`M\t${name}\t${power.toFixed(3)}`;if(!await debug.send(line))return null;keep=setInterval(()=>{if(live()&&!cut&&performance.now()-seenAt<300)void debug.send(line);},RESEND_MS);
         const least=presence?PRESENCE_MS:MIN_MS;
-        const t1=Date.now();while(Date.now()-t1<MAX_MS&&!(Date.now()-t1>=least&&during.length>=2)){if(!live())return null;
+        const t1=performance.now();while(performance.now()-t1<MAX_MS&&!(performance.now()-t1>=least&&during.length>=2)){if(!live())return null;
           if(cut)return {...decideWhy('The hub cut power to this motor. Check the wheel for binding and inspect the motor current in Setup → Debug.'),stopped:true};
-          if(Date.now()-seenAt>=300)return {...decideWhy('Live readings stopped. Reconnect Torque Debug before retrying.'),stopped:true};
+          if(performance.now()-seenAt>=300)return {...decideWhy('Live readings stopped. Reconnect Torque Debug before retrying.'),stopped:true};
           await wait(20);}
       }finally{clearInterval(keep);off();await debug.send(`M\t${name}\t0`);await debug.send('X');
         // Until the robot says the motor is at 0, so whatever runs next starts from still.
-        const t2=Date.now();while(debug.running()&&Date.now()-t2<600){const r=debug.latest()?.frame?.m?.[i];if(r&&!(Math.abs(r[2])>.01))break;await wait(20);}}
+        const t2=performance.now();while(debug.running()&&performance.now()-t2<600){const r=debug.latest()?.frame?.m?.[i];if(r&&!(Math.abs(r[2])>.01))break;await wait(20);}}
       if(presence){const c=current({idle,during},{on:PRESENCE_ON,off:PRESENCE_OFF});
         return {...c,idleAmps:median(idle.filter(finite)),text:c.result==='off'?PRESENCE_OFF_WORDS:textOf(c.result,c.why),state:c.result==='on'?'ok':c.result==='off'?'fix':'unknown',encoder:'unknown',encoderAt:null};}
       return decide({idle,during,enc:{idle:idleEnc,during:moving},self:i,names,encoder:encoder?.(name),portOf});}

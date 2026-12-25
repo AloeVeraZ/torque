@@ -330,6 +330,14 @@ test('why Autonomous’ Send to robot is off is the full-size block above its ca
 
 // The IMU turn test (Calibrate → Mechanisms, after IMU tuning, ui/sim-turn-test.js) runs in Torque Debug (Mechanisms' chassis runs
 // the U line's test job): no op mode is sent, and the team says whether it faced each way. Export → Autonomous has no turn test.
+test('the IMU turn test moves on to its next angle without drawing its Stop button again, so a press on it always counts',()=>{
+  let drawn=0,text='';const state={textContent:'Turning to 90°'},rows={innerHTML:''};
+  const card={get innerHTML(){return text;},set innerHTML(x){text=x;drawn++;},addEventListener(){},querySelector:q=>({'[data-turn-state]':state,'[data-turn-rows]':rows})[q]&&text.includes(q.slice(1,-1))?q==='[data-turn-state]'?state:rows:null};
+  let t={live:true,running:{state:'Turning to 90°',rows:[],h:0}};const ui=require('../ui/sim-turn-test.js').create({box:card,test:()=>t,connected:()=>true});
+  ui.refresh();assert.equal(drawn,1);t={live:true,running:{state:'Turning to <0°',rows:['90°: 0.4° off'],h:90}};ui.refresh();
+  assert.equal(drawn,1,'Stop is the button that was pressed');assert.equal(state.textContent,'Turning to <0°');assert.match(rows.innerHTML,/<li>90°: 0\.4° off<\/li>/);
+  t={live:true,running:null,ask:{rows:['0°: 0.2° off']}};ui.refresh();assert.equal(drawn,2,'the question is drawn');
+});
 test('the IMU turn test runs in Torque Debug, shows how it goes, and ends with a question',()=>{
   const TT=require('../ui/sim-turn-test.js');
   let t=null,clicks=null;const calls=[],heading={textContent:''};

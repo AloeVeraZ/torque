@@ -323,8 +323,9 @@
       if(!sensor)throw Error('A live XY localizer is required for this estimate.');
       let pose=null,lost=false,ready=false,last;
       const off=debug.listen((frame,v)=>{
+        // As in frames(): a frame that came twice or a little late is skipped.
+        if(frame?.t<=last&&last-frame.t<1000)return;
         if(!finite(frame?.t)||frame.t<last||frame.t-last>300){lost=true;return;}
-        if(frame.t===last)return;
         last=frame.t;
         const reading=sensor.step(v,frame.t/1000,frame);if(!reading){if(ready)lost=true;return;}
         ready=true;pose=reading;

@@ -18,34 +18,37 @@
   function create({target,transfer,storage,history,restore,status,busy}){
     let current='',loaded=false,working=false,retryAt=0,message='',deferred=null;
     const key=t=>'torque-hub-checks:'+JSON.stringify([t.serial,t.setupId,t.config]);
-    const pending=k=>JSON.parse(storage.getItem(k)||'null');
+    // What waits for the hub: in the browser's storage, or held here while that is full.
+    const held=new Map(),read=k=>held.get(k)||storage.getItem(k),drop=k=>{held.delete(k);storage.removeItem(k);};
+    const put=(k,text)=>{try{storage.setItem(k,text);held.delete(k);}catch{held.set(k,text);}};
+    const pending=k=>{try{return JSON.parse(read(k)||'null');}catch{drop(k);return null;}};
     async function tick(update){
       const t=target(),k=t&&key(t),session=t&&JSON.stringify([k,t.connection]);
       if(current!==session){current=session;loaded=false;retryAt=0;message='';deferred=null;}
       if(!t){status('');return;}
       try{
-        if(update){storage.setItem(k,JSON.stringify(merge(pending(k),{...update,config:t.config},history)));retryAt=0;}
+        if(update){put(k,JSON.stringify(merge(pending(k),{...update,config:t.config},history)));retryAt=0;}
         status(message);
-        if(working||Date.now()<retryAt)return;
+        if(working||performance.now()<retryAt)return;
         if(deferred&&!busy()){const saved=deferred;deferred=null;restore(saved,t);}
-        if(loaded&&!storage.getItem(k))return;
+        if(loaded&&!read(k))return;
         working=true;
         try{
           const still=()=>{const v=target();return v&&key(v)===k&&v.connection===t.connection;};
           const {record}=await transfer('tuning-read',t);
           if(!still())return;
-          const snapshot=storage.getItem(k),local=snapshot&&JSON.parse(snapshot);
+          const local=pending(k),snapshot=read(k);
           const combined=merge(record,local||{config:t.config},history);
           if(local){
             await transfer('tuning-write',{...t,record:combined});
             if(!still())return;
-            if(storage.getItem(k)===snapshot)storage.removeItem(k);
+            if(read(k)===snapshot)drop(k);
           }
           loaded=true;
           if(record){if(busy())deferred=combined;else restore(combined,t);}
           message=record||local?'Checks synced to Control Hub over USB.':'Control Hub ready for checkpoints.';
         }finally{working=false;}
-      }catch(e){if(current!==session)return;loaded=false;retryAt=Date.now()+10000;message='USB sync will retry. '+(e.message||e);}
+      }catch(e){if(current!==session)return;loaded=false;retryAt=performance.now()+10000;message='USB sync will retry. '+(e.message||e);}
       status(message);
     }
     return tick;

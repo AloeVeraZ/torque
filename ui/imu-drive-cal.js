@@ -667,10 +667,13 @@
       r.turnSign=absoluteTurnSign(rest);
       log.push({pattern:keyOf(pattern),power:Array.isArray(power)?power.map(x=>+x.toFixed(2)):power,dYaw:+r.dYaw.toFixed(2),...(climb?{moved}:{})});return r;}
     async function settle(s=LIMITS.settleS){const until=now()+s;do{await freshReadings();look();const w=why(null,0);if(w)throw end(w);if(now()>=until)break;await clock.wait(50);}while(true);}
-    let still=null;
+    let still=null,paused=0;
+    // The robot has no power while it waits for a person, so a small change of heading meanwhile is drift, however long that took.
+    // A larger one is somebody turning the robot, and it is trimmed back like any other.
+    const waited=(y,at)=>{if(y!==null&&yawNow!==null){if(Math.abs(yawNow-y)<=LIMITS.trimDeg)paused+=yawNow-y;startT+=now()-at;}};
     // Back to the start heading: short pulses of whichever measured pattern turns the other way, at the power it was measured
     // at, sized by how much it turned. turners: [{pattern, dYaw, power, ran}] seen so far.
-    async function trim(turners){for(let i=0;i<LIMITS.trimTries;i++){const y=look();if(y===null)throw end('The IMU gives no reading.');const off=y-start-(still?.rate||0)*(now()-startT);if(Math.abs(off)<=LIMITS.trimDeg)return;
+    async function trim(turners){for(let i=0;i<LIMITS.trimTries;i++){const y=look();if(y===null)throw end('The IMU gives no reading.');const off=y-start-paused-(still?.rate||0)*(now()-startT);if(Math.abs(off)<=LIMITS.trimDeg)return;
         const pick=turners.filter(t=>Math.sign(t.dYaw)===-Math.sign(off)&&Math.abs(t.dYaw)>=threshold(still)).sort((a,b)=>Math.abs(b.dYaw)-Math.abs(a.dYaw))[0];if(!pick)return;
         const full=pick.ran||LIMITS.pulseS;await pulse(pick.pattern,Math.max(.08,Math.min(full,full*Math.abs(off)/Math.abs(pick.dYaw))),pick.power);}}
     // Each motor alone, climbing until it clearly moves, then the same pulse the other way to bring it back.
@@ -761,7 +764,7 @@
     // question says.
     let axisNow=o.upAxis||'Z';
     async function useAxis(){if(!o.axisSums||!o.yawFor||!o.tune)return;const p=o.tune.pickAxis(o.axisSums());if(!p.clear||p.axis===axisNow)return;
-      axisNow=p.axis;yawFn=o.yawFor(p.axis);trace=[];yawNow=null;say('Reading the IMU with the robot still.');still=await readStill();start=look();startT=now();log.push({axis:p.axis});}
+      axisNow=p.axis;yawFn=o.yawFor(p.axis);trace=[];yawNow=null;say('Reading the IMU with the robot still.');still=await readStill();start=look();startT=now();paused=0;log.push({axis:p.axis});}
     // Every motor's power for a move, each times its pattern sign, with General chassis tuning's compensation so far.
     const compPowers=(pattern,power,comp)=>{const raw=pattern.map(x=>x*power),c=o.teleop?.compOf?.(comp,names.map(name=>({name})));return c?o.teleop.compensate(raw,c):raw;};
     // The turn, tuned on the simulated robot by the law the robot's code turns by (DeckChassisTeleop.turnStep): a spin at
@@ -853,11 +856,11 @@
       const measuredFault=(text,faults=[],extra={})=>fail(text,faults,{...(activeCheck==='wheel-map'?{retryPhase:'corners'}:activeCheck==='directions'?{retryPhase:'hub'}:{}),...extra,recoverable:true});
       const limited=()=>{enter('results');say('');return {ok:true,general:true,phases,log,evidence:evidence(),...(health||{}),...(wheelMap?{wheelMap,names:names.slice(),roles:Object.fromEntries(SLOTS.map((s,i)=>[s.key,names[i]]))}:{})};};
       // A question for the person, from the run's buttons: what they saw. Stop, or leaving the page, ends the run.
-      const asked=async(q,choices)=>{const a=choices?await o.choose?.(q,choices):await o.ask?.(q);t0=now();await freshReadings();look();const w=why(null,0);if(w)throw end(w);if(a==='stop'||a===undefined)throw end('Stopped.');return a;};
+      const asked=async(q,choices)=>{const y=yawNow,at=now(),a=choices?await o.choose?.(q,choices):await o.ask?.(q);t0=now();await freshReadings();look();const w=why(null,0);if(w)throw end(w);waited(y,at);if(a==='stop'||a===undefined)throw end('Stopped.');return a;};
       const watchMove=async kind=>{
-        if(!o.beforeObservation)return;
+        if(!o.beforeObservation)return;const y=yawNow,at=now();
         if(!await o.beforeObservation(kind))throw end(why(null,0)||(canceled()?'Stopped.':'Stopped before the robot moved, because Torque did not get your OK. Run it again when you are ready.'));
-        t0=now();await freshReadings();look();const problem=why(null,0);if(problem)throw end(problem);
+        t0=now();await freshReadings();look();const problem=why(null,0);if(problem)throw end(problem);waited(y,at);
       };
       // A motor as the screen names it while it moves: its configuration name and port, never a wheel Setup may have wrong.
       const label=i=>SLOTS[i].label,motor=n=>{const port=o.portOf?.(n);return port?`${n} (${port})`:n;},motorFault=(name,fault,check)=>({part:name,kind:'motor',fault,check});
@@ -1091,8 +1094,8 @@
           t0=now();await freshReadings();look();const problem=why(null,0);if(problem)throw end(problem);
           return true;
         }
-        const again=await o.retryDirections(message);t0=now();await freshReadings();look();
-        const problem=why(null,0);if(problem)throw end(problem);
+        const y=yawNow,at=now(),again=await o.retryDirections(message);t0=now();await freshReadings();look();
+        const problem=why(null,0);if(problem)throw end(problem);waited(y,at);
         return again===true;
       }
       const measureYawPatterns=async(power,seconds,{comparing=false,pairs=PAIRS}={})=>{
@@ -1418,9 +1421,11 @@
         begin('turn');enter('turn');
         if(o.tuneTurn){say('Tuning the turn in Torque Debug.');const job=o.tuneTurn({names:names.slice(),powers:d.ccw,axis:axisNow,sign:flip?-1:1,comp});turning=job;
           try{turnRes=await job.done;}finally{turning=null;}if(stopPressed||turnRes?.interrupted)throw end(turnRes?.problem||'Stopped.');
+          // A motor cut at a high power, then a lower one that landed: the tuning dealt with it. One still cut stops the next pulse.
+          if(turnRes?.best)cutMotor=null;
           t0=now();start=null;trace=[];if(o.yawFor)yawFn=o.yawFor(axisNow);
           await freshReadings();
-          start=look();const w=why(null,0);if(w)throw end(w);}
+          start=look();startT=now();paused=0;const w=why(null,0);if(w)throw end(w);}
         else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
         await trim(turners2);if(turnRes)turnRes={...turnRes,comp};
         // After sample moves that failed, what landed is only a reading: nothing of it is saved, so no words say it was kept.

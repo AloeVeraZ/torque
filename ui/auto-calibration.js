@@ -281,12 +281,14 @@
     const link={running:sameRobot,values:()=>sameRobot()?debug.values():{},send:line=>sameRobot()?debug.send(line):false};
     const run=IC.createRun({general:true,boundedPulse:true,link,listen:fn=>debug.listen(fn),
       clock:{now:()=>performance.now()/1000,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms))},
-      names,imuName:imu,imuKind:'hub',yaw:IC.yawReader('hub',imu,up),away:unavailable});
+      names,robot:project.robot,imuName:imu,imuKind:'hub',yaw:IC.yawReader('hub',imu,up),away:unavailable});
     const yaw=IC.yawReader('hub',imu,up);
     let canceled=false,complete=false,off,end,lastAt=0;
     const detach=()=>{off?.();end?.();};
     const cancel=()=>{canceled=true;run.stop();detach();};
     off=debug.listen((f,v)=>{
+      // The same reading twice, or one a little older that came late: skip it. Time far back is a new Torque Debug session.
+      if(samples.length&&f.t<=samples.at(-1).t&&samples.at(-1).t-f.t<1000)return;
       const field=up.axis==='X'?'wx':up.axis==='Y'?'wy':'yaw';
       if(!finite(v['i:'+imu+':'+field])||!finite(f.t)||samples.length>=2400){cancel();return;}
       const counts=names.map(n=>v['m:'+n+':pos']),heading=yaw(v,f.t/1000);
@@ -303,7 +305,8 @@
         const result=await run.sample(pattern,pulse.seconds,pulse.power);
         if(!result.ok||canceled||unavailable()||performance.now()-lastAt>500||hardware!==dependency(project,'drive'))
           return fail(result.text||'The reference move stopped. Start it again.');
-        complete=true;off();return true;
+        // A robot too fast for the clear space drives for less time.
+        pulse.seconds=result.ran;complete=true;off();return true;
       }catch(e){cancel();throw e;}
     })();
     return {cancel,done,finish(reference){

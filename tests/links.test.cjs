@@ -284,3 +284,19 @@ test('the encoder cable answer: what Torque keeps until Configure saves comes fi
   assert.equal(W.encoderCable(st,'rightBack',{rightBack:{encoder:true}}),true,'the robot’s note');
   assert.equal(W.encoderCable(st,'rightBack',{rightBack:{encoder:true}},{rightBack:false}),false,'kept in Torque, not yet saved on the robot');
   assert.equal(W.encoderCable(st,'rightBack',{rightBack:{encoder:false}},{other:true}),false);});
+test('the left turn pop-up keeps a turn however long the robot then stands still, and still reads one made after a long wait',()=>{
+  // A page just big enough for the pop-up: its parts are found by their attribute, and the clock is the test's.
+  const parts={},part=q=>parts[q]??={textContent:'',innerHTML:'',focus(){}},doc=globalThis.document,links=globalThis.DeckLinks,clock=performance.now;let ms=1;
+  const dlg={setAttribute(){},querySelector:part,addEventListener(){},append(){},showModal(){},close(){},remove(){}};
+  globalThis.document={createElement:()=>dlg,body:{append(){}},querySelectorAll:()=>[],addEventListener(){}};globalThis.DeckLinks=L;performance.now=()=>ms;
+  try{require('../ui/sim-imu-left.js');
+    for(const [kind,read] of [['hub',(yaw,rate)=>({'i:x:wz':rate,'i:x:yaw':yaw})],['hub',(yaw,rate)=>({'i:x:wy':rate,'i:x:yaw':0})],['pinpoint',(yaw,rate)=>({'i:x:h':yaw+(ms%40?.02:-.02)})]])
+      // Still, turned, still again (seconds), then a second quarter turn at the end where `more` says so.
+      for(const [before,after,more] of [[2,70,false],[58,5,false],[2,70,true]]){let frame,kept=null,yaw=0;
+        const box=globalThis.DeckImuLeft.leftDialog({kind,name:'x',listen:fn=>{frame=fn;return ()=>{};},done:r=>{kept=r;}});
+        const run=(s,rate)=>{for(let k=0;k<s*50;k++){ms+=20;yaw+=rate*.02;frame({t:ms},read(((yaw+180)%360+360)%360-180,rate));if(k===70)frame({t:ms-60},read(0,0));}};
+        run(before,0);run(3,30);run(after,0);if(more){run(2,30);run(1,0);}
+        const want=more?150:90;assert.ok(Math.abs(part('[data-left-turned]').textContent-want)<3,`${kind} ${before} s, ${after} s: ${part('[data-left-turned]').textContent}`);
+        box.done();assert.ok(Math.abs(kept?.turned-want)<3,part('[data-left-said]').textContent);assert.equal(kept.sign,1);}
+  }finally{globalThis.document=doc;globalThis.DeckLinks=links;performance.now=clock;}
+});

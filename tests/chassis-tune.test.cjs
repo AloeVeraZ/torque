@@ -311,7 +311,7 @@ function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={},rollFree=false,s
       const {dx,dy}=rel(),turned=((robot.pose().heading-from.heading+540)%360)-180;
       const yes=q==='Did the robot turn left?'?turned>2:q==='Did the robot slide left?'?dy>1&&dy>Math.abs(dx):dx>1&&dx>Math.abs(dy);
       return answer(q,yes?'yes':'no');},...more});
-  return {run,robot,phases,asked,truth,said};}
+  return {run,clock,robot,phases,asked,truth,said};}
 
 test('an automatic run with no accelerometer decides every direction itself: the IMU’s turn, then Setup’s names',async()=>{
   const moves=[],s=setup({},{more:{automaticOnly:true,beforeObservation:()=>assert.fail('asked the observer'),onMove:id=>moves.push(id)}});
@@ -1142,4 +1142,32 @@ test('a carried check counts only where the run reaches the drive directions and
     assert.equal((await continued([],{carry:c=>{spoil(c);return c;}})).r.partial,true,String(spoil));
   const s=setup({reverse:[]},{more:{checks:['motor-encoder'],carry:{results:{'imu-still':'completed','wheel-map':'completed',directions:'completed','sample-moves':'completed',turn:'completed'}}}});
   const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(r.partial,true,'no saved directions, so there are no wheels to write');assert.equal(r.roles,undefined);
+});
+// ---- after a long wait: the still reading's drift is not trusted over minutes
+const LANDED={mode:'standard',tolerance:2,rounds:[{power:.75,worst:1,ok:true}],best:{power:.75,slowFrom:80,brake:.0015,worst:1,ok:true}},TURN=['imu-still','motor-encoder','directions','turn'];
+const off90=s=>((s.robot.pose().heading-90+540)%360)-180;
+test('a turn tuning of two minutes leaves the robot facing as the tuning left it, whatever its IMU drifts',async()=>{
+  for(const drift of [0,.3]){const sent=[];let s,at;
+    s=setup({reverse:[]},{imu:{drift},more:{checks:TURN,tuneTurn:()=>({done:(async()=>{for(let k=0;k<120;k++)await s.clock.wait(1000);
+      at=s.robot.pose().heading;const send=s.robot.send;s.robot.send=l=>{if(l.startsWith('M')&&+l.split('\t')[2])sent.push(l);return send(l);};return LANDED;})(),stop(){}})}});
+    const r=await s.run.go();assert.ok(r.ok,r.text);assert.deepEqual(sent,[],`drift ${drift}: no motor runs after the tuning`);assert.equal(s.robot.pose().heading,at);}
+});
+test('a question answered minutes later never turns the robot away from where it faced',async()=>{
+  // The IMU drifts while the robot works and holds still while it waits, so the drift it read says nothing of the wait.
+  let s,waited=0;const plain=I.yawReader('hub','imu',{axis:'Z',sign:1});
+  s=setup({reverse:[]},{imu:{drift:0,noise:0},more:{checks:TURN.slice(0,3),yaw:(v,t)=>plain(v,t)+.05*(t-waited),yawFor:null},
+    answer:async(q,a)=>{for(let k=0;k<240;k++){await s.clock.wait(1000);waited+=1;}return a;}});
+  const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(s.asked.length,2);assert.ok(Math.abs(off90(s))<=I.LIMITS.trimDeg+2,`${off90(s)}° off`);
+});
+test('a motor the current limit stopped during turn tuning ends the run only when no lower power landed',async()=>{
+  for(const best of [LANDED.best,null]){let cut=false,frame=null;
+    const s=setup({reverse:[]},{more:{checks:TURN,listen:fn=>{frame=fn;return ()=>{frame=null;};},
+      tuneTurn:()=>({done:(async()=>{await s.clock.wait(200);cut=true;await s.clock.wait(80);cut=false;await s.clock.wait(500);return {...LANDED,best,issue:'Turn tuning missed at 100% because the drive motor “rb” drew too much current, so Torque checked 75% again and kept it.'};})(),stop(){}})}});
+    const step=s.robot.step;s.robot.step=dt=>{step(dt);frame?.({t:s.robot.time()},{...s.robot.values(),'m:rb:cut':cut?1:0});};
+    const r=await s.run.go();
+    if(best){assert.ok(r.ok,r.text);assert.equal(r.turn.best.power,.75);}else{assert.equal(r.ok,false);assert.match(r.text,/hub cut power to rb/);}}
+  // The same cut in any other pulse still ends the run at once.
+  let frame=null,on=false;const s=setup({reverse:[]},{more:{checks:TURN,listen:fn=>{frame=fn;return ()=>{frame=null;};},say:t=>{if(/^Test pulse 3 /.test(t))on=true;}}});
+  const step=s.robot.step;s.robot.step=dt=>{step(dt);frame?.({t:s.robot.time()},{...s.robot.values(),'m:rb:cut':on?1:0});};
+  const r=await s.run.go();assert.ok(on);assert.equal(r.ok,false);assert.match(r.text,/hub cut power to rb/);
 });

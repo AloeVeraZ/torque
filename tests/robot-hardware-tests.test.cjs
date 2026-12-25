@@ -307,3 +307,15 @@ test('motors named in Setup that this Control Hub does not have are named, and n
     assert.match(say(['a','b','c','d']),/^This Control Hub has no motor named frontLeft, frontRight, backLeft, backRight\. In Setup, open/);assert.equal(say(slots),'');
   }finally{delete global.DeckLinks;delete global.DeckSimConfig;}
 });
+test('the odometry straight line goes on past a reading that comes twice or late, and drives back; a new Torque Debug session fails it',async t=>{
+  const imu=require('../ui/imu-drive-cal.js'),names=['a','b','c','d'],keys=['frontLeft','frontRight','backLeft','backRight'];
+  const reference={motors:Object.fromEntries(keys.map((k,i)=>[k,{name:names[i],sign:1}])),forwardInchesPerTick:.01,strafeInchesPerTick:.01};
+  for(const [back,ok] of [[0,true],[20,true],[2000,false]]){let listener=null,time=5000,pos=0,pulses=0;t.mock.restoreAll();
+    const values=()=>({'i:imu:yaw':0,...Object.fromEntries(names.map(n=>[`m:${n}:pos`,pos]))}),send=at=>listener?.({t:at},values());
+    t.mock.method(imu,'createRun',()=>({stop(){},sample:async pattern=>{pulses++;for(let k=0;k<12;k++){pos+=50*pattern[0];send(time+=25);if(k===5)send(time-back);}return {ok:true,ran:.4};}}));
+    const p={controller:'ftc',robot:C.robot({},'ftc'),sensors:{localization:'encoders'},calibration:{chassis:{}}};
+    const go=()=>H.diagnostic('odometry-line',{debug:{listen(fn){listener=fn;return ()=>{listener=null;};},values,send(){}},manifest:{motors:names},ch:{imu:'imu'},project:p,reference,up:{axis:'Z',sign:1},roles:Object.fromEntries(names.map(x=>[x,'drive'])),
+      wheels:names.map(name=>({name,sign:1})),current:()=>true,setStop(){},say(){}},{goal:6});
+    if(!ok){await assert.rejects(go(),/readings were incomplete/);continue;}
+    const r=await go();assert.ok(Math.abs(r.pose.x-5.5)<.01,`${r.pose.x}`);assert.equal(pulses,2,'and back');}
+});

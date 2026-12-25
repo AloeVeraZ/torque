@@ -107,7 +107,8 @@
     function closeDialog(){cancelCapture();if(dlg.open)dlg.close();clean();}
     function clean(){clearInterval(watch);cancelCapture();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',closeDialog);
       if(current?.dialog===dlg)current=null;dlg.remove();}
-    function visibility(){if(document.hidden&&capture)closeDialog();}
+    // Nothing moves while the distance is typed, so only a move in progress ends.
+    function visibility(){if(document.hidden&&capture&&!moved){cancelCapture();reference();say('Torque was hidden, so this move was stopped and discarded. Your other moves are kept.');}}
     const watch=setInterval(()=>{if(!still())closeDialog();},200);
     dlg.addEventListener('close',clean,{once:true});window.addEventListener('pagehide',closeDialog);document.addEventListener('visibilitychange',visibility);
     dlg.addEventListener('change',e=>{

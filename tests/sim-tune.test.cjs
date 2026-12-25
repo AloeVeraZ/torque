@@ -160,3 +160,11 @@ test('a pulse may use its own motor position but cannot bind another motor or un
   assert.equal(T.templateOf('lift',{kind:'servo'}),'T4');
   assert.equal(T.templateOf('roller-intake',T.feedbackOf({role:'roller',kind:'dcmotor',encoder:false})),'T5');
 });
+test('what is kept under a motor, IMU or configuration name survives a reload, whatever the name',()=>{
+  const name='front left',long='Bras élévateur (droit) #2 & "3"',cal=JSON.parse(`{"mechs":{},"electronics":{"dir":{"${name}":{"reversed":true}},"cables":{"Mecanum test":{"lf":false}}},
+    "chassis":{"comp":{"kS":{"${name}":0.1}},"mount":{"hub imu":{"logo":"up"}},"byGeneral":{"evidence":{"encoders":{"${name}":{"role":"drive"},"__proto__":{"role":"x"},"constructor":1}}}}}`);
+  cal.electronics.dir[long]={reversed:false};
+  const kept=T.sanitize(JSON.parse(JSON.stringify(T.sanitize(cal))));
+  assert.deepEqual(kept.electronics,{dir:{[name]:{reversed:true},[long]:{reversed:false}},cables:{'Mecanum test':{lf:false}}});
+  assert.deepEqual([kept.chassis.comp,kept.chassis.mount,kept.chassis.byGeneral.evidence.encoders],[{kS:{[name]:.1}},{'hub imu':{logo:'up'}},{[name]:{role:'drive'}}]);
+});

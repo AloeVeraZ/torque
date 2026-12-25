@@ -43,3 +43,21 @@ test('a failed write stays queued, and a newer checkpoint survives an in-flight 
   assert.deepEqual(Object.keys(writes[0].progress.rows),['checks','wheels']);
   assert.deepEqual(Object.keys(remote.progress.rows),['checks','wheels','turn']);
 });
+// One hub and one browser: `full` and `raw` are the browser's storage, `rows` what each hub holds.
+function browser(){const values=new Map(),hubs={},b={values,full:false,serial:'ONE',reads:0,status:'',hub:s=>Object.keys(hubs[s]?.progress.rows||{})};
+  b.tick=sync.create({target:()=>b.serial&&{serial:b.serial,setupId:'kit',config:'cfg',connection:b.serial},busy:()=>false,history,restore(){},status:t=>{b.status=t;},
+    storage:{getItem:k=>values.get(k)||null,setItem:(k,v)=>{if(b.full)throw Error('Quota exceeded');values.set(k,v);},removeItem:k=>values.delete(k)},
+    transfer:async(action,t)=>{if(b.down)throw Error('Cable disconnected.');if(action==='tuning-read')b.reads++;else hubs[t.serial]=t.record;return {record:hubs[t.serial]||null};}});return b;}
+test('a check finished while the browser’s storage is full still reaches its own hub',async()=>{
+  const b=browser();b.full=true;await b.tick({progress:progress('checks',1)});assert.deepEqual(b.hub('ONE'),['checks']);assert.match(b.status,/synced/);
+  // With the hub away too it waits, past another robot's check, and goes over once its own hub is back.
+  b.down=true;await b.tick({progress:progress('wheels',2)});assert.match(b.status,/will retry/);
+  b.serial='TWO';await b.tick({progress:progress('turn',3)});b.down=false;b.full=false;
+  b.serial='ONE';await b.tick();assert.deepEqual(b.hub('ONE').sort(),['checks','wheels']);
+  b.serial='TWO';await b.tick();assert.deepEqual(b.hub('TWO'),['turn']);assert.equal(b.values.size,0);
+});
+test('a damaged waiting record is dropped once, and the next check still syncs',async()=>{
+  const b=browser();b.values.set('torque-hub-checks:'+JSON.stringify(['ONE','kit','cfg']),'{"progress":');
+  for(let i=0;i<4;i++)await b.tick();assert.doesNotMatch(b.status,/retry/);assert.equal(b.reads,1);
+  await b.tick({progress:progress('checks',1)});assert.deepEqual(b.hub('ONE'),['checks']);
+});

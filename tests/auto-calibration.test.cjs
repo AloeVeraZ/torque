@@ -145,6 +145,34 @@ test('custom Pinpoint resolution survives project reload and overrides the stock
   assert.equal(C.robot({odometry:{pinpoint:{ticksPerMm:-2}}},'ftc').odometry,undefined);
 });
 
+// A robot running Torque Debug, for one bounded drive pulse: a frame every 25 ms. extra(f, send) sends more of them.
+function pulseDebug(names,extra=()=>{}){
+  const listeners=new Set(),ends=new Set(),lines=[],values={'i:imu:yaw':0},start=performance.now(),manifest={chassisPulse:true};let command=null,on=true;
+  for(const n of names)values['m:'+n+':pos']=0;
+  const send=f=>{for(const fn of [...listeners])fn(f,values);};
+  const timer=setInterval(()=>{const t=performance.now(),f={t:t-start};
+    if(command){const done=t>=command.until;
+      if(!done)names.forEach((n,i)=>values['m:'+n+':pos']+=Math.sign(command.powers[i])*7);
+      f.cp={id:command.id,done,problem:'',samples:done?[[0,0,0,0,0],[.5,...names.map(n=>values['m:'+n+':pos'])]]:[]};}
+    send(f);extra(f,send);},25);
+  return {lines,end(){clearInterval(timer);on=false;},debug:{running:()=>on,latest:()=>({manifest}),values:()=>values,
+    listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);},onEnd(fn){ends.add(fn);return ()=>ends.delete(fn);},
+    send(line){lines.push(line);const f=line.split('\t');if(f[0]==='A')command={id:Number(f[1]),until:performance.now()+Number(f[2]),powers:[5,7,9,11].map(i=>Number(f[i]))};return true;}}};
+}
+const forwardMove=(p,extra)=>{const names=slots.map(k=>p.calibration.chassis.byGeneral.evidence.wheels[k].name),hub=pulseDebug(names,extra);
+  return {hub,cap:A.captureDrive(p,{debug:hub.debug,physicalDriveKey:()=>'test-hub',axis:'forward',direction:1,source:'control-hub'})};};
+test('Measure drive encoder travel goes on past a reading that comes twice or late, and stops when Torque Debug starts again',async()=>{
+  const p=project();general(p);
+  for(const [what,back] of [['twice',0],['late',20]]){const {hub,cap}=forwardMove(p,(f,send)=>send({t:f.t-back}));
+    try{assert.equal(await cap.done,true,what);assert.ok(cap.finish({inches:5,kind:'marks'}).ticks>0);}finally{hub.end();}}
+  let n=0;const {hub,cap}=forwardMove(p,(f,send)=>{if(++n===60)send({t:f.t-1400});});
+  try{await assert.rejects(cap.done,/stopped|restarted/i);assert.equal(hub.lines.at(-1),'X');}finally{hub.end();}
+});
+test('Measure drive encoder travel keeps a fast robot inside the clear space, and drives every other one as before',async()=>{
+  for(const [rpm,ms] of [[312,500],[435,500],[1150,196]]){const p=project();p.robot.driveRpm=rpm;general(p);const {hub,cap}=forwardMove(p);
+    try{await cap.done;assert.equal(+hub.lines.find(l=>l.startsWith('A\t')).split('\t')[2],ms,`${rpm} RPM`);
+      assert.ok(Math.abs(cap.finish({inches:5,kind:'marks'}).pulse.seconds*1000-ms)<1);}finally{hub.end();}}
+});
 test('a virtual Debug pulse measures powered strafe, and a broken link invalidates a completed draft',async()=>{
   const p=project();general(p);
   const listeners=new Set(),ends=new Set(),lines=[],names=slots.map(k=>p.calibration.chassis.byGeneral.evidence.wheels[k].name);

@@ -173,3 +173,17 @@ test('the presence check: 5 % for about 0.3 s, current only, plugged in or nothi
   assert.equal(M.current({idle:[0,0],during:[.02,.02]},{on:M.PRESENCE_ON,off:M.PRESENCE_OFF}).result,'unknown');
   assert.equal(M.current({idle:[0,.02],during:[.04,.05]},{on:M.PRESENCE_ON,off:M.PRESENCE_OFF}).result,'unknown','four times the idle noise is needed');
 });
+test('a computer clock set back during a check never keeps the motor running',async()=>{
+  const r=robot(['left']),real=Date.now;let on=0,off=0;try{await new Promise(d=>setTimeout(d,150));
+    const c=M.create({debug:{...r.debug,send(line){if(/^M\tleft\t0\.[1-9]/.test(line)&&!on){on=performance.now();setTimeout(()=>{Date.now=()=>real()-60000;},100);}if(line==='M\tleft\t0')off=performance.now();return r.debug.send(line);}}});
+    const giveUp=setTimeout(()=>c.stop(),4000),[x]=await c.motorsOn(['left']);clearTimeout(giveUp);
+    assert.ok(on&&off-on<2000,`powered for ${Math.round(off-on)} ms`);assert.equal(x.result,'on',x.text);
+  }finally{Date.now=real;r.stop();}
+});
+test('a turn that has ended on the robot does not hold the motor checks; one still running does',async()=>{
+  const r=robot(['left']);try{await new Promise(d=>setTimeout(d,150));
+    const after=fin=>M.create({debug:{...r.debug,latest:()=>{const l=r.debug.latest();return {...l,frame:{...l.frame,tt:{id:1,fin}}};}}}).motorsOn(['left']);
+    assert.match((await after(0))[0].why,/Another motor is running/i);assert.equal(r.sent.length,0);
+    const [x]=await after(1);assert.equal(x.result,'on',x.text);
+  }finally{r.stop();}
+});

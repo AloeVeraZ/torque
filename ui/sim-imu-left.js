@@ -79,10 +79,17 @@
     // Redrawn buttons take the focus with them: it goes to the safe one (Turn it again on the question, Done after it), never to Keep it.
     const buttons=(html,focus)=>{const x=dlg.querySelector('[data-left-buttons]');if(x){x.innerHTML=html;x.querySelector(`[data-left="${focus}"]`)?.focus();}};
     const close=()=>{if(shut)return;shut=true;off?.();if(dlg.open)dlg.close();dlg.remove();};
-    let readAt=0;off=o.listen((f,v)=>{const now=performance.now(),gap=readAt&&now-readAt>1000,t=Number.isFinite(f?.t)?f.t:now;readAt=now;if(shut||pending)return;
+    let readAt=0,lastT=0,turned=0,left=0;off=o.listen((f,v)=>{const now=performance.now(),gap=readAt&&now-readAt>1000,t=Number.isFinite(f?.t)?f.t:now;readAt=now;if(shut||pending)return;
+      // A reading a little older than the last came late: skip it.
+      if(!gap&&t<lastT&&lastT-t<1000)return;
       // A sensor that was switched off starts again from another heading, so a turn is never measured across a stop in the readings.
-      if(gap||t<samples.at(-1)?.t){samples.length=0;say('The readings from the robot stopped for a moment, so Torque started measuring again. Turn the robot to its left again.');}
-      samples.push({t,v:v||{}});if(samples.length>3000)samples.shift();const r=L().leftTurn(o.kind,o.name,samples),x=dlg.querySelector('[data-left-turned]');if(x)x.textContent=r.turned.toFixed(1);if(r.ok)say('');});
+      if(gap||t<lastT){samples.length=0;say('The readings from the robot stopped for a moment, so Torque started measuring again. Turn the robot to its left again.');}
+      lastT=t;samples.push({t:t-left,v:v||{}});const r=L().leftTurn(o.kind,o.name,samples),x=dlg.querySelector('[data-left-turned]');
+      // About a minute of readings. Once a turn counts, the time the robot stands still after it is left out (left, ms), so the turn is never pushed out.
+      // A rate moves the turn by at least .05° a reading (MOVING in leftTurn); a Pinpoint's heading wanders a little by itself.
+      if(samples.length>3000&&r.ok&&Math.abs(r.turned-turned)<(o.kind==='pinpoint'?.5:.02)){samples.pop();left=t-samples.at(-1).t;}
+      else{turned=r.turned;if(samples.length>3000&&!r.ok)samples.shift();}
+      if(x)x.textContent=r.turned.toFixed(1);if(r.ok)say('');});
     const done=()=>{const r=L().leftTurn(o.kind,o.name,samples);
       // Readings that stopped say nothing about the turn: it is measured again from the start once they are back.
       if(readAt&&performance.now()-readAt>1000){samples.length=0;const x=dlg.querySelector('[data-left-turned]');if(x)x.textContent='0.0';return say('The readings from the robot stopped. Check that the robot is on and connected. Once the readings are back, turn it to its left again.');}

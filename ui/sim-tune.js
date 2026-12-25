@@ -248,7 +248,9 @@
     if(typeof v==='number')return finite(v)?+clamp(v,-1e9,1e9).toPrecision(8):undefined;if(typeof v==='boolean')return v;
     if(typeof v==='string')return v.length<=200?v:v.slice(0,200);if(depth>5||v===null||typeof v!=='object')return undefined;
     if(Array.isArray(v))return v.slice(0,64).map(x=>clean(x,depth+1)).filter(x=>x!==undefined);
-    const out={};for(const [k,x] of Object.entries(v).slice(0,200)){if(!/^[\w.:-]{1,80}$/.test(k))continue;
+    const out={};for(const [k,x] of Object.entries(v).slice(0,200)){
+      // A key can be a motor's, a sensor's or a configuration's own name, with spaces and all.
+      if(!k||k.length>200||/[\u0000-\u001f]/.test(k)||['__proto__','constructor','prototype'].includes(k))continue;
       // Drive keys were "<hub serial>:<wiring>" before checks followed the robot rather than its Control Hub: keep the wiring.
       const c=clean(k==='physicalDriveKey'&&typeof x==='string'?x.split(':').pop():x,depth+1);if(c!==undefined)out[k]=c;}return out;}
   const sanitize=raw=>{const c=clean(raw&&typeof raw==='object'?raw:{});

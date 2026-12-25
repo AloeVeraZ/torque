@@ -53,7 +53,17 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await act('save-reference').click();
     assert.deepEqual(await page.evaluate(()=>{const r=DeckAutoCalibration.driveCalibration(procedureFixture.project);return [r.forwardInchesPerTick,r.strafeInchesPerTick];}),[.08,.04]);
     await act('undo-reference').click();assert.equal(await page.evaluate(()=>DeckAutoCalibration.driveCalibration(procedureFixture.project)),null);
-    await page.evaluate(()=>{procedureFixture.freeze=true;});await act('start').click();
+    // Another tab, while the distance is typed and then during a move: only the move in progress is lost.
+    const hide=hidden=>page.evaluate(hidden=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});document.dispatchEvent(new Event('visibilitychange'));},hidden);
+    const kept=async()=>(await page.locator('[data-proc-body] ol').innerText()).match(/ticks/g)?.length||0;
+    for(const amount of [8,-8]){await act('start').click();await page.locator('[data-proc-inches]').fill(String(amount));await act('finish').click();}
+    await act('start').click();await page.locator('[data-proc-inches]').fill('4');await hide(true);await hide(false);
+    assert.equal(await page.locator('.cal-procedure-dialog').count(),1,'the window stays');assert.equal(await page.locator('[data-proc-inches]').inputValue(),'4');assert.equal(await kept(),2);
+    await act('finish').click();assert.equal(await kept(),3);
+    await page.evaluate(()=>{procedureFixture.freeze=true;});const stops=await page.evaluate(()=>procedureFixture.canceled);await act('start').click();await hide(true);
+    assert.ok(await page.evaluate(()=>procedureFixture.canceled)>stops,'a move is stopped');await hide(false);
+    assert.match(await status.innerText(),/Torque was hidden/);assert.equal(await kept(),3);assert.ok(await act('start').isEnabled());
+    await act('start').click();
     await act('discard').click();assert.match(await status.innerText(),/discarded/);
     const before=await page.evaluate(()=>procedureFixture.canceled);await act('start').click();await page.evaluate(()=>{procedureFixture.key='two';});
     await page.locator('.cal-procedure-dialog').waitFor({state:'detached'});assert.ok(await page.evaluate(()=>procedureFixture.canceled)>before);
