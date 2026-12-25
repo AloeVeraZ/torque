@@ -20,7 +20,10 @@
     for(const file of files){if(!file.type.startsWith('image/'))continue;
       if(images.length>=MAX_IMAGES){say(`A report can have up to ${MAX_IMAGES} pictures. Remove one to add another.`,true);break;}
       if(file.size>MAX_BYTES){say(`${file.name||'That picture'} is over 3 MB. Choose a smaller picture.`,true);continue;}
-      images.push({name:file.name||`picture-${images.length+1}.png`,data:await base64(file),url:URL.createObjectURL(file)});}
+      let data;try{data=await base64(file);}catch{say(`${file.name||'That picture'} couldn’t be read. Choose it again.`,true);continue;}
+      // Another paste or drop can have filled the last place while this one was read.
+      if(images.length>=MAX_IMAGES){say(`A report can have up to ${MAX_IMAGES} pictures. Remove one to add another.`,true);break;}
+      images.push({name:file.name||`picture-${images.length+1}.png`,data,url:URL.createObjectURL(file)});}
     renderImages();}
   function reset(){for(const image of images)URL.revokeObjectURL(image.url);images=[];$('#bug-form').reset();renderImages();}
   function close(){dialog.close();$('#more').focus();void api.overlay(false).catch(()=>{});}
@@ -30,8 +33,10 @@
   // Backing out of the picture picker is a cancel event too, and it bubbles up to here.
   dialog.addEventListener('cancel',e=>{if(e.target!==dialog)return;e.preventDefault();close();});
   $('#bug-add').onclick=()=>$('#bug-file').click();$('#bug-file').onchange=e=>{void addFiles([...e.target.files]);e.target.value='';};
-  dialog.addEventListener('paste',e=>{const files=[...e.clipboardData.files];if(files.length){e.preventDefault();void addFiles(files);}});
-  dialog.addEventListener('dragover',e=>e.preventDefault());dialog.addEventListener('drop',e=>{e.preventDefault();void addFiles([...e.dataTransfer.files]);});
+  // Word and spreadsheets copy a picture of their words beside them: a field takes the words, pasted or dragged.
+  const field=e=>e.target.closest?.('input,textarea'),words=e=>!e.dataTransfer.types.includes('Files')&&field(e);
+  dialog.addEventListener('paste',e=>{const {files,types}=e.clipboardData;if(types.includes('text/plain')&&types.includes('text/html')&&field(e))return;if(files.length){e.preventDefault();void addFiles([...files]);}});
+  dialog.addEventListener('dragover',e=>{if(!words(e))e.preventDefault();});dialog.addEventListener('drop',e=>{if(words(e))return;e.preventDefault();void addFiles([...e.dataTransfer.files]);});
   $('#bug-form').onsubmit=e=>{e.preventDefault();void(async()=>{const send=$('#bug-send');send.disabled=true;window.DeckMotion?.busy(send,true);say('Opening GitHub…');
     try{const result=await api.bugReport(report());say(result.message,!result.opened||(result.copy&&'warn'));$('#bug-cancel').textContent='Close';done=!!result.opened&&!result.copy;}
     catch(error){say(error.message,true);}finally{send.disabled=false;window.DeckMotion?.busy(send,false);}})();};

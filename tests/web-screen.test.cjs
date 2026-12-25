@@ -144,6 +144,13 @@ screenTest('Connect USB shows the hub, and Done (or Esc) opens it in Drive once'
   s.dialog.showModal();s.dialog.close();await s.settle();
   assert.deepEqual(s.shown,['A'],'a dialog closed again without a connected hub opens nothing');
 });
+screenTest('Choose another Hub then Cancel keeps the connected hub, and Done still opens it',async()=>{
+  const s=await load({usb:fakeUsb({hubs:[]})});s.watchUSB(s.robot);await s.settle();
+  s.usb.devices=async()=>[{serial:'A'}];await s.inspectUSB();
+  await s.inspectUSB(false);
+  assert.equal(s.dialog.open,true);assert.equal(s.text(),'Connected. Press Done to open the Driver Station in Drive.');assert.deepEqual(s.shown,[],'Cancel is not Done');
+  s.dialog.close();await s.settle();assert.deepEqual(s.shown,['A']);
+});
 screenTest('a link that drops on the first read is opened and read once more before anything is said',async()=>{
   const s=await load({usb:fakeUsb({hubs:[],readFails:['disconnected']})});s.watchUSB(s.robot);await s.settle();
   s.usb.devices=async()=>[{serial:'A'}];

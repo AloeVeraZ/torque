@@ -8,6 +8,7 @@ export const offline=window.TorqueOffline;
 let askAgain;
 // The software versions Connect USB shows: read only.
 const VERSIONS='getprop ro.product.model; getprop ro.controlhub.os.version; getprop ro.build.version.release; dumpsys package com.qualcomm.ftcrobotcontroller | grep versionName';
+const CONNECTED='Connected. Press Done to open the Driver Station in Drive.';
 const DROPPED='The Control Hub disconnected. Plug it back in with USB-C; Torque connects again by itself.';
 const UNANSWERED='The Control Hub is plugged in but didn\'t answer over USB. Unplug the USB-C cable from the Control Hub and plug it back in. Torque connects again by itself.';
 // Errors that aren't Torque's own (a raw browser or library error) get this, never their own words.
@@ -50,14 +51,15 @@ export async function inspectUSB(reuse=true,{pressed=true}={}){
     if(pressed)iosRobot(navigator)?showUSB(null,iosRobot(navigator),'unsupported'):usb.status==='missing'?showUSB(null,NO_USB,'unsupported'):showUSB(null,'USB permissions are unavailable in this window.','blocked');
     return null;
   }
-  inspecting=true;pending=null;
+  inspecting=true;const before=pending;pending=null;
   for(const id of ['#web-choose','#web-retry'])$(id).disabled=true;
   if(modal.open)modal.querySelector('p').textContent='Connecting…';
   try{
     // Try again keeps the hub already open, or the only one plugged in; with several, the person picks.
     const hubs=reuse&&!TorqueUsb.current()?await TorqueUsb.devices():[];
     const serial=reuse&&(TorqueUsb.current()?.serial||hubs.length===1&&hubs[0].serial)||pressed&&await TorqueUsb.choose();
-    if(!serial){if(pressed&&modal.open)modal.close();else if(modal.open)showUSB(null,'Torque can’t see the Control Hub. Plug it in with USB-C, then try again.','missing');return null;}
+    // Cancel in the picker after Choose another Hub: the hub shown stays, still waiting for Done.
+    if(!serial){if(pressed&&modal.open){if(before&&before.serial===TorqueUsb.current()?.serial){pending=before;modal.querySelector('p').textContent=CONNECTED;}else modal.close();}else if(modal.open)showUSB(null,'Torque can’t see the Control Hub. Plug it in with USB-C, then try again.','missing');return null;}
     let carrier=await TorqueUsb.open(serial),said;
     // The first read can meet a link that dropped as it opened: open and read once more before saying anything.
     try{said=await carrier.shell(VERSIONS);}
@@ -65,7 +67,7 @@ export async function inspectUSB(reuse=true,{pressed=true}={}){
     const [model,os,android,...pkg]=said.replace(/\r/g,'').split('\n').map(s=>s.trim());
     tries=0;
     if(pressed||modal.open&&!self){
-      showUSB({serial,model,os,android,rc:/^versionName=(\S+)/m.exec(pkg.join('\n'))?.[1]||''},'Connected. Press Done to open the Driver Station in Drive.');
+      showUSB({serial,model,os,android,rc:/^versionName=(\S+)/m.exec(pkg.join('\n'))?.[1]||''},CONNECTED);
       pending=carrier;
     }else{
       if(modal.open)modal.close();

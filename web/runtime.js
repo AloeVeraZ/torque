@@ -31,7 +31,9 @@ const app={version:TORQUE_VERSION,channel:'testing'};
 const hardware={model:'Web browser',platform:'web',display:{width:screen.width,height:screen.height,scale:devicePixelRatio}};
 const network={native:false,connected:false,ssid:''};
 class BrowserRobots extends RobotAddresses {
-  constructor(){super();this.seen=robotStorage.getItem('torque-web:robots');const saved=read('robots',null);if(Array.isArray(saved?.robots))this.data=saved;}
+  constructor(){super();this.seen=robotStorage.getItem('torque-web:robots');const saved=read('robots',null);
+    // A damaged entry is left out and a nameless one gets its address, so the screens still start.
+    if(Array.isArray(saved?.robots))this.data={...saved,robots:saved.robots.filter(r=>{try{new URL(r.url);return typeof r.id==='string';}catch{return false;}}).map(r=>typeof r.name==='string'&&r.name?r:{...r,name:new URL(r.url).hostname})};}
   save(){
     // Two tabs on one browser library: never write over robots another tab saved since this one read them. This tab keeps
     // its change until it reloads, and says so (web/startup.js), so opening a robot still works.
@@ -226,9 +228,9 @@ async function appearance(store,action,data){
   db??=new Promise((resolve,reject)=>{
     const r=indexedDB.open('torque-appearance',1);
     r.onupgradeneeded=()=>{for(const s of ['themes','fonts'])r.result.createObjectStore(s,{keyPath:'id'});};
-    r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+    r.onsuccess=()=>{r.result.onclose=()=>{db=null;};resolve(r.result);};r.onerror=()=>reject(r.error);
   });
-  const database=await db;
+  const database=await db.catch(e=>{db=null;throw e;});
   return new Promise((resolve,reject)=>{
     const tx=database.transaction(store,action==='list'?'readonly':'readwrite'),items=tx.objectStore(store);
     const value=action==='save'&&store==='fonts'?{...data,id:'font-'+crypto.randomUUID()}:data;
@@ -239,10 +241,11 @@ async function appearance(store,action,data){
 }
 async function keepAwake(enabled){
   awake=enabled;
-  if(!awake){await lock?.release();lock=null;return;}
+  if(!awake){const held=lock;lock=null;await held?.release();return;}
   if(document.hidden||!navigator.wakeLock||lock&&!lock.released)return;
-  lock=await navigator.wakeLock.request('screen');
-  if(!awake)await lock.release();
+  const got=await navigator.wakeLock.request('screen');
+  // Turned off meanwhile, or another call got one first: this one is let go, never written over.
+  if(!awake||lock&&!lock.released)await got.release();else lock=got;
 }
 // While a calibration runs on the robot (ui/simulation.js runTick, over and over): a screen wake lock ends when the tab is hidden, but a
 // browser does not let the computer fall asleep while a page has a live WebRTC connection. This one goes from the page to itself and
@@ -390,7 +393,7 @@ const notes={key:(robot,name)=>`${String(robot).slice(0,80)}\n${String(name).sli
   get:(robot,name)=>read('configuration-notes',{})[notes.key(robot,name)]||null,
   set(robot,name,value){const all=read('configuration-notes',{}),k=notes.key(robot,name);if(JSON.stringify(all[k]??null)===JSON.stringify(value))return;all[k]=value;try{write('configuration-notes',all);}catch{}}};
 function readThrough(r){
-  const robot=r?.deviceName;if(!robot||!r.files)return r;notesRobot=robot;
+  const robot=r?.deviceName;notesRobot=robot||null;if(!robot||!r.files)return r;
   for(const [name,xml] of Object.entries(r.files)){
     const own=RobotConfig.notesOf(xml);if(Object.keys(own).length){notes.set(robot,name,own);continue;}
     if(r.source!=='wifi')continue;const kept=notes.get(robot,name);if(kept&&Object.keys(kept).length)r.files[name]=RobotConfig.withNotes(xml,kept);
@@ -556,7 +559,7 @@ const debugFans=fans(),linkFans=fans(),servoFans=fans();
 let backupDb,copies=0;
 async function keepCopy(robot,name,text){
   try{
-    backupDb??=new Promise((resolve,reject)=>{const r=indexedDB.open('torque-robot-backups',1);r.onupgradeneeded=()=>r.result.createObjectStore('copies');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+    backupDb??=new Promise((resolve,reject)=>{const r=indexedDB.open('torque-robot-backups',1);r.onupgradeneeded=()=>r.result.createObjectStore('copies');r.onsuccess=()=>{r.result.onclose=()=>{backupDb=null;};resolve(r.result);};r.onerror=()=>reject(r.error);});
     const database=await backupDb.catch(e=>{backupDb=null;throw e;});
     return await new Promise((resolve,reject)=>{
       const tx=database.transaction('copies','readwrite'),kept=tx.objectStore('copies'),at=new Date().toISOString(),of=[String(robot),String(name)];
@@ -652,7 +655,7 @@ async function robotLinkAction(action,data){
       // WRITES AND BUILDS ON ROBOT, and restarts the Robot Controller app: Torque's Wi-Fi link (web/wifi-link.js), never beside Torque Debug
       // or a send. It stops before it starts the build or the restart once Drive shows (still), so it never restarts under a Driver Station.
       if(c.serial!==servoHub){servoHub=c.serial;servo.connected();}
-      if(!linking&&!debug.active()&&!debugAsked&&!sending&&!servo.active()){const job=hold(()=>putWifiLink(c,{onWrite:()=>window.toast?.(PUTTING),onHeld:text=>window.toast?.(text),still:()=>page!=='drive',backup:(n,t)=>keepCopy(c.serial,n,t)}))
+      if(!comingBack&&!linking&&!debug.active()&&!debugAsked&&!sending&&!servo.active()){const job=hold(()=>putWifiLink(c,{onWrite:()=>window.toast?.(PUTTING),onHeld:text=>window.toast?.(text),still:()=>page!=='drive',backup:(n,t)=>keepCopy(c.serial,n,t)}))
         .then(put=>{const said=LINK_SAID[put];if(said)window.toast?.(said);},()=>{})
         .finally(()=>{if(linking===job){linking=null;void hubState().then(usbFn,()=>{});}});
         linking=job;void hubState().then(usbFn,()=>{});}
@@ -679,8 +682,9 @@ async function robotLinkAction(action,data){
     });
     // WRITES ON ROBOT: these three change its saved configurations; configure and activate restart the Robot Controller app.
     case 'configure':{
+      const robot=notesRobot;// another robot may be read while this one is written
       const saved=await over(host,data,c=>Wire.writeConfiguration(c,{name:data?.name,xml:data?.xml,replace:data?.replace===true,...(data?.base!==undefined?{base:data.base}:{}),...(data?.active!==undefined?{active:data.active}:{})}));
-      if(notesRobot)notes.set(notesRobot,data?.name,RobotConfig.notesOf(data?.xml));
+      if(robot)notes.set(robot,data?.name,RobotConfig.notesOf(data?.xml));
       return saved;
     }
     case 'activate':return over(host,data,c=>Wire.activateConfiguration(c,data?.name));
@@ -735,7 +739,7 @@ async function updateRobotController({file,replace,serial},progress){
 }
 // Drive's FTC Driver Station: the desktop's own page in a frame over #robot-mount (web/station.js).
 const drive=station({driverHub,render,pads,updateRobotController,carrier,robots,hardware,navigate,openTab,download,notes,mount:()=>document.querySelector('#robot-mount'),
-  dismissed:()=>{dismissed=true;forgetTabRobot();stillOwed();stillUpdating();letGo();},learn:(c,info)=>cableOut.learn(c,info),lost:ms=>void cableOut.lost(ms),
+  dismissed:()=>{presses++;dismissed=true;forgetTabRobot();stillOwed();stillUpdating();letGo();},learn:(c,info)=>cableOut.learn(c,info),lost:ms=>void cableOut.lost(ms),
   // Setup's Configure Robot with nothing open: a press, so the hub on the cable opens as Done does (Chrome's picker if need be).
   openCable:async()=>show(await rawCarrier('usb',undefined,true),{pressed:true}),
   // The first of the hub's own Wi-Fi addresses where a robot answers, else null.
@@ -798,11 +802,11 @@ window.deck={
     try{await window.TorqueWorkspace?.flush();}catch{return {unsaved:true};}
   },
   // Drive showing that this robot couldn't be reached has nothing left to try again.
-  remove:async id=>{robots.remove(id);const {error,robot}=drive.state();if(error&&robot?.id===id){forgetTabRobot();await drive.close();}render();await window.TorqueWorkspace?.flush();},
+  remove:async id=>{robots.remove(id);const {error,robot}=drive.state();if(error&&robot?.id===id){presses++;forgetTabRobot();await drive.close();}render();await window.TorqueWorkspace?.flush();},
   devicePhoto:async tag=>{const file=window.DeckDeviceArt.PHOTOS[tag]?.[2]?.file;return file?"assets/mechanisms/"+file:null;},
   open,cancelOpen,openExternal:async address=>openTab(address),
   // Close robot: the student closed it, so nothing reopens it by itself until a press connects or the hub is plugged in again.
-  close:async()=>{dismissed=true;forgetTabRobot();stillOwed();await drive.close();stillUpdating();letGo();},
+  close:async()=>{presses++;dismissed=true;forgetTabRobot();stillOwed();await drive.close();stillUpdating();letGo();},
   reload:async()=>drive.reload(),back:async()=>{},robotFocus:async()=>drive.focus(),
   stationLook:look=>drive.look(look),onStationTheme:fn=>drive.onStationTheme(fn),setTheme:theme=>drive.theme(theme),
   robotHeld:o=>robotHeld({...o,driving:drive.isOpen}),configureRobot:()=>drive.configureRobot(),onRobotConfig:fn=>drive.onRobotConfig(fn),

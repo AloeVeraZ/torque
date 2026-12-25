@@ -7,6 +7,7 @@ function normalizeUrl(value){
   if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('Use an HTTP or HTTPS address. Enter passwords in the sign-in prompt.');
   // URL turns 192.168.1 into 192.168.0.1 and reads 043 as octal: an IP address that is not what was typed is a slip.
   if(/^\d+(\.\d+){3}$/.test(u.hostname)&&raw.replace(/^.*?:\/\//,'').split(/[/\\?#:]/)[0]!==u.hostname)throw wrong();
+  if(u.href.length>2048)throw Error('Enter the robot IP address or URL.');// a robot folder refuses a longer one, and then every save
   return u.href;
 }
 function cleanSsid(value){const s=String(value||'').trim();if(new TextEncoder().encode(s).length>32||/[\r\n\0]/.test(s))throw Error('Wi-Fi names must be at most 32 bytes.');return s;}
@@ -23,7 +24,9 @@ class RobotAddresses {
     // A typed name always wins over the website title; echoing back an automatic name keeps it automatic.
     const explicit=!!typed&&!(old?.autoName&&typed===old.name),kind=['web','ftc'].includes(input.kind)?input.kind:input.kind==='auto'?undefined:old?.url===url?old.kind:undefined;
     const controllerCount=input.controllerCount===undefined?old?.controllerCount||1:Number(input.controllerCount);if(![1,2].includes(controllerCount))throw Error('Choose one or two controllers.');
-    const p={id:old?.id||globalThis.crypto.randomUUID(),name:explicit?typed:title.slice(0,90)||old?.name||ssid||new URL(url).hostname,url,ssid,controllerCount,autoName:!explicit,createdAt:old?.createdAt||Date.now(),lastOpened:opened?Date.now():old?.lastOpened||0};
+    // A name that is only the old address follows a new one. Any other stays: the Wi-Fi name passed here is often just the network of the day.
+    const moved=old&&old.autoName!==false&&old.url!==url&&old.name===new URL(old.url).hostname,kept=old&&!moved&&(old.autoName!==false||input.name===undefined)?old.name:'';
+    const p={id:old?.id||globalThis.crypto.randomUUID(),name:(explicit?typed:title||(moved?'':kept||ssid)||new URL(url).hostname).slice(0,90),url,ssid,controllerCount,autoName:!explicit,createdAt:old?.createdAt||Date.now(),lastOpened:opened?Date.now():old?.lastOpened||0};
     if(connected)p.lastConnectedAt=Date.now();
     else if(old?.lastConnectedAt)p.lastConnectedAt=old.lastConnectedAt;
     if(kind)p.kind=kind;

@@ -486,12 +486,14 @@ linkTest('send writes through web/own.js on the hub Export showed, one at a time
 linkTest('a team file’s copy is kept by robot and name, once while it stays the same',async()=>{
   const w=await world(),db=new Map(),key=k=>k.join('\u0000');
   w.context.IDBKeyRange={bound:lo=>({lo:key(lo),hi:key(lo)+'\u0000\uffff'})};
-  w.context.indexedDB={open(){const r={result:{transaction(){const tx={objectStore:()=>({
+  let opens=0,last;
+  w.context.indexedDB={open(){opens++;const r={result:last={transaction(){const tx={objectStore:()=>({
       openCursor(range){const c={};queueMicrotask(()=>{const k=[...db.keys()].filter(k=>k>range.lo&&k<range.hi).sort((a,b)=>a.localeCompare(b,'en',{numeric:true})).at(-1);c.result=k?{value:db.get(k)}:null;c.onsuccess();queueMicrotask(()=>tx.oncomplete());});return c;},
       put(v,k){db.set(key(k),v);}})};return tx;}}};queueMicrotask(()=>r.onsuccess());return r;}};
   w.context.__own.send=async(c,files,o)=>{await o.backup('Team.java','v1');await o.backup('Team.java','v1');await o.backup('Team.java','v2');return {built:true};};
   await w.link('send',{host:'10.0.0.5',files:{'Team.java':'new'}});
   assert.deepEqual([...db.values()],['v1','v2']);assert.ok([...db.keys()].every(k=>k.startsWith('10.0.0.5\u0000Team.java\u0000')));
+  assert.equal(opens,1);last.onclose?.();await w.link('send',{host:'10.0.0.5',files:{'Team.java':'new'}});assert.equal(opens,2,'a database the browser closed is opened again, so the next write can keep its copy');
 });
 
 linkTest('select remembers the op mode Export sent, robots answers names and hosts, and hosts are one key',async()=>{
@@ -889,8 +891,10 @@ linkTest('after a reload the tab’s Wi-Fi robot that does not answer keeps its 
 });
 linkTest('Connect over USB in Setup chooses the cable’s robot after a reload too; Setup’s own reads do not',async()=>{
   const tab=new Map();await onWifi(tab);const w=await world({tab,saved:[A],ping:answers(),deafTo:()=>true});await settle();await w.deck.page('setup');
-  for(const data of [undefined,{auto:true}])await w.link('read-usb',data);await assert.rejects(w.link('scan',{host:'usb'}),/was connected to a robot over Wi-Fi/);
-  await w.link('read-usb',{host:'usb'});await w.link('scan',{host:'usb'});assert.ok(w.log.includes('scanDevices usb:usb'));assert.equal(w.robot.auto(),true);
+  // Torque's Wi-Fi link writes and restarts the robot's app, so the cable's robot gets it only once it is the tab's.
+  let puts=0;w.context.__put=async()=>{puts++;return false;};
+  for(const data of [undefined,{auto:true}]){await w.link('read-usb',data);await settle();}assert.equal(puts,0,'a read by itself writes nothing on the cable');await assert.rejects(w.link('scan',{host:'usb'}),/was connected to a robot over Wi-Fi/);
+  await w.link('read-usb',{host:'usb'});await settle();assert.equal(puts,1);await w.link('scan',{host:'usb'});assert.ok(w.log.includes('scanDevices usb:usb'));assert.equal(w.robot.auto(),true);
 });
 linkTest('Connect USB pressed while the tab’s Wi-Fi robot is still asked for opens the cable’s, and stays',async()=>{
   const tab=new Map();await onWifi(tab);let go;const hold=new Promise(r=>{go=r;});
@@ -913,4 +917,47 @@ linkTest('a duplicated tab leaves the robot to the tab that has it, says so, and
   const said='Another Torque tab is connected to this robot. Close that tab, then try again.',tab=new Map();await onWifi(tab);
   const w=await world({tab:new Map(tab),saved:[A],ping:answers('10.0.0.5'),deafTo:()=>Object.assign(Error(said),{code:'tab'})});w.context.__wifi.otherTab=said;
   await arrive(w);await looks(w,2);const st=await stateOf(w);assert.deepEqual([st.title,st.error,w.frames.length,asksCable(w)],['Bot A',said,0,false]);
+});
+
+linkTest('Close robot, or deleting it, ends an attempt still looking for the robot',async()=>{
+  const ways={'Close robot':w=>w.deck.close(),'Close robot in the station':w=>w.context.TorqueStation.connect(w.frames[0].contentWindow).closeRobot(),'deleted':w=>w.deck.remove('Bot A')};
+  for(const [how,close] of Object.entries(ways)){
+    // The station's own button is only there with a station up: the first robot opens then, and fails otherwise.
+    const up=how==='Close robot in the station',w=await world({hubs:[],saved:[A]});w.unreachable=!up;w.ping=answers('10.0.0.5');await w.deck.open({any:true});const frames=w.frames.length;assert.equal((await stateOf(w)).title,'Bot A',how);
+    let go;const gate=new Promise(r=>{go=r;});w.unreachable=false;w.ping=()=>gate;
+    const press=w.deck.open({any:true});await settle();await close(w);go({robot:true,helper:true});
+    assert.deepEqual([plain(await press),w.frames.length,(await stateOf(w)).title],[{opened:false},frames,''],how);
+  }
+});
+linkTest('a save files its notes under the robot it was read from, whatever is read meanwhile',async()=>{
+  const RC=require('../ui/ftc/robot-config.js'),noted=gear=>RC.withNotes(XML,{arm:{gear}}),w=await world();
+  const read=async name=>{w.answers.readConfigurations={...(name?{deviceName:name}:{}),files:{}};await w.link('read-all',{host:'usb'});};
+  const kept=()=>Object.fromEntries(Object.entries(JSON.parse(w.store.get('torque-web:configuration-notes'))).map(([k,v])=>[k,v.arm.gear]));
+  await read('A-RC');await w.link('configure',{host:'usb',name:'Arm',xml:noted('A gear')});
+  await read('');await w.link('configure',{host:'usb',name:'Arm',xml:noted('B gear')});
+  assert.deepEqual(kept(),{'A-RC\nArm':'A gear'},'a robot that has not said its name takes no other robot’s place');
+  await read('A-RC');let done;w.context.__wire.writeConfiguration=()=>new Promise(r=>{done=r;});
+  const saving=w.link('configure',{host:'usb',name:'Arm',xml:noted('A again')});await settle();await read('B-RC');done({});await saving;
+  assert.deepEqual(kept(),{'A-RC\nArm':'A again'});
+});
+linkTest('themes and fonts open the browser’s storage again after it failed or closed',async()=>{
+  const w=await world();let opens=0,fail=true,database;
+  w.context.indexedDB={open(){opens++;const r={};queueMicrotask(()=>{if(fail){r.error=Error('disk busy');return r.onerror();}
+    r.result=database={transaction(){const tx={objectStore:()=>({getAll(){const q={result:[]};queueMicrotask(()=>tx.oncomplete());return q;}})};return tx;}};r.onsuccess();});return r;}};
+  await assert.rejects(w.deck.fonts('list'),/disk busy/);fail=false;assert.deepEqual(plain(await w.deck.fonts('list')),[]);assert.equal(opens,2);
+  database.onclose?.();await w.deck.themes('list');assert.equal(opens,3,'a database the browser closed is opened again');
+});
+linkTest('one damaged saved robot does not stop the website, and the others stay',async()=>{
+  const w=await world({saved:[null,{},{id:'x',url:'http://10.0.0.6/'},A]});
+  assert.deepEqual((await stateOf(w)).robots.map(r=>r.name),['10.0.0.6','Bot A']);
+});
+linkTest('Keep the screen awake turned off and on quickly holds what the box says',async()=>{
+  const w=await world(),asked=[],locks=[];let freed;
+  w.context.navigator={wakeLock:{request:()=>new Promise(r=>asked.push(r))}};
+  const grant=async()=>{for(const r of asked.splice(0)){const lock={released:false,async release(){await freed;this.released=true;}};locks.push(lock);r(lock);}await settle();},held=()=>locks.filter(l=>!l.released).length;
+  const calls=[true,false,true].map(on=>w.deck.keepAwake(on));await grant();await Promise.all(calls);assert.equal(held(),1,'on holds one');
+  await w.deck.keepAwake(false);assert.equal(held(),0,'off releases every one');
+  const on=w.deck.keepAwake(true);await grant();await on;
+  let free;freed=new Promise(r=>{free=r;});const off=w.deck.keepAwake(false),again=w.deck.keepAwake(true);await settle();await grant();free();await Promise.all([off,again]);
+  assert.equal(held(),1,'turned on again while the old one was still being released');
 });

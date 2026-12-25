@@ -54,6 +54,18 @@ fs.mkdirSync(results,{recursive:true});
     assert.deepEqual([...await draft(),await count()],['Half','A long story',2],'after Escape');
     await empty();await p.setInputFiles('#bug-file',[file('big.png',Buffer.alloc(3*1024*1024+1)),file('small.png')]);await p.locator('#bug-images img').waitFor();
     assert.equal(await count(),1);assert.match(await says(),/big\.png is over 3 MB\. Choose a smaller picture\./);await empty();
+    // Word and spreadsheets copy a picture of their words beside them: a field takes the words, and words drag into it.
+    const paste=(types,at='#bug-body')=>p.evaluate(([types,at,png])=>{const data=new DataTransfer();for(const t of types)t==='image'?data.items.add(new File([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],'image.png',{type:'image/png'})):data.setData(t,'words');
+      const e=new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true});document.querySelector(at).dispatchEvent(e);return e.defaultPrevented;},[types,at,png.toString('base64')]);
+    const drag=type=>p.evaluate(type=>{const data=new DataTransfer();data.setData('text/plain','words');const e=new DragEvent(type,{dataTransfer:data,bubbles:true,cancelable:true});document.querySelector('#bug-body').dispatchEvent(e);return e.defaultPrevented;},type);
+    assert.deepEqual([await paste(['text/plain','text/html','image']),await drag('dragover'),await drag('drop'),await count()],[false,false,false,0],'words stay words');
+    assert.equal(await paste(['text/plain','image']),true,'a picture file copied with its name');await p.locator('#bug-images img').waitFor();await empty();
+    // Two pastes while the first is still being read, and one picture that can't be read among others.
+    for(let i=0;i<2;i++)await paste(['image','image']);
+    await p.locator('#bug-images img').nth(2).waitFor();await p.waitForTimeout(300);assert.equal(await count(),3,'never more than three');await empty();
+    await p.evaluate(()=>{const read=FileReader.prototype.readAsDataURL;FileReader.prototype.readAsDataURL=function(file){if(file.name!=='gone.png')return read.call(this,file);setTimeout(()=>this.onerror());};window.readBack=()=>{FileReader.prototype.readAsDataURL=read;};});
+    await p.setInputFiles('#bug-file',[file('a.png'),file('gone.png'),file('b.png')]);await p.locator('#bug-images img').nth(1).waitFor();
+    assert.equal(await says(),'gone.png couldn’t be read. Choose it again.');assert.equal(await count(),2);await p.evaluate(()=>window.readBack());await empty();
     // Tab goes along the buttons as they are drawn.
     await p.locator('#bug-browser').focus();await p.keyboard.press('Tab');await p.keyboard.press('Tab');assert.equal(await p.evaluate(()=>document.activeElement.id),'bug-send');
     await p.fill('#bug-title','Stops & starts');await p.fill('#bug-body','100% of the time #1');

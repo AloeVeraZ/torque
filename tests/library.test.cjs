@@ -49,3 +49,20 @@ test('the robot type is remembered for its address and reset when the address ch
   const lib=new Library(setup(t)),p=lib.upsert({url:'192.168.43.1',ssid:'1234-RC',kind:'ftc'});assert.equal(lib.upsert({id:p.id,url:'192.168.43.1',ssid:'1234-RC'}).kind,'ftc');
   assert.equal(lib.upsert({id:p.id,url:'192.168.4.1',ssid:'1234-RC'}).kind,undefined);assert.equal(lib.upsert({url:'robot.local',kind:'bogus'}).kind,undefined);
 });
+test('an emptied name is cleared, and a robot named by its address takes the new address',t=>{
+  const lib=new Library(setup(t)),p=lib.upsert({url:'192.168.43.1',name:'Zippy',ssid:'9999-RC'});
+  assert.equal(lib.upsert({id:p.id,url:p.url,ssid:p.ssid,name:''}).name,'9999-RC');
+  const bare=lib.upsert({url:'10.0.0.5'});assert.equal(lib.upsert({...bare,url:'10.0.0.7'}).name,'10.0.0.7');
+  const rc=lib.upsert({url:'192.168.43.1',ssid:'1234-RC'});
+  assert.equal(lib.upsert({...rc,name:'',url:'10.0.0.7',ssid:'Home'}).name,'1234-RC','another network renames nothing');
+  assert.equal(lib.upsert({...rc,ssid:'Home'}).name,'1234-RC');
+  const home=lib.upsert({url:'10.0.0.20'});assert.equal(lib.upsert({...home,ssid:'Home'}).name,'10.0.0.20');
+  const titled=lib.upsert({url:'robot.local'},{title:'Dashboard'});
+  assert.equal(lib.upsert({...titled,url:'10.0.0.8'}).name,'Dashboard','a page’s own name moves with it');
+  assert.equal(lib.upsert({id:titled.id,url:'10.0.0.8',name:''}).name,'Dashboard','and saving it with the name empty keeps it');
+  const named=lib.upsert({url:'10.0.0.9',name:'Kept'});assert.equal(lib.upsert({id:named.id,url:named.url}).name,'Kept','a caller that says nothing about the name clears nothing');
+});
+test('a long host name or address never makes a robot the folder would refuse',t=>{
+  const lib=new Library(setup(t));assert.ok(lib.upsert({url:'a'.repeat(60)+'.'+'b'.repeat(46)}).name.length<=90);
+  assert.throws(()=>normalizeUrl('http://a/'+'é'.repeat(700)),{message:'Enter the robot IP address or URL.'});
+});
