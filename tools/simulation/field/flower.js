@@ -9,7 +9,7 @@ const BOTTOM=[[2.4,2.2,.65],[0,3.06,.5],[-2.43,2.23,.8],[-2.43,-2.23,.8],[0,-3.0
 const CHAMFER={radius:1.66,drop:.15};                     // IG 5.3, EG 10.3: lead-in round the bottom hole
 const LUG=[[-2.4,1.75,.05],[-2.6,1.02,.05],[-2.4,.84,.05]]; // M Fig 9-12 top view: the middle ring reaches round the uprights
 const FRONT_SCREW={u:2.13,recess:.22,head:.16};           // IG 5.3: through the bottom ring into the tile mount
-const SLOT={width:.17,depth:.5,screw:.51,head:.13};       // M Fig 9-12: slot and pipe screw on the outer side of every socket
+const SLOT={width:.17,screw:.51,head:.13};       // M Fig 9-12: slot and pipe screw on the outer side of every socket
 const STRIP_SCREW=.2;                                     // M Fig 9-12: pan heads on the backstop
 const CLIP={front:-.92,horn:2.4,arc:2.1,bore:.56,plate:.14,lip:.25,over:.25}; // EG 10.1, IG 5.4: horns round the pipes, plate over the rail, lip behind it
 const TINT=new THREE.Color().setScalar(.55);               // the view's light is bright: this brings the plastics back to the colours in Fig 9-12
@@ -53,15 +53,16 @@ function model(){
   const lip=bottom.hole/2,[b0,b1]=bottom.z;
   detail(matte,c.bottom,toCreasedNormals(new THREE.LatheGeometry([[CHAMFER.radius+.01,b0],[lip,b0],[lip,b1-CHAMFER.drop],[CHAMFER.radius+.01,b1-.02]].map(p=>new THREE.Vector2(...p)),40).rotateX(Math.PI/2),.5));
   detail(metal,'#55585a',turned(FRONT_SCREW.head,[b0,b1-.1],12),move(FRONT_SCREW.u,0));
-  // Pipes, their sockets, the slots that show how deep each pipe sits, and the screw at the end of each slot.
+  // Pipes, their sockets, the slots with the pipe in their shade, and the screw at the end of each slot.
+  const [[u0,v0],[u1,v1]]=top.outline,slope=Math.atan2(v1-v0,u0-u1); // the slots are cut in the rings' slanting sides
   for(const at of F.pipes.at){
-    const [x,y]=at,side=Math.sign(y);
+    const [x,y]=at,side=Math.sign(y),edge=side*(v0+(u0-Math.abs(x))*Math.tan(slope));
     add(smooth,c.pipe,turned(pipe,F.pipes.z,20,true),move(x,y));
     detail(smooth,c.pipe,new THREE.RingGeometry(pipe-.09,pipe,20,1),move(x,y,F.pipes.z[1]));
     for(const [part,hex,mat,down] of [[top,c.top,smooth,1],[middle,c.middle,matte,0]]){
       const {radius,z}=part.socket,end=down?z[1]:z[0],into=down?-1:1,face=side*(Math.abs(y)+radius);
       add(mat,hex,solid(socket(at,radius,part.hole/2,pipe+.01),z,{bevel:.03}));
-      detail(smooth,c.pipe,new THREE.BoxGeometry(SLOT.width,.06,SLOT.depth-.12),move(x,face-side*.015,end+into*(SLOT.depth/2+.03)));
+      detail(matte,'#2c4a22',new THREE.BoxGeometry(SLOT.width,.06,part.z[1]-part.z[0]-.08).rotateZ(-Math.sign(x)*side*slope),move(x,edge-side*.025,(part.z[0]+part.z[1])/2));
       detail(metal,steel,new THREE.SphereGeometry(SLOT.head,8,3,0,TAU,0,Math.PI/2).scale(1,.6,1).rotateX(side>0?0:Math.PI),move(x,face-side*.01,end+into*SLOT.screw));
     }
   }

@@ -1,7 +1,8 @@
 'use strict';
-const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const FIELD=require('../ui/field-biobuzz.js'),root=path.join(__dirname,'..'),deps=path.join(root,'.cache/simulation-deps/node_modules');
 const skip=['three','esbuild'].every(name=>fs.existsSync(path.join(deps,name)))?false:'build the simulation dependencies for Three.js';
+const physics=skip||(fs.existsSync(path.join(root,'sim-runtime/dsim-host.cjs'))?false:'run node tools/simulation/build.cjs first');
 let kit;
 function load(){
  if(kit)return kit;
@@ -40,4 +41,39 @@ test('a jump, and a turn in the robot or the tray, does not spin a ball',{skip},
 test('balls do not all show the same side',{skip},()=>{
  const pieces=load().buildPieces();pieces.update({balls:[1,2,3,4].map(id=>ball(id,'ground',id*3))});
  for(let i=1;i<4;i++)assert.ok(read(pieces,'pollen',i).q.angleTo(read(pieces,'pollen',i-1).q)>.3);
+});
+// Where every piece is drawn, by id, in the order update() draws them.
+function drawn(pieces,world){
+ pieces.update(world);const n={pollen:0,nectar:0},out=new Map();
+ for(const b of world.balls)if(!['held','scored'].includes(b.state.kind)){const name=b.color==='yellow'?'pollen':'nectar';out.set(b.id,read(pieces,name,n[name]++).p);}
+ return out;
+}
+async function run(kind,ticks){
+ const {SimEngine}=require('../src/sim-engine.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'field-pieces-')),e=new SimEngine({workDir:dir,now:()=>0,emit(){}}),frames=[];
+ try{await e.load({field:'biobuzz',physics:kind,start:{x:9.83,y:27,heading:0},robot:{drivetrain:'mecanum',length:17,width:17}});
+  for(let i=0;i<=ticks;i++){frames.push(JSON.parse(JSON.stringify(e.frame().fieldState)));e.tick({forward:0,strafe:0,turn:0});}
+ }finally{e.dispose();fs.rmSync(dir,{recursive:true,force:true});}
+ return frames;
+}
+test('pieces start where the simulator lets them settle, and never jump as it starts',{skip:physics},async()=>{
+ const frames=await run('3d',90),pieces=load().buildPieces(),shown=frames.map(w=>drawn(pieces,w)),last=frames.at(-1).balls;let inside=0;
+ for(const b of last){
+  if(b.state.kind!=='element')continue;inside++;const p=shown[0].get(b.id),off=Math.hypot(p.x-b.pos.x-72,p.y-b.pos.y-72,p.z-b.z-b.r);
+  // Which way a ball leans in a FLOWER is chance: the simulator rolls some of them further round than their drop tells.
+  assert.ok(off<(b.state.el.startsWith('hive')?.2:.9),`${b.id} in ${b.state.el} is ${off.toFixed(2)} from its settled place`);
+ }
+ assert.equal(inside,22);
+ for(let i=1;i<shown.length;i++)for(const [id,p] of shown[i])assert.ok(p.distanceTo(shown[i-1].get(id))<.6,`${id} jumps at tick ${i}`);
+ for(const b of last)if(b.state.kind==='element')near(shown.at(-1).get(b.id).x,b.pos.x+72);
+});
+test('flat physics never settles its pieces, so they stay at rest and turn with the tray',{skip:physics},async()=>{
+ const [world]=await run('2d',0),pieces=load().buildPieces(),clear=map=>{const list=world.balls.filter(b=>b.state.kind==='element');
+  for(const a of list)for(const b of list)if(a.id<b.id)assert.ok(map.get(a.id).distanceTo(map.get(b.id))>a.r+b.r-.01,`${a.id} is inside ${b.id}`);};
+ const rest=drawn(pieces,world);clear(rest);
+ world.balls.filter(b=>b.state.el==='flower:0').forEach(b=>assert.ok(b.state.slot||Math.abs(rest.get(b.id).z-1.4)<1e-4));
+ const nectar=world.balls.filter(b=>b.state.el==='hive:red');nectar.forEach((b,i)=>{const p=rest.get(b.id),want=FIELD.staging.nectar.cell.field.red[0];near(p.x,b.pos.x+72);near(p.y,want[1]);near(p.z,want[2]);});
+ // Five more are shot in: the simulator gives them all one place.
+ world.balls.filter(b=>b.state.kind==='ground').slice(0,5).forEach((b,i)=>{b.state={kind:'element',el:'hive:red',slot:3+i};b.pos={...nectar[1].pos};b.z=nectar[1].z;});clear(drawn(pieces,world));
+ const h=world.biobuzz.hives.red,pivot=FIELD.hive.pivot.red,angle=p=>Math.atan2(p.z-pivot[2],p.y-pivot[1]);h.tipping=2;
+ near(angle(drawn(pieces,world).get(nectar[0].id))-angle(rest.get(nectar[0].id)),Math.PI/6);
 });

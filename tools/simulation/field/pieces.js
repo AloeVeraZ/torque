@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import FIELD from '../../../ui/field-biobuzz.js';
 import {material} from './kit.js';
-const {pieces,staging,wall,tape,SIZE}=FIELD;
+import {hiveTiltAngle} from './index.js';
+const {pieces,staging,wall,tape,SIZE,flower,flowers,hive}=FIELD;
 const HOLE={pollen:.5,nectar:.7};                         // est, M Fig 9-13 and 9-14 at 450 dpi: the opening inside the moulded lip
 const SHELL=.08;                                          // est, M Fig 9-13: wall seen through the holes
 // 26 holes: a pole, 5 and 7 on each half, no hole on the seam. est, M Fig 9-13: rows near 20 and 50 degrees, 49 degrees between neighbours.
@@ -11,6 +12,11 @@ const HOLES=[1,-1].flatMap(half=>[[90,1],[52,5],[20,7]].flatMap(([lat,n],row)=>A
   const a=(i+row*.5+(half<0?.5:0))*2*Math.PI/n,b=lat*Math.PI/180;return new THREE.Vector3(Math.cos(b)*Math.cos(a),Math.cos(b)*Math.sin(a),half*Math.sin(b));})));
 const SIDES=13,CAPACITY=64,JUMP=8,FADE=3;                 // a ball further than JUMP inches from its last place was moved, not rolled; its floor shadow is gone FADE inches up
 const TINT=new THREE.Color().setScalar(.55);               // the view's light is bright: this brings the balls back to the colours in Fig 9-13 and 9-14
+// The simulator starts pieces in the air and drops them in the first ticks, and flat physics never lets them down. Until SETTLED
+// they are drawn where they come to rest, then handed over to the simulator's own places by tick HANDED.
+const SETTLED=18,HANDED=42,SIDE=hive.tray.back,ROW=3;
+const COLUMN=Math.hypot(...flower.pipes.at[0])-flower.pipes.diameter/2; // free radius between the four pipes
+const SIM_CENTER=[.055,.158];                             // the simulator's flower axis from ours, [u, v]: only tells which way a piece leans
 const shells={};
 // The sphere between the hole rims is the convex hull of the rims and a few points between them, less the caps over the holes.
 function shell(kind){
@@ -65,20 +71,50 @@ export function buildPieces(){
   const shadow=instanced(shade(),new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false,transparent:true,depthWrite:false,blending:THREE.CustomBlending,
     blendSrc:THREE.ZeroFactor,blendDst:THREE.OneMinusSrcColorFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor}));shadow.name='shadow';
   const colors={yellow:new THREE.Color(pieces.pollen.color),red:new THREE.Color(pieces.nectar.color.red),blue:new THREE.Color(pieces.nectar.color.blue)};
-  const seen=new Map(),stock={red:0,blue:0},at=new THREE.Vector3(),size=new THREE.Vector3(),axis=new THREE.Vector3(),step=new THREE.Quaternion(),still=new THREE.Quaternion(),m=new THREE.Matrix4(),dark=new THREE.Color();
+  const seen=new Map(),stock={red:0,blue:0},at=new THREE.Vector3(),size=new THREE.Vector3(),axis=new THREE.Vector3(),step=new THREE.Quaternion(),still=new THREE.Quaternion(),m=new THREE.Matrix4(),dark=new THREE.Color(),spot=new THREE.Vector3();
   const first=id=>{const n=Number(id)||0,part=k=>(n*k)%1*2*Math.PI;return {x:NaN,y:NaN,turn:new THREE.Quaternion().setFromEuler(new THREE.Euler(part(.618034),part(.754878),part(.569840)))};};
   const put=(mesh,turn,scale,color)=>{mesh.setMatrixAt(mesh.count,m.compose(at,turn,size.setScalar(scale)));mesh.setColorAt(mesh.count++,color);};
+  const columns=flowers.map(()=>new Array(10).fill(null)),rest=new Map(),centers=flowers.map((_,i)=>FIELD.flowerToField(i,SIM_CENTER));
+  // Balls in a FLOWER stand on each other from the tile up, each leaning to the side it was dropped on, as far as the pipes let it.
+  function stack(balls){
+    for(const c of columns)c.fill(null);
+    for(let i=0;i<balls.length;i++){const b=balls[i],el=b.state?.kind==='element'&&b.state.el;if(el&&el.startsWith('flower:')){const c=columns[+el.slice(7)];if(c&&b.state.slot<c.length)c[b.state.slot]=b;}}
+    for(let f=0;f<columns.length;f++){
+      const [cx,cy]=centers[f],into=flowers[f].into;let last=null,lastR=0;
+      for(let k=0;k<columns[f].length;k++){
+        const b=columns[f][k];if(!b)continue;let p=rest.get(b.id);if(!p)rest.set(b.id,p=new THREE.Vector3());
+        const r=b.r,edge=flower.bottom.hole/2,dx=b.pos.x+SIZE/2-cx,dy=b.pos.y+SIZE/2-cy,d=Math.hypot(dx,dy),lean=Math.max(0,COLUMN-r),way=k%2?1:-1;
+        if(!last)p.set(cx,cy,r>edge+.01?flower.bottom.z[1]+Math.sqrt(r*r-edge*edge):r);
+        else{
+          if(d>.005)p.set(cx+dx/d*lean,cy+dy/d*lean,0);else p.set(cx-into[1]*lean*way,cy+into[0]*lean*way,0);
+          const gap=r+lastR;p.z=last.z+Math.sqrt(gap*gap-(p.x-last.x)**2-(p.y-last.y)**2);
+        }
+        last=p;lastR=r;
+      }
+    }
+  }
+  // Moves `at` from the simulator's place towards the resting one, by `share`.
+  function settle(world,b,r,share){
+    const el=b.state.el||'',slot=b.state.slot||0;
+    if(el.startsWith('flower:')){const p=rest.get(b.id);if(p)at.lerp(p,share);return;}
+    const a=el.slice(5),pivot=el.startsWith('hive:')&&hive.pivot[a];if(!pivot)return;
+    // Rows of three across the CELL from its back skin; the first row is where the simulator puts its three NECTAR.
+    const angle=hiveTiltAngle(world,a),c=Math.cos(angle),s=Math.sin(angle),y=(world.biobuzz.hives[a].up==='north'?1:-1)*(SIDE+r+Math.floor(slot/ROW)*pieces.nectar.diameter),z=hive.tray.floor+r;
+    spot.set(pivot[0]+(slot%ROW-1)*pieces.nectar.diameter,pivot[1]+y*c-z*s,pivot[2]+y*s+z*c);at.lerp(spot,share);
+  }
   function update(world){
-    pollen.count=nectar.count=caster.count=shadow.count=stock.red=stock.blue=0;const balls=world?.balls||[];
+    pollen.count=nectar.count=caster.count=shadow.count=stock.red=stock.blue=0;const balls=world?.balls||[],hives=world?.biobuzz?.hives;
+    const falling=Number.isFinite(hives?.red?.angle),share=!hives?0:falling?1-THREE.MathUtils.clamp((world.tick-SETTLED)/(HANDED-SETTLED),0,1):1;
+    if(share&&(!falling||world.tick<5||!rest.size))stack(balls); // once they bump into each other their places no longer tell the side
     for(let i=0;i<balls.length&&caster.count<CAPACITY;i++){
       const b=balls[i],kind=b.state?.kind,mesh=b.color==='yellow'?pollen:nectar;let s=seen.get(b.id);if(!s)seen.set(b.id,s=first(b.id));
       if(kind==='held'||kind==='scored'){s.x=NaN;continue;}
       const r=b.r||(mesh===pollen?pieces.pollen:pieces.nectar).diameter/2;let floor=0;
       if(kind==='stock'){                                 // all five are given one place: they wait in the tray outside the wall
-        const spot=staging.nectar.area[b.state.alliance]?.[stock[b.state.alliance]++];if(!spot)continue;
-        at.set(spot[0],spot[1],spot[2]);floor=at.z-r;s.x=NaN;
+        const place=staging.nectar.area[b.state.alliance]?.[stock[b.state.alliance]++];if(!place)continue;
+        at.set(place[0],place[1],place[2]);floor=at.z-r;s.x=NaN;
       }else{
-        at.set(b.pos.x+SIZE/2,b.pos.y+SIZE/2,b.z+r);if(at.x<0||at.y<0||at.x>SIZE||at.y>SIZE)floor=wall.base;
+        at.set(b.pos.x+SIZE/2,b.pos.y+SIZE/2,b.z+r);if(share&&kind==='element')settle(world,b,r,share);if(at.x<0||at.y<0||at.x>SIZE||at.y>SIZE)floor=wall.base;
         const dx=at.x-s.x,dy=at.y-s.y,d=Math.hypot(dx,dy);  // NaN when it has no last place, and then nothing turns
         if(d>0&&d<JUMP)s.turn.premultiply(step.setFromAxisAngle(axis.set(-dy/d,dx/d,0),d/r)).normalize();
         s.x=at.x;s.y=at.y;

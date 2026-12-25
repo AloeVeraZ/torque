@@ -11,6 +11,7 @@ const E={
   tie:{width:.11,thick:.05},           // IG 6.7
   lap:.35,                             // M Fig 9-9: how far floor and roof sheets pass the churro
   wing:{at:[23.15,16.5]},              // EG 9.2: wing nut on each foot bar, over the strip's bolt
+  body:.06,                            // by eye, against M Fig 9-7: the module's 0.16 is one sheet's look, and up to six lie behind each other
   wall:.09                             // IG 7.5: wall of the square tubes
 };
 const V=THREE.Vector3,C=FIELD.SIZE/2,{frame,panel,tray,pivot}=FIELD.hive,X=new V(1,0,0),Y=new V(0,1,0),Z=new V(0,0,1);
@@ -52,11 +53,11 @@ const shade=(color,share)=>new THREE.Color(color).multiplyScalar(share);
 // ---- Materials: a set for each build, since a view may dispose of its own ----
 function materials(){
   // Clear sheet: see-through face on, bright where it turns away or mirrors a lamp. Vertex alpha is how much of the sheet you see.
-  const clear=material({color:shade(tray.skins.color,.55),vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,roughness:.1,metalness:0,envMapIntensity:.9});
+  const clear=material({color:shade(tray.skins.color,.24),vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,roughness:.1,metalness:0,envMapIntensity:.9});
   clear.forceSinglePass=true;
   clear.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
-    float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
-    diffuseColor.a=clamp(diffuseColor.a+.34*rim+.6*max(totalSpecular.r,max(totalSpecular.g,totalSpecular.b))*(1.-diffuseColor.a),0.,.9);
+    float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),4.);
+    diffuseColor.a=clamp(diffuseColor.a+.3*rim+.7*max(0.,max(totalSpecular.r,max(totalSpecular.g,totalSpecular.b))-.08),0.,.85);
     #include <opaque_fragment>`);};
   return {
     metal:material({color:shade(frame.colors.metal,.42),metalness:.6,roughness:.34,envMapIntensity:.7}),
@@ -213,7 +214,7 @@ function cell(){
     add('metal',...peg([-wide,y,th],[-1,0,0],E.bolt.r,E.bolt.h));if(!tune)add('metal',...peg([wide-.02,y,th],[1,0,0],E.nut.r,E.nut.h,6));
     else{add('metal',...peg([wide,y,th],[1,0,0],.1,.75,8));add('metal',...peg([wide,y,th],[1,0,0],.26,.3,14));wingNut({add:(_,g,M)=>add('metal',g,M)},0,[wide+.32,y,th],[1,0,0],.16);}}
   // Clear sheets: single faces with their cut edges drawn as brighter strips.
-  const o=tray.skins.opacity,mid=.02,y0=back+.3,y1=end-.3,[c0,c1,c2,c3,c4]=corners,halfArc=Math.floor(c2.length/2),edge=.6;
+  const o=E.body,mid=.02,y0=back+.3,y1=end-.3,[c0,c1,c2,c3,c4]=corners,halfArc=Math.floor(c2.length/2),edge=.6;
   const run=(pts,w)=>{
     add('clear',sweep(pts,[[w,y0],[w,y1]],{alpha:o}));
     for(const [p,q] of [[pts[0],pts[1]],[pts.at(-1),pts.at(-2)]])add('clear',sweep([p,mix(p,q,.05/Math.hypot(q[0]-p[0],q[1]-p[1]))],[[w+.004,y0],[w+.004,y1]],{alpha:edge}));
@@ -240,6 +241,8 @@ function buildArm(b,m){
   }
   for(const [y,z] of arm.holes)for(const k of y?[-1,1]:[]){
     const x=g+arm.thickness;add(m.metal,peg([-x,k*y,z],[-1,0,0],E.bolt.r,E.bolt.h));add(m.metal,peg([x,k*y,z],[1,0,0],E.nut.r,E.nut.h,6));
+    for(const [sx,r] of [[-1,E.bolt.r],[1,E.nut.r]])add(m.black,peg([sx*x,k*y,z],[sx,0,0],r+.05,.012,12)); // dark rim and socket: a steel head on a steel plate does not show without them
+    add(m.black,peg([-x-E.bolt.h,k*y,z],[-1,0,0],.085,.006,6));
     if(y===arm.holes[1][0])add(m.metal,peg([-g,k*y,z],[1,0,0],.19,2*g));
   }
   const {center:[cy,cz],direction:[dy,dz],holder,rod}=damper;
