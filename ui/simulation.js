@@ -6626,14 +6626,13 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // The class sent by itself has no package, and Java code in a package can't use it: that code reads the copy an autonomous takes along (teamCode).
   const CODE_SENT='On the robot, in OnBot Java, as TorqueCalibration.java. An op mode with no package line can read it. An op mode with a package line reads the copy that Export → Autonomous → Send to robot puts beside the route, so send that again after you calibrate.';
   const sendJava=(file,source,auto)=>sendSources({[file]:source},auto);
-  const sendTeleopFile=async t=>{await sendJava(t.file,t.source);return `It is on the robot. Open Drive and pick “${t.opMode}” under TeleOp.`;};
   // The mechanisms' and the cameras' measured values, as lines for the one calibration class (with the chassis's).
   const calMoreCode=()=>{try{return TU.constantLines(calMechList().map(x=>({name:x.name,template:x.template,rec:project.calibration?.mechs?.[x.id]})).filter(x=>x.rec),{lens:project.calibration?.lens});}catch{return null;}};
   // Before Automatic calibration or Mechanisms' automatic left turn moves the robot: each drive motor's current (ui/motor-check.js)
   // on a real robot over Torque Debug; null (nothing to check) with no robot.
   // A MotionModule cannot measure current, so there is nothing to check before its motors run.
   function driveMotorsOn(names,still){if(project.controller==='motionmodule')return Promise.resolve(null);return (setupConn||setupRobot)&&liveDebug?.running?.()&&window.DeckMotorCheck?window.DeckMotorCheck.create({debug:liveDebug}).motorsOn(names,{presence:true,still}):Promise.resolve(null);}
-  chassisCal=window.DeckChassisCal&&calRoot?window.DeckChassisCal.create({box:$('#cal-chassis'),motionModule:()=>project.controller==='motionmodule',motionRoles:mmRoles,motorsOn:driveMotorsOn,debug:{servoNote:()=>liveDebug?.servoNote()||'',running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},cutSince:(t,names)=>liveDebug?.cutSince(t,names)||''},project:()=>project,C,save:()=>calSave(),
+  chassisCal=window.DeckChassisCal&&calRoot?window.DeckChassisCal.create({box:$('#cal-chassis'),motionModule:()=>project.controller==='motionmodule',motionRoles:mmRoles,motorsOn:driveMotorsOn,blocked:()=>calLease||swerveRun?.running()?'Another check is using the robot. Wait for it to finish.':'',debug:{servoNote:()=>liveDebug?.servoNote()||'',running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},cutSince:(t,names)=>liveDebug?.cutSince(t,names)||''},project:()=>project,C,save:()=>calSave(),
     // A swerve with no robot connected and no configuration read yet: its names are checked against the simulated robot's
     // configuration (from Setup), so its steps show instead of every name looking missing; nothing can move without a robot.
     devices:()=>{const read=project.controller==='ftc'?project.calibration?.hub?.readout||[]:[];return window.DeckLinks.devices(!read.length&&swerveHere()&&!calConnection()?sampleRobot()?.readout||[]:read,liveDebug?.latest()?.manifest||null);},cpr:()=>{const r=window.DeckWiring.state(project).rows.find(x=>x.role==='drive');return window.DeckHardware.MODELS[r?.model]?.cpr||537.7;},
@@ -6642,7 +6641,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     steerEncoders:()=>{const st=window.DeckWiring.state(project);return st.rows.filter(r=>r.role==='steer').map(r=>{const e=st.rows.find(x=>x.role==='sensor'&&x.for===r.key&&x.family==='analog');return e?{key:r.key,label:r.label,servo:r.name,name:e.name,volts:window.DeckHardware.SENSOR_MODELS[e.model]?.voltage||3.3}:null;}).filter(Boolean);},
     // A drive motor that rolled its wheel backwards: reversed in Simulate, where the simulation and every export read it.
     // The chassis TeleOp goes to the robot the way Send to robot's code does: saved in OnBot Java and built there.
-    sendTeleop:t=>sendTeleopFile(t),moreCode:()=>calMoreCode(),sendCode:async t=>{await sendJava('TorqueCalibration.java',t);return CODE_SENT;},saveFile:(name,text)=>native?api.simFile('code-save',{name,text}):Promise.reject(Error('saving needs the desktop app')),
+    sendTeleop:async t=>{await putTeleopJava(t.file,t.source,teleopTarget());return `It is on the robot. Open Drive and pick “${t.opMode}” under TeleOp.`;},moreCode:()=>calMoreCode(),sendCode:async t=>{await putTeleopJava('TorqueCalibration.java',t,teleopTarget());return CODE_SENT;},saveFile:(name,text)=>native?api.simFile('code-save',{name,text}):Promise.reject(Error('saving needs the desktop app')),
     // IMU tuning runs in Torque Debug (the live readings); it asks only whether a robot is connected.
     connected:()=>!!setupConn,
     // The turn test runs here for Calibrate → Mechanisms → IMU turn test, which draws it.
@@ -6715,7 +6714,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   const competition=()=>window.DeckWiring.competitionHtml(project,hubUsb());
   const teleopTarget=()=>project.controller==='ftc'&&setupConn&&!setupConn.mm?calTargetKey():null;
   async function putTeleopJava(file,source,target,auto){
-    if(!target||teleopTarget()!==target||exportBusy())throw Error('Check the connected Control Hub and send again.');
+    if(!target)throw Error('Connect the Control Hub first.');
+    if(teleopTarget()!==target)throw Error('Check the connected Control Hub and send again.');
+    const busy=exportBusy();if(busy)throw Error(busy);
     if(liveDebug?.running())await liveDebug.stop();
     if(teleopTarget()!==target||exportBusy())throw Error('The robot connection changed or is busy. Check the Control Hub and send again.');
     robotSending++;
@@ -6829,7 +6830,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // only the simulated robot's records (sampleCal, as Electronics does), never this setup's own.
   function startUse(){
     if(calLease||debugBusy()||tunerActive()||linksCal?.busy()||chassisCal?.busy?.()||swerveRun?.running())return false;
-    const lease=()=>{if(calLease===lease)calLease=null;};calLease=lease;
+    const lease=()=>{if(calLease!==lease)return;calLease=null;chassisCal?.refresh();};calLease=lease;
     // A check holds Torque Debug as a student's: a robot read asked for meanwhile waits instead of ending the session mid-check.
     liveDebug?.claim?.();return lease;
   }

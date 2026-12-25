@@ -317,3 +317,89 @@ test('a pod’s tune cut short by leaving the page says so when the student come
   const page=globalThis.DeckChassisCal.create({box,debug:{running:()=>true,start(){},send(l){sent.push(l);},values:()=>({}),state:()=>({}),listen:()=>()=>{}},project:()=>project,save(){},C,devices:()=>devs,steerEncoders:()=>steer});
   const css=globalThis.CSS;globalThis.CSS={escape:String};try{const done=page.swerveTune(['front']);assert.equal(page.busy(),true);page.stopAll();assert.equal((await done).front.ok,false);}finally{globalThis.CSS=css;}
   assert.equal(sent.at(-1),'X');assert.match(box.innerHTML,/role="status">Front: Tuning was stopped before it finished\. Tune it again\.</);});
+
+// A page on Lunala, a Kiwi swerve whose three pods have encoders (or on another project), with the lines it sends and its buttons.
+function calPage(project,opts={}){
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  Object.assign(globalThis,{DeckSimConfig:C,DeckHardware:require('../ui/sim-hardware.js'),DeckChassisTeleop:require('../ui/sim-chassis-teleop.js'),DeckTune:require('../ui/sim-tune.js'),DeckLinks:L,DeckSimFtc:require('../ui/sim-ftc.js'),document:globalThis.document||{activeElement:null,getElementById:()=>null},requestAnimationFrame:globalThis.requestAnimationFrame||(fn=>setTimeout(fn,0)),CSS:globalThis.CSS||{escape:String}});
+  if(!globalThis.DeckChassisCal?.create)vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../ui/sim-chassis-cal.js'),'utf8'),{filename:'sim-chassis-cal.js'});
+  const x={project,sent:[],values:{},ears:new Set(),running:true,ended:null,saves:0},handlers={};
+  x.box={dataset:{},innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(type,fn)=>{handlers[type]=fn;}};
+  const pods=['front','left','right'],devs=L.devices([...pods.flatMap(k=>[{name:k+'Pod',kind:'motor'},{name:k+'PodS',kind:'crservo'},{name:k+'PodE',kind:'analog'}]),...['leftFront','leftBack','rightFront','rightBack'].map(name=>({name,kind:'motor'})),{name:'imu',kind:'imu'}],null);
+  const steer=[['Front','front'],['BackLeft','left'],['BackRight','right']].map(([k,n])=>({key:'robot.steer'+k,name:n+'PodE',servo:n+'PodS',volts:3.3}));
+  x.page=globalThis.DeckChassisCal.create({box:x.box,debug:{running:()=>x.running,start(){},send(l){x.sent.push(l);x.heard?.(l);},values:()=>x.values,state:()=>({ended:x.ended,starting:!x.running}),listen:fn=>{x.ears.add(fn);return ()=>x.ears.delete(fn);}},project:()=>x.project,save(){x.saves++;},C,devices:()=>devs,steerEncoders:()=>x.project.robot.drivetrain==='kiwiSwerve'?steer:[],...opts});
+  x.frame=(f={})=>{for(const fn of [...x.ears])fn(f,x.values);};x.click=(chassis,data={})=>handlers.click({target:{closest:()=>({dataset:{chassis,...data}})}});
+  x.take=()=>x.sent.splice(0);x.moves=()=>x.take().filter(l=>/^[MC]\t/.test(l)&&!/\t-?0(\.0+)?$/.test(l)||/^[QBU]\t/.test(l));
+  x.off=(a,data='')=>new RegExp(`data-chassis="${a}"[^>]*${data}[^>]* disabled`).test(x.box.innerHTML);
+  x.page.refresh();return x;}
+const kiwiAt=v=>({'a:frontPodE':v,'a:leftPodE':v,'a:rightPodE':v}),ALLMOVES={forward:true,back:true,left:true,right:true};
+const PID={v:6,kP:40,leadP:.083,leadN:.071,cP:.115,cN:.085,vP:.3,vN:.4,slope:19,vmax:4.4,rP:1.1,rN:.65,zone:.0733,ease:.0092,still:.11,lag:.14,g:1,settle:.31};
+const kiwi=(more={})=>({...structuredClone(require('./fixtures/lunala-kiwi-swerve.json')),setupId:'A',sensors:{localization:'encoders'},mechanisms:{enabled:false},calibration:{chassis:{steer:{zero:{frontPodE:1,leftPodE:1,rightPodE:1}},moves:{...ALLMOVES},pods:Object.fromEntries(['front','backLeft','backRight'].map(k=>[k,{drive:true,enc:1,left:true,right:true,pid:{...PID}}])),...more}}});
+const mecanum=(more={})=>{const base=robot(),keys=Object.keys(base.robot.devices);return {...base,setupId:'A',mechanisms:{enabled:false},calibration:{electronics:{dir:Object.fromEntries(Object.values(base.robot.devices).map(d=>[d.name,{reversed:d.reversed,enc:1,at:'2026-12-01'}]))},chassis:{moves:{...ALLMOVES},pods:Object.fromEntries(keys.map(k=>[k,{drive:true,enc:1}])),...more}}};};
+const pause=ms=>new Promise(r=>setTimeout(r,ms)),asks=async(x,n=1)=>{for(let i=0;i<600&&(x.box.innerHTML.match(/Did (every wheel do that|the wheel roll forward)\?/g)?.length||0)<n;i++)await pause(20);},PRESSED={at:'2026-12-01'};
+
+test('a pod that cannot be tuned says what to check, and readings that pause in a test turn never leave its tune hanging',async t=>{
+  const x=calPage(kiwi());t.after(()=>{x.page.stopAll();clearInterval(feed);});x.values=kiwiAt(1);let turns=0,dead=true,quiet=0;const say=[];
+  // The robot's bursts: a dead encoder never moves; a good one answers every power.
+  x.heard=l=>{const p=l.split('\t');if(p[0]==='B'){const u=+p[3],s=Math.sign(u);say.push({a:p[1],n:+p[7],done:true,...(dead?{t:0,v:0,c:0}:{t:s*.05,v:s*(.3+3*Math.abs(u)),c:s*.02})});}if(p[0]==='Q'&&++turns===2)quiet=performance.now()+2300;};
+  const feed=setInterval(()=>{if(performance.now()>quiet)x.frame({bu:say.splice(0)});},15);
+  const bad=(await x.page.swerveTune(['front'])).front;assert.equal(bad.ok,false);assert.match(bad.text,/^frontPodS did not move frontPodE at half power\. Check their cables/);assert.equal(x.sent.at(-1),'C\tfrontPodS\t0');
+  dead=false;turns=0;const good=x.page.swerveTune(['front']);while(turns<2&&x.page.busy())await pause(20);
+  assert.equal(turns,2,'it came to its quarter turns');await pause(2500);assert.match(x.box.innerHTML,/Waiting for the robot’s readings to come back…/);assert.equal(x.sent.at(-1),'C\tfrontPodS\t0','the servo is stopped meanwhile');
+  x.page.stopAll();await good;});
+
+test('no check starts while another one moves the robot: a tuning, the left turn, a move of the chassis, or Calibrate’s own runs',async t=>{
+  const T=/Another check is moving the robot/,x=calPage(mecanum());t.after(()=>x.page.stopAll());L.keepLeft(x.project.calibration,{name:'imu',kind:'hub',axis:'Z',sign:1,turned:90,at:PRESSED.at});
+  x.click('tune-tune');assert.match(x.moves().join(),/^U\ttune/);assert.ok(x.off('move-go'),'the tuning turns the robot');x.click('move-go',{move:'forward'});x.click('left-again');await pause(200);assert.deepEqual(x.moves(),[]);assert.match(x.box.innerHTML,T);x.page.stopAll();x.take();
+  x.click('move-go',{move:'forward'});x.click('left-again');await pause(200);assert.ok(x.moves().every(l=>/^M\t/.test(l)));assert.equal(x.page.busy(),true);x.page.stopAll();
+  // A swerve: a pod is not turned while the whole chassis drives, and straight is not read while a wheel is held to the side.
+  const s=calPage(kiwi());t.after(()=>s.page.stopAll());s.values=kiwiAt(1.825);s.page.refresh();
+  s.click('move-go',{move:'left'});s.take();assert.ok(s.off('go'));s.click('go',{pod:'front',kind:'left'});assert.deepEqual(s.moves(),[]);s.page.stopAll();s.page.refresh();
+  assert.ok(!s.off('steer'));s.click('go',{pod:'front',kind:'left'});assert.ok(s.off('steer'));s.click('steer');assert.equal(s.project.calibration.chassis.steer.zero.frontPodE,1,'straight ahead stays where it was');
+  // Another pod by itself is fine.
+  s.take();s.click('go',{pod:'backLeft',kind:'left'});assert.equal(s.moves().length,1);
+  let held='Another check is using the robot. Wait for it to finish.';for(const project of [kiwi(),mecanum()]){const b=calPage(project,{blocked:()=>held});for(const [a,d] of [['go',{pod:'front',kind:'left'}],['go',{pod:'front',kind:'deep'}],['move-go',{move:'forward'}],['steer',{}],['tune-tune',{}],['left-again',{}]])b.click(a,d);b.page.turnTest.run();await pause(150);assert.deepEqual(b.moves(),[]);assert.ok(b.off('move-go'));assert.ok(b.box.innerHTML.includes(held));b.page.stopAll();}});
+
+test('a swerve module whose encoder has no straight position holds its steps, and nothing is driven without steering it',async t=>{
+  const project=kiwi();delete project.calibration.chassis.steer.zero.rightPodE;const x=calPage(project);t.after(()=>x.page.stopAll());x.values=kiwiAt(1);x.page.refresh();
+  assert.match(x.box.innerHTML,/data-chassis-step="1" data-state="todo"/);assert.doesNotMatch(x.box.innerHTML,/data-chassis="(go|move-go)"/);
+  x.click('move-go',{move:'left'});x.click('go',{pod:'backRight',kind:'drive'});await pause(150);assert.deepEqual(x.moves(),[]);assert.equal(x.page.busy(),false);
+  x.click('steer');assert.match(x.box.innerHTML,/data-chassis-step="1" data-state="pass"/);});
+
+test('another robot picked: a question, a run or a Run test still waiting belongs to the one before, and nothing of it is kept on this one',async t=>{
+  const a=kiwi({moves:{}}),b={...kiwi({moves:{}}),setupId:'B'},x=calPage(a);t.after(()=>x.page.stopAll());x.values=kiwiAt(1);
+  x.click('move-go',{move:'forward'});await asks(x);assert.match(x.box.innerHTML,/Did every wheel do that\?/);
+  x.project=b;assert.equal(x.page.busy(),false,'nothing is on for this robot, before its page is drawn too');x.page.refresh();assert.doesNotMatch(x.box.innerHTML,/Did every wheel do that\?/);x.click('move-yes',{move:'forward'});assert.deepEqual(b.calibration.chassis.moves,{});
+  x.take();x.project=a;x.page.refresh();assert.deepEqual(x.take(),[],'with nothing on, picking a robot sends nothing');
+  // Run test pressed before the live readings are up.
+  const m=calPage(mecanum());t.after(()=>m.page.stopAll());L.keepLeft(m.project.calibration,{name:'imu',kind:'hub',axis:'Z',sign:1,turned:90,at:PRESSED.at});m.running=false;m.click('tune-tune');assert.equal(m.page.busy(),true);
+  m.project={...structuredClone(m.project),setupId:'B'};m.running=true;await pause(450);assert.deepEqual(m.sent,[]);assert.equal(m.page.busy(),false);});
+
+test('a pod’s servo is let go once its check is over, never in the middle of the next one or on another robot',async t=>{
+  const x=calPage(kiwi());t.after(()=>x.page.stopAll());x.values=kiwiAt(1);const off=()=>x.take().filter(l=>/^C\t/.test(l)),turn=async pod=>{x.values=kiwiAt(1);x.click('go',{pod,kind:'left'});const q=x.sent.at(-1).split('\t');x.values={...x.values,['a:'+q[2].slice(4)]:+q[4]};for(let i=0;i<12;i++)x.frame();await pause(10);assert.match(x.box.innerHTML,/Its encoder says a quarter turn/);};
+  await turn('front');x.click('yes',{pod:'front'});assert.match(x.sent.at(-1),/^Q\tfrontPodS\tana:frontPodE\tpos\t1\.0000/);assert.equal(x.page.busy(),true,'Space still stops it on its way back');x.take();
+  await pause(1700);assert.deepEqual(off(),['C\tfrontPodS\t0']);assert.equal(x.page.busy(),false);
+  // The next check of the same pod, begun and over again meanwhile: the first release is gone, and the second has its whole time.
+  await turn('front');x.click('yes',{pod:'front'});await pause(900);await turn('front');x.take();await pause(900);assert.deepEqual(off(),[],'a check under way is never cut');x.click('yes',{pod:'front'});await pause(1000);assert.deepEqual(off(),[]);await pause(700);assert.deepEqual(off(),['C\tfrontPodS\t0']);
+  // The whole chassis: let go while its question is still open.
+  x.click('move-go',{move:'forward'});await asks(x);assert.deepEqual(off(),[]);await pause(1500);assert.deepEqual(off().sort(),['C\tfrontPodS\t0','C\tleftPodS\t0','C\trightPodS\t0']);x.click('move-yes',{move:'forward'});
+  // Spin it holds the wheel straight too.
+  x.click('go',{pod:'front',kind:'drive'});await asks(x);x.take();x.click('yes',{pod:'front'});assert.deepEqual(off(),['C\tfrontPodS\t0']);
+  // STOP, another robot, and a connection that ended: no release after.
+  await turn('front');x.click('yes',{pod:'front'});x.page.stopAll();assert.equal(x.sent.at(-1),'X');x.take();await pause(1700);assert.deepEqual(x.take(),[]);
+  await turn('front');x.click('yes',{pod:'front'});x.ended={why:'stopped',at:performance.now()+1};x.take();await pause(1700);assert.deepEqual(x.take(),[]);x.ended=null;
+  await turn('front');x.click('yes',{pod:'front'});x.take();x.project={...kiwi(),setupId:'B'};await pause(1700);assert.deepEqual(off(),[]);
+  // Calibrate's own swerve run has the pods by then.
+  let on='';const y=calPage(kiwi(),{blocked:()=>on});y.values=kiwiAt(1);y.click('move-go',{move:'forward'});await asks(y);on='Another check is using the robot. Wait for it to finish.';y.take();await pause(1500);assert.deepEqual(y.take(),[]);y.page.stopAll();});
+
+test('a drive motor whose encoder did not count has no direction to keep, and the advice for a wheel that went wrong names the check that finds it',async t=>{
+  const x=calPage(kiwi());t.after(()=>x.page.stopAll());x.values={...kiwiAt(1),'m:frontPod:pos':0,'m:leftPod:pos':0};
+  x.click('go',{pod:'front',kind:'drive'});x.click('go',{pod:'backLeft',kind:'drive'});x.values={...x.values,'m:leftPod:pos':-400};await asks(x,2);
+  assert.equal(x.box.innerHTML.match(/Its encoder counted/g)?.length,1);assert.match(x.box.innerHTML,/Its encoder counted down\./);x.click('yes',{pod:'front'});x.click('yes',{pod:'backLeft'});
+  const java=x.page.code();assert.match(java,/FRONT_POD_ENCODER_SIGN = 1; \/\/ not checked yet/);assert.match(java,/FRONT_POD_REVERSED = (true|false);\n/);assert.match(java,/LEFT_POD_ENCODER_SIGN = -1;\n/);
+  assert.equal(require('../ui/sim-tune.js').sanitize(x.project.calibration).chassis.pods.front.enc,0,'kept when it is saved');
+  x.click('move-go',{move:'left'});await asks(x);x.click('move-no',{move:'left'});assert.match(x.box.innerHTML,/role="status">One wheel did something else[^<]*Turn left/);});
+
+test('the swerve TeleOp has each module where Setup puts it, from the point the robot turns about',()=>{
+  const x=calPage(kiwi()),r=x.project.robot,c=C.turnCentre(r),at=C.moduleLayout(r),pods=x.page.teleopInput().pods;
+  for(const m of at){const q=pods.find(p=>p.label===K.podsOf(K.chassisOf(x.project,C),[]).find(y=>y.key===m.key).label);near(q.x,m.x-c.x,.001,m.key+' x');near(q.y,m.y-c.y,.001,m.key+' y');}});

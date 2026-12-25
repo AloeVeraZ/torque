@@ -131,6 +131,14 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
       await page.click('#calibrate-tab');await page.click('#cal-robot-mechanisms');await wait(300);assert.equal(await page.locator('[data-chassis=tune-stop]').count(),0,what+': it does not go on');}
     await shot('turn-stopped');await page.evaluate(()=>{const h=window.sensorHost;h.project().calibration=window.calWas;h.save();});
 
+    // The chassis page's own sends: the readings a check there has claimed are stopped for them, and start again after.
+    for(const [button,file,words] of [['send','TorqueChassis.java','It is on the robot. Open Drive'],['send-code','TorqueCalibration.java','On the robot, in OnBot Java, as TorqueCalibration.java.']]){
+      await page.waitForFunction(()=>window.live.running(),null,{timeout:120000});await page.evaluate(()=>window.live.send('X'));
+      await page.evaluate(b=>document.querySelector(`#cal-chassis [data-chassis="${b}"]`).click(),button);
+      await page.waitForFunction(w=>[w,'It was not sent'].some(x=>document.querySelector('#cal-chassis').textContent.includes(x)),words,{timeout:60000});
+      const text=await page.locator('#cal-chassis').textContent();assert.ok(text.includes(words),button+': '+text.match(/It was not sent.{0,160}/));
+      assert.ok([...hub.onbot.files.keys()].some(n=>n.endsWith(file)),file);}
+
     // A pod's check: once used it says so and the page still draws; a measurement not used yet, and Undo, stay with the robot they were made on.
     await page.evaluate(()=>{const h=window.sensorHost;window.ticks=0;h.project().sensors.localization='odometry';const values=new Proxy({},{get:(_,k)=>String(k).endsWith(':pos')?window.ticks:0});h.debug.values=()=>values;h.debug.running=()=>true;h.save();});
     const pods=async()=>{await page.click('#calibrate-tab');await page.click('#cal-robot-chassis');await page.click('#cal-robot-mechanisms');await wait(500);if(await page.locator('#cal-mech-all[aria-expanded="false"]').isVisible())await page.click('#cal-mech-all');

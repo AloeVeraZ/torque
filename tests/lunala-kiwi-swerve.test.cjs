@@ -5,7 +5,8 @@
 // against tests/fixtures/lunala-kiwi-swerve.json from commit 12029f9).
 // Only the autonomous fingerprint was refreshed for the shared route and position checks, and the Pedro fingerprint for its
 // checklist, which now names the drivetrain in words ("not on swerve robots") instead of its key.
-// Lunala’s three-pod steering, wheel math, TeleOp and Pedro output retain the original baseline.
+// The TeleOp and the autonomous were refreshed once more for each pod’s place: where Setup has it, from the point the robot
+// turns about, no longer the corners of the frame. Everything else retains the original baseline.
 const {test}=require('node:test'),assert=require('node:assert/strict'),path=require('node:path'),{execFileSync}=require('node:child_process');
 const C=require('../ui/sim-config.js');
 
