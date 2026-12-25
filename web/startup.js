@@ -23,8 +23,9 @@ async function remembered(value){
   db??=new Promise((resolve,reject)=>{
     const request=indexedDB.open('torque-folders',1);
     request.onupgradeneeded=()=>request.result.createObjectStore('choices');
-    request.onerror=()=>reject(request.error);
-    request.onsuccess=()=>resolve(request.result);
+    // Opened again by the next call after a failed open, or once Chrome closes it.
+    request.onerror=()=>{db=undefined;reject(request.error);};
+    request.onsuccess=()=>{request.result.onclose=()=>{db=undefined;};resolve(request.result);};
   });
   const database=await db;
   return new Promise((resolve,reject)=>{

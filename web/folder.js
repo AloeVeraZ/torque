@@ -106,7 +106,7 @@ async function addModel(dir,bytes,expected){
   if(expected&&expected!==name)throw Error('A robot model has changed. Reimport the original file.');
   const models=await dir.getDirectoryHandle('Torque models',{create:true});
   const existing=await optional(models,name);
-  if(existing){await readModel(dir,name);return name;}
+  if(existing&&(await existing.getFile()).size){await readModel(dir,name);return name;}
   const handle=await models.getFileHandle(name,{create:true});
   await write(handle,bytes,async()=>{if((await handle.getFile()).size)throw conflict();});
   return name;

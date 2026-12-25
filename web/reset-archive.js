@@ -51,12 +51,15 @@ async function collect(dir,root){
   if(catalog){
     for await(const name of catalog.keys()){
       if(!/^[a-f0-9]{32}\.glb$/.test(name))continue;
+      // An import that was cut off leaves an empty file: there is nothing to keep.
+      if(!(await (await catalog.getFileHandle(name)).getFile()).size)continue;
       const model=await add(catalog,name,models);
       if(model.hash.slice(0,32)+'.glb'!==name)throw changed();
       subdirs.set(models,catalog);
     }
   }
-  if(await optional(dir.getFileHandle(autosave))){
+  const staged=await optional(dir.getFileHandle(autosave));
+  if(staged&&(await staged.getFile()).size){
     const {source}=await add(dir,autosave);
     const record=JSON.parse(await source.text());
     if(record.torqueAutosave!==1||record.workspace?.id!==root.id||

@@ -89,6 +89,16 @@ test('leaves unrelated files within owned directories alone',async()=>{
   assert.deepEqual([...root.child('Torque models').keys()],['model.glb']);
 });
 
+test('the empty files a cut-off write leaves do not stop the reset, and stay where they are',async()=>{
+  const {root,doc}=team(),empty='0'.repeat(32)+'.glb';
+  root.child('Torque models').put(empty,'');
+  root.put('Torque autosave.json','');
+  await archiveFolder(root,doc,now);
+  assert.deepEqual([...root.child('Torque models').keys()],[empty]);
+  assert.ok(root.nodes.has('Torque autosave.json'));
+  assert.ok(!root.nodes.has('Torque.json'));
+});
+
 test('never removes an empty unowned folder or overwrites an existing reset file',async()=>{
   const {root,doc}=team();
   const empty=root.child('Torque models');

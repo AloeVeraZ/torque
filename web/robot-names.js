@@ -5,7 +5,8 @@ export function nameKey(name) {
 }
 
 const reserved = new Set(['starter mecanum demo','reset','torque models','torque.json','torque autosave.json']);
-export function nameProblem(name) {
+// saved: a folder already on disk under this name keeps opening, so it skips what only stops a new one.
+export function nameProblem(name, saved = false) {
   if (typeof name !== 'string' || !name.trim()) return 'Enter a robot name.';
   if (name.length > 40) return 'Use 40 characters or fewer.';
   const normalized = name.normalize('NFKC');
@@ -17,6 +18,12 @@ export function nameProblem(name) {
   if (reserved.has(key)) return 'Torque reserves this name. Choose a different robot name.';
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\.|$)/.test(key))
     return 'Windows reserves this name. Choose a different robot name.';
+  if (saved) return '';
+  // Chrome refuses to make a folder with these names, and one refused name stops every save of the folder.
+  if (/^~|~$/.test(name)) return 'Avoid a ~ at the start or end of the name.';
+  if (/[\p{Cc}\p{Cf}\p{Noncharacter_Code_Point}]/u.test(name))
+    return 'Remove joined emoji and invisible characters from the name. If you pasted it, type it instead.';
+  if (/\.(lnk|url|scf|\{[^.]*\})$|^clock\$$/i.test(name)) return 'Your browser reserves this name. Choose a different robot name.';
   return '';
 }
 

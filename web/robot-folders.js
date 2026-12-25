@@ -5,7 +5,7 @@ import {nameKey,nameProblem} from './robot-names.js';
 const STARTER='preset:startermecanum', STARTER_NAME='Starter Mecanum demo';
 const FILE='Robot.json';
 const isDemo=s=>s.id===STARTER;
-const validName=s=>isDemo(s)&&s.name===STARTER_NAME||!nameProblem(s.name);
+const validName=(s,saved)=>isDemo(s)&&s.name===STARTER_NAME||!nameProblem(s.name,saved);
 const collision=name=>`“${name}” is already in this folder. Choose a different robot name.`;
 // outside: only this robot's own file is held back, and every other robot is still saved (plan, and flush in web/folder.js).
 const external=name=>Object.assign(Error(`The file “${name}/Robot.json” was changed outside Torque. Move it out of the “${name}” folder, then press Try again. To use that copy too, open it with Setup → Open file….`),{outside:true});
@@ -16,7 +16,7 @@ export function checkFolders(list){
   const names=new Set(),ids=new Set();
   if(!Array.isArray(list))throw Error('The robot folder list is damaged.');
   for(const s of list){
-    if(!s||typeof s.id!=='string'||!s.id||!validName(s)||!hashOk(s.hash)||
+    if(!s||typeof s.id!=='string'||!s.id||!validName(s,true)||!hashOk(s.hash)||
       names.has(nameKey(s.name))||ids.has(s.id))throw Error('The robot folder list is damaged.');
     names.add(nameKey(s.name));ids.add(s.id);
   }
@@ -47,7 +47,7 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
   await refreshNames();
   function problem(name,id){
     const key=nameKey(name),prev=last.get(id);
-    if(names.has(key)&&(!prev||nameKey(prev.name)!==key))return collision(name);
+    if(names.has(key)&&!(id&&written.get(key)?.id===id)&&(!prev||nameKey(prev.name)!==key))return collision(name);
     return '';
   }
   async function verifyFile(handle,row,alternate){
@@ -70,7 +70,8 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
     if(!prior||prior.id!==row.id)throw Error(collision(row.name));
     const file=await optional(sub,FILE);
     if(file){
-      if(written.has(key)&&!(await file.getFile()).size)return;
+      // Empty is a save that stopped halfway, even before a reload: there is nothing in it to protect.
+      if(!(await file.getFile()).size)return;
       return verifyFile(file,row,prior);
     }
   }
@@ -79,11 +80,11 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
     const hash=await preflight(row,old);
     if(hash===row.hash)return;
     await verify();
+    // A failed first write may leave the folder and an empty file. Remember our reservation so
+    // a retry in this tab doesn't mistake them for a clash.
+    if(!hash)written.set(key,row);
     const sub=await dir.getDirectoryHandle(row.name,{create:true});
     const target=await sub.getFileHandle(FILE,{create:true});
-    // A failed first write may leave an empty file. Remember our reservation so
-    // a retry in this tab doesn't mistake the newly created directory for a clash.
-    if(!hash)written.set(key,row);
     await write(target,body,async()=>{
       await verify();
       if(hash)await verifyFile(target,{...row,hash});
@@ -99,7 +100,7 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
     if(!sub)return;
     const file=await optional(sub,FILE);
     if(!file)return;
-    await verifyFile(file,old);
+    if((await file.getFile()).size)await verifyFile(file,old);
     await verify();
     await sub.removeEntry(FILE);
     for await(const _ of sub.keys())return;
@@ -129,9 +130,9 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
         const invalid=!validName({id,name});
         const base=invalid?'Robot':name;
         if(invalid||taken.has(nameKey(name))||problem(name,id)){
-          if(old||doc.robotFolders?.length)throw Error(collision(name));
+          if(old||doc.robotFolders?.length)throw Error(invalid?`“${name}” can’t be a folder name. ${nameProblem(name)}`:collision(name));
           name=base;
-          for(let i=2;taken.has(nameKey(name))||problem(name,id);i++)name=base.slice(0,34)+' '+i;
+          for(let i=2;taken.has(nameKey(name))||problem(name,id);i++)name=base.slice(0,34).replace(/[\ud800-\udbff]$/,'')+' '+i;
         }
       }
       if(taken.has(nameKey(name)))throw Error(collision(name));

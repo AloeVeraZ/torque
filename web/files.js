@@ -41,8 +41,10 @@
     database ??= new Promise((resolve, reject) => {
       const request = indexedDB.open('torque-files', 1);
       request.onupgradeneeded = () => request.result.createObjectStore('files');
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve(request.result);
+      // A failed open (a full disk) is tried again by the next call.
+      request.onerror = () => { database = undefined; reject(request.error); };
+      // Chrome can close it (site data cleared, a disk error): the next call opens it again.
+      request.onsuccess = () => { request.result.onclose = () => { database = undefined; }; resolve(request.result); };
     });
     return database.then(db => new Promise((resolve, reject) => {
       const tx = db.transaction('files', method.startsWith('get') ? 'readonly' : 'readwrite');
@@ -227,16 +229,19 @@
     }
     await put(key, {handle, ...stamp(file)});
   }
+  async function allow(handle) {
+    const permission = {mode:'readwrite'};
+    if (await handle.queryPermission(permission) !== 'granted' &&
+        (!canPick() || await handle.requestPermission(permission) !== 'granted'))
+      throw new DOMException('Torque needs permission to update the selected file.','NotAllowedError');
+  }
   async function checkpoint({setupId, calibration, robot}) {
     const entry = await get('project:' + setupId);
     if (!entry) return null;
     if (!calibration || typeof calibration !== 'object' || !robot || typeof robot !== 'object')
       throw Error('Missing robot checkpoint.');
     const {handle} = entry;
-    const permission = {mode:'readwrite'};
-    if (await handle.queryPermission(permission) !== 'granted' &&
-        (!canPick() || await handle.requestPermission(permission) !== 'granted'))
-      throw new DOMException('Torque needs permission to update the selected file.','NotAllowedError');
+    await allow(handle);
     const file = await unchanged(entry);
     checkSize(file, maxProject);
     const setup = JSON.parse(await file.text());
@@ -354,7 +359,19 @@
     }
     const folder = await chooseFolder();
     if (!folder) return null;
-    const kept = [], retired = [], preserve = new Set(keep);
+    const kept = [], retired = [], preserve = new Set(keep), before = await get('teamcode').catch(() => null) || {}, changed = [];
+    // As in exportFiles: a folder picker never asks, so ask before a file the team changed is replaced.
+    for (const [path, text] of entries) if (!preserve.has(path)) {
+      const segments = path.split('/'), name = segments.pop();
+      let dir = folder;
+      try { for (const segment of segments) dir = await dir.getDirectoryHandle(segment); }
+      catch (e) { if (e.name !== 'NotFoundError') throw e; continue; }
+      const there = await existing(dir, name);
+      if (!there) continue;
+      const file = await there.getFile();
+      if (await file.text() !== text && await fingerprint(await file.arrayBuffer()) !== before[path]) changed.push(name);
+    }
+    if (changed.length && !window.confirm(`Replace ${changed.join(' and ')} in this folder? If someone on your team changed ${changed.length > 1 ? 'them' : 'it'}, that work is lost.`)) return null;
     for (const [path, text] of entries) {
       const segments = path.split('/'), name = segments.pop();
       let dir = folder;
@@ -371,7 +388,12 @@
             retired.push(...result.removed);
           }
         }
-      } else await write(await dir.getFileHandle(name,create), text);
+      } else {
+        const target = await dir.getFileHandle(name,create);
+        await write(target, text);
+        before[path] = (await keptOutput(target, text)).hash;
+        await put('teamcode', before).catch(() => {}); // not remembered: the next export asks
+      }
     }
     return {name:folder.name, count:entries.length - kept.length, kept, retired};
   }
@@ -420,13 +442,15 @@
         throw Error('The companion file name changed. Export this route again.');
       // Check all companions before changing any file, then check again
       // before each stream replaces its original.
+      for (const {handle} of target.outputs) await allow(handle);
       await Promise.all(target.outputs.map(checkOutput));
       for (const [i,output] of target.outputs.entries()) {
         const contents = i ? extras[i-1].text : text;
         await write(output.handle, contents, () => checkOutput(output));
         target.outputs[i] = await keptOutput(output.handle, contents);
+        // Kept file by file: one that fails later must not make this one look edited.
+        await put(key, target);
       }
-      await put(key, target);
       return {name:target.name, beside:others.map(o => o.handle.name)};
     });
     if (name === '.' || name === '..' || extras.some(f => f.name === name) || companion?.name === name)
@@ -555,7 +579,7 @@
       try{return await simFile(action,data);}
       catch(error){
         // Calibrate writes checkpoints by itself while the robot moves, and a dialog would cover Stop. Its own notice says what failed.
-        if(action==='project-checkpoint')throw Object.assign(Error(window.TorquePlainError?.(error,error.message)??error.message),{name:error.name});
+        if(action==='project-checkpoint'||action==='export-update')throw Object.assign(Error(window.TorquePlainError?.(error,error.message)??error.message),{name:error.name});
         window.TorqueAccessHelp?.(error);
         throw error;
       }

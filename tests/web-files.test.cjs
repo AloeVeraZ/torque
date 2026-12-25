@@ -21,8 +21,10 @@ function fileHandle(name, text = '') {
     }
   };
 }
+// IndexedDB keeps a copy of what it is given, not the object itself.
+const copy = v => v?.outputs ? {...v, outputs:v.outputs.map(o => ({...o}))} : v;
 function browser() {
-  const files = new Map(), records = new Map();
+  const files = new Map(), records = new Map(), store = {fails:0, broken:false, opens:0};
   const folder = {
     name:'java',
     async getDirectoryHandle() { return this; },
@@ -36,10 +38,11 @@ function browser() {
   };
   const db = {
     transaction() {
+      if (store.broken) throw new DOMException('Closed','InvalidStateError');
       const tx = {objectStore: () => ({
-        put: (value,key) => ({result:records.set(key,value)}),
+        put: (value,key) => ({result:records.set(key,copy(value))}),
         delete: key => ({result:records.delete(key)}),
-        get: key => ({result:records.get(key)}),
+        get: key => ({result:copy(records.get(key))}),
         getAllKeys: () => ({result:[...records.keys()]}),
         getKey: key => ({result:records.has(key) ? key : undefined})
       })};
@@ -48,8 +51,12 @@ function browser() {
     }
   };
   const indexedDB = {open() {
+    store.opens++;
     const request = {result:db};
-    queueMicrotask(() => request.onsuccess());
+    queueMicrotask(() => {
+      if (store.fails-- > 0) { request.error = new DOMException('Full','QuotaExceededError'); request.onerror(); }
+      else request.onsuccess();
+    });
     return request;
   }};
   const window = {
@@ -61,7 +68,7 @@ function browser() {
     TorqueModel:require('../src/sim-geometry.cjs')
   };
   vm.runInNewContext(source,{window,indexedDB,crypto,navigator:{},Uint8Array,TextEncoder,DOMException});
-  return {window,files,...window.TorqueFiles};
+  return {window,files,store,db,...window.TorqueFiles};
 }
 test('checkpoints preserve packed CAD, serialize changes and detect external edits', async () => {
   const {simFile,files} = browser(), setupId = 'preset:example';
@@ -229,6 +236,68 @@ test('TeamCode preserves existing actions and rejects invalid package paths', as
   assert.equal(result.count,1);
   assert.equal(await (await files.get('Actions.java').getFile()).text(),'student');
   await assert.rejects(simFile('teamcode-save',{files:{'../Run.java':'bad'}}),/Invalid/);
+});
+test('TeamCode asks before it replaces a file the team changed, and No writes nothing', async () => {
+  const {window,simFile,files} = browser(), asked = [], read = async name => (await files.get(name).getFile()).text();
+  let answer = false;
+  window.confirm = text => { asked.push(text); return answer; };
+  const data = n => ({files:{'team/Actions.java':'actions'+n,'team/Run.java':'run'+n,'team/Auto.java':'auto'+n},keep:['team/Actions.java']});
+  await simFile('teamcode-save',data(1));
+  await simFile('teamcode-save',data(2));
+  assert.equal(asked.length,0);
+  files.set('Actions.java',fileHandle('Actions.java','student actions'));
+  files.set('Auto.java',fileHandle('Auto.java','student auto'));
+  assert.equal(await simFile('teamcode-save',data(3)),null);
+  assert.deepEqual(asked,['Replace Auto.java in this folder? If someone on your team changed it, that work is lost.']);
+  assert.deepEqual([await read('Actions.java'),await read('Run.java'),await read('Auto.java')],['student actions','run2','student auto']);
+  answer = true;
+  await simFile('teamcode-save',data(3));
+  assert.deepEqual([await read('Actions.java'),await read('Run.java'),await read('Auto.java')],['student actions','run3','auto3']);
+});
+test('TeamCode still exports when the browser storage is unavailable, and asks instead of guessing', async () => {
+  const {window,simFile,files,store} = browser(), asked = [];
+  store.broken = true;
+  window.confirm = text => { asked.push(text); return true; };
+  await simFile('teamcode-save',{files:{'team/Run.java':'one'}});
+  await simFile('teamcode-save',{files:{'team/Run.java':'two'}});
+  assert.equal(asked.length,1);
+  assert.equal(await (await files.get('Run.java').getFile()).text(),'two');
+});
+test('an automatic export that could not write its second file updates both at the next change', async () => {
+  const {window,simFile,files} = browser(), read = async name => (await files.get(name).getFile()).text();
+  window.confirm = () => true;
+  const data = text => ({key:'route',format:'onbot',name:'Auto.java',text,keep:true,beside:[{name:'Check.java',text:'check '+text}]});
+  await simFile('export-save',data('one'));
+  const check = files.get('Check.java'), open = check.createWritable;
+  check.createWritable = async () => { check.createWritable = open; throw new DOMException('Busy','NoModificationAllowedError'); };
+  await assert.rejects(simFile('export-update',data('two')),{name:'NoModificationAllowedError'});
+  await simFile('export-update',data('three'));
+  assert.deepEqual([await read('Auto.java'),await read('Check.java')],['three','check three']);
+});
+test('an automatic export asks for the file again after a reload, and a refusal opens no dialog', async () => {
+  const {window,simFile,files} = browser(), help = [], data = text => ({key:'route',format:'pp',name:'Route.pp',text,keep:true});
+  window.TorqueAccessHelp = e => help.push(e.name);
+  window.TorquePlainError = (await import('../web/file-access.js')).plainError;
+  await simFile('export-save',data('one'));
+  const handle = files.get('Route.pp'), getFile = handle.getFile;
+  let granted = false, answer = 'denied';
+  handle.queryPermission = async () => granted ? 'granted' : 'prompt';
+  handle.requestPermission = async () => { granted = answer === 'granted'; return answer; };
+  handle.getFile = async () => { if (!granted) throw new DOMException('The request is not allowed','NotAllowedError'); return getFile(); };
+  await assert.rejects(simFile('export-update',data('two')),{name:'NotAllowedError',message:/^Allow Torque /});
+  assert.deepEqual(help,[]);
+  answer = 'granted';
+  await simFile('export-update',data('two'));
+  assert.equal(await (await handle.getFile()).text(),'two');
+});
+test('file storage that failed to open, or that the browser closed, is opened again', async () => {
+  const {simFile,store,db} = browser(), id = '0'.repeat(32)+'.glb';
+  store.fails = 1;
+  await assert.rejects(simFile('model-read',id),{name:'QuotaExceededError'});
+  assert.equal(await simFile('model-read',id),null);
+  db.onclose?.();
+  assert.equal(await simFile('model-read',id),null);
+  assert.equal(store.opens,3);
 });
 test('browser glTF assets stay embedded, including nested image and buffer requests', async () => {
   const code = require('node:fs').readFileSync(require.resolve('../ui/sim-robot-model.js'),'utf8');

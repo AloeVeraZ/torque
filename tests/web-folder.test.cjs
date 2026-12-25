@@ -466,3 +466,101 @@ test('choosing a shared robot folder does not create a nested workspace',async()
   await assert.rejects(openFolder(dir,{create:true}),/one robot/);
   assert.deepEqual([...dir.entries.keys()],['Robot.json']);
 });
+const rows=dir=>JSON.parse(dir.entries.get(FILE).contents).robotFolders.map(r=>r.name);
+const folders=dir=>[...dir.entries].filter(([,v])=>v.entries&&v!==dir.entries.get('Torque models')).map(([k])=>k);
+const onlyAda=JSON.stringify({version:2,robot:{},setupId:'a',setups:[{id:'a',name:'Ada',data:{robot:{mass:1}}}]});
+test('a short lock on Torque.json while a robot is added or renamed does not stop the folder from saving',async()=>{
+  for(const [before,after,names] of [
+    [onlyAda,twoRobots(1,2),['Ada','Bea']],
+    [namedRobot('Ada'),namedRobot('Bob'),['Bob']],
+    [null,namedRobot('Ada'),['Ada']]
+  ]){
+    const dir=directory(),team=await openFolder(dir,{create:true});
+    if(before){team.storage.setItem(PROJECT,before);await team.flush();}
+    dir.entries.get(FILE).readOnly=true;
+    team.storage.setItem(PROJECT,after);
+    await assert.rejects(team.flush(),{name:'NotAllowedError'});
+    // The name prompt has no id: the folder just made is still taken.
+    await team.refreshNames();
+    assert.match(team.nameProblem(names.at(-1)),/already in this folder/);
+    dir.entries.get(FILE).readOnly=false;
+    await team.flush();
+    assert.deepEqual(rows(dir),names);
+    assert.deepEqual(folders(dir),names);
+  }
+});
+// The next new robot folder gets a Robot.json that cannot be written, as when the computer stops right there.
+function stopAt(dir,name){
+  const get=dir.getDirectoryHandle.bind(dir);
+  dir.getDirectoryHandle=async(key,options)=>{
+    const made=key===name&&!dir.entries.has(key)&&options?.create,sub=await get(key,options);
+    if(made){const handle=await sub.getFileHandle('Robot.json',{create:true});handle.readOnly=true;}
+    return sub;
+  };
+}
+test('a robot folder made only halfway can be recovered or undone',async()=>{
+  for(const [action,notes] of [['recover',false],['keep',false],['keep',true]]){
+    const dir=directory(),team=await openFolder(dir,{create:true});
+    team.storage.setItem(PROJECT,onlyAda);await team.flush();
+    stopAt(dir,'Bea');
+    team.storage.setItem(PROJECT,twoRobots(1,2));
+    await assert.rejects(team.flush(),{name:'NotAllowedError'});
+    const sub=dir.entries.get('Bea');
+    sub.entries.get('Robot.json').readOnly=false;
+    if(notes)sub.entries.set('notes',file('Keep these'));
+    await (await findRecovery(dir))[action]();
+    if(action==='recover'){
+      assert.equal(JSON.parse(sub.entries.get('Robot.json').contents).robot.mass,2);
+      assert.deepEqual(rows(await openFolder(dir).then(()=>dir)),['Ada','Bea']);
+    }else if(notes)assert.deepEqual([...sub.entries.keys()],['notes']);
+    else assert.ok(!dir.entries.has('Bea'));
+  }
+});
+test('a CAD import that was cut off can be tried again',async()=>{
+  const dir=directory(),folder=await openFolder(dir,{create:true}),data=bytes('glTF cut off'),name=modelName(data);
+  const models=await dir.getDirectoryHandle('Torque models',{create:true});
+  const handle=await models.getFileHandle(name,{create:true});
+  const open=handle.createWritable;
+  handle.createWritable=async()=>{handle.createWritable=open;throw new DOMException('Full','QuotaExceededError');};
+  await assert.rejects(folder.putAsset('model:'+name,data),{name:'QuotaExceededError'});
+  await folder.putAsset('model:'+name,data);
+  assert.deepEqual(await folder.getAsset('model:'+name),data);
+});
+test('a folder saved with a name Chrome now refuses still opens, and a new robot by that name gets another folder',async()=>{
+  const dir=directory(),team=await openFolder(dir,{create:true});
+  team.storage.setItem(PROJECT,namedRobot('~Bot'));await team.flush();
+  assert.deepEqual(rows(dir),['Robot']);
+  const doc=JSON.parse(dir.entries.get(FILE).contents);
+  doc.robotFolders[0].name='~Bot';
+  dir.entries.get(FILE).contents=JSON.stringify(doc);
+  await openFolder(dir);
+  const other=directory(),two=await openFolder(other,{create:true});
+  two.storage.setItem(PROJECT,namedRobot('Ada'));await two.flush();
+  two.storage.setItem(PROJECT,namedRobot('~Ada'));
+  await assert.rejects(two.flush(),/“~Ada” can’t be a folder name\. Avoid a ~/);
+});
+test('a long name with an emoji near the cut can still be copied beside a folder of that name',async()=>{
+  const dir=directory(),name='A'.repeat(33)+'🤖bot';
+  dir.entries.set(name,directory(name));
+  const team=await openFolder(dir,{create:true});
+  team.storage.setItem(PROJECT,namedRobot(name));
+  await team.flush();
+  assert.deepEqual(rows(dir),['A'.repeat(33)+' 2']);
+});
+test('the start screen’s folder memory is opened again after it failed or the browser closed it',async()=>{
+  const source=require('node:fs').readFileSync(require.resolve('../web/startup.js'),'utf8');
+  const code=source.slice(source.indexOf('async function remembered'),source.indexOf('function message(e)'));
+  let opens=0;
+  const db={transaction(){const tx={objectStore:()=>({get:()=>({result:'folder'})})};queueMicrotask(()=>tx.oncomplete());return tx;}};
+  const indexedDB={open(){
+    const request={result:db},first=!opens++;
+    queueMicrotask(()=>{if(first){request.error=Error('Full');request.onerror();}else request.onsuccess();});
+    return request;
+  }};
+  const remembered=new Function('indexedDB','let db;'+code+'return remembered;')(indexedDB);
+  await assert.rejects(remembered(),/Full/);
+  assert.equal(await remembered(),'folder');
+  db.onclose?.();
+  assert.equal(await remembered(),'folder');
+  assert.equal(opens,3);
+});
