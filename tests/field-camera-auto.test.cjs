@@ -1854,3 +1854,37 @@ test('Continue Run All makes turn tuning again when its result was not saved',as
     }finally{pane.shown(false);A.host(null);}
   }}finally{globalThis.DeckImuDriveCal=imu;}
 });
+
+// Whole runs of the page on the simulated robot, on a computer whose timers come late (tests/fixtures/slow-page.cjs).
+const slowPage=require('./fixtures/slow-page.cjs');
+function simPane({mode,late}){
+  const page=slowPage({late}),box={innerHTML:'',querySelector:()=>null,addEventListener(){}},written=[],C=require('../ui/sim-config.js'),project={controller:'ftc',setupId:'test',robot:C.robot({},'ftc'),sensors:{localization:'optical'},calibration:{chassis:{}}};
+  const globals={DeckImuDriveCal:require('../ui/imu-drive-cal.js'),DeckChassisTune:require('../ui/chassis-tune.js'),DeckChassisTeleop:T,DeckChassisCal:require('../ui/sim-chassis-cal.js'),
+    DeckCalibrationHistory:require('../ui/calibration-history.js'),DeckRobotHardwareTests:require('../ui/robot-hardware-tests.js'),DeckSensorPlace:require('../ui/sim-sensor-place.js'),DeckHubMount:require('../ui/sim-hub-mount.js'),
+    DeckSimConfig:C,DeckWiring:require('../ui/sim-wiring.js'),DeckLinks:require('../ui/sim-links.js'),DeckTune:require('../ui/sim-tune.js'),DeckAutoCalibration:require('../ui/auto-calibration.js'),DeckPedroHardwareCalibration:require('../ui/pedro-hardware-calibration.js')};
+  page.load('chassis-odometry.js',globals);page.load('field-camera-auto.js',globals);const F=globals.DeckFieldAuto;let target='sim';
+  F.host({robotConnected:()=>false,simulationSelected:()=>true,targetKey:()=>target,camera:()=>'sim',drivetrain:()=>'mecanum',chassis:()=>({names:NAMES,guess:GUESS,reversed:{},imu:'imu',imuReady:true}),checkReadiness:()=>({}),
+    project:()=>project,runOdometry:o=>globals.DeckChassisOdometry.runSelected(o.ids,{...o,project,source:'simulation'}),commitOdometry:()=>true,
+    startUse:()=>()=>{},records:{snapshot:()=>({}),restore(){},write:r=>{written.push(r);return {};}}});
+  // The simulated camera draws the robot 15 times a second when the page has time for it, by the page's clock.
+  let seen=null;const camera=()=>{const p=F.simPose();if(p)seen={...p,t:page.now()/1000,seen:true};};
+  const pane=F.create({box,mode,field:{fieldSize:144,fieldReady:()=>true,robotReady:()=>true,pose:()=>seen}});
+  return {page,pane,written,camera,swap:()=>{target='other';},async go(options={}){pane.shown(true);camera();let out=null,shot=-1e9;pane.start(options).then(r=>{out=r;});
+    const ms=await page.until(()=>{if(page.now()-shot>=66*late){shot=page.now();camera();}return out;});return {ms,out};}};
+}
+const kept=x=>JSON.parse(JSON.stringify(x));
+test('a simulated chassis tuning on a slow computer measures the same as on a fast one, only later',{timeout:60000},async()=>{
+  for(const mode of ['imu','camera']){const runs=[];for(const late of [1,5]){const r=simPane({mode,late}),{ms,out}=await r.go();assert.equal(out.ok,true,`${mode}, ${late} times late: ${out.text}`);runs.push({ms,written:kept(r.written)});r.pane.shown(false);}
+    if(process.env.SHOW)console.log(mode,...runs.map(x=>x.ms/1000));
+    assert.equal(runs[0].written.length,1);assert.deepEqual(runs[1].written,runs[0].written,mode);}
+});
+test('the marked odometry moves of a simulated run on a slow computer are not taken for lost readings',{timeout:60000},async()=>{
+  for(const late of [1,5,30]){const r=simPane({mode:'imu',late}),{out}=await r.go({checks:[],odometry:['odo-heading','odo-travel']});assert.equal(out.ok,true,`${late} times late: ${out.text}`);
+    assert.deepEqual(kept(out.odometry.checks.map(c=>[c.axis,c.agrees])),[['stationary',true],['heading',true],['forward',true],['forward',true],['strafe',true],['strafe',true]]);r.pane.shown(false);}
+});
+test('Stop, leaving the page and another robot each end a simulated tuning, whatever wait it is in',{timeout:60000},async()=>{
+  const ends={stop:r=>r.pane.stop(),left:r=>r.pane.shown(false),swapped:r=>r.swap()};
+  for(const mode of ['imu','camera'])for(const [name,end] of Object.entries(ends))for(const at of [500,9000,21000,40000]){const r=simPane({mode,late:5});let out=null;r.pane.shown(true);r.camera();r.pane.start().then(x=>{out=x;});
+    await r.page.until(()=>{r.camera();return r.page.now()>=at;});assert.equal(out,null,`${mode} ${name} still running at ${at}`);const t=r.page.now();end(r);if(name==='left'&&mode==='imu')r.pane.stop();
+    await r.page.until(()=>{r.camera();return out;},t+15000);assert.equal(out.ok,false,name);assert.equal(r.pane.state().running,false);assert.equal(r.written.length,0);r.pane.shown(false);}
+});

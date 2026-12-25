@@ -53,18 +53,19 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
         if(now.ended&&!now.ask)break;if(!now.ask||now.text===last&&asked.length&&now.ask!=='tune'){await wait(150);continue;}
         if(now.ask==='straight'&&nudge){await page.click('#cal-swerve [data-swr-nudge]:first-of-type');await wait(100);}
         asked.push(now.text);last=now.text;await page.click('#cal-swerve [data-swr-answer=yes]');await wait(250);}
-      return {asked,states:await page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#cal-swerve [data-phase]')].map(li=>[li.dataset.phase,li.dataset.state])))};};
+      return {asked,states:await page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#cal-swerve [data-phase]')].map(li=>[li.dataset.phase,li.dataset.state]))),
+        why:'\n'+await page.evaluate(()=>[...document.querySelectorAll('#cal-swerve [data-phase]')].map(li=>`${li.dataset.phase}: ${li.dataset.state}, ${li.querySelector('small')?.textContent}`).join('\n'))};};
     const ALL={straight:'done',directions:'done',tune:'done',wheels:'done',together:'done',results:'done'};
     // A differential swerve's run in simulation, no encoders: straight kept for this session, directions, the steering tuned
     // from a full turn by hand of each module, wheels, and the wheels together held by Torque's own loop.
-    {const got=await runYes();assert.deepEqual(got.states,ALL,got.asked.join(' | '));
+    {const got=await runYes();assert.deepEqual(got.states,ALL,got.asked.join(' | ')+got.why);
       assert.equal(got.asked.filter(q=>/one full turn to the left by hand, until its wheel points straight ahead again, then press Done/.test(q)).length,4,'one turn by hand a module');
       assert.equal(got.asked.filter(q=>/did every wheel do this/.test(q)).length,4,'four moves together');
       const res=await page.textContent('#cal-swerve [data-swr-results]');assert.match(res,/point the wheels straight each time it is turned on/);assert.match(res,/Steering tuned on the simulated robot on front left \(\d+\.\d motor counts a degree, measured by a full turn by hand\)/);}
     // The same with an absolute encoder on each module: pairing first, the steering tuned by the encoders, no turn by hand.
     {const enc=C.robot({drivetrain:'diffSwerve',hubs:{expansion:true}},'ftc');enc.wiring={...enc.wiring,sensors:['frontLeft','frontRight','backLeft','backRight'].map((k,i)=>({id:'e'+i,model:'rev-through-bore-abs',for:'robot.'+k,use:'position',hub:'control',port:i,name:k+'Enc'}))};
       await openRobot(enc,'Differential with encoders');assert.deepEqual(await rows(),['pair','straight','directions','tune','wheels','together','results']);
-      const got=await runYes();assert.deepEqual(got.states,{pair:'done',...ALL},got.asked.join(' | '));assert.ok(!got.asked.some(q=>/one full turn/.test(q)),'no turn by hand with an encoder');
+      const got=await runYes();assert.deepEqual(got.states,{pair:'done',...ALL},got.asked.join(' | ')+got.why);assert.ok(!got.asked.some(q=>/one full turn/.test(q)),'no turn by hand with an encoder');
       assert.match(await page.textContent('#cal-swerve [data-swr-results]'),/Steering tuned on the simulated robot on front left \(\d+\.\d motor counts a degree\)/);
       await shoot('swerve-run-diff-results');}
     // Lunala with position servos and no encoders: nothing to pair, the servos nudged straight, no loop to tune.
@@ -73,7 +74,7 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
       await page.click('#cal-swerve [data-swr=start]');await until(()=>!!document.querySelector('#cal-swerve [data-swr-nudge]'));
       assert.match(await page.textContent('#cal-swerve [data-swr-ask=straight]'),/Torque moved each steering servo to its middle/);await shoot('swerve-run-servos');await page.click('#cal-swerve [data-swr=stop]');
       await until(()=>!!document.querySelector('#cal-swerve [data-swr=start]'));
-      assert.deepEqual((await runYes({nudge:true})).states,{...ALL,tune:'skipped'});}
+      {const got=await runYes({nudge:true});assert.deepEqual(got.states,{...ALL,tune:'skipped'},got.why);}}
 
     // B. Lunala, encoders on the front and back right modules crossed in the simulation.
     await openRobot(fx.robot,'Lunala');
@@ -123,7 +124,7 @@ const fx=require('./fixtures/lunala-kiwi-swerve.json');
     // C. Correct wiring: the same run ends with no pop-up.
     await page.evaluate(()=>{window.__torqueSwerveSim={};});await page.click('[data-cal-top=fieldcam]');await page.click('[data-cal-top=imucal]');
     await openRobot(fx.robot,'Lunala');
-    {const got=await runYes();const {directions:_d,...MEASURED}=ALL;assert.deepEqual(got.states,{pair:'done',...MEASURED},got.asked.join(' | '));assert.equal(got.asked.length,2,'two answers in the whole run: '+got.asked.join(' | '));}
+    {const got=await runYes();const {directions:_d,...MEASURED}=ALL;assert.deepEqual(got.states,{pair:'done',...MEASURED},got.asked.join(' | ')+got.why);assert.equal(got.asked.length,2,'two answers in the whole run: '+got.asked.join(' | '));}
     assert.match(await page.textContent('#cal-swerve [data-phase=pair]'),/as the configuration names them/);await wait(500);
     assert.equal(await page.evaluate(()=>document.querySelector('#cal-swerve-config').open),false,'no pop-up with correct wiring');
 

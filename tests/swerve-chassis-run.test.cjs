@@ -218,3 +218,24 @@ test('a whole run on a robot whose readings come late never says a motor that tu
     return run.state().states;};
   for(const lag of [0,300,500])for(const [id,x] of Object.entries(await go(lag)))assert.equal(x.state,'done',`${lag} ms late, ${id}: ${x.text}`);
   const dead=R.feedback(lunala()).modules[1];for(const lag of [0,500])assert.match((await go(lag,dead.drive.name)).together.text,new RegExp(`the motor of ${dead.name} counted no turn`,'i'));});
+
+// A run on the simulated robot, on a page whose timers come late. Its clock is the robot's own, so it only takes longer.
+const slowPage=require('./fixtures/slow-page.cjs'),LATE=5;
+const simRun=(project,late)=>{const page=slowPage({late}),globals={DeckSimConfig:C,DeckHardware:H,DeckWiring,DeckChassisCal,DeckSwervePairing:P,DeckChassisTeleop:require('../ui/sim-chassis-teleop.js')},box={dataset:{},innerHTML:'',addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]};
+  page.load('swerve-chassis-run.js',globals,{activeElement:null});let sim=true;
+  const run=globals.DeckSwerveRun.create({box,host:{project:()=>project,sim:()=>sim,debug:()=>null,save(){},tune:async()=>({})}});
+  return {page,run,real:()=>{sim=false;},async go(){let done=false;run.start().then(()=>{done=true;});const ms=await page.until(()=>{if(run.state().asking)run.respond(run.state().asking.kind==='mark'?[]:true);return done;});return {ms,states:run.state().states,chassis:project.calibration.chassis};}};};
+const diffSwerve=enc=>{const r=C.robot({drivetrain:'diffSwerve',hubs:{expansion:true}},'ftc');if(enc)r.wiring={...r.wiring,sensors:['frontLeft','frontRight','backLeft','backRight'].map((k,i)=>({id:'e'+i,model:'rev-through-bore-abs',for:'robot.'+k,use:'position',hub:'control',port:i,name:k+'Enc'}))};return {controller:'ftc',robot:r,calibration:{}};};
+test('a whole simulated run on a slow computer passes every step and saves the same numbers, only later',{timeout:60000},async()=>{
+  for(const [name,make] of [['Lunala',lunala],['differential',()=>diffSwerve(false)],['differential with encoders',()=>diffSwerve(true)]]){
+    const [on,slow]=[await simRun(make(),1).go(),await simRun(make(),LATE).go()],kept=x=>JSON.parse(JSON.stringify(x.chassis,(k,v)=>k==='at'?undefined:v));
+    if(process.env.SHOW)console.log(name,on.ms/1000,slow.ms/1000);
+    for(const got of [on,slow])for(const [id,x] of Object.entries(got.states))assert.ok(['done','skipped'].includes(x.state),`${name}, ${id}: ${x.text}`);
+    assert.deepEqual(kept(slow).pods,kept(on).pods,name);}
+});
+test('Stop, the robot’s connection and leaving for another robot each end a simulated run, whatever wait it is in',{timeout:60000},async()=>{
+  const TOP={stop:r=>r.run.stop(),connected:r=>r.real(),reset:r=>r.run.reset()};
+  for(const [name,end] of Object.entries(TOP))for(const at of [300,4000,9000,16000]){const r=simRun(lunala(),LATE);let done=false;r.run.start().then(()=>{done=true;});
+    const answer=()=>{if(r.run.state().asking)r.run.respond(true);return done;};await r.page.until(()=>answer()||r.page.now()>=at);assert.equal(done,false);
+    const t=r.page.now();end(r);await r.page.until(()=>done,t+8000);assert.equal(r.run.state().running,false,name);assert.ok(Object.values(r.run.state().states).every(x=>x.state!=='now'),name);}
+});

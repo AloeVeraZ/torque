@@ -287,7 +287,7 @@
   function demoAdapter(ctx,ch){
     const {demo,debug}=ctx,manifest={i2c:[{n:ch.name,k:ch.kind}],motors:ch.pods.map(p=>p.name)};
     const counts=Object.fromEntries(ch.pods.map(p=>[p.name,0]));
-    let before=demo.pose(),stamp=performance.now(),values,ex=0,ey=0;
+    let before=demo.pose(),stamp=ctx.clock.now()*1000,values,ex=0,ey=0;
     const i=q=>`i:${ch.name}:${q}`;
     function sample(t){
       const p=demo.pose(),angle=rad(before.heading),dx=p.x-before.x,dy=p.y-before.y;
@@ -323,7 +323,8 @@
   async function capture(ctx,ch,travel,perform){
     const {debug}=ctx,{manifest,frame}=debug.latest();
     const data=debug.values(),read=observer(ch,travel);
-    const now=()=>Date.now();
+    // The simulated robot's readings are as old as its own clock says (DeckChassisCal.simClock).
+    const now=()=>ctx.demo?ctx.clock.now()*1000:Date.now();
     let t=frameTime(frame), seen=now(), fresh=false, failure=health(ch,manifest,frame,data,travel);
     let p=finite(t)&&!failure?read(data,t):null,low=0,high=0;
     if(!p)throw Error(failure||'No valid odometry sample. Restart Torque Debug and try again.');

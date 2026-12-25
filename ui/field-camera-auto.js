@@ -1637,14 +1637,20 @@
       if(installedSteps&&ids.some(id=>!installedSteps.some(step=>step.id===id)))
         return refuse('A selected sensor check is unavailable with the current setup.');
       if(powered&&new Set((ch.names||[]).filter(Boolean)).size!==4)return refuse('Torque needs four distinct drive motors named in Setup → Configure.');
-      const wheels=wheelsOf(H().wheels?.());let floorCleared=false,link,simTimer=null,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null,verifyRelative=false,manifest=null;
+      const wheels=wheelsOf(H().wheels?.());let floorCleared=false,link,simTimer=null,simClock=null,runField=field,clockNow=nowS,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null,verifyRelative=false,manifest=null;
+      const endSim=()=>{clearInterval(simTimer);simClock?.end();};
       if(imuOnly&&runBase&&!ch.imu)return refuse('General chassis tuning needs the IMU the robot turns by, named in Setup → Configure.');
       const module=pick.kind==='robot'&&ch.imuKind==='module',boundedPulse=imuOnly&&pick.kind==='robot'&&!module&&powered;
       if(ids.length&&(!H().runOdometry||!H().commitOdometry||module))return refuse('The selected sensor checks are unavailable on this robot.');
       if(pick.kind==='sim'){
         if(!ensureSim())return refuse('The simulated robot could not be set up. Check the demo drive motors.');
-        const robot=sim.robot,listeners=new Set();let last=performance.now();
-        simTimer=setInterval(()=>{const n=performance.now(),dt=Math.min(.1,(n-last)/1000);last=n;if(!sameTarget())return;robot.step(dt);const v=robot.values();for(const fn of listeners)fn({t:n},v);},20);
+        const robot=sim.robot,listeners=new Set();simClock=CHASSIS().simClock(performance.now());
+        // The run reads the simulated robot's own clock, which starts at the page's time and goes on even when the robot is swapped,
+        // so the run can end. The camera stamps its readings by the page's: when is the robot's time as the picture was taken.
+        const ticks=[],when=s=>{const x=ticks.findLast(x=>x.page<=s);return x?x.robot:Math.min(s,simClock.now()/1000);};
+        simTimer=setInterval(()=>{simClock.tick(20);const now=simClock.now();ticks.push({page:nowS(),robot:now/1000});if(ticks.length>500)ticks.shift();
+          if(!sameTarget())return;robot.step(.02);const v=robot.values();for(const fn of listeners)fn({t:now},v);},20);
+        clockNow=()=>simClock.now()/1000;clockWait=simClock.wait;runField={...field,pose:()=>{const p=field.pose?.();return p&&finite(p.t)?{...p,t:when(p.t)}:p;}};
         link={running:sameTarget,send:l=>robot.send(l),values:()=>robot.values()};listen=fn=>{listeners.add(fn);return ()=>listeners.delete(fn);};
       }else{const d=H().debug;needDebug(true);
         if(!d?.running?.())return refuse('Wait for live Torque Debug readings, then run again.');
@@ -1734,8 +1740,8 @@
       const pausing=async text=>{
         const answer=await showInput({text,choices:[['continue',demo?'Return to start and continue':'Continue']]});
         if(answer!=='continue'||!demo||!sameTarget())return answer;
-        const placedAt=nowS();demo.place(demoStart);
-        while(shown&&sameTarget()&&nowS()-placedAt<2){const p=field.pose?.();if(p?.seen&&p.t>=placedAt)return 'continue';await clockWait(50);}
+        const placedAt=clockNow();demo.place(demoStart);
+        while(shown&&sameTarget()&&clockNow()-placedAt<2){const p=runField.pose?.();if(p?.seen&&p.t>=placedAt)return 'continue';await clockWait(50);}
         return 'stop';
       },
       // On the simulated robot the simulator watches: it knows where the robot went, so nobody is asked (null: a question it cannot answer).
@@ -1769,7 +1775,7 @@
       // Looked at by the 150 ms watch below and before every move, so only a sleep leaves a gap this long.
       let connectionStop='',awakeAt=Date.now();
       const slept=()=>{const t=Date.now();if(!demo&&t-awakeAt>SLEPT_MS){connectionStop=SLEPT;linkLost=true;}awakeAt=t;return connectionStop===SLEPT;};
-      const clock={now:nowS,wait:clockWait},away=()=>stopped||slept()||!shown||!sameTarget()||!imuOnly&&!!H().away?.()||
+      const clock={now:clockNow,wait:clockWait},away=()=>stopped||slept()||!shown||!sameTarget()||!imuOnly&&!!H().away?.()||
         // While turn tuning rides out a drop, Torque Debug is down and the robot's target is not known, which is not another target.
         imuOnly&&driveKey!==H().hardware?.()||needsSavedTarget&&(t=>t!==expectedTarget&&!(t===null&&drop.armed))(H().reusableCheckTarget?.()??null);
       const current=()=>!away()&&link.running();
@@ -1837,7 +1843,7 @@
           encoderRoles:ch.encoderRoles,boundedPulse,pulseCurrentSupported:!boundedPulse||manifest?.chassisPulseCurrent===true,pulseMax:boundedPulse||module?manifest?.chassisPulseMax??.85:1,listen,imuKind:ch.imuKind,sim:pick.kind==='sim',confirmWheels:pick.kind==='robot',
           tuneTurn:boundedPulse?candidate=>tuneOnHub({link,clock,listen,away,say:saying,verifyRelative,relink,progress:step?null:progress,step},candidate,ch):null,
           away,beforeObservation,retryDirections:automaticOnly?null:retryDirections,say:saying,ask:asking,choose:choosing})
-        :createRun({link,field,host:H(),up:ch.up,clock,simulated:pick.kind==='sim',maxPower:module?manifest?.chassisPulseMax??.85:1,lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
+        :createRun({link,field:runField,host:H(),up:ch.up,clock,simulated:pick.kind==='sim',maxPower:module?manifest?.chassisPulseMax??.85:1,lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
         away,beforeObservation,say:saying,pause:pausing,ask:asking});
       function wheelEvidence(base){
         if(base?.evidence?.wheels)return base.evidence.wheels;
@@ -1872,7 +1878,7 @@
         };
       }
       const release=H().startUse?.();
-      if(release===false){clearInterval(simTimer);return refuse('Another calibration or robot operation is running.');}
+      if(release===false){endSim();return refuse('Another calibration or robot operation is running.');}
       // A check run alone, or a run of only what needs no movement, leaves a waiting Run All's mark where it is. A row it writes
       // meanwhile is marked 'again', so Continue measures it and carries nothing of it.
       const standing=(!options.all||options.held)&&standingMark();
@@ -1900,7 +1906,7 @@
         // The host saves before it first waits, so a tab that cannot save says why here, before the robot moves, with its rows as they were.
         // Saved here first, with no row ids: the copy on the hub is cleared only once this computer's is.
         void H().saveProgress(checkpoint,startTarget);const unsaved=H().saveProblem?.();
-        if(unsaved){clearInterval(simTimer);release?.();if(was)void H().saveProgress(was,startTarget);lastOptions={};loadProgress();return refuse(unsaved);}
+        if(unsaved){endSim();release?.();if(was)void H().saveProgress(was,startTarget);lastOptions={};loadProgress();return refuse(unsaved);}
         void H().saveProgress(checkpoint,startTarget,reset);
       }
       const progress=keepsTurn&&checkpoint?{base:[H().project?.()?.tuningId||H().project?.()?.setupId,H().hardware?.()],resume,saved:()=>manifest?.saved,
@@ -2245,7 +2251,7 @@
         if(personStop&&keepsTurn)void Promise.resolve(link.send('N\t')).catch(()=>{});
         // What Undo would put back over, as this run left it.
         if(undoToken!==null)afterRun=JSON.stringify(H().records?.snapshot?.());
-        closeInput();release?.();running=null;paused=null;clearInterval(simTimer);if(leaving)setTimeout(()=>{if(leaving)shownFn(false);},0);if(imuOnly)H().runView?.({end:true,ok:!!result?.ok});
+        closeInput();release?.();running=null;paused=null;endSim();if(leaving)setTimeout(()=>{if(leaving)shownFn(false);},0);if(imuOnly)H().runView?.({end:true,ok:!!result?.ok});
         if(imuOnly&&!manual&&sameTarget()&&result&&checkpoint&&H().saveProgress){
           checkpoint.at=new Date().toISOString();
           const saved=[],unanswered=!!options.step&&!result.turn;

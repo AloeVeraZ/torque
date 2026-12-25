@@ -411,7 +411,14 @@
   async function startSearch(burst,moveV,alive){let b=null;
     const w=await (globalThis.DeckChassisTeleop||require('./sim-chassis-teleop.js')).walkPowers(STARTS,async u=>{if(!alive())return;b=await burst(u);if(!b)return;return Math.abs(b.t)>moveV||(u===STARTS.at(-1)?false:null);},{enough:0});
     return !b||!alive()?null:w.kept<0?{u:0,dir:0}:{u:STARTS[w.kept],dir:Math.sign(b.t)};}
-  const api={startSearch,STARTS,chassisOf,togetherMoves,turnOf,imuDone,turnProfiles,turnGains,TURN_DEFAULT,quarterTurn,hubHeading,pinHeading,imuTuned,imuFactor,liveFactor,headLeft,leftFor,leftSync,canSwap,missing,measures,tracker,spotError,driveKeys,wheelSlots,rolls,rollOf,codeOf,podsOf,steerTarget,steerAngle,steerLoop,steerStep,steerState,steerGains,plantOf,gainsOf,stepStats,steady,oscillates,nextTry,bestTry,costOf,searchStart,searchStep,tolOf,TOLS,TOL_DEG,PASS_IN,PUSH_IN,DRIVE_KEYS};
+  // The one clock of a run on a simulated robot: the robot's own (ms). It moves only as the robot is stepped, so on a slow computer a
+  // run takes longer and measures the same. Ended, it goes on by the page's clock, so no wait or time limit is left hanging.
+  function simClock(t=0){let endedAt=null;const waits=new Set();
+    return {now:()=>endedAt===null?t:t+performance.now()-endedAt,
+      wait:ms=>new Promise(done=>{if(endedAt===null)waits.add({due:t+ms,done});else setTimeout(done,ms);}),
+      tick(ms){t+=ms;for(const w of waits)if(w.due<=t+1e-6){waits.delete(w);w.done();}},
+      end(){if(endedAt!==null)return;endedAt=performance.now();for(const w of waits)w.done();waits.clear();}};}
+  const api={simClock,startSearch,STARTS,chassisOf,togetherMoves,turnOf,imuDone,turnProfiles,turnGains,TURN_DEFAULT,quarterTurn,hubHeading,pinHeading,imuTuned,imuFactor,liveFactor,headLeft,leftFor,leftSync,canSwap,missing,measures,tracker,spotError,driveKeys,wheelSlots,rolls,rollOf,codeOf,podsOf,steerTarget,steerAngle,steerLoop,steerStep,steerState,steerGains,plantOf,gainsOf,stepStats,steady,oscillates,nextTry,bestTry,costOf,searchStart,searchStep,tolOf,TOLS,TOL_DEG,PASS_IN,PUSH_IN,DRIVE_KEYS};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

@@ -66,11 +66,11 @@
   // reference TorqueDebug.java runs), else a plain proportional loop (the simulation is not the robot, so a plain loop's
   // gains are not used). Each drive motor rolls its wheel and counts (m:<motor>:pos), backward where opts.reversed says the
   // motor is mounted so. handTurn(key, degrees) is a person turning a module by hand (simulation only).
-  function simLink(sim,fb,{tick=20,auto=true,reversed={}}={}){let t=0,timer=null,alive=true,hand=null;const listeners=new Set(),ends=new Set(),loops=new Map(),drives=new Map(),ticks={};
+  function simLink(sim,fb,{tick=20,auto=true,reversed={}}={}){const clock=K().simClock();let t=0,timer=null,alive=true,hand=null;const listeners=new Set(),ends=new Set(),loops=new Map(),drives=new Map(),ticks={};
     const driveOf=name=>fb.modules.find(m=>m.drive?.name===name&&!m.second);
     // A differential module's two motors also count its steering: both the same way, 10 counts a degree here.
     const values=()=>{const v=sim.values(),ang=sim.angles?.()||{};for(const m of fb.modules){const turn=m.second?(ang[m.key]||0)*10:0;v[`m:${m.drive.name}:pos`]=Math.round((ticks[m.key]||0)+turn);if(m.second)v[`m:${m.second.name}:pos`]=Math.round(-(ticks[m.key]||0)+turn);}return v;};
-    const step=dt=>{t+=dt*1000;const v=sim.values();
+    const step=dt=>{t+=dt*1000;clock.tick(dt*1000);const v=sim.values();
       for(const [n,l] of loops){const now=v['a:'+l.sensor];if(!Number.isFinite(now))continue;if(l.law){sim.send(`C\t${n}\t${K().steerStep(l.state,wrap(l.target-now,l.span),now,dt,l.law).toFixed(3)}`);continue;}
         const deg=wrap(l.target-now,l.span)/l.span*360;sim.send(`C\t${n}\t${Math.abs(deg)<=l.tolDeg?0:Math.max(-.5,Math.min(.5,l.g*(deg/60+Math.sign(deg)*.1))).toFixed(3)}`);}
       if(hand){const m=fb.modules.find(x=>x.key===hand.key),a=sim.angles?.()?.[hand.key],err=hand.target-a;if(!m||!Number.isFinite(a)||Math.abs(err)<.5||t>hand.until){for(const x of [m?.drive,m?.second,m?.steer].filter(Boolean))sim.send(`${x===m.steer&&m.steer.kind!=='dcmotor'?'C':'M'}\t${x.name}\t0`);const done=hand.done;hand=null;done();}
@@ -87,7 +87,7 @@
       values,latest:()=>({values:values()}),running:()=>alive,listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);},onEnd(fn){ends.add(fn);return ()=>ends.delete(fn);},
       angles:()=>sim.angles?.()||null,rolled:()=>({...ticks}),step,
       handTurn:(key,deg)=>new Promise(done=>{const a=sim.angles?.()?.[key];if(!Number.isFinite(a))return done();hand={key,target:a+deg,until:t+8000,done};}),
-      end(){alive=false;clearInterval(timer);sim.stop?.();for(const fn of ends)try{fn();}catch{}}};
+      clock,end(){alive=false;clearInterval(timer);clock.end();sim.stop?.();for(const fn of ends)try{fn();}catch{}}};
     if(auto)timer=setInterval(()=>step(tick/1000),tick);return api;}
   // ---- a differential module's steering (spec contract 9) ----
   // Motor powers for a steering share s (left +, |s| ≤ maxPower) and a drive share d (forward +): drive motor
@@ -194,7 +194,6 @@
 
   // ================= the pane =================
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   const MARK={done:['✓','passed'],stopped:['–','canceled'],failed:['✗','failed'],skipped:['–','skipped'],blocked:['–','blocked'],now:[null,'running']};
   // host: {project() (the calibration's target: the simulated robot's own in simulation), realProject(), sim(), debug() (the
   //   robot's Torque Debug: send, values, listen, running), readout(), config() ({name, xml, names}), save(), setWheel(key,
@@ -212,6 +211,8 @@
     // The link the run drives: the robot's Torque Debug, or the simulated pods when no robot is connected.
     // The simulated robot is wired as Setup says unless a test asks otherwise (__torqueSwerveSim: simPods' options, reversed).
     let simKey='';const link=()=>{if(!host.sim())return host.debug();const f=fb(),o=root.__torqueSwerveSim||{},key=JSON.stringify([f.modules,o]);if(simLinkNow&&key!==simKey&&!run){simLinkNow.end();simLinkNow=null;simStraight=null;}if(!simLinkNow){simKey=key;sim=P().simPods(f.modules,{sense:Object.fromEntries(f.modules.map(m=>[m.key,1])),wake:.7,...o});simLinkNow=simLink(sim,f,{reversed:o.reversed||{}});}return simLinkNow;};
+    // Every wait and time limit of a run: the simulated robot's own clock in simulation, the page's on a robot.
+    const clock=()=>run?.sim?simLinkNow?.clock:null,timeNow=()=>clock()?.now()??performance.now(),sleep=ms=>clock()?.wait(ms)??pause(ms);
     const send=line=>link()?.send?.(line);
     const encName=m=>pairs()?.[m.key]?.encoder||m.encoder?.name||null;
     const spanOf=m=>m.encoder?.voltage||3.3;
@@ -225,11 +226,11 @@
       if(!run.cut&&(run.cut=host.sim()?'':host.debug().cutSince?.(run.from,motorNames())||'')){send('X');for(const n of motorNames())send(`M\t${n}\t0`);if(asking){const a=asking;asking=null;a.res(null);}}return !!run.cut;};
     const motorNames=()=>fb().modules.flatMap(m=>[m.drive?.name,m.second?.name,m.steer?.kind==='motor'?m.steer.name:null]).filter(Boolean);
     // Re-sends a power every 100 ms for ms milliseconds (Torque Debug lets a power go after 300 ms), then 0.
-    async function pulse(lines,ms,off){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){for(const l of lines)send(l);await sleep(80);}for(const l of off)send(l);}
+    async function pulse(lines,ms,off){const t0=timeNow();while(!stopped()&&timeNow()-t0<ms){for(const l of lines)send(l);await sleep(80);}for(const l of off)send(l);}
     // The drive motors' readings after a roll. They can come late, so this waits up to a second until ok(readings), for every
     // module, and until the counts rest: the next roll starts from them.
     async function rolled(mods,ok){const read=()=>link().values()||{},pos=(m,v)=>v[`m:${m.drive.name}:pos`];let v=read(),was;
-      for(const t0=performance.now();!stopped()&&performance.now()-t0<1000;){was=v;await sleep(100);v=read();if(mods.every(m=>ok(m,v)&&Math.abs(pos(m,v)-pos(m,was))<3))break;}
+      for(const t0=timeNow();!stopped()&&timeNow()-t0<1000;){was=v;await sleep(100);v=read();if(mods.every(m=>ok(m,v)&&Math.abs(pos(m,v)-pos(m,was))<3))break;}
       return v;}
     const counted=v0=>(m,v)=>Math.abs(v[`m:${m.drive.name}:pos`]-v0[`m:${m.drive.name}:pos`])>5;
     // How long a roll at `power` lasts: at most ms, and no longer than it takes the robot, flat out at Setup's wheel speed, to go
@@ -243,13 +244,13 @@
       const pid=x.pid?.v===6&&x.pid.leadP>0?x.pid:undefined;send(K().steerLoop({servo:m.steer.name,name:n},target,g,span,pid,2));return true;}
     const angleNow=(m,v)=>{const n=encName(m),z=rec().steer?.zero?.[n];return n&&Number.isFinite(v['a:'+n])&&Number.isFinite(z)?angleOf(v['a:'+n],z,spanOf(m),rec().pods?.[m.key]?.sense||1):NaN;};
     // Waits until every held module is near its angle, or ms passes.
-    async function settle(mods,deg,ms=2500){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){const v=link().values()||{};if(mods.every(m=>m.steer?.kind==='servo'||!m.encoder||Math.abs(wrapDeg(angleNow(m,v)-deg))<6))break;await sleep(80);}await sleep(250);}
+    async function settle(mods,deg,ms=2500){const t0=timeNow();while(!stopped()&&timeNow()-t0<ms){const v=link().values()||{};if(mods.every(m=>m.steer?.kind==='servo'||!m.encoder||Math.abs(wrapDeg(angleNow(m,v)-deg))<6))break;await sleep(80);}await sleep(250);}
     const wrapDeg=d=>wrap(d,360);
     // The student's answer to the question on screen.
     function ask(q){return new Promise(res=>{asking={...q,res};paint();}).then(a=>stopped()?null:a);}
     function answer(v){const a=asking;asking=null;a?.res(v);paint();}
     // ---- the steps ----
-    async function stepPair(f){const mods=f.modules.filter(m=>m.encoder),got=await measurePairing(link(),f.modules,P(),{stopped,config:host.config?.()?.xml||null,rawPorts:!host.sim(),say:(i,n,m)=>say(`Turning ${modWords(m)} a little to see which encoder moves (${i} of ${n})…`)});
+    async function stepPair(f){const mods=f.modules.filter(m=>m.encoder),got=await measurePairing(link(),f.modules,P(),{stopped,sleep,config:host.config?.()?.xml||null,rawPorts:!host.sim(),say:(i,n,m)=>say(`Turning ${modWords(m)} a little to see which encoder moves (${i} of ${n})…`)});
       if(!got)return {state:'stopped'};const res=got.result,r=rec();r.pairing={at:new Date().toISOString(),drivetrain:run.drivetrain,pairs:got.pairs,problems:res.problems||[]};save();
       const lost=mods.filter(m=>!r.pairing.pairs[m.key]?.encoder),bad=res.problems?.length||0;
       return {state:lost.length===mods.length?'failed':'done',text:lost.length?`No encoder moved with ${lost.map(m=>m.name.toLowerCase()).join(', ')}. The steps that steer ${lost.length>1?'those modules':'that module'} leave it out.`:bad?`Found every module’s encoder. ${bad} configuration problem${bad>1?'s':''} kept for the end.`:'Found every module’s encoder, as the configuration names them.'};}
@@ -306,16 +307,16 @@
     async function turnLeft(mods,deg=90){const loops=[];
       for(const m of mods)if(m.steer)hold(m,deg);
       const diffs=mods.filter(m=>m.second);run.diffWay=Object.fromEntries(diffs.map(m=>[m.key,(rec().pods?.[m.key]?.diffSteer===-1?-1:1)*Math.sign(deg||1)]));if(diffs.length){const v0=link().values()||{},start=Object.fromEntries(diffs.map(m=>[m.key,m.encoder?v0['a:'+encName(m)]:(v0[`m:${m.drive.name}:pos`]+v0[`m:${m.second.name}:pos`])/2]));
-        const t0=performance.now(),going=new Set(diffs.map(m=>m.key));while(!stopped()&&going.size&&performance.now()-t0<(deg?1500:2500)){const v=link().values()||{};
+        const t0=timeNow(),going=new Set(diffs.map(m=>m.key));while(!stopped()&&going.size&&timeNow()-t0<(deg?1500:2500)){const v=link().values()||{};
           for(const m of diffs){if(!going.has(m.key))continue;const way=run.diffWay[m.key],pw=(.2*way).toFixed(2);
-            const moved=m.encoder?Math.abs(wrap(v['a:'+encName(m)]-start[m.key],spanOf(m))/spanOf(m)*360):NaN;if(m.encoder&&moved>=Math.abs(deg||90)||!m.encoder&&performance.now()-t0>500){send(`M\t${m.drive.name}\t0`);send(`M\t${m.second.name}\t0`);going.delete(m.key);run.diffMoved[m.key]=m.encoder?wrap(v['a:'+encName(m)]-start[m.key],spanOf(m)):0;continue;}
+            const moved=m.encoder?Math.abs(wrap(v['a:'+encName(m)]-start[m.key],spanOf(m))/spanOf(m)*360):NaN;if(m.encoder&&moved>=Math.abs(deg||90)||!m.encoder&&timeNow()-t0>500){send(`M\t${m.drive.name}\t0`);send(`M\t${m.second.name}\t0`);going.delete(m.key);run.diffMoved[m.key]=m.encoder?wrap(v['a:'+encName(m)]-start[m.key],spanOf(m)):0;continue;}
             send(`M\t${m.drive.name}\t${pw}`);send(`M\t${m.second.name}\t${pw}`);}await sleep(100);}
         for(const m of diffs){send(`M\t${m.drive.name}\t0`);send(`M\t${m.second.name}\t0`);}}
       await settle(mods.filter(m=>m.steer),deg);return loops;}
     // Back to straight: the coaxial ones are held at 0; a differential one turns back as far as it went.
     async function backStraight(mods){for(const m of mods)if(m.steer)hold(m,0);
-      const diffs=mods.filter(m=>m.second);for(const m of diffs){const v0=link().values()||{},enc=m.encoder,start=enc?v0['a:'+encName(m)]:0,want=enc?-(run.diffMoved[m.key]||0):0,ref=run.session?.[m.key];const t0=performance.now();
-        while(!stopped()&&performance.now()-t0<2000){const v=link().values()||{};let left;if(enc)left=want-wrap(v['a:'+encName(m)]-start,spanOf(m));else if(ref)left=-(((v[`m:${m.drive.name}:pos`]+v[`m:${m.second.name}:pos`])/2)-(ref.a+ref.b)/2);else break;
+      const diffs=mods.filter(m=>m.second);for(const m of diffs){const v0=link().values()||{},enc=m.encoder,start=enc?v0['a:'+encName(m)]:0,want=enc?-(run.diffMoved[m.key]||0):0,ref=run.session?.[m.key];const t0=timeNow();
+        while(!stopped()&&timeNow()-t0<2000){const v=link().values()||{};let left;if(enc)left=want-wrap(v['a:'+encName(m)]-start,spanOf(m));else if(ref)left=-(((v[`m:${m.drive.name}:pos`]+v[`m:${m.second.name}:pos`])/2)-(ref.a+ref.b)/2);else break;
           if(Math.abs(left)<(enc?.02:15))break;const pw=backPower(left,{encoder:enc,moved:run.diffSign?.[m.key]||1,way:run.diffWay?.[m.key]||1}).toFixed(2);send(`M\t${m.drive.name}\t${pw}`);send(`M\t${m.second.name}\t${pw}`);await sleep(100);}
         send(`M\t${m.drive.name}\t0`);send(`M\t${m.second.name}\t0`);}
       await settle(mods.filter(m=>m.steer),0);}
@@ -347,7 +348,7 @@
     async function simTuneCoax(mods){const out={};await Promise.all(mods.map(async m=>{try{out[m.key]=await simTuneOne(m);}catch(e){out[m.key]={ok:false,text:e?.message||String(e)};}}));return out;}
     async function simTuneOne(m){const n=encName(m),span=spanOf(m),per=span/360,key='a:'+n,servo=m.steer.name,read=()=>link().values()?.[key],trav=(a,b)=>wrap(b-a,span);
       // One power for a time (sent again every 100 ms), then off: how far it went, its speed at the end, how far it ran on.
-      const burst=async(power,secs)=>{const v0=read(),tr=[],t0=performance.now();let sent=-1e9;while(!stopped()&&performance.now()-t0<secs*1000){if(performance.now()-sent>=90){send(`C\t${servo}\t${power.toFixed(3)}`);sent=performance.now();}await sleep(20);tr.push([(performance.now()-t0)/1000,trav(v0,read())]);}
+      const burst=async(power,secs)=>{const v0=read(),tr=[],t0=timeNow();let sent=-1e9;while(!stopped()&&timeNow()-t0<secs*1000){if(timeNow()-sent>=90){send(`C\t${servo}\t${power.toFixed(3)}`);sent=timeNow();}await sleep(20);tr.push([(timeNow()-t0)/1000,trav(v0,read())]);}
         send(`C\t${servo}\t0`);const vEnd=read();await sleep(300);const vStop=read(),k=tr.length,mid=tr[Math.floor(k/2)],end=tr[k-1];return {t:trav(v0,vStop),v:end&&mid&&end[0]>mid[0]?(end[1]-mid[1])/(end[0]-mid[0]):0,c:trav(vEnd,vStop)};};
       const startOf=async sign=>{for(let u=.03;u<=.5&&!stopped();u+=.015){const b=await burst(sign*u,.15);if(Math.abs(b.t)>per)return {u:+u.toFixed(3),dir:Math.sign(b.t)};}return {u:0,dir:0};};
       const sP=await startOf(1),sN=await startOf(-1);if(stopped())return {ok:false};if(!sP.u&&!sN.u)return {ok:false,text:'It did not turn at half power.'};
@@ -360,8 +361,8 @@
       const pid={...K().steerGains({cP:cP.c,cN:cN.c,vP:Math.min(cP.v,vmax*.5),vN:Math.min(cN.v,vmax*.5),slope:slopes.length?avg(slopes):Math.max(100*per,(vmax-Math.max(cP.v,cN.v))/.3),vmax,stopP:mid(stops[1]),stopN:mid(stops[-1]),rP:rests[1].length?avg(rests[1]):NaN,rN:rests[-1].length?avg(rests[-1]):NaN,span}),g};
       // Quarter turns each way and back, held by the steering law with these numbers.
       const z=rec().steer?.zero?.[n],sense=rec().pods?.[m.key]?.sense||1,settles=[];if(!Number.isFinite(z))return {ok:false,text:'Point the wheels straight first.'};
-      for(const deg of [90,0,-90,0]){if(stopped())return {ok:false};const target=K().steerTarget(z,deg,span,sense),tr=[],t0=performance.now();send(K().steerLoop({servo,name:n},target,g,span,pid,2));
-        for(;!stopped()&&performance.now()-t0<2500;await sleep(40)){const x=K().steerAngle(read(),target,span);tr.push([(performance.now()-t0)/1000,x]);const st=K().stepStats(tr,2);if(st?.settle!==null&&st?.held>.3)break;}
+      for(const deg of [90,0,-90,0]){if(stopped())return {ok:false};const target=K().steerTarget(z,deg,span,sense),tr=[],t0=timeNow();send(K().steerLoop({servo,name:n},target,g,span,pid,2));
+        for(;!stopped()&&timeNow()-t0<2500;await sleep(40)){const x=K().steerAngle(read(),target,span);tr.push([(timeNow()-t0)/1000,x]);const st=K().stepStats(tr,2);if(st?.settle!==null&&st?.held>.3)break;}
         const st=K().stepStats(tr,2);if(st?.settle===null)return {ok:false,text:`It did not settle at ${deg}° in the simulation.`};settles.push(st.settle);}
       send(`C\t${servo}\t0`);const x=podRec(m.key);x.pid={...pid,v:6,vmaxDeg:Math.round(vmax/per),settle:+Math.max(...settles).toFixed(2),sim:true};x.left=true;x.right=true;save();return {ok:true};}
     // ---- a differential module's steering, on Torque's side: both motors sent again every 50 ms (spec contract 9) ----
@@ -373,12 +374,12 @@
     const diffSend=(m,s,d=0)=>{const [a,b]=diffPowers(rec().pods?.[m.key],s,d);send(`M\t${m.drive.name}\t${a.toFixed(3)}`);send(`M\t${m.second.name}\t${b.toFixed(3)}`);};
     const diffOff=mods=>{for(const m of mods){send(`M\t${m.drive.name}\t0`);send(`M\t${m.second.name}\t0`);}};
     // A steering share for a time on each module (sent again every 100 ms), then off. share(m) or one number for all.
-    async function diffPulse(mods,share,ms){const t0=performance.now();while(!stopped()&&performance.now()-t0<ms){for(const m of mods)diffSend(m,typeof share==='function'?share(m):share);await sleep(80);}diffOff(mods);}
+    async function diffPulse(mods,share,ms){const t0=timeNow();while(!stopped()&&timeNow()-t0<ms){for(const m of mods)diffSend(m,typeof share==='function'?share(m):share);await sleep(80);}diffOff(mods);}
     // Holds modules at angles (targets {key: degrees}) with gains {key: gains}, adding a drive share ({key: d}) when asked.
     // Ends once every module has stayed inside its tolerance for a quarter second (untilSettled) or after ms, and stops the
     // motors either way. -> {settled, traces: {key: [[seconds, error]]}}
-    async function diffLoop(mods,targets,gains,{ms=3000,drive=null,untilSettled=true}={}){const t0=performance.now(),traces=Object.fromEntries(mods.map(m=>[m.key,[]])),inside={};let settled=false;
-      while(!stopped()&&performance.now()-t0<ms){const v=link().values()||{},now=(performance.now()-t0)/1000;let all=true;
+    async function diffLoop(mods,targets,gains,{ms=3000,drive=null,untilSettled=true}={}){const t0=timeNow(),traces=Object.fromEntries(mods.map(m=>[m.key,[]])),inside={};let settled=false;
+      while(!stopped()&&timeNow()-t0<ms){const v=link().values()||{},now=(timeNow()-t0)/1000;let all=true;
         for(const m of mods){const g=gains[m.key],a=diffAngleNow(m,v);if(!Number.isFinite(a)){all=false;diffSend(m,0,drive?.[m.key]||0);continue;}const err=wrapDeg(targets[m.key]-a);traces[m.key].push([now,err]);
           if(Math.abs(err)<=g.tolDeg)inside[m.key]??=now;else delete inside[m.key];if(!(inside[m.key]!==undefined&&now-inside[m.key]>=.25))all=false;diffSend(m,diffShare(err,g),drive?.[m.key]||0);}
         if(untilSettled&&all){settled=true;break;}await sleep(DT);}
@@ -463,7 +464,7 @@
       paint();
       try{for(const row of rows){if(run.stop)break;if(only&&row.id!==only)continue;if(row.skip||row.id==='results')continue;
           const why=blocked(row.id,run.states,row.id==='pair'||row.id==='straight'&&measured(f)?null:usableModules(f,pairs()),rows.map(r=>r.id),row.needs);if(why){run.states[row.id]={state:'blocked',text:why};if(only)break;continue;}
-          run.now=row.id;run.from=performance.now();run.cut='';run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
+          run.now=row.id;run.from=timeNow();run.cut='';run.states[row.id]={state:'now'};paint();let out;try{out=await STEPS[row.id](f);}catch(e){send('X');out={state:'failed',text:`It stopped: ${e?.message||e}`};}
           stopped();if(run.cut)out={state:'failed',text:run.cut};
           run.states[row.id]=run.stop?{state:'stopped',text:run.lost==='swap'?(run.sim?'A robot was connected during the simulated run, so Torque stopped it. Press Run Chassis Tuning again.':'The robot was disconnected during the run, so Torque stopped.'):run.lost?'The robot stopped sending readings, so Torque stopped.':'Stopped.'}:out;keep();paint();}
         if(!run.stop&&!only)run.states.results={state:'done'};
