@@ -365,7 +365,7 @@ public class Pulse {
         }));
     }
     String pulse = "A\\t1\\t500\\timu:imu\\tlf\\t0.25\\trf\\t0.25\\tlb\\t0.25\\trb\\t0.25";
-    long now = System.currentTimeMillis();
+    long now = TorqueDebug.nowMs();
     d.heard = now;
     // Reverse the motor names in the command: the pulse slot can differ from the manifest index.
     String one = "A\\t9\\t500\\timu:imu\\trb\\t0\\tlb\\t0\\trf\\t0.3\\tlf\\t0";
@@ -539,7 +539,7 @@ public class Hub {
   static void loopUntilPowered() throws Exception {
     long end = System.currentTimeMillis() + 3000;
     while (System.currentTimeMillis() < end) {
-      d.heard = System.currentTimeMillis(); d.runTurn(d.heard);
+      d.heard = TorqueDebug.nowMs(); d.runTurn(d.heard);
       for (double p : d.motorPower) most = Math.max(most, Math.abs(p));
       if (d.motorPower[0] != 0 || d.imuTurn.finished) return;
       Thread.sleep(5);
@@ -549,7 +549,7 @@ public class Hub {
   static boolean allOff() { for (double p : d.motorPower) if (p != 0) return false; return true; }
   public static void main(String[] args) throws Exception {
     d = new TorqueDebug();
-    d.client = new Socket(); d.connected = true; d.heard = System.currentTimeMillis();
+    d.client = new Socket(); d.connected = true; d.heard = TorqueDebug.nowMs();
     d.motorPower = new double[4]; d.motorAt = new long[4]; d.motorCut = new boolean[4]; d.motorOverSince = new long[4];
     d.crPower = new double[0]; d.lightOn = new boolean[0];
     d.i2cNames.add("imu"); d.i2cKinds.add("imu"); d.i2cOn = new int[]{1};
@@ -578,13 +578,13 @@ public class Hub {
     // A new connection: the turn is not its, so its motors go off on the very next loop.
     d.apply(u, d.client); loopUntilPowered();
     require(d.motorPower[0] != 0, "a live IMU turns: " + d.imuTurn.state);
-    d.client = new Socket(); d.runTurn(System.currentTimeMillis());
+    d.client = new Socket(); d.runTurn(TorqueDebug.nowMs());
     require(allOff() && d.imuTurn.stopped, "a new connection stops the turn: " + Arrays.toString(d.motorPower));
 
     // A stall cut on one drive motor stops the whole turn, and says why.
     d.apply(u, d.client); loopUntilPowered();
     require(d.motorPower[0] != 0, "turning again");
-    d.motorCut[2] = true; d.runTurn(System.currentTimeMillis());
+    d.motorCut[2] = true; d.runTurn(TorqueDebug.nowMs());
     require(allOff() && d.imuTurn.stopped, "a stall cut stops the turn: " + Arrays.toString(d.motorPower));
     waitFinished();
     require(d.imuTurn.state.startsWith("problem: The drive motor “" + d.motorNames.get(2) + "” drew too much current, so Torque stopped the turn."), "it says which motor the current limit stopped: " + d.imuTurn.state);
@@ -595,7 +595,7 @@ public class Hub {
     String auto = u.replace("tune", "tune-auto");
     d.apply(auto, d.client); loopUntilPowered();
     require(d.motorPower[0] != 0, "an automatic turn runs after a cut hand-started one: " + d.imuTurn.state);
-    d.motorCut[2] = true; d.runTurn(System.currentTimeMillis()); d.apply("X", d.client); waitFinished();
+    d.motorCut[2] = true; d.runTurn(TorqueDebug.nowMs()); d.apply("X", d.client); waitFinished();
     require(d.imuTurn.state.contains("“" + d.motorNames.get(2) + "” drew too much current") && d.imuTurn.result == null, "an automatic turn keeps the reason: " + d.imuTurn.state);
     d.apply(auto, d.client); loopUntilPowered();
     require(d.motorPower[0] != 0, "and the next one runs: " + d.imuTurn.state);
@@ -610,7 +610,7 @@ public class Hub {
 
     // An M on one drive motor: the others let go now, and the M stays.
     d.apply(u, d.client); loopUntilPowered();
-    d.apply("M\\tlf\\t0.2", d.client); d.runTurn(System.currentTimeMillis());
+    d.apply("M\\tlf\\t0.2", d.client); d.runTurn(TorqueDebug.nowMs());
     require(d.motorPower[0] == 0.2 && d.motorPower[1] == 0 && d.motorPower[2] == 0 && d.motorPower[3] == 0, "M keeps its motor, the turn lets go of the rest: " + Arrays.toString(d.motorPower));
     d.motorPower[0] = 0; waitFinished();
 
@@ -627,7 +627,7 @@ public class Hub {
 
     // A turn that ends by itself lets go on the next loop, not 300 ms later.
     d.apply(u, d.client); loopUntilPowered();
-    TorqueDebugTurn t = d.imuTurn; t.finished = true; d.runTurn(System.currentTimeMillis());
+    TorqueDebugTurn t = d.imuTurn; t.finished = true; d.runTurn(TorqueDebug.nowMs());
     require(allOff(), "a finished turn lets go at once: " + Arrays.toString(d.motorPower));
     t.stop();
 
@@ -731,7 +731,7 @@ public class Keep {
   public static void main(String[] args) throws Exception {
     file = TorqueDebug.progressFile = new File(args[0], "torque/tuning/turn-progress.json");
     d = new TorqueDebug();
-    d.client = new Socket(); d.connected = true; d.heard = System.currentTimeMillis();
+    d.client = new Socket(); d.connected = true; d.heard = TorqueDebug.nowMs();
     d.motorPower = new double[4]; d.motorAt = new long[4]; d.motorCut = new boolean[4]; d.motorOverSince = new long[4];
     d.crPower = new double[0]; d.lightOn = new boolean[0];
     d.i2cNames.add("imu"); d.i2cKinds.add("imu"); d.i2cOn = new int[]{1};
@@ -815,5 +815,103 @@ public class Keep {
     assert.equal(line.damaged.deck,'debug');assert.equal(typeof line.damaged.saved,'string','a damaged file leaves the line whole');
     // runOpMode reads it before the server can accept: not reachable here without a whole op mode, so the order is held to the source.
     assert.match(fs.readFileSync(path.join(root,'src/onbot/TorqueDebug.java'),'utf8'),/saved = loadProgress\(\);\s+manifest = manifest\(\);[\s\S]*serve\.start\(\)/);}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+// The whole op mode over a real socket: on a port of its own (never 20886, where a real robot may be listening), with a clock the test can set back.
+test('Torque Debug’s op mode: a newer connection, a clock set back, a stalled link, a webcam that cannot start and no hub',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  const put=(name,text)=>{const f=path.join(dir,name);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,text);};
+  const swap=(text,from,to)=>{assert.ok(text.includes(from),'not in the source any more: '+from);return text.replaceAll(from,to);};
+  try{
+    put('TorqueDebug.java',swap(fs.readFileSync(path.join(root,'src/onbot/TorqueDebug.java'),'utf8'),'PORT = 20886','PORT = 0').replaceAll('System.currentTimeMillis()','Station.wall()'));
+    put('org/firstinspires/ftc/vision/VisionPortal.java',swap(fs.readFileSync(path.join(stubs,'org/firstinspires/ftc/vision/VisionPortal.java'),'utf8'),'return CameraState.CAMERA_DEVICE_CLOSED;','return CameraState.ERROR;'));
+    put('com/qualcomm/robotcore/eventloop/opmode/LinearOpMode.java',`package com.qualcomm.robotcore.eventloop.opmode;
+public abstract class LinearOpMode extends OpMode {
+  public volatile boolean stop;
+  public abstract void runOpMode() throws InterruptedException;
+  public final void waitForStart() { }
+  public final boolean opModeIsActive() { try { Thread.sleep(10); } catch (InterruptedException e) { return false; } return !stop; }
+  public final boolean isStopRequested() { return stop; }
+  @Override public final void init() { }
+  @Override public final void loop() { }
+}`);
+    put('Station.java',`import java.io.*;
+import java.lang.reflect.*;
+import java.net.Socket;
+import java.util.function.BooleanSupplier;
+import com.qualcomm.robotcore.hardware.*;
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
+
+public class Station {
+  static volatile long shift; static long wall() { return System.currentTimeMillis() + shift; }
+  static volatile double power; static volatile String crash = "none";
+  static Object fake(String name, Class<?> type) {
+    return Proxy.newProxyInstance(Station.class.getClassLoader(), new Class<?>[]{type}, (p, m, a) -> {
+      if (m.getName().equals("setPower")) power = (Double) a[0];
+      if (m.getName().equals("equals")) return p == a[0];
+      if (m.getName().equals("hashCode")) return name.hashCode();
+      Class<?> r = m.getReturnType();
+      return r == String.class ? name : r == int.class ? (Object) 0 : r == double.class ? (Object) 0.0 : r == boolean.class ? (Object) false : r == long.class ? (Object) 0L : null; });
+  }
+  static final class Page {
+    final Socket s; volatile int lines; volatile String last = ""; volatile boolean ping = true;
+    Page(TorqueDebug d) throws Exception {
+      s = new Socket("127.0.0.1", d.server.getLocalPort());
+      Thread read = new Thread(() -> { try { BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8")); for (String l; (l = in.readLine()) != null; lines++) last = l; } catch (IOException e) { } });
+      Thread beat = new Thread(() -> { try { while (true) { if (ping) say("P"); Thread.sleep(50); } } catch (Exception e) { } });
+      read.setDaemon(true); beat.setDaemon(true); read.start(); beat.start();
+    }
+    synchronized void say(String line) throws IOException { s.getOutputStream().write((line + "\\n").getBytes("UTF-8")); }
+  }
+  static boolean until(BooleanSupplier ok) throws Exception { long end = System.nanoTime() + 5_000_000_000L; while (!ok.getAsBoolean()) { if (System.nanoTime() > end) return false; Thread.sleep(5); } return true; }
+  static void said(String what, Object v) { System.out.println(what + "=" + v); }
+  public static void main(String[] args) throws Exception {
+    Thread.setDefaultUncaughtExceptionHandler((t, e) -> crash = t.getName() + ": " + e);
+    TorqueDebug.progressFile = new File(args[0], "turn-progress.json");
+    TorqueDebug d = new TorqueDebug();
+    d.hardwareMap = new HardwareMap() { };
+    d.hardwareMap.put("arm", (DcMotorEx) fake("arm", DcMotorEx.class));
+    for (String n : new String[]{"front", "back"}) d.hardwareMap.put(n, (WebcamName) fake(n, WebcamName.class));
+    d.telemetry = (Telemetry) fake("telemetry", Telemetry.class);
+    Thread run = new Thread(() -> { try { d.runOpMode(); } catch (InterruptedException e) { } }); run.start();
+    said("listening", until(() -> d.server != null && d.server.getLocalPort() > 0));
+
+    Page one = new Page(d); until(() -> one.lines > 2);
+    one.say("Q\\tarm\\tenc:arm\\tvel\\t0\\t0\\t0\\t0\\t0\\t0\\t0.6\\t0\\t0");
+    said("loop runs", until(() -> power == 0.6));
+    d.chassisPulse = new ChassisPulse(1);
+    Page two = new Page(d);
+    said("a newer connection stops it", until(() -> power == 0 && d.loops.isEmpty()));
+    said("its pulse", d.chassisPulse.problem);
+
+    shift = -3600_000; Thread.sleep(200); int n = two.lines;
+    said("readings after the clock went back", until(() -> two.lines > n + 5));
+    shift = 0; until(() -> two.lines > n + 10);
+    said("motor runs", until(() -> { try { two.say("M\\tarm\\t0.5"); } catch (IOException e) { } return power == 0.5; }));
+    two.ping = false; Thread.sleep(100); shift = -3600_000;
+    said("a quiet link stops it with the clock set back", until(() -> power == 0));
+    shift = 0; two.ping = true;
+
+    two.say("W\\tback");
+    said("the webcam says it failed", until(() -> two.last.contains("\\"state\\":\\"ERROR\\"") && two.last.contains("\\"open\\":\\"back\\"")));
+    Thread.sleep(3 * TorqueDebug.WATCH_MS);
+    said("crash", crash);
+    d.stop = true; run.join(5000);
+
+    // The old link's write fails only once the next page has taken its place.
+    TorqueDebug e = new TorqueDebug(); e.manifest = "{}"; e.connected = true;
+    ByteArrayOutputStream got = new ByteArrayOutputStream();
+    Socket next = new Socket() { public OutputStream getOutputStream() { return got; } };
+    e.client = new Socket() { public OutputStream getOutputStream() { return new OutputStream() { public void write(int b) throws IOException { e.client = next; throw new IOException("closed"); } }; } };
+    Thread send = new Thread(e::send); send.setDaemon(true); send.start();
+    said("the next page is not hung up on", until(() -> got.size() > 0) && e.client == next && e.connected);
+    System.exit(0);
+  }
+}`);
+    try{execFileSync(bin('javac'),['-nowarn','-proc:none','-sourcepath',[dir,stubs].join(path.delimiter),'-d',path.join(dir,'out'),path.join(dir,'Station.java')],{stdio:'pipe'});}catch(e){assert.fail('the Java does not compile: '+String(e.stderr||e.message).slice(0,1500));}
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Station',dir],{encoding:'utf8',stdio:'pipe',timeout:120000}).trim().split(/\r?\n/);
+    assert.deepEqual(out,['listening=true','loop runs=true','a newer connection stops it=true','its pulse=Torque Debug disconnected.','readings after the clock went back=true','motor runs=true','a quiet link stops it with the clock set back=true','the webcam says it failed=true','crash=none','the next page is not hung up on=true']);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

@@ -208,7 +208,7 @@ public class TorqueDebug extends LinearOpMode {
             return;
         }
         poweredTurn = tt;
-        boolean fresh = connected && System.currentTimeMillis() - heard <= WATCHDOG_MS;
+        boolean fresh = connected && nowMs() - heard <= WATCHDOG_MS;
         double[] out = tt.wheels(tt.powerNow);
         for (int j = 0; j < tt.motors.length; j++) { int i = tt.motors[j]; motorPower[i] = fresh ? out[j] : 0; motorAt[i] = now; }
     }
@@ -317,12 +317,15 @@ public class TorqueDebug extends LinearOpMode {
         long start = System.nanoTime(), lastFrame = 0, loops = 0, loopStart = System.nanoTime();
         double loopMs = 0, volts12 = Double.NaN;
         int turn = 0;
+        Socket served = null;
         try {
             while (opModeIsActive()) {
                 for (LynxModule hub : hubs) hub.clearBulkCache();
-                long now = System.currentTimeMillis();
+                long now = nowMs();
                 while (true) {
                     Socket owner = client;
+                    // Nobody is left to stop what the last connection started. Torque sends a pulse again only for this reason.
+                    if (owner != served) { if (chassisPulse != null) chassisPulse.finish("Torque Debug disconnected."); stopOutputs(false); served = owner; }
                     String line = commands.poll();
                     if (line == null) break;
                     if (owner == client) apply(line, owner);
@@ -423,12 +426,12 @@ public class TorqueDebug extends LinearOpMode {
                 case "M": { int i = motorNames.indexOf(f[1]); if (i >= 0) {
                     boolean letGo = motorPower[i] == 0;
                     TorqueDebugTurn t = turnRunning(); if (t != null) for (int j : t.motors) if (j == i) { t.stop(); releaseTurn(t); }
-                    endLoop(false, i); motorPower[i] = clamp(Double.parseDouble(f[2]), -1, 1); motorAt[i] = System.currentTimeMillis();
+                    endLoop(false, i); motorPower[i] = clamp(Double.parseDouble(f[2]), -1, 1); motorAt[i] = nowMs();
                     // Torque sends a held power again every 100 ms or so: only a motor let go (M 0, X, the watchdog) starts the stall count again, or runs again after a cut.
                     if (letGo || motorPower[i] == 0) { motorCut[i] = false; motorOverSince[i] = 0; }
                 } break; }
                 case "B": startBurst(f); break;
-                case "C": { int i = crNames.indexOf(f[1]); if (i >= 0) { keepRail(crservos.get(i)); endLoop(true, i); endBurst(i); crPower[i] = clamp(Double.parseDouble(f[2]), -1, 1); crAt[i] = System.currentTimeMillis(); crTold[i] = true; } break; }
+                case "C": { int i = crNames.indexOf(f[1]); if (i >= 0) { keepRail(crservos.get(i)); endLoop(true, i); endBurst(i); crPower[i] = clamp(Double.parseDouble(f[2]), -1, 1); crAt[i] = nowMs(); crTold[i] = true; } break; }
                 case "S": { int i = servoNames.indexOf(f[1]); if (i >= 0) { keepRail(servos.get(i)); servoPos[i] = clamp(Double.parseDouble(f[2]), 0, 1); servoOn[i] = true; } break; }
                 case "E": { int i = servoNames.indexOf(f[1]); if (i >= 0) keepRail(servos.get(i)); if (i >= 0) servoOn[i] = "1".equals(f[2]) && !Double.isNaN(servoPos[i]); break; }
                 case "L": { int i = servoNames.indexOf(f[1]); if (i >= 0) servoLatched[i] = "1".equals(f[2]); break; }
@@ -537,7 +540,7 @@ public class TorqueDebug extends LinearOpMode {
                     }
                     p.heading = heading;
                 }
-                if (!p.done && (!connected || p.owner != client || System.currentTimeMillis() - heard > WATCHDOG_MS)) p.finish("Torque Debug disconnected.");
+                if (!p.done && (!connected || p.owner != client || nowMs() - heard > WATCHDOG_MS)) p.finish("Torque Debug disconnected.");
                 if (!p.done) {
                     // The first loop has not applied power yet. The deadline sample already has the outputs off.
                     if (p.currentIndex >= 0 && p.last != 0 && System.nanoTime() - p.start < p.ms * 1_000_000L) {
@@ -854,7 +857,7 @@ public class TorqueDebug extends LinearOpMode {
                 }
                 i2cOn = on;
                 hubWatch = hubWatchJson(on, found, volts, swept);
-                for (int n = swept ? I2C_SWEEP_EACH : total; n > 0 && running; n--, next = (next + 1) % total) {
+                for (int n = swept ? Math.min(I2C_SWEEP_EACH, total) : total; n > 0 && running; n--, next = (next + 1) % total) {
                     int a = next % count, bus = next / count % I2C_BUSES, h = next / count / I2C_BUSES;
                     found[h][bus][I2C_FIRST + a] = answers(hubs.get(h), bus, I2C_FIRST + a);
                 }
@@ -1113,7 +1116,7 @@ public class TorqueDebug extends LinearOpMode {
             boolean reopened = false;
             while (running) {
                 boolean reopen = false;
-                while (running && !reopen && !streaming()) { reopen = reopenAsked(); if (!reopen) Thread.sleep(50); }
+                while (running && !reopen && !streaming()) { VisionPortal open = portal; if (open != null && open.getCameraState() == VisionPortal.CameraState.ERROR) camOpening = false; reopen = reopenAsked(); if (!reopen) Thread.sleep(50); }
                 if (!running) return;
                 if (!reopen) {
                     ExposureControl exposure = portal.getCameraControl(ExposureControl.class);
@@ -1326,6 +1329,8 @@ public class TorqueDebug extends LinearOpMode {
     void addI2c(HardwareDevice d, String kind) { for (HardwareDevice x : i2c) if (x == d) return; i2c.add(d); i2cNames.add(nameOf(d)); i2cKinds.add(kind); }
     String nameOf(HardwareDevice d) { Iterator<String> names = hardwareMap.getNamesOf(d).iterator(); return names.hasNext() ? names.next() : d.getDeviceName(); }
     static void list(StringBuilder b, String key, List<String> names) { b.append(",\"").append(key).append("\":["); for (int i = 0; i < names.size(); i++) { if (i > 0) b.append(','); b.append(str(names.get(i))); } b.append(']'); }
+    /** Milliseconds that only go up: the hub's own clock can be set back or forward while this runs. */
+    static long nowMs() { return System.nanoTime() / 1_000_000; }
     static double clamp(double v, double lo, double hi) { return Math.max(lo, Math.min(hi, v)); }
     static String num(double v) { return Double.isNaN(v) || Double.isInfinite(v) ? "null" : String.valueOf(Math.round(v * 10000) / 10000.0); }
     static String str(String s) {
@@ -1342,7 +1347,7 @@ public class TorqueDebug extends LinearOpMode {
                 Socket s = server.accept();
                 s.setTcpNoDelay(true);
                 synchronized (this) { closeClient(); commands.clear(); client = s; }
-                heard = System.currentTimeMillis(); connected = true; latest.set(null);
+                heard = nowMs(); connected = true; latest.set(null);
                 synchronized (wake) { wake.notifyAll(); }
                 Thread read = new Thread(() -> read(s), "Torque Debug reader"); read.setDaemon(true); read.start();
             }
@@ -1352,7 +1357,7 @@ public class TorqueDebug extends LinearOpMode {
         try (BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8))) {
             for (String line; running && (line = in.readLine()) != null; ) synchronized (this) {
                 if (client != s) break;
-                heard = System.currentTimeMillis();
+                heard = nowMs();
                 if (commands.size() < 256) commands.add(line);
             }
         } catch (IOException ignored) { }
@@ -1361,15 +1366,15 @@ public class TorqueDebug extends LinearOpMode {
     void send() {
         Socket sentTo = null;
         while (running) {
+            Socket s; synchronized (this) { s = client; }
             try {
-                Socket s; synchronized (this) { s = client; }
                 if (s == null) { synchronized (wake) { wake.wait(200); } continue; }
                 OutputStream out = s.getOutputStream();
                 if (s != sentTo) { out.write((firstLine() + "\n").getBytes(StandardCharsets.UTF_8)); out.flush(); sentTo = s; }
                 String f = latest.getAndSet(null);
                 if (f == null) { synchronized (wake) { wake.wait(100); } continue; }
                 out.write((f + "\n").getBytes(StandardCharsets.UTF_8)); out.flush();
-            } catch (IOException e) { synchronized (this) { connected = false; closeClient(); } sentTo = null; }
+            } catch (IOException e) { synchronized (this) { if (client == s) { connected = false; closeClient(); } } sentTo = null; }
             catch (InterruptedException e) { return; }
         }
     }
@@ -2060,7 +2065,7 @@ final class TorqueDebugTurnHub implements TorqueDebugTurnRobot {
     }
     public void power(double turn) { }
     public void keep(String tt) { if (!progressKey.isEmpty()) debug.saveProgress(progressKey, progressFrom, tt); }
-    public boolean alive() { return debug.running && debug.connected && owner == debug.client && System.currentTimeMillis() - debug.heard < (automatic ? TorqueDebug.WATCHDOG_MS : 2500) && !debug.isStopRequested(); }
+    public boolean alive() { return debug.running && debug.connected && owner == debug.client && TorqueDebug.nowMs() - debug.heard < (automatic ? TorqueDebug.WATCHDOG_MS : 2500) && !debug.isStopRequested(); }
     public void pause(long ms) throws InterruptedException { Thread.sleep(ms); }
     public double seconds() { return System.nanoTime() / 1e9; }
     public double loopMs() { return debug.loopMsNow; }
