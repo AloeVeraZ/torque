@@ -18,13 +18,18 @@ async function reuse(url,cache){
   }
   return false;
 }
+async function fetched(url){
+  const response=await fetch(url,{integrity:manifest.get(url),cache:'reload',credentials:'omit',redirect:'error'});
+  if(response.status!==200)throw Error('Incomplete download: '+url);
+  return new Response(await response.blob(),{headers:response.headers});
+}
+// Rejects unless the file is saved. One that arrived but could not be saved (full storage) comes with the error, for serve().
 function download(url,cache){
   if(!downloads.has(url)){
     downloads.set(url,(async()=>{
       if(await reuse(url,cache).catch(()=>false))return;
-      const response=await fetch(url,{integrity:manifest.get(url),cache:'reload',credentials:'omit',redirect:'error'});
-      if(response.status!==200)throw Error('Incomplete download: '+url);
-      await cache.put(url,response);
+      const file=await fetched(url);
+      await cache.put(url,file.clone()).catch(()=>{throw Object.assign(Error('Could not save '+url),{file});});
     })().finally(()=>downloads.delete(url)));
   }
   return downloads.get(url);
@@ -43,7 +48,9 @@ function verify(){
 // Installation alone never replaces the worker used by a running app.
 self.addEventListener('install',event=>event.waitUntil(verify()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
-  for(const key of await caches.keys())if(key.startsWith(prefix)&&key!==name)await caches.delete(key);
+  // Oldest first. A cache made after this one belongs to a newer version still downloading or waiting, which clears up in its turn.
+  const keys=await caches.keys();
+  for(const key of keys.slice(0,Math.max(0,keys.indexOf(name))))if(key.startsWith(prefix))await caches.delete(key);
   await self.clients.claim();
 })()));
 // refresh.html, and tabs from builds before the Update button, still ask to activate only when alone.
@@ -76,17 +83,25 @@ self.addEventListener('message',event=>{
 });
 
 async function serve(url,range){
-  const cache=await caches.open(name);
-  let hit=await cache.match(url);
-  if(!hit){
-    // Fetch the complete version-pinned file, never the request's range, query or cookies.
-    await download(url,cache);
-    hit=await cache.match(url);
-    if(!hit)throw Error('Offline file unavailable');
+  let file,data;
+  try{
+    const cache=await caches.open(name);
+    file=await cache.match(url);
+    if(!file){
+      // Fetch the complete version-pinned file, never the request's range, query or cookies.
+      await download(url,cache);
+      file=await cache.match(url);
+    }
+    data=await file.blob();
+  }catch(error){
+    // Storage that can't be read or is full: the checked download itself.
+    file=error?.file?.clone()||await fetched(url);
+    data=await file.blob();
   }
-  if(!range)return hit;
+  // Never the cached response itself: Chrome can clear up this worker's memory while one is still on its way to the page, and the
+  // page then loses the file (net::ERR_ABORTED). A blob does not depend on the worker.
+  if(!range)return new Response(data,{headers:file.headers});
   const parts=/^bytes=(\d*)-(\d*)$/i.exec(range.trim());
-  const data=await hit.blob();
   const invalid=()=>new Response(null,{status:416,headers:{'Content-Range':'bytes */'+data.size}});
   if(!parts||!parts.slice(1).every(n=>Number.isSafeInteger(Number(n))))return invalid();
   const start=parts[1]?Number(parts[1]):Math.max(0,data.size-Number(parts[2]));

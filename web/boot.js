@@ -38,6 +38,25 @@
   // shares this lease (web/restart.js), so holding it alone means no other tab is open; the page being reloaded may take a moment
   // to let go. Only a real takeover reloads, never a failure or a wait that ran out, so a broken version can't reload for ever.
   let reloading=false;
+  // Every reload here goes through this, once. A new version told to take over does so only when the old worker has finished its next
+  // piece of work, and Chrome stops it right then. If that work is this reload, Chrome never answers it and the tab stays stuck. So the
+  // old worker first gets a message it ignores, and the takeover goes ahead of the reload.
+  async function reload(){
+    if(reloading)return;
+    reloading=window.TorqueReloading=true;
+    const workers=navigator.serviceWorker;
+    for(let n=0;n<30&&(await workers?.getRegistration('./').catch(()=>{}))?.waiting;n++){
+      workers.controller?.postMessage('torque-wake');
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    location.reload();
+    // This page is gone in a second or two. If it is not, the reload got lost.
+    setTimeout(()=>location.reload(),5000);
+    setTimeout(()=>{
+      title.textContent='Torque couldn’t start';
+      note.textContent='Close this tab, then open Torque again.';
+    },10000);
+  }
   async function takeWaiting(){
     const workers=navigator.serviceWorker,had=!!workers?.controller;
     const waiting=async()=>{
@@ -46,7 +65,7 @@
     };
     let asked=false;
     // Another tab that updates while this one is still opening would mix two versions here. web/offline.js listens once it runs.
-    workers?.addEventListener('controllerchange',()=>{if((had||asked)&&!window.TorqueOffline){reloading=true;location.reload();}});
+    workers?.addEventListener('controllerchange',()=>{if((had||asked)&&!window.TorqueOffline)reload();});
     if(!workers||!navigator.locks||!await waiting())return;
     await navigator.locks.request('torque-web:storage',{signal:AbortSignal.timeout(1500)},async()=>{
       const worker=await waiting();
@@ -71,11 +90,24 @@
     const page=await fetch('./index.html').then(r=>r.ok?r.text():'').catch(()=>'');
     if(reloading)return;
     if(page&&!page.includes(build)){
-      try{sessionStorage.setItem(mixed,build);return location.reload();}catch{/* Full storage: open what is here. */}
+      try{sessionStorage.setItem(mixed,build);return void reload();}catch{/* Full storage: open what is here. */}
     }
   }
+  // One of Torque's own files did not arrive. That is often over by the next try, so Torque reloads once by itself: once for each
+  // version, and only if this tab can remember that it did.
+  function lost(file){
+    const tried='torque-web:retried';
+    try{
+      if(build&&sessionStorage.getItem(tried)!==build){
+        sessionStorage.setItem(tried,build);
+        if(sessionStorage.getItem(tried)===build)reload();
+      }
+    }catch{/* Full storage: say it now. */}
+    return Error(navigator.onLine===false?'You are offline and '+file+' is not saved on this device. Reconnect to the internet, then reload Torque.':
+      file+' did not load. Check your connection and the free space on this device, then reload Torque.');
+  }
   try{
-    await import('./startup.js').catch(()=>{throw Error('Reconnect to the internet and reload Torque to finish opening the app.');});
+    await import('./startup.js').catch(()=>{throw lost('startup.js');});
     await window.TorqueStart();
     // A confirmed restart can free a full browser profile during TorqueStart.
     if(full&&!window.TorqueWorkspace&&!window.TorqueTemporary&&storageFull()){
@@ -90,6 +122,7 @@
       note.textContent='';
     }
   }catch(error){
+    if(reloading)return;
     title.textContent='Torque couldn’t start';
     note.textContent=error.message;
     return;
@@ -104,13 +137,13 @@
   window.addEventListener('error',onError);
   Promise.all(list.map(file=>new Promise((resolve,reject)=>{
     const s=document.createElement('script');s.async=false;s.src=file;
-    s.onload=resolve;s.onerror=()=>reject(Error('Could not load '+file+'. Reconnect to the internet and reload Torque.'));
+    s.onload=resolve;s.onerror=()=>reject(lost(file));
     document.head.append(s);
   }))).then(()=>{
-    if(failed||!window.deck?.webReady)throw Error('A part of Torque failed to open. Reconnect to the internet and reload Torque.');
+    if(failed||!window.deck?.webReady)throw Error('A part of Torque failed to open. Reload Torque to try again.');
     window.deck.webReady();
     welcome.remove();document.body.classList.remove('web-loading');
     window.TorqueOffline?.render();
-  }).catch(error=>{title.textContent='Torque couldn’t start';note.textContent=error.message;})
+  }).catch(error=>{if(reloading)return;title.textContent='Torque couldn’t start';note.textContent=error.message;})
     .finally(()=>window.removeEventListener('error',onError));
 })();

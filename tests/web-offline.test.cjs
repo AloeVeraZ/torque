@@ -9,23 +9,25 @@ const source=file=>fs.readFileSync(require.resolve('../web/'+file),'utf8');
 
 function worker(assets={'index.html':'sha256-html','boot.js':'sha256-js','video.webm':'sha256-video'},stored={}){
   const events={}, files=new Map(), requests=[], deleted=[];
+  // state.broken: the storage calls that fail now, as when a browser's storage is damaged or full.
+  const works=call=>{if(state.broken.includes(call))throw new DOMException(call,'QuotaExceededError');};
   const store=map=>({
     keys:async()=>Array.from(map.keys(),url=>({url})),
-    put:async(url,response)=>map.set(url,response),
-    match:async url=>map.get(url)?.clone()
+    put:async(url,response)=>{works('put');map.set(url,response);},
+    match:async url=>{works('match');return map.get(url)?.clone();}
   });
   const cache=store(files);
   // Earlier releases' caches, by name, as {url: body}.
   const others=Object.fromEntries(Object.entries(stored).map(([key,entries])=>
     [key,store(new Map(Object.entries(entries).map(([url,body])=>[url,new Response(body)])))]));
   const caches={
-    open:async name=>name==='torque:'+scope+':current'?cache:others[name]??store(new Map()),
-    keys:async()=>['torque:'+scope+':old','torque:'+scope+':current','torque:other:current','projects'],
+    open:async name=>works('open')||name==='torque:'+scope+':current'?cache:others[name]??store(new Map()),
+    keys:async()=>['torque:'+scope+':old','torque:'+scope+':current','torque:other:current','projects',...state.newer],
     delete:async key=>deleted.push(key)
   };
   const self={registration:{scope},addEventListener:(type,handler)=>events[type]=handler,
     clients:{claim(){},matchAll:async()=>state.tabs},skipWaiting:async()=>{state.activated=true;}};
-  const state={offline:false};
+  const state={offline:false,broken:[],newer:[]};
   async function fetch(url,options){
     requests.push(url);
     assert.equal(options.integrity,assets[url.slice(scope.length)]);
@@ -93,6 +95,50 @@ test('failed installation cannot delete the working cache or serve an unchecked 
   await assert.rejects(get(scope+'boot.js?stale'),/Offline/);
   assert.deepEqual(deleted,[]);
   assert.equal(files.size,0);
+});
+
+test('a file is served from the checked download when the cache cannot be opened, read or written, and never counts as saved',async()=>{
+  for(const call of ['open','match','put','body']){
+    const {get,check,state,files,requests}=worker();
+    if(call==='body')files.set(scope+'boot.js',new Response(new ReadableStream({pull(c){c.error(Error('Damaged'));}})));
+    else state.broken=[call];
+    assert.equal(await (await get(scope+'boot.js')).text(),'0123456789',call);
+    assert.deepEqual(requests,[scope+'boot.js'],call+': downloaded once');
+    if(call==='body')continue;
+    // Two requests for one file can share a download. Each still gets all of it.
+    const pair=await Promise.all([get(scope+'video.webm'),get(scope+'video.webm','bytes=2-5')]);
+    assert.deepEqual(await Promise.all(pair.map(response=>response.text())),['0123456789','2345'],call);
+    assert.equal(pair[1].status,206);
+    if(call!=='match')assert.equal(await check(),false,call);
+    state.offline=true;
+    await assert.rejects(get(scope+'boot.js'),/Offline/);
+  }
+});
+
+test('a full disk fails the installation, so an incomplete version never waits for Update',async()=>{
+  const {fire,state,files}=worker();
+  state.broken=['put'];
+  await assert.rejects(fire('install'));
+  assert.equal(files.size,0);
+});
+
+test('a served file does not depend on the cached response, which Chrome can drop while it is still on its way',async()=>{
+  const {fire,get,files}=worker();
+  await fire('install');
+  let served;
+  const saved=files.get(scope+'boot.js');
+  saved.clone=()=>served=new Response('0123456789',{headers:{'Content-Type':'text/javascript'}});
+  const response=await get(scope+'boot.js');
+  assert.notEqual(response,served);
+  assert.equal(response.headers.get('Content-Type'),'text/javascript');
+  assert.equal(await response.text(),'0123456789');
+});
+
+test('taking over keeps the files of a newer version that is still downloading or waiting',async()=>{
+  const {fire,deleted,state}=worker();
+  state.newer=['torque:'+scope+':newer'];
+  await fire('activate');
+  assert.deepEqual(deleted,['torque:'+scope+':old']);
 });
 
 test('only exact manifest GETs trigger a complete integrity-pinned download, including range misses',async()=>{
