@@ -36,19 +36,12 @@ async function build(){
   fs.writeFileSync(path.join(out,'../.nojekyll'),'');
   const copy=(from,to)=>fs.cpSync(from,path.join(out,to),{recursive:true});
   // Never include private CAD, robot data, local caches, Electron preload scripts or Node modules.
-  // The Starter Mecanum kit and the BIOBUZZ field are the CAD the website ships (ui/assets/robots/NOTICES.md,
-  // ui/assets/fields/NOTICES.md).
+  // The Starter Mecanum kit is the CAD the website ships (ui/assets/robots/NOTICES.md).
   for(const f of fs.readdirSync(ui))if(/\.(js|css)$/.test(f)||/^icon\.(svg|png)$/.test(f))copy(path.join(ui,f),f);
   for(const f of ['ftc/ds.css','ftc/robocol.js','ftc/pages.js','ftc/trip-run.js','ftc/torque-own.js','ftc/ds.js','ftc/robot-config.js','ftc/mech-photos.js','ftc/device-art.js','ftc/pinout.js','ftc/usb-kinds.js','ftc/inspection.js','fonts','assets/calibrate','assets/mechanisms','assets/motionmodule',
     'assets/robots/components/motionmodule.glb.gz','assets/robots/strafer.glb.gz','vendor/three-view.js','vendor/planning.js'])copy(path.join(ui,f),f);
   for(const f of fs.readdirSync(path.join(ui,'vendor/licenses')))if(!f.includes('CAD-NOTICES'))copy(path.join(ui,'vendor/licenses',f),'vendor/licenses/'+f);
   copy(path.join(ui,'assets/robots/NOTICES.md'),'vendor/licenses/ROBOT-CAD-NOTICES.md');
-  // The BIOBUZZ field and its scoring elements, straight from the pinned DSIM clone that fetch.cjs makes (CI has it too).
-  // field-low.glb is left out: the view only asks for the high detail. DECODE's field CAD stays out.
-  const dsimModels=path.join(root,'.cache/upstream/dsim/public/models/biobuzz');
-  for(const [f,sha] of [['field.glb','3d00a1132fdf93984158cee7c7cc7066706a765b7bad790111da4df88fb4c9be'],['elements.glb','dc363d25cfab7d9fb8bfc125a9d62adcb0e7da983aa48700036dd22af7b846e0']]){
-    if(crypto.createHash('sha256').update(fs.readFileSync(path.join(dsimModels,f))).digest('hex')!==sha)throw Error('BIOBUZZ '+f+' changed; review its source and ui/assets/fields/NOTICES.md.');
-    copy(path.join(dsimModels,f),'vendor/models/biobuzz/'+f);}
   copy(path.join(ui,'assets/fields/NOTICES.md'),'vendor/licenses/FIELD-CAD-NOTICES.md');
   for(const f of ['docs/THEMES.md','docs/FFLATE-LICENSE.txt','THIRD-PARTY-NOTICES.md','LICENSE'])copy(path.join(root,f),path.basename(f).replace(/\.md$/,'.txt'));
   copy(path.join(deps,'three/examples/jsm/libs/fflate.module.js'),'vendor/fflate.module.js');
