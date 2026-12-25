@@ -152,13 +152,14 @@ function halo(r,steps){
 }
 export function buildGround(){
   const group=new THREE.Group(),outside=new THREE.Group(),add=(parent,geometry,mat,order=0)=>{const m=new THREE.Mesh(geometry,mat);m.receiveShadow=true;m.renderOrder=order;parent.add(m);};
-  add(group,floor(),material({color:seen(tiles.color),vertexColors:true,map:seams(),bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.96,envMapIntensity:.4}));
+  // The floor and tape fill most of the picture and are matte: no reflections on them, which saves a tenth of the frame.
+  add(group,floor(),material({color:seen(tiles.color,.6),vertexColors:true,map:seams(),bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.96,envMap:null}));
 
   // Tape: cloth lying on the foam. The offset keeps it on top of the floor from any distance.
-  const cloth=material({vertexColors:true,bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.9,envMapIntensity:.4,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}),strips=batch(),areas=batch();
+  const cloth=material({vertexColors:true,bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.9,envMap:null,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}),strips=batch(),areas=batch();
   const lay=(to,r,z,color)=>to.add(cloth,dye(box(r.x0+.008,r.y0+.008,z,r.x1-.008,r.y1-.008,z+.02),color));
   for(const a of ['red','blue']){
-    const color=seen(tape.color[a],.42),g=zones.garden[a].rect,middle=(g.y0+g.y1)/2;
+    const color=seen(tape.color[a],.62),g=zones.garden[a].rect,middle=(g.y0+g.y1)/2;
     for(const r of [...zones.loading[a].strips,{...g,y1:middle},{...g,y0:middle}])lay(strips,r,0,color);for(const r of zones.area[a].strips)lay(areas,r,base,color);
   }
   for(const [to,parent] of [[strips,group],[areas,outside]]){to.into(parent,{cast:false});onField(parent.children.at(-1).geometry);}
@@ -174,7 +175,7 @@ export function buildGround(){
   solid.into(group);trays.into(outside);clear.into(group,{cast:false,receive:false});
 
   // No venue floor: only the shadows on it, so the page's own background shows.
-  const catcher=new THREE.PlaneGeometry(SIZE*2.2,SIZE*2.2);catcher.translate(C,C,base-.03);add(outside,catcher,new THREE.ShadowMaterial({opacity:.2,depthWrite:false}),-2);
+  const catcher=new THREE.PlaneGeometry(SIZE*1.3,SIZE*1.3);catcher.translate(C,C,base-.03);add(outside,catcher,new THREE.ShadowMaterial({opacity:.2,depthWrite:false}),-2);
   const soft=batch(),dark=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false});
   soft.add(dark,halo(OUT,[[-.4,.5],[0,.42],[.8,.24],[2,.12],[4.5,.045],[9,0]]),mm(0,0,base-.02));for(const a of ['red','blue'])soft.add(dark,halo(elementTray.rect[a],[[-.3,.35],[0,.35],[.6,.16],[1.6,.05],[3.5,0]]),mm(0,0,base-.02));
   soft.into(outside,{cast:false,receive:false});outside.children.at(-1).renderOrder=-1;
