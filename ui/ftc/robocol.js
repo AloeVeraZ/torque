@@ -111,7 +111,7 @@ class DriverStation {
     this.pending=[];this.seen=[];this.gamepads={1:null,2:null};this.synthetic={1:0,2:0};this.frames=null;this.lastReceive=0;this.lastHeartbeat=0;this.pings=new Map();
     this.state={connection:'idle',ping:null,robotState:'UNKNOWN',opModes:[],activeOpMode:STOP_OP_MODE,opModeState:'stopped',uiStateAt:0,pendingAction:null,asked:'',activeConfig:null,battery:null,rcBattery:null,
       telemetry:{lines:[],format:'CLASSIC',updated:0},systemError:'',systemWarning:'',robot:null,streamAvailable:false,adaptedVersion:false};
-    this.lastStarted=null;
+    this.lastStarted=null;this.asking=null;this.givenUp=[];
   }
   on(name,fn){(this.listeners[name]||=[]).push(fn);return()=>{this.listeners[name]=this.listeners[name].filter(f=>f!==fn);};}
   emit(name,value){for(const fn of this.listeners[name]||[])try{fn(value);}catch(e){if(typeof console!=='undefined')console.error(e);}}
@@ -131,8 +131,8 @@ class DriverStation {
   tick(){
     const now=this.mono();
     if(this.connected()&&now-this.lastReceive>2000){this.disconnected();return;}
-    // A robot that was refusing this station and has gone silent (off, out of reach) is one being looked for again.
-    if(this.state.connection==='rejected'&&now-this.lastReceive>2000)this.update({connection:'searching'});
+    // A robot that was refusing this station, or too old for it, and has gone silent (off, out of reach) is one being looked for again.
+    if(['rejected','incompatible'].includes(this.state.connection)&&now-this.lastReceive>2000)this.update({connection:'searching'});
     if(!this.connected())return;
     if(now-this.lastHeartbeat>=100){
       this.lastHeartbeat=now;const timestamp=this.nextStamp();this.pings.set(timestamp,now);if(this.pings.size>40)this.pings.delete(this.pings.keys().next().value);
@@ -158,13 +158,16 @@ class DriverStation {
     this.pending=keep;
   }
   // The robot never took this command and it is not asked again: whoever waits on it hears command-failed, and it says failed.
-  fail(c){c.failed=true;if((this.state.pendingAction||this.state.asked)&&(c.name==='CMD_INIT_OP_MODE'||c.name==='CMD_RUN_OP_MODE'))this.update({pendingAction:null,asked:c.extra===this.state.asked?'':this.state.asked});this.emit('command-failed',c);}
+  fail(c){c.failed=true;if(c.attempts&&/^CMD_(INIT|RUN)_OP_MODE$/.test(c.name)&&c.extra!==STOP_OP_MODE){c.failedAt=this.mono();this.givenUp=this.givenUp.filter(g=>c.failedAt-g.failedAt<5000).concat(c);}
+    if((this.state.pendingAction||this.state.asked)&&(c.name==='CMD_INIT_OP_MODE'||c.name==='CMD_RUN_OP_MODE'))this.update({pendingAction:null,asked:c.extra===this.state.asked?'':this.state.asked});this.emit('command-failed',c);}
   // Nothing asked of the robot before the link dropped is asked again once it is back. A START pressed as the cable came out,
   // or a configuration saved as the Wi-Fi went, would otherwise reach the robot whenever it next answered, with nobody pressing anything.
   drop(){const lost=this.pending.filter(c=>!c.acknowledged);this.pending=[];for(const c of lost)this.fail(c);}
   disconnected(){
+    // What the robot may still run, should it have heard this station all along: it does not name its op mode again then.
+    const {activeOpMode,asked}=this.state,on=this.pending.some(c=>!c.acknowledged&&c.extra===STOP_OP_MODE)?STOP_OP_MODE:activeOpMode!==STOP_OP_MODE?activeOpMode:asked;this.asking=null;
     this.update({connection:'searching',ping:null,robotState:'UNKNOWN',battery:null,rcBattery:null,pendingAction:null,asked:'',opModeState:'stopped',activeOpMode:STOP_OP_MODE});
-    this.drop();this.emit('disconnected');
+    this.drop();this.emit('disconnected',on);
   }
   // With no robot connected there is nobody to ask, and the command is not kept for later: it comes back failed.
   // retryMs: keep sending it that long (the robot takes a copy once, by name and timestamp). Never for an op mode command: a START
@@ -172,12 +175,17 @@ class DriverStation {
   command(name,extra='',{retryMs=0}={}){const c={name,extra,timestamp:this.nextStamp(),seq:this.nextSeq(),acknowledged:false,attempts:0,sentAt:0,firstSent:0,retryMs:/_OP_MODE$/.test(name)?0:retryMs};if(!this.connected()){this.fail(c);return c;}this.pending.push(c);this.flush();return c;}
   // asked: the op mode an INIT or START named since the last STOP, until the robot reports it. STOP pressed twice is answered twice, and
   // the second answer can come after the robot took that INIT, so no STOP answer clears it: at worst one STOP more is sent than was needed.
-  opModeCommand(action,name,extra){if(this.connected())this.update({pendingAction:action,asked:action==='stop'?'':extra});return this.command(name,extra);}
+  opModeCommand(action,name,extra){if(this.connected())this.update({pendingAction:action,asked:action==='stop'?'':extra});return this.asking=this.command(name,extra);}
   initOpMode(name){return this.opModeCommand('init','CMD_INIT_OP_MODE',name);}
   startOpMode(name){return this.opModeCommand('start','CMD_RUN_OP_MODE',name);}
   // A START or INIT the robot has not taken yet is not sent again after STOP, or a lost first copy would start the op mode after it.
   stopOpMode(){const stale=this.pending.filter(c=>!c.acknowledged&&(c.name==='CMD_RUN_OP_MODE'||c.name==='CMD_INIT_OP_MODE'&&c.extra!==STOP_OP_MODE));
     this.pending=this.pending.filter(c=>!stale.includes(c));for(const c of stale)this.fail(c);return this.opModeCommand('stop','CMD_INIT_OP_MODE',STOP_OP_MODE);}
+  // A START or INIT given up, or taken back by STOP, can still land: over Wi-Fi each request has a connection of its own. The robot saying
+  // it took one gets a new STOP (it ignores a second copy of the last), unless it was asked for again since (a START is an INIT too).
+  stopLate(name,extra){const a=this.asking;
+    if(a?.extra===extra&&!a.failed&&(a.name===name||a.name==='CMD_RUN_OP_MODE')||!this.givenUp.some(c=>c.name===name&&c.extra===extra&&this.mono()-c.failedAt<5000))return;
+    this.emit('late',name==='CMD_RUN_OP_MODE'?'START':'INIT');this.stopOpMode();}
   restartRobot(o){return this.command('CMD_RESTART_ROBOT','',o);}
   requestFrame(){return this.command('CMD_REQUEST_FRAME');}
   requestAbout(){return this.command('CMD_REQUEST_ABOUT_INFO');}
@@ -195,6 +203,8 @@ class DriverStation {
     else if(p.type===Msg.COMMAND)this.onCommand(p);else if(p.type===Msg.TELEMETRY)this.onTelemetry(p);
   }
   onDiscovery(p){
+    // Refused while connected: that link is over, with everything still waiting on it.
+    if(this.connected()&&(p.peerType===PeerType.REJECTED||p.version<121))this.disconnected();
     const robot={robocol:p.version,sdk:`${p.major}.${p.minor}`,built:p.month>=1&&p.month<=12?`${p.year}-${String(p.month).padStart(2,'0')}`:''};
     if(p.peerType===PeerType.REJECTED){this.update({connection:'rejected',robot});return;}
     if(p.version!==this.identity.version){
@@ -221,12 +231,14 @@ class DriverStation {
       case 'CMD_NOTIFY_INIT_OP_MODE':{
         const previous=this.state;const stopped=extra===STOP_OP_MODE;
         const ended=stopped&&previous.activeOpMode!==STOP_OP_MODE&&previous.opModeState==='running'&&(previous.opModes.find(m=>m.name===previous.activeOpMode)||{name:previous.activeOpMode});
+        // The robot never takes back the format an op mode set. The START that ran an op mode does not ask for it again once it has ended.
+        if(stopped){this.update({telemetry:{...previous.telemetry,format:'CLASSIC'}});if(this.asking?.extra===previous.activeOpMode&&(this.asking.name!=='CMD_RUN_OP_MODE'||previous.opModeState==='running'))this.asking=null;}
         if(!stopped&&extra!==previous.activeOpMode)this.update({telemetry:{...this.state.telemetry,lines:[],updated:Date.now()}});
         this.update({activeOpMode:extra,opModeState:stopped?'stopped':'init',pendingAction:null,asked:extra===previous.asked?'':previous.asked,uiStateAt:Date.now()});
         // Last, so the INIT of the TeleOp that follows an autonomous stays the action on its way.
-        if(ended)this.emit('op-mode-ended',ended);break;
+        if(ended)this.emit('op-mode-ended',ended);this.stopLate('CMD_INIT_OP_MODE',extra);break;
       }
-      case 'CMD_NOTIFY_RUN_OP_MODE':this.update({activeOpMode:extra,opModeState:extra===STOP_OP_MODE?'stopped':'running',pendingAction:null,asked:extra===this.state.asked?'':this.state.asked,uiStateAt:Date.now()});break;
+      case 'CMD_NOTIFY_RUN_OP_MODE':this.update({activeOpMode:extra,opModeState:extra===STOP_OP_MODE?'stopped':'running',pendingAction:null,asked:extra===this.state.asked?'':this.state.asked,uiStateAt:Date.now()});this.stopLate('CMD_RUN_OP_MODE',extra);break;
       case 'CMD_NOTIFY_ROBOT_STATE':this.update({robotState:robotStateName(Number(extra))});break;
       case 'CMD_SET_TELEM_DISPL_FORMAT':if(['CLASSIC','MONOSPACE','HTML'].includes(extra))this.update({telemetry:{...this.state.telemetry,format:extra}});break;
       case 'CMD_SHOW_TOAST':{const t=json(extra,{message:extra});this.emit('toast',{message:String(t?.message??''),duration:Number(t?.duration)||0});break;}

@@ -486,3 +486,36 @@ test('on a version 3 helper no poll carries a heartbeat while a STOP is out or w
     assert.equal(sent.length,at,'no P while a STOP is out');
   }finally{release();await link.close();}
 });
+
+// Three seconds with no answer: the Driver Station has given the START up by then, and the robot must not hear it when the Wi-Fi is back.
+test('a START or INIT that waited behind a stalled request is not sent once it ends; a STOP and the rest are',async t=>{
+  const R=require('../ui/ftc/robocol.js'),W=await fresh();let n=0,stuck=[],open=false;const got=[];
+  fake((u,init)=>{const packets=[];for(let i=0,b=init.body;i<b.length;){const l=b[i]<<8|b[i+1];packets.push(b.slice(i+2,i+2+l));i+=2+l;}
+    if(n++===0||open){for(const p of packets){const c=R.decode(p);got.push(c.name+' '+c.extra);}
+      // An empty body is a poll, which the helper holds: a STOP written meanwhile must not wait for it.
+      return packets.length||n===1?reply(200,new Uint8Array()):wait(50).then(()=>reply(200,new Uint8Array()));}
+    return new Promise((ok,no)=>{stuck.push(()=>no(Object.assign(Error('timed out'),{name:'TimeoutError'})));init.signal.addEventListener('abort',()=>no(init.signal.reason));});});
+  const link=await W.open('192.168.43.1').robocol();t.after(()=>link.close());await wait(5);
+  const put=(name,extra,timestamp)=>link.send(R.encodeCommand({name,extra,timestamp}));
+  put('CMD_RUN_OP_MODE','A',1n);put('CMD_RUN_OP_MODE','A',1n);put('CMD_INIT_OP_MODE','B',2n);await wait(600);
+  open=true;for(const end of stuck.splice(0))end();await wait(5);assert.deepEqual(got,[],'nothing old is sent');
+  put('CMD_INIT_OP_MODE',R.STOP_OP_MODE,3n);await wait(5);assert.deepEqual(got.splice(0),['CMD_INIT_OP_MODE '+R.STOP_OP_MODE],'and the next STOP goes at once');
+  await wait(150);open=false;put('CMD_REQUEST_FRAME','',4n);await wait(100);assert.equal(stuck.length,2,'the send and the poll');put('CMD_INIT_OP_MODE',R.STOP_OP_MODE,5n);put('CMD_SAVE_CONFIGURATION','x',6n);await wait(400);put('CMD_RUN_OP_MODE','A',7n);await wait(200);
+  open=true;for(const end of stuck.splice(0))end();await wait(150);
+  assert.deepEqual(got,['CMD_INIT_OP_MODE '+R.STOP_OP_MODE,'CMD_SAVE_CONFIGURATION x','CMD_RUN_OP_MODE A'],'a STOP, a save, and a START still being asked');
+});
+
+test('a tab can open Torque Debug again after a copy of it did',async t=>{
+  const kept=new Map();setGlobal(t,'sessionStorage',{getItem:k=>kept.get(k)??null,setItem:(k,v)=>kept.set(k,v)});
+  const one=await fresh();await wait(5);const two=await fresh();let last=0;
+  // As TorqueLink.java: a connection number below the last one it heard is over.
+  fake(u=>{if(u.pathname!=='/torque/debug')return reply(200,'{"torque":5}');const c=Number(u.searchParams.get('c'));if(c<last)return reply(410);last=c;return reply(200,new Uint8Array());});
+  for(const W of [one,two,one])await (await W.open('192.168.43.1').tcp(20886)).close();
+});
+
+test('an answer cut off halfway is said and marked as one that never came',async()=>{
+  const W=await load(),c=W.open('192.168.43.1');
+  for(const [name,code] of [['TypeError','lost'],['TimeoutError','timeout']]){
+    fake(()=>({ok:true,status:200,text:async()=>{throw Object.assign(Error('terminated'),{name});}}));
+    await assert.rejects(c.http('GET','/java/build/log'),e=>e.code===code&&/could not reach the robot/.test(e.message));}
+});

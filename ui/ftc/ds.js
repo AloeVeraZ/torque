@@ -6,7 +6,7 @@ const $=s=>document.querySelector(s),R=window.Robocol,STOP=R.STOP_OP_MODE,AUTO_S
 const host=window.ftcHost;
 // Torque itself stopped the op mode (Drive left, the page going away): no TeleOp is INITed after it until the student presses INIT or START.
 let torqueStopped=false;
-let session=null,info={name:'FTC Robot',host:'',ssid:''},robotNetwork='',linkNote='',aboutQuiet=false,game=null,shown=true,selected=null,timerOn=false,timerEnd=0,countdown=null,inputsOn=true,cameraUrl=null,renderQueued=false,lastTelemetry=-1,lastState={},rumbleToken=0,minVolts=null,dsBattery=null;
+let session=null,info={name:'FTC Robot',host:'',ssid:''},robotNetwork='',linkNote='',aboutQuiet=false,game=null,shown=true,selected=null,timerOn=false,timerEnd=0,countdown=null,inputsOn=true,cameraUrl=null,renderQueued=false,lastTelemetry=-1,lastState={},rumbleTokens={1:0,2:0},minVolts=null,dsBattery=null;
 const users={1:null,2:null},padKeys={1:'',2:''},padStamps={1:0,2:0};
 // Driver Station settings (the menu's Settings), kept on this computer.
 const prefs={gamepadType:'auto',showRcBattery:true,autoTimer:true};
@@ -15,7 +15,8 @@ function savePrefs(){try{localStorage.setItem('deck-ds-settings',JSON.stringify(
 
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function toast(message,ms=3500){const t=$('#ds-toast');t.textContent=message;t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>{t.hidden=true;},Math.max(1500,ms));}
-function showDialog(title,text){const d=$('#ds-dialog');$('#dialog-title').textContent=title;$('#dialog-text').textContent=text;if(!d.open)d.showModal();}
+// A question still open in the same box (confirmDialog) is answered Cancel, or its button would close this message and mean yes.
+function showDialog(title,text){const d=$('#ds-dialog'),cancel=$('#dialog-cancel');if(!cancel.hidden)cancel.onclick();$('#dialog-title').textContent=title;$('#dialog-text').textContent=text;if(!d.open)d.showModal();}
 function opMode(name){return listed().find(m=>m.name===name)||null;}
 // Torque's own op modes (ui/ftc/torque-own.js, by exact name): not in the lists, and while one runs the status line says what is using the robot instead.
 const torqueOwn=name=>DeckTorqueOwn.kind(name);
@@ -63,10 +64,10 @@ function render(){
   go.className=`go ${kind}${s.pendingAction?' waiting':''}`;$('#main-label').textContent='INIT';go.setAttribute('aria-label',kind.toUpperCase());
   go.disabled=!connected||(kind==='init'&&!m);
   // Resting after an op mode ended (mainAction): greyed, but not disabled, since it has to hear the presses that lengthen the rest.
-  const resting=!go.disabled&&kind!=='stop'&&Date.now()<restUntil;go.setAttribute('aria-disabled',String(resting));if(resting)go.dataset.disabledReason=`Wait two seconds, then press ${kind.toUpperCase()}.`;
+  const resting=!go.disabled&&kind!=='stop'&&performance.now()<restUntil;go.setAttribute('aria-disabled',String(resting));if(resting)go.dataset.disabledReason=`Wait two seconds, then press ${kind.toUpperCase()}.`;
   $('#abort').hidden=state!=='init'||!connected;for(const b of boxStops)b.hidden=!connected||!busy;
   const counting=countdown!==null,timer=$('#timer');timer.className='stopwatch'+(counting?' counting':timerOn?'':' off');
-  $('#timer-text').textContent=counting?String(Math.max(0,Math.ceil((timerEnd-Date.now())/1000))):'';
+  $('#timer-text').textContent=counting?String(Math.max(0,Math.ceil((timerEnd-performance.now())/1000))):'';
   $('#timer-switch').checked=timerOn;$('#timer-switch').disabled=state==='running';
   $('#config').textContent=s.activeConfig?.name?`${s.activeConfig.name}${s.activeConfig.dirty?' *':''}`:'<No Config Set>';
   const name=s.activeOpMode===STOP?'':s.activeOpMode;
@@ -149,10 +150,10 @@ function safeHtml(html){
 function watchTransitions(s){
   if(s.opModeState==='running'&&lastState.opModeState!=='running'&&timerOn&&flavorOf(opMode(s.activeOpMode))==='auto')startCountdown();
   if(s.opModeState!=='running')stopCountdown();
-  if(s.connection!==lastState.connection&&s.connection==='connected'&&Date.now()>=stopLost)toast(`Connected to ${info.name}`,2000);
+  if(s.connection!==lastState.connection&&s.connection==='connected'&&performance.now()>=stopLost)toast(`Connected to ${info.name}`,2000);
   lastState={opModeState:s.opModeState,connection:s.connection};
 }
-function startCountdown(){stopCountdown();timerEnd=Date.now()+AUTO_SECONDS*1000;countdown=setInterval(()=>{if(Date.now()>=timerEnd){stopCountdown();session.stopOpMode();toast('Autonomous period ended');}queueRender();},200);}
+function startCountdown(){stopCountdown();timerEnd=performance.now()+AUTO_SECONDS*1000;countdown=setInterval(()=>{if(performance.now()>=timerEnd){stopCountdown();session.stopOpMode();toast('Autonomous period ended');}queueRender();},200);}
 function stopCountdown(){if(countdown!==null){clearInterval(countdown);countdown=null;}}
 
 // ---- Practice timer: a match clock independent of op modes (30 s Auto, 8 s transition, 2:00 TeleOp) ----
@@ -161,21 +162,21 @@ const fmt=sec=>{sec=Math.max(0,Math.ceil(sec));return `${Math.floor(sec/60)}:${S
 const PRACTICE_STARTS=[['auto','Autonomous','A 3-second countdown, then the whole match'],['transition','Transition to TeleOp','8 seconds to pick up the controllers, then TeleOp'],['teleop','TeleOp','The 2-minute driver-controlled period'],['endgame','Endgame','The last 30 seconds of TeleOp']];
 function startPractice(from){
   stopPractice(false);const [phase,seconds]={auto:['lead',3],transition:['transition',8],teleop:['teleop',120],endgame:['teleop',30]}[from];
-  practice={phase,end:Date.now()+seconds*1000};
+  practice={phase,end:performance.now()+seconds*1000};
   practice.ticker=setInterval(tickPractice,100);tickPractice();
 }
 function tickPractice(){
-  const p=practice;if(!p)return;const left=(p.end-Date.now())/1000;
+  const p=practice;if(!p)return;const left=(p.end-performance.now())/1000;
   if(left<=0){
     const next={lead:['auto',30],auto:['transition',8],transition:['teleop',120]}[p.phase];
-    if(next)Object.assign(p,{phase:next[0],end:Date.now()+next[1]*1000});else{stopPractice(false);toast('Practice match over');}
+    if(next)Object.assign(p,{phase:next[0],end:performance.now()+next[1]*1000});else{stopPractice(false);toast('Practice match over');}
   }
   renderPractice();
 }
 function stopPractice(show=true){if(practice)clearInterval(practice.ticker);practice=null;if(show)renderPractice();}
 function renderPractice(){
   const p=practice;let time=150,label='30 s Auto, 8 s, 2:00 TeleOp';
-  if(p){const left=Math.max(0,(p.end-Date.now())/1000);
+  if(p){const left=Math.max(0,(p.end-performance.now())/1000);
     if(p.phase==='lead')label=`Starting in ${Math.ceil(left)}`;else if(p.phase==='auto'){time=left+120;label='Autonomous';}
     else if(p.phase==='transition'){time=120;label=`Pick up controllers: ${Math.ceil(left)}`;}else{time=left;label=left<=30?'Endgame':'TeleOp';}}
   $('#practice-time').textContent=fmt(time);$('#practice-phase').textContent=label;$('#practice-icon').className=p?'stop':'play';
@@ -207,12 +208,12 @@ function choose(m){selected=m;timerOn=m.flavor==='AUTONOMOUS'&&prefs.autoTimer;r
 // then a press is taken as one more STOP, starts nothing and begins those seconds again. Never a STOP: that is always sent.
 let restUntil=0,restTimer=0,wasOp='stopped';
 // The button hears no presses while the link is down, so a rest that is on then lasts until the robot is back and begins again there.
-function restGo(){restUntil=session.state.connection==='connected'?Date.now()+2000:Infinity;clearTimeout(restTimer);restTimer=setTimeout(queueRender,2010);}
+function restGo(){restUntil=session.state.connection==='connected'?performance.now()+2000:Infinity;clearTimeout(restTimer);restTimer=setTimeout(queueRender,2010);}
 function noteEnd(s){const now=s.opModeState;if(wasOp==='running'&&now!=='running'||wasOp==='init'&&now==='stopped')restGo();wasOp=now;}
 function mainAction(){
   const s=session.state;
   if(s.opModeState==='running')stop();
-  else if(Date.now()<restUntil)restGo();
+  else if(performance.now()<restUntil)restGo();
   else if(s.opModeState==='init'){torqueStopped=false;session.startOpMode(s.activeOpMode);}else if(selected){torqueStopped=false;session.initOpMode(selected.name);}
   queueRender();
 }
@@ -222,10 +223,12 @@ const opActive=()=>!!session&&(session.state.opModeState!=='stopped'||!!session.
 // The robot never took a STOP: said, and for as long as it shows, the link's own toasts do not take its place (stopLost), nor does
 // a restart it never took either (stopSaid).
 let stopLost=0,stopSaid=0;
-function stopFailed(){
-  const s=session.state,up=s.connection==='connected';if(up&&s.opModeState==='stopped')return;
-  stopSaid=Date.now()+10000;if(!up)stopLost=stopSaid;
-  toast(up?'The robot did not confirm STOP. Press STOP again. If it is still moving, switch it off.':'The robot did not confirm STOP. It stops by itself about 2 seconds after it loses the connection. If it is still moving, switch it off.',10000);
+// The op mode was on, or on its way, as the link went, and the robot may still run it: it gets a STOP when it is back (owedStop, once sent).
+let stopOwed=false,owedStop=null;
+function stopFailed(c){
+  const s=session.state,up=s.connection==='connected',owed=c===owedStop;if(up&&s.opModeState==='stopped'&&!owed)return;
+  stopSaid=performance.now()+10000;if(!up)stopLost=stopSaid;
+  toast(up&&owed?'The robot did not confirm STOP. If it is still moving, switch it off.':up?'The robot did not confirm STOP. Press STOP again. If it is still moving, switch it off.':'The robot did not confirm STOP. It stops by itself about 2 seconds after it loses the connection. If it is still moving, switch it off.',10000);
 }
 // An open box covers the round STOP button, so each box has a STOP of its own. Last in the box, so it never takes the focus first,
 // and at its far left, so nothing moves under a second press.
@@ -260,9 +263,10 @@ function pollGamepads(){
 }
 
 async function rumble(effect){
-  const token=++rumbleToken,index=users[effect.user===2?2:1],actuator=index===null?null:navigator.getGamepads?.()[index]?.vibrationActuator;if(!actuator?.playEffect)return;
-  for(const step of effect.steps){if(token!==rumbleToken)return;const duration=step.duration<0?10000:Math.min(step.duration,10000);
-    if(duration>0)await actuator.playEffect('dual-rumble',{startDelay:0,duration,strongMagnitude:(step.large||0)/255,weakMagnitude:(step.small||0)/255}).catch(()=>{});}
+  const user=effect.user===2?2:1,token=++rumbleTokens[user],index=users[user],actuator=index===null?null:navigator.getGamepads?.()[index]?.vibrationActuator;if(!actuator?.playEffect)return;
+  // Chrome refuses an effect longer than 5 seconds.
+  for(const step of effect.steps)for(let left=step.duration<0?10000:Math.min(step.duration,10000);left>0;left-=5000){if(token!==rumbleTokens[user])return;const duration=Math.min(left,5000);
+    await actuator.playEffect('dual-rumble',{startDelay:0,duration,strongMagnitude:(step.large||0)/255,weakMagnitude:(step.small||0)/255}).catch(()=>{});}
 }
 
 // ---- Robot messages, menu, and camera -----------------------------------------------------------
@@ -405,7 +409,7 @@ function restartRobot(){stopCountdown();if(session.state.connection!=='connected
   torqueStopped=true;info.ended='';const sent=session.restartRobot();window.DeckDsPages.restarted?.(sent);toast('Restarting Robot');}
 // The robot never took the restart its configuration needs: that is said, and kept over the link's own toasts as a lost STOP is.
 function restartFailed(c){const text=window.DeckDsPages.notRestarted?.(c,shown);if(!text)return;if(!shown)host.say?.(text);
-  if(Date.now()<stopSaid)return;if(session.state.connection!=='connected')stopLost=Date.now()+8000;toast(text,8000);}
+  if(performance.now()<stopSaid)return;if(session.state.connection!=='connected')stopLost=performance.now()+8000;toast(text,8000);}
 $('#menu-settings').onclick=()=>menu(()=>window.DeckDsPages.settings());
 $('#menu-restart').onclick=()=>menu(restartRobot);
 $('#menu-inspect').onclick=()=>menu(()=>window.DeckDsPages.inspect());
@@ -493,7 +497,8 @@ async function boot(){
   let sent=info.select||null;
   session.on('state',s=>{if(!sent)return;if(selected||s.opModeState!=='stopped'){sent=null;return;}const m=opMode(sent);if(m){choose(m);sent=null;toast(`Torque just sent ${m.name} to the robot, so it is selected.`);queueRender();}});
   session.on('op-mode-ended',m=>{if(torqueStopped)return;const next=m.autoTransition&&opMode(m.autoTransition);if(next&&next.flavor==='TELEOP'){selected=next;timerOn=false;session.initOpMode(next.name);toast(`Initializing ${next.name}`);}});
-  session.on('toast',t=>toast(t.message,(t.duration||3)*1000));
+  session.on('late',what=>{torqueStopped=true;if(performance.now()>=stopSaid)toast(`The robot took ${what} too late, so Torque stopped the op mode. Press INIT to run it again.`,6000);});
+  session.on('toast',t=>toast(t.message,t.duration?3500:2000));
   session.on('dialog',d=>{$('#ds-dialog').dataset.id=d.id;showDialog(d.title||'Robot Controller',d.message);});
   session.on('dismiss-dialog',id=>{const d=$('#ds-dialog');if(d.open&&(id==='*'||d.dataset.id===id))d.close();});
   session.on('stacktrace',text=>{$('#ds-dialog').dataset.id='';showDialog('Op mode stopped by an error',text);});
@@ -502,9 +507,10 @@ async function boot(){
   session.on('speech',s=>{try{const u=new SpeechSynthesisUtterance(s.text);if(s.languageCode)u.lang=s.languageCode+(s.countryCode?'-'+s.countryCode:'');speechSynthesis.speak(u);}catch{}});
   session.on('frame',showFrame);
   session.on('about',a=>{const n=networkName(a);if(n&&n!==robotNetwork){robotNetwork=n;$('#ds-name').textContent=dsName();queueRender();}if(aboutQuiet||!$('#ds-dialog').open||$('#dialog-title').textContent!=='About'){aboutQuiet=false;return;}showDialog('About',`Robot: ${info.name}\nAddress: ${info.host}\nRobot Controller app: ${a.appVersion||'—'}\nSDK library: ${a.libVersion||'—'}\nRobocol: ${a.networkProtocolVersion||session.identity.version}\nBuilt: ${a.buildTime||'—'}\nOperating system: ${a.osVersion||'—'}\nNetwork: ${a.networkConnectionInfo||'—'}`);});
-  session.on('connected',()=>{if(restUntil===Infinity)restGo();host.connected?.();aboutQuiet=true;session.requestAbout();});
-  session.on('command-failed',c=>{if(c.name==='CMD_INIT_OP_MODE'&&c.extra===STOP)stopFailed();else restartFailed(c);});
-  session.on('disconnected',()=>{if(Date.now()<restUntil)restGo();stopCountdown();if(Date.now()>=stopLost)toast('Robot connection lost. Searching…');});
+  // After this turn: the link (web/link.js) can name the op mode still on right after the robot's first answer.
+  session.on('connected',()=>{if(stopOwed){stopOwed=false;queueMicrotask(()=>{if(session.state.activeOpMode===STOP)owedStop=session.stopOpMode();});}if(restUntil===Infinity)restGo();host.connected?.();aboutQuiet=true;session.requestAbout();});
+  session.on('command-failed',c=>{if(c.name==='CMD_INIT_OP_MODE'&&c.extra===STOP)stopFailed(c);else restartFailed(c);});
+  session.on('disconnected',on=>{if(on&&!torqueOwn(on))stopOwed=true;if(!updating)$('#progress').hidden=true;if(performance.now()<restUntil)restGo();stopCountdown();if(performance.now()>=stopLost)toast('Robot connection lost. Searching…');});
   // Space pressed in Torque's page around this one (web/station.js) is this same STOP.
   window.deckStop=stop;
   window.deckShutdown=()=>{torqueStopped=true;session.shutdown();return true;};window.addEventListener('pagehide',()=>{torqueStopped=true;session.shutdown();});

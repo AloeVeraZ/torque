@@ -13,6 +13,8 @@ const POST_MAX=60000,KEEP_MAX=8192;
 // Parts of at most 4096 bytes (the helper's MAX_DEBUG_BODY), each ending on a whole line: a heartbeat sent beside a write can then
 // only land between lines, never inside one (Torque Debug drops a broken line). A single line over 4096 bytes is cut where it must.
 const pieces=all=>{const got=[];for(let i=0;i<all.length;){let j=Math.min(all.length,i+4096);if(j<all.length){const nl=all.lastIndexOf(10,j-1);if(nl>=i)j=nl+1;}got.push(all.slice(i,j));i=j;}return got;};
+// A Robocol command (type 4) that is a START or an INIT, not the STOP, which INITs the stop op mode. Two bytes of length stand before the op mode's name.
+const begins=bytes=>bytes[0]===4&&/CMD_(INIT|RUN)_OP_MODE(?!..\$Stop\$Robot\$$)/s.test(new TextDecoder().decode(bytes));
 const hasX=bytes=>/(^|\n)X\n/.test(new TextDecoder().decode(bytes));
 const join=parts=>{const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let i=0;for(const p of parts){out.set(p,i);i+=p.length;}return out;};
 // Where this browser has no USB, plugging in only helps in a browser that has it.
@@ -65,7 +67,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Until busy() is false (a STOP on its way), 1 s at most, so closing a link never aborts its own STOP.
 const drained=async busy=>{for(const end=Date.now()+1000;busy()&&Date.now()<end;)await sleep(20);};
 // The page going away: what each open link still has to send is posted at once, with keepalive, beside any post still out, and so is
-// anything sent after. shortcut: such a post can overtake one still out; fine for Robocol packets and Torque Debug's whole lines.
+// anything sent after. shortcut: such a post can overtake one still out; fine for Torque Debug's whole lines, but a START still out can land
+// after its STOP, and with the page gone only the robot's own stop, 2 s after it last heard this station, ends it.
 let leaving=false;const rushes=new Set();
 globalThis.addEventListener?.('pagehide',()=>{leaving=true;for(const fn of rushes)fn();});
 globalThis.addEventListener?.('pageshow',()=>{leaving=false;});
@@ -87,8 +90,8 @@ function claim(host){let h=claims.get(host);
 const stations=new Map();
 const station=host=>{if(!stations.has(host)){const key='torque-wifi-station:'+host;let id=crypto.randomUUID();
   try{const kept=sessionStorage.getItem(key);if(kept)id=kept;else sessionStorage.setItem(key,id);}catch{}stations.set(host,id);}return stations.get(host);};
-// Each tcp() link is a new, higher number (c=), so the helper never hands one link's bytes to the next. From the clock, so a reloaded
-// tab, the same station, starts above its last page's numbers, which the helper refuses.
+// Each tcp() link is a new, higher number (c=), so the helper never hands one link's bytes to the next. From the clock each time, so a
+// reloaded tab, or a copy of this one (the same station too), goes above the other's numbers, which the helper refuses.
 let conns=Date.now();
 function open(host){
   host=checkHost(host);const url=base(host);
@@ -96,9 +99,9 @@ function open(host){
   async function http(method,path,body,{timeout=8000}={}){
     const init={...local(host),method,signal:AbortSignal.timeout(timeout)};
     if(body!=null){init.body=body;init.headers={'Content-Type':'application/x-www-form-urlencoded'};}
-    let r;try{r=await fetch(`${url}/torque/rc?path=${encodeURIComponent(path)}`,init);}
+    // The body too: Wi-Fi can go halfway through an answer.
+    try{const r=await fetch(`${url}/torque/rc?path=${encodeURIComponent(path)}`,init);return {status:r.status,text:await r.text()};}
     catch(e){throw Object.assign(Error(await lost(host)),e.name==='TimeoutError'?{code:'timeout'}:e.name==='TypeError'?{code:'lost'}:{});}
-    return {status:r.status,text:await r.text()};
   }
   // Long-poll Robocol: each POST carries framed packets out and its reply framed packets in. It carries driving, so it can move the robot.
   async function robocol(){
@@ -107,11 +110,14 @@ function open(host){
     let out=[],closed=false,sending=false,carrying=0;
     // why: the helper's last word when the link ended by itself (its 409: the cable or another station has the robot).
     const end=why=>{closed=true;stop.abort();listeners.clear();for(const fn of [...ends])fn(why);ends.clear();rushes.delete(rush);free();};
+    // How many packets wait. A START or INIT that waited behind a stalled request is left out: the station sends one it still wants again
+    // every 200 ms, so an old copy is one it may have given up, and would start the robot with nobody pressing anything.
+    const waiting=()=>(out=out.filter(p=>performance.now()-p.at<500||!begins(p.bytes))).length;
     // One POST carries at most POST_MAX bytes of frames (the helper refuses a longer body, TorqueLink MAX_PACKETS); the rest
     // waits for the next. A large command, as a configuration being saved, that the robot is slow to answer is sent again every
     // 200 ms (ui/ftc/robocol.js), and its copies joined into one body were refused together.
-    const take=()=>{let n=0,i=0;while(i<out.length&&(!i||n+out[i].length+2<=POST_MAX))n+=out[i++].length+2;return join(out.splice(0,i).map(frame));};
-    const rush=()=>{while(!closed&&out.length){const body=take();fetch(at,{...local(host),method:'POST',body,keepalive:body.length<=KEEP_MAX}).catch(()=>{});}};
+    const take=()=>{let n=0,i=0;const all=waiting();while(i<all&&(!i||n+out[i].bytes.length+2<=POST_MAX))n+=out[i++].bytes.length+2;return join(out.splice(0,i).map(p=>frame(p.bytes)));};
+    const rush=()=>{while(!closed&&waiting()){const body=take();fetch(at,{...local(host),method:'POST',body,keepalive:body.length<=KEEP_MAX}).catch(()=>{});}};
     const post=async()=>{
       const body=take();
       // keepalive: a Driver Station STOP written as the tab closes still leaves. Only for a small body: Chrome refuses
@@ -123,7 +129,7 @@ function open(host){
       for(const p of unframe(new Uint8Array(await r.arrayBuffer())))for(const fn of [...listeners])fn(p);
     };
     // Packets waiting while a send is out go together in the next one, so at most a poll and a send are open at once.
-    const flush=async()=>{if(sending||closed)return;sending=true;try{while(out.length&&!closed)await post();}catch{}finally{sending=false;}};
+    const flush=async()=>{if(sending||closed)return;sending=true;try{while(waiting()&&!closed)await post();}catch{}finally{sending=false;}};
     // The browser's own words for a robot that did not answer; it says nothing a student can use.
     const silent=e=>['TypeError','TimeoutError'].includes(e?.name);
     // code 'lost': simply no answer, which web/station.js tells from a reason worth showing.
@@ -131,10 +137,10 @@ function open(host){
     rushes.add(rush);
     (async()=>{let fails=0,why;while(!closed){try{await post();fails=0;}catch(e){why=silent(e)?undefined:e?.message;if(closed||++fails>=3)break;await sleep(100);}}if(!closed)end(why);})();
     return {
-      send(bytes){if(closed)return;out.push(bytes);if(leaving)rush();else flush();},
+      send(bytes){if(closed)return;out.push({bytes,at:performance.now()});if(leaving)rush();else flush();},
       onPacket(fn){listeners.add(fn);return ()=>listeners.delete(fn);},
       onClose(fn){if(closed)fn();else ends.add(fn);},
-      // The STOP goes now, not behind a long-poll; a packet still out can't start anything after it, so order doesn't matter here.
+      // The STOP goes now, not behind a long-poll; a START still out can land after it, which ui/ftc/robocol.js (stopLate) stops again while the link is open.
       async close(){rush();await drained(()=>!closed&&carrying);end();}
     };
   }
@@ -143,7 +149,7 @@ function open(host){
   async function tcp(port){
     if(port!==20886)throw Error('Over Wi-Fi Torque can only reach Torque Debug, on port 20886.');
     const free=await claim(host);
-    const at=`${url}/torque/debug?s=${station(host)}&c=${++conns}`,heard=new Set(),ends=new Set(),stop=new AbortController();
+    const at=`${url}/torque/debug?s=${station(host)}&c=${conns=Math.max(conns+1,Date.now())}`,heard=new Set(),ends=new Set(),stop=new AbortController();
     let out=[],early=[],closed=false,sending=false,fails=0,writing=null;
     const end=()=>{if(closed)return;closed=true;stop.abort();heard.clear();for(const fn of [...ends])fn();ends.clear();rushes.delete(rush);free();};
     // As the page goes: what is waiting leaves at once. A write still out may reach the helper after it, so a STOP among it is sent

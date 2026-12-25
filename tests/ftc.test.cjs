@@ -162,24 +162,25 @@ test('Configure Robot and Self Inspect from the Driver Station: delete a configu
 });
 
 // Drive's screen (ui/ftc/ds.js) on a stand-in page and session. sent: every INIT, START and STOP it asks of the robot.
-async function screen(info={}){
+// real: a stand-in link ({send, onPacket}) that the real Driver Station session runs on instead.
+async function screen(info={},real=null){
   const vm=require('node:vm'),{EventEmitter}=require('node:events'),fs=require('node:fs');
   const els=new Map(),anything=()=>new Proxy(function(){},{get:(o,k)=>k==='then'?undefined:k===Symbol.toPrimitive?()=>'':k===Symbol.iterator?[][Symbol.iterator]:k in o?o[k]:(o[k]=anything()),set:(o,k,v)=>{o[k]=v;return true;},apply:()=>anything(),construct:()=>anything()});
-  const el=s=>{if(!els.has(s))els.set(s,anything());return els.get(s);},events={},keys={},inits=[],sent=[];
+  const el=s=>{if(!els.has(s))els.set(s,anything());return els.get(s);},events={},keys={},inits=[],sent=[],ticks=[];
   class Session extends EventEmitter{constructor(){super();this.state=Object.assign(anything(),{connection:'connected',opModeState:'stopped',pendingAction:null,asked:'',opModes:[{name:'Auto',flavor:'AUTONOMOUS'},{name:'Drive',flavor:'TELEOP'}]});}
     initOpMode(n){inits.push(n);sent.push('INIT '+n);}startOpMode(n){sent.push('START '+n);}stopOpMode(){sent.push('STOP');}restartRobot(){sent.push('RESTART');}shutdown(){}start(){}requestAbout(){}}
-  let session;const window={Robocol:{STOP_OP_MODE:'$Stop$Robot$',DriverStation:class{constructor(){return session=new Session();}}},
-    DeckTorqueOwn:{kind:()=>'',listed:m=>m||[]},DeckDsPages:{init(){},open:()=>false},ftcHost:{info:async()=>({name:'R',host:'192.168.43.1',...info}),send(){},onPacket(){}},
+  let session;const window={Robocol:real?{...R,DriverStation:class extends R.DriverStation{constructor(o){super(o);session=this;}}}:{...R,DriverStation:class{constructor(){return session=new Session();}}},
+    DeckTorqueOwn:{kind:()=>'',listed:m=>m||[]},DeckDsPages:{init(){},open:()=>false},ftcHost:{info:async()=>({name:'R',host:'192.168.43.1',...info}),send(){},onPacket(){},...real},
     addEventListener:(e,fn)=>{events[e]=fn;}};
   const g={window,document:{querySelector:el,createElement:anything,createElementNS:anything,createTextNode:anything,addEventListener:(e,fn)=>{(keys[e]||=[]).push(fn);},documentElement:anything(),body:anything(),fonts:anything(),hasFocus:()=>false,hidden:false},
-    navigator:{getGamepads:()=>[]},localStorage:{getItem:()=>null,setItem(){}},setTimeout,clearTimeout,setInterval:()=>0,clearInterval(){},requestAnimationFrame:()=>0,console};
+    navigator:{getGamepads:()=>[]},localStorage:{getItem:()=>null,setItem(){}},setTimeout,clearTimeout,setInterval:fn=>ticks.push(fn),clearInterval(){},requestAnimationFrame:()=>0,console};
   g.DeckTorqueOwn=window.DeckTorqueOwn;g.addEventListener=window.addEventListener;Object.assign(window,{document:g.document,navigator:g.navigator});
   // Any other browser name the screen reaches for is a stand-in that does nothing.
   vm.runInNewContext(fs.readFileSync(require.resolve('../ui/ftc/ds.js'),'utf8'),new Proxy(g,{get:(o,k)=>k in o?o[k]:k in globalThis?globalThis[k]:(o[k]=anything()),has:()=>true}));await wait(20);
   // What the robot says, and a key press on an element: on, a selector it is inside of. True when the page kept the key to itself.
   const says=state=>{Object.assign(session.state,state);session.emit('state',session.state);};
   const press=(key,{on='',repeat=false}={})=>{let kept=false;for(const fn of keys.keydown)fn({key,code:key===' '?'Space':key,repeat,target:{closest:s=>on&&s.split(',').includes(on)||null},preventDefault:()=>{kept=true;},stopPropagation(){}});return kept;};
-  return {el,events,inits,sent,session,window,says,press};
+  return {el,events,inits,sent,session,window,says,press,ticks};
 }
 
 // An autonomous that ends goes on to its TeleOp only when the student ran it. A stop Torque sent as Drive is left or the page goes
@@ -203,7 +204,7 @@ test('an autonomous Torque stopped as Drive was left does not INIT its TeleOp',a
 });
 
 test('pressing STOP again, or holding Space, never INITs or STARTs; STOP itself is never held back',async()=>{
-  const {el,sent,session,window,says,press}=await screen(),click=()=>el('#main-action').onclick(),now=Date.now;let at=now();Date.now=()=>at;
+  const {el,sent,session,window,says,press}=await screen(),click=()=>el('#main-action').onclick(),clock=performance.now;let at=1e6;performance.now=()=>at;
   try{
     session.emit('op-mode-ended',{name:'Auto',autoTransition:'Drive'});sent.length=0;// Drive is picked
     says({activeOpMode:'Drive',opModeState:'init'});click();assert.deepEqual(sent,['START Drive'],'going from INIT to running is no end');
@@ -233,7 +234,7 @@ test('pressing STOP again, or holding Space, never INITs or STARTs; STOP itself 
     says({activeOpMode:'Drive',opModeState:'running'});link(false);click();at+=5000;link(true);for(let i=0;i<4;i++){at+=600;click();}assert.deepEqual(sent,[]);
     at+=2000;click();assert.deepEqual(sent.splice(0),['INIT Drive']);
     link(false);at+=5000;link(true);click();assert.deepEqual(sent,['INIT Drive'],'nothing was on, nothing waits');
-  }finally{Date.now=now;}
+  }finally{performance.now=clock;}
 });
 
 test('Restart Robot INITs no TeleOp after the autonomous it ended, and a STOP pressed after it still says when it failed',async()=>{
@@ -292,4 +293,117 @@ test('a START not yet acknowledged is not sent again after STOP',()=>{
   const stop=ds.pending.find(c=>c.extra===R.STOP_OP_MODE);ds.receive(R.encodeCommand({timestamp:stop.timestamp,acknowledged:true,name:stop.name}));
   out.length=0;for(let i=0;i<10;i++){mono+=250;ds.flush(mono);}
   assert.ok(!out.some(x=>x.startsWith('CMD_RUN_OP_MODE')||x==='CMD_INIT_OP_MODE Other'),`sent after the acknowledged STOP: ${out}`);
+});
+
+// Over Wi-Fi each request has a connection of its own, so a START held up on the way can reach the robot after the STOP pressed later.
+test('a START or INIT given up or taken back that still reaches the robot late is stopped again, unless it was asked for again since',()=>{
+  const station=()=>{
+    let now=1000,stamp=1n;const sent=[],late=[],ds=new R.DriverStation({send:b=>{const p=R.decode(b);if(p.type===R.Msg.COMMAND&&!p.acknowledged&&/_OP_MODE$/.test(p.name))sent.push(p);},monotonic:()=>now,clock:()=>now});ds.on('late',what=>late.push(what));
+    const meet=()=>ds.receive(R.encodePeerDiscovery({seq:1,peerType:R.PeerType.PEER})),says=(name,extra)=>ds.receive(R.encodeCommand({seq:1,timestamp:stamp++,name,extra})),ack=()=>{for(const c of [...ds.pending])if(!c.acknowledged)ds.receive(R.encodeCommand({...c,acknowledged:true}));};
+    meet();ack();
+    return {ds,late,meet,ack,ran:n=>says('CMD_NOTIFY_RUN_OP_MODE',n),inited:n=>says('CMD_NOTIFY_INIT_OP_MODE',n),
+      // How many new STOPs (each its own timestamp) go out while fn runs.
+      stops:fn=>{sent.length=0;fn();return new Set(sent.filter(p=>p.extra===R.STOP_OP_MODE).map(p=>p.timestamp)).size;},
+      // The robot is there but takes nothing for ms.
+      deaf:ms=>{for(const end=now+ms;now<end;){now+=40;meet();ds.tick();}},pass:ms=>{now+=ms;}};
+  };
+  let s=station();s.inited('A');s.ds.startOpMode('A');s.ds.stopOpMode();
+  assert.equal(s.stops(()=>s.ran('A')),1,'START, STOP, then the START lands');assert.deepEqual(s.late,['START']);
+  s=station();s.ds.initOpMode('A');s.ds.stopOpMode();assert.equal(s.stops(()=>s.inited('A')),1,'INIT too');assert.deepEqual(s.late,['INIT']);
+  // Given up after its 2 s, then started again on purpose: it runs, also when both copies land.
+  s=station();s.inited('A');s.ds.startOpMode('A');s.deaf(2600);assert.equal(s.ds.state.pendingAction,null);
+  s.ds.startOpMode('A');assert.equal(s.stops(()=>{s.ack();s.ran('A');s.pass(300);s.ran('A');}),0,'started again on purpose');assert.equal(s.ds.state.opModeState,'running');
+  // ...and once that one has been stopped, or has ended by itself, the first START still lands late.
+  s.ds.stopOpMode();s.ack();s.inited(R.STOP_OP_MODE);assert.equal(s.stops(()=>s.ran('A')),1,'after the second one was stopped');
+  s=station();s.inited('A');s.ds.startOpMode('A');s.deaf(2600);s.ds.startOpMode('A');s.ack();s.ran('A');s.inited(R.STOP_OP_MODE);assert.equal(s.stops(()=>s.ran('A')),1,'after the second one ended by itself');
+  // A robot that has to INIT the op mode first says so on the way to running it.
+  s=station();s.ds.initOpMode('A');s.deaf(2600);s.ds.startOpMode('A');s.ack();assert.equal(s.stops(()=>{s.inited('A');s.ran('A');}),0,'INIT on the way to a START that was asked for');
+  // STOP pressed, and START again before the robot has answered that STOP: the answer is not the end of the second START.
+  s=station();s.inited('A');s.ds.startOpMode('A');s.deaf(2600);s.ds.stopOpMode();s.ds.startOpMode('A');s.ack();s.inited(R.STOP_OP_MODE);assert.equal(s.stops(()=>s.ran('A')),0,'asked for after the STOP');
+  // INIT pressed again is not START pressed again.
+  for(const next of ['A','B']){s=station();s.inited('A');s.ds.startOpMode('A');s.ds.stopOpMode();s.ack();s.inited(R.STOP_OP_MODE);s.ds.initOpMode(next);s.ack();assert.equal(s.stops(()=>s.inited(next)),0);assert.equal(s.stops(()=>s.ran('A')),1,'only INIT '+next+' was asked');}
+  // Given up as the link dropped; the robot names it when it is back. Named in INIT, where it was, it is left there.
+  s=station();s.inited('A');s.ds.startOpMode('A');s.pass(2100);s.ds.tick();assert.equal(s.ds.connected(),false);s.meet();
+  assert.equal(s.stops(()=>s.inited('A')),0);assert.equal(s.stops(()=>s.ran('A')),1,'after a reconnect');
+  // Nothing given up, or long ago: an op mode the robot names is left alone.
+  s=station();assert.equal(s.stops(()=>s.ran('A')),0);
+  s=station();s.inited('A');s.ds.startOpMode('A');s.ds.stopOpMode();s.ack();s.pass(5100);s.meet();assert.equal(s.stops(()=>s.ran('A')),0);
+});
+
+test('an autonomous that Torque stops because its START came late does not INIT its TeleOp',async()=>{
+  const {el,inits,session}=await screen();session.emit('late','START');session.emit('op-mode-ended',{name:'Auto',autoTransition:'Drive'});
+  assert.deepEqual(inits,[]);assert.match(el('#ds-toast').textContent,/^The robot took START too late, so Torque stopped the op mode\./);
+});
+
+// The robot heard this station all along and still runs the op mode, while the screen says stopped and hides STOP.
+test('an op mode still on after the robot went unheard for two seconds is stopped when it is heard again',async t=>{
+  let deaf=false,hear=()=>{};const sim=new SimController({send:b=>{if(!deaf)setImmediate(()=>hear(b));}}),NAME='Field Centric TeleOp';sim.start();t.after(()=>sim.stop());
+  const {session,window}=await screen({},{send:b=>{const c=Uint8Array.from(b);setImmediate(()=>sim.receive(c));},onPacket:fn=>{hear=fn;}});t.after(()=>session.stop());
+  await until(()=>sim.commands.some(c=>c.name==='CMD_REQUEST_ABOUT_INFO'));
+  sim.setOpMode(NAME,'running');await until(()=>window.deckBusy());
+  deaf=true;await until(()=>!window.deckBusy(),3500);assert.equal(sim.opState,'running');deaf=false;
+  await until(()=>sim.opState==='stopped',1500);
+});
+test('the STOP owed after a lost link goes only when the robot names no op mode, and never for Torque’s own',async()=>{
+  const back=async(on,named,own)=>{const {sent,session,window}=await screen();if(own)window.DeckTorqueOwn.kind=n=>n===on?'debug':'';
+    session.emit('disconnected',on);session.emit('connected');if(named)session.state.activeOpMode=named;await wait(5);const first=sent.splice(0);session.emit('connected');await wait(5);assert.deepEqual(sent,[],'once');return first;};
+  // web/link.js names the running op mode in the same turn as the robot's first answer.
+  assert.deepEqual(await back('Drive','Torque_2026-12-25_Debug'),[]);assert.deepEqual(await back('Torque_2026-12-25_Debug','',true),[]);assert.deepEqual(await back('',''),[]);
+  const {el,sent,session}=await screen();session.state.activeOpMode=R.STOP_OP_MODE;const stop={name:'CMD_INIT_OP_MODE',extra:R.STOP_OP_MODE};session.stopOpMode=()=>{sent.push('STOP');return stop;};
+  session.emit('disconnected','Drive');session.emit('connected');await wait(5);assert.deepEqual(sent,['STOP']);
+  session.emit('command-failed',stop);assert.match(el('#ds-toast').textContent,/^The robot did not confirm STOP\. If it is still moving, switch it off\.$/);
+});
+test('a lost link names what the robot may still run: the op mode on, one asked for, or a STOP it never confirmed',()=>{
+  const lost=act=>{let now=1000,on;const ds=new R.DriverStation({send:()=>{},monotonic:()=>now,clock:()=>now});ds.on('disconnected',x=>{on=x;});ds.receive(R.encodePeerDiscovery({seq:1,peerType:R.PeerType.PEER}));act(ds);now+=2100;ds.tick();assert.equal(ds.connected(),false);return on;};
+  assert.equal(lost(()=>{}),'');assert.equal(lost(ds=>ds.initOpMode('A')),'A');assert.equal(lost(ds=>ds.receive(R.encodeCommand({timestamp:9n,name:'CMD_NOTIFY_RUN_OP_MODE',extra:'A'}))),'A');
+  assert.equal(lost(ds=>{ds.initOpMode('A');ds.stopOpMode();}),R.STOP_OP_MODE);
+});
+
+test('a START pressed just before the robot goes to another Driver Station is not sent when it takes Torque back',()=>{
+  let now=1000,lost=0;const sent=[],ds=new R.DriverStation({send:b=>{const p=R.decode(b);if(p.type===R.Msg.COMMAND&&!p.acknowledged)sent.push(p.name);},monotonic:()=>now,clock:()=>now});ds.on('disconnected',()=>lost++);
+  const meet=o=>ds.receive(R.encodePeerDiscovery({seq:1,peerType:R.PeerType.PEER,...o}));
+  for(const [no,says] of [[{peerType:R.PeerType.REJECTED},'rejected'],[{version:120},'incompatible']]){
+    meet();ds.receive(R.encodeCommand({timestamp:BigInt(now),name:'CMD_NOTIFY_INIT_OP_MODE',extra:'Auto'}));const start=ds.startOpMode('Auto');lost=0;
+    meet(no);assert.deepEqual([ds.state.connection,ds.state.opModeState,start.failed,lost],[says,'stopped',true,1]);
+    now+=1000;sent.length=0;meet();for(let i=0;i<20;i++){now+=40;ds.tick();}assert.ok(sent.length&&!sent.includes('CMD_RUN_OP_MODE'),String(sent));}
+  // One with an SDK too old for Torque is looked for again once it has gone silent, as one another station has.
+  meet({version:120});assert.equal(ds.state.connection,'incompatible');now+=2100;ds.tick();assert.equal(ds.state.connection,'searching');
+});
+
+test('a robot message that comes while Torque asks to remove the Robot Controller app answers the question with Cancel',async()=>{
+  const {el,session,window}=await screen(),asked=[];window.ftcHost.updateRobotController=async o=>{asked.push(o);return {needsReplace:true,to:'12.0',message:'It removes your code.'};};
+  el('#dialog-cancel').hidden=true;el('#system-action').onclick();await wait(20);assert.equal(el('#dialog-ok').textContent,'Remove and update');
+  session.emit('stacktrace','boom');assert.equal(el('#dialog-title').textContent,'Op mode stopped by an error');assert.equal(el('#dialog-ok').textContent,'OK');assert.equal(el('#dialog-cancel').hidden,true);
+  el('#dialog-ok').onclick();await wait(20);assert.equal(asked.length,1,'nothing is removed');
+});
+
+test('an op mode that sets no telemetry format is not drawn in the last one’s',()=>{
+  const ds=new R.DriverStation({send:()=>{}});let stamp=1n;const says=(name,extra)=>ds.receive(R.encodeCommand({timestamp:stamp++,name,extra}));ds.receive(R.encodePeerDiscovery({}));
+  says('CMD_NOTIFY_INIT_OP_MODE','A');says('CMD_SET_TELEM_DISPL_FORMAT','HTML');says('CMD_NOTIFY_RUN_OP_MODE','A');assert.equal(ds.state.telemetry.format,'HTML');
+  says('CMD_NOTIFY_INIT_OP_MODE',R.STOP_OP_MODE);says('CMD_NOTIFY_INIT_OP_MODE','B');assert.equal(ds.state.telemetry.format,'CLASSIC');
+});
+
+test('rumble on one gamepad does not cut the other’s short, and no effect is longer than Chrome takes',async()=>{
+  const {session,window,ticks}=await screen(),played={0:[],1:[]};
+  const pad=i=>({index:i,id:'pad',connected:true,mapping:'standard',axes:[0,0,0,0],buttons:[],vibrationActuator:{playEffect:async(_,e)=>{played[i].push(e.duration);await wait(1);}}});
+  window.navigator.getGamepads=()=>[pad(0),pad(1)];session.setGamepad=()=>{};window.__deckControllerInput={state:()=>({count:2})};
+  const steps=[1,2,3,4,5,6].map(duration=>({large:255,small:255,duration}));
+  for(const fn of ticks)fn();session.emit('rumble',{user:1,steps});session.emit('rumble',{user:2,steps});await wait(60);
+  assert.deepEqual(played,{0:[1,2,3,4,5,6],1:[1,2,3,4,5,6]});
+  played[0].length=0;session.emit('rumble',{user:1,steps:[{large:255,small:255,duration:-1}]});await wait(30);assert.deepEqual(played[0],[5000,5000]);
+});
+
+test('a computer clock set back does not hold INIT, nor the 30 s stop of an autonomous',async()=>{
+  const {el,sent,session,says,ticks}=await screen({select:'Auto'}),real=Date.now,clock=performance.now;let at=1e6;performance.now=()=>at;
+  try{
+    says({});await wait(20);says({activeOpMode:'Auto',opModeState:'running'});await wait(20);
+    Date.now=()=>real()-3600e3;at+=30100;const n=sent.length;for(const fn of ticks)fn();assert.deepEqual(sent.slice(n),['STOP']);
+    Date.now=real;says({activeOpMode:R.STOP_OP_MODE,opModeState:'stopped'});Date.now=()=>real()-3600e3;at+=2100;sent.length=0;el('#main-action').onclick();assert.deepEqual(sent,['INIT Auto']);
+  }finally{Date.now=real;performance.now=clock;}
+});
+
+test('a robot’s long message stays longer than its short one, and its progress box goes with the link',async()=>{
+  const {el,session}=await screen(),shown=async duration=>{session.emit('toast',{message:'Hello',duration});await wait(2300);return !el('#ds-toast').hidden;};
+  assert.deepEqual([await shown(1),await shown(0)],[true,false]);
+  session.emit('progress',{message:'Working',cur:1,max:2});assert.equal(el('#progress').hidden,false);session.emit('disconnected');assert.equal(el('#progress').hidden,true);
 });
