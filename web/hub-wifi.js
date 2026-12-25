@@ -133,12 +133,19 @@ async function putHelper(c,at,status,running,{onStep,backup}){
   onStep?.('helper');
   const put=await putFile(c,{file:FILE,source:wifiSource,versionOf:wifiVersion,running,backup,
     onBuild:()=>onStep?.('build'),onRestart:()=>onStep?.('restart')});
-  at.added=put.did===true||!!put.built;
+  at.added=put.did===true||!!put.built;at.broken=put.did==='broken';
   // That build had the whole of the team's code, and it worked.
   if(at.added)delete at.link;
   if(put.did!==true)return no(put.why,status);
   const up=await watch(c,90,90,s=>s.version>=HUB_WIFI_VERSION);
   if(!up.done)return {...no('no-answer'),last:up.status};
+}
+
+// A helper taken off the hub still answers until the app restarts: without its file, or with one cut short, it would be gone at the next
+// start.
+async function fileGone(c){
+  const f=await c.http('GET','/java/file/get?f=/src/'+FILE,undefined,{timeout:20000});
+  return f.status===404||f.status===200&&wifiVersion(f.text)===Infinity;
 }
 
 // WRITES AND BUILDS ON ROBOT, restarts the Robot Controller app and changes the robot's Wi-Fi.
@@ -160,10 +167,7 @@ export const joinWifi=(c,name,password,{onStep,backup}={})=>settle(async at=>{
       if(await appUp(c)&&await idle(c).then(()=>true,e=>{const why=whyNot(e);if(why==='cable')throw e;return why==='in-use';}))break;
       await sleep(1000);}
   }
-  // A helper taken off the hub still answers until the app restarts: without its file, or with one cut short, it would be gone at the
-  // next start.
-  const onHub=status&&await c.http('GET','/java/file/get?f=/src/'+FILE,undefined,{timeout:20000});
-  const gone=!status||onHub.status===404||onHub.status===200&&wifiVersion(onHub.text)===Infinity;
+  const gone=!status||await fileGone(c);
   if(gone||helper==='outdated'){const bad=await putHelper(c,at,status,gone?0:status.version,{onStep,backup});if(bad)return bad;}
   return landed(await move(c,`do=join&name=${encodeURIComponent(name)}&password=${encodeURIComponent(password)}`,onStep,at),name);
 });
@@ -173,7 +177,12 @@ export const joinWifi=(c,name,password,{onStep,backup}={})=>settle(async at=>{
 export const againWifi=(c,{onStep,backup}={})=>settle(async at=>{
   const {helper,status}=await readWifi(c);
   if(!status?.name)return no(status?'not-saved':'no-answer',status);
-  if(helper==='outdated'){const bad=await putHelper(c,at,status,status.version,{onStep,backup});if(bad)return bad;}
+  if(helper==='outdated'){
+    const bad=await putHelper(c,at,status,await fileGone(c)?0:status.version,{onStep,backup});
+    // From its own Wi-Fi the older helper still answers and can join, so the team's code or a full browser is no reason not to. Unless
+    // the try left something to tell: op modes that may be off, or no helper at the next start.
+    if(bad&&(status.state!=='own'||at.added||at.broken||!['unbuilt','team-fails','theirs','build','backup'].includes(bad.problem)||await fileGone(c)))return bad;
+  }
   return landed(await move(c,'do=again',onStep,at),status.name);
 });
 
@@ -243,9 +252,9 @@ async function driven(c){
     if(e.code!=='USB_RELAY_RESTARTED'||!again)return 'no-answer';
   }
 }
-// The helper doesn't answer at all: the robot's own Wi-Fi back over the cable alone. RESTARTS THE ROBOT CONTROLLER APP, turns Android's
-// Wi-Fi off and rewrites Torque's note, and restarts the hub if that is not enough. Android keeps its networks: only the helper can
-// take one out.
+// The helper doesn't answer at all: the robot's own Wi-Fi back over the cable alone. RESTARTS THE ROBOT CONTROLLER APP and
+// rewrites Torque's note, and restarts the hub if that is not enough. Android's Wi-Fi goes off first where the hub allows it (one with
+// Android 7.1.2 refused, 2026-12-24). Android keeps its networks: only the helper can take one out.
 async function rescue(c,off,onStep,at,status=null){
   at.phase='rescue';
   let why=await driven(c);if(why)return no(why,status);

@@ -90,7 +90,7 @@ import fi.iki.elonen.NanoHTTPD;
  */
 @SuppressWarnings("deprecation")
 public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.UncaughtExceptionHandler {
-    static final int VERSION = 4;
+    static final int VERSION = 5;
     static final String TAG = "TorqueWifi", THREAD = "Torque Wi-Fi";
     // The tests point these elsewhere, or make them short.
     static File file = new File("/sdcard/FIRST/settings/torque/wifi.properties");
@@ -123,8 +123,9 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
     // Tries at a start that never ended (the robot was switched off, or the app stopped, on the way), and the starts in a row at which
     // the saved Wi-Fi refused the robot.
     private int unfinished, refusals;
-    // The address the robot keeps on the Wi-Fi called name.
+    // The address the robot keeps on the Wi-Fi called name. behind: the router it was taken back from, while it is a fixed one (see hold).
     private String steady;
+    private InetAddress behind;
     // net: Android's number for the network the robot is joining or is on. away: seconds in a row with neither network.
     private int net = -1, away, ticks;
     // shut: the driving link is closed and waits for an address. touched: Torque has moved this robot's Wi-Fi since the app started.
@@ -364,7 +365,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
             // The try counts as ended only now: an app that stops while its driving link opens is not tried at every start for ever.
             unfinished = refusals = 0;
             gap = soonMs;
-            steady = address.getHostAddress();
+            if (!keep) steady = address.getHostAddress();
             save();
             step("on");
             end("");
@@ -404,6 +405,7 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         boolean unasked = looking || "start".equals(step);
         step("leave");
         net = -1;
+        behind = null;
         // Nobody asked for a start's own try, or for a later look: a Driver Station that came since the last look at it keeps the robot.
         if (unasked && inUse()) return "in-use";
         boolean off = leave();
@@ -457,7 +459,8 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         // The router is always asked first, so it knows the robot and nothing here outlives a change of router.
         if (password == null && !fix(id, null, 0, null)) note("Android kept the fixed address");
         net = id;
-        String why = arrive(wanted, id);
+        // Android can have joined a saved one by itself by now, at the address it had before: off it first.
+        String why = password == null ? again(wanted, id) : arrive(wanted, id);
         if (why == null && password == null) why = hold(wanted, id);
         if (why != null) return why;
         // Android keeps a new network through a restart of the hub only once it is asked to.
@@ -485,16 +488,17 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
         DhcpInfo d = wifiManager.getDhcpInfo();
         int bits = bits(address);
         // Numbers only: anything else in the file would be looked up as a name.
-        if (old == null || old.equals(now) || !old.matches("\\d{1,3}(\\.\\d{1,3}){3}") || d == null || d.gateway == 0 || bits < 8 || bits > 30) return null;
+        if (old == null || !old.matches("\\d{1,3}(\\.\\d{1,3}){3}")) { steady = now; return null; }
+        if (old.equals(now) || d == null || d.gateway == 0 || bits < 8 || bits > 30) return null;
         InetAddress at, router = address(d.gateway);
         try { at = InetAddress.getByName(old); } catch (UnknownHostException e) { return null; }
         int rest = -1 >>> bits, host = number(at) & rest;
-        if (((number(at) ^ number(address)) & ~rest) != 0 || host == 0 || host == rest || at.equals(router)) { note("its address before is not of this network"); return null; }
+        if (((number(at) ^ number(address)) & ~rest) != 0 || host == 0 || host == rest || at.equals(router)) { note("its address before is not of this network"); steady = now; return null; }
         // The router first: only a robot that hears it could hear another device at that address.
-        if (!answers(router.getHostAddress())) { note("the router does not answer"); return null; }
-        if (answers(old)) { note("another device has its address"); return null; }
+        if (!answers(router.getHostAddress(), false)) { note("the router does not answer"); return null; }
+        if (answers(old, true)) { note("another device has its address"); steady = now; return null; }
         note("takes its address back");
-        if (fix(id, at, bits, d) && again(wanted, id) == null && at.equals(address) && answers(router.getHostAddress())) return null;
+        if (fix(id, at, bits, d) && again(wanted, id) == null && at.equals(address) && answers(router.getHostAddress(), false)) { behind = router; return null; }
         note("its address before does not work here");
         // Not tried again at the next join.
         steady = now;
@@ -737,7 +741,22 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
             if (now() - lostAt > lostMs) { moving = true; end(home() ? "lost" : "stuck"); }
             return;
         }
-        if (lost) { lost = false; note("Wi-Fi back"); }
+        if (lost) {
+            // A fixed address is good only behind the router it was taken back from. On another network of this name nobody would reach
+            // the robot there, so it asks the router there for an address. Not under a Driver Station (over the cable, say): once it is gone.
+            if (behind != null && !answers(behind.getHostAddress(), false)) {
+                if (handler.isPeerConnected()) { lostAt = now(); return; }
+                note("not the router it had");
+                if (!fix(net, null, 0, null)) { moving = true; end(home() ? "lost" : "stuck"); return; }
+                behind = null;
+                wifiManager.disconnect();
+                wifiManager.reconnect();
+                lostAt = now();
+                return;
+            }
+            lost = false;
+            note("Wi-Fi back");
+        }
         // The driving link is bound to the address the robot had, so it opens again on a new one. An address that has not changed is
         // left alone: a moment without Wi-Fi never cuts a Driver Station off.
         if (!at.equals(address)) { note("new address"); address = at; open(5000); }
@@ -774,20 +793,22 @@ public class TorqueWifi extends NetworkConnection implements WebHandler, Thread.
                 String[] c = in.nextLine().trim().split("\\s+");
                 if (c.length > 3 && c[0].startsWith(start) && c[2].startsWith("0x") && (Integer.parseInt(c[2].substring(2), 16) & 2) != 0) all.add(c[0]);
             }
-            return all;
+            return in.ioException() == null ? all : null;
         } catch (IOException | NumberFormatException e) { return null; }
     }
 
-    // Whether a device has this address on the robot's Wi-Fi. A list that can't be read says yes. Asked all the while: just after a join
-    // the hub cannot send yet (seen on a Control Hub, 2026-12-24).
-    private boolean answers(String at) {
-        return until(askMs, () -> { poke(at); List<String> all = heard(at); return all == null || all.contains(at); });
+    // Whether a device has this address on the robot's Wi-Fi. unsure: the answer when the list can't be read, or no question ever left the
+    // hub. Asked all the while: just after a join the hub cannot send yet (seen on a Control Hub, 2026-12-24).
+    private boolean answers(String at, boolean unsure) {
+        final boolean[] sent = {false};
+        if (until(askMs, () -> { sent[0] |= poke(at); List<String> all = heard(at); return all != null && all.contains(at); })) return true;
+        return unsure && (!sent[0] || heard(at) == null);
     }
 
-    // One byte to a port nobody listens on (9, discard), so the system has to find out who has this address.
-    private static void poke(String at) {
-        if (addresses != null) return;
-        try (DatagramSocket s = new DatagramSocket()) { s.send(new DatagramPacket(new byte[1], 1, InetAddress.getByName(at), 9)); } catch (IOException e) { /* the list says */ }
+    // One byte to a port nobody listens on (9, discard), so the system has to find out who has this address. false: it could not be sent.
+    private static boolean poke(String at) {
+        if (addresses != null) return true;
+        try (DatagramSocket s = new DatagramSocket()) { s.send(new DatagramPacket(new byte[1], 1, InetAddress.getByName(at), 9)); return true; } catch (IOException e) { return false; }
     }
 
     // ---- Android's saved networks

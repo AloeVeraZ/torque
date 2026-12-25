@@ -20,7 +20,7 @@ const STEPS={
   ready:()=>'Getting the robot ready.',
   wait:()=>'The robot is not ready yet, so Torque is waiting for it.',
   link:()=>'Putting Torque’s Wi-Fi link on the robot, so Drive works over Wi-Fi.',
-  helper:()=>'Putting Torque’s Wi-Fi helper on the robot. This takes about a minute, the first time only.',
+  helper:()=>'Putting Torque’s Wi-Fi helper on the robot. This takes about a minute.',
   build:()=>'Building it with the robot’s OnBot Java.',
   restart:()=>'Restarting the Robot Controller app.',
   leave:()=>'Leaving the robot’s own Wi-Fi.',
@@ -38,6 +38,8 @@ const TEST={
 };
 // Why a robot stopped short, by the codes of the helper (src/onbot/TorqueWifi.java) and of web/hub-wifi.js. n is the Wi-Fi's name, s the
 // robot's last status, begun whether its Wi-Fi was on the move.
+// A helper from version 4 on looks for the saved Wi-Fi again by itself, and keeps its address.
+const looks=s=>s?.version>=4;
 const PROBLEM={
   'name-empty':()=>'Type the Wi-Fi’s name.',
   'name-long':()=>'A Wi-Fi name is at most 32 characters.',
@@ -61,7 +63,7 @@ const PROBLEM={
   taken:n=>`This Control Hub already holds a Wi-Fi called ${n} that something other than this Robot Controller app saved, and Android will not let Torque change it, so your password could not be put in. Use a Wi-Fi with another name.`,
   kept:()=>'The Control Hub would not let go of the Wi-Fi it had before, so the robot stayed on its own Wi-Fi. Switch the robot off and on, then try again.',
   forgotten:n=>`The Control Hub no longer has ${n}’s password. Type it again and press Connect the robot.`,
-  lost:n=>`${n} was gone for half a minute, so the robot went back to its own Wi-Fi. It looks for ${n} again by itself, or press Join now.`,
+  lost:(n,s)=>`${n} was gone for half a minute, so the robot went back to its own Wi-Fi. It ${looks(s)?`looks for ${n} again by itself`:`tries ${n} again at its next start`}, or press Join now.`,
   error:()=>'Something went wrong on the robot, and it went back to its own Wi-Fi. Try again. If it happens again, send a bug report from the three-dot menu.',
   stuck:()=>'The robot’s own Wi-Fi has not come back yet. The robot keeps trying. Wait a minute. If it stays off, switch the robot off and on.',
   unfinished:n=>`The robot was switched off twice while it was joining ${n}, so it now stays on its own Wi-Fi. Press Join now to try again.`,
@@ -109,7 +111,7 @@ function why(s,followed,typed){
     const text=(code==='in-use'?OP_MODE:problem(code,s.trying||typed||'that Wi-Fi',s)).replace('a Wi-Fi called that Wi-Fi','that Wi-Fi').replace(/^that /,'That ');
     return say(text.includes(', so nothing was changed')?`${text.replace(', so nothing was changed','')} ${ON_ROBOT}`:text);
   }
-  if(code==='in-use')return say(followed?OP_MODE:`Someone was using the robot when it started, so it stayed on its own Wi-Fi. Press Join now to put it on ${n}.`);
+  if(code==='in-use')return say(followed?OP_MODE:`Someone was using the robot, so it stayed on its own Wi-Fi. Press Join now to put it on ${n}.`);
   // Its own Wi-Fi can also be turned on long after a join, so one only read now is not said to have been joining.
   if(code==='hotspot'&&!followed)return say(`Something turned the robot’s own Wi-Fi on, so the robot is on it again. Press Join now to put it on ${n}.`);
   return say(s.gaveUp&&GAVE_UP[code]?.(n)||problem(code,n,s));
@@ -157,7 +159,7 @@ export function setupHubWifi(env){
         <ol id="hub-wifi-steps" aria-live="polite" hidden></ol>
         <div id="hub-wifi-on" hidden>
           <p></p><output class="reading"></output><p></p>
-          <p>The robot keeps this address unless another device takes it. To be sure of it, reserve it for the robot in your router’s settings.</p>
+          <p></p>
           <p id="hub-wifi-ready" role="status">The robot is getting ready.</p><p id="hub-wifi-kept" class="notice warn"></p><p id="hub-wifi-reach" role="status"></p>
           <div class="button-row"><button type="button" id="hub-wifi-drive" class="primary">Drive</button><button type="button" id="hub-wifi-copy" class="secondary">Copy address</button></div>
         </div>
@@ -226,8 +228,10 @@ export function setupHubWifi(env){
     find('cable').lastElementChild.textContent=tested===null?'Sending to the robot and reading back.':tested?'Passed. Torque can send to this robot and read from it.':'Did not pass.';
     steps.hidden=!working;
     if(on){
-      const [said,,reaches]=find('on').children;said.textContent=`The robot is on ${saved}.`;find('on').querySelector('output').textContent=status.address;
+      const [said,,reaches,keeps]=find('on').children;said.textContent=`The robot is on ${saved}.`;find('on').querySelector('output').textContent=status.address;
       reaches.textContent=`Your Driver Hub cannot connect while the robot is on ${saved}: it looks for the robot’s own Wi-Fi. Drive from Torque, or go back to the robot’s own Wi-Fi.`;
+      keeps.textContent=looks(status)?'The robot keeps this address unless another device takes it. To be sure of it, reserve it for the robot in your router’s settings.'
+        :'The address can change when the router restarts. Plug the cable in and open this page to see the new one.';
       find('ready').hidden=status.ready!==false;
       // An older network the hub would not give up (the helper's kept).
       find('kept').hidden=!status.kept;find('kept').textContent=KEPT(status.kept);
@@ -235,7 +239,7 @@ export function setupHubWifi(env){
     find('saved').hidden=!ready||!saved;
     // A robot that gave up joins at no start, so that is not said of it.
     const [joins,event,buttons]=find('saved').children;joins.hidden=!!status?.gaveUp;
-    joins.textContent=`This robot joins ${saved} each time it starts. Its own Wi-Fi shows for a moment while it starts. It goes back to its own Wi-Fi when ${saved} is not there, and looks for ${saved} again every few minutes while nobody is connected to it.`;
+    joins.textContent=`This robot joins ${saved} each time it starts. Its own Wi-Fi shows for a moment while it starts. It goes back to its own Wi-Fi when ${saved} is not there${looks(status)&&status.problem!=='hotspot'?`, and looks for ${saved} again every few minutes while nobody is connected to it`:''}.`;
     event.querySelector('span').textContent=saved;buttons.hidden=!saved;
     const old=status?.version<HUB_WIFI_VERSION;
     find('again').hidden=on&&!old||typing;find('again').textContent=on?'Update Wi-Fi helper':'Join now';find('other').textContent=typing?'Cancel':'Use another Wi-Fi';

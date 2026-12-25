@@ -190,6 +190,19 @@ wifiTest('trying the saved Wi-Fi again puts a newer helper on first, and needs n
   const r=await againWifi(h,{backup:(file,text)=>kept.push(text)});
   assert.equal(r.ok,true);assert.deepEqual(h.posts,['do=again']);assert.equal(h.file(),SOURCE);assert.deepEqual(kept,[old]);
 });
+wifiTest('an older helper that cannot be replaced still joins from the robot’s own Wi-Fi, and says why on the Wi-Fi',async({againWifi})=>{
+  const old=SOURCE.replace(/VERSION = \d+/,'VERSION = 1'),status={name:NAME,version:1},backup=()=>{};
+  for(const [why,o] of [['unbuilt',{unbuilt:true}],['team-fails',{teamFails:true}],['build',{buildOk:[false,true]}]]){
+    const h=hub({file:old,status,moves:[ON],...o});assert.equal((await againWifi(h,{backup})).ok,true,why);assert.deepEqual(h.posts,['do=again'],why);assert.equal(h.file(),old,why);
+    const on=hub({file:old,status:{...status,state:'on',address:'10.0.0.9'},...o});assert.equal((await againWifi(on,{backup})).problem,why);assert.deepEqual(on.posts,[],why);}
+  // What the try left behind is told: a build that failed twice, and a newer copy that never built, taken off.
+  const broken=hub({file:old,status,moves:[ON],buildOk:[false]});assert.equal((await againWifi(broken,{backup})).problem,'team-fails');assert.deepEqual(broken.posts,[]);
+  const off=hub({file:SOURCE,running:true,status,moves:[ON],teamFails:true});assert.equal((await againWifi(off,{backup})).problem,'build');assert.deepEqual(off.posts,[]);assert.equal(off.file(),null);
+  // Never under an op mode.
+  const busy=hub({file:old,status,moves:[ON],opMode:true});assert.equal((await againWifi(busy,{backup})).problem,'op-mode');assert.deepEqual(busy.posts,[]);
+  // Its file is gone from OnBot Java while it still answers: put there anew.
+  const gone=hub({file:null,running:true,status,moves:[ON]});assert.equal((await againWifi(gone,{backup})).ok,true);assert.equal(gone.file(),SOURCE);
+});
 wifiTest('trying the saved Wi-Fi again asks once and installs nothing',async({againWifi})=>{
   const h=hub({file:SOURCE,status:{name:NAME},moves:[ON]});assert.equal((await againWifi(h)).ok,true);assert.deepEqual(h.posts,['do=again']);assert.ok(!wrote(h));
   assert.equal((await againWifi(hub({file:SOURCE,status:{name:NAME},moves:[failed('not-found')]}))).problem,'not-found');

@@ -466,8 +466,60 @@ public class Check {
                 settle();
                 on(HOME, "192.168.1.60");
                 is("nothing was fixed", 0, count("fixed 192.168.1.50"));
+                is("the old address is tried again at a later join", "192.168.1.50", file("address"));
+                break;
+            case "same-address-other-router":
+                hear("192.168.1.1 0x2");
+                joinHome();
+                World.lastOctet = 60;
+                ask("do=again");
+                settle();
+                on(HOME, "192.168.1.50");
+                for (String at : new String[]{"192.168.1.50", "192.168.1.60"}) {
+                    World.gone(HOME);
+                    until("it is lost", () -> get().lastIndexOf("Wi-Fi lost") > get().lastIndexOf("Wi-Fi back"));
+                    if (at.endsWith("60")) hear();
+                    range(HOME, KEY, PSK);
+                    until("it is back at " + at, () -> get().lastIndexOf("Wi-Fi back") > get().lastIndexOf("Wi-Fi lost") && field("address").equals(at));
+                    on(HOME, at);
+                }
+                is("the other router was asked once", 1, count("from the router"));
+                break;
+            case "same-address-other-router-ds":
+                hear("192.168.1.1 0x2");
+                joinHome();
+                World.lastOctet = 60;
+                ask("do=again");
+                settle();
+                World.gone(HOME);
+                until("it is lost", () -> get().contains("Wi-Fi lost"));
+                hear();
+                // Connected over the cable: its address is there whatever the Wi-Fi does.
+                World.cable = World.peer = true;
+                range(HOME, KEY, PSK);
+                until("Android is on it again", () -> World.addresses.contains(address("192.168.1.50")));
+                sleep(2500);
+                is("nothing moves under a Driver Station", 0, count("from the router"));
+                is("it is still connected", "true", field("peer"));
+                World.cable = World.peer = false;
+                until("then the other router is asked", () -> "192.168.1.60".equals(field("address")));
+                on(HOME, "192.168.1.60");
+                break;
+            case "same-address-joined-early":
+                hear("192.168.1.1 0x2");
+                joinHome();
+                World.lastOctet = 60;
+                ask("do=again");
+                settle();
+                on(HOME, "192.168.1.50");
+                hear("192.168.1.1 0x2", "192.168.1.50 0x2");
+                World.eager = true;
+                boot();
+                until("it joins", () -> field("state").equals("on"));
+                on(HOME, "192.168.1.60");
                 break;
             case "same-address-other-network":
+                hear("192.168.1.1 0x2");
                 savedHome();
                 before("name", HOME, "address", "10.0.0.7");
                 attach();
@@ -574,6 +626,7 @@ public class Check {
                 savedHome();
                 before("name", HOME, "gaveUp", "password", "unfinished", "0");
                 attach();
+                until("the start's own wifi off", () -> count("wifi off") == 1);
                 quiet("a robot that gave up does not look", 2500);
                 own("password");
                 break;

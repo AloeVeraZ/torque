@@ -171,7 +171,7 @@ function hub(){
     assert.equal(await page.inputValue('#hub-wifi-password'),'','the field is cleared as it is read');
     await sees('#hub-wifi-steps');await page.waitForFunction(()=>window.stepsSeen.some(s=>s.startsWith('Joining')));await shot('steps');
     await says(`${NAME} refused this password. Check it and try again. Another Wi-Fi with the same name and a different password gives the same result. The robot is back on its own Wi-Fi.`);
-    assert.deepEqual(await page.evaluate(()=>window.stepsSeen),['Getting the robot ready.','Putting Torque’s Wi-Fi helper on the robot. This takes about a minute, the first time only.','Building it with the robot’s OnBot Java.',
+    assert.deepEqual(await page.evaluate(()=>window.stepsSeen),['Getting the robot ready.','Putting Torque’s Wi-Fi helper on the robot. This takes about a minute.','Building it with the robot’s OnBot Java.',
       'Restarting the Robot Controller app.','Leaving the robot’s own Wi-Fi.',`Joining ${NAME}.`,'Going back to the robot’s own Wi-Fi.']);
     assert.ok(await red());assert.equal(await page.inputValue('#hub-wifi-password'),'');assert.equal(await page.inputValue('#hub-wifi-name'),NAME);
     assert.ok(await offered(),'the helper is on the hub now');await shot('wrong-password');
@@ -235,7 +235,7 @@ function hub(){
 
     // A reload comes back to this section, with what to do before an event, and what another Wi-Fi would replace.
     h.set({kept:null});await page.reload();await page.click('#web-continue-work');await page.locator('[data-settings-section=robot-wifi][aria-pressed=true]').waitFor();
-    await until('saved',`This robot joins ${NAME} each time it starts.`);await until('saved','Before you leave for an event, press Go back');await until('on','10.0.0.10');await hidden('#hub-wifi-kept');await shot('saved-on');
+    await until('saved',`This robot joins ${NAME} each time it starts.`);await until('saved','every few minutes while nobody is connected to it');await until('saved','Before you leave for an event, press Go back');await until('on','10.0.0.10');await hidden('#hub-wifi-kept');await shot('saved-on');
     await click('#hub-wifi-other');await until('forgets',`makes the robot forget ${NAME} first`);await shot('another');
 
     // At a later start its Wi-Fi was gone: why, and the way to try again. Then one that turned it away twice, which asks for the password.
@@ -258,7 +258,7 @@ function hub(){
 
     // An older helper on a robot that is on its Wi-Fi: replaced on a press, with no password asked for.
     await hidden('#hub-wifi-again');const now=h.file;h.file=HELPER.replace(/VERSION = \d+/,'VERSION = 3');
-    await read({state:'on',step:'on',hotspot:false,address:'10.0.0.10',version:3});await sees('#hub-wifi-again');assert.equal(await page.innerText('#hub-wifi-again'),'Update Wi-Fi helper');await shot('saved-old-helper');
+    await read({state:'on',step:'on',hotspot:false,address:'10.0.0.10',version:3});await sees('#hub-wifi-again');assert.equal(await page.innerText('#hub-wifi-again'),'Update Wi-Fi helper');await until('on','The address can change when the router restarts.');assert.doesNotMatch(await page.innerText('#hub-wifi-saved'),/every few minutes/);await shot('saved-old-helper');
     h.moves.push(on('10.0.0.10'));await click('#hub-wifi-again');await until('reach','This computer reaches the robot');assert.equal(h.posts.at(-1),'do=again');assert.equal(h.file,now);await hidden('#hub-wifi-again');
 
     // The way back. An app the helper does not know, a network Android keeps, then done.

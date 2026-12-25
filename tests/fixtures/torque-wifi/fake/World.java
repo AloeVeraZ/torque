@@ -79,7 +79,8 @@ public class World {
         public Net(String name, String key, String flags, int level) { this.name = name; this.key = key; this.flags = flags; this.level = level; }
     }
 
-    public static volatile boolean fixedNever;
+    // eager: Android is on a stored network by itself the moment client Wi-Fi is on. cable: the Driver Station is connected over it.
+    public static volatile boolean fixedNever, eager, cable;
     static final long DELAY = 30, SCAN = 20000;
     static final String OWN = "192.168.43.1", LOOPBACK = "127.0.0.1";
     // wanted: what Android remembers of client Wi-Fi. comesBack: the hotspot was asked for while client Wi-Fi was on.
@@ -89,6 +90,8 @@ public class World {
     static boolean reporting;
     static SupplicantState state = SupplicantState.DISCONNECTED;
     static WifiInfo previous;
+    // The fixed address the hub took when it joined, or null (Q).
+    static android.net.StaticIpConfiguration taken;
     static final List<Net> range = new ArrayList<>();
     static final List<WifiConfiguration> stored = new ArrayList<>(), persisted = new ArrayList<>();
     static final Set<Integer> others = new HashSet<>();
@@ -182,8 +185,9 @@ public class World {
         if (stoppedAt >= 0 && now() >= stoppedAt) { stoppedAt = -1; wifi = WifiManager.WIFI_STATE_ENABLING; wifiAt = now() + DELAY; }
         if (wifi == WifiManager.WIFI_STATE_ENABLING && now() >= wifiAt && !holdWifi) {
             wifi = WifiManager.WIFI_STATE_ENABLED;
-            if (joinsByItself) for (WifiConfiguration c : stored) if (selected < 0 && inRange(c) != null) { selected = c.networkId; reconnected = true; }
+            if (joinsByItself || eager) for (WifiConfiguration c : stored) if (selected < 0 && inRange(c) != null) { selected = c.networkId; reconnected = true; }
             joinsByItself = false;
+            if (eager && selected >= 0) { state = SupplicantState.COMPLETED; joinedOnce = true; taken = config(selected).fixed; ip = given(); }
         }
     }
 
@@ -337,7 +341,7 @@ public class World {
     public static volatile boolean restartOnceLooked;
     public static synchronized boolean peer() {
         if (restartOnceLooked && Thread.currentThread().getName().startsWith("Torque Wi-Fi")) { restartOnceLooked = false; robot = com.qualcomm.robotcore.robot.RobotState.INIT; }
-        if (!peer || link == null || addressesNow().contains(address(link))) silentAt = -1;
+        if (!peer || cable || link == null || addressesNow().contains(address(link))) silentAt = -1;
         else if (silentAt < 0) silentAt = now();
         else if (now() - silentAt >= 2000) { peer = false; stopOpMode(); }
         return peer;
@@ -433,7 +437,8 @@ public class World {
         did("enable");
         if (!on() || config(id) == null) return false;
         if (!only) return true;
-        if (selected != id) leave(); else unlink();
+        // The supplicant leaves a network it is on already as it is.
+        if (selected != id) leave(); else if (state != SupplicantState.COMPLETED) unlink();
         selected = id;
         return true;
     }
@@ -496,8 +501,10 @@ public class World {
                 break;
             default: state = SupplicantState.COMPLETED;
         }
-        if (state == SupplicantState.COMPLETED) { joinedOnce = true; ipIn = 3; }
+        if (state == SupplicantState.COMPLETED) { joinedOnce = true; ipIn = 3; taken = c.fixed; }
     }
+
+    static int given() { return taken != null ? number(taken.ipAddress.getAddress().getHostAddress()) : 192 | 168 << 8 | 1 << 16 | lastOctet << 24; }
 
     public static synchronized WifiInfo info() {
         tick();
@@ -508,12 +515,12 @@ public class World {
             if (lost) {
                 if (now() >= scanAt) {
                     // The whole walk at once: the helper looks once a second by now, and a real one is over between two looks.
-                    if (n != null) { lost = false; state = SupplicantState.COMPLETED; ipIn = 1; } else scanAt = now() + SCAN;
+                    if (n != null) { lost = false; state = SupplicantState.COMPLETED; ipIn = 1; taken = c.fixed; } else scanAt = now() + SCAN;
                 }
             } else if (n == null) { state = SupplicantState.SCANNING; ip = 0; }
             else if (renewing) renewing = false;
             else if (state != SupplicantState.COMPLETED && state != holdAt) step(c, n);
-            if (state == SupplicantState.COMPLETED && !noAddress && !(fixedNever && c.fixed != null) && (ipIn == 0 || --ipIn == 0)) ip = c.fixed != null ? number(c.fixed.ipAddress.getAddress().getHostAddress()) : 192 | 168 << 8 | 1 << 16 | lastOctet << 24;
+            if (state == SupplicantState.COMPLETED && !noAddress && !(fixedNever && taken != null) && (ipIn == 0 || --ipIn == 0)) ip = given();
             if (state == hotspotWhen) { hotspotWhen = null; turnOnHotspot(); }
         }
         boolean known = state.ordinal() >= SupplicantState.ASSOCIATING.ordinal() && state.ordinal() <= SupplicantState.COMPLETED.ordinal();
