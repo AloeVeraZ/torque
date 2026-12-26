@@ -45,7 +45,8 @@ window.DeckSim3D={create(host,options){
   function line(points,material,z){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map(p=>v3(p,z))),material);if(material.isLineDashedMaterial)l.computeLineDistances();return l;}
   // The Simulation theme round the field (ui/sim-scenes.js). It moves only while it can be seen, and Reduce motion holds it still.
   const Scenes=window.DeckSimScenes;let scenery=null,sceneId='',sceneTime=0;
-  function dress(){const id=Scenes?.get()||'plain';if(id===sceneId)return;sceneId=id;if(scenery){scene.remove(scenery.group);clear(scenery.group);}scenery=id==='plain'?null:Scenes.build(id,THREE,L);host.dataset.scene=id;if(scenery)scene.add(scenery.group);schedule();}
+  function dress(){const id=Scenes?.get()||'plain';if(id===sceneId)return;sceneId=id;if(scenery){scene.remove(scenery.group);clear(scenery.group);}scenery=null;try{if(id!=='plain')scenery=Scenes.build(id,THREE,L);}catch(e){console.error('The '+id+' theme could not be drawn:',e);}// The field matters more than what stands round it.
+    host.dataset.scene=id;if(scenery)scene.add(scenery.group);schedule();}
   scene.onBeforeRender=(r,s,cam)=>{if(!scenery||cam===top&&!video)return;scenery.tick(sceneTime);if(cam===camera)scenery.look(cam);};
   const breeze=video||!Scenes?0:setInterval(()=>{if(scenery&&!topView&&!document.hidden&&box.clientWidth&&!window.DeckMotion?.reduced()){sceneTime+=.05;schedule();}},50);
   const dressed=()=>{if(info)dress();};if(Scenes)window.addEventListener(Scenes.KEY,dressed);

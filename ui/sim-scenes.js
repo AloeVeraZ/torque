@@ -41,11 +41,12 @@ window.DeckSimScenes=(()=>{
     // Spots round the field, clear of the walls, the alliance areas and whatever else is named.
     function spots(count,r0,r1,gap,keep=()=>true){const out=[];for(let i=0;i<count*12&&out.length<count;i++){const a=rnd(0,TAU),r=rnd(r0,r1),x=C+Math.cos(a)*r,y=C+Math.sin(a)*r;
       if(x>-75&&x<219&&y>-25&&y<172||!keep(x,y)||out.some(s=>Math.hypot(s[0]-x,s[1]-y)<gap))continue;out.push([x,y]);}return out;}
-    // Specks that fall or drift, always outside the field so they never hide a robot.
+    // Specks that fall or drift, outside the field and kept by side, so those near the camera step aside with the rest.
     function specks(count,colour,size,move,o={}){const at=[];while(at.length<count*3){const x=rnd(-330,474),y=rnd(-330,474);if(x>-15&&x<159&&y>-15&&y<159)continue;at.push(x,y,rnd(0,o.top||220));}
-      const g=new THREE.BufferGeometry(),home=Float32Array.from(at),p=new THREE.BufferAttribute(Float32Array.from(at),3);g.setAttribute('position',p);
-      const m=new THREE.Points(g,new THREE.PointsMaterial({color:colour,size,transparent:true,opacity:o.opacity??.9,depthWrite:false,toneMapped:false}));m.frustumCulled=false;group.add(m);
-      movers.push(t=>{for(let i=0;i<count;i++)move(p.array,i*3,home,t,i);p.needsUpdate=true;});}
+      const material=new THREE.PointsMaterial({color:colour,size,transparent:true,opacity:.9,depthWrite:false,toneMapped:false});
+      sectors.forEach((side,k)=>{const own=[];for(let i=0;i<at.length;i+=3)if(sectorOf(at[i],at[i+1])===k)own.push(at[i],at[i+1],at[i+2]);
+        const g=new THREE.BufferGeometry(),home=Float32Array.from(own),p=new THREE.BufferAttribute(Float32Array.from(own),3);g.setAttribute('position',p);
+        const m=new THREE.Points(g,material);m.frustumCulled=false;side.add(m);movers.push(t=>{for(let i=0;i<own.length/3;i++)move(p.array,i*3,home,t,i);p.needsUpdate=true;});});}
     const pine=(x,y,h,green,snow)=>{const r=h*.3;rod(h*.045,h*.035,h*.2,'#6a4a2f',x,y);for(let i=0;i<4;i++){const k=1-i*.21,z=h*(.13+i*.2);cone(r*k,h*.34,green,x,y,z,{n:9,rz:i});if(snow)cone(r*k*.62,h*.17,'#eef5fb',x,y,z+h*.175,{n:9,rz:i});}};
     const fire=(x,y,z,s)=>{const parts=[['#ff7a1f',7,20],['#ffb13d',5,15],['#fff0a0',2.6,9]].map(([c,r,h])=>{const f=solo(up(new THREE.ConeGeometry(r*s,h*s,7)).translate(0,0,h*s/2),c,{toneMapped:false,in:sectors[sectorOf(x,y)]});f.position.set(x,y,z);return f;});
       movers.push(t=>parts.forEach((f,i)=>{f.scale.set(1+.1*Math.sin(t*9+i),1+.1*Math.cos(t*8+i),1+.22*Math.sin(t*11+i*2));f.rotation.z=t*(1+i);}));};
@@ -73,10 +74,14 @@ window.DeckSimScenes=(()=>{
         movers.push(t=>{const y=262+7*Math.sin(t*.7);sea.position.set(C,y+575+46,-1.5);shallow.position.set(C,y+23,-1.45);foam.position.set(C,y,-1.4);foam.material.opacity=.65+.25*Math.sin(t*.7+1);});
         const sun=solo(new THREE.SphereGeometry(70,20,14),'#fff0a8',{toneMapped:false});sun.position.set(520,1120,430);
         const palm=(x,y,h,lean)=>{let px=x,pz=0;for(let i=0;i<8;i++){const k=i/8;rod(5-k*2,4.4-k*2,h/8+1.5,i%2?'#9a6f45':'#8a6038',px,y,pz,{ry:lean*k});px+=Math.sin(lean*k)*h/8;pz+=Math.cos(lean*k)*h/8;}
-          for(let i=0;i<9;i++){const a=i/9*TAU+x,c=pick(['#2f9a55','#38a862','#268648']);for(let k=0;k<4;k++){const r=7+k*11;box(13,8-k*1.6,1.2,c,px+Math.cos(a)*r,y+Math.sin(a)*r,pz+3-k*k*2.6,{rz:a,ry:0,sector:sectorOf(x,y)});}}for(let i=0;i<3;i++)ball(3,'#6b4527',px+Math.cos(i*2.1)*4.5,y+Math.sin(i*2.1)*4.5,pz-2);};
+          for(let i=0;i<9;i++){const a=i/9*TAU+x,c=pick(['#2f9a55','#38a862','#268648']);for(let k=0;k<4;k++){const R=[0,14,28,40,48],Z=[2,8,6,-3,-16],dr=R[k+1]-R[k],dz=Z[k+1]-Z[k],r=(R[k]+R[k+1])/2;put(new THREE.BoxGeometry(Math.hypot(dr,dz)+1.5,[7,11,9,5][k],1).rotateY(-Math.atan2(dz,dr)),c,px+Math.cos(a)*r,y+Math.sin(a)*r,pz+(Z[k]+Z[k+1])/2,{rz:a,sector:sectorOf(x,y)});}}for(let i=0;i<3;i++)ball(3,'#6b4527',px+Math.cos(i*2.1)*4.5,y+Math.sin(i*2.1)*4.5,pz-2);};
         for(const [x,y,h,l] of [[-34,206,112,.45],[-78,186,88,-.4],[176,214,120,-.35],[236,190,92,.5],[-140,120,104,.4],[-160,30,90,-.4],[292,96,108,-.45],[300,10,92,.4],[-90,-90,100,.4],[240,-100,104,-.4]])palm(x,y,h,l);
         const shade=(x,y,a,b)=>{rod(1,1,58,'#f3f3ee',x,y);for(let i=0;i<10;i++)put(new THREE.ConeGeometry(34,15,2,1,false,i/10*TAU,TAU/10).rotateX(Math.PI/2).translate(0,0,7),i%2?a:b,x,y,50);box(26,58,1.2,b,x+26,y,-1);for(let i=0;i<4;i++)box(26.2,5,1.4,a,x+26,y-22+i*14,-1);};
         shade(34,204,'#e8484f','#fff6e6');shade(108,212,'#2f7fd0','#fff6e6');shade(-120,74,'#f2a72e','#fff6e6');
+        // Up the beach: dunes with grass, a lifeguard's tower and a volleyball net.
+        for(const [x,y,w] of [[-120,-330,190],[90,-390,250],[290,-320,180],[-330,-180,170],[470,-190,170]]){put(new THREE.SphereGeometry(1,16,8),'#e2c587',x,y,-6,{s:[w*.75,w*.42,w*.24]});for(let i=0;i<14;i++)cone(1.6,rnd(12,22),pick(['#7fa35a','#94b368']),x+rnd(-w*.4,w*.4),y+rnd(-14,14),w*.2,{n:4});}
+        for(const [a,b] of [[-15,-15],[15,-15],[-15,15],[15,15]])rod(2,2,46,'#f3f3ee',176+a,-150+b);box(42,42,3,'#f3f3ee',176,-150,46);box(32,30,28,'#e8484f',176,-154,49);box(18,1.4,14,'#bfe6f5',176,-138.4,56);cone(29,14,'#fff6e6',176,-154,77,{n:4,rz:Math.PI/4});
+        for(const x of [-34,86])rod(1.6,1.6,62,'#8a6038',x,-140);for(let i=0;i<5;i++)box(120,.6,1,'#ffffff',26,-140,36+i*5.6);ball(5.5,'#ffd34d',52,-112,3.5,{d:2});palm(240,-190,110,-.35);palm(-96,-200,104,.35);
         ball(8,'#ff5d5d',76,190,7,{d:2});box(3,16.4,16.4,'#ffffff',76,190,-1.2);
         const cx=148,cy=190;for(const [x,y] of [[-14,-10],[14,-10],[-14,10],[14,10]]){rod(6,5,17,'#d9b877',cx+x,cy+y);cone(6.4,8,'#cda963',cx+x,cy+y,17);}box(28,20,11,'#dfc083',cx,cy);rod(7,6,24,'#d9b877',cx,cy);cone(7.4,10,'#cda963',cx,cy,24);
         for(const [x,c] of [[206,'#ff7f50'],[220,'#33b8a5']])put(new THREE.SphereGeometry(1,12,8),c,x,196,30,{s:[7,2,34],ry:.12});
@@ -111,10 +116,15 @@ window.DeckSimScenes=(()=>{
         for(const [dx,c] of [[-44,'#c8323a'],[-30,'#e8d9b0'],[34,'#2f7a52']])rod(4,3,13,c,C+dx,Y1-22,65,F);box(36,2,26,'#c79a4c',C,Y1-32,76,F);box(31,2.4,21,'#3b6f8f',C,Y1-32.4,78.5,F);
         // Windows onto a snowy night, on three walls.
         const pane=(x,y,turn,sector)=>{const o={rz:turn,sector},a=turn?2:0,b=turn?0:-2,s=turn?Math.sign(C-x):0;box(58,5,60,'#5a3a20',x,y,48,o);box(50,1,52,'#27406e',x+s*2.8,y+(turn?0:-2.8),52,{...o,glow:true});box(50,1.2,10,'#c9d8ea',x+s*2.9,y+(turn?0:-2.9),52,{...o,glow:true});box(2.4,1.4,52,'#5a3a20',x+s*3.2,y+(turn?0:-3.2),52,o);box(50,1.4,2.4,'#5a3a20',x+s*3.2,y+(turn?0:-3.2),77,o);};
-        for(const x of [-70,-140,214,284])pane(x,Y1-2,0,N);for(const y of [-60,60,180]){pane(X0+2,y,Math.PI/2,W);pane(X1-2,y,Math.PI/2,E);}
+        for(const x of [-70,-140,214,284])pane(x,Y1-2,0,N);for(const x of [-110,-30,180,260]){const y=Y0+2;box(58,5,60,'#5a3a20',x,y,48,{sector:S});box(50,1,52,'#27406e',x,y+2.8,52,{glow:true,sector:S});box(50,1.2,10,'#c9d8ea',x,y+2.9,52,{glow:true,sector:S});box(2.4,1.4,52,'#5a3a20',x,y+3.2,52,{sector:S});box(50,1.4,2.4,'#5a3a20',x,y+3.2,77,{sector:S});}
+        // By the door: coats, skis and a table laid for a game of checkers.
+        box(56,6,100,'#4c2e19',C,Y0+2,-2,{sector:S});box(46,3,90,'#7a4a28',C,Y0+5,0,{sector:S});ball(2,'#e0b84f',C+17,Y0+8,44,{sector:S});box(66,34,.6,'#7c2f2f',C,Y0+30,-2,{sector:S});
+        box(38,2,4,'#5a3820',C+58,Y0+3,70,{sector:S});for(const [d,c] of [[-12,'#c8323a'],[0,'#2f6f9a'],[12,'#d8a83f']])box(10,5,32,c,C+58+d,Y0+6,38,{sector:S});for(const d of [-46,-39])box(3.6,1.6,84,'#e8484f',C+d,Y0+6,-2,{sector:S,rx:-.05});
+        box(54,54,3,'#7a4a28',-60,-110,25);rod(4,4,27,'#5a3820',-60,-110,-2);for(let i=0;i<64;i++)box(4,4,.4,(i+(i>>3))%2?'#2c1b12':'#e8d9b0',-74+(i%8)*4,-124+(i>>3)*4,28);for(const [x,y] of [[-104,-110],[-16,-110]]){box(24,24,3,'#8a5630',x,y,14);for(const [a,b] of [[-9,-9],[9,-9],[-9,9],[9,9]])box(2.6,2.6,16,'#5a3820',x+a,y+b,-2);box(3,24,30,'#8a5630',x+(x<-60?-11:11),y,16);}
+        for(const y of [-60,60,180]){pane(X0+2,y,Math.PI/2,W);pane(X1-2,y,Math.PI/2,E);}
         // Sofa, armchair, rug, coffee table, lamp, bookshelf and a wood pile.
         const seat=(x,y,w,c,d,turn)=>{const g=(bw,bd,bh,cc,dx,dy,z)=>box(bw,bd,bh,cc,x+dx*Math.cos(turn)-dy*Math.sin(turn),y+dx*Math.sin(turn)+dy*Math.cos(turn),z,{rz:turn});g(w,36,17,c,0,0,0);g(w,10,34,d,0,14,0);for(const s of [-1,1])g(9,36,24,d,s*(w/2-4),0,0);const n=Math.max(1,Math.round(w/30));for(let i=0;i<n;i++)g((w-20)/n-1.5,24,5,d,(i-(n-1)/2)*(w-20)/n,-4,17);};
-        seat(-52,216,94,'#a5443a','#8f372f',.5);seat(196,216,46,'#3f7a5c','#33674c',-.55);seat(-138,60,88,'#4a6f94','#3d5e80',Math.PI/2);
+        rod(30,30,.4,'#2f5f4a',214,-104,-2,{n:24});seat(214,-104,48,'#c98a3a','#b0762d',Math.PI-.4);seat(-52,216,94,'#a5443a','#8f372f',.5);seat(196,216,46,'#3f7a5c','#33674c',-.55);seat(-138,60,88,'#4a6f94','#3d5e80',Math.PI/2);
         for(const [r,c] of [[46,'#7c2f2f'],[39,'#d9b98a'],[33,'#7c2f2f'],[19,'#d9b98a']])rod(r,r,.3,c,C,214,-2+(46-r)*.012,{n:28,sector:N});
         box(44,22,3,'#6b4426',C,206,14);for(const [a,b] of [[-18,-8],[18,-8],[-18,8],[18,8]])box(3,3,14,'#5a3820',C+a,206+b);rod(3,3,6,'#f2efe6',C-8,204,17);rod(3,3,6,'#c8323a',C+9,208,17);
         for(const [x,y] of [[-128,236],[262,236]]){rod(8,8,2,'#3a2a1c',x,y);rod(1.2,1.2,58,'#3a2a1c',x,y);rod(15,9,18,'#ffdf9c',x,y,56,{n:14,glow:true});}
@@ -126,17 +136,24 @@ window.DeckSimScenes=(()=>{
         const at=[],a=[];for(let i=0;i<1500;i++){const u=rnd(-1,1),f=rnd(0,TAU),r=Math.sqrt(1-u*u),R=SKY-30,b=rnd(.35,1);at.push(C+r*Math.cos(f)*R,C+r*Math.sin(f)*R,u*R);a.push(b,b,Math.min(1,b*1.15));}
         const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(at,3));g.setAttribute('color',new THREE.Float32BufferAttribute(a,3));const stars=new THREE.Points(g,new THREE.PointsMaterial({size:2.4,sizeAttenuation:false,vertexColors:true,toneMapped:false,depthWrite:false}));stars.renderOrder=-8;stars.frustumCulled=false;group.add(stars);
         // The deck the field stands on, with lamps round its edge.
-        const F={sector:'f'};for(let i=0;i<6;i++)for(let r=0;r<4;r++)put(new THREE.RingGeometry(r*78,r*78+76.5,3,1,i/6*TAU+.006,TAU/6-.012),(i+r)%2?'#4d586c':'#465063',C,C,-2,F);put(new THREE.CylinderGeometry(314,250,26,48,1,true).rotateX(Math.PI/2),'#333c4e',C,C,-15,F);
+        const F={sector:'f'};for(let i=0;i<6;i++)for(let r=0;r<4;r++)put(new THREE.RingGeometry(r*78,r*78+76.5,3,1,i/6*TAU+.006,TAU/6-.012),(i+r)%2?'#4d586c':'#465063',C,C,-2,F);put(new THREE.CircleGeometry(313,48),'#1c2334',C,C,-2.6,F);put(new THREE.CylinderGeometry(314,250,26,48,1,true).rotateX(Math.PI/2),'#333c4e',C,C,-15,F);
         const rim=solo(new THREE.TorusGeometry(313,2.4,6,72),'#59e0ff',{toneMapped:false});rim.position.set(C,C,-1);const base=new THREE.Color('#59e0ff');movers.push(t=>rim.material.color.copy(base).multiplyScalar(.75+.25*Math.sin(t*1.6)));
+        // Landing lights that run round the deck.
+        for(let k=0;k<3;k++){const own=[];for(let i=k;i<36;i+=3)own.push(new THREE.CircleGeometry(3.2,12).translate(C+168*Math.cos(i/36*TAU),C+168*Math.sin(i/36*TAU),-1.8));const m=solo(L.mergeGeometries(own),'#59e0ff',{toneMapped:false});movers.push(t=>m.material.color.copy(base).multiplyScalar(.3+.7*Math.max(0,Math.sin(t*2.4-k*TAU/3))));}
         for(let i=0;i<24;i++){const f=i/24*TAU,x=C+300*Math.cos(f),y=C+300*Math.sin(f);rod(2,1.4,16,'#8a95a8',x,y);ball(3,i%2?'#59e0ff':'#ff8bd0',x,y,18,{glow:true});}
         // A planet with land and cloud, a moon and a ringed giant.
-        const planet=(r,c,x,y,z,paint)=>{const s=new THREE.IcosahedronGeometry(r,5),p=s.attributes.position,k=new Float32Array(p.count*3),v=new THREE.Vector3(),col=new THREE.Color();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).normalize();col.set(paint?paint(v):c);k.set([col.r,col.g,col.b],i*3);}s.setAttribute('color',new THREE.BufferAttribute(k,3));const m=new THREE.Mesh(s,new THREE.MeshLambertMaterial({vertexColors:true}));m.position.set(x,y,z);group.add(m);return m;};
-        const earth=planet(210,'',-190,880,-150,v=>{const n=Math.sin(v.x*5+1)*Math.sin(v.y*4+2)+Math.sin(v.z*6+v.x*3)*.6;return Math.abs(v.z)>.86?'#f2f8ff':n>.45?'#4b9a55':Math.sin(v.x*9+v.z*14+Math.sin(v.y*7))>.72?'#e8f2fb':'#2566c4';});
+        const planet=(r,c,x,y,z,paint)=>{const s=new THREE.IcosahedronGeometry(r,24),p=s.attributes.position,k=new Float32Array(p.count*3),v=new THREE.Vector3(),col=new THREE.Color();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).normalize();col.set(paint?paint(v):c);k.set([col.r,col.g,col.b],i*3);}s.setAttribute('color',new THREE.BufferAttribute(k,3));const m=new THREE.Mesh(s,new THREE.MeshLambertMaterial({vertexColors:true}));m.position.set(x,y,z);group.add(m);return m;};
+        const earth=planet(210,'',-190,880,-150,v=>{const n=Math.sin(v.x*5+1)*Math.sin(v.y*4+2)+Math.sin(v.z*6+v.x*3)*.6;return Math.abs(v.z)>.9?'#f2f8ff':Math.sin(v.x*7+v.z*16+Math.sin(v.y*9)*1.6)>.86?'#e8f2fb':n>.45?(n>.9?'#8d9a55':'#4b9a55'):'#2566c4';});
         const giant=planet(120,'',620,820,60,v=>['#d9a066','#e8bd86','#c98a55','#f0d2a4'][Math.floor((v.z+1)*7)%4]);const ring=new THREE.Mesh(new THREE.RingGeometry(155,235,64),new THREE.MeshBasicMaterial({color:'#e6cfa8',transparent:true,opacity:.6,side:THREE.DoubleSide,depthWrite:false}));ring.rotation.x=.5;ring.position.copy(giant.position);group.add(ring);
         planet(46,'#a9adb5',330,700,250);movers.push(t=>{earth.rotation.z=t*.02;giant.rotation.z=t*.03;});
         // A rocket ready to go, a rover and crates.
         const x=6,y=228;rod(15,15,70,'#eef1f5',x,y,16,{n:18});cone(15,30,'#d8433b',x,y,86,{n:18});rod(15.3,15.3,6,'#d8433b',x,y,30,{n:18});ball(5.4,'#59c8ff',x,y-13,64,{glow:true,d:2});rod(12,8,14,'#3c4454',x,y,2,{n:14});for(let i=0;i<4;i++){const f=i/4*TAU+.78;box(20,2.4,30,'#d8433b',x+19*Math.cos(f),y+19*Math.sin(f),4,{rz:f});}
         const rx=176,ry=212;box(44,26,9,'#dfe4ea',rx,ry,9,{rz:.4});box(34,40,1.6,'#2a4f9c',rx,ry,30,{rz:.4});rod(1.4,1.4,14,'#8a95a8',rx,ry,17);for(const [a1,b1] of [[-16,-15],[0,-15],[16,-15],[-16,15],[0,15],[16,15]])put(new THREE.CylinderGeometry(6.5,6.5,6,12),'#2b303a',rx+a1*Math.cos(.4)-b1*Math.sin(.4),ry+a1*Math.sin(.4)+b1*Math.cos(.4),5,{rz:.4});
+        // On the far side: a glass dome with a garden in it, a landed saucer and a flag.
+        const gx=-14,gy=-140;rod(48,48,5,'#8a95a8',gx,gy,-2,{n:28});rod(44,44,1,'#4a7a48',gx,gy,3,{n:28});for(const [a,b,h] of [[-18,6,30],[12,14,36],[2,-16,26],[24,-10,22]]){rod(1.6,1.2,h*.6,'#6e4d33',gx+a,gy+b,3);ball(h*.27,pick(['#4b9a55','#5fae5c']),gx+a,gy+b,h*.72);}
+        const glass=solo(new THREE.SphereGeometry(46,24,10,0,TAU,0,Math.PI/2).rotateX(Math.PI/2),'#9fdcff',{transparent:true,opacity:.22,depthWrite:false,in:sectors[sectorOf(gx,gy)]});glass.position.set(gx,gy,3);
+        const ux=170,uy=-150;for(let i=0;i<3;i++){const f=i/3*TAU;rod(3.4,1.6,20,'#8a95a8',ux+24*Math.cos(f),uy+24*Math.sin(f),-2);}put(new THREE.SphereGeometry(1,28,14),'#c3ccd8',ux,uy,23,{s:[46,46,9]});put(new THREE.SphereGeometry(1,18,10),'#8ff0c0',ux,uy,29,{s:[18,18,15],glow:true});for(let i=0;i<12;i++){const f=i/12*TAU;ball(2.2,'#ffd75e',ux+42*Math.cos(f),uy+42*Math.sin(f),23,{glow:true});}
+        rod(1,1,60,'#dfe4ea',82,-150);box(30,1,18,'#ff8bd0',97.5,-150,41);
         for(const [cx,cy,s,c] of [[84,214,20,'#e0a03a'],[104,222,16,'#7f8a9c'],[90,216,14,'#7f8a9c'],[-92,150,22,'#e0a03a'],[262,150,20,'#7f8a9c']])box(s,s,s,c,cx,cy,cx===90?20:-2,{rz:cx});
         for(const [dx,dy] of [[-150,20],[290,30]]){rod(8,5,26,'#8a95a8',dx,dy);put(new THREE.SphereGeometry(24,18,8,0,TAU,0,1.1).rotateX(Math.PI),'#dfe4ea',dx,dy,54,{ry:.5});}
       }};
