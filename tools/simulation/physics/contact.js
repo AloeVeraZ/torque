@@ -59,8 +59,8 @@ function build(world,{solids=[],trays=[]}={}){
   for(const [x0,x1,y0,y1] of [[-X-WALL,-X,-Y-WALL,Y+WALL],[X,X+WALL,-Y-WALL,Y+WALL],[-X,X,-Y-WALL,-Y],[-X,X,Y,Y+WALL]])fixed(box(x0,x1,y0,y1,0,HIGH));
   for(const p of prisms(world.deckPolygons)){const points=[];for(let i=0;i<p.length;i+=2)points.push(p[i],p[i+1],0,p[i],p[i+1],HIGH);fixed(convex(points));}
   for(const s of solids)fixed(convex(s));
-  const hives=trays.map(({alliance,pivot,hulls})=>{const body=solver.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(...pivot).setRotation(turned(world.biobuzz.hives[alliance].angle,'x')));
-    for(const h of hulls)solver.createCollider(convex(h).setFriction(BALL.friction),body);return {alliance,body};});
+  const hives=trays.map(({alliance,pivot,hulls})=>{const {angle}=world.biobuzz.hives[alliance],body=solver.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(...pivot).setRotation(turned(angle,'x')));
+    for(const h of hulls)solver.createCollider(convex(h).setFriction(BALL.friction),body);return {alliance,body,angle};});
   // It slides on the tiles at one height and only turns about z. The drivetrain sets its speed, so it weighs what it does in a push.
   const robot=solver.createRigidBody(RAPIER.RigidBodyDesc.dynamic().enabledTranslations(true,true,false).enabledRotations(false,false,true).setCanSleep(false)
     .setAdditionalMassProperties(spec.massLb,{x:0,y:0,z:0},{x:1,y:1,z:spin(spec)},turned(0,'z')));
@@ -94,9 +94,12 @@ export function advance(world,go,shapes){
   made.robot.setLinvel(vector(r.vel.x,r.vel.y,0),true);made.robot.setAngvel(vector(0,0,r.angVel),true);
   const push=r.spec.massLb/SIM_DT;made.robot.resetForces(true);made.robot.resetTorques(true);
   made.robot.addForce(vector((go.x-r.vel.x)*push,(go.y-r.vel.y)*push,0),true);made.robot.addTorque(vector(0,0,(go.angVel-r.angVel)*spin(r.spec)/SIM_DT),true);
-  for(const h of made.hives)h.body.setNextKinematicRotation(turned(world.biobuzz.hives[h.alliance].angle,'x'));
   follow(made,world);
-  for(let i=0;i<ROUNDS;i++)made.solver.step();
+  for(let i=1;i<=ROUNDS;i++){
+    // A tray turns evenly over the rounds; all of it in the first would throw its pieces.
+    for(const h of made.hives){const {angle}=world.biobuzz.hives[h.alliance];h.angle+=(angle-h.angle)/(ROUNDS-i+1);h.body.setNextKinematicRotation(turned(h.angle,'x'));}
+    made.solver.step();
+  }
   const p=made.robot.translation(),v=made.robot.linvel(),q=made.robot.rotation();
   r.pos={x:p.x,y:p.y};r.vel={x:v.x,y:v.y};r.heading=wrap(2*Math.atan2(q.z,q.w));r.angVel=made.robot.angvel().z;made.at=[r.pos.x,r.pos.y,r.heading];
   for(const b of world.balls){const e=made.balls.get(b.id);if(!e)continue;const p=e.body.translation(),v=e.body.linvel();
