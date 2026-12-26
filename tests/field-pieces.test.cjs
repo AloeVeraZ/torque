@@ -58,7 +58,8 @@ async function run(kind,ticks){
 test('pieces start where the simulator lets them settle, and never jump as it starts',{skip:physics},async()=>{
  const frames=await run('3d',90),pieces=load().buildPieces(),shown=frames.map(w=>drawn(pieces,w)),last=frames.at(-1).balls;let inside=0;
  for(const b of last){
-  if(b.state.kind!=='element')continue;inside++;const p=shown[0].get(b.id),off=Math.hypot(p.x-b.pos.x-72,p.y-b.pos.y-72,p.z-b.z-b.r);
+  if(b.state.kind!=='element')continue;inside++;const p=shown[0].get(b.id),[,a]=b.state.el.split('hive:'),x=a?FIELD.staging.nectar.cell.field[a][b.state.slot][0]:b.pos.x+72,off=Math.hypot(p.x-x,p.y-b.pos.y-72,p.z-b.z-b.r);
+  // DSIM's physics starts a CELL's NECTAR in its middle; the manual puts it against one side, so x is checked against that.
   // Which way a ball leans in a FLOWER is chance: the simulator rolls some of them further round than their drop tells.
   assert.ok(off<(b.state.el.startsWith('hive')?.2:.9),`${b.id} in ${b.state.el} is ${off.toFixed(2)} from its settled place`);
  }
@@ -71,7 +72,7 @@ test('flat physics never settles its pieces, so they stay at rest and turn with 
   for(const a of list)for(const b of list)if(a.id<b.id)assert.ok(map.get(a.id).distanceTo(map.get(b.id))>a.r+b.r-.01,`${a.id} is inside ${b.id}`);};
  const rest=drawn(pieces,world);clear(rest);
  world.balls.filter(b=>b.state.el==='flower:0').forEach(b=>assert.ok(b.state.slot||Math.abs(rest.get(b.id).z-1.4)<1e-4));
- const nectar=world.balls.filter(b=>b.state.el==='hive:red');nectar.forEach((b,i)=>{const p=rest.get(b.id),want=FIELD.staging.nectar.cell.field.red[0];near(p.x,b.pos.x+72);near(p.y,want[1]);near(p.z,want[2]);});
+ const nectar=world.balls.filter(b=>b.state.el==='hive:red');nectar.forEach((b,i)=>{const p=rest.get(b.id),want=FIELD.staging.nectar.cell.field.red[i];near(p.x,want[0]);near(p.y,want[1]);near(p.z,want[2]);});
  // Five more are shot in: the simulator gives them all one place.
  world.balls.filter(b=>b.state.kind==='ground').slice(0,5).forEach((b,i)=>{b.state={kind:'element',el:'hive:red',slot:3+i};b.pos={...nectar[1].pos};b.z=nectar[1].z;});clear(drawn(pieces,world));
  const h=world.biobuzz.hives.red,pivot=FIELD.hive.pivot.red,angle=p=>Math.atan2(p.z-pivot[2],p.y-pivot[1]);h.tipping=2;

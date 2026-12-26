@@ -7,7 +7,7 @@ import {hiveTiltAngle} from './index.js';
 const {pieces,staging,wall,tape,SIZE,flower,flowers,hive}=FIELD;
 const HOLE={pollen:.5,nectar:.7};                         // est, M Fig 9-13 and 9-14 at 450 dpi: the opening inside the moulded lip
 const SHELL=.08;                                          // est, M Fig 9-13: wall seen through the holes
-// 26 holes: a pole, 5 and 7 on each half, no hole on the seam. est, M Fig 9-13: rows near 20 and 50 degrees, 49 degrees between neighbours.
+// 26 holes, a pole and rows of 5 and 7 on each half with none on the seam: a drawing choice, no source gives the count or the rows.
 const HOLES=[1,-1].flatMap(half=>[[90,1],[52,5],[20,7]].flatMap(([lat,n],row)=>Array.from({length:n},(_,i)=>{
   const a=(i+row*.5+(half<0?.5:0))*2*Math.PI/n,b=lat*Math.PI/180;return new THREE.Vector3(Math.cos(b)*Math.cos(a),Math.cos(b)*Math.sin(a),half*Math.sin(b));})));
 const SIDES=13,CAPACITY=64,JUMP=8,FADE=3;                 // a ball further than JUMP inches from its last place was moved, not rolled; its floor shadow is gone FADE inches up
@@ -99,9 +99,9 @@ export function buildPieces(){
     const el=b.state.el||'',slot=b.state.slot||0;
     if(el.startsWith('flower:')){const p=rest.get(b.id);if(p)at.lerp(p,share);return;}
     const a=el.slice(5),pivot=el.startsWith('hive:')&&hive.pivot[a];if(!pivot)return;
-    // Rows of three across the CELL from its back skin; the first row is where the simulator puts its three NECTAR.
+    // Rows of three across the CELL from its back skin, against the side where its three NECTAR start.
     const angle=hiveTiltAngle(world,a),c=Math.cos(angle),s=Math.sin(angle),y=(world.biobuzz.hives[a].up==='north'?1:-1)*(SIDE+r+Math.floor(slot/ROW)*pieces.nectar.diameter),z=hive.tray.floor+r;
-    spot.set(pivot[0]+(slot%ROW-1)*pieces.nectar.diameter,pivot[1]+y*c-z*s,pivot[2]+y*s+z*c);at.lerp(spot,share);
+    spot.set(pivot[0]+staging.nectar.cell.tray[a][slot%ROW][0],pivot[1]+y*c-z*s,pivot[2]+y*s+z*c);at.lerp(spot,share);
   }
   function update(world){
     pollen.count=nectar.count=waiting.count=caster.count=shadow.count=stock.red=stock.blue=0;const balls=world?.balls||[],hives=world?.biobuzz?.hives;

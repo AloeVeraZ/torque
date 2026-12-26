@@ -196,7 +196,7 @@
   const TRAY_X=W0-RAIL-0.15-NR,TRAY_Z=wall.base+0.1+NR;
   const redSpare=[...[-1.5,-0.5,0.5,1.5].map(n=>[TRAY_X,C+n*NECTAR,TRAY_Z]),[TRAY_X-NR*Math.sqrt(3),C,TRAY_Z]]; // est, EG 11.3 picture: four along the wall, one behind
   // Three in the raised CELL, in the tray frame: on the floor, against the back skin, in a line from the side nearest their own wall.
-  const cellNectar=sides(a=>[0,1,2].map(i=>[(a==='red'?-1:1)*(10-NR-i*NECTAR),(start[a]==='north'?1:-1)*(tray.back+NR),FLOOR+NR])); // M 10.3.1, EG 11.1
+  const cellNectar=sides(a=>[0,1,2].map(i=>[(a==='red'?-1:1)*(10-NR-i*NECTAR),(start[a]==='north'?1:-1)*(tray.back+NR),FLOOR+NR])); // M 10.3.1, EG 11.1: against the side nearest their own area, from there inwards
   // Every position is a ball CENTRE.
   const staging={
     pollen:{

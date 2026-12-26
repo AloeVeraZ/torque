@@ -82,10 +82,15 @@ The MotionModule picture on Drive is a cropped render from the project’s [cad/
 The NYC FIRST A301 Swechanum chassis model is not shipped. You can still import your own STEP
 robot model, which stays on your computer.
 
-No field CAD, mesh or drawing from anybody else is included, in any release. The BIOBUZZ and DECODE
-fields and their game pieces, in 2D and 3D, are Torque's own: drawn in code from the dimensions in
-FIRST's Competition Manuals and field guides (`ui/assets/fields/NOTICES.md`,
+No field drawing, and no mesh you see on the field, comes from anybody else, in any release. The BIOBUZZ
+and DECODE fields and their game pieces, as Simulate draws them in 2D and 3D, are Torque's own: drawn in
+code from the dimensions in FIRST's Competition Manuals and field guides (`ui/assets/fields/NOTICES.md`,
 `vendor/licenses/FIELD-CAD-NOTICES.md` on the website). The field designs are FIRST's work.
+
+The collision shapes are not Torque's own. DSIM's physics, in every release, holds the shapes a robot and
+the pieces run into in BIOBUZZ, which are DSIM's, made from FIRST's official field STEP (v26-27.2,
+2026-09-15). Their source and terms are in `ui/assets/fields/NOTICES.md`. The field CAD is FIRST's work;
+Torque asserts no licence or redistribution permission for it.
 
 One CAD model is shipped, at the owner's decision: the Starter Mecanum, a simplified visual model
 prepared from goBILDA's Strafer chassis kit CAD (with goBILDA's 96 mm and 140 mm mecanum wheels,

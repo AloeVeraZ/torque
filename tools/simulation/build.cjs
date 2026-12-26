@@ -153,7 +153,7 @@ function walk(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.
 (async()=>{
   check();fs.mkdirSync(vendor,{recursive:true});
   for(const stale of ['dsim','dsim-view.js','models'])fs.rmSync(path.join(vendor,stale),{recursive:true,force:true});
-  await views();if(viewOnly)return console.log('View build complete.');
+  await views();if(viewOnly)return console.log('View build complete. The website and the app also need the full build: node tools/simulation/build.cjs');
   fs.mkdirSync(out,{recursive:true});
   const followerSource=fs.readFileSync(path.join(__dirname,'java/deck/pathing/DeckFollower.java'),'utf8');fs.writeFileSync(path.join(root,'ui/sim-follower-source.js'),'(function(r){const s='+JSON.stringify(followerSource)+';if(typeof module===\"object\"&&module.exports)module.exports=s;else r.DeckFollowerSource=s;})(globalThis);\n');
   await physics();assets();const clockReads=skipJava?null:java();

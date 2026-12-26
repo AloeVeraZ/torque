@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $install = Join-Path $env:LOCALAPPDATA 'DeckDriverStation'
 $app = Join-Path $install 'app'
 $userData = Join-Path $env:APPDATA 'Deck Driver Station'
-foreach ($required in 'sim-runtime\manifest.json', 'sim-runtime\java\bin\java.exe', 'sim-runtime\driver\classes\deck\sim\RunBridge.class', 'sim-runtime\occt\occt-import-js.wasm', 'ui\sim-timed.js', 'ui\vendor\three-view.js', 'ui\vendor\planning.js', 'ui\vendor\models\decode\field.glb', 'ui\vendor\models\biobuzz\field.glb', 'ui\vendor\models\biobuzz\elements.glb', 'ui\assets\fields\NOTICES.md', 'ui\assets\robots\catalog.json', 'ui\assets\robots\strafer.glb.gz', 'ui\assets\robots\swechanum.glb.gz') {
+foreach ($required in 'sim-runtime\manifest.json', 'sim-runtime\java\bin\java.exe', 'sim-runtime\driver\classes\deck\sim\RunBridge.class', 'sim-runtime\occt\occt-import-js.wasm', 'ui\sim-timed.js', 'ui\vendor\three-view.js', 'ui\vendor\planning.js', 'ui\assets\fields\NOTICES.md', 'ui\assets\robots\catalog.json', 'ui\assets\robots\strafer.glb.gz', 'ui\assets\robots\swechanum.glb.gz') {
     if (-not (Test-Path (Join-Path $Source $required))) { throw "Missing $required. Run: node tools/simulation/build.cjs" }
 }
 if (-not (Test-Path (Join-Path $app 'package.json'))) { throw "No installed app at $app." }
