@@ -1,0 +1,51 @@
+/* Everything you can press looks pressable: a filled shape, an edge and a soft shadow. Green fill is the main action,
+   a green edge is what is picked. Spacing: 8 between buttons, 16 between rows, 24 between sections.
+   Simulate keeps its own look (body.sim-workspace), at the user's request; only the robot bar is shared with it. */
+@layer system {
+  :root {
+    --btn-bg: light-dark(#fff, color-mix(in srgb, var(--control) 88%, var(--text)));
+    --btn-hover: light-dark(var(--surface), color-mix(in srgb, var(--control) 78%, var(--text)));
+    --btn-line: light-dark(var(--field), color-mix(in srgb, var(--line-strong) 72%, var(--text)));
+    --btn-shadow: 0 1px 2px light-dark(#0000001f, #0000004d), 0 3px 8px light-dark(#0000001a, #00000033);
+  }
+
+  body:not(.sim-workspace) :is(.secondary, .text-button, .segmented > button, .flow-group > button, .cal-tabs > button, .sim-setup-steps > button, .controller-tabs > button, .update-channels > button, .sim-reliable > button, details > summary),
+  .sim-setup-bar .sim-setup-actions > button {
+    border: 1px solid var(--btn-line); border-radius: var(--r-ctl); background: var(--btn-bg); box-shadow: var(--btn-shadow); font-weight: 600; text-decoration: none; }
+  body:not(.sim-workspace) .primary { box-shadow: var(--btn-shadow); font-weight: 600; }
+  body:not(.sim-workspace) :is(.segmented, .flow-group, .cal-tabs, .sim-setup-steps) > button { color: var(--text); }
+
+  @media (hover: hover) {
+    body:not(.sim-workspace) :is(.secondary, .text-button, .segmented > button, .flow-group > button, .cal-tabs > button, .sim-setup-steps > button, .controller-tabs > button, .update-channels > button, .sim-reliable > button, details > summary):hover:not(:disabled, [data-here], [aria-pressed=true], [aria-selected=true], [aria-checked=true]),
+    .sim-setup-bar .sim-setup-actions > button:hover:not(:disabled) { background: var(--btn-hover); }
+  }
+  /* Picked, or where you are. */
+  body:not(.sim-workspace) :is(.secondary, .text-button, .segmented > button, .cal-tabs > button, .sim-setup-steps > button, .controller-tabs > button, .update-channels > button):is([aria-pressed=true], [aria-selected=true], [aria-checked=true]),
+  body:not(.sim-workspace) .flow-group > button[data-here] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent), var(--btn-shadow); color: var(--text); }
+  /* Pressed in, and not available: flat. */
+  body:not(.sim-workspace) :is(.primary, .secondary, .text-button, .segmented > button, .flow-group > button):is(:active, :disabled) { box-shadow: none; }
+
+  /* Sizes: one height for buttons in a row; a smaller one for what belongs to a line of text. */
+  body:not(.sim-workspace) .text-button { min-height: var(--h-md); padding: 0 12px; text-align: center; }
+  body:not(.sim-workspace) :is(p, .hint, li) > .text-button { min-height: 28px; padding: 0 8px; vertical-align: middle; }
+  body:not(.sim-workspace) details > summary { width: fit-content; max-width: 100%; padding: 0 14px 0 10px; }
+  body:not(.sim-workspace) details[open] > summary { margin-bottom: var(--space-3); }
+
+  /* Even spacing. */
+  body:not(.sim-workspace) :is(.segmented, .button-row, .cal-tabs, .sim-setup-steps), .sim-setup-bar .sim-setup-actions { gap: var(--space-2); padding: 0; background: none; }
+  body:not(.sim-workspace) .segmented { flex-wrap: wrap; }
+  body:not(.sim-workspace) .segmented > button { min-height: var(--h-lg); padding: 0 16px; }
+  body:not(.sim-workspace) .flow-steps { border-bottom: 0; overflow: visible; }
+  body:not(.sim-workspace) .flow-group { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  body:not(.sim-workspace) .flow-group > button { flex: none; width: auto; margin: 0; padding: 0 16px; justify-content: center; }
+  body:not(.sim-workspace) .flow-steps + * { margin-top: var(--space-4); }
+  body:not(.sim-workspace) #export-view .export-subtabs { padding: 0; background: none; gap: var(--space-2); }
+  body:not(.sim-workspace) .hardware-run-layout { padding-inline: 0; gap: var(--space-5); }
+  body:not(.sim-workspace) .cal-card > * + .button-row, body:not(.sim-workspace) .cal-phase-list { margin-top: var(--space-4); }
+  body:not(.sim-workspace) .cal-phase-list { gap: 0; }
+  body:not(.sim-workspace) .cal-phase-list > li { padding-block: var(--space-2); }
+  body:not(.sim-workspace) :is(select, input) + .text-button { margin-top: var(--space-2); }
+  body:not(.sim-workspace) .flow-label { margin-bottom: var(--space-2); }
+  /* A short window: the words beside the picture keep their full height. */
+  @media (max-height: 760px) { body:not(.sim-workspace) .hardware-run-view > button { min-height: var(--h-sm); } body:not(.sim-workspace) .hardware-run-layout { gap: var(--space-4); } body:not(.sim-workspace) .flow-label { margin-bottom: 0; } }
+}

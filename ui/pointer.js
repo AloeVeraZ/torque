@@ -68,4 +68,55 @@
   addEventListener('focusout',hide,true);
   addEventListener('keydown',e=>{if(e.key==='Escape')hide();},true);
   for(const event of ['blur','scroll','resize'])addEventListener(event,hide,{capture:true,passive:true});
+
+  // Pressing something blocked flashes the button that unblocks it. It only points: it never presses anything.
+  const shown=el=>!!el&&el.getClientRects().length>0&&!el.closest('[inert]'),usable=el=>shown(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true';
+  const all=(sel,ok=usable)=>[...document.querySelectorAll(sel)].filter(ok);
+  const words=el=>(el.getAttribute('aria-label')||el.textContent).replace(/\s+/g,' ').trim();
+  // Places held still as a whole (inert), or a demo's field: what lets you change them, the nearest first.
+  const PLACES=[
+    ['#sim-stage,#sim-panel-plan,#sim-panel-run,[data-field-page],.sim-toolbar',()=>document.querySelector('[data-demo] #sim-demo-note'),['#sim-demo-new-route','#sim-tab-plan[aria-selected=false]','#sim-active-path button']],
+    ['[data-setup-page]',()=>true,['[data-preset-customize]']],
+    ['.axon-tab,.swyft-tab',()=>true,['.axon-top .primary','.swyft-tab .primary','.axon-tab .primary']],
+    ['#drive-view,#connect-view',()=>true,['#drive-held button']],
+  ];
+  const first=list=>{for(const sel of list){const found=all(sel);if(found.length)return found.slice(0,1);}return [];};
+  function heldPlace(e){
+    const at=e.target,x=e.clientX,y=e.clientY;
+    const held=[...document.querySelectorAll('[inert],.sim-demo-locked')].find(el=>at.contains(el)&&[...el.getClientRects()].some(r=>x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom));
+    // The demo's field takes a press but changes nothing; Run & review's field is for watching.
+    const field=!held&&!at.closest('button,a,input,select,summary,label')&&document.querySelector('#simulation-view[data-tab=plan][data-demo]')&&at.closest('#sim-stage');
+    return held||field||null;
+  }
+  function unlocks(b,why){
+    if(['sim-pause','sim-play'].includes(b.id))return first(['#sim-run']);
+    if(/^(This is the (first|last)|Wait|The (whole )?field)/.test(why))return [];
+    // Reasons name the button to press, exactly as it reads on screen.
+    const named=all('button,summary,[role=tab]').filter(el=>el!==b&&words(el).length>3&&why.includes(words(el))).sort((a,c)=>words(c).length-words(a).length);
+    if(named.length)return named.slice(0,1);
+    if(/\bred\b|valid|\bvalue\b/i.test(why)){const wrong=all('[aria-invalid=true],input.bad,.bad input');if(wrong.length)return wrong.slice(0,1);}
+    if(/connect|control hub|robot by usb/i.test(why)){const links=all('main button,dialog[open] button').filter(el=>/^(Re)?connect( |$)/i.test(words(el)));return links.length?links.slice(0,2):first(['.network-chip']);}
+    if(/route/i.test(why)&&/fix/i.test(why))return first(['#sim-tab-plan']);
+    // "in Setup → Robot": the step if it is on screen, or its tab.
+    const place=/(Setup|Calibrate|Simulate|Export|Drive)(?: → ([A-Z][a-z]+))?/.exec(why);
+    if(place)return (place[2]&&all('.flow-group button').filter(el=>words(el).replace(/^\d+ ?/,'')===place[2]).slice(0,1)||[]).concat(all('header .tab').filter(el=>words(el)===place[1])).slice(0,1);
+    return [];
+  }
+  const flashing=new WeakMap();
+  function flash(el){
+    flashing.get(el)?.cancel();el.scrollIntoView({block:'nearest',inline:'nearest'});
+    const on={outline:'3px solid var(--accent)',outlineOffset:'3px',boxShadow:'0 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent)'},off={outline:'3px solid transparent',outlineOffset:'3px',boxShadow:'0 0 0 0 transparent'};
+    // Reduce motion: the ring shows, still, for as long as the flashes would take.
+    const still=document.documentElement.hasAttribute('data-reduce-motion');
+    flashing.set(el,el.animate(still?[on,on]:[off,on,off],still?{duration:1500}:{duration:500,iterations:3,easing:'ease-in-out'}));
+    el.dataset.flashed=String(+(el.dataset.flashed||0)+1);
+  }
+  addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||e.button>0||!e.target.closest)return;
+    const b=e.target.closest(selector)||e.target.closest('input:disabled,select:disabled,textarea:disabled')||e.target.closest('label')?.querySelector(':disabled');
+    if(b){for(const el of unlocks(b,reason(b)))flash(el);return;}
+    const place=heldPlace(e);if(!place)return;
+    const rule=PLACES.find(([where,when])=>place.closest(where)&&when());
+    if(rule)for(const el of first(rule[2]))flash(el);
+  },true);
 })();
