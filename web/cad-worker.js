@@ -29,5 +29,5 @@ self.onmessage=async ({data:file})=>{
     if(!meshes.length)throw Error('No solid parts were found in this STEP file.');
     const value={name:file.name,...merge(meshes),groups:groups(meshes),names:names(meshes),tree:tree(meshes),pieces:planned.count,simplified:0};
     self.postMessage({value},[value.positions,value.normals,value.colors,value.index,value.part].map(x=>x.buffer));
-  }catch(e){self.postMessage({error:e.message});}
+  }catch(e){self.postMessage({error:e?.message||'Torque could not read that STEP file. Try STEP AP214 or AP242.'});}
 };

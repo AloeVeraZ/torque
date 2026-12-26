@@ -18,7 +18,7 @@ const flush=async(n=20)=>{for(let i=0;i<n;i++)await new Promise(r=>setImmediate(
 const START={host:'usb',hub:0,port:1,enable:true,live:true,us:1500};
 
 // A fake robot behind web/own.js, and web/runtime.js's over/hold/page and the rest, recording what the module does.
-async function setup({page='setup',current=true,built=true,slowPlans=false}={}){
+async function setup({page='setup',current=true,built=true,slowPlans=false,slowOff}={}){
   const {servoActions}=new Function(await bundle()+';return srv;')();
   const log=[],events=[],plans=[],tests=[],kept=[],state={page,busy:false,working:false,open:true};let holds=0,released=0,writing=0,most=0;
   const c={kind:'usb',host:'usb',serial:'HUB1',hubs:[{moduleAddress:173,name:'Control Hub',parentSerial:'(embedded)',firmwareVersion:'1.8.2'},{moduleAddress:2,name:'Expansion Hub 2',parentSerial:'DQ1',firmwareVersion:'1.8.2'}]};
@@ -29,13 +29,13 @@ async function setup({page='setup',current=true,built=true,slowPlans=false}={}){
     servoPlan:(_c,plan)=>{writing++;most=Math.max(most,writing);let done;const p=new Promise(r=>{done=()=>{writing--;r();};});plans.push({...plan,done});if(!slowPlans)done();return p;},
     runServoTest(_c,options){let end;const t={options,ended:new Promise((ok,fail)=>{end={ok,fail};}),stop:why=>{t.stopped=why??'stopped';end.ok(t.stopped);},end};tests.push(t);return t;},
     debugIdle:async()=>{log.push('debugIdle');return true;},
-    switchOff:async(_c,kind,o)=>{log.push(['switchOff',kind]);await o.idle();return {changed:true};}};
+    switchOff:async(_c,kind,o)=>{log.push(['switchOff',kind]);await o.idle();await slowOff;return {changed:true};}};
   const hold=async task=>{holds++;try{return await task();}finally{holds--;}};
   const m=servoActions({own,hold,page:()=>state.page,emit:e=>events.push(e),
     over:(host,data,task)=>{log.push(['over',host,data?.noStart===true,data?.pressed]);return hold(()=>task(c));},
     giveWay:async a=>{log.push(['giveWay',a]);},settle:async()=>{log.push('settle');},busy:()=>state.busy,working:()=>state.working,
     open:()=>state.open?c:null,keep:async(robot,name,text)=>{kept.push({robot,name,text});return name;},released:()=>{released++;}});
-  return {m,log,events,plans,tests,kept,state,holds:()=>holds,released:()=>released,most:()=>most};
+  return {m,c,log,events,plans,tests,kept,state,holds:()=>holds,released:()=>released,most:()=>most};
 }
 const ended=events=>events.filter(e=>'ended' in e||'error' in e);
 
@@ -145,4 +145,40 @@ servoTest('the switch-off waits for the grace period, never runs while a test ru
     const busy=await setup({page:'drive'});busy.state.working=true;busy.m.connected();mock.timers.tick(31000);await flush();assert.deepEqual(busy.log,[]);assert.ok(busy.m.pending());
     busy.state.working=false;mock.timers.tick(5000);await flush();assert.deepEqual(busy.log.filter(x=>x[0]==='switchOff'),[['switchOff','servo']]);
   }finally{mock.timers.reset();}
+});
+// The page reads the hubs every 5 s, which web/runtime.js counts as robot work: a start waits for it instead of being refused.
+async function duringHubRead(){
+  const t=await setup();let done;const read=new Promise(r=>{done=()=>{t.state.working=false;r([]);};});
+  t.c.hubs=read;t.state.working=true;
+  const hubs=t.m.run('servo-test-hubs',{host:'usb'});await flush();
+  const go=t.m.run('servo-test-start',START);go.catch(()=>{});await flush();
+  return {t,go,done:async()=>{done();await hubs;}};
+}
+servoTest('a start pressed while the hubs are being read starts when the read ends',async()=>{
+  const {t,go,done}=await duringHubRead();assert.equal(t.tests.length,0);
+  await done();assert.equal(await go,true);assert.equal(t.tests.length,1);await t.m.stop();
+});
+servoTest('a Stop, or leaving Setup, while a start waits for the hub read sends nothing to the servo',async()=>{
+  for(const [leave,message] of [[t=>t.m.run('servo-test-stop'),'The servo port is off.'],[t=>{t.state.page='drive';return t.m.pageChanged('drive','setup');},'Torque left this page before the test started.']]){
+    const {t,go,done}=await duringHubRead();await leave(t);
+    await assert.rejects(go,e=>e.message===message);assert.equal(t.plans.length,0);assert.equal(t.tests.length,0);assert.ok(!t.m.active());await done();
+  }
+});
+// As web/runtime.js: the hub read is counted as robot work from the press, and waits for a switch-off before it reaches this module.
+servoTest('a start pressed while the hub read waits on a switch-off starts after both, and a Stop meanwhile sends nothing',async()=>{
+  await bundle();
+  for(const stop of [false,true]){
+    mock.timers.enable({apis:['setInterval','setTimeout']});
+    try{
+      let offDone;const t=await setup({page:'drive',slowOff:new Promise(r=>{offDone=r;})}),{m}=t;
+      m.connected();mock.timers.tick(31000);await flush();assert.ok(t.log.some(x=>x[0]==='switchOff'),'a switch-off is running');
+      t.state.page='setup';t.state.working=true;
+      const hubs=m.idle().then(()=>m.run('servo-test-hubs',{host:'usb'})).finally(()=>{t.state.working=false;});
+      const go=m.run('servo-test-start',START);go.catch(()=>{});await flush();assert.equal(t.tests.length,0);
+      if(stop)await m.run('servo-test-stop');else{offDone();await hubs;}
+      mock.timers.tick(200);await flush();
+      if(stop){await assert.rejects(go,e=>e.message==='The servo port is off.');assert.equal(t.plans.length,0);assert.equal(t.tests.length,0);offDone();await hubs;}
+      else{assert.equal(await go,true);assert.equal(t.tests.length,1);await m.stop();}
+    }finally{mock.timers.reset();}
+  }
 });

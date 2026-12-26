@@ -115,3 +115,18 @@ browserTest('web MotionModule find asks motionmodule.local, then the hotspot, on
   f = finder(['127.0.0.1:5000']);
   assert.deepEqual({...await f.find({address:'127.0.0.1:5000'})},{address:'127.0.0.1:5000',name:'MotionModule'});
 });
+
+browserTest('web MotionModule find says to answer the browser’s question while it is still asking',async () => {
+  const state = name => ({permissions:{query:async () => ({state:name})}});
+  await assert.rejects(finder([],state('prompt')).find(),/choose Allow and press Connect again\. Otherwise, turn the MotionModule on.*password motionrobot.*choose Manual/);
+  await assert.rejects(finder([],state('prompt')).find({address:'192.168.1.50'}),/Otherwise, check the address and that this computer is on the MotionModule’s Wi-Fi\./);
+  assert.equal(await finder([],state('granted')).find(),null);
+  assert.equal((await finder(['10.42.0.1'],state('prompt')).find()).address,'10.42.0.1');
+});
+
+browserTest('web MotionModule setup names a hardware.py that is not UTF-8 in plain words',async () => {
+  const window = {}, bytes = Uint8Array.from([0xFF,0xFE,0x23,0x00]);
+  const document = {createElement() { return {click() { this.files = [{size:4,arrayBuffer:async () => bytes.buffer}]; this.onchange(); }}; }};
+  script.runInContext(vm.createContext({window,document,TextDecoder,TextEncoder}));
+  await assert.rejects(window.TorqueMotionModule.openHardware(),{message:'Choose a plain text hardware.py file saved as UTF-8.'});
+});

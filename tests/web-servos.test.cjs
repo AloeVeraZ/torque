@@ -42,7 +42,7 @@ function serialPort(sim) {
       this.options = {...options};
       this.readable = new ReadableStream({
         start: controller => {
-          this.unplug = () => controller.error(new Error('USB removed'));
+          this.unplug = error => controller.error(error || new Error('USB removed'));
           sim.push = bytes => {
             controller.enqueue(bytes.subarray(0, 7));
             controller.enqueue(bytes.subarray(7));
@@ -71,8 +71,8 @@ function browser(t, {hid, port} = {}) {
   t.after(async () => { await api.axon('stop'); await api.swyft('stop'); });
   return {...api, window, document, navigator};
 }
-async function until(check) {
-  const deadline = Date.now() + 3000;
+async function until(check, ms = 3000) {
+  const deadline = Date.now() + ms;
   while (!await check()) {
     if (Date.now() > deadline) throw Error('Timed out waiting for simulated USB.');
     await new Promise(resolve => setTimeout(resolve, 10));
@@ -271,4 +271,63 @@ browserTest('picker cancellation is quiet, while a lost handle or a blocked port
   port.close = async () => { closed = true; };
   await assert.rejects(swyft('connect'),/serial port closed/);
   assert.ok(closed);
+});
+
+browserTest('a Stop as a position test finishes a hold ends the test and keeps the programmer', async t => {
+  const sim = new Axon('v2','servo','MAXMK2'), hid = hidDevice(sim);
+  const {axon} = browser(t, {hid});
+  await axon('connect');
+  await until(async () => (await axon('state')).settings);
+  const report = hid.sendReport.bind(hid);
+  let began = 0, stopped = false;
+  // The Stop lands on the last reading of the first hold: its answer comes after the hold has ended.
+  hid.sendReport = async (id, bytes) => {
+    if (sim.out && !began) began = Date.now();
+    if (!stopped && bytes[0] === 0xAF && began && Date.now() - began > 150) {
+      stopped = true;
+      await axon('test-stop');
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    return report(id, bytes);
+  };
+  const result = await axon('test', {steps:[{position:.5, hold:.2}, {position:.75, hold:.2}]});
+  assert.match(result.message, /^Stopped\./);
+  assert.ok(stopped && hid.opened);
+  assert.equal(sim.out, 0);
+  assert.ok((await axon('state')).programmer.ready);
+});
+
+browserTest('hiding the tab while Identify moves a V1 servo says so, not that the cable failed', async t => {
+  // A V1 servo on the V2 programmer: only its bootloader answers there.
+  const sim = new Axon('v1','cr','SA81BHMW',{modelB:1, bootOnly:true}), hid = hidDevice(sim);
+  hid.vendorId = A.VID_V2;
+  const {axon, document, connected} = browser(t, {hid});
+  await axon('connect');
+  await until(async () => (await axon('state')).servo.viaBoot, 10000);
+  const identifying = axon('identify').catch(() => {});
+  await until(() => sim.out > 0);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await identifying;
+  await until(() => !connected('axon'));
+  assert.equal((await axon('state')).programmer.error, 'Torque stopped Identify because its tab was hidden. Press Connect programmer, then Identify again.');
+  assert.equal(sim.out, 0);
+});
+
+browserTest('a SWYFT framing error reads on from the port’s new stream', async t => {
+  const sim = new Swyft(), port = serialPort(sim);
+  const {swyft, connected} = browser(t, {port});
+  await swyft('connect');
+  await until(async () => (await swyft('state')).servo.present);
+  const fail = port.unplug;
+  // The Web Serial spec: after a framing, parity, break or overrun error the port has a new readable stream.
+  port.readable = new ReadableStream({start: controller => {
+    port.unplug = error => controller.error(error || new Error('USB removed'));
+    sim.push = bytes => controller.enqueue(bytes);
+  }});
+  fail(Object.assign(new Error('Framing'), {name:'FramingError'}));
+  assert.ok((await swyft('read')).ok);
+  assert.equal(connected('swyft'), true);
+  await swyft('stop');
+  assert.equal(sim.closed, true);
 });

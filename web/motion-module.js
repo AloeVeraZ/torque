@@ -19,7 +19,10 @@ async function openHardware() {
   const file = await pick();
   if (!file) return null;
   if (file.size > DEPLOY.fileBytes) throw Error('Choose a hardware.py file up to 2 MiB.');
-  const hardwareText = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+  const bytes = await file.arrayBuffer();
+  let hardwareText;
+  try { hardwareText = new TextDecoder('utf-8',{fatal:true}).decode(bytes); }
+  catch { throw Error('Choose a plain text hardware.py file saved as UTF-8.'); }
   if (hardwareText.includes('\0')) throw Error('Choose a plain text hardware.py file.');
   const hardware = parse(hardwareText);
   return {fileName:file.name,hardwareText,hardware};
@@ -44,6 +47,11 @@ async function find({address=''}={}) {
   // A browser that refuses the local network looks like nothing answered: say that instead of blaming the Wi-Fi.
   const why = await TorqueWifi.blocked();
   if (why) throw Error(why);
+  // Still 'prompt': the browser's question was on screen while the short wait above ran out.
+  if (await TorqueWifi.permission().then(p => p.state === 'prompt', () => false))
+    throw Error('If your browser asks about devices on your network, choose Allow and press Connect again. Otherwise, ' + (address ?
+      'check the address and that this computer is on the MotionModule’s Wi-Fi.' :
+      'turn the MotionModule on and give it a minute, join its Wi-Fi or its MotionModule hotspot (password motionrobot) in your computer’s Wi-Fi settings and press Connect again, or choose Manual and type its IP address.'));
   return null;
 }
 

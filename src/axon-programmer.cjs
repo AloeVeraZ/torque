@@ -377,7 +377,7 @@ class AxonService{
     const plan=steps.map(st=>({position:st.position,us:Math.round(500+st.position*2000),hold:st.hold}));
     this.testStopAsked=false;return this.job('test','Testing the servo. Space or Stop ends it.',async p=>{
       const t0=Date.now(),live=this.testLive={kind:'servo',running:true,plan,samples:[],marks:[],volts:null,amps:null,minVolts:99,ok:false,message:''};let shown=0;
-      try{for(let i=0;i<plan.length;i++){live.at=i;live.marks.push(Date.now()-t0);await p.output(plan[i].us);this.pulseOn=null;
+      try{for(let i=0;i<plan.length;i++){if(this.testStopAsked){live.message='Stopped. The pulse is off, so the servo is limp.';return this.testEnd(p,live);}live.at=i;live.marks.push(Date.now()-t0);await p.output(plan[i].us);this.pulseOn=null;
           for(const end=Date.now()+plan[i].hold*1000;Date.now()<end;){if(this.testStopAsked){live.message='Stopped. The pulse is off, so the servo is limp.';return this.testEnd(p,live);}const row=await this.testSample(p,live,t0);if(row&&row[2]<TEST_MIN_V){live.message=`The programmer's voltage fell to ${row[2].toFixed(1)} V while the servo moved: the USB port could not keep up, so Torque stopped the test. Try a smaller move, a lower PWM Power, or a powered USB hub.`;return this.testEnd(p,live);}
             if(Date.now()-shown>=100){shown=Date.now();this.busy={...this.busy,percent:Math.round((Date.now()-t0)/1000/plan.reduce((a,x)=>a+x.hold,0)*100)};this.publish();}}}
         live.ok=true;live.message=`The servo ran ${plan.length===2?'its move':`all ${plan.length-1} moves`}; the lowest voltage was ${live.minVolts.toFixed(2)} V.`;return this.testEnd(p,live);}

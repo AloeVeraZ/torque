@@ -198,3 +198,12 @@ test('a planned route turns on the spot at the power IMU tuning kept, as the exp
   // The export's own turn law gives the same: from rest, far from its target, it asks for no more than top, and more with a higher top.
   const T=require('../ui/sim-chassis-teleop.js'),first=top=>{const s=T.turnState();let p=0;for(let i=0;i<40;i++)p=Math.max(p,Math.abs(T.turnStep(s,90,i*.02*120,i*.02,{top,least:.07,slowFrom:60,brake:.002,done:1.5,lag:.02})));return p;};
   assert.ok(first(.85)>first(.3)&&first(.85)<=.85+1e-9&&first(.3)<=.3+1e-9);});
+
+// web/cad-worker.js with a CAD reader that throws something without a message, as WebAssembly can: the page must still hear a failure.
+test('a STEP import that fails without a message still fails in words',async()=>{
+  const posted=[],self={postMessage:m=>posted.push(m),location:{href:'http://test/'},occtimportjs:async()=>{throw 123;}};
+  const source=fs.readFileSync(path.join(__dirname,'../web/cad-worker.js'),'utf8').replace(/^import .*$/gm,'');
+  require('node:vm').runInNewContext(source,{self,importScripts(){},URL});
+  await self.onmessage({data:{}});
+  assert.equal(posted.length,1);assert.ok(posted[0].error,'the error is not empty');
+});

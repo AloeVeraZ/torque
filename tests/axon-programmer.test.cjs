@@ -501,3 +501,10 @@ test('a helper that stops answering is ended and replaced: the request fails as 
     assert.equal(await h.ask('ping'),'pong','a new helper answers');assert.notEqual(h.child,first);
   }finally{h.stop();fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('a Stop before a position test’s next move sends no further pulse',async()=>{
+  const link=new SimLink('v2','servo','MAXMK2'),{s}=service(link);s.start();
+  try{await ready(s);link.pulses=[];const job=s.test([{position:.5,hold:.2},{position:.75,hold:.2}]);s.testStop();
+    assert.match((await job).message,/^Stopped\./);assert.deepEqual(link.pulses.filter(Boolean),[],'no pulse after Stop');
+  }finally{await s.dispose();}
+});

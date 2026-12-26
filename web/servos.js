@@ -53,6 +53,8 @@ function programmer(isAxon) {
     const old = service;
     // Read before halt() and before the old service clears them: lost while it moved the servo, or before it ever answered.
     const moving = lost && motionApproved && ['test','drive','identify'].includes(old.busy?.kind);
+    // Identify moves the servo too: halt() ended its permission, so the loss is Torque's own stop.
+    const stopped = lost && !motionApproved && old.busy?.kind === 'identify';
     const silent = lost && isAxon && old !== idle && !old.programmer.ready;
     halt();
     service = idle;
@@ -60,7 +62,7 @@ function programmer(isAxon) {
     // handle before opening the next one (which may be the very same device).
     if (old !== idle) closing = old.dispose().finally(() => old.transport.link.close());
     idle.programmer.handshakeFailed = silent;
-    idle.programmer.error = !lost || silent ? null : moving ?
+    idle.programmer.error = !lost || silent ? null : stopped ? 'Torque stopped Identify because its tab was hidden. Press Connect programmer, then Identify again.' : moving ?
       'The programmer disconnected while the servo moved. The servo may have pulled more current than the USB port gives. Press Connect programmer, then try a smaller move or a powered USB hub.' :
       'The USB connection ended. Check the cable and press Connect programmer to try again.';
     publish(idle.state());

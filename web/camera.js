@@ -1,6 +1,7 @@
 import {capability} from './capabilities.js';
 import {permissionDialog} from './device-permissions.js';
 import {zipSync, strToU8} from 'fflate';
+import {addressSpace} from './address-space.js';
 import {checkPrint, parseAddress, MjpegSplitter} from '../src/field-camera.cjs';
 import {makeFiles as print} from '../ui/field-camera-print.js';
 import server from '../examples/field-camera-pi/server.py';
@@ -39,12 +40,12 @@ function camera(address) {
   const local = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(host) && /^\d+(\.\d+){3}$/.test(host);
   if (url.hostname !== host || !(local || host.endsWith('.local') || !host.includes('.')))
     throw Error('Use the Pi’s local network address, for example raspberrypi.local or 192.168.1.20.');
-  return {origin:url.origin,address:text};
+  return {host,origin:url.origin,address:text};
 }
 async function request(pi, path, signal, body) {
   try {
     return await fetch(pi.origin + path,{
-      signal,credentials:'omit',redirect:'error',cache:'no-store',mode:'cors',referrerPolicy:'no-referrer',
+      signal,targetAddressSpace:addressSpace(pi.host),credentials:'omit',redirect:'error',cache:'no-store',mode:'cors',referrerPolicy:'no-referrer',
       ...(body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})
     });
   } catch (error) {

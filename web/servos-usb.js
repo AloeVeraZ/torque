@@ -142,9 +142,15 @@ export async function openSwyft(port) {
   async function listen() {
     try {
       while (!closed) {
-        const {done, value} = await reader.read();
-        if (done) break;
-        box.push(value);
+        let got;
+        // A framing, parity, break or overrun error ends only this stream: the port gives a new one. Unplugged, it gives none.
+        try { got = await reader.read(); }
+        catch (e) {
+          if (closed || !/^(Framing|Parity|Break|BufferOverrun)Error$/.test(e.name) || !port.readable) break;
+          reader.releaseLock(); reader = port.readable.getReader(); continue;
+        }
+        if (got.done) break;
+        box.push(got.value);
       }
     } catch {} finally { box.lost(); }
   }

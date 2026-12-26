@@ -106,3 +106,15 @@ cameraTest('a blocked webcam is unavailable without prompting for permission',as
   document.featurePolicy = {allowsFeature:key=>key!=='camera'};
   assert.equal(await api.cameraAccess(),'denied');
 });
+
+// Chrome blocks an https page's plain http request to a name like "raspberrypi" unless the request says it goes to the local network.
+cameraTest('every Pi request says it goes to the local network, so a plain name is not blocked as mixed content',async () => {
+  for (const address of ['raspberrypi','192.168.1.20']) {
+    const {api,submit,calls} = browser();
+    submit(address);
+    await api.piStatus(address);
+    await api.piStart(address);
+    await api.piStop();
+    assert.deepEqual(calls.map(c => c.init.targetAddressSpace),['local','local']);
+  }
+});

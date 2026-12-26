@@ -12,7 +12,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
 export function servoActions({own,over,hold,page,emit,giveWay,settle,busy,working,open,keep,released}){
   // servoTest: the test running, with finished, its whole end (the page told, the hub let go). servoLive: the slider's pulse now.
   // ends: raised by every stop and end, so a start still on its way does not start the op mode after one.
-  let servoTest=null,servoLive=null,starting=0,ends=0;
+  let servoTest=null,servoLive=null,starting=0,ends=0,hubReads=0;
   const active=()=>starting>0||!!servoTest;
   // The slider: the pulse now, written to the robot's plan with a count the op mode watches. Writes never overlap (a newer pulse
   // waits for the one going out, and only the newest goes), and the plan is written again every second so the op mode knows Torque
@@ -43,8 +43,11 @@ export function servoActions({own,over,hold,page,emit,giveWay,settle,busy,workin
     try{
       // As the desktop's gate: Torque Debug gives way or refuses; Torque's Wi-Fi link going on (which restarts the app) finishes first.
       await giveWay('servo-test-start');await settle();
+      // The page's own hub read (every 5 s), and a switch-off it may be waiting on, count as robot work: waited for, not refused.
+      while((hubReads||ownSwitch.running>0)&&ends===mine)await delay(100);
+      if(ends!==mine)throw Error(page()!=='setup'?'Torque left this page before the test started.':'The servo port is off.');
       // A Torque Debug install building, or other robot work, still on: no servo moves under it.
-      if(working())throw Error(BUSY_ROBOT);
+      if(busy()||working())throw Error(BUSY_ROBOT);
       say('connecting');
       return await over('usb',data,async c=>{
         // Today's copy, on, built if the robot's is not that. It goes off again once nothing needs it (ownSwitch).
@@ -82,8 +85,9 @@ export function servoActions({own,over,hold,page,emit,giveWay,settle,busy,workin
     if(action==='servo-test-stop'){ends++;servoTest?.stop();return true;}
     // The hubs on the robot now, for the Servo Test's Hub picker: the Control Hub's own, and any Expansion Hub on its RS485. It never
     // starts the Robot Controller app and never opens the browser's device picker.
-    if(action==='servo-test-hubs'){if(data?.host!=='usb')throw Error(USB_ONLY);await giveWay(action);
-      return over('usb',{...data,noStart:true,pressed:false},async c=>(await Wire.rcHubs(c)).map(h=>({address:h.moduleAddress,name:h.name,parent:h.parentSerial==='(embedded)'||h.moduleAddress===173,firmware:h.firmwareVersion})));}
+    if(action==='servo-test-hubs'){if(data?.host!=='usb')throw Error(USB_ONLY);hubReads++;
+      try{await giveWay(action);return await over('usb',{...data,noStart:true,pressed:false},async c=>(await Wire.rcHubs(c)).map(h=>({address:h.moduleAddress,name:h.name,parent:h.parentSerial==='(embedded)'||h.moduleAddress===173,firmware:h.firmwareVersion})));}
+      finally{hubReads--;}}
     // The slider moved: 0 (no pulse) to 2500 µs, sent at once.
     if(action==='servo-test-set'){const us=Math.round(Number(data?.us));if(!(us>=0&&us<=2500))throw Error('A pulse must be 0 to 2500 µs.');if(!servoLive)return false;servoLive.us=us;liveWrite();return true;}
     throw Error('Unknown Servo Test action.');}
