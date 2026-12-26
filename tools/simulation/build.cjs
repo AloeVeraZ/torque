@@ -154,7 +154,7 @@ function walk(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.
 (async()=>{
   check();fs.mkdirSync(vendor,{recursive:true});fs.mkdirSync(out,{recursive:true});
   const followerSource=fs.readFileSync(path.join(__dirname,'java/deck/pathing/DeckFollower.java'),'utf8');fs.writeFileSync(path.join(root,'ui/sim-follower-source.js'),'(function(r){const s='+JSON.stringify(followerSource)+';if(typeof module===\"object\"&&module.exports)module.exports=s;else r.DeckFollowerSource=s;})(globalThis);\n');
-  await bundles();assets();const clockReads=skipJava?null:java();
+  await bundles();assets();await require('./react.cjs')();const clockReads=skipJava?null:java();
   const files=[...walk(vendor),...walk(path.join(root,'ui/assets/robots')).filter(f=>!f.endsWith('.glb')),...walk(path.join(root,'ui/assets/fields')),...['dsim-host.cjs','occt/occt-import-js.js','occt/occt-import-js.wasm'].map(f=>path.join(out,f))].filter(f=>!f.includes(path.sep+'licenses'+path.sep));
   let previous=null;try{previous=JSON.parse(fs.readFileSync(path.join(out,'manifest.json'),'utf8')).java;}catch{}
   const manifest={upstream:Object.fromEntries(Object.entries(upstream).map(([k,v])=>[k,v.commit])),versions,java:skipJava?previous:{runtime:fs.readFileSync(path.join(out,'java/release'),'utf8').match(/JAVA_VERSION="([^"]+)"/)[1],gson:'2.11.0',controller:'deck',clock:'injected simulation clock'},
