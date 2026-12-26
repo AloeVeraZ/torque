@@ -87,7 +87,8 @@ function zones(heightIn){
   const legs=FOUR.map(([sx,sy])=>({points:outline([leg.bottom[2],heightIn].flatMap(z=>legAt(sx,sy,z))).map(xy)}));
   return [...bars,...legs,...FIELD.flowers.map((_,i)=>({points:ringOutline.map(([u,v])=>{const [x,y]=FIELD.flowerToField(i,[u,v]);return {x:x-C,y:y-C};})}))];
 }
-const WALL={halfX:C-FIELD.wall.inside.x0,halfY:C-FIELD.wall.inside.y0};
+// contact.js lets solids overlap by .01 in, so its walls stand that much in front of the drawn ones.
+const WALL={halfX:C-FIELD.wall.inside.x0-.01,halfY:C-FIELD.wall.inside.y0-.01};
 export const biobuzz={
   bounds:WALL,
   shapes:{wall:FIELD.wall.top,solids:FRAME.map(s=>s.points),forPieces:FLOWERS.map(s=>s.points),

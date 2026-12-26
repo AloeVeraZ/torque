@@ -549,10 +549,12 @@ class SimEngine{
   finish(seq){
     if(seq!==this.runSeq)return;
     // A program can end while the robot still rolls (timed driving cuts power early so the robot
-    // coasts onto the pin). Record where it comes to rest, as a real robot would be measured.
-    for(let i=0;i<120;i++){const r=this.truth();if(Math.hypot(r.vx,r.vy)<.5&&Math.abs(r.omega)<.02)break;this.command={...ZERO};this.tick(this.command);}
+    // coasts onto the pin). Record where it comes to rest, as a real robot would be measured; the clock stops when it looks
+    // stopped, because the last quarter inch of the measured braking takes another third of a second.
+    let time=this.world.time;
+    for(let i=0;i<120;i++){const r=this.truth();if(Math.hypot(r.vx,r.vy)>2||Math.abs(r.omega)>.1)time=this.world.time;if(Math.hypot(r.vx,r.vy)<.5&&Math.abs(r.omega)<.02)break;this.command={...ZERO};this.tick(this.command);}
     const t=this.truth();
-    this.result={reason:'finished',kind:this.timed?'timed':this.child?.kind,time:this.world.time,truth:{x:t.x,y:t.y,heading:t.heading*DEG},estimate:this.estimate&&{x:this.estimate.x,y:this.estimate.y,heading:this.estimate.heading*DEG},violations:[...(this.violations||[])],mechanisms:this.mechanismState()};
+    this.result={reason:'finished',kind:this.timed?'timed':this.child?.kind,time,truth:{x:t.x,y:t.y,heading:t.heading*DEG},estimate:this.estimate&&{x:this.estimate.x,y:this.estimate.y,heading:this.estimate.heading*DEG},violations:[...(this.violations||[])],mechanisms:this.mechanismState()};
     this.stopProgram();this.emit({type:'run',state:'finished',result:this.result});this.emitFrame(true);
   }
   timedTick(){const runner=this.timed;if(!runner)return;const reading=this.tick(this.command),mech=this.config.mechanisms.enabled;let held=false;

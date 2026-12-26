@@ -16,11 +16,12 @@ export function footprintExtents(spec){const b=robotBoxes(spec);return {front:Ma
 // walls and no solids at all, for measuring how a robot drives.
 const EMPTY={shapes:undefined,field:({bounds})=>({bounds,zones:[],structures:[],flowers:[],trays:{},goals:[]})};
 const GAMES={empty:EMPTY,biobuzz,decode};
-export const field=(game,options)=>GAMES[game].field(options);
+const gameOf=name=>{if(!Object.hasOwn(GAMES,name))throw Error('The simulator has no field named '+name+'.');return GAMES[name];};
+export const field=(game,options)=>gameOf(game).field(options);
 
 // bounds: {halfX,halfY} inside the walls of an empty field; the games know their own. The robot starts with four pollen.
 export function createWorld({game,alliance,spec,physics='3d',bounds,elements=true}){
-  const g=GAMES[game],balls=elements&&g?.pieces?.(alliance)||[];
+  const g=game==='open'?null:gameOf(game),balls=elements&&g?.pieces?.(alliance)||[];
   return {game,bounds:g?.bounds??bounds,time:0,tick:0,deckPolygons:[],balls,...(game==='biobuzz'?{biobuzz:start(physics)}:{}),
     robots:[{id:0,spec,pos:{x:0,y:0},heading:0,vel:{x:0,y:0},angVel:0,z:0,hopper:balls.filter(b=>b.state.kind==='held').map(b=>b.color),turretHeading:0,moduleAngles:[0,0,0,0]}]};
 }

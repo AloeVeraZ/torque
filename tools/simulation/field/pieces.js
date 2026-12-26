@@ -101,7 +101,7 @@ export function buildPieces(){
     const a=el.slice(5),pivot=el.startsWith('hive:')&&hive.pivot[a];if(!pivot)return;
     // Rows of three across the CELL from its back skin; the first row is where the simulator puts its three NECTAR.
     const angle=hiveTiltAngle(world,a),c=Math.cos(angle),s=Math.sin(angle),y=(world.biobuzz.hives[a].up==='north'?1:-1)*(SIDE+r+Math.floor(slot/ROW)*pieces.nectar.diameter),z=hive.tray.floor+r;
-    spot.set(pivot[0]+(slot%ROW-1)*pieces.nectar.diameter,pivot[1]+y*c-z*s,pivot[2]+y*s+z*c);at.lerp(spot,share);
+    spot.set(FIELD.staging.nectar.cell.field[a][slot%ROW][0],pivot[1]+y*c-z*s,pivot[2]+y*s+z*c);at.lerp(spot,share);
   }
   function update(world){
     pollen.count=nectar.count=waiting.count=caster.count=shadow.count=stock.red=stock.blue=0;const balls=world?.balls||[],hives=world?.biobuzz?.hives;

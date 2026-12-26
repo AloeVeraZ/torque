@@ -49,7 +49,6 @@ const gain=(u,l,accel)=>{const v=Math.abs(u);return Math.sign(u)*Math.max(v-acce
 function axis(v,target,a,float){
   if(!target&&float)v=slow(v,{l:0,q:1/(2*a.coast)});
   else v=target-(target*v>=0&&Math.abs(target)>Math.abs(v)?gain(target-v,a.top/a.stall,a.accel):slow(target-v,a.brake));
-  // The last of the measured law fades away for most of a second; on real tiles friction holds a robot this slow (est).
   return !target&&Math.abs(v)<a.still?0:v;
 }
 
@@ -68,7 +67,7 @@ function steer(r,want,top){
 function axes(spec,p){
   const d=kind(spec),stall=stallAccel(spec),spin=p.turnAccel/p.accel,ways=[[FORWARD,COAST],[d.side,d.sideCoast]];
   const drag=d.scrub&&GRIP*wheels(spec)[0]*12/(spec.length**2+spec.width**2);
-  return [...ways.map(([brake,coast])=>({top:p.maxSpeed,stall,accel:Math.min(p.accel,1/(2*brake.q)),brake,coast,still:.5})),
+  return [...ways.map(([brake,coast])=>({top:p.maxSpeed,stall,accel:Math.min(p.accel,1/(2*brake.q)),brake,coast,still:.05})),
     {top:p.maxTurn,stall:stall*spin,accel:p.turnAccel,brake:drag?{l:0,q:1/(2*drag)}:TURN,coast:drag||COAST*spin,still:.005}];
 }
 // input: forward, left, turn (-1 to 1) and float. Returns the speed the drivetrain gives the robot this tick, field frame.
