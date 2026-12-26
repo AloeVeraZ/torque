@@ -55,3 +55,5 @@ test('worlds can be put away at any time, twice, and used again',options,()=>{
   const fresh=world();D.dispose(fresh);const w=world();run(w,{forward:1},3);D.dispose(w);D.dispose(w);const x=w.robots[0].pos.x;run(w,{forward:1},3);assert.ok(w.robots[0].pos.x>x);D.dispose(w);
   assert.throws(()=>D.createWorld({game:'nowhere',spec:SPEC}),/no field named nowhere/);
 });
+test('a robot set down partly in a wall slides out without turning',options,()=>{for(const at of [{x:68,y:-60,degrees:150},{x:-70,degrees:20},{y:71,degrees:90}]){
+  const w=world(at),r=run(w,{},30);assert.ok(Math.abs(r.heading-at.degrees*Math.PI/180)<.01,`${JSON.stringify(at)} turned to ${r.heading*180/Math.PI}`);assert.ok(Math.abs(gap(w))<.05,`${gap(w)} in from the wall`);D.dispose(w);}});
