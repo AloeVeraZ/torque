@@ -44,7 +44,9 @@ test('a throw reaches the raised cell from all over in front of it, one at a tim
     const mine=[0,1,2,3].map(slot=>{const b=spare(w,'yellow');b.state={kind:'held',robot:0,slot};r.hopper.push('yellow');return b;});
     r.turretHeading=Math.atan2(south.y-r.pos.y,south.x-r.pos.x);const order=[];run(w,240,{fire:true,target:south},()=>{for(const b of mine)if(b.state.kind!=='held'&&!order.includes(b.id))order.push(b.id);});
     assert.deepEqual(order,mine.map(b=>b.id));assert.equal(h.contents.length,4,`from ${x}, ${y}`);assert.equal(r.hopper.length,0);D.dispose(w);}
-  // A moving robot's own speed goes along with the piece.
+  // Rolling toward the target, the speed is still the one solved for it; what the robot moves sideways goes along with the piece.
+  const toward=forward=>{const w=world({x:20,y:20}),r=w.robots[0],b=spare(w,'yellow');run(w,60,{forward});b.state={kind:'held',robot:0,slot:0};r.hopper.push('yellow');r.turretHeading=0;D.step(w,{fire:true,forward,target:{x:r.pos.x+40,y:r.pos.y}});const u=b.vel.x;D.dispose(w);return u;};
+  assert.ok(Math.abs(toward(.4)-toward(0))<1.5,`${toward(.4)} ${toward(0)}`);
   const go=forward=>{const w=world({x:20,y:20}),r=w.robots[0],b=spare(w,'yellow');run(w,60,{forward});b.state={kind:'held',robot:0,slot:0};r.hopper.push('yellow');r.turretHeading=Math.PI/2;const v=r.vel.x;D.step(w,{fire:true,forward,target:{x:r.pos.x,y:r.pos.y+40}});const u=b.vel.x;D.dispose(w);return [u,v];};
   const [still]=go(0),[u,v]=go(.6);assert.ok(Math.abs(still)<.01&&v>20&&Math.abs(u-v)<1,`${u} ${v}`);
 });
