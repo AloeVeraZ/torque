@@ -71,7 +71,7 @@
     area:{red:{rect:redArea,open:'x1',strips:strips(redArea,'x1')},    // on the venue floor, z = wall.base
       blue:{rect:oppositeRect(redArea),open:'x0',strips:strips(oppositeRect(redArea),'x0')}}
   };
-  const tape={width:TAPE,widths:[1,2],z:0.01,color:{red:'#d62828',blue:'#2338d8'}, // widths M 9.3; colour est, M Fig 9-3 and 9-17: matte gaffer
+  const tape={width:TAPE,widths:[1,2],z:0.01,color:{red:'#d62828',blue:'#3a66e6'}, // widths M 9.3; colour est, M Fig 9-3 and 9-17: matte gaffer, the blue lighter so it shows on a dark theme
     published:{loading:[23,11],garden:[23,2],area:[AREA_WIDTH,AREA_DEPTH]}};       // M 9.3 "approximately"; widths there are set by the seams
 
   // ---- HIVE structure ----

@@ -18,6 +18,10 @@ export function material({physical,...options}={}){
   const m=new (physical?THREE.MeshPhysicalMaterial:THREE.MeshStandardMaterial)({envMap:environment(),envMapIntensity:.55,...options});
   m.envMapRotation.set(Math.PI/2,0,0);return m; // the picture is y up, the field z up
 }
+// For cloth, foam and card, which reflect nothing you would notice: half the cost of the above for each dot of the screen.
+export const matte=options=>new THREE.MeshLambertMaterial(options);
+// The same with the sun's highlight, for moulded plastic.
+export const satin=options=>new THREE.MeshPhongMaterial({specular:'#4a4a4a',shininess:40,...options});
 // Collects geometry by material and adds one merged mesh for each: add(material, geometry, matrix?), then into(group, {cast, receive}).
 export function batch(){
   const parts=new Map();
@@ -30,7 +34,7 @@ export function batch(){
       if(!parts.has(mat))parts.set(mat,[]);parts.get(mat).push(g);
     },
     into(group,{cast=true,receive=true}={}){
-      for(const [mat,list] of parts){const mesh=new THREE.Mesh(mergeGeometries(list),mat);mesh.castShadow=cast&&!mat.transparent;mesh.receiveShadow=receive;group.add(mesh);}
+      for(const [mat,list] of parts){const mesh=new THREE.Mesh(mergeGeometries(list),mat);mesh.castShadow=cast&&!mat.transparent;mesh.receiveShadow=receive&&(!mat.transparent||!!mat.isShadowMaterial);group.add(mesh);}
       parts.clear();return group;
     }
   };

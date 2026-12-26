@@ -17,7 +17,7 @@ window.DeckSim3D={create(host,options){
   renderer.debug.checkShaderErrors=false;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;if(video)renderer.shadowMap.autoUpdate=false;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(40,1,1,3000);camera.layers.enable(1);// 1: what lies outside the field's walls
   camera.up.set(0,0,1);camera.position.set(72,-95,150);
-  const top=new THREE.OrthographicCamera(-1,1,1,-1,1,3000);top.up.set(0,1,0);if(video){camera.fov=50;camera.aspect=W/H;camera.updateProjectionMatrix();}
+  const top=new THREE.OrthographicCamera(-1,1,1,-1,1,3000);top.up.set(0,1,0);if(video){top.layers.enable(1);camera.fov=50;camera.aspect=W/H;camera.updateProjectionMatrix();}
   const controls=video?null:new L.OrbitControls(camera,renderer.domElement);if(controls){controls.target.set(72,72,0);controls.minPolarAngle=.001;controls.maxPolarAngle=Math.PI-.001;controls.enablePan=false;controls.update();}
   // The whole field in view from a direction, whatever the box's shape: the camera backs off along it until every corner of
   // the field (walls included) projects inside the picture. A fixed distance cropped the near corners on narrower boxes
@@ -190,7 +190,7 @@ window.DeckSim3D={create(host,options){
     raf=0;if(video||!host.isConnected||host.hidden||!shown())return;resize();prepare();
     overlay.visible=trailGroup.visible=!topView;
     if(topView){const v=topView();if(!v||v.x1-v.x0<=0||v.y1-v.y0<=0)return;estimateLine.visible=false;const cx=(v.x0+v.x1)/2,cy=(v.y0+v.y1)/2,hw=(v.x1-v.x0)/2,hh=(v.y1-v.y0)/2;
-      Object.assign(top,{left:-hw,right:hw,top:hh,bottom:-hh});top.position.set(cx,cy,1000);top.lookAt(cx,cy,0);top.updateProjectionMatrix();renderer.render(scene,top);return;}
+      Object.assign(top,{left:-hw,right:hw,top:hh,bottom:-hh});top.position.set(cx,cy,1000);top.lookAt(cx,cy,0);top.updateProjectionMatrix();renderTop();return;}
     // The view cube is redrawn only when the camera turns (the orbit controls move it by rounding noise every frame).
     controls.update();camera.updateMatrixWorld();if(camera.matrixWorld.elements.some((v,i)=>Math.abs(v-lastCamera.elements[i])>1e-6)){lastCamera.copy(camera.matrixWorld);navigator.update(camera);}renderer.render(scene,camera);
   }
@@ -290,6 +290,8 @@ window.DeckSim3D={create(host,options){
     beamList.forEach((b,n)=>{const p=beamParts[n],dx=Math.cos(b.dir)*b.len,dy=Math.sin(b.dir)*b.len,k=P?Math.max(0,Math.min(1,((P[0]-b.x)*dx+(P[1]-b.y)*dy)/(dx*dx+dy*dy||1))):0;
       p.bar.visible=p.end.visible=!P||Math.hypot(b.x+dx*k-P[0],b.y+dy*k-P[1],13-P[2])>10;});
   }
+  // Straight down, a shadow lies beside what casts it and reads as a part of its own, so the sun casts none there.
+  function renderTop(){const map=renderer.shadowMap,auto=map.autoUpdate;map.autoUpdate=false;sun.shadow.intensity=0;renderer.render(scene,top);sun.shadow.intensity=1;map.autoUpdate=auto;}
   // The orthographic camera straight above the field, fitted to a picture of the given shape.
   function fitTop(aspect,margin){const b=info?.bounds||{x0:0,y0:0,x1:144,y1:144},cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2,hh=Math.max((b.y1-b.y0)/2,(b.x1-b.x0)/2/aspect)*margin;
     Object.assign(top,{left:-hh*aspect,right:hh*aspect,top:hh,bottom:-hh});top.position.set(cx,cy,1000);top.lookAt(cx,cy,0);top.updateProjectionMatrix();}
@@ -312,9 +314,9 @@ window.DeckSim3D={create(host,options){
   // its corner; `inset` says where, to frame it.
   function shoot(nextFrame,nextState,dt,view='chase',pose){
     frame=nextFrame;state=nextState||state;prepare();renderer.setScissorTest(false);renderer.setViewport(0,0,W,H);
-    if(view==='top'){fitTop(W/H,1.06);renderer.render(scene,top);return {canvas:renderer.domElement,inset:null};}
+    if(view==='top'){fitTop(W/H,1.06);renderTop();return {canvas:renderer.domElement,inset:null};}
     camera.fov=pose?.fov||50;camera.aspect=W/H;camera.updateProjectionMatrix();chase(dt,pose);beamsFrom(camera.position.toArray());renderer.render(scene,camera);
-    const s=Math.round(H*.3),pad=Math.round(H*.03);fitTop(1,1.04);beamsFrom(null);renderer.setScissorTest(true);renderer.setScissor(W-s-pad,pad,s,s);renderer.setViewport(W-s-pad,pad,s,s);renderer.render(scene,top);renderer.setScissorTest(false);renderer.setViewport(0,0,W,H);
+    const s=Math.round(H*.3),pad=Math.round(H*.03);fitTop(1,1.04);beamsFrom(null);renderer.setScissorTest(true);renderer.setScissor(W-s-pad,pad,s,s);renderer.setViewport(W-s-pad,pad,s,s);renderTop();renderer.setScissorTest(false);renderer.setViewport(0,0,W,H);
     return {canvas:renderer.domElement,inset:{x:W-s-pad,y:H-s-pad,size:s}};
   }
   // The Video workspace: one picture of the run seen by several cameras, each in its own rectangle of the canvas
@@ -326,9 +328,9 @@ window.DeckSim3D={create(host,options){
     // planned route with its pins, the driven trail and the sensor estimate, and the collision outlines.
     const plain=state?.guides===false;trailGroup.visible=!plain;overlay.visible=!plain;if(plain){beamGroup.visible=false;estimateLine.visible=false;markersHost.visible=false;elementMarkers.visible=false;}
     for(const s of shots){const [x,y,w,h]=s.rect,yb=H-y-h;renderer.setViewport(x,yb,w,h);renderer.setScissor(x,yb,w,h);
-      if(s.top){fitTop(w/h,1.06);beamsFrom(null);renderer.render(scene,top);continue;}
+      if(s.top){fitTop(w/h,1.06);beamsFrom(null);renderTop();continue;}
       camera.fov=s.pose.fov;camera.aspect=w/h;camera.updateProjectionMatrix();camera.position.set(...s.pose.p);camera.lookAt(...s.pose.l);beamsFrom(s.pose.p);renderer.render(scene,camera);
-      if(s.inset){const size=Math.round(h*.3),pad=Math.round(h*.03),ix=x+w-size-pad,iy=yb+pad;fitTop(1,1.04);beamsFrom(null);renderer.setViewport(ix,iy,size,size);renderer.setScissor(ix,iy,size,size);renderer.render(scene,top);s.insetRect={x:ix,y:y+h-pad-size,size};}}
+      if(s.inset){const size=Math.round(h*.3),pad=Math.round(h*.03),ix=x+w-size-pad,iy=yb+pad;fitTop(1,1.04);beamsFrom(null);renderer.setViewport(ix,iy,size,size);renderer.setScissor(ix,iy,size,size);renderTop();s.insetRect={x:ix,y:y+h-pad-size,size};}}
     renderer.setScissorTest(false);renderer.setViewport(0,0,W,H);return renderer.domElement;
   }
   // A video camera's picture size.

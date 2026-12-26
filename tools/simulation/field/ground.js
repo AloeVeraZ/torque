@@ -1,7 +1,7 @@
 // What the game stands on: foam tiles, tape, the clear wall round them, the two cardboard trays and the shadows underneath.
 import * as THREE from 'three';
 import FIELD from '../../../ui/field-biobuzz.js';
-import {material,batch,painted} from './kit.js';
+import {material,matte,batch,painted} from './kit.js';
 const {tiles,wall,zones,tape,elementTray,hive,flowers,flower,SIZE}=FIELD,C=SIZE/2,PITCH=tiles.pitch,TAB=tiles.tab.depth,IN=wall.inside,OUT=wall.outside,RAIL=wall.rail.depth;
 // est, EG 11.3 corner picture (POLLEN 2.8 in = 159 px) and EG 10.2 (base bracket 6.1 in = 460 px): where the rails are drilled, measured from
 // a rail's corner end and from a joint, and `line`, how far the holes sit from the inner face. The channel and the hinge are read off EG 10.1 and 11.3.
@@ -56,18 +56,19 @@ function onField(g){
   g.setAttribute('uv',new THREE.BufferAttribute(uv,2));g.setAttribute('uv1',new THREE.BufferAttribute(uv1,2));return g;
 }
 const tiled=(texture,repeat=1)=>{texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.repeat.set(repeat,repeat);texture.anisotropy=16;return texture;};
-// One tile's worth of seams, repeated: 87 dots an inch. The soft line under the thin one is what is left of the grid from far away.
+// Closed-cell foam: fine pits, the same on every side so they repeat without a line.
+const pits=()=>{
+  const canvas=document.createElement('canvas'),w=canvas.width=canvas.height=256,ctx=canvas.getContext('2d'),random=seeded(7),raw=Float32Array.from({length:w*w},random),image=ctx.createImageData(w,w),at=(x,y)=>raw[((y+w)%w)*w+(x+w)%w];
+  for(let y=0;y<w;y++)for(let x=0;x<w;x++){const v=255*(.4*at(x,y)+.15*(at(x-1,y)+at(x+1,y)+at(x,y-1)+at(x,y+1)));image.data.set([v,v,v,255],(y*w+x)*4);}
+  ctx.putImageData(image,0,0);return canvas;
+};
+// One tile's worth of seams and pits, repeated: 87 dots an inch. The soft line under the thin one is what is left of the grid from far away.
 const seams=cached(()=>tiled(painted(2048,2048,(ctx,w)=>{
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,w,w);ctx.setTransform(w/PITCH,0,0,-w/PITCH,0,w);ctx.lineJoin='round';ctx.strokeStyle='#000';ctx.beginPath();
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,w,w);ctx.globalAlpha=.3;ctx.globalCompositeOperation='multiply';ctx.fillStyle=ctx.createPattern(pits(),'repeat');ctx.fillRect(0,0,w,w);ctx.globalCompositeOperation='source-over';
+  ctx.setTransform(w/PITCH,0,0,-w/PITCH,0,w);ctx.lineJoin='round';ctx.strokeStyle='#000';ctx.beginPath();
   for(const n of [0,PITCH])for(const from of [-PITCH,0,PITCH])for(const line of [along(from,n),up(n,from)])line.forEach((p,i)=>ctx[i?'lineTo':'moveTo'](...p));
   for(const [width,alpha] of [[.34,.03],[.25,.04],[.17,.05],[.1,.09],[.045,.62]]){ctx.lineWidth=width;ctx.globalAlpha=alpha;ctx.stroke();}
 })));
-// Closed-cell foam: fine pits, the same on every side so it repeats without a line.
-const grain=cached(()=>tiled(painted(256,256,(ctx,w)=>{
-  const random=seeded(7),raw=Float32Array.from({length:w*w},random),image=ctx.createImageData(w,w),at=(x,y)=>raw[((y+w)%w)*w+(x+w)%w];
-  for(let y=0;y<w;y++)for(let x=0;x<w;x++){const v=255*(.4*at(x,y)+.15*(at(x-1,y)+at(x+1,y)+at(x,y-1)+at(x,y+1)));image.data.set([v,v,v,255],(y*w+x)*4);}
-  ctx.putImageData(image,0,0);
-},{color:false}),10));
 // How much of the hall's light reaches each place on the foam: less beside the wall, the hive's feet and the flowers.
 const occlusion=cached(()=>{
   const n=512,data=new Uint8Array(n*n*4).fill(255),light=new Float32Array(n*n).fill(1),f=hive.frame,k=SIZE/n;
@@ -152,11 +153,11 @@ function halo(r,steps){
 }
 export function buildGround(){
   const group=new THREE.Group(),outside=new THREE.Group(),add=(parent,geometry,mat,order=0)=>{const m=new THREE.Mesh(geometry,mat);m.receiveShadow=true;m.renderOrder=order;parent.add(m);};
-  // The floor and tape fill most of the picture and are matte: no reflections on them, which saves a tenth of the frame.
-  add(group,floor(),material({color:seen(tiles.color,.6),vertexColors:true,map:seams(),bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.96,envMap:null}));
+  // The floor fills most of the picture, so it gets the cheapest material that takes shadows. Darker than foam under a hall's lamps, so a route on it is easy to see.
+  add(group,floor(),matte({color:seen(tiles.color,.36),vertexColors:true,map:seams(),aoMap:occlusion()}));
 
   // Tape: cloth lying on the foam. The offset keeps it on top of the floor from any distance.
-  const cloth=material({vertexColors:true,bumpMap:grain(),bumpScale:.7,aoMap:occlusion(),roughness:.9,envMap:null,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}),strips=batch(),areas=batch();
+  const cloth=matte({vertexColors:true,aoMap:occlusion(),polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}),strips=batch(),areas=batch();
   const lay=(to,r,z,color)=>to.add(cloth,dye(box(r.x0+.008,r.y0+.008,z,r.x1-.008,r.y1-.008,z+.02),color));
   for(const a of ['red','blue']){
     const color=seen(tape.color[a],.62),g=zones.garden[a].rect,middle=(g.y0+g.y1)/2;
@@ -164,10 +165,10 @@ export function buildGround(){
   }
   for(const [to,parent] of [[strips,group],[areas,outside]]){to.into(parent,{cast:false});onField(parent.children.at(-1).geometry);}
 
-  const solid=batch(),clear=batch(),trays=batch(),black=material({vertexColors:true,roughness:.42,metalness:.25}),metal=material({vertexColors:true,roughness:.38,metalness:.55,envMapIntensity:.8}),card=material({color:elementTray.color,roughness:.95,envMapIntensity:.4});
+  const solid=batch(),clear=batch(),trays=batch(),black=material({vertexColors:true,roughness:.42,metalness:.25}),metal=material({vertexColors:true,roughness:.38,metalness:.55,envMapIntensity:.8}),card=matte({color:elementTray.color});
   buildWall(solid,black,metal,clear);
   // Dark under the foam: what shows down the notches by the wall, and the field's underside.
-  solid.add(black,dye(box(OUT.x0+.2,OUT.y0+.2,base+.01,OUT.x1-.2,OUT.y1-.2,base+.04),'#141414'));
+  const under=new THREE.Mesh(box(OUT.x0+.2,OUT.y0+.2,base+.01,OUT.x1-.2,OUT.y1-.2,base+.04),new THREE.MeshBasicMaterial({color:'#0b0b0b'}));under.renderOrder=1;group.add(under);
   for(const a of ['red','blue']){const {x0,y0,x1,y1}=elementTray.rect[a],h=elementTray.height,t=.07;
     trays.add(card,box(x0,y0,base,x1,y1,base+.1));
     // Each side is folded over: two layers, the inner one a little lower.
@@ -175,11 +176,14 @@ export function buildGround(){
   solid.into(group);trays.into(outside);clear.into(group,{cast:false,receive:false});
 
   // No venue floor: only the shadows on it, so the page's own background shows.
-  const catcher=new THREE.PlaneGeometry(SIZE*1.3,SIZE*1.3);catcher.translate(C,C,base-.03);add(outside,catcher,new THREE.ShadowMaterial({opacity:.2,depthWrite:false}),-2);
+  // The sun stands towards the audience and the blue side (ui/sim-3d.js), so they fall the other way: 27 in of height reaches 14 in past the far wall.
+  const caught=batch(),catcher=new THREE.ShadowMaterial({opacity:.2,depthWrite:false}),blue=elementTray.rect.blue;
+  for(const [x0,y0,x1,y1] of [[OUT.x0-12,OUT.y0,OUT.x1,OUT.y1+14],[OUT.x1,blue.y0,blue.x1,blue.y1+3]])caught.add(catcher,new THREE.PlaneGeometry(x1-x0,y1-y0),mm((x0+x1)/2,(y0+y1)/2,base-.03));
+  caught.into(outside,{cast:false});outside.children.at(-1).renderOrder=-2;
   const soft=batch(),dark=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false});
   soft.add(dark,halo(OUT,[[-.4,.5],[0,.42],[.8,.24],[2,.12],[4.5,.045],[9,0]]),mm(0,0,base-.02));for(const a of ['red','blue'])soft.add(dark,halo(elementTray.rect[a],[[-.3,.35],[0,.35],[.6,.16],[1.6,.05],[3.5,0]]),mm(0,0,base-.02));
   soft.into(outside,{cast:false,receive:false});outside.children.at(-1).renderOrder=-1;
-  // What lies outside the walls is on layer 1: ui/sim-3d.js draws it in perspective, and leaves it out straight down, where the axis labels are.
+  // What lies outside the walls is on layer 1: ui/sim-3d.js leaves it out of Run & review 2D, where the axis labels are.
   for(const m of outside.children)m.layers.set(1);group.add(outside);
   return {group};
 }

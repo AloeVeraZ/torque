@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import FIELD from '../../../ui/field-biobuzz.js';
-import {material} from './kit.js';
+import {satin} from './kit.js';
 import {hiveTiltAngle} from './index.js';
 const {pieces,staging,wall,tape,SIZE,flower,flowers,hive}=FIELD;
 const HOLE={pollen:.5,nectar:.7};                         // est, M Fig 9-13 and 9-14 at 450 dpi: the opening inside the moulded lip
@@ -11,7 +11,7 @@ const SHELL=.08;                                          // est, M Fig 9-13: wa
 const HOLES=[1,-1].flatMap(half=>[[90,1],[52,5],[20,7]].flatMap(([lat,n],row)=>Array.from({length:n},(_,i)=>{
   const a=(i+row*.5+(half<0?.5:0))*2*Math.PI/n,b=lat*Math.PI/180;return new THREE.Vector3(Math.cos(b)*Math.cos(a),Math.cos(b)*Math.sin(a),half*Math.sin(b));})));
 const SIDES=13,CAPACITY=64,JUMP=8,FADE=3;                 // a ball further than JUMP inches from its last place was moved, not rolled; its floor shadow is gone FADE inches up
-const TINT=new THREE.Color().setScalar(.55);               // the view's light is bright: this brings the balls back to the colours in Fig 9-13 and 9-14
+const TINT=new THREE.Color().setScalar(.72);               // the view's light is bright: this brings the balls back to the colours in Fig 9-13 and 9-14
 // The simulator starts pieces in the air and drops them in the first ticks, and flat physics never lets them down. Until SETTLED
 // they are drawn where they come to rest, then handed over to the simulator's own places by tick HANDED.
 const SETTLED=18,HANDED=42,SIDE=hive.tray.back,ROW=3;
@@ -46,13 +46,13 @@ function shell(kind){
 }
 // Satin polyethylene. The inside is the same surface seen from behind, darker; the moulded seam is a ridge in the normals.
 function plastic(){
-  const m=material({vertexColors:true,color:TINT,side:THREE.DoubleSide,roughness:.42,envMapIntensity:.35});
+  const m=satin({vertexColors:true,color:TINT,side:THREE.DoubleSide});
   m.onBeforeCompile=s=>{
     s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying float vSeam;varying vec3 vPole;')
       .replace('#include <begin_vertex>','#include <begin_vertex>\nvSeam=position.z/length(position);vPole=normalMatrix*mat3(instanceMatrix)*vec3(0.,0.,1.);');
     s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float vSeam;varying vec3 vPole;')
       .replace('#include <color_fragment>','#include <color_fragment>\nif(!gl_FrontFacing)diffuseColor.rgb*=.42;')
-      .replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nfloat ridge=vSeam/.02;normal=normalize(normal+normalize(vPole)*ridge*exp(-ridge*ridge)*1.1*faceDirection);');
+      .replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nfloat ridge=vSeam/.02;normal=normalize(normal+normalize(vPole)*ridge*exp(-ridge*ridge)*1.6*faceDirection);');
   };
   return m;
 }
