@@ -26,7 +26,9 @@ export function shoot(world,{fire,target}){
   // Seen from the side, along the throw: how far off and how high above the launch each edge is.
   const edges=Math.abs(off)>d/4?mouth(world,target)?.map(([ey,ez])=>[d*(ey-y)/off,ez-z]):null;
   const pitch=climb(d,h,ball.r,edges),v=Math.sqrt(GRAVITY/2/(d*Math.tan(pitch)-h))*d/Math.cos(pitch),way=next.i?r.bbTurret2Heading:r.turretHeading;
-  ball.pos={x,y};ball.z=z-ball.r;ball.vel={x:v*Math.cos(pitch)*Math.cos(way)+r.vel.x-r.angVel*dy,y:v*Math.cos(pitch)*Math.sin(way)+r.vel.y+r.angVel*dx};
+  // The speed is solved for this cell, the robot's own way toward or from it included; what it moves sideways is not aimed for and goes with the piece.
+  const wx=Math.cos(way),wy=Math.sin(way),along=v*Math.cos(pitch),side=(r.vel.y+r.angVel*dx)*wx-(r.vel.x-r.angVel*dy)*wy;
+  ball.pos={x,y};ball.z=z-ball.r;ball.vel={x:along*wx-side*wy,y:along*wy+side*wx};
   // In each small step of the solver gravity acts before the movement, so half a step of it is given back.
   ball.vz=v*Math.sin(pitch)+GRAVITY*SIM_DT/STEPS/2;ball.state={kind:'flight'};
 }
