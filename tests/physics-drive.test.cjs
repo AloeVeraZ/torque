@@ -41,6 +41,9 @@ test('top speeds follow the wheels, and driveParams says what the robot then doe
     near(drive(open({drivetrain}),{forward:1},4).vel.x,p.maxSpeed,.05,drivetrain+' forward');near(drive(open({drivetrain}),{left:1},4).vel.y,p.maxSpeed*p.strafeMult,.05,drivetrain+' sideways');near(drive(open({drivetrain}),{turn:1},4).angVel,p.maxTurn,.01,drivetrain+' turning');}
   near(D.driveParams({...SPEC,driveRpm:500}).maxSpeed,91.84,.5,'the saved setups\' 500 rpm robot');
   near(D.driveParams({...SPEC,drivetrain:'xdrive'}).maxSpeed/D.driveParams(SPEC).maxSpeed,Math.SQRT2,1e-9,'an X-drive goes √2 faster than its wheels');
+  // Three wheels at 120 degrees: straight ahead two of them drive, 30 degrees off their way; sideways the back one does.
+  const kiwi=D.driveParams({...SPEC,drivetrain:'xdrive',deckDriveMotors:3});near(kiwi.maxSpeed/D.driveParams(SPEC).maxSpeed,2/Math.sqrt(3),1e-9,'a kiwi');near(kiwi.strafeMult,Math.sqrt(3)/2,1e-9,'a kiwi sideways');
+  near(drive(open({drivetrain:'xdrive',deckDriveMotors:3}),{forward:1},4).vel.x,kiwi.maxSpeed,.05,'a kiwi drives it');
 });
 test('speeding up is limited by grip, then by the motors',options,()=>{
   const v=drive(open(),{forward:1},1/60).vel.x;near(v*60,D.driveParams(SPEC).accel,.01,'light: tile grip');near(v*60/386.09,.8,.001,'0.8 g');
