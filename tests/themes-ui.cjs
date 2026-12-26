@@ -104,7 +104,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     await clean();
 
     // The order, the built-in lists and what is picked at first.
-    assert.deepEqual(await page.locator('#settings-view .settings-group:not([data-settings-panel=robots]) h2').allTextContents(),['App colour','App theme','Text','Driver Station colour','Driver Station theme','Driving','About Torque']);
+    assert.deepEqual(await page.locator('#settings-view .settings-group:not([data-settings-panel=robots]) h2').allTextContents(),['App colour','App theme','Simulation theme','Text','Driver Station colour','Driver Station theme','Driving','About Torque']);
     assert.deepEqual(await names('#colours-app'),[...BUILT,'Add a colour']);
     assert.deepEqual(await names('#themes-app'),['Torque','DEV','FIRST','NYC FIRST','Import a theme']);
     assert.deepEqual(await names('#colours-station'),['Same as the app',...BUILT,'Add a colour']);
