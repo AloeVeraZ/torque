@@ -10,13 +10,8 @@
 
   /* ---- The robot bar: which robot this is, and its file. ----------------------------------------------------------- */
   .sim-setup-bar { align-items: center; gap: var(--space-2); }
-  #workspace-title { flex: none; margin: 0 var(--space-4) 0 0; font-size: var(--display-md); line-height: 1.1; }
   .sim-setup-current { width: min(17rem,52vw); }
   .sim-setup-current .sim-setup-text small { display: none; }
-  @media (max-width: 700px) {
-    #workspace-title { margin-inline-end: 0; font-size: var(--display-sm); }
-    .sim-setup-bar { flex-wrap: wrap; }
-  }
   .sim-setup-bar > .sim-setup-label { align-self: center; margin-right: 4px; color: var(--quiet); font-size: var(--text-sm); font-weight: 500; }
   .sim-setup-bar > .hint { align-self: center; margin: 0 0 0 auto; color: var(--quiet); }
   .sim-setup-bar > .hint.failed { color: var(--bad); }
@@ -36,20 +31,6 @@
     .sim-setup-bar { flex-wrap: nowrap; }
     .sim-setup-bar > .hint { white-space: nowrap; }
     .sim-setup-current { min-width: 0; flex-shrink: 1; }
-  }
-  @media (max-width: 1100px) {
-    #setup-view .sim-setup-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-    #setup-view #workspace-title { grid-area: 1 / 1 / 2 / 3; }
-    #setup-view .sim-setup-label { grid-area: 2 / 1; }
-    #setup-view .sim-setup-picker { grid-area: 2 / 2; }
-    #setup-view .sim-setup-actions { grid-area: 2 / 3; }
-    #setup-view #sim-saved { grid-column: 1 / -1; }
-  }
-  @media (max-width: 700px) {
-    #setup-view .sim-setup-picker { grid-column: 2 / -1; }
-    #setup-view .sim-setup-current { width: 100%; }
-    #setup-view .sim-setup-actions { grid-area: 3 / 1 / 4 / -1; }
-    .sim-setup-bar .sim-setup-actions > button { padding-inline: 8px; }
   }
 
   /* ---- Steps: a rail of words. Where you are is ink with a rule under it; a step's number takes its state's colour. */

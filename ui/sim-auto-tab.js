@@ -3,9 +3,9 @@
   // Export → Autonomous: what Simulate planned and ran, sent to the real robot as its autonomous. The route, its
   // actions and the mechanisms' moves all come from Simulate (Run & review is where it is tried first); this step shows
   // what would be sent, opens Run & review to change it, and sends it. Send to robot asks for the name it shows under on
-  // the Driver Station, in a pop-up, and remembers it with the route. The same code saved as a file or copied, with the code
-  // itself, is drawn in filesBox (Export → Autonomous → Save to a file), when there is one.
-  //   o: {box, filesBox, route() -> {name, paths, actions, seconds|null, problem ('' when it can be sent), report: {title, level}|null},
+  // the Driver Station, in a pop-up, and remembers it with the route. The same code saved as a file or copied is drawn in
+  // filesBox (Export → Autonomous → Save to a file), and the code itself in codeBox, beside both.
+  //   o: {box, filesBox, codeBox, route() -> {name, paths, actions, seconds|null, problem ('' when it can be sent), report: {title, level}|null},
   //       supported() -> '' or why no autonomous is written for this robot, sendBlock() -> '' or why only Send waits, name: {get() -> text ('' = not named), set(text)},
   //       code() -> Promise<{files (the autonomous and its check TeleOp), name (the file), source, opMode (as the Driver Station shows it),
   //         checkOpMode (the check TeleOp's)}>,
@@ -15,7 +15,6 @@
   //       taken(name) -> '' or what else on this robot has that name,
   //       fieldCamera: {get() -> bool, set(bool)} (Make this a Field camera run: Calibrate → Field camera compares this route's
   //       run with its plan; it changes nothing that is sent)}
-  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const sig=t=>{let h=5381;for(let i=0;i<t.length;i++)h=(h*33^t.charCodeAt(i))>>>0;return h.toString(36)+':'+t.length;};
   // A name the Driver Station can show: one line, no quotes or backslashes, 60 characters at most.
   const cleanName=t=>String(t??'').replace(/[\r\n\t"\\]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60);
@@ -23,7 +22,7 @@
   const nameOf=(o,route)=>cleanName(o.name.get())||defaultName(route);
   // What the route is, in a line.
   function facts(r){const n=(k,one,many)=>`${k} ${k===1?one:many}`,out=[n(r.paths,'path','paths')];if(r.actions)out.push(n(r.actions,'action','actions'));if(Number.isFinite(r.seconds))out.push(`about ${r.seconds.toFixed(1)} s`);return out.join(' · ');}
-  function create(o){const {box,routePick}=o;let sending=false,picking=false,said='',noteFor=null,savedNote='',drawn='',filesDrawn='',routesDrawn='',code=null,codeKey='',codeErr='';
+  function create(o){const {box,routePick}=o;const {h,show,Html,Check,off}=globalThis.DeckKit,{Code}=globalThis.DeckExportView;let sending=false,picking=false,said='',noteFor=null,savedNote='',routesDrawn='',code=null,codeKey='',codeErr='';
     const sendLabel=()=>o.motionModule?.()?'Send to MotionModule':'Send to robot';
     const station=()=>o.motionModule?.()?'MotionModule’s Driver Station':'the Driver Station';
     const lastSent=()=>{try{return JSON.parse(o.sent.get()||'null')||{};}catch{return {};}};
@@ -40,42 +39,53 @@
       return last.sig&&last.target===o.connected()?'The route has changed since you last sent it.':'Not on the robot yet.';};
     function render(){// What a send said is about the robot it was for.
       if(o.connected()&&o.connected()!==noteFor)said='';const route=o.route(),why=o.supported(),name=nameOf(o,route),ok=!why&&!route.problem;if(ok)make(route,name);
-      const sim=!o.connected(),names=!sim&&o.names?.()||'',run=route.report?`Run &amp; review: ${esc(route.report.title)}`:'Not run in Run &amp; review yet. Run it there first to check that it finishes before the real robot tries it.';
-      if(routePick){const routes=o.routes(),options=routes.map(r=>`<option value="${esc(r.id)}">${esc(r.name||'Route')}</option>`).join('');
-        if(options!==routesDrawn){routesDrawn=options;routePick.innerHTML=options;}if(!picking)routePick.value=o.activeRoute();routePick.disabled=picking||sending;routePick.parentElement.hidden=routes.length<2;}
-      const problem=route.problem||why||codeErr,planButton=route.problem&&o.toPlan?'<button type="button" class="secondary" data-at="plan">Open Path planning</button>':'';
+      const sim=!o.connected(),names=!sim&&o.names?.()||'',run=route.report?`Run & review: ${route.report.title}`:'Not run in Run & review yet. Run it there first to check that it finishes before the real robot tries it.';
+      if(routePick){const routes=o.routes(),key=JSON.stringify(routes.map(r=>[r.id,r.name]));
+        if(key!==routesDrawn){routesDrawn=key;show(routePick,routes.map(r=>h('option',{key:r.id,value:r.id},r.name||'Route')));}if(!picking)routePick.value=o.activeRoute();routePick.disabled=picking||sending;routePick.parentElement.hidden=routes.length<2;}
+      const problem=route.problem||why||codeErr,planButton=route.problem&&o.toPlan?h('button',{type:'button',className:'secondary','data-at':'plan'},'Open Path planning'):null;
       const unavailable=problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':!code?'Wait for Torque to generate the autonomous.':'');
       // Renaming needs only the route: a robot Torque writes no autonomous for yet (supported()) can still be named.
       const renameWhy=route.problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':'');
       // block: why only Send waits (an IMU not tuned yet); the code is still written, saved and copied.
       const block=o.sendBlock?.()||'',sendReason=unavailable||block||(sim?(o.motionModule?.()?'Connect the MotionModule first.':'Connect the Control Hub by USB or Wi-Fi first.'):o.busy());
-      const disabled=reason=>reason?` disabled data-disabled-reason="${esc(reason)}"`:'';
       // Why Send to robot is off, in the full-size block above it: not a problem already said in red, nor no robot (Export's own line says that).
       const sendWhy=o.web||sending?'':unavailable?(unavailable===problem?'':unavailable):block||(sim?'':o.busy());
       const feedback=o.motionModule?.()||code?.feedback==='gyro'?'Only heading is measured. Timed travel cannot correct a sideways push.':
         code?.feedback==='encoders'?'Drive encoders and the IMU correct measured errors. Wheel slip can hide a push.':
         code?.feedback?`The robot uses ${({fused:'Pinpoint',optical:'OTOS'})[code.feedback]||'odometry pods and the IMU'} to correct its position and heading.`:'';
-      const actions=ok&&code?`${code.armActions?.length?`<p class="cal-sense-note">Place ${esc(code.armActions.join(', '))} at their home positions and check clearance before INIT. During INIT, press and release both bumpers on gamepad 1. Wait for confirmation before START.</p>`:''}${code.omittedActions?`<p class="cal-sense-note">${esc(code.omittedActions)}</p>`:''}`:'';
-      const guidance=(o.competition?.()||'')+actions+(ok&&code?`${feedback?`<p class="hint">${feedback}</p>`:''}${code.pendingActions?.length?`<p class="cal-sense-note">Add code in RobotActions for ${esc(code.pendingActions.join(', '))}. These actions will be skipped until then.</p>`:''}`:'');
+      const Note=(text,bad)=>h('p',{className:'cal-sense-note'+(bad?' bad':'')},text);
+      const guidance=ok&&code?[code.armActions?.length?h('p',{key:'arm',className:'cal-sense-note'},`Place ${code.armActions.join(', ')} at their home positions and check clearance before INIT. During INIT, press and release both bumpers on gamepad 1. Wait for confirmation before START.`):null,
+        code.omittedActions?h('p',{key:'left',className:'cal-sense-note'},code.omittedActions):null,feedback?h('p',{key:'sense',className:'hint'},feedback):null,
+        code.pendingActions?.length?h('p',{key:'todo',className:'cal-sense-note'},`Add code in RobotActions for ${code.pendingActions.join(', ')}. These actions will be skipped until then.`):null]:null;
+      const rules=o.competition?.()||'',competition=rules?h(Html,{className:'export-rules',html:rules}):null;
       // Why Send is off is the full-size block above the card, never inside it (one level of boxes).
-      const html=`${sendWhy?`<div class="notice warn cal-wait"><p>${esc(sendWhy)}</p></div>`:''}<section class="cal-card rt-card at-card"><h2>Autonomous</h2><p class="hint">${o.web?'Review the route before saving your code.':sendLabel()+' puts the route you planned in Simulate on the robot.'} The first time you run it, put the robot on a stand so its wheels are off the ground.</p>
-        <div class="at-route"><div class="at-facts"><b>${esc(route.name||'Route')}</b><span>${esc(route.paths?facts(route):'No paths yet')}</span>${route.paths?`<span class="at-run${route.report?.level?` ${esc(route.report.level)}`:''}">${run}</span>`:''}</div><div class="button-row">${planButton||'<button type="button" class="secondary" data-at="run">Open Run &amp; review</button>'}</div></div>
-        ${guidance}
-        ${o.fieldCamera?`<label class="check-row at-fieldcam"><input type="checkbox" data-at-fieldcam${o.fieldCamera.get()?' checked':''}><span><b>Make this a Field camera run</b>Open Watch in Calibrate → Field to compare this route’s real run with the plan from Simulate.</span></label>`:''}
-        ${problem?`<p class="cal-sense-note bad">${esc(problem)}</p>`:names?`<p class="cal-sense-note bad" data-at-names>${esc(names)}</p>`:''}
-        <div class="button-row rt-send">${o.web?'<button type="button" class="primary" data-at="files">Save to a file</button>':`<button type="button" class="primary" data-at="send"${disabled(sendReason)}${sending?' aria-busy="true"':''}>${sending?'Sending…':sendLabel()}</button>${sim&&o.toFiles?'<button type="button" class="secondary" data-at="files">Save to a file</button>':''}`}<span class="hint at-named">Shows on ${station()} as “${esc(name)}”. <button type="button" class="text-button" data-at="rename"${disabled(renameWhy)}>Rename…</button></span></div>
-        <p class="hint" role="status" data-at-status>${esc(ok?status(route,name):'')}</p></section>
-        <dialog class="at-name" aria-labelledby="at-name-title"><form method="dialog"><h2 id="at-name-title">Name the autonomous</h2><p class="hint">This is the name ${station()} shows in its Autonomous list.</p><div class="cal-field"><label for="at-name-input">Name</label><input id="at-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div><div class="button-row"><button type="submit" value="go" class="primary" data-at-go>${sendLabel()}</button><button type="submit" value="no" formnovalidate class="secondary">Cancel</button></div></form></dialog>`;
-      // The same page again changes nothing: an open pop-up or the code being read is left alone.
-      if(html!==drawn&&!box.querySelector?.('dialog[open]')){drawn=html;box.innerHTML=html;}
+      const Send=()=>[sendWhy?h('div',{key:'why',className:'notice warn cal-wait'},h('p',null,sendWhy)):null,
+        h('section',{key:'card',className:'cal-card rt-card at-card'},
+          h('div',{className:'at-route'},h('div',{className:'at-facts'},h('b',null,route.name||'Route'),h('span',null,route.paths?facts(route):'No paths yet'),
+            route.paths?h('span',{className:'at-run'+(route.report?.level?' '+route.report.level:'')},run):null),
+            h('div',{className:'button-row'},planButton||h('button',{type:'button',className:'secondary','data-at':'run'},'Open Run & review'))),
+          guidance,
+          o.fieldCamera?h('label',{className:'check-row at-fieldcam'},h(Check,{'data-at-fieldcam':'',checked:!!o.fieldCamera.get()}),h('span',null,h('b',null,'Make this a Field camera run'),'Open Watch in Calibrate → Field to compare this route’s real run with the plan from Simulate.')):null,
+          h('p',{className:'hint'},(o.web?'Review the route before saving your code. ':'')+'The first time you run it, put the robot on a stand so its wheels are off the ground.'),
+          problem?Note(problem,true):names?h('p',{className:'cal-sense-note bad','data-at-names':''},names):null,
+          h('div',{className:'button-row rt-send'},o.web?h('button',{type:'button',className:'primary','data-at':'files'},'Save to a file'):[
+            h('button',{key:'send',type:'button',className:'primary','data-at':'send',...off(sendReason),'aria-busy':sending||undefined},sending?'Sending…':sendLabel()),
+            sim&&o.toFiles?h('button',{key:'files',type:'button',className:'secondary','data-at':'files'},'Save to a file'):null]),
+          h('p',{className:'hint at-named'},`Shows on ${station()} as “${name}”. `,h('button',{type:'button',className:'text-button','data-at':'rename',...off(renameWhy)},'Rename…')),
+          h('p',{className:'hint',role:'status','data-at-status':''},ok?status(route,name):''),competition),
+        h('dialog',{key:'name',className:'at-name','aria-labelledby':'at-name-title'},h('form',{method:'dialog'},h('h2',{id:'at-name-title'},'Name the autonomous'),
+          h('p',{className:'hint'},`This is the name ${station()} shows in its Autonomous list.`),
+          h('div',{className:'cal-field'},h('label',{htmlFor:'at-name-input'},'Name'),h('input',{id:'at-name-input',type:'text',maxLength:60,autoComplete:'off',spellCheck:false})),
+          h('div',{className:'button-row'},h('button',{type:'submit',value:'go',className:'primary','data-at-go':''},sendLabel()),h('button',{type:'submit',value:'no',formNoValidate:true,className:'secondary'},'Cancel'))))];
+      // An open pop-up is left alone.
+      if(!box.querySelector?.('dialog[open]'))show(box,Send());
       // Save to a file: this autonomous as the code Send to robot puts on the robot, or why there is none yet (the formats under
       // it can also include companion files).
-      if(!o.filesBox)return;const files=`<h2>Save autonomous code</h2>
-        ${problem?`<p class="cal-sense-note bad">${esc(problem)}</p>`:''}
-        ${guidance}
-        <div class="button-row">${planButton}<button type="button" class="primary" data-at="save"${disabled(unavailable)}>Save source file…</button><button type="button" class="secondary" data-at="copy"${disabled(unavailable)}>Copy code</button><span class="hint" role="status" data-at-saved>${esc(savedNote)}</span></div>
-        ${code&&ok?`<details class="usb-facts"><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-at-code>${esc(code.source)}</pre></details>`:''}`;
-      if(files!==filesDrawn){filesDrawn=files;o.filesBox.innerHTML=files;}}
+      if(o.filesBox)show(o.filesBox,[h('h2',{key:'title'},'Save autonomous code'),problem?h('p',{key:'problem',className:'cal-sense-note bad'},problem):null,guidance,
+        h('div',{key:'save',className:'button-row'},planButton,h('button',{type:'button',className:'primary','data-at':'save',...off(unavailable)},'Save source file…'),
+          h('button',{type:'button',className:'secondary','data-at':'copy',...off(unavailable)},'Copy code'),h('span',{className:'hint',role:'status','data-at-saved':''},savedNote)),
+        competition?h('div',{key:'rules'},competition):null]);
+      if(o.codeBox)show(o.codeBox,h(Code,{name:code&&ok?code.name:'',source:code&&ok?code.source:'','data-at-code':'',why:problem||'Torque is writing the code…'}));}
     // The pop-up: the name, then what to do with it (send it, or only keep it).
     function ask(sendAfter){const d=box.querySelector('dialog.at-name');if(!d)return;const target=o.connected(),route=o.route(),original=sourceKey(route,nameOf(o,route)),input=d.querySelector('input'),go=d.querySelector('[data-at-go]');input.value=nameOf(o,route);go.textContent=sendAfter?sendLabel():'Save the name';d.returnValue='';
       // A name something else on this robot has keeps the pop-up open, with the browser's own message at the box.
@@ -84,7 +94,7 @@
         const live=o.route();if(original!==sourceKey(live,nameOf(o,live))||live.problem||sendAfter&&(o.supported()||o.sendBlock?.()||o.busy()||target!==o.connected())){
           said=o.busy()||'The route or robot changed. Review it and try again.';noteFor=o.connected();render();return;
         }
-        const next=cleanName(input.value);o.name.set(next===defaultName(route)?'':next);said='';codeKey='';code=null;drawn='';
+        const next=cleanName(input.value);o.name.set(next===defaultName(route)?'':next);said='';codeKey='';code=null;
         if(!sendAfter)return render();sending=true;render();
         const expected=sourceKey(o.route(),nameOf(o,o.route()));
         Promise.resolve().then(()=>o.code()).then(out=>{
@@ -95,17 +105,17 @@
             if(expected!==sourceKey(current,nameOf(o,current))||target!==o.connected())return;
             o.sent.set(JSON.stringify({sig:sig(out.source),target,name:nameOf(o,current),at:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}));said=t||'';noteFor=target;
           });})
-          .catch(e=>{said=e?.written?.length?e.message:`It was not sent: ${e?.message||e}`;noteFor=target;}).finally(()=>{sending=false;drawn='';render();});};
+          .catch(e=>{said=e?.written?.length?e.message:`It was not sent: ${e?.message||e}`;noteFor=target;}).finally(()=>{sending=false;render();});};
       if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');input.focus();input.select?.();}
-    box.addEventListener('change',e=>{const f=e.target.closest?.('[data-at-fieldcam]');if(f){o.fieldCamera?.set(!!f.checked);drawn='';render();}});
+    box.addEventListener('change',e=>{const f=e.target.closest?.('[data-at-fieldcam]');if(f){o.fieldCamera?.set(!!f.checked);render();}});
     if(routePick)routePick.onchange=async()=>{if(routePick.value===o.activeRoute())return;picking=true;said='';savedNote='';render();
       try{await o.pickRoute(routePick.value);}catch(e){said=savedNote=`Could not open the route: ${e.message}`;noteFor=o.connected();}finally{picking=false;render();}};
-    const click=e=>{const a=e.target.closest?.('[data-at]')?.dataset.at;if(!a)return;const note=t=>{savedNote=t;const n=o.filesBox?.querySelector?.('[data-at-saved]');if(n)n.textContent=t;filesDrawn='';};
+    const click=e=>{const a=e.target.closest?.('[data-at]')?.dataset.at;if(!a)return;const note=t=>{savedNote=t;render();};
       if(a==='run')return void o.toRun?.();
       if(a==='plan')return void o.toPlan?.();if(a==='files')return void o.toFiles?.();
       if(a==='send')return o.connected()?ask(true):render();if(a==='rename')return ask(false);const route=o.route();if(!code||route.problem||o.supported()||sourceKey(route,nameOf(o,route))!==codeKey)return render();
       if(a==='save')return void Promise.resolve(o.saveFile(code.name,code.source)).then(f=>note(f?`Saved to ${f}`:''),x=>note(`It was not saved: ${x?.message||x}`));
-      if(a==='copy')return void Promise.resolve(o.copy(code.source)).then(()=>note('Copied.'),()=>note('It could not be copied. Open See the code and copy it from there.'));};
+      if(a==='copy')return void Promise.resolve(o.copy(code.source)).then(()=>note('Copied.'),()=>note('It could not be copied. Select the code on this page and copy it.'));};
     box.addEventListener('click',click);o.filesBox?.addEventListener?.('click',click);
     return {refresh:render,name:()=>nameOf(o,o.route())};}
   return {create,cleanName,defaultName,facts};});

@@ -567,7 +567,6 @@ body.sim-workspace{overflow:hidden}
 .sim-route-space .sim-route-options>summary{font-size:var(--text-sm)}
 #simulation-view #sim-route-space{width:100%!important}
 .sim-route-options{border-top:0}
-#sim-export-recommended:has(.sim-format:not([hidden])){margin-top:16px}
 #sim-export-status:empty{display:none}
 .driver-station #sim-plan-next.blocked{background:var(--warning-bg);border-color:var(--warning);color:var(--text)}
 #sim-route-step .button-row{margin-top:8px}
