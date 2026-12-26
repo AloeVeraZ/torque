@@ -2,7 +2,6 @@
 @layer system {
   .export-split { display: grid; grid-template-columns: minmax(20rem, 34rem) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
   .export-choices { min-width: 0; }
-  #export-view .export-split > .export-choices :is(.at-card, .export-card), #export-view .export-split > .export-card { width: 100% !important; }
   .export-code { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .export-code-head { display: flex; align-items: baseline; gap: var(--space-3); min-height: 2rem; }
   .export-code-head > h2 { margin: 0; }

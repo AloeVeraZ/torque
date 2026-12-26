@@ -48,8 +48,9 @@
       const renameWhy=route.problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':'');
       // block: why only Send waits (an IMU not tuned yet); the code is still written, saved and copied.
       const block=o.sendBlock?.()||'',sendReason=unavailable||block||(sim?(o.motionModule?.()?'Connect the MotionModule first.':'Connect the Control Hub by USB or Wi-Fi first.'):o.busy());
-      // Why Send to robot is off, in the full-size block above it: not a problem already said in red, nor no robot (Export's own line says that).
-      const sendWhy=o.web||sending?'':unavailable?(unavailable===problem?'':unavailable):block||(sim?'':o.busy());
+      // Why Send to robot is off, in the full-size block above it: not a problem already said in red. With no robot,
+      // Export's own block says that, and what else is missing (block) is a line in the card: one block at a time.
+      const sendWhy=o.web||sending?'':unavailable?(unavailable===problem?'':unavailable):sim?'':block||o.busy();
       const feedback=o.motionModule?.()||code?.feedback==='gyro'?'Only heading is measured. Timed travel cannot correct a sideways push.':
         code?.feedback==='encoders'?'Drive encoders and the IMU correct measured errors. Wheel slip can hide a push.':
         code?.feedback?`The robot uses ${({fused:'Pinpoint',optical:'OTOS'})[code.feedback]||'odometry pods and the IMU'} to correct its position and heading.`:'';
@@ -66,7 +67,7 @@
             h('div',{className:'button-row'},planButton||h('button',{type:'button',className:'secondary','data-at':'run'},'Open Run & review'))),
           guidance,
           h('p',{className:'hint'},(o.web?'Review the route before saving your code. ':'')+'The first time you run it, put the robot on a stand so its wheels are off the ground.'),
-          problem?Note(problem,true):names?h('p',{className:'cal-sense-note bad','data-at-names':''},names):null,
+          problem?Note(problem,true):names?h('p',{className:'cal-sense-note bad','data-at-names':''},names):null,sim&&block&&!o.web?Note(block):null,
           h('div',{className:'button-row rt-send'},o.web?h('button',{type:'button',className:'primary','data-at':'files'},'Save to a file'):[
             h('button',{key:'send',type:'button',className:'primary','data-at':'send',...off(sendReason),'aria-busy':sending||undefined},sending?'Sending…':sendLabel()),
             sim&&o.toFiles?h('button',{key:'files',type:'button',className:'secondary','data-at':'files'},'Save to a file'):null]),
