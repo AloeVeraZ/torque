@@ -136,12 +136,23 @@ wifiTest('a hub without the helper gets it, then joins with one request, step by
   // As the helper's URLDecoder reads it.
   assert.deepEqual(Object.fromEntries(new URLSearchParams(h.posts[0])),{do:'join',name:NAME,password:PASS});
 });
+// An older helper that works.
+const EARLIER=SOURCE.replace(/static final int VERSION = \d+/,`static final int VERSION = ${VERSION-1}`);
+wifiTest('a helper that is only slow to answer is never taken off or written over',async({joinWifi})=>{
+  // Its page times out; the team's code does not build, so taking it off would leave the robot without it for good.
+  const slow=(o,reads=Infinity)=>{const h=hub({file:EARLIER,status:{version:VERSION-1},teamFails:true,...o}),http=h.http;let n=0;h.http=async(m,p,...a)=>{if(m==='GET'&&p==='/torque/wifi'&&n++<reads)throw Error('The robot did not answer in time.');return http(m,p,...a);};return h;};
+  for(const o of [{},{teamFails:false,buildOk:[false,true]}]){const h=slow(o),r=await joinWifi(h,NAME,PASS);assert.equal(r.problem,'no-answer');assert.equal(h.file(),EARLIER);assert.ok(!wrote(h),h.log.join('\n'));assert.deepEqual(h.posts,[]);}
+  // Only the first read was slow: the next one hears it, and the update that does not build puts the working helper back.
+  const h=slow({teamFails:false,buildOk:[false,true]},1);assert.equal((await joinWifi(h,NAME,PASS)).problem,'build');assert.equal(h.file(),EARLIER);
+});
 wifiTest('a hub with the helper is only asked; one taken off that still answers is put on again',async({joinWifi})=>{
   const h=hub({file:SOURCE,moves:[ON]});assert.equal((await joinWifi(h,NAME,PASS)).ok,true);assert.ok(!wrote(h));
   const g=hub({running:true,moves:[ON]});assert.equal((await joinWifi(g,NAME,PASS)).ok,true);assert.equal(g.file(),SOURCE);
-  // A page that answers nonsense counts as no helper: the file is checked and the app restarted.
+  // One bad answer is read again, with nothing restarted.
   const n=hub({file:SOURCE,moves:[ON]}),http=n.http;let odd=1;n.http=async(m,p,...a)=>p==='/torque/wifi'&&odd-->0?{status:200,text:'?'}:http(m,p,...a);
-  assert.equal((await joinWifi(n,NAME,PASS)).ok,true);assert.ok(n.log.some(l=>l.startsWith('shell am ')));
+  assert.equal((await joinWifi(n,NAME,PASS)).ok,true);assert.ok(!wrote(n));
+  // Saved and never started: the app has no such page, so the file is checked and the app restarted.
+  const off=hub({file:SOURCE,running:false,moves:[ON]});assert.equal((await joinWifi(off,NAME,PASS)).ok,true);assert.ok(off.log.some(l=>l.startsWith('shell am ')));
 });
 wifiTest('an older helper is kept, then replaced',async({joinWifi})=>{
   const h=hub({file:OLD,status:{version:.5},moves:[ON]}),kept=[];

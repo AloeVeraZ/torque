@@ -2729,7 +2729,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     // Setup's own hub, not the robot's: while Setup keeps its plan, or the robot has no configuration (useHubConfig), it only goes from Setup.
     if(!xml||project.planUnsent)return void(applyWiring(window.DeckWiring.setHub(project.robot.wiring,id,false)),setupRender());
     if(!activeSaid())return setupFail(NOT_SAID);
-    const tag=window.DeckHardware.hubKind(id)==='servoHub'?'ServoHub':'LynxModule';let out;try{out=RobotConfig.removeHub(xml,{address:hub.address,tag});}catch(e){return setupFail(`Torque could not remove ${label}. ${e.message}`);}
+    const tag=window.DeckHardware.hubKind(id)==='servoHub'?'ServoHub':'LynxModule';let out;try{const meant=window.DeckHubSetup.hubsOf(RobotConfig.parse(xml)).ids.find(([k,h])=>k===id&&h.address===hub.address)?.[1];out=RobotConfig.removeHub(xml,{address:hub.address,tag,portal:meant?.portal});}catch(e){return setupFail(`Torque could not remove ${label}. ${e.message}`);}
     if(out.xml===xml)return useHubConfig(window.DeckHubSetup.withScan(xml?RobotConfig.parse(xml):{devices:[],hubs:[]},setupRobot.portals),{name:name||'no configuration'},'#rs-matched',document.createElement('ul'));
     if(out.devices.length&&!confirm(`${label} has ${out.devices.length===1?'1 device':`${out.devices.length} devices`} set up on it: ${out.devices.map(d=>d.name).join(', ')}. Remove the hub and ${out.devices.length===1?'it':'them'} from “${name}”?`))return;
     if(!editorVirtual&&configEditor?.current()===name&&configEditor.dirty()&&!confirm(`Your changes to “${name}” in Configure are not saved. Discard them?`))return;

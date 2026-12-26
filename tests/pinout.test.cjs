@@ -126,3 +126,37 @@ test('wiring notes kept on the computer are checked like the ones in a file',()=
   assert.deepEqual(C.cleanNotes({a:{gear:'13.7:1',encoder:false,x:1},b:{gear:5},c:null,d:'x'}),{a:{gear:'13.7:1',encoder:false}});
   assert.deepEqual(C.cleanNotes(null),{});assert.deepEqual(C.cleanNotes([1]),{});
 });
+
+const portal=(serial,parent,body,made=serial==='(embedded)'?'Control Hub Portal':'Expansion Hub Portal 1')=>`<LynxUsbDevice name="${made}" serialNumber="${serial}" parentModuleAddress="${parent}">${body}</LynxUsbDevice>`;
+const robot=(...p)=>`<Robot type="FirstInspires-FTC">${p.join('')}</Robot>`,lynx=(name,port,body='')=>`<LynxModule name="${name}" port="${port}">${body}</LynxModule>`;
+
+test('a single webcam goes on the USB 3.0 port, and with a Limelight the webcam keeps it',()=>{
+  const xml=cams=>robot(cams,portal('(embedded)',173,lynx('Control Hub',173))),one=sheet(xml('<Webcam name="Webcam 1" serialNumber="A" />')).svg;
+  assert.ok(one.includes('>USB 3.0</text>'));
+  assert.equal((one.match(/>USB 2\.0<\/text>/g)||[]).length,1,'only the port’s own label');assert.equal((one.match(/>USB 3\.0<\/text>/g)||[]).length,2,'the port and the card');
+  const two=sheet(xml('<Webcam name="Webcam 1" serialNumber="A" /><EthernetDevice name="limelight" serialNumber="B" ipAddress="172.29.0.1" />')).svg;
+  assert.match(two,/>USB 3\.0<\/text>[^]*>Webcam 1</);assert.equal((two.match(/>USB 3\.0<\/text>/g)||[]).length,2);
+});
+
+test('an Expansion Hub on a USB cable is not a second Control Hub',()=>{
+  const xml=robot('<Webcam name="Webcam 1" serialNumber="A" />',portal('DQ1',2,lynx('Expansion Hub 2',2)),portal('(embedded)',173,lynx('Control Hub',173))),s=sheet(xml);
+  assert.deepEqual(s.svg.match(/(CONTROL|EXPANSION) HUB · [^<]+/g),['CONTROL HUB · Control Hub','EXPANSION HUB · Expansion Hub 2']);
+  assert.match(s.svg,/>Webcam 1</,'the webcam is drawn');assert.match(s.svg,/Power to Expansion Hub 2/);assert.doesNotMatch(s.svg,/RS485 to /,'it is reached over USB');
+  assert.equal(C.hubFor('control',C.modulesOf(C.parse(xml))).address,173);assert.equal(C.hubFor('expansion',C.modulesOf(C.parse(xml))).address,2);
+});
+
+test('every hub in a chain has its RS485 and power cables',()=>{
+  const xml=robot(portal('(embedded)',173,lynx('Control Hub',173)+lynx('Expansion Hub 2',2)+'<ServoHub name="Servo Hub 3" port="3" /><ServoHub name="Servo Hub 4" port="4" />')),s=sheet(xml);
+  assert.equal((s.svg.match(/<path d="M[\d.]+ [\d.]+ H[\d.]+ V[\d.]+ H[\d.]+" fill="none" stroke="#ca8a04"/g)||[]).length,3,'three RS485 cables');
+  assert.match(s.svg,/Power for Servo Hub 4/,'a second Servo Hub is told where its power comes from');
+  const b=s.boxes;for(let i=0;i<b.length;i++)for(let j=i+1;j<b.length;j++){const p=b[i],q=b[j];assert.ok(p.x+p.w<=q.x||q.x+q.w<=p.x||p.y+p.h<=q.y||q.y+q.h<=p.y,'no overlap');}
+});
+
+test('the code column names a configured LED as the SDK’s LED',()=>{
+  assert.match(C.javaFor({name:'x',tag:'Led',kind:'led'}).declare,/^LED x = hardwareMap\.get\(LED\.class/);assert.equal(C.javaFor({name:'x',tag:'Led'}).import,'com.qualcomm.robotcore.hardware.LED');
+});
+
+test('an Expansion Hub on USB counts toward the one a robot may have',()=>{
+  global.window=global;global.DeckRobotConfig=C;global.DeckDeviceArt=A;const CE=require('../ui/sim-config-editor.js'),xml=robot(portal('DQ1',2,lynx('Expansion Hub 2',2)),portal('(embedded)',173,lynx('Control Hub',173)+lynx('Expansion Hub 3',3)));
+  assert.match(CE.ruleNotes(CE.load('x',xml,null)).join(),/2 Expansion Hubs/);
+});

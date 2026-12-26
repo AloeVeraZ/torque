@@ -116,3 +116,15 @@ test('a webcam Scan found goes into a configuration under <Robot> with its seria
   const again=E.load('a',out,null);assert.equal(again.webcams.length,1);again.webcams=[];assert.deepEqual(R.webcamsOf(E.xmlOf(again)),[]);assert.deepEqual(R.webcamsOf(R.withWebcams(R.withWebcams(xml,[{name:'A',serial:'1'}]),[{name:'B',serial:'2'}])),[{name:'B',serial:'2'}]);
   const hub=RC.removeHub(out,{address:173}).xml;assert.equal(R.webcamsOf(hub).length,1,'removing a hub keeps the webcam');
 });
+
+test('removing one hub leaves the hub with the same address on another USB portal',()=>{
+  const portal=(serial,parent,body)=>`<LynxUsbDevice name="${serial}" serialNumber="${serial}" parentModuleAddress="${parent}">${body}</LynxUsbDevice>`;
+  const xml=`<Robot type="FirstInspires-FTC">${portal('DQ1',2,'<LynxModule name="USB Hub" port="2"><Servo name="arm" port="0" /></LynxModule>')}${portal('(embedded)',173,'<LynxModule name="Control Hub" port="173"></LynxModule><LynxModule name="Chain Hub" port="2"><Servo name="claw" port="0" /></LynxModule>')}</Robot>`;
+  const bare=RC.removeHub(xml,{address:2,tag:'LynxModule'});assert.deepEqual(bare.devices.map(d=>d.name),['claw'],'the Control Hub’s own chain first');assert.deepEqual(RC.parse(bare.xml).devices.map(d=>d.name),['arm']);
+  const usb=RC.removeHub(xml,{address:2,tag:'LynxModule',portal:'DQ1'});assert.deepEqual(usb.devices.map(d=>d.name),['arm']);assert.deepEqual(RC.parse(usb.xml).devices.map(d=>d.name),['claw']);
+});
+
+test('Setup’s Control Hub is the robot’s own board, whatever order the portals are in',()=>{
+  const xml=`<Robot type="FirstInspires-FTC"><LynxUsbDevice name="a" serialNumber="DQ1" parentModuleAddress="2"><LynxModule name="USB Hub" port="2" /></LynxUsbDevice><LynxUsbDevice name="b" serialNumber="(embedded)" parentModuleAddress="173"><LynxModule name="Control Hub" port="173" /></LynxUsbDevice></Robot>`;
+  assert.equal(HS.hubsOf(RC.parse(xml)).control.address,173);
+});

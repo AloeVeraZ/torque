@@ -61,6 +61,8 @@ async function session(carrier,task,{timeout=8000,socket=null}={}){
   }finally{over=true;closeOff?.();if(live)usbLive--;ds.stop();off();if(!socket)await link.close();}
 }
 const configFile=name=>({name,resourceId:0,location:'LOCAL_STORAGE',isDirty:false});
+// The robot's own entry for a name: a configuration built into its app is asked for by that, not as a saved file.
+const entryOf=(files,name)=>files.find(f=>f.name===name)||configFile(name);
 const QUIET=what=>`The robot ${what}. Check that the robot is on and connected, then try again.`;
 // What Torque was doing when it asked the robot command, for a message a student reads.
 function stepOf(command,extra){let name='';try{name=JSON.parse(extra)?.name||'';}catch{}
@@ -112,7 +114,7 @@ async function writeConfiguration(carrier,{name,xml,replace=false,base,active}={
     // The robot may have saved it and only its answer was lost, so this does not say the save failed.
     const quiet=`The robot did not answer while saving “${name}”. Your changes are still here. Check that the robot is on and connected, then try again.`;
     // Replacing one the robot has: its file as it was, so a save whose answer was lost is told from one that never arrived.
-    const read=ms=>ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name)),ms),before=had?await read(base===undefined?Math.min(timeout,3000):timeout).catch(()=>null):null;
+    const read=(ms,file=configFile(name))=>ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(file),ms),before=had?await read(base===undefined?Math.min(timeout,3000):timeout,entryOf(files,name)).catch(()=>null):null;
     if(base!==undefined){const from=[].concat(base),fresh=from.includes(null);if(had&&before===null)throw Error(quiet);
       if(had?![xml,...from].some(x=>x!==null&&RobotConfig.sameSetup(before,x)):!fresh)throw Error(`“${name}” on the robot is not the one Torque read. It was changed, or this is a different robot. Nothing was written.`);
       if(now!==name&&now!==active&&files.some(c=>c.name===now))throw Error(`“${now}” is the robot’s active configuration now, so nothing was written. Press Check again in Setup → Hubs.`);}
@@ -132,7 +134,7 @@ async function writeConfiguration(carrier,{name,xml,replace=false,base,active}={
 // The first 24, and the active one wherever it is listed. That one is asked for twice, and stays in configurations with no file when it cannot be read.
 async function readConfigurations(carrier,{timeout=8000,socket=null}={}){
   return session(carrier,async link=>{const {ask}=link,{files,active}=await configurations(link,timeout),out={},listed=files.some(f=>f.name===active);
-    const read=async name=>{try{const xml=await ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(configFile(name)));if(/<Robot\b/.test(xml))out[name]=xml;}catch{}};
+    const read=async name=>{try{const xml=await ask('CMD_REQUEST_PARTICULAR_CONFIGURATION',JSON.stringify(entryOf(files,name)));if(/<Robot\b/.test(xml))out[name]=xml;}catch{}};
     for(const name of new Set([...files.slice(0,24).map(f=>f.name),...(listed?[active]:[])]))await read(name);
     if(listed&&!out[active])await read(active);
     const deviceName=carrier.kind==='usb'?null:await rcDeviceName(carrier);return {source:'wifi',host:carrier.host,configurations:[...Object.keys(out),...(listed&&!out[active]?[active]:[])],active:{name:active},files:out,...(deviceName?{deviceName}:{})};},{timeout,socket});}
@@ -140,7 +142,7 @@ async function readConfigurations(carrier,{timeout=8000,socket=null}={}){
 // its hardware map is built from it. WRITES ON ROBOT, and the restart stops any op mode running.
 async function activateConfiguration(carrier,name,{timeout=8000,socket=null,restart=true}={}){
   return session(carrier,async link=>{const {ds,until,sent}=link,{files}=await configurations(link,timeout);if(!files.some(c=>c.name===name))throw Error(`The robot has no configuration named “${name}”.`);
-    await sent(ds.command('CMD_ACTIVATE_CONFIGURATION',JSON.stringify(configFile(name)),{retryMs:timeout}),timeout,QUIET(`did not answer while making “${name}” active`));await until(s=>s.activeConfig?.name===name,15000,QUIET(`did not make “${name}” active`));
+    await sent(ds.command('CMD_ACTIVATE_CONFIGURATION',JSON.stringify(entryOf(files,name)),{retryMs:timeout}),timeout,QUIET(`did not answer while making “${name}” active`));await until(s=>s.activeConfig?.name===name,15000,QUIET(`did not make “${name}” active`));
     const restarted=restart?await link.restart():false;return {name,restarted};},{timeout,socket});}
 // Deletes a saved configuration, as the Driver Station's Configure Robot does. WRITES ON ROBOT.
 async function deleteConfiguration(carrier,name,{timeout=8000,socket=null}={}){

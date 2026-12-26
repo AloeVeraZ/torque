@@ -195,3 +195,12 @@ test('the restart after a save is tried for about 2 s only',async t=>{
   const began=Date.now();assert.equal((await W.writeConfiguration(c,{name:'spare',xml:CONFIG_XML},{timeout:8000})).restarted,false);
   assert.ok(Date.now()-began<5000,`given up after ${Date.now()-began} ms`);
 });
+
+test('a configuration built into the robot app is read and made active by its own entry',async t=>{
+  const c=carrier('wifi',{sim:{configurations:[{name:'kit',xml:CONFIG_XML},{name:'other',xml:CONFIG_XML}],active:'other'}});t.after(()=>c.stop());
+  const own={name:'kit',resourceId:2131689472,location:'RESOURCE',isDirty:false},plain=c.sim.configFile.bind(c.sim),asked=[],handle=c.sim.handle.bind(c.sim);
+  c.sim.configFile=name=>name==='kit'?own:plain(name);c.sim.handle=(name,extra)=>{if(/^CMD_(REQUEST_PARTICULAR|ACTIVATE)_CONFIGURATION$/.test(name))asked.push([name,JSON.parse(extra)]);return handle(name,extra);};
+  await W.readConfigurations(c);await W.activateConfiguration(c,'kit',{restart:false});
+  const kit=asked.filter(([,f])=>f.name==='kit');assert.deepEqual(kit.map(([n])=>n),['CMD_REQUEST_PARTICULAR_CONFIGURATION','CMD_ACTIVATE_CONFIGURATION']);
+  for(const [,f] of kit)assert.deepEqual(f,own);
+});

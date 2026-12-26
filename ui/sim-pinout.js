@@ -16,7 +16,7 @@
   async function show({name,config,unsaved=false,photo,save,back}){
     if(drawing)return;drawing=true;
     try{
-      const tags=[...new Set([...config.devices,...(config.other||[])].map(d=>d.tag))],hubs=(config.hubs||[]).map(h=>h.tag==='ServoHub'?'#ServoHub':h.parent?'#ControlHub':'#ExpansionHub'),pictures={};
+      const tags=[...new Set([...config.devices,...(config.other||[])].map(d=>d.tag))],hubs=(config.hubs||[]).map(h=>h.tag==='ServoHub'?'#ServoHub':h.parent&&h.portal==='(embedded)'?'#ControlHub':'#ExpansionHub'),pictures={};
       await Promise.all([...tags,...new Set(hubs)].map(async t=>{const u=await photoOf(t,photo);if(u)pictures[t]=u;}));
       const sheet=P().build({...config,name,photos:pictures,java:d=>C().javaFor({...d,kind:C().kindOf(d.tag)}).type});
       showSheet({name,sheet,width:sheet.width,unsaved,save,back});

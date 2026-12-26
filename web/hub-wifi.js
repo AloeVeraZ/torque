@@ -151,7 +151,11 @@ async function fileGone(c){
 // WRITES AND BUILDS ON ROBOT, restarts the Robot Controller app and changes the robot's Wi-Fi.
 export const joinWifi=(c,name,password,{onStep,backup}={})=>settle(async at=>{
   const bad=checkForm(name,password);if(bad)return no(bad);
-  const {helper,status}=await readWifi(c);
+  let {helper,status}=await readWifi(c);
+  // No word is not "no helper": with one on the hub it is asked a few more times, and one that stays quiet is left as it is, since a
+  // working one could be taken off, or an update that fails could not be undone.
+  for(let i=0;!status&&i<5&&!await fileGone(c);i++){await sleep(1000);({helper,status}=await readWifi(c));}
+  if(helper==='no-answer'&&!await fileGone(c))return no('no-answer');
   // Torque's Wi-Fi link first (web/wifi-link.js), so Drive reaches the address this ends with: put on afterwards it restarts the app,
   // which can leave the robot on its own Wi-Fi. Not under a move. A link that could not go on is no stop: the helper says what is wrong.
   if(status?.state!=='moving'){

@@ -228,7 +228,7 @@ function renderEditor(){
     if(e.other.length)body.push(el('h3','cfg-heading','Other devices'),el('p','cfg-none',`${e.other.map(d=>`${d.name} (${d.tag})`).join(', ')}. Saving keeps these as they are.`));}
   else if(!hub){body.push(el('h3','cfg-heading',`Hubs in ${portalName(v.portal)}`));
     // The Control Hub first, then the hubs on its RS485 wire by address.
-    e.hubs.map((h,i)=>[h,i]).sort(([a],[b])=>Number(b.parent)-Number(a.parent)||(a.tag==='ServoHub')-(b.tag==='ServoHub')||a.address-b.address).forEach(([h,i])=>{if(h.portal!==v.portal)return;const n=e.devices.filter(d=>sameHub(d,h)).length;body.push(entry(h.name,`${h.tag==='ServoHub'?'Servo Hub':h.parent?'Control Hub':'Expansion Hub'}, address ${h.address}, ${n?count(n,'device'):'nothing set up on it yet'}${e.connected?(e.connected.has(C.hubKey(h.portal,h.address))?', connected':', not found on the robot'):''}`,()=>go({portal:v.portal,hub:i})));});
+    e.hubs.map((h,i)=>[h,i]).sort(([a],[b])=>Number(b.parent)-Number(a.parent)||(a.tag==='ServoHub')-(b.tag==='ServoHub')||a.address-b.address).forEach(([h,i])=>{if(h.portal!==v.portal)return;const n=e.devices.filter(d=>sameHub(d,h)).length;body.push(entry(h.name,`${h.tag==='ServoHub'?'Servo Hub':h.parent&&h.portal==='(embedded)'?'Control Hub':'Expansion Hub'}, address ${h.address}, ${n?count(n,'device'):'nothing set up on it yet'}${e.connected?(e.connected.has(C.hubKey(h.portal,h.address))?', connected':', not found on the robot'):''}`,()=>go({portal:v.portal,hub:i})));});
     // A hub on the RS485 chain can be written in before it is plugged in; the robot warns it is missing until it is.
     const addHub=(word,tag)=>button(`Add ${word}`,'cfg-btn cfg-add secondary',()=>{const h=C.newHub(e.hubs,tag,v.portal);if(!h){status('Every RS485 address from 1 to 10 is taken.','error');return;}e.hubs.push(h);e.dirty=true;renderEditor();});
     // A hub that is plugged in stays: only one the robot did not find can be taken out, and if the robot could not be asked, only after saying so.
@@ -289,7 +289,7 @@ async function showPinout(name,config,{unsaved=false}={}){
   if(pinBusy)return;pinBusy=true;
   try{
     const tags=[...new Set([...config.devices,...(config.other||[])].map(d=>d.tag))],photos={};status('Drawing the pinout…');
-    const hubs=(config.hubs||[]).map(h=>h.tag==='ServoHub'?'#ServoHub':h.parent?'#ControlHub':'#ExpansionHub');
+    const hubs=(config.hubs||[]).map(h=>h.tag==='ServoHub'?'#ServoHub':h.parent&&h.portal==='(embedded)'?'#ControlHub':'#ExpansionHub');
     await Promise.all([...tags,...new Set(hubs)].map(async t=>{const u=await photo(t);if(u)photos[t]=u;}));
     const sheet=P.build({...config,name,robot:connected()?await robotName():'',photos,java:d=>C.javaFor({...d,kind:C.kindOf(d.tag)}).type});
     if(pin?.url)URL.revokeObjectURL(pin.url);

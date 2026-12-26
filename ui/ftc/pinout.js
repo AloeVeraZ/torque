@@ -9,6 +9,8 @@
   const A=root.DeckDeviceArt||(typeof require==='function'?require('./device-art.js'):null);
   const esc=A.esc,FONT='Segoe UI,Inter,Helvetica,Arial,sans-serif';
   const COLOR={motor:'#dc2626',encoder:'#2563eb',servo:'#ea8a00',digital:'#16a34a',analog:'#9333ea',i2c:'#0d9488',usb:'#475467',power:'#dc2626',rs485:'#ca8a04',link:'#ca8a04'};
+  // A Control Hub's own board. An Expansion Hub on a USB cable is its portal's parent too, and is not one.
+  const main=h=>h.parent&&h.portal==='(embedded)';
   const TITLE={motor:'MOTOR',servo:'SERVO',digital:'DIGITAL',analog:'ANALOG',i2c:'I2C',usb:'USB',power:'POWER',rs485:'RS485'};
   const fixed=n=>Math.round(n*10)/10;
   // Product photos for this sheet ({tag: data URL}); a tag with none is drawn.
@@ -29,7 +31,7 @@
     for(const [x,y] of [[22,22],[W-22,22],[22,H-22],[W-22,H-22]])c.push(`<circle cx="${x}" cy="${y}" r="9" fill="#0f1114"/><circle cx="${x}" cy="${y}" r="5" fill="#3b4048"/>`);
     // The big diagonal band and the hub's name, as on its label.
     c.push(`<polygon points="${W*.40},${H*.84} ${W*.53},${H*.84} ${W*.76},${H*.10} ${W*.63},${H*.10}" fill="#f2683a"/>`,r(W*.22,H*.36,W*.54,H*.27,'#f4f4f4',4),
-      t(W*.49,H*.36+34,h.parent?'CONTROL HUB':'EXPANSION HUB',{size:25,weight:800,fill:'#1c1f23',anchor:'middle',more:' font-style="italic"'}),
+      t(W*.49,H*.36+34,main(h)?'CONTROL HUB':'EXPANSION HUB',{size:25,weight:800,fill:'#1c1f23',anchor:'middle',more:' font-style="italic"'}),
       t(W*.49,H*.36+58,`${h.name} · address ${h.address}`,{size:12.5,weight:600,fill:'#344054',anchor:'middle'}),
       t(W*.49,H*.36+76,h.portal==='(embedded)'?'Control Hub Portal':`USB portal ${h.portal}`,{size:10.5,fill:'#667085',anchor:'middle'}));
     const group=(x,y,w,h,label,vertical=false)=>{c.push(r(x,y,w,h,'#f2683a',4));if(label)c.push(vertical?t(0,0,label,{size:9,weight:700,fill:'#fff',anchor:'middle',more:` transform="translate(${x+w/2+3} ${y+h/2}) rotate(-90)"`}):t(x+w/2,y+h-4,label,{size:9,weight:700,fill:'#fff',anchor:'middle'}));};
@@ -52,7 +54,7 @@
     for(let p=0;p<4;p+=2){const y=LYNX.analog(p);port(W-30,y-10,26,20,on(`analog:${p}`)||on(`analog:${p+1}`),COLOR.analog,`${p}-${p+1}`,[W-48,y+4]);}
     c.push(t(0,0,'ANALOG',{size:9,weight:700,fill:'#c9ced6',anchor:'middle',more:` transform="translate(${W-70} ${LYNX.analog(0)})  rotate(-90)"`}));
     // A Control Hub's USB and HDMI ports are on its front edge, drawn along the top.
-    if(h.parent&&h.portal==='(embedded)')['USB-C','USB 2.0','USB 3.0','HDMI'].forEach((l,i)=>{const x=LYNX.usb[i];c.push(r(x-20,-6,40,14,on(`usb:${i}`)?'#f6f3ea':'#8b8f96',2,on(`usb:${i}`)?` stroke="${COLOR.usb}" stroke-width="3"`:''),t(x,24,l,{size:9,weight:700,fill:'#c9ced6',anchor:'middle'}));});
+    if(main(h))['USB-C','USB 2.0','USB 3.0','HDMI'].forEach((l,i)=>{const x=LYNX.usb[i];c.push(r(x-20,-6,40,14,on(`usb:${i}`)?'#f6f3ea':'#8b8f96',2,on(`usb:${i}`)?` stroke="${COLOR.usb}" stroke-width="3"`:''),t(x,24,l,{size:9,weight:700,fill:'#c9ced6',anchor:'middle'}));});
     return c.join('');
   }
   // REV Servo Hub (REV-11-1855): six servo ports, power and RS485.
@@ -157,7 +159,7 @@
     });
     // Right: RS485 to the other hubs, then I2C buses 3-0, digital 7-0 and analog 3-0, as they sit top to bottom.
     const rows=[];
-    if(links.rs485)rows.push({kind:'link',port:LYNX.rs485,ideal:LYNX.rs485,size:LINK.h,link:links.rs485});
+    for(const link of [links.rs485In,links.rs485Out])if(link)rows.push({kind:'link',port:LYNX.rs485,ideal:LYNX.rs485,size:LINK.h,link});
     if(!servoOnly){
       for(let b=3;b>=0;b--){const list=fam('i2c').filter(d=>d.bus===b).sort((a,c)=>Number(!!A.info(a.tag).builtIn)-Number(!!A.info(c.tag).builtIn)||a.port-c.port);if(list.length)rows.push({kind:'i2c',bus:b,list,port:LYNX.i2c(b),ideal:LYNX.i2c(b),size:CARD.h});}
       // Digital and analog cards are compact when the hub has many sensors.
@@ -187,9 +189,9 @@
       let xs=spread(ideal,12,min);const over=xs.at(-1)+SERVO_CARD.w-(W-12);if(over>0)xs=xs.map(x=>Math.max(min,x-over));
       servos.forEach((d,k)=>{const x=xs[k],s=describe(d,notes);used.add(`servo:${d.port}`);wires.push(drop>H+24?cable(px(d.port),H-10,px(d.port),drop,STRANDS.servo,{vertical:true,width:2.4,gap:3}):'',cable(px(d.port),drop>H+24?drop:H-10,x+SERVO_CARD.w/2,top,STRANDS.servo,{vertical:true,width:2.4,gap:3}));
         cards.push(card({x,y:top,w:SERVO_CARD.w,h:SERVO_CARD.h,tag:d.tag,badge:`SERVO ${d.port}`,color:COLOR.servo,name:d.name,type:s.type,detail:s.detail}));grow(x,top,SERVO_CARD.w,SERVO_CARD.h);});}
-    // Top: cameras on the Control Hub's USB ports.
-    if(others?.length){const top=-96-CARD.h,xs=spread(others.map((o,k)=>({ideal:LYNX.usb[1+Math.min(k,1)]-CARD.w/2,size:CARD.w})),16,-LANE-CARD.w);
-      others.forEach((o,k)=>{const port=1+Math.min(k,1),x=xs[k];used.add(`usb:${port}`);wires.push(cable(LYNX.usb[port],-6,x+CARD.w/2,top+CARD.h,STRANDS.usb,{vertical:true,width:3.4}));
+    // Top: cameras on the Control Hub's USB ports. A camera takes the USB 3.0 port: on USB 2.0 static can drop the robot's Wi-Fi.
+    if(others?.length){const top=-96-CARD.h,list=[...others].sort((a,b)=>(a.tag==='Webcam')-(b.tag==='Webcam')),portOf=k=>list.length>1?1+Math.min(k,1):2,xs=spread(list.map((o,k)=>({ideal:LYNX.usb[portOf(k)]-CARD.w/2,size:CARD.w})),16,-LANE-CARD.w);
+      list.forEach((o,k)=>{const port=portOf(k),x=xs[k];used.add(`usb:${port}`);wires.push(cable(LYNX.usb[port],-6,x+CARD.w/2,top+CARD.h,STRANDS.usb,{vertical:true,width:3.4}));
         cards.push(card({x,y:top,tag:o.tag,badge:o.tag==='EthernetDevice'?'USB · ETHERNET':`USB ${port===2?'3.0':'2.0'}`,color:COLOR.usb,name:o.name,type:A.info(o.tag).name,detail:o.tag==='EthernetDevice'?'Reached as an Ethernet device':'UVC camera'}));grow(x,top,CARD.w,CARD.h);});}
     return {hub:servoOnly?servoHub(h,used):lynxHub(h,used),wires:wires.join(''),cards:cards.join(''),box,boxes,size:{w:W,h:H}};
   }
@@ -200,17 +202,18 @@
   function build(config,{date=new Date()}={}){
     PHOTOS=config.photos||null;
     const hubs=(config.hubs||[]).filter(h=>Number.isFinite(h.address)&&(h.tag==='LynxModule'||h.tag==='ServoHub'));
-    const order=[...hubs].sort((a,b)=>(a.tag==='ServoHub')-(b.tag==='ServoHub')||Number(b.parent)-Number(a.parent)||a.address-b.address);
+    const order=[...hubs].sort((a,b)=>(a.tag==='ServoHub')-(b.tag==='ServoHub')||main(b)-main(a)||b.parent-a.parent||a.address-b.address);
     const same=(d,h)=>d.module&&d.module.portal===h.portal&&d.module.address===h.address&&!!d.module.servoHub===(h.tag==='ServoHub');
     const warnings=[],notes=config.notes||{},devices=(config.devices||[]).filter(d=>d.module),others=(config.other||[]).filter(d=>d.tag==='Webcam'||d.tag==='EthernetDevice');
-    const parent=order.find(h=>h.parent&&h.tag==='LynxModule')||order[0];
-    // Links between hubs: power and RS485 from the parent hub to each hub after it, in a chain.
+    // Links between hubs: power in a chain from the first hub; RS485 only between hubs of one USB portal.
     const links=new Map(order.map(h=>[h,{}]));
     order.forEach((h,i)=>{if(i===0)return;const prev=order[i-1],tag=h.tag==='ServoHub'?'Servo Hub':'Expansion Hub';
       const out={title:`Power to ${h.name}`,detail:`XT30 cable to the ${tag}’s XT30 port`},inn={title:`Power from ${prev.name}`,detail:`XT30 cable from its second XT30 port`};
-      if(prev.tag!=='ServoHub'&&!links.get(prev).powerOut){links.get(prev).powerOut=out;links.get(h).powerIn=inn;out.pair=inn;}
-      const a={title:`RS485 to ${h.name}`,detail:'JST-PH 3-pin RS485 cable'},b={title:`RS485 to ${prev.name}`,detail:`Address ${h.address} on the RS485 bus`};links.get(prev).rs485??=a;links.get(h).rs485=b;a.pair=b;});
-    const panels=order.map(h=>({h,...panel(h,devices.filter(d=>same(d,h)),{notes,links:links.get(h),others:h===parent&&h.portal==='(embedded)'?others:[],warnings})}));
+      if(prev.tag!=='ServoHub'){links.get(prev).powerOut=out;links.get(h).powerIn=inn;out.pair=inn;}
+      else links.get(h).powerIn={title:`Power for ${h.name}`,detail:'Its XT30 port needs 12 V battery power'};
+      const near=order.slice(0,i).findLast(x=>x.portal===h.portal);if(!near)return;
+      const a={title:`RS485 to ${h.name}`,detail:'JST-PH 3-pin RS485 cable'},b={title:`RS485 to ${near.name}`,detail:`Address ${h.address} on the RS485 bus`};links.get(near).rs485Out=a;links.get(h).rs485In=b;a.pair=b;});
+    const panels=order.map(h=>({h,...panel(h,devices.filter(d=>same(d,h)),{notes,links:links.get(h),others:main(h)?others:[],warnings})}));
     const motors=devices.filter(d=>d.family==='motor').length;if(motors>8)warnings.push(`This configuration has ${motors} motors; a robot may use at most 8.`);
     const unplaced=devices.filter(d=>!order.some(h=>same(d,h)));for(const d of unplaced)warnings.push(`“${d.name}” is on a hub this configuration does not list.`);
     // Stack the panels, hubs lined up, with gutters for the links on both sides.
@@ -218,15 +221,15 @@
     const hasLinks=order.length>1,left=M+(hasLinks?GUT:0)-minX,width=left+maxX+M+(hasLinks?GUT:0);
     const out=[],layers={wires:[],hubs:[],cards:[]};let y=184;
     for(const p of panels){const top=y-p.box.y0+30;p.dx=left;p.dy=top;
-      const hubPhoto=PHOTOS?.[p.h.tag==='ServoHub'?'#ServoHub':p.h.parent?'#ControlHub':'#ExpansionHub'];
+      const hubPhoto=PHOTOS?.[p.h.tag==='ServoHub'?'#ServoHub':main(p.h)?'#ControlHub':'#ExpansionHub'];
       if(hubPhoto)out.push(r(left+minX,y-34,72,54,'#ffffff',8,' stroke="#eaecf0"'),`<image x="${fixed(left+minX+3)}" y="${fixed(y-31)}" width="66" height="48" preserveAspectRatio="xMidYMid meet" href="${esc(hubPhoto)}"/>`);
-      out.push(t(left+minX+(hubPhoto?84:0),y+12,p.h.tag==='ServoHub'?`SERVO HUB · ${p.h.name}`:p.h.parent?`CONTROL HUB · ${p.h.name}`:`EXPANSION HUB · ${p.h.name}`,{size:13,weight:800,fill:'#344054',more:' letter-spacing="1.2"'}),
+      out.push(t(left+minX+(hubPhoto?84:0),y+12,p.h.tag==='ServoHub'?`SERVO HUB · ${p.h.name}`:main(p.h)?`CONTROL HUB · ${p.h.name}`:`EXPANSION HUB · ${p.h.name}`,{size:13,weight:800,fill:'#344054',more:' letter-spacing="1.2"'}),
         r(left+minX,y+20,maxX-minX,1.5,'#e4e7ec'));
       for(const k of ['wires','hubs','cards'])layers[k].push(`<g transform="translate(${fixed(left)} ${fixed(top)})">${k==='hubs'?p.hub:p[k]}</g>`);
       y=top+p.box.y1+92;}
     // Link cables through the gutters: power on the left, RS485 on the right.
-    const gutters=[];for(const h of order)for(const [k,side] of [['powerOut','left'],['rs485','right']]){const a=links.get(h)[k];if(!a?.pair?.at||!a.at||(side==='right'&&!a.title.startsWith('RS485 to ')))continue;
-      const pa=panels.find(p=>p.h===h),pb=panels.find(p=>links.get(p.h)[k==='powerOut'?'powerIn':'rs485']===a.pair);if(!pa||!pb)continue;
+    const gutters=[];for(const h of order)for(const [k,side] of [['powerOut','left'],['rs485Out','right']]){const a=links.get(h)[k];if(!a?.pair?.at||!a.at)continue;
+      const pa=panels.find(p=>p.h===h),pb=panels.find(p=>links.get(p.h)[k==='powerOut'?'powerIn':'rs485In']===a.pair);if(!pa||!pb)continue;
       const x1=pa.dx+a.at.x,y1=pa.dy+a.at.y,x2=pb.dx+a.pair.at.x,y2=pb.dy+a.pair.at.y,gx=side==='left'?M+GUT/2-6:width-M-GUT/2+6,color=side==='left'?COLOR.power:COLOR.rs485;
       const d=`M${fixed(x1)} ${fixed(y1)} H${fixed(gx)} V${fixed(y2)} H${fixed(x2)}`;gutters.push(stroke(d,'#ffffff',side==='left'?11:8),...(side==='left'?[stroke(d,'#1f2937',3,' stroke-linejoin="round" transform="translate(0 -1.7)"'),stroke(d,'#dc2626',3,' stroke-linejoin="round" transform="translate(0 1.7)"')]:[stroke(d,color,3,' stroke-linejoin="round"')]));}
     // The pinout table.

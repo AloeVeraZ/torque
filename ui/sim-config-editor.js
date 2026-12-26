@@ -9,8 +9,8 @@
   const SINGULAR={motor:'motor',servo:'servo',digital:'digital device',analog:'analog input',i2c:'I2C device'};
   const sameHub=(d,h)=>d.module&&d.module.portal===h.portal&&d.module.address===h.address&&!!d.module.servoHub===(h.tag==='ServoHub');
   const familyOf=tag=>{const T=C().DEVICE_TYPES;for(const f of Object.keys(T))if(T[f].some(([t])=>t===tag))return f;return C().familyOfTag(tag);};
-  const hubKind=h=>h.tag==='ServoHub'?'Servo Hub':h.parent?'Control Hub':'Expansion Hub';
-  const hubOrder=list=>[...list].sort((a,b)=>Number(b.parent)-Number(a.parent)||(a.tag==='ServoHub')-(b.tag==='ServoHub')||a.address-b.address);
+  const hubKind=h=>h.tag==='ServoHub'?'Servo Hub':h.parent&&h.portal==='(embedded)'?'Control Hub':'Expansion Hub';
+  const own=h=>h.parent&&h.portal==='(embedded)',hubOrder=list=>[...list].sort((a,b)=>own(b)-own(a)||b.parent-a.parent||(a.tag==='ServoHub')-(b.tag==='ServoHub')||a.address-b.address);
   const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
   // A configuration ready to edit. portals: the last Scan, whose hubs are added when it lacks them, and which says what is connected.
   function load(name,xml,portals){const R=C(),{devices,hubs}=R.parse(xml),own=devices.filter(d=>d.module),notes=R.notesOf(xml),match=R.matchHubs(hubs.filter(h=>Number.isFinite(h.address)&&(h.tag==='LynxModule'||h.tag==='ServoHub')),portals,own);
@@ -126,7 +126,7 @@
   // A newer scan into the draft, edits kept: its hubs show, and it says which are connected. Whether there is anything new to save, Auto-configure decides.
   function withPortals(e,portals){if(!portals)return e;const was=e.hubs[e.hub],m=C().matchHubs(e.hubs,portals,e.devices);e.portals=portals;e.connected=m.connected;if(m.added.length+m.fixed.length)e.dirty=true;e.hubs=hubOrder(m.hubs);e.hub=Math.max(0,e.hubs.findIndex(h=>h.portal===was?.portal&&h.address===was?.address));return e;}
   // What R503 and R701 limit, as this draft stands: more motors or servos than a robot may have, or more Expansion Hubs. A warning, not a stop: a team can have a configuration for a bench. docs/COMPETITION-RULES.md
-  function ruleNotes(e){const notes=[],on=d=>d.family==='servo'&&['Servo','ServoFullRange','ContinuousRotationServo'].includes(d.tag),motors=e.devices.filter(d=>d.family==='motor').length,servos=e.devices.filter(on).length,expansion=e.hubs.filter(h=>h.tag==='LynxModule'&&h.address!==173&&!h.parent).length;
+  function ruleNotes(e){const notes=[],on=d=>d.family==='servo'&&['Servo','ServoFullRange','ContinuousRotationServo'].includes(d.tag),motors=e.devices.filter(d=>d.family==='motor').length,servos=e.devices.filter(on).length,expansion=e.hubs.filter(h=>h.tag==='LynxModule'&&h.address!==173&&!own(h)).length;
     if(motors>8)notes.push(`${motors} motors: FTC rule R503 allows 8.`);if(servos>8)notes.push(`${servos} servos: FTC rule R503 allows 8.`);if(expansion>1)notes.push(`${expansion} Expansion Hubs: FTC rule R701 allows one with a Control Hub.`);return notes;}
   const offerText=p=>{const n=(c,w)=>c?plural(c,w):'',list=[n(p.usb,'new USB device'),n(p.hubs.length,'new hub'),p.imus?.length?(p.imus.some(m=>!m.name)?'the hub’s own IMU':`the hub’s IMU as a ${p.imus[0].tag==='LynxEmbeddedIMU'?'BNO055':'BHI260AP'}`):''].filter(Boolean);return list.length>1?`${list.slice(0,-1).join(', ')} and ${list.at(-1)}`:list.join('');};
   const usbLine=r=>[r.word,r.serial,r.state].filter(Boolean).map(esc).join(' · ');

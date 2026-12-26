@@ -165,7 +165,8 @@
     return add.motorType||(own&&kindOf(own)==='motor'?own:'goBILDA5202SeriesMotor');
   }
   // The hubs in the order devices go on them: the parent (the Control Hub, or the Expansion Hub a phone talks to) first.
-  const hubOrder=modules=>[...modules].sort((a,b)=>Number(!!b.parent)-Number(!!a.parent)||a.address-b.address);
+  // A Control Hub's own board alone when there is one: an Expansion Hub on a USB cable is its portal's parent too.
+  const hubOrder=modules=>{const own=modules.some(m=>m.parent&&m.portal==='(embedded)'),first=m=>!!m.parent&&(!own||m.portal==='(embedded)');return [...modules].sort((a,b)=>first(b)-first(a)||a.address-b.address);};
   // The ports a device may go on, on one hub, in the order Deck tries them: I2C devices from bus 1 (bus 0 has the hub's
   // IMU); a REV Touch Sensor only on odd digital channels and a REV Potentiometer only on even analog ones (channels);
   // when planning, other digital devices take even channels first (keeping odd ones for touch sensors) and a fast
@@ -347,10 +348,11 @@
   const tidy=({servoHubs,...p})=>({...p,modules:p.modules.map(m=>({...m})),...(servoHubs.length?{servoHubs:servoHubs.map(h=>({...h}))}:{})});
   // The hubs the Robot Controller has open, by portal: known in a few milliseconds, before discovery has answered.
   const openHubs=hubs=>withLiveHubs([...new Set((Array.isArray(hubs)?hubs:[]).map(h=>h?.parentSerial).filter(s=>typeof s==='string'))].map(serial=>({serial,modules:[]})),hubs);
-  // The configuration without one hub and the devices on it. address and tag say which hub; portal when there are several.
-  function removeHub(xml,{address,tag,portal}){const {devices,hubs}=parse(xml),same=h=>h.address===address&&(!tag||h.tag===tag)&&(!portal||h.portal===portal),gone=hubs.filter(same);if(!gone.length)return {xml,devices:[]};
+  // The configuration without one hub and the devices on it. address and tag say which hub; portal which one when two USB portals
+  // have that address (else the Control Hub's own chain first). One hub is removed.
+  function removeHub(xml,{address,tag,portal}){const {devices,hubs}=parse(xml),same=h=>h.address===address&&(!tag||h.tag===tag)&&(!portal||h.portal===portal),found=hubs.filter(same),gone=portal||!found.length?found:[found.find(h=>h.portal==='(embedded)')||found[0]];if(!gone.length)return {xml,devices:[]};
     const on=d=>d.module&&gone.some(h=>d.module.portal===h.portal&&d.module.address===h.address&&!!d.module.servoHub===(h.tag==='ServoHub')),keep=devices.filter(d=>d.module&&!on(d));
-    const out=rebuild(xml,keep.map(({name,tag,port,bus,module})=>({name,tag,port,...(bus!==undefined?{bus}:{}),module})),hubs.filter(h=>!same(h)),{keep:true});
+    const out=rebuild(xml,keep.map(({name,tag,port,bus,module})=>({name,tag,port,...(bus!==undefined?{bus}:{}),module})),hubs.filter(h=>!gone.includes(h)),{keep:true});
     return {xml:withNotes(out,Object.fromEntries(Object.entries(notesOf(xml)).filter(([name])=>keep.some(d=>d.name===name)))),devices:devices.filter(on)};}
   // Hubs the Robot Controller already has open (/js/rcInfo.json revHubNamesAndVersions) answered it, so they are there.
   // Its product number also corrects the scan: a scan can fail to read one (FTC SDK 12.0 logs "Failed to determine the REV
@@ -396,7 +398,7 @@
   function variableOf(name){const w=String(name||'').replace(/([a-z0-9])([A-Z])/g,'$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean);let v=w.map((x,i)=>i?x[0].toUpperCase()+x.slice(1).toLowerCase():x.toLowerCase()).join('');
     if(!v)v='device';if(/^[0-9]/.test(v))v='device'+v[0].toUpperCase()+v.slice(1);return KEYWORDS.has(v)?v+'Device':v;}
   // {type, import, variable, get, declare}: get is the expression, declare a full line. A Blinkin is its own driver.
-  function javaFor(device){const k=device?.tag==='RevBlinkinLedDriver'?['RevBlinkinLedDriver','com.qualcomm.hardware.rev.RevBlinkinLedDriver']:device?.tag==='Led'?JAVA.digital:JAVA[device?.kind]||JAVA.other;
+  function javaFor(device){const k=device?.tag==='RevBlinkinLedDriver'?['RevBlinkinLedDriver','com.qualcomm.hardware.rev.RevBlinkinLedDriver']:device?.tag==='Led'?['LED','com.qualcomm.robotcore.hardware.LED']:JAVA[device?.kind]||JAVA.other;
     const variable=variableOf(device?.name),get=`hardwareMap.get(${k[0]}.class, ${JSON.stringify(String(device?.name||''))})`;return {type:k[0],import:k[1],variable,get,declare:`${k[0]} ${variable} = ${get};`};}
   // Every device of a configuration as Java: the imports, the fields and the init lines, variables kept apart.
   function javaOf(devices){const used=new Set(),list=(devices||[]).map(d=>{const j=javaFor(d);let v=j.variable,n=2;while(used.has(v))v=j.variable+n++;used.add(v);return {...j,variable:v,declare:`${j.type} ${v} = ${j.get};`,device:d};});

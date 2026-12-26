@@ -20,7 +20,7 @@
   // The configuration's hubs under Setup's ids: control, expansion, expansion2.. by address, servoHub, servoHub2.. by address.
   function hubsOf(config){
     const lynx=(config.hubs||[]).filter(h=>h.tag==='LynxModule'&&Number.isFinite(h.address)),servo=(config.hubs||[]).filter(h=>h.tag==='ServoHub'&&Number.isFinite(h.address));
-    const control=lynx.find(h=>h.parent)||lynx.find(h=>h.address===173)||lynx[0]||null,others=lynx.filter(h=>h!==control).sort((a,b)=>a.address-b.address);
+    const control=lynx.find(h=>h.parent&&h.portal==='(embedded)')||lynx.find(h=>h.parent)||lynx.find(h=>h.address===173)||lynx[0]||null,others=lynx.filter(h=>h!==control).sort((a,b)=>a.address-b.address);
     const ids=[...(control?[['control',control]]:[]),...others.map((h,i)=>[g('DeckHardware').hubId('expansion',i+1),h]),...[...servo].sort((a,b)=>a.address-b.address).map((h,i)=>[g('DeckHardware').hubId('servoHub',i+1),h])];
     return {control,ids,expansion:others[0]||null,servoHub:ids.find(([id])=>id==='servoHub')?.[1]||null};}
   function placeOf(dev,hubs){const m=dev.module;if(!m)return null;const hub=hubs.ids.find(([,h])=>h.address===m.address&&(h.portal||'')===(m.portal||'')&&(h.tag==='ServoHub')===!!m.servoHub)?.[0];if(!hub)return null;
