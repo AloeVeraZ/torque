@@ -347,6 +347,11 @@
     catch (e) { if (e.name !== 'NotFoundError') throw e; return null; }
   }
   const create = {create:true};
+  function mayReplace(changed) {
+    // The box would hold the page's timers, and a running calibration stops the motors without them.
+    if (window.deckRun?.()) throw Error('Cancel the calibration, then export again. Torque has to ask before it replaces changed files.');
+    return window.confirm(`Replace ${changed.join(' and ')} in this folder? If someone on your team changed ${changed.length > 1 ? 'them' : 'it'}, that work is lost.`);
+  }
   async function teamCode({files, keep = [], retire = {}}) {
     const entries = Object.entries(files || {});
     if (!entries.length || entries.length > 12 ||
@@ -369,20 +374,27 @@
       const there = await existing(dir, name);
       if (!there) continue;
       const file = await there.getFile();
-      if (await file.text() !== text && await fingerprint(await file.arrayBuffer()) !== before[path]) changed.push(name);
+      if (file.size && await file.text() !== text && await fingerprint(await file.arrayBuffer()) !== before[path]) changed.push(name);
     }
-    if (changed.length && !window.confirm(`Replace ${changed.join(' and ')} in this folder? If someone on your team changed ${changed.length > 1 ? 'them' : 'it'}, that work is lost.`)) return null;
+    if (changed.length && !mayReplace(changed)) return null;
     for (const [path, text] of entries) {
       const segments = path.split('/'), name = segments.pop();
       let dir = folder;
       for (const segment of segments) dir = await dir.getDirectoryHandle(segment, create);
       const handle = preserve.has(path) && await existing(dir,name);
-      if (handle) {
+      if (handle && (await handle.getFile()).size) { // empty: a write that failed, so nothing of the team's to keep
         kept.push(name);
         if (Array.isArray(retire[path]) && retire[path].length) {
           const file = await handle.getFile();
           const result = window.DeckSimFtc.retireStubs(await file.text(), retire[path]);
           if (result.removed.length) {
+            // An older backup moves to the next free name first, so the message's .bak is always the newest.
+            const older = await existing(dir, name + '.bak');
+            if (older) {
+              let n = 2;
+              while (await existing(dir, `${name}.bak${n}`)) n++;
+              await write(await dir.getFileHandle(`${name}.bak${n}`,create), await older.getFile());
+            }
             await write(await dir.getFileHandle(name + '.bak',create), file);
             await write(handle, result.text, () => unchanged({handle, ...stamp(file)}));
             retired.push(...result.removed);
@@ -477,24 +489,33 @@
     if (!dir) return null;
     return enqueue(async () => {
       // A folder picker never asks before a file in it is replaced, as a save does. Files with this text, or as this route left them, go.
-      const before = (await get(key))?.outputs || [], changed = [];
-      for (const [file, contents] of [[name,text], ...extras.map(f => [f.name,f.text])]) {
+      const before = (await get(key))?.outputs || [], changed = [], ours = [];
+      const wanted = [[name,text], ...extras.map(f => [f.name,f.text])];
+      for (const [i,[file, contents]] of wanted.entries()) {
         const there = await existing(dir, file);
         if (!there) continue;
-        const hash = await fingerprint(await (await there.getFile()).arrayBuffer());
-        if (hash !== (await keptOutput(there, contents)).hash && !before.some(o => o.handle.name === file && o.hash === hash)) changed.push(file);
+        const data = await there.getFile();
+        if (!data.size) continue; // left by a write that failed: nothing to lose
+        const hash = await fingerprint(await data.arrayBuffer());
+        if (hash === (await keptOutput(there, contents)).hash || before.some(o => o.handle.name === file && o.hash === hash))
+          ours[i] = {handle:there, size:data.size, hash};
+        else changed.push(file);
       }
-      if (changed.length && !window.confirm(`Replace ${changed.join(' and ')} in this folder? If someone on your team changed ${changed.length > 1 ? 'them' : 'it'}, that work is lost.`)) return null;
-      const handle = await dir.getFileHandle(name, create), outputs = [];
-      await write(handle, text);
-      if (keep) outputs.push(await keptOutput(handle,text));
-      for (const extra of extras) {
-        const h = await dir.getFileHandle(extra.name, create);
-        await write(h, extra.text);
-        if (keep) outputs.push(await keptOutput(h,extra.text));
+      if (changed.length && !mayReplace(changed)) return null;
+      const outputs = [];
+      for (const [i,[file, contents]] of wanted.entries()) {
+        const h = await dir.getFileHandle(file, create);
+        await write(h, contents);
+        if (!keep) continue;
+        outputs.push(await keptOutput(h,contents));
+        // Kept file by file, with those still to be rewritten: one that fails must not make Torque's own files look edited.
+        const known = [...outputs];
+        while (ours[known.length]) known.push(ours[known.length]);
+        if (i < wanted.length - 1 || companion) await put(key, {format, suggested:name, name, outputs:known}).catch(() => {});
       }
       let created;
-      if (companion && !await existing(dir, companion.name)) {
+      const beforehand = companion && await existing(dir, companion.name);
+      if (companion && !(beforehand && (await beforehand.getFile()).size)) {
         await write(await dir.getFileHandle(companion.name, create), companion.text);
         created = companion.name;
       }

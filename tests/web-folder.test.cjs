@@ -564,3 +564,18 @@ test('the start screen’s folder memory is opened again after it failed or the 
   assert.equal(await remembered(),'folder');
   assert.equal(opens,3);
 });
+test('a robot renamed before its first folder could be saved leaves no empty folder behind',async()=>{
+  for(const [before,after,names,note] of [[onlyAda,twoRobots(1,2),['Ada','Cy'],false],[namedRobot('Ada'),namedRobot('Bea'),['Cy'],false],[onlyAda,twoRobots(1,2),['Ada','Cy'],true]]){
+    const dir=directory(),team=await openFolder(dir,{create:true});
+    team.storage.setItem(PROJECT,before);await team.flush();
+    stopAt(dir,'Bea');
+    team.storage.setItem(PROJECT,after);
+    await assert.rejects(team.flush(),{name:'NotAllowedError'});
+    if(note)dir.entries.get('Bea').entries.set('notes',file('Keep these'));
+    team.storage.setItem(PROJECT,after.replaceAll('"Bea"','"Cy"'));
+    await team.flush();
+    assert.deepEqual(rows(dir),names);
+    if(note)assert.deepEqual([...dir.entries.get('Bea').entries.keys()],['Robot.json','notes']);
+    else{assert.deepEqual(folders(dir),names);await team.refreshNames();assert.equal(team.nameProblem('Bea'),'');}
+  }
+});

@@ -38,7 +38,7 @@ class BrowserRobots extends RobotAddresses {
     // Two tabs on one browser library: never write over robots another tab saved since this one read them. This tab keeps
     // its change until it reloads, and says so (web/startup.js), so opening a robot still works.
     if(robotStorage===localStorage&&robotStorage.getItem('torque-web:robots')!==this.seen)
-      return window.TorqueStorageUI?.projectError({error:Object.assign(Error('Another Torque tab changed the robots saved in this browser.'),{name:'TorqueOtherTab'})});
+      return this.refused=true,window.TorqueStorageUI?.projectError({error:Object.assign(Error('Another Torque tab changed the robots saved in this browser.'),{name:'TorqueOtherTab'})});
     try{write('robots',this.data);this.seen=robotStorage.getItem('torque-web:robots');}
     catch(e){
       this.data=read('robots',null)||{version:2,robots:[],lastId:null};
@@ -654,7 +654,7 @@ async function robotLinkAction(action,data){
       if(comingBack&&data.pressed&&data.host==='usb')forgetTabRobot();
       // WRITES AND BUILDS ON ROBOT, and restarts the Robot Controller app: Torque's Wi-Fi link (web/wifi-link.js), never beside Torque Debug
       // or a send. It stops before it starts the build or the restart once Drive shows (still), so it never restarts under a Driver Station.
-      if(c.serial!==servoHub){servoHub=c.serial;servo.connected();}
+      if(!comingBack&&c.serial!==servoHub){servoHub=c.serial;servo.connected();}
       if(!comingBack&&!linking&&!debug.active()&&!debugAsked&&!sending&&!servo.active()){const job=hold(()=>putWifiLink(c,{onWrite:()=>window.toast?.(PUTTING),onHeld:text=>window.toast?.(text),still:()=>page!=='drive',backup:(n,t)=>keepCopy(c.serial,n,t)}))
         .then(put=>{const said=LINK_SAID[put];if(said)window.toast?.(said);},()=>{})
         .finally(()=>{if(linking===job){linking=null;void hubState().then(usbFn,()=>{});}});
@@ -798,6 +798,7 @@ window.deck={
     const there=taken(data);
     if(there)throw Error(`${there.name} is already saved at this address${there.ssid?' and Wi-Fi name':''}. To keep both robots, enter the Wi-Fi name of this one.`);
     robots.upsert(data);render();
+    if(robots.refused)return {unsaved:true};
     // A pending folder change remains available for download if the commit fails.
     try{await window.TorqueWorkspace?.flush();}catch{return {unsaved:true};}
   },

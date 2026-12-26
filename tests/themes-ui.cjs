@@ -96,10 +96,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     await page.evaluate(()=>{localStorage.removeItem('torque-looks');localStorage.setItem('torque-app-colour','blue');});await page.reload();await ready();
     assert.equal((await own()).filter(c=>c.name==='Blue').length,1);assert.equal(await checked('#colours-app'),'Blue');
     // Orange picked as the Driver Station's theme is its colour, under the Torque theme; an imported theme that was on keeps its own colours, the
-    // colour picked before it waiting for Torque or DEV (this one is no longer there, so Purple is back on).
+    // colour picked before it waiting for Torque or DEV (this one did not load, so Purple is on screen and its own colours wait for it).
     await page.evaluate(()=>{for(const k of Object.keys(localStorage))if(/^torque-/.test(k))localStorage.removeItem(k);localStorage.setItem('torque-station-theme','orange');localStorage.setItem('torque-app-theme','custom-gone-12345');localStorage.setItem('torque-app-colour','purple');});
     await page.reload();await ready();
-    assert.deepEqual(await page.evaluate(()=>['torque-station-theme','torque-station-colour','torque-app-colour-last','torque-app-colour'].map(k=>localStorage.getItem(k))),['torque','orange','purple','purple']);
+    assert.deepEqual(await page.evaluate(()=>['torque-station-theme','torque-station-colour','torque-app-colour-last','torque-app-colour'].map(k=>localStorage.getItem(k))),['torque','orange','purple','theme']);
     assert.equal(await checked('#colours-station'),'Orange');assert.equal(await checked('#themes-station'),'Torque');assert.equal(await checked('#colours-app'),'Purple');
     await clean();
 

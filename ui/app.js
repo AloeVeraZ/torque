@@ -1,10 +1,10 @@
 'use strict';
-const prefs={get:(key,fallback)=>{try{return localStorage.getItem(key)??fallback;}catch{return fallback;}},set:(key,value)=>{try{localStorage.setItem(key,value);}catch{}},remove:key=>{try{localStorage.removeItem(key);}catch{}}};
+const prefs={get:(key,fallback)=>{try{return localStorage.getItem(key)??fallback;}catch{return fallback;}},set:(key,value)=>{try{localStorage.setItem(key,value);return true;}catch{return false;}},remove:key=>{try{localStorage.removeItem(key);}catch{}}};
 const $=s=>document.querySelector(s),api=window.deck;let state={page:'drive',robots:[],loading:false},hardware={},wifi={ssid:''},pendingWifi=null,pendingAuth=null,listKey='',nearbyNetworks=[],selectedNetwork=null,scanPromise=null;
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').hidden=true,5000);}
 async function task(fn){try{return await fn();}catch(e){toast(e.message);}}
-function setBusy(b){for(const id of ['open-wifi','open-usb','open-mm','open-robot'])$('#'+id).disabled=b;}
+function setBusy(b){for(const id of ['open-wifi','open-usb','open-mm','open-robot','robot-link-usb'])$('#'+id).disabled=b;}
 function formRobot(){const ftc=$('#robot-ftc').checked;return {id:$('#robot-id').value||undefined,url:$('#robot-url').value.trim()||(ftc?'192.168.43.1':''),name:$('#robot-name').value,kind:ftc?'ftc':'auto',
   ...(api.web&&$('#robot-options').dataset.action==='save'?{ssid:$('#web-robot-ssid').value}:{})};}
 // openRun: a newer attempt, or Cancel in Connect by address, takes over, so the older one no longer frees the buttons or joins a Wi-Fi.
@@ -114,7 +114,9 @@ function showHubPhoto(mark){
 }
 showHubPhoto($('.hub-picture'));
 function renderLibrary(force=false){
-  const key=JSON.stringify([state.robots,wifi.ssid,state.robot?.id,!!state.url&&!state.error,$('#library-search').value]);if(key===listKey&&!force)return;listKey=key;
+  const key=JSON.stringify([state.robots,wifi.ssid,state.robot?.id,!!state.url&&!state.error,$('#library-search').value,
+    // How long ago is on each row, so time going by draws them again.
+    (state.robots||[]).map(r=>{const t=api.web&&r.lastOpened||r.lastConnectedAt;return t?since(t):'';})]);if(key===listKey&&!force)return;listKey=key;
   // Wi-Fi helps find a saved profile. Drive orders only successful connections, regardless of network.
   const query=$('#library-search').value.toLowerCase(),all=state.robots||[],here=r=>!!r.ssid&&r.ssid===wifi.ssid,robots=all.filter(r=>`${r.name} ${r.url} ${r.ssid}`.toLowerCase().includes(query)).sort((a,b)=>here(b)-here(a));
   // An FTC robot counts once its Driver Station connected (web/station.js connected()). The website can't see another origin's tab
@@ -462,6 +464,8 @@ function loadColours(){let list=[];try{list=JSON.parse(prefs.get('torque-colours
   return (Array.isArray(list)?list:[]).map(s=>{try{const c=Themes.colour(s);return c.id===s.id&&Themes.validColour(c)&&room[c.for]-->0?c:null;}catch{return null;}}).filter(Boolean);}
 const saveColours=()=>prefs.set('torque-colours',JSON.stringify(colours.map(c=>({id:c.id,name:c.name,accent:c.accent,tint:c.tint,for:c.for}))));
 colours=loadColours();
+// Another tab saved a colour: this one takes its list, so its own next save keeps that colour.
+window.addEventListener('storage',e=>{if(e.key==='torque-colours'||e.key===null){colours=loadColours();applyLooks();}});
 const themeList=kind=>[...Themes.THEMES,...imported.filter(t=>t.for===kind)];
 const colourList=kind=>[...Themes.COLOURS,...colours.filter(c=>c.for===kind)];
 const isImported=t=>/^custom-/.test(String(t?.id));
@@ -518,7 +522,10 @@ function sendStationLook(force=false){const theme=stationLook(),f=font(),current
   // Reduce motion goes with the look: the Driver Station keeps its own storage, so it is told rather than reading it.
   api.stationLook?.({theme,font:f,themes,colours:list,current,reduceMotion});}
 // A theme's own colours go with it: once it is off (another theme picked, or it is removed), the colour from before is back.
-function settleColours(){for(const kind of KINDS){const key=`torque-${kind}-colour`;if(prefs.get(key,null)==='theme'&&!ownOf(themeOf(kind)))prefs.set(key,lastColour(kind));}}
+function settleColours(){for(const kind of KINDS){const key=`torque-${kind}-colour`,picked=prefs.get(`torque-${kind}-theme`,kind==='app'?'torque':'same'),id=picked==='same'?prefs.get('torque-app-theme',''):picked;
+  // A theme this tab never loaded (it failed, or another tab imported it) is not gone: its colours stay on.
+  if(isImported({id})&&!imported.some(x=>x.id===id))continue;
+  if(prefs.get(key,null)==='theme'&&!ownOf(themeOf(kind)))prefs.set(key,lastColour(kind));}}
 function applyLooks(){if(themesReady)settleColours();Themes.apply(document,appLook(),{font:font()});sendStationLook(true);renderThemes();}
 // While a colour is being made: the same, without sending the Driver Station what has not changed.
 function previewLooks(){Themes.apply(document,appLook(),{font:font()});sendStationLook();renderThemes();}
@@ -586,12 +593,14 @@ function renderThemes(){
 async function loadThemes(){try{imported=(await api.themes('list')).filter(Themes.valid);}catch{imported=[];}
   try{fonts=(await api.fonts('list')).map(f=>({...f,family:'torque-'+f.id,custom:true}));}catch{fonts=[];}themesReady=true;applyLooks();}
 // Removing asks first, as deleting a route does: nothing a person made comes back once it is gone.
-function removeTheme(t){if(!confirm(`Remove ${t.name}? To use it again, import its folder again.`))return;void task(async()=>{await api.themes('remove',t.id);imported=imported.filter(x=>x.id!==t.id);
+// The box would hold the page's timers, and a running calibration stops the motors without them.
+const busyRun=()=>{if(!window.deckRun?.())return false;toast('Cancel the calibration before removing this.');return true;};
+function removeTheme(t){if(busyRun()||!confirm(`Remove ${t.name}? To use it again, import its folder again.`))return;void task(async()=>{await api.themes('remove',t.id);imported=imported.filter(x=>x.id!==t.id);
   for(const kind of KINDS)if(prefs.get(`torque-${kind}-theme`,'')===t.id)prefs.set(`torque-${kind}-theme`,kind==='app'?'torque':'same');clearStatus(t.for);applyLooks();focusIn(`themes-${t.for}`);toast(`Removed ${t.name}.`);});}
-function removeColour(c){if(!confirm(`Remove ${c.name}? Torque keeps no copy of it. Use Export first if you want one.`))return;if(editing?.id===c.id)closeEditor(false,false);colours=colours.filter(x=>x.id!==c.id);saveColours();
+function removeColour(c){if(busyRun()||!confirm(`Remove ${c.name}? Torque keeps no copy of it. Use Export first if you want one.`))return;if(editing?.id===c.id)closeEditor(false,false);colours=colours.filter(x=>x.id!==c.id);saveColours();
   if(prefs.get(`torque-${c.for}-colour`,'')===c.id)prefs.set(`torque-${c.for}-colour`,c.for==='app'?'torque':'same');clearStatus(c.for);applyLooks();focusIn(`colours-${c.for}`);toast(`Removed ${c.name}.`);}
 function exportColour(c){const status=$(`#colour-${c.for}-status`);status.textContent='';void task(async()=>{const where=await api.themes('export-colour',{name:c.name,text:Themes.colourText(c)});if(where)status.textContent=`Exported ${c.name} to ${where}.`;});}
-function removeFont(f){if(!confirm(`Remove ${f.name}? To use it again, add its file again.`))return;void task(async()=>{await api.fonts('remove',f.id);fonts=fonts.filter(x=>x.id!==f.id);if(prefs.get('torque-font','')===f.id)prefs.set('torque-font','inter');$('#font-status').textContent='';applyLooks();focusIn('fonts');toast(`Removed ${f.name}.`);});}
+function removeFont(f){if(busyRun()||!confirm(`Remove ${f.name}? To use it again, add its file again.`))return;void task(async()=>{await api.fonts('remove',f.id);fonts=fonts.filter(x=>x.id!==f.id);if(prefs.get('torque-font','')===f.id)prefs.set('torque-font','inter');$('#font-status').textContent='';applyLooks();focusIn('fonts');toast(`Removed ${f.name}.`);});}
 // Making a colour: + (or Edit) opens the editor under that list. What it shows goes on that list's screens while it is open;
 // Save keeps it, Cancel puts back what was there. The colour wells hold what is shown; a hex code typed beside one goes
 // in once it is whole (#rrggbb), and a short one (#e91) or one without # is filled out on leaving the field or Enter.
@@ -623,8 +632,11 @@ $('#colour-editor').onsubmit=e=>{e.preventDefault();const {kind,id}=editing,erro
   if(!$('#colour-name').value.trim()){error.textContent='Give the colour a name.';$('#colour-name').focus();return;}
   if(!HEX6.test($('#colour-accent-hex').value)){error.textContent='Write the main colour as a hex code, like #3a7bd5.';$('#colour-accent-hex').focus();return;}
   if(!same&&!HEX6.test($('#colour-tint-hex').value)){error.textContent='Write the background tint as a hex code, like #3a7bd5.';$('#colour-tint-hex').focus();return;}
-  if(!id&&colourList(kind).length>=Themes.MAX_COLOURS){error.textContent=`This list is full at ${Themes.MAX_COLOURS} colours. Remove one of yours to add another.`;return;}
-  const c=Themes.colour({...editorSpec(),id:id||undefined});colours=id?colours.map(x=>x.id===id?c:x):[...colours,c];saveColours();if(!id)setColour(kind,c.id);
+  if(!colours.some(x=>x.id===id)&&colourList(kind).length>=Themes.MAX_COLOURS){error.textContent=`This list is full at ${Themes.MAX_COLOURS} colours. Remove one of yours to add another.`;return;}
+  // One another tab removed while it was edited here is added again.
+  const c=Themes.colour({...editorSpec(),id:id||undefined}),before=colours;colours=colours.some(x=>x.id===id)?colours.map(x=>x.id===id?c:x):[...colours,c];
+  if(!saveColours()){colours=before;error.textContent='This browser has no room to keep the colour. Free some space, then press Save again.';return;}
+  if(!id)setColour(kind,c.id);
   // A new colour goes on; an edited one stays as it was, on or not.
   closeEditor(true,false);$(`#colour-${kind}-status`).textContent=id?`Saved ${c.name}.`:`Saved ${c.name} and put it on.`;focusIn(`colours-${kind}`,c.id);};
 // A colour file someone exported: read, checked, added to the list the editor is under and put on. One already in the list
@@ -634,7 +646,8 @@ $('#colour-file-input').onchange=()=>void(async()=>{const file=$('#colour-file-i
   try{if(file.size>4000)throw Error('A colour file is a few lines; this one is larger than 4 KB.');const c=Themes.colourFile(await file.text(),kind);
     const have=colours.find(x=>x.for===kind&&x.name===c.name&&x.accent===c.accent&&(x.tint||null)===(c.tint||null));if(have){error.textContent=`${have.name} is already in this list.`;return;}
     if(colourList(kind).length>=Themes.MAX_COLOURS)throw Error(`This list is full at ${Themes.MAX_COLOURS} colours. Remove one of yours to add another.`);
-    colours=[...colours,c];saveColours();setColour(kind,c.id);closeEditor(true,false);$(`#colour-${kind}-status`).textContent=`Imported ${c.name} and put it on.`;focusIn(`colours-${kind}`,c.id);}
+    const before=colours;colours=[...colours,c];if(!saveColours()){colours=before;throw Error('This browser has no room to keep the colour.');}
+    setColour(kind,c.id);closeEditor(true,false);$(`#colour-${kind}-status`).textContent=`Imported ${c.name} and put it on.`;focusIn(`colours-${kind}`,c.id);}
   catch(e){error.textContent=`Couldn’t import it. ${e.message}`;}})();
 // Importing: the + at the end of a list picks a theme's folder; theme.json names its pictures, read from beside it. The list's
 // room is checked again before it is kept, as another import may have filled it meanwhile.

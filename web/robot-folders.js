@@ -37,7 +37,8 @@ async function optional(dir,name,kind='file'){
 
 export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
   let names=new Map(),last=new Map(initial.map(s=>[s.id,s]));
-  const written=new Map();
+  // made: folders this session created for a save that has not finished yet.
+  const written=new Map(),made=new Map();
   async function refreshNames(){
     const next=new Map();
     // Only read top-level names here. Other directories can contain unrelated files.
@@ -83,6 +84,7 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
     // A failed first write may leave the folder and an empty file. Remember our reservation so
     // a retry in this tab doesn't mistake them for a clash.
     if(!hash)written.set(key,row);
+    if(!await optional(dir,row.name,'dir'))made.set(key,row.name);
     const sub=await dir.getDirectoryHandle(row.name,{create:true});
     const target=await sub.getFileHandle(FILE,{create:true});
     await write(target,body,async()=>{
@@ -106,6 +108,19 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
     for await(const _ of sub.keys())return;
     try{await dir.removeEntry(old.name);names.delete(nameKey(old.name));}
     catch(e){if(!['InvalidModificationError','NotFoundError'].includes(e.name))throw e;}
+  }
+  // A folder made under a name that was then changed goes, but only while it holds nothing.
+  async function discard(name){
+    const sub=await optional(dir,name,'dir');
+    if(!sub)return;
+    let file=null;
+    for await(const entry of sub.keys()){
+      if(entry!==FILE)return;
+      file=await sub.getFileHandle(FILE);
+      if((await file.getFile()).size)return;
+    }
+    if(file)await sub.removeEntry(FILE);
+    await dir.removeEntry(name);names.delete(nameKey(name));
   }
   async function plan(doc,verify,recovering=false){
     const setups=doc.project?.setups||[],entries=[],jobs=[],taken=new Set();
@@ -172,6 +187,9 @@ export async function robotFolders(dir,owner,initial,{readModel,write,digest}){
       async writeFiles(){for(const job of jobs)await job();},
       async finish(){
         last=new Map(entries.map(s=>[s.id,s]));written.clear();
+        // Only tidying: a folder that can't be removed stays, and the save still counts.
+        for(const [key,name] of made)if(!taken.has(key))await discard(name).catch(()=>{});
+        made.clear();
         for(const row of removed)await retire(row,verify);
       }};
   }

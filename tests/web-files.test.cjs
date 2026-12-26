@@ -327,3 +327,64 @@ test('browser glTF assets stay embedded, including nested image and buffer reque
     await assert.rejects(parse('x'),/^Error: Torque could not read that file\. .*Export it again from your CAD as STEP or GLB\.$/);
   }
 });
+test('retiring stubs a second time keeps the older RobotActions.java.bak too', async () => {
+  const {window,simFile,files} = browser(), read = async name => (await files.get(name).getFile()).text();
+  window.DeckSimFtc = {retireStubs:text => ({removed:['lift'], text:text+' retired'})};
+  files.set('RobotActions.java',fileHandle('RobotActions.java','first'));
+  const data = {files:{'team/RobotActions.java':'generated'},keep:['team/RobotActions.java'],retire:{'team/RobotActions.java':['lift']}};
+  await simFile('teamcode-save',data);
+  await simFile('teamcode-save',data);
+  assert.deepEqual([await read('RobotActions.java.bak'),await read('RobotActions.java.bak2')],['first retired','first']);
+});
+function failsOnce(files,name) {
+  const handle = files.get(name) || fileHandle(name), open = handle.createWritable;
+  handle.createWritable = async () => { handle.createWritable = open; throw Error('Full'); };
+  files.set(name,handle);
+}
+test('an export whose second file failed is not asked about its own files the next time', async () => {
+  const {window,simFile,files} = browser(), asked = [], read = async name => (await files.get(name).getFile()).text();
+  window.confirm = text => { asked.push(text); return false; };
+  const data = n => ({key:'route',format:'onbot',name:'Auto.java',text:'auto'+n,keep:true,beside:[{name:'Check.java',text:'check'+n}]});
+  failsOnce(files,'Check.java');
+  await assert.rejects(simFile('export-save',data(1)),/Full/);
+  assert.equal((await simFile('export-status',{key:'route'})).name,'Auto.java');
+  assert.ok(await simFile('export-save',data(2)));
+  failsOnce(files,'Check.java');
+  await assert.rejects(simFile('export-save',data(3)),/Full/);
+  assert.ok(await simFile('export-save',data(4)));
+  failsOnce(files,'Check.java');
+  await assert.rejects(simFile('export-save',data(5)),/Full/);
+  await simFile('export-update',data(6));
+  assert.deepEqual([asked,await read('Auto.java'),await read('Check.java')],[[],'auto6','check6']);
+});
+test('a TeamCode file left empty by a failed write is not asked about', async () => {
+  const {window,simFile,files} = browser(), asked = [];
+  window.confirm = text => { asked.push(text); return false; };
+  const data = {files:{'team/Run.java':'run','team/Auto.java':'auto'}};
+  failsOnce(files,'Auto.java');
+  await assert.rejects(simFile('teamcode-save',data),/Full/);
+  assert.ok(await simFile('teamcode-save',data));
+  assert.deepEqual(asked,[]);
+});
+test('no confirm box stops the page while a calibration runs', async () => {
+  const {window,simFile,files} = browser(), asked = [];
+  window.confirm = text => { asked.push(text); return true; };
+  window.deckRun = () => true;
+  files.set('Auto.java',fileHandle('Auto.java','the team’s work'));
+  await assert.rejects(simFile('export-save',{key:'route',format:'onbot',name:'Auto.java',text:'one',beside:[{name:'Check.java',text:'check'}]}),/Cancel the calibration/);
+  await assert.rejects(simFile('teamcode-save',{files:{'team/Auto.java':'auto'}}),/Cancel the calibration/);
+  assert.deepEqual([asked,await (await files.get('Auto.java').getFile()).text()],[[],'the team’s work']);
+});
+test('a companion file or kept actions file left empty by a failed write is written the next time', async () => {
+  const {window,simFile,files} = browser(), asked = [], read = async name => (await files.get(name).getFile()).text();
+  window.confirm = text => { asked.push(text); return false; };
+  const data = n => ({key:'route',format:'motionmodule',name:'auto.json',text:'auto'+n,keep:true,companion:{name:'robot_actions.py',text:'actions'}});
+  failsOnce(files,'robot_actions.py');
+  await assert.rejects(simFile('export-save',data(1)),/Full/);
+  assert.ok(await simFile('export-save',data(2)));
+  const team = {files:{'team/RobotActions.java':'stubs'},keep:['team/RobotActions.java']};
+  failsOnce(files,'RobotActions.java');
+  await assert.rejects(simFile('teamcode-save',team),/Full/);
+  await simFile('teamcode-save',team);
+  assert.deepEqual([asked,await read('robot_actions.py'),await read('RobotActions.java')],[[],'actions','stubs']);
+});

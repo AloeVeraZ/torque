@@ -961,3 +961,19 @@ linkTest('Keep the screen awake turned off and on quickly holds what the box say
   let free;freed=new Promise(r=>{free=r;});const off=w.deck.keepAwake(false),again=w.deck.keepAwake(true);await settle();await grant();free();await Promise.all([off,again]);
   assert.equal(held(),1,'turned on again while the old one was still being released');
 });
+
+linkTest('a robot added after another tab saved robots is said to be unsaved, not saved',async()=>{
+  const w=await world(),warned=[];w.context.TorqueStorageUI.projectError=f=>warned.push(f.error.name);
+  w.store.set('torque-web:robots',JSON.stringify({version:2,lastId:null,robots:[ftc('Other','http://10.0.0.1')]}));
+  assert.deepEqual(plain(await w.deck.save({url:'10.0.0.2',name:'Mine',kind:'ftc'})),{unsaved:true});
+  assert.deepEqual([warned,savedOf(w).map(r=>r.name)],[['TorqueOtherTab'],['Other']]);
+});
+
+linkTest('a background read of the cable’s hub leaves its Servo Test alone while the tab belongs to a Wi-Fi robot',async()=>{
+  for(const [mine,offs] of [[false,1],[true,0]]){
+    const tab=new Map(mine?[['torque-web:tab-robot',JSON.stringify({id:'a',url:'http://10.0.0.5/',ssid:'',name:'Bot'})]]:[]),w=await world({grace:1,tab,deafTo:()=>true});let n=0;
+    w.context.__own.switchOff=async()=>{n++;return {changed:false};};w.current='HUB1';
+    await w.link('read-usb',{serial:'HUB1'});await new Promise(r=>setTimeout(r,30));
+    assert.equal(n,offs);
+  }
+});

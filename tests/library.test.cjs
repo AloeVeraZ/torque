@@ -66,3 +66,8 @@ test('a long host name or address never makes a robot the folder would refuse',t
   const lib=new Library(setup(t));assert.ok(lib.upsert({url:'a'.repeat(60)+'.'+'b'.repeat(46)}).name.length<=90);
   assert.throws(()=>normalizeUrl('http://a/'+'é'.repeat(700)),{message:'Enter the robot IP address or URL.'});
 });
+test('a caller that names a robot by its id and says nothing about the name leaves it the student’s own',t=>{
+  const lib=new Library(setup(t)),p=lib.upsert({url:'robot.local',name:'Mine'});
+  const again=lib.upsert({id:p.id,url:p.url},{opened:true,title:'Dashboard'});assert.deepEqual([again.name,again.autoName],['Mine',false]);
+  assert.equal(lib.updateTitle(p.id,'Login').name,'Mine');
+});
