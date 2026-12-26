@@ -10,7 +10,8 @@ export const between=(was,now)=>now+(was-now)*LAG;
 // Measured on a real mecanum robot: braking from speed v takes l*v + q*v*v, floating motors slow it by `coast` in/s².
 const FORWARD={l:.1323,q:.0015},SIDE={l:.0502,q:.0023},TURN={l:.0855,q:.0038},COAST=83.6,SIDE_COAST=68.8;
 const GRIP=.8*386.09; // tile friction .8, reference-drive.ts's estimate
-const LEAST_POWER=.04; // the same robot does not move below about 4% power
+const LEAST_POWER=.04; // the same robot does not start to move below about 4% power
+const FASTEST=300; // in/s, more than any robot needs and less than contact.js can still stop at a wall
 const STEER=10.5; // rad/s, how fast a swerve module turns: a servo of .1 s per 60 degrees (est)
 // speed: the robot's top speed over its wheels' (loaded, .9 of free, in reference-drive.ts). Mecanum .95 gives the 91.8 in/s
 // at 500 rpm of the saved setups; the other losses are est. radius: how far from the middle a wheel at top speed turns the robot.
@@ -19,8 +20,9 @@ const DRIVES={
   // Wheels at 45 degrees: the robot goes √2 faster than they do, with √2 less force and grip.
   xdrive:{speed:.95*Math.SQRT2,strafe:1,force:Math.SQRT1_2,radius:(x,y)=>Math.SQRT2*Math.hypot(x,y),side:FORWARD,sideCoast:COAST},
   swerve:{speed:.95,strafe:1,force:1,radius:Math.hypot,side:FORWARD,sideCoast:COAST},
-  // Turning drags the wheels sideways, as if they were 1.7 times as far apart (est). Sideways only the tires' grip counts.
-  tank:{speed:1,strafe:0,force:1,radius:(x,y)=>1.7*y,side:{l:0,q:1/(2*GRIP)},sideCoast:GRIP}
+  // Turning drags the wheels sideways: as if they were 1.7 times as far apart (est), and with no power that drag stops the
+  // turn. Sideways only the tires' grip counts.
+  tank:{speed:1,strafe:0,force:1,radius:(x,y)=>1.7*y,side:{l:0,q:1/(2*GRIP)},sideCoast:GRIP,scrub:true}
 };
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 export const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -32,7 +34,7 @@ function reference(spec){
   const d=kind(spec),p={speedMult:d.speed,strafeMult:d.strafe,accelMult:1.12*d.force,turnMult:Math.hypot(spec.length,spec.width)/2/d.radius(...wheels(spec))};
   return referenceDrive(spec,p,spec.driveRpm);
 }
-export function driveParams(spec){const {maxSpeed,strafeMult,maxTurn,turnAccel,accel}=reference(spec);return {maxSpeed,strafeMult,maxTurn,turnAccel,accel};}
+export function driveParams(spec){const {maxSpeed,strafeMult,maxTurn,turnAccel,accel}=reference(spec);return {maxSpeed:Math.min(maxSpeed,FASTEST),strafeMult,maxTurn,turnAccel,accel};}
 // What the motors could do with endless grip: the same drive on a robot far too heavy to slip.
 const HEAVY=1e6,stallAccel=spec=>reference({...spec,massLb:HEAVY}).accel*HEAVY/spec.massLb;
 
@@ -61,19 +63,21 @@ function steer(r,want,top){
 
 function axes(spec,p){
   const d=kind(spec),stall=stallAccel(spec),spin=p.turnAccel/p.accel,ways=[[FORWARD,COAST],[d.side,d.sideCoast]];
+  const drag=d.scrub&&GRIP*wheels(spec)[0]*12/(spec.length**2+spec.width**2);
   return [...ways.map(([brake,coast])=>({top:p.maxSpeed,stall,accel:Math.min(p.accel,1/(2*brake.q)),brake,coast,still:.05})),
-    {top:p.maxTurn,stall:stall*spin,accel:p.turnAccel,brake:TURN,coast:COAST*spin,still:.005}];
+    {top:p.maxTurn,stall:stall*spin,accel:p.turnAccel,brake:drag?{l:0,q:1/(2*drag)}:TURN,coast:drag||COAST*spin,still:.005}];
 }
 // input: forward, left, turn (-1 to 1) and float. Returns the speed the drivetrain gives the robot this tick, field frame.
 // spec.driveScale: what is left of the forward and sideways speed on a robot whose own speeds were measured.
 export function drive(r,{forward=0,left=0,turn=0,float=false}){
   const spec=r.spec,p=driveParams(spec),limits=axes(spec,p),tank=p.strafeMult===0,h=r.heading,c=Math.cos(h),s=Math.sin(h);if(tank)left=0;
-  if(Math.abs(forward)+Math.abs(left)+Math.abs(turn)<LEAST_POWER)forward=left=turn=0;
+  const now=[r.vel.x*c+r.vel.y*s,r.vel.y*c-r.vel.x*s,r.angVel];
+  if(Math.abs(forward)+Math.abs(left)+Math.abs(turn)<LEAST_POWER&&now.every((v,i)=>Math.abs(v)<limits[i].still))forward=left=turn=0;
   if(tank){const a=clamp(forward-turn,-1,1),b=clamp(forward+turn,-1,1);forward=(a+b)/2;turn=(b-a)/2;}
   else if(spec.drivetrain!=='swerve'){const over=Math.max(1,Math.abs(forward)+Math.abs(left)+Math.abs(turn));forward/=over;left/=over;turn/=over;}
   let want=[forward*p.maxSpeed*(spec.driveScale?.forward??1),left*p.maxSpeed*p.strafeMult*(spec.driveScale?.left??1),turn*p.maxTurn];
   if(spec.drivetrain==='swerve')want=steer(r,want,p.maxSpeed);
-  const [vx,vy,angVel]=[r.vel.x*c+r.vel.y*s,r.vel.y*c-r.vel.x*s,r.angVel].map((v,i)=>axis(v,want[i],limits[i],float));
+  const [vx,vy,angVel]=now.map((v,i)=>axis(v,want[i],limits[i],float));
   const mid=h+between(r.angVel,angVel)*SIM_DT/2,mc=Math.cos(mid),ms=Math.sin(mid);
   return {x:vx*mc-vy*ms,y:vx*ms+vy*mc,angVel};
 }
