@@ -6604,6 +6604,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // A Java file goes to the robot the way Send to robot's code does: saved in OnBot Java and built there.
   // A file there that Torque did not send (r.changed: nothing was written) is written over only once the student says so; auto: nobody
   // pressed, so it only says so. An error with written left new code on the robot, and says that itself: every tab says it as it is.
+  // partly false on it: the build was asked for and its answer was lost (web/own.js send).
   const sendSources=async(files,auto=false)=>{
     if(!setupConn||setupConn.mm||project.controller!=='ftc')throw Error('Connect the Control Hub first.');
     const {host,serial,ssid}=setupConn,target=calTargetKey();let r,replace={};
@@ -6615,7 +6616,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         replace={...replace,...Object.fromEntries(r.changed.map(f=>[f.file,f.sum]))};}
       if(!r?.built)throw Object.assign(Error(r?.problem||`The robot could not build it${r?.errors?.length?`: ${r.errors.slice(0,3).map(e=>`${e.file} line ${e.line}: ${e.message}`).join('; ')}`:'.'}`),{written:r?.written});
       return r;
-    }catch(e){if(e?.written?.length)throw Object.assign(Error(`The new code ${e.partly?'may be only partly saved on the robot, and':'is saved on the robot but'} it is not built, so do not run it yet. Send again once this is fixed. ${e.message}`),{written:e.written});throw e;}
+    }catch(e){if(e?.written?.length)throw Object.assign(Error(`The new code ${e.partly?'may be only partly saved on the robot, and it is not built':e.partly===false?'is saved on the robot, but Torque could not tell whether the robot built it':'is saved on the robot but it is not built'}, so do not run it yet. Send again once this is fixed. ${e.message}`),{written:e.written});throw e;}
   };
   const askReplace=(names,changed)=>new Promise(resolve=>{const d=$('#sim-replace-confirm'),said=$('#sim-replace-said'),many=changed.length>1;$('#sim-replace-title').textContent=`Replace ${names} on the robot?`;said.textContent='';
     $('#sim-replace-text').textContent=`The ${names} on the robot ${many?'are not ones':'is not one'} this browser sent. Someone on your team may have changed ${many?'them':'it'} in OnBot Java, or ${many?'they':'it'} came from another computer or an earlier version of Torque. Sending now replaces ${many?'them':'it'}. Save a copy first if you want to keep ${many?'them':'it'}.`;
@@ -6706,7 +6707,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       for(const f of fixes){const want=f.kind==='rename'?f.to:f.name,port=f.kind==='move'?f.to:f.port,hub=hubOf(f.address),x=(w.sensors||[]).find(q=>q.name===want);if(x&&hub&&Number.isInteger(port)){x.hub=hub;x.port=port;}}
       calKeepRead(()=>applyWiring(w));save();return {ok:true,text:`“${name}” is on the robot as its active configuration, with each module’s encoder named for its module. “${(from||{}).name||'The old configuration'}” stays on the robot as it was. Setup → Configure shows the new one.`};},
     needDebug:on=>{if(swerveDebug===!!on)return;swerveDebug=!!on;void debugAutoTick();},
-    openManual:()=>calSelect('imucal','measurements'),hasManual:()=>swervePerStep(),blocked:()=>calLease?'Another check is using the robot. Wait for it to finish.':''}}):null;
+    openManual:()=>calSelect('imucal','measurements'),hasManual:()=>swervePerStep(),blocked:()=>calLease?'Another check is using the robot. Wait for it to finish.':!swerveRun?.running()&&!swerveSim()&&chassisCal?.busy?.()?'A check in Manual tuning → Chassis tuning is still on. Finish it there or press Stop first.':''}}):null;
   // Export → TeleOp (ui/sim-teleop-tab.js): the controller live, the chassis on its sticks, each mechanism Setup has on
   // buttons, the file sent to the robot by itself, and the one class of everything Calibrate measured. Its choices are kept
   // with the calibration; what was last sent is remembered apart, by setup.

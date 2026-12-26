@@ -430,7 +430,8 @@ test('a send asks before it replaces a changed file, never asks when sent by its
   answers=[changed];await assert.rejects(send(files),/^Error: You kept the A\.java on the robot\.$/);assert.equal(calls.length,2);
   yes=true;answers=[changed,{built:true}];assert.equal((await send(files)).built,true);assert.deepEqual(calls.at(-1).replace,{'team/A.java':'1:a'});
   answers=[{built:false,written:['A.java'],problem:'Why.'}];await assert.rejects(send(files),/^Error: The new code is saved on the robot but it is not built, so do not run it yet\. Send again once this is fixed\. Why\.$/);
-  answers=[Object.assign(Error('Unplugged.'),{written:['A.java']})];await assert.rejects(send(files),/saved on the robot but it is not built.*Unplugged\.$/);
+  // Lost while it built (web/own.js send): the robot may have finished by itself.
+  answers=[Object.assign(Error('Unplugged.'),{written:['A.java'],partly:false})];await assert.rejects(send(files),/^Error: The new code is saved on the robot, but Torque could not tell whether the robot built it, so do not run it yet\. Send again once this is fixed\. Unplugged\.$/);
   answers=[Object.assign(Error('Unplugged.'),{written:['A.java'],partly:true})];await assert.rejects(send(files),/may be only partly saved on the robot, and it is not built, .*Unplugged\.$/,'stopped during a save');
   answers=[{built:false,written:[],problem:'Why.'}];await assert.rejects(send(files),/^Error: Why\.$/,'put back: nothing of it is there');
 });

@@ -69,6 +69,8 @@ test('offline wheel mapping recomputes candidate layouts from measured pulse pai
   }
   const wheelMap={before:names,minYaw:2,pairs,answers,imuFlipped:layout.imu===-1,wheels:layout.at.map((key,i)=>({key,name:names[i],forward:layout.f[i]}))};
   assert.equal(H.recheck('corners',row('done',{wheelMap})).state,'done');
+  const turned=require('../ui/chassis-tune.js').otherEnd({roles:{},names:[],wheelMap}).wheelMap;assert.notDeepEqual(turned.wheels,wheelMap.wheels);
+  assert.equal(H.recheck('corners',row('done',{wheelMap:turned})).state,'done','The front is the other end keeps the check: its readings are the same');
   wheelMap.wheels[0].forward*=-1;assert.equal(H.recheck('corners',row('done',{wheelMap})).state,'failed');
   delete answers[0].pattern;assert.equal(H.recheck('corners',row('done',{wheelMap})),null);
 });

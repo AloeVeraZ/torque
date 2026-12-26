@@ -43,6 +43,9 @@ public class TorqueServoTest extends LinearOpMode {
     static final String PLAN = "/sdcard/FIRST/torque-servo-test.txt";
     static final long LIVE_EVERY_MS = 50, TORQUE_GONE_MS = 3000;
 
+    /** Milliseconds that only count up: the hub's clock can be set, back or ahead, while a test runs. */
+    static long nowMs() { return System.nanoTime() / 1_000_000; }
+
     /** One reading of the plan file. */
     static class Plan {
         int port = 0, us = 0, hub = 0;
@@ -125,8 +128,8 @@ public class TorqueServoTest extends LinearOpMode {
             int us = plan.steps.get(i)[0];
             new LynxSetServoPulseWidthCommand(hub, port, us).send();
             if (i == 0) new LynxSetServoEnableCommand(hub, port, plan.enable).send();
-            long end = System.currentTimeMillis() + plan.steps.get(i)[1];
-            while (opModeIsActive() && System.currentTimeMillis() < end) {
+            long end = nowMs() + plan.steps.get(i)[1];
+            while (opModeIsActive() && nowMs() < end) {
                 telemetry.addData("torque.state", "running");
                 telemetry.addData("torque.step", "%d/%d", i + 1, plan.steps.size());
                 telemetry.addData("torque.pulse", "%d", us);
@@ -142,7 +145,7 @@ public class TorqueServoTest extends LinearOpMode {
         // Nothing is played until Torque's count moves on from the one read at INIT: a plan left on the robot by an earlier test
         // (this op mode started by hand from a Driver Station) is never played.
         String seq = first.seq;
-        long heard = System.currentTimeMillis() - TORQUE_GONE_MS - 1;
+        long heard = nowMs() - TORQUE_GONE_MS - 1;
         int applied = -1;
         boolean on = false;
         Plan now = first;
@@ -150,7 +153,7 @@ public class TorqueServoTest extends LinearOpMode {
             Plan next = read();
             // Only a whole plan counts: one caught half written (no count or no pulse yet) is skipped.
             if (next.problem == null && next.live && !next.seq.isEmpty() && next.hasUs) now = next;
-            long t = System.currentTimeMillis();
+            long t = nowMs();
             if (!now.seq.equals(seq)) { seq = now.seq; heard = t; }
             boolean gone = t - heard > TORQUE_GONE_MS;
             int want = gone ? 0 : now.us;

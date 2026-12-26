@@ -1236,6 +1236,24 @@ test('Undo still works after The front is the other end, and still refuses over 
     await cutAll('never',async h=>{if(edit)s.at.setup=2;h.state.press('wheel-other-end');assert.equal(s.at.turned,2,'saved over the first');
       h.state.press('undo');assert.equal(s.restored,edit?undefined:true);},{more:s.more});}
 });
+test('The front is the other end turns the saved checks round too, so a reload and the report show the new front',async()=>{
+  const facing={hubLogo:'up',hubUsb:'forward'},project={tuningId:'t1',robot:facing},CT=require('../ui/chassis-tune.js');
+  const more={project:()=>project,wheelPlan:m=>({rows:m.wheels.map(w=>({key:w.key,name:w.name})),renames:{}}),
+    // As the real write does: Setup's hub facing becomes the result's.
+    records:{snapshot:()=>({}),write:r=>{if(r.otherEnd!==undefined&&r.hub?.facing)project.robot={...r.hub.facing};},restore(){}}};
+  await cutAll('never',async h=>{
+    const run=id=>h.state.rows.rows[id].run,look=()=>structuredClone(Object.fromEntries(['wheels','corners','hub','moves','xy','results','turn'].map(id=>[id,run(id)])));
+    const was=look(),labels=r=>r.moves.straight.map(s=>s.label),stamp=h.state.rows.rows.moves.updatedAt;assert.ok(labels(was).length>=2);
+    await new Promise(r=>setTimeout(r,5));h.state.press('wheel-other-end');const now=look();
+    assert.deepEqual(now.hub.roles,CT.otherEnd({...was.hub,names:was.corners.names}).roles);assert.notDeepEqual(now.hub.roles,was.hub.roles);assert.deepEqual([now.wheels.roles,now.corners.roles],[now.hub.roles,now.hub.roles]);
+    assert.deepEqual(labels(now),CT.otherEnd({...was.hub,names:was.corners.names,straight:was.moves.straight}).straight.map(s=>s.label));assert.notDeepEqual(labels(now),labels(was));
+    assert.deepEqual(now.corners.appliedWheelPlan.rows.map(r=>r.name),now.corners.wheelMap.wheels.map(w=>w.name));assert.equal(now.corners.wheelMap.wheels.find(w=>w.key==='frontLeft').name,now.hub.roles.frontLeft);
+    assert.equal(now.hub.summary.wheels.find(w=>w.key==='frontLeft').name,now.hub.roles.frontLeft);
+    if(now.hub.hub?.facing)assert.deepEqual(now.hub.hub.facing,{hubLogo:'up',hubUsb:'backward'});
+    assert.deepEqual(now.turn,was.turn,'a turn is the same turn');assert.ok(h.state.rows.rows.moves.updatedAt>stamp,'newer than the copy on the hub');
+    h.state.press('wheel-other-end');const back=look();delete back.corners.wheelMap.otherEnd;for(const id of ['wheels','corners','moves','xy','results'])assert.deepEqual(back[id],was[id],id);assert.deepEqual(back.hub.roles,was.hub.roles);assert.deepEqual(back.hub.signs,was.hub.signs);
+  },{more});
+});
 test('Undo takes Results back, and is refused once Setup changed after the tuning',async()=>{
   const s=settled();
   await cutAll('never',async h=>{h.state.press('undo');assert.equal(s.restored,true);

@@ -249,7 +249,7 @@ const hostRun=(project,{pods={},tune=async keys=>Object.fromEntries(keys.map(k=>
   const debug={...robot,send:l=>{sent.push(l);return robot.send(l);},running:()=>h.on,cutSince:(t,names)=>names.includes(h.cut)?`“${h.cut}” drew too much current.`:''};
   const globals={DeckSimConfig:C,DeckHardware:H,DeckWiring,DeckChassisCal,DeckSwervePairing:P,DeckChassisTeleop:require('../ui/sim-chassis-teleop.js')};page.load('swerve-chassis-run.js',globals,{activeElement:null});
   const save=()=>{if(!h.sim)h.project.calibration=TU.sanitize(h.project.calibration);};
-  const run=globals.DeckSwerveRun.create({box,preview,dialog,host:{project:()=>h.sim?{...h.project,calibration:h.sample}:h.project,realProject:()=>h.project,sim:()=>h.sim,target:()=>h.target,debug:()=>debug,save,tune,stopTune(){h.tuneStops++;},config:()=>({name:'Lunala',xml:LUNALA_XML,names:['Lunala']}),
+  const run=globals.DeckSwerveRun.create({box,preview,dialog,host:{project:()=>h.sim?{...h.project,calibration:h.sample}:h.project,realProject:()=>h.project,sim:()=>h.sim,target:()=>h.target,debug:()=>debug,save,tune,stopTune(){h.tuneStops++;},config:()=>({name:'Lunala',xml:LUNALA_XML,names:['Lunala']}),blocked:()=>h.blocked||'',
     // As wheelChecked in ui/simulation.js: a new record for the wheel, and the moves to check again.
     setWheel(key,{reversed,enc}){const p=h.project;p.robot.devices={...p.robot.devices,[key]:{...p.robot.devices?.[key],reversed}};const ch=p.calibration.chassis;ch.pods={...ch.pods,[key]:{...ch.pods?.[key],drive:true,...(enc?{enc}:{})}};delete ch.moves;save();}}});
   run.shown(true);let done=true;
@@ -320,3 +320,14 @@ test('the arrows on the simulated robot show the way each wheel rolls now, a mot
   const ways=[];for(const svg of r.shows){const a=[...svg.matchAll(/d="M0 (-?)26[^"]*" class="swr-roll"/g)].map(m=>m[1]?'forward':'back');if(a.length===3&&ways.at(-1)!==a.join())ways.push(a.join());}
   const all=x=>[x,x,x].join();assert.deepEqual(ways,[all('forward'),all('back'),all('forward'),all('back'),all('forward')],'the look, back again, then forward, backward and to each side');
   assert.equal(r.chassis().pods.backRight.enc,1,'a reversed motor still counts up with its own power');});
+
+test('Run Chassis Tuning never starts over a check still on in Manual tuning, and can be pressed again once that is over',async()=>{
+  const r=hostRun(lunala()),off=()=>[/ disabled[^>]*>Run Chassis Tuning</.test(r.box.innerHTML),/<button[^>]*data-swr-rerun="pair"[^>]* disabled/.test(r.box.innerHTML)];
+  r.h.blocked='A check is on.';await r.pass(200);assert.deepEqual(off(),[true,true]);
+  for(const only of [undefined,'pair']){r.start(only);await r.pass(200);assert.equal(r.run.state().running,false);assert.deepEqual(r.sent,[]);assert.match(r.box.innerHTML,/data-swr-said>A check is on\.</);}
+  r.h.blocked='';await r.pass(200);assert.deepEqual(off(),[false,false]);allDone(await r.go());});
+test('what holds Run Chassis Tuning: another check or a pod check, never the run’s own tune of the pods or a simulated run',()=>{
+  const page=fs.readFileSync(require.resolve('../ui/simulation.js'),'utf8'),code=/hasManual:\(\)=>swervePerStep\(\),blocked:(\(\)=>.*?)\}\}\):null;/.exec(page)[1];
+  const held=(calLease,run,busy,sim)=>new Function('calLease','swerveRun','chassisCal','swerveSim','return ('+code+')()')(calLease,{running:()=>run},{busy:()=>busy},()=>sim);
+  assert.match(held(()=>{},false,false,false),/^Another check is using the robot\./);assert.match(held(null,false,true,false),/Manual tuning → Chassis tuning/);
+  for(const x of [[null,false,false,false],[null,true,true,false],[null,false,true,true]])assert.equal(held(...x),'');});

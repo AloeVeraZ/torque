@@ -61,6 +61,9 @@ test('thresholds sit between the two groups, and records keep only plain values'
   assert.equal(T.threshold([.1,.3],[.2,.4]).overlap,true);
   const c=T.sanitize({hub:{at:'x',hash:'h'},mechs:{'shooter:0:flywheel':{gates:{G1:{dep:'a'}},fn:()=>1,big:'x'.repeat(500)}},junk:1});
   assert.deepEqual(Object.keys(c),['hub','mechs']);assert.equal(c.mechs['shooter:0:flywheel'].fn,undefined);assert.equal(c.mechs['shooter:0:flywheel'].big.length,200);
+  // What a row of a check says is whole sentences, longer than a name.
+  const text='The encoder of the front left module reads nothing. '.repeat(8),said=T.sanitize({chassis:{swerveRun:{rows:{pair:{state:'failed',text}}},pairing:{problems:[{text}]}}}).chassis;
+  assert.equal(said.swerveRun.rows.pair.text,text);assert.equal(said.pairing.problems[0].text,text);
   const java=T.constants([{name:'lift',template:'T1',rec:{transform:{cpr:537.7,perTurn:240},range:{lo:0,hi:600},ff:{kS:.1,kG:.2,kV:.001},pid:{kP:.01,kI:0,kD:.0005,tolerance:2}}}]);
   assert.match(java,/public final class DeckCalibration/);assert.match(java,/LIFT_KG = 0\.2/);assert.match(java,/LIFT_MAX = 600/);
 });

@@ -1428,13 +1428,19 @@
       // run's (Undo still goes back to before the run).
       if(a==='wheel-other-end'&&!running&&result?.ok&&result.roles){
         try{
-          const flipped=TUNE().otherEnd(result,globalThis.DeckSimConfig?.hubMounting?.(H().project?.()?.robot||{}));flipped.summary=summary(flipped,result.was||{roles:result.roles,reversed:{}});
+          const mount=globalThis.DeckSimConfig?.hubMounting?.(H().project?.()?.robot||{}),flipped=TUNE().otherEnd(result,mount);flipped.summary=summary(flipped,result.was||{roles:result.roles,reversed:{}});
           const same=undoToken!==null&&JSON.stringify(H().records?.snapshot?.())===afterRun;
           H().records?.write?.({...flipped,wheels:flipped.summary.wheels,imuName:result.imuName,imuKind:result.imuKind});
           // The write renames the wheels on this same robot: keep showing it, and drop the saved directions a single Run would reuse.
           shownTarget=target();H().clearReusableCheck?.('directions',result.sim?'simulation':'control-hub',H().reusableCheckTarget?.());
           // Undo covers this write too, unless Setup had already changed.
           if(same)afterRun=JSON.stringify(H().records?.snapshot?.());
+          // The saved checks turn round too, each from its own readings (this run may not have made them all), for a reload and the report.
+          const ids=['wheels','corners','hub','moves','xy','results'].filter(id=>Object.keys(checkpoint?.rows[id]?.run||{}).length);
+          if(ids.length){checkpoint.at=new Date().toISOString();
+            for(const id of ids){const row=checkpoint.rows[id],o=TUNE().otherEnd({signs:result.signs,...row.run,roles:result.roles,names:result.names},mount);
+              row.run=HISTORY().readings(id,{...o,summary:flipped.summary,appliedWheelPlan:o.wheelMap&&H().wheelPlan?.(o.wheelMap)});row.updatedAt=checkpoint.at;if(kept[id])kept[id]={...kept[id],run:row.run};}
+            void H().saveProgress?.(checkpoint,shownTarget,ids);}
           result=flipped;wheelSaid=result.otherEnd?'Torque turned the result end for end: the front is now the other end.':'Torque turned the result back to the front it measured.';
         }catch(e){wheelSaid=`Torque could not save the other end (${e?.message||e}). The result was kept as it was.`;}
         return paint();

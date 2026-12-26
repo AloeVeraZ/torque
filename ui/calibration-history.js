@@ -195,7 +195,9 @@
       }
       const layout=layouts[0];
       if(layouts.length!==1)return answer(layouts.length?'The saved directions fit more than one wheel layout. Repeat the direction test.':tune.WHEEL_WRONG,'incomplete');
-      return m.before.every((name,i)=>m.wheels.some(w=>w.name===name&&w.key===layout.at[i]&&w.forward===layout.f[i]))&&
+      // The front is the other end turned the wheels round after they were measured: compared as they were measured.
+      const wheels=m.otherEnd?tune.otherEnd({roles:{},names:[],wheelMap:m}).wheelMap.wheels:m.wheels;
+      return m.before.every((name,i)=>wheels.some(w=>w.name===name&&w.key===layout.at[i]&&w.forward===layout.f[i]))&&
         m.imuFlipped===(layout.imu===-1)?answer():answer('The saved wheel positions disagree with the measured movements. Repeat the direction test.');
     }
     if(id==='moves'){

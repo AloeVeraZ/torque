@@ -241,7 +241,7 @@
     if(r.assign)out.assign={...r.assign,roles:{...roles},signs:{...signs}};
     if(r.motors)out.motors=Object.fromEntries(Object.entries(r.motors).map(([n,m])=>{const k=CORNERS.find(c=>roles[c]===n);return [n,k?{...m,label:label(k)}:m];}));
     if(r.wheelMap)out.wheelMap={...r.wheelMap,wheels:r.wheelMap.wheels.map(w=>{const was=r.wheelMap.wheels.find(x=>x.key===DIAGONAL[w.key]);return {...w,name:was.name,portLabel:was.portLabel,forward:-was.forward};}),
-      moved:names.some((n,i)=>n!==r.wheelMap.before?.[i])};
+      moved:names.some((n,i)=>n!==r.wheelMap.before?.[i]),otherEnd:!r.wheelMap.otherEnd};
     if(r.straight)out.straight=r.straight.map(s=>({...s,id:OTHER_ID[s.id]||s.id,label:OTHER_MOVE[s.label]||s.label,...(s.measuredDirection?{measuredDirection:OTHER_WAY[s.measuredDirection]||s.measuredDirection}:{})}));
     if(r.health?.reasons)out.health={...r.health,reasons:r.health.reasons.map(otherWords)};if(r.reasons)out.reasons=r.reasons.map(otherWords);
     const f=r.hub?.facing||mount;if(f?.hubLogo&&f.hubUsb)out.hub={...r.hub,facing:{hubLogo:END_FOR_END[f.hubLogo]||f.hubLogo,hubUsb:END_FOR_END[f.hubUsb]||f.hubUsb}};

@@ -464,7 +464,7 @@
     // ---- running ----
     function keep(){if(!ours(run))return;const r=rec();r.swerveRun={at:new Date().toISOString(),sim:run.sim,drivetrain:run.drivetrain,rows:JSON.parse(JSON.stringify(run.states))};save();}
     const save=()=>host.save();
-    async function start(only=null){if(run)return;const f=fb();if(!f)return;popup=null;owed=null;said='';saidBad=false;const rows=rowsFor(f),prev=kept()?.rows||{};
+    async function start(only=null){if(run)return;const f=fb();if(!f)return;const held=host.blocked?.();if(held){said=held;saidBad=true;return paint();}popup=null;owed=null;said='';saidBad=false;const rows=rowsFor(f),prev=kept()?.rows||{};
       // While a run is on, link() keeps its pods, so pods made for an earlier Setup are changed here.
       if(host.sim())link();
       run={stop:false,only,states:only?{...prev}:{},servo:{},diffMoved:{},session:null,sim:host.sim(),target:host.target?.(),setupId:real().setupId,project:proj(),drivetrain:drivetrain()};if(!host.sim())host.needDebug?.(true);
@@ -485,7 +485,7 @@
         said=typeof was?.lost==='string'?stopWords(was):'';paint();const tell=was&&!was.stop&&(!only||only==='pair');if(leaving){shownSet(false);owed=tell?was:null;}else if(tell)endPopup(was.problems);}}
     function stop(){if(!run)return;run.stop=true;send('X');host.stopTune?.();if(asking){const a=asking;asking=null;a.res(null);}paint();}
     // ---- the end pop-up: Torque found an error with your configuration ----
-    // problems: as the run found them (saving cuts a sentence at 200 letters).
+    // problems: as the run found them (saving cuts a very long sentence).
     function endPopup(problems=[]){const f=fb(),found=configProblems(f,{problems},host.readout?.());if(!found.length||!dialog)return;
       const cfg=host.config?.()||null,fixes=cfg?.xml?P().fixes(f.modules,{pairs:pairs()||{},problems},cfg.xml):[],kind=f.family,name=P().configName(kind,new Date(),cfg?.names||[]);
       // A problem none of the fixes settles is told without the offer to fix it.
@@ -509,8 +509,8 @@
     function remapZero(renames){const r=rec(),z=r.steer?.zero;if(!z||!Object.keys(renames).length)return;const next={};for(const [n,v] of Object.entries(z))next[Object.hasOwn(renames,n)?renames[n]:n]=v;r.steer.zero=next;}
     // ---- drawing ----
     function stateWord(x,i,why){const [mark,word]=MARK[x?.state]||[String(i+1),'not run yet'];return [mark||String(i+1),x?.text||word];}
-    // On a robot nothing can run until Torque Debug sends its readings.
-    const notLive=()=>!host.sim()&&!host.debug()?.running?.()?'Wait until Calibrate says Torque Debug is running on the robot.':'';
+    // Nothing runs over another check, nor on a robot until Torque Debug sends its readings.
+    const notLive=()=>host.blocked?.()||(!host.sim()&&!host.debug()?.running?.()?'Wait until Calibrate says Torque Debug is running on the robot.':'');
     function rowsHtml(f){const rows=rowsFor(f),st=states(),busy=!!run,offline=host.sim();
       return `<div data-swr-phases><h3>Checks for this run</h3><ol class="cal-phase-list">${rows.map((row,i)=>{const x=st[row.id],[mark,word]=stateWord(x,i);
         const why=busy?'A run is going on. Stop it first.':notLive()||blocked(row.id,st,row.id==='pair'||row.id==='straight'&&measured(f)?null:usableModules(f,pairs()),rows.map(r=>r.id),row.needs);
@@ -544,12 +544,12 @@
       // Asked at every paint: the robot can connect after this page opened on the simulated one.
       host.needDebug?.(!host.sim());const f=fb();if(!f){box.innerHTML='';return;}liveWas=notLive();const offline=host.sim(),rows=rowsFor(f),st=states();
       const head=`<h2>Chassis tuning</h2>${offline?'<p class="hint" data-swr-sim>No robot is connected, so this runs on the simulated robot. Nothing it measures is saved as the real robot’s.</p>':'<p class="notice" data-swr-stand>Put the robot on a stand so its wheels are off the ground. Torque turns and spins every wheel, so keep hands clear and stay beside Stop.</p>'+(host.debug()?.servoNote?.()||'')}`;
-      const go=run?`<div class="button-row"><button type="button" class="primary" data-swr="stop">Stop</button></div>`:`<div class="button-row"><button type="button" class="primary" data-swr="start"${host.blocked?.()||notLive()?` disabled title="${esc(host.blocked?.()||notLive())}"`:''}>Run Chassis Tuning</button></div>`;
+      const go=run?`<div class="button-row"><button type="button" class="primary" data-swr="stop">Stop</button></div>`:`<div class="button-row"><button type="button" class="primary" data-swr="start"${notLive()?` disabled title="${esc(notLive())}"`:''}>Run Chassis Tuning</button></div>`;
       const results=!run&&st.results?.state==='done'?`<h3>Results</h3><ul class="fca-results" data-swr-results>${resultLines(f,{...rec(),pairing:pairing()},st,{sim:offline}).map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:'';
       const html=`<h2>Chassis tuning</h2>${!run&&said?`<p class="notice${saidBad?' bad':''}" role="status" data-swr-said>${esc(said)}</p>`:''}${head.replace('<h2>Chassis tuning</h2>','')}${go}${askHtml(f)}${rowsHtml(f)}${results}${host.hasManual?.()===false?'':'<p class="hint">Manual tuning → Chassis tuning has these steps one at a time. <button type="button" class="text-button" data-swr="manual">Open it</button></p>'}`;
       if(box.dataset.html!==html){const focus=document.activeElement?.closest?.('[data-swr],[data-swr-answer],[data-swr-rerun],[data-swr-nudge],[data-swr-mark]'),key=focus?[...focus.attributes].filter(a=>a.name.startsWith('data-swr')).map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join(''):'';box.dataset.html=html;box.innerHTML=html;if(key)box.querySelector(key)?.focus({preventScroll:true});}
       livePaint();}
-    // Torque Debug starting or stopping changes which buttons can be pressed: the whole pane is drawn again then.
+    // Torque Debug or another check starting or stopping changes which buttons can be pressed: the whole pane is drawn again then.
     function livePaint(){if(!shown)return;if(!run&&notLive()!==liveWas)return paint();const f=fb();if(!f)return;if(preview){const h=previewHtml(f);if(preview._h!==h){preview._h=h;preview.innerHTML=h;}}
       const v=link0()?.values?.()||{};for(const el of box.querySelectorAll('[data-swr-volts]')){const x=v['a:'+el.dataset.swrVolts],t=Number.isFinite(x)?x.toFixed(3):'—';if(el.textContent!==t)el.textContent=t;}}
     function toggleMark(key){if(!asking?.marking)return;const s=asking.picked||(asking.picked=new Set());if(s.has(key))s.delete(key);else s.add(key);paint();}

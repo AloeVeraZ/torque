@@ -264,6 +264,7 @@ ownTest('servoTestSource names today’s op mode, is @Disabled when off, and ser
   assert.equal(await own.servoTestCurrent(hub({files:{[SERVO_JAVA]:on}}),{at:'2026-12-19'}),false);
   assert.equal(await own.servoTestCurrent(hub({files:{[SERVO_JAVA]:on},build:{completed:true,running:false,successful:false,startTimestamp:5}}),{at:'2026-12-18'}),false);
   assert.equal(await own.servoTestCurrent(hub({files:{}}),{at:'2026-12-18'}),false);
+  assert.equal(await own.servoTestCurrent(hub({files:{[SERVO_JAVA]:on.replaceAll('nowMs()','System.currentTimeMillis()')}}),{at:'2026-12-18'}),false,'an older version put on today is replaced');
 });
 ownTest('switchOff: Torque’s copy goes back @Disabled under its own day after idle, and one already off or a team’s file is left',async()=>{
   const own=await load(),h=hub({files:{[SERVO_JAVA]:own.servoTestSource({at:'2026-12-14'})}});let idles=0;

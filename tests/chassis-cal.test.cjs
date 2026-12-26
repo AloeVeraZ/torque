@@ -403,3 +403,14 @@ test('a drive motor whose encoder did not count has no direction to keep, and th
 test('the swerve TeleOp has each module where Setup puts it, from the point the robot turns about',()=>{
   const x=calPage(kiwi()),r=x.project.robot,c=C.turnCentre(r),at=C.moduleLayout(r),pods=x.page.teleopInput().pods;
   for(const m of at){const q=pods.find(p=>p.label===K.podsOf(K.chassisOf(x.project,C),[]).find(y=>y.key===m.key).label);near(q.x,m.x-c.x,.001,m.key+' x');near(q.y,m.y-c.y,.001,m.key+' y');}});
+
+test('Try again after a quarter turn that missed turns the pod again, and is off while the robot cannot answer',async t=>{
+  const x=calPage(kiwi());t.after(()=>x.page.stopAll());x.values=kiwiAt(1);const real=performance.now.bind(performance);let late=0;t.mock.method(performance,'now',()=>real()+late);
+  x.click('go',{pod:'front',kind:'left'});const line=x.take().find(l=>/^Q\t/.test(l));late=7000;x.frame();await pause(20);
+  assert.match(x.box.innerHTML,/It stopped 90\.0° short of a quarter turn/);assert.ok(!x.off('go','data-kind="left"[^>]*>Try again')&&!/ disabled[^>]*>Try again/.test(x.box.innerHTML));
+  x.click('go',{pod:'front',kind:'left'});assert.deepEqual(x.take(),[line],'the same turn, sent again');assert.match(x.box.innerHTML,/Moving…/);
+  x.click('go',{pod:'front',kind:'left'});assert.deepEqual(x.take(),[],'not twice while it turns');
+  late=14000;x.frame();await pause(20);x.running=false;x.page.refresh();assert.match(x.box.innerHTML,/ disabled[^>]*>Try again/);x.running=true;x.page.refresh();
+  x.click('go',{pod:'front',kind:'left'});x.take();
+  x.values={...kiwiAt(1),'a:frontPodE':+line.split('\t')[4]};for(let i=0;i<12;i++)x.frame();await pause(20);assert.match(x.box.innerHTML,/Its encoder says a quarter turn/);
+  x.click('go',{pod:'front',kind:'left'});assert.deepEqual(x.take(),[],'a question still open is answered first');});
