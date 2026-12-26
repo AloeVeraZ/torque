@@ -30,6 +30,12 @@ test('a standing robot does not move below 4% power and does at 5%',options,()=>
   // The motors' own power counts, not what a measured response leaves of the speed.
   const slow=open({driveScale:{forward:.5,left:.5}});assert.ok(drive(slow,{forward:.05},1).pos.x>.5);
 });
+test('little power still slows a moving robot gently, where none stops it',options,()=>{
+  const go=power=>{const w=open(),r=drive(w,{forward:1},2),from=r.pos.x;drive(w,{forward:power},.2);return r.vel.x;};assert.ok(go(.03)>go(0)+.5,`${go(.03)} after 3%, ${go(0)} after none`);
+});
+test('a tank stops turning sooner than a mecanum robot, because its wheels scrub',options,()=>{
+  const turned=drivetrain=>{const w=open({drivetrain}),r=drive(w,{turn:.5},2),v=r.angVel,from=r.heading;drive(w,{},2);const d=(r.heading-from+4*Math.PI)%(2*Math.PI);return d/(v*v);};assert.ok(turned('tank')<turned('mecanum')*.9,`${turned('tank')} and ${turned('mecanum')}`);
+});
 test('top speeds follow the wheels, and driveParams says what the robot then does',options,()=>{
   for(const drivetrain of ['mecanum','xdrive','swerve','tank']){const p=D.driveParams({...SPEC,drivetrain});
     near(drive(open({drivetrain}),{forward:1},4).vel.x,p.maxSpeed,.05,drivetrain+' forward');near(drive(open({drivetrain}),{left:1},4).vel.y,p.maxSpeed*p.strafeMult,.05,drivetrain+' sideways');near(drive(open({drivetrain}),{turn:1},4).angVel,p.maxTurn,.01,drivetrain+' turning');}
