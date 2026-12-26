@@ -7,7 +7,7 @@ const out=path.resolve(__dirname,'../test-results/web-flash');fs.mkdirSync(out,{
   const server=serve(path.resolve(__dirname,'../dist/web/torque'),0);await new Promise(r=>server.on('listening',r));
   const url=`http://127.0.0.1:${server.address().port}/torque/`,browser=await chromium.launch({env:env()});
   try{
-    const ctx=await browser.newContext({viewport:{width:1440,height:900}});await isolate(ctx,url);
+    const ctx=await browser.newContext({viewport:{width:1440,height:900},colorScheme:process.env.SCHEME||'light'});await isolate(ctx,url);
     const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(String(e)));
     await page.goto(url);await page.getByRole('button',{name:'Opt out'}).click();await page.locator('dialog[open]').getByRole('button',{name:'Opt out'}).click();
     await page.locator('#simulate-tab').waitFor();await page.waitForTimeout(1500);
@@ -22,6 +22,9 @@ const out=path.resolve(__dirname,'../test-results/web-flash');fs.mkdirSync(out,{
       console.log(tab,JSON.stringify(seen),wide.length?'SPILLS '+JSON.stringify(wide.slice(0,6)):'');
     };
     for(const [t,n] of [['drive-tab','drive'],['robot-setup-tab','setup'],['calibrate-tab','calibrate'],['export-tab','export']]){await page.locator('#'+t).click();await page.waitForTimeout(1200);await shot(n);await audit(n);}
+    await page.locator('#calibrate-tab').click();
+    const edge=sel=>page.locator(sel).first().evaluate(e=>getComputedStyle(e).borderTopColor),tones=[await edge('[aria-label^="Run in simulation"]'),await edge('#cal-robot-mechanisms'),await edge('.hardware-run-view > button')];
+    assert.equal(new Set(tones).size,3,'simulated, a place and a view each have their own colour');
     await page.locator('#robot-setup-tab').click();
     for(const step of ['robot','mechanisms']){await page.locator('#sim-setup-step-'+step).click();await page.waitForTimeout(900);await shot('setup-'+step);await audit('setup-'+step);}
     await page.locator('#simulate-tab').click();await page.waitForTimeout(800);await page.locator('#sim-tab-plan').click();await page.waitForTimeout(1500);await shot('plan');

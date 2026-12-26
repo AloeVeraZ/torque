@@ -1,5 +1,6 @@
-/* Everything you can press looks pressable: a filled shape, an edge and a soft shadow. Green fill is the main action,
-   a green edge is what is picked. Spacing: 8 between buttons, 16 between rows, 24 between sections.
+/* Everything you can press looks pressable: a filled shape, an edge and a soft shadow. Its colour (--tone) says what it
+   does: green does it, blue is simulated, purple is a place to go, orange is how you view it, red removes or stops, and
+   grey is the rest. What is picked is filled solid with its colour. Spacing: 8 between buttons, 16 between rows, 24 between sections.
    Simulate keeps its own look (body.sim-workspace), at the user's request; only the robot bar is shared with it. */
 @layer system {
   :root {
@@ -11,17 +12,25 @@
 
   body:not(.sim-workspace) :is(.secondary, .text-button, .segmented > button, .flow-group > button, .cal-tabs > button, .sim-setup-steps > button, .controller-tabs > button, .update-channels > button, .sim-reliable > button, details > summary),
   .sim-setup-bar .sim-setup-actions > button {
-    border: 1px solid var(--btn-line); border-radius: var(--r-ctl); background: var(--btn-bg); box-shadow: var(--btn-shadow); font-weight: 600; text-decoration: none; }
+    border: 1px solid var(--tone, var(--btn-line)); border-radius: var(--r-ctl); background: color-mix(in srgb, var(--tone, var(--btn-bg)) 16%, var(--btn-bg)); box-shadow: var(--btn-shadow); font-weight: 600; text-decoration: none; }
   body:not(.sim-workspace) .primary { box-shadow: var(--btn-shadow); font-weight: 600; }
   body:not(.sim-workspace) :is(.segmented, .flow-group, .cal-tabs, .sim-setup-steps) > button { color: var(--text); }
 
   @media (hover: hover) {
     body:not(.sim-workspace) :is(.secondary, .text-button, .segmented > button, .flow-group > button, .cal-tabs > button, .sim-setup-steps > button, .controller-tabs > button, .update-channels > button, .sim-reliable > button, details > summary):hover:not(:disabled, [data-here], [aria-pressed=true], [aria-selected=true], [aria-checked=true]),
-    .sim-setup-bar .sim-setup-actions > button:hover:not(:disabled) { background: var(--btn-hover); }
+    .sim-setup-bar .sim-setup-actions > button:hover:not(:disabled) { background: color-mix(in srgb, var(--tone, var(--btn-hover)) 30%, var(--btn-hover)); }
   }
   /* Picked, or where you are. */
   body:not(.sim-workspace) :is(.secondary, .text-button, .segmented > button, .cal-tabs > button, .sim-setup-steps > button, .controller-tabs > button, .update-channels > button):is([aria-pressed=true], [aria-selected=true], [aria-checked=true]),
-  body:not(.sim-workspace) .flow-group > button[data-here] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent), var(--btn-shadow); color: var(--text); }
+  body:not(.sim-workspace) .flow-group > button[data-here] { border-color: var(--tone, var(--accent)); background: var(--tone, var(--accent)); box-shadow: var(--btn-shadow); color: var(--on-tone); }
+  body:not(.sim-workspace) .flow-group > button[data-here] .flow-num { color: inherit; }
+  /* What each one does. */
+  :root { --tone-sim: light-dark(#1d62d6, #6aa6ff); --tone-place: light-dark(#6a3fd0, #b18cff); --tone-view: light-dark(#b55300, #ffab5c); --on-tone: light-dark(#fff, #0c0f0d); }
+  .sim-setup-bar #sim-setup-new { --tone: var(--accent); }
+  body:not(.sim-workspace) :is([aria-label^="Run in simulation"], #cal-gate-sim) { --tone: var(--tone-sim); }
+  body:not(.sim-workspace) :is(.flow-group > button, #cal-robot-nav button, .segmented[role=tablist] > button, .cal-tabs > button, .export-subtabs > button, .controller-tabs > button) { --tone: var(--tone-place); }
+  body:not(.sim-workspace) :is(.hardware-run-view, .axon-view) > button { --tone: var(--tone-view); }
+  body:not(.sim-workspace) :is(.secondary, .text-button):is(.danger, .removes) { --tone: var(--bad); }
   /* Pressed in, and not available: flat. */
   body:not(.sim-workspace) :is(.primary, .secondary, .text-button, .segmented > button, .flow-group > button):is(:active, :disabled) { box-shadow: none; }
 
