@@ -34,6 +34,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     assert.equal(Object.values(sw.wiring.devices).filter(x=>x.model==='other-motor').length,4);
     await pick('drive','cat:gb-strafer');
     assert.equal((await project()).robot.driveRpm,312);
+    // A mecanum kit picked on a swerve changes the drivetrain, not only its wheels and motors.
+    await page.evaluate(()=>{const s=document.querySelector('#sim-drivetrain');s.value='coaxSwerve';s.dispatchEvent(new Event('change'));});assert.equal((await project()).robot.drivetrain,'coaxSwerve');
+    await pick('drive','cat:gb-strafer');assert.equal((await project()).robot.drivetrain,'mecanum');assert.equal(Object.values((await project()).robot.wiring.devices).filter(x=>x.model==='gobilda-5203-312').length,4);
     await pick('odometry','gobilda-pinpoint');
     assert.equal((await project()).sensors.localization,'fused');
     await pick('lift','cat:gb-rack-5kg');

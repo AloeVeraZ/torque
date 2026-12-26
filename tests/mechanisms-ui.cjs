@@ -109,6 +109,11 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     assert.deepEqual((await project()).mechanisms.turret.gears,[[100,24],[20,83]]);assert.match(await page.locator('#mech-gears .hint').textContent(),/1 turns? of the/);
     await page.locator('#mech-turret').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(out,'turret.png')});
     await page.locator('[data-turret-second-off="0"]').click();await page.waitForTimeout(250);assert.equal((await project()).mechanisms.shooters[0].turretMotor2,undefined);
+    // Right-click + A sensor opens that tile and goes to its own sensor list: the ramp and the rollers share one card, and a card has no id.
+    for(const [key,row] of [['intake:0:1','intakes.0.motor'],['shooter:0','shooters.0.motor'],['turret:0','shooters.0.turretMotor']]){await page.click(`[data-garage="${key}"]`,{button:'right'});await page.locator('#mech-tile-menu [data-tile-add]').filter({hasText:/^\+ A sensor$/}).click();await page.waitForTimeout(250);
+      assert.deepEqual(await page.evaluate(()=>[document.activeElement?.dataset?.wireSensorAdd,document.activeElement?.getClientRects().length>0]),[row,true],`${key}: + A sensor`);assert.deepEqual(errors,[]);}
+    // A number deleted from a box comes back when the box is left, since the robot keeps it.
+    await tile('shooter:0');{const was=await page.inputValue('#mech-rpm');await page.fill('#mech-rpm','');await page.press('#mech-rpm','Tab');assert.equal(await page.inputValue('#mech-rpm'),was);}
     // Every number a tile runs on is an input there, and there is no tile of read-only numbers.
     assert.equal(await page.locator('#mech-stats dl').count(),0,'no read-only numbers');assert.equal(await page.locator('[data-garage="timing"]').count(),0,'their tile is gone');
     await tile('shooter:0');assert.ok(await page.locator('#mech-rpm').isVisible());

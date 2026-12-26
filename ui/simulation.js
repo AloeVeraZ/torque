@@ -3833,7 +3833,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       // The OTOS's numbers can also be typed or measured in Calibrate: only ones still as the CAD gave them are touched.
       const at=key==='otos'?robot.sensorPlace?.otos?.at:null;
       if(key==='otos'&&!(at&&Math.abs(odo.otos.x-at[0])<.006&&Math.abs(odo.otos.y-at[1])<.006)){check=check||!at;continue;}
-      // The IMU keeps saying 'cad', so its card never looks by itself and takes the hub's facing from the CAD.
+      // The IMU keeps saying 'cad', so its card never looks by itself.
       if(turn===null){again=true;robot=P.place(robot,key,{x:null,y:null,z:null,part:null,...(key==='imu'?{}:{from:null})},C);
         if(key==='otos')robot={...robot,odometry:{...robot.odometry,otos:{...odo.otos,x:def.otos.x,y:def.otos.y}}};continue;}
       if(!p.placed)continue;moved=true;
@@ -4272,7 +4272,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // grid, with the robot model (when there is one) updating as you choose.
   // Every change goes through the shared sanitizer, so this page, the engine and the exports agree.
   let noCadLit=null;
-  let mechPreview=null,mechPreviewUnavailable=false,mechPreviewLoading=null,mechPlacing=null,mechList=null,garagePick=project.garageTile||null,garageKeys=null,railSelected=false;
+  let mechPreview=null,mechPreviewUnavailable=false,mechPreviewLoading=null,mechPlacing=null,columnStart=null,mechList=null,garagePick=project.garageTile||null,garageKeys=null,railSelected=false;
   const GRID=Object.keys(MECH.MOUNT_AT),title=s=>s[0].toUpperCase()+s.slice(1);
   const chip=(field,value,label,on,disabled=false)=>`<button type="button" class="sim-chip" data-field="${field}" data-value="${value}" aria-pressed="${on}"${disabled?' disabled':''}>${label}</button>`;
   const choiceCards=(field,list,notes,value)=>`<div class="sim-choice-cards">${Object.entries(list).map(([k,v])=>`<button type="button" class="sim-choice" data-field="${field}" data-value="${k}" aria-pressed="${k===value}"><strong>${v}</strong><span>${notes[k]}</span></button>`).join('')}</div>`;
@@ -4349,7 +4349,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       project.mechTyped?.feeder?'You set these.':'These are Torque’s usual times.');
     for(const [id,html] of [['#mech-turret-worked',turret],['#mech-feeder-worked',feeder]]){const box=$(id);if(box&&box.dataset.html!==html){box.innerHTML=html;box.dataset.html=html;}}
     for(const k of ['turret','feeder']){const f=$(`#mech-worked-${k}`);if(f)f.hidden=!workedOpen.has(k);}}
-  function mechanismsPanel(){
+  function mechanismsPanel(committed=false){
     // The game's intakes and shooters are BIOBUZZ's; on another field only the moving mechanisms are listed.
     const m=project.mechanisms,l=L(),on=!chassisOnly()&&m.enabled&&l.field==='biobuzz',intakes=on?m.intakes:[],shooters=on?m.shooters:[],used=new Set(intakes.flatMap(i=>i.sides));
     // Drawn in place: a number is saved as the next box or button is pressed, and that press must still land on it.
@@ -4357,7 +4357,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     workedPanels(m);$('#mech-flywheel').hidden=!shooters.length;$('#mech-turret').hidden=!on||!MECH.hasTurret(m);$('#mech-feeder').hidden=!shooters.length;$('#mech-preloads').hidden=!on;gearsPanel();
     const nectarOk=shooters.some(s=>s.pieces!=='pollen');$('#mech-cap-nectar').disabled=!nectarOk;$('#mech-preload').max=String(m.capacity.pollen);
     $('#mech-nectar-note').textContent=nectarOk?`Holds ${m.storage} pieces in any mix: up to ${m.capacity.pollen} pollen and up to ${m.capacity.nectar} nectar, and no more than ${MECH.STORAGE_MAX} in all.`:'To carry nectar, set a shooter to shoot nectar (or pollen and nectar).';
-    for(const [id,v] of [['#mech-cap-pollen',m.capacity.pollen],['#mech-cap-nectar',m.capacity.nectar],['#mech-preload',m.preload.pollen],['#mech-spinup',m.shooter.spinUp],['#mech-transfer',m.transfer.seconds],['#mech-index',m.indexer.seconds],['#mech-turret-speed',m.turret.speed],['#mech-turret-range',Math.max(-m.turret.min,m.turret.max)],['#mech-rpm',m.shooter.rpm],...['p','i','d','f'].map(k=>['#mech-pidf-'+k,m.shooter.pidf?.[k]??''])])inputValue(id,v);
+    for(const [id,v] of [['#mech-cap-pollen',m.capacity.pollen],['#mech-cap-nectar',m.capacity.nectar],['#mech-preload',m.preload.pollen],['#mech-spinup',m.shooter.spinUp],['#mech-transfer',m.transfer.seconds],['#mech-index',m.indexer.seconds],['#mech-turret-speed',m.turret.speed],['#mech-turret-range',Math.max(-m.turret.min,m.turret.max)],['#mech-rpm',m.shooter.rpm],...['p','i','d','f'].map(k=>['#mech-pidf-'+k,m.shooter.pidf?.[k]??''])])inputValue(id,v,committed);
     {const fly=window.DeckWiring.state(project).rows.find(r=>r.role==='flywheel'),j=fly&&project.kinematics.joints.find(x=>fly.joints?.includes(x.id));$('#mech-rpm-note').textContent=j?.rpm?`Its motor can spin it up to ${Math.round(j.rpm)} RPM.`:'';
       const together=$('#mech-with-intake'),named=MECH.onOneMotor(m);together.closest('label').hidden=!intakes.length;together.checked=MECH.chained(m);together.disabled=named;}
     $('#sim-action-list').replaceChildren(...MECH.actions(m).map(v=>new Option(v,v)));
@@ -4607,10 +4607,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function boardPatch(key,kind,pts,name,{middle=false}={}){const L=LOC(),P=SP();if(!L?.board||!pts)return null;const got=tryLoc(()=>L.board(pts,{kind:LOC_KIND[kind]||'imuBoard'}));if(!got||![got.x,got.y].every(Number.isFinite))return null;
     // Sure: the facings the CAD shows. Not sure: the team's own, and the CAD's tilt is kept all the same, its sides named
     // the team's way (DeckSensorPlace.refaced), so a hub on a 30° bracket is never exported square. Only Reset clears it.
-    const now=P.of(project.robot)[key],f=got.sure?P.faces(kind,got.logo,got.usb):P.faces(kind,now.a,now.b);
+    // The robot's IMU is never faced by the CAD: tuning measures how it is mounted, or the team picks it. The CAD's tilt is taken
+    // only where it fits that facing, and never over a tilt already kept or a mounting gravity measured.
+    const now=P.of(project.robot)[key],imu=key==='imu',own=P.faces(kind,now.a,now.b),cad=P.faces(kind,got.logo,got.usb),fits=own.a===cad.a&&own.b===cad.b,f=got.sure&&!imu?cad:own;
+    const held=imu&&(!fits||now.q&&now.off||Object.values(project.calibration?.chassis?.mount||{}).some(m=>m?.quaternion&&m.logo===now.a&&m.usb===now.b));
     // The locator's own withFacing renames the CAD's axes for the team's facings; DeckSensorPlace.refaced does the same from the quaternion alone.
-    const wf=(f.a!==got.logo||f.b!==got.usb)?tryLoc(()=>L.withFacing?.(got,{logo:f.a,usb:f.b})):null,exact=wf?.quaternion||(got.quaternion&&Number.isFinite(got.off)?P.refaced(got.quaternion,got.logo,got.usb,f.a,f.b):null),tilt=exact?{q:exact,off:wf?.off??got.off}:{},chip=middle?[0,0,0]:P.chipOffset({kind,a:f.a,b:f.b,...(exact?{q:exact}:{})}),h=v=>+(+v).toFixed(2);
-    return {got,patch:{x:h(got.x)+chip[0],y:h(got.y)+chip[1],...(Number.isFinite(got.z)?{z:h(got.z)+chip[2]}:{}),from:'cad',part:name,...(got.sure?{a:f.a,b:f.b}:{}),...tilt}};}
+    const wf=(f.a!==got.logo||f.b!==got.usb)?tryLoc(()=>L.withFacing?.(got,{logo:f.a,usb:f.b})):null,exact=held?now.q:wf?.quaternion||(got.quaternion&&Number.isFinite(got.off)?P.refaced(got.quaternion,got.logo,got.usb,f.a,f.b):null),tilt=exact?{q:exact,off:held?now.off:wf?.off??got.off}:{},chip=middle?[0,0,0]:P.chipOffset({kind,a:f.a,b:f.b,...(exact?{q:exact}:{})}),h=v=>+(+v).toFixed(2);
+    return {got:imu&&!fits?{...got,sure:false,why:'The way it faces stays as it is below. General chassis tuning measures it.'}:got,patch:{x:h(got.x)+chip[0],y:h(got.y)+chip[1],...(Number.isFinite(got.z)?{z:h(got.z)+chip[2]}:{}),from:'cad',part:name,...(got.sure&&!imu?{a:f.a,b:f.b}:{}),...tilt}};}
   // A pod found from its points: its wheel's centre, its height and which way its wheel rolls. null without the locator.
   function podFound(pts){const L=LOC();if(!L?.pod||!pts)return null;const got=tryLoc(()=>L.pod(pts));return got&&[got.x,got.y].every(Number.isFinite)?got:null;}
   // In words, after a board is placed: where its centre is and, when Torque could tell, which way it faces.
@@ -4630,9 +4633,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     let found=[];try{found=joints.sensorsFromCad();}catch{}
     const f=key==='imu'?(()=>{const imus=found.filter(x=>P.KINDS[x.kind]?.role==='imu');return imus.find(x=>x.kind===now.kind)||imus.find(x=>x.kind==='controlHub')||imus[0];})():found.find(x=>x.kind===key);
     if(!f)return auto?'':sayFor(key,`Your CAD names no ${what}. Press Click it on the model and click it there, or type where it is.`);
-    if(auto&&(now.from==='typed'||now.clicked))return '';
+    if(auto&&(now.from==='typed'||now.clicked||key==='otos'&&otosOwn()))return '';
     const kind=key==='imu'?f.kind:key,located=boardPatch(key,kind,partPoints(f.leaves),f.name),fc=P.faces(kind,now.a,now.b);
-    const patch=located?.patch||{...fromBoxAt(f,kind,fc.a,fc.b),from:'cad',part:f.name};if(key==='imu')patch.kind=kind;
+    const patch=located?.patch||{...fromBoxAt(f,kind,fc.a,fc.b),from:'cad',part:f.name};if(key==='imu'){patch.kind=kind;if(now.q&&!patch.q&&kind===now.kind)Object.assign(patch,{q:now.q,off:now.off});}
     project.robot=C.robot(P.place(project.robot,key,patch),project.controller);
     return sayFor(key,boardWords(key,{sure:!!located?.got.sure,why:located?.got.why||''}));}
   // A board other than the IMU's (a hub, a camera…) by its part's name: one of its kind, or for an
@@ -4947,19 +4950,28 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     // The board that held the robot's IMU is gone, so the IMU is the Control Hub's again, where the Control Hub's item has it.
     if(heldImu){const c=P.of(r).control,chip=P.chipOffset({kind:'controlHub',a:c.a,b:c.b});r=P.place(r,'imu',{kind:'controlHub',x:null,y:null,z:null,from:null,part:null,q:null,off:null});
       r=P.place(r,'imu',{a:c.a,b:c.b,...(c.placed?{x:c.x+chip[0],y:c.y+chip[1],...(Number.isFinite(c.z)?{z:c.z+chip[2]}:{}),from:c.from||'typed',...(c.part?{part:c.part}:{})}:{})});r=P.renameBoards(r,{control:null});}
+    if(wheelPlacing?.startsWith('sense:')){wheelPlacing=null;status('#mech-model-help','');}
     project.robot=C.robot(P.pruneBoards(r),project.controller);garagePick='chassis';
     wheelsSaid=`${title} removed.${heldImu?' The robot’s IMU is the Control Hub’s again.':''} To put it back, use + Add to Chassis or press Ctrl+Z (⌘Z).`;save();robotPanel();mechanismsPanel();reload();}
   // The pods in the CAD as the chosen sensor's offsets (robot inches from the robot's centre, as goBILDA's setOffsets takes
   // them). Returns what it set, or '' when the CAD shows no pods for it.
   // The Pinpoint or OTOS just picked, placed from the part its name says it is (as findSensors does), unless the team placed it. Returns what it said.
-  function boardFromCad(){const v=project.sensors.localization,key=v==='fused'?'pinpoint':v==='optical'?'otos':null;if(!key||!ownCad())return '';const P=SP(),r=project.robot,now=P.of(r)[key];if(now?.from==='typed'||now?.clicked)return '';
+  // The OTOS's numbers were typed or measured since: neither Torque's defaults nor what the CAD gave.
+  const otosOwn=()=>{const o=C.odometryOf(project.robot).otos,d=C.odometryOf({}).otos;return ![[d.x,d.y,d.heading],project.robot.sensorPlace?.otos?.at].some(w=>w&&[o.x,o.y,o.heading].every((n,i)=>Math.abs(n-w[i])<.006));};
+  function boardFromCad(){const v=project.sensors.localization,key=v==='fused'?'pinpoint':v==='optical'?'otos':null;if(!key||!ownCad())return '';const P=SP(),r=project.robot,now=P.of(r)[key];if(now?.from==='typed'||now?.clicked||key==='otos'&&otosOwn())return '';
     let f=null;try{f=joints.sensorsFromCad().find(x=>x.kind===key);}catch{}if(!f)return '';const at=fromBoxAt(f,key,now?.a,now?.b);project.robot=C.robot(P.place(r,key,{...at,from:'cad',part:f.name}),project.controller);save();
     return `The ${P.KINDS[key].short} is placed at “${f.name}”, the part your CAD names that way.`;}
   function podsToOdometry(){const v=project.sensors.localization;if(!['fused','odometry','odometry3'].includes(v)||!model?.holder)return '';let pods=[];try{pods=joints.podsFromCad();}catch{}
     const X=pods.filter(p=>p.forward).sort((a,b)=>b.y-a.y),Y=pods.filter(p=>!p.forward);if(!X.length||!Y.length)return '';
-    setOdometry(o=>{if(v==='fused'){o.pinpoint.xOffset=X[0].y;o.pinpoint.xForward=X[0].x;o.pinpoint.yOffset=Y[0].x;o.pinpoint.yLeft=Y[0].y;}else if(v==='odometry'){o.pods.par={...o.pods.par,x:X[0].x,y:X[0].y};o.pods.perp={...o.pods.perp,x:Y[0].x,y:Y[0].y};}
-      else{o.pods.par_left={...o.pods.par_left,x:X[0].x,y:X[0].y};if(X[1])o.pods.par_right={...o.pods.par_right,x:X[1].x,y:X[1].y};o.pods.perp={...o.pods.perp,x:Y[0].x,y:Y[0].y};}});
-    const tc=C.turnCentre(project.robot);return v==='fused'?`From your CAD: the X pod is ${toward(X[0].y-tc.y,'y')} of the centre of the robot, the Y pod ${toward(Y[0].x-tc.x,'x')} of it.`:`From your CAD: ${X.length+Y.length} pods placed.`;}
+    const rows=v==='fused'?[['x',X[0]],['y',Y[0]]]:v==='odometry'?[['par',X[0]],['perp',Y[0]]]:[['par_left',X[0]],...(X[1]?[['par_right',X[1]]]:[]),['perp',Y[0]]],def=C.odometryOf({}),kept=[];let r=project.robot;
+    const place=(o,k)=>k==='x'?[o.pinpoint.xForward,o.pinpoint.xOffset]:k==='y'?[o.pinpoint.yOffset,o.pinpoint.yLeft]:[o.pods[k].x,o.pods[k].y],same=(a,b)=>!!b&&a.every((n,i)=>Math.abs((n??0)-(b[i]??0))<.006);
+    // Only Torque's own defaults and what the CAD gave before follow the CAD: offsets the team typed or measured stay.
+    for(const [k,p] of rows){const o=structuredClone(C.odometryOf(r)),now=place(o,k),at=r.sensorPlace?.pods?.[k]?.at;if(!same(now,place(def,k))&&!same(now,at)){kept.push(k);continue;}
+      if(k==='x')Object.assign(o.pinpoint,{xForward:p.x,xOffset:p.y});else if(k==='y')Object.assign(o.pinpoint,{yOffset:p.x,yLeft:p.y});else o.pods[k]={...o.pods[k],x:p.x,y:p.y};
+      r=SP().placePod({...r,odometry:o},k,{at:[p.x,p.y,...(at||[]).slice(2)]});}
+    project.robot=C.robot(r,project.controller);save();mechanismsPanel();if(kept.length===rows.length)return 'The pod offsets already set are kept.';
+    const tc=C.turnCentre(project.robot),said=v==='fused'?[kept.includes('x')?'':`the X pod is ${toward(X[0].y-tc.y,'y')} of the centre of the robot`,kept.includes('y')?'':`the Y pod ${kept.length?'is ':''}${toward(Y[0].x-tc.x,'x')} of ${kept.length?'the centre of the robot':'it'}`].filter(Boolean).join(', '):`${rows.length-kept.length} pods placed`;
+    return `From your CAD: ${said}.${kept.length?' The other pod offsets already set are kept.':''}`;}
   function openChassisAdd(){if(project.controller!=='ftc')return;let d=$('#mech-add-chassis');if(!d){d=document.createElement('dialog');d.id='mech-add-chassis';d.closedBy='any';d.className='sim-add-dialog';d.setAttribute('aria-labelledby','mech-add-chassis-title');
       const art=tag=>{const a=globalThis.DeckDeviceArt;return tag?`<span class="ce-fig sim-pick-fig" data-fig="${tag}">${a?a.svg(tag,{title:false}):''}</span>`:'';};
       d.innerHTML=`<div class="sim-add-dialog-head"><button type="button" class="text-button" data-add-back hidden>Back</button><h2 id="mech-add-chassis-title">Add to Chassis</h2><button type="button" class="secondary dialog-close" data-dialog-close aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-x"/></svg></button></div>
@@ -4985,7 +4997,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
         const board=boardFromCad(),pods=podsToOdometry()||(model?.holder&&SENSE_PLACING[selected]?'After Done, click each pod on the model.':'');
         d.querySelector('[data-add-said]').textContent=[pods,board].filter(Boolean).join(' ');});
       d.addEventListener('close',()=>{
-        const v=project.sensors.localization,first=SENSE_PLACING[v]?.[0],fromCad=/^From your CAD/.test(d.querySelector('[data-add-said]').textContent);
+        const v=project.sensors.localization,first=SENSE_PLACING[v]?.[0],fromCad=/^From your CAD|already set are kept/.test(d.querySelector('[data-add-said]').textContent);
         if(d.returnValue==='done'&&['fused','optical','odometry','odometry3'].includes(v)){garagePick=`chassis:${v==='fused'?'pinpoint':v==='optical'?'otos':first}`;wheelPlacing=model?.holder&&first&&!fromCad?first:null;if(wheelPlacing){garagePick=`chassis:${wheelPlacing}`;joints.warmWheels();status('#mech-model-help',`Click the ${wheelLabel(wheelPlacing).toLowerCase()} on the model.`);}}mechanismsPanel();
         const target=d.returnValue==='picked'||d.returnValue==='done'?`[data-garage="${CSS.escape(garagePick)}"]`:'[data-garage-add="chassis"]';
         requestAnimationFrame(()=>{if(!d.open)$('#mech-rail')?.querySelector(target)?.focus({preventScroll:true});});
@@ -5080,8 +5092,9 @@ r.sensorPlace=sp;
     project.robot=C.robot(SP().placePodZ(project.robot,t.dataset.podZ,Number.isFinite(v)?v:null),project.controller);save();mechanismsPanel();},true);
   $('#mech-drive-ports').addEventListener('change',e=>{const t=e.target.closest('[data-wheel-pos],[data-pod-pos],[data-pinpoint-pos]');if(!t)return;const axis=t.dataset.wheelAxis,v=parseFloat(t.value);
     // A pod's or the Pinpoint's numbers are typed from the point the robot turns about (DeckSimConfig.turnCentre); kept in the robot frame.
-    if(t.dataset.podPos)return setOdometry(o=>{if(Number.isFinite(v))o.pods[t.dataset.podPos][axis]=C.toFrame(project.robot,axis,v);});
-    if(t.dataset.pinpointPos)return setOdometry(o=>{if(Number.isFinite(v))o.pinpoint[t.dataset.pinpointPos]=C.toFrame(project.robot,axis,v);});
+    if(!t.dataset.wheelPos&&!Number.isFinite(v)){t.value=t.defaultValue;return;}
+    if(t.dataset.podPos)return setOdometry(o=>{o.pods[t.dataset.podPos][axis]=C.toFrame(project.robot,axis,v);});
+    if(t.dataset.pinpointPos)return setOdometry(o=>{o.pinpoint[t.dataset.pinpointPos]=C.toFrame(project.robot,axis,v);});
     const k=t.dataset.wheelPos,was=project.robot.wheelPos?.[k]||{x:0,y:0};sayFor(k,'');
     const pos={...project.robot.wheelPos};if(!Number.isFinite(v)){delete pos[k];}else pos[k]={x:axis==='x'?v:was.x,y:axis==='y'?v:was.y};setWheelPos(pos);});
   // The motors and servos the mechanisms use, against FTC's limit (BIOBUZZ R503: 8 motors and 8 servos, the drivetrain's
@@ -5162,8 +5175,10 @@ r.sensorPlace=sp;
     const pickColumn=point=>{if(!point)return;const [,k,end]=mechPlacing.split(':'),n=+k,axle=joints.rollerColumn(n),i=project.mechanisms.intakes[n];if(!i)return;let p=[point.x-cx,point.y,point.z];
       if(axle){const d=axle.b.map((x,j)=>x-axle.a[j]),L=d[0]*d[0]+d[1]*d[1]+d[2]*d[2],t=L>0?((p[0]-axle.a[0])*d[0]+(p[1]-axle.a[1])*d[1]+(p[2]-axle.a[2])*d[2])/L:0;p=axle.a.map((x,j)=>x+t*d[j]);}
       p=p.map(x=>+x.toFixed(2));const d=i.column?.d??axle?.d??2;
-      if(end==='a'){mechPlacing=`column:${n}:b`;setMech(m=>{m.intakes[n].column={a:p,b:p,d,by:'hand'};});status('#mech-model-help','Now click the other end wheel.');return;}
-      mechPlacing=null;setMech(m=>{const c=m.intakes[n].column;m.intakes[n].column={a:c?.a||p,b:p,d,by:'hand'};m.intakes[n].pickup='rollers';});status('#mech-model-help',`Intake ${n+1} picks up only where a piece touches its rollers.`);flashMech();};
+      // Kept aside until both ends are clicked, so giving up leaves the rollers as they were.
+      if(end==='a'){columnStart=p;mechPlacing=`column:${n}:b`;status('#mech-model-help','Now click the other end wheel.');mechanismsPanel();return;}
+      if(p.every((x,j)=>x===columnStart[j]))return;
+      mechPlacing=null;setMech(m=>{m.intakes[n].column={a:columnStart,b:p,d,by:'hand'};m.intakes[n].pickup='rollers';});status('#mech-model-help',`Intake ${n+1} picks up only where a piece touches its rollers.`);flashMech();};
     mechPreview.pick(wheelPlacing?placeWheel:mechPlacing?.startsWith('column:')?pickColumn:mechPlacing?point=>{if(!point)return;const [kind,n]=mechPlacing.split(':'),loc=MECH.locate({x:point.x-cx,y:point.y},2*hl,2*hw);mechPlacing=null;
       setMech(m=>{const part=m[kind==='intake'?'intakes':'shooters'][+n];if(!part)return;
         if(kind==='intake'){if(m.intakes.some((o,k)=>k!==+n&&o.sides.includes(loc.edge)))return status('#mech-model-help',`Another intake already covers the ${loc.edge}.`);part.sides=[loc.edge];part.at=point;status('#mech-model-help',`Intake ${+n+1}: ${loc.edge} of the robot.`);}
@@ -5363,7 +5378,10 @@ r.sensorPlace=sp;
       if(row.role==='turret'){m.turret.kind=f.kind==='dcmotor'?'motor':f.kind==='crservo'?'crservo':'servo';if(part&&k.field==='turretMotor'){if(f.count>1)part.turretMotor2=part.turretMotor2||`${part.turretMotor}b`.slice(0,40);else delete part.turretMotor2;}const g=gearsFromCad(row.joints?.[0],idx);if(g){m.turret.gears=g;if(m.turret.kind==='servo')m.turret.servoDegrees=Math.max(10,(H.MODELS[f.model]?.range||300)/gearRatio(g));}}
       wireDevice(row,f);}
     for(const [key,mateKey,why] of shares){const row=st.rows.find(r=>r.key===key),mate=st.rows.find(r=>r.key===mateKey),k=H.parseKey(key),own=k?.list?m[k.list]?.[k.index]:null;if(!row||!mate)continue;
-      const name=mate.name;if(own)own[k.field]=name;else if(k?.kin){const kin=structuredClone(project.kinematics),act=kin.actuators.find(x=>x.id===k.kin);if(act){act.device=name;project.kinematics=window.DeckKinematics.sanitize(kin);}}
+      const name=mate.name,extra=/^more(\d)$/.exec(k?.field||'');if(own&&extra){const to=own.more?.[extra[1]],at=H.parseKey(mateKey),lead=at?.list?m[at.list]?.[at.index]:null;
+        // One motor turns one way: the way the part it is shared with has it.
+        if(to){to.name=name;if(lead)to.reversed=!!(lead.more?.[at.field.slice(4)]||lead)[{motor2:'reversed2',indexer:'indexerReversed'}[at.field]||'reversed'];}}
+      else if(own)own[k.field]=name;else if(k?.kin){const kin=structuredClone(project.kinematics),act=kin.actuators.find(x=>x.id===k.kin);if(act){act.device=name;project.kinematics=window.DeckKinematics.sanitize(kin);}}
       said.push(why==='passive'?`${row.label}: none in your CAD (a passive funnel), so it runs with ${mate.label.toLowerCase()} “${name}”: the rollers push pieces up to the shooter`:`${row.label} and ${mate.label.toLowerCase()} share one ${row.family==='servo'?'servo':'motor'} “${name}”: your CAD shows them belted together`);}
     spinFromCad(train,idx,found,m);
     m.guessed=devices.filter(d=>!['drive','steer'].includes(d.role)&&!found.some(f=>f.key===d.key)&&!shares.some(s=>s[0]===d.key)).map(d=>d.key);m.traced=1;
@@ -5485,23 +5503,29 @@ r.sensorPlace=sp;
       }
       m.shooters.push(first?{kit,type,pieces:'nectar',mount:MECH.PARTNER[first.mount==='center'?'front':first.mount]}:{kit,type,pieces:'pollen',mount:type==='turret'?'center':'front',facing:'front'});label=`Shooter ${m.shooters.length} (${type==='turret'?'turret':'fixed'})`;});
     return label;}
+  const moveKeys=(o,move)=>Object.fromEntries(Object.entries(o||{}).map(([k,v])=>[move(k),v]).filter(([k])=>k));
+  // The extra motors and servos of intake n that keep refuses come off. The ones after them move up one, and their ports, their
+  // sensors and what the CAD said of them go with them.
+  function dropMore(m,n,keep){const i=m.intakes[n];if(!i?.more)return;const kept=i.more.map((x,e)=>e).filter(e=>keep(i.more[e],e)),w=project.robot.wiring;i.more=i.more.filter((x,e)=>kept.includes(e));
+    const move=k=>{const x=/^intakes\.(\d)\.more(\d)$/.exec(k||'');return !x||+x[1]!==n?k:kept.includes(+x[2])?`intakes.${n}.more${kept.indexOf(+x[2])}`:null;};
+    m.power=moveKeys(m.power,move);m.guessed=(m.guessed||[]).map(move).filter(Boolean);
+    if(w)project.robot.wiring={...w,devices:moveKeys(w.devices,move),sensors:(w.sensors||[]).filter(s=>move(s.for)!==null).map(s=>s.for?{...s,for:move(s.for)}:s)};}
   for(const host of ['#mech-intakes','#mech-shooters']){
     const box=$(host),partOf=el=>{const [kind,n]=el.closest('[data-part]').dataset.part.split(':');return {kind,n:+n};};
     box.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;
-      if(b.dataset.mechRemove){const [kind,n]=b.dataset.mechRemove.split(':');if(mechPlacing?.startsWith(kind))mechPlacing=null;
+      if(b.dataset.mechRemove){const [kind,n]=b.dataset.mechRemove.split(':');if(mechPlacing?.startsWith(kind)||kind==='intake'&&mechPlacing?.startsWith('column:')){mechPlacing=null;status('#mech-model-help','');}
+        // Everything kept by its number (its tile's name, group and fold, and what the team set) goes with it, and the ones after it move up.
+        // A turret is numbered by its shooter, and stays when another shooter is on it.
+        {const move=k=>{const x=/^(intake|shooter|turret):(\d+)(:\d)?$/.exec(k);if(!x||(x[1]==='turret'?'shooter':x[1])!==kind||+x[2]<+n)return k;return +x[2]>+n?`${x[1]}:${+x[2]-1}${x[3]||''}`:x[1]==='turret'&&project.mechanisms.shooters[+n+1]?.sharesTurret?k:null;};
+          for(const k of ['railNames','railGroups','mechTyped'])project[k]=moveKeys(project[k],move);project.railFolded=(project.railFolded||[]).map(move).filter(Boolean);
+          const open=[...workedOpen].map(move).filter(Boolean);workedOpen.clear();for(const k of open)workedOpen.add(k);garagePick=move(garagePick||'')||garagePick;}
         // The CAD parts it moved (its turret, flywheel, hood, ramp, rollers and their gears) go with it, so none stays behind as a mechanism of its own.
-        {const names={};for(const [k,v] of Object.entries(project.railNames||{})){const x=new RegExp(`^${kind}:(\\d+)(:\\d)?$`).exec(k);if(!x)names[k]=v;else if(+x[1]>+n)names[`${kind}:${+x[1]-1}${x[2]||''}`]=v;else if(+x[1]<+n)names[k]=v;}project.railNames=names;}
-        {const typed={};for(const k of Object.keys(project.mechTyped||{})){const x=new RegExp(`^${kind}:(\\d)$`).exec(k);if(!x)typed[k]=true;else if(+x[1]>+n)typed[`${kind}:${+x[1]-1}`]=true;else if(+x[1]<+n)typed[k]=true;}project.mechTyped=typed;}
         {const kin=window.DeckKinematics.reindex(project.kinematics,kind,+n),mine=project.kinematics.joints.filter(j=>j.drive?.of===`${kind}:${n}`).map(j=>j.id),gone=new Set(kin.joints.filter(j=>mine.some(id=>j.id===id||j.id.startsWith(id+'gear'))).map(j=>j.id));
           project.kinematics=window.DeckKinematics.sanitize({...kin,joints:kin.joints.filter(j=>!gone.has(j.id)),actuators:kin.actuators.filter(x=>!gone.has(x.joint))});}if(project.robot.wiring)project.robot.wiring=window.DeckHardware.reindex(project.robot.wiring,kind==='intake'?'intakes':'shooters',+n);return setMech(m=>{m[kind==='intake'?'intakes':'shooters'].splice(+n,1);m.power={};m.guessed=[];m.traced=0;});}
       if(b.dataset.flywheelMotors){const [n,c]=b.dataset.flywheelMotors.split(':').map(Number);return setMech(m=>{const x=m.shooters[n];if(!x)return;if(c>1)x.motor2=`${x.motor}2`.slice(0,40);else{delete x.motor2;delete x.reversed2;}});}
       if(b.dataset.intakeMoreAdd){const [n,device]=b.dataset.intakeMoreAdd.split(':');return setMech(m=>{const i=m.intakes[+n];if(!i)return;const taken=new Set([...window.DeckWiring.state(project).rows.map(r=>r.name),...m.intakes.flatMap(x=>(x.more||[]).map(y=>y.name))]);
         const base=`${i.motor||i.servo||'intake'}_${device==='motor'?'motor':'servo'}`;let c=2;while(taken.has(base+c))c++;i.more=[...(i.more||[]),{name:(base+c).slice(0,40),device}];});}
-      if(b.dataset.intakeMoreOff){const [n,e]=b.dataset.intakeMoreOff.split(':').map(Number),w=project.robot.wiring;
-        // The ones after it move up one: their ports and sensors go with them.
-        if(w){const key=f=>`intakes.${n}.more${f}`,dev={...(w.devices||{})};delete dev[key(e)];for(let f=e+1;f<MECH.MORE_MAX;f++)if(dev[key(f)]){dev[key(f-1)]=dev[key(f)];delete dev[key(f)];}
-          project.robot.wiring={...w,devices:dev,sensors:(w.sensors||[]).filter(s=>s.for!==key(e)).map(s=>{const f=/^intakes\.(\d)\.more(\d)$/.exec(s.for||'');return f&&+f[1]===n&&+f[2]>e?{...s,for:key(+f[2]-1)}:s;})};}
-        return setMech(m=>{const i=m.intakes[n];if(i?.more)i.more.splice(e,1);});}
+      if(b.dataset.intakeMoreOff){const [n,e]=b.dataset.intakeMoreOff.split(':').map(Number);return setMech(m=>dropMore(m,n,(x,at)=>at!==e));}
       if(b.dataset.column){const [what,k]=b.dataset.column.split(':'),n=+k;
         if(what==='cad'){const col=joints.fitColumn(n,{force:true});status('#mech-model-help',col?`Intake ${n+1}: ${col.wheels} roller wheel${col.wheels===1?'':'s'}, ${col.d} in across, ${columnLength(col)} in long.`:'No rollers found on that intake in the CAD.');mechanismsPanel();return;}
         wheelPlacing=null;mechPlacing=mechPlacing?.startsWith(`column:${n}:`)?null:`column:${n}:a`;status('#mech-model-help',mechPlacing?'Click one end wheel of the rollers, then the other. Drag to turn the view.':'');mechanismsPanel();return;}
@@ -5513,9 +5537,9 @@ r.sensorPlace=sp;
           // Back on its own turret: it moves to the first shooter's partner spot.
           if(!part.sharesTurret){const first=m.shooters[0];part.mount=MECH.PARTNER[first.mount==='center'?'front':first.mount];}}
         else if(field==='hood'){if(value==='on')part.hood=part.hood||(n?'hood2':'hood');else delete part.hood;}
-        else{part[field]=value;if(field==='mount')delete part.at;}});});
+        else{if(field==='kind'&&kind==='intake')dropMore(m,n,x=>x.device==='servo'?MECH.deploys(value):value!=='kicker');part[field]=value;if(field==='mount')delete part.at;}});});
     box.addEventListener('input',e=>{const el=e.target;if(el.dataset?.range===undefined||!finite(el.valueAsNumber))return;const j=deployJoint(+el.dataset.range);if(j)joints.pose(j.id,(j.states?.raised??0)+el.valueAsNumber);});
-    box.addEventListener('change',e=>{const el=e.target;if(el.dataset?.intakeMoreRev){const [n,x]=el.dataset.intakeMoreRev.split(':').map(Number);return setMech(m=>{const d=m.intakes[n]?.more?.[x];if(d){if(el.checked)d.reversed=true;else delete d.reversed;}});}
+    box.addEventListener('change',e=>{const el=e.target;if((el.dataset?.field||el.dataset?.range!==undefined)&&el.type==='number'&&!finite(el.valueAsNumber)){el.value=el.defaultValue;return;}if(el.dataset?.intakeMoreRev){const [n,x]=el.dataset.intakeMoreRev.split(':').map(Number);return setMech(m=>{const d=m.intakes[n]?.more?.[x];if(d){if(el.checked)d.reversed=true;else delete d.reversed;}});}
       if(el.dataset?.range!==undefined)return swingTo(+el.dataset.range,el.valueAsNumber);if(!el.dataset?.field)return;const {kind,n}=partOf(el);
       setMech(m=>{const part=m[kind==='intake'?'intakes':'shooters'][n];if(!part)return;if(el.dataset.field==='fold'){if(finite(el.valueAsNumber))part.down=part.up=el.valueAsNumber;return;}if(el.dataset.field==='columnD'){if(part.column&&finite(el.valueAsNumber))part.column.d=el.valueAsNumber;return;}part[el.dataset.field]=el.type==='checkbox'?el.checked:el.type==='number'?(finite(el.valueAsNumber)?el.valueAsNumber:part[el.dataset.field]):el.value;});});
   }
@@ -5527,7 +5551,7 @@ r.sensorPlace=sp;
   const typedIn=el=>el?.closest?.('[data-worked-fields]')?.dataset.workedFields||null,typed=k=>{if(k&&/^(?:(?:intake|shooter):\d|turret|feeder)$/.test(k)&&!project.mechTyped?.[k])project.mechTyped={...project.mechTyped,[k]:true};};
   document.addEventListener('change',e=>typed(typedIn(e.target)),true);
   document.addEventListener('click',e=>{const b=e.target.closest?.('button');if(b&&!b.disabled&&!b.matches('[data-place],[data-column]'))typed(typedIn(b));},true);
-  const mechNumber=(id,apply)=>$(id).addEventListener('change',e=>{if(finite(e.target.valueAsNumber))setMech(m=>apply(m,e.target.valueAsNumber));});
+  const mechNumber=(id,apply)=>$(id).addEventListener('change',e=>{if(finite(e.target.valueAsNumber))setMech(m=>apply(m,e.target.valueAsNumber));else mechanismsPanel(true);});
   // What it starts with follows the capacity: full stays full when the capacity changes, and never more than it holds.
   mechNumber('#mech-cap-pollen',(m,v)=>{const full=m.preload.pollen>=Math.min(m.capacity.pollen,m.storage);m.capacity.pollen=v;if(full||m.preload.pollen>v)m.preload.pollen=Math.min(v,4);});mechNumber('#mech-cap-nectar',(m,v)=>m.capacity.nectar=v);mechNumber('#mech-preload',(m,v)=>m.preload.pollen=v);
   mechNumber('#mech-spinup',(m,v)=>m.shooter.spinUp=v);mechNumber('#mech-transfer',(m,v)=>m.transfer.seconds=v);mechNumber('#mech-index',(m,v)=>m.indexer.seconds=v);
@@ -5536,18 +5560,18 @@ r.sensorPlace=sp;
   $('#mech-with-intake').onchange=e=>setMech(m=>{for(const i of m.intakes){if(e.target.checked)i.withFeeder=true;else delete i.withFeeder;}});
   $('#mech-flywheel').addEventListener('change',e=>{if(!e.target.dataset.pidf)return;const vals=Object.fromEntries(['p','i','d','f'].map(k=>[k,$('#mech-pidf-'+k).valueAsNumber]));setMech(m=>{if(Object.values(vals).every(v=>!finite(v)||v===0))delete m.shooter.pidf;else m.shooter.pidf=Object.fromEntries(Object.entries(vals).map(([k,v])=>[k,finite(v)?v:0]));});});
   // How far a ramp swings, from 0 at the CAD's pose. A negative number turns it the other way, and that way becomes positive.
-  let swingBack=0;
+  const swingBack=new Map();
   function swingTo(n,v){if(!finite(v))return;const abs=Math.abs(v),now=deployJoint(n);if(now){const kin=structuredClone(project.kinematics),j=kin.joints.find(x=>x.id===now.id),was=(j.states?.lowered??0)-(j.states?.raised??0);let raised=j.states?.raised??0;
       if((v<0)!==(was<0)){j.axis=j.axis.map(a=>a?-a:0);raised=-raised;}j.states={...j.states,raised,lowered:raised+abs};if(finite(j.lower)||finite(j.upper)){j.lower=Math.min(raised,raised+abs);j.upper=Math.max(raised,raised+abs);}project.kinematics=window.DeckKinematics.sanitize(kin);}
-    setMech(m=>{if(m.intakes[n])m.intakes[n].travel=abs;});joints.fitIntake(n);if(now){const id=now.id,raised=project.kinematics.joints.find(x=>x.id===id)?.states?.raised??0;joints.pose(id,raised+abs);clearTimeout(swingBack);swingBack=setTimeout(()=>joints.pose(id,raised),2500);}}
+    setMech(m=>{if(m.intakes[n])m.intakes[n].travel=abs;});joints.fitIntake(n);if(now){const id=now.id,raised=project.kinematics.joints.find(x=>x.id===id)?.states?.raised??0;joints.pose(id,raised+abs);clearTimeout(swingBack.get(id));swingBack.set(id,setTimeout(()=>joints.pose(id,raised),2500));}}
   // A second motor or servo chained to the first through the turret's gears, and the gear pairs from it to the turret.
   $('#mech-turret').addEventListener('click',e=>{const on=e.target.closest('[data-turret-second]'),off=e.target.closest('[data-turret-second-off]');
     if(on)return setMech(m=>{const s=m.shooters[+on.dataset.turretSecond];if(s)s.turretMotor2=`${s.turretMotor}b`.slice(0,40);});if(off)return setMech(m=>{const s=m.shooters[+off.dataset.turretSecondOff];if(s)delete s.turretMotor2;});
     const x=e.target.closest('[data-gear-remove]');if(x)setGears(g=>g.filter((_,i)=>i!==+x.dataset.gearRemove));});
   $('#mech-gear-add').onclick=()=>setGears(g=>[...g,[20,60]]);
-  $('#mech-gears').addEventListener('change',e=>{const [i,side]=String(e.target.dataset.gear||'').split(':');if(side!==undefined&&e.target.valueAsNumber>0)setGears(g=>g.map((p,k)=>k===+i?(side==='0'?[e.target.valueAsNumber,p[1]]:[p[0],e.target.valueAsNumber]):p));});
+  $('#mech-gears').addEventListener('change',e=>{const [i,side]=String(e.target.dataset.gear||'').split(':');if(side===undefined)return;if(!(e.target.valueAsNumber>0)){e.target.value=e.target.defaultValue;return;}setGears(g=>g.map((p,k)=>k===+i?(side==='0'?[e.target.valueAsNumber,p[1]]:[p[0],e.target.valueAsNumber]):p));});
   const gearRatio=g=>(g||[]).reduce((r,[a,b])=>r*b/a,1);
-  function setGears(change){setMech(m=>{const g=change(m.turret.gears||[]);if(g.length)m.turret.gears=g;else delete m.turret.gears;if(m.turret.kind==='servo'){const md=window.DeckHardware.MODELS[project.robot.wiring?.devices?.['shooters.0.turretMotor']?.model];m.turret.servoDegrees=Math.max(10,(md?.range||300)/gearRatio(g));}});}
+  function setGears(change){setMech(m=>{const g=change(m.turret.gears||[]);if(g.length)m.turret.gears=g;else delete m.turret.gears;if(m.turret.kind==='servo'){const md=window.DeckHardware.MODELS[project.robot.wiring?.devices?.[`shooters.${m.shooters.findIndex(s=>s.type==='turret'&&!s.sharesTurret)}.turretMotor`]?.model];m.turret.servoDegrees=Math.max(10,(md?.range||300)/gearRatio(g));}});}
   function gearsPanel(){const g=project.mechanisms.turret.gears||[],box=$('#mech-gears'),html=g.map(([a,b],i)=>`<div class="sim-gear-row"><label for="mech-gear-${i}-0">Gear ${i+1} teeth</label><input id="mech-gear-${i}-0" data-gear="${i}:0" data-slider="off" type="number" min="1" max="2000" step="1" value="${a}"><span aria-hidden="true">→</span><label class="sr-only" for="mech-gear-${i}-1">Gear ${i+1} drives teeth</label><input id="mech-gear-${i}-1" data-gear="${i}:1" data-slider="off" type="number" min="1" max="2000" step="1" value="${b}"><button type="button" class="icon-button" data-gear-remove="${i}" aria-label="Remove gear pair ${i+1}" title="Remove">×</button></div>`).join('')+(g.length?`<p class="hint">${+gearRatio(g).toFixed(2)} turn${+gearRatio(g).toFixed(2)===1?'':'s'} of the ${project.mechanisms.turret.kind==='motor'?'motor':'servo'} turn the turret once.</p>`:'');redrawCard(box,html);}
   for(const b of $$('[data-alliance]'))b.onclick=()=>{const l=L(),next=b.dataset.alliance;if((l.alliance||'red')===next)return;
     // BIOBUZZ is point-symmetric: the other alliance runs the same route turned 180° about the centre.
@@ -5567,6 +5591,7 @@ r.sensorPlace=sp;
       // A drivetrain changes the one chassis, never an unattached fifth wheel.
       const kit=window.DeckMechCatalog.DRIVE_KITS[key],W=window.DeckWiring;
       garagePick='chassis';
+      if(kit||key==='mecanum'){setDrive('mecanum');if(project.robot.drivetrain!=='mecanum')return mechanismsPanel();}
       if(kit){
         const robot=project.robot;robot.wheelDiameterMm=kit.diameter;wheelTypePanel.other=null;
         let wiring=robot.wiring;
@@ -5864,6 +5889,7 @@ r.sensorPlace=sp;
   function tileDelete(key){const items=garageItems(),item=items.find(i=>i.key===key);if(!item)return null;
     if(key==='chassis'||key==='chassis:controller'||key==='preloads'||key==='moving')return {why:key==='chassis:controller'?'The robot controller is always there':key==='chassis'?'Every robot has a chassis':'Comes with the field'};
     if(/^chassis:(pinpoint|otos|pod:)/.test(key))return {label:'Delete odometry',run:()=>{
+      if(wheelPlacing){wheelPlacing=null;status('#mech-model-help','');}
       const to=withoutOdometry();
       if(key.startsWith('chassis:pinpoint')){
         const {pinpoint:unused,...devices}=project.robot.devices||{},wiring=structuredClone(project.robot.wiring);
@@ -5872,14 +5898,14 @@ r.sensorPlace=sp;
       }
       setLocalization(to);wheelsSaid=`Odometry removed. ${to==='gyro'?'A drive motor has no encoder, so the robot drives its route by time and turns with the IMU.':'The robot now uses its drive motors’ encoders and the IMU.'} To put it back, use + Add to Chassis or press Ctrl+Z (⌘Z).`;garagePick='chassis';mechanismsPanel();}};
     if(item.board)return {label:`Delete ${item.title}`,run:()=>removeChassisBoard(item.module,item.title)};
-    if(key.startsWith('chassis:'))return {why:'This part belongs to the mecanum chassis'};
+    if(key.startsWith('chassis:'))return {why:'This part belongs to the chassis'};
     if(key==='feeder')return {label:'Delete the feeder',run:()=>setMech(m=>{for(const s of m.shooters)s.feeder=false;})};
     // A turret goes with every shooter on it, from the last one up so the numbers before stay right.
     if(/^turret:\d+$/.test(key))return {label:item.carries?.some(k=>MECH.shoots(project.mechanisms.shooters[k]))?'Delete the turret and its shooter'+(item.carries.length>1?'s':''):'Delete the turret',
       run:()=>{for(const k of [...(item.carries||[+key.split(':')[1]])].sort((a,b)=>b-a))$(`#mech-shooters [data-mech-remove="shooter:${k}"]`)?.click();}};
     // A shooter on a turret comes off it and the turret stays; a shooter of its own comes off with its × below.
     if(/^shooter:\d+$/.test(key)&&item.rides!==undefined)return {label:'Delete the shooter (keep the turret)',run:()=>setMech(m=>{const s=m.shooters[+key.split(':')[1]];if(s){s.flywheel=false;delete s.motor2;delete s.hood;}})};
-    if(/^intake:\d+:0$/.test(key))return {run:()=>setMech(m=>{const i=m.intakes[+key.split(':')[1]];if(i){i.kind='sweeper';delete i.servo;delete i.rampKind;if(i.more)i.more=i.more.filter(x=>x.device!=='servo');}}),label:'Delete the ramp (keep the rollers)'};
+    if(/^intake:\d+:0$/.test(key))return {run:()=>setMech(m=>{const i=m.intakes[+key.split(':')[1]];if(i){i.kind='sweeper';delete i.servo;delete i.rampKind;dropMore(m,+key.split(':')[1],x=>x.device!=='servo');}}),label:'Delete the ramp (keep the rollers)'};
     if(item.members){const parts=item.members.map(k=>items.find(i=>i.key===k)).filter(i=>i&&headRemove(i.el)&&i.key!=='feeder');if(!parts.length)return {why:'Nothing in it can come off'};
       // From the last one up, so the numbers of the ones before stay right; a ramp's two tiles are one intake.
       return {run:()=>{const keys=[...new Set(parts.map(i=>i.key.replace(/^(intake:\d+):\d$/,'$1')))].reverse();for(const k of keys)headRemove(garageItems().find(i=>i.key===k||i.key.startsWith(k+':'))?.el)?.click();}};}
@@ -5900,12 +5926,12 @@ r.sensorPlace=sp;
         if(!x.device2)x.device2=base+c;else x.more=[...(x.more||[]),{device:base+c}];project.kinematics=window.DeckKinematics.sanitize(kin);save();mechanismsPanel();reload();}});
       out.push({label:'A mechanism that rides on it…',run:()=>pick(id)});}
     if(key==='group:intake')out.push({label:'A mechanism in the Intake…',run:()=>pick(null)});
-    if(project.controller==='ftc'&&item.key!=='chassis'&&!key.startsWith('chassis:')&&!item.members&&!key.startsWith('kin:'))out.push({label:'A sensor',run:()=>{garagePick=key;garage();const s=document.querySelector(`#${CSS.escape(item.el?.id||'')} [data-wire-sensor-add]`)||item.el?.querySelector?.('[data-wire-sensor-add]');s?.scrollIntoView({block:'center'});s?.focus();}});
+    if(project.controller==='ftc'&&item.key!=='chassis'&&!key.startsWith('chassis:')&&!item.members&&!key.startsWith('kin:'))out.push({label:'A sensor',run:()=>{garagePick=key;garage();const s=[...(item.el?.querySelectorAll('[data-wire-sensor-add]')||[])].find(x=>x.getClientRects().length);s?.scrollIntoView({block:'center'});s?.focus();}});
     if(project.controller==='ftc'&&key.startsWith('kin:'))out.push({label:'A sensor',run:()=>{garagePick=key;garage();const s=document.querySelector(`[data-mech="${CSS.escape(key.slice(4))}"] [data-wire-sensor-add]`)||item.el?.querySelector?.('[data-wire-sensor-add]');s?.scrollIntoView({block:'center'});s?.focus();}});
     return out;}
   // Right-click Rename: a CAD mechanism takes the name itself (it is that part's name everywhere); any other tile keeps it as its tile's name.
   function tileRename(key,name){name=String(name||'').trim().slice(0,40);
-    if(key.startsWith('kin:')){const id=key.slice(4),kin=structuredClone(project.kinematics),j=kin.joints.find(x=>x.id===id);if(!j||!name)return;const was=j.name;j.name=name;for(const a of kin.actuators)if(a.joint===id&&(a.name===was||!a.name))a.name=name;project.kinematics=window.DeckKinematics.sanitize(kin);save();mechanismsPanel();reload();return;}
+    if(key.startsWith('kin:')){const id=key.slice(4),kin=structuredClone(project.kinematics),j=kin.joints.find(x=>x.id===id);if(!j||!name)return false;const was=j.name;j.name=name;for(const a of kin.actuators)if(a.joint===id&&(a.name===was||!a.name))a.name=name;project.kinematics=window.DeckKinematics.sanitize(kin);save();mechanismsPanel();reload();return;}
     const names={...(project.railNames||{})};if(name)names[key]=name;else delete names[key];project.railNames=names;save();garage();}
   {const menu=document.createElement('div');menu.id='mech-tile-menu';menu.className='sim-setup-menu';menu.setAttribute('role','menu');menu.hidden=true;document.body.append(menu);let target=null;
     const hide=()=>{menu.hidden=true;target=null;};
@@ -5917,7 +5943,7 @@ r.sensorPlace=sp;
       if(e.target.closest('[data-tile-act=rename]')){const key=target,item=garageItems().find(i=>i.key===key);menu.innerHTML=`<form data-tile-rename style="display:grid;gap:6px;padding:6px 8px"><label class="sim-mech-label" for="mech-tile-name">Name</label><input id="mech-tile-name" maxlength="40" autocomplete="off" value="${escText(item?.title||'')}"><div class="button-row"><button type="submit" class="primary">Save</button>${key.startsWith('kin:')?'':`<button type="button" class="secondary" data-tile-reset>Reset</button>`}</div></form>`;menu.dataset.key=key;const inp=menu.querySelector('input');inp.focus();inp.select();return;}
       if(e.target.closest('[data-tile-reset]')){const key=menu.dataset.key;hide();tileRename(key,'');return;}
       if(!e.target.closest('[data-tile-act=delete]'))return;const key=target,d=tileDelete(key);hide();if(d?.run){d.run();status('#mech-list-status','Deleted.');}});
-    menu.addEventListener('submit',e=>{e.preventDefault();const key=menu.dataset.key,v=menu.querySelector('#mech-tile-name')?.value;hide();tileRename(key,v);status('#mech-list-status','Renamed.');});
+    menu.addEventListener('submit',e=>{e.preventDefault();const key=menu.dataset.key,v=menu.querySelector('#mech-tile-name')?.value;hide();status('#mech-list-status',tileRename(key,v)===false?'Nothing was renamed. Type a name, then press Save.':'Renamed.');});
     // F2 renames the focused tile.
     $('#mech-rail').addEventListener('keydown',e=>{if(e.key!=='F2')return;const t=e.target.closest('[data-garage]');if(!t)return;e.preventDefault();t.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));menu.querySelector('[data-tile-act=rename]')?.click();});
     document.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target))hide();},true);document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden)hide();});
