@@ -52,6 +52,19 @@ test('an action whose middle part was removed never sends its other parts togeth
   assert.deepEqual(F.onBotJava(options(p,['Both'])).armActions,['armServo','liftMotor']);
   const out=F.onBotJava(options(p,['Turns']));assert.deepEqual(out.armActions,[]);assert.match(out.omittedActions,/separate steps at a pin/);
 });
+test('a move that needs more time than the 10 seconds a part gets is left out of the export, with the reason',()=>{
+  const p=fixture();p.kinematics.actuators.find(a=>a.id==='liftMotor').speed=1;p.kinematics=K.sanitize(p.kinematics);
+  const slow=F.onBotJava(options(p,['Arm up','Lift to 12']));
+  assert.deepEqual(slow.armActions,['armServo']);assert.deepEqual(slow.pendingActions,['Lift to 12']);
+  assert.match(slow.omittedActions,/^Lift to 12 — .*10 seconds/);assert.doesNotMatch(slow.source,/liftMotor/);
+  assert.deepEqual(F.onBotJava(options(p,['Lift to 2'])).armActions,['liftMotor']);
+  // A preset with one slow part is left out whole.
+  p.kinematics.actions=[{name:'Both',steps:[{actuator:'armServo',command:{state:'up'}},{actuator:'liftMotor',command:{target:12}}]}];
+  assert.deepEqual(F.onBotJava(options(p,['Both'])).armActions,[]);
+  // A continuous servo runs at no more than 35 percent, so the same speed takes it about three times as long.
+  const cr=fixture(true),arm=cr.kinematics.actuators.find(a=>a.id==='armServo');arm.speed=25;cr.kinematics=K.sanitize(cr.kinematics);
+  assert.deepEqual(F.onBotJava(options(cr,['Arm up'])).armActions,[]);
+});
 test('unreachable targets and incomplete wiring omit hardware outputs',()=>{
   const p=fixture();
   p.robot.wiring.sensors=[];

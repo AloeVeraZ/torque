@@ -55,7 +55,7 @@
     const v=()=>debug?.values?.()||{};
     const live=()=>!!debug?.running?.();
     // What a pod has rolled, in inches as the robot's code would count it now (its direction and scale as set).
-    const podInches=(key,ticks)=>{const o=opts.odometry().pods[key]||{};return ticks*(o.reversed?-1:1)/opts.podTicks*(o.scale||1);};
+    const podInches=(key,ticks)=>{const o=opts.odometry().pods[key]||{};return ticks*(globalThis.DeckSimFtc?.podCountSign(p(),key)??1)*(o.reversed?-1:1)/opts.podTicks*(o.scale||1);};
     const ppInches=(axis,ticks)=>{const o=opts.odometry().pinpoint;return ticks*(o[axis==='x'?'xReversed':'yReversed']?-1:1)/(o.ticksPerMm??opts.podTypes[o.pods])/MM;};
     function snapshot(){const r=v(),out={};for(const d of pods())out[d.key]=r[`m:${d.name}:pos`];if(loc()==='fused'){const n=dev('pinpoint')||'pinpoint';out.ex=r[`i:${n}:ex`];out.ey=r[`i:${n}:ey`];}if(loc()==='optical'){const n=dev('otos')||'sensor_otos';out.ox=r[`i:${n}:x`];out.oy=r[`i:${n}:y`];}return out;}
     // ---- the tests: each records from Start to Done, following the heading through every reading
@@ -99,6 +99,7 @@
       if(kind==='spin'&&r.rows)for(const x of r.rows){const axis=x.axis==='forward'?'y':'x',at=+(C()?.toFrame?C().toFrame(p().robot,axis,x.at):x.at).toFixed(3);
         if(x.key==='xOffset'||x.key==='yOffset'){o.pinpoint={...o.pinpoint,[x.key]:at};continue;}
         o.pods={...o.pods,[x.key]:{...o.pods?.[x.key],[x.axis==='forward'?'y':'x']:at}};}
+      if(o.pods)o.podCounts=opts.odometry().podCounts;
       p().robot.odometry=o;opts.save();r.used=true;paint();}
     // ---- drawing
     const pass=ok=>`<span class="rs-pill ${ok?'ok':'warn'}">${ok?'Good':'Correct it'}</span>`;

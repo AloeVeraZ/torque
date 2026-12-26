@@ -90,6 +90,45 @@ test('native TwoWheel uses the actual encoder ports and removes the SDK motor di
   assert.match(check.source,/getCurrentPosition\(\) \* \(pods\[i\].getDirection\(\) == DcMotorSimple.Direction.REVERSE/);
 });
 
+for(const type of ['ThreeWheelConfig','ThreeWheelIMUConfig'])test('native '+type+' uses the measured pod directions, scales and places',()=>{
+  const p=makeProject('odometry3');p.robot=C.robot({...ROBOT,wiring:{hubs:{expansion:true},devices:Object.fromEntries(['par_left','par_right','perp'].map((k,port)=>['robot.'+k,{hub:'expansion',port}]))}},'ftc');
+  const java=`public static ${type} localizerConfig = new ${type}(c -> {
+    c.leftEncoderName.set("par_left"); c.rightEncoderName.set("par_right"); c.strafeEncoderName.set("perp");
+    c.leftPodY.set(5.1); c.rightPodY.set(-4.9); c.strafePodX.set(2.5);
+    c.forwardTicksToInches.set(0.00123456789); c.strafeTicksToInches.set(0.00234567891); c.turnTicksToRadians.set(0.001);
+    c.leftEncoderDirection.set(Encoder.REVERSE); c.rightEncoderDirection.set(Encoder.FORWARD); c.strafeEncoderDirection.set(Encoder.REVERSE);${type==='ThreeWheelIMUConfig'?`
+    c.imuName.set("imu"); c.imu.set(new RevHubIMU(new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.UP,RevHubOrientationOnRobot.UsbFacingDirection.FORWARD)));`:''}
+  });`;
+  H.accept(p,{java,confirmedRobotRun:true,dependency:H.dependency(p,'localizer')});
+  const {source,check}=F.onBotJava(options(p)),math=source.split('\n').filter(line=>/POD_SIGN|forward=\(|left=pod/.test(line)).join('\n');
+  assert.match(math,/POD_SIGN = \{-1, 1, -1\}/);
+  assert.match(math,/POD_SIGN\[i\]\*\(pods\[i\].getDirection\(\)==DcMotorSimple.Direction.REVERSE\?-1:1\)/);
+  for(const v of ['0.00123456789','5.1','-4.9','0.00234567891','2.5'])assert.ok(math.includes(v),v);
+  assert.match(check.source,/POD_REVERSED = \{true, false, true\}/);
+  assert.ok(F.usedCalibration(p).some(r=>r.parameter==='Left pod scale'&&r.value===.00123456789));
+});
+
+// Two pods on the front drive motors' encoder inputs (a Control Hub alone has no motor port to spare); the front left motor is reversed.
+const podProject=(odometry,own)=>{const p=makeProject('odometry');p.robot=C.robot({...ROBOT,odometry,...(own?{wiring:{hubs:{expansion:true},devices:{'robot.par':{hub:'expansion',port:0},'robot.perp':{hub:'expansion',port:1}}}}:
+  {devices:{par:{name:'front_left'},perp:{name:'front_right'}},wiring:{devices:{'robot.par':{hub:'control',port:0},'robot.perp':{hub:'control',port:1}}}})},'ftc');return p;};
+const RAW=/POD_SIGN\[i\]\*\(pods\[i\]\.getDirection\(\)/,CHECK_RAW=/getCurrentPosition\(\) \* \(pods\[i\]\.getDirection\(\)/;
+test('the check and the autonomous read a pod on a drive motor the same way, and a calibration saved before keeps its code',()=>{
+  const read=p=>{const out=F.onBotJava(options(p)),raw=RAW.test(out.source);assert.equal(CHECK_RAW.test(out.check.source),raw,'the check reads as the autonomous does');return {raw,sign:/POD_SIGN = \{([^}]*)\}/.exec(out.source)[1]};};
+  const old={pods:{par:{reversed:true,y:5}}};
+  assert.deepEqual(read(podProject()),{raw:true,sign:'1, 1'},'no calibration: the encoder as it counts, whatever way the motor runs');
+  assert.deepEqual(read(podProject(old)),{raw:false,sign:'-1, 1'},'an old calibration');
+  assert.deepEqual(read(podProject(old,true)),{raw:false,sign:'-1, 1'},'pods on ports of their own');assert.deepEqual(read(podProject(undefined,true)),{raw:false,sign:'1, 1'});
+  // A check run now, on each: what it found is saved in the way it was read.
+  const save=p=>{const a=F.applyCheck({'pods.par.reversed':'true','pods.par.y':'5'},{robot:p.robot,localization:'odometry'});p.robot=C.robot(a.robot,'ftc');return p;};
+  const fresh=save(podProject());assert.deepEqual(read(fresh),{raw:true,sign:'-1, 1'},'a new calibration');assert.equal(fresh.robot.odometry.podCounts,'encoder');
+  const again=save(podProject({pods:{par:{y:3}}}));assert.deepEqual(read(again),{raw:false,sign:'-1, 1'});assert.equal(again.robot.odometry.podCounts,undefined);
+  // Setup's own boxes write every value: back at the defaults an old robot still reads as it did.
+  const odo=C.odometryOf(again.robot);Object.assign(odo.pods.par,{y:4,reversed:false});again.robot=C.robot({...again.robot,odometry:odo},'ftc');
+  assert.deepEqual(read(again),{raw:false,sign:'1, 1'});assert.deepEqual(again.robot.odometry,{podCounts:'motor'});
+  // The mark is no change to the robot's hardware, so what was measured on it still counts.
+  const p=podProject(old),before=A.dependency(p,'localizer');p.robot.odometry.podCounts='encoder';assert.equal(A.dependency(p,'localizer'),before);
+});
+
 test('native OTOS uses the measured scalars and transforms the signed offset for a matching mount',()=>{
   const java=`public static OTOSConfig localizerConfig = new OTOSConfig(c -> {
     c.name.set("sensor_otos"); c.linearScalar.set(1.0123456789); c.angularScalar.set(0.983456789);
@@ -127,6 +166,15 @@ test('generated native autonomous compiles and unequal scales change physical tr
   }finally{e.dispose();fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+test('an uncalibrated pod on a reversed drive motor takes the robot to its pin on the virtual Control Hub',{skip},async()=>{
+  const {SimEngine}=require('../src/sim-engine.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-pods-')),e=new SimEngine({workDir:dir,now:()=>0});
+  try{const p=podProject(),info=await e.load({field:'empty',start,robot:p.robot,sensors:{localization:'odometry',noise:0,gyroDrift:0,scaleError:0}}),route=P.plan({start,zones:[],pins:pins.slice(0,1),style:'sharp',clearance:2,defaultPower:.35},info.footprint);
+    const out=F.onBotJava({...options(p,info.tuning,info.footprint),route,routeJava:X.java(route,layout,{polygon:P.polygon})});
+    assert.equal((await e.run({kind:'opmode',files:out.files,opMode:out.opMode})).ok,true);
+    for(let i=0;i<1500&&e.mode==='program';i++){await e.programTick();if(/^(Done|Stopped)/.test(e.telemetry?.Phase))break;}
+    assert.equal(e.telemetry?.Phase,'Done');assert.ok(Math.hypot(e.truth().x-40,e.truth().y-64)<1,JSON.stringify(e.truth()));
+  }finally{e.dispose();fs.rmSync(dir,{recursive:true,force:true});}
+});
 test('native export drops only a guided turn whose motor or heading binding changed',()=>{
   const p=makeProject('encoders'),at='2026-12-02T00:00:00Z',c=p.calibration.chassis;
   const standard={at,top:.37,least:.1,slowFrom:40,brake:.004,done:2,by:'General chassis tuning'};

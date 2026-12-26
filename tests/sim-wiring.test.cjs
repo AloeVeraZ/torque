@@ -42,7 +42,11 @@ test('odometry pods with no motor port left go on a drive motor\'s encoder input
   for(const localization of ['odometry','odometry3']){const p=testSetup();p.sensors={localization};const st=W.state(p);
     assert.deepEqual(W.red(st,()=>true),[],localization);
     const pods=st.rows.filter(r=>r.role==='pod');assert.ok(pods.length>=2&&pods.every(r=>r.hub),localization+': every pod has a port');
-    for(const pod of pods.filter(r=>r.via))assert.ok(st.problems.some(x=>x.level==='amber'&&x.keys.includes(pod.key)&&x.text.includes(`the robot knows it as "${pod.via}"`)));}
+    for(const pod of pods.filter(r=>r.via))assert.ok(st.problems.some(x=>x.level==='amber'&&x.keys.includes(pod.key)&&x.text.includes(`the robot knows it as "${pod.via}"`)&&x.text.includes(`set It reads to ${pod.label}`)));
+    // Until Configure has it, the code still asks for the pod by its own name, which no robot configuration has: the name check says so.
+    const H=require('../ui/sim-hardware.js'),named=rows=>H.needs(rows).map(n=>n.name),via=pods.filter(r=>r.via);assert.ok(via.length);for(const pod of via)assert.ok(named(st.rows).includes(pod.name),pod.name);
+    for(const pod of via)p.robot.wiring=W.setPort(p.robot.wiring,pod.key,`${pod.hub}:${pod.port}`,'encoder');
+    const set=W.state(p).rows;for(const pod of via)assert.equal(named(set).filter(n=>n===pod.via).length,1,pod.via);}
 });
 
 test('an Expansion Hub port picked for a device or a sensor gives a robot without one an Expansion Hub, and keeps the port',()=>{

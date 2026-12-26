@@ -32,7 +32,7 @@ const layoutOf=setup=>setup.layouts.find(l=>l.id===setup.active)||setup.layouts[
 const holonomic=setup=>C.drives[setup.robot?.drivetrain]?.holonomic!==false;
 const power=setup=>setup.tuning?.maxPathSpeed??.8;
 // The --odometry keys: each odometry setting by its dotted name (pinpoint.xOffset, otos.heading, pods.perp.reversed).
-const odometryKeys=()=>Object.entries(C.odometryOf({})).flatMap(([group,v])=>group==='pods'?Object.entries(v).flatMap(([pod,p])=>Object.keys(p).map(k=>`pods.${pod}.${k}`)):Object.keys(v).map(k=>`${group}.${k}`));
+const odometryKeys=()=>Object.entries(C.odometryOf({})).flatMap(([group,v])=>typeof v==='string'?[]:group==='pods'?Object.entries(v).flatMap(([pod,p])=>Object.keys(p).map(k=>`pods.${pod}.${k}`)):Object.keys(v).map(k=>`${group}.${k}`));
 
 // ------------------------------------------------------------------ the simulator
 let Engine=null;
@@ -391,7 +391,7 @@ async function main(argv){
       let cadFound=[];if(flags.cad){const box=await cadBox(path.resolve(flags.cad),flags);Object.assign(setup.robot,pickSize(box,flags));setup.deckCli={...setup.deckCli,model:cadRef(flags)};cadFound=setUpFromCad(setup,box,setup.deckCli.model);}
       else Object.assign(setup.robot,pickSize({},flags));
       const own=C.devices(setup.robot.devices),named=Object.entries(own).map(([k,v])=>`${k}${v.name?` "${v.name}"`:''}${v.reversed!==undefined?` ${v.reversed?'reversed':'forward'}`:''}`);
-      const odo=C.odometry(setup.robot.odometry),odoSet=Object.entries(odo).flatMap(([group,v])=>group==='pods'?Object.entries(v).flatMap(([pod,p])=>Object.entries(p).map(([k,x])=>`pods.${pod}.${k}=${x===true?'on':x}`)):Object.entries(v).map(([k,x])=>`${group}.${k}=${x===true?'on':x}`));
+      const odo=C.odometry(setup.robot.odometry),odoSet=Object.entries(odo).flatMap(([group,v])=>typeof v==='string'?[]:group==='pods'?Object.entries(v).flatMap(([pod,p])=>Object.entries(p).map(([k,x])=>`pods.${pod}.${k}=${x===true?'on':x}`)):Object.entries(v).map(([k,x])=>`${group}.${k}=${x===true?'on':x}`));
       return changed(setup,`Robot: ${setup.robot.drivetrain} ${setup.robot.length} x ${setup.robot.width} x ${setup.robot.heightIn} in${setup.deckCli?.model?` from ${path.basename(setup.deckCli.model.file)}`:''}.${named.length?` Names on the robot: ${named.join(', ')}.`:''}${odoSet.length?` Odometry: ${odoSet.join(', ')}.`:''}${cadFound.length?`
 From the CAD assembly names: ${cadFound.join('; ')}.`:''}`);}
     case'start':{const setup=readSetup(file),l=layoutOf(setup),[x,y,heading]=rest.map((v,i)=>num(v,['x','y','heading'][i]));const {e,info}=await load(setup,{...l,start:{x,y,heading}});

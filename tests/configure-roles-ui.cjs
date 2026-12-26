@@ -13,6 +13,7 @@ const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 //     then shows what Torque plans there). Each pick says whether there is anything to save.
 //  I. A saved setup with two motors on one port: Configure shows it on that port (or under the hub's list when the robot has
 //     nothing there), and Calibrate's Finish Setup card names Setup → Configure and opens it.
+//  K. A pod Torque only planned beside a drive motor is not shown as picked, so it can be picked.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/configure-roles-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
@@ -156,6 +157,15 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/configu
     // The robot's configuration has nothing on port 3: the problem shows under the hub's list.
     await page.click(`${cfg} [data-ce-type="3"]`);await page.click('.ce-menu [data-pick=""]');await page.click(`${cfg} [data-ce-back]`);
     assert.match(await page.textContent(`${cfg} [data-ce-loose]`),/Control Hub motor port 3 is used by/);
+    // K. A new robot's pods have no free motor port, so Torque plans each beside a drive motor. The port shows the motor's own
+    //    encoder until the pod is picked there, and picking it gives the pod the motor's name.
+    {const id=(await project()).setupId,yes=d=>void d.accept();page.on('dialog',yes);await page.evaluate(()=>document.querySelector('#sim-setup-new').click());await page.waitForFunction(id=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId!==id,id);await page.waitForTimeout(800);
+      await flow('mechanisms');await page.click('[data-garage-add="chassis"]');await page.click('[data-add-kind="odometry"]');await page.click('#mech-add-chassis [data-sensor-card="odometry3"]');
+      await until('three pods',()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).sensors.localization==='odometry3');await page.click('#mech-add-chassis [data-dialog-done]');
+      const pod=await page.evaluate(p=>{const r=window.DeckWiring.state(p).rows.find(r=>r.role==='pod'&&r.planned&&r.via);return r&&{key:r.key,hub:r.hub,port:r.port,via:r.via};},await project());assert.equal(pod?.hub,'control','a pod is planned beside a drive motor');
+      await flow('configure');await family(0,'motor');const pick=`#ce-enc-use-${pod.port}`;await page.waitForSelector(pick);assert.equal(await page.inputValue(pick),'','only planned, so not shown as picked');
+      await page.selectOption(pick,pod.key);await page.waitForFunction(pod=>{const r=JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot;return r.devices?.[pod.key.slice(6)]?.name===pod.via&&r.wiring.devices[pod.key]?.port===pod.port;},pod);
+      assert.equal(await page.inputValue(pick),pod.key,'it stays picked');}
     assert.deepEqual(errors,[]);console.log('configure roles UI: all passed');
   }finally{await app.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

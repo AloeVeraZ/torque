@@ -72,7 +72,10 @@
     const out={};if(!raw||typeof raw!=='object')return out;const inch=v=>finite(v)&&Math.abs(v)<=36?+v.toFixed(3):undefined;
     const pods={};for(const [key,d] of Object.entries(ODOMETRY.pods)){const v=raw.pods?.[key];if(!v||typeof v!=='object')continue;const e={};
       for(const axis of ['x','y']){const n=inch(v[axis]);if(n!==undefined&&n!==d[axis])e[axis]=n;}if(v.reversed===true)e.reversed=true;if(finite(v.scale)&&v.scale>=.8&&v.scale<=1.25&&Math.abs(v.scale-1)>1e-6)e.scale=+v.scale.toFixed(5);if(Object.keys(e).length)pods[key]=e;}
-    if(Object.keys(pods).length)out.pods=pods;
+    const own=Object.keys(pods).length>0;if(own)out.pods=pods;
+    // Which count a pod's direction is for, when it shares a drive motor's port: 'encoder' as the encoder counts, or 'motor' as
+    // that motor's direction turns it (every calibration saved before this was kept). Stored only when it is not the one expected.
+    if(raw.podCounts===(own?'encoder':'motor'))out.podCounts=raw.podCounts;
     // The Control Hub IMU's heading scale, from whole turns in Calibrate. Further than 5% off is a fault, not something to scale away.
     // reversed: a quarter turn to the left read as a turn to the right (Calibrate → Mechanisms, the chassis' quarter turn), so its heading is taken the other way round.
     const im=raw.imu;if(im&&typeof im==='object'){const e={};if(finite(im.scale)&&im.scale>=.95&&im.scale<=1.05&&Math.abs(im.scale-1)>1e-6)e.scale=+im.scale.toFixed(6);if(im.reversed===true)e.reversed=true;if(Object.keys(e).length)out.imu=e;}
@@ -86,7 +89,7 @@
     return out;
   }
   // Every odometry value for a robot, with the defaults filled in.
-  function odometryOf(r){const o=odometry(r?.odometry);return {pods:Object.fromEntries(Object.entries(ODOMETRY.pods).map(([k,d])=>[k,{...d,reversed:false,...o.pods?.[k]}])),pinpoint:{...ODOMETRY.pinpoint,...o.pinpoint},otos:{...ODOMETRY.otos,...o.otos},imu:{scale:1,...o.imu}};}
+  function odometryOf(r){const o=odometry(r?.odometry);return {pods:Object.fromEntries(Object.entries(ODOMETRY.pods).map(([k,d])=>[k,{...d,reversed:false,...o.pods?.[k]}])),podCounts:o.podCounts||(o.pods?'motor':'encoder'),pinpoint:{...ODOMETRY.pinpoint,...o.pinpoint},otos:{...ODOMETRY.otos,...o.otos},imu:{scale:1,...o.imu}};}
   // Which hub and port each device and sensor is plugged into, as the team set it (DeckHardware.sanitizeWiring; null when
   // nothing is set). Without the catalogue loaded the wiring is kept as it came, so a save never loses it.
   function wiring(raw){const H=globalThis.DeckHardware||(typeof require==='function'?require('./sim-hardware.js'):null);

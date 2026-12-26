@@ -49,8 +49,10 @@
     const imuPlace={kind:place.imu.kind,said:`${SP.KINDS[place.imu.kind].short}: ${SP.words(place.imu)}${place.imu.placed?`, ${SP.where(place.imu,centre)} of ${centre.words}`:''}`};
     // The Pinpoint as it is mounted. xForward and yLeft only say where a pod is drawn: setOffsets has no place for them.
     const {xForward,yLeft,...pin}=odo.pinpoint;
+    // A pod on a drive motor's port is that motor to the SDK, which turns its count round when the motor is reversed.
+    const shared=odo.podCounts==='encoder'&&(PODS[localization]||[]).some(p=>Object.values(motors).some(m=>m.name===named(p.name,p.name)));
     return {localization,centre,imu:sw?.imu?.name||named('imu','imu'),imuPlace,imuScale:odo.imu.scale*(odo.imu.reversed?-1:1),hub:{logo:mount.hubLogo.toUpperCase(),usb:mount.hubUsb.toUpperCase()},...(sw?.imu?.mount?.code?{imuMount:sw.imu.mount}:exactMount?{imuMount:exactMount}:{}),drive:{kind:sw?'swerve':tank?'tank':'mecanum',...(sw?{steered}:{}),ticksPerInch:robot.driveTicksPerIn>0?robot.driveTicksPerIn:ticksPerRev(rpm)/inches,ticksPerRev:ticksPerRev(rpm),halfLength:robot.length/2,halfWidth:robot.width/2,motors},
-      pods:(PODS[localization]||[]).map(p=>{const m=odo.pods[p.name];return {...p,key:p.name,x:m.x,y:m.y,name:named(p.name,p.name),ticksPerInch:POD_TICKS_PER_INCH/(m.scale||1),...(m.reversed?{reversed:true}:{})};}),
+      pods:(PODS[localization]||[]).map(p=>{const m=odo.pods[p.name];return {...p,key:p.name,x:m.x,y:m.y,name:named(p.name,p.name),ticksPerInch:POD_TICKS_PER_INCH/(m.scale||1),...(m.reversed?{reversed:true}:{})};}),...(shared?{measuredPodEncoders:true}:{}),
       ...(localization==='fused'?{pinpoint:named('pinpoint','pinpoint'),pinpointMount:{...pin,ticksPerMm:pin.ticksPerMm??C.POD_TYPES[pin.pods].ticksPerMm,...(pin.ticksPerMm?{customResolution:true}:{})}}:{}),
       // A Pinpoint alone (no pods): it gives the heading; the drive encoders, or time, give the distance.
       ...(robot.pinpointImu===true&&!sw&&['encoders','gyro'].includes(localization)?{pinpoint:named('pinpoint','pinpoint'),pinpointImu:true}:{}),...(localization==='optical'?{otos:named('otos','sensor_otos'),otosMount:odo.otos}:{})};
@@ -154,6 +156,16 @@
         note(label+' scale',scale,'in/tick');note(label+' offset',offset,'in');
       }
     }
+    else if((localizer?.type==='ThreeWheelConfig'||localizer?.type==='ThreeWheelIMUConfig')&&h.localization==='odometry3'){
+      h.measuredPodEncoders=true;
+      for(const [key,side,scale,axis,offset,label] of [['par_left','left',fields.forwardTicksToInches,'y',fields.leftPodY,'Left pod'],
+        ['par_right','right',fields.forwardTicksToInches,'y',fields.rightPodY,'Right pod'],['perp','strafe',fields.strafeTicksToInches,'x',fields.strafePodX,'Strafe pod']]){
+        const pod=h.pods.find(p=>p.key===key);
+        pod.name=fields[side+'EncoderName'];pod.reversed=fields[side+'EncoderDirection']==='REVERSE';pod.inchesPerTick=scale;pod.ticksPerInch=1/scale;pod[axis]=offset;
+        note(label+' encoder',pod.name);note(label+' direction',pod.reversed?'Reverse':'Forward');
+        note(label+' scale',scale,'in/tick');note(label+' offset',offset,'in');
+      }
+    }
     const odometryCal=globalThis.DeckChassisOdometry||(typeof require==='function'?require('./chassis-odometry.js'):null);
     const odometry=odometryCal?.applied(project);
     if(!localizer&&odometry?.kind==='pinpoint'&&h.pinpointMount){
@@ -181,6 +193,8 @@
     h.usedCalibration=used;
     return h;
   }
+  // -1 for a pod the exported code reads turned round by the drive motor it shares a port with, else 1 (Calibrate reads the encoder itself).
+  function podCountSign(project,key){try{const h=autonomousHardware(project),pod=h.pods.find(p=>p.key===key);return pod&&!h.measuredPodEncoders&&Object.values(h.drive.motors).some(m=>m.name===pod.name&&m.mount<0)?-1:1;}catch{return 1;}}
   function nativeTurn(project,turn){
     const ch=project?.calibration?.chassis;
     if(!ch?.turnTune)return turn;
@@ -998,7 +1012,7 @@ ${mech?'        mech.stop();\n':''}${options.parts?.list?.length?'        parts.
     /** Runs the action with this simulator name. Names this file does not know count as finished. */
     public final boolean run(String name, Step step) {
         switch (name) {
-${list.flatMap(a=>(a.names||[a.name]).map(name=>`            case ${javaString(name)}: return ${a.slot}(step);\n`)).join('')}${seqs.map((q,k)=>`            case ${javaString(q.name)}: return steps(steps${k + 1}, step);\n`).join('')}            default: return true;
+${list.flatMap(a=>(a.names||[a.name]).filter(name=>!seqs.some(q=>q.name===name)).map(name=>`            case ${javaString(name)}: return ${a.slot}(step);\n`)).join('')}${seqs.map((q,k)=>`            case ${javaString(q.name)}: return steps(steps${k + 1}, step);\n`).join('')}            default: return true;
         }
     }
 ${seqs.length?`
@@ -1281,14 +1295,21 @@ ${list.map(a=>`
   // The robot's own moving parts that route actions move ("Lift up", "Claw to 30°"): each FTC motor or servo on a part
   // that route actions drive (game parts run with their intake or shooter), with what the code needs to move it.
   const PART_KINDS={servo:'servo',linear:'servo',crservo:'crservo',dcmotor:'motor'};
+  // What Parts.java already calls something else: Java's own words, and the clock, parameters and locals its methods use.
+  const PART_WORDS=new Set('abstract assert boolean break byte case catch char class const continue default do double else enum extends false final finally float for goto if implements import instanceof int interface long native new null package private protected public return short static strictfp super switch synchronized this throw throws transient true try void volatile while clock map value t done'.split(' '));
+  const partConstant=method=>'PART_'+method.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toUpperCase();
+  // The fields, methods and constants partsSource writes for a part: two parts must not share one.
+  function partNames(method,a,extra){const c=partConstant(method),device=PART_KINDS[a.kind],more=extra.map(x=>x.n);
+    return [method,...['Target','From','Start','Home','Sensor',...more].map(x=>method+x),...(device==='servo'?['','Position',...more.map(x=>'Position'+x)]:['']).map(x=>method+x+'()'),
+      ...['','_HOME','_SPEED','_ACCEL','_MIN','_MAX','_HOME_SWITCH','_SENSOR','_ZERO_VOLTS','_VOLTS_PER_UNIT',...more.map(x=>'_'+x),...(device==='servo'?['_CENTER','_POSITION_PER_UNIT','_SERVO_MIN','_SERVO_MAX']:['_POWER','_REVERSED',...(device==='motor'?['_COUNTS_PER_UNIT','_EXTRA_COUNTS_PER_UNIT']:[])])].map(x=>c+x)];}
   function partDevices(kin){
     if(!kin?.actuators?.length)return [];const K=Kin(),A=Act(),out=[],used=new Set();
     for(const a of kin.actuators){if(!PART_KINDS[a.kind])continue;const j=(kin.joints||[]).find(x=>x.id===a.joint);if(!j||j.drive&&j.drive.signal!=='action')continue;
-      let method=A.camel(a.name);while(used.has(method))method+='2';used.add(method);const Name=method[0].toUpperCase()+method.slice(1);
+      const extra=K.extraDevices(a);let method=A.camel(a.name);while(PART_WORDS.has(method)||partNames(method,a,extra).some(x=>used.has(x)))method+='2';for(const x of partNames(method,a,extra))used.add(x);const Name=method[0].toUpperCase()+method.slice(1);
       const [lo,hi]=K.limitsOf(j)[a.index||0]||[-Infinity,Infinity],home=Number.isFinite(a.home)?a.home:Number.isFinite(j.home)?j.home:j.home?.[a.index||0]??0;
-      const p={id:a.id,joint:j.id,role:'part',label:a.name,method,Name,constant:'PART_'+method.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toUpperCase(),name:a.device||A.camel(a.name),device:PART_KINDS[a.kind],kind:a.kind,
+      const p={id:a.id,joint:j.id,role:'part',label:a.name,method,Name,constant:partConstant(method),name:a.device||A.camel(a.name),device:PART_KINDS[a.kind],kind:a.kind,
         model:a.model||null,reversed:!!a.reversed,unit:K.dofOf(j)[a.index||0]==='in'?'in':'degrees',states:a.states||j.states||{},home,min:Number.isFinite(lo)?lo:null,max:Number.isFinite(hi)?hi:null,
-        speed:a.speed||90,accel:a.accel||0,power:Number.isFinite(a.power)?Math.min(1,a.power):1,setting:{kin:a.id},extra:K.extraDevices(a).map(x=>({name:x.device,reversed:x.reversed,s:String(x.n)}))};
+        speed:a.speed||90,accel:a.accel||0,power:Number.isFinite(a.power)?Math.min(1,a.power):1,setting:{kin:a.id},extra:extra.map(x=>({name:x.device,reversed:x.reversed,s:String(x.n)}))};
       if(a.kind==='servo'||a.kind==='linear'){const v=A.servo(a);Object.assign(p,{center:v.center,servoMin:v.min,servoMax:v.max,perUnit:1/A.valueAt(a,v.center+1),pwm:v.pwm});}
       if(a.kind==='dcmotor')p.countsPerUnit=A.countsPer(a);
       out.push(p);}
@@ -1402,7 +1423,13 @@ ${list.map(a=>`
         moves.set(action.name,commands);for(const {p} of commands)active.set(p.id,p);
       }catch(e){omitted.push(action.name+' — '+e.message);}
     }
-    parts.list=[...active.values()];parts.moves=moves;
+    // Parts.java gives one move at most 10 seconds and then ends the autonomous, so a longer one is left out here instead.
+    const seconds=p=>{const at=[0,...[...moves.values()].flat().filter(c=>c.p.id===p.id).map(c=>c.value)];return (Math.max(...at)-Math.min(...at))/(p.speed*(p.device==='crservo'?Math.min(p.power,.35):1));};
+    const slow=new Map([...active.values()].filter(p=>!p.roller&&(p.device!=='servo'||p.sensor)).map(p=>[p.id,seconds(p)]).filter(([,s])=>s>9));
+    for(const [name,commands] of [...moves]){const c=commands.find(c=>slow.has(c.p.id));if(!c)continue;moves.delete(name);
+      omitted.push(`${name} — ${c.p.label} can need about ${Math.ceil(slow.get(c.p.id))} seconds for one move, and the autonomous stops when a part takes 10 seconds. Choose targets closer together, or correct this part’s speed in Setup → Mechanisms.`);}
+    const kept=new Set([...moves.values()].flat().map(c=>c.p.id));
+    parts.list=[...active.values()].filter(p=>kept.has(p.id));parts.moves=moves;
     const partsCalibration=parts.list.map(({id,countsPerUnit,reversed,sensor,roller,tps,name,power})=>({id,countsPerUnit,reversed,
       ...(roller?{roller:name,tps,power}:{}),
       ...(sensor?{sensor:sensor.name,zeroVolts:sensor.zeroVolts,voltsPerUnit:sensor.voltsPerUnit}:{})}));
@@ -1551,11 +1578,11 @@ ${stop.join('\n')}
     const q=s=>`"${comment(s)}"`,C=[],fields=[],init=[],methods=[],updates=[],stops=[];
     for(const p of parts){const c=p.constant,f=p.method,sensor=positionSensor(specs,'kin.'+p.id),home=(specs||[]).find(s=>s.for==='kin.'+p.id&&s.use==='home'&&['touch','digital'].includes(s.type)),
       // A Through Bore (or other quadrature encoder) on the part's own motor port: RUN_TO_POSITION counts it, not the motor.
-      bore=p.device==='motor'&&(specs||[]).find(s=>s.for==='kin.'+p.id&&s.type==='encoder'&&s.name===p.name&&s.use==='position'),states=Object.entries(p.states).map(([k,v])=>`${k} ${+Number(v).toFixed(3)}`).join(', ');
+      bore=p.device==='motor'&&(specs||[]).find(s=>s.for==='kin.'+p.id&&s.type==='encoder'&&s.name===p.name&&s.use==='position'),own=c+(bore&&p.extra.length?'_EXTRA':'')+'_COUNTS_PER_UNIT',states=Object.entries(p.states).map(([k,v])=>`${k} ${+Number(v).toFixed(3)}`).join(', ');
       C.push(`    // ---- ${comment(p.label)}: a ${p.kind==='dcmotor'?'motor':p.kind==='crservo'?'continuous servo':p.kind==='linear'?'linear servo':'servo'} ${q(p.name)}${p.model?` (${comment(p.model)})`:''}, in ${p.unit} from where the CAD has it${states?`; named positions ${comment(states)}`:''}.`,
         `    public static final String ${c} = ${javaString(p.name)};`,`    public static final double ${c}_HOME = ${n(p.home)}, ${c}_SPEED = ${n(p.speed)}, ${c}_ACCEL = ${n(p.accel)}${p.min!==null?`, ${c}_MIN = ${n(p.min)}`:''}${p.max!==null?`, ${c}_MAX = ${n(p.max)}`:''};`);
       if(p.device==='servo')C.push(`    /** The servo position that holds it where the CAD has it, and the change in position per ${p.unit==='in'?'inch':'degree'}${p.reversed?' (it turns the other way)':''}. */`,`    public static final double ${c}_CENTER = ${n(p.center)}, ${c}_POSITION_PER_UNIT = ${p.perUnit.toPrecision(6)}, ${c}_SERVO_MIN = ${n(p.servoMin)}, ${c}_SERVO_MAX = ${n(p.servoMax)};`);
-      else if(p.device==='motor')C.push(bore?`    /** ${comment(bore.name)}'s encoder port reads a ${bore.cpr}-count encoder on the part itself: counts per ${p.unit==='in'?'inch':'degree'} of the part, and its power for RUN_TO_POSITION. */`:`    /** Encoder counts per ${p.unit==='in'?'inch':'degree'} of the part, and its power for RUN_TO_POSITION. */`,`    public static final double ${c}_COUNTS_PER_UNIT = ${(bore?bore.countsPerUnit:p.countsPerUnit).toPrecision(6)}, ${c}_POWER = ${n(p.power)};`,`    public static final boolean ${c}_REVERSED = ${p.reversed};`);
+      else if(p.device==='motor')C.push(bore?`    /** ${comment(bore.name)}'s encoder port reads a ${bore.cpr}-count encoder on the part itself: counts per ${p.unit==='in'?'inch':'degree'} of the part, and its power for RUN_TO_POSITION. */`:`    /** Encoder counts per ${p.unit==='in'?'inch':'degree'} of the part, and its power for RUN_TO_POSITION. */`,`    public static final double ${c}_COUNTS_PER_UNIT = ${(bore?bore.countsPerUnit:p.countsPerUnit).toPrecision(6)}, ${c}_POWER = ${n(p.power)};`,...(own!==c+'_COUNTS_PER_UNIT'?[`    /** The same for its other motor${p.extra.length>1?'s, which count their':', which counts its'} own encoder. */`,`    public static final double ${own} = ${p.countsPerUnit.toPrecision(6)};`]:[]),`    public static final boolean ${c}_REVERSED = ${p.reversed};`);
       else C.push(`    /** Its power while it moves, and which way positive power turns it. */`,`    public static final double ${c}_POWER = ${n(p.power)};`,`    public static final boolean ${c}_REVERSED = ${p.reversed};`);
       for(const x of p.extra)C.push(`    /** Another ${p.device==='motor'?'motor':'servo'} on the same part (number ${x.s}), driven with the first${x.reversed?' (mounted mirrored)':''}. */`,`    public static final String ${c}_${x.s} = ${javaString(x.name)};`);
       if(home)C.push(`    /** ${comment(home.name)} closes where the CAD has the part: sent there, it re-zeroes the encoder on the switch. */`,`    public static final String ${c}_HOME_SWITCH = ${javaString(home.name)};`);
@@ -1568,7 +1595,7 @@ ${stop.join('\n')}
       if(sensor)init.push(`        ${f}Sensor = map.get(AnalogInput.class, ${c}_SENSOR);`);
       if(home)init.push(home.type==='touch'?`        ${f}Home = map.get(TouchSensor.class, ${c}_HOME_SWITCH);`:`        ${f}Home = map.get(DigitalChannel.class, ${c}_HOME_SWITCH);\n        ${f}Home.setMode(DigitalChannel.Mode.INPUT);`);
       // The others are looked up by tryGet: a robot without them still runs.
-      for(const {s:k,reversed:rv} of p.extra)init.push(`        ${f}${k} = map.tryGet(${type}.class, ${c}_${k});`,...(p.device==='motor'?[`        if (${f}${k} != null) {`,`            ${f}${k}.setDirection(${c}_REVERSED != ${rv} ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);`,`            ${f}${k}.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);`,`            ${f}${k}.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);`,`            ${f}${k}.setTargetPosition((int) Math.round(${c}_HOME * ${c}_COUNTS_PER_UNIT));`,`            ${f}${k}.setMode(DcMotor.RunMode.RUN_TO_POSITION);`,`        }`]:p.device==='crservo'?[`        if (${f}${k} != null) ${f}${k}.setDirection(${c}_REVERSED != ${rv} ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);`]:[`        if (${f}${k} != null) ${f}${k}.setPosition(${f}Position${k}(${c}_HOME));`]));
+      for(const {s:k,reversed:rv} of p.extra)init.push(`        ${f}${k} = map.tryGet(${type}.class, ${c}_${k});`,...(p.device==='motor'?[`        if (${f}${k} != null) {`,`            ${f}${k}.setDirection(${c}_REVERSED != ${rv} ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);`,`            ${f}${k}.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);`,`            ${f}${k}.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);`,`            ${f}${k}.setTargetPosition((int) Math.round(${c}_HOME * ${own}));`,`            ${f}${k}.setMode(DcMotor.RunMode.RUN_TO_POSITION);`,`        }`]:p.device==='crservo'?[`        if (${f}${k} != null) ${f}${k}.setDirection(${c}_REVERSED != ${rv} ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);`]:[`        if (${f}${k} != null) ${f}${k}.setPosition(${f}Position${k}(${c}_HOME));`]));
       const clampValue=p.min!==null||p.max!==null?`        value = Math.max(${p.min!==null?`${c}_MIN`:'-Double.MAX_VALUE'}, Math.min(${p.max!==null?`${c}_MAX`:'Double.MAX_VALUE'}, value));\n`:'';
       const at=sensor?`Math.abs(${f}Measured() - ${f}Target) <= TOLERANCE_${p.unit==='in'?'INCHES':'DEGREES'}`:null,time=`moveSeconds(Math.abs(${f}Target - ${f}From), ${c}_SPEED${p.device==='crservo'?` * ${c}_POWER`:''}, ${c}_ACCEL)`;
       const done=p.device==='motor'?`!${f}.isBusy() || t >= ${time} * 2 + SENSOR_TIMEOUT_SECONDS`:at?`${at} || t >= ${time} + SENSOR_TIMEOUT_SECONDS`:`t >= ${time}`;
@@ -1578,7 +1605,7 @@ ${stop.join('\n')}
 ${clampValue}        ${f}From = ${f}Target;
         ${f}Target = value;
         ${f}Start = clock.seconds();
-${p.device==='servo'?`        ${f}.setPosition(${f}Position(value));${p.extra.map(({s:k})=>`\n        if (${f}${k} != null) ${f}${k}.setPosition(${f}Position${k}(value));`).join('')}`:p.device==='motor'?`        ${f}.setTargetPosition((int) Math.round(value * ${c}_COUNTS_PER_UNIT));\n        ${f}.setMode(DcMotor.RunMode.RUN_TO_POSITION);\n        ${f}.setPower(${c}_POWER);${p.extra.map(({s:k})=>`\n        if (${f}${k} != null) {\n            ${f}${k}.setTargetPosition((int) Math.round(value * ${c}_COUNTS_PER_UNIT));\n            ${f}${k}.setMode(DcMotor.RunMode.RUN_TO_POSITION);\n            ${f}${k}.setPower(${c}_POWER);\n        }`).join('')}`:`        ${f}.setPower(Math.signum(value - ${f}From) * ${c}_POWER);${p.extra.map(({s:k})=>`\n        if (${f}${k} != null) ${f}${k}.setPower(Math.signum(value - ${f}From) * ${c}_POWER);`).join('')}`}
+${p.device==='servo'?`        ${f}.setPosition(${f}Position(value));${p.extra.map(({s:k})=>`\n        if (${f}${k} != null) ${f}${k}.setPosition(${f}Position${k}(value));`).join('')}`:p.device==='motor'?`        ${f}.setTargetPosition((int) Math.round(value * ${c}_COUNTS_PER_UNIT));\n        ${f}.setMode(DcMotor.RunMode.RUN_TO_POSITION);\n        ${f}.setPower(${c}_POWER);${p.extra.map(({s:k})=>`\n        if (${f}${k} != null) {\n            ${f}${k}.setTargetPosition((int) Math.round(value * ${own}));\n            ${f}${k}.setMode(DcMotor.RunMode.RUN_TO_POSITION);\n            ${f}${k}.setPower(${c}_POWER);\n        }`).join('')}`:`        ${f}.setPower(Math.signum(value - ${f}From) * ${c}_POWER);${p.extra.map(({s:k})=>`\n        if (${f}${k} != null) ${f}${k}.setPower(Math.signum(value - ${f}From) * ${c}_POWER);`).join('')}`}
     }
 
     /** True once ${comment(p.label)} has got there${at?' (its sensor says so)':p.device==='motor'?' (RUN_TO_POSITION is done)':''}. */
@@ -1618,7 +1645,7 @@ ${p.extra.map(({s:k,reversed:rv})=>`
 `:''}`);
       if(p.device==='crservo')updates.push(`        ${f}Done();`);
       // Sent home with its switch closed: the encoder counts from here again (relative encoders drift between runs).
-      if(p.device==='motor'&&home)updates.push(`        if (${f}AtHome() && Math.abs(${f}Target - ${c}_HOME) < 1e-6 && ${f}.getCurrentPosition() != (int) Math.round(${c}_HOME * ${c}_COUNTS_PER_UNIT)) {`,`            ${f}.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);`,`            ${f}.setTargetPosition((int) Math.round(${c}_HOME * ${c}_COUNTS_PER_UNIT));`,`            ${f}.setMode(DcMotor.RunMode.RUN_TO_POSITION);`,...p.extra.flatMap(({s:k})=>[`            if (${f}${k} != null) {`,`                ${f}${k}.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);`,`                ${f}${k}.setTargetPosition((int) Math.round(${c}_HOME * ${c}_COUNTS_PER_UNIT));`,`                ${f}${k}.setMode(DcMotor.RunMode.RUN_TO_POSITION);`,`            }`]),`        }`);
+      if(p.device==='motor'&&home)updates.push(`        if (${f}AtHome() && Math.abs(${f}Target - ${c}_HOME) < 1e-6 && ${f}.getCurrentPosition() != (int) Math.round(${c}_HOME * ${c}_COUNTS_PER_UNIT)) {`,`            ${f}.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);`,`            ${f}.setTargetPosition((int) Math.round(${c}_HOME * ${c}_COUNTS_PER_UNIT));`,`            ${f}.setMode(DcMotor.RunMode.RUN_TO_POSITION);`,...p.extra.flatMap(({s:k})=>[`            if (${f}${k} != null) {`,`                ${f}${k}.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);`,`                ${f}${k}.setTargetPosition((int) Math.round(${c}_HOME * ${own}));`,`                ${f}${k}.setMode(DcMotor.RunMode.RUN_TO_POSITION);`,`            }`]),`        }`);
       stops.push(p.device==='servo'?null:`        ${f}.setPower(0);${p.extra.map(({s:k})=>`\n        if (${f}${k} != null) ${f}${k}.setPower(0);`).join('')}`);}
     const sensed=parts.some(p=>positionSensor(specs,'kin.'+p.id));
     return `package ${options.packageName};
@@ -1673,6 +1700,10 @@ ${stops.filter(Boolean).join('\n')}
     }
 }
 `.replace(/\n\n\n+/g,'\n\n');}
+  // Every route of a TeamCode folder shares RouteActions.java, Parts.java and Mechanisms.java: what to ask before the ones there,
+  // written for another route, are replaced ('' when they are this route's). there, next: RouteActions.java now and as exported.
+  function otherRoute(there,next){const of=text=>/^ \* Action slots for "(.*)", generated by Torque/m.exec(text||'')?.[1],was=of(there),now=of(next);
+    return !was||!now||was===now?'':`RouteActions.java in this folder was written for the route “${was}”. If you replace it with the one for “${now}”, the “${was}” autonomous can skip its actions, aim at the wrong target or stop TeamCode from building. To keep both routes on the robot, export each one with OnBot Java instead, which puts everything a route needs in its own files. Replace it anyway?`;}
   // An old RobotActions.java (the team's own file, never overwritten) still holding Deck's empty "return true" method for
   // an action Deck now runs itself would override it and nothing would move. Those untouched methods are taken out; any
   // method the team wrote stays. Returns {text, removed: slot names}.
@@ -2060,6 +2091,8 @@ ${[...motorTurrets,...crTurrets.map(({x})=>x)].map(x=>`        ${x.field}.setPow
     const name=options.checkName,motors=h?.drive?Object.entries(h.drive.motors):[],velocity=!!m&&m.shooter.control!=='power',d=m?mechanismDevices(m).filter(x=>!/^more/.test(x.setting.field)):[],M=mechType;
     const of=role=>d.filter(x=>x.role===role),say=javaString,steps=[],gets=[];
     const key=x=>`${x.setting.list}.${x.setting.index}.${REVERSED_FIELD[x.setting.field]}`,named=x=>`${x.label.toLowerCase()} ("${x.name}")`;
+    // Left is positive in the autonomous, so the check turns a reversed heading round the same way.
+    const flip=h?.imuScale<0?'-':'';
     const step=(title,body)=>steps.push(`        next(${say(title)});\n${body}`);
     if(h){
       gets.push(`        IMU imu = hardwareMap.tryGet(IMU.class, ${say(h.imu)});`,`        if (imu != null) imu.initialize(new IMU.Parameters(${h.imuMount?.code||`new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.${h.hub.logo}, RevHubOrientationOnRobot.UsbFacingDirection.${h.hub.usb})`}));`);
@@ -2068,9 +2101,9 @@ ${[...motorTurrets,...crTurrets.map(({x})=>x)].map(x=>`        ${x.field}.setPow
             YawPitchRollAngles level = imu.getRobotYawPitchRollAngles();
             boolean tilted = Math.abs(level.getPitch(AngleUnit.DEGREES)) > 15 || Math.abs(level.getRoll(AngleUnit.DEGREES)) > 15;
             result("imu.level", tilted ? "?tilted" : "ok");
-            double before = level.getYaw(AngleUnit.DEGREES);
+            double before = ${flip}level.getYaw(AngleUnit.DEGREES);
             if (ask(String.format(Locale.US, "The IMU reads pitch %.0f and roll %.0f degrees%s. Turn the robot a quarter turn LEFT (counterclockwise, seen from above), then press A.", level.getPitch(AngleUnit.DEGREES), level.getRoll(AngleUnit.DEGREES), tilted ? ": tilted, so the Control Hub mounting in Torque is wrong" : ""), "A: turned it | B: skip") == YES) {
-                double turned = AngleUnit.normalizeDegrees(imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES) - before);
+                double turned = AngleUnit.normalizeDegrees(${flip}imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES) - before);
                 result("imu.turn", turned > 45 ? "ok" : turned < -45 ? "?backward" : "?none");
             }
         }`);
@@ -2153,7 +2186,7 @@ ${[...motorTurrets,...crTurrets.map(({x})=>x)].map(x=>`        ${x.field}.setPow
                 result("${key(x)}", String.valueOf(left < from));${i?'':`
                 result("turret.servoDegrees", String.format(Locale.US, "%.1f", 90 / Math.abs(left - from)));`}
             }
-            ${x.field}.setPosition(from);
+            if (!isStopRequested()) ${x.field}.setPosition(from);
         }`);return;}
       device(x,'DcMotorEx');
       step(named(x),`        if (${x.field} == null) result("${key(x)}", "?missing");
@@ -2302,7 +2335,7 @@ ${spinLoop('counts(pinpoint)','pinpoint.getHeading(AngleUnit.RADIANS)').replace(
                 else { sign[i] = inches > 0 ? 1 : -1; result("pods." + POD_KEYS[i] + ".reversed", String.valueOf(inches < 0)); }
             }
             if (ask(${say(spinAsk)}, "A: turn it | B: skip") == YES) {
-${spinLoop('counts(pods)','imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS)').replace(/^/gm,'        ')}
+${spinLoop('counts(pods)',flip+'imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS)').replace(/^/gm,'        ')}
                 if (Math.abs(sums[0]) >= Math.PI) for (int i = 0; i < pods.length; i++) {
                     // A forward pod counts minus the turn times how far left it sits; a sideways pod plus how far forward.
                     double perRadian = sums[2 + i] / sums[1] / (sign[i] * POD_TICKS_PER_INCH[i]);
@@ -2360,13 +2393,13 @@ ${spinLoop('counts(pods)','imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RAD
                 if (left < 0) result("otos.mirror", "?mirrored");
             }
             if (ask(${say(spinAsk)}, "A: turn it | B: skip") == YES) {
-                double imuStart = imu == null ? Double.NaN : imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS), imuTurn = 0, imuLast = imuStart, rx = 0, ry = 0;
+                double imuStart = imu == null ? Double.NaN : ${flip}imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS), imuTurn = 0, imuLast = imuStart, rx = 0, ry = 0;
 ${spinLoop('reading(otos)','otos.getPosition().h',`
                 double mid = heading + d / 2;
                 // The move in the OTOS's own axes at that heading.
                 rx += d * (delta[0] * Math.cos(mid) + delta[1] * Math.sin(mid));
                 ry += d * (-delta[0] * Math.sin(mid) + delta[1] * Math.cos(mid));
-                if (imu != null) { double y = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS); imuTurn += AngleUnit.normalizeRadians(y - imuLast); imuLast = y; }`).replace(/^/gm,'        ')}
+                if (imu != null) { double y = ${flip}imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS); imuTurn += AngleUnit.normalizeRadians(y - imuLast); imuLast = y; }`).replace(/^/gm,'        ')}
                 if (Math.abs(sums[0]) < Math.PI) result("otos.x", "?none");
                 else {
                     // The hub's IMU measures the turn the OTOS should have seen: their ratio is its angular scalar.
@@ -2398,7 +2431,7 @@ import com.qualcomm.hardware.sparkfun.SparkFunOTOS;`:''}
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import java.util.Locale;${h?`
-import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;${odo==='optical'?`
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;${odo==='optical'||odo==='fused'&&h.pinpointMount.customResolution?`
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;`:''}${h.imuMount?.code?`
 import org.firstinspires.ftc.robotcore.external.navigation.Quaternion;`:''}
 import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;`:''}
@@ -2518,7 +2551,7 @@ ${stops.join('\n').replace(/^(?=.)/gm,'    ')}
             show(what, answers);
             if (answer != STOPPED) {
                 release(what, answers);
-                return answer;
+                return isStopRequested() ? STOPPED : answer;
             }
         }
         return STOPPED;
@@ -2545,6 +2578,7 @@ ${stops.join('\n').replace(/^(?=.)/gm,'    ')}
 
     /** Moves a servo with the D-pad, starting from its setting. Returns where A saved it, or NaN for B (the setting stays). */
     private double position(Servo servo, double setting, String what) {
+        if (isStopRequested()) return Double.NaN;
         double p = clamp(setting);
         servo.setPosition(p);
         String answers = "D-pad up/down: move | D-pad right/left: move more | A: save | B: keep " + number(setting);
@@ -2565,7 +2599,7 @@ ${stops.join('\n').replace(/^(?=.)/gm,'    ')}
             if (gamepad1.a || gamepad1.b) {
                 boolean save = gamepad1.a;
                 release(what, answers);
-                if (!save) servo.setPosition(clamp(setting));
+                if (!save && !isStopRequested()) servo.setPosition(clamp(setting));
                 return save ? p : Double.NaN;
             }
             show(what + " Now at " + number(p) + ".", answers);
@@ -2589,6 +2623,7 @@ ${flywheels.length&&velocity?`
     /** Turns a turret motor to an encoder position and, with a question, asks it (Y turns it there again). */
     private int turnTo(DcMotorEx motor, double ticks, String question) {
         for (;;) {
+            if (isStopRequested()) return STOPPED;
             motor.setTargetPosition((int) Math.round(ticks));
             motor.setMode(DcMotor.RunMode.RUN_TO_POSITION);
             motor.setPower(0.3);
@@ -2596,6 +2631,7 @@ ${flywheels.length&&velocity?`
             while (opModeIsActive() && time.seconds() < TURN_SECONDS) show(question.isEmpty() ? "Turning back." : "Watch it: it turns now.", "");
             if (question.isEmpty()) return STOPPED;
             int answer = ask(question, TURNED);
+            if (answer == STOPPED) return STOPPED;
             motor.setTargetPosition(0);
             time.reset();
             while (opModeIsActive() && motor.isBusy() && time.seconds() < TURN_SECONDS) show("Turning back.", "");
@@ -2766,5 +2802,5 @@ ${flywheels.length&&velocity?`
       {status:'physical',label:'Real-world test',detail:'Drive it on a practice field at low power first. Simulation and compilation do not prove the robot will follow the path.'}
     ];
   }
-  return {routeSteps,stepLines,runSteps,checklist,hardware,hardwareIfSupported,autonomousHardware,nativeTurn,usedCalibration,deviceSlots,robotNeeds,files,onBotJava,mechanismDevices,mechanismHardware,mechanismAction,sensorHardware,kinematicsHardware,sensorSpecs,wiredRows,partDevices,partAction,partsSource,exportParts,robotConfiguration,retireStubs,hoodPositions,routeActions,robotActions,mechanismsSource,checkOpMode,checkResults,applyCheck,SUPPORTED,MOTORS,TANK,ticksPerRev};
+  return {routeSteps,stepLines,runSteps,checklist,hardware,hardwareIfSupported,autonomousHardware,podCountSign,nativeTurn,usedCalibration,deviceSlots,robotNeeds,files,onBotJava,mechanismDevices,mechanismHardware,mechanismAction,sensorHardware,kinematicsHardware,sensorSpecs,wiredRows,partDevices,partAction,partsSource,exportParts,robotConfiguration,otherRoute,retireStubs,hoodPositions,routeActions,robotActions,mechanismsSource,checkOpMode,checkResults,applyCheck,SUPPORTED,MOTORS,TANK,ticksPerRev};
 });

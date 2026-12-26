@@ -182,7 +182,9 @@ class SimulationHost{
       const r=await dialog.showOpenDialog(win,{title:'Choose your TeamCode java folder (TeamCode/src/main/java)',properties:['openDirectory','createDirectory']});
       if(r.canceled||!r.filePaths[0])return null;const base=path.resolve(r.filePaths[0]);
       const keep=new Set(Array.isArray(data.keep)?data.keep.filter(k=>typeof k==='string'):[]),kept=[];
-      const retired=[];
+      const retired=[],shared=entries.find(([rel])=>/(^|\/)RouteActions\.java$/.test(rel)),there=shared&&path.resolve(base,shared[0]);
+      const other=there&&fs.existsSync(there)?require('../ui/sim-ftc.js').otherRoute(fs.readFileSync(there,'utf8'),shared[1]):'';
+      if(other&&(await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Replace'],defaultId:0,cancelId:0,noLink:true,message:other})).response!==1)return null;
       for(const [rel,text] of entries){const file=path.resolve(base,rel);if(!file.startsWith(base+path.sep))throw Error('Invalid TeamCode path.');
         // A kept file is the team's, but its untouched empty methods for actions Deck now runs would override Deck's code.
         if(keep.has(rel)&&fs.existsSync(file)){kept.push(path.basename(rel));const slots=Array.isArray(data.retire?.[rel])?data.retire[rel].filter(s=>typeof s==='string'):[];

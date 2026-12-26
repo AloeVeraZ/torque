@@ -89,3 +89,25 @@ test('a part on more than two motors: each one named, in the configuration and r
   assert.deepEqual(rows.filter(r=>/^kin\.liftMotor/.test(r.key)).map(r=>[r.key,r.name,r.label]),[['kin.liftMotor','liftMotor','Lift motor'],['kin.liftMotor-2','liftMotor2','Lift motor (second)'],['kin.liftMotor-3','liftMotor3','Lift motor (third)'],['kin.liftMotor-4','liftMotor4','Lift motor (fourth)']]);
   assert.equal(K.deviceAt(k2.actuators,'kin.liftMotor-4'.slice(4)).n,4);
 });
+
+test('a second motor beside a Through Bore goes to its own encoder\'s target, not the bore\'s',()=>{
+  const compiles=require('./fixtures/java-compiles.cjs'),ex=F.exportParts({robot,localization:'fused',mechanisms:null,kinematics:kin}),p=ex.parts.list.find(p=>p.id==='liftMotor');
+  const specs=[...ex.sensorSpecs,{id:'tb',name:'liftMotor',for:'kin.liftMotor',type:'encoder',use:'position',cpr:8192,countsPerUnit:22.7556}],src=F.partsSource({packageName:'p',layoutName:'Parts route'},ex.parts.list,specs);
+  assert.match(src,/PART_LIFT_MOTOR_COUNTS_PER_UNIT = 22\.7556/);assert.ok(src.includes(`PART_LIFT_MOTOR_EXTRA_COUNTS_PER_UNIT = ${p.countsPerUnit.toPrecision(6)};`));
+  const targets=src.match(/liftMotor2\.setTargetPosition\(\(int\) Math.*/g);assert.equal(targets.length,3,'at INIT, on a move and at the home switch');
+  for(const line of targets)assert.match(line,/PART_LIFT_MOTOR_EXTRA_COUNTS_PER_UNIT/);
+  assert.ok(src.includes('liftMotor.setTargetPosition((int) Math.round(value * PART_LIFT_MOTOR_COUNTS_PER_UNIT));'));
+  compiles({'p/Parts.java':src});
+});
+
+test('part names that Java or Parts.java already uses still give code that compiles, and other names stay as they were',()=>{
+  const compiles=require('./fixtures/java-compiles.cjs'),names=list=>{const k=structuredClone(kin),[servo,motor]=['armServo','liftMotor'].map(id=>k.actuators.find(a=>a.id===id)),joint=id=>kin.joints.find(j=>j.id===id);
+    k.actuators=[];k.joints=[];k.couplings=[];
+    list.forEach(([name,two],i)=>{const a=two===undefined?servo:motor,j=structuredClone(joint(a.joint)),b=structuredClone(a);j.id='j'+i;b.id='a'+i;b.joint='j'+i;b.name=name;b.device='d'+i;if(two!==true)delete b.device2;k.joints.push(j);k.actuators.push(b);});
+    const ex=F.exportParts({robot,localization:'fused',mechanisms:null,kinematics:k});compiles({'p/Parts.java':F.partsSource({packageName:'p',layoutName:'Names'},ex.parts.list,ex.sensorSpecs)});
+    const methods=ex.parts.list.map(p=>p.method);assert.equal(new Set(methods).size,list.length);return methods;};
+  for(const word of ['Clock','Switch','Case','Default','New','Static','Map','Value','T','Done','Stop','Update','Init','True'])names([[word]]);
+  for(const word of ['Value','T','Done','Clock','Map'])names([[word,true]]);
+  names([['Lift',true],['Lift 2',false]]);names([['Lift 2',false],['Lift',true]]);names([['Arm'],['Arm target'],['Arm from'],['Arm start'],['Arm home'],['Arm position'],['Arm speed'],['Arm center']]);names([['Lift',false],['Lift power'],['Lift reversed'],['Lift max']]);
+  assert.deepEqual(names([['Arm'],['Lift',true],['Lift 3',false],['Claw 2'],['Claw'],['Arm done']]),['arm','lift','lift3','claw2','claw','armDone'],'names that already compiled are what a team\'s own code calls');
+});

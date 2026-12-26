@@ -6,6 +6,7 @@
 // and the autonomous exported from them then shoots and picks up what the simulator planned.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const Mech=require('../ui/sim-mechanisms.js'),P=require('../ui/sim-planner.js'),X=require('../ui/sim-export.js'),F=require('../ui/sim-ftc.js'),C=require('../ui/sim-config.js'),{SimEngine}=require('../src/sim-engine.cjs');
+const compiles=require('./fixtures/java-compiles.cjs');
 const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/dsim-host.cjs'))&&fs.existsSync(path.join(root,'sim-runtime/driver/classes/deck/sim/hub/VirtualHub.class'));
 const skip=!built&&'run node tools/simulation/build.cjs first';
 const base={drivetrain:'mecanum',length:17,width:17,heightIn:12,driveRpm:312,intakeIn:0},start={x:9.83,y:27,heading:0},target={x:59.25,y:58.56};
@@ -99,6 +100,36 @@ test('the check TeleOp: every step, its question, and the results it reports',()
   assert.equal(F.checkResults('Step : Done'),null);assert.deepEqual(F.checkResults('v1'),{});
 });
 
+const checkFor=(robot,localization,extra={})=>{const route=P.plan({start,zones:[],pins:[{x:40,y:30}],clearance:2},{front:8.5,rear:8.5,half:8.5});
+  return F.files({route,layout,tuning:{},robot:C.robot(robot,'ftc'),localization,setupName:'Guided',routeJava:X.java(route,layout,{polygon:P.polygon}),...extra}).files;};
+const checkOf=files=>Object.entries(files).find(([k])=>k.endsWith('Check.java'))[1];
+
+test('the check compiles for a Pinpoint whose pod resolution was measured',()=>{
+  const files=checkFor({...base,odometry:{pinpoint:{ticksPerMm:19.1}}},'fused');
+  assert.match(checkOf(files),/setEncoderResolution\(19\.1, DistanceUnit\.MM\)/);assert.match(checkOf(files),/import org\.firstinspires\.ftc\.robotcore\.external\.navigation\.DistanceUnit;/);
+  compiles(files);assert.doesNotMatch(checkOf(checkFor(base,'fused')),/DistanceUnit/);
+});
+
+test('the check reads a reversed IMU\'s heading the way the autonomous does',()=>{
+  const rev={...base,odometry:{imu:{reversed:true}}};
+  for(const loc of ['odometry','odometry3','optical']){const files=checkFor(rev,loc),src=checkOf(files),plain=checkOf(checkFor(base,loc));
+    const yaws=src.match(/.{2}imu\.getRobotYawPitchRollAngles\(\)\.getYaw.*/g);assert.ok(yaws.length>=3,loc);for(const y of yaws)assert.match(y,/^.-/,y);
+    assert.match(src,/before = -level\.getYaw\(AngleUnit\.DEGREES\)/);assert.doesNotMatch(plain,/-(imu|level)\.get/,loc);compiles(files);}
+});
+
+test('STOP during the check starts nothing more: no servo or motor is given a new place or power after it',()=>{
+  const mech=(turret,extra={})=>Mech.sanitize({enabled:true,intakes:[{kind:'kicker',sides:['front'],servo:'kicker'}],shooters:[{type:'turret',indexerKind:'pusher',indexer:'pusher'}],turret:{kind:turret},...extra});
+  const servo=checkFor(base,'odometry',{mechanisms:mech('servo'),target}),motor=checkFor(base,'odometry',{mechanisms:mech('motor'),target});compiles(servo);compiles(motor);
+  const body=(src,head)=>{const at=src.indexOf(head);assert.ok(at>0,head);return src.slice(at,src.indexOf('\n    }\n',at));};
+  const position=body(checkOf(servo),'private double position(');
+  assert.match(position,/^.*\n\s+if \(isStopRequested\(\)\) return Double\.NaN;/);assert.match(position,/if \(!save && !isStopRequested\(\)\) servo\.setPosition/);
+  assert.match(checkOf(servo),/if \(!isStopRequested\(\)\) \w+\.setPosition\(from\);/);
+  // Every question answers STOPPED once STOP is pressed, also while the button is still held: turns, spins and full power begin only on an answer.
+  assert.match(body(checkOf(motor),'private int ask('),/release\(what, answers\);\n\s+return isStopRequested\(\) \? STOPPED : answer;/);
+  const turnTo=body(checkOf(motor),'private int turnTo(');
+  assert.match(turnTo,/for \(;;\) \{\n\s+if \(isStopRequested\(\)\) return STOPPED;/);assert.match(turnTo,/if \(answer == STOPPED\) return STOPPED;\n\s+motor\.setTargetPosition\(0\);/);
+});
+
 test('guided check on the virtual Control Hub: motors, rollers, flywheels, a feeder and a turret turning the wrong way, and the turret encoder',{skip},async()=>{
   const truth={robot:{...base,devices:{frontRight:{reversed:true},backLeft:{reversed:false}}},
     mechanisms:{intakes:[{kind:'siderollers',sides:['front'],device:'crservo',motor:'roller',motor2:'roller2',reversed2:true}],shooters:[{type:'turret',motor:'shooter',motor2:'shooter_b',reversed:true,indexerReversed:true}],turret:{ticksPerDegree:5}}};
@@ -168,13 +199,13 @@ test('odometry settings: kept only when they differ, every value bounded, defaul
   const a=F.applyCheck(F.checkResults('v1 pinpoint.xReversed=true pinpoint.xOffset=-2.500 pinpoint.pods=swingarm otos.heading=90.0 otos.linearScalar=1.0200 pods.perp.x=-5.000 pods.perp.reversed=false pinpoint.distance=?31 otos.mirror=?mirrored'),{robot:odoRobot({}),localization:'fused'});
   assert.deepEqual(a.changes,['Pinpoint X (forward) pod: counts backward on.','Pinpoint X (forward) pod: 4 in → -2.5 in left of centre.','Pinpoint pods: goBILDA 4-bar pod → goBILDA swingarm pod.','OTOS X axis: -90° → 90° (counterclockwise from the robot\'s front).','OTOS linear scalar: 1 → 1.02.','Sideways odometry pod: -3 in → -5 in forward of centre.']);
   assert.deepEqual(a.problems,['The Pinpoint\'s pods read 31 in for the 48 in push: check the pod type, and that the robot moved exactly 48 in.','The OTOS sees the floor mirrored, as if it were mounted upside down.']);
-  assert.deepEqual(C.robot(a.robot).odometry,{pinpoint:{pods:'swingarm',xOffset:-2.5,xReversed:true},otos:{heading:90,linearScalar:1.02},pods:{perp:{x:-5}}});
+  assert.deepEqual(C.robot(a.robot).odometry,{pinpoint:{pods:'swingarm',xOffset:-2.5,xReversed:true},otos:{heading:90,linearScalar:1.02},pods:{perp:{x:-5}},podCounts:'encoder'});
 });
 
 test('deck-sim robot --odometry sets where the odometry sits and refuses what the robot cannot have',async()=>{
   const D=require('../tools/deck-sim.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'deck-odo-')),file=path.join(dir,'r.json'),log=console.log,said=[];console.log=line=>said.push(String(line));
   try{await D.main(['new',file,'--field','empty','--sensors','fused']);await D.main(['robot',file,'--odometry','pinpoint.xOffset=-2.5,pinpoint.pods=swingarm,pinpoint.yReversed=on,otos.heading=270,pods.perp.reversed=on']);
-    assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).robot.odometry,{pods:{perp:{reversed:true}},pinpoint:{pods:'swingarm',xOffset:-2.5,yReversed:true}},'270° is the default -90°');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).robot.odometry,{pods:{perp:{reversed:true}},podCounts:'encoder',pinpoint:{pods:'swingarm',xOffset:-2.5,yReversed:true}},'270° is the default -90°');
     assert.match(said.at(-1),/Odometry: pods\.perp\.reversed=on, pinpoint\.pods=swingarm, pinpoint\.xOffset=-2\.5, pinpoint\.yReversed=on\./);
     await D.main(['robot',file,'--odometry','pods.perp.reversed=off,pinpoint.pods=4bar']);assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).robot.odometry,{pinpoint:{xOffset:-2.5,yReversed:true}});
     await assert.rejects(D.main(['robot',file,'--odometry','pinpoint.zOffset=1']),/--odometry keys are pods\.par\.x, /);await assert.rejects(D.main(['robot',file,'--odometry','otos.linearScalar=1.5']),/is from 0\.872 to 1\.127/);

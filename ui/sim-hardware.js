@@ -613,7 +613,7 @@
       // encoder (usually a drive motor): the robot reads it through that motor's name.
       if(!placed&&r.role==='pod'){const m=[...used.entries()].find(([slot,o])=>/:motor:/.test(slot)&&o.family==='motor'&&!o.encoder&&o.role!=='pod'&&!used.has(slot.replace(':motor:',':encoder:')));
         if(m){const [hub,,port]=m[0].split(':'),p={hub,port:+port};used.set(`${hub}:encoder:${port}`,r);assign[r.key]={...p,wired:false,label:label(r,p),via:m[1].name};
-          problems.push(problem('amber',[r.key],`${r.label} goes on the encoder input of ${label(r,p)}, beside "${m[1].name}". The robot reads it through that motor, so the robot knows it as "${m[1].name}", not "${r.name}".`));continue;}}
+          problems.push(problem('amber',[r.key],`${r.label} goes on the encoder input of ${label(r,p)}, beside "${m[1].name}". The robot reads it through that motor, so the robot knows it as "${m[1].name}", not "${r.name}". In Setup → Configure, open that motor port and set It reads to ${r.label}, so the code uses that name.`));continue;}}
       if(!placed){const fam=FAMILIES[r.family];problems.push(portProblem('amber',[r.key],`No ${fam} is free for ${r.label}.${r.family==='motor'?(w.hubs.expansion?' Run a roller on a continuous servo, or free a motor port.':' Add an Expansion Hub with + Add to Chassis in Setup → Mechanisms, or run a roller on a continuous servo.'):r.family==='servo'?(w.hubs.servoHub?' Free a servo port.':' Add a Servo Hub or an Expansion Hub with + Add to Chassis in Setup → Mechanisms.'):w.hubs.expansion?'':' Add an Expansion Hub with + Add to Chassis in Setup → Mechanisms.'}`));continue;}
       take(r,placed,false);
       if(r.fast&&r.family==='encoder'&&!hubSpec(placed.hub).fastEncoders.includes(placed.port))problems.push(problem('amber',[r.key],`${r.label} is on ${assign[r.key].label}: ports 1 and 2 count in software and can miss some of its ${SENSOR_MODELS[r.model]?.cpr||8192} counts a turn. Encoder ports 0 and 3 are taken.`));}
@@ -666,7 +666,7 @@
     return {...n,...(e.hub?{wired:{hub:e.hub,...(e.bus!==undefined?{bus:e.bus}:{port:e.port})}}:{}),...(e.model?{model:e.model,xmlType:MODELS[e.model].xmlType}:{})};});}
   // Rows (from placed(), so a sensor read through a motor's name is known) as RobotConfig.check needs them: every device
   // the robot's configuration must have under its name, sensors included; wired only where the team put it.
-  const needs=rowList=>(rowList||[]).filter(r=>r.need&&r.name&&!r.via&&r.kind!=='motorEncoder').map(r=>({name:r.name,need:r.need,device:r.device,label:r.label,setting:r.setting||(r.role==='sensor'?{sensor:r.id}:undefined),
+  const needs=rowList=>(rowList||[]).filter(r=>r.need&&r.name&&(!r.via||r.role==='pod'&&r.planned)&&r.kind!=='motorEncoder').map(r=>({name:r.name,need:r.need,device:r.device,label:r.label,setting:r.setting||(r.role==='sensor'?{sensor:r.id}:undefined),
     ...(r.hub&&r.wired===true?{wired:{hub:r.hub,...(r.bus!==undefined?{bus:r.bus}:{port:r.port})}}:{}),...(r.model&&r.xmlType?{model:r.model,xmlType:r.xmlType}:{}),...(r.channels?{channels:r.channels}:{}),...(r.fast?{fast:true}:{}),...(r.pwm?{pwm:r.pwm}:{})}));
   // ---- plain words ----------------------------------------------------------------------------------------------------
   const lower=s=>String(s||'').replace(/^[A-Z](?![A-Z])/,c=>c.toLowerCase());

@@ -121,7 +121,7 @@ public class MyAuto implements DeckAutonomous {
   function kitPlaces(preset,robot){const own=preset.robot,sp={...(robot.sensorPlace||{})},odo=C.odometry(robot.odometry),pods={...odo.pods};
     if(!sp.imu?.kind||sp.imu.kind==='controlHub')sp.imu={...own.sensorPlace.imu};sp.pinpoint={...own.sensorPlace.pinpoint};
     for(const [k,at] of Object.entries(own.odometry.pods))pods[k]={...pods[k],...at};
-    return {...robot,...C.hubMounting({hubLogo:own.hubLogo,hubUsb:own.hubUsb}),sensorPlace:sp,odometry:{...odo,pods,pinpoint:{...odo.pinpoint,...own.odometry.pinpoint,xForward:null,yLeft:null}}};}
+    return {...robot,...C.hubMounting({hubLogo:own.hubLogo,hubUsb:own.hubUsb}),sensorPlace:sp,odometry:{...odo,pods,podCounts:C.odometryOf(robot).podCounts,pinpoint:{...odo.pinpoint,...own.odometry.pinpoint,xForward:null,yLeft:null}}};}
   // The drive encoders' ticks an inch measured in Calibrate (How far it rolls, when it worked) are the robot's.
   function rollToRobot(robot,calibration){const roll=calibration?.chassis?.roll,t=roll?.ticksPerIn;if(Number.isFinite(t)&&t>0&&t<100000&&roll.ok!==false)return robot.driveTicksPerIn===t?robot:{...robot,driveTicksPerIn:t};if(robot.driveTicksPerIn===undefined)return robot;const {driveTicksPerIn,...rest}=robot;return rest;}
   function sanitize(raw){
@@ -1748,8 +1748,9 @@ public class MyAuto implements DeckAutonomous {
   async function exportRoute(format){
     try{if(format==='onbot'||format==='motionmodule'||format==='timed')await ready();
       const text=exportText(format),name=exportName(format);
+      const left=format==='onbot'?teamCode(L().route,true).omittedActions:'';
       const r=await api.simFile('export-save',{key:L().id,format,text,name,keep:project.export.keep,companion:companion(format),beside:beside(format)});
-      if(r)status('#sim-export-status',((r.keep??project.export.keep)?`Exported ${r.name}. It updates whenever this route changes.`:`Exported ${r.name}.`)+(r.beside?.length?` It comes with ${r.beside.join(', ')}, a TeleOp that tests each device on the robot. Upload both to OnBot Java.`:'')+(r.created?` Created ${r.created} for your action code.`:''));}
+      if(r)status('#sim-export-status',((r.keep??project.export.keep)?`Exported ${r.name}. It updates whenever this route changes.`:`Exported ${r.name}.`)+(r.beside?.length?` It comes with ${r.beside.join(', ')}, a TeleOp that tests each device on the robot. Upload both to OnBot Java.`:'')+(r.created?` Created ${r.created} for your action code.`:'')+(left?` Torque left these actions for you to write: ${left}`:''));}
     catch(e){status('#sim-export-status',e.message);}
   }
   // The robot configuration as a file, for Export → TeleOp → Save to a file: its name once saved, or null when the save was cancelled.
@@ -1848,7 +1849,7 @@ public class MyAuto implements DeckAutonomous {
       if(/^[ABXY]$/.test(key))out.push({button:key.toLowerCase(),text:`${key} · ${label}`});
       else{const pad=/^D-pad ((?:up|down|left|right)(?:\/(?:up|down|left|right))*)$/.exec(key);if(pad)for(const dir of pad[1].split('/'))out.push({button:'dpad_'+dir,text:`${ARROWS[dir]} ${label}`});}}
     return out;}
-  $('#sim-export-teamcode').onclick=async()=>{try{await ready();if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=teamCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r)status('#sim-export-status',`Wrote ${r.count} TeamCode files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}.${r.retired?.length?` Took the empty ${r.retired.join(', ')} out of your RobotActions.java, because Torque runs ${r.retired.length>1?'those actions':'that action'} itself now (the old file is beside it, as RobotActions.java.bak).`:''} Op mode: ${out.opMode.split('.').pop()}. Put your mechanism code in RobotActions.java.`);}catch(e){status('#sim-export-status',e.message);}};
+  $('#sim-export-teamcode').onclick=async()=>{try{await ready();if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=teamCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r)status('#sim-export-status',`Wrote ${r.count} TeamCode files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}.${r.retired?.length?` Took the empty ${r.retired.join(', ')} out of your RobotActions.java, because Torque runs ${r.retired.length>1?'those actions':'that action'} itself now (the old file is beside it, as RobotActions.java.bak).`:''} Op mode: ${out.opMode.split('.').pop()}. Put your mechanism code in RobotActions.java.${out.omittedActions?` Torque left these actions for you to write: ${out.omittedActions}`:''}`);}catch(e){status('#sim-export-status',e.message);}};
   // Pedro Pathing 3: the route, its OpMode and action slots for a TeamCode built from the Pedro Quickstart.
   function pedroCode(route){const l=L(),lay={name:l.name,field:l.field,fieldName:GAMES[l.field],width:l.width,height:l.height,start,zones:l.zones};if(!info)throw Error('Wait for the simulation to load.');
     const calibration=window.DeckAutoCalibration,measuredTuning=window.DeckPedroCalibration?.measured(project.calibration?.chassis,calibration?.dependency(project,'foresight'));
@@ -3022,8 +3023,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // encoder.plugged: whether the motor's encoder cable is plugged in, by the one rule Calibrate uses too (DeckWiring.encoderCable):
   // the draft's own note, else what Setup has. Save writes a note only when the tick was changed, never Setup's guess.
   function portRole(d,h,hubs){if(project.controller!=='ftc')return null;const W=window.DeckWiring,st=W.state(project),hub=cfgHub(h,hubs),port=portOf(d),use=W.portRoles(st,{family:d.family,name:d.name,hub,port});
-    if(d.family!=='motor')return use;const enc=W.encoderRoles(st,{name:d.name,hub,port}),main=st.rows.find(r=>r.key===enc.main);
-    return {...use,encoder:{...enc,plugged:W.encoderCable(st,String(d.name).trim(),typeof d.encoder==='boolean'?{[String(d.name).trim()]:{encoder:d.encoder}}:{})}};}
+    if(d.family!=='motor')return use;const enc=W.encoderRoles(st,{name:d.name,hub,port}),ride=st.rows.find(r=>r.key===enc.now);
+    // A pod Torque only planned here, still under a name of its own, is not picked yet: the code asks for it by that name.
+    return {...use,encoder:{...enc,...(ride?.role==='pod'&&ride.planned&&ride.name!==String(d.name).trim()?{now:''}:{}),plugged:W.encoderCable(st,String(d.name).trim(),typeof d.encoder==='boolean'?{[String(d.name).trim()]:{encoder:d.encoder}}:{})}};}
   // A name no other Setup device has, nor any device of the configuration on screen (taken) or of the robot's as last read, from
   // its label ("Intake motor" is intakeMotor), for one whose name another now takes. Names are compared as the robot does, any case.
   function freshName(row,st,taken=[]){const used=new Set([...st.rows.map(r=>r.name),...taken,...(project.calibration?.hub?.readout||[]).map(d=>d.name)].map(n=>String(n||'').trim().toLowerCase()));

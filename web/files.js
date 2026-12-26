@@ -347,11 +347,13 @@
     catch (e) { if (e.name !== 'NotFoundError') throw e; return null; }
   }
   const create = {create:true};
-  function mayReplace(changed) {
+  function ask(question) {
     // The box would hold the page's timers, and a running calibration stops the motors without them.
     if (window.deckRun?.()) throw Error('Cancel the calibration, then export again. Torque has to ask before it replaces changed files.');
-    return window.confirm(`Replace ${changed.join(' and ')} in this folder? If someone on your team changed ${changed.length > 1 ? 'them' : 'it'}, that work is lost.`);
+    return window.confirm(question);
   }
+  const mayReplace = changed =>
+    ask(`Replace ${changed.join(' and ')} in this folder? If someone on your team changed ${changed.length > 1 ? 'them' : 'it'}, that work is lost.`);
   async function teamCode({files, keep = [], retire = {}}) {
     const entries = Object.entries(files || {});
     if (!entries.length || entries.length > 12 ||
@@ -365,6 +367,7 @@
     const folder = await chooseFolder();
     if (!folder) return null;
     const kept = [], retired = [], preserve = new Set(keep), before = await get('teamcode').catch(() => null) || {}, changed = [];
+    let other = '';
     // As in exportFiles: a folder picker never asks, so ask before a file the team changed is replaced.
     for (const [path, text] of entries) if (!preserve.has(path)) {
       const segments = path.split('/'), name = segments.pop();
@@ -374,9 +377,11 @@
       const there = await existing(dir, name);
       if (!there) continue;
       const file = await there.getFile();
+      if (name === 'RouteActions.java') other = window.DeckSimFtc.otherRoute(await file.text(), text);
       if (file.size && await file.text() !== text && await fingerprint(await file.arrayBuffer()) !== before[path]) changed.push(name);
     }
     if (changed.length && !mayReplace(changed)) return null;
+    if (other && !ask(other)) return null;
     for (const [path, text] of entries) {
       const segments = path.split('/'), name = segments.pop();
       let dir = folder;

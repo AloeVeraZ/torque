@@ -51,3 +51,17 @@ test('the spin in place follows the heading the way Electronics’ left turn say
   assert.equal(S.headingOf(p({electronics:{left:[{name:'imu',kind:'hub',axis:'Z',sign:-1}]}}),C).sign,-1);
   assert.equal(S.headingOf(p({electronics:{left:[{name:'imu',kind:'hub',axis:'Y',sign:-1}]}}),C).sign,1,'the live yaw does not follow a turn about Y');
   assert.equal(S.headingOf({...p({electronics:{left:[{name:'pinpoint',kind:'pinpoint',axis:'heading',sign:-1}]}}),sensors:{localization:'fused'}},C).sign,-1);});
+
+test('a push reads a pod on a reversed drive motor as the robot’s code does, and Use keeps which count its direction is for',()=>{
+  // Its page part is only there in a browser, where no module is defined.
+  new Function('module',require('node:fs').readFileSync(require.resolve('../ui/sim-sensor-cal.js'),'utf8'))(undefined);globalThis.DeckSimConfig=C;globalThis.DeckWiring=require('../ui/sim-wiring.js');globalThis.DeckSimFtc=require('../ui/sim-ftc.js');
+  const push=(odometry,ticks)=>{const project={controller:'ftc',setupId:'q',sensors:{localization:'odometry'},calibration:{},robot:C.robot({drivetrain:'mecanum',odometry,devices:{par:{name:'front_left'},perp:{name:'front_right'}}},'ftc')};
+    let click,at=0;const box={dataset:{},querySelector:()=>null,addEventListener:(_,fn)=>click=fn},press=data=>click({target:{closest:()=>({dataset:data,hasAttribute:n=>n==='data-sense-done'&&!!data.done})}});
+    const pane=globalThis.DeckSensorCal.create({box,debug:{running:()=>true,values:()=>({'m:front_left:pos':at,'m:front_right:pos':0,'i:imu:yaw':0}),listen:()=>()=>{}},project:()=>project,save(){},odometry:()=>C.odometryOf(project.robot),podTicks:2000/(Math.PI*32/25.4),podTypes:{}});
+    press({senseGo:'forward'});at=ticks;press({done:1});press({senseUse:'forward'});return C.robot(project.robot,'ftc').odometry;};
+  const ticks=Math.round(48*2000/(Math.PI*32/25.4));
+  assert.deepEqual(push(undefined,ticks)?.pods?.par?.reversed,undefined);
+  const fresh=push(undefined,-ticks);assert.equal(fresh.pods.par.reversed,true);assert.equal(fresh.podCounts,'encoder');
+  // Saved before: the code reads the pod turned round by the front left motor, so its Counts backwards still makes it right.
+  const old=push({pods:{par:{reversed:true}}},ticks);assert.equal(old.pods.par.reversed,true);assert.equal(old.podCounts,undefined);
+});
