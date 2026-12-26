@@ -12,17 +12,16 @@
   //   Send to robot the TeleOp, sent whenever it changes while a robot is connected.
   //   Calibration   everything Calibrate measured (chassis, mechanisms, cameras) as one class that builds in OnBot Java.
   // That list is Export → TeleOp → Controls and sending. Its files are in filesBox (Export → TeleOp → Save to a file), when
-  // there is one: the TeleOp and the calibration class saved or copied, and the robot configuration (o.config).
-  //   o: {box, filesBox, config: {can() -> bool, save() -> Promise<file name|null>}, T (DeckChassisTeleop), art (DeckControllerArt), chassis() -> teleopOf's input or null, map(), setMap(k, v),
+  // there is one: the TeleOp and the calibration class saved or copied, and the robot configuration (o.config). codeBox shows the TeleOp beside them.
+  //   o: {box, filesBox, codeBox, config: {can() -> bool, save() -> Promise<file name|null>}, T (DeckChassisTeleop), art (DeckControllerArt), chassis() -> teleopOf's input or null, map(), setMap(k, v),
   //       swerve(), mechs() -> [{id, label, device, kind, type, template, states, reversed, posA, posB}],
   //       store: {get() -> {pad, mechs}, set(v)}, sent: {get() -> text, set(text)} (what was last sent, kept apart),
   //       send(t,target) -> Promise, connected() -> connection key or null, busy() -> why it cannot be sent now or '', visible(),
   //       onInput(fn) (the app's controller state as it changes), inputNow() -> Promise<state>, openController(),
   //       saveFile(name, text) -> Promise<path|null>, copy(text), values() -> {java, json, jsonName} or null,
   //       sendValues(java,target) -> Promise<text>, toSetup(), taken(name) -> '' or which route has that name}
-  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const sig=t=>{let h=5381;for(let i=0;i<t.length;i++)h=(h*33^t.charCodeAt(i))>>>0;return h.toString(36)+':'+t.length;};
-  const KIND={motor:'Motor',crservo:'Continuous servo',servo:'Servo'},BADGE={motor:'MOT',crservo:'CRS',servo:'SRV'};
+  const KIND={motor:'Motor',crservo:'Continuous servo',servo:'Servo'},GLYPH={motor:'arrows-clockwise',crservo:'arrows-clockwise',servo:'sliders-horizontal'};
   // The standard gamepad's buttons, by their FTC names, in the Gamepad API's order.
   const ORDER=['a','b','x','y','left_bumper','right_bumper','left_trigger','right_trigger','back','start','left_stick_button','right_stick_button','dpad_up','dpad_down','dpad_left','dpad_right'];
   const clamp1=v=>Number.isFinite(+v)?Math.max(-1,Math.min(1,+v)):0;
@@ -75,20 +74,19 @@
     diffSwerve:'Each module turns the shortest way to face where the stick points: its two motors run the same way to turn it and against each other to roll its wheel. If that is more than a quarter turn away, the module stays put and its wheel rolls backwards instead.',
     mecanum:'Push the drive stick forward or back to drive, left or right to strafe, or anywhere between to go diagonally. The robot can turn at the same time.',xdrive:'Its four wheels sit at 45°, so like a mecanum it can drive in any direction while it turns.',
     kiwi:'Its three omni wheels sit across its corners. Together they can push it in any direction and turn it.',tank:'Forward and back drive both sides. To turn, one side runs against the other. It cannot drive sideways.'};
-  function create(o){const box=o.box,T=o.T,dom=typeof box.querySelectorAll==='function'&&typeof requestAnimationFrame==='function';
-    let sending=false,said='',savedNote='',valuesNote='',noteFor=null,valuesSaved='',configNote='',valuesSending=false,timer=null,drawn='',filesDrawn='',info=null,raf=0,lastT=0,binding=null,sim={key:'',angles:[],targets:[]},live=null,view='drive',shown='',mechSt={id:'',st:{}};
+  function create(o){const {h,show,Icon,Html,Select,Check,Num,off}=globalThis.DeckKit,{Code}=globalThis.DeckExportView,box=o.box,T=o.T,dom=typeof box.querySelectorAll==='function'&&typeof requestAnimationFrame==='function';
+    let sending=false,said='',savedNote='',valuesNote='',noteFor=null,valuesSaved='',configNote='',valuesSending=false,timer=null,info=null,raf=0,lastT=0,binding=null,sim={key:'',angles:[],targets:[]},live=null,view='drive',mechSt={id:'',st:{}};
     // A setup can come from a file. Only a click for this connection may enable automatic uploads.
     let autoTarget=null;
     const automatic=()=>!!autoTarget&&autoTarget===o.connected();
     const lastSent=()=>{try{const last=JSON.parse(o.sent.get()||'null');return last?.target===o.connected()?last||{}:{};}catch{return {};}};
-    const disabled=why=>why?` disabled data-disabled-reason="${esc(why)}"`:'';
     const fileReason=b=>b.tele.error||(!b.tele.source?'Wait for Torque to generate the TeleOp.':'');
-    const filesButton='<button type="button" class="primary" data-rt="files">Save to a file</button>';
+    const filesButton=()=>h('button',{type:'button',className:'primary','data-rt':'files'},'Save to a file');
     const connectionReason=()=>o.web?'Save the code to a file for upload.':!o.connected()?'Connect the Control Hub by USB or Wi-Fi first.':'';
     const busy=()=>sending||valuesSending?'Wait for the current upload to finish.':connectionReason()||o.busy();
     const sendReason=b=>fileReason(b)||busy();
     // Why a send is off, in the full-size block above its card (never inside it: one level of boxes): not an error already said in red, nor no robot (Export's own line says that).
-    const wait=why=>why?`<div class="notice warn cal-wait"><p>${esc(why)}</p></div>`:'';
+    const wait=why=>why?h('div',{className:'notice warn cal-wait'},h('p',null,why)):null;
     const robotWhy=()=>o.web||!o.connected()?'':o.busy()||'';
     // What is kept has a controller for the mechanisms only once the team picked one.
     const keep=fn=>{const raw=o.store.get(),s=clean(raw,T);if(raw?.pad!=='gamepad1'&&raw?.pad!=='gamepad2')delete s.pad;fn(s);o.store.set(s);};
@@ -104,68 +102,86 @@
     const ASK={drive:'Move the stick that should drive it…',turn:'Move the stick, or squeeze a trigger or press a bumper, that should turn it…',spin:'Press a bumper, squeeze a trigger or press D-pad left or right…',lock:'Press the button that should lock the wheels…',slow:'Press the button that should slow it…',reset:'Press the button that should set the heading to 0…'};
     function render(){if(!automatic())autoTarget=null;
       // What a send said is about the robot it was for: it stays when that one is unplugged, and goes when another is connected.
-      if(o.connected()&&o.connected()!==noteFor)said=valuesNote='';const b=build(o),m=b.map,bind=key=>`<button type="button" class="secondary rt-bind" data-rt-bind="${esc(key)}" aria-pressed="${binding?.key===key}" title="Set it by using that control on the controller">${binding?.key===key?'Cancel':'Bind'}</button>`;
+      if(o.connected()&&o.connected()!==noteFor)said=valuesNote='';const b=build(o),m=b.map;
+      const button=(rt,className,text,why)=>h('button',{type:'button',className,'data-rt':rt,...off(why)},text),hint=text=>h('p',{className:'hint'},text),bad=text=>h('p',{className:'cal-sense-note bad'},text);
+      const bind=key=>h('button',{type:'button',className:'secondary rt-bind','data-rt-bind':key,'aria-pressed':binding?.key===key,title:'Set it by using that control on the controller'},binding?.key===key?'Cancel':'Bind');
       if(view.startsWith('mech:')&&!b.list.some(x=>'mech:'+x.id===view))view='drive';
-      const pick=(k,label,canBind=true)=>`<div class="cal-field rt-row"><label for="rt-map-${k}">${label}</label><div class="rt-pick"><select id="rt-map-${k}" data-rt-map="${k}">${Object.entries(T.MAP[k]).map(([v,t])=>`<option value="${v}"${m[k]===v?' selected':''}>${esc(t)}</option>`).join('')}</select>${canBind?bind('map:'+k):''}</div></div>`;
+      const pick=(k,label,canBind=true)=>h('div',{key:k,className:'cal-field rt-row'},h('label',{htmlFor:'rt-map-'+k},label),h('div',{className:'rt-pick'},
+        h(Select,{id:'rt-map-'+k,'data-rt-map':k,value:m[k],options:Object.entries(T.MAP[k])}),canBind?bind('map:'+k):null));
       const onPad1=b.state.pad==='gamepad1',chassisHas=onPad1?T.chassisParts(m,b.swerve):[],owner=new Map();
       for(const x of b.list)if(x.mode!=='off')for(const k of ['a','b','c'])for(const part of T.partsOf(x[k]))owner.set(part,x);
-      const padSvg=o.art?.render?o.art.render().replace(/id="/g,'id="rt-'):'',padBox=`<div class="rt-pad"><div class="rt-pad-art">${padSvg}</div><p class="hint" data-rt-padname></p><div class="button-row"><button type="button" class="secondary" data-rt="controller">Set up the controller…</button></div></div>`;
-      const bindNote=`<p class="cal-note rt-binding" data-rt-binding role="status"${binding?'':' hidden'}>${esc(binding?.ask||'')}</p>`;
-      const clashNote=b.clashes.length?`<p class="cal-sense-note bad">${b.clashes.map(c=>`${esc(c.name)} does two things (${esc(c.uses.join(', '))})`).join('; ')}. Pick another control for one of them.</p>`:'';
+      const padSvg=o.art?.render?o.art.render().replace(/id="/g,'id="rt-'):'',padBox=h('div',{className:'rt-pad'},h(Html,{className:'rt-pad-art',html:padSvg}),h('p',{className:'hint','data-rt-padname':''}),
+        h('div',{className:'button-row'},button('controller','secondary','Set up the controller…')));
+      const bindNote=h('p',{className:'cal-note rt-binding','data-rt-binding':'',role:'status',hidden:!binding},binding?.ask||'');
+      const clashNote=b.clashes.length?bad(`${b.clashes.map(c=>`${c.name} does two things (${c.uses.join(', ')})`).join('; ')}. Pick another control for one of them.`):null;
+      const rules=o.competition?.()||'',competition=rules?h(Html,{className:'export-rules',html:rules}):null;
       // ---- the list ----
-      const tile=(key,badge,title,sub,more='')=>`<button type="button" class="sim-tile cal-elec-tile" data-rt-view="${esc(key)}" aria-pressed="${view===key}"${more}><span class="cal-elec-badge" aria-hidden="true">${badge}</span><span class="sim-tile-text"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button>`;
+      const tile=(key,glyph,title,sub,more)=>h('button',{key,type:'button',className:'sim-tile cal-elec-tile','data-rt-view':key,'aria-pressed':view===key,...more},
+        h('span',{className:'cal-elec-badge','aria-hidden':'true'},h(Icon,{name:glyph})),h('span',{className:'sim-tile-text'},h('b',null,title),h('small',null,sub)));
+      const group=(name,...tiles)=>[h('h3',{key:name},name),h('div',{key:name+' list',className:'sim-garage-rail'},tiles)];
       const diffKind=b.chassis?.kind==='swerve'&&(b.chassis.pods||[]).some(p=>p.second),kindName=b.chassis?diffKind?'Differential swerve':{swerve:'Swerve',mecanum:'Mecanum',xdrive:'X-drive',kiwi:'Kiwi',tank:'Tank'}[b.chassis.kind]||'Chassis':'Chassis';
-      const rail=`<div class="cal-elec-listhead"><b>TeleOp</b></div><h3>Drive</h3><div class="sim-garage-rail">${tile('drive','DRV','Driving',`${kindName} · ${T.MAP.drive[m.drive].toLowerCase()} drives`)}</div>
-        <h3>Mechanisms</h3><div class="sim-garage-rail">${b.list.length?b.list.map(x=>tile('mech:'+x.id,BADGE[x.kind]||'MEC',x.label,says(T,x),` data-rt-tile data-a="${esc(x.mode==='off'?'':x.a)}" data-b="${esc(x.mode==='off'?'':x.b)}" data-c="${esc(x.mode==='off'?'':x.c)}"`)).join(''):(globalThis.DeckMechanismTypes?.CHASSIS_ONLY?tile('nomech','+','None','Chassis only for now'):tile('nomech','+','None in Setup yet','Add them in Setup → Mechanisms'))}</div>
-        <h3>Robot</h3><div class="sim-garage-rail">${o.web?tile('send','JAVA','TeleOp code',b.tele.opMode||T.FULL_OP_MODE):tile('send','SEND','Send to robot',sentShort(b))}${tile('code','JAVA','Calibration code','TorqueCalibration.java')}</div>`;
+      const onlyChassis=globalThis.DeckMechanismTypes?.CHASSIS_ONLY,used=(x,k)=>x.mode==='off'?'':x[k];
+      const rail=[group('Drive',tile('drive','game-controller','Driving',`${kindName} · ${T.MAP.drive[m.drive].toLowerCase()} drives`)),
+        group('Mechanisms',...(b.list.length?b.list.map(x=>tile('mech:'+x.id,GLYPH[x.kind]||'cube',x.label,says(T,x),{'data-rt-tile':'','data-a':used(x,'a'),'data-b':used(x,'b'),'data-c':used(x,'c')})):[onlyChassis?tile('nomech','plus','None','Chassis only for now'):tile('nomech','plus','None in Setup yet','Add them in Setup → Mechanisms')])),
+        group('Robot',o.web?tile('send','file-text','TeleOp code',b.tele.opMode||T.FULL_OP_MODE):tile('send','upload-simple','Send to robot',sentShort(b)),tile('code','file-text','Calibration code','TorqueCalibration.java'))];
       // ---- the pane: one thing at a time ----
-      let pane='';const src=b.tele.source||'',kind=b.chassis?.kind;
-      if(view==='drive')pane=`<section class="cal-card rt-card"><h2>Driving</h2><p class="hint">Move the sticks and the picture shows what the TeleOp will make the robot do. ${esc(HOW[diffKind?'diffSwerve':kind]||'')}</p>
-        <div class="rt-live">${padBox}<div class="rt-chassis">${chassisArt(b.chassis)}<p class="hint rt-readout" data-rt-readout></p>${m.field==='yes'&&kind!=='tank'?'<p class="hint">The picture shows the robot facing away from you. On the field, forward stays away from the driver whichever way the robot faces.</p>':''}</div></div>${bindNote}
-        <h3 class="cal-group-title">What the controller does</h3><div class="cal-fields rt-jobs">${pick('drive','Drive with')}${pick('turn','Turn with')}${pick('spin','Spin on the spot')}${b.swerve?pick('lock','Lock the wheels'):''}${pick('slow','Slow button')}${pick('reset','Set heading to 0')}${kind==='tank'?'':pick('field','Forward means',false)}</div>
-        ${b.tele.error?`<p class="cal-sense-note bad">${esc(b.tele.error)}</p>`:''}${clashNote}</section>`;
-      else if(view==='nomech')pane=`<section class="cal-card rt-card"><h2>Mechanisms</h2><p class="hint">This robot has no mechanisms yet, so the TeleOp only drives the chassis. ${globalThis.DeckMechanismTypes?.CHASSIS_ONLY?'Torque sets up the chassis only for now. Once mechanisms can be added in Setup → Mechanisms (an intake, a claw, a lift…), each one shows up here,':'Add them in Setup → Mechanisms (an intake, a claw, a lift…) and each one shows up here,'} on the buttons, triggers or stick that kind of mechanism usually uses.</p><div class="button-row"><button type="button" class="secondary" data-rt="setup">Open Setup → Mechanisms</button></div></section>`;
+      let pane=null;const src=b.tele.source||'',kind=b.chassis?.kind,card=(...inside)=>h('section',{className:'cal-card rt-card'},...inside),picture=(...inside)=>h('div',{className:'rt-live'},padBox,...inside);
+      if(view==='drive')pane=card(h('h2',null,'Driving'),hint(`Move the sticks and the picture shows what the TeleOp will make the robot do. ${HOW[diffKind?'diffSwerve':kind]||''}`),
+        picture(h('div',{className:'rt-chassis'},h(Html,{className:'rt-chassis-host',html:chassisArt(b.chassis)}),h('p',{className:'hint rt-readout','data-rt-readout':''}),
+          m.field==='yes'&&kind!=='tank'?hint('The picture shows the robot facing away from you. On the field, forward stays away from the driver whichever way the robot faces.'):null)),bindNote,
+        h('h3',{className:'cal-group-title'},'What the controller does'),
+        h('div',{className:'cal-fields rt-jobs'},pick('drive','Drive with'),pick('turn','Turn with'),pick('spin','Spin on the spot'),b.swerve?pick('lock','Lock the wheels'):null,pick('slow','Slow button'),pick('reset','Set heading to 0'),kind==='tank'?null:pick('field','Forward means',false)),
+        b.tele.error?bad(b.tele.error):null,clashNote);
+      else if(view==='nomech')pane=card(h('h2',null,'Mechanisms'),hint(`This robot has no mechanisms yet, so the TeleOp only drives the chassis. ${onlyChassis?'Torque sets up the chassis only for now. Once mechanisms can be added in Setup → Mechanisms (an intake, a claw, a lift…), each one shows up here,':'Add them in Setup → Mechanisms (an intake, a claw, a lift…) and each one shows up here,'} on the buttons, triggers or stick that kind of mechanism usually uses.`),
+        h('div',{className:'button-row'},button('setup','secondary','Open Setup → Mechanisms')));
       else if(view.startsWith('mech:')){const x=b.list.find(q=>'mech:'+q.id===view),modes=T.modesFor(x.kind),uses=T.usesOf(x.mode,x.states),servo=x.kind==='servo',analog=x.mode==='axis'||x.mode==='follow',unset=servo&&x.mode!=='off'&&x.posA===x.posB;
         const taken=c=>{if(T.partsOf(c).some(p=>chassisHas.includes(p)))return 'chassis';const other=T.partsOf(c).map(p=>owner.get(p)).find(q=>q&&q.id!==x.id);return other||null;};
-        const ctl=(k,label,from)=>`<div class="cal-field rt-row"><label for="rt-${k}">${esc(label)}</label><div class="rt-pick"><select id="rt-${k}" data-rt-btn="${esc(x.id)}" data-k="${k}">${k!=='a'&&!(k==='b'&&['updown','positions'].includes(x.mode))?`<option value="none"${x[k]==='none'?' selected':''}>No button</option>`:''}${Object.entries(from).filter(([v])=>taken(v)!=='chassis').map(([v,t])=>{const other=taken(v);return `<option value="${v}"${x[k]===v?' selected':''}>${esc(t)}${other&&x[k]!==v?` (${esc(other.label)} uses it)`:''}</option>`;}).join('')}</select>${bind(`mech:${x.id}:${k}`)}</div></div>`;
-        const num=(k,label,min,max,step)=>`<div class="cal-field"><label for="rt-${k}">${esc(label)}</label><input id="rt-${k}" type="number" min="${min}" max="${max}" step="${step}" value="${x[k]}" data-rt-num="${esc(x.id)}" data-k="${k}"></div>`;
+        const ctl=(k,label,from)=>h('div',{key:k,className:'cal-field rt-row'},h('label',{htmlFor:'rt-'+k},label),h('div',{className:'rt-pick'},h(Select,{id:'rt-'+k,'data-rt-btn':x.id,'data-k':k,value:x[k],
+          options:[...(k!=='a'&&!(k==='b'&&['updown','positions'].includes(x.mode))?[['none','No button']]:[]),...Object.entries(from).filter(([v])=>taken(v)!=='chassis').map(([v,t])=>{const other=taken(v);return [v,t+(other&&x[k]!==v?` (${other.label} uses it)`:'')];})]}),bind(`mech:${x.id}:${k}`)));
+        const num=(k,label,min,max,step)=>h('div',{key:k,className:'cal-field'},h('label',{htmlFor:'rt-'+k},label),h(Num,{id:'rt-'+k,min,max,step,value:x[k],'data-rt-num':x.id,'data-k':k}));
         const st=(x.states||[]).map(t=>t?t[0].toUpperCase()+t.slice(1):t),three=x.mode==='positions'&&uses[2]!==null,posName=i=>st[i]?`${st[i]} (0 to 1)`:['First position (0 to 1)','Second position (0 to 1)','Third position (0 to 1)'][i];
-        const fields=x.mode==='off'?'':analog?`${ctl('a','Follows',T.AXES)}${servo?num('posA',x.mode==='follow'?'At rest (0 to 1)':posName(0),0,1,.01)+num('posB',x.mode==='follow'?'All the way (0 to 1)':posName(1),0,1,.01):num('power','Power at full (0 to 1)',.05,1,.05)}`
-          :`${ctl('a',uses[0],T.BUTTONS)}${uses[1]!==null?ctl('b',uses[1],T.BUTTONS):''}${three?ctl('c',uses[2],T.BUTTONS):''}${servo?num('posA',x.mode==='momentary'?'When let go (0 to 1)':posName(0),0,1,.01)+num('posB',x.mode==='momentary'?'While held (0 to 1)':posName(1),0,1,.01)+(three?num('posC',posName(2),0,1,.01):''):num('power','Power (0 to 1)',.05,1,.05)}`;
-        const meter=x.mode==='off'?'':servo?`<div class="rt-meter rt-meter-servo" data-rt-meter><div class="rt-track"><i data-rt-dot></i></div><p class="hint" data-rt-meter-say>Not moved yet</p></div>`:`<div class="rt-meter" data-rt-meter><div class="rt-track rt-track-mid"><i data-rt-bar></i></div><p class="hint" data-rt-meter-say>Stopped</p></div>`;
-        pane=`<section class="cal-card rt-card"><h2>${esc(x.label)}</h2><p class="hint">${x.device?`In the robot configuration, this is the ${esc(String(KIND[x.kind]||x.kind).toLowerCase())} “${esc(x.device)}”. `:''}Use its control on the controller, and the meter shows what the TeleOp tells it to do.</p>
-          <div class="rt-live">${padBox}<div class="rt-chassis rt-mech-live"><h3 class="cal-group-title">Right now</h3>${meter||'<p class="hint">It is not in this TeleOp.</p>'}${onPad1?'':'<p class="hint">Its controls are on Controller 2. Until a second controller is connected, Controller 1 stands in for it on this page.</p>'}</div></div>${bindNote}
-          <div class="cal-fields"><div class="cal-field"><label for="rt-mode">What it does</label><select id="rt-mode" data-rt-mode="${esc(x.id)}">${modes.map(v=>`<option value="${v}"${x.mode===v?' selected':''}>${esc(T.MODES[v])}</option>`).join('')}</select></div>${fields}
-          <div class="cal-field"><label for="rt-pad">Controller for all mechanisms</label><select id="rt-pad" data-rt-pad><option value="gamepad1"${onPad1?' selected':''}>Controller 1, the same one that drives</option><option value="gamepad2"${onPad1?'':' selected'}>Controller 2, for a second driver</option></select></div></div>
-          ${x.full?'<p class="cal-sense-note bad">There is no control left for it on this controller. Free one up on another mechanism, or put the mechanisms on Controller 2.</p>':!x.device?'<p class="cal-sense-note bad">It is not on a port in the robot configuration yet. In Setup → Configure, pick it under Robot uses it as on the port it is plugged into.</p>':unset?'<p class="cal-note">Its positions are the same, so it will not move. Type where it should go, from 0 to 1, starting near the middle and working outwards.</p>':''}${clashNote}</section>`;}
-      else if(view==='send')pane=`${o.web||sending||b.tele.error?'':wait(!b.tele.source?'Wait for Torque to generate the TeleOp.':valuesSending?'Wait for the current upload to finish.':robotWhy())}<section class="cal-card rt-card">${o.web?'<h2>TeleOp code</h2><p class="hint">Choose the name drivers will see, then save the code for upload.</p>':'<h2>Send to robot</h2><p class="hint">Torque writes this TeleOp from your Setup and what Calibrate measured, and puts it on the robot. Pick it in Drive under the name you give it.</p>'}
-        ${b.tele.error?`<p class="cal-sense-note bad">${esc(b.tele.error)}</p>`:''}${clashNote}${o.competition?.()||''}
-        <div class="button-row rt-send">${o.web?filesButton:`<button type="button" class="primary" data-rt="send"${disabled(sendReason(b))}${sending?' aria-busy="true"':''}>${sending?'Sending…':'Send to robot'}</button><label class="rt-auto"><input type="checkbox" data-rt-auto${disabled(connectionReason())}${automatic()?' checked':''}> Send changes automatically until disconnected</label>`}</div>
-        <p class="hint at-named">Shows in Drive as “${esc(b.tele.opMode||b.state.name||T.FULL_OP_MODE)}”. <button type="button" class="text-button" data-rt="rename"${disabled(fileReason(b))}>Rename…</button></p>
-        <p class="hint" role="status" data-rt-status>${esc(status(b))}</p></section>
-        <dialog class="at-name" aria-labelledby="rt-name-title"><form method="dialog"><h2 id="rt-name-title">Name the TeleOp</h2><p class="hint">This is the name Drive shows in its TeleOp list.</p><div class="cal-field"><label for="rt-name-input">Name</label><input id="rt-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div><div class="button-row"><button type="submit" value="go" class="primary" data-rt-go>Send to robot</button><button type="submit" value="no" formnovalidate class="secondary">Cancel</button></div></form></dialog>`;
-      else{const values=o.values?.()||null;pane=`${values&&!o.web&&!valuesSending?wait(sending?'Wait for the current upload to finish.':robotWhy()):''}<section class="cal-card rt-card"><h2>Calibration code</h2><p class="hint">TorqueCalibration is one Java class with everything Calibrate measured on this robot: the chassis, the mechanisms and the cameras. Use it in your team’s own code. ${o.web?'It builds in OnBot Java.':'It builds in OnBot Java as it is, so you can put it on the robot from here. An op mode with no package line can read that copy. An op mode with a package line reads the copy that Export → Autonomous → Send to robot puts beside the route, so send that again after you calibrate.'} To save it as Java or as JSON, open Save to a file.</p>${o.competition?.()||''}
-        ${values?`<div class="button-row">${o.web?filesButton:`<button type="button" class="primary" data-rt="values-send"${disabled(busy())}${valuesSending?' aria-busy="true"':''}>${valuesSending?'Sending…':'Put it on the robot (OnBot Java)'}</button>`}</div><p class="hint" role="status" data-rt-values>${esc(valuesNote)}</p><details class="usb-facts" open><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-rt-values-code>${esc(values.java)}</pre></details>`:'<p class="hint">Nothing is measured yet. Measure the robot in Calibrate → Mechanisms and Calibrate → Camera first.</p>'}</section>`;}
-      const html=`<div class="cal-elec2 rt2"><aside class="sim-garage cal-elec-list" aria-label="TeleOp controls and code">${rail}</aside><div class="rt-pane">${pane}</div></div>`;
-      // The same page again changes nothing: an open list or a field being typed in is left alone.
-      if(html!==drawn&&!box.querySelector?.('dialog[open]')){const same=shown===view,at=dom&&same?[box.querySelector('.rt-pane')?.scrollTop||0,box.querySelector('.cal-elec-list')?.scrollTop||0]:null,focus=dom&&same?document.activeElement?.id:'';
-        drawn=html;shown=view;box.innerHTML=html;live=null;
-        // Where the page was scrolled to, and the field in use, stay as they were through a redraw.
-        if(at){const pn=box.querySelector('.rt-pane'),ls=box.querySelector('.cal-elec-list');if(pn)pn.scrollTop=at[0];if(ls)ls.scrollTop=at[1];if(focus&&/^rt-/.test(focus))box.querySelector('#'+focus)?.focus?.();}}
+        const fields=x.mode==='off'?null:analog?[ctl('a','Follows',T.AXES),...(servo?[num('posA',x.mode==='follow'?'At rest (0 to 1)':posName(0),0,1,.01),num('posB',x.mode==='follow'?'All the way (0 to 1)':posName(1),0,1,.01)]:[num('power','Power at full (0 to 1)',.05,1,.05)])]
+          :[ctl('a',uses[0],T.BUTTONS),uses[1]!==null?ctl('b',uses[1],T.BUTTONS):null,three?ctl('c',uses[2],T.BUTTONS):null,
+            ...(servo?[num('posA',x.mode==='momentary'?'When let go (0 to 1)':posName(0),0,1,.01),num('posB',x.mode==='momentary'?'While held (0 to 1)':posName(1),0,1,.01),three?num('posC',posName(2),0,1,.01):null]:[num('power','Power (0 to 1)',.05,1,.05)])];
+        // The live loop moves the mark and writes the words under it.
+        const meter=x.mode==='off'?hint('It is not in this TeleOp.'):h('div',{className:'rt-meter'+(servo?' rt-meter-servo':''),'data-rt-meter':''},h('div',{className:'rt-track'+(servo?'':' rt-track-mid')},h('i',{[servo?'data-rt-dot':'data-rt-bar']:''})),h('p',{className:'hint','data-rt-meter-say':''},servo?'Not moved yet':'Stopped'));
+        pane=card(h('h2',null,x.label),hint(`${x.device?`In the robot configuration, this is the ${String(KIND[x.kind]||x.kind).toLowerCase()} “${x.device}”. `:''}Use its control on the controller, and the meter shows what the TeleOp tells it to do.`),
+          picture(h('div',{className:'rt-chassis rt-mech-live'},h('h3',{className:'cal-group-title'},'Right now'),h('div',{key:x.mode+x.kind},meter),onPad1?null:hint('Its controls are on Controller 2. Until a second controller is connected, Controller 1 stands in for it on this page.'))),bindNote,
+          h('div',{className:'cal-fields'},h('div',{className:'cal-field'},h('label',{htmlFor:'rt-mode'},'What it does'),h(Select,{id:'rt-mode','data-rt-mode':x.id,value:x.mode,options:modes.map(v=>[v,T.MODES[v]])})),fields,
+            h('div',{className:'cal-field'},h('label',{htmlFor:'rt-pad'},'Controller for all mechanisms'),h(Select,{id:'rt-pad','data-rt-pad':'',value:onPad1?'gamepad1':'gamepad2',options:[['gamepad1','Controller 1, the same one that drives'],['gamepad2','Controller 2, for a second driver']]}))),
+          x.full?bad('There is no control left for it on this controller. Free one up on another mechanism, or put the mechanisms on Controller 2.'):!x.device?bad('It is not on a port in the robot configuration yet. In Setup → Configure, pick it under Robot uses it as on the port it is plugged into.'):unset?h('p',{className:'cal-note'},'Its positions are the same, so it will not move. Type where it should go, from 0 to 1, starting near the middle and working outwards.'):null,clashNote);}
+      else if(view==='send')pane=[o.web||sending||b.tele.error?null:wait(!b.tele.source?'Wait for Torque to generate the TeleOp.':valuesSending?'Wait for the current upload to finish.':robotWhy()),
+        card(h('h2',null,o.web?'TeleOp code':'Send to robot'),hint(o.web?'Choose the name drivers will see, then save the code for upload.':'Torque writes this TeleOp from your Setup and what Calibrate measured, and puts it on the robot. Pick it in Drive under the name you give it.'),
+          b.tele.error?bad(b.tele.error):null,clashNote,
+          h('div',{className:'button-row rt-send'},o.web?filesButton():[h('button',{key:'send',type:'button',className:'primary','data-rt':'send',...off(sendReason(b)),'aria-busy':sending||undefined},sending?'Sending…':'Send to robot'),
+            h('label',{key:'auto',className:'rt-auto'},h(Check,{'data-rt-auto':'',...off(connectionReason()),checked:automatic()}),' Send changes automatically until disconnected')]),
+          h('p',{className:'hint at-named'},`Shows in Drive as “${b.tele.opMode||b.state.name||T.FULL_OP_MODE}”. `,button('rename','text-button','Rename…',fileReason(b))),
+          h('p',{className:'hint',role:'status','data-rt-status':''},status(b)),competition),
+        h('dialog',{className:'at-name','aria-labelledby':'rt-name-title'},h('form',{method:'dialog'},h('h2',{id:'rt-name-title'},'Name the TeleOp'),hint('This is the name Drive shows in its TeleOp list.'),
+          h('div',{className:'cal-field'},h('label',{htmlFor:'rt-name-input'},'Name'),h('input',{id:'rt-name-input',type:'text',maxLength:60,autoComplete:'off',spellCheck:false})),
+          h('div',{className:'button-row'},h('button',{type:'submit',value:'go',className:'primary','data-rt-go':''},'Send to robot'),h('button',{type:'submit',value:'no',formNoValidate:true,className:'secondary'},'Cancel'))))];
+      else{const values=o.values?.()||null;pane=[values&&!o.web&&!valuesSending?wait(sending?'Wait for the current upload to finish.':robotWhy()):null,
+        card(h('h2',null,'Calibration code'),hint(`TorqueCalibration is one Java class with everything Calibrate measured on this robot: the chassis, the mechanisms and the cameras. Use it in your team’s own code. ${o.web?'It builds in OnBot Java.':'It builds in OnBot Java as it is, so you can put it on the robot from here. An op mode with no package line can read that copy. An op mode with a package line reads the copy that Export → Autonomous → Send to robot puts beside the route, so send that again after you calibrate.'} To save it as Java or as JSON, open Save to a file.`),
+          ...(values?[h('div',{className:'button-row'},o.web?filesButton():h('button',{type:'button',className:'primary','data-rt':'values-send',...off(busy()),'aria-busy':valuesSending||undefined},valuesSending?'Sending…':'Put it on the robot (OnBot Java)')),
+            h('p',{className:'hint',role:'status','data-rt-values':''},valuesNote),h('pre',{className:'export-pre','data-rt-values-code':'',tabIndex:0,'aria-label':'TorqueCalibration.java'},values.java)]
+            :[hint('Nothing is measured yet. Measure the robot in Calibrate → Mechanisms and Calibrate → Camera first.')]),competition)];}
+      // An open pop-up is left alone. Each thing in the list has a pane of its own, so nothing typed in one shows in another.
+      if(!box.querySelector?.('dialog[open]')){live=null;
+        show(box,h('div',{className:'cal-elec2 rt2'},h('aside',{className:'sim-garage cal-elec-list','aria-label':'TeleOp controls and code'},...rail),h('div',{key:view,className:'rt-pane'},...[pane].flat())));}
       files(b,src);auto(b);if(dom)kick();}
     // Save to a file: the TeleOp, the calibration class and the robot configuration, each saved or copied for the team's own code.
-    function files(b,src){if(!o.filesBox)return;const values=o.values?.()||null,config=!!o.config?.can?.();
-      const extraOpen=o.filesBox.querySelector?.('.rt-file-options')?.open;
-      const html=`<h2>Save TeleOp code</h2><p class="hint">Save “${esc(b.tele.opMode||b.state.name||T.FULL_OP_MODE)}” to use in your team’s own code.</p>${o.competition?.()||''}
-        ${b.tele.error?`<p class="cal-sense-note bad">${esc(b.tele.error)}</p>`:''}
-        <div class="button-row"><button type="button" class="primary" data-rt="save"${disabled(fileReason(b))}>Save source file…</button><button type="button" class="secondary" data-rt="copy"${disabled(fileReason(b))}>Copy code</button><span class="hint" role="status" data-rt-saved>${esc(savedNote)}</span></div>
-        ${src?`<details class="usb-facts"><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-rt-code>${esc(src)}</pre></details>`:''}
-        <details class="sim-fold rt-file-options"${extraOpen?' open':''}><summary>${config?'Calibration and robot configuration':'Calibration files'}</summary>
-        <h3 class="cal-group-title">Calibration code</h3>${values?`<p class="hint">TorqueCalibration.java holds everything Calibrate measured on this robot. Save the Java class, or save the raw numbers as JSON.</p>
-        <div class="button-row"><button type="button" class="secondary" data-rt="values-java">Save the Java class…</button><button type="button" class="secondary" data-rt="values-json">Save as JSON…</button><button type="button" class="secondary" data-rt="values-copy">Copy</button><span class="hint" role="status" data-rt-values-saved>${esc(valuesSaved)}</span></div>`:'<p class="hint">Nothing is measured yet. Measure the robot in Calibrate → Mechanisms and Calibrate → Camera first.</p>'}
-        ${config?`<h3 class="cal-group-title">Robot configuration</h3><p class="hint">The robot’s configuration from Setup, with every device on its port, as an .xml file.</p>
-        <div class="button-row"><button type="button" class="secondary" data-rt="config">Save configuration…</button><span class="hint" role="status" data-rt-config-saved>${esc(configNote)}</span></div>`:''}</details>`;
-      if(html!==filesDrawn){filesDrawn=html;o.filesBox.innerHTML=html;}}
+    function files(b,src){if(!o.filesBox)return;const values=o.values?.()||null,config=!!o.config?.can?.(),why=fileReason(b),rules=o.competition?.()||'';
+      const button=(rt,className,text,why)=>h('button',{type:'button',className,'data-rt':rt,...off(why)},text),said=(attr,text)=>h('span',{className:'hint',role:'status',[attr]:''},text),row=(...inside)=>h('div',{className:'button-row'},...inside),group=text=>h('h3',{className:'cal-group-title'},text),hint=text=>h('p',{className:'hint'},text);
+      show(o.filesBox,h(globalThis.DeckReact.Fragment,null,h('h2',null,'Save TeleOp code'),hint(`Save “${b.tele.opMode||b.state.name||T.FULL_OP_MODE}” to use in your team’s own code.`),
+        b.tele.error?h('p',{className:'cal-sense-note bad'},b.tele.error):null,
+        row(button('save','primary','Save source file…',why),button('copy','secondary','Copy code',why),said('data-rt-saved',savedNote)),
+        h('details',{className:'sim-fold rt-file-options'},h('summary',null,config?'Calibration and robot configuration':'Calibration files'),
+          group('Calibration code'),values?hint('TorqueCalibration.java holds everything Calibrate measured on this robot. Save the Java class, or save the raw numbers as JSON.'):hint('Nothing is measured yet. Measure the robot in Calibrate → Mechanisms and Calibrate → Camera first.'),
+          values?row(button('values-java','secondary','Save the Java class…'),button('values-json','secondary','Save as JSON…'),button('values-copy','secondary','Copy'),said('data-rt-values-saved',valuesSaved)):null,
+          config?group('Robot configuration'):null,config?hint('The robot’s configuration from Setup, with every device on its port, as an .xml file.'):null,
+          config?row(button('config','secondary','Save configuration…'),said('data-rt-config-saved',configNote)):null),
+        rules?h(Html,{className:'export-rules',html:rules}):null));
+      if(o.codeBox)show(o.codeBox,h(Code,{name:src?b.tele.file:'',source:src,'data-rt-code':'',why:b.tele.error||'Torque is writing the code…'}));}
     // Sent by itself: when the tab is showing, a robot is connected, nothing else is using it, and what is on the robot
     // is not what is written now. It waits a moment, so a run of changes goes as one.
     const canAuto=b=>automatic()&&o.visible()&&!box.querySelector?.('dialog[open]')&&!sendReason(b)&&!b.clashes.length&&lastSent().sig!==sig(b.tele.source);
@@ -179,7 +195,7 @@
         const now=build(o);
         if(target!==o.connected()||now.tele.source!==b.tele.source||sendAfter&&sendReason(now)){
           autoTarget=null;said='The robot or TeleOp changed or is busy. Review it and try again.';noteFor=o.connected();return render();}
-        const next=cleanName(input.value);keep(st=>{if(next&&next!==T.FULL_OP_MODE)st.name=next;else delete st.name;});said='';drawn='';if(!sendAfter)return render();void send(build(o),target);};
+        const next=cleanName(input.value);keep(st=>{if(next&&next!==T.FULL_OP_MODE)st.name=next;else delete st.name;});said='';if(!sendAfter)return render();void send(build(o),target);};
       if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');input.focus();input.select?.();}
     // An error with written left the new code on the robot, and says so itself. by: true when it is sent by itself.
     const notSent=e=>e?.written?.length?e.message:`It was not sent: ${e?.message||e}`;
@@ -195,19 +211,19 @@
         for(const x of b.list){if(x.id===id||x.mode==='off')continue;for(const k2 of ['a','b','c'])if(T.partsOf(x[k2]).some(p=>parts.includes(p))){if(plain(v)&&plain(mine)&&x[k2]===v)s.mechs[x.id][k2]=mine;else delete s.mechs[x.id][k2];}}});}
     // Bound by using it: the first stick moved or button pressed that was not already held when Bind was pressed.
     function bindStep(pad,slot=0){const bd=binding;if(!bd)return;const was=bd.base[slot],far=(x,y)=>Math.hypot(x,y)>.6,fresh=n=>pad[n]&&!was[n],trig=n=>pad[n]>.6&&!(was[n]>.6);
-      if(performance.now()-bd.at>10000){binding=null;drawn='';return render();}
+      if(performance.now()-bd.at>10000){binding=null;return render();}
       let got=null;const [kind,a1,a2]=keyOf(bd.key);
       if(kind==='map'){const k=a1,L=far(pad.lx,pad.ly)&&!far(was.lx,was.ly),R=far(pad.rx,pad.ry)&&!far(was.rx,was.ry),bump=fresh('left_bumper')||fresh('right_bumper'),trg=trig('lt')||trig('rt'),dp=fresh('dpad_left')||fresh('dpad_right');
         if(k==='drive')got=L?'left':R?'right':null;
         else if(k==='turn')got=L?'left':R?'right':trg?'triggers':bump?'bumpers':null;
         else if(k==='spin')got=bump?'bumpers':trg?'triggers':dp?'dpad':null;
         else got=Object.keys(T.MAP[k]).find(v=>v!=='none'&&(/_trigger$/.test(v)?trig(v==='left_trigger'?'lt':'rt'):fresh(v)))||null;
-        if(got){binding=null;drawn='';pickMap(k,got);return render();}return;}
+        if(got){binding=null;pickMap(k,got);return render();}return;}
       const state=clean(o.store.get(),T),chassisHas=state.pad==='gamepad1'?T.chassisParts(o.map(),!!o.swerve()):[],free=c=>!T.partsOf(c).some(p=>chassisHas.includes(p)),me=build(o).list.find(x=>x.id===a1),analog=me&&(me.mode==='axis'||me.mode==='follow')&&a2==='a';
       if(analog){const big=(v,w)=>Math.abs(v)>.6&&Math.abs(v)>=Math.abs(w),moved=(v,o2)=>Math.abs(v)>.6&&!(Math.abs(o2)>.6);
         got=[['left_stick_y',moved(pad.ly,was.ly)&&big(pad.ly,pad.lx)],['left_stick_x',moved(pad.lx,was.lx)&&big(pad.lx,pad.ly)],['right_stick_y',moved(pad.ry,was.ry)&&big(pad.ry,pad.rx)],['right_stick_x',moved(pad.rx,was.rx)&&big(pad.rx,pad.ry)],['right_trigger',trig('rt')],['left_trigger',trig('lt')]].find(([c,on])=>on&&free(c))?.[0]||null;}
       else got=Object.keys(T.BUTTONS).find(v=>free(v)&&(/_trigger$/.test(v)?trig(v==='left_trigger'?'lt':'rt'):fresh(v)))||null;
-      if(got){binding=null;drawn='';pickBtn(a1,a2,got);return render();}}
+      if(got){binding=null;pickBtn(a1,a2,got);return render();}}
     // ---- the live picture ----------------------------------------------------------------------------------------------
     function kick(){if(!raf&&dom&&o.visible())raf=requestAnimationFrame(frame);}
     function frame(t){raf=0;if(!o.visible())return;const dt=Math.max(.001,Math.min(.05,(t-lastT)/1000||.016));lastT=t;try{paint(dt);}catch{}raf=requestAnimationFrame(frame);}
@@ -245,18 +261,18 @@
         t.value=String(v);keep(s=>{s.mechs[d.rtNum]={...s.mechs[d.rtNum],[d.k]:v};});return render();}});
     const click=e=>{const to=e.target.closest?.('[data-rt-view]')?.dataset.rtView;if(to){view=to;binding=null;return render();}
       const bindKey=e.target.closest?.('[data-rt-bind]')?.dataset.rtBind;
-      if(bindKey){if(binding?.key===bindKey)binding=null;else{const [kind,a1,a2]=keyOf(bindKey),me=kind==='mech'?build(o).list.find(x=>x.id===a1):null,analog=me&&(me.mode==='axis'||me.mode==='follow')&&a2==='a';binding={key:bindKey,at:typeof performance==='object'?performance.now():0,base:[padOf(info?.readings?.[0]),padOf(info?.readings?.[1])],ask:kind==='map'?ASK[a1]:analog?'Move the stick, or squeeze the trigger, it should follow…':'Press the button for it on the controller…'};}drawn='';return render();}
-      const a=e.target.closest?.('[data-rt]')?.dataset.rt;if(!a)return;const b=build(o),say=(sel,set)=>t=>{set(t);const n=o.filesBox?.querySelector?.(sel);if(n)n.textContent=t;filesDrawn='';};
-      const note=say('[data-rt-saved]',t=>{savedNote=t;}),vnote=say('[data-rt-values-saved]',t=>{valuesSaved=t;}),cnote=say('[data-rt-config-saved]',t=>{configNote=t;});
+      if(bindKey){if(binding?.key===bindKey)binding=null;else{const [kind,a1,a2]=keyOf(bindKey),me=kind==='mech'?build(o).list.find(x=>x.id===a1):null,analog=me&&(me.mode==='axis'||me.mode==='follow')&&a2==='a';binding={key:bindKey,at:typeof performance==='object'?performance.now():0,base:[padOf(info?.readings?.[0]),padOf(info?.readings?.[1])],ask:kind==='map'?ASK[a1]:analog?'Move the stick, or squeeze the trigger, it should follow…':'Press the button for it on the controller…'};}return render();}
+      const a=e.target.closest?.('[data-rt]')?.dataset.rt;if(!a)return;const b=build(o),say=set=>t=>{set(t);render();};
+      const note=say(t=>{savedNote=t;}),vnote=say(t=>{valuesSaved=t;}),cnote=say(t=>{configNote=t;});
       const saved=say=>f=>say(f?`Saved to ${f}`:''),failed=say=>x=>say(`It was not saved: ${x?.message||x}`);
       if(a==='files')return void o.toFiles?.();
       if(a==='setup')return void o.toSetup?.();if(a==='controller')return void o.openController?.();
       if(a==='send'&&sendReason(b))return render();if(a==='send'||a==='rename')return ask(a==='send');
       if(a==='save'&&b.tele.source)return void Promise.resolve(o.saveFile(b.tele.file,b.tele.source)).then(saved(note),failed(note));
-      if(a==='copy'&&b.tele.source)return void Promise.resolve(o.copy(b.tele.source)).then(()=>note('Copied.'),()=>note('It could not be copied. Open See the code and copy it from there.'));
+      if(a==='copy'&&b.tele.source)return void Promise.resolve(o.copy(b.tele.source)).then(()=>note('Copied.'),()=>note('It could not be copied. Select the code on this page and copy it.'));
       if(a==='config')return void Promise.resolve().then(()=>o.config?.save()).then(f=>cnote(f?`Saved ${f}.`:''),x=>cnote(`It was not saved: ${x?.message||x}`));
       const v=o.values?.();if(!v)return;
-      if(a==='values-send'){if(busy())return;const target=o.connected();valuesSending=true;valuesNote='';drawn='';render();return void Promise.resolve().then(()=>o.sendValues(v.java,target)).then(t=>{valuesNote=t||'On the robot.';},x=>{valuesNote=notSent(x);}).finally(()=>{noteFor=target;valuesSending=false;drawn='';render();});}
+      if(a==='values-send'){if(busy())return;const target=o.connected();valuesSending=true;valuesNote='';render();return void Promise.resolve().then(()=>o.sendValues(v.java,target)).then(t=>{valuesNote=t||'On the robot.';},x=>{valuesNote=notSent(x);}).finally(()=>{noteFor=target;valuesSending=false;render();});}
       if(a==='values-java')return void Promise.resolve(o.saveFile('TorqueCalibration.java',v.java)).then(saved(vnote),failed(vnote));
       if(a==='values-json')return void Promise.resolve(o.saveFile(v.jsonName||'torque-calibration.json',v.json)).then(saved(vnote),failed(vnote));
       if(a==='values-copy')return void Promise.resolve(o.copy(v.java)).then(()=>vnote('Copied.'),()=>vnote('It could not be copied.'));};

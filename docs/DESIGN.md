@@ -303,3 +303,17 @@ fixtures. CI retains screenshots as the `driver-station-ui-checks` artifact.
 
 Physical Steam Deck/macOS execution, Bluetooth pairing and real robot motion
 remain separate device checks.
+
+## React components (2026-12-26)
+
+The front end is moving to React one screen at a time. So far: the robot bar (`ui/robot-bar.js`) and Export
+(`ui/export-view.js`, `ui/sim-auto-tab.js`, `ui/sim-teleop-tab.js`).
+
+- `ui/vendor/react.js` is built by `tools/simulation/react.cjs` from the pinned react and react-dom, as one global,
+  `DeckReact`. `ui/react-kit.js` holds what the screens share (`h`, `show`, `Icon`, `Html`, `Select`, `Check`, `Num`, `off`).
+- Components are plain scripts with `createElement`: no JSX and no compile step for the page.
+- React draws the markup and the older scripts keep the logic. Each element has one owner: a box another script fills is
+  drawn once and left empty, and `show` draws at once, so a script can look its elements up on the next line.
+- A field's value belongs to the script that keeps it. `Select`, `Check` and `Num` put the kept value back after each
+  drawing and leave a number box alone while someone is typing in it.
+- The unit tests draw into text through `tests/fixtures/react-text.cjs`.

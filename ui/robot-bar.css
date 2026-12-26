@@ -1,0 +1,17 @@
+/* The robot bar (ui/robot-bar.js): the same place and the same buttons on Setup, Calibrate, Simulate and Export. */
+@layer system {
+  #sim-setup-label { margin-right: 0; }
+  /* Simulate starts its page as high as the other three do. */
+  @media (max-width: 860px) { .sim-workspace #simulation-view { padding-top: 16px; } }
+  @media (max-width: 700px) {
+    /* The robot, then what you can do with it. Setup's Robot tools (web/screen.js) sits beside the robot. */
+    .sim-setup-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+    #sim-setup-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .sim-setup-bar > .sim-setup-picker { grid-area: 1 / 1 / 2 / 2; }
+    .sim-setup-bar .sim-setup-current { width: 100%; }
+    .sim-setup-bar > #setup-tools-toggle { grid-area: 1 / 2; }
+    .sim-setup-bar > :is(.sim-setup-actions, #sim-saved) { grid-column: 1 / -1; }
+    .sim-setup-bar > .sim-setup-actions { flex-wrap: nowrap; justify-content: space-between; }
+    .sim-setup-bar .sim-setup-actions > button { padding-inline: 8px; }
+  }
+}

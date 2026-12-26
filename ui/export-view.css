@@ -1,0 +1,35 @@
+/* Export (ui/export-view.js): what you choose on the left, the code it makes on the right. On a phone, one above the other. */
+@layer system {
+  .export-split { display: grid; grid-template-columns: minmax(20rem, 34rem) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+  .export-choices { min-width: 0; }
+  .export-code { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .export-code-head { display: flex; align-items: baseline; gap: var(--space-3); min-height: 2rem; }
+  .export-code-head > h2 { margin: 0; }
+  .export-code-head > .hint { margin: 0; overflow-wrap: anywhere; }
+  :is(.export-code, .rt-pane) pre { flex: 1; min-height: 0; margin: var(--space-2) 0 0; padding: var(--space-3); overflow: auto; border: 0; border-radius: var(--r-box); background: var(--well); color: var(--text); font: var(--text-sm)/1.55 var(--mono, ui-monospace, monospace); tab-size: 2; }
+  .export-code pre:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  /* Send it or save it: one joined pair, so it doesn't read as a second row of steps. */
+  #export-view .export-subtabs { gap: 2px; padding: 3px; border-radius: var(--r-ctl); background: var(--raised); }
+  /* Why sending is off is the full-size block where there is a button to send. Anywhere else it is one quiet line. */
+  #export-view .cal-page:not(:has([data-export-panel]:not([hidden]) .export-pane:not([hidden]) :is([data-at=send], [data-rt=send], [data-rt=values-send]))) #export-link { margin-bottom: var(--space-2); padding: 0; border: 0; background: none; color: var(--quiet); }
+  #export-view .cal-page:not(:has([data-export-panel]:not([hidden]) .export-pane:not([hidden]) :is([data-at=send], [data-rt=send], [data-rt=values-send]))) #export-link > p { font-size: var(--text-sm); font-weight: 400; line-height: 1.5; }
+  /* The match rules come after the button: they matter at an event, not while saving. */
+  .export-rules { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+  .export-rules > .hint { margin: 0; }
+  #export-teleop .cal-elec-badge .ui-icon { width: 20px; height: 20px; }
+  .rt-chassis-host { display: contents; }
+  @media (min-width: 861px) and (min-height: 560px) {
+    #export-panel-auto:not([hidden]) { display: grid; }
+    .export-split { min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+    #export-panel-auto > .export-choices { display: flex; flex-direction: column; min-height: 0; }
+    #export-teleop-pane-files:not([hidden]) { display: flex; flex-direction: column; overflow: visible; }
+    #export-teleop-pane-files > .export-split { flex: 1; }
+    #export-teleop-files { overflow-y: auto; align-self: start; max-height: 100%; }
+  }
+  @media (max-width: 860px) {
+    .export-split { grid-template-columns: minmax(0, 1fr); }
+    .export-code pre { max-height: 60vh; }
+    #export-view .export-subtabs { width: 100%; }
+    #export-view .export-subtabs > button { flex: 1; min-width: 0; padding-inline: 8px; white-space: normal; }
+  }
+}

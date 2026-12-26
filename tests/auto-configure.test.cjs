@@ -138,8 +138,9 @@ test('Debug: a Limelight says how it is',()=>{
 test('Setup groups Debug with its tools, Calibrate has its own steps and Debug lists USB devices',()=>{
   const src=fs.readFileSync(path.join(__dirname,'../ui/simulation.js'),'utf8');
   // Export: Autonomous and TeleOp, numbered. Each has two sub-tabs: Send to robot (Controls and sending on TeleOp), then Save to a file.
-  assert.deepEqual([...src.matchAll(/flowStep_\('export-tab-(\w+)','([\w-]+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]),[['auto',1,'Autonomous'],['teleop',2,'TeleOp']]);
-  assert.match(src,/exportSubs\('auto','Autonomous',\[\['send','Send to robot'\],\['files','Save to a file'\]\]\)/);assert.match(src,/exportSubs\('teleop','TeleOp',\[\['controls','Controls and sending'\],\['files','Save to a file'\]\]\)/);
+  const page=fs.readFileSync(path.join(__dirname,'../ui/export-view.js'),'utf8');
+  assert.deepEqual([...page.matchAll(/h\(Step,\{id:'(\w+)',n:(\d)\},'([^']+)'\)/g)].map(m=>[m[1],+m[2],m[3]]),[['auto',1,'Autonomous'],['teleop',2,'TeleOp']]);
+  assert.match(page,/subs:\[\['send','Send to robot'\],\['files','Save to a file'\]\]/);assert.match(page,/subs:\[\['controls','Controls and sending'\],\['files','Save to a file'\]\]/);
   // The website sends to a Control Hub as the desktop does; only a MotionModule there keeps the save-only words.
   assert.match(src,/function webSaveOnly\(\)\{return !!api\.web&&project\.controller!=='ftc';\}/);assert.match(src,/saveOnly\?'Review route':'Send to robot'/);assert.match(src,/saveOnly\?'Controls and code':'Controls and sending'/);assert.match(src,/DeckAutoTab\.create\(\{get web\(\)\{return webSaveOnly\(\);\}/);assert.match(src,/DeckTeleopTab\.create\(\{get web\(\)\{return webSaveOnly\(\);\}/);
   // A browser that can never connect says why in Calibrate's gate and on the motor check, with no Connect robot (runtime's usb.unsupported).
@@ -237,6 +238,6 @@ test('a reason a robot action is blocked is drawn in the full-size block (.notic
   assert.match(src,/\$\{locked\?`<div class="notice warn cal-wait"><p>\$\{esc\(LOCKED_SAY\(\)\)\}<\/p><\/div>`:'<p class="hint">Assign ports in Setup → Configure\.<\/p>'\}/);
   assert.match(src,/'<div class="notice warn cal-wait"><p>Connect to the robot to see its configurations\.<\/p><\/div>'/);
   // Export's line says why Send to robot is off as the block, and is a plain line once a robot is connected.
-  assert.match(src,/<div id="export-link" class="notice export-link" role="status"><p><\/p><\/div>/);
+  assert.match(fs.readFileSync(path.join(__dirname,'../ui/export-view.js'),'utf8'),/id:'export-link',className:'notice export-link',role:'status'\},h\('p'\)\)/);
   assert.match(src,/const off=!say\.startsWith\('Connected to'\);el\.classList\.toggle\('warn',off\);el\.classList\.toggle\('cal-wait',off\);/);
 });
