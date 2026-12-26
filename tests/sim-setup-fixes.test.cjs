@@ -70,6 +70,7 @@ test('a gain that is not a number keeps the last good one, says so in its box, a
   type(.05);const el=type(NaN);assert.equal(el.value,'0.05');assert.match(el.said,/number.*0\.05/);
   await calStep(S.m);assert.equal(S.sent.filter(l=>l.startsWith('Q')).length,2);for(const l of S.sent)assert.doesNotMatch(l,/NaN|undefined/);assert.equal(+S.sent.find(l=>l.startsWith('Q')).split('\t')[5],.05);
   S.sent.length=0;S.calTemp.lift.pid={kP:undefined};await calStep(S.m);assert.deepEqual(S.sent.filter(l=>l.startsWith('Q')),[]);assert.match(S.calTemp.lift.step.text,/number/);
+  delete S.calTemp.lift.pid;S.project.calibration.mechs.lift.transform={analog:true,v0:0,v1:3,u0:90,u1:90};await calStep(S.m);assert.deepEqual(S.sent.filter(l=>l.startsWith('Q')),[]);
 });
 test('gains, marks and readings still being worked on stay with their robot',()=>{
   const {S}=calRig();delete S.calGates;S.calTemp.lift={pid:{kP:9},mark:4};const {calGates}=run(['calGates'],S);
@@ -142,6 +143,13 @@ test('a renamed position or saved action keeps its name on every route',()=>{
   const {S,K,partsRenamed,words}=named(),was=S.project.kinematics,k=structuredClone(was);K.renameState(k,k.joints[0],'up','top');k.actions[0].name='Score low';S.project.kinematics=K.sanitize(k);partsRenamed(was);
   assert.deepEqual(words()[1],['Lift top','Shoot','Score low','lift to 12']);
   const gone=S.project.kinematics,d=structuredClone(gone);d.actions=[];d.joints[0].states={};d.actuators[0].states&&(d.actuators[0].states={});S.project.kinematics=K.sanitize(d);partsRenamed(gone);assert.deepEqual(words()[1],['Lift top','Shoot','Score low','lift to 12'],'a deleted one is not renamed to something else');
+});
+test('a new name too long for a step leaves the old words, never a shorter move',()=>{
+  const {S,tileRename}=named(),p=S.project.layouts[0].pins[0];p.path.steps[0].action='Lift to 120';tileRename('kin:lift','A lift with a very long name on the b');assert.equal(p.path.steps[0].action,'Lift to 120');
+});
+test('Chassis tuning is drawn again once a check in Electronics ends',()=>{
+  let busy=true,drawn=0;const S={linksHeld:false,runShown:0,linksCal:{busy:()=>busy},chassisCal:{refresh(){drawn++;}},runsGoing:()=>false,checksGoing:()=>false,window:{deckRun:()=>false},runBanner:{hidden:true,querySelector:()=>null},document:any()},{runTick}=run(['runTick'],S);
+  runTick();assert.equal(drawn,0);busy=false;runTick();runTick();assert.equal(drawn,1);
 });
 test('Undo in Path planning keeps the new name of a mechanism renamed since',()=>{
   const {S,planKey,tileRename}=named(),state=()=>JSON.stringify(S.PLAN_KEYS.map(k=>S.project.layouts[0][k]??null));

@@ -45,7 +45,7 @@
     const sided=type==='mecanum'||type==='tank'||type==='tank2',motors=driveKeys(type).map(k=>({key:k,name:motorNames[k]??dev(k),reversed:typeof r.devices?.[k]?.reversed==='boolean'?r.devices[k].reversed:sided&&/left/i.test(k)}));
     const pods=({odometry:['par','perp'],odometry3:['par_left','par_right','perp']}[loc]||[]).map(k=>({key:k,name:dev(k),...odo.pods[k],
       // An old calibration of a pod on a reversed drive motor's port is for the count that motor turned round; the live reading is the encoder's own.
-      ...(odo.podCounts==='motor'&&drive.engine!=='swerve'&&motors.some(m=>m.name===dev(k)&&m.reversed)?{turned:true}:{})}));
+      ...(odo.podCounts==='motor'&&sided&&motors.some(m=>m.name===dev(k)&&m.reversed)?{turned:true}:{})}));
     const wheelIn=(r.wheelDiameterMm||104)/MM,alone=!!C?.pinpointAlone?.(r,loc,project.controller);
     // The left turn of the sensor the robot turns by, and what it makes of each heading: imuSign the Control Hub IMU's yaw as
     // the code reads it (told Setup's mounting), imuLive its yaw in the live readings (as the hub lies), pinSign a Pinpoint's.

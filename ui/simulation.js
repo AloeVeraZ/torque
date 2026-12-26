@@ -1095,14 +1095,14 @@ public class MyAuto implements DeckAutonomous {
     if(lastRobot?.id===id&&lastRobot.state!==state){const h=robotHistory(id),now=Date.now();if(!(now-(h.at||0)<1000&&h.undo.length)){h.undo.push(lastRobot.state);if(h.undo.length>100)h.undo.shift();}h.at=now;h.redo=[];}lastRobot={id,state};}
   // Pins and paths name a CAD mechanism's moves and saved actions in words, so a new name goes to every route of this robot that uses it.
   // was: the CAD mechanisms before.
-  function partsRenamed(was){const K=window.DeckKinematics,now=project.kinematics,own=(list,x)=>list.find(y=>y.id===x?.id);
+  function partsRenamed(was){const K=window.DeckKinematics,now=project.kinematics,own=(list,x)=>list.find(y=>y.id===x?.id),fits=name=>planner.pinEffects({steps:[{action:name}]}).steps[0]?.action===name;/* a step's name is cut at 40 characters: “to 120” must never become “to 12” */
     const nameNow=text=>{const r=MECH.action(text).kind==='custom'?K.resolveAction(was,text):null;if(!r)return text;
       if(r.kind==='steps'){const has=(kin,name)=>kin.actions.some(a=>a.name.toLowerCase()===name.toLowerCase()),next=now.actions[was.actions.indexOf(r.action)];
-        return was.actions.length===now.actions.length&&!has(now,r.action.name)&&!has(was,next.name)?next.name:text;}
+        return was.actions.length===now.actions.length&&!has(now,r.action.name)&&!has(was,next.name)&&fits(next.name)?next.name:text;}
       const a=was.actuators.find(x=>x.id===r.actuator),j=was.joints.find(x=>x.id===(a?a.joint:r.joint)),part=[a,j].find(x=>x?.name&&text.trim().toLowerCase().startsWith(x.name.toLowerCase()+' ')),to=part===a?own(now.actuators,a):own(now.joints,j);if(!to)return text;
       let tail=text.trim().slice(part.name.length+1).trim();
       if(r.state!==undefined){const old=j?.states||{},states=own(now.joints,j)?.states||{},fresh=Object.keys(states).filter(k=>!Object.hasOwn(old,k)&&states[k]===r.value);if(!Object.hasOwn(states,r.state)&&Object.hasOwn(old,r.state)&&fresh.length===1)tail=fresh[0];}
-      const next=`${to.name} ${tail}`;return next.toLowerCase()!==text.trim().toLowerCase()&&K.resolveAction(now,next)?next:text;};
+      const next=`${to.name} ${tail}`;return next.toLowerCase()!==text.trim().toLowerCase()&&fits(next)&&K.resolveAction(now,next)?next:text;};
     const carry=pins=>{let any=false;for(const p of pins||[]){const e=planner.pinEffects(p);let mine=false;for(const s of [...e.steps,...e.path.steps]){const next=nameNow(s.action);if(next!==s.action){s.action=next;mine=true;}}
       if(mine){const next=planner.pinEffects({...p,...e});Object.assign(p,next,{path:Object.assign(p.path??{},next.path)});any=true;}}return any;};
     let shown=false;for(const l of project.layouts)if(carry(l.pins)){l.route=null;l.tested=null;shown||=l===L();}
@@ -7445,7 +7445,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // A calibration goes on behind another tab, another program or another of Torque's pages until it ends, Space or Cancel is
   // pressed, or the tab closes. deckRun: one is going on the real robot; web/debug.js and web/runtime.js keep its session and
   // ui/steady-timers.js its heartbeat. runReal is settled as it starts, so a lost connection does not make it a simulated one.
-  let runReal=null,calLeaving=false,runShown=0,runOn=0,stopHeld=false;
+  let runReal=null,calLeaving=false,runShown=0,runOn=0,stopHeld=false,linksHeld=false;
   const runsGoing=()=>{const on=!!(imuCal?.state().running||markedCal?.state().running||swerveRun?.running()||chassisCal?.busy?.()||mechRun);
     if(!on)runReal=null;else runReal??=!!calConnection();return on;};
   window.deckRun=()=>runsGoing()&&runReal;
@@ -7471,7 +7471,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   const driveHeld=document.createElement('div');driveHeld.id='drive-held';driveHeld.hidden=true;
   driveHeld.innerHTML='<h2>Drive opens when the calibration ends.</h2><button type="button" class="primary danger">STOP</button>';
   driveHeld.querySelector('button').onclick=()=>stopRobot();document.querySelector('#drive-view')?.append(driveHeld);
-  function runTick(){const now=performance.now(),run=runsGoing(),going=run||checksGoing(),real=!!window.deckRun();
+  function runTick(){const now=performance.now(),run=runsGoing(),going=run||checksGoing(),real=!!window.deckRun(),held=!!linksCal?.busy();
+    if(linksHeld!==held){linksHeld=held;if(!held)chassisCal?.refresh();}/* its buttons wait for a check in Electronics */
     if(going)runShown=now;const show=going||runShown>0&&now-runShown<600;
     if(runBanner.hidden===show){runBanner.hidden=!show;document.documentElement.toggleAttribute('data-robot-run',show);}
     if(going){const asks=imuCal?.state().paused||markedCal?.state().paused||swerveRun?.state().asking;
@@ -7722,8 +7723,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const station=calTargetKey(),send=target=>{mechLive();
       if(station!==calTargetKey()||!liveDebug.running()||performance.now()-tuningFrameAt>500||!finite(liveDebug.values()[key]))throw Error('The connection or sensor reading changed.');
       if(!finite(target)||!vel&&!(target>=rec.range?.lo&&target<=rec.range?.hi))throw Error('Choose a target inside the measured range.');
-      if(![p.kP,p.kI,p.kD,p.tolerance].every(finite))throw Error('Enter a number for kP, kI, kD and the tolerance, then run it again.');
-      return liveDebug.send(['Q',m.row.name,sensor,vel?'vel':'pos',TU.toRaw(target,t).toFixed(3),p.kP*per*g,p.kI*per*g,p.kD*per*g,(p.kF||0)*per*g,(p.kS||0)*g,(p.kG||0)*(rec.motorSign===-1?-1:1),(p.tolerance/per).toFixed(3),m.feedback?.wrap?(360/per).toFixed(3):0].join('\t'));};
+      const nums=[TU.toRaw(target,t).toFixed(3),p.kP*per*g,p.kI*per*g,p.kD*per*g,(p.kF||0)*per*g,(p.kS||0)*g,(p.kG||0)*(rec.motorSign===-1?-1:1),(p.tolerance/per).toFixed(3),m.feedback?.wrap?(360/per).toFixed(3):0];
+      if(!nums.every(x=>finite(+x)))throw Error('Torque needs a number in every box here and in Units before it can run this. Check them, then run it again.');
+      return liveDebug.send(['Q',m.row.name,sensor,vel?'vel':'pos',...nums].join('\t'));};
     try{if(!vel){send(p.from);await calWait(1500);}const got=liveDebug.record(3000);send(p.target);const [frames]=await Promise.all([got,calWait(3000)]);mechOff(m);
       const t0=frames[0]?.t??0,samples=frames.map(f=>({t:f.t-t0,value:TU.toUnits(f.v[key],t)})).filter(s=>finite(s.value)),info=TU.stepInfo(samples,vel?0:p.from,p.target,p.tolerance);
       state.step={samples,info,from:vel?0:p.from,target:p.target,text:info?`Robot: ${info.holds?`settled in ${calFix(info.settle,2)} s`:'did not settle within the tolerance'}, swung ${calFix(info.overshoot*100,0)} % past${finite(info.rise)?`, rise ${calFix(info.rise,2)} s`:''}.`:'No readings came back.'};}

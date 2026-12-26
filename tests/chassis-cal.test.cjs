@@ -27,7 +27,10 @@ test('a pod on a reversed drive motor: an old calibration is for the count that 
   const F=require('../ui/sim-ftc.js'),at=(odometry,motor)=>{const p=robot({sensors:{localization:'odometry'}});p.robot=C.robot({...p.robot,devices:{...p.robot.devices,frontLeft:{name:'fl',reversed:motor},par:{name:'fl'},perp:{name:'perp'}},odometry},'ftc');
     const ch=K.chassisOf(p,C),t=K.tracker(ch);t.zero({'m:fl:pos':0,'m:perp:pos':0,'i:imu:yaw':0});return [Math.round(t.update({'m:fl:pos':10*ch.podTicksPerIn,'m:perp:pos':0,'i:imu:yaw':0}).x),F.podCountSign(p,'par')];};
   const old={pods:{par:{reversed:true}}},own={pods:{par:{reversed:true}},podCounts:'encoder'};
-  assert.deepEqual(at(old,true),[10,-1]);assert.deepEqual(at({pods:{par:{y:3}}},true),[-10,-1]);assert.deepEqual(at(own,true),[-10,1]);assert.deepEqual(at(old,false),[-10,1]);assert.deepEqual(at(undefined,true),[10,1]);});
+  assert.deepEqual(at(old,true),[10,-1]);assert.deepEqual(at({pods:{par:{y:3}}},true),[-10,-1]);assert.deepEqual(at(own,true),[-10,1]);assert.deepEqual(at(old,false),[-10,1]);assert.deepEqual(at(undefined,true),[10,1]);
+  // Every drivetrain agrees with what Calibrate's checks and the exports take the count as.
+  for(const d of Object.keys(C.drives))for(const key of ['frontLeft','left']){const p={setupId:'x',controller:'ftc',sensors:{localization:'odometry'},robot:C.robot({drivetrain:d,devices:{par:{name:'m'},[key]:{name:'m',reversed:true}},odometry:old},'ftc')};
+    assert.equal(!!K.chassisOf(p,C).pods[0].turned,F.podCountSign(p,'par')===-1,d+' '+key);}});
 
 test('two pods and the IMU: travel, and a spin in place that moves nothing',()=>{
   const ch=K.chassisOf(robot({sensors:{localization:'odometry'},robot:{devices:{par:{name:'par'},perp:{name:'perp'}}}}),C),t=K.tracker(ch),tpi=ch.podTicksPerIn;
