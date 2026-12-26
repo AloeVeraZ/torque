@@ -14,7 +14,7 @@ and `app/licenses/`, and Electron's runtime notices are in `runtime/LICENSE` and
 
 | Component | Author | License | Used for |
 | --- | --- | --- | --- |
-| [DSIM](https://github.com/genius0412/dsim) (DECODE 2D Simulator), commit `0df84143` | Dohun Kim ([@genius0412](https://github.com/genius0412)) | PolyForm Noncommercial 1.0.0 (source-available, **noncommercial use only**) | Field physics, field drawings and the BIOBUZZ field model |
+| [DSIM](https://github.com/genius0412/dsim) (DECODE 2D Simulator), commit `0df84143` | Dohun Kim ([@genius0412](https://github.com/genius0412)) | PolyForm Noncommercial 1.0.0 (source-available, **noncommercial use only**) | Field physics |
 | [Pedro Pathing](https://github.com/Pedro-Pathing/PedroPathing) 3.0.2, commit `cf4be314` | Pedro Pathing team | BSD 3-Clause | Historical drivetrain adapter math; no follower library is shipped or used |
 | [Rapier](https://rapier.rs) 2D 0.19.3 and 3D deterministic 0.20.0 | Dimforge | Apache License 2.0 | Rigid-body physics inside DSIM |
 | [three.js](https://threejs.org) 0.186.0 | three.js authors | MIT | 3D field view |
@@ -73,22 +73,24 @@ The MotionModule picture on Drive is a cropped render from the project’s [cad/
 | [Inter](https://rsms.me/inter/) | The Inter Project Authors | SIL Open Font License 1.1 |
 | [Barlow Condensed](https://github.com/jpt/barlow) | The Barlow Project Authors | SIL Open Font License 1.1 |
 | [OpenDyslexic](https://github.com/antijingoist/opendyslexic) | Abbie Gonzalez | SIL Open Font License 1.1, Reserved Font Name OpenDyslexic |
-| [AprilTag](https://github.com/AprilRobotics/apriltag) 36h11 tag codes (`ui/field-camera-36h11.js`, Calibrate → Field camera) | The Regents of The University of Michigan, APRIL Robotics Lab | BSD 2-Clause (the notice is kept in the file) |
+| [AprilTag](https://github.com/AprilRobotics/apriltag) 36h11 tag codes (`ui/field-camera-36h11.js`, Calibrate → Field camera and the tags in Simulate's 3D field) | The Regents of The University of Michigan, APRIL Robotics Lab | BSD 2-Clause (the notice is kept in the file) |
 | [NSIS](https://nsis.sourceforge.io) (Windows installer, build only) | NSIS contributors | zlib/libpng license |
 | [Tango](https://github.com/yume-chan/ya-webadb) (`@yume-chan/adb` 2.6.4, `adb-daemon-webusb` 2.3.2, `adb-credential-web` 2.1.0, `async` 4.2.2, `event` 2.0.0, `struct` 2.3.2, `stream-extra` 2.6.1, `no-data-view` 2.0.0), in the website only, for the Control Hub over USB | Simon Chan | MIT |
 
 ## What is not included
 
-The official DECODE field CAD and the NYC FIRST A301 Swechanum chassis model are not shipped.
-Desktop releases also leave out the BIOBUZZ field mesh; without it the simulator draws the field
-from DSIM's own code-built layout and the real physics outlines. You can still import your own STEP
+The NYC FIRST A301 Swechanum chassis model is not shipped. You can still import your own STEP
 robot model, which stays on your computer.
 
-The Torque website ships the BIOBUZZ field and scoring-element meshes (`vendor/models/biobuzz/`), at
-the owner's decision. They are DSIM's meshes, derived from FIRST's official BIOBUZZ field STEP
-(v26-27.2, 2026-09-15); source, hashes and terms are in `ui/assets/fields/NOTICES.md`
-(`vendor/licenses/FIELD-CAD-NOTICES.md` on the website). The field design and CAD are FIRST's work;
-Torque asserts no licence or redistribution permission for them.
+No field drawing, and no mesh you see on the field, comes from anybody else, in any release. The BIOBUZZ
+and DECODE fields and their game pieces, as Simulate draws them in 2D and 3D, are Torque's own: drawn in
+code from the dimensions in FIRST's Competition Manuals and field guides (`ui/assets/fields/NOTICES.md`,
+`vendor/licenses/FIELD-CAD-NOTICES.md` on the website). The field designs are FIRST's work.
+
+The collision shapes are not Torque's own. DSIM's physics, in every release, holds the shapes a robot and
+the pieces run into in BIOBUZZ, which are DSIM's, made from FIRST's official field STEP (v26-27.2,
+2026-09-15). Their source and terms are in `ui/assets/fields/NOTICES.md`. The field CAD is FIRST's work;
+Torque asserts no licence or redistribution permission for it.
 
 One CAD model is shipped, at the owner's decision: the Starter Mecanum, a simplified visual model
 prepared from goBILDA's Strafer chassis kit CAD (with goBILDA's 96 mm and 140 mm mecanum wheels,

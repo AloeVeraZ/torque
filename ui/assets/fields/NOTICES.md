@@ -1,51 +1,36 @@
-# Simulation field visuals
+# Simulation field pictures
 
-Torque draws its fields with DSIM's field rendering. DSIM is PolyForm Noncommercial 1.0.0,
-not open source. Its full LICENSE and NOTICE are supplied in vendor/licenses/DSIM-LICENSE
-and DSIM-NOTICE.
+The fields and game pieces in Simulate, in 2D and 3D, are Torque's own work under Torque's MIT license.
+They are drawn in code: no CAD file, mesh, drawing, photograph, logo or texture made by anybody else is
+in them, and none was converted or traced to make them.
 
-Required Notice: Copyright 2026 Dohun Kim (https://github.com/genius0412)
+- `ui/field-biobuzz.js` holds the BIOBUZZ (2026-27) dimensions, each with its source: the Competition
+  Manual TU15, the Event Field Setup Guide, the Initial Field Element Assembly Guide, the Field
+  Acceptance Checklist and the AprilTag art, all published by FIRST. Values marked "est" were measured in
+  those documents' pictures.
+- `ui/field-last-season.js` holds the DECODE (2025-26) ones, from its Competition Manual.
+- `ui/field-plan.js` draws them in 2D, `tools/simulation/field/` in 3D.
 
-## BIOBUZZ field (shipped with the Torque website)
+The AprilTags are drawn from the 36h11 codes in `ui/field-camera-36h11.js` (BSD 2-Clause, The Regents of
+The University of Michigan; the notice is kept in that file).
 
-At the owner's decision, the Torque website, its offline cache and the Torque-Local download
-include the BIOBUZZ field mesh (vendor/models/biobuzz/field.glb) and scoring-element mesh
-(vendor/models/biobuzz/elements.glb). Desktop releases built with --public leave them out.
+## What the robot collides with
 
-They are copied unchanged from DSIM's pinned commit
-0df84143a52dde4c7c196fb21b94264a13da91b6, public/models/biobuzz. DSIM's asset README says
-they were generated from the official FIRST field STEP assembly:
+The collision shapes are never drawn as the field, and they are not Torque's own work. The simulator's
+physics come from DSIM, credited in `THIRD-PARTY-NOTICES.md`, and ship with every release
+(`physics-worker.js` on the website, `sim-runtime/dsim-host.cjs` in the app). They hold DSIM's collision
+shapes for BIOBUZZ's hive, trays and flowers, from DSIM's pinned commit
+0df84143a52dde4c7c196fb21b94264a13da91b6. DSIM's notes say they were made from the official FIRST field
+STEP assembly:
 
 - Source: https://ftc-resources.firstinspires.org/ftc/archive/2027/field/field-cad-step
 - Version: STEP v26-27.2, published 2026-09-15
 - ZIP SHA-256: 5e768b731f1ec8dcd14debba53225c43718877923c351ce08504305f68f7fe00
 
-field.glb SHA-256: 3d00a1132fdf93984158cee7c7cc7066706a765b7bad790111da4df88fb4c9be
-elements.glb SHA-256: dc363d25cfab7d9fb8bfc125a9d62adcb0e7da983aa48700036dd22af7b846e0
+The field design and CAD are the work of FIRST. DSIM's README records that FIRST's website terms grant the
+content for personal, noncommercial use and forbid redistribution without written permission, and that
+whether a derived mesh served from a site is covered is unresolved. No licence or redistribution permission
+is asserted here.
 
-The field design and CAD are the work of FIRST (For Inspiration and Recognition of Science and
-Technology). DSIM's README records that FIRST's website terms grant the content for personal,
-noncommercial use and forbid redistribution without written permission, and that whether a
-derived mesh served from a site is covered is unresolved. No licence or redistribution
-permission is asserted here. If FIRST objects, the two files can be removed: the view then
-falls back to the field DSIM builds from constants and plain spheres for the pieces.
-
-## DECODE field (personal local builds only, never shipped)
-
-DECODE's full field CAD comes from FIRST:
-https://ftc-resources.firstinspires.org/ftc/archive/2026/field/field-cad-step
-ZIP SHA-256: 79b5a747a5189427dde74f50611b0f5af7341209ca5367d1d88a822ebea9b493.
-The STEP is DECODE presented by RTX Full Field - am-5700_Full. It is locally meshed
-with Open CASCADE and simplified with meshoptimizer; the 24 loose artifacts are
-removed from the static mesh because the simulation renders dynamic bodies instead.
-The prepared GLB uses centered inches and Z up; the view fits its nominal field
-interior to the engine's 144-inch DECODE frame.
-The CAD source terms permit personal, noncommercial use and restrict redistribution.
-No redistribution permission is asserted; it is not published.
-
-Prepared DECODE GLB gzip SHA-256:
-7fd6aac73fead31e75f9e654a6437a45ca1916f5b481c0a7ca8cdeeb475370e9.
-Rebuild locally with prepare-robot.py <STEP> decode-field, then prepare-decode-field.mjs.
-
-FIRST's field designs, CAD, artwork, and marks remain the property of their owners.
-Neither Torque nor DSIM is affiliated with or endorsed by FIRST or RTX.
+The field designs, the names of the games and the marks belong to FIRST (For Inspiration and Recognition of
+Science and Technology) and their owners. Torque is not affiliated with or endorsed by FIRST or its sponsors.

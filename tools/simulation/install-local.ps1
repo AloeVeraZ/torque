@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $install = Join-Path $env:LOCALAPPDATA 'DeckDriverStation'
 $app = Join-Path $install 'app'
 $userData = Join-Path $env:APPDATA 'Deck Driver Station'
-foreach ($required in 'sim-runtime\manifest.json', 'sim-runtime\java\bin\java.exe', 'sim-runtime\driver\classes\deck\sim\RunBridge.class', 'sim-runtime\occt\occt-import-js.wasm', 'ui\sim-timed.js', 'ui\vendor\three-view.js', 'ui\vendor\planning.js', 'ui\vendor\models\decode\field.glb', 'ui\vendor\models\biobuzz\field.glb', 'ui\vendor\models\biobuzz\elements.glb', 'ui\assets\fields\NOTICES.md', 'ui\assets\robots\catalog.json', 'ui\assets\robots\strafer.glb.gz', 'ui\assets\robots\swechanum.glb.gz') {
+foreach ($required in 'sim-runtime\manifest.json', 'sim-runtime\java\bin\java.exe', 'sim-runtime\driver\classes\deck\sim\RunBridge.class', 'sim-runtime\occt\occt-import-js.wasm', 'ui\sim-timed.js', 'ui\vendor\three-view.js', 'ui\vendor\planning.js', 'ui\assets\fields\NOTICES.md', 'ui\assets\robots\catalog.json', 'ui\assets\robots\strafer.glb.gz', 'ui\assets\robots\swechanum.glb.gz') {
     if (-not (Test-Path (Join-Path $Source $required))) { throw "Missing $required. Run: node tools/simulation/build.cjs" }
 }
 if (-not (Test-Path (Join-Path $app 'package.json'))) { throw "No installed app at $app." }
@@ -47,7 +47,7 @@ The offline simulator bundles third-party code and assets. Licenses and notices:
   sim-runtime/driver/   Deck controller and Gson notice (Apache-2.0)
   sim-runtime/java/legal/  Eclipse Temurin OpenJDK 21 notices (GPLv2 with Classpath Exception)
   ui/assets/robots/NOTICES.md  goBILDA Strafer and NYC FIRST A301 Swechanum CAD sources and local preparation
-  ui/assets/fields/NOTICES.md  DSIM BIOBUZZ and official FIRST DECODE field CAD; local noncommercial use
+  ui/assets/fields/NOTICES.md  Torque's own field drawings, and their sources
 '@
 
 # Verify the copy byte for byte against the tested checkout.

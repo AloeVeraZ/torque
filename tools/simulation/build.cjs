@@ -1,21 +1,21 @@
 'use strict';
 // Reproducible local build of the simulator's third-party pieces. Inputs are the pinned,
 // git-ignored upstream clones and dependency folders under .cache; outputs are git-ignored:
-//   ui/vendor/        browser bundles, DSIM field models and license notices
+//   ui/vendor/        browser bundles and license notices
 //   sim-runtime/      DSIM headless physics bundle, compiled Deck controller, Java runtime
-// Usage: node tools/simulation/build.cjs [--skip-java]
+// Usage: node tools/simulation/build.cjs [--skip-java] [--public] [--view]
+// --view: only the browser bundles in ui/vendor (3D view and route planning), which use nothing from DSIM.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{execFileSync}=require('node:child_process');
 const root=path.join(__dirname,'../..'),cache=path.join(root,'.cache'),deps=path.join(cache,'simulation-deps/node_modules'),runtime=path.join(cache,'simulation-runtime');
 const upstream={dsim:{dir:path.join(cache,'upstream/dsim'),commit:'0df84143a52dde4c7c196fb21b94264a13da91b6'}};
 // Must match tools/simulation/deps-package.json (installed into .cache/simulation-deps).
 const versions={esbuild:'0.25.12','@dimforge/rapier2d-compat':'0.19.3','@dimforge/rapier3d-deterministic-compat':'0.20.0',three:'0.186.0','clipper-lib':'6.4.2',dijkstrajs:'1.0.3','occt-import-js':'0.0.23'};
-const vendor=path.join(root,'ui/vendor'),out=path.join(root,'sim-runtime'),skipJava=process.argv.includes('--skip-java');
-// --public: a build for redistribution. Third-party CAD whose terms do not allow redistribution (FIRST
-// field models, vendor chassis) is left out; the app falls back to drawings and plain shapes.
+const vendor=path.join(root,'ui/vendor'),out=path.join(root,'sim-runtime'),skipJava=process.argv.includes('--skip-java'),viewOnly=process.argv.includes('--view');
+// --public: a build for redistribution. The CAD notices are left out; tools/package.py leaves out the CAD itself.
 const publicBuild=process.argv.includes('--public');
 const sha=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 function check(){
-  for(const [name,{dir,commit}] of Object.entries(upstream)){
+  if(!viewOnly)for(const [name,{dir,commit}] of Object.entries(upstream)){
     const head=execFileSync('git',['-C',dir,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
     if(head!==commit)throw Error(`${name} clone is at ${head}; expected pinned ${commit}.`);
     const dirty=execFileSync('git',['-C',dir,'status','--porcelain','--untracked-files=no'],{encoding:'utf8'}).trim();
@@ -25,7 +25,13 @@ function check(){
   const robots=JSON.parse(fs.readFileSync(path.join(root,'ui/assets/robots/catalog.json'),'utf8'));for(const id of Object.keys(robots))if(fs.existsSync(path.join(root,'ui/assets/robots',id+'.glb.gz'))&&![robots[id].assetSha256].flat().includes(sha(path.join(root,'ui/assets/robots',id+'.glb.gz'))))throw Error(`Bundled ${id} CAD differs from its prepared hash.`);
 }
 function copy(from,to){fs.mkdirSync(path.dirname(to),{recursive:true});fs.cpSync(from,to,{recursive:true});}
-async function bundles(){
+async function views(){
+  const esbuild=require(path.join(deps,'esbuild')),common={bundle:true,logLevel:'warning',nodePaths:[deps],legalComments:'eof',target:'es2022',minify:true};
+  await esbuild.build({...common,entryPoints:[path.join(__dirname,'planning-entry.js')],format:'iife',globalName:'DeckPlanningLibs',platform:'browser',outfile:path.join(vendor,'planning.js')});
+  await esbuild.build({...common,entryPoints:[path.join(__dirname,'planning-entry.js')],format:'cjs',platform:'node',outfile:path.join(vendor,'planning.cjs')});
+  await esbuild.build({...common,entryPoints:[path.join(__dirname,'view-entry.js')],format:'iife',globalName:'DeckThree',platform:'browser',outfile:path.join(vendor,'three-view.js')});
+}
+async function physics(){
   const esbuild=require(path.join(deps,'esbuild'));
   // DSIM's online-only modules stay out of the bundle; see stubs/discordActivity.ts.
   const stubs={name:'deck-dsim-stubs',setup(b){b.onResolve({filter:/net\/discordActivity$/},()=>({path:path.join(__dirname,'stubs/discordActivity.ts')}));}};
@@ -106,16 +112,9 @@ async function bundles(){
   const mechanisms={name:'deck-mechanism-parts',setup(b){b.onLoad({filter:/[\\/]games[\\/]biobuzz[\\/](mounts|mechs|elements|play)\.ts$/},args=>({contents:patchMechanisms(path.basename(args.path),fs.readFileSync(args.path,'utf8').replaceAll('\r\n','\n')),loader:'ts'}));}};
   const common={bundle:true,logLevel:'warning',nodePaths:[deps],alias:{dsim:upstream.dsim.dir},plugins:[stubs,footprint,pushbot,barriers,current,coast,mechanisms],legalComments:'eof',target:'es2022',minify:true,
     define:{'import.meta.env':JSON.stringify({BASE_URL:'deck-asset://dsim/',DEV:false,PROD:true,MODE:'production'})}};
-  await esbuild.build({...common,entryPoints:[path.join(__dirname,'planning-entry.js')],format:'iife',globalName:'DeckPlanningLibs',platform:'browser',outfile:path.join(vendor,'planning.js')});
-  await esbuild.build({...common,entryPoints:[path.join(__dirname,'planning-entry.js')],format:'cjs',platform:'node',outfile:path.join(vendor,'planning.cjs')});
   await esbuild.build({...common,entryPoints:[path.join(__dirname,'dsim-host-entry.ts')],format:'cjs',platform:'node',outfile:path.join(out,'dsim-host.cjs')});
-  await esbuild.build({...common,define:{'import.meta.env':JSON.stringify({BASE_URL:'./vendor/',DEV:false,PROD:true,MODE:'production'})},entryPoints:[path.join(__dirname,'view-entry.js')],format:'iife',globalName:'DeckThree',platform:'browser',outfile:path.join(vendor,'three-view.js')});
 }
 function assets(){
-  fs.rmSync(path.join(vendor,'models'),{recursive:true,force:true});
-  if(!publicBuild)for(const name of ['field.glb','field-low.glb','elements.glb','README.md'])copy(path.join(upstream.dsim.dir,'public/models/biobuzz',name),path.join(vendor,'models/biobuzz',name));
-  const decode=path.join(root,'ui/assets/fields/decode.glb.gz');if(!publicBuild&&fs.existsSync(decode)){if(sha(decode)!=='7fd6aac73fead31e75f9e654a6437a45ca1916f5b481c0a7ca8cdeeb475370e9')throw Error('DECODE field CAD changed; review its source and hash.');fs.mkdirSync(path.join(vendor,'models/decode'),{recursive:true});fs.writeFileSync(path.join(vendor,'models/decode/field.glb'),require('node:zlib').gunzipSync(fs.readFileSync(decode)));}
-  for(const stale of ['dsim','dsim-view.js'])fs.rmSync(path.join(vendor,stale),{recursive:true,force:true});
   const occt=path.join(deps,'occt-import-js/dist');for(const file of ['occt-import-js.js','occt-import-js.wasm'])copy(path.join(occt,file),path.join(out,'occt',file));
   const licenses=path.join(vendor,'licenses');fs.rmSync(licenses,{recursive:true,force:true});fs.mkdirSync(licenses,{recursive:true});
   const notices={'DSIM-LICENSE':path.join(upstream.dsim.dir,'LICENSE'),'DSIM-NOTICE':path.join(upstream.dsim.dir,'NOTICE'),'PEDRO-LICENSE':path.join(root,'docs/PEDRO-ADAPTER-LICENSE.txt'),
@@ -152,9 +151,12 @@ function java(){
 }
 function walk(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]);}
 (async()=>{
-  check();fs.mkdirSync(vendor,{recursive:true});fs.mkdirSync(out,{recursive:true});
+  check();fs.mkdirSync(vendor,{recursive:true});
+  for(const stale of ['dsim','dsim-view.js','models'])fs.rmSync(path.join(vendor,stale),{recursive:true,force:true});
+  await views();if(viewOnly)return console.log('View build complete. The website and the app also need the full build: node tools/simulation/build.cjs');
+  fs.mkdirSync(out,{recursive:true});
   const followerSource=fs.readFileSync(path.join(__dirname,'java/deck/pathing/DeckFollower.java'),'utf8');fs.writeFileSync(path.join(root,'ui/sim-follower-source.js'),'(function(r){const s='+JSON.stringify(followerSource)+';if(typeof module===\"object\"&&module.exports)module.exports=s;else r.DeckFollowerSource=s;})(globalThis);\n');
-  await bundles();assets();const clockReads=skipJava?null:java();
+  await physics();assets();const clockReads=skipJava?null:java();
   const files=[...walk(vendor),...walk(path.join(root,'ui/assets/robots')).filter(f=>!f.endsWith('.glb')),...walk(path.join(root,'ui/assets/fields')),...['dsim-host.cjs','occt/occt-import-js.js','occt/occt-import-js.wasm'].map(f=>path.join(out,f))].filter(f=>!f.includes(path.sep+'licenses'+path.sep));
   let previous=null;try{previous=JSON.parse(fs.readFileSync(path.join(out,'manifest.json'),'utf8')).java;}catch{}
   const manifest={upstream:Object.fromEntries(Object.entries(upstream).map(([k,v])=>[k,v.commit])),versions,java:skipJava?previous:{runtime:fs.readFileSync(path.join(out,'java/release'),'utf8').match(/JAVA_VERSION="([^"]+)"/)[1],gson:'2.11.0',controller:'deck',clock:'injected simulation clock'},
