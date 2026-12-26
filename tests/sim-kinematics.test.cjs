@@ -122,3 +122,51 @@ test('an action can name parts directly: lift up, then open the claw a quarter s
   const d=new K.Driver(m);assert.equal(d.start('score'),true);let t=0;while(d.busy('Score')&&t<10){d.tick(.01,{});t+=.01;}near(t,2.5,.03);near([d.values().lift,d.values().claw],[12,40],1e-9);
   near(K.sampleTimeline(m,tl,1).lift,6,1e-9,'half way up at 1 s');
 });
+// A lift, a claw and a wrist, each with its motor; `gone` leaves parts out, as removing them in Setup → Mechanisms does.
+const arm=(steps,gone=[],extra={})=>({joints:['lift','claw','wrist'].filter(x=>!gone.includes(x)).map(id=>({id,name:id,type:'prismatic',axis:[0,0,1],lower:0,upper:20,states:{in:0,out:20}})),
+  actuators:['lift','claw','wrist'].filter(x=>!gone.includes(x)).map(id=>({id:id+'M',joint:id,kind:'servo',speed:10})),actions:[{name:'Score',steps}],...extra});
+const go=(id,after=null,more={})=>({actuator:id+'M',command:{state:'out'},after,delay:0,...more});
+test('removing a part keeps the order of the steps that are left, so parts that took turns never move together',()=>{
+  const left=(steps,gone=['claw'])=>K.sanitize(arm(steps,gone)).actions[0]?.steps;
+  // The wrist waited for the claw, which waited for the lift: a pause holds the claw's place, with its own wait first.
+  const chain=left([go('lift'),go('claw',0,{delay:2}),go('wrist',1,{delay:.5})]);assert.deepEqual(chain.map(s=>[s.actuator??'pause',s.after,s.delay]),[['liftM',null,0],['pause',0,2],['wristM',1,.5]]);
+  const m=K.sanitize(arm([go('lift'),go('claw',0,{delay:2,seconds:3}),go('wrist',1)],['claw']));near(K.timeline(m,m.actions[0]).steps.at(-1).start,7,.02,'lift 2 s, the claw’s wait 2 s and its own 3 s');
+  // A first step goes: what followed it still does not start with the others (the exported code refuses such an action).
+  assert.equal(left([go('lift'),go('claw'),go('wrist',1)])[2].after,1);
+  assert.deepEqual(left([go('claw'),go('wrist',0),go('lift')]).map(s=>s.after),[null,0,null]);
+  // Steps after one nothing waited for keep the step they follow.
+  assert.deepEqual(left([go('claw'),go('lift'),go('wrist',1)]).map(s=>[s.actuator,s.after]),[['liftM',null],['wristM',0]]);
+  assert.equal(left([go('claw'),go('claw',0)]),undefined,'nothing left to do');
+  // A wait for a sensor that is gone, and a reach on a joint that is gone, hold their place too.
+  assert.deepEqual(left([go('lift'),{wait:{sensor:'nope',is:true},after:0,delay:1},go('wrist',1)],[]).map(s=>s.after),[null,0,1]);
+  assert.deepEqual(left([go('lift'),{reach:{joint:'nope',point:[0,0,0],target:[0,0,0]},after:0},go('wrist',1)],[]).map(s=>s.after),[null,0,1]);
+});
+test('actions saved before load the same, whatever they hold',()=>{
+  const steps=[go('lift'),go('claw',0,{delay:.25}),{wait:{},after:1,delay:0,timeout:1},{pose:'Up',after:2,delay:0},{action:'Other',after:3,delay:0},{wait:{sensor:'s',is:true},after:null,delay:0,timeout:10},go('wrist',4,{seconds:2})];
+  const saved=K.sanitize(arm(steps,[],{sensors:[{id:'s',name:'S',kind:'limit',joint:'lift',at:0,band:.5}]}));assert.deepEqual(saved.actions[0].steps,steps);assert.deepEqual(K.sanitize(JSON.parse(JSON.stringify(saved))),saved);
+  const loose=K.sanitize(arm([{actuator:'liftM',command:{state:'out'}},go('claw',1),go('wrist',7)])).actions[0].steps;assert.deepEqual(loose.map(s=>[s.after,s.delay]),[[null,0],[null,0],[null,0]],'no after, itself, a later step');
+  assert.equal(K.sanitize(arm([{wait:{},timeout:1}])).actions[0].steps.length,1,'a pause of the student’s own');
+});
+const runs=(m,name=m.actions[0].name)=>{const d=new K.Driver(m);d.start(name);let t=0;while(d.busy(name)&&t<30){d.tick(.01,{});t+=.01;}return {d,t};};
+test('a position past the end stop ends at the stop, for the driver and for the preview alike',()=>{
+  const past=arm([go('lift')],['claw','wrist'],{poses:[{name:'High',values:{liftM:25}}]});past.joints[0].states.out=25;past.actions.push({name:'Pose',steps:[{pose:'High'}]});const m=K.sanitize(past);
+  for(const a of m.actions){const {d,t}=runs(m,a.name);near(t,2,.03,a.name+' is done');near(d.values().lift,20,1e-9);const tl=K.timeline(m,a);near(tl.duration,2,1e-9,'the preview’s length');near(K.sampleTimeline(m,tl,2).liftM,20,1e-9);}
+  const d=new K.Driver(m);d.start('Lift out');for(let k=0;k<300;k++)d.tick(.01,{});assert.equal(d.busy('Lift out'),false,'by the part’s name too');
+});
+test('a position step with a time also waits until the part is there, as the preview does',()=>{
+  const m=K.sanitize(arm([go('lift',null,{seconds:.5}),go('claw',0)])),tl=K.timeline(m,m.actions[0]);near(tl.steps[1].start,2,1e-9);
+  const d=new K.Driver(m);d.start('Score');let t=0;while(!d.axes.get('clawM').q&&t<10){d.tick(.01,{});t+=.01;}near(t,2,.03);
+});
+test('a preview counts how far a speed step moved the part, within its speed and end stops',()=>{
+  const make=velocity=>K.sanitize(arm([{actuator:'liftM',command:{velocity},seconds:1.5},{...go('lift',0),command:{state:'in'}}]));
+  for(const [v,at] of [[5,7.5],[50,15]]){const m=make(v),tl=K.timeline(m,m.actions[0]);near(tl.duration,runs(m).t,.03,'as long as the driver takes');near(K.sampleTimeline(m,tl,1.5).liftM,at,1e-9);}
+  const m=K.sanitize(arm([{actuator:'liftM',command:{effort:1},seconds:4},{...go('lift',0),command:{state:'in'}}])),tl=K.timeline(m,m.actions[0]);near(tl.duration,6,1e-9);near(K.sampleTimeline(m,tl,3.5).liftM,20,1e-9,'held at the stop');
+});
+test('the preview of an action with a wait moves the parts of its poses, also inside another action',()=>{
+  const m=K.sanitize({...arm([{pose:'Up'},{wait:{},timeout:1,after:0}]),poses:[{name:'Up',values:{liftM:20,clawM:5}}]});m.actions.push({name:'Outer',steps:[{action:'Score',after:null,delay:0}]});
+  for(const a of m.actions){const tl=K.timeline(m,a),end=K.sampleTimeline(m,tl,tl.duration);near([end.liftM,end.clawM],[20,5],1e-6,a.name);near(K.sampleTimeline(m,tl,1).liftM,10,.1);assert.equal(tl.steps.find(s=>s.pose).pose,'Up');}
+});
+test('a spinning part that is the second input of a differential never makes its follower jump',()=>{
+  const m=model({joints:[{id:'a',type:'continuous',axis:[1,0,0]},{id:'f',type:'continuous',axis:[1,0,0],rpm:300,drive:{signal:'feeder',of:'any'}},{id:'g',type:'continuous',axis:[1,0,0]}],couplings:[{kind:'differential',from:'a',to:'g',ratio:.5,plus:[{from:'f',ratio:.5}]}]});
+  assert.equal(m.couplings[0].plus.length,1);const d=new K.Driver(m);let last=0;for(let k=0;k<60;k++){d.tick(1/60,{feed:true});const now=K.resolve(m,d.values()).g[0];near(now-last,15,1e-3,'tick '+k);last=now;}
+});

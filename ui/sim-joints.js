@@ -485,7 +485,7 @@
         next.sensors=[...(next.sensors||[]),{id:sid,name:'Sensor '+n,kind:on.actuator?'encoder':'limit',...on,...(on.actuator?{cpr:537.7}:{at:0,band:.5})}];api.commit(next);return;}
       if(what==='sensor-remove'){const next=structuredClone(kin());next.sensors.splice(+b.dataset.v,1);api.commit(next);return;}
       if(what==='step-add'){const next=structuredClone(kin()),a=next.actions[ai],last=a.steps.at(-1);a.steps.push({...structuredClone(last),after:a.steps.length-1,delay:0});api.commit(next);return;}
-      if(what==='step-remove'){const next=structuredClone(kin()),a=next.actions[ai],n=+b.closest('[data-step]').dataset.step;a.steps.splice(n,1);for(const st of a.steps)if(st.after!==null&&st.after>=n)st.after=st.after>n?st.after-1:null;if(!a.steps.length)next.actions.splice(ai,1);api.commit(next);return;}
+      if(what==='step-remove'){const next=structuredClone(kin()),a=next.actions[ai],n=+b.closest('[data-step]').dataset.step;const [gone]=a.steps.splice(n,1);for(const st of a.steps)if(st.after===n){st.after=gone.after;st.delay+=gone.delay;}else if(st.after>n)st.after--;if(!a.steps.length)next.actions.splice(ai,1);api.commit(next);return;}
       if(what==='demo'){play();return;}
       if(what==='hitboxes'){api.setHitboxes?.(!api.hitboxes?.());lastKey='';render();return;}
       if(what==='toggle'){open=open===id?null:id;mode=null;if(demo)play();values={};showPose();render();return;}
@@ -503,7 +503,7 @@
       if(what==='motor-add'){const next=structuredClone(kin()),mid=motorId(next,j.id);
         // The motor its type is usually driven by (a servo for a claw, a geared DC motor and spool for a lift), as the FTC
         // part it usually is (DeckActuators): its speed, torque and encoder counts.
-        next.actuators.push(actuatorFor(j,mid));
+        const motor=actuatorFor(j,mid);if(motor.device)motor.device=root.DeckActuators.freeDevice(next.actuators,motor.device);next.actuators.push(motor);
         // Steps that moved the part now move its motor.
         for(const a of next.actions)for(const st of a.steps)if(st.actuator===j.id)st.actuator=mid;for(const p of next.poses||[])if(j.id in p.values){p.values[mid]=p.values[j.id];delete p.values[j.id];}
         api.commit(next);status('Motor added. Set its gearing, and its free speed and stall torque from its datasheet to see what it can do.');return;}
@@ -523,10 +523,12 @@
       if(what==='unloop'){const next=structuredClone(kin());next.loops.splice(+b.dataset.v,1);api.commit(next);return;}
       if(what==='remove'){const next=structuredClone(kin());next.joints=next.joints.filter(x=>x.id!==id);for(const x of next.joints)if(x.parent===id)x.parent=null;open=null;mode=null;api.commit(next);return;}
     });
+    // Steps go to a pose or an action by its name (the first that has it), so they take its new name.
+    function renamed(list,x,key,name,actions){const own=v=>v?.toLowerCase()===x.name.toLowerCase();if(list.find(y=>own(y.name))===x)for(const a of actions)for(const st of a.steps)if(own(st[key]))st[key]=name;}
     host.addEventListener('change',e=>{
       const el=e.target,act=el.closest('[data-action]');
       if(act&&!el.closest('[data-id]')){const i=+act.dataset.action,next=structuredClone(kin()),a=next.actions[i];if(!a)return;
-        if(el.dataset.act==='name'){const name=el.value.trim();if(name)a.name=name;}
+        if(el.dataset.act==='name'){const name=el.value.trim();if(name){renamed(next.actions,a,'action',name,next.actions);a.name=name;}}
         else if(el.dataset.act==='repeat'){const n=Math.round(el.valueAsNumber);if(n>1)a.repeat=Math.min(100,n);else delete a.repeat;}
         else{const n=+el.closest('[data-step]').dataset.step,st=a.steps[n],f2=el.dataset.stepF,v=el.value,num2=el.valueAsNumber;
           if(f2==='kind'){const fresh=newStep(v,a.name);if(!fresh)return;a.steps[n]={...fresh,after:st.after,delay:st.delay};}
@@ -536,7 +538,7 @@
           else if(f2==='value'&&finite(num2)){if('above' in st.wait)st.wait.above=num2;else if('below' in st.wait)st.wait.below=num2;}
           else if(f2==='timeout'&&finite(num2))st.timeout=Math.max(0,num2);else if(f2==='after')st.after=v===''?null:+v;else if(f2==='delay'&&finite(num2))st.delay=num2;}
         api.commit(next);return;}
-      const pose=el.closest('[data-pose]');if(pose&&el.dataset.poseF==='name'){const next=structuredClone(kin()),p=next.poses[+pose.dataset.pose],name=el.value.trim();if(p&&name){p.name=name;api.commit(next);}return;}
+      const pose=el.closest('[data-pose]');if(pose&&el.dataset.poseF==='name'){const next=structuredClone(kin()),p=next.poses[+pose.dataset.pose],name=el.value.trim();if(p&&name){renamed(next.poses,p,'pose',name,next.actions);p.name=name;api.commit(next);}return;}
       const sensor=el.closest('[data-sensor]');if(sensor){const next=structuredClone(kin()),x=next.sensors[+sensor.dataset.sensor],f3=el.dataset.sensorF;if(!x)return;
         if(f3==='name'){const name=el.value.trim();if(name)x.name=name;}else if(f3==='kind'){x.kind=el.value;if(x.kind==='encoder')x.cpr??=537.7;if(x.kind==='limit'){x.at??=0;x.band??=.5;}}
         else if(f3==='on'){const [t,ref]=[el.value.slice(0,1),el.value.slice(2)];delete x.actuator;delete x.joint;delete x.index;x[t==='a'?'actuator':'joint']=ref;}
@@ -550,7 +552,7 @@
       if(el.matches('[data-loop-other]')){if(mode?.kind==='loop'&&mode.joint===id)mode.other=el.value;return;}
       if(el.dataset.stateName!==undefined){const old=el.dataset.stateName,name=el.value.trim().slice(0,24);if(!name||name===old||name in (j.states||{}))return;
         // The positions keep their order, so the box stays on its own row; a name of digits goes to the top of the list, so its box is left.
-        if(/^\d+$/.test(name))el.blur();change(id,x=>{x.states=Object.fromEntries(Object.entries(x.states||{}).map(([k,v])=>[k===old?name:k,v]));});return;}
+        if(/^\d+$/.test(name))el.blur();change(id,(x,next)=>K().renameState(next,x,old,name));return;}
       if(el.dataset.stateValue!==undefined){if(finite(el.valueAsNumber)&&el.dataset.stateValue in (j.states||{}))change(id,x=>{x.states[el.dataset.stateValue]=el.valueAsNumber;});return;}
       if(!f)return;const v=el.type==='number'?el.valueAsNumber:el.value;
       // An empty limit box takes the limit away.

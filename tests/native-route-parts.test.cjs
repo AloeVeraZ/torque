@@ -46,6 +46,12 @@ test('only verified referenced joints enter the robot file',()=>{
   p.calibration.hub.readout=[];
   assert.deepEqual(F.onBotJava(args).armActions,[]);
 });
+test('an action whose middle part was removed never sends its other parts together',()=>{
+  const p=fixture(),at=id=>p.kinematics.actuators.find(x=>x.id===id),step=(id,after)=>({actuator:id,command:{target:at(id)?.home??0},after});
+  p.kinematics.actions=[{name:'Both',steps:[step('armServo',null),step('liftMotor',null)]},{name:'Turns',steps:[step('armServo',null),step('gone',null),step('liftMotor',1)]}];p.kinematics=K.sanitize(p.kinematics);
+  assert.deepEqual(F.onBotJava(options(p,['Both'])).armActions,['armServo','liftMotor']);
+  const out=F.onBotJava(options(p,['Turns']));assert.deepEqual(out.armActions,[]);assert.match(out.omittedActions,/separate steps at a pin/);
+});
 test('unreachable targets and incomplete wiring omit hardware outputs',()=>{
   const p=fixture();
   p.robot.wiring.sensors=[];

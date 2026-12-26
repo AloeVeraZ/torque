@@ -489,7 +489,7 @@
     const heldBy=(i,start)=>nodes.some((n,k)=>n.type==='actuator'&&k!==start&&rigidRoot[k]===rigidRoot[i]);
     const ratioAcross=(i,j)=>{const ta=teethOf(nodes[i].name),tb=teethOf(nodes[j].name);return ta&&tb?ta/tb:radius(nodes[i].box,lineAxis[i])/Math.max(radius(nodes[j].box,lineAxis[j]),1e-9);};
     // Which way a right angle turns the next gear: the two turn so that their teeth move together where they meet.
-    function angleSign(i,j){const ci=center(nodes[i].box),cj=center(nodes[j].box),ax=lineAxis[i],bx=lineAxis[j],k=[0,1,2].find(x=>x!==ax&&x!==bx),meet=[0,0,0];meet[ax]=cj[ax];meet[bx]=ci[bx];meet[k]=(ci[k]+cj[k])/2;return Math.sign(ci[ax]-meet[ax])*Math.sign(cj[bx]-meet[bx])*(((ax+1)%3===bx)?-1:1)*-1||-1;}
+    function angleSign(i,j){const ci=center(nodes[i].box),cj=center(nodes[j].box),ax=lineAxis[i],bx=lineAxis[j],k=[0,1,2].find(x=>x!==ax&&x!==bx),meet=[0,0,0];meet[ax]=cj[ax];meet[bx]=ci[bx];meet[k]=(ci[k]+cj[k])/2;return -Math.sign(ci[ax]-meet[ax])*Math.sign(cj[bx]-meet[bx])||-1;}
     // Everything an actuator turns: the groups locked together, each with its speed in turns per turn of the actuator (signed
     // about the group's axis, +x, +y or +z), the rods and gears in it, what rides on its rod (wheels, spacers, the pieces of a
     // star wheel), and the parts where the drive stopped.

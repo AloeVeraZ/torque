@@ -333,7 +333,7 @@
       const row=el.closest('[data-state]')?.dataset.state;
       if(el.matches('[data-m-state-name]')){const name=String(v).trim().slice(0,24);if(!name||name===row)return;
         // A name of digits goes to the top of the list, so its box does not stay in use on another position's row.
-        if(/^\d+$/.test(name))el.blur();change(next=>{const j=jointOf(next,id);if(name in j.states)return false;j.states=Object.fromEntries(Object.entries(j.states).map(([k,x])=>[k===row?name:k,x]));});return;}
+        if(/^\d+$/.test(name))el.blur();change(next=>{const j=jointOf(next,id);if(name in j.states)return false;K().renameState(next,j,row,name);});return;}
       if(el.dataset.mMore!==undefined){const name=String(v).trim();if(!/^[A-Za-z][\w .-]{0,39}$/.test(name)){status('A name in the robot configuration must start with a letter and use only letters, digits, spaces, _ . or -.');return;}change(next=>{const x=actOf(next,id)?.more?.[+el.dataset.mMore];if(!x)return false;x.device=name;});return;}
       if(el.dataset.mMoreRev!==undefined){change(next=>{const x=actOf(next,id)?.more?.[+el.dataset.mMoreRev];if(!x)return false;if(v)x.reversed=true;else delete x.reversed;});return;}
       if(el.matches('[data-m-state-value]')){if(!finite(v))return;change(next=>{const j=jointOf(next,id);if(!(row in j.states))return false;j.states[row]=v;});return;}
@@ -345,7 +345,7 @@
       if(f==='name'){const name=String(v).trim().slice(0,40);if(!name)return;change(next=>{if(next.joints.some(x=>x.id!==id&&x.name.toLowerCase()===name.toLowerCase())){status(`Another part is already called “${name}”. Give each part its own name, because route actions find parts by name.`);return false;}
         const j=jointOf(next,id),a=actOf(next,id);j.name=name;if(a){a.name=name;}});return;}
       if(f==='kind'){const t=TY().TYPES[v];if(!t)return;change(next=>{const j=jointOf(next,id),r=TY().retype(j,v,{rows:api.rows?.()});for(const k of Object.keys(j))delete j[k];Object.assign(j,r);
-        const a=actOf(next,id),spec=TY().motorFor(v);if(!a||a.kind!==spec.kind){next.actuators=next.actuators.filter(x=>x.joint!==id);if(j.drive?.signal==='action'&&t.motor)next.actuators.push({...A().create({id:a?.id||motorId(next,id),joint:id,name:j.name,spec,speed:j.speed??90,travel:A().travelOf(j),states:j.states}),...(a?.device?{device:a.device}:{})});}
+        const a=actOf(next,id),spec=TY().motorFor(v);if(!a||a.kind!==spec.kind){next.actuators=next.actuators.filter(x=>x.joint!==id);if(j.drive?.signal==='action'&&t.motor){const fresh=A().create({id:a?.id||motorId(next,id),joint:id,name:j.name,spec,speed:j.speed??90,travel:A().travelOf(j),states:j.states});fresh.device=a?.device||A().freeDevice(next.actuators,fresh.device);next.actuators.push(fresh);}}
         else fitLimits(j,a);});return;}
       if(f==='actuator'){change(next=>{const j=jointOf(next,id),a=actOf(next,id);next.actuators=next.actuators.filter(x=>x.joint!==id);if(v==='none')return;
         const usual=TY().motorFor(j.kind),kit=j.product?.url&&root.DeckMechCatalog?.ITEMS.find(item=>item.url===j.product.url)?.preset?.motor;

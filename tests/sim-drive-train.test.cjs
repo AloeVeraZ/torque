@@ -163,6 +163,11 @@ test('a gear on a bearing turns freely, and a differential stops the drive',()=>
   const bevels=[part('mo','Motor Part',[-3,0,0],[3,1.4,1.4]),part('b1','Bevel gear 20T',[-1,0,0],[.3,1,1]),part('b2','Bevel gear 20T',[-.35,0,-.55],[1,1,.3]),part('b3','Bevel gear 20T',[.3,0,0],[.3,1,1]),part('out','shaft',[2.3,0,0],[4,.3,.3])],diff=H.driveTrain(bevels),g=diff.spread(diff.actuators[0]);
   assert.ok(!g.groups.some(x=>x.refs.includes('#out')),'the far shaft is not driven through a differential');assert.ok(g.stopped.length>0,'and it says where it stopped');
   const pair=H.driveTrain(bevels.filter(p=>p.ref!=='#b3').concat(part('out2','shaft',[-.35,0,-2.4],[.3,.3,4])));assert.ok(pair.spread(pair.actuators[0]).groups.some(x=>x.refs.includes('#out2')),'one right angle does carry it');});
+test('a right angle turns the far shaft the same way whichever axes the CAD has the two gears on',()=>{
+  // The same two bevels (the first behind, the second to one side) with their shafts on every pair of axes.
+  for(let a=0;a<3;a++)for(let b=0;b<3;b++){if(a===b)continue;const c=3-a-b,put=(x,y,z)=>{const v=[0,0,0];v[a]=x;v[b]=y;v[c]=z;return v;};
+    const t=H.driveTrain([part('mo','Motor Part',put(-3,0,0),put(3,1.4,1.4)),part('b1','Bevel gear 20T',put(-1,0,0),put(.3,1,1)),part('b2','Bevel gear 20T',put(-.35,-.55,0),put(1,.3,1)),part('far','shaft',put(-.35,-2.4,0),put(.3,4,.3)),part('out','shaft',put(2.3,0,0),put(4,.3,.3))]);
+    assert.equal(t.spread(t.actuators[0]).groups.find(g=>g.refs.includes('#far'))?.speed,-1,`from ${'xyz'[a]} to ${'xyz'[b]}`);}});
 test('the plan: a joint on the train gets its ratio, every other shaft follows it, a shaft two motors reach at different speeds is left alone',()=>{
   const train=H.driveTrain(TRAIN),joints=[{id:'feeder1',type:'continuous',parts:['#gecko'],drive:{signal:'feeder',of:'any'}}],leaves=j=>new Set(j.parts),[plan]=H.spinPlan(train,joints,leaves);
   assert.equal(plan.primaries[0].joint.id,'feeder1');assert.equal(plan.primaries[0].speed,.5);assert.ok(plan.primaries[0].extra.includes('#r1'),'its whole shaft');

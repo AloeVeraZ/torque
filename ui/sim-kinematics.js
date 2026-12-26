@@ -185,23 +185,30 @@
   // there; a speed step ends after its `seconds`.
   // Two more kinds of step: another action by name (a reusable preset, ending when it ends), and a wait that ends once
   // a sensor, joint or actuator reads above or below a value or a switch is (or is not) closed, or after its timeout.
+  // A step that cannot be kept (its part was removed) leaves a pause in its place when a kept step waits for it, so the
+  // steps after it never start together with the ones they came after.
   const sanitizeAction=(actuatorIds,refs={})=>raw=>{
-    if(!raw||typeof raw.name!=='string'||!raw.name.trim())return null;const steps=[];
-    for(const s of (Array.isArray(raw.steps)?raw.steps:[]).slice(0,48)){if(!s)continue;
-      const base={after:Number.isInteger(s.after)&&s.after>=0&&s.after<steps.length?s.after:null,delay:num(s.delay,0,0,600)};
-      if(typeof s.action==='string'&&text(s.action,40)){steps.push({action:text(s.action,40),...base});continue;}
+    if(!raw||typeof raw.name!=='string'||!raw.name.trim())return null;const list=(Array.isArray(raw.steps)?raw.steps:[]).slice(0,48),made=[],at=[],steps=[];
+    const start=(s,i)=>({after:Number.isInteger(s?.after)&&s.after>=0&&s.after<i?s.after:null,delay:num(s?.delay,0,0,600)});
+    for(const [i,s] of list.entries()){if(!s)continue;const base=start(s,i);
+      if(typeof s.action==='string'&&text(s.action,40)){made[i]={action:text(s.action,40),...base};continue;}
       // A named pose, or a point on a link to bring to a target (and directions to aim): every mover goes together.
-      if(typeof s.pose==='string'&&text(s.pose,40)){steps.push({pose:text(s.pose,40),...base});continue;}
+      if(typeof s.pose==='string'&&text(s.pose,40)){made[i]={pose:text(s.pose,40),...base};continue;}
       if(s.reach&&typeof s.reach==='object'){const g=s.reach,aim=(Array.isArray(g.aim)?g.aim:[]).slice(0,2).filter(x=>x&&vec(x.local)&&vec(x.target)).map(x=>({local:vec(x.local),target:vec(x.target)}));
-        if(refs.joints?.has(g.joint)&&vec(g.point)&&vec(g.target))steps.push({reach:{joint:g.joint,point:vec(g.point),target:vec(g.target),...(aim.length?{aim}:{})},...base});continue;}
+        if(refs.joints?.has(g.joint)&&vec(g.point)&&vec(g.target))made[i]={reach:{joint:g.joint,point:vec(g.point),target:vec(g.target),...(aim.length?{aim}:{})},...base};continue;}
       if(s.wait&&typeof s.wait==='object'){const w=s.wait,on=refs.sensors?.has(w.sensor)?{sensor:w.sensor}:refs.actuators?.has(w.actuator)?{actuator:w.actuator}:refs.joints?.has(w.joint)?{joint:w.joint,...(finite(w.index)?{index:Math.max(0,Math.round(w.index))}:{})}:{};
         const cond={...(finite(w.above)?{above:w.above}:{}),...(finite(w.below)?{below:w.below}:{}),...(typeof w.is==='boolean'?{is:w.is}:{})},timed=finite(s.timeout)?{timeout:clamp(s.timeout,0,600)}:{};
-        if(Object.keys(on).length&&Object.keys(cond).length)steps.push({wait:{...on,...cond},...base,...timed});else if(timed.timeout!==undefined)steps.push({wait:{},...base,...timed});continue;}
+        if(Object.keys(on).length&&Object.keys(cond).length)made[i]={wait:{...on,...cond},...base,...timed};else if(timed.timeout!==undefined)made[i]={wait:{},...base,...timed};continue;}
       if(!actuatorIds.has(s.actuator))continue;const c=s.command||{};
       const command=typeof c.state==='string'?{state:text(c.state,24)}:finite(c.target)?{target:c.target}:finite(c.velocity)?{velocity:c.velocity}:finite(c.effort)?{effort:clamp(c.effort,-1,1)}:null;if(!command)continue;
-      steps.push({actuator:s.actuator,command,after:Number.isInteger(s.after)&&s.after>=0&&s.after<steps.length?s.after:null,delay:num(s.delay,0,0,600),...(finite(s.seconds)?{seconds:clamp(s.seconds,0,600)}:{})});}
+      made[i]={actuator:s.actuator,command,...base,...(finite(s.seconds)?{seconds:clamp(s.seconds,0,600)}:{})};}
+    const waited=i=>list.some((s,k)=>k>i&&start(s,k).after===i&&(made[k]||waited(k)));
+    if(made.some(Boolean))list.forEach((s,i)=>{const st=made[i]||(waited(i)?{wait:{},...start(s,i),timeout:num(s?.seconds,0,0,600)}:null);if(!st)return;at[i]=steps.length;steps.push({...st,after:st.after===null?null:at[st.after]});});
     return steps.length?{name:text(raw.name,40),steps,...(Number.isInteger(raw.repeat)&&raw.repeat>1?{repeat:Math.min(100,raw.repeat)}:{})}:null;};
   const EMPTY=()=>sanitize({});
+  // A joint's named position takes another name, in its place in the list, and the steps that go to it follow.
+  function renameState(model,j,old,name){j.states=Object.fromEntries(Object.entries(j.states||{}).map(([k,v])=>[k===old?name:k,v]));
+    const by=new Set([j.id,...model.actuators.filter(a=>a.joint===j.id&&!a.states).map(a=>a.id)]);for(const a of model.actions)for(const s of a.steps)if(by.has(s.actuator)&&s.command.state===old)s.command.state=name;}
   const statesOf=(model,a)=>a.states||model.joints.find(x=>x.id===a.joint)?.states||{};
   // Transmission stages from actuator to joint. A stage's factor is how far its input turns per unit of its output.
   function sanitizeStages(v){if(!Array.isArray(v))return null;
@@ -250,9 +257,9 @@
   // A table of [input, output] points, sorted, one output per input.
   const curveOf=v=>{if(!Array.isArray(v))return null;const pts=v.filter(p=>Array.isArray(p)&&finite(p[0])&&finite(p[1])).map(p=>[+p[0],+p[1]]).sort((a,b)=>a[0]-b[0]).filter((p,i,a)=>!i||p[0]>a[i-1][0]).slice(0,256);return pts.length>=2?pts:null;};
   // What an action step moves: an actuator (its named positions, else its joint's), or a part moved by route actions.
-  function mover(model,id){const a=model.actuators.find(x=>x.id===id);if(a){const j=model.joints.find(x=>x.id===a.joint),l=limitsOf(j)[a.index],states=statesOf(model,a),st=Object.values(states).filter(finite);
-      return {...a,states,home:finite(a.home)?a.home:valuesOf(j,j?.home||0)[a.index]??0,...(a.response==='pneumatic'?{ends:st.length>=2?[Math.min(...st),Math.max(...st)]:l&&l.every(finite)?l:null}:{})};}
-    const j=model.joints.find(x=>x.id===id);return j?{id,speed:j.speed||90,accel:0,states:j.states||{},home:valuesOf(j,j.home||0)[0]??0,joint:id}:null;}
+  function mover(model,id){const a=model.actuators.find(x=>x.id===id);if(a){const j=model.joints.find(x=>x.id===a.joint),l=limitsOf(j)[a.index],range=l||[-Infinity,Infinity],states=statesOf(model,a),st=Object.values(states).filter(finite);
+      return {...a,states,range,home:finite(a.home)?a.home:valuesOf(j,j?.home||0)[a.index]??0,...(a.response==='pneumatic'?{ends:st.length>=2?[Math.min(...st),Math.max(...st)]:l&&l.every(finite)?l:null}:{})};}
+    const j=model.joints.find(x=>x.id===id),l=j&&limitsOf(j)[0];return j?{id,speed:j.speed||90,accel:0,states:j.states||{},range:l||[-Infinity,Infinity],home:valuesOf(j,j.home||0)[0]??0,joint:id}:null;}
   // ---------------------------------------------------------------- part refs against the CAD's assembly tree
   // tree: the stored body's parts ({nodes:[{name,parent}], leaf:[node index of each leaf]}).
   function partIndex(tree){
@@ -378,7 +385,7 @@
         const tau=m.inertia*m.free*si/m.stall,T=Math.max(.05,4*tau);m.p??=1/(m.free*T);Object.assign(this,{response,motor:m,tau,T,sum:0,still:0});}
     }
     // A move to a target, at its own speed and acceleration or at those given for this move (a coordinated move).
-    to(target,{speed,accel}={}){this.vmax=speed??this.speed;this.amax=accel??this.accel;if(this.response==='pneumatic'){const [lo,hi]=this.ends;target=Math.abs(target-lo)<=Math.abs(target-hi)?lo:hi;}this.target=target;this.velocity=null;this.effort=null;this.sum=0;this.still=0;this.command={mode:'position',value:target};}
+    to(target,{speed,accel}={}){this.vmax=speed??this.speed;this.amax=accel??this.accel;if(this.response==='pneumatic'){const [lo,hi]=this.ends;target=Math.abs(target-lo)<=Math.abs(target-hi)?lo:hi;}target=clamp(target,this.lower,this.upper);this.target=target;this.velocity=null;this.effort=null;this.sum=0;this.still=0;this.command={mode:'position',value:target};}
     spin(velocity){if(this.response==='pneumatic'){this.to(velocity>=0?this.ends[1]:this.ends[0]);}else{this.velocity=velocity;this.effort=null;}this.command={mode:'velocity',value:velocity};}
     push(effort){effort=clamp(effort,-1,1);if(this.response==='motor'){this.effort=effort;this.velocity=null;}else if(this.response==='pneumatic')this.to(effort>=0?this.ends[1]:this.ends[0]);else{this.velocity=effort*this.speed;this.effort=null;}this.command={mode:'effort',value:effort};}
     get done(){if(this.velocity!==null||this.effort!==null)return false;
@@ -494,7 +501,7 @@
       for(const j of m.joints){const axis=this.axes.get('joint:'+j.id);if(axis)this.q[j.id]=axis.q;}
       for(const a of m.actuators){const axis=this.axes.get(a.id),j=m.joints.find(x=>x.id===a.joint),v=valuesOf(j,this.q[j.id]);v[a.index]=axis.q;this.q[j.id]=v.length===1?v[0]:v;}
       // A joint others follow keeps counting past a turn, or its followers would jump when it wrapped.
-      const led=new Set(m.couplings.map(c=>c.from));
+      const led=new Set(m.couplings.flatMap(c=>[c.from,...(c.plus||[]).map(t=>t.from)]));
       for(const j of m.joints){const d=j.drive;if(!d)continue;const n=+String(d.of||'').split(':')[1]||0,rate=shownRate,turn=v=>led.has(j.id)?v:wrap360(v);
         if(d.signal==='turret')this.q[j.id]=(s.turrets?.[n]??0)-(j.zero||0);
         else if(d.signal==='deploy'){const f=clamp(s.kick?.[n]??0,0,1),up=j.states?.raised??0,down=j.states?.lowered??0;this.q[j.id]=up+(down-up)*f;}
@@ -525,7 +532,7 @@
         if(st.movers){if(st.movers.every(id=>(this.axes.get(id)||this.axes.get('joint:'+id)).done))st.end=this.time;return;}
         if(s.wait!==undefined){if(this.met(s.wait)||finite(s.timeout)&&this.time-st.start>=s.timeout-1e-9)st.end=this.time;return;}
         const axis=this.axes.get(s.actuator)||this.axes.get('joint:'+s.actuator);if(!axis){st.end=this.time;return;}
-        const timed=finite(s.seconds)||axis.velocity!==null||axis.effort!==null;if(timed?this.time-st.start>=(s.seconds??0)-1e-9:axis.done){st.end=this.time;if((axis.velocity!==null||axis.effort!==null)&&finite(s.seconds))axis.spin(0);}});
+        const timed=finite(s.seconds)||axis.velocity!==null||axis.effort!==null;if((!timed||this.time-st.start>=(s.seconds??0)-1e-9)&&(axis.velocity!==null||axis.effort!==null||axis.done)){st.end=this.time;if((axis.velocity!==null||axis.effort!==null)&&finite(s.seconds))axis.spin(0);}});
       if(r.cycle<(r.action.repeat||1)&&r.steps.every(x=>x.end!==null)){r.cycle++;r.t0=this.time;r.steps=steps.map(()=>({start:null,end:null}));this.stepAction(r);}
     }
     // Sends every mover of a goal ({moverId: value}) to its value so all arrive together: each trapezoid is the slowest
@@ -589,12 +596,12 @@
         if(s.action!==undefined){const sub=findAction(model,s.action),rec={action:s.action,start:begin,end:begin,velocity:null,...(depth?{depth}:{})};local.push(rec);out.push(rec);
           if(sub&&depth<6&&!names.includes(sub.name.toLowerCase()))rec.end=run(sub,begin,depth+1,[...names,sub.name.toLowerCase()]);return;}
         const a=mover(model,s.actuator),c=s.command;if(at[a.id]===undefined)at[a.id]=a.home;
-        let target=at[a.id],seconds=0,velocity=finite(c.velocity)?c.velocity:finite(c.effort)?c.effort*a.speed:null;
+        let target=at[a.id],seconds=0,velocity=finite(c.velocity)?clamp(c.velocity,-a.speed,a.speed):finite(c.effort)?c.effort*a.speed:null;
         if(c.state!==undefined&&finite(a.states?.[c.state]))target=a.states[c.state];else if(finite(c.target))target=c.target;
         // A pneumatic cylinder goes to an end: the nearer one for a position, the one a speed or effort points at.
         if(a.ends){target=velocity!==null?(velocity>=0?a.ends[1]:a.ends[0]):Math.abs(target-a.ends[0])<=Math.abs(target-a.ends[1])?a.ends[0]:a.ends[1];velocity=null;}
-        if(velocity!==null)seconds=s.seconds??0;else seconds=Math.max(s.seconds??0,moveSeconds(target-at[a.id],a.speed,a.accel));
-        const rec={actuator:a.id,start:begin,end:begin+seconds,from:at[a.id],to:target,velocity,...(depth?{depth}:{})};local.push(rec);out.push(rec);if(velocity===null)at[a.id]=target;});
+        if(velocity!==null)seconds=s.seconds??0;target=clamp(velocity===null?target:at[a.id]+velocity*seconds,...a.range);if(velocity===null)seconds=Math.max(s.seconds??0,moveSeconds(target-at[a.id],a.speed,a.accel));
+        const rec={actuator:a.id,start:begin,end:begin+seconds,from:at[a.id],to:target,velocity,...(depth?{depth}:{})};local.push(rec);out.push(rec);at[a.id]=target;});
       if(cycle>1)for(let k=from;k<out.length;k++)out[k].cycle=cycle;return Math.max(t0,...local.map(x=>x.end));};
     run(action,0,0,[action.name.toLowerCase()]);
     return {steps:out,duration:Math.max(0,...out.map(s=>s.end))};
@@ -603,7 +610,7 @@
   const findPose=(model,name)=>(model.poses||[]).find(p=>p.name.toLowerCase()===String(name).toLowerCase())?.values||null;
   // A coordinated move: for each mover, where it goes and the speed and acceleration that make it take as long as the
   // slowest (scaling a trapezoid's speed by k and its acceleration by k² scales its time by 1/k, keeping its shape).
-  function coordinate(model,goal,now){const out=[];for(const [id,to] of Object.entries(goal)){const m=mover(model,id),from=now(id);if(!m||!finite(from)||!finite(to))continue;out.push({id,from,to,m,T:moveSeconds(to-from,m.speed,m.accel)});}
+  function coordinate(model,goal,now){const out=[];for(const [id,q] of Object.entries(goal)){const m=mover(model,id),from=now(id);if(!m||!finite(from)||!finite(q))continue;const to=clamp(q,...m.range);out.push({id,from,to,m,T:moveSeconds(to-from,m.speed,m.accel)});}
     const T=Math.max(0,...out.map(p=>p.T));return out.map(p=>{const k=T>0&&p.T>0?p.T/T:1;return {id:p.id,from:p.from,to:p.to,seconds:T,speed:p.m.speed*k,accel:(p.m.accel||0)*k*k};});}
   // Movers for each joint value: the actuator on it (its value index), or the joint itself when route actions move it.
   function moversOf(model){const out=new Map();for(const a of model.actuators){const k=a.joint+':'+(a.index||0);if(!out.has(k))out.set(k,a.id);}
@@ -622,12 +629,13 @@
     const d=new Driver(model),axisOf=id=>d.axes.get(id)||d.axes.get('joint:'+id);
     for(const [id,v] of Object.entries(from)){const x=axisOf(id);if(x&&finite(v)){x.q=v;x.target=v;x.command={mode:'position',value:v};}}
     const r=d.run(action),movers=new Set(),values={},record=()=>{for(const id of movers)(values[id]??=[]).push(axisOf(id).q);};
-    const collect=act=>{for(const s of act.steps){if(s.actuator&&axisOf(s.actuator))movers.add(s.actuator);}};collect(action);for(const a of model.actions)collect(a);
+    for(const id of [...model.actuators.map(a=>a.id),...moversOf(model).values()])if(axisOf(id))movers.add(id);
     d.running.push(r);d.stepAction(r);record();
     for(let k=0;k<144000&&r.steps.some(x=>x.end===null);k++){d.tick(dt,{});record();}
     const at=t=>Math.min(Math.round(t/dt),Object.values(values)[0]?.length-1||0),out=[];
     const flat=(run,depth)=>run.action.steps.forEach((s,i)=>{const st=run.steps[i],start=st.start??d.time,end=st.end??d.time,extra=depth?{depth}:{};
       if(s.action!==undefined){out.push({action:s.action,start,end,velocity:null,...extra});if(st.child)flat(st.child,depth+1);}
+      else if(s.pose!==undefined||s.reach!==undefined){out.push({[s.pose!==undefined?'pose':'reach']:s.pose??s.reach,start,end,velocity:null,...extra});for(const id of st.movers||[])out.push({actuator:id,start,end,from:values[id]?.[at(start)],to:values[id]?.[at(end)],velocity:null,depth:depth+1});}
       else if(s.wait!==undefined)out.push({wait:s.wait,start,end,met:st.end!==null&&d.met(s.wait),velocity:null,...extra});
       else out.push({actuator:s.actuator,start,end,from:values[s.actuator]?.[at(start)],to:values[s.actuator]?.[at(end)],velocity:null,...extra});});
     flat(r,0);
@@ -639,7 +647,7 @@
     if(tl.track){const {dt,values}=tl.track;for(const s of tl.steps){if(!s.actuator||v[s.actuator]!==undefined||t<s.start)continue;const arr=values[s.actuator];if(!arr?.length)continue;
       const x=clamp(t/dt,0,arr.length-1),i=Math.floor(x),j=Math.min(arr.length-1,i+1);v[s.actuator]=arr[i]+(arr[j]-arr[i])*(x-i);}return v;}
     for(const s of tl.steps){if(!s.actuator)continue;const a=mover(model,s.actuator);if(t<s.start)continue;
-    if(s.velocity!==null){v[a.id]=(v[a.id]??s.from)+s.velocity*(Math.min(t,s.end)-s.start);continue;}
+    if(s.velocity!==null){v[a.id]=clamp((v[a.id]??s.from)+s.velocity*(Math.min(t,s.end)-s.start),...a.range);continue;}
     const total=s.end-s.start,u=total>0?clamp((t-s.start)/total,0,1):1;v[a.id]=s.from+(s.to-s.from)*profile(u,s.speed!==undefined?{speed:s.speed,accel:s.accel}:a,Math.abs(s.to-s.from));}
     return v;}
   // Fraction of the distance covered at fraction u of a trapezoid's time.
@@ -697,7 +705,7 @@
     if(n===removed){delete j.drive;j.note=(j.note?j.note+' ':'')+'Its mechanism was removed.';}else if(n>removed)d.of=kind+':'+(n-1);}return sanitize(out);}
   // What the engine needs: the joints with a drive, actuators and actions, without part lists.
   function forEngine(model){const m=sanitize(model);return {...m,joints:m.joints.map(({parts,alternatives,note,...j})=>j)};}
-  return {TYPES,ACTUATORS,MODES,COUPLINGS,SIGNALS,PROVENANCE,RESPONSES,STAGES,SENSORS,SHOW_SPIN,shownRate,sanitize,EMPTY,mover,partIndex,order,resolve,worlds,motion,frame,dofOf,valuesOf,limitsOf,couple,applyCouplings,solveLoops,pose,reach,Axis,moveSeconds,Driver,resolveAction,reading,volts,VOLTS,timeline,sampleTimeline,reindex,forEngine,MORE_DEVICES,extraDevices,deviceAt,nameDevice,
+  return {TYPES,ACTUATORS,MODES,COUPLINGS,SIGNALS,PROVENANCE,RESPONSES,STAGES,SENSORS,SHOW_SPIN,shownRate,sanitize,EMPTY,mover,partIndex,order,resolve,worlds,motion,frame,dofOf,valuesOf,limitsOf,couple,applyCouplings,solveLoops,pose,reach,Axis,moveSeconds,Driver,resolveAction,reading,volts,VOLTS,timeline,sampleTimeline,reindex,forEngine,MORE_DEVICES,extraDevices,deviceAt,nameDevice,renameState,
     stagesRatio,actuatorUnit,motorAtJoint,rigging,planetary,
     math:{sub,add,scale,dot,cross,len,unit,perpendicular,I4,mul,apply,applyDir,trans,rot,about,invert}};
 });
