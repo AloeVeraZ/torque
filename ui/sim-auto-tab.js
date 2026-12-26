@@ -65,14 +65,15 @@
             route.paths?h('span',{className:'at-run'+(route.report?.level?' '+route.report.level:'')},run):null),
             h('div',{className:'button-row'},planButton||h('button',{type:'button',className:'secondary','data-at':'run'},'Open Run & review'))),
           guidance,
-          o.fieldCamera?h('label',{className:'check-row at-fieldcam'},h(Check,{'data-at-fieldcam':'',checked:!!o.fieldCamera.get()}),h('span',null,h('b',null,'Make this a Field camera run'),'Open Watch in Calibrate → Field to compare this route’s real run with the plan from Simulate.')):null,
           h('p',{className:'hint'},(o.web?'Review the route before saving your code. ':'')+'The first time you run it, put the robot on a stand so its wheels are off the ground.'),
           problem?Note(problem,true):names?h('p',{className:'cal-sense-note bad','data-at-names':''},names):null,
           h('div',{className:'button-row rt-send'},o.web?h('button',{type:'button',className:'primary','data-at':'files'},'Save to a file'):[
             h('button',{key:'send',type:'button',className:'primary','data-at':'send',...off(sendReason),'aria-busy':sending||undefined},sending?'Sending…':sendLabel()),
             sim&&o.toFiles?h('button',{key:'files',type:'button',className:'secondary','data-at':'files'},'Save to a file'):null]),
           h('p',{className:'hint at-named'},`Shows on ${station()} as “${name}”. `,h('button',{type:'button',className:'text-button','data-at':'rename',...off(renameWhy)},'Rename…')),
-          h('p',{className:'hint',role:'status','data-at-status':''},ok?status(route,name):''),competition),
+          h('p',{className:'hint',role:'status','data-at-status':''},ok?status(route,name):''),
+          o.fieldCamera?h('label',{className:'check-row at-fieldcam'},h(Check,{'data-at-fieldcam':'',checked:!!o.fieldCamera.get()}),h('span',null,h('b',null,'Make this a Field camera run'),'Open Watch in Calibrate → Field to compare this route’s real run with the plan from Simulate.')):null,
+          competition),
         h('dialog',{key:'name',className:'at-name','aria-labelledby':'at-name-title'},h('form',{method:'dialog'},h('h2',{id:'at-name-title'},'Name the autonomous'),
           h('p',{className:'hint'},`This is the name ${station()} shows in its Autonomous list.`),
           h('div',{className:'cal-field'},h('label',{htmlFor:'at-name-input'},'Name'),h('input',{id:'at-name-input',type:'text',maxLength:60,autoComplete:'off',spellCheck:false})),
@@ -85,7 +86,7 @@
         h('div',{key:'save',className:'button-row'},planButton,h('button',{type:'button',className:'primary','data-at':'save',...off(unavailable)},'Save source file…'),
           h('button',{type:'button',className:'secondary','data-at':'copy',...off(unavailable)},'Copy code'),h('span',{className:'hint',role:'status','data-at-saved':''},savedNote)),
         competition?h('div',{key:'rules'},competition):null]);
-      if(o.codeBox)show(o.codeBox,h(Code,{name:code&&ok?code.name:'',source:code&&ok?code.source:'','data-at-code':'',why:problem||'Torque is writing the code…'}));}
+      if(o.codeBox)show(o.codeBox,h(Code,{name:code&&ok?code.name:'',source:code&&ok?code.source:'','data-at-code':'',why:problem?'The code shows here once the route is ready.':'Torque is writing the code…'}));}
     // The pop-up: the name, then what to do with it (send it, or only keep it).
     function ask(sendAfter){const d=box.querySelector('dialog.at-name');if(!d)return;const target=o.connected(),route=o.route(),original=sourceKey(route,nameOf(o,route)),input=d.querySelector('input'),go=d.querySelector('[data-at-go]');input.value=nameOf(o,route);go.textContent=sendAfter?sendLabel():'Save the name';d.returnValue='';
       // A name something else on this robot has keeps the pop-up open, with the browser's own message at the box.
