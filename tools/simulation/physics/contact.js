@@ -111,7 +111,8 @@ export function advance(world,go,shapes){
   follow(made,world);made.solver.integrationParameters.normalizedPredictionDistance=(closing(made,r)?AHEAD:NEAR)/39.37;
   for(let i=1;i<=ROUNDS;i++){
     // A tray turns evenly over the rounds; all of it in the first would throw its pieces.
-    for(const h of made.hives){const angle=trayAngle(world.biobuzz.hives[h.alliance]);h.angle+=(angle-h.angle)/(ROUNDS-i+1);h.body.setNextKinematicRotation(turned(h.angle,'x'));}
+    for(const h of made.hives){const angle=trayAngle(world.biobuzz.hives[h.alliance]);if(h.angle===angle)continue; // turning it, even by nothing, wakes its pieces
+      h.angle+=(angle-h.angle)/(ROUNDS-i+1);h.body.setNextKinematicRotation(turned(h.angle,'x'));}
     made.solver.step();
   }
   const p=made.robot.translation(),v=made.robot.linvel(),q=made.robot.rotation();
