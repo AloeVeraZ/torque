@@ -260,6 +260,10 @@ test('General chassis tuning puts the hub’s facing the turns found in Setup, i
   const left=L.leftOf(project.calibration,'imu',C.hubMounting(project.robot));assert.equal(left.stale,undefined);assert.equal(L.headingSign(left,C.hubMounting(project.robot)),1,'and the heading counts left as positive');
   A.recordsBack(project,snap,C);assert.deepEqual(project.robot,before,'Undo');});
 
+test('an empty chassis record, made by drawing the page, is none for Undo',()=>{
+  const records=chassis=>A.recordsOf({calibration:{chassis}},false);
+  assert.deepEqual(records({}),records(undefined));assert.deepEqual(records({pods:{}}).chassis,{pods:{}});});
+
 test('an IMU scale out of range is not written; the simulated robot never touches Setup',()=>{
   let {project,use}=setup();A.keepFound(project,found({ok:true,sign:1,scale:1.2,inRange:false}),use);
   assert.equal(project.robot.odometry?.imu?.scale,undefined);assert.equal(L.leftOf(project.calibration,'imu').sign,1);

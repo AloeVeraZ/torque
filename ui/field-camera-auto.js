@@ -879,7 +879,8 @@
   const clone=v=>v===undefined||v===null?null:JSON.parse(JSON.stringify(v));
   // The hub's facing (and the IMU's place, which keeps its tilt) is kept on the simulated robot too: the turns set it there as well.
   const FACING=['hubLogo','hubUsb','sensorPlace'];
-  function recordsOf(project,sim){const c=project.calibration||{};return {sim:!!sim,electronics:clone(c.electronics),chassis:clone(c.chassis),
+  // An empty one is none: drawing the Chassis page makes it.
+  function recordsOf(project,sim){const c=project.calibration||{},kept=v=>v&&Object.keys(v).length?clone(v):null;return {sim:!!sim,electronics:kept(c.electronics),chassis:kept(c.chassis),
     robot:Object.fromEntries((sim?FACING:['devices','odometry','wiring',...FACING]).map(k=>[k,clone(project.robot?.[k])]))};}
   // Puts them back. C: DeckSimConfig, to make Setup's robot whole again (left out in tests of the calibration alone).
   function recordsBack(project,snap,C){if(!snap)return;const cal=project.calibration||(project.calibration={});
