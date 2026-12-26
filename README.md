@@ -148,8 +148,8 @@ In the desktop app, open **⋮ → Updates → Check for updates**. Your saved r
 
 ## License
 
-Torque's own code is [MIT licensed](LICENSE). It builds on Electron, Pedro Pathing, DSIM, Rapier, three.js, OpenJDK and more; see the [credits and third-party notices](THIRD-PARTY-NOTICES.md).
+Torque's own code is [MIT licensed](LICENSE). It builds on Electron, Pedro Pathing, Rapier, three.js, OpenJDK and more; see the [credits and third-party notices](THIRD-PARTY-NOTICES.md).
 
-The simulator's physics come from [DSIM](https://github.com/genius0412/dsim) by Dohun Kim, which is licensed for noncommercial use only. That makes complete releases free for noncommercial use, such as team practice.
+The simulator's physics are Torque's own and use the Rapier solver.
 
 Not affiliated with or endorsed by FIRST®, REV Robotics, Valve or any project above.

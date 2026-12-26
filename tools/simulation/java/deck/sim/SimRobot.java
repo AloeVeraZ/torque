@@ -49,7 +49,7 @@ public final class SimRobot {
     /** The Deck controller, driving the simulated drivetrain from simulated sensors. */
     public DeckFollower follower() { return follower; }
 
-    /** Controller settings for the SIMULATED drivetrain (measured from DSIM's drive model). */
+    /** Controller settings for the SIMULATED drivetrain (measured from the simulator's drive model). */
     public Config driveConfig() { return config; }
 
     /** The starting pose placed on the field. The localizer starts here. */

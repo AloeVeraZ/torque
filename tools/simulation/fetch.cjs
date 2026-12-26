@@ -1,7 +1,6 @@
 'use strict';
 // Fetches every pinned input of the simulator build into .cache, verifying each one, so a clean
 // checkout (or a CI runner) can run `node tools/simulation/build.cjs --public`:
-//   - DSIM, cloned at its pinned commit;
 //   - the npm packages in tools/simulation/deps-package.json, from its lockfile;
 //   - Eclipse Temurin JDK 21.0.12.1+1 for this machine (javac, jlink), and a reduced Java runtime
 //     (jlink) for each requested target platform, built from that platform's own JDK modules;
@@ -10,7 +9,6 @@
 // Usage: node tools/simulation/fetch.cjs [--targets win32-x64,linux-x64,darwin-arm64] [--skip-java]
 const fs=require('node:fs'),path=require('node:path'),https=require('node:https'),crypto=require('node:crypto'),{execFileSync}=require('node:child_process');
 const root=path.join(__dirname,'../..'),cache=path.join(root,'.cache'),runtime=path.join(cache,'simulation-runtime');
-const UPSTREAM={dsim:{url:'https://github.com/genius0412/dsim.git',commit:'0df84143a52dde4c7c196fb21b94264a13da91b6'}};
 const TEMURIN='https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/';
 const JDKS={
   'win32-x64':{file:'OpenJDK21U-jdk_x64_windows_hotspot_21.0.12.1_1.zip',sha256:'f9d6e191ab098c0d416e7d588a24420a8621cd2f4720dab2459b8b7b2d2d8b4e'},
@@ -51,14 +49,6 @@ function extract(archive,dir){
   const [top]=fs.readdirSync(dir);const home=path.join(dir,top);
   return fs.existsSync(path.join(home,'Contents/Home'))?path.join(home,'Contents/Home'):home;
 }
-function upstream(){
-  for(const [name,{url,commit}] of Object.entries(UPSTREAM)){
-    const dir=path.join(cache,'upstream',name);
-    if(!fs.existsSync(path.join(dir,'.git')))execFileSync('git',['clone','--quiet',url,dir],{stdio:'inherit'});
-    execFileSync('git',['-C',dir,'fetch','--quiet','origin',commit],{stdio:'inherit'});execFileSync('git',['-C',dir,'checkout','--quiet','--detach',commit],{stdio:'inherit'});
-    console.log(`${name}: ${commit.slice(0,12)}`);
-  }
-}
 function npm(){
   const deps=path.join(cache,'simulation-deps');fs.mkdirSync(deps,{recursive:true});
   fs.copyFileSync(path.join(__dirname,'deps-package.json'),path.join(deps,'package.json'));fs.copyFileSync(path.join(__dirname,'deps-package-lock.json'),path.join(deps,'package-lock.json'));
@@ -82,7 +72,7 @@ async function java(targets){
 async function main(){
   // The build machine's own runtime is always made too: build.cjs runs the simulator with it.
   const arg=process.argv.indexOf('--targets'),targets=[...new Set([host,...(arg>0?process.argv[arg+1].split(','):[])])];
-  upstream();npm();
+  npm();
   if(process.argv.includes('--skip-java'))return;
   await java(targets);
   await download(GSON.url,path.join(runtime,'gson.jar'),GSON.sha256);console.log('Gson 2.11.0: verified');

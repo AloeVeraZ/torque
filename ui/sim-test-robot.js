@@ -301,6 +301,7 @@
       P(62,106,'Shoot','Back on the red side, behind the hive: into the north cell',spin('Cross back, spinning up'),{cell:'other'}),
       P(116,42.35,'','',turn(0,'Cross again for the other 4 floor pollen')),
       P(128.5,42.35,'Intake','Last floor pollen feed in',take('Sweep the other 4 floor pollen'),{actionSeconds:.4,wait:.2}),
+      P(108,104,'','',plain('Round the end of the blue hive with room to spare')),
       P(62,106,'Shoot','The last 4 into the north cell',spin('Cross back, spinning up'),{cell:'other'})];
   }
   // Robot wiring as on the robot: Control Hub motors 0-3 drive, I2C bus 0 its IMU and bus 1 the Pinpoint, servos 0-2

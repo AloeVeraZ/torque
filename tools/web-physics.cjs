@@ -1,5 +1,5 @@
 'use strict';
-// The simulation build supplies DSIM with both Rapier WASM modules embedded.
+// The simulation build supplies the physics with Rapier's WASM embedded.
 const fs=require('node:fs'),path=require('node:path');
 
 async function build(outDirectory){

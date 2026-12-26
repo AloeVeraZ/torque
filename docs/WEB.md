@@ -56,7 +56,7 @@ Torque remembers the last screen separately for each folder. A crashed session c
 | Drive | Save robot addresses, reopen recent pages, connect a Control Hub over USB and open the robot console. The five recent entries track pages opened. Chrome prevents Torque from reading another site's connection status. |
 | Setup | Edit chassis geometry, wiring and configurations. Import models including STEP, load or save FTC XML, and edit a local MotionModule `hardware.py` file. With a Control Hub connected, read, write and activate its configurations. See [Starter Mecanum CAD](#starter-mecanum-cad) for the demo's model. |
 | Calibrate | Practice with the simulated robot, inspect controller input and, with a Control Hub connected over USB or Wi-Fi, tune the real robot. |
-| Simulate | Plan and run routes, practice with a keyboard or gamepad, review results and edit run videos. The worker runs DSIM, Rapier and Torque's built-in route follower. Run & review → Code shows the exported autonomous with the running line highlighted. This build has no runtime for arbitrary Java or Python. |
+| Simulate | Plan and run routes, practice with a keyboard or gamepad, review results and edit run videos. The worker runs Torque's physics, Rapier and Torque's built-in route follower. Run & review → Code shows the exported autonomous with the running line highlighted. This build has no runtime for arbitrary Java or Python. |
 | Export | Save paths, robot configurations, code and logs locally, and send an autonomous or TeleOp to a Control Hub over USB or Wi-Fi. |
 | Settings | Manage robots, put a Control Hub on a Wi-Fi, controller preferences, colours, themes and fonts. Bug reports open a filled-in GitHub issue. |
 

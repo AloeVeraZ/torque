@@ -41,8 +41,7 @@ foreach ($dir in 'src', 'ui', 'sim-runtime') {
 Copy-Item (Join-Path $Source 'package.json') (Join-Path $app 'package.json') -Force
 Set-Content -Path (Join-Path $app 'licenses\SIMULATION-THIRD-PARTY.txt') -Encoding utf8 -Value @'
 The offline simulator bundles third-party code and assets. Licenses and notices:
-  ui/vendor/licenses/   DSIM (PolyForm Noncommercial 1.0.0, noncommercial use only), historical adapter notices,
-                        three.js (MIT), Rapier (Apache-2.0), Clipper (Boost 1.0), dijkstrajs (MIT),
+  ui/vendor/licenses/   historical adapter notices, three.js (MIT), Rapier (Apache-2.0), Clipper (Boost 1.0), dijkstrajs (MIT),
                         occt-import-js and Open CASCADE Technology (LGPL-2.1) for STEP import
   sim-runtime/driver/   Deck controller and Gson notice (Apache-2.0)
   sim-runtime/java/legal/  Eclipse Temurin OpenJDK 21 notices (GPLv2 with Classpath Exception)

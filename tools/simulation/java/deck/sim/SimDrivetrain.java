@@ -9,7 +9,7 @@ import java.util.Map;
 /**
  * A Deck drivetrain whose motors are the simulator's chassis command. Wheel mixing and
  * saturation use mecanum kinematics or per-module vectors for swerve. The normalized
- * chassis powers are sent to DSIM's drive model, which turns
+ * chassis powers are sent to the simulator's drive model, which turns
  * them into wheel-limited motion, acceleration limits and contact physics.
  */
 public final class SimDrivetrain implements Drivetrain {

@@ -1,10 +1,10 @@
 'use strict';
 // Offline simulator core. Runs in the simulation utility process (src/sim-host.cjs) or directly in
-// tests. Physics is DSIM's own (sim-runtime/dsim-host.cjs); autonomous programs run in a Java
+// tests. Physics is Torque's own (tools/simulation/physics, built into sim-runtime/dsim-host.cjs); autonomous programs run in a Java
 // controller process in lockstep with the physics clock. Nothing here touches a real robot.
 //
 // Frames: the app uses inches with a bottom-left origin (+X right, +Y up, heading CCW from +X).
-// DSIM is centred on the field. Standard games add 72 on each axis; custom empty fields add
+// The physics is centred on the field. Standard games add 72 on each axis; custom empty fields add
 // half their configured width/depth. Headings are identical.
 const planner=require('../ui/sim-planner.js');
 const config=require('../ui/sim-config.js');
@@ -19,14 +19,6 @@ const OFFSET=72,DEG=180/Math.PI,ZERO={forward:0,strafe:0,turn:0};
 // with none, the follower's own defaults, as before. null: none.
 function turnOf(t){if(!t||typeof t!=='object'||!t.measured)return null;const n=(k,lo,hi,d)=>finite(+t[k])?clamp(+t[k],lo,hi):d;
   return {top:n('top',.15,1,.25),least:n('least',.03,.25,.07),slowFrom:n('slowFrom',20,150,60),brake:n('brake',0,.01,.002),done:n('done',.5,10,1.5),lag:n('lag',.005,.2,.02)};}
-// A ramp intake marked frameOnly takes pieces off the floor at the frame, where its rollers are, so the robot has to
-// drive into them: its box is shorter than its reach by the ramp blade the game physics adds beyond it (DSIM's
-// BB_RAMP_OUT). The box cannot follow the ramp up and down, because the 3D solids are built once. Known cost: pieces a
-// flower drops onto the blade stop at its lip and only about half are taken when the ramp folds, so a route should not
-// count on a flower with such an intake. Without frameOnly the box is the whole reach, as before.
-const RAMP_BLADE=3.54;
-// How long the game physics takes to swing its ramp down or up (DSIM's BB_RAMP_DEPLOY_S).
-const RAMP_SWING=.3;
 // Frames go to the page at least this far apart (ms). Windows wakes the 4 ms pump only every ~15.6 ms, so a
 // 32 ms spacing became every third wake (47 ms, 21 frames a second); 28 ms is every second wake (31 ms).
 const FRAME_MS=28;
@@ -124,7 +116,7 @@ function robotConfig(raw={}){
 let runFolders=0;
 
 class SimEngine{
-  // A browser worker supplies the same DSIM bundle and an in-process route controller.
+  // A browser worker supplies the same physics bundle and an in-process route controller.
   // Only the desktop host opens a work directory or starts external programs.
   constructor({runtimeDir,workDir,local,emit=()=>{},now=()=>performance.now()}={}){
     this.local=local;
@@ -139,7 +131,7 @@ class SimEngine{
     this.world=null;this.info=null;this.config=null;this.mode='idle';this.playing=false;this.speed=1;this.manualInput=null;this.practice=null;this.practiceInputAt=-Infinity;
     this.command={...ZERO};this.runSeq=0;this.child=null;this.pending=null;this.timer=null;this.busy=false;this.lastFrame=0;this.result=null;this.zones=[];
   }
-  init(){return this.ready||(this.ready=(async()=>{await this.dsim.initPhysics();await this.dsim.initPhysics3d();})());}
+  init(){return this.ready||(this.ready=this.dsim.init());}
 
   // ---------------------------------------------------------------- world
   async load(raw={}){
@@ -150,7 +142,7 @@ class SimEngine{
     const mechanisms=Mech.sanitize(raw.mechanisms);mechanisms.enabled=mechanisms.enabled&&field==='biobuzz';
     // How the robot's parts move (joints, actuators, actions): drawn from the joint values each frame carries.
     const kinematics=Kin.forEngine(raw.kinematics);
-    this.config={field,physics,start,mechanisms,kinematics,alliance:raw.alliance==='blue'?'blue':'red',controller:raw.controller==='motionmodule'?'motionmodule':'ftc',timing:Timed.settings(raw.timing),elements:field!=='empty'&&raw.elements!==false,robot:config.robot(raw.robot,raw.controller==='motionmodule'?'motionmodule':'ftc'),bounds:config.bounds({...raw,field}),sensors:sensorConfig(raw.controller==='motionmodule'?{...raw.sensors,localization:config.localization('motionmodule',raw.sensors?.localization)}:raw.sensors,raw.robot,raw.controller==='motionmodule'?'motionmodule':'ftc'),tuning:raw.tuning&&typeof raw.tuning==='object'?raw.tuning:{}};this._empty=null;
+    this.config={field,physics,start,mechanisms,kinematics,alliance:raw.alliance==='blue'?'blue':'red',controller:raw.controller==='motionmodule'?'motionmodule':'ftc',timing:Timed.settings(raw.timing),elements:field!=='empty'&&raw.elements!==false,robot:config.robot(raw.robot,raw.controller==='motionmodule'?'motionmodule':'ftc'),bounds:config.bounds({...raw,field}),sensors:sensorConfig(raw.controller==='motionmodule'?{...raw.sensors,localization:config.localization('motionmodule',raw.sensors?.localization)}:raw.sensors,raw.robot,raw.controller==='motionmodule'?'motionmodule':'ftc'),tuning:raw.tuning&&typeof raw.tuning==='object'?raw.tuning:{}};
     const response=this.config.controller==='ftc'&&this.config.robot.drivetrain==='mecanum'?raw.driveResponse:null;
     this.driveResponse=response||null;
     if(finite(response?.gyroDrift)&&response.gyroDrift>=0&&response.gyroDrift<=120)this.config.sensors.gyroDrift=response.gyroDrift;
@@ -160,20 +152,17 @@ class SimEngine{
     // Timed driving needs no floor measurements: unless the team typed numbers measured on their robot,
     // speed, speed-up and coasting come from the robot settings (the simulated robot driven 1 s and 2 s).
     if(this.config.timing.source==='robot'){const key=JSON.stringify([this.config.robot,this.config.timing.power,this.driveResponse]);if(this._timedAuto?.key!==key)this._timedAuto={key,value:this.timedCalibration(this.config.timing.power)};const {power,...value}=this._timedAuto.value;Object.assign(this.config.timing,value);}
-    const r=this.world.robots[0],D=this.dsim,ext=D.footprintExtents(r.spec),dp=D.driveParams(r.spec);
-    const mod=this.module(),walls=4,bounds=mod?mod.bounds:{halfX:OFFSET,halfY:OFFSET};
-    const fieldZones=mod?mod.colliders.statics.slice(walls).map((s,i)=>({id:`field-${i}`,type:'rect',x:s.tx+OFFSET,y:s.ty+OFFSET,width:2*s.hx,height:2*s.hy,angle:s.rot*DEG})):[];
-    if(field==='decode')for(const a of ['red','blue'])fieldZones.push({id:'goal-'+a,type:'polygon',points:D.goalTriangle(a).map(p=>({x:p.x+OFFSET,y:p.y+OFFSET}))});
-    // BIOBUZZ's 3D structures (hive frames, flower supports), for drawing only: planning uses the
-    // floor-level obstacles above, which are the same solids DSIM's planar solve uses.
-    const structures=field==='biobuzz'?D.cadStatics().map(s=>{const p=[];for(let i=0;i<s.points.length;i+=3)p.push(+(s.points[i]+OFFSET).toFixed(3),+(s.points[i+1]+OFFSET).toFixed(3),+s.points[i+2].toFixed(3));return p;}):[];
-    const structureParts=field==='biobuzz'?D.cadStatics().map((s,i)=>({name:s.name,kind:s.class,points:structures[i]})):[];
-    if(field==='biobuzz'){const data=D.fieldColliders3d();for(const a of ['red','blue']){const tray=data.trays[a],angle=D.cadCaptureTheta(a),c=Math.cos(angle),s=Math.sin(angle);for(const hull of tray.hulls){const points=[];for(let i=0;i<hull.points.length;i+=3){const [x,y,z]=hull.points.slice(i,i+3);points.push(x+tray.pivot[0]+OFFSET,y*c-z*s+tray.pivot[1]+OFFSET,y*s+z*c+tray.pivot[2]);}structureParts.push({name:a+' '+hull.name,kind:hull.class,alliance:a,points});}}}
-    const flowers=field==='biobuzz'?D.fieldColliders3d().flowers.map(f=>({name:f.id,rings:f.rings.map(r=>({z:r.z,hole:r.hole,x:r.bore[0]+OFFSET,y:r.bore[1]+OFFSET}))})):[];
-    const goals=field==='decode'?['red','blue'].map(alliance=>{const rect=D.classifierRect(alliance);return {alliance,triangle:D.goalTriangle(alliance).map(p=>({x:p.x+OFFSET,y:p.y+OFFSET})),openingZ:D.GOAL_OPENING_Z,classifier:{x0:rect.x0+OFFSET,x1:rect.x1+OFFSET,y0:rect.y0+OFFSET,y1:rect.y1+OFFSET,height:D.CLASSIFIER_HEIGHT}};}):[];
-    const trays=field==='biobuzz'?Object.fromEntries(['red','blue'].map(a=>[a,{pivot:D.fieldColliders3d().trays[a].pivot.map((v,i)=>v+(i<2?OFFSET:0)),reference:D.cadCaptureTheta(a)}])):{};
+    const r=this.world.robots[0],D=this.dsim,ext=D.footprintExtents(r.spec),dp=D.driveParams(r.spec),O=this.origin,half=this.half();
+    // What stands on the field: zones are what a robot of this height can touch, seen from above, for planning; structures
+    // are the solids themselves (a hive's trays carry their alliance), for drawing.
+    const F=D.field(field,{heightIn:this.config.robot.heightIn,bounds:half}),place=p=>({x:p.x+O.x,y:p.y+O.y});
+    const fieldZones=F.zones.map((z,i)=>({id:z.id||`field-${i}`,...z,...(z.points?{type:'polygon',points:z.points.map(place)}:{type:'rect',...place(z)})}));
+    const structureParts=F.structures.map(s=>({...s,points:s.points.map((v,i)=>+(v+[O.x,O.y,0][i%3]).toFixed(3))})),structures=structureParts.filter(s=>!s.alliance).map(s=>s.points);
+    const flowers=F.flowers.map(f=>({...f,rings:f.rings.map(r=>({...r,...place(r)}))}));
+    const goals=F.goals.map(g=>{const c=g.classifier;return {...g,triangle:g.triangle.map(place),classifier:{...c,x0:c.x0+O.x,x1:c.x1+O.x,y0:c.y0+O.y,y1:c.y1+O.y}};});
+    const trays=Object.fromEntries(Object.entries(F.trays).map(([a,t])=>[a,{...t,pivot:t.pivot.map((v,i)=>v+[O.x,O.y,0][i])}]));
     this.info={field,fieldName:FIELDS[field],obstacleName:OBSTACLES[field],physics,structures,structureParts,flowers,goals,trays,
-      bounds:field==='empty'?this.config.bounds:{x0:OFFSET-bounds.halfX,y0:OFFSET-bounds.halfY,x1:OFFSET+bounds.halfX,y1:OFFSET+bounds.halfY},fieldZones,
+      bounds:field==='empty'?this.config.bounds:{x0:OFFSET-F.bounds.halfX,y0:OFFSET-F.bounds.halfY,x1:OFFSET+F.bounds.halfX,y1:OFFSET+F.bounds.halfY},fieldZones,
       footprint:{front:ext.front,rear:ext.rear,half:ext.half},
       robot:{...this.config.robot},driveProfile:config.drives[this.config.robot.drivetrain],
       driveResponse:this.driveResponse,drive:{maxSpeed:dp.maxSpeed*this.forwardScale,maxStrafe:dp.maxSpeed*dp.strafeMult*this.strafeScale,maxTurnDeg:dp.maxTurn*DEG,accel:dp.accel},
@@ -181,81 +170,68 @@ class SimEngine{
       timing:{...this.config.timing},sensors:this.config.sensors,localizationName:LOCALIZATION[this.config.sensors.localization],tuning:this.tuning(r.spec)};
     this.emitFrame(true);return this.info;
   }
-  module(){return this.config.field==='empty'?null:this.dsim.SIM_GAMES[this.config.field];}
+  // Half the space inside an empty field's walls; the games know their own.
+  half(){const b=this.config.bounds;return {halfX:(b.x1-b.x0)/2,halfY:(b.y1-b.y0)/2};}
   build(){
-    const D=this.dsim;if(this.world?.game==='biobuzz')D.disposePhysics3dFor(this.world);
-    const c=this.config,m=c.mechanisms,engineDrive=config.drives[c.robot.drivetrain].engine,spec=D.coerceSpec({...D.DEFAULT_SPEC,...c.robot,drivetrain:engineDrive,intake:'sloped',...(m.enabled?Mech.engineSpec(m):{})},D.DEFAULT_SPEC,c.field==='biobuzz'?'biobuzz':'decode');
-    const setup={id:0,alliance:c.field==='biobuzz'?c.alliance:'blue',spec,assists:{fieldCentric:false,aimAssist:false,autoIntake:false,autoFire:false},startIndex:0};
-    const mod=this.module();
-    this.modulesNow=null;this.world=mod?mod.createWorld('free',1,[setup],undefined,c.physics):D.SIM_GAMES.decode.createWorld('free',1,[setup]);
+    const D=this.dsim;if(this.world)D.dispose(this.world);
+    const c=this.config,m=c.mechanisms,R=c.robot,drivetrain=config.drives[R.drivetrain].engine,bodyOnly=config.chassisHitbox(R);
+    // The motors that drive it: one a wheel or module, two a module on a differential swerve.
+    const motors=config.WHEELS_OF[R.drivetrain].length*(R.drivetrain.startsWith('diffSwerve')?2:1);
+    const spec={length:R.length,width:R.width,heightIn:R.heightIn,massLb:R.massLb,driveRpm:R.driveRpm,deckWheelMm:R.wheelDiameterMm,deckDriveMotors:motors,drivetrain,deckIntakeReach:bodyOnly?0:R.intakeIn,deckBodyOnly:bodyOnly,...(m.enabled?Mech.engineSpec(m):{})};
+    this.modulesNow=null;this.world=D.createWorld({game:c.field,alliance:c.field==='biobuzz'?c.alliance:'blue',spec,physics:c.physics,bounds:this.half(),elements:c.elements});
     // Without mechanisms the robot is a pushbot: it carries nothing. With them it keeps up to
     // `preload` of the pieces the game stages in or on the robot.
     const robot=this.world.robots[0],keep=m.enabled&&c.elements?m.preload.pollen:0;let held=0;
     this.world.balls=c.elements?this.world.balls.filter(b=>b.state?.kind!=='held'||held++<keep):[];if(Array.isArray(robot.hopper))robot.hopper=robot.hopper.slice(0,Math.min(keep,held));
-    this.spreadStaged();
     this.mech=new Mech.Model(m,Array.isArray(robot.hopper)?robot.hopper.length:0,{length:c.robot.length,width:c.robot.width});this.mechRunner=new Mech.Runner(m,{start:name=>this.kin.start(name),busy:name=>this.kin.busy(name)});this.mechCmd={intake:false,spin:false,aim:false,feed:false};this.mechOut={intake:false,fire:false};this.mechBusy=false;this.mechLatch={};this.pieceStats=null;this.kin=new Kin.Driver(c.kinematics||Kin.EMPTY());this.partCmds={};this.jointTick(0);
     this.applyBarriers();
     const r=this.world.robots[0],p={x:c.start.x-this.origin.x,y:c.start.y-this.origin.y};
-    // The game engine's competition limits do not apply to an offline pushbot. Override after
-    // spawn coercion, before the first physics step (including lazy Rapier body construction).
-    // Preserve the drive model's historical 20 A torque reference at the editor's nominal
-    // 10 A per-port setting. This calibration is a torque scale, not a measured current draw.
-    Object.assign(r.spec,{length:c.robot.length,width:c.robot.width,heightIn:c.robot.heightIn,stowHeightIn:c.robot.heightIn,massLb:c.robot.massLb,driveRpm:c.robot.driveRpm,deckWheelMm:c.robot.wheelDiameterMm,deckDriveMotors:c.robot.drivetrain==='tank2'?2:4,drivetrain:engineDrive,deckIntakeReach:config.chassisHitbox(c.robot)?0:c.robot.intakeIn,deckBodyOnly:config.chassisHitbox(c.robot)});
     // Apply the measured loss to both the follower's characterization runs and every simulated route.
-    const dp=D.driveParams(r.spec),factor=(rate,limit)=>finite(rate)&&rate>0&&limit>0?clamp(rate/limit,.15,1):1;
+    const dp=D.driveParams(spec),factor=(rate,limit)=>finite(rate)&&rate>0&&limit>0?clamp(rate/limit,.15,1):1;
     this.forwardScale=factor(this.driveResponse?.forward,dp.maxSpeed);
-    this.strafeScale=factor(this.driveResponse?.strafe,dp.maxSpeed*dp.strafeMult);
-    // Mechanism parts beyond the game's builder (build adapter deck-mechanism-parts): intake sides, separate
-    // pollen and nectar capacity, and fixed shooters that keep the heading mechanismTick gives them.
-    if(m.enabled){const mount=Mech.engineIntakeMount(m);if(mount)r.spec.intakeMount=mount;r.spec.deckCaps={...m.capacity};r.spec.deckFixedYaw=m.shooters.map(s=>s.type==='fixed');r.spec.deckShooterPieces=m.shooters.map(s=>s.pieces);
+    this.strafeScale=factor(this.driveResponse?.strafe,dp.maxSpeed*dp.strafeMult);spec.driveScale={forward:this.forwardScale,left:this.strafeScale};
+    // Mechanisms: intake sides, separate pollen and nectar capacity, and fixed shooters that keep the heading mechanismTick gives them.
+    if(m.enabled){const mount=Mech.engineIntakeMount(m);if(mount)spec.intakeMount=mount;spec.deckCaps={...m.capacity};spec.deckFixedYaw=m.shooters.map(s=>s.type==='fixed');spec.deckShooterPieces=m.shooters.map(s=>s.pieces);spec.deckLaunch=m.shooters.map((s,i)=>Mech.mountOffset(i&&s.sharesTurret?m.shooters[0].mount:s.mount,c.robot));
       // Each intake's box is its hitbox: it sticks out past the frame, and a piece must touch it to be taken.
+      // A ramp marked frameOnly takes pieces off the floor at the frame, where its rollers are, so the robot has to drive into
+      // them: its box is shorter than its reach by the blade that slides into flowers. The box is solid from the start, so it
+      // does not follow the ramp up and down.
       // flower: whether it is the intake kind the physics reaches into flowers with (a ramp or side rollers).
-      const boxes={},flower=Mech.flowerKind(m);for(const i of m.intakes)for(const e of i.sides){const edge=e==='front'||e==='back'?c.robot.width:c.robot.length;const col=i.pickup==='rollers'&&i.column?i.column:null,reach=col?Mech.columnReach(col,e,c.robot):i.kind==='ramp'&&i.frameOnly?Math.max(0,i.reach-RAMP_BLADE):i.reach;boxes[e]={reach,width:i.width??edge,height:i.height,flower:i.kind===flower,...(col?{column:{a:col.a,b:col.b,r:col.d/2}}:{})};}r.spec.deckIntakeBoxes=boxes;
-      // Two shooters on one turret launch from its one spot; the game's spawn checks moved the second apart.
-      if(m.shooters[1]?.sharesTurret&&r.spec.bbMech?.launcher)r.spec.bbMech={...r.spec.bbMech,launcher:{...r.spec.bbMech.launcher,mount:m.shooters[0].mount,mount2:m.shooters[0].mount}};
+      const boxes={},flower=Mech.flowerKind(m);for(const i of m.intakes)for(const e of i.sides){const edge=e==='front'||e==='back'?c.robot.width:c.robot.length;const col=i.pickup==='rollers'&&i.column?i.column:null,reach=col?Mech.columnReach(col,e,c.robot):i.kind==='ramp'&&i.frameOnly?Math.max(0,i.reach-D.BLADE):i.reach;boxes[e]={reach,width:i.width??edge,height:i.height,flower:i.kind===flower,...(col?{column:{a:col.a,b:col.b,r:col.d/2}}:{})};}spec.deckIntakeBoxes=boxes;
+      // Two shooters on one turret launch from its one spot.
+      if(m.shooters[1]?.sharesTurret&&spec.bbMech?.launcher)spec.bbMech={...spec.bbMech,launcher:{...spec.bbMech.launcher,mount:m.shooters[0].mount,mount2:m.shooters[0].mount}};
       this.rampDown=false;this.rampOut=false;this.rampHeld=false;}
     // The mechanism model points the turret (see mechanismTick); the game physics launches along it.
-    Object.assign(r,{pos:p,heading:c.start.heading/DEG,turretHeading:c.start.heading/DEG,vel:{x:0,y:0},angVel:0,fieldCentric:false,aimAssist:false,autoIntake:false,autoFire:false});
+    Object.assign(r,{pos:p,heading:c.start.heading/DEG,turretHeading:c.start.heading/DEG});
     this.sensors=new Sensors(c.sensors,this.truth());this.estimate=null;this.command={...ZERO};this.result=null;this.trail=[];
   }
-  // BIOBUZZ stages each missing robot's four POLLEN in one line at its alliance's loading zone. Deck
-  // drives one robot, so the other alliance has two no-shows and both lines land on the same spot:
-  // every ball starts inside another and the first physics step blasts them across the field. The
-  // stacked lines become one line of eight along the wall, filling the 22.69 in zone as on the real field.
-  spreadStaged(){const at=new Map();for(const b of this.world.balls){if(b.state?.kind!=='ground')continue;const key=b.pos.x.toFixed(3)+','+b.pos.y.toFixed(3);at.set(key,[...(at.get(key)||[]),b]);}
-    const lines=new Map();for(const group of at.values())if(group.length>1){const x=group[0].pos.x.toFixed(3);lines.set(x,[...(lines.get(x)||[]),...group]);}
-    for(const line of lines.values()){const d=2*(line[0].r||1.4),mid=line.reduce((s,b)=>s+b.pos.y,0)/line.length;line.sort((p,q)=>p.pos.y-q.pos.y).forEach((b,k)=>{b.pos={x:b.pos.x,y:mid+(k-(line.length-1)/2)*d};});}}
-  colliders(){const T=10,b=this.config.bounds,x0=b.x0-this.origin.x,x1=b.x1-this.origin.x,y0=b.y0-this.origin.y,y1=b.y1-this.origin.y,w=x1-x0,h=y1-y0,wall=(tx,ty,hx,hy)=>({tx,ty,hx,hy,rot:0});return this._empty||(this._empty={statics:[wall(x0-T,(y0+y1)/2,T,h/2+2*T),wall(x1+T,(y0+y1)/2,T,h/2+2*T),wall((x0+x1)/2,y0-T,w/2+2*T,T),wall((x0+x1)/2,y1+T,w/2+2*T,T)],bounds:{halfX:w/2,halfY:h/2}});}
-  applyBarriers(){const triangles=[];for(const zone of this.zones){let p=planner.polygon(zone);if(p.length===2){const [a,b]=p,angle=Math.atan2(b.y-a.y,b.x-a.x)*DEG;p=planner.polygon({type:'rect',x:(a.x+b.x)/2,y:(a.y+b.y)/2,width:Math.hypot(b.x-a.x,b.y-a.y),height:1,angle});}const points=p.flatMap(q=>[q.x-this.origin.x,q.y-this.origin.y]),indices=this.dsim.Earcut.triangulate(points);for(let i=0;i<indices.length;i+=3)triangles.push(indices.slice(i,i+3).flatMap(j=>points.slice(j*2,j*2+2)));}this.world.deckPolygons=triangles;}
+  // No-go zones as solid walls; one of two points is a wall 1 in thick.
+  applyBarriers(){this.world.deckPolygons=this.zones.map(zone=>{let p=planner.polygon(zone);if(p.length===2){const [a,b]=p,angle=Math.atan2(b.y-a.y,b.x-a.x)*DEG;p=planner.polygon({type:'rect',x:(a.x+b.x)/2,y:(a.y+b.y)/2,width:Math.hypot(b.x-a.x,b.y-a.y),height:1,angle});}return p.flatMap(q=>[q.x-this.origin.x,q.y-this.origin.y]);});}
+  // Explicit FLOAT commands coast unpowered axes instead of braking.
   physicsStep(world,cmd){
-    const D=this.dsim,dt=D.SIM_DT,mech=world===this.world&&this.config.mechanisms.enabled?this.mechOut:null,input={driveX:-cmd.strafe*this.strafeScale,driveY:cmd.forward*this.forwardScale,rotate:cmd.turn,leftDrive:clamp(cmd.forward-cmd.turn,-1,1),rightDrive:clamp(cmd.forward+cmd.turn,-1,1),intake:!!mech?.intake,fire:!!mech?.fire};
-    // Explicit FLOAT commands coast unpowered axes instead of braking.
-    world.robots[0].deckFloat=cmd.float===true;
-    const mod=world===this.world?this.module():null;
-    if(mod){const previous=mod.colliders.deckPolygons;mod.colliders.deckPolygons=world.deckPolygons;try{mod.step(world,dt,new Map([[0,input]]));}finally{mod.colliders.deckPolygons=previous;}}
-    else{world.time+=dt;world.tick++;const r=world.robots[0],wrench=D.updateRobot(world,r,input,dt),colliders={...this.colliders(),deckPolygons:world.deckPolygons};D.solveRobots(world,dt,colliders,undefined,new Map([[r.id,wrench]]));}
+    const mech=world===this.world&&this.config.mechanisms.enabled?this.mechOut:null,aim=mech&&this.aimTarget();
+    this.dsim.step(world,{forward:cmd.forward,left:cmd.strafe,turn:cmd.turn,float:cmd.float===true,intake:!!mech?.intake,fire:!!mech?.fire,target:aim&&{x:aim.x-this.origin.x,y:aim.y-this.origin.y}});
   }
   truth(){const r=this.world.robots[0];return {x:r.pos.x+this.origin.x,y:r.pos.y+this.origin.y,heading:r.heading,vx:r.vel.x,vy:r.vel.y,omega:r.angVel,z:r.z||0};}
 
   // Measure the simulated drivetrain: free speed,
   // then braking distance from two speeds (forward, strafe, turn) on a separate empty world.
   tuning(spec){
-    const D=this.dsim,key=JSON.stringify([spec.drivetrain,spec.length,spec.width,spec.intake,spec.deckIntakeReach,spec.massLb,spec.driveRpm,spec.deckWheelMm,spec.deckDriveMotors,this.forwardScale,this.strafeScale]);
+    const D=this.dsim,key=JSON.stringify([spec.drivetrain,spec.length,spec.width,spec.massLb,spec.driveRpm,spec.deckWheelMm,spec.deckDriveMotors,this.forwardScale,this.strafeScale]);
     if(this._tuning?.key===key)return this.userTuning(this._tuning.value);
-    const make=()=>{const w=D.SIM_GAMES.decode.createWorld('free',1,[{id:0,alliance:'blue',spec,assists:{fieldCentric:false,aimAssist:false,autoIntake:false,autoFire:false},startIndex:0}]);w.balls=[];Object.assign(w.robots[0].spec,spec);Object.assign(w.robots[0],{pos:{x:0,y:0},heading:0,vel:{x:0,y:0},angVel:0,fieldCentric:false,autoIntake:false,autoFire:false,aimAssist:false,hopper:[]});return w;};
+    // An open world has no walls: measure free motion, not a collision.
+    const make=()=>D.createWorld({game:'open',spec});
     const brake=(axis,power)=>{if(axis==='strafe'&&D.driveParams(spec).strafeMult===0)return brake('forward',power);const w=make(),r=w.robots[0],cmd={...ZERO,[axis]:power};
-      // Far walls: measure free motion, not a collision.
-      const saved=this._empty;this._empty={statics:[],bounds:{halfX:1e6,halfY:1e6}};
       const dp=D.driveParams(spec),limit=axis==='turn'?dp.maxTurn:dp.maxSpeed*(axis==='strafe'?dp.strafeMult:1),accel=axis==='turn'?dp.turnAccel:dp.accel,steps=Math.min(18000,Math.max(90,Math.ceil(4*limit/Math.max(.01,accel)/D.SIM_DT)));
-      try{for(let i=0;i<steps;i++)this.physicsStep(w,cmd);const v=axis==='turn'?r.angVel:Math.hypot(r.vel.x,r.vel.y),p0={...r.pos};let previous=r.heading,rotation=0;for(let i=0;i<Math.max(120,steps);i++){this.physicsStep(w,ZERO);rotation+=wrap(r.heading-previous);previous=r.heading;if(Math.hypot(r.vel.x,r.vel.y)<1e-5&&Math.abs(r.angVel)<1e-5)break;}
+      for(let i=0;i<steps;i++)this.physicsStep(w,cmd);const v=axis==='turn'?r.angVel:Math.hypot(r.vel.x,r.vel.y),p0={...r.pos};let previous=r.heading,rotation=0;for(let i=0;i<Math.max(120,steps);i++){this.physicsStep(w,ZERO);rotation+=wrap(r.heading-previous);previous=r.heading;if(Math.hypot(r.vel.x,r.vel.y)<1e-5&&Math.abs(r.angVel)<1e-5)break;}
         // Heading wraps at ±pi; endpoint subtraction invents a full turn at that seam.
-        return {v:Math.abs(v),d:axis==='turn'?Math.abs(rotation):Math.hypot(r.pos.x-p0.x,r.pos.y-p0.y)};}finally{this._empty=saved;}};
+        return {v:Math.abs(v),d:axis==='turn'?Math.abs(rotation):Math.hypot(r.pos.x-p0.x,r.pos.y-p0.y)};};
     // Measure FLOAT coast-down separately from driven braking. Retain the legacy quadratic-fit
     // fields for setup compatibility, with a positive linear floor to avoid degenerate fits.
-    const coast=axis=>{if(axis==='strafe'&&D.driveParams(spec).strafeMult===0)return coast('forward');const w=make(),r=w.robots[0],cmd={...ZERO,[axis]:1},saved=this._empty;this._empty={statics:[],bounds:{halfX:1e6,halfY:1e6}};
+    const coast=axis=>{if(axis==='strafe'&&D.driveParams(spec).strafeMult===0)return coast('forward');const w=make(),r=w.robots[0],cmd={...ZERO,[axis]:1};
       const dp=D.driveParams(spec),steps=Math.min(18000,Math.max(90,Math.ceil(4*dp.maxSpeed/Math.max(.01,dp.accel)/D.SIM_DT)));
-      try{for(let i=0;i<steps;i++)this.physicsStep(w,cmd);const v=Math.hypot(r.vel.x,r.vel.y),p0={...r.pos};for(let i=0;i<36000;i++){this.physicsStep(w,{...ZERO,float:true});if(Math.hypot(r.vel.x,r.vel.y)<1e-3)break;}
-        return v*v/(2*Math.max(1e-6,Math.hypot(r.pos.x-p0.x,r.pos.y-p0.y)));}finally{this._empty=saved;}};
+      for(let i=0;i<steps;i++)this.physicsStep(w,cmd);const v=Math.hypot(r.vel.x,r.vel.y),p0={...r.pos};for(let i=0;i<36000;i++){this.physicsStep(w,{...ZERO,float:true});if(Math.hypot(r.vel.x,r.vel.y)<1e-3)break;}
+        return v*v/(2*Math.max(1e-6,Math.hypot(r.pos.x-p0.x,r.pos.y-p0.y)));};
     const LINEAR_MIN=1e-3,fit=(a,b)=>{const det=a.v*a.v*b.v-b.v*b.v*a.v;if(Math.abs(det)<1e-9)return {q:Math.max(1e-6,a.d/Math.max(1e-9,a.v*a.v)),l:LINEAR_MIN};const q=(a.d*b.v-b.d*a.v)/det,l=(a.v*a.v*b.d-b.v*b.v*a.d)/det;return {q:Math.max(q,1e-6),l:Math.max(l,LINEAR_MIN)};};
     const fwd=brake('forward',1),f=fit(fwd,brake('forward',.5)),tank=D.driveParams(spec).strafeMult===0;
     const str=tank?fwd:brake('strafe',1),s=tank?f:fit(str,brake('strafe',.5)),h=fit(brake('turn',1),brake('turn',.5));
@@ -280,16 +256,15 @@ class SimEngine{
   // 2 s on an empty field, measure how far the robot went once stopped, and fit distance = speed·time +
   // offset. The offset becomes start compensation (lag) or stop compensation (roll-on).
   timedCalibration(power=this.config?.timing?.power??.45){
-    const D=this.dsim,spec=this.world.robots[0].spec,p=clamp(finite(power)?power:.45,.05,1),saved=this._empty;this._empty={statics:[],bounds:{halfX:1e6,halfY:1e6}};
-    const drive=(axis,seconds)=>{const w=D.SIM_GAMES.decode.createWorld('free',1,[{id:0,alliance:'blue',spec,assists:{fieldCentric:false,aimAssist:false,autoIntake:false,autoFire:false},startIndex:0}]);w.balls=[];const r=w.robots[0];Object.assign(r.spec,spec);Object.assign(r,{pos:{x:0,y:0},heading:0,vel:{x:0,y:0},angVel:0,fieldCentric:false,autoIntake:false,autoFire:false,aimAssist:false,hopper:[]});
+    const D=this.dsim,spec=this.world.robots[0].spec,p=clamp(finite(power)?power:.45,.05,1);
+    const drive=(axis,seconds)=>{const w=D.createWorld({game:'open',spec}),r=w.robots[0];
       for(let i=0;i<Math.round(seconds/D.SIM_DT);i++)this.physicsStep(w,{...ZERO,[axis]:p});let n=0;for(;n<1200;n++){this.physicsStep(w,ZERO);if(Math.hypot(r.vel.x,r.vel.y)<1e-3)break;}drive.rest=n*D.SIM_DT;return Math.hypot(r.pos.x,r.pos.y);};
-    try{const fit=axis=>{const d1=drive(axis,1),d2=drive(axis,2),v=d2-d1,offset=d1-v;return {speed:v/p,startup:Math.max(0,-offset/v),stopping:Math.max(0,offset/v)};};
-      const f=fit('forward'),strafes=D.driveParams(spec).strafeMult>0,s=strafes?fit('strafe'):f;
-      // Rest to rest: how far short bursts and longer runs really go, as seconds at cruise speed, for legs too short for the fit.
-      const TIMES=[.08,.15,.25,.35,.5,.7,1,1.4,2],curveOf=(axis,speed)=>{const out=[];for(const t of TIMES){const c=+(drive(axis,t)/(speed*p)).toFixed(4);if(!out.length||c>out[out.length-1][1])out.push([t,c]);}return out;};
-      const forwardCurve=curveOf('forward',f.speed),rest=(drive('forward',2),drive.rest),strafeCurve=strafes?curveOf('strafe',s.speed):forwardCurve;
-      return {power:p,forwardSpeed:+f.speed.toFixed(2),strafeSpeed:+s.speed.toFixed(2),startup:+f.startup.toFixed(3),stopping:+f.stopping.toFixed(3),strafeStopping:+Math.max(0,s.stopping-s.startup).toFixed(3),forwardCurve,strafeCurve,curvePower:p,rest:+Math.min(1.5,rest).toFixed(3)};}
-    finally{this._empty=saved;}
+    const fit=axis=>{const d1=drive(axis,1),d2=drive(axis,2),v=d2-d1,offset=d1-v;return {speed:v/p,startup:Math.max(0,-offset/v),stopping:Math.max(0,offset/v)};};
+    const f=fit('forward'),strafes=D.driveParams(spec).strafeMult>0,s=strafes?fit('strafe'):f;
+    // Rest to rest: how far short bursts and longer runs really go, as seconds at cruise speed, for legs too short for the fit.
+    const TIMES=[.08,.15,.25,.35,.5,.7,1,1.4,2],curveOf=(axis,speed)=>{const out=[];for(const t of TIMES){const c=+(drive(axis,t)/(speed*p)).toFixed(4);if(!out.length||c>out[out.length-1][1])out.push([t,c]);}return out;};
+    const forwardCurve=curveOf('forward',f.speed),rest=(drive('forward',2),drive.rest),strafeCurve=strafes?curveOf('strafe',s.speed):forwardCurve;
+    return {power:p,forwardSpeed:+f.speed.toFixed(2),strafeSpeed:+s.speed.toFixed(2),startup:+f.startup.toFixed(3),stopping:+f.stopping.toFixed(3),strafeStopping:+Math.max(0,s.stopping-s.startup).toFixed(3),forwardCurve,strafeCurve,curvePower:p,rest:+Math.min(1.5,rest).toFixed(3)};
   }
   userTuning(base={}){
     const t=this.config?.tuning||{},out={...base};
@@ -329,13 +304,13 @@ class SimEngine{
     const r=this.world.robots[0],t=this.truth();
     this.mechOut=this.mech.tick(this.dsim.SIM_DT,this.mechCmd,{pose:{x:t.x,y:t.y,heading:t.heading},target:this.aimTarget(),held:Array.isArray(r.hopper)?r.hopper.length:0});
     const boxes=r.spec.deckIntakeBoxes;if(boxes)for(const e of Object.keys(boxes))boxes[e].off=this.mechOut.edgesOff.includes(e);
-    // A ramp's servo: when it is sent down or up, the game physics swings its ramp (RAMP_SWING s) so it settles when
-    // the model's ramp gets there. Only a settled ramp reaches into flowers; one that hits a wall folds back.
+    // A ramp's servo: when it is sent down or up, the physics' ramp settles when the
+    // model's ramp gets there. Only a settled ramp reaches into flowers; one that hits a wall folds back.
     const ramp=this.mechOut.ramp;
-    if(ramp&&ramp.down!==this.rampDown){this.rampDown=ramp.down;Object.assign(r,{bbRampOut:ramp.down,bbRampAt:this.world.time+ramp.eta-RAMP_SWING,bbRampBlocked:false});}
+    if(ramp&&ramp.down!==this.rampDown){this.rampDown=ramp.down;Object.assign(r,{bbRampOut:ramp.down,bbRampAt:this.world.time+ramp.eta,bbRampBlocked:false});}
     // Each shooter points where the model says, relative to the chassis (a turret where it aimed, a fixed
     // shooter along its facing); launches follow it. The second shooter is the game's nectar launcher.
-    const shooters=this.config.mechanisms.shooters;r.aimAssist=false;
+    const shooters=this.config.mechanisms.shooters;
     if(shooters[0])r.turretHeading=r.heading+this.mech.aim(0)/DEG;if(shooters[1])r.bbTurret2Heading=r.heading+this.mech.aim(1)/DEG;
   }
   // A route action that names a moving part's action, or a part and one of its positions, starts it once each time the
@@ -574,10 +549,12 @@ class SimEngine{
   finish(seq){
     if(seq!==this.runSeq)return;
     // A program can end while the robot still rolls (timed driving cuts power early so the robot
-    // coasts onto the pin). Record where it comes to rest, as a real robot would be measured.
-    for(let i=0;i<120;i++){const r=this.truth();if(Math.hypot(r.vx,r.vy)<.5&&Math.abs(r.omega)<.02)break;this.command={...ZERO};this.tick(this.command);}
+    // coasts onto the pin). Record where it comes to rest, as a real robot would be measured; the clock stops when it looks
+    // stopped, because the last quarter inch of the measured braking takes another third of a second.
+    let time=this.world.time;
+    for(let i=0;i<120;i++){const r=this.truth();if(Math.hypot(r.vx,r.vy)>2||Math.abs(r.omega)>.1)time=this.world.time;if(Math.hypot(r.vx,r.vy)<.5&&Math.abs(r.omega)<.02)break;this.command={...ZERO};this.tick(this.command);}
     const t=this.truth();
-    this.result={reason:'finished',kind:this.timed?'timed':this.child?.kind,time:this.world.time,truth:{x:t.x,y:t.y,heading:t.heading*DEG},estimate:this.estimate&&{x:this.estimate.x,y:this.estimate.y,heading:this.estimate.heading*DEG},violations:[...(this.violations||[])],mechanisms:this.mechanismState()};
+    this.result={reason:'finished',kind:this.timed?'timed':this.child?.kind,time,truth:{x:t.x,y:t.y,heading:t.heading*DEG},estimate:this.estimate&&{x:this.estimate.x,y:this.estimate.y,heading:this.estimate.heading*DEG},violations:[...(this.violations||[])],mechanisms:this.mechanismState()};
     this.stopProgram();this.emit({type:'run',state:'finished',result:this.result});this.emitFrame(true);
   }
   timedTick(){const runner=this.timed;if(!runner)return;const reading=this.tick(this.command),mech=this.config.mechanisms.enabled;let held=false;
@@ -601,7 +578,7 @@ class SimEngine{
   stop(){const running=!!this.child||!!this.timed||!!this.practice;this.practice=null;this.playing=false;this.stopProgram('Stopped.');if(this.world){this.world.robots[0].vel={x:0,y:0};this.world.robots[0].angVel=0;}if(running)this.emit({type:'run',state:'stopped'});this.emitFrame(true);}
   // quiet: a practice run starting resets without telling the window the run is over.
   reset(quiet=false){this.practice=null;this.stopProgram('Reset.');this.playing=false;this.build();this.violations=new Set();this.contacts=[];this.contactEvents=new Set();this.estimate=null;this.follower=null;this.telemetry=null;if(!quiet)this.emit({type:'run',state:'reset'});this.emitFrame(true);}
-  setZones(zones){this.zones=Array.isArray(zones)?zones.slice(0,24).map(z=>{try{return planner.validateZone(z);}catch{return null;}}).filter(Boolean):[];this.lastLoad={...this.lastLoad,zones:structuredClone(this.zones)};if(this.world){if(this.world.game==='biobuzz')this.dsim.disposePhysics3dFor(this.world);this.applyBarriers();}}
+  setZones(zones){this.zones=Array.isArray(zones)?zones.slice(0,24).map(z=>{try{return planner.validateZone(z);}catch{return null;}}).filter(Boolean):[];this.lastLoad={...this.lastLoad,zones:structuredClone(this.zones)};if(this.world)this.applyBarriers();}
   setStart(start){if(!start||![start.x,start.y,start.heading].every(finite))throw Error('Invalid start pose.');if(this.practice||this.timed)this.stop();this.config.start={...start};this.lastLoad={...this.lastLoad,start:{...start}};if(this.mode!=='program'){this.playing=false;this.build();this.emitFrame(true);}}
 
   trial(name,emit){
@@ -659,6 +636,6 @@ class SimEngine{
     const h=t.heading,vx=t.vx*Math.cos(h)+t.vy*Math.sin(h),vy=-t.vx*Math.sin(h)+t.vy*Math.cos(h);
     this.modulesNow=swerveModules(config.moduleLayout(r),vx,vy,t.omega,this.modulesNow?.map(m=>m.angle));return this.modulesNow.map(m=>m.angle);}
   emitFrame(force=false){if(!this.world)return;const now=this.now();if(!force&&now-this.lastFrame<FRAME_MS)return;this.lastFrame=now;this.emit(this.frame());}
-  dispose(){this.stopProgram('Closed.');this.playing=false;if(this.timer)clearInterval(this.timer);this.timer=null;if(this.world?.game==='biobuzz')this.dsim.disposePhysics3dFor(this.world);this.world=null;}
+  dispose(){this.stopProgram('Closed.');this.playing=false;if(this.timer)clearInterval(this.timer);this.timer=null;if(this.world)this.dsim.dispose(this.world);this.world=null;}
 }
 module.exports={SimEngine,swerveModules,FIELDS,LOCALIZATION,OFFSET,sensorConfig,robotConfig,hubKinematics,hubSensors};
