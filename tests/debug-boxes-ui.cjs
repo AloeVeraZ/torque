@@ -101,7 +101,7 @@ const MAN={deck:'debug',version:1,motors:['arm','lift'],servos:['claw'],crservos
     // ---- Space stops it, wherever the focus is
     await page.locator('[data-debug-stopall]').focus();await clear();await page.keyboard.press('Space');await soon('stopped',async()=>(await sent()).includes('X'));assert.match(await box('claw').locator('[data-check-text]').innerText(),/Stopped/);
     // An in-flight frame can still report Holding until the first reply after X.
-    await page.waitForFunction(()=>!document.querySelector('#cal-debug [data-enable="claw"]').checked,null,{timeout:1000});await wait(1200);assert.equal((await sent()).filter(l=>l==='X').length,1,'once, and the button under the focus did not press itself as well');assert.ok(!(await sent()).some(l=>/^S\tclaw/.test(l)),'and the check does not go on');
+    await page.waitForFunction(()=>!document.querySelector('#cal-debug [data-enable="claw"]').checked,null,{timeout:1000});await wait(1200);{const l=await sent();assert.deepEqual(l.slice(l.indexOf('X'),l.lastIndexOf('X')+1),['X','L\tclaw\t0','X'],'one stop (X, the servo let go for good, X again), and the button under the focus did not press itself as well');}assert.ok(!(await sent()).some(l=>/^S\tclaw/.test(l)),'and the check does not go on');
     // ---- the big button does the same
     await box('arm').locator('[data-check-one]').click();await soon('going',async()=>(await sent()).some(l=>/^M\tarm\t0\.200/.test(l)));await clear();await page.click('[data-debug-stopall]');await soon('stopped',async()=>(await sent()).includes('X'));assert.equal(await box('arm').getAttribute('data-check-state'),'idle');
     // ---- stopped, the buses do not claim to be checking

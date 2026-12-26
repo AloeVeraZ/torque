@@ -74,7 +74,7 @@ const root=path.join(__dirname,'..'),out=process.env.DECK_WIFI_OUT;if(out)fs.mkd
   if(out)await picker.screenshot({path:path.join(out,'list-grouped.png')});
   assert.equal(await action.innerText(),'Connect');await action.click();await picker.waitFor({state:'hidden'});
   // A join passes the password a robot gave over its cable; Torque has none for these networks.
-  assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.joins),[['Robotics Lab',{password:''}]]);
+  assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.joins),[['Robotics Lab',{password:undefined}]]);
   assert.equal(await app.evaluate(()=>globalThis.wifiFixture.systemOpens),0);
   await chip.click();await row('Robotics Lab').click();assert.equal(await action.innerText(),'Disconnect');
   await external('Workshop');assert.equal(await action.innerText(),'Connect');assert.match(await row('Workshop').innerText(),/Connected/);
@@ -115,7 +115,7 @@ const root=path.join(__dirname,'..'),out=process.env.DECK_WIFI_OUT;if(out)fs.mkd
   await external('Robotics Lab');assert.ok(await dialog.isVisible(),'waits for the requested network');
   await external('Workshop');await dialog.waitFor({state:'hidden'});
   assert.equal(await app.evaluate(()=>globalThis.wifiFixture.systemOpens),3);
-  assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.joins),[['Robotics Lab',{password:''}],['Workshop',{password:''}],['Workshop',{password:''}]]);
+  assert.deepEqual(await app.evaluate(()=>globalThis.wifiFixture.joins),[['Robotics Lab',{password:undefined}],['Workshop',{password:undefined}],['Workshop',{password:undefined}]]);
   await external('');
   await page.evaluate(()=>requestSystemWifi('Workshop',{id:'saved-robot'}));
   await app.evaluate(()=>{globalThis.wifiFixture.status={available:true,native:true,connected:true,nameHidden:true,ssid:'',device:'en0'};});
