@@ -285,7 +285,22 @@
     });
     return out;
   }
-  function annotate(route){const stops=route.stops||[];let k=0;route.segments.forEach((s,i)=>{while(k<stops.length-1&&stops[k].segment<i)k++;s.to=k;});return route;}
+  // Pins in one place are one stop, on the last of them: its turn, their pauses, then all their actions in order.
+  function annotate(route){const stops=route.stops||[];let k=0;route.segments.forEach((s,i)=>{while(k<stops.length-1&&stops[k].segment<i)k++;s.to=k;});
+    stops.forEach((s,i)=>{const before=stops[i-1];if(before?.segment!==s.segment)return;const steps=[...before.steps,...s.steps];
+      Object.assign(s,{wait:before.wait+s.wait,turn:s.turn??before.turn,steps,...summaryOf(steps,false)});Object.assign(before,{wait:0,steps:[],...summaryOf([],false)});});
+    return route;}
+  // The robot does not drive to a pin where it already is, unless along a custom curve (curves) that comes back there.
+  const samePlace=(p,from,curves)=>dist(p,from)<.01&&!(curves&&p.path?.controls);
+  // The first pin whose actions or pause would be lost, or run out of order, where it is: {pin, message}, or null.
+  function misplaced(project){if(!project?.start||!Array.isArray(project.pins))return null;let from=project.start,first=-1,acted=false,faced=null;
+    for(const [i,raw] of project.pins.entries()){const p={...raw,...pinEffects(raw||{})},together=`Pins ${first+1} and ${i+1} are in the same place`;
+      if(!samePlace(p,from,!project.nonholonomic)){first=i;acted=false;faced=null;}
+      else if(first<0){if(p.wait>0||p.action||p.path.action)return {pin:i,message:`Pin ${i+1} is where the robot starts, so its pause and actions would never run. Move it a little, or put them on the next pin.`};}
+      else if(p.path.action)return {pin:i,message:`${together}, so the action on the path between them would never run. Put it on pin ${i+1}, or move one of the pins a little.`};
+      else if(acted&&p.action&&(p.wait>0||p.turn!==null&&pinHeading(p,faced,project.start.heading)!==faced))return {pin:i,message:`${together}, and pin ${i+1} turns or pauses between their actions, which the robot cannot do there. Put the actions on one pin as steps, or move one of the pins a little.`};
+      if(p.turn!==null)faced=pinHeading(p,faced,project.start.heading);acted=acted||!!p.action;from=p;}
+    return null;}
   // Inspect every endpoint even when another pin (or the start) prevents planning. Path checks
   // are optional so the UI can refresh clearance immediately while a worker plans the route.
   function analyze(project,rawFootprint,fieldZones=[],rawField,paths=false){
@@ -299,16 +314,18 @@
       const headings=['tangent','reverse'].includes(path.rotate)?[heading,...Array.from({length:24},(_,j)=>j*15)]:project.rotate===false||path.rotate!=='keep'?[endHeading]:[heading,...Array.from({length:24},(_,j)=>j*15)];
       if(!headings.some(h=>safePose({...p,heading:h},all,fp,f)))add(i,'clearance',`Pin ${i+1}: the whole chassis does not fit here. Move this pin away from the wall or obstacle, or move the obstacle.`);
       if(finite(turn)&&Math.abs(norm(turn-endHeading))>1e-6&&!turnClear(p,endHeading,turn,all,fp,f,Math.max(MIN_CLEARANCE,project.clearance||1)))add(i,'turn',`Pin ${i+1}: the requested turn sweeps into a wall or obstacle. Move the pin into open space or remove its turn.`);
-      if(paths&&!issues.some(q=>q.pin===i)&&!(i===0&&issues.some(q=>q.code==='start'))&&!(i>0&&issues.some(q=>q.pin===i-1))){
+      if(paths&&!samePlace(p,i?pins[i-1]:project.start||p,!project.nonholonomic)&&!issues.some(q=>q.pin===i)&&!(i===0&&issues.some(q=>q.code==='start'))&&!(i>0&&issues.some(q=>q.pin===i-1))){
         const from=i?pins[i-1]:project.start;
         try{plan({...project,start:{...from,heading},pins:[p]},fp,fieldZones,f);}
         catch(e){add(i,'path',e.message.replace(/pin 1\b/gi,`pin ${i+1}`));}
       }
       heading=finite(turn)?turn:endHeading;
     });
+    const bad=misplaced(project);if(bad)add(bad.pin,'place',bad.message);
     return issues;
   }
   function plan(project,rawFootprint,fieldZones=[],rawField){
+    const bad=misplaced(project);if(bad)throw Error(bad.message);
     const route=annotate(effectful(project)?planEffects(project,rawFootprint,fieldZones,rawField):planBasic(project,rawFootprint,fieldZones,rawField));if(finite(project.defaultPower))route.defaultPower=Math.max(0,Math.min(1,project.defaultPower));return route;
   }
   // Route problems physics can show rather than the planner refuse: an end point the robot does not fit at, a turn that
@@ -321,7 +338,7 @@
   function planLoose(project,rawFootprint,fieldZones=[],rawField,issues){
     const fp=footprintOf(rawFootprint),field=fieldOf(rawField),raw=Array.isArray(project?.pins)?project.pins:[];
     if(!Array.isArray(issues))issues=analyze(project,fp,fieldZones,field,true);
-    const hard=issues.find(q=>!PHYSICS_ISSUES.includes(q.code));if(hard)throw Error(hard.message);
+    const hard=issues.find(q=>!PHYSICS_ISSUES.includes(q.code))||misplaced(project);if(hard)throw Error(hard.message);
     // An open field, the walls a robot's reach away, where nothing is in the way: a path driven as drawn is planned there.
     const r=reach(fp)+1,open={x0:field.x0-r,y0:field.y0-r,x1:field.x1+r,y1:field.y1+r};
     const {pins}=prepare({...project,zones:[]},fp,[],open);
@@ -332,7 +349,7 @@
     const endOf=(route,from)=>{const s=route.segments.at(-1),stop=route.stops?.at(-1);if(!s)return from;const p=s.points.at(-1),h=finite(stop?.turn)?stop.turn:finite(s.endHeading)?s.endHeading:finite(s.heading)?s.heading:route.heading;return {x:p.x,y:p.y,heading:finite(h)?h:from.heading};};
     const parts=[],unclear=[];let at={x:project.start.x,y:project.start.y,heading:project.start.heading};
     // One pin at a time: routed if it can be, else driven as drawn. A pin on the spot the robot is already at only stops there.
-    const one=i=>{const pin=raw[i];if(dist(at,pins[i])<.01){parts.push({stop:stopOf(pins[i])});return;}
+    const one=i=>{const pin=raw[i];if(samePlace(pins[i],at,!project.nonholonomic)){const turn=pinHeading(pins[i],at.heading,project.start.heading);parts.push({stop:{...stopOf(pins[i]),turn}});if(turn!==null)at={...at,heading:turn};return;}
       let route=null,issue=why.get(i);if(!issue)try{route=routed(at,[pin]);}catch(e){issue={code:'path',message:e.message.replace(/pin 1\b/gi,`pin ${i+1}`)};}
       if(!route){route=drawn(at,pin);unclear.push({pin:i,code:issue.code,message:issue.message});}
       parts.push({route});at=endOf(route,at);};
@@ -345,7 +362,7 @@
       i=j+1;}
     const segments=[],samples=[],stops=[];let length=0,turnDegrees=0;
     for(const part of parts){
-      if(part.stop){stops.push({...part.stop,segment:Math.max(0,segments.length-1)});continue;}
+      if(part.stop){stops.push({...part.stop,segment:segments.length-1});continue;}
       const route=part.route,base=segments.length;
       for(const s of route.segments){const {to,...rest}=s;segments.push({...rest,heading:finite(s.heading)?s.heading:route.heading});}
       for(const p of route.samples){if(samples.length&&dist(samples.at(-1),p)<1e-9)continue;samples.push({x:p.x,y:p.y});}
@@ -403,7 +420,7 @@
     const flush=()=>{const now=chunk;chunk=[];if(!now.length||now.every(p=>dist(p,at)<.01))return;
       let r;try{r=planBasic({...project,rotate:tank?project.rotate:false,start:at,pins:now.map(plain)},footprint,fieldZones,field);}catch(e){throw renumber(e,base);}add(r,at.heading);};
     pins.forEach((p,i)=>{
-      if(!tank&&(mixed||rotates(p.path,at.heading)||p.path.controls)){flush();
+      if(!tank&&!samePlace(p,chunk.at(-1)||at,true)&&(mixed||rotates(p.path,at.heading)||p.path.controls)){flush();
         const radius=reach(footprint)+.05,square={front:radius,rear:radius,half:radius},spin=p.path.rotate==='spin';
         // Try the actual heading interpolation first. A full rotation envelope at the start
         // incorrectly rejects a robot that safely drives away from a wall as it turns.
@@ -438,7 +455,7 @@
     });
     flush();
     if(!segments.length)throw Error('Place a pin away from the starting position.');
-    const route={style:['sharp','rounded','spline'].includes(project.style)?project.style:'sharp',segments,samples,length,heading:start.heading,clearance,footprint,field,vertices:[start,...pins],pins:pins.length,stops:stopsOf(segments,pins),turns:true,turnDegrees,effects:true};
+    const route={style:['sharp','rounded','spline'].includes(project.style)?project.style:'sharp',segments,samples,length,heading:start.heading,clearance,footprint,field,vertices:[start,...pins],pins:pins.length,stops:stopsOf(segments,pins,!tank),turns:true,turnDegrees,effects:true};
     if(tank)route.nonholonomic=true;
     return route;
   }
@@ -512,11 +529,10 @@
     }
     const usable=segments.filter(s=>dist(s.points[0],s.points.at(-1))>1e-6);
     const samples=[];let length=0;for(const s of usable){const n=Math.max(s.type==='line'?2:24,Math.ceil(s.points.slice(1).reduce((d,q,i)=>d+dist(s.points[i],q),0)*2));for(let i=0;i<=n;i++){if(samples.length&&i===0)continue;const t=i/n;const p=s.type==='line'?{x:s.points[0].x+(s.points[1].x-s.points[0].x)*t,y:s.points[0].y+(s.points[1].y-s.points[0].y)*t}:bezier(s.points,t);if(samples.length)length+=dist(samples.at(-1),p);samples.push(p);}}
-    let cursorSeg=-1;const stops=pins.map(p=>{for(let i=Math.max(cursorSeg,0);i<usable.length;i++)if(dist(usable[i].points.at(-1),p)<1e-6){cursorSeg=i;break;}return {...stopOf(p),segment:cursorSeg};});
     // Independent final check against the REAL (ungrown) zones, field elements and walls:
     // every chord of the sampled path, swept by the full footprint at the route heading.
     for(let i=1;i<samples.length;i++)if(!sweepClear(samples[i-1],samples[i],heading,all,footprint,field))throw Error('The smoothed route failed the footprint sweep check. Increase clearance or move the pins.');
-    return {style,segments:usable,samples,length,heading,clearance,footprint,field,vertices:route,pins:pins.length,stops};
+    return {style,segments:usable,samples,length,heading,clearance,footprint,field,vertices:route,pins:pins.length,stops:stopsOf(usable,pins)};
   }
   // ---------------------------------------------------------------- turning routes
   const norm=h=>((h%360)+540)%360-180,grown=(f,c)=>({front:f.front+c,rear:f.rear+c,half:f.half+c});
@@ -526,7 +542,8 @@
   // The whole footprint plus clearance must clear walls and obstacles at every degree of the turn.
   const turnClear=(p,from,to,all,footprint,field,clearance)=>safeSweep({x:p.x,y:p.y,heading:from},{x:p.x,y:p.y,heading:from+norm(to-from)},all,grown(footprint,clearance),field);
   function sampled(segments){const samples=[];let length=0;for(const s of segments)for(const p of s.points){if(samples.length){const d=dist(samples.at(-1),p);if(d<1e-9)continue;length+=d;}samples.push({x:p.x,y:p.y});}return {samples,length};}
-  function stopsOf(segments,pins){let at=0;return pins.map(p=>{for(let i=at;i<segments.length;i++)if(dist(segments[i].points.at(-1),p)<1e-6){at=i;break;}return {...stopOf(p),segment:at};});}
+  // The segment each pin's path ends with; -1 for pins where the robot starts.
+  function stopsOf(segments,pins,curves=false){let at=-1,from=segments[0].points[0];return pins.map(p=>{if(!samePlace(p,from,curves))for(let i=at+1;i<segments.length;i++)if(dist(segments[i].points.at(-1),p)<1e-6){at=i;break;}from=p;return {...stopOf(p),segment:at};});}
   // Holonomic drivetrains (mecanum, swerve, X, Kiwi, H) translate in any direction at a
   // fixed heading, so every heading gets its own grown-obstacle visibility graph. Turning in place
   // links neighbouring headings at the start, the pins and a coarse grid of turning spots wherever the

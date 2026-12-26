@@ -6,6 +6,7 @@ window.DeckSimulation={create(root,views){
   // calibrate: the Calibrate view's element; export: Export's.
   const calRoot=views?.calibrate||null,setupRoot=views?.setup||null,exportRoot=views?.export||null;
   const field=window.DeckField,planner=window.DeckPlanner,exporter=window.DeckSimExport,api=window.deck||{},native=typeof api.sim==='function';
+  exporter.projectActions=()=>project.layouts.flatMap(l=>l.pins.flatMap(p=>{const e=planner.pinEffects(p);return [...e.steps,...e.path.steps].map(s=>s.action);}));
   const robotStore=api.robotStorage||window.localStorage;
   // Bundled chassis CAD present in this build (personal local builds only); see appearanceOptions().
   let builtins=new Set(api.web?[]:['strafer']),assetsReady;

@@ -25,3 +25,27 @@ test('every action name dispatches to its slot in Java and Python, and the code 
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'deck-names-')),files=Object.entries(tc.files).map(([rel,src])=>{const f=path.join(dir,'src',rel);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,src);return f;});
   const r=spawnSync(javac,['-encoding','UTF-8','-cp',path.join(runtime,'driver/classes'),'-d',path.join(dir,'out'),...files],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);
 });
+
+const planned=(...names)=>P.plan({start,zones:[],pins:names.map((action,i)=>({x:40+(i%4)*25,y:40+Math.floor(i/4)*25,action})),style:'sharp',clearance:1},{front:8,rear:8,half:8});
+const slotsOf=(...names)=>Object.fromEntries(X.actions(planned(...names)).flatMap(a=>a.names.map(n=>[n,a.slot])));
+test('different actions that would share a method get their own; every other name stays as teams wrote it',()=>{
+  assert.deepEqual(slotsOf('Arm to -30','Arm to 30','Arm to 10.5','Arm to 105'),{'Arm to -30':'armToMinus30','Arm to 30':'armTo30','Arm to 10.5':'armTo10Point5','Arm to 105':'armTo105'});
+  assert.deepEqual(slotsOf('Arm to -30','Lift to 1.5 in','shoot','Shoot!'),{'Arm to -30':'armTo30','Lift to 1.5 in':'liftTo15In',shoot:'shoot','Shoot!':'shoot'},'alone, a name keeps the method it always had');
+  // Alike to the end of a cut-off name, or told apart by nothing Java can hold.
+  for(const pair of [['Поднять лифт','Поднять лапу'],['Turret to 30°','Turret to -30°'],['Front left intake deploy arm to 30°','Front left intake deploy arm to 45°'],['Lift 1/5','Lift 15'],['Run','Run action'],['Arm to -30','Arm to minus 30','Arm to 30']]){
+    const ids=X.actions(planned(...pair));assert.ok(ids.length>=2,pair.join());assert.equal(new Set(ids.map(a=>a.py)).size,ids.length,pair.join());for(const a of ids)assert.match(a.slot+a.py,/^[a-z]\w+$/);
+    assert.deepEqual(slotsOf(...pair),slotsOf(...[...pair].reverse()),'the order of the pins changes no name');}
+  assert.equal(X.pySlot('Await'),'await_action');assert.equal(X.pySlot('Async'),'async_action');
+  // Another route of the project shares RobotActions.java.
+  X.projectActions=()=>['Arm to 30'];try{assert.deepEqual(slotsOf('Arm to -30'),{'Arm to -30':'armToMinus30'});}finally{X.projectActions=()=>[];}
+});
+test('the autonomous runs each of two alike actions, and its comments name the right method',()=>{
+  const r=planned('Arm to 30','Arm to -30'),routeJava=X.java(r,layout,{polygon:P.polygon}),out=F.files({route:r,layout,tuning:{},robot:{...C.robot({},'ftc'),length:16,width:16},localization:'odometry',routeJava}).files,file=end=>Object.entries(out).find(([k])=>k.endsWith(end))[1];
+  assert.match(file('RouteActions.java'),/case "Arm to 30": return armTo30\(step\);\s+case "Arm to -30": return armToMinus30\(step\);/);assert.match(file('Auto.java'),/“Arm to -30”: .*RobotActions\.armToMinus30\(step\)/);
+  assert.match(M.autonomous(r,T.settings({}),{name:'n'}),/"Arm to -30": "arm_to_minus_30"/);
+});
+test('a route named after a class its Java uses is refused, so the app adds Route to the name',()=>{
+  const types=[...fs.readFileSync(path.join(__dirname,'../ui/sim-ftc.js'),'utf8').matchAll(/^(?:.*`)?import (?:com|org|java)\.[\w.]*\.([A-Z]\w*);/gm)].map(m=>m[1]);assert.ok(types.length>20);
+  for(const name of [...types,'Mechanisms','Parts','RoadRunnerParams','Math','Double','String','Object','Override','Autonomous','IMU','Telemetry','DcMotor','DcMotorEx'])assert.throws(()=>X.validName(name),/conflicts/,name);
+  X.validName('MathRoute');
+});

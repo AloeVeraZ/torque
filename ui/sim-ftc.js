@@ -510,10 +510,10 @@ ${h.drive.comp?`        // Same breakaway and balance as General chassis tuning.
   // where its arrays say so, turnAfter(i), pause(i), action(i) and atPin(i). A step is left out only where its helper
   // would do nothing for that leg's data, so the script runs exactly as the old loop over legs did. {code, kind, leg,
   // text}: code is the statement (unique in the file), text the line with its comment.
-  function routeSteps(options){const legs=options.legs||[],mech=options.mechanisms,Ex=options.exporter,out=[],deg=r=>`${Math.round(r*10)/10}°`,
+  function routeSteps(options){const legs=options.legs||[],mech=options.mechanisms,Ex=options.exporter,slot=name=>options.actions?.find(a=>a.names.includes(name))?.slot||Ex.slot(name),out=[],deg=r=>`${Math.round(r*10)/10}°`,
       at=l=>{const p=l.segments?.at(-1)?.points?.at(-1);return p?` at (${Math.round(p.x*10)/10}, ${Math.round(p.y*10)/10})`:'';},
       add=(kind,leg,code,note)=>out.push({kind,leg,code,text:(code+' '.repeat(Math.max(1,18-code.length))+'// '+comment(note)).trimEnd()}),
-      yours=name=>mechanismAction(name,mech,options.parts)?`Torque’s mechanism code runs it. To do it your own way, override ${Ex.slot(name)}(step) in RobotActions`:Ex.slot(name)&&!/ then | \+ /.test(name)?`your own mechanism code goes in RobotActions.${Ex.slot(name)}(step)`:'your own mechanism code goes in RobotActions';
+      yours=name=>mechanismAction(name,mech,options.parts)?`Torque’s mechanism code runs it. To do it your own way, override ${slot(name)}(step) in RobotActions`:slot(name)&&!/ then | \+ /.test(name)?`your own mechanism code goes in RobotActions.${slot(name)}(step)`:'your own mechanism code goes in RobotActions';
     add('start',null,'begin();','your own code at the start goes in RobotActions.atStart');
     let heading=legs.length?legs[0].heading:0,path=null;
     legs.forEach((l,i)=>{
@@ -2708,7 +2708,7 @@ ${flywheels.length&&velocity?`
     const review=project&&kinematics?routeParts(project,parts,sensorSpecs,list,checked,exporter.legs(route)):{};
     // autoName: what the autonomous shows as on the Driver Station, when the team named it (one line, no quotes).
     if(h.response)tuning={...tuning,...h.response};
-    const options={...(h.drive.steered?.differential&&h.drive.steered.bare?{straightAtInit:true}:{}),tuning,turn:nativeTurn(project,turn),packageName,className,opModeName,layoutName:layout.name,autoName:String(autoName||'').replace(/[\r\n\t"\\]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60),setupName,exporter,mechanisms:mech,kinematics,parts,sensorSpecs,sequences:exporter.sequences?.(route)||[],legs:exporter.legs(route)};
+    const options={...(h.drive.steered?.differential&&h.drive.steered.bare?{straightAtInit:true}:{}),tuning,turn:nativeTurn(project,turn),packageName,className,opModeName,layoutName:layout.name,autoName:String(autoName||'').replace(/[\r\n\t"\\]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60),setupName,exporter,mechanisms:mech,kinematics,parts,sensorSpecs,sequences:exporter.sequences?.(route)||[],legs:exporter.legs(route),actions:list};
     if(mech)h.mechanisms=mechanismHardware(mech);
     // Older callers export geometry before passing the measured robot tuning. Resolve inherited
     // power here as well, so generated code and the virtual follower use the same default.

@@ -178,3 +178,36 @@ test('absurd spin counts and turn angles are limited (100 turns) instead of hang
   const r=planner.plan({start,zones:[],pins:[{x:110,y:40,path:{rotate:'spin',spins:1e6}}],clearance:2},fp);assert.ok(performance.now()-t<3000);
   assert.equal(r.segments.at(-1).endHeading-r.segments[0].heading,36000);assert.equal(planner.pathEffects({spins:-1e9}).spins,-100);assert.equal(planner.pathEffects({angle:1e12}).angle,36000);assert.equal(planner.pathEffects({spins:15}).spins,15);
 });
+
+const P=planner;
+test('pins in one place run every action in order, in the plan and in every export',()=>{
+  const X=require('../ui/sim-export.js'),T=require('../ui/sim-timed.js'),fp={front:8,rear:8,half:8},start={x:40,y:40,heading:0};
+  for(const path of [undefined,{style:'sharp'}])for(const plan of [P.plan,P.planLoose])for(const nonholonomic of [false,true]){
+    const go=pins=>{const project={start,zones:[],pins:pins.map(p=>({...p,path:p.path||path})),style:'sharp',clearance:1,nonholonomic};let r;try{r=plan(project,fp);}catch(e){assert.equal(plan,P.plan);r=P.planLoose(project,fp);}return {r,legs:X.legs(r)};},label=[path?.style,plan.name,nonholonomic].join();
+    const {r,legs}=go([{x:40,y:64,wait:1,action:'Lift'},{x:40,y:64,action:'Claw',actionSeconds:2},{x:80,y:64}]);
+    assert.equal(r.stops.length,3);assert.deepEqual(legs.map(l=>[l.pin,l.wait,l.action,l.steps?.map(s=>s.action)]),[[2,1,'Lift then Claw 2 s',['Lift','Claw']],[3,0,'',undefined]],label);
+    assert.deepEqual(X.actions(r).map(a=>a.slot),['lift','claw']);assert.deepEqual(T.compile(r).steps.filter(s=>s.action).map(s=>s.steps.map(x=>x.action)),[['Lift','Claw']],label);
+    // Two pins there with one action, a pause and a turn plan as they did.
+    const one=go([{x:40,y:64,wait:1},{x:40,y:64,turn:180,action:'Claw'},{x:80,y:64}]).legs;assert.deepEqual([one[0].wait,Math.abs(one[0].turn),one[0].action],[1,180,'Claw'],label);
+  }
+});
+test('a pin at the start only turns the robot, and the pins after it keep their own places',()=>{
+  const X=require('../ui/sim-export.js'),fp={front:8,rear:8,half:8},start={x:40,y:40,heading:0};
+  for(const style of [undefined,'sharp'])for(const plan of [P.plan,P.planLoose]){const go=pins=>{const project={start,zones:[],pins:pins.map(p=>({...p,path:style&&{style}})),style:'sharp',clearance:1};let r;try{r=plan(project,fp);}catch(e){r=P.planLoose(project,fp);}return X.legs(r);};
+    assert.deepEqual(go([{x:40,y:40},{x:64,y:64,action:'B'},{x:40,y:40,action:'C'}]).map(l=>[l.pin,l.path,l.action]),[[2,2,'B'],[3,3,'C']]);
+    assert.deepEqual(go([{x:40,y:40,turn:90,turnMode:'relative'},{x:64,y:64}]).map(l=>[l.pin,l.heading,l.turn]),[[2,90,null]],'turned before the first leg, once');}
+  // A curve that comes back to where it began is a path of its own.
+  const loop=P.plan({start,zones:[],pins:[{x:40,y:64,action:'A'},{x:40,y:64,action:'B',path:{controls:[{x:80,y:64},{x:80,y:100}]}},{x:80,y:64}],style:'sharp',clearance:1},fp);
+  assert.deepEqual(X.legs(loop).map(l=>[l.pin,l.action]),[[1,'A'],[2,'B'],[3,'']]);
+});
+test('an action the robot could never run in its place is refused with a plain sentence, on every way of planning',()=>{
+  const fp={front:8,rear:8,half:8},start={x:40,y:40,heading:0},A={x:40,y:64,action:'Lift'},end={x:80,y:64};
+  for(const [pins,says,pin] of [[[{x:40,y:40,action:'Preload'},end],/^Pin 1 is where the robot starts/,0],[[{x:40,y:40,wait:1},end],/^Pin 1 is where the robot starts/,0],
+    [[A,{...A,action:'Claw',turn:90},end],/^Pins 1 and 2 are in the same place/,1],[[A,{...A,action:'Claw',wait:1},end],/^Pins 1 and 2 are in the same place/,1],[[A,{x:40,y:64,path:{kind:'action',action:'Intake'}},end],/^Pins 1 and 2 are in the same place/,1]])
+    for(const style of [undefined,'sharp']){const project={start,zones:[],pins:pins.map(p=>style?{...p,path:{...p.path,style}}:p),style:'sharp',clearance:1};
+      assert.throws(()=>P.plan(project,fp),e=>says.test(e.message));assert.throws(()=>P.planLoose(project,fp),e=>says.test(e.message));
+      const issues=P.analyze(project,fp,[],undefined,true);assert.deepEqual(issues.map(q=>q.pin),[pin]);assert.match(issues[0].message,says);}
+  // A fixed shooter gives every Shoot pin the same turn to its target: nothing turns between those two.
+  const aim={...A,turn:0,turnMode:'track',target:{x:100,y:100}};assert.equal(P.plan({start,zones:[],pins:[aim,{...aim,action:'Claw'},end],style:'sharp',clearance:1},fp).stops[1].action,'Lift then Claw');
+  assert.deepEqual(P.analyze({start,zones:[],pins:[A,{...A,action:'Claw'},end],style:'sharp',clearance:1},fp,[],undefined,true),[],'pins in one place are no issue by themselves');
+});

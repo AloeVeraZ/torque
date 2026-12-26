@@ -80,3 +80,10 @@ test('Deck\'s .pp tells the Visualizer the robot size (its collision footprint),
   assert.deepEqual(data.settings,{rWidth:17,rHeight:16});
   assert.deepEqual(X.fromPP(data,{field:'empty',bounds:EMPTY,robot:{length:16,width:17}}).notes.filter(n=>/drawn for/.test(n)),[]);
 });
+
+test('an edited file keeps a pin\'s steps when its path was routed in several lines',()=>{
+  const steps=[{action:'Intake',seconds:1,cell:'start'},{action:'Shoot',seconds:null,cell:'start'}],box=[{id:'b',type:'rect',x:72,y:40,width:16,height:40,angle:0}],s={x:20,y:40,heading:0};
+  const route=P.plan({start:s,zones:box,pins:[{x:120,y:40,steps},{x:120,y:100}],style:'sharp',clearance:1,rotate:false},fp);assert.ok(route.stops[0].segment>0);
+  const r=X.fromPP(X.pp(route,layoutOf(s,box),{polygon:P.polygon,bounds:EMPTY}),{field:'empty',bounds:EMPTY});
+  assert.equal(r.pins.length,2);assert.deepEqual(P.pinEffects(r.pins[0]).steps,steps);
+});

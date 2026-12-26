@@ -38,20 +38,33 @@
   const HOOKS=new Set(['atStart','whileDriving','atPin']);
   const words=name=>String(name||'').normalize('NFKD').replace(/[^\w\s]/g,' ').replace(/_/g,' ').trim().split(/\s+/).filter(Boolean);
   // Letters outside A-Z (Chinese, Cyrillic, emoji...) cannot be part of a Java or Python name, so a slot keeps them as a
-  // code-point suffix: two different non-Latin names never share a slot, and a name with no Latin letters still gets one.
-  const foreign=name=>[...String(name||'').normalize('NFKD').replace(/\p{M}/gu,'')].filter(c=>c.codePointAt(0)>127&&/\S/u.test(c)).map(c=>c.codePointAt(0).toString(16)).join('').slice(0,24);
-  function slot(name){const w=words(name),f=foreign(name);if(!w.length&&!f)return '';let id=w.length?w.map((x,i)=>i?x[0].toUpperCase()+x.slice(1).toLowerCase():x.toLowerCase()).join(''):'action';if(/^\d/.test(id))id='action'+id[0].toUpperCase()+id.slice(1);if(f)return id.slice(0,24)+'U'+f;return JAVA_WORDS.has(id)||HOOKS.has(id)?id+'Action':id.slice(0,48);}
-  function pySlot(name){const w=words(name),f=foreign(name);if(!w.length&&!f)return '';let id=w.length?w.map(x=>x.toLowerCase()).join('_'):'action';if(/^\d/.test(id))id='action_'+id;if(f)return id.slice(0,24)+'_u'+f;return ['and','as','assert','break','class','continue','def','del','elif','else','except','finally','for','from','global','if','import','in','is','lambda','nonlocal','not','or','pass','raise','return','try','while','with','yield','run','stop','init','setup','math','os','time','importlib','drive','turn','hold','aim','action','plan','load_actions','create_autonomous','wrap180'].includes(id)?id+'_action':id.slice(0,48);}
-  // Every named action with where it runs, in route order.
+  // code-point suffix: a name with no Latin letters still gets one. Names that end up alike all the same are told apart in slotsOf.
+  const foreign=name=>[...String(name||'').normalize('NFKD').replace(/\p{M}/gu,'')].filter(c=>c.codePointAt(0)>127&&/\S/u.test(c)).map(c=>c.codePointAt(0).toString(16)).join('');
+  function slot(name){const w=words(name),f=foreign(name).slice(0,24);if(!w.length&&!f)return '';let id=w.length?w.map((x,i)=>i?x[0].toUpperCase()+x.slice(1).toLowerCase():x.toLowerCase()).join(''):'action';if(/^\d/.test(id))id='action'+id[0].toUpperCase()+id.slice(1);if(f)return id.slice(0,24)+'U'+f;return JAVA_WORDS.has(id)||HOOKS.has(id)?id+'Action':id.slice(0,48);}
+  function pySlot(name){const w=words(name),f=foreign(name).slice(0,24);if(!w.length&&!f)return '';let id=w.length?w.map(x=>x.toLowerCase()).join('_'):'action';if(/^\d/.test(id))id='action_'+id;if(f)return id.slice(0,24)+'_u'+f;return ['and','as','assert','async','await','break','class','continue','def','del','elif','else','except','finally','for','from','global','if','import','in','is','lambda','nonlocal','not','or','pass','raise','return','try','while','with','yield','run','stop','init','setup','math','os','time','importlib','drive','turn','hold','aim','action','plan','load_actions','create_autonomous','wrap180'].includes(id)?id+'_action':id.slice(0,48);}
+  // The slot of every name, as a Map. Teams have code under these names, so a slot changes only where different actions
+  // would share it: "Arm to 30" keeps armTo30 and "Arm to -30" becomes armToMinus30. Names still alike get a hash.
+  const clear=name=>String(name||'').replace(/(^|[^\w)])[-\u2212\u2013](?=\.?\d)/g,'$1minus ').replace(/\.(?=\d)/g,' point ');
+  const hash=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h.toString(16);};
+  function slotsOf(names,slotFor,mark){
+    const same=name=>words(clear(name)).join(' ').toLowerCase()+'|'+foreign(name),groups=new Map(),out=new Map();
+    for(const name of names){const id=slotFor(name);if(id)groups.set(id,(groups.get(id)||new Map()).set(same(name),slotFor(clear(name))));}
+    for(const name of names){const id=slotFor(name),group=groups.get(id);if(!id)continue;const own=group.get(same(name));
+      out.set(name,group.size<2?id:own!==id&&groups.has(own)||[...group.values()].filter(x=>x===own).length>1?own.slice(0,48)+mark+hash(same(name)):own);}
+    return out;}
+  // Every named action with where it runs, in route order. The project's other routes share one RobotActions.java, so
+  // the app lists their action names in model.projectActions.
   function actions(route){
     // Names that differ only in case or punctuation (Shoot, shoot) share a slot; every one of them is listed in names.
-    const map=new Map(),add=(name,where)=>{const id=slot(name);if(!id)return;if(!map.has(id))map.set(id,{slot:id,py:pySlot(name),name,names:[],uses:[]});const a=map.get(id);if(!a.names.includes(name))a.names.push(name);a.uses.push(where);};
+    const map=new Map(),found=[],add=(name,where)=>found.push([name,where]);
     const all=legs(route);
     // A list of steps gives each step its own slot; sequences() has the lists themselves.
     for(const [i,l] of all.entries()){
       if(l.moving?.action&&!all.slice(0,i).some(o=>o.path===l.path&&o.moving))for(const name of l.moving.steps?l.moving.steps.map(x=>x.action):[l.moving.action])add(name,{moving:true,path:l.path,note:l.moving.note,rotate:l.rotate});
       if(l.action)for(const name of l.steps?l.steps.map(x=>x.action):[l.action])add(name,{moving:false,pin:l.pin,wait:l.wait,note:l.note});
     }
+    const names=[...new Set([...found.map(([name])=>name),...model.projectActions()])],ids=slotsOf(names,slot,'X'),py=slotsOf(names,pySlot,'_x');
+    for(const [name,where] of found){const id=ids.get(name);if(!id)continue;if(!map.has(id))map.set(id,{slot:id,py:py.get(name),name,names:[],uses:[]});const a=map.get(id);if(!a.names.includes(name))a.names.push(name);a.uses.push(where);}
     return [...map.values()];
   }
   // Every list of steps the route runs as one action, by the name its legs give it: {name, together (while driving)
@@ -67,9 +80,11 @@
     if(l.turn!==null)parts.push(`then turn to ${n(l.turn)}°`);if(l.wait>0)parts.push(`pause ${n(l.wait)} s`);if(l.action)parts.push(`run "${comment(l.action)}"${finite(l.actionSeconds)?` for ${n(l.actionSeconds)} s`:" until done"}`);if(l.note)parts.push(comment(l.note));
     return parts.join('; ')+'.';
   }
+  // Types the exported Java declares, imports or uses: a route class of the same name would hide them, and nothing compiles.
+  const TAKEN=new Set('DeckFollower Pose Point Path Paths Interpolator Config Drivetrain Localizer MotionState Velocity DrivePowers Constants RobotDrive RouteActions RobotActions LinearOpMode HardwareMap ElapsedTime Mechanisms Parts RoadRunnerParams AnalogInput AngleUnit Autonomous CRServo DcMotor DcMotorEx DcMotorSimple DigitalChannel DistanceUnit GoBildaPinpointDriver IMU Locale LynxModule Pose2D PwmControl Quaternion RevHubOrientationOnRobot Servo ServoImplEx SparkFunOTOS TeleOp Telemetry TouchSensor YawPitchRollAngles ArrayList Arrays List Map LongSupplier Double IllegalArgumentException IllegalStateException InterruptedException Math Object Override RuntimeException String StringBuilder Thread'.split(' '));
   function validName(className,packageName){
     if(!/^[A-Z][A-Za-z0-9_]{0,63}$/.test(className))throw Error('Class name must start with a capital letter and use letters, digits or _.');
-    if(new Set(['DeckFollower','Pose','Point','Path','Paths','Interpolator','Config','Drivetrain','Localizer','MotionState','Velocity','DrivePowers','Constants','RobotDrive','RouteActions','RobotActions','LinearOpMode','HardwareMap','ElapsedTime']).has(className))throw Error('Class name conflicts with a generated controller type. Choose a route name such as PlannedRoute.');
+    if(TAKEN.has(className))throw Error('Class name conflicts with a type the exported Java uses. Choose a route name such as PlannedRoute.');
     if(packageName&&!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/.test(packageName))throw Error('Package must look like org.firstinspires.ftc.teamcode.');
     if(packageName?.split('.').some(p=>JAVA_WORDS.has(p)))throw Error('Package names cannot contain Java reserved words.');
   }
@@ -216,7 +231,7 @@ ${parts.map(leg).join(',\n')}
       field:{type:layout.field||'empty',width:o.x?+n(options.bounds.x1-o.x):layout.width||144,height:o.y?+n(options.bounds.y1-o.y):layout.height||144},deckOrigin:{x:+n(o.x),y:+n(o.y)},startPoint:{...P(layout.start),headingDeg:+n(layout.start.heading),heading:'constant',degrees:+n(layout.start.heading)},lines,shapes,...(route.footprint?{settings:{rWidth:+n(2*route.footprint.half),rHeight:+n(route.footprint.front+route.footprint.rear)}}:{}),deck},null,2)+'\n';
   }
   // A fingerprint of the drawn lines: Deck's saved pins are only used while the lines still match it.
-  function signature(lines){const s=JSON.stringify(lines.map(l=>[l.endPoint?.x,l.endPoint?.y,l.controlPoints,l.heading]));let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h.toString(16);}
+  function signature(lines){return hash(JSON.stringify(lines.map(l=>[l.endPoint?.x,l.endPoint?.y,l.controlPoints,l.heading])));}
   // A path file (.pp) as Deck's start, pins and no-go zones. Deck's own unedited file comes back exactly. Otherwise each
   // Pedro Visualizer line becomes a pin and its path: control points become a custom curve (Deck keeps up to 3), the
   // heading object becomes the path's turning (tangential, constant, linear, facing a point), waits become pauses, and
@@ -275,9 +290,9 @@ ${parts.map(leg).join(',\n')}
       // Lines of one Deck path that Deck routed itself (corners and smoothing, not a hand-drawn curve) are one pin again;
       // Deck re-plans that path, as a spline when it was one.
       const routed=l=>l&&finite(l.deckPath)&&l.deckCurve!=='custom',last=pins.at(-1);
-      const merge=last&&routed(p)&&routed(atoms[i-1]?.line)&&atoms[i-1].line.deckPath===p.deckPath&&!last.wait&&!last.action&&!finite(last.turn);
+      const merge=last&&routed(p)&&routed(atoms[i-1]?.line)&&atoms[i-1].line.deckPath===p.deckPath&&!last.wait&&!last.action&&!last.steps&&!finite(last.turn);
       if(routed(p)&&controls.length){delete path.controls;path.style='spline';}
-      if(merge){Object.assign(last,{x:pin.x,y:pin.y,wait:pin.wait,action:pin.action,actionSeconds:pin.actionSeconds,turn:pin.turn,turnMode:pin.turnMode});if(path.style==='spline')last.path.style='spline';for(const k of Object.keys(last))if(last[k]===undefined)delete last[k];}else pins.push(pin);
+      if(merge){Object.assign(last,{x:pin.x,y:pin.y,wait:pin.wait,action:pin.action,steps:pin.steps,actionSeconds:pin.actionSeconds,turn:pin.turn,turnMode:pin.turnMode});if(path.style==='spline')last.path.style='spline';for(const k of Object.keys(last))if(last[k]===undefined)delete last[k];}else pins.push(pin);
       heading=path.rotate==='turn'?path.heading:path.rotate==='relative'?normDeg(heading+path.angle):path.rotate==='track'?Math.atan2(path.target.y-a.end.y,path.target.x-a.end.x)*180/Math.PI:path.rotate==='tangent'||path.rotate==='reverse'?(()=>{const q=controls.at(-1)||a.from;return Math.atan2(a.end.y-q.y,a.end.x-q.x)*180/Math.PI+(path.rotate==='reverse'?180:0);})():heading;
       if(finite(pin.turn))heading=pin.turn;});
     if(pins.length>32)throw Error(`The path file has ${pins.length} paths; Torque holds up to 32.`);
@@ -289,5 +304,6 @@ ${parts.map(leg).join(',\n')}
     const drawn=[+data.settings?.rWidth,+data.settings?.rHeight];if(robot&&drawn.every(v=>finite(v)&&v>0)&&finite(robot.length)&&finite(robot.width)){const a=[...drawn].sort((x,y)=>x-y),b=[robot.length,robot.width].sort((x,y)=>x-y);if(Math.abs(a[0]-b[0])>.5||Math.abs(a[1]-b[1])>.5)notes.push(`The file was drawn for a ${round3(drawn[0])} × ${round3(drawn[1])} in robot; this one is ${round3(robot.length)} × ${round3(robot.width)} in, so check the clearances Torque reports.`);}
     return {start,pins,zones,notes,exact:false};
   }
-  return {legs,java,pp,fromPP,validName,actions,sequences,slot,pySlot,where,describe,pathIndex};
+  const model={legs,java,pp,fromPP,validName,actions,sequences,slot,pySlot,where,describe,pathIndex,projectActions:()=>[]};
+  return model;
 });
