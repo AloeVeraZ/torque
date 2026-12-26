@@ -19,13 +19,6 @@ const OFFSET=72,DEG=180/Math.PI,ZERO={forward:0,strafe:0,turn:0};
 // with none, the follower's own defaults, as before. null: none.
 function turnOf(t){if(!t||typeof t!=='object'||!t.measured)return null;const n=(k,lo,hi,d)=>finite(+t[k])?clamp(+t[k],lo,hi):d;
   return {top:n('top',.15,1,.25),least:n('least',.03,.25,.07),slowFrom:n('slowFrom',20,150,60),brake:n('brake',0,.01,.002),done:n('done',.5,10,1.5),lag:n('lag',.005,.2,.02)};}
-// A ramp intake marked frameOnly takes pieces off the floor at the frame, where its rollers are, so the robot has to
-// drive into them: its box is shorter than its reach by the ramp blade the game physics adds beyond it. The box cannot follow the ramp up and down, because the 3D solids are built once. Known cost: pieces a
-// flower drops onto the blade stop at its lip and only about half are taken when the ramp folds, so a route should not
-// count on a flower with such an intake. Without frameOnly the box is the whole reach, as before.
-const RAMP_BLADE=3.54;
-// How long the game physics takes to swing its ramp down or up.
-const RAMP_SWING=.3;
 // Frames go to the page at least this far apart (ms). Windows wakes the 4 ms pump only every ~15.6 ms, so a
 // 32 ms spacing became every third wake (47 ms, 21 frames a second); 28 ms is every second wake (31 ms).
 const FRAME_MS=28;
@@ -198,10 +191,13 @@ class SimEngine{
     this.forwardScale=factor(this.driveResponse?.forward,dp.maxSpeed);
     this.strafeScale=factor(this.driveResponse?.strafe,dp.maxSpeed*dp.strafeMult);spec.driveScale={forward:this.forwardScale,left:this.strafeScale};
     // Mechanisms: intake sides, separate pollen and nectar capacity, and fixed shooters that keep the heading mechanismTick gives them.
-    if(m.enabled){const mount=Mech.engineIntakeMount(m);if(mount)spec.intakeMount=mount;spec.deckCaps={...m.capacity};spec.deckFixedYaw=m.shooters.map(s=>s.type==='fixed');spec.deckShooterPieces=m.shooters.map(s=>s.pieces);
+    if(m.enabled){const mount=Mech.engineIntakeMount(m);if(mount)spec.intakeMount=mount;spec.deckCaps={...m.capacity};spec.deckFixedYaw=m.shooters.map(s=>s.type==='fixed');spec.deckShooterPieces=m.shooters.map(s=>s.pieces);spec.deckLaunch=m.shooters.map((s,i)=>Mech.mountOffset(i&&s.sharesTurret?m.shooters[0].mount:s.mount,c.robot));
       // Each intake's box is its hitbox: it sticks out past the frame, and a piece must touch it to be taken.
+      // A ramp marked frameOnly takes pieces off the floor at the frame, where its rollers are, so the robot has to drive into
+      // them: its box is shorter than its reach by the blade that slides into flowers. The box is solid from the start, so it
+      // does not follow the ramp up and down.
       // flower: whether it is the intake kind the physics reaches into flowers with (a ramp or side rollers).
-      const boxes={},flower=Mech.flowerKind(m);for(const i of m.intakes)for(const e of i.sides){const edge=e==='front'||e==='back'?c.robot.width:c.robot.length;const col=i.pickup==='rollers'&&i.column?i.column:null,reach=col?Mech.columnReach(col,e,c.robot):i.kind==='ramp'&&i.frameOnly?Math.max(0,i.reach-RAMP_BLADE):i.reach;boxes[e]={reach,width:i.width??edge,height:i.height,flower:i.kind===flower,...(col?{column:{a:col.a,b:col.b,r:col.d/2}}:{})};}spec.deckIntakeBoxes=boxes;
+      const boxes={},flower=Mech.flowerKind(m);for(const i of m.intakes)for(const e of i.sides){const edge=e==='front'||e==='back'?c.robot.width:c.robot.length;const col=i.pickup==='rollers'&&i.column?i.column:null,reach=col?Mech.columnReach(col,e,c.robot):i.kind==='ramp'&&i.frameOnly?Math.max(0,i.reach-D.BLADE):i.reach;boxes[e]={reach,width:i.width??edge,height:i.height,flower:i.kind===flower,...(col?{column:{a:col.a,b:col.b,r:col.d/2}}:{})};}spec.deckIntakeBoxes=boxes;
       // Two shooters on one turret launch from its one spot.
       if(m.shooters[1]?.sharesTurret&&spec.bbMech?.launcher)spec.bbMech={...spec.bbMech,launcher:{...spec.bbMech.launcher,mount:m.shooters[0].mount,mount2:m.shooters[0].mount}};
       this.rampDown=false;this.rampOut=false;this.rampHeld=false;}
@@ -308,10 +304,10 @@ class SimEngine{
     const r=this.world.robots[0],t=this.truth();
     this.mechOut=this.mech.tick(this.dsim.SIM_DT,this.mechCmd,{pose:{x:t.x,y:t.y,heading:t.heading},target:this.aimTarget(),held:Array.isArray(r.hopper)?r.hopper.length:0});
     const boxes=r.spec.deckIntakeBoxes;if(boxes)for(const e of Object.keys(boxes))boxes[e].off=this.mechOut.edgesOff.includes(e);
-    // A ramp's servo: when it is sent down or up, the game physics swings its ramp (RAMP_SWING s) so it settles when
-    // the model's ramp gets there. Only a settled ramp reaches into flowers; one that hits a wall folds back.
+    // A ramp's servo: when it is sent down or up, the physics' ramp settles when the
+    // model's ramp gets there. Only a settled ramp reaches into flowers; one that hits a wall folds back.
     const ramp=this.mechOut.ramp;
-    if(ramp&&ramp.down!==this.rampDown){this.rampDown=ramp.down;Object.assign(r,{bbRampOut:ramp.down,bbRampAt:this.world.time+ramp.eta-RAMP_SWING,bbRampBlocked:false});}
+    if(ramp&&ramp.down!==this.rampDown){this.rampDown=ramp.down;Object.assign(r,{bbRampOut:ramp.down,bbRampAt:this.world.time+ramp.eta,bbRampBlocked:false});}
     // Each shooter points where the model says, relative to the chassis (a turret where it aimed, a fixed
     // shooter along its facing); launches follow it. The second shooter is the game's nectar launcher.
     const shooters=this.config.mechanisms.shooters;

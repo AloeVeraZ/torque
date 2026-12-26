@@ -19,6 +19,9 @@ const DRIVES={
   mecanum:{speed:.95,strafe:.8,force:1,radius:(x,y)=>x+y,side:SIDE,sideCoast:SIDE_COAST},
   // Wheels at 45 degrees: the robot goes √2 faster than they do, with √2 less force and grip.
   xdrive:{speed:.95*Math.SQRT2,strafe:1,force:Math.SQRT1_2,radius:(x,y)=>Math.SQRT2*Math.hypot(x,y),side:FORWARD,sideCoast:COAST},
+  // Three wheels at 120 degrees, one across the back: straight ahead only the front two drive, 30 degrees off their own way,
+  // so the robot goes 1/cos 30 faster than they do; sideways the back wheel sets the speed. Force: two of three, at cos 30.
+  kiwi:{speed:.95/Math.cos(Math.PI/6),strafe:Math.cos(Math.PI/6),force:Math.cos(Math.PI/6)*2/3,radius:(x,y)=>(x+y)/2/Math.cos(Math.PI/6),side:FORWARD,sideCoast:COAST},
   swerve:{speed:.95,strafe:1,force:1,radius:Math.hypot,side:FORWARD,sideCoast:COAST},
   // Turning drags the wheels sideways: as if they were 1.7 times as far apart (est), and with no power that drag stops the
   // turn. Sideways only the tires' grip counts.
@@ -28,7 +31,7 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 export const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 // Where the wheels are from the middle: 2 in inside the frame, as moduleLayout in ui/sim-config.js puts them.
 const wheels=spec=>[Math.max(1,spec.length/2-2),Math.max(1,spec.width/2-2)];
-const kind=spec=>DRIVES[spec.drivetrain]||DRIVES.mecanum;
+const kind=spec=>DRIVES[spec.drivetrain==='xdrive'&&spec.deckDriveMotors===3?'kiwi':spec.drivetrain]||DRIVES.mecanum;
 
 function reference(spec){
   const d=kind(spec),p={speedMult:d.speed,strafeMult:d.strafe,accelMult:1.12*d.force,turnMult:Math.hypot(spec.length,spec.width)/2/d.radius(...wheels(spec))};
@@ -46,6 +49,7 @@ const gain=(u,l,accel)=>{const v=Math.abs(u);return Math.sign(u)*Math.max(v-acce
 function axis(v,target,a,float){
   if(!target&&float)v=slow(v,{l:0,q:1/(2*a.coast)});
   else v=target-(target*v>=0&&Math.abs(target)>Math.abs(v)?gain(target-v,a.top/a.stall,a.accel):slow(target-v,a.brake));
+  // The last of the measured law fades away for most of a second; on real tiles friction holds a robot this slow (est).
   return !target&&Math.abs(v)<a.still?0:v;
 }
 
@@ -64,7 +68,7 @@ function steer(r,want,top){
 function axes(spec,p){
   const d=kind(spec),stall=stallAccel(spec),spin=p.turnAccel/p.accel,ways=[[FORWARD,COAST],[d.side,d.sideCoast]];
   const drag=d.scrub&&GRIP*wheels(spec)[0]*12/(spec.length**2+spec.width**2);
-  return [...ways.map(([brake,coast])=>({top:p.maxSpeed,stall,accel:Math.min(p.accel,1/(2*brake.q)),brake,coast,still:.05})),
+  return [...ways.map(([brake,coast])=>({top:p.maxSpeed,stall,accel:Math.min(p.accel,1/(2*brake.q)),brake,coast,still:1})),
     {top:p.maxTurn,stall:stall*spin,accel:p.turnAccel,brake:drag?{l:0,q:1/(2*drag)}:TURN,coast:drag||COAST*spin,still:.005}];
 }
 // input: forward, left, turn (-1 to 1) and float. Returns the speed the drivetrain gives the robot this tick, field frame.

@@ -4,15 +4,17 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import ClipperLib from 'clipper-lib';
 import {Earcut} from 'three/src/extras/Earcut.js';
 import {SIM_DT,STEPS,wrap} from './drive.js';
+import {trayAngle} from './hive.js';
 
-const GRAVITY=386.09;
+export const GRAVITY=386.09;
 const CLEARANCE=.5,EDGE=.03;      // the robot's underside above the tiles (est) and how round its edges are
-const WALL=10,HIGH=100;           // walls and no-go zones: how thick, how high
+const WALL=10,HIGH=100,FAR=1000;  // how thick an empty field's walls are, how high no-go zones, how far the floor goes on outside
+const THIN=1;                     // a game's wall: pieces fly over it
 const SLIDE=.2;                   // friction of a robot along a wall (est)
 // Pieces are hollow polyethylene balls, .08 in thick (est) at .034 lb per cubic inch, so they weigh by their surface. The
 // solver gets HEAVIER times that: caught between a robot and a wall, a piece far lighter than the robot is pressed flat.
 const HEAVIER=4,ballMass=r=>4*Math.PI*r*r*.08*.034*HEAVIER;
-const BALL={bounce:.55,friction:.5,rolling:26}; // est; rolling: in/s² a ball loses on the tiles
+const BALL={bounce:.55,off:.25,friction:.5,rolling:26}; // est; bounce on the foam tiles, off everything else (thin sheet that gives); rolling: in/s² a ball loses on the tiles
 
 const ROUNDS=2;                   // solver rounds a tick
 
@@ -46,21 +48,21 @@ function prisms(zones){
     const at=Earcut.triangulate(flat),out=[];for(let i=0;i<at.length;i+=3)out.push(at.slice(i,i+3).flatMap(k=>flat.slice(2*k,2*k+2)));return out;});
 }
 
-// shapes: {solids:[[x,y,z, x,y,z ...]], trays:[{alliance,pivot:[x,y,z],hulls:[[x,y,z ...]]}]}. Each list of points is one
+// shapes: {wall: how high, solids:[[x,y,z, x,y,z ...]], trays:[{alliance,pivot:[x,y,z],hulls:[[x,y,z ...]]}]}. Each list of points is one
 // convex solid; a tray's are in its own frame, level, and it turns about x by the angle of its hive.
-function build(world,{solids=[],trays=[]}={}){
+function build(world,{wall=0,solids=[],trays=[]}={}){
   const solver=new RAPIER.World({x:0,y:0,z:-GRAVITY}),p=solver.integrationParameters,{halfX:X,halfY:Y}=world.bounds,r=world.robots[0],{spec}=r;
   // In inches: how deep solids may overlap, and how far ahead a contact is seen (with less than 3 a fast robot dips into a wall).
   // The stiffer contacts (30 is Rapier's own) and small steps keep a piece round while a robot presses on it.
   p.lengthUnit=39.37;p.normalizedAllowedLinearError=.01/39.37;p.normalizedPredictionDistance=3/39.37;p.contact_natural_frequency=120;
   p.dt=SIM_DT/ROUNDS;p.numSolverIterations=STEPS/ROUNDS;
-  const fixed=c=>solver.createCollider(c.setFriction(BALL.friction));
-  fixed(box(-X-WALL,X+WALL,-Y-WALL,Y+WALL,-WALL,0));
-  for(const [x0,x1,y0,y1] of [[-X-WALL,-X,-Y-WALL,Y+WALL],[X,X+WALL,-Y-WALL,Y+WALL],[-X,X,-Y-WALL,-Y],[-X,X,Y,Y+WALL]])fixed(box(x0,x1,y0,y1,0,HIGH));
+  const fixed=c=>solver.createCollider(c.setFriction(BALL.friction).setRestitution(BALL.off)),T=wall?THIN:WALL;
+  fixed(box(-FAR,FAR,-FAR,FAR,-WALL,0)).setRestitution(BALL.bounce);
+  for(const [x0,x1,y0,y1] of [[-X-T,-X,-Y-T,Y+T],[X,X+T,-Y-T,Y+T],[-X,X,-Y-T,-Y],[-X,X,Y,Y+T]])fixed(box(x0,x1,y0,y1,0,wall||HIGH));
   for(const p of prisms(world.deckPolygons)){const points=[];for(let i=0;i<p.length;i+=2)points.push(p[i],p[i+1],0,p[i],p[i+1],HIGH);fixed(convex(points));}
   for(const s of solids)fixed(convex(s));
-  const hives=trays.map(({alliance,pivot,hulls})=>{const {angle}=world.biobuzz.hives[alliance],body=solver.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(...pivot).setRotation(turned(angle,'x')));
-    for(const h of hulls)solver.createCollider(convex(h).setFriction(BALL.friction),body);return {alliance,body,angle};});
+  const hives=trays.map(({alliance,pivot,hulls})=>{const angle=trayAngle(world.biobuzz.hives[alliance]),body=solver.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(...pivot).setRotation(turned(angle,'x')));
+    for(const h of hulls)solver.createCollider(convex(h).setFriction(BALL.friction).setRestitution(BALL.off),body);return {alliance,body,angle};});
   // It slides on the tiles at one height and only turns about z. The drivetrain sets its speed, so it weighs what it does in a push.
   const robot=solver.createRigidBody(RAPIER.RigidBodyDesc.dynamic().enabledTranslations(true,true,false).enabledRotations(false,false,true).setCanSleep(false)
     .setAdditionalMassProperties(spec.massLb,{x:0,y:0,z:0},{x:1,y:1,z:spin(spec)},turned(0,'z')));
@@ -76,7 +78,7 @@ function follow(made,world){
   const seen=new Set();
   for(const b of world.balls){if(!loose(b))continue;seen.add(b.id);let e=made.balls.get(b.id);
     if(!e){const body=made.solver.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true));
-      made.solver.createCollider(RAPIER.ColliderDesc.ball(b.r).setMass(ballMass(b.r)).setFriction(BALL.friction).setRestitution(BALL.bounce).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max),body);
+      made.solver.createCollider(RAPIER.ColliderDesc.ball(b.r).setMass(ballMass(b.r)).setFriction(BALL.friction).setRestitution(BALL.off).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max),body);
       made.balls.set(b.id,e={body});}
     const at=[b.pos.x,b.pos.y,b.z],go=[b.vel.x,b.vel.y,b.vz];
     if(!same(e.at,at))e.body.setTranslation(vector(at[0],at[1],at[2]+b.r),true);
@@ -97,7 +99,7 @@ export function advance(world,go,shapes){
   follow(made,world);
   for(let i=1;i<=ROUNDS;i++){
     // A tray turns evenly over the rounds; all of it in the first would throw its pieces.
-    for(const h of made.hives){const {angle}=world.biobuzz.hives[h.alliance];h.angle+=(angle-h.angle)/(ROUNDS-i+1);h.body.setNextKinematicRotation(turned(h.angle,'x'));}
+    for(const h of made.hives){const angle=trayAngle(world.biobuzz.hives[h.alliance]);h.angle+=(angle-h.angle)/(ROUNDS-i+1);h.body.setNextKinematicRotation(turned(h.angle,'x'));}
     made.solver.step();
   }
   const p=made.robot.translation(),v=made.robot.linvel(),q=made.robot.rotation();
