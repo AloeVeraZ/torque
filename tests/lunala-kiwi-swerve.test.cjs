@@ -6,7 +6,8 @@
 // Only the autonomous fingerprint was refreshed for the shared route and position checks, and the Pedro fingerprint for its
 // checklist, which now names the drivetrain in words ("not on swerve robots") instead of its key.
 // The TeleOp and the autonomous were refreshed once more for each pod’s place: where Setup has it, from the point the robot
-// turns about, no longer the corners of the frame. Everything else retains the original baseline.
+// turns about, no longer the corners of the frame; and again for the heading added up turn by turn (the TeleOp) and steering
+// that goes on as a pod's angle passes 180 (both). Everything else retains the original baseline.
 const {test}=require('node:test'),assert=require('node:assert/strict'),path=require('node:path'),{execFileSync}=require('node:child_process');
 const C=require('../ui/sim-config.js');
 

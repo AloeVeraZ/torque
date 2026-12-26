@@ -447,3 +447,36 @@ test('Export’s tabs follow the save-only flag as it changes, so the website se
   const auto=A.create(a);auto.refresh();await new Promise(r=>setTimeout(r,20));assert.doesNotMatch(a.box.innerHTML,/data-at="send"/);
   saveOnly=false;auto.refresh();assert.match(a.box.innerHTML,/data-at="send">Send to robot/);
 });
+
+test('an emptied number box keeps its last value and says so: 0 is never made up',()=>{
+  let change,kept={pad:'gamepad2',mechs:{'kin:claw':{mode:'flip',a:'a',posA:.3,posB:.7},'kin:lift':{power:.6}}};const said=[];
+  const o={box:{innerHTML:'',addEventListener(k,f){if(k==='change')change=f;},querySelector:()=>null},T,chassis:()=>({...KINDS.mecanum,...common}),map:()=>T.mapOf({}),setMap(){},swerve:()=>false,mechs:()=>MECHS,store:{get:()=>kept,set:v=>{kept=v;}},sent:{get:()=>null,set(){}},connected:()=>null,busy:()=>'',visible:()=>true};
+  const ui=R.create(o),type=(id,k,value)=>{const t={value,dataset:{rtNum:id,k},setCustomValidity(s){this.said=s;},reportValidity(){said.push(this.said);}};change({target:t});return t;};ui.show('mech:kin:claw');
+  let t=type('kin:claw','posA','');assert.equal(kept.mechs['kin:claw'].posA,.3);assert.equal(t.value,'0.3');assert.match(said.pop(),/^Type a number from 0 to 1\. Until then it stays at 0\.3\.$/);
+  t=type('kin:lift','power','');assert.equal(kept.mechs['kin:lift'].power,.6);assert.equal(t.value,'0.6');assert.match(said.pop(),/from 0\.05 to 1\. Until then it stays at 0\.6\./);
+  t=type('kin:claw','posA','0');assert.equal(kept.mechs['kin:claw'].posA,0,'a typed 0 is a 0');assert.equal(t.said,'');
+  t=type('kin:claw','posB','5');assert.equal(kept.mechs['kin:claw'].posB,1);assert.equal(t.value,'1','the box shows what is kept');assert.equal(said.length,0);
+});
+
+test('what a send to one robot said is not said about the next one',async()=>{
+  let connected='A',fail=null,click;const wait=()=>new Promise(r=>setTimeout(r,20)),input={value:'',focus(){},select(){}},dialog={querySelector:q=>q==='input'?input:{},showModal(){}},press=(rt,at)=>click({target:{closest:q=>q==='[data-rt]'&&rt||q==='[data-at]'&&at?{dataset:{rt,at}}:null}});
+  const boxed=()=>({innerHTML:'',addEventListener(k,f){if(k==='click')click=f;},querySelector:q=>q==='dialog.at-name'?dialog:null}),go=()=>{dialog.returnValue='go';dialog.onclose();};
+  const shared={sent:{get:()=>null,set(){}},connected:()=>connected,busy:()=>'',visible:()=>true,saveFile:async()=>null,copy:async()=>{},send:()=>new Promise((_,no)=>{fail=no;})};
+  const o={...shared,box:boxed(),T,chassis:()=>({...KINDS.mecanum,...common}),map:()=>T.mapOf({}),setMap(){},swerve:()=>false,mechs:()=>[],store:{get:()=>undefined,set(){}},values:()=>({java:'class X {}',json:'{}'}),sendValues:async()=>'On the robot.'};
+  const ui=R.create(o);ui.show('code');press('values-send');await wait();assert.match(o.box.innerHTML,/data-rt-values>On the robot\./);
+  connected=null;ui.refresh();assert.match(o.box.innerHTML,/data-rt-values>On the robot\./,'unplugged: it is still true of that robot');
+  connected='B';ui.refresh();assert.match(o.box.innerHTML,/data-rt-values><\/p>/);
+  // The TeleOp: a send that fails while its robot is gone, and one that ends once another is there.
+  ui.show('send');connected='A';ui.refresh();press('send');go();await wait();connected=null;fail(Error('lost link'));await wait();assert.match(o.box.innerHTML,/data-rt-status>It was not sent: lost link/);
+  connected='B';ui.refresh();assert.doesNotMatch(o.box.innerHTML,/lost link/);
+  connected='A';ui.refresh();press('send');go();await wait();connected='B';ui.refresh();fail(Error('lost link'));await wait();assert.doesNotMatch(o.box.innerHTML,/lost link/);
+  // The robot changed under the pop-up: that is said, about the robot that is there now.
+  press('send');connected='A';go();assert.match(o.box.innerHTML,/The robot or TeleOp changed or is busy\. Review it and try again\./);ui.refresh();assert.match(o.box.innerHTML,/The robot or TeleOp changed/);
+  // Export → Autonomous the same.
+  const box=boxed(),auto=A.create({...shared,box,route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>({files:{},name:'R.java',source:'x',opMode:'R'}),toRun(){}});
+  auto.refresh();await wait();press(null,'send');go();await wait();connected=null;fail(Error('lost link'));await wait();assert.match(box.innerHTML,/data-at-status>It was not sent: lost link/);
+  connected='B';auto.refresh();assert.doesNotMatch(box.innerHTML,/lost link/);assert.match(box.innerHTML,/data-at-status>Not on the robot yet\./);
+  press(null,'send');connected='A';go();assert.match(box.innerHTML,/The route or robot changed\. Review it and try again\./);auto.refresh();assert.match(box.innerHTML,/The route or robot changed/);
+  const routePick={parentElement:{},value:'b'},pickBox=boxed(),pick=A.create({...shared,box:pickBox,routePick,routes:()=>[],activeRoute:()=>'a',pickRoute:async()=>{throw Error('it is damaged');},route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>null,toRun(){}});
+  pick.refresh();await wait();routePick.value='b';await routePick.onchange();await wait();assert.match(pickBox.innerHTML,/Could not open the route: it is damaged/);
+});

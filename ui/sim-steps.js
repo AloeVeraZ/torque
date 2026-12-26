@@ -82,9 +82,9 @@
       for(const li of host.querySelectorAll('.sim-step')){const i=+li.dataset.i,s=list[i],k=kindOf(s.action,cat),el=x=>li.querySelector(`#${id}-${i}-${x}`);
         li.querySelector('[data-step-remove]').onclick=()=>{list.splice(i,1);save();render(list.length?`${id}-${Math.min(i,list.length-1)}-what`:`${id}-parts`);};
         for(const b of li.querySelectorAll('[data-step-move]'))b.onclick=()=>{const j=i+Number(b.dataset.stepMove);if(!list[j])return;[list[i],list[j]]=[list[j],list[i]];save();render(`${id}-${j}-what`);};
-        const secs=el('secs');if(secs)secs.onchange=e=>{const raw=e.target.value.trim(),v=e.target.valueAsNumber;
+        const secs=el('secs');if(secs)secs.onchange=e=>{e.target.setCustomValidity('');const raw=e.target.value.trim(),v=e.target.valueAsNumber;
           if(raw===''){if(e.target.required){e.target.value=round(s.seconds??1);return;}s.seconds=null;return save();}
-          if(!finite(v)||v<.05||v>30){e.target.setCustomValidity('Enter 0.05 to 30 seconds, or leave it empty.');e.target.reportValidity();return;}e.target.setCustomValidity('');s.seconds=v;save();};
+          if(!finite(v)||v<.05||v>30){e.target.setCustomValidity('Enter 0.05 to 30 seconds, or leave it empty.');e.target.reportValidity();return;}s.seconds=v;save();};
         const cell=el('cell');if(cell)cell.onclick=()=>{s.cell=s.cell==='other'?'start':'other';save();render(`${id}-${i}-cell`);};
         if(k.type==='turret'){const name=()=>{const pick=el('what')?.tagName==='SELECT'?el('what').value:'',deg=el('deg').valueAsNumber;s.action=Mech().turretAction(finite(deg)?deg:0,pick===''?null:Number(pick));save();};
           el('deg').onchange=e=>{const [lo,hi]=cat.turretRange,v=e.target.valueAsNumber;if(!finite(v)||v<lo||v>hi){e.target.setCustomValidity(`Enter ${lo} to ${hi} degrees.`);e.target.reportValidity();return;}e.target.setCustomValidity('');name();};

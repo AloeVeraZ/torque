@@ -34,14 +34,16 @@
   const dbl=v=>{const t=n(v);return /[.e]/.test(t)?t:t+'.0';};
   const FACE={up:'UP',down:'DOWN',forward:'FORWARD',backward:'BACKWARD',left:'LEFT',right:'RIGHT'};
   // The lines every drivetrain shares: the sticks as forward, left and turn, the slow button, the heading and its reset.
-  // o.pinpoint: the heading is a Pinpoint alone's (pin below), and its reset sets the heading to 0.
+  // o.pinpoint: the heading is a Pinpoint alone's (pin below).
   function sticks(m,o={}){const s=m.drive,pair={triggers:'gamepad1.left_trigger - gamepad1.right_trigger',bumpers:'(gamepad1.left_bumper ? 1 : 0) - (gamepad1.right_bumper ? 1 : 0)',dpad:'(gamepad1.dpad_left ? 1 : 0) - (gamepad1.dpad_right ? 1 : 0)'},t=pair[m.turn]||`-gamepad1.${m.turn}_stick_x`,spin=pair[m.spin];
     return [`            double forward = -gamepad1.${s}_stick_y, left = -gamepad1.${s}_stick_x, turn = ${t};`,
       ...(spin?['            // Spin on the spot: a spin button turns the robot at full rate, whatever the turn stick says (the drive stick still moves it).',`            double spin = ${spin};`,'            if (Math.abs(spin) > 0.05) turn = spin;']:[]),
       ...(m.slow==='none'?[]:[`            if (gamepad1.${m.slow}) { forward *= 0.4; left *= 0.4; turn *= 0.4; }`]),
       ...(o.pinpoint?[...pin.turned('RADIANS','AngleUnit.normalizeRadians'),'            heading = AngleUnit.normalizeRadians(heading + turned);',...(m.reset==='none'?[]:[`            if (gamepad1.${m.reset}) heading = 0;`])]
-        :[...(m.reset==='none'?[]:[`            if (gamepad1.${m.reset}) imu.resetYaw();`]),'            double heading = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS) * IMU_SCALE;']),
+        :['            double yaw = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);','            heading = AngleUnit.normalizeRadians(heading + AngleUnit.normalizeRadians(yaw - lastYaw) * IMU_SCALE);','            lastYaw = yaw;',...(m.reset==='none'?[]:[`            if (gamepad1.${m.reset}) heading = 0;`])]),
       ...(m.field==='yes'?['            // Field centric: the stick is turned back by the robot\'s heading, so forward stays away from the driver.','            double f = forward * Math.cos(heading) + left * Math.sin(heading);','            left = -forward * Math.sin(heading) + left * Math.cos(heading);','            forward = f;']:[])];}
+  // Before the first loop. The IMU's yaw starts over at half a turn, so IMU_SCALE goes on each turn since the last loop, never on the yaw itself.
+  const HEADING=['        // The heading: each turn the IMU measures, corrected by IMU_SCALE and added up.','        double heading = 0, lastYaw = 0;'];
   // A goBILDA Pinpoint alone (no pods), given as o.pinpoint: {name, scale: -1 when Calibrate found its heading counts a turn to
   // the left as a turn to the right}, is the robot's IMU. As the autonomous's RobotDrive does (ui/sim-ftc.js), the heading is each
   // turn the Pinpoint measures, added up, and while it does not answer (a loose cable), each turn the Control Hub's IMU measures.
@@ -121,7 +123,7 @@
   const pressed=(pad,b)=>/_trigger$/.test(b)?`${pad}.${b} > 0.5`:`${pad}.${b}`;
   // A stick or the triggers as a number: up and right are positive, the right trigger one way and the left the other.
   const axisOf=(pad,c)=>c==='triggers'?`${pad}.right_trigger - ${pad}.left_trigger`:/_stick_y$/.test(c)?`-${pad}.${c}`:`${pad}.${c}`;
-  const RESERVED=new Set('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null n drive steer encoder radius imu target steered steerPower speed loop hubs hub last now dt forward left turn spin heading f moving top lock power p i vx vy angle error wheel flip end telemetry gamepad1 gamepad2 hardwareMap pinpoint pinpointHeading yaw lastYaw lastPinpoint turned'.split(' '));
+  const RESERVED=new Set('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null n drive steer encoder radius imu target steered steerPower speed loop hubs hub last now dt forward left turn spin heading f moving top lock power p i vx vy angle error wheel flip end telemetry gamepad1 gamepad2 hardwareMap pinpoint pinpointHeading yaw lastYaw lastPinpoint turned most second atInit stillFor stillAt stuckAt stuck away sent pod unknown go step'.split(' '));
   // The Java for the mechanisms: {imports, init (before waitForStart), loop (every loop)}.
   // list: [{label, device (its name in the robot configuration), kind: 'motor'|'crservo'|'servo', reversed, states, mode, a, b, c, power, posA, posB, posC}].
   function mechCode(list,pad='gamepad1'){const imports=[],init=[],loop=[],names=new Set(),say=b=>BUTTONS[b]||AXES[b]||b,low=t=>String(t||'').toLowerCase();
@@ -135,7 +137,7 @@
       imports.push('com.qualcomm.robotcore.hardware.'+cls);
       const what={hold:`hold ${say(m.a)} to run it${hasB?`, ${say(m.b)} to run it backwards`:''}`,toggle:`${say(m.a)} switches it on and off${hasB?`; ${say(m.b)} runs it backwards while held`:''}`,updown:`${say(m.a)} moves it ${low(u[0])}, ${say(m.b)} ${low(u[1])}; it brakes when let go`,
         axis:`it follows ${low(say(m.a))}`,positions:`${say(m.a)} sends it to ${low(u[0])} (${pA}), ${say(m.b)} to ${low(u[1])} (${pB})${hasC?`, ${say(m.c)} to ${low(u[2])} (${pC})`:''}`,flip:`${say(m.a)} flips it between ${pA} and ${pB}`,momentary:`at ${pB} while ${say(m.a)} is held, at ${pA} when it is let go`,follow:`${low(say(m.a))} puts it anywhere between ${pA} and ${pB}`}[m.mode];
-      init.push(`        // ${cm(m.label||m.device)}: ${what}.`,`        ${cls} ${v} = hardwareMap.get(${cls}.class, ${str(m.device)});`);
+      init.push(`        // ${cm(m.label||m.device)}: ${cm(what)}.`,`        ${cls} ${v} = hardwareMap.get(${cls}.class, ${str(m.device)});`);
       if(!servo&&m.reversed)init.push(`        ${v}.setDirection(DcMotorSimple.Direction.REVERSE);`);
       if(m.mode==='updown'||m.mode==='axis'&&m.kind==='motor')init.push(`        ${v}.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);`);
       if(m.mode==='toggle'||m.mode==='flip')init.push(`        boolean ${v}On = false, ${v}Was = false;`);
@@ -338,7 +340,7 @@
       '            steer[i] = hardwareMap.get(Servo.class, STEER[i]);','            radius = Math.max(radius, Math.hypot(POD_X[i], POD_Y[i]));','        }',...imu(o),
       '        // target: where each wheel should push; sent: where its servo was sent; pod: where it is taken to point now.','        double[] target = new double[n], sent = new double[n], pod = new double[n], unknown = new double[n], speed = new double[n];',
       '        for (int i = 0; i < n; i++) unknown[i] = DEGREES_PER_POSITION[i] / SERVO_DEGREES_A_SECOND[i];',
-      '        waitForStart();','        imu.resetYaw();','        long last = System.nanoTime();',
+      '        waitForStart();','        imu.resetYaw();',...HEADING,'        long last = System.nanoTime();',
       '        while (opModeIsActive()) {','            long now = System.nanoTime();','            double dt = Math.max(1e-3, (now - last) / 1e9);','            last = now;',...sticks(m),
       '            boolean moving = Math.hypot(forward, left) > 0.05 || Math.abs(turn) > 0.05;','            double top = 1;',...(lock?[`            boolean lock = gamepad1.${m.lock};`]:[]),
       '            // Each pod goes the way the robot is moving there: the drive, plus the turn about the middle.',
@@ -449,7 +451,7 @@
       ...(bare?['        telemetry.addLine("Every wheel must point straight ahead now. If one does not, press STOP, point it straight, then INIT again.");','        telemetry.update();']:[]),
       '        double[] target = new double[n], speed = new double[n], stillFor = new double[n], stillAt = new double[n], stuckAt = new double[n];','        boolean[] stuck = new boolean[n];',
       '        // One read of each hub a loop: every encoder and motor from the same instant.','        java.util.List<LynxModule> hubs = hardwareMap.getAll(LynxModule.class);','        for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);',
-      '        waitForStart();','        imu.resetYaw();','        long last = System.nanoTime();',
+      '        waitForStart();','        imu.resetYaw();',...HEADING,'        long last = System.nanoTime();',
       '        while (opModeIsActive()) {','            for (LynxModule hub : hubs) hub.clearBulkCache();','            long now = System.nanoTime();','            double dt = Math.max(1e-3, (now - last) / 1e9);','            last = now;',...sticks(m),
       '            boolean moving = Math.hypot(forward, left) > 0.05 || Math.abs(turn) > 0.05;','            double top = 1;',...(lock?[`            boolean lock = gamepad1.${m.lock};`]:[]),
       '            // Each module goes the way the robot is moving there: the drive, plus the turn about the middle.',
@@ -483,7 +485,7 @@
       '    @Override public void runOpMode() {','        int n = DRIVE.length;','        DcMotor[] drive = new DcMotor[n];',`        ${type}[] steer = new ${type}[n];`,'        AnalogInput[] encoder = new AnalogInput[n];','        double radius = 1e-6;',
       '        for (int i = 0; i < n; i++) {','            drive[i] = hardwareMap.get(DcMotor.class, DRIVE[i]);','            drive[i].setDirection(DRIVE_REVERSED[i] ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);','            drive[i].setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);',
       ...steerSetup(o,'hardwareMap.get'),'            encoder[i] = hardwareMap.get(AnalogInput.class, ENCODER[i]);','            radius = Math.max(radius, Math.hypot(POD_X[i], POD_Y[i]));','        }',...imu(o),
-      '        double[] target = new double[n], steered = new double[n], steerPower = new double[n], speed = new double[n];','        Steer[] loop = new Steer[n];',`        for (int i = 0; i < n; i++) loop[i] = ${NEW_STEER};`,'        // One read of each hub a loop: every encoder and motor from the same instant, and a quicker loop (as it was tuned).','        java.util.List<LynxModule> hubs = hardwareMap.getAll(LynxModule.class);','        for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);','        waitForStart();','        imu.resetYaw();','        long last = System.nanoTime();',
+      '        double[] target = new double[n], steered = new double[n], steerPower = new double[n], speed = new double[n];','        Steer[] loop = new Steer[n];',`        for (int i = 0; i < n; i++) loop[i] = ${NEW_STEER};`,'        // One read of each hub a loop: every encoder and motor from the same instant, and a quicker loop (as it was tuned).','        java.util.List<LynxModule> hubs = hardwareMap.getAll(LynxModule.class);','        for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);','        waitForStart();','        imu.resetYaw();',...HEADING,'        long last = System.nanoTime();',
       '        while (opModeIsActive()) {','            for (LynxModule hub : hubs) hub.clearBulkCache();','            long now = System.nanoTime();','            double dt = Math.max(1e-3, (now - last) / 1e9);','            last = now;',...sticks(m),
       '            boolean moving = Math.hypot(forward, left) > 0.05 || Math.abs(turn) > 0.05;','            double top = 1;',...(lock?[`            boolean lock = gamepad1.${m.lock};`]:[]),
       '            // Each pod goes the way the robot is moving there: the drive, plus the turn about the middle.',
@@ -498,7 +500,7 @@
       '                if (!flip && Math.abs(error) >= 85) { double end = target[i] - 360.0 * Math.round(target[i] / 360.0); flip = end <= -90 || end > 90; }',
       '                if (flip) { error -= Math.signum(error) * 180; wheel = -wheel; }',
       '                // The steering loop takes a step every loop, with the time that really passed.',
-      '                if (Math.abs(target[i] - steered[i]) > 1) { loop[i].retarget(); steered[i] = target[i]; }','                double power = steerPower[i] = loop[i].step(error, angle, dt);',
+      '                if (Math.abs(Steer.wrap(target[i] - steered[i])) > 1) { loop[i].retarget(); steered[i] = target[i]; }','                double power = steerPower[i] = loop[i].step(error, angle, dt);',
       '                steer[i].setPower(Math.max(-1, Math.min(1, power)));','                // A wheel still turning to its angle pushes less, so it does not drag the robot sideways.','                drive[i].setPower(wheel * Math.cos(Math.toRadians(error)));','            }',
       '            telemetry.addData("Heading", "%.1f", Math.toDegrees(heading));','            telemetry.update();','        }','    }','}',''].join('\n');}
   // motors: [{key, name, reversed}] by Deck's keys. A mecanum's four; a tank's by side.
@@ -516,7 +518,7 @@
   function wheels(o,m){const ms=o.motors,kind=o.kind,tank=kind==='tank',comp=compOf(o.comp,ms);
     return [...head(o,[...COMMON,...(o.imu?.mount?.imports||[]),...(o.pinpoint?[pin.IMPORT]:[])]),`    static final String[] DRIVE = ${list(ms.map(x=>str(x.name)))};`,`    static final boolean[] DRIVE_REVERSED = ${list(ms.map(x=>String(!!x.reversed)))};`,`    static final double IMU_SCALE = ${dbl(o.imu?.scale||1)};`,...(comp?[`    static final double[] DRIVE_KS = ${list(comp.kS.map(x=>dbl(x)))};`,`    static final double[] DRIVE_BALANCE = ${list(comp.balance.map(x=>dbl(x)))};`]:[]),'',...pin.constants(o),
       '    @Override public void runOpMode() {','        int n = DRIVE.length;','        DcMotor[] drive = new DcMotor[n];','        for (int i = 0; i < n; i++) {','            drive[i] = hardwareMap.get(DcMotor.class, DRIVE[i]);','            drive[i].setDirection(DRIVE_REVERSED[i] ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);','            drive[i].setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);','        }',...imu(o),...pin.init(o),
-      '        waitForStart();','        imu.resetYaw();',...(o.pinpoint?['        // The heading: each turn the Pinpoint measures, added up. While it does not answer (a loose cable), the Control Hub\'s IMU measures it.','        double heading = 0, lastYaw = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS), lastPinpoint = Double.NaN;']:[]),
+      '        waitForStart();','        imu.resetYaw();',...(o.pinpoint?['        // The heading: each turn the Pinpoint measures, added up. While it does not answer (a loose cable), the Control Hub\'s IMU measures it.','        double heading = 0, lastYaw = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS), lastPinpoint = Double.NaN;']:HEADING),
       '        while (opModeIsActive()) {',...sticks(tank?{...m,field:'no'}:m,o),
       `            // ${WHEELED[kind]||WHEELED.mecanum} Every motor is scaled together, so none is asked for more than full power.`,
       `            double[] power = ${list(ms.map(x=>wheelMix(x.key,kind)))};`,'            double top = 1;','            for (double p : power) top = Math.max(top, Math.abs(p));',

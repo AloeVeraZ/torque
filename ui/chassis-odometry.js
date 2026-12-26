@@ -208,7 +208,7 @@
         problem=health(ch,initial,frame,values,!turn);
         if(problem)return;
         // Debug can repeat an I²C sample over several new frames. Require an actual sensor update.
-        // The I²C stamp is a wall clock. Frame time is elapsed since Debug started.
+        // The I²C stamp counts from the hub's boot. Frame time is elapsed since Debug started.
         const device=frame.i?.[index],stamp=device?.at??(finite(device?.age)?t-device.age:t);
         if(!finite(stamp)||stamp<deviceAt){problem=ch.title+' readings are stale. Check Setup → Debug.';return;}
         deviceAt=stamp;first??=stamp;last=t;pose=read(values,t);
@@ -252,6 +252,9 @@
           if(validReference(axis,distance,direction)&&ticks.every(n=>Math.abs(n/avg(ticks)-1)<=.1))
             row.reference=round(distance);
         }
+        // Moves made again replace the try before: one travel row and two turns each way (as ui/imu-drive-cal.js makes them).
+        const before=checks.filter(c=>c.axis===axis&&c.direction===direction);
+        if(before.length>=(turn?2:1))checks.splice(checks.indexOf(before[0]),1);
         checks.push(row);
       };
     }
@@ -270,7 +273,7 @@
         (axis==='heading'?ch.kind==='imu':!ch.xy)||[1,-1].every(d=>checks.some(c=>c.axis===axis&&c.direction===d)));
       const issue=changed?'The sensor setup changed. Run Chassis tuning again.':blocked?.blocked||problem||
         checks.find(c=>!c.agrees)?.detail||(!complete?'Run Chassis tuning to record both directions on each axis.':'');
-      const candidate=!issue&&!P().measured(project).localizer&&checks.filter(c=>finite(c.reference)).length===4?proposal(ch,checks):null;
+      const candidate=!issue&&!P().measured(project).localizer&&checks.filter(c=>finite(c.reference)).length===4?proposal(ch,checks)||null:null;
       // Reciprocal travel estimates model wheel slip in simulation only. Never use them to calibrate their own sensor.
       const tracking={hardware:A().dependency(project,'localizer')};
       if(!issue&&ch.xy)for(const axis of ['forward','strafe']){
@@ -395,6 +398,7 @@
     return values.every(x=>Math.abs(x/mean-1)<=.04)?mean:null;
   }
 
+  // The settings the marks ask for; false when they agree with Setup, null when they do not say.
   function proposal(ch,checks){
     const travel=checks.filter(c=>c.id==='odo-travel');
     if(travel.length!==4||!travel.every(c=>c.straight))return null;
@@ -405,7 +409,8 @@
       if(!x||!y||Math.abs(Math.abs(x/y)-1)>.06)return null;
       const ticksPerMm=round(avg([Math.abs(x),Math.abs(y)])/mm,5);
       const current=ch.odo.pinpoint.ticksPerMm??C().POD_TYPES[ch.odo.pinpoint.pods].ticksPerMm;
-      if(ticksPerMm/current<.5||ticksPerMm/current>2||Math.abs(ticksPerMm/current-1)<.015)return null;
+      if(ticksPerMm/current<.5||ticksPerMm/current>2)return null;
+      if(Math.abs(ticksPerMm/current-1)<.015)return false;
       return {kind:'pinpoint',settings:{ticksPerMm},text:`Use ${ticksPerMm} ticks/mm for the Pinpoint. Both pods agreed in both directions.`};
     }
     if(ch.kind!=='imu')return null;
@@ -417,7 +422,7 @@
       if(scale<.8||scale>1.25)return null;
       if(reversed!==p.reversed||Math.abs(scale/(p.scale||1)-1)>=.015)settings[p.key]={reversed,scale};
     }
-    return Object.keys(settings).length?{kind:'pods',settings,text:'Use the measured scale and direction of each tracking wheel.'}:null;
+    return Object.keys(settings).length?{kind:'pods',settings,text:'Use the measured scale and direction of each tracking wheel.'}:false;
   }
 
   // A device can fail while Torque Debug continues to report the rest of the robot.
@@ -579,7 +584,7 @@
       }
       if(!current())throw Error('The odometry setup changed. Repeat the check.');
       const stock=source==='control-hub'&&P().measured(project).localizer;
-      const candidate=source==='control-hub'&&!stock?proposal(ch,checks):null;
+      const candidate=source==='control-hub'&&!stock?proposal(ch,checks)||null:null;
       const disagreements=checks.filter(c=>!c.kind&&!c.agrees);
       let text=!localizer?(source==='simulation'?'Installed device checks previewed in simulation.':'The selected device checks finished.'):
         source==='simulation'?'Odometry checked in simulation.':disagreements.length?
@@ -618,13 +623,15 @@
       (source==='simulation'||live?.frame&&!deviceStep(row,{...live,source}).blocked));
     if(checks.some(c=>c.kind?!deviceMatches(c):configuration!==current))return false;
     const record=(project.calibration??={}).chassis??={},key=recordKey(source);
-    const candidate=apply&&source==='control-hub'&&!P().measured(project).localizer?proposal(ch,checks):null;
+    const measured=source==='control-hub'&&!P().measured(project).localizer?proposal(ch,checks):null;
+    // Marks that all agree with Setup take back a correction an earlier run got wrong.
+    const agreed=measured===false&&checks.every(c=>c.kind||c.grade==='verified');
     const previous=record[key],valid=previous?.hardware===current&&Array.isArray(previous.checks);
     const ids=new Set(checks.map(c=>c.id));
     record[key+'Before']=previous||false;
     const kept=(previous?.checks||[]).filter(c=>!ids.has(c.id)&&(c.kind||valid));
     record[key]={source,checks:[...kept,...checks],configuration:current,
-      at:new Date().toISOString(),applied:candidate||(valid?previous.applied:null),hardware:current};
+      at:new Date().toISOString(),applied:apply&&measured||(valid&&!agreed?previous.applied:null),hardware:current};
     return record[key];
   }
 

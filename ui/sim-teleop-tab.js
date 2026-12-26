@@ -76,7 +76,7 @@
     mecanum:'Push the drive stick forward or back to drive, left or right to strafe, or anywhere between to go diagonally. The robot can turn at the same time.',xdrive:'Its four wheels sit at 45°, so like a mecanum it can drive in any direction while it turns.',
     kiwi:'Its three omni wheels sit across its corners. Together they can push it in any direction and turn it.',tank:'Forward and back drive both sides. To turn, one side runs against the other. It cannot drive sideways.'};
   function create(o){const box=o.box,T=o.T,dom=typeof box.querySelectorAll==='function'&&typeof requestAnimationFrame==='function';
-    let sending=false,said='',savedNote='',valuesNote='',valuesSaved='',configNote='',valuesSending=false,timer=null,drawn='',filesDrawn='',info=null,raf=0,lastT=0,binding=null,sim={key:'',angles:[],targets:[]},live=null,view='drive',shown='',mechSt={id:'',st:{}};
+    let sending=false,said='',savedNote='',valuesNote='',noteFor=null,valuesSaved='',configNote='',valuesSending=false,timer=null,drawn='',filesDrawn='',info=null,raf=0,lastT=0,binding=null,sim={key:'',angles:[],targets:[]},live=null,view='drive',shown='',mechSt={id:'',st:{}};
     // A setup can come from a file. Only a click for this connection may enable automatic uploads.
     let autoTarget=null;
     const automatic=()=>!!autoTarget&&autoTarget===o.connected();
@@ -102,7 +102,9 @@
     const sentShort=b=>{const last=lastSent();return sending?'Sending…':b.tele.error?'Not ready':b.tele.source&&last.sig===sig(b.tele.source)?'On the robot':!o.connected()?'No robot connected':last.sig?'Changed since it was sent':'Not sent yet';};
     // What a job on the chassis is bound by, said in the bind button's prompt.
     const ASK={drive:'Move the stick that should drive it…',turn:'Move the stick, or squeeze a trigger or press a bumper, that should turn it…',spin:'Press a bumper, squeeze a trigger or press D-pad left or right…',lock:'Press the button that should lock the wheels…',slow:'Press the button that should slow it…',reset:'Press the button that should set the heading to 0…'};
-    function render(){if(!automatic())autoTarget=null;const b=build(o),m=b.map,bind=key=>`<button type="button" class="secondary rt-bind" data-rt-bind="${esc(key)}" aria-pressed="${binding?.key===key}" title="Set it by using that control on the controller">${binding?.key===key?'Cancel':'Bind'}</button>`;
+    function render(){if(!automatic())autoTarget=null;
+      // What a send said is about the robot it was for: it stays when that one is unplugged, and goes when another is connected.
+      if(o.connected()&&o.connected()!==noteFor)said=valuesNote='';const b=build(o),m=b.map,bind=key=>`<button type="button" class="secondary rt-bind" data-rt-bind="${esc(key)}" aria-pressed="${binding?.key===key}" title="Set it by using that control on the controller">${binding?.key===key?'Cancel':'Bind'}</button>`;
       if(view.startsWith('mech:')&&!b.list.some(x=>'mech:'+x.id===view))view='drive';
       const pick=(k,label,canBind=true)=>`<div class="cal-field rt-row"><label for="rt-map-${k}">${label}</label><div class="rt-pick"><select id="rt-map-${k}" data-rt-map="${k}">${Object.entries(T.MAP[k]).map(([v,t])=>`<option value="${v}"${m[k]===v?' selected':''}>${esc(t)}</option>`).join('')}</select>${canBind?bind('map:'+k):''}</div></div>`;
       const onPad1=b.state.pad==='gamepad1',chassisHas=onPad1?T.chassisParts(m,b.swerve):[],owner=new Map();
@@ -176,13 +178,13 @@
       d.onclose=()=>{if(d.returnValue!=='go')return render();
         const now=build(o);
         if(target!==o.connected()||now.tele.source!==b.tele.source||sendAfter&&sendReason(now)){
-          autoTarget=null;said='The robot or TeleOp changed or is busy. Review it and try again.';return render();}
+          autoTarget=null;said='The robot or TeleOp changed or is busy. Review it and try again.';noteFor=o.connected();return render();}
         const next=cleanName(input.value);keep(st=>{if(next&&next!==T.FULL_OP_MODE)st.name=next;else delete st.name;});said='';drawn='';if(!sendAfter)return render();void send(build(o),target);};
       if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');input.focus();input.select?.();}
     // An error with written left the new code on the robot, and says so itself. by: true when it is sent by itself.
     const notSent=e=>e?.written?.length?e.message:`It was not sent: ${e?.message||e}`;
     function send(b,target,by=false){if(!target||target!==o.connected()||sendReason(b))return Promise.resolve();sending=true;said='';render();const t=b.tele;
-      return Promise.resolve().then(()=>o.send(t,target,by)).then(()=>{if(target!==o.connected())return;o.sent.set(JSON.stringify({target,sig:sig(t.source),at:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}));said='';},e=>{autoTarget=null;said=notSent(e);}).finally(()=>{sending=false;render();});}
+      return Promise.resolve().then(()=>o.send(t,target,by)).then(()=>{if(target!==o.connected())return;o.sent.set(JSON.stringify({target,sig:sig(t.source),at:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}));said='';},e=>{autoTarget=null;said=notSent(e);noteFor=target;}).finally(()=>{sending=false;render();});}
     // ---- picking: from a list, or by using the control -------------------------------------------------------------------
     // A job on the stick that drives moves the driving to the other stick.
     function pickMap(k,v){const m=o.map();if(k==='turn'&&(v==='left'||v==='right')&&m.drive===v)o.setMap('drive',v==='left'?'right':'left');if(k==='drive'&&m.turn===v)o.setMap('turn',v==='left'?'right':'left');o.setMap(k,v);}
@@ -237,7 +239,10 @@
       if('rtAuto' in d){autoTarget=t.checked?o.connected():null;return render();}
       if(d.rtMode){keep(s=>{s.mechs[d.rtMode]={...s.mechs[d.rtMode],mode:t.value};for(const k of ['a','b','c'])delete s.mechs[d.rtMode][k];});return render();}
       if(d.rtBtn){pickBtn(d.rtBtn,d.k,t.value);return render();}
-      if(d.rtNum){const v=+t.value;if(!Number.isFinite(v))return;keep(s=>{s.mechs[d.rtNum]={...s.mechs[d.rtNum],[d.k]:d.k==='power'?Math.max(.05,Math.min(1,v)):Math.max(0,Math.min(1,v))};});return render();}});
+      if(d.rtNum){const lo=d.k==='power'?.05:0,typed=String(t.value).trim(),v=typed?Math.max(lo,Math.min(1,+typed)):NaN;t.setCustomValidity?.('');
+        // Empty (or no number): what was kept stays, and the box says so. It is never taken for 0.
+        if(!Number.isFinite(v)){const was=build(o).list.find(x=>x.id===d.rtNum)?.[d.k];t.value=String(was);t.setCustomValidity?.(`Type a number from ${lo} to 1. Until then it stays at ${was}.`);t.reportValidity?.();return;}
+        t.value=String(v);keep(s=>{s.mechs[d.rtNum]={...s.mechs[d.rtNum],[d.k]:v};});return render();}});
     const click=e=>{const to=e.target.closest?.('[data-rt-view]')?.dataset.rtView;if(to){view=to;binding=null;return render();}
       const bindKey=e.target.closest?.('[data-rt-bind]')?.dataset.rtBind;
       if(bindKey){if(binding?.key===bindKey)binding=null;else{const [kind,a1,a2]=keyOf(bindKey),me=kind==='mech'?build(o).list.find(x=>x.id===a1):null,analog=me&&(me.mode==='axis'||me.mode==='follow')&&a2==='a';binding={key:bindKey,at:typeof performance==='object'?performance.now():0,base:[padOf(info?.readings?.[0]),padOf(info?.readings?.[1])],ask:kind==='map'?ASK[a1]:analog?'Move the stick, or squeeze the trigger, it should follow…':'Press the button for it on the controller…'};}drawn='';return render();}
@@ -251,7 +256,7 @@
       if(a==='copy'&&b.tele.source)return void Promise.resolve(o.copy(b.tele.source)).then(()=>note('Copied.'),()=>note('It could not be copied. Open See the code and copy it from there.'));
       if(a==='config')return void Promise.resolve().then(()=>o.config?.save()).then(f=>cnote(f?`Saved ${f}.`:''),x=>cnote(`It was not saved: ${x?.message||x}`));
       const v=o.values?.();if(!v)return;
-      if(a==='values-send'){if(busy())return;const target=o.connected();valuesSending=true;valuesNote='';drawn='';render();return void Promise.resolve().then(()=>o.sendValues(v.java,target)).then(t=>{valuesNote=t||'On the robot.';},x=>{valuesNote=notSent(x);}).finally(()=>{valuesSending=false;drawn='';render();});}
+      if(a==='values-send'){if(busy())return;const target=o.connected();valuesSending=true;valuesNote='';drawn='';render();return void Promise.resolve().then(()=>o.sendValues(v.java,target)).then(t=>{valuesNote=t||'On the robot.';},x=>{valuesNote=notSent(x);}).finally(()=>{noteFor=target;valuesSending=false;drawn='';render();});}
       if(a==='values-java')return void Promise.resolve(o.saveFile('TorqueCalibration.java',v.java)).then(saved(vnote),failed(vnote));
       if(a==='values-json')return void Promise.resolve(o.saveFile(v.jsonName||'torque-calibration.json',v.json)).then(saved(vnote),failed(vnote));
       if(a==='values-copy')return void Promise.resolve(o.copy(v.java)).then(()=>vnote('Copied.'),()=>vnote('It could not be copied.'));};

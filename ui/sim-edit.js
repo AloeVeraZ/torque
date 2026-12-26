@@ -119,9 +119,11 @@
     speed(doc,id,speed){const c=doc.clips.find(x=>x.id===id);if(!c||c.kind!=='video'||c.freeze)return;const before=end(c);c.speed=clamp(speed,.1,8);const d=end(c)-before;
       for(const o of doc.clips)if(o!==c&&o.track===c.track&&o.start>=before-EPS)o.start+=d;settle(doc,c.track);},
     // Holds the picture at edit time t for `hold` seconds: the clip under t splits and the rest moves later.
-    freeze(doc,t,hold=2,track='V1'){const c=at(doc,track,t);if(!c||c.kind!=='video')return null;const src=sourceAt(c,t),right=ops.split(doc,c.id,t);
+    freeze(doc,t,hold=2,track='V1'){const c=at(doc,track,t);if(!c||c.kind!=='video')return null;const src=sourceAt(c,t);
+      // Too near an edge to split: the picture goes beside the clip.
+      if(t-c.start<MIN-EPS)t=c.start;else if(end(c)-t<MIN-EPS)t=end(c);else ops.split(doc,c.id,t);
       for(const o of doc.clips)if(o.track===track&&o.start>=t-EPS)o.start+=hold;
-      const f=videoClip({track,start:t,in:src,out:src,camera:c.camera,freeze:true,hold});doc.clips.push(f);settle(doc,track);void right;return f.id;},
+      const f=videoClip({track,start:t,in:src,out:src,camera:c.camera,freeze:true,hold});doc.clips.push(f);settle(doc,track);return f.id;},
     set(doc,id,patch){const c=doc.clips.find(x=>x.id===id);if(!c)return;const before=len(c);Object.assign(c,patch);if(Math.abs(len(c)-before)>EPS){place(doc,c);}settle(doc,c.track);},
     // A contact replay: the picture holds at edit time t for `hold` seconds while the camera zooms in on where the robot
     // touched something (focus), marks it, and zooms back out; then the run carries on.
@@ -134,11 +136,12 @@
   // of the recording covers it, or null when no clip does.
   function editTimeOf(doc,source,track='V1'){const c=onTrack(doc,track).find(x=>x.kind==='video'&&!x.freeze&&x.in<=source+EPS&&x.out>source+EPS);return c?c.start+(source-c.in)/c.speed:null;}
   // A contact replay at each contact ({at, x, y, label}, at in seconds of the recording), in time order, with a red
-  // marker on the timeline; returns the replays' clip ids. Contacts no clip on the track shows are left out.
+  // marker on the timeline (the team's own markers stay where they are); returns the replays' clip ids. Contacts no clip
+  // on the track shows are left out.
   function addCrashes(doc,crashes,{track='V1',hold=CRASH_HOLD}={}){const out=[];
-    for(const c of [...(crashes||[])].filter(c=>finite(c?.at)).sort((a,b)=>a.at-b.at)){const t=editTimeOf(doc,c.at,track);if(t===null)continue;
-      const id=ops.crash(doc,t,c,hold,track);if(!id)continue;out.push(id);doc.markers=doc.markers.filter(m=>Math.abs(m.t-t)>EPS||m.color!==CRASH_COLOR);
-      for(const m of doc.markers)if(m.t>=t-EPS)m.t+=hold;doc.markers.push({id:uid('m'),t,label:`Contact with ${String(c.label||'something').slice(0,46)}`,color:CRASH_COLOR});doc.markers.sort((a,b)=>a.t-b.t);}
+    for(const c of [...(crashes||[])].filter(c=>finite(c?.at)).sort((a,b)=>a.at-b.at)){const shown=editTimeOf(doc,c.at,track);if(shown===null)continue;
+      const id=ops.crash(doc,shown,c,hold,track);if(!id)continue;out.push(id);const t=doc.clips.find(x=>x.id===id).start;doc.markers=doc.markers.filter(m=>Math.abs(m.t-t)>EPS||m.color!==CRASH_COLOR);
+      doc.markers.push({id:uid('m'),t,label:`Contact with ${String(c.label||'something').slice(0,46)}`,color:CRASH_COLOR});doc.markers.sort((a,b)=>a.t-b.t);}
     return out;}
   // How far a contact replay has zoomed in at edit time t (0 to 1): in over its first part, held, out over its last.
   function crashZoom(c,t){const L=len(c),ramp=Math.min(.9,L/3),u=clamp(t-c.start,0,L),ease=k=>k*k*(3-2*k);return u<ramp?ease(u/ramp):u>L-ramp?ease((L-u)/ramp):1;}

@@ -124,3 +124,20 @@ test('the end card is on until it is removed, and stays removed when the edit is
   const d=E.create({duration:20});assert.equal(d.endCard,true);assert.equal(E.sanitize(JSON.parse(JSON.stringify(d))).endCard,true);
   assert.equal(E.sanitize({...JSON.parse(JSON.stringify(d)),endCard:false}).endCard,false);
 });
+
+test('a replay or a frozen picture right beside a cut never lies over the clip there or leaves a hole',()=>{
+  const joined=(doc,why)=>v1(doc).reduce((e,c)=>{assert.ok(near(c.start,e),`${why}: a clip starts at ${c.start}, the one before ends at ${e}`);return E.end(c);},0);
+  for(const gap of [1/60,.02,.025,1/30,.2]){
+    const doc=fresh(),ids=E.addCrashes(doc,[{at:3,x:1,y:2,label:'the wall'},{at:3+gap,x:1,y:2,label:'the hub'}]);assert.equal(ids.length,2);joined(doc,`contacts ${gap} s apart`);
+    assert.ok(near(E.duration(doc),20+2*E.CRASH_HOLD));
+    assert.deepEqual(doc.markers.map(m=>m.t),ids.map(id=>doc.clips.find(c=>c.id===id).start),'each marker is where its replay starts');
+    for(const t of [10-gap,10+gap]){const cut=fresh();E.ops.splitAt(cut,10,['V1']);const id=E.ops.freeze(cut,t,2);joined(cut,`frozen at ${t}`);assert.ok(near(cut.clips.find(c=>c.id===id).in,t),'it holds the picture under the red line');}}
+});
+
+test('picking the cameras again or starting over leaves the team’s own markers where they put them',()=>{
+  const crashes=[{at:3,x:1,y:2,label:'the wall'},{at:9,x:1,y:2,label:'the hub'}],doc=fresh();E.addCrashes(doc,crashes);
+  for(const t of [1,4.5,8,18])E.ops.marker(doc,t,'mine');
+  // What ui/sim-studio.js does for Pick cameras for me and Start over.
+  for(let i=0;i<3;i++){E.ops.replaceTrack(doc,'V1',[E.videoClip({in:0,out:20})]);doc.markers=doc.markers.filter(m=>m.color!==E.CRASH_COLOR);E.addCrashes(doc,crashes);
+    assert.deepEqual(doc.markers.filter(m=>m.label==='mine').map(m=>m.t),[1,4.5,8,18]);assert.equal(doc.markers.length,6);}
+});

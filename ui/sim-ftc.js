@@ -486,7 +486,7 @@ ${ds?`    public void drive(DrivePowers p,boolean manual){
             boolean flip=Math.abs(error)>95;
             if(!flip&&Math.abs(error)>=85){double end=target[i]-360.0*Math.round(target[i]/360.0);flip=end<=-90||end>90;}
             if(flip){error-=Math.signum(error)*180;wheel=-wheel;}
-            if(Math.abs(target[i]-steered[i])>1){loop[i].retarget();steered[i]=target[i];}
+            if(Math.abs(Steer.wrap(target[i]-steered[i]))>1){loop[i].retarget();steered[i]=target[i];}
             steer[i].setPower(Math.max(-1,Math.min(1,loop[i].step(error,podAngle[i],dt))));
             // A wheel still turning to its angle pushes less, so it does not drag the robot sideways.
             motors[i].setPower(wheel*Math.cos(Math.toRadians(error)));

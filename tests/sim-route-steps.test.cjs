@@ -163,3 +163,13 @@ require('node:test').test('the actions offered for a path or pin follow the robo
   assert.deepEqual(offered({enabled:true,intakes:[],shooters:[{type:'fixed'}]}),['Spin up','Shoot']);
   assert.deepEqual(offered({enabled:true,intakes:[{kind:'ramp',sides:['front']}],shooters:[{type:'turret'}]}),['Intake','Ramp down','Ramp up','Spin up','Aim','Shoot','Turret angle']);
 });
+
+test('a step’s seconds box takes nothing after a wrong number, so Done works again',()=>{
+  const S=require('../ui/sim-steps.js');let kept=null;
+  const box={value:'',said:'',get valueAsNumber(){return this.value===''?NaN:+this.value;},setCustomValidity(t){this.said=t;},reportValidity(){}};
+  const li={dataset:{i:'0'},querySelector:q=>q==='#steps-0-secs'?box:q==='[data-step-remove]'?{}:null,querySelectorAll:()=>[]},own={};
+  S.editor({innerHTML:'',querySelector:q=>q==='[data-step-own]'?own:null,querySelectorAll:q=>q==='.sim-step'?[li]:[]},{steps:[{action:'Intake',seconds:1}],catalog:S.catalog({}),onChange:x=>{kept=x;}});
+  const type=v=>{box.value=v;box.onchange({target:box});};
+  type('50');assert.match(box.said,/0\.05 to 30 seconds, or leave it empty/);type('');assert.equal(box.said,'');assert.equal(kept[0].seconds,null);
+  box.required=true;type('50');assert.notEqual(box.said,'');type('');assert.equal(box.said,'','a Wait needs a time: its last one comes back');assert.equal(box.value,1);
+});

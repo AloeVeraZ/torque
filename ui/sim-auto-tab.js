@@ -23,7 +23,7 @@
   const nameOf=(o,route)=>cleanName(o.name.get())||defaultName(route);
   // What the route is, in a line.
   function facts(r){const n=(k,one,many)=>`${k} ${k===1?one:many}`,out=[n(r.paths,'path','paths')];if(r.actions)out.push(n(r.actions,'action','actions'));if(Number.isFinite(r.seconds))out.push(`about ${r.seconds.toFixed(1)} s`);return out.join(' · ');}
-  function create(o){const {box,routePick}=o;let sending=false,picking=false,said='',savedNote='',drawn='',filesDrawn='',routesDrawn='',code=null,codeKey='',codeErr='';
+  function create(o){const {box,routePick}=o;let sending=false,picking=false,said='',noteFor=null,savedNote='',drawn='',filesDrawn='',routesDrawn='',code=null,codeKey='',codeErr='';
     const sendLabel=()=>o.motionModule?.()?'Send to MotionModule':'Send to robot';
     const station=()=>o.motionModule?.()?'MotionModule’s Driver Station':'the Driver Station';
     const lastSent=()=>{try{return JSON.parse(o.sent.get()||'null')||{};}catch{return {};}};
@@ -38,7 +38,8 @@
       // A robot in use is said in the block above Send to robot.
       if(!o.connected()||o.busy())return '';
       return last.sig&&last.target===o.connected()?'The route has changed since you last sent it.':'Not on the robot yet.';};
-    function render(){const route=o.route(),why=o.supported(),name=nameOf(o,route),ok=!why&&!route.problem;if(ok)make(route,name);
+    function render(){// What a send said is about the robot it was for.
+      if(o.connected()&&o.connected()!==noteFor)said='';const route=o.route(),why=o.supported(),name=nameOf(o,route),ok=!why&&!route.problem;if(ok)make(route,name);
       const sim=!o.connected(),names=!sim&&o.names?.()||'',run=route.report?`Run &amp; review: ${esc(route.report.title)}`:'Not run in Run &amp; review yet. Run it there first to check that it finishes before the real robot tries it.';
       if(routePick){const routes=o.routes(),options=routes.map(r=>`<option value="${esc(r.id)}">${esc(r.name||'Route')}</option>`).join('');
         if(options!==routesDrawn){routesDrawn=options;routePick.innerHTML=options;}if(!picking)routePick.value=o.activeRoute();routePick.disabled=picking||sending;routePick.parentElement.hidden=routes.length<2;}
@@ -81,7 +82,7 @@
       const taken=()=>input.setCustomValidity?.(o.taken?.(cleanName(input.value)||defaultName(route))||'');input.oninput=()=>input.setCustomValidity?.('');input.oninput();go.onclick=taken;
       d.onclose=()=>{if(d.returnValue!=='go')return render();
         const live=o.route();if(original!==sourceKey(live,nameOf(o,live))||live.problem||sendAfter&&(o.supported()||o.sendBlock?.()||o.busy()||target!==o.connected())){
-          said=o.busy()||'The route or robot changed. Review it and try again.';render();return;
+          said=o.busy()||'The route or robot changed. Review it and try again.';noteFor=o.connected();render();return;
         }
         const next=cleanName(input.value);o.name.set(next===defaultName(route)?'':next);said='';codeKey='';code=null;drawn='';
         if(!sendAfter)return render();sending=true;render();
@@ -92,13 +93,13 @@
           code=out;return Promise.resolve(o.send(out,target)).then(t=>{
             const current=o.route();
             if(expected!==sourceKey(current,nameOf(o,current))||target!==o.connected())return;
-            o.sent.set(JSON.stringify({sig:sig(out.source),target,name:nameOf(o,current),at:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}));said=t||'';
+            o.sent.set(JSON.stringify({sig:sig(out.source),target,name:nameOf(o,current),at:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}));said=t||'';noteFor=target;
           });})
-          .catch(e=>{said=e?.written?.length?e.message:`It was not sent: ${e?.message||e}`;}).finally(()=>{sending=false;drawn='';render();});};
+          .catch(e=>{said=e?.written?.length?e.message:`It was not sent: ${e?.message||e}`;noteFor=target;}).finally(()=>{sending=false;drawn='';render();});};
       if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');input.focus();input.select?.();}
     box.addEventListener('change',e=>{const f=e.target.closest?.('[data-at-fieldcam]');if(f){o.fieldCamera?.set(!!f.checked);drawn='';render();}});
     if(routePick)routePick.onchange=async()=>{if(routePick.value===o.activeRoute())return;picking=true;said='';savedNote='';render();
-      try{await o.pickRoute(routePick.value);}catch(e){said=savedNote=`Could not open the route: ${e.message}`;}finally{picking=false;render();}};
+      try{await o.pickRoute(routePick.value);}catch(e){said=savedNote=`Could not open the route: ${e.message}`;noteFor=o.connected();}finally{picking=false;render();}};
     const click=e=>{const a=e.target.closest?.('[data-at]')?.dataset.at;if(!a)return;const note=t=>{savedNote=t;const n=o.filesBox?.querySelector?.('[data-at-saved]');if(n)n.textContent=t;filesDrawn='';};
       if(a==='run')return void o.toRun?.();
       if(a==='plan')return void o.toPlan?.();if(a==='files')return void o.toFiles?.();

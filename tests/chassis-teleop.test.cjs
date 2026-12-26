@@ -68,9 +68,9 @@ test('the TeleOp tab’s picture of a position servo’s pod keeps it inside its
 
 test('the controller is mapped the way the team picked',()=>{
   const d=T.teleopOf(mecanum).source;assert.match(d,/double forward = -gamepad1\.left_stick_y, left = -gamepad1\.left_stick_x, turn = -gamepad1\.right_stick_x;/);
-  assert.match(d,/if \(gamepad1\.right_bumper\) \{ forward \*= 0\.4; left \*= 0\.4; turn \*= 0\.4; \}/);assert.match(d,/if \(gamepad1\.start\) imu\.resetYaw\(\);/);assert.match(d,/Field centric/);
+  assert.match(d,/if \(gamepad1\.right_bumper\) \{ forward \*= 0\.4; left \*= 0\.4; turn \*= 0\.4; \}/);assert.match(d,/if \(gamepad1\.start\) heading = 0;/);assert.match(d,/Field centric/);
   const m=T.teleopOf({...mecanum,map:{drive:'right',turn:'triggers',slow:'none',reset:'y',field:'no'}}).source;
-  assert.match(m,/forward = -gamepad1\.right_stick_y, left = -gamepad1\.right_stick_x, turn = gamepad1\.left_trigger - gamepad1\.right_trigger;/);assert.doesNotMatch(m,/0\.4/);assert.match(m,/if \(gamepad1\.y\) imu\.resetYaw\(\);/);assert.doesNotMatch(m,/Field centric/);
+  assert.match(m,/forward = -gamepad1\.right_stick_y, left = -gamepad1\.right_stick_x, turn = gamepad1\.left_trigger - gamepad1\.right_trigger;/);assert.doesNotMatch(m,/0\.4/);assert.match(m,/if \(gamepad1\.y\) heading = 0;/);assert.doesNotMatch(m,/Field centric/);
   // Driving and turning cannot both be the same stick's left and right; a choice not on the list is the default.
   assert.deepEqual(T.mapOf({drive:'right',turn:'right',slow:'x'}),{drive:'right',turn:'left',spin:'none',lock:'none',slow:'right_bumper',reset:'start',field:'yes'});
   // Mecanum: forward, left and a turn to the left, wheel by wheel. Tank: a side each, never field centric.
@@ -126,3 +126,43 @@ test('names with a line break, a backslash-u or two mechanisms that read alike s
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-chassis-')),file=path.join(dir,path.basename(x.file));fs.writeFileSync(file,x.source);
     try{execFileSync(javac,['-nowarn','-proc:none','-sourcepath',stubs,'-d',path.join(dir,'out'),file],{stdio:'pipe'});}catch(e){assert.fail(`${name} does not compile:\n${String(e.stderr||e.message).slice(0,1500)}`);}
     finally{fs.rmSync(dir,{recursive:true,force:true});}}});
+
+// The generated lines that turn the IMU's yaw into the heading, run as they stand with an IMU and a controller:
+// each call is one loop and gives the heading the sticks are turned by.
+function headingOf(source){
+  const pi=Math.PI,AngleUnit={RADIANS:0,normalizeRadians:x=>{while(x>=pi)x-=2*pi;while(x<-pi)x+=2*pi;return x;}},js=s=>s.replace(/\bdouble /g,'let ');
+  const before=source.split('imu.resetYaw();\n')[1].split('while (opModeIsActive())')[0].split('\n').filter(l=>/heading|lastYaw/.test(l)).join('\n');
+  const loop=source.split('while (opModeIsActive())')[1].split('\n').filter(l=>/yaw|heading = /i.test(l)).join('\n');
+  const scale=+/IMU_SCALE = ([\d.]+);/.exec(source)[1];
+  return new Function('AngleUnit','IMU_SCALE','imu','gamepad1',`${js(before)}
+    return ()=>{${js(loop)}return heading;};`).bind(null,AngleUnit,scale);}
+
+test('the heading a stick is turned by keeps the IMU’s correction for any number of turns, and is the IMU’s own when there is none',()=>{
+  const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x)),differential={...kiwi,pods:kiwi.pods.map(p=>({...p,second:p.drive+'B',span:3.3,sense:1,diffSteer:1,diffDrive:1,tune:{ticksPerDeg:10,tickSign:1,kP:.01,kS:.05,maxPower:.5,tolDeg:2}}))};
+  for(const [name,o] of [['mecanum',mecanum],['tank',tank],['swerve',kiwi],['swerve on position servos',servoKiwi],['differential swerve',differential]])for(const scale of [1,1.03,.97])for(const way of [1,-1]){
+    const made=T.teleopOf({...o,imu:{name:'imu',scale}});assert.ok(made.source,made.error);
+    let turned=0,zero=0,from=0;const gamepad1={start:false},step=headingOf(made.source)({getRobotYawPitchRollAngles:()=>({getYaw:()=>wrap(turned-from)}),resetYaw(){from=turned;}},gamepad1);
+    for(let i=0;i<400;i++){turned+=way*.05;gamepad1.start=i===250;if(gamepad1.start)zero=turned;const h=step();assert.ok(Math.abs(wrap(h-(turned-zero)*scale))<1e-9,`${name}, scale ${scale}: ${h} after ${turned}`);}}
+});
+
+test('a swerve told to drive straight back does not start its steering over as the angle passes between 180 and -180',()=>{
+  const s=T.teleopOf(kiwi).source;assert.match(s,/if \(Math\.abs\(Steer\.wrap\(target\[i\] - steered\[i\]\)\) > 1\) \{ loop\[i\]\.retarget\(\); steered\[i\] = target\[i\]; \}/);
+  assert.match(fs.readFileSync(path.join(__dirname,'../ui/sim-ftc.js'),'utf8'),/if\(Math\.abs\(Steer\.wrap\(target\[i\]-steered\[i\]\)\)>1\)\{loop\[i\]\.retarget\(\);steered\[i\]=target\[i\];\}/,'the autonomous too');
+});
+
+test('a mechanism can have any name: none is one the TeleOp uses itself, and its positions’ names cannot break the build',t=>{
+  const comp={kS:{leftFront:.05},balance:{leftFront:.9}},diff=enc=>({...kiwi,pods:kiwi.pods.map(p=>({...p,encoder:enc?p.encoder:null,second:p.drive+'B',span:3.3,sense:1,diffSteer:1,diffDrive:1,tune:{ticksPerDeg:10,tickSign:1,kP:.01,kS:.05,maxPower:.5,tolDeg:2}}))});
+  const kinds={mecanum:{...mecanum,comp},pinpoint:{...mecanum,comp,pinpoint:{name:'pinpoint',scale:1}},tank,swerve:kiwi,servos:servoKiwi,differential:diff(true),bare:diff(false)},made=[];
+  for(const [kind,o] of Object.entries(kinds)){const base={...o,map:{spin:'bumpers',...(kind==='mecanum'||kind==='pinpoint'||kind==='tank'?{}:{lock:'x'})}},plain=T.teleopOf(base).source;assert.ok(plain,T.teleopOf(base).error);
+    // Every variable of runOpMode, but those of a block that ends before the mechanisms are declared.
+    const body=plain.split('runOpMode() {')[1],[init,loop]=body.split('waitForStart();'),names=[...init.split('\n').filter(l=>/^ {8}\S/.test(l)&&!/^ {8}for /.test(l)),...loop.split('\n')].flatMap(l=>[...l.replace(/"[^"]*"|\/\/.*/g,'').matchAll(/\b(?:double|int|long|boolean|[A-Z]\w*(?:<\w+>)?)(?:\[\])? (\w+(?: = [^;]*)?(?:, \w+ = [^;,]*(?:\([^;]*?\))?)*)(?= ?[;:=])/g)].flatMap(m=>[...m[1].matchAll(/(?:^|, )([a-z]\w*)(?= =|$)/g)].map(x=>x[1])));
+    assert.ok(names.includes('last')||names.includes('power'),kind);
+    for(const id of new Set(names)){const label=id.replace(/([A-Z])/g,' $1'),init=T.mechCode([{label,device:'d',kind:'motor',mode:'hold',a:'a'}]).init.join('\n');assert.match(init,/DcMotor mech1 = /,`${kind}: a mechanism named “${label}”`);}
+    made.push([kind,T.teleopOf({...base,mechanisms:['Most','Stuck','Second','Sent','Pod','Step','Go','Away','At init','Still for'].map((label,i)=>({label,device:'d'+i,kind:'motor',mode:'updown',a:'a',b:'b',states:['\\upper','low\nest']}))})]);}
+  for(const [kind,x] of made)assert.doesNotMatch(x.source,/\\u/,kind);
+  const root=path.join(__dirname,'..'),javac=path.join(root,'sim-runtime/java/bin',process.platform==='win32'?'javac.exe':'javac'),stubs=path.join(root,'tools/simulation/java');
+  if(!fs.existsSync(javac)||!fs.existsSync(stubs))return t.skip('the simulator’s JDK is not built here');
+  for(const [kind,x] of made){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-chassis-')),file=path.join(dir,x.file);fs.writeFileSync(file,x.source);
+    try{execFileSync(javac,['-nowarn','-proc:none','-sourcepath',stubs,'-d',path.join(dir,'out'),file],{stdio:'pipe'});}catch(e){assert.fail(`${kind} does not compile:\n${String(e.stderr||e.message).slice(0,1500)}`);}
+    finally{fs.rmSync(dir,{recursive:true,force:true});}}
+});

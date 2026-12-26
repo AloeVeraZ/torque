@@ -354,3 +354,30 @@ test('automatic Pinpoint checks require status and distinct hardware samples on 
   assert.equal(b.result().checks[0].agrees,true);
   assert.match(O.automatic(p,hub({status:null})).result().text,/did not report its status/);
 });
+
+test('a marked run that agrees with Setup takes back a correction an earlier run got wrong, and nothing less does',async()=>{
+  const nominal=C.POD_TYPES[K.chassisOf(project('fused'),C).odo.pinpoint.pods].ticksPerMm;
+  // One marked run whose tape read each 12 inch move as `marked` (the moves in off: 1.2 inches more).
+  async function run(p,marked,off=[]){const debug=hub();let x=0,y=0,k=0;const at=()=>pin(x,y,0,x*25.4*nominal,y*25.4*nominal);debug.feed(at());
+    return O.runSelected(['odo-travel'],{project:p,source:'control-hub',debug,current:()=>true,async ask({phase,axis,direction}){
+      if(phase==='start')return 'continue';
+      if(axis==='forward')x+=12*direction;else y+=12*direction;debug.feed(at());return (marked+(off.includes(k++)?1.2:0))*direction;}});}
+  const p=project('fused'),wrong=await run(p,12.7);assert.equal(wrong.ok,true,wrong.text);assert.ok(wrong.candidate,'the marks were read long');
+  assert.ok(O.accept(p,wrong,{apply:true}));const applied=O.applied(p);assert.ok(applied);
+  const uneven=await run(p,12,[1]);assert.equal(uneven.candidate,null);assert.ok(O.accept(p,uneven));assert.deepEqual(O.applied(p),applied,'marks that do not repeat say nothing');
+  assert.ok(O.accept(p,await run(p,12.7)));assert.deepEqual(O.applied(p),applied,'a run whose settings were not applied changes nothing');
+  const right=await run(p,12);assert.equal(right.ok,true,right.text);assert.equal(right.candidate,null,'nothing to apply');
+  assert.ok(O.accept(p,right));assert.equal(O.applied(p),null,'Setup was right');
+  assert.ok(O.undo(p));assert.deepEqual(O.applied(p),applied,'Undo brings it back');
+});
+
+test('moves made again after one veered count by the second try, not the first',()=>{
+  const p=project('fused'),d=hub(),a=O.automatic(p,d);
+  const move=(id,x,y,h)=>{d.feed(pin());const end=a.observe(id);d.feed(pin(x,y,h));end({dYaw:h,e0:[0,0,0,0],e1:[400,400,400,400]},['fl','fr','bl','br']);};
+  // The turns are made twice each way a try; the first try's did not agree with the hub.
+  const turns=bad=>{for(let i=0;i<2;i++)for(const [id,h] of [['cw',-30],['ccw',30]]){d.feed(pin());const end=a.observe(id);d.feed(pin(0,0,bad?-h:h));end({dYaw:h,e0:[],e1:[]},[]);}};
+  turns(true);turns(false);
+  for(const veer of [20,0])for(const [id,x,y] of [['forward',8,0],['reverse',-8,0],['left',0,8],['right',0,-8]])move(id,x,y,veer);
+  const r=a.result();assert.equal(r.ok,true,r.text);assert.equal(r.checks.filter(c=>c.id==='odo-travel').length,4);assert.equal(r.checks.filter(c=>c.id==='odo-heading').length,4);
+  assert.equal(r.tracking.forward,.02);assert.equal(r.tracking.strafe,.02);
+});
