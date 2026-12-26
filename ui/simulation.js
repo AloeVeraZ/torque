@@ -1093,10 +1093,26 @@ public class MyAuto implements DeckAutonomous {
   function recordRobot(){if(robotRestoring)return;const id=project.setupId,state=robotState();
     // What one action saves in a burst (the change, then what the page tidies after it) is one step.
     if(lastRobot?.id===id&&lastRobot.state!==state){const h=robotHistory(id),now=Date.now();if(!(now-(h.at||0)<1000&&h.undo.length)){h.undo.push(lastRobot.state);if(h.undo.length>100)h.undo.shift();}h.at=now;h.redo=[];}lastRobot={id,state};}
+  // Pins and paths name a CAD mechanism's moves and saved actions in words, so a new name goes to every route of this robot that uses it.
+  // was: the CAD mechanisms before.
+  function partsRenamed(was){const K=window.DeckKinematics,now=project.kinematics,own=(list,x)=>list.find(y=>y.id===x?.id);
+    const nameNow=text=>{const r=MECH.action(text).kind==='custom'?K.resolveAction(was,text):null;if(!r)return text;
+      if(r.kind==='steps'){const has=(kin,name)=>kin.actions.some(a=>a.name.toLowerCase()===name.toLowerCase()),next=now.actions[was.actions.indexOf(r.action)];
+        return was.actions.length===now.actions.length&&!has(now,r.action.name)&&!has(was,next.name)?next.name:text;}
+      const a=was.actuators.find(x=>x.id===r.actuator),j=was.joints.find(x=>x.id===(a?a.joint:r.joint)),part=[a,j].find(x=>x?.name&&text.trim().toLowerCase().startsWith(x.name.toLowerCase()+' ')),to=part===a?own(now.actuators,a):own(now.joints,j);if(!to)return text;
+      let tail=text.trim().slice(part.name.length+1).trim();
+      if(r.state!==undefined){const old=(own(was.joints,j).states||{}),states=own(now.joints,j)?.states||{},fresh=Object.keys(states).filter(k=>!Object.hasOwn(old,k)&&states[k]===r.value);if(!Object.hasOwn(states,r.state)&&Object.hasOwn(old,r.state)&&fresh.length===1)tail=fresh[0];}
+      const next=`${to.name} ${tail}`;return next.toLowerCase()!==text.trim().toLowerCase()&&K.resolveAction(now,next)?next:text;};
+    const carry=pins=>{let any=false;for(const p of pins||[]){const e=planner.pinEffects(p);let mine=false;for(const s of [...e.steps,...e.path.steps]){const next=nameNow(s.action);if(next!==s.action){s.action=next;mine=true;}}
+      if(mine){const next=planner.pinEffects({...p,...e});Object.assign(p,next,{path:Object.assign(p.path??{},next.path)});any=true;}}return any;};
+    let shown=false;for(const l of project.layouts)if(carry(l.pins)){l.route=null;l.tested=null;shown||=l===L();}
+    // Path planning's own Undo goes back to routes that say the new name, and the new name is not a step of it.
+    const pins=PLAN_KEYS.indexOf('pins');for(const [key,h] of planHistories)if(key.startsWith(project.setupId+'|'))for(const list of [h.undo,h.redo])list.forEach((text,i)=>{const state=JSON.parse(text);if(carry(state[pins]))list[i]=JSON.stringify(state);});
+    if(shown){lastPlan={key:planKey(),state:planState()};pinPanel();}}
   async function stepRobot(back){recordRobot();const h=robotHistory(),from=back?h.undo:h.redo,say=t=>{status('#mech-list-status',t);status('#start-status',t);};
     if(!from.length)return say(back?'Nothing to undo.':'Nothing to redo.');
     (back?h.redo:h.undo).push(robotState());const state=JSON.parse(from.pop()),modelWas=project.model?.id||null;
-    robotRestoring=true;try{project=sanitize({...snapshot(),planUnsent:undefined,/* absent from a state without one */...state,setups:project.setups,setupId:project.setupId,setupName:project.setupName});garageKeys=null;wheelPlacing=null;mechPlacing=null;
+    robotRestoring=true;const parts=project.kinematics;try{project=sanitize({...snapshot(),planUnsent:undefined,/* absent from a state without one */...state,setups:project.setups,setupId:project.setupId,setupName:project.setupName});partsRenamed(parts);garageKeys=null;wheelPlacing=null;mechPlacing=null;
       if((project.model?.id||null)!==modelWas){model=null;modelPreview?.dispose();modelPreview=null;}save();refreshAll();reload();if((project.model?.id||null)!==modelWas)await placeModel();}finally{robotRestoring=false;}
     lastRobot={id:project.setupId,state:robotState()};h.at=0;say(back?'Undid the last change.':'Redid the change.');}
   document.addEventListener('keydown',event=>{
@@ -5559,7 +5575,7 @@ r.sensorPlace=sp;
   // Moving parts: the CAD's joints, found and checked on the preview (sim-joints.js).
   const joints=window.DeckJointsPanel.create({host:$('#mech-joints'),api:{glow:()=>mechGlow(),draw:redrawCard,robot:()=>project.setupId,
     kinematics:()=>project.kinematics,mechanisms:()=>L().field==='biobuzz'?project.mechanisms:window.DeckMechanisms.sanitize({}),model:()=>model,meta:()=>project.model,preview:()=>mechPreview,
-    commit(next){project.kinematics=window.DeckKinematics.sanitize(next);save();mechanismsPanel();view3d?.setModel(fieldRig());reload();},
+    commit(next){const was=project.kinematics;project.kinematics=window.DeckKinematics.sanitize(next);partsRenamed(was);save();mechanismsPanel();view3d?.setModel(fieldRig());reload();},
     setIntake(n,patch){setMech(m=>{if(m.intakes[n])Object.assign(m.intakes[n],patch);});},setShooting(patch){setMech(m=>{Object.assign(m.shooter,patch);});},footprint:()=>chassisFootprint(),
     hitboxes:()=>!!project.hitboxes,setHitboxes:showHitboxes,refreshPicker(){mechModel();}}});
   // The Mechanisms list (sim-mechanism-list.js): + Add mechanism, and each moving mechanism with what drives it.
@@ -5588,8 +5604,8 @@ r.sensorPlace=sp;
       mechanismsPanel();
     },
     kinematics:()=>project.kinematics,commit(next){
-      const W=window.DeckWiring,before=W.state(project).rows;
-      project.kinematics=window.DeckKinematics.sanitize(next);
+      const W=window.DeckWiring,before=W.state(project).rows,was=project.kinematics;
+      project.kinematics=window.DeckKinematics.sanitize(next);partsRenamed(was);
       project.robot.wiring=W.changedActuators(project.robot.wiring,before,W.state(project).rows);
       save();mechanismsPanel();view3d?.setModel(fieldRig());reload();},
     draw:redrawCard,joints:()=>joints,isMechanism:j=>joints.isMechanism(j),worked:k=>workedOpen.has(k),game:()=>L().field==='biobuzz',cad:()=>!!project.model&&!!model?.geometry,addGame,addedSaid:()=>addedNote,rows:()=>M()?.rows?.(project.model||{}),
@@ -5907,7 +5923,7 @@ r.sensorPlace=sp;
     return out;}
   // Right-click Rename: a CAD mechanism takes the name itself (it is that part's name everywhere); any other tile keeps it as its tile's name.
   function tileRename(key,name){name=String(name||'').trim().slice(0,40);
-    if(key.startsWith('kin:')){const id=key.slice(4),kin=structuredClone(project.kinematics),j=kin.joints.find(x=>x.id===id);if(!j||!name)return;const was=j.name;j.name=name;for(const a of kin.actuators)if(a.joint===id&&(a.name===was||!a.name))a.name=name;project.kinematics=window.DeckKinematics.sanitize(kin);save();mechanismsPanel();reload();return;}
+    if(key.startsWith('kin:')){const id=key.slice(4),kin=structuredClone(project.kinematics),j=kin.joints.find(x=>x.id===id);if(!j||!name)return;const was=j.name;j.name=name;for(const a of kin.actuators)if(a.joint===id&&(a.name===was||!a.name))a.name=name;const parts=project.kinematics;project.kinematics=window.DeckKinematics.sanitize(kin);partsRenamed(parts);save();mechanismsPanel();reload();return;}
     const names={...(project.railNames||{})};if(name)names[key]=name;else delete names[key];project.railNames=names;save();garage();}
   {const menu=document.createElement('div');menu.id='mech-tile-menu';menu.className='sim-setup-menu';menu.setAttribute('role','menu');menu.hidden=true;document.body.append(menu);let target=null;
     const hide=()=>{menu.hidden=true;target=null;};

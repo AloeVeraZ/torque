@@ -123,6 +123,32 @@ test('a check in Electronics holds Chassis tuning’s own buttons',()=>{
   assert.equal(held(null,null,{busy:()=>false}),'');assert.match(held(null,null,{busy:()=>true}),/^Another check is using the robot\./);assert.equal(held(null,null,null),'');
 });
 
+// A lift with named positions and a saved action, and two routes whose pin and path use them.
+function named(){
+  const K=require('../ui/sim-kinematics.js'),planner=require('../ui/sim-planner.js'),pins=()=>[{x:1,y:2,...planner.pinEffects({steps:[{action:'Lift up',seconds:1},{action:'Shoot'},{action:'Score high'}],path:{steps:[{action:'lift to 12'}]}})}];
+  const kin=()=>K.sanitize({joints:[{id:'lift',name:'Lift',type:'prismatic',axis:[0,0,1],lower:0,upper:30,states:{up:20,down:0},drive:{signal:'action'}}],actuators:[{id:'lift_motor',name:'Lift',joint:'lift',kind:'dcmotor'}],actions:[{name:'Score high',steps:[{actuator:'lift_motor',command:{state:'up'}}]}]});
+  const layout=id=>({id,field:'empty',width:144,height:144,start:null,zones:[],pins:pins(),route:{},tested:{}}),S={MECH,planner,window:{DeckKinematics:K},project:{setupId:'a',layouts:[layout('1'),layout('2')],kinematics:kin(),mechanisms:{}},planHistories:new Map(),lastPlan:null,snapshot:()=>structuredClone({...S.project,setups:undefined}),sanitize:v=>v,save(){S.saves=(S.saves||0)+1;}};
+  S.L=()=>S.project.layouts[0];S.PLAN_KEYS=['start','zones','pins','clearance','style','rotate','alliance'];const fns=run(['planKey','partsRenamed','tileRename','ROBOT_SKIP','robotState','robotHistory','recordRobot','stepRobot'],S,['partsRenamed','tileRename','planKey','robotHistory','recordRobot','stepRobot']);
+  return {S,K,...fns,words:()=>S.project.layouts.map(l=>[...l.pins[0].steps,...l.pins[0].path.steps].map(s=>s.action))};
+}
+test('a renamed mechanism keeps its name on every route, and Undo puts both back',async()=>{
+  const {S,tileRename,stepRobot,recordRobot,words}=named(),old=['Lift up','Shoot','Score high','lift to 12'],fresh=['Elevator up','Shoot','Score high','Elevator to 12'];recordRobot();
+  S.project.layouts[1].pins.push({x:0,y:0,steps:[],path:{steps:[]}});const plain=S.project.layouts[1].pins[1];tileRename('kin:lift','Elevator');recordRobot();
+  assert.deepEqual(words(),[fresh,fresh]);assert.match(S.project.layouts[0].pins[0].action,/^Elevator up 1 s then Shoot/);assert.equal(S.project.layouts[1].route,null);assert.equal(S.project.layouts[1].tested,null);assert.deepEqual(plain,{x:0,y:0,steps:[],path:{steps:[]}});
+  await stepRobot(true);assert.equal(S.project.kinematics.joints[0].name,'Lift');assert.deepEqual(words().map(w=>w.map(x=>x.toLowerCase())),[old,old].map(w=>w.map(x=>x.toLowerCase())));
+  await stepRobot(false);assert.deepEqual(words(),[fresh,fresh]);
+});
+test('a renamed position or saved action keeps its name on every route',()=>{
+  const {S,K,partsRenamed,words}=named(),was=S.project.kinematics,k=structuredClone(was);K.renameState(k,k.joints[0],'up','top');k.actions[0].name='Score low';S.project.kinematics=K.sanitize(k);partsRenamed(was);
+  assert.deepEqual(words()[1],['Lift top','Shoot','Score low','lift to 12']);
+  const gone=S.project.kinematics,d=structuredClone(gone);d.actions=[];d.joints[0].states={};d.actuators[0].states&&(d.actuators[0].states={});S.project.kinematics=K.sanitize(d);partsRenamed(gone);assert.deepEqual(words()[1],['Lift top','Shoot','Score low','lift to 12'],'a deleted one is not renamed to something else');
+});
+test('Undo in Path planning keeps the new name of a mechanism renamed since',()=>{
+  const {S,planKey,tileRename}=named(),state=()=>JSON.stringify(S.PLAN_KEYS.map(k=>S.project.layouts[0][k]??null));
+  S.planHistories.set(planKey(),{undo:[state()],redo:[]});S.lastPlan={key:planKey(),state:state()};tileRename('kin:lift','Elevator');
+  assert.equal(JSON.parse(S.planHistories.get(planKey()).undo[0])[2][0].steps[0].action,'Elevator up');assert.equal(S.lastPlan.state,state(),'the rename is not a step of its own');
+});
+
 // Which hub is which: a pretend Torque Debug whose install, start and pulse answer when the test says so.
 function hubTestRig(){
   const gates={install:[],start:[],pulse:[]},log=[],wait=name=>()=>{const d=deferred();gates[name].push(d);log.push(name);return d.promise;};
