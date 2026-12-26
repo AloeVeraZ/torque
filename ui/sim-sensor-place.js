@@ -160,7 +160,7 @@
     for(const key of KEYS){const v=raw[key];if(!v||typeof v!=='object')continue;const e={};
       if(key==='imu'&&IMU_KINDS.includes(v.kind))e.kind=v.kind;
       for(const n of key==='otos'?['z']:['x','y','z'])if(finite(v[n])&&Math.abs(v[n])<=48)e[n]=round(v[n]);
-      if(v.from==='cad'||v.from==='typed')e.from=v.from;if(typeof v.part==='string'&&v.part.trim())e.part=v.part.trim().slice(0,80);if(v.clicked===true&&e.from==='cad')e.clicked=true;
+      if(v.from==='cad'||v.from==='typed')e.from=v.from;if(key==='otos'&&Array.isArray(v.at)&&v.at.length===3&&v.at.every(finite))e.at=v.at.map(round);if(typeof v.part==='string'&&v.part.trim())e.part=v.part.trim().slice(0,80);if(v.clicked===true&&e.from==='cad')e.clicked=true;
       if(key==='pinpoint'&&(FACES.includes(v.a)||FACES.includes(v.b))){const f=faces('pinpoint',v.a,v.b);e.a=f.a;e.b=f.b;}
       if(key!=='otos'){const q=unitQ(v.q);if(q&&finite(v.off)&&v.off>=0&&v.off<=180){e.q=q;e.off=+(+v.off).toFixed(1);}}
       // pod1 (an older save's "pod 1 is the Y pod") only named which pod was shown first: the X and Y pods' places were kept
@@ -171,7 +171,7 @@
         if(BOARD_SPEC[kind]?.faces){if(FACES.includes(v.a)||FACES.includes(v.b)){const f=faces(kind,v.a,v.b);p.a=f.a;p.b=f.b;}const q=unitQ(v.q);if(q&&finite(v.off)&&v.off>=0&&v.off<=180){p.q=q;p.off=+(+v.off).toFixed(1);}}
         // A board of its own is kept with nothing set: its record is what says the robot has it.
         if(Object.keys(p).length||OWN_ID.test(k))e[k]=p;}if(Object.keys(e).length)out.boards=e;}
-    const pods=raw.pods;if(pods&&typeof pods==='object'){const e={};for(const k of POD_KEYS){const v=pods[k]||{},z=v.z,p={};if(finite(z)&&z>=-12&&z<=48)p.z=round(z);if(v.rolls==='forward'||v.rolls==='sideways')p.rolls=v.rolls;if(Object.keys(p).length)e[k]=p;}if(Object.keys(e).length)out.pods=e;}
+    const pods=raw.pods;if(pods&&typeof pods==='object'){const e={};for(const k of POD_KEYS){const v=pods[k]||{},z=v.z,p={};if(finite(z)&&z>=-12&&z<=48)p.z=round(z);if(v.rolls==='forward'||v.rolls==='sideways')p.rolls=v.rolls;if(Array.isArray(v.at)&&(v.at.length===2||v.at.length===3)&&v.at.every(finite))p.at=v.at.map(round);if(Object.keys(p).length)e[k]=p;}if(Object.keys(e).length)out.pods=e;}
     return out;}
   // The OTOS's heading (SparkFun's offset h: where its X arrow points, degrees counterclockwise from the robot's front)
   // from where its Y arrow points, and back. Y forward: X points right, -90°.
@@ -224,7 +224,9 @@
     // The facing changed by hand on a board found tilted: the same tilt, with its sides named the new way.
     if(before&&cur.q&&patch.q===undefined&&(patch?.a||patch?.b)){const now=key==='imu'?{a:r.hubLogo,b:r.hubUsb}:{a:cur.a,b:cur.b};if(now.a!==before.a||now.b!==before.b){const q=refaced(cur.q,before.a,before.b,now.a,now.b);if(q)cur.q=q;}}
     if(key==='otos'){const odo=structuredClone(C.odometryOf(r));let touched=false;for(const k of ['x','y'])if(finite(cur[k])){odo.otos[k]=cur[k];delete cur[k];touched=true;}
-      if(patch?.b){odo.otos.heading=otosHeading(faces('otos','up',patch.b).b);touched=true;}if(touched)r.odometry=C.odometry(odo);}
+      if(patch?.b){odo.otos.heading=otosHeading(faces('otos','up',patch.b).b);touched=true;}if(touched)r.odometry=C.odometry(odo);
+      // What the CAD gave, to tell it from numbers typed or measured since (a turned CAD moves only the CAD's).
+      if(patch?.from==='cad'&&finite(patch.x)&&finite(patch.y))cur.at=[round(patch.x),round(patch.y),odo.otos.heading];}
     // Turned, or changed for another kind, without being moved: it stays over the same spot and still rests on what it
     // was screwed to (its bottom stays, so a hub stood on its edge rises instead of sinking into the frame), and its chip goes round it.
     if(key!=='otos'&&(patch?.a||patch?.b||patch?.kind)&&!['x','y','z'].some(k=>patch[k]!==undefined)&&finite(cur.x)&&finite(cur.y)){const was=of(robot,C)[key],now=of({...r,sensorPlace:board?{...all,boards:{...all.boards,[key]:cur}}:{...all,[key]:cur}},C)[key],o0=chipOffset(was),o1=chipOffset(now);

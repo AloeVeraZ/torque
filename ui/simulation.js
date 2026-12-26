@@ -174,7 +174,7 @@ public class MyAuto implements DeckAutonomous {
     const axes=['+x','-x','+y','-y','+z','-z'],front=axes.includes(raw.front)?raw.front:'+x',top=axes.includes(raw.top)?raw.top:'+z';
     // Named CAD parts (chassis, intake, shooter...) with their boxes, as the import classified them.
     const pick=(v,list)=>list.includes(v)?v:undefined,parts=Array.isArray(raw.parts)?raw.parts.slice(0,64).filter(p=>p&&Array.isArray(p.box)&&p.box.length===6&&p.box.every(finite))
-      .map(p=>JSON.parse(JSON.stringify({name:String(p.name||'').slice(0,80),role:pick(p.role,['chassis','intake','shooter','indexer'])||'other',pieces:pick(p.pieces,['pollen','nectar','both']),type:pick(p.type,['turret','fixed']),kind:pick(p.kind,['sweeper','siderollers','ramp']),key:typeof p.key==='string'?p.key.slice(0,400):undefined,chosen:p.chosen===true||undefined,box:p.box.slice()}))):[];
+      .map(p=>JSON.parse(JSON.stringify({name:String(p.name||'').slice(0,80),role:pick(p.role,['chassis','intake','shooter','indexer'])||'other',pieces:pick(p.pieces,['pollen','nectar','both']),type:pick(p.type,['turret','fixed']),asTurret:p.asTurret===true||undefined,kind:pick(p.kind,['sweeper','siderollers','ramp','kicker']),key:typeof p.key==='string'?p.key.slice(0,400):undefined,chosen:p.chosen===true||undefined,box:p.box.slice()}))):[];
     return {id:raw.id,name:String(raw.name||'Robot model').slice(0,120),units:['in','mm','cm','m'].includes(raw.units)?raw.units:'in',front,top:front[1]===top[1]?(front[1]==='z'?'+x':'+z'):top,source:raw.source==='step'?'step':'mesh',...(parts.length?{parts}:{}),...(raw.autoSize===true?{autoSize:true}:{}),...(raw.bodyChassis===true?{bodyChassis:true}:{}),...(typeof raw.drivetrain==='string'&&Object.hasOwn(C.drives,raw.drivetrain)?{drivetrain:raw.drivetrain}:{}),...(Array.isArray(raw.entered)?{entered:raw.entered.filter(k=>['mass','wheel','rpm'].includes(k))}:{})};
   }
   const browserStore=api.web&&!window.TorqueWorkspace;
@@ -2220,13 +2220,13 @@ public class MyAuto implements DeckAutonomous {
   // CAD, hub, Pinpoint and pods stay where they are.
   const manual=()=>{if(project.model)project.model.autoSize=false;const kit=MECH.PRESETS[project.robotPreset];if(kit?.adjustable)project.robot=C.robot({...project.robot,...kitFix(kit,project.robot)},project.controller);};
   num('#sim-length',v=>{project.robot.length=v;manual();});num('#sim-width',v=>{project.robot.width=v;manual();});num('#sim-mass',v=>{project.robot.massLb=v;entered('mass');});num('#sim-rpm',v=>{project.robot.driveRpm=v;entered('rpm');});
-  num('#sim-height',v=>{project.robot.heightIn=v;manual();});num('#sim-wheel',v=>{project.robot.wheelDiameterMm=v;wheelTypePanel.other=!MECH.KIT.exact(v);entered('wheel');});
+  num('#sim-height',v=>{project.robot.heightIn=v;manual();});num('#sim-wheel',v=>{project.robot.wheelDiameterMm=v;wheelTypePanel.other=MECH.KIT.exact(v)?null:project.setupId;entered('wheel');});
   // Mecanum wheels: the three sets the kit's CAD has, or Other for a typed diameter (the only time the diameter box shows).
   // On the kit a set brings its own size over the wheels, where it still has the last set's, and lifts or lowers the
   // typed heights of its hub and Pinpoint with the axles.
-  function wheelTypePanel(){const mecanum=project.robot.drivetrain==='mecanum',set=mecanum&&!wheelTypePanel.other?MECH.KIT.exact(project.robot.wheelDiameterMm):null,pick=$('#sim-wheel-type');
+  function wheelTypePanel(){const mecanum=project.robot.drivetrain==='mecanum',set=mecanum&&wheelTypePanel.other!==project.setupId?MECH.KIT.exact(project.robot.wheelDiameterMm):null,pick=$('#sim-wheel-type');
     $('#sim-wheel-type-box').hidden=!mecanum;if(document.activeElement!==pick)pick.value=set?String(set.mm):'other';$('#sim-wheel-box').hidden=mecanum&&!!set;}
-  $('#sim-wheel-type').onchange=e=>{const K=MECH.KIT,r=project.robot,to=K.wheels.find(w=>String(w.mm)===e.target.value);wheelTypePanel.other=!to;
+  $('#sim-wheel-type').onchange=e=>{const K=MECH.KIT,r=project.robot,to=K.wheels.find(w=>String(w.mm)===e.target.value);wheelTypePanel.other=to?null:project.setupId;
     if(to){const was=K.wheel(r.wheelDiameterMm),kit=!project.model&&r.appearance==='strafer',lift=(to.mm-was.mm)/2/25.4;r.wheelDiameterMm=to.mm;
       if(kit){for(const k of ['length','width'])if(Math.abs(r[k]-was[k])<.02)r[k]=to[k];
         if(r.sensorPlace&&lift)r.sensorPlace=Object.fromEntries(Object.entries(r.sensorPlace).map(([k,v])=>[k,C.finite(v?.z)?{...v,z:+(v.z+lift).toFixed(3)}:v]));}
@@ -2856,7 +2856,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   async function virtualPush(){const v=virtualConfig();if(!v||!setupConn||virtualUnsaved())return;const xml=RobotConfig.withHubImus(v.xml,setupRobot?.portals);const names=setupRead?.configurations||[],same=names.find(n=>n.toLowerCase()===v.name.toLowerCase()),to=same||v.name;
     if(!confirm(`Put “${to}”, this robot’s configuration from its Setup, on the robot?${same?' It replaces the robot’s configuration of that name.':''} It becomes the robot’s active configuration, and the Robot Controller app restarts.`))return;
     // Sent: Setup reads the robot again once the robot says this one is active (useHubConfig).
-    const from=project;if(!await setupAct(`Putting “${to}” on the robot. The robot restarts…`,async()=>{await api.robotLink('configure',{host:setupConn.host,name:to,xml,replace:!!same});if(project===from){project.planUnsent=to;save();}}))return;
+    const from=project.setupId;if(!await setupAct(`Putting “${to}” on the robot. The robot restarts…`,async()=>{await api.robotLink('configure',{host:setupConn.host,name:to,xml,replace:!!same});if(project.setupId===from){project.planUnsent=to;save();}}))return;
     if(setupRead?.active?.name===to)return setupNote(`“${to}” is on the robot now, as its active configuration.`);await setupSwitch(to);}
   // Hubs with no Control Hub: this robot's own hubs, from its wiring (+ and − add or take one away), each said to be simulated.
   function virtualHubsHtml(st){const W=window.DeckWiring,H=window.DeckHardware,w=st.wiring,esc=W.esc,locked=setupLocked(),room=kind=>H.MAX_CHAINED-(H.hubIds(w).length-1)+H.hubsOfKind(w.hubs,kind).length;
@@ -3151,7 +3151,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     catch(e){return done(e.message);}finally{autoBusy=false;}}
   // It stays where it was pressed (Setup → Configure, or Calibrate), with what happened said there.
   window.DeckAutoConfigure=()=>autoConfigure();
-  function setupTestHtml(){const HS=window.DeckHubSetup,D=window.DeckHardware,w=D.wiringOf(project.robot),kinds=HS.needsTest(w),word=k=>D.HUBS[k].name;if(!kinds.length)return '';
+  function setupTestHtml(){const HS=window.DeckHubSetup,D=window.DeckHardware,w=D.wiringOf(project.robot),kinds=HS.needsTest(w),word=k=>D.HUBS[k].name;
+    // A hub under test taken off the robot ends the test.
+    if(hubTest?.steps?.some(x=>!w.hubs?.[x.hub])){hubTest=null;void liveDebug?.stop().catch(()=>{});}
+    if(!kinds.length)return '';
     const many=kinds.map(k=>`${D.hubsOfKind(w.hubs,k).length} ${word(k)}s`).join(' and ');
     if(!hubTest)return `<p class="hint">You have ${many}, and Torque can’t tell them apart. To find out which is which, move one thing on each.</p><div class="button-row"><button type="button" class="primary" data-hub-test="begin">Test them</button></div>`;
     if(hubTest.stage==='confirm')return `<p>Motors and servos will move. Put the robot on a stand so its wheels are off the ground, and keep clear of it.</p><p class="hint">This puts a small test program, Torque Debug, on the robot as team code. It does not touch the hub’s firmware, and you can delete it in OnBot Java.</p><div class="button-row"><button type="button" class="primary" data-hub-test="go">Start the test</button><button type="button" class="secondary" data-hub-test="cancel">Cancel</button></div>`;
@@ -3360,11 +3363,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function setupRender(){if(!setupRoot||setupRoot.hidden)return;hubDefaults();flowMarks();const W=window.DeckWiring,HS=window.DeckHubSetup,st=W.state(project),ftc=project.controller==='ftc',busy=setupLooksBusy(),stuck=setupConn?.host==='usb'&&!setupHeld?.shown()&&hubScanStuck();setupHeld?.draw();
     $('#rs-scan-stuck').hidden=!stuck;$('#rs-scan-stuck').textContent=stuck||'';$('#rs-read').disabled=!ftc||busy;$('#rs-scan').disabled=!ftc||busy||!setupRobot;window.DeckMotion?.busy($('#rs-scan'),ftc&&!!setupScanning&&!setupScanning.silent);window.DeckMotion?.busy($('#rs-read'),ftc&&busy&&!setupScanning);$('#rs-read').title=busy?'Wait for the current robot operation to finish.':'';$('#rs-scan').title=setupRobot?$('#rs-read').title:'Connect to the robot first.';$('#rs-robot-card').hidden=!ftc;$('#rs-configs-card').hidden=!ftc;setupConfigs();
     setupEditor();setupFollowActive();configEditor.render();
+    // Shown with a robot connected only: without one, the plan is all there is.
+    {const box=$('#rs-unsent'),has=!!setupRead?.files?.[setupRead.active?.name||setupRead.configurations?.[0]];box.hidden=!ftc||!project.planUnsent||!setupRobot;const say=`Setup has names and ports that are not on this robot yet. To send them, press Put on the robot beside the configuration marked From Setup.${has?' To replace them with what is on the robot, press Use the robot’s configuration.':''}`;
+      if(box.textContent!==say)box.textContent=say;$('#rs-unsent-use').hidden=box.hidden||!has;$('#rs-unsent-use').disabled=busy;}
     if(!ftc){calHtml($('#rs-hubs'),'<p class="hint">This setup is for a robot without a Control Hub, so there are no hubs or ports to set here.</p>');calHtml($('#rs-problems'),'');$('#rs-test').hidden=true;if(['setup','configure'].includes(flowStep))void mmSetup?.refresh();return;}
     {const virt=sampleOn();if(virt){calHtml($('#rs-hubs'),virtualHubsHtml(st));calHtml($('#rs-problems'),window.DeckWiring.problemLines(st.problems.filter(x=>!x.keys.length)));$('#rs-test').hidden=true;return;}}
-    // Shown with a robot connected only: without one, the plan is all there is.
-    {const box=$('#rs-unsent'),has=!!setupRead?.files?.[setupRead.active?.name||setupRead.configurations?.[0]];box.hidden=!project.planUnsent||!setupRobot;const say=`Setup has names and ports that are not on this robot yet. To send them, press Put on the robot beside the configuration marked From Setup.${has?' To replace them with what is on the robot, press Use the robot’s configuration.':''}`;
-      if(box.textContent!==say)box.textContent=say;$('#rs-unsent-use').hidden=box.hidden||!has;$('#rs-unsent-use').disabled=busy;}
     const usb=hubUsb(),plan=setupRobot?configEditor.plan():null,cable=setupRobot?.portals||[];calHtml($('#rs-hubs'),W.scanHtml(st,usb?project.calibration?.hub?.scan||null:null,{busy,rows:usb?.devices||null,seen:setupRobot?.scanned?id=>HS.hubSeen(id==='control'?173:st.wiring.hubs[id].address,setupRobot):()=>null,
       conn:setupConn&&setupRobot?{how:setupConn.host==='usb'?'USB-C':'Wi-Fi',serial:setupRead?.serial}:null,checking:!!setupRobot?.checking,onUsb:id=>cable.some(p=>p.serial!=='(embedded)'&&[...p.modules,...(p.servoHubs||[])].some(m=>m.address===st.wiring.hubs[id]?.address)),locked:setupLocked(),configured:(project.calibration?.hub?.config?.devices||[]).filter(d=>!d.module),auto:plan?.writes?{text:window.DeckConfigEditor.offerText(plan),off:autoBusy||busy}:null,told:autoTold,
       wheels:hardwareHere()&&setupConn&&configReadout().filter(d=>d.kind==='motor').length>=4?{off:autoBusy||busy||!!calLease}:null}));
@@ -3372,16 +3375,18 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const test=setupRobot?setupTestHtml():'';$('#rs-test').hidden=!test;calHtml($('#rs-test-body'),test);}
   async function hubTestAct(act){const HS=window.DeckHubSetup,set=next=>{hubTest=next;setupRender();};
     if(act==='begin')return window.deckRun?.()?setupFail(RUN_FIRST):set({stage:'confirm'});
-    if(act==='cancel'){if(hubTest?.stage!=='confirm')await liveDebug?.stop().catch(()=>{});return set(null);}
-    if(act==='go'){if(!liveDebug)return;set({stage:'starting',text:'Putting the test on the robot and building it…'});await detectLink();
-      if(!await liveDebug.install()){if(hubTest)setupFail('The robot could not build the test program. Check OnBot Java for errors in its code.');return set(null);}
-      if(!hubTest)return;set({stage:'starting',text:'Starting the test on the robot…'});await liveDebug.start();
-      try{await new Promise((ok,fail)=>{const end=Date.now()+15000,t=setInterval(()=>{if(liveDebug.latest().frame&&liveDebug.running()){clearInterval(t);ok();}else if(!hubTest||Date.now()>end){clearInterval(t);fail(Error('The robot did not start the test.'));}},200);});}catch(e){if(hubTest)setupFail(e.message);await liveDebug.stop().catch(()=>{});return set(null);}
-      return set({stage:'steps',steps:HS.testSteps(project.calibration.hub?.readout||[],project.robot.wiring),at:0});}
+    if(act==='cancel'){const halt=hubTest&&hubTest.stage!=='confirm'?liveDebug?.stop().catch(()=>{}):null;set(null);return void await halt;}
+    // run marks one attempt: after Cancel nothing of it goes on, and what it had already started is stopped.
+    if(act==='go'){if(!liveDebug)return;const run={},stale=()=>hubTest?.run!==run,halt=()=>liveDebug.stop().catch(()=>{});set({stage:'starting',run,text:'Putting the test on the robot and building it…'});await detectLink();if(stale())return;
+      const built=await liveDebug.install();if(stale())return;if(!built){setupFail('The robot could not build the test program. Check OnBot Java for errors in its code.');return set(null);}
+      set({stage:'starting',run,text:'Starting the test on the robot…'});await liveDebug.start();if(stale())return void await halt();
+      try{await new Promise((ok,fail)=>{const end=Date.now()+15000,t=setInterval(()=>{if(stale()||liveDebug.latest().frame&&liveDebug.running()){clearInterval(t);ok();}else if(Date.now()>end){clearInterval(t);fail(Error('The robot did not start the test.'));}},200);});}catch(e){if(!stale())setupFail(e.message);await halt();return stale()?undefined:set(null);}
+      if(stale())return void await halt();
+      return set({stage:'steps',run,steps:HS.testSteps(project.calibration.hub?.readout||[],project.robot.wiring),at:0});}
     if(act==='next')return set({...hubTest,at:hubTest.at+1,ran:false,note:''});
-    if(act==='run'){const d=hubTest.steps[hubTest.at]?.device;if(!d||hubTest.running)return;set({...hubTest,running:true,note:'Moving…'});
-      const r=await liveDebug.pulse(d.command,d.name,d.command==='S'?.6:.25,1);if(d.command==='S')void liveDebug.send(`S\t${d.name}\t0.5`);
-      if(hubTest)set({...hubTest,running:false,ran:true,note:r.error||(r.changes.length?`The robot read a change: ${r.changes[0].text}.`:'Watch the robot. If it did not move, check the wire, then move it again.')});}}
+    if(act==='run'){const {at,run}=hubTest,d=hubTest.steps[at]?.device;if(!d||hubTest.running)return;set({...hubTest,running:true,note:'Moving…'});
+      const r=await liveDebug.pulse(d.command,d.name,d.command==='S'?.6:.25,1);if(hubTest?.run!==run)return;if(d.command==='S')void liveDebug.send(`S\t${d.name}\t0.5`);
+      set(hubTest.at===at?{...hubTest,running:false,ran:true,note:r.error||(r.changes.length?`The robot read a change: ${r.changes[0].text}.`:'Watch the robot. If it did not move, check the wire, then move it again.')}:{...hubTest,running:false});}}
   if(setupRoot){const after=fn=>(...a)=>{fn(...a);setupRender();};
     for(const b of setupRoot.querySelectorAll('[data-controller]'))b.addEventListener('click',()=>setupRender());
     window.DeckWiring.bind($('#rs-step-configure'),{project:()=>project,apply:after(applyWiring)});
@@ -3471,7 +3476,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     project.kinematics=window.DeckKinematics.sanitize({...(project.kinematics.joints.length?project.kinematics:joints()),model:stored.id});
     save();robotPanel();mechanismsPanel();return stored.id;
   }
-  async function testRobot(){const T=window.DeckTestRobot;return storeGenerated(await api.simFile('test-robot'),T.MODEL,()=>T.kinematics());}
+  async function testRobot(){const T=window.DeckTestRobot;return storeGenerated(await api.simFile('test-robot'),T.MODEL,()=>T.kinematics(),
+    ()=>!project.model&&project.robot.appearance==='custom'&&testRobotParts()||project.model?.name===T.NAME);}
   // A preset robot's CAD: kept only while the setup still has that preset (chosen, or customized from it).
   async function presetRobot(id){const P=PR();return storeGenerated(await api.simFile('preset-robot',{id}),P.model(id),()=>P.kinematics(id),()=>project.robotPreset===id&&!project.model||P.ofModel(project.model)===id);}
   const presetLoading=new Map(),kitLoading=new Map();
@@ -3555,6 +3561,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(!presetLoading.has(preset))presetLoading.set(preset,presetRobot(preset).catch(e=>status('#start-status',`Could not build the ${MECH.PRESETS[preset].name}: ${e.message}`)).finally(()=>{presetLoading.delete(preset);placeModel.retried=placeModel.missing;placeModel.missing=null;}));
       await presetLoading.get(preset);}
     const seq=placeModel.seq=(placeModel.seq||0)+1;
+    // A kit that failed to load is tried again, not dropped until a reload.
+    if(placeModel.failed&&Date.now()-placeModel.failed.at>10000){builtins.add(placeModel.failed.id);placeModel.failed=null;appearanceOptions();}
     const imported=oldStarter()?null:project.model,builtin=!imported&&builtins.has(project.robot.appearance)&&!kitless()?project.robot.appearance:null,identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
     const motion=project.controller==='motionmodule'&&(builtin==='strafer'||imported&&(imported.name===window.DeckTestRobot?.NAME||!!PR()?.ofModel(imported)));
     if(!identity||!native){model=null;modelUi();draw();view3d?.setModel(null);return;}
@@ -3585,7 +3593,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
         if(current.renderGeometry!==geometry){current.renderGeometry=geometry;current.lite=undefined;}
         current.holder=M().place(geometry,meta,chassis,controller);current.picture=M().silhouette(current.holder,current.look===look?current.picture:null);current.look=look;current.placeKey=key;}
     }catch(e){if(seq!==placeModel.seq)return;model=null;placeModel.lost=e.message;status('#start-status',e.message);
-      if(api.web&&builtin)builtins.delete(builtin);}
+      if(api.web&&builtin){builtins.delete(builtin);placeModel.failed={id:builtin,at:Date.now()};}}
     modelUi();draw();view3d?.setModel(fieldRig());
     // A setup whose CAD has not been traced yet (saved before this could, or a mechanism was removed): what powers what is
     // worked out once, by itself. Built-in test and preset robots come with theirs set.
@@ -3659,7 +3667,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const ROLES=[['chassis','Drivetrain / chassis'],['intake','Intake'],['kicker','Kicker'],['shooter:pollen','Pollen shooter'],['shooter:nectar','Nectar shooter'],['shooter:both','Pollen + nectar shooter'],['turret','Turret'],['indexer','Indexer'],['other','Not a mechanism']];
   let partSel=null,importProgress=null;
   const partsOf=()=>{if(!model?.geometry||model.geometry.isObject3D||!M())return null;if(model.tree===undefined)model.tree=M().partTree(model.geometry);return model.tree;};
-  const choiceOf=p=>!p?null:p.role==='intake'&&p.kind==='kicker'?'kicker':p.role==='shooter'?(p.type==='turret'&&!p.pieces?'turret':'shooter:'+(p.pieces||'pollen')):p.role;
+  const choiceOf=p=>!p?null:p.role==='intake'&&p.kind==='kicker'?'kicker':p.role==='shooter'?(p.asTurret||p.type==='turret'&&!p.pieces?'turret':'shooter:'+(p.pieces||'pollen')):p.role;
   const bare=name=>String(name).replace(/\s*<\d+>$/,'');
   const roleLabel=key=>{const p=project.model?.parts?.find(x=>x.key===key);return p&&(p.role!=='other'||p.chosen)?ROLES.find(r=>r[0]===choiceOf(p))?.[1]||'':'';};
   function partsPanel(){
@@ -3681,7 +3689,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const tree=partsOf(),boxOf=M().meshesBox(model.geometry,tree.under(n));if(!boxOf)return;
     const named=MECH.partRole(n.name,n.children.map(c=>c.name)),[role,pieces]=choice.split(':');
     const part={name:bare(n.name),key:n.key,chosen:true,box:boxOf,
-      ...(role==='turret'?{role:'shooter',type:'turret',pieces:named.pieces||'pollen'}:role==='shooter'?{role:'shooter',pieces,type:/turret/i.test(n.name)?'turret':'fixed'}:role==='kicker'?{role:'intake',kind:'kicker'}:role==='intake'?{role:'intake',kind:named.kind&&named.kind!=='kicker'?named.kind:'sweeper'}:{role})};
+      ...(role==='turret'?{role:'shooter',type:'turret',pieces:named.pieces||'pollen',asTurret:true}:role==='shooter'?{role:'shooter',pieces,type:/turret/i.test(n.name)?'turret':'fixed'}:role==='kicker'?{role:'intake',kind:'kicker'}:role==='intake'?{role:'intake',kind:named.kind&&named.kind!=='kicker'?named.kind:'sweeper'}:{role})};
     project.model.parts=[...(project.model.parts||[]).filter(p=>p.key!==n.key),part];
     if(role==='chassis')project.model.autoSize=false;
     const cad=setUpFromCad({replace:true});save();robotPanel();mechanismsPanel();void placeModel();
@@ -3730,19 +3738,21 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const importDropped=(robot,name,how='not')=>importStatus(`Another robot was opened, so ${name} was ${how} imported. Open “${robot}” and import it again.`);
   async function importModel(get,{front='+x',top='+z',stay=false}={}){
     const began=Date.now();let ticking=null;
+    // A CAD chosen while another is still read takes its place: the older one then says and changes nothing.
+    const run=importModel.run=(importModel.run||0)+1,stale=()=>run!==importModel.run;
     // A big file takes minutes. The CAD is for the robot that was open when it was chosen, never for one opened meanwhile.
     const id=project.setupId,robot=project.setupName,moved=()=>project.setupId!==id,dropped=(name,how)=>importDropped(robot,name,how);
-    importProgress=null;const reading=()=>{const t=Math.round((Date.now()-began)/1000),p=importProgress;importStatus(`${moved()?`Reading the CAD of “${robot}”. Open “${robot}” again before this ends, or its CAD is not imported.`:'Reading your robot…'} ${p?.stage==='read'?`${p.done} of ${p.total} pieces · `:p?.stage==='split'?'splitting the assembly · ':''}${t} s`,true);};
-    try{await three();ticking=setInterval(reading,1000);reading();const result=await get();clearInterval(ticking);if(!result){importStatus('');return;}
-      const file=result.name||'its CAD';if(moved())return dropped(file);
+    importProgress=null;const reading=()=>{if(stale())return;const t=Math.round((Date.now()-began)/1000),p=importProgress;importStatus(`${moved()?`Reading the CAD of “${robot}”. Open “${robot}” again before this ends, or its CAD is not imported.`:'Reading your robot…'} ${p?.stage==='read'?`${p.done} of ${p.total} pieces · `:p?.stage==='split'?'splitting the assembly · ':''}${t} s`,true);};
+    try{await three();ticking=setInterval(reading,1000);reading();const result=await get();clearInterval(ticking);if(stale())return;if(!result){importStatus('');return;}
+      const file=result.name||'its CAD';if(moved())return dropped(file);if(stale())return;
       if(result.kind==='kit'){
         builtins.add(result.id);appearanceOptions();modelCache.delete(result.id);
-        model=null;useKit(result.id);await placeModel();if(moved())return importStatus('');reload();
+        model=null;useKit(result.id);await placeModel();if(moved())return importStatus('');if(stale())return;reload();
         importStatus(model?.builtin===result.id?'Loaded the original Starter Mecanum CAD.':placeModel.lost,false,true);
         return;
       }
       if(result.kind==='step')importStatus(`Merging ${result.parts} parts into one body…`,true);
-      const body=await M().bodyFromImport(result),glb=await M().toGlb(body.geometry),stored=await api.simFile('model-save',{name:result.name||'robot.glb',bytes:glb});if(moved())return dropped(file);
+      const body=await M().bodyFromImport(result),glb=await M().toGlb(body.geometry),stored=await api.simFile('model-save',{name:result.name||'robot.glb',bytes:glb});if(moved())return dropped(file);if(stale())return;
       // Each named assembly (chassis, intake, shooter...) is kept as a part with its box, classified by its name.
       const parts=(body.groups||[]).map(g=>({name:g.name,...(g.key?{key:g.key}:{}),...MECH.partRole(g.name,g.inner),box:g.box}));
       project.model=M().meta({id:stored.id,name:result.name||stored.name,units:body.units,front:front||'+x',top:top||'+z',source:body.source,parts,bodyChassis:true});project.robot.appearance='custom';$('#sim-appearance').value='custom';model={id:stored.id,geometry:body.geometry};
@@ -3752,12 +3762,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       // The drivetrain from part names ("104mm Mecanum Wheel", "Swerve module"...).
       const named=MECH.drivetrainFromNames(result.names||[]),drive=cadOffered(named);if(named)project.model.drivetrain=drive||named;if(drive){if(drive!==project.robot.drivetrain)switchDrive(drive);cad?.found.unshift(`Drivetrain: ${C.drives[drive].name}`);}
       save();robotPanel();mechanismsPanel();presetPanel();
-      if(!stay)showSetupStep('robot');await placeModel();if(moved())return dropped(file,'only partly');const sized=sizeFromModel();reload();
+      if(!stay)showSetupStep('robot');await placeModel();if(moved())return dropped(file,'only partly');if(stale())return;const sized=sizeFromModel();reload();
       // What powers each mechanism comes from the CAD too, so the count of motors and servos is the robot's and not a guess
       // (a robot file's joints are already confirmed).
-      if(project.controller==='ftc'&&cad?.found.length&&!body.kinematics){importStatus(chassisOnly()?'Finding chassis parts…':'Finding what powers each mechanism…',true);try{await configureFromCad();}catch(e){mechFail(`Torque could not read what powers each mechanism from your CAD: ${e.message}`);}if(moved())return dropped(file,'only partly');}
+      if(project.controller==='ftc'&&cad?.found.length&&!body.kinematics){importStatus(chassisOnly()?'Finding chassis parts…':'Finding what powers each mechanism…',true);try{await configureFromCad();}catch(e){mechFail(`Torque could not read what powers each mechanism from your CAD: ${e.message}`);}if(moved())return dropped(file,'only partly');if(stale())return;}
       importStatus(`Imported ${body.parts} part${body.parts===1?'':'s'} in ${Math.round((Date.now()-began)/1000)} s${result.cached?' (from the last import of this file)':''}.${sized?` Size from the CAD: ${sized}.`:''}${cad?.found.length?` From the assembly names: ${cad.found.join('; ')}.`:body.kinematics||project.controller==='motionmodule'?'':chassisOnly()?' To size the robot from your CAD, name its chassis assembly Chassis.':' To set the robot up from your CAD, name its assemblies Chassis, Intake, Shooter (or Turret, Pollen shooter, Nectar shooter) and Indexer.'} Use the cube to check which side is the front and which is the top.${body.kinematics&&project.controller==='ftc'&&chassisOnly()?' Its joints were left out: Torque sets up the chassis only for now.':body.kinematics&&project.controller==='ftc'?` Its ${body.kinematics.joints.filter(j=>j.type!=='fixed').length} joints come from the ${body.format?body.format+' file':'file'} (Setup → Mechanisms → Moving parts).`:''}${body.missing?.length?` Not drawn: ${body.missing.slice(0,4).join('; ')}${body.missing.length>4?'…':''}.`:''}${body.notes?.length?` Not read from the file: ${body.notes.slice(0,2).join(' ')}${body.notes.length>2?` (and ${body.notes.length-2} more)`:''}`:''}`,false,true);
-    }catch(e){importStatus(`Could not import the robot: ${e.message}`);}finally{clearInterval(ticking);$('#sim-model-drop').classList.remove('busy');}
+    }catch(e){if(!stale())importStatus(`Could not import the robot: ${e.message}`);}finally{clearInterval(ticking);if(!stale())$('#sim-model-drop').classList.remove('busy');}
   }
   // The robot is simulated as its CAD is posed, so nothing is read until the user confirms it is the starting configuration.
   const confirmStart=name=>new Promise(resolve=>{const d=$('#sim-start-confirm');$('#sim-start-confirm-file').textContent=name;d.returnValue='';
@@ -3780,9 +3790,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   for(const type of ['dragenter','dragover'])drop.addEventListener(type,e=>{e.preventDefault();drop.classList.add('over');});
   drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
   drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');const file=e.dataTransfer?.files?.[0];if(!file||!native)return;const filePath=api.web?api.simDropPath(file,e.dataTransfer.files):api.simDropPath?.(file);if(!filePath)return importStatus('That file could not be opened.');void importConfirmed(filePath);});
-  const reorient=side=>{if(!selectedSide||!model)return;const builtin=model.builtin,current=project.model||project.orientations?.[builtin]||{front:'+x',top:'+z'},next=M().assignSide(current,selectedSide,side);const followed=project.model?followOrientation(current,next):false;if(project.model)Object.assign(project.model,next);else project.orientations[builtin]=next;save();selectedSide=null;for(const b of $$('[data-assign-side]'))b.disabled=true;
+  const reorient=side=>{if(!selectedSide||!model)return;const builtin=model.builtin,current=project.model||project.orientations?.[builtin]||{front:'+x',top:'+z'},next=M().assignSide(current,selectedSide,side);const followed=project.model?followOrientation(current,next):false,places=project.model?turnPlaces(M().turnBetween(current,next)):'';if(project.model)Object.assign(project.model,next);else project.orientations[builtin]=next;save();selectedSide=null;for(const b of $$('[data-assign-side]'))b.disabled=true;
     if(project.model){robotPanel();mechanismsPanel();reload();}if(followed)status('#mech-model-help','');
-    const said=followed?'Orientation saved. The intakes and shooters from your CAD moved with it. If one looks wrong, press “Configure from CAD” in Mechanisms.':'Orientation saved. The floor marks the bottom.';
+    const said=(followed?'Orientation saved. The intakes and shooters from your CAD moved with it. If one looks wrong, press “Configure from CAD” in Mechanisms.':'Orientation saved. The floor marks the bottom.')+(places?' '+places:'');
     void placeModel().then(()=>{const sized=sizeFromModel();if(sized)status('#sim-model-help',said+' Size from the CAD: '+sized+'.');});status('#sim-model-help',said);void placeModel().then(()=>modelPreview?.look(null));};
   // A new front or top for the CAD carries its intakes, shooters and chassis size with it, so the hitboxes stay on
   // the parts they came from. Returns whether the mechanisms changed.
@@ -3792,8 +3802,46 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(turn%2===1)Object.assign(project.robot,{length:project.robot.width,width:project.robot.length});else if(turn===null&&after?.robot)Object.assign(project.robot,after.robot);
     if(!project.mechanisms?.enabled)return false;const was=JSON.stringify(project.mechanisms);project.mechanisms=MECH.reoriented(project.mechanisms,{turn,before,after});return JSON.stringify(project.mechanisms)!==was;
   }
+  // The places found or clicked on the CAD, after it turned (turn: DeckRobotModel.turnBetween) or changed its top or units
+  // (null). Sensors and boards turn with it. A wheel or pod is kept by which side it is on and which way it rolls, so
+  // those are found again. A typed place and the hub's facing are never touched. Returns what to say, or ''.
+  function turnPlaces(turn){
+    if(turn===0)return '';
+    const P=SP(),was=P.of(project.robot,C),odo=C.odometryOf(project.robot),def=C.odometryOf({}),h=v=>+v.toFixed(2),side=['forward','left','backward','right'];
+    const spin=([x,y])=>{for(let i=0;i<turn;i++)[x,y]=[-y,x];return [x,y];},faced=d=>side.includes(d)?side[(side.indexOf(d)+turn)%4]:d;
+    let robot=project.robot,moved=false,again=false,check=false;
+    for(const key of ['imu','pinpoint','otos',...P.boardIds(robot)]){const p=was[key];if(p.from!=='cad')continue;
+      // The OTOS's numbers can also be typed or measured in Calibrate: only ones still as the CAD gave them are touched.
+      const at=key==='otos'?robot.sensorPlace?.otos?.at:null;
+      if(key==='otos'&&!(at&&Math.abs(odo.otos.x-at[0])<.006&&Math.abs(odo.otos.y-at[1])<.006)){check=check||!at;continue;}
+      // The IMU keeps saying 'cad', so its card never looks by itself and takes the hub's facing from the CAD.
+      if(turn===null){again=true;robot=P.place(robot,key,{x:null,y:null,z:null,part:null,...(key==='imu'?{}:{from:null})},C);
+        if(key==='otos')robot={...robot,odometry:{...robot.odometry,otos:{...odo.otos,x:def.otos.x,y:def.otos.y}}};continue;}
+      if(!p.placed)continue;moved=true;
+      // The hub's facing (the IMU's a and b) is measured by tuning; only a facing kept with the part turns.
+      const own=key==='pinpoint'||P.isBoard(key)&&!!P.BOARD_SPEC[p.kind]?.faces,a=own?faced(p.a):p.a,b=own?faced(p.b):p.b,c=Math.cos(turn*Math.PI/4),n=Math.sin(turn*Math.PI/4),q=own&&p.q?{w:c*p.q.w-n*p.q.z,x:c*p.q.x-n*p.q.y,y:c*p.q.y+n*p.q.x,z:c*p.q.z+n*p.q.w}:null;
+      const off=key==='otos'?[0,0]:P.chipOffset(p),to=key==='otos'?[0,0]:P.chipOffset({...p,a,b,...(q?{q}:{})}),[x,y]=spin([p.x-off[0],p.y-off[1]]);
+      robot=P.place(robot,key,{x:h(x+to[0]),y:h(y+to[1]),...(own?{a,b}:{}),...(q?{q,off:p.off}:{})},C);
+      if(key==='otos'){const was=odo.otos.heading,cads=Math.abs(was-at[2])<.006,heading=cads?((was+90*turn+540)%360)-180:was;
+        robot={...robot,odometry:{...robot.odometry,otos:{...robot.odometry.otos,heading}},sensorPlace:{...robot.sensorPlace,otos:{...robot.sensorPlace.otos,at:[h(x),h(y),cads?heading:at[2]]}}};}}
+    const wheels={...robot.wheelPos};for(const [k,v] of Object.entries(wheels))if(v.from==='cad'){delete wheels[k];again=true;}
+    robot={...robot,wheelPos:wheels};
+    for(const [key,v] of Object.entries(P.sanitize(robot.sensorPlace).pods||{})){const o=C.odometryOf(robot);
+      const now=key==='x'?[o.pinpoint.xForward,o.pinpoint.xOffset]:key==='y'?[o.pinpoint.yOffset,o.pinpoint.yLeft]:[o.pods[key].x,o.pods[key].y];
+      // Saved before Torque kept where the CAD had it: it may have been typed since, so it stays.
+      if(!v.at){check=check||!!v.rolls;continue;}
+      // A turn never changes a height; a new top or units clear the CAD's, not a typed one.
+      const cadHeight=turn===null&&Math.abs(v.z-v.at[2])<.006;
+      if(Math.abs(now[0]-v.at[0])>.006||Math.abs(now[1]-v.at[1])>.006)continue;
+      if(key==='x')Object.assign(o.pinpoint,{xForward:null,xOffset:def.pinpoint.xOffset});else if(key==='y')Object.assign(o.pinpoint,{yOffset:def.pinpoint.yOffset,yLeft:null});else o.pods[key]={...o.pods[key],x:def.pods[key].x,y:def.pods[key].y};
+      robot=P.placePod({...robot,odometry:o},key,{rolls:null,at:null,...(cadHeight?{z:null}:{})});again=true;}
+    project.robot=C.robot(robot,project.controller);podAs={};itemSaid={};wheelsSaid='';
+    return [moved?'The sensors and boards found in your CAD turned with it. Check which way each one faces in Setup → Mechanisms.':'',
+      again?'Some places found in your CAD were cleared. Open each one under Chassis in Setup → Mechanisms, then find or click it again.':'',
+      check?'Check where the odometry sensors are in Setup → Mechanisms.':''].filter(Boolean).join(' ');
+  }
   for(const b of $$('[data-assign-side]'))b.onclick=()=>reorient(b.dataset.assignSide);
-  $('#sim-model-units').onchange=e=>{if(!project.model)return;project.model.units=e.target.value;save();void placeModel();};
+  $('#sim-model-units').onchange=e=>{if(!project.model)return;project.model.units=e.target.value;const places=turnPlaces(null);save();if(places){robotPanel();mechanismsPanel();reload();status('#sim-model-help',places);}void placeModel();};
   // Remove model asks first: one slip of the finger took a robot's CAD (and its fitted orientation) off the setup.
   // Escape or No keeps it; only Yes removes it.
   $('#sim-model-remove').onclick=()=>{const d=$('#sim-remove-confirm');if(!project.model||!d?.showModal){return;}$('#sim-remove-confirm-file').textContent=project.model.name||'';d.returnValue='no';d.showModal();$('#sim-remove-no').focus();};
@@ -4052,7 +4100,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     }
     // The copy gets its own field ids, so it never updates the original's kept export file.
     const data=JSON.parse(JSON.stringify(source.data));delete data.tuningId;delete data.hubs;for(const l of data.layouts||[]){const old=l.id;l.id=newId();if(data.active===old)data.active=l.id;}if(data.export)data.export.keep=false;
-    const entry={id:newId(),name,data};data.setupId=entry.id;data.setupName=name;project.setups.splice(project.setups.indexOf(source)+1,0,entry);
+    const entry={id:newId(),name,data};data.setupId=entry.id;data.setupName=name;project.setups.splice(project.setups.findIndex(x=>x.id===source.id)+1,0,entry);
     // A demo's copy is made a robot of your own before its CAD loads, so a reload in the meantime never leaves it locked as the kit.
     const opening=switchSetup(entry.id);if(builtin(id)&&project.setupId===entry.id){customRobot();setupSteps();}await opening;if(project.setupId!==entry.id)return;status('#start-status',`Cloned “${source.name}”. You are editing the copy; the original is unchanged.`);if(rename)renameSetup();return entry.id;
   }
@@ -4097,7 +4145,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function exportClass(){return L().className||project.export.className;}
   function uniquePathName(base,except=null){const names=new Set(project.layouts.filter(l=>l.id!==except).map(l=>l.name));base=String(base).trim().slice(0,40)||'Route';let n=base;for(let i=2;names.has(n);i++)n=`${base.slice(0,36)} ${i}`;return n;}
   function pathClassName(name,except=null){const words=String(name).replace(/[^A-Za-z0-9 ]/g,' ').split(/\s+/).filter(Boolean),base=(words.map(w=>w[0].toUpperCase()+w.slice(1)).join('')||'Route').replace(/^(\d)/,'Route$1').slice(0,50);
-    const used=new Set(project.layouts.filter(l=>l.id!==except).map(l=>l.className||project.export.className)),ok=c=>{try{exporter.validName(c,project.export.packageName);return true;}catch{return false;}};let c=ok(base)?base:base+'Route';for(let i=2;used.has(c)||!ok(c);i++)c=(ok(base)?base:base+'Route')+i;return c.slice(0,60);}
+    const used=new Set(project.layouts.filter(l=>l.id!==except).map(l=>l.className||project.export.className)),ok=c=>{try{exporter.validName(c,'');return true;}catch{return false;}};let c=ok(base)?base:base+'Route';for(let i=2;used.has(c)||!ok(c);i++)c=(ok(base)?base:base+'Route')+i;return c.slice(0,60);}
   const pathFacts=l=>{const pins=Array.isArray(l.pins)?l.pins.length:0;return `${GAMES[l.field]||'Field'}${l.field==='biobuzz'?` · ${l.alliance==='blue'?'blue':'red'}`:''} · ${pins?`${pins} pin${pins===1?'':'s'}${l.route?' · planned':''}`:'no route yet'}`;};
   function pathPanel(){const b=$('#sim-active-path');if(!b)return;b.querySelector('strong').textContent=L().name||'Path';b.querySelector('button').title=`${pathFacts(L())}${pathLocked()?' · the demo’s own route':''}\n\nClick to change route.`;if($('#sim-path-list')?.hidden===false)pathList();}
   function pathList(){const list=$('#sim-path-list'),cur=L(),full=project.layouts.length>=MAX_PATHS;
@@ -4333,7 +4381,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Every board the CAD's names say (joints.sensorsFromCad), its box in robot inches: found once for each CAD, once the
   // model is placed on the preview (before that its points are still the CAD file's own, not the robot's).
   let boardsFound=null;
-  function cadBoards(){const id=project.model?.id;if(!model?.holder||!id||!joints.placed())return [];if(boardsFound?.id===id)return boardsFound.list;let list=[];try{list=joints.sensorsFromCad();}catch{}boardsFound={id,list};return list;}
+  function cadBoards(){if(!model?.holder||!project.model?.id||!joints.placed())return [];
+    // Keyed on the frame the boxes are read in: a turned CAD keeps its id.
+    const id=project.model.id+JSON.stringify([joints.toRobot([0,0,0]),joints.toRobot([1,2,3])]);if(boardsFound?.id===id)return boardsFound.list;let list=[];try{list=joints.sensorsFromCad();}catch{}boardsFound={id,list};return list;}
   // Nothing on the chassis stays lit while its item is open (the user found a wheel kept purple in the accent confusing):
   // only what the pointer is over while placing lights up, in white (hoverWheel, hoverSensor). Earlier versions lit the
   // part being set up ('seen' on a kit, seeThrough on a team's CAD); both are put out here. A mechanism's card does the same
@@ -4608,7 +4658,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function setPod(key,at,{force=false}={}){const P=SP(),h=v=>Number.isFinite(v)?+v.toFixed(2):v;at={...at,x:h(at.x),y:h(at.y),z:h(at.z)};
     const measured=at.sure&&at.measures?at.measures:null,role=roleOf(key);
     if(measured&&!force&&(measured==='forward'?'x':'y')!==role)return {refused:podItemFor(key,measured,at)};
-    let r=project.robot;const pod={...(Number.isFinite(at.z)?{z:at.z}:{}),...(measured?{rolls:measured}:{})},o=structuredClone(C.odometryOf(r));
+    let r=project.robot;const pod={at:[at.x,at.y,...(Number.isFinite(at.z)?[at.z]:[])],...(Number.isFinite(at.z)?{z:at.z}:{}),...(measured?{rolls:measured}:{})},o=structuredClone(C.odometryOf(r));
     if(key.startsWith('pinpoint:')){if(role==='x'){o.pinpoint.xForward=at.x;o.pinpoint.xOffset=at.y;}else{o.pinpoint.yOffset=at.x;o.pinpoint.yLeft=at.y;}r=P.placePod({...r,odometry:o},role,pod);}
     else{const k=key.slice(4);o.pods[k]={...o.pods[k],x:at.x,y:at.y};r=P.placePod({...r,odometry:o},k,pod);}
     delete podAs[key];project.robot=C.robot(r,project.controller);save();return {warn:podClash(project.robot)};}
@@ -4641,7 +4691,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const list=cadPods();
     if(!list.length)return auto?'':sayFor(key,'Your CAD has no odometry pods Torque can find. Press Click it on the model and click this pod there, or type where it is.');
     const by=m=>list.filter(p=>p.measures===m).sort((a,b)=>b.y-a.y),fwd=by('forward'),side=by('sideways'),want=roleOf(key)==='x'?'forward':'sideways',same=want==='forward'?fwd:side,pick=key==='pod:par_right'?same[1]:same[0];
-    if(!pick)return auto?'':sayFor(key,`None of the pods in your CAD rolls when the robot drives ${want}. Press Click it on the model and click this pod there, or type where it is.`);
+    if(!pick)return auto?'':sayFor(key,same.length?`Your CAD has only one pod that rolls when the robot drives ${want}. Press Click it on the model and click this pod there, or type where it is.`:`None of the pods in your CAD rolls when the robot drives ${want}. Press Click it on the model and click this pod there, or type where it is.`);
     const needX=keys.filter(k=>roleOf(k)==='x').length,needY=keys.length-needX;
     if(!auto&&keys.length>1&&fwd.length===needX&&side.length===needY){const at=k=>roleOf(k)==='y'?side[0]:k==='pod:par_right'?fwd[1]:fwd[0];let warn='';for(const k of keys){const r=setPod(k,at(k));warn=r.warn||warn;sayFor(k,'');}
       const names=keys.length>2?'both parallel wheels and the perpendicular wheel':'the parallel wheel and the perpendicular wheel';return sayFor(key,`Found ${names} in your CAD, each by which way its wheel rolls.${warn?` ${warn}`:''}`);}
@@ -4654,8 +4704,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function findItem(key){const said=key.startsWith('pinpoint:')||key.startsWith('pod:')?findPod(key):findBoard(key);if(key==='pinpoint'&&!kitPreset())findPinpointPods();save();reload();robotPanel();mechanismsPanel();return said;}
   // Torque looking through a team's own CAD by itself (autoFindSensors on a new CAD, or an item opened that nobody placed
   // yet): every board its names say, and the pods while nobody has moved them off Torque's defaults. Each item says what was found.
-  function findSensors({auto=false}={}){if(!model?.holder||kitPreset())return '';const loc=project.sensors.localization,said=[];
-    const keys=['imu',...(loc==='fused'?['pinpoint']:loc==='optical'?['otos']:[])];
+  function findSensors({auto=false,imu=true}={}){if(!model?.holder||kitPreset())return '';const loc=project.sensors.localization,said=[];
+    const keys=[...(imu?['imu']:[]),...(loc==='fused'?['pinpoint']:loc==='optical'?['otos']:[])];
     for(const key of keys){const t=findBoard(key,{auto});if(t){said.push(t);if(auto)sayFor(key,t.replace(/^Found it in your CAD/,'Torque looked through your CAD by its part names and found it'));}}
     const odo=C.odometryOf(project.robot),def=C.odometryOf({}),same=(a,b)=>['x','y','xOffset','yOffset','xForward','yLeft'].every(k=>(a?.[k]??null)===(b?.[k]??null)),untouched=Object.keys(def.pods).every(k=>same(odo.pods[k],def.pods[k]))&&same(odo.pinpoint,def.pinpoint);
     if(!auto||untouched)for(const key of SENSE_PLACING[loc]||[]){const t=findPod(key,{auto:true});if(t){said.push(t);sayFor(key,auto?t.replace(/^Found (.*?) in your CAD/,'Torque looked through your CAD by its part names and found $1'):t);}}
@@ -4684,7 +4734,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function findOpened(key){const item=String(key||'').slice(8),rec=/^chassis:/.test(key||'')?recOf(item):null,role=['imu','pinpoint','otos'].includes(rec)&&(item!=='controller'||rec==='imu')?rec:null;if(!role||!ownCad()||project.controller!=='ftc')return;
     const placed=SP().of(project.robot)[role];if(placed?.from||!cadSensors().some(f=>f.role===role))return;
     // Found while its card is selected, it flashes where it was found.
-    setTimeout(async()=>{await findSensors({auto:true});if(garagePick===key&&railSelected)cardFlash();},0);}
+    setTimeout(async()=>{await findSensors({auto:true,...(role==='imu'?{}:{imu:false})});if(garagePick===key&&railSelected)cardFlash();},0);}
   // The drivetrain the CAD's names say ("Kiwi Swerve Odometry", "104mm Mecanum Wheel"), or null.
   function cadDrive(){const tree=model?.geometry?.userData?.parts;if(!tree)return null;const d=MECH.drivetrainFromNames(window.DeckKinematics.partIndex(tree).nodes.map(n=>String(n.name||'')));return cadOffered(d);}
   // A team's CAD draws a wheel as many parts (each roller, its hub, its side plates). The whole wheel is one: from the CAD's
@@ -5159,7 +5209,7 @@ r.sensorPlace=sp;
   // The page's own status lines go with the setup; they may already speak of a new CAD (Configure from CAD runs on import).
   let saidFor='',saidSetup=null;
   function forgetSaid(){const key=JSON.stringify([project.setupId,project.model?.id||null,project.robotPreset||null,project.controller]);if(saidFor===key)return;saidFor=key;
-    wheelsSaid='';itemSaid={};chassisAdding=false;if(saidSetup!==project.setupId){if(saidSetup!==null){trainSaid=[];for(const id of ['#mech-list-status','#mech-model-help','#mech-fail'])if($(id))$(id).textContent='';}saidSetup=project.setupId;}}
+    wheelsSaid='';itemSaid={};podAs={};chassisAdding=false;if(saidSetup!==project.setupId){if(saidSetup!==null){trainSaid=[];wheelPlacing=null;mechPlacing=null;cardFocus=null;for(const id of ['#mech-list-status','#mech-model-help','#mech-fail'])if($(id))$(id).textContent='';}saidSetup=project.setupId;}}
   // A model picked on a card this session stays there while it is being chosen, though Torque now knows it.
   const modelPicked=new Set();document.addEventListener('change',e=>{const k=e.target?.dataset?.wireModel;if(k&&e.target.closest('.sim-mech-main'))modelPicked.add(k);},true);
   function wireBlocks(){forgetSaid();
@@ -5499,7 +5549,7 @@ r.sensorPlace=sp;
       const kit=window.DeckMechCatalog.DRIVE_KITS[key],W=window.DeckWiring;
       garagePick='chassis';
       if(kit){
-        const robot=project.robot;robot.wheelDiameterMm=kit.diameter;wheelTypePanel.other=false;
+        const robot=project.robot;robot.wheelDiameterMm=kit.diameter;wheelTypePanel.other=null;
         let wiring=robot.wiring;
         if(kit.model){
           robot.driveRpm=kit.rpm??window.DeckActuators.MODELS[kit.model].rpm;
