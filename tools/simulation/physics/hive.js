@@ -27,6 +27,13 @@ export function cellOf(a,h,b){
   const [x,y,z]=pivotOf(a),angle=trayAngle(h),c=Math.cos(angle),s=Math.sin(angle),dy=b.pos.y-y,dz=b.z+b.r-z,along=dy*c+dz*s,up=dz*c-dy*s-cell.floor;
   return Math.abs(b.pos.x-x)<cell.half&&Math.abs(along)>cell.back&&Math.abs(along)<cell.end&&up>0&&up<cell.height?along<0?'south':'north':null;
 }
+// The two edges a piece flies between into the raised cell at a spot, [y,z] low then high, or null when none is there.
+export function mouth(world,{x,y}){
+  for(const [a,h] of Object.entries(world.biobuzz?.hives||{})){const [px,py,pz]=pivotOf(a),angle=trayAngle(h),c=Math.cos(angle),s=Math.sin(angle),way=h.up==='south'?-1:1;
+    if(h.swing||Math.abs(x-px)>cell.half||Math.abs(y-py-way*(cell.back+cell.end)/2*c)>cell.end/2)continue;
+    return [0,cell.height].map(up=>[py+way*cell.end*c-(cell.floor+up)*s,pz+way*cell.end*s+(cell.floor+up)*c]);}
+  return null;
+}
 export function weigh(world){
   for(const [a,h] of Object.entries(world.biobuzz.hives)){
     const since={},contents=[];let load=0;

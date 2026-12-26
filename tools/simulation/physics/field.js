@@ -90,7 +90,8 @@ function zones(heightIn){
 const WALL={halfX:C-FIELD.wall.inside.x0,halfY:C-FIELD.wall.inside.y0};
 export const biobuzz={
   bounds:WALL,
-  shapes:{wall:FIELD.wall.top,solids:[...FRAME,...FLOWERS].map(s=>s.points),trays:ALLIANCES.map(alliance=>({alliance,pivot:pivotOf(alliance),hulls:TRAY.map(p=>p.points)}))},
+  shapes:{wall:FIELD.wall.top,solids:FRAME.map(s=>s.points),forPieces:FLOWERS.map(s=>s.points),
+    forRobot:FIELD.flowers.map((_,i)=>onField(i,prism(ringOutline,0,F.height))),trays:ALLIANCES.map(alliance=>({alliance,pivot:pivotOf(alliance),hulls:TRAY.map(p=>p.points)}))},
   field:({heightIn})=>({bounds:WALL,zones:zones(heightIn),
     structures:[...FRAME,...FLOWERS,...ALLIANCES.flatMap(alliance=>TRAY.map(p=>{const points=[];for(let k=0;k<p.points.length;k+=3){const [x,y,z]=FIELD.trayToField(alliance,p.points.slice(k,k+3));points.push(x-C,y-C,z);}return {name:`${alliance} ${p.name}`,kind:'tray',alliance,points};}))],
     flowers:flowers.map(({x,y},i)=>({name:'F'+(i+1),rings:[F.bottom,F.middle,F.top].map(r=>({z:r.z,hole:r.hole/2,x,y}))})),

@@ -10,12 +10,16 @@ export const GRAVITY=386.09;
 const CLEARANCE=.5,EDGE=.03;      // the robot's underside above the tiles (est) and how round its edges are
 const WALL=10,HIGH=100,FAR=1000;  // how thick an empty field's walls are, how high no-go zones, how far the floor goes on outside
 const THIN=1;                     // a game's wall: pieces fly over it
+// In: how far off a contact is seen. A robot about to hit something needs AHEAD, or it dips in. Else NEAR: the solver bounces
+// a piece as soon as it sees the contact, so with more a ball turns back in front of a cell it would have flown into.
+const AHEAD=3,NEAR=.1;
 const SLIDE=.2;                   // friction of a robot along a wall (est)
 // Pieces are hollow polyethylene balls, .08 in thick (est) at .034 lb per cubic inch, so they weigh by their surface. The
 // solver gets HEAVIER times that: caught between a robot and a wall, a piece far lighter than the robot is pressed flat.
 const HEAVIER=4,ballMass=r=>4*Math.PI*r*r*.08*.034*HEAVIER;
 const BALL={bounce:.55,off:.25,friction:.5,rolling:26}; // est; bounce on the foam tiles, off everything else (thin sheet that gives); rolling: in/s² a ball loses on the tiles
 
+const ROBOT=1,PIECE=2,OTHER=4,groups=(is,meets)=>is<<16|meets;
 const ROUNDS=2;                   // solver rounds a tick
 
 const live=new WeakMap();
@@ -49,25 +53,28 @@ function prisms(zones){
 }
 
 // shapes: {wall: how high, solids:[[x,y,z, x,y,z ...]], trays:[{alliance,pivot:[x,y,z],hulls:[[x,y,z ...]]}]}. Each list of points is one
-// convex solid; a tray's are in its own frame, level, and it turns about x by the angle of its hive.
-function build(world,{wall=0,solids=[],trays=[]}={}){
+// convex solid, forPieces and forRobot only for those: a robot pressed on a flower's thin rings would be pushed up, not back,
+// so it meets a plain post of the same outline. A tray's are in its own frame, level, and it turns about x by the angle of its hive.
+function build(world,{wall=0,solids=[],forPieces=[],forRobot=[],trays=[]}={}){
   const solver=new RAPIER.World({x:0,y:0,z:-GRAVITY}),p=solver.integrationParameters,{halfX:X,halfY:Y}=world.bounds,r=world.robots[0],{spec}=r;
-  // In inches: how deep solids may overlap, and how far ahead a contact is seen (with less than 3 a fast robot dips into a wall).
+  // In inches: how deep solids may overlap.
   // The stiffer contacts (30 is Rapier's own) and small steps keep a piece round while a robot presses on it.
-  p.lengthUnit=39.37;p.normalizedAllowedLinearError=.01/39.37;p.normalizedPredictionDistance=3/39.37;p.contact_natural_frequency=120;
+  p.lengthUnit=39.37;p.normalizedAllowedLinearError=.01/39.37;p.contact_natural_frequency=120;
   p.dt=SIM_DT/ROUNDS;p.numSolverIterations=STEPS/ROUNDS;
   const fixed=c=>solver.createCollider(c.setFriction(BALL.friction).setRestitution(BALL.off)),T=wall?THIN:WALL;
   fixed(box(-FAR,FAR,-FAR,FAR,-WALL,0)).setRestitution(BALL.bounce);
   for(const [x0,x1,y0,y1] of [[-X-T,-X,-Y-T,Y+T],[X,X+T,-Y-T,Y+T],[-X,X,-Y-T,-Y],[-X,X,Y,Y+T]])fixed(box(x0,x1,y0,y1,0,wall||HIGH));
   for(const p of prisms(world.deckPolygons)){const points=[];for(let i=0;i<p.length;i+=2)points.push(p[i],p[i+1],0,p[i],p[i+1],HIGH);fixed(convex(points));}
   for(const s of solids)fixed(convex(s));
+  for(const s of forPieces)fixed(convex(s)).setCollisionGroups(groups(OTHER,PIECE));
+  for(const s of forRobot)fixed(convex(s)).setCollisionGroups(groups(OTHER,ROBOT));
   const hives=trays.map(({alliance,pivot,hulls})=>{const angle=trayAngle(world.biobuzz.hives[alliance]),body=solver.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(...pivot).setRotation(turned(angle,'x')));
     for(const h of hulls)solver.createCollider(convex(h).setFriction(BALL.friction).setRestitution(BALL.off),body);return {alliance,body,angle};});
   // It slides on the tiles at one height and only turns about z. The drivetrain sets its speed, so it weighs what it does in a push.
   const robot=solver.createRigidBody(RAPIER.RigidBodyDesc.dynamic().enabledTranslations(true,true,false).enabledRotations(false,false,true).setCanSleep(false)
     .setAdditionalMassProperties(spec.massLb,{x:0,y:0,z:0},{x:1,y:1,z:spin(spec)},turned(0,'z')));
   for(const b of robotBoxes(spec))solver.createCollider(RAPIER.ColliderDesc.roundCuboid((b.x1-b.x0)/2-EDGE,(b.y1-b.y0)/2-EDGE,(b.top-CLEARANCE)/2-EDGE,EDGE)
-    .setTranslation((b.x0+b.x1)/2,(b.y0+b.y1)/2,(b.top+CLEARANCE)/2).setDensity(0).setFriction(SLIDE),robot);
+    .setTranslation((b.x0+b.x1)/2,(b.y0+b.y1)/2,(b.top+CLEARANCE)/2).setDensity(0).setFriction(SLIDE).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min).setCollisionGroups(groups(ROBOT,0xffff)),robot);
   const made={solver,robot,hives,balls:new Map(),polygons:world.deckPolygons};live.set(world,made);return made;
 }
 
@@ -78,7 +85,7 @@ function follow(made,world){
   const seen=new Set();
   for(const b of world.balls){if(!loose(b))continue;seen.add(b.id);let e=made.balls.get(b.id);
     if(!e){const body=made.solver.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true));
-      made.solver.createCollider(RAPIER.ColliderDesc.ball(b.r).setMass(ballMass(b.r)).setFriction(BALL.friction).setRestitution(BALL.off).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max),body);
+      made.solver.createCollider(RAPIER.ColliderDesc.ball(b.r).setCollisionGroups(groups(PIECE,0xffff)).setMass(ballMass(b.r)).setFriction(BALL.friction).setRestitution(BALL.off).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max),body);
       made.balls.set(b.id,e={body});}
     const at=[b.pos.x,b.pos.y,b.z],go=[b.vel.x,b.vel.y,b.vz];
     if(!same(e.at,at))e.body.setTranslation(vector(at[0],at[1],at[2]+b.r),true);
@@ -88,6 +95,11 @@ function follow(made,world){
   for(const [id,e] of made.balls)if(!seen.has(id)){made.solver.removeRigidBody(e.body);made.balls.delete(id);}
 }
 
+// Whether the robot is moving and something that cannot give way is within its next few ticks.
+function closing(made,r){
+  const v=Math.hypot(r.vel.x,r.vel.y);if(v<10)return false;const reach=Math.max(0,...robotBoxes(r.spec).flatMap(b=>[b.x1-r.spec.length/2,b.y1-r.spec.width/2,-b.x0-r.spec.length/2,-b.y0-r.spec.width/2]))+AHEAD+v*SIM_DT,h=r.spec.heightIn/2;
+  let hit=false;made.solver.intersectionsWithShape({x:r.pos.x,y:r.pos.y,z:h+CLEARANCE},turned(r.heading,'z'),new RAPIER.Cuboid(r.spec.length/2+reach,r.spec.width/2+reach,h),()=>!(hit=true),RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC);return hit;
+}
 // One tick. go: the speed the drivetrain gives the robot; what it runs into takes the rest.
 export function advance(world,go,shapes){
   let made=live.get(world);if(made?.polygons!==world.deckPolygons){dispose(world);made=build(world,shapes);}
@@ -96,7 +108,7 @@ export function advance(world,go,shapes){
   made.robot.setLinvel(vector(r.vel.x,r.vel.y,0),true);made.robot.setAngvel(vector(0,0,r.angVel),true);
   const push=r.spec.massLb/SIM_DT;made.robot.resetForces(true);made.robot.resetTorques(true);
   made.robot.addForce(vector((go.x-r.vel.x)*push,(go.y-r.vel.y)*push,0),true);made.robot.addTorque(vector(0,0,(go.angVel-r.angVel)*spin(r.spec)/SIM_DT),true);
-  follow(made,world);
+  follow(made,world);made.solver.integrationParameters.normalizedPredictionDistance=(closing(made,r)?AHEAD:NEAR)/39.37;
   for(let i=1;i<=ROUNDS;i++){
     // A tray turns evenly over the rounds; all of it in the first would throw its pieces.
     for(const h of made.hives){const angle=trayAngle(world.biobuzz.hives[h.alliance]);h.angle+=(angle-h.angle)/(ROUNDS-i+1);h.body.setNextKinematicRotation(turned(h.angle,'x'));}
