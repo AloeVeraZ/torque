@@ -43,8 +43,14 @@ window.DeckSim3D={create(host,options){
   const v3=(p,z=0)=>new THREE.Vector3(p.x,p.y,z);
   function prism(points,height,material,z=0){const m=new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(points.map(p=>new THREE.Vector2(p.x,p.y))),{depth:height,bevelEnabled:false}),material);m.position.z=z;return m;}
   function line(points,material,z){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map(p=>v3(p,z))),material);if(material.isLineDashedMaterial)l.computeLineDistances();return l;}
+  // The Simulation theme round the field (ui/sim-scenes.js). It moves only while it can be seen, and Reduce motion holds it still.
+  const Scenes=window.DeckSimScenes;let scenery=null,sceneId='',sceneTime=0;
+  function dress(){const id=Scenes?.get()||'plain';if(id===sceneId)return;sceneId=id;if(scenery){scene.remove(scenery.group);clear(scenery.group);}scenery=id==='plain'?null:Scenes.build(id,THREE,L);host.dataset.scene=id;if(scenery)scene.add(scenery.group);schedule();}
+  scene.onBeforeRender=(r,s,cam)=>{if(!scenery||cam===top&&!video)return;scenery.tick(sceneTime);if(cam===camera)scenery.look(cam);};
+  const breeze=video||!Scenes?0:setInterval(()=>{if(scenery&&!topView&&!document.hidden&&box.clientWidth&&!window.DeckMotion?.reduced()){sceneTime+=.05;schedule();}},50);
+  const dressed=()=>{if(info)dress();};if(Scenes)window.addEventListener(Scenes.KEY,dressed);
   async function setField(nextInfo){
-    info=nextInfo;scene.background=video?new THREE.Color(0x15181c):color('--bg');if(!info)return;const key=JSON.stringify([info.field,info.bounds]);
+    info=nextInfo;scene.background=video?new THREE.Color(0x15181c):color('--bg');if(!info)return;dress();const key=JSON.stringify([info.field,info.bounds]);
     const b=info?.bounds||{x0:0,y0:0,x1:144,y1:144},w=b.x1-b.x0,h=b.y1-b.y0;
     const cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2,span=Math.max(w,h);if(controls){controls.minDistance=span*.25;controls.maxDistance=span*2.15;}camera.near=Math.max(.25,span/200);camera.far=Math.max(3000,span*5);camera.updateProjectionMatrix();
     clear(markersHost);markers=window.DeckFieldArt.hitboxes(info,THREE,L);markersHost.add(markers.group);
@@ -312,7 +318,7 @@ window.DeckSim3D={create(host,options){
   // Draws the next picture of a run video `dt` seconds after the last, from above ('top') or following the robot
   // ('chase', with `pose` when the camera was worked out ahead). The follow camera has the whole field from above in
   // its corner; `inset` says where, to frame it.
-  function shoot(nextFrame,nextState,dt,view='chase',pose){
+  function shoot(nextFrame,nextState,dt,view='chase',pose){if(!window.DeckMotion?.reduced())sceneTime+=dt||0;
     frame=nextFrame;state=nextState||state;prepare();renderer.setScissorTest(false);renderer.setViewport(0,0,W,H);
     if(view==='top'){fitTop(W/H,1.06);renderTop();return {canvas:renderer.domElement,inset:null};}
     camera.fov=pose?.fov||50;camera.aspect=W/H;camera.updateProjectionMatrix();chase(dt,pose);beamsFrom(camera.position.toArray());renderer.render(scene,camera);
@@ -338,5 +344,5 @@ window.DeckSim3D={create(host,options){
   function resize(){shown();const w=Math.max(1,boxSize.w),h=Math.max(1,boxSize.h),size=renderer.getSize(new THREE.Vector2());if(size.x!==w||size.y!==h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(framed&&controls)fitCamera(camera.position.clone().sub(controls.target).toArray());}}
   controls?.addEventListener('change',schedule);
   const themeObserver=new MutationObserver(()=>{if(info)setField(info);});themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});const scheme=matchMedia('(prefers-color-scheme: dark)'),themeChanged=()=>{if(info)setField(info);};scheme.addEventListener('change',themeChanged);
-  return {setField,setModel,setTop,update,draw:drawNow,shoot,picture,size,canvas:()=>renderer.domElement,resize:()=>{boxSize=null;schedule();},dispose(){disposed=true;fieldSequence++;cancelAnimationFrame(raf);watch?.disconnect();themeObserver.disconnect();scheme.removeEventListener('change',themeChanged);navigator?.dispose();controls?.dispose();clear(scene);renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
+  return {setField,setModel,setTop,update,draw:drawNow,shoot,picture,size,canvas:()=>renderer.domElement,resize:()=>{boxSize=null;schedule();},dispose(){disposed=true;clearInterval(breeze);if(Scenes)window.removeEventListener(Scenes.KEY,dressed);fieldSequence++;cancelAnimationFrame(raf);watch?.disconnect();themeObserver.disconnect();scheme.removeEventListener('change',themeChanged);navigator?.dispose();controls?.dispose();clear(scene);renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
 }};
