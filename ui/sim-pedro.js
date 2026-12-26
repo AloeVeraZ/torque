@@ -648,7 +648,7 @@ public class ${o.opMode} extends LinearOpMode {
       // A hub found tilted off square in the CAD (Setup → Mechanisms): its exact turn, as a Quaternion RevHubIMU takes like any orientation.
       exactImu=!!hardware.imuMount?.code&&['drive','odometry','odometry3'].includes(loc);
     if(!measuredLocalizer&&loc==='odometry'&&(fwd.length!==1||!side))throw Error('Two-pod odometry needs one forward and one strafe pod.');if(!measuredLocalizer&&loc==='odometry3'&&(fwd.length!==2||!side))throw Error('Three-pod odometry needs two forward pods and one strafe pod.');
-    const left=fwd.slice().sort((a,b)=>b.y-a.y)[0],right=fwd.slice().sort((a,b)=>a.y-b.y)[0],encoder=p=>`Encoder.${p?.reversed?'REVERSE':'FORWARD'}`;
+    const left=fwd.slice().sort((a,b)=>b.y-a.y)[0],right=fwd.slice().sort((a,b)=>a.y-b.y)[0],turned=p=>!hardware.measuredPodEncoders&&Object.values(hardware.drive?.motors||{}).some(m=>m.name===p?.name&&m.mount<0),/* Pedro reads the encoder itself; an old calibration is for the count a reversed drive motor turned round */encoder=p=>`Encoder.${!!p?.reversed!==turned(p)?'REVERSE':'FORWARD'}`;
     const podLocalizer=measuredLocalizer||loc!=='odometry'&&loc!=='odometry3'?'':loc==='odometry'?`    /** Two odometry pods ("${comment(fwd[0].name)}" forward, "${comment(side.name)}" sideways) and the hub IMU "${comment(hardware.imu)}": their offsets and directions as set up in Torque (the guided check TeleOp measures them). */
     public static TwoWheelConfig localizer() {
         return new TwoWheelConfig(c -> {

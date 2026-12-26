@@ -43,7 +43,9 @@
     // A motor with no direction set yet turns as the exports and the simulated hub turn it: a mecanum or tank robot's left
     // side reversed (ui/sim-ftc.js), anything else forward.
     const sided=type==='mecanum'||type==='tank'||type==='tank2',motors=driveKeys(type).map(k=>({key:k,name:motorNames[k]??dev(k),reversed:typeof r.devices?.[k]?.reversed==='boolean'?r.devices[k].reversed:sided&&/left/i.test(k)}));
-    const pods=({odometry:['par','perp'],odometry3:['par_left','par_right','perp']}[loc]||[]).map(k=>({key:k,name:dev(k),...odo.pods[k]}));
+    const pods=({odometry:['par','perp'],odometry3:['par_left','par_right','perp']}[loc]||[]).map(k=>({key:k,name:dev(k),...odo.pods[k],
+      // An old calibration of a pod on a reversed drive motor's port is for the count that motor turned round; the live reading is the encoder's own.
+      ...(odo.podCounts==='motor'&&drive.engine!=='swerve'&&motors.some(m=>m.name===dev(k)&&m.reversed)?{turned:true}:{})}));
     const wheelIn=(r.wheelDiameterMm||104)/MM,alone=!!C?.pinpointAlone?.(r,loc,project.controller);
     // The left turn of the sensor the robot turns by, and what it makes of each heading: imuSign the Control Hub IMU's yaw as
     // the code reads it (told Setup's mounting), imuLive its yaw in the live readings (as the hub lies), pinSign a Pinpoint's.
@@ -140,7 +142,7 @@
     const absolute=v=>{if(ch.loc==='fused'){const n=ch.pinpoint,x=v[`i:${n}:x`],y=v[`i:${n}:y`];return {x:x/MM,y:y/MM,h:v[`i:${n}:h`]};}const n=ch.otos;return {x:v[`i:${n}:x`],y:v[`i:${n}:y`],h:v[`i:${n}:h`]};};
     // A counting one (pods or drive encoders, with the IMU's heading): how far it went forward and sideways since last time.
     function counts(v){const t=k=>v[`m:${k}:pos`];
-      if(ch.loc==='odometry'||ch.loc==='odometry3'){const val=p=>t(p.name)*(p.reversed?-1:1)*(p.scale||1)/ch.podTicksPerIn,par=ch.pods.filter(p=>p.key!=='perp'),perp=ch.pods.find(p=>p.key==='perp');
+      if(ch.loc==='odometry'||ch.loc==='odometry3'){const val=p=>t(p.name)*(!!p.reversed!==!!p.turned?-1:1)*(p.scale||1)/ch.podTicksPerIn,par=ch.pods.filter(p=>p.key!=='perp'),perp=ch.pods.find(p=>p.key==='perp');
         return {f:par.reduce((a,p)=>a+val(p),0)/par.length,fy:par.reduce((a,p)=>a+(p.y||0),0)/par.length,s:perp?val(perp):0,sx:perp?.x||0};}
       const m=Object.fromEntries(ch.motors.map(x=>[x.key,t(x.name)*(x.reversed?-1:1)/ch.driveTicksPerIn]));
       if(['tank','tank2'].includes(ch.type)){const l=[m.left??m.frontLeft,m.backLeft].filter(Number.isFinite),r=[m.right??m.frontRight,m.backRight].filter(Number.isFinite);return {f:(l.reduce((a,b)=>a+b,0)/l.length+r.reduce((a,b)=>a+b,0)/r.length)/2,s:0,fy:0,sx:0};}

@@ -23,6 +23,12 @@ test('a Pinpoint: where it is from the zero, in the zero’s own frame',()=>{
   const p=t.update(v(10,32,90));near(p.x,12,.01,'x');near(p.y,0,.01,'y');near(p.h,0,.01,'h');
   near(t.update(v(10,20,-170)).h,100,.01,'heading wraps');});
 
+test('a pod on a reversed drive motor: an old calibration is for the count that motor turned, a new one for the encoder’s own',()=>{
+  const F=require('../ui/sim-ftc.js'),at=(odometry,motor)=>{const p=robot({sensors:{localization:'odometry'}});p.robot=C.robot({...p.robot,devices:{...p.robot.devices,frontLeft:{name:'fl',reversed:motor},par:{name:'fl'},perp:{name:'perp'}},odometry},'ftc');
+    const ch=K.chassisOf(p,C),t=K.tracker(ch);t.zero({'m:fl:pos':0,'m:perp:pos':0,'i:imu:yaw':0});return [Math.round(t.update({'m:fl:pos':10*ch.podTicksPerIn,'m:perp:pos':0,'i:imu:yaw':0}).x),F.podCountSign(p,'par')];};
+  const old={pods:{par:{reversed:true}}},own={pods:{par:{reversed:true}},podCounts:'encoder'};
+  assert.deepEqual(at(old,true),[10,-1]);assert.deepEqual(at({pods:{par:{y:3}}},true),[-10,-1]);assert.deepEqual(at(own,true),[-10,1]);assert.deepEqual(at(old,false),[-10,1]);assert.deepEqual(at(undefined,true),[10,1]);});
+
 test('two pods and the IMU: travel, and a spin in place that moves nothing',()=>{
   const ch=K.chassisOf(robot({sensors:{localization:'odometry'},robot:{devices:{par:{name:'par'},perp:{name:'perp'}}}}),C),t=K.tracker(ch),tpi=ch.podTicksPerIn;
   const v=(f,s,h)=>({'m:par:pos':f*tpi,'m:perp:pos':s*tpi,'i:imu:yaw':h});
