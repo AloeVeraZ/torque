@@ -154,7 +154,7 @@ function halo(r,steps){
 export function buildGround(){
   const group=new THREE.Group(),outside=new THREE.Group(),add=(parent,geometry,mat,order=0)=>{const m=new THREE.Mesh(geometry,mat);m.receiveShadow=true;m.renderOrder=order;parent.add(m);};
   // The floor fills most of the picture, so it gets the cheapest material that takes shadows. Darker than foam under a hall's lamps, so a route on it is easy to see.
-  add(group,floor(),matte({color:seen(tiles.color,.36),vertexColors:true,map:seams(),aoMap:occlusion()}));
+  add(group,floor(),matte({color:seen(tiles.color,.32),vertexColors:true,map:seams(),aoMap:occlusion()}));
 
   // Tape: cloth lying on the foam. The offset keeps it on top of the floor from any distance.
   const cloth=matte({vertexColors:true,aoMap:occlusion(),polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}),strips=batch(),areas=batch();
