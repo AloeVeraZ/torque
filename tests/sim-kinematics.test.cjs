@@ -166,6 +166,12 @@ test('the preview of an action with a wait moves the parts of its poses, also in
   const m=K.sanitize({...arm([{pose:'Up'},{wait:{},timeout:1,after:0}]),poses:[{name:'Up',values:{liftM:20,clawM:5}}]});m.actions.push({name:'Outer',steps:[{action:'Score',after:null,delay:0}]});
   for(const a of m.actions){const tl=K.timeline(m,a),end=K.sampleTimeline(m,tl,tl.duration);near([end.liftM,end.clawM],[20,5],1e-6,a.name);near(K.sampleTimeline(m,tl,1).liftM,10,.1);assert.equal(tl.steps.find(s=>s.pose).pose,'Up');}
 });
+test('a repeated action that is run tick by tick shows every round on its timeline',()=>{
+  const m=model({joints:[{id:'a',type:'revolute',axis:[0,0,1],lower:0,upper:90,states:{up:90,down:0}}],actuators:[{id:'s',joint:'a',kind:'servo',speed:180,accel:0}],sensors:[{id:'z',kind:'position',joint:'a'}],
+    actions:[{name:'Wave',repeat:3,steps:[{actuator:'s',command:{state:'up'}},{wait:{sensor:'z',op:'>',value:200},timeout:1,after:0},{actuator:'s',command:{state:'down'},after:1}]}]});
+  const tl=K.timeline(m,m.actions[0]);assert.ok(tl.track,'it is ticked');const moves=tl.steps.filter(s=>s.actuator);assert.equal(moves.length,6);near(moves[0].start,0,.02);
+  assert.deepEqual(moves.map(s=>s.cycle),[undefined,undefined,2,2,3,3]);assert.ok(moves[2].start>moves[1].end-1e-6);assert.ok(K.sampleTimeline(m,tl,.25).s>10,'the first round is drawn');
+});
 test('a spinning part that is the second input of a differential never makes its follower jump',()=>{
   const m=model({joints:[{id:'a',type:'continuous',axis:[1,0,0]},{id:'f',type:'continuous',axis:[1,0,0],rpm:300,drive:{signal:'feeder',of:'any'}},{id:'g',type:'continuous',axis:[1,0,0]}],couplings:[{kind:'differential',from:'a',to:'g',ratio:.5,plus:[{from:'f',ratio:.5}]}]});
   assert.equal(m.couplings[0].plus.length,1);const d=new K.Driver(m);let last=0;for(let k=0;k<60;k++){d.tick(1/60,{feed:true});const now=K.resolve(m,d.values()).g[0];near(now-last,15,1e-3,'tick '+k);last=now;}
