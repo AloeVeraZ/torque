@@ -135,6 +135,17 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await click('#web-save-retry');await done();
     assert.ok(await p.locator('#web-save-error').isHidden());
     assert.deepEqual(JSON.parse(await p.evaluate(()=>teamText())).settings['torque-debug-checks'],{'made-up':1});
+    // A project Torque cannot read stays in the folder as it is, whatever the student does next, and Torque says so.
+    const fine=await p.evaluate(()=>teamText()),broken=JSON.parse(fine);broken.project.timing=null;for(const s of broken.project.setups)s.data.timing=null;
+    await p.goto(url+'icon.svg');await p.evaluate(raw=>saveOutside(raw),JSON.stringify(broken));await p.goto(url);await drive();
+    const held=async()=>assert.deepEqual(JSON.parse(await p.evaluate(()=>teamText())).project,broken.project);
+    await p.locator('#web-save-error p').filter({hasText:/^Torque couldn’t read your saved project\. The original is unchanged\. Autosave is off\./}).waitFor();
+    assert.deepEqual(await p.locator('#web-save-error button:visible').allTextContents(),['Save file…','Download original','Close']);
+    assert.match(await p.locator('#web-storage-label').innerText(),/^Changes not saved/);await shot('folder-unreadable');await held();
+    const kept=p.waitForEvent('download');await click('#web-save-original');assert.deepEqual(JSON.parse(fs.readFileSync(await (await kept).path(),'utf8')).project,broken.project);
+    await click('#robot-setup-tab');await click('#sim-setup-step-robot');await p.fill('#sim-length','15.5');await p.keyboard.press('Tab');await p.waitForTimeout(500);await done();await held();
+    assert.equal(await p.textContent('#sim-saved'),'Autosave paused. The original project could not be read.');
+    await p.goto(url+'icon.svg');await p.evaluate(raw=>saveOutside(raw),fine);await p.goto(url);await drive();await done();assert.ok(await p.locator('#web-save-error').isHidden());await click('#manage-robots');
     const external=await p.evaluate(async()=>{const doc=JSON.parse(await teamText());doc.robots.robots[0].name='Outside change';const raw=JSON.stringify(doc);await saveOutside(raw);return raw;});
     await add('Another robot');
     await p.locator('#web-save-error').waitFor();

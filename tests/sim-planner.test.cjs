@@ -211,3 +211,17 @@ test('an action the robot could never run in its place is refused with a plain s
   const aim={...A,turn:0,turnMode:'track',target:{x:100,y:100}};assert.equal(P.plan({start,zones:[],pins:[aim,{...aim,action:'Claw'},end],style:'sharp',clearance:1},fp).stops[1].action,'Lift then Claw');
   assert.deepEqual(P.analyze({start,zones:[],pins:[A,{...A,action:'Claw'},end],style:'sharp',clearance:1},fp,[],undefined,true),[],'pins in one place are no issue by themselves');
 });
+// planWith sits inside a page-sized closure (ui/simulation.js), so the test runs its source with a pretend Worker.
+test('a planner that hangs or breaks is replaced, and what waited for it is planned by the new one',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../ui/simulation.js'),'utf8'),made=[];
+  class Worker extends EventTarget{constructor(){super();this.answers=made.length>0;this.stopped=false;made.push(this);}
+    postMessage({id,name}){if(this.answers)queueMicrotask(()=>this.dispatchEvent(Object.assign(new Event('message'),{data:{id,result:name}})));}
+    terminate(){this.stopped=true;}}
+  const planWith=new Function('Worker','script','planner',/let worker=null;\n  function planWith[\s\S]*?planWith\.id=0;/.exec(src)[0]+'return planWith;')(Worker);
+  const slow=planWith({name:'slow'});t.mock.timers.tick(20000);const simple=planWith({name:'simple'});
+  t.mock.timers.tick(10000);await assert.rejects(slow,/Planning took too long/);
+  assert.equal(made.length,2);assert.equal(made[0].stopped,true);assert.equal(await simple,'simple');assert.equal(await planWith({name:'next'}),'next');assert.equal(made.length,2);
+  made[1].answers=false;const broken=planWith({name:'broken'}),waiting=planWith({name:'waiting'});
+  made[1].dispatchEvent(new Event('error'));await assert.rejects(broken,/The planner stopped/);assert.equal(await waiting,'waiting');assert.equal(made.length,3);
+});

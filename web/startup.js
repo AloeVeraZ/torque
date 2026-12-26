@@ -44,8 +44,8 @@ function message(e){
 // The simulator attempts its first save before mount(). Keep a failed write visible
 // across views, even when the simulator's own save status is off screen.
 function projectError(failure){
-  // Another tab's save stops this one until it reloads, whatever saves after it.
-  if(current||(!failure&&!projectFailure)||projectFailure?.error.name==='TorqueOtherTab')return;
+  // Another tab's save stops this one until it reloads, whatever saves after it. A folder says its own errors, all but a project Torque cannot read.
+  if(current&&failure?.original==null||(!failure&&!projectFailure)||projectFailure?.error.name==='TorqueOtherTab')return;
   projectFailure=failure;
   display();
 }
@@ -53,7 +53,7 @@ function display(state=lastState){
   lastState=state;
   const label=$('#web-storage-label'), alert=$('#web-save-error');
   if(!label)return;
-  const status=state?.error?'Changes not saved':state?.dirty?'Saving…':'Saved';
+  const status=state?.error||projectFailure?'Changes not saved':state?.dirty?'Saving…':'Saved';
   label.textContent=state?status+' · '+state.name:projectFailure?'Changes not saved':'Browser storage';
   label.setAttribute('aria-label',label.title+'. '+label.textContent);
   $('#web-storage-description').textContent=state?'Torque reads and saves robots in '+state.name+' / Torque.json. Keep Torque autosave.json and the Torque models folder with it.':'Your robots are saved in this browser on this device. Clearing site data can remove them.';
@@ -348,7 +348,7 @@ function mount(){
     }catch(e){if(!lastState?.error)window.toast?.(message(e));}
   };
   const stuck=()=>lastState?.error?.name==='TorqueFolderChanged',downloadAll=()=>downloadCopy(current.snapshot(true),'Torque recovery.json');
-  $('#web-save-copy').onclick=()=>current&&!stuck()?downloadAll():$('#sim-save').click();
+  $('#web-save-copy').onclick=()=>lastState?.error&&!stuck()?downloadAll():$('#sim-save').click();
   $('#web-save-original').onclick=()=>current?downloadAll():downloadCopy(projectFailure.original,'Torque original.json');
   $('#web-save-retry').onclick=async()=>{
     if(stuck())return location.reload();

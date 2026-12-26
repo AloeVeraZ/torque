@@ -77,3 +77,10 @@ test('a servo kicker feeder swings to its feed position and back; a feeder wheel
   for(let i=0;i<9;i++)d.tick(1/60,{feed:false});assert.equal(d.values().kick,0,'back at rest');
   const still=d.values().wheel;d.tick(1/60,{feed:false});assert.equal(d.values().wheel,still,'the wheel stops when not feeding');
 });
+
+// ui/simulation.js draws a live frame only when its pictureKey changed.
+test('a lift that moves while the robot stands still is drawn',()=>{
+  const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../ui/simulation.js'),'utf8');
+  const key=new Function(/function pictureKey\(f\)\{[\s\S]*?\n  \}/.exec(src)[0]+'return pictureKey;')(),frame=lift=>({time:1,truth:{x:1,y:2,heading:0},joints:{lift}});
+  assert.notEqual(key(frame(1)),key(frame(1.5)));assert.equal(key(frame(1)),key(frame(1)));
+});

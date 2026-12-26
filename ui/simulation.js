@@ -237,8 +237,11 @@ public class MyAuto implements DeckAutonomous {
       return {...(current?own.data:raw),setups:saved?bank.flatMap(s=>s===saved?[own,fresh]:[s]):[...bank,own,fresh]};}
     }catch{return raw;}
     if(typeof previous.tuningId==='string')fresh.data.tuningId=previous.tuningId;
+    if(previous.practice)fresh.data.practice=previous.practice;
     // Routes students added to the demo are theirs, even on the read-only kit.
     if(Array.isArray(previous.layouts)){
+      // So is what Export was told about the demo's own routes.
+      for(const l of fresh.data.layouts){const old=previous.layouts.find(o=>o?.id===l.id);for(const k of ['autoName','className','classAuto','fieldCamera'])if(old?.[k])l[k]=old[k];}
       fresh.data.layouts.push(...previous.layouts.filter(l=>typeof l?.id==='string'&&!l.id.startsWith('preset-')));
       if(fresh.data.layouts.some(l=>l.id===previous.active))fresh.data.active=previous.active;
     }
@@ -270,16 +273,17 @@ public class MyAuto implements DeckAutonomous {
     return {...(mine?mine.data:raw),setups:bank,setupId:raw.setupId,setupName:raw.setupName};}
   let project,unreadable=false;
   try{let raw=storedProject?refreshStarter(oneField(JSON.parse(storedProject))):fixtureRun?window.DeckTestRobot?.setup()??null:starterDemo();
-    // In browser storage the startup save must never replace an unreadable project with defaults.
-    if(browserStore&&storedProject!=null&&(!storedProject||!raw?.robot||typeof raw.robot!=='object'||Array.isArray(raw.robot)||!Object.keys(raw.robot).length))throw Error('Invalid stored robot');
+    // On the website the startup save must never replace an unreadable project with defaults.
+    if(api.web&&storedProject!=null&&(!storedProject||!raw?.robot||typeof raw.robot!=='object'||Array.isArray(raw.robot)||!Object.keys(raw.robot).length))throw Error('Invalid stored robot');
     const problem=chassisProblem(raw);if(problem){const {setups=[],...data}=raw,bank=setups.slice();
       if(!bank.some(s=>s.id===raw.setupId))bank.push({id:raw.setupId||newId(),name:raw.setupName||'Saved robot',data});
       raw=compatibleSetup(bank);queueMicrotask(()=>setupNotice(`${problem} Opened ${raw.setupName} instead.`));}
-    project=sanitize(raw);}catch{unreadable=browserStore;project=defaults();}
+    project=sanitize(raw);}catch{unreadable=!!api.web&&storedProject!=null;project=defaults();}
   // The autonomous driven in the background so the timeline is whole before Run is pressed: the route it drove and its
   // frames (kept, so coming back to the tab is instant), which route is being driven now, and whether it is on screen.
   let bgRunCache=null,bgRunBusy=null,bgRunShown=false,bgRunWait=null,watchedRun=false;// watchedRun: the timeline holds a run that was started with Run and driven live
   let replayTimer=0;// the Pause button's replay of the recording (a requestAnimationFrame id), 0 when it is not playing
+  let runPins=null;// the paths as they were when the run on the timeline started
   let runData=null,liveFrame=null,reportKey='',lastReport=null,estimateTimer=0,estimateSeq=0;const estimates=new Map();
   // Run & review's side views (Code, Results, Log) and the Results parts shown before and after a run.
   let runViews=null,resultsReady=null,replayBox=null,reportShown=-1;
@@ -332,7 +336,7 @@ public class MyAuto implements DeckAutonomous {
       else if(note){note.textContent=`Saved automatically · ${new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`;note.classList.remove('failed');}return true;}
     catch(error){
       saveProblem=unreadable||error.name==='TorqueOtherTab'?error.message:'';
-      if(browserStore)window.TorqueStorageUI.projectError({error,retry:save,original:unreadable?storedProject:null});
+      if(browserStore||unreadable)window.TorqueStorageUI.projectError({error,retry:save,original:unreadable?storedProject:null});
       if(note){note.textContent=unreadable?error.message:browserStore?'Changes not saved in this browser.':'Could not save, because this computer’s storage for robots is full.';note.classList.add('failed');}
       return false;}}
 
@@ -627,7 +631,9 @@ public class MyAuto implements DeckAutonomous {
   function load(){
     if(!native){info=null;draw();return Promise.resolve();}
     const seq=(load.seq=(load.seq||0)+1);loadError='';
-    const operation=(async()=>{try{const next=await api.sim('load',engineConfig());if(seq!==load.seq)return;if(next.field!=='empty'){await three();if(seq!==load.seq)return;}info=next;timedPanel();
+    const operation=(async()=>{try{const next=await api.sim('load',engineConfig());if(seq!==load.seq)return;
+      // A run pressed just before the reload can still report that it is running, and this load has ended it.
+      if(runState==='running')runGone();if(next.field!=='empty'){await three();if(seq!==load.seq)return;}info=next;timedPanel();
       const g=geometry();try{field.validate(start,g);}catch{start=field.constrain(start,g);preview={...start};}
       if(!L().start&&!planner.safePose(start,info.fieldZones,info.footprint,info.bounds)){const clear=clearStart(g);if(clear){start=clear;preview={...start};}}
       if(!planner.safePose(start,info.fieldZones,info.footprint,info.bounds))status('#start-status','The robot overlaps part of the field here. Move it somewhere clear.');
@@ -638,7 +644,9 @@ public class MyAuto implements DeckAutonomous {
   }
   let reloadTimer=null,reloadWaiters=[];
   async function reloadNow(){clearTimeout(reloadTimer);reloadTimer=null;const waiters=reloadWaiters.splice(0);try{await load();await placeModel();}finally{for(const resolve of waiters)resolve();}}
-  function reload(){runAttempt++;clearTimeout(reloadTimer);load.seq=(load.seq||0)+1;info=null;loading=new Promise(resolve=>reloadWaiters.push(resolve));reloadTimer=setTimeout(()=>void reloadNow(),150);}
+  // The engine loads the field anew, and the run that was going goes with the old one.
+  function runGone(){runState='idle';status('#sim-run-status','Stopped. Press Run to start again.');transport();}
+  function reload(){runAttempt++;clearTimeout(reloadTimer);load.seq=(load.seq||0)+1;info=null;if(runState!=='idle')runGone();loading=new Promise(resolve=>reloadWaiters.push(resolve));reloadTimer=setTimeout(()=>void reloadNow(),150);}
   async function ready(){if(!native)throw Error('The simulation runs only in the installed Torque app.');
     if(!loading&&!info)void load();
     while(loading){const pending=loading;await pending;if(loading===pending)break;}
@@ -657,7 +665,7 @@ public class MyAuto implements DeckAutonomous {
   // What a frame shows on the field. Frames keep coming while the practice clock runs after the robot has stopped;
   // one that shows the same picture as the last is not drawn again.
   function pictureKey(f){
-    const t=f.truth,m=f.mechanisms,c=m?.command;let k=`${t.x.toFixed(2)} ${t.y.toFixed(2)} ${t.heading.toFixed(1)} ${t.z||0} ${f.estimate?`${f.estimate.x.toFixed(2)} ${f.estimate.y.toFixed(2)}`:''} ${f.follower?.closest?.x} ${f.hit?.join()} ${m?JSON.stringify(m):''}`;
+    const t=f.truth,m=f.mechanisms,c=m?.command;let k=`${t.x.toFixed(2)} ${t.y.toFixed(2)} ${t.heading.toFixed(1)} ${t.z||0} ${f.estimate?`${f.estimate.x.toFixed(2)} ${f.estimate.y.toFixed(2)}`:''} ${f.follower?.closest?.x} ${f.hit?.join()} ${m?JSON.stringify(m):''} ${f.joints?JSON.stringify(f.joints):''}`;
     if(c&&(c.intake||c.feed||c.spin))k+=f.time;for(const b of f.fieldState?.balls||[])k+=`|${b.id} ${b.pos.x.toFixed(1)} ${b.pos.y.toFixed(1)} ${(b.z||0).toFixed(1)} ${b.state?.kind}`;return k;
   }
   // Adds a frame's position to a trail, which starts again after a jump (a reset); returns the trail.
@@ -665,7 +673,7 @@ public class MyAuto implements DeckAutonomous {
   function trailPoint(f){trail=trailAdd(trail,f);}
   function appendRunLog(line){logLines.push(line);logLines=logLines.slice(-200);$('#sim-log').textContent=logLines.join('\n');}
   // How a run ended, in one sentence, for the status line and Run output alike.
-  function finishedText(r){if(!r||!Number.isFinite(r.time))return 'Finished.';const last=L().pins.at(-1);let text=`Finished in ${r.time.toFixed(2)} s.`;
+  function finishedText(r){if(!r||!Number.isFinite(r.time))return 'Finished.';const last=(runPins||L().pins).at(-1);let text=`Finished in ${r.time.toFixed(2)} s.`;
     if(last&&['route','timed'].includes(r.kind))text+=` Ended ${Math.hypot(r.truth.x-last.x,r.truth.y-last.y).toFixed(2)} in from the last path’s end point.${r.kind==='timed'?' A timed drive cannot measure where it is.':''}`;
     return text+(r.violations?.length?` Touched ${r.violations.length} no-go zone${r.violations.length>1?'s':''}.`:' No zones touched.');}
   // What a run starts, by the kind the simulator says it is.
@@ -867,7 +875,7 @@ public class MyAuto implements DeckAutonomous {
   // The run report: rebuilt when a run ends and while its last pieces land, not on every frame.
     function runReport(){
     const frames=runData.frames(),end=[...frames].reverse().find(f=>f.result)?.result,m=frames.at(-1)?.mechanisms,key=JSON.stringify([runAttempt,frames[0]?.time,end?.time,end?.reason,m?.score,m?.landed,m?.shots]);if(key===reportKey)return;reportKey=key;
-    const report=lastReport=window.DeckSimReport.build(frames,{pins:L().pins,defaultPower:project.tuning.maxPathSpeed,autoSeconds:project.practice.mode==='teleop'?null:project.practice.autoSeconds,optimized:!!L().tested?.length,whole:project.practice.mode==='teleop'});
+    const report=lastReport=window.DeckSimReport.build(frames,{pins:runPins||L().pins,defaultPower:project.tuning.maxPathSpeed,autoSeconds:project.practice.mode==='teleop'?null:project.practice.autoSeconds,optimized:!!L().tested?.length,whole:project.practice.mode==='teleop'});
     if(reportShown!==runAttempt)reviewLeg=null;
     window.DeckSimReport.render($('#sim-run-report'),report,{onEdit:editPath,onSeek:t=>runData.seek(t),onExport:()=>{exportSelect('auto');exportSubSelect('auto',setupConn&&!!setupConn.mm===(project.controller==='motionmodule')?'send':'files');void api.page?.('export');},onOutput:()=>showRunView(2),onSetting:openSetting,
       selected:reviewLeg?.index??null,onSelect:leg=>{const changed=reviewLeg?.pin!==leg.pin;reviewLeg={index:leg.index,pin:leg.pin};if(changed)draw();}});
@@ -1130,14 +1138,15 @@ public class MyAuto implements DeckAutonomous {
   const dist2=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
   // Ramer-Douglas-Peucker: keep the points that carry the drawing's shape within `tolerance` inches.
   function simplify(points,tolerance){if(points.length<3)return points.slice();const a=points[0],b=points.at(-1);let worst=0,index=0;
-    for(let i=1;i<points.length-1;i++){const d=Math.abs((b.x-a.x)*(a.y-points[i].y)-(a.x-points[i].x)*(b.y-a.y))/(dist2(a,b)||1);if(d>worst){worst=d;index=i;}}
+    for(let i=1;i<points.length-1;i++){const p=points[i],dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1))),d=Math.hypot(p.x-a.x-dx*t,p.y-a.y-dy*t);if(d>worst){worst=d;index=i;}}
     return worst>tolerance?[...simplify(points.slice(0,index+1),tolerance).slice(0,-1),...simplify(points.slice(index),tolerance)]:[a,b];}
   // A drawn stroke becomes route pins: simplified, each moved clear of red areas. Starting near the
-  // end of the current route extends it; starting anywhere else replaces the pins.
+  // end of the current route extends it; starting anywhere else replaces the pins, and a drawing that begins away from
+  // the robot has its first point as a pin too.
   function drawnPath(points){
-    const l=L(),end=l.pins.at(-1)||start;if(points.length<2||dist2(points[0],points.at(-1))<2)return status('#sim-plan-status','Drag a longer path to draw the route.');
-    const extend=l.pins.length&&dist2(points[0],end)<=12;let keep=[];for(let tolerance=2;tolerance<64;tolerance*=1.5){keep=simplify(points,tolerance);if(keep.length-1+(extend?l.pins.length:0)<=32)break;}
-    const pins=[];for(const q of keep.slice(1)){const c=nearestPin(q);if(c&&!pins.some(p=>dist2(p,c)<1))pins.push({x:c.x,y:c.y,wait:0,action:''});}
+    const l=L(),end=l.pins.at(-1)||start;if(points.every(q=>dist2(points[0],q)<2))return status('#sim-plan-status','Drag a longer path to draw the route.');
+    const extend=l.pins.length&&dist2(points[0],end)<=12,from=extend||dist2(points[0],start)<=12?1:0;let keep=[];for(let tolerance=2;tolerance<64;tolerance*=1.5){keep=simplify(points,tolerance);if(keep.length-from+(extend?l.pins.length:0)<=32)break;}
+    const pins=[];for(const q of keep.slice(from)){const c=nearestPin(q);if(c&&!(pins.length&&dist2(pins.at(-1),c)<1))pins.push({x:c.x,y:c.y,wait:0,action:'',path:planner.pathEffects()});}
     if(!pins.length)return status('#sim-plan-status','There is no clear spot along that line. The whole robot must fit inside the field and outside the red areas.');
     l.pins=extend?l.pins.concat(pins).slice(0,32):pins.slice(0,32);selected=null;changed('pins');
     status('#sim-plan-status',`${extend?'Added':'Drew'} ${pins.length} pin${pins.length>1?'s':''} from your path. Planning…`);
@@ -1341,7 +1350,7 @@ public class MyAuto implements DeckAutonomous {
       const e=where==='path'?planner.pathEffects(subject):planner.pinEffects(subject);for(const key of ['steps','action','actionSeconds','cell'])subject[key]=e[key];if(where==='path')subject.kind=e.kind;
       commit();}});
   }
-  function finishEditor(){const box=$('#sim-effects');if(!effects.session)return;const invalid=[...box.querySelectorAll('input,textarea,select')].find(e=>!e.disabled&&!e.checkValidity());if(invalid){const section=invalid.closest('[data-sec]');if(section){const sections=[...box.querySelectorAll('[data-sec]')];box.querySelectorAll('[role=tab]')[sections.indexOf(section)]?.click();}invalid.reportValidity();return;}
+  function finishEditor(){const box=$('#sim-effects');if(!effects.session)return;const invalid=[...box.querySelectorAll('input,textarea,select')].find(e=>!e.disabled&&!e.closest('[hidden]:not([data-sec])')&&!e.checkValidity());if(invalid){const section=invalid.closest('[data-sec]');if(section){const sections=[...box.querySelectorAll('[data-sec]')];box.querySelectorAll('[role=tab]')[sections.indexOf(section)]?.click();}invalid.reportValidity();return;}
     try{const kind=effects.session.target.kind;effects.session.commit();effects.session=null;effects.pickPoint=null;targetPick=null;box.hidden=true;box.replaceChildren();effects.index=-1;changed(kind==='zone'?'zones':'plan');programPanel();graph.focus({preventScroll:true});}catch(e){box.querySelector('.sim-editor-save-note').textContent=e.message;}}
   const pressedIn=(box,attr,value)=>{for(const b of box.querySelectorAll(`[data-${attr}]`))b.setAttribute('aria-pressed',String(b.dataset[attr]===value));};
   document.addEventListener('pointerdown',e=>{const box=$('#sim-effects');if(!effects.session||box.contains(e.target))return;if(targetPick&&graph.contains(e.target))return;if(e.target.closest?.('#sim-stop'))return;e.preventDefault();e.stopImmediatePropagation();box.querySelector('.sim-editor-save-note').textContent='Press Done to save before editing another object.';},true);
@@ -1374,7 +1383,7 @@ public class MyAuto implements DeckAutonomous {
     try{const z=planner.validateZone({id:'zone-'+Date.now().toString(36),type:'polygon',points});L().zones.push(z);selected={kind:'zone',id:z.id};selectTab('plan');changed('zones');}catch(e){status('#sim-plan-status',e.message);}}
   graph.addEventListener('contextmenu',event=>{if(!active||tab!=='plan'||effects.session||pathLocked())return;const p=toField(event);const h=p&&(hit(p)||pathHit(p));if(!h)return;event.preventDefault();if(h.kind==='control')return;
     if(hold?.fired)return;clearTimeout(hold?.timer);hold=null;
-    if(h.kind==='pin'||h.kind==='path'){drag=null;pendingPin=null;openEffects(h,event);return;}selected=h;removeSelected();});
+    if(h.kind==='pin'||h.kind==='path'){drag=null;pendingPin=null;openEffects(h,event);return;}if(h.kind!=='handle')selected=h;removeSelected();});
   graph.addEventListener('pointermove',event=>{
     if(!active||effects.session)return;holdMove(event);const p=toField(event);if(!p)return;
     // A locked mouse moves the robot by its own motion, so pushing into a wall never builds up
@@ -1401,7 +1410,7 @@ public class MyAuto implements DeckAutonomous {
     graph.focus({preventScroll:true});pointer=event.pointerId;graph.setPointerCapture(event.pointerId);
     const existing=hit(p);
     if(existing?.kind==='control'&&!sketch){drag={...existing,clientX:event.clientX,clientY:event.clientY};return;}
-    if(existing&&(!sketch||tool!=='shape')){selected=existing;if(existing.kind==='handle')drag={...existing,zone:JSON.parse(JSON.stringify(zoneById(existing.id)))};else if(existing.kind==='zone')drag={...existing,downTime:performance.now(),clientX:event.clientX,clientY:event.clientY,from:p,zone:JSON.parse(JSON.stringify(zoneById(existing.id)))};else{drag={...existing,downTime:performance.now(),clientX:event.clientX,clientY:event.clientY,from:p,pin:{...L().pins[existing.index]}};holdStart(existing,event);}draw();zonePanel();pinPanel();return;}
+    if(existing&&(!sketch||tool!=='shape')){if(existing.kind!=='handle')selected=existing;if(existing.kind==='handle')drag={...existing,zone:JSON.parse(JSON.stringify(zoneById(existing.id)))};else if(existing.kind==='zone')drag={...existing,downTime:performance.now(),clientX:event.clientX,clientY:event.clientY,from:p,zone:JSON.parse(JSON.stringify(zoneById(existing.id)))};else{drag={...existing,downTime:performance.now(),clientX:event.clientX,clientY:event.clientY,from:p,pin:{...L().pins[existing.index]}};holdStart(existing,event);}draw();zonePanel();pinPanel();return;}
     if(!sketch&&planner.contains(p,planner.body(preview,geometry().footprint))){startGrab={dx:preview.x-p.x,dy:preview.y-p.y};graph.dataset.dragging='true';
       // A mouse grabs the robot by its centre: the pointer is locked and drawn there until release.
       if(event.pointerType==='mouse'&&graph.requestPointerLock){startGrab={dx:0,dy:0};void api.cursor?.('prepare').catch(()=>{});try{graph.requestPointerLock()?.catch?.(()=>{});}catch{}}
@@ -1422,7 +1431,7 @@ public class MyAuto implements DeckAutonomous {
     const held=hold?.fired;clearTimeout(hold?.timer);hold=null;
     if(pendingPin){const p=pendingPin;pendingPin=null;if(!held)addPin(p);return;}
     if(held){drag=null;return;}
-    if(grabbed){const clear=nearestPin(preview,72,preview.heading);if(clear&&Math.hypot(clear.x-preview.x,clear.y-preview.y)>.75)status('#start-status','Moved to the nearest clear spot outside the red area.');if(clear)preview={...preview,...clear};try{commit(preview);}catch(e){status('#start-status',e.message);preview={...start};tool='start';draw();}releaseCursor();return;}
+    if(grabbed){const clear=nearestPin(preview,72,preview.heading);if(clear&&Math.hypot(clear.x-preview.x,clear.y-preview.y)>.75)status('#start-status','Moved to the nearest clear spot outside the red area.');if(clear)preview={...preview,...clear};try{commit(preview);}catch(e){status('#start-status',e.message);preview={...start};tool='start';draw();schedulePlan();}releaseCursor();return;}
     if(tool==='draw'&&stroke){const drawn=stroke;stroke=null;$('#sim-draft').replaceChildren();drawnPath(drawn);return;}
     if(drag?.kind==='draw'){const z=drag.zone;drag=null;showDraft(null);if(z&&(z.type==='circle'?z.radius>=.75:z.width>=1&&z.height>=1)){if(L().zones.length>=24)status('#sim-plan-status','You can add up to 24 zones.');else{L().zones.push(planner.validateZone(z));selected={kind:'zone',id:z.id};selectTab('plan');changed('zones');}}return;}
     if(drag){const moved=drag.moved,kind=drag.kind,index=drag.index,downTime=drag.downTime;drag=null;if(moved){lastPinTap=null;changed(kind==='pin'||kind==='control'?'pins':'zones');}else if(['pin','zone'].includes(kind)&&performance.now()-downTime<500){const now=performance.now(),previous=lastPinTap;lastPinTap={kind,index,id:selected?.id,layout:L().id,time:now,x:event.clientX,y:event.clientY};if(previous&&previous.layout===L().id&&previous.kind===kind&&previous.index===index&&(kind!=='zone'||previous.id===selected?.id)&&now-previous.time<500&&Math.hypot(previous.x-event.clientX,previous.y-event.clientY)<10){lastPinTap=null;if(kind==='zone')openZoneEffects({kind:'zone',id:selected.id},event);else openEffects({kind:'pin',index},event);}}}
@@ -1468,7 +1477,7 @@ public class MyAuto implements DeckAutonomous {
   $('#sim-preview-play').onclick=()=>{if(previewTimer)return previewStop();const c=previewPath();if(!c)return;if(previewAt>=1000)previewAt=0;const seconds=Math.max(2,Math.min(20,c.poses.at(-1).s/30));let last=performance.now();
     $('#sim-preview-play').textContent='Pause';const tick=now=>{previewAt=Math.min(1000,previewAt+(now-last)/seconds);last=now;$('#sim-preview').value=String(Math.round(previewAt));drawPreview();if(previewAt<1000&&tab==='plan'&&L().route===c.route)previewTimer=requestAnimationFrame(tick);else previewStop();};previewTimer=requestAnimationFrame(tick);};
   for(const b of $$('[data-zoom]'))b.onclick=()=>{if(b.dataset.zoom==='fit'){zoom.z=1;applyZoom();}else zoomBy(b.dataset.zoom==='in'?1.4:1/1.4);};
-  graph.addEventListener('pointercancel',()=>{releaseCursor();delete graph.dataset.dragging;$('#sim-grab-cursor')?.remove();clearTimeout(hold?.timer);hold=null;pendingPin=null;pointer=null;drag=null;stroke=null;showDraft(null);preview={...start};draw();});
+  graph.addEventListener('pointercancel',()=>{releaseCursor();if(graph.dataset.dragging)schedulePlan();delete graph.dataset.dragging;$('#sim-grab-cursor')?.remove();clearTimeout(hold?.timer);hold=null;pendingPin=null;pointer=null;drag=null;stroke=null;showDraft(null);preview={...start};draw();});
   graph.addEventListener('keydown',event=>{
     if(effects.session||!active||tab!=='plan'||event.ctrlKey||event.metaKey||event.altKey||pathLocked())return;
     if(tool==='start'){
@@ -1485,12 +1494,13 @@ public class MyAuto implements DeckAutonomous {
     if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();removeSelected();return;}
     const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[event.key];
     const target=selected.kind==='zone'?zoneById(selected.id):L().pins[selected.index];if(!target)return;
-    if(delta){event.preventDefault();const s=event.shiftKey?.1:1,next={x:target.x+delta[0]*s,y:target.y+delta[1]*s};if(selected.kind==='pin')Object.assign(target,placePin(next));else{target.x=next.x;target.y=next.y;if(target.type==='polygon')for(const q of target.points){q.x+=delta[0]*s;q.y+=delta[1]*s;}}changed(selected.kind==='zone'?'zones':'pins');}
+    if(delta){event.preventDefault();const s=event.shiftKey?.1:1,next={x:target.x+delta[0]*s,y:target.y+delta[1]*s};if(selected.kind!=='zone')Object.assign(target,placePin(next));else{target.x=next.x;target.y=next.y;if(target.type==='polygon')for(const q of target.points){q.x+=delta[0]*s;q.y+=delta[1]*s;}}changed(selected.kind==='zone'?'zones':'pins');}
     else if(selected.kind==='zone'&&(event.key==='['||event.key===']')){event.preventDefault();target.angle=((target.angle||0)+(event.key===']'?15:-15)+360)%360;changed('zones');}
   });
   function addPin(p){
     if(L().pins.length>=32)return status('#sim-plan-status','You can add up to 32 pins.');const q=placePin(p);
-    L().pins.push({x:q.x,y:q.y,wait:0,action:''});selected={kind:'pin',index:L().pins.length-1};selectTab('plan');changed('pins');if(Math.hypot(q.x-p.x,q.y-p.y)>.75)status('#sim-plan-status',`Pin ${L().pins.length} moved to the nearest clear spot outside the red area.`);
+    // With a whole path from the start (as a drawn or imported pin), so opening its card adds nothing for Ctrl+Z to undo.
+    L().pins.push({x:q.x,y:q.y,wait:0,action:'',path:planner.pathEffects()});selected={kind:'pin',index:L().pins.length-1};selectTab('plan');changed('pins');if(Math.hypot(q.x-p.x,q.y-p.y)>.75)status('#sim-plan-status',`Pin ${L().pins.length} moved so the whole robot stays on the field.`);
   }
   function removeSelected(){
     const l=L();if(selected?.kind==='zone')l.zones=l.zones.filter(z=>z.id!==selected.id);else if(['pin','path'].includes(selected?.kind))l.pins.splice(selected.index,1);else return;
@@ -1549,8 +1559,12 @@ public class MyAuto implements DeckAutonomous {
     if(!sameRoute){openCards.clear();openCards.layout=l.id;openCards.count=l.pins.length;openCards.last=-1;}
     if(open>=0&&open!==openCards.last)openCards.add(open);openCards.last=open;
     const opened=[...openCards].filter(i=>l.pins[i]).sort((a,b)=>a-b),key=q=>[q.path?.rotate,q.path?.style,finite(q.turn)?q.turnMode||'absolute':'keep',q.action,q.path?.action,q.steps,q.path?.steps,q.path?.controls?.length||0];
-    const shape=JSON.stringify([l.id,l.pins.length,opened,holonomic,project.tuning.maxPathSpeed,JSON.stringify(stepCatalog()),opened.map(i=>key(l.pins[i]))]);
-    if(list.dataset.shape===shape)return syncPaths();
+    // A card's boxes write to its own pin and path: those are filled in where they are, and every card is built again when
+    // Undo, Optimize, an import or the pop-up put others in their place.
+    for(const i of opened){const q=l.pins[i];q.path=Object.assign(q.path||{},planner.pathEffects(q.path));}
+    const objects=l.pins.flatMap(q=>[q,q.path]),same=objects.length===openCards.objects?.length&&objects.every((o,i)=>o===openCards.objects[i]);openCards.objects=objects;
+    const shape=JSON.stringify([l.id,l.style,l.pins.length,opened,holonomic,project.tuning.maxPathSpeed,JSON.stringify(stepCatalog()),opened.map(i=>key(l.pins[i]))]);
+    if(same&&list.dataset.shape===shape)return syncPaths();
     const focus=list.contains(document.activeElement)?document.activeElement.id:'';list.dataset.shape=shape;
     const first=document.createElement('li');first.className='sim-path-start';
     first.innerHTML='<span class="sim-badge">S</span><span class="sim-path-title">Start</span><span class="sim-path-at" data-at></span><button type="button" class="text-button" data-edit-start aria-expanded="false">Edit</button>';
@@ -1581,7 +1595,7 @@ public class MyAuto implements DeckAutonomous {
     li.querySelector('[data-duplicate]').onclick=()=>{if(l.pins.length>=32)return;const copy=JSON.parse(JSON.stringify(p)),spot=nearestPin({x:p.x+12,y:p.y})||nearestPin({x:p.x-12,y:p.y});if(!spot)return status('#sim-plan-status','There is no clear spot near this end point for a copy.');
       Object.assign(copy,spot);if(copy.path)copy.path.controls=null;l.pins.splice(i+1,0,copy);selected={kind:'pin',index:i+1};changed('pins');status('#sim-plan-status',`${name} copied as Path ${i+2}.`);};
     if(!isOpen)return li;
-    const path=p.path=planner.pathEffects(p.path),body=document.createElement('div');body.className='sim-path-body';
+    const path=p.path,body=document.createElement('div');body.className='sim-path-body';
     const row=(label,inner,id='')=>`<div class="sim-edit-row${label==='Actions'?' wide':''}"><span class="sim-field-label"${id?` id="${id}"`:''}>${label}</span><div class="sim-field-main">${inner}</div></div>`;
     body.innerHTML=`<div class="sim-part-head"><h4>Drive there</h4><span class="sim-part-tools"><button type="button" class="secondary sim-path-preview" data-preview="${i}" title="Shows an outline of the robot driving this path, and what happens at its pin">▶ Preview</button><button type="button" class="text-button" data-reset title="Go back to a plain path: default power, heading and shape, and no actions">Reset</button></span></div>
       <div class="sim-grid3 sim-path-top"><div><label for="path-x">End X · in</label><input id="path-x" type="number" step="any"></div><div><label for="path-y">End Y · in</label><input id="path-y" type="number" step="any"></div><div><label for="path-power">Power · 0–1</label><input id="path-power" type="number" min="0" max="1" step="any" placeholder="${project.tuning.maxPathSpeed??.8}" title="Motor power for this path. Leave it empty to use the default from Setup, ${project.tuning.maxPathSpeed??.8}."></div></div>
@@ -1599,20 +1613,20 @@ public class MyAuto implements DeckAutonomous {
     const number=(input,assign,min=-Infinity,max=Infinity,optional=false)=>{input.onchange=e=>{const raw=e.target.value.trim(),v=e.target.valueAsNumber;
       if(optional&&raw===''){e.target.setCustomValidity('');assign(null);return changed('plan');}
       if(!finite(v)||v<min||v>max){e.target.setCustomValidity(`Enter a number${finite(min)?' from '+min:''}${finite(max)?' to '+max:''}.`);e.target.reportValidity();return;}
-      e.target.setCustomValidity('');assign(v);p.path=planner.pathEffects(path);changed('plan');};};
+      e.target.setCustomValidity('');assign(v);Object.assign(path,planner.pathEffects(path));changed('plan');};};
     const move=()=>{const want={x:q('#path-x').valueAsNumber,y:q('#path-y').valueAsNumber};if(!finite(want.x)||!finite(want.y))return syncPaths();
       const c=placePin(want);
       p.x=c.x;p.y=c.y;if(Math.hypot(c.x-want.x,c.y-want.y)>.75)status('#sim-plan-status',`${name} now ends where the whole robot stays on the field.`);changed('pins');};
     q('#path-x').onchange=q('#path-y').onchange=move;
-    onChoice(body,'path-heading',v=>{path.rotate=v;if(path.rotate==='track'&&!path.target){const b=geometry().bounds;path.target={x:field.round((b.x0+b.x1)/2),y:field.round(b.y1-8)};}p.path=planner.pathEffects(path);changed('plan');});
+    onChoice(body,'path-heading',v=>{path.rotate=v;if(path.rotate==='track'&&!path.target){const b=geometry().bounds;path.target={x:field.round((b.x0+b.x1)/2),y:field.round(b.y1-8)};}Object.assign(path,planner.pathEffects(path));changed('plan');});
     if(q('#path-heading-value')){const [key]=HEADING_VALUE[path.rotate];number(q('#path-heading-value'),v=>path[key]=key==='heading'?field.heading(v):key==='spins'?Math.round(v)||1:v);}
     if(q('#path-target-x'))for(const axis of ['x','y'])number(q('#path-target-'+axis),v=>path.target={...path.target,[axis]:v});
-    onChoice(body,'path-shape',v=>{if(v==='custom'){path.controls=startControls(i);path.style=null;}else{path.controls=null;path.style=v||null;}path.shapeAuto=false;p.path=planner.pathEffects(path);changed('plan');if(v==='custom')status('#sim-plan-status',`${name} is now a custom curve. Drag its two handles on the field to shape it.`);});
+    onChoice(body,'path-shape',v=>{if(v==='custom'){path.controls=startControls(i);path.style=null;}else{path.controls=null;path.style=v||null;}path.shapeAuto=false;Object.assign(path,planner.pathEffects(path));changed('plan');if(v==='custom')status('#sim-plan-status',`${name} is now a custom curve. Drag its two handles on the field to shape it.`);});
     if(path.controls){const b=geometry().bounds;path.controls.forEach((_,j)=>{number(q(`#path-c${j}x`),v=>path.controls[j]={...path.controls[j],x:v},b.x0,b.x1);number(q(`#path-c${j}y`),v=>path.controls[j]={...path.controls[j],y:v},b.y0,b.y1);});}
     number(q('#path-power'),v=>path.power=v,0,1,true);
-    stepsEditor(q('#path-steps'),'path',path,()=>{p.path=planner.pathEffects(path);changed('plan');},`path-${i}-steps`);
+    stepsEditor(q('#path-steps'),'path',path,()=>{Object.assign(path,planner.pathEffects(path));changed('plan');},`path-${i}-steps`);
     q('[data-preview]').onclick=()=>previewOne(i);
-    q('#path-note').onchange=e=>{path.note=e.target.value.slice(0,160);p.path=planner.pathEffects(path);changed('plan');};
+    q('#path-note').onchange=e=>{path.note=e.target.value.slice(0,160);Object.assign(path,planner.pathEffects(path));changed('plan');};
     q('[data-reset]').onclick=()=>{p.path=planner.pathEffects({});changed('plan');status('#sim-plan-status',`${name} is back to a plain path.`);};
     return li;
   }
@@ -1665,7 +1679,10 @@ public class MyAuto implements DeckAutonomous {
   let worker=null;
   function planWith(request){
     if(worker===null){try{worker=new Worker('simulation-worker.js');}catch{worker=false;}}
-    if(worker)return new Promise((resolve,reject)=>{const id=++planWith.id,w=worker,cleanup=()=>{clearTimeout(timer);w.removeEventListener('message',done);w.removeEventListener('error',failed);},done=event=>{if(event.data?.id!==id)return;cleanup();event.data.error?reject(Object.assign(Error(event.data.error),{issues:event.data.issues||[]})):resolve(event.data.result);},failed=event=>{cleanup();reject(Error(event.message||'The planner stopped. Adjust the route and try again.'));},timer=setTimeout(()=>{cleanup();reject(Error('Planning took too long. Simplify the zones or add intermediate pins.'));},30000);w.addEventListener('message',done);w.addEventListener('error',failed);w.postMessage({id,...request});});
+    // A worker that hangs or breaks is stopped, and the routes still waiting for it go to a new one ('replaced').
+    if(worker)return new Promise((resolve,reject)=>{const id=++planWith.id,w=worker,cleanup=()=>{clearTimeout(timer);w.removeEventListener('message',done);w.removeEventListener('error',failed);w.removeEventListener('replaced',again);},
+      replace=()=>{cleanup();w.terminate();if(worker===w)worker=null;w.dispatchEvent(new Event('replaced'));},again=()=>{cleanup();resolve(planWith(request));},
+      done=event=>{if(event.data?.id!==id)return;cleanup();event.data.error?reject(Object.assign(Error(event.data.error),{issues:event.data.issues||[]})):resolve(event.data.result);},failed=event=>{replace();reject(Error(event.message||'The planner stopped. Adjust the route and try again.'));},timer=setTimeout(()=>{replace();reject(Error('Planning took too long. Simplify the zones or add intermediate pins.'));},30000);w.addEventListener('message',done);w.addEventListener('error',failed);w.addEventListener('replaced',again);w.postMessage({id,...request});});
     // Without a worker, the same as simulation-worker.js: a route that cannot keep clear still runs, on physics.
     return script('vendor/planning.js').then(()=>{const {project:p,footprint:f,fieldZones:z,field:b}=request;try{return planner.plan(p,f,z,b);}catch(e){let issues=[];try{issues=planner.analyze(p,f,z,b,true);}catch{}try{return planner.planLoose(p,f,z,b,issues);}catch{throw Object.assign(e,{issues});}}});
   }
@@ -1709,7 +1726,8 @@ public class MyAuto implements DeckAutonomous {
       for(let from=0;from<planned.length;from+=6){check();status('#sim-plan-status',`Test-driving shape combinations ${rows.length+1}–${rows.length+Math.min(6,planned.length-from)}…`);const batch=planned.slice(from,from+6),results=await call('evaluate',batch.map(c=>trialRoute(c.route)));check();for(const [i,candidate]of batch.entries()){const result=results[i],last=l.pins.at(-1),ok=!!(result?.ok&&result.violations===0&&Math.hypot(result.truth.x-last.x,result.truth.y-last.y)<1.5),row={label:candidate.label,time:result?.time,ok,note:result?.error||(!ok?'touched a zone or missed the final pin':'')};rows.push(row);if(ok&&(!chosen||result.time<chosen.time))chosen={...candidate,time:result.time,row};}}};
     try{const candidates=C.drives[project.robot.drivetrain].holonomic?planner.shapeCandidates(request.project):[{project:request.project,styles:l.pins.map(()=> 'sharp'),label:'Tank route'}];await compare(candidates);if(chosen&&l.pins.length>4)await compare(planner.shapeCandidates(request.project,chosen.styles));
       if(!chosen)throw Error(reason||'None of the shapes tried finished clear of obstacles and on target. Leave more space around obstacles, or move the pins.');check();
-      l.pins=chosen.project.pins;l.route=chosen.route;l.tested=rows.map(r=>({...r,best:r===chosen.row}));estimates.set(l.id,{route:chosen.route,time:chosen.time,violations:0,miss:0});refreshDiagnostics();save();draw();pinPanel();tested();programPanel();status('#sim-plan-status',`Fastest safe route found: ${chosen.label.toLowerCase()}, ${chosen.time.toFixed(2)} s. Shapes you set yourself were kept.`);void autoExport();
+      // Only the shapes: the turns MECH.prepare aimed at the hive go on following the pin, its actions and the shooter.
+      l.pins=l.pins.map((p,i)=>{const {style,shapeAuto}=chosen.project.pins[i].path||{};return shapeAuto===undefined?p:{...p,path:{...planner.pathEffects(p.path),style,shapeAuto}};});l.route=chosen.route;l.tested=rows.map(r=>({...r,best:r===chosen.row}));estimates.set(l.id,{route:chosen.route,time:chosen.time,violations:0,miss:0});refreshDiagnostics();save();draw();pinPanel();tested();programPanel();status('#sim-plan-status',`Fastest safe route found: ${chosen.label.toLowerCase()}, ${chosen.time.toFixed(2)} s. Shapes you set yourself were kept.`);void autoExport();
     }catch(e){said=e.message;status('#sim-plan-status',said);}finally{optimizing=false;transport();exportRender();
       // The edit just before Optimize cleared the route, and the plan it asked for was canceled above: plan it now, then say again what Optimize found.
       if(!l.route&&l===L()&&l.pins.length)void plan().then(route=>{if(route&&said)status('#sim-plan-status',said);});}
@@ -1724,7 +1742,7 @@ public class MyAuto implements DeckAutonomous {
   $('#sim-clear-pins').onclick=()=>{L().pins=[];selected=null;changed('pins');};
   // A .pp from the Pedro Pathing visualizer (or Deck) replaces the starting pose and paths; one Ctrl+Z undoes it.
   $('#sim-import-pp').onclick=async()=>{try{const file=await api.simFile('pp-open');if(!file)return;const l=L(),fp=geometry().footprint,r=exporter.fromPP(file.text,{field:l.field,bounds:geometry().bounds,robot:{length:fp.front+fp.rear,width:2*fp.half}});
-    l.start=start=field.validate({...r.start},geometry());l.pins=r.pins;if(r.zones.length||r.exact)l.zones=r.zones;preview={...start};selected=null;inputs();changed('zones');if(native&&info)void api.sim('start',start).catch(()=>{});
+    l.start=start=field.validate({...r.start},geometry());l.pins=r.pins.map(p=>({...p,path:planner.pathEffects(p.path)}));if(r.zones.length||r.exact)l.zones=r.zones;preview={...start};selected=null;inputs();changed('zones');if(native&&info)void api.sim('start',start).catch(()=>{});
     status('#sim-plan-status',`Imported ${r.pins.length} path${r.pins.length===1?'':'s'} from ${file.name}${r.exact?' exactly as Torque saved them':''}. Ctrl+Z undoes it.${r.notes.length?' '+r.notes.join(' '):''}`);}catch(e){status('#sim-plan-status',e.message);}};
   $('#sim-clear-zones').onclick=()=>{L().zones=[];selected=null;changed('zones');};
 
@@ -1882,6 +1900,7 @@ public class MyAuto implements DeckAutonomous {
       if(needsRoute&&(edited||!route||bgRunCache?.route!==route))route=await plan();
       if(attempt!==runAttempt)return;
       if(!route&&needsRoute){runState='idle';transport();return status('#sim-run-status',L().pins.length?`The route can't be planned yet: ${planError||'check the Path planning tab.'}`:'No route yet. Add at least one path in Path planning first.');}
+      runPins=structuredClone(L().pins);
       // A planned route in Autonomous is already driven and on the timeline (previewRun): Run plays it from 0 s.
       if(project.practice.mode==='autonomous'&&project.program.kind==='route'){await previewRun(true);if(attempt!==runAttempt)return;if(bgRunShown){runState='idle';status('#sim-run-status','Running.');
         // The run is the recording, so nothing comes from the simulator: Run output says what a run would.
@@ -1933,7 +1952,7 @@ public class MyAuto implements DeckAutonomous {
     if(!route||routeBlocked())return;
     if(!force&&watchedRun&&runData.frames().length>1&&!bgRunShown)return;
     if(bgRunShown&&same(bgRunCache))return;
-    const show=frames=>{replayStop();trail=[];lastReport=null;reportKey='';reviewLeg=null;bgRunShown=true;watchedRun=false;runData.load(frames);liveFrame=frames.at(-1);runData.seek(0);telemetry();transport();};
+    const show=frames=>{replayStop();trail=[];lastReport=null;reportKey='';reviewLeg=null;bgRunShown=true;watchedRun=false;runPins=structuredClone(L().pins);runData.load(frames);liveFrame=frames.at(-1);runData.seek(0);telemetry();transport();};
     if(same(bgRunCache))return show(bgRunCache.frames);
     if(bgRunShown){bgRunShown=false;runData.reset();liveFrame=null;frame=null;transport();}
     if(bgRunBusy!==route){bgRunBusy=route;bgRunWait=(async()=>{

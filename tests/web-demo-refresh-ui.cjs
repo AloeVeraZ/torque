@@ -52,7 +52,10 @@ function replace(file,pattern,replacement){
         return (await file.getFile()).text();
       },name);
       await page.goto(url);await click(folder?'#web-folder-pick':'#web-browser-store');
-      await click('#simulate-tab');await click('#sim-tab-plan');await click('#sim-demo-new-route');
+      // What the student may set on the demo itself: its autonomous's name and the practice times.
+      await click('#export-tab');await click('#export-auto-tab-send');await click('[data-at=rename]');await page.fill('#at-name-input','Red left side');await click('[data-at-go]');
+      await click('#simulate-tab');await click('#sim-tab-run');await page.locator('#sim-auto-seconds').evaluate(e=>{e.value='20';e.dispatchEvent(new Event('change'));});
+      await click('#sim-tab-plan');await click('#sim-demo-new-route');
       const route=page.getByLabel('Route name',{exact:true});
       await route.fill('Our route');await route.press('Enter');
       await click('#robot-setup-tab');await selected(demo);
@@ -78,6 +81,8 @@ function replace(file,pattern,replacement){
       assert.equal(kit.robot.massLb,expected.mass);assert.equal(turn(kit).name,expected.route);
       assert.equal(kit.robot.appearance,'strafer');assert.equal(kit.model,null);
       assert.equal(kit.layouts.find(l=>l.id===kit.active).name,'Our route');
+      assert.equal(byId(before,slot).layouts.find(l=>l.id==='preset-startermecanum').autoName,'Red left side');
+      assert.equal(kit.layouts.find(l=>l.id==='preset-startermecanum').autoName,'Red left side');assert.equal(kit.practice.autoSeconds,20);
       assert.equal(after.setupId,before.setupId);
       assert.equal(after.setups.length,2);assert.equal(copy.robot.massLb,mass);
       assert.deepEqual(copy.robot,byId(before,id).robot);
