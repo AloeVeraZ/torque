@@ -41,6 +41,63 @@ test('a CAD part marked Turret stays Turret, and Kicker stays Kicker after a rel
   S.project.model.parts=[];assignPart({key:'k',name:'Arm <1>',children:[]},'kicker');assert.equal(choiceOf(reload()),'kicker');
 });
 
+test('swapped motor names keep each wheel on the port it was checked on',async()=>{
+  const names=['fl','fr','bl','br'],keys=['frontLeft','frontRight','backLeft','backRight'],port=['fr','fl','bl','br'];
+  const S={readout:names.map((name,i)=>({name,hub:'control',port:port.indexOf(name)})),autoSim:()=>false,activeConfig:()=>({name:'Team',xml:''}),setupConn:{},setupRead:{},confirm:()=>true,calKeepRead:f=>f(),
+    project:{robot:{devices:{},wiring:{hubs:{expansion:false}}},calibration:{}},configReadout:()=>S.readout,wheelPlan:()=>({renames:{fr:'fl',fl:'fr'},rows:keys.map((key,i)=>({key,name:port[i],to:names[i],direction:'FORWARD'}))}),
+    RobotConfig:{withMotorNames:()=>'',configurationName:n=>n,copyName:n=>n},window:{DeckFieldAuto:{renameFound(){}}},wheelChecked(){},applyWiring(w){S.project.robot.wiring=w;},
+    putConfiguration:async()=>{S.readout=names.map((name,i)=>({name,hub:'control',port:i}));return {ok:true};}};
+  const {putWheelNames}=run(['putWheelNames','chassisToSimulate'],S);assert.equal((await putWheelNames({})).ok,true);
+  assert.deepEqual(keys.map(k=>S.project.robot.wiring.devices['robot.'+k].port),[0,1,2,3]);
+});
+
+// Calibrate's mechanism panels: one motor on a lift, its record, and what Torque Debug is sent.
+function calRig(rec={}){
+  const {$,els}=page(),m={id:'lift',name:'Lift',template:'T1',row:{name:'lift'},feedback:{},sensors:[]},on={},box={dataset:{html:'old'},addEventListener:(type,fn)=>{on[type]=fn;}};els['#cal-gates']=box;let now=0,at=0;const heard=[],sent=[];
+  const S={$,m,sent,TU:require('../ui/sim-tune.js'),finite:Number.isFinite,mechRun:null,mechOff(){},calTemp:{setup:'a'},calOpen:{},performance:{now:()=>now},tuningFrameAt:0,calTargetKey:()=>'robot',calKey:()=>'m:lift:pos',calCmd:()=>'M',calFix:v=>String(v),calUnit:()=>'°',
+    project:{setupId:'a',robot:{},mechanisms:{shooter:{}},calibration:{mechs:{lift:{range:{lo:-1000,hi:1000},transform:{perTurn:1},...rec}}}},calRec:id=>S.project.calibration.mechs[id],calTransform:(_m,r)=>r.transform,calUnitsNow:()=>at,calMechList:()=>[m],calGates(){S.drawn=(S.drawn||0)+1;},calRender(){},calSave(){},
+    window:{DeckHardware:{MODELS:{}},DeckWiring:{state:()=>({rows:[]})}},liveDebug:{listen:fn=>{heard.push(fn);return ()=>{};},running:()=>true,values:()=>({'m:lift:pos':at}),send:async l=>{sent.push(l);},record:async()=>[]}};
+  S.calWait=async ms=>{S.tuningFrameAt=now+=ms;const p=+(sent.at(-1)||'').split('\t')[2]||0;at+=p>.1?5:p<-.05?-5:0;for(const f of heard)f({t:now},{'m:lift:pos':at});S.during?.();};
+  return {S,els,box,on,at:v=>{at=v;}};
+}
+test('the hold measured by the ramps is kept when something else saves Calibrate meanwhile',async()=>{
+  const {S}=calRig(),{calRamp}=run(['calRamp'],S);S.during=()=>{S.project.calibration=structuredClone(S.project.calibration);};
+  await calRamp(S.m);assert.ok(S.project.calibration.mechs.lift.ff?.kS>0,'the result went to a record nothing reads');
+});
+test('a gain that is not a number keeps the last good one, says so in its box, and is never sent',async()=>{
+  const {S,on}=calRig({pid:{kP:.02,kI:0,kD:0,tolerance:2,from:0,target:45}}),{calStep}=run(['calFree','calPid','calStep',/^\s*\$\('#cal-gates'\)\?\.addEventListener\('change'/],S,['calStep']);
+  const type=v=>{const el={dataset:{calP:'kP',calMech:'lift'},type:'number',value:Number.isFinite(v)?String(v):'',valueAsNumber:v,setCustomValidity(t){this.why=t;},reportValidity(){this.said=this.why;}};on.change({target:el});return el;};
+  type(.05);const el=type(NaN);assert.equal(el.value,'0.05');assert.match(el.said,/number.*0\.05/);
+  await calStep(S.m);assert.equal(S.sent.filter(l=>l.startsWith('Q')).length,2);for(const l of S.sent)assert.doesNotMatch(l,/NaN|undefined/);assert.equal(+S.sent.find(l=>l.startsWith('Q')).split('\t')[5],.05);
+  S.sent.length=0;S.calTemp.lift.pid={kP:undefined};await calStep(S.m);assert.deepEqual(S.sent.filter(l=>l.startsWith('Q')),[]);assert.match(S.calTemp.lift.step.text,/number/);
+});
+test('gains, marks and readings still being worked on stay with their robot',()=>{
+  const {S}=calRig();delete S.calGates;S.calTemp.lift={pid:{kP:9},mark:4};const {calGates}=run(['calGates'],S);
+  S.$=()=>null;calGates();assert.equal(S.calTemp.lift?.pid.kP,9);S.project.setupId='b';calGates();assert.equal(S.calTemp.lift,undefined);
+});
+test('a turn the other way round measures the same scale',()=>{
+  const {S,on,at}=calRig();run([/^\s*\$\('#cal-gates'\)\?\.addEventListener\('click'/],S,[]);
+  const press=act=>on.click({target:{closest:q=>q==='[data-cal-act]'?{dataset:{calAct:act,calMech:'lift'}}:null}});
+  S.calTemp.lift={mark:0,actual:90};at(-45);press('g3-check');assert.equal(S.calTemp.lift.check.read,45);assert.equal(S.calTemp.lift.check.error,-.5);
+  press('g3-scale');assert.equal(S.project.calibration.mechs.lift.transform.ratio,.5);
+});
+test('the constants file shown and copied follows what is measured after it was opened',async()=>{
+  const {S,on}=calRig({gates:{G8:{}}}),copied=[];let saved='first';Object.assign(S,{TU:{constants:()=>saved},navigator:{clipboard:{writeText:async t=>{copied.push(t);}}}});
+  run([/^\s*const calJava=/,/^\s*\$\('#cal-gates'\)\?\.addEventListener\('click'/],S,[]);const press=act=>on.click({target:{closest:q=>q==='[data-cal-act]'?{dataset:{calAct:act}}:null}});
+  press('g8-java');saved='second';press('g8-copy');assert.deepEqual(copied,['second']);
+});
+test('Capture can be pressed again after the readings could not be recorded',async()=>{
+  const {S,on}=calRig();S.CSS={escape:v=>v};S.$('#cal-gt-lift').value='d:beam';S.liveDebug.record=()=>Promise.reject(Error('The robot disconnected.'));
+  run([/^\s*\$\('#cal-gates'\)\?\.addEventListener\('click'/],S,[]);const b={dataset:{calAct:'gt-cap',calMech:'lift',which:'a'}};
+  const loud=()=>{};process.once('unhandledRejection',loud);on.click({target:{closest:q=>q==='[data-cal-act]'?b:null}});assert.equal(b.disabled,true);await tick();await tick();process.off('unhandledRejection',loud);assert.equal(b.disabled,false);
+});
+test('a box in Calibrate shows the value Torque kept, not the one it refused',()=>{
+  const {S,els}=calRig(),on={},box=S.$('#cal-mechs');Object.assign(box,{dataset:{html:'same'},addEventListener:(t,f)=>{on[t]=f;}});S.calRender=()=>{S.seen=box.dataset.html;};
+  run([/^\s*\$\('#cal-mechs'\)\.addEventListener\('change'/],S,[]);on.change({currentTarget:box,target:{dataset:{calSet:'shooter.rpm'},valueAsNumber:NaN}});assert.equal(S.seen,undefined);assert.ok('seen' in S);
+  const gates=calRig({transform:{cpr:28}});gates.S.calSave=()=>{gates.S.seen=gates.box.dataset.html;};run([/^\s*\$\('#cal-gates'\)\?\.addEventListener\('change'/],gates.S,[]);
+  gates.on.change({currentTarget:gates.box,target:{dataset:{calT:'cpr',calMech:'lift'},type:'number',value:'',valueAsNumber:NaN}});assert.equal(gates.S.seen,undefined);
+});
+
 // Which hub is which: a pretend Torque Debug whose install, start and pulse answer when the test says so.
 function hubTestRig(){
   const gates={install:[],start:[],pulse:[]},log=[],wait=name=>()=>{const d=deferred();gates[name].push(d);log.push(name);return d.promise;};

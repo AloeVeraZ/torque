@@ -6705,7 +6705,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // on a real robot over Torque Debug; null (nothing to check) with no robot.
   // A MotionModule cannot measure current, so there is nothing to check before its motors run.
   function driveMotorsOn(names,still){if(project.controller==='motionmodule')return Promise.resolve(null);return (setupConn||setupRobot)&&liveDebug?.running?.()&&window.DeckMotorCheck?window.DeckMotorCheck.create({debug:liveDebug}).motorsOn(names,{presence:true,still}):Promise.resolve(null);}
-  chassisCal=window.DeckChassisCal&&calRoot?window.DeckChassisCal.create({box:$('#cal-chassis'),motionModule:()=>project.controller==='motionmodule',motionRoles:mmRoles,motorsOn:driveMotorsOn,blocked:()=>calLease||swerveRun?.running()?'Another check is using the robot. Wait for it to finish.':'',debug:{servoNote:()=>liveDebug?.servoNote()||'',running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},cutSince:(t,names)=>liveDebug?.cutSince(t,names)||''},project:()=>project,C,save:()=>calSave(),
+  chassisCal=window.DeckChassisCal&&calRoot?window.DeckChassisCal.create({box:$('#cal-chassis'),motionModule:()=>project.controller==='motionmodule',motionRoles:mmRoles,motorsOn:driveMotorsOn,blocked:()=>calLease||linksCal?.busy()||swerveRun?.running()?'Another check is using the robot. Wait for it to finish.':'',debug:{servoNote:()=>liveDebug?.servoNote()||'',running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},cutSince:(t,names)=>liveDebug?.cutSince(t,names)||''},project:()=>project,C,save:()=>calSave(),
     // A swerve with no robot connected and no configuration read yet: its names are checked against the simulated robot's
     // configuration (from Setup), so its steps show instead of every name looking missing; nothing can move without a robot.
     devices:()=>{const read=project.controller==='ftc'?project.calibration?.hub?.readout||[]:[];return window.DeckLinks.devices(!read.length&&swerveHere()&&!calConnection()?sampleRobot()?.readout||[]:read,liveDebug?.latest()?.manifest||null);},cpr:()=>{const r=window.DeckWiring.state(project).rows.find(x=>x.role==='drive');return window.DeckHardware.MODELS[r?.model]?.cpr||537.7;},
@@ -6779,7 +6779,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       for(const f of fixes){const want=f.kind==='rename'?f.to:f.name,port=f.kind==='move'?f.to:f.port,hub=hubOf(f.address),x=(w.sensors||[]).find(q=>q.name===want);if(x&&hub&&Number.isInteger(port)){x.hub=hub;x.port=port;}}
       calKeepRead(()=>applyWiring(w));save();return {ok:true,text:`“${name}” is on the robot as its active configuration, with each module’s encoder named for its module. “${(from||{}).name||'The old configuration'}” stays on the robot as it was. Setup → Configure shows the new one.`};},
     needDebug:on=>{if(swerveDebug===!!on)return;swerveDebug=!!on;void debugAutoTick();},
-    openManual:()=>calSelect('imucal','measurements'),hasManual:()=>swervePerStep(),blocked:()=>calLease?'Another check is using the robot. Wait for it to finish.':!swerveRun?.running()&&!swerveSim()&&chassisCal?.busy?.()?'A check in Manual tuning → Chassis tuning is still on. Finish it there or press Stop first.':''}}):null;
+    openManual:()=>calSelect('imucal','measurements'),hasManual:()=>swervePerStep(),blocked:()=>calLease||linksCal?.busy()?'Another check is using the robot. Wait for it to finish.':!swerveRun?.running()&&!swerveSim()&&chassisCal?.busy?.()?'A check in Manual tuning → Chassis tuning is still on. Finish it there or press Stop first.':''}}):null;
   // Export → TeleOp (ui/sim-teleop-tab.js): the controller live, the chassis on its sticks, each mechanism Setup has on
   // buttons, the file sent to the robot by itself, and the one class of everything Calibrate measured. Its choices are kept
   // with the calibration; what was last sent is remembered apart, by setup.
@@ -7131,10 +7131,10 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       let xml;try{xml=RobotConfig.withMotorNames(c.xml,p.renames);RobotConfig.sendable?.(xml);}catch(e){return {ok:false,text:e.message};}
       const to=RobotConfig.configurationName(RobotConfig.copyName(c.name),setupRead?.configurations||[]);
       if(!confirm(`Put “${to}” on the robot? It is “${c.name}” with each drive motor named for its wheel: ${changes.map(r=>`${r.name} becomes ${r.to}`).join(', ')}. It becomes the robot’s active configuration, and the Robot Controller app restarts. “${c.name}” stays on the robot as it is. Op modes that use the old names need them changed too.`))return {ok:false,text:''};
-      const sent=await putConfiguration({from:c,name:to,xml});if(!sent.ok)return sent;
+      const before=configReadout();/* the old names' ports: sending reads the new ones */const sent=await putConfiguration({from:c,name:to,xml});if(!sent.ok)return sent;
       if(!owner())return {ok:false,text:'The configuration was sent. Reconnect to the same robot to check its active configuration.'};
       const back=Object.fromEntries(Object.entries(p.renames).map(([a,b])=>[b,a]));
-      chassisToSimulate(Object.fromEntries(p.rows.map(r=>[r.key,r.to])),back);window.DeckFieldAuto.renameFound(project,p);
+      chassisToSimulate(Object.fromEntries(p.rows.map(r=>[r.key,r.to])),back,before);window.DeckFieldAuto.renameFound(project,p);
       for(const r of p.rows)wheelChecked(r.key,{reversed:r.direction==='REVERSE'});save();autoSaved(false);void writeCheckpointFile(project);
       return {ok:true,renamed:true,plan:{...p,configuration:to},text:`“${to}” is on the robot as its active configuration, with each drive motor named for its wheel. Setup → Configure shows it.`};}
     window.DeckFieldAuto.host({startUse,saveResult,loadProgress,saveProgress,saveProblem:()=>saveProblem,runView,runCode,runAside,runFocus,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
@@ -7373,7 +7373,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // so a part redrawn in an animation frame never shows beside the open one. The rail is beside the pane, not in it.
   if($('#cal-mech-pane'))new MutationObserver(list=>{if(list.every(m=>m.target.closest?.('[data-chassis-fieldmap],[data-chassis-now],[data-chassis-volts],[data-chassis-rolled],[data-turn-heading]')))return;mechRail();}).observe($('#cal-mech-pane'),{childList:true,subtree:true});
   const calMech=change=>{setMech(change);calRender();};
-  $('#cal-mechs').addEventListener('change',e=>{const el=e.target,d=el.dataset,v=el.valueAsNumber;
+  $('#cal-mechs').addEventListener('change',e=>{const el=e.target,d=el.dataset,v=el.valueAsNumber;delete e.currentTarget.dataset.html;/* a value refused or clamped leaves the page's text as it was: draw the box again */
     if(d.calSet){if(!finite(v))return calRender();const scale=+d.calScale||1,keys=d.calSet.split('.'),last=keys.pop();calMech(m=>{const o=keys.reduce((a,k)=>a?.[k],m);if(o)o[last]=v/scale;});}
     else if(d.calHood){const [i,field]=d.calHood.split('|');calMech(m=>{const map=(m.shooter.hoodMap||[]).map(p=>({...p}));if(!map[+i])return;if(finite(v))map[+i][field]=v;else if(field==='pos')delete map[+i].pos;m.shooter.hoodMap=map;});}
     else if(d.calJoint){const [id,field]=d.calJoint.split('|'),next=structuredClone(project.kinematics),j=next.joints.find(x=>x.id===id);if(!j)return;const act=field==='speed'&&(next.actuators||[]).find(a=>a.joint===id);
@@ -7388,7 +7388,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   function configReadout(){const r=project.calibration?.hub?.readout;if(Array.isArray(r)&&r.length)return r;const n=setupRead?.active?.name||setupRead?.configurations?.[0],xml=n?setupRead?.files?.[n]:null;try{return xml?window.DeckHubSetup.readout(RobotConfig.parse(xml)):[];}catch{return [];}}
   // Calibrate's chassis into Simulate: each drive motor and steering servo (by Simulate's key) gets its configuration name and
   // the hub and port it is on, and an Expansion Hub the configuration does not have is not added.
-  function chassisToSimulate(devices,was={}){const read=configReadout(),devs={...project.robot.devices},wiring=JSON.parse(JSON.stringify(project.robot.wiring||{hubs:{},devices:{},sensors:[]}));wiring.hubs??={};wiring.devices??={};
+  function chassisToSimulate(devices,was={},read=configReadout()){const devs={...project.robot.devices},wiring=JSON.parse(JSON.stringify(project.robot.wiring||{hubs:{},devices:{},sensors:[]}));wiring.hubs??={};wiring.devices??={};
     // A name of '' is a wheel Calibrate set to "Not on this robot": Simulate goes back to its own name for it.
     for(const [key,name] of Object.entries(devices)){if(!name){if(devs[key]?.name){const {name:_,...rest}=devs[key];devs[key]=rest;}continue;}devs[key]={...devs[key],name};const d=read.find(x=>x.name===(Object.hasOwn(was,name)?was[name]:name));if(d?.hub&&Number.isInteger(d.port))wiring.devices['robot.'+key]={...wiring.devices['robot.'+key],hub:d.hub,port:d.port};}
     if(read.length&&!read.some(x=>x.hub&&x.hub!=='control')&&!wiring.hubs.expansion)wiring.hubs.expansion=false;
@@ -7583,7 +7583,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       <h4>Checks with the Control Hub</h4><p class="hint">${calEsc(steps.join(' · '))}</p>
       <div class="button-row"><button type="button" class="secondary" data-cal-act="to-configure">Configure ports</button></div></section>`;
   }
+  const calJava=()=>TU.constants(calMechList().filter(x=>project.calibration.mechs[x.id]?.gates?.G8).map(x=>({name:x.name,template:x.template,rec:project.calibration.mechs[x.id]})),{when:new Date().toLocaleDateString(),lens:project.calibration.lens});
   function calGates(){
+    if(calTemp.setup!==project.setupId){for(const k in calTemp)delete calTemp[k];calTemp.setup=project.setupId;}/* another robot's gains and marks are not this one's */
     const box=$('#cal-gates');if(!box)return;
     if(chassisOnly()&&project.controller==='ftc')return calHtml(box,`<div class="cal-card" data-cal-none>${CHASSIS_ONLY_CAL}</div>`);
     const hub=project.calibration.hub,hashNow=calHubHash(),fresh=!!hub&&hub.hash===hashNow,live=!!liveDebug?.running();
@@ -7653,7 +7655,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       // What went into the simulated robot, and where Setup has changed it since.
       const sims=Object.entries(rec.applied||{}).map(([p,v])=>{const text=calSimText(p,v);if(!text)return '';const now=TU.simValueAt(project,p);return `<li>${calEsc(text)}${TU.simMeasured(rec,project,p)||!finite(now)?'':` <span class="hint">· changed in Setup to ${calEsc(calSimText(p,now).split(': ').pop())}</span>`}</li>`;}).filter(Boolean);
       const feeds=/^shooter:\d+:(flywheel|turret)$|^kin:/.test(m.id);
-      body=`<ul class="cal-summary">${lines.map(l=>`<li>${calEsc(l)}</li>`).join('')||'<li class="hint">Nothing measured: its positions are commands.</li>'}</ul><h3 class="cal-group-title">In the simulation</h3><ul class="cal-summary" data-cal-in-sim>${sims.join('')||`<li class="hint">${project.robotPreset?'Nothing: this demo’s mechanisms stay as they are.':feeds?'Nothing yet. Saving writes in what the steps above measured.':'Nothing: the simulation runs it as Setup has it.'}</li>`}</ul><div class="button-row"><button type="button" class="primary" data-cal-act="g8-commit" data-cal-mech="${id}">Save as calibrated</button><button type="button" class="secondary" data-cal-act="g8-java">Show the constants file</button></div>${calTemp.java?`<pre class="cal-java">${calEsc(calTemp.java)}</pre><div class="button-row"><button type="button" class="secondary" data-cal-act="g8-copy">Copy</button></div>`:''}`;}
+      body=`<ul class="cal-summary">${lines.map(l=>`<li>${calEsc(l)}</li>`).join('')||'<li class="hint">Nothing measured: its positions are commands.</li>'}</ul><h3 class="cal-group-title">In the simulation</h3><ul class="cal-summary" data-cal-in-sim>${sims.join('')||`<li class="hint">${project.robotPreset?'Nothing: this demo’s mechanisms stay as they are.':feeds?'Nothing yet. Saving writes in what the steps above measured.':'Nothing: the simulation runs it as Setup has it.'}</li>`}</ul><div class="button-row"><button type="button" class="primary" data-cal-act="g8-commit" data-cal-mech="${id}">Save as calibrated</button><button type="button" class="secondary" data-cal-act="g8-java">Show the constants file</button></div>${calTemp.java?`<pre class="cal-java">${calEsc(calJava())}</pre><div class="button-row"><button type="button" class="secondary" data-cal-act="g8-copy">Copy</button></div>`:''}`;}
     // A demo's mechanisms are its own: what is measured on it stays here.
     const demo=calDemo()&&CAL_SIM_GATES.includes(g)&&project.robotPreset?`<p class="hint" data-cal-demo>The ${calEsc(MECH.PRESETS[project.robotPreset]?.name||'demo')} demo’s mechanisms are its own, so what you measure here does not change the simulation. To run the simulation on these numbers, choose Customize this robot in Setup → Robot.</p>`:'';
     // The steps that move a servo say which other port gets a pulse, as Setup → Debug does.
@@ -7685,11 +7687,11 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const inRange=()=>{const u=calUnitsNow(m,rec);return finite(u)&&u>r?.lo&&u<r?.hi;};
     try{
       if(kind==='velocity'){const pts=[];for(const p of [.2,.35,.5,.65,.8]){const t0=performance.now();while(performance.now()-t0<800){out(p);await calWait(100);}pts.push({power:p,velocity:hist.slice(-6).reduce((a,x)=>a+x.u,0)/Math.max(1,hist.slice(-6).length)});}
-        out(0);const f=TU.velocityFit(pts);if(!f)throw Error('The speed did not change with power. Check that its encoder is plugged in.');rec.ff={kS:f.kS,kG:0,kV:f.kV,r2:f.r2};state.ramp={text:`Fit over ${pts.length} speeds; top speed about ${calFix(f.top,0)} RPM.`};}
+        out(0);const f=TU.velocityFit(pts);if(!f)throw Error('The speed did not change with power. Check that its encoder is plugged in.');calRec(m.id).ff={kS:f.kS,kG:0,kV:f.kV,r2:f.r2};state.ramp={text:`Fit over ${pts.length} speeds; top speed about ${calFix(f.top,0)} RPM.`};}
       else{const thr=Math.max(.5,finite(r?.lo)?(r.hi-r.lo)*.02:1);let up=null,down=null;
         for(let p=0;p<=.8&&inRange();p+=.01){out(p);await calWait(80);if(speed()>thr){up=p;break;}}out(0);await calWait(500);
         for(let p=kind==='gravity'&&up!==null?up:0;p>=-.8&&inRange();p-=.01){out(p);await calWait(80);if(speed()<-thr){down=p;break;}}out(0);
-        if(up===null||down===null)throw Error('It did not start moving both ways before reaching the power cap or its limits.');const hb=TU.holdBand(up,down);rec.ff={kS:hb.kS,kG:kind==='gravity'?hb.kG:0,kV:rec.ff?.kV??0};state.ramp={text:`Started up at ${calFix(up,2)} power and down at ${calFix(down,2)}.`};}
+        if(up===null||down===null)throw Error('It did not start moving both ways before reaching the power cap or its limits.');const hb=TU.holdBand(up,down);const now=calRec(m.id);/* a save during the ramps made it anew */now.ff={kS:hb.kS,kG:kind==='gravity'?hb.kG:0,kV:now.ff?.kV??0};state.ramp={text:`Started up at ${calFix(up,2)} power and down at ${calFix(down,2)}.`};}
       calSave();}
     catch(e){state.ramp={text:e.message};mechOff(m);calRender();}
     finally{off();}}
@@ -7700,6 +7702,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const station=calTargetKey(),send=target=>{mechLive();
       if(station!==calTargetKey()||!liveDebug.running()||performance.now()-tuningFrameAt>500||!finite(liveDebug.values()[key]))throw Error('The connection or sensor reading changed.');
       if(!finite(target)||!vel&&!(target>=rec.range?.lo&&target<=rec.range?.hi))throw Error('Choose a target inside the measured range.');
+      if(![p.kP,p.kI,p.kD,p.tolerance].every(finite))throw Error('Enter a number for kP, kI, kD and the tolerance, then run it again.');
       return liveDebug.send(['Q',m.row.name,sensor,vel?'vel':'pos',TU.toRaw(target,t).toFixed(3),p.kP*per*g,p.kI*per*g,p.kD*per*g,(p.kF||0)*per*g,(p.kS||0)*g,(p.kG||0)*(rec.motorSign===-1?-1:1),(p.tolerance/per).toFixed(3),m.feedback?.wrap?(360/per).toFixed(3):0].join('\t'));};
     try{if(!vel){send(p.from);await calWait(1500);}const got=liveDebug.record(3000);send(p.target);const [frames]=await Promise.all([got,calWait(3000)]);mechOff(m);
       const t0=frames[0]?.t??0,samples=frames.map(f=>({t:f.t-t0,value:TU.toUnits(f.v[key],t)})).filter(s=>finite(s.value)),info=TU.stepInfo(samples,vel?0:p.from,p.target,p.tolerance);
@@ -7726,8 +7729,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     if(act==='to-hub'){calSelect('mechanisms');mechGo('hub');$('#cal-hub-setup').scrollIntoView({block:'center'});$('#cal-hub-setup').focus();return;}
     if(act==='to-live'){toDebug();return;}
     if(act==='to-setup'){showSetupStep('mechanisms');if(!chassisOnly())nudgeMechAdd();return;}
-    if(act==='g8-java'){const list=calMechList().filter(x=>project.calibration.mechs[x.id]?.gates?.G8);calTemp.java=TU.constants(list.map(x=>({name:x.name,template:x.template,rec:project.calibration.mechs[x.id]})),{when:new Date().toLocaleDateString(),lens:project.calibration.lens});calGates();return;}
-    if(act==='g8-copy'){void navigator.clipboard?.writeText(calTemp.java||'');return;}
+    if(act==='g8-java'){calTemp.java=true;calGates();return;}
+    if(act==='g8-copy'){void navigator.clipboard?.writeText(calJava());return;}
     if(!m)return;
     if(act==='pass'){calPass(m,b.dataset.calGate);return;}
     if(act==='g2-pulse'){b.disabled=true;const kind=calCmd(m),target=calTargetKey(),bounds=kind==='S'&&m.actuator&&window.DeckActuators.servo(m.actuator);
@@ -7736,7 +7739,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     if(act==='g2-sign'){const ms=+b.dataset.sign,p=state.pulse,t={...(rec.transform||{})};if(!p||p.target!==calTargetKey()||!p.bind&&m.template!=='T5')return;if(p?.bind){t.sign=Math.sign(p.delta||1)*ms>0?1:-1;}calPass(m,'G2',{motorSign:ms,bind:p.reading,transform:t});return;}
     if(act==='g3-v'){const v=liveDebug.values()[calKey(m,rec)];if(!finite(v))return;rec.transform={...(rec.transform||{}),analog:true,['v'+b.dataset.which]:v};calSave();return;}
     if(act==='g3-mark'){state.mark=calUnitsNow(m,rec);state.check=null;calGates();return;}
-    if(act==='g3-check'){const read=calUnitsNow(m,rec)-state.mark,actual=state.actual;if(!finite(actual)||!actual)return;state.check={read,actual,error:(read-actual)/actual};calGates();return;}
+    if(act==='g3-check'){const read=Math.abs(calUnitsNow(m,rec)-state.mark),actual=Math.abs(state.actual);if(!finite(actual)||!actual)return;state.check={read,actual,error:(read-actual)/actual};calGates();return;}
     if(act==='g3-scale'){const c=state.check;if(!c?.read)return;const t=calTransform(m,rec);rec.transform={...t,ratio:(t.ratio||1)*c.read/c.actual};state.check=null;calSave();return;}
     if(act==='g3-pass'){const t=calTransform(m,rec);
       if(calKey(m,rec).startsWith('a:')){t.unit??='deg';t.u0??=0;t.u1??=90;if(!t.analog||!finite(t.v0)||!finite(t.v1)||t.v0===t.v1||t.u0===t.u1){calTold('Capture two distinct sensor readings first.');return;}}
@@ -7758,13 +7761,14 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       const ok=res.every(([,a,b])=>finite(a)&&Math.abs(a-b)<=tol)&&Math.abs(res[0][1]-res[1][1])>tol;state.step={ok,text:res.map(([p,a])=>`At ${p}: ${calFix(a)} ${calUnit(m,rec)}`).join(' · ')+(ok?' · steady':' · still moving or no reading')+(key?'':' · no feedback bound')};calGates();},m);return;}
     // The robot's own run is kept with the gains: how long it took to settle is what the simulation moves at.
     if(act==='g7-pass'){const s=state.step,info=s?.info;calPass(m,'G7',{pid:{...calPid(m,rec)},response:info?.holds&&finite(info.settle)?{settle:info.settle,...(finite(info.rise)?{rise:info.rise}:{}),overshoot:info.overshoot,from:s.from,target:s.target}:undefined});return;}
-    if(act==='gt-cap'){const key=$(`#cal-gt-${CSS.escape(m.id)}`)?.value;if(!key)return;b.disabled=true;void liveDebug.record(1000).then(got=>{const th=state.thr=state.thr||{};if(th.key&&th.key!==key){th.a=null;th.b=null;}th.key=key;th[b.dataset.which]=got.map(f=>f.v[key]).filter(finite);th.result=th.a?.length&&th.b?.length?TU.threshold(th.a,th.b):null;calGates();});return;}
+    if(act==='gt-cap'){const key=$(`#cal-gt-${CSS.escape(m.id)}`)?.value;if(!key)return;b.disabled=true;void liveDebug.record(1000).then(got=>{const th=state.thr=state.thr||{};if(th.key&&th.key!==key){th.a=null;th.b=null;}th.key=key;th[b.dataset.which]=got.map(f=>f.v[key]).filter(finite);th.result=th.a?.length&&th.b?.length?TU.threshold(th.a,th.b):null;calGates();}).catch(error=>calTold(error.message)).finally(()=>{b.disabled=false;});return;}
     if(act==='gt-pass'){const th=state.thr;if(!th?.result||th.result.overlap)return;calPass(m,'GT',{threshold:{key:th.key,value:th.result.value,hysteresis:th.result.hysteresis,pieceAbove:th.result.above==='b'}});return;}
     if(act==='g8-commit'){const f=liveDebug?.latest().frame;calPass(m,'G8',{committed:{at:new Date().toISOString(),battery:f?.v??null,source:liveDebug?.running()?'robot':'setup'}});return;}});
-  $('#cal-gates')?.addEventListener('change',e=>{const el=e.target,d=el.dataset,m=calMechList().find(x=>x.id===d.calMech);if(!m)return;const rec=calRec(m.id),v=el.type==='number'?el.valueAsNumber:el.value,state=calTemp[m.id]??={};
+  $('#cal-gates')?.addEventListener('change',e=>{const el=e.target,d=el.dataset,m=calMechList().find(x=>x.id===d.calMech);if(!m)return;const rec=calRec(m.id),v=el.type==='number'?el.valueAsNumber:el.value,state=calTemp[m.id]??={};if(d.calT&&el.type==='number'&&!finite(v))delete e.currentTarget.dataset.html;
     if(d.calT==='actual'){state.actual=v;calGates();return;}
     if(d.calT){const t={...calTransform(m,rec),[d.calT]:el.type==='number'?(finite(v)?v:undefined):v};if(!t.analog&&m.template!=='T3')t.perTurn=TU.perTurnOf(t);rec.transform=t;calSave();return;}
-    if(d.calP){state.pid={...(state.pid||{}),[d.calP]:finite(v)?v:undefined};calGates();}});
+    if(d.calP){if(!finite(v)){const kept=calPid(m,rec)[d.calP];el.value=finite(kept)?String(kept):'';el.setCustomValidity(`Enter a number. Torque still uses ${el.value}.`);el.reportValidity();el.oninput=()=>el.setCustomValidity('');return;}
+      state.pid={...(state.pid||{}),[d.calP]:v};calGates();}});
   // The setup bar's right-click menu works here too.
   // The robot bar heads Setup and Calibrate: its right-click menu works in both.
   for(const view of [calRoot,setupRoot])view?.addEventListener('contextmenu',e=>{const b=e.target.closest('[data-setup-id],#sim-setup');if(!b)return;e.preventDefault();const r=b.getBoundingClientRect();setupMenu(b.dataset.setupId||project.setupId,e.clientX||r.left+16,e.clientY||r.bottom);});
