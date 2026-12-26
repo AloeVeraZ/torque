@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $install = Join-Path $env:LOCALAPPDATA 'DeckDriverStation'
 $app = Join-Path $install 'app'
 $userData = Join-Path $env:APPDATA 'Deck Driver Station'
-foreach ($required in 'sim-runtime\manifest.json', 'sim-runtime\java\bin\java.exe', 'sim-runtime\driver\classes\deck\sim\RunBridge.class', 'sim-runtime\occt\occt-import-js.wasm', 'ui\sim-timed.js', 'ui\vendor\three-view.js', 'ui\vendor\planning.js', 'ui\vendor\models\decode\field.glb', 'ui\vendor\models\biobuzz\field.glb', 'ui\vendor\models\biobuzz\elements.glb', 'ui\assets\fields\NOTICES.md', 'ui\assets\robots\catalog.json', 'ui\assets\robots\strafer.glb.gz', 'ui\assets\robots\swechanum.glb.gz') {
+foreach ($required in 'sim-runtime\manifest.json', 'sim-runtime\java\bin\java.exe', 'sim-runtime\driver\classes\deck\sim\RunBridge.class', 'sim-runtime\occt\occt-import-js.wasm', 'ui\sim-timed.js', 'ui\vendor\three-view.js', 'ui\vendor\planning.js', 'ui\assets\fields\NOTICES.md', 'ui\assets\robots\catalog.json', 'ui\assets\robots\strafer.glb.gz', 'ui\assets\robots\swechanum.glb.gz') {
     if (-not (Test-Path (Join-Path $Source $required))) { throw "Missing $required. Run: node tools/simulation/build.cjs" }
 }
 if (-not (Test-Path (Join-Path $app 'package.json'))) { throw "No installed app at $app." }
@@ -41,8 +41,7 @@ foreach ($dir in 'src', 'ui', 'sim-runtime') {
 Copy-Item (Join-Path $Source 'package.json') (Join-Path $app 'package.json') -Force
 Set-Content -Path (Join-Path $app 'licenses\SIMULATION-THIRD-PARTY.txt') -Encoding utf8 -Value @'
 The offline simulator bundles third-party code and assets. Licenses and notices:
-  ui/vendor/licenses/   DSIM (PolyForm Noncommercial 1.0.0, noncommercial use only), historical adapter notices,
-                        three.js (MIT), Rapier (Apache-2.0), Clipper (Boost 1.0), dijkstrajs (MIT),
+  ui/vendor/licenses/   historical adapter notices, three.js (MIT), Rapier (Apache-2.0), Clipper (Boost 1.0), dijkstrajs (MIT),
                         occt-import-js and Open CASCADE Technology (LGPL-2.1) for STEP import
   sim-runtime/driver/   Deck controller and Gson notice (Apache-2.0)
   sim-runtime/java/legal/  Eclipse Temurin OpenJDK 21 notices (GPLv2 with Classpath Exception)

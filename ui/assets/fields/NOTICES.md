@@ -14,8 +14,8 @@ in them, and none was converted or traced to make them.
 The AprilTags are drawn from the 36h11 codes in `ui/field-camera-36h11.js` (BSD 2-Clause, The Regents of
 The University of Michigan; the notice is kept in that file).
 
-What the robot collides with is a separate thing: the simulator's physics come from DSIM, credited in
-`THIRD-PARTY-NOTICES.md`.
+What the robot collides with is a separate thing: Torque's own shapes, worked out from the same
+sizes in `tools/simulation/physics/field.js`.
 
 The field designs, the names of the games and the marks belong to FIRST (For Inspiration and Recognition of
 Science and Technology) and their owners. Torque is not affiliated with or endorsed by FIRST or its sponsors.
