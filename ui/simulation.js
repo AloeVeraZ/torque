@@ -1101,7 +1101,7 @@ public class MyAuto implements DeckAutonomous {
         return was.actions.length===now.actions.length&&!has(now,r.action.name)&&!has(was,next.name)?next.name:text;}
       const a=was.actuators.find(x=>x.id===r.actuator),j=was.joints.find(x=>x.id===(a?a.joint:r.joint)),part=[a,j].find(x=>x?.name&&text.trim().toLowerCase().startsWith(x.name.toLowerCase()+' ')),to=part===a?own(now.actuators,a):own(now.joints,j);if(!to)return text;
       let tail=text.trim().slice(part.name.length+1).trim();
-      if(r.state!==undefined){const old=(own(was.joints,j).states||{}),states=own(now.joints,j)?.states||{},fresh=Object.keys(states).filter(k=>!Object.hasOwn(old,k)&&states[k]===r.value);if(!Object.hasOwn(states,r.state)&&Object.hasOwn(old,r.state)&&fresh.length===1)tail=fresh[0];}
+      if(r.state!==undefined){const old=j?.states||{},states=own(now.joints,j)?.states||{},fresh=Object.keys(states).filter(k=>!Object.hasOwn(old,k)&&states[k]===r.value);if(!Object.hasOwn(states,r.state)&&Object.hasOwn(old,r.state)&&fresh.length===1)tail=fresh[0];}
       const next=`${to.name} ${tail}`;return next.toLowerCase()!==text.trim().toLowerCase()&&K.resolveAction(now,next)?next:text;};
     const carry=pins=>{let any=false;for(const p of pins||[]){const e=planner.pinEffects(p);let mine=false;for(const s of [...e.steps,...e.path.steps]){const next=nameNow(s.action);if(next!==s.action){s.action=next;mine=true;}}
       if(mine){const next=planner.pinEffects({...p,...e});Object.assign(p,next,{path:Object.assign(p.path??{},next.path)});any=true;}}return any;};
