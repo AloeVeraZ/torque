@@ -295,7 +295,7 @@ public class MyAuto implements DeckAutonomous {
   const L=()=>project.layouts.find(l=>l.id===project.active)||project.layouts[0];
   if(!L().start){try{const legacy=field.restore(robotStore.getItem(field.KEY));if(legacy&&L().field==='empty')L().start=legacy;}catch{}}
   let diagnostics=[],analysisPending=false;
-  let topFailed=false,planError='',blockedPin=-1,sketch=null,cursor=null,info=null,frame=null,selected=null,tool='start',active=false,pointer=null,startGrab={dx:0,dy:0},stroke=null,drag=null,planSeq=0,keys=new Set(),trail=[],loading=null,view3d=null,runState='idle',logLines=[],model=null,modelPreview=null,selectedSide=null,optimizing=false,videoCheck=null,videoRefresh=null,videoReplay=null,studio=null;
+  let topFailed=false,planError='',blockedPin=-1,sketch=null,cursor=null,info=null,frame=null,selected=null,tool='start',active=false,pointer=null,startGrab={dx:0,dy:0},stroke=null,drag=null,planSeq=0,keys=new Set(),trail=[],loading=null,view3d=null,runState='idle',logLines=[],model=null,modelPreview=null,selectedSide=null,optimizing=false,videoCheck=null,videoRefresh=null,videoReplay=null,logRefresh=null,studio=null;
   const fallbackFootprint=()=>C.footprint(project.robot);
   // The chassis alone (size settings, no intakes): the red outline in the model preview and what the model is fitted to.
   const chassisFootprint=()=>({front:project.robot.length/2,rear:project.robot.length/2,half:project.robot.width/2});
@@ -778,7 +778,7 @@ public class MyAuto implements DeckAutonomous {
     const hit=f?.hit?.join()||'';robotGlyph.classList.toggle('hit',!!hit);if(paint.hit!==hit){paint.hit=hit;for(const z of $$('#sim-zones [data-zone]'))z.classList.toggle('hit',!!f?.hit?.includes(z.dataset.zone));}
   }
   function draw(){
-    $('#sim-grab-cursor')?.remove();if(graph.dataset.dragging){const x=preview.x-startGrab.dx,y=preview.y-startGrab.dy;$('#sim-overlay').append(svg('path',{id:'sim-grab-cursor',d:`M${x-1.8} ${y}h3.6M${x} ${y-1.8}v3.6`,class:'sim-grab-cursor'}));}
+    logRefresh?.();$('#sim-grab-cursor')?.remove();if(graph.dataset.dragging){const x=preview.x-startGrab.dx,y=preview.y-startGrab.dy;$('#sim-overlay').append(svg('path',{id:'sim-grab-cursor',d:`M${x-1.8} ${y}h3.6M${x} ${y-1.8}v3.6`,class:'sim-grab-cursor'}));}
     const g=geometry(),fp=g.footprint,l=L(),b=g.bounds;
     fieldDrawing();
     graph.dataset.field=l.field;graph.dataset.placing=String(tool==='start'&&active);graph.dataset.mode=tool;
@@ -1314,7 +1314,7 @@ public class MyAuto implements DeckAutonomous {
     const t=subject.target||{x:geometry().bounds.x1/2,y:geometry().bounds.y1-8};q('#eff-target-x').value=t.x;q('#eff-target-y').value=t.y;
     q('#eff-note').value=subject.note||'';
     const show=()=>{for(const [sel,key] of [['[data-angle]','relative'],['[data-absolute]',isPath?'turn':'absolute'],['[data-spins]','spin'],['[data-target]','track']])q(sel).hidden=mode.value!==key;
-      if(isPath){q('#eff-power-inherit').checked=!finite(path.power);q('#eff-path-power').disabled=!finite(path.power);q('#eff-path-power').value=path.power??project.tuning.maxPathSpeed??.8;}};
+      if(isPath){q('#eff-power-inherit').checked=!finite(path.power);q('#eff-path-power').disabled=!finite(path.power);q('#eff-path-power').value=path.power??project.tuning.maxPathSpeed??.8;q('#eff-path-power').setCustomValidity('');}};
     const commit=()=>{if(isPath)p.path=planner.pathEffects(path);show();if(!box.hidden)clampEditor(box,parseFloat(box.style.left)||4,parseFloat(box.style.top)||4);};
     const readNumber=(id,assign,min=-Infinity,max=Infinity)=>{q(id).onchange=e=>{const v=e.target.valueAsNumber;if(!finite(v)||v<min||v>max){e.target.setCustomValidity(`Enter a number${finite(min)?' from '+min:''}${finite(max)?' to '+max:''}.`);e.target.reportValidity();return;}e.target.setCustomValidity('');assign(v);commit();};};
     mode.onchange=()=>{const m=mode.value;if(m!=='track')targetPick=null;if(isPath)path.rotate=m;else{p.turnMode=m==='keep'?'absolute':m;p.turn=m==='keep'?null:m==='relative'?Number(q('#eff-angle').value)||0:m==='absolute'?Number(q('#eff-absolute').value)||0:0;}
@@ -1329,7 +1329,7 @@ public class MyAuto implements DeckAutonomous {
       q('#eff-power-inherit').onchange=e=>{path.power=e.target.checked?null:project.tuning.maxPathSpeed??.8;commit();};readNumber('#eff-path-power',v=>path.power=v,0,1);
     }else{q('#eff-wait').value=p.wait||0;readNumber('#eff-wait',v=>p.wait=v,0);stepsEditor(q('#eff-steps'),'pin',p,commit,'eff-steps');}
     q('#eff-pick-target').onclick=()=>{targetPick={...target};q('#eff-pick-target').textContent='Click target on field…';draw();};
-    effects.pickPoint=point=>{subject.target={x:field.round(point.x),y:field.round(point.y)};q('#eff-target-x').value=subject.target.x;q('#eff-target-y').value=subject.target.y;q('#eff-pick-target').textContent='Pick target on field';targetPick=null;commit();draw();};
+    effects.pickPoint=point=>{subject.target={x:field.round(point.x),y:field.round(point.y)};for(const axis of ['x','y']){q('#eff-target-'+axis).value=subject.target[axis];q('#eff-target-'+axis).setCustomValidity('');}q('#eff-pick-target').textContent='Pick target on field';targetPick=null;commit();draw();};
     q('[data-reset]').onclick=()=>{if(isPath)p.path=planner.pathEffects({});else Object.assign(p,{wait:0,action:'',actionSeconds:null,steps:[],note:'',turn:null,turnMode:'absolute',target:null});openEffects(target,{clientX:parseFloat(box.style.left)-24,clientY:parseFloat(box.style.top)+30},true);};
     q('[data-close]').onclick=finishEditor;
     const tabs=q('.sim-settings-tabs');for(const [key,label]of [['main',isPath?'Power & steps':'Pause & steps'],['heading','Heading'],['notes','Notes']]){const b=document.createElement('button');b.type='button';b.role='tab';b.className='secondary';b.textContent=label;b.onclick=()=>{for(const sec of box.querySelectorAll('[data-sec]'))sec.hidden=sec.dataset.sec!==key;for(const other of tabs.children)other.setAttribute('aria-selected',String(other===b));clampEditor(box,parseFloat(box.style.left)||4,parseFloat(box.style.top)||4);};tabs.append(b);}tabs.firstElementChild.click();
@@ -1477,7 +1477,9 @@ public class MyAuto implements DeckAutonomous {
   $('#sim-preview-play').onclick=()=>{if(previewTimer)return previewStop();const c=previewPath();if(!c)return;if(previewAt>=1000)previewAt=0;const seconds=Math.max(2,Math.min(20,c.poses.at(-1).s/30));let last=performance.now();
     $('#sim-preview-play').textContent='Pause';const tick=now=>{previewAt=Math.min(1000,previewAt+(now-last)/seconds);last=now;$('#sim-preview').value=String(Math.round(previewAt));drawPreview();if(previewAt<1000&&tab==='plan'&&L().route===c.route)previewTimer=requestAnimationFrame(tick);else previewStop();};previewTimer=requestAnimationFrame(tick);};
   for(const b of $$('[data-zoom]'))b.onclick=()=>{if(b.dataset.zoom==='fit'){zoom.z=1;applyZoom();}else zoomBy(b.dataset.zoom==='in'?1.4:1/1.4);};
-  graph.addEventListener('pointercancel',()=>{releaseCursor();if(graph.dataset.dragging)schedulePlan();delete graph.dataset.dragging;$('#sim-grab-cursor')?.remove();clearTimeout(hold?.timer);hold=null;pendingPin=null;pointer=null;drag=null;stroke=null;showDraft(null);preview={...start};draw();});
+  // A drag that ends without its pointer coming up keeps what it moved, as one that does.
+  const dropDrag=()=>{const moved=drag?.moved&&drag.kind;drag=null;if(moved)changed(moved==='pin'||moved==='control'?'pins':'zones');};
+  graph.addEventListener('pointercancel',()=>{releaseCursor();if(graph.dataset.dragging)schedulePlan();delete graph.dataset.dragging;$('#sim-grab-cursor')?.remove();clearTimeout(hold?.timer);hold=null;pendingPin=null;pointer=null;stroke=null;showDraft(null);preview={...start};dropDrag();draw();});
   graph.addEventListener('keydown',event=>{
     if(effects.session||!active||tab!=='plan'||event.ctrlKey||event.metaKey||event.altKey||pathLocked())return;
     if(tool==='start'){
@@ -1488,7 +1490,7 @@ public class MyAuto implements DeckAutonomous {
       return;
     }
     if(tool==='shape'&&sketch){if(event.key==='Enter'){event.preventDefault();finishShape();return;}if(event.key==='Escape'){event.preventDefault();sketch=null;cursor=null;showDraft(null);return;}if(event.key==='Backspace'){event.preventDefault();sketch.pop();if(!sketch.length)sketch=null;showDraft(null);return;}}
-    if(event.key==='Escape'){targetPick=null;tool='select';drag=null;showDraft(null);draw();return;}
+    if(event.key==='Escape'){targetPick=null;tool='select';showDraft(null);dropDrag();draw();return;}
     if(!selected)return;
     if(event.key==='Enter'&&['pin','path'].includes(selected.kind)){event.preventDefault();choosePath(selected.index,openPart);$(openPart==='pin'?'#pin-wait':'#path-x')?.focus({preventScroll:true});return;}
     if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();removeSelected();return;}
@@ -1518,7 +1520,7 @@ public class MyAuto implements DeckAutonomous {
     const name=z.type==='polygon'?(z.points.length===2?'Wall':'Custom shape'):{rect:'Box',circle:'Circle',triangle:'Triangle'}[z.type],fields=z.type==='circle'?[['x','X · in'],['y','Y · in'],['radius','Radius · in']]:z.type==='polygon'?[['x','Centre X · in'],['y','Centre Y · in']]:[['x','X · in'],['y','Y · in'],['width','Width · in'],['height','Height · in'],['angle','Rotation · °']];
     box.setAttribute('aria-label','Obstacle settings');box.innerHTML=`<div class="sim-pop-head"><h3>${name}</h3><span class="sim-editor-grip" aria-label="Drag editor">⠿</span></div><div class="sim-grid2">${fields.map(([key,label])=>`<div><label for="zone-edit-${key}">${label}</label><input id="zone-edit-${key}" data-zone-key="${key}" type="number" step="any" value="${field.round(z[key]||0)}" ${['width','height','radius'].includes(key)?'min="0.25"':''}></div>`).join('')}</div>${z.type==='polygon'?'<label for="zone-corner">Corner</label><select id="zone-corner">'+z.points.map((_,i)=>`<option value="${i}">Corner ${i+1}</option>`).join('')+'</select><div class="sim-grid2"><div><label for="zone-corner-x">Corner X · in</label><input id="zone-corner-x" type="number" step="any"></div><div><label for="zone-corner-y">Corner Y · in</label><input id="zone-corner-y" type="number" step="any"></div></div>':''}<p class="sim-editor-save-note" role="status">Not saved yet. Press Done to save.</p><div class="button-row"><button type="button" class="primary" id="zone-edit-done">Done</button></div>`;
     for(const input of box.querySelectorAll('[data-zone-key]'))input.onchange=()=>{const key=input.dataset.zoneKey,v=input.valueAsNumber;if(!finite(v)){input.setCustomValidity('Enter a number.');input.reportValidity();return;}input.setCustomValidity('');if(z.type==='polygon'){const delta=v-z[key];for(const p of z.points)p[key]+=delta;}z[key]=v;};
-    if(z.type==='polygon'){const corner=box.querySelector('#zone-corner'),show=()=>{for(const axis of ['x','y'])box.querySelector('#zone-corner-'+axis).value=field.round(z.points[+corner.value][axis]);};corner.onchange=show;for(const axis of ['x','y'])box.querySelector('#zone-corner-'+axis).onchange=e=>{const v=e.target.valueAsNumber;if(finite(v)){z.points[+corner.value][axis]=v;e.target.setCustomValidity('');}else e.target.setCustomValidity('Enter a number.');};show();}
+    if(z.type==='polygon'){const corner=box.querySelector('#zone-corner'),show=()=>{for(const axis of ['x','y']){const e=box.querySelector('#zone-corner-'+axis);e.value=field.round(z.points[+corner.value][axis]);e.setCustomValidity('');}};corner.onchange=show;for(const axis of ['x','y'])box.querySelector('#zone-corner-'+axis).onchange=e=>{const v=e.target.valueAsNumber;if(finite(v)){z.points[+corner.value][axis]=v;e.target.setCustomValidity('');}else e.target.setCustomValidity('Enter a number.');};show();}
     box.querySelector('#zone-edit-done').onclick=finishEditor;const header=box.querySelector('.sim-pop-head');let grab=null;header.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();const r=box.getBoundingClientRect();grab={x:e.clientX-r.left,y:e.clientY-r.top};header.setPointerCapture(e.pointerId);};header.onpointermove=e=>{if(grab)clampEditor(box,e.clientX-grab.x,e.clientY-grab.y);};header.onpointerup=header.onpointercancel=()=>grab=null;
     box.hidden=false;clampEditor(box,(at?.clientX??innerWidth/2)+24,(at?.clientY??150)-30);draw();box.querySelector('input')?.focus({preventScroll:true});
   }
@@ -6060,11 +6062,12 @@ r.sensorPlace=sp;
   compareBox.innerHTML=`<summary>Compare with a robot log</summary><p class="hint">Open a log from your real robot to draw where it drove, in orange, next to the plan and see how far it strayed. A WPILOG file needs a Pose2d entry such as /RealOutputs/Odometry/Robot, in the FTC field frame like Torque’s own run logs. A CSV file needs x, y and heading columns.</p>
     <label for="sim-log-origin">CSV coordinates</label><select id="sim-log-origin"><option value="corner">Inches from the bottom-left corner (Torque, Pedro Pathing)</option><option value="center">Inches from the field centre (FTC SDK)</option></select>
     <div class="button-row"><button type="button" class="secondary" id="sim-log-open">Open robot log…</button><button type="button" class="text-button" id="sim-log-clear" hidden>Hide</button></div><dl id="sim-log-result" class="sim-telemetry"></dl><p id="sim-log-status" class="hint" role="status"></p>`;
-  const drawRobotLog=()=>{const g=$('#sim-log-path');if(!robotLog.data){g.replaceChildren();return;}g.replaceChildren(svg('polyline',{class:'sim-log-path',points:pts(robotLog.data.poses)}));
+  const drawRobotLog=()=>{robotLog.route=L().route;const g=$('#sim-log-path');if(!robotLog.data){g.replaceChildren();return;}g.replaceChildren(svg('polyline',{class:'sim-log-path',points:pts(robotLog.data.poses)}));
     const r=L().route?(()=>{try{return window.DeckRobotLog.compare(robotLog.data,L().route);}catch{return null;}})():null,box=$('#sim-log-result'),row=(k,v)=>box.append(Object.assign(document.createElement('dt'),{textContent:k}),Object.assign(document.createElement('dd'),{textContent:v}));box.replaceChildren();
     row('Log',`${robotLog.name} · ${robotLog.data.key}`);row('Poses',`${robotLog.data.poses.length} over ${(robotLog.data.poses.at(-1).t-robotLog.data.poses[0].t).toFixed(2)} s`);
     if(r){row('From the plan',`average ${r.meanError.toFixed(2)} in · worst ${r.maxError.toFixed(2)} in at (${field.round(r.worst.x)}, ${field.round(r.worst.y)})${r.worstPath!==null?` on path ${r.worstPath+1}`:''}`);row('Stopped',`${r.endError.toFixed(2)} in from the last end point`);if(r.worst)g.append(svg('circle',{class:'sim-log-worst',cx:r.worst.x,cy:r.worst.y,r:1.6}));}
     else row('From the plan','Plan a route to compare');$('#sim-log-clear').hidden=false;};
+  logRefresh=()=>{if(robotLog.data&&robotLog.route!==L().route)drawRobotLog();};
   compareBox.querySelector('#sim-log-open').onclick=async()=>{const status=compareBox.querySelector('#sim-log-status');if(!native){status.textContent='Opening robot logs needs the installed app.';return;}
     try{const file=await api.simFile('robot-log-open');if(!file)return;robotLog.data=window.DeckRobotLog.parse(file,{origin:$('#sim-log-origin').value});robotLog.name=file.name;drawRobotLog();status.textContent=robotLog.data.others.length?`Also in this log: ${robotLog.data.others.slice(0,4).join(', ')}.`:'';}catch(e){status.textContent=e.message;}};
   compareBox.querySelector('#sim-log-clear').onclick=()=>{robotLog.data=null;drawRobotLog();$('#sim-log-result').replaceChildren();$('#sim-log-clear').hidden=true;};
@@ -6147,7 +6150,7 @@ r.sensorPlace=sp;
     if(openAfterRun&&runReady()&&!video.live){openAfterRun=false;videoSay('');void editRun();}}
   async function editRun(){
     if(!runReady()&&runState!=='idle'){openAfterRun=true;videoSay('The Video editor opens when this run ends.');return;}
-    if(!runReady()){const d=$('#sim-video-run'),what={autonomous:'the autonomous',teleop:'TeleOp',match:'the full match'}[project.practice.mode];$('#sim-video-run-title').textContent=`Run ${what} first`;d.querySelector('p').textContent=`The video editor needs a run to film. Run ${what} now, and the editor opens when it ends.`;d.returnValue='';d.addEventListener('close',()=>{if(d.returnValue!=='run')return;if(setupGate())return showSetupStep(setupGate());openAfterRun=true;selectTab('run');$('#sim-run').click();},{once:true});d.showModal();$('#sim-video-run-yes').focus();return;}
+    if(!runReady()){const d=$('#sim-video-run'),what={autonomous:'the autonomous',teleop:'TeleOp',match:'the full match'}[project.practice.mode];$('#sim-video-run-title').textContent=`Run ${what} first`;d.querySelector('p').textContent=`The video editor needs a run to film. Run ${what} now, and the editor opens when it ends.`;d.returnValue='';d.addEventListener('close',()=>{if(d.returnValue!=='run')return;if(setupGate())return showSetupStep(setupGate());selectTab('run');$('#sim-run').click();openAfterRun=runState!=='idle';},{once:true});d.showModal();$('#sim-video-run-yes').focus();return;}
     const first=runData.frames()[0];if(take||studioRun===first&&studio)return selectTab('video');try{await openStudio(runData.frames(),viewNow());studioRun=first;}catch(e){status('#sim-run-status',e.message);}}
   function dropTake(){take=null;takeBox.hidden=true;studio?.clear();studioRun=null;videoTab();}
   // A finished take opens in the Video editor, with the run it filmed, so it can be cut between cameras and exported.
@@ -6179,8 +6182,8 @@ r.sensorPlace=sp;
     try{const r=await api.simFile('video-save',{name:Video.title(L().name,section,view),ext:videoRec.ext(),bytes:new Uint8Array(await blob.arrayBuffer())});videoSay(r?.message||'The video was not saved.');}catch(e){videoSay(e.message);}
   }
   async function endLive(wait){
-    clearInterval(liveTimer);video.ending=true;openAfterRun=false;videoButtons();if(wait)await new Promise(r=>setTimeout(r,wait));
-    const blob=await videoRec.stop(),view=videoShow?.view||viewNow(),seconds=(performance.now()-video.began)/1000,from=videoShow?.from,all=runData.frames(),filmed=all.filter(f=>!(from>f.time+1e-6));
+    clearInterval(liveTimer);video.ending=true;openAfterRun=false;videoButtons();const all=runData.frames();/* the next run starts a new list */if(wait)await new Promise(r=>setTimeout(r,wait));
+    const blob=await videoRec.stop(),view=videoShow?.view||viewNow(),seconds=(performance.now()-video.began)/1000,from=videoShow?.from,filmed=all.filter(f=>!(from>f.time+1e-6));
     videoRec.close();videoShow=null;Object.assign(video,{armed:false,live:false,ending:false});videoButtons();
     showTake(blob,view,{autonomous:'auto',teleop:'teleop'}[project.practice.mode]||'all',seconds,(filmed.length>1?filmed:all).slice());
   }
@@ -6188,6 +6191,7 @@ r.sensorPlace=sp;
   // The camera is the view on screen when filming starts. Autonomous practice stops a second after the robot's
   // autonomous finishes rather than waiting out the period's clock.
   videoCheck=event=>{
+    if(openAfterRun&&runState==='idle'&&!runReady())openAfterRun=false;/* that run never started */
     if(video.armed&&!video.live&&!video.ending&&runState==='running'){
       // The camera films the picture on screen: the glide's while the robot moves, so the video moves as smoothly.
       const view=viewNow();videoShow={view,aim:videoAim(),start:null,from:frame?.time,frame:()=>glide.shown||frame,trail:()=>trail};

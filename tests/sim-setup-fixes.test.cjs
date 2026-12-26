@@ -98,6 +98,31 @@ test('a box in Calibrate shows the value Torque kept, not the one it refused',()
   gates.on.change({currentTarget:gates.box,target:{dataset:{calT:'cpr',calMech:'lift'},type:'number',value:'',valueAsNumber:NaN}});assert.equal(gates.S.seen,undefined);
 });
 
+// ---- Simulate
+test('a robot log is compared again when the route changes under it',()=>{
+  let route={n:1},n=0;const S={robotLog:{data:{},route:{n:1}},L:()=>({route}),drawRobotLog(){n++;S.robotLog.route=route;},logRefresh:null};S.robotLog.route=route;
+  run([/^\s*logRefresh=/],S,[]);S.logRefresh();assert.equal(n,0);route={n:2};S.logRefresh();S.logRefresh();assert.equal(n,1);
+  assert.match(take('draw'),/logRefresh\?\.\(\)/);assert.match(take('drawRobotLog'),/robotLog\.route=/);
+});
+test('a video filmed to the end of a run keeps that run’s frames when the next run starts first',async()=>{
+  let frames=[{time:0},{time:1}],shown=null;const stop=deferred(),S={runData:{frames:()=>frames},video:{began:0},videoShow:{view:'3d',from:0},videoRec:{stop:()=>stop.promise,close(){}},project:{practice:{mode:'match'}},showTake:(...a)=>{shown=a[4];}};
+  const {endLive}=run(['endLive'],S),done=endLive(0);frames=[];stop.resolve({});await done;assert.deepEqual(shown,[{time:0},{time:1}]);
+});
+test('a run that never started does not open the video editor after some later one',()=>{
+  const S={openAfterRun:true,runState:'starting',ready:false,runReady:()=>S.ready,video:{}};run([/^\s*videoCheck=event=>/],S,[]);
+  S.videoCheck();assert.equal(S.openAfterRun,true);S.runState='idle';S.ready=true;S.videoCheck();assert.equal(S.openAfterRun,true,'a run that did end still opens it');
+  S.ready=false;S.videoCheck();assert.equal(S.openAfterRun,false);
+});
+test('Run and film asks for the editor once its run has started',()=>{
+  const {$}=page(),on={},d=$('#sim-video-run');Object.assign(d,{querySelector:()=>({}),addEventListener:(t,f)=>{on[t]=f;},showModal(){}});
+  const S={$,openAfterRun:false,runState:'idle',runReady:()=>false,setupGate:()=>null,video:{},project:{practice:{mode:'teleop'}},selectTab(){S.videoCheck();}};$('#sim-run').click=()=>{S.runState='starting';S.videoCheck();};
+  const {editRun}=run([/^\s*videoCheck=event=>/,'editRun'],S);void editRun();d.returnValue='run';on.close();assert.equal(S.openAfterRun,true);
+});
+test('a check in Electronics holds Chassis tuning’s own buttons',()=>{
+  const text=lines.find(l=>/^\s*chassisCal=window\.DeckChassisCal/.test(l)),code=/motorsOn:driveMotorsOn,blocked:(\(\)=>.*?),debug:/.exec(text)[1],held=(...a)=>new Function('calLease','swerveRun','linksCal','return ('+code+')()')(...a);
+  assert.equal(held(null,null,{busy:()=>false}),'');assert.match(held(null,null,{busy:()=>true}),/^Another check is using the robot\./);assert.equal(held(null,null,null),'');
+});
+
 // Which hub is which: a pretend Torque Debug whose install, start and pulse answer when the test says so.
 function hubTestRig(){
   const gates={install:[],start:[],pulse:[]},log=[],wait=name=>()=>{const d=deferred();gates[name].push(d);log.push(name);return d.promise;};

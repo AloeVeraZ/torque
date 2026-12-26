@@ -158,6 +158,17 @@ fs.mkdirSync(results,{recursive:true});
           await open({pins:[{x:90,y:72}]});const cdp=await ctx.newCDPSession(page),touch=async(type,...p)=>{const [x,y]=p.length?await at(...p):[];await cdp.send('Input.dispatchTouchEvent',{type,touchPoints:p.length?[{x,y}]:[]});};
           await touch('touchStart',12,72);for(let y=74;y<90;y+=3)await touch('touchMove',12,y);const label=()=>page.textContent('[data-diagview=checks] .sim-diag-value');assert.equal(await label(),'Checking…');
           await touch('touchCancel');await until('the checks stayed on Checking…',async()=>await label()!=='Checking…');},
+        'a pin or obstacle whose drag the browser cancels is kept, and Undo takes it back':async()=>{
+          // Kept at once, as a drop is, not only when the route planned after it is saved.
+          const now=fire=>page.evaluate(([fire,key])=>{const g=document.querySelector('#simulation-field');g.dispatchEvent(fire==='cancel'?new PointerEvent('pointercancel',{bubbles:true}):new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+            const p=JSON.parse(window.deck.robotStorage.getItem(key)),l=p.layouts.find(l=>l.id===p.active);return (l.pins[0]||l.zones[0]).x;},[fire,key]),drag=async(from,to)=>{await page.mouse.move(...await at(...from));await page.mouse.down();await page.mouse.move(...await at(...to),{steps:6});};
+          for(const stop of ['cancel','Escape']){await open({pins:[{x:90,y:72}]});await press('[data-tool=select]');await page.locator('#simulation-field').focus();await drag([90,72],[70,90]);const x=await now(stop);await page.mouse.up();assert.ok(Math.abs(x-70)<3,stop+': the pin is saved at '+x);
+            await planned();await leave();await page.keyboard.press('Control+z');await until('Undo did not take the drag back',async()=>(await pin()).x===90);}
+          await open({zones:[{id:'z1',type:'rect',x:70,y:100,width:20,height:20,angle:0}]});await click('#sim-step-zones');await press('[data-tool=select]');await drag([70,100],[90,100]);const x=await now('cancel');await page.mouse.up();assert.ok(x>85,'the obstacle is saved at '+x);},
+        'a good number the pop-up shows is not held against Done by a bad one typed before':async()=>{
+          await open({pins:[{x:90,y:72}]});await right(50,72);await page.uncheck('#eff-power-inherit');await fill('#eff-path-power','9');await page.check('#eff-power-inherit');await page.uncheck('#eff-power-inherit');await click('#sim-effects [data-close]');assert.equal(await page.isVisible('#sim-effects'),false,'Done refused a good power');assert.ok((await pin()).path.power<=1);
+          await open({zones:[{id:'z1',type:'polygon',x:70,y:100,points:[{x:60,y:90},{x:80,y:90},{x:70,y:110}]}]});await click('#sim-step-zones');await press('[data-tool=select]');await page.mouse.dblclick(...await at(70,97));await page.fill('#zone-corner-x','');await page.locator('#zone-corner-x').dispatchEvent('change');
+          await page.selectOption('#zone-corner','1');assert.equal(await page.inputValue('#zone-corner-x'),'80');await click('#zone-edit-done');assert.equal(await page.isVisible('#sim-effects'),false,'Done refused a good corner');},
         'a drawn route keeps its far point, its loop and where it began':async()=>{
           const near=(p,x,y)=>assert.ok(Math.hypot(p.x-x,p.y-y)<4,JSON.stringify(p));
           await open({});let pins=await draw([23,72],[110,72],[40,72]);assert.equal(pins.length,2);near(pins[0],110,72);near(pins[1],40,72);
