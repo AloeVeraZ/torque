@@ -53,8 +53,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     await pickRobot('Starter Mecanum demo copy');assert.equal(await boxes(),copy);
 
     await page.evaluate(()=>window.deck.page('drive'));
-    await page.click('#drive-other');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');await page.evaluate(()=>{document.querySelector('#robot-ftc').checked=true;});
-    await page.click('#open-robot');await page.waitForSelector('#robot-options',{state:'hidden'});
+    await page.click('#drive-other');await page.fill('#drive-ip','127.0.0.1');await page.click('#other-connection');await page.waitForSelector('#drive-address',{state:'hidden'});
     await page.click('#calibrate-tab');await page.waitForFunction(()=>window.live.running(),null,{timeout:240000});
 
     // Setup → Debug: the port that gets a centre pulse is named, leaving in the middle of a check stops it, STOP lets go of a kept servo too.

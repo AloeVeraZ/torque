@@ -28,7 +28,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELE
     await page.waitForFunction(async()=>(await deck.controllerInfo()).slots[0]?.id==='Test pad');
     // As Export's Send to robot leaves it: the autonomous it just sent.
     await page.evaluate(()=>window.deck.robotLink('select',{host:'127.0.0.1',opMode:'Red Auto'}));
-    await page.click('#drive-other');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');await page.click('#robot-kind-ftc').catch(()=>{});await page.click('#open-robot');
+    await page.click('#drive-other');await page.fill('#drive-ip','127.0.0.1');await page.click('#other-connection');
     const ds=page.frameLocator('#station-frame'),main=ds.locator('#main-action');await ds.locator('#link-banner.connected').waitFor();
     const state=s=>page.waitForFunction(s=>document.querySelector('#station-frame').contentDocument.body.dataset.robotState===s,s);
     const commands=()=>sim.commands.splice(0).filter(c=>/_OP_MODE$/.test(c.name)).map(c=>c.name.replace(/CMD_|_OP_MODE/g,'')+' '+c.extra),STOPPED='INIT $Stop$Robot$';

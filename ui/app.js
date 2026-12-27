@@ -4,15 +4,16 @@ const $=s=>document.querySelector(s),api=window.deck;let state={page:'drive',rob
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').hidden=true,5000);}
 async function task(fn){try{return await fn();}catch(e){toast(e.message);}}
-function setBusy(b){for(const id of ['open-wifi','open-usb','open-mm','open-robot','robot-link-usb'])$('#'+id).disabled=b;}
+function setBusy(b){for(const id of ['open-wifi','open-usb','other-connection','open-robot','robot-link-usb'])$('#'+id).disabled=b;}
 function formRobot(){const ftc=$('#robot-ftc').checked;return {id:$('#robot-id').value||undefined,url:$('#robot-url').value.trim()||(ftc?'192.168.43.1':''),name:$('#robot-name').value,kind:ftc?'ftc':'auto',
   ...(api.web&&$('#robot-options').dataset.action==='save'?{ssid:$('#web-robot-ssid').value}:{})};}
 // openRun: a newer attempt, or Cancel in Connect by address, takes over, so the older one no longer frees the buttons or joins a Wi-Fi.
 let openRun=0;
-async function openRobot(robot){
+async function openRobot(robot,{currentNetworkOnly=false}={}){
   const run=++openRun,live=()=>run===openRun;setBusy(true);driveClosed=false;
   try{
     const result=await api.open(robot);if(!result?.needsWifi||!live())return;
+    if(currentNetworkOnly)throw Error("Check that you’re on the robot’s Wi-Fi and try again.");
     const ssid=result.needsWifi.ssid,info=await joinWifi(ssid);if(!live())return;
     if(info.needsSystem){await requestSystemWifi(ssid,robot);return;}
     const resumed=await api.open(robot);
@@ -125,12 +126,8 @@ function selectHardware(view,device){
   if(view.id==='connect-view'){
     $('#welcome h1').textContent=view.querySelector('[data-device="'+device+'"]').textContent;
     renderLibrary(true);
+    if(device==='other')$('#drive-ip').focus();
   }
-}
-function deviceOf(robot){
-  if(robot.kind==='ftc')return 'hub';
-  try{if(new URL(robot.url).pathname.replace(/\/$/,'')==='/driver-station')return 'mm';}catch{}
-  return 'other';
 }
 function renderLibrary(force=false){
   const key=JSON.stringify([state.robots,wifi.ssid,state.robot?.id,!!state.url&&!state.error,$('#library-search').value,
@@ -138,12 +135,9 @@ function renderLibrary(force=false){
     (state.robots||[]).map(r=>{const t=api.web&&r.lastOpened||r.lastConnectedAt;return t?since(t):'';})]);if(key===listKey&&!force)return;listKey=key;
   // Wi-Fi helps find a saved profile. Drive orders only successful connections, regardless of network.
   const query=$('#library-search').value.toLowerCase(),all=state.robots||[],here=r=>!!r.ssid&&r.ssid===wifi.ssid,robots=all.filter(r=>`${r.name} ${r.url} ${r.ssid}`.toLowerCase().includes(query)).sort((a,b)=>here(b)-here(a));
-  // An FTC robot counts once its Driver Station connected (web/station.js connected()). The website can't see another origin's tab
-  // load, so a robot page it opened counts when opened.
-  const device=$('#connect-view').dataset.device||'hub';
-  const recents=(api.web?all.map(r=>r.kind==='ftc'?r:{...r,lastConnectedAt:r.lastOpened}):all).filter(r=>deviceOf(r)===device&&Number.isFinite(r.lastConnectedAt)&&r.lastConnectedAt>0).sort((a,b)=>b.lastConnectedAt-a.lastConnectedAt).slice(0,5);
-  $('#recent-title').closest('section').hidden=!recents.length&&(device!=='hub'||!api.web);
-  $('#recent-title').textContent=!recents.length&&device==='hub'?'Control Hub tools':{hub:'Recent Control Hubs',mm:'Recent MotionModules',other:'Recent connections'}[device];
+  const recents=all.filter(r=>r.kind==='ftc'&&Number.isFinite(r.lastConnectedAt)&&r.lastConnectedAt>0).sort((a,b)=>b.lastConnectedAt-a.lastConnectedAt).slice(0,5);
+  $('#recent-title').closest('section').hidden=$('#connect-view').dataset.device==='other'||(!recents.length&&!api.web);
+  $('#recent-title').textContent=recents.length?'Recent Control Hubs':'Control Hub tools';
   // One Drive couldn't reach is not open: its button tries again, at the address it has now.
   const isOpen=r=>!!state.url&&!state.error&&state.robot?.id===r.id,connect=r=>void task(()=>isOpen(r)?showPage('drive'):openRobot({id:r.id}));
   $('#recent-robots').replaceChildren(...recents.map(r=>{
@@ -151,7 +145,7 @@ function renderLibrary(force=false){
     // Two robots named after the same Wi-Fi are told apart by their addresses.
     const detail=[r.ssid,hostOf(r.url)].find(text=>text&&text!==r.name)||'';
     button.type='button';button.title=r.name+' · '+r.url;button.setAttribute('aria-label',(current?'Back to ':'Connect to ')+r.name+(detail?' · '+detail:''));
-    const image=$('#connect-view [data-hardware="'+deviceOf(r)+'"] .hub-picture').cloneNode(true);
+    const image=$('#connect-title .hub-picture').cloneNode(true);
     if(r.kind==='ftc'&&!image.querySelector('img'))showHubPhoto(image);
     button.append(image,el('strong','',r.name));
     if(detail)button.append(el('small','',detail));
@@ -183,6 +177,7 @@ for(const view of [$('#connect-view'),$('.setup-connect')]){
   const controller=view.querySelector('.hardware-picker')?.dataset.controller;
   if(controller)selectHardware(view,controller==='motionmodule'?'mm':'hub');
   const shortcut=view.querySelector('.hub-network');
+  if(!shortcut)continue;
   shortcut.hidden=!api.web;
   shortcut.onclick=()=>{showSettingsSection('robot-wifi');showPage('settings');};
 }
@@ -197,7 +192,7 @@ function render(next){
 // Drive and Setup → Connect share one remembered link for each Setup robot (ui/simulation.js project.link): what Drive opens is kept,
 // and arriving at Drive with nothing open tries it once. USB and the hub's Wi-Fi need nothing here: the desktop opens the cable, then
 // the hub's Wi-Fi, by itself (src/main.cjs autoOpenUsb, autoOpenFtc), and so does the website (web/runtime.js driveArrive, autoDrive).
-// A MotionModule opens by itself on the desktop; the website can open its tab only on a press, so it gets a button.
+// A MotionModule opens by itself on the desktop; on the website, enter its address in Other connection.
 // driveClosed: the student pressed Close on Drive, so Drive doesn't open the MotionModule again until they open a robot themselves.
 // leftOpen: a robot was open when the student left Drive, so main opens it again on the way back (src/main.cjs driveAgain).
 let linkedUrl='',arrived=false,driveClosed=false,leftOpen=false;
@@ -206,11 +201,9 @@ function driveLink(){
   if(open&&open!==linkedUrl&&state.kind==='ftc')simulation.linked({via:/usb\.control-hub/i.test(open)?'usb':'wifi'});
   linkedUrl=open;
   const empty=!state.url&&!state.loading&&!state.error,l=simulation.link(),mm=l?.via==='mm'?l.address:'';
-  $('#drive-mm-row').hidden=!(api.web&&mm);putIf($('#drive-mm-open'),'textContent',`Open the MotionModule at ${mm}`);
   if(state.page!=='drive'){if(arrived)leftOpen=!!state.url;arrived=false;return;}if(arrived)return;arrived=true;const reopening=leftOpen;leftOpen=false;
   if(empty&&mm&&!api.web&&!driveClosed&&!reopening)void api.motionModule.find({address:mm}).then(r=>r&&state.page==='drive'&&!state.url&&!state.loading&&!state.error&&!driveClosed?mmOpenRobot(r):null).catch(()=>{});
 }
-$('#drive-mm-open').onclick=()=>{const l=simulation.link();if(l?.via==='mm')void task(()=>mmOpenRobot({address:l.address,name:'MotionModule'}));};
 function bounds(){if(state.page!=='drive'||state.robotFullscreen)return Promise.resolve();const r=$('#robot-mount').getBoundingClientRect();return api.bounds({x:r.x,y:r.y,width:r.width,height:r.height}).catch(()=>{});}
 $('#drive-tab').onclick=()=>showPage('drive');$('#robot-setup-tab').onclick=()=>showPage('setup');$('#calibrate-tab').onclick=()=>showPage('calibrate');$('#simulate-tab').onclick=()=>showPage('simulation');$('#export-tab').onclick=()=>showPage('export');for(const b of document.querySelectorAll('[data-flow]'))b.onclick=()=>{simulation.flow(b.dataset.flow);showPage(simulation.pageOf(b.dataset.flow));};$('#network-chip').onclick=()=>$('#wifi-popover').hidden?openWifiPicker():closeWifiPicker();$('#robots-page').onclick=()=>showPage('connect');$('#connect-back-button').onclick=()=>showPage('drive');
 $('#more').onclick=()=>setMenu($('#menu').hidden);$('#menu-settings').onclick=()=>showPage('settings');$('#menu-updates').onclick=()=>void task(showUpdates);$('#menu-library').onclick=showRobotLibrary;$('#menu-shortcuts').onclick=()=>openInfo('#shortcuts-dialog');$('#menu-credits').onclick=()=>openInfo('#credits-dialog');
@@ -236,7 +229,24 @@ $('#menu').addEventListener('focusout',event=>{if(event.relatedTarget&&event.rel
 function openInfo(sel){setMenu(false);$(sel).showModal();syncOverlay();}
 for(const d of document.querySelectorAll('.info-dialog')){d.querySelector('[data-close]').onclick=()=>{d.close();syncOverlay();};d.addEventListener('close',()=>syncOverlay());}
 document.addEventListener('keydown',e=>{if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;if(!$('#menu').hidden){setMenu(false);$('#more').focus({preventScroll:true});driveFocus();}if(!$('#wifi-popover').hidden){closeWifiPicker();$('#network-chip').focus();driveFocus();}});
-$('#other-connection').onclick=()=>showRobotForm(false);
+const driveIP=$('#drive-ip'),addressError=$('#drive-ip-error');
+driveIP.oninput=()=>{addressError.hidden=true;driveIP.removeAttribute('aria-invalid');};
+$('#drive-address').onsubmit=async event=>{
+  event.preventDefault();
+  if($('#other-connection').disabled)return;
+  const url=driveIP.value.trim(),[ip,port,...extra]=url.split(':'),parts=ip.split('.');
+  if(parts.length!==4||parts.some(n=>!/^(0|[1-9]\d{0,2})$/.test(n)||Number(n)>255)||extra.length||
+      (port!==undefined&&(!/^[1-9]\d{0,4}$/.test(port)||Number(port)>65535))){
+    addressError.textContent='Enter an IP address like 192.168.43.1.';
+    addressError.hidden=false;driveIP.setAttribute('aria-invalid','true');driveIP.focus();return;
+  }
+  addressError.hidden=true;
+  try{
+    const link=simulation.link();
+    if(!port&&link?.via==='mm'&&link.address===ip)await mmOpenRobot({address:ip,name:'MotionModule'});
+    else await openRobot({url,kind:port?'web':'ftc'},{currentNetworkOnly:true});
+  }catch(error){addressError.textContent=error.message;addressError.hidden=false;}
+};
 $('#add-saved-robot').onclick=()=>showRobotForm(true);
 // any: the website asks every saved robot and a hub's own address, and opens the one that answers (web/runtime.js openWifi).
 $('#open-wifi').onclick=()=>void task(()=>openRobot(api.web?{any:true}:{url:'192.168.43.1',kind:'ftc'}));
@@ -274,7 +284,6 @@ async function mmOpenRobot(r,forId=simulation.setupId()){await openRobot({url:'h
 let mmStay=false,mmRun=0;
 function mmOpen(stay){mmStay=stay;mmRun++;$('#mm-submit').disabled=false;$('#mm-address').value='';$('#mm-status').hidden=true;mmMode(false);$('#mm-connect').showModal();syncOverlay();}
 $('#mm-connect').addEventListener('close',()=>{mmRun++;syncOverlay();});
-$('#open-mm').onclick=()=>mmOpen(false);
 // Setup → Connect: Drive's own connect actions, but Setup only checks that the robot answers, and stays (ui/simulation.js setupConnect).
 for(const b of document.querySelectorAll('[data-setup-connect]'))b.onclick=()=>{const how=b.dataset.setupConnect;if(how==='mm')return mmOpen(true);
   void task(async()=>{b.disabled=true;driveClosed=false;try{await simulation.connect(how);}finally{b.disabled=false;}});};

@@ -46,7 +46,6 @@
       }
     }
     #drive-hub { --glyph:url(assets/navigation/processor.svg); }
-    #drive-mm { --glyph:url(assets/navigation/module.svg); }
     #drive-other { --glyph:url(assets/navigation/globe.svg); }
     [data-flow=connect] { --glyph:url(assets/navigation/connected.svg); }
     :is([data-flow=robot],[data-flow=imucal],[data-flow=controller]) { --glyph:url(assets/navigation/robot.svg); }

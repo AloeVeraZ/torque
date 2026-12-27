@@ -158,8 +158,7 @@ function fakeHub(){
       await ctx.route('http://127.0.0.1:8080/**',async r=>{const req=r.request();try{const resp=await r.fetch({url:req.url().replace('http://127.0.0.1:8080',wifi.url),headers:{...req.headers(),origin:'http://127.0.0.1:8787'},timeout:0}),h=resp.headers();
         if(h['access-control-allow-origin'])h['access-control-allow-origin']=origin;await r.fulfill({response:resp,headers:h});}catch{await r.abort().catch(()=>{});}});
       await ctx.addInitScript(()=>{const f=window.fetch;window.fetch=(u,o)=>{if(o&&/^http:\/\/127\.0\.0\.1:8080\//.test(String(u?.url||u))){o={...o};delete o.targetAddressSpace;}return f(u,o);};});
-      await p.goto(url);await p.click('#web-browser-store');await p.click('#drive-other');await p.click('#other-connection');await p.fill('#robot-url','127.0.0.1');
-      await p.evaluate(()=>{document.querySelector('#robot-ftc').checked=true;});await p.click('#open-robot');await p.waitForSelector('#station-frame:not([hidden])');
+      await p.goto(url);await p.click('#web-browser-store');await p.click('#drive-other');await p.fill('#drive-ip','127.0.0.1');await p.click('#other-connection');await p.waitForSelector('#station-frame:not([hidden])');
       await press();await notice().waitFor();assert.equal(await notice().innerText(),'Plug the Control Hub in with USB-C to update it.');await noOverflow();await sizes('wifi');
     }else console.log('Skipped the Wi-Fi part: the simulator’s JDK (sim-runtime/java) is not built here.');
     assert.deepEqual(errors,[]);console.log('web-rc-update-ui: passed');

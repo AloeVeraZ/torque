@@ -16,9 +16,8 @@
 #connect-view .recent-robot .hub-picture {background:white;border-radius:7px;padding:3px}
 #connect-view .recent-robot strong {margin-right:auto}
 #connect-view .recent-robot small {margin:0}
-#connect-view .hub-network,.setup-connect .hub-network {margin-top:14px;display:flex;align-items:center;gap:9px;padding:10px 14px;text-align:left}
-#connect-view:is([data-device=other],[data-device=mm]) #drive-maintenance,
-:is(#connect-view,.setup-connect):is([data-device=mm],[data-device=other]) .hub-network {display:none}
+.setup-connect .hub-network {margin-top:14px;display:flex;align-items:center;gap:9px;padding:10px 14px;text-align:left}
+.setup-connect[data-device=mm] .hub-network {display:none}
 .hardware-status h2 {margin:0 0 12px}
 @media(min-width:861px) and (min-height:440px) and (hover:hover){
   #connect-view {padding:24px 30px 24px calc(var(--rail) + 30px);max-width:var(--page-max)}
@@ -39,15 +38,19 @@
   .hardware-card .button-row button {padding:6px;white-space:normal}
 }
 
-#connect-view #drive-maintenance summary, #connect-view .hub-network {
+#connect-view #drive-maintenance summary {
   box-sizing:border-box;width:min(100%,310px);min-height:44px;justify-content:flex-start;
 }
-#connect-view .hub-network svg:last-child { margin-left:auto }
+#drive-address label {display:block;font-weight:600;margin:0 0 10px}
+#drive-address div {display:flex;gap:10px;flex-wrap:wrap}
+#drive-ip {flex:1 1 170px;min-width:0;min-height:44px;font-size:16px}
+#other-connection {flex:1 0 auto;min-height:44px}
+#drive-ip-error {color:var(--danger);margin:10px 0 0}
 @media(max-width:480px){
   .hardware-card .button-row button .ui-icon {display:none}
   .hardware-card .button-row button {font-size:13px;padding-inline:4px}
   .hardware-card .button-row {gap:6px}
   #connect-view .connect-head {gap:6px}
   #connect-view .connect-head h1 {font-size:22px}
-  #connect-view #drive-maintenance summary,#connect-view .hub-network {width:100%}
+  #connect-view #drive-maintenance summary {width:100%}
 }

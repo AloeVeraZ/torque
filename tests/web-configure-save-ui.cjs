@@ -44,7 +44,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
           if(h['access-control-allow-origin'])h['access-control-allow-origin']=origin;await r.fulfill({response:resp,headers:h,...(/rcInfo\.json/.test(req.url())?{body:(await resp.text()).replaceAll('9999-C-RC',hubName)}:{})});}catch{await r.abort().catch(()=>{});}});
       await ctx.addInitScript(()=>{const f=window.fetch;window.fetch=(u,o)=>{if(o&&/^http:\/\/127\.0\.0\.1:8080\//.test(String(u?.url||u))){o={...o};delete o.targetAddressSpace;}return f(u,o);};});
       const page=await ctx.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));return page;};
-    const byAddress=async page=>{await page.click('#drive-other');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');await page.evaluate(()=>{document.querySelector('#robot-ftc').checked=true;});await page.click('#open-robot');};
+    const byAddress=async page=>{await page.click('#drive-other');await page.fill('#drive-ip','127.0.0.1');await page.click('#other-connection');};
     const page=await onHub();await page.goto(url);await page.click('#web-browser-store');await byAddress(page);
     await page.click('#robot-setup-tab',{timeout:60000});await page.waitForSelector('#setup-view [data-cfg=edit]',{timeout:60000});
     await page.click('#setup-view [data-flow=configure]');await page.waitForSelector('[data-ce-save]');

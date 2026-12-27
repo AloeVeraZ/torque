@@ -100,7 +100,7 @@ function hub(){
 
     // Over Wi-Fi nothing can restart the app, so the block says to close the robot in Drive and connect the cable, with no button.
     wifi=await startWebHub({port:0});
-    const air=await open(false);await air.click('#drive-other');await air.click('#other-connection');await air.fill('#robot-url','127.0.0.1');/* the form starts on FTC Control Hub */await air.click('#open-robot');
+    const air=await open(false);await air.click('#drive-other');await air.fill('#drive-ip','127.0.0.1');await air.click('#other-connection');
     await air.waitForSelector('#robot-options',{state:'hidden',timeout:180000});await air.click('#robot-setup-tab');await air.click('#setup-view [data-flow=setup]');
     await air.waitForFunction(()=>/configurations? read in/.test(document.querySelector('#rs-checks').textContent),undefined,{timeout:180000});assert.equal(await air.locator('#rs-held').isVisible(),false,'not while the robot is this one’s');
     wifi.robot.sim.reject=true;await air.click('#rs-read');await says(air,'press Close robot in Drive, then connect the Control Hub to this computer with a USB-C cable.');assert.equal(await air.locator('#rs-held button').isVisible(),false);await shot(air,'wifi');

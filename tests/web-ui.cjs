@@ -112,7 +112,7 @@ fs.mkdirSync(results,{recursive:true});
     // The hub opened over USB is saved too, so only the practice robot's row is deleted.
     await page.locator('#robot-list li,#robot-list>*').filter({hasText:'Practice robot'}).locator('.delete').last().click();await click('#robot-setup-tab');
     // Drive → Connect a MotionModule: the website can't join Wi-Fi, so Automatic says where it looks; Manual asks for an address.
-    await click('#drive-tab');await click('#drive-mm');await click('#open-mm');await page.locator('#mm-connect').waitFor({state:'visible'});
+    await click('#drive-tab');await click('#robot-setup-tab');await click('#sim-setup-step-connect');await click('.setup-connect [data-device=mm]');await click('#rs-conn-mm');await page.locator('#mm-connect').waitFor({state:'visible'});
     assert.equal(await page.getAttribute('[data-mm-mode=auto]','aria-pressed'),'true');await until('#mm-auto','then on its own hotspot at 10.42.0.1.');
     await click('[data-mm-mode=manual]');await click('#mm-submit');await until('#mm-error','Enter the MotionModule’s IP address.');
     await click('#mm-cancel');await page.locator('#mm-connect').waitFor({state:'hidden'});
