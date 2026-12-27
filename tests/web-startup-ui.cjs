@@ -31,7 +31,7 @@ const assert=require('node:assert/strict');
     for(const file of ['startup.js','sim-export.js']){
       const once=await visit(file,n=>n===1);
       await store(once.page);
-      await once.page.locator('#manage-robots').waitFor();
+      await once.page.locator('#recent-title').waitFor();
       await once.page.waitForFunction(()=>!document.body.classList.contains('web-loading')&&!document.querySelector('#web-welcome'));
       assert.equal(once.loads(),2,file+' failed once');
       await once.ctx.close();

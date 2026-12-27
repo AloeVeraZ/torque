@@ -102,13 +102,13 @@ fs.mkdirSync(results,{recursive:true});
     await page.keyboard.up('w');await click('#controller-done');
     // Done in the USB dialog opened the hub's Driver Station in Drive, which hides the connect panel; Close robot in the station brings it back.
     const station=page.frameLocator('#station-frame');await station.locator('#ds-close').waitFor();
-    assert.equal(await page.isVisible('#manage-robots'),false);await station.locator('#ds-close').click();
-    await click('#manage-robots');await click('#add-saved-robot');
+    assert.equal(await page.isVisible('#recent-title'),false);await station.locator('#ds-close').click();
+    await click('#more');await click('#menu-library');await click('#add-saved-robot');
     await page.fill('#robot-name','Practice robot');await click('#save-robot');
     await until('#robot-list','Practice robot');
     await page.context().setOffline(true);
     await page.reload();await until('#web-offline','Ready offline');
-    await click('#manage-robots');await until('#robot-list','Practice robot');
+    await click('#more');await click('#menu-library');await until('#robot-list','Practice robot');
     // The hub opened over USB is saved too, so only the practice robot's row is deleted.
     await page.locator('#robot-list li,#robot-list>*').filter({hasText:'Practice robot'}).locator('.delete').last().click();await click('#robot-setup-tab');
     // Drive → Connect a MotionModule: the website can't join Wi-Fi, so Automatic says where it looks; Manual asks for an address.

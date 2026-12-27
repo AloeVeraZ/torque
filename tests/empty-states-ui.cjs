@@ -23,7 +23,7 @@ const root=path.resolve(__dirname,'..');
     const said=async(target,selector,words,where)=>{await target.waitForFunction(([s,w])=>{const e=document.querySelector(s);return !!e&&e.getClientRects().length>0&&e.textContent.includes(w);},[selector,words]).catch(()=>{});
       const text=await target.evaluate(s=>{const e=document.querySelector(s);return e&&e.getClientRects().length?e.textContent.trim():null;},selector);assert.ok(text?.includes(words),`${where}: “${words}” shows in ${selector}, found ${JSON.stringify(text)}`);console.log(`${where}: ${text}`);};
     await page.evaluate(()=>window.deck.page('drive'));await page.waitForFunction(()=>state.page==='drive');
-    await said(page,'#recent-empty','Robots appear here after you connect.','Drive with no recent connections');
+    await page.locator('#recent-title').waitFor();
     await page.click('#network-chip');await said(page,'#wifi-scan-message','No networks found','The Wi-Fi list with no networks');await page.evaluate(()=>closeWifiPicker());
     // Simulate's run report, for a run that ended before its route did: a sentence under the heading.
     const report=await page.evaluate(()=>{const host=document.createElement('div');window.DeckSimReport.render(host,null);return host.textContent;});

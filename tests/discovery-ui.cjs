@@ -10,7 +10,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.waitForFunction(()=>typeof window.deck==='object'&&typeof state==='object');await page.evaluate(()=>window.deck.network());
     await page.click('#drive-tab');await page.locator('#open-wifi').waitFor();
     assert.ok(await page.locator('#open-usb').isVisible());
-    assert.ok(await page.locator('#recent-empty').isVisible());
+    assert.equal(await page.locator('#recent-robots > *').count(),0);
     assert.equal(await page.locator('#open-practice').count(),0);
     await page.setViewportSize({width:1280,height:800});
     await page.locator('.connect-grid').screenshot({path:path.join(out,'drive-empty.png'),animations:'disabled'});
@@ -38,7 +38,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await app.evaluate(()=>globalThis.mode='switch');await page.locator('#robot-url').fill('');await page.locator('#discover-robot').click();await page.waitForFunction(()=>document.querySelector('#discovery-status').textContent.includes('changed'));assert.equal(await page.locator('#robot-url').inputValue(),'');
     await page.evaluate(()=>window.deck.network());await page.waitForFunction(()=>!document.querySelector('#discovery-allowed').checked);assert.equal(await page.locator('#discover-robot').isDisabled(),true);
     await page.click('#cancel-robot-edit');
-    await page.click('#manage-robots');await page.waitForFunction(()=>state.page==='settings');
+    await page.click('#more');await page.click('#menu-library');await page.waitForFunction(()=>state.page==='settings');
     assert.match(await page.locator('#library-empty').ariaSnapshot(),/No saved robots yet/);
     await page.evaluate(()=>{state.robots=Array.from({length:8},(_,i)=>({id:String(i),name:'Saved robot '+i,url:'http://127.0.0.1/',kind:'auto',lastConnectedAt:i}));renderLibrary(true);});
     assert.deepEqual(await page.locator('#recent-robots strong').allTextContents(),[7,6,5,4,3].map(i=>'Saved robot '+i));

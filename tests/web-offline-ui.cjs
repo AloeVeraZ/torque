@@ -35,7 +35,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),asse
         await page.waitForFunction(()=>document.querySelector('#web-offline')?.textContent==='Ready offline');
         assert.equal(await page.evaluate(async()=>!!await caches.match(new URL('THEMES.txt',location.href))),true);
       }
-      await page.locator('#manage-robots').click();
+      await page.click('#more');await page.click('#menu-library');
       if(!offline){
         await page.locator('#add-saved-robot').click();
         await page.fill('#robot-name','Offline practice');

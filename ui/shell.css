@@ -247,7 +247,6 @@
   .connect-empty p { display: grid; gap: 4px; margin: 0; }
   .connect-empty b { font-size: var(--text-lg); }
   .connect-empty span { color: var(--muted); }
-  .connect-note { margin: 16px 0 0; }
   .connect-add .button-row { justify-content: flex-start; }
   .connect-add .button-row > button { flex: 0 1 auto; }
   .connect-add .button-row > button:only-child { flex: 1 1 auto; }
@@ -266,7 +265,6 @@
     .connect-add .button-row { margin-top: 8px; }
     .connect-add .button-row > button { flex: 1 1 auto; padding-inline: 8px; }
     .connect-add .button-row .ui-icon { display: none; }
-    .connect-note { margin-top: 6px; }
     .connect-grid { gap: 8px; }
     /* On a phone the connect page fits without scrolling: the groups sit closer and Recent robots shows two (Saved robots lists them all). */
     #recent-robots > :nth-child(n+3) { display: none; }
@@ -285,7 +283,6 @@
     .connect-add .hub-picture { height: 32px; }
     #mm-title, #other-title, #rs-conn-mm-title { margin-top: 10px; }
     .connect-add .button-row { margin-top: 8px; }
-    .connect-note { margin-top: 8px; }
   }
 
   /* The robot to open. */

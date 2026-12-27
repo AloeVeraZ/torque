@@ -319,7 +319,16 @@ function mount(){
   setupRestart();
   const canChange=supported||!!current;
   const heading=canChange?'Robot folder':'Robot storage';
-  $('#welcome').insertAdjacentHTML('beforeend',`<button type="button" class="text-button" id="web-storage-label" title="${heading}"></button>`);
+  const storage=document.createElement('button');
+  storage.id='web-storage-label';storage.type='button';storage.title=heading;
+  storage.setAttribute('aria-haspopup','dialog');
+  if(window.TorqueTemporary){
+    storage.setAttribute('role','menuitem');
+    $('#menu-library').after(storage);
+  }else{
+    storage.className='text-button';
+    $('#welcome').append(storage);
+  }
   document.body.insertAdjacentHTML('beforeend',`
     <dialog id="web-folder-info" aria-labelledby="web-folder-title"><h2 id="web-folder-title">${heading}</h2>
       <p id="web-storage-description"></p>
@@ -335,7 +344,7 @@ function mount(){
     </section>`);
   $('#web-save-close').onclick=()=>{closed=$('#web-save-error p').textContent;display();};
   // It brings back a save error that was closed, with its buttons.
-  $('#web-storage-label').onclick=()=>{closed='';display();$('#web-folder-info').showModal();};
+  storage.onclick=()=>{if(!$('#menu').hidden)$('#more').click();closed='';display();$('#web-folder-info').showModal();};
   $('#web-folder-done').onclick=()=>$('#web-folder-info').close();
   $('#web-folder-change').onclick=async()=>{
     $('#web-folder-info').close();

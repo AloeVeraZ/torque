@@ -98,7 +98,7 @@ fs.mkdirSync(results,{recursive:true});
     assert.deepEqual(await p.evaluate(()=>[window.openCalls,window.lastRobotTab]),[0,undefined]);await p.evaluate(()=>{window.open=window.fakeOpen;});
     await p.keyboard.press('Escape');await click('#drive-tab');await until('main','Robot page unavailable');await until('main','Torque could not reach the robot at 192.168.43.1');
     // A robot that never connected stays in Settings → Saved robots, as on the desktop, but never in Drive's Recent robots.
-    assert.equal(await p.locator('#recent-robots').isHidden(),true);await click('#close-page');await visible('#recent-empty');
+    assert.equal(await p.locator('#recent-robots').isHidden(),true);await click('#close-page');await visible('#recent-title');
     assert.equal(await p.locator('#recent-robots button').count(),0);await shot('drive');
     await menu('menu-library');await click('#robot-list .delete');await visible('#library-empty');
     // Opening addresses adds all six to Settings, with only the latest five on Drive.
@@ -111,7 +111,7 @@ fs.mkdirSync(results,{recursive:true});
     }
     assert.deepEqual(await p.locator('#recent-robots strong').allTextContents(),[6,5,4,3,2].map(i=>'practice'+i+'.invalid'));
     assert.equal(await p.locator('#recent-robots small').count(),0);
-    await click('#manage-robots');await p.fill('#library-search','practice1');await until('#robot-list','practice1.invalid');
+    await click('#more');await click('#menu-library');await p.fill('#library-search','practice1');await until('#robot-list','practice1.invalid');
     assert.equal(await p.locator('#robot-list article').count(),1);
     await p.fill('#library-search','');
     // Two robots named after the same Wi-Fi are told apart by their addresses, in Drive and under the Wi-Fi button.
@@ -141,7 +141,7 @@ fs.mkdirSync(results,{recursive:true});
     assert.deepEqual([ctx.pages().length,await p.evaluate(()=>state.robots.some(r=>r.url.includes('10.0.0.52')))],[tabs,false]);
     // A robot Drive couldn't reach is not open: once its address is corrected, its button tries the new one.
     await ctx.route(/^http:\/\/10\.0\.0\.(53|54):8080\//,r=>r.abort());
-    await click('#manage-robots');await click('#add-saved-robot');await p.fill('#robot-url','10.0.0.53');await p.fill('#robot-name','Moved bot');await click('#save-robot');
+    await click('#more');await click('#menu-library');await click('#add-saved-robot');await p.fill('#robot-url','10.0.0.53');await p.fill('#robot-name','Moved bot');await click('#save-robot');
     const moved=p.locator('#robot-list article').filter({hasText:'Moved bot'}),connect=moved.getByRole('button',{name:'Connect',exact:true});
     await connect.click();await until('#page-status-message','10.0.0.53');await p.locator('#retry').waitFor();await p.evaluate(()=>showRobotLibrary());
     await moved.getByRole('button',{name:'Edit'}).click();await p.fill('#robot-url','10.0.0.54');await click('#save-robot');

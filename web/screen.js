@@ -170,7 +170,7 @@ export function setupBrowserUI({app,robot}){
     <button role="menuitem" id="web-backup" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-download-simple"/></svg>Back up team files</button>`);
   $('#menu-updates').insertAdjacentHTML('beforebegin',`
     <button role="menuitem" id="web-packages" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-cpu"/></svg>Control Hub updates</button>`);
-  $('#recent-empty').insertAdjacentHTML('afterend',`
+  $('#recent-robots').insertAdjacentHTML('afterend',`
     <details id="drive-maintenance">
       <summary>Hub updates and backups</summary>
       <div class="button-row">

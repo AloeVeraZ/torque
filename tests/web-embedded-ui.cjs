@@ -36,7 +36,7 @@ fs.mkdirSync(results,{recursive:true});
     assert.deepEqual(await p.locator('#web-folder-actions button:visible').allTextContents(),['Create library','Choose robot folder','Opt out']);
     await shot('welcome');
     await p.click('#web-opt-out');await p.click('#web-opt-confirm');
-    await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor();
+    await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
     await p.reload();
     await storage.waitFor();
     await storage.click();

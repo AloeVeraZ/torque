@@ -50,7 +50,7 @@ async function check(browser,url,label,device){
     await shot('opt-out');
     await warning.getByRole('button',{name:'Cancel'}).tap();
     await optOut.tap();await tap('#web-opt-confirm');
-    await page.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor();
+    await page.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
     await tap('#robot-setup-tab');await tap('#sim-setup-new');
     const name=page.getByRole('textbox',{name:'Setup name'});
     await name.fill('Temporary chassis');await name.press('Enter');await selected('Temporary chassis');

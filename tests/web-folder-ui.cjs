@@ -96,7 +96,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       for await(const name of (await root.getDirectoryHandle('Team 200')).keys())return false;
       return true;
     }));
-    await click('#manage-robots');await add('Test robot','Network test');
+    await click('#more');await click('#menu-library');await add('Test robot','Network test');
     await done();
     const library=await p.evaluate(async()=>JSON.parse(await teamText()).robots.robots);
     assert.equal(library[0].ssid,'Network test');
@@ -119,13 +119,13 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await click('#web-folder-done');await done();await ctx.close();
     await visit(true);await drive();await done();
     assert.equal(await p.evaluate(()=>window.picks),0);
-    await click('#manage-robots');await p.locator('#robot-list').getByText('Test robot',{exact:true}).first().waitFor();
+    await click('#more');await click('#menu-library');await p.locator('#robot-list').getByText('Test robot',{exact:true}).first().waitFor();
     assert.equal(await p.evaluate(async()=>JSON.parse(await teamText()).project.setupId),data.project.setupId);
     await p.evaluate(()=>{sessionStorage.denied='yes';});await p.reload();
     await p.locator('#web-folder-resume').waitFor();
     assert.equal(await p.evaluate(()=>!!window.deck),false);
     await p.evaluate(()=>{delete sessionStorage.denied;});await click('#web-folder-resume');await drive();
-    await click('#manage-robots');await done();
+    await click('#more');await click('#menu-library');await done();
     // Torque.json goes missing while Torque is open: a save that fails by itself opens no dialog over the page (its Stop), and Try again saves once it is back.
     const gone=await p.evaluate(async()=>{const raw=await teamText();await (await teamDir()).removeEntry('Torque.json');window.deck.robotStorage.setItem('torque-debug-checks','{"made-up":1}');return raw;});
     await p.locator('#web-save-error p').filter({hasText:'Torque.json or the robot folder is missing. Reconnect the drive or put Torque.json back, then press Try again.'}).waitFor();
@@ -145,7 +145,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     const kept=p.waitForEvent('download');await click('#web-save-original');assert.deepEqual(JSON.parse(fs.readFileSync(await (await kept).path(),'utf8')).project,broken.project);
     await click('#robot-setup-tab');await click('#sim-setup-step-robot');await p.fill('#sim-length','15.5');await p.keyboard.press('Tab');await p.waitForTimeout(500);await done();await held();
     assert.equal(await p.textContent('#sim-saved'),'Autosave paused. The original project could not be read.');
-    await p.goto(url+'icon.svg');await p.evaluate(raw=>saveOutside(raw),fine);await p.goto(url);await drive();await done();assert.ok(await p.locator('#web-save-error').isHidden());await click('#manage-robots');
+    await p.goto(url+'icon.svg');await p.evaluate(raw=>saveOutside(raw),fine);await p.goto(url);await drive();await done();assert.ok(await p.locator('#web-save-error').isHidden());await click('#more');await click('#menu-library');
     const external=await p.evaluate(async()=>{const doc=JSON.parse(await teamText());doc.robots.robots[0].name='Outside change';const raw=JSON.stringify(doc);await saveOutside(raw);return raw;});
     await add('Another robot');
     await p.locator('#web-save-error').waitFor();
@@ -171,7 +171,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await p.locator('#web-project-pick').waitFor();
     await click('#web-browser-store');await drive();
     await p.evaluate(()=>{delete sessionStorage.noPicker;});await p.reload();await drive();
-    await click('#manage-robots');
+    await click('#more');await click('#menu-library');
     await add('From this browser','Imported network');
     // Change robot folder asks the same question as the menu, and copies this browser's robots into the new folder.
     await click('#web-folder-settings');await click('#web-folder-change');
@@ -212,7 +212,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
         const stream=await file.createWritable();await stream.write('another team');await stream.close();
       });
       await click('#web-opt-out');await click('#web-opt-confirm');
-      await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor();
+      await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
       assert.equal(await tab.innerText(),'Save to a folder');
       assert.equal(await p.evaluate(()=>document.querySelector('#export-tab').nextElementSibling.id),'web-save-folder-tab');
       assert.equal(await p.locator('#menu-folder').count(),0);
@@ -286,7 +286,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       await click('#web-browser-store');await drive();
       assert.equal(await tab.count(),0,'Without the picker a browser library has nowhere better to go.');
       await p.evaluate(()=>{delete sessionStorage.noPicker;});await p.reload();await drive();
-      await click('#manage-robots');await add('Kept address','Kept network');
+      await click('#more');await click('#menu-library');await add('Kept address','Kept network');
       await tab.click();await click('#web-save-folder-pick');
       await prompt.locator('h2').filter({hasText:'This folder already has Torque robots'}).waitFor();
       assert.deepEqual(await buttons(),['Choose another folder','Open Team 101','Not now']);
@@ -304,9 +304,9 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       await p.evaluate(()=>{sessionStorage.noPicker='yes';});await p.reload();await done();
       await click('#drive-tab');await click('#web-storage-label');await click('#web-folder-change');
       await click('#web-opt-out');await click('#web-opt-confirm');
-      await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor();
+      await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
       const phoneCad=await p.evaluate(async()=>(await window.deck.simFile('model-save',{name:'Phone CAD.glb',bytes:new Uint8Array([5,6,7,8])})).id);
-      await click('#manage-robots');
+      await click('#more');await click('#menu-library');
       await click('#add-saved-robot');await p.fill('#robot-name','Phone address');await click('#save-robot');
       await prompt.locator('h2').filter({hasText:'Where should Torque save your robots?'}).waitFor();
       assert.deepEqual(await buttons(),['Create library','Not now']);

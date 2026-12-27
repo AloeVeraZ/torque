@@ -50,6 +50,15 @@
     padding-inline: 15px;
     &[data-here] { box-shadow: inset 0 0 0 1px var(--edge); }
   }
+  body.driver-station #setup-view #setup-steps > button:is([data-state=attention],[data-state=incomplete]) {
+    --face: color-mix(in srgb, var(--edge) 20%, var(--surface));
+    --btn-hover: color-mix(in srgb, var(--edge) 32%, var(--surface));
+    --btn-ink: color-mix(in srgb, var(--edge) 46%, var(--text));
+    &[data-here] {
+      --face: color-mix(in srgb, var(--edge) 32%, var(--surface));
+      box-shadow: inset 0 -3px var(--edge);
+    }
+  }
   #setup-steps button:is([data-state=attention],[data-state=incomplete])::after {
     content: "!"; color: var(--warn); font-weight: 700;
   }
@@ -126,13 +135,19 @@
   body:not(.sim-workspace) :is(.segmented, .button-row, .cal-tabs, .sim-setup-steps), .sim-setup-bar .sim-setup-actions { gap: var(--space-2); padding: 0; background: none; }
   body:not(.sim-workspace) .segmented { flex-wrap: wrap; }
   body:not(.sim-workspace) .segmented > button { min-height: var(--h-lg); padding: 0 16px; }
-  body:not(.sim-workspace) .flow-steps { border-bottom: 0; overflow: visible; }
+  /* Frame the step row between the robot toolbar and the editor. */
+  body.driver-station :is(.flow-steps, .sim-navigation) {
+    border-block: 1px solid var(--line-strong);
+    padding-block: 6px;
+  }
+  body.driver-station #simulation-view .sim-tabs { padding-block: 0; }
+  body:not(.sim-workspace) .flow-steps { overflow: visible; }
   body:not(.sim-workspace) .flow-group { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   body:not(.sim-workspace) .flow-group > button { flex: none; width: auto; margin: 0; padding: 0 16px; justify-content: center; }
   /* Balance the two navigation groups separately. A flex wrap can leave
      Configure by itself and pull the tools away from their right edge. */
   body:not(.sim-workspace) .setup-flow .flow-group { display:block; text-wrap:balance; }
-  body:not(.sim-workspace) .setup-flow .flow-group > button { margin-block-end:4px; }
+  body:not(.sim-workspace) .setup-flow .flow-group { line-height: 0; }
   body:not(.sim-workspace) .setup-flow .flow-group > button:not(:last-child) { margin-inline-end:6px; }
   @media (max-width:700px) {
     body.driver-station .setup-flow :is(#setup-steps,#setup-tools) > button { padding-inline:6px; gap:4px; }

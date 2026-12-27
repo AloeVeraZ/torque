@@ -47,7 +47,12 @@ function robotChip(){
   putIf($('#robot-link-status'),'textContent',status);
   $('#robot-link-usb').hidden=!(api.web&&api.webUsb&&!overUsb);
   chip.toggleAttribute('data-usb',overUsb);
-  if(api.web)putIf($('#drive-wifi-status'),'textContent',status);
+  if(api.web){
+    // Keep connection instructions in the network menu. Show live connection and error states on Drive.
+    const idle=!conn&&!usb?.found&&(!message||message.startsWith('Plug in the Control Hub with USB-C'));
+    putIf($('#drive-wifi-status'),'textContent',idle?'':status);
+    $('#drive-wifi-status').hidden=idle;
+  }
   if(!conn&&!api.web)return;
   if(conn&&!overUsb&&api.web)drawWifiBars(chip,4);
   const label=conn?(overUsb?'USB':'Wi-Fi'):'Connect robot';
@@ -133,7 +138,6 @@ function renderLibrary(force=false){
     if(detail)button.append(el('small','',detail));
     button.append(el('span','',current?'Resume':'Connect'));button.onclick=()=>connect(r);return button;
   }));
-  $('#recent-empty').hidden=recents.length>0;
   // A row arrives once: drawn again (a save, a new Wi-Fi), it stays where it is instead of rising in a second time.
   const shown=renderLibrary.shown||new Set();renderLibrary.shown=new Set(robots.map(r=>r.id));
   $('#robot-list').replaceChildren(...robots.map((r,i)=>{const row=el('article','saved-row'+(here(r)?' here':'')+(isOpen(r)?' open':'')+(shown.has(r.id)?' stays':'')),kind=el('span',r.kind==='ftc'?'robot-kind-mark hub-picture':'robot-kind-mark'),name=el('div','saved-name'),meta=el('small','',[hostOf(r.url),here(r)?'on this Wi-Fi':r.ssid?`on ${r.ssid}`:'any Wi-Fi',api.web&&r.lastOpened?`opened ${since(r.lastOpened)}`:r.lastConnectedAt?`connected ${since(r.lastConnectedAt)}`:''].filter(Boolean).join(' · '));
@@ -182,7 +186,7 @@ function driveLink(){
 $('#drive-mm-open').onclick=()=>{const l=simulation.link();if(l?.via==='mm')void task(()=>mmOpenRobot({address:l.address,name:'MotionModule'}));};
 function bounds(){if(state.page!=='drive'||state.robotFullscreen)return Promise.resolve();const r=$('#robot-mount').getBoundingClientRect();return api.bounds({x:r.x,y:r.y,width:r.width,height:r.height}).catch(()=>{});}
 $('#drive-tab').onclick=()=>showPage('drive');$('#robot-setup-tab').onclick=()=>showPage('setup');$('#calibrate-tab').onclick=()=>showPage('calibrate');$('#simulate-tab').onclick=()=>showPage('simulation');$('#export-tab').onclick=()=>showPage('export');for(const b of document.querySelectorAll('[data-flow]'))b.onclick=()=>{simulation.flow(b.dataset.flow);showPage(simulation.pageOf(b.dataset.flow));};$('#network-chip').onclick=()=>$('#wifi-popover').hidden?openWifiPicker():closeWifiPicker();$('#robots-page').onclick=()=>showPage('connect');$('#connect-back-button').onclick=()=>showPage('drive');
-$('#more').onclick=()=>setMenu($('#menu').hidden);$('#menu-settings').onclick=()=>showPage('settings');$('#menu-updates').onclick=()=>void task(showUpdates);$('#menu-library').onclick=showRobotLibrary;$('#manage-robots').onclick=showRobotLibrary;$('#menu-shortcuts').onclick=()=>openInfo('#shortcuts-dialog');$('#menu-credits').onclick=()=>openInfo('#credits-dialog');
+$('#more').onclick=()=>setMenu($('#menu').hidden);$('#menu-settings').onclick=()=>showPage('settings');$('#menu-updates').onclick=()=>void task(showUpdates);$('#menu-library').onclick=showRobotLibrary;$('#menu-shortcuts').onclick=()=>openInfo('#shortcuts-dialog');$('#menu-credits').onclick=()=>openInfo('#credits-dialog');
 $('#menu-fullscreen').onclick=()=>void task(async()=>{
   setMenu(false);
   try{await api.fullscreen();}

@@ -101,9 +101,12 @@ async function check(engine,url){
       assert.ok(await pick.isVisible());
       await p.click('#web-opt-out');await p.click('#web-opt-confirm');
       await p.setViewportSize({width:1280,height:800});
-      await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor();
+      await p.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
+      await p.locator('#recent-title').waitFor();
+      assert.doesNotMatch(await p.innerText('#connect-view'),/Temporary session|Saved robots|Drive is for practice|Plug in the Control Hub with USB-C|Robots appear here/);
       await shot(p,'drive');
-      await p.click('#manage-robots');await p.click('#add-saved-robot');
+      await p.click('#more');await p.click('#web-storage-label');await p.click('#web-folder-done');
+      await p.click('#more');await p.click('#menu-library');await p.click('#add-saved-robot');
       await p.fill('#robot-name','Temporary robot');await p.click('#save-robot');
       // A temporary session offers a robot folder once; Not now keeps the session as it was.
       const prompt=p.getByRole('dialog',{name:'Where should Torque save your robots?'});
@@ -116,7 +119,7 @@ async function check(engine,url){
       const field=p.getByRole('textbox',{name:'Setup name'});
       await field.fill('Temporary chassis');await field.press('Enter');
       await p.locator('#sim-setup strong').filter({hasText:'Temporary chassis'}).waitFor();
-      await p.locator('#sim-saved').filter({hasText:'Temporary session'}).waitFor();
+      await p.locator('#sim-saved').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
       // The file is named after the robot, and its note goes once the robot is no longer what the file holds.
       const [chassis]=await Promise.all([p.waitForEvent('download'),p.click('#sim-save')]);
       assert.equal(chassis.suggestedFilename(),'Temporary chassis.json');
@@ -124,13 +127,13 @@ async function check(engine,url){
       await p.click('#sim-setup-step-robot');await p.waitForTimeout(500);
       assert.equal(await p.locator('#sim-saved').textContent(),'Saved to Temporary chassis.json','Looking around changes nothing in the file');
       await p.fill('#sim-length','15');await p.keyboard.press('Tab');
-      await p.locator('#sim-saved').filter({hasText:'Temporary session'}).waitFor();
+      await p.locator('#sim-saved').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
       assert.deepEqual(await p.evaluate(()=>['deck-simulation-project-v2','torque-web:robots'].map(key=>localStorage.getItem(key))),[null,null]);
       await p.reload();
       await pick.waitFor();
       assert.equal(await p.evaluate(()=>!!(window.TorqueTemporary||window.deck)),false);
       await p.click('#web-opt-out');await p.click('#web-opt-confirm');
-      await p.click('#manage-robots');
+      await p.click('#more');await p.click('#menu-library');
       assert.equal(await p.locator('#robot-list').getByText('Temporary robot',{exact:true}).count(),0);
       await p.click('#robot-setup-tab');await p.click('#sim-setup');
       assert.equal(await p.locator('#sim-setup-list').getByText('Temporary chassis',{exact:true}).count(),0);
@@ -192,7 +195,7 @@ async function check(engine,url){
       const [copy]=await Promise.all([full.waitForEvent('download'),full.click('#web-save-copy')]);
       assert.equal(JSON.parse(fs.readFileSync(await copy.path(),'utf8')).deckSimulation,2);
       assert.equal(await full.evaluate(()=>localStorage.getItem('data').length),5*1024*1024-4);
-      await full.click('#manage-robots');await full.click('#add-saved-robot');
+      await full.click('#more');await full.click('#menu-library');await full.click('#add-saved-robot');
       await full.fill('#robot-name','Practice robot');await full.click('#save-robot');
       await full.locator('#robot-form-error').filter({hasText:'no room to save this robot'}).waitFor();
       assert.equal(await full.evaluate(()=>localStorage.getItem('torque-web:robots')),null);

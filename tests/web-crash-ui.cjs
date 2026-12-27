@@ -54,7 +54,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await launch(false);
     await click('#web-folder-pick');
     await p.waitForFunction(()=>document.querySelector('#web-offline')?.textContent==='Ready offline');
-    await click('#manage-robots');await click('#add-saved-robot');await p.fill('#robot-name','Algebra club');
+    await click('#more');await click('#menu-library');await click('#add-saved-robot');await p.fill('#robot-name','Algebra club');
     await saved();
     await p.evaluate(()=>{window.interrupt=true;});
     await click('#save-robot');await p.waitForFunction(()=>window.blocked===true);
@@ -78,7 +78,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await click('#robot-setup-tab');await click('#setup-view [data-flow=mechanisms]');
     await visible('[data-setup-page=mechanisms]');await saved();
     await p.reload();
-    await visible('#manage-robots');
+    await visible('#recent-title');
     assert.equal(await p.locator('#web-continue-work').count(),0);
     await click('#robot-setup-tab');await click('#setup-view [data-flow=mechanisms]');
     await visible('[data-setup-page=mechanisms]');
@@ -88,7 +88,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await saved();
     const second=await ctx.newPage();
     await second.goto(url);
-    await second.locator('#manage-robots').waitFor();
+    await second.locator('#recent-title').waitFor();
     assert.ok(await second.locator('#simulation-view').isHidden());
     await second.close();await p.bringToFront();
     await saved();await crash();

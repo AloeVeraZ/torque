@@ -29,7 +29,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),{startUdpRo
     await go('simulation');await off();await go('settings');await wait(300);assert.equal(await page.evaluate(()=>!!state.url),false,'it waits for Drive');await go('drive');await on();
     // Closed by someone, it stays closed.
     await page.evaluate(()=>window.deck.close());await off();await go('simulation');await go('drive');await wait(1500);assert.equal(await page.evaluate(()=>!!state.url),false,'closed stays closed');
-    assert.match(await page.locator('#drive-practice').textContent(),/Inspection and matches need the FTC Driver Station app/);
+    assert.equal(await page.locator('#drive-practice').count(),0);
     // ---- No sounds: the three-dot menu has no Sounds item, and the app plays none
     await page.click('#more');assert.equal(await page.locator('#menu-sounds').count(),0);assert.equal(await page.evaluate(()=>'DeckSounds' in window),false);
     // Competition mode is gone: the menu offers no switch for it.
