@@ -1,7 +1,7 @@
 'use strict';
 // Use the existing step buttons so their labels, readiness and actions stay in sync.
 (()=>{
-  const rails=document.querySelectorAll('#setup-steps,.cal-flow .flow-group,.sim-tabs,.export-flow .flow-group');
+  const rails=document.querySelectorAll('#drive-hardware,#setup-steps,.cal-flow .flow-group,.sim-tabs,.export-flow .flow-group');
   const wide=matchMedia('(min-width: 861px) and (min-height: 440px) and (hover: hover)');
   const tooltip=document.createElement('div');
   tooltip.className='rail-tip';

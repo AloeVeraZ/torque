@@ -39,7 +39,7 @@ const stringify=JSON.stringify;JSON.stringify=(v,...a)=>stringify(v?.method==='E
     page=await ctx.newPage();page.setDefaultTimeout(60000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.exposeFunction('__cut',async()=>{const gone=hub;hub=null;await gone.close();});
-    await page.goto(url);await page.click('#web-browser-store');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');
+    await page.goto(url);await page.click('#web-browser-store');await page.click('#drive-other');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');
     await page.evaluate(()=>{document.querySelector('#robot-ftc').checked=true;});await page.click('#open-robot');
     await page.waitForSelector('#robot-options',{state:'hidden'});
     // The real General chassis tuning, its moves and readings on a simulated robot, its link the page's own.

@@ -43,7 +43,7 @@ const beats=[],HIDDEN=Number(process.env.HIDDEN_SECONDS)||20,wait=ms=>new Promis
     const awake=()=>page.evaluate(()=>window.awakeCalls.filter(c=>c.connectionState==='connected').length);
     page=await ctx.newPage();page.setDefaultTimeout(60000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(url);await page.click('#web-browser-store');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');
+    await page.goto(url);await page.click('#web-browser-store');await page.click('#drive-other');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');
     await page.evaluate(()=>{document.querySelector('#robot-ftc').checked=true;});await page.click('#open-robot');
     await page.waitForSelector('#robot-options',{state:'hidden'});
     await page.evaluate(()=>{const I=window.DeckImuDriveCal,A=window.DeckFieldAuto;window.steps=0;

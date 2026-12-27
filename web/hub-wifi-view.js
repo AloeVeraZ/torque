@@ -144,7 +144,7 @@ const REFUSED={
 // alone(task,serial) one that nothing else on the robot may run beside; overWifi() is whether Drive has a robot open over Wi-Fi; robots, open, read, write, render and resume are the page's own; keep(serial,name,text) keeps a copy.
 export function setupHubWifi(env){
   const after=document.querySelector('[data-settings-section=robots]');if(!after)return; // a page without Settings (tests/web-runtime-link.test.cjs)
-  after.insertAdjacentHTML('afterend',`<button type="button" data-settings-section="${SECTION}" aria-pressed="false">Connect a robot to Wi-Fi</button>`);
+  after.insertAdjacentHTML('afterend',`<button type="button" data-settings-section="${SECTION}" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Connect a robot to Wi-Fi</button>`);
   document.getElementById('library-panel').insertAdjacentHTML('afterend',`
     <section id="hub-wifi" class="settings-group" data-settings-panel="${SECTION}" aria-labelledby="hub-wifi-title" hidden>
       <div class="settings-group-head"><h2 id="hub-wifi-title">Connect a robot to Wi-Fi</h2></div>

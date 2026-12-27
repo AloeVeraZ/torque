@@ -168,7 +168,7 @@ export function setupBrowserUI({app,robot}){
   watchUSB(robot);
   $('#menu-library').insertAdjacentHTML('afterend',`
     <button role="menuitem" id="web-backup" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-download-simple"/></svg>Back up team files</button>`);
-  $('#menu-updates').insertAdjacentHTML('beforebegin',`
+  $('#menu-library').parentElement.insertAdjacentHTML('beforeend',`
     <button role="menuitem" id="web-packages" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-cpu"/></svg>Control Hub updates</button>`);
   $('#recent-robots').insertAdjacentHTML('afterend',`
     <details id="drive-maintenance">
@@ -246,7 +246,7 @@ export function setupBrowserUI({app,robot}){
   for(const s of ['#refresh-wifi','#system-wifi','#wifi-list','#update-channel-label','.update-channels','#update-ready'])$(s).hidden=true;
   $('#menu-updates').closest('.menu-group').setAttribute('aria-label','Help');
   $('#menu-updates').remove();
-  if(!document.fullscreenEnabled)$('#menu-fullscreen').parentElement.hidden=true;
+  if(!document.fullscreenEnabled)$('#menu-fullscreen').hidden=true;
   $('#update-dialog > p:last-child').hidden=true;
   $('#bug-form .hint').textContent='This opens an issue on GitHub with your words, Torque’s version, your browser and system, and whether a robot is connected over USB or Wi-Fi. You need a free GitHub account, and anyone can read the issue, so leave out names and passwords. Opening it stops a test or tuning running on the robot.';
   $('#bug-form label span').textContent='Up to 3, 3 MB each. Choose, paste or drop them here. They do not go along to GitHub, so drag them into the issue on GitHub too.';

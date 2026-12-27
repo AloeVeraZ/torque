@@ -16,6 +16,24 @@ const assert=require('node:assert/strict');
     page.on('pageerror',e=>errors.push(e.message));
     page.setDefaultTimeout(5000);
     await page.goto(url);await page.click('#web-opt-out');await page.click('#web-opt-confirm');
+    await page.waitForSelector('#open-usb');
+    await page.click('#drive-mm');
+    assert.ok(await page.isVisible('#open-mm'));
+    assert.equal(await page.isVisible('#open-usb'),false);
+    await page.click('#drive-other');
+    assert.ok(await page.isVisible('#other-connection'));
+    await page.click('#drive-tab');
+    await page.click('#connect-view .hub-network');
+    await page.waitForSelector('#hub-wifi');
+    await page.click('#robot-setup-tab');
+    await page.click('#sim-setup-step-connect');
+    await page.click('.setup-connect [data-device=mm]');
+    assert.ok(await page.isVisible('#rs-conn-mm'));
+    await page.click('.setup-connect [data-device=hub]');
+    await page.click('.setup-connect .hub-network');
+    await page.waitForSelector('#hub-wifi');
+    await page.click('#drive-tab');
+    await page.waitForSelector('#open-usb');
     for(const [section,labels] of Object.entries({
       'robot-setup':['Connect','Robot','Mechanisms','Hubs','Configure'],
       calibrate:['Robot','Field'],simulate:['Field','Path planning','Run & review','Video editor'],export:['Autonomous','TeleOp']

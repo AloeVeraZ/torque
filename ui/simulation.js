@@ -390,12 +390,18 @@ public class MyAuto implements DeckAutonomous {
         <p id="sim-setup-resume" class="sim-demo-note" role="status" hidden></p><div id="sim-setup-flags" class="sim-setup-flags" role="status" hidden></div>
         
         <section class="sim-setup-page setup-connect" data-setup-page="connect" aria-labelledby="sim-setup-step-connect" hidden>
-        <header class="setup-task"><h2>Connect your robot</h2></header>
-        <p id="rs-conn-status" class="rs-plug" role="status"><i class="dot"></i><span></span></p><p id="rs-conn-kind" class="hint" hidden></p><p id="rs-conn-note" class="hint" role="status" hidden></p>
-        <div class="connect-add"><h3 id="rs-conn-hub-title"><span class="hub-picture" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><use href="#glyph-cpu"/></svg></span>Connect a Control Hub</h3>
-        <div class="button-row"><button id="rs-conn-wifi" type="button" class="secondary" data-setup-connect="wifi"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Connect over Wi-Fi</button><button id="rs-conn-usb" type="button" class="secondary" data-setup-connect="usb"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-usb"/></svg>Connect over USB</button></div>
-        <h3 id="rs-conn-mm-title"><span class="hub-picture" aria-hidden="true"><img src="assets/motionmodule/motionmodule.webp" alt=""></span>Connect a MotionModule</h3>
-        <div class="button-row"><button id="rs-conn-mm" type="button" class="secondary" data-setup-connect="mm"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Connect over Wi-Fi</button></div></div>
+        <div class="connect-grid">
+          <div class="hardware-card">
+            <div class="hardware-picker" aria-label="Setup hardware" role="group">
+              <button type="button" data-device="hub" aria-pressed="true">Control Hub</button>
+              <button type="button" data-device="mm" aria-pressed="false">MotionModule</button>
+            </div>
+            <section data-hardware="hub"><h3 id="rs-conn-hub-title"><span class="hub-picture" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><use href="#glyph-cpu"/></svg></span>Connect a Control Hub</h3><div class="button-row"><button id="rs-conn-wifi" type="button" class="primary" data-setup-connect="wifi"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Connect over Wi-Fi</button><button id="rs-conn-usb" type="button" class="secondary" data-setup-connect="usb"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-usb"/></svg>Connect over USB</button></div></section>
+            <section data-hardware="mm" hidden><h3 id="rs-conn-mm-title"><span class="hub-picture" aria-hidden="true"><img src="assets/motionmodule/motionmodule.webp" alt=""></span>Connect a MotionModule</h3><div class="button-row"><button id="rs-conn-mm" type="button" class="primary" data-setup-connect="mm"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Connect over Wi-Fi</button></div></section>
+          </div>
+          <div class="hardware-status"><h2>Connection status</h2>
+          <p id="rs-conn-status" class="rs-plug" role="status"><i class="dot"></i><span></span></p><p id="rs-conn-kind" class="hint" hidden></p><p id="rs-conn-note" class="hint" role="status" hidden></p><button type="button" class="hub-network secondary" hidden><svg class="ui-icon" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Put Control Hub on your Wi-Fi<svg class="ui-icon" aria-hidden="true"><use href="#glyph-caret-right"/></svg></button></div>
+        </div>
         </section>
         <section class="sim-setup-page" data-setup-page="robot" aria-labelledby="sim-setup-step-robot" hidden>
         <header class="setup-task"><h2>Set up a robot</h2><p class="hint">Import CAD to fill in the dimensions, or enter them yourself. You can edit them at any time.</p></header>
@@ -6206,7 +6212,13 @@ r.sensorPlace=sp;
   // Each step bar numbers the steps it shows (not the tools beside them).
   function flowNumbers(){for(const nav of $$('.flow-steps')){let n=0;for(const b of nav.querySelectorAll('button:not(.flow-tool)')){if(b.hidden)continue;n++;const num=b.querySelector('.flow-num');if(num&&num.textContent!==String(n))num.textContent=String(n);}}}
   function setupSteps(){const game=L().field==='biobuzz',page=document.querySelector('[data-setup-page=mechanisms]');
-    const ftc=project.controller==='ftc';for(const s of SETUP_ORDER){const b=$(`#sim-setup-step-${s}`);if(b)b.hidden=stepHidden(s);}
+    const ftc=project.controller==='ftc';
+    const picker=$('.setup-connect .hardware-picker');
+    if(picker&&picker.dataset.controller!==project.controller){
+      picker.dataset.controller=project.controller;
+      picker.querySelector(ftc?'[data-device=hub]':'[data-device=mm]').click();
+    }
+    for(const s of SETUP_ORDER){const b=$(`#sim-setup-step-${s}`);if(b)b.hidden=stepHidden(s);}
     // Hubs and Configure: a Control Hub's, or for a MotionModule its own page (named MotionModule) and its hardware.py (ui/sim-mm-setup.js).
     {const b=setupRoot?.querySelector('.setup-flow [data-flow=setup]');if(b){const name=ftc?'Hubs':'MotionModule',t=[...b.childNodes].find(n=>n.nodeType===3);if(t&&t.textContent!==name)t.textContent=name;}}flowNumbers();
     page.querySelector('h2+.hint').textContent=ftc?'Add the parts that move. Set their ports, names and the robot’s IMU in Setup → Configure.':'Choose a wheel to set its position.';

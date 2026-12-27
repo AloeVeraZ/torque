@@ -27,7 +27,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       }
     await page.setViewportSize({width:1280,height:800});
     await page.evaluate(()=>{state.robots=[];renderLibrary(true);});
-    await page.click('#other-connection');
+    await page.click('#drive-other');await page.click('#other-connection');
     assert.ok(await page.locator('#robot-url').isVisible());
     assert.equal(await page.locator('.robot-discovery').evaluate(element=>element.tagName),'SECTION');assert.equal(await page.locator('.robot-discovery summary').count(),0);assert.equal(await page.locator('#discovery-allowed').isVisible(),true);
     assert.equal(await page.locator('#discover-robot').isDisabled(),true);await page.locator('#discovery-allowed').check();await page.waitForFunction(()=>document.querySelector('#discovery-status').textContent.includes('internet-connected'));assert.equal(await page.locator('#discover-robot').isDisabled(),true);assert.equal(await app.evaluate(()=>globalThis.probes.length),0);

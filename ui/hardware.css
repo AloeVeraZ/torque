@@ -1,0 +1,53 @@
+#connect-view .connect-head {align-items:center;justify-content:flex-start;gap:14px;border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:24px}
+#connect-view .connect-head h1 {font-size:32px;margin-right:auto}
+.hardware-card {padding:clamp(20px,3vw,44px);border:1px solid var(--line);background:var(--surface);border-radius:12px}
+.hardware-card [data-hardware] :is(h2,h3) {display:grid;place-items:center;font-size:0;margin:0 0 30px}
+.hardware-card .hub-picture {width:170px;height:170px;display:grid;background:white;border-radius:14px;padding:9px}
+.hardware-card .hub-picture .ui-icon {width:80%;height:80%;color:#34373a}
+.hardware-card .button-row {display:flex;gap:10px;flex-wrap:wrap}
+.hardware-card .button-row button {display:flex;align-items:center;justify-content:center;gap:8px;flex:1;min-height:44px}
+.hardware-card .hint {text-align:center;margin:0 0 16px}
+.hardware-picker:not(.editor-rail),.setup-connect .hardware-picker {display:flex;gap:4px;background:var(--well);border:1px solid var(--line);padding:4px;border-radius:9px;margin-bottom:24px}
+.hardware-picker:not(.editor-rail) button,.setup-connect .hardware-picker button {flex:1;min-height:40px;background:transparent;border:0;color:var(--muted);font-weight:600;border-radius:6px}
+.hardware-picker:not(.editor-rail) button[aria-pressed=true],.setup-connect .hardware-picker button[aria-pressed=true] {background:var(--control);color:var(--text)}
+#connect-view .connect-title {min-height:0;margin:0 0 12px}
+#connect-view .recent-robot {display:flex;align-items:center;padding:14px 6px;gap:12px;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0}
+#connect-view .recent-robot:hover {background:var(--surface)}
+#connect-view .recent-robot .hub-picture {background:white;border-radius:7px;padding:3px}
+#connect-view .recent-robot strong {margin-right:auto}
+#connect-view .recent-robot small {margin:0}
+#connect-view .hub-network,.setup-connect .hub-network {margin-top:14px;display:flex;align-items:center;gap:9px;padding:10px 14px;text-align:left}
+#connect-view:is([data-device=other],[data-device=mm]) #drive-maintenance,
+:is(#connect-view,.setup-connect):is([data-device=mm],[data-device=other]) .hub-network {display:none}
+.hardware-status h2 {margin:0 0 12px}
+@media(min-width:861px) and (min-height:440px) and (hover:hover){
+  #connect-view {padding:24px 30px 24px calc(var(--rail) + 30px);max-width:var(--page-max)}
+}
+@media(max-width:860px),(max-height:439px),(hover:none){
+  #drive-hardware {display:flex;gap:4px;margin-bottom:14px}
+  #drive-hardware button {flex:1;background:var(--surface);border:1px solid var(--line);border-radius:7px;min-height:42px;color:var(--text);padding:4px;font-size:13px}
+  #drive-hardware button[aria-pressed=true] {background:var(--accent);color:var(--on-accent)}
+  #drive-hardware .flow-num {display:none}
+}
+@media(max-width:700px),(max-height:600px){
+  .hardware-card {padding:14px}
+  .hardware-card .hub-picture {width:88px;height:88px;padding:4px}
+  .hardware-card [data-hardware] :is(h2,h3) {margin-bottom:14px}
+  #connect-view .connect-head {padding-bottom:10px;margin-bottom:14px}
+  #connect-view .connect-head h1 {font-size:24px}
+  .setup-connect .hardware-picker {margin-bottom:12px}
+  .hardware-card .button-row button {padding:6px;white-space:normal}
+}
+
+#connect-view #drive-maintenance summary, #connect-view .hub-network {
+  box-sizing:border-box;width:min(100%,310px);min-height:44px;justify-content:flex-start;
+}
+#connect-view .hub-network svg:last-child { margin-left:auto }
+@media(max-width:480px){
+  .hardware-card .button-row button .ui-icon {display:none}
+  .hardware-card .button-row button {font-size:13px;padding-inline:4px}
+  .hardware-card .button-row {gap:6px}
+  #connect-view .connect-head {gap:6px}
+  #connect-view .connect-head h1 {font-size:22px}
+  #connect-view #drive-maintenance summary,#connect-view .hub-network {width:100%}
+}

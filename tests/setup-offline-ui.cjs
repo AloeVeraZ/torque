@@ -128,7 +128,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     await page.click('#sim-setup-step-connect');assert.equal(await here(),'connect');
     assert.match(await page.textContent('#rs-conn-status'),/^Not connected\. Torque works without a robot/);
     assert.notEqual(await page.getAttribute('#sim-setup-step-connect','data-state'),'done','not connected, so not marked done');
-    assert.equal(await page.locator('#rs-conn-wifi').isVisible(),true);assert.equal(await page.locator('#rs-conn-mm').isVisible(),true);
+    assert.equal(await page.locator('#rs-conn-wifi').isVisible(),true);await page.click('.setup-connect [data-device=mm]');assert.equal(await page.locator('#rs-conn-mm').isVisible(),true);await page.click('.setup-connect [data-device=hub]');
     assert.equal(await page.locator('#setup-view #other-connection, #setup-view [data-setup-connect=other]').count(),0,'no Other connection in Setup');
     await page.screenshot({path:path.join(out,'connect.png')});
     assert.ok(await page.locator('[data-setup-page=connect]').isVisible());

@@ -53,7 +53,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     await pickRobot('Starter Mecanum demo copy');assert.equal(await boxes(),copy);
 
     await page.evaluate(()=>window.deck.page('drive'));
-    await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');await page.evaluate(()=>{document.querySelector('#robot-ftc').checked=true;});
+    await page.click('#drive-other');await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');await page.evaluate(()=>{document.querySelector('#robot-ftc').checked=true;});
     await page.click('#open-robot');await page.waitForSelector('#robot-options',{state:'hidden'});
     await page.click('#calibrate-tab');await page.waitForFunction(()=>window.live.running(),null,{timeout:240000});
 

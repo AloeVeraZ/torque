@@ -112,7 +112,7 @@ fs.mkdirSync(results,{recursive:true});
     // The hub opened over USB is saved too, so only the practice robot's row is deleted.
     await page.locator('#robot-list li,#robot-list>*').filter({hasText:'Practice robot'}).locator('.delete').last().click();await click('#robot-setup-tab');
     // Drive → Connect a MotionModule: the website can't join Wi-Fi, so Automatic says where it looks; Manual asks for an address.
-    await click('#drive-tab');await click('#open-mm');await page.locator('#mm-connect').waitFor({state:'visible'});
+    await click('#drive-tab');await click('#drive-mm');await click('#open-mm');await page.locator('#mm-connect').waitFor({state:'visible'});
     assert.equal(await page.getAttribute('[data-mm-mode=auto]','aria-pressed'),'true');await until('#mm-auto','then on its own hotspot at 10.42.0.1.');
     await click('[data-mm-mode=manual]');await click('#mm-submit');await until('#mm-error','Enter the MotionModule’s IP address.');
     await click('#mm-cancel');await page.locator('#mm-connect').waitFor({state:'hidden'});
@@ -125,7 +125,7 @@ fs.mkdirSync(results,{recursive:true});
     // Setup → Connect is step 1 of five, with Drive's Control Hub and MotionModule actions; with no robot it says so, and Next goes on to Robot.
     assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Connect','2Robot','3Mechanisms','4Hubs','5Configure']);
     await click('#sim-setup-step-connect');await until('#rs-conn-status','Not connected. Torque works without a robot');
-    assert.equal(await page.isVisible('#rs-conn-usb'),true);assert.equal(await page.isVisible('#rs-conn-mm'),true);await shot('setup-connect');
+    assert.equal(await page.isVisible('#rs-conn-usb'),true);await shot('setup-connect');await click('.setup-connect [data-device=mm]');assert.equal(await page.isVisible('#rs-conn-mm'),true);
     await click('#sim-setup-step-robot');
     assert.equal(await page.evaluate(()=>document.querySelector('#setup-view .setup-flow [data-here]')?.dataset.flow),'robot');
     const file=page.waitForEvent('download');await click('#sim-save');

@@ -45,7 +45,7 @@ const pad=(id,index,y=0)=>({id,index,connected:true,mapping:'standard',axes:[0,y
   await tap(page,page.locator('#network-chip'));await tap(page,page.locator('.wifi-row').filter({hasText:'Simulated network 12'}));await tap(page,page.locator('#join-network'));await page.locator('#wifi-dialog').waitFor({state:'visible'});
   assert.equal(await page.locator('#wifi-dialog input[type=password]').count(),0);assert.match(await page.locator('#wifi-dialog-message').textContent(),/Simulated network 12/);await tap(page,page.locator('#wifi-cancel'));
   if(await page.locator('#wifi-popover').isVisible())await tap(page,page.locator('#network-chip'));
-  await tap(page,page.locator('#other-connection'));
+  await tap(page,page.locator('#drive-other'));await tap(page,page.locator('#other-connection'));
   await tap(page,page.locator('#robot-url'));await page.waitForFunction(()=>document.querySelector('#touch-keyboard')?.matches(':popover-open'));
   const url=`http://127.0.0.1:${server.address().port}/`;await type(page,url);assert.equal(await page.locator('#robot-url').inputValue(),url);
   await key(page,'Backspace');await key(page,'/');assert.equal(await page.locator('#robot-url').inputValue(),url);
