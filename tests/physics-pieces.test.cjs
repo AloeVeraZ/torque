@@ -24,6 +24,8 @@ test('a hive tips at the weights the notes give, scores 20 and empties its cell'
 test('an intake takes what touches it, where it is, as much as fits, and only while it runs',options,()=>{
   const at=(x,y,spec,intake=true,color='yellow',input={})=>{const w=world({x:72,y:20},{deckIntakeBoxes:box(),...spec}),b=put(w,color,x,y);run(w,40,{intake,...input});const got=b.state.kind==='held';D.dispose(w);return got;};
   assert.ok(at(72+8.5+5+1.4,20));assert.ok(at(72+8.5+5+1.4,26),'near the end of the mouth');assert.ok(!at(72+8.5+5+1.4,30),'past its end');
+  assert.ok(at(72+8.5+5+.3,20+7.5+1.4),'a ball grazing the roller end touches the intake');
+  assert.ok(!at(72+8.5+5+1.4,20+7.5+1.4),'a ball diagonally beyond the end is out of reach');
   assert.ok(!at(72+8.5+5+1.4,20,{},false),'intake off');assert.ok(!at(72-8.5-1.5,20),'at the back');assert.ok(!at(72+8.5+5+3,20),'not touching');
   assert.ok(at(72+8.5+5+1.8,20,{},true,'red'),'nectar too');assert.ok(!at(72+8.5+5+1.8,20,{deckIntakeBoxes:box({height:3})},true,'red'),'too low for nectar');assert.ok(!at(72+8.5+5+1.4,20,{deckIntakeBoxes:box({off:true})}));
   const w=world({x:60,y:20},{deckIntakeBoxes:box()});for(let i=0;i<6;i++)put(w,'yellow',90+i*3,20);const r=w.robots[0];run(w,120,{intake:true,forward:.3});

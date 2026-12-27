@@ -4,7 +4,7 @@ import {flowers} from './field.js';
 import {cellOf} from './hive.js';
 
 const TOUCH=.15;                  // in: how close counts as touching an intake
-const GRAB=.5;                   // of its radius: how far past the end of a mouth a piece may lie and still be pulled in (est)
+const GRAB=.5;                   // fraction of the radius allowed beyond a flower intake or CAD column (est)
 const QUICK=2,SLOW=4;             // ticks to swallow a piece in the middle of a mouth, and at its very ends: a roller's surface at 90 or 40 in/s over a pollen (est)
 const PULL=15;                    // ticks to pull a pollen out of a flower (est)
 export const BLADE=3.5;           // in: how far a ramp or side rollers reach past the robot, from a flower's front edge (2.8 from its middle) to half a pollen's radius past its middle
@@ -33,9 +33,15 @@ export function takeIn(world,on){
     const inFlower=b.state.kind==='element'&&b.state.el.startsWith('flower:');if(!inFlower&&b.state.kind!=='ground'||!room(r,b.color))continue;
     const at=inRobot(r,b.pos.x,b.pos.y);let need=Infinity;
     for(const [edge,box] of Object.entries(spec.deckIntakeBoxes)){
-      const [out,aside]=beyond(spec,edge,box.reach,at),off=Math.abs(aside)/(box.width/2+GRAB*b.r);if(box.off||out<(was[b.id]?-b.r:0)||off>1||2*b.r>box.height)continue;
+      const [out,aside]=beyond(spec,edge,box.reach,at),half=box.width/2;
+      if(box.off||out<(was[b.id]?-b.r:0)||2*b.r>box.height)continue;
+      // As a turning robot brushes a loose ball, the ball can touch the very end
+      // of a roller. Measure to the nearest point on its face, including both ends.
+      const radial=!inFlower&&!box.column;
+      const off=Math.abs(aside)/(half+(radial?b.r+TOUCH:GRAB*b.r));
+      if(off>1)continue;
       if(inFlower){const f=flowers[+b.state.el.slice(7)];if(pull&&box.flower&&b.state.slot===0&&b.color==='yellow'&&out<=f.front+.5)need=Math.min(need,PULL);continue;}
-      const near=box.column?fromColumn(box.column,at,b.z+b.r)<=b.r+box.column.r+TOUCH:out<=b.r+TOUCH;
+      const near=box.column?fromColumn(box.column,at,b.z+b.r)<=b.r+box.column.r+TOUCH:Math.hypot(out,Math.max(0,Math.abs(aside)-half))<=b.r+TOUCH;
       if(near)need=Math.min(need,QUICK+(SLOW-QUICK)*Math.max(0,off-.7)/.3);
     }
     if(need===Infinity)continue;const n=(was[b.id]||0)+1;if(n<need){r.taking[b.id]=n;continue;}
