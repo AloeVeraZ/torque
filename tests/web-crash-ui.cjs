@@ -79,16 +79,15 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await visible('[data-setup-page=mechanisms]');await saved();
     await p.reload();
     await visible('#manage-robots');
-    assert.equal(await p.innerText('#web-continue-work'),'Continue in Setup');
-    await shot('continue-work');await click('#web-continue-work');
+    assert.equal(await p.locator('#web-continue-work').count(),0);
+    await click('#robot-setup-tab');await click('#setup-view [data-flow=mechanisms]');
     await visible('[data-setup-page=mechanisms]');
     await click('#simulate-tab');await click('#sim-tab-field');await click('#sim-field-next');
     await visible('#sim-panel-plan');
     await p.waitForFunction(()=>window.deck.resume.read().tab==='plan');
     await saved();
     const second=await ctx.newPage();
-    await second.goto(url);await second.locator('#web-continue-work').waitFor();
-    assert.equal(await second.innerText('#web-continue-work'),'Continue in Simulate');
+    await second.goto(url);
     await second.locator('#manage-robots').waitFor();
     assert.ok(await second.locator('#simulation-view').isHidden());
     await second.close();await p.bringToFront();
@@ -99,7 +98,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await shot('recovered-plan');
     await click('#drive-tab');await saved();
     assert.deepEqual(errors,[]);
-    console.log('PASS: two isolated renderer crashes, cold offline restart, confirmed recovery, Setup continuation and return to path planning.');
+    console.log('PASS: two isolated renderer crashes, cold offline restart, confirmed recovery, Setup navigation and return to path planning.');
   }catch(e){
     if(ctx&&p&&!p.isClosed()){
       await shot('crash-test-failure').catch(()=>{});

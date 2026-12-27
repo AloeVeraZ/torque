@@ -30,6 +30,8 @@
   }
   body.web-loading > :not(#web-welcome) {visibility:hidden}
   #web-offline {max-width:26rem;margin:0}
+  #drive-maintenance {margin-top:var(--space-3)}
+  #drive-maintenance .button-row {margin-top:var(--space-2)}
   #web-maintenance p {margin:0 0 .75rem}
   #web-maintenance a {color:var(--accent-text)}
   #web-hub {width:min(32rem,92vw)}

@@ -170,6 +170,14 @@ export function setupBrowserUI({app,robot}){
     <button role="menuitem" id="web-backup" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-download-simple"/></svg>Back up team files</button>`);
   $('#menu-updates').insertAdjacentHTML('beforebegin',`
     <button role="menuitem" id="web-packages" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-cpu"/></svg>Control Hub updates</button>`);
+  $('#recent-empty').insertAdjacentHTML('afterend',`
+    <details id="drive-maintenance">
+      <summary>Hub updates and backups</summary>
+      <div class="button-row">
+        <button type="button" class="secondary" id="drive-backup" aria-haspopup="dialog">Back up team files</button>
+        <button type="button" class="secondary" id="drive-packages" aria-haspopup="dialog">Prepare update</button>
+      </div>
+    </details>`);
   const maintenance=`
     <details id="web-maintenance">
       <summary>How to update your Hub</summary>
@@ -201,14 +209,20 @@ export function setupBrowserUI({app,robot}){
     if(id==='web-packages')dialog.querySelector('section').insertAdjacentHTML('beforebegin',maintenance);
     document.body.append(dialog);
     let initialized=false;
-    $('#'+id).onclick=()=>{
-      if($('#menu').contains($('#'+id))){
-        $('#more').click();
-        $('#more').focus();
-      }
+    const openDialog=()=>{
       if(!initialized){show(dialog.querySelector('section'));initialized=true;}
       dialog.showModal();
     };
+    const trigger=$('#'+id);
+    trigger.onclick=()=>{
+      if($('#menu').contains(trigger)){
+        $('#more').click();
+        $('#more').focus();
+      }
+      openDialog();
+    };
+    const shortcut=$('#'+id.replace('web-','drive-'));
+    if(shortcut)shortcut.onclick=openDialog;
   }
   $('label[for=keep-awake] b').textContent='Keep the screen awake while this tab is visible';
   $('#robot-name').placeholder='Uses the Wi-Fi name or robot address';

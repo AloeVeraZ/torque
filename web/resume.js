@@ -3,7 +3,7 @@
 const labels={settings:'Settings',setup:'Setup',calibrate:'Calibrate',simulation:'Simulate',export:'Export'};
 export function createResume(id){
   const key='torque-web:resume:'+(id||'browser'),owner=crypto.randomUUID();
-  let current='drive',button,view,timer,ready=false;
+  let current='drive',view,timer,ready=false;
   function previous(){
     try{return JSON.parse(localStorage.getItem(key))||{};}catch{return {};}
   }
@@ -23,17 +23,10 @@ export function createResume(id){
   function navigate(page){
     current=Object.hasOwn(labels,page)?page:'drive';
     if(current!=='drive')place=current;
-    if(button){
-      button.hidden=!place;
-      if(place)button.textContent='Continue in '+labels[place];
-    }
     remember();
   }
   function mount(go){
-    button=document.createElement('button');
-    button.id='web-continue-work';button.className='secondary';button.type='button';
-    document.querySelector('#drive-practice').before(button);
-    function reopen(automatic=false){
+    function reopen(){
       const saved={...details},page=place;
       if(!page)return;
       // Mark an interrupted launch as handled first. If restoring a view fails,
@@ -43,9 +36,8 @@ export function createResume(id){
         go(page);
         view?.restore(page,saved);
       }catch{go('drive');}
-      finally{ready=true;remember(!automatic);}
+      finally{ready=true;remember(false);}
     }
-    button.onclick=()=>reopen();
     navigate('drive');
     ready=true;
     // A second live tab isn't a crash. The browser releases this lock on
@@ -60,7 +52,7 @@ export function createResume(id){
       void navigator.locks.request(lease(last.owner),{ifAvailable:true},lock=>{
         if(lock&&current==='drive'&&previous().owner===last.owner){
           remember(false);
-          reopen(true);
+          reopen();
         }
       }).catch(()=>{});
     }

@@ -12,7 +12,7 @@
 
   /* Include the entire hit target, even for small view and zoom controls. */
   body.driver-station :is(.primary:not(.danger,[aria-busy=true],[aria-pressed=true]), .secondary, .text-button, .segmented > button, .flow-group > button,
-    .sim-tabs > button, .sim-view-controls > button, .sim-settings-tabs > button, .sim-planning-steps > button,
+    .sim-path-head .icon-button, .recent-robot, .sim-tabs > button, .sim-view-controls > button, .sim-settings-tabs > button, .sim-planning-steps > button,
     .studio-side-tabs > button, .cal-tabs > button, .sim-setup-steps > button, .controller-tabs > button,
     .update-channels > button, .sim-reliable > button, .sim-setup-actions > button, details > summary,
     #cal-robot-nav button, #cal-line-nav button, #setup-tools-toggle, #sim-hitboxes, #sim-active-path > button,
@@ -73,6 +73,16 @@
     #simulation-view .sim-tabs > button { padding:4px 7px; width:100%; }
     #simulation-view .sim-toolbar button { padding-inline:6px; }
   }
+
+  body.driver-station :is(#setup-view, #simulation-view, #calibrate-view, #export-view) :is(.flow-group, .segmented, .sim-tabs, .cal-tabs) > button:is([data-here],[aria-selected=true],[aria-pressed=true]) {
+    --face: color-mix(in srgb, var(--accent) 14%, var(--btn-bg));
+    border-color: var(--edge, var(--accent));
+    box-shadow: inset 0 -2px var(--accent);
+  }
+  body.driver-station .recent-robot { padding-inline: 12px; }
+  .recent-robot + .recent-robot { margin-top: 4px; }
+  .sim-path-head { gap: 4px; }
+  .sim-path-start .text-button { padding-inline: 8px; }
 
   /* Sizes: one height for buttons in a row; a smaller one for what belongs to a line of text. */
   body:not(.sim-workspace) .text-button { min-height: var(--h-lg); padding: 0 12px; text-align: center; }

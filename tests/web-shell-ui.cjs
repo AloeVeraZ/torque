@@ -235,7 +235,13 @@ fs.mkdirSync(results,{recursive:true});
     assert.deepEqual(await p.evaluate(()=>{const run=window.deckRun,had=colours.length;let asked=0;window.deckRun=()=>true;window.confirm=()=>{asked++;return false;};
       removeColour(colours[0]);removeTheme({id:'custom-x',name:'X',for:'app'});removeFont({id:'custom-y',name:'Y'});window.deckRun=run;return [asked,colours.length-had];}),[0,0]);
     await p.reload();await visible('#open-wifi');await shot('continue');
-    await until('#web-continue-work','Continue in Settings');await click('#web-continue-work');
+    assert.equal(await p.locator('#web-continue-work').count(),0);
+    await click('#drive-maintenance summary');
+    for(const action of ['backup','packages']){
+      await click('#drive-'+action);
+      await click('#web-'+action+'-dialog form[method=dialog] button');
+    }
+    await menu('menu-settings');
     await visible('[data-settings-section=station][aria-pressed=true]');
     await visible('#themes-station [data-id=dev][aria-checked=true]');
     assert.deepEqual(errors,[]);

@@ -247,7 +247,7 @@ function hub(){
     await says(`The robot is still on ${NAME}.`);await page.evaluate(()=>localStorage.setItem('test-hub','in'));
 
     // A reload comes back to this section, with what to do before an event, and what another Wi-Fi would replace.
-    h.set({kept:null});await page.reload();await page.click('#web-continue-work');await page.locator('[data-settings-section=robot-wifi][aria-pressed=true]').waitFor();
+    h.set({kept:null});await page.reload();await settings();await page.locator('[data-settings-section=robot-wifi][aria-pressed=true]').waitFor();
     await until('saved',`This robot joins ${NAME} each time it starts.`);await until('saved','every few minutes while nobody is connected to it');await until('saved','Before you leave for an event, press Go back');await until('on','10.0.0.10');await hidden('#hub-wifi-kept');await shot('saved-on');
     await click('#hub-wifi-other');await until('forgets',`makes the robot forget ${NAME} first`);await shot('another');
 
@@ -348,14 +348,14 @@ function hub(){
 
     // A link whose build leaves OnBot Java broken is still said when the robot has joined, with what else is said.
     Object.assign(h,{file:HELPER,running:true,mute:false,note:false,linked:false,linkFile:null,breaks:true});h.set({...OWN,problem:''});
-    await page.reload();await page.click('#web-continue-work');await sees('#hub-wifi-form');noLink=true;h.moves.push(on('10.0.0.10'));await join();
+    await page.reload();await settings();await sees('#hub-wifi-form');noLink=true;h.moves.push(on('10.0.0.10'));await join();
     // Setup would not try the link again this visit, so it is not said to.
     const setupOnce=()=>page.evaluate(()=>document.querySelector('#hub-wifi-said').textContent.includes('open Setup once'));
     await says('Fix it and press Build in OnBot Java, then open Setup and plug the cable in again.');await says('OnBot Java on this robot does not build, even without Torque’s Wi-Fi link. Your op modes may be missing.');assert.ok(await red());assert.equal(await setupOnce(),false);
 
     // The same for a TorqueLink.java that is the team's own: it stays as it is, and the page says what to rename.
     Object.assign(h,{linkFile:'public class TorqueLink {}',breaks:false,failed:false});h.set({...OWN,problem:''});
-    await page.reload();await page.click('#web-continue-work');await sees('#hub-wifi-form');h.moves.push(on('10.0.0.10'));await join();
+    await page.reload();await settings();await sees('#hub-wifi-form');h.moves.push(on('10.0.0.10'));await join();
     await says('has a file of yours called TorqueLink.java');assert.equal(await setupOnce(),false);assert.equal(h.linkFile,'public class TorqueLink {}');
     // Opened again, when the link is no longer tried, it still says the same.
     await page.click('[data-settings-section=robots]');await page.click('[data-settings-section=robot-wifi]');await until('reach','This computer reaches the robot');
@@ -363,7 +363,7 @@ function hub(){
 
     // Code that does not build stops the join. Fixed and built, the same press puts the link on too, without a reload.
     Object.assign(h,{file:null,running:false,linkFile:null,failed:true});h.set({...OWN,problem:''});
-    await page.reload();await page.click('#web-continue-work');await sees('#hub-wifi-form');await join();await says('doesn’t build');assert.equal(h.linkFile,null);
+    await page.reload();await settings();await sees('#hub-wifi-form');await join();await says('doesn’t build');assert.equal(h.linkFile,null);
     h.failed=noLink=false;h.moves.push(on('10.0.0.10'));await join();await until('reach','This computer reaches the robot');
     assert.ok(h.linkFile);await hidden('#hub-wifi-notice');
 
