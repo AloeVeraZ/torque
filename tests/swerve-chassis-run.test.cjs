@@ -107,7 +107,7 @@ const LUNALA_XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 `;
 test('the run’s pairing sequence over Torque Debug’s real protocol: powers sent again in time, crossed encoders found, the fix made',async t=>{
   const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs'),L=require('../src/robot-link.cjs'),{startDebugServer}=require('../tools/ftc-sim.cjs'),RC=require('../ui/ftc/robot-config.js');
-  const address='127.0.0.13';let robot;try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
+  const address='127.0.0.13';let robot;try{robot=await startUdpRobot({address,isolateStation:true});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
   robot.sim.opModes=[...robot.sim.opModes,{flavor:'TELEOP',group:'Torque',name:'TorqueDebug-18.30-12-12-26',source:'ONBOTJAVA'}];
   const f=R.feedback(lunala());
   const debug=await startDebugServer({address:robot.tcpAddress,sim:robot.sim,xml:LUNALA_XML,port:20897,swerve:{modules:f.modules,cross:[['front','backRight']],seed:5}});t.after(()=>debug.close());

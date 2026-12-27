@@ -151,7 +151,7 @@ test('fixedConfig refuses what it cannot do, in words',()=>{
 
 test('the virtual Control Hub’s swerve pods pair over Torque Debug’s real protocol, crossed encoders and all',async t=>{
   const {startUdpRobot}=require('./fixtures/robocol-loopback.cjs'),L=require('../src/robot-link.cjs'),{startDebugServer}=require('../tools/ftc-sim.cjs');
-  const address='127.0.0.12';let robot;try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
+  const address='127.0.0.12';let robot;try{robot=await startUdpRobot({address,isolateStation:true});}catch(e){t.skip('loopback unavailable: '+e.message);return;}t.after(()=>robot.close());
   robot.sim.opModes=[...robot.sim.opModes,{flavor:'TELEOP',group:'Torque',name:'TorqueDebug-18.30-12-12-26',source:'ONBOTJAVA'}];
   const debug=await startDebugServer({address:robot.tcpAddress,sim:robot.sim,xml:XML,port:20896,swerve:{modules:KIWI,cross:[['front','backRight']],seed:3}});t.after(()=>debug.close());
   assert.deepEqual(debug.manifest.crservos,['frontPodS','rightPodS','leftPodS']);assert.deepEqual(debug.manifest.analog.map(a=>a.n),['frontPodE','rightPodE','leftPodE']);

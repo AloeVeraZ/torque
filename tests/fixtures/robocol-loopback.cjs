@@ -53,9 +53,11 @@ function routeLoopback(addresses,{peer,port:peerPort,acceptStations=false}={}){
 // Node runs each test file in its own process. A real alias stays on the SDK
 // port. Otherwise only the virtual Robocol endpoints use local ephemeral ports.
 let routed;
-async function startUdpRobot(options){
+// Even with distinct robot aliases on Linux, two parallel stations both bind
+// 127.0.0.1:20884. Let tests with in-process stations isolate that endpoint too.
+async function startUdpRobot({isolateStation=false,...options}){
   const tcpAddress=await robotAddress(options.address);
-  if(tcpAddress!==options.address&&!routed){
+  if(!routed&&(isolateStation||tcpAddress!==options.address)){
     routed=routeLoopback(Array.from({length:254},(_,i)=>'127.0.0.'+(i+1)),{acceptStations:true});
   }
   const robot=await require('../../tools/ftc-sim.cjs').startUdpRobot(options);
