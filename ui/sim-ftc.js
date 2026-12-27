@@ -1296,16 +1296,17 @@ ${list.map(a=>`
   // that route actions drive (game parts run with their intake or shooter), with what the code needs to move it.
   const PART_KINDS={servo:'servo',linear:'servo',crservo:'crservo',dcmotor:'motor'};
   // What Parts.java already calls something else: Java's own words, and the clock, parameters and locals its methods use.
-  const PART_WORDS=new Set('abstract assert boolean break byte case catch char class const continue default do double else enum extends false final finally float for goto if implements import instanceof int interface long native new null package private protected public return short static strictfp super switch synchronized this throw throws transient true try void volatile while clock map value t done'.split(' '));
+  const PART_WORDS=new Set('abstract assert boolean break byte case catch char class const continue default do double else enum extends false final finally float for goto if implements import instanceof int interface long native new null package private protected public return short static strictfp super switch synchronized this throw throws transient true try void volatile while clock map value t'.split(' '));
   const partConstant=method=>'PART_'+method.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toUpperCase();
   // The fields, methods and constants partsSource writes for a part: two parts must not share one.
-  function partNames(method,a,extra){const c=partConstant(method),device=PART_KINDS[a.kind],more=extra.map(x=>x.n);
-    return [method,...['Target','From','Start','Home','Sensor',...more].map(x=>method+x),...(device==='servo'?['','Position',...more.map(x=>'Position'+x)]:['']).map(x=>method+x+'()'),
-      ...['','_HOME','_SPEED','_ACCEL','_MIN','_MAX','_HOME_SWITCH','_SENSOR','_ZERO_VOLTS','_VOLTS_PER_UNIT',...more.map(x=>'_'+x),...(device==='servo'?['_CENTER','_POSITION_PER_UNIT','_SERVO_MIN','_SERVO_MAX']:['_POWER','_REVERSED',...(device==='motor'?['_COUNTS_PER_UNIT','_EXTRA_COUNTS_PER_UNIT']:[])])].map(x=>c+x)];}
-  function partDevices(kin){
+  function partNames(method,a,extra,specs){const c=partConstant(method),device=PART_KINDS[a.kind],more=extra.map(x=>x.n);
+    const key='kin.'+a.id,sensor=positionSensor(specs,key),home=specs.some(s=>s.for===key&&s.use==='home'&&['touch','digital'].includes(s.type));
+    return [method,...['Target','From','Start',...(home?['Home']:[]),...(sensor?['Sensor']:[]),...more].map(x=>method+x),...(device==='servo'?['','Position',...more.map(x=>'Position'+x)]:['']).map(x=>method+x+'()'),
+      ...['','_HOME','_SPEED','_ACCEL','_MIN','_MAX',...(home?['_HOME_SWITCH']:[]),...(sensor?['_SENSOR','_ZERO_VOLTS','_VOLTS_PER_UNIT']:[]),...more.map(x=>'_'+x),...(device==='servo'?['_CENTER','_POSITION_PER_UNIT','_SERVO_MIN','_SERVO_MAX']:['_POWER','_REVERSED',...(device==='motor'?['_COUNTS_PER_UNIT','_EXTRA_COUNTS_PER_UNIT']:[])])].map(x=>c+x)];}
+  function partDevices(kin,specs=[]){
     if(!kin?.actuators?.length)return [];const K=Kin(),A=Act(),out=[],used=new Set();
     for(const a of kin.actuators){if(!PART_KINDS[a.kind])continue;const j=(kin.joints||[]).find(x=>x.id===a.joint);if(!j||j.drive&&j.drive.signal!=='action')continue;
-      const extra=K.extraDevices(a);let method=A.camel(a.name);while(PART_WORDS.has(method)||partNames(method,a,extra).some(x=>used.has(x)))method+='2';for(const x of partNames(method,a,extra))used.add(x);const Name=method[0].toUpperCase()+method.slice(1);
+      const extra=K.extraDevices(a);let method=A.camel(a.name);while(PART_WORDS.has(method)||method==='done'&&PART_KINDS[a.kind]!=='servo'||partNames(method,a,extra,specs).some(x=>used.has(x)))method+='2';for(const x of partNames(method,a,extra,specs))used.add(x);const Name=method[0].toUpperCase()+method.slice(1);
       const [lo,hi]=K.limitsOf(j)[a.index||0]||[-Infinity,Infinity],home=Number.isFinite(a.home)?a.home:Number.isFinite(j.home)?j.home:j.home?.[a.index||0]??0;
       const p={id:a.id,joint:j.id,role:'part',label:a.name,method,Name,constant:partConstant(method),name:a.device||A.camel(a.name),device:PART_KINDS[a.kind],kind:a.kind,
         model:a.model||null,reversed:!!a.reversed,unit:K.dofOf(j)[a.index||0]==='in'?'in':'degrees',states:a.states||j.states||{},home,min:Number.isFinite(lo)?lo:null,max:Number.isFinite(hi)?hi:null,
@@ -1424,10 +1425,27 @@ ${list.map(a=>`
       }catch(e){omitted.push(action.name+' — '+e.message);}
     }
     // Parts.java gives one move at most 10 seconds and then ends the autonomous, so a longer one is left out here instead.
-    const seconds=p=>{const at=[0,...[...moves.values()].flat().filter(c=>c.p.id===p.id).map(c=>c.value)];return (Math.max(...at)-Math.min(...at))/(p.speed*(p.device==='crservo'?Math.min(p.power,.35):1));};
-    const slow=new Map([...active.values()].filter(p=>!p.roller&&(p.device!=='servo'||p.sensor)).map(p=>[p.id,seconds(p)]).filter(([,s])=>s>9));
-    for(const [name,commands] of [...moves]){const c=commands.find(c=>slow.has(c.p.id));if(!c)continue;moves.delete(name);
-      omitted.push(`${name} — ${c.p.label} can need about ${Math.ceil(slow.get(c.p.id))} seconds for one move, and the autonomous stops when a part takes 10 seconds. Choose targets closer together, or correct this part’s speed in Setup → Mechanisms.`);}
+    // A part starts each move at the last target, not the furthest target anywhere in the route.
+    // One method serves every use of a name. If we drop it, recheck the moves that depended on it.
+    const uses=legs.flatMap(l=>[l.moving,l].flatMap(u=>u?.steps?.map(s=>s.action)||[u?.action]));
+    for(;;){
+      const position=new Map();let dropped=false;
+      for(const name of uses){
+        const commands=moves.get(name);if(!commands)continue;
+        for(const {p,value} of commands){
+          if(p.roller||p.device==='servo'&&!p.sensor)continue;
+          const speed=p.speed*(p.device==='crservo'?Math.min(p.power,.35):1);
+          const seconds=Math.abs(value-(position.get(p.id)??p.home))/speed;
+          if(seconds<=9)continue;
+          moves.delete(name);dropped=true;
+          omitted.push(`${name} — ${p.label} can need about ${Math.ceil(seconds)} seconds for one move, and the autonomous stops when a part takes 10 seconds. Choose targets closer together, or correct this part’s speed in Setup → Mechanisms.`);
+          break;
+        }
+        if(dropped)break;
+        for(const {p,value} of commands)position.set(p.id,value);
+      }
+      if(!dropped)break;
+    }
     const kept=new Set([...moves.values()].flat().map(c=>c.p.id));
     parts.list=[...active.values()].filter(p=>kept.has(p.id));parts.moves=moves;
     const partsCalibration=parts.list.map(({id,countsPerUnit,reversed,sensor,roller,tps,name,power})=>({id,countsPerUnit,reversed,
@@ -2790,8 +2808,8 @@ ${flywheels.length&&velocity?`
     return {name:name+'.java',source,lines:stepLines(source,out.steps),opMode:out.opMode,pendingActions:out.pendingActions,armActions:out.armActions,partsCalibration:out.partsCalibration,omittedActions:out.omittedActions,check,files:{[dir+'/'+name+'.java']:source,[dir+'/'+check.name]:check.source},hardware:out.hardware};
   }
   // The robot's own moving parts and the sensors the code reads, for one export.
-  function exportParts({robot,localization,mechanisms,kinematics}){const list=partDevices(kinematics),rows=wiredRows(robot,localization,mechanisms?.enabled?mechanisms:null,kinematics);
-    return {parts:{list,kinematics:kinematics||null},sensorSpecs:sensorSpecs(rows,robot),rows};}
+  function exportParts({robot,localization,mechanisms,kinematics}){const rows=wiredRows(robot,localization,mechanisms?.enabled?mechanisms:null,kinematics),specs=sensorSpecs(rows,robot);
+    return {parts:{list:partDevices(kinematics,specs),kinematics:kinematics||null},sensorSpecs:specs,rows};}
   // The robot's configuration as Setup wires it (hubs, every device and sensor on its port), written without a scan.
   function robotConfiguration({robot,localization,mechanisms,kinematics}){const R=globalThis.DeckRobotConfig||require('./ftc/robot-config.js'),H=Hw();
     return R.configurationFor(wiredRows(robot,localization,mechanisms?.enabled?mechanisms:null,kinematics).filter(r=>r.kind!=='motorEncoder'),H.wiringOf(robot),{});}

@@ -435,10 +435,10 @@
   }
   async function exportFiles(action, data) {
     if (typeof data?.key !== 'string' || !/^[\w-]{1,64}$/.test(data.key)) throw Error('Invalid export target.');
-    const {format, text, companion, beside, keep} = data, key = 'export:' + data.key;
-    if (action === 'export-forget') return enqueue(async () => { await remove(key); return null; });
+    const {format, text, companion, beside, keep} = data, key = 'export:' + data.key, partial = key + ':partial';
+    if (action === 'export-forget') return enqueue(async () => { await remove(partial); await remove(key); return null; });
     if (action === 'export-status') {
-      const target = await get(key);
+      const target = await get(key) || await get(partial);
       return target ? {name:target.name, format:target.format} : null;
     }
     if (!Object.hasOwn(formats,format) || typeof text !== 'string' || text.length > maxExport)
@@ -494,17 +494,17 @@
     if (!dir) return null;
     return enqueue(async () => {
       // A folder picker never asks before a file in it is replaced, as a save does. Files with this text, or as this route left them, go.
-      const before = (await get(key))?.outputs || [], changed = [], ours = [];
+      const target = await get(key), before = [...(target?.outputs || []), ...((await get(partial))?.outputs || [])], changed = [];
       const wanted = [[name,text], ...extras.map(f => [f.name,f.text])];
-      for (const [i,[file, contents]] of wanted.entries()) {
+      for (const [file, contents] of wanted) {
         const there = await existing(dir, file);
         if (!there) continue;
         const data = await there.getFile();
         if (!data.size) continue; // left by a write that failed: nothing to lose
         const hash = await fingerprint(await data.arrayBuffer());
-        if (hash === (await keptOutput(there, contents)).hash || before.some(o => o.handle.name === file && o.hash === hash))
-          ours[i] = {handle:there, size:data.size, hash};
-        else changed.push(file);
+        if (hash === (await keptOutput(there, contents)).hash) continue;
+        const known = before.filter(o => o.handle.name === file && o.hash === hash);
+        if (!(await Promise.all(known.map(o => there.isSameEntry(o.handle)))).some(Boolean)) changed.push(file);
       }
       if (changed.length && !mayReplace(changed)) return null;
       const outputs = [];
@@ -513,10 +513,13 @@
         await write(h, contents);
         if (!keep) continue;
         outputs.push(await keptOutput(h,contents));
-        // Kept file by file, with those still to be rewritten: one that fails must not make Torque's own files look edited.
-        const known = [...outputs];
-        while (ours[known.length]) known.push(ours[known.length]);
-        if (i < wanted.length - 1 || companion) await put(key, {format, suggested:name, name, outputs:known}).catch(() => {});
+        // A partial export to a different directory must never redirect automatic updates.
+        // For the same file, keep the active fingerprint current even if the next write fails.
+        if (target?.outputs?.[i] && await h.isSameEntry(target.outputs[i].handle)) {
+          target.outputs[i] = outputs[i];
+          await put(key, target);
+        }
+        if (i < wanted.length - 1 || companion) await put(partial, {format, suggested:name, name, outputs}).catch(() => {});
       }
       let created;
       const beforehand = companion && await existing(dir, companion.name);
@@ -524,7 +527,7 @@
         await write(await dir.getFileHandle(companion.name, create), companion.text);
         created = companion.name;
       }
-      if (keep) await put(key, {format, suggested:name, name, outputs});
+      if (keep) { await put(key, {format, suggested:name, name, outputs}); await remove(partial); }
       return {name, created, beside:besideNames, keep:!!keep};
     });
   }

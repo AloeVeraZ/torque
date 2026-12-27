@@ -310,6 +310,10 @@ test('a START or INIT given up or taken back that still reaches the robot late i
   let s=station();s.inited('A');s.ds.startOpMode('A');s.ds.stopOpMode();
   assert.equal(s.stops(()=>s.ran('A')),1,'START, STOP, then the START lands');assert.deepEqual(s.late,['START']);
   s=station();s.ds.initOpMode('A');s.ds.stopOpMode();assert.equal(s.stops(()=>s.inited('A')),1,'INIT too');assert.deepEqual(s.late,['INIT']);
+  s=station();s.ds.initOpMode('A');s.ds.stopOpMode();s.ds.initOpMode('A');s.ack();
+  assert.equal(s.stops(()=>{s.inited('A');s.inited(R.STOP_OP_MODE);s.inited('A');}),0,'the second INIT was requested');
+  s=station();s.ds.initOpMode('A');s.ds.stopOpMode();s.ds.initOpMode('A');s.ack();s.inited('A');s.ds.stopOpMode();s.ack();s.inited(R.STOP_OP_MODE);
+  assert.equal(s.stops(()=>s.inited('A')),1,'a later explicit STOP still cancels the retry');
   // Given up after its 2 s, then started again on purpose: it runs, also when both copies land.
   s=station();s.inited('A');s.ds.startOpMode('A');s.deaf(2600);assert.equal(s.ds.state.pendingAction,null);
   s.ds.startOpMode('A');assert.equal(s.stops(()=>{s.ack();s.ran('A');s.pass(300);s.ran('A');}),0,'started again on purpose');assert.equal(s.ds.state.opModeState,'running');

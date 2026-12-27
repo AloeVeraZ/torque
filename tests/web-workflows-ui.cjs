@@ -44,7 +44,7 @@ fs.mkdirSync(results,{recursive:true});
       const pins=l=>JSON.stringify([l.start,l.pins.map(p=>[p.x,p.y])]);
       // Export plans the route itself, before Simulate was ever opened, and again when another route is picked.
       await page.goto(url);await click('#web-browser-store');await click('#export-tab');await click('#export-auto-tab-files');await on('#export-auto-files [data-at=save]');
-      await page.selectOption('#at-route-pick',{label:'IMU turn test'});await says('#export-auto-files',/IMU turn test[^]*36\.11|36\.11[^]*IMU turn test/);await on('#export-auto-files [data-at=save]');
+      await page.selectOption('#at-route-pick',{label:'IMU turn test'});await says('#at-route-pick option:checked',/^IMU turn test$/);await says('[data-at-code]',/36\.11/);await on('#export-auto-files [data-at=save]');
       // The demo's own route: its line and the Field tab say it is fixed.
       await click('#simulate-tab');await click('#sim-tab-plan');await says('#field-help',/^This route cannot be changed\. Press New route/);
       await click('#sim-tab-field');assert.equal(await page.textContent('#field-help'),'');assert.match(await page.innerText('#sim-field-fixed'),/belongs to the demo/);assert.equal(await page.locator('#sim-field-fixed').evaluate(e=>!!e.closest('[inert]')),false);await shot('demo-field');
@@ -86,6 +86,7 @@ fs.mkdirSync(results,{recursive:true});
       answer=false;await page.selectOption('#sim-field','biobuzz');assert.match(asked,/BIOBUZZ\? It has a size of its own, so the size you set \(144 × 180 in\) will be removed\.$/);assert.equal((await route()).height,180);
       answer=true;await page.selectOption('#sim-field','biobuzz');await until('biobuzz again',async()=>(await route()).field==='biobuzz');
       // TeleOp with no controller says what to press, and the message goes once there is one.
+      await page.evaluate(()=>window.deck.controllerSource('controller',1));
       await click('#sim-tab-run');await click('[data-practice=teleop]');await click('#sim-run');await says('#sim-run-status',/^Nothing is set up as Controller 1/);await says('#sim-practice-phase',/Press Set up input at the top/);
       await shot('teleop-no-controller');await page.evaluate(()=>window.deck.controllerSource('keyboard',1));await says('#sim-run-status',/^TeleOp practice started/);await click('#sim-stop');await page.evaluate(()=>window.deck.controllerSource('controller',1));
       // A full match has the same message once its TeleOp starts.

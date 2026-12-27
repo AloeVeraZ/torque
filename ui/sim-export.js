@@ -47,7 +47,8 @@
   const clear=name=>String(name||'').replace(/(^|[^\w)])[-\u2212\u2013](?=\.?\d)/g,'$1minus ').replace(/\.(?=\d)/g,' point ');
   const hash=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h.toString(16);};
   function slotsOf(names,slotFor,mark){
-    const same=name=>words(clear(name)).join(' ').toLowerCase()+'|'+foreign(name),groups=new Map(),out=new Map();
+    // Arm 2 and Arm2 have always shared a Java method. Keep punctuation such as 1/5 distinct from 15.
+    const same=name=>words(clear(name).replace(/\s+(?=\d)/g,'')).join(' ').toLowerCase()+'|'+foreign(name),groups=new Map(),out=new Map();
     for(const name of names){const id=slotFor(name);if(id)groups.set(id,(groups.get(id)||new Map()).set(same(name),slotFor(clear(name))));}
     for(const name of names){const id=slotFor(name),group=groups.get(id);if(!id)continue;const own=group.get(same(name));
       out.set(name,group.size<2?id:own!==id&&groups.has(own)||[...group.values()].filter(x=>x===own).length>1?own.slice(0,48)+mark+hash(same(name)):own);}

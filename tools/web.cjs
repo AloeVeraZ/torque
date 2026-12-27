@@ -31,7 +31,7 @@ function driverStation(){
 const pageGlobals={name:'page-globals',setup(b){b.onResolve({filter:/\/robot-config\.js$/},()=>({path:'DeckRobotConfig',namespace:'page'}));
   b.onLoad({filter:/.*/,namespace:'page'},a=>({contents:`module.exports=globalThis.${a.path}`,loader:'js'}));}};
 async function build(){
-  if(!fs.existsSync(path.join(ui,'vendor/three-view.js')))throw Error('Build simulation dependencies first. See docs/WEB.md.');
+  if(!['vendor/three-view.js','vendor/licenses'].every(f=>fs.existsSync(path.join(ui,f))))throw Error('Build simulation dependencies first. See docs/WEB.md.');
   fs.rmSync(out,{recursive:true,force:true});fs.mkdirSync(out,{recursive:true});
   fs.writeFileSync(path.join(out,'../.nojekyll'),'');
   const copy=(from,to)=>fs.cpSync(from,path.join(out,to),{recursive:true});

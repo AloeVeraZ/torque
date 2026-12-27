@@ -106,6 +106,7 @@ test('part names that Java or Parts.java already uses still give code that compi
     list.forEach(([name,two],i)=>{const a=two===undefined?servo:motor,j=structuredClone(joint(a.joint)),b=structuredClone(a);j.id='j'+i;b.id='a'+i;b.joint='j'+i;b.name=name;b.device='d'+i;if(two!==true)delete b.device2;k.joints.push(j);k.actuators.push(b);});
     const ex=F.exportParts({robot,localization:'fused',mechanisms:null,kinematics:k});compiles({'p/Parts.java':F.partsSource({packageName:'p',layoutName:'Names'},ex.parts.list,ex.sensorSpecs)});
     const methods=ex.parts.list.map(p=>p.method);assert.equal(new Set(methods).size,list.length);return methods;};
+  assert.deepEqual(names([['Claw'],['Claw sensor'],['Done']]),['claw','clawSensor','done']);
   for(const word of ['Clock','Switch','Case','Default','New','Static','Map','Value','T','Done','Stop','Update','Init','True'])names([[word]]);
   for(const word of ['Value','T','Done','Clock','Map'])names([[word,true]]);
   names([['Lift',true],['Lift 2',false]]);names([['Lift 2',false],['Lift',true]]);names([['Arm'],['Arm target'],['Arm from'],['Arm start'],['Arm home'],['Arm position'],['Arm speed'],['Arm center']]);names([['Lift',false],['Lift power'],['Lift reversed'],['Lift max']]);

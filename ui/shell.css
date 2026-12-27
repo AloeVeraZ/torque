@@ -194,7 +194,7 @@
   .page-status .secondary { margin: 4px; }
 
   /* An app theme's picture (docs/THEMES.md) lies behind Drive, faded so the words stay readable. */
-  #connect-view { position: relative; isolation: isolate; max-width: 1040px; min-height: calc(100dvh - var(--bar-height)); margin: 0 auto; padding: 24px var(--page-gutter); }
+  #connect-view { position: relative; isolation: isolate; max-width: 1480px; min-height: calc(100dvh - var(--bar-height)); margin: 0 auto; padding: 24px var(--page-gutter); }
   :root[data-theme-image] #connect-view::before { content: ""; position: fixed; inset: var(--bar-height) 0 0; z-index: -1; background: var(--theme-image) var(--theme-image-position, center) / cover no-repeat; opacity: var(--theme-image-opacity, .3); pointer-events: none; }
   .connect-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 24px; }
   .connect-head h1 { margin: 0; font-size: var(--display-lg); line-height: 1.02; }
@@ -206,6 +206,12 @@
   .recent-robot strong, .recent-robot small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .recent-robot small { margin-left: auto; color: var(--muted); max-width: 36%; }
   .recent-robot > span { color: var(--accent-text); font-size: var(--text-sm); }
+  #drive-input { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+  #drive-input p { margin: 4px 0 10px; overflow-wrap: anywhere; }
+  #drive-input .drive-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+  #drive-input .drive-keys span { min-width: 88px; color: var(--muted); }
+  #drive-input kbd { max-width: 100%; overflow-wrap: anywhere; }
+  @media (max-width: 670px), (max-height: 600px) { #drive-input { display: none; } }
   .connect-grid h2 { margin: 0; font-size: var(--display-sm); }
   .connect-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--h-lg); margin-bottom: 8px; }
   .connect-title input { max-width: 220px; }

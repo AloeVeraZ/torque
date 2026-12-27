@@ -1184,7 +1184,7 @@ app.whenReady().then(async()=>{
   powerMonitor.on('resume',()=>{suspended=false;lastControllerInput=0;if(controllerHub)ingestPads([]);sendControllers(true);void (async()=>{if(interruption)await interruption;await refreshNetwork();if(state.recovering)update({error:'Device resumed. Your robot address is saved. Check Wi-Fi, then choose Try again. Robot controls stay neutral until released.'});})().catch(e=>emit('notice',e.message));});
   device=await detectHardware();
   recoverSandboxedLibrary(app.getPath('userData'));
-  sourceFile=path.join(app.getPath('userData'),'input-source.json');try{const saved=JSON.parse(fs.readFileSync(sourceFile,'utf8'));keyboardSource=[1,2].includes(saved.keyboard)?saved.keyboard:saved.controller1==='keyboard'?1:0;}catch{}
+  sourceFile=path.join(app.getPath('userData'),'input-source.json');try{const saved=JSON.parse(fs.readFileSync(sourceFile,'utf8'));keyboardSource=[1,2].includes(saved.keyboard)?saved.keyboard:saved.controller1==='keyboard'?1:0;}catch(error){if(error.code==='ENOENT')keyboardSource=1;}
   keybinds=new KeybindStore({file:path.join(app.getPath('userData'),'keybinds.json')}).load();keyboardUsed=DeckKeyboard.usedOf(keyboardKeysNow());
   const controllerFile=path.join(app.getPath('userData'),'controller-settings.json');let preferred=[];try{const saved=JSON.parse(fs.readFileSync(controllerFile,'utf8'));if(Array.isArray(saved))preferred=saved;}catch{}
   controllerHub=new ControllerHub({hardware:device,preferred,zoneFor:id=>calibrations[id]||0,persist:value=>fs.writeFileSync(controllerFile,JSON.stringify(value),{mode:0o600})});

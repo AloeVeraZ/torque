@@ -82,7 +82,7 @@ public class MyAuto implements DeckAutonomous {
   const newId=()=>'f'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const layout=(game,name)=>({id:newId(),name,field:game,alliance:'red',width:144,height:144,elements:true,start:null,zones:[],pins:[],clearance:2,style:'sharp',rotate:true,route:null,tested:null});
   function defaults(){const layouts=[layout('biobuzz','BIOBUZZ')];
-    return {version:2,setupId:newId(),setupName:'Setup 1',setups:[],controller:'ftc',imuSource:'hub',ftcSensors:null,motionSensors:null,timing:window.DeckTimed.settings(),orientations:{},hitboxes:false,setupDone:false,robot:{...ROBOT},sensors:{localization:'encoders'},tuning:{maxPathSpeed:.8},practice:{mode:'autonomous',autoSeconds:30,transitionSeconds:8,teleopSeconds:120},program:{kind:'route',name:'',source:EXAMPLE},model:null,view:'2d',mechanisms:window.DeckMechanisms.sanitize({}),kinematics:window.DeckKinematics.sanitize({}),calibration:window.DeckTune.sanitize({}),layouts,active:layouts[0].id,export:{packageName:'org.firstinspires.ftc.teamcode',className:'PlannedRoute',keep:false}};}
+    return {version:2,podDirectionsSaved:true,setupId:newId(),setupName:'Setup 1',setups:[],controller:'ftc',imuSource:'hub',ftcSensors:null,motionSensors:null,timing:window.DeckTimed.settings(),orientations:{},hitboxes:false,setupDone:false,robot:{...ROBOT},sensors:{localization:'encoders'},tuning:{maxPathSpeed:.8},practice:{mode:'autonomous',autoSeconds:30,transitionSeconds:8,teleopSeconds:120},program:{kind:'route',name:'',source:EXAMPLE},model:null,view:'2d',mechanisms:window.DeckMechanisms.sanitize({}),kinematics:window.DeckKinematics.sanitize({}),calibration:window.DeckTune.sanitize({}),layouts,active:layouts[0].id,export:{packageName:'org.firstinspires.ftc.teamcode',className:'PlannedRoute',keep:false}};}
   function cleanLayout(raw){
     // Last season's DECODE layouts are no longer offered; their zones and pins stay, on an empty field.
     const l=layout(Object.hasOwn(GAMES,raw?.field)?raw.field:'empty',(String(raw?.name||'Field')+(raw?.field==='decode'?' (was DECODE)':'')).slice(0,40));if(typeof raw?.id==='string'&&/^[\w-]{1,40}$/.test(raw.id))l.id=raw.id;
@@ -156,6 +156,16 @@ public class MyAuto implements DeckAutonomous {
       if(p.robotPreset==='startermecanum'&&!p.model&&raw.kitPlaces!==KIT_PLACES&&p.robot)p.robot=C.robot(kitPlaces(preset,p.robot),p.controller);}
     p.kitPlaces=KIT_PLACES;}
     const e=raw.export||{};p.export={packageName:typeof e.packageName==='string'?e.packageName.slice(0,120):p.export.packageName,className:typeof e.className==='string'?e.className.slice(0,64):p.export.className,keep:!!e.keep};
+    // Old files used the motor's sign even for an unmoved pod on a drive port. A newly created
+    // setup reads the raw encoder instead. Mark the convention before the next save or calibration.
+    if(!raw.podDirectionsSaved&&!raw.robot?.odometry?.podCounts&&!p.robot.odometry?.pods&&
+      ['par','perp','par_left','par_right'].some(key=>p.robot.devices?.[key]?.name))
+      p.robot.odometry={...p.robot.odometry,podCounts:'motor'};
+    // A generated class name saved before the Java type checks can now hide an SDK type.
+    // Reserve the new name across all routes, leaving hand-written class names for the team to edit.
+    for(const l of p.layouts)if(l.classAuto&&l.className){
+      try{exporter.validName(l.className,'');}catch{l.className=pathClassName(l.className,l.id,p);}
+    }
     p.setupId=typeof raw.setupId==='string'?raw.setupId:p.setupId;
     // Opening a file allocates a local setup slot. Keep the robot’s original ID for shared Hub measurements.
     p.tuningId=typeof raw.tuningId==='string'&&raw.tuningId?raw.tuningId.slice(0,128):p.setupId;
@@ -348,7 +358,7 @@ public class MyAuto implements DeckAutonomous {
     <dialog id="sim-video-run" aria-labelledby="sim-video-run-title"><form method="dialog"><h2 id="sim-video-run-title">Run the autonomous first</h2><p>The video editor needs a run to film. Run this robot’s autonomous now, and the editor opens when it finishes.</p><div class="button-row"><button type="submit" value="run" class="primary" id="sim-video-run-yes">Run it</button><button type="submit" value="no" class="secondary">Not now</button></div></form></dialog>
     <dialog id="sim-replace-confirm" aria-labelledby="sim-replace-title"><form method="dialog"><h2 id="sim-replace-title"></h2><p id="sim-replace-text"></p><div class="button-row" id="sim-replace-files"></div><p class="hint" role="status" id="sim-replace-said"></p><div class="button-row"><button type="submit" value="yes" class="primary" id="sim-replace-yes">Replace</button><button type="submit" value="no" class="secondary">Cancel</button></div></form></dialog>
     <dialog id="sim-major-confirm" aria-labelledby="sim-major-title"><form method="dialog"><h2 id="sim-major-title"></h2><p id="sim-major-text"></p><div class="button-row"><button type="submit" value="new" class="primary" id="sim-major-new">Make a new robot</button><button type="submit" value="this" class="secondary" id="sim-major-this">Use it in this robot</button><button type="submit" value="cancel" class="secondary">Cancel</button></div></form></dialog>
-    <nav class="sim-navigation" aria-label="Autonomous setup"><div class="sim-tabs" role="tablist">${Object.entries({field:'Field',plan:'Path planning',run:'Run & review'}).map(([k,t],i)=>`<button type="button" role="tab" data-tab="${k}" id="sim-tab-${k}" aria-controls="sim-panel-${k}"><span>${i+1}</span>${t}</button>`).join('')}<button type="button" role="tab" data-tab="video" id="sim-tab-video" aria-controls="sim-panel-video" title="Edit the run into a video"><span>4</span>Video editor</button></div></nav>
+    <nav class="sim-navigation" aria-label="Autonomous setup"><div class="sim-tabs" role="tablist"></div></nav>
     <div class="sim-setup-bar"></div>
     <div class="simulation-layout"><section class="field-area" aria-label="Simulation field">
       <div class="sim-toolbar">
@@ -471,7 +481,7 @@ public class MyAuto implements DeckAutonomous {
   window.DeckRobotBar.mount(root.querySelector('.sim-setup-bar'));
   // One tab, three steps: Setup says what electronics the robot has, Configure says what is plugged into them and what each
   // is called, and Calibrate debugs and tunes them on the robot. Setup and Configure share an app view; all show these steps.
-  const flowArrow='<svg class="ui-icon flow-arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-arrow-right"/></svg>';
+
   let findWheelsNow=null,gateLive=false,gateTimer=null,sensorCal=null,linksCal=null,chassisCal=null,swerveRun=null,teleopTab=null,autoTab=null,turnCard=null,fieldCam=null,imuCal=null,markedCal=null,hardwareTests=null,cameraLine=null,refreshTests=null,syncHubTuning=null;
   let robotSection='chassis',calLease=null,laneDebug=false;
   // Setup (the robot as the simulation and the configuration see it: everything typed in once) and Calibrate (the real robot,
@@ -481,15 +491,14 @@ public class MyAuto implements DeckAutonomous {
   // The Simulated robot line shows on Calibrate and on Setup → Debug, the places that read a robot; Setup's other steps and
   // Simulate need no robot plugged in, so they say nothing about one.
   const sampleBanner=cal=>`<p class="sample-banner" data-sample-banner role="status" hidden><b>Simulated robot</b><span>${cal?'Practice checks are labeled as simulated.':'No Control Hub is connected, so Torque simulates this robot’s hubs from Setup. Nothing you do here reaches a real robot.'}</span>${cal?'<button type="button" class="text-button" data-cal-exit-sim>Return to robot</button>':''}</p>`;
-  const flowStep_=(id,flow,n,name,extra='')=>`<button type="button"${id?` id="${id}"`:''} data-flow="${flow}"${extra}><span class="flow-num" aria-hidden="true">${n}</span>${name}</button>`;
-  const setupFlow=`<nav class="flow-steps setup-flow" aria-label="Setup steps"><div class="flow-groups"><div class="flow-group">${flowStep_('sim-setup-step-connect','connect',1,'Connect')}${flowArrow}${flowStep_('sim-setup-step-robot','robot',2,'Robot')}${flowArrow}${flowStep_('sim-setup-step-mechanisms','mechanisms',3,'Mechanisms')}${flowArrow}${flowStep_('sim-setup-step-controller','controller',3,'Chassis',' hidden')}${flowArrow}${flowStep_('','setup',4,'Hubs')}${flowArrow}${flowStep_('','configure',5,'Configure')}</div><div class="flow-group flow-tools" id="setup-tools" role="group" aria-label="Robot tools"><button type="button" id="rs-tool-debug" class="flow-tool" data-flow="debug">Debug</button><button type="button" class="flow-axon flow-tool" data-flow="axon">Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest">Servo Test</button></div></div></nav>`;
+  const setupFlow=`<nav class="flow-steps setup-flow" aria-label="Setup steps"><div class="flow-groups"><div class="flow-group" id="setup-steps"></div><div class="flow-group flow-tools" id="setup-tools" role="group" aria-label="Robot tools"><button type="button" id="rs-tool-debug" class="flow-tool" data-flow="debug">Debug</button><button type="button" class="flow-axon flow-tool" data-flow="axon">Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest">Servo Test</button></div></div></nav>`;
   // The automatic tuning tabs share Calibrate's robot panel (calAutoShown picks what it shows).
   const robotSections={chassis:'Chassis tuning',measurements:'Chassis tuning',electronics:'Electronics',mechanisms:'Mechanisms',camera:'Onboard camera'};
   const robotCalPanels={chassis:'imucal',guided:'imucal',measurements:'imucal',electronics:'electronics',mechanisms:'mechanisms',camera:'camera'};
   const robotButtons=keys=>keys.map(id=>`<button type="button" data-robot-section="${id}" id="cal-robot-${id}" aria-controls="cal-panel-${robotCalPanels[id]}" aria-pressed="${id==='chassis'}">${robotSections[id]}</button>`).join('');
   const robotNav=window.DeckFieldCamera.tuningNav('cal-robot-nav','Robot calibration',robotButtons(['chassis']),robotButtons(['measurements','mechanisms','camera']),true);
   const fieldNav=window.DeckFieldCamera.tuningNav('cal-line-nav','Field sections','<button type="button" data-line-view="tags">Camera and AprilTags</button>','<button type="button" data-line-view="setup">Setup</button>');
-  const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate"><div class="flow-group flow-tools" role="tablist" aria-label="Calibration procedures"><button type="button" id="cal-tab-imucal" role="tab" class="flow-imucal flow-tool" data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">Robot</button><button type="button" id="cal-tab-fieldcam" role="tab" class="flow-fieldcam flow-tool" data-flow="fieldcam" data-cal-top="fieldcam" aria-controls="cal-panel-fieldcam">Field</button></div></nav>${sampleBanner(true)}`;
+  const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate"><div class="flow-group flow-tools" role="tablist" aria-label="Calibration procedures"></div></nav>${sampleBanner(true)}`;
   // Export (its own app view): everything that goes to the robot or into a file for it, in two steps, Autonomous and TeleOp.
   // Each has two sub-tabs (the same tab row as Calibrate → Camera's): the first sends it to the robot, Save to a file holds
   // its files. The line under the steps (#export-link, exportLink) says which robot those sends reach and how, found by
@@ -531,6 +540,9 @@ public class MyAuto implements DeckAutonomous {
     <div id="cal-panel-calibrate" data-cal-top-panel="calibrate" hidden>
     <div id="cal-panel-electronics" role="tabpanel" aria-labelledby="cal-tab-imucal" data-cal-panel="electronics"><div id="cal-electronics"><div id="cal-links"></div></div></div>
     <div id="cal-panel-mechanisms" role="tabpanel" aria-labelledby="cal-tab-imucal" data-cal-panel="mechanisms" hidden><div id="cal-mech-sim" class="cal-card cal-mech-sim" role="status" hidden><h2>Finish Setup</h2><p class="hint" data-mech-sim></p><div class="button-row"><button type="button" class="primary" data-mech-sim-open>Open Setup</button></div></div><div class="cal-elec2 cal-mech2"><aside class="sim-garage cal-elec-list" id="cal-mech-rail" aria-label="What to calibrate, in order"></aside><div class="cal-mech-pane" id="cal-mech-pane"><section class="cal-card" id="cal-hub-card" aria-labelledby="cal-hub-title"><div class="cal-hub-head"><h2 id="cal-hub-title">Control Hub</h2><span id="cal-hub-match" class="rs-pill" role="status"></span></div><p class="hint">Torque reads the names and ports in the robot’s active configuration and matches each part of this robot to them. Plug the Control Hub into this computer with a USB-C cable, or join its Wi-Fi, first.</p><div class="button-row"><button id="cal-hub-setup" class="primary" type="button">Set up from the Control Hub</button></div><p id="cal-hub-status" class="hint" role="status"></p><ul id="cal-hub-result" class="sim-hub-result" hidden></ul><div id="cal-hub-compare" class="cal-hub-compare"></div></section><div class="cal-mech-body"><div id="cal-chassis" class="cal-sensors"></div><section id="cal-turn-test" class="cal-card cal-turn-test" aria-label="IMU turn test" hidden></section><div id="cal-sensors" class="cal-sensors"></div><div id="cal-gates" class="cal-gates"></div><details class="cal-card cal-sim-settings" open><summary>Settings the simulation runs on</summary><div id="cal-mechs" class="cal-mechs"></div></details></div></div></div></div></div></div>`;
+  window.DeckRobotBar.steps(root.querySelector('.sim-tabs'),'simulation');
+  if(setupRoot)window.DeckRobotBar.steps(setupRoot.querySelector('#setup-steps'),'setup');
+  if(calRoot)window.DeckRobotBar.steps(calRoot.querySelector('.cal-flow [role=tablist]'),'calibrate');
   // Dialogs open from any view (Import CAD asks from Setup; Delete from Setup or Calibrate), and one inside a hidden view never
   // shows: they live in a host of their own on the page, searched by $ like the views.
   {const host=document.createElement('div');host.id='sim-dialogs';document.body.append(host);for(const view of [root,setupRoot,calRoot,exportRoot].filter(Boolean))for(const d of view.querySelectorAll('dialog'))host.append(d);roots.push(host);}
@@ -3756,15 +3768,17 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const importDropped=(robot,name,how='not')=>importStatus(`Another robot was opened, so ${name} was ${how} imported. Open “${robot}” and import it again.`);
   async function importModel(get,{front='+x',top='+z',stay=false}={}){
     const began=Date.now();let ticking=null;
-    // A CAD chosen while another is still read takes its place: the older one then says and changes nothing.
-    const run=importModel.run=(importModel.run||0)+1,stale=()=>run!==importModel.run;
     // A big file takes minutes. The CAD is for the robot that was open when it was chosen, never for one opened meanwhile.
     const id=project.setupId,robot=project.setupName,moved=()=>project.setupId!==id,dropped=(name,how)=>importDropped(robot,name,how);
+    // Only a successful replacement for this same robot supersedes an earlier import.
+    const runs=importModel.runs??=new Map(),state=runs.get(id)||{next:0,applied:0,pending:0};
+    runs.set(id,state);state.pending++;
+    const run=++state.next,stale=()=>run<state.applied;
     importProgress=null;const reading=()=>{if(stale())return;const t=Math.round((Date.now()-began)/1000),p=importProgress;importStatus(`${moved()?`Reading the CAD of “${robot}”. Open “${robot}” again before this ends, or its CAD is not imported.`:'Reading your robot…'} ${p?.stage==='read'?`${p.done} of ${p.total} pieces · `:p?.stage==='split'?'splitting the assembly · ':''}${t} s`,true);};
     try{await three();ticking=setInterval(reading,1000);reading();const result=await get();clearInterval(ticking);if(stale())return;if(!result){importStatus('');return;}
       const file=result.name||'its CAD';if(moved())return dropped(file);if(stale())return;
       if(result.kind==='kit'){
-        builtins.add(result.id);appearanceOptions();modelCache.delete(result.id);
+        state.applied=run;builtins.add(result.id);appearanceOptions();modelCache.delete(result.id);
         model=null;useKit(result.id);await placeModel();if(moved())return importStatus('');if(stale())return;reload();
         importStatus(model?.builtin===result.id?'Loaded the original Starter Mecanum CAD.':placeModel.lost,false,true);
         return;
@@ -3773,7 +3787,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       const body=await M().bodyFromImport(result),glb=await M().toGlb(body.geometry),stored=await api.simFile('model-save',{name:result.name||'robot.glb',bytes:glb});if(moved())return dropped(file);if(stale())return;
       // Each named assembly (chassis, intake, shooter...) is kept as a part with its box, classified by its name.
       const parts=(body.groups||[]).map(g=>({name:g.name,...(g.key?{key:g.key}:{}),...MECH.partRole(g.name,g.inner),box:g.box}));
-      project.model=M().meta({id:stored.id,name:result.name||stored.name,units:body.units,front:front||'+x',top:top||'+z',source:body.source,parts,bodyChassis:true});project.robot.appearance='custom';$('#sim-appearance').value='custom';model={id:stored.id,geometry:body.geometry};
+      const meta=M().meta({id:stored.id,name:result.name||stored.name,units:body.units,front:front||'+x',top:top||'+z',source:body.source,parts,bodyChassis:true});state.applied=run;project.model=meta;project.robot.appearance='custom';$('#sim-appearance').value='custom';model={id:stored.id,geometry:body.geometry};
       // A robot file's joints (URDF, SDFormat, MuJoCo, USD) come with it, confirmed.
       if(body.kinematics&&!chassisOnly())project.kinematics=window.DeckKinematics.sanitize({...body.kinematics,model:stored.id});
       project.robotPreset=null;const cad=setUpFromCad({merge:true});project.model.autoSize=!cad?.robot;project.model.entered=[];placeModel.tracedId=`${stored.id}:${project.mechanisms.intakes.length+project.mechanisms.shooters.length}`;
@@ -3785,7 +3799,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       // (a robot file's joints are already confirmed).
       if(project.controller==='ftc'&&cad?.found.length&&!body.kinematics){importStatus(chassisOnly()?'Finding chassis parts…':'Finding what powers each mechanism…',true);try{await configureFromCad();}catch(e){mechFail(`Torque could not read what powers each mechanism from your CAD: ${e.message}`);}if(moved())return dropped(file,'only partly');if(stale())return;}
       importStatus(`Imported ${body.parts} part${body.parts===1?'':'s'} in ${Math.round((Date.now()-began)/1000)} s${result.cached?' (from the last import of this file)':''}.${sized?` Size from the CAD: ${sized}.`:''}${cad?.found.length?` From the assembly names: ${cad.found.join('; ')}.`:body.kinematics||project.controller==='motionmodule'?'':chassisOnly()?' To size the robot from your CAD, name its chassis assembly Chassis.':' To set the robot up from your CAD, name its assemblies Chassis, Intake, Shooter (or Turret, Pollen shooter, Nectar shooter) and Indexer.'} Use the cube to check which side is the front and which is the top.${body.kinematics&&project.controller==='ftc'&&chassisOnly()?' Its joints were left out: Torque sets up the chassis only for now.':body.kinematics&&project.controller==='ftc'?` Its ${body.kinematics.joints.filter(j=>j.type!=='fixed').length} joints come from the ${body.format?body.format+' file':'file'} (Setup → Mechanisms → Moving parts).`:''}${body.missing?.length?` Not drawn: ${body.missing.slice(0,4).join('; ')}${body.missing.length>4?'…':''}.`:''}${body.notes?.length?` Not read from the file: ${body.notes.slice(0,2).join(' ')}${body.notes.length>2?` (and ${body.notes.length-2} more)`:''}`:''}`,false,true);
-    }catch(e){if(!stale())importStatus(`Could not import the robot: ${e.message}`);}finally{clearInterval(ticking);if(!stale())$('#sim-model-drop').classList.remove('busy');}
+    }catch(e){if(!stale())importStatus(`Could not import the robot: ${e.message}`);}finally{clearInterval(ticking);if(!--state.pending)runs.delete(id);if(!stale())$('#sim-model-drop').classList.remove('busy');}
   }
   // The robot is simulated as its CAD is posed, so nothing is read until the user confirms it is the starting configuration.
   const confirmStart=name=>new Promise(resolve=>{const d=$('#sim-start-confirm');$('#sim-start-confirm-file').textContent=name;d.returnValue='';
@@ -4162,15 +4176,14 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The class a path exports as: its own, else the robot's (a robot with one path keeps the name it always had).
   function exportClass(){return L().className||project.export.className;}
   function uniquePathName(base,except=null){const names=new Set(project.layouts.filter(l=>l.id!==except).map(l=>l.name));base=String(base).trim().slice(0,40)||'Route';let n=base;for(let i=2;names.has(n);i++)n=`${base.slice(0,36)} ${i}`;return n;}
-  function pathClassName(name,except=null){const words=String(name).replace(/[^A-Za-z0-9 ]/g,' ').split(/\s+/).filter(Boolean),base=(words.map(w=>w[0].toUpperCase()+w.slice(1)).join('')||'Route').replace(/^(\d)/,'Route$1').slice(0,50);
-    const used=new Set(project.layouts.filter(l=>l.id!==except).map(l=>l.className||project.export.className)),ok=c=>{try{exporter.validName(c,'');return true;}catch{return false;}};let c=ok(base)?base:base+'Route';for(let i=2;used.has(c)||!ok(c);i++)c=(ok(base)?base:base+'Route')+i;return c.slice(0,60);}
+  function pathClassName(name,except=null,owner=project){const words=String(name).replace(/[^A-Za-z0-9 ]/g,' ').split(/\s+/).filter(Boolean),base=(words.map(w=>w[0].toUpperCase()+w.slice(1)).join('')||'Route').replace(/^(\d)/,'Route$1').slice(0,50);
+    const used=new Set(owner.layouts.filter(l=>l.id!==except).map(l=>l.className||owner.export.className)),ok=c=>{try{exporter.validName(c,'');return true;}catch{return false;}};let c=ok(base)?base:base+'Route';for(let i=2;used.has(c)||!ok(c);i++)c=(ok(base)?base:base+'Route')+i;return c.slice(0,60);}
   const pathFacts=l=>{const pins=Array.isArray(l.pins)?l.pins.length:0;return `${GAMES[l.field]||'Field'}${l.field==='biobuzz'?` · ${l.alliance==='blue'?'blue':'red'}`:''} · ${pins?`${pins} pin${pins===1?'':'s'}${l.route?' · planned':''}`:'no route yet'}`;};
   function pathPanel(){const b=$('#sim-active-path');if(!b)return;b.querySelector('strong').textContent=L().name||'Path';b.querySelector('button').title=`${pathFacts(L())}${pathLocked()?' · the demo’s own route':''}\n\nClick to change route.`;if($('#sim-path-list')?.hidden===false)pathList();}
-  function pathList(){const list=$('#sim-path-list'),cur=L(),full=project.layouts.length>=MAX_PATHS;
-    list.replaceChildren(...project.layouts.map(l=>{const b=document.createElement('button'),n=document.createElement('strong'),facts=document.createElement('span');b.type='button';b.className='sim-setup-option';b.dataset.pathId=l.id;b.setAttribute('role','option');b.setAttribute('aria-selected',String(l.id===project.active));n.textContent=l.name||'Path';facts.className='hint sim-path-facts';facts.textContent=pathFacts(l)+(pathIsDemo(l.id)?' · the demo’s own route':'');b.append(n,facts);return b;}));
-    const row=document.createElement('div');row.className='sim-setup-list-actions';
-    for(const [act,text,off] of [['new','+ New route',full],['clone','Clone',full],['rename','Rename',pathIsDemo(cur.id)],['delete','Delete',project.layouts.length<2||pathIsDemo(cur.id)]]){const x=document.createElement('button');x.type='button';x.className='secondary';x.dataset.pathAct=act;x.textContent=text;x.disabled=!!off;row.append(x);}
-    list.append(row);}
+  function pathList(){
+    const items=project.layouts.map(l=>({id:l.id,name:l.name,facts:pathFacts(l),demo:pathIsDemo(l.id)}));
+    window.DeckRobotBar.routes($('#sim-path-list'),items,project.active,items.length>=MAX_PATHS);
+  }
   function showPathList(open){const list=$('#sim-path-list');if(!list)return;if(open)pathList();list.hidden=!open;$('#sim-active-path>button').setAttribute('aria-expanded',String(open));if(open)(list.querySelector('[aria-selected=true]')||list.querySelector('button'))?.focus();}
   async function switchPath(id){if(!project.layouts.some(l=>l.id===id))return;clearRun();save();await switchLayout(id);refreshAll();}
   // A new path starts on the same field and alliance, with no pins; a clone copies the path you are on, route and all.

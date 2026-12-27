@@ -166,7 +166,7 @@
     const corners=[0,1,2,3].map(i=>{
       const piece=cornerPiece(field,fit,tagMm,i),c=ids[i],o=c&&typeof c==='object'?c:{id:c};
       const id=o.id===null||o.id===undefined||o.id===''||!finite(Number(o.id))?null:Number(o.id),k=finite(turns[i])?((turns[i]%4)+4)%4:null;
-      return {id,index:i,x:piece.centre[0],y:piece.centre[1],z:piece.z,size,turn:k,yaw:90*(i+1)+90*(k||0),yawSet:o.yaw!==undefined,...o,id};
+      return {index:i,x:piece.centre[0],y:piece.centre[1],z:piece.z,size,turn:k,yaw:90*(i+1)+90*(k||0),yawSet:o.yaw!==undefined,...o,id};
     });
     const robot={id:0,size,height:12,dx:0,dy:0,yaw:0,...(over.robot||{})};
     return {field,fit,tagMm,corners,robot};

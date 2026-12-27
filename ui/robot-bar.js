@@ -19,5 +19,40 @@
     h('div',{key:'menu',id:'sim-setup-menu',className:'sim-setup-menu',role:'menu','aria-label':'Setup actions',hidden:true},
       [['open','Open'],['clone','Clone'],['rename','Rename'],['delete','Delete']].map(([act,name])=>
         h('button',{key:act,type:'button',role:'menuitem','data-setup-act':act,className:act==='delete'?'danger':undefined},name)))];
-  root.DeckRobotBar={mount:box=>show(box,h(RobotBar))};
+  // Render once before the workspace attaches handlers. Live status and focus stay on the same buttons.
+  const pages={
+    setup:[['connect','Connect'],['robot','Robot'],['mechanisms','Mechanisms'],['controller','Chassis'],['setup','Hubs'],['configure','Configure']],
+    calibrate:[['imucal','Robot'],['fieldcam','Field']],
+    simulation:[['field','Field'],['plan','Path planning'],['run','Run & review'],['video','Video editor']]
+  };
+  function steps(box,page){
+    const buttons=pages[page].map(([key,label],i)=>{
+      const props={type:'button',key};
+      if(page==='setup'){
+        props['data-flow']=key;
+        if(i<4)props.id='sim-setup-step-'+key;
+        props.hidden=key==='controller';
+      }else if(page==='calibrate'){
+        Object.assign(props,{role:'tab',id:'cal-tab-'+key,className:'flow-'+key+' flow-tool','data-flow':key,
+          'data-cal-top':key,'aria-controls':'cal-panel-'+key});
+      }else{
+        Object.assign(props,{role:'tab',id:'sim-tab-'+key,'data-tab':key,'aria-controls':'sim-panel-'+key});
+        if(key==='video')props.title='Edit the run into a video';
+      }
+      return h('button',props,h('span',{className:'flow-num','aria-hidden':'true'},i+1),label);
+    });
+    show(box,buttons);
+  }
+  function routes(box,items,active,full){
+    const locked=items.find(item=>item.id===active)?.demo;
+    const actions=[['new','+ New route',full],['clone','Clone',full],['rename','Rename',locked],['delete','Delete',items.length<2||locked]];
+    show(box,[
+      ...items.map(({id,name,facts,demo})=>h('button',{key:'route-'+id,type:'button',className:'sim-setup-option',
+        'data-path-id':id,role:'option','aria-selected':id===active},h('strong',null,name||'Path'),
+        h('span',{className:'hint sim-path-facts'},facts+(demo?' · the demo’s own route':'')))),
+      h('div',{key:'actions',className:'sim-setup-list-actions'},actions.map(([key,label,disabled])=>
+        h('button',{key,type:'button',className:'secondary','data-path-act':key,disabled},label)))
+    ]);
+  }
+  root.DeckRobotBar={mount:box=>show(box,h(RobotBar)),steps,routes};
 })(globalThis);

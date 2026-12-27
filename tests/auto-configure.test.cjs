@@ -149,15 +149,18 @@ test('Setup groups Debug with its tools, Calibrate has its own steps and Debug l
   // While Torque puts its Wi-Fi link on the robot, Torque Debug's banner says so rather than that it is starting.
   assert.match(src,/if\(want&&!live\)\{if\(hubLive\?\.linking\)text='Torque is putting its Wi-Fi link on this robot first\. Torque Debug starts when that is done, in about a minute\.';\n\s*else if\(failed&&!doing\)/);assert.match(src,/if\(saveOnly\)say=[^\n]*\n\s*else if\(browserCant\(\)\)say=browserCant\(\);/);
   // Calibrate separates automatic and manual procedures. Setup lists Debug with the optional tools.
-  const calBar=src.slice(src.indexOf('const calFlow='),src.indexOf('`;',src.indexOf('const calFlow='))),setupBar=src.slice(src.indexOf('const setupFlow='),src.indexOf('`;',src.indexOf('const setupFlow=')));
-  assert.deepEqual([...calBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['imucal','fieldcam'],'Robot and Field are Calibrate\u2019s tools');
-  assert.match(calBar,/data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">Robot</,'Robot is its own page');
-  assert.doesNotMatch(calBar,/data-flow="debug"|cal-kinds|flow-extra/,'no Debug in Calibrate, and no line under the bar');
+  const setupBar=src.slice(src.indexOf('const setupFlow='),src.indexOf('`;',src.indexOf('const setupFlow=')));
+  const context={DeckKit:{h:(tag,props,n,label)=>({...props,label}),show:(box,buttons)=>box.push(...buttons)}};
+  require('node:vm').runInNewContext(fs.readFileSync(require.resolve('../ui/robot-bar.js'),'utf8'),context);
+  const cal=[],setup=[],sim=[];
+  context.DeckRobotBar.steps(cal,'calibrate');context.DeckRobotBar.steps(setup,'setup');context.DeckRobotBar.steps(sim,'simulation');
+  assert.deepEqual(cal.map(b=>[b['data-flow'],b['aria-controls'],b.label]),[['imucal','cal-panel-imucal','Robot'],['fieldcam','cal-panel-fieldcam','Field']]);
+  assert.deepEqual(sim.map(b=>b['data-tab']),['field','plan','run','video']);
   assert.deepEqual([...setupBar.matchAll(/class="[^"]*flow-tool" data-flow="(\w+)"/g)].map(m=>m[1]),['debug','axon','swyft','servotest']);
   assert.match(setupBar,/id="setup-tools" role="group" aria-label="Robot tools">.*?data-flow="debug">Debug<\/button>/);
   assert.doesNotMatch(src,/data-cal-top="(axon|swyft|servotest)"|cal-panel-(axon|swyft|servotest)/,'nothing of them left in Calibrate');
   // Setup: Robot, Mechanisms (or a kit's Chassis), Hubs, Configure.
-  assert.deepEqual([...src.matchAll(/flowStep_\('(?:sim-setup-step-\w+)?','(\w+)',\d,'([^']+)'/g)].map(m=>[m[1],m[2]]),[['connect','Connect'],['robot','Robot'],['mechanisms','Mechanisms'],['controller','Chassis'],['setup','Hubs'],['configure','Configure']]);
+  assert.deepEqual(setup.map(b=>[b['data-flow'],b.label]),[['connect','Connect'],['robot','Robot'],['mechanisms','Mechanisms'],['controller','Chassis'],['setup','Hubs'],['configure','Configure']]);
   assert.doesNotMatch(src,/cal-panel-usb|cal-tab-usb/);
   const electronics=src.slice(src.indexOf('id="cal-panel-electronics"'),src.indexOf('id="cal-panel-mechanisms"')),debug=src.slice(src.indexOf('id="rs-step-debug"'),src.indexOf('</div>',src.indexOf('id="cal-usb"')));assert.doesNotMatch(src,/cal-panel-debug/);assert.doesNotMatch(electronics,/id="cal-usb"/);assert.match(debug,/id="cal-usb"/);assert.match(src,/DeckUsbDevices\.createLive/);
 });

@@ -994,7 +994,7 @@
       if(!running&&sim?.owner===pane)sim=null;
       if(!running&&shown&&choice().kind==='sim')ensureSim();
     }
-    function choice(){if(!H().robotConnected?.()&&H().simulationSelected&&!H().simulationSelected())return {refuse:'Connect the selected robot to start tuning.'};return linkChoice({camera:H().camera?.()||'',robotConnected:!!H().robotConnected?.(),mode:mode()});}
+    function choice(){if(!H().robotConnected?.()&&H().simulationSelected&&!H().simulationSelected())return {needsConnection:true,refuse:'Connect the selected robot to start tuning.'};return linkChoice({camera:H().camera?.()||'',robotConnected:!!H().robotConnected?.(),mode:mode()});}
 
     // A single retry keeps the evidence for the other rows.
     const FOR_PHASE=HISTORY().phaseChecks;
@@ -1381,7 +1381,9 @@
       };
       const sensors=devices?.length?`<section class="hardware-group" data-fca-devices><h3>Installed sensors</h3>${devices.map(d=>
         `<p data-fca-device="${esc(d.id)}">${esc(d.deviceTitle)} · ${esc(d.title)}${deviceStatus(d)?`<br><small>${esc(deviceStatus(d))}</small>`:''}</p>`).join('')}</section>`:'';
-      const notices=imuOnly&&!running?why.map(t=>`<div class="notice warn cal-wait" data-fca-problem><p>${esc(t)}</p></div>`).join(''):'';
+      // Calibrate already gives the two connection choices above this panel.
+      // Keep the refusal on the disabled buttons and show any other problems here.
+      const notices=imuOnly&&!running?why.filter(t=>!pick.needsConnection||t!==pick.refuse).map(t=>`<div class="notice warn cal-wait" data-fca-problem><p>${esc(t)}</p></div>`).join(''):'';
       const sensorIssue=localFault||(phaseNow&&result?.phaseStates?.odometry==='failed'?result.phaseIssues?.odometry:'');
       const review=imuOnly&&!running&&sensorIssue?`<p class="notice warn" data-localizer-problem>${esc(sensorIssue)}</p>`:'';
       box.innerHTML=`${imuOnly?'<h2 class="sr-only">Chassis tuning</h2>':'<h2>Automatic calibration</h2>'}${topSaid}${offlineReview?`<p class="notice" role="status" data-fca-rechecked>${esc(offlineReview)}</p>`:''}${notices}${review}${running||!mec||result?.ok&&!undone?'':intro}${body}${sensors}

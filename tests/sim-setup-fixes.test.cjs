@@ -241,6 +241,13 @@ test('a CAD dropped while another is read wins over the slower one',async()=>{
     api:{simFile:async(_,a)=>({id:a.name})},M:()=>({bodyFromImport:async r=>({geometry:r.name,parts:1}),toGlb:async g=>g,meta:v=>v}),MECH,builtins:new Set(),modelCache:new Map(),setUpFromCad:()=>null,sizeFromModel:()=>null,chassisOnly:()=>true,importStatus(){},C,cadOffered:()=>null,placeModel:Object.assign(async()=>{},{}),model:null};
   const {importModel}=run(['importModel'],S),slow=deferred(),first=importModel(()=>slow.promise),second=importModel(async()=>({name:'second.glb'}));await second;slow.resolve({name:'first.step'});await first;
   assert.equal(S.project.model.name,'second.glb');
+  const a=S.project,reading=deferred(),pending=importModel(()=>reading.promise);
+  S.project={...a,setupId:'b',setupName:'B'};
+  await importModel(async()=>({name:'b.glb'}));
+  assert.equal(S.project.model.name,'b.glb');
+  S.project=a;
+  await importModel(async()=>{throw Error('Bad file');});
+  reading.resolve({name:'a.step'});await pending;assert.equal(a.model.name,'a.step');
 });
 
 test('a CAD with one forward-rolling pod is not said to have none on the right parallel wheel',()=>{
@@ -435,4 +442,15 @@ test('an empty name for a mechanism is not called a rename, and a wheel’s tile
   let fn;const said=[],S={project:{kinematics:{joints:[{id:'lift',name:'Lift'}],actuators:[]}},window:{DeckKinematics:K},status:(_,t)=>said.push(t),menu:{dataset:{key:'kin:lift'},querySelector:()=>({value:'  '}),addEventListener:(_,f)=>{fn=f;}},hide(){},garageItems:()=>[{key:'chassis:frontLeft',title:'Front left'}]};
   const {tileDelete}=run(['tileRename','tileDelete',/^\s*menu\.addEventListener\('submit'/],S,['tileDelete']);fn({preventDefault(){}});assert.notEqual(said[0],'Renamed.');assert.match(said[0],/name/);
   assert.doesNotMatch(tileDelete('chassis:frontLeft').why,/mecanum/);
+});
+
+test('old setups keep their shared motor sign and generated class names avoid newly reserved SDK types',()=>{
+  const S={C,window:{DeckMechanisms:MECH,DeckTimed:any(),DeckKinematics:any(),DeckTune:any(),DeckRobotConfig:any()},newId:()=> 'id',exporter:X,cleanLayout:v=>({...v}),ROBOT:{},EXAMPLE:'',KIT_PLACES:2,finite:Number.isFinite};
+  const {sanitize}=run(['defaults','layout','sanitize','rollToRobot','pathClassName'],S);
+  const raw={version:2,robot:{devices:{par:{name:'front_left'}}},layouts:[{id:'a',className:'Servo',classAuto:true},{id:'b',className:'ServoRoute'},{id:'c',className:'Thread'}]};
+  const old=sanitize(raw);
+  assert.equal(C.odometryOf(old.robot).podCounts,'motor');
+  assert.equal(C.odometryOf(sanitize(old).robot).podCounts,'motor');
+  assert.equal(C.odometryOf(sanitize({...raw,podDirectionsSaved:true}).robot).podCounts,'encoder');
+  assert.deepEqual(old.layouts.map(l=>l.className),['ServoRoute2','ServoRoute','Thread']);
 });

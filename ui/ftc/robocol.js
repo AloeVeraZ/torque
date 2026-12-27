@@ -176,7 +176,13 @@ class DriverStation {
   // asked: the op mode an INIT or START named since the last STOP, until the robot reports it. STOP pressed twice is answered twice, and
   // the second answer can come after the robot took that INIT, so no STOP answer clears it: at worst one STOP more is sent than was needed.
   opModeCommand(action,name,extra){if(this.connected())this.update({pendingAction:action,asked:action==='stop'?'':extra});return this.asking=this.command(name,extra);}
-  initOpMode(name){return this.opModeCommand('init','CMD_INIT_OP_MODE',name);}
+  initOpMode(name){
+    // The STOP reply can arrive between two INIT notices for the same mode. It ends the
+    // earlier INIT, never the one pressed after STOP. A new explicit STOP replaces asking.
+    const afterStop=this.asking?.extra===STOP_OP_MODE&&!this.asking.failed;
+    const c=this.opModeCommand('init','CMD_INIT_OP_MODE',name);
+    if(afterStop)c.afterStop=true;
+    return c;}
   startOpMode(name){return this.opModeCommand('start','CMD_RUN_OP_MODE',name);}
   // A START or INIT the robot has not taken yet is not sent again after STOP, or a lost first copy would start the op mode after it.
   stopOpMode(){const stale=this.pending.filter(c=>!c.acknowledged&&(c.name==='CMD_RUN_OP_MODE'||c.name==='CMD_INIT_OP_MODE'&&c.extra!==STOP_OP_MODE));
@@ -232,7 +238,11 @@ class DriverStation {
         const previous=this.state;const stopped=extra===STOP_OP_MODE;
         const ended=stopped&&previous.activeOpMode!==STOP_OP_MODE&&previous.opModeState==='running'&&(previous.opModes.find(m=>m.name===previous.activeOpMode)||{name:previous.activeOpMode});
         // The robot never takes back the format an op mode set. The START that ran an op mode does not ask for it again once it has ended.
-        if(stopped){this.update({telemetry:{...previous.telemetry,format:'CLASSIC'}});if(this.asking?.extra===previous.activeOpMode&&(this.asking.name!=='CMD_RUN_OP_MODE'||previous.opModeState==='running'))this.asking=null;}
+        if(stopped){
+          this.update({telemetry:{...previous.telemetry,format:'CLASSIC'}});
+          if(this.asking?.afterStop)this.asking.afterStop=false;
+          else if(this.asking?.extra===previous.activeOpMode&&(this.asking.name!=='CMD_RUN_OP_MODE'||previous.opModeState==='running'))this.asking=null;
+        }
         if(!stopped&&extra!==previous.activeOpMode)this.update({telemetry:{...this.state.telemetry,lines:[],updated:Date.now()}});
         this.update({activeOpMode:extra,opModeState:stopped?'stopped':'init',pendingAction:null,asked:extra===previous.asked?'':previous.asked,uiStateAt:Date.now()});
         // Last, so the INIT of the TeleOp that follows an autonomous stays the action on its way.

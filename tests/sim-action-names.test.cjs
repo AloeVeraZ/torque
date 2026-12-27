@@ -36,6 +36,8 @@ test('different actions that would share a method get their own; every other nam
     const ids=X.actions(planned(...pair));assert.ok(ids.length>=2,pair.join());assert.equal(new Set(ids.map(a=>a.py)).size,ids.length,pair.join());for(const a of ids)assert.match(a.slot+a.py,/^[a-z]\w+$/);
     assert.deepEqual(slotsOf(...pair),slotsOf(...[...pair].reverse()),'the order of the pins changes no name');}
   assert.equal(X.pySlot('Await'),'await_action');assert.equal(X.pySlot('Async'),'async_action');
+  assert.deepEqual(slotsOf('Arm 2','Arm2'),{'Arm 2':'arm2',Arm2:'arm2'});
+  X.projectActions=()=>['Arm2'];try{assert.deepEqual(slotsOf('Arm 2'),{'Arm 2':'arm2'});}finally{X.projectActions=()=>[];}
   // Another route of the project shares RobotActions.java.
   X.projectActions=()=>['Arm to 30'];try{assert.deepEqual(slotsOf('Arm to -30'),{'Arm to -30':'armToMinus30'});}finally{X.projectActions=()=>[];}
 });

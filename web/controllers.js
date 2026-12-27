@@ -19,7 +19,7 @@ export function controllers({read,write,download,practice,robot=()=>false,previe
   // Another Torque tab may have saved profiles since this one read them: taken in before this tab writes, its own choice kept, or Default
   // where that profile is gone. After a failed write what is stored is the old choice, so it is not read again.
   function reread(){if(unkept)return;const chosen={...profiles.active};profiles.load();for(const n of [1,2])profiles.active[n]=profiles.profiles.has(chosen[n])?chosen[n]:keys.DEFAULT_NAME;}
-  let slot=read('keyboard',0), listening=false, last='', lastPoll=0, lastInput='', input=null, wasRobot=false, wasPreview=false;
+  let slot=read('keyboard',1), listening=false, last='', lastPoll=0, lastInput='', input=null, wasRobot=false, wasPreview=false;
   const keyboard=new KeyboardInput({used:()=>keys.usedOf(profiles.keys(slot||1))});
   const handlers=new Set(), inputFns=new Set(), captureFns=new Set();
   const typing=()=>document.activeElement?.matches('input,textarea,select,[contenteditable=true]');

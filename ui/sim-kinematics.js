@@ -203,7 +203,14 @@
       const command=typeof c.state==='string'?{state:text(c.state,24)}:finite(c.target)?{target:c.target}:finite(c.velocity)?{velocity:c.velocity}:finite(c.effort)?{effort:clamp(c.effort,-1,1)}:null;if(!command)continue;
       made[i]={actuator:s.actuator,command,...base,...(finite(s.seconds)?{seconds:clamp(s.seconds,0,600)}:{})};}
     const waited=i=>list.some((s,k)=>k>i&&start(s,k).after===i&&(made[k]||waited(k)));
-    if(made.some(Boolean))list.forEach((s,i)=>{const st=made[i]||(waited(i)?{wait:{},...start(s,i),timeout:num(s?.seconds,0,0,600)}:null);if(!st)return;at[i]=steps.length;steps.push({...st,after:st.after===null?null:at[st.after]});});
+    const remaining=made.filter(Boolean);
+    if(remaining.length)list.forEach((s,i)=>{
+      const base=start(s,i),timeout=num(s?.seconds,0,0,600);
+      // The only surviving move can no longer start alongside another part. Keep the pause
+      // whenever there is another move, or the omitted step had time of its own.
+      if(!made[i]&&s?.actuator&&!actuatorIds.has(s.actuator)&&remaining.length===1&&!steps.length&&!base.delay&&!timeout){at[i]=null;return;}
+      const st=made[i]||(waited(i)?{wait:{},...base,timeout}:null);if(!st)return;
+      at[i]=steps.length;steps.push({...st,after:st.after===null?null:at[st.after]});});
     return steps.length?{name:text(raw.name,40),steps,...(Number.isInteger(raw.repeat)&&raw.repeat>1?{repeat:Math.min(100,raw.repeat)}:{})}:null;};
   const EMPTY=()=>sanitize({});
   // A joint's named position takes another name, in its place in the list, and the steps that go to it follow.

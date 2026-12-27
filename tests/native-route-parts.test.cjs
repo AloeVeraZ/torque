@@ -46,6 +46,15 @@ test('only verified referenced joints enter the robot file',()=>{
   p.calibration.hub.readout=[];
   assert.deepEqual(F.onBotJava(args).armActions,[]);
 });
+test('removing the first part leaves the remaining move, unless there was timing to preserve',()=>{
+  for(const removed of [{actuator:'gone',command:{target:2}},{actuator:'gone',command:{target:2},seconds:1},{wait:{sensor:'gone',is:true}}]){
+    const p=fixture();
+    p.kinematics.actions=[{name:'Score',steps:[removed,{actuator:'liftMotor',command:{target:6},after:0}]}];
+    p.kinematics=K.sanitize(p.kinematics);
+    const out=F.onBotJava(options(p,['Score']));
+    assert.deepEqual(out.armActions,removed.seconds||removed.wait?[]:['liftMotor'],out.omittedActions);
+  }
+});
 test('an action whose middle part was removed never sends its other parts together',()=>{
   const p=fixture(),at=id=>p.kinematics.actuators.find(x=>x.id===id),step=(id,after)=>({actuator:id,command:{target:at(id)?.home??0},after});
   p.kinematics.actions=[{name:'Both',steps:[step('armServo',null),step('liftMotor',null)]},{name:'Turns',steps:[step('armServo',null),step('gone',null),step('liftMotor',1)]}];p.kinematics=K.sanitize(p.kinematics);
@@ -58,6 +67,11 @@ test('a move that needs more time than the 10 seconds a part gets is left out of
   assert.deepEqual(slow.armActions,['armServo']);assert.deepEqual(slow.pendingActions,['Lift to 12']);
   assert.match(slow.omittedActions,/^Lift to 12 — .*10 seconds/);assert.doesNotMatch(slow.source,/liftMotor/);
   assert.deepEqual(F.onBotJava(options(p,['Lift to 2'])).armActions,['liftMotor']);
+  const stepped=F.onBotJava(options(p,['Lift to 6','Lift to 12','Lift to 6']));
+  assert.deepEqual(stepped.armActions,['liftMotor'],stepped.omittedActions);
+  assert.deepEqual(stepped.pendingActions,[]);
+  const first=F.onBotJava(options(p,['Lift to 12','Lift to 6']));
+  assert.deepEqual(first.pendingActions,['Lift to 12']);
   // A preset with one slow part is left out whole.
   p.kinematics.actions=[{name:'Both',steps:[{actuator:'armServo',command:{state:'up'}},{actuator:'liftMotor',command:{target:12}}]}];
   assert.deepEqual(F.onBotJava(options(p,['Both'])).armActions,[]);

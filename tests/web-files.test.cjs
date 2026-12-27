@@ -357,6 +357,18 @@ function failsOnce(files,name) {
   handle.createWritable = async () => { handle.createWritable = open; throw Error('Full'); };
   files.set(name,handle);
 }
+test('an incomplete export to a second folder leaves automatic updates pointing at the first',async()=>{
+  const a=browser(),b=browser(),data=n=>({key:'route',format:'onbot',name:'Auto.java',text:'auto'+n,keep:true,beside:[{name:'Check.java',text:'check'+n}]});
+  await a.simFile('export-save',data(1));
+  a.window.showDirectoryPicker=b.window.showDirectoryPicker;
+  failsOnce(b.files,'Check.java');
+  await assert.rejects(a.simFile('export-save',data(2)),/Full/);
+  await a.simFile('export-update',data(3));
+  const read=async f=>(await f.getFile()).text();
+  assert.equal(await read(a.files.get('Auto.java')),'auto3');
+  assert.equal(await read(a.files.get('Check.java')),'check3');
+  assert.equal(await read(b.files.get('Auto.java')),'auto2');
+});
 test('an export whose second file failed is not asked about its own files the next time', async () => {
   const {window,simFile,files} = browser(), asked = [], read = async name => (await files.get(name).getFile()).text();
   window.confirm = text => { asked.push(text); return false; };

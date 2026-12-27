@@ -21,7 +21,7 @@ function browser(featurePolicy,robot,preview,storage){
   }).outputFiles[0].text;
   const navigator={getGamepads:()=>[pad]};
   const {controllers}=vm.runInNewContext(code+';api',{window,document,navigator,requestAnimationFrame:fn=>{tick=fn;}});
-  const api=controllers({read:(_,fallback)=>fallback,write(){},...storage,practice:()=>!robot&&!preview,robot,preview});
+  const api=controllers({read:(key,fallback)=>key==='keyboard'?0:fallback,write(){},...storage,practice:()=>!robot&&!preview,robot,preview});
   function poll(){tick(time+=40);}
   function key(code,type='keydown',extra={}){
     let prevented=false;
@@ -165,11 +165,18 @@ browserTest('at a switch of connection (web/unplug.js), what is held does nothin
 });
 
 // One browser storage for two Torque tabs, as web/runtime.js reads and writes it.
+browserTest('Controller 1 starts on the keyboard and keeps an explicit switch to gamepad',async()=>{
+  const store=storage(),open=()=>browser(undefined,undefined,undefined,store).api;
+  const api=open();
+  assert.equal((await api.controllerInfo()).keyboardSlot,1);
+  await api.controllerSource('controller',1);
+  assert.equal((await open().controllerInfo()).keyboardSlot,0);
+});
 const storage=(data={})=>({data,read:(k,fallback)=>k in data?JSON.parse(data[k]):fallback,write:(k,v)=>{data[k]=JSON.stringify(v);}});
 const saved=store=>Object.keys(JSON.parse(store.data.profiles).profiles).sort();
 
 browserTest('a choice made in one tab keeps the profiles and stick calibrations saved in another',async()=>{
-  const store=storage(),a=browser(undefined,undefined,undefined,store),b=browser(undefined,undefined,undefined,store);
+  const store=storage({keyboard:"0"}),a=browser(undefined,undefined,undefined,store),b=browser(undefined,undefined,undefined,store);
   await a.api.keybinds('save-as',{slot:1,name:'Driver Ana'});
   await b.api.controllerSource('keyboard',2);assert.equal(JSON.parse(store.data.keyboard),2);
   await b.api.keybinds('save-as',{slot:2,name:'Driver Sam'});

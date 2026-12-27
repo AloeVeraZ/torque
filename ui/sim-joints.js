@@ -625,7 +625,7 @@
       return {kind:b.kind,name:b.name,leaves:b.leaves,lo:[0,1,2].map(i=>Math.min(...pts.map(p=>p[i]))),hi:[0,1,2].map(i=>Math.max(...pts.map(p=>p[i])))};});}
     function podsFromCad(){const c=ctx();if(!c)return [];return D().odometryPods(c,{up:up(),inch:1/unit()}).map(p=>{const at=toRobot(p.center),ax=dirToRobot(p.axis);return {x:+at[0].toFixed(3),y:+at[1].toFixed(3),forward:Math.abs(ax[1])>Math.abs(ax[0]),name:p.name,leaves:p.leaves};});}
     function cadWheels(){const c=ctx();if(!c)return [];return D().driveWheels(c,{up:up(),inch:1/unit()}).wheels.map((g,i)=>({id:`cadwheel${i+1}`,name:g.name,origin:g.r.center,radius:g.r.radius,drive:{signal:'wheel'},parts:g.leaves.map(k=>`#${k}`)}));}
-    return {render,picker,discover,add,gearing,editStage,isMechanism,fitIntake,rollerColumn,fitColumn,found:()=>lastFound,toRobot,placed:()=>!!P(),wheelAt,podAt,partBoxAt,sensorsFromCad,cadWheels,warmWheels,podsFromCad,opened:()=>open,pose(id,value){values={...values,[id]:value};showPose();},
+    return {render,picker,discover,add,gearing,editStage,isMechanism,fitIntake,rollerColumn,fitColumn,found:()=>lastFound,toRobot,placed:()=>!!P(),wheelAt,podAt,partBoxAt,sensorsFromCad,cadWheels,warmWheels,podsFromCad,opened:()=>open,
       // For the range of motion test (sim-motion-test.js): a piece of it in the worker, and showing a pose on the model.
       motion:{ask:options=>ask('motion',options),canShow:()=>!!preview(),show(v){if(demo){cancelAnimationFrame(demo);demo=0;}values=v;showPose();},mark(a,b){const p=preview();if(!p)return;if(a===undefined)return highlight();p.highlight(new Set([a,b]),0xe5484d);}},
       // Shows a part at a value on the preview (a named position, from the Mechanisms list).
