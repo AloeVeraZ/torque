@@ -33,6 +33,16 @@ test('a standing robot does not move below 4% power and does at 5%',options,()=>
 test('little power still slows a moving robot gently, where none stops it',options,()=>{
   const go=power=>{const w=open(),r=drive(w,{forward:1},2),from=r.pos.x;drive(w,{forward:power},.2);return r.vel.x;};assert.ok(go(.03)>go(0)+.5,`${go(.03)} after 3%, ${go(0)} after none`);
 });
+test('floating a slow turn carries the robot farther than braking in either direction',options,()=>{
+  for(const drivetrain of ['mecanum','xdrive','swerve'])for(const degrees of [-200,-90,30,180]){
+    const stop=float=>{
+      const w=open({drivetrain});w.robots[0].angVel=degrees*Math.PI/180;
+      const r=drive(w,{float},3);assert.equal(r.angVel,0);return Math.sign(degrees)*r.heading;
+    };
+    const coast=stop(true),brake=stop(false);
+    assert.ok(coast>brake&&brake>0,`${drivetrain} at ${degrees} degrees/s: float ${coast}, brake ${brake}`);
+  }
+});
 test('a tank stops turning sooner than a mecanum robot, because its wheels scrub',options,()=>{
   const turned=drivetrain=>{const w=open({drivetrain}),r=drive(w,{turn:.5},2),v=r.angVel,from=r.heading;drive(w,{},2);const d=(r.heading-from+4*Math.PI)%(2*Math.PI);return d/(v*v);};assert.ok(turned('tank')<turned('mecanum')*.9,`${turned('tank')} and ${turned('mecanum')}`);
 });

@@ -7,6 +7,7 @@ import {biobuzz,decode} from './field.js';
 import {start,swing,weigh} from './hive.js';
 import {takeIn,settle,BLADE} from './pieces.js';
 import {shoot} from './shoot.js';
+export {leadShot} from './shoot.js';
 
 export {init,dispose,SIM_DT,driveParams,BLADE};
 // How far the robot reaches from its middle, intakes included.

@@ -54,3 +54,19 @@ test('a piece that leaves the field comes back in at the nearest wall, and parke
   const w=world(),b=put(w,'yellow',72,130,20),parked=put(w,'yellow',72,72);Object.assign(parked,{pos:{x:-500,y:-500},state:{kind:'flight'}});b.vel={x:0,y:120};b.vz=60;run(w,240);
   assert.equal(b.state.kind,'ground');assert.ok(b.pos.y<71&&b.pos.y>40,String(b.pos.y));assert.ok(parked.pos.x<-400&&Number.isFinite(parked.z));D.dispose(w);
 });
+test('the automatic turret leads while strafing at half power, but an explicit angle stays under driver control',options,async()=>{
+  const {SimEngine}=require('../src/sim-engine.cjs');
+  const e=new SimEngine({now:()=>0,emit(){}});
+  await e.load({field:'biobuzz',alliance:'red',robot:{drivetrain:'mecanum',length:17,width:17,heightIn:12,massLb:23.5,driveRpm:312,intakeIn:0},
+    start:{x:30,y:20,heading:90},mechanisms:{enabled:true,preload:{pollen:4}},sensors:{localization:'fused'}});
+  try{
+    const across={forward:0,strafe:-.5,turn:0};
+    e.mechCmd={aim:true,turretDeg:12};
+    for(let i=0;i<12;i++)e.tick({forward:0,strafe:0,turn:0});
+    assert.equal(e.mech.aim(0),12);
+    e.mechCmd={spin:true,aim:true,feed:true};
+    for(let i=0;i<240;i++)e.tick(across);
+    assert.equal(e.mechanismState().launched,4);
+    assert.equal(e.mechanismState().landed,4);
+  }finally{D.dispose(e.world);}
+});

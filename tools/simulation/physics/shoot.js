@@ -15,20 +15,38 @@ function climb(d,h,r,edges){
   for(let pitch=least;pitch<1.5;pitch+=.01)if(clears(pitch))return pitch;
   return least;
 }
-export function shoot(world,{fire,target}){
-  const r=world.robots[0],{spec}=r;if(!fire||!target||!r.hopper.length||world.time-(r.lastFireAt??-1)<GAP-1e-9)return;
+function solution(world,target){
+  const r=world.robots[0],{spec}=r;if(!target||!r.hopper.length)return;
   // The oldest piece that one of the shooters takes.
   const next=(spec.deckShooterPieces||[]).map((want,i)=>({i,at:r.hopper.findIndex(c=>fits(want,c))})).filter(s=>s.at>=0).sort((a,b)=>a.at-b.at)[0];if(!next)return;
   const color=r.hopper[next.at],ball=world.balls.filter(b=>b.state.kind==='held'&&b.color===color).sort((a,b)=>a.state.slot-b.state.slot)[0];if(!ball)return;
-  r.hopper.splice(next.at,1);r.lastFireAt=world.time;
   const c=Math.cos(r.heading),s=Math.sin(r.heading),[ox,oy]=spec.deckLaunch[next.i],dx=ox*c-oy*s,dy=ox*s+oy*c,x=r.pos.x+dx,y=r.pos.y+dy,z=spec.heightIn+ball.r+.1;
   const off=target.y-y,d=Math.max(1,Math.hypot(target.x-x,off)),h=AIM-z;
   // Seen from the side, along the throw: how far off and how high above the launch each edge is.
   const edges=Math.abs(off)>d/4?mouth(world,target)?.map(([ey,ez])=>[d*(ey-y)/off,ez-z]):null;
-  const pitch=climb(d,h,ball.r,edges),v=Math.sqrt(GRAVITY/2/(d*Math.tan(pitch)-h))*d/Math.cos(pitch),way=next.i?r.bbTurret2Heading:r.turretHeading;
-  // The speed is solved for this cell, the robot's own way toward or from it included; what it moves sideways is not aimed for and goes with the piece.
-  const wx=Math.cos(way),wy=Math.sin(way),along=v*Math.cos(pitch),side=(r.vel.y+r.angVel*dx)*wx-(r.vel.x-r.angVel*dy)*wy;
-  ball.pos={x,y};ball.z=z-ball.r;ball.vel={x:along*wx-side*wy,y:along*wy+side*wx};
+  const pitch=climb(d,h,ball.r,edges),v=Math.sqrt(GRAVITY/2/(d*Math.tan(pitch)-h))*d/Math.cos(pitch);
+  return {next,ball,x,y,z,along:v*Math.cos(pitch),up:v*Math.sin(pitch),vx:r.vel.x-r.angVel*dy,vy:r.vel.y+r.angVel*dx};
+}
+
+// Subtract the moving pivot's velocity from the required ground velocity. The model turns the
+// turret toward this bearing at its configured speed, respecting its stops, before firing.
+export function leadShot(world,target){
+  const shot=solution(world,target);if(!shot)return;
+  const {next,x,y,along,vx,vy}=shot,bearing=Math.atan2(target.y-y,target.x-x);
+  const ux=along*Math.cos(bearing)-vx,uy=along*Math.sin(bearing)-vy;
+  return {i:next.i,heading:Math.atan2(uy,ux),speed:Math.hypot(ux,uy)};
+}
+
+export function shoot(world,{fire,target,lead}){
+  const r=world.robots[0];if(!fire||world.time-(r.lastFireAt??-1)<GAP-1e-9)return;
+  const shot=solution(world,target);if(!shot)return;
+  const {next,ball,x,y,z,along,up,vx,vy}=shot;
+  r.hopper.splice(next.at,1);r.lastFireAt=world.time;
+  const way=next.i?r.bbTurret2Heading:r.turretHeading,wx=Math.cos(way),wy=Math.sin(way);
+  // Manual and fixed shooters compensate only along their barrel. Either way use the actual
+  // barrel direction, so a turret that cannot reach the requested bearing still misses.
+  const speed=lead?.i===next.i?lead.speed:along-vx*wx-vy*wy;
+  ball.pos={x,y};ball.z=z-ball.r;ball.vel={x:speed*wx+vx,y:speed*wy+vy};
   // In each small step of the solver gravity acts before the movement, so half a step of it is given back.
-  ball.vz=v*Math.sin(pitch)+GRAVITY*SIM_DT/STEPS/2;ball.state={kind:'flight'};
+  ball.vz=up+GRAVITY*SIM_DT/STEPS/2;ball.state={kind:'flight'};
 }

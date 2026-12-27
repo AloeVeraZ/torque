@@ -210,7 +210,7 @@ class SimEngine{
   // Explicit FLOAT commands coast unpowered axes instead of braking.
   physicsStep(world,cmd){
     const mech=world===this.world&&this.config.mechanisms.enabled?this.mechOut:null,aim=mech&&this.aimTarget();
-    this.dsim.step(world,{forward:cmd.forward,left:cmd.strafe,turn:cmd.turn,float:cmd.float===true,intake:!!mech?.intake,fire:!!mech?.fire,target:aim&&{x:aim.x-this.origin.x,y:aim.y-this.origin.y}});
+    this.dsim.step(world,{forward:cmd.forward,left:cmd.strafe,turn:cmd.turn,float:cmd.float===true,intake:!!mech?.intake,fire:!!mech?.fire,lead:mech?.lead,target:aim&&{x:aim.x-this.origin.x,y:aim.y-this.origin.y}});
   }
   truth(){const r=this.world.robots[0];return {x:r.pos.x+this.origin.x,y:r.pos.y+this.origin.y,heading:r.heading,vx:r.vel.x,vy:r.vel.y,omega:r.angVel,z:r.z||0};}
 
@@ -302,7 +302,20 @@ class SimEngine{
   mechanismTick(){
     if(!this.config.mechanisms.enabled)return;
     const r=this.world.robots[0],t=this.truth();
-    this.mechOut=this.mech.tick(this.dsim.SIM_DT,this.mechCmd,{pose:{x:t.x,y:t.y,heading:t.heading},target:this.aimTarget(),held:Array.isArray(r.hopper)?r.hopper.length:0});
+    const target=this.aimTarget(),shooters=this.config.mechanisms.shooters;
+    let cmd=this.mechCmd,lead;
+    if(target&&(cmd.aim||cmd.feed)&&!finite(cmd.turretDeg)&&r.hopper?.length&&shooters.some(s=>s.type==='turret')){
+      const shot=this.dsim.leadShot(this.world,{x:target.x-this.origin.x,y:target.y-this.origin.y});
+      if(shot){
+        const i=shooters[shot.i].sharesTurret?0:shot.i;
+        if(shooters[i].type==='turret'&&!finite(cmd.turretDegs?.[i])){
+          const turretDegs=[...(cmd.turretDegs||[])];turretDegs[i]=wrap(shot.heading-t.heading)*DEG;
+          cmd={...cmd,turretDegs};lead=shot;
+        }
+      }
+    }
+    this.mechOut=this.mech.tick(this.dsim.SIM_DT,cmd,{pose:t,target,held:Array.isArray(r.hopper)?r.hopper.length:0});
+    this.mechOut.lead=lead;
     const boxes=r.spec.deckIntakeBoxes;if(boxes)for(const e of Object.keys(boxes))boxes[e].off=this.mechOut.edgesOff.includes(e);
     // A ramp's servo: when it is sent down or up, the physics' ramp settles when the
     // model's ramp gets there. Only a settled ramp reaches into flowers; one that hits a wall folds back.
@@ -310,7 +323,6 @@ class SimEngine{
     if(ramp&&ramp.down!==this.rampDown){this.rampDown=ramp.down;Object.assign(r,{bbRampOut:ramp.down,bbRampAt:this.world.time+ramp.eta,bbRampBlocked:false});}
     // Each shooter points where the model says, relative to the chassis (a turret where it aimed, a fixed
     // shooter along its facing); launches follow it. The second shooter is the game's nectar launcher.
-    const shooters=this.config.mechanisms.shooters;
     if(shooters[0])r.turretHeading=r.heading+this.mech.aim(0)/DEG;if(shooters[1])r.bbTurret2Heading=r.heading+this.mech.aim(1)/DEG;
   }
   // A route action that names a moving part's action, or a part and one of its positions, starts it once each time the

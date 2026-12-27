@@ -47,7 +47,7 @@ const slow=(u,{l,q})=>{const v=Math.abs(u),c=v*(l-LAG*SIM_DT+q*v),b=l+(1-LAG)*SI
 // Speeding up: the motors' force falls as they near top speed, and is never more than the tiles hold.
 const gain=(u,l,accel)=>{const v=Math.abs(u);return Math.sign(u)*Math.max(v-accel*SIM_DT,v*l/(l+SIM_DT));};
 function axis(v,target,a,float){
-  if(!target&&float)v=slow(v,{l:0,q:1/(2*a.coast)});
+  if(!target&&float)v=slow(v,a.coast);
   else v=target-(target*v>=0&&Math.abs(target)>Math.abs(v)?gain(target-v,a.top/a.stall,a.accel):slow(target-v,a.brake));
   return !target&&Math.abs(v)<a.still?0:v;
 }
@@ -67,8 +67,13 @@ function steer(r,want,top){
 function axes(spec,p){
   const d=kind(spec),stall=stallAccel(spec),spin=p.turnAccel/p.accel,ways=[[FORWARD,COAST],[d.side,d.sideCoast]];
   const drag=d.scrub&&GRIP*wheels(spec)[0]*12/(spec.length**2+spec.width**2);
-  return [...ways.map(([brake,coast])=>({top:p.maxSpeed,stall,accel:Math.min(p.accel,1/(2*brake.q)),brake,coast,still:.05})),
-    {top:p.maxTurn,stall:stall*spin,accel:p.turnAccel,brake:drag?{l:0,q:1/(2*drag)}:TURN,coast:drag||COAST*spin,still:.005}];
+  // Floating turns have no measured curve. Keep the measured low-speed braking term and
+  // estimate the extra coasting distance from wheel drag so FLOAT cannot out-brake BRAKE.
+  // A tank scrubs its tires in both modes. Straight and sideways coast were measured separately.
+  const brake=drag?{l:0,q:1/(2*drag)}:TURN;
+  const coast=drag?brake:{l:TURN.l,q:Math.max(TURN.q,1/(2*COAST*spin))};
+  return [...ways.map(([brake,a])=>({top:p.maxSpeed,stall,accel:Math.min(p.accel,1/(2*brake.q)),brake,coast:{l:0,q:1/(2*a)},still:.05})),
+    {top:p.maxTurn,stall:stall*spin,accel:p.turnAccel,brake,coast,still:.005}];
 }
 // input: forward, left, turn (-1 to 1) and float. Returns the speed the drivetrain gives the robot this tick, field frame.
 // spec.driveScale: what is left of the forward and sideways speed on a robot whose own speeds were measured.

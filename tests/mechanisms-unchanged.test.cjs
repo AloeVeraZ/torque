@@ -2,6 +2,7 @@
 // Saved robots with an intake, a shooter and a turret load, simulate and export exactly as they did before Setup →
 // Mechanisms began to work values out from the CAD: what the simulator is given, a few seconds of it intaking and
 // shooting, the robot configuration, the hardware lists and the exported Pedro code (fixtures/saved-mechanisms.cjs).
+// The Torque physics baseline accounts for automatic turret lead and the path around the new field obstacles.
 // And a mechanism added with no question answered has a valid value for everything the simulator and exports read.
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const S=require('./fixtures/saved-mechanisms.cjs'),Mech=require('../ui/sim-mechanisms.js');
