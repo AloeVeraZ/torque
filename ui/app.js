@@ -597,7 +597,7 @@ async function loadThemes(){try{imported=(await api.themes('list')).filter(Theme
 const busyRun=()=>{if(!window.deckRun?.())return false;toast('Cancel the calibration before removing this.');return true;};
 function removeTheme(t){if(busyRun()||!confirm(`Remove ${t.name}? To use it again, import its folder again.`))return;void task(async()=>{await api.themes('remove',t.id);imported=imported.filter(x=>x.id!==t.id);
   for(const kind of KINDS)if(prefs.get(`torque-${kind}-theme`,'')===t.id)prefs.set(`torque-${kind}-theme`,kind==='app'?'torque':'same');clearStatus(t.for);applyLooks();focusIn(`themes-${t.for}`);toast(`Removed ${t.name}.`);});}
-function removeColour(c){if(busyRun()||!confirm(`Remove ${c.name}? Torque keeps no copy of it. Use Export first if you want one.`))return;if(editing?.id===c.id)closeEditor(false,false);colours=colours.filter(x=>x.id!==c.id);saveColours();
+function removeColour(c){if(busyRun()||!confirm(`Remove ${c.name}? Torque keeps no copy of it. Use Export first if you want one.`))return;if(editing?.id===c.id)closeEditor(false,false);colours=loadColours().filter(x=>x.id!==c.id);saveColours();
   if(prefs.get(`torque-${c.for}-colour`,'')===c.id)prefs.set(`torque-${c.for}-colour`,c.for==='app'?'torque':'same');clearStatus(c.for);applyLooks();focusIn(`colours-${c.for}`);toast(`Removed ${c.name}.`);}
 function exportColour(c){const status=$(`#colour-${c.for}-status`);status.textContent='';void task(async()=>{const where=await api.themes('export-colour',{name:c.name,text:Themes.colourText(c)});if(where)status.textContent=`Exported ${c.name} to ${where}.`;});}
 function removeFont(f){if(busyRun()||!confirm(`Remove ${f.name}? To use it again, add its file again.`))return;void task(async()=>{await api.fonts('remove',f.id);fonts=fonts.filter(x=>x.id!==f.id);if(prefs.get('torque-font','')===f.id)prefs.set('torque-font','inter');$('#font-status').textContent='';applyLooks();focusIn('fonts');toast(`Removed ${f.name}.`);});}
@@ -632,6 +632,8 @@ $('#colour-editor').onsubmit=e=>{e.preventDefault();const {kind,id}=editing,erro
   if(!$('#colour-name').value.trim()){error.textContent='Give the colour a name.';$('#colour-name').focus();return;}
   if(!HEX6.test($('#colour-accent-hex').value)){error.textContent='Write the main colour as a hex code, like #3a7bd5.';$('#colour-accent-hex').focus();return;}
   if(!same&&!HEX6.test($('#colour-tint-hex').value)){error.textContent='Write the background tint as a hex code, like #3a7bd5.';$('#colour-tint-hex').focus();return;}
+  // Another tab may have saved before its storage event reached this one.
+  colours=loadColours();
   if(!colours.some(x=>x.id===id)&&colourList(kind).length>=Themes.MAX_COLOURS){error.textContent=`This list is full at ${Themes.MAX_COLOURS} colours. Remove one of yours to add another.`;return;}
   // One another tab removed while it was edited here is added again.
   const c=Themes.colour({...editorSpec(),id:id||undefined}),before=colours;colours=colours.some(x=>x.id===id)?colours.map(x=>x.id===id?c:x):[...colours,c];
@@ -644,6 +646,7 @@ $('#colour-editor').onsubmit=e=>{e.preventDefault();const {kind,id}=editing,erro
 $('#colour-import').onclick=()=>{$('#colour-file-input').value='';$('#colour-file-input').click();};
 $('#colour-file-input').onchange=()=>void(async()=>{const file=$('#colour-file-input').files[0],kind=editing?.kind,error=$('#colour-editor-error');if(!file||!kind)return;error.textContent='';
   try{if(file.size>4000)throw Error('A colour file is a few lines; this one is larger than 4 KB.');const c=Themes.colourFile(await file.text(),kind);
+    colours=loadColours();
     const have=colours.find(x=>x.for===kind&&x.name===c.name&&x.accent===c.accent&&(x.tint||null)===(c.tint||null));if(have){error.textContent=`${have.name} is already in this list.`;return;}
     if(colourList(kind).length>=Themes.MAX_COLOURS)throw Error(`This list is full at ${Themes.MAX_COLOURS} colours. Remove one of yours to add another.`);
     const before=colours;colours=[...colours,c];if(!saveColours()){colours=before;throw Error('This browser has no room to keep the colour.');}

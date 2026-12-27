@@ -206,12 +206,6 @@
   .recent-robot strong, .recent-robot small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .recent-robot small { margin-left: auto; color: var(--muted); max-width: 36%; }
   .recent-robot > span { color: var(--accent-text); font-size: var(--text-sm); }
-  #drive-input { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
-  #drive-input p { margin: 4px 0 10px; overflow-wrap: anywhere; }
-  #drive-input .drive-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-  #drive-input .drive-keys span { min-width: 88px; color: var(--muted); }
-  #drive-input kbd { max-width: 100%; overflow-wrap: anywhere; }
-  @media (max-width: 670px), (max-height: 600px) { #drive-input { display: none; } }
   .connect-grid h2 { margin: 0; font-size: var(--display-sm); }
   .connect-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--h-lg); margin-bottom: 8px; }
   .connect-title input { max-width: 220px; }
@@ -348,6 +342,7 @@
   :is(.theme-card, .font-card):hover:not(:where([data-touch] *)):not(:disabled) { border-color: var(--line-strong); background: none; }
   :is(.theme-card, .font-card)[aria-checked=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .theme-card { padding: 6px 6px 8px; }
+  #sim-scenes { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(136px, 28%)), 1fr)); }
   .scene-art { display: block; width: 100%; height: auto; border-radius: var(--r-ctl, 8px); background: var(--bg); }
   .font-card { padding: 10px 12px 12px; }
   .theme-preview { --p-bg: var(--pd-bg); --p-surface: var(--pd-surface); --p-text: var(--pd-text); --p-accent: var(--pd-accent); position: relative; display: block; height: 64px; overflow: hidden; border-radius: var(--r-ctl); background: var(--p-image, none) center / cover, var(--p-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--p-text) 12%, transparent); }

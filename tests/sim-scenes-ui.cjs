@@ -32,6 +32,9 @@ const IDS=['plain','christmas','beach','forest','cabin','space'];
 
     await page.goto(url);await page.locator('#web-browser-store').click();
     await settings();assert.deepEqual(await page.locator('#sim-scenes [role=radio]').evaluateAll(l=>l.map(b=>b.dataset.scene)),IDS);
+    assert.deepEqual(await page.locator('#sim-scenes img').evaluateAll(images=>Promise.all(images.map(async image=>{
+      await image.decode();return [image.getAttribute('src'),image.naturalWidth,image.naturalHeight];
+    }))),IDS.map(id=>['assets/scenes/'+id+'.webp',480,270]));
     assert.equal(await page.locator('#sim-scenes [aria-checked=true]').getAttribute('data-scene'),'plain','plain until one is picked');
     await page.locator('#sim-scenes').screenshot({path:path.join(results,'settings.png')});
     await simulate();const plain=await shot('plain'),zoom=await limits(),report=[];

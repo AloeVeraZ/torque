@@ -44,7 +44,7 @@
   #web-welcome {width:min(35rem,90%);margin-block:clamp(2rem,18vh,11rem) 2rem}
   #web-welcome #web-title {text-wrap:balance;font-family:var(--font-display);overflow-wrap:anywhere}
   #web-welcome #web-note:not(:empty) {color:var(--text);overflow-wrap:anywhere}
-  #web-folder-actions,#web-maintenance .button-row,#web-network .button-row,
+  #web-folder-actions,#web-network .button-row,
   #web-library-tools,.web-utility .button-row,#web-save-error .button-row {flex-wrap:wrap;gap:.6rem}
   #web-folder-actions {margin-top:1.35rem}
   #web-folder-actions button {max-width:100%;overflow-wrap:anywhere}
@@ -60,7 +60,7 @@
   #web-storage-label {max-width:45%;overflow-wrap:anywhere;white-space:normal;text-align:right}
   #web-save-error {display:grid;gap:.7rem;position:fixed;z-index:30;inset:auto 1rem 1rem auto;max-width:min(28rem,90vw);padding:1rem;background:var(--surface);overflow-wrap:anywhere}
   #web-save-error p {margin:0}
-  #web-maintenance .button-row,#web-library-tools {margin-block:.8rem}
+  #web-library-tools {margin-block:.8rem}
   #package-summary {white-space:pre-line}
   #package-reference,#archive-list,#web-network select,#web-robot-ssid {width:100%;min-width:0;margin-block:.6rem}
   #web-network {padding:.6rem}

@@ -18,7 +18,7 @@ window.DeckSim3D={create(host,options){
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(40,1,1,3000);camera.layers.enable(1);// 1: what lies outside the field's walls
   camera.up.set(0,0,1);camera.position.set(72,-95,150);
   const top=new THREE.OrthographicCamera(-1,1,1,-1,1,3000);top.up.set(0,1,0);if(video){top.layers.enable(1);camera.fov=50;camera.aspect=W/H;camera.updateProjectionMatrix();}
-  const controls=video?null:new L.OrbitControls(camera,renderer.domElement);if(controls){controls.target.set(72,72,0);controls.minPolarAngle=.001;controls.maxPolarAngle=Math.PI-.001;controls.enablePan=false;controls.update();}
+  const controls=video?null:new L.OrbitControls(camera,renderer.domElement);if(controls){controls.target.set(72,72,0);controls.minPolarAngle=.001;controls.maxPolarAngle=Math.PI/2;controls.enablePan=false;controls.update();}
   // The whole field in view from a direction, whatever the box's shape: the camera backs off along it until every corner of
   // the field (walls included) projects inside the picture. A fixed distance cropped the near corners on narrower boxes
   // (a 16:10 Mac window, a docked side panel). framed: the camera is still where it was put, so a resize refits it.
@@ -30,7 +30,7 @@ window.DeckSim3D={create(host,options){
     camera.position.copy(d).multiplyScalar(Math.max(lo,hi)).add(t);controls.update();framed=true;return true;}
   const HOME=[0,-1.1,1.05];
   controls?.addEventListener('start',()=>{framed=false;});
-  const navigator=video?null:window.DeckRobotModel.viewCube(host.querySelector('.sim-field-cube'),direction=>{const d=[...direction];if(!d[0]&&!d[1])d[0]=-.0001;const distance=Math.min(controls.maxDistance,Math.max(controls.minDistance,camera.position.distanceTo(controls.target)));if(!fitCamera(d)){camera.position.copy(new THREE.Vector3(...d).normalize().multiplyScalar(distance)).add(controls.target);controls.update();}schedule();},{controls,orbit:(dx,dy)=>{window.DeckRobotModel.orbitCamera(camera,controls,dx,dy);schedule();}});
+  const navigator=video?null:window.DeckRobotModel.viewCube(host.querySelector('.sim-field-cube'),direction=>{if(direction[2]<0)return;const d=[...direction];if(!d[0]&&!d[1])d[0]=-.0001;const distance=Math.min(controls.maxDistance,Math.max(controls.minDistance,camera.position.distanceTo(controls.target)));if(!fitCamera(d)){camera.position.copy(new THREE.Vector3(...d).normalize().multiplyScalar(distance)).add(controls.target);controls.update();}schedule();},{controls,canView:d=>d[2]>=0,orbit:(dx,dy)=>{window.DeckRobotModel.orbitCamera(camera,controls,dx,dy);schedule();}});
   scene.add(new THREE.HemisphereLight(0xffffff,0x8b96a5,2.8),new THREE.AmbientLight(0xffffff,.5));const sun=new THREE.DirectionalLight(0xffffff,1.8);sun.position.set(130,-40,220);scene.add(sun);
   sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-180;sun.shadow.camera.right=180;sun.shadow.camera.top=180;sun.shadow.camera.bottom=-180;sun.shadow.bias=-.0005;sun.shadow.radius=2.5;
   const fieldGroup=new THREE.Group(),overlay=new THREE.Group(),trailGroup=new THREE.Group(),robotGroup=new THREE.Group(),estimateLine=new THREE.LineLoop(new THREE.BufferGeometry(),new THREE.LineDashedMaterial({dashSize:1.5,gapSize:1}));estimateLine.visible=false;estimateLine.frustumCulled=false;scene.add(fieldGroup,overlay,trailGroup,robotGroup,estimateLine);
@@ -310,11 +310,18 @@ window.DeckSim3D={create(host,options){
   // them as it goes (mainLive). (sim-cameras.js has the follow camera's own description: it is camera 1 of the Video
   // workspace.) A replay hands in each picture's pose, worked out over the whole run.
   let camFor=null,camField=null,camRig=null;
+  // A replay can carry an old camera track. Keep its near plane clear of the mat even
+  // if that track dips below it, without changing the shared position in the recording.
+  function setPose(pose){
+    camera.fov=pose.fov||50;camera.updateProjectionMatrix();
+    camera.position.set(pose.p[0],pose.p[1],Math.max(camera.near+.1,pose.p[2]));
+    camera.lookAt(...pose.l);
+  }
   function chase(dt,pose){
     const K=window.DeckCameras;
     if(!pose){if(camFor?.info!==info||camFor?.aim!==state?.aim||camFor?.body!==body){camFor={info,aim:state?.aim,body};camField=K.field(info);camRig=K.rig({footprint:info?.footprint,robot:info?.robot,mechanisms:info?.mechanisms,aim:state?.aim,turrets:body?.userData?.kin?.turrets});}
       pose=K.mainLive(follow,{frame,start:state?.start,aim:state?.aim,footprint:info?.footprint,bounds:info?.bounds,field:camField,rig:camRig},dt);}
-    if(!pose)return;camera.fov=pose.fov||50;camera.updateProjectionMatrix();camera.position.set(...pose.p);camera.lookAt(...pose.l);
+    if(pose)setPose(pose);
   }
   // Draws the next picture of a run video `dt` seconds after the last, from above ('top') or following the robot
   // ('chase', with `pose` when the camera was worked out ahead). The follow camera has the whole field from above in
@@ -336,7 +343,7 @@ window.DeckSim3D={create(host,options){
     const plain=state?.guides===false;trailGroup.visible=!plain;overlay.visible=!plain;if(plain){beamGroup.visible=false;estimateLine.visible=false;markersHost.visible=false;elementMarkers.visible=false;}
     for(const s of shots){const [x,y,w,h]=s.rect,yb=H-y-h;renderer.setViewport(x,yb,w,h);renderer.setScissor(x,yb,w,h);
       if(s.top){fitTop(w/h,1.06);beamsFrom(null);renderTop();continue;}
-      camera.fov=s.pose.fov;camera.aspect=w/h;camera.updateProjectionMatrix();camera.position.set(...s.pose.p);camera.lookAt(...s.pose.l);beamsFrom(s.pose.p);renderer.render(scene,camera);
+      camera.aspect=w/h;setPose(s.pose);beamsFrom(camera.position.toArray());renderer.render(scene,camera);
       if(s.inset){const size=Math.round(h*.3),pad=Math.round(h*.03),ix=x+w-size-pad,iy=yb+pad;fitTop(1,1.04);beamsFrom(null);renderer.setViewport(ix,iy,size,size);renderer.setScissor(ix,iy,size,size);renderTop();s.insetRect={x:ix,y:y+h-pad-size,size};}}
     renderer.setScissorTest(false);renderer.setViewport(0,0,W,H);return renderer.domElement;
   }

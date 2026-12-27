@@ -1,38 +1,78 @@
-/* Everything you can press looks pressable: a filled shape, an edge and a soft shadow. Its colour (--tone) says what it
-   does: green does it, blue is simulated, purple is a place to go, orange is how you view it, red removes or stops, and
-   grey is the rest. What is picked is filled solid with its colour. Spacing: 8 between buttons, 16 between rows, 24 between sections.
-   Simulate keeps its own look (body.sim-workspace), at the user's request; only the robot bar is shared with it. */
+/* A control keeps the same neutral surface on every page. The outline reports
+   readiness independently of selection. A blue edge denotes simulation. */
 @layer system {
   :root {
-    --btn-bg: light-dark(#fff, color-mix(in srgb, var(--control) 88%, var(--text)));
-    --btn-hover: light-dark(var(--surface), color-mix(in srgb, var(--control) 78%, var(--text)));
-    --btn-line: light-dark(var(--field), color-mix(in srgb, var(--line-strong) 72%, var(--text)));
-    --btn-shadow: 0 1px 2px light-dark(#0000001f, #0000004d), 0 3px 8px light-dark(#0000001a, #00000033);
+    --btn-bg: light-dark(#f6f7f8, #303337);
+    --btn-hover: light-dark(#e7e9ec, #404449);
+    --btn-line: light-dark(#a8adb3, #676e76);
+    --btn-ink: light-dark(#202428, #f2f4f6);
+    --btn-picked: light-dark(#dce0e5, #484f56);
+    --btn-shadow: 0 1px 2px light-dark(#0002, #0005);
+    --btn-sim: light-dark(#1d62d6, #6aa6ff);
   }
 
-  body:not(.sim-workspace) :is(.secondary, .text-button, .segmented > button, .flow-group > button, .cal-tabs > button, .sim-setup-steps > button, .controller-tabs > button, .update-channels > button, .sim-reliable > button, details > summary),
-  .sim-setup-bar .sim-setup-actions > button {
-    border: 1px solid var(--tone, var(--btn-line)); border-radius: var(--r-ctl); background: color-mix(in srgb, var(--tone, var(--btn-bg)) 16%, var(--btn-bg)); box-shadow: var(--btn-shadow); font-weight: 600; text-decoration: none; }
-  body:not(.sim-workspace) .primary { box-shadow: var(--btn-shadow); font-weight: 600; }
-  body:not(.sim-workspace) :is(.segmented, .flow-group, .cal-tabs, .sim-setup-steps) > button { color: var(--text); }
-
-  @media (hover: hover) {
-    body:not(.sim-workspace) :is(.secondary, .text-button, .segmented > button, .flow-group > button, .cal-tabs > button, .sim-setup-steps > button, .controller-tabs > button, .update-channels > button, .sim-reliable > button, details > summary):hover:not(:disabled, [data-here], [aria-pressed=true], [aria-selected=true], [aria-checked=true]),
-    .sim-setup-bar .sim-setup-actions > button:hover:not(:disabled) { background: color-mix(in srgb, var(--tone, var(--btn-hover)) 30%, var(--btn-hover)); }
+  /* Include the entire hit target, even for small view and zoom controls. */
+  body.driver-station :is(.primary:not(.danger,[aria-busy=true],[aria-pressed=true]), .secondary, .text-button, .segmented > button, .flow-group > button,
+    .sim-tabs > button, .sim-view-controls > button, .sim-settings-tabs > button, .sim-planning-steps > button,
+    .studio-side-tabs > button, .cal-tabs > button, .sim-setup-steps > button, .controller-tabs > button,
+    .update-channels > button, .sim-reliable > button, .sim-setup-actions > button, details > summary,
+    #cal-robot-nav button, #cal-line-nav button, #setup-tools-toggle, #sim-hitboxes, #sim-active-path > button,
+    #sim-setup, #simulation-view .sim-toolbar button, #simulation-view .sim-seg > button,
+    #simulation-view .sim-tabs > button, #simulation-view .sim-report-next .secondary) {
+    border: 1px solid var(--edge, var(--btn-line));
+    border-radius: var(--r-ctl);
+    background: var(--face, var(--btn-bg));
+    color: var(--btn-ink);
+    box-shadow: var(--btn-shadow);
+    font-weight: 600;
+    text-decoration: none;
+    &:is([aria-pressed=true],[aria-selected=true],[aria-checked=true],[data-here],[aria-expanded=true]) {
+      --face: var(--btn-picked);
+      box-shadow: inset 0 0 0 1px var(--edge, var(--muted));
+    }
+    @media (hover: hover) {
+      &:hover:not(:disabled,[aria-disabled=true]) {
+        background: color-mix(in srgb, var(--face, var(--btn-bg)) 30%, var(--btn-hover));
+        border-color: var(--edge, var(--muted));
+        color: var(--btn-ink);
+      }
+    }
+    &:is(:disabled,:active) { box-shadow: none; }
   }
-  /* Picked, or where you are. */
-  body:not(.sim-workspace) :is(.secondary, .text-button, .segmented > button, .cal-tabs > button, .sim-setup-steps > button, .controller-tabs > button, .update-channels > button):is([aria-pressed=true], [aria-selected=true], [aria-checked=true]),
-  body:not(.sim-workspace) .flow-group > button[data-here] { border-color: var(--tone, var(--accent)); background: var(--tone, var(--accent)); box-shadow: var(--btn-shadow); color: var(--on-tone); }
-  body:not(.sim-workspace) .flow-group > button[data-here] .flow-num { color: inherit; }
-  /* What each one does. */
-  :root { --tone-sim: light-dark(#1d62d6, #6aa6ff); --tone-place: light-dark(#6a3fd0, #b18cff); --tone-view: light-dark(#b55300, #ffab5c); --on-tone: light-dark(#fff, #0c0f0d); }
-  .sim-setup-bar #sim-setup-new { --tone: var(--accent); }
-  body:not(.sim-workspace) :is([aria-label^="Run in simulation"], #cal-gate-sim) { --tone: var(--tone-sim); }
-  body:not(.sim-workspace) :is(.flow-group > button, #cal-robot-nav button, .segmented[role=tablist] > button, .cal-tabs > button, .export-subtabs > button, .controller-tabs > button) { --tone: var(--tone-place); }
-  body:not(.sim-workspace) :is(.hardware-run-view, .axon-view) > button { --tone: var(--tone-view); }
-  body:not(.sim-workspace) :is(.secondary, .text-button):is(.danger, .removes) { --tone: var(--bad); }
-  /* Pressed in, and not available: flat. */
-  body:not(.sim-workspace) :is(.primary, .secondary, .text-button, .segmented > button, .flow-group > button):is(:active, :disabled) { box-shadow: none; }
+  body.driver-station :is([aria-label^="Run in simulation"], #cal-gate-sim) {
+    --edge: var(--btn-sim);
+    --face: color-mix(in srgb, var(--btn-sim) 10%, var(--btn-bg));
+  }
+  .setup-flow button[data-state=done] { --edge: var(--ok); }
+  .setup-flow button[data-state=attention] { --edge: var(--warn-fill); }
+  .setup-flow button[data-state=incomplete], :is(.secondary,.text-button):is(.danger,.removes) { --edge: var(--bad); }
+  body.driver-station #setup-steps > button:is([data-state=done],[data-state=incomplete],[data-state=attention]) {
+    border-width: 2px;
+    padding-inline: 15px;
+    &[data-here] { box-shadow: inset 0 0 0 1px var(--edge); }
+  }
+  #setup-steps button:is([data-state=attention],[data-state=incomplete])::after {
+    content: "!"; color: var(--warn); font-weight: 700;
+  }
+  #setup-steps button[data-state=incomplete]::after { content: "×"; color: var(--bad); }
+  body.driver-station .flow-group > button .flow-num { color: inherit; }
+  body.driver-station .primary { box-shadow: var(--btn-shadow); font-weight: 600; }
+  body.driver-station .primary:is(:disabled,:active) { box-shadow: none; }
+  #simulation-view .sim-tabs > button .flow-num { color:inherit; }
+  #simulation-view .sim-tabs { display:flex; flex-wrap:wrap; gap:6px; padding:2px 0 4px; border:0; }
+  #simulation-view .sim-tabs > button { margin:0; padding:4px 12px; }
+  #simulation-view .segmented, #simulation-view .sim-view-controls { gap:4px; background:none; padding:0; }
+  #simulation-view .sim-toolbar button { min-height:32px; padding-inline:9px; }
+  #simulation-view .sim-toolbar { height:auto; min-height:40px; flex-wrap:wrap; row-gap:4px; }
+  #simulation-view .sim-view-controls { flex-wrap:wrap; }
+  #simulation-view .sim-run-row > #sim-next-step { grid-column:1 / -1; width:100%; }
+  #simulation-view .sim-report-next button:only-child,
+  .sim-setup-nav > .primary:only-child, .sim-setup-nav > [hidden] + .primary { flex:1 1 100%; }
+  @media (max-width:670px) {
+    #simulation-view .sim-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+    #simulation-view .sim-tabs > button { padding:4px 7px; width:100%; }
+    #simulation-view .sim-toolbar button { padding-inline:6px; }
+  }
 
   /* Sizes: one height for buttons in a row; a smaller one for what belongs to a line of text. */
   body:not(.sim-workspace) .text-button { min-height: var(--h-md); padding: 0 12px; text-align: center; }

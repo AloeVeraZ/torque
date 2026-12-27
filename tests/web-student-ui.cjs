@@ -78,10 +78,10 @@ fs.mkdirSync(results,{recursive:true});
     // Restore the ZIP in a completely fresh profile so old browser storage cannot mask missing files.
     const folder=path.join(workspace,'Practice');fs.mkdirSync(folder);
     fs.writeFileSync(path.join(folder,'Red.json'),red.buffer);fs.writeFileSync(path.join(folder,'Blue.json'),saved.buffer);
-    await click('#drive-tab');await click('#web-maintenance summary');await click('#web-backup');
+    await click('#drive-tab');await click('#more');await click('#web-backup');
     await choose('#archive-folder',folder);const zip=await download('#archive-save');
     await page.context().close();await student();await click('#drive-tab');
-    await click('#web-maintenance summary');await click('#web-backup');await choose('#archive-open',zip);
+    await click('#more');await click('#web-backup');await choose('#archive-open',zip);
     await until('#archive-status','ZIP checksums passed');await page.selectOption('#archive-list','Practice/Red.json');
     const recovered=await download('#archive-download');assert.deepEqual(recovered.buffer,red.buffer);await shot('restored');
     await click('#web-backup-dialog form button');await click('#robot-setup-tab');

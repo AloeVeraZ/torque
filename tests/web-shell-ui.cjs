@@ -156,7 +156,9 @@ fs.mkdirSync(results,{recursive:true});
     await click('#bug-send');await until('#bug-status','open in a new tab');await click('#bug-cancel');
     await click('#more');
     await visible('#menu');
-    assert.ok(await p.getByRole('menuitem',{name:/updates/i}).isHidden());
+    assert.equal(await p.locator('#menu-updates').count(),0);
+    assert.ok(await p.locator('#web-packages').isVisible());
+    assert.ok(await p.locator('#web-backup').isVisible());
     await visible('#menu-restart');
     await p.keyboard.press('Escape');
     for(const n of [1,2]){
@@ -164,6 +166,10 @@ fs.mkdirSync(results,{recursive:true});
       await shot('controller-'+n);
       assert.ok(await p.evaluate(()=>document.querySelector('.controller-test-grid').getBoundingClientRect().bottom<=
         document.querySelector('.controller-foot').getBoundingClientRect().top),'Controller diagram overlaps help');
+      if(n===1){
+        assert.equal(await p.getAttribute('#input-source [data-source=keyboard]','aria-pressed'),'true');
+        await click('#input-source [data-source=controller]');
+      }
       await click('#controller-calibration-tab');await visible('#controller-calibration-view');
       await click('#controller-input-tab');await click('#input-source [data-source=keyboard]');
       await click('#keybind-edit');await visible('#keybind-editor');

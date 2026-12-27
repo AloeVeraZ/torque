@@ -73,23 +73,8 @@ window.DeckControllerMonitor={create({api,hardware,robot,syncOverlay,toast}){
     $('#controller-mode-title').textContent=deck&&!h.launchedThroughSteam?'Steam Deck · Desktop shortcut':'Gamepad input · built-in or external';
     $('#controller-mode-copy').textContent=deck&&!h.launchedThroughSteam?'Keep Steam running. Hold ☰ Menu until Gamepad Mode appears, then press A. The left stick should move Left X / Y here; the right stick should move Right X / Y. For Gaming Mode, add this app to Steam and choose the Gamepad template. Use the touchscreen for the pointer, or configure a mouse trackpad while keeping both sticks as joysticks.':'Pair external controllers in your operating system, or connect a USB data cable. If sticks move the mouse or scroll, switch your handheld utility or this app’s Steam Input layout to Gamepad. Move both sticks here to verify gamepad input before returning to Drive.';
   }
-  let lastDrive='';
-  function driveInput(){
-    const box=$('#drive-input');if(!box)return;
-    const pad=info.slots?.[0],name=pad?identify(pad).name:'Choose a keyboard or gamepad';
-    const rows=keyboardSlot()===1?['ls','rs'].map(stick=>['up','left','down','right'].map(dir=>keyName(keysOf(1)[stick+'-'+dir])||'Unbound')):[];
-    const signature=JSON.stringify([name,rows]);if(signature===lastDrive)return;
-    const {h,show:draw}=window.DeckKit;
-    draw(box,h('section',{'aria-label':'Driving input'},
-      h('div',{className:'connect-title'},h('h2',null,'Controller 1'),
-        h('button',{type:'button',className:'secondary',onClick:()=>show(1)},'Test input')),
-      h('p',{className:'hint'},name),
-      rows.map((keys,i)=>h('div',{className:'drive-keys',key:i},h('span',null,i?'Right stick':'Left stick'),
-        keys.map((key,j)=>h('kbd',{key:j,title:['Up','Left','Down','Right'][j]},key))))));
-    lastDrive=signature;
-  }
   function render(next){
-    info=next;driveInput();
+    info=next;
     for(let i=0;i<2;i++){
       const pad=info.slots?.[i],identity=identify(pad),row=$('#controller-'+(i+1)),standby=i===1&&info.count===1;
       // Row 1 with an unmapped device and nothing assigned says so; its words are worked out once and written once.

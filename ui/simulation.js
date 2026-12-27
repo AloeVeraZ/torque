@@ -960,16 +960,16 @@ public class MyAuto implements DeckAutonomous {
   var SETUP_ORDER=['connect','robot','mechanisms','controller'],SETUP_NAMES={field:'Field',connect:'Connect',robot:'Robot',controller:'Chassis',mechanisms:'Mechanisms'};
   var SETUP_REQUIRED=new Set(['sim-field-width','sim-field-height','sim-length','sim-width','sim-height','sim-mass','sim-rpm','sim-wheel','sim-maxspeed']);
   const unusable=i=>{if(i.validity.badInput)return true;if(i.value==='')return SETUP_REQUIRED.has(i.id);const v=i.valueAsNumber,min=parseFloat(i.min),max=parseFloat(i.max);return !finite(v)||finite(min)&&v<min||finite(max)&&v>max;};
-  // A red value holds the Setup steps after it. A robot still waiting for CAD or confirmed measurements holds only Simulate: Setup's steps advise,
-  // they do not block (the Robot step is marked with what to do), so a new robot can be set up in any order.
+  // Keep navigation available while invalid dimensions hold planning and simulation.
   let setupRed=null;function setupGate(){let held=null,red=null;if(!SETUP_ORDER)return null;
     for(const step of SETUP_ORDER){const page=document.querySelector(`[data-setup-page=${step}]`),tabButton=$(`#sim-setup-step-${step}`);if(!page||!tabButton)continue;
-      const after=red!==null;tabButton.disabled=after;tabButton.title=after?`Fix the red value in ${SETUP_NAMES[red]} first`:'';
       // A page Setup is not showing still counts (Simulate waits for it); a box hidden inside its page does not.
       let bad=0;for(const i of page.querySelectorAll('input[type=number]')){const h=i.closest('[hidden]'),wrong=(!h||h===page||!page.contains(h))&&!i.disabled&&unusable(i);i.classList.toggle('sim-bad-input',wrong);i.toggleAttribute('aria-invalid',wrong);bad+=wrong;}
       const cad=step==='robot'&&project.needsCad&&!project.model;
       if(step==='robot'){const use=$('#sim-use-measurements');use.disabled=bad>0;use.title=bad?'Fix the measurement marked red first.':'';}
-      for(const b of page.querySelectorAll('.sim-setup-nav .primary')){b.disabled=after||bad>0;b.title=b.disabled?'Fix the value marked red first':'';}
+      for(const b of page.querySelectorAll('.sim-setup-nav .primary')){
+        b.disabled=bad>0&&b.dataset.setupGo==='plan';b.title=b.disabled?'Fix the value marked red first':'';
+      }
       if(!red&&bad)red=step;if(!held&&(bad||cad))held=step;}
     setupRed=red;
     let fieldBad=0;{const page=document.querySelector('[data-field-page]');if(page)for(const i of page.querySelectorAll('input[type=number]')){const h=i.closest('[hidden]'),wrong=(!h||!page.contains(h))&&!i.disabled&&unusable(i);i.classList.toggle('sim-bad-input',wrong);i.toggleAttribute('aria-invalid',wrong);fieldBad+=wrong;}}
@@ -994,16 +994,31 @@ public class MyAuto implements DeckAutonomous {
       b.dataset.state=state;if(!b.disabled)b.title=note;note?b.setAttribute('aria-description',note):b.removeAttribute('aria-description');}
   }
   // Each Setup step tab is red or amber when something on it needs changing, with what and a button to it, so the Setup
-  // ring is never amber without showing where: a red value holds the steps after it; the robot's mass, wheel size and RPM
+  // ring is never amber without showing where: a red value holds simulation; the robot's mass, wheel size and RPM
   // glow amber until checked (a CAD has none); more motors or servos than the game allows is red on Mechanisms.
   function stepMarks(held,check){
-    const marks={};if(held)marks[held]=held!==setupRed?['incomplete','Import your robot’s CAD or confirm the measurements.',()=>$('#sim-model-open')]:['incomplete','A value marked red is empty or out of range.',()=>$(`[data-setup-page=${held}] .sim-bad-input`)];
+    const marks={};
+    for(const step of SETUP_ORDER){
+      const invalid=$(`[data-setup-page=${step}] .sim-bad-input`);
+      if(invalid)marks[step]=['incomplete','A value marked red is empty or out of range.',()=>invalid];
+    }
+    if(held&&!marks[held])marks[held]=['incomplete','Import your robot’s CAD or confirm the measurements.',()=>$('#sim-model-open')];
     // Mechanisms is marked by the rail's own rule (mechChecks), naming the item to open.
-    {let c=null;try{c=mechChecks();railMarks(c);}catch{}if(c?.step&&(held!=='mechanisms'||c.step[0]==='incomplete'))marks.mechanisms=[c.step[0],c.step[1],()=>{openMechItem(c.step[2]);return null;}];}
+    let mechanismsReady=false;
+    try{
+      const c=mechChecks();railMarks(c);
+      mechanismsReady=!c.step&&Object.values(c.items).some(([state])=>state==='done');
+      if(c.step&&(!marks.mechanisms||c.step[0]==='incomplete')){
+        const [state,why,key]=c.step;
+        marks.mechanisms=[state,why,()=>{openMechItem(key);return null;}];
+      }
+    }catch{}
     {const byStep={};for(const k of check)(byStep[$(NEEDS[k][0]).closest('[data-setup-page]').dataset.setupPage]||=[]).push(k);
       for(const [step,keys] of Object.entries(byStep))if(!marks[step])marks[step]=['attention',`Your CAD has no ${keys.map(k=>NEEDS[k][1]).join(', ').replace(/, ([^,]*)$/,' or $1')}. Check the amber box${keys.length>1?'es':''}. To keep the number shown, click into ${keys.length>1?'each one':'it'} and out again.`,()=>$(NEEDS[keys[0]][0])];}
     {let c=null;try{c=connectSays();}catch{}if(c?.[1])marks.connect=['done',c[0]];}
-    for(const step of SETUP_ORDER){const b=$(`#sim-setup-step-${step}`),[state,note]=marks[step]||['',''];if(!b)continue;b.dataset.state=state;if(!b.disabled)b.title=note;
+    for(const step of SETUP_ORDER){const b=$(`#sim-setup-step-${step}`),[state,note]=marks[step]||(
+        step==='mechanisms'&&mechanismsReady?['done','All mechanism checks passed.']:
+        step==='robot'&&(!project.needsCad||project.model)?['done','Robot measurements confirmed.']:['','']);if(!b)continue;b.dataset.state=state;if(!b.disabled)b.title=note;
       b.title?b.setAttribute('aria-description',b.title):b.removeAttribute('aria-description');}
     const box=$('#sim-setup-flags'),list=Object.entries(marks).filter(([step])=>step!=='connect'&&!(step==='mechanisms'&&held!=='mechanisms'||step==='robot'&&held==='robot'&&held!==setupRed));if(!box)return;const key=JSON.stringify(list.map(([s,[st,t]])=>[s,st,t]));if(box.dataset.key===key)return;box.dataset.key=key;box.hidden=!list.length;
     box.replaceChildren(...list.map(([step,[state,text,target]])=>{const b=document.createElement('button');b.type='button';b.className=`sim-setup-flag ${state}`;b.innerHTML='<b></b> <span></span>';b.querySelector('b').textContent=SETUP_NAMES[step]+':';b.querySelector('span').textContent=text;
@@ -3614,7 +3629,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
           model={id:identity,geometry:object,builtin,meta:data.meta};modelCache.set(identity,model);
         }
       }
-      if(seq!==placeModel.seq)return;const chassis=chassisFootprint(),key=JSON.stringify([meta,chassis,!!motion]),look=JSON.stringify([meta?.front,meta?.top,!!motion]);
+      if(seq!==placeModel.seq)return;const chassis=chassisFootprint(),key=JSON.stringify([meta,chassis,!!motion]),look=JSON.stringify([meta?.front,meta?.top,!!motion,meta?.kit]);
       // The top-down picture is drawn again only when the model turns; a new chassis size only moves the hitbox.
       if(key!==model.placeKey){const current=model;
         if(motion&&!current.motionModule){placeModel.module??=api.simFile('motionmodule-model').then(bytes=>M().motionModule(bytes)).catch(e=>{placeModel.module=null;throw e;});
@@ -6002,7 +6017,7 @@ r.sensorPlace=sp;
   function openSimulate(to){if(to==='plan'){selectTab('plan');setStep(hasObstacleStep()&&!L().pins.length?'zones':'pins');}else selectTab('field');if(!active)void api.page?.('simulation');}
   function showSetupStep(step,{keepNote=false}={}){flowChosen=true;if(step==='plan'||step==='field'){if(step==='plan'&&setupGate()&&setupGate()!=='field')return showSetupStep(setupGate());return openSimulate(step);}
     if(step==='hubs'){flowStep='setup';flowMarks();setupRender();if(!setupShown)void api.page?.('setup');return;}
-    if(!keepNote)$('#sim-setup-resume').hidden=true;if(stepHidden(step))step=SETUP_ORDER.filter(s=>!stepHidden(s)&&SETUP_ORDER.indexOf(s)<SETUP_ORDER.indexOf(step)).at(-1)||'robot';setupGate();const held=setupRed;if(held&&SETUP_ORDER.indexOf(step)>SETUP_ORDER.indexOf(held))step=held;if(!project.controllerSet&&['connect','robot'].includes(flowStep)&&SETUP_ORDER.indexOf(step)>SETUP_ORDER.indexOf('robot'))project.controllerSet=true;setupStep=step;project.setupStep=step;project.setupFocus='';flowStep=step;setupStepPanel();setupGate();flowMarks();window.scrollTo(0,0);save();if(!setupShown)void api.page?.('setup');}
+    if(!keepNote)$('#sim-setup-resume').hidden=true;if(stepHidden(step))step=SETUP_ORDER.filter(s=>!stepHidden(s)&&SETUP_ORDER.indexOf(s)<SETUP_ORDER.indexOf(step)).at(-1)||'robot';setupGate();if(!project.controllerSet&&['connect','robot'].includes(flowStep)&&SETUP_ORDER.indexOf(step)>SETUP_ORDER.indexOf('robot'))project.controllerSet=true;setupStep=step;project.setupStep=step;project.setupFocus='';flowStep=step;setupStepPanel();setupGate();flowMarks();window.scrollTo(0,0);save();if(!setupShown)void api.page?.('setup');}
   for(const b of $$('[data-setup-go]'))b.onclick=()=>{
     // Continuing from valid dimensions confirms them even without an imported model.
     if(b.closest('[data-setup-page=robot]')&&b.dataset.setupGo==='mechanisms'&&project.needsCad&&!$('#sim-use-measurements').disabled)$('#sim-use-measurements').click();
@@ -6010,7 +6025,7 @@ r.sensorPlace=sp;
   $('#sim-panel-setup').addEventListener('input',e=>{if(e.target.type==='number')stageMarks();});$('#sim-panel-field').addEventListener('input',e=>{if(e.target.type==='number')stageMarks();});
   $('#sim-field-next').onclick=()=>showSetupStep('plan');
   setupStepPanel();
-  $('#sim-setup-next').onclick=()=>{setupGate();const held=setupRed;if(held)return showSetupStep(held);showSetupStep($('#sim-setup-next').dataset.setupGo||'hubs');};$('#sim-step-zones').onclick=()=>setStep('zones');$('#sim-step-pins').onclick=()=>setStep('pins');$('#sim-zones-next').onclick=()=>setStep('pins');$('#sim-plan-next').onclick=()=>{const b=routeBlocked();if(!b)return selectTab('run');
+  $('#sim-setup-next').onclick=()=>{showSetupStep($('#sim-setup-next').dataset.setupGo||'hubs');};$('#sim-step-zones').onclick=()=>setStep('zones');$('#sim-step-pins').onclick=()=>setStep('pins');$('#sim-zones-next').onclick=()=>setStep('pins');$('#sim-plan-next').onclick=()=>{const b=routeBlocked();if(!b)return selectTab('run');
     status('#sim-plan-status',`Fix ${b.pin!=null?'path '+(b.pin+1):'the route'} before Run & review${b.message?': '+b.message:'.'}`);if(b.pin!=null)choosePath(b.pin,'path');$('#sim-plan-checks')?.scrollIntoView({block:'nearest'});};
     $('#sim-run-sensors').onclick=()=>{showSetupStep(stepHidden('mechanisms')?'controller':'mechanisms');$('#sim-sensor-cards button,#sim-kit-sensing button')?.focus();};$('#sim-run-plan').onclick=()=>{const b=routeBlocked();if(b?.pin!=null)return editPath(b.pin);selectTab('plan');setStep(L().start?'pins':'start');};
   // + Add path ends a new path one tile from the last point, toward the middle of the field

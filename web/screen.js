@@ -166,13 +166,13 @@ export function setupBrowserUI({app,robot}){
   $('#web-retry').onclick=()=>void inspectUSB(!askAgain);
   $('#web-choose').onclick=()=>void inspectUSB(false);
   watchUSB(robot);
-  $('#other-connection').parentElement.insertAdjacentHTML('afterend',`
+  $('#menu-library').insertAdjacentHTML('afterend',`
+    <button role="menuitem" id="web-backup" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-download-simple"/></svg>Back up team files</button>`);
+  $('#menu-updates').insertAdjacentHTML('beforebegin',`
+    <button role="menuitem" id="web-packages" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-cpu"/></svg>Control Hub updates</button>`);
+  const maintenance=`
     <details id="web-maintenance">
-      <summary>Hub updates and backups</summary>
-      <div class="button-row">
-        <button id="web-backup" type="button" class="secondary">Back up team files</button>
-        <button id="web-packages" type="button" class="secondary">Prepare update</button>
-      </div>
+      <summary>How to update your Hub</summary>
       <p class="hint">Before switching to the Hub’s Wi-Fi, download the file for the update you need. Follow FIRST’s instructions for the
         <a rel="noopener noreferrer" target="_blank" href="https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/controlhub_os/Updating-the-Control-Hub-OS.html">Hub OS</a>,
         <a rel="noopener noreferrer" target="_blank" href="https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/hub_firmware/Updating-Hub-Firmware.html">Hub firmware</a> or
@@ -180,7 +180,7 @@ export function setupBrowserUI({app,robot}){
       <p class="hint">Torque can also install a new Robot Controller app over USB-C: with the robot open in Drive over the cable, open the Driver Station’s menu and press Update Robot Controller.</p>
       <p class="hint">For the Hub OS and firmware, join the Hub’s Wi-Fi and press Connect over Wi-Fi. In the Driver Station’s menu, open Program &amp; Manage and select Manage. The Hub handles the update.</p>
       <p class="hint">Full Hub backup and recovery require REV’s tools.</p>
-    </details>`);
+    </details>`;
   $('#library-panel .settings-group-body').insertAdjacentHTML('beforeend',`
     <div id="web-library-tools" class="button-row">
       <button type="button" class="secondary" id="web-folder-settings">Robot folder</button>
@@ -190,7 +190,7 @@ export function setupBrowserUI({app,robot}){
   $('#web-folder-settings').onclick=()=>$('#web-folder-info').showModal();
   for(const [id,title,show] of [
     ['web-backup','Local backup',setupArchive],
-    ['web-packages','Prepare update',setupPackages],
+    ['web-packages','Control Hub updates',setupPackages],
     ['web-device-settings','Device support',setupCapabilities]
   ]){
     const dialog=document.createElement('dialog');
@@ -198,9 +198,14 @@ export function setupBrowserUI({app,robot}){
     dialog.setAttribute('aria-labelledby',id+'-title');
     dialog.innerHTML=`<h2 id="${id}-title">${title}</h2><section></section>
       <form method="dialog" class="button-row"><button type="submit" class="secondary">Done</button></form>`;
+    if(id==='web-packages')dialog.querySelector('section').insertAdjacentHTML('beforebegin',maintenance);
     document.body.append(dialog);
     let initialized=false;
     $('#'+id).onclick=()=>{
+      if($('#menu').contains($('#'+id))){
+        $('#more').click();
+        $('#more').focus();
+      }
       if(!initialized){show(dialog.querySelector('section'));initialized=true;}
       dialog.showModal();
     };

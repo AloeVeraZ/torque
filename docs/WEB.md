@@ -207,11 +207,11 @@ Hub, removes the note and takes the helper off, and says so if any of that could
 
 ## Updates, backup and recovery
 
-Open **Drive → Hub updates and backups**. **Back up team files** creates a ZIP of selected local files or a folder, with a limit of 1,000 entries and 32 MiB of uncompressed content. Use **Open ZIP** to verify checksums and download a selected file or ZIP copy. For large CAD, copy the robot folder using the system file manager.
+In the three-dot menu, choose **Back up team files**. This creates a ZIP of selected local files or a folder, with a limit of 1,000 entries and 32 MiB of uncompressed content. Use **Open ZIP** to verify checksums and download a selected file or ZIP copy. For large CAD, copy the robot folder using the system file manager.
 
-**Prepare update** keeps one selected ZIP, APK, BIN or IMG file up to 512 MiB in private browser storage. You can compare it with a SHA-256 checksum from the publisher and download it when offline. Retain the original. This check cannot establish compatibility. No update is installed automatically.
+**Control Hub updates** in the same menu keeps one selected ZIP, APK, BIN or IMG file up to 512 MiB in private browser storage. You can compare it with a SHA-256 checksum from the publisher and download it when offline. Retain the original. This check cannot establish compatibility. No update is installed automatically.
 
-Drive includes links under **Hub updates and backups**. FIRST documents the Hub console's
+Expand **How to update your Hub** for instructions. FIRST documents the Hub console's
 Manage workflow for [Control Hub OS](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/controlhub_os/Updating-the-Control-Hub-OS.html),
 [Hub firmware](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/hub_firmware/Updating-Hub-Firmware.html)
 and the [Robot Controller app](https://ftc-docs.firstinspires.org/en/latest/ftc_sdk/updating/rc_app/Updating-the-RC-App.html).

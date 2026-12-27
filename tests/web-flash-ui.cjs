@@ -5,7 +5,7 @@ const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node
 const out=path.resolve(__dirname,'../test-results/web-flash');fs.mkdirSync(out,{recursive:true});
 (async()=>{
   const server=serve(path.resolve(__dirname,'../dist/web/torque'),0);await new Promise(r=>server.on('listening',r));
-  const url=`http://127.0.0.1:${server.address().port}/torque/`,browser=await chromium.launch({env:env()});
+  const url=`http://127.0.0.1:${server.address().port}/torque/`,browser=await chromium.launch({channel:'chrome',env:env(),args:['--enable-unsafe-swiftshader']});
   try{
     const ctx=await browser.newContext({viewport:{width:1440,height:900},colorScheme:process.env.SCHEME||'light'});await isolate(ctx,url);
     const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(String(e)));
@@ -24,18 +24,46 @@ const out=path.resolve(__dirname,'../test-results/web-flash');fs.mkdirSync(out,{
     for(const [t,n] of [['drive-tab','drive'],['robot-setup-tab','setup'],['calibrate-tab','calibrate'],['export-tab','export']]){await page.locator('#'+t).click();await page.waitForTimeout(1200);await shot(n);await audit(n);}
     await page.locator('#calibrate-tab').click();
     const edge=sel=>page.locator(sel).first().evaluate(e=>getComputedStyle(e).borderTopColor),tones=[await edge('[aria-label^="Run in simulation"]'),await edge('#cal-robot-mechanisms'),await edge('.hardware-run-view > button')];
-    assert.equal(new Set(tones).size,3,'simulated, a place and a view each have their own colour');
+    assert.notEqual(tones[0],tones[1],'simulation uses blue');assert.equal(tones[1],tones[2],'navigation and view controls share the neutral edge');
+    for(const button of await page.locator('.hardware-run-view > button:visible').all()){
+      await button.hover();await page.waitForTimeout(220);
+      const rgb=await button.evaluate(b=>{
+        const ctx=new OffscreenCanvas(1,1).getContext('2d');
+        ctx.fillStyle=getComputedStyle(b).backgroundColor;ctx.fillRect(0,0,1,1);
+        return Array.from(ctx.getImageData(0,0,1,1).data.slice(0,3));
+      });
+      assert.ok(Math.max(...rgb)-Math.min(...rgb)<20,'Graphic and Code stay neutral on hover '+rgb);
+    }
     await page.locator('#robot-setup-tab').click();
+    assert.equal(await page.getAttribute('#sim-setup-step-mechanisms','data-state'),'done');
     for(const step of ['robot','mechanisms']){await page.locator('#sim-setup-step-'+step).click();await page.waitForTimeout(900);await shot('setup-'+step);await audit('setup-'+step);}
     await page.locator('#simulate-tab').click();await page.waitForTimeout(800);await page.locator('#sim-tab-plan').click();await page.waitForTimeout(1500);await shot('plan');
     assert.deepEqual(await press('#sim-add-path'),['sim-demo-new-route'],'Add path points at New route');
     const b=await page.locator('#sim-stage').boundingBox();await page.mouse.click(b.x+b.width*.6,b.y+b.height*.4);await page.waitForTimeout(250);await shot('flash');
     assert.deepEqual(await flashed(),['sim-demo-new-route'],'the field points at New route');
     assert.equal(await page.locator('#sim-demo-note').isVisible(),true,'a flash presses nothing');
+    await page.click('#sim-tab-run');
+    const next=page.locator('#sim-next-step');await next.waitFor();
+    assert.ok(await next.evaluate(b=>Math.abs(b.clientWidth+2-b.parentElement.clientWidth)<=2),'Next step spans the row');
+    for(const control of await page.locator('#sim-hitboxes:visible,.sim-toolbar [data-view]:visible').all()){
+      assert.ok(await control.evaluate(b=>b.tagName==='BUTTON'&&getComputedStyle(b).borderTopWidth!=='0px'));
+    }
     await page.locator('#sim-tab-field').click();await page.waitForTimeout(600);
     assert.deepEqual(await press('[data-field-page] .sim-setup-cols'),['sim-tab-plan'],'the field settings point at Path planning');
     await page.locator('#sim-tab-plan').click();await page.locator('#sim-demo-new-route').click();await page.waitForTimeout(1200);
     await page.mouse.click(b.x+b.width*.6,b.y+b.height*.4);assert.deepEqual(await flashed(),[],'your own route is not blocked');await audit('own-route');
+    await page.click('#robot-setup-tab');await page.click('#sim-setup-new');
+    await page.getByLabel('Setup name',{exact:true}).fill('New chassis');await page.keyboard.press('Enter');
+    await page.click('#web-save-folder-later');
+    await page.click('#sim-setup-step-robot');
+    const robot=page.locator('#sim-setup-step-robot');
+    assert.equal(await robot.getAttribute('data-state'),'incomplete');
+    assert.notEqual(await edge('#sim-setup-step-robot'),await edge('#sim-setup-new'));
+    assert.equal(await page.getAttribute('#sim-setup-step-mechanisms','data-state'),'attention');
+    await page.fill('#sim-length','-1');
+    await page.click('#sim-setup-step-mechanisms');
+    await page.click('#setup-steps [data-flow=setup]');await page.click('#setup-steps [data-flow=configure]');
+    assert.ok(await page.isVisible('#rs-step-configure'),'Setup stays navigable when CAD is missing');
     assert.deepEqual(errors,[]);console.log('PASS');
   }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
