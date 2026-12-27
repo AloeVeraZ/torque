@@ -34,8 +34,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     const mainSteps=page.locator('#setup-view .setup-flow .flow-group:not(.flow-tools) > [data-flow]:visible');
     assert.deepEqual(await mainSteps.allTextContents(),['1Connect','2Robot','3Mechanisms','4Hubs','5Configure'],'no kit-only Chassis step');
     await page.click('#sim-setup-step-mechanisms');await page.waitForSelector('[data-garage="chassis:controller"]');
-    const next=page.locator('[data-setup-page=mechanisms] .sim-setup-nav .primary');
-    assert.equal(await next.getAttribute('data-setup-go'),'plan','without a connected Hub, Mechanisms leads to path planning');
+    assert.equal(await page.locator('.sim-setup-nav').count(),0,'Setup has a single step bar');
+    assert.ok(await page.locator('#sim-tab-plan').isEnabled(),'path planning works without a connected Hub');
     const tiles=await page.$$eval('#mech-rail [data-garage],#mech-rail [data-garage-add]',l=>l.map(b=>b.dataset.garage||'+'+b.dataset.garageAdd));
     for(const t of ['chassis','chassis:controller','chassis:frontLeft','chassis:frontRight','chassis:backLeft','chassis:backRight','chassis:pinpoint','+chassis'])assert.ok(tiles.includes(t),`${t} in ${tiles}`);
     assert.equal(await loc(),'fused','the Pinpoint is on');
@@ -118,7 +118,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     await page.click('#sim-setup-step-mechanisms');await page.click('#mech-rail [data-garage="chassis"]');
     await page.waitForSelector('#mech-model-preview canvas');assert.equal((await project()).setupName,'Team swerve');
     assert.equal(await page.inputValue('#sim-drive-family'),'swerve');assert.equal(await page.inputValue('#sim-drive-count'),'3');assert.equal(await page.inputValue('#sim-drive-type'),'coaxial');
-    // F. Setup → Connect is step 1: with no robot it says so, Next goes on to Robot, a new robot opens on it, and a robot left on
+    // F. Setup → Connect is step 1: with no robot it says so, Robot opens the measurement page, a new robot opens on it, and a robot left on
     //    Mechanisms opens there again.
     const here=()=>page.evaluate(()=>document.querySelector('#setup-view .setup-flow [data-here]')?.dataset.flow);
     await page.evaluate(()=>{const k='deck-simulation-project-v2',p=JSON.parse(localStorage.getItem(k));for(const o of [p,p.setups.find(s=>s.id===p.setupId).data]){o.controllerSet=false;if(o.calibration)delete o.calibration.hub;if(o.robot?.wiring)o.robot.wiring.devices={};}localStorage.setItem(k,JSON.stringify(p));});
@@ -131,12 +131,11 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     assert.equal(await page.locator('#rs-conn-wifi').isVisible(),true);assert.equal(await page.locator('#rs-conn-mm').isVisible(),true);
     assert.equal(await page.locator('#setup-view #other-connection, #setup-view [data-setup-connect=other]').count(),0,'no Other connection in Setup');
     await page.screenshot({path:path.join(out,'connect.png')});
-    assert.equal(await page.textContent('[data-setup-page=connect] .sim-setup-nav .primary'),'Next: Robot','Next names the step as the step bar does');
+    assert.ok(await page.locator('[data-setup-page=connect]').isVisible());
     assert.match(await page.textContent('#rs-conn-status'),/without a robot\. Connect one to read its hubs and drive it\.$/);
-    await page.click('[data-setup-page=connect] .sim-setup-nav .primary');assert.equal(await here(),'robot','Next goes on to Robot');
+    await page.click('#sim-setup-step-robot');assert.equal(await here(),'robot','Robot opens the measurement page');
     // Back from Robot to Connect picks no controller; going on past Robot, even straight from Connect, keeps the one shown.
-    assert.equal(await page.evaluate(()=>document.querySelector('[data-setup-page=connect] .sim-setup-nav .secondary').hidden),true,'Connect is the first step, so it has no Back');
-    await page.click('[data-setup-page=robot] .sim-setup-nav .secondary');assert.equal(await here(),'connect','Robot’s Back goes to Connect');assert.equal((await project()).controllerSet,false,'Back to Connect picks no controller');
+    await page.click('#sim-setup-step-connect');assert.equal(await here(),'connect','Connect returns to the connection page');assert.equal((await project()).controllerSet,false,'Back to Connect picks no controller');
     await page.click('#sim-setup-step-mechanisms');assert.equal((await project()).controllerSet,true,'Connect to Mechanisms keeps the controller shown');
     const reopen=async step=>{await page.evaluate(step=>{const k='deck-simulation-project-v2',p=JSON.parse(localStorage.getItem(k));for(const o of [p,p.setups.find(s=>s.id===p.setupId).data]){o.setupDone=false;if(step)o.setupStep=step;else delete o.setupStep;}localStorage.setItem(k,JSON.stringify(p));},step);
       await page.reload();await page.waitForFunction(()=>window.deck?.page&&document.querySelector('#sim-setup-step-connect'));

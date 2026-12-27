@@ -89,7 +89,7 @@ body.sim-workspace{overflow:hidden}
 .sim-workspace .sim-run-timing .sim-practice-clock>strong{font-size:40px;line-height:1.1}
 .driver-station .sim-run-timing .sim-seg{display:flex;gap:3px;width:100%;box-sizing:border-box;margin:0}
 .driver-station .sim-run-timing .sim-seg>button{flex:1 1 auto;min-height:32px;padding:0 6px;font-size:var(--text-xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sim-run-timing .sim-run-row{grid-template-columns:minmax(0,1fr) 72px;gap:6px}
+.sim-run-timing .sim-run-row{grid-template-columns:minmax(0,1fr);gap:6px}
 .sim-run-timing #sim-run,.sim-run-timing #sim-speed{height:40px;min-height:40px;margin:0}
 .sim-run-timing #sim-speed{width:100%;min-width:0;box-sizing:border-box;padding-inline:8px;grid-column:1/-1}
 /* No Record button (the Video editor films any run), no routine status lines or live readout: just the controls and periods. */
@@ -184,9 +184,8 @@ body.sim-workspace{overflow:hidden}
 .sim-workspace .sim-practice-clock{padding:8px 0;margin:6px 0}
 .sim-workspace .sim-practice-clock>strong{font-size:26px}
 .sim-workspace .sim-log pre{max-height:calc(100dvh - 310px)}
-.sim-workspace #sim-plan-next{margin:10px 0 0}
 .sim-grab-cursor{stroke:var(--accent);stroke-width:.7;pointer-events:none;fill:none}
-#simulation-field[data-dragging=true]{cursor:none!important}
+#simulation-field[data-dragging=true]{cursor:grabbing!important}
 .sim-workspace #simulation-view[data-tab=run] #field-help{display:none}
 .sim-workspace .sim-pin-row[hidden]{display:none!important}
 .sim-workspace #start-edge-plan,.sim-workspace #sim-start-step>.hint{display:none}
@@ -240,7 +239,6 @@ body.sim-workspace{overflow:hidden}
  .sim-workspace #field-help{display:none}
 }
 @media(max-width:700px) and (max-height:600px){
- .sim-workspace #sim-plan-next{display:none}
  .sim-workspace .sim-panel .sim-planning-steps{margin-bottom:4px}
  .sim-workspace .sim-panel .sim-planning-steps button{min-height:30px}
  .sim-workspace .sim-settings-tabs>button{min-height:26px}
@@ -378,7 +376,6 @@ body.sim-workspace{overflow:hidden}
 .sim-planning-steps button[hidden]{display:none!important}
 .sim-path-bar{display:flex;align-items:center;gap:6px;margin:4px 0}
 .sim-path-bar .sim-edit-tools{flex:1;min-width:0;margin:0}
-.sim-workspace #sim-route-step .sim-settings-page>.sim-settings-unit:first-child>h2{display:none}
 .sim-path-bar .primary{flex:none;min-height:34px;padding:4px 12px;white-space:nowrap}
 .sim-path-bar .sim-edit-tools>button{flex:1;white-space:normal}
 #sim-demo-note{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding-block:8px}
@@ -389,7 +386,24 @@ body.sim-workspace{overflow:hidden}
 .sim-path-list .sim-stop-row .sim-path-options{margin-top:4px;border:0}
 .sim-path-list .sim-stop-row>.sim-path-body:has(details:not([open])){padding-bottom:0}
 /* Editing help: opens over the path list from the ? beside + Add path. */
+/* Keep toolbars in place. Only the list grows as paths are added. */
+.sim-workspace #simulation-view[data-tab=plan][data-step=pins] .sim-panel,
+#sim-panel-plan:not([hidden]),#sim-route-step:not([hidden]),#sim-route-step .sim-settings-page:not([hidden]){
+ display:flex;flex-direction:column;flex:1;min-height:0
+}
 #sim-route-step .sim-settings-page{position:relative}
+#sim-route-step .sim-settings-page>h2{display:none}
+.sim-workspace #sim-pin-list{flex:1;min-height:90px;max-height:none;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;margin-block:6px}
+#sim-route-step .sim-path-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;flex:none}
+#sim-route-step .sim-path-tools>button{padding:4px;min-width:0;min-height:36px;font-size:var(--text-sm)}
+#sim-route-step .sim-path-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 36px;align-items:stretch;gap:6px;margin:0;flex:none}
+#sim-route-step .sim-path-bar .sim-edit-tools{margin:0;padding:0}
+#sim-route-step .sim-path-bar button{min-height:36px;padding:4px;min-width:0;width:100%;font-size:var(--text-md)}
+#sim-route-step .sim-path-bar .sim-help-button{min-width:36px}
+#sim-run-timing .sim-run-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;align-items:stretch}
+#sim-run-timing .sim-run-buttons button{min-height:34px;min-width:0;padding:4px;font-size:var(--text-sm)}
+.sim-route-options>h3{margin:0 0 8px;font-size:var(--text-md)}
+
 .sim-path-bar .sim-help-button{flex:none;min-width:34px;min-height:34px;padding:4px;font-weight:600}
 .sim-help-button[aria-expanded=true]{border-color:var(--accent);color:var(--accent)}
 .sim-help-pop{position:absolute;left:0;right:0;z-index:5;max-height:440px;overflow-y:auto;overscroll-behavior:contain;margin-top:2px;padding:4px 12px 8px;}
@@ -456,14 +470,12 @@ body.sim-workspace{overflow:hidden}
 /* Readouts that change many times a second during a run lay out on their own, not the whole page. */
 #sim-telemetry,.sim-data-lanes{contain:content}
 
-/* Run & review: Play, Stop and Reset centred over the clock column; the view controls stay on the right, as on Path planning. */
-.sim-workspace #simulation-view[data-tab=run] .sim-run-buttons{width:calc(var(--sim-timing-column,262px) - 12px);justify-content:center;flex:none}
 /* Path planning reads left to right: the path list, the field, then the route checks. The field's zoom and 2D/3D
    sit with its tools on the left. Stacked (narrow) layouts keep their own order. */
+#simulation-view[data-tab=plan] .sim-field-row>.sim-plan-checks{order:2}
 @media(min-width:701px){
 .sim-workspace #simulation-view[data-tab=plan] .simulation-layout{grid-template-columns:350px minmax(0,1fr)}
 .sim-workspace #simulation-view[data-tab=plan] .sim-panel{order:-1}
-#simulation-view[data-tab=plan] .sim-field-row>.sim-plan-checks{order:2}
 .sim-workspace #simulation-view[data-tab=plan] .sim-toolbar{justify-content:flex-start}
 #simulation-view[data-tab=plan] .sim-transport{flex:none}
 #simulation-view[data-tab=plan] .sim-view-controls{margin-left:0}
@@ -564,11 +576,18 @@ body.sim-workspace{overflow:hidden}
 .sim-route-space #sim-plan-status:empty,.sim-route-space .sim-tested:empty{display:none}
 .sim-route-space .sim-tested{margin-top:6px;font-size:var(--text-xs)}
 .sim-route-space .sim-route-options{margin-top:4px;padding-top:4px}
-.sim-route-space .sim-route-options>summary{font-size:var(--text-sm)}
-#simulation-view #sim-route-space{width:100%!important}
+#simulation-view :is(#sim-route-space,#sim-route-step>.sim-settings-page,#sim-run-timing>.sim-run-controls,#sim-plan-diagnostics){width:100%!important}
 .sim-route-options{border-top:0}
 #sim-export-status:empty{display:none}
-.driver-station #sim-plan-next.blocked{background:var(--warning-bg);border-color:var(--warning);color:var(--text)}
 #sim-route-step .button-row{margin-top:8px}
 #sim-wheel-box[hidden],#sim-wheel-type-box[hidden]{display:none!important}#sim-wheel-type-box{margin-bottom:10px}
+}
+@layer system {
+  .sim-path-list .sim-path-row.editing-pose { background:var(--accent-soft); border-radius:var(--r-ctl);box-shadow:inset 3px 0 var(--accent) }
+  .sim-path-list .pose-options.secondary { min-height:30px; margin:0 8px 8px 12px; font-size:var(--text-sm) }
+  .sim-path-list .sim-path-row:not(.editing-pose) .sim-path-head .icon-button { display:none }
+  #sim-start-ghost {pointer-events:none}
+  #sim-start-ghost rect {fill:var(--accent-soft);stroke:var(--accent);stroke-width:.6}
+  #sim-start-ghost path {fill:var(--accent)}
+  #sim-3d:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
 }

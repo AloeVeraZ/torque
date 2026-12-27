@@ -25,7 +25,7 @@
     if(d.move)return +d.move<0?'This is the first path.':'This is the last path.';
     if(d.setupAct)return d.setupAct==='clone'?'Remove a robot first. You can keep 20 robots.':'Keep at least one robot. Built-in robots cannot be changed.';
     if(b.id==='sim-add-path'||d.duplicate!=null)return 'A route can have up to 32 paths.';
-    if(['sim-pause','sim-play'].includes(b.id))return 'Start a run before playing or pausing it.';
+    if(b.id==='sim-play')return 'Start a run before playing or pausing it.';
     if(b.id==='sim-field-next')return document.querySelector('#sim-tab-plan')?.title||'Check the field dimensions first.';
     if(b.id==='rs-scan'||b.id==='rs-new')return 'Connect and read the Control Hub first.';
     if(b.matches('.sim-pin-pages button'))return b.textContent==='Previous'?'This is the first page.':'This is the last page.';
@@ -89,7 +89,7 @@
     return held||field||null;
   }
   function unlocks(b,why){
-    if(['sim-pause','sim-play'].includes(b.id))return first(['#sim-run']);
+    if(b.id==='sim-play')return first(['#sim-run']);
     if(/^(This is the (first|last)|Wait|The (whole )?field)/.test(why))return [];
     // Reasons name the button to press, exactly as it reads on screen.
     const named=all('button,summary,[role=tab]').filter(el=>el!==b&&words(el).length>3&&why.includes(words(el))).sort((a,c)=>words(c).length-words(a).length);

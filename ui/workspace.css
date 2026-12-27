@@ -87,7 +87,7 @@
   .sim-big-toggle .segmented > button { min-height: var(--h-lg); }
   .sim-toolbar .segmented { align-items: stretch; height: var(--h-md); }
   .sim-toolbar .segmented > button { height: auto; min-height: 0; padding: 0 12px; }
-  .sim-toolbar :is(#sim-hitboxes, .sim-run-buttons > button) { height: var(--h-md); min-height: var(--h-md); padding: 0 14px; }
+  .sim-toolbar #sim-hitboxes { height: var(--h-md); min-height: var(--h-md); padding: 0 14px; }
 
   /* ---- Sections. What was a card is a title and what follows it; a rule sets one apart from the next. -------------- */
   .cal-card, .cal-mech, .cal-mech.done { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
@@ -174,7 +174,6 @@
   #rs-read, :is(.cal-card, .cal-gate) .button-row > button.secondary, :is(#sim-setup-new, #sim-open), .cal-port-zero { padding-block: 0; }
   #simulation-view :is(button.primary, button.secondary) { min-height: var(--h-sm); }
   #simulation-view :is(#sim-speed, #sim-log-origin) { height: var(--h-md); min-height: var(--h-md); }
-  .sim-workspace #simulation-view[data-tab=run] .sim-run-buttons { justify-content: flex-start; }
   .sim-workspace #simulation-view[data-tab=run] .sim-field-footer { padding-left: var(--sim-timing-column, 262px); }
   .sim-run-timing #sim-run { padding-inline: 10px; white-space: nowrap; }
   #cal-camera .cal-cam-side { align-self: start; overflow: visible; contain: none; }
@@ -414,7 +413,6 @@
   .sim-record.armed { background: var(--bad-bg); color: var(--bad); }
   .sim-record.recording { border-color: var(--bad-fill); background: var(--bad-fill); box-shadow: none; color: #fff; }
   .rt-bind[aria-pressed=true] { background: var(--ok-bg); box-shadow: inset 0 0 0 1.5px var(--ok-fill); color: var(--ok); }
-  #sim-plan-next.blocked { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn); }
   .cal-debug-main.stop { border-color: var(--line-strong); background: none; color: var(--text); }
   :is(.secondary, .text-button).danger, .sim-joint-remove { color: var(--bad); }
   :is(.secondary, .text-button).danger:hover:not(:where([data-touch] *)):not(:disabled) { background: var(--bad-bg); }

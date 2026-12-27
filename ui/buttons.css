@@ -147,4 +147,21 @@
   body:not(.sim-workspace) .flow-label { margin-bottom: var(--space-2); }
   /* A short window: the words beside the picture keep their full height. */
   @media (max-height: 760px) { body:not(.sim-workspace) .hardware-run-view > button { min-height: var(--h-sm); } body:not(.sim-workspace) .hardware-run-layout { gap: var(--space-4); } body:not(.sim-workspace) .flow-label { margin-bottom: 0; } }
+
+  /* One two-position switch. The current view rests on the grey thumb. */
+  body.driver-station #simulation-view .sim-view-controls .segmented:has(> [data-view]) {
+    display: inline-grid; grid-template-columns: 1fr 1fr; padding: 2px;
+    background: var(--well); border: 1px solid var(--btn-line); border-radius: var(--r-ctl);
+    gap: 0; height: auto;
+  }
+  body.driver-station #simulation-view .sim-view-controls .segmented > [data-view] {
+    border: 0; background: transparent; color: var(--muted); border-radius: var(--r-tag);
+    box-shadow: none; min-width: 48px; min-height: 32px; padding: 0 10px;
+  }
+  body.driver-station #simulation-view .sim-view-controls .segmented > [data-view][aria-pressed=true] {
+    background: light-dark(#dce0e5, #484f56); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  body.driver-station #simulation-view .sim-view-controls .segmented > [data-view][aria-pressed=false]:hover {
+    background: var(--hover); color: var(--text);
+  }
 }

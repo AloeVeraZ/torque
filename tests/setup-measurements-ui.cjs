@@ -16,7 +16,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await page.click('#sim-setup-step-robot');
     const width=page.locator('#sim-width'),control=page.getByRole('group',{name:'Robot controller'});
     const hub=control.getByRole('button',{name:'Control Hub',exact:true}),motion=control.getByRole('button',{name:'MotionModule',exact:true});
-    const next=page.locator('[data-setup-page="robot"] [data-setup-go="mechanisms"]');
+    const mechanisms=page.locator('#sim-setup-step-mechanisms');
     const checkStep=async(step,status,token)=>{
       const button=page.locator('#sim-setup-step-'+step);
       await button.hover();
@@ -38,11 +38,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     for(const key of ['length','width','height','mass'])assert.ok(await page.locator('#sim-'+key).isEditable());
     await width.fill('0');await width.blur();
     await checkStep('robot','incomplete','--bad');
-    assert.equal(await next.isEnabled(),true,'Setup remains navigable with invalid measurements');
+    assert.equal(await mechanisms.isEnabled(),true,'Setup remains navigable with invalid measurements');
     assert.equal(await page.locator('#sim-tab-plan').isDisabled(),true,'invalid measurements still prevent planning');
     await width.fill('20.125');await width.blur();
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.width===20.125);
-    await next.click();await page.locator('[data-setup-page="mechanisms"]').waitFor();
+    await mechanisms.click();await page.locator('[data-setup-page="mechanisms"]').waitFor();
     await page.click('#sim-setup-step-robot');
     assert.equal(await width.inputValue(),'20.125');
     await motion.click();
@@ -68,20 +68,20 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await useMeasurements.click();
     assert.equal(await useMeasurements.isVisible(),false);
     await page.waitForFunction(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));return !p.needsCad&&p.robot.width===20&&!p.model;});
-    await next.click();
+    await mechanisms.click();
     await checkStep('mechanisms','attention','--warn-fill');
     assert.match(await page.locator('#sim-setup-step-mechanisms').getAttribute('title'),/offsets/);
     const rpm=page.locator('#sim-rpm'),original=await rpm.inputValue();
-    const startPlanning=page.locator('[data-setup-page="mechanisms"] .sim-setup-nav .primary');
+    const planning=page.locator('#sim-tab-plan');
     await rpm.fill('');
     await checkStep('mechanisms','incomplete','--bad');
-    assert.ok(await startPlanning.isDisabled());
+    assert.ok(await planning.isDisabled());
     await rpm.fill(original);await rpm.blur();
     await checkStep('mechanisms','attention','--warn-fill');
-    await startPlanning.click();
-    const planning=page.locator('.sim-tabs [data-tab="plan"]');
+    await page.click('#simulate-tab');
     await planning.waitFor();
     assert.equal(await planning.isEnabled(),true);
+    await planning.click();await page.locator('#sim-panel-plan').waitFor();
     assert.deepEqual(errors,[]);
     console.log('Controller switching, measurements, persistence, step warnings and planning without CAD passed.');
   }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true});}

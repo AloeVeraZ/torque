@@ -144,9 +144,8 @@
 .sim-card{min-width:0;border-top:1px solid var(--line);padding:14px 0 0}.sim-card>h2:first-child{margin-top:0}.sim-robot-card{grid-column:2;grid-row:1 / span 2}.sim-advanced-card{grid-column:1}
 .sim-panel .sim-project{border-top:1px solid var(--line);padding-top:14px;gap:8px;justify-content:flex-end}.sim-panel .sim-project>button{flex:none;white-space:normal}
 .sim-model-preview{height:280px}.sim-panel .sim-planning-steps{display:flex;flex-wrap:wrap;margin-bottom:18px}.sim-planning-steps button{min-height:38px;padding:8px;font-size:var(--text-sm);flex:1}.sim-planning-steps [aria-pressed=true]{border-color:var(--accent);color:var(--text);background:var(--well)}
-#sim-obstacle-step>.primary,#sim-plan-next{width:100%;margin:12px 0}#sim-zone-editor{margin-top:16px}.sim-panel [id$="-note"]{line-height:1.55}
+#sim-obstacle-step>.primary{width:100%;margin:12px 0}#sim-zone-editor{margin-top:16px}.sim-panel [id$="-note"]{line-height:1.55}
 #simulation-view[data-tab=run] .simulation-layout{grid-template-columns:minmax(0,1fr) 320px}
-#simulation-view[data-tab=plan] .sim-run-buttons{display:none}
 #simulation-view[data-tab=plan] #sim-telemetry{display:none}
 #simulation-view[data-tab=plan] #simulation-field,#simulation-view[data-tab=run] #simulation-field{max-height:calc(100dvh - 210px);min-height:300px}
 .sim-seg.three>button:not([data-tool=select]){display:none}
@@ -282,7 +281,6 @@
 [data-demo] #sim-start-step,[data-demo] #sim-obstacle-step,[data-demo] #sim-route-step [inert],[data-field-page] .sim-setup-cols[inert]{opacity:.7}
 [data-setup-page=controller][data-demo] :is(.sim-ctl-choice,#sim-sensor-cards,#sim-imu-cards,#sim-ctl-sensors>h3,#sim-imu-note,#sim-sensor-note,#sim-odometry,.sim-wire-hubs,#sim-ctl-ports details,#sim-config-summary,#sim-timed-settings,#ctl-preset){display:none!important}
 .sim-preset-about{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:10px 0 4px;font-size:var(--text-md)}.sim-preset-about[hidden]{display:none}.sim-preset-about dt{font-weight:600}.sim-preset-about dd{margin:0}
-.driver-station .sim-pause{min-width:48px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center}.sim-pause .ui-icon{width:20px;height:20px;fill:currentColor;stroke:none}
 .sim-presets{margin:8px 0}.sim-presets[hidden],#sim-robot-custom[hidden],.sim-mech-preset[hidden]{display:none}
 /* A preset robot: its settings shown but locked (inert), the CAD preview without its editing controls. */
 .sim-mech-preset p{flex:1 1 320px}.sim-preset-actions{display:flex;gap:8px;flex-wrap:wrap}
@@ -322,7 +320,6 @@
 .sim-path.draft{stroke-dasharray:2 1.4;opacity:.7;pointer-events:none}
 .sim-path.draft.blocked{stroke:var(--danger);opacity:.9}
 /* Field zoom: − Fit + beside 2D/3D; a zoomed field pans by dragging empty floor, the middle button or Space+drag. */
-.sim-zoom button{min-width:34px}
 #simulation-field[data-zoomed=true]{cursor:default}
 #simulation-field[data-pan=true]{cursor:grab}
 #simulation-field[data-panning=true]{cursor:grabbing}

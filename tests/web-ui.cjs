@@ -126,7 +126,7 @@ fs.mkdirSync(results,{recursive:true});
     assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Connect','2Robot','3Mechanisms','4Hubs','5Configure']);
     await click('#sim-setup-step-connect');await until('#rs-conn-status','Not connected. Torque works without a robot');
     assert.equal(await page.isVisible('#rs-conn-usb'),true);assert.equal(await page.isVisible('#rs-conn-mm'),true);await shot('setup-connect');
-    await click('[data-setup-page=connect] .sim-setup-nav .primary');
+    await click('#sim-setup-step-robot');
     assert.equal(await page.evaluate(()=>document.querySelector('#setup-view .setup-flow [data-here]')?.dataset.flow),'robot');
     const file=page.waitForEvent('download');await click('#sim-save');
     const raw=fs.readFileSync(await (await file).path(),'utf8');assert.equal(JSON.parse(raw).deckSimulation,2);

@@ -362,8 +362,8 @@ public class MyAuto implements DeckAutonomous {
     <div class="sim-setup-bar"></div>
     <div class="simulation-layout"><section class="field-area" aria-label="Simulation field">
       <div class="sim-toolbar">
-        ${segmented('tool',{select:'Select',rect:'Box',circle:'Circle',triangle:'Triangle',shape:'Shape',pin:'Place on field',draw:'Draw path'},'Field tool')}
-        <div class="sim-transport"><div class="sim-run-buttons" role="group" aria-label="Run"><button type="button" id="sim-play" class="secondary">Play</button><button type="button" id="sim-stop" class="secondary">Stop</button><button type="button" id="sim-reset" class="secondary">Reset</button></div><div class="sim-view-controls"><button type="button" id="sim-hitboxes" class="secondary" aria-pressed="false" hidden>Hitboxes</button><div class="segmented sim-seg sim-zoom" role="group" aria-label="Field zoom"><button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out (-)">−</button><button type="button" data-zoom="fit" aria-label="Fit the whole field" title="Fit the whole field (0)">Fit</button><button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+). You can also scroll or pinch to zoom, and drag an empty part of the field to move around.">+</button></div>${segmented('view',{'2d':'2D','3d':'3D'},'View')}</div></div>
+        ${segmented('tool',{rect:'Box',circle:'Circle',triangle:'Triangle',shape:'Shape',pin:'Place on field',draw:'Draw path'},'Field tool')}
+        <div class="sim-transport"><div class="sim-run-buttons" role="group" aria-label="Run"><button type="button" id="sim-play" class="secondary">Play</button><button type="button" id="sim-stop" class="secondary">Stop</button><button type="button" id="sim-reset" class="secondary">Reset</button></div><div class="sim-view-controls">${segmented('view',{'2d':'2D','3d':'3D'},'View')}<button type="button" id="sim-hitboxes" class="secondary" aria-pressed="false" hidden>Hitboxes</button></div></div>
       </div>
       <div class="sim-stage" id="sim-stage">
       <svg id="simulation-field" viewBox="-16 -9 168 172" role="group" tabindex="0" aria-label="Simulation field, inches from the bottom-left corner" aria-describedby="field-help field-coordinates">
@@ -396,7 +396,7 @@ public class MyAuto implements DeckAutonomous {
         <div class="button-row"><button id="rs-conn-wifi" type="button" class="secondary" data-setup-connect="wifi"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Connect over Wi-Fi</button><button id="rs-conn-usb" type="button" class="secondary" data-setup-connect="usb"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-usb"/></svg>Connect over USB</button></div>
         <h3 id="rs-conn-mm-title"><span class="hub-picture" aria-hidden="true"><img src="assets/motionmodule/motionmodule.webp" alt=""></span>Connect a MotionModule</h3>
         <div class="button-row"><button id="rs-conn-mm" type="button" class="secondary" data-setup-connect="mm"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Connect over Wi-Fi</button></div></div>
-        <div class="sim-setup-nav"><button type="button" class="secondary" data-setup-go="" hidden>Back</button><button type="button" class="primary" data-setup-go="robot">Next: Robot</button></div></section>
+        </section>
         <section class="sim-setup-page" data-setup-page="robot" aria-labelledby="sim-setup-step-robot" hidden>
         <header class="setup-task"><h2>Set up a robot</h2><p class="hint">Import CAD to fill in the dimensions, or enter them yourself. You can edit them at any time.</p></header>
       <section id="rs-control-card" aria-labelledby="rs-control-title"><h2 id="rs-control-title">Robot controller</h2><div class="sim-big-toggle">${segmented('controller',{ftc:'Control Hub',motionmodule:'MotionModule'},'Robot controller')}</div></section>
@@ -418,7 +418,7 @@ public class MyAuto implements DeckAutonomous {
           <p id="sim-model-status" role="status"></p></div></div></div>
 </div>
         <div id="sim-confirm-measurements" class="button-row" hidden><button type="button" class="secondary" id="sim-use-measurements">Use these measurements without CAD</button></div>
-        <div class="sim-setup-nav"><button type="button" class="secondary" data-setup-go="connect">Back</button><button type="button" class="primary" data-setup-go="mechanisms">Next: Mechanisms</button></div></section>
+        </section>
         <section class="sim-setup-page" data-setup-page="controller" aria-labelledby="sim-setup-step-controller" hidden><h2>Chassis</h2><div id="ctl-preset" class="sim-mech-preset" hidden><p id="ctl-preset-text"></p><button type="button" class="secondary" data-preset-customize>Customize this robot</button></div><div class="sim-setup-cols" id="sim-ctl-cols"><div class="sim-setup-col">
         <div class="sim-ctl-choice"><h3 class="sim-setup-sub">What runs your robot</h3><p id="sim-controller-now"></p><p id="sim-controller-note" class="hint"></p></div>
         <section id="sim-ctl-sensors" class="sim-ctl-section"><h3>How it knows where it is</h3><div id="sim-kit-sensing" class="sim-pick-cards sim-kit-sensing" role="group" aria-label="What your mecanum robot has" hidden><button type="button" class="sim-pick-card" data-kit-sense="fused" aria-pressed="false"><b>Pinpoint + 2 odometry pods</b><small>The Pinpoint reads two odometry pods and its own IMU. This is the most accurate choice, and the Strafer kit comes with it.</small><span class="sim-kit-seen" data-kit-seen></span></button><button type="button" class="sim-pick-card" data-kit-sense="encoders" aria-pressed="false"><b>Motors + encoders</b><small>The drive motors’ encoders measure distance and the Control Hub’s IMU measures turning.</small><span class="sim-kit-seen" data-kit-seen></span></button><button type="button" class="sim-pick-card" data-kit-sense="gyro" aria-pressed="false"><b>Motors only</b><small>Drives each path for a set time and turns using the Control Hub’s IMU.</small><span class="sim-kit-seen" data-kit-seen></span></button></div><p id="sim-kit-sensing-note" class="hint" role="status" hidden></p><div id="sim-sensor-cards" class="sim-pick-cards" role="group" aria-label="Position sensors"></div><select id="sim-localization" hidden aria-hidden="true">${options(Object.fromEntries(Object.entries(C.sensors).filter(([,v])=>!v.hidden).map(([k,v])=>[k,v.name])),project.sensors.localization)}</select><p id="sim-sensor-note" class="hint"></p><h3>What measures turning</h3><div id="sim-imu-cards" class="sim-pick-cards" role="group" aria-label="What measures turning"></div><select id="sim-imu-source" hidden aria-hidden="true"></select><p id="sim-imu-note" class="hint"></p><details id="sim-odometry" class="sim-mech-code" hidden><summary>Where the odometry sits</summary><p id="sim-odometry-note" class="hint"></p><div id="sim-odometry-list" class="sim-device-list"></div></details></section>
@@ -427,7 +427,7 @@ public class MyAuto implements DeckAutonomous {
           <dl id="sim-timed-summary" class="sim-timed-summary"></dl>
           <label class="check" for="sim-timed-measured"><input id="sim-timed-measured" type="checkbox"> Use numbers measured on my real robot instead</label>
           <div id="sim-timed-manual" hidden><p class="hint">Drive the robot at the default autonomous power for 1 second, then for 2 seconds, and measure how far it went each time after it stopped. The difference between the two is how far it goes in a second.</p><h4 class="sim-setup-group">Speed</h4><div class="start-xy"><div><label for="sim-timed-forward">Forward speed at full power · in/s</label><input id="sim-timed-forward" type="number" min="0.000001" data-slider-max="500" step="any" data-slider-step="1" data-slider-min="1"></div><div><label for="sim-timed-strafe">Sideways speed at full power · in/s</label><input id="sim-timed-strafe" type="number" min="0.000001" data-slider-max="500" step="any" data-slider-step="1" data-slider-min="1"></div></div><h4 class="sim-setup-group">Starting and stopping</h4><div class="start-xy"><div><label for="sim-timed-startup">Speed-up time · s</label><input id="sim-timed-startup" type="number" min="0" data-slider-max="3" step="any"></div><div><label for="sim-timed-stopping">Coasting time · s</label><input id="sim-timed-stopping" type="number" min="0" data-slider-max="2" step="any"></div></div><div class="start-xy"><div><label for="sim-timed-strafe-stopping">Sideways coasting time · s</label><input id="sim-timed-strafe-stopping" type="number" min="0" data-slider-max="2" step="any"></div><div><label for="sim-timed-heading">Heading correction strength</label><input id="sim-timed-heading" type="number" min="0" data-slider-max="10" step="any"></div></div></div><p id="sim-timed-status" class="hint" role="status"></p></section><section class="sim-advanced" hidden></section></div></div>
-        <div class="sim-setup-nav"><button type="button" class="secondary" data-setup-go="mechanisms">Back</button><button type="button" class="primary" id="sim-setup-next">Next: path planning</button></div></section>
+        </section>
         <section class="sim-setup-page" data-setup-page="mechanisms" aria-labelledby="sim-setup-step-mechanisms" hidden><h2>Mechanisms</h2><p class="hint setup-task">${chassisOnly()?'Choose Chassis to switch between Mecanum and Swerve.<span> Select a wheel, module or sensor to set it up.</span>':'Pick a part under Your robot to edit it.'}</p><p id="mech-fail" class="notice bad sim-mech-fail" role="alert"></p>
         <div class="sim-mech-layout"><aside class="sim-garage" aria-label="Your robot"><h3>Your robot</h3><div class="sim-mech-toolbar"><button type="button" class="primary" id="mech-add" aria-haspopup="dialog" aria-expanded="false" aria-controls="mech-picker">+ Add mechanism</button><button type="button" class="secondary" id="mech-from-cad">Configure from CAD</button></div><p id="mech-demo-note" class="hint sim-mech-status" hidden></p><p id="mech-list-status" class="hint sim-mech-status" role="status"></p><div id="mech-rail" class="sim-garage-rail"></div><p id="mech-count" class="hint sim-mech-count"></p></aside><div class="sim-mech-main"><div id="mech-stats" class="sim-stats" hidden></div>
         <div id="mech-preset" class="sim-mech-preset" hidden><p id="mech-preset-text"></p><div class="sim-preset-actions"><button type="button" class="secondary" data-preset-customize>Customize this robot</button><button type="button" class="secondary" data-preset-plan>Go to path planning</button></div></div>
@@ -450,15 +450,15 @@ public class MyAuto implements DeckAutonomous {
         <section id="mech-joints" class="sim-joints" aria-label="Moving parts" hidden></section></div><aside class="sim-mech-aside">
           <div id="mech-model-box" class="sim-mech-model" hidden><div id="mech-model-preview" class="sim-model-preview"></div><ul id="mech-model-key" class="sim-mech-key"></ul><p id="mech-model-help" class="hint"></p></div>
         </aside></div>
-        <div class="sim-setup-nav"><button type="button" class="secondary" data-setup-go="robot">Back</button><button type="button" class="primary" data-setup-go="plan">Next: path planning</button></div></section></div>
+        </section></div>
       <div data-panel="plan" id="sim-panel-plan" role="tabpanel" aria-labelledby="sim-tab-plan" hidden><div id="sim-demo-note" class="sim-demo-note" hidden><p></p><button id="sim-demo-new-route" type="button" class="primary">New route</button></div>
         <div class="sim-planning-steps" role="tablist" aria-label="Planning step"><button id="sim-step-zones" role="tab" type="button" class="secondary">1 · Field obstacles</button><button id="sim-step-pins" role="tab" type="button" class="secondary">2 · Paths</button></div>
         <div id="sim-start-step" hidden></div>
       <div id="sim-obstacle-step"><h2>Set up the field</h2><p class="hint">Draw zones around places your robot must stay out of. The game’s own structures are already marked. Your zones are saved with this route.</p><div id="sim-shape-bar" class="sim-shape-bar" hidden><p id="sim-shape-status" class="hint" role="status"></p><div class="sim-row"><button id="sim-shape-finish" class="primary" type="button">Finish shape</button><button id="sim-shape-undo" class="secondary" type="button">Undo corner</button><button id="sim-shape-cancel" class="text-button" type="button">Cancel</button></div></div><button id="sim-zones-next" class="primary" type="button">Next: paths</button></div>
         <div id="sim-route-step" hidden><h2>Paths</h2>
         <p class="hint sim-legend"><span class="key-hold">● Hold</span><span class="key-power">● Power</span><span class="key-rotation">● Rotation</span><span class="key-track">● Target</span><span class="key-action">● Action</span><span>A dashed line runs an action. Hover over a path to see all its settings.</span></p>
-        <p class="hint">Each path drives the robot from the end of the one before to its own endpoint. Choose Place on field to pick an endpoint or Add path to place one nearby. Drag an endpoint to move it, and select a path in the list to edit it. Use Drawing and file tools to draw a route or import a path file.</p>
-        <p class="hint sim-shortcuts"><strong>Keys.</strong> Click the field first. The arrow keys move the selected end point or obstacle 1 in, or 0.1 in with Shift. Delete removes it, or the open path. Enter edits it. Hold Shift while you drag a curve handle to snap it to 0.5 in. [ and ] turn an obstacle. Escape cancels. Ctrl+Z undoes and Ctrl+Shift+Z redoes. Scroll, pinch, or press +, − or 0 to zoom. To move around a zoomed field, drag an empty part of it (or drag with the middle button, or hold Space and drag), or click the small map in its corner.</p>
+        <p class="hint">Each path ends where you drop the robot. Drag again to add another stop. To change a stop, choose its path and move the robot or drag its turn handle. Draw path follows your sketch.</p>
+        <p class="hint sim-shortcuts">On the field, Enter adds a path. Use [ and ] to turn, or hold Shift as you turn for 15° steps. Arrow keys nudge a stop. Escape cancels a drag. Ctrl+Z undoes a change.</p>
         <div id="sim-zone-editor" class="sim-editor" hidden></div>
         <div class="sim-path-bar"><button id="sim-add-path" class="primary" type="button" title="Add a path from the last point">Add path</button></div>
         <ol id="sim-pin-list" class="sim-list sim-path-list"></ol>
@@ -467,13 +467,13 @@ public class MyAuto implements DeckAutonomous {
         <label>Turning</label>${segmented('rotate',{auto:'Turn to fit',off:'Keep heading'},'Turning')}<p id="sim-rotate-note" class="hint"></p>
         <div class="start-xy"><div><label for="sim-clearance">Space around obstacles · in</label><input id="sim-clearance" type="number" min="0.05" data-slider-max="6" step="any" data-slider-step="0.05"></div><div><label>&nbsp;</label><button id="sim-optimize" class="secondary" type="button">Optimize</button></div></div>
         <p class="hint">Optimize test-drives straight and curved shapes for each path and keeps the fastest one that stays clear and ends on target. It leaves any shape you picked yourself alone.</p><p id="sim-plan-status" role="status"></p><div id="sim-tested" class="sim-tested"></div>
-        <div class="button-row"><button id="sim-import-pp" class="text-button" type="button" title="Replace the starting pose and paths with the ones in a .pp file from the Pedro Pathing visualizer or Torque. Ctrl+Z undoes it.">Import path file (.pp)…</button><button id="sim-clear-pins" class="text-button" type="button">Clear all paths</button><button id="sim-clear-zones" class="text-button" type="button">Clear zones</button></div>
-        <button id="sim-plan-next" class="primary" type="button">Next: run & review</button></div></div>
+        <div class="button-row"><button id="sim-import-pp" class="secondary" type="button" title="Replace the starting pose and paths with the ones in a .pp file from the Pedro Pathing visualizer or Torque. Ctrl+Z undoes it.">Import</button><button id="sim-clear-pins" class="secondary" type="button">Clear all paths</button><button id="sim-clear-zones" class="text-button" type="button">Clear zones</button></div>
+        </div></div>
       <div data-panel="run" id="sim-panel-run" role="tabpanel" aria-labelledby="sim-tab-run" hidden>${segmented('practice',{autonomous:'Autonomous',teleop:'TeleOp',match:'Full match'},'Practice mode')}
         <div class="sim-grid3"><div><label for="sim-auto-seconds">Auto</label><input id="sim-auto-seconds" type="number" min="0.1" step="any" data-slider-min="1" data-slider-max="120" data-slider-step="1"></div><div><label for="sim-transition-seconds">Transition</label><input id="sim-transition-seconds" type="number" min="0" step="any" data-slider-max="60" data-slider-step="1"></div><div><label for="sim-teleop-seconds">Teleop</label><input id="sim-teleop-seconds" type="number" min="0.1" step="any" data-slider-min="1" data-slider-max="300" data-slider-step="1"></div></div><div id="sim-practice-clock" class="sim-practice-clock" role="timer" aria-live="off"><span id="sim-practice-phase">Ready</span><strong id="sim-practice-time">0:30</strong></div>
         <p class="hint" id="sim-run-readiness"></p><button id="sim-run-sensors" type="button" class="secondary" hidden>Choose position sensing</button><button id="sim-run-plan" type="button" class="secondary" hidden>Go to Path planning</button><p class="hint" id="sim-practice-help"></p>
         <p id="sim-program-note" class="hint"></p>
-        <div class="sim-run-row"><button id="sim-run" class="primary" type="button">Run</button><button id="sim-pause" class="secondary sim-pause" type="button" aria-label="Pause" title="Pause" disabled></button><button type="button" id="sim-next-step" class="secondary" title="Run to the start of the next line of the code, then pause" disabled>Next step</button><label class="sr-only" for="sim-speed">Speed</label><select id="sim-speed">${options({'0.25':'0.25×','0.5':'0.5×','1':'1×','2':'2×','4':'4×'},'1')}</select><button id="sim-record" class="secondary sim-record" type="button" aria-pressed="false" title="Film the next run from the view on screen, in 2D or 3D">Record</button></div>
+        <div class="sim-run-row"><button id="sim-run" class="primary" type="button">Run</button><button type="button" id="sim-next-step" class="secondary" title="Run to the start of the next line of the code, then pause" disabled>Next step</button><label class="sr-only" for="sim-speed">Speed</label><select id="sim-speed">${options({'0.25':'0.25×','0.5':'0.5×','1':'1×','2':'2×','4':'4×'},'1')}</select><button id="sim-record" class="secondary sim-record" type="button" aria-pressed="false" title="Film the next run from the view on screen, in 2D or 3D">Record</button></div>
         <p id="sim-run-status" role="status"></p><section id="sim-run-analysis" class="sim-run-analysis" hidden><h3>Run report</h3><div id="sim-run-report" class="sim-run-report"></div></section><div id="sim-error" class="sim-error" role="alert" hidden></div>
         <section class="sim-log"><pre id="sim-log" role="log" aria-label="Run output">No run yet.</pre></section>
         </div>
@@ -580,7 +580,7 @@ public class MyAuto implements DeckAutonomous {
   minimap.addEventListener('wheel',e=>{e.preventDefault();zoomBy(Math.exp(-e.deltaY*(e.deltaMode===1?.05:.0015)));},{passive:false});
   function applyZoom(){const w=fitBox.w/zoom.z,h=fitBox.h/zoom.z;zoom.cx=Math.max(fitBox.x+w/2,Math.min(fitBox.x+fitBox.w-w/2,zoom.cx));zoom.cy=Math.max(fitBox.y+h/2,Math.min(fitBox.y+fitBox.h-h/2,zoom.cy));
     graph.setAttribute('viewBox',`${zoom.cx-w/2} ${zoom.cy-h/2} ${w} ${h}`);graph.dataset.zoomed=String(zoom.z>1.001);graph.style.setProperty('--line-scale',String(marker()));minimapView(w,h);if(topDown())view3d?.resize();
-    for(const t of $$('.field-labels text')){t.dataset.size??=t.getAttribute('font-size');t.setAttribute('font-size',t.dataset.size/zoom.z);}if(!zoomDraw){zoomDraw=true;requestAnimationFrame(()=>{zoomDraw=false;draw();});}for(const b of $$('[data-zoom]'))b.disabled=b.dataset.zoom==='in'?zoom.z>=8:zoom.z<=1.001;}
+    for(const t of $$('.field-labels text')){t.dataset.size??=t.getAttribute('font-size');t.setAttribute('font-size',t.dataset.size/zoom.z);}if(!zoomDraw){zoomDraw=true;requestAnimationFrame(()=>{zoomDraw=false;draw();});}}
   // Zoom by a factor, keeping the SVG point under (clientX, clientY) where it is.
   function zoomBy(factor,clientX,clientY){const m=graph.getScreenCTM(),z=Math.max(1,Math.min(8,zoom.z*factor));if(!m||z===zoom.z)return;const r=graph.getBoundingClientRect(),x=clientX??r.left+r.width/2,y=clientY??r.top+r.height/2,p=new DOMPoint(x,y).matrixTransform(m.inverse());
     zoom.cx=p.x+(zoom.cx-p.x)*zoom.z/z;zoom.cy=p.y+(zoom.cy-p.y)*zoom.z/z;zoom.z=z;applyZoom();}
@@ -747,7 +747,7 @@ public class MyAuto implements DeckAutonomous {
   }
 
   // ------------------------------------------------------------------ drawing
-  function robotPose(f=frame){return tab==='plan'||!f?preview:{x:f.truth.x,y:f.truth.y,heading:f.truth.heading};}
+  function robotPose(f=frame){return tab==='plan'?editPose():!f?preview:{x:f.truth.x,y:f.truth.y,heading:f.truth.heading};}
   // Pieces on the 2D field: one circle each, kept and moved rather than rebuilt with every frame. Each circle keeps
   // what it was last given, so a frame sets only what changed and reads nothing back from the page.
   const pieceCircles=new Map();
@@ -771,7 +771,24 @@ public class MyAuto implements DeckAutonomous {
     const hit=f?.hit?.join()||'';robotGlyph.classList.toggle('hit',!!hit);if(paint.hit!==hit){paint.hit=hit;for(const z of $$('#sim-zones [data-zone]'))z.classList.toggle('hit',!!f?.hit?.includes(z.dataset.zone));}
   }
   function draw(){
-    logRefresh?.();$('#sim-grab-cursor')?.remove();if(graph.dataset.dragging){const x=preview.x-startGrab.dx,y=preview.y-startGrab.dy;$('#sim-overlay').append(svg('path',{id:'sim-grab-cursor',d:`M${x-1.8} ${y}h3.6M${x} ${y-1.8}v3.6`,class:'sim-grab-cursor'}));}
+    logRefresh?.();
+    const pose=robotPose(),handle=grip(pose);
+    $('#sim-pose-guide')?.remove();$('#sim-start-ghost')?.remove();
+    if(editing()&&project.view!=='3d'){
+      const guide=svg('g',{id:'sim-pose-guide','pointer-events':'none'});
+      const last=L().pins.at(-1)||start;
+      if(gesture?.mode==='stamp'||gesture?.mode==='move'&&gesture.index>=0){
+        const from=gesture.mode==='stamp'?last:L().pins[gesture.index-1]||start;
+        guide.append(svg('line',{x1:from.x,y1:from.y,x2:pose.x,y2:pose.y,stroke:'var(--accent)','stroke-width':.8,'stroke-dasharray':'2 1'}));
+      }
+      if(handle){
+        const r=3.2*marker();
+        guide.append(svg('line',{x1:pose.x,y1:pose.y,x2:handle.x,y2:handle.y,stroke:'var(--accent)','stroke-width':.65}),
+          svg('circle',{id:'sim-turn-grip',cx:handle.x,cy:handle.y,r,fill:'var(--accent)',stroke:'var(--on-accent)','stroke-width':.4}));
+        const arrow=svg('text',{transform:`translate(${handle.x} ${handle.y}) scale(1 -1)`,y:r*.55,'text-anchor':'middle',fill:'var(--on-accent)','font-size':r*1.65});arrow.textContent='↻';guide.append(arrow);
+      }
+      $('#sim-overlay').append(guide);
+    }
     const g=geometry(),fp=g.footprint,l=L(),b=g.bounds;
     fieldDrawing();
     graph.dataset.field=l.field;graph.dataset.placing=String(tool==='start'&&active);graph.dataset.mode=tool;
@@ -797,12 +814,17 @@ public class MyAuto implements DeckAutonomous {
     if(finite(p.turn)){const h=l.route?.stops[i]?.turn??p.turn;n.append(svg('path',{class:'sim-pin-turn',d:`M0 0L${(5.2*Math.cos(h*Math.PI/180)).toFixed(2)} ${(5.2*Math.sin(h*Math.PI/180)).toFixed(2)}`}));}
       n.append(svg('circle',{r:2.8}),svg('text',{y:1.1,transform:'scale(1 -1)','text-anchor':'middle'},i+1));return n;}));
     drawRun(true);
-    $('#field-coordinates').textContent=`X ${field.round(preview.x)} in · Y ${field.round(preview.y)} in · ${field.round(preview.heading)}°`;
+    if(editing()&&project.view!=='3d'&&(openPath()>=0||gesture?.mode==='stamp')){
+      const ghost=robotGlyph.cloneNode(true);ghost.id='sim-start-ghost';ghost.querySelector('[id]')?.removeAttribute('id');
+      ghost.setAttribute('transform',`translate(${start.x} ${fieldHeight()-start.y}) rotate(${-start.heading})`);
+      ghost.style.opacity='.3';robotGlyph.before(ghost);
+    }
+    $('#field-coordinates').textContent=`X ${field.round(pose.x)} in · Y ${field.round(pose.y)} in · ${field.round(pose.heading)}°`;
     fieldHelp();pressed('tool',tool);
   }
   // The line under the field: what a click on it does. Only Path planning takes clicks, and not on the demo's own route.
   function fieldHelp(){
-    $('#field-help').textContent=tab!=='plan'?'':pathLocked()?'This route cannot be changed. Press New route to make your own.':targetPick?'Click the spot on the field to aim at, or press Escape to cancel.':{start:'Press and drag the robot to move its starting pose. Arrow keys move 1 inch; Enter places; Escape cancels.',select:'Drag the robot, an endpoint or an obstacle to move it.',rect:'Drag on the field to draw a box the robot must avoid.',circle:'Press at the centre, then drag outwards to set the circle radius.',triangle:'Press where the base goes and drag: the tip follows your cursor.',draw:'Drag along the field to draw the route. It becomes pins kept out of red areas. Starting near the end of the route extends it; starting elsewhere replaces it.',shape:'Tap to add corners; the outline closes back to the first corner as you go. Two corners make a wall. Press Enter or Finish shape to confirm.',pin:'Click the field to add a path. Drag an endpoint to move it.'}[tool]||'';
+    $('#field-help').textContent=tab!=='plan'?'':pathLocked()?'This route cannot be changed. Press New route to make your own.':targetPick?'Click the spot on the field to aim at, or press Escape to cancel.':{start:'Drag the robot to set Start. Use the arrow keys to nudge it. Press Enter to add a path.',select:openPath()>=0?'Drag to adjust this stop. Use the round handle to turn. Press Enter for the next path.':'Drag the robot, an endpoint or an obstacle to move it.',rect:'Drag on the field to draw a box the robot must avoid.',circle:'Press at the centre, then drag outwards to set the circle radius.',triangle:'Press where the base goes and drag: the tip follows your cursor.',draw:'Draw from the last stop to extend your route. Starting elsewhere replaces it.',shape:'Tap to add corners; the outline closes back to the first corner as you go. Two corners make a wall. Press Enter or Finish shape to confirm.',pin:openPath()<0&&L().pins.length?'Drag the robot to change Start. Click the field to add a stop.':'Drag the robot to add a stop. Drag the round handle to turn. Click a path to edit it.'}[tool]||'';
   }
   // What a new frame changes on the 2D field: the trail, the starting outline and the robot. Everything else changes
   // with edits (draw), so frames do not rebuild the whole field.
@@ -841,9 +863,13 @@ public class MyAuto implements DeckAutonomous {
   const runtimeNote='To run in the browser, choose Code → Planned route. Java files can be edited and exported here.';
   function transport(){
     videoCheck?.();
-    {const going=!!replayTimer||runState==='running'&&!!liveFrame?.playing&&(!runData||runData.live()),paused=!going;$('#sim-play').textContent=going?'Pause':'Play';const b=$('#sim-pause'),label=going?'Pause':runState==='running'?'Resume':runData&&!runData.live()&&runData.cursor()<runData.duration()-.03?'Play from here':'Play the run again';if(b.dataset.icon!==label){b.dataset.icon=label;b.innerHTML=`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-${paused?'play':'pause'}"/></svg>`;b.setAttribute('aria-label',label);b.title=label;}}
+    const going=!!replayTimer||runState==='running'&&!!liveFrame?.playing&&(!runData||runData.live());
+    const fromHere=runData&&!runData.live()&&runData.cursor()>0&&runData.cursor()<runData.duration()-.03;
+    const play=$('#sim-play'),label=going?'Pause':runState==='running'||fromHere?'Resume':'Replay';
+    if(play.textContent!==label)play.textContent=label;
+    play.title=going?'Pause the simulation':label==='Resume'?'Continue from the current time':'Play the recorded run from the beginning';
     for(const id of ['#sim-stop','#sim-reset','#sim-speed'])$(id).disabled=!native;
-    $('#sim-play').disabled=$('#sim-pause').disabled=!native||runState!=='running'&&!(runData?.frames().length>1);
+    $('#sim-play').disabled=!native||runState!=='running'&&!(runData?.frames().length>1);
     $('#sim-run').disabled=!native||needsRuntime()||runState==='starting'||optimizing;$('#sim-optimize').disabled=!native||optimizing;
     codeView();$('#sim-next-step').disabled=!native||project.program.kind==='source'||!code.steps.length||runState!=='running'&&!(runData?.frames().length>1);
     runReadiness();
@@ -967,14 +993,11 @@ public class MyAuto implements DeckAutonomous {
       let bad=0;for(const i of page.querySelectorAll('input[type=number]')){const h=i.closest('[hidden]'),wrong=(!h||h===page||!page.contains(h))&&!i.disabled&&unusable(i);i.classList.toggle('sim-bad-input',wrong);i.toggleAttribute('aria-invalid',wrong);bad+=wrong;}
       const cad=step==='robot'&&project.needsCad&&!project.model;
       if(step==='robot'){const use=$('#sim-use-measurements');use.disabled=bad>0;use.title=bad?'Fix the measurement marked red first.':'';}
-      for(const b of page.querySelectorAll('.sim-setup-nav .primary')){
-        b.disabled=bad>0&&b.dataset.setupGo==='plan';b.title=b.disabled?'Fix the value marked red first':'';
-      }
       if(!red&&bad)red=step;if(!held&&(bad||cad))held=step;}
     setupRed=red;
     let fieldBad=0;{const page=document.querySelector('[data-field-page]');if(page)for(const i of page.querySelectorAll('input[type=number]')){const h=i.closest('[hidden]'),wrong=(!h||!page.contains(h))&&!i.disabled&&unusable(i);i.classList.toggle('sim-bad-input',wrong);i.toggleAttribute('aria-invalid',wrong);fieldBad+=wrong;}}
     const reason=held?(held===red?`Fix the red value in Setup → ${SETUP_NAMES[held]}.`:'Import CAD or confirm the measurements in Setup → Robot.'):fieldBad?'Fix the field size marked red first.':'';
-    for(const b of [$('#sim-tab-plan'),$('#sim-tab-run'),$('#sim-tab-video'),$('#sim-field-next'),$('#sim-plan-next')]){
+    for(const b of [$('#sim-tab-plan'),$('#sim-tab-run'),$('#sim-tab-video'),$('#sim-field-next')]){
       if(!b)continue;
       b.disabled=!!reason;b.title=reason;b.dataset.disabledReason=reason;
     }
@@ -1050,7 +1073,6 @@ public class MyAuto implements DeckAutonomous {
     const checks=$('[data-diagview=checks] .sim-diag-value'),count=diagnostics.length+warnings.length+(driveIssue?1:0),label=analysisPending?'Checking…':count?`${count} to look at`:!L().pins.length?'No paths yet':L().route?'All clear':'Planning…';
     if(checks&&checks.textContent!==label){checks.textContent=label;checks.parentElement.dataset.state=count?'warn':label==='All clear'?'ok':'';}
     stageMarks();runReadiness();
-    {const b=$('#sim-plan-next'),n=hard.length;if(b){b.textContent=n?`Fix ${n} route issue${n>1?'s':''} first`:'Next: run & review';b.classList.toggle('blocked',!!n);b.title=b.dataset.disabledReason|| (n?'The route checks on the right say what to fix before the route can run.':soft.length?`${softTitle}. Run still drives it, so you can watch what happens.`:'');}}
     for(const id of ['#sim-plan-diagnostics','#sim-run-diagnostics']){const box=$(id);if(!box)continue;const key=JSON.stringify([diagnostics,hard.length,warnings,driveIssue,analysisPending,L().pins.length,!!L().route,diagnosticPages[id]||0]);if(box.dataset.content===key)continue;box.dataset.content=key;const head=document.createElement('h3');head.textContent=analysisPending&&!diagnostics.length?'Analyzing route…':hard.length?`${hard.length} route issue${hard.length>1?"s":""}`:soft.length?softTitle:'Route checks';
       // Run & review's copy scrolls, so it lists everything, under its card's own title.
       const runBox=id==='#sim-run-diagnostics',list=document.createElement('ul'),size=runBox||!matchMedia('(max-width:700px)').matches?1e6:innerHeight<650?1:2,entries=[...diagnostics,...warnings.map(message=>({pin:null,code:'warning',message})),...(runBox&&driveIssue?[{pin:null,code:'warning',message:driveIssue}]:[])],pages=Math.ceil(entries.length/size),page=Math.max(0,Math.min(pages-1,diagnosticPages[id]||0));for(const issue of entries.slice(page*size,(page+1)*size)){const item=document.createElement('li');item.className=issue.code==='warning'?'hint warn':hard.includes(issue)?'sim-issue':'sim-issue unclear';item.textContent=plainWords(issue.message);if(issue.pin!==null){const jump=document.createElement('button');jump.type='button';jump.className='text-button';jump.textContent=`Edit path ${issue.pin+1}`;jump.onclick=()=>editPath(issue.pin);item.append(jump);}list.append(item);}
@@ -1074,7 +1096,7 @@ public class MyAuto implements DeckAutonomous {
     if(lastPlan?.key===key&&lastPlan.state!==state){const h=planHistory(key);h.undo.push(lastPlan.state);if(h.undo.length>100)h.undo.shift();h.redo=[];}lastPlan={key,state};}
   function stepPlan(back){
     if(effects.session||optimizing)return;recordPlan();const h=planHistory(),from=back?h.undo:h.redo;
-    if(!from.length)return status('#sim-plan-status',back?'Nothing to undo.':'Nothing to redo.');
+    if(!from.length)return;
     (back?h.redo:h.undo).push(planState());const state=JSON.parse(from.pop()),side=L().alliance;PLAN_KEYS.forEach((k,i)=>{L()[k]=state[i];});lastPlan={key:planKey(),state:planState()};
     // Keep the open path or selected obstacle when it still exists, so its handles stay on screen.
     const kept=selected?.kind==='zone'?L().zones.some(z=>z.id===selected.id):['pin','path'].includes(selected?.kind)&&!!L().pins[selected.index];
@@ -1134,7 +1156,7 @@ public class MyAuto implements DeckAutonomous {
   function commit(pose){
     const g=geometry(),next=field.validate(pose,g);
     if(info&&!planner.safePose(next,[...info.fieldZones,...L().zones],info.footprint,info.bounds))throw Error('That spot overlaps an obstacle. Choose a clear position outside the red boundary.');
-    start=next;preview={...start};tool=startMode()?'start':'select';pointer=null;for(const key of ['x','y','heading'])delete $('#start-'+key).dataset.typed;inputs();L().start=start;
+    start=next;preview={...start};tool=startMode()?'start':planningStep==='pins'?'pin':'select';pointer=null;for(const key of ['x','y','heading'])delete $('#start-'+key).dataset.typed;inputs();L().start=start;
     let saved=save();try{robotStore.setItem(field.KEY,field.serialize(start,g));}catch{saved=false;}
     status('#start-status',saved?'Starting pose saved.':'Starting pose set, but it could not be saved on this computer.');
     changed('start');if(native&&info)void api.sim('start',start).catch(e=>status('#start-status',e.message));
@@ -1172,7 +1194,7 @@ public class MyAuto implements DeckAutonomous {
     const extend=l.pins.length&&dist2(points[0],end)<=12,from=extend||dist2(points[0],start)<=12?1:0;let keep=[];for(let tolerance=2;tolerance<64;tolerance*=1.5){keep=simplify(points,tolerance);if(keep.length-from+(extend?l.pins.length:0)<=32)break;}
     const pins=[];for(const q of keep.slice(from)){const c=nearestPin(q);if(c&&!(pins.length&&dist2(pins.at(-1),c)<1))pins.push({x:c.x,y:c.y,wait:0,action:'',path:planner.pathEffects()});}
     if(!pins.length)return status('#sim-plan-status','There is no clear spot along that line. The whole robot must fit inside the field and outside the red areas.');
-    l.pins=extend?l.pins.concat(pins).slice(0,32):pins.slice(0,32);selected=null;changed('pins');
+    l.pins=extend?l.pins.concat(pins).slice(0,32):pins.slice(0,32);selected={kind:'pin',index:l.pins.length-1};changed('pins');
     status('#sim-plan-status',`${extend?'Added':'Drew'} ${pins.length} pin${pins.length>1?'s':''} from your path. Planning…`);
   }
   function hit(p){
@@ -1288,7 +1310,7 @@ public class MyAuto implements DeckAutonomous {
     if(route){const to=exporter.pathIndex(route),parts=route.segments.filter((_,k)=>to[k]===i);if(parts.length===1&&parts[0].points.length===4)return parts[0].points.slice(1,3).map(p=>({x:field.round(p.x),y:field.round(p.y)}));}
     return [1/3,2/3].map(t=>({x:field.round(a.x+(b.x-a.x)*t),y:field.round(a.y+(b.y-a.y)*t)}));}
   // The path (by the pin it leads to) under a field point, if the route passes within reach.
-  function pathHit(p,reach=1.8){const route=L().route;if(!route)return null;const matrix=graph.getScreenCTM();reach=Math.max(reach,7/(matrix?Math.hypot(matrix.a,matrix.b):1));const to=exporter.pathIndex(route);let best=null;
+  function pathHit(p,reach=1.8){const route=L().route;if(!route)return null;const matrix=graph.getScreenCTM();if(project.view!=='3d')reach=Math.max(reach,7/(matrix?Math.hypot(matrix.a,matrix.b):1));const to=exporter.pathIndex(route);let best=null;
     route.segments.forEach((s,i)=>{const q=segmentPoints(s);for(let j=1;j<q.length;j++){const a=q[j-1],b=q[j],dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1))),d=Math.hypot(p.x-a.x-dx*t,p.y-a.y-dy*t);if(d<=reach&&(!best||d<best.d))best={d,index:to[i]};}});
     return best&&{kind:'path',index:best.index};}
   // ------------------------------------------------------------ pin and path settings
@@ -1405,15 +1427,161 @@ public class MyAuto implements DeckAutonomous {
   function finishShape(){const points=sketch;sketch=null;cursor=null;showDraft(null);if(!points||points.length<2)return;
     if(L().zones.length>=24)return status('#sim-plan-status','You can add up to 24 zones.');
     try{const z=planner.validateZone({id:'zone-'+Date.now().toString(36),type:'polygon',points});L().zones.push(z);selected={kind:'zone',id:z.id};selectTab('plan');changed('zones');}catch(e){status('#sim-plan-status',e.message);}}
+  // One pose editor for the flat field and the orbit camera. A gesture edits
+  // a draft only. Releasing the pointer creates a single undoable change.
+  let gesture=null;
+  const stage3=$('#sim-3d');
+  stage3.tabIndex=0;
+  stage3.setAttribute('aria-label','3D field');
+  stage3.setAttribute('aria-describedby','field-help field-coordinates');
+  function fieldFocus(){(project.view==='3d'?stage3:graph).focus({preventScroll:true});}
+  function editing(){return tab==='plan'&&planningStep==='pins'&&!pathLocked();}
+  function endpointPose(index){
+    let heading=start.heading;
+    const l=L();
+    for(let i=0;i<=index;i++){
+      const pin=l.pins[i],path=planner.pathEffects(pin.path),stop=l.route?.stops?.[i];
+      heading=planner.pathEnd(path,heading,start.heading,pin);
+      if(finite(stop?.turn))heading=stop.turn;
+      else heading=planner.pinHeading(pin,heading,start.heading)??heading;
+    }
+    const p=l.pins[index];
+    return {x:p.x,y:p.y,heading:field.heading(heading)};
+  }
+  function editPose(){
+    if(gesture?.pose)return gesture.pose;
+    const i=openPath();
+    return editing()&&i>=0?endpointPose(i):preview;
+  }
+  function grip(p){
+    if(!editing()||tool==='draw')return null;
+    const fp=geometry().footprint,r=Math.max(fp.front,fp.half)+5;
+    const a=p.heading*Math.PI/180;
+    return {x:p.x+r*Math.cos(a),y:p.y+r*Math.sin(a)};
+  }
+  function turnEndpoint(pin,heading){
+    // A tank turns after arriving. Preserve any explicit endpoint action
+    // and the existing path shape, speed, wait and mechanism steps.
+    if(finite(pin.turn)||!C.drives[project.robot.drivetrain].holonomic){
+      pin.turn=heading;pin.turnMode='absolute';
+    }else pin.path={...planner.pathEffects(pin.path),rotate:'turn',heading};
+  }
+  function editPoint(e){return project.view==='3d'?view3d?.fieldPoint(e):toField(e);}
+  function onGrip(e,p,pose){
+    const h=grip(pose);if(!h)return false;
+    if(project.view==='3d'){
+      const s=view3d?.screenPoint(h);
+      return s&&Math.hypot(e.clientX-s.x,e.clientY-s.y)<=16;
+    }
+    return dist2(p,h)<=Math.max(3*marker(),14/Math.abs(graph.getScreenCTM().a));
+  }
+  function dragBegin(e){
+    if(!active||!editing()||effects.session||e.button!==0||panning||gesture||targetPick||spaceHeld)return;
+    const three=project.view==='3d',host=three?stage3:graph;
+    if(three&&!e.target.closest('.sim-3d-canvas'))return;
+    const p=editPoint(e);if(!p)return;
+    const pose=editPose(),rotate=onGrip(e,p,pose),l=L(),b=geometry().bounds;
+    const inside=p.x>=b.x0&&p.x<=b.x1&&p.y>=b.y0&&p.y<=b.y1;
+    const robot=planner.contains(p,planner.body(pose,geometry().footprint))||three&&view3d.robotHit(e);
+    let index=openPath(),mode='move';
+    if(tool==='draw'&&inside){mode='draw';stroke=[p];}
+    else if(rotate)mode='turn';
+    else if(robot&&tool==='pin'&&!startMode()&&index===l.pins.length-1&&l.pins.length<32)mode='stamp';
+    else if(!robot){
+      const h=hit(p);
+      if(h?.kind==='pin'){index=h.index;tool='select';placeStart.open=false;}
+      else if(!three)return;
+      else if(h?.kind==='control')return;
+      else{
+        // Leave empty-floor drags to OrbitControls. Only a stationary tap
+        // places an endpoint or selects the path beneath the pointer.
+        if(!inside)return;
+        gesture={mode:'tap',id:e.pointerId,x:e.clientX,y:e.clientY,from:p,layout:l};
+        return;
+      }
+    }
+    e.preventDefault();e.stopImmediatePropagation();host.setPointerCapture(e.pointerId);
+    if(index!==openPath()){selected={kind:'pin',index};pinPanel();}
+    const initial=editPose();
+    gesture={mode,id:e.pointerId,from:p,x:e.clientX,y:e.clientY,index,pose:{...initial},initial,layout:l};
+    host.style.cursor=mode==='move'?'grabbing':'crosshair';fieldFocus();draw();
+  }
+  function dragMove(e){
+    const g=gesture;if(!g||e.pointerId!==g.id)return;
+    if(Math.hypot(e.clientX-g.x,e.clientY-g.y)>3)g.moved=true;
+    if(g.mode==='tap')return;
+    e.stopImmediatePropagation();
+    const p=editPoint(e);if(!p||!g.moved)return;
+    if(g.mode==='draw'){
+      if(dist2(stroke.at(-1),p)>=1)stroke.push(p);
+      g.pose=field.constrain({...g.pose,x:p.x,y:p.y},geometry());draw();
+      if(project.view!=='3d')$('#sim-draft').replaceChildren(svg('polyline',{class:'sim-draw-stroke',points:pts(stroke)}));
+      return;
+    }
+    const a=g.initial;
+    if(g.mode==='turn'){
+      const angle=Math.atan2(p.y-a.y,p.x-a.x)*180/Math.PI,step=e.shiftKey?15:Math.abs(angle-Math.round(angle/90)*90)<=3?90:1;
+      g.pose=field.turn(a,field.heading(Math.round(angle/step)*step),geometry());
+    }else{
+      const goal=field.constrain({...a,x:a.x+p.x-g.from.x,y:a.y+p.y-g.from.y},geometry());
+      g.pose=g.mode==='move'&&g.index<0?planner.slidePose(g.pose,goal,[...(info?.fieldZones||[]),...L().zones],geometry().footprint,geometry().bounds):goal;
+    }
+    draw();
+  }
+  function cancelGesture(){
+    if(!gesture)return;
+    gesture=null;stroke=null;graph.style.cursor=stage3.style.cursor='';
+    $('#sim-draft').replaceChildren();draw();
+  }
+  function dragEnd(e){
+    const g=gesture;if(!g||e.pointerId!==g.id)return;
+    const cancel=e.type!=='pointerup'||!editing()||L()!==g.layout;
+    if(!cancel&&g.mode!=='tap')dragMove(e);
+    gesture=null;
+    if(g.mode==='tap'){
+      if(cancel||g.moved||Math.hypot(e.clientX-g.x,e.clientY-g.y)>4)return;
+      fieldFocus();
+      const path=pathHit(g.from);
+      if(path)choosePath(path.index);
+      else if(tool==='pin')addPin(g.from);
+      else setTool('pin');
+      return;
+    }
+    e.stopImmediatePropagation();graph.style.cursor=stage3.style.cursor='';
+    if(g.mode==='draw'){
+      const points=stroke;stroke=null;$('#sim-draft').replaceChildren();
+      if(!cancel&&points?.length)drawnPath(points);
+      tool='pin';draw();return;
+    }
+    if(cancel||!g.moved){draw();return;}
+    const pose=g.pose;
+    if(g.mode==='stamp'){
+      if(dist2(pose,g.initial)>1)addPin(pose);
+      else draw();
+      return;
+    }
+    if(g.index<0){
+      const clear=nearestPin(pose,72,pose.heading);
+      try{commit({...pose,...clear});}catch(err){status('#sim-plan-status',err.message);draw();}
+    }else{
+      const pin=L().pins[g.index];if(!pin)return;
+      pin.x=field.round(pose.x);pin.y=field.round(pose.y);
+      if(g.mode==='turn')turnEndpoint(pin,field.heading(pose.heading));
+      changed('pins');
+    }
+  }
+  for(const host of [graph,stage3]){
+    host.addEventListener('pointerdown',dragBegin,true);
+    host.addEventListener('pointermove',dragMove,true);
+    for(const name of ['pointerup','pointercancel','lostpointercapture'])host.addEventListener(name,dragEnd,true);
+  }
   graph.addEventListener('contextmenu',event=>{if(!active||tab!=='plan'||effects.session||pathLocked())return;const p=toField(event);const h=p&&(hit(p)||pathHit(p));if(!h)return;event.preventDefault();if(h.kind==='control')return;
     if(hold?.fired)return;clearTimeout(hold?.timer);hold=null;
     if(h.kind==='pin'||h.kind==='path'){drag=null;pendingPin=null;openEffects(h,event);return;}if(h.kind!=='handle')selected=h;removeSelected();});
   graph.addEventListener('pointermove',event=>{
     if(!active||effects.session)return;holdMove(event);const p=toField(event);if(!p)return;
-    // A locked mouse moves the robot by its own motion, so pushing into a wall never builds up
-    // distance that has to be won back; touch follows the finger. Either way the robot slides.
-    if(graph.dataset.dragging&&pointer===event.pointerId){const g=geometry(),m=graph.getScreenCTM(),locked=document.pointerLockElement===graph&&m;
-      const target=field.constrain(locked?{x:preview.x+event.movementX/m.a,y:preview.y-event.movementY/m.d,heading:preview.heading}:{x:p.x+startGrab.dx,y:p.y+startGrab.dy,heading:preview.heading},g);
+    if(graph.dataset.dragging&&pointer===event.pointerId){const g=geometry();
+      const target=field.constrain({x:p.x+startGrab.dx,y:p.y+startGrab.dy,heading:preview.heading},g);
       preview=planner.slidePose(preview,target,[...(info?.fieldZones||[]),...L().zones],g.footprint,g.bounds);liveEdit(true);return;}
     if(drag?.kind==='draw'){drag.zone=draftZone(drag.from,p);showDraft(drag.zone);return;}
     if(drag?.kind==='zone'){const z=zoneById(drag.id);if(z){const dx=p.x-drag.from.x,dy=p.y-drag.from.y;if(!drag.moved&&Math.hypot(event.clientX-drag.clientX,event.clientY-drag.clientY)<4)return;z.x=drag.zone.x+dx;z.y=drag.zone.y+dy;if(z.type==='polygon')z.points=drag.zone.points.map(q=>({x:q.x+dx,y:q.y+dy}));drag.moved=true;liveEdit();}return;}
@@ -1435,9 +1603,7 @@ public class MyAuto implements DeckAutonomous {
     const existing=hit(p);
     if(existing?.kind==='control'&&!sketch){drag={...existing,clientX:event.clientX,clientY:event.clientY};return;}
     if(existing&&(!sketch||tool!=='shape')){if(existing.kind!=='handle')selected=existing;if(existing.kind==='handle')drag={...existing,zone:JSON.parse(JSON.stringify(zoneById(existing.id)))};else if(existing.kind==='zone')drag={...existing,downTime:performance.now(),clientX:event.clientX,clientY:event.clientY,from:p,zone:JSON.parse(JSON.stringify(zoneById(existing.id)))};else{drag={...existing,downTime:performance.now(),clientX:event.clientX,clientY:event.clientY,from:p,pin:{...L().pins[existing.index]}};holdStart(existing,event);}draw();zonePanel();pinPanel();return;}
-    if(!sketch&&planner.contains(p,planner.body(preview,geometry().footprint))){startGrab={dx:preview.x-p.x,dy:preview.y-p.y};graph.dataset.dragging='true';
-      // A mouse grabs the robot by its centre: the pointer is locked and drawn there until release.
-      if(event.pointerType==='mouse'&&graph.requestPointerLock){startGrab={dx:0,dy:0};void api.cursor?.('prepare').catch(()=>{});try{graph.requestPointerLock()?.catch?.(()=>{});}catch{}}
+    if(!editing()&&!sketch&&planner.contains(p,planner.body(preview,geometry().footprint))){startGrab={dx:preview.x-p.x,dy:preview.y-p.y};graph.dataset.dragging='true';
       draw();return;}
     if(!sketch){const onPath=pathHit(p);if(onPath){drag=null;pendingPin=null;if(planningStep!=='pins')setStep('pins');choosePath(onPath.index);return;}}
     if(planningStep==='zones'&&['rect','circle','triangle'].includes(tool)){drag={kind:'draw',from:p,zone:null};return;}
@@ -1446,7 +1612,7 @@ public class MyAuto implements DeckAutonomous {
       addPin(p);return;}
     if(tool==='shape'&&planningStep==='zones'){if(sketch&&sketch.length>2&&Math.hypot(sketch[0].x-p.x,sketch[0].y-p.y)<=2.5)return finishShape();const last=sketch?.at(-1);if(last&&Math.hypot(last.x-p.x,last.y-p.y)<.3)return;
       sketch=[...(sketch||[]),{x:field.round(p.x),y:field.round(p.y)}];if(sketch.length>=40)return finishShape();showDraft(null);return;}
-    if(tool==='select'){const h=hit(p)||pathHit(p);if(h?.kind==='handle'){drag={kind:'handle',id:h.id,index:h.index,zone:JSON.parse(JSON.stringify(zoneById(h.id)))};return;}
+    if(tool==='select'){const h=hit(p)||pathHit(p);if(!h&&editing()){setTool('pin');return;}if(h?.kind==='handle'){drag={kind:'handle',id:h.id,index:h.index,zone:JSON.parse(JSON.stringify(zoneById(h.id)))};return;}
       if(h?.kind==='pin')holdStart(h,event);if(h?.kind==='path'){choosePath(h.index);return;}
       selected=h;if(selected?.kind==='zone'){const z=zoneById(selected.id);drag={kind:'zone',id:z.id,from:p,zone:JSON.parse(JSON.stringify(z))};selectTab('plan');}else if(selected?.kind==='pin'){drag={kind:'pin',index:selected.index};openPart='pin';selectTab('plan');}draw();zonePanel();pinPanel();}
   });
@@ -1455,15 +1621,12 @@ public class MyAuto implements DeckAutonomous {
     const held=hold?.fired;clearTimeout(hold?.timer);hold=null;
     if(pendingPin){const p=pendingPin;pendingPin=null;if(!held)addPin(p);return;}
     if(held){drag=null;return;}
-    if(grabbed){const clear=nearestPin(preview,72,preview.heading);if(clear&&Math.hypot(clear.x-preview.x,clear.y-preview.y)>.75)status('#start-status','Moved to the nearest clear spot outside the red area.');if(clear)preview={...preview,...clear};try{commit(preview);}catch(e){status('#start-status',e.message);preview={...start};tool='start';draw();schedulePlan();}releaseCursor();return;}
+    if(grabbed){const clear=nearestPin(preview,72,preview.heading);if(clear&&Math.hypot(clear.x-preview.x,clear.y-preview.y)>.75)status('#start-status','Moved to the nearest clear spot outside the red area.');if(clear)preview={...preview,...clear};try{commit(preview);}catch(e){status('#start-status',e.message);preview={...start};tool='start';draw();schedulePlan();}return;}
     if(tool==='draw'&&stroke){const drawn=stroke;stroke=null;$('#sim-draft').replaceChildren();drawnPath(drawn);return;}
     if(drag?.kind==='draw'){const z=drag.zone;drag=null;showDraft(null);if(z&&(z.type==='circle'?z.radius>=.75:z.width>=1&&z.height>=1)){if(L().zones.length>=24)status('#sim-plan-status','You can add up to 24 zones.');else{L().zones.push(planner.validateZone(z));selected={kind:'zone',id:z.id};selectTab('plan');changed('zones');}}return;}
     if(drag){const moved=drag.moved,kind=drag.kind,index=drag.index,downTime=drag.downTime;drag=null;if(moved){lastPinTap=null;changed(kind==='pin'||kind==='control'?'pins':'zones');}else if(['pin','zone'].includes(kind)&&performance.now()-downTime<500){const now=performance.now(),previous=lastPinTap;lastPinTap={kind,index,id:selected?.id,layout:L().id,time:now,x:event.clientX,y:event.clientY};if(previous&&previous.layout===L().id&&previous.kind===kind&&previous.index===index&&(kind!=='zone'||previous.id===selected?.id)&&now-previous.time<500&&Math.hypot(previous.x-event.clientX,previous.y-event.clientY)<10){lastPinTap=null;if(kind==='zone')openZoneEffects({kind:'zone',id:selected.id},event);else openEffects({kind:'pin',index},event);}}}
   });
   graph.addEventListener('dblclick',event=>{if(!active||tab!=='plan'||effects.session||pathLocked())return;if(tool==='shape'&&sketch){event.preventDefault();finishShape();return;}const p=toField(event),h=p&&(hit(p)||pathHit(p));if(h?.kind==='zone'){event.preventDefault();drag=null;openZoneEffects(h,event);return;}if(h&&['pin','path'].includes(h.kind)){event.preventDefault();drag=null;pendingPin=null;if(planningStep!=='pins')setStep('pins');const part=h.kind==='pin'?'pin':'path';choosePath(h.index,part);$(part==='pin'?'#pin-wait':'#path-x')?.focus({preventScroll:true});}});
-  // Leave pointer lock with the system cursor on the robot's centre (where the drawn cursor was).
-  function releaseCursor(){if(document.pointerLockElement!==graph)return;const m=graph.getScreenCTM(),x=m?m.a*preview.x+m.e:0,y=m?m.d*(fieldHeight()-preview.y)+m.f:0;
-    if(m)document.addEventListener('pointerlockchange',()=>void api.cursor?.(x,y).catch(()=>{}),{once:true});document.exitPointerLock();}
   graph.addEventListener('wheel',e=>{if(!active||project.view==='3d')return;e.preventDefault();zoomBy(Math.exp(-e.deltaY*(e.deltaMode===1?.05:.0015)),e.clientX,e.clientY);},{passive:false});
   // A zoomed field pans by dragging empty floor (anywhere in Run & review), middle-drag or Space+drag, and
   // two fingers pinch to zoom. A press on empty floor waits to see whether it moves: if it does not, it is
@@ -1471,7 +1634,7 @@ public class MyAuto implements DeckAutonomous {
   const zoomed=()=>zoom.z>1.001;
   function emptyFloor(e){if(tab==='run')return true;if(tab!=='plan'||sketch||targetPick||effects.session||!['pin','select','start'].includes(tool))return false;
     const p=toField(e);return !!p&&!hit(p)&&!pathHit(p)&&!planner.contains(p,planner.body(preview,geometry().footprint));}
-  function floorClick(e){graph.focus({preventScroll:true});const p=toField(e);if(tab!=='plan'||!p)return;if(tool==='pin'&&planningStep==='pins')addPin(p);else if(tool==='select'){selected=null;draw();zonePanel();pinPanel();}}
+  function floorClick(e){graph.focus({preventScroll:true});const p=toField(e);if(tab!=='plan'||!p)return;if(tool==='pin'&&planningStep==='pins')addPin(p);else if(tool==='select'){if(editing())setTool('pin');else{selected=null;draw();zonePanel();pinPanel();}}}
   const svgPoint=(x,y)=>new DOMPoint(x,y).matrixTransform(graph.getScreenCTM().inverse());
   function panFrom(id){const at=panning.pointers.get(id);Object.assign(panning,{id,x:at.x,y:at.y,cx:zoom.cx,cy:zoom.cy,pinch:null});}
   graph.addEventListener('pointerdown',e=>{if(!active||project.view==='3d')return;
@@ -1500,12 +1663,23 @@ public class MyAuto implements DeckAutonomous {
   // About 30 inches of route per second, between 2 and 20 seconds; stops if the route changes or the tab is left.
   $('#sim-preview-play').onclick=()=>{if(previewTimer)return previewStop();const c=previewPath();if(!c)return;if(previewAt>=1000)previewAt=0;const seconds=Math.max(2,Math.min(20,c.poses.at(-1).s/30));let last=performance.now();
     $('#sim-preview-play').textContent='Pause';const tick=now=>{previewAt=Math.min(1000,previewAt+(now-last)/seconds);last=now;$('#sim-preview').value=String(Math.round(previewAt));drawPreview();if(previewAt<1000&&tab==='plan'&&L().route===c.route)previewTimer=requestAnimationFrame(tick);else previewStop();};previewTimer=requestAnimationFrame(tick);};
-  for(const b of $$('[data-zoom]'))b.onclick=()=>{if(b.dataset.zoom==='fit'){zoom.z=1;applyZoom();}else zoomBy(b.dataset.zoom==='in'?1.4:1/1.4);};
+
   // A drag that ends without its pointer coming up keeps what it moved, as one that does.
   const dropDrag=()=>{const moved=drag?.moved&&drag.kind;drag=null;if(moved)changed(moved==='pin'||moved==='control'?'pins':'zones');};
-  graph.addEventListener('pointercancel',()=>{releaseCursor();if(graph.dataset.dragging)schedulePlan();delete graph.dataset.dragging;$('#sim-grab-cursor')?.remove();clearTimeout(hold?.timer);hold=null;pendingPin=null;pointer=null;stroke=null;showDraft(null);preview={...start};dropDrag();draw();});
-  graph.addEventListener('keydown',event=>{
+  graph.addEventListener('pointercancel',()=>{if(graph.dataset.dragging)schedulePlan();delete graph.dataset.dragging;$('#sim-grab-cursor')?.remove();clearTimeout(hold?.timer);hold=null;pendingPin=null;pointer=null;stroke=null;showDraft(null);preview={...start};dropDrag();draw();});
+  for(const surface of [graph,stage3])surface.addEventListener('keydown',event=>{
     if(effects.session||!active||tab!=='plan'||event.ctrlKey||event.metaKey||event.altKey||pathLocked())return;
+    if(gesture&&event.key==='Escape'){
+      event.preventDefault();cancelGesture();return;
+    }
+    if(editing()&&event.key==='Enter'&&!event.repeat){
+      event.preventDefault();if(startMode())try{commit(preview);}catch(err){status('#start-status',err.message);return;}
+      $('#sim-add-path').click();return;
+    }
+    if(editing()&&['[',']'].includes(event.key)){
+      event.preventDefault();const pose=editPose(),heading=field.heading(pose.heading+(event.key===']'?15:-15));
+      if(openPath()<0)commit(turnStart(heading));else{turnEndpoint(L().pins[openPath()],heading);changed('pins');}return;
+    }
     if(tool==='start'){
       const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[event.key];
       if(delta){event.preventDefault();preview=field.constrain({...preview,x:preview.x+delta[0],y:preview.y+delta[1]},geometry());draw();}
@@ -1514,7 +1688,7 @@ public class MyAuto implements DeckAutonomous {
       return;
     }
     if(tool==='shape'&&sketch){if(event.key==='Enter'){event.preventDefault();finishShape();return;}if(event.key==='Escape'){event.preventDefault();sketch=null;cursor=null;showDraft(null);return;}if(event.key==='Backspace'){event.preventDefault();sketch.pop();if(!sketch.length)sketch=null;showDraft(null);return;}}
-    if(event.key==='Escape'){targetPick=null;tool='select';showDraft(null);dropDrag();draw();return;}
+    if(event.key==='Escape'){targetPick=null;selected=null;pinPanel();tool=planningStep==='pins'?'pin':'select';showDraft(null);dropDrag();draw();return;}
     if(!selected)return;
     if(event.key==='Enter'&&['pin','path'].includes(selected.kind)){event.preventDefault();choosePath(selected.index,openPart);$(openPart==='pin'?'#pin-wait':'#path-x')?.focus({preventScroll:true});return;}
     if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();removeSelected();return;}
@@ -1524,15 +1698,22 @@ public class MyAuto implements DeckAutonomous {
     else if(selected.kind==='zone'&&(event.key==='['||event.key===']')){event.preventDefault();target.angle=((target.angle||0)+(event.key===']'?15:-15)+360)%360;changed('zones');}
   });
   function addPin(p){
-    if(L().pins.length>=32)return status('#sim-plan-status','You can add up to 32 pins.');const q=placePin(p);
+    if(L().pins.length>=32)return status('#sim-plan-status','You can add up to 32 pins.');
+    placeStart.open=false;tool='pin';const q=placePin(p);
     // With a whole path from the start (as a drawn or imported pin), so opening its card adds nothing for Ctrl+Z to undo.
-    L().pins.push({x:q.x,y:q.y,wait:0,action:'',path:planner.pathEffects()});selected={kind:'pin',index:L().pins.length-1};selectTab('plan');changed('pins');if(Math.hypot(q.x-p.x,q.y-p.y)>.75)status('#sim-plan-status',`Pin ${L().pins.length} moved so the whole robot stays on the field.`);
+    L().pins.push({x:q.x,y:q.y,wait:0,action:'',path:planner.pathEffects()});selected={kind:'pin',index:L().pins.length-1};selectTab('plan');changed('pins');$('#sim-pin-list [data-path]:last-child')?.scrollIntoView({block:'nearest'});fieldFocus();if(Math.hypot(q.x-p.x,q.y-p.y)>.75)status('#sim-plan-status',`Pin ${L().pins.length} moved so the whole robot stays on the field.`);
   }
   function removeSelected(){
     const l=L();if(selected?.kind==='zone')l.zones=l.zones.filter(z=>z.id!==selected.id);else if(['pin','path'].includes(selected?.kind))l.pins.splice(selected.index,1);else return;
     const kind=selected.kind;selected=null;changed(kind==='zone'?'zones':'pins');
   }
-  function setTool(next){if(!['select','rect','circle','triangle','shape','pin','draw','start'].includes(next))return;if(sketch&&next!=='shape')finishShape();tool=next;if(next==='start')preview={...start};if(next!=='select'&&project.view==='3d')void setView('2d');else draw();graph.focus({preventScroll:true});}
+  function setTool(next){if(!['select','rect','circle','triangle','shape','pin','draw','start'].includes(next))return;if(sketch&&next!=='shape')finishShape();tool=next;
+    if(next==='pin'||next==='draw'){
+      placeStart.open=false;openCards.clear();
+      selected=L().pins.length?{kind:'pin',index:L().pins.length-1}:null;
+      pinPanel();placeStart();
+    }
+    if(next==='start')preview={...start};if(['rect','circle','triangle','shape'].includes(next)&&project.view==='3d')void setView('2d');else draw();fieldFocus();}
   for(const b of $$('[data-tool]'))b.onclick=()=>setTool(b.dataset.tool);
   $('#sim-shape-finish').onclick=()=>finishShape();
   $('#sim-shape-undo').onclick=()=>{if(!sketch)return;sketch.pop();if(!sketch.length)sketch=null;showDraft(null);};
@@ -1573,48 +1754,58 @@ public class MyAuto implements DeckAutonomous {
   let openPart='path';
   // The cards that are open (by path number). They stay open until closed, so several can be edited and previewed.
   const openCards=new Set();
-  function choosePath(i,part='path'){selected=i<0?null:{kind:'pin',index:i};openPart=part;pinPanel();draw();if(i>=0){const row=$(`#sim-pin-list [data-${part==='pin'?'pin':'path'}="${i}"]`);if(part==='pin'&&row)row.querySelector('details').open=true;row?.scrollIntoView({block:'nearest'});}}
+  function choosePath(i,part='path'){placeStart.open=false;tool='select';openCards.clear();if(part==='pin')openCards.add(i);selected=i<0?null:{kind:'pin',index:i};openPart=part;pinPanel();draw();if(i>=0){const row=$(`#sim-pin-list [data-${part==='pin'?'pin':'path'}="${i}"]`);if(part==='pin'&&row)row.querySelector('details').open=true;row?.scrollIntoView({block:'nearest'});}}
   const xy=p=>`(${field.round(p.x)}, ${field.round(p.y)})`;
   function pinPanel(){
     const list=$('#sim-pin-list'),l=L(),open=openPath(),holonomic=C.drives[project.robot.drivetrain].holonomic,p=l.pins[open];
-    $('#sim-add-path').disabled=l.pins.length>=32;
+    $('#sim-add-path').disabled=l.pins.length>=32;$('#sim-clear-pins').disabled=!l.pins.length;
     // Rebuild only when the rows or the open card's fields change, so typing and Tab keep their place.
     // Selecting a pin or a path (on the field, or from a route check) opens its card as well. Adding, removing or
     // reordering paths renumbers them, so the open set starts again from the selected one.
     const sameRoute=openCards.layout===l.id&&openCards.count===l.pins.length;
     if(!sameRoute){openCards.clear();openCards.layout=l.id;openCards.count=l.pins.length;openCards.last=-1;}
-    if(open>=0&&open!==openCards.last)openCards.add(open);openCards.last=open;
+    if(open!==openCards.last&&!openCards.has(open))openCards.clear();openCards.last=open;
     const opened=[...openCards].filter(i=>l.pins[i]).sort((a,b)=>a-b),key=q=>[q.path?.rotate,q.path?.style,finite(q.turn)?q.turnMode||'absolute':'keep',q.action,q.path?.action,q.steps,q.path?.steps,q.path?.controls?.length||0];
     // A card's boxes write to its own pin and path: those are filled in where they are, and every card is built again when
     // Undo, Optimize, an import or the pop-up put others in their place.
     for(const i of opened){const q=l.pins[i];q.path=Object.assign(q.path||{},planner.pathEffects(q.path));}
     const objects=l.pins.flatMap(q=>[q,q.path]),same=objects.length===openCards.objects?.length&&objects.every((o,i)=>o===openCards.objects[i]);openCards.objects=objects;
-    const shape=JSON.stringify([l.id,l.style,l.pins.length,opened,holonomic,project.tuning.maxPathSpeed,JSON.stringify(stepCatalog()),opened.map(i=>key(l.pins[i]))]);
+    const shape=JSON.stringify([l.id,l.style,l.pins.length,open,opened,holonomic,project.tuning.maxPathSpeed,JSON.stringify(stepCatalog()),opened.map(i=>key(l.pins[i]))]);
     if(same&&list.dataset.shape===shape)return syncPaths();
     const focus=list.contains(document.activeElement)?document.activeElement.id:'';list.dataset.shape=shape;
     const first=document.createElement('li');first.className='sim-path-start';
     first.innerHTML='<span class="sim-badge">S</span><span class="sim-path-title">Start</span><span class="sim-path-at" data-at></span><button type="button" class="text-button" data-edit-start aria-expanded="false">Edit</button>';
     // Start opens in place: the starting pose form drops down inside its card. There is no Starting pose step.
     // While it is open the field places the robot (drag it, or arrow keys and Enter), as the Starting pose step did.
-    first.querySelector('[data-edit-start]').onclick=()=>{placeStart.open=!placeStart.open;if(placeStart.open)void setView('2d');tool=placeStart.open?'start':'pin';preview={...start};placeStart();draw();if(placeStart.open)$('#start-x').focus();};
+    first.querySelector('[data-edit-start]').onclick=()=>{placeStart.open=!placeStart.open;selected=null;openCards.clear();pinPanel();tool=placeStart.open?'start':'pin';preview={...start};placeStart();draw();if(placeStart.open)$('#start-x').focus();};
     // The form is one element that moves between the card and its step: take it out before the card is rebuilt.
     $('#sim-start-step').prepend($('#sim-start-controls'));
     list.replaceChildren(first,...l.pins.map((q,i)=>{
       const previous=list.querySelector(`[data-path="${i}"]`),isOpen=openCards.has(i);
       const wasOpen=part=>sameRoute&&previous?.querySelector(`[data-path-options="${part}"]`)?.open;
-      const card=pathRow(q,i,isOpen,holonomic,wasOpen('drive'));card.append(pinRow(q,i,isOpen,wasOpen('pin')));return card;
+      const card=pathRow(q,i,isOpen,holonomic,wasOpen('drive'));card.append(pinRow(q,i,isOpen,wasOpen('pin')));
+      if(i===open){
+        card.classList.add('editing-pose');
+        const options=document.createElement('button');
+        options.type='button';options.className='secondary pose-options';options.textContent=isOpen?'Done':'Path settings';
+        options.setAttribute('aria-expanded',String(isOpen));
+        options.onclick=()=>{if(isOpen)openCards.delete(i);else openCards.add(i);pinPanel();list.querySelector('.pose-options')?.scrollIntoView({block:'nearest'});};
+        card.querySelector('.sim-path-head').after(options);
+        for(const d of card.querySelectorAll('details'))d.addEventListener('toggle',()=>{if(d.open)d.scrollIntoView({block:'nearest'});});
+      }
+      return card;
     }));
-    if(!l.pins.length){const li=document.createElement('li');li.className='hint sim-path-empty';li.textContent='Choose Place on field to pick the first endpoint, or Add path to place one nearby.';list.append(li);}
+    if(!l.pins.length){const li=document.createElement('li');li.className='hint sim-path-empty';li.textContent='Drag the robot to your first stop. Release to add a path. To move the starting position, choose Edit.';list.append(li);}
     placeStart();syncPaths();syncPreviewButtons();if(focus)document.getElementById(focus)?.focus({preventScroll:true});
   }
   const anchorAt=e=>{const r=e.target.getBoundingClientRect();return {clientX:r.left,clientY:r.top};};
   function pathRow(p,i,isOpen,holonomic,detailsOpen){
     const l=L(),li=document.createElement('li'),name=`Path ${i+1}`;li.className='sim-path-row'+(isOpen?' selected':'');li.dataset.path=i;
     li.innerHTML=`<div class="sim-path-head"><button type="button" class="sim-path-pick" aria-expanded="${isOpen}"><span class="sim-path-swatch"></span><span class="sim-path-title">${name}</span><span class="sim-path-at" data-at></span></button><button type="button" class="icon-button" data-move="-1" aria-label="Move ${name} earlier" title="Move earlier"${i===0?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-arrow-up"/></svg></button><button type="button" class="icon-button" data-move="1" aria-label="Move ${name} later" title="Move later"${i===l.pins.length-1?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-arrow-down"/></svg></button><button type="button" class="icon-button" data-duplicate aria-label="Duplicate ${name}" title="Make a copy right after it"${l.pins.length>=32?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-copy"/></svg></button><button type="button" class="icon-button" data-remove aria-label="Delete ${name} and its pin" title="Delete path and its pin"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-x"/></svg></button></div><p class="sim-pin-summary hint"></p>`;
-    const toggle=()=>{if(!isOpen)return choosePath(i,'path');openCards.delete(i);if(previewOnly===i)previewStop();if(['pin','path'].includes(selected?.kind)&&selected.index===i)selected=null;pinPanel();draw();};
-    li.querySelector('.sim-path-pick').onclick=toggle;li.querySelector('.sim-path-pick').title=isOpen?'Close':`Edit ${name} and Pin ${i+1}`;
+    const toggle=()=>{choosePath(i);fieldFocus();};
+    const pick=li.querySelector('.sim-path-pick');pick.onclick=toggle;pick.removeAttribute('aria-expanded');pick.setAttribute('aria-pressed',String(openPath()===i));pick.title='Move or turn the robot at '+name;
     // Anywhere on a closed card opens it (its own buttons still do their own thing).
-    if(!isOpen)li.onclick=e=>{if(!e.target.closest('button,input,select,textarea,a'))toggle();};
+    if(!isOpen&&openPath()!==i)li.onclick=e=>{if(!e.target.closest('button,input,select,textarea,a'))toggle();};
     for(const b of li.querySelectorAll('[data-move]'))b.onclick=()=>{const j=i+Number(b.dataset.move);if(!l.pins[j])return;[l.pins[i],l.pins[j]]=[l.pins[j],l.pins[i]];openCards.clear();openCards.last=-1;selected={kind:'pin',index:j};changed('pins');};
     li.querySelector('[data-remove]').onclick=()=>{l.pins.splice(i,1);selected=null;changed('pins');};
     // The copy keeps the path's settings (not its curve handles, which belonged to the original's start) and ends a short way along, at the nearest clear spot.
@@ -1718,14 +1909,14 @@ public class MyAuto implements DeckAutonomous {
   async function plan(){
     // Export shows whether the route can be sent, so it is drawn again however a plan ends.
     if(native){try{await ready();}catch(e){planError=e.message;status('#sim-plan-status',e.message);exportRender();return null;}}
-    const l=L(),seq=++planSeq;refreshDiagnostics();if(!l.pins.length){l.route=null;analysisPending=false;planError='';refreshDiagnostics();draw();status('#sim-plan-status','Add pins to make a route.');return null;}
+    const l=L(),seq=++planSeq;refreshDiagnostics();if(!l.pins.length){l.route=null;analysisPending=false;planError='';refreshDiagnostics();draw();status('#sim-plan-status','');return null;}
     if(native&&!info)return null;
     if(!l.route)status('#sim-plan-status','Planning the route…');
     try{const route=await planWith(planRequest(l.style));if(seq!==planSeq||l!==L())return null;route.defaultPower=project.tuning.maxPathSpeed??.8;l.route=route;blockedPin=-1;planError='';
       // Paths it could not keep clear stay listed, as warnings: the route runs and those paths are yellow.
       const unclear=Array.isArray(route.unclear)?route.unclear:[];diagnostics=unclear.map(u=>({pin:u.pin,code:u.code,message:unclearText(u)}));analysisPending=false;refreshDiagnostics();save();draw();
-      const stops=route.stops.filter(s=>s.wait>0).length,avoid=info?.obstacleName?` and ${info.fieldName}'s ${info.obstacleName}`:'';
-      status('#sim-plan-status',unclear.length?`Route ready to run. ${unclearPaths()} ${unclear.length>1?'run':'runs'} into something. Move the yellow endpoints to avoid collisions.`:`Route ready: ${route.length.toFixed(0)} in${stops?`, ${stops} pause${stops>1?'s':''}`:''}. It keeps at least ${(route.clearance/2).toFixed(1)} in from your zones${avoid}.`);
+      const stops=route.stops.filter(s=>s.wait>0).length;
+      status('#sim-plan-status',unclear.length?`Route ready to run. ${unclearPaths()} ${unclear.length>1?'run':'runs'} into something. Move the yellow endpoints to avoid collisions.`:`Route ready: ${route.length.toFixed(0)} in${stops?`, ${stops} pause${stops>1?'s':''}`:''} · ${(route.clearance/2).toFixed(1)} in clearance`);
       tested();programPanel();if(!unclear.length)void autoExport();scheduleEstimate();exportRender();return route;
     }catch(e){if(seq===planSeq){l.route=null;planError=e.message;analysisPending=false;diagnostics=e.issues?.length?e.issues:planner.analyze(planRequest(l.style).project,geometry().footprint,info?.fieldZones||[],geometry().bounds);const m=/pin (\d+)/i.exec(e.message);blockedPin=m?Number(m[1])-1:-1;if(!diagnostics.length)diagnostics=[{pin:blockedPin>=0?blockedPin:null,code:'path',message:e.message}];refreshDiagnostics();draw();status('#sim-plan-status',`${diagnostics.length} issue${diagnostics.length===1?'':'s'} found. The route checks above the paths list every path that needs changing.`);exportRender();}return null;}
   }
@@ -1765,7 +1956,7 @@ public class MyAuto implements DeckAutonomous {
   function rotatePanel(){const holonomic=C.drives[project.robot.drivetrain].holonomic;pressed('rotate',holonomic?(L().rotate===false?'off':'auto'):'auto');for(const b of $$('[data-rotate]'))b.disabled=!holonomic;
     $('#sim-rotate-note').textContent=!holonomic?'A tank drivetrain always turns the whole chassis between straight paths, and backs up to line up when there is no room to turn.':L().rotate===false?'Paths keep the starting heading unless you set a heading or turn on a path or pin. That heading then carries on to the next paths.':'Paths with no heading of their own may turn the robot to get past obstacles. A heading or turn you set on a path or pin always wins, and the next paths start from it. Dashed outlines show where the robot turns on the spot.';}
   $('#sim-clearance').onchange=e=>{L().clearance=Math.max(planner.MIN_CLEARANCE,finite(e.target.valueAsNumber)?e.target.valueAsNumber:L().clearance);e.target.value=L().clearance;changed('plan');};
-  $('#sim-clear-pins').onclick=()=>{L().pins=[];selected=null;changed('pins');};
+  $('#sim-clear-pins').onclick=()=>{L().pins=[];setTool('pin');changed('pins');};
   // A .pp from the Pedro Pathing visualizer (or Deck) replaces the starting pose and paths; one Ctrl+Z undoes it.
   $('#sim-import-pp').onclick=async()=>{try{const file=await api.simFile('pp-open');if(!file)return;const l=L(),fp=geometry().footprint,r=exporter.fromPP(file.text,{field:l.field,bounds:geometry().bounds,robot:{length:fp.front+fp.rear,width:2*fp.half}});
     l.start=start=field.validate({...r.start},geometry());l.pins=r.pins.map(p=>({...p,path:planner.pathEffects(p.path)}));if(r.zones.length||r.exact)l.zones=r.zones;preview={...start};selected=null;inputs();changed('zones');if(native&&info)void api.sim('start',start).catch(()=>{});
@@ -1960,7 +2151,7 @@ public class MyAuto implements DeckAutonomous {
       if(t>=runData.duration()){replayTimer=0;runData.goLive();if(runState==='running'&&liveFrame&&!liveFrame.playing)void call('play').catch(e=>status('#sim-run-status',e.message));transport();return;}
       runData.seek(t);replayTimer=requestAnimationFrame(step);};
     replayTimer=requestAnimationFrame(step);runData.seek(t);transport();}
-  $('#sim-play').onclick=$('#sim-pause').onclick=()=>{
+  $('#sim-play').onclick=()=>{
     if(replayTimer)return replayStop();
     const running=runState==='running',playing=running&&!!liveFrame?.playing,live=!runData||runData.live();
     if(playing&&live)return void call('pause').catch(e=>status('#sim-run-status',e.message));
@@ -1968,7 +2159,7 @@ public class MyAuto implements DeckAutonomous {
     if(runData?.frames().length>1)replayPlay();};
   // Run & review opens with the autonomous already driven: the same route Run would drive is test-driven in the
   // background (a few seconds), and its frames fill the timeline, the graphs and the report, exactly as if the run had
-  // just ended, with the timeline at 0 s. Drag the timeline anywhere in the period or press the Pause button to play
+  // just ended, with the timeline at 0 s. Drag the timeline anywhere in the period or press Resume to play
   // from there; Run autonomous plays it from 0 s. Only for a planned route in Autonomous: teleop needs a driver, and a
   // run you watched in another mode is only replaced when Run is pressed (force).
   async function previewRun(force=false){
@@ -2063,11 +2254,10 @@ public class MyAuto implements DeckAutonomous {
   function demoPanel(){const demo=builtin(project.setupId),locked=pathLocked(),kit=demo&&!!MECH.PRESETS[project.robotPreset]?.adjustable;
     $('#sim-field-fixed').hidden=!locked;$('#sim-alliance-note').hidden=locked;
     document.querySelector('[data-field-page] .sim-setup-cols').inert=locked;for(const id of ['#sim-start-step','#sim-obstacle-step'])$(id).inert=locked;
-    // Of the route step only the route's own controls hold still: its export, Send to robot and Next stay usable, so the demo's route can go on a robot.
     // Its help (?) stays open to everyone: only the bar's editing controls hold still.
     const pathBar=$('#sim-add-path')?.closest('.sim-path-bar');if(pathBar)pathBar.inert=false;
     for(const el of [$('#sim-zone-editor'),...(pathBar?[...pathBar.children].filter(c=>!c.matches('.sim-help-button')):[]),$('.sim-path-tools'),$('#sim-pin-list'),$('#sim-clearance')?.closest('.start-xy')])if(el)el.inert=locked;
-    $('.sim-toolbar [data-tool]').parentElement.classList.toggle('sim-demo-locked',locked);root.toggleAttribute('data-demo',locked);
+    root.toggleAttribute('data-demo',locked);
     document.querySelector('[data-setup-page=controller]').toggleAttribute('data-demo',kit);kitSensingPanel();demoMechanisms(demo);
     const note=$('#sim-demo-note'),full=project.layouts.length>=MAX_PATHS;note.hidden=!locked;
     note.querySelector('p').textContent=full?'Run the demo in Run & review. Delete one of your other routes to make room for a new one.':'Run the demo in Run & review, or create your own route on this field.';
@@ -3504,7 +3694,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Switching to measured numbers starts from the worked-out ones.
   $('#sim-timed-measured').onchange=e=>{if(e.target.checked){Object.assign(project.timing,info?.timing?{forwardSpeed:info.timing.forwardSpeed,strafeSpeed:info.timing.strafeSpeed,startup:info.timing.startup,stopping:info.timing.stopping,strafeStopping:info.timing.strafeStopping}:{});project.timing.source='measured';}else project.timing.source='robot';save();robotPanel();reload();};
   $('#sim-appearance').onchange=e=>{if(e.target.value==='strafer'&&swerveDrive()){e.target.value=project.robot.appearance;return;}project.robot.appearance=e.target.value;project.needsCad=false;if(e.target.value!=='custom')project.model=null;if(e.target.value==='strafer')project.robot.drivetrain='mecanum';settle();robotPanel();void placeModel();};
-  $('#sim-use-measurements').onclick=()=>{project.needsCad=false;save();robotPanel();setupPanel();stageMarks();$('[data-setup-page=robot] .sim-setup-nav .primary')?.focus();};
+  $('#sim-use-measurements').onclick=()=>{project.needsCad=false;save();robotPanel();setupPanel();stageMarks();$('#sim-setup-step-robot')?.focus();};
   const M=()=>window.DeckRobotModel,modelCache=new Map(),LIGHT_TRIANGLES=400000;
   async function three(){await script('vendor/three-view.js');await script('sim-robot-model.js');}
   // The Test setup's robot (ui/sim-test-robot.js): generated from FTC parts and stored like a CAD import, with its joints.
@@ -3908,7 +4098,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     $('#sim-field-official').textContent=l.field==='empty'?'':`The official ${GAMES[l.field]} field is ${(b.x1-b.x0).toFixed(1)} × ${(b.y1-b.y0).toFixed(1)} in inside the perimeter wall. FTC sets this size, so you can’t change it. To keep a separate plan, add another route.`;
   }
   async function switchLayout(id){
-    if(native&&info)await api.sim('stop');project.active=id;info=null;const l=L();selected=null;trail=[];frame=null;start=l.start||field.edgePose(0,geometry());preview={...start};tool=l.start?'select':'start';save();fieldArtKey='';
+    if(native&&info)await api.sim('stop');project.active=id;info=null;const l=L();selected=null;trail=[];frame=null;start=l.start||field.edgePose(0,geometry());preview={...start};placeStart.open=false;tool=l.start?(planningStep==='pins'?'pin':'select'):'start';save();fieldArtKey='';
     layoutPanel();inputs();planningPanel();pinPanel();zonePanel();tested();robotPanel();pathPanel();demoPanel();draw();view3d?.setField(null,l);await reloadNow();void exportPanel();if(($('#sim-3d').hidden?'2d':'3d')!==project.view)await setView(project.view);
   }
   // The route moves to BIOBUZZ or an empty field and stays as it is: its start, paths, settings and the name the team gave it.
@@ -4228,7 +4418,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // ------------------------------------------------------------------ views
   function script(src){return script.cache[src]||(script.cache[src]=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>{delete script.cache[src];reject(Error(`Could not load ${src}.`));};document.head.append(s);}));}
   script.cache={};
-  function state3d(){return {layout:L(),start,info,trail,frame,hitboxes:project.hitboxes,preview:tab==='plan'&&previewAt>0&&previewPose()||null};}
+  function state3d(){
+    const pose=editing()?editPose():null;
+    const stamp=gesture?.mode==='stamp';
+    return {planning:tab==='plan'&&planningStep==='pins',pinIndex:stamp?-1:openPath(),editPose:pose,editGhost:pose&&(openPath()>=0||stamp)?start:null,handle:pose&&grip(pose),stroke:stamp?[gesture.initial,pose]:stroke,layout:L(),start,info,trail,frame,hitboxes:project.hitboxes,preview:tab==='plan'&&previewAt>0&&previewPose()||null};}
   // Run & review's 2D is the 3D scene seen straight down, under the 2D field's labels, route, pins and trail (which
   // keep its zoom, pan and readout). Path planning's 2D stays the drawn field; so does Run & review's without WebGL.
   function topDown(){return tab==='run'&&project.view!=='3d'&&!topFailed;}
@@ -4237,10 +4430,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function topFrame(){const m=graph.getScreenCTM(),c=view3d?.canvas();if(!m||!c)return null;const r=c.getBoundingClientRect(),i=m.inverse(),a=new DOMPoint(r.left,r.top).matrixTransform(i),b=new DOMPoint(r.right,r.bottom).matrixTransform(i),h=fieldHeight();return {x0:a.x,x1:b.x,y0:h-b.y,y1:h-a.y};}
   async function setView(next){
     project.view=next;save();pressed('view',next);const three3=next==='3d',top=topDown();$('#sim-3d').hidden=!three3&&!top;graph.style.display=three3?'none':'';root.toggleAttribute('data-top-down',top);applyZoom();
-    // −/Fit/+ zoom the 2D field only, so 3D shows Hitboxes in their place; the top-down view has both.
-    $('[data-tool]').parentElement.classList.toggle('three',three3);$('#sim-hitboxes').hidden=!three3&&!top;$('.sim-zoom').hidden=three3;$('#sim-hitboxes').setAttribute('aria-pressed',String(project.hitboxes));videoRefresh?.();
+    $('#sim-hitboxes').hidden=!three3&&!top;$('#sim-hitboxes').setAttribute('aria-pressed',String(project.hitboxes));videoRefresh?.();
     if(three3||top){
-      if(three3)tool='select';
+      if(three3&&planningStep!=='pins')tool='select';
       try{
         await three();await script('sim-3d.js');
         if(!scene3d())return;
@@ -4249,7 +4441,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
         if(!scene3d()||!view3d)return;
         view3d.setModel(fieldRig());view3d.resize();view3d.update(frame,state3d());
       }catch(e){show2d(e.message);}
-    }else if(tab==='plan'&&planningStep==='pins'&&tool==='select')tool='pin';
+    }else if(tab==='plan'&&planningStep==='pins'&&tool==='select'&&openPath()<0)tool='pin';
     draw();
   }
   function show2d(message){
@@ -4262,14 +4454,14 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   for(const b of $$('[data-view]'))b.onclick=()=>void setView(b.dataset.view);
   $('#sim-hitboxes').onclick=()=>showHitboxes(!project.hitboxes);
   $('#sim-game-elements').onchange=e=>{L().elements=e.target.checked;save();reload();};
-  function selectTab(name){if(tab!==name){pointer=null;drag=null;}tab=name;if(name==='run')setTimeout(()=>void previewRun(),0);if(active&&!project.setupDone){project.setupDone=true;save();}root.dataset.tab=name;const placed=name==='plan'&&tool==='start'&&!!L().start&&!startMode();if(placed)tool=planningStep==='pins'?'pin':'select';if(name==='plan'&&startMode())tool='start';for(const b of $$('[data-tab]')){b.setAttribute('aria-selected',String(b.dataset.tab===name));b.tabIndex=b.dataset.tab===name?0:-1;}railFit();for(const p of root.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;$('.simulation-layout').hidden=name==='video';studio?.show(name==='video');$('.sim-toolbar [data-tool]').parentElement.hidden=name!=='plan';$('#sim-telemetry').hidden=name!=='run';$('#sim-run-timing').hidden=name!=='run';$('.sim-planning-steps').hidden=name!=='plan'||!hasObstacleStep();
+  function selectTab(name){if(tab!==name){pointer=null;drag=null;cancelGesture();}tab=name;if(name==='run')setTimeout(()=>void previewRun(),0);if(active&&!project.setupDone){project.setupDone=true;save();}root.dataset.tab=name;const placed=name==='plan'&&tool==='start'&&!!L().start&&!startMode();if(placed)tool=planningStep==='pins'?'pin':'select';if(name==='plan'&&startMode())tool='start';for(const b of $$('[data-tab]')){b.setAttribute('aria-selected',String(b.dataset.tab===name));b.tabIndex=b.dataset.tab===name?0:-1;}railFit();for(const p of root.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;$('.simulation-layout').hidden=name==='video';studio?.show(name==='video');$('#sim-telemetry').hidden=name!=='run';$('#sim-run-timing').hidden=name!=='run';$('.sim-planning-steps').hidden=name!=='plan'||!hasObstacleStep();
     document.body.classList.toggle('sim-workspace',active);if($('#sim-live-status'))$('#sim-live-status').hidden=name!=='plan'||!$('#sim-live-status').textContent;window.scrollTo(0,0);if(name==='plan')planningPanel();if(placed)draw();fieldHelp();stageMarks();if(name!=='video')refreshDiagnostics();if(name!=='run'&&frame?.playing)void call('pause');if(project.view!=='3d'&&root.hasAttribute('data-top-down')!==topDown())void setView('2d');view3d?.resize();modelPreview?.resize?.();}
   // Field obstacles are a step only on the empty field; game fields go from the start straight to paths.
   const hasObstacleStep=()=>L().field==='empty';
   function planningPanel(){if(planningStep==='zones'&&!hasObstacleStep())planningStep='pins';const zones=hasObstacleStep();$('#sim-step-zones').hidden=!zones;
     // Paths is the only step on a game field, so the step tabs show only where Field obstacles is a step too.
     $('.sim-planning-steps').hidden=tab!=='plan'||!zones;$('.sim-planning-steps').style.setProperty('--steps',2);
-    root.dataset.step=planningStep;$('#sim-start-step').hidden=true;$('#sim-obstacle-step').hidden=planningStep!=='zones';$('#sim-route-step').hidden=planningStep!=='pins';for(const step of ['zones','pins']){const button=$('#sim-step-'+step);button.setAttribute('aria-pressed',String(planningStep===step));button.setAttribute('aria-selected',String(planningStep===step));}$('.sim-toolbar [data-tool]').parentElement.hidden=tab!=='plan';for(const b of $$('[data-tool]'))b.hidden=['pin','draw'].includes(b.dataset.tool)?planningStep!=='pins':b.dataset.tool==='select'?false:planningStep!=='zones';}
+    root.dataset.step=planningStep;$('#sim-start-step').hidden=true;$('#sim-obstacle-step').hidden=planningStep!=='zones';$('#sim-route-step').hidden=planningStep!=='pins';for(const step of ['zones','pins']){const button=$('#sim-step-'+step);button.setAttribute('aria-pressed',String(planningStep===step));button.setAttribute('aria-selected',String(planningStep===step));}for(const b of $$('[data-tool]'))b.hidden=['pin','draw'].includes(b.dataset.tool)?planningStep!=='pins':planningStep!=='zones';}
   // Where the starting pose form is: inside the Start card of the path list while that is open, else put away (hidden).
   function placeStart(){
     const card=$('#sim-pin-list .sim-path-start'),box=$('#sim-start-controls'),home=$('#sim-start-step'),inCard=!!(placeStart.open&&planningStep==='pins'&&card);
@@ -6011,16 +6203,12 @@ r.sensorPlace=sp;
   // Every robot a team can change, a kit and its demo included, is set up on the same Mechanisms page (Your robot: Chassis, its
   // Control Hub, each wheel, odometry...). Only a preset that cannot be changed has none; the old kit-only Chassis step is gone.
   function stepHidden(step){const p=project.robotPreset&&MECH.PRESETS[project.robotPreset];return step==='controller'||!!p&&!p.adjustable&&step==='mechanisms';}
-  // A ready-made robot has no CAD to import, so its step stays Robot.
-  const stepName=s=>SETUP_NAMES[s];
   // Each step bar numbers the steps it shows (not the tools beside them).
   function flowNumbers(){for(const nav of $$('.flow-steps')){let n=0;for(const b of nav.querySelectorAll('button:not(.flow-tool)')){if(b.hidden)continue;n++;const num=b.querySelector('.flow-num');if(num&&num.textContent!==String(n))num.textContent=String(n);}}}
   function setupSteps(){const game=L().field==='biobuzz',page=document.querySelector('[data-setup-page=mechanisms]');
-    const shown=SETUP_ORDER.filter(s=>!stepHidden(s)),ftc=project.controller==='ftc';for(const s of SETUP_ORDER){const b=$(`#sim-setup-step-${s}`);if(b)b.hidden=stepHidden(s);}
+    const ftc=project.controller==='ftc';for(const s of SETUP_ORDER){const b=$(`#sim-setup-step-${s}`);if(b)b.hidden=stepHidden(s);}
     // Hubs and Configure: a Control Hub's, or for a MotionModule its own page (named MotionModule) and its hardware.py (ui/sim-mm-setup.js).
     {const b=setupRoot?.querySelector('.setup-flow [data-flow=setup]');if(b){const name=ftc?'Hubs':'MotionModule',t=[...b.childNodes].find(n=>n.nodeType===3);if(t&&t.textContent!==name)t.textContent=name;}}flowNumbers();
-    const after=s=>shown[shown.indexOf(s)+1]||(setupConn?'hubs':'plan'),before=s=>shown[shown.indexOf(s)-1];
-    for(const [s,dir] of [['connect','next'],['connect','back'],['robot','next'],['robot','back'],['mechanisms','next'],['mechanisms','back'],['controller','next'],['controller','back']]){const b=document.querySelector(`[data-setup-page=${s}] .sim-setup-nav ${dir==='next'?'.primary':'.secondary'}`);if(!b)continue;const to=dir==='next'?after(s):before(s);if(dir==='back'){b.hidden=!to;if(!to)continue;}b.dataset.setupGo=to;b.textContent=dir==='next'?(to==='plan'?'Start path planning':to==='hubs'?(ftc?'Next: Hubs':'Next: MotionModule'):`Next: ${stepName(to)}`):'Back';}
     page.querySelector('h2+.hint').textContent=ftc?'Add the parts that move. Set their ports, names and the robot’s IMU in Setup → Configure.':'Choose a wheel to set its position.';
     page.dataset.game=String(game);for(const id of ['#mech-flywheel','#mech-preloads'])if(!game)$(id).hidden=true;
   }
@@ -6032,20 +6220,15 @@ r.sensorPlace=sp;
   function showSetupStep(step,{keepNote=false}={}){flowChosen=true;if(step==='plan'||step==='field'){if(step==='plan'&&setupGate()&&setupGate()!=='field')return showSetupStep(setupGate());return openSimulate(step);}
     if(step==='hubs'){flowStep='setup';flowMarks();setupRender();if(!setupShown)void api.page?.('setup');return;}
     if(!keepNote)$('#sim-setup-resume').hidden=true;if(stepHidden(step))step=SETUP_ORDER.filter(s=>!stepHidden(s)&&SETUP_ORDER.indexOf(s)<SETUP_ORDER.indexOf(step)).at(-1)||'robot';setupGate();if(!project.controllerSet&&['connect','robot'].includes(flowStep)&&SETUP_ORDER.indexOf(step)>SETUP_ORDER.indexOf('robot'))project.controllerSet=true;setupStep=step;project.setupStep=step;project.setupFocus='';flowStep=step;setupStepPanel();setupGate();flowMarks();window.scrollTo(0,0);save();if(!setupShown)void api.page?.('setup');}
-  for(const b of $$('[data-setup-go]'))b.onclick=()=>{
-    // Continuing from valid dimensions confirms them even without an imported model.
-    if(b.closest('[data-setup-page=robot]')&&b.dataset.setupGo==='mechanisms'&&project.needsCad&&!$('#sim-use-measurements').disabled)$('#sim-use-measurements').click();
-    showSetupStep(b.dataset.setupGo);};
   $('#sim-panel-setup').addEventListener('input',e=>{if(e.target.type==='number')stageMarks();});$('#sim-panel-field').addEventListener('input',e=>{if(e.target.type==='number')stageMarks();});
   $('#sim-field-next').onclick=()=>showSetupStep('plan');
   setupStepPanel();
-  $('#sim-setup-next').onclick=()=>{showSetupStep($('#sim-setup-next').dataset.setupGo||'hubs');};$('#sim-step-zones').onclick=()=>setStep('zones');$('#sim-step-pins').onclick=()=>setStep('pins');$('#sim-zones-next').onclick=()=>setStep('pins');$('#sim-plan-next').onclick=()=>{const b=routeBlocked();if(!b)return selectTab('run');
-    status('#sim-plan-status',`Fix ${b.pin!=null?'path '+(b.pin+1):'the route'} before Run & review${b.message?': '+b.message:'.'}`);if(b.pin!=null)choosePath(b.pin,'path');$('#sim-plan-checks')?.scrollIntoView({block:'nearest'});};
+  $('#sim-step-zones').onclick=()=>setStep('zones');$('#sim-step-pins').onclick=()=>setStep('pins');$('#sim-zones-next').onclick=()=>setStep('pins');
     $('#sim-run-sensors').onclick=()=>{showSetupStep(stepHidden('mechanisms')?'controller':'mechanisms');$('#sim-sensor-cards button,#sim-kit-sensing button')?.focus();};$('#sim-run-plan').onclick=()=>{const b=routeBlocked();if(b?.pin!=null)return editPath(b.pin);selectTab('plan');setStep(L().start?'pins':'start');};
   // + Add path ends a new path one tile from the last point, toward the middle of the field
   // (or across it, from the middle).
   $('#sim-add-path').onclick=()=>{setTool('pin');const from=L().pins.at(-1)||start,b=geometry().bounds,c={x:(b.x0+b.x1)/2,y:(b.y0+b.y1)/2},d=Math.hypot(c.x-from.x,c.y-from.y),reach=24;
-    addPin(d>reach?{x:from.x+(c.x-from.x)/d*reach,y:from.y+(c.y-from.y)/d*reach}:{x:from.x,y:from.y+(from.y<c.y?reach:-reach)});$('#sim-pin-list .selected')?.scrollIntoView({block:'nearest'});};
+    const target=d>reach?{x:from.x+(c.x-from.x)/d*reach,y:from.y+(c.y-from.y)/d*reach}:{x:from.x,y:from.y+(from.y<c.y?reach:-reach)};addPin(nearestPin(target)||target);tool='select';draw();};
   $('#sim-obstacle-step').append($('#sim-zone-editor'),$('#sim-clear-zones'));
   function settingsViews(parent,groups){
     const nav=document.createElement('div');nav.className='sim-settings-tabs';nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Settings view');
@@ -6055,27 +6238,26 @@ r.sensorPlace=sp;
     nav.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();const i=panes.findIndex(p=>p.button===document.activeElement),next=(i+(event.key==='ArrowRight'?1:-1)+panes.length)%panes.length;choose(next);panes[next].button.focus();});parent.prepend(nav);choose(0);
     return {choose,shown:()=>panes.findIndex(p=>!p.pane.hidden),panes};
   }
-  const pathTools=document.createElement('details');pathTools.className='sim-fold sim-path-tools';
-  pathTools.append(Object.assign(document.createElement('summary'),{textContent:'Drawing and file tools'}));
+  const pathTools=document.createElement('div');pathTools.className='sim-path-tools';pathTools.setAttribute('role','group');pathTools.setAttribute('aria-label','Route tools');
+  const originalTools=$('[data-tool=draw]').parentElement;
   for(const [id,tools] of [['#sim-obstacle-step',['rect','circle','triangle','shape']],['#sim-route-step',['pin']]]){const group=document.createElement('div');group.className='segmented sim-seg sim-edit-tools';group.setAttribute('role','group');group.setAttribute('aria-label',id.includes('obstacle')?'Add obstacle':'Add paths');for(const tool of tools)group.append($(`[data-tool=${tool}]`));if(id==='#sim-route-step')$('.sim-path-bar').prepend(group);else $(id).insertBefore(group,$(id).children[1]);}
-  const drawTool=$('[data-tool=draw]');drawTool.className='secondary';pathTools.append(drawTool);
-  const routeStep=$('#sim-route-step'),routeChildren=[...routeStep.children],routeSettings=routeChildren.indexOf($('[data-style]').parentElement.previousElementSibling),routeExport=routeChildren.findIndex(n=>n.id==='sim-plan-next');
-  const nextRun=$('#sim-plan-next');nextRun.remove();
+  const drawTool=$('[data-tool=draw]');drawTool.className='secondary';pathTools.append(drawTool);originalTools.remove();
+  const routeStep=$('#sim-route-step'),routeChildren=[...routeStep.children],routeSettings=routeChildren.indexOf($('[data-style]').parentElement.previousElementSibling);
   const routeHelp=n=>n.matches('.sim-legend,.sim-shortcuts')||n.tagName==='P'&&n.textContent.startsWith('Each path');
   // One view: the paths themselves (the editing help opens over the list from the ? beside Add path). Of the options
   // for the whole route only Space around obstacles is left, with Optimize and the route's status line: they sit on the
   // right, above the route checks. Shape and turning are set on each path, so the route-wide switches are put away.
   const routeSpace=Object.assign(document.createElement('section'),{id:'sim-route-space',className:'sim-route-space'}),routeLegacy=Object.assign(document.createElement('div'),{id:'sim-route-legacy',hidden:true});
   routeSpace.setAttribute('aria-label','Route settings');
-  const routeOptions=document.createElement('details');routeOptions.className='sim-fold sim-route-options';
-  routeOptions.append(Object.assign(document.createElement('summary'),{textContent:'Route options'}));
-  const routeButtons=routeChildren.slice(routeSettings,routeExport).find(n=>n.matches('.button-row'));
-  for(const n of routeChildren.slice(routeSettings,routeExport)){if(n===routeButtons)continue;if(n.matches('.start-xy')||n.id==='sim-tested')routeOptions.append(n);else if(n.id==='sim-plan-status')routeSpace.append(n);else routeLegacy.append(n);}
-  routeSpace.append(routeOptions);
+  const routeOptions=document.createElement('div');routeOptions.className='sim-route-options';
+  routeOptions.append(Object.assign(document.createElement('h3'),{textContent:'Route options'}));
+  const routeButtons=routeChildren.slice(routeSettings).find(n=>n.matches('.button-row'));
+  for(const n of routeChildren.slice(routeSettings)){if(n===routeButtons)continue;if(n.matches('.start-xy')||n.id==='sim-tested')routeOptions.append(n);else if(n.id==='sim-plan-status')routeSpace.append(n);else routeLegacy.append(n);}
+  routeSpace.prepend(routeOptions);
   routeOptions.querySelector('#sim-optimize').title='Test-drives straight and curved shapes for each path and keeps the fastest one that stays clear and ends on target. It leaves any shape you picked yourself alone.';
-  pathTools.append(routeButtons);
-  settingsViews(routeStep,[['Paths',[...routeChildren.slice(0,routeSettings).filter(n=>!routeHelp(n)),pathTools]]]);
-  routeStep.append(routeLegacy,routeSpace,nextRun);
+  pathTools.append(...routeButtons.children);routeButtons.remove();
+  settingsViews(routeStep,[['Paths',[...routeChildren.slice(0,routeSettings).filter(n=>!routeHelp(n))]]]);
+  routeStep.append(routeLegacy,routeSpace,pathTools);
   liveStatus.after(diagnosticBox('sim-plan-diagnostics'));
   const helpButton=document.createElement('button'),helpPop=document.createElement('div'),helpHead=document.createElement('div'),helpClose=document.createElement('button');
   Object.assign(helpButton,{type:'button',className:'secondary sim-help-button',textContent:'?',title:'How to edit paths, and the keyboard shortcuts'});helpButton.setAttribute('aria-label','Path editing help');helpButton.setAttribute('aria-controls','sim-path-help');helpButton.setAttribute('aria-expanded','false');
@@ -6099,7 +6281,7 @@ r.sensorPlace=sp;
   const periods=Object.assign(document.createElement('details'),{id:'sim-period-fold',className:'sim-fold sim-period-fold'});periods.append(Object.assign(document.createElement('summary'),{id:'sim-period-summary'}),timers);
   // The column holds the controls and the period lengths, open under the speed; how the run went is in the run report,
   // so the column says something only when there is a problem (the routine lines and the live readout stay hidden).
-  runControls.append(clock,$('[data-practice]').parentElement,$('#sim-run').parentElement,periods,$('#sim-run-status'),$('#sim-error'),$('#sim-run-readiness'),$('#sim-run-plan'),$('#sim-run-sensors'));
+  runControls.append(clock,$('[data-practice]').parentElement,$('#sim-run').parentElement,$('.sim-run-buttons'),periods,$('#sim-run-status'),$('#sim-error'),$('#sim-run-readiness'),$('#sim-run-plan'),$('#sim-run-sensors'));
   runDetails.append($('#sim-practice-help'),$('#sim-telemetry'));
   {const line=runControls.querySelector('#sim-run-status'),routine=/^(Starting|Running|Finished|Practice is over|Stopped|Back at the starting pose|TeleOp practice started|Compiling and starting|Simulation closed)/;
     new MutationObserver(()=>line.classList.toggle('sim-routine',!line.textContent||routine.test(line.textContent))).observe(line,{childList:true,characterData:true,subtree:true});line.classList.add('sim-routine');}
@@ -6335,7 +6517,7 @@ r.sensorPlace=sp;
   // No fields are discarded, and the field itself stays in the same viewport.
   const sectionPages=[];
   // Run & review views scroll instead: graphs and logs are one block each.
-  for(const pane of $$('.sim-settings-page,#sim-start-controls').filter(p=>!p.closest('#sim-panel-run'))){
+  for(const pane of $$('.sim-settings-page,#sim-start-controls').filter(p=>!p.closest('#sim-panel-run,#sim-route-step'))){
     const nodes=[...pane.children],units=[];for(let i=0;i<nodes.length;i++){
       const unit=document.createElement('div');unit.className='sim-settings-unit';unit.append(nodes[i]);
       if(nodes[i].tagName==='LABEL'&&nodes[i+1]&&!nodes[i+1].matches('label,h2,h3'))unit.append(nodes[++i]);
@@ -6347,12 +6529,7 @@ r.sensorPlace=sp;
   function fitSettings(){
     if(!active||tab==='video')return;const shown=sectionPages.filter(e=>!e.pane.closest('[hidden]'));if(!shown.length)return;const bottom=Math.min(innerHeight-12,$('.sim-panel').getBoundingClientRect().bottom);
     for(const e of shown){if(!e.pane.getClientRects().length)continue;for(const unit of e.units)unit.hidden=false;e.bar.hidden=true;
-      const footer=e.pane.closest('#sim-route-step')?$('#sim-plan-next'):null;
-      // The path list is never paged away: it scrolls in the height the rest of its view leaves.
-      const list=e.pane.querySelector('#sim-pin-list');if(list){e.page=0;
-        const last=footer?.getClientRects().length?footer:e.pane,room=bottom-last.getBoundingClientRect().bottom;
-        list.style.maxHeight=Math.max(150,list.getBoundingClientRect().height+room-8)+'px';continue;}
-      const available=Math.max(90,bottom-e.pane.getBoundingClientRect().top-(footer?footer.getBoundingClientRect().height+14:0)-8),heights=e.units.map(unit=>unit.getBoundingClientRect().height);
+      const available=Math.max(90,bottom-e.pane.getBoundingClientRect().top-8),heights=e.units.map(unit=>unit.getBoundingClientRect().height);
       if(heights.reduce((a,b)=>a+b,0)<=available){e.page=0;continue;}
       const pages=[[]];let used=0;for(let i=0;i<e.units.length;i++){const h=heights[i];if(used+h>available-38&&pages.at(-1).length){pages.push([]);used=0;}pages.at(-1).push(i);used+=h;}
       e.page=Math.max(0,Math.min(pages.length-1,e.page));const focused=e.units.findIndex(unit=>unit.contains(document.activeElement));if(focused>=0)e.page=pages.findIndex(page=>page.includes(focused));

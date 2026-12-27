@@ -169,8 +169,9 @@ window.DeckSim3D={create(host,options){
     const target=new THREE.WebGLRenderTarget(1,1),before=renderer.getRenderTarget();renderer.setRenderTarget(target);const done=renderer.compileAsync(group,sun.shadow.camera,scene);renderer.setRenderTarget(before);
     return done.finally(()=>{standIns.add(...group.children);target.dispose();});
   }
+  const planning=()=>!video&&!!(state?.planning??state?.editPose);
   function overlays(){
-    const s=state;if(!s)return;const l=s.layout,signature=JSON.stringify([l.zones,l.pins,l.route?.samples?.length,l.route?.length,s.start,info?.footprint]);if(signature===lastOverlay)return;lastOverlay=signature;clear(overlay);
+    const s=state;if(!s)return;const l=s.layout,signature=JSON.stringify([l.zones,l.pins,l.route?.samples?.length,l.route?.length,s.start,info?.footprint,planning()]);if(signature===lastOverlay)return;lastOverlay=signature;clear(overlay);
     const red=new THREE.MeshStandardMaterial({color:color('--danger'),transparent:true,opacity:.45});
     for(const z of l.zones){const p=window.DeckPlanner.polygon(z);
       if(p.length===2){const [a,b]=p,m=new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(b.x-a.x,b.y-a.y),1,3),red);m.position.set((a.x+b.x)/2,(a.y+b.y)/2,1.5);m.rotation.z=Math.atan2(b.y-a.y,b.x-a.x);overlay.add(m);}
@@ -178,8 +179,15 @@ window.DeckSim3D={create(host,options){
     if(l.route?.segments?.length){const indices=window.DeckSimExport.pathIndex(l.route);for(const [i,seg]of l.route.segments.entries()){
       const path=l.pins[indices[i]]?.path,appearance=window.DeckPlanner.pathAppearance(path),points=Array.from({length:41},(_,j)=>{let ps=seg.points;const t=j/40;while(ps.length>1)ps=ps.slice(1).map((p,k)=>({x:ps[k].x+(p.x-ps[k].x)*t,y:ps[k].y+(p.y-ps[k].y)*t}));return ps[0];}),material=appearance.action?new THREE.LineDashedMaterial({color:appearance.color,dashSize:2.2,gapSize:1.2}):new THREE.LineBasicMaterial({color:appearance.color});
       overlay.add(line(points,material,.6));}}
-    const pin=new THREE.MeshStandardMaterial({color:color('--accent')}),stop=new THREE.MeshStandardMaterial({color:color('--warning')});
-    for(const q of l.pins){const m=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,4,16),q.wait>0?stop:pin);m.rotation.x=Math.PI/2;m.position.set(q.x,q.y,2);overlay.add(m);}
+    else if(!video&&s.editPose&&s.start&&l.pins.length){
+      // The validated route is absent during a drag. Keep the legs visible
+      // as dashed guides until the planner supplies the new curves.
+      overlay.add(line([s.start,...l.pins],new THREE.LineDashedMaterial({color:color('--accent'),dashSize:2,gapSize:1}),.6));
+    }
+    if(!planning()){
+      const pin=new THREE.MeshStandardMaterial({color:color('--accent')}),stop=new THREE.MeshStandardMaterial({color:color('--warning')});
+      for(const q of l.pins){const m=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,4,16),q.wait>0?stop:pin);m.rotation.x=Math.PI/2;m.position.set(q.x,q.y,2);overlay.add(m);}
+    }
     if(s.start&&info){const c=window.DeckPlanner.body(s.start,info.footprint);overlay.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(c.map(p=>v3(p,.3))),new THREE.LineBasicMaterial({color:color('--muted')})));}
   }
   // The run's trail (and the sensor estimate's) grow with every frame: their lines are replaced on their own, with
@@ -202,28 +210,109 @@ window.DeckSim3D={create(host,options){
   // Run & review's 2D: the same scene straight down through the orthographic camera, framed on the field rectangle
   // topView() gives for this canvas ({x0,x1,y0,y1} in inches), so it lines up under the 2D field's labels and route.
   let topView=null;
+  // Picking and field editing use the rendered canvas, including its current
+  // orbit, zoom and cube orientation. Leave camera gestures to OrbitControls.
+  const picker=new THREE.Raycaster();
+  function cameraRay(event){
+    const r=renderer.domElement.getBoundingClientRect();
+    if(!r.width||!r.height||topView)return null;
+    camera.updateMatrixWorld();
+    picker.setFromCamera({x:2*(event.clientX-r.left)/r.width-1,y:1-2*(event.clientY-r.top)/r.height},camera);
+    return picker.ray;
+  }
+  function fieldPoint(event){
+    const ray=cameraRay(event);
+    if(!ray||ray.direction.z>=-1e-6)return null;
+    const distance=-ray.origin.z/ray.direction.z;
+    if(distance<0||distance>camera.far)return null;
+    const p=ray.at(distance,new THREE.Vector3());
+    return {x:p.x,y:p.y};
+  }
+  function screenPoint(point){
+    const r=renderer.domElement.getBoundingClientRect();
+    camera.updateMatrixWorld();
+    const p=v3(point,point.z??0).project(camera);
+    return {x:r.left+(1+p.x)*r.width/2,y:r.top+(1-p.y)*r.height/2};
+  }
+  function robotHit(event){
+    if(!cameraRay(event))return false;
+    robotGroup.updateMatrixWorld(true);
+    return picker.intersectObject(robotGroup,true).some(({object})=>{
+      if(!object.isMesh)return false;
+      for(let o=object;o;o=o.parent)if(!o.visible)return false;
+      return true;
+    });
+  }
+  // Keep the grab target round and readable even at a grazing camera angle.
+  // The handle is visual only. Its pointer events belong to the field.
+  let guide;
+  function planningGuide(){
+    const edit=state?.editPose;
+    if(!planning()||topView){if(guide)guide.style.display='none';return;}
+    if(!guide){
+      guide=document.createElementNS('http://www.w3.org/2000/svg','svg');
+      guide.setAttribute('aria-hidden','true');
+      Object.assign(guide.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none'});
+      guide.innerHTML=`<path fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"/>
+        <g class="sim-stop-numbers" text-anchor="middle" font-family="var(--font)" font-size="11" font-weight="600" fill="var(--bg)"></g>
+        <g stroke-linecap="round" stroke-linejoin="round">
+          <path stroke="var(--on-accent)" stroke-width="4"/><path stroke="var(--accent)" stroke-width="2"/>
+          <g class="sim-turn-handle"><circle r="11" fill="var(--accent)" stroke="var(--on-accent)" stroke-width="1.5"/>
+          <path d="M5 -1 A5.2 5.2 0 1 0 4 3 M5 -5 V-1 H1" stroke="var(--on-accent)" stroke-width="2" fill="none"/></g>
+        </g>`;
+      box.append(guide);
+    }
+    guide.style.display='';
+    const project=q=>{
+      const v=v3(q).project(camera);
+      return [(1+v.x)*boxSize.w/2,(1-v.y)*boxSize.h/2];
+    };
+    const [path,labels,turn]=guide.children;
+    // Project each stop at its floor position so its visible and draggable
+    // centres coincide. The selected stop is represented by the robot.
+    const pins=state.layout.pins;
+    if(labels.childElementCount!==pins.length){
+      labels.innerHTML=pins.map((_,i)=>`<g><circle r="10" stroke="var(--bg)" stroke-width="1.6"/><text y="4">${i+1}</text></g>`).join('');
+    }
+    for(const [i,pin] of pins.entries()){
+      const label=labels.children[i];
+      const selected=state.pinIndex===i||(state.pinIndex==null&&edit&&pin.x===edit.x&&pin.y===edit.y);
+      label.style.display=selected?'none':'';
+      if(selected)continue;
+      const [x,y]=project(pin);
+      label.setAttribute('transform',`translate(${x} ${y})`);
+      label.firstElementChild.setAttribute('fill',pin.wait>0||pin.action?'var(--warning)':'var(--accent)');
+    }
+    path.setAttribute('d',state.stroke?.length?'M'+state.stroke.map(project).join('L'):'');
+    turn.style.display=state.handle?'':'none';
+    if(!state.handle)return;
+    const [x,y]=project(state.handle),[cx,cy]=project(edit);
+    const d=`M${cx} ${cy}L${x} ${y}`;
+    turn.children[0].setAttribute('d',d);turn.children[1].setAttribute('d',d);
+    turn.children[2].setAttribute('transform',`translate(${x} ${y})`);
+  }
   function setTop(fn){topView=fn||null;host.classList.toggle('top',!!topView);if(controls)controls.enabled=!topView;schedule();}
   function render(){
     raf=0;if(video||!host.isConnected||host.hidden||!shown())return;resize();prepare();
     overlay.visible=trailGroup.visible=!topView;
-    if(topView){const v=topView();if(!v||v.x1-v.x0<=0||v.y1-v.y0<=0)return;estimateLine.visible=false;const cx=(v.x0+v.x1)/2,cy=(v.y0+v.y1)/2,hw=(v.x1-v.x0)/2,hh=(v.y1-v.y0)/2;
+    if(topView){planningGuide();const v=topView();if(!v||v.x1-v.x0<=0||v.y1-v.y0<=0)return;estimateLine.visible=false;const cx=(v.x0+v.x1)/2,cy=(v.y0+v.y1)/2,hw=(v.x1-v.x0)/2,hh=(v.y1-v.y0)/2;
       Object.assign(top,{left:-hw,right:hw,top:hh,bottom:-hh});top.position.set(cx,cy,1000);top.lookAt(cx,cy,0);top.updateProjectionMatrix();renderTop();return;}
     // The view cube is redrawn only when the camera turns (the orbit controls move it by rounding noise every frame).
-    controls.update();camera.updateMatrixWorld();if(camera.matrixWorld.elements.some((v,i)=>Math.abs(v-lastCamera.elements[i])>1e-6)){lastCamera.copy(camera.matrixWorld);navigator.update(camera);}renderer.render(scene,camera);
+    controls.update();camera.updateMatrixWorld();if(camera.matrixWorld.elements.some((v,i)=>Math.abs(v-lastCamera.elements[i])>1e-6)){lastCamera.copy(camera.matrixWorld);navigator.update(camera);}planningGuide();renderer.render(scene,camera);
   }
   // Puts the robot, pieces and overlays where the frame shown now has them.
   function prepare(){
     // Update moving props before Three computes the frame's world matrices.
     if(scenery?.animated&&!topView)scenery.tick(sceneTime);
     overlays();trails();if(video)renderer.shadowMap.needsUpdate=true;
-    const t=frame?.truth,p=t||state?.start;if(!robotGroup.children.length)robotModel();
+    const edit=!video&&state?.editPose,t=edit?null:frame?.truth,p=edit||t||state?.start;if(!robotGroup.children.length)robotModel();
     if(p){robotGroup.position.set(p.x,p.y,t?.z||0);robotGroup.rotation.set(0,0,p.heading*DEG);window.DeckRobotModel?.animate(robotGroup,frame);if(pods&&Array.isArray(frame?.modules))pods.forEach((g,i)=>{const a=frame.modules[i];if(Number.isFinite(a))g.rotation.z=a;});if(markers){markers.robot.position.copy(robotGroup.position);markers.robot.rotation.copy(robotGroup.rotation);}}
     markersHost.visible=!!state?.hitboxes;
     const world=frame?.fieldState;
     elementMarkers.visible=markersHost.visible;if(world&&markersHost.visible){const seen=new Set();for(const ball of world.balls){if(['held','stock','scored'].includes(ball.state?.kind))continue;seen.add(ball.id);let line=ballWires.get(ball.id);const radius=Number.isFinite(ball.r)?ball.r:info?.field==='biobuzz'?(ball.color==='yellow'?1.4:1.8):2.5;if(!line){line=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2*radius,2*radius,2*radius)),new THREE.LineBasicMaterial({color:0xff6373,depthTest:false}));line.renderOrder=12;ballWires.set(ball.id,line);elementMarkers.add(line);}line.position.set(ball.pos.x+72,ball.pos.y+72,(ball.z||0)+radius);}for(const [id,line]of ballWires)if(!seen.has(id)){elementMarkers.remove(line);dispose(line);ballWires.delete(id);}}
     if(world&&visual?.handles){L.updateBiobuzzField(visual.handles,world);L.updateBiobuzzElements(visual.elements,world);for(const a of ['red','blue'])if(markers?.trays[a]&&info?.trays?.[a])markers.trays[a].rotation.x=L.hiveTiltAngle(world,a)-info.trays[a].reference;}
     if(world&&info?.field==='decode'){const seen=new Set();for(const ball of world.balls){if(['held','stock','scored'].includes(ball.state?.kind))continue;seen.add(ball.id);let mesh=ballMeshes.get(ball.id);if(!mesh){mesh=new THREE.Mesh(new THREE.SphereGeometry(2.5,16,12),new THREE.MeshStandardMaterial({color:ball.color==='purple'?0x9d68cb:0x64bc70,roughness:.7}));mesh.castShadow=true;mesh.receiveShadow=true;ballMeshes.set(ball.id,mesh);ballsHost.add(mesh);}mesh.position.set(ball.pos.x+72,ball.pos.y+72,Math.max(0,ball.z||0)+2.5);}for(const [id,mesh]of ballMeshes)if(!seen.has(id)){ballsHost.remove(mesh);dispose(mesh);ballMeshes.delete(id);}}
-    const e=frame?.estimate;estimateLine.visible=!!(e&&info);if(estimateLine.visible){const c=window.DeckPlanner.body(e,info.footprint),pos=estimateLine.geometry.attributes.position;
+    const e=!edit&&frame?.estimate;estimateLine.visible=!!(e&&info);if(estimateLine.visible){const c=window.DeckPlanner.body(e,info.footprint),pos=estimateLine.geometry.attributes.position;
       if(pos?.count===c.length){c.forEach((q,i)=>pos.setXYZ(i,q.x,q.y,7));pos.needsUpdate=true;}else estimateLine.geometry.setFromPoints(c.map(q=>v3(q,7)));estimateLine.computeLineDistances();}
     beams();previewGhost();
   }
@@ -273,7 +362,7 @@ window.DeckSim3D={create(host,options){
   function previewGhost(){
     // The effects share fx's geometry and materials; only each frame's aim arcs are their own.
     for(const o of [...previewFx.children]){previewFx.remove(o);if(o.isLine)o.geometry.dispose();}
-    const q=state?.preview;previewGroup.visible=!!q;if(!q)return;ghostBody();
+    const q=state?.preview||(!video&&state?.editGhost);previewGroup.visible=!!q;if(!q)return;ghostBody();
     previewGroup.position.set(q.x,q.y,0);previewGroup.rotation.set(0,0,q.heading*DEG);
     const a=q.act;if(!a)return;const h=q.heading*DEG,c=Math.cos(h),s=Math.sin(h),f=q.fp||info?.footprint||{front:9,rear:9,half:9},at=(ox,oy)=>({x:q.x+ox*c-oy*s,y:q.y+ox*s+oy*c});
     const k=a.progress??(performance.now()/900)%1,keep=o=>{o.renderOrder=10;previewFx.add(o);return o;},mesh=(g,m)=>keep(new THREE.Mesh(g,m));
@@ -310,7 +399,7 @@ window.DeckSim3D={create(host,options){
       p.bar.visible=p.end.visible=!P||Math.hypot(b.x+dx*k-P[0],b.y+dy*k-P[1],13-P[2])>10;});
   }
   // Straight down, a shadow lies beside what casts it and reads as a part of its own, so the sun casts none there.
-  function renderTop(){const map=renderer.shadowMap,auto=map.autoUpdate;map.autoUpdate=false;sun.shadow.intensity=0;renderer.render(scene,top);sun.shadow.intensity=1;map.autoUpdate=auto;}
+  function renderTop(){const map=renderer.shadowMap,auto=map.autoUpdate;map.autoUpdate=false;if(!sun.shadow.map)map.needsUpdate=true;sun.shadow.intensity=0;renderer.render(scene,top);sun.shadow.intensity=1;map.autoUpdate=auto;}
   // The orthographic camera straight above the field, fitted to a picture of the given shape.
   function fitTop(aspect,margin){const b=info?.bounds||{x0:0,y0:0,x1:144,y1:144},cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2,hh=Math.max((b.y1-b.y0)/2,(b.x1-b.x0)/2/aspect)*margin;
     Object.assign(top,{left:-hh*aspect,right:hh*aspect,top:hh,bottom:-hh});top.position.set(cx,cy,1000);top.lookAt(cx,cy,0);top.updateProjectionMatrix();}
@@ -366,5 +455,5 @@ window.DeckSim3D={create(host,options){
   function resize(){shown();const w=Math.max(1,boxSize.w),h=Math.max(1,boxSize.h),size=renderer.getSize(new THREE.Vector2());if(size.x!==w||size.y!==h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(framed&&controls)fitCamera(camera.position.clone().sub(controls.target).toArray());}}
   controls?.addEventListener('change',schedule);
   const themeObserver=new MutationObserver(()=>{if(info)setField(info);});themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});const scheme=matchMedia('(prefers-color-scheme: dark)'),themeChanged=()=>{if(info)setField(info);};scheme.addEventListener('change',themeChanged);
-  return {setField,setModel,setTop,update,draw:drawNow,shoot,picture,size,canvas:()=>renderer.domElement,resize:()=>{boxSize=null;schedule();},dispose(){disposed=true;clearInterval(breeze);if(Scenes)window.removeEventListener(Scenes.KEY,dressed);fieldSequence++;cancelAnimationFrame(raf);watch?.disconnect();themeObserver.disconnect();scheme.removeEventListener('change',themeChanged);navigator?.dispose();controls?.dispose();clear(scene);renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
+  return {fieldPoint,screenPoint,robotHit,setField,setModel,setTop,update,draw:drawNow,shoot,picture,size,canvas:()=>renderer.domElement,resize:()=>{boxSize=null;schedule();},dispose(){disposed=true;clearInterval(breeze);if(Scenes)window.removeEventListener(Scenes.KEY,dressed);fieldSequence++;cancelAnimationFrame(raf);watch?.disconnect();themeObserver.disconnect();scheme.removeEventListener('change',themeChanged);navigator?.dispose();controls?.dispose();clear(scene);renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
 }};

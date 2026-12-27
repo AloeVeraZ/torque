@@ -34,7 +34,7 @@ const root=path.resolve(__dirname,'..');
     await page.click('#sim-run');await page.waitForFunction(()=>/^Starting the autonomous route…\nRunning\.$/.test(document.querySelector('#sim-log').textContent));await page.waitForTimeout(1000);
     await page.click('[data-practice=teleop]');await page.click('#sim-run');await page.waitForFunction(()=>/^Starting TeleOp practice…$/.test(document.querySelector('#sim-log').textContent),null,{timeout:30000}).catch(async e=>{throw Error('teleop log: '+JSON.stringify(await log())+' status '+await page.textContent('#sim-run-status'));});
     await page.waitForTimeout(1000);await page.click('#sim-stop');await page.waitForTimeout(500);const teleop=await log();assert.equal(teleop,'Starting TeleOp practice…\nYou stopped the run.');
-    await page.click('[data-practice=autonomous]');await page.waitForTimeout(2000);await page.selectOption('#sim-speed','4');await page.click('#sim-pause');await page.waitForTimeout(12000);
+    await page.click('[data-practice=autonomous]');await page.waitForTimeout(2000);await page.selectOption('#sim-speed','4');await page.click('#sim-play');await page.waitForTimeout(12000);
     assert.equal(await log(),teleop,'the replay adds nothing to another run’s log');
     assert.deepEqual(errors,[]);console.log('run output UI: all passed');
   }finally{await app.close();}

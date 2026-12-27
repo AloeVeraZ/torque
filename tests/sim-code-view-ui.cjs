@@ -60,7 +60,7 @@ fs.mkdirSync(shots,{recursive:true});
     await seek(0);const from=(await running()).n;
     await click('#sim-next-step');await page.waitForTimeout(300);const next=(await running()).n;
     assert.ok(next>from,`Next step moved from line ${from} to ${next}`);
-    assert.match(await page.getAttribute('#sim-pause','aria-label'),/Play from here/,'and it is paused there');
+    assert.match(await page.textContent('#sim-play'),/Resume/,'and it is paused there');
     await click('#sim-next-step');await page.waitForTimeout(300);assert.ok((await running()).n>next,'again');
     // Results and Log.
     await tabs.nth(1).click();assert.ok(await page.isVisible('#sim-run-analysis'),'Results has the run report');
@@ -74,7 +74,7 @@ fs.mkdirSync(shots,{recursive:true});
     const playing=(await running()).n;await click('#sim-next-step');await page.waitForTimeout(500);const stopped=(await running()).n;
     assert.ok(stopped>playing,`mid-run Next step moved from ${playing} to ${stopped}`);
     await page.waitForTimeout(800);assert.equal((await running()).n,stopped,'and stays there');
-    assert.match(await page.getAttribute('#sim-pause','aria-label'),/Play from here/);
+    assert.match(await page.textContent('#sim-play'),/Resume/);
     for(const scheme of ['light','dark']){await page.emulateMedia({colorScheme:scheme});await page.waitForTimeout(200);
       const look=await page.evaluate(()=>{const li=document.querySelector('#sim-code-lines [aria-current]'),c=getComputedStyle(li);return {bg:c.backgroundColor,fg:c.color};});
       assert.notEqual(look.bg,'rgba(0, 0, 0, 0)',scheme+': the running line has a background');await fits('code-'+scheme);}

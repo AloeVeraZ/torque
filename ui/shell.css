@@ -673,3 +673,60 @@
 @media (max-width: 810px) { :root[data-robot-run] { --run-height: 92px; } }
 @media (max-width: 810px) { :root { --bar-rows: 2; --bar-base: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }
 @media (max-width: 860px) { :root:is([data-font-wide], [data-font=dyslexic]) { --bar-rows: 2; --bar-base: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }
+
+/* On phones the header keeps the connection and menu. Keep the same five
+   buttons and keyboard bindings, but put the destinations within thumb reach.
+   --bar-height reserves both edges for the fixed-height workspaces. */
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) and (max-width: 930px) {
+  :root, :root:is([data-font-wide], [data-font=dyslexic]) {
+    --bar-base: calc(48px + env(safe-area-inset-top, 0px));
+    --phone-nav: calc(60px + env(safe-area-inset-bottom, 0px));
+    --bar-height: calc(var(--bar-base) + var(--run-height) + var(--phone-nav));
+    --debug-bar-top: calc(var(--bar-base) + var(--run-height) + 8px);
+    scroll-padding-block: calc(var(--bar-base) + var(--run-height)) var(--phone-nav);
+  }
+  @layer system {
+    body.driver-station:has(> header):not(.robot-fullscreen) { padding-bottom: var(--phone-nav); }
+    body.driver-station > header {
+      display: grid; grid-template: "brand right" 1fr / minmax(0,1fr) auto; gap: 8px;
+      padding: env(safe-area-inset-top, 0px) max(4px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+    }
+    body.driver-station > header .brand { grid-area: brand; min-width: 0; justify-self: start; overflow: hidden; }
+    body.driver-station > header .header-right { grid-area: right; }
+    body.driver-station > header > nav {
+      position: fixed; inset: auto 0 0; height: var(--phone-nav); box-sizing: border-box;
+      margin: 0; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      background: var(--surface); border-top: 1px solid var(--line-strong);
+      display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); grid-template-rows: 1fr; gap: 0;
+    }
+    body.driver-station > header nav .tab {
+      flex-direction: column; justify-content: center; gap: 4px; padding: 0;
+      font-size: clamp(11px, 3vw, 13px); line-height: 1.15; white-space: nowrap;
+    }
+    body.driver-station > header nav .tab .ui-icon { display: block; width: 21px; height: 21px; }
+    body.driver-station > header nav .tab.active::before { inset: -1px 12px auto; height: 3px; border-radius: 0 0 3px 3px; }
+    body.driver-station > header nav .tab[data-state]::after { position: absolute; top: 7px; right: calc(50% - 21px); margin: 0; }
+    /* Save to a folder is a utility, not a sixth destination. */
+    body.driver-station > header:has(#web-save-folder-tab) { padding-left: calc(40px + max(12px, env(safe-area-inset-left))); }
+    @media (max-width: 360px) {
+      body.driver-station > header:has(#web-save-folder-tab) .brand { display: none; }
+    }
+    body.driver-station > header nav #web-save-folder-tab {
+      position: fixed; top: env(safe-area-inset-top); left: max(4px, env(safe-area-inset-left));
+      width: 44px; height: 48px; padding: 0;
+    }
+    body.driver-station > header > .menu, body.driver-station > header .wifi-popover {
+      position: fixed; top: calc(var(--bar-base) + var(--run-height));
+      max-height: calc(100dvh - var(--bar-height) - 4px); overflow-y: auto;
+    }
+    body.driver-station.sim-workspace #simulation-view { scroll-padding-bottom: var(--space-3); }
+    body.driver-station #toast { bottom: calc(var(--phone-nav) + 8px); }
+  }
+}
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 560px) and (max-width: 930px) {
+  :root { --phone-nav: calc(44px + env(safe-area-inset-bottom, 0px)); }
+  @layer system {
+    body.driver-station > header nav .tab { flex-direction: row; gap: 6px; }
+    body.driver-station > header nav .tab .ui-icon { width: 17px; height: 17px; }
+  }
+}
