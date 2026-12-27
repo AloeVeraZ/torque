@@ -4,7 +4,7 @@
 // MotionModule Python, and real BIOBUZZ runs where pieces are picked up, launched and scored.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
 const Mech=require('../ui/sim-mechanisms.js'),P=require('../ui/sim-planner.js'),X=require('../ui/sim-export.js'),F=require('../ui/sim-ftc.js'),MM=require('../ui/sim-motionmodule.js'),Timed=require('../ui/sim-timed.js'),D=require('../tools/deck-sim.cjs'),{SimEngine}=require('../src/sim-engine.cjs');
-const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/dsim-host.cjs'))&&fs.existsSync(path.join(root,'sim-runtime/driver/classes/deck/sim/hub/VirtualHub.class'));
+const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/torque-physics.cjs'))&&fs.existsSync(path.join(root,'sim-runtime/driver/classes/deck/sim/hub/VirtualHub.class'));
 const python=[process.env.DECK_PYTHON,path.join(os.homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe'),'python3','python'].find(p=>p&&spawnSync(p,['-c','import sys;assert sys.version_info>=(3,9)'],{windowsHide:true}).status===0);
 const on=(extra={})=>Mech.sanitize({enabled:true,...extra});
 const robot={drivetrain:'mecanum',length:17,width:17,heightIn:12,driveRpm:312,intakeIn:0},start={x:9.83,y:27,heading:0};

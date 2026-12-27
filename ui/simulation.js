@@ -584,7 +584,7 @@ public class MyAuto implements DeckAutonomous {
   // Zoom by a factor, keeping the SVG point under (clientX, clientY) where it is.
   function zoomBy(factor,clientX,clientY){const m=graph.getScreenCTM(),z=Math.max(1,Math.min(8,zoom.z*factor));if(!m||z===zoom.z)return;const r=graph.getBoundingClientRect(),x=clientX??r.left+r.width/2,y=clientY??r.top+r.height/2,p=new DOMPoint(x,y).matrixTransform(m.inverse());
     zoom.cx=p.x+(zoom.cx-p.x)*zoom.z/z;zoom.cy=p.y+(zoom.cy-p.y)*zoom.z/z;zoom.z=z;applyZoom();}
-  function fieldDrawing(){const b=geometry().bounds,w=L().field==='empty'?L().width:144,h=fieldHeight(),key=JSON.stringify([b,L().field,!!window.DeckThree?.drawDsimField,info?.fieldZones]);if(key===fieldArtKey)return;fieldArtKey=key;
+  function fieldDrawing(){const b=geometry().bounds,w=L().field==='empty'?L().width:144,h=fieldHeight(),key=JSON.stringify([b,L().field,info?.fieldZones]);if(key===fieldArtKey)return;fieldArtKey=key;
     const margin=Math.max(w,h)*.075;fitBox={x:-margin*1.5,y:-margin*.5,w:w+margin*2,h:h+margin*2};floorSize={w,h};zoom={z:1,cx:fitBox.x+fitBox.w/2,cy:fitBox.y+fitBox.h/2};applyZoom();$('#sim-overlay').setAttribute('transform',`matrix(1 0 0 -1 0 ${h})`);
     const floor=$('.field-floor');floor.setAttribute('width',w);floor.setAttribute('height',h);$('.field-grid').replaceChildren();$('.field-labels').replaceChildren();
     const step=Math.max(12,Math.ceil(Math.max(w,h)/288)*24),font=Math.max(w,h)/48;
@@ -4280,7 +4280,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   liveStatus.onclick=()=>{liveStatus.setAttribute('aria-expanded',String(liveStatus.getAttribute('aria-expanded')!=='true'));refreshDiagnostics();};
   $('#sim-start-step').prepend($('#sim-start-controls'));
   // ------------------------------------------------------------------ mechanisms
-  // The robot's parts, edited like DSIM's robot builder: option cards, side chips and a 3×3 position
+  // The robot's parts: option cards, side chips and a 3×3 position
   // grid, with the robot model (when there is one) updating as you choose.
   // Every change goes through the shared sanitizer, so this page, the engine and the exports agree.
   let noCadLit=null;

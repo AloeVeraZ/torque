@@ -2,7 +2,7 @@
 // How the simulator's own physics drives a robot (tools/simulation/physics/drive.js), against what was measured on a real
 // mecanum robot: braking from speed v takes l*v + q*v*v, and floating motors slow it by a steady amount.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process');
-const bundle=path.join(__dirname,'../sim-runtime/dsim-host.cjs'),options={skip:fs.existsSync(bundle)?false:'run node tools/simulation/physics.cjs first'};
+const bundle=path.join(__dirname,'../sim-runtime/torque-physics.cjs'),options={skip:fs.existsSync(bundle)?false:'run node tools/simulation/physics.cjs first'};
 const D=options.skip?null:require(bundle),{SimEngine}=require('../src/sim-engine.cjs');
 const REAL={forward:{l:.1323,q:.0015},left:{l:.0502,q:.0023},turn:{l:.0855,q:.0038}},COAST={forward:83.6,left:68.8};
 const SPEC={length:17,width:17,heightIn:12,massLb:23.5,driveRpm:312,deckWheelMm:104,deckDriveMotors:4,drivetrain:'mecanum'};

@@ -1,7 +1,7 @@
 'use strict';
 // Torque's own BIOBUZZ pieces: what tips a hive, what an intake takes, and that a throw reaches the raised cell.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const FIELD=require('../ui/field-biobuzz.js'),host=path.join(__dirname,'../sim-runtime/dsim-host.cjs'),options={skip:!fs.existsSync(host)&&'the simulator physics is not built'};
+const FIELD=require('../ui/field-biobuzz.js'),host=path.join(__dirname,'../sim-runtime/torque-physics.cjs'),options={skip:!fs.existsSync(host)&&'the simulator physics is not built'};
 let D;test.before(async()=>{if(options.skip)return;D=require(host);await D.init();});
 const SPEC={drivetrain:'mecanum',length:17,width:17,heightIn:14,massLb:24,driveRpm:312,ballStorage:8,deckCaps:{pollen:4,nectar:4},deckShooterPieces:['both'],deckLaunch:[[0,0]]},TURN=Math.PI/180,DT=1/60;
 const box=(more={})=>({front:{reach:5,width:15,height:5,...more}});

@@ -14,25 +14,17 @@ and `app/licenses/`, and Electron's runtime notices are in `runtime/LICENSE` and
 
 | Component | Author | License | Used for |
 | --- | --- | --- | --- |
-| [DSIM](https://github.com/genius0412/dsim) (DECODE 2D Simulator), commit `0df84143` | Dohun Kim ([@genius0412](https://github.com/genius0412)) | PolyForm Noncommercial 1.0.0 (source-available, **noncommercial use only**) | Field physics |
+| [React and React DOM](https://react.dev/) 19.3.1 | Meta Platforms, Inc. and affiliates | MIT | Workspace controls and export views |
 | [Pedro Pathing](https://github.com/Pedro-Pathing/PedroPathing) 3.0.2, commit `cf4be314` | Pedro Pathing team | BSD 3-Clause | Historical drivetrain adapter math; no follower library is shipped or used |
-| [Rapier](https://rapier.rs) 2D 0.19.3 and 3D deterministic 0.20.0 | Dimforge | Apache License 2.0 | Rigid-body physics inside DSIM |
+| [Rapier](https://rapier.rs) 3D deterministic 0.20.0 | Dimforge | Apache License 2.0 | Rigid-body contacts in the simulator |
 | [three.js](https://threejs.org) 0.186.0 | three.js authors | MIT | 3D field view |
 | [fflate](https://github.com/101arrowz/fflate) | Arjun Barrett | [MIT](docs/FFLATE-LICENSE.txt) | ZIP downloads in the browser build, bundled with three.js |
-| [Clipper](https://sourceforge.net/projects/jsclipper/) (clipper-lib 6.4.2) | Angus Johnson; JavaScript port by Timo | Boost Software License 1.0 | Obstacle outlines for route planning |
+| [Clipper](https://sourceforge.net/projects/jsclipper/) (clipper-lib 6.4.2) | Angus Johnson; JavaScript port by Timo | Boost Software License 1.0 | Obstacle outlines for route planning and no-go zones |
 | [dijkstrajs](https://github.com/tcort/dijkstrajs) 1.0.3 | Thomas Cort and contributors | MIT | Shortest routes on the planning graph |
 | [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23 | Viktor Kovacs | LGPL-2.1 | Importing your own STEP robot models |
 | [Open CASCADE Technology](https://github.com/Open-Cascade-SAS/OCCT) (inside occt-import-js) | Open Cascade SAS | LGPL-2.1 with the OCCT exception | CAD kernel for STEP import |
 | [Eclipse Temurin](https://adoptium.net) OpenJDK 21.0.12.1+1 (reduced with jlink) | Eclipse Adoptium, OpenJDK contributors | GPLv2 with the Classpath Exception | Runs the Deck controller and Java team code |
 | [Gson](https://github.com/google/gson) 2.11.0 | Google | Apache License 2.0 | Simulator bridge JSON support |
-
-**DSIM's Required Notice:** Copyright 2026 Dohun Kim (https://github.com/genius0412).
-DSIM is not open source. Its license lets anyone use, study, change and share it for
-noncommercial purposes; commercial use needs the author's permission. Torque
-is free and noncommercial. The simulator changes DSIM at build time (see
-`tools/simulation/build.cjs`): field outlines for custom footprints, drive current and
-braking models, coasting with `FLOAT` motors, and static friction. Those changes are
-described in `docs/SIMULATION.md` and are shared under the same license.
 
 **Historical adapter attribution:** the simulator retains drivetrain mixing/saturation
 math developed while integrating Pedro Pathing. Its BSD notice is preserved in
@@ -82,15 +74,10 @@ The MotionModule picture on Drive is a cropped render from the project’s [cad/
 The NYC FIRST A301 Swechanum chassis model is not shipped. You can still import your own STEP
 robot model, which stays on your computer.
 
-No field drawing, and no mesh you see on the field, comes from anybody else, in any release. The BIOBUZZ
-and DECODE fields and their game pieces, as Simulate draws them in 2D and 3D, are Torque's own: drawn in
-code from the dimensions in FIRST's Competition Manuals and field guides (`ui/assets/fields/NOTICES.md`,
-`vendor/licenses/FIELD-CAD-NOTICES.md` on the website). The field designs are FIRST's work.
-
-The collision shapes are not Torque's own. DSIM's physics, in every release, holds the shapes a robot and
-the pieces run into in BIOBUZZ, which are DSIM's, made from FIRST's official field STEP (v26-27.2,
-2026-09-15). Their source and terms are in `ui/assets/fields/NOTICES.md`. The field CAD is FIRST's work;
-Torque asserts no licence or redistribution permission for it.
+Torque draws the BIOBUZZ and DECODE fields and game pieces in code. The field diagrams,
+3D models and collision shapes use dimensions from FIRST's Competition Manuals and field
+guides. See `ui/assets/fields/NOTICES.md` or `vendor/licenses/FIELD-CAD-NOTICES.md` on
+the website. FIRST designed the fields.
 
 One CAD model is shipped, at the owner's decision: the Starter Mecanum, a simplified visual model
 prepared from goBILDA's Strafer chassis kit CAD (with goBILDA's 96 mm and 140 mm mecanum wheels,

@@ -7,7 +7,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const Mech=require('../ui/sim-mechanisms.js'),P=require('../ui/sim-planner.js'),X=require('../ui/sim-export.js'),F=require('../ui/sim-ftc.js'),C=require('../ui/sim-config.js'),{SimEngine}=require('../src/sim-engine.cjs');
 const compiles=require('./fixtures/java-compiles.cjs');
-const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/dsim-host.cjs'))&&fs.existsSync(path.join(root,'sim-runtime/driver/classes/deck/sim/hub/VirtualHub.class'));
+const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/torque-physics.cjs'))&&fs.existsSync(path.join(root,'sim-runtime/driver/classes/deck/sim/hub/VirtualHub.class'));
 const skip=!built&&'run node tools/simulation/build.cjs first';
 const base={drivetrain:'mecanum',length:17,width:17,heightIn:12,driveRpm:312,intakeIn:0},start={x:9.83,y:27,heading:0},target={x:59.25,y:58.56};
 const pins=[{x:24,y:30,action:'Shoot',path:{kind:'action',action:'Spin up'}},{x:22,y:20,path:{rotate:'turn',heading:-90,style:'spline'}},

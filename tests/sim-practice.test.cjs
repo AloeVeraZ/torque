@@ -17,7 +17,7 @@ test('robot families, numeric intake and large custom fields retain their dimens
   const route=P.plan({start:{x:80,y:100,heading:0},pins:[{x:630,y:100}],zones:[],clearance:2,style:'sharp'},fp,[],b);assert.ok(route.length>500);
   assert.throws(()=>P.plan({start:{x:80,y:100,heading:0},pins:[{x:760,y:100}],zones:[]},fp,[],b),/field|pin/i);
 });
-const built=fs.existsSync(path.join(__dirname,'../sim-runtime/dsim-host.cjs'));
+const built=fs.existsSync(path.join(__dirname,'../sim-runtime/torque-physics.cjs'));
 function engine(now=()=>0){const {SimEngine}=require('../src/sim-engine.cjs');return new SimEngine({workDir:fs.mkdtempSync(path.join(os.tmpdir(),'deck-practice-')),now});}
 const pad=(x=0,y=0,turn=0)=>({mapping:'standard',axes:[x,y,turn,0],buttons:[]});
 test('IMU-only defaults do not invent odometry; teleop works without odometry and requires neutral',{skip:!built},async()=>{

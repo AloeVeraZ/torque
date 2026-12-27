@@ -1,5 +1,5 @@
 // Browser side of the simulation host. Start the worker on first use so other
-// views don't pay for loading DSIM or compiling WebAssembly.
+// views don't pay for loading the physics engine or compiling WebAssembly.
 (()=>{
   'use strict';
   const workerURL=new URL('physics-worker.js',document.currentScript.src);

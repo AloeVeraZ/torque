@@ -1,8 +1,8 @@
 'use strict';
-// Simulator engine: DSIM physics plus the Deck controller process, stepped tick by tick.
+// Simulator engine: Torque physics plus the Deck controller process, stepped tick by tick.
 // Needs the local simulation build (node tools/simulation/build.cjs).
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const runtime=path.join(__dirname,'../sim-runtime'),built=fs.existsSync(path.join(runtime,'dsim-host.cjs'))&&fs.existsSync(path.join(runtime,'driver/classes/deck/sim/RunBridge.class'));
+const runtime=path.join(__dirname,'../sim-runtime'),built=fs.existsSync(path.join(runtime,'torque-physics.cjs'))&&fs.existsSync(path.join(runtime,'driver/classes/deck/sim/RunBridge.class'));
 const skip=built?false:'run node tools/simulation/build.cjs first';
 const planner=built?require('../ui/sim-planner.js'):null;
 function engine(){
@@ -18,7 +18,7 @@ async function ticks(e,limit,until=()=>false){for(let i=0;i<limit&&e.mode==='pro
 const runEvent=(e,state)=>e.events.find(m=>m.type==='run'&&m.state===state);
 const source=body=>`import deck.pathing.DeckFollower.Paths;\nimport deck.pathing.DeckFollower.Pose;\nimport deck.sim.*;\npublic class T implements DeckAutonomous {\n${body}\n}\n`;
 
-test('manual driving moves through DSIM physics: acceleration limited, wall stops it',{skip},async()=>{
+test('manual driving moves through Torque physics: acceleration limited, wall stops it',{skip},async()=>{
   const e=engine();try{
     await e.load({field:'empty',start:{x:20,y:72,heading:0}});e.manual({x:0,y:1,turn:0});
     const xs=[];for(let i=0;i<60;i++){e.tick(e.manualCommand());xs.push(e.truth().x);}
@@ -97,7 +97,7 @@ test('gyro-only sensing refuses positional Java; pause holds time; reset restore
     e.reset();const back=e.truth();assert.ok(Math.abs(back.x-40)<1e-6&&Math.abs(back.y-40)<1e-6&&Math.abs(back.heading-45*Math.PI/180)<1e-9);assert.equal(e.world.time,0);
   }finally{e.dispose();}
 });
-test('DSIM fields: DECODE planar, BIOBUZZ Rapier 3D; reload disposes the 3D world',{skip},async()=>{
+test('Torque fields: DECODE planar, BIOBUZZ Rapier 3D; reload disposes the 3D world',{skip},async()=>{
   const e=engine();try{
     const decode=await e.load({field:'decode',start:{x:30,y:72,heading:0}});assert.equal(decode.physics,'2d');assert.ok(decode.fieldZones.length>=4);assert.equal(e.world.balls.length,24,'loose game pieces remain in the physics world');assert.equal(decode.obstacleName,'goals and ramps');
     const red=decode.goals.find(g=>g.alliance==='red'),blue=decode.goals.find(g=>g.alliance==='blue');assert.equal(red.openingZ,38.75);assert.ok(red.triangle.every(p=>p.x>100)&&blue.triangle.every(p=>p.x<44),'goal colors and measured triangles match the physics frame');

@@ -19,5 +19,3 @@ export function hiveTiltAngle(world,alliance){
   const h=world?.biobuzz?.hives?.[alliance];if(!h)return FIELD.tilt(FIELD.hive.start[alliance]);
   return Number.isFinite(h.angle)?h.angle:FIELD.tilt(h.up)*(h.tipping>0?h.tipping/2-1:1);
 }
-// ui/simulation.js checks for this name before it asks for the 2D field; nothing is drawn here.
-export function drawDsimField(){}

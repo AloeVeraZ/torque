@@ -93,7 +93,7 @@ async function update(label,{version,base,assets,expect}){
   // The full update is the one download each release publishes: the Steam Deck installer, the Windows installer, the Mac zip.
   const appName=`DeckDriverStation-${versionB}-App-${base}.tar.gz`,fullName=platform==='linux'?`DeckDriverStation-${versionB}-SteamDeck.run`:platform==='win32'?`DeckDriverStation-${versionB}-Windows-Setup.exe`:`DeckDriverStation-${versionB}-macOS-arm64.zip`;
   const small=await update('app',{version:versionA,base,assets:[fullName,appName],expect:'app'});
-  // About 7 MB with the simulator bundle (DSIM physics and the OCCT CAD reader), against 115+ MB full packages.
+  // About 7 MB with the simulator bundle (Torque physics and the OCCT CAD reader), against 115+ MB full packages.
   assert.deepEqual(small.downloaded,[appName],'App update downloaded '+small.downloaded);assert.ok(small.check.asset.size<10*1024*1024,'App package too large: '+small.check.asset.size);
   const second=await launch('after-app-update');assert.equal(second.version,versionB);assert.equal(second.electron,first.electron);
   console.log(`PASS: ${Math.round(small.check.asset.size/1024)} KB App update (full package is ${Math.round(small.check.fullSize/1048576)} MB), restart and relaunch`);

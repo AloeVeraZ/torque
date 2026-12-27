@@ -5,7 +5,7 @@
 // the game physics only when the code turns each device the way the setup says it is mounted.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const Mech=require('../ui/sim-mechanisms.js'),P=require('../ui/sim-planner.js'),X=require('../ui/sim-export.js'),F=require('../ui/sim-ftc.js'),Pedro=require('../ui/sim-pedro.js'),C=require('../ui/sim-config.js'),{SimEngine}=require('../src/sim-engine.cjs');
-const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/dsim-host.cjs'))&&fs.existsSync(path.join(root,'sim-runtime/driver/classes/deck/sim/hub/VirtualHub.class'));
+const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/torque-physics.cjs'))&&fs.existsSync(path.join(root,'sim-runtime/driver/classes/deck/sim/hub/VirtualHub.class'));
 const robot={drivetrain:'mecanum',length:17,width:17,heightIn:12,driveRpm:312,intakeIn:0},start={x:9.83,y:27,heading:0},target={x:59.25,y:58.56};
 const pins=[{x:24,y:30,action:'Shoot',path:{kind:'action',action:'Spin up'}},{x:22,y:20,path:{rotate:'turn',heading:-90,style:'spline'}},
   {x:16,y:12.5,wait:.6,action:'Intake',path:{kind:'action',action:'Intake',style:'sharp'}},{x:24,y:24,path:{style:'sharp'}},{x:36,y:28,action:'Shoot',path:{kind:'action',action:'Spin up',style:'spline'}}];

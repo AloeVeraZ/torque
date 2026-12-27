@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const FIELD=require('../ui/field-biobuzz.js'),root=path.join(__dirname,'..'),deps=path.join(root,'.cache/simulation-deps/node_modules');
 const skip=['three','esbuild'].every(name=>fs.existsSync(path.join(deps,name)))?false:'build the simulation dependencies for Three.js';
-const physics=skip||(fs.existsSync(path.join(root,'sim-runtime/dsim-host.cjs'))?false:'run node tools/simulation/build.cjs first');
+const physics=skip||(fs.existsSync(path.join(root,'sim-runtime/torque-physics.cjs'))?false:'run node tools/simulation/build.cjs first');
 let kit;
 function load(){
  if(kit)return kit;
@@ -59,7 +59,7 @@ test('pieces start where the simulator lets them settle, and never jump as it st
  const frames=await run('3d',90),pieces=load().buildPieces(),shown=frames.map(w=>drawn(pieces,w)),last=frames.at(-1).balls;let inside=0;
  for(const b of last){
   if(b.state.kind!=='element')continue;inside++;const p=shown[0].get(b.id),[,a]=b.state.el.split('hive:'),x=a?FIELD.staging.nectar.cell.field[a][b.state.slot][0]:b.pos.x+72,off=Math.hypot(p.x-x,p.y-b.pos.y-72,p.z-b.z-b.r);
-  // DSIM's physics starts a CELL's NECTAR in its middle; the manual puts it against one side, so x is checked against that.
+  // The manual puts a CELL's NECTAR against one side. Check its x coordinate there.
   // Which way a ball leans in a FLOWER is chance: the simulator rolls some of them further round than their drop tells.
   assert.ok(off<(b.state.el.startsWith('hive')?.2:.9),`${b.id} in ${b.state.el} is ${off.toFixed(2)} from its settled place`);
  }

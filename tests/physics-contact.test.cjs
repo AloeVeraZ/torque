@@ -1,7 +1,7 @@
 'use strict';
 // What the simulated robot runs into on an empty field: walls, no-go zones and loose pieces (tools/simulation/physics/contact.js).
 const {test,before}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const bundle=path.join(__dirname,'../sim-runtime/dsim-host.cjs'),options={skip:fs.existsSync(bundle)?false:'run node tools/simulation/physics.cjs first'};
+const bundle=path.join(__dirname,'../sim-runtime/torque-physics.cjs'),options={skip:fs.existsSync(bundle)?false:'run node tools/simulation/physics.cjs first'};
 const D=options.skip?null:require(bundle);before(()=>D?.init());
 const SPEC={length:17,width:17,heightIn:12,massLb:23.5,driveRpm:312,deckWheelMm:104,deckDriveMotors:4,drivetrain:'mecanum'},HALF=72;
 const piece=(id,x,y,more={})=>({id,color:'yellow',r:1.4,pos:{x,y},z:0,vel:{x:0,y:0},vz:0,state:{kind:'ground'},...more});

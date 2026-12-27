@@ -2,7 +2,7 @@
 // A robot meets the field that is drawn: driven into every bar, leg, flower and wall from each side it can come from, its
 // outline must end where ui/field-biobuzz.js (which the drawing uses too) puts that part, and nowhere else.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const FIELD=require('../ui/field-biobuzz.js'),host=path.join(__dirname,'../sim-runtime/dsim-host.cjs'),options={skip:!fs.existsSync(host)&&'the simulator physics is not built'};
+const FIELD=require('../ui/field-biobuzz.js'),host=path.join(__dirname,'../sim-runtime/torque-physics.cjs'),options={skip:!fs.existsSync(host)&&'the simulator physics is not built'};
 let D;test.before(async()=>{if(options.skip)return;D=require(host);await D.init();});
 const SPEC={drivetrain:'mecanum',length:17,width:17,heightIn:14,massLb:24,driveRpm:312},TURN=Math.PI/180;
 function world({x,y,degrees=0},spec={}){const w=D.createWorld({game:'biobuzz',alliance:'red',spec:{...SPEC,...spec},elements:false});Object.assign(w.robots[0],{pos:{x:x-72,y:y-72},heading:degrees*TURN});return w;}

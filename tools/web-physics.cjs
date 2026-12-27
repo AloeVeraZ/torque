@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path');
 
 async function build(outDirectory){
-  const root=path.resolve(__dirname,'..'),runtime=path.join(root,'sim-runtime','dsim-host.cjs');
+  const root=path.resolve(__dirname,'..'),runtime=path.join(root,'sim-runtime','torque-physics.cjs');
   if(!fs.existsSync(runtime))throw Error('Build the simulation runtime first with node tools/simulation/build.cjs.');
   const esbuild=require('../.cache/simulation-deps/node_modules/esbuild');
   await esbuild.build({

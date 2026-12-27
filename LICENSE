@@ -23,8 +23,4 @@ SOFTWARE.
 ---------------------------------------------------------------------------
 This license covers the code written for Torque. Released builds
 also include third-party components that keep their own licenses, listed in
-THIRD-PARTY-NOTICES.md. In particular, the simulator's physics come from DSIM,
-which is licensed for NONCOMMERCIAL use only (PolyForm Noncommercial 1.0.0), so
-a complete release may be used and shared for noncommercial purposes such as
-FIRST team practice, but not sold or used commercially without DSIM's author's
-permission.
+THIRD-PARTY-NOTICES.md.

@@ -46,10 +46,10 @@ test('native and exported FTC enforce each path motor ceiling, then stay stopped
 });
 test('mass, gearing, wheel size and inertia produce finite traction-limited physics across 96 configurations',async()=>{
  const e=new SimEngine({now:()=>0});try{await e.load({field:'empty',start});const base=e.world.robots[0].spec;
- for(const massLb of [.5,5,25,100])for(const driveRpm of [50,312,1000,6000])for(const deckWheelMm of [24,104,200])for(const deckDriveMotors of [2,4]){const d=e.dsim.driveParams({...base,massLb,driveRpm,deckWheelMm,deckDriveMotors});assert.ok(Object.values(d).filter(v=>typeof v==='number').every(Number.isFinite));assert.ok(d.accel>0&&d.accel<=310);}
- const light=e.dsim.driveParams({...base,massLb:5}),heavy=e.dsim.driveParams({...base,massLb:100}),fast=e.dsim.driveParams({...base,massLb:100,driveRpm:1000});
+ for(const massLb of [.5,5,25,100])for(const driveRpm of [50,312,1000,6000])for(const deckWheelMm of [24,104,200])for(const deckDriveMotors of [2,4]){const d=e.physicsHost.driveParams({...base,massLb,driveRpm,deckWheelMm,deckDriveMotors});assert.ok(Object.values(d).filter(v=>typeof v==='number').every(Number.isFinite));assert.ok(d.accel>0&&d.accel<=310);}
+ const light=e.physicsHost.driveParams({...base,massLb:5}),heavy=e.physicsHost.driveParams({...base,massLb:100}),fast=e.physicsHost.driveParams({...base,massLb:100,driveRpm:1000});
  assert.ok(heavy.accel<light.accel);assert.ok(fast.accel<heavy.accel);assert.ok(fast.maxSpeed>heavy.maxSpeed);
- const small=e.dsim.driveParams({...base,length:12,width:12}),large=e.dsim.driveParams({...base,length:24,width:24});assert.ok(large.turnAccel<small.turnAccel);
+ const small=e.physicsHost.driveParams({...base,length:12,width:12}),large=e.physicsHost.driveParams({...base,length:24,width:24});assert.ok(large.turnAccel<small.turnAccel);
  await e.load({field:'empty',start,tuning:{translationalP:999,headingP:999,correctionScale:999,maxPathSpeed:0},sensors:{noise:2,gyroDrift:100}});assert.ok(e.info.tuning.translationalP<2);assert.equal(e.info.tuning.maxPathSpeed,0);assert.ok(e.info.tuning.headingBrakeLinear<1);
  }finally{e.dispose();}
 });

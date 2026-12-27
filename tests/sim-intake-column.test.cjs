@@ -4,7 +4,7 @@
 // not anywhere in the intake's box.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const Mech=require('../ui/sim-mechanisms.js');
-const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/dsim-host.cjs'));
+const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/torque-physics.cjs'));
 const robot={drivetrain:'mecanum',length:17,width:17,heightIn:12,driveRpm:312,intakeIn:0};
 const box={kind:'sweeper',sides:['front'],reach:4,width:16,height:8},rollers={...box,pickup:'rollers',column:{a:[8,-3,2],b:[8,3,2],d:2}};
 

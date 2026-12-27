@@ -2,10 +2,10 @@
 // Mirrors src/sim-host.cjs. The worker has no filesystem or subprocess access.
 const {SimEngine}=require('../src/sim-engine.cjs');
 
-const dsim=require('../sim-runtime/dsim-host.cjs');
+const physicsHost=require('../sim-runtime/torque-physics.cjs');
 const {RouteController}=require('./physics-route.js');
 const emit=message=>self.postMessage(message);
-const engine=new SimEngine({local:{dsim,RouteController},emit});
+const engine=new SimEngine({local:{physicsHost,RouteController},emit});
 const calls={
   load:config=>engine.load(config),
   play(){

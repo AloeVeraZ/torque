@@ -32,7 +32,7 @@ test('exports use tangent interpolators: Deck Java, Pedro .tangent()/.reverseTan
   const pp=JSON.parse(X.pp(r,layout,{polygon:P.polygon,timestamp:'t'}));assert.equal(pp.lines[0].endPoint.heading,'tangential');assert.equal(pp.lines.at(-1).endPoint.reverse,true);
 });
 
-const runtime=path.join(__dirname,'../sim-runtime'),built=fs.existsSync(path.join(runtime,'dsim-host.cjs'))&&fs.existsSync(path.join(runtime,'driver/classes/deck/sim/RunBridge.class'));
+const runtime=path.join(__dirname,'../sim-runtime'),built=fs.existsSync(path.join(runtime,'torque-physics.cjs'))&&fs.existsSync(path.join(runtime,'driver/classes/deck/sim/RunBridge.class'));
 test('in the simulator the robot faces along the curve while it drives',{skip:built?false:'run node tools/simulation/build.cjs first'},async()=>{
   const {SimEngine}=require('../src/sim-engine.cjs'),e=new SimEngine({workDir:fs.mkdtempSync(path.join(os.tmpdir(),'deck-tangent-')),now:()=>0});
   try{const start={x:24,y:24,heading:60},info=await e.load({field:'empty',start,sensors:{localization:'odometry',noise:0,gyroDrift:0,scaleError:0}});

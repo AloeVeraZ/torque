@@ -4,7 +4,7 @@
 // exported entirely from the command line, with the exported OnBot Java run on the virtual hub.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const D=require('../tools/deck-sim.cjs'),P=require('../ui/sim-planner.js');
-const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/dsim-host.cjs'))&&fs.existsSync(path.join(root,'sim-runtime/driver/classes/deck/sim/RunBridge.class'));
+const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/torque-physics.cjs'))&&fs.existsSync(path.join(root,'sim-runtime/driver/classes/deck/sim/RunBridge.class'));
 async function cli(...argv){const out=[],log=console.log;console.log=(...a)=>out.push(a.join(' '));try{await D.main(argv);}finally{console.log=log;}return out.join('\n');}
 
 test('flags become the same pins the app editors save',()=>{

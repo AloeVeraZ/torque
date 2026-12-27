@@ -2,7 +2,7 @@
 // The engine drives the robot's joints from its mechanism model and sends their values in every frame.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const Mech=require('../ui/sim-mechanisms.js'),K=require('../ui/sim-kinematics.js');
-const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/dsim-host.cjs'));
+const root=path.join(__dirname,'..'),built=fs.existsSync(path.join(root,'sim-runtime/torque-physics.cjs'));
 const robot={drivetrain:'mecanum',length:17,width:17,heightIn:12,driveRpm:312,intakeIn:0};
 const kinematics={model:'0123456789abcdef0123456789abcdef.glb',joints:[
   {id:'turret1',type:'continuous',axis:[0,0,1],zero:-90,drive:{signal:'turret',of:'shooter:0'},parts:['#1']},

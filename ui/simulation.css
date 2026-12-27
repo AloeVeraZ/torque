@@ -203,7 +203,7 @@
 .sim-setup-page .sim-row{margin-bottom:6px}
 .sim-setup-nav{display:flex;justify-content:flex-end;gap:8px;margin-top:24px;padding-top:16px;}
 .sim-setup-nav>.secondary{margin-right:auto}.driver-station .sim-setup-nav>button{min-height:40px;padding-inline:18px}
-/* Setup: every value shows its bar beside its box, like DSIM's builder. */
+/* Setup: every value shows its bar beside its box. */
 #sim-panel-setup .num-field{flex-direction:row;align-items:center;gap:14px}
 #sim-panel-setup .num-field>input[type=number]{order:2;flex:none;width:96px;min-height:38px;padding:4px 10px;text-align:right;font-variant-numeric:tabular-nums}
 #sim-panel-setup .num-field>input.num-slider{order:1;flex:1;margin:0;min-width:0}
@@ -213,7 +213,7 @@
 .driver-station .sim-setup-page label.check input{width:18px;height:18px;min-height:0;margin:0;flex:none}
 
 .sim-setup-page h4.sim-setup-group{margin:14px 0 6px;font-size:var(--text-md);color:var(--text)}
-/* Mechanisms: a live drawing, then DSIM-style parts: option cards, side chips and a 3×3 position grid.
+/* Mechanisms: a live drawing, then parts: option cards, side chips and a 3×3 position grid.
    With a robot model, the parts scroll on the left while the model stays in view on the right for "Place on model". */
 .sim-mech-layout{display:flex;flex-direction:column}.sim-mech-main{min-width:0}.sim-mech-aside{order:-1;min-width:0}
 @media(min-width:1100px){

@@ -36,7 +36,7 @@ test('empty field: mirrored left-right, so turns and spins change direction',()=
   assert.equal(norm(m.zones.find(z=>z.id==='b').angle),-20);
 });
 
-test('the BIOBUZZ example drives the same on the blue side: same points, mirrored end point',{skip:!fs.existsSync(path.join(__dirname,'../sim-runtime/dsim-host.cjs'))&&'run node tools/simulation/build.cjs first'},async()=>{
+test('the BIOBUZZ example drives the same on the blue side: same points, mirrored end point',{skip:!fs.existsSync(path.join(__dirname,'../sim-runtime/torque-physics.cjs'))&&'run node tools/simulation/build.cjs first'},async()=>{
   const Cli=require('../tools/deck-sim.cjs'),file=path.join(__dirname,'../examples/biobuzz-red-auto.json'),setup=Cli.readSetup(file);
   const runs=[];
   for(const alliance of ['red','blue']){

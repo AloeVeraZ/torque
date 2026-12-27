@@ -1,6 +1,6 @@
 'use strict';
 // Offline simulator core. Runs in the simulation utility process (src/sim-host.cjs) or directly in
-// tests. Physics is Torque's own (tools/simulation/physics, built into sim-runtime/dsim-host.cjs); autonomous programs run in a Java
+// tests. Physics is Torque's own (tools/simulation/physics, built into sim-runtime/torque-physics.cjs); autonomous programs run in a Java
 // controller process in lockstep with the physics clock. Nothing here touches a real robot.
 //
 // Frames: the app uses inches with a bottom-left origin (+X right, +Y up, heading CCW from +X).
@@ -120,18 +120,18 @@ class SimEngine{
   // Only the desktop host opens a work directory or starts external programs.
   constructor({runtimeDir,workDir,local,emit=()=>{},now=()=>performance.now()}={}){
     this.local=local;
-    if(local)this.dsim=local.dsim;
+    if(local)this.physicsHost=local.physicsHost;
     else{
       const path=require('node:path');
       this.runtimeDir=runtimeDir??path.join(__dirname,'../sim-runtime');
       this.workDir=workDir||path.join(require('node:os').tmpdir(),'deck-sim');
-      this.dsim=require(path.join(this.runtimeDir,'dsim-host.cjs'));
+      this.physicsHost=require(path.join(this.runtimeDir,'torque-physics.cjs'));
     }
     this.emit=emit;this.now=now;this.ready=null;
     this.world=null;this.info=null;this.config=null;this.mode='idle';this.playing=false;this.speed=1;this.manualInput=null;this.practice=null;this.practiceInputAt=-Infinity;
     this.command={...ZERO};this.runSeq=0;this.child=null;this.pending=null;this.timer=null;this.busy=false;this.lastFrame=0;this.result=null;this.zones=[];
   }
-  init(){return this.ready||(this.ready=this.dsim.init());}
+  init(){return this.ready||(this.ready=this.physicsHost.init());}
 
   // ---------------------------------------------------------------- world
   async load(raw={}){
@@ -152,7 +152,7 @@ class SimEngine{
     // Timed driving needs no floor measurements: unless the team typed numbers measured on their robot,
     // speed, speed-up and coasting come from the robot settings (the simulated robot driven 1 s and 2 s).
     if(this.config.timing.source==='robot'){const key=JSON.stringify([this.config.robot,this.config.timing.power,this.driveResponse]);if(this._timedAuto?.key!==key)this._timedAuto={key,value:this.timedCalibration(this.config.timing.power)};const {power,...value}=this._timedAuto.value;Object.assign(this.config.timing,value);}
-    const r=this.world.robots[0],D=this.dsim,ext=D.footprintExtents(r.spec),dp=D.driveParams(r.spec),O=this.origin,half=this.half();
+    const r=this.world.robots[0],D=this.physicsHost,ext=D.footprintExtents(r.spec),dp=D.driveParams(r.spec),O=this.origin,half=this.half();
     // What stands on the field: zones are what a robot of this height can touch, seen from above, for planning; structures
     // are the solids themselves (a hive's trays carry their alliance), for drawing.
     const F=D.field(field,{heightIn:this.config.robot.heightIn,bounds:half}),place=p=>({x:p.x+O.x,y:p.y+O.y});
@@ -173,7 +173,7 @@ class SimEngine{
   // Half the space inside an empty field's walls; the games know their own.
   half(){const b=this.config.bounds;return {halfX:(b.x1-b.x0)/2,halfY:(b.y1-b.y0)/2};}
   build(){
-    const D=this.dsim;if(this.world)D.dispose(this.world);
+    const D=this.physicsHost;if(this.world)D.dispose(this.world);
     const c=this.config,m=c.mechanisms,R=c.robot,drivetrain=config.drives[R.drivetrain].engine,bodyOnly=config.chassisHitbox(R);
     // The motors that drive it: one a wheel or module, two a module on a differential swerve.
     const motors=config.WHEELS_OF[R.drivetrain].length*(R.drivetrain.startsWith('diffSwerve')?2:1);
@@ -210,14 +210,14 @@ class SimEngine{
   // Explicit FLOAT commands coast unpowered axes instead of braking.
   physicsStep(world,cmd){
     const mech=world===this.world&&this.config.mechanisms.enabled?this.mechOut:null,aim=mech&&this.aimTarget();
-    this.dsim.step(world,{forward:cmd.forward,left:cmd.strafe,turn:cmd.turn,float:cmd.float===true,intake:!!mech?.intake,fire:!!mech?.fire,lead:mech?.lead,target:aim&&{x:aim.x-this.origin.x,y:aim.y-this.origin.y}});
+    this.physicsHost.step(world,{forward:cmd.forward,left:cmd.strafe,turn:cmd.turn,float:cmd.float===true,intake:!!mech?.intake,fire:!!mech?.fire,lead:mech?.lead,target:aim&&{x:aim.x-this.origin.x,y:aim.y-this.origin.y}});
   }
   truth(){const r=this.world.robots[0];return {x:r.pos.x+this.origin.x,y:r.pos.y+this.origin.y,heading:r.heading,vx:r.vel.x,vy:r.vel.y,omega:r.angVel,z:r.z||0};}
 
   // Measure the simulated drivetrain: free speed,
   // then braking distance from two speeds (forward, strafe, turn) on a separate empty world.
   tuning(spec){
-    const D=this.dsim,key=JSON.stringify([spec.drivetrain,spec.length,spec.width,spec.massLb,spec.driveRpm,spec.deckWheelMm,spec.deckDriveMotors,this.forwardScale,this.strafeScale]);
+    const D=this.physicsHost,key=JSON.stringify([spec.drivetrain,spec.length,spec.width,spec.massLb,spec.driveRpm,spec.deckWheelMm,spec.deckDriveMotors,this.forwardScale,this.strafeScale]);
     if(this._tuning?.key===key)return this.userTuning(this._tuning.value);
     // An open world has no walls: measure free motion, not a collision.
     const make=()=>D.createWorld({game:'open',spec});
@@ -256,7 +256,7 @@ class SimEngine{
   // 2 s on an empty field, measure how far the robot went once stopped, and fit distance = speed·time +
   // offset. The offset becomes start compensation (lag) or stop compensation (roll-on).
   timedCalibration(power=this.config?.timing?.power??.45){
-    const D=this.dsim,spec=this.world.robots[0].spec,p=clamp(finite(power)?power:.45,.05,1);
+    const D=this.physicsHost,spec=this.world.robots[0].spec,p=clamp(finite(power)?power:.45,.05,1);
     const drive=(axis,seconds)=>{const w=D.createWorld({game:'open',spec}),r=w.robots[0];
       for(let i=0;i<Math.round(seconds/D.SIM_DT);i++)this.physicsStep(w,{...ZERO,[axis]:p});let n=0;for(;n<1200;n++){this.physicsStep(w,ZERO);if(Math.hypot(r.vel.x,r.vel.y)<1e-3)break;}drive.rest=n*D.SIM_DT;return Math.hypot(r.pos.x,r.pos.y);};
     const fit=axis=>{const d1=drive(axis,1),d2=drive(axis,2),v=d2-d1,offset=d1-v;return {speed:v/p,startup:Math.max(0,-offset/v),stopping:Math.max(0,offset/v)};};
@@ -290,7 +290,7 @@ class SimEngine{
   }
   async pump(){
     if(this.busy||!this.playing||!this.world)return;
-    const dt=this.dsim.SIM_DT,now=this.now();if(!this.anchor)this.anchor={wall:now,sim:this.world.time};
+    const dt=this.physicsHost.SIM_DT,now=this.now();if(!this.anchor)this.anchor={wall:now,sim:this.world.time};
     let due=Math.floor(((now-this.anchor.wall)/1000*this.speed-(this.world.time-this.anchor.sim))/dt);
     if(due>8){this.anchor={wall:now,sim:this.world.time};due=1;}
     this.busy=true;
@@ -305,7 +305,7 @@ class SimEngine{
     const target=this.aimTarget(),shooters=this.config.mechanisms.shooters;
     let cmd=this.mechCmd,lead;
     if(target&&(cmd.aim||cmd.feed)&&!finite(cmd.turretDeg)&&r.hopper?.length&&shooters.some(s=>s.type==='turret')){
-      const shot=this.dsim.leadShot(this.world,{x:target.x-this.origin.x,y:target.y-this.origin.y});
+      const shot=this.physicsHost.leadShot(this.world,{x:target.x-this.origin.x,y:target.y-this.origin.y});
       if(shot){
         const i=shooters[shot.i].sharesTurret?0:shot.i;
         if(shooters[i].type==='turret'&&!finite(cmd.turretDegs?.[i])){
@@ -314,7 +314,7 @@ class SimEngine{
         }
       }
     }
-    this.mechOut=this.mech.tick(this.dsim.SIM_DT,cmd,{pose:t,target,held:Array.isArray(r.hopper)?r.hopper.length:0});
+    this.mechOut=this.mech.tick(this.physicsHost.SIM_DT,cmd,{pose:t,target,held:Array.isArray(r.hopper)?r.hopper.length:0});
     this.mechOut.lead=lead;
     const boxes=r.spec.deckIntakeBoxes;if(boxes)for(const e of Object.keys(boxes))boxes[e].off=this.mechOut.edgesOff.includes(e);
     // A ramp's servo: when it is sent down or up, the physics' ramp settles when the
@@ -330,7 +330,7 @@ class SimEngine{
   routeJoints(act){const key=act?(act.moving?'path'+(act.path??act.leg):'pin'+act.leg)+':'+act.name:'';if(key!==this.kinKey){this.kinKey=key;if(act?.name)this.kin.start(act.name);}return !!(act&&!act.moving&&this.kin.busy(act.name));}
   // Joint values for this tick from the mechanism model's signals (turrets, flywheels, intakes, ramps, feeders). The hood
   // follows the flywheel's speed now through the calibrated hood angles (the fixed hood angle without them).
-  jointTick(dt=this.dsim.SIM_DT){
+  jointTick(dt=this.physicsHost.SIM_DT){
     if(!this.kin)return;const m=this.mech,c=this.mechCmd||{},on=this.config.mechanisms.enabled;
     const last=this.world?.robots?.[0]?.hopper?.at?.(-1),piece=last===undefined?null:/^(red|blue)$/.test(String(last))?3.6:2.8;
     this.kin.tick(dt,on?{turrets:m.turrets,flywheel:m.flywheel,kick:m.kick,lift:m.lift,piece,intake:!!c.intake,spin:!!c.spin,aim:!!c.aim,feed:!!c.feed,chained:Mech.chained(this.config.mechanisms),rpm:this.config.mechanisms.shooter.rpm,hood:m.hood()}:{});
@@ -355,7 +355,7 @@ class SimEngine{
     for(const id of w.biobuzz.hives?.[this.config.alliance]?.contents||[])if(st.launched.has(id))st.landed.add(id);
   }
   tick(cmd){
-    this.mechanismTick();this.jointTick();this.command=cmd;this.physicsStep(this.world,cmd);this.trackPieces();const t=this.truth(),reading=this.sensors.read(t,this.dsim.SIM_DT);
+    this.mechanismTick();this.jointTick();this.command=cmd;this.physicsStep(this.world,cmd);this.trackPieces();const t=this.truth(),reading=this.sensors.read(t,this.physicsHost.SIM_DT);
     if(this.world.tick%3===0){this.trail.push({x:t.x,y:t.y,e:this.estimate?{x:this.estimate.x,y:this.estimate.y}:null});if(this.trail.length>2400)this.trail.splice(0,600);}
     const corners=planner.body({x:t.x,y:t.y,heading:t.heading*DEG},this.info.footprint);
     const hit=this.zones.filter(z=>planner.zoneHits(corners,z)).map(z=>z.id);
@@ -393,7 +393,7 @@ class SimEngine{
     if(!practice||practice!==this.practice||!this.playing)return;
     // A run failure invalidates the session; a clean early finish holds still until AUTO ends.
     if(seq!==this.runSeq&&this.child)return;
-    const change=practice.advance(this.dsim.SIM_DT);if(!change)return;
+    const change=practice.advance(this.physicsHost.SIM_DT);if(!change)return;
     if(change.from==='auto'&&(this.child||this.timed)){const t=this.truth();this.result={reason:'time-limit',kind:this.child?.kind||'timed',time:this.world.time,truth:{x:t.x,y:t.y,heading:t.heading*DEG},violations:[...(this.violations||[])]};this.emit({type:'run',state:'auto-time-limit',result:this.result});}
     this.stopProgram('Practice phase ended.');const r=this.world.robots[0];r.vel={x:0,y:0};r.angVel=0;this.practiceInputAt=-Infinity;
     if(change.to==='teleop'){this.mode='manual';this.estimate=null;this.follower=null;this.telemetry=null;}
@@ -517,7 +517,7 @@ class SimEngine{
       else{this.mechCell=this.mechAct&&this.legCells?.[this.mechAct.leg]?.[this.mechAct.moving?'moving':'pin']?'other':'start';const next=this.mechRunner.commands(this.mechAct&&{...this.mechAct,path:this.legPaths?.[this.mechAct.leg],seconds:this.legSeconds?.[this.mechAct.leg]?.[this.mechAct.moving?'moving':'pin']},this.mech.state(),this.world.time);this.mechCmd=next.cmd;this.mechBusy=next.busy||jointBusy;}
     }
     const reading=this.tick(this.command),seq=bridge.seq;bridge.ticks++;
-    const msg={type:'tick',seq:bridge.ticks,t:this.world.time,dt:this.dsim.SIM_DT,odo:reading.odo,imu:reading.imu,mech:this.mechanismState()??(jointBusy?{busy:true}:null),...(bridge.parts?{kin:this.partState(bridge.parts)}:{}),...(bridge.sensed?{sensors:this.hubReadings(bridge.sensed)}:{}),...(bridge.kind==='opmode'&&this.gamepads?{gamepad1:this.gamepads[1]||{},gamepad2:this.gamepads[2]||{}}:{})};
+    const msg={type:'tick',seq:bridge.ticks,t:this.world.time,dt:this.physicsHost.SIM_DT,odo:reading.odo,imu:reading.imu,mech:this.mechanismState()??(jointBusy?{busy:true}:null),...(bridge.parts?{kin:this.partState(bridge.parts)}:{}),...(bridge.sensed?{sensors:this.hubReadings(bridge.sensed)}:{}),...(bridge.kind==='opmode'&&this.gamepads?{gamepad1:this.gamepads[1]||{},gamepad2:this.gamepads[2]||{}}:{})};
     // The first ticks include JIT warm-up; later ticks must return promptly.
     let reply;try{reply=await this.request(bridge,msg,bridge.ticks<30?5000:750,'One loop() call');}catch(e){this.fail(e.message,seq);return;}
     if(seq!==this.runSeq)return; // stopped while waiting: discard the stale reply
@@ -572,7 +572,7 @@ class SimEngine{
   timedTick(){const runner=this.timed;if(!runner)return;const reading=this.tick(this.command),mech=this.config.mechanisms.enabled;let held=false;
     // A pin's mechanism action holds the timed robot until it finishes, like the exported MotionModule code.
     const hold=(step,index)=>{const act={name:step.action,leg:index,moving:false,...(step.steps?{steps:step.steps}:{})},joints=step.steps?false:this.routeJoints(act);held=true;if(!mech&&!step.steps)return joints;this.mechCell=step.cell==='other'?'other':'start';const next=this.mechRunner.commands(act,this.mech.state(),this.world.time);if(mech){this.mechCmd=next.cmd;if(next.cell)this.mechCell=next.cell;}this.mechBusy=next.busy||joints;return this.mechBusy;};
-    const next=runner.advance(this.dsim.SIM_DT,reading.imu,hold);
+    const next=runner.advance(this.physicsHost.SIM_DT,reading.imu,hold);
     const moving=next.acting?{name:next.acting,leg:next.segment,path:'timed:'+next.acting,moving:true,...(next.actingSteps?{steps:next.actingSteps}:{})}:null;
     if(!held&&!moving?.steps)this.routeJoints(moving);
     if((mech||moving?.steps)&&!held){this.mechCell=next.acting&&next.actingCell==='other'?'other':'start';const r=this.mechRunner.commands(moving,this.mech.state(),this.world.time);if(mech){this.mechCmd=r.cmd;if(r.cell)this.mechCell=r.cell;}this.mechBusy=false;}this.command=next.drive;this.waiting=next.wait;this.acting=next.acting||null;this.follower={pathIndex:next.segment||0};this.estimate=null;if(next.done)this.finish(this.runSeq);}
@@ -648,6 +648,6 @@ class SimEngine{
     const h=t.heading,vx=t.vx*Math.cos(h)+t.vy*Math.sin(h),vy=-t.vx*Math.sin(h)+t.vy*Math.cos(h);
     this.modulesNow=swerveModules(config.moduleLayout(r),vx,vy,t.omega,this.modulesNow?.map(m=>m.angle));return this.modulesNow.map(m=>m.angle);}
   emitFrame(force=false){if(!this.world)return;const now=this.now();if(!force&&now-this.lastFrame<FRAME_MS)return;this.lastFrame=now;this.emit(this.frame());}
-  dispose(){this.stopProgram('Closed.');this.playing=false;if(this.timer)clearInterval(this.timer);this.timer=null;if(this.world)this.dsim.dispose(this.world);this.world=null;}
+  dispose(){this.stopProgram('Closed.');this.playing=false;if(this.timer)clearInterval(this.timer);this.timer=null;if(this.world)this.physicsHost.dispose(this.world);this.world=null;}
 }
 module.exports={SimEngine,swerveModules,FIELDS,LOCALIZATION,OFFSET,sensorConfig,robotConfig,hubKinematics,hubSensors};

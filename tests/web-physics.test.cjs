@@ -4,7 +4,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm');
 const {build}=require('../tools/web-physics.cjs');
-const built=['sim-runtime/dsim-host.cjs','ui/vendor/planning.cjs','.cache/simulation-deps/node_modules/esbuild']
+const built=['sim-runtime/torque-physics.cjs','ui/vendor/planning.cjs','.cache/simulation-deps/node_modules/esbuild']
   .every(file=>fs.existsSync(path.join(__dirname,'..',file)));
 const skip=built?false:'Build simulation dependencies first with node tools/simulation/build.cjs.';
 
@@ -95,7 +95,7 @@ test('offline worker drives odometry routes, preserves practice input, and runs 
 });
 
 // The deployed browser bundle needs no JVM. When a local desktop runtime is
-// available, compare the two independent implementations using identical DSIM
+// available, compare the two independent implementations using identical Torque
 // sensors, including a pause, a pin turn, a curve and a moving rotation.
 const hasJava=fs.existsSync(path.join(__dirname,'../sim-runtime/driver/classes/deck/sim/RunBridge.class'))&&
   fs.existsSync(path.join(__dirname,'../sim-runtime/java/bin',process.platform==='win32'?'java.exe':'java'));
@@ -103,8 +103,8 @@ test('browser route follower tracks the desktop controller across drivetrains',{
   skip:skip||(!hasJava&&'Desktop simulation runtime unavailable.')
 },async t=>{
   const {SimEngine}=require('../src/sim-engine.cjs'),P=require('../ui/sim-planner.js');
-  const dsim=require('../sim-runtime/dsim-host.cjs'),{RouteController}=require('../web/physics-route.js');
-  const browserEngine=new SimEngine({local:{dsim,RouteController}}),desktop=new SimEngine();
+  const physicsHost=require('../sim-runtime/torque-physics.cjs'),{RouteController}=require('../web/physics-route.js');
+  const browserEngine=new SimEngine({local:{physicsHost,RouteController}}),desktop=new SimEngine();
   t.after(()=>{browserEngine.dispose();desktop.dispose();});
   const start={x:25,y:45,heading:0};
   for(const drivetrain of ['mecanum','swerve','tank']){

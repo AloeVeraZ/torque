@@ -1,10 +1,10 @@
 'use strict';
 // The Pedro Pathing 3 export, RUN on the virtual Control Hub with Pedro's real Follower: Pedro's own REV hub
 // Mecanum drivetrain and Pinpoint/OTOS localizer, Foresight configured from the simulated robot
-// (DeckSimPedro.starterConstants), all against the simulator's FTC SDK stand-ins and DSIM physics.
+// (DeckSimPedro.starterConstants), all against the simulator's FTC SDK stand-ins and Torque physics.
 // Needs the simulator build (tools/simulation/build.cjs) and the Pedro jars (tools/simulation/fetch-pedro.cjs).
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const runtime=path.join(__dirname,'../sim-runtime'),built=fs.existsSync(path.join(runtime,'dsim-host.cjs'))&&fs.existsSync(path.join(runtime,'driver/classes/deck/sim/RunBridge.class'));
+const runtime=path.join(__dirname,'../sim-runtime'),built=fs.existsSync(path.join(runtime,'torque-physics.cjs'))&&fs.existsSync(path.join(runtime,'driver/classes/deck/sim/RunBridge.class'));
 const Fetch=require('../tools/simulation/fetch-pedro.cjs'),jars=Fetch.cached();
 const skip=!built?'run node tools/simulation/build.cjs first':!jars?'run node tools/simulation/fetch-pedro.cjs first (downloads Pedro Pathing 3.0.2)':false;
 const P=require('../ui/sim-planner.js'),Pedro=require('../ui/sim-pedro.js'),F=require('../ui/sim-ftc.js');

@@ -42,7 +42,7 @@ test('every export carries the custom control points',()=>{
   const pedro=Object.values(Pedro.files({route:r,layout}).files).join('\n');assert.match(pedro,/Paths\.curve\(v\(24, 24\), v\(50, 80\), v\(90, 80\), v\(110, 24\)\)\.constant\(Math\.toRadians\(0\)\)/);
 });
 
-const runtime=path.join(__dirname,'../sim-runtime'),built=fs.existsSync(path.join(runtime,'dsim-host.cjs'))&&fs.existsSync(path.join(runtime,'driver/classes/deck/sim/RunBridge.class'));
+const runtime=path.join(__dirname,'../sim-runtime'),built=fs.existsSync(path.join(runtime,'torque-physics.cjs'))&&fs.existsSync(path.join(runtime,'driver/classes/deck/sim/RunBridge.class'));
 test('the simulated robot drives the custom curve, not a straight line',{skip:built?false:'run node tools/simulation/build.cjs first'},async()=>{
   const {SimEngine}=require('../src/sim-engine.cjs'),e=new SimEngine({workDir:fs.mkdtempSync(path.join(os.tmpdir(),'deck-curve-')),now:()=>0});
   try{const info=await e.load({field:'empty',start,sensors:{localization:'odometry',noise:0,gyroDrift:0,scaleError:0}});
