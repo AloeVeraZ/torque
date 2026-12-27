@@ -12,7 +12,7 @@
 #menu #web-storage-label::before {content:'';width:16px;height:16px;background:currentColor;mask:url(assets/navigation/opened-folder.svg) center/contain no-repeat}
 #menu-version {font-size:11px}
 #settings-view .settings-heading h1 {font-size:32px}
-#settings-view .settings-sections button {display:flex;align-items:center;gap:10px;min-height:42px;border-radius:7px;padding:8px 12px;line-height:1.3;font-size:14px}
+#settings-view .settings-sections button {display:flex;align-items:center;gap:10px;min-height:44px;border-radius:7px;padding:8px 12px;line-height:1.3;font-size:14px}
 .settings-sections .ui-icon {width:18px;height:18px;flex:none}
 #settings-view .settings-sections button:hover {background:var(--hover)}
 @media(min-width:861px){
@@ -28,7 +28,7 @@
 }
 
 #menu-files:empty {display:none}
-.awake-switch {margin-left:auto;flex:none;width:32px;height:18px;border-radius:12px;background:var(--field);padding:3px}
-.awake-switch::before {content:"";display:block;width:12px;height:12px;background:var(--text);border-radius:50%}
+.awake-switch {margin-left:auto;flex:none;width:32px;height:18px;border-radius:var(--r-tag);background:var(--field);padding:3px}
+.awake-switch::before {content:"";display:block;width:12px;height:12px;background:var(--text);border-radius:50%;corner-shape:round}
 #keep-awake[aria-checked=true] .awake-switch {background:var(--accent)}
 #keep-awake[aria-checked=true] .awake-switch::before {transform:translateX(14px);background:var(--on-accent)}

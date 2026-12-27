@@ -190,9 +190,26 @@
     // The preview is drawn at the size it shows (up to 1280 wide), so a small window stays quick.
     // The preview is the video's own shape against the left edge, and the settings take the rest of the width: no black
     // bars beside the picture (narrow windows stack them instead).
-    const body=$('.studio-body'),transportBar=$('.studio-transport');new ResizeObserver(()=>{if(innerWidth<=900){body.style.gridTemplateColumns='';return;}
-      const h=body.clientHeight-transportBar.offsetHeight-6,w=Math.max(320,Math.min(body.clientWidth-300-12,h*16/9));body.style.gridTemplateColumns=`${Math.floor(w)}px minmax(300px,1fr)`;}).observe(body);
-    new ResizeObserver(()=>{const w=Math.round(clamp(Math.min(screen.clientWidth,screen.clientHeight*16/9)*Math.min(devicePixelRatio||1,1.5),320,1280));if(Math.abs(w-canvas.width)>8){canvas.width=w;canvas.height=Math.round(w*9/16);requestDraw();}}).observe(screen);
+    const body=$('.studio-body'),transportBar=$('.studio-transport');
+    // Changing the grid also resizes the preview. Apply both together after the
+    // observer finishes so rotating a tablet doesn't start a resize loop.
+    let sizing=false;
+    const previewSize=new ResizeObserver(()=>{
+      if(sizing)return;
+      sizing=true;
+      requestAnimationFrame(()=>{
+        sizing=false;
+        if(!body.clientWidth)return;
+        const h=body.clientHeight-transportBar.offsetHeight-6;
+        const width=Math.max(320,Math.min(body.clientWidth-312,h*16/9));
+        const columns=innerWidth<=900?'':`${Math.floor(width)}px minmax(300px,1fr)`;
+        if(body.style.gridTemplateColumns!==columns)body.style.gridTemplateColumns=columns;
+        const w=Math.round(clamp(Math.min(screen.clientWidth,screen.clientHeight*16/9)*Math.min(devicePixelRatio||1,1.5),320,1280));
+        if(Math.abs(w-canvas.width)>8){canvas.width=w;canvas.height=Math.round(w*9/16);requestDraw();}
+      });
+    });
+    previewSize.observe(body);
+    previewSize.observe(screen);
 
     // ------------------------------------------------------------ playing
     function setTime(next,{follow=true}={}){t=clamp(next,0,duration());clock();playhead(follow);requestDraw();if(side==='cameras')cameraMarks();}

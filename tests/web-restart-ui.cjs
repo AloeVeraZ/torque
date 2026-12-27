@@ -28,7 +28,7 @@ async function run(engine,url,mobile){
     const open=async()=>{
       await click('#more');
       // A linked folder puts Change robot folder (web/startup.js) directly above Restart.
-      const above=await page.evaluate(()=>window.TorqueWorkspace?'Change robot folder':'Licenses and credits');
+      const above=await page.evaluate(()=>window.TorqueWorkspace?'Change robot folder':'Report a bug');
       assert.deepEqual(await page.locator('#menu [role=menuitem]:visible').evaluateAll(bs=>bs.slice(-2).map(b=>b.innerText.trim())),[above,'Restart']);
       assert.equal(await page.locator('#menu-updates').count(),0);
       assert.ok(await page.locator('#menu-restart').evaluate(button=>{

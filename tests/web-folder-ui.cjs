@@ -294,7 +294,8 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       await p.evaluate(()=>{sessionStorage.pickName='Team 300';});
       await click('#web-save-folder-pick');
       await p.waitForFunction(()=>window.TorqueWorkspace?.dir.name==='Team 300'&&document.querySelector('#web-storage-label')&&!window.TorqueWorkspace.dirty);
-      await p.locator('#settings-view:visible').waitFor();
+      await p.locator('#connect-view:visible').waitFor();await click('#manage-robots');
+      await p.locator('#robot-list').getByText('Kept address',{exact:true}).first().waitFor();
       const moved=await p.evaluate(async()=>JSON.parse(await folderText('Team 300')).robots.robots);
       assert.deepEqual(moved.map(r=>[r.name,r.ssid]),[['Kept address','Kept network']]);
       assert.equal(await p.evaluate(()=>folderText('Team 101')),'another team');
@@ -318,7 +319,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
       await p.evaluate(()=>{for(const key of ['deck-simulation-project-v2','torque-web:robots'])localStorage.removeItem(key);});
       await tab.click();await click('#web-save-folder-create');
       await p.waitForFunction(()=>window.deck&&!window.TorqueTemporary&&!window.TorqueWorkspace);
-      await p.locator('#settings-view:visible').waitFor();
+      await p.locator('#connect-view:visible').waitFor();await click('#manage-robots');
       await p.locator('#robot-list').getByText('Phone address',{exact:true}).first().waitFor();
       assert.ok((await p.evaluate(()=>storedKeys())).includes('model:'+phoneCad),'The session’s model is in this browser.');
       assert.deepEqual(await p.evaluate(async id=>Array.from((await window.deck.simFile('model-read',id)).bytes),phoneCad),[5,6,7,8]);

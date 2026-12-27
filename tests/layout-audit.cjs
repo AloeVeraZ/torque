@@ -61,11 +61,17 @@ const longSsid='Robot_Laboratory_ABCDEFGHIJKLMNOPQRSTUVWXYZ'.slice(0,32),longNam
   for(const [width,height,zoom]of layouts){
    const name=`${width}x${height}@${zoom}`;await win.evaluate((w,s)=>{w.setMinimumSize(0,0);w.setContentSize(s.width,s.height);w.webContents.setZoomFactor(s.zoom);},{width,height,zoom});
    await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
-   await page.evaluate(()=>{for(const d of document.querySelectorAll('dialog[open]'))d.close();setMenu(false);render({...state,page:'drive',url:'',robot:null,error:'',loading:false,robotFullscreen:false});});await inspect(name,'Drive / saved robots / long names');
-   await page.click('#drive-tab');await page.click('#manage-robots');await page.locator('#library-panel').waitFor();await page.evaluate(()=>{document.querySelector('#library-search').value='no matching robot';renderLibrary(true);});await inspect(name,'Settings / empty search');await page.evaluate(()=>{document.querySelector('#library-search').value='';renderLibrary(true);});
-   await tap('#add-saved-robot');await tap('#robot-name');await page.waitForFunction(()=>document.body.dataset.touchKeyboard==='open');await inspect(name,'Settings / touch keyboard');await page.locator('.touch-keyboard-title button').click();await page.click('#cancel-robot-edit');
+   await page.evaluate(()=>{for(const d of document.querySelectorAll('dialog[open]'))d.close();setMenu(false);render({...state,page:'drive',url:'',robot:null,error:'',loading:false,robotFullscreen:false});});await inspect(name,'Drive / Control Hub');
+   await page.click('#drive-other');await inspect(name,'Drive / Other connection');
+   await page.click('#drive-tab');await page.click('#manage-robots');await page.locator('#library-panel').waitFor();await inspect(name,'Drive / saved robots / long names');await page.evaluate(()=>{document.querySelector('#library-search').value='no matching robot';renderLibrary(true);});await inspect(name,'Drive / empty search');await page.evaluate(()=>{document.querySelector('#library-search').value='';renderLibrary(true);});
+   await tap('#add-saved-robot');await tap('#robot-name');await page.waitForFunction(()=>document.body.dataset.touchKeyboard==='open');await inspect(name,'Drive / touch keyboard');await page.locator('.touch-keyboard-title button').click();await page.click('#cancel-robot-edit');
    await page.locator('#network-chip').click();await page.locator('.wifi-row').first().waitFor();await inspect(name,'Wi-Fi / long SSIDs');await page.keyboard.press('Escape');
-   await page.evaluate(()=>{render({...state,page:'drive',url:'',robot:null,error:'',loading:false});});await inspect(name,'Drive / welcome / saved shortcuts');
+   await page.evaluate(()=>render({...state,page:'settings'}));
+   for(const section of ['appearance','text','station','about']){
+    await page.evaluate(id=>showSettingsSection(id),section);await inspect(name,'Settings / '+section);
+   }
+   await page.evaluate(()=>render({...state,page:'connect',url:'http://robot.local/',title:'robot'.repeat(24),robot:{id:'fixture'},linked:true,error:'',loading:false}));
+   await inspect(name,'Drive / welcome / saved shortcuts');
    await page.evaluate(url=>render({...state,page:'drive',url,title:'Loading',loading:true,error:'',kind:'web'}),longUrl);await inspect(name,'Drive / loading / long URL');
    await page.evaluate(url=>render({...state,page:'drive',url,title:'Connection paused',loading:false,error:'Wi-Fi disconnected. Your robot address is saved. Reconnect Wi-Fi, then choose Try again. '+url,recovering:true,kind:'ftc',manager:true,robot:{name:'Fixture',id:'fixture'}}),longUrl);await inspect(name,'Drive / recovery / all toolbar actions');
    await page.locator('#more').click();await inspect(name,'More menu');await page.keyboard.press('Escape');

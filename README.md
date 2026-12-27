@@ -61,13 +61,13 @@ Connect to your robot and drive it.
 
 - **FTC robots:** a built-in Driver Station lets you pick an op mode, press INIT, START and STOP, read telemetry and use two gamepads. It works with a Control Hub or a Robot Controller phone, over Wi-Fi or USB.
 - **Other robots:** ESP32, Raspberry Pi, MotionModule or anything with its own website. Torque opens the robot's own page and passes your gamepad through to it.
-- Manage robot addresses in **Settings → Saved robots**. **Drive → Recent robots** lists your five most recent connections.
+- Manage robot addresses in **Drive → Manage robots**. Drive shows up to five recently connected Control Hubs.
 - **Gamepads:** Xbox, PlayStation, Nintendo, Logitech and Steam Deck controls. A live test screen shows every stick and button, and measures stick drift.
 - **Touch friendly:** every screen works by touch, with an optional on-screen keyboard.
 
 Open the Wi-Fi button in the top bar to connect or disconnect. Torque uses the Wi-Fi profiles already saved on the device. When a network needs credentials, the operating system handles sign-in.
 
-On **Drive**, choose **Connect over Wi-Fi** for an FTC Control Hub, or **Connect over USB** with its USB-C cable plugged in. For a robot with its own website, choose **Connect by address** under Other connection, select the robot type and enter its address.
+On **Drive**, choose **Connect over Wi-Fi** for an FTC Control Hub, or **Connect over USB** with its USB-C cable plugged in. If you are already on the network, choose **Other connection**, enter the IP address and press **Connect**. For a custom web page, use **Manage robots → Add robot** and save its full address.
 
 ![The controller test screen showing every stick and button](docs/media/controller-test.jpg)
 

@@ -31,9 +31,12 @@ const app={version:TORQUE_VERSION,channel:'testing'};
 const hardware={model:'Web browser',platform:'web',display:{width:screen.width,height:screen.height,scale:devicePixelRatio}};
 const network={native:false,connected:false,ssid:''};
 class BrowserRobots extends RobotAddresses {
-  constructor(){super();this.seen=robotStorage.getItem('torque-web:robots');const saved=read('robots',null);
+  constructor(){super();this.seen=robotStorage.getItem('torque-web:robots');this.restore();}
+  restore(){
+    const saved=read('robots',null);
+    if(!Array.isArray(saved?.robots)){this.data={version:2,robots:[],lastId:null};return;}
     // A damaged entry is left out and a nameless one gets its address, so the screens still start.
-    if(Array.isArray(saved?.robots))this.data={...saved,robots:saved.robots.filter(r=>{try{new URL(r.url);return typeof r.id==='string';}catch{return false;}}).map(r=>typeof r.name==='string'&&r.name?r:{...r,name:new URL(r.url).hostname})};}
+    this.data={...saved,robots:saved.robots.filter(r=>{try{new URL(r.url);return typeof r.id==='string';}catch{return false;}}).map(r=>typeof r.name==='string'&&r.name?r:{...r,name:new URL(r.url).hostname})};}
   save(){
     // Two tabs on one browser library: never write over robots another tab saved since this one read them. This tab keeps
     // its change until it reloads, and says so (web/startup.js), so opening a robot still works.
@@ -41,7 +44,7 @@ class BrowserRobots extends RobotAddresses {
       return this.refused=true,window.TorqueStorageUI?.projectError({error:Object.assign(Error('Another Torque tab changed the robots saved in this browser.'),{name:'TorqueOtherTab'})});
     try{write('robots',this.data);this.seen=robotStorage.getItem('torque-web:robots');}
     catch(e){
-      this.data=read('robots',null)||{version:2,robots:[],lastId:null};
+      this.restore();
       throw e.name==='QuotaExceededError'?Error('There is no room to save this robot. Free space in this browser or choose a robot folder.'):e;
     }
   }
@@ -313,7 +316,7 @@ async function rawCarrier(host,serial,press){
   if(TorqueUsb.supported&&press){const picked=await TorqueUsb.choose().catch(()=>null);if(picked){if(serial&&picked!==serial)throw Error(CHOOSE);return TorqueUsb.open(picked);}}
   throw Error(!TorqueUsb.supported?NO_USB:hubs.length?CHOOSE:read('hub-seen',false)?PLUG:FIRST);
 }
-// Settings → Connect a robot to Wi-Fi (web/hub-wifi-view.js): the hub on the cable for a short read, once Torque's Wi-Fi link is on it.
+// Settings → Control Hub Wi-Fi (web/hub-wifi-view.js): the hub on the cable for a short read, once Torque's Wi-Fi link is on it.
 const cable=async(task,serial,press=false)=>{if(updating)throw Error(BUSY_ROBOT);return hold(async()=>{while(linking)await linking;return task(shared(await rawCarrier('usb',serial,press)));});};
 // CHANGES THE ROBOT'S WI-FI, so it is alone on the robot: Drive's Driver Station, Torque Debug and the Servo Test end first, reads and
 // writes on their way finish, and carrier() and show() refuse everything else until it is over.
@@ -730,7 +733,7 @@ async function updateRobotController({file,replace,serial},progress){
   try{const r=await hold(async()=>{await servo.idle();while(linking)await linking;
       return updateApp(shared(await rawCarrier('usb',s.serial)),{file,replace:replace===true,serial,progress,up:rcUp,start:rcStart});});
     // Closed meanwhile, so is the page that would have said how it ended, or asked for more. On another page only the end is said: Drive still asks for more itself.
-    if(!drive.isOpen()||page!=='drive'&&(r.installed||r.upToDate))window.toast?.(r.installed?`Robot Controller ${r.versionName} is installed.${r.wifi?' The robot may stay on its own Wi-Fi. Press Join now in Settings → Connect a robot to Wi-Fi.':''}`
+    if(!drive.isOpen()||page!=='drive'&&(r.installed||r.upToDate))window.toast?.(r.installed?`Robot Controller ${r.versionName} is installed.${r.wifi?' The robot may stay on its own Wi-Fi. Press Join now in Settings → Control Hub Wi-Fi.':''}`
       :r.upToDate?`The Robot Controller app is up to date (${r.versionName}).`:'The Robot Controller app was not updated. Open the robot in Drive and press Update Robot Controller again.',8000);
     return r;}
   // The robot was closed in Drive meanwhile, or another page shows: Drive's page can't say what went wrong.
@@ -751,7 +754,7 @@ const drive=station({driverHub,render,pads,updateRobotController,carrier,robots,
 // The cable pulled while Drive is on it: Drive goes on over the same robot's Wi-Fi when it answers there (web/unplug.js), on whatever page shows.
 const cableOut=unplug({drive,devices:TorqueUsb.devices,carrier,page:()=>page,calibrating:()=>kept(),toast:text=>window.toast?.(text),missing:TorqueWifi.missing,plug:PLUG,
   ping:host=>TorqueWifi.ping(host,1000),rcInfo:host=>Wire.rcInfo(TorqueWifi.open(host),{timeout:1500}),
-  // Settings → Connect a robot to Wi-Fi keeps which saved robot each hub is, by its serial (web/hub-wifi-view.js).
+  // Settings → Control Hub Wi-Fi keeps which saved robot each hub is, by its serial (web/hub-wifi-view.js).
   saved:serial=>{const ftc=robots.list().filter(r=>r.kind==='ftc'&&hostOf(r.url)&&hostOf(r.url)!=='usb.control-hub'),id=read('hub-wifi-robots',{})[serial];
     return {own:ftc.filter(r=>r.id===id).map(r=>hostOf(r.url)),all:ftc.map(r=>hostOf(r.url))};},
   // A gamepad button or stick held at a switch does nothing until it is let go (pads.block).

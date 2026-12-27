@@ -52,6 +52,21 @@ fs.mkdirSync(results,{recursive:true});
     await click('#touch-keyboard [aria-label=a]');await click('#touch-keyboard [aria-label=Done]');
     assert.equal(await p.inputValue('#drive-ip'),'a');
     await p.fill('#drive-ip','');await click('#other-connection');await visible('#drive-ip-error');
+    // A linked controller discovered by name, or saved with a port, still opens its own Driver Station.
+    await p.evaluate(()=>{window.realLink=simulation.link;window.realOpen=window.open;
+      window.open=url=>{window.openedOther=url;return {opener:null};};});
+    for(const host of ['motionmodule.local','127.0.0.1:8100']){
+      await p.evaluate(host=>{simulation.link=()=>({via:'mm',address:host});},host);
+      await click('#drive-hub');await click('#drive-other');
+      assert.equal(await p.inputValue('#drive-ip'),host);
+      await p.press('#drive-ip','Enter');
+      await p.waitForFunction(host=>window.openedOther==='http://'+host+'/driver-station',host);
+      await p.locator('#other-connection:enabled').waitFor();
+    }
+    await p.evaluate(async()=>{
+      simulation.link=window.realLink;window.open=window.realOpen;
+      for(const r of state.robots.filter(r=>r.url.endsWith('/driver-station')))await window.deck.remove(r.id);
+    });
     // The Virtual keyboard in a number box: a point and a minus sign stay while the number is half typed, and Done tells the page once.
     await click('#simulate-tab');await click('#sim-tab-run');await p.getByRole('button',{name:'TeleOp',exact:true}).click();await p.getByText('TeleOp period').click();
     const seconds=p.locator('#sim-teleop-seconds'),press=async(...names)=>{for(const name of names)await p.locator('#touch-keyboard').getByRole('button',{name,exact:true}).click();};

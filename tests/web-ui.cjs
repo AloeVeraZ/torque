@@ -122,9 +122,11 @@ fs.mkdirSync(results,{recursive:true});
     assert.equal(await page.evaluate(()=>window.lastRobotTab),undefined);assert.equal(await page.isVisible('#page-status'),true);
     await click('#robot-setup-tab');
     await page.locator('#sim-save').waitFor();await shot('setup');
-    // Setup → Connect is step 1 of five, with Drive's Control Hub and MotionModule actions; with no robot it says so, and Next goes on to Robot.
+    // Setup → Connect is step 1 of five, with a separate choice of controller that survives switching tabs.
     assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Connect','2Robot','3Mechanisms','4Hubs','5Configure']);
     await click('#sim-setup-step-connect');await until('#rs-conn-status','Not connected. Torque works without a robot');
+    assert.equal(await page.isVisible('#rs-conn-mm'),true);
+    await click('.setup-connect [data-device=hub]');
     assert.equal(await page.isVisible('#rs-conn-usb'),true);await shot('setup-connect');await click('.setup-connect [data-device=mm]');assert.equal(await page.isVisible('#rs-conn-mm'),true);
     await click('#sim-setup-step-robot');
     assert.equal(await page.evaluate(()=>document.querySelector('#setup-view .setup-flow [data-here]')?.dataset.flow),'robot');

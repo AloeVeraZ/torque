@@ -75,8 +75,27 @@ fs.mkdirSync(results,{recursive:true});
     await shot('first-stop');
     await click('[data-view="2d"]:visible');
     await page.waitForSelector('#sim-turn-grip');
+    // Touching the field with a second finger while dragging the robot must not add a stray stop.
+    const cdp=await ctx.newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
+    const touch=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+    const held={...await point(first),id:1},extra={...await point({x:80,y:100}),id:2};
+    await touch('touchStart',[held]);
+    await touch('touchStart',[held,extra]);
+    await touch('touchEnd',[]);
+    await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
+    await cdp.detach();
+    assert.equal((await route()).pins.length,1,'touching with two fingers changed the path');
+    // At phone width the path list sits below the field. Updating the chosen
+    // row must not scroll the whole workspace between consecutive gestures.
+    const desktop=page.viewportSize(),stage=page.locator('.sim-stage');
+    await page.setViewportSize({width:390,height:844});
+    await stage.evaluate(e=>e.scrollIntoView({block:'center'}));
+    const before=await stage.boundingBox();
     await drag(await point(first),await point(second));
     await until('2D stamp',l=>l.pins.length===2&&nearby(l.pins[1],second));
+    assert.ok(Math.abs((await stage.boundingBox()).y-before.y)<=1,'stamping moved the field');
+    await page.setViewportSize(desktop);
     await drag(await center('#sim-turn-grip'),await point({x:second.x,y:second.y+15}));
     const turned=await until('turn stop',l=>Math.abs((l.pins[1]?.turn??l.pins[1]?.path?.heading)-90)<3);
     await shot('turned');

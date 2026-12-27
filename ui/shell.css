@@ -121,6 +121,11 @@
   .controller:has(.dot.error) .pad-icon { color: var(--warn); }
   .controller > span { min-width: 10px; margin-right: 2px; color: var(--text); font: 700 18px/1 var(--font-display); }
   .controller.standby > span { color: var(--quiet); }
+  /* Long gamepad names give up space before they can push More off screen. */
+  @media (min-width: 1121px) {
+    .header-right > button.controller { flex-shrink: 1; min-width: 72px; }
+    .controller > div { min-width: 0; }
+  }
   .controller b { display: none; }
   .controller small { display: block; max-width: 150px; overflow: hidden; color: var(--muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
   .controller:has(.dot.live) small { color: var(--text); }
@@ -198,8 +203,8 @@
   :root[data-theme-image] #connect-view::before { content: ""; position: fixed; inset: var(--bar-height) 0 0; z-index: -1; background: var(--theme-image) var(--theme-image-position, center) / cover no-repeat; opacity: var(--theme-image-opacity, .3); pointer-events: none; }
   .connect-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 24px; }
   .connect-head h1 { margin: 0; font-size: var(--display-lg); line-height: 1.02; }
-  .connect-back { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border: 1px solid var(--ok-line); border-radius: var(--r-box); background: var(--ok-bg); }
-  .connect-back p { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-weight: 500; }
+  .connect-back { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border: 1px solid var(--ok-line); border-radius: var(--r-box); background: var(--ok-bg); }
+  .connect-back p { min-width:0; flex:1 1 12rem; overflow-wrap:anywhere; display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-weight: 500; }
   .connect-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 0 48px; align-items: start; }
   .connect-grid > * { min-width: 0; }
   .recent-robot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 4px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--text); text-align: left; }
@@ -577,6 +582,10 @@
     :root[data-font-wide] .controller small { display: none; }
     :root[data-font-wide] .controller:has(.dot.live, .dot.error) .dot { display: inline-block; }
   }
+  @media (max-width: 960px) {
+    :root[data-theme-logo] .brand::before { display: none; }
+    header nav .tab { padding-inline: 8px; }
+  }
   @media (max-width: 860px) {
     /* A wide face runs out of bar sooner: the network shows as its icon and the places have a row of their own, as on a
        phone (--bar-rows, at the end of this file). OpenDyslexic, though drawn at Inter's size, sets the places' words a
@@ -706,6 +715,11 @@
     body.driver-station > header:has(#web-save-folder-tab) { padding-left: calc(40px + max(12px, env(safe-area-inset-left))); }
     @media (max-width: 360px) {
       body.driver-station > header:has(#web-save-folder-tab) .brand { display: none; }
+    }
+    @media (max-width: 304px) {
+      body.driver-station > header { gap: 0; }
+      .header-right button.controller { position: relative; width: var(--h-lg); padding: 0; gap: 2px; justify-content: center; }
+      .header-right .controller .dot { position: absolute; top: 3px; right: 4px; }
     }
     body.driver-station > header nav #web-save-folder-tab {
       position: fixed; top: env(safe-area-inset-top); left: max(4px, env(safe-area-inset-left));

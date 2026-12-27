@@ -70,6 +70,30 @@ const assert=require('node:assert/strict');
     await folder.click();await page.click('#web-save-folder-later');
     await page.setViewportSize({width:800,height:720});
     assert.ok(await page.locator('#export-tab-auto').evaluate(b=>parseFloat(getComputedStyle(b).fontSize)>0));
+    // A tablet can be as wide as a laptop but have no hover. Exercise the actual
+    // touch controls with both gamepad labels and a theme logo taking up space.
+    const tablet=await browser.newContext({hasTouch:true});
+    await isolate(tablet,url);
+    const touch=await tablet.newPage();
+    touch.on('pageerror',e=>errors.push(e.message));
+    await touch.goto(url);await touch.tap('#web-opt-out');await touch.tap('#web-opt-confirm');
+    await touch.waitForSelector('#manage-robots');
+    for(const [width,height] of [[280,520],[320,568],[811,600],[861,441],[1024,768],[1181,768],[1400,900]]){
+      await touch.setViewportSize({width,height});
+      const hidden=await touch.evaluate(()=>{
+        document.documentElement.setAttribute('data-theme-logo','');
+        for(const name of document.querySelectorAll('header .controller small'))name.textContent='Long gamepad name '.repeat(5);
+        const controls=document.querySelectorAll('header button,#drive-hardware button,#manage-robots');
+        return [...controls].filter(b=>{
+          const r=b.getBoundingClientRect();
+          return r.width>0&&(r.right>innerWidth+.5||r.left<-.5||!b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)));
+        }).map(b=>b.id);
+      });
+      assert.deepEqual(hidden,[],'Unreachable navigation at '+width+' × '+height);
+      await touch.tap('#manage-robots');await touch.waitForSelector('#add-saved-robot');
+      await touch.tap('#manage-robots');await touch.waitForSelector('#open-wifi');
+    }
+    await tablet.close();
     assert.deepEqual(errors,[]);
     console.log('PASS: editor sidebar icons, labels, keyboard navigation, folder dialog and narrow layout.');
   }finally{await browser.close();server.close();}

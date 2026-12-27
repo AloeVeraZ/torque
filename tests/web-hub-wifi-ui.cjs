@@ -1,5 +1,5 @@
 'use strict';
-// Settings → Connect a robot to Wi-Fi on the built website, in headless Chrome, with a made-up Control Hub on a made-up cable: no USB, ADB or
+// Settings → Control Hub Wi-Fi on the built website, in headless Chrome, with a made-up Control Hub on a made-up cable: no USB, ADB or
 // robot is reached. The hub's side is here: OnBot Java, the Robot Controller app's Driver Station (tools/ftc-sim.cjs) and Torque's helper.
 // Build the site first (npm run package:web), or name its folder as the first argument. DECK_PLAYWRIGHT=$PWD/.cache/web-tests/node_modules/playwright-core node tests/web-hub-wifi-ui.cjs
 const {env}=require('./no-robot.cjs');
@@ -117,7 +117,7 @@ function hub(){
     const settings=async()=>{await page.click('#more');await page.click('#menu-settings');};
     const join=async()=>{await page.fill('#hub-wifi-name',NAME);await page.fill('#hub-wifi-password',PASS);await page.press('#hub-wifi-password','Enter');};
     await page.goto(url);await page.click('#web-browser-store');await settings();
-    assert.deepEqual(await page.locator('[data-settings-section]').evaluateAll(l=>l.map(b=>b.textContent).slice(2,5)),['Saved robots','Connect a robot to Wi-Fi','Driver Station']);
+    assert.deepEqual(await page.locator('[data-settings-section]').evaluateAll(l=>l.map(b=>b.textContent).slice(2,5)),['Control Hub Wi-Fi','Driver Station','About']);
 
     const offered=()=>page.locator('#hub-wifi-back').isVisible(),back=()=>click('#hub-wifi-back button');
     const says=t=>until('notice',t),red=()=>page.evaluate(()=>{const n=document.querySelector('#hub-wifi-notice');return n.matches('.notice.bad')&&n===document.querySelector('#hub-wifi .settings-group-body').firstElementChild&&!n.querySelector('p b');});

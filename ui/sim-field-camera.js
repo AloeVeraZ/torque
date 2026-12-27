@@ -324,7 +324,14 @@
       }
     }
     if(typeof ResizeObserver==='function'){
-      const observer=new ResizeObserver(()=>relayout());
+      // Sizing the pictures changes the observed stage. Apply it in the next
+      // frame so rotation doesn't feed another resize into the current pass.
+      let pending=false;
+      const observer=new ResizeObserver(()=>{
+        if(pending)return;
+        pending=true;
+        requestAnimationFrame(()=>{pending=false;relayout();});
+      });
       for(const el of new Set([viewport,stage,rail]))if(el)observer.observe(el);
     }
 

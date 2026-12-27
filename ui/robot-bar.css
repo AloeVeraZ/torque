@@ -14,4 +14,8 @@
     .sim-setup-bar > .sim-setup-actions { flex-wrap: nowrap; justify-content: space-between; }
     .sim-setup-bar .sim-setup-actions > button { padding-inline: 8px; }
   }
+  @media (max-width: 380px) {
+    .sim-setup-bar .sim-setup-actions .ui-icon { display: none; }
+    .sim-setup-bar .sim-setup-actions > button { padding-inline: 4px; white-space: normal; justify-content: center; }
+  }
 }

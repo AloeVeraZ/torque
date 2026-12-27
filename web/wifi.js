@@ -25,7 +25,7 @@ const missing=()=>`Torque's Wi-Fi link isn't on this robot yet. ${plugIn()}`;
 // The hub's own two addresses are on its own Wi-Fi; any other is one a router gave it, which can change.
 const unreachable=host=>`Torque could not reach the robot at ${host}. Check that the robot is switched on`+(['192.168.43.1','192.168.49.1'].includes(host)
   ?', join the robot\'s Wi-Fi, and allow Torque to find devices on this network if your browser asks, then try again.'
-  :' and that this computer is on the same Wi-Fi, and allow Torque to find devices on this network if your browser asks. If it still does not answer, the robot may have a new address: plug it in with USB-C and open Settings → Connect a robot to Wi-Fi to see it.');
+  :' and that this computer is on the same Wi-Fi, and allow Torque to find devices on this network if your browser asks. If it still does not answer, the robot may have a new address: plug it in with USB-C and open Settings → Control Hub Wi-Fi to see it.');
 // An https page reaches an http robot only where Chrome's Local Network Access exists (Chrome, Edge, Opera, Chrome on Android); elsewhere it
 // is blocked as mixed content and looks like nothing answered. '' when this page can, else why not. Per protocol, which a page never changes.
 const able={};

@@ -49,7 +49,7 @@
       add('Driver Station',r.dsIn?version(r):'Not installed',!r.dsIn?'bad':obsolete(r.bldTs,now)?'warn':'ok');
     }
     // A Control Hub put on another Wi-Fi (the website's Settings) reports its Wi-Fi as off: what to do is go back, not turn it on.
-    for(const row of out)if(row.mark==='bad'||row.mark==='warn')row.fix=ch&&row.label==='Wi-Fi Enabled'?'The robot is not hosting its own Wi-Fi. If you connected it to another Wi-Fi, go back in Settings → Connect a robot to Wi-Fi in Torque’s website. Rule R711.C.':fixFor(row,kind);
+    for(const row of out)if(row.mark==='bad'||row.mark==='warn')row.fix=ch&&row.label==='Wi-Fi Enabled'?'The robot is not hosting its own Wi-Fi. If you connected it to another Wi-Fi, go back in Settings → Control Hub Wi-Fi in Torque’s website. Rule R711.C.':fixFor(row,kind);
     return out;
   }
   // What to change for each mark that is not green, with the rule behind it (2026-27 Competition Manual, TU09).

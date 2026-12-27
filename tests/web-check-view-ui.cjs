@@ -42,7 +42,11 @@ const SIZES=[...[360,480,640,768,1024,1280].flatMap(width=>[540,720,800].map(hei
 // The stacked windows where a picture that stayed put would reach the words, and one side by side for Stop.
 const SMALL=[[360,540],[360,720],[390,844],[768,720],[1024,540]],STOPS=[...SMALL,[1280,800]];
 const scrolled=(page,part)=>page.evaluate(part=>{for(const e of [document.scrollingElement,document.querySelector('#cal-panel-imucal')])e.scrollTop=part*(e.scrollHeight-e.clientHeight);},part);
-const reach=(page,stop)=>page.locator(stop).evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
+const reach=(page,stop)=>page.locator(stop).evaluate(e=>{
+  const r=e.getBoundingClientRect(),nav=document.querySelector('header nav');
+  const clear=getComputedStyle(nav).position!=='fixed'||r.bottom<=nav.getBoundingClientRect().top;
+  return clear&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+});
 // A school Chromebook's window and a small laptop's: the words keep at least 220px (and 40%) of the pane, the picture stays whole.
 async function room(page,state,at){
   for(const [width,height] of [[1366,630],[1024,640]]){
@@ -126,7 +130,9 @@ async function clear(page,name,at){
     for(let i=0;i<40;i++){
       await page.mouse.wheel(0,80);await wait(150);
       const now=await read();
-      if(now.inner<now.innerEnd){
+      // scrollHeight and clientHeight round independently. At a fractional pane
+      // height the last scrollTop can be one pixel short of their difference.
+      if(now.inner<now.innerEnd-1){
         assert.equal(Math.round(now.pic.top),Math.round(start.pic.top),'the picture stays put while the words scroll');
         assert.equal(now.pane,start.pane,'the pane waits until the words end');
         mid=now;

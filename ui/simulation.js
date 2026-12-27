@@ -1482,7 +1482,14 @@ public class MyAuto implements DeckAutonomous {
     return dist2(p,h)<=Math.max(3*marker(),14/Math.abs(graph.getScreenCTM().a));
   }
   function dragBegin(e){
-    if(!active||!editing()||effects.session||e.button!==0||panning||gesture||targetPick||spaceHeld)return;
+    if(gesture){
+      // A camera pinch is never a tap. While moving the robot, don't let a second
+      // pointer start a separate floor tap (which would silently add another stop).
+      if(gesture.mode==='tap')gesture.moved=true;
+      else{e.preventDefault();e.stopImmediatePropagation();}
+      return;
+    }
+    if(!active||!editing()||effects.session||e.button!==0||panning||targetPick||spaceHeld)return;
     const three=project.view==='3d',host=three?stage3:graph;
     if(three&&!e.target.closest('.sim-3d-canvas'))return;
     const p=editPoint(e);if(!p)return;
@@ -1703,11 +1710,19 @@ public class MyAuto implements DeckAutonomous {
     if(delta){event.preventDefault();const s=event.shiftKey?.1:1,next={x:target.x+delta[0]*s,y:target.y+delta[1]*s};if(selected.kind!=='zone')Object.assign(target,placePin(next));else{target.x=next.x;target.y=next.y;if(target.type==='polygon')for(const q of target.points){q.x+=delta[0]*s;q.y+=delta[1]*s;}}changed(selected.kind==='zone'?'zones':'pins');}
     else if(selected.kind==='zone'&&(event.key==='['||event.key===']')){event.preventDefault();target.angle=((target.angle||0)+(event.key===']'?15:-15)+360)%360;changed('zones');}
   });
+  // Scroll only the list. On a phone it sits below the field, and scrolling
+  // every ancestor would move the robot away from the next tap.
+  function revealStop(row){
+    if(!row)return;
+    const list=$('#sim-pin-list'),box=list.getBoundingClientRect(),r=row.getBoundingClientRect();
+    if(r.top<box.top||r.height>box.height)list.scrollTop+=r.top-box.top;
+    else if(r.bottom>box.bottom)list.scrollTop+=r.bottom-box.bottom;
+  }
   function addPin(p){
     if(L().pins.length>=32)return status('#sim-plan-status','You can add up to 32 pins.');
     placeStart.open=false;tool='pin';const q=placePin(p);
     // With a whole path from the start (as a drawn or imported pin), so opening its card adds nothing for Ctrl+Z to undo.
-    L().pins.push({x:q.x,y:q.y,wait:0,action:'',path:planner.pathEffects()});selected={kind:'pin',index:L().pins.length-1};selectTab('plan');changed('pins');$('#sim-pin-list [data-path]:last-child')?.scrollIntoView({block:'nearest'});fieldFocus();if(Math.hypot(q.x-p.x,q.y-p.y)>.75)status('#sim-plan-status',`Pin ${L().pins.length} moved so the whole robot stays on the field.`);
+    L().pins.push({x:q.x,y:q.y,wait:0,action:'',path:planner.pathEffects()});selected={kind:'pin',index:L().pins.length-1};selectTab('plan');changed('pins');revealStop($('#sim-pin-list [data-path]:last-child'));fieldFocus();if(Math.hypot(q.x-p.x,q.y-p.y)>.75)status('#sim-plan-status',`Pin ${L().pins.length} moved so the whole robot stays on the field.`);
   }
   function removeSelected(){
     const l=L();if(selected?.kind==='zone')l.zones=l.zones.filter(z=>z.id!==selected.id);else if(['pin','path'].includes(selected?.kind))l.pins.splice(selected.index,1);else return;
@@ -1760,7 +1775,7 @@ public class MyAuto implements DeckAutonomous {
   let openPart='path';
   // The cards that are open (by path number). They stay open until closed, so several can be edited and previewed.
   const openCards=new Set();
-  function choosePath(i,part='path'){placeStart.open=false;tool='select';openCards.clear();if(part==='pin')openCards.add(i);selected=i<0?null:{kind:'pin',index:i};openPart=part;pinPanel();draw();if(i>=0){const row=$(`#sim-pin-list [data-${part==='pin'?'pin':'path'}="${i}"]`);if(part==='pin'&&row)row.querySelector('details').open=true;row?.scrollIntoView({block:'nearest'});}}
+  function choosePath(i,part='path'){placeStart.open=false;tool='select';openCards.clear();if(part==='pin')openCards.add(i);selected=i<0?null:{kind:'pin',index:i};openPart=part;pinPanel();draw();if(i>=0){const row=$(`#sim-pin-list [data-${part==='pin'?'pin':'path'}="${i}"]`);if(part==='pin'&&row)row.querySelector('details').open=true;revealStop(row);}}
   const xy=p=>`(${field.round(p.x)}, ${field.round(p.y)})`;
   function pinPanel(){
     const list=$('#sim-pin-list'),l=L(),open=openPath(),holonomic=C.drives[project.robot.drivetrain].holonomic,p=l.pins[open];
@@ -4401,10 +4416,19 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   async function newPath(copy=false){if(project.layouts.length>=MAX_PATHS)return;const from=L(),name=uniquePathName(copy?`${from.name} copy`:`Route ${project.layouts.length+1}`);
     const next=copy?cleanLayout({...JSON.parse(JSON.stringify(from)),id:newId(),name}):cleanLayout({...layout(from.field,name),alliance:from.alliance,elements:from.elements,width:from.width,height:from.height});
     // Its own name on the Driver Station too: two op modes with one name cannot be told apart there.
-    delete next.autoName;next.className=pathClassName(name);next.classAuto=true;project.layouts.push(next);await switchPath(next.id);if(tab==='field'||!copy)selectTab(copy?tab:'plan');renamePath();}
+    delete next.autoName;next.className=pathClassName(name);next.classAuto=true;project.layouts.push(next);await switchPath(next.id);if(tab==='field'||!copy)selectTab(copy?tab:'plan');renamePath(!copy);}
   $('#sim-demo-new-route').onclick=()=>void newPath();
-  function renamePath(){const sel=$('#sim-active-path>button');if(!sel||pathLocked())return;const input=document.createElement('input');input.value=L().name;input.maxLength=40;input.setAttribute('aria-label','Route name');sel.hidden=true;sel.after(input);input.focus();input.select();let done=false;
-    const finish=keep=>{if(done)return;done=true;const v=input.value.trim();if(keep&&v&&v!==L().name){L().name=uniquePathName(v,L().id);/* Under a Driver Station name of its own it keeps its file: a second one would show the same name twice on the robot. */if(L().classAuto&&!L().autoName)L().className=pathClassName(L().name,L().id);}input.remove();sel.hidden=false;save();pathPanel();setupPanel();void exportPanel();};input.onblur=()=>finish(true);input.onkeydown=e=>{if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false);};}
+  function renamePath(newRoute=false){const sel=$('#sim-active-path>button');if(!sel||pathLocked())return;const input=document.createElement('input');input.value=L().name;input.maxLength=40;input.setAttribute('aria-label','Route name');sel.hidden=true;sel.after(input);input.focus();input.select();let done=false;
+    const finish=keep=>{if(done)return;done=true;const v=input.value.trim();if(keep&&v&&v!==L().name){L().name=uniquePathName(v,L().id);/* Under a Driver Station name of its own it keeps its file: a second one would show the same name twice on the robot. */if(L().classAuto&&!L().autoName)L().className=pathClassName(L().name,L().id);}input.remove();sel.hidden=false;save();pathPanel();setupPanel();void exportPanel();};input.onblur=()=>finish(true);input.onkeydown=e=>{
+      if(e.key==='Enter'){
+        finish(true);
+        if(newRoute&&tab==='plan'){
+          fieldFocus();
+          $('.sim-stage').scrollIntoView({block:'nearest'});
+        }
+      }
+      if(e.key==='Escape')finish(false);
+    };}
   async function deletePath(){const l=L();if(project.layouts.length<2||pathIsDemo(l.id))return;if(!confirm(`Delete the route “${l.name}”? Its pins and paths go with it, and this cannot be undone.`))return;
     project.layouts=project.layouts.filter(x=>x!==l);if(native)void api.simFile('export-forget',{key:l.id}).catch(()=>{});await switchPath(project.layouts[0].id);}
   // It is the same saved-setup picker as Setup's: pick another setup here and stay on this tab, unless it isn't finished.
@@ -4435,6 +4459,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The field rectangle (inches) the 3D canvas covers, read through the 2D field's own mapping.
   function topFrame(){const m=graph.getScreenCTM(),c=view3d?.canvas();if(!m||!c)return null;const r=c.getBoundingClientRect(),i=m.inverse(),a=new DOMPoint(r.left,r.top).matrixTransform(i),b=new DOMPoint(r.right,r.bottom).matrixTransform(i),h=fieldHeight();return {x0:a.x,x1:b.x,y0:h-b.y,y1:h-a.y};}
   async function setView(next){
+    if(project.view!==next)cancelGesture();
     project.view=next;save();pressed('view',next);const three3=next==='3d',top=topDown();$('#sim-3d').hidden=!three3&&!top;graph.style.display=three3?'none':'';root.toggleAttribute('data-top-down',top);applyZoom();
     $('#sim-hitboxes').hidden=!three3&&!top;$('#sim-hitboxes').setAttribute('aria-pressed',String(project.hitboxes));videoRefresh?.();
     if(three3||top){
@@ -8072,7 +8097,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     activate(value){
     if(value)reliableNote();
     if(value){if(setupBar&&setupHome)setupHome.before(setupBar);}
-    if(active&&!value){glideStop();pointer=null;drag=null;status('#sim-run-status',runState==='running'?'Simulation closed. The running program was stopped.':'');if(tool==='start')preview={...start};frame=null;info=null;runState='idle';trail=[];draw();}
+    if(active&&!value){glideStop();pointer=null;drag=null;cancelGesture();status('#sim-run-status',runState==='running'?'Simulation closed. The running program was stopped.':'');if(tool==='start')preview={...start};frame=null;info=null;runState='idle';trail=[];draw();}
     const was=active;active=value;document.body.classList.toggle('sim-workspace',active);if(value&&!project.setupDone){project.setupDone=true;save();}
     if(value&&!was){if(!L().start)tool='start';draw();void load().then(()=>{if(project.view==='3d')void setView('3d');void placeModel();});}
     // Simulate watches the Control Hub too, so Torque Debug runs there by itself (debugAutoTick).

@@ -334,7 +334,10 @@
   // too, never on the robot: what that changed, or why not), drives ({type: name}), setChassis({type, names}), toConfigure(),
   // hubImus() (each hub's IMU the scan found that the configuration does not name: [{hub}])
   function create(opts){
-    const {box,debug}=opts,p=()=>opts.project(),cal=()=>p().calibration||(p().calibration={}),el=()=>cal().electronics||(cal().electronics={});
+    const {box,debug}=opts,p=()=>opts.project(),cal=()=>p().calibration||(p().calibration={});
+    // Opening the panel in a second tab must not create an empty calibration
+    // and trigger an autosave in a library shared with the first tab.
+    const el=()=>cal().electronics||{},editEl=()=>cal().electronics||(cal().electronics={});
     // zeroed: said this session (it is physical); picked: the tile on the right; seen: what followed its last move;
     // enabled: servos powered now; tapped: the cause picked on the board, waiting for what it moves.
     // cableSaid: what the last encoder cable tick in Wheels changed in Setup (how the route is followed), or why it could not.
@@ -363,7 +366,7 @@
     const restore=(from,to)=>{sameRobot();if(!from.length)return false;to.push(snap());const was=JSON.stringify(el().chassis??null),cables=el().cables,v=JSON.parse(from.pop());cal().links=v.links;cal().electronics={...v.electronics};if(cables)cal().electronics.cables=cables;else delete cal().electronics.cables;seen=null;
       if(JSON.stringify(el().chassis??null)!==was)opts.setChassis?.({devices:simDevices(chassis(),{clear:true})});opts.save();paint();return true;};
     const set=(name,kind)=>settingsOf(kind,el().settings?.[name]);
-    const setSet=(name,kind,change)=>{el().settings={...el().settings,[name]:{...set(name,kind),...change}};opts.save();};
+    const setSet=(name,kind,change)=>{editEl().settings={...el().settings,[name]:{...set(name,kind),...change}};opts.save();};
     const opt=(v,t,on)=>`<option value="${esc(v)}"${on?' selected':''}>${esc(t)}</option>`;
     const pill=(state,text)=>`<span class="rs-pill ${state==='pass'?'ok':state?'warn':''}">${esc(text)}</span>`;
     const stateWords={pass:'Works',backwards:'Backwards',none:'No change',other:'Wrong port?',moved:'Changed'};
@@ -374,7 +377,7 @@
     // Another robot plugged in (what is kept names devices this one does not have) is a new configuration whatever it is called: it is guessed again, and Setup takes its names.
     let autoQueued=false;
     function autoChassis(d){const c=chassis(),mark=`${opts.config?.()||''}|${c.type}`,same=x=>el().chassisAuto===mark&&!staleChassis(el().chassis,x);if(autoQueued||same(d)||!Object.values(c.slots).some(x=>x?.motor))return;const wanted=chassisLinks(c,d,encoderOf);if(!wanted.length)return;
-      autoQueued=true;setTimeout(()=>{autoQueued=false;const now=devs();if(same(now))return;const use=chassis();if(opts.setChassis?.({devices:simDevices(use),auto:true})===false)return;/* Setup keeps a plan: nothing guessed is stored */edit(()=>{el().chassisAuto=mark;el().chassis=use;cal().links=plan(hereLinks(links(),now),chassisLinks(use,now,encoderOf));});},0);}
+      autoQueued=true;setTimeout(()=>{autoQueued=false;const now=devs();if(same(now))return;const use=chassis();if(opts.setChassis?.({devices:simDevices(use),auto:true})===false)return;/* Setup keeps a plan: nothing guessed is stored */edit(()=>{editEl().chassisAuto=mark;editEl().chassis=use;cal().links=plan(hereLinks(links(),now),chassisLinks(use,now,encoderOf));});},0);}
     // The configuration's devices as rows: each actuator, and each sensor with its readings.
     function rows(d,pr){const r=read(),by=turnsBy(),list=r.length?r:[...d.actuators.map(a=>({name:a.name,kind:a.kind})),...[...new Set(d.sensors.filter(s=>s.kind!=='motor').map(s=>s.name))].map(n=>({name:n,kind:d.sensors.find(s=>s.name===n).kind}))];
       return list.filter(x=>ACT.has(x.kind)||d.sensors.some(s=>s.name===x.name)).map(x=>{const act=pr.acts.find(a=>a.name===x.name),sens=pr.sens.filter(s=>s.name===x.name&&!(x.kind==='motor'&&s.key===`m:${x.name}:pos`));
@@ -549,7 +552,7 @@
     // Every motor's encoder counts from where it is when live readings start: Torque zeroes them by itself, once each time live
     // readings start (Torque Debug started again, a reconnect) or Electronics opens on them, never while something moves, and Zero again does it on request
     // after parts were moved back by hand. zeroed: said for these live readings (it is physical).
-    function zeroAll(d){const motors=d.actuators.filter(a=>a.kind==='motor');if(!motors.length)return false;for(const a of motors)void send(`R\t${a.name}`);zeroed=true;seen=null;el().zeroedAt=new Date().toISOString();queueMicrotask(()=>opts.save());return true;}
+    function zeroAll(d){const motors=d.actuators.filter(a=>a.kind==='motor');if(!motors.length)return false;for(const a of motors)void send(`R\t${a.name}`);zeroed=true;seen=null;editEl().zeroedAt=new Date().toISOString();queueMicrotask(()=>opts.save());return true;}
     let liveWas=false,endWas;
     function autoZero(d){const on=live(),end=debug?.state?.()?.ended?.at;if(!on){liveWas=false;zeroed=false;return;}
       // Only while Electronics shows: Debug and Camera share the live readings and send nothing but their own.
@@ -687,7 +690,7 @@
     // A passing link from what was seen: it replaces a planned or failed one between the same two.
     function linkSeen(c,x,d){const s=d.sensors.find(y=>y.key===x.key),dir=x.dir*(c.kind==='piece'?1:c.dir);
       cal().links=[...links().filter(k=>!(k.effect.key===x.key&&k.causes.length===1&&k.causes[0].name===c.name)),{id:newId(),causes:[{...c,dir:c.kind==='piece'?1:1}],effect:{key:x.key,dir:c.kind==='piece'?x.dir:dir},result:{state:'pass',text:`It ${wordsOf(s,x.dir)} (${fix2(x.delta)}) when ${causeName(c)} ${causeWords(c)}.${configured(c,x.key)==='own'?' Matches Configure: its encoder is on its own port.':''}`,at:new Date().toISOString(),delta:x.delta}}];
-      el().none=(el().none||[]).filter(n=>n!==c.name);}
+      editEl().none=(el().none||[]).filter(n=>n!==c.name);}
     async function move(piece){const d=devs();if(!live()||busy||checking)return;const a=d.actuators.find(x=>x.name===picked),target=opts.targetKey?.(),name=picked;
       const cause=piece?{name:PIECE,kind:'piece',dir:1}:a?causeOf(a):null;if(!cause)return;
       busy=piece?'watch':'move';seen=null;paint();
@@ -704,8 +707,8 @@
         if(r.stopped||target!==opts.targetKey?.()||dev.name!==picked||!live())return;
         const c=handCheck(kind,dev.name,r.before,r.during),last=[...r.during].reverse().find(v=>v[`i:${dev.name}:status`]!==undefined)?.[`i:${dev.name}:status`],said=kind==='pinpoint'?statusWords(last):kind==='pinpointImu'?aloneWords(last):'';
         const text=c.unread?`Torque Debug gets no reading from ${dev.name}. Check that it is in the active configuration and plugged into an I2C port.`:c.ok?'':kind==='pinpointImu'?`Its heading did not change while Torque watched.${said?' '+said:' If you turned the robot, check its cable.'}`:dev.kind==='pinpoint'&&c.missing.length?`${c.missing.join(' and ')} did not count.${said?' '+said:' Check that the pod is plugged into the Pinpoint and that it rolled.'}`:`Nothing changed while Torque watched.${r.stopped?' Check its cable.':' If you moved it, check its cable.'}`;
-        edit(()=>{el().moved={...el().moved,[dev.name]:{ok:c.ok,at:new Date().toISOString(),rows:c.rows.map(x=>x.unread?{k:x.k,label:x.label,unread:true}:{k:x.k,label:x.label,unit:x.unit,before:+x.before.toFixed(3),after:+x.after.toFixed(3),moved:x.moved}),...(text?{text}:{}),...(last!==undefined?{status:String(last)}:{})}};});}
-      catch(e){edit(()=>{el().moved={...el().moved,[dev.name]:{ok:false,at:new Date().toISOString(),rows:[],text:`The watch stopped: ${e.message}`}};});}
+        edit(()=>{editEl().moved={...el().moved,[dev.name]:{ok:c.ok,at:new Date().toISOString(),rows:c.rows.map(x=>x.unread?{k:x.k,label:x.label,unread:true}:{k:x.k,label:x.label,unit:x.unit,before:+x.before.toFixed(3),after:+x.after.toFixed(3),moved:x.moved}),...(text?{text}:{}),...(last!==undefined?{status:String(last)}:{})}};});}
+      catch(e){edit(()=>{editEl().moved={...el().moved,[dev.name]:{ok:false,at:new Date().toISOString(),rows:[],text:`The watch stopped: ${e.message}`}};});}
       finally{busy=null;paint();}}
     // The left turn: the pop-up measures it from the live readings, and it is kept when it is a turn.
     let leftPop=null;
@@ -724,7 +727,7 @@
       opts.save();paint();}
     box?.addEventListener('change',e=>{const t=e.target,d=devs(),a=d.actuators.find(x=>x.name===picked);
       if(t.hasAttribute('data-elec-auto-motors')){autoMotors=t.checked;return;}
-      if(t.hasAttribute('data-elec-drive')){if(p().robotPreset||opts.driveOffered&&!opts.driveOffered(t.value))return paint();opts.setChassis?.({type:t.value});const c=guessChassis(t.value,d);edit(()=>{el().chassis=c;});return;}
+      if(t.hasAttribute('data-elec-drive')){if(p().robotPreset||opts.driveOffered&&!opts.driveOffered(t.value))return paint();opts.setChassis?.({type:t.value});const c=guessChassis(t.value,d);edit(()=>{editEl().chassis=c;});return;}
       // A wheel's encoder cable, the one answer Setup → Configure has too (opts.setCable). Not undone with Ctrl+Z: it is Setup's.
       // The motor's own encoder link follows: planned when the cable goes in, gone when it comes out if it was never seen.
       if(t.dataset.elecCableTick!==undefined){const name=t.dataset.elecCableTick,on=t.checked;cableSaid=opts.setCable?.(name,on)||'';
@@ -734,7 +737,7 @@
       // A motor that no longer drives any wheel loses its own encoder's link if that was only planned, never seen.
       if(t.dataset.elecSlot){const c=chassis(),slot=t.dataset.elecSlot,field=t.dataset.elecField,use={type:c.type,slots:{...c.slots,[slot]:{...c.slots[slot],[field]:t.value}}},was=c.slots[slot]?.[field];
         const gone=field==='motor'&&was&&was!==t.value&&!Object.values(use.slots).some(x=>x?.motor===was)?was:'';opts.setChassis?.({devices:simDevices(use,{clear:true})});
-        return edit(()=>{el().chassis=use;cal().links=plan(links().filter(l=>!(gone&&l.planned&&!l.result&&l.effect?.key===`m:${gone}:pos`&&l.causes?.length===1&&l.causes[0].name===gone)),chassisLinks(use,d,encoderOf));});}
+        return edit(()=>{editEl().chassis=use;cal().links=plan(links().filter(l=>!(gone&&l.planned&&!l.result&&l.effect?.key===`m:${gone}:pos`&&l.causes?.length===1&&l.causes[0].name===gone)),chassisLinks(use,d,encoderOf));});}
       if(t.dataset.elecSet&&a){const k=t.dataset.elecSet,v=+t.value;setSet(a.name,a.kind,{[k]:k==='dir'?(v>0?1:-1):v});seen=null;
         if(a.kind==='servo'&&k==='from'&&enabled.has(a.name))void send(`S\t${a.name}\t${v.toFixed(3)}`);return paint();}
       if(t.hasAttribute('data-elec-enable')&&a){if(t.checked){enabled.add(a.name);void send(`S\t${a.name}\t${set(a.name,'servo').from.toFixed(3)}`);}else{enabled.delete(a.name);void send(`E\t${a.name}\t0`);}return paint();}});
@@ -754,19 +757,19 @@
       if(b.hasAttribute('data-elec-piece'))return void move(true);
       if(b.hasAttribute('data-elec-hand'))return void handMove();
       if(b.hasAttribute('data-elec-left'))return leftMove();
-      if(b.dataset.elecSkip){stopPulse?.();stopWatch?.();return edit(()=>{const now=new Set(el().skipped||[]);if(b.dataset.elecSkip==='on')now.add(picked);else now.delete(picked);el().skipped=[...now];seen=null;});}
+      if(b.dataset.elecSkip){stopPulse?.();stopWatch?.();return edit(()=>{const now=new Set(el().skipped||[]);if(b.dataset.elecSkip==='on')now.add(picked);else now.delete(picked);editEl().skipped=[...now];seen=null;});}
       if(b.hasAttribute('data-elec-stop'))return void stopWatch?.();
       // What was seen, against the power it was moved on: backwards on positive power (or forward on negative) is a reversed motor.
       if(b.dataset.elecDir&&seen){const name=seen.cause.name,dir=seen.cause.dir<0?-1:1,forward=b.dataset.elecDir==='yes',reversed=forward!==(dir>0),own=seen.changes.find(x=>x.key===`m:${name}:pos`),enc=own&&own.dir?(own.dir*dir<0?-1:1):1,wheel=wheelOf(name);
-        edit(()=>{el().dir={...el().dir,[name]:{reversed,enc,at:new Date().toISOString()}};if(seen.cause.kind==='motor'&&encoderOf(name)===false)el().spins=[...new Set([...(el().spins||[]),name])];seen=null;});if(wheel)opts.setWheel?.(wheel.key,{reversed,enc});return;}
-      if(b.hasAttribute('data-elec-spins'))return edit(()=>{el().spins=[...new Set([...(el().spins||[]),picked])];seen=null;});
+        edit(()=>{editEl().dir={...el().dir,[name]:{reversed,enc,at:new Date().toISOString()}};if(seen.cause.kind==='motor'&&encoderOf(name)===false)editEl().spins=[...new Set([...(el().spins||[]),name])];seen=null;});if(wheel)opts.setWheel?.(wheel.key,{reversed,enc});return;}
+      if(b.hasAttribute('data-elec-spins'))return edit(()=>{editEl().spins=[...new Set([...(el().spins||[]),picked])];seen=null;});
       if(b.hasAttribute('data-elec-sim-use'))return edit(()=>{cal().links=plan(links(),simWanted(d));});
       if(b.hasAttribute('data-board-import'))return edit(()=>{cal().links=fromDebug(links(),debug?.found?.()||[],d).links;});
       if(b.dataset.boardCause!==undefined){tapped=tapped===b.dataset.boardCause?'':b.dataset.boardCause;return paint();}
       if(b.dataset.boardEffect!==undefined&&tapped){const key=b.dataset.boardEffect,have=joined(links(),tapped,key);
         return edit(()=>{if(have)cal().links=links().filter(x=>x!==have);else{const a=d.actuators.find(x=>x.name===tapped);cal().links=[...links(),{id:newId(),causes:[tapped===PIECE?{name:PIECE,kind:'piece',dir:1}:{name:a.name,kind:a.kind,dir:1}],effect:{key,dir:1},planned:true}];}});}
       if(b.dataset.seenLink&&seen){const x=seen.changes.find(y=>y.key===b.dataset.seenLink);if(!x)return;return edit(()=>linkSeen(seen.cause,x,d));}
-      if(b.hasAttribute('data-seen-none')&&seen)return edit(()=>{el().none=[...new Set([...(el().none||[]),seen.cause.name])];seen=null;});
+      if(b.hasAttribute('data-seen-none')&&seen)return edit(()=>{editEl().none=[...new Set([...(el().none||[]),seen.cause.name])];seen=null;});
       if(!l)return;
       if(b.hasAttribute('data-link-delete'))return edit(()=>{cal().links=links().filter(x=>x!==l);});
       if(b.hasAttribute('data-link-match'))return edit(()=>{l.effect={...l.effect,dir:-l.effect.dir};l.result={...l.result,state:'pass',text:'Changed to match what the check saw.'};});

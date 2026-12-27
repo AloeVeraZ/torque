@@ -951,6 +951,16 @@ linkTest('one damaged saved robot does not stop the website, and the others stay
   const w=await world({saved:[null,{},{id:'x',url:'http://10.0.0.6/'},A]});
   assert.deepEqual((await stateOf(w)).robots.map(r=>r.name),['10.0.0.6','Bot A']);
 });
+linkTest('a failed write restores only readable saved robots',async()=>{
+  const w=await world({saved:[null,{},{id:'x',url:'http://10.0.0.6/'},A]});
+  const store=w.context.localStorage,write=store.setItem;
+  store.setItem=(key,value)=>{
+    if(key==='torque-web:robots')throw Object.assign(Error('quota'),{name:'QuotaExceededError'});
+    write(key,value);
+  };
+  await assert.rejects(w.deck.save({url:'10.0.0.2',name:'Mine',kind:'ftc'}),/no room/);
+  assert.deepEqual((await stateOf(w)).robots.map(r=>r.name),['10.0.0.6','Bot A']);
+});
 linkTest('Keep the screen awake turned off and on quickly holds what the box says',async()=>{
   const w=await world(),asked=[],locks=[];let freed;
   w.context.navigator={wakeLock:{request:()=>new Promise(r=>asked.push(r))}};

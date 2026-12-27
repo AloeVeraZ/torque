@@ -112,7 +112,7 @@
     --btn-hover: var(--accent-hover);
     --btn-ink: var(--on-accent);
     --edge: var(--accent);
-    font-weight: 650;
+    font-weight: 600;
   }
   body.driver-station #connect-view :is(.connect-grid .secondary, .recent-robot) {
     --face: var(--accent-soft);

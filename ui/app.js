@@ -135,7 +135,17 @@ function selectHardware(view,device){
     setLibraryOpen(false);
     $('#manage-robots').hidden=device!=='hub';
     renderLibrary(true);
-    if(device==='other')$('#drive-ip').focus();
+    if(device==='other'){
+      const link=simulation.link(),saved=link?.via==='mm'?link.address:'';
+      const input=$('#drive-ip');
+      if(input.dataset.robot!==simulation.setupId()||input.dataset.link!==saved){
+        input.dataset.robot=simulation.setupId();
+        input.dataset.link=saved;
+        input.value=saved;
+        input.oninput();
+      }
+      input.focus();
+    }
   }
 }
 function renderLibrary(force=false){
@@ -244,15 +254,18 @@ $('#drive-address').onsubmit=async event=>{
   event.preventDefault();
   if($('#other-connection').disabled)return;
   const url=driveIP.value.trim(),[ip,port,...extra]=url.split(':'),parts=ip.split('.');
-  if(parts.length!==4||parts.some(n=>!/^(0|[1-9]\d{0,2})$/.test(n)||Number(n)>255)||extra.length||
+  const link=simulation.link(),linked=link?.via==='mm'&&link.address===url;
+  // Automatic discovery can return a local hostname. Only accept that name for the selected controller.
+  const savedName=linked&&/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.local$/i.test(ip);
+  const ipv4=parts.length===4&&parts.every(n=>/^(0|[1-9]\d{0,2})$/.test(n)&&Number(n)<=255);
+  if((!ipv4&&!savedName)||extra.length||
       (port!==undefined&&(!/^[1-9]\d{0,4}$/.test(port)||Number(port)>65535))){
     addressError.textContent='Enter an IP address like 192.168.43.1.';
     addressError.hidden=false;driveIP.setAttribute('aria-invalid','true');driveIP.focus();return;
   }
   addressError.hidden=true;
   try{
-    const link=simulation.link();
-    if(!port&&link?.via==='mm'&&link.address===ip)await mmOpenRobot({address:ip,name:'Other'});
+    if(linked)await mmOpenRobot({address:url,name:'Other'});
     else await openRobot({url,kind:port?'web':'ftc'},{currentNetworkOnly:true});
   }catch(error){addressError.textContent=error.message;addressError.hidden=false;}
 };
@@ -373,7 +386,7 @@ async function openSystemWifi(){try{await api.systemWifi();}catch(error){$('#wif
 function showSystemWifiMessage(){
   const {ssid,robot}=pendingWifi;
   let message=`Choose ${ssid} in the device’s Wi-Fi settings.`;
-  if(robot)message+=wifi.connected&&wifi.nameHidden?' This device hides the network name. After connecting, choose Done and press Connect by address on Drive and enter the robot’s address.':' Torque will open your robot when the device reports that network name.';
+  if(robot)message+=wifi.connected&&wifi.nameHidden?' This device hides the network name. After connecting, choose Done and open Drive → Other connection and enter the robot’s IP address.':' Torque will open your robot when the device reports that network name.';
   putIf($('#wifi-dialog-message'),'textContent',message);
 }
 async function requestSystemWifi(ssid,robot=null){

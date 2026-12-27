@@ -23,7 +23,7 @@ const out=path.resolve(__dirname,'../test-results/web-flash');fs.mkdirSync(out,{
     };
     for(const [t,n] of [['drive-tab','drive'],['robot-setup-tab','setup'],['calibrate-tab','calibrate'],['export-tab','export']]){await page.locator('#'+t).click();await page.waitForTimeout(1200);await shot(n);await audit(n);}
     await page.locator('#calibrate-tab').click();
-    const edge=sel=>page.locator(sel).first().evaluate(e=>getComputedStyle(e).borderTopColor),tones=[await edge('[aria-label^="Run in simulation"]'),await edge('#cal-robot-mechanisms'),await edge('.hardware-run-view > button')];
+    const edge=sel=>page.locator(sel).first().evaluate(e=>getComputedStyle(e).borderTopColor),tones=[await edge('[aria-label^="Run in simulation"]'),await edge('#cal-robot-mechanisms'),await edge('.hardware-run-view > button[aria-pressed=false]')];
     assert.notEqual(tones[0],tones[1],'simulation uses blue');assert.equal(tones[1],tones[2],'navigation and view controls share the neutral edge');
     for(const button of await page.locator('.hardware-run-view > button:visible').all()){
       await button.hover();await page.waitForTimeout(220);
@@ -45,9 +45,13 @@ const out=path.resolve(__dirname,'../test-results/web-flash');fs.mkdirSync(out,{
     await page.click('#sim-tab-run');
     const next=page.locator('#sim-next-step');await next.waitFor();
     assert.ok(await next.evaluate(b=>Math.abs(b.clientWidth+2-b.parentElement.clientWidth)<=2),'Next step spans the row');
-    for(const control of await page.locator('#sim-hitboxes:visible,.sim-toolbar [data-view]:visible').all()){
-      assert.ok(await control.evaluate(b=>b.tagName==='BUTTON'&&getComputedStyle(b).borderTopWidth!=='0px'));
-    }
+    // 2D and 3D now share one outlined switch. Hitboxes is a separate button.
+    const views=page.locator('.sim-view-controls button[data-view]:visible');
+    assert.deepEqual(await views.allTextContents(),['2D','3D']);
+    assert.equal(await views.evaluateAll(bs=>bs.filter(b=>b.getAttribute('aria-pressed')==='true').length),1);
+    assert.ok(await views.first().evaluate(b=>getComputedStyle(b.parentElement).borderTopWidth!=='0px'));
+    const hitboxes=page.locator('#sim-hitboxes');
+    if(await hitboxes.isVisible())assert.ok(await hitboxes.evaluate(b=>b.tagName==='BUTTON'&&getComputedStyle(b).borderTopWidth!=='0px'));
     await page.locator('#sim-tab-field').click();await page.waitForTimeout(600);
     assert.deepEqual(await press('[data-field-page] .sim-setup-cols'),['sim-tab-plan'],'the field settings point at Path planning');
     await page.locator('#sim-tab-plan').click();await page.locator('#sim-demo-new-route').click();await page.waitForTimeout(1200);

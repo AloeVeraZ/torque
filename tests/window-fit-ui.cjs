@@ -5,10 +5,10 @@ const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // Every screen a student uses fits the window, in the real app: at a laptop's maximized 1280 × 718, the Steam Deck's
 // 1280 × 800 and a small 1024 × 600, the page itself never scrolls (what is long scrolls in its own list, pane or column),
 // and no button, field or tab is cut off where no scrolling reaches it. Drive is not checked here.
-// Every other shape a window takes, from the smallest Torque allows (360 × 480) to 4K, ultrawide, portrait and very
+// Every other shape a window takes, from a narrow phone (320 × 568) to 4K, ultrawide, portrait and very
 // short, and the sizes Ctrl + / − and a display's scaling hand the page (1280 × 800 at 150% and 200%, 1920 × 1080 at
 // 125%): no control is cut off, nothing scrolls sideways and no picture is stretched, Drive included. At every size the
-// bar's four places are all in view, a finger's size, and never scroll sideways (a narrow window gives them a row). Below the sizes
+// bar's five places are all in view, a finger's size, and never scroll sideways (a narrow window gives them a row). Below the sizes
 // above a page may scroll down, as its columns stack. They come in an order that grows, shrinks and grows the window.
 // At every size nothing inside a page scrolls sideways either: a row of steps, tabs or parts that does not fit takes
 // another row, so every place in it is in view. Only what is meant to scroll along may (ALONG). A row of steps or tabs
@@ -20,7 +20,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),asse
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
 const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/window-fit');fs.mkdirSync(out,{recursive:true});
 const SIZES=[[1280,718],[1280,800],[1024,600]];
-const MORE=[[360,480],[1920,1080],[640,400],[640,480],[3840,2160],[480,640],[1157,733],[853,533],[900,1400],[1920,600],[1536,864],[3440,1440],[800,600],[1366,768]];
+const MORE=[[320,568],[704,340],[768,1024],[360,480],[1920,1080],[640,400],[640,480],[3840,2160],[480,640],[1157,733],[853,533],[900,1400],[1920,600],[1536,864],[3440,1440],[800,600],[1366,768]];
 // What may scroll sideways inside a page, and why: each is longer than any window by its nature, not a row that should wrap.
 const ALONG={
   '.studio-scroll':"the Video editor's timeline is as long as the run it films, so it scrolls along time",
@@ -46,14 +46,31 @@ function check(along){
   // A canvas drawn at another shape than its box is stretched. The simulated camera is a 640 × 480 camera's picture, shown as
   // big as there is room for, as a real one's is.
   const stretched=[];for(const c of document.querySelectorAll('canvas:not([data-cam-canvas])')){if(!shown(c))continue;const r=c.getBoundingClientRect();if(r.width<20||r.height<20||!c.width||!c.height)continue;if(Math.abs(c.width/c.height/(r.width/r.height)-1)>.03)stretched.push(`${name(c)} drawn ${c.width}×${c.height} in a ${Math.round(r.width)}×${Math.round(r.height)} box`);}
-  // The bar's four places never scroll sideways: each is in the window whole, a finger's size, and on top where it is.
+  // The bar's five places never scroll sideways: each is in the window whole, a finger's size, and on top where it is.
   const bar=[],nav=document.querySelector('header nav');if(nav.scrollWidth>nav.clientWidth+1)bar.push(`the bar's places scroll sideways (${nav.scrollWidth} in ${nav.clientWidth})`);
   for(const t of nav.querySelectorAll('.tab')){const r=t.getBoundingClientRect(),label=t.textContent.trim();
     if(r.left<-.5||r.right>innerWidth+.5||r.top<-.5||r.bottom>innerHeight+.5)bar.push(`${label} is not all in the window`);
     if(r.width<43.5||r.height<43.5)bar.push(`${label} is ${Math.round(r.width)}×${Math.round(r.height)}, under a finger's 44`);
     const at=document.elementFromPoint(Math.min(innerWidth-1,Math.max(0,r.left+r.width/2)),Math.min(innerHeight-1,Math.max(0,r.top+r.height/2)));if(!at||!t.contains(at))bar.push(`${label} is covered at its middle`);}
   // A row of steps or tabs breaks into even lines: each place is inside its row, and none stands alone on a line of its own.
-  const rails=[];for(const rail of document.querySelectorAll('.flow-steps,.sim-tabs')){if(!shown(rail,true))continue;
+  const rails=[];for(const rail of document.querySelectorAll('.flow-steps,.sim-tabs,.editor-rail')){if(!shown(rail,true))continue;
+    // A pointer and a wide screen put these same buttons in the left sidebar instead of wrapping rows.
+    if(rail.matches('.editor-rail')){
+      if(getComputedStyle(rail).flexDirection==='column'&&getComputedStyle(rail).position==='fixed'){
+        const bounds=rail.getBoundingClientRect();
+        let last=bounds.top;
+        for(const button of rail.querySelectorAll(':scope > button')){
+          if(!shown(button,true))continue;
+          const b=button.getBoundingClientRect();
+          if(b.left<bounds.left||b.right>bounds.right||b.top<last||b.bottom>bounds.bottom||
+            b.width<43.5||b.height<43.5||!button.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)))
+            rails.push(`${name(button)} is cut off, covered or too small in the sidebar`);
+          last=b.bottom;
+        }
+        continue;
+      }
+      if(!rail.matches('.sim-tabs'))continue; // Horizontal groups are checked by their .flow-steps parent.
+    }
     const places=[...rail.querySelectorAll('button')].filter(b=>b.getClientRects().length),rr=rail.getBoundingClientRect(),lines=new Map();
     for(const b of places){const r=b.getBoundingClientRect(),top=Math.round(r.top);if(!lines.has(top))lines.set(top,[]);lines.get(top).push(b);if(r.left<rr.left-.5||r.right>rr.right+.5)rails.push(`${name(b)} is cut off at the edge of its row`);}
     if(lines.size>1)for(const l of lines.values())if(l.length===1)rails.push(`${name(l[0])} stands alone on a row of its own (${places.length} places)`);
@@ -66,6 +83,16 @@ function check(along){
       // The two groups align at opposite edges on wide screens. Within either group the tabs must stay together.
       for(let i=1;i<l.length;i++){const gap=l[i].getBoundingClientRect().left-l[i-1].getBoundingClientRect().right,groups=l[i].parentElement!==l[i-1].parentElement;
         if(groups?gap<35.5:gap>48)rails.push(`${name(l[i])} is set ${Math.round(gap)}px from ${name(l[i-1])}, apart from the rest of its row`);}}}
+  // The field can collapse between the columns without clipping any buttons.
+  const stage=document.querySelector('#simulation-view:is([data-tab=plan],[data-tab=run]) .sim-stage');
+  if(stage?.getClientRects().length){
+    const {width,height}=stage.getBoundingClientRect();
+    const room=stage.closest('#simulation-view').clientHeight;
+    if(Math.min(width,height)<Math.min(200,room*.9))cut.push(`the field is only ${Math.round(width)}×${Math.round(height)}`);
+    if(innerWidth<=700&&height>room+1)cut.push(`the field is ${Math.round(height)}px tall in ${room}px`);
+  }
+  const code=document.querySelector('#simulation-view[data-tab=run] .sim-panel');
+  if(code?.clientHeight>Math.max(innerHeight,680))cut.push('the generated program stretches the page');
   // Nothing in the page scrolls sideways, Drive included, but what ALONG lists.
   const sideways=[...document.querySelectorAll('body *')].filter(e=>scrolls(getComputedStyle(e).overflowX)&&e.scrollWidth>e.clientWidth+1&&!e.matches(along)&&shown(e,true)).map(e=>`${name(e)} scrolls sideways (${e.scrollWidth}px in ${e.clientWidth}px)`);
   return {stretched,bar,sideways,rails,down:Math.round(document.scrollingElement.scrollHeight-innerHeight),across:Math.round(document.scrollingElement.scrollWidth-innerWidth),cut};}
@@ -136,7 +163,7 @@ function check(along){
     // Drive at a laptop's size: Open robot shows without scrolling anything.
     await page.setViewportSize({width:1280,height:718});await go('drive');await page.evaluate(()=>scrollTo(0,0));const open=await page.locator('#open-wifi').boundingBox();assert.ok(open&&open.y>=0&&open.y+open.height<=718,'Open robot is in view');
     // Calibrate keeps the robot bar and its steps where they are while a list scrolls.
-    await go('calibrate');await openCalibrationSection(page,'electronics');const bar=async()=>(await page.locator('#calibrate-view .cal-flow').boundingBox()).y,y0=await bar();
+    await go('calibrate');await openCalibrationSection(page,'electronics');const bar=async()=>(await page.locator('#calibrate-view .cal-flow .flow-group').boundingBox()).y,y0=await bar();
     await page.evaluate(()=>{const l=document.querySelector('#cal-links .cal-elec-list');l.scrollTop=l.scrollHeight;document.querySelector('#cal-links [data-elec-pick]:last-of-type')?.scrollIntoView({block:'start'});});assert.equal(await bar(),y0,'the steps stay put');
     // Leaving the current check to inspect the checklist must keep Stop in reach.
     await click('[data-robot-section=chassis]');await click('#cal-imucal [data-fca=start]');

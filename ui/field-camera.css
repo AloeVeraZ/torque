@@ -287,7 +287,7 @@
     .hardware-run-still { inline-size: min(100%, clamp(8rem, 34dvh, 18rem)); }
     #cal-imucal :is(button, [data-phase]) { scroll-margin-block-start: var(--bar-height); }
     #cal-imucal .button-row:has([data-fca="stop"]) { position: static; }
-    #cal-imucal [data-fca="stop"] { position: fixed; inset: auto var(--page-gutter) var(--space-3) auto; z-index: var(--z-bar); }
+    #cal-imucal [data-fca="stop"] { position: fixed; inset: auto var(--page-gutter) calc(var(--phone-nav, 0px) + var(--space-3)) auto; z-index: var(--z-bar); }
     .hardware-run-layout:has([data-fca="stop"]) { padding-block-end: calc(var(--h-lg) + 2 * var(--space-3)); }
   }
   /* A swerve's Chassis tuning (ui/swerve-chassis-run.js): the run beside the modules seen from above. */
@@ -326,7 +326,7 @@
     .swr-preview { order: -1; position: static; }
     /* Stop floats at the bottom right, as a mecanum's does: in reach from the top of the page to its end. */
     #cal-swerve .button-row:has([data-swr="stop"]) { position: static; }
-    #cal-swerve [data-swr="stop"] { position: fixed; inset: auto var(--page-gutter) var(--space-3) auto; z-index: var(--z-bar); }
+    #cal-swerve [data-swr="stop"] { position: fixed; inset: auto var(--page-gutter) calc(var(--phone-nav, 0px) + var(--space-3)) auto; z-index: var(--z-bar); }
     .hardware-run-layout:has([data-swr="stop"]) { padding-block-end: calc(var(--h-lg) + 2 * var(--space-3)); }
     .swr-preview svg { inline-size: min(100%, clamp(8rem, 30dvh, 16rem)); }
   }

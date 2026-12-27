@@ -51,6 +51,29 @@ async function check(browser,url,label,device){
     await warning.getByRole('button',{name:'Cancel'}).tap();
     await optOut.tap();await tap('#web-opt-confirm');
     await page.locator('#web-storage-label').filter({hasText:'Temporary session'}).waitFor({state:'attached'});
+    // Rotate without closing the editor. The field must remain usable beside the
+    // tablet controls, and thin phones need a way to scroll past it.
+    const original=page.viewportSize();
+    await tap('#simulate-tab');
+    for(const tab of ['plan','run']){
+      await tap('#sim-tab-'+tab);
+      await page.locator('#simulation-view[data-tab='+tab+'] .sim-stage').waitFor();
+      for(const [width,height] of label==='ipad'?[[768,1024],[1024,768]]:[[320,568],[640,360]]){
+        await page.setViewportSize({width,height});
+        const sizes=await page.evaluate(async()=>{
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+          const rect=document.querySelector('.sim-stage').getBoundingClientRect();
+          const timing=document.querySelector('#sim-run-timing');
+          return {field:Math.min(rect.width,rect.height),side:innerWidth-rect.width,
+            overflow:document.documentElement.scrollWidth-innerWidth,clock:timing.scrollWidth-timing.clientWidth};
+        });
+        const where=label+' '+tab+' '+width+'×'+height+' '+JSON.stringify(sizes);
+        assert.ok(sizes.field>=(width>=768?300:170),where);
+        if(width>height&&width<700)assert.ok(sizes.side>=40,where);
+        assert.ok(sizes.overflow<=1&&sizes.clock<=1,where);
+      }
+    }
+    await page.setViewportSize(original);
     await tap('#robot-setup-tab');await tap('#sim-setup-new');
     const name=page.getByRole('textbox',{name:'Setup name'});
     await name.fill('Temporary chassis');await name.press('Enter');await selected('Temporary chassis');

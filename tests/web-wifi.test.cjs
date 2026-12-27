@@ -101,7 +101,7 @@ test('Robocol says when the helper is missing or taken',async()=>{
 test('a robot at an address a router gave it is not said to have its own Wi-Fi to join, and may have moved',async()=>{
   const W=await load();fake(()=>{throw new TypeError('Failed to fetch');});
   const said=await W.open('10.0.0.60').robocol().catch(e=>e.message);
-  assert.match(said,/^Torque could not reach the robot at 10\.0\.0\.60\. .*same Wi-Fi.*allow Torque to find devices.*new address.*Settings → Connect a robot to Wi-Fi/);assert.doesNotMatch(said,/join the robot/i);
+  assert.match(said,/^Torque could not reach the robot at 10\.0\.0\.60\. .*same Wi-Fi.*allow Torque to find devices.*new address.*Settings → Control Hub Wi-Fi/);assert.doesNotMatch(said,/join the robot/i);
   assert.equal(await W.lost('10.0.0.60'),said);assert.equal(await W.blocked(),'');
 });
 test('Robocol cut off by a robot that went away never passes on the browser’s own error words',async()=>{

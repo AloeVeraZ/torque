@@ -70,7 +70,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await p.setViewportSize({width:360,height:640});await shot('recovery-narrow');
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await p.setViewportSize({width:1280,height:750});await shot('recovery');
-    await click('#web-restore');
+    await click('#web-restore');await click('#manage-robots');
     await p.locator('#robot-list').getByText('Algebra club',{exact:true}).first().waitFor();
     await saved();await shot('recovered-library');
     assert.equal(await p.evaluate(async()=> (await contents('Torque.json')).robots.robots[0].name),'Algebra club');

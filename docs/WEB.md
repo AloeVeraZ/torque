@@ -28,7 +28,7 @@ Choose **Setup → Save file…** after important edits to keep a backup in File
 
 To switch folders and keep your library where it is, use **Drive → folder name → Change robot folder**, or **Change robot folder** in the three-dot menu.
 
-To start fresh, first download any browser-only robots you want to keep with **Setup → Save file…**. Close other Torque tabs. Open **⋮** and choose **Restart** below **Licenses and credits**, or use **Settings → About → Factory reset**. Choose **Cancel** to keep working or **OK** to reset.
+To start fresh, first download any browser-only robots you want to keep with **Setup → Save file…**. Close other Torque tabs. Open **⋮** and choose **Restart**, or use **Settings → About → Factory reset**. Choose **Cancel** to keep working or **OK** to reset.
 
 - **Linked folder** — Torque finishes saving, copies its files into a dated folder such as `reset/2026-12-15 09-07-06/` and checks the copies before removing the originals. Other files and previous backups stay in place. If a file has changed, access is denied or space runs out, check the error before retrying.
 - **Browser data** — Torque deletes browser-only robots, CAD, routes, preferences, saved addresses, the staged update file and the remembered folder for this site, including earlier sessions. Downloads and the cached offline app stay on the device. A browser-only library has no folder archive.
@@ -39,7 +39,7 @@ To start fresh, first download any browser-only robots you want to keep with **S
 - **Share one robot** — Each robot has a folder named after it, such as `Practice robot/Robot.json`. Send that folder or its `Robot.json`. The recipient can use **Setup → Open file…** to import the robot with its routes, settings and available CAD. When a teammate sends a changed copy back, open it with **Setup → Open file…** too. Don't put it in the robot's folder: Torque never writes over a `Robot.json` it didn't save, so it would stop saving until you move that file out and press **Try again**. Keep private models within your team. Use a unique name for each new robot. If a folder with that name already exists, choose another name.
 - **Torque.json** holds the saved robot list, Wi-Fi names, projects, routes, configurations, calibration and related settings. **Torque models** holds imported CAD by content hash. Keep **Torque autosave.json** with the JSON and models directory when copying the folder. App code runs from the site or its offline cache. Torque never runs code from this folder.
 - With folder storage, the browser remembers the chosen directory handle. Changes to the library and project are written to disk. The browser still keeps its own appearance, controller preferences, update package and file grants. A previously used browser library is left intact. Uncheck **Copy this browser’s robots into a new folder** to start empty. Existing folders take precedence over that option.
-- On Drive, select the folder name for its location and **Change robot folder**. The same control is under **Settings → Saved robots → Robot folder**. Allow an in-progress save to finish before closing the tab. **Setup → Save file** makes a separate project file.
+- On Drive, select the folder name for its location and **Change robot folder**. Allow an in-progress save to finish before closing the tab. **Setup → Save file** makes a separate project file.
 - A missing or invalid previously selected folder stops startup before the editor opens. Restore the missing files or select a different folder. If the drive is unplugged or Torque.json is moved away while Torque is open, reconnect the drive or put the file back, then press **Try again**. If another Torque tab or program changes Torque.json, Torque stops saving in this tab. Use **Save file…** to keep the robot you are editing, press **Reload**, then open that file with **Setup → Open file…**. When this tab differs from the folder in more than that robot, **Download changes** keeps every robot in the tab in one file. To inspect it, save the downloaded file as `Torque.json` in a separate folder with a copy of **Torque models** if present, then open that folder. Keep the original until you have checked both copies.
 - Clearing site data can remove browser-only robots, saved permissions and the offline cache. It leaves the chosen folder on disk. Reconnect to the site and choose that folder again. A cloud-synced folder may be copied by the computer's own sync service. Use a local folder to keep data on this device.
 
@@ -53,12 +53,12 @@ Torque remembers the last screen separately for each folder. A crashed session c
 
 | View | Browser workflow |
 | --- | --- |
-| Drive | Save robot addresses, reopen recent pages, connect a Control Hub over USB and open the robot console. The five recent entries track pages opened. Chrome prevents Torque from reading another site's connection status. |
+| Drive | Save robot addresses, reopen recent pages, connect a Control Hub over USB and open the robot console. Use **Manage robots** for saved addresses and **⋮ → Keep screen awake** to change the screen timeout preference. Chrome prevents Torque from reading another site's connection status. |
 | Setup | Edit chassis geometry, wiring and configurations. Import models including STEP, load or save FTC XML, and edit a local MotionModule `hardware.py` file. With a Control Hub connected, read, write and activate its configurations. See [Starter Mecanum CAD](#starter-mecanum-cad) for the demo's model. |
 | Calibrate | Practice with the simulated robot, inspect controller input and, with a Control Hub connected over USB or Wi-Fi, tune the real robot. |
 | Simulate | Plan and run routes, practice with a keyboard or gamepad, review results and edit run videos. The worker runs Torque's physics, Rapier and Torque's built-in route follower. Run & review → Code shows the exported autonomous with the running line highlighted. This build has no runtime for arbitrary Java or Python. |
 | Export | Save paths, robot configurations, code and logs locally, and send an autonomous or TeleOp to a Control Hub over USB or Wi-Fi. |
-| Settings | Manage robots, put a Control Hub on a Wi-Fi, controller preferences, colours, themes and fonts. Bug reports open a filled-in GitHub issue. |
+| Settings | Connect a Control Hub to Wi-Fi and customize controller preferences, colours, themes and fonts. Bug reports open a filled-in GitHub issue. |
 
 ## Chassis setup
 
@@ -161,7 +161,7 @@ time, the Driver Hub's screen asks about USB debugging: tick **Always allow from
 Windows may need WinUSB and Linux may need
 device access rules. See [Chrome's platform notes](https://developer.chrome.com/docs/capabilities/build-for-webusb).
 
-**Wi-Fi.** You can save an optional Wi-Fi name when editing a robot in Settings. Use the bar’s Wi-Fi menu to copy the name and open the matching robot page after joining that network in the computer’s settings. A tab has no
+**Wi-Fi.** You can save an optional Wi-Fi name when editing a robot in **Drive → Manage robots**. Use the bar’s Wi-Fi menu to copy the name and open the matching robot page after joining that network in the computer’s settings. A tab has no
 network picker for nearby SSIDs. The [Network Information API](https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/type)
 reports connection types. **Drive → Program & Manage** opens the
 [REV Robot Controller Console](https://docs.revrobotics.com/duo-control/menu/control-hub-gs/connect-to-the-control-hub-robot-control-console)
@@ -183,7 +183,7 @@ TeleOp practice by an invited driver, see the [optional local driver host](REMOT
 
 ## Putting a robot on your Wi-Fi
 
-**Settings → Connect a robot to Wi-Fi** puts a Control Hub on a Wi-Fi you already have, so this computer keeps its internet while
+**Settings → Control Hub Wi-Fi** puts a Control Hub on a Wi-Fi you already have, so this computer keeps its internet while
 you work on the robot. It is for practice away from events only: at an event the robot's own Wi-Fi is the only one allowed (rule R704). Plug the Hub
 in with USB-C, type the Wi-Fi's name and password, and Torque shows the robot's address. Anyone on that Wi-Fi can drive the robot,
 change its code and read the robot's own Wi-Fi password, so use one that only your team uses. A REV Driver Hub cannot connect while
@@ -226,7 +226,7 @@ recovery of a Hub that cannot boot are unavailable in this preview.
 
 ## Other hardware
 
-**Settings → Saved robots → Device support** checks which features Chrome exposes to Torque, including policy restrictions when visible. The list does not request a device or verify its connection.
+**Settings → About → Device support** checks which features Chrome exposes to Torque, including policy restrictions when visible. The list does not request a device or verify its connection.
 
 The Axon and SWYFT screens use [WebHID](https://developer.chrome.com/docs/capabilities/hid)
 and [Web Serial](https://developer.chrome.com/docs/capabilities/serial) respectively.

@@ -95,7 +95,7 @@ async function check(engine,url){
       await p.click('#web-opt-out');
       const warning=p.getByRole('dialog',{name:'Are you sure?'});
       await warning.waitFor();
-      assert.match(await warning.innerText(),/By opting out, you will be unable to save your data/);
+      assert.match(await warning.innerText(),/Robot and route changes disappear when you reload or close this tab/);
       await shot(p,'opt-out');
       await warning.getByRole('button',{name:'Cancel'}).click();
       assert.ok(await pick.isVisible());
@@ -192,6 +192,14 @@ async function check(engine,url){
       assert.equal(await full.locator('dialog[open]').count(),0);
       await full.click('#web-save-retry');await full.locator('#web-save-error').waitFor();
       await shot(full,'autosave-full');
+      for(const [width,height] of [[320,568],[640,320]]){
+        await full.setViewportSize({width,height});
+        assert.ok(await full.locator('#web-save-error').evaluate(e=>{
+          const r=e.getBoundingClientRect();
+          return r.top>=0&&r.left>=0&&r.bottom<=document.querySelector('header nav').getBoundingClientRect().top;
+        }),'A full storage notice must leave the phone navigation clear');
+      }
+      await full.setViewportSize({width:1280,height:800});
       const [copy]=await Promise.all([full.waitForEvent('download'),full.click('#web-save-copy')]);
       assert.equal(JSON.parse(fs.readFileSync(await copy.path(),'utf8')).deckSimulation,2);
       assert.equal(await full.evaluate(()=>localStorage.getItem('data').length),5*1024*1024-4);
