@@ -237,3 +237,18 @@ test('a section driven as drawn returns to the original heading on both pins and
     assert.equal(effect.path?last.endHeading:last.turn,15);
   }
 });
+
+test('an interrupted planner import fails only its own request and the worker can retry',()=>{
+  const vm=require('node:vm'),fs=require('node:fs'),replies=[];
+  let attempts=0;
+  const worker={onmessage:null,postMessage:m=>replies.push(m),importScripts(){
+    if(++attempts===1)throw new DOMException('Load failed','NetworkError');
+    worker.DeckPlanner=planner;
+  }};
+  vm.runInNewContext(fs.readFileSync(require.resolve('../ui/simulation-worker.js'),'utf8'),worker);
+  for(const id of [1,2,3])worker.onmessage({data:{id,footprint:square,project:{start:{x:12,y:72,heading:0},zones:[],pins:[{x:50,y:72}],clearance:1}}});
+  assert.equal(attempts,2);
+  assert.deepEqual(replies.map(r=>r.id),[1,2,3]);
+  assert.match(replies[0].issues[0].message,/planner could not load/);
+  assert.ok(replies[1].result.length>0&&replies[2].result.length>0);
+});

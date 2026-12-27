@@ -124,8 +124,11 @@ async function check(browser,url,label,device){
     await view('export');
     await view('drive','connect');
 
-    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+    // The first reload can race clients.claim() and leave this already-open
+    // document uncontrolled. Ready offline was verified above. It is the next
+    // navigation, with the network off, that must use the installed worker.
     await ctx.setOffline(true);await page.reload();
+    assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated',label+' reopened without the offline worker');
     await view('robot-setup','setup');
     await selected('Reopened');
     await tap('#sim-setup-step-robot');
