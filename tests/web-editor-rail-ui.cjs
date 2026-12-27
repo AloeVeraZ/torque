@@ -39,11 +39,12 @@ const assert=require('node:assert/strict');
       assert.equal(await page.isVisible('.rail-tip'),false);
     }
     const folder=page.locator('#web-save-folder-tab');
+    assert.equal(await page.locator('.rail-credit').count(),0);
+    assert.ok(await folder.evaluate(b=>innerHeight-b.getBoundingClientRect().bottom<12));
     await folder.hover();
     assert.equal(await page.innerText('.rail-tip'),'Save to a folder');
     await folder.click();await page.click('#web-save-folder-later');
     await page.setViewportSize({width:800,height:720});
-    assert.equal(await page.locator('.rail-credit').isVisible(),false);
     assert.ok(await page.locator('#export-tab-auto').evaluate(b=>parseFloat(getComputedStyle(b).fontSize)>0));
     assert.deepEqual(errors,[]);
     console.log('PASS: editor sidebar icons, labels, keyboard navigation, folder dialog and narrow layout.');

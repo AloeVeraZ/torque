@@ -6,11 +6,7 @@
   const tooltip=document.createElement('div');
   tooltip.className='rail-tip';
   tooltip.setAttribute('aria-hidden','true');
-  const credit=document.createElement('a');
-  credit.className='rail-credit';
-  credit.href='https://icons8.com/icons';
-  credit.target='_blank';credit.rel='noopener noreferrer';credit.textContent='Icons8';
-  document.body.append(tooltip,credit);
+  document.body.append(tooltip);
   let current;
   function hide(){
     current=null;tooltip.hidden=true;
@@ -27,7 +23,8 @@
   }
   sync();wide.addEventListener('change',sync);
   function show(b){
-    if(!wide.matches||!b||current===b||!credit.offsetWidth)return;
+    if(!wide.matches||!b||current===b)return;
+    if(b.id==='web-save-folder-tab'&&getComputedStyle(b).position!=='fixed')return;
     hide();current=b;
     tooltip.textContent=b.id==='web-save-folder-tab'?'Save to a folder':
       [...b.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.textContent).join('').trim();
