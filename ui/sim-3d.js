@@ -45,10 +45,20 @@ window.DeckSim3D={create(host,options){
   function line(points,material,z){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map(p=>v3(p,z))),material);if(material.isLineDashedMaterial)l.computeLineDistances();return l;}
   // The Simulation theme round the field (ui/sim-scenes.js). It moves only while it can be seen, and Reduce motion holds it still.
   const Scenes=window.DeckSimScenes;let scenery=null,sceneId='',sceneTime=0;
-  function dress(){const id=Scenes?.get()||'plain';if(id===sceneId){scenery?.fit(info.bounds);return;}sceneId=id;if(scenery){scene.remove(scenery.group);clear(scenery.group);}scenery=null;try{if(id!=='plain')scenery=Scenes.build(id,THREE,L);}catch(e){console.error('The '+id+' theme could not be drawn:',e);}// The field matters more than what stands round it.
-    host.dataset.scene=id;if(scenery){scenery.fit(info.bounds);scene.add(scenery.group);}schedule();}
+  // BIOBUZZ keeps off-field tape, stock and trays on layer 1. The field
+  // model is cached, so always position relative to its original height.
+  function venueLevel(){
+    if(info.field!=='biobuzz')return;
+    fieldGroup.traverse(m=>{
+      if(!m.isMesh||m.layers.mask!==2)return;
+      m.userData.venueZ??=m.position.z;
+      m.position.z=m.userData.venueZ-(sceneId==='plain'&&scenery?24:0);
+    });
+  }
+  function dress(){const id=Scenes?.get()||'plain';if(id===sceneId){scenery?.fit(info.bounds);return;}sceneId=id;if(scenery){scene.remove(scenery.group);clear(scenery.group);}scenery=null;try{scenery=Scenes?.build(id,THREE,L);}catch(e){console.error('The '+id+' theme could not be drawn:',e);}// The field matters more than what stands round it.
+    venueLevel();host.dataset.scene=id;if(scenery){scenery.fit(info.bounds);scene.add(scenery.group);}schedule();}
   scene.onBeforeRender=(r,s,cam)=>{if(scenery&&(cam!==top||video))scenery.look(cam);};
-  const breeze=video||!Scenes?0:setInterval(()=>{if(scenery&&!topView&&!document.hidden&&box.clientWidth&&!window.DeckMotion?.reduced()){sceneTime+=.05;schedule();}},50);
+  const breeze=video||!Scenes?0:setInterval(()=>{if(scenery?.animated&&!topView&&!document.hidden&&box.clientWidth&&!window.DeckMotion?.reduced()){sceneTime+=.05;schedule();}},50);
   const dressed=()=>{if(info)dress();};if(Scenes)window.addEventListener(Scenes.KEY,dressed);
   async function setField(nextInfo){
     info=nextInfo;scene.background=video?new THREE.Color(0x15181c):color('--bg');if(!info)return;dress();const key=JSON.stringify([info.field,info.bounds]);
@@ -57,7 +67,7 @@ window.DeckSim3D={create(host,options){
     clear(markersHost);markers=window.DeckFieldArt.hitboxes(info,THREE,L);markersHost.add(markers.group);
     if(key!==fieldKey){fieldKey=key;const sequence=++fieldSequence,temporary=new THREE.Group();clear(fieldGroup);visual=null;clear(ballsHost);ballMeshes.clear();clear(elementMarkers);ballWires.clear();host.dataset.fieldReady='';host.setAttribute('aria-busy','true');
       controls?.target.set(cx,cy,4);camera.position.set(cx,cy-span*1.1,span*1.05);fieldBox={x0:b.x0-4,x1:b.x1+4,y0:b.y0-4,y1:b.y1+4,z:Math.min(24,span*.15)};if(controls)controls.maxDistance=span*3;fitCamera(HOME);sun.target.position.set(cx,cy,0);scene.add(sun.target);controls?.update();
-      try{const next=await window.DeckFieldArt.build3d(temporary,info,THREE,L,{surface:color('--surface').lerp(color('--muted'),.18),line:color('--line-strong')},{own:!!video});if(disposed||sequence!==fieldSequence)return;fieldGroup.add(...temporary.children);visual=next;host.dataset.fieldReady=info.field;host.setAttribute('aria-busy','false');}
+      try{const next=await window.DeckFieldArt.build3d(temporary,info,THREE,L,{surface:color('--surface').lerp(color('--muted'),.18),line:color('--line-strong')},{own:!!video});if(disposed||sequence!==fieldSequence)return;fieldGroup.add(...temporary.children);visual=next;venueLevel();host.dataset.fieldReady=info.field;host.setAttribute('aria-busy','false');}
       catch(e){if(sequence===fieldSequence){fieldKey='';note.textContent='Field model could not load: '+e.message;host.setAttribute('aria-busy','false');options.onUnavailable?.(note.textContent);}return;}}
     note.textContent=!info?'':info.physics==='3d'?'3D physics':'Flat (2D) physics, shown in 3D';
     lastOverlay='';trailKey='';trailMaterials.themed=false;estimateLine.material.color.copy(color('--warning'));robotModel();warm();schedule();
@@ -204,7 +214,7 @@ window.DeckSim3D={create(host,options){
   // Puts the robot, pieces and overlays where the frame shown now has them.
   function prepare(){
     // Update moving props before Three computes the frame's world matrices.
-    if(scenery&&!topView)scenery.tick(sceneTime);
+    if(scenery?.animated&&!topView)scenery.tick(sceneTime);
     overlays();trails();if(video)renderer.shadowMap.needsUpdate=true;
     const t=frame?.truth,p=t||state?.start;if(!robotGroup.children.length)robotModel();
     if(p){robotGroup.position.set(p.x,p.y,t?.z||0);robotGroup.rotation.set(0,0,p.heading*DEG);window.DeckRobotModel?.animate(robotGroup,frame);if(pods&&Array.isArray(frame?.modules))pods.forEach((g,i)=>{const a=frame.modules[i];if(Number.isFinite(a))g.rotation.z=a;});if(markers){markers.robot.position.copy(robotGroup.position);markers.robot.rotation.copy(robotGroup.rotation);}}

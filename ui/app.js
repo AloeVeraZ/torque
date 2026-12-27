@@ -1,5 +1,5 @@
 'use strict';
-const prefs={get:(key,fallback)=>{try{return localStorage.getItem(key)??fallback;}catch{return fallback;}},set:(key,value)=>{try{localStorage.setItem(key,value);return true;}catch{return false;}},remove:key=>{try{localStorage.removeItem(key);}catch{}}};
+const prefs={get:(key,fallback)=>{try{return localStorage.getItem(key)??fallback;}catch{return fallback;}},set:(key,value)=>{try{localStorage.setItem(key,value);window.TorquePreferenceChanged?.(key);return true;}catch{return false;}},remove:key=>{try{localStorage.removeItem(key);}catch{}}};
 const $=s=>document.querySelector(s),api=window.deck;let state={page:'drive',robots:[],loading:false},hardware={},wifi={ssid:''},pendingWifi=null,pendingAuth=null,listKey='',nearbyNetworks=[],selectedNetwork=null,scanPromise=null;
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').hidden=true,5000);}
@@ -494,9 +494,9 @@ const primary=c=>c.custom?c.accent:c.dark.accent;
 // An imported theme's own colours, as one of its list's colours: "<Theme>’s own", stored as 'theme'.
 const ownOf=t=>isImported(t)?{id:'theme',name:`${t.name}’s own`,dark:t.dark,light:t.light,theme:t}:null;
 // The colour picked before a theme's own went on, which comes back with Torque or DEV.
-function lastColour(kind){const fallback=kind==='app'?'torque':'same',id=prefs.get(`torque-${kind}-colour-last`,fallback);return kind==='station'&&id==='same'||Themes.find(colourList(kind),id)?id:fallback;}
+function lastColour(kind){const fallback=kind==='app'?'mono':'same',id=prefs.get(`torque-${kind}-colour-last`,fallback);return kind==='station'&&id==='same'||Themes.find(colourList(kind),id)?id:fallback;}
 // What is picked in a list (torque-app-theme, torque-station-colour…): a stored id that is still in it, or the default.
-function pickOf(kind,what){const fallback=kind==='app'?'torque':'same',id=prefs.get(`torque-${kind}-${what}`,fallback);if(kind==='station'&&id==='same')return id;
+function pickOf(kind,what){const fallback=kind==='station'?'same':what==='colour'?'mono':'torque',id=prefs.get(`torque-${kind}-${what}`,fallback);if(kind==='station'&&id==='same')return id;
   if(what==='colour'&&id==='theme')return ownOf(themeOf(kind))?id:lastColour(kind);
   return Themes.find(what==='theme'?themeList(kind):colourList(kind),id)?id:fallback;}
 const appTheme=()=>Themes.find(themeList('app'),pickOf('app','theme'))||Themes.THEMES[0];
@@ -598,7 +598,7 @@ const busyRun=()=>{if(!window.deckRun?.())return false;toast('Cancel the calibra
 function removeTheme(t){if(busyRun()||!confirm(`Remove ${t.name}? To use it again, import its folder again.`))return;void task(async()=>{await api.themes('remove',t.id);imported=imported.filter(x=>x.id!==t.id);
   for(const kind of KINDS)if(prefs.get(`torque-${kind}-theme`,'')===t.id)prefs.set(`torque-${kind}-theme`,kind==='app'?'torque':'same');clearStatus(t.for);applyLooks();focusIn(`themes-${t.for}`);toast(`Removed ${t.name}.`);});}
 function removeColour(c){if(busyRun()||!confirm(`Remove ${c.name}? Torque keeps no copy of it. Use Export first if you want one.`))return;if(editing?.id===c.id)closeEditor(false,false);colours=loadColours().filter(x=>x.id!==c.id);saveColours();
-  if(prefs.get(`torque-${c.for}-colour`,'')===c.id)prefs.set(`torque-${c.for}-colour`,c.for==='app'?'torque':'same');clearStatus(c.for);applyLooks();focusIn(`colours-${c.for}`);toast(`Removed ${c.name}.`);}
+  if(prefs.get(`torque-${c.for}-colour`,'')===c.id)prefs.set(`torque-${c.for}-colour`,c.for==='app'?'mono':'same');clearStatus(c.for);applyLooks();focusIn(`colours-${c.for}`);toast(`Removed ${c.name}.`);}
 function exportColour(c){const status=$(`#colour-${c.for}-status`);status.textContent='';void task(async()=>{const where=await api.themes('export-colour',{name:c.name,text:Themes.colourText(c)});if(where)status.textContent=`Exported ${c.name} to ${where}.`;});}
 function removeFont(f){if(busyRun()||!confirm(`Remove ${f.name}? To use it again, add its file again.`))return;void task(async()=>{await api.fonts('remove',f.id);fonts=fonts.filter(x=>x.id!==f.id);if(prefs.get('torque-font','')===f.id)prefs.set('torque-font','inter');$('#font-status').textContent='';applyLooks();focusIn('fonts');toast(`Removed ${f.name}.`);});}
 // Making a colour: + (or Edit) opens the editor under that list. What it shows goes on that list's screens while it is open;

@@ -32,6 +32,7 @@ async function clearData(){
   await Promise.all(['torque-folders','torque-appearance','torque-files','torque-robot-backups'].map(dropDatabase));
   // GitHub Pages shares an origin with other applications. Keep their data,
   // along with Torque's offline application files (which contain no user data).
+  if(typeof document!=='undefined')document.cookie='torquePreferences=; Max-Age=0; Path=/torque/; SameSite=Strict';
   for(const store of [localStorage,sessionStorage]){
     for(const key of Object.keys(store)){
       if(/^torque[-.:]|^deck-(simulation-|timed-drive-|ds-settings$|theme$|reduce-motion$|keep-awake$|virtual-keyboard$)/.test(key))

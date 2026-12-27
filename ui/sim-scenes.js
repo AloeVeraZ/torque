@@ -16,7 +16,6 @@ window.DeckSimScenes=(()=>{
   function set(id){chosen=id;try{localStorage.setItem(KEY,id);}catch{}window.dispatchEvent(new Event(KEY));}
 
   function build(id,THREE,L){
-    if(id==='plain')return null;
     const group=new THREE.Group(),sectors=Array.from({length:8},()=>new THREE.Group()),lists=new Map(),movers=[],m4=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler();group.add(...sectors);
     let seed=7;const rnd=(a=0,b=1)=>{seed=(seed*16807)%2147483647;return a+(b-a)*seed/2147483647;},pick=list=>list[Math.floor(rnd(0,list.length))];
     const sectorOf=(x,y)=>(Math.round(Math.atan2(y-C,x-C)/TAU*8)+8)%8;
@@ -72,6 +71,68 @@ window.DeckSimScenes=(()=>{
     }
 
     const scenes={
+      // Championship riser. The game surface stays at zero. The venue
+      // floor, drive teams and field staff sit two feet below the deck.
+      plain(){
+        const floor=-24.65,steel='#778798',skirt='#132032',lit={glow:true,sector:'fixed'},fixed={sector:'fixed'};
+        world('#11172a','#38465c');
+        box(1800,1800,1,'#333e50',C,C,floor-1,fixed);
+        box(152,152,23,skirt,C,C,floor,fixed);
+        box(153,153,1,steel,C,C,-1.65,fixed);
+        for(const side of [-1,1]){
+          const colour=side<0?'#f04049':'#287fff',x=C+side*76,y=C+side*76;
+          // Skirt pleats and split red/blue light strips along the audience rail.
+          for(let i=-74;i<=74;i+=3){
+            box(1,1,21,'#1c2c41',C+i,y,floor+1,fixed);
+            box(1,1,21,'#1c2c41',x,C+i,floor+1,fixed);
+          }
+          for(const end of [-1,1]){
+            box(73,1,1.2,colour,C+side*38,C+end*77,-4,lit);
+            box(72,1,.5,steel,C+side*38,C+end*77,floor+1,fixed);
+          }
+          box(1,150,1.2,colour,x+side,C,-4,lit);
+          // A separate carpet and two consoles per alliance, facing the mat.
+          const desk=C+side*99;
+          box(54,97,.04,side<0?'#4c202c':'#152e59',C+side*102,C,floor,fixed);
+          for(const lane of [-1,1]){
+            const cy=C+lane*23;
+            for(const offset of [-14,14]) {
+              box(9,2,1,skirt,desk,cy+offset,floor,fixed);
+              box(1.5,1.5,33,steel,desk,cy+offset,floor,fixed);
+            }
+            box(12,34,1.4,skirt,desk,cy,8.3,fixed);
+            box(1,34,5,colour,desk-side*5.6,cy,4.6,lit);
+            box(5,9,1,'#101522',desk,cy,9.7,fixed);
+            box(4,8,.15,'#93c8da',desk,cy,10.7,lit);
+            for(const d of [-9,9]){
+              box(3,5,1,'#121925',desk+side*2,cy+d,9.7,fixed);
+              for(const stick of [-1,1])rod(.55,.55,.5,steel,desk+side*2,cy+d+stick,10.7,fixed);
+            }
+          }
+          // Raked seating divided by stair aisles, with an overhead lighting truss.
+          for(let row=0;row<8;row++){
+            const py=C+side*(154+row*17),z=floor+row*9;
+            box(560,17,9*(row+1),'#263043',C,py,floor);
+            for(let i=-16;i<=16;i++){
+              if(i%9===0)continue;
+              const px=C+i*16,c=i<0?'#773441':'#254984';
+              box(14,12,2,c,px,py,z+10);
+              box(14,2,13,c,px,py+side*6,z+10);
+            }
+          }
+          for(const dx of [-150,150]){
+            const tx=C+dx,ty=C+side*132;
+            for(const j of [-3,3])rod(1,1,147,steel,tx+j,ty,floor);
+            for(let j=0;j<14;j++)box(1,1,12,steel,tx-3,ty,floor+j*10,{ry:.54});
+          }
+          for(const z of [114,122])box(308,2,2,steel,C,C+side*132,z);
+          for(let i=-6;i<=6;i++){
+            const tx=C+i*23;
+            box(14,6,5,skirt,tx,C+side*132,109);
+            box(13,5,.5,'#e2f6ff',tx,C+side*132,108.5,{glow:true});
+          }
+        }
+      },
       christmas(){
         world('#16264d','#6f87b4','#a9bfda');
         // The big tree, with lights that take turns.
@@ -436,6 +497,12 @@ window.DeckSimScenes=(()=>{
     // props, without changing the scale of the robot, field or physics.
     function fit(bounds){
       const {x0,y0,x1,y1}=bounds||{x0:0,y0:0,x1:144,y1:144};
+      if(id==='plain'){
+        const sx=(x1-x0)/144,sy=(y1-y0)/144;
+        group.scale.set(sx,sy,1);
+        group.position.set(x0,y0,0);
+        return;
+      }
       const scale=Math.max(1,(x1-x0)/(2*C),(y1-y0)/(2*C));
       group.scale.setScalar(scale);
       group.position.set((x0+x1)/2-C*scale,(y0+y1)/2-C*scale,0);
@@ -445,7 +512,7 @@ window.DeckSimScenes=(()=>{
       const d=camera.position,k=group.scale.x,x=(d.x-group.position.x)/k-C,y=(d.y-group.position.y)/k-C;
       const flat=Math.hypot(x,y),far=Math.hypot(flat,d.z/k)||1;
       sectors.forEach((g,i)=>{const a=i/8*TAU;g.visible=!(flat>110&&(x*Math.cos(a)+y*Math.sin(a))/far>.35);});}
-    return {group,tick,look,fit};
+    return {group,tick,look,fit,animated:movers.length>0};
   }
 
   // Settings → Appearance → Simulation theme.

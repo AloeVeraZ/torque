@@ -1,3 +1,4 @@
+import {preferences} from './preferences.js';
 import './files.js';
 import {accessHelp,folderHint,plainError} from './file-access.js';
 window.TorqueAccessHelp=accessHelp;
@@ -19,7 +20,7 @@ const supported=typeof window.showDirectoryPicker==='function';
 const title=$('#web-title'),note=$('#web-note');
 // closed: the words of the save error the student closed. The same error stays closed until a save works or the storage label is pressed.
 let current=null, lastState, db, projectFailure=null, initialProject=null, closed='';
-async function remembered(value){
+async function remembered(value,key='active'){
   db??=new Promise((resolve,reject)=>{
     const request=indexedDB.open('torque-folders',1);
     request.onupgradeneeded=()=>request.result.createObjectStore('choices');
@@ -30,7 +31,7 @@ async function remembered(value){
   const database=await db;
   return new Promise((resolve,reject)=>{
     const tx=database.transaction('choices',value?'readwrite':'readonly'),store=tx.objectStore('choices');
-    const r=value?store.put(value,'active'):store.get('active');
+    const r=value?store.put(value,key):store.get(key);
     tx.oncomplete=()=>resolve(r.result);
     tx.onabort=()=>reject(tx.error);
   });
@@ -312,7 +313,9 @@ function setupFolderPrompt(){
     $('#export-tab').after(tab);
   }
 }
+let mountPreferences;
 function mount(){
+  mountPreferences?.();
   setupRestart();
   const canChange=supported||!!current;
   const heading=canChange?'Robot folder':'Robot storage';
@@ -501,4 +504,8 @@ async function start(){
   navigator.storage?.persist?.().catch(()=>{});
 }
 window.TorqueStorageUI={mount,display,projectError,sameRobots};
-window.TorqueStart=start;
+window.TorqueStart=async()=>{
+  await start();
+  try{mountPreferences=await preferences(value=>remembered(value,'preferences'));}
+  catch{/* Preference storage must never prevent a project from opening. */}
+};

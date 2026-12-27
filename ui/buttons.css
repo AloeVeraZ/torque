@@ -1,11 +1,11 @@
-/* A control keeps the same neutral surface on every page. The outline reports
+/* Action families share a surface across pages. The outline reports
    readiness independently of selection. A blue edge denotes simulation. */
 @layer system {
   :root {
-    --btn-bg: light-dark(#f6f7f8, #303337);
-    --btn-hover: light-dark(#e7e9ec, #404449);
+    --btn-bg: color-mix(in srgb, var(--control) 89%, var(--text));
+    --btn-hover: var(--hover);
     --btn-line: light-dark(#a8adb3, #676e76);
-    --btn-ink: light-dark(#202428, #f2f4f6);
+    --btn-ink: var(--text);
     --btn-picked: light-dark(#dce0e5, #484f56);
     --btn-sim: light-dark(#1d62d6, #6aa6ff);
   }
@@ -74,11 +74,43 @@
     #simulation-view .sim-toolbar button { padding-inline:6px; }
   }
 
-  body.driver-station :is(#setup-view, #simulation-view, #calibrate-view, #export-view) :is(.flow-group, .segmented, .sim-tabs, .cal-tabs) > button:is([data-here],[aria-selected=true],[aria-pressed=true]) {
-    --face: color-mix(in srgb, var(--accent) 14%, var(--btn-bg));
-    border-color: var(--edge, var(--accent));
-    box-shadow: inset 0 -2px var(--accent);
+  /* Project files and tools share a cool tint. Navigation follows the app
+     colour. Keep the outer status edge independent of the current step. */
+  body.driver-station :is(.sim-setup-actions > button, #setup-tools-toggle, #sim-setup,
+    #drive-maintenance summary, #drive-maintenance button, #web-storage-label) {
+    --tool: color-mix(in oklab, var(--btn-sim) 68%, var(--accent));
+    --edge: color-mix(in srgb, var(--tool) 72%, var(--line));
+    --face: color-mix(in srgb, var(--tool) 20%, var(--surface));
+    --btn-ink: color-mix(in srgb, var(--tool) 50%, var(--text));
   }
+  body.driver-station :is(.flow-group, .sim-tabs, .cal-tabs, .segmented, .sim-view-controls) > button {
+    --face: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    --btn-line: color-mix(in srgb, var(--accent) 46%, var(--line));
+    --btn-hover: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  }
+  body.driver-station :is(#setup-view, #simulation-view, #calibrate-view, #export-view)
+    :is(.flow-group, .segmented, .sim-tabs, .cal-tabs, .sim-view-controls) > button:is([data-here],[aria-selected=true],[aria-pressed=true]) {
+    --btn-picked: var(--accent);
+    --face: var(--accent);
+    --btn-hover: var(--accent-hover);
+    --btn-ink: var(--on-accent);
+    border-color: var(--edge, var(--accent));
+    box-shadow: inset 0 -3px var(--accent-active);
+  }
+  body.driver-station :is(#setup-view, #simulation-view, #calibrate-view, #export-view, #connect-view, dialog, #web-welcome, #settings-view)
+    .primary:not(.danger, [aria-busy=true], [aria-pressed=true], [aria-label^="Run in simulation"], #cal-gate-sim) {
+    --face: var(--accent);
+    --btn-hover: var(--accent-hover);
+    --btn-ink: var(--on-accent);
+    --edge: var(--accent);
+    font-weight: 650;
+  }
+  body.driver-station #connect-view :is(.connect-grid .secondary, .recent-robot) {
+    --face: var(--accent-soft);
+    --edge: color-mix(in srgb, var(--accent) 60%, var(--line));
+  }
+  body.driver-station :is(.flow-group, .sim-tabs) > button:is([data-here],[aria-selected=true]) .flow-num { color: inherit; }
+  body.driver-station .setup-flow #setup-steps > button[data-here][data-state=done]::after { border-color: currentColor; }
   body.driver-station .recent-robot { padding-inline: 12px; }
   .recent-robot + .recent-robot { margin-top: 4px; }
   .sim-path-head { gap: 4px; }
