@@ -6,7 +6,7 @@ import {mouth} from './hive.js';
 
 const AIM=59;                     // height of a raised cell's middle straight above the spot shooters aim at (15.5 in along a 30 degree arm)
 const GAP=1/13;                   // seconds between launches, the most docs/SIMULATION.md gives a shooter
-const isNectar=c=>c==='red'||c==='blue',fits=(want,c)=>want==='both'||(want==='nectar')===isNectar(c);
+const isNectar=c=>c==='red'||c==='blue',fits=(want,c)=>want==='both'||want===(isNectar(c)?'nectar':'pollen');
 
 // The climb (radians) of that throw: d away, h up, r the piece. Steeper than the least-speed one only as far as the mouth asks.
 function climb(d,h,r,edges){
@@ -19,7 +19,7 @@ function solution(world,target){
   const r=world.robots[0],{spec}=r;if(!target||!r.hopper.length)return;
   // The oldest piece that one of the shooters takes.
   const next=(spec.deckShooterPieces||[]).map((want,i)=>({i,at:r.hopper.findIndex(c=>fits(want,c))})).filter(s=>s.at>=0).sort((a,b)=>a.at-b.at)[0];if(!next)return;
-  const color=r.hopper[next.at],ball=world.balls.filter(b=>b.state.kind==='held'&&b.color===color).sort((a,b)=>a.state.slot-b.state.slot)[0];if(!ball)return;
+  const ball=world.balls.find(b=>b.state.kind==='held'&&b.state.slot===next.at);if(!ball)return;
   const c=Math.cos(r.heading),s=Math.sin(r.heading),[ox,oy]=spec.deckLaunch[next.i],dx=ox*c-oy*s,dy=ox*s+oy*c,x=r.pos.x+dx,y=r.pos.y+dy,z=spec.heightIn+ball.r+.1;
   const off=target.y-y,d=Math.max(1,Math.hypot(target.x-x,off)),h=AIM-z;
   // Seen from the side, along the throw: how far off and how high above the launch each edge is.
@@ -42,6 +42,9 @@ export function shoot(world,{fire,target,lead}){
   const shot=solution(world,target);if(!shot)return;
   const {next,ball,x,y,z,along,up,vx,vy}=shot;
   r.hopper.splice(next.at,1);r.lastFireAt=world.time;
+  // The next intake appends at hopper.length. Close the gap before a new piece
+  // can claim a slot still occupied by an older one.
+  for(const b of world.balls)if(b.state.kind==='held'&&b.state.slot>next.at)b.state.slot--;
   const way=next.i?r.bbTurret2Heading:r.turretHeading,wx=Math.cos(way),wy=Math.sin(way);
   // Manual and fixed shooters compensate only along their barrel. Either way use the actual
   // barrel direction, so a turret that cannot reach the requested bearing still misses.

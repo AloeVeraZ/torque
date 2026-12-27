@@ -170,9 +170,12 @@ const noGL=process.env.DECK_TEST_NO_WEBGL==='1';
     const pinpoint=p.locator('#mech-add-chassis [data-sensor-card=fused]'),pinpointTile=p.locator('[data-garage="chassis:pinpoint"]');
     await pinpoint.click();
     assert.equal(await pinpoint.getAttribute('aria-pressed'),'true');
-    assert.equal(await pinpointTile.count(),0,'choosing a localizer waits for Done before changing the robot');
+    // As in Setup's other odometry tests, selection installs the sensor. Done opens its tile.
+    assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).sensors.localization),'fused');
+    assert.ok(await p.locator('#mech-add-chassis').isVisible(),'the picker stays open to show the placement instructions');
     await p.click('#mech-add-chassis [data-dialog-done]');
     await pinpointTile.waitFor();
+    assert.equal(await pinpointTile.count(),1);
     await calibrate();
     await heading.waitFor();assert.equal(await heading.count(),1,'the Pinpoint is back with its checks');
     await p.reload();await calibrate();

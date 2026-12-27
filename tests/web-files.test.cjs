@@ -375,8 +375,12 @@ test('an export whose second file failed is not asked about its own files the ne
   const data = n => ({key:'route',format:'onbot',name:'Auto.java',text:'auto'+n,keep:true,beside:[{name:'Check.java',text:'check'+n}]});
   failsOnce(files,'Check.java');
   await assert.rejects(simFile('export-save',data(1)),/Full/);
-  assert.equal((await simFile('export-status',{key:'route'})).name,'Auto.java');
+  const pending = await simFile('export-status',{key:'route'});
+  assert.equal(pending.name,'Auto.java');
+  assert.equal(pending.incomplete,true);
+  assert.equal(await simFile('export-update',data(2)),null);
   assert.ok(await simFile('export-save',data(2)));
+  assert.equal((await simFile('export-status',{key:'route'})).incomplete,undefined);
   failsOnce(files,'Check.java');
   await assert.rejects(simFile('export-save',data(3)),/Full/);
   assert.ok(await simFile('export-save',data(4)));
@@ -415,4 +419,34 @@ test('a companion file or kept actions file left empty by a failed write is writ
   await assert.rejects(simFile('teamcode-save',team),/Full/);
   await simFile('teamcode-save',team);
   assert.deepEqual([asked,await read('robot_actions.py'),await read('RobotActions.java')],[[],'actions','stubs']);
+});
+test('manual folder exports stop when an editor saves after checking the folder', async () => {
+  for (const [action, data] of [
+    ['teamcode-save',{files:{'team/Run.java':'next'}}],
+    ['export-save',{format:'onbot',key:'auto',name:'Run.java',text:'next',beside:[{name:'Check.java',text:'check'}]}]
+  ]) {
+    for (const start of ['', 'mine']) {
+      const {simFile,window,files} = browser(), target = fileHandle('Run.java',start), open = target.createWritable;
+      window.confirm = () => true;
+      files.set(target.name,target);
+      target.createWritable = async () => {
+        const editor = await open();
+        await editor.write('edit');
+        await editor.close();
+        return open();
+      };
+      await assert.rejects(simFile(action,data),/Run.java changed/);
+      assert.equal(await (await target.getFile()).text(),'edit');
+      assert.equal(files.has('Check.java'),false);
+    }
+  }
+});
+test('a TeamCode export into a second folder asks even when its contents match the first folder', async () => {
+  const a = browser(), b = browser();
+  await a.simFile('teamcode-save',{files:{'team/Run.java':'one'}});
+  b.files.set('Run.java',fileHandle('Run.java','one'));
+  a.window.showDirectoryPicker = b.window.showDirectoryPicker;
+  a.window.confirm = () => false;
+  assert.equal(await a.simFile('teamcode-save',{files:{'team/Run.java':'two'}}),null);
+  assert.equal(await (await b.files.get('Run.java').getFile()).text(),'one');
 });

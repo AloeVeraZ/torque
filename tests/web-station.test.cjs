@@ -16,7 +16,7 @@ function carrier(kind='wifi',{fail=null}={}){const c={kind,host:kind==='usb'?'us
 function world(){
   const log=[],events={},docEvents={};
   const frameWindow={focus(){},location:{reload(){log.push('reload');}},deckShutdown(){log.push('shutdown');}};
-  const doc={hidden:false,fullscreenElement:null,baseURI:'https://example.test/torque/',exitFullscreen:async()=>{log.push('exit fullscreen');doc.fullscreenElement=null;},
+  const doc={hidden:false,querySelector:()=>null,fullscreenElement:null,baseURI:'https://example.test/torque/',exitFullscreen:async()=>{log.push('exit fullscreen');doc.fullscreenElement=null;},
     addEventListener:(t,fn)=>{docEvents[t]=fn;},
     createElement(){const f={attrs:{},hidden:false,contentWindow:frameWindow,setAttribute(k,v){f.attrs[k]=v;},addEventListener(t,fn){f['on'+t]=fn;},
       focus(){log.push('focus');},remove(){log.push('removed');f.gone=true;}};return f;}};
@@ -41,6 +41,19 @@ test('Opening over Wi-Fi joins the link, mounts the frame and goes from loading 
   f.onload();assert.equal(s.state().loading,false);assert.equal(f.hidden,false);assert.ok(w.log.includes('focus'));
   assert.deepEqual(s.state(),{url:'http://10.0.0.5/',title:'1234-RC',kind:'ftc',loading:false,error:'',robot:{name:'1234-RC',url:'http://10.0.0.5/',kind:'ftc'}});
   assert.deepEqual(s.current(),{id:'wifi:10.0.0.5',host:'10.0.0.5',serial:undefined,name:'1234-RC'});
+});
+
+test('a station that finishes opening under a menu leaves focus in the menu',async()=>{
+  const w=world(),{station}=await load(),s=station(w.env);
+  await s.open(carrier('usb'),{name:'Hub',url:'http://usb.control-hub/',kind:'ftc'});
+  let menu=true;
+  w.doc.querySelector=selector=>menu&&selector.includes('#menu:not([hidden])')?{}:null;
+  w.mounted[0].onload();
+  w.docEvents.visibilitychange();
+  s.pageChanged('drive');
+  assert.ok(!w.log.includes('focus'));
+  menu=false;s.focus();
+  assert.ok(w.log.includes('focus'));
 });
 
 test('A Wi-Fi robot that does not answer shows the error, with no frame',async()=>{

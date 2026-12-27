@@ -432,9 +432,20 @@ window.DeckSimScenes=(()=>{
     // Layer 1, like everything outside the walls: Run & review 2D leaves it out.
     group.traverse(o=>o.layers.set(1));
     const tick=t=>{for(const m of movers)m(t);};tick(0);
+    // Centre the set on custom mats too. A larger mat needs more room between
+    // props, without changing the scale of the robot, field or physics.
+    function fit(bounds){
+      const {x0,y0,x1,y1}=bounds||{x0:0,y0:0,x1:144,y1:144};
+      const scale=Math.max(1,(x1-x0)/(2*C),(y1-y0)/(2*C));
+      group.scale.setScalar(scale);
+      group.position.set((x0+x1)/2-C*scale,(y0+y1)/2-C*scale,0);
+    }
     // What stands between the camera and the field steps aside, so a robot is never hidden behind a tree or a wall.
-    function look(camera){const d=camera.position,x=d.x-C,y=d.y-C,flat=Math.hypot(x,y),far=Math.hypot(flat,d.z)||1;sectors.forEach((g,i)=>{const a=i/8*TAU;g.visible=!(flat>110&&(x*Math.cos(a)+y*Math.sin(a))/far>.35);});}
-    return {group,tick,look};
+    function look(camera){
+      const d=camera.position,k=group.scale.x,x=(d.x-group.position.x)/k-C,y=(d.y-group.position.y)/k-C;
+      const flat=Math.hypot(x,y),far=Math.hypot(flat,d.z/k)||1;
+      sectors.forEach((g,i)=>{const a=i/8*TAU;g.visible=!(flat>110&&(x*Math.cos(a)+y*Math.sin(a))/far>.35);});}
+    return {group,tick,look,fit};
   }
 
   // Settings → Appearance → Simulation theme.

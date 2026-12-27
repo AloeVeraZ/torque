@@ -13,6 +13,7 @@ function worker(assets={'index.html':'sha256-html','boot.js':'sha256-js','video.
   const works=call=>{if(state.broken.includes(call))throw new DOMException(call,'QuotaExceededError');};
   const store=map=>({
     keys:async()=>Array.from(map.keys(),url=>({url})),
+    delete:async url=>map.delete(url),
     put:async(url,response)=>{works('put');map.set(url,response);},
     match:async url=>{works('match');return map.get(url)?.clone();}
   });
@@ -104,7 +105,12 @@ test('a file is served from the checked download when the cache cannot be opened
     else state.broken=[call];
     assert.equal(await (await get(scope+'boot.js')).text(),'0123456789',call);
     assert.deepEqual(requests,[scope+'boot.js'],call+': downloaded once');
-    if(call==='body')continue;
+    if(call==='body'){
+      state.offline=true;
+      assert.equal(await (await get(scope+'boot.js')).text(),'0123456789','the repaired copy is available offline');
+      assert.equal(requests.length,1);
+      continue;
+    }
     // Two requests for one file can share a download. Each still gets all of it.
     const pair=await Promise.all([get(scope+'video.webm'),get(scope+'video.webm','bytes=2-5')]);
     assert.deepEqual(await Promise.all(pair.map(response=>response.text())),['0123456789','2345'],call);
@@ -113,6 +119,17 @@ test('a file is served from the checked download when the cache cannot be opened
     state.offline=true;
     await assert.rejects(get(scope+'boot.js'),/Offline/);
   }
+});
+
+test('a damaged cached file cannot count as ready offline while repair is impossible',async()=>{
+  const {fire,state,get,check,files}=worker();
+  await fire('install');
+  files.set(scope+'boot.js',new Response(new ReadableStream({pull(c){c.error(Error('Damaged'));}})));
+  state.offline=true;
+  await assert.rejects(get(scope+'boot.js'),/Offline/);
+  assert.equal(await check(),false);
+  state.offline=false;
+  assert.equal(await check(),true);
 });
 
 test('a full disk fails the installation, so an incomplete version never waits for Update',async()=>{

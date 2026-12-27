@@ -7,7 +7,6 @@
     --btn-line: light-dark(#a8adb3, #676e76);
     --btn-ink: light-dark(#202428, #f2f4f6);
     --btn-picked: light-dark(#dce0e5, #484f56);
-    --btn-shadow: 0 1px 2px light-dark(#0002, #0005);
     --btn-sim: light-dark(#1d62d6, #6aa6ff);
   }
 
@@ -23,7 +22,7 @@
     border-radius: var(--r-ctl);
     background: var(--face, var(--btn-bg));
     color: var(--btn-ink);
-    box-shadow: var(--btn-shadow);
+    box-shadow: none;
     font-weight: 600;
     text-decoration: none;
     &:is([aria-pressed=true],[aria-selected=true],[aria-checked=true],[data-here],[aria-expanded=true]) {
@@ -55,8 +54,9 @@
     content: "!"; color: var(--warn); font-weight: 700;
   }
   #setup-steps button[data-state=incomplete]::after { content: "×"; color: var(--bad); }
+  body.driver-station :is(.servo-test-presets > .axon-card, #sim-active-path > button) > span { color: inherit; }
   body.driver-station .flow-group > button .flow-num { color: inherit; }
-  body.driver-station .primary { box-shadow: var(--btn-shadow); font-weight: 600; }
+  body.driver-station .primary { box-shadow: none; font-weight: 600; }
   body.driver-station .primary:is(:disabled,:active) { box-shadow: none; }
   #simulation-view .sim-tabs > button .flow-num { color:inherit; }
   #simulation-view .sim-tabs { display:flex; flex-wrap:wrap; gap:6px; padding:2px 0 4px; border:0; }
@@ -75,7 +75,7 @@
   }
 
   /* Sizes: one height for buttons in a row; a smaller one for what belongs to a line of text. */
-  body:not(.sim-workspace) .text-button { min-height: var(--h-md); padding: 0 12px; text-align: center; }
+  body:not(.sim-workspace) .text-button { min-height: var(--h-lg); padding: 0 12px; text-align: center; }
   body:not(.sim-workspace) :is(p, .hint, li) > .text-button { min-height: 28px; padding: 0 8px; vertical-align: middle; }
   body:not(.sim-workspace) details > summary { width: fit-content; max-width: 100%; padding: 0 14px 0 10px; }
   body:not(.sim-workspace) details[open] > summary { margin-bottom: var(--space-3); }
@@ -87,6 +87,14 @@
   body:not(.sim-workspace) .flow-steps { border-bottom: 0; overflow: visible; }
   body:not(.sim-workspace) .flow-group { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   body:not(.sim-workspace) .flow-group > button { flex: none; width: auto; margin: 0; padding: 0 16px; justify-content: center; }
+  /* Balance the two navigation groups separately. A flex wrap can leave
+     Configure by itself and pull the tools away from their right edge. */
+  body:not(.sim-workspace) .setup-flow .flow-group { display:block; text-wrap:balance; }
+  body:not(.sim-workspace) .setup-flow .flow-group > button { margin-block-end:4px; }
+  body:not(.sim-workspace) .setup-flow .flow-group > button:not(:last-child) { margin-inline-end:6px; }
+  @media (max-width:700px) {
+    body.driver-station .setup-flow :is(#setup-steps,#setup-tools) > button { padding-inline:6px; gap:4px; }
+  }
   body:not(.sim-workspace) .flow-steps + * { margin-top: var(--space-4); }
   body:not(.sim-workspace) #export-view .export-subtabs { padding: 0; background: none; gap: var(--space-2); }
   body:not(.sim-workspace) .hardware-run-layout { padding-inline: 0; gap: var(--space-5); }

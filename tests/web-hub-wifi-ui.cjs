@@ -230,8 +230,21 @@ function hub(){
     h.moves.push([{state:'on',step:'on',name:NAME,address:'10.0.0.10',hotspot:false,problem:'save'}]);await join();
     await says(`The robot is still on ${NAME}.`);assert.ok(!(await page.textContent('#hub-wifi-said')).includes('own Wi-Fi'));await shot('still-on');
     // The cable out and back from another tab: whether this computer reaches the robot is asked again, and why the join failed stays.
-    await page.evaluate(()=>{window.cable(false);document.querySelector('#hub-wifi-reach').textContent='';document.dispatchEvent(new Event('visibilitychange'));});await until('reach','Checking that');
-    await page.waitForFunction(()=>!document.querySelector('#hub-wifi-reach').textContent.startsWith('Checking'));await page.waitForTimeout(500);await says(`The robot is still on ${NAME}.`);await page.evaluate(()=>localStorage.setItem('test-hub','in'));
+    // The fake robot may answer before the browser paints the checking text.
+    // Observe it from the first change, then wait for the successful result.
+    await page.evaluate(()=>{
+      window.cable(false);
+      const line=document.querySelector('#hub-wifi-reach');line.textContent='';
+      window.checkingSeen=false;
+      const watch=new MutationObserver(()=>{
+        if(line.getClientRects().length&&line.textContent.startsWith('Checking that')){window.checkingSeen=true;watch.disconnect();}
+      });
+      watch.observe(line,{childList:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await until('reach','This computer reaches the robot over Wi-Fi.');
+    assert.ok(await page.evaluate(()=>window.checkingSeen),'rechecked after the cable came out');
+    await says(`The robot is still on ${NAME}.`);await page.evaluate(()=>localStorage.setItem('test-hub','in'));
 
     // A reload comes back to this section, with what to do before an event, and what another Wi-Fi would replace.
     h.set({kept:null});await page.reload();await page.click('#web-continue-work');await page.locator('[data-settings-section=robot-wifi][aria-pressed=true]').waitFor();

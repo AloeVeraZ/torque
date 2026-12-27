@@ -22,6 +22,10 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms)),HUB='http://127.0.0.1:8080',TELE
       if(window===window.top){window.__y=0;navigator.getGamepads=()=>[{id:'Test pad',index:0,connected:true,mapping:'standard',timestamp:performance.now(),axes:[0,window.__y,0,0],buttons:Array.from({length:17},()=>({pressed:false,touched:false,value:0}))}];}});
     const page=await ctx.newPage(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
     await page.goto(url);await page.click('#web-browser-store');await page.waitForFunction(()=>window.deck?.robotLink);
+    // With the default keyboard Space is gamepad A. Select the fixture's gamepad for the Space-to-stop cases.
+    assert.equal(await page.evaluate(async()=>(await deck.controllerInfo()).keyboardSlot),1);
+    await page.click('#controller-1');await page.click('#input-source [data-source=controller]');await page.click('#controller-done');
+    await page.waitForFunction(async()=>(await deck.controllerInfo()).slots[0]?.id==='Test pad');
     // As Export's Send to robot leaves it: the autonomous it just sent.
     await page.evaluate(()=>window.deck.robotLink('select',{host:'127.0.0.1',opMode:'Red Auto'}));
     await page.click('#other-connection');await page.fill('#robot-url','127.0.0.1');await page.click('#robot-kind-ftc').catch(()=>{});await page.click('#open-robot');

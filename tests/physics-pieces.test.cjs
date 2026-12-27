@@ -72,3 +72,23 @@ test('the automatic turret leads while strafing at half power, but an explicit a
     assert.equal(e.mechanismState().landed,4);
   }finally{D.dispose(e.world);}
 });
+
+test('shooting and refilling part of a hopper preserves the pickup order',options,()=>{
+  const w=world({x:72,y:20},{deckIntakeBoxes:box()}),r=w.robots[0],fire={fire:true,target:{x:30,y:-12}};
+  try{
+    const load=()=>{const b=put(w,'yellow',72+8.5+5+1.4,20);run(w,6,{intake:true});assert.equal(b.state.kind,'held');return b;};
+    const first=load(),second=load(),third=load();
+    D.step(w,fire);assert.equal(first.state.kind,'flight');
+    const fourth=load();
+    assert.deepEqual([second,third,fourth].map(b=>b.state.slot),[0,1,2]);
+    D.step(w,fire);assert.equal(second.state.kind,'flight');assert.equal(third.state.kind,'held');
+  }finally{D.dispose(w);}
+});
+test('a turret with its flywheel removed cannot launch in place of the working shooter',options,async()=>{
+  const {SimEngine}=require('../src/sim-engine.cjs'),e=new SimEngine({now:()=>0,emit(){}});
+  try{
+    await e.load({field:'biobuzz',start:{x:30,y:20,heading:0},mechanisms:{enabled:true,preload:{pollen:1},
+      shooters:[{type:'turret',flywheel:false,mount:'front'},{type:'turret',mount:'back'}]}});
+    assert.equal(D.leadShot(e.world,{x:0,y:0}).i,1);
+  }finally{e.dispose();}
+});

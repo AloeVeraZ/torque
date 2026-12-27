@@ -87,6 +87,8 @@ const root=path.join(__dirname,'..'),out=path.join(root,'test-results','controll
   const other=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args,env:{...env,DECK_DEVICE_MODEL:model,DECK_DATA_DIR:fs.mkdtempSync(path.join(os.tmpdir(),'deck-controller-host-'))}});
   try{
    const page=await other.firstWindow();await page.waitForFunction(()=>typeof state==='object'&&!!window.__deckGamepadTest);
+   // A new profile starts on the keyboard. Select the gamepad before checking its hardware label.
+   await page.evaluate(()=>deck.controllerSource('controller',1));
    // Even a controller reporting Steam Deck cannot turn a Windows/Mac host into one.
    await page.evaluate(()=>window.__deckGamepadTest.set([{id:'Steam Deck Controller',index:0,mapping:'standard',connected:true,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))}]));
    await page.waitForFunction(()=>document.querySelector('#controller-1 small').textContent==='Steam Deck controls');

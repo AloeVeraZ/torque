@@ -32,7 +32,10 @@ async function run(name,args){
   const fd=fs.openSync(path.join(out,log),'w');
   let status='failed';
   try{
-    const child=spawn(process.execPath,args,{cwd:root,env:local,stdio:['ignore',fd,fd],timeout:300000});
+    // Hub Wi-Fi exercises the full minute waiting for readiness, a 40-second
+    // recovery and multiple restarts. The scenario takes over five minutes.
+    const timeout=name==='web-hub-wifi-ui.cjs'?480000:300000;
+    const child=spawn(process.execPath,args,{cwd:root,env:local,stdio:['ignore',fd,fd],timeout});
     const [code,signal]=await require('node:events').once(child,'close');
     if(code===0)status='passed';
     else fs.writeSync(fd,'\nExited with '+(signal||code)+'\n');

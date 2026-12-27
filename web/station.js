@@ -31,7 +31,12 @@ export function station(env){
   }
   function set(next){st={...st,...next};tell();env.render();}
   const note=text=>emit('linkNote',text);
-  function focus(){if(frame&&shown()&&!doc.hidden)try{frame.focus();frame.contentWindow?.focus();}catch{}}
+  // Returning to Drive can finish opening the station after a student has
+  // opened the menu. Focusing the frame would dismiss it and take its keys.
+  function focus(){
+    if(!frame||!shown()||doc.hidden||doc.querySelector('#menu:not([hidden]),#wifi-popover:not([hidden]),dialog[open]'))return;
+    try{frame.focus();frame.contentWindow?.focus();}catch{}
+  }
   // Stops a running op mode the way the desktop's deckShutdown does: INIT of the stop op mode, three times, and gamepads at rest.
   function shutdown(f=frame){try{f?.contentWindow?.deckShutdown?.();}catch{}}
 

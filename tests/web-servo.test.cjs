@@ -93,6 +93,21 @@ servoTest('a Stop while the test starts cancels it before the op mode runs, and 
   await assert.rejects(go,e=>e.message==='The servo port is off.');
   assert.equal(t.tests.length,0);assert.ok(!m.active());assert.ok(m.pending(),'released: it goes off after the grace period');assert.equal(t.holds(),0);
 });
+servoTest('STOP cancels queued pulses and keep-alives while the hub has not confirmed STOP',async()=>{
+  await bundle();mock.timers.enable({apis:['setInterval','setTimeout']});
+  try{
+    const t=await setup({slowPlans:true}),{m}=t;
+    const go=m.run('servo-test-start',START);await flush();t.plans[0].done();await go;
+    const test=t.tests[0];test.stop=()=>{};
+    assert.ok(await m.run('servo-test-set',{us:1400}));
+    await m.run('servo-test-stop');
+    assert.equal(await m.run('servo-test-set',{us:1300}),false);
+    t.plans[1].done();await flush();mock.timers.tick(4000);await flush();
+    assert.equal(t.plans.length,2,'neither the queued pulse nor a heartbeat has reached the hub');
+    assert.ok(m.active(),'the hub stays held until the test ends');
+    test.end.ok('stopped');await flush();assert.ok(!m.active());
+  }finally{mock.timers.reset();}
+});
 servoTest('the keep-alive raises seq every second, writes never overlap and only the newest pulse goes',async()=>{
   await bundle();mock.timers.enable({apis:['setInterval','setTimeout']});
   try{

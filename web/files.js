@@ -366,7 +366,8 @@
     }
     const folder = await chooseFolder();
     if (!folder) return null;
-    const kept = [], retired = [], preserve = new Set(keep), before = await get('teamcode').catch(() => null) || {}, changed = [];
+    const kept = [], retired = [], preserve = new Set(keep), changed = [], checked = new Map();
+    const before = {...await get('teamcode').catch(() => null)};
     let other = '';
     // As in exportFiles: a folder picker never asks, so ask before a file the team changed is replaced.
     for (const [path, text] of entries) if (!preserve.has(path)) {
@@ -377,8 +378,13 @@
       const there = await existing(dir, name);
       if (!there) continue;
       const file = await there.getFile();
+      if (!file.size) continue;
+      const hash = await fingerprint(await file.arrayBuffer());
+      checked.set(path, {size:file.size,hash});
       if (name === 'RouteActions.java') other = window.DeckSimFtc.otherRoute(await file.text(), text);
-      if (file.size && await file.text() !== text && await fingerprint(await file.arrayBuffer()) !== before[path]) changed.push(name);
+      const last = before[path];
+      if (hash !== (await keptOutput(there,text)).hash &&
+          !(hash === last?.hash && await there.isSameEntry(last.handle))) changed.push(name);
     }
     if (changed.length && !mayReplace(changed)) return null;
     if (other && !ask(other)) return null;
@@ -407,8 +413,8 @@
         }
       } else {
         const target = await dir.getFileHandle(name,create);
-        await write(target, text);
-        before[path] = (await keptOutput(target, text)).hash;
+        await writeChecked(target, text, checked.get(path));
+        before[path] = await keptOutput(target, text);
         await put('teamcode', before).catch(() => {}); // not remembered: the next export asks
       }
     }
@@ -433,13 +439,23 @@
     if (file.size !== size || await fingerprint(await file.arrayBuffer()) !== hash)
       throw Error(handle.name + ' changed outside this route. Check your edits and export again.');
   }
+  // A teammate or another tab may save while we check the rest of the folder
+  // or wait for confirmation. New and previously empty files must still be empty.
+  function writeChecked(handle, contents, expected) {
+    return write(handle, contents, async () => {
+      if (expected) return checkOutput({handle, ...expected});
+      if ((await handle.getFile()).size) throw Error(handle.name + ' changed. Check your edits and export again.');
+    });
+  }
   async function exportFiles(action, data) {
     if (typeof data?.key !== 'string' || !/^[\w-]{1,64}$/.test(data.key)) throw Error('Invalid export target.');
     const {format, text, companion, beside, keep} = data, key = 'export:' + data.key, partial = key + ':partial';
     if (action === 'export-forget') return enqueue(async () => { await remove(partial); await remove(key); return null; });
     if (action === 'export-status') {
-      const target = await get(key) || await get(partial);
-      return target ? {name:target.name, format:target.format} : null;
+      const target = await get(key);
+      if (target) return {name:target.name, format:target.format};
+      const pending = await get(partial);
+      return pending ? {name:pending.name, format:pending.format, incomplete:true} : null;
     }
     if (!Object.hasOwn(formats,format) || typeof text !== 'string' || text.length > maxExport)
       throw Error('Invalid export.');
@@ -479,6 +495,7 @@
           await put(key, {format, suggested:name, name:handle.name, outputs:[await keptOutput(handle,text)]});
           updating = true;
         } else await remove(key);
+        await remove(partial);
       } : null);
       return result && {...result, keep:updating};
     }
@@ -487,7 +504,7 @@
       const entries = [[name,text], ...extras.map(f => [f.name,f.text])];
       if (companion) entries.push([companion.name, companion.text]);
       const result = await archive(name + '.zip', entries);
-      if (keep) await enqueue(() => remove(key));
+      if (keep) await enqueue(async () => { await remove(partial); await remove(key); });
       return {...result, keep:false, beside:besideNames, created:companion?.name};
     }
     const dir = await chooseFolder();
@@ -495,13 +512,14 @@
     return enqueue(async () => {
       // A folder picker never asks before a file in it is replaced, as a save does. Files with this text, or as this route left them, go.
       const target = await get(key), before = [...(target?.outputs || []), ...((await get(partial))?.outputs || [])], changed = [];
-      const wanted = [[name,text], ...extras.map(f => [f.name,f.text])];
+      const wanted = [[name,text], ...extras.map(f => [f.name,f.text])], checked = new Map();
       for (const [file, contents] of wanted) {
         const there = await existing(dir, file);
         if (!there) continue;
         const data = await there.getFile();
         if (!data.size) continue; // left by a write that failed: nothing to lose
         const hash = await fingerprint(await data.arrayBuffer());
+        checked.set(file, {size:data.size,hash});
         if (hash === (await keptOutput(there, contents)).hash) continue;
         const known = before.filter(o => o.handle.name === file && o.hash === hash);
         if (!(await Promise.all(known.map(o => there.isSameEntry(o.handle)))).some(Boolean)) changed.push(file);
@@ -510,7 +528,7 @@
       const outputs = [];
       for (const [i,[file, contents]] of wanted.entries()) {
         const h = await dir.getFileHandle(file, create);
-        await write(h, contents);
+        await writeChecked(h, contents, checked.get(file));
         if (!keep) continue;
         outputs.push(await keptOutput(h,contents));
         // A partial export to a different directory must never redirect automatic updates.
@@ -524,7 +542,7 @@
       let created;
       const beforehand = companion && await existing(dir, companion.name);
       if (companion && !(beforehand && (await beforehand.getFile()).size)) {
-        await write(await dir.getFileHandle(companion.name, create), companion.text);
+        await writeChecked(await dir.getFileHandle(companion.name, create), companion.text);
         created = companion.name;
       }
       if (keep) { await put(key, {format, suggested:name, name, outputs}); await remove(partial); }

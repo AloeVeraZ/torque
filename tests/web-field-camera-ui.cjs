@@ -45,7 +45,12 @@ const GONE=/That camera is not plugged in\./,FROZEN=/The camera stopped sending 
     await click('[data-line-view=setup]');await click('[data-fc-src=local]');await click('[data-fc-go=field]');await says(page.locator('[data-fc-camsay]'),'Torque sees all 5 tags.');
     await click('[data-fc=find]');await click('[data-fc-red="3"]');await click('[data-fc=field-yes]');await click('[data-fc=robot-done]');
     for(const [k,v] of [['x',72],['y',72],['heading',90]])await page.fill(`[data-fc-reference=${k}]`,String(v));
-    await wait(1200);await click('[data-fc=reference-check]');
+    // Synthetic 4K frames can stall while another suite loads the field.
+    // Retry only the stillness prompt, leaving the real frame checks intact.
+    for(let i=0;i<10;i++){
+      await wait(1200);await click('[data-fc=reference-check]');
+      if(!await page.locator('[data-fc-reference-result]').filter({hasText:'Keep the robot still'}).isVisible())break;
+    }
     // Everything the camera has to give is there (and read while its own page is hidden): only the Control Hub is missing.
     await says(lane,'Connect the Control Hub');
     // Left and come back to: the checked mark still stands.

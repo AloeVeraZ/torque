@@ -25,6 +25,8 @@ if(window.top===window){
       const code=event.code||(/^[a-z]$/i.test(event.key||'')?'Key'+event.key.toUpperCase():/^[0-9]$/.test(event.key||'')?'Digit'+event.key:({' ':'Space',Shift:'ShiftLeft','`':'Backquote'}[event.key]||event.key));
       if(event.ctrlKey||event.metaKey||event.altKey||event.isComposing||!config.keyboardKeys?.includes(code))return;
       if(event.composedPath().some(editable))return;
+      // The shell's More menu and settings cards own their navigation keys.
+      if(shell&&event.target?.closest?.('[role="menu"],[role="radiogroup"]'))return;
       event.preventDefault();event.stopImmediatePropagation();
     },true);
     const getRaw=()=>{try{return raw();}catch{return [];}};

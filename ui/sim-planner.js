@@ -293,13 +293,13 @@
   // The robot does not drive to a pin where it already is, unless along a custom curve (curves) that comes back there.
   const samePlace=(p,from,curves)=>dist(p,from)<.01&&!(curves&&p.path?.controls);
   // The first pin whose actions or pause would be lost, or run out of order, where it is: {pin, message}, or null.
-  function misplaced(project){if(!project?.start||!Array.isArray(project.pins))return null;let from=project.start,first=-1,acted=false,faced=null;
+  function misplaced(project,routeHeading=project?.start?.heading){if(!project?.start||!Array.isArray(project.pins))return null;let from=project.start,first=-1,acted=false,faced=null;
     for(const [i,raw] of project.pins.entries()){const p={...raw,...pinEffects(raw||{})},together=`Pins ${first+1} and ${i+1} are in the same place`;
       if(!samePlace(p,from,!project.nonholonomic)){first=i;acted=false;faced=null;}
       else if(first<0){if(p.wait>0||p.action||p.path.action)return {pin:i,message:`Pin ${i+1} is where the robot starts, so its pause and actions would never run. Move it a little, or put them on the next pin.`};}
       else if(p.path.action)return {pin:i,message:`${together}, so the action on the path between them would never run. Put it on pin ${i+1}, or move one of the pins a little.`};
-      else if(acted&&p.action&&(p.wait>0||p.turn!==null&&pinHeading(p,faced,project.start.heading)!==faced))return {pin:i,message:`${together}, and pin ${i+1} turns or pauses between their actions, which the robot cannot do there. Put the actions on one pin as steps, or move one of the pins a little.`};
-      if(p.turn!==null)faced=pinHeading(p,faced,project.start.heading);acted=acted||!!p.action;from=p;}
+      else if(acted&&(p.wait>0||p.turn!==null&&pinHeading(p,faced,routeHeading)!==faced))return {pin:i,message:`${together}, and pin ${i+1} would turn or pause before the earlier action ran. Move one of the pins a little to keep the order.`};
+      if(p.turn!==null)faced=pinHeading(p,faced,routeHeading);acted=acted||!!p.action;from=p;}
     return null;}
   // Inspect every endpoint even when another pin (or the start) prevents planning. Path checks
   // are optional so the UI can refresh clearance immediately while a worker plans the route.
@@ -316,7 +316,7 @@
       if(finite(turn)&&Math.abs(norm(turn-endHeading))>1e-6&&!turnClear(p,endHeading,turn,all,fp,f,Math.max(MIN_CLEARANCE,project.clearance||1)))add(i,'turn',`Pin ${i+1}: the requested turn sweeps into a wall or obstacle. Move the pin into open space or remove its turn.`);
       if(paths&&!samePlace(p,i?pins[i-1]:project.start||p,!project.nonholonomic)&&!issues.some(q=>q.pin===i)&&!(i===0&&issues.some(q=>q.code==='start'))&&!(i>0&&issues.some(q=>q.pin===i-1))){
         const from=i?pins[i-1]:project.start;
-        try{plan({...project,start:{...from,heading},pins:[p]},fp,fieldZones,f);}
+        try{planSection({...project,start:{...from,heading},pins:[p]},fp,fieldZones,f,project.start.heading);}
         catch(e){add(i,'path',e.message.replace(/pin 1\b/gi,`pin ${i+1}`));}
       }
       heading=finite(turn)?turn:endHeading;
@@ -325,8 +325,13 @@
     return issues;
   }
   function plan(project,rawFootprint,fieldZones=[],rawField){
-    const bad=misplaced(project);if(bad)throw Error(bad.message);
-    const route=annotate(effectful(project)?planEffects(project,rawFootprint,fieldZones,rawField):planBasic(project,rawFootprint,fieldZones,rawField));if(finite(project.defaultPower))route.defaultPower=Math.max(0,Math.min(1,project.defaultPower));return route;
+    return planSection(project,rawFootprint,fieldZones,rawField,project?.start?.heading);
+  }
+  // A section starts where the previous one finished. "Return to starting heading"
+  // on a path or a pin always refers to the start of the whole route.
+  function planSection(project,rawFootprint,fieldZones,rawField,routeHeading){
+    const bad=misplaced(project,routeHeading);if(bad)throw Error(bad.message);
+    const route=annotate(effectful(project)?planEffects(project,rawFootprint,fieldZones,rawField,routeHeading):planBasic(project,rawFootprint,fieldZones,rawField));if(finite(project.defaultPower))route.defaultPower=Math.max(0,Math.min(1,project.defaultPower));return route;
   }
   // Route problems physics can show rather than the planner refuse: an end point the robot does not fit at, a turn that
   // sweeps into something, no clear way round. The rest (the start overlapping something, a target to choose) still stop it.
@@ -345,7 +350,8 @@
     // A path is driven as drawn when its own end point has a problem, or it starts where the robot does not fit.
     const why=new Map(),mark=(i,q)=>{if(i<pins.length&&!why.has(i))why.set(i,q);};
     for(const q of issues)if(Number.isInteger(q.pin)){mark(q.pin,q);if(q.code==='clearance')mark(q.pin+1,{code:'after',message:`Path to pin ${q.pin+2} starts where the robot does not fit (pin ${q.pin+1}).`});}
-    const routed=(from,list)=>plan({...project,start:from,pins:list},fp,fieldZones,field),drawn=(from,pin)=>plan({...project,zones:[],clearance:MIN_CLEARANCE,start:from,pins:[pin]},fp,[],open);
+    const routed=(from,list)=>planSection({...project,start:from,pins:list},fp,fieldZones,field,project.start.heading);
+    const drawn=(from,pin)=>planSection({...project,zones:[],clearance:MIN_CLEARANCE,start:from,pins:[pin]},fp,[],open,project.start.heading);
     const endOf=(route,from)=>{const s=route.segments.at(-1),stop=route.stops?.at(-1);if(!s)return from;const p=s.points.at(-1),h=finite(stop?.turn)?stop.turn:finite(s.endHeading)?s.endHeading:finite(s.heading)?s.heading:route.heading;return {x:p.x,y:p.y,heading:finite(h)?h:from.heading};};
     const parts=[],unclear=[];let at={x:project.start.x,y:project.start.y,heading:project.start.heading};
     // One pin at a time: routed if it can be, else driven as drawn. A pin on the spot the robot is already at only stops there.
@@ -400,7 +406,7 @@
   // A path the robot rotates along is planned for a square that encloses the footprint's whole
   // rotation circle, so it clears obstacles at every heading on the way. Tank drivetrains only
   // turn at pins: they cannot rotate while driving sideways.
-  function planEffects(project,rawFootprint,fieldZones=[],rawField){
+  function planEffects(project,rawFootprint,fieldZones,rawField,routeHeading){
     const {footprint,field,start,all,pins,clearance}=prepare(project,rawFootprint,fieldZones,rawField),tank=!!project.nonholonomic,mixed=pins.some(p=>p.path.style),styleOf=p=>p.path.style||project.style;
     const plain=p=>({...p,turn:null,path:{...p.path,rotate:'keep'}}),endOf=s=>finite(s.endHeading)?s.endHeading:s.heading;
     const segments=[],samples=[];let at={x:start.x,y:start.y,heading:start.heading},chunk=[],base=0,length=0,turnDegrees=0;
@@ -425,7 +431,7 @@
         // Try the actual heading interpolation first. A full rotation envelope at the start
         // incorrectly rejects a robot that safely drives away from a wall as it turns.
         const tracking=p.path.rotate==='track',along=['tangent','reverse'].includes(p.path.rotate),flip=p.path.rotate==='reverse'?180:0;if(tracking&&!p.path.target)throw Error(`Path to pin ${i+1}: choose a target point to track.`);
-        const h0=tracking?bearing(at,p.path.target):at.heading,h1=spin?h0+360*p.path.spins:p.path.rotate==='relative'?h0+p.path.angle:h0+norm(pathEnd(p.path,h0,start.heading,p)-h0);
+        const h0=tracking?bearing(at,p.path.target):at.heading,h1=spin?h0+360*p.path.spins:p.path.rotate==='relative'?h0+p.path.angle:h0+norm(pathEnd(p.path,h0,routeHeading,p)-h0);
         if(tracking&&(!turnClear(at,at.heading,h0,all,footprint,field,clearance)||dist(at,p.path.target)<.25))throw Error(`Path to pin ${i+1}: no room to face the target at the path's start. Move the start or target.`);
         // Facing along the path: each segment's heading follows its own tangent; the robot turns in place where the
         // path starts facing another way, and at any corner between segments.
@@ -450,7 +456,7 @@
         }
         add({...r,turnDegrees:along?r.segments.reduce((n,s,j)=>n+Math.abs(s.endHeading-s.heading)+Math.abs(norm(s.heading-(j?r.segments[j-1].endHeading:at.heading))),0):Math.abs(h1-h0)},h0);
       }else{if(!chunk.length)base=i;chunk.push(p);}
-      if(finite(p.turn)){flush();if(p.turnMode==='track'&&(!p.target||dist(p,p.target)<.25))throw Error(`Pin ${i+1}: choose a target away from this pin.`);p.turn=pinHeading(p,at.heading,start.heading);p.turnMode='absolute';const delta=norm(p.turn-at.heading);
+      if(finite(p.turn)){flush();if(p.turnMode==='track'&&(!p.target||dist(p,p.target)<.25))throw Error(`Pin ${i+1}: choose a target away from this pin.`);p.turn=pinHeading(p,at.heading,routeHeading);p.turnMode='absolute';const delta=norm(p.turn-at.heading);
         if(Math.abs(delta)>1e-6){if(!turnClear(at,at.heading,p.turn,all,footprint,field,clearance))throw Error(`Pin ${i+1} has no room to turn the robot to ${Math.round(p.turn)}°. Move it away from obstacles and walls.`);turnDegrees+=Math.abs(delta);at={...at,heading:norm(p.turn)};}}
     });
     flush();

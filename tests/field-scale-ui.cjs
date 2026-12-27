@@ -85,8 +85,18 @@ const assert=require('node:assert/strict'),path=require('node:path');
         if(o.userData.nativeSize&&o.userData.keep)model=new T.Box3().setFromObject(o,true).getSize(new T.Vector3()).toArray();
         if(o.geometry?.parameters?.depth===.6)mat=new T.Box3().setFromObject(o,true).getSize(new T.Vector3()).toArray();
       });
+      const picture=measure.film;
+      // Enlarging the empty field must move the beach outside the walls.
+      DeckSimScenes.set('beach');
+      await view.setField({field:'empty',bounds:{x0:0,y0:0,x1:216,y1:288},footprint:{front:6,rear:6,half:8}});
+      const shots=[{pose:{p:[108,20,100],l:[108,450,36],fov:50},rect:[0,0,320,240]}];
+      const draw=time=>view.picture({time},state,shots).toDataURL();
+      const first=draw(0),later=draw(5),again=draw(0);
+      const scene=measure.recording.children.find(o=>o.isGroup&&o.layers.mask===2);
+      const center=scene.localToWorld(new T.Vector3(72,72,0)).toArray();
+      const north=scene.localToWorld(new T.Vector3(72,144,0)).y;
       view.dispose();
-      return {chase,picture:measure.film,original:pose.p[2],custom,model,mat};
+      return {chase,picture,original:pose.p[2],custom,model,mat,center,north,moved:first!==later,repeatable:first===again};
     });
     for(const [axis,inches] of [12,16].entries()){
       close(film.mat[axis],96,'custom mat');
@@ -94,6 +104,8 @@ const assert=require('node:assert/strict'),path=require('node:path');
       close(film.model[axis],inches,'3D mm to inches');
     }
     assert.ok(film.chase>0&&film.picture>0);assert.equal(film.original,-100);
+    assert.deepEqual(film.center,[108,144,0]);assert.ok(film.north>=288);
+    assert.ok(film.moved&&film.repeatable,'the editor animates scenery and seeking back restores the picture');
     assert.deepEqual(errors,[]);
     console.log('PASS: kit and custom CAD match the mat scale in 2D and 3D. Field cube, orbit and video stay above the mat.');
   }finally{await browser.close();server.close();}

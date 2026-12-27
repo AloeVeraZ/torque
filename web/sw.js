@@ -87,12 +87,20 @@ async function serve(url,range){
   try{
     const cache=await caches.open(name);
     file=await cache.match(url);
-    if(!file){
+    if(file){
+      try{data=await file.blob();}
+      catch{
+        // A broken body still appears in cache.keys(). Evict it so verify()
+        // cannot report Ready offline after a failed repair.
+        await cache.delete(url);
+      }
+    }
+    if(!data){
       // Fetch the complete version-pinned file, never the request's range, query or cookies.
       await download(url,cache);
       file=await cache.match(url);
+      data=await file.blob();
     }
-    data=await file.blob();
   }catch(error){
     // Storage that can't be read or is full: the checked download itself.
     file=error?.file?.clone()||await fetched(url);

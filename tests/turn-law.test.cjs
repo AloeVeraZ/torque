@@ -848,10 +848,10 @@ import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
 
 public class Station {
   static volatile long shift; static long wall() { return System.currentTimeMillis() + shift; }
-  static volatile double power; static volatile String crash = "none";
+  static volatile double power, continuous = Double.NaN; static volatile String crash = "none";
   static Object fake(String name, Class<?> type) {
     return Proxy.newProxyInstance(Station.class.getClassLoader(), new Class<?>[]{type}, (p, m, a) -> {
-      if (m.getName().equals("setPower")) power = (Double) a[0];
+      if (m.getName().equals("setPower")) { if (type == CRServo.class) continuous = (Double) a[0]; else power = (Double) a[0]; }
       if (m.getName().equals("equals")) return p == a[0];
       if (m.getName().equals("hashCode")) return name.hashCode();
       Class<?> r = m.getReturnType();
@@ -875,6 +875,7 @@ public class Station {
     TorqueDebug d = new TorqueDebug();
     d.hardwareMap = new HardwareMap() { };
     d.hardwareMap.put("arm", (DcMotorEx) fake("arm", DcMotorEx.class));
+    d.hardwareMap.put("roller", (CRServo) fake("roller", CRServo.class));
     for (String n : new String[]{"front", "back"}) d.hardwareMap.put(n, (WebcamName) fake(n, WebcamName.class));
     d.telemetry = (Telemetry) fake("telemetry", Telemetry.class);
     Thread run = new Thread(() -> { try { d.runOpMode(); } catch (InterruptedException e) { } }); run.start();
@@ -883,9 +884,14 @@ public class Station {
     Page one = new Page(d); until(() -> one.lines > 2);
     one.say("Q\\tarm\\tenc:arm\\tvel\\t0\\t0\\t0\\t0\\t0\\t0\\t0.6\\t0\\t0");
     said("loop runs", until(() -> power == 0.6));
+    said("uncommanded CR servo left alone", Double.isNaN(continuous));
+    one.say("C\\troller\\t0.4");
+    said("CR servo runs", until(() -> continuous == 0.4));
+    said("a CR servo without PWM disable stops on expiry", until(() -> continuous == 0));
+    one.say("C\\troller\\t0.3"); until(() -> continuous == 0.3);
     d.chassisPulse = new ChassisPulse(1);
     Page two = new Page(d);
-    said("a newer connection stops it", until(() -> power == 0 && d.loops.isEmpty()));
+    said("a newer connection stops it", until(() -> power == 0 && continuous == 0 && d.loops.isEmpty()));
     said("its pulse", d.chassisPulse.problem);
 
     shift = -3600_000; Thread.sleep(200); int n = two.lines;
@@ -909,11 +915,18 @@ public class Station {
     e.client = new Socket() { public OutputStream getOutputStream() { return new OutputStream() { public void write(int b) throws IOException { e.client = next; throw new IOException("closed"); } }; } };
     Thread send = new Thread(e::send); send.setDaemon(true); send.start();
     said("the next page is not hung up on", until(() -> got.size() > 0) && e.client == next && e.connected);
+    // If the queue fills while the hardware loop is paused, even the stop can be the command that would be lost.
+    TorqueDebug full = new TorqueDebug();
+    full.connected = true;
+    full.client = new Socket() { public InputStream getInputStream() { return new ByteArrayInputStream("X\\n".getBytes()); } };
+    for (int i = 0; i < 256; i++) full.commands.add("M\\tarm\\t0.5");
+    full.read(full.client);
+    said("a full queue drops stale motion", !full.connected && full.client == null && full.commands.isEmpty());
     System.exit(0);
   }
 }`);
     try{execFileSync(bin('javac'),['-nowarn','-proc:none','-sourcepath',[dir,stubs].join(path.delimiter),'-d',path.join(dir,'out'),path.join(dir,'Station.java')],{stdio:'pipe'});}catch(e){assert.fail('the Java does not compile: '+String(e.stderr||e.message).slice(0,1500));}
     const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Station',dir],{encoding:'utf8',stdio:'pipe',timeout:120000}).trim().split(/\r?\n/);
-    assert.deepEqual(out,['listening=true','loop runs=true','a newer connection stops it=true','its pulse=Torque Debug disconnected.','readings after the clock went back=true','motor runs=true','a quiet link stops it with the clock set back=true','the webcam says it failed=true','crash=none','the next page is not hung up on=true']);}
+    assert.deepEqual(out,['listening=true','loop runs=true','uncommanded CR servo left alone=true','CR servo runs=true','a CR servo without PWM disable stops on expiry=true','a newer connection stops it=true','its pulse=Torque Debug disconnected.','readings after the clock went back=true','motor runs=true','a quiet link stops it with the clock set back=true','the webcam says it failed=true','crash=none','the next page is not hung up on=true','a full queue drops stale motion=true']);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

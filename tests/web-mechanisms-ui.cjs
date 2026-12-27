@@ -85,7 +85,10 @@ fs.mkdirSync(out,{recursive:true});
 
     // A robot folder in this browser keeps the mechanisms after a reload.
     await open('library');
-    await page.click('#mech-add');
+    // Both presses land before the browser finishes creating the demo copy.
+    await page.locator('#mech-add').evaluate(b=>{b.click();b.click();});
+    await picker().locator('[data-types-search]').waitFor();
+    assert.equal((await project()).setups.filter(s=>s.name.startsWith('Starter Mecanum demo copy')).length,1);
     await page.locator('#sim-setup strong').filter({hasText:'Starter Mecanum demo copy'}).waitFor();
     await add('viper','cat:gb-viper-2s-336');
     await page.waitForTimeout(1500);

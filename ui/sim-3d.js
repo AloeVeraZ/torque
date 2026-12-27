@@ -45,9 +45,9 @@ window.DeckSim3D={create(host,options){
   function line(points,material,z){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map(p=>v3(p,z))),material);if(material.isLineDashedMaterial)l.computeLineDistances();return l;}
   // The Simulation theme round the field (ui/sim-scenes.js). It moves only while it can be seen, and Reduce motion holds it still.
   const Scenes=window.DeckSimScenes;let scenery=null,sceneId='',sceneTime=0;
-  function dress(){const id=Scenes?.get()||'plain';if(id===sceneId)return;sceneId=id;if(scenery){scene.remove(scenery.group);clear(scenery.group);}scenery=null;try{if(id!=='plain')scenery=Scenes.build(id,THREE,L);}catch(e){console.error('The '+id+' theme could not be drawn:',e);}// The field matters more than what stands round it.
-    host.dataset.scene=id;if(scenery)scene.add(scenery.group);schedule();}
-  scene.onBeforeRender=(r,s,cam)=>{if(!scenery||cam===top&&!video)return;scenery.tick(sceneTime);if(cam===camera)scenery.look(cam);};
+  function dress(){const id=Scenes?.get()||'plain';if(id===sceneId){scenery?.fit(info.bounds);return;}sceneId=id;if(scenery){scene.remove(scenery.group);clear(scenery.group);}scenery=null;try{if(id!=='plain')scenery=Scenes.build(id,THREE,L);}catch(e){console.error('The '+id+' theme could not be drawn:',e);}// The field matters more than what stands round it.
+    host.dataset.scene=id;if(scenery){scenery.fit(info.bounds);scene.add(scenery.group);}schedule();}
+  scene.onBeforeRender=(r,s,cam)=>{if(scenery&&(cam!==top||video))scenery.look(cam);};
   const breeze=video||!Scenes?0:setInterval(()=>{if(scenery&&!topView&&!document.hidden&&box.clientWidth&&!window.DeckMotion?.reduced()){sceneTime+=.05;schedule();}},50);
   const dressed=()=>{if(info)dress();};if(Scenes)window.addEventListener(Scenes.KEY,dressed);
   async function setField(nextInfo){
@@ -203,6 +203,8 @@ window.DeckSim3D={create(host,options){
   }
   // Puts the robot, pieces and overlays where the frame shown now has them.
   function prepare(){
+    // Update moving props before Three computes the frame's world matrices.
+    if(scenery&&!topView)scenery.tick(sceneTime);
     overlays();trails();if(video)renderer.shadowMap.needsUpdate=true;
     const t=frame?.truth,p=t||state?.start;if(!robotGroup.children.length)robotModel();
     if(p){robotGroup.position.set(p.x,p.y,t?.z||0);robotGroup.rotation.set(0,0,p.heading*DEG);window.DeckRobotModel?.animate(robotGroup,frame);if(pods&&Array.isArray(frame?.modules))pods.forEach((g,i)=>{const a=frame.modules[i];if(Number.isFinite(a))g.rotation.z=a;});if(markers){markers.robot.position.copy(robotGroup.position);markers.robot.rotation.copy(robotGroup.rotation);}}
@@ -337,6 +339,8 @@ window.DeckSim3D={create(host,options){
   // ([x, y, w, h] from the top left). A shot is a camera pose ({p, l, fov}), or top: true for the whole field from
   // above; inset: true adds that top view in the corner, as the follow camera's videos have it.
   function picture(nextFrame,nextState,shots){
+    // The editor can seek or draw the same source frame from several cameras.
+    sceneTime=window.DeckMotion?.reduced()?0:nextFrame?.time||0;
     frame=nextFrame;state=nextState||state;prepare();renderer.setScissorTest(true);
     // guides: false leaves out what is drawn for the planner's eyes, not the audience's: the shooters' aim beams, the
     // planned route with its pins, the driven trail and the sensor estimate, and the collision outlines.

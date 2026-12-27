@@ -94,6 +94,14 @@ fs.mkdirSync(results,{recursive:true});
     await again();assert.equal(await shown(),true);assert.equal(await says(),'');assert.deepEqual([...await draft(),await count()],['','',0]);
     await p.fill('#bug-title','Short');await p.fill('#bug-body','One line');await p.evaluate(()=>{window.blocked=false;});await click('#bug-send');await until('open in a new tab');
     await again();assert.deepEqual(await draft(),['','']);
+    // A keyboard edit after submitting but before the opener resolves is a new draft.
+    await p.fill('#bug-title','Report');await p.fill('#bug-body','Original');
+    await p.evaluate(()=>{
+      document.querySelector('#bug-form').requestSubmit();
+      const body=document.querySelector('#bug-body');
+      body.value='New detail';body.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    await again();assert.deepEqual(await draft(),['Report','New detail']);
     assert.deepEqual(errors,[]);console.log('Web bug report passed');
   }catch(e){
     await p?.screenshot({path:path.join(results,'failure.png')}).catch(()=>{});

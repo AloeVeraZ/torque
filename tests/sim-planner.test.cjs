@@ -203,6 +203,7 @@ test('a pin at the start only turns the robot, and the pins after it keep their 
 test('an action the robot could never run in its place is refused with a plain sentence, on every way of planning',()=>{
   const fp={front:8,rear:8,half:8},start={x:40,y:40,heading:0},A={x:40,y:64,action:'Lift'},end={x:80,y:64};
   for(const [pins,says,pin] of [[[{x:40,y:40,action:'Preload'},end],/^Pin 1 is where the robot starts/,0],[[{x:40,y:40,wait:1},end],/^Pin 1 is where the robot starts/,0],
+    [[A,{x:40,y:64,turn:90},end],/^Pins 1 and 2 are in the same place/,1],[[A,{x:40,y:64,wait:1},end],/^Pins 1 and 2 are in the same place/,1],
     [[A,{...A,action:'Claw',turn:90},end],/^Pins 1 and 2 are in the same place/,1],[[A,{...A,action:'Claw',wait:1},end],/^Pins 1 and 2 are in the same place/,1],[[A,{x:40,y:64,path:{kind:'action',action:'Intake'}},end],/^Pins 1 and 2 are in the same place/,1]])
     for(const style of [undefined,'sharp']){const project={start,zones:[],pins:pins.map(p=>style?{...p,path:{...p.path,style}}:p),style:'sharp',clearance:1};
       assert.throws(()=>P.plan(project,fp),e=>says.test(e.message));assert.throws(()=>P.planLoose(project,fp),e=>says.test(e.message));
@@ -224,4 +225,15 @@ test('a planner that hangs or breaks is replaced, and what waited for it is plan
   assert.equal(made.length,2);assert.equal(made[0].stopped,true);assert.equal(await simple,'simple');assert.equal(await planWith({name:'next'}),'next');assert.equal(made.length,2);
   made[1].answers=false;const broken=planWith({name:'broken'}),waiting=planWith({name:'waiting'});
   made[1].dispatchEvent(new Event('error'));await assert.rejects(broken,/The planner stopped/);assert.equal(await waiting,'waiting');assert.equal(made.length,3);
+});
+
+test('a section driven as drawn returns to the original heading on both pins and paths',()=>{
+  const X=require('../ui/sim-export.js'),fp={front:8,rear:8,half:8},start={x:40,y:40,heading:15};
+  for(const effect of [{turn:0,turnMode:'start'},{path:{rotate:'start'}}]){
+    const route=P.planLoose({start,zones:[],pins:[{x:40,y:64,turn:90},{x:139,y:64,...effect}],style:'sharp',clearance:1},fp);
+    assert.equal(route.unclear[0].code,'clearance');
+    const last=X.legs(route).at(-1);
+    assert.equal(last.heading,90);
+    assert.equal(effect.path?last.endHeading:last.turn,15);
+  }
 });

@@ -104,6 +104,7 @@ function check(along){
       ['Settings',()=>go('settings')],
     ];
     const problems=[],along=Object.keys(ALONG).join(',');
+    const report=()=>fs.writeFileSync(path.join(out,"issues.json"),JSON.stringify(problems,null,2));
     for(const [W,H] of SIZES){await page.setViewportSize({width:W,height:H});
       for(const [label,open] of screens){await open();await page.waitForTimeout(700);const r=await page.evaluate(check,along);
         if(r.down>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.down}px`);if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);
@@ -116,12 +117,12 @@ function check(along){
           if(await page.locator('#hardware-run-title').isVisible())problems.push(`${W}×${H} ${label}: the preview has a title while idle`);
         }
         if(W===1280&&H===718)await page.screenshot({path:path.join(out,`${label.replace(/[^a-z]+/gi,'-').toLowerCase()}.png`)});}}
-    assert.deepEqual(problems,[],'every screen fits the window');
+    report();assert.deepEqual(problems,[],'every screen fits the window');
     screens.push(['Drive',()=>go('drive')]);
     for(const [W,H] of MORE){await page.setViewportSize({width:W,height:H});
       for(const [label,open] of screens){await open();await page.waitForTimeout(500);const r=await page.evaluate(check,along);
         if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);for(const c of [...r.cut,...r.bar,...r.sideways,...r.rails])problems.push(`${W}×${H} ${label}: ${c}`);for(const c of r.stretched)problems.push(`${W}×${H} ${label}: ${c}`);}}
-    assert.deepEqual(problems,[],'every screen works at every window size');
+    report();assert.deepEqual(problems,[],'every screen works at every window size');
     // The automatic and manual choices sit side by side at laptop widths, then stack on a small screen.
     await go('calibrate');await openCalibrationSection(page,'electronics');
     const robotNav=page.locator('#cal-robot-nav');

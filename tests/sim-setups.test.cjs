@@ -39,7 +39,11 @@ test('Control Hub setup: the exported TeamCode runs on the virtual Control Hub a
 test('MotionModule setup: the exported autonomous.py runs on the virtual MotionModule and matches the simulation',{skip:!python?'Python 3 is not available':!fs.existsSync(path.join(motionModule,'core/motion_module/autonomous.py'))?'MotionModule source not found':false},async()=>{
   const setup=read('MotionModule mecanum 17x17.json'),a=await load(setup),b=await load(setup);try{
     await a.e.run({route:a.route});await until(a.e,'timed');assert.ok(a.e.result);
-    const source=M.autonomous(b.route,setup.timing,{name:b.l.name});assert.equal((await b.e.run({kind:'motionmodule',source,python,motionModule,deps})).ok,true,b.e.lastError);
+    // The app and CLI export the timing measured by load(), not the legacy
+    // estimates in a saved setup that has no team measurements.
+    assert.equal(b.info.timing.source,'robot');
+    assert.ok(b.info.timing.forwardCurve.length&&b.info.timing.strafeCurve.length);
+    const source=M.autonomous(b.route,{...b.info.timing,power:setup.tuning.maxPathSpeed},{name:b.l.name});assert.equal((await b.e.run({kind:'motionmodule',source,python,motionModule,deps})).ok,true,b.e.lastError);
     await until(b.e,'program');assert.ok(b.e.result,b.e.lastError);
     const sim=a.e.result.truth,mm=b.e.result.truth;
     assert.ok(Math.hypot(mm.x-sim.x,mm.y-sim.y)<2,`simulated ${sim.x.toFixed(2)}, ${sim.y.toFixed(2)} vs MotionModule ${mm.x.toFixed(2)}, ${mm.y.toFixed(2)}`);

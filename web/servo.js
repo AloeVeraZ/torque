@@ -35,7 +35,7 @@ export function servoActions({own,over,hold,page,emit,giveWay,settle,busy,workin
   // this one (only its own file: no team file is touched or fixed), then run as a Driver Station runs one.
   async function start(data){
     if(data?.host!=='usb')throw Error(USB_ONLY);
-    if(page()!=='setup')throw Error('Open Setup → Servo Test first.');
+    if(page()!=='setup'||globalThis.document?.hidden)throw Error('Open Setup → Servo Test first.');
     if(active())throw Error('A Servo Test is already running.');
     if(busy())throw Error(BUSY_ROBOT);
     own.servoPlanText(data);const say=stage=>emit({stage}),mine=ends;
@@ -57,6 +57,7 @@ export function servoActions({own,over,hold,page,emit,giveWay,settle,busy,workin
             // WRITES AND BUILDS ON ROBOT: only the Servo Test's file; a copy it replaces is kept in this browser first.
             const built=await own.send(c,{[own.SERVO_TEST_FILE]:own.servoTestSource()},{backup:(name,text)=>keep(c.serial||c.host,name,text)});
             if(!built.built)throw Error(built.problem);}
+          if(ends!==mine)throw Error(page()!=='setup'?'Torque left this page before the test started.':'The servo port is off.');
           if(live)servoLive={c,port:data.port??0,hub:data.hub??0,enable:data.enable!==false,us:Math.round(Number(data.us)||0),seq:0,writing:false,again:false,timer:null};
           say('plan');
           // WRITES ON ROBOT: the first plan. A pulse asked for meanwhile waits for it, and goes with the first keep-alive.
@@ -69,20 +70,22 @@ export function servoActions({own,over,hold,page,emit,giveWay,settle,busy,workin
         say('starting');const test=own.runServoTest(c,{live,opMode:own.servoTestName(),steps:live?0:data.steps.length,onUpdate:update=>emit({update})});servoTest=test;
         if(live){servoLive.timer=setInterval(liveWrite,1000);liveWrite();}
         // However it ends, the page hears it once, it goes off once nothing needs it, and the hub stays held until then.
-        test.finished=hold(()=>test.ended.then(why=>emit({ended:why}),e=>emit({error:e.message})).finally(()=>{if(servoTest===test)servoTest=null;ownSwitch.release('servo');if(servoLive){clearInterval(servoLive.timer);servoLive=null;}}));
+        test.finished=hold(()=>test.ended.then(why=>emit({ended:why}),e=>emit({error:e.message})).finally(()=>{if(servoTest===test)servoTest=null;ownSwitch.release('servo');cancelLive();}));
         return true;});}
     finally{starting--;}}
+  // Cancel both the heartbeat and any queued slider write immediately. STOP can take seconds to acknowledge.
+  function cancelLive(){if(servoLive){clearInterval(servoLive.timer);servoLive=null;}}
   // Stops a running test and resolves once it has ended, 5 s at most.
-  async function stop(){ends++;const test=servoTest;if(!test)return;test.stop();await Promise.race([test.finished,delay(5000)]);}
+  async function stop(){ends++;cancelLive();const test=servoTest;if(!test)return;test.stop();await Promise.race([test.finished,delay(5000)]);}
   // lost: the hub left (the op mode turns the port off by itself 3 s after Torque stops writing); stopped: the tab is closing or hidden,
   // whose STOP goes out at once (halt), before web/usb.js hushes the cable as the page goes.
-  function end(why){ends++;if(why!=='lost')servoTest?.halt?.();servoTest?.stop(why);}
+  function end(why){ends++;cancelLive();if(why!=='lost')servoTest?.halt?.();servoTest?.stop(why);}
   // A hidden tab's timers slow to about one a second, so the keep-alive would come late: the test stops, as Torque Debug does.
   globalThis.document?.addEventListener?.('visibilitychange',()=>{if(globalThis.document.hidden)end('stopped');});
   async function run(action,data){
     if(action==='servo-test-start')return start(data);
     // ends too: a Stop while a test is still starting cancels it before its op mode runs.
-    if(action==='servo-test-stop'){ends++;servoTest?.stop();return true;}
+    if(action==='servo-test-stop'){ends++;cancelLive();servoTest?.stop();return true;}
     // The hubs on the robot now, for the Servo Test's Hub picker: the Control Hub's own, and any Expansion Hub on its RS485. It never
     // starts the Robot Controller app and never opens the browser's device picker.
     if(action==='servo-test-hubs'){if(data?.host!=='usb')throw Error(USB_ONLY);hubReads++;

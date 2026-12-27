@@ -1808,7 +1808,7 @@ public class MyAuto implements DeckAutonomous {
     exportChecklist();
     delete $('#sim-export-ready').dataset.pedro;
     $('#sim-export-keep').disabled=!!api.web&&!window.showSaveFilePicker;$('#sim-export-keep').checked=project.export.keep&&!$('#sim-export-keep').disabled;$('#sim-export-package').value=project.export.packageName;$('#sim-export-class').value=exportClass();status('#sim-export-status','');
-    if(native&&project.export.keep){try{const t=await api.simFile('export-status',{key:L().id});status('#sim-export-status',t?`Keeping ${t.name} updated.`:'');}catch{}}
+    if(native&&project.export.keep){try{const t=await api.simFile('export-status',{key:L().id});status('#sim-export-status',t?.incomplete?`The export of ${t.name} did not finish. Export again to start automatic updates.`:t?`Keeping ${t.name} updated.`:'');}catch{}}
   }
   // Everything a Control Hub needs for this route: OpMode, Deck controller configuration, route (and a drive-encoder
   // localizer when used), written under a TeamCode java folder the team picks.
@@ -5661,7 +5661,21 @@ r.sensorPlace=sp;
   $('[data-setup-page=mechanisms]').addEventListener('click',e=>{const b=e.target.closest('[data-fold]');if(!b)return;const c=b.closest('[data-folded],.sim-mech-sub,.sim-mech-part'),key=foldKey(c);if(folded.has(key))folded.delete(key);else folded.add(key);try{robotStore.setItem(FOLDED,JSON.stringify([...folded]));}catch{}foldCards();});
   {let queued=false;new MutationObserver(()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;foldCards();});}).observe($('[data-setup-page=mechanisms]'),{childList:true,subtree:true});foldCards();}
   helpFields();
-  $('#mech-add').onclick=async()=>{$('#mech-add').classList.remove('nudge');if(builtin(project.setupId)||$('[data-setup-page=mechanisms]').hasAttribute('data-locked')){if(!await editPresetOnRobotPage())return;showSetupStep('mechanisms');}mechList.open();garagePick='picker';garage();};
+  let openingMechanisms=false;
+  $('#mech-add').onclick=async()=>{
+    // A demo copy can appear in the picker while its CAD is still opening.
+    // A second press must not create another copy or close the new dialog.
+    if(openingMechanisms)return;
+    openingMechanisms=true;
+    try{
+      $('#mech-add').classList.remove('nudge');
+      if(builtin(project.setupId)||$('[data-setup-page=mechanisms]').hasAttribute('data-locked')){
+        if(!await editPresetOnRobotPage()||!setupShown||flowStep!=='mechanisms')return;
+        showSetupStep('mechanisms');
+      }
+      mechList.open();garagePick='picker';garage();
+    }finally{openingMechanisms=false;}
+  };
   // Calibrate → Mechanisms with none in Setup sends here: + Add mechanism glows until it is pressed (or a while passes).
   function nudgeMechAdd(){setTimeout(()=>{const b=$('#mech-add');if(!b)return;b.classList.add('nudge');b.scrollIntoView({block:'center',behavior:window.DeckMotion?.scroll()||'smooth'});b.focus({preventScroll:true});clearTimeout(nudgeMechAdd.t);nudgeMechAdd.t=setTimeout(()=>b.classList.remove('nudge'),10000);},350);}
   // What Simulate's mechanisms say moves what, as Electronics' planned links: a motor with its encoder counts on it, and each

@@ -191,7 +191,7 @@ class SimEngine{
     this.forwardScale=factor(this.driveResponse?.forward,dp.maxSpeed);
     this.strafeScale=factor(this.driveResponse?.strafe,dp.maxSpeed*dp.strafeMult);spec.driveScale={forward:this.forwardScale,left:this.strafeScale};
     // Mechanisms: intake sides, separate pollen and nectar capacity, and fixed shooters that keep the heading mechanismTick gives them.
-    if(m.enabled){const mount=Mech.engineIntakeMount(m);if(mount)spec.intakeMount=mount;spec.deckCaps={...m.capacity};spec.deckFixedYaw=m.shooters.map(s=>s.type==='fixed');spec.deckShooterPieces=m.shooters.map(s=>s.pieces);spec.deckLaunch=m.shooters.map((s,i)=>Mech.mountOffset(i&&s.sharesTurret?m.shooters[0].mount:s.mount,c.robot));
+    if(m.enabled){const mount=Mech.engineIntakeMount(m);if(mount)spec.intakeMount=mount;spec.deckCaps={...m.capacity};spec.deckFixedYaw=m.shooters.map(s=>s.type==='fixed');spec.deckShooterPieces=m.shooters.map(s=>Mech.shoots(s)?s.pieces:null);spec.deckLaunch=m.shooters.map((s,i)=>Mech.mountOffset(i&&s.sharesTurret?m.shooters[0].mount:s.mount,c.robot));
       // Each intake's box is its hitbox: it sticks out past the frame, and a piece must touch it to be taken.
       // A ramp marked frameOnly takes pieces off the floor at the frame, where its rollers are, so the robot has to drive into
       // them: its box is shorter than its reach by the blade that slides into flowers. The box is solid from the start, so it

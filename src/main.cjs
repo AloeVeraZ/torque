@@ -95,7 +95,15 @@ handle('bug-report',async report=>{const r=BugReport.clean(report);
 function hardware(){const d=screen.getDisplayMatching(win.getBounds());return {...device,platform:process.platform,launchedThroughSteam:[process.env.SteamGameId,process.env.SteamAppId].some(id=>/^[1-9]\d*$/.test(id||'')),display:{width:d.size.width,height:d.size.height,scale:d.scaleFactor}};}
 function controllerState(){const value=controllerHub?.state()||{count:1,slots:[null,null],capture:null,blocked:[]};return {...value,source1:keyboardSource===1?'keyboard':'controller',keyboardSlot:keyboardSource,keybinds:keybinds.state(),keybindListening,deadzones:value.slots.map(p=>p?calibrations[p.id]||0:0),paused:suspended||state.recovering||state.page!=='drive'||!!overlay||!!auth||!!managerView||!!robotKeyboard?.visible||keyboardSource&&shellKeyboardEditing};}
 function blockHeldControllers(){for(const pad of controllerHub?.state().slots||[])if(pad){recoveryControllers.add(pad.id);controllerHub.blocked.add(`${pad.index}:${pad.id}`);}}
-function inputConfig(value=controllerState()){const {count,slots,capture,blocked,paused,deadzones}=value;return {count,slots,capture,blocked,paused,deadzones,keyboardKeys:keyboardSource&&!keybindListening&&(state.page!=='simulation'||overlay)?[...keyboardUsed]:[],pads:controllerOutput(value)};}
+// Let workspace controls receive the servo dial's arrows and Debug's Space to stop.
+// Keep controller keys exclusive during guided checks and controller diagnostics.
+function captureControllerKeys(){
+  return !!keyboardSource&&!keybindListening&&(!offlinePage(state.page)||overlay||!!robotCheck);
+}
+function inputConfig(value=controllerState()){
+  const {count,slots,capture,blocked,paused,deadzones}=value;
+  return {count,slots,capture,blocked,paused,deadzones,keyboardKeys:captureControllerKeys()?[...keyboardUsed]:[],pads:controllerOutput(value)};
+}
 function ingestPads(pads){
   lastPads=Array.isArray(pads)?pads:[];
   controllerHub.ingest(keyboardSource?[...lastPads.filter(p=>p?.index!==DeckKeyboard.INDEX),DeckKeyboard.pad(keyboardInput.down,keyboardKeysNow())]:lastPads,{pin:keyboardSource?DeckKeyboard.ID:null,pinSlot:keyboardSource||1});
@@ -107,7 +115,7 @@ function keyboardKey(input){
 }
 function releaseKeys(){const changed=keyboardInput.release();if(changed&&controllerHub)ingestPads(lastPads);if(keyboardSource)simulation?.practiceInput(null);sendControllers();}
 function sendControllers(force=false){
-  if(!controllerHub)return;controllerHub.tick();const value=controllerState(),signature=JSON.stringify(value);if(!force&&signature===lastControllerState)return;lastControllerState=signature;
+  if(!controllerHub)return;controllerHub.tick();const value=controllerState(),signature=JSON.stringify([value,captureControllerKeys()]);if(!force&&signature===lastControllerState)return;lastControllerState=signature;
   emit('controller-state',value);
   // Raw diagnostics stay in the trusted app UI. Robot pages need only slot
   // routing and pause state, not the test screen's other-controller readings.
@@ -611,6 +619,7 @@ async function driveAgain(){const robot=driveRobot;driveRobot=null;try{await deb
 async function setPage(page){
   if(!['drive','connect','setup','settings','simulation','calibrate','export'].includes(page))throw Error('Unknown app view.');
   pageEpoch++;releaseKeys();const from=state.page;
+  if(page!=='setup')stopServo();
   if(page!=='drive'){robotKeyboard?.hide({focus:false});await setRobotFullscreen(false);}
   update({page});fitView();
   // Simulation, Calibrate and Export are offline. Close the live robot, including its active FTC op mode.
@@ -622,7 +631,7 @@ async function setPage(page){
   // Live debug drives the robot's outputs: it only runs while Setup, Calibrate or Simulate shows, and Drive (or Settings) stops it.
   // A test's claim on it (debug-claim) ends with the page it was on: on the next one it gives way to anything asked of the robot.
   // Awaited (5 s at most), so Drive's connect right after finds the robot's Driver Station place free. An install on its way stops at its next step (send's still).
-  if(!DEBUG_PAGES.has(page))await debugStop();else if(robotDebug&&page!==from)robotDebug.auto=true;if(page!=='setup')servoTest?.stop();
+  if(!DEBUG_PAGES.has(page))await debugStop();else if(robotDebug&&page!==from)robotDebug.auto=true;
   // Every page that uses one of Torque's own op modes left: it goes off once the grace period is over, unless it is needed again by then.
   if(!DEBUG_PAGES.has(page)&&DEBUG_PAGES.has(from))mmSwitch.release('debug');if(page!=='setup'&&from==='setup')ownSwitch.release('servo');
   if(page==='drive'&&driveRobot)void driveAgain();
@@ -748,6 +757,10 @@ let sentOpMode=null,robotCheck=null,robotDebug=null,debugBusy=null,servoTest=nul
 // mode knows Torque is still there: 3 s without a new count and it turns the port off by itself.
 function servoLiveWrite(){const l=servoLive;if(!l)return;if(l.writing){l.again=true;return;}l.writing=true;l.seq++;
   robotLink.servoPlan({port:l.port,hub:l.hub,enable:l.enable,live:true,us:l.us,seq:l.seq}).catch(()=>{}).finally(()=>{l.writing=false;if(servoLive===l&&l.again){l.again=false;servoLiveWrite();}});}
+// Stop feeding the servo watchdog now, even if the hub takes time to acknowledge STOP.
+let servoStops=0;
+function clearServoLive(){if(servoLive){clearInterval(servoLive.timer);servoLive=null;}}
+function stopServo(why){servoStops++;clearServoLive();servoTest?.stop?.(why);}
 const debugStop=async(confirm=false)=>{const debug=robotDebug;if(!debug)return true;debug.stop('stopped',confirm);const over=await Promise.race([debug.ended.then(why=>why,()=>null),delay(5000).then(()=>false)]);
   // Given up on: what comes next must not be reached by a late stop of this one's. The page still hears that it ended.
   if(over===false&&!debug.told){debug.told=true;debug.abandon();emit('robot-link-debug',{session:debug.session,ended:'stopped'});}if(robotDebug===debug)robotDebug=null;
@@ -883,10 +896,10 @@ function hubUnplugged(serial){robotLink.usbForget(serial);ownSwitch.unplugged('u
   if(robotDebug?.usb&&(!robotDebug.serial||robotDebug.serial===serial)){const debug=robotDebug;robotDebug=null;debug.told=true;debug.stop('lost');emit('robot-link-debug',{ended:'lost',session:debug.session});}
   if(robotCheck?.usb){const check=robotCheck;robotCheck=null;check.told=true;check.stop('lost');emit('robot-link-check',{ended:'lost'});}
   // The Servo Test runs over the cable only: its link has gone with it (the op mode turns the port off by itself 3 s after Torque stops writing).
-  servoTest?.stop('lost');}
+  stopServo('lost');}
 // Sleep freezes this app, and whatever it drives on the robot stops by the op mode's own watchdog. On waking nothing carries on by itself:
 // what ran from Calibrate or Setup has ended, and is started again only by a press.
-function endRobotWork(why){robotDebug?.stop(why);robotCheck?.stop(why);servoTest?.stop(why);piStream?.stop();}
+function endRobotWork(why){robotDebug?.stop(why);robotCheck?.stop(why);stopServo(why);piStream?.stop();}
 // The USB watch (src/usb-watch.cjs), while a tab that works with the Control Hub shows. Its changes arrive as usb-watch events. What is on the hub's own USB ports follows it
 // (src/hub-usb.cjs): the same events carry the list as hubUsb, and a change there is one more event, why 'hub-usb'. It runs while ADB can talk to the hub and stops when the watch does.
 const hubFollower=new HubUsb.HubUsbFollower({onChange:list=>{if(usbWatch?.wanted)emit('usb-watch',{...usbWatch.state(),why:'hub-usb',hubUsb:list});}});
@@ -945,6 +958,8 @@ async function robotLinkAction(action,data){
     if(netWatch&&(nets.length||robot)&&said!==auto.detectSaid){auto.detectSaid=said;netWatch.log(`Setup looks: ${said}`);}
     return {usb,wifi:{ssid,robot,reachable,host:wifiHost,name:saved?.name||''},...(drive?{drive}:{})};}
   if(action==='net-log'){netWatch?.log(String(data?.line||'').slice(0,300));return true;}
+  if(action==='servo-test-stop'){stopServo();return true;}
+  const servoGeneration=servoStops;
   if(action==='check-press')return !!robotCheck?.press(String(data?.button||''));
   if(data?.session&&['debug-send','debug-stop','debug-claim','debug-release','debug-mm-spin'].includes(action)&&robotDebug&&robotDebug.session!==data.session)return false;
   if(action==='debug-camera')return !!robotDebug?.camera(data?.on===true);
@@ -966,7 +981,7 @@ async function robotLinkAction(action,data){
   if(action==='check-stop'){const check=robotCheck;if(check){check.stop();await Promise.race([check.ended.catch(()=>{}),delay(5000)]);}return true;}
   if(robotCheck)throw Error('The guided check is still running. Stop it first.');
   // The robot runs one op mode at a time: Torque Debug waits while the Servo Test runs.
-  if(servoTest&&(action==='debug-install'||action==='debug-start'))throw Error('The Servo Test is using the robot. Torque Debug starts again once it stops.');
+  if(servoTest&&['debug-install','debug-start','check-start'].includes(action))throw Error('The Servo Test is using the robot. Torque Debug starts again once it stops.');
   // noStart: nobody pressed anything, so a stopped Robot Controller app stays stopped.
   const usbOptions=data?.noStart===true?{noStart:true,wait:0}:undefined;
   // Over the cable these go through the Driver Station link, as over Wi-Fi. link: for what nobody pressed, which does not start the Robot Controller app.
@@ -990,26 +1005,36 @@ async function robotLinkAction(action,data){
   if(action==='servo-test-start'){
     if(data?.host!=='usb')throw Error('The Servo Test runs over the USB cable only.');
     if(state.page!=='setup')throw Error('Open Setup → Servo Test first.');
-    const shared=driveLink('usb');
-    if(robotDebug)throw Error('Torque Debug is busy with a test in Calibrate. Wait for the test to finish, then try again.');if(robotCheck)throw Error('The guided check is running. Stop it first.');if(servoTest)throw Error('A Servo Test is already running.');
-    robotLink.servoPlanText(data);const say=stage=>emit('robot-link-servo',{stage});
-    say('connecting');await robotLink.usbLink(usbOptions);
-    // Today's copy, on, built if the robot's is not that (only its own file: no team file is touched or fixed). It goes off again once nothing needs it (ownSwitch).
-    ownSwitch.use('servo','usb');await ownSwitch.idle();
-    if(!await robotLink.servoTestCurrent('usb')){say('building');sending++;let built;try{built=await robotLink.send('usb',{[robotLink.SERVO_TEST_FILE]:robotLink.servoTestSource()},{fix:false,backupDir:path.join(app.getPath('userData'),'robot-backups')});}finally{sending--;}
-      if(!built.built){ownSwitch.release('servo');throw Error(robotLink.buildProblem(built.errors));}}
-    const live=data.live===true;if(live)servoLive={port:data.port??0,hub:data.hub??0,enable:data.enable!==false,us:Math.round(Number(data.us)||0),seq:0,writing:false,again:false,timer:null};
-    let socket;
-    try{say('plan');await robotLink.servoPlan(live?{port:servoLive.port,hub:servoLive.hub,enable:servoLive.enable,live:true,us:servoLive.us,seq:0}:data);
-      socket=shared||await new UsbFtcSocket(()=>robotLink.usbLink(usbOptions).then(f=>({port:f.link}))).open();
-      if(state.page!=='setup'){await socket.close();throw Error('Torque left this page before the test started.');}}
-    catch(e){servoLive=null;ownSwitch.release('servo');throw e;}
-    say('starting');const test=robotLink.runServoTest('usb',{socket,live,opMode:robotLink.servoTestName(),steps:live?0:data.steps.length,onUpdate:update=>emit('robot-link-servo',{update})});servoTest=test;
-    if(live){servoLive.timer=setInterval(servoLiveWrite,1000);servoLiveWrite();}
-    // However it ends, it goes off once nothing needs it.
-    test.ended.then(why=>emit('robot-link-servo',{ended:why}),e=>emit('robot-link-servo',{error:e.message})).finally(()=>{if(servoTest===test)servoTest=null;ownSwitch.release('servo');if(servoLive){clearInterval(servoLive.timer);servoLive=null;}void socket.close();});
-    return true;}
-  if(action==='servo-test-stop'){servoTest?.stop();return true;}
+    if(servoTest)throw Error('A Servo Test is already running.');
+    const checkStart=()=>{
+      if(state.page!=='setup')throw Error('Torque left this page before the test started.');
+      if(servoGeneration!==servoStops)throw Error('The servo port is off.');
+      if(robotDebug||robotCheck||debugBusy||sending)throw Error('The robot is busy. Wait for the current operation to finish.');
+    };
+    robotLink.servoPlanText(data);checkStart();
+    const say=stage=>emit('robot-link-servo',{stage}),live=data.live===true;
+    // Reserve the test before opening USB. STOP, unplug and leaving Setup also cancel this pending start.
+    let socket=driveLink('usb');
+    servoTest={};
+    try{
+      say('connecting');await robotLink.usbLink(usbOptions);checkStart();
+      ownSwitch.use('servo','usb');await ownSwitch.idle();checkStart();
+      const current=await robotLink.servoTestCurrent('usb');checkStart();
+      if(!current){
+        say('building');sending++;let built;
+        try{built=await robotLink.send('usb',{[robotLink.SERVO_TEST_FILE]:robotLink.servoTestSource()},{fix:false,backupDir:path.join(app.getPath('userData'),'robot-backups')});}finally{sending--;}
+        checkStart();if(!built.built)throw Error(robotLink.buildProblem(built.errors));
+      }
+      if(live)servoLive={port:data.port??0,hub:data.hub??0,enable:data.enable!==false,us:Math.round(Number(data.us)||0),seq:0,writing:true,again:false,timer:null};
+      say('plan');await robotLink.servoPlan(live?{port:servoLive.port,hub:servoLive.hub,enable:servoLive.enable,live:true,us:servoLive.us,seq:0}:data);checkStart();
+      socket||=await new UsbFtcSocket(()=>robotLink.usbLink(usbOptions).then(f=>({port:f.link}))).open();checkStart();
+      say('starting');const test=robotLink.runServoTest('usb',{socket,live,opMode:robotLink.servoTestName(),steps:live?0:data.steps.length,onUpdate:update=>emit('robot-link-servo',{update})});servoTest=test;
+      if(live){servoLive.writing=false;servoLive.again=false;servoLive.timer=setInterval(servoLiveWrite,1000);servoLiveWrite();}
+      test.ended.then(why=>emit('robot-link-servo',{ended:why}),e=>emit('robot-link-servo',{error:e.message})).finally(()=>{
+        if(servoTest===test){servoTest=null;clearServoLive();ownSwitch.release('servo');}void socket.close();
+      });
+      return true;
+    }catch(e){servoTest=null;clearServoLive();ownSwitch.release('servo');await socket?.close();throw e;}}
   // The hubs on the robot now, for the Servo Test's Hub picker: the Control Hub's own, and any Expansion Hub on its RS485.
   if(action==='servo-test-hubs'){if(data?.host!=='usb')throw Error('The Servo Test runs over the USB cable only.');await robotLink.usbForward();return (await robotLink.rcHubs('usb')).map(h=>({address:h.moduleAddress,name:h.name,parent:h.parentSerial==='(embedded)'||h.moduleAddress===173,firmware:h.firmwareVersion}));}
   // The slider moved: 0 (no pulse) to 2500 µs, sent at once.
@@ -1250,5 +1275,5 @@ app.whenReady().then(async()=>{
 // Not under test, where the robot is a stand-in that each test connects to by itself (DECK_USB_PRIORITY=1 turns it on there).
 const usbFirst=process.env.DECK_USB_PRIORITY==='1'||process.env.DECK_HEADLESS!=='1'&&process.env.DECK_USB_PRIORITY!=='0',usbHoldLink=()=>robotLink.usbLink({noStart:true,wait:0}).then(f=>({port:f.link}));
 if(usbFirst&&!competition){robotLink.usbPriority.on=true;usbHold.enable(usbHoldLink);}
-let closing=false;app.on('before-quit',e=>{usbHold.enable(null);usbWatch?.quit();for(const a of Object.values(axons))a.quit();swyft?.quit();simulation?.stop();robotCheck?.stop();servoTest?.stop();if(closing){robotDebug?.stop();robotLink.stopUsbRelay();return;}e.preventDefault();closing=true;clearInterval(pollTimer);
+let closing=false;app.on('before-quit',e=>{usbHold.enable(null);usbWatch?.quit();for(const a of Object.values(axons))a.quit();swyft?.quit();simulation?.stop();robotCheck?.stop();stopServo();if(closing){robotDebug?.stop();robotLink.stopUsbRelay();return;}e.preventDefault();closing=true;clearInterval(pollTimer);
   void Promise.all([Promise.race([Promise.all([debugStop().then(mmLeave),robotCheck?.ended.catch(()=>{})]),delay(2000)]),closeRobot().catch(()=>{}),simulation?.projects.flush()]).finally(()=>{robotLink.stopUsbRelay();app.quit();});});app.on('window-all-closed',()=>app.quit());

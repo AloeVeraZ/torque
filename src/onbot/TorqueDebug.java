@@ -328,11 +328,13 @@ public class TorqueDebug extends LinearOpMode {
                     if (owner != served) { if (chassisPulse != null) chassisPulse.finish("Torque Debug disconnected."); stopOutputs(false); served = owner; }
                     String line = commands.poll();
                     if (line == null) break;
-                    if (owner == client) apply(line, owner);
+                    if (owner != null && owner == client) apply(line, owner);
                 }
+                // Commands can take time on the hub. Check freshness again before driving.
+                now = nowMs();
                 // The watchdog: Deck went quiet or hung up.
                 // An IMU turning only pauses for that (its power is held off below): a moment of Wi-Fi that drops a few pings does not end a six-minute tuning.
-                if (!connected || now - heard > WATCHDOG_MS) {
+                if (!connected || served != client || now - heard > WATCHDOG_MS) {
                     TorqueDebugTurn keep = imuTurn != null && !imuTurn.automatic ? imuTurn : null;
                     if (keep != null) imuTurn = null;
                     stopOutputs(false);
@@ -349,6 +351,8 @@ public class TorqueDebug extends LinearOpMode {
                     boolean driven = crPower[i] != 0 || loopOn(true, i) != null || burstOn(i) != null;
                     if (c instanceof PwmControl) { PwmControl p = (PwmControl) c; if (driven && !p.isPwmEnabled()) p.setPwmEnable(); else if (!driven && p.isPwmEnabled()) p.setPwmDisable(); }
                     if (crTold[i] && driven) c.setPower(crPower[i]);
+                    // Without per-port PWM control the last power persists until explicitly cleared.
+                    else if (crTold[i] && !(c instanceof PwmControl)) { c.setPower(0); crTold[i] = false; }
                 }
                 for (int i = 0; i < servos.size(); i++) {
                     Servo s = servos.get(i);
@@ -1346,7 +1350,7 @@ public class TorqueDebug extends LinearOpMode {
             while (running) {
                 Socket s = server.accept();
                 s.setTcpNoDelay(true);
-                synchronized (this) { closeClient(); commands.clear(); client = s; }
+                synchronized (this) { closeClient(); client = s; }
                 heard = nowMs(); connected = true; latest.set(null);
                 synchronized (wake) { wake.notifyAll(); }
                 Thread read = new Thread(() -> read(s), "Torque Debug reader"); read.setDaemon(true); read.start();
@@ -1358,7 +1362,10 @@ public class TorqueDebug extends LinearOpMode {
             for (String line; running && (line = in.readLine()) != null; ) synchronized (this) {
                 if (client != s) break;
                 heard = nowMs();
-                if (commands.size() < 256) commands.add(line);
+                if ("P".equals(line)) continue;
+                // A dropped command could be STOP. End this session rather than replaying a backlog of motion.
+                if (commands.size() >= 256) { connected = false; closeClient(); break; }
+                commands.add(line);
             }
         } catch (IOException ignored) { }
         synchronized (this) { if (client == s) { connected = false; closeClient(); } }
@@ -1378,7 +1385,10 @@ public class TorqueDebug extends LinearOpMode {
             catch (InterruptedException e) { return; }
         }
     }
-    synchronized void closeClient() { if (client != null) { try { client.close(); } catch (IOException ignored) { } client = null; } }
+    synchronized void closeClient() {
+        Socket old = client; client = null; commands.clear();
+        if (old != null) { try { old.close(); } catch (IOException ignored) { } }
+    }
     void close() { synchronized (this) { closeClient(); } try { if (server != null) server.close(); } catch (IOException ignored) { } }
 }
 
