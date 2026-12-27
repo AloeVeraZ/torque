@@ -295,7 +295,7 @@ public class MyAuto implements DeckAutonomous {
   const L=()=>project.layouts.find(l=>l.id===project.active)||project.layouts[0];
   if(!L().start){try{const legacy=field.restore(robotStore.getItem(field.KEY));if(legacy&&L().field==='empty')L().start=legacy;}catch{}}
   let diagnostics=[],analysisPending=false;
-  let topFailed=false,planError='',blockedPin=-1,sketch=null,cursor=null,info=null,frame=null,selected=null,tool='start',active=false,pointer=null,startGrab={dx:0,dy:0},stroke=null,drag=null,planSeq=0,keys=new Set(),trail=[],loading=null,view3d=null,runState='idle',logLines=[],model=null,modelPreview=null,selectedSide=null,optimizing=false,videoCheck=null,videoRefresh=null,videoReplay=null,studio=null;
+  let topFailed=false,planError='',blockedPin=-1,sketch=null,cursor=null,info=null,frame=null,selected=null,tool='start',active=false,pointer=null,startGrab={dx:0,dy:0},stroke=null,drag=null,planSeq=0,keys=new Set(),trail=[],loading=null,view3d=null,runState='idle',logLines=[],model=null,modelPreview=null,selectedSide=null,optimizing=false,videoCheck=null,videoRefresh=null,videoReplay=null,logRefresh=null,studio=null;
   const fallbackFootprint=()=>C.footprint(project.robot);
   // The chassis alone (size settings, no intakes): the red outline in the model preview and what the model is fitted to.
   const chassisFootprint=()=>({front:project.robot.length/2,rear:project.robot.length/2,half:project.robot.width/2});
@@ -759,7 +759,7 @@ public class MyAuto implements DeckAutonomous {
     const hit=f?.hit?.join()||'';robotGlyph.classList.toggle('hit',!!hit);if(paint.hit!==hit){paint.hit=hit;for(const z of $$('#sim-zones [data-zone]'))z.classList.toggle('hit',!!f?.hit?.includes(z.dataset.zone));}
   }
   function draw(){
-    $('#sim-grab-cursor')?.remove();if(graph.dataset.dragging){const x=preview.x-startGrab.dx,y=preview.y-startGrab.dy;$('#sim-overlay').append(svg('path',{id:'sim-grab-cursor',d:`M${x-1.8} ${y}h3.6M${x} ${y-1.8}v3.6`,class:'sim-grab-cursor'}));}
+    logRefresh?.();$('#sim-grab-cursor')?.remove();if(graph.dataset.dragging){const x=preview.x-startGrab.dx,y=preview.y-startGrab.dy;$('#sim-overlay').append(svg('path',{id:'sim-grab-cursor',d:`M${x-1.8} ${y}h3.6M${x} ${y-1.8}v3.6`,class:'sim-grab-cursor'}));}
     const g=geometry(),fp=g.footprint,l=L(),b=g.bounds;
     fieldDrawing();
     graph.dataset.field=l.field;graph.dataset.placing=String(tool==='start'&&active);graph.dataset.mode=tool;
@@ -1074,10 +1074,26 @@ public class MyAuto implements DeckAutonomous {
   function recordRobot(){if(robotRestoring)return;const id=project.setupId,state=robotState();
     // What one action saves in a burst (the change, then what the page tidies after it) is one step.
     if(lastRobot?.id===id&&lastRobot.state!==state){const h=robotHistory(id),now=Date.now();if(!(now-(h.at||0)<1000&&h.undo.length)){h.undo.push(lastRobot.state);if(h.undo.length>100)h.undo.shift();}h.at=now;h.redo=[];}lastRobot={id,state};}
+  // Pins and paths name a CAD mechanism's moves and saved actions in words, so a new name goes to every route of this robot that uses it.
+  // was: the CAD mechanisms before.
+  function partsRenamed(was){const K=window.DeckKinematics,now=project.kinematics,own=(list,x)=>list.find(y=>y.id===x?.id),fits=name=>planner.pinEffects({steps:[{action:name}]}).steps[0]?.action===name;/* a step's name is cut at 40 characters: “to 120” must never become “to 12” */
+    const nameNow=text=>{const r=MECH.action(text).kind==='custom'?K.resolveAction(was,text):null;if(!r)return text;
+      if(r.kind==='steps'){const has=(kin,name)=>kin.actions.some(a=>a.name.toLowerCase()===name.toLowerCase()),next=now.actions[was.actions.indexOf(r.action)];
+        return was.actions.length===now.actions.length&&!has(now,r.action.name)&&!has(was,next.name)&&fits(next.name)?next.name:text;}
+      const a=was.actuators.find(x=>x.id===r.actuator),j=was.joints.find(x=>x.id===(a?a.joint:r.joint)),part=[a,j].find(x=>x?.name&&text.trim().toLowerCase().startsWith(x.name.toLowerCase()+' ')),to=part===a?own(now.actuators,a):own(now.joints,j);if(!to)return text;
+      let tail=text.trim().slice(part.name.length+1).trim();
+      if(r.state!==undefined){const old=j?.states||{},states=own(now.joints,j)?.states||{},fresh=Object.keys(states).filter(k=>!Object.hasOwn(old,k)&&states[k]===r.value);if(!Object.hasOwn(states,r.state)&&Object.hasOwn(old,r.state)&&fresh.length===1)tail=fresh[0];}
+      const next=`${to.name} ${tail}`;return next.toLowerCase()!==text.trim().toLowerCase()&&fits(next)&&K.resolveAction(now,next)?next:text;};
+    const carry=pins=>{let any=false;for(const p of pins||[]){const e=planner.pinEffects(p);let mine=false;for(const s of [...e.steps,...e.path.steps]){const next=nameNow(s.action);if(next!==s.action){s.action=next;mine=true;}}
+      if(mine){const next=planner.pinEffects({...p,...e});Object.assign(p,next,{path:Object.assign(p.path??{},next.path)});any=true;}}return any;};
+    let shown=false;for(const l of project.layouts)if(carry(l.pins)){l.route=null;l.tested=null;shown||=l===L();}
+    // Path planning's own Undo goes back to routes that say the new name, and the new name is not a step of it.
+    const pins=PLAN_KEYS.indexOf('pins');for(const [key,h] of planHistories)if(key.startsWith(project.setupId+'|'))for(const list of [h.undo,h.redo])list.forEach((text,i)=>{const state=JSON.parse(text);if(carry(state[pins]))list[i]=JSON.stringify(state);});
+    if(shown){lastPlan={key:planKey(),state:planState()};pinPanel();}}
   async function stepRobot(back){recordRobot();const h=robotHistory(),from=back?h.undo:h.redo,say=t=>{status('#mech-list-status',t);status('#start-status',t);};
     if(!from.length)return say(back?'Nothing to undo.':'Nothing to redo.');
     (back?h.redo:h.undo).push(robotState());const state=JSON.parse(from.pop()),modelWas=project.model?.id||null;
-    robotRestoring=true;try{project=sanitize({...snapshot(),planUnsent:undefined,/* absent from a state without one */...state,setups:project.setups,setupId:project.setupId,setupName:project.setupName});garageKeys=null;wheelPlacing=null;mechPlacing=null;
+    robotRestoring=true;const parts=project.kinematics;try{project=sanitize({...snapshot(),planUnsent:undefined,/* absent from a state without one */...state,setups:project.setups,setupId:project.setupId,setupName:project.setupName});partsRenamed(parts);garageKeys=null;wheelPlacing=null;mechPlacing=null;
       if((project.model?.id||null)!==modelWas){model=null;modelPreview?.dispose();modelPreview=null;}save();refreshAll();reload();if((project.model?.id||null)!==modelWas)await placeModel();}finally{robotRestoring=false;}
     lastRobot={id:project.setupId,state:robotState()};h.at=0;say(back?'Undid the last change.':'Redid the change.');}
   document.addEventListener('keydown',event=>{
@@ -1295,7 +1311,7 @@ public class MyAuto implements DeckAutonomous {
     const t=subject.target||{x:geometry().bounds.x1/2,y:geometry().bounds.y1-8};q('#eff-target-x').value=t.x;q('#eff-target-y').value=t.y;
     q('#eff-note').value=subject.note||'';
     const show=()=>{for(const [sel,key] of [['[data-angle]','relative'],['[data-absolute]',isPath?'turn':'absolute'],['[data-spins]','spin'],['[data-target]','track']])q(sel).hidden=mode.value!==key;
-      if(isPath){q('#eff-power-inherit').checked=!finite(path.power);q('#eff-path-power').disabled=!finite(path.power);q('#eff-path-power').value=path.power??project.tuning.maxPathSpeed??.8;}};
+      if(isPath){q('#eff-power-inherit').checked=!finite(path.power);q('#eff-path-power').disabled=!finite(path.power);q('#eff-path-power').value=path.power??project.tuning.maxPathSpeed??.8;q('#eff-path-power').setCustomValidity('');}};
     const commit=()=>{if(isPath)p.path=planner.pathEffects(path);show();if(!box.hidden)clampEditor(box,parseFloat(box.style.left)||4,parseFloat(box.style.top)||4);};
     const readNumber=(id,assign,min=-Infinity,max=Infinity)=>{q(id).onchange=e=>{const v=e.target.valueAsNumber;if(!finite(v)||v<min||v>max){e.target.setCustomValidity(`Enter a number${finite(min)?' from '+min:''}${finite(max)?' to '+max:''}.`);e.target.reportValidity();return;}e.target.setCustomValidity('');assign(v);commit();};};
     mode.onchange=()=>{const m=mode.value;if(m!=='track')targetPick=null;if(isPath)path.rotate=m;else{p.turnMode=m==='keep'?'absolute':m;p.turn=m==='keep'?null:m==='relative'?Number(q('#eff-angle').value)||0:m==='absolute'?Number(q('#eff-absolute').value)||0:0;}
@@ -1310,7 +1326,7 @@ public class MyAuto implements DeckAutonomous {
       q('#eff-power-inherit').onchange=e=>{path.power=e.target.checked?null:project.tuning.maxPathSpeed??.8;commit();};readNumber('#eff-path-power',v=>path.power=v,0,1);
     }else{q('#eff-wait').value=p.wait||0;readNumber('#eff-wait',v=>p.wait=v,0);stepsEditor(q('#eff-steps'),'pin',p,commit,'eff-steps');}
     q('#eff-pick-target').onclick=()=>{targetPick={...target};q('#eff-pick-target').textContent='Click target on field…';draw();};
-    effects.pickPoint=point=>{subject.target={x:field.round(point.x),y:field.round(point.y)};q('#eff-target-x').value=subject.target.x;q('#eff-target-y').value=subject.target.y;q('#eff-pick-target').textContent='Pick target on field';targetPick=null;commit();draw();};
+    effects.pickPoint=point=>{subject.target={x:field.round(point.x),y:field.round(point.y)};for(const axis of ['x','y']){q('#eff-target-'+axis).value=subject.target[axis];q('#eff-target-'+axis).setCustomValidity('');}q('#eff-pick-target').textContent='Pick target on field';targetPick=null;commit();draw();};
     q('[data-reset]').onclick=()=>{if(isPath)p.path=planner.pathEffects({});else Object.assign(p,{wait:0,action:'',actionSeconds:null,steps:[],note:'',turn:null,turnMode:'absolute',target:null});openEffects(target,{clientX:parseFloat(box.style.left)-24,clientY:parseFloat(box.style.top)+30},true);};
     q('[data-close]').onclick=finishEditor;
     const tabs=q('.sim-settings-tabs');for(const [key,label]of [['main',isPath?'Power & steps':'Pause & steps'],['heading','Heading'],['notes','Notes']]){const b=document.createElement('button');b.type='button';b.role='tab';b.className='secondary';b.textContent=label;b.onclick=()=>{for(const sec of box.querySelectorAll('[data-sec]'))sec.hidden=sec.dataset.sec!==key;for(const other of tabs.children)other.setAttribute('aria-selected',String(other===b));clampEditor(box,parseFloat(box.style.left)||4,parseFloat(box.style.top)||4);};tabs.append(b);}tabs.firstElementChild.click();
@@ -1458,7 +1474,9 @@ public class MyAuto implements DeckAutonomous {
   $('#sim-preview-play').onclick=()=>{if(previewTimer)return previewStop();const c=previewPath();if(!c)return;if(previewAt>=1000)previewAt=0;const seconds=Math.max(2,Math.min(20,c.poses.at(-1).s/30));let last=performance.now();
     $('#sim-preview-play').textContent='Pause';const tick=now=>{previewAt=Math.min(1000,previewAt+(now-last)/seconds);last=now;$('#sim-preview').value=String(Math.round(previewAt));drawPreview();if(previewAt<1000&&tab==='plan'&&L().route===c.route)previewTimer=requestAnimationFrame(tick);else previewStop();};previewTimer=requestAnimationFrame(tick);};
   for(const b of $$('[data-zoom]'))b.onclick=()=>{if(b.dataset.zoom==='fit'){zoom.z=1;applyZoom();}else zoomBy(b.dataset.zoom==='in'?1.4:1/1.4);};
-  graph.addEventListener('pointercancel',()=>{releaseCursor();if(graph.dataset.dragging)schedulePlan();delete graph.dataset.dragging;$('#sim-grab-cursor')?.remove();clearTimeout(hold?.timer);hold=null;pendingPin=null;pointer=null;drag=null;stroke=null;showDraft(null);preview={...start};draw();});
+  // A drag that ends without its pointer coming up keeps what it moved, as one that does.
+  const dropDrag=()=>{const moved=drag?.moved&&drag.kind;drag=null;if(moved)changed(moved==='pin'||moved==='control'?'pins':'zones');};
+  graph.addEventListener('pointercancel',()=>{releaseCursor();if(graph.dataset.dragging)schedulePlan();delete graph.dataset.dragging;$('#sim-grab-cursor')?.remove();clearTimeout(hold?.timer);hold=null;pendingPin=null;pointer=null;stroke=null;showDraft(null);preview={...start};dropDrag();draw();});
   graph.addEventListener('keydown',event=>{
     if(effects.session||!active||tab!=='plan'||event.ctrlKey||event.metaKey||event.altKey||pathLocked())return;
     if(tool==='start'){
@@ -1469,7 +1487,7 @@ public class MyAuto implements DeckAutonomous {
       return;
     }
     if(tool==='shape'&&sketch){if(event.key==='Enter'){event.preventDefault();finishShape();return;}if(event.key==='Escape'){event.preventDefault();sketch=null;cursor=null;showDraft(null);return;}if(event.key==='Backspace'){event.preventDefault();sketch.pop();if(!sketch.length)sketch=null;showDraft(null);return;}}
-    if(event.key==='Escape'){targetPick=null;tool='select';drag=null;showDraft(null);draw();return;}
+    if(event.key==='Escape'){targetPick=null;tool='select';showDraft(null);dropDrag();draw();return;}
     if(!selected)return;
     if(event.key==='Enter'&&['pin','path'].includes(selected.kind)){event.preventDefault();choosePath(selected.index,openPart);$(openPart==='pin'?'#pin-wait':'#path-x')?.focus({preventScroll:true});return;}
     if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();removeSelected();return;}
@@ -1499,7 +1517,7 @@ public class MyAuto implements DeckAutonomous {
     const name=z.type==='polygon'?(z.points.length===2?'Wall':'Custom shape'):{rect:'Box',circle:'Circle',triangle:'Triangle'}[z.type],fields=z.type==='circle'?[['x','X · in'],['y','Y · in'],['radius','Radius · in']]:z.type==='polygon'?[['x','Centre X · in'],['y','Centre Y · in']]:[['x','X · in'],['y','Y · in'],['width','Width · in'],['height','Height · in'],['angle','Rotation · °']];
     box.setAttribute('aria-label','Obstacle settings');box.innerHTML=`<div class="sim-pop-head"><h3>${name}</h3><span class="sim-editor-grip" aria-label="Drag editor">⠿</span></div><div class="sim-grid2">${fields.map(([key,label])=>`<div><label for="zone-edit-${key}">${label}</label><input id="zone-edit-${key}" data-zone-key="${key}" type="number" step="any" value="${field.round(z[key]||0)}" ${['width','height','radius'].includes(key)?'min="0.25"':''}></div>`).join('')}</div>${z.type==='polygon'?'<label for="zone-corner">Corner</label><select id="zone-corner">'+z.points.map((_,i)=>`<option value="${i}">Corner ${i+1}</option>`).join('')+'</select><div class="sim-grid2"><div><label for="zone-corner-x">Corner X · in</label><input id="zone-corner-x" type="number" step="any"></div><div><label for="zone-corner-y">Corner Y · in</label><input id="zone-corner-y" type="number" step="any"></div></div>':''}<p class="sim-editor-save-note" role="status">Not saved yet. Press Done to save.</p><div class="button-row"><button type="button" class="primary" id="zone-edit-done">Done</button></div>`;
     for(const input of box.querySelectorAll('[data-zone-key]'))input.onchange=()=>{const key=input.dataset.zoneKey,v=input.valueAsNumber;if(!finite(v)){input.setCustomValidity('Enter a number.');input.reportValidity();return;}input.setCustomValidity('');if(z.type==='polygon'){const delta=v-z[key];for(const p of z.points)p[key]+=delta;}z[key]=v;};
-    if(z.type==='polygon'){const corner=box.querySelector('#zone-corner'),show=()=>{for(const axis of ['x','y'])box.querySelector('#zone-corner-'+axis).value=field.round(z.points[+corner.value][axis]);};corner.onchange=show;for(const axis of ['x','y'])box.querySelector('#zone-corner-'+axis).onchange=e=>{const v=e.target.valueAsNumber;if(finite(v)){z.points[+corner.value][axis]=v;e.target.setCustomValidity('');}else e.target.setCustomValidity('Enter a number.');};show();}
+    if(z.type==='polygon'){const corner=box.querySelector('#zone-corner'),show=()=>{for(const axis of ['x','y']){const e=box.querySelector('#zone-corner-'+axis);e.value=field.round(z.points[+corner.value][axis]);e.setCustomValidity('');}};corner.onchange=show;for(const axis of ['x','y'])box.querySelector('#zone-corner-'+axis).onchange=e=>{const v=e.target.valueAsNumber;if(finite(v)){z.points[+corner.value][axis]=v;e.target.setCustomValidity('');}else e.target.setCustomValidity('Enter a number.');};show();}
     box.querySelector('#zone-edit-done').onclick=finishEditor;const header=box.querySelector('.sim-pop-head');let grab=null;header.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();const r=box.getBoundingClientRect();grab={x:e.clientX-r.left,y:e.clientY-r.top};header.setPointerCapture(e.pointerId);};header.onpointermove=e=>{if(grab)clampEditor(box,e.clientX-grab.x,e.clientY-grab.y);};header.onpointerup=header.onpointercancel=()=>grab=null;
     box.hidden=false;clampEditor(box,(at?.clientX??innerWidth/2)+24,(at?.clientY??150)-30);draw();box.querySelector('input')?.focus({preventScroll:true});
   }
@@ -5538,7 +5556,7 @@ r.sensorPlace=sp;
   // Moving parts: the CAD's joints, found and checked on the preview (sim-joints.js).
   const joints=window.DeckJointsPanel.create({host:$('#mech-joints'),api:{glow:()=>mechGlow(),draw:redrawCard,robot:()=>project.setupId,
     kinematics:()=>project.kinematics,mechanisms:()=>L().field==='biobuzz'?project.mechanisms:window.DeckMechanisms.sanitize({}),model:()=>model,meta:()=>project.model,preview:()=>mechPreview,
-    commit(next){project.kinematics=window.DeckKinematics.sanitize(next);save();mechanismsPanel();view3d?.setModel(fieldRig());reload();},
+    commit(next){const was=project.kinematics;project.kinematics=window.DeckKinematics.sanitize(next);partsRenamed(was);save();mechanismsPanel();view3d?.setModel(fieldRig());reload();},
     setIntake(n,patch){setMech(m=>{if(m.intakes[n])Object.assign(m.intakes[n],patch);});},setShooting(patch){setMech(m=>{Object.assign(m.shooter,patch);});},footprint:()=>chassisFootprint(),
     hitboxes:()=>!!project.hitboxes,setHitboxes:showHitboxes,refreshPicker(){mechModel();}}});
   // The Mechanisms list (sim-mechanism-list.js): + Add mechanism, and each moving mechanism with what drives it.
@@ -5567,8 +5585,8 @@ r.sensorPlace=sp;
       mechanismsPanel();
     },
     kinematics:()=>project.kinematics,commit(next){
-      const W=window.DeckWiring,before=W.state(project).rows;
-      project.kinematics=window.DeckKinematics.sanitize(next);
+      const W=window.DeckWiring,before=W.state(project).rows,was=project.kinematics;
+      project.kinematics=window.DeckKinematics.sanitize(next);partsRenamed(was);
       project.robot.wiring=W.changedActuators(project.robot.wiring,before,W.state(project).rows);
       save();mechanismsPanel();view3d?.setModel(fieldRig());reload();},
     draw:redrawCard,joints:()=>joints,isMechanism:j=>joints.isMechanism(j),worked:k=>workedOpen.has(k),game:()=>L().field==='biobuzz',cad:()=>!!project.model&&!!model?.geometry,addGame,addedSaid:()=>addedNote,rows:()=>M()?.rows?.(project.model||{}),
@@ -5886,7 +5904,7 @@ r.sensorPlace=sp;
     return out;}
   // Right-click Rename: a CAD mechanism takes the name itself (it is that part's name everywhere); any other tile keeps it as its tile's name.
   function tileRename(key,name){name=String(name||'').trim().slice(0,40);
-    if(key.startsWith('kin:')){const id=key.slice(4),kin=structuredClone(project.kinematics),j=kin.joints.find(x=>x.id===id);if(!j||!name)return;const was=j.name;j.name=name;for(const a of kin.actuators)if(a.joint===id&&(a.name===was||!a.name))a.name=name;project.kinematics=window.DeckKinematics.sanitize(kin);save();mechanismsPanel();reload();return;}
+    if(key.startsWith('kin:')){const id=key.slice(4),kin=structuredClone(project.kinematics),j=kin.joints.find(x=>x.id===id);if(!j||!name)return;const was=j.name;j.name=name;for(const a of kin.actuators)if(a.joint===id&&(a.name===was||!a.name))a.name=name;const parts=project.kinematics;project.kinematics=window.DeckKinematics.sanitize(kin);partsRenamed(parts);save();mechanismsPanel();reload();return;}
     const names={...(project.railNames||{})};if(name)names[key]=name;else delete names[key];project.railNames=names;save();garage();}
   {const menu=document.createElement('div');menu.id='mech-tile-menu';menu.className='sim-setup-menu';menu.setAttribute('role','menu');menu.hidden=true;document.body.append(menu);let target=null;
     const hide=()=>{menu.hidden=true;target=null;};
@@ -6041,11 +6059,12 @@ r.sensorPlace=sp;
   compareBox.innerHTML=`<summary>Compare with a robot log</summary><p class="hint">Open a log from your real robot to draw where it drove, in orange, next to the plan and see how far it strayed. A WPILOG file needs a Pose2d entry such as /RealOutputs/Odometry/Robot, in the FTC field frame like Torque’s own run logs. A CSV file needs x, y and heading columns.</p>
     <label for="sim-log-origin">CSV coordinates</label><select id="sim-log-origin"><option value="corner">Inches from the bottom-left corner (Torque, Pedro Pathing)</option><option value="center">Inches from the field centre (FTC SDK)</option></select>
     <div class="button-row"><button type="button" class="secondary" id="sim-log-open">Open robot log…</button><button type="button" class="text-button" id="sim-log-clear" hidden>Hide</button></div><dl id="sim-log-result" class="sim-telemetry"></dl><p id="sim-log-status" class="hint" role="status"></p>`;
-  const drawRobotLog=()=>{const g=$('#sim-log-path');if(!robotLog.data){g.replaceChildren();return;}g.replaceChildren(svg('polyline',{class:'sim-log-path',points:pts(robotLog.data.poses)}));
+  const drawRobotLog=()=>{robotLog.route=L().route;const g=$('#sim-log-path');if(!robotLog.data){g.replaceChildren();return;}g.replaceChildren(svg('polyline',{class:'sim-log-path',points:pts(robotLog.data.poses)}));
     const r=L().route?(()=>{try{return window.DeckRobotLog.compare(robotLog.data,L().route);}catch{return null;}})():null,box=$('#sim-log-result'),row=(k,v)=>box.append(Object.assign(document.createElement('dt'),{textContent:k}),Object.assign(document.createElement('dd'),{textContent:v}));box.replaceChildren();
     row('Log',`${robotLog.name} · ${robotLog.data.key}`);row('Poses',`${robotLog.data.poses.length} over ${(robotLog.data.poses.at(-1).t-robotLog.data.poses[0].t).toFixed(2)} s`);
     if(r){row('From the plan',`average ${r.meanError.toFixed(2)} in · worst ${r.maxError.toFixed(2)} in at (${field.round(r.worst.x)}, ${field.round(r.worst.y)})${r.worstPath!==null?` on path ${r.worstPath+1}`:''}`);row('Stopped',`${r.endError.toFixed(2)} in from the last end point`);if(r.worst)g.append(svg('circle',{class:'sim-log-worst',cx:r.worst.x,cy:r.worst.y,r:1.6}));}
     else row('From the plan','Plan a route to compare');$('#sim-log-clear').hidden=false;};
+  logRefresh=()=>{if(robotLog.data&&robotLog.route!==L().route)drawRobotLog();};
   compareBox.querySelector('#sim-log-open').onclick=async()=>{const status=compareBox.querySelector('#sim-log-status');if(!native){status.textContent='Opening robot logs needs the installed app.';return;}
     try{const file=await api.simFile('robot-log-open');if(!file)return;robotLog.data=window.DeckRobotLog.parse(file,{origin:$('#sim-log-origin').value});robotLog.name=file.name;drawRobotLog();status.textContent=robotLog.data.others.length?`Also in this log: ${robotLog.data.others.slice(0,4).join(', ')}.`:'';}catch(e){status.textContent=e.message;}};
   compareBox.querySelector('#sim-log-clear').onclick=()=>{robotLog.data=null;drawRobotLog();$('#sim-log-result').replaceChildren();$('#sim-log-clear').hidden=true;};
@@ -6128,7 +6147,7 @@ r.sensorPlace=sp;
     if(openAfterRun&&runReady()&&!video.live){openAfterRun=false;videoSay('');void editRun();}}
   async function editRun(){
     if(!runReady()&&runState!=='idle'){openAfterRun=true;videoSay('The Video editor opens when this run ends.');return;}
-    if(!runReady()){const d=$('#sim-video-run'),what={autonomous:'the autonomous',teleop:'TeleOp',match:'the full match'}[project.practice.mode];$('#sim-video-run-title').textContent=`Run ${what} first`;d.querySelector('p').textContent=`The video editor needs a run to film. Run ${what} now, and the editor opens when it ends.`;d.returnValue='';d.addEventListener('close',()=>{if(d.returnValue!=='run')return;if(setupGate())return showSetupStep(setupGate());openAfterRun=true;selectTab('run');$('#sim-run').click();},{once:true});d.showModal();$('#sim-video-run-yes').focus();return;}
+    if(!runReady()){const d=$('#sim-video-run'),what={autonomous:'the autonomous',teleop:'TeleOp',match:'the full match'}[project.practice.mode];$('#sim-video-run-title').textContent=`Run ${what} first`;d.querySelector('p').textContent=`The video editor needs a run to film. Run ${what} now, and the editor opens when it ends.`;d.returnValue='';d.addEventListener('close',()=>{if(d.returnValue!=='run')return;if(setupGate())return showSetupStep(setupGate());selectTab('run');$('#sim-run').click();openAfterRun=runState!=='idle';},{once:true});d.showModal();$('#sim-video-run-yes').focus();return;}
     const first=runData.frames()[0];if(take||studioRun===first&&studio)return selectTab('video');try{await openStudio(runData.frames(),viewNow());studioRun=first;}catch(e){status('#sim-run-status',e.message);}}
   function dropTake(){take=null;takeBox.hidden=true;studio?.clear();studioRun=null;videoTab();}
   // A finished take opens in the Video editor, with the run it filmed, so it can be cut between cameras and exported.
@@ -6160,8 +6179,8 @@ r.sensorPlace=sp;
     try{const r=await api.simFile('video-save',{name:Video.title(L().name,section,view),ext:videoRec.ext(),bytes:new Uint8Array(await blob.arrayBuffer())});videoSay(r?.message||'The video was not saved.');}catch(e){videoSay(e.message);}
   }
   async function endLive(wait){
-    clearInterval(liveTimer);video.ending=true;openAfterRun=false;videoButtons();if(wait)await new Promise(r=>setTimeout(r,wait));
-    const blob=await videoRec.stop(),view=videoShow?.view||viewNow(),seconds=(performance.now()-video.began)/1000,from=videoShow?.from,all=runData.frames(),filmed=all.filter(f=>!(from>f.time+1e-6));
+    clearInterval(liveTimer);video.ending=true;openAfterRun=false;videoButtons();const all=runData.frames();/* the next run starts a new list */if(wait)await new Promise(r=>setTimeout(r,wait));
+    const blob=await videoRec.stop(),view=videoShow?.view||viewNow(),seconds=(performance.now()-video.began)/1000,from=videoShow?.from,filmed=all.filter(f=>!(from>f.time+1e-6));
     videoRec.close();videoShow=null;Object.assign(video,{armed:false,live:false,ending:false});videoButtons();
     showTake(blob,view,{autonomous:'auto',teleop:'teleop'}[project.practice.mode]||'all',seconds,(filmed.length>1?filmed:all).slice());
   }
@@ -6169,6 +6188,7 @@ r.sensorPlace=sp;
   // The camera is the view on screen when filming starts. Autonomous practice stops a second after the robot's
   // autonomous finishes rather than waiting out the period's clock.
   videoCheck=event=>{
+    if(openAfterRun&&runState==='idle'&&!runReady())openAfterRun=false;/* that run never started */
     if(video.armed&&!video.live&&!video.ending&&runState==='running'){
       // The camera films the picture on screen: the glide's while the robot moves, so the video moves as smoothly.
       const view=viewNow();videoShow={view,aim:videoAim(),start:null,from:frame?.time,frame:()=>glide.shown||frame,trail:()=>trail};
@@ -6677,7 +6697,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // on a real robot over Torque Debug; null (nothing to check) with no robot.
   // A MotionModule cannot measure current, so there is nothing to check before its motors run.
   function driveMotorsOn(names,still){if(project.controller==='motionmodule')return Promise.resolve(null);return (setupConn||setupRobot)&&liveDebug?.running?.()&&window.DeckMotorCheck?window.DeckMotorCheck.create({debug:liveDebug}).motorsOn(names,{presence:true,still}):Promise.resolve(null);}
-  chassisCal=window.DeckChassisCal&&calRoot?window.DeckChassisCal.create({box:$('#cal-chassis'),motionModule:()=>project.controller==='motionmodule',motionRoles:mmRoles,motorsOn:driveMotorsOn,blocked:()=>calLease||swerveRun?.running()?'Another check is using the robot. Wait for it to finish.':'',debug:{servoNote:()=>liveDebug?.servoNote()||'',running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},cutSince:(t,names)=>liveDebug?.cutSince(t,names)||''},project:()=>project,C,save:()=>calSave(),
+  chassisCal=window.DeckChassisCal&&calRoot?window.DeckChassisCal.create({box:$('#cal-chassis'),motionModule:()=>project.controller==='motionmodule',motionRoles:mmRoles,motorsOn:driveMotorsOn,blocked:()=>calLease||linksCal?.busy()||swerveRun?.running()?'Another check is using the robot. Wait for it to finish.':'',debug:{servoNote:()=>liveDebug?.servoNote()||'',running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},cutSince:(t,names)=>liveDebug?.cutSince(t,names)||''},project:()=>project,C,save:()=>calSave(),
     // A swerve with no robot connected and no configuration read yet: its names are checked against the simulated robot's
     // configuration (from Setup), so its steps show instead of every name looking missing; nothing can move without a robot.
     devices:()=>{const read=project.controller==='ftc'?project.calibration?.hub?.readout||[]:[];return window.DeckLinks.devices(!read.length&&swerveHere()&&!calConnection()?sampleRobot()?.readout||[]:read,liveDebug?.latest()?.manifest||null);},cpr:()=>{const r=window.DeckWiring.state(project).rows.find(x=>x.role==='drive');return window.DeckHardware.MODELS[r?.model]?.cpr||537.7;},
@@ -6751,7 +6771,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       for(const f of fixes){const want=f.kind==='rename'?f.to:f.name,port=f.kind==='move'?f.to:f.port,hub=hubOf(f.address),x=(w.sensors||[]).find(q=>q.name===want);if(x&&hub&&Number.isInteger(port)){x.hub=hub;x.port=port;}}
       calKeepRead(()=>applyWiring(w));save();return {ok:true,text:`“${name}” is on the robot as its active configuration, with each module’s encoder named for its module. “${(from||{}).name||'The old configuration'}” stays on the robot as it was. Setup → Configure shows the new one.`};},
     needDebug:on=>{if(swerveDebug===!!on)return;swerveDebug=!!on;void debugAutoTick();},
-    openManual:()=>calSelect('imucal','measurements'),hasManual:()=>swervePerStep(),blocked:()=>calLease?'Another check is using the robot. Wait for it to finish.':!swerveRun?.running()&&!swerveSim()&&chassisCal?.busy?.()?'A check in Manual tuning → Chassis tuning is still on. Finish it there or press Stop first.':''}}):null;
+    openManual:()=>calSelect('imucal','measurements'),hasManual:()=>swervePerStep(),blocked:()=>calLease||linksCal?.busy()?'Another check is using the robot. Wait for it to finish.':!swerveRun?.running()&&!swerveSim()&&chassisCal?.busy?.()?'A check in Manual tuning → Chassis tuning is still on. Finish it there or press Stop first.':''}}):null;
   // Export → TeleOp (ui/sim-teleop-tab.js): the controller live, the chassis on its sticks, each mechanism Setup has on
   // buttons, the file sent to the robot by itself, and the one class of everything Calibrate measured. Its choices are kept
   // with the calibration; what was last sent is remembered apart, by setup.
@@ -7103,10 +7123,10 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       let xml;try{xml=RobotConfig.withMotorNames(c.xml,p.renames);RobotConfig.sendable?.(xml);}catch(e){return {ok:false,text:e.message};}
       const to=RobotConfig.configurationName(RobotConfig.copyName(c.name),setupRead?.configurations||[]);
       if(!confirm(`Put “${to}” on the robot? It is “${c.name}” with each drive motor named for its wheel: ${changes.map(r=>`${r.name} becomes ${r.to}`).join(', ')}. It becomes the robot’s active configuration, and the Robot Controller app restarts. “${c.name}” stays on the robot as it is. Op modes that use the old names need them changed too.`))return {ok:false,text:''};
-      const sent=await putConfiguration({from:c,name:to,xml});if(!sent.ok)return sent;
+      const before=configReadout();/* the old names' ports: sending reads the new ones */const sent=await putConfiguration({from:c,name:to,xml});if(!sent.ok)return sent;
       if(!owner())return {ok:false,text:'The configuration was sent. Reconnect to the same robot to check its active configuration.'};
       const back=Object.fromEntries(Object.entries(p.renames).map(([a,b])=>[b,a]));
-      chassisToSimulate(Object.fromEntries(p.rows.map(r=>[r.key,r.to])),back);window.DeckFieldAuto.renameFound(project,p);
+      chassisToSimulate(Object.fromEntries(p.rows.map(r=>[r.key,r.to])),back,before);window.DeckFieldAuto.renameFound(project,p);
       for(const r of p.rows)wheelChecked(r.key,{reversed:r.direction==='REVERSE'});save();autoSaved(false);void writeCheckpointFile(project);
       return {ok:true,renamed:true,plan:{...p,configuration:to},text:`“${to}” is on the robot as its active configuration, with each drive motor named for its wheel. Setup → Configure shows it.`};}
     window.DeckFieldAuto.host({startUse,saveResult,loadProgress,saveProgress,saveProblem:()=>saveProblem,runView,runCode,runAside,runFocus,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
@@ -7345,7 +7365,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // so a part redrawn in an animation frame never shows beside the open one. The rail is beside the pane, not in it.
   if($('#cal-mech-pane'))new MutationObserver(list=>{if(list.every(m=>m.target.closest?.('[data-chassis-fieldmap],[data-chassis-now],[data-chassis-volts],[data-chassis-rolled],[data-turn-heading]')))return;mechRail();}).observe($('#cal-mech-pane'),{childList:true,subtree:true});
   const calMech=change=>{setMech(change);calRender();};
-  $('#cal-mechs').addEventListener('change',e=>{const el=e.target,d=el.dataset,v=el.valueAsNumber;
+  $('#cal-mechs').addEventListener('change',e=>{const el=e.target,d=el.dataset,v=el.valueAsNumber;delete e.currentTarget.dataset.html;/* a value refused or clamped leaves the page's text as it was: draw the box again */
     if(d.calSet){if(!finite(v))return calRender();const scale=+d.calScale||1,keys=d.calSet.split('.'),last=keys.pop();calMech(m=>{const o=keys.reduce((a,k)=>a?.[k],m);if(o)o[last]=v/scale;});}
     else if(d.calHood){const [i,field]=d.calHood.split('|');calMech(m=>{const map=(m.shooter.hoodMap||[]).map(p=>({...p}));if(!map[+i])return;if(finite(v))map[+i][field]=v;else if(field==='pos')delete map[+i].pos;m.shooter.hoodMap=map;});}
     else if(d.calJoint){const [id,field]=d.calJoint.split('|'),next=structuredClone(project.kinematics),j=next.joints.find(x=>x.id===id);if(!j)return;const act=field==='speed'&&(next.actuators||[]).find(a=>a.joint===id);
@@ -7360,7 +7380,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   function configReadout(){const r=project.calibration?.hub?.readout;if(Array.isArray(r)&&r.length)return r;const n=setupRead?.active?.name||setupRead?.configurations?.[0],xml=n?setupRead?.files?.[n]:null;try{return xml?window.DeckHubSetup.readout(RobotConfig.parse(xml)):[];}catch{return [];}}
   // Calibrate's chassis into Simulate: each drive motor and steering servo (by Simulate's key) gets its configuration name and
   // the hub and port it is on, and an Expansion Hub the configuration does not have is not added.
-  function chassisToSimulate(devices,was={}){const read=configReadout(),devs={...project.robot.devices},wiring=JSON.parse(JSON.stringify(project.robot.wiring||{hubs:{},devices:{},sensors:[]}));wiring.hubs??={};wiring.devices??={};
+  function chassisToSimulate(devices,was={},read=configReadout()){const devs={...project.robot.devices},wiring=JSON.parse(JSON.stringify(project.robot.wiring||{hubs:{},devices:{},sensors:[]}));wiring.hubs??={};wiring.devices??={};
     // A name of '' is a wheel Calibrate set to "Not on this robot": Simulate goes back to its own name for it.
     for(const [key,name] of Object.entries(devices)){if(!name){if(devs[key]?.name){const {name:_,...rest}=devs[key];devs[key]=rest;}continue;}devs[key]={...devs[key],name};const d=read.find(x=>x.name===(Object.hasOwn(was,name)?was[name]:name));if(d?.hub&&Number.isInteger(d.port))wiring.devices['robot.'+key]={...wiring.devices['robot.'+key],hub:d.hub,port:d.port};}
     if(read.length&&!read.some(x=>x.hub&&x.hub!=='control')&&!wiring.hubs.expansion)wiring.hubs.expansion=false;
@@ -7397,7 +7417,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // A calibration goes on behind another tab, another program or another of Torque's pages until it ends, Space or Cancel is
   // pressed, or the tab closes. deckRun: one is going on the real robot; web/debug.js and web/runtime.js keep its session and
   // ui/steady-timers.js its heartbeat. runReal is settled as it starts, so a lost connection does not make it a simulated one.
-  let runReal=null,calLeaving=false,runShown=0,runOn=0,stopHeld=false;
+  let runReal=null,calLeaving=false,runShown=0,runOn=0,stopHeld=false,linksHeld=false;
   const runsGoing=()=>{const on=!!(imuCal?.state().running||markedCal?.state().running||swerveRun?.running()||chassisCal?.busy?.()||mechRun);
     if(!on)runReal=null;else runReal??=!!calConnection();return on;};
   window.deckRun=()=>runsGoing()&&runReal;
@@ -7423,7 +7443,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   const driveHeld=document.createElement('div');driveHeld.id='drive-held';driveHeld.hidden=true;
   driveHeld.innerHTML='<h2>Drive opens when the calibration ends.</h2><button type="button" class="primary danger">STOP</button>';
   driveHeld.querySelector('button').onclick=()=>stopRobot();document.querySelector('#drive-view')?.append(driveHeld);
-  function runTick(){const now=performance.now(),run=runsGoing(),going=run||checksGoing(),real=!!window.deckRun();
+  function runTick(){const now=performance.now(),run=runsGoing(),going=run||checksGoing(),real=!!window.deckRun(),held=!!linksCal?.busy();
+    if(linksHeld!==held){linksHeld=held;if(!held)chassisCal?.refresh();}/* its buttons wait for a check in Electronics */
     if(going)runShown=now;const show=going||runShown>0&&now-runShown<600;
     if(runBanner.hidden===show){runBanner.hidden=!show;document.documentElement.toggleAttribute('data-robot-run',show);}
     if(going){const asks=imuCal?.state().paused||markedCal?.state().paused||swerveRun?.state().asking;
@@ -7555,7 +7576,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       <h4>Checks with the Control Hub</h4><p class="hint">${calEsc(steps.join(' · '))}</p>
       <div class="button-row"><button type="button" class="secondary" data-cal-act="to-configure">Configure ports</button></div></section>`;
   }
+  const calJava=()=>TU.constants(calMechList().filter(x=>project.calibration.mechs[x.id]?.gates?.G8).map(x=>({name:x.name,template:x.template,rec:project.calibration.mechs[x.id]})),{when:new Date().toLocaleDateString(),lens:project.calibration.lens});
   function calGates(){
+    if(calTemp.setup!==project.setupId){for(const k in calTemp)delete calTemp[k];calTemp.setup=project.setupId;}/* another robot's gains and marks are not this one's */
     const box=$('#cal-gates');if(!box)return;
     if(chassisOnly()&&project.controller==='ftc')return calHtml(box,`<div class="cal-card" data-cal-none>${CHASSIS_ONLY_CAL}</div>`);
     const hub=project.calibration.hub,hashNow=calHubHash(),fresh=!!hub&&hub.hash===hashNow,live=!!liveDebug?.running();
@@ -7625,7 +7648,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       // What went into the simulated robot, and where Setup has changed it since.
       const sims=Object.entries(rec.applied||{}).map(([p,v])=>{const text=calSimText(p,v);if(!text)return '';const now=TU.simValueAt(project,p);return `<li>${calEsc(text)}${TU.simMeasured(rec,project,p)||!finite(now)?'':` <span class="hint">· changed in Setup to ${calEsc(calSimText(p,now).split(': ').pop())}</span>`}</li>`;}).filter(Boolean);
       const feeds=/^shooter:\d+:(flywheel|turret)$|^kin:/.test(m.id);
-      body=`<ul class="cal-summary">${lines.map(l=>`<li>${calEsc(l)}</li>`).join('')||'<li class="hint">Nothing measured: its positions are commands.</li>'}</ul><h3 class="cal-group-title">In the simulation</h3><ul class="cal-summary" data-cal-in-sim>${sims.join('')||`<li class="hint">${project.robotPreset?'Nothing: this demo’s mechanisms stay as they are.':feeds?'Nothing yet. Saving writes in what the steps above measured.':'Nothing: the simulation runs it as Setup has it.'}</li>`}</ul><div class="button-row"><button type="button" class="primary" data-cal-act="g8-commit" data-cal-mech="${id}">Save as calibrated</button><button type="button" class="secondary" data-cal-act="g8-java">Show the constants file</button></div>${calTemp.java?`<pre class="cal-java">${calEsc(calTemp.java)}</pre><div class="button-row"><button type="button" class="secondary" data-cal-act="g8-copy">Copy</button></div>`:''}`;}
+      body=`<ul class="cal-summary">${lines.map(l=>`<li>${calEsc(l)}</li>`).join('')||'<li class="hint">Nothing measured: its positions are commands.</li>'}</ul><h3 class="cal-group-title">In the simulation</h3><ul class="cal-summary" data-cal-in-sim>${sims.join('')||`<li class="hint">${project.robotPreset?'Nothing: this demo’s mechanisms stay as they are.':feeds?'Nothing yet. Saving writes in what the steps above measured.':'Nothing: the simulation runs it as Setup has it.'}</li>`}</ul><div class="button-row"><button type="button" class="primary" data-cal-act="g8-commit" data-cal-mech="${id}">Save as calibrated</button><button type="button" class="secondary" data-cal-act="g8-java">Show the constants file</button></div>${calTemp.java?`<pre class="cal-java">${calEsc(calJava())}</pre><div class="button-row"><button type="button" class="secondary" data-cal-act="g8-copy">Copy</button></div>`:''}`;}
     // A demo's mechanisms are its own: what is measured on it stays here.
     const demo=calDemo()&&CAL_SIM_GATES.includes(g)&&project.robotPreset?`<p class="hint" data-cal-demo>The ${calEsc(MECH.PRESETS[project.robotPreset]?.name||'demo')} demo’s mechanisms are its own, so what you measure here does not change the simulation. To run the simulation on these numbers, choose Customize this robot in Setup → Robot.</p>`:'';
     // The steps that move a servo say which other port gets a pulse, as Setup → Debug does.
@@ -7657,11 +7680,11 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const inRange=()=>{const u=calUnitsNow(m,rec);return finite(u)&&u>r?.lo&&u<r?.hi;};
     try{
       if(kind==='velocity'){const pts=[];for(const p of [.2,.35,.5,.65,.8]){const t0=performance.now();while(performance.now()-t0<800){out(p);await calWait(100);}pts.push({power:p,velocity:hist.slice(-6).reduce((a,x)=>a+x.u,0)/Math.max(1,hist.slice(-6).length)});}
-        out(0);const f=TU.velocityFit(pts);if(!f)throw Error('The speed did not change with power. Check that its encoder is plugged in.');rec.ff={kS:f.kS,kG:0,kV:f.kV,r2:f.r2};state.ramp={text:`Fit over ${pts.length} speeds; top speed about ${calFix(f.top,0)} RPM.`};}
+        out(0);const f=TU.velocityFit(pts);if(!f)throw Error('The speed did not change with power. Check that its encoder is plugged in.');calRec(m.id).ff={kS:f.kS,kG:0,kV:f.kV,r2:f.r2};state.ramp={text:`Fit over ${pts.length} speeds; top speed about ${calFix(f.top,0)} RPM.`};}
       else{const thr=Math.max(.5,finite(r?.lo)?(r.hi-r.lo)*.02:1);let up=null,down=null;
         for(let p=0;p<=.8&&inRange();p+=.01){out(p);await calWait(80);if(speed()>thr){up=p;break;}}out(0);await calWait(500);
         for(let p=kind==='gravity'&&up!==null?up:0;p>=-.8&&inRange();p-=.01){out(p);await calWait(80);if(speed()<-thr){down=p;break;}}out(0);
-        if(up===null||down===null)throw Error('It did not start moving both ways before reaching the power cap or its limits.');const hb=TU.holdBand(up,down);rec.ff={kS:hb.kS,kG:kind==='gravity'?hb.kG:0,kV:rec.ff?.kV??0};state.ramp={text:`Started up at ${calFix(up,2)} power and down at ${calFix(down,2)}.`};}
+        if(up===null||down===null)throw Error('It did not start moving both ways before reaching the power cap or its limits.');const hb=TU.holdBand(up,down);const now=calRec(m.id);/* a save during the ramps made it anew */now.ff={kS:hb.kS,kG:kind==='gravity'?hb.kG:0,kV:now.ff?.kV??0};state.ramp={text:`Started up at ${calFix(up,2)} power and down at ${calFix(down,2)}.`};}
       calSave();}
     catch(e){state.ramp={text:e.message};mechOff(m);calRender();}
     finally{off();}}
@@ -7672,7 +7695,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     const station=calTargetKey(),send=target=>{mechLive();
       if(station!==calTargetKey()||!liveDebug.running()||performance.now()-tuningFrameAt>500||!finite(liveDebug.values()[key]))throw Error('The connection or sensor reading changed.');
       if(!finite(target)||!vel&&!(target>=rec.range?.lo&&target<=rec.range?.hi))throw Error('Choose a target inside the measured range.');
-      return liveDebug.send(['Q',m.row.name,sensor,vel?'vel':'pos',TU.toRaw(target,t).toFixed(3),p.kP*per*g,p.kI*per*g,p.kD*per*g,(p.kF||0)*per*g,(p.kS||0)*g,(p.kG||0)*(rec.motorSign===-1?-1:1),(p.tolerance/per).toFixed(3),m.feedback?.wrap?(360/per).toFixed(3):0].join('\t'));};
+      const nums=[TU.toRaw(target,t).toFixed(3),p.kP*per*g,p.kI*per*g,p.kD*per*g,(p.kF||0)*per*g,(p.kS||0)*g,(p.kG||0)*(rec.motorSign===-1?-1:1),(p.tolerance/per).toFixed(3),m.feedback?.wrap?(360/per).toFixed(3):0];
+      if(!nums.every(x=>finite(+x)))throw Error('Torque needs a number in every box here and in Units before it can run this. Check them, then run it again.');
+      return liveDebug.send(['Q',m.row.name,sensor,vel?'vel':'pos',...nums].join('\t'));};
     try{if(!vel){send(p.from);await calWait(1500);}const got=liveDebug.record(3000);send(p.target);const [frames]=await Promise.all([got,calWait(3000)]);mechOff(m);
       const t0=frames[0]?.t??0,samples=frames.map(f=>({t:f.t-t0,value:TU.toUnits(f.v[key],t)})).filter(s=>finite(s.value)),info=TU.stepInfo(samples,vel?0:p.from,p.target,p.tolerance);
       state.step={samples,info,from:vel?0:p.from,target:p.target,text:info?`Robot: ${info.holds?`settled in ${calFix(info.settle,2)} s`:'did not settle within the tolerance'}, swung ${calFix(info.overshoot*100,0)} % past${finite(info.rise)?`, rise ${calFix(info.rise,2)} s`:''}.`:'No readings came back.'};}
@@ -7698,8 +7723,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     if(act==='to-hub'){calSelect('mechanisms');mechGo('hub');$('#cal-hub-setup').scrollIntoView({block:'center'});$('#cal-hub-setup').focus();return;}
     if(act==='to-live'){toDebug();return;}
     if(act==='to-setup'){showSetupStep('mechanisms');if(!chassisOnly())nudgeMechAdd();return;}
-    if(act==='g8-java'){const list=calMechList().filter(x=>project.calibration.mechs[x.id]?.gates?.G8);calTemp.java=TU.constants(list.map(x=>({name:x.name,template:x.template,rec:project.calibration.mechs[x.id]})),{when:new Date().toLocaleDateString(),lens:project.calibration.lens});calGates();return;}
-    if(act==='g8-copy'){void navigator.clipboard?.writeText(calTemp.java||'');return;}
+    if(act==='g8-java'){calTemp.java=true;calGates();return;}
+    if(act==='g8-copy'){void navigator.clipboard?.writeText(calJava());return;}
     if(!m)return;
     if(act==='pass'){calPass(m,b.dataset.calGate);return;}
     if(act==='g2-pulse'){b.disabled=true;const kind=calCmd(m),target=calTargetKey(),bounds=kind==='S'&&m.actuator&&window.DeckActuators.servo(m.actuator);
@@ -7708,7 +7733,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     if(act==='g2-sign'){const ms=+b.dataset.sign,p=state.pulse,t={...(rec.transform||{})};if(!p||p.target!==calTargetKey()||!p.bind&&m.template!=='T5')return;if(p?.bind){t.sign=Math.sign(p.delta||1)*ms>0?1:-1;}calPass(m,'G2',{motorSign:ms,bind:p.reading,transform:t});return;}
     if(act==='g3-v'){const v=liveDebug.values()[calKey(m,rec)];if(!finite(v))return;rec.transform={...(rec.transform||{}),analog:true,['v'+b.dataset.which]:v};calSave();return;}
     if(act==='g3-mark'){state.mark=calUnitsNow(m,rec);state.check=null;calGates();return;}
-    if(act==='g3-check'){const read=calUnitsNow(m,rec)-state.mark,actual=state.actual;if(!finite(actual)||!actual)return;state.check={read,actual,error:(read-actual)/actual};calGates();return;}
+    if(act==='g3-check'){const read=Math.abs(calUnitsNow(m,rec)-state.mark),actual=Math.abs(state.actual);if(!finite(actual)||!actual)return;state.check={read,actual,error:(read-actual)/actual};calGates();return;}
     if(act==='g3-scale'){const c=state.check;if(!c?.read)return;const t=calTransform(m,rec);rec.transform={...t,ratio:(t.ratio||1)*c.read/c.actual};state.check=null;calSave();return;}
     if(act==='g3-pass'){const t=calTransform(m,rec);
       if(calKey(m,rec).startsWith('a:')){t.unit??='deg';t.u0??=0;t.u1??=90;if(!t.analog||!finite(t.v0)||!finite(t.v1)||t.v0===t.v1||t.u0===t.u1){calTold('Capture two distinct sensor readings first.');return;}}
@@ -7730,13 +7755,14 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       const ok=res.every(([,a,b])=>finite(a)&&Math.abs(a-b)<=tol)&&Math.abs(res[0][1]-res[1][1])>tol;state.step={ok,text:res.map(([p,a])=>`At ${p}: ${calFix(a)} ${calUnit(m,rec)}`).join(' · ')+(ok?' · steady':' · still moving or no reading')+(key?'':' · no feedback bound')};calGates();},m);return;}
     // The robot's own run is kept with the gains: how long it took to settle is what the simulation moves at.
     if(act==='g7-pass'){const s=state.step,info=s?.info;calPass(m,'G7',{pid:{...calPid(m,rec)},response:info?.holds&&finite(info.settle)?{settle:info.settle,...(finite(info.rise)?{rise:info.rise}:{}),overshoot:info.overshoot,from:s.from,target:s.target}:undefined});return;}
-    if(act==='gt-cap'){const key=$(`#cal-gt-${CSS.escape(m.id)}`)?.value;if(!key)return;b.disabled=true;void liveDebug.record(1000).then(got=>{const th=state.thr=state.thr||{};if(th.key&&th.key!==key){th.a=null;th.b=null;}th.key=key;th[b.dataset.which]=got.map(f=>f.v[key]).filter(finite);th.result=th.a?.length&&th.b?.length?TU.threshold(th.a,th.b):null;calGates();});return;}
+    if(act==='gt-cap'){const key=$(`#cal-gt-${CSS.escape(m.id)}`)?.value;if(!key)return;b.disabled=true;void liveDebug.record(1000).then(got=>{const th=state.thr=state.thr||{};if(th.key&&th.key!==key){th.a=null;th.b=null;}th.key=key;th[b.dataset.which]=got.map(f=>f.v[key]).filter(finite);th.result=th.a?.length&&th.b?.length?TU.threshold(th.a,th.b):null;calGates();}).catch(error=>calTold(error.message)).finally(()=>{b.disabled=false;});return;}
     if(act==='gt-pass'){const th=state.thr;if(!th?.result||th.result.overlap)return;calPass(m,'GT',{threshold:{key:th.key,value:th.result.value,hysteresis:th.result.hysteresis,pieceAbove:th.result.above==='b'}});return;}
     if(act==='g8-commit'){const f=liveDebug?.latest().frame;calPass(m,'G8',{committed:{at:new Date().toISOString(),battery:f?.v??null,source:liveDebug?.running()?'robot':'setup'}});return;}});
-  $('#cal-gates')?.addEventListener('change',e=>{const el=e.target,d=el.dataset,m=calMechList().find(x=>x.id===d.calMech);if(!m)return;const rec=calRec(m.id),v=el.type==='number'?el.valueAsNumber:el.value,state=calTemp[m.id]??={};
+  $('#cal-gates')?.addEventListener('change',e=>{const el=e.target,d=el.dataset,m=calMechList().find(x=>x.id===d.calMech);if(!m)return;const rec=calRec(m.id),v=el.type==='number'?el.valueAsNumber:el.value,state=calTemp[m.id]??={};if(d.calT&&el.type==='number'&&!finite(v))delete e.currentTarget.dataset.html;
     if(d.calT==='actual'){state.actual=v;calGates();return;}
     if(d.calT){const t={...calTransform(m,rec),[d.calT]:el.type==='number'?(finite(v)?v:undefined):v};if(!t.analog&&m.template!=='T3')t.perTurn=TU.perTurnOf(t);rec.transform=t;calSave();return;}
-    if(d.calP){state.pid={...(state.pid||{}),[d.calP]:finite(v)?v:undefined};calGates();}});
+    if(d.calP){if(!finite(v)){const kept=calPid(m,rec)[d.calP];el.value=finite(kept)?String(kept):'';el.setCustomValidity(`Enter a number. Torque still uses ${el.value}.`);el.reportValidity();el.oninput=()=>el.setCustomValidity('');return;}
+      state.pid={...(state.pid||{}),[d.calP]:v};calGates();}});
   // The setup bar's right-click menu works here too.
   // The robot bar heads Setup and Calibrate: its right-click menu works in both.
   for(const view of [calRoot,setupRoot])view?.addEventListener('contextmenu',e=>{const b=e.target.closest('[data-setup-id],#sim-setup');if(!b)return;e.preventDefault();const r=b.getBoundingClientRect();setupMenu(b.dataset.setupId||project.setupId,e.clientX||r.left+16,e.clientY||r.bottom);});

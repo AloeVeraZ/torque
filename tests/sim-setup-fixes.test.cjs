@@ -41,6 +41,122 @@ test('a CAD part marked Turret stays Turret, and Kicker stays Kicker after a rel
   S.project.model.parts=[];assignPart({key:'k',name:'Arm <1>',children:[]},'kicker');assert.equal(choiceOf(reload()),'kicker');
 });
 
+test('swapped motor names keep each wheel on the port it was checked on',async()=>{
+  const names=['fl','fr','bl','br'],keys=['frontLeft','frontRight','backLeft','backRight'],port=['fr','fl','bl','br'];
+  const S={readout:names.map((name,i)=>({name,hub:'control',port:port.indexOf(name)})),autoSim:()=>false,activeConfig:()=>({name:'Team',xml:''}),setupConn:{},setupRead:{},confirm:()=>true,calKeepRead:f=>f(),
+    project:{robot:{devices:{},wiring:{hubs:{expansion:false}}},calibration:{}},configReadout:()=>S.readout,wheelPlan:()=>({renames:{fr:'fl',fl:'fr'},rows:keys.map((key,i)=>({key,name:port[i],to:names[i],direction:'FORWARD'}))}),
+    RobotConfig:{withMotorNames:()=>'',configurationName:n=>n,copyName:n=>n},window:{DeckFieldAuto:{renameFound(){}}},wheelChecked(){},applyWiring(w){S.project.robot.wiring=w;},
+    putConfiguration:async()=>{S.readout=names.map((name,i)=>({name,hub:'control',port:i}));return {ok:true};}};
+  const {putWheelNames}=run(['putWheelNames','chassisToSimulate'],S);assert.equal((await putWheelNames({})).ok,true);
+  assert.deepEqual(keys.map(k=>S.project.robot.wiring.devices['robot.'+k].port),[0,1,2,3]);
+});
+
+// Calibrate's mechanism panels: one motor on a lift, its record, and what Torque Debug is sent.
+function calRig(rec={}){
+  const {$,els}=page(),m={id:'lift',name:'Lift',template:'T1',row:{name:'lift'},feedback:{},sensors:[]},on={},box={dataset:{html:'old'},addEventListener:(type,fn)=>{on[type]=fn;}};els['#cal-gates']=box;let now=0,at=0;const heard=[],sent=[];
+  const S={$,m,sent,TU:require('../ui/sim-tune.js'),finite:Number.isFinite,mechRun:null,mechOff(){},calTemp:{setup:'a'},calOpen:{},performance:{now:()=>now},tuningFrameAt:0,calTargetKey:()=>'robot',calKey:()=>'m:lift:pos',calCmd:()=>'M',calFix:v=>String(v),calUnit:()=>'°',
+    project:{setupId:'a',robot:{},mechanisms:{shooter:{}},calibration:{mechs:{lift:{range:{lo:-1000,hi:1000},transform:{perTurn:1},...rec}}}},calRec:id=>S.project.calibration.mechs[id],calTransform:(_m,r)=>r.transform,calUnitsNow:()=>at,calMechList:()=>[m],calGates(){S.drawn=(S.drawn||0)+1;},calRender(){},calSave(){},
+    window:{DeckHardware:{MODELS:{}},DeckWiring:{state:()=>({rows:[]})}},liveDebug:{listen:fn=>{heard.push(fn);return ()=>{};},running:()=>true,values:()=>({'m:lift:pos':at}),send:async l=>{sent.push(l);},record:async()=>[]}};
+  S.calWait=async ms=>{S.tuningFrameAt=now+=ms;const p=+(sent.at(-1)||'').split('\t')[2]||0;at+=p>.1?5:p<-.05?-5:0;for(const f of heard)f({t:now},{'m:lift:pos':at});S.during?.();};
+  return {S,els,box,on,at:v=>{at=v;}};
+}
+test('the hold measured by the ramps is kept when something else saves Calibrate meanwhile',async()=>{
+  const {S}=calRig(),{calRamp}=run(['calRamp'],S);S.during=()=>{S.project.calibration=structuredClone(S.project.calibration);};
+  await calRamp(S.m);assert.ok(S.project.calibration.mechs.lift.ff?.kS>0,'the result went to a record nothing reads');
+});
+test('a gain that is not a number keeps the last good one, says so in its box, and is never sent',async()=>{
+  const {S,on}=calRig({pid:{kP:.02,kI:0,kD:0,tolerance:2,from:0,target:45}}),{calStep}=run(['calFree','calPid','calStep',/^\s*\$\('#cal-gates'\)\?\.addEventListener\('change'/],S,['calStep']);
+  const type=v=>{const el={dataset:{calP:'kP',calMech:'lift'},type:'number',value:Number.isFinite(v)?String(v):'',valueAsNumber:v,setCustomValidity(t){this.why=t;},reportValidity(){this.said=this.why;}};on.change({target:el});return el;};
+  type(.05);const el=type(NaN);assert.equal(el.value,'0.05');assert.match(el.said,/number.*0\.05/);
+  await calStep(S.m);assert.equal(S.sent.filter(l=>l.startsWith('Q')).length,2);for(const l of S.sent)assert.doesNotMatch(l,/NaN|undefined/);assert.equal(+S.sent.find(l=>l.startsWith('Q')).split('\t')[5],.05);
+  S.sent.length=0;S.calTemp.lift.pid={kP:undefined};await calStep(S.m);assert.deepEqual(S.sent.filter(l=>l.startsWith('Q')),[]);assert.match(S.calTemp.lift.step.text,/number/);
+  delete S.calTemp.lift.pid;S.project.calibration.mechs.lift.transform={analog:true,v0:0,v1:3,u0:90,u1:90};await calStep(S.m);assert.deepEqual(S.sent.filter(l=>l.startsWith('Q')),[]);
+});
+test('gains, marks and readings still being worked on stay with their robot',()=>{
+  const {S}=calRig();delete S.calGates;S.calTemp.lift={pid:{kP:9},mark:4};const {calGates}=run(['calGates'],S);
+  S.$=()=>null;calGates();assert.equal(S.calTemp.lift?.pid.kP,9);S.project.setupId='b';calGates();assert.equal(S.calTemp.lift,undefined);
+});
+test('a turn the other way round measures the same scale',()=>{
+  const {S,on,at}=calRig();run([/^\s*\$\('#cal-gates'\)\?\.addEventListener\('click'/],S,[]);
+  const press=act=>on.click({target:{closest:q=>q==='[data-cal-act]'?{dataset:{calAct:act,calMech:'lift'}}:null}});
+  S.calTemp.lift={mark:0,actual:90};at(-45);press('g3-check');assert.equal(S.calTemp.lift.check.read,45);assert.equal(S.calTemp.lift.check.error,-.5);
+  press('g3-scale');assert.equal(S.project.calibration.mechs.lift.transform.ratio,.5);
+});
+test('the constants file shown and copied follows what is measured after it was opened',async()=>{
+  const {S,on}=calRig({gates:{G8:{}}}),copied=[];let saved='first';Object.assign(S,{TU:{constants:()=>saved},navigator:{clipboard:{writeText:async t=>{copied.push(t);}}}});
+  run([/^\s*const calJava=/,/^\s*\$\('#cal-gates'\)\?\.addEventListener\('click'/],S,[]);const press=act=>on.click({target:{closest:q=>q==='[data-cal-act]'?{dataset:{calAct:act}}:null}});
+  press('g8-java');saved='second';press('g8-copy');assert.deepEqual(copied,['second']);
+});
+test('Capture can be pressed again after the readings could not be recorded',async()=>{
+  const {S,on}=calRig();S.CSS={escape:v=>v};S.$('#cal-gt-lift').value='d:beam';S.liveDebug.record=()=>Promise.reject(Error('The robot disconnected.'));
+  run([/^\s*\$\('#cal-gates'\)\?\.addEventListener\('click'/],S,[]);const b={dataset:{calAct:'gt-cap',calMech:'lift',which:'a'}};
+  const loud=()=>{};process.once('unhandledRejection',loud);on.click({target:{closest:q=>q==='[data-cal-act]'?b:null}});assert.equal(b.disabled,true);await tick();await tick();process.off('unhandledRejection',loud);assert.equal(b.disabled,false);
+});
+test('a box in Calibrate shows the value Torque kept, not the one it refused',()=>{
+  const {S,els}=calRig(),on={},box=S.$('#cal-mechs');Object.assign(box,{dataset:{html:'same'},addEventListener:(t,f)=>{on[t]=f;}});S.calRender=()=>{S.seen=box.dataset.html;};
+  run([/^\s*\$\('#cal-mechs'\)\.addEventListener\('change'/],S,[]);on.change({currentTarget:box,target:{dataset:{calSet:'shooter.rpm'},valueAsNumber:NaN}});assert.equal(S.seen,undefined);assert.ok('seen' in S);
+  const gates=calRig({transform:{cpr:28}});gates.S.calSave=()=>{gates.S.seen=gates.box.dataset.html;};run([/^\s*\$\('#cal-gates'\)\?\.addEventListener\('change'/],gates.S,[]);
+  gates.on.change({currentTarget:gates.box,target:{dataset:{calT:'cpr',calMech:'lift'},type:'number',value:'',valueAsNumber:NaN}});assert.equal(gates.S.seen,undefined);
+});
+
+// ---- Simulate
+test('a robot log is compared again when the route changes under it',()=>{
+  let route={n:1},n=0;const S={robotLog:{data:{},route:{n:1}},L:()=>({route}),drawRobotLog(){n++;S.robotLog.route=route;},logRefresh:null};S.robotLog.route=route;
+  run([/^\s*logRefresh=/],S,[]);S.logRefresh();assert.equal(n,0);route={n:2};S.logRefresh();S.logRefresh();assert.equal(n,1);
+  assert.match(take('draw'),/logRefresh\?\.\(\)/);assert.match(take('drawRobotLog'),/robotLog\.route=/);
+});
+test('a video filmed to the end of a run keeps that run’s frames when the next run starts first',async()=>{
+  let frames=[{time:0},{time:1}],shown=null;const stop=deferred(),S={runData:{frames:()=>frames},video:{began:0},videoShow:{view:'3d',from:0},videoRec:{stop:()=>stop.promise,close(){}},project:{practice:{mode:'match'}},showTake:(...a)=>{shown=a[4];}};
+  const {endLive}=run(['endLive'],S),done=endLive(0);frames=[];stop.resolve({});await done;assert.deepEqual(shown,[{time:0},{time:1}]);
+});
+test('a run that never started does not open the video editor after some later one',()=>{
+  const S={openAfterRun:true,runState:'starting',ready:false,runReady:()=>S.ready,video:{}};run([/^\s*videoCheck=event=>/],S,[]);
+  S.videoCheck();assert.equal(S.openAfterRun,true);S.runState='idle';S.ready=true;S.videoCheck();assert.equal(S.openAfterRun,true,'a run that did end still opens it');
+  S.ready=false;S.videoCheck();assert.equal(S.openAfterRun,false);
+});
+test('Run and film asks for the editor once its run has started',()=>{
+  const {$}=page(),on={},d=$('#sim-video-run');Object.assign(d,{querySelector:()=>({}),addEventListener:(t,f)=>{on[t]=f;},showModal(){}});
+  const S={$,openAfterRun:false,runState:'idle',runReady:()=>false,setupGate:()=>null,video:{},project:{practice:{mode:'teleop'}},selectTab(){S.videoCheck();}};$('#sim-run').click=()=>{S.runState='starting';S.videoCheck();};
+  const {editRun}=run([/^\s*videoCheck=event=>/,'editRun'],S);void editRun();d.returnValue='run';on.close();assert.equal(S.openAfterRun,true);
+});
+test('a check in Electronics holds Chassis tuning’s own buttons',()=>{
+  const text=lines.find(l=>/^\s*chassisCal=window\.DeckChassisCal/.test(l)),code=/motorsOn:driveMotorsOn,blocked:(\(\)=>.*?),debug:/.exec(text)[1],held=(...a)=>new Function('calLease','swerveRun','linksCal','return ('+code+')()')(...a);
+  assert.equal(held(null,null,{busy:()=>false}),'');assert.match(held(null,null,{busy:()=>true}),/^Another check is using the robot\./);assert.equal(held(null,null,null),'');
+});
+
+// A lift with named positions and a saved action, and two routes whose pin and path use them.
+function named(){
+  const K=require('../ui/sim-kinematics.js'),planner=require('../ui/sim-planner.js'),pins=()=>[{x:1,y:2,...planner.pinEffects({steps:[{action:'Lift up',seconds:1},{action:'Shoot'},{action:'Score high'}],path:{steps:[{action:'lift to 12'}]}})}];
+  const kin=()=>K.sanitize({joints:[{id:'lift',name:'Lift',type:'prismatic',axis:[0,0,1],lower:0,upper:30,states:{up:20,down:0},drive:{signal:'action'}}],actuators:[{id:'lift_motor',name:'Lift',joint:'lift',kind:'dcmotor'}],actions:[{name:'Score high',steps:[{actuator:'lift_motor',command:{state:'up'}}]}]});
+  const layout=id=>({id,field:'empty',width:144,height:144,start:null,zones:[],pins:pins(),route:{},tested:{}}),S={MECH,planner,window:{DeckKinematics:K},project:{setupId:'a',layouts:[layout('1'),layout('2')],kinematics:kin(),mechanisms:{}},planHistories:new Map(),lastPlan:null,snapshot:()=>structuredClone({...S.project,setups:undefined}),sanitize:v=>v,save(){S.saves=(S.saves||0)+1;}};
+  S.L=()=>S.project.layouts[0];S.PLAN_KEYS=['start','zones','pins','clearance','style','rotate','alliance'];const fns=run(['planKey','partsRenamed','tileRename','ROBOT_SKIP','robotState','robotHistory','recordRobot','stepRobot'],S,['partsRenamed','tileRename','planKey','robotHistory','recordRobot','stepRobot']);
+  return {S,K,...fns,words:()=>S.project.layouts.map(l=>[...l.pins[0].steps,...l.pins[0].path.steps].map(s=>s.action))};
+}
+test('a renamed mechanism keeps its name on every route, and Undo puts both back',async()=>{
+  const {S,tileRename,stepRobot,recordRobot,words}=named(),old=['Lift up','Shoot','Score high','lift to 12'],fresh=['Elevator up','Shoot','Score high','Elevator to 12'];recordRobot();
+  S.project.layouts[1].pins.push({x:0,y:0,steps:[],path:{steps:[]}});const plain=S.project.layouts[1].pins[1];tileRename('kin:lift','Elevator');recordRobot();
+  assert.deepEqual(words(),[fresh,fresh]);assert.match(S.project.layouts[0].pins[0].action,/^Elevator up 1 s then Shoot/);assert.equal(S.project.layouts[1].route,null);assert.equal(S.project.layouts[1].tested,null);assert.deepEqual(plain,{x:0,y:0,steps:[],path:{steps:[]}});
+  await stepRobot(true);assert.equal(S.project.kinematics.joints[0].name,'Lift');assert.deepEqual(words().map(w=>w.map(x=>x.toLowerCase())),[old,old].map(w=>w.map(x=>x.toLowerCase())));
+  await stepRobot(false);assert.deepEqual(words(),[fresh,fresh]);
+});
+test('a renamed position or saved action keeps its name on every route',()=>{
+  const {S,K,partsRenamed,words}=named(),was=S.project.kinematics,k=structuredClone(was);K.renameState(k,k.joints[0],'up','top');k.actions[0].name='Score low';S.project.kinematics=K.sanitize(k);partsRenamed(was);
+  assert.deepEqual(words()[1],['Lift top','Shoot','Score low','lift to 12']);
+  const gone=S.project.kinematics,d=structuredClone(gone);d.actions=[];d.joints[0].states={};d.actuators[0].states&&(d.actuators[0].states={});S.project.kinematics=K.sanitize(d);partsRenamed(gone);assert.deepEqual(words()[1],['Lift top','Shoot','Score low','lift to 12'],'a deleted one is not renamed to something else');
+});
+test('a new name too long for a step leaves the old words, never a shorter move',()=>{
+  const {S,tileRename}=named(),p=S.project.layouts[0].pins[0];p.path.steps[0].action='Lift to 120';tileRename('kin:lift','A lift with a very long name on the b');assert.equal(p.path.steps[0].action,'Lift to 120');
+});
+test('Chassis tuning is drawn again once a check in Electronics ends',()=>{
+  let busy=true,drawn=0;const S={linksHeld:false,runShown:0,linksCal:{busy:()=>busy},chassisCal:{refresh(){drawn++;}},runsGoing:()=>false,checksGoing:()=>false,window:{deckRun:()=>false},runBanner:{hidden:true,querySelector:()=>null},document:any()},{runTick}=run(['runTick'],S);
+  runTick();assert.equal(drawn,0);busy=false;runTick();runTick();assert.equal(drawn,1);
+});
+test('Undo in Path planning keeps the new name of a mechanism renamed since',()=>{
+  const {S,planKey,tileRename}=named(),state=()=>JSON.stringify(S.PLAN_KEYS.map(k=>S.project.layouts[0][k]??null));
+  S.planHistories.set(planKey(),{undo:[state()],redo:[]});S.lastPlan={key:planKey(),state:state()};tileRename('kin:lift','Elevator');
+  assert.equal(JSON.parse(S.planHistories.get(planKey()).undo[0])[2][0].steps[0].action,'Elevator up');assert.equal(S.lastPlan.state,state(),'the rename is not a step of its own');
+});
+
 // Which hub is which: a pretend Torque Debug whose install, start and pulse answer when the test says so.
 function hubTestRig(){
   const gates={install:[],start:[],pulse:[]},log=[],wait=name=>()=>{const d=deferred();gates[name].push(d);log.push(name);return d.promise;};

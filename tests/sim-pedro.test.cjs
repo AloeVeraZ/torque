@@ -109,6 +109,15 @@ test('Pedro starter constants for two and three odometry pods with the hub IMU',
   assert.match(three,/c\.leftPodY\.set\(6\.0\);/);assert.match(three,/c\.rightPodY\.set\(-6\.0\);/);assert.match(three,/c\.strafePodX\.set\(-3\.0\);/);assert.doesNotMatch(three,/PinpointConfig|OTOSConfig/);
 });
 
+test('Pedro reads the encoder itself, so an old calibration of a pod on a reversed drive motor is turned round for it',()=>{
+  const F=require('../ui/sim-ftc.js'),tuning={maxForward:86.6,maxStrafe:69.3,forwardDeceleration:83.8,strafeDeceleration:68.9,linearBrakeForward:.0941,linearBrakeStrafe:.0403,quadraticBrakeForward:.00176,quadraticBrakeStrafe:.00237,headingBrakeLinear:.0601,headingBrakeQuadratic:.00486,headingP:3.95,translationalP:.304,translationalSmall:.101};
+  const way=(loc,par,odometry)=>{const text=Pedro.starterConstants({hardware:F.hardware({drivetrain:'mecanum',length:17,width:17,driveRpm:500,devices:{[loc==='odometry'?'par':'par_left']:{name:par}},odometry},loc),tuning});return (loc==='odometry'?/xPodDirection\.set\(Encoder\.(\w+)/:/leftEncoderDirection\.set\(Encoder\.(\w+)/).exec(text)[1];};
+  for(const [loc,key] of [['odometry','par'],['odometry3','par_left']]){const old=reversed=>({pods:{[key]:{reversed,y:5.5}}});
+    // The front left motor is reversed, the front right is not.
+    assert.equal(way(loc,'front_left',old(true)),'FORWARD');assert.equal(way(loc,'front_left',old(false)),'REVERSE');assert.equal(way(loc,'front_right',old(true)),'REVERSE');
+    assert.equal(way(loc,'pod',old(true)),'REVERSE');assert.equal(way(loc,'front_left',{...old(true),podCounts:'encoder'}),'REVERSE');assert.equal(way(loc,'front_left',undefined),'FORWARD');}
+});
+
 test('names with Java unicode escapes or comment ends stay inside comments and strings',()=>{
   const X=require('../ui/sim-export.js'),F=require('../ui/sim-ftc.js');
   const name='Red \\u002a/ "auto" */ \\\\u000a end',start={x:20,y:24,heading:0},layout={...layoutOf(start),name};

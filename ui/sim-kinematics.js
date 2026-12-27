@@ -533,7 +533,7 @@
         if(s.wait!==undefined){if(this.met(s.wait)||finite(s.timeout)&&this.time-st.start>=s.timeout-1e-9)st.end=this.time;return;}
         const axis=this.axes.get(s.actuator)||this.axes.get('joint:'+s.actuator);if(!axis){st.end=this.time;return;}
         const timed=finite(s.seconds)||axis.velocity!==null||axis.effort!==null;if((!timed||this.time-st.start>=(s.seconds??0)-1e-9)&&(axis.velocity!==null||axis.effort!==null||axis.done)){st.end=this.time;if((axis.velocity!==null||axis.effort!==null)&&finite(s.seconds))axis.spin(0);}});
-      if(r.cycle<(r.action.repeat||1)&&r.steps.every(x=>x.end!==null)){r.cycle++;r.t0=this.time;r.steps=steps.map(()=>({start:null,end:null}));this.stepAction(r);}
+      if(r.cycle<(r.action.repeat||1)&&r.steps.every(x=>x.end!==null)){r.cycle++;(r.past??=[]).push(r.steps);r.t0=this.time;r.steps=steps.map(()=>({start:null,end:null}));this.stepAction(r);}
     }
     // Sends every mover of a goal ({moverId: value}) to its value so all arrive together: each trapezoid is the slowest
     // one's, time-scaled (speed × k, acceleration × k²). Motor and pneumatic movers are sent as they are.
@@ -633,11 +633,12 @@
     d.running.push(r);d.stepAction(r);record();
     for(let k=0;k<144000&&r.steps.some(x=>x.end===null);k++){d.tick(dt,{});record();}
     const at=t=>Math.min(Math.round(t/dt),Object.values(values)[0]?.length-1||0),out=[];
-    const flat=(run,depth)=>run.action.steps.forEach((s,i)=>{const st=run.steps[i],start=st.start??d.time,end=st.end??d.time,extra=depth?{depth}:{};
+    const flat=(run,depth)=>[...(run.past||[]),run.steps].forEach((round,n)=>{const from=out.length;run.action.steps.forEach((s,i)=>{const st=round[i],start=st.start??d.time,end=st.end??d.time,extra=depth?{depth}:{};
       if(s.action!==undefined){out.push({action:s.action,start,end,velocity:null,...extra});if(st.child)flat(st.child,depth+1);}
       else if(s.pose!==undefined||s.reach!==undefined){out.push({[s.pose!==undefined?'pose':'reach']:s.pose??s.reach,start,end,velocity:null,...extra});for(const id of st.movers||[])out.push({actuator:id,start,end,from:values[id]?.[at(start)],to:values[id]?.[at(end)],velocity:null,depth:depth+1});}
       else if(s.wait!==undefined)out.push({wait:s.wait,start,end,met:st.end!==null&&d.met(s.wait),velocity:null,...extra});
       else out.push({actuator:s.actuator,start,end,from:values[s.actuator]?.[at(start)],to:values[s.actuator]?.[at(end)],velocity:null,...extra});});
+      if(n)for(let k=from;k<out.length;k++)out[k].cycle=n+1;});
     flat(r,0);
     return {steps:out,duration:Math.max(0,...out.map(s=>s.end)),track:{dt,values}};
   }

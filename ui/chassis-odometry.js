@@ -298,7 +298,7 @@
       const turn=wrap(p.heading-before.heading),dt=(t-stamp)/1000;
       for(const pod of ch.pods){
         const inches=pod.key==='perp'?left+pod.x*rad(turn):forward-pod.y*rad(turn);
-        counts[pod.name]+=inches*ch.podTicksPerIn;
+        counts[pod.name]+=inches*ch.podTicksPerIn*(pod.turned?-1:1);
       }
       const d=ch.kind==='pinpoint'?mm:1,nominal=C().POD_TYPES[ch.odo.pinpoint.pods].ticksPerMm;
       ex+=(forward-ch.odo.pinpoint.xOffset*rad(turn))*mm*nominal;
