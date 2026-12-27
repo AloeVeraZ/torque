@@ -38,7 +38,7 @@ async function build(){
   // Never include private CAD, robot data, local caches, Electron preload scripts or Node modules.
   // The Starter Mecanum kit is the CAD the website ships (ui/assets/robots/NOTICES.md).
   for(const f of fs.readdirSync(ui))if(/\.(js|css)$/.test(f)||/^icon\.(svg|png)$/.test(f))copy(path.join(ui,f),f);
-  for(const f of ['ftc/ds.css','ftc/robocol.js','ftc/pages.js','ftc/trip-run.js','ftc/torque-own.js','ftc/ds.js','ftc/robot-config.js','ftc/mech-photos.js','ftc/device-art.js','ftc/pinout.js','ftc/usb-kinds.js','ftc/inspection.js','fonts','assets/calibrate','assets/mechanisms','assets/scenes','assets/motionmodule',
+  for(const f of ['ftc/ds.css','ftc/robocol.js','ftc/pages.js','ftc/trip-run.js','ftc/torque-own.js','ftc/ds.js','ftc/robot-config.js','ftc/mech-photos.js','ftc/device-art.js','ftc/pinout.js','ftc/usb-kinds.js','ftc/inspection.js','fonts','assets/navigation','assets/calibrate','assets/mechanisms','assets/scenes','assets/motionmodule',
     'assets/robots/components/motionmodule.glb.gz','assets/robots/strafer.glb.gz','vendor/react.js','vendor/three-view.js','vendor/planning.js'])copy(path.join(ui,f),f);
   for(const f of fs.readdirSync(path.join(ui,'vendor/licenses')))if(!f.includes('CAD-NOTICES'))copy(path.join(ui,'vendor/licenses',f),'vendor/licenses/'+f);
   copy(path.join(ui,'assets/robots/NOTICES.md'),'vendor/licenses/ROBOT-CAD-NOTICES.md');

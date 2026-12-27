@@ -1,0 +1,80 @@
+.rail-credit,.rail-tip { display:none }
+@media (min-width:861px) and (min-height:440px) and (hover:hover) {
+  body.driver-station:has(:is(#setup-view,#calibrate-view,#simulation-view,#export-view):not([hidden])) {
+    --rail:64px;
+    --chrome:light-dark(#fff,var(--surface));
+    background:light-dark(#f8f8f9,var(--bg));
+    > header { background:var(--chrome); }
+    @media(min-width:1181px) {
+      :root:not([data-font-wide]) & > header nav .tab .ui-icon { display:none; }
+    }
+    > header nav .tab.active { background:transparent; color:var(--accent-text); }
+    > :is(#setup-view,#calibrate-view,#simulation-view,#export-view) {
+      padding-inline:calc(var(--rail) + 18px) 18px;
+      box-sizing:border-box;
+    }
+    .sim-setup-bar { border-bottom:1px solid var(--line); padding-bottom:9px; }
+    :is(.flow-steps,.sim-navigation,.flow-groups) { display:contents; }
+    .editor-rail {
+      position:fixed; inset:var(--bar-height) auto 0 0; z-index:3;
+      display:flex; flex-direction:column; align-items:center; gap:4px;
+      width:var(--rail); max-width:none; box-sizing:border-box;
+      padding:6px 4px 84px; overflow:auto; scrollbar-width:none;
+      background:var(--chrome); border:0; border-right:1px solid var(--line);
+    }
+    .editor-rail > button, > header nav #web-save-folder-tab {
+      position:relative; flex:none; display:grid; place-items:center;
+      width:54px; height:44px; min-height:44px; margin:0; padding:0;
+      color:var(--text); border:1px solid transparent; border-radius:7px;
+      background:none; box-shadow:none; font-size:0; gap:0; line-height:0;
+      &:is([data-here],[aria-selected=true]), &:hover:not(:disabled) {
+        color:var(--accent-text); background:var(--accent-soft);
+      }
+      &:focus-visible { outline-offset:-2px; }
+      &:is([data-state=incomplete],[data-state=attention]) {
+        color:var(--edge); background:color-mix(in srgb,var(--edge) 15%,var(--chrome));
+        &[data-here], &:hover { border-color:var(--edge); background:color-mix(in srgb,var(--edge) 24%,var(--chrome)); }
+      }
+      &[data-state=incomplete] { --edge:var(--bad); }
+      &[data-state=attention] { --edge:var(--warn); }
+      &[data-state=done] { border-color:var(--ok); }
+      &::after { position:absolute; right:4px; top:5px; font-size:13px; line-height:1; }
+      & .flow-num, &::before {
+        position:absolute; inset:0; grid-area:auto; display:block; width:22px; height:22px;
+        color:inherit; background:currentColor; mask:var(--glyph) center/contain no-repeat;
+        font-size:0; margin:auto;
+      }
+    }
+    [data-flow=connect] { --glyph:url(assets/navigation/connected.png); }
+    :is([data-flow=robot],[data-flow=imucal],[data-flow=controller]) { --glyph:url(assets/navigation/robot.png); }
+    [data-flow=mechanisms] { --glyph:url(assets/navigation/gears.png); }
+    [data-flow=setup] { --glyph:url(assets/navigation/processor.png); }
+    [data-flow=configure] { --glyph:url(assets/navigation/settings.png); }
+    :is([data-flow=fieldcam],[data-tab=field]) { --glyph:url(assets/navigation/map.png); }
+    [data-tab=plan] { --glyph:url(assets/navigation/route.png); }
+    [data-tab=run] { --glyph:url(assets/navigation/circled-play.png); }
+    [data-tab=video] { --glyph:url(assets/navigation/video-editing.png); }
+    [data-export-tab=auto] { --glyph:url(assets/navigation/autonomous-vehicles.png); }
+    [data-export-tab=teleop] { --glyph:url(assets/navigation/controller.png); }
+    > header nav #web-save-folder-tab {
+      position:fixed; bottom:32px; left:4px;
+      --glyph:url(assets/navigation/opened-folder.png);
+      &::before { content:""; }
+      & svg { display:none; }
+      & span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+    }
+    > .rail-credit {
+      display:block; position:fixed; left:0; bottom:0; width:calc(var(--rail) - 1px);
+      text-align:center; font-size:11px; line-height:30px; color:var(--muted); z-index:4;
+    }
+    > .rail-tip:not([hidden]) {
+      display:block; position:fixed; transform:translateY(-50%); pointer-events:none;
+      z-index:1001; background:#242424; color:white; padding:8px 10px;
+      border-radius:6px; font:500 14px/1.25 var(--font); box-shadow:0 4px 16px #0002;
+      &::before { content:""; position:absolute; left:-5px; top:calc(50% - 5px);
+        width:10px; height:10px; background:inherit; transform:rotate(45deg); }
+    }
+    #setup-tools:not([hidden]) { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px; }
+    #setup-tools > button { margin:0; }
+  }
+}

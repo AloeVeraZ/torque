@@ -1,0 +1,51 @@
+'use strict';
+const {env}=require('./no-robot.cjs');
+const {isolate}=require('./fixtures/web-browser.cjs');
+const {serve}=require('../tools/web.cjs');
+const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node_modules/playwright-core');
+const assert=require('node:assert/strict');
+(async()=>{
+  const server=serve(undefined,0);
+  await new Promise(resolve=>server.once('listening',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/torque/';
+  const browser=await chromium.launch({channel:'chrome',env:env()});
+  try{
+    const ctx=await browser.newContext({viewport:{width:1380,height:836}});
+    await isolate(ctx,url);
+    const page=await ctx.newPage(),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    page.setDefaultTimeout(5000);
+    await page.goto(url);await page.click('#web-opt-out');await page.click('#web-opt-confirm');
+    for(const [section,labels] of Object.entries({
+      'robot-setup':['Connect','Robot','Mechanisms','Hubs','Configure'],
+      calibrate:['Robot','Field'],simulate:['Field','Path planning','Run & review','Video editor'],export:['Autonomous','TeleOp']
+    })){
+      await page.click('#'+section+'-tab');
+      const buttons=page.locator('.editor-rail:visible > button:visible');
+      assert.equal(await buttons.count(),labels.length);
+      let bottom=0;
+      for(const [i,label] of labels.entries()){
+        const b=buttons.nth(i),rect=await b.boundingBox();
+        assert.ok(rect.x<10&&rect.y>=bottom,label);
+        bottom=rect.y+rect.height;
+        await b.hover();
+        assert.equal(await page.innerText('.rail-tip'),label);
+        assert.ok(await b.locator('.flow-num').evaluate(n=>getComputedStyle(n).maskImage.includes('/assets/navigation/')));
+      }
+      await buttons.first().click();
+      await page.keyboard.press('ArrowDown');
+      assert.ok(await buttons.nth(1).evaluate(b=>b.matches(':focus:is([aria-selected=true],[data-here])')),section);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.isVisible('.rail-tip'),false);
+    }
+    const folder=page.locator('#web-save-folder-tab');
+    await folder.hover();
+    assert.equal(await page.innerText('.rail-tip'),'Save to a folder');
+    await folder.click();await page.click('#web-save-folder-later');
+    await page.setViewportSize({width:800,height:720});
+    assert.equal(await page.locator('.rail-credit').isVisible(),false);
+    assert.ok(await page.locator('#export-tab-auto').evaluate(b=>parseFloat(getComputedStyle(b).fontSize)>0));
+    assert.deepEqual(errors,[]);
+    console.log('PASS: editor sidebar icons, labels, keyboard navigation, folder dialog and narrow layout.');
+  }finally{await browser.close();server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
