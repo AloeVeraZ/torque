@@ -57,4 +57,8 @@ test('an action named like another pin\'s steps ("Lift then Claw") runs those st
   compiles(files);
   // The export asks before a TeamCode folder's shared files go from one route to another, by the name in their header.
   const next=base.replace('"Places"','"Blue"');assert.notEqual(next,base);assert.equal(F.otherRoute(base,base),'');assert.match(F.otherRoute(base,next),/“Places”.*“Blue”/);assert.equal(F.otherRoute('class Mine {}',next),'');
+  // The Pedro export of the same route writes the same file names for Pedro's own Pose, so the autonomous already there would stop building.
+  const pedro=(name=layout.name)=>Object.entries(Pedro.files({route:r,layout:{...layout,name},setupName:'Test'}).files).find(([k])=>k.endsWith('/RouteActions.java'))[1];
+  for(const [there,now] of [[base,pedro()],[pedro(),base]])assert.match(F.otherRoute(there,now),/Pedro Pathing 3.*use OnBot Java instead of TeamCode folder/);
+  assert.equal(F.otherRoute(pedro(),pedro()),'');assert.match(F.otherRoute(pedro(),pedro('Blue')),/“Places”.*“Blue”.*Java package/);assert.doesNotMatch(F.otherRoute(pedro(),pedro('Blue')),/OnBot/);
 });

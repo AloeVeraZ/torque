@@ -2809,7 +2809,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     try{if(setupChecking)await setupChecking;if(gen!==setupGen)throw Error(HUB_UNPLUGGED);var out=await task();}catch(e){if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();setupRender();throw e;}
     if(gen!==setupGen)throw Error(HUB_UNPLUGGED);setupFree();await setupRead_();if(gen!==setupGen)throw Error(HUB_UNPLUGGED);return out;}
   // The same with what it is doing on the screen, and what went wrong too. Answers whether it happened.
-  async function setupAct(doing,task){const gen=setupGen;if(window.deckRun?.()){setupFail(RUN_FIRST);return false;}setupFail('');setupNote(doing);try{await setupDo(()=>{setupNote(doing);return task();});return true;}catch(e){if(gen===setupGen)setupFail(e.message);return false;}}
+  async function setupAct(doing,task){const gen=setupGen,say=text=>{setupFail(text);if(flowStep==='configure')configEditor?.say(text,!!text);/* Hubs' notice does not show on Configure */return false;};if(window.deckRun?.())return say(RUN_FIRST);say('');setupNote(doing);try{await setupDo(()=>{setupNote(doing);return task();});return true;}catch(e){return gen===setupGen&&say(e.message);}}
   // ---- the robot's own configuration, built from its Setup (the names and ports Configure set, the hubs on its wiring), never typed
   // twice. With no Control Hub it is the virtual robot's: Configure edits it and its changes go back into Setup, Debug and
   // Calibrate show it. With a hub plugged in it goes straight onto the robot; Save as file takes it out either way.
