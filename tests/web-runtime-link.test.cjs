@@ -216,7 +216,7 @@ linkTest('tuning sync checks the active configuration and stages its write',asyn
 linkTest('what the website does not do yet says so, and cleanup calls stay quiet',async()=>{
   const w=await world();
   for(const [a,d] of [['debug-mm-spin',{}],['debug-start',{host:'mm:10.0.0.7'}],['read-all',{host:'mm:10.0.0.7'}]])
-    await assert.rejects(w.link(a,d),{message:'The website doesn’t connect to a MotionModule. Use the Torque app on a computer.'});
+    await assert.rejects(w.link(a,d),{message:'The website doesn’t connect to this controller. Use the Torque app on a computer.'});
   assert.equal(await w.link('servo-test-stop'),true);assert.equal(await w.link('servo-test-set',{us:1500}),false);
   await assert.rejects(w.link('usb-dashboard'),/Join the robot’s Wi-Fi, press Connect over Wi-Fi in Drive, then open Program & Manage from the Driver Station’s menu\./);
   assert.equal(await w.link('debug-stop',{}),true);assert.equal(await w.link('debug-camera',{on:true}),false);

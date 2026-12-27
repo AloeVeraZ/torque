@@ -26,26 +26,26 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     assert.equal(await app.evaluate(()=>process.env.DECK_NO_MOTIONMODULE),'1');
     // ---- Setup → Robot: the two choices by their own names.
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.click('#setup-view [data-flow=robot]');
-    assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.sim-big-toggle [data-controller]')].map(b=>b.textContent)),['Control Hub','MotionModule']);
+    assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.sim-big-toggle [data-controller]')].map(b=>b.textContent)),['Control Hub','Other']);
     await page.click('#rs-control-card [data-controller=motionmodule]');
     await soon('MotionModule picked',()=>page.evaluate(()=>document.querySelector('#rs-control-card [data-controller=motionmodule]').getAttribute('aria-pressed')==='true'));
-    await soon('Setup finds it',()=>page.evaluate(()=>/Connected to MotionModule/.test(document.querySelector('#rs-plug span')?.textContent||'')));
+    await soon('Setup finds it',()=>page.evaluate(()=>/Connected to the controller/.test(document.querySelector('#rs-plug span')?.textContent||'')));
     // ---- Setup → MotionModule
     const step=await page.evaluate(()=>{const b=document.querySelector('#setup-view .setup-flow [data-flow=setup]');return {hidden:b.hidden,text:b.textContent.replace(/^\d+/,'')};});
-    assert.deepEqual(step,{hidden:false,text:'MotionModule'});assert.equal(await page.evaluate(()=>document.querySelector('#setup-view .setup-flow [data-flow=configure]').hidden),false);
+    assert.deepEqual(step,{hidden:false,text:'Other'});assert.equal(await page.evaluate(()=>document.querySelector('#setup-view .setup-flow [data-flow=configure]').hidden),false);
     await page.click('#setup-view .setup-flow [data-flow=setup]');
     await soon('its page',()=>page.evaluate(()=>!document.querySelector('#rs-mm-hubs').hidden&&document.querySelector('#rs-step-setup').hidden&&/Channel 8/.test(document.querySelector('#rs-mm-hubs').textContent)));
     for(const variant of ['full','mini']){
       await page.click(`[data-mm-pinout="${variant}"]`);const pinout=page.locator('#sim-pinout[open]');
       await pinout.locator('img').evaluate(img=>img.decode());
-      assert.match(await pinout.locator('h2').innerText(),variant==='mini'?/MotionModule Mini$/:/MotionModule$/);
+      assert.match(await pinout.locator('h2').innerText(),variant==='mini'?/Other Mini$/:/Other$/);
       await pinout.getByRole('button',{name:'100%',exact:true}).click();
       assert.equal(await pinout.locator('img').evaluate(img=>img.clientWidth),3800,'all pin labels can be viewed at full size');
       await pinout.getByRole('button',{name:'Close the pinout'}).click();
     }
     const hubs=await page.evaluate(()=>document.querySelector('#rs-mm-hubs').innerText);
-    const ip=host.split(':')[0];assert.match(hubs,new RegExp(`Found MotionModule at ${host.replace(/\./g,'\\.')} on this Wi-Fi\\.`));assert.ok(!hubs.includes(`(${ip})`),'an address that is already a number is not said twice');
-    for(const want of [/Software\s+MotionModule \d/,/Program in use\s+teleop\/Mecanum/,/IMU/,/Servo board/,/Channel 1\s+front_left/,/Channel 2\s+rear_left\s+GPIO 13 forward, GPIO 6 reverse, driver 1 output B/,/Channel 4\s+rear_right/])assert.match(hubs,want);
+    const ip=host.split(':')[0];assert.match(hubs,new RegExp(`Found controller at ${host.replace(/\./g,'\\.')} on this Wi-Fi\\.`));assert.ok(!hubs.includes(`(${ip})`),'an address that is already a number is not said twice');
+    for(const want of [/Software\s+Other \d/,/Program in use\s+teleop\/Mecanum/,/IMU/,/Servo board/,/Channel 1\s+front_left/,/Channel 2\s+rear_left\s+GPIO 13 forward, GPIO 6 reverse, driver 1 output B/,/Channel 4\s+rear_right/])assert.match(hubs,want);
     // The initial FTC setup still has its hub wiring and Pinpoint when switched to MotionModule.
     const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
     const kept=(await saved()).robot.wiring;
@@ -67,15 +67,15 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     await soon('hardware.py read',()=>page.evaluate(()=>!document.querySelector('#rs-mm-configure').hidden&&!!document.querySelector('#rs-mm-configure [data-mm-motor="8"]')));
     const row=await page.evaluate(()=>{const r=document.querySelector('#rs-mm-configure [data-mm-motor="2"]');return {name:r.querySelector('[data-mm-name]').value,rev:r.querySelector('[data-mm-inverted]').checked,wire:r.lastElementChild.textContent,use:r.querySelector('[data-mm-use]').value};});
     assert.deepEqual(row,{name:'rear_left',rev:true,wire:'GPIO 13 forward, GPIO 6 reverse, driver 1 output B',use:'backLeft'});
-    assert.match(await page.evaluate(()=>document.querySelector('#rs-mm-configure').textContent),/MotionModule cannot measure motor current, so Torque cannot check here that each motor is plugged in\./);
+    assert.match(await page.evaluate(()=>document.querySelector('#rs-mm-configure').textContent),/The controller cannot measure motor current, so Torque cannot check here that each motor is plugged in\./);
     assert.equal(await page.evaluate(()=>document.querySelector('[data-mm-save]').disabled),true,'nothing to save yet');
     await page.selectOption('#rs-mm-configure [data-mm-use="driver_3a"]','frontRight');
     await page.uncheck('#rs-mm-configure [data-mm-inverted="2"]');await page.fill('#rs-mm-configure [data-mm-name="5"]','intake');await page.locator('#rs-mm-configure [data-mm-name="5"]').blur();
     await soon('Save on',()=>page.evaluate(()=>!document.querySelector('[data-mm-save]').disabled));
     // Save asks first (accepted by the dialog listener above).
     await page.click('[data-mm-save]');
-    assert.deepEqual(asked,['Torque puts teleop/Mecanum back on the MotionModule with these changes to hardware.py. MotionModule keeps the old folder as a backup and restarts, which takes a few seconds. Save now?']);
-    await soon('saved',()=>page.evaluate(()=>/^Saved\. MotionModule restarted with teleop\/Mecanum/.test(document.querySelector('[data-mm-said]')?.textContent||'')),60000);
+    assert.deepEqual(asked,['Torque puts teleop/Mecanum back on the controller with these changes to hardware.py. The controller keeps the old folder as a backup and restarts, which takes a few seconds. Save now?']);
+    await soon('saved',()=>page.evaluate(()=>/^Saved\. The controller restarted with teleop\/Mecanum/.test(document.querySelector('[data-mm-said]')?.textContent||'')),60000);
     const after=await state(),now=after.files['hardware.py'];
     assert.equal(after.active,'teleop/Mecanum');assert.deepEqual(gpios(now),gpios(before),'no GPIO moved');assert.equal(gpios(now).length,8);
     assert.match(now,/2: \{"name": "rear_left", "forward_gpio": 13, "reverse_gpio": 6, "inverted": False\}/);assert.match(now,/5: \{"name": "intake", "forward_gpio": 11/);
@@ -131,11 +131,11 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     assert.ok(await page.locator('#cal-hub-card').isHidden());
     const imuStep=page.getByRole('button',{name:/IMU tuning/i}).filter({has:page.locator('b')});
     await imuStep.click();
-    assert.match(await page.locator('#cal-chassis [data-chassis-mm=imu]').innerText(),/Calibrate → Robot to tune with the MotionModule IMU/);
+    assert.match(await page.locator('#cal-chassis [data-chassis-mm=imu]').innerText(),/Calibrate → Robot to tune with the controller IMU/);
     assert.equal(await page.locator('#cal-chassis [data-chassis^=tune-]:visible').count(),0);
     await page.evaluate(()=>window.deck.page('export'));
     await page.click('[data-export-tab=auto]');
-    assert.equal(await page.locator('#export-auto [data-at=send]').innerText(),'Send to MotionModule');
+    assert.equal(await page.locator('#export-auto [data-at=send]').innerText(),'Send to Other');
     assert.equal((await state()).hardware,false,'simulator must never open GPIO');
     server.kill();
     await page.evaluate(()=>window.deck.page('calibrate'));

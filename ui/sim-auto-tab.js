@@ -23,8 +23,8 @@
   // What the route is, in a line.
   function facts(r){const n=(k,one,many)=>`${k} ${k===1?one:many}`,out=[n(r.paths,'path','paths')];if(r.actions)out.push(n(r.actions,'action','actions'));if(Number.isFinite(r.seconds))out.push(`about ${r.seconds.toFixed(1)} s`);return out.join(' · ');}
   function create(o){const {box,routePick}=o;const {h,show,Html,Check,off}=globalThis.DeckKit,{Code}=globalThis.DeckExportView;let sending=false,picking=false,said='',noteFor=null,savedNote='',routesDrawn='',code=null,codeKey='',codeErr='';
-    const sendLabel=()=>o.motionModule?.()?'Send to MotionModule':'Send to robot';
-    const station=()=>o.motionModule?.()?'MotionModule’s Driver Station':'the Driver Station';
+    const sendLabel=()=>o.motionModule?.()?'Send to Other':'Send to robot';
+    const station=()=>o.motionModule?.()?'the controller’s Driver Station':'the Driver Station';
     const lastSent=()=>{try{return JSON.parse(o.sent.get()||'null')||{};}catch{return {};}};
     // The code as it would be sent, made again whenever the route or its name changes.
     const sourceKey=(route,name)=>JSON.stringify([route.name,route.paths,route.actions,route.stamp,name,!!o.motionModule?.(),o.calibrationKey?.()]);
@@ -47,7 +47,7 @@
       // Renaming needs only the route: a robot Torque writes no autonomous for yet (supported()) can still be named.
       const renameWhy=route.problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':'');
       // block: why only Send waits (an IMU not tuned yet); the code is still written, saved and copied.
-      const block=o.sendBlock?.()||'',sendReason=unavailable||block||(sim?(o.motionModule?.()?'Connect the MotionModule first.':'Connect the Control Hub by USB or Wi-Fi first.'):o.busy());
+      const block=o.sendBlock?.()||'',sendReason=unavailable||block||(sim?(o.motionModule?.()?'Connect the controller first.':'Connect the Control Hub by USB or Wi-Fi first.'):o.busy());
       // Why Send to robot is off, in the full-size block above it: not a problem already said in red. With no robot,
       // Export's own block says that, and what else is missing (block) is a line in the card: one block at a time.
       const sendWhy=o.web||sending?'':unavailable?(unavailable===problem?'':unavailable):sim?'':block||o.busy();

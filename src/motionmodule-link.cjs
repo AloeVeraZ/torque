@@ -50,8 +50,8 @@ const finite=v=>typeof v==='number'&&Number.isFinite(v);
 // host or host:port. A test run reaches only loopback (127.x, ::1, localhost).
 function checkHost(host){const h=String(host||'').trim();
   const m=/^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9]([A-Za-z0-9-]{0,62}\.)*[A-Za-z0-9-]{1,63})(:(\d{1,5}))?$/.exec(h);
-  if(!m||m[4]&&!(+m[4]>0&&+m[4]<65536))throw Error('Enter the MotionModule’s address, such as motionmodule.local.');
-  if(testRun()&&!loopback(m[1]))throw Error('Test runs never reach a real MotionModule.');
+  if(!m||m[4]&&!(+m[4]>0&&+m[4]<65536))throw Error('Enter the Controller address, such as 10.42.0.1.');
+  if(testRun()&&!loopback(m[1]))throw Error('Test runs never reach a real controller.');
   return h;}
 const testRun=()=>process.env.DECK_HEADLESS==='1'||process.env.DECK_NO_MOTIONMODULE==='1';
 function loopback(name){const n=name.replace(/^\[|\]$/g,'');return n==='localhost'||n==='::1'||net.isIPv4(n)&&n.startsWith('127.');}
@@ -71,15 +71,15 @@ function client(host,{fetch=null,timeout=1500,lookup=name=>dns.promises.lookup(n
     const headers={};if(body!==undefined)headers['Content-Type']='application/json';if(auth)headers['X-MotionModule-Token']=await readToken();
     let r;try{const url=await base()+route;if(still&&!still())return null;
       r=await fetch(url,{method,headers,body:form||(body!==undefined?JSON.stringify(body):undefined),signal:AbortSignal.timeout(ms)});}
-    catch(e){if(e?.name!=='TimeoutError')base=baseAddress(host,lookup);const err=Error(e?.name==='TimeoutError'||e?.name==='AbortError'?`MotionModule did not answer ${route} in time.`:`Could not reach MotionModule (${e?.cause?.code||e?.message||e}).`);err.code='UNREACHABLE';throw err;}
+    catch(e){if(e?.name!=='TimeoutError')base=baseAddress(host,lookup);const err=Error(e?.name==='TimeoutError'||e?.name==='AbortError'?`The controller did not answer ${route} in time.`:`Could not reach the controller (${e?.cause?.code||e?.message||e}).`);err.code='UNREACHABLE';throw err;}
     // A 403 on a command is an old token (the service restarted): read it once more and try again.
     if(r.status===403&&auth&&again){token=null;return call(method,route,{body,form,auth,ms,text,raw,still},false);}
     if(raw&&r.ok)return Buffer.from(await r.arrayBuffer());
     const said=await r.text();if(text&&r.ok)return said;let data=null;try{data=JSON.parse(said);}catch{}
-    if(!r.ok||data?.ok===false){const err=Error(data?.error||`MotionModule answered ${r.status} to ${route}.`);err.status=r.status;err.code=r.status===423?'LOADING':r.status===503?'UNAVAILABLE':'REFUSED';throw err;}
+    if(!r.ok||data?.ok===false){const err=Error(data?.error||`The controller answered ${r.status} to ${route}.`);err.status=r.status;err.code=r.status===423?'LOADING':r.status===503?'UNAVAILABLE':'REFUSED';throw err;}
     return data;}
   function readToken(){if(token)return Promise.resolve(token);return tokenAsk||=(async()=>{try{const page=await call('GET','/',{text:true});const m=/dashboardToken\s*=\s*"([^"]+)"/.exec(page);
-      if(!m)throw Error('MotionModule’s page did not give Torque a session. Update MotionModule.');return token=m[1];}finally{tokenAsk=null;}})();}
+      if(!m)throw Error('The controller’s page did not give Torque a session. Update the controller.');return token=m[1];}finally{tokenAsk=null;}})();}
   return {host,
     get:(route,o)=>call('GET',route,o),
     // A file, as bytes (GET /api/projects/download needs the token, as a command does).
@@ -100,7 +100,7 @@ async function find({address='',saved='',fetch=null,timeout=1200}={}){
     // A look only: no connection is kept open after it.
     try{const c=client(host,{fetch:fetch||((u,o)=>httpFetch(u,o)),timeout});const h=await c.get('/healthz');if(h?.ok!==true)continue;const s=await c.get('/api/status');if(!s?.robot)continue;
       // ip: the address it answered at (a .local name looked up), for Setup's line.
-      return {host,ip:await c.address().catch(()=>''),name:s.system?.hostname||'MotionModule',project:s.system?.active_project||'',version:s.system?.version||''};}catch{}}
+      return {host,ip:await c.address().catch(()=>''),name:s.system?.hostname||'Other',project:s.system?.active_project||'',version:s.system?.version||''};}catch{}}
   return null;}
 
 // ---- /api/status as Torque Debug's manifest and frames
@@ -201,7 +201,7 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},mode='own',imuName='imu
       await rest(Math.max(0,pollMs-(now()-at)));}}
   const ended=(async()=>{
     // First answer, or it did not start.
-    let first;try{first=await c.get('/api/status',{ms:3000});}catch(e){over=true;throw Error(`MotionModule did not answer (${e.message})`);}
+    let first;try{first=await c.get('/api/status',{ms:3000});}catch(e){over=true;throw Error(`The controller did not answer (${e.message})`);}
     manifest=manifestOf(first?.robot,{imuName,cap});manifestKey=JSON.stringify([manifest.motors,manifest.servos,manifest.i2c]);onManifest(manifest);
     const loops=[poll(),pump()];const why=await done;await Promise.allSettled(loops);await pulse?.done;return why;})()
     // However it ends, the robot is told to stop (POST /api/stop needs no token), and once more if the first did not answer.
@@ -247,23 +247,23 @@ async function ownCurrent(c,record={}){const p=await programs(c);const deployed=
 async function untilBack(c,{was='',ms=60000,pause=500}={}){const end=Date.now()+ms;
   while(Date.now()<end){await delay(pause);
     try{if((await c.get('/healthz',{ms:2000}))?.ok!==true)continue;c.forget();const t=await c.token();if(was&&t===was)continue;const p=await programs(c);if(!p.loading)return p;}catch{}}
-  throw Error(`MotionModule did not come back within ${Math.round(ms/1000)} s after the restart. Check that it is switched on, then try again.`);}
+  throw Error(`The controller did not come back within ${Math.round(ms/1000)} s after the restart. Check that it is switched on, then try again.`);}
 // multipart form for /api/projects/deploy: files, paths, project_name.
 // A file is text or bytes (a folder read back from the robot goes back exactly as it came).
 function deployForm(name,files){const form=new FormData();for(const [p,text] of Object.entries(files)){form.append('files',new Blob([text],{type:'text/plain'}),p.split('/').pop());form.append('paths',p);}form.append('project_name',name);return form;}
 // Puts teleop/Torque on the robot (MotionModule activates it and restarts its service), keeping what was selected before.
 // remember(previous): called first with the team's program, so it is never lost.
 // remember runs before anything is sent, so the team's program is kept even if the wait after fails. wait: ms for the restart.
-async function deployOwn(c,{remember=()=>{},wait=60000}={}){const p=await programs(c);if(!p.available)throw Error('This MotionModule cannot switch programs. Update MotionModule, then try again.');
+async function deployOwn(c,{remember=()=>{},wait=60000}={}){const p=await programs(c);if(!p.available)throw Error('This controller cannot switch programs. Update the controller, then try again.');
   if(p.active&&p.active!==OWN_ID)await remember({program:p.active,mode:modeOf(p.active)});
   const hardware=await c.get('/api/hardware-file',{text:true});const {files,stamp}=ownFiles(hardware);const was=await c.token();
   await c.deploy(deployForm(OWN_NAME,files));const after=await untilBack(c,{was,ms:wait});
-  if(after.active!==OWN_ID)throw Error('MotionModule did not select Torque’s program after putting it on.');return {built:true,opMode:OWN_NAME,stamp,previous:p.active!==OWN_ID?p.active:''};}
+  if(after.active!==OWN_ID)throw Error('The controller did not select Torque’s program after putting it on.');return {built:true,opMode:OWN_NAME,stamp,previous:p.active!==OWN_ID?p.active:''};}
 // Selects a program (no restart on the installed runtime) and waits until it has loaded.
 async function select(c,id,{ms=20000}={}){if(!id)return false;const p=await programs(c);if(p.active===id&&!p.loading)return false;
   try{await c.post('/api/programs/select',{program:id,mode:modeOf(id)},{ms});}catch(e){if(e.code!=='LOADING')throw e;}
   const end=Date.now()+ms;let q=null;while(Date.now()<end){q=await programs(c).catch(()=>null);if(q&&!q.loading)break;await delay(300);}
-  if(q?.active!==id)throw Error(`MotionModule did not select ${id}.`);return true;}
+  if(q?.active!==id)throw Error(`The controller did not select ${id}.`);return true;}
 // Torque's program, selected; remember(previous) first.
 async function selectOwn(c,{remember=()=>{}}={}){const p=await programs(c);if(p.active===OWN_ID)return false;if(p.active)await remember({program:p.active,mode:modeOf(p.active)});return select(c,OWN_ID);}
 // The team's program back, but only if Torque's is still the one selected (they may have picked another since).
@@ -276,7 +276,7 @@ function autoName(route){const s=String(route||'').normalize('NFKD').replace(/[^
   const n=s||'Torque_route';return /^(active|Autonomous Driver|Torque)$/i.test(n)?`${n}_route`:n;}
 function autoWrapper(name){return `"""${name.replace(/"""/g,'')}: an autonomous route made in Torque.
 
-MotionModule loads this file from robots/autonomous/${name}. The route itself is
+The controller loads this file from robots/autonomous/${name}. The route itself is
 autonomous.py, with robot_actions.py beside it; hardware.py is a copy of the
 team's own, so every motor keeps its name and direction.
 """
@@ -284,8 +284,8 @@ team's own, so every motor keeps its name and direction.
 PROGRAM_MODE = "autonomous"
 `;}
 // files: {'autonomous.py': text, 'robot_actions.py': text}. mine: names Torque put there before (it replaces only those).
-async function deployAutonomous(c,{route,files,mine=[],wait=60000}={}){const name=autoName(route);const p=await programs(c);if(!p.available)throw Error('This MotionModule cannot take programs from Torque. Update MotionModule, then try again.');
-  const id=`autonomous/${name}`;if(p.list.includes(id)&&!mine.includes(name))throw Error(`MotionModule already has an autonomous called “${name}” that Torque did not put there. Rename this route in Simulate, then send it again.`);
+async function deployAutonomous(c,{route,files,mine=[],wait=60000}={}){const name=autoName(route);const p=await programs(c);if(!p.available)throw Error('This controller cannot take programs from Torque. Update the controller, then try again.');
+  const id=`autonomous/${name}`;if(p.list.includes(id)&&!mine.includes(name))throw Error(`The controller already has an autonomous called “${name}” that Torque did not put there. Rename this route in Simulate, then send it again.`);
   if(!files?.['autonomous.py'])throw Error('There is no autonomous.py to send.');
   const hardware=await c.get('/api/hardware-file',{text:true});const all={[`${name}/robot.py`]:autoWrapper(name),[`${name}/hardware.py`]:hardware};
   for(const [f,text] of Object.entries(files))if(/^[\w.-]+\.(py|md|txt)$/.test(f)&&typeof text==='string')all[`${name}/${f}`]=text;
@@ -318,16 +318,16 @@ function hardwareEdited(file,edits){return HW.edit(file,edits);}
 // 4. POST /api/projects/deploy with the folder's own name, every other file byte for byte; MotionModule checks it, keeps the
 //    old folder under backups, selects it and restarts. -> {program, changed, files, renamed}
 async function saveHardware(c,{edits,previous,expectedProgram,expectedHardware,wait=60000,select:pick=select}={}){let p=await programs(c);
-  const stale=()=>Error('The selected program or hardware.py changed. Open Setup → MotionModule, press Check again, then review your changes in Configure.');
+  const stale=()=>Error('The selected program or hardware.py changed. Open Setup → Other, press Check again, then review your changes in Configure.');
   const checkProgram=state=>{if(state.loading||state.active!==expectedProgram||!state.list.includes(expectedProgram))throw stale();};
-  if(!p.available){const e=Error('This MotionModule cannot take a program folder from Torque. Save hardware.py to a file instead, and put it on from MotionModule’s own page.');e.code='NO_DEPLOY';throw e;}
-  if(p.active===OWN_ID){if(!previous?.program||previous.program===OWN_ID||!p.list.includes(previous.program)){const e=Error('Torque’s own program is selected on the MotionModule, and Torque does not know which program is yours. Select your program on MotionModule’s own page, then press Save again.');e.code='NO_PROGRAM';throw e;}
+  if(!p.available){const e=Error('This controller cannot take a program folder from Torque. Save hardware.py to a file instead, and put it on from the controller’s own page.');e.code='NO_DEPLOY';throw e;}
+  if(p.active===OWN_ID){if(!previous?.program||previous.program===OWN_ID||!p.list.includes(previous.program)){const e=Error('Torque’s own program is selected on the controller, and Torque does not know which program is yours. Select your program on the controller’s own page, then press Save again.');e.code='NO_PROGRAM';throw e;}
     if(p.loading||previous.program!==expectedProgram||typeof expectedHardware!=='string')throw stale();
     await pick(c,previous.program);p=await programs(c);}
-  if(!p.active||p.active===OWN_ID){const e=Error('MotionModule has no program of yours selected, so there is no folder to save hardware.py into.');e.code='NO_PROGRAM';throw e;}
+  if(!p.active||p.active===OWN_ID){const e=Error('The controller has no program of yours selected, so there is no folder to save hardware.py into.');e.code='NO_PROGRAM';throw e;}
   checkProgram(p);if(typeof expectedHardware!=='string')throw stale();
   const files=HW.readZip(await c.bytes('/api/projects/download',{auth:true,ms:30000})),{root,problems}=HW.deployable(files);
-  if(problems.length){const e=Error(`Torque did not send ${p.active} back, because MotionModule would not take all of it: ${problems.join(' ')} Save hardware.py to a file instead.`);e.code='CANT_RESEND';throw e;}
+  if(problems.length){const e=Error(`Torque did not send ${p.active} back, because the controller would not take all of it: ${problems.join(' ')} Save hardware.py to a file instead.`);e.code='CANT_RESEND';throw e;}
   if(root!==expectedProgram.split('/')[1]||!files[`${root}/robot.py`])throw stale();
   const at=`${root}/hardware.py`,live=await c.get('/api/hardware-file',{text:true});
   const old=files[at]?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(files[at]):live;
@@ -341,7 +341,7 @@ async function saveHardware(c,{edits,previous,expectedProgram,expectedHardware,w
   const out={...files,[at]:Buffer.from(next,'utf8')},was=await c.token();
   checkProgram(await programs(c));
   await c.deploy(deployForm(root,out));const after=await untilBack(c,{was,ms:wait});
-  if(after.active!==expectedProgram)throw Error(`MotionModule restarted with ${after.active||'no program'} selected. Check ${expectedProgram} on MotionModule’s page before driving.`);
+  if(after.active!==expectedProgram)throw Error(`The controller restarted with ${after.active||'no program'} selected. Check ${expectedProgram} on the controller’s page before driving.`);
   return {program:expectedProgram,changed:true,files:Object.keys(out).length,renamed:gone};}
 
 module.exports={httpFetch,MAX_POWER,TEST_POWER,OWN_NAME,OWN_ID,DEFAULT_HOSTS,HOTSPOT,checkHost,baseAddress,loopback,client,find,manifestOf,frameOf,parseLine,runDebug,ownStamp,ownFiles,ownCurrent,activeStamp,programs,deployOwn,select,selectOwn,selectBack,untilBack,deployForm,autoName,autoWrapper,deployAutonomous,info,hardwareEdited,saveHardware};

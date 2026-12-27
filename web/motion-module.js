@@ -41,7 +41,7 @@ async function find({address=''}={}) {
   for (const host of address ? [address] : ['motionmodule.local','10.42.0.1']) {
     try {
       await fetch('http://'+host+'/healthz',{targetAddressSpace:addressSpace(host),cache:'no-store',mode:'no-cors',signal:AbortSignal.timeout(1500)});
-      return {address:host,name:'MotionModule'};
+      return {address:host,name:'Other'};
     } catch {}
   }
   // A browser that refuses the local network looks like nothing answered: say that instead of blaming the Wi-Fi.
@@ -50,8 +50,8 @@ async function find({address=''}={}) {
   // Still 'prompt': the browser's question was on screen while the short wait above ran out.
   if (await TorqueWifi.permission().then(p => p.state === 'prompt', () => false))
     throw Error('If your browser asks about devices on your network, choose Allow and press Connect again. Otherwise, ' + (address ?
-      'check the address and that this computer is on the MotionModule’s Wi-Fi.' :
-      'turn the MotionModule on and give it a minute, join its Wi-Fi or its MotionModule hotspot (password motionrobot) in your computer’s Wi-Fi settings and press Connect again, or choose Manual and type its IP address.'));
+      'check the address and that this computer is on the controller’s Wi-Fi.' :
+      'turn the controller on and give it a minute, join its Wi-Fi or its hotspot (password motionrobot) in your computer’s Wi-Fi settings and press Connect again, or choose Manual and type its IP address.'));
   return null;
 }
 

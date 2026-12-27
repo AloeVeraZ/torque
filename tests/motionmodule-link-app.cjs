@@ -24,10 +24,10 @@ const soon=async(what,fn,ms=15000)=>{const end=Date.now()+ms;while(Date.now()<en
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.click('#setup-view [data-flow=robot]');
     await page.evaluate(()=>document.querySelector('.sim-big-toggle [data-controller=motionmodule]').click());await page.waitForFunction(()=>document.querySelector('.sim-big-toggle [data-controller=motionmodule]').getAttribute('aria-pressed')==='true');
     const found=await page.evaluate(()=>window.deck.motionModule.find());assert.equal(found.host,'mm:'+host);
-    await soon('Setup finds it',()=>page.evaluate(()=>/Connected to MotionModule/.test(document.querySelector('#rs-plug span')?.textContent||'')));
-    await soon('Export says so',()=>page.evaluate(h=>document.querySelector('#export-link')?.textContent===`Connected to MotionModule (${h}) over Wi-Fi.`,host));
+    await soon('Setup finds it',()=>page.evaluate(()=>/Connected to the controller/.test(document.querySelector('#rs-plug span')?.textContent||'')));
+    await soon('Export says so',()=>page.evaluate(h=>document.querySelector('#export-link')?.textContent===`Connected to the controller (${h}) over Wi-Fi.`,host));
     // A Control Hub action never goes to it.
-    assert.match(await page.evaluate(h=>window.deck.robotLink('read',{host:'mm:'+h}).then(()=>'',e=>e.message),host),/MotionModule robot/);
+    assert.match(await page.evaluate(h=>window.deck.robotLink('read',{host:'mm:'+h}).then(()=>'',e=>e.message),host),/robot using Other/);
     // Calibrate: Torque Debug starts by itself, puts Torque's program on it and selects it.
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     let by='Calibrate by itself';

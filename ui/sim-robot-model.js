@@ -274,10 +274,10 @@
   // Fit the reference enclosure where the stock CAD mounted its controller. The STEP is already in inches, lid up.
   async function motionModule(bytes){
     const scene=await parseMesh('glb',bytes);let mesh;scene.traverse(o=>{if(o.isMesh)mesh=o;});
-    if(!mesh)throw Error('MotionModule CAD has no geometry.');
+    if(!mesh)throw Error('Controller CAD has no geometry.');
     mesh.geometry.computeBoundingBox();const box=mesh.geometry.boundingBox,c=box.getCenter(mesh.position);
     mesh.geometry.translate(-c.x,-c.y,-box.min.z);mesh.position.set(0,0,0);
-    mesh.name='MotionModule';mesh.userData.deckPart={key:'motionmodule'};mesh.castShadow=mesh.receiveShadow=true;
+    mesh.name='Other';mesh.userData.deckPart={key:'motionmodule'};mesh.castShadow=mesh.receiveShadow=true;
     mesh.material.roughness=.68;mesh.material.metalness=0;return mesh;
   }
   function replaceController(geometry,module){

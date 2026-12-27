@@ -72,7 +72,7 @@ function edit(text,edits={}){text=String(text??'');const before=parse(text),chan
     if(e.name!==undefined)set(s,'name',String(e.name).trim(),{where:`Servo ${key}`});}
   let out=text;for(const [a,b,raw] of changes.sort((x,y)=>y[0]-x[0]))out=out.slice(0,a)+raw+out.slice(b);
   const after=parse(out);check(after);
-  if(JSON.stringify(locked(after.data))!==JSON.stringify(locked(before.data)))throw Error('Torque’s change would have moved something MotionModule locks, such as a GPIO, so nothing was changed.');
+  if(JSON.stringify(locked(after.data))!==JSON.stringify(locked(before.data)))throw Error('Torque’s change would have moved something the controller locks, such as a GPIO, so nothing was changed.');
   return out;}
 // MotionModule's checks on names: its pattern, and one name for one output across motors and servos, in any case.
 function check(hw){const seen=new Map();
@@ -91,7 +91,7 @@ function stillUsed(files,names,skip=[]){const out=[];for(const [p,body] of Objec
 // ---- the zip from GET /api/projects/download: Python's zipfile, stored or deflated, no ZIP64. -> {path: Buffer}
 function readZip(buf){
   if(!Buffer.isBuffer(buf))buf=Buffer.from(buf);
-  const damaged=()=>Error('MotionModule’s project download is damaged. Download it again before saving.');
+  const damaged=()=>Error('The controller’s project download is damaged. Download it again before saving.');
   const tooLarge=reason=>Error(`${reason} Save hardware.py to a file instead.`);
   let eocd=-1;
   for(let i=buf.length-22;i>=Math.max(0,buf.length-22-65535);i--){
@@ -113,7 +113,7 @@ function readZip(buf){
     const directory=name.endsWith('/'),path=directory?name.slice(0,-1):name;
     if(!path||path.includes('\\')||path.includes('\0')||path.split('/').some(part=>!part||part==='.'||part==='..'))throw damaged();
     const key=path.toLowerCase();
-    if(names.has(key))throw Error(`MotionModule’s project download has a duplicate path: ${name}. Save hardware.py to a file instead.`);
+    if(names.has(key))throw Error(`The controller’s project download has a duplicate path: ${name}. Save hardware.py to a file instead.`);
     names.add(key);
     const start=local+30+nameLen+buf.readUInt16LE(local+28);
     if(start+size>dirAt||buf.readUInt16LE(local+26)!==nameLen||!buf.subarray(local+30,local+30+nameLen).equals(nameBytes)||
@@ -139,9 +139,9 @@ const DEPLOY={suffixes:['.py','.md','.txt','.ino'],fileBytes:2*1024*1024,files:2
   skipped:['.git','.mypy_cache','.pytest_cache','.ruff_cache','.venv','__pycache__','build','dist','node_modules']};
 // files: {path: Buffer}. -> {root, problems: [plain sentences]}. One folder, every file one deploy accepts.
 function deployable(files){const paths=Object.keys(files),roots=new Set(paths.map(p=>p.split('/')[0])),problems=[];
-  if(!paths.length)problems.push('The folder MotionModule sent is empty.');if(roots.size>1||paths.some(p=>!p.includes('/')))problems.push('MotionModule’s download is not one folder.');
-  let total=0;for(const p of paths){const rest=p.split('/').slice(1),name=rest.at(-1)||'';if(rest.some(x=>DEPLOY.skipped.includes(x))){problems.push(`${rest.join('/')} would be omitted by MotionModule during upload.`);continue;}
-    const dot=name.lastIndexOf('.'),suffix=dot>0?name.slice(dot).toLowerCase():'';if(!DEPLOY.suffixes.includes(suffix))problems.push(`${rest.join('/')} is not a .py, .md, .txt or .ino file, and MotionModule only takes those back.`);
+  if(!paths.length)problems.push('The folder the controller sent is empty.');if(roots.size>1||paths.some(p=>!p.includes('/')))problems.push('The controller’s download is not one folder.');
+  let total=0;for(const p of paths){const rest=p.split('/').slice(1),name=rest.at(-1)||'';if(rest.some(x=>DEPLOY.skipped.includes(x))){problems.push(`${rest.join('/')} would be omitted by the controller during upload.`);continue;}
+    const dot=name.lastIndexOf('.'),suffix=dot>0?name.slice(dot).toLowerCase():'';if(!DEPLOY.suffixes.includes(suffix))problems.push(`${rest.join('/')} is not a .py, .md, .txt or .ino file, and the controller only takes those back.`);
     const n=files[p].length;total+=n;if(n>DEPLOY.fileBytes)problems.push(`${rest.join('/')} is larger than 2 MiB.`);if(files[p].includes(0))problems.push(`${rest.join('/')} is not a text file.`);}
   if(paths.length>DEPLOY.files)problems.push('The folder has more than 250 files.');if(total>DEPLOY.bytes)problems.push('The folder is larger than 8 MiB.');
   return {root:[...roots][0]||'',problems};}

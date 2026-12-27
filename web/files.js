@@ -607,7 +607,7 @@
         return loadingKit ??= builtinKit().finally(() => { loadingKit = null; });
       case 'motionmodule-model': {
         const response = await fetch('assets/robots/components/motionmodule.glb.gz');
-        if (!response.ok) throw Error('Could not load the MotionModule model.');
+        if (!response.ok) throw Error('Could not load the controller model.');
         const bytes = await bytesOf(response);
         if (bytes[0] !== 31 || bytes[1] !== 139) return bytes;
         return bytesOf(new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))));

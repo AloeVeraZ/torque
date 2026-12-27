@@ -285,7 +285,7 @@ const NO_USB='USB access is unavailable in this browser. Join the robot’s Wi-F
 const PLUG='Plug in the Control Hub with USB-C, or join its Wi-Fi. Torque connects by itself; if it doesn’t, press Connect USB.';
 // Chrome lets this site use a hub only after someone chooses it once in its picker.
 const FIRST='Plug in the Control Hub with USB-C and press Connect USB, or join its Wi-Fi.';
-const MM='The website doesn’t connect to a MotionModule. Use the Torque app on a computer.';
+const MM='The website doesn’t connect to this controller. Use the Torque app on a computer.';
 const PUTTING='Torque is putting its Wi-Fi link on this robot. This takes about a minute, and the Robot Controller app restarts at the end.';
 const UNSUPPORTED={'usb-dashboard':'Program & Manage opens over the robot’s Wi-Fi. Join the robot’s Wi-Fi, press Connect over Wi-Fi in Drive, then open Program & Manage from the Driver Station’s menu.',
   'debug-mm-spin':MM};

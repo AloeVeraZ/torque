@@ -9,7 +9,7 @@
   const Subs=({tab,label,subs})=>h('div',{className:'segmented export-subtabs',role:'tablist','aria-label':label},subs.map(([k,name],i)=>
     h('button',{key:k,type:'button',role:'tab',id:`export-${tab}-tab-${k}`,'aria-controls':`export-${tab}-pane-${k}`,'data-export-sub':`${tab}:${k}`,'aria-selected':String(i===0),tabIndex:i?-1:0},name)));
   const Pane=({tab,k,hidden,children})=>h('div',{id:`export-${tab}-pane-${k}`,className:'export-pane',role:'tabpanel','aria-labelledby':`export-${tab}-tab-${k}`,'data-export-pane':`${tab}:${k}`,hidden},children);
-  const FORMATS=[['onbot','OnBot Java','.java · the autonomous and its check TeleOp'],['motionmodule','MotionModule','autonomous.py'],['timed','Timed commands','.json · powers, seconds and pauses'],
+  const FORMATS=[['onbot','OnBot Java','.java · the autonomous and its check TeleOp'],['motionmodule','Other','autonomous.py'],['timed','Timed commands','.json · powers, seconds and pauses'],
     ['teamcode','TeamCode folder','Android Studio files'],['pedro','Pedro Pathing 3','For a Pedro Quickstart'],['java','Route Java','The route as one class'],['pp','Path file','.pp · Pedro visualizer'],
     ['config','Robot configuration','.xml · every device on its port','The robot’s configuration from Setup, with every device on its port']];
   const Formats=()=>h('details',{id:'sim-export-formats',className:'sim-fold'},h('summary',null,'More formats and file options'),

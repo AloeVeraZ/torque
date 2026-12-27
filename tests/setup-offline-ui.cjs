@@ -146,7 +146,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     // G. The link that worked is kept with each Setup robot, through a reload and a switch to another robot and back.
     const swerveId=(await project()).setupId,pick=async id=>{await page.click('#sim-setup');await page.locator(`.sim-setup-option[data-setup-id="${id}"]`).click();await page.waitForFunction(id=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId===id,id);await page.waitForTimeout(500);};
     await page.evaluate(()=>simulation.linked({via:'mm',address:'10.42.0.1'}));
-    assert.match(await page.textContent('#rs-conn-status'),/^Connected to the MotionModule at 10\.42\.0\.1\./);
+    assert.match(await page.textContent('#rs-conn-status'),/^Connected to the controller at 10\.42\.0\.1\./);
     assert.match(await page.textContent('#rs-conn-kind'),/Setup → Robot → Robot controller/,'a MotionModule on a Control Hub robot says where to change it');
     assert.equal(await page.getAttribute('#sim-setup-step-connect','data-state'),'done');
     assert.notDeepEqual((await project()).link,{via:'mm',address:'10.42.0.1'},'a MotionModule is not kept with a Control Hub robot');

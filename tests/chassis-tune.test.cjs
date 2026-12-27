@@ -225,7 +225,7 @@ test('an older hub finishes the IMU checkpoint and requests a Debug update befor
 test('a MotionModule bench limit ends the probe before sending a clipped command',async()=>{
   const s=setup({friction:{frontLeft:.8}},{more:{checks:['motor-encoder'],imuKind:'module',pulseMax:.5}});
   const result=await s.run.go();
-  assert.equal(result.stopped,false,'only a person’s Stop is canceled');assert.match(result.text,/MotionModule bench test.*50%/);
+  assert.equal(result.stopped,false,'only a person’s Stop is canceled');assert.match(result.text,/controller bench test.*50%/);
   assert.ok(result.log.every(p=>p.power<=.5));assert.ok(!result.recoverable);
 });
 

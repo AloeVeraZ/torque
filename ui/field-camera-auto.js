@@ -461,7 +461,7 @@
   function startProblems(o){
     if(/swerve/i.test(o.drivetrain||''))return ['Automatic calibration works only for mecanum robots for now. This robot is a swerve in Setup: use Calibrate → Robot → Chassis tuning instead.'];
     if(o.drivetrain!=='mecanum')return [`Automatic calibration works only for mecanum robots for now. This robot is set up as ${o.drivetrain?`a ${o.drivetrain}`:'another drivetrain'} in Setup. Use Calibrate → Electronics and Calibrate → Mechanisms instead.`];
-    if(o.mode==='imu'&&o.module&&!o.imuReady)return ['General chassis tuning needs live readings from the MotionModule IMU. Check the IMU in Setup → MotionModule and its readings in Setup → Debug.'];
+    if(o.mode==='imu'&&o.module&&!o.imuReady)return ['General chassis tuning needs live readings from the controller IMU. Check the IMU in Setup → Other and its readings in Setup → Debug.'];
     if(o.mode==='imu')return o.imu?[]:['Control Hub IMU not found. Check its name and I²C bus in Setup → Configure, then check its readings in Setup → Debug.'];
     const out=[];if(!o.fieldReady)out.push('Finish Field setup first.');if(!o.robotReady)out.push('Finish Robot setup first.');
     if(o.fieldReady&&o.robotReady){if(!o.pose||tagLost(o.pose,o.now,o.lostS))out.push('The camera cannot see the robot’s tag. Put the robot on the field where the camera sees it.');
@@ -640,7 +640,7 @@
         home={x:p.x,y:p.y,heading:p.heading};
         const still=o.imu?await imuStill():null;
         const s=await singles();health=IMU().motorHealth(s.climbed);
-        if(s.quiet.length&&o.maxPower<LIMITS.maxPower)return {ok:false,text:`The camera could not confirm movement from ${s.quiet.join(', ')} at the controller’s ${Math.round(o.maxPower*100)} % limit. Update MotionModule to a version that can switch programs, then reconnect and run this check again.`,log,...health};
+        if(s.quiet.length&&o.maxPower<LIMITS.maxPower)return {ok:false,text:`The camera could not confirm movement from ${s.quiet.join(', ')} at the controller’s ${Math.round(o.maxPower*100)} % limit. Update the controller to a version that can switch programs, then reconnect and run this check again.`,log,...health};
         if(s.quiet.length)return {ok:false,text:`${s.quiet.map(n=>`The camera saw no robot movement from the motor named ${n}, even at ${Math.round(LIMITS.maxPower*100)} %.`).join(' ')} It may be unplugged, on another port than Setup → Configure says, or its wheel jammed. Fix it and start again. Nothing was changed.`,log,...health,
           faults:s.quiet.map(n=>({part:n,kind:'motor',fault:`It made no motion, even at ${Math.round(LIMITS.maxPower*100)} %.`,check:'Check its power cable and port, and turn the wheel by hand to feel for anything jamming it.'}))};
         const fit=fitAssignment(wheels,names,s.obs,o.guess);assign={roles:fit.roles,signs:fit.signs};
@@ -728,7 +728,7 @@
       if(missing.length&&!module)out.push({changed:false,text:`No drive encoder counts were confirmed for ${missing.join(', ')}. The heading and motor checks still ran.`});
       for(const [n,x] of e.filter(([,x])=>x.role==='pod'))out.push({changed:false,text:x.status==='observed'?`The tracking pod on ${n}’s encoder port counted during the sample moves.`:
         `The tracking pod on ${n}’s encoder port gave no usable counts. Check the pod’s cable and contact with the floor.`});}
-    if(module)out.push({changed:false,text:run.hub?.text||'The MotionModule IMU measured the turns.'});
+    if(module)out.push({changed:false,text:run.hub?.text||'The controller IMU measured the turns.'});
     else if(run.hub?.text)out.push({changed:run.hub.agree===false,text:run.hub.text});
     else if(run.imuKind==='pinpoint')out.push({changed:false,text:'The Pinpoint supplied the heading for these turns.'});
     else if(run.hub?.agree)out.push({changed:false,text:'The measured turn axis agrees with the Control Hub mounting in Setup.'});
@@ -744,7 +744,7 @@
     }).join(' and ');
     const f=speeds(run.motion?.forward),r=speeds(run.motion?.strafe);
     if(f||r)out.push({changed:false,text:`Wheel speed estimates from encoder counts. Forward ${f||'unavailable'}. Sideways ${r||'unavailable'}. Inches use the configured wheel scale.`});
-    else out.push({changed:false,text:module?'MotionModule has no drive encoders to measure forward or sideways speed.':'Forward and sideways speed were not measured.'});
+    else out.push({changed:false,text:module?'The controller has no drive encoders to measure forward or sideways speed.':'Forward and sideways speed were not measured.'});
     if(run.evidence&&!run.evidence.translation?.endpoint)out.push({changed:false,text:'Absolute travel distance and the final stopping position need an independent field mark or a registered field camera.'});
     // Only a wheel that needs clearly more is named; the wheels' own table has every number.
     const c=run.comp,more=Object.entries(c?.kS||{}).filter(([,v])=>v>=.05),slow=Object.entries(c?.balance||{}).filter(([,v])=>v<1);
@@ -1273,7 +1273,7 @@
       const ends=(Array.isArray(ch?.endpoints)?ch.endpoints:[]).filter(e=>e?.source===targetSource);
       if(!rec?.at&&!drive&&!foresight&&!ends.length)return '';
       const date=new Date(rec?.at),saved=Number.isFinite(date.getTime())?date.toLocaleString():'';
-      const source=({'control-hub':'Control Hub',simulation:'Simulated robot',motionmodule:'MotionModule'})[rec?.source||(!rec&&targetSource)];
+      const source=({'control-hub':'Control Hub',simulation:'Simulated robot',motionmodule:'Other'})[rec?.source||(!rec&&targetSource)];
       const evidence=rec?.evidence,lines=[];
       if(rec&&finite(ch.health?.score))lines.push(`Chassis health: ${ch.health.score}/100.`);
       for(const slot of SLOTS){
@@ -1387,7 +1387,7 @@
       const sensorIssue=localFault||(phaseNow&&result?.phaseStates?.odometry==='failed'?result.phaseIssues?.odometry:'');
       const review=imuOnly&&!running&&sensorIssue?`<p class="notice warn" data-localizer-problem>${esc(sensorIssue)}</p>`:'';
       box.innerHTML=`${imuOnly?'<h2 class="sr-only">Chassis tuning</h2>':'<h2>Automatic calibration</h2>'}${topSaid}${offlineReview?`<p class="notice" role="status" data-fca-rechecked>${esc(offlineReview)}</p>`:''}${notices}${review}${running||!mec||result?.ok&&!undone?'':intro}${body}${sensors}
-        ${module?'<p class="hint" data-fca-encoders>MotionModule has no drive encoders or motor current readings.</p>':''}
+        ${module?'<p class="hint" data-fca-encoders>The controller has no drive encoders or motor current readings.</p>':''}
         ${imuOnly?'<p class="hint" data-hub-sync role="status"></p>':''}${imuOnly&&!running?`${aside?'':savedRun()}${mec&&!module?specialistSteps():''}`:''}`;keepFocus();
       // A new message is brought into view once; repaints of the same words leave the scroll alone.
       const message=box.querySelector?.('[data-fca-said]:not([data-fca-dropped])')||box.querySelector?.('[data-fca-said]');if(message&&message.textContent!==shownSaid)message.scrollIntoView?.({block:'nearest'});shownSaid=message?.textContent||'';}
@@ -1774,7 +1774,7 @@
       // Electronics' left turn) has the IMU facing until the turns say which hub axis is up.
       const pin=ch.imuKind==='pinpoint',up=ch.up||{axis:'Z',sign:1},watch=!pin?TUNE().axisWatch(ch.imu):null;
       const hubSeen=({axis,flipped})=>{const sign=(axis===up.axis?up.sign:1)*(flipped?-1:1);
-        if(module)return {axis,sign,text:`The MotionModule IMU measured the turn about its ${axis} axis.`};
+        if(module)return {axis,sign,text:`The controller IMU measured the turn about its ${axis} axis.`};
         return pin||!globalThis.DeckLinks?{agree:true,text:'',axis,sign}:{axis,sign,...TUNE().hubCheck({axis,sign},ch.mount,globalThis.DeckLinks)};};
       let stopped=false,personStop=false,stopWhy='',pulseRun=null,ownedMotion=false,testStop=null,wrote=false;
       // linkLost: the run ends because the connection dropped. heard: when Torque Debug last sent readings.

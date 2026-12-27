@@ -199,4 +199,4 @@ test('a MotionModule that never comes back gives a plain error, after the teamâ€
   const out=child(FAKE+`(async()=>{const mm=fakeModule();mm.restartMs=1e9;const c=MM.client('127.0.0.9',{fetch:mm.fetch});let kept='';
     try{await MM.untilBack(c,{was:'t1',ms:1500,pause:200});}catch(e){console.log('wait: '+e.message);}
     try{await MM.deployOwn(c,{remember:p=>kept=p.program,wait:1500});}catch(e){console.log(kept+': '+e.message);}})();`);
-  assert.match(out,/^wait: MotionModule did not come back/m);assert.match(out,/^teleop\/Mecanum: MotionModule did not come back/m);});
+  assert.match(out,/^wait: The controller did not come back/m);assert.match(out,/^teleop\/Mecanum: The controller did not come back/m);});

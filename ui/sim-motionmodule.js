@@ -45,7 +45,7 @@
     const steps=p.steps.map(s=>s[0]==='power'?`    ("power", ${num(s[1])}),`:s[0]==='disabled'?`    ("disabled",),`:s[0]==='drive'?`    ("drive", ${num(s[1])}, ${num(s[2])}, ${num(s[3])}${s[4]?`, ${pyString(s[4])}`:''}),`:s[0]==='turn'?`    ("turn", ${num(s[1])}),`:s[0]==='action'?`    ("action", ${pyString(s[1])}, ${num(s[2])}),`:s[0]==='aim'?`    ("aim", ${num(s[1])}),`:s[0]==='glide'?`    ("glide", ${num(s[1])}, ${num(s[2])}, ${num(s[3])}, ${num(s[4])}${s[5]?`, ${pyString(s[5])}`:''}),`:`    ("hold", ${num(s[1])}),`).join('\n'),list=Export.actions(route);
     return `"""${name}: autonomous exported by Torque.
 
-MotionModule calls create_autonomous(module, drive) once, then run(stop) each
+The controller calls create_autonomous(module, drive) once, then run(stop) each
 time autonomous starts. Line the robot up on the planned starting pose first:
 every turn in PLAN counts from the heading the robot faces when it is enabled.
 
@@ -130,7 +130,7 @@ STEPS = {${Export.sequences(route).map(q=>`\n    ${pyString(q.name)}: (${q.toget
 MECHANISMS = None
 ${mech?mechanismsPython(mech):''}
 # The reference robot's confirmed mixer turns clockwise for positive rotation,
-# so heading feedback is converted to that convention here (as in MotionModule's
+# so heading feedback is converted to that convention here (as in the controller's
 # Mecanum autonomous example).
 IMU_TO_MIXER_SIGN = -1.0
 
@@ -328,7 +328,7 @@ class PlannedRoute:
 
     def turn_to(self, target, stop):
         """Turn in place, correcting in either direction until stable within tolerance.
-        The approach and overshoot correction follow MotionModule's Mecanum autonomous example."""
+        The approach and overshoot correction follow the controller's Mecanum autonomous example."""
         self.target = wrap180(target)
         self.turn_heading.reset()
         settle = Settle(self.turn_heading)
@@ -503,7 +503,7 @@ step.elapsed   seconds since the action started
 step.first     True on the first call
 step.last      True on the final call of an action path (stop the mechanism now)
 step.moving    True on an action path, False at a pin
-step.module    the MotionModule object, for its outputs
+step.module    the controller object, for its outputs
 
 When you add or rename an action in the simulator, its placeholder appears in the
 exported autonomous.py: add a function with the same name here.
@@ -582,7 +582,7 @@ class Mechanisms:
     spin up, aim and feed together. "Shoot N" waits TRANSFER_SECONDS after the last intake, then runs
     the feeders for N shots, FEED_CYCLE_SECONDS each${pusher?' (a servo pusher pushes for PUSH_SECONDS at the start of each)':''}.
     "Shoot" with no number shoots once for every storage slot (STORAGE).${motorsOver(m)?`
-    MotionModule has four free motor channels (5-8) and these mechanisms need ${motorsOver(m)} more:
+    The controller has four free motor channels (5-8) and these mechanisms need ${motorsOver(m)} more:
     name the extra outputs in hardware.py, or use continuous servos for the indexers.`:''}
     """
 

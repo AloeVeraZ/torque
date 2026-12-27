@@ -451,7 +451,7 @@
     function checkPower(top){
       if(!finite(o.pulseMax)||top<=o.pulseMax+1e-9)return;
       const limit=pct(o.pulseMax);
-      if(o.imuKind==='module')throw end(`Stopped: the MotionModule bench test allows up to ${limit}. Update MotionModule to a version that can switch programs, then reconnect and run this check again.`);
+      if(o.imuKind==='module')throw end(`Stopped: the controller bench test allows up to ${limit}. Update the controller to a version that can switch programs, then reconnect and run this check again.`);
       throw end(`Stopped: this Torque Debug supports chassis pulses up to ${limit}. Torque puts the current Torque Debug on the robot by itself; run this check again once its readings come.`);
     }
     function sendPowers(pattern,power){if(!armed||stopPressed)return false;const p=powersOf(pattern,power);

@@ -15,7 +15,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId==='preset:startermecanum');
     await page.click('#sim-setup-step-robot');
     const width=page.locator('#sim-width'),control=page.getByRole('group',{name:'Robot controller'});
-    const hub=control.getByRole('button',{name:'Control Hub',exact:true}),motion=control.getByRole('button',{name:'MotionModule',exact:true});
+    const hub=control.getByRole('button',{name:'Control Hub',exact:true}),motion=control.getByRole('button',{name:'Other',exact:true});
     const mechanisms=page.locator('#sim-setup-step-mechanisms');
     const checkStep=async(step,status,token)=>{
       const button=page.locator('#sim-setup-step-'+step);

@@ -43,7 +43,7 @@ const launchArgs=[root,...(process.env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--n
     await page.click('#robot-setup-tab');await page.click('#sim-setup-step-connect');await page.click('.setup-connect [data-device=mm]');await page.locator('#rs-conn-mm').click();await page.locator('#mm-connect').waitFor({state:'visible'});
     assert.equal(await page.locator('[data-mm-mode=auto]').getAttribute('aria-pressed'),'true');assert.ok(await page.locator('#mm-auto').isVisible()&&!await page.locator('#mm-address').isVisible());
     await page.locator('[data-mm-mode=manual]').click();assert.ok(await page.locator('#mm-address').isVisible());await page.locator('#mm-address').press('Enter');
-    assert.equal(await page.locator('#mm-error').textContent(),'Enter the MotionModule’s IP address.');assert.ok(await page.locator('#mm-error').isVisible());
+    assert.equal(await page.locator('#mm-error').textContent(),'Enter the controller’s IP address.');assert.ok(await page.locator('#mm-error').isVisible());
     await page.locator('#mm-cancel').click();await page.locator('#mm-connect').waitFor({state:'hidden'});
     await page.locator('#rs-conn-mm').click();assert.equal(await page.locator('[data-mm-mode=auto]').getAttribute('aria-pressed'),'true','Automatic each time');assert.ok(!await page.locator('#mm-error').isVisible());await page.locator('#mm-cancel').click();
     // A search cancelled part way leaves nothing behind: Connect is ready again when the dialog opens next.

@@ -47,7 +47,7 @@
   // BIOBUZZ, section 12. Bench setups can exceed competition limits. Show what Setup
   // knows on both Export pages, without treating missing device data as a pass.
   function competitionHtml(project,usb){
-    if(project.controller==='motionmodule')return '<p class="cal-sense-note">MotionModule is for practice. FTC requires a Control Hub or an Android phone with an Expansion Hub (R701).</p>';
+    if(project.controller==='motionmodule')return '<p class="cal-sense-note">Other is for practice. FTC requires a Control Hub or an Android phone with an Expansion Hub (R701).</p>';
     const st=state(project),notes=st.problems.filter(p=>p.level==='limit'||p.check||p.rule==='R701').map(p=>p.text);
     if(st.error)notes.push('Check the wiring in Setup. Torque could not count the motors and servos.');
     const m=project.mechanisms,game=m?.enabled?[...(m.intakes||[]),...(m.shooters||[])]:[],joints=project.kinematics?.joints||[];

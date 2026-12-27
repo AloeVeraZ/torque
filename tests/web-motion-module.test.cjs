@@ -96,10 +96,10 @@ function finder(answers,navigator) {
 }
 browserTest('web MotionModule find asks motionmodule.local, then the hotspot, once each',async () => {
   let f = finder(['motionmodule.local']);
-  assert.deepEqual({...await f.find()},{address:'motionmodule.local',name:'MotionModule'});
+  assert.deepEqual({...await f.find()},{address:'motionmodule.local',name:'Other'});
   assert.deepEqual(f.asked,['http://motionmodule.local/healthz']);
   f = finder(['10.42.0.1']);
-  assert.deepEqual({...await f.find()},{address:'10.42.0.1',name:'MotionModule'});
+  assert.deepEqual({...await f.find()},{address:'10.42.0.1',name:'Other'});
   assert.deepEqual(f.asked,['http://motionmodule.local/healthz','http://10.42.0.1/healthz']);
   f = finder([]);
   assert.equal(await f.find(),null);
@@ -113,13 +113,13 @@ browserTest('web MotionModule find asks motionmodule.local, then the hotspot, on
   assert.equal((await finder(['10.42.0.1'],denied).find()).address,'10.42.0.1');
   // A MotionModule on this computer is loopback to Chrome's Local Network Access.
   f = finder(['127.0.0.1:5000']);
-  assert.deepEqual({...await f.find({address:'127.0.0.1:5000'})},{address:'127.0.0.1:5000',name:'MotionModule'});
+  assert.deepEqual({...await f.find({address:'127.0.0.1:5000'})},{address:'127.0.0.1:5000',name:'Other'});
 });
 
 browserTest('web MotionModule find says to answer the browser’s question while it is still asking',async () => {
   const state = name => ({permissions:{query:async () => ({state:name})}});
-  await assert.rejects(finder([],state('prompt')).find(),/choose Allow and press Connect again\. Otherwise, turn the MotionModule on.*password motionrobot.*choose Manual/);
-  await assert.rejects(finder([],state('prompt')).find({address:'192.168.1.50'}),/Otherwise, check the address and that this computer is on the MotionModule’s Wi-Fi\./);
+  await assert.rejects(finder([],state('prompt')).find(),/choose Allow and press Connect again\. Otherwise, turn the controller on.*password motionrobot.*choose Manual/);
+  await assert.rejects(finder([],state('prompt')).find({address:'192.168.1.50'}),/Otherwise, check the address and that this computer is on the controller’s Wi-Fi\./);
   assert.equal(await finder([],state('granted')).find(),null);
   assert.equal((await finder(['10.42.0.1'],state('prompt')).find()).address,'10.42.0.1');
 });

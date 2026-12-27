@@ -38,7 +38,7 @@
     dialog.showModal();requestAnimationFrame(()=>zoom(0));
   }
   function showMotionModule(mini){
-    showSheet({name:mini?'MotionModule Mini':'MotionModule',width:3800,
+    showSheet({name:mini?'Other Mini':'Other',width:3800,
       source:`assets/motionmodule/motionmodule${mini?'-mini':''}-complete-wiring.svg`});
   }
   window.DeckPinoutView={show,showMotionModule};

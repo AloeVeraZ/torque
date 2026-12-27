@@ -40,28 +40,28 @@
       }catch(e){if(reading===request){readError=e?.message||String(e);if(readFor!==c.host)info=null;}}
       finally{if(reading===request){reading=null;paint();}}}
     // ---- Setup → MotionModule
-    function where(c){const how=c.address===HOTSPOT||c.ip===HOTSPOT?'on its own hotspot':'on this Wi-Fi',ip=c.ip&&c.ip!==String(c.address).replace(/:\d+$/,'')?` (${c.ip})`:'';return `Found MotionModule at ${c.address}${ip} ${how}.`;}
+    function where(c){const how=c.address===HOTSPOT||c.ip===HOTSPOT?'on its own hotspot':'on this Wi-Fi',ip=c.ip&&c.ip!==String(c.address).replace(/:\d+$/,'')?` (${c.ip})`:'';return `Found controller at ${c.address}${ip} ${how}.`;}
     const row=(label,value,pill='')=>`<div class="rs-hub-row"><div class="rs-hub-head"><b>${esc(label)}</b>${pill}</div><div class="rs-hub-end"><span>${value}</span></div></div>`;
     const motorWiring=(m,w=m)=>m.forwardGpio==null||m.reverseGpio==null?'GPIOs not reported':`GPIO ${m.forwardGpio} forward, GPIO ${m.reverseGpio} reverse${w?.driver?`, driver ${w.driver} output ${w.output}`:''}`;
     const wiringGuide=`<h3 class="cal-group-title">Reference wiring</h3><p class="hint">Choose your board for its full pinout. For the wiring reported by your own robot, open Debug → Wiring on its dashboard.</p>
-      <div class="button-row"><button type="button" class="secondary" data-mm-pinout="full">MotionModule pinout</button><button type="button" class="secondary" data-mm-pinout="mini">Mini pinout</button></div>`;
+      <div class="button-row"><button type="button" class="secondary" data-mm-pinout="full">Other controller pinout</button><button type="button" class="secondary" data-mm-pinout="mini">Mini pinout</button></div>`;
     function hubsHtml(){const c=conn();
-      if(local)return `<section class="cal-card" aria-labelledby="rs-mm-title"><h2 id="rs-mm-title">MotionModule</h2>
-        <p class="hint">Open the MotionModule dashboard in a separate tab. On its hotspot, use ${HOTSPOT}. Torque does not connect to the robot.</p>
-        <form class="rs-new" data-mm-open><label class="sr-only" for="rs-mm-address">MotionModule’s address</label><input id="rs-mm-address" value="motionmodule.local" spellcheck="false" autocomplete="off" maxlength="80"><button class="primary" type="submit">Open dashboard</button></form>
+      if(local)return `<section class="cal-card" aria-labelledby="rs-mm-title"><h2 id="rs-mm-title">Other</h2>
+        <p class="hint">Open the controller dashboard in a separate tab. On its hotspot, use ${HOTSPOT}. Torque does not connect to the robot.</p>
+        <form class="rs-new" data-mm-open><label class="sr-only" for="rs-mm-address">Controller address</label><input id="rs-mm-address" placeholder="Automatic" spellcheck="false" autocomplete="off" maxlength="80"><button class="primary" type="submit">Open dashboard</button></form>
         <p class="hint" role="status" data-mm-open-said></p><p class="hint">Download your program from the dashboard and unzip it. In Setup → Configure, open hardware.py from that folder.</p>${wiringGuide}</section>`;
-      if(!c?.mm)return `<section class="cal-card" aria-labelledby="rs-mm-title"><h2 id="rs-mm-title">MotionModule</h2><p class="rs-plug" role="status"><i class="dot"></i><span>Torque has not found a MotionModule yet.</span></p>
-        <ol class="mm-steps"><li>Switch the MotionModule on and give it about a minute to start.</li><li>Join the Wi-Fi network the MotionModule is on. Or join its own hotspot, where it is at ${HOTSPOT}.</li><li>If it has another address, type it here and press Find.</li></ol>
-        <form class="rs-new" data-mm-find><label class="sr-only" for="rs-mm-address">MotionModule’s address</label><input id="rs-mm-address" placeholder="motionmodule.local" spellcheck="false" autocomplete="off" maxlength="80"><button class="primary" type="submit"${finding?' disabled':''}>Find</button></form>
+      if(!c?.mm)return `<section class="cal-card" aria-labelledby="rs-mm-title"><h2 id="rs-mm-title">Other</h2><p class="rs-plug" role="status"><i class="dot"></i><span>Torque has not found a controller yet.</span></p>
+        <ol class="mm-steps"><li>Switch the controller on and give it about a minute to start.</li><li>Join the Wi-Fi network the controller is on. Or join its own hotspot, where it is at ${HOTSPOT}.</li><li>If it has another address, type it here and press Find.</li></ol>
+        <form class="rs-new" data-mm-find><label class="sr-only" for="rs-mm-address">Controller address</label><input id="rs-mm-address" placeholder="Automatic" spellcheck="false" autocomplete="off" maxlength="80"><button class="primary" type="submit"${finding?' disabled':''}>Find</button></form>
         <p class="hint" role="status" data-mm-find-said>${esc(findSaid)}</p>${wiringGuide}</section>`;
       const i=info;let rows='';
       if(i){const imu=i.imu,boards=i.servos.boards||[];
-        rows=row('Software',esc(i.version?`MotionModule ${i.version}`:'Not reported'))
+        rows=row('Software',esc(i.version?`Other ${i.version}`:'Not reported'))
           +row('Program in use',esc(i.torqueActive?'Torque’s own program, while Torque drives the motors. Torque selects yours again 30 seconds after.':i.active||'None selected'))
           +row('IMU',esc(imu?`${imu.chip||imu.name||'IMU'}${imu.connected?imu.calibrated?', connected and calibrated':', connected':', not answering'}`:'None reported'),imu?`<span class="rs-pill ${imu.connected?'ok':'bad'}">${imu.connected?'Answering':'Not answering'}</span>`:'')
           +row('Servo board',esc(boards.length?boards.map(b=>`PCA9685 at ${b.address}${b.available?'':`, not answering${b.error?` (${b.error})`:''}`}`).join(', '):i.servos.enabled?'None found':'Servos are turned off in hardware.py'),boards.length?`<span class="rs-pill ${boards.every(b=>b.available)?'ok':'warn'}">${boards.every(b=>b.available)?'Answering':'Check its cable'}</span>`:'');}
       const motors=i?`<h3 class="cal-group-title">Motor channels</h3><div class="rs-hub-list">${i.motors.map(m=>row(`Channel ${m.channel}`,`${esc(m.name)}<br>${esc(motorWiring(m))}`)).join('')}</div>`:'';
-      return `<section class="cal-card" aria-labelledby="rs-mm-title"><h2 id="rs-mm-title">MotionModule</h2><p class="rs-plug" role="status"><i class="dot ok"></i><span data-mm-where>${esc(where(c))}</span></p>
+      return `<section class="cal-card" aria-labelledby="rs-mm-title"><h2 id="rs-mm-title">Other</h2><p class="rs-plug" role="status"><i class="dot ok"></i><span data-mm-where>${esc(where(c))}</span></p>
         ${readError?`<p class="hint" role="alert">Torque could not read it: ${esc(readError)}</p>`:''}${i?`<div class="rs-hub-list">${rows}</div>${motors}`:reading?'<p class="hint">Reading it…</p>':''}
         <div class="button-row"><button type="button" class="secondary" data-mm-reread>Check again</button></div>${wiringGuide}</section>`;}
     // ---- Setup → Configure
@@ -77,10 +77,10 @@
     const changed=()=>{const e=edits();return Object.keys(e.motors).length+Object.keys(e.servos).length>0;};
     function configHtml(){const c=conn(),h=hw();
       const openFile=`<button type="button" class="${h?'secondary':'primary'}" data-mm-import${busy?' disabled':''}>Open hardware.py…</button>`;
-      if(local&&!h)return `<section class="cal-card"><h2>MotionModule configuration</h2><p class="hint">Open hardware.py from your program folder. Changes stay on this computer.</p>
+      if(local&&!h)return `<section class="cal-card"><h2>Other controller configuration</h2><p class="hint">Open hardware.py from your program folder. Changes stay on this computer.</p>
         <div class="button-row">${openFile}</div><p class="hint" role="status" data-mm-said>${esc(said.text)}</p></section>`;
-      if(!local&&!c?.mm)return '<section class="cal-card"><h2>MotionModule configuration</h2><p class="hint">Torque reads hardware.py from the MotionModule once it finds it. Find it in Setup → MotionModule first.</p></section>';
-      if(!h)return `<section class="cal-card"><h2>MotionModule configuration</h2><p class="hint" role="status">${esc(info?.problem?`Torque could not read hardware.py: ${info.problem}`:readError||'Reading hardware.py…')}</p></section>`;
+      if(!local&&!c?.mm)return '<section class="cal-card"><h2>Other controller configuration</h2><p class="hint">Torque reads hardware.py from the controller once it finds it. Find it in Setup → Other first.</p></section>';
+      if(!h)return `<section class="cal-card"><h2>Other controller configuration</h2><p class="hint" role="status">${esc(info?.problem?`Torque could not read hardware.py: ${info.problem}`:readError||'Reading hardware.py…')}</p></section>`;
       const r=roles(),slotOf=name=>Object.entries(r).find(([,n])=>n===name)?.[0]||'',list=wheels(),wire=info.motors||[];
       const motorRow=m=>{const now=motorNow(m),w=wire.find(x=>x.channel===m.channel),slot=slotOf(m.name),id=`mm-m${m.channel}`;
         return `<tr data-mm-motor="${m.channel}"><td>${m.channel}</td><td><label class="sr-only" for="${id}-name">Channel ${m.channel} name</label><input id="${id}-name" class="ce-name" data-mm-name="${m.channel}" value="${esc(now.name)}" maxlength="32" spellcheck="false" autocomplete="off"></td>
@@ -89,13 +89,13 @@
           <td class="hint mm-wire">${esc(motorWiring(m,w))}</td></tr>`;};
       const boards=[...new Set(h.servos.channels.map(s=>s.board))].sort((a,b)=>a-b);
       const servoRows=b=>h.servos.channels.filter(s=>s.board===b).sort((x,y)=>x.channel-y.channel).map(s=>{const id=`mm-s${s.board}-${s.channel}`;return `<tr data-mm-servo="${esc(s.key)}"><td>${s.channel}</td><td><label class="sr-only" for="${id}">Board ${s.board} channel ${s.channel} name</label><input id="${id}" class="ce-name" data-mm-servo-name="${esc(s.key)}" value="${esc(servoNow(s))}" maxlength="32" spellcheck="false" autocomplete="off"></td></tr>`;}).join('');
-      const pulses=h.servos.minPulse&&h.servos.maxPulse?`MotionModule has no limits for each servo. Every servo uses pulses from ${h.servos.minPulse} to ${h.servos.maxPulse} µs, set for the whole board in hardware.py.`:'';
-      return `<section class="cal-card mm-config" aria-labelledby="rs-mm-config-title"><h2 id="rs-mm-config-title">MotionModule configuration</h2>
-        <p class="hint">${local?`Editing ${esc(info.fileName)} on this computer. Save a copy and add it to your program folder before uploading the folder from the MotionModule dashboard.`:`These are the names and directions in hardware.py for ${esc(info.teamProgram||info.active||'your program')}. MotionModule locks its wiring, so each channel’s GPIOs are shown but cannot change.`}</p>
-        <h3 class="cal-group-title">Motors</h3>${local?'':'<p class="hint">MotionModule cannot measure motor current, so Torque cannot check here that each motor is plugged in. Spin each one in Setup → Debug instead.</p>'}
+      const pulses=h.servos.minPulse&&h.servos.maxPulse?`The controller has no limits for each servo. Every servo uses pulses from ${h.servos.minPulse} to ${h.servos.maxPulse} µs, set for the whole board in hardware.py.`:'';
+      return `<section class="cal-card mm-config" aria-labelledby="rs-mm-config-title"><h2 id="rs-mm-config-title">Other controller configuration</h2>
+        <p class="hint">${local?`Editing ${esc(info.fileName)} on this computer. Save a copy and add it to your program folder before uploading the folder from the controller dashboard.`:`These are the names and directions in hardware.py for ${esc(info.teamProgram||info.active||'your program')}. The controller locks its wiring, so each channel’s GPIOs are shown but cannot change.`}</p>
+        <h3 class="cal-group-title">Motors</h3>${local?'':'<p class="hint">The controller cannot measure motor current, so Torque cannot check here that each motor is plugged in. Spin each one in Setup → Debug instead.</p>'}
         <table class="cal-table"><thead><tr><th>Channel</th><th>Name</th><th>Direction</th><th>Robot uses it as</th><th>Wiring</th></tr></thead><tbody>${h.motors.map(motorRow).join('')}</tbody></table>
         ${boards.length?`<h3 class="cal-group-title">Servos</h3>${pulses?`<p class="hint">${esc(pulses)}</p>`:''}${boards.map(b=>`<h4>Board ${b}${h.servos.addresses[b]!==undefined?` at 0x${Number(h.servos.addresses[b]).toString(16)}`:''}</h4><table class="cal-table"><thead><tr><th>Channel</th><th>Name</th></tr></thead><tbody>${servoRows(b)}</tbody></table>`).join('')}`:''}
-        ${local||canSave()?'':'<p class="hint">To save on the robot, select your program on MotionModule’s page and press Check again in Setup → MotionModule. You can also save hardware.py to a file.</p>'}
+        ${local||canSave()?'':'<p class="hint">To save on the robot, select your program on the controller’s page and press Check again in Setup → Other. You can also save hardware.py to a file.</p>'}
         <div class="button-row">${local?'<button type="button" class="primary" data-mm-file>Save a copy…</button>':`<button type="button" class="primary" data-mm-save${busy||!canSave()||!changed()?' disabled':''}>Save</button>`}<button type="button" class="secondary" data-mm-undo${busy||!edited()?' disabled':''}>Undo changes</button>${local?openFile:`<button type="button" class="secondary" data-mm-file${busy?' disabled':''}>Save hardware.py to a file…</button>`}</div>
         <p class="hint" role="status" data-mm-said${said.kind?` data-kind="${said.kind}"`:''}>${esc(said.text)}</p></section>`;}
     // Drawn again only when what it shows changed, so a field being typed in keeps its focus.
@@ -110,9 +110,9 @@
     // ---- what is pressed
     hubs?.addEventListener('submit',async e=>{
       if(local){e.preventDefault();const out=hubs.querySelector('[data-mm-open-said]');out.textContent='';
-        try{await api.openExternal(e.target.querySelector('input').value.trim());}catch(err){out.textContent=err.message;}return;}
-      const f=e.target.closest('[data-mm-find]');if(!f)return;e.preventDefault();const address=f.querySelector('input').value.trim();finding=true;findSaid=address?`Looking for a MotionModule at ${address}…`:'Looking for a MotionModule…';paint();
-      try{const r=await find(address);findSaid=r?'':address?`Nothing answered as a MotionModule at ${address}. Check the address and that this computer is on the same network.`:'No MotionModule answered. Check that it is on and that this computer is on the same network.';}
+        try{await api.openExternal(e.target.querySelector('input').value.trim()||'motionmodule.local');}catch(err){out.textContent=err.message;}return;}
+      const f=e.target.closest('[data-mm-find]');if(!f)return;e.preventDefault();const address=f.querySelector('input').value.trim();finding=true;findSaid=address?`Looking for a controller at ${address}…`:'Looking for a controller…';paint();
+      try{const r=await find(address);findSaid=r?'':address?`Nothing answered as a controller at ${address}. Check the address and that this computer is on the same network.`:'No controller answered. Check that it is on and that this computer is on the same network.';}
       catch(err){findSaid=err?.message||String(err);}finally{finding=false;paint();}});
     hubs?.addEventListener('click',e=>{const guide=e.target.closest('[data-mm-pinout]');if(guide)return window.DeckPinoutView.showMotionModule(guide.dataset.mmPinout==='mini');if(e.target.closest('[data-mm-reread]'))void refresh({force:true});});
     config?.addEventListener('input',e=>{const t=e.target;
@@ -150,13 +150,13 @@
       }
       if(!info||readFor!==c.host)return;
       const request={host:c.host,edits:edits(),expectedProgram:info.teamProgram,expectedHardware:info.hardwareText};
-      if(e.target.closest('[data-mm-file]')){busy='file';buttons();try{const file=await mm().hardwareFile(request);if(epoch!==connectionEpoch)return;say(file?`Saved hardware.py to ${file}. Put it on from MotionModule’s own page, in the folder of your program.`:'');}catch(err){if(epoch===connectionEpoch)say(err?.message||String(err),'bad');}finally{if(epoch===connectionEpoch){busy='';buttons();}}return;}
+      if(e.target.closest('[data-mm-file]')){busy='file';buttons();try{const file=await mm().hardwareFile(request);if(epoch!==connectionEpoch)return;say(file?`Saved hardware.py to ${file}. Put it on from the controller’s own page, in the folder of your program.`:'');}catch(err){if(epoch===connectionEpoch)say(err?.message||String(err),'bad');}finally{if(epoch===connectionEpoch){busy='';buttons();}}return;}
       if(!e.target.closest('[data-mm-save]')||!canSave()||!changed())return;
       const program=info.teamProgram;
-      if(!confirm(`Torque puts ${program} back on the MotionModule with these changes to hardware.py. MotionModule keeps the old folder as a backup and restarts, which takes a few seconds. Save now?`))return;
-      saveVersion++;busy='save';say(`Putting ${program} back on with the new hardware.py. MotionModule restarts…`);
+      if(!confirm(`Torque puts ${program} back on the controller with these changes to hardware.py. The controller keeps the old folder as a backup and restarts, which takes a few seconds. Save now?`))return;
+      saveVersion++;busy='save';say(`Putting ${program} back on with the new hardware.py. The controller restarts…`);
       try{const r=await mm().saveHardware(request);if(epoch!==connectionEpoch)return;if(r?.renamed?.length)renamed(r.renamed);draft={motors:{},servos:{}};lastConfig='';
-        said={text:r?.changed?`Saved. MotionModule restarted with ${r.program} and the new hardware.py.`:'Nothing had changed, so nothing was sent.',kind:'ok'};await refresh({force:true});}
+        said={text:r?.changed?`Saved. The controller restarted with ${r.program} and the new hardware.py.`:'Nothing had changed, so nothing was sent.',kind:'ok'};await refresh({force:true});}
       catch(err){if(epoch===connectionEpoch)said={text:`${err?.message||String(err)}`,kind:'bad'};}finally{if(epoch===connectionEpoch){busy='';lastConfig='';paint();buttons();}}});
     return {refresh,paint,edited,discoveryVersion:()=>local||busy==='save'?null:saveVersion,
       // A connection that changed (found, lost, another robot): read it again.

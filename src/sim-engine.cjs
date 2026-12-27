@@ -408,7 +408,7 @@ class SimEngine{
     // needs Python and the MotionModule source, see tools/simulation/motionmodule-bridge.py).
     const kind=['source','opmode','motionmodule'].includes(program.kind)?program.kind:'route';
     if(this.local&&kind!=='route')throw Error('Open Torque on the desktop to run Java or Python code. The browser can run planned routes and TeleOp practice.');
-    if(kind==='motionmodule'&&(typeof program.source!=='string'||!program.source.trim()||!program.python||!program.motionModule))throw Error('The virtual MotionModule needs autonomous.py, Python and the MotionModule source.');
+    if(kind==='motionmodule'&&(typeof program.source!=='string'||!program.source.trim()||!program.python||!program.motionModule))throw Error('The virtual controller needs autonomous.py, Python and the controller source.');
     // Extra libraries for exported team code (Pedro Pathing, from tools/simulation/fetch-pedro.cjs): only
     // jars this checkout downloaded into its own .cache folder.
     const extra=[];
