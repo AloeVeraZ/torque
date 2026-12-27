@@ -27,7 +27,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       }
     await page.setViewportSize({width:1280,height:800});
     await page.evaluate(()=>{state.robots=[];renderLibrary(true);});
-    await page.click('#more');await page.click('#menu-library');await page.click('#add-saved-robot');
+    await page.click('#drive-tab');await page.click('#manage-robots');await page.click('#add-saved-robot');
     assert.ok(await page.locator('#robot-url').isVisible());
     assert.equal(await page.locator('.robot-discovery').evaluate(element=>element.tagName),'SECTION');assert.equal(await page.locator('.robot-discovery summary').count(),0);assert.equal(await page.locator('#discovery-allowed').isVisible(),true);
     assert.equal(await page.locator('#discover-robot').isDisabled(),true);await page.locator('#discovery-allowed').check();await page.waitForFunction(()=>document.querySelector('#discovery-status').textContent.includes('internet-connected'));assert.equal(await page.locator('#discover-robot').isDisabled(),true);assert.equal(await app.evaluate(()=>globalThis.probes.length),0);
@@ -38,7 +38,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await app.evaluate(()=>globalThis.mode='switch');await page.locator('#robot-url').fill('');await page.locator('#discover-robot').click();await page.waitForFunction(()=>document.querySelector('#discovery-status').textContent.includes('changed'));assert.equal(await page.locator('#robot-url').inputValue(),'');
     await page.evaluate(()=>window.deck.network());await page.waitForFunction(()=>!document.querySelector('#discovery-allowed').checked);assert.equal(await page.locator('#discover-robot').isDisabled(),true);
     await page.click('#cancel-robot-edit');
-    await page.click('#more');await page.click('#menu-library');await page.waitForFunction(()=>state.page==='settings');
+    await page.click('#drive-tab');await page.click('#manage-robots');
     assert.match(await page.locator('#library-empty').ariaSnapshot(),/No saved robots yet/);
     await page.evaluate(()=>{state.robots=Array.from({length:8},(_,i)=>({id:String(i),name:'Saved robot '+i,url:'http://127.0.0.1/',kind:'auto',lastConnectedAt:i}));renderLibrary(true);});
     assert.deepEqual(await page.locator('#recent-robots strong').allTextContents(),[7,6,5,4,3].map(i=>'Saved robot '+i));

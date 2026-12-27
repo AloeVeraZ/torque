@@ -166,9 +166,9 @@ export function setupBrowserUI({app,robot}){
   $('#web-retry').onclick=()=>void inspectUSB(!askAgain);
   $('#web-choose').onclick=()=>void inspectUSB(false);
   watchUSB(robot);
-  $('#menu-library').insertAdjacentHTML('afterend',`
+  $('#menu-files').insertAdjacentHTML('beforeend',`
     <button role="menuitem" id="web-backup" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-download-simple"/></svg>Back up team files</button>`);
-  $('#menu-library').parentElement.insertAdjacentHTML('beforeend',`
+  $('#menu-files').insertAdjacentHTML('beforeend',`
     <button role="menuitem" id="web-packages" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-cpu"/></svg>Control Hub updates</button>`);
   $('#recent-robots').insertAdjacentHTML('afterend',`
     <details id="drive-maintenance">
@@ -189,13 +189,7 @@ export function setupBrowserUI({app,robot}){
       <p class="hint">For the Hub OS and firmware, join the Hub’s Wi-Fi and press Connect over Wi-Fi. In the Driver Station’s menu, open Program &amp; Manage and select Manage. The Hub handles the update.</p>
       <p class="hint">Full Hub backup and recovery require REV’s tools.</p>
     </details>`;
-  $('#library-panel .settings-group-body').insertAdjacentHTML('beforeend',`
-    <div id="web-library-tools" class="button-row">
-      <button type="button" class="secondary" id="web-folder-settings">Robot folder</button>
-      <button type="button" class="secondary" id="web-device-settings">Device support</button>
-    </div>`);
-  if(!window.showDirectoryPicker)$('#web-folder-settings').textContent='Robot storage';
-  $('#web-folder-settings').onclick=()=>$('#web-folder-info').showModal();
+  $('#about-credits').insertAdjacentHTML('beforebegin','<button type="button" class="secondary" id="web-device-settings">Device support</button>');
   for(const [id,title,show] of [
     ['web-backup','Local backup',setupArchive],
     ['web-packages','Control Hub updates',setupPackages],
@@ -224,7 +218,7 @@ export function setupBrowserUI({app,robot}){
     const shortcut=$('#'+id.replace('web-','drive-'));
     if(shortcut)shortcut.onclick=openDialog;
   }
-  $('label[for=keep-awake] b').textContent='Keep the screen awake while this tab is visible';
+  $('#keep-awake').title='Keep the screen awake while this tab is visible';
   $('#robot-name').placeholder='Uses the Wi-Fi name or robot address';
   $('#open-usb').lastChild.textContent='Connect USB';
   $('#open-usb').title='Connect to the Control Hub plugged into this computer with USB-C';

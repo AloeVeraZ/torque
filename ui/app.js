@@ -22,7 +22,15 @@ async function openRobot(robot,{currentNetworkOnly=false}={}){
 }
 function setMenu(open){$('#menu').hidden=!open;$('#more').setAttribute('aria-expanded',String(open));if(open)$('#menu-keyboard').focus({preventScroll:true});syncOverlay();}
 function showPage(page){if(page==='drive'&&!$('#connect-view').hidden)selectHardware($('#connect-view'),'hub');if(page===state.page)window.scrollTo({top:0,behavior:'instant'});void task(()=>api.page(page));setMenu(false);closeWifiPicker();}
-function showRobotLibrary(){showSettingsSection('robots');showPage('settings');}
+function setLibraryOpen(open){
+  $('#library-panel').hidden=!open;
+  $('#connect-view .connect-grid').hidden=open;
+  $('#manage-robots').setAttribute('aria-expanded',String(open));
+  $('#drive-heading').textContent=open?'Saved robots':$('#drive-hardware [aria-pressed=true]').textContent;
+  $('#manage-robots use').setAttribute('href',open?'#glyph-arrow-left':'#glyph-address-book');
+  $('#manage-robots span').textContent=open?'Connections':'Manage robots';
+  if(!open&&$('#library-search').value){$('#library-search').value='';renderLibrary(true);}
+}
 $('.brand').onclick=event=>{event.preventDefault();showPage('drive');};
 // A property or attribute written only when it changes: the network and the session clock are read every second, and
 // writing the same value again still changes the page, which kept every page busy while nothing happened.
@@ -124,7 +132,8 @@ function selectHardware(view,device){
   for(const item of view.querySelectorAll('[data-hardware]'))item.hidden=item.dataset.hardware!==device;
   for(const button of view.querySelectorAll('.hardware-picker button'))button.setAttribute('aria-pressed',String(button.dataset.device===device));
   if(view.id==='connect-view'){
-    $('#welcome h1').textContent=view.querySelector('[data-device="'+device+'"]').textContent;
+    setLibraryOpen(false);
+    $('#manage-robots').hidden=device!=='hub';
     renderLibrary(true);
     if(device==='other')$('#drive-ip').focus();
   }
@@ -206,7 +215,7 @@ function driveLink(){
 }
 function bounds(){if(state.page!=='drive'||state.robotFullscreen)return Promise.resolve();const r=$('#robot-mount').getBoundingClientRect();return api.bounds({x:r.x,y:r.y,width:r.width,height:r.height}).catch(()=>{});}
 $('#drive-tab').onclick=()=>showPage('drive');$('#robot-setup-tab').onclick=()=>showPage('setup');$('#calibrate-tab').onclick=()=>showPage('calibrate');$('#simulate-tab').onclick=()=>showPage('simulation');$('#export-tab').onclick=()=>showPage('export');for(const b of document.querySelectorAll('[data-flow]'))b.onclick=()=>{simulation.flow(b.dataset.flow);showPage(simulation.pageOf(b.dataset.flow));};$('#network-chip').onclick=()=>$('#wifi-popover').hidden?openWifiPicker():closeWifiPicker();$('#robots-page').onclick=()=>showPage('connect');$('#connect-back-button').onclick=()=>showPage('drive');
-$('#more').onclick=()=>setMenu($('#menu').hidden);$('#menu-settings').onclick=()=>showPage('settings');$('#menu-updates').onclick=()=>void task(showUpdates);$('#menu-library').onclick=showRobotLibrary;$('#menu-shortcuts').onclick=()=>openInfo('#shortcuts-dialog');$('#menu-credits').onclick=()=>openInfo('#credits-dialog');
+$('#more').onclick=()=>setMenu($('#menu').hidden);$('#menu-settings').onclick=()=>showPage('settings');$('#menu-updates').onclick=()=>void task(showUpdates);$('#manage-robots').onclick=()=>setLibraryOpen($('#library-panel').hidden);$('#menu-shortcuts').onclick=()=>openInfo('#shortcuts-dialog');
 $('#menu-fullscreen').onclick=()=>void task(async()=>{
   setMenu(false);
   try{await api.fullscreen();}
@@ -454,7 +463,7 @@ $('#testing-confirm').onclick=()=>void switchChannel('testing',true);$('#testing
 // Preferences stay on this device: theme, keep-awake, on-screen keyboard and shortcut labels.
 const savedSection=api.resume?.read()?.settingsSection;
 let settingsSection=Array.from(document.querySelectorAll('[data-settings-section]')).some(button=>button.dataset.settingsSection===savedSection)?savedSection:'appearance';
-const sectionIcons={appearance:'palette',text:'file-text',robots:'address-book',station:'game-controller',driving:'timer',about:'circle-half'};
+const sectionIcons={appearance:'palette',text:'file-text',station:'game-controller',about:'circle-half'};
 for(const b of document.querySelectorAll('[data-settings-section]')){
   const icon=sectionIcons[b.dataset.settingsSection];
   if(icon)b.insertAdjacentHTML('afterbegin',`<svg class="ui-icon" aria-hidden="true"><use href="#glyph-${icon}"/></svg>`);
@@ -481,10 +490,16 @@ const setMode=mode=>{prefs.set('deck-theme',mode);applyTheme(mode);};
 $('#theme-cycle').onclick=()=>setMode({system:'light',light:'dark',dark:'system'}[$('#theme-cycle').dataset.mode]);
 for(const b of document.querySelectorAll('#mode-pick [data-mode]'))b.onclick=()=>setMode(b.dataset.mode);
 applyTheme(prefs.get('deck-theme','system'));
-const sendKeepAwake=(requested=false)=>void api.keepAwake?.($('#keep-awake').checked).catch(()=>{
-  if(api.web&&requested&&$('#keep-awake').checked)toast('The browser couldn’t keep the screen awake. Check your device’s power settings.');
-});
-$('#keep-awake').checked=prefs.get('deck-keep-awake','on')!=='off';$('#keep-awake').onchange=()=>{prefs.set('deck-keep-awake',$('#keep-awake').checked?'on':'off');sendKeepAwake(true);};sendKeepAwake();
+const awakeButton=$('#keep-awake');
+function setKeepAwake(enabled,requested=false){
+  awakeButton.setAttribute('aria-checked',String(enabled));
+  if(requested)prefs.set('deck-keep-awake',enabled?'on':'off');
+  void api.keepAwake?.(enabled).catch(()=>{
+    if(api.web&&requested&&enabled)toast('The browser couldn’t keep the screen awake. Check your device’s power settings.');
+  });
+}
+awakeButton.onclick=()=>setKeepAwake(awakeButton.getAttribute('aria-checked')!=='true',true);
+setKeepAwake(prefs.get('deck-keep-awake','on')!=='off');
 const syncKeyboardMenu=()=>$('#menu-keyboard').setAttribute('aria-checked',String($('#touch-keyboard-auto').checked));
 $('#menu-keyboard').onclick=()=>{$('#touch-keyboard-auto').checked=!$('#touch-keyboard-auto').checked;$('#touch-keyboard-auto').onchange();};
 // Reduce motion (ui/motion.js): the menu's tick box and Simulate → Video editor's show the one switch.
@@ -722,7 +737,7 @@ $('#font-input').onchange=()=>void(async()=>{const file=$('#font-input').files[0
     prefs.set('torque-font',entry.id);applyLooks();status.textContent=`Added ${entry.name} and switched to it.`;focusIn('fonts',entry.id);}
   catch(e){status.textContent=`Couldn’t add it. ${e.message}`;}})();
 $('#theme-make-app').onclick=()=>void task(()=>api.themeGuide('app'));$('#theme-make-station').onclick=()=>void task(()=>api.themeGuide('station'));
-$('#about-shortcuts').onclick=()=>openInfo('#shortcuts-dialog');$('#about-credits').onclick=()=>openInfo('#credits-dialog');
+$('#about-credits').onclick=()=>openInfo('#credits-dialog');
 // The Theme and colour menu in the Driver Station's bar picks its theme or colour: the same setting, and the same pick, as in Settings.
 api.onStationTheme?.(({kind,id}={})=>{if(kind!=='theme'&&kind!=='colour')return;
   const known=id==='same'||(kind==='colour'&&id==='theme'?!!ownOf(stationTheme()):!!Themes.find(kind==='theme'?themeList('station'):colourList('station'),id));if(known)choose('station',kind,id);});

@@ -41,7 +41,7 @@ export function setupNetwork({robots, open}) {
     select.replaceChildren(...choices.map(r => new Option(r.ssid + ' · ' + (r.ssid === r.name ? new URL(r.url).host : r.name), r.id)));
     if (choices.some(r => r.id === last)) select.value = last;
     if (!choices.length) {
-      status.textContent = 'Add a Wi-Fi name in Settings → Saved robots to see it here.';
+      status.textContent = 'Add a Wi-Fi name in Drive → Manage robots to see it here.';
       status.tabIndex = -1;
       status.focus();
     } else select.focus();

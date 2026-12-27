@@ -252,7 +252,7 @@ function hub(){
     await click('#hub-wifi-other');await until('forgets',`makes the robot forget ${NAME} first`);await shot('another');
 
     // At a later start its Wi-Fi was gone: why, and the way to try again. Then one that turned it away twice, which asks for the password.
-    const read=async status=>{await page.click('[data-settings-section=robots]');h.set({...OWN,name:NAME,problem:'',gaveUp:'',...status});await page.click('[data-settings-section=robot-wifi]');};
+    const read=async status=>{await page.click('[data-settings-section=text]');h.set({...OWN,name:NAME,problem:'',gaveUp:'',...status});await page.click('[data-settings-section=robot-wifi]');};
     await read({problem:'password',gaveUp:'password'});await says('turned the robot away twice in a row');await sees('#hub-wifi-form');assert.equal(await page.inputValue('#hub-wifi-name'),NAME);await shot('gave-up');
     // Its own Wi-Fi turned on by something else, read later: not said to have been while joining.
     await read({problem:'hotspot'});await says(`Something turned the robot’s own Wi-Fi on, so the robot is on it again. Press Join now to put it on ${NAME}.`);
@@ -281,10 +281,10 @@ function hub(){
     assert.ok(await offered());assert.ok(h.file,'the helper stays');
     // Back on its own Wi-Fi, the saved robot at the old address is taken out.
     await page.waitForFunction(()=>!localStorage.getItem('torque-web:robots').includes('10.0.0.10'));assert.deepEqual(await claims(),{});
-    await page.click('[data-settings-section=robots]');await page.click('[data-settings-section=robot-wifi]');await says('so it left Android’s Wi-Fi alone. Update the Robot Controller app');
+    await page.click('[data-settings-section=text]');await page.click('[data-settings-section=robot-wifi]');await says('so it left Android’s Wi-Fi alone. Update the Robot Controller app');
     h.moves.push([{step:'back'},{...OWN,trying:NAME,problem:'kept'}]);await back();await says(`The hub still holds ${NAME} and its password`);
     assert.equal(h.posts.at(-1),'do=forget');assert.ok(await offered(),'it can be pressed again');assert.ok(h.file,'the helper stays');await shot('back-android');
-    await page.click('[data-settings-section=robots]');await page.click('[data-settings-section=robot-wifi]');await says(`The hub still holds ${NAME} from before.`);assert.ok(await offered());
+    await page.click('[data-settings-section=text]');await page.click('[data-settings-section=robot-wifi]');await says(`The hub still holds ${NAME} from before.`);assert.ok(await offered());
     h.moves.push([{step:'back'},{...OWN}]);await back();await says('The robot is back on its own Wi-Fi only, and Torque’s Wi-Fi helper is off it.');await says(`If other people were on ${NAME}`);
     await sees('#hub-wifi-form');await hidden('#hub-wifi-on');await hidden('#hub-wifi-saved');await hidden('#hub-wifi-back');assert.equal(h.file,null);await shot('back-done');
     assert.equal((await robots()).length,0);
@@ -297,7 +297,7 @@ function hub(){
 
     // Another hub's saved robot, at an address the router has handed on to this one, is neither claimed nor rewritten.
     await page.evaluate(id=>localStorage.setItem('torque-web:hub-wifi-robots',JSON.stringify({OTHERHUB:id})),mine.id);
-    const there=async name=>{await page.click('[data-settings-section=robots]');h.set({state:'on',step:'on',name,address:'10.0.0.10',hotspot:false,problem:'',ready:true});
+    const there=async name=>{await page.click('[data-settings-section=text]');h.set({state:'on',step:'on',name,address:'10.0.0.10',hotspot:false,problem:'',ready:true});
       await page.click('[data-settings-section=robot-wifi]');await until('reach','This computer reaches the robot');};
     await there(NAME);assert.deepEqual(await claims(),{OTHERHUB:mine.id});assert.equal((await robots()).length,1);
     await there('Other lab');const two=await robots(),made=(await claims()).TESTHUB;
@@ -307,19 +307,19 @@ function hub(){
     const [plain]=await robots();assert.notEqual(plain.kind,'ftc');await there(NAME);assert.deepEqual((await robots()).map(r=>[r.id,r.url,r.kind]),[[plain.id,'http://10.0.0.10:8080/','ftc']]);
 
     // One read that fails does not end the wait for a robot to be ready. One that never is ready is said.
-    const getting=async()=>{await page.click('[data-settings-section=robots]');h.set({ready:false});await page.click('[data-settings-section=robot-wifi]');await until('ready','The robot is getting ready.');await until('reach','This computer reaches the robot');};
+    const getting=async()=>{await page.click('[data-settings-section=text]');h.set({ready:false});await page.click('[data-settings-section=robot-wifi]');await until('ready','The robot is getting ready.');await until('reach','This computer reaches the robot');};
     await getting();h.deaf=1;for(let i=0;i<300&&h.deaf;i++)await page.waitForTimeout(100);assert.equal(h.deaf,0);h.set({ready:true});await hidden('#hub-wifi-ready');
     await getting();await page.waitForFunction(()=>document.querySelector('#hub-wifi-said').textContent==='The robot is still not ready. Switch it off and on, then open this page again.',null,{timeout:150000});
-    noLink=true;await page.click('[data-settings-section=robots]');h.set({ready:true});await page.click('[data-settings-section=robot-wifi]');
+    noLink=true;await page.click('[data-settings-section=text]');h.set({ready:true});await page.click('[data-settings-section=robot-wifi]');
     await says('open Setup once, and Torque puts it on. The Robot Controller app restarts then, so the robot may stay on its own Wi-Fi. Come back here and press Join now.');noLink=false;
-    h.set({...OWN,problem:''});await page.click('[data-settings-section=robots]');await page.click('[data-settings-section=robot-wifi]');await sees('#hub-wifi-form');
+    h.set({...OWN,problem:''});await page.click('[data-settings-section=text]');await page.click('[data-settings-section=robot-wifi]');await sees('#hub-wifi-form');
 
     // The team has code it has not built: the file stays, and it is not called done.
     h.file=HELPER;h.running=true;h.unbuilt=true;await read({name:NAME});await until('saved','each time it starts');
     h.moves.push([{step:'back'},{...OWN}]);await back();await says('is still in OnBot Java');assert.ok(!(await page.textContent('#hub-wifi-said')).includes('helper is off'));assert.ok(await offered());await shot('back-left');
 
     // A helper that does not answer: the cable alone brings the robot's own Wi-Fi back.
-    h.unbuilt=false;h.mute=true;await page.click('[data-settings-section=robots]');await page.click('[data-settings-section=robot-wifi]');await sees('#hub-wifi-back button');
+    h.unbuilt=false;h.mute=true;await page.click('[data-settings-section=text]');await page.click('[data-settings-section=robot-wifi]');await sees('#hub-wifi-back button');
     await back();await says('Torque’s Wi-Fi helper did not answer, so the hub may still hold the password');assert.ok(h.shells.some(c=>c.startsWith('am force-stop')&&c.includes('svc wifi disable')));await shot('back-unknown');
     await hidden('#hub-wifi-saved');await hidden('#hub-wifi-on');await hidden('#hub-wifi-back');
 
@@ -358,7 +358,7 @@ function hub(){
     await page.reload();await settings();await sees('#hub-wifi-form');h.moves.push(on('10.0.0.10'));await join();
     await says('has a file of yours called TorqueLink.java');assert.equal(await setupOnce(),false);assert.equal(h.linkFile,'public class TorqueLink {}');
     // Opened again, when the link is no longer tried, it still says the same.
-    await page.click('[data-settings-section=robots]');await page.click('[data-settings-section=robot-wifi]');await until('reach','This computer reaches the robot');
+    await page.click('[data-settings-section=text]');await page.click('[data-settings-section=robot-wifi]');await until('reach','This computer reaches the robot');
     await says('has a file of yours called TorqueLink.java');assert.equal(await setupOnce(),false);
 
     // Code that does not build stops the join. Fixed and built, the same press puts the link on too, without a reload.

@@ -144,8 +144,8 @@ async function savedAt(host,network,typed){
 const nameOf=input=>String(input.name||'').trim();
 const taken=input=>{if(input.id||input.kind==='web'||!nameOf(input))return null;const url=normalizeUrl(input.url),ssid=cleanSsid(input.ssid);
   return robots.list().find(r=>r.url===url&&r.ssid===ssid&&r.autoName===false&&r.name!==nameOf(input))||null;};
-const TAKEN=r=>Error(HUB_HOSTS.includes(hostOf(r.url))?`${r.name} is already saved at this address. To keep both robots, add this one in Settings → Saved robots with its Wi-Fi name.`
-  :`${r.name} is already saved at this address. Leave the name empty to open it, or change its name in Settings → Saved robots.`);
+const TAKEN=r=>Error(HUB_HOSTS.includes(hostOf(r.url))?`${r.name} is already saved at this address. To keep both robots, add this one in Drive → Manage robots with its Wi-Fi name.`
+  :`${r.name} is already saved at this address. Leave the name empty to open it, or change its name in Drive → Manage robots.`);
 // Connect by address with a saved robot's name typed, its own or its Wi-Fi's: that robot, when only one there has it.
 const namedAt=input=>{const name=nameOf(input),at=name?ftcRobots().filter(r=>hostOf(r.url)===hostOf(input.url)):[],own=at.filter(r=>r.name===name),all=own.length?own:at.filter(r=>r.ssid===name);
   return all.length===1?all[0]:null;};

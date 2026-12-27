@@ -21,7 +21,7 @@ const root=path.join(__dirname,'..'),out=path.join(root,'test-results','design')
   await page.locator('#drive-tab').click();await page.locator('#welcome').waitFor({state:'visible'});
   await page.screenshot({timeout:60000,path:path.join(out,'drive-ready.png'),scale:'css'}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
   for(const [name,url] of [['MotionModule','192.168.4.1'],['City Tech Robot','192.168.68.20']])await page.evaluate(robot=>window.deck.save(robot),{name,url});
-  await page.locator('#more').click();await page.locator('#menu-library').click();await page.waitForFunction(()=>state.robots.length===2&&document.querySelectorAll('.saved-row').length===2);
+  await page.click('#drive-tab');await page.click('#manage-robots');await page.waitForFunction(()=>state.robots.length===2&&document.querySelectorAll('.saved-row').length===2);
   await page.screenshot({timeout:60000,path:path.join(out,'settings-saved-robots.png'),fullPage:true,scale:'css'}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
   await page.locator('#network-chip').click();await page.locator('.wifi-row').filter({hasText:'Robot Hotspot'}).click();
   await page.screenshot({timeout:60000,path:path.join(out,'wifi-picker.png'),fullPage:true,scale:'css'}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));await page.keyboard.press('Escape');

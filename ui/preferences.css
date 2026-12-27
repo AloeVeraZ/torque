@@ -18,10 +18,17 @@
 @media(min-width:861px){
   #settings-view .settings-layout {display:grid;grid-template-columns:224px minmax(0,1fr);gap:28px}
   #settings-view .settings-sections {display:grid;align-self:start;gap:4px;padding:20px 14px 20px 0;border-right:1px solid var(--line)}
-  #settings-view .settings-sections button:is([data-settings-section=robots],[data-settings-section=station],[data-settings-section=about]) {margin-top:16px;position:relative}
-  #settings-view .settings-sections button:is([data-settings-section=robots],[data-settings-section=station],[data-settings-section=about])::before {position:absolute;content:"";top:-11px;inset-inline:6px;border-top:1px solid var(--line)}
+  #settings-view .settings-sections button:is([data-settings-section=robot-wifi],[data-settings-section=about]) {margin-top:16px;position:relative}
+  #settings-view .settings-sections button:is([data-settings-section=robot-wifi],[data-settings-section=about])::before {position:absolute;content:"";top:-11px;inset-inline:6px;border-top:1px solid var(--line)}
 }
 @media(max-width:860px){
   #settings-view .settings-sections {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+  #settings-view .settings-sections button:last-child:nth-child(odd) {grid-column:1/-1}
   #settings-view .settings-sections button {padding:7px;gap:6px;font-size:13px}
 }
+
+#menu-files:empty {display:none}
+.awake-switch {margin-left:auto;flex:none;width:32px;height:18px;border-radius:12px;background:var(--field);padding:3px}
+.awake-switch::before {content:"";display:block;width:12px;height:12px;background:var(--text);border-radius:50%}
+#keep-awake[aria-checked=true] .awake-switch {background:var(--accent)}
+#keep-awake[aria-checked=true] .awake-switch::before {transform:translateX(14px);background:var(--on-accent)}

@@ -143,9 +143,9 @@ const REFUSED={
 // env, from web/runtime.js: usb and wifi (its carriers' modules), cable(task,serial,press) runs a short task on the hub on the cable,
 // alone(task,serial) one that nothing else on the robot may run beside; overWifi() is whether Drive has a robot open over Wi-Fi; robots, open, read, write, render and resume are the page's own; keep(serial,name,text) keeps a copy.
 export function setupHubWifi(env){
-  const after=document.querySelector('[data-settings-section=robots]');if(!after)return; // a page without Settings (tests/web-runtime-link.test.cjs)
-  after.insertAdjacentHTML('afterend',`<button type="button" data-settings-section="${SECTION}" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Connect a robot to Wi-Fi</button>`);
-  document.getElementById('library-panel').insertAdjacentHTML('afterend',`
+  const after=document.querySelector('[data-settings-section=text]');if(!after)return; // a page without Settings (tests/web-runtime-link.test.cjs)
+  after.insertAdjacentHTML('afterend',`<button type="button" data-settings-section="${SECTION}" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Control Hub Wi-Fi</button>`);
+  document.querySelector('[data-settings-panel=text]').insertAdjacentHTML('afterend',`
     <section id="hub-wifi" class="settings-group" data-settings-panel="${SECTION}" aria-labelledby="hub-wifi-title" hidden>
       <div class="settings-group-head"><h2 id="hub-wifi-title">Connect a robot to Wi-Fi</h2></div>
       <div class="settings-group-body">

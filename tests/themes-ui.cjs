@@ -31,7 +31,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     await ready();
     const section=id=>page.locator(`[data-settings-section="${id}"]`).click();
     await page.click('#more');
-    assert.deepEqual(await page.locator('#menu button').evaluateAll(items=>items.slice(0,4).map(b=>b.id)),['menu-keyboard','menu-motion','menu-fullscreen','menu-library']);
+    assert.deepEqual(await page.locator('#menu button').evaluateAll(items=>items.slice(0,4).map(b=>b.id)),['menu-keyboard','menu-motion','menu-fullscreen','keep-awake']);
     assert.equal(await page.locator(':focus').getAttribute('id'),'menu-keyboard');
     await page.keyboard.press('ArrowDown');assert.equal(await page.locator(':focus').getAttribute('id'),'menu-motion');
     await page.keyboard.press('Escape');

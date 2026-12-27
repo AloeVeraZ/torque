@@ -739,12 +739,12 @@ linkTest('a new robot never takes the place of one the student named, and typing
   const A={...ftc('Robot A','http://192.168.43.1/'),ssid:'',autoName:false},home={...ftc('Home','http://10.0.0.5:8080/'),ssid:'Home',autoName:true};
   const w=await world({hubs:[],saved:[A,home],ping:answers('192.168.43.1','10.0.0.5')});
   await assert.rejects(w.deck.save({url:'192.168.43.1',name:'Robot B',kind:'ftc',ssid:''}),{message:'Robot A is already saved at this address. To keep both robots, enter the Wi-Fi name of this one.'});
-  await assert.rejects(w.deck.open({url:'192.168.43.1',name:'Robot B',kind:'ftc'}),{message:'Robot A is already saved at this address. To keep both robots, add this one in Settings → Saved robots with its Wi-Fi name.'});
+  await assert.rejects(w.deck.open({url:'192.168.43.1',name:'Robot B',kind:'ftc'}),{message:'Robot A is already saved at this address. To keep both robots, add this one in Drive → Manage robots with its Wi-Fi name.'});
   assert.deepEqual(savedOf(w).map(r=>r.name),['Robot A','Home']);assert.equal(w.frames.length,0);
   await w.deck.save({url:'192.168.43.1',name:'Robot B',kind:'ftc',ssid:'222-B-RC'});assert.equal(savedOf(w).length,3);
   await w.deck.open({url:'10.0.0.5',name:'',kind:'ftc'});assert.equal((await stateOf(w)).title,'Home');
   await w.deck.open({url:'10.0.0.5',name:'Practice bot',kind:'ftc'});assert.equal((await stateOf(w)).title,'Practice bot');
-  await assert.rejects(w.deck.open({url:'10.0.0.5',name:'Other',kind:'ftc'}),{message:'Practice bot is already saved at this address. Leave the name empty to open it, or change its name in Settings → Saved robots.'});
+  await assert.rejects(w.deck.open({url:'10.0.0.5',name:'Other',kind:'ftc'}),{message:'Practice bot is already saved at this address. Leave the name empty to open it, or change its name in Drive → Manage robots.'});
   assert.equal(savedOf(w).length,3,'one robot at its address');await w.deck.close();
 });
 linkTest('a cancelled or older press never opens its robot over a newer one',async()=>{

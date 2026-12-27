@@ -324,7 +324,7 @@ function mount(){
   storage.setAttribute('aria-haspopup','dialog');
   if(window.TorqueTemporary){
     storage.setAttribute('role','menuitem');
-    $('#menu-library').after(storage);
+    $('#menu-files').prepend(storage);
   }else{
     storage.className='text-button';
     $('#welcome').append(storage);

@@ -54,7 +54,7 @@ const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/st
     await launch(false);
     await click('#web-folder-pick');
     await p.waitForFunction(()=>document.querySelector('#web-offline')?.textContent==='Ready offline');
-    await click('#more');await click('#menu-library');await click('#add-saved-robot');await p.fill('#robot-name','Algebra club');
+    await click('#drive-tab');await click('#manage-robots');await click('#add-saved-robot');await p.fill('#robot-name','Algebra club');
     await saved();
     await p.evaluate(()=>{window.interrupt=true;});
     await click('#save-robot');await p.waitForFunction(()=>window.blocked===true);

@@ -53,7 +53,7 @@ test('Wi-Fi shows only saved networks and each action requires an explicit click
   saved.length=0;
   assert.equal(toggle(),'wifi-scan-message');
   assert.ok(panel.hidden);
-  assert.match(status.textContent,/Saved robots/);
+  assert.match(status.textContent,/Manage robots/);
 });
 
 test('shared SSIDs preserve the chosen robot and report clipboard and pop-up failures',async()=>{

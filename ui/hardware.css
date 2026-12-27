@@ -54,3 +54,13 @@
   #connect-view .connect-head h1 {font-size:22px}
   #connect-view #drive-maintenance summary {width:100%}
 }
+
+#manage-robots {display:inline-flex;align-items:center;gap:8px;min-height:40px}
+#library-panel {max-width:960px}
+#library-panel .connect-title {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+#library-search {min-width:0}
+@media(max-width:700px){
+  #connect-view .connect-head {flex-wrap:wrap}
+  #manage-robots {font-size:13px;padding-inline:10px}
+  #library-search {width:100%;max-width:none}
+}

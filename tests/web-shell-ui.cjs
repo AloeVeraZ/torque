@@ -71,16 +71,16 @@ fs.mkdirSync(results,{recursive:true});
     await until('#colour-editor-error','already in');await click('#colour-cancel');
     await settings('text');await click('#fonts [data-id=dyslexic]');
     await settings('station');await click('#colours-station [data-id=orange]');await click('#themes-station [data-id=dev]');
-    await settings('driving');await click('#keep-awake');await click('#keep-awake');
-    await until('#toast','screen awake');
-    await settings('about');
-    for(const id of ['shortcuts','credits']){
-      await click('#about-'+id);await click('#'+id+'-dialog [data-close]');
-      await menu('menu-'+id);await visible('#'+id+'-dialog');await p.keyboard.press('Escape');
-    }
-    await settings('robots');await click('#web-folder-settings');await click('#web-folder-done');
+    assert.equal(await p.locator('[data-settings-section=driving],[data-settings-section=robots],#menu-library').count(),0);
+    await menu('keep-awake');
+    assert.equal(await p.getAttribute('#keep-awake','aria-checked'),'false');
+    assert.equal(await p.evaluate(()=>localStorage.getItem('deck-keep-awake')),'off');
+    await click('#keep-awake');await until('#toast','screen awake');
+    await click('#menu-shortcuts');await visible('#shortcuts-dialog');await p.keyboard.press('Escape');
+    await settings('about');await click('#about-credits');await click('#credits-dialog [data-close]');
     await click('#web-device-settings');await click('#web-device-settings-dialog form button');
-    await click('#add-saved-robot');await p.fill('#robot-name','Practice');
+    await click('#drive-tab');await click('#web-storage-label');await click('#web-folder-done');
+    await click('#manage-robots');await click('#add-saved-robot');await p.fill('#robot-name','Practice');
     await p.fill('#web-robot-ssid','A'.repeat(33));await click('#save-robot');await until('#robot-form-error','32 bytes');
     await p.fill('#web-robot-ssid','TEAM');await click('#save-robot');await click('#robot-list .edit');
     await p.fill('#robot-name','Practice Hub');await click('#save-robot');await until('#robot-list','Practice Hub');
@@ -96,10 +96,10 @@ fs.mkdirSync(results,{recursive:true});
     // A robot never opens in a new tab: with none answering, the message says so and nothing is opened.
     assert.deepEqual(await p.evaluate(()=>[window.openCalls,window.lastRobotTab]),[0,undefined]);await p.evaluate(()=>{window.open=window.fakeOpen;});
     await p.keyboard.press('Escape');await click('#drive-tab');await until('main','Robot page unavailable');await until('main','Torque could not reach the robot at 192.168.43.1');
-    // A robot that never connected stays in Settings → Saved robots, as on the desktop, but never in Drive's Recent robots.
+    // A robot that never connected stays in Drive → Manage robots, as on the desktop, but never in Drive's Recent robots.
     assert.equal(await p.locator('#recent-robots').isHidden(),true);await click('#close-page');await visible('#recent-title');
     assert.equal(await p.locator('#recent-robots button').count(),0);await shot('drive');
-    await menu('menu-library');await click('#robot-list .delete');await visible('#library-empty');
+    await click('#manage-robots');await click('#robot-list .delete');await visible('#library-empty');
     // Web dashboards remain available in Settings, outside the Control Hub list.
     await click('#drive-tab');
     for(let i=1;i<=6;i++){
@@ -110,7 +110,7 @@ fs.mkdirSync(results,{recursive:true});
     }
     assert.equal(await p.locator('#recent-robots strong').count(),0);
     assert.equal(await p.locator('#recent-robots small').count(),0);
-    await click('#more');await click('#menu-library');await p.fill('#library-search','practice1');await until('#robot-list','practice1.invalid');
+    await click('#drive-tab');await click('#manage-robots');await p.fill('#library-search','practice1');await until('#robot-list','practice1.invalid');
     assert.equal(await p.locator('#robot-list article').count(),1);
     await p.fill('#library-search','');
     // Two robots named after the same Wi-Fi are told apart by their addresses, under the Wi-Fi button.
@@ -140,12 +140,12 @@ fs.mkdirSync(results,{recursive:true});
     assert.deepEqual([ctx.pages().length,await p.evaluate(()=>state.robots.some(r=>r.url.includes('10.0.0.52')))],[tabs,false]);
     // A robot Drive couldn't reach is not open: once its address is corrected, its button tries the new one.
     await ctx.route(/^http:\/\/10\.0\.0\.(53|54):8080\//,r=>r.abort());
-    await click('#more');await click('#menu-library');await click('#add-saved-robot');await p.fill('#robot-url','10.0.0.53');await p.fill('#robot-name','Moved bot');await click('#save-robot');
+    await click('#drive-tab');await click('#manage-robots');await click('#add-saved-robot');await p.fill('#robot-url','10.0.0.53');await p.fill('#robot-name','Moved bot');await click('#save-robot');
     const moved=p.locator('#robot-list article').filter({hasText:'Moved bot'}),connect=moved.getByRole('button',{name:'Connect',exact:true});
-    await connect.click();await until('#page-status-message','10.0.0.53');await p.locator('#retry').waitFor();await p.evaluate(()=>showRobotLibrary());
+    await connect.click();await until('#page-status-message','10.0.0.53');await p.locator('#retry').waitFor();await click('#robots-page');await click('#manage-robots');
     await moved.getByRole('button',{name:'Edit'}).click();await p.fill('#robot-url','10.0.0.54');await click('#save-robot');
     await connect.click();await until('#page-status-message','could not reach the robot at 10.0.0.54');
-    await p.evaluate(()=>showRobotLibrary());await moved.getByRole('button',{name:'Delete'}).click();await click('#drive-tab');await noRobot();
+    await click('#robots-page');await click('#manage-robots');await moved.getByRole('button',{name:'Delete'}).click();await click('#drive-tab');await noRobot();
     await click('#drive-other');await p.fill('#drive-ip','192.168.1');await click('#other-connection');
     await until('#drive-ip-error','Enter an IP address like 192.168.43.1.');await noRobot();
     await menu('bug-quick');await p.fill('#bug-title','Test report');await p.fill('#bug-body','Details');

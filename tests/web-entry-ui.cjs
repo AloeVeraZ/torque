@@ -106,7 +106,7 @@ async function check(engine,url){
       assert.doesNotMatch(await p.innerText('#connect-view'),/Temporary session|Saved robots|Drive is for practice|Plug in the Control Hub with USB-C|Robots appear here/);
       await shot(p,'drive');
       await p.click('#more');await p.click('#web-storage-label');await p.click('#web-folder-done');
-      await p.click('#more');await p.click('#menu-library');await p.click('#add-saved-robot');
+      await p.click('#drive-tab');await p.click('#manage-robots');await p.click('#add-saved-robot');
       await p.fill('#robot-name','Temporary robot');await p.click('#save-robot');
       // A temporary session offers a robot folder once; Not now keeps the session as it was.
       const prompt=p.getByRole('dialog',{name:'Where should Torque save your robots?'});
@@ -133,7 +133,7 @@ async function check(engine,url){
       await pick.waitFor();
       assert.equal(await p.evaluate(()=>!!(window.TorqueTemporary||window.deck)),false);
       await p.click('#web-opt-out');await p.click('#web-opt-confirm');
-      await p.click('#more');await p.click('#menu-library');
+      await p.click('#drive-tab');await p.click('#manage-robots');
       assert.equal(await p.locator('#robot-list').getByText('Temporary robot',{exact:true}).count(),0);
       await p.click('#robot-setup-tab');await p.click('#sim-setup');
       assert.equal(await p.locator('#sim-setup-list').getByText('Temporary chassis',{exact:true}).count(),0);
@@ -195,7 +195,7 @@ async function check(engine,url){
       const [copy]=await Promise.all([full.waitForEvent('download'),full.click('#web-save-copy')]);
       assert.equal(JSON.parse(fs.readFileSync(await copy.path(),'utf8')).deckSimulation,2);
       assert.equal(await full.evaluate(()=>localStorage.getItem('data').length),5*1024*1024-4);
-      await full.click('#more');await full.click('#menu-library');await full.click('#add-saved-robot');
+      await full.click('#drive-tab');await full.click('#manage-robots');await full.click('#add-saved-robot');
       await full.fill('#robot-name','Practice robot');await full.click('#save-robot');
       await full.locator('#robot-form-error').filter({hasText:'no room to save this robot'}).waitFor();
       assert.equal(await full.evaluate(()=>localStorage.getItem('torque-web:robots')),null);
