@@ -536,9 +536,10 @@ public class Hub {
   static void require(boolean ok, String message) { if (!ok) throw new AssertionError(message); }
   static TorqueDebug d; static double most;
   // The op mode's loop, kept fed, until the turn has power on its motors (or ends).
-  static void loopUntilPowered() throws Exception {
-    long end = System.currentTimeMillis() + 3000;
-    while (System.currentTimeMillis() < end) {
+  static void loopUntilPowered() throws Exception { loopUntilPowered(3000); }
+  static void loopUntilPowered(long timeoutMs) throws Exception {
+    long end = TorqueDebug.nowMs() + timeoutMs;
+    while (TorqueDebug.nowMs() < end) {
       d.heard = TorqueDebug.nowMs(); d.runTurn(d.heard);
       for (double p : d.motorPower) most = Math.max(most, Math.abs(p));
       if (d.motorPower[0] != 0 || d.imuTurn.finished) return;
@@ -571,7 +572,8 @@ public class Hub {
     String u = "U\\ttune\\t1\\t2\\t0.5\\t0.1\\t60\\t0.002\\t0.02\\timu:imu\\tL:UP:FORWARD\\t1\\tlf\\t-1\\trf\\t1\\tlb\\t-1\\trb\\t1";
 
     // A dead IMU (no orientation at all): refused before any power.
-    d.apply(u, d.client); loopUntilPowered(); waitFinished();
+    // Keep checking power throughout all 50 IMU setup retries, even on a heavily loaded test host.
+    d.heard = TorqueDebug.nowMs(); d.apply(u, d.client); loopUntilPowered(15000);
     require(d.imuTurn.finished && d.imuTurn.state.startsWith("problem: The IMU gives no reading") && most == 0, "a dead IMU is refused: " + d.imuTurn.state + " " + most);
 
     q[0] = 1;

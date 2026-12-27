@@ -2,8 +2,7 @@
 // ui/field-camera-36h11.js). cells(id) is the tag as printed: row 0 at the top, column 0 on the left, 1 = white.
 import * as THREE from 'three';
 import FIELD from '../../../ui/field-biobuzz.js';
-import CODES from '../../../ui/field-camera-36h11.js';
-import TAGS from '../../../ui/field-camera-tags.js';
+import drawTag from './draw-tag.cjs';
 import {material,painted} from './kit.js';
 const {size,sticker,holes,clusters,colors,offsets}=FIELD.tags,{width:W,height:H,band}=sticker;
 const PPI=96,GAP=.25,ROW=H+GAP,TALL=ROW*clusters.length; // a cell is a whole 39 dots; white between the stickers, so far away none bleeds into the next
@@ -16,9 +15,7 @@ function atlas(){
       const y0=row*ROW,mid=y0+sticker.aboveCenter,cell=size/8*PPI,text=(s,x,y,px)=>{ctx.fillStyle=colors.black;ctx.font=`bold ${px*PPI}px Arial, sans-serif`;ctx.fillText(s,x*PPI,y*PPI);};
       ctx.fillStyle=colors[c.alliance];ctx.fillRect(0,(y0+H-band)*PPI,w,band*PPI);
       left(c).forEach(({id},i)=>{
-        const g=TAGS.cells(id,CODES),x0=(W/2+offsets[i]-size/2)*PPI,z0=(mid-size/2)*PPI;
-        ctx.fillStyle=colors.black;ctx.fillRect(x0,z0,size*PPI,size*PPI);ctx.fillStyle=colors.white;
-        for(let r=0;r<8;r++)for(let k=0;k<8;k++)if(g[(r+1)*10+k+1])ctx.fillRect(x0+k*cell,z0+r*cell,cell,cell);
+        drawTag(ctx,id,(W/2+offsets[i]-size/2)*PPI,(mid-size/2)*PPI,cell,colors);
         text('ID: '+id,W/2+offsets[i],y0+H-band/2,.13);
       });
       // Between the first two tags on 30 and 38, the last two on 34 and 42 (ART).

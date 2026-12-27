@@ -1166,6 +1166,23 @@ test('a question answered minutes later never turns the robot away from where it
     answer:async(q,a)=>{for(let k=0;k<240;k++){await s.clock.wait(1000);waited+=1;}return a;}});
   const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(s.asked.length,2);assert.ok(Math.abs(off90(s))<=I.LIMITS.trimDeg+2,`${off90(s)}° off`);
 });
+test('steady IMU drift during a guided question cannot add a powered turn',async()=>{
+  const patterns=r=>r.log.filter(x=>x.pattern).map(x=>x.pattern);
+  const baseline=await setup({reverse:[]},{more:{checks:TURN.slice(0,3)}}).run.go();assert.ok(baseline.ok,baseline.text);
+  for(const [drift,seconds] of [[.2,30],[.3,120],[-.2,120]]){
+    let s;
+    s=setup({reverse:[]},{imu:{drift},more:{checks:TURN.slice(0,3)},answer:async(q,a)=>{await s.clock.wait(seconds*1000);return a;}});
+    const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(s.asked.length,2);
+    assert.deepEqual(patterns(r),patterns(baseline));
+    assert.ok(Math.abs(off90(s))<=I.LIMITS.trimDeg,`${drift}°/s after ${seconds} s: ${off90(s)}° off`);}
+});
+test('an unexplained heading change during a question stops the run before the next pulse',async()=>{
+  let s,offset=0;const plain=I.yawReader('hub','imu',{axis:'Z',sign:1}),sent=[];
+  s=setup({reverse:[]},{imu:{drift:0,noise:0},more:{checks:TURN.slice(0,3),yaw:(v,t)=>plain(v,t)+offset,yawFor:null},
+    answer:async(q,a)=>{const send=s.robot.send;s.robot.send=l=>{if(l.startsWith('M')&&+l.split('\t')[2])sent.push(l);return send(l);};
+      await s.clock.wait(120000);offset=10;return a;}});
+  const r=await s.run.go();assert.equal(r.ok,false);assert.match(r.text,/heading changed/);assert.deepEqual(sent,[]);
+});
 test('a motor the current limit stopped during turn tuning ends the run only when no lower power landed',async()=>{
   for(const best of [LANDED.best,null]){let cut=false,frame=null;
     const s=setup({reverse:[]},{more:{checks:TURN,listen:fn=>{frame=fn;return ()=>{frame=null;};},

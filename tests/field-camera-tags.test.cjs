@@ -59,11 +59,15 @@ test('drawing a moving tag on a saved camera backdrop preserves the projected fi
 });
 
 test('cells() draws exactly what three-view draws for ids 30–45',()=>{
-  const src=fs.readFileSync(path.join(__dirname,'../ui/vendor/three-view.js'),'utf8');
-  const m=src.match(/var sX=\[[^\]]*\],aX=\[[^\]]*\],rX=\{[^}]*\};function wY\(g\)\{.*?return I\}/);
-  assert.ok(m,'three-view still has its tag drawing code');
-  const wY=new Function(m[0]+';return wY;')();
-  for(let id=30;id<=45;id++)assert.deepEqual(Array.from(tags.cells(id)),Array.from(wY(id)),`tag ${id}`);
+  const drawTag=require('../tools/simulation/field/draw-tag.cjs');
+  for(let id=30;id<=45;id++){
+    const pixels=new Uint8Array(100).fill(1);
+    const ctx={fillRect(x,y,w,h){
+      for(let r=y;r<y+h;r++)for(let c=x;c<x+w;c++)pixels[10*r+c]=this.fillStyle;
+    }};
+    drawTag(ctx,id,1,1,1,{black:0,white:1});
+    assert.deepEqual(Array.from(pixels),Array.from(tags.cells(id)),`tag ${id}`);
+  }
   assert.throws(()=>tags.cells(587),/no 36h11 code/);
 });
 

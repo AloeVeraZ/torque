@@ -668,9 +668,20 @@
       log.push({pattern:keyOf(pattern),power:Array.isArray(power)?power.map(x=>+x.toFixed(2)):power,dYaw:+r.dYaw.toFixed(2),...(climb?{moved}:{})});return r;}
     async function settle(s=LIMITS.settleS){const until=now()+s;do{await freshReadings();look();const w=why(null,0);if(w)throw end(w);if(now()>=until)break;await clock.wait(50);}while(true);}
     let still=null,paused=0;
-    // The robot has no power while it waits for a person, so a small change of heading meanwhile is drift, however long that took.
-    // A larger one is somebody turning the robot, and it is trimmed back like any other.
-    const waited=(y,at)=>{if(y!==null&&yawNow!==null){if(Math.abs(yawNow-y)<=LIMITS.trimDeg)paused+=yawNow-y;startT+=now()-at;}};
+    // Never turn the wheels to undo a change seen while waiting with the motors off.
+    // Over a long wait the short initial drift estimate can be several degrees out.
+    // Recheck at rest before continuing. If drift cannot explain the change, stop.
+    async function waited(y,at){
+      if(y===null||yawNow===null)throw end('The IMU gives no reading.');
+      if(Math.abs(yawNow-y)>LIMITS.trimDeg){
+        say('Keep the robot still while Torque checks the heading again.');
+        const rest=await readStill(3);
+        look();const problem=why(null,0)||o.tune.imuProblem(rest,{noisyDeg:LIMITS.noisyDeg});if(problem)throw end(problem);
+        if(Math.abs(yawNow-y-rest.rate*(now()-at))>LIMITS.trimDeg)
+          throw end('Stopped: the heading changed while Torque waited. Return the robot to its starting mark and run the check again.');
+      }
+      paused+=yawNow-y;startT+=now()-at;
+    }
     // Back to the start heading: short pulses of whichever measured pattern turns the other way, at the power it was measured
     // at, sized by how much it turned. turners: [{pattern, dYaw, power, ran}] seen so far.
     async function trim(turners){for(let i=0;i<LIMITS.trimTries;i++){const y=look();if(y===null)throw end('The IMU gives no reading.');const off=y-start-paused-(still?.rate||0)*(now()-startT);if(Math.abs(off)<=LIMITS.trimDeg)return;
@@ -756,7 +767,7 @@
       finally{sendStop();}
       if(stopped)throw end(stopped);}
     // The IMU at rest for LIMITS.stillS: its drift and noise (stillOf), read through the yaw reader in use.
-    async function readStill(){const samples=[],until=now()+LIMITS.stillS;
+    async function readStill(seconds=LIMITS.stillS){const samples=[],until=now()+seconds;
       while(now()<until){const y=look();if(y!==null)samples.push({t:now(),yaw:y});const w=why(null,0);if(w&&!/IMU/.test(w))throw end(w);await clock.wait(50);}
       return stillOf(samples);}
     // The hub axis the robot turns about, once the turns say which (DeckChassisTune.pickAxis): the yaw is read on it from
@@ -856,11 +867,11 @@
       const measuredFault=(text,faults=[],extra={})=>fail(text,faults,{...(activeCheck==='wheel-map'?{retryPhase:'corners'}:activeCheck==='directions'?{retryPhase:'hub'}:{}),...extra,recoverable:true});
       const limited=()=>{enter('results');say('');return {ok:true,general:true,phases,log,evidence:evidence(),...(health||{}),...(wheelMap?{wheelMap,names:names.slice(),roles:Object.fromEntries(SLOTS.map((s,i)=>[s.key,names[i]]))}:{})};};
       // A question for the person, from the run's buttons: what they saw. Stop, or leaving the page, ends the run.
-      const asked=async(q,choices)=>{const y=yawNow,at=now(),a=choices?await o.choose?.(q,choices):await o.ask?.(q);t0=now();await freshReadings();look();const w=why(null,0);if(w)throw end(w);waited(y,at);if(a==='stop'||a===undefined)throw end('Stopped.');return a;};
+      const asked=async(q,choices)=>{const y=yawNow,at=now(),a=choices?await o.choose?.(q,choices):await o.ask?.(q);t0=now();await freshReadings();look();const w=why(null,0);if(w)throw end(w);if(a==='stop'||a===undefined)throw end('Stopped.');await waited(y,at);return a;};
       const watchMove=async kind=>{
         if(!o.beforeObservation)return;const y=yawNow,at=now();
         if(!await o.beforeObservation(kind))throw end(why(null,0)||(canceled()?'Stopped.':'Stopped before the robot moved, because Torque did not get your OK. Run it again when you are ready.'));
-        t0=now();await freshReadings();look();const problem=why(null,0);if(problem)throw end(problem);waited(y,at);
+        t0=now();await freshReadings();look();const problem=why(null,0);if(problem)throw end(problem);await waited(y,at);
       };
       // A motor as the screen names it while it moves: its configuration name and port, never a wheel Setup may have wrong.
       const label=i=>SLOTS[i].label,motor=n=>{const port=o.portOf?.(n);return port?`${n} (${port})`:n;},motorFault=(name,fault,check)=>({part:name,kind:'motor',fault,check});
@@ -1095,7 +1106,7 @@
           return true;
         }
         const y=yawNow,at=now(),again=await o.retryDirections(message);t0=now();await freshReadings();look();
-        const problem=why(null,0);if(problem)throw end(problem);waited(y,at);
+        const problem=why(null,0);if(problem)throw end(problem);if(again===true)await waited(y,at);
         return again===true;
       }
       const measureYawPatterns=async(power,seconds,{comparing=false,pairs=PAIRS}={})=>{
