@@ -16,7 +16,7 @@ const IDS=['plain','christmas','beach','forest','cabin','space','roosevelt'];
     const errors=[],ctx=await browser.newContext({viewport:{width:1440,height:900},colorScheme:'light',serviceWorkers:'block'});await isolate(ctx,url);
     // Keeps the cameras and drawing counts the page's own renderer uses.
     await ctx.addInitScript(()=>{const kept=window.__scene={};let value;Object.defineProperty(window,'DeckThree',{configurable:true,get:()=>value,set:v=>{const T=v.THREE;
-      class Renderer extends T.WebGLRenderer{constructor(...a){super(...a);const draw=this.render;this.render=(s,c)=>{draw.call(this,s,c);if(this.domElement.closest('#sim-3d .sim-3d-canvas')){kept.calls=this.info.render.calls;kept.triangles=this.info.render.triangles;}};}}
+      class Renderer extends T.WebGLRenderer{constructor(...a){super(...a);const draw=this.render;this.render=(s,c)=>{draw.call(this,s,c);if(this.domElement.closest('#sim-3d .sim-3d-canvas')){kept.scene=s;kept.calls=this.info.render.calls;kept.triangles=this.info.render.triangles;}};}}
       class Orbit extends v.OrbitControls{constructor(...a){super(...a);if(a[1].closest('#sim-3d .sim-3d-canvas'))kept.controls=this;}}
       value=Object.create(v,{THREE:{value:Object.create(T,{WebGLRenderer:{value:Renderer}})},OrbitControls:{value:Orbit}});}});});
     const page=await ctx.newPage();page.setDefaultTimeout(40000);
@@ -38,9 +38,20 @@ const IDS=['plain','christmas','beach','forest','cabin','space','roosevelt'];
     assert.equal(await page.locator('#sim-scenes [aria-checked=true]').getAttribute('data-scene'),'plain','plain until one is picked');
     await page.locator('#sim-scenes').screenshot({path:path.join(results,'settings.png')});
     await simulate();const plain=await shot('plain'),zoom=await limits(),report=[];
+    assert.ok(await page.evaluate(()=>!__scene.scene.getObjectByName('surroundings')));
     for(const id of IDS.slice(1)){
       await settings();await page.click(`#sim-scenes [data-scene=${id}]`);assert.equal(await page.locator('#sim-scenes [aria-checked=true]').getAttribute('data-scene'),id);
       await simulate();assert.equal(await page.locator('#sim-3d').getAttribute('data-scene'),id);
+      const meshes=await page.evaluate(()=>{
+        const env=__scene.scene.getObjectByName('surroundings');
+        let vertices=0,photos=0;
+        env.traverse(o=>{
+          if(o.isMesh)vertices+=o.geometry.attributes.position.count;
+          if(o.material?.map?.image instanceof HTMLImageElement)photos++;
+        });
+        return {vertices,photos};
+      });
+      assert.ok(meshes.vertices>1000&&meshes.photos===0,id+' is modelled in 3D');
       const a=await shot(id);await page.waitForTimeout(900);const b=await shot(id+'-later'),share=await moved(plain,a),motion=await moved(a,b);
       assert.ok(share>.08,id+' shows round the field: '+share);assert.ok(motion>0,id+' moves: '+motion);const now=await limits();assert.ok(now[1]<=zoom[1]&&now[0]===zoom[0]&&(id==='roosevelt'||now[2]===zoom[2]),id+' zooms out no further: '+now);
       const drawn=await page.evaluate(()=>({calls:__scene.calls,triangles:__scene.triangles}));

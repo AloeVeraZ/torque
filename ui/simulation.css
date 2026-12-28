@@ -1127,5 +1127,4 @@
 }
 
 
-.cal-page[data-landing] #cal-panel-imucal {display:none!important}
 .cal-page[data-landing] #cal-robot-nav::before {content:'Robot tools';display:block;font-size:var(--display-sm);font-weight:700;grid-column:1/-1}

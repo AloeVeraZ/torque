@@ -35,6 +35,18 @@ const assert=require('node:assert/strict');
       assert.ok(await page.isVisible(root+' .hub-extras .robot-address [role=alert]'));
       await input.press('Escape');assert.ok(await ip.isVisible());
     }
+    await page.setViewportSize({width:1380,height:455});
+    await page.locator('#connect-view .connect-grid').evaluate(el=>el.style.minHeight='1100px');
+    await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+    await page.waitForFunction(()=>window.scrollY>0);
+    assert.ok(await page.evaluate(()=>{
+      const header=document.querySelector('body > header').getBoundingClientRect();
+      const rail=document.querySelector('#drive-hardware').getBoundingClientRect();
+      return header.top===0&&header.bottom===rail.top&&rail.left===0;
+    }));
+    await page.locator('#connect-view .connect-grid').evaluate(el=>el.style.removeProperty('min-height'));
+    await page.evaluate(()=>window.scrollTo(0,0));
+    await page.setViewportSize({width:1380,height:836});
     await checkHub('#connect-view');
     await page.click('#drive-other');
     assert.ok(await page.isVisible('#other-connection'));
@@ -54,6 +66,9 @@ const assert=require('node:assert/strict');
     assert.ok(await page.isVisible('#manage-robots'));
     await page.click('.setup-connect [data-device=hub]');
     await checkHub('.setup-connect');
+    await page.click('#drive-maintenance');
+    assert.ok(await page.isVisible('.setup-connect #drive-backup')&&await page.isVisible('.setup-connect #drive-packages'));
+    await page.click('#drive-maintenance');
     await page.click('.setup-connect .wifi-tool summary');
     await page.waitForSelector('#hub-wifi');
     assert.equal((await page.innerText('#hub-wifi')).trim(),'Choose the Control Hub');
@@ -64,6 +79,10 @@ const assert=require('node:assert/strict');
       calibrate:['Robot','Field'],simulate:['Field','Path planning','Run & review','Video editor'],export:['Autonomous','TeleOp']
     })){
       await page.click('#'+section+'-tab');
+      if(section==='calibrate'){
+        assert.ok(await page.isVisible('#cal-robot-chassis[aria-pressed=true]'));
+        assert.ok(await page.isVisible('#cal-imucal')&&await page.isVisible('#cal-reconnect'));
+      }
       const buttons=page.locator('.editor-rail:visible > button:visible');
       assert.equal(await buttons.count(),labels.length);
       let bottom=0;

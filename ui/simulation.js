@@ -3592,7 +3592,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const reds=ftc&&!offline&&calTop==='calibrate'&&calTab==='mechanisms'?mechRed():[];
     const text=offline?`Connect your ${ftc?'Control Hub':'robot'} by USB-C or over Wi-Fi to calibrate it.`:reds.length?'Fix these parts in Setup → Mechanisms before calibrating them.':auto||sample?'':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
     const page=calRoot.querySelector('.cal-page'),g=$('#cal-gate');if(!page||!g)return;
-    page.toggleAttribute('data-landing',offline&&!toolsPicked&&robotSection==='chassis');
+    page.toggleAttribute('data-landing',offline&&robotSection==='chassis');
     page.toggleAttribute('data-auto',auto);page.toggleAttribute('data-gated',!!text&&!(offline&&(auto||calTop==='camera')));page.toggleAttribute('data-sample',sample);
     setHidden(g,!text);const say=g.querySelector('.cal-wait>p');if(say.textContent!==text)say.textContent=text;
     setHidden($('#cal-reconnect'),!offline);
@@ -6642,7 +6642,7 @@ r.sensorPlace=sp;
   // moving parts); the simulation runs on them. What the check measures is read from the check TeleOp generated for the
   // setup: one line for each step it asks about.
   // calTop: 'calibrate' (Electronics or Mechanisms, calTab), 'camera', 'imucal' or 'fieldcam'. Debug is Setup's (Setup → Debug).
-  let toolsPicked=false,calibrating=false,calTop='imucal',calTab='electronics',camPicked=false;
+  let calibrating=false,calTop='imucal',calTab='electronics',camPicked=false;
   // The ramp, step or arrival check moving a mechanism now ({id, name, from, target, why}): why is set once it was stopped or the
   // hub cut its motor, and its next line or wait then throws it, so nothing is sent, measured or saved after that (mechLive).
   let mechRun=null;
@@ -6695,7 +6695,6 @@ r.sensorPlace=sp;
   }
   $('#cal-robot-nav')?.addEventListener('click',e=>{
     const section=e.target.closest('[data-robot-section]')?.dataset.robotSection;
-    if(section)toolsPicked=true;
     if(section==='measurements'&&swerveHere())calSelect('imucal','measurements');
     else if(section==='measurements'&&!hardwareHere())calSelect('imucal','guided');
     else if(Object.hasOwn(robotSections,section))calSelect(robotCalPanels[section],section);
@@ -8116,7 +8115,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     }
   });
   gateLive=true;calMigrate();
-  function calibrateOn(value){const was=calibrating;calibrating=!!value&&!!calRoot;calAutoShown();if(calibrating)barTo(calRoot);if(calibrating&&!was){toolsPicked=false;void calibrateShow();}if(was&&!calibrating)calTold('');hubWatch();clearInterval(gateTimer);gateTimer=calibrating?setInterval(calGate,1000):null;calGate();}
+  function calibrateOn(value){const was=calibrating;calibrating=!!value&&!!calRoot;calAutoShown();if(calibrating)barTo(calRoot);if(calibrating&&!was){void calibrateShow();}if(was&&!calibrating)calTold('');hubWatch();clearInterval(gateTimer);gateTimer=calibrating?setInterval(calGate,1000):null;calGate();}
   return {connect:setupConnect,link:()=>project.link||null,linked:rememberLink,unlinked:()=>{linkSeen=null;connectPaint();},setupId:()=>project.setupId,
     // A robot Setup reaches over Wi-Fi, or a check or Torque Debug running on one: switching this computer's Wi-Fi would cut it. A USB cable doesn't care.
     robotBusy:()=>setupConn?setupConn.host!=='usb':!!(calLease||liveDebug?.running?.()),pageOf:step=>Object.hasOwn(EXPORT_FLOWS,step)?'export':Object.hasOwn(CAL_FLOWS,step)?'calibrate':'setup',
