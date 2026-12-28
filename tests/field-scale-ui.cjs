@@ -86,8 +86,8 @@ const assert=require('node:assert/strict'),path=require('node:path');
         if(o.geometry?.parameters?.depth===.6)mat=new T.Box3().setFromObject(o,true).getSize(new T.Vector3()).toArray();
       });
       const picture=measure.film;
-      // Enlarging the empty field must move the beach outside the walls.
-      DeckSimScenes.set('beach');
+      // Enlarging the empty field must move the trees outside the walls.
+      DeckSimScenes.set('christmas');
       await view.setField({field:'empty',bounds:{x0:0,y0:0,x1:216,y1:288},footprint:{front:6,rear:6,half:8}});
       const shots=[{pose:{p:[108,20,100],l:[108,450,36],fov:50},rect:[0,0,320,240]}];
       const draw=time=>view.picture({time},state,shots).toDataURL();

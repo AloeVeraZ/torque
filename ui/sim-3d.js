@@ -46,10 +46,20 @@ window.DeckSim3D={create(host,options){
   function line(points,material,z){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map(p=>v3(p,z))),material);if(material.isLineDashedMaterial)l.computeLineDistances();return l;}
   // The Simulation theme round the field (ui/sim-scenes.js). It moves only while it can be seen, and Reduce motion holds it still.
   const Scenes=window.DeckSimScenes;let scenery=null,sceneId='',sceneTime=0;
-  function dress(){const id=Scenes?.get()||'plain';if(id===sceneId){scenery?.fit(info.bounds);return;}sceneId=id;if(scenery){scenery.dispose();scene.remove(scenery.group);clear(scenery.group);}scenery=null;try{scenery=id==='plain'?null:Scenes?.build(id,THREE,L,{lite});}catch(e){console.error('The '+id+' theme could not be drawn:',e);}// The field matters more than what stands round it.
-    host.dataset.scene=id;if(scenery){scenery.fit(info.bounds);scene.add(scenery.group);}schedule();}
+  // BIOBUZZ keeps off-field tape, stock and trays on layer 1. The field
+  // model is cached, so always position relative to its original height.
+  function venueLevel(){
+    if(info.field!=='biobuzz')return;
+    fieldGroup.traverse(m=>{
+      if(!m.isMesh||m.layers.mask!==2)return;
+      m.userData.venueZ??=m.position.z;
+      m.position.z=m.userData.venueZ-(sceneId==='championship'&&scenery?24:0);
+    });
+  }
+  function dress(){const id=Scenes?.get()||'plain';if(id===sceneId){scenery?.fit(info.bounds);return;}closeIsland();sceneId=id;if(scenery){scenery.dispose();scene.remove(scenery.group);clear(scenery.group);}scenery=null;try{scenery=id==='plain'?null:Scenes?.build(id,THREE,L,{lite});}catch(e){console.error('The '+id+' theme could not be drawn:',e);}// The field matters more than what stands round it.
+    venueLevel();host.dataset.scene=id;if(scenery){scenery.fit(info.bounds);scene.add(scenery.group);}schedule();}
   scene.onBeforeRender=(r,s,cam)=>{if(scenery&&(cam!==top||video))scenery.look(cam);};
-  const breeze=video||!Scenes?0:setInterval(()=>{if(scenery?.animated&&!topView&&!document.hidden&&box.clientWidth&&!window.DeckMotion?.reduced()){sceneTime+=lite ? .1 : .05;schedule();}},lite?100:50);
+  const breeze=video||!Scenes?0:setInterval(()=>{if(scenery?.animated&&!overview&&!topView&&!document.hidden&&box.clientWidth&&!window.DeckMotion?.reduced()){sceneTime+=lite ? .1 : .05;schedule();}},lite?100:50);
   function home(){
     if(!controls||!fieldBox)return;
     const island=sceneId==='roosevelt',span=fieldBox.x1-fieldBox.x0-8;
@@ -65,7 +75,7 @@ window.DeckSim3D={create(host,options){
     clear(markersHost);markers=window.DeckFieldArt.hitboxes(info,THREE,L);markersHost.add(markers.group);
     if(key!==fieldKey){fieldKey=key;const sequence=++fieldSequence,temporary=new THREE.Group();clear(fieldGroup);visual=null;clear(ballsHost);ballMeshes.clear();clear(elementMarkers);ballWires.clear();host.dataset.fieldReady='';host.setAttribute('aria-busy','true');
       controls?.target.set(cx,cy,4);camera.position.set(cx,cy-span*1.1,span*1.05);fieldBox={x0:b.x0-4,x1:b.x1+4,y0:b.y0-4,y1:b.y1+4,z:Math.min(24,span*.15)};if(controls)controls.maxDistance=span*3;home();sun.target.position.set(cx,cy,0);scene.add(sun.target);controls?.update();
-      try{const next=await window.DeckFieldArt.build3d(temporary,info,THREE,L,{surface:color('--surface').lerp(color('--muted'),.18),line:color('--line-strong')},{own:!!video});if(disposed||sequence!==fieldSequence)return;fieldGroup.add(...temporary.children);visual=next;host.dataset.fieldReady=info.field;host.setAttribute('aria-busy','false');}
+      try{const next=await window.DeckFieldArt.build3d(temporary,info,THREE,L,{surface:color('--surface').lerp(color('--muted'),.18),line:color('--line-strong')},{own:!!video});if(disposed||sequence!==fieldSequence)return;fieldGroup.add(...temporary.children);visual=next;venueLevel();host.dataset.fieldReady=info.field;host.setAttribute('aria-busy','false');}
       catch(e){if(sequence===fieldSequence){fieldKey='';note.textContent='Field model could not load: '+e.message;host.setAttribute('aria-busy','false');options.onUnavailable?.(note.textContent);}return;}}
     note.textContent=!info?'':info.physics==='3d'?'3D physics':'Flat (2D) physics, shown in 3D';
     lastOverlay='';trailKey='';trailMaterials.themed=false;estimateLine.material.color.copy(color('--warning'));robotModel();warm();schedule();
@@ -213,7 +223,7 @@ window.DeckSim3D={create(host,options){
   const picker=new THREE.Raycaster();
   function cameraRay(event){
     const r=renderer.domElement.getBoundingClientRect();
-    if(!r.width||!r.height||topView)return null;
+    if(!r.width||!r.height||topView||overview)return null;
     camera.updateMatrixWorld();
     picker.setFromCamera({x:2*(event.clientX-r.left)/r.width-1,y:1-2*(event.clientY-r.top)/r.height},camera);
     return picker.ray;
@@ -267,7 +277,7 @@ window.DeckSim3D={create(host,options){
     };
     const [path,labels,turn]=guide.children;
     // Project each stop at its floor position so its visible and draggable
-    // centres coincide. The selected stop is represented by the robot.
+    // centres coincide. The chassis stays at Start. The selected pin has its own heading handle.
     const pins=state.layout.pins;
     if(labels.childElementCount!==pins.length){
       labels.innerHTML=pins.map((_,i)=>`<g><circle r="10" stroke="var(--bg)" stroke-width="1.6"/><text y="4">${i+1}</text></g>`).join('');
@@ -275,23 +285,92 @@ window.DeckSim3D={create(host,options){
     for(const [i,pin] of pins.entries()){
       const label=labels.children[i];
       const selected=state.pinIndex===i||(state.pinIndex==null&&edit&&pin.x===edit.x&&pin.y===edit.y);
-      label.style.display=selected?'none':'';
-      if(selected)continue;
-      const [x,y]=project(pin);
+      const [x,y]=project(selected&&state.handleOrigin||pin);
+      label.firstElementChild.setAttribute('r',selected?12:10);
+      label.firstElementChild.setAttribute('stroke-width',selected?3:1.6);
       label.setAttribute('transform',`translate(${x} ${y})`);
       label.firstElementChild.setAttribute('fill',pin.wait>0||pin.action?'var(--warning)':'var(--accent)');
     }
     path.setAttribute('d',state.stroke?.length?'M'+state.stroke.map(project).join('L'):'');
     turn.style.display=state.handle?'':'none';
     if(!state.handle)return;
-    const [x,y]=project(state.handle),[cx,cy]=project(edit);
+    const [x,y]=project(state.handle),[cx,cy]=project(state.handleOrigin||edit);
     const d=`M${cx} ${cy}L${x} ${y}`;
     turn.children[0].setAttribute('d',d);turn.children[1].setAttribute('d',d);
     turn.children[2].setAttribute('transform',`translate(${x} ${y})`);
   }
-  function setTop(fn){topView=fn||null;host.classList.toggle('top',!!topView);if(controls)controls.enabled=!topView;schedule();}
+  // Keep the field camera in inches and the district camera in metres. Sharing
+  // only the renderer keeps the field precise, even after orbiting several km.
+  let overview=null;
+  const islandToggle=document.createElement('button'),plaza=document.createElement('button');
+  if(!video&&window.DeckIsland){
+    Object.assign(islandToggle,{type:'button',className:'secondary sim-island-view',textContent:'Explore island'});
+    Object.assign(plaza,{type:'button',className:'sim-island-plaza',textContent:'FTC field',title:'Return to the Tata Innovation Center'});
+    islandToggle.onclick=()=>overview?closeIsland():openIsland();
+    plaza.onclick=()=>{closeIsland();islandToggle.focus({preventScroll:true});};
+    host.append(islandToggle,plaza);
+    islandToggle.onkeydown=e=>{if(e.key==='Escape')closeIsland();};
+  }
+  function openIsland(){
+    const world=new THREE.Scene(),eye=new THREE.PerspectiveCamera(42,1,2,14000);
+    world.background=new THREE.Color(0xbad7e4);
+    world.fog=new THREE.Fog(0xbad7e4,3550,6600);
+    const sky=new THREE.HemisphereLight(0xe9f3ff,0xa5b2bd,1.28),day=new THREE.DirectionalLight(0xffebcf,2.05);
+    sky.position.set(0,0,1);day.position.set(-4,-3,6);
+    world.add(sky,day,window.DeckIsland.build(THREE,{lite}));
+    if(!lite){
+      // This model never moves. Bake one sunlight pass for the entire visit.
+      day.target.position.set(0,829,0);world.add(day.target);
+      day.position.set(-1600,-370,2400);day.castShadow=true;
+      Object.assign(day.shadow.camera,{left:-1900,right:1900,bottom:-1900,top:1900,near:100,far:5100});
+      day.shadow.camera.updateProjectionMatrix();day.shadow.mapSize.set(2048,2048);
+      day.shadow.normalBias=1.3;day.shadow.bias=-.00015;day.shadow.intensity=.72;
+      day.shadow.autoUpdate=false;day.shadow.needsUpdate=true;
+      world.traverse(o=>{if(o.isMesh){o.castShadow=o.name!=='East River';o.receiveShadow=true;}});
+    }
+    controls.enabled=false;
+    eye.up.set(0,0,1);eye.position.set(0,-2000,1800);
+    const orbit=new L.OrbitControls(eye,renderer.domElement);
+    orbit.minDistance=90;orbit.maxDistance=6000;orbit.maxPolarAngle=Math.PI*.45;
+    orbit.screenSpacePanning=false;orbit.zoomToCursor=true;
+    orbit.addEventListener('change',schedule);
+    overview={world,eye,orbit,day};
+    host.dataset.island='';islandToggle.textContent='Back to field';schedule();
+  }
+  function closeIsland(){
+    if(!overview)return;
+    overview.orbit.dispose();overview.day.shadow.dispose();clear(overview.world);overview=null;
+    controls.enabled=!topView;delete host.dataset.island;
+    islandToggle.textContent='Explore island';if(!disposed)schedule();
+  }
+  function renderIsland(){
+    const {world,eye,orbit}=overview;
+    if(overview.aspect!==camera.aspect){
+      const b=window.DeckIsland.bounds,wide=camera.aspect>1.28;
+      eye.aspect=overview.aspect=camera.aspect;eye.updateProjectionMatrix();
+      orbit.target.set(0,(b.y1+b.y0)/2+(wide?75:315),0);
+      const direction=wide?new THREE.Vector3(1,-.28,.72):new THREE.Vector3(.49,-1,1.36);
+      // Project both tips of the island and leave room for the field label.
+      const tan=Math.tan(eye.fov*Math.PI/360);
+      eye.position.copy(orbit.target).add(direction.normalize());eye.lookAt(orbit.target);eye.updateMatrixWorld();
+      let distance=0;
+      for(const x of [b.x0,b.x1])for(const y of [b.y0,b.y1]){
+        const p=new THREE.Vector3(x,y,0).applyMatrix4(eye.matrixWorldInverse);
+        distance=Math.max(distance,1+p.z+Math.max(Math.abs(p.x)/eye.aspect,Math.abs(p.y))/(tan*.91));
+      }
+      eye.position.copy(orbit.target).addScaledVector(direction,distance);orbit.update();
+    }
+    const distance=eye.position.distanceTo(orbit.target);
+    // Bring back atmospheric depth for lower camera angles and zoomed views.
+    world.fog.near=distance*.89;world.fog.far=distance+2250;
+    renderer.render(world,eye);
+    const p=new THREE.Vector3(0,0,0).project(eye);
+    plaza.hidden=Math.abs(p.x)>.9||Math.abs(p.y)>.94||Math.abs(p.z)>1;
+    plaza.style.left=(1+p.x)*50+'%';plaza.style.top=(1-p.y)*50+'%';
+  }
+  function setTop(fn){if(fn)closeIsland();topView=fn||null;host.classList.toggle('top',!!topView);if(controls)controls.enabled=!topView;schedule();}
   function render(){
-    raf=0;if(video||!host.isConnected||host.hidden||!shown())return;resize();prepare();
+    raf=0;if(video||!host.isConnected||host.hidden||!shown())return;resize();if(overview)return renderIsland();prepare();
     overlay.visible=trailGroup.visible=!topView;
     if(topView){planningGuide();const v=topView();if(!v||v.x1-v.x0<=0||v.y1-v.y0<=0)return;estimateLine.visible=false;const cx=(v.x0+v.x1)/2,cy=(v.y0+v.y1)/2,hw=(v.x1-v.x0)/2,hh=(v.y1-v.y0)/2;
       Object.assign(top,{left:-hw,right:hw,top:hh,bottom:-hh});top.position.set(cx,cy,1000);top.lookAt(cx,cy,0);top.updateProjectionMatrix();renderTop();return;}
@@ -301,7 +380,7 @@ window.DeckSim3D={create(host,options){
   // Puts the robot, pieces and overlays where the frame shown now has them.
   function prepare(){
     // Update moving props before Three computes the frame's world matrices.
-    if(scenery?.animated&&!topView)scenery.tick(sceneTime);
+    if(scenery?.animated&&!overview&&!topView)scenery.tick(sceneTime);
     overlays();trails();if(video)renderer.shadowMap.needsUpdate=true;
     const edit=!video&&state?.editPose,t=edit?null:frame?.truth,p=edit||t||state?.start;if(!robotGroup.children.length)robotModel();
     if(p){robotGroup.position.set(p.x,p.y,t?.z||0);robotGroup.rotation.set(0,0,p.heading*DEG);window.DeckRobotModel?.animate(robotGroup,frame);if(pods&&Array.isArray(frame?.modules))pods.forEach((g,i)=>{const a=frame.modules[i];if(Number.isFinite(a))g.rotation.z=a;});if(markers){markers.robot.position.copy(robotGroup.position);markers.robot.rotation.copy(robotGroup.rotation);}}
@@ -453,5 +532,5 @@ window.DeckSim3D={create(host,options){
   function resize(){shown();const w=Math.max(1,boxSize.w),h=Math.max(1,boxSize.h),size=renderer.getSize(new THREE.Vector2());if(size.x!==w||size.y!==h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(framed&&controls)fitCamera(camera.position.clone().sub(controls.target).toArray());}}
   controls?.addEventListener('change',schedule);
   const themeObserver=new MutationObserver(()=>{if(info)setField(info);});themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});const scheme=matchMedia('(prefers-color-scheme: dark)'),themeChanged=()=>{if(info)setField(info);};scheme.addEventListener('change',themeChanged);
-  return {fieldPoint,screenPoint,robotHit,setField,setModel,setTop,update,draw:drawNow,shoot,picture,size,canvas:()=>renderer.domElement,resize:()=>{boxSize=null;schedule();},dispose(){disposed=true;scenery?.dispose();clearInterval(breeze);if(Scenes)window.removeEventListener(Scenes.KEY,dressed);fieldSequence++;cancelAnimationFrame(raf);watch?.disconnect();themeObserver.disconnect();scheme.removeEventListener('change',themeChanged);navigator?.dispose();controls?.dispose();clear(scene);renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
+  return {closeIsland,fieldPoint,screenPoint,robotHit,setField,setModel,setTop,update,draw:drawNow,shoot,picture,size,canvas:()=>renderer.domElement,resize:()=>{boxSize=null;schedule();},dispose(){disposed=true;closeIsland();scenery?.dispose();clearInterval(breeze);if(Scenes)window.removeEventListener(Scenes.KEY,dressed);fieldSequence++;cancelAnimationFrame(raf);watch?.disconnect();themeObserver.disconnect();scheme.removeEventListener('change',themeChanged);navigator?.dispose();controls?.dispose();clear(scene);renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
 }};

@@ -38,13 +38,13 @@ const out=path.resolve(__dirname,'../test-results/preferences');fs.mkdirSync(out
       assert.equal(palette.size,4);
     }
     await click('#mode-pick [data-mode=dark]');await colour('torque');
-    await click('#sim-scenes [data-scene=beach]');
-    await p.waitForFunction(async()=>JSON.parse(await (await (await preferenceFile()).getFile()).text()).settings['torque-sim-scene']==='beach');
+    await click('#sim-scenes [data-scene=championship]');
+    await p.waitForFunction(async()=>JSON.parse(await (await (await preferenceFile()).getFile()).text()).settings['torque-sim-scene']==='championship');
     const cookie=(await ctx.cookies(url)).find(c=>c.name==='torquePreferences');
     assert.equal(JSON.parse(decodeURIComponent(cookie.value))['torque-app-colour'],'torque');
     await p.evaluate(()=>{localStorage.removeItem('torque-app-colour');localStorage.removeItem('torque-sim-scene');});
     await p.reload();await settings();await p.waitForSelector('#colours-app [data-id=torque][aria-checked=true]');
-    await p.waitForSelector('#sim-scenes [data-scene=beach][aria-checked=true]');
+    await p.waitForSelector('#sim-scenes [data-scene=championship][aria-checked=true]');
     await p.evaluate(async()=>{const w=await (await preferenceFile()).createWritable();await w.write('edited elsewhere');await w.close();});
     await colour('purple');await p.waitForFunction(()=>document.querySelector('#preferences-status').textContent.includes('paused'));
     assert.equal(await p.evaluate(async()=> (await (await preferenceFile()).getFile()).text()),'edited elsewhere');

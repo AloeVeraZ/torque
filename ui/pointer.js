@@ -24,7 +24,6 @@
     if(d.zoom)return d.zoom==='in'?'The field is at maximum zoom.':'The whole field already fits.';
     if(d.move)return +d.move<0?'This is the first path.':'This is the last path.';
     if(d.setupAct)return d.setupAct==='clone'?'Remove a robot first. You can keep 20 robots.':'Keep at least one robot. Built-in robots cannot be changed.';
-    if(b.id==='sim-add-path'||d.duplicate!=null)return 'A route can have up to 32 paths.';
     if(b.id==='sim-play')return 'Start a run before playing or pausing it.';
     if(b.id==='sim-field-next')return document.querySelector('#sim-tab-plan')?.title||'Check the field dimensions first.';
     if(b.id==='rs-scan'||b.id==='rs-new')return 'Connect and read the Control Hub first.';

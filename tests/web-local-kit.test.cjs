@@ -70,7 +70,7 @@ test('the website build ships the verified kit, its notice and the parts\' photo
   const assets=JSON.parse(worker.slice('const assets='.length,worker.indexOf(',version=')));
   assert.equal(assets['assets/robots/strafer.glb.gz'],'sha256-'+base64);
   assert.ok(assets['vendor/licenses/ROBOT-CAD-NOTICES.md']);
-  for(const f of ['vendor/licenses/FIELD-CAD-NOTICES.md','field-biobuzz.js','field-last-season.js','field-plan.js','sim-field-art.js','sim-scenes.js','vendor/three-view.js'])assert.ok(assets[f],f);
+  for(const f of ['vendor/licenses/FIELD-CAD-NOTICES.md','field-biobuzz.js','field-last-season.js','field-plan.js','sim-field-art.js','sim-scenes.js','sim-island.js','vendor/three-view.js'])assert.ok(assets[f],f);
   assert.ok(!Object.keys(assets).some(name=>/vendor\/models\/biobuzz\/|strafer-photos|swechanum|decode|field-low|\.deck\.gz$/.test(name)));
   for(const f of ['rev-control-hub.webp','gb-pinpoint.jpg','gb-odometry-pod.jpg','gb-mecanum-96.jpg','gb-mecanum-104.jpg','gb-mecanum-140.jpg'])assert.ok(assets['assets/mechanisms/'+f],f);
   const local=path.join(site,'local-manifest.json');

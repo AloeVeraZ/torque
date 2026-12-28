@@ -29,6 +29,9 @@ fs.mkdirSync(results,{recursive:true});
       const [file]=await Promise.all([page.waitForEvent('download'),click(s)]);
       return {name:file.suggestedFilename(),text:fs.readFileSync(await file.path(),'utf8')};
     };
+    const at=(x,y)=>page.evaluate(([x,y])=>{const g=document.querySelector('#simulation-field'),h=+document.querySelector('.field-floor').getAttribute('height');
+      const q=new DOMPoint(x,h-y).matrixTransform(g.getScreenCTM());return [q.x,q.y];},[x,y]);
+    const addPin=async(x,y)=>page.mouse.dblclick(...await at(x,y));
     // Simulate's undo, field, routes and runs, in a browser that has never opened Torque.
     async function simulate(ctx){
       await isolate(ctx,url);page=await ctx.newPage();page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));
@@ -39,8 +42,6 @@ fs.mkdirSync(results,{recursive:true});
       const says=(s,re)=>until(`${s} never said ${re}`,async()=>re.test(await page.textContent(s)));
       const on=s=>until(s+' stayed off',()=>page.locator(s).isEnabled());
       const planned=()=>until('the route was not planned',async()=>(await route()).route);
-      const at=(x,y)=>page.evaluate(([x,y])=>{const g=document.querySelector('#simulation-field'),h=+document.querySelector('.field-floor').getAttribute('height');
-        const q=new DOMPoint(x,h-y).matrixTransform(g.getScreenCTM());return [q.x,q.y];},[x,y]);
       const pins=l=>JSON.stringify([l.start,l.pins.map(p=>[p.x,p.y])]);
       // Export plans the route itself, before Simulate was ever opened, and again when another route is picked.
       await page.goto(url);await click('#web-browser-store');await click('#export-tab');await click('#export-auto-tab-files');await click('#sim-export-formats > summary');await on('#export-auto-files [data-at=save]');
@@ -54,7 +55,7 @@ fs.mkdirSync(results,{recursive:true});
       // Undo on Run & review leaves the robot in Setup alone.
       await click('#robot-setup-tab');await click('#setup-view [data-flow=robot]');await page.fill('#sim-mass','31');await page.keyboard.press('Tab');await until('the weight was not saved',async()=>(await read()).robot.massLb===31);
       await click('#simulate-tab');await click('#sim-tab-plan');await click('#sim-demo-new-route');await page.getByLabel('Route name',{exact:true}).fill('Left side');await page.keyboard.press('Enter');
-      await click('#sim-add-path');await planned();assert.equal(await page.locator('#sim-field-fixed').evaluate(e=>e.hidden),true);
+      await click('[data-view="2d"]:visible');await addPin(30,30);await planned();assert.equal(await page.locator('#sim-field-fixed').evaluate(e=>e.hidden),true);
       await click('#sim-tab-run');await page.keyboard.press('Control+z');await page.waitForTimeout(600);assert.equal((await read()).robot.massLb,31);
       // Undo brings the alliance back with the route.
       const red=pins(await route());await click('#sim-tab-field');await click('[data-alliance=blue]');await until('blue',async()=>(await route()).alliance==='blue');assert.notEqual(pins(await route()),red);
@@ -73,7 +74,7 @@ fs.mkdirSync(results,{recursive:true});
       assert.match(await page.locator('#rt-name-input').evaluate(i=>i.validationMessage),/“Left side” already has this name/);await page.fill('#rt-name-input','Our drive');await click('[data-rt-go]');await until('TeleOp not named',async()=>(await read()).calibration.teleop?.name==='Our drive');
       // Optimize pressed right after an edit it cannot improve leaves the route planned.
       await click('#simulate-tab');await click('#sim-tab-plan');await page.locator('#sim-optimize').evaluate(b=>{const d=b.closest('details');if(d)d.open=true;});
-      const box=axis=>page.locator(`input[id^=path-${axis}-]:not([type=range])`).last();await click('#sim-add-path');await click('.pose-options');await page.waitForTimeout(2500);await says('#sim-plan-status',/^Route ready/);
+      const box=axis=>page.locator(`input[id^=path-${axis}-]:not([type=range])`).last();await addPin(30,56);await click('.pose-options');await page.waitForTimeout(2500);await says('#sim-plan-status',/^Route ready/);
       await box('y').fill('60');await box('y').press('Tab');await box('x').fill('91');await click('#sim-optimize');await says('#sim-plan-status',/whatever its shape/);await planned();assert.match(await page.textContent('#sim-plan-status'),/whatever its shape/);
       // The field changes under a route that keeps its name; its obstacles go only after a yes.
       await click('#sim-tab-field');await page.selectOption('#sim-field','empty');await until('empty',async()=>(await route()).field==='empty');assert.equal((await route()).name,'Left side copy');
@@ -105,8 +106,6 @@ fs.mkdirSync(results,{recursive:true});
       const route=async()=>{const p=await read();return p.layouts.find(l=>l.id===p.active);},pin=async(i=0)=>(await route()).pins[i];
       const until=async(what,test)=>{for(let i=0;i<120;i++){const v=await test();if(v)return v;await page.waitForTimeout(100);}assert.fail(what);};
       const planned=()=>until('the route was not planned',async()=>/^Route ready/.test(await page.textContent('#sim-plan-status')));
-      const at=(x,y)=>page.evaluate(([x,y])=>{const g=document.querySelector('#simulation-field'),h=+document.querySelector('.field-floor').getAttribute('height');
-        const q=new DOMPoint(x,h-y).matrixTransform(g.getScreenCTM());return [q.x,q.y];},[x,y]);
       const press=s=>page.locator(s).evaluate(e=>e.click()),leave=()=>page.evaluate(()=>document.activeElement.blur());
       const right=async(x,y)=>{const [a,b]=await at(x,y);await page.mouse.click(a,b,{button:'right'});};
       const stroke=async(...points)=>{const list=[];for(const p of points)list.push(await at(...p));await page.mouse.move(...list[0]);await page.mouse.down();for(const p of list.slice(1))await page.mouse.move(...p,{steps:12});await page.mouse.up();};
@@ -117,7 +116,7 @@ fs.mkdirSync(results,{recursive:true});
         const {setups,...data}=structuredClone(saved);Object.assign(data,{setupId:'team',setupName:'Team robot',tuningId:'team',setupDone:true,...robot,active:'mine',
           layouts:[{name:'Mine',field:'empty',width:144,height:144,start:{x:12,y:72,heading:0},zones:[],pins:[],id:'mine',...route}]});
         await page.goto(url+'icon.svg');await page.evaluate(([key,text])=>localStorage.setItem(key,text),[key,JSON.stringify({...data,setups:[...setups,{id:'team',name:'Team robot',data}]})]);
-        await page.goto(url);await click('#simulate-tab');await click('#sim-tab-plan');if(route.pins?.length)await planned();};
+        await page.goto(url);await click('#simulate-tab');await click('#sim-tab-plan');await click('[data-view="2d"]:visible');if(route.pins?.length)await planned();};
       const card=async()=>{await click('#sim-pin-list [data-path="0"] > .sim-path-head .sim-path-pick');await click('.pose-options');},fill=async(s,v)=>{await page.fill(s,v);await page.locator(s).press('Tab');};
       const checks={
         'an open card goes on working after Undo':async()=>{
@@ -128,15 +127,19 @@ fs.mkdirSync(results,{recursive:true});
           assert.equal(await page.inputValue('#path-power-0'),'0.3');
           // Tab from one box still lands on the next.
           await page.fill('#path-x-0','80');await page.locator('#path-x-0').press('Tab');assert.match(await page.evaluate(()=>document.activeElement.id),/^path-x-0-slider$|^path-y-0$/);
-          await leave();await page.keyboard.press('Control+z');await click('#sim-pin-list [data-path="0"] [data-duplicate]');await until('copy',async()=>(await route()).pins.length===2);assert.equal((await pin(1)).x,62);},
+          await leave();await page.keyboard.press('Control+z');await until('undo x',async()=>(await pin()).x===50);
+          await addPin(95,72);await until('no second pin',async()=>(await route()).pins.length===2);
+          await click('#sim-pin-list [data-path="1"] [data-move="-1"]');await until('move earlier',async()=>(await pin(1)).x===50);
+          await click('#sim-pin-list [data-path="0"] [data-move="1"]');await until('move later',async()=>(await pin()).x===50);
+          await click('#sim-pin-list [data-path="1"] [data-remove]');await until('delete',async()=>(await route()).pins.length===1);assert.equal((await pin()).path.power,.3);},
         'Ctrl+Z takes back an added or drawn path, and Redo brings it back':async()=>{
-          for(const add of [()=>press('#sim-add-path'),()=>draw([23,72],[110,72])]){
+          for(const add of [()=>addPin(110,72),()=>draw([23,72],[110,72])]){
             await open({});await add();await planned();await page.waitForTimeout(500);await leave();await page.keyboard.press('Control+z');await until('Undo left the path',async()=>!(await route()).pins.length);
             await page.waitForTimeout(500);await page.keyboard.press('Control+Shift+z');await until('Redo did nothing',async()=>(await route()).pins.length===1);
             await planned();await page.waitForTimeout(500);await page.keyboard.press('Control+z');await until('Undo after Redo left the path',async()=>!(await route()).pins.length);}},
         'a change made in the pop-up stays after an edit in the open card':async()=>{
           await open({pins:[{x:90,y:72}]});await card();await right(50,72);await page.uncheck('#eff-power-inherit');await fill('#eff-path-power','0.3');await click('#sim-effects [data-close]');
-          await until('power',async()=>(await pin()).path.power===.3);await page.locator('#path-note-0').evaluate(e=>{e.closest('details').open=true;});await fill('#path-note-0','hello');
+          await until('power',async()=>(await pin()).path.power===.3);await click('#sim-pin-list [data-viewpath=path]');await fill('#path-note-0','hello');
           await until('note',async()=>(await pin()).path.note==='hello');assert.equal((await pin()).path.power,.3);assert.equal(await page.inputValue('#path-power-0'),'0.3');},
         'Done closes the pop-up when the box left empty no longer counts':async()=>{
           await open({pins:[{x:90,y:72}]});await right(90,72);await page.getByRole('tab',{name:'Heading',exact:true}).click();await page.selectOption('#eff-heading-mode','relative');await fill('#eff-angle','');
@@ -157,7 +160,7 @@ fs.mkdirSync(results,{recursive:true});
           await page.keyboard.press('Control+z');await until('undo',async()=>(await route()).zones.length);await pick();await page.mouse.click(...await corner(),{button:'right'});await until('a right-click on the handle did not delete it',async()=>!(await route()).zones.length);},
         'a cancelled touch drag preserves the start and route checks':async()=>{
           await open({pins:[{x:90,y:72}]});const cdp=await ctx.newCDPSession(page),touch=async(type,...p)=>{const [x,y]=p.length?await at(...p):[];await cdp.send('Input.dispatchTouchEvent',{type,touchPoints:p.length?[{x,y}]:[]});};
-          const before=(await route()).start;await touch('touchStart',12,72);for(let y=74;y<90;y+=3)await touch('touchMove',12,y);const label=()=>page.textContent('[data-diagview=checks] .sim-diag-value');assert.deepEqual((await route()).start,before);
+          await click('#sim-pin-list [data-edit-start]');const before=(await route()).start;await touch('touchStart',12,72);for(let y=74;y<90;y+=3)await touch('touchMove',12,y);const label=()=>page.textContent('[data-diagview=checks] .sim-diag-value');assert.deepEqual((await route()).start,before);
           await touch('touchCancel');assert.deepEqual((await route()).start,before);await until('the checks stayed on Checking…',async()=>await label()!=='Checking…');},
         'cancel discards a draft pin move and retains live obstacle edits':async()=>{
           // Kept at once, as a drop is, not only when the route planned after it is saved.
@@ -177,7 +180,7 @@ fs.mkdirSync(results,{recursive:true});
           await open({});pins=await draw([23,72],[80,72],[80,120],[23,120],[23,72]);assert.equal(pins.length,4);near(pins[3],23,72);},
         'a pin clicked near a wall says why it moved':async()=>{
           await open({});await page.evaluate(()=>{window.said=[];new MutationObserver(()=>window.said.push(document.querySelector('#sim-plan-status').textContent)).observe(document.querySelector('#sim-plan-status'),{childList:true});});
-          await press('[data-tool=pin]');await page.mouse.click(...await at(142,72));await until('no pin',async()=>(await route()).pins.length);
+          await addPin(142,72);await until('no pin',async()=>(await route()).pins.length);
           const said=await page.evaluate(()=>window.said);assert.ok(said.includes('Pin 1 moved so the whole robot stays on the field.'),said.join());},
         'Optimize leaves the aim of a Shoot pin to follow the shooter':async()=>{
           await open({field:'biobuzz',start:{x:9.83,y:27,heading:0},pins:[{x:24,y:30,action:'Shoot',steps:[{action:'Shoot',seconds:1}]}]},{mechanisms:await page.evaluate(()=>window.DeckMechanisms.sanitize({...JSON.parse(window.deck.robotStorage.getItem('deck-simulation-project-v2')).mechanisms,enabled:true,shooters:[{type:'fixed',facing:'front'}]}))});
@@ -186,7 +189,7 @@ fs.mkdirSync(results,{recursive:true});
         'a run is measured to the paths it started with':async()=>{
           await open({pins:[{x:70,y:72}]});await click('#sim-tab-run');await page.selectOption('#sim-speed','4');await press('[data-practice=match]');await click('#sim-run');
           await until('not running',async()=>await page.textContent('#sim-run-status')==='Running.');await click('#sim-play');await until('not paused',async()=>/Resume/.test(await page.textContent('#sim-play')));
-          await click('#sim-tab-plan');await click('#sim-add-path');await planned();await click('#sim-tab-run');await click('#sim-play');
+          await click('#sim-tab-plan');await addPin(110,72);await planned();await click('#sim-tab-run');await click('#sim-play');
           const said=await until('no finish',async()=>/^Finished in .*/.exec(await page.textContent('#sim-run-status'))?.[0]);assert.ok(+/Ended ([\d.]+) in/.exec(said)[1]<2,said);},
         'a field that changes under a run stops it':async()=>{
           await open({field:'biobuzz',pins:[{x:40,y:100}]});await click('#sim-tab-run');

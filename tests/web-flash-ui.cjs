@@ -38,7 +38,7 @@ const out=path.resolve(__dirname,'../test-results/web-flash');fs.mkdirSync(out,{
     assert.equal(await page.getAttribute('#sim-setup-step-mechanisms','data-state'),'done');
     for(const step of ['robot','mechanisms']){await page.locator('#sim-setup-step-'+step).click();await page.waitForTimeout(900);await shot('setup-'+step);await audit('setup-'+step);}
     await page.locator('#simulate-tab').click();await page.waitForTimeout(800);await page.locator('#sim-tab-plan').click();await page.waitForTimeout(1500);await shot('plan');
-    assert.deepEqual(await press('#sim-add-path'),['sim-demo-new-route'],'Add path points at New route');
+    assert.deepEqual(await press('[data-tool=draw]'),['sim-demo-new-route'],'Draw path points at New route');
     const b=await page.locator('#sim-stage').boundingBox();await page.mouse.click(b.x+b.width*.6,b.y+b.height*.4);await page.waitForTimeout(250);await shot('flash');
     assert.deepEqual(await flashed(),['sim-demo-new-route'],'the field points at New route');
     assert.equal(await page.locator('#sim-demo-note').isVisible(),true,'a flash presses nothing');
@@ -54,7 +54,7 @@ const out=path.resolve(__dirname,'../test-results/web-flash');fs.mkdirSync(out,{
     if(await hitboxes.isVisible())assert.ok(await hitboxes.evaluate(b=>b.tagName==='BUTTON'&&getComputedStyle(b).borderTopWidth!=='0px'));
     await page.locator('#sim-tab-field').click();await page.waitForTimeout(600);
     assert.deepEqual(await press('[data-field-page] .sim-setup-cols'),['sim-tab-plan'],'the field settings point at Path planning');
-    await page.locator('#sim-tab-plan').click();await page.locator('#sim-demo-new-route').click();await page.waitForTimeout(1200);
+    await page.locator('#sim-tab-plan').click();await page.locator('#sim-demo-new-route').click();await page.getByLabel('Route name',{exact:true}).press('Enter');
     await page.mouse.click(b.x+b.width*.6,b.y+b.height*.4);assert.deepEqual(await flashed(),[],'your own route is not blocked');await audit('own-route');
     await page.click('#robot-setup-tab');await page.click('#sim-setup-new');
     await page.getByLabel('Setup name',{exact:true}).fill('New chassis');await page.keyboard.press('Enter');
