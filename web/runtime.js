@@ -171,7 +171,7 @@ async function openWifi(){
 // Cancel in Connect by address: the attempt stops wherever it is, a robot already open stays, and none opens by itself, as after Close robot.
 function cancelOpen(){presses++;if(!drive.current())dismissed=true;}
 async function open(input){
-  const press=++presses;plugged=false;if(input.any)return openWifi();
+  const press=++presses;setupHost='';plugged=false;if(input.any)return openWifi();
   let r=input.id?robots.get(input.id):input;
   const url=new URL(normalizeUrl(r.url));
   if(url.hostname==='usb.control-hub'){dismissed=false;return inspectUSB();}
@@ -316,7 +316,7 @@ async function rawCarrier(host,serial,press){
   if(TorqueUsb.supported&&press){const picked=await TorqueUsb.choose().catch(()=>null);if(picked){if(serial&&picked!==serial)throw Error(CHOOSE);return TorqueUsb.open(picked);}}
   throw Error(!TorqueUsb.supported?NO_USB:hubs.length?CHOOSE:read('hub-seen',false)?PLUG:FIRST);
 }
-// Settings → Control Hub Wi-Fi (web/hub-wifi-view.js): the hub on the cable for a short read, once Torque's Wi-Fi link is on it.
+// Control Hub tools (web/hub-wifi-view.js): the hub on the cable for a short read, once Torque's Wi-Fi link is on it.
 const cable=async(task,serial,press=false)=>{if(updating)throw Error(BUSY_ROBOT);return hold(async()=>{while(linking)await linking;return task(shared(await rawCarrier('usb',serial,press)));});};
 // CHANGES THE ROBOT'S WI-FI, so it is alone on the robot: Drive's Driver Station, Torque Debug and the Servo Test end first, reads and
 // writes on their way finish, and carrier() and show() refuse everything else until it is over.
@@ -489,6 +489,18 @@ async function detect(asked=false){
   if(said!==lastSaid){lastSaid=said;void hubState().then(s=>usbFn?.(s),()=>{});}
   return d;
 }
+// A manual Setup connection must never fall back to a different saved Hub.
+let setupHost='';
+async function connectAddress(host){
+  const current=driven();
+  if(current&&current.host!==host)throw Error('Close the current robot in Drive before switching robots.');
+  if((await usbStatus()).found)throw Error('Unplug the USB cable before switching to a Wi-Fi address.');
+  const result=await TorqueWifi.ping(host);
+  if(!result.helper)throw Error(result.robot?TorqueWifi.missing(host):`No Control Hub answered at ${host}. Check its address and Wi-Fi.`);
+  const robot=await known({url:host,kind:'ftc'});
+  robots.upsert(robot,{connected:true});
+  setupHost=host;render();
+}
 async function look(asked=false){
   // The robot Drive has open over Wi-Fi is the one Setup and Calibrate use, and it has Torque's link: once its station has loaded
   // without an error, so a robot that is still being asked for (or isn't there) doesn't count as one that answers.
@@ -503,7 +515,7 @@ async function look(asked=false){
   // Saved robots and a hub's own addresses, all at once, so joining the robot's Wi-Fi is all it takes.
   // Asking a local address brings up Chrome's local network prompt, so a visitor who never had a robot here isn't asked about one unless they pressed for it (Setup → Connect's Connect over Wi-Fi: asked).
   const lan=await TorqueWifi.permission?.().then(p=>p?.state,()=>null);
-  const found=await pingAll(wifiHosts(asked||ftcRobots().length>0||lan==='granted'||read('hub-seen',false)));
+  const found=await pingAll(setupHost?new Map([[setupHost,ftcRobots().find(r=>hostOf(r.url)===setupHost)?.name||'']]):wifiHosts(asked||ftcRobots().length>0||lan==='granted'||read('hub-seen',false)));
   // The robot asked for comes first, or it could never open again while another answers.
   const wanting=drive.state().error?askedHost:'',live=found.find(f=>f.helper&&f.host===wanting)||found.find(f=>f.helper),bare=!live&&found.find(f=>f.robot);
   const wifi=live?{ssid:'',robot:true,reachable:true,host:live.host,name:live.name}:null;
@@ -634,7 +646,7 @@ async function robotLinkAction(action,data){
   if(GIVE_WAY.has(action))await debug.giveWay(action);
   if(LINK_WAITS.has(action))while(linking)await linking;
   switch(action){
-    case 'detect':return detect(data?.look===true);
+    case 'detect':if(data?.look&&!data.manual)setupHost='';return detect(data?.look===true);
     case 'robots':return robots.list().filter(r=>r.kind==='ftc').map(r=>({name:r.name,host:hostOf(r.url)})).filter(r=>r.host);
     // On: a page uses the hub. Off (every 3 s off Setup, Calibrate, Simulate and Export): let it go when nothing else wants it.
     case 'usb-watch':if(data?.shown)return;wanted=data?.on===true;if(!wanted)letGo();return hubState(undefined,{reply:true});
@@ -733,7 +745,7 @@ async function updateRobotController({file,replace,serial},progress){
   try{const r=await hold(async()=>{await servo.idle();while(linking)await linking;
       return updateApp(shared(await rawCarrier('usb',s.serial)),{file,replace:replace===true,serial,progress,up:rcUp,start:rcStart});});
     // Closed meanwhile, so is the page that would have said how it ended, or asked for more. On another page only the end is said: Drive still asks for more itself.
-    if(!drive.isOpen()||page!=='drive'&&(r.installed||r.upToDate))window.toast?.(r.installed?`Robot Controller ${r.versionName} is installed.${r.wifi?' The robot may stay on its own Wi-Fi. Press Join now in Settings → Control Hub Wi-Fi.':''}`
+    if(!drive.isOpen()||page!=='drive'&&(r.installed||r.upToDate))window.toast?.(r.installed?`Robot Controller ${r.versionName} is installed.${r.wifi?' The robot may stay on its own Wi-Fi. Press Join now in Control Hub tools.':''}`
       :r.upToDate?`The Robot Controller app is up to date (${r.versionName}).`:'The Robot Controller app was not updated. Open the robot in Drive and press Update Robot Controller again.',8000);
     return r;}
   // The robot was closed in Drive meanwhile, or another page shows: Drive's page can't say what went wrong.
@@ -754,7 +766,7 @@ const drive=station({driverHub,render,pads,updateRobotController,carrier,robots,
 // The cable pulled while Drive is on it: Drive goes on over the same robot's Wi-Fi when it answers there (web/unplug.js), on whatever page shows.
 const cableOut=unplug({drive,devices:TorqueUsb.devices,carrier,page:()=>page,calibrating:()=>kept(),toast:text=>window.toast?.(text),missing:TorqueWifi.missing,plug:PLUG,
   ping:host=>TorqueWifi.ping(host,1000),rcInfo:host=>Wire.rcInfo(TorqueWifi.open(host),{timeout:1500}),
-  // Settings → Control Hub Wi-Fi keeps which saved robot each hub is, by its serial (web/hub-wifi-view.js).
+  // Control Hub tools keeps which saved robot each hub is, by its serial (web/hub-wifi-view.js).
   saved:serial=>{const ftc=robots.list().filter(r=>r.kind==='ftc'&&hostOf(r.url)&&hostOf(r.url)!=='usb.control-hub'),id=read('hub-wifi-robots',{})[serial];
     return {own:ftc.filter(r=>r.id===id).map(r=>hostOf(r.url)),all:ftc.map(r=>hostOf(r.url))};},
   // A gamepad button or stick held at a switch does nothing until it is let go (pads.block).
@@ -790,7 +802,7 @@ window.deck={
   web:true,webUsb:TorqueUsb.supported,resume,robotStorage,bootstrap:async()=>({app,hardware,state:snapshot()}),
   ...controllerApi,
   ...window.TorqueFiles,...window.TorqueServos,fieldCamera:window.TorqueCamera,motionModule:window.TorqueMotionModule,
-  sim:window.TorquePhysics.sim,onSim:window.TorquePhysics.onSim,robotLink,onRobotScan:fn=>{scanned=fn;},
+  sim:window.TorquePhysics.sim,onSim:window.TorquePhysics.onSim,robotLink,connectAddress,onRobotScan:fn=>{scanned=fn;},
   onRobotDebug:debugFans.on,onRobotLink:linkFans.on,onRobotServo:servoFans.on,onUsbWatch:fn=>{usbFns.add(fn);return()=>usbFns.delete(fn);},
   // The website has no robot network watch or guided check, so these never hear anything.
   onRobotNet:()=>{},onRobotCheck:()=>{},

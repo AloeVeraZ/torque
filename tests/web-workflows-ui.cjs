@@ -43,7 +43,7 @@ fs.mkdirSync(results,{recursive:true});
         const q=new DOMPoint(x,h-y).matrixTransform(g.getScreenCTM());return [q.x,q.y];},[x,y]);
       const pins=l=>JSON.stringify([l.start,l.pins.map(p=>[p.x,p.y])]);
       // Export plans the route itself, before Simulate was ever opened, and again when another route is picked.
-      await page.goto(url);await click('#web-browser-store');await click('#export-tab');await click('#export-auto-tab-files');await on('#export-auto-files [data-at=save]');
+      await page.goto(url);await click('#web-browser-store');await click('#export-tab');await click('#export-auto-tab-files');await click('#sim-export-formats > summary');await on('#export-auto-files [data-at=save]');
       await page.selectOption('#at-route-pick',{label:'IMU turn test'});await says('#at-route-pick option:checked',/^IMU turn test$/);await says('[data-at-code]',/36\.11/);await on('#export-auto-files [data-at=save]');
       // The demo's own route: its line and the Field tab say it is fixed.
       await click('#simulate-tab');await click('#sim-tab-plan');await says('#field-help',/^This route cannot be changed\. Press New route/);

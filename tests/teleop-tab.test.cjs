@@ -481,3 +481,14 @@ test('what a send to one robot said is not said about the next one',async()=>{
   const routePick={parentElement:{},value:'b'},pickBox=boxed(),pick=A.create({...shared,box:pickBox,routePick,routes:()=>[],activeRoute:()=>'a',pickRoute:async()=>{throw Error('it is damaged');},route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>null,toRun(){}});
   pick.refresh();await wait();routePick.value='b';await routePick.onchange();await wait();assert.match(pickBox.innerHTML,/Could not open the route: it is damaged/);
 });
+
+test('driver and operator can use the same controls for different mechanisms',()=>{
+  const mechs=[{id:'intake',label:'Intake',kind:'motor',type:'intake',device:'intake'},{id:'claw',label:'Claw',kind:'servo',type:'claw',device:'claw',posA:.3,posB:.7}];
+  const state={pad:'gamepad1',mechs:{intake:{mode:'hold',a:'a',b:'b'},claw:{mode:'flip',pad:'gamepad2',a:'a'}}};
+  const build=()=>R.build({T,store:{get:()=>state},chassis:()=>({...KINDS.mecanum,...common}),map:()=>T.mapOf({}),swerve:()=>false,mechs:()=>mechs});
+  const b=build();assert.deepEqual(b.clashes,[]);
+  assert.match(b.tele.source,/intake.setPower\(gamepad1.a/);
+  assert.match(b.tele.source,/clawNow = gamepad2.a/);
+  state.mechs.claw.pad='gamepad1';
+  assert.notEqual(build().list[1].a,'a');
+});

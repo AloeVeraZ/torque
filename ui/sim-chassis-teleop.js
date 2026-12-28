@@ -126,12 +126,13 @@
   const RESERVED=new Set('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null n drive steer encoder radius imu target steered steerPower speed loop hubs hub last now dt forward left turn spin heading f moving top lock power p i vx vy angle error wheel flip end telemetry gamepad1 gamepad2 hardwareMap pinpoint pinpointHeading yaw lastYaw lastPinpoint turned most second atInit stillFor stillAt stuckAt stuck away sent pod unknown go step'.split(' '));
   // The Java for the mechanisms: {imports, init (before waitForStart), loop (every loop)}.
   // list: [{label, device (its name in the robot configuration), kind: 'motor'|'crservo'|'servo', reversed, states, mode, a, b, c, power, posA, posB, posC}].
-  function mechCode(list,pad='gamepad1'){const imports=[],init=[],loop=[],names=new Set(),say=b=>BUTTONS[b]||AXES[b]||b,low=t=>String(t||'').toLowerCase();
+  function mechCode(list,defaultPad='gamepad1'){const imports=[],init=[],loop=[],names=new Set(),say=b=>BUTTONS[b]||AXES[b]||b,low=t=>String(t||'').toLowerCase();
     const ident=(label,i)=>{const w=String(label||'').replace(/[^A-Za-z0-9]+/g,' ').trim().split(' ').filter(Boolean);let id=w.map((x,k)=>k?x[0].toUpperCase()+x.slice(1).toLowerCase():x.toLowerCase()).join('');if(!id||/^[0-9]/.test(id)||RESERVED.has(id))id='mech'+(i+1);
       // Each mechanism also has variables named after it (clawOn, clawWas, clawNow, clawGo): no other mechanism may be called one of those.
       const all=x=>[x,x+'On',x+'Was',x+'Now',x+'Go'];while(all(id).some(x=>names.has(x)))id+='B';for(const x of all(id))names.add(x);return id;};
     (list||[]).forEach((m,i)=>{if(!m||m.mode==='off'||!MODES[m.mode]||!m.device||!m.a||m.a==='none')return;const servo=m.kind==='servo',cls=servo?'Servo':m.kind==='crservo'?'CRServo':'DcMotor',pw=dbl(Math.max(.05,Math.min(1,+m.power||1))),analog=ANALOG.has(m.mode);
       if(!modesFor(servo?'servo':m.kind==='crservo'?'crservo':'motor').includes(m.mode))return;if(analog?!Object.hasOwn(AXES,m.a):!Object.hasOwn(BUTTONS,m.a))return;
+      const pad=(m.pad||defaultPad)==='gamepad2'?'gamepad2':'gamepad1';
       const hasB=!analog&&m.b&&m.b!=='none',hasC=m.mode==='positions'&&m.c&&m.c!=='none',u=usesOf(m.mode,m.states);if((m.mode==='updown'||m.mode==='positions')&&!hasB)return;
       const v=ident(m.label,i),A=analog?axisOf(pad,m.a):pressed(pad,m.a),B=hasB?pressed(pad,m.b):null,C=hasC?pressed(pad,m.c):null,pA=dbl(m.posA),pB=dbl(m.posB),pC=dbl(m.posC);
       imports.push('com.qualcomm.robotcore.hardware.'+cls);

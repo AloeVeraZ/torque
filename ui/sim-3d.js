@@ -8,9 +8,10 @@ window.DeckSim3D={create(host,options){
   options=options||{};const video=!!options.video;let W=options.width||1280,H=options.height||720;
   if(!video)host.classList.add('busy-host');host.innerHTML='<div class="sim-3d-canvas"></div><div class="sim-field-cube view-cube" aria-label="Field view cube"></div><p class="sim-3d-note hint" id="sim-3d-note"></p>';
   const box=host.querySelector('.sim-3d-canvas'),note=host.querySelector('#sim-3d-note');
-  let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:!!video});}catch{throw Error(video?'Run videos need WebGL, which this device did not provide.':'3D needs WebGL.');}
+  const device=window.navigator,lite=!video&&(device.deviceMemory<=4||device.hardwareConcurrency<=4||matchMedia('(pointer:coarse)').matches);
+  let renderer;try{renderer=new THREE.WebGLRenderer({antialias:!lite,preserveDrawingBuffer:!!video});}catch{throw Error(video?'Run videos need WebGL, which this device did not provide.':'3D needs WebGL.');}
   if(!video&&options.onUnavailable)renderer.domElement.addEventListener('webglcontextlost',()=>{if(!disposed)options.onUnavailable('The 3D view lost its graphics connection.');},{once:true});
-  renderer.setPixelRatio(video?1:Math.min(2,devicePixelRatio||1));box.append(renderer.domElement);if(video)renderer.setSize(W,H,false);
+  renderer.setPixelRatio(video||lite?1:Math.min(2,devicePixelRatio||1));box.append(renderer.domElement);if(video)renderer.setSize(W,H,false);
   // Shader errors are not read back: each check waits for the GPU process, and the shaders are three.js's own.
   // PCF shadows: this three.js replaces PCFSoftShadowMap with PCFShadowMap at the first shadow pass, which threw away
   // every shader compiled before it and compiled them all again while drawing.
@@ -28,11 +29,11 @@ window.DeckSim3D={create(host,options){
     const fits=dist=>{probe.position.copy(d).multiplyScalar(dist).add(t);probe.lookAt(t);probe.updateMatrixWorld();probe.updateProjectionMatrix();return corners.every(c=>{const v=c.clone().project(probe);return Math.abs(v.x)<=.94&&Math.abs(v.y)<=.92&&v.z<1;});};
     let lo=controls.minDistance||10,hi=Math.max(lo*2,controls.maxDistance||600);if(!fits(hi))lo=hi;else for(let i=0;i<24;i++){const mid=(lo+hi)/2;if(fits(mid))hi=mid;else lo=mid;}
     camera.position.copy(d).multiplyScalar(Math.max(lo,hi)).add(t);controls.update();framed=true;return true;}
-  const HOME=[0,-1.1,1.05];
+  const HOME=[0,-1,.26];
   controls?.addEventListener('start',()=>{framed=false;});
-  const navigator=video?null:window.DeckRobotModel.viewCube(host.querySelector('.sim-field-cube'),direction=>{if(direction[2]<0)return;const d=[...direction];if(!d[0]&&!d[1])d[0]=-.0001;const distance=Math.min(controls.maxDistance,Math.max(controls.minDistance,camera.position.distanceTo(controls.target)));if(!fitCamera(d)){camera.position.copy(new THREE.Vector3(...d).normalize().multiplyScalar(distance)).add(controls.target);controls.update();}schedule();},{controls,canView:d=>d[2]>=0,orbit:(dx,dy)=>{window.DeckRobotModel.orbitCamera(camera,controls,dx,dy);schedule();}});
+  const navigator=video?null:window.DeckRobotModel.viewCube(host.querySelector('.sim-field-cube'),(direction,side,reset)=>{if(reset)return home();if(direction[2]<0)return;const d=[...direction];if(!d[0]&&!d[1])d[0]=-.0001;const distance=Math.min(controls.maxDistance,Math.max(controls.minDistance,camera.position.distanceTo(controls.target)));if(!fitCamera(d)){camera.position.copy(new THREE.Vector3(...d).normalize().multiplyScalar(distance)).add(controls.target);controls.update();}schedule();},{controls,canView:d=>d[2]>=0,orbit:(dx,dy)=>{window.DeckRobotModel.orbitCamera(camera,controls,dx,dy);schedule();}});
   scene.add(new THREE.HemisphereLight(0xffffff,0x8b96a5,2.8),new THREE.AmbientLight(0xffffff,.5));const sun=new THREE.DirectionalLight(0xffffff,1.8);sun.position.set(130,-40,220);scene.add(sun);
-  sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-180;sun.shadow.camera.right=180;sun.shadow.camera.top=180;sun.shadow.camera.bottom=-180;sun.shadow.bias=-.0005;sun.shadow.radius=2.5;
+  sun.castShadow=true;sun.shadow.mapSize.setScalar(lite?512:1024);sun.shadow.camera.left=-180;sun.shadow.camera.right=180;sun.shadow.camera.top=180;sun.shadow.camera.bottom=-180;sun.shadow.bias=-.0005;sun.shadow.radius=2.5;
   const fieldGroup=new THREE.Group(),overlay=new THREE.Group(),trailGroup=new THREE.Group(),robotGroup=new THREE.Group(),estimateLine=new THREE.LineLoop(new THREE.BufferGeometry(),new THREE.LineDashedMaterial({dashSize:1.5,gapSize:1}));estimateLine.visible=false;estimateLine.frustumCulled=false;scene.add(fieldGroup,overlay,trailGroup,robotGroup,estimateLine);
   let info=null,frame=null,state=null,body=null,raf=0,lastOverlay='',fieldKey='',fieldSequence=0,visual=null,markers=null,disposed=false;
   const markersHost=new THREE.Group(),ballsHost=new THREE.Group(),elementMarkers=new THREE.Group();scene.add(markersHost,ballsHost,elementMarkers);const ballMeshes=new Map(),ballWires=new Map();
@@ -55,18 +56,25 @@ window.DeckSim3D={create(host,options){
       m.position.z=m.userData.venueZ-(sceneId==='plain'&&scenery?24:0);
     });
   }
-  function dress(){const id=Scenes?.get()||'plain';if(id===sceneId){scenery?.fit(info.bounds);return;}sceneId=id;if(scenery){scene.remove(scenery.group);clear(scenery.group);}scenery=null;try{scenery=Scenes?.build(id,THREE,L);}catch(e){console.error('The '+id+' theme could not be drawn:',e);}// The field matters more than what stands round it.
+  function dress(){const id=Scenes?.get()||'plain';if(id===sceneId){scenery?.fit(info.bounds);return;}sceneId=id;if(scenery){scenery.dispose();scene.remove(scenery.group);clear(scenery.group);}scenery=null;try{scenery=Scenes?.build(id,THREE,L,{lite,redraw:()=>{if(!disposed&&id===sceneId)schedule();}});}catch(e){console.error('The '+id+' theme could not be drawn:',e);}// The field matters more than what stands round it.
     venueLevel();host.dataset.scene=id;if(scenery){scenery.fit(info.bounds);scene.add(scenery.group);}schedule();}
   scene.onBeforeRender=(r,s,cam)=>{if(scenery&&(cam!==top||video))scenery.look(cam);};
-  const breeze=video||!Scenes?0:setInterval(()=>{if(scenery?.animated&&!topView&&!document.hidden&&box.clientWidth&&!window.DeckMotion?.reduced()){sceneTime+=.05;schedule();}},50);
-  const dressed=()=>{if(info)dress();};if(Scenes)window.addEventListener(Scenes.KEY,dressed);
+  const breeze=video||!Scenes?0:setInterval(()=>{if(scenery?.animated&&!topView&&!document.hidden&&box.clientWidth&&!window.DeckMotion?.reduced()){sceneTime+=lite ? .1 : .05;schedule();}},lite?100:50);
+  function home(){
+    if(!controls||!fieldBox)return;
+    const island=sceneId==='roosevelt',span=fieldBox.x1-fieldBox.x0-8;
+    camera.fov=52;camera.updateProjectionMatrix();
+    controls.target.z=span*(island ? .36 : .29);
+    fitCamera(island?[0,-1,.17]:HOME);
+  }
+  const dressed=()=>{if(info){const previous=sceneId;dress();if(sceneId==='roosevelt'||previous==='roosevelt'||framed)home();}};if(Scenes)window.addEventListener(Scenes.KEY,dressed);
   async function setField(nextInfo){
     info=nextInfo;scene.background=video?new THREE.Color(0x15181c):color('--bg');if(!info)return;dress();const key=JSON.stringify([info.field,info.bounds]);
     const b=info?.bounds||{x0:0,y0:0,x1:144,y1:144},w=b.x1-b.x0,h=b.y1-b.y0;
     const cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2,span=Math.max(w,h);if(controls){controls.minDistance=span*.25;controls.maxDistance=span*2.15;}camera.near=Math.max(.25,span/200);camera.far=Math.max(3000,span*5);camera.updateProjectionMatrix();
     clear(markersHost);markers=window.DeckFieldArt.hitboxes(info,THREE,L);markersHost.add(markers.group);
     if(key!==fieldKey){fieldKey=key;const sequence=++fieldSequence,temporary=new THREE.Group();clear(fieldGroup);visual=null;clear(ballsHost);ballMeshes.clear();clear(elementMarkers);ballWires.clear();host.dataset.fieldReady='';host.setAttribute('aria-busy','true');
-      controls?.target.set(cx,cy,4);camera.position.set(cx,cy-span*1.1,span*1.05);fieldBox={x0:b.x0-4,x1:b.x1+4,y0:b.y0-4,y1:b.y1+4,z:Math.min(24,span*.15)};if(controls)controls.maxDistance=span*3;fitCamera(HOME);sun.target.position.set(cx,cy,0);scene.add(sun.target);controls?.update();
+      controls?.target.set(cx,cy,4);camera.position.set(cx,cy-span*1.1,span*1.05);fieldBox={x0:b.x0-4,x1:b.x1+4,y0:b.y0-4,y1:b.y1+4,z:Math.min(24,span*.15)};if(controls)controls.maxDistance=span*3;home();sun.target.position.set(cx,cy,0);scene.add(sun.target);controls?.update();
       try{const next=await window.DeckFieldArt.build3d(temporary,info,THREE,L,{surface:color('--surface').lerp(color('--muted'),.18),line:color('--line-strong')},{own:!!video});if(disposed||sequence!==fieldSequence)return;fieldGroup.add(...temporary.children);visual=next;venueLevel();host.dataset.fieldReady=info.field;host.setAttribute('aria-busy','false');}
       catch(e){if(sequence===fieldSequence){fieldKey='';note.textContent='Field model could not load: '+e.message;host.setAttribute('aria-busy','false');options.onUnavailable?.(note.textContent);}return;}}
     note.textContent=!info?'':info.physics==='3d'?'3D physics':'Flat (2D) physics, shown in 3D';
@@ -455,5 +463,5 @@ window.DeckSim3D={create(host,options){
   function resize(){shown();const w=Math.max(1,boxSize.w),h=Math.max(1,boxSize.h),size=renderer.getSize(new THREE.Vector2());if(size.x!==w||size.y!==h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(framed&&controls)fitCamera(camera.position.clone().sub(controls.target).toArray());}}
   controls?.addEventListener('change',schedule);
   const themeObserver=new MutationObserver(()=>{if(info)setField(info);});themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});const scheme=matchMedia('(prefers-color-scheme: dark)'),themeChanged=()=>{if(info)setField(info);};scheme.addEventListener('change',themeChanged);
-  return {fieldPoint,screenPoint,robotHit,setField,setModel,setTop,update,draw:drawNow,shoot,picture,size,canvas:()=>renderer.domElement,resize:()=>{boxSize=null;schedule();},dispose(){disposed=true;clearInterval(breeze);if(Scenes)window.removeEventListener(Scenes.KEY,dressed);fieldSequence++;cancelAnimationFrame(raf);watch?.disconnect();themeObserver.disconnect();scheme.removeEventListener('change',themeChanged);navigator?.dispose();controls?.dispose();clear(scene);renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
+  return {fieldPoint,screenPoint,robotHit,setField,setModel,setTop,update,draw:drawNow,shoot,picture,size,canvas:()=>renderer.domElement,resize:()=>{boxSize=null;schedule();},dispose(){disposed=true;scenery?.dispose();clearInterval(breeze);if(Scenes)window.removeEventListener(Scenes.KEY,dressed);fieldSequence++;cancelAnimationFrame(raf);watch?.disconnect();themeObserver.disconnect();scheme.removeEventListener('change',themeChanged);navigator?.dispose();controls?.dispose();clear(scene);renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
 }};

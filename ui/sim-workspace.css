@@ -576,7 +576,7 @@ body.sim-workspace{overflow:hidden}
 .sim-route-space #sim-plan-status:empty,.sim-route-space .sim-tested:empty{display:none}
 .sim-route-space .sim-tested{margin-top:6px;font-size:var(--text-xs)}
 .sim-route-space .sim-route-options{margin-top:4px;padding-top:4px}
-#simulation-view :is(#sim-route-space,#sim-route-step>.sim-settings-page,#sim-run-timing>.sim-run-controls,#sim-plan-diagnostics){width:100%!important}
+#simulation-view :is(#sim-route-space,#sim-route-step>.sim-settings-page,#sim-run-timing>.sim-run-controls,#sim-run-timing>#sim-run-checks,#sim-plan-diagnostics){width:100%!important}
 .sim-route-options{border-top:0}
 #sim-export-status:empty{display:none}
 #sim-route-step .button-row{margin-top:8px}

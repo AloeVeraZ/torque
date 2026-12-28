@@ -33,10 +33,10 @@ async function walk(browser,url,width,height,colorScheme){
   await page.click('#export-tab');await page.click('#export-tab-auto');await page.click('#export-auto-tab-files');
   await page.waitForFunction(()=>/@Autonomous/.test(document.querySelector('[data-at-code]')?.textContent||''),null,{timeout:30000});
   const green=()=>page.evaluate(()=>[...document.querySelectorAll('#export-view .primary')].filter(b=>b.checkVisibility()).map(b=>b.textContent));
-  assert.deepEqual(await green(),['Save source file…']);await shot('auto-files');
+  assert.deepEqual(await green(),[]);await shot('auto-files');await page.click('#sim-export-formats > summary');
   await page.click('#export-auto-files [data-at=copy]');await page.waitForFunction(()=>document.querySelector('[data-at-saved]').textContent==='Copied.');
   const [code]=await Promise.all([page.waitForEvent('download'),page.click('#export-auto-files [data-at=save]')]);assert.match(code.suggestedFilename(),/\.java$/);
-  await page.click('#sim-export-formats > summary');assert.ok(await shown('#sim-export-onbot'));const [pp]=await Promise.all([page.waitForEvent('download'),page.click('#sim-export-pp')]);assert.match(pp.suggestedFilename(),/\.pp$/);
+  assert.ok(await shown('#sim-export-onbot'));const [pp]=await Promise.all([page.waitForEvent('download'),page.click('#sim-export-pp')]);assert.match(pp.suggestedFilename(),/\.pp$/);
   await page.click('#sim-export-ready > summary');await page.waitForSelector('#sim-export-checklist li');await page.click('#sim-export-formats > summary');await page.click('#sim-export-ready > summary');
   await page.click('#export-auto-tab-send');assert.deepEqual(await green(),['Send to robot']);assert.ok(await page.locator('#export-auto [data-at=send]').isDisabled());await shot('auto-send');
   await page.click('[data-at=rename]');await page.fill('#at-name-input','Left side');await page.click('[data-at-go]');await page.waitForFunction(()=>/“Left side”/.test(document.querySelector('#export-auto .at-named').textContent));
@@ -45,6 +45,8 @@ async function walk(browser,url,width,height,colorScheme){
   // Export by keyboard: the arrow keys along the steps and the pair, Tab into what they show, and a list that keeps its choice.
   await page.focus('#export-tab-auto');await page.keyboard.press('ArrowRight');assert.equal(await page.evaluate(()=>document.activeElement.id),'export-tab-teleop');await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'export-teleop-tab-controls');await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>document.activeElement.dataset.rtView),'drive');
+  await page.click('[data-rt-layout=triggers]');await page.click('.rt-custom summary');
+  assert.equal(await page.inputValue('#rt-map-turn'),'triggers');await page.click('[data-rt-layout=left]');
   await page.focus('#rt-map-drive');await page.locator('#rt-map-drive').selectOption('right');
   assert.equal(await page.inputValue('#rt-map-drive'),'right');assert.equal(await page.inputValue('#rt-map-turn'),'left','the turning moves to the other stick, and its list says so');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'rt-map-drive','a choice keeps the focus');await page.locator('#rt-map-drive').selectOption('left');

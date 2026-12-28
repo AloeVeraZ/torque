@@ -4,7 +4,7 @@ const choices={
   'torque-app-colour':['mono','torque','purple','orange'],
   'torque-app-theme':['torque','dev','first','nyc-first'],
   'torque-font':['inter','dyslexic','system'],
-  'torque-sim-scene':['plain','christmas','beach','forest','cabin','space'],
+  'torque-sim-scene':['plain','christmas','beach','forest','cabin','space','roosevelt'],
   'deck-theme':['system','dark','light'],
   'deck-reduce-motion':['on','off'],
   'deck-keep-awake':['on','off'],

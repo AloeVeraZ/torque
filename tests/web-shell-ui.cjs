@@ -111,11 +111,11 @@ fs.mkdirSync(results,{recursive:true});
     // A robot never opens in a new tab: with none answering, the message says so and nothing is opened.
     assert.deepEqual(await p.evaluate(()=>[window.openCalls,window.lastRobotTab]),[0,undefined]);await p.evaluate(()=>{window.open=window.fakeOpen;});
     await p.keyboard.press('Escape');await click('#drive-tab');await until('main','Robot page unavailable');await until('main','Torque could not reach the robot at 192.168.43.1');
-    // A robot that never connected stays in Drive → Manage robots, as on the desktop, but never in Drive's Recent robots.
+    // The shared list includes saved robots even before their first successful connection.
     assert.equal(await p.locator('#recent-robots').isHidden(),true);await click('#close-page');await visible('#recent-title');
-    assert.equal(await p.locator('#recent-robots button').count(),0);await shot('drive');
+    assert.equal(await p.locator('#recent-robots button').count(),1);await shot('drive');
     await click('#manage-robots');await click('#robot-list .delete');await visible('#library-empty');
-    // Web dashboards remain available in Settings, outside the Control Hub list.
+    // Web dashboards share the same list as Control Hubs.
     await click('#drive-tab');
     for(let i=1;i<=6;i++){
       // A station left open on the last robot hides Drive's connect panel: close it first.
@@ -123,7 +123,7 @@ fs.mkdirSync(results,{recursive:true});
       await p.evaluate(i=>window.deck.open({url:'practice'+i+'.invalid',kind:'web'}),i);
       await p.locator('#robot-options').waitFor({state:'hidden'});
     }
-    assert.equal(await p.locator('#recent-robots strong').count(),0);
+    assert.equal(await p.locator('#recent-robots strong').count(),6);
     assert.equal(await p.locator('#recent-robots small').count(),0);
     await click('#drive-tab');await click('#manage-robots');await p.fill('#library-search','practice1');await until('#robot-list','practice1.invalid');
     assert.equal(await p.locator('#robot-list article').count(),1);
@@ -136,7 +136,7 @@ fs.mkdirSync(results,{recursive:true});
       await p.waitForFunction(at=>state.robots.some(r=>r.url.includes(at)&&r.lastOpened),at);
     }
     await click('#drive-tab');await click('#drive-other');
-    assert.ok(await p.locator('#recent-robots').isHidden());
+    assert.equal(await p.locator('#recent-robots button:visible').count(),8);
     await click('#network-chip');assert.deepEqual((await p.locator('#web-network-robot option').allTextContents()).sort(),['LAB · 10.0.0.10','LAB · 10.0.0.11']);await p.keyboard.press('Escape');
     // Cancel and Escape in Connect by address stop the attempt: the form opened again works, keeps what is typed and stays open.
     await ctx.route(/^http:\/\/10\.0\.0\.(50|99):8080\//,()=>{});// robots that never answer

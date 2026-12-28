@@ -21,14 +21,13 @@ async function openRobot(robot,{currentNetworkOnly=false}={}){
   }finally{if(live())setBusy(false);}
 }
 function setMenu(open){$('#menu').hidden=!open;$('#more').setAttribute('aria-expanded',String(open));if(open)$('#menu-keyboard').focus({preventScroll:true});syncOverlay();}
-function showPage(page){if(page==='drive'&&!$('#connect-view').hidden)selectHardware($('#connect-view'),'hub');if(page===state.page)window.scrollTo({top:0,behavior:'instant'});void task(()=>api.page(page));setMenu(false);closeWifiPicker();}
+function showPage(page){if(page==='drive'&&!$('#connect-view').hidden){setLibraryOpen(false);selectHardware($('#connect-view'),'hub');}if(page===state.page)window.scrollTo({top:0,behavior:'instant'});void task(()=>api.page(page));setMenu(false);closeWifiPicker();}
 function setLibraryOpen(open){
   $('#library-panel').hidden=!open;
-  $('#connect-view .connect-grid').hidden=open;
+  $('#recent-title').closest('section').hidden=open;
   $('#manage-robots').setAttribute('aria-expanded',String(open));
-  $('#drive-heading').textContent=open?'Saved robots':$('#drive-hardware [aria-pressed=true]').textContent;
   $('#manage-robots use').setAttribute('href',open?'#glyph-arrow-left':'#glyph-address-book');
-  $('#manage-robots span').textContent=open?'Connections':'Manage robots';
+  $('#manage-robots span').textContent=open?'Done':'Manage robots';
   if(!open&&$('#library-search').value){$('#library-search').value='';renderLibrary(true);}
 }
 $('.brand').onclick=event=>{event.preventDefault();showPage('drive');};
@@ -132,8 +131,7 @@ function selectHardware(view,device){
   for(const item of view.querySelectorAll('[data-hardware]'))item.hidden=item.dataset.hardware!==device;
   for(const button of view.querySelectorAll('.hardware-picker button'))button.setAttribute('aria-pressed',String(button.dataset.device===device));
   if(view.id==='connect-view'){
-    setLibraryOpen(false);
-    $('#manage-robots').hidden=device!=='hub';
+    $('#drive-heading').textContent=device==='hub'?'Control Hub':'Other connection';
     renderLibrary(true);
     if(device==='other'){
       const link=simulation.link(),saved=link?.via==='mm'?link.address:'';
@@ -154,22 +152,29 @@ function renderLibrary(force=false){
     (state.robots||[]).map(r=>{const t=api.web&&r.lastOpened||r.lastConnectedAt;return t?since(t):'';})]);if(key===listKey&&!force)return;listKey=key;
   // Wi-Fi helps find a saved profile. Drive orders only successful connections, regardless of network.
   const query=$('#library-search').value.toLowerCase(),all=state.robots||[],here=r=>!!r.ssid&&r.ssid===wifi.ssid,robots=all.filter(r=>`${r.name} ${r.url} ${r.ssid}`.toLowerCase().includes(query)).sort((a,b)=>here(b)-here(a));
-  const recents=all.filter(r=>r.kind==='ftc'&&Number.isFinite(r.lastConnectedAt)&&r.lastConnectedAt>0).sort((a,b)=>b.lastConnectedAt-a.lastConnectedAt).slice(0,5);
-  $('#recent-title').closest('section').hidden=$('#connect-view').dataset.device==='other'||(!recents.length&&!api.web);
-  $('#recent-title').textContent=recents.length?'Recent Control Hubs':'Control Hub tools';
+  const last=r=>r.lastConnectedAt||r.lastOpened||0;
+  const recents=[...all].sort((a,b)=>last(b)-last(a));
   // One Drive couldn't reach is not open: its button tries again, at the address it has now.
-  const isOpen=r=>!!state.url&&!state.error&&state.robot?.id===r.id,connect=r=>void task(()=>isOpen(r)?showPage('drive'):openRobot({id:r.id}));
+  const isOpen=r=>!!state.url&&!state.error&&state.robot?.id===r.id,connect=r=>void task(async()=>{
+    if(state.page==='setup'&&r.kind==='ftc'){
+      const host=new URL(r.url).hostname;
+      if(host==='usb.control-hub')return simulation.connect('usb');
+      if(api.connectAddress)return connectAddress(host);
+    }
+    return isOpen(r)?showPage('drive'):openRobot({id:r.id});
+  });
   $('#recent-robots').replaceChildren(...recents.map(r=>{
     const button=el('button','recent-robot'),current=isOpen(r);
     // Two robots named after the same Wi-Fi are told apart by their addresses.
     const detail=[r.ssid,hostOf(r.url)].find(text=>text&&text!==r.name)||'';
     button.type='button';button.title=r.name+' · '+r.url;button.setAttribute('aria-label',(current?'Back to ':'Connect to ')+r.name+(detail?' · '+detail:''));
-    const image=$('#connect-title .hub-picture').cloneNode(true);
+    const image=el('span','hub-picture');
     if(r.kind==='ftc'&&!image.querySelector('img'))showHubPhoto(image);
-    button.append(image,el('strong','',r.name));
+    if(r.kind==='ftc')button.append(image);button.append(el('strong','',r.name));
     if(detail)button.append(el('small','',detail));
     button.append(el('span','',current?'Resume':'Connect'));button.onclick=()=>connect(r);return button;
   }));
+  if(!recents.length)$('#recent-robots').append(el('p','hint','Add a robot or connect to save it here.'));
   // A row arrives once: drawn again (a save, a new Wi-Fi), it stays where it is instead of rising in a second time.
   const shown=renderLibrary.shown||new Set();renderLibrary.shown=new Set(robots.map(r=>r.id));
   $('#robot-list').replaceChildren(...robots.map((r,i)=>{const row=el('article','saved-row'+(here(r)?' here':'')+(isOpen(r)?' open':'')+(shown.has(r.id)?' stays':'')),kind=el('span',r.kind==='ftc'?'robot-kind-mark hub-picture':'robot-kind-mark'),name=el('div','saved-name'),meta=el('small','',[hostOf(r.url),here(r)?'on this Wi-Fi':r.ssid?`on ${r.ssid}`:'any Wi-Fi',api.web&&r.lastOpened?`opened ${since(r.lastOpened)}`:r.lastConnectedAt?`connected ${since(r.lastConnectedAt)}`:''].filter(Boolean).join(' · '));
@@ -195,18 +200,17 @@ for(const view of [$('#connect-view'),$('.setup-connect')]){
   for(const b of view.querySelectorAll('.hardware-picker button'))b.onclick=()=>selectHardware(view,b.dataset.device);
   const controller=view.querySelector('.hardware-picker')?.dataset.controller;
   if(controller)selectHardware(view,controller==='motionmodule'?'mm':'hub');
-  const shortcut=view.querySelector('.hub-network');
-  if(!shortcut)continue;
-  shortcut.hidden=!api.web;
-  shortcut.onclick=()=>{showSettingsSection('robot-wifi');showPage('settings');};
 }
-if($('#rs-conn-hub-title'))showHubPhoto($('#rs-conn-hub-title .hub-picture'));
+function mountRobots(setup){
+  const host=$(setup?'.setup-connect .robot-side':'#connect-view .robot-side'),robots=$('#shared-robots');
+  if(host!==robots.parentElement){host.append(robots);setLibraryOpen(false);}
+}
 const robotDiscovery=window.DeckRobotDiscovery.create({api,found:robot=>{$('#robot-url').value=robot.url;showRobotNetwork();setKind(robot.kind==='ftc');$('#robot-url').focus();}});
 for(const b of document.querySelectorAll('[data-robot-kind]'))b.onclick=()=>setKind(b.dataset.robotKind==='ftc');setKind(true);
 document.addEventListener('robot-fullscreen-error',event=>toast(event.detail));
 function render(next){
   putIf($('#workspace-title'),'textContent',({setup:'Setup',calibrate:'Calibrate',simulation:'Simulate',export:'Export'})[next.page]||'');
-  if(next.page!==state.page||next.loading)touchscreen.hide();state=next;if(editing&&state.page!=='settings')closeEditor(true,false);robotFullscreen.render(state);if(next.network)network(next.network);const robotUp=!!state.url||!!state.loading||!!state.error,connect=state.page==='connect'||state.page==='drive'&&!robotUp;if(connect&&$('#connect-view').hidden)selectHardware($('#connect-view'),'hub');$('#connect-view').hidden=!connect;$('#drive-view').hidden=!(state.page==='drive'&&robotUp);$('#settings-view').hidden=state.page!=='settings';
+  if(next.page!==state.page||next.loading)touchscreen.hide();state=next;mountRobots(state.page==='setup');if(editing&&state.page!=='settings')closeEditor(true,false);robotFullscreen.render(state);if(next.network)network(next.network);const robotUp=!!state.url||!!state.loading||!!state.error,connect=state.page==='connect'||state.page==='drive'&&!robotUp;if(connect&&$('#connect-view').hidden){setLibraryOpen(false);selectHardware($('#connect-view'),'hub');}$('#connect-view').hidden=!connect;$('#drive-view').hidden=!(state.page==='drive'&&robotUp);$('#settings-view').hidden=state.page!=='settings';
   $('#robots-page').hidden=!state.url;$('#connect-back').hidden=!(state.page==='connect'&&state.url&&!state.error&&state.linked!==false);$('#connect-back-text').textContent=`${state.title||'Your robot'} is still connected.`;$('#simulation-view').hidden=state.page!=='simulation';$('#calibrate-view').hidden=state.page!=='calibrate';$('#setup-view').hidden=state.page!=='setup';$('#export-view').hidden=state.page!=='export';simulation.activate(state.page==='simulation');simulation.calibrate(state.page==='calibrate');simulation.setup(state.page==='setup');simulation.exporting(state.page==='export');$('#drive-tab').classList.toggle('active',state.page==='drive'||state.page==='connect');$('#simulate-tab').classList.toggle('active',state.page==='simulation');$('#robot-setup-tab').classList.toggle('active',state.page==='setup');$('#robot-setup-tab').setAttribute('aria-current',state.page==='setup'?'page':'false');$('#calibrate-tab').classList.toggle('active',state.page==='calibrate');$('#calibrate-tab').setAttribute('aria-current',state.page==='calibrate'?'page':'false');$('#export-tab').classList.toggle('active',state.page==='export');$('#export-tab').setAttribute('aria-current',state.page==='export'?'page':'false');$('#menu-settings').setAttribute('aria-current',state.page==='settings'?'page':'false');const displayUrl=state.url||'No robot open';if($('#current-url').textContent!==displayUrl)$('#current-url').textContent=displayUrl;$('#drive-tab').setAttribute('aria-current',state.page==='drive'||state.page==='connect'?'page':'false');$('#simulate-tab').setAttribute('aria-current',state.page==='simulation'?'page':'false');$('#page-status').dataset.kind=state.error?'error':'loading';$('#robot-title').textContent=state.title||'Ready to connect';$('#page-dot').className=`dot${state.error?' error':state.robot&&!state.loading?' live':''}`;$('#close-page').hidden=!state.url;$('#manager-close').hidden=!state.manager;$('#view-kind').textContent=state.kind==='ftc'?(state.manager?'Program & Manage · on the robot':'FTC Driver Station'):'Robot web UI';$('#drive-view').classList.toggle('station-view',state.kind==='ftc'&&!state.manager&&!!state.url&&!state.loading&&!state.error);$('#back').disabled=!state.url;$('#reload').disabled=!state.url;$('#page-status').hidden=!state.loading&&!state.error;$('#page-status-title').textContent=state.error?(state.recovering?'Robot connection paused':'Robot page unavailable'):'Opening robot…';$('#page-status-message').textContent=state.error||state.url;$('#retry').hidden=!state.error;$('#error-settings').hidden=!state.error;renderLibrary();renderExtras();sendStationLook();if(state.page==='settings')renderThemes();driveLink();void bounds();}
 // Drive and Setup → Connect share one remembered link for each Setup robot (ui/simulation.js project.link): what Drive opens is kept,
 // and arriving at Drive with nothing open tries it once. USB and the hub's Wi-Fi need nothing here: the desktop opens the cable, then
@@ -248,27 +252,61 @@ $('#menu').addEventListener('focusout',event=>{if(event.relatedTarget&&event.rel
 function openInfo(sel){setMenu(false);$(sel).showModal();syncOverlay();}
 for(const d of document.querySelectorAll('.info-dialog')){d.querySelector('[data-close]').onclick=()=>{d.close();syncOverlay();};d.addEventListener('close',()=>syncOverlay());}
 document.addEventListener('keydown',e=>{if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;if(!$('#menu').hidden){setMenu(false);$('#more').focus({preventScroll:true});driveFocus();}if(!$('#wifi-popover').hidden){closeWifiPicker();$('#network-chip').focus();driveFocus();}});
-const driveIP=$('#drive-ip'),addressError=$('#drive-ip-error');
+async function connectAddress(host){
+  const id=simulation.setupId();
+  await api.connectAddress(host);
+  if(id===simulation.setupId())await simulation.connect('wifi',{host},id);
+}
+// Use the same address entry and validation on both pages.
+function wireAddress(form,setup,hub){
+const driveIP=form.querySelector('input'),addressError=form.querySelector('[role=alert]'),submit=form.querySelector('button');
 driveIP.oninput=()=>{addressError.hidden=true;driveIP.removeAttribute('aria-invalid');};
-$('#drive-address').onsubmit=async event=>{
+form.onsubmit=async event=>{
   event.preventDefault();
-  if($('#other-connection').disabled)return;
+  if(submit.disabled)return;
   const url=driveIP.value.trim(),[ip,port,...extra]=url.split(':'),parts=ip.split('.');
-  const link=simulation.link(),linked=link?.via==='mm'&&link.address===url;
+  const link=simulation.link(),linked=!hub&&link?.via==='mm'&&link.address===url;
   // Automatic discovery can return a local hostname. Only accept that name for the selected controller.
   const savedName=linked&&/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.local$/i.test(ip);
   const ipv4=parts.length===4&&parts.every(n=>/^(0|[1-9]\d{0,2})$/.test(n)&&Number(n)<=255);
-  if((!ipv4&&!savedName)||extra.length||
+  if((hub&&port!==undefined)||(!ipv4&&!savedName)||extra.length||
       (port!==undefined&&(!/^[1-9]\d{0,4}$/.test(port)||Number(port)>65535))){
     addressError.textContent='Enter an IP address like 192.168.43.1.';
     addressError.hidden=false;driveIP.setAttribute('aria-invalid','true');driveIP.focus();return;
   }
   addressError.hidden=true;
   try{
-    if(linked)await mmOpenRobot({address:url,name:'Other'});
-    else await openRobot({url,kind:port?'web':'ftc'},{currentNetworkOnly:true});
+    submit.disabled=true;
+    if(setup&&hub&&api.connectAddress)await connectAddress(ip);
+    else if(setup&&!hub&&!api.web){
+      const id=simulation.setupId(),robot=await api.motionModule.find({address:url});
+      if(!robot)throw Error(`No controller answered at ${url}.`);
+      await simulation.connect('mm',robot,id);
+    }else if(linked)await mmOpenRobot({address:url,name:'Other'});
+    else await openRobot({url,kind:hub?'ftc':'web'},{currentNetworkOnly:true});
   }catch(error){addressError.textContent=error.message;addressError.hidden=false;}
+  finally{submit.disabled=false;}
 };
+}
+const addressTemplate=$('#drive-address');
+addressTemplate.className='robot-address';
+wireAddress(addressTemplate,false,false);
+function addressForm(id,setup,hub){
+  const form=addressTemplate.cloneNode(true);
+  form.id=id;form.querySelector('label').htmlFor=id+'-ip';
+  const input=form.querySelector('input');input.id=id+'-ip';input.setAttribute('aria-describedby',id+'-error');
+  form.querySelector('p').id=id+'-error';form.querySelector('button').id=id+'-connect';
+  wireAddress(form,setup,hub);return form;
+}
+$('.other-address').append(addressForm('setup-other',true,false));
+$('#rs-conn-mm').hidden=!!api.web;
+for(const host of document.querySelectorAll('.hub-extras')){
+  const setup=!!host.closest('.setup-connect'),form=addressForm(setup?'setup-hub':'drive-hub-address',setup,true);
+  const toggle=el('button','secondary','Connect by IP address');toggle.type='button';toggle.setAttribute('aria-controls',form.id);
+  toggle.setAttribute('aria-expanded','false');form.hidden=true;
+  toggle.onclick=()=>{form.hidden=!form.hidden;toggle.setAttribute('aria-expanded',String(!form.hidden));if(!form.hidden)form.querySelector('input').focus();};
+  host.append(toggle,form);
+}
 $('#add-saved-robot').onclick=()=>showRobotForm(true);
 // any: the website asks every saved robot and a hub's own address, and opens the one that answers (web/runtime.js openWifi).
 $('#open-wifi').onclick=()=>void task(()=>openRobot(api.web?{any:true}:{url:'192.168.43.1',kind:'ftc'}));
@@ -502,7 +540,7 @@ function applyTheme(theme){if(theme==='light'||theme==='dark')document.documentE
 const setMode=mode=>{prefs.set('deck-theme',mode);applyTheme(mode);};
 $('#theme-cycle').onclick=()=>setMode({system:'light',light:'dark',dark:'system'}[$('#theme-cycle').dataset.mode]);
 for(const b of document.querySelectorAll('#mode-pick [data-mode]'))b.onclick=()=>setMode(b.dataset.mode);
-applyTheme(prefs.get('deck-theme','system'));
+applyTheme(prefs.get('deck-theme','dark'));
 const awakeButton=$('#keep-awake');
 function setKeepAwake(enabled,requested=false){
   awakeButton.setAttribute('aria-checked',String(enabled));
@@ -540,7 +578,7 @@ colours=loadColours();
 // Another tab saved a colour: this one takes its list, so its own next save keeps that colour.
 window.addEventListener('storage',e=>{if(e.key==='torque-colours'||e.key===null){colours=loadColours();applyLooks();}});
 const themeList=kind=>[...Themes.THEMES,...imported.filter(t=>t.for===kind)];
-const colourList=kind=>[...Themes.COLOURS,...colours.filter(c=>c.for===kind)];
+const colourList=kind=>[...Themes.COLOURS.slice().sort((a,b)=>Number(b.id==='mono')-Number(a.id==='mono')),...colours.filter(c=>c.for===kind)];
 const isImported=t=>/^custom-/.test(String(t?.id));
 // A colour's main colour as it was picked on the colour wheel: an own colour's own accent, not the one moved to read on a
 // ground; a built-in colour's (and a theme's own colours') dark accent. Its dot is drawn in it, here and in the Driver

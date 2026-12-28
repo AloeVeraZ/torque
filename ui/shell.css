@@ -270,8 +270,6 @@
     .connect-add .button-row > button { flex: 1 1 auto; padding-inline: 8px; }
     .connect-add .button-row .ui-icon { display: none; }
     .connect-grid { gap: 8px; }
-    /* On a phone the connect page fits without scrolling: the groups sit closer and Recent robots shows two (Saved robots lists them all). */
-    #recent-robots > :nth-child(n+3) { display: none; }
     .connect-add .hub-picture { width: 36px; height: 28px; }
     #rs-conn-mm-title { margin-top: 8px; }
   }

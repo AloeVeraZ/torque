@@ -396,11 +396,11 @@ public class MyAuto implements DeckAutonomous {
               <button type="button" data-device="hub" aria-pressed="true">Control Hub</button>
               <button type="button" data-device="mm" aria-pressed="false">Other</button>
             </div>
-            <section data-hardware="hub"><h3 id="rs-conn-hub-title"><span class="hub-picture" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><use href="#glyph-cpu"/></svg></span>Connect a Control Hub</h3><div class="button-row"><button id="rs-conn-wifi" type="button" class="primary" data-setup-connect="wifi"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Connect over Wi-Fi</button><button id="rs-conn-usb" type="button" class="secondary" data-setup-connect="usb"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-usb"/></svg>Connect over USB</button></div></section>
-            <section data-hardware="mm" hidden><h3 id="rs-conn-mm-title"><span class="hub-picture" aria-hidden="true"><img src="assets/motionmodule/motionmodule.webp" alt=""></span>Connect to Other</h3><div class="button-row"><button id="rs-conn-mm" type="button" class="primary" data-setup-connect="mm"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Connect over Wi-Fi</button></div></section>
+            <section data-hardware="hub"><div class="button-row"><button id="rs-conn-wifi" type="button" class="primary" data-setup-connect="wifi"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Connect over Wi-Fi</button><button id="rs-conn-usb" type="button" class="secondary" data-setup-connect="usb"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-usb"/></svg>Connect over USB</button></div><div class="hub-extras"></div></section>
+            <section data-hardware="mm" hidden><div class="other-address"></div><button id="rs-conn-mm" type="button" class="secondary" data-setup-connect="mm">Find controller automatically</button></section>
           </div>
-          <div class="hardware-status"><h2>Connection status</h2>
-          <p id="rs-conn-status" class="rs-plug" role="status"><i class="dot"></i><span></span></p><p id="rs-conn-kind" class="hint" hidden></p><p id="rs-conn-note" class="hint" role="status" hidden></p><button type="button" class="hub-network secondary" hidden><svg class="ui-icon" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Put Control Hub on your Wi-Fi<svg class="ui-icon" aria-hidden="true"><use href="#glyph-caret-right"/></svg></button></div>
+          <aside class="robot-side"><div class="hardware-status"><h2>Connection status</h2>
+          <p id="rs-conn-status" class="rs-plug" role="status"><i class="dot"></i><span></span></p><p id="rs-conn-kind" class="hint" hidden></p><p id="rs-conn-note" class="hint" role="status" hidden></p></div></aside>
         </div>
         </section>
         <section class="sim-setup-page" data-setup-page="robot" aria-labelledby="sim-setup-step-robot" hidden>
@@ -538,7 +538,7 @@ public class MyAuto implements DeckAutonomous {
         <rect x="-15" y="-32" width="30" height="64" rx="8"/>
         <path class="wheel-rollers" transform="scale(${mirror} 1)" d="m-10 -18 20 -9 m-20 21 20 -9 m-20 21 20 -9 m-20 21 20 -9 m-20 21 20 -9"/></g>`;
     }).join('')}</svg>`;
-  if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><div class="notice warn cal-wait"><p></p></div><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Connect robot</button><button id="cal-gate-sim" class="secondary" type="button" hidden>Use simulated robot</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
+  if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><div class="notice warn cal-wait"><p></p></div><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Open Setup → Connect</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-robot-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
     <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div class="hardware-run-layout"><section class="cal-card cal-imucal cal-swerve" id="cal-swerve" aria-label="Chassis tuning" hidden></section><section class="swr-preview" data-swerve-preview aria-label="The modules from above" hidden></section><section class="cal-card cal-imucal" id="cal-imucal" aria-label="Chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-label="Chassis preview" hidden><div class="segmented hardware-run-view" data-run-view role="group" aria-label="Show the run as"><button type="button" data-view="graphic" aria-pressed="true">Graphic</button><button type="button" data-view="code" aria-pressed="false">Code</button></div><div class="hardware-run-code" data-run-code hidden><h2 data-run-code-title></h2><p class="hint" data-run-code-note></p><ol class="sim-code-lines" tabindex="0" aria-label="Code for this check"></ol></div><div class="hardware-preview"><div class="hardware-mode"><h2 id="hardware-run-title">Wheel preview</h2><button type="button" class="secondary" data-run-expand aria-haspopup="dialog" hidden>Expand preview</button></div><div class="hardware-run-still" data-run-still hidden>${wheelDiagram}<span class="wheel-front-label" hidden>Front</span><div class="wheel-cad-host" aria-label="Robot CAD from above"></div></div></div><div class="hardware-run-text" data-run-text><ul class="hardware-run-wheels" data-run-wheels hidden>${['frontLeft','frontRight','backLeft','backRight'].map(key=>`<li data-wheel="${key}"></li>`).join('')}</ul><div class="hardware-run-found" data-run-found hidden></div></div><dialog class="hardware-run-expanded" aria-labelledby="expanded-motor-title"><div class="hardware-mode"><h2 id="expanded-motor-title">Motor and encoder response</h2><div class="button-row"><button type="button" class="secondary" data-run-collapse>Close preview</button><button type="button" class="primary" data-run-stop>Stop</button></div></div></dialog></section></div><div class="cal-card" data-chassis-reference hidden><section id="cal-hardware-tests" hidden></section><section id="cal-marked" hidden></section></div><p class="hint" data-hub-tuning-status role="status" hidden></p><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section><div id="cal-swerve-manual" class="cal-elec2 cal-mech2" hidden><aside class="sim-garage cal-elec-list" id="cal-swerve-rail" aria-label="Chassis steps, in order"></aside><div class="cal-mech-pane" id="cal-swerve-pane"></div></div><dialog id="cal-swerve-config" class="cal-swerve-config" aria-labelledby="cal-swerve-config-title"></dialog></div>
@@ -2764,12 +2764,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function connectSays(){const c=setupConn,seen=seenOther()?linkSeen:null;
     if(c?.mm||seen?.via==='mm')return [`Connected to the controller at ${(c||seen).address}.`,true];
     if(seen)return [`Connected to the Control Hub over ${seen.via==='usb'?'USB':'Wi-Fi'}.`,true];
-    if(!c)return ['Not connected. Torque works without a robot. Connect one to read its hubs and drive it.',false];
+    if(!c)return ['Not connected. Connect by USB-C or join the robot’s Wi-Fi to read its configuration.',false];
     // On the cable it is connected once it has been read: another program may have it.
     const read=setupRobot?.id===c.id?setupRead:hubKept?.connId===c.id?hubKept.read:null,name=read?.deviceName||'';
     if(c.host==='usb'&&!read)return [setupCant?'The Control Hub is plugged in, but Torque can’t open it.':'Control Hub plugged in. Reading it…',false];return [`Connected to the Control Hub${name?` “${name}”`:''} over ${c.host==='usb'?'USB':'Wi-Fi'}.`,true];}
   function connectPaint(){const p=$('#rs-conn-status');if(!p)return;const [said,on]=connectSays(),mm=project.controller==='motionmodule',other=seenOther();
-    const span=p.querySelector('span'),dot=`dot${on?' live':''}`;if(span.textContent!==said)span.textContent=said;if(p.firstElementChild.className!==dot)p.firstElementChild.className=dot;
+    const span=p.querySelector('span'),dot=`dot${on?' live':setupConn?' waiting':' error'}`;p.dataset.state=on?'live':setupConn?'waiting':'offline';if(span.textContent!==said)span.textContent=said;if(p.firstElementChild.className!==dot)p.firstElementChild.className=dot;
     const kind=$('#rs-conn-kind'),k=other?`Detected ${mm?'Control Hub':'Other'}, but this robot is set up for ${mm?'Other':'Control Hub'}. To change that, go to Setup → Robot → Robot controller.`:'';kind.hidden=!k;if(kind.textContent!==k)kind.textContent=k;
     const b=$('#sim-setup-step-connect');if(b&&(b.dataset.state==='done')!==on){b.dataset.state=on?'done':'';b.title=on?said:'';on?b.setAttribute('aria-description',said):b.removeAttribute('aria-description');}}
   // forId: the Setup robot the link was made for, when it was found after an await. Only a link of the robot's own kind is kept with it.
@@ -2783,8 +2783,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(how==='mm'){rememberLink({via:'mm',address:found.address},forId);if(forId===project.setupId&&project.controller==='motionmodule')await mmWatch(found.address).catch(()=>{});return;}
     // The website's first press opens Chrome's USB picker; reading the hub is what Setup does with it next anyway.
     if(how==='usb'&&api.web)try{await api.robotLink('read-usb',{host:'usb'});}catch(e){return connectNote(connectWords(e.message));}
-    const d=await api.robotLink('detect',how==='wifi'?{look:true}:undefined).catch(e=>({usb:{found:false,message:e.message}}));
+    const d=await api.robotLink('detect',how==='wifi'?{look:true,manual:!!found?.host}:undefined).catch(e=>({usb:{found:false,message:e.message}}));
     const ok=how==='usb'?!!d?.usb?.found:!!d?.wifi?.robot&&d.wifi.reachable!==false;
+    if(found?.host&&d?.wifi?.host!==found.host)return connectNote(`Could not confirm the Control Hub at ${found.host}. Check the address and try again.`);
     if(ok)rememberLink({via:how},forId);
     // A press asks again for a hub whose last read failed.
     if(how==='usb')setupTried=null;await setupWatch();
@@ -3146,7 +3147,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // It left the cable: everything about it goes now, whatever was going on. A read or scan still out there is abandoned (setupGen).
   function hubLeft(){hubOnUsb=false;hubPushedOn=false;hubMisses=0;setupGen++;setupFree();setupScanning=null;setupChecking=null;setSetupConnection(null);setupTried=null;hubMatch=null;hubKept=null;setupAutoFor=null;setupAutoTries=0;setupAgain=0;setupRobot=null;setupRead=null;setupChecks([]);setupNote('');
     if(hubAskDialog.open)hubAskDialog.close();if(hubTest){hubTest=null;void liveDebug?.stop();}liveDebug?.unplugged();setupPlug(HUB_PLUG,false);hubLinkFollow({found:false,message:'Not plugged in.'});
-    hubUsbForget();if(project.controller==='ftc'&&!hubDropped.open&&(!api.web||robotPage())){hubDropped.showModal();}setupRender();calRender();hubUsbChanged();}
+    hubUsbForget();if(project.controller==='ftc'&&!hubDropped.open&&(!api.web||robotPage()&&!document.querySelector('.setup-connect:not([hidden]) [data-hardware=hub]:not([hidden]) .wifi-tool[open]')?.getClientRects().length)){hubDropped.showModal();}setupRender();calRender();hubUsbChanged();}
   // What the USB watch pushes (src/usb-watch.cjs): Windows's word on the cable first, then ADB's, and this comes at once whatever else is busy.
   function hubPushed(s){if(!s||!setupTimer)return;hubLive=s;const there=!!s.hub,seeing=s.usb||s.adb?.running;hubDarkAt=seeing?0:hubDarkAt||Date.now();
     if(there&&!hubPushedOn){hubPushedOn=true;liveCamera?.replugged?.();liveDebug?.recheck?.();hubOnUsb=true;hubMisses=0;hubPlugAt=Date.now();hubNudged=undefined;if(hubDropped.open)hubDropped.close();if(setupRobot?.id!=='usb:'+s.hub.serial)setupPlug('Control Hub plugged in.',true);}
@@ -3588,12 +3589,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     // Whether the robot has Torque Debug is only known once asked: Calibrate asks for itself, at most every 5 s.
     if(calibrating&&calTop==='calibrate'&&p.config&&!liveDebug?.known?.()&&Date.now()-gateAsked>5000){gateAsked=Date.now();void liveDebug?.recheck?.();}
     const auto=calTop==='fieldcam'||calTop==='imucal',offline=calibrating&&!calConnection()&&!sample,ftc=project.controller==='ftc';
-    const reds=ftc&&!offline&&calTop==='calibrate'&&calTab==='mechanisms'?mechRed():[],cant=offline&&ftc?browserCant():'';
-    const text=cant||(offline&&api.web&&!ftc?'The website doesn’t connect to this controller. Tune it live in the Torque app on a computer.':offline?(ftc?(calTop==='fieldcam'&&hardwareHere()?'You can set up the field camera and simulate a check now. Connect your Control Hub for a powered check.':'Connect your Control Hub by USB-C or join its Wi-Fi.'):'Join your controller’s Wi-Fi and switch it on, then reconnect.'):reds.length?'Fix these parts in Setup → Mechanisms before calibrating them.':auto||sample?'':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'');
+    const reds=ftc&&!offline&&calTop==='calibrate'&&calTab==='mechanisms'?mechRed():[];
+    const text=offline?`Connect your ${ftc?'Control Hub':'robot'} by USB-C or over Wi-Fi to calibrate it.`:reds.length?'Fix these parts in Setup → Mechanisms before calibrating them.':auto||sample?'':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
     const page=calRoot.querySelector('.cal-page'),g=$('#cal-gate');if(!page||!g)return;
+    page.toggleAttribute('data-landing',offline&&!toolsPicked&&robotSection==='chassis');
     page.toggleAttribute('data-auto',auto);page.toggleAttribute('data-gated',!!text&&!(offline&&(auto||calTop==='camera')));page.toggleAttribute('data-sample',sample);
     setHidden(g,!text);const say=g.querySelector('.cal-wait>p');if(say.textContent!==text)say.textContent=text;
-    setHidden($('#cal-reconnect'),!offline||api.web&&!ftc||!!cant);setHidden($('#cal-gate-sim'),!offline||!ftc);
+    setHidden($('#cal-reconnect'),!offline);
     const banner=page.querySelector('[data-sample-banner]');if(banner)banner.hidden=!sample;
     calGateItems(reds);setTimeout(()=>void debugAutoTick(),0);if(!text&&calibrating&&calTop==='calibrate'&&calTab==='mechanisms')sensorCal?.refresh();linksCal?.refresh();calMechSim();}
   // Calibrate's lock while Setup → Mechanisms has something red (mechChecks): what is wrong, and a button to each red item.
@@ -3860,12 +3862,48 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The field views (3D, run videos) draw a lighter copy of a heavy CAD body (DeckRobotModel.lighten), made once per
   // model in the background; until it is ready they show the plain robot. The Setup previews keep every triangle,
   // so parts can still be picked there.
+  // The starter kit has separate wheel and electronics meshes. Simplify
+  // those sequentially so the phone only holds one working buffer at a time.
+  const mobileField=window.navigator.deviceMemory<=4||window.navigator.hardwareConcurrency<=4||window.matchMedia?.('(pointer:coarse)').matches;
+  async function lightKit(root){
+    const parts=new Map();
+    root.traverse(o=>{
+      const g=o.geometry;
+      if(o.isMesh&&!o.isSkinnedMesh&&!Array.isArray(o.material)&&!o.material.map&&
+          (g.index||g.attributes.position).count>18000)parts.set(g,null);
+    });
+    for(const g of parts.keys()){
+      const triangles=(g.index||g.attributes.position).count/3;
+      parts.set(g,await M().lighten(g,{target:Math.max(2500,Math.round(triangles*.06))}));
+    }
+    return parts;
+  }
   function fieldBody(){
     const m=model;if(!m?.holder)return null;
-    const g=m.renderGeometry;if(m.lite===undefined){m.lite=null;const tris=g?.isObject3D?0:(g?.index?.count??g?.attributes?.position?.count??0)/3;
-      if(tris>LIGHT_TRIANGLES){void M().lighten(g,{target:LIGHT_TRIANGLES}).catch(()=>g).then(lite=>{if(m.renderGeometry!==g)return;m.lite=lite;if(model===m)view3d?.setModel(fieldRig());});}else m.lite=g;}
+    const g=m.renderGeometry;
+    if(m.lite===undefined){
+      const kit=mobileField&&m.builtin&&g?.isObject3D;
+      const target=mobileField?95000:LIGHT_TRIANGLES;
+      const tris=g?.isObject3D?0:(g?.index?.count??g?.attributes?.position?.count??0)/3;
+      if(kit||tris>target){
+        m.lite=null;
+        const work=kit?lightKit(g):M().lighten(g,{target});
+        void work.catch(()=>g).then(lite=>{
+          if(m.renderGeometry!==g)return;
+          m.lite=lite;m.liteOf=null;
+          if(model===m)view3d?.setModel(fieldRig());
+        });
+      }else m.lite=g;
+    }
     if(!m.lite)return null;if(m.lite===g)return m.holder;
-    if(m.liteOf!==m.holder){m.liteOf=m.holder;m.liteHolder=m.holder.clone();m.liteHolder.traverse(o=>{if(o.isMesh&&o.geometry===g)o.geometry=m.lite;});}
+    if(m.liteOf!==m.holder){
+      m.liteOf=m.holder;m.liteHolder=m.holder.clone();
+      m.liteHolder.traverse(o=>{
+        if(!o.isMesh)return;
+        if(m.lite instanceof Map)o.geometry=m.lite.get(o.geometry)||o.geometry;
+        else if(o.geometry===g)o.geometry=m.lite;
+      });
+    }
     return m.liteHolder;
   }
   // The body with its joints: split into moving links (DeckRobotModel.rig) for the 3D field, run videos (from the
@@ -6604,7 +6642,7 @@ r.sensorPlace=sp;
   // moving parts); the simulation runs on them. What the check measures is read from the check TeleOp generated for the
   // setup: one line for each step it asks about.
   // calTop: 'calibrate' (Electronics or Mechanisms, calTab), 'camera', 'imucal' or 'fieldcam'. Debug is Setup's (Setup → Debug).
-  let calibrating=false,calTop='imucal',calTab='electronics',camPicked=false;
+  let toolsPicked=false,calibrating=false,calTop='imucal',calTab='electronics',camPicked=false;
   // The ramp, step or arrival check moving a mechanism now ({id, name, from, target, why}): why is set once it was stopped or the
   // hub cut its motor, and its next line or wait then throws it, so nothing is sent, measured or saved after that (mechLive).
   let mechRun=null;
@@ -6657,6 +6695,7 @@ r.sensorPlace=sp;
   }
   $('#cal-robot-nav')?.addEventListener('click',e=>{
     const section=e.target.closest('[data-robot-section]')?.dataset.robotSection;
+    if(section)toolsPicked=true;
     if(section==='measurements'&&swerveHere())calSelect('imucal','measurements');
     else if(section==='measurements'&&!hardwareHere())calSelect('imucal','guided');
     else if(Object.hasOwn(robotSections,section))calSelect(robotCalPanels[section],section);
@@ -7087,7 +7126,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     values:()=>{const java=chassisCal?.code();if(!java)return null;const name=(project.setups||[]).find(x=>x.id===project.setupId)?.name||'robot';
       return {java,jsonName:`torque-calibration-${name.replace(/[^\w-]+/g,'-').toLowerCase()||'robot'}.json`,json:JSON.stringify({torque:'calibration',setup:name,saved:new Date().toISOString(),drivetrain:project.robot?.drivetrain||'',chassis:chassisCal.values(),mechanisms:project.calibration?.mechs||{},cameras:project.calibration?.lens||{}},null,2)};},
     sendValues:async(java,target)=>{await putTeleopJava('TorqueCalibration.java',java,target);return CODE_SENT;},
-    toSetup:()=>toSetupParts(),taken:name=>opModeTaken(name,null),
+    toSetup:()=>{toSetupParts();if(!stepHidden('mechanisms'))nudgeMechAdd();},taken:name=>opModeTaken(name,null),
     toFiles:()=>{const b=$('#export-teleop-tab-files');b.click();b.focus();},
     // Robot configuration (.xml), the same file as Export → Autonomous → Save to a file's. A MotionModule robot has none.
     config:{can:()=>project.controller!=='motionmodule',save:()=>native?exportConfig():Promise.reject(Error('saving needs the desktop app'))}}):null;
@@ -7099,7 +7138,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // Replanning after a load can replace the route with an identical copy during an upload.
   const routeStamps=new WeakMap();
   const routeStamp=r=>{if(!r)return 0;if(!routeStamps.has(r))routeStamps.set(r,TU.hash(r));return routeStamps.get(r);};
-  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({get web(){return webSaveOnly();},competition,box:$('#export-auto'),filesBox:$('#export-auto-files'),codeBox:$('#export-auto-code'),routePick:$('#at-route-pick'),motionModule:()=>project.controller==='motionmodule',
+  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({get web(){return webSaveOnly();},competition,box:$('#export-auto'),filesBox:$('#export-auto-files'),guidanceBox:$('#export-auto-guidance'),codeBox:$('#export-auto-code'),routePick:$('#at-route-pick'),motionModule:()=>project.controller==='motionmodule',
     calibrationKey:()=>{const c=project.calibration;return TU.hash([project.setupId,project.setupName,L().id,exportClass(),project.export.packageName,start,project.robot,
       project.sensors.localization,project.timing,project.tuning,project.kinematics,project.mechanisms,c?.mechs,c?.hub?.readout,c?.hub?.hash,c?.hub?.source,c?.hub?.guessed,c?.chassis,c?.electronics?.left,c?.fieldCamera?.setup,info?.tuning,info?.target]);},
     // This robot's routes, and the one in use: picking one here also picks it in Simulate and clears the previous run.
@@ -7539,9 +7578,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   $('#cal-hub-setup').onclick=async()=>{await hubSetup('calibrate');calRender();};
   // What Calibrate needs fixed first is in Setup's Mechanisms (or a kit's Chassis).
   const toSetupParts=()=>showSetupStep(stepHidden('mechanisms')?(stepHidden('controller')?'robot':'controller'):'mechanisms');
-  $('#cal-reconnect').onclick=()=>{if(project.controller==='motionmodule')showSetupStep('connect');else void api.page?.('drive');};
-  $('#cal-gate-sim').onclick=()=>{if(project.controller!=='ftc'||calConnection())return;calDemoId=project.setupId;calGate();calRender();calAutoShown();};
   $('[data-cal-exit-sim]').onclick=()=>{calDemoId=null;calGate();calRender();calAutoShown();};
+  $('#cal-reconnect').onclick=()=>showSetupStep('connect');
   $('#cal-gate-items')?.addEventListener('click',e=>{const b=e.target.closest('[data-gate-item]');if(b)openMechItem(b.dataset.gateItem);});
   $('[data-mech-sim-open]').onclick=e=>e.currentTarget.dataset.to==='configure'?toConfigure():toSetupParts();
   
@@ -8078,7 +8116,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     }
   });
   gateLive=true;calMigrate();
-  function calibrateOn(value){const was=calibrating;calibrating=!!value&&!!calRoot;calAutoShown();if(calibrating)barTo(calRoot);if(calibrating&&!was)void calibrateShow();if(was&&!calibrating)calTold('');hubWatch();clearInterval(gateTimer);gateTimer=calibrating?setInterval(calGate,1000):null;calGate();}
+  function calibrateOn(value){const was=calibrating;calibrating=!!value&&!!calRoot;calAutoShown();if(calibrating)barTo(calRoot);if(calibrating&&!was){toolsPicked=false;void calibrateShow();}if(was&&!calibrating)calTold('');hubWatch();clearInterval(gateTimer);gateTimer=calibrating?setInterval(calGate,1000):null;calGate();}
   return {connect:setupConnect,link:()=>project.link||null,linked:rememberLink,unlinked:()=>{linkSeen=null;connectPaint();},setupId:()=>project.setupId,
     // A robot Setup reaches over Wi-Fi, or a check or Torque Debug running on one: switching this computer's Wi-Fi would cut it. A USB cable doesn't care.
     robotBusy:()=>setupConn?setupConn.host!=='usb':!!(calLease||liveDebug?.running?.()),pageOf:step=>Object.hasOwn(EXPORT_FLOWS,step)?'export':Object.hasOwn(CAL_FLOWS,step)?'calibrate':'setup',

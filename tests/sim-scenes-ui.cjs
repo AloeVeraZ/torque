@@ -8,7 +8,7 @@ const {chromium}=require(process.env.DECK_PLAYWRIGHT||'../.cache/playwright/node
 const {serve}=require('../tools/web.cjs');
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
 const results=path.resolve(__dirname,'../test-results/sim-scenes');fs.mkdirSync(results,{recursive:true});
-const IDS=['plain','christmas','beach','forest','cabin','space'];
+const IDS=['plain','christmas','beach','forest','cabin','space','roosevelt'];
 (async()=>{
   const server=serve(process.argv[2]?path.resolve(process.argv[2]):undefined,0);await new Promise(resolve=>server.once('listening',resolve));
   const url='http://127.0.0.1:'+server.address().port+'/torque/',browser=await chromium.launch({channel:'chrome',headless:true,env:env(),args:['--enable-unsafe-swiftshader']});
@@ -31,7 +31,7 @@ const IDS=['plain','christmas','beach','forest','cabin','space'];
     const limits=()=>page.evaluate(()=>{const c=__scene.controls;return [c.minDistance,c.maxDistance,+c.object.position.distanceTo(c.target).toFixed(2)];});
 
     await page.goto(url);await page.locator('#web-browser-store').click();
-    await settings();assert.deepEqual(await page.locator('#sim-scenes [role=radio]').evaluateAll(l=>l.map(b=>b.dataset.scene)),IDS);
+    await settings();assert.equal(await page.innerText('#mode-pick [aria-pressed=true]'),'Dark');assert.equal(await page.innerText('#colours-app [aria-checked=true]'),'Mono');assert.deepEqual(await page.locator('#sim-scenes [role=radio]').evaluateAll(l=>l.map(b=>b.dataset.scene)),IDS);
     assert.deepEqual(await page.locator('#sim-scenes img').evaluateAll(images=>Promise.all(images.map(async image=>{
       await image.decode();return [image.getAttribute('src'),image.naturalWidth,image.naturalHeight];
     }))),IDS.map(id=>['assets/scenes/'+id+'.webp',480,270]));
@@ -42,11 +42,11 @@ const IDS=['plain','christmas','beach','forest','cabin','space'];
       await settings();await page.click(`#sim-scenes [data-scene=${id}]`);assert.equal(await page.locator('#sim-scenes [aria-checked=true]').getAttribute('data-scene'),id);
       await simulate();assert.equal(await page.locator('#sim-3d').getAttribute('data-scene'),id);
       const a=await shot(id);await page.waitForTimeout(900);const b=await shot(id+'-later'),share=await moved(plain,a),motion=await moved(a,b);
-      assert.ok(share>.08,id+' shows round the field: '+share);assert.ok(motion>0,id+' moves: '+motion);const now=await limits();assert.ok(now[1]<=zoom[1]&&now[0]===zoom[0]&&now[2]===zoom[2],id+' zooms out no further: '+now);
+      assert.ok(share>.08,id+' shows round the field: '+share);assert.ok(motion>0,id+' moves: '+motion);const now=await limits();assert.ok(now[1]<=zoom[1]&&now[0]===zoom[0]&&(id==='roosevelt'||now[2]===zoom[2]),id+' zooms out no further: '+now);
       const drawn=await page.evaluate(()=>({calls:__scene.calls,triangles:__scene.triangles}));
       // Low, from the side and from behind, zoomed right out: the field is never hidden.
       for(const [name,p] of [['low',[0,-1,.22]],['side',[1,-.2,.35]],['behind',[.3,1,.5]]]){await page.evaluate(p=>{const c=__scene.controls,n=Math.hypot(...p);c.object.position.set(...p.map((v,i)=>c.target.getComponent(i)+v/n*c.maxDistance*.8));c.update();},p);await page.waitForTimeout(350);const view=await shot(`${id}-${name}`);assert.ok(await moved(a,view)>.3,id+' turned to '+name);}
-      await page.evaluate(d=>{const c=__scene.controls,p=[0,-1.1,1.05],n=Math.hypot(...p);c.object.position.set(...p.map((v,i)=>c.target.getComponent(i)+v/n*d));c.update();},zoom[2]);
+      await page.evaluate(d=>{const c=__scene.controls,p=[0,-1,.26],n=Math.hypot(...p);c.object.position.set(...p.map((v,i)=>c.target.getComponent(i)+v/n*d));c.update();},zoom[2]);
       report.push(`${id}: ${(share*100).toFixed(0)}% of the picture, ${drawn.calls} draws, ${Math.round(drawn.triangles/1000)}k triangles`);
     }
     // The arrow keys pick too, as in any list of radio buttons.

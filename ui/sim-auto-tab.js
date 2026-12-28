@@ -41,7 +41,7 @@
       if(o.connected()&&o.connected()!==noteFor)said='';const route=o.route(),why=o.supported(),name=nameOf(o,route),ok=!why&&!route.problem;if(ok)make(route,name);
       const sim=!o.connected(),names=!sim&&o.names?.()||'',run=route.report?`Run & review: ${route.report.title}`:'Not run in Run & review yet. Run it there first to check that it finishes before the real robot tries it.';
       if(routePick){const routes=o.routes(),key=JSON.stringify(routes.map(r=>[r.id,r.name]));
-        if(key!==routesDrawn){routesDrawn=key;show(routePick,routes.map(r=>h('option',{key:r.id,value:r.id},r.name||'Route')));}if(!picking)routePick.value=o.activeRoute();routePick.disabled=picking||sending;routePick.parentElement.hidden=routes.length<2;}
+        if(key!==routesDrawn){routesDrawn=key;show(routePick,routes.map(r=>h('option',{key:r.id,value:r.id},r.name||'Route')));}if(!picking)routePick.value=o.activeRoute();routePick.disabled=picking||sending;routePick.parentElement.hidden=!routes.length;}
       const problem=route.problem||why||codeErr,planButton=route.problem&&o.toPlan?h('button',{type:'button',className:'secondary','data-at':'plan'},'Open Path planning'):null;
       const unavailable=problem||(sending?'Wait for the current upload to finish.':picking?'Wait for the selected route to load.':!code?'Wait for Torque to generate the autonomous.':'');
       // Renaming needs only the route: a robot Torque writes no autonomous for yet (supported()) can still be named.
@@ -83,10 +83,10 @@
       if(!box.querySelector?.('dialog[open]'))show(box,Send());
       // Save to a file: this autonomous as the code Send to robot puts on the robot, or why there is none yet (the formats under
       // it can also include companion files).
-      if(o.filesBox)show(o.filesBox,[h('h2',{key:'title'},'Save autonomous code'),problem?h('p',{key:'problem',className:'cal-sense-note bad'},problem):null,guidance,
+      if(o.guidanceBox)show(o.guidanceBox,[guidance,competition]);
+      if(o.filesBox)show(o.filesBox,[problem?h('p',{key:'problem',className:'cal-sense-note bad'},problem):null,
         h('div',{key:'save',className:'button-row'},planButton,h('button',{type:'button',className:'primary','data-at':'save',...off(unavailable)},'Save source file…'),
-          h('button',{type:'button',className:'secondary','data-at':'copy',...off(unavailable)},'Copy code'),h('span',{className:'hint',role:'status','data-at-saved':''},savedNote)),
-        competition?h('div',{key:'rules'},competition):null]);
+          h('button',{type:'button',className:'secondary','data-at':'copy',...off(unavailable)},'Copy code'),h('span',{className:'hint',role:'status','data-at-saved':''},savedNote))]);
       if(o.codeBox)show(o.codeBox,h(Code,{name:code&&ok?code.name:'',source:code&&ok?code.source:'','data-at-code':'',why:problem?'The code shows here once the route is ready.':'Torque is writing the code…'}));}
     // The pop-up: the name, then what to do with it (send it, or only keep it).
     function ask(sendAfter){const d=box.querySelector('dialog.at-name');if(!d)return;const target=o.connected(),route=o.route(),original=sourceKey(route,nameOf(o,route)),input=d.querySelector('input'),go=d.querySelector('[data-at-go]');input.value=nameOf(o,route);go.textContent=sendAfter?sendLabel():'Save the name';d.returnValue='';

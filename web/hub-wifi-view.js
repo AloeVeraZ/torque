@@ -1,10 +1,10 @@
-// Settings → Connect a robot to Wi-Fi: the screen over web/hub-wifi.js. The website only, so its markup goes in here, not in ui/index.html.
+// Drive and Setup → Control Hub tools: the screen over web/hub-wifi.js. The website only, so its markup goes in here, not in ui/index.html.
 // A robot is changed only on a press; opening the section tests the cable and reads. Wi-Fi names and the robot's own words reach the page
 // as text, never as markup, and the password goes from its field into joinWifi and nowhere else.
 import {HUB_WIFI_VERSION,checkForm,nearName,cableTest,readWifi,leftOnHub,starting,follow,joinWifi,againWifi,forgetWifi} from './hub-wifi.js';
 import {idle,whyNot,linkRefused} from './wifi-link.js';
 
-const SECTION='robot-wifi',ROBOTS='hub-wifi-robots';
+const ROBOTS='hub-wifi-robots';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const BUILD='Join the robot’s Wi-Fi, open Program & Manage from the Driver Station’s menu in Drive, then OnBot Java, and press Build';
 const IN_USE='Another Driver Station is connected to this robot, so nothing was changed. Disconnect it first.';
@@ -143,11 +143,9 @@ const REFUSED={
 // env, from web/runtime.js: usb and wifi (its carriers' modules), cable(task,serial,press) runs a short task on the hub on the cable,
 // alone(task,serial) one that nothing else on the robot may run beside; overWifi() is whether Drive has a robot open over Wi-Fi; robots, open, read, write, render and resume are the page's own; keep(serial,name,text) keeps a copy.
 export function setupHubWifi(env){
-  const after=document.querySelector('[data-settings-section=text]');if(!after)return; // a page without Settings (tests/web-runtime-link.test.cjs)
-  after.insertAdjacentHTML('afterend',`<button type="button" data-settings-section="${SECTION}" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-wifi-high"/></svg>Control Hub Wi-Fi</button>`);
-  document.querySelector('[data-settings-panel=text]').insertAdjacentHTML('afterend',`
-    <section id="hub-wifi" class="settings-group" data-settings-panel="${SECTION}" aria-labelledby="hub-wifi-title" hidden>
-      <div class="settings-group-head"><h2 id="hub-wifi-title">Connect a robot to Wi-Fi</h2></div>
+  const hosts=Array.from(document.querySelectorAll('.wifi-tool'));if(!hosts.length)return;
+  hosts[0].insertAdjacentHTML('beforeend',`
+    <section id="hub-wifi" aria-label="Control Hub Wi-Fi">
       <div class="settings-group-body">
         <div id="hub-wifi-notice" class="notice" role="alert" hidden><div>
           <p id="hub-wifi-said"></p>
@@ -189,7 +187,7 @@ export function setupHubWifi(env){
         </ul></div>
       </div>
     </section>`);
-  const find=id=>document.getElementById('hub-wifi-'+id),panel=document.getElementById('hub-wifi'),view=document.getElementById('settings-view');
+  const find=id=>document.getElementById('hub-wifi-'+id),panel=document.getElementById('hub-wifi');
   const name=find('name'),password=find('password'),steps=find('steps');
   // found: a hub is on the cable. tested: null while the test runs, then whether it passed. status: the helper's last word, null without one.
   let found=false,tested=null,status=null,serial=null,typing=false,working=false,busy=false,again=false,shown=false,robot=null,reaching=0;
@@ -459,13 +457,15 @@ export function setupHubWifi(env){
     else if(why==='unplugged'&&!busy)gone();
   });
   const seen=()=>{
-    const now=!view.hidden&&!panel.hidden;if(now===shown)return;shown=now;
+    const active=hosts.find(h=>h.open&&!h.closest('[hidden]'));
+    if(active&&panel.parentElement!==active){password.value='';active.append(panel);}
+    const now=!!active;if(now===shown)return;shown=now;
     if(!now)password.value='';else if(!busy)void look();else unseen=false;
   };
-  const watch=new MutationObserver(seen);for(const el of [view,panel])watch.observe(el,{attributes:true,attributeFilter:['hidden']});
+  const watch=new MutationObserver(seen);
+  for(const host of hosts)for(let el=host;el;el=el.parentElement)watch.observe(el,{attributes:true,attributeFilter:['hidden','open']});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&shown&&!found&&!busy)void look();});
   if(!env.usb.supported){find('only').textContent='This browser can’t use a USB cable. Open Torque in Chrome on a computer to change a robot’s Wi-Fi.';find('choose').hidden=true;}
   paint();
-  // The place Torque was closed at (ui/app.js looked for it before this section was on the page).
-  if(env.resume.read().settingsSection===SECTION)document.querySelector(`[data-settings-section=${SECTION}]`).click();
+  seen();
 }

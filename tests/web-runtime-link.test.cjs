@@ -987,3 +987,12 @@ linkTest('a background read of the cable’s hub leaves its Servo Test alone whi
     assert.equal(n,offs);
   }
 });
+
+linkTest('Setup checks only the requested Wi-Fi address until another search',async()=>{
+  const w=await world({hubs:[],saved:[ftc('Other','http://10.0.0.5/')],ping:()=>({robot:true,helper:true})});
+  await w.deck.connectAddress('10.0.0.6');
+  assert.equal((await w.link('detect')).wifi.host,'10.0.0.6');
+  w.ping=host=>({robot:true,helper:host==='10.0.0.5'});
+  assert.equal((await w.link('detect')).wifi,null);
+  assert.equal((await w.link('detect',{look:true})).wifi.host,'10.0.0.5');
+});

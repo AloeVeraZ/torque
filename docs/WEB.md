@@ -183,7 +183,7 @@ TeleOp practice by an invited driver, see the [optional local driver host](REMOT
 
 ## Putting a robot on your Wi-Fi
 
-**Settings → Control Hub Wi-Fi** puts a Control Hub on a Wi-Fi you already have, so this computer keeps its internet while
+**Set up Wi-Fi over USB-C** under **Control Hub tools** in **Drive** or **Setup → Connect** puts a Control Hub on a Wi-Fi you already have, so this computer keeps its internet while
 you work on the robot. It is for practice away from events only: at an event the robot's own Wi-Fi is the only one allowed (rule R704). Plug the Hub
 in with USB-C, type the Wi-Fi's name and password, and Torque shows the robot's address. Anyone on that Wi-Fi can drive the robot,
 change its code and read the robot's own Wi-Fi password, so use one that only your team uses. A REV Driver Hub cannot connect while

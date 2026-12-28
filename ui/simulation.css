@@ -1125,3 +1125,7 @@
 #simulation-view[data-top-down] #simulation-field :is(#sim-trail,#sim-route,#sim-start,#sim-log-path){filter:drop-shadow(0 0 .35px var(--bg)) drop-shadow(0 0 .35px var(--bg))}
 #simulation-view[data-top-down] .sim-stage:has(#sim-3d[data-field-ready]:not([data-field-ready=""])) #simulation-field :is(.field-floor,.field-grid,#sim-walls,.sim-field-detail,#field-robot,#sim-elements){display:none}
 }
+
+
+.cal-page[data-landing] #cal-panel-imucal {display:none!important}
+.cal-page[data-landing] #cal-robot-nav::before {content:'Robot tools';display:block;font-size:var(--display-sm);font-weight:700;grid-column:1/-1}

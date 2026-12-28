@@ -33,3 +33,17 @@
     #export-view .export-subtabs > button { flex: 1; min-width: 0; padding-inline: 8px; white-space: normal; }
   }
 }
+
+#export-teleop .rt-pane > .rt-card {width:100%!important}
+.rt-layouts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px;margin-block:12px 20px}
+#export-teleop .rt-layouts button {display:grid;text-align:left;align-content:start;gap:5px;padding:14px;white-space:normal;height:auto}
+.rt-layouts small {font-weight:400;line-height:1.45}
+.rt-heading,.rt-assignment {display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;border-top:1px solid var(--line);padding-block:10px}
+.rt-heading {justify-content:space-between}
+.rt-heading h3,.rt-assignment .hint {margin:0}
+.rt-assignment .text-button {overflow-wrap:anywhere;max-width:100%;text-align:left}
+.rt-assignment span {flex:1 1 145px}
+.rt-assignment select {width:auto;max-width:100%}
+.rt-assignments > .cal-field {margin-bottom:12px;max-width:26rem}
+.rt-custom {margin-block:12px}
+#export-view:has(#export-auto-pane-files:not([hidden])):has(#export-panel-auto:not([hidden])) #export-link {display:none}

@@ -170,14 +170,20 @@ export function setupBrowserUI({app,robot}){
     <button role="menuitem" id="web-backup" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-download-simple"/></svg>Back up team files</button>`);
   $('#menu-files').insertAdjacentHTML('beforeend',`
     <button role="menuitem" id="web-packages" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#glyph-cpu"/></svg>Control Hub updates</button>`);
-  $('#recent-robots').insertAdjacentHTML('afterend',`
-    <details id="drive-maintenance">
+  for(const host of document.querySelectorAll('.hub-extras')){
+    const prefix=host.closest('.setup-connect')?'setup':'drive';
+    host.insertAdjacentHTML('beforeend',`
+    <div class="hub-tools"><strong>Control Hub tools</strong>
+    <details class="wifi-tool"><summary>Set up Wi-Fi over USB-C</summary></details>
+    <details id="${prefix}-maintenance">
       <summary>Hub updates and backups</summary>
       <div class="button-row">
-        <button type="button" class="secondary" id="drive-backup" aria-haspopup="dialog">Back up team files</button>
-        <button type="button" class="secondary" id="drive-packages" aria-haspopup="dialog">Prepare update</button>
+        <button type="button" class="secondary" id="${prefix}-backup" aria-haspopup="dialog">Back up team files</button>
+        <button type="button" class="secondary" id="${prefix}-packages" aria-haspopup="dialog">Prepare update</button>
       </div>
-    </details>`);
+    </details></div>`);
+  }
+  for(const action of ['backup','packages'])$('#setup-'+action).onclick=()=>$('#drive-'+action).click();
   const maintenance=`
     <details id="web-maintenance">
       <summary>How to update your Hub</summary>

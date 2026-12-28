@@ -12,11 +12,11 @@
 .hardware-picker:not(.editor-rail) button,.setup-connect .hardware-picker button {flex:1;min-height:44px;background:var(--control);border:1px solid var(--line-strong);color:var(--text);font-weight:600;border-radius:var(--r-ctl)}
 .hardware-picker:not(.editor-rail) button[aria-pressed=true],.setup-connect .hardware-picker button[aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
 #connect-view .connect-title {min-height:0;margin:0 0 12px}
-#connect-view .recent-robot {display:flex;align-items:center;padding:14px 6px;gap:12px;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0}
-#connect-view .recent-robot:hover {background:var(--surface)}
-#connect-view .recent-robot .hub-picture {background:white;border-radius:7px;padding:3px}
-#connect-view .recent-robot strong {margin-right:auto}
-#connect-view .recent-robot small {margin:0}
+#shared-robots .recent-robot {display:flex;align-items:center;padding:14px 6px;gap:12px;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0}
+#shared-robots .recent-robot:hover {background:var(--surface)}
+#shared-robots .recent-robot .hub-picture {background:white;border-radius:7px;padding:3px}
+#shared-robots .recent-robot strong {margin-right:auto}
+#shared-robots .recent-robot small {margin:0}
 .setup-connect .hub-network {margin-top:14px;display:flex;align-items:center;gap:9px;padding:10px 14px;text-align:left}
 .setup-connect[data-device=mm] .hub-network {display:none}
 .hardware-status h2 {margin:0 0 12px}
@@ -43,11 +43,11 @@
 #connect-view #drive-maintenance summary {
   box-sizing:border-box;width:min(100%,310px);min-height:44px;justify-content:flex-start;
 }
-#drive-address label {display:block;font-weight:600;margin:0 0 10px}
-#drive-address div {display:flex;gap:10px;flex-wrap:wrap}
-#drive-ip {flex:1 1 170px;min-width:0;min-height:44px;font-size:16px}
-#other-connection {flex:1 0 auto;min-height:44px}
-#drive-ip-error {color:var(--danger);margin:10px 0 0}
+.robot-address label {display:block;font-weight:600;margin:0 0 10px}
+.robot-address div {display:flex;gap:10px;flex-wrap:wrap}
+.robot-address input {flex:1 1 170px;min-width:0;min-height:44px;font-size:16px}
+.robot-address button {flex:1 0 auto;min-height:44px}
+.robot-address [role=alert] {color:var(--danger);margin:10px 0 0}
 @media(max-width:480px){
   .hardware-card .button-row button .ui-icon {display:none}
   .hardware-card .button-row button {font-size:13px;padding-inline:4px}
@@ -66,3 +66,30 @@
   #manage-robots {font-size:13px;padding-inline:10px}
   #library-search {width:100%;max-width:none}
 }
+
+.hub-extras,.hub-tools,.robot-side {display:grid;gap:14px;min-width:0}
+.hub-extras,#rs-conn-mm {margin-top:12px}
+.hub-extras > button,#rs-conn-mm {width:100%;min-height:44px}
+.hub-tools {border-top:1px solid var(--line);padding-top:18px;margin-top:6px}
+.hub-tools summary {cursor:pointer;line-height:1.5}
+#hub-wifi .settings-group-body {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-top:14px}
+#hub-wifi input {width:100%;min-width:0}
+#shared-robots {min-width:0}
+#shared-robots #manage-robots {margin-bottom:14px}
+#shared-robots .saved-row {flex-wrap:wrap}
+#shared-robots .saved-actions {flex-wrap:wrap}
+#shared-robots .recent-robot .hub-picture {width:34px;height:34px;flex:none}
+#shared-robots .recent-robot img {width:100%;height:100%;object-fit:contain}
+.hardware-status {padding:20px;border:1px solid var(--line);border-radius:var(--r-box);background:var(--surface)}
+#rs-conn-status {margin:0;display:flex;gap:10px;align-items:baseline}
+#rs-conn-status[data-state=offline] {color:var(--danger)}
+#rs-conn-status[data-state=live] {color:var(--ok)}
+#rs-conn-status[data-state=waiting],#rs-conn-note {color:var(--warn)}
+#rs-conn-status .dot {background:currentColor;flex:none}
+@media(max-width:670px){
+  #connect-view .robot-side,#connect-view #shared-robots {display:contents}
+  #connect-view #manage-robots {grid-row:1;justify-self:start;margin:0}
+  #connect-view #library-panel {grid-row:2}
+  #connect-view #connect-title {display:none}
+}
+#hub-wifi .button-row button {flex:1 1 11rem;white-space:normal;height:auto;padding-block:10px}
